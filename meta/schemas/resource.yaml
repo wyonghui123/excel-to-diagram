@@ -103,6 +103,7 @@ fields:
     pattern: "^[A-Z][A-Z0-9_]*$"
     description: 资源编码（全局唯一）
     semantics:
+      cde: true
       meaning: 资源业务代码
       business_key: true
       pattern: "^[A-Z][A-Z0-9_]*$"
@@ -121,6 +122,7 @@ fields:
     max_length: 128
     description: 资源名称
     semantics:
+      cde: true
       meaning: 资源显示名称
       display_name: true
       data_category: text
@@ -172,6 +174,7 @@ fields:
       presentation:
         result_type: dropdown
     semantics:
+      cde: true
       meaning: 资源类型
       filterable: true
       filter_type: enum
@@ -851,3 +854,21 @@ category_config:
   update_permission: resource:update
   delete_permission: resource:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: core
+  domain: manufacturing
+  owner: masterdata.manufacturing
+  sharing: tenant
+mastered_by:
+  - field: code
+    source: "*"
+    compose: [most_recent, tiebreaker_keep_local]
+    on_conflict: reject
+  - field: name
+    source: "*"
+    compose: [most_recent, tiebreaker_keep_local]
+    on_conflict: manual
+  - field: resource_kind
+    source: "*"
+    compose: [most_recent, tiebreaker_keep_local]
+    on_conflict: manual

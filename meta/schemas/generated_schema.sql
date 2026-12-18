@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 18:13:27.195534
+-- 生成时间: 2026-12-18 20:10:44.068051
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -7423,6 +7423,16 @@ CREATE TABLE IF NOT EXISTS org_data_permissions (
     inherit_to_children INTEGER DEFAULT 1,
     created_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 组织职能: 组织职能映射（一个 org 可兼具多个职能；唯一写入方 org_function_service）
+CREATE TABLE IF NOT EXISTS org_functions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    function_type VARCHAR(50) NOT NULL,
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    effective_from DATETIME,
+    effective_to DATETIME
 )
 
 -- 人事组织层级: 人事组织祖先-后代闭包关系，按生效日保留组织重组历史
@@ -15882,6 +15892,7 @@ CREATE INDEX IF NOT EXISTS idx_inventory_adjustment_lines_tenant ON inventory_ad
 -- Indexes for 库存分配规则
 CREATE INDEX IF NOT EXISTS idx_inventory_allocation_rule_scope ON inventory_allocation_rules(channel, scope_level, scope_id)
 CREATE INDEX IF NOT EXISTS idx_inventory_allocation_rule_location_group ON inventory_allocation_rules(location_group_id) WHERE location_group_id IS NOT NULL
+CREATE INDEX IF NOT EXISTS idx_inventory_allocation_rules_priority ON inventory_allocation_rules(priority)
 CREATE INDEX IF NOT EXISTS idx_inventory_allocation_rules_tenant ON inventory_allocation_rules(tenant_id)
 
 -- Indexes for 库存余额
@@ -16363,6 +16374,11 @@ CREATE INDEX IF NOT EXISTS idx_orgs_tenant ON orgs(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_org_data_perm_unique ON org_data_permissions(tenant_id, org_id, resource_type, resource_id)
 CREATE INDEX IF NOT EXISTS idx_org_data_perm_org ON org_data_permissions(org_id)
 CREATE INDEX IF NOT EXISTS idx_org_data_permissions_tenant ON org_data_permissions(tenant_id)
+
+-- Indexes for 组织职能
+CREATE UNIQUE INDEX IF NOT EXISTS ux_org_functions_org_type ON org_functions(org_id, function_type)
+CREATE INDEX IF NOT EXISTS idx_org_functions_org ON org_functions(org_id)
+CREATE INDEX IF NOT EXISTS idx_org_functions_type ON org_functions(function_type)
 
 -- Indexes for 人事组织层级
 CREATE UNIQUE INDEX IF NOT EXISTS idx_org_hierarchy_ancestor_descendant ON org_hierarchy(tenant_id, ancestor_id, descendant_id, effective_start_date)

@@ -563,3 +563,8 @@ category_config:
   update_permission: transport_equipment_group:update
   delete_permission: transport_equipment_group:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: business
+  domain: transport
+  owner: masterdata.transport
+  sharing: tenant

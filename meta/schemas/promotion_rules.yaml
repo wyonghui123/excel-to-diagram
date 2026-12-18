@@ -356,3 +356,8 @@ audit:
     enabled: true
   dissociate:
     enabled: true
+master_data_profile:
+  kind: business
+  domain: retail
+  owner: masterdata.retail
+  sharing: tenant

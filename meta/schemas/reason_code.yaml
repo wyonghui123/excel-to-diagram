@@ -107,6 +107,7 @@ fields:
       presentation:
         result_type: dropdown
     semantics:
+      cde: true
       meaning: 原因码适用范围
       filterable: true
       filter_type: enum
@@ -125,6 +126,7 @@ fields:
     max_length: 30
     description: 原因码业务编码（同 scope 内唯一）
     semantics:
+      cde: true
       meaning: 原因码业务编码
       business_key: true
       immutable: true
@@ -143,6 +145,7 @@ fields:
     max_length: 100
     description: 原因码名称
     semantics:
+      cde: true
       meaning: 原因码显示名称
       display_name: true
       data_category: text
@@ -363,3 +366,21 @@ category_config:
   update_permission: reason_code:update
   delete_permission: reason_code:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: reference
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: shared
+mastered_by:
+  - field: scope
+    source: "*"
+    compose: [most_recent, tiebreaker_keep_local]
+    on_conflict: manual
+  - field: code
+    source: "*"
+    compose: [most_recent, tiebreaker_keep_local]
+    on_conflict: reject
+  - field: name
+    source: "*"
+    compose: [most_recent, tiebreaker_keep_local]
+    on_conflict: manual

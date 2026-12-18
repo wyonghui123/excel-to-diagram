@@ -1,0 +1,27 @@
+# 数据质量规则：人事组织（org_unit）
+# 真源：spec-masterdata-enterprise-followup-2026-12-18 §2.5；闭集 check，只读扫描。
+version: 1
+rules:
+  - id: org_unit_code_required
+    object: org_unit
+    severity: error
+    check: required
+    field: code
+
+  - id: org_unit_name_required
+    object: org_unit
+    severity: error
+    check: required
+    field: name
+
+  - id: org_unit_security_org_required
+    object: org_unit
+    severity: error
+    check: required
+    field: security_org_id
+
+  - id: org_unit_code_unique
+    object: org_unit
+    severity: error
+    check: unique
+    field: code

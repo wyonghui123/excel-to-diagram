@@ -275,3 +275,8 @@ deletion_policy:
   mode: restrict
   restrict_on: []
   cascade_delete: []
+master_data_profile:
+  kind: business
+  domain: transport
+  owner: masterdata.transport
+  sharing: tenant

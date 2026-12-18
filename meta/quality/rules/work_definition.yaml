@@ -1,0 +1,21 @@
+# 数据质量规则：工作定义/工艺（work_definition）
+# 真源：spec-masterdata-enterprise-followup-2026-12-18 §2.5；闭集 check，只读扫描。
+version: 1
+rules:
+  - id: work_definition_code_required
+    object: work_definition
+    severity: error
+    check: required
+    field: code
+
+  - id: work_definition_name_required
+    object: work_definition
+    severity: error
+    check: required
+    field: name
+
+  - id: work_definition_revision_required
+    object: work_definition
+    severity: error
+    check: required
+    field: revision

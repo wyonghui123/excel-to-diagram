@@ -132,6 +132,7 @@ fields:
     pattern: "^[A-Za-z0-9][A-Za-z0-9_\\-]*$"
     description: 物料唯一编码（签发冻结，可走 key_template 自动编号）
     semantics:
+      cde: true
       meaning: 物料业务编码
       business_key: true
       immutable: true
@@ -149,6 +150,7 @@ fields:
     max_length: 120
     description: 物料显示名称
     semantics:
+      cde: true
       meaning: 物料显示名称
       display_name: true
       data_category: text
@@ -524,6 +526,7 @@ fields:
     required: true
     description: 基本计量单位引用（签发冻结）
     semantics:
+      cde: true
       meaning: 物料基本计量单位
       display:
         type: association
@@ -1497,3 +1500,28 @@ category_config:
   update_permission: item:update
   delete_permission: item:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: core
+  domain: item
+  owner: masterdata.item
+  sharing: tenant
+  change_fields:
+    - code
+    - name
+    - item_type
+    - base_uom
+    - item_group_id
+    - status
+mastered_by:
+  - field: code
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: reject
+  - field: name
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: manual
+  - field: base_uom
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: manual

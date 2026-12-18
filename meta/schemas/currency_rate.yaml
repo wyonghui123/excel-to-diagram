@@ -325,3 +325,8 @@ category_config:
   update_permission: currency_rate:update
   delete_permission: currency_rate:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: configuration
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant

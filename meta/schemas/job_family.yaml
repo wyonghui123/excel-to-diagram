@@ -70,3 +70,8 @@ actions: []
 
 ui_view_config:
   skip_auto_menu: true
+master_data_profile:
+  kind: core
+  domain: organization
+  owner: masterdata.organization
+  sharing: tenant

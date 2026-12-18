@@ -2064,6 +2064,30 @@ def lint_master_data(docs=None):
                         (label, "alternative_keys.%s" % key_id,
                          "声明 unique=false，但存在唯一索引"))
 
+    # [EM-P0 2026-12-18] 主数据治理画像与 MDM 首批声明（L1–L11）
+    from meta.core.masterdata_registry import (
+        MasterDataScopeError, load_scope_config, validate_registry,
+    )
+    labelled = [
+        (label, raw) for label, raw in _iter_raw_docs(docs)
+        if isinstance(raw, dict) and not raw.get("_error")
+    ]
+    try:
+        scope = load_scope_config()
+    except MasterDataScopeError as exc:
+        violations.append(("masterdata_scope.yaml", "config",
+                           "L10: %s" % exc))
+    else:
+        registry_docs = [
+            (label, raw) for label, raw in labelled
+            if raw.get("master_data_profile") is not None
+            or raw.get("mastered_by") is not None
+            or raw.get("tenancy") == "exempt"
+            or raw.get("skip_generic_api")
+            or raw.get("id") in set(scope.get("required_first_batch") or [])
+        ]
+        scanned += len(registry_docs)
+        violations.extend(validate_registry(registry_docs, rules=None, scope=scope))
     return violations, scanned
 
 

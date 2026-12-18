@@ -450,3 +450,8 @@ audit:
     enabled: true
   dissociate:
     enabled: true
+master_data_profile:
+  kind: core
+  domain: item
+  owner: masterdata.item
+  sharing: tenant

@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
 # 能力基线：meta/config/bo_capability_baseline.yaml；gaps 仅列 required/expected 未豁免缺口。
-version: 30b2671e4cee
-generated_at: '2026-12-17T13:18:02Z'
+version: 30910deb1895
+generated_at: '2026-12-18T12:11:52Z'
 scan:
   schemas_dir: meta/schemas
-  yaml_scanned: 553
-  classified: 553
+  yaml_scanned: 575
+  classified: 575
   unclassified: 0
   errors: 0
   basis: 装载后对象属性 + 原始声明位置；不读 category_config 模板（避免隐式能力扩散）
@@ -24,19 +24,19 @@ capability_rules:
 baseline_config: meta/config/bo_capability_baseline.yaml
 baseline_summary:
   required:
-    total: 485
-    met: 485
+    total: 507
+    met: 507
     service_managed: 0
     waived: 0
     missing: 0
-    coverage: 485/485
+    coverage: 507/507
   expected:
-    total: 198
-    met: 180
+    total: 210
+    met: 189
     service_managed: 12
     waived: 6
-    missing: 0
-    coverage: 192/198
+    missing: 3
+    coverage: 201/210
   required_gaps: {}
   waived_objects:
     asset_task:
@@ -91,7 +91,7 @@ archetypes:
   auxiliary:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 44
+      master_data: 45
     objects:
     - annotation
     - attachment
@@ -100,14 +100,15 @@ archetypes:
     - attachment_link
     - carrier_external_code
     - carrier_transport_mode
+    - case_evidence
     - case_link
     - case_message
     - collab_identity_alias
     - collab_inbound_hold
+    - cs_case_view
     - delivery_ledger
     - demand_trace_graph
     - document_hu_link_view
-    - equipment_bom_line
     - hierarchies
     - import_staging_rows
     - integration_connection
@@ -139,40 +140,40 @@ archetypes:
     - work_plan_line
     capabilities:
       audit:
-        enabled: 43
+        enabled: 44
         declared: 30
-        total: 44
-        coverage: 43/44
+        total: 45
+        coverage: 44/45
       numbering:
         enabled: 0
         declared: 0
-        total: 44
-        coverage: 0/44
+        total: 45
+        coverage: 0/45
       state_machine:
         enabled: 0
         declared: 0
-        total: 44
-        coverage: 0/44
+        total: 45
+        coverage: 0/45
       posting:
         enabled: 0
         declared: 0
-        total: 44
-        coverage: 0/44
+        total: 45
+        coverage: 0/45
       reversible:
         enabled: 0
         declared: 0
-        total: 44
-        coverage: 0/44
+        total: 45
+        coverage: 0/45
       soft_delete:
         enabled: 0
         declared: 0
-        total: 44
-        coverage: 0/44
+        total: 45
+        coverage: 0/45
       revision:
         enabled: 0
         declared: 0
-        total: 44
-        coverage: 0/44
+        total: 45
+        coverage: 0/45
     baseline:
       audit: expected
       numbering: optional
@@ -205,18 +206,18 @@ archetypes:
         coverage: n/a
       expected:
         audit:
-          total: 43
-          met: 43
+          total: 44
+          met: 44
           service_managed: 0
           waived: 0
-          coverage: 43/43
+          coverage: 44/44
       expected_summary:
-        total: 43
-        met: 43
+        total: 44
+        met: 44
         service_managed: 0
         waived: 0
         missing: 0
-        coverage: 43/43
+        coverage: 44/44
     gaps: {}
     gap_details: {}
     not_applicable:
@@ -226,7 +227,7 @@ archetypes:
   business_config:
     bo_category: configuration
     bo_category_breakdown:
-      configuration: 20
+      configuration: 26
     objects:
     - batch_selection_policy
     - config_rule
@@ -236,12 +237,18 @@ archetypes:
     - contract_clause_rule
     - contract_template_clause
     - control_parameter_value
+    - expense_category
+    - expense_policy
+    - expense_policy_rule
     - fulfillment_routing_rule
     - fulfillment_source_profile
     - inventory_allocation_rule
     - pack_spec
     - piece_rate_rule
     - piece_rate_rule_tier
+    - rate_record
+    - rate_table
+    - rate_type
     - stock_segment_stocking_policy
     - task_kind_profile
     - task_template
@@ -250,40 +257,40 @@ archetypes:
     - workflow
     capabilities:
       audit:
-        enabled: 20
-        declared: 16
-        total: 20
-        coverage: 20/20
+        enabled: 26
+        declared: 22
+        total: 26
+        coverage: 26/26
       numbering:
         enabled: 0
         declared: 0
-        total: 20
-        coverage: 0/20
+        total: 26
+        coverage: 0/26
       state_machine:
-        enabled: 0
-        declared: 0
-        total: 20
-        coverage: 0/20
+        enabled: 2
+        declared: 2
+        total: 26
+        coverage: 2/26
       posting:
         enabled: 0
         declared: 0
-        total: 20
-        coverage: 0/20
+        total: 26
+        coverage: 0/26
       reversible:
         enabled: 0
         declared: 0
-        total: 20
-        coverage: 0/20
+        total: 26
+        coverage: 0/26
       soft_delete:
         enabled: 0
         declared: 0
-        total: 20
-        coverage: 0/20
+        total: 26
+        coverage: 0/26
       revision:
         enabled: 0
         declared: 0
-        total: 20
-        coverage: 0/20
+        total: 26
+        coverage: 0/26
     baseline:
       audit: required
       numbering: optional
@@ -307,18 +314,18 @@ archetypes:
         revision: optional
       required:
         audit:
-          total: 20
-          met: 20
+          total: 26
+          met: 26
           service_managed: 0
           waived: 0
-          coverage: 20/20
+          coverage: 26/26
       required_summary:
-        total: 20
-        met: 20
+        total: 26
+        met: 26
         service_managed: 0
         waived: 0
         missing: 0
-        coverage: 20/20
+        coverage: 26/26
       expected: {}
       expected_summary:
         total: 0
@@ -334,7 +341,7 @@ archetypes:
   business_document:
     bo_category: transactional
     bo_category_breakdown:
-      transactional: 108
+      transactional: 114
       master_data: 1
     objects:
     - absence_certification
@@ -369,6 +376,11 @@ archetypes:
     - engineering_change
     - equipment_downtime
     - equipment_installation
+    - expense_advance
+    - expense_card_transaction
+    - expense_claim
+    - expense_payment
+    - expense_request
     - external_work_order
     - external_worker_asset
     - external_worker_invoice
@@ -383,6 +395,7 @@ archetypes:
     - interview
     - interview_participants
     - inventory_adjustment
+    - inventory_balance
     - inventory_count
     - inventory_issue
     - inventory_reservation
@@ -448,40 +461,40 @@ archetypes:
     - workflow_run
     capabilities:
       audit:
-        enabled: 109
-        declared: 99
-        total: 109
-        coverage: 109/109
+        enabled: 115
+        declared: 105
+        total: 115
+        coverage: 115/115
       numbering:
-        enabled: 39
-        declared: 39
-        total: 109
-        coverage: 39/109
+        enabled: 43
+        declared: 43
+        total: 115
+        coverage: 43/115
       state_machine:
-        enabled: 79
-        declared: 79
-        total: 109
-        coverage: 79/109
+        enabled: 84
+        declared: 84
+        total: 115
+        coverage: 84/115
       posting:
         enabled: 15
         declared: 15
-        total: 109
-        coverage: 15/109
+        total: 115
+        coverage: 15/115
       reversible:
         enabled: 5
         declared: 0
-        total: 109
-        coverage: 5/109
+        total: 115
+        coverage: 5/115
       soft_delete:
         enabled: 0
         declared: 0
-        total: 109
-        coverage: 0/109
+        total: 115
+        coverage: 0/115
       revision:
-        enabled: 8
-        declared: 8
-        total: 109
-        coverage: 8/109
+        enabled: 11
+        declared: 11
+        total: 115
+        coverage: 11/115
     baseline:
       audit: required
       numbering: expected
@@ -503,25 +516,25 @@ archetypes:
         revision: optional
       required:
         audit:
-          total: 109
-          met: 109
+          total: 115
+          met: 115
           service_managed: 0
           waived: 0
-          coverage: 109/109
+          coverage: 115/115
       required_summary:
-        total: 109
-        met: 109
+        total: 115
+        met: 115
         service_managed: 0
         waived: 0
         missing: 0
-        coverage: 109/109
+        coverage: 115/115
       expected:
         numbering:
-          total: 49
-          met: 39
+          total: 55
+          met: 43
           service_managed: 10
           waived: 0
-          coverage: 49/49
+          coverage: 53/55
           service_managed_objects:
           - delivery
           - gig_assignment
@@ -533,12 +546,15 @@ archetypes:
           - supplier_response
           - task_group
           - transport_appointment
+          missing:
+          - expense_card_transaction
+          - inventory_balance
         state_machine:
-          total: 87
-          met: 79
+          total: 93
+          met: 84
           service_managed: 2
           waived: 6
-          coverage: 81/87
+          coverage: 86/93
           service_managed_objects:
           - job_application
           - kb_article
@@ -549,15 +565,30 @@ archetypes:
           - project_structure_baseline
           - transport_handover
           - warehouse_task
+          missing:
+          - inventory_balance
       expected_summary:
-        total: 136
-        met: 118
+        total: 148
+        met: 127
         service_managed: 12
         waived: 6
-        missing: 0
-        coverage: 130/136
-    gaps: {}
-    gap_details: {}
+        missing: 3
+        coverage: 139/148
+    gaps:
+      numbering:
+      - expense_card_transaction
+      - inventory_balance
+      state_machine:
+      - inventory_balance
+    gap_details:
+      numbering:
+        expense_card_transaction:
+        - not_declared
+        inventory_balance:
+        - not_declared
+      state_machine:
+        inventory_balance:
+        - not_declared
     not_applicable:
       numbering:
         absence_certification: 证明材料附件类单据，无业务编号需求
@@ -682,7 +713,7 @@ archetypes:
   business_document_line:
     bo_category: transactional
     bo_category_breakdown:
-      transactional: 66
+      transactional: 72
     objects:
     - case_action
     - case_line
@@ -697,6 +728,12 @@ archetypes:
     - document_hu_link
     - document_serial_link
     - engineering_change_line
+    - equipment_bom_line
+    - expense_advance_application
+    - expense_claim_allocation
+    - expense_claim_line
+    - expense_compliance_finding
+    - expense_document_verification
     - freight_order_line
     - fulfillment_order_line
     - fulfillment_pickup_line
@@ -752,40 +789,40 @@ archetypes:
     - work_order_permit
     capabilities:
       audit:
-        enabled: 66
-        declared: 58
-        total: 66
-        coverage: 66/66
+        enabled: 72
+        declared: 64
+        total: 72
+        coverage: 72/72
       numbering:
         enabled: 1
         declared: 1
-        total: 66
-        coverage: 1/66
+        total: 72
+        coverage: 1/72
       state_machine:
         enabled: 3
         declared: 3
-        total: 66
-        coverage: 3/66
+        total: 72
+        coverage: 3/72
       posting:
         enabled: 1
         declared: 1
-        total: 66
-        coverage: 1/66
+        total: 72
+        coverage: 1/72
       reversible:
         enabled: 0
         declared: 0
-        total: 66
-        coverage: 0/66
+        total: 72
+        coverage: 0/72
       soft_delete:
         enabled: 0
         declared: 0
-        total: 66
-        coverage: 0/66
+        total: 72
+        coverage: 0/72
       revision:
         enabled: 0
         declared: 0
-        total: 66
-        coverage: 0/66
+        total: 72
+        coverage: 0/72
     baseline:
       audit: required
       numbering: not_applicable
@@ -811,18 +848,18 @@ archetypes:
         revision: not_applicable
       required:
         audit:
-          total: 66
-          met: 66
+          total: 72
+          met: 72
           service_managed: 0
           waived: 0
-          coverage: 66/66
+          coverage: 72/72
       required_summary:
-        total: 66
-        met: 66
+        total: 72
+        met: 72
         service_managed: 0
         waived: 0
         missing: 0
-        coverage: 66/66
+        coverage: 72/72
       expected: {}
       expected_summary:
         total: 0
@@ -1034,7 +1071,7 @@ archetypes:
   core_entity:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 127
+      master_data: 132
     objects:
     - absence_accrual_rule
     - absence_ledger
@@ -1057,6 +1094,7 @@ archetypes:
     - calendar_shift
     - candidate
     - carrier
+    - carrier_qualification
     - case_type
     - comp_time_ledger
     - compliance_def
@@ -1096,6 +1134,7 @@ archetypes:
     - number_sequence
     - occupational_health_exam
     - occupational_health_exam_factor
+    - org
     - org_unit
     - party
     - party_address
@@ -1154,8 +1193,11 @@ archetypes:
     - territory
     - territory_account_assignment
     - timesheet_line
+    - transport_equipment_group
     - transport_lane
     - transport_service
+    - transport_zone
+    - transport_zone_member
     - type_definition
     - uom
     - uom_conversion
@@ -1165,40 +1207,40 @@ archetypes:
     - work_area
     capabilities:
       audit:
-        enabled: 127
-        declared: 120
-        total: 127
-        coverage: 127/127
+        enabled: 132
+        declared: 125
+        total: 132
+        coverage: 132/132
       numbering:
         enabled: 1
         declared: 1
-        total: 127
-        coverage: 1/127
+        total: 132
+        coverage: 1/132
       state_machine:
-        enabled: 29
-        declared: 29
-        total: 127
-        coverage: 29/127
+        enabled: 30
+        declared: 30
+        total: 132
+        coverage: 30/132
       posting:
         enabled: 0
         declared: 0
-        total: 127
-        coverage: 0/127
+        total: 132
+        coverage: 0/132
       reversible:
         enabled: 0
         declared: 0
-        total: 127
-        coverage: 0/127
+        total: 132
+        coverage: 0/132
       soft_delete:
         enabled: 0
         declared: 0
-        total: 127
-        coverage: 0/127
+        total: 132
+        coverage: 0/132
       revision:
         enabled: 0
         declared: 0
-        total: 127
-        coverage: 0/127
+        total: 132
+        coverage: 0/132
     baseline:
       audit: required
       numbering: optional
@@ -1222,18 +1264,18 @@ archetypes:
         revision: optional
       required:
         audit:
-          total: 127
-          met: 127
+          total: 132
+          met: 132
           service_managed: 0
           waived: 0
-          coverage: 127/127
+          coverage: 132/132
       required_summary:
-        total: 127
-        met: 127
+        total: 132
+        met: 132
         service_managed: 0
         waived: 0
         missing: 0
-        coverage: 127/127
+        coverage: 132/132
       expected: {}
       expected_summary:
         total: 0
@@ -1337,7 +1379,7 @@ archetypes:
   master_data:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 20
+      master_data: 22
       configuration: 1
     objects:
     - asset_financial_link
@@ -1352,7 +1394,9 @@ archetypes:
     - benefit_program
     - benefit_rate
     - contract_type
-    - inventory_balance
+    - expense_budget
+    - expense_corporate_card
+    - org_functions
     - payroll_export_profile
     - payroll_item
     - rating_scale
@@ -1363,40 +1407,40 @@ archetypes:
     - skill_relation
     capabilities:
       audit:
-        enabled: 21
-        declared: 21
-        total: 21
-        coverage: 21/21
+        enabled: 23
+        declared: 23
+        total: 23
+        coverage: 23/23
       numbering:
         enabled: 0
         declared: 0
-        total: 21
-        coverage: 0/21
+        total: 23
+        coverage: 0/23
       state_machine:
-        enabled: 2
-        declared: 2
-        total: 21
-        coverage: 2/21
+        enabled: 3
+        declared: 3
+        total: 23
+        coverage: 3/23
       posting:
         enabled: 0
         declared: 0
-        total: 21
-        coverage: 0/21
+        total: 23
+        coverage: 0/23
       reversible:
         enabled: 0
         declared: 0
-        total: 21
-        coverage: 0/21
+        total: 23
+        coverage: 0/23
       soft_delete:
         enabled: 0
         declared: 0
-        total: 21
-        coverage: 0/21
+        total: 23
+        coverage: 0/23
       revision:
         enabled: 0
         declared: 0
-        total: 21
-        coverage: 0/21
+        total: 23
+        coverage: 0/23
     baseline:
       audit: required
       numbering: optional
@@ -1420,18 +1464,18 @@ archetypes:
         revision: optional
       required:
         audit:
-          total: 21
-          met: 21
+          total: 23
+          met: 23
           service_managed: 0
           waived: 0
-          coverage: 21/21
+          coverage: 23/23
       required_summary:
-        total: 21
-        met: 21
+        total: 23
+        met: 23
         service_managed: 0
         waived: 0
         missing: 0
-        coverage: 21/21
+        coverage: 23/23
       expected: {}
       expected_summary:
         total: 0
@@ -1724,7 +1768,7 @@ archetypes:
   security_entity:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 17
+      master_data: 16
       configuration: 5
     objects:
     - assignment_permission_grant
@@ -1734,7 +1778,6 @@ archetypes:
     - line_type_assignment
     - menu
     - menu_permission
-    - org
     - org_data_permission
     - org_legal_entity
     - org_member
@@ -1751,40 +1794,40 @@ archetypes:
     - security_member_exception
     capabilities:
       audit:
-        enabled: 19
-        declared: 15
-        total: 22
-        coverage: 19/22
+        enabled: 18
+        declared: 14
+        total: 21
+        coverage: 18/21
       numbering:
         enabled: 0
         declared: 0
-        total: 22
-        coverage: 0/22
+        total: 21
+        coverage: 0/21
       state_machine:
-        enabled: 1
-        declared: 1
-        total: 22
-        coverage: 1/22
+        enabled: 0
+        declared: 0
+        total: 21
+        coverage: 0/21
       posting:
         enabled: 0
         declared: 0
-        total: 22
-        coverage: 0/22
+        total: 21
+        coverage: 0/21
       reversible:
         enabled: 0
         declared: 0
-        total: 22
-        coverage: 0/22
+        total: 21
+        coverage: 0/21
       soft_delete:
         enabled: 0
         declared: 0
-        total: 22
-        coverage: 0/22
+        total: 21
+        coverage: 0/21
       revision:
         enabled: 0
         declared: 0
-        total: 22
-        coverage: 0/22
+        total: 21
+        coverage: 0/21
     baseline:
       audit: expected
       numbering: optional
@@ -1816,18 +1859,18 @@ archetypes:
         coverage: n/a
       expected:
         audit:
-          total: 19
-          met: 19
+          total: 18
+          met: 18
           service_managed: 0
           waived: 0
-          coverage: 19/19
+          coverage: 18/18
       expected_summary:
-        total: 19
-        met: 19
+        total: 18
+        met: 18
         service_managed: 0
         waived: 0
         missing: 0
-        coverage: 19/19
+        coverage: 18/18
     gaps: {}
     gap_details: {}
     not_applicable:
@@ -1927,7 +1970,7 @@ archetypes:
   system_entity:
     bo_category: configuration
     bo_category_breakdown:
-      configuration: 32
+      configuration: 29
     objects:
     - allocation_rule
     - audit_log
@@ -1948,9 +1991,6 @@ archetypes:
     - permission_set_permission
     - pricing_determination
     - pricing_period
-    - rate_record
-    - rate_table
-    - rate_type
     - rule_hold
     - rule_trace
     - service_event
@@ -1963,40 +2003,40 @@ archetypes:
     - user
     capabilities:
       audit:
-        enabled: 32
-        declared: 27
-        total: 32
-        coverage: 32/32
+        enabled: 29
+        declared: 24
+        total: 29
+        coverage: 29/29
       numbering:
         enabled: 0
         declared: 0
-        total: 32
-        coverage: 0/32
+        total: 29
+        coverage: 0/29
       state_machine:
-        enabled: 5
-        declared: 5
-        total: 32
-        coverage: 5/32
+        enabled: 4
+        declared: 4
+        total: 29
+        coverage: 4/29
       posting:
         enabled: 0
         declared: 0
-        total: 32
-        coverage: 0/32
+        total: 29
+        coverage: 0/29
       reversible:
         enabled: 0
         declared: 0
-        total: 32
-        coverage: 0/32
+        total: 29
+        coverage: 0/29
       soft_delete:
         enabled: 0
         declared: 0
-        total: 32
-        coverage: 0/32
+        total: 29
+        coverage: 0/29
       revision:
         enabled: 0
         declared: 0
-        total: 32
-        coverage: 0/32
+        total: 29
+        coverage: 0/29
     baseline:
       audit: required
       numbering: optional
@@ -2020,18 +2060,18 @@ archetypes:
         revision: optional
       required:
         audit:
-          total: 32
-          met: 32
+          total: 29
+          met: 29
           service_managed: 0
           waived: 0
-          coverage: 32/32
+          coverage: 29/29
       required_summary:
-        total: 32
-        met: 32
+        total: 29
+        met: 29
         service_managed: 0
         waived: 0
         missing: 0
-        coverage: 32/32
+        coverage: 29/29
       expected: {}
       expected_summary:
         total: 0

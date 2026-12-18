@@ -19,7 +19,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 组织
-  category: security_entity
+  category: core_entity
   business_key: [code]
   display_name_field: name
   aliases:
@@ -106,6 +106,7 @@ fields:
     max_length: 100
     description: 组织名称
     semantics:
+      cde: true
       meaning: 组织显示名称
       display_name: true
 
@@ -119,6 +120,7 @@ fields:
     pattern: "^[a-z][a-z0-9_]*$"
     description: 组织唯一编码
     semantics:
+      cde: true
       meaning: 组织业务编码
       business_key: true
       immutable: true
@@ -846,3 +848,17 @@ nested:
 persistence:
   strategy: audit_log
   survive_reload: True
+master_data_profile:
+  kind: core
+  domain: organization
+  owner: masterdata.organization
+  sharing: tenant
+mastered_by:
+  - field: code
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: reject
+  - field: name
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: manual

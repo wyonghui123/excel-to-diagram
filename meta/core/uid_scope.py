@@ -33,11 +33,15 @@ UID_DENYLIST = frozenset({
     'number_sequences',
     'tenant_settings',
     'system_settings',
+    # [EM-P0-2 2026-12-18] orgs 为既有安全组织表（能力类型由 support 修正为
+    # master_data 时需保持 0 新列）；跨实例身份以 code 约定为准。
+    'orgs',
 })
 
 #: 读取层别名归一（与 models_enums.SEMANTICS_CATEGORY_ALIASES 同口径）
 _CATEGORY_ALIASES = {
     'transactional': 'business_document',
+    'fact': 'business_document',
     'configuration': 'business_config',
 }
 

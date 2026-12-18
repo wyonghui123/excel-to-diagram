@@ -108,6 +108,8 @@ _BO_KEYS = frozenset({
     "action_runtime",
     # [P4-5a 2026-11-23] 状态动作行版本（concurrency_policy 消费）
     "concurrency",
+    # [EM-P0-1 2026-12-18] 主数据治理画像（只读治理元数据，不改写能力语义）
+    "master_data_profile",
 })
 
 #: 各声明块允许的键。kind 命名与 parse_* 函数一一对应。
@@ -201,6 +203,10 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     'validations.item': frozenset({
         "field", "rule", "value", "values", "other_field", "message",
         "id", "previous_ids",
+    }),
+    # [EM-P0-1 2026-12-18] 主数据治理画像块（与 bo_capabilities 能力类型正交）
+    'master_data_profile': frozenset({
+        "kind", "domain", "owner", "sharing", "change_fields",
     }),
     # 字段主控项：[MDM 2026-11-22] master_data.resolve_field_conflicts
     # 注：data_quality 不进本白名单——其真源是 meta/quality/rules/*.yaml（独立 loader），
@@ -569,6 +575,17 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
         return []
 
     issues = validate_keys('bo', data, source=source)
+
+    # [EM-P0-1 2026-12-18] 主数据治理画像：必须是映射 + 仅允许 5 个已知子键
+    profile = data.get('master_data_profile')
+    if profile is not None and not isinstance(profile, Mapping):
+        issues.append(DeclarationIssue(
+            level=ERROR, path='master_data_profile',
+            message='master_data_profile 必须是映射',
+            key='master_data_profile', source=source))
+    else:
+        issues.extend(validate_keys('master_data_profile', profile,
+                                    source=source, prefix='master_data_profile'))
 
     # [DP-06 2026-11-22] API 动作声明契约（id 唯一、crud 的 method/path）
     from meta.core.api_action_contract import check_actions

@@ -33,7 +33,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 定价条件记录
-  category: system_entity
+  category: business_config
   # 【修 2026-10-06】原写 business_key = [rate_table_id, key_schema_id, keys]，
   #   其中 keys 是 json 数组 —— json 列无法作唯一锚点（sqlite 亦无法对
   #   json 列建 unique 约束），故改为引入稳定的 code 作为业务键。
@@ -653,3 +653,8 @@ import_export:
 guards:
   - name: retail_store_price_change
     actions: [crud_create, crud_update]
+master_data_profile:
+  kind: configuration
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant

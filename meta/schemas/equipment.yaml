@@ -89,6 +89,7 @@ fields:
     max_length: 32
     description: 设备唯一编号（EQUIPMENT_NO 序列生成，创建后不可修改）
     semantics:
+      cde: true
       meaning: 设备业务标识
       business_key: true
       immutable: true
@@ -107,6 +108,7 @@ fields:
     max_length: 200
     description: 设备显示名称
     semantics:
+      cde: true
       meaning: 设备显示名称
       display_name: true
       data_category: text
@@ -884,6 +886,7 @@ fields:
     unique: true
     description: 对应调度资源（resource_kind=equipment；唯一）
     semantics:
+      cde: true
       meaning: 设备在统一资源模型中的调度身份
       display:
         type: association
@@ -1680,3 +1683,21 @@ action_runtime:
         reason_code: {type: string}
         reason_code_id: {type: integer}
         comment: {type: string}
+master_data_profile:
+  kind: core
+  domain: asset
+  owner: masterdata.asset
+  sharing: tenant
+mastered_by:
+  - field: equipment_no
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: reject
+  - field: name
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: manual
+  - field: resource_id
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: manual

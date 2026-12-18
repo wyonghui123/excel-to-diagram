@@ -100,6 +100,56 @@ indexes:
 
 ui_view_config:
   skip_auto_menu: true
+  version: 1
+  list:
+    columns:
+      - field: workflow_key
+        width: 180
+        filterable: true
+      - field: version
+        width: 90
+      - field: name
+        width: 200
+      - field: trigger_kind
+        width: 140
+      - field: owner
+        width: 140
+      - field: updated_at
+        width: 160
+        format: datetime
+    searchFields:
+      - workflow_key
+      - name
+    defaultSort:
+      field: workflow_key
+      order: asc
+  form:
+    title: 工作流
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [workflow_key, version]
+          - fields: [name, owner]
+          - fields: [trigger_kind, trigger_expr]
+      - title: 说明
+        columns:
+          - fields: [description]
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - workflow_key
+          - version
+          - name
+          - owner
+          - trigger_kind
+          - trigger_expr
+          - description
 audit:
   enabled: true
   create:
@@ -108,3 +158,8 @@ audit:
   update:
     enabled: true
     fields: changed_only
+master_data_profile:
+  kind: configuration
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: tenant

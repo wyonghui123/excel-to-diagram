@@ -234,3 +234,8 @@ ui_view_config:
     tabs:
       - title: 概览
         fields: [code, name, item_id, status, mixing_constraint, remark]
+master_data_profile:
+  kind: business
+  domain: location
+  owner: masterdata.location
+  sharing: tenant

@@ -398,3 +398,8 @@ deletion_policy:
   mode: restrict
   restrict_on: []
   cascade_delete: []
+master_data_profile:
+  kind: core
+  domain: item
+  owner: masterdata.item
+  sharing: tenant

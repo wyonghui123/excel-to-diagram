@@ -1,0 +1,27 @@
+# 数据质量规则：物料（item，schema 文件 items.yaml）
+# 真源：spec-masterdata-enterprise-followup-2026-12-18 §2.5；闭集 check，只读扫描。
+version: 1
+rules:
+  - id: item_code_required
+    object: item
+    severity: error
+    check: required
+    field: code
+
+  - id: item_name_required
+    object: item
+    severity: error
+    check: required
+    field: name
+
+  - id: item_base_uom_required
+    object: item
+    severity: error
+    check: required
+    field: base_uom
+
+  - id: item_code_unique
+    object: item
+    severity: error
+    check: unique
+    field: code

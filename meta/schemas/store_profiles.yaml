@@ -551,3 +551,8 @@ deletion_policy:
   mode: restrict
   restrict_on: []
   cascade_delete: []
+master_data_profile:
+  kind: business
+  domain: retail
+  owner: masterdata.retail
+  sharing: tenant

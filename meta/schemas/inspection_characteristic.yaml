@@ -431,3 +431,8 @@ category_config:
   update_permission: quality_characteristic:manage
   delete_permission: quality_characteristic:manage
   owner_auto_permission: false
+master_data_profile:
+  kind: business
+  domain: quality
+  owner: masterdata.quality
+  sharing: tenant

@@ -348,3 +348,8 @@ category_config:
   update_permission: payment_term:update
   delete_permission: payment_term:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: reference
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant

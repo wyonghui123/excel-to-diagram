@@ -391,3 +391,8 @@ ui_view_config:
       - title: 其他
         columns:
           - fields: [note]
+master_data_profile:
+  kind: business
+  domain: quality
+  owner: masterdata.quality
+  sharing: tenant

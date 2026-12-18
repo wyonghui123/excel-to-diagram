@@ -1,0 +1,21 @@
+# 数据质量规则：设备（equipment）
+# 真源：spec-masterdata-enterprise-followup-2026-12-18 §2.5；闭集 check，只读扫描。
+version: 1
+rules:
+  - id: equipment_no_required
+    object: equipment
+    severity: error
+    check: required
+    field: equipment_no
+
+  - id: equipment_name_required
+    object: equipment
+    severity: error
+    check: required
+    field: name
+
+  - id: equipment_no_unique
+    object: equipment
+    severity: error
+    check: unique
+    field: equipment_no

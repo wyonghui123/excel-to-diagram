@@ -635,6 +635,9 @@ class BOFramework:
             'persistent': getattr(meta_obj, 'persistent', True),
             'bo_category': str(meta_obj.bo_category) if getattr(meta_obj, 'bo_category', None) else None,
             'bo_sub_category': str(meta_obj.bo_sub_category) if getattr(meta_obj, 'bo_sub_category', None) else None,
+            # [EM-P0-1 2026-12-18] 主数据治理画像（只读，与 bo_category 并列）
+            'master_data_profile': self._make_json_safe(
+                getattr(meta_obj, 'master_data_profile', None) or {}),
             'key_template': getattr(meta_obj, 'key_template', None) or {},
             'cascade_select': getattr(meta_obj, 'cascade_select', None) or [],
             'deletability': self._make_json_safe(getattr(meta_obj, 'deletability', None)) if getattr(meta_obj, 'deletability', None) else {},

@@ -1,0 +1,21 @@
+# 数据质量规则：员工（employee）
+# 真源：spec-masterdata-enterprise-followup-2026-12-18 §2.5；闭集 check，只读扫描。
+version: 1
+rules:
+  - id: employee_no_required
+    object: employee
+    severity: error
+    check: required
+    field: employee_no
+
+  - id: employee_name_required
+    object: employee
+    severity: error
+    check: required
+    field: name
+
+  - id: employee_no_unique
+    object: employee
+    severity: error
+    check: unique
+    field: employee_no

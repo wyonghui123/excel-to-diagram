@@ -19,7 +19,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 设备实际装配行
-  category: auxiliary
+  category: business_document_line
   aliases:
     - 实际 BOM
     - 装配行
@@ -474,3 +474,8 @@ ui_view_config:
         label: 生效与来源
         type: fields
         fields: [valid_from, valid_to, status, source, source_structure_line_id, deviation_reason, note]
+master_data_profile:
+  kind: business
+  domain: asset
+  owner: masterdata.asset
+  sharing: tenant

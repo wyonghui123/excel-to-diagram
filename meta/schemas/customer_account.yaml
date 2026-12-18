@@ -610,3 +610,15 @@ ui_view_config:
       useMetaList: true
       enableDetail: true
       enableAutoCrud: true
+master_data_profile:
+  kind: core
+  domain: party
+  owner: masterdata.party
+  sharing: tenant
+  change_fields:
+    - relation_id
+    - name
+    - tax_classification_id
+    - default_payment_term_id
+    - default_incoterm_code
+    - default_rate_table_id

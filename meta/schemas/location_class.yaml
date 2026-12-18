@@ -720,3 +720,8 @@ category_config:
   update_permission: location_class:update
   delete_permission: location_class:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: business
+  domain: location
+  owner: masterdata.location
+  sharing: tenant

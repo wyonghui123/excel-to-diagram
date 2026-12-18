@@ -552,6 +552,59 @@ def parse_import_export_config(data: Dict[str, Any]) -> ImportExportConfig:
     )
 
 
+_MASTER_DATA_PROFILE_KEYS = frozenset({
+    "kind", "domain", "owner", "sharing", "change_fields",
+})
+
+
+def parse_master_data_profile(raw: Any, obj_id: str = "",
+                              source_file: str = "") -> Dict[str, Any]:
+    """解析 ``master_data_profile`` 块（EM-P0-1）。
+
+    缺省 ``{}``；非映射 / 未知键 / 缺必填键 / 词表外取值在加载期直接报错。
+    """
+    if raw is None:
+        return {}
+    where = "{0} ({1})".format(obj_id or '?', source_file or '?')
+    if not isinstance(raw, dict):
+        raise ValueError(
+            "[master_data_profile] {0}: 必须是映射".format(where))
+    unknown = set(raw) - _MASTER_DATA_PROFILE_KEYS
+    if unknown:
+        raise ValueError(
+            "[master_data_profile] {0}: 未知键 {1}".format(
+                where, sorted(unknown)))
+    for key in ('kind', 'domain', 'owner', 'sharing'):
+        if key not in raw:
+            raise ValueError(
+                "[master_data_profile] {0}: 缺少必填键 {1}".format(where, key))
+        value = raw.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(
+                "[master_data_profile] {0}: {1} 必须是非空字符串".format(where, key))
+    from meta.core.masterdata_registry import load_scope_config
+    scope = load_scope_config()
+    for key, allowed_key in (('kind', 'kinds'), ('domain', 'domains'),
+                             ('sharing', 'sharings')):
+        if raw[key] not in scope[allowed_key]:
+            raise ValueError(
+                "[master_data_profile] {0}: {1}={2!r} 不在允许集合内".format(
+                    where, key, raw[key]))
+    if 'change_fields' in raw:
+        fields = raw.get('change_fields')
+        if (not isinstance(fields, list) or not fields
+                or any(not isinstance(item, str) or not item.strip()
+                       for item in fields)):
+            raise ValueError(
+                "[master_data_profile] {0}: change_fields 必须是非空字符串列表".format(
+                    where))
+        if len(set(fields)) != len(fields):
+            raise ValueError(
+                "[master_data_profile] {0}: change_fields 存在重复项".format(where))
+    return dict(raw)
+
+
+
 def parse_alternative_keys(raw: Any, fields: List[MetaField],
                            obj_id: str = "",
                            source_file: str = "") -> List[MetaAlternativeKey]:
@@ -4133,6 +4186,10 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         # [MDM 2026-11-22] 字段主控与合成顺序声明（master_data 消费）
         mastered_by=[dict(item) for item in (data.get("mastered_by") or [])
                      if isinstance(item, dict)],
+        # [EM-P0-1 2026-12-18] 主数据治理画像（只读治理元数据）
+        master_data_profile=parse_master_data_profile(
+            data.get("master_data_profile"), str(data.get("id", "") or ""),
+            source_file),
         ui_view_config=ui_view_config,
         ui_view_configs=ui_view_configs,
         # [C9 2026-11-21] 按钮声明（ui_detail_derivation 消费，派生 detail.actions）
@@ -4151,6 +4208,7 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         ),
         # [租户 P1 2026-11-17] 显式租户归属；空 = 生成器按 tenancy.py 分类推断
         tenancy=(data.get("tenancy") or ""),
+        tenancy_reason=(data.get("tenancy_reason") or ""),
         state_machine_required=data.get("requires_state_machine", False),
         # [Reversal Platform D1 2026-11-06] 逆向写面声明（规格 §7）
         doc_effect=data.get("doc_effect") or {},
@@ -4331,6 +4389,7 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
 
     # [P4-3 R3-4] 保存加载期声明快照，供 declaration_loader 的 registry 优先读取。
     obj.raw_declaration = data
+    obj.source_file = source_file
     return obj
 
 
@@ -4607,7 +4666,7 @@ def ensure_crud_actions(obj: 'MetaObject') -> 'MetaObject':
 #   v1 pickle 反序列化出的旧实例缺这两个属性 ⇒ asdict 抛 AttributeError。
 # v3 (2026-11-20): MetaObject 新增 field_sets（FieldSet v1）；旧进程写入的
 #   v2 pickle 反序列化实例缺该属性 ⇒ 访问时 AttributeError。
-_DIR_CACHE_VERSION = 3
+_DIR_CACHE_VERSION = 4
 
 
 def _dir_dependency_stamp() -> str:

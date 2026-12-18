@@ -99,6 +99,7 @@ fields:
     max_length: 200
     description: 工号（再入职沿用原号；按法人雇主 + status='active' 唯一）
     semantics:
+      cde: true
       meaning: 工号
       business_key: true
       searchable: true
@@ -115,6 +116,7 @@ fields:
     max_length: 200
     description: 姓名（缓存列，真源 person_profile 对应 party 名称；改名走服务同步）
     semantics:
+      cde: true
       meaning: 员工姓名
       display_name: true
       searchable: true
@@ -211,6 +213,7 @@ fields:
     required: true
     description: 法人雇主（legal employer，Oracle work relationship 的 person↔法人 段）
     semantics:
+      cde: true
       meaning: 组织引用
       display:
         type: association
@@ -313,6 +316,7 @@ fields:
     nullable: true
     description: 岗位主数据引用（主职 assignment 投影刷新，只读维度来源）
     semantics:
+      cde: true
       meaning: 岗位引用
     ui:
       widget: input
@@ -732,3 +736,25 @@ category_config:
   update_permission: employee:update
   delete_permission: employee:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: core
+  domain: workforce
+  owner: masterdata.workforce
+  sharing: tenant
+mastered_by:
+  - field: employee_no
+    source: "*"
+    compose: [most_recent, tiebreaker_keep_local]
+    on_conflict: reject
+  - field: name
+    source: "*"
+    compose: [most_recent, tiebreaker_keep_local]
+    on_conflict: manual
+  - field: org_id
+    source: "*"
+    compose: [most_recent, tiebreaker_keep_local]
+    on_conflict: manual
+  - field: position_id
+    source: "*"
+    compose: [most_recent, tiebreaker_keep_local]
+    on_conflict: manual

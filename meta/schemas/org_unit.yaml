@@ -47,6 +47,7 @@ fields:
     description: 技术主键
 
   - id: code
+    semantics: {cde: true}
     name: 组织编码
     type: string
     db_column: code
@@ -55,6 +56,7 @@ fields:
     description: 业务唯一编码（人事口径），用于与安全组织 code 精确匹配
 
   - id: name
+    semantics: {cde: true}
     name: 组织名称
     type: string
     db_column: name
@@ -95,6 +97,7 @@ fields:
     description: 组织负责人员工 ID（employees.id）
 
   - id: security_org_id
+    semantics: {cde: true}
     name: 对应安全组织
     type: integer
     db_column: security_org_id
@@ -133,3 +136,21 @@ actions: []
 
 ui_view_config:
   skip_auto_menu: true
+master_data_profile:
+  kind: core
+  domain: organization
+  owner: masterdata.organization
+  sharing: tenant
+mastered_by:
+  - field: code
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: reject
+  - field: name
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: manual
+  - field: security_org_id
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: manual

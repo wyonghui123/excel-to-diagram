@@ -374,3 +374,8 @@ category_config:
   update_permission: lock_code:update
   delete_permission: lock_code:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: business
+  domain: location
+  owner: masterdata.location
+  sharing: tenant

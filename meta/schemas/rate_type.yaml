@@ -26,7 +26,7 @@ aspects: [audit_aspect]
 
 semantics:
   meaning: 定价费率类型（配置对象）
-  category: system_entity
+  category: business_config
   business_key: [code]
   display_name_field: name
   aliases:
@@ -529,3 +529,8 @@ import_export:
   cascade_import: false
   conflict_strategy: upsert
   conflict_key: code
+master_data_profile:
+  kind: reference
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant

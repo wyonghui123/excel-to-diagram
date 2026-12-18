@@ -617,3 +617,16 @@ ui_view_config:
           - tax_classification_id
           - default_payment_term_id
           - description
+master_data_profile:
+  kind: core
+  domain: party
+  owner: masterdata.party
+  sharing: tenant
+  change_fields:
+    - relation_id
+    - name
+    - supplier_type
+    - tax_classification_id
+    - default_payment_term_id
+    - default_outsourcing_location_id
+    - invoice_match_mode

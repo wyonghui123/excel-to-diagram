@@ -631,3 +631,8 @@ category_config:
   update_permission: operation_resource_requirement:update
   delete_permission: operation_resource_requirement:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: business
+  domain: manufacturing
+  owner: masterdata.manufacturing
+  sharing: tenant

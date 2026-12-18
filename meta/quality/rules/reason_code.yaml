@@ -1,0 +1,29 @@
+# 数据质量规则：原因码（reason_code）
+# 真源：spec-masterdata-enterprise-followup-2026-12-18 §2.5；闭集 check，只读扫描。
+version: 1
+rules:
+  - id: reason_code_scope_code_required
+    object: reason_code
+    severity: error
+    check: required
+    field: code
+
+  - id: reason_code_name_required
+    object: reason_code
+    severity: error
+    check: required
+    field: name
+
+  - id: reason_code_scope_required
+    object: reason_code
+    severity: error
+    check: required
+    field: scope
+
+  - id: reason_code_scope_code_unique
+    object: reason_code
+    severity: error
+    check: unique
+    field: code
+    params:
+      group: [scope, code]

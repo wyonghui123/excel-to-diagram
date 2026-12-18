@@ -281,3 +281,8 @@ action_runtime:
     permission: location:create
     governance: none
     idempotent: true
+master_data_profile:
+  kind: business
+  domain: location
+  owner: masterdata.location
+  sharing: tenant

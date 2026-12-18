@@ -228,3 +228,69 @@ indexes:
 
 relations: []
 actions: []
+master_data_profile:
+  kind: business
+  domain: warehouse
+  owner: masterdata.warehouse
+  sharing: tenant
+
+ui_view_config:
+  version: 1
+  list:
+    columns:
+      - field: profile_key
+        width: 180
+        filterable: true
+      - field: source_object_type
+        width: 160
+      - field: source_line_object_type
+        width: 180
+      - field: default_direction
+        width: 120
+      - field: open_qty_action
+        width: 140
+      - field: is_enabled
+        width: 100
+    searchFields:
+      - profile_key
+    defaultSort:
+      field: profile_key
+      order: asc
+  form:
+    title: 履约来源配置
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [profile_key, source_object_type]
+          - fields: [source_line_object_type, default_direction]
+          - fields: [allowed_channels, completion_basis]
+          - fields: [open_qty_action, validate_action]
+      - title: 写回与结算
+        columns:
+          - fields: [writeback_action, acceptance_source]
+          - fields: [service_settlement_mode, is_enabled]
+      - title: 说明
+        columns:
+          - fields: [description]
+  detail:
+    layout: tabs
+    title: "{record.profile_key} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - profile_key
+          - source_object_type
+          - source_line_object_type
+          - allowed_channels
+          - default_direction
+          - open_qty_action
+          - validate_action
+          - writeback_action
+          - completion_basis
+          - acceptance_source
+          - service_settlement_mode
+          - is_enabled
+          - description

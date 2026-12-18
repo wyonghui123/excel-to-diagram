@@ -480,3 +480,8 @@ ui_view_config:
         label: 量程与投影
         type: fields
         fields: [lower_limit, upper_limit, rollover_value, decimal_places, is_mandatory, last_reading_at, last_logical_value, note]
+master_data_profile:
+  kind: core
+  domain: asset
+  owner: masterdata.asset
+  sharing: tenant

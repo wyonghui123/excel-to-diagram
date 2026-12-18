@@ -532,3 +532,8 @@ category_config:
   update_permission: calendar:update
   delete_permission: calendar:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: business
+  domain: manufacturing
+  owner: masterdata.manufacturing
+  sharing: tenant

@@ -231,3 +231,67 @@ indexes:
     type: partial
     condition: "location_group_id IS NOT NULL"
     name: idx_inventory_allocation_rule_location_group
+master_data_profile:
+  kind: business
+  domain: warehouse
+  owner: masterdata.warehouse
+  sharing: tenant
+
+ui_view_config:
+  version: 1
+  list:
+    columns:
+      - field: channel
+        width: 140
+        filterable: true
+      - field: scope_level
+        width: 130
+      - field: scope_id
+        width: 140
+      - field: location_group_id
+        width: 160
+      - field: cap_qty
+        width: 120
+      - field: used_qty
+        width: 120
+      - field: priority
+        width: 100
+      - field: valid_from
+        width: 120
+      - field: valid_to
+        width: 120
+    searchFields:
+      - channel
+    defaultSort:
+      field: priority
+      order: asc
+  form:
+    title: 库存分配规则
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [channel, scope_level]
+          - fields: [scope_id, location_group_id]
+          - fields: [priority]
+      - title: 配额与有效期
+        columns:
+          - fields: [cap_qty, used_qty]
+          - fields: [valid_from, valid_to]
+  detail:
+    layout: tabs
+    title: 库存分配规则详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - channel
+          - scope_level
+          - scope_id
+          - location_group_id
+          - cap_qty
+          - used_qty
+          - priority
+          - valid_from
+          - valid_to
