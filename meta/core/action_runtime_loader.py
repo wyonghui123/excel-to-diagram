@@ -501,6 +501,15 @@ def load_declarations(schema_dir: Optional[Path] = None) -> List[ActionRuntimeDe
     return declarations
 
 
+def declared_action_permission(action_ref: str,
+                               schema_dir: Optional[Path] = None) -> Optional[str]:
+    """从 YAML action_runtime 声明读取动作权限（设计期唯一真源）。"""
+    for declaration in load_declarations(schema_dir):
+        if declaration.action_ref == action_ref:
+            return declaration.kwargs.get('permission_required')
+    return None
+
+
 #: 声明解析缓存：key = (目录, ((文件名, mtime_ns, size), ...))
 _DECLARATION_CACHE: Dict[
     Tuple[str, Tuple[Tuple[str, int, int], ...]], List[ActionRuntimeDeclaration]

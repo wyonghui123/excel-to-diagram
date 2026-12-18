@@ -1,0 +1,712 @@
+# 现金预支 (Expense Advance) — 财务费控 P1
+# 依据: docs/specs/spec-finance-expense-control-2026-12-18.md §4.5 / §5.3 / §6.7
+id: expense_advance
+name: 现金预支
+table_name: expense_advances
+display_name_field: advance_no
+description: 员工现金预支主单（审批、支付、核销余额派生）
+aspects: [audit_aspect, document_type_aspect]
+tenancy: tenant
+
+authorization:
+  check: true
+  permissions:
+    create: expense_advance:create
+    read: expense_advance:read
+    update: expense_advance:update
+    delete: expense_advance:delete
+    submit: expense_advance:submit
+    approve: expense_advance:approve
+    reject: expense_advance:reject
+    pay: expense_advance:pay
+
+semantics:
+  meaning: 现金预支
+  category: business_document
+  business_key: [advance_no]
+  aliases: [现金预支, 预支单, Cash Advance, Expense Advance]
+
+document:
+  number_field: advance_no
+  business_date_field: created_at
+  state_field: status
+  numbering:
+    id: ADV_STD
+    type_table: type_definitions
+  document_type_field: document_type_id
+  version_field: version
+  snapshot_fields: [advance_no, document_type_id, employee_id, org_id, currency_id, amount]
+
+concurrency:
+  strategy: optimistic
+  required: true
+
+approval:
+  id: approve
+  table: expense_advances
+  amount_fields: [amount]
+  title_field: advance_no
+  app_id: finance
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+field_policies:
+  - id: expense_advance_after_submit_readonly
+    fields: [advance_no, document_type_id, employee_id, org_id, currency_id, amount, request_id]
+    when: {state: [submitted, pending_approval, approved, rejected, paid, partially_settled, settled, cancelled]}
+    effect: readonly
+  - id: expense_advance_derived_readonly
+    fields: [status, settled_amount, outstanding_amount, paid_at, approval_task_id, version]
+    when: {state: all}
+    effect: readonly
+
+guards:
+  - name: record_state_is_draft
+    actions: [crud_delete]
+    params:
+      state_field: status
+      allowed_states: [draft]
+      label: 现金预支
+      rule: EXPENSE_ADVANCE_DELETE_ONLY_DRAFT
+  - name: state_field_immutability
+    actions: [crud_update]
+    params:
+      status_field: status
+      immutable_unless: draft
+      immutable_fields: [advance_no, employee_id, org_id, currency_id]
+      immutable_rule: EXPENSE_ADVANCE_FIELD_IMMUTABLE
+
+states:
+  - {code: draft, label: 草稿, category: initial, seq: 1}
+  - {code: submitted, label: 已提交, category: normal, seq: 2}
+  - {code: pending_approval, label: 待审批, category: normal, seq: 3}
+  - {code: approved, label: 已批准, category: normal, seq: 4}
+  - {code: rejected, label: 已拒绝, category: terminal, seq: 5}
+  - {code: paid, label: 已支付, category: normal, seq: 6}
+  - {code: partially_settled, label: 部分核销, category: normal, seq: 7}
+  - {code: settled, label: 已结清, category: terminal, seq: 8}
+  - {code: cancelled, label: 已取消, category: terminal, seq: 9}
+
+transitions:
+  - action: submit
+    from: [draft]
+    to: submitted
+  - action: approve
+    from: [pending_approval]
+    to: approved
+  - action: reject
+    from: [pending_approval]
+    to: rejected
+  - action: pay
+    from: [approved]
+    to: paid
+  - action: cancel
+    from: [draft, submitted, approved]
+    to: cancelled
+  - action: reverse_settlement_to_paid
+    from: [partially_settled]
+    to: paid
+  - action: reverse_settlement_to_partial
+    from: [settled]
+    to: partially_settled
+  - action: reverse_settlement_to_paid_from_settled
+    from: [settled]
+    to: paid
+
+rules:
+  - id: submit_expense_advance
+    name: 提交预支
+    type: state_transition
+    action_ref: expense_advance:submit
+    state_field: status
+    from_states: [draft]
+    to_state: submitted
+    triggers: [before_update]
+  - id: approve_expense_advance
+    name: 批准预支
+    type: state_transition
+    action_ref: expense_advance:approve
+    state_field: status
+    from_states: [pending_approval]
+    to_state: approved
+    triggers: [before_update]
+  - id: reject_expense_advance
+    name: 拒绝预支
+    type: state_transition
+    action_ref: expense_advance:reject
+    state_field: status
+    from_states: [pending_approval]
+    to_state: rejected
+    triggers: [before_update]
+  - id: pay_expense_advance
+    name: 支付预支
+    type: state_transition
+    action_ref: expense_advance:pay
+    state_field: status
+    from_states: [approved]
+    to_state: paid
+    triggers: [before_update]
+  - id: cancel_expense_advance
+    name: 取消预支
+    type: state_transition
+    action_ref: expense_advance:update
+    state_field: status
+    from_states: [draft, submitted, approved]
+    to_state: cancelled
+    triggers: [before_update]
+  - id: submit_advance_route_approval
+    name: 提交后进入审批
+    type: state_transition
+    action_ref: expense_advance:submit
+    state_field: status
+    from_states: [submitted]
+    to_state: pending_approval
+    triggers: [after_update]
+  - id: submit_advance_route_approved
+    name: 无审批直接批准
+    type: state_transition
+    action_ref: expense_advance:submit
+    state_field: status
+    from_states: [submitted]
+    to_state: approved
+    triggers: [after_update]
+  - id: advance_route_partially_settled
+    name: 部分核销
+    type: state_transition
+    action_ref: expense_advance:pay
+    state_field: status
+    from_states: [paid]
+    to_state: partially_settled
+    triggers: [after_update]
+  - id: advance_route_settled
+    name: 核销结清
+    type: state_transition
+    action_ref: expense_advance:pay
+    state_field: status
+    from_states: [paid, partially_settled]
+    to_state: settled
+    triggers: [after_update]
+  - id: advance_reverse_to_paid
+    name: 核销冲销恢复已支付
+    type: state_transition
+    action_ref: expense_advance:pay
+    state_field: status
+    from_states: [partially_settled]
+    to_state: paid
+    triggers: [after_update]
+  - id: advance_reverse_to_partial
+    name: 核销冲销恢复部分核销
+    type: state_transition
+    action_ref: expense_advance:pay
+    state_field: status
+    from_states: [settled]
+    to_state: partially_settled
+    triggers: [after_update]
+  - id: advance_reverse_to_paid_from_settled
+    name: 核销冲销恢复已支付（结清后冲销）
+    type: state_transition
+    action_ref: expense_advance:pay
+    state_field: status
+    from_states: [settled]
+    to_state: paid
+    triggers: [after_update]
+
+action_runtime:
+  - action_ref: expense_advance.submit
+    handler: meta.services.expense_advance_service:submit_advance_handler
+    description: 提交预支（关联申请门禁→审批任务或免审）
+    permission: expense_advance:submit
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+  - action_ref: expense_advance.approve
+    handler: meta.services.expense_advance_service:approve_advance_handler
+    description: 批准预支
+    permission: expense_advance:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        comment: {type: string}
+  - action_ref: expense_advance.reject
+    handler: meta.services.expense_advance_service:reject_advance_handler
+    description: 拒绝预支
+    permission: expense_advance:reject
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        reason: {type: string}
+  - action_ref: expense_advance.pay
+    handler: meta.services.expense_advance_service:pay_advance_handler
+    description: 预支付款回执（approved→paid）
+    permission: expense_advance:pay
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        payment_reference: {type: string}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: advance_no
+    name: 预支单号
+    type: string
+    db_column: advance_no
+    required: true
+    unique: true
+    max_length: 40
+    description: 预支单号（number_sequence ADV_STD）
+    semantics:
+      meaning: 预支单号
+      business_key: true
+      readonly_always: true
+      immutable: true
+    ui:
+      widget: input
+      editable: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: document_type_id
+    name: 单据类型
+    type: integer
+    db_column: document_type_id
+    nullable: true
+    description: 文档类型（type_definitions header 层）
+    semantics:
+      meaning: 文档类型引用
+      immutable: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 15
+
+  - id: employee_id
+    name: 预支员工
+    type: integer
+    db_column: employee_id
+    required: true
+    description: 预支员工（employee.id）
+    semantics:
+      meaning: 预支员工引用
+      immutable: true
+      target_bo: employee
+    value_help:
+      source:
+        type: relation
+        target_bo: employee
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: employee
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: request_id
+    name: 关联申请
+    type: integer
+    db_column: request_id
+    nullable: true
+    description: 关联事前申请（可空）
+    semantics:
+      meaning: 关联事前申请引用
+      immutable: true
+      target_bo: expense_request
+    value_help:
+      source:
+        type: relation
+        target_bo: expense_request
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: expense_request
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 归属组织
+    semantics:
+      meaning: 归属组织引用
+      immutable: true
+      target_bo: org
+    value_help:
+      source:
+        type: relation
+        target_bo: org
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: org
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: amount
+    name: 预支金额
+    type: number
+    db_column: amount
+    required: true
+    description: 预支金额（>0）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 4
+    semantics:
+      meaning: 预支金额
+      immutable: true
+    ui:
+      widget: number
+      fieldGroup: 金额
+      fieldGroupPosition: 50
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    required: true
+    description: 预支币种
+    semantics:
+      meaning: 预支币种引用
+      immutable: true
+      target_bo: currency
+    value_help:
+      source:
+        type: relation
+        target_bo: currency
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: currency
+      fieldGroup: 金额
+      fieldGroupPosition: 60
+
+  - id: purpose
+    name: 预支用途
+    type: text
+    db_column: purpose
+    nullable: true
+    description: 预支用途说明
+    semantics:
+      meaning: 预支用途
+      searchable: true
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+      fieldGroupPosition: 70
+
+  - id: expected_settlement_date
+    name: 预计核销日期
+    type: date
+    db_column: expected_settlement_date
+    nullable: true
+    description: 预计核销日期
+    semantics:
+      meaning: 预计核销日期
+    ui:
+      widget: date
+      fieldGroup: 基本信息
+      fieldGroupPosition: 80
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 24
+    default: draft
+    description: 预支状态
+    enum_values:
+      - {value: draft, label: 草稿, is_initial: true}
+      - {value: submitted, label: 已提交}
+      - {value: pending_approval, label: 待审批}
+      - {value: approved, label: 已批准}
+      - {value: rejected, label: 已拒绝}
+      - {value: paid, label: 已支付}
+      - {value: partially_settled, label: 部分核销}
+      - {value: settled, label: 已结清}
+      - {value: cancelled, label: 已取消}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_advance_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 预支状态
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      fieldGroup: 状态
+      fieldGroupPosition: 90
+
+  - id: settled_amount
+    name: 已核销金额
+    type: number
+    db_column: settled_amount
+    required: true
+    default: 0
+    description: 派生：sum(applications.applied_amount)
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 已核销金额（派生）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 金额
+      fieldGroupPosition: 100
+
+  - id: outstanding_amount
+    name: 未核销余额
+    type: number
+    db_column: outstanding_amount
+    required: true
+    default: 0
+    description: 派生：amount - settled_amount
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 未核销余额（派生）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 金额
+      fieldGroupPosition: 110
+
+  - id: paid_at
+    name: 支付时间
+    type: datetime
+    db_column: paid_at
+    nullable: true
+    description: 预支付款完成时间
+    semantics:
+      meaning: 支付时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      fieldGroup: 时间
+      fieldGroupPosition: 120
+
+  - id: approval_task_id
+    name: 审批任务
+    type: integer
+    db_column: approval_task_id
+    nullable: true
+    description: 审批任务 ID（tasks）
+    semantics:
+      meaning: 审批任务引用
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 状态
+      fieldGroupPosition: 130
+
+  - id: payment_id
+    name: 付款指令
+    type: integer
+    db_column: payment_id
+    nullable: true
+    description: 预支付款指令引用（可空）
+    semantics:
+      meaning: 付款指令引用
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 状态
+      fieldGroupPosition: 140
+
+  - id: version
+    name: 版本
+    type: integer
+    db_column: version
+    required: true
+    default: 0
+    description: 乐观锁版本
+    semantics:
+      meaning: 乐观锁版本号
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 其他
+      fieldGroupPosition: 150
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - {fields: [advance_no], unique: true, name: uq_expense_advance_no}
+  - {fields: [employee_id, status], name: idx_expense_advance_employee_status}
+  - {fields: [status], name: idx_expense_advance_status}
+  - {fields: [org_id], name: idx_expense_advance_org}
+
+relations:
+  - {id: expense_advance_to_employee, name: 预支员工, type: reference, target: employee, source_field: employee_id, target_field: id, cardinality: N:1, description: 预支员工引用}
+  - {id: expense_advance_to_request, name: 关联申请, type: reference, target: expense_request, source_field: request_id, target_field: id, cardinality: N:1, description: 关联事前申请（可空）}
+  - {id: expense_advance_to_org, name: 归属组织, type: reference, target: org, source_field: org_id, target_field: id, cardinality: N:1, description: 归属组织引用}
+  - {id: expense_advance_to_currency, name: 币种, type: reference, target: currency, source_field: currency_id, target_field: id, cardinality: N:1, description: 预支币种引用}
+
+seeds:
+  types:
+    - {level: header, code: EXP_ADV_STD, name: 标准预支单, status: active}
+  numbering:
+    code: ADV_STD
+    name: 费用预支单号
+    pattern: 'ADV-{DATE:yyyymm}-{SEQ:5}'
+    date_field: created_at
+    start_value: 1
+    on_exhaust: error
+    preview: ADV-202612-00001
+    description: 预支单号（ADV-yyyymm-#####）
+  permissions:
+    - expense_advance:create
+    - expense_advance:read
+    - expense_advance:update
+    - expense_advance:delete
+    - expense_advance:submit
+    - expense_advance:approve
+    - expense_advance:reject
+    - expense_advance:pay
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: page
+    title: 现金预支
+    columns:
+      - {field: advance_no, width: 160, sortable: true}
+      - {field: employee_id, width: 120}
+      - {field: amount, width: 120}
+      - {field: settled_amount, width: 120}
+      - {field: outstanding_amount, width: 120}
+      - {field: status, width: 120, filterable: true, filter_type: select}
+    searchFields: [advance_no, purpose]
+    filters: [status, org_id, employee_id]
+    defaultSort: {field: id, order: desc}
+  form:
+    title: 现金预支
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [advance_no, employee_id]
+          - fields: [org_id, request_id]
+          - fields: [amount, currency_id]
+          - fields: [expected_settlement_date, purpose]
+      - title: 状态与余额
+        columns:
+          - fields: [status, paid_at]
+          - fields: [settled_amount, outstanding_amount]
+  detail:
+    layout: tabs
+    title: "{record.advance_no} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [advance_no, document_type_id, employee_id, request_id, org_id, amount, currency_id, purpose, expected_settlement_date, status, paid_at, settled_amount, outstanding_amount]
+      - id: applications
+        label: 核销记录
+        type: child
+        child_object: expense_advance_application

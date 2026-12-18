@@ -166,6 +166,26 @@ class DocumentNumberError(ValueError):
         self.rule = rule
 
 
+def fallback_number(data_source, table: str, prefix: str, *,
+                    id_column: str = 'id', date_text: str = None,
+                    offset: int = 1, width: int = 5) -> str:
+    """统一旧格式兜底编号（`PREFIX-YYYYMM-NNNNN`），供各域声明式回落使用。
+
+    取号/回落均应在事务外调用。序号取当前表 MAX(id)+offset；仅供未绑定编号
+    序列的环境兜底，不替代 DocumentNumberService 序列分配。
+    """
+    from datetime import datetime
+    max_id = 0
+    try:
+        row = data_source.execute(
+            'SELECT COALESCE(MAX(%s), 0) FROM %s' % (id_column, table)).fetchone()
+        max_id = int(row[0] or 0) if row else 0
+    except Exception:  # noqa: BLE001
+        max_id = 0
+    stamp = (date_text or datetime.now().isoformat())[:7].replace('-', '')
+    return '%s-%s-%0*d' % (prefix, stamp, int(width), max_id + int(offset or 0))
+
+
 class DocumentNumberService:
     def __init__(self, data_source):
         self._ds = data_source

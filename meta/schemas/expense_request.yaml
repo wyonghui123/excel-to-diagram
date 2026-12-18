@@ -1,0 +1,734 @@
+# 事前申请 (Expense Request) — 财务费控 P1
+# 依据: docs/specs/spec-finance-expense-control-2026-12-18.md §4.4 / §5.3 / §6.11
+id: expense_request
+name: 事前申请
+table_name: expense_requests
+display_name_field: request_no
+description: 事前申请/差旅授权（预审批与关联报销）
+aspects: [audit_aspect, document_type_aspect]
+tenancy: tenant
+
+authorization:
+  check: true
+  permissions:
+    create: expense_request:create
+    read: expense_request:read
+    update: expense_request:update
+    delete: expense_request:delete
+    submit: expense_request:submit
+    withdraw: expense_request:withdraw
+    approve: expense_request:approve
+    reject: expense_request:reject
+
+semantics:
+  meaning: 事前申请
+  category: business_document
+  business_key: [request_no]
+  aliases: [事前申请, 差旅申请, Expense Request, Travel Authorization]
+
+document:
+  number_field: request_no
+  business_date_field: created_at
+  state_field: status
+  numbering:
+    id: REQ_STD
+    type_table: type_definitions
+  document_type_field: document_type_id
+  version_field: version
+  snapshot_fields: [request_no, document_type_id, requester_employee_id, org_id,
+                    currency_id, policy_snapshot, submitted_at]
+
+concurrency:
+  strategy: optimistic
+  required: true
+
+approval:
+  id: approve
+  table: expense_requests
+  amount_fields: [estimated_amount]
+  title_field: request_no
+  app_id: finance
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+field_policies:
+  - id: expense_request_after_submit_readonly
+    fields: [request_no, document_type_id, requester_employee_id, org_id, currency_id,
+             policy_snapshot, check_result]
+    when: {state: [submitted, pending_approval, approved, rejected, withdrawn, closed, cancelled]}
+    effect: readonly
+  - id: expense_request_derived_readonly
+    fields: [status, submitted_at, approved_at, approval_task_id, version]
+    when: {state: all}
+    effect: readonly
+
+guards:
+  - name: record_state_is_draft
+    actions: [crud_delete]
+    params:
+      state_field: status
+      allowed_states: [draft]
+      label: 事前申请
+      rule: EXPENSE_REQUEST_DELETE_ONLY_DRAFT
+  - name: state_field_immutability
+    actions: [crud_update]
+    params:
+      status_field: status
+      immutable_unless: draft
+      immutable_fields: [request_no, document_type_id, requester_employee_id, org_id, currency_id]
+      immutable_rule: EXPENSE_REQUEST_FIELD_IMMUTABLE
+
+states:
+  - {code: draft, label: 草稿, category: initial, seq: 1}
+  - {code: submitted, label: 已提交, category: normal, seq: 2}
+  - {code: pending_approval, label: 待审批, category: normal, seq: 3}
+  - {code: approved, label: 已批准, category: normal, seq: 4}
+  - {code: rejected, label: 已拒绝, category: terminal, seq: 5}
+  - {code: withdrawn, label: 已撤回, category: normal, seq: 6}
+  - {code: closed, label: 已关闭, category: terminal, seq: 7}
+  - {code: cancelled, label: 已取消, category: terminal, seq: 8}
+
+transitions:
+  - action: submit
+    from: [draft]
+    to: submitted
+  - action: withdraw
+    from: [submitted, pending_approval]
+    to: withdrawn
+  - action: approve
+    from: [pending_approval]
+    to: approved
+  - action: reject
+    from: [pending_approval]
+    to: rejected
+  - action: close
+    from: [approved]
+    to: closed
+  - action: cancel
+    from: [draft, submitted, withdrawn]
+    to: cancelled
+
+rules:
+  - id: submit_expense_request
+    name: 提交事前申请
+    type: state_transition
+    action_ref: expense_request:submit
+    state_field: status
+    from_states: [draft]
+    to_state: submitted
+    triggers: [before_update]
+  - id: withdraw_expense_request
+    name: 撤回事前申请
+    type: state_transition
+    action_ref: expense_request:withdraw
+    state_field: status
+    from_states: [submitted, pending_approval]
+    to_state: withdrawn
+    triggers: [before_update]
+  - id: approve_expense_request
+    name: 批准事前申请
+    type: state_transition
+    action_ref: expense_request:approve
+    state_field: status
+    from_states: [pending_approval]
+    to_state: approved
+    triggers: [before_update]
+  - id: reject_expense_request
+    name: 拒绝事前申请
+    type: state_transition
+    action_ref: expense_request:reject
+    state_field: status
+    from_states: [pending_approval]
+    to_state: rejected
+    triggers: [before_update]
+  - id: close_expense_request
+    name: 关闭事前申请
+    type: state_transition
+    action_ref: expense_request:update
+    state_field: status
+    from_states: [approved]
+    to_state: closed
+    triggers: [before_update]
+  - id: cancel_expense_request
+    name: 取消事前申请
+    type: state_transition
+    action_ref: expense_request:update
+    state_field: status
+    from_states: [draft, submitted, withdrawn]
+    to_state: cancelled
+    triggers: [before_update]
+  - id: submit_request_route_approval
+    name: 提交后进入审批
+    type: state_transition
+    action_ref: expense_request:submit
+    state_field: status
+    from_states: [submitted]
+    to_state: pending_approval
+    triggers: [after_update]
+  - id: submit_request_route_approved
+    name: 无审批直接批准
+    type: state_transition
+    action_ref: expense_request:submit
+    state_field: status
+    from_states: [submitted]
+    to_state: approved
+    triggers: [after_update]
+
+action_runtime:
+  - action_ref: expense_request.submit
+    handler: meta.services.expense_advance_service:submit_request_handler
+    description: 提交事前申请（差标/预算前置校验→审批任务或免审）
+    permission: expense_request:submit
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+  - action_ref: expense_request.withdraw
+    handler: meta.services.expense_advance_service:withdraw_request_handler
+    description: 撤回事前申请
+    permission: expense_request:withdraw
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+  - action_ref: expense_request.approve
+    handler: meta.services.expense_advance_service:approve_request_handler
+    description: 批准事前申请
+    permission: expense_request:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        comment: {type: string}
+  - action_ref: expense_request.reject
+    handler: meta.services.expense_advance_service:reject_request_handler
+    description: 拒绝事前申请
+    permission: expense_request:reject
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        reason: {type: string}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: request_no
+    name: 申请单号
+    type: string
+    db_column: request_no
+    required: true
+    unique: true
+    max_length: 40
+    description: 事前申请单号（number_sequence REQ_STD）
+    semantics:
+      meaning: 事前申请单号
+      business_key: true
+      readonly_always: true
+      immutable: true
+    ui:
+      widget: input
+      editable: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: document_type_id
+    name: 单据类型
+    type: integer
+    db_column: document_type_id
+    nullable: true
+    description: 文档类型（type_definitions header 层）
+    semantics:
+      meaning: 文档类型引用
+      immutable: true
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 15
+
+  - id: title
+    name: 标题
+    type: string
+    db_column: title
+    required: true
+    max_length: 200
+    description: 事前申请标题
+    semantics:
+      meaning: 申请标题
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: purpose
+    name: 申请事由
+    type: text
+    db_column: purpose
+    nullable: true
+    description: 申请事由/业务目的
+    semantics:
+      meaning: 申请事由
+      searchable: true
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: destination
+    name: 目的地
+    type: string
+    db_column: destination
+    nullable: true
+    max_length: 160
+    description: 出差/业务目的地
+    semantics:
+      meaning: 目的地
+    ui:
+      widget: input
+      fieldGroup: 行程
+      fieldGroupPosition: 40
+
+  - id: start_date
+    name: 开始日期
+    type: date
+    db_column: start_date
+    nullable: true
+    description: 行程/事项开始日期
+    semantics:
+      meaning: 开始日期
+    ui:
+      widget: date
+      fieldGroup: 行程
+      fieldGroupPosition: 50
+
+  - id: end_date
+    name: 结束日期
+    type: date
+    db_column: end_date
+    nullable: true
+    description: 行程/事项结束日期
+    semantics:
+      meaning: 结束日期
+    ui:
+      widget: date
+      fieldGroup: 行程
+      fieldGroupPosition: 60
+
+  - id: estimated_amount
+    name: 预估金额
+    type: number
+    db_column: estimated_amount
+    required: true
+    default: 0
+    description: 预估金额（预算占用依据）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 预估金额
+    ui:
+      widget: number
+      fieldGroup: 金额
+      fieldGroupPosition: 70
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    required: true
+    description: 申请币种
+    semantics:
+      meaning: 申请币种引用
+      target_bo: currency
+    value_help:
+      source:
+        type: relation
+        target_bo: currency
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: currency
+      fieldGroup: 金额
+      fieldGroupPosition: 80
+
+  - id: requester_employee_id
+    name: 申请人
+    type: integer
+    db_column: requester_employee_id
+    required: true
+    description: 申请人（employee.id）
+    semantics:
+      meaning: 申请人引用
+      target_bo: employee
+    value_help:
+      source:
+        type: relation
+        target_bo: employee
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: employee
+      fieldGroup: 基本信息
+      fieldGroupPosition: 90
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 归属组织
+    semantics:
+      meaning: 归属组织引用
+      target_bo: org
+    value_help:
+      source:
+        type: relation
+        target_bo: org
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: org
+      fieldGroup: 基本信息
+      fieldGroupPosition: 100
+
+  - id: project_id
+    name: 项目
+    type: integer
+    db_column: project_id
+    nullable: true
+    description: 关联合规项目
+    semantics:
+      meaning: 项目引用
+      target_bo: project
+    value_help:
+      source:
+        type: relation
+        target_bo: project
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: project
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 110
+
+  - id: cost_owner_org_id
+    name: 成本承担组织
+    type: integer
+    db_column: cost_owner_org_id
+    nullable: true
+    description: 成本承担组织
+    semantics:
+      meaning: 成本承担组织引用
+      target_bo: org
+    value_help:
+      source:
+        type: relation
+        target_bo: org
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 120
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 24
+    default: draft
+    description: 申请状态
+    enum_values:
+      - {value: draft, label: 草稿, is_initial: true}
+      - {value: submitted, label: 已提交}
+      - {value: pending_approval, label: 待审批}
+      - {value: approved, label: 已批准}
+      - {value: rejected, label: 已拒绝}
+      - {value: withdrawn, label: 已撤回}
+      - {value: closed, label: 已关闭}
+      - {value: cancelled, label: 已取消}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_request_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 申请状态
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      fieldGroup: 状态
+      fieldGroupPosition: 130
+
+  - id: policy_snapshot
+    name: 政策快照
+    type: json
+    db_column: policy_snapshot
+    nullable: true
+    description: 提交时冻结的政策/差标快照
+    semantics:
+      meaning: 冻结政策快照
+      readonly_always: true
+    ui:
+      widget: textarea
+      editable: false
+      fieldGroup: 政策
+      fieldGroupPosition: 140
+
+  - id: check_result
+    name: 校验结果
+    type: json
+    db_column: check_result
+    nullable: true
+    description: 提交时差标/预算校验结果快照
+    semantics:
+      meaning: 提交校验结果
+      readonly_always: true
+    ui:
+      widget: textarea
+      editable: false
+      fieldGroup: 政策
+      fieldGroupPosition: 150
+
+  - id: approval_task_id
+    name: 审批任务
+    type: integer
+    db_column: approval_task_id
+    nullable: true
+    description: 审批任务 ID（tasks）
+    semantics:
+      meaning: 审批任务引用
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 状态
+      fieldGroupPosition: 160
+
+  - id: submitted_at
+    name: 提交时间
+    type: datetime
+    db_column: submitted_at
+    nullable: true
+    description: 提交时间
+    semantics:
+      meaning: 提交时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      fieldGroup: 时间
+      fieldGroupPosition: 170
+
+  - id: approved_at
+    name: 批准时间
+    type: datetime
+    db_column: approved_at
+    nullable: true
+    description: 批准时间
+    semantics:
+      meaning: 批准时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      fieldGroup: 时间
+      fieldGroupPosition: 180
+
+  - id: version
+    name: 版本
+    type: integer
+    db_column: version
+    required: true
+    default: 0
+    description: 乐观锁版本
+    semantics:
+      meaning: 乐观锁版本号
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 其他
+      fieldGroupPosition: 190
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - {fields: [request_no], unique: true, name: uq_expense_request_no}
+  - {fields: [requester_employee_id, status], name: idx_expense_request_requester_status}
+  - {fields: [status, submitted_at], name: idx_expense_request_status_submitted}
+  - {fields: [org_id], name: idx_expense_request_org}
+
+relations:
+  - {id: expense_request_to_requester, name: 申请人, type: reference, target: employee, source_field: requester_employee_id, target_field: id, cardinality: N:1, description: 申请人引用}
+  - {id: expense_request_to_org, name: 归属组织, type: reference, target: org, source_field: org_id, target_field: id, cardinality: N:1, description: 归属组织引用}
+  - {id: expense_request_to_currency, name: 币种, type: reference, target: currency, source_field: currency_id, target_field: id, cardinality: N:1, description: 申请币种引用}
+  - {id: expense_request_to_project, name: 项目, type: reference, target: project, source_field: project_id, target_field: id, cardinality: N:1, description: 项目引用（可空）}
+
+seeds:
+  types:
+    - {level: header, code: EXP_REQ_TRAVEL_AUTH, name: 差旅授权申请, status: active}
+    - {level: header, code: EXP_REQ_GENERAL, name: 一般事前申请, status: active}
+    - {level: header, code: EXP_REQ_ADVANCE, name: 预支申请, status: active}
+  numbering:
+    code: REQ_STD
+    name: 费用事前申请编号
+    pattern: 'REQ-{DATE:yyyymm}-{SEQ:5}'
+    date_field: created_at
+    start_value: 1
+    on_exhaust: error
+    preview: REQ-202612-00001
+    description: 事前申请单号（REQ-yyyymm-#####）
+  permissions:
+    - expense_request:create
+    - expense_request:read
+    - expense_request:update
+    - expense_request:delete
+    - expense_request:submit
+    - expense_request:withdraw
+    - expense_request:approve
+    - expense_request:reject
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: page
+    title: 事前申请
+    columns:
+      - {field: request_no, width: 160, sortable: true}
+      - {field: title, width: 180}
+      - {field: requester_employee_id, width: 120}
+      - {field: destination, width: 120}
+      - {field: estimated_amount, width: 120}
+      - {field: status, width: 110, filterable: true, filter_type: select}
+      - {field: start_date, width: 110}
+      - {field: end_date, width: 110}
+    searchFields: [request_no, title, destination]
+    filters: [status, org_id, requester_employee_id]
+    defaultSort: {field: id, order: desc}
+  form:
+    title: 事前申请
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [request_no, title]
+          - fields: [requester_employee_id, org_id]
+          - fields: [currency_id, estimated_amount]
+          - fields: [project_id, cost_owner_org_id]
+      - title: 行程与事由
+        columns:
+          - fields: [destination, start_date, end_date]
+          - fields: [purpose]
+      - title: 状态
+        columns:
+          - fields: [status, submitted_at, approved_at]
+  detail:
+    layout: tabs
+    title: "{record.request_no} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [request_no, document_type_id, title, purpose, destination, start_date, end_date, estimated_amount, currency_id, requester_employee_id, org_id, project_id, cost_owner_org_id, status, submitted_at, approved_at]
+      - id: policy
+        label: 校验快照
+        type: fields
+        fields: [policy_snapshot, check_result]

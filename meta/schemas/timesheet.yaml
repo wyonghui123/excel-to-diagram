@@ -25,6 +25,12 @@ description: 外部人员工时单（按派工与结算周期汇总工时，含�
 display_name_field: timesheet_no
 aspects: [audit_aspect]
 
+numbering:
+  id: ts
+  no_field: timesheet_no
+  date_field: period_start
+  fallback_sequence_code: TS
+
 semantics:
   meaning: 外部人员工时单
   category: transactional
@@ -231,3 +237,19 @@ indexes:
     name: uq_timesheet_period
 
 relations: []
+
+states:
+  - {code: draft, label: "草稿", category: initial, seq: 1}
+  - {code: submitted, label: "已提交", category: normal, seq: 2}
+  - {code: approved, label: "已审批", category: normal, seq: 3}
+  - {code: rejected, label: "已驳回", category: normal, seq: 4}
+  - {code: invoiced, label: "已开票", category: terminal, seq: 5}
+
+seeds:
+  numbering:
+    code: TS
+    name: 工时单编号
+    pattern: 'TS-{DATE:yyyymm}-{SEQ:4}'
+    date_field: period_start
+    start_value: 1
+    on_exhaust: error

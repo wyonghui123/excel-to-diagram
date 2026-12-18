@@ -1,0 +1,544 @@
+# 费用政策头 (Expense Policy) — 财务费控 P0
+# 依据: docs/specs/spec-finance-expense-control-2026-12-18.md §4.2 / §4.17 / §5.1
+# 定位: 费用政策头（适用范围、币种、生效期、状态、审计要求）；规则子表见 expense_policy_rule。
+id: expense_policy
+name: 费用政策
+table_name: expense_policies
+display_name_field: name
+description: 费用政策头（按 scope + 生效期匹配，规则由 expense_policy_rule 承载）
+aspects: [audit_aspect]
+tenancy: tenant
+
+authorization:
+  check: true
+  permissions:
+    create: expense_policy:create
+    read: expense_policy:read
+    update: expense_policy:update
+    delete: expense_policy:delete
+    activate: expense_policy:activate
+    retire: expense_policy:retire
+
+semantics:
+  meaning: 费用政策
+  category: business_config
+  business_key: [code]
+  aliases:
+    - 费用政策
+    - 差旅政策
+    - Expense Policy
+
+states:
+  - code: draft
+    label: 草稿
+    category: initial
+    seq: 1
+  - code: active
+    label: 生效中
+    seq: 2
+  - code: retired
+    label: 已停用
+    category: terminal
+    seq: 3
+
+field_policies:
+  - id: expense_policy_active_readonly
+    fields: [code, scope_type, scope_id, effective_from]
+    when: {state: [active, retired]}
+    effect: readonly
+  - id: expense_policy_retired_readonly
+    fields: [code, name, scope_type, scope_id, org_id, position_id, currency_id,
+             effective_from, effective_to, is_audit_required, receipt_threshold_amount]
+    when: {state: [retired]}
+    effect: readonly
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: expense_policy_rules
+      foreign_key: policy_id
+      message: 该政策下仍有规则，请先删除规则后再删除
+    - table: expense_claims
+      foreign_key: policy_id
+      message: 该政策已被报销单引用，不能删除，请改用停用
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: state_field_immutability
+    actions: [crud_update]
+    params:
+      status_field: status
+      immutable_unless: draft
+      immutable_fields: [code, scope_type, scope_id, effective_from]
+      immutable_rule: EXPENSE_POLICY_FIELD_IMMUTABLE
+      frozen_when: [retired]
+      frozen_fields: [code, name, scope_type, scope_id, org_id, position_id,
+                      currency_id, effective_from, effective_to, is_audit_required]
+      frozen_rule: EXPENSE_POLICY_RETIRED_READONLY
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 政策编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 32
+    description: 费用政策唯一编码
+    semantics:
+      meaning: 费用政策业务代码
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 政策名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 费用政策名称
+    semantics:
+      meaning: 费用政策显示名称
+      display_name: true
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: scope_type
+    name: 适用范围类型
+    type: string
+    db_column: scope_type
+    required: true
+    max_length: 24
+    default: global
+    description: 适用范围类型（global / legal_entity / org / position）
+    enum_values:
+      - value: global
+        label: 全局
+        is_initial: true
+      - value: legal_entity
+        label: 法人主体
+      - value: org
+        label: 组织
+      - value: position
+        label: 岗位
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_policy_scope
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 政策适用范围类型
+      filterable: true
+      filter_type: enum
+      filter_label: 适用范围类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 适用范围
+      fieldGroupPosition: 30
+
+  - id: scope_id
+    name: 适用范围ID
+    type: integer
+    db_column: scope_id
+    nullable: true
+    description: 适用范围对象 ID（global 时为空，否则对应 org/position/法人对象）
+    semantics:
+      meaning: 适用范围对象引用
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 40
+
+  - id: org_id
+    name: 组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 便捷组织引用（与 scope_type/scope_id 由服务校验一致）
+    semantics:
+      meaning: 政策适用组织引用
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 45
+
+  - id: position_id
+    name: 岗位
+    type: integer
+    db_column: position_id
+    nullable: true
+    description: 便捷岗位引用（与 scope_type/scope_id 由服务校验一致）
+    semantics:
+      meaning: 政策适用岗位引用
+    ui:
+      widget: select
+      relation: position
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 46
+
+  - id: currency_id
+    name: 限额币种
+    type: integer
+    db_column: currency_id
+    nullable: true
+    description: 政策限额币种（空则取法人本位币/报销单币种）
+    semantics:
+      meaning: 政策限额币种引用
+    ui:
+      widget: select
+      relation: currency
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 50
+
+  - id: effective_from
+    name: 生效日
+    type: date
+    db_column: effective_from
+    required: true
+    description: 政策生效日期
+    semantics:
+      meaning: 政策生效日期
+      filterable: true
+      filter_type: date
+      filter_label: 生效日
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 60
+
+  - id: effective_to
+    name: 失效日
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 政策失效日期（含当日，空=长期有效）
+    semantics:
+      meaning: 政策失效日期
+      filterable: true
+      filter_type: date
+      filter_label: 失效日
+    ui:
+      widget: date
+      clearable: true
+      fieldGroup: 有效期
+      fieldGroupPosition: 70
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: draft
+    description: 政策状态（draft / active / retired）
+    enum_values:
+      - value: draft
+        label: 草稿
+        is_initial: true
+      - value: active
+        label: 生效中
+      - value: retired
+        label: 已停用
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_policy_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 费用政策状态
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 80
+
+  - id: is_audit_required
+    name: 需要费用审计
+    type: boolean
+    db_column: audit_required
+    required: true
+    default: false
+    description: 审批通过后是否必经费用审计
+    semantics:
+      meaning: 需要费用审计标记
+    ui:
+      widget: switch
+      fieldGroup: 控制
+      fieldGroupPosition: 90
+
+  - id: receipt_threshold_amount
+    name: 票据强制金额门槛
+    type: number
+    db_column: receipt_threshold_amount
+    nullable: true
+    description: 超过该金额强制提供票据；空则按费用类别 receipt_required
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 票据强制金额门槛
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 控制
+      fieldGroupPosition: 100
+
+  - id: description
+    name: 政策说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 费用政策说明
+    semantics:
+      meaning: 费用政策说明
+      searchable: true
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 110
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+transitions:
+  - action: activate
+    from: [draft]
+    to: active
+  - action: retire
+    from: [active]
+    to: retired
+  - action: delete
+    from: [draft]
+    to: retired
+
+rules:
+  - id: activate_expense_policy
+    name: 启用政策
+    type: state_transition
+    action_ref: expense_policy:activate
+    state_field: status
+    from_states: [draft]
+    to_state: active
+    triggers: [before_update]
+  - id: retire_expense_policy
+    name: 停用政策
+    type: state_transition
+    action_ref: expense_policy:retire
+    state_field: status
+    from_states: [active]
+    to_state: retired
+    triggers: [before_update]
+  - id: delete_draft_policy
+    name: 删除草稿政策
+    type: state_transition
+    action_ref: expense_policy:update
+    state_field: status
+    from_states: [draft]
+    to_state: retired
+    triggers: [before_update]
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uq_expense_policy_code
+  - fields: [status, effective_from]
+    name: idx_expense_policy_status_effective
+  - fields: [scope_type, scope_id]
+    name: idx_expense_policy_scope
+
+relations:
+  - id: expense_policy_to_org
+    name: 组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 政策适用组织引用（可空）
+  - id: expense_policy_to_position
+    name: 岗位
+    type: reference
+    target: position
+    source_field: position_id
+    target_field: id
+    cardinality: N:1
+    description: 政策适用岗位引用（可空）
+  - id: expense_policy_to_currency
+    name: 限额币种
+    type: reference
+    target: currency
+    source_field: currency_id
+    target_field: id
+    cardinality: N:1
+    description: 政策限额币种引用（可空）
+
+action_runtime:
+  - action_ref: expense_policy.activate
+    handler: meta.services.expense_policy_service:activate_policy_handler
+    description: 启用费用政策（draft → active）
+    permission: expense_policy:activate
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+  - action_ref: expense_policy.retire
+    handler: meta.services.expense_policy_service:retire_policy_handler
+    description: 停用费用政策（active → retired）
+    permission: expense_policy:retire
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+
+seeds:
+  permissions:
+    - expense_policy:create
+    - expense_policy:read
+    - expense_policy:update
+    - expense_policy:delete
+    - expense_policy:activate
+    - expense_policy:retire
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: page
+    title: 费用政策
+    columns:
+      - field: code
+        width: 140
+        sortable: true
+      - field: name
+        width: 220
+        sortable: true
+      - field: scope_type
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: effective_from
+        width: 120
+      - field: effective_to
+        width: 120
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: is_audit_required
+        width: 110
+    searchFields: [code, name]
+    actions:
+      - id: create
+        label: 新建政策
+        icon: plus
+        type: primary
+        permission: expense_policy:create
+    defaultSort:
+      field: effective_from
+      order: desc
+  form:
+    title: 费用政策
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [scope_type, scope_id]
+          - fields: [status]
+      - title: 适用范围
+        columns:
+          - fields: [org_id, position_id, currency_id]
+          - fields: [effective_from, effective_to]
+      - title: 控制
+        columns:
+          - fields: [is_audit_required, receipt_threshold_amount]
+          - fields: [description]
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, scope_type, scope_id, org_id, position_id, currency_id, effective_from, effective_to, status, is_audit_required, receipt_threshold_amount, description]
+    child_sections:
+      - child_object: expense_policy_rule
+        title: 政策规则
+        display: tab
+        useMetaList: true
+        enableAutoCrud: true

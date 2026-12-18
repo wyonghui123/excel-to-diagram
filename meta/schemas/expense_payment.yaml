@@ -1,0 +1,615 @@
+# 报销付款指令 (Expense Payment) — 财务费控 P0
+# 依据: docs/specs/spec-finance-expense-control-2026-12-18.md §4.16 / §6.8
+# 定位: 付款指令/回执唯一载体（payee_type=employee|card_issuer）；
+#       员工净付 = employee_payable_amount - advance_applied_amount；卡应付 = card_issuer_payable_amount。
+#       不建 AP/GL 表；付款导出与回执仅为指令级占位。
+id: expense_payment
+name: 报销付款
+table_name: expense_payments
+display_name_field: payment_no
+description: 报销付款指令与回执（员工 / 发卡行两类收款方）
+aspects: [audit_aspect]
+tenancy: tenant
+
+authorization:
+  check: true
+  permissions:
+    create: expense_payment:create
+    read: expense_payment:read
+    update: expense_payment:update
+    delete: expense_payment:delete
+    export: expense_payment:export
+    receipt: expense_payment:receipt
+
+semantics:
+  meaning: 报销付款指令
+  category: business_document
+  business_key: [payment_no]
+  aliases:
+    - 报销付款
+    - 付款指令
+    - Expense Payment
+
+states:
+  - code: pending
+    label: 待付款
+    category: initial
+    seq: 1
+  - code: exported
+    label: 已导出
+    seq: 2
+  - code: paid
+    label: 已付款
+    category: terminal
+    seq: 3
+  - code: failed
+    label: 付款失败
+    category: terminal
+    seq: 4
+  - code: cancelled
+    label: 已取消
+    category: terminal
+    seq: 5
+
+field_policies:
+  - id: expense_payment_exported_readonly
+    fields: [payment_no, claim_id, payee_type, payee_employee_id, card_issuer_party_id,
+             payment_amount, currency_id, advance_applied_amount]
+    when: {state: [exported, paid, failed, cancelled]}
+    effect: readonly
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: state_field_immutability
+    actions: [crud_update]
+    params:
+      status_field: status
+      immutable_unless: pending
+      immutable_fields: [payment_no, claim_id, payee_type, payee_employee_id,
+                         card_issuer_party_id, payment_amount, currency_id, advance_applied_amount]
+      immutable_rule: EXPENSE_PAYMENT_IMMUTABLE
+
+document:
+  number_field: payment_no
+  business_date_field: created_at
+  state_field: status
+  numbering:
+    id: PAY_STD
+    fallback_sequence_code: PAY_STD
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: payment_no
+    name: 付款单号
+    type: string
+    db_column: payment_no
+    required: true
+    unique: true
+    max_length: 40
+    description: 付款指令单号（number_sequence PAY_STD）
+    semantics:
+      meaning: 付款单号
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: claim_id
+    name: 报销单
+    type: integer
+    db_column: claim_id
+    nullable: true
+    description: 所属报销单 ID（员工报销付款必填；纯预支付款用 0 占位）
+    semantics:
+      meaning: 所属报销单引用
+      filterable: true
+      filter_type: number
+      filter_label: 报销单
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: payee_type
+    name: 收款方类型
+    type: string
+    db_column: payee_type
+    required: true
+    max_length: 16
+    description: 收款方类型（employee / card_issuer）
+    enum_values:
+      - value: employee
+        label: 员工
+        is_initial: true
+      - value: card_issuer
+        label: 发卡行
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_payment_payee_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 付款收款方类型
+      filterable: true
+      filter_type: enum
+      filter_label: 收款方类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 收款方
+      fieldGroupPosition: 30
+
+  - id: payee_employee_id
+    name: 收款员工
+    type: integer
+    db_column: payee_employee_id
+    nullable: true
+    description: 收款员工 ID（payee_type=employee 必填）
+    semantics:
+      meaning: 收款员工引用
+    ui:
+      widget: select
+      relation: employee
+      clearable: true
+      fieldGroup: 收款方
+      fieldGroupPosition: 40
+
+  - id: card_issuer_party_id
+    name: 发卡行往来方
+    type: integer
+    db_column: card_issuer_party_id
+    nullable: true
+    description: 发卡行往来方 ID（payee_type=card_issuer 必填）
+    semantics:
+      meaning: 发卡行往来方引用
+    ui:
+      widget: select
+      relation: party
+      clearable: true
+      fieldGroup: 收款方
+      fieldGroupPosition: 50
+
+  - id: payment_amount
+    name: 付款金额
+    type: number
+    db_column: payment_amount
+    required: true
+    default: 0
+    description: 实际付款金额（>0；由服务按员工净应付/卡应付派生）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 4
+    semantics:
+      meaning: 付款金额
+    ui:
+      widget: number
+      fieldGroup: 金额
+      fieldGroupPosition: 60
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    required: true
+    description: 付款币种 ID（= 报销单币种）
+    semantics:
+      meaning: 付款币种引用
+    ui:
+      widget: select
+      relation: currency
+      fieldGroup: 金额
+      fieldGroupPosition: 70
+
+  - id: advance_applied_amount
+    name: 预支核销金额
+    type: number
+    db_column: advance_applied_amount
+    required: true
+    default: 0
+    description: 预支核销金额（员工净付 = 应付 - 本字段）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 预支核销金额
+    ui:
+      widget: number
+      fieldGroup: 金额
+      fieldGroupPosition: 80
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: pending
+    description: 付款状态（pending / exported / paid / failed / cancelled）
+    enum_values:
+      - value: pending
+        label: 待付款
+        is_initial: true
+      - value: exported
+        label: 已导出
+      - value: paid
+        label: 已付款
+      - value: failed
+        label: 付款失败
+      - value: cancelled
+        label: 已取消
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_payment_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 付款状态
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 状态与回执
+      fieldGroupPosition: 90
+
+  - id: export_batch_no
+    name: 导出批次号
+    type: string
+    db_column: export_batch_no
+    nullable: true
+    max_length: 64
+    description: 付款导出批次号
+    semantics:
+      meaning: 导出批次号
+      readonly_always: true
+      searchable: true
+    ui:
+      widget: input
+      editable: false
+      fieldGroup: 状态与回执
+      fieldGroupPosition: 100
+
+  - id: exported_at
+    name: 导出时间
+    type: datetime
+    db_column: exported_at
+    nullable: true
+    description: 付款指令导出时间
+    semantics:
+      meaning: 导出时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      fieldGroup: 状态与回执
+      fieldGroupPosition: 110
+
+  - id: paid_at
+    name: 付款时间
+    type: datetime
+    db_column: paid_at
+    nullable: true
+    description: 付款回执时间
+    semantics:
+      meaning: 付款时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      fieldGroup: 状态与回执
+      fieldGroupPosition: 120
+
+  - id: payment_reference
+    name: 付款回执流水
+    type: string
+    db_column: payment_reference
+    nullable: true
+    max_length: 128
+    description: 银行/支付方回执流水号
+    semantics:
+      meaning: 付款回执流水
+      readonly_always: true
+      searchable: true
+    ui:
+      widget: input
+      editable: false
+      fieldGroup: 状态与回执
+      fieldGroupPosition: 130
+
+  - id: bank_account_snapshot
+    name: 收款账户快照
+    type: json
+    db_column: bank_account_snapshot
+    nullable: true
+    description: 收款账户快照（脱敏；导出时冻结）
+    semantics:
+      meaning: 收款账户快照
+      readonly_always: true
+    ui:
+      widget: textarea
+      editable: false
+      fieldGroup: 收款方
+      fieldGroupPosition: 140
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+transitions:
+  - action: export
+    from: [pending]
+    to: exported
+  - action: receipt
+    from: [exported]
+    to: paid
+  - action: cancel
+    from: [pending]
+    to: cancelled
+  - action: fail
+    from: [exported]
+    to: failed
+
+rules:
+  - id: export_expense_payment
+    name: 导出付款指令
+    type: state_transition
+    action_ref: expense_payment:export
+    state_field: status
+    from_states: [pending]
+    to_state: exported
+    triggers: [before_update]
+  - id: receipt_expense_payment
+    name: 确认付款回执
+    type: state_transition
+    action_ref: expense_payment:receipt
+    state_field: status
+    from_states: [exported]
+    to_state: paid
+    triggers: [before_update]
+  - id: cancel_expense_payment
+    name: 取消付款指令
+    type: state_transition
+    action_ref: expense_payment:cancel
+    state_field: status
+    from_states: [pending]
+    to_state: cancelled
+    triggers: [before_update]
+  - id: fail_expense_payment
+    name: 付款失败
+    type: state_transition
+    action_ref: expense_payment:fail
+    state_field: status
+    from_states: [pending, exported]
+    to_state: failed
+    triggers: [before_update]
+
+indexes:
+  - fields: [payment_no]
+    unique: true
+    name: uq_expense_payment_no
+  - fields: [claim_id, payee_type, status]
+    name: idx_expense_payment_claim_payee
+  - fields: [status]
+    name: idx_expense_payment_status
+  - fields: [export_batch_no]
+    name: idx_expense_payment_batch
+
+relations:
+  - id: expense_payment_to_claim
+    name: 报销单
+    type: reference
+    target: expense_claim
+    source_field: claim_id
+    target_field: id
+    cardinality: N:1
+    description: 所属报销单引用（可空，纯预支付款占位 0）
+  - id: expense_payment_to_employee
+    name: 收款员工
+    type: reference
+    target: employee
+    source_field: payee_employee_id
+    target_field: id
+    cardinality: N:1
+    description: 收款员工引用（可空）
+  - id: expense_payment_to_party
+    name: 发卡行往来方
+    type: reference
+    target: party
+    source_field: card_issuer_party_id
+    target_field: id
+    cardinality: N:1
+    description: 发卡行往来方引用（可空）
+  - id: expense_payment_to_currency
+    name: 币种
+    type: reference
+    target: currency
+    source_field: currency_id
+    target_field: id
+    cardinality: N:1
+    description: 付款币种引用
+
+action_runtime:
+  - action_ref: expense_payment.export
+    handler: meta.services.expense_payment_service:export_payment_handler
+    description: 导出付款指令（pending → exported，写批次号与导出时间）
+    permission: expense_payment:export
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        payment_ids: {type: array, items: {type: integer}}
+  - action_ref: expense_payment.receipt
+    handler: meta.services.expense_payment_service:record_payment_receipt_handler
+    description: 登记付款回执（exported → paid，写回执流水/时间并推进报销单）
+    permission: expense_payment:receipt
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        payment_reference: {type: string}
+        paid_at: {type: string}
+  - action_ref: expense_payment.cancel
+    handler: meta.services.expense_payment_service:cancel_payment_handler
+    description: 取消待付款指令（pending → cancelled）
+    permission: expense_payment:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+
+seeds:
+  permissions:
+    - expense_payment:create
+    - expense_payment:read
+    - expense_payment:update
+    - expense_payment:delete
+    - expense_payment:export
+    - expense_payment:receipt
+  numbering:
+    - code: PAY_STD
+      name: 费用付款指令单号
+      pattern: "PAY-{DATE:yyyymm}-{SEQ:5}"
+      scope_fields: []
+      date_field: created_at
+      start_value: 1
+      on_exhaust: error
+      preview: PAY-202612-00001
+      description: 报销付款指令号（PAY-yyyymm-#####）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: page
+    title: 报销付款
+    columns:
+      - field: payment_no
+        width: 170
+        sortable: true
+      - field: claim_id
+        width: 100
+      - field: payee_type
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: payment_amount
+        width: 120
+      - field: currency_id
+        width: 90
+      - field: advance_applied_amount
+        width: 120
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+      - field: export_batch_no
+        width: 140
+      - field: payment_reference
+        width: 160
+    searchFields: [payment_no, payment_reference, export_batch_no]
+    actions:
+      - id: export
+        label: 导出付款
+        icon: download
+        type: primary
+        permission: expense_payment:export
+      - id: receipt
+        label: 登记回执
+        icon: check
+        type: default
+        permission: expense_payment:receipt
+    defaultSort:
+      field: id
+      order: desc
+  form:
+    title: 报销付款
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [payment_no, claim_id, payee_type]
+          - fields: [payee_employee_id, card_issuer_party_id]
+      - title: 金额
+        columns:
+          - fields: [payment_amount, currency_id, advance_applied_amount]
+      - title: 状态与回执
+        columns:
+          - fields: [status, export_batch_no]
+          - fields: [exported_at, paid_at, payment_reference]
+          - fields: [bank_account_snapshot]
+  detail:
+    layout: tabs
+    title: "{record.payment_no} 详情"
+    tabs:
+      - id: basic
+        label: 付款信息
+        type: fields
+        fields: [payment_no, claim_id, payee_type, payee_employee_id, card_issuer_party_id, payment_amount, currency_id, advance_applied_amount, status, export_batch_no, exported_at, paid_at, payment_reference, bank_account_snapshot]

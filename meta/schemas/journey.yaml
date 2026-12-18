@@ -346,3 +346,10 @@ indexes:
     name: idx_journey_due_date
 
 relations: []
+
+states:
+  - {code: draft, label: "草稿", category: initial, seq: 1}
+  - {code: in_progress, label: "进行中", category: normal, seq: 2}
+  - {code: on_hold, label: "已挂起", category: normal, seq: 3}
+  - {code: completed, label: "已完成", category: terminal, seq: 4}
+  - {code: cancelled, label: "已取消", category: terminal, seq: 5}

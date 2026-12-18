@@ -1,0 +1,1265 @@
+# 费用报销单 (Expense Claim) — 财务费控 P0 聚合根
+# 依据: docs/specs/spec-finance-expense-control-2026-12-18.md §4.4 / §4.17.3 / §5.1 / §6.1 / §6.6
+# 定位: 报销单聚合根；聚合 expense_claim_line / expense_claim_allocation /
+#       expense_compliance_finding / expense_payment。status 是业务状态唯一真源；
+#       汇总列全部由 expense_service.recalculate_claim_totals 派生，禁止直写。
+id: expense_claim
+name: 费用报销单
+table_name: expense_claims
+display_name_field: claim_no
+description: 员工费用报销单聚合根（表头、冻结政策快照、派生汇总、审批/审计/付款状态）
+aspects: [audit_aspect, document_type_aspect]
+tenancy: tenant
+
+authorization:
+  check: true
+  permissions:
+    create: expense_claim:create
+    read: expense_claim:read
+    update: expense_claim:update
+    delete: expense_claim:delete
+    submit: expense_claim:submit
+    withdraw: expense_claim:withdraw
+    approve: expense_claim:approve
+    return: expense_claim:return
+    reject: expense_claim:reject
+    audit: expense_claim:audit
+    recheck: expense_claim:recheck
+    ai_review: expense_claim:ai_review
+
+semantics:
+  meaning: 费用报销单
+  category: business_document
+  business_key: [claim_no]
+  aliases:
+    - 费用报销单
+    - 报销单
+    - Expense Claim
+    - Expense Report
+
+attachment:
+  enabled: true
+  max_size_mb: 20
+
+document:
+  number_field: claim_no
+  business_date_field: created_at
+  state_field: status
+  numbering:
+    id: EXP_STD
+    type_table: type_definitions
+  document_type_field: document_type_id
+  line_object: expense_claim_line
+  line_parent_field: claim_id
+  line_sequence_field: line_no
+  line_sequence:
+    step: 10
+  version_field: version
+  snapshot_fields: [claim_no, document_type_id, requester_employee_id, org_id,
+                    currency_id, policy_snapshot, submitted_at]
+
+concurrency:
+  strategy: optimistic
+  required: true
+
+approval:
+  id: approve
+  table: expense_claims
+  amount_fields: [total_claimed_amount, total_approved_amount]
+  title_field: claim_no
+  app_id: finance
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: expense_payments
+      foreign_key: claim_id
+      message: 报销单已生成付款指令，不能删除
+  cascade_delete:
+    - expense_claim_lines
+    - expense_claim_allocations
+    - expense_compliance_findings
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+field_policies:
+  - id: expense_claim_after_submit_readonly
+    fields: [claim_no, document_type_id, requester_employee_id, org_id, request_id, currency_id,
+             policy_id, policy_snapshot, source]
+    when: {state: [submitted, pending_approval, audit_pending, approved,
+                   ready_for_payment, paid, closed, rejected, withdrawn]}
+    effect: readonly
+  - id: expense_claim_derived_readonly
+    fields: [status, approval_status, audit_status, total_claimed_amount,
+             total_approved_amount, total_short_paid_amount, employee_payable_amount,
+             card_issuer_payable_amount, corporate_paid_amount, advance_applied_amount,
+             net_payable_amount, total_paid_amount, submitted_at, approved_at,
+             paid_at, closed_at]
+    when: {state: all}
+    effect: readonly
+
+guards:
+  - name: record_state_is_draft
+    actions: [crud_delete]
+    params:
+      state_field: status
+      allowed_states: [draft]
+      label: 费用报销单
+      rule: EXPENSE_CLAIM_DELETE_ONLY_DRAFT
+  - name: state_field_immutability
+    actions: [crud_update]
+    params:
+      status_field: status
+      immutable_unless: draft
+      immutable_fields: [claim_no, document_type_id, requester_employee_id, org_id,
+                         currency_id, policy_id, policy_snapshot, source, approval_status]
+      immutable_rule: EXPENSE_CLAIM_FIELD_IMMUTABLE
+      frozen_when: [paid, closed, rejected, cancelled]
+      frozen_fields: [requester_employee_id, org_id, currency_id, title, business_purpose,
+                      is_audit_required]
+      frozen_rule: EXPENSE_CLAIM_FROZEN_AFTER_FINAL
+
+states:
+  - {code: draft, label: 草稿, category: initial, seq: 1}
+  - {code: submitted, label: 已提交, category: normal, seq: 2}
+  - {code: pending_approval, label: 待审批, category: normal, seq: 3}
+  - {code: audit_pending, label: 待审计, category: normal, seq: 4}
+  - {code: approved, label: 已批准, category: normal, seq: 5}
+  - {code: ready_for_payment, label: 待付款, category: normal, seq: 6}
+  - {code: paid, label: 已付款, category: normal, seq: 7}
+  - {code: closed, label: 已关闭, category: terminal, seq: 8}
+  - {code: returned, label: 已退回, category: normal, seq: 9}
+  - {code: rejected, label: 已拒绝, category: terminal, seq: 10}
+  - {code: withdrawn, label: 已撤回, category: normal, seq: 11}
+  - {code: cancelled, label: 已取消, category: terminal, seq: 12}
+
+transitions:
+  - action: submit
+    from: [draft, returned]
+    to: submitted
+  - action: withdraw
+    from: [submitted, pending_approval]
+    to: withdrawn
+  - action: return
+    from: [pending_approval, audit_pending]
+    to: returned
+  - action: reject
+    from: [pending_approval, audit_pending]
+    to: rejected
+  - action: cancel
+    from: [draft, submitted, withdrawn]
+    to: cancelled
+  - action: approve
+    from: [pending_approval]
+    to: approved
+  - action: audit
+    from: [audit_pending]
+    to: approved
+  - action: close
+    from: [paid]
+    to: closed
+
+rules:
+  - id: submit_expense_claim
+    name: 提交报销单
+    type: state_transition
+    action_ref: expense_claim:submit
+    state_field: status
+    from_states: [draft, returned]
+    to_state: submitted
+    triggers: [before_update]
+  - id: withdraw_expense_claim
+    name: 撤回报销单
+    type: state_transition
+    action_ref: expense_claim:withdraw
+    state_field: status
+    from_states: [submitted, pending_approval]
+    to_state: withdrawn
+    triggers: [before_update]
+  - id: return_expense_claim
+    name: 退回报销单
+    type: state_transition
+    action_ref: expense_claim:return
+    state_field: status
+    from_states: [pending_approval, audit_pending]
+    to_state: returned
+    triggers: [before_update]
+  - id: reject_expense_claim
+    name: 拒绝报销单
+    type: state_transition
+    action_ref: expense_claim:reject
+    state_field: status
+    from_states: [pending_approval, audit_pending]
+    to_state: rejected
+    triggers: [before_update]
+  - id: cancel_expense_claim
+    name: 取消报销单
+    type: state_transition
+    action_ref: expense_claim:cancel
+    state_field: status
+    from_states: [draft, submitted, withdrawn]
+    to_state: cancelled
+    triggers: [before_update]
+  - id: approve_expense_claim
+    name: 审批通过
+    type: state_transition
+    action_ref: expense_claim:approve
+    state_field: status
+    from_states: [pending_approval]
+    to_state: approved
+    triggers: [before_update]
+  - id: audit_approve_expense_claim
+    name: 审计通过
+    type: state_transition
+    action_ref: expense_claim:audit
+    state_field: status
+    from_states: [audit_pending]
+    to_state: approved
+    triggers: [before_update]
+  - id: close_expense_claim
+    name: 关闭报销单
+    type: state_transition
+    action_ref: expense_claim:update
+    state_field: status
+    from_states: [paid]
+    to_state: closed
+    triggers: [before_update]
+  # 以下为服务驱动的分支跃迁（提交/审批/付款动态分支由 expense_service / expense_payment_service 执行）
+  - id: submit_route_to_approval
+    name: 提交后进入审批
+    type: state_transition
+    action_ref: expense_claim:submit
+    state_field: status
+    from_states: [submitted]
+    to_state: pending_approval
+    triggers: [after_update]
+  - id: submit_route_no_approval_approved
+    name: 无审批且无需审计直接批准
+    type: state_transition
+    action_ref: expense_claim:submit
+    state_field: status
+    from_states: [submitted]
+    to_state: approved
+    triggers: [after_update]
+  - id: submit_route_no_approval_audit
+    name: 无审批但需审计进入待审计
+    type: state_transition
+    action_ref: expense_claim:submit
+    state_field: status
+    from_states: [submitted]
+    to_state: audit_pending
+    triggers: [after_update]
+  - id: approve_route_to_audit
+    name: 审批通过后进入待审计
+    type: state_transition
+    action_ref: expense_claim:approve
+    state_field: status
+    from_states: [pending_approval]
+    to_state: audit_pending
+    triggers: [after_update]
+  - id: start_payment_route
+    name: 批准后进入待付款
+    type: state_transition
+    action_ref: expense_claim:update
+    state_field: status
+    from_states: [approved]
+    to_state: ready_for_payment
+    triggers: [after_update]
+  - id: payment_route_paid
+    name: 付款完成/零应付进入已付款
+    type: state_transition
+    action_ref: expense_claim:update
+    state_field: status
+    from_states: [approved, ready_for_payment]
+    to_state: paid
+    triggers: [after_update]
+
+action_runtime:
+  - action_ref: expense_claim.submit
+    handler: meta.services.expense_service:submit_claim_handler
+    description: 提交报销单（校验→政策快照→findings→汇总→审批任务/自动分支）
+    permission: expense_claim:submit
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+  - action_ref: expense_claim.withdraw
+    handler: meta.services.expense_service:withdraw_claim_handler
+    description: 撤回报销单（submitted/pending_approval → withdrawn）
+    permission: expense_claim:withdraw
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        reason: {type: string}
+  - action_ref: expense_claim.return
+    handler: meta.services.expense_service:return_claim_handler
+    description: 退回报销单（审批/审计退回 → returned）
+    permission: expense_claim:return
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        reason: {type: string}
+  - action_ref: expense_claim.reject
+    handler: meta.services.expense_service:reject_claim_handler
+    description: 拒绝报销单（pending_approval/audit_pending → rejected）
+    permission: expense_claim:reject
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        reason: {type: string}
+  - action_ref: expense_claim.approve
+    handler: meta.services.expense_service:approval_decision_handler
+    description: 审批通过（按 audit_required 分支 audit_pending / approved）
+    permission: expense_claim:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        comment: {type: string}
+  - action_ref: expense_claim.audit_actions
+    handler: meta.services.expense_service:audit_actions_handler
+    description: 审计动作（waive_receipt/adjust_amount/short_pay/return/reject/approve）
+    permission: expense_claim:audit
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        action: {type: string}
+        line_id: {type: integer}
+        finding_id: {type: integer}
+        amount: {type: number}
+        reason: {type: string}
+  - action_ref: expense_claim.recheck
+    handler: meta.services.expense_service:recheck_handler
+    description: 重跑政策/合规校验（幂等）
+    permission: expense_claim:recheck
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+  - action_ref: expense_claim.ai_review
+    handler: meta.services.expense_service:ai_review_handler
+    description: 运行 AI 审核建议（只写 source=ai finding，不改变状态）
+    permission: expense_claim:ai_review
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: claim_no
+    name: 报销单号
+    type: string
+    db_column: claim_no
+    required: true
+    unique: true
+    max_length: 40
+    description: 报销单号（number_sequence EXP_STD）
+    semantics:
+      meaning: 报销单号
+      business_key: true
+      data_category: code
+      searchable: true
+      immutable: true
+      readonly_always: true
+    ui:
+      widget: input
+      editable: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: title
+    name: 报销事由
+    type: string
+    db_column: title
+    nullable: true
+    max_length: 160
+    description: 报销事由标题
+    semantics:
+      meaning: 报销单标题
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: requester_employee_id
+    name: 报销人
+    type: integer
+    db_column: requester_employee_id
+    required: true
+    description: 报销人（employee.id）
+    semantics:
+      meaning: 报销人引用
+      immutable: true
+      filterable: true
+      filter_type: number
+      filter_label: 报销人
+      target_bo: employee
+    value_help:
+      source:
+        type: relation
+        target_bo: employee
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: employee
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 归属组织（费用承担默认组织）
+    semantics:
+      meaning: 归属组织引用
+      immutable: true
+      filterable: true
+      filter_type: number
+      filter_label: 归属组织
+      target_bo: org
+    value_help:
+      source:
+        type: relation
+        target_bo: org
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: org
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: request_id
+    name: 关联事前申请
+    type: integer
+    db_column: request_id
+    nullable: true
+    description: 关联事前申请（P1；政策要求申请时须为 approved）
+    semantics:
+      meaning: 关联事前申请引用
+      immutable: true
+      target_bo: expense_request
+    value_help:
+      source:
+        type: relation
+        target_bo: expense_request
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: expense_request
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 45
+
+  - id: currency_id
+    name: 报销币种
+    type: integer
+    db_column: currency_id
+    required: true
+    description: 报销单本位/结算币种（行按 expense_date 折算）
+    semantics:
+      meaning: 报销单币种引用
+      immutable: true
+      filterable: true
+      filter_type: number
+      filter_label: 报销币种
+      target_bo: currency
+    value_help:
+      source:
+        type: relation
+        target_bo: currency
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: currency
+      fieldGroup: 基本信息
+      fieldGroupPosition: 50
+
+  - id: policy_id
+    name: 命中政策
+    type: integer
+    db_column: policy_id
+    nullable: true
+    description: 提交时命中的主政策（快照见 policy_snapshot）
+    semantics:
+      meaning: 命中费用政策引用
+      readonly_always: true
+      target_bo: expense_policy
+    value_help:
+      source:
+        type: relation
+        target_bo: expense_policy
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 政策
+      fieldGroupPosition: 60
+
+  - id: policy_snapshot
+    name: 政策快照
+    type: json
+    db_column: policy_snapshot
+    nullable: true
+    description: 提交时冻结的政策/规则/汇率/维度快照（后续改政策不影响历史单据）
+    semantics:
+      meaning: 冻结政策快照 JSON
+      readonly_always: true
+    ui:
+      widget: textarea
+      editable: false
+      fieldGroup: 政策
+      fieldGroupPosition: 70
+
+  - id: business_purpose
+    name: 出差/业务事由
+    type: text
+    db_column: business_purpose
+    nullable: true
+    description: 业务事由/出差目的
+    semantics:
+      meaning: 业务事由
+      searchable: true
+    ui:
+      widget: textarea
+      fieldGroup: 基本信息
+      fieldGroupPosition: 80
+
+  - id: source
+    name: 单据来源
+    type: string
+    db_column: source
+    required: true
+    max_length: 16
+    default: self
+    description: 单据来源（self / proxy / agent / import）
+    enum_values:
+      - value: self
+        label: 本人创建
+        is_initial: true
+      - value: proxy
+        label: 代报
+      - value: agent
+        label: 智能助手
+      - value: import
+        label: 导入
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_claim_source
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 报销单来源
+      filterable: true
+      filter_type: enum
+      filter_label: 单据来源
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 90
+
+  - id: status
+    name: 业务状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 24
+    default: draft
+    description: 业务状态唯一真源（与 states 声明一致）
+    enum_values:
+      - value: draft
+        label: 草稿
+        is_initial: true
+      - value: submitted
+        label: 已提交
+      - value: pending_approval
+        label: 待审批
+      - value: audit_pending
+        label: 待审计
+      - value: approved
+        label: 已批准
+      - value: ready_for_payment
+        label: 待付款
+      - value: paid
+        label: 已付款
+      - value: closed
+        label: 已关闭
+      - value: returned
+        label: 已退回
+      - value: rejected
+        label: 已拒绝
+      - value: withdrawn
+        label: 已撤回
+      - value: cancelled
+        label: 已取消
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_claim_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 报销单业务状态
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      fieldGroup: 状态
+      fieldGroupPosition: 100
+
+  - id: approval_status
+    name: 审批状态
+    type: string
+    db_column: approval_status
+    required: true
+    max_length: 16
+    default: not_required
+    description: 审批状态投影（真源为 tasks(type='approval')）
+    enum_values:
+      - value: not_required
+        label: 无需审批
+        is_initial: true
+      - value: pending
+        label: 审批中
+      - value: approved
+        label: 已通过
+      - value: rejected
+        label: 已拒绝
+      - value: withdrawn
+        label: 已撤回
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_claim_approval_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 报销单审批状态（投影）
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 审批状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      fieldGroup: 状态
+      fieldGroupPosition: 110
+
+  - id: audit_status
+    name: 审计状态
+    type: string
+    db_column: audit_status
+    required: true
+    max_length: 16
+    default: pending
+    description: 审计状态（pending / in_review / completed / waived）
+    enum_values:
+      - value: pending
+        label: 待审计
+        is_initial: true
+      - value: in_review
+        label: 审计中
+      - value: completed
+        label: 审计完成
+      - value: waived
+        label: 审计豁免
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_claim_audit_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 报销单审计状态
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 审计状态
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      fieldGroup: 状态
+      fieldGroupPosition: 120
+
+  - id: total_claimed_amount
+    name: 报销总额
+    type: number
+    db_column: total_claimed_amount
+    required: true
+    default: 0
+    description: 派生汇总：sum(有效行 claim_amount)
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 报销总额（派生）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 金额汇总
+      fieldGroupPosition: 130
+
+  - id: total_approved_amount
+    name: 批准总额
+    type: number
+    db_column: total_approved_amount
+    required: true
+    default: 0
+    description: 派生汇总：sum(有效非个人行 approved_amount)
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 批准总额（派生）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 金额汇总
+      fieldGroupPosition: 140
+
+  - id: total_short_paid_amount
+    name: 少付总额
+    type: number
+    db_column: total_short_paid_amount
+    required: true
+    default: 0
+    description: 派生汇总：sum(claim_amount - approved_amount)
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 少付总额（派生）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 金额汇总
+      fieldGroupPosition: 150
+
+  - id: employee_payable_amount
+    name: 员工应付
+    type: number
+    db_column: employee_payable_amount
+    required: true
+    default: 0
+    description: 派生汇总：employee_personal 行 approved_amount 合计
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 员工应付金额（派生）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 金额汇总
+      fieldGroupPosition: 160
+
+  - id: card_issuer_payable_amount
+    name: 发卡行应付
+    type: number
+    db_column: card_issuer_payable_amount
+    required: true
+    default: 0
+    description: 派生汇总：corporate_card 行 approved_amount 合计
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 发卡行应付金额（派生）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 金额汇总
+      fieldGroupPosition: 170
+
+  - id: corporate_paid_amount
+    name: 企业直付金额
+    type: number
+    db_column: corporate_paid_amount
+    required: true
+    default: 0
+    description: 派生汇总：corporate_paid 行 approved_amount 合计（不产生付款）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 企业直付金额（派生）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 金额汇总
+      fieldGroupPosition: 180
+
+  - id: advance_applied_amount
+    name: 预支核销金额
+    type: number
+    db_column: advance_applied_amount
+    required: true
+    default: 0
+    description: 派生汇总：sum(expense_advance_application.applied_amount)
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 预支核销金额（派生）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 金额汇总
+      fieldGroupPosition: 190
+
+  - id: net_payable_amount
+    name: 员工净应付
+    type: number
+    db_column: net_payable_amount
+    required: true
+    default: 0
+    description: 派生：max(0, employee_payable_amount - advance_applied_amount)
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 员工净应付（派生）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 金额汇总
+      fieldGroupPosition: 200
+
+  - id: total_paid_amount
+    name: 已付总额
+    type: number
+    db_column: total_paid_amount
+    required: true
+    default: 0
+    description: 派生汇总：sum(expense_payment.payment_amount where status='paid')
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 已付总额（派生）
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 金额汇总
+      fieldGroupPosition: 210
+
+  - id: is_audit_required
+    name: 需要费用审计
+    type: boolean
+    db_column: audit_required
+    required: true
+    default: false
+    description: 是否需要费用审计（由政策/金额推导并冻结到快照）
+    semantics:
+      meaning: 需要费用审计标记
+    ui:
+      widget: switch
+      fieldGroup: 控制
+      fieldGroupPosition: 220
+
+  - id: submitted_at
+    name: 提交时间
+    type: datetime
+    db_column: submitted_at
+    nullable: true
+    description: 提交时间
+    semantics:
+      meaning: 提交时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      fieldGroup: 时间
+      fieldGroupPosition: 230
+
+  - id: approved_at
+    name: 批准时间
+    type: datetime
+    db_column: approved_at
+    nullable: true
+    description: 审批/审计通过时间
+    semantics:
+      meaning: 批准时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      fieldGroup: 时间
+      fieldGroupPosition: 240
+
+  - id: paid_at
+    name: 付款完成时间
+    type: datetime
+    db_column: paid_at
+    nullable: true
+    description: 付款完成时间
+    semantics:
+      meaning: 付款完成时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      fieldGroup: 时间
+      fieldGroupPosition: 250
+
+  - id: closed_at
+    name: 关闭时间
+    type: datetime
+    db_column: closed_at
+    nullable: true
+    description: 归档关单时间
+    semantics:
+      meaning: 关闭时间
+      readonly_always: true
+    ui:
+      widget: datetime
+      editable: false
+      fieldGroup: 时间
+      fieldGroupPosition: 260
+
+  - id: version
+    name: 版本
+    type: integer
+    db_column: version
+    required: true
+    default: 0
+    description: 乐观锁版本（并发状态跃迁必带）
+    semantics:
+      meaning: 乐观锁版本号
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 其他
+      fieldGroupPosition: 270
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [claim_no]
+    unique: true
+    name: uq_expense_claim_no
+  - fields: [requester_employee_id, status]
+    name: idx_expense_claim_requester_status
+  - fields: [status, submitted_at]
+    name: idx_expense_claim_status_submitted
+  - fields: [org_id]
+    name: idx_expense_claim_org
+
+relations:
+  - id: expense_claim_to_requester
+    name: 报销人
+    type: reference
+    target: employee
+    source_field: requester_employee_id
+    target_field: id
+    cardinality: N:1
+    description: 报销人（员工）引用
+  - id: expense_claim_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用
+  - id: expense_claim_to_request
+    name: 关联事前申请
+    type: reference
+    target: expense_request
+    source_field: request_id
+    target_field: id
+    cardinality: N:1
+    description: 关联事前申请引用（可空）
+  - id: expense_claim_to_currency
+    name: 报销币种
+    type: reference
+    target: currency
+    source_field: currency_id
+    target_field: id
+    cardinality: N:1
+    description: 报销币种引用
+  - id: expense_claim_to_policy
+    name: 命中政策
+    type: reference
+    target: expense_policy
+    source_field: policy_id
+    target_field: id
+    cardinality: N:1
+    description: 命中费用政策引用（可空）
+
+seeds:
+  types:
+    - {level: header, code: EXP_STD, name: 标准报销单, status: active}
+    - {level: header, code: EXP_TRAVEL, name: 差旅报销单, status: active}
+    - {level: header, code: EXP_PER_DIEM, name: 差旅补贴单, status: active}
+    - {level: header, code: EXP_PREPAID, name: 预付费报销单, status: active}
+    - {level: header, code: EXP_ADVANCE_CLEARING, name: 预支核销单, status: active}
+  numbering:
+    code: EXP_STD
+    name: 费用报销单编号
+    pattern: 'EXP-{DATE:yyyymm}-{SEQ:5}'
+    date_field: created_at
+    start_value: 1
+    on_exhaust: error
+    preview: EXP-202612-00001
+    description: 费用报销单号（EXP-yyyymm-#####）
+  permissions:
+    - expense_claim:create
+    - expense_claim:read
+    - expense_claim:update
+    - expense_claim:delete
+    - expense_claim:submit
+    - expense_claim:withdraw
+    - expense_claim:approve
+    - expense_claim:return
+    - expense_claim:reject
+    - expense_claim:audit
+    - expense_claim:recheck
+    - expense_claim:ai_review
+  control_parameters:
+    - {code: expense_fx_missing_policy, name: 缺汇率处理策略}
+    - {code: expense_duplicate_window_days, name: 重复报销检测窗口天数}
+    - {code: expense_base_currency_code, name: 报销单默认本位币代码}
+    - {code: expense_sod_enforce, name: 费控职责分离强制开关}
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: page
+    title: 费用报销单
+    columns:
+      - field: claim_no
+        width: 170
+        sortable: true
+      - field: requester_employee_id
+        width: 120
+        filterable: true
+        filter_type: number
+      - field: org_id
+        width: 120
+        filterable: true
+        filter_type: number
+      - field: currency_id
+        width: 90
+      - field: total_claimed_amount
+        width: 120
+      - field: total_approved_amount
+        width: 120
+      - field: net_payable_amount
+        width: 120
+      - field: status
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: submitted_at
+        width: 150
+    searchFields: [claim_no, title, requester_employee_id]
+    filters: [status, org_id, requester_employee_id, document_type_id]
+    actions:
+      - id: create
+        label: 新建报销单
+        icon: plus
+        type: primary
+        permission: expense_claim:create
+    defaultSort:
+      field: id
+      order: desc
+  form:
+    title: 报销单信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [claim_no, title]
+          - fields: [requester_employee_id, org_id]
+          - fields: [currency_id, source]
+          - fields: [business_purpose]
+      - title: 金额汇总
+        columns:
+          - fields: [total_claimed_amount, total_approved_amount, total_short_paid_amount]
+          - fields: [employee_payable_amount, card_issuer_payable_amount, corporate_paid_amount]
+          - fields: [advance_applied_amount, net_payable_amount, total_paid_amount]
+      - title: 控制与时间
+        columns:
+          - fields: [is_audit_required, status, approval_status, audit_status]
+          - fields: [submitted_at, approved_at, paid_at, closed_at]
+  detail:
+    page_route: ExpenseDetailView
+    layout: tabs
+    title: "{record.claim_no} 详情"
+    approval_progress:
+      enabled: true
+      label: 审批进度
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [claim_no, title, requester_employee_id, org_id, currency_id, source, business_purpose, status, approval_status, audit_status, is_audit_required, submitted_at, approved_at, paid_at, closed_at]
+      - id: amounts
+        label: 金额汇总
+        type: fields
+        fields: [total_claimed_amount, total_approved_amount, total_short_paid_amount, employee_payable_amount, card_issuer_payable_amount, corporate_paid_amount, advance_applied_amount, net_payable_amount, total_paid_amount]
+      - id: snapshot
+        label: 政策快照
+        type: fields
+        fields: [policy_id, policy_snapshot]
+    child_sections:
+      - child_object: expense_claim_line
+        title: 费用明细
+        display: tab
+        useMetaList: true
+        enableAutoCrud: true
+      - child_object: expense_claim_allocation
+        title: 费用分摊
+        display: tab
+        useMetaList: true
+        enableAutoCrud: true
+      - child_object: expense_compliance_finding
+        title: 合规发现
+        display: tab
+        useMetaList: true
+        enableAutoCrud: true
+      - child_object: expense_payment
+        title: 付款指令
+        display: tab
+        useMetaList: true
+        enableAutoCrud: false

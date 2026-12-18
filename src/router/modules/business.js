@@ -141,5 +141,31 @@ export default [
     name: 'skill-team-overview',
     component: () => import('@/views/Skill/TeamSkillsView.vue'),
     meta: { title: '团队技能盘点', requiresAuth: true }
+  },
+  // [财务费控 P0 2026-12-18] 报销管理 / 费用政策 / 报销付款（custom_page 静态路由，菜单由 v603 迁移登记）。
+  {
+    path: '/finance/expenses',
+    name: 'expense-claims',
+    component: () => import('@/views/expense/ExpenseClaimsView.vue'),
+    meta: { title: '费用报销管理', requiresAuth: true }
+  },
+  {
+    path: '/finance/expense-policies',
+    name: 'expense-policies',
+    component: () => import('@/views/expense/ExpensePoliciesView.vue'),
+    meta: { title: '费用政策', requiresAuth: true }
+  },
+  {
+    path: '/finance/expense-payments',
+    name: 'expense-payments',
+    component: () => import('@/views/expense/ExpenseClaimsView.vue'),
+    props: { initialTab: 'payments' },
+    meta: { title: '报销付款', requiresAuth: true }
+  },
+  {
+    path: '/finance/expense-budgets',
+    name: 'expense-budgets',
+    component: () => import('@/views/expense/ExpenseBudgetsView.vue'),
+    meta: { title: '费用预算', requiresAuth: true }
   }
 ]

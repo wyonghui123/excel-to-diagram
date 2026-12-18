@@ -26,6 +26,12 @@ parent_object: external_worker
 display_name_field: issue_no
 aspects: [audit_aspect]
 
+numbering:
+  id: ewa
+  no_field: issue_no
+  date_field: issued_at
+  fallback_sequence_code: EWA
+
 semantics:
   meaning: 外部人员资产领用记录
   category: transactional
@@ -268,5 +274,21 @@ indexes:
 
 relations: []
 
+states:
+  - {code: assigned, label: "已领用", category: initial, seq: 1}
+  - {code: returned, label: "已归还", category: terminal, seq: 2}
+  - {code: lost, label: "遗失", category: terminal, seq: 3}
+  - {code: damaged, label: "损坏", category: normal, seq: 4}
+  - {code: written_off, label: "已核销", category: terminal, seq: 5}
+
 ui_view_config:
   skip_auto_menu: true
+
+seeds:
+  numbering:
+    code: EWA
+    name: 外部人员资产领用编号
+    pattern: 'EWA-{DATE:yyyymm}-{SEQ:4}'
+    date_field: issued_at
+    start_value: 1
+    on_exhaust: error

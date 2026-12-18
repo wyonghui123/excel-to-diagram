@@ -243,7 +243,11 @@ def _batch_read_audit_derived(ds, object_type: str, ids: List[Any]) -> Dict[str,
             arch_map = _rows_to_iso_map(arch_rows)
         except Exception as e:
             # 冷表缺失 (部署未启用归档) → 仅用 hot 结果, 不降级
-            if "no such table: audit_logs_archive" in str(e).lower():
+            err_lower = str(e).lower()
+            if (
+                "no such table: audit_logs_archive" in err_lower
+                or ("audit_logs_archive" in err_lower and "does not exist" in err_lower)
+            ):
                 logger.debug(
                     "[audit_derived_fields r017] archive table not found, "
                     "use hot only"

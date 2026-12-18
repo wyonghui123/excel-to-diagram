@@ -545,6 +545,19 @@ class SchemaGenerator:
                     column_def = "uid VARCHAR(40)"
                 columns.append(column_def)
 
+        # [审计物化列 SSOT] audit_callback 策略表（users/enum_types/enum_values）
+        # updated_at 由 audit_materialization 在审计写入后按 audit_logs 的
+        # MAX(created_at) WHERE action='UPDATE' 刷新；两方言统一由生成器产出，
+        # 不再依赖 legacy v007_51 的 ALTER TABLE。
+        if "updated_at" not in seen_db_columns and self._is_audit_callback_table(
+            meta_object.table_name
+        ):
+            seen_db_columns.add("updated_at")
+            if self.is_postgres:
+                columns.append("updated_at TIMESTAMPTZ")
+            else:
+                columns.append("updated_at TEXT")
+
         for column in tenant_unique_columns:
             columns.append("UNIQUE (tenant_id, {0})".format(column))
         
@@ -568,6 +581,19 @@ class SchemaGenerator:
         )
         
         return sql
+
+    @staticmethod
+    def _is_audit_callback_table(table_name: str) -> bool:
+        """是否注册为 audit_callback 物化策略（物化列 updated_at 由生成器统一产出）。"""
+        if not table_name:
+            return False
+        try:
+            from meta.core.materialization_registry import get_registry
+
+            tables = get_registry().get_audit_callback_tables()
+            return any(name == table_name for name, _object_type in tables)
+        except Exception:  # noqa: BLE001 - 注册表不可用时不阻塞生成
+            return False
     
     def _create_view_head(self, table_name: str) -> str:
         """CREATE VIEW 前缀：PG 用 OR REPLACE + security_invoker；SQLite 用 IF NOT EXISTS。"""

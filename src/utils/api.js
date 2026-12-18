@@ -71,7 +71,161 @@ export const selfServiceApi = {
   addMySkillEvidence: (id, payload) => apiV1.post(`/self/skills/${id}/evidences`, payload),
   submitMySkill: (id) => apiV1.post(`/self/skills/${id}/submit`),
   getMySkillGaps: (params = {}) => apiV1.get('/self/skills/gaps', { params }),
-  searchMySkillOptions: (params = {}) => apiV1.get('/self/skills/options', { params })
+  searchMySkillOptions: (params = {}) => apiV1.get('/self/skills/options', { params }),
+  // 我的报销（财务费控 P0）：本人建单/明细/分摊/提交/撤回/票据/助手只读
+  listExpenseOptions: () => apiV1.get('/self/expenses/options'),
+  listMyExpenses: (params = {}) => apiV1.get('/self/expenses', { params }),
+  createMyExpense: (payload) => apiV1.post('/self/expenses', payload),
+  getMyExpense: (id) => apiV1.get(`/self/expenses/${id}`),
+  updateMyExpense: (id, payload) => apiV1.patch(`/self/expenses/${id}`, payload),
+  deleteMyExpense: (id) => apiV1.delete(`/self/expenses/${id}`),
+  addMyExpenseLine: (id, payload) =>
+    apiV1.post(`/self/expenses/${id}/lines`, payload),
+  updateMyExpenseLine: (id, lineId, payload) =>
+    apiV1.patch(`/self/expenses/${id}/lines/${lineId}`, payload),
+  deleteMyExpenseLine: (id, lineId) =>
+    apiV1.delete(`/self/expenses/${id}/lines/${lineId}`),
+  saveMyExpenseAllocation: (id, lineId, allocations) =>
+    apiV1.put(`/self/expenses/${id}/lines/${lineId}/allocation`, { allocations }),
+  submitMyExpense: (id) => apiV1.post(`/self/expenses/${id}/submit`),
+  withdrawMyExpense: (id, reason) =>
+    apiV1.post(`/self/expenses/${id}/withdraw`, { reason }),
+  bindMyExpenseReceipt: (id, payload) =>
+    apiV1.post(`/self/expenses/${id}/receipts`, payload),
+  createMyExpenseDraft: (payload) => apiV1.post('/self/expenses/drafts', payload),
+  askExpenseAssistant: (question) =>
+    apiV1.post('/self/expenses/assistant/query', { question }),
+  listMyExpensePolicies: (params = {}) => apiV1.get('/self/expenses/policies', { params }),
+  // 财务费控 P1：事前申请 / 现金预支 / 预支核销 / 预算摘要 / OCR 建议
+  listMyExpenseRequests: (params = {}) =>
+    apiV1.get('/self/expense-requests', { params }),
+  createMyExpenseRequest: (payload) => apiV1.post('/self/expense-requests', payload),
+  updateMyExpenseRequest: (id, payload) =>
+    apiV1.patch(`/self/expense-requests/${id}`, payload),
+  submitMyExpenseRequest: (id) => apiV1.post(`/self/expense-requests/${id}/submit`),
+  withdrawMyExpenseRequest: (id, reason) =>
+    apiV1.post(`/self/expense-requests/${id}/withdraw`, { reason }),
+  listMyExpenseAdvances: (params = {}) =>
+    apiV1.get('/self/expense-advances', { params }),
+  createMyExpenseAdvance: (payload) => apiV1.post('/self/expense-advances', payload),
+  updateMyExpenseAdvance: (id, payload) =>
+    apiV1.patch(`/self/expense-advances/${id}`, payload),
+  submitMyExpenseAdvance: (id) => apiV1.post(`/self/expense-advances/${id}/submit`),
+  cancelMyExpenseAdvance: (id, reason) =>
+    apiV1.post(`/self/expense-advances/${id}/cancel`, { reason }),
+  applyMyExpenseAdvance: (claimId, payload) =>
+    apiV1.post(`/self/expenses/${claimId}/advance-applications`, payload),
+  getMyBudgetSummary: (params = {}) =>
+    apiV1.get('/self/expenses/budgets/summary', { params }),
+  getMyOcrSuggestions: (attachmentId) =>
+    apiV1.get(`/self/expenses/attachments/${attachmentId}/ocr-suggestions`)
+}
+
+/**
+ * 财务费控管理端（财务费控 P0）：/api/v1/expenses/*
+ * 所有写操作权限由后端 canonical 权限码校验。
+ */
+export const expenseApi = {
+  listCategories: (params = {}) => apiV1.get('/expenses/categories', { params }),
+  createCategory: (payload) => apiV1.post('/expenses/categories', payload),
+  updateCategory: (id, payload) => apiV1.patch(`/expenses/categories/${id}`, payload),
+  deleteCategory: (id) => apiV1.delete(`/expenses/categories/${id}`),
+  listPolicies: (params = {}) => apiV1.get('/expenses/policies', { params }),
+  getPolicy: (id) => apiV1.get(`/expenses/policies/${id}`),
+  createPolicy: (payload) => apiV1.post('/expenses/policies', payload),
+  updatePolicy: (id, payload) => apiV1.patch(`/expenses/policies/${id}`, payload),
+  deletePolicy: (id) => apiV1.delete(`/expenses/policies/${id}`),
+  activatePolicy: (id) => apiV1.post(`/expenses/policies/${id}/activate`),
+  retirePolicy: (id) => apiV1.post(`/expenses/policies/${id}/retire`),
+  listPolicyRules: (policyId) => apiV1.get(`/expenses/policies/${policyId}/rules`),
+  createPolicyRule: (policyId, payload) =>
+    apiV1.post(`/expenses/policies/${policyId}/rules`, payload),
+  updatePolicyRule: (policyId, ruleId, payload) =>
+    apiV1.patch(`/expenses/policies/${policyId}/rules/${ruleId}`, payload),
+  deletePolicyRule: (policyId, ruleId) =>
+    apiV1.delete(`/expenses/policies/${policyId}/rules/${ruleId}`),
+  listClaims: (params = {}) => apiV1.get('/expenses/claims', { params }),
+  getClaim: (id) => apiV1.get(`/expenses/claims/${id}`),
+  getClaimPolicySnapshot: (id) => apiV1.get(`/expenses/claims/${id}/policy-snapshot`),
+  approveClaim: (id, payload = {}) =>
+    apiV1.post(`/expenses/claims/${id}/approve`, payload),
+  returnClaim: (id, payload = {}) =>
+    apiV1.post(`/expenses/claims/${id}/return`, payload),
+  rejectClaim: (id, payload = {}) =>
+    apiV1.post(`/expenses/claims/${id}/reject`, payload),
+  auditClaimAction: (id, payload) =>
+    apiV1.post(`/expenses/claims/${id}/audit-actions`, payload),
+  recheckClaim: (id) => apiV1.post(`/expenses/claims/${id}/recheck`),
+  aiReviewClaim: (id) => apiV1.post(`/expenses/claims/${id}/ai-review`),
+  listFindings: (params = {}) => apiV1.get('/expenses/findings', { params }),
+  resolveFinding: (id, payload) =>
+    apiV1.post(`/expenses/findings/${id}/resolve`, payload),
+  listPayments: (params = {}) => apiV1.get('/expenses/payments', { params }),
+  exportPayment: (id, payload = {}) =>
+    apiV1.post(`/expenses/payments/${id}/export`, payload),
+  recordPaymentReceipt: (id, payload) =>
+    apiV1.post(`/expenses/payments/${id}/receipt`, payload),
+  exportPaymentBatch: (payload) => apiV1.post('/expenses/payments/export-batch', payload),
+  getReportsSummary: (params = {}) => apiV1.get('/expenses/reports/summary', { params }),
+  getTeamReport: (params = {}) => apiV1.get('/expenses/reports/team', { params }),
+  previewClaimAutomation: (id) =>
+    apiV1.post(`/expenses/claims/${id}/automation/preview`),
+  // 财务费控 P1：事前申请 / 现金预支 / 预支核销
+  listRequests: (params = {}) => apiV1.get('/expenses/requests', { params }),
+  getRequest: (id) => apiV1.get(`/expenses/requests/${id}`),
+  createRequest: (payload) => apiV1.post('/expenses/requests', payload),
+  updateRequest: (id, payload) => apiV1.patch(`/expenses/requests/${id}`, payload),
+  approveRequest: (id, payload = {}) =>
+    apiV1.post(`/expenses/requests/${id}/approve`, payload),
+  rejectRequest: (id, payload = {}) =>
+    apiV1.post(`/expenses/requests/${id}/reject`, payload),
+  withdrawRequest: (id, payload = {}) =>
+    apiV1.post(`/expenses/requests/${id}/withdraw`, payload),
+  closeRequest: (id) => apiV1.post(`/expenses/requests/${id}/close`),
+  listAdvances: (params = {}) => apiV1.get('/expenses/advances', { params }),
+  getAdvance: (id) => apiV1.get(`/expenses/advances/${id}`),
+  createAdvance: (payload) => apiV1.post('/expenses/advances', payload),
+  updateAdvance: (id, payload) => apiV1.patch(`/expenses/advances/${id}`, payload),
+  approveAdvance: (id, payload = {}) =>
+    apiV1.post(`/expenses/advances/${id}/approve`, payload),
+  rejectAdvance: (id, payload = {}) =>
+    apiV1.post(`/expenses/advances/${id}/reject`, payload),
+  payAdvance: (id, payload = {}) => apiV1.post(`/expenses/advances/${id}/pay`, payload),
+  cancelAdvance: (id, payload = {}) =>
+    apiV1.post(`/expenses/advances/${id}/cancel`, payload),
+  listAdvanceApplications: (params = {}) =>
+    apiV1.get('/expenses/advance-applications', { params }),
+  applyAdvanceApplication: (payload) =>
+    apiV1.post('/expenses/advance-applications', payload),
+  reverseAdvanceApplication: (id, payload = {}) =>
+    apiV1.post(`/expenses/advance-applications/${id}/reverse`, payload),
+  // 财务费控 P1：公司卡 / 卡流水
+  listCards: (params = {}) => apiV1.get('/expenses/cards', { params }),
+  getCard: (id) => apiV1.get(`/expenses/cards/${id}`),
+  createCard: (payload) => apiV1.post('/expenses/cards', payload),
+  updateCard: (id, payload) => apiV1.patch(`/expenses/cards/${id}`, payload),
+  deleteCard: (id) => apiV1.delete(`/expenses/cards/${id}`),
+  listCardTransactions: (params = {}) =>
+    apiV1.get('/expenses/card-transactions', { params }),
+  importCardTransactions: (payload) =>
+    apiV1.post('/expenses/card-transactions/import', payload),
+  matchCardTransaction: (id, payload) =>
+    apiV1.post(`/expenses/card-transactions/${id}/match`, payload),
+  // 财务费控 P1：费用预算（用量由后端动态派生）
+  listBudgets: (params = {}) => apiV1.get('/expenses/budgets', { params }),
+  getBudget: (id) => apiV1.get(`/expenses/budgets/${id}`),
+  createBudget: (payload) => apiV1.post('/expenses/budgets', payload),
+  updateBudget: (id, payload) => apiV1.patch(`/expenses/budgets/${id}`, payload),
+  deleteBudget: (id) => apiV1.delete(`/expenses/budgets/${id}`),
+  getBudgetUsage: (id, params = {}) =>
+    apiV1.get(`/expenses/budgets/${id}/usage`, { params }),
+  closeBudget: (id) => apiV1.post(`/expenses/budgets/${id}/close`),
+  // 财务费控 P1：票据查验 / AI 政策草稿
+  listDocumentVerifications: (params = {}) =>
+    apiV1.get('/expenses/document-verifications', { params }),
+  createDocumentVerification: (payload) =>
+    apiV1.post('/expenses/document-verifications', payload),
+  draftPolicyWithAi: (payload) => apiV1.post('/expenses/policies/ai-draft', payload)
 }
 
 /**

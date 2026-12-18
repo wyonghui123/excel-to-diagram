@@ -70,6 +70,13 @@ export default [
     component: () => import('@/views/self-service/SkillsView.vue'),
     meta: { title: '我的技能', requiresAuth: true, hiddenFromMenu: true }
   },
+  // [财务费控 P0 2026-12-18] 我的报销（custom_page 静态路由，菜单由 v603 迁移登记）
+  {
+    path: '/self-service/expenses',
+    name: 'self-service-expenses',
+    component: () => import('@/views/self-service/ExpensesView.vue'),
+    meta: { title: '我的报销', requiresAuth: true, hiddenFromMenu: true }
+  },
   {
     path: '/self-service/requests',
     name: 'self-service-requests',

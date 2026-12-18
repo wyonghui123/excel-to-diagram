@@ -105,6 +105,54 @@ BO_HTTP_STATUS: Dict[str, int] = {
     'QUALITY_RESULT_INVALID': 400,
     # [供应商协同] 供应商订单时间录入被锁定 → 409
     'SUPPLIER_ORDER_TIME_ENTRY_BLOCKED': 409,
+    # [财务费控 P0 2026-12-18] 报销 / 政策 / 合规 / 付款错误码（spec §8.4）
+    'expense_claim_not_found': 404,
+    'expense_policy_not_found': 404,
+    'expense_line_not_found': 404,
+    'expense_payment_not_found': 404,
+    'expense_finding_not_found': 404,
+    'expense_invalid_status_transition': 409,
+    'expense_concurrent_modification': 409,
+    'expense_line_required': 422,
+    'expense_currency_mismatch': 422,
+    'expense_fx_missing': 422,
+    'expense_policy_blocked': 422,
+    'expense_receipt_required': 422,
+    'expense_allocation_sum_mismatch': 422,
+    'expense_advance_insufficient': 409,
+    'expense_advance_currency_mismatch': 422,
+    'expense_card_transaction_matched': 409,
+    'expense_payment_already_exists': 409,
+    'expense_line_amount_conflict': 422,
+    'expense_funding_source_required': 422,
+    'expense_line_invalid_approved_amount': 422,
+    'expense_budget_exceeded': 422,
+    'expense_invoice_verification_failed': 422,
+    'expense_advance_over_applied': 409,
+    'expense_sod_violation': 403,
+    'expense_assistant_write_forbidden': 403,
+    'expense_permission_denied': 403,
+    'expense_category_in_use': 409,
+    'expense_policy_in_use': 409,
+    'expense_policy_rule_in_use': 409,
+    'expense_policy_invalid_state': 409,
+    'expense_claim_not_editable': 409,
+    'expense_finding_invalid_action': 422,
+    'expense_finding_reason_required': 422,
+    'expense_finding_block_cannot_waive': 422,
+    'expense_payment_invalid_state': 409,
+    'expense_payment_payee_invalid': 422,
+    'expense_audit_open_findings': 422,
+    'expense_validation_error': 422,
+    'expense_request_not_found': 404,
+    'expense_advance_not_found': 404,
+    'expense_advance_application_not_found': 404,
+    'expense_card_not_found': 404,
+    'expense_corporate_card_not_found': 404,
+    'expense_card_transaction_not_found': 404,
+    'expense_budget_not_found': 404,
+    'expense_document_verification_not_found': 404,
+    'expense_card_in_use': 409,
 }
 
 _CONFLICTS = {
@@ -130,9 +178,19 @@ CODE_KEYWORDS = frozenset({
 NON_ERROR_CODES = frozenset({'OK'})
 
 
-def http_status_for(code: str) -> int:
-    """错误码 → HTTP 状态；未登记回落 DEFAULT_HTTP_STATUS。"""
-    return KNOWN_HTTP_STATUS.get(str(code), DEFAULT_HTTP_STATUS)
+def http_status_for(code: str, default: int = DEFAULT_HTTP_STATUS) -> int:
+    """错误码 → HTTP 状态；未登记回落调用方给定 default（缺省 500）。"""
+    return KNOWN_HTTP_STATUS.get(str(code), default)
+
+
+def register_error_codes(mapping: Dict[str, int]) -> None:
+    """领域模块启动期登记错误码（单一映射表 = KNOWN_HTTP_STATUS）。"""
+    for code, status in (mapping or {}).items():
+        if code in BO_HTTP_STATUS and BO_HTTP_STATUS[code] != int(status):
+            logger.warning('[error_mapping] 重复登记错误码 %s: %s -> %s',
+                           code, BO_HTTP_STATUS[code], status)
+        BO_HTTP_STATUS[str(code)] = int(status)
+        KNOWN_HTTP_STATUS[str(code)] = int(status)
 
 
 def collect_service_codes(services_dir: Path) -> Dict[str, List[str]]:
@@ -183,5 +241,5 @@ def missing_codes(codes: Iterable[str]) -> Set[str]:
 __all__ = [
     'CODE_KEYWORDS', 'DEFAULT_HTTP_STATUS', 'KNOWN_HTTP_STATUS',
     'NON_ERROR_CODES', 'collect_service_codes', 'http_status_for',
-    'missing_codes',
+    'missing_codes', 'register_error_codes',
 ]

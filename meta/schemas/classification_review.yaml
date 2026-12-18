@@ -26,6 +26,12 @@ description: 外部人员用工法律定性复核记录（触发原因、结论�
 display_name_field: review_no
 aspects: [audit_aspect]
 
+numbering:
+  id: cr
+  no_field: review_no
+  date_field: review_date
+  fallback_sequence_code: CR
+
 semantics:
   meaning: 外部人员用工分类复核
   category: transactional
@@ -301,3 +307,12 @@ indexes:
     name: idx_classification_review_worker_date
 
 relations: []
+
+seeds:
+  numbering:
+    code: CR
+    name: 用工分类复核编号
+    pattern: 'CR-{DATE:yyyymm}-{SEQ:4}'
+    date_field: review_date
+    start_value: 1
+    on_exhaust: error

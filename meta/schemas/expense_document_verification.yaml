@@ -1,0 +1,468 @@
+# 票据查验记录 (Expense Document Verification) — 财务费控 P1
+# 依据: docs/specs/spec-finance-expense-control-2026-12-18.md §4.15 / §6.4
+id: expense_document_verification
+name: 票据查验记录
+table_name: expense_document_verifications
+display_name_field: id
+description: 票据验真/查重/归档结果（第三方发票服务适配器落库）
+aspects: [audit_aspect]
+tenancy: tenant
+
+authorization:
+  check: true
+  permissions:
+    create: expense_document_verification:create
+    read: expense_document_verification:read
+    update: expense_document_verification:update
+    delete: expense_document_verification:delete
+
+semantics:
+  meaning: 票据查验记录
+  category: business_document_line
+  aliases: [票据查验, 发票验真, Document Verification]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+action_runtime:
+  - action_ref: expense_document_verification.upsert
+    handler: meta.services.expense_document_service:upsert_verification_handler
+    description: 票据查验结果幂等落库（适配器回执）
+    permission: expense_document_verification:create
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        attachment_id: {type: integer}
+        claim_id: {type: integer}
+        line_id: {type: integer}
+        verification_type: {type: string}
+        provider: {type: string}
+        result: {type: string}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: attachment_id
+    name: 票据附件
+    type: integer
+    db_column: attachment_id
+    required: true
+    description: 附件域票据 ID
+    semantics:
+      meaning: 票据附件引用
+      immutable: true
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: claim_id
+    name: 报销单
+    type: integer
+    db_column: claim_id
+    nullable: true
+    description: 关联报销单（可空）
+    semantics:
+      meaning: 报销单引用
+      target_bo: expense_claim
+    value_help:
+      source:
+        type: relation
+        target_bo: expense_claim
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: expense_claim
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: line_id
+    name: 明细行
+    type: integer
+    db_column: line_id
+    nullable: true
+    description: 关联报销明细行（可空）
+    semantics:
+      meaning: 明细行引用
+      target_bo: expense_claim_line
+    value_help:
+      source:
+        type: relation
+        target_bo: expense_claim_line
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: expense_claim_line
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: document_type
+    name: 票据类型
+    type: string
+    db_column: document_type
+    required: true
+    max_length: 24
+    default: receipt
+    description: 票据类型
+    enum_values:
+      - {value: vat_invoice, label: 增值税发票}
+      - {value: e_invoice, label: 电子发票}
+      - {value: itinerary, label: 行程单}
+      - {value: train_ticket, label: 火车票}
+      - {value: receipt, label: 收据, is_initial: true}
+      - {value: other, label: 其他}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_document_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 票据类型
+      filterable: true
+      filter_type: enum
+      filter_label: 票据类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 票据信息
+      fieldGroupPosition: 40
+
+  - id: invoice_code
+    name: 发票代码
+    type: string
+    db_column: invoice_code
+    nullable: true
+    max_length: 32
+    description: 发票代码
+    semantics:
+      meaning: 发票代码
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 票据信息
+      fieldGroupPosition: 50
+
+  - id: invoice_no
+    name: 发票号码
+    type: string
+    db_column: invoice_no
+    nullable: true
+    max_length: 32
+    description: 发票号码
+    semantics:
+      meaning: 发票号码
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 票据信息
+      fieldGroupPosition: 60
+
+  - id: invoice_date
+    name: 开票日期
+    type: date
+    db_column: invoice_date
+    nullable: true
+    description: 开票日期
+    semantics:
+      meaning: 开票日期
+    ui:
+      widget: date
+      fieldGroup: 票据信息
+      fieldGroupPosition: 70
+
+  - id: amount
+    name: 票面金额
+    type: number
+    db_column: amount
+    nullable: true
+    description: 票面金额
+    semantics:
+      meaning: 票面金额
+    ui:
+      widget: number
+      fieldGroup: 票据信息
+      fieldGroupPosition: 80
+
+  - id: currency_id
+    name: 币种
+    type: integer
+    db_column: currency_id
+    nullable: true
+    description: 票面币种
+    semantics:
+      meaning: 票面币种引用
+      target_bo: currency
+    value_help:
+      source:
+        type: relation
+        target_bo: currency
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: currency
+      clearable: true
+      fieldGroup: 票据信息
+      fieldGroupPosition: 90
+
+  - id: document_fingerprint
+    name: 票据指纹
+    type: string
+    db_column: document_fingerprint
+    nullable: true
+    max_length: 128
+    description: 验真/查重键（sha256(invoice_code|invoice_no) 或文件 sha256）
+    semantics:
+      meaning: 票据指纹
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 查验
+      fieldGroupPosition: 100
+
+  - id: verification_type
+    name: 查验类型
+    type: string
+    db_column: verification_type
+    required: true
+    max_length: 24
+    description: 查验类型（authenticity / duplicate / archive）
+    enum_values:
+      - {value: authenticity, label: 验真, is_initial: true}
+      - {value: duplicate, label: 查重}
+      - {value: archive, label: 归档}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_document_verification_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 查验类型
+      filterable: true
+      filter_type: enum
+      filter_label: 查验类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 查验
+      fieldGroupPosition: 110
+
+  - id: provider
+    name: 查验提供方
+    type: string
+    db_column: provider
+    required: true
+    max_length: 32
+    default: manual
+    description: 查验提供方（manual / tax_platform_x 等）
+    semantics:
+      meaning: 查验提供方
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 查验
+      fieldGroupPosition: 120
+
+  - id: result
+    name: 查验结果
+    type: string
+    db_column: result
+    required: true
+    max_length: 16
+    description: 查验结果（passed / failed / unknown）
+    enum_values:
+      - {value: passed, label: 通过}
+      - {value: failed, label: 失败}
+      - {value: unknown, label: 未知, is_initial: true}
+    value_help:
+      source:
+        type: enum
+        enum_type_id: expense_document_verification_result
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 查验结果
+      readonly_always: true
+      filterable: true
+      filter_type: enum
+      filter_label: 结果
+      filter_scope: local
+    ui:
+      widget: select
+      editable: false
+      fieldGroup: 查验
+      fieldGroupPosition: 130
+
+  - id: result_json
+    name: 回执明细
+    type: json
+    db_column: result_json
+    nullable: true
+    description: 原始回执/解释 JSON
+    semantics:
+      meaning: 原始回执
+    ui:
+      widget: textarea
+      fieldGroup: 查验
+      fieldGroupPosition: 140
+
+  - id: verified_at
+    name: 查验时间
+    type: datetime
+    db_column: verified_at
+    nullable: true
+    description: 查验时间
+    semantics:
+      meaning: 查验时间
+    ui:
+      widget: datetime
+      fieldGroup: 时间
+      fieldGroupPosition: 150
+
+  - id: note
+    name: 备注
+    type: text
+    db_column: note
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 备注
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 160
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - {fields: [attachment_id, verification_type, provider], unique: true, name: uq_expense_doc_verification_idem}
+  - {fields: [document_fingerprint, result], name: idx_expense_doc_verification_fingerprint}
+
+relations:
+  - {id: expense_document_verification_to_claim, name: 报销单, type: reference, target: expense_claim, source_field: claim_id, target_field: id, cardinality: N:1, description: 关联报销单（可空）}
+  - {id: expense_document_verification_to_line, name: 明细行, type: reference, target: expense_claim_line, source_field: line_id, target_field: id, cardinality: N:1, description: 关联明细行（可空）}
+  - {id: expense_document_verification_to_currency, name: 币种, type: reference, target: currency, source_field: currency_id, target_field: id, cardinality: N:1, description: 票面币种引用（可空）}
+
+seeds:
+  permissions:
+    - expense_document_verification:create
+    - expense_document_verification:read
+    - expense_document_verification:update
+    - expense_document_verification:delete
+  control_parameters:
+    - {code: expense_ai_confidence_threshold, name: AI 建议置信度阈值}
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: page
+    title: 票据查验记录
+    columns:
+      - {field: attachment_id, width: 110}
+      - {field: claim_id, width: 100}
+      - {field: verification_type, width: 110}
+      - {field: provider, width: 120}
+      - {field: result, width: 100, filterable: true, filter_type: select}
+      - {field: verified_at, width: 150}
+    searchFields: [invoice_code, invoice_no, document_fingerprint]
+    filters: [verification_type, result, provider, claim_id]
+    defaultSort: {field: id, order: desc}
+  form:
+    title: 票据查验记录
+    layout: vertical
+    sections:
+      - title: 票据信息
+        columns:
+          - fields: [attachment_id, claim_id, line_id]
+          - fields: [document_type, invoice_code, invoice_no]
+          - fields: [invoice_date, amount, currency_id]
+      - title: 查验结果
+        columns:
+          - fields: [document_fingerprint, verification_type, provider]
+          - fields: [result, verified_at]
+          - fields: [result_json, note]
+  detail:
+    layout: tabs
+    title: 票据查验详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [attachment_id, claim_id, line_id, document_type, invoice_code, invoice_no, invoice_date, amount, currency_id, document_fingerprint, verification_type, provider, result, result_json, verified_at, note]
