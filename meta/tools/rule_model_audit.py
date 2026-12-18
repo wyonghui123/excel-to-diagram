@@ -65,6 +65,11 @@ def audit_fact_catalog() -> List[Dict[str, Any]]:
         findings.append(_finding(
             'fact_catalog', 'error', 'FACT_NO_OBJECTS', '模型注册表为空'))
         return findings
+    from meta.core import rule_customization as rc
+    from meta.core.rule_predicate import operators_for_field_type
+
+    expected_context = [item['field_id'] for item in rc.context_fact_specs()]
+    checked_context = False
     for obj in objects:
         object_id = str(getattr(obj, 'id', ''))
         catalog = object_facts(object_id) or {}
@@ -84,6 +89,24 @@ def audit_fact_catalog() -> List[Dict[str, Any]]:
                     '事实 %s 使用了未声明算子: %s' % (
                         fact.get('field_id'), sorted(extra)),
                     object_type=object_id))
+        if not checked_context:
+            checked_context = True
+            context_items = [item for item in facts
+                             if item.get('source') == 'context']
+            actual_context = [item.get('field_id') for item in context_items]
+            if actual_context != expected_context:
+                findings.append(_finding(
+                    'fact_catalog', 'error', 'FACT_CONTEXT_DIVERGE',
+                    'fact catalog context 事实未由 context_fact_specs() 派生'))
+            for item in context_items:
+                expected_ops = list(operators_for_field_type(
+                    item.get('data_type')))
+                if list(item.get('allowed_operators') or []) != expected_ops:
+                    findings.append(_finding(
+                        'fact_catalog', 'error',
+                        'FACT_CONTEXT_OPERATORS_DIVERGE',
+                        'context 事实 %s 算子未由 field_type 派生'
+                        % item.get('field_id')))
     return findings
 
 

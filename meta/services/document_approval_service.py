@@ -25,6 +25,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.approval_condition import (
     DEFAULT_CONDITION_MODE,
+    approval_customization_context,
+    approval_effective_time,
+    approval_policy_matches,
+    approval_policy_sort_key,
     condition_groups_snapshot,
     evaluate_approval_conditions,
     normalize_condition_mode,
@@ -32,8 +36,9 @@ from meta.core.approval_condition import (
 from meta.core.approval_meta_loader import get_approval_meta
 from meta.core.policy_snapshot import SNAPSHOT_SCHEMA_VERSION, snapshot_problems_for_log
 from meta.core.rule_decisions import ApprovalRequirement
+from meta.core.rule_customization import masked_context_snapshot
 from meta.core.rule_hit_policy import (
-    DEFAULT_HIT_POLICY, order_by_sql, select, sort_key)
+    DEFAULT_HIT_POLICY, order_by_sql, select)
 from meta.core.rule_metrics import DEFAULT_METRIC_REGISTRY, MetricSession
 from meta.core.decision_runtime import (
     DecisionContext,
@@ -87,13 +92,17 @@ class DocumentApprovalResolver:
     # 对外入口
     # ------------------------------------------------------------------
     def resolve_requirement(self, object_type: str, record_id: Any,
-                            trigger_action: str = 'submit') -> ApprovalRequirement:
+                            trigger_action: str = 'submit', *,
+                            customization_context: Any = None
+                            ) -> ApprovalRequirement:
         """M4/FR-004：typed 审批需求；dict 形态走 `resolve()`。"""
         return ApprovalRequirement.from_resolve(
-            self.resolve(object_type, record_id, trigger_action))
+            self.resolve(object_type, record_id, trigger_action,
+                         customization_context=customization_context))
 
     def resolve(self, object_type: str, record_id: Any,
-                trigger_action: str = 'submit') -> Dict[str, Any]:
+                trigger_action: str = 'submit', *,
+                customization_context: Any = None) -> Dict[str, Any]:
         # 审批对象注册唯一真源 = BO YAML approval:（M2 FR-005）
         approval_meta = get_approval_meta(object_type)
         table = approval_meta['table']
@@ -118,12 +127,17 @@ class DocumentApprovalResolver:
 
         # M3/FR-003：同一单据一张单一次会话，度量只算一次，多策略引用结果一致
         metrics = MetricSession(object_type, record_id, record, self._metrics)
+        # M9a-1/M9a-4：上下文事实只读注入（不回写 record、不落库）
+        customization = approval_customization_context(
+            record, injected=customization_context)
         # M5：命名决策在同一请求内求值一次（DecisionsContext 请求级缓存），
         # 条件通过 decisions.<key>.<field> 受控路径读取。
         decision_eval_context = self._decision_eval_context(object_type, record)
+        predicate_context = self._predicate_context(
+            decision_eval_context, customization)
         policies = self._matched_policies(
             object_type, record, trigger_action, metrics,
-            decision_context=decision_eval_context)
+            decision_context=predicate_context, customization=customization)
         if not policies:
             return dict(empty, reason='no_policy')
 
@@ -158,7 +172,9 @@ class DocumentApprovalResolver:
             # FR-002：命中策略的逐条解释（field / op / expected / actual / passed）
             'conditions_explain': evaluate_approval_conditions(
                 eval_record, matched_conditions, condition_mode,
-                context=decision_eval_context).explain,
+                context=predicate_context).explain,
+            # M9a-1：上下文快照脱敏输出（tenant_id 仅摘要）
+            'customization': masked_context_snapshot(customization),
             # FR-003：本次求值用到的派生度量（derived_cache=True，非事实源）
             'metrics': metrics.snapshot(),
             'resolved_at': now_iso(),
@@ -291,21 +307,35 @@ class DocumentApprovalResolver:
             return None
         return _resolve
 
+    @staticmethod
+    def _predicate_context(decision_context: Optional[Dict[str, Any]],
+                           customization: Any) -> Dict[str, Any]:
+        payload = dict(decision_context or {})
+        if customization is not None:
+            payload['customization'] = customization
+        return payload
+
     def _matched_policies(self, object_type: str, record: Dict[str, Any],
                           trigger_action: str,
                           metrics: Optional[MetricSession] = None,
-                          decision_context: Optional[Dict[str, Any]] = None
+                          decision_context: Optional[Dict[str, Any]] = None,
+                          customization: Any = None
                           ) -> List[Tuple[int, Dict[str, Any], List[Dict[str, Any]]]]:
+        if customization is None:
+            customization = approval_customization_context(record)
         rows = self._ds.query(
             'SELECT * FROM approval_policies '
             "WHERE scope_bo = ? AND trigger_action = ? AND status = 'active' "
             'ORDER BY ' + order_by_sql(),
             [object_type, trigger_action])
 
-        now = datetime.now()
+        now = approval_effective_time(customization)
         hits: List[Tuple[int, Dict[str, Any], List[Dict[str, Any]]]] = []
         for policy in rows:
             if not self._within_effective(policy, now):
+                continue
+            # M9a-4：作用域匹配共享 rule_customization.matches_scope
+            if not approval_policy_matches(policy, customization):
                 continue
             conditions = self._load_conditions(policy.get('id'))
             eval_record = record
@@ -324,9 +354,8 @@ class DocumentApprovalResolver:
 
         if not hits:
             return []
-        # FR-006：排序口径唯一真源 rule_hit_policy.ORDER_BY
-        # （priority DESC, effective_from DESC, id DESC），与 SQL 侧一致。
-        hits.sort(key=lambda item: sort_key(item[1]), reverse=True)
+        # M9a-4：特异性 DESC → priority/effective_from/id DESC（共用 owner helper）
+        hits.sort(key=lambda item: approval_policy_sort_key(item[1]), reverse=True)
         return hits
 
     @staticmethod

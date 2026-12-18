@@ -22,9 +22,14 @@ from meta.core.declaration_loader import load_declaration
 from meta.core.number_sequence_engine import NumberSequenceEngine, NumberSequenceError
 from meta.core.record_validations import validate_record
 from meta.core.reference_restrict_checker import ReferenceRestrictChecker
-from meta.core.rule_hit_policy import DEFAULT_HIT_POLICY, select, sort_key
+from meta.core.rule_hit_policy import DEFAULT_HIT_POLICY, select
+from meta.core.rule_customization import masked_context_snapshot
 from meta.core.approval_condition import (
     DEFAULT_CONDITION_MODE,
+    approval_customization_context,
+    approval_effective_time,
+    approval_policy_matches,
+    approval_policy_sort_key,
     condition_groups_snapshot,
     evaluate_approval_conditions,
     normalize_condition_mode,
@@ -353,24 +358,30 @@ def dry_run_approval(object_type: str, record: Mapping[str, Any], *,
                      policies: Optional[Iterable[Mapping[str, Any]]] = None,
                      trigger_action: str = 'submit',
                      now: Optional[datetime] = None,
-                     decision_context: Any = None) -> Dict[str, Any]:
+                     decision_context: Any = None,
+                     customization_context: Any = None) -> Dict[str, Any]:
     """按策略快照预演审批是否触发（不查库；不判审批开关参数）。"""
     from meta.core.approval_meta_loader import get_approval_meta
 
     meta = get_approval_meta(object_type)
-    predicate_context = _dry_decision_context(decision_context)
+    snapshot_time = now or datetime.now()
+    customization = approval_customization_context(
+        record or {}, injected=customization_context, effective_at=snapshot_time)
+    effective_time = approval_effective_time(customization, snapshot_time)
+    predicate_context = dict(_dry_decision_context(decision_context) or {})
+    predicate_context['customization'] = customization
     raw_amount = _amount_of(record or {}, meta.get('amount_fields') or ())
     base = {
         'ok': True, 'required': False, 'policy_id': None, 'policy_code': None,
         'steps': [], 'amount': raw_amount, 'reason': '', 'code': None,
         'message': '', 'dry_run': True,
+        'customization': masked_context_snapshot(customization),
     }
     if not meta.get('table'):
         return dict(base, reason='invalid_object')
     if not policies:
         return dict(base, reason='no_policy_snapshot')
 
-    snapshot_time = now or datetime.now()
     hits: List[Mapping[str, Any]] = []
     for policy in policies:
         if not isinstance(policy, Mapping):
@@ -381,11 +392,13 @@ def dry_run_approval(object_type: str, record: Mapping[str, Any], *,
             continue
         if str(policy.get('trigger_action') or 'submit') != trigger_action:
             continue
+        if not approval_policy_matches(policy, customization):
+            continue
         start = _parse_dt(policy.get('effective_from'))
         end = _parse_dt(policy.get('effective_to'))
-        if start and snapshot_time < start:
+        if start and effective_time < start:
             continue
-        if end and snapshot_time > end:
+        if end and effective_time > end:
             continue
         conditions = list(policy.get('conditions') or [])
         condition_mode = normalize_condition_mode(
@@ -398,7 +411,7 @@ def dry_run_approval(object_type: str, record: Mapping[str, Any], *,
         hits.append(policy)
     if not hits:
         return dict(base, reason='no_policy')
-    hits.sort(key=sort_key, reverse=True)
+    hits.sort(key=approval_policy_sort_key, reverse=True)
     policy = select(hits, DEFAULT_HIT_POLICY)[0]
     steps = [dict(step) for step in (policy.get('steps') or [])]
     matched = [step for step in steps if _step_in_band(step, raw_amount)]

@@ -234,3 +234,79 @@ def test_v608_migration_adds_default_all_and_rolls_back(tmp_path):
             ('legacy',)).fetchone()[0] == 1
     finally:
         conn.close()
+
+
+# ----------------------------------------------------------------------
+# M9a-4：审批条件引用 context.* 事实 + 排序 parity
+# ----------------------------------------------------------------------
+def test_m9a4_approval_conditions_use_registered_context_facts():
+    ds = _mem_ds()
+    admin.save_policy(ds, {
+        'code': 'po_ctx', 'name': '上下文策略', 'scope_bo': 'purchase_order',
+        'trigger_action': 'submit', 'priority': 50, 'status': 'active',
+        'conditions': [
+            {'field_id': 'context.org_id', 'operator': 'eq', 'value': '1'},
+            {'field_id': 'context.role_code', 'operator': 'eq',
+             'value': 'buyer'},
+        ],
+        'steps': [{'step_no': 1, 'stage_no': 1, 'approver_type': 'role',
+                   'approver_ref': 'manager', 'approve_mode': 'any'}],
+    }, actor='tester')
+
+    resolver = DocumentApprovalResolver(ds)
+    miss = resolver.resolve('purchase_order', 1)
+    assert miss['required'] is False
+    assert miss['reason'] == 'no_policy'
+
+    hit = resolver.resolve(
+        'purchase_order', 1, customization_context={'role_code': 'buyer'})
+    assert hit['required'] is True
+    snapshot = hit['snapshot']
+    assert [item['field'] for item in snapshot['conditions_explain']] == [
+        'context.org_id', 'context.role_code']
+    assert snapshot['conditions_explain'][0]['actual'] == '1'
+    assert snapshot['conditions_explain'][1]['actual'] == 'buyer'
+    assert snapshot['customization']['org_id'] == '1'
+    assert snapshot['customization']['role_code'] == 'buyer'
+    assert snapshot['customization']['tenant_id'].startswith('***')
+
+    preview = dry_run_approval(
+        'purchase_order', {'org_id': 1, 'status': 'draft'},
+        policies=[{
+            'id': 1, 'code': 'po_ctx', 'name': '上下文策略',
+            'status': 'active', 'scope_bo': 'purchase_order',
+            'trigger_action': 'submit',
+            'conditions': [
+                {'field_id': 'context.org_id', 'operator': 'eq', 'value': '1'},
+                {'field_id': 'context.role_code', 'operator': 'eq',
+                 'value': 'buyer'}],
+            'steps': [{'step_no': 1, 'stage_no': 1, 'approver_type': 'role',
+                       'approver_ref': 'manager', 'approve_mode': 'any'}],
+        }],
+        customization_context={'role_code': 'buyer'})
+    assert preview['required'] is True
+    assert preview['customization']['role_code'] == 'buyer'
+
+
+def test_m9a4_policy_ordering_parity_with_hit_policy_owner():
+    from meta.core.rule_hit_policy import sort_rules
+
+    ds = _mem_ds()
+    for code, priority, effective_from in (
+            ('po_low', 10, '2026-01-01 00:00:00'),
+            ('po_high_old', 100, '2026-01-01 00:00:00'),
+            ('po_high_new', 100, '2026-06-01 00:00:00')):
+        admin.save_policy(ds, {
+            'code': code, 'name': code, 'scope_bo': 'purchase_order',
+            'trigger_action': 'submit', 'priority': priority,
+            'status': 'active', 'effective_from': effective_from,
+            'conditions': [],
+            'steps': [{'step_no': 1, 'stage_no': 1, 'approver_type': 'role',
+                       'approver_ref': 'manager', 'approve_mode': 'any'}],
+        }, actor='tester')
+
+    result = DocumentApprovalResolver(ds).resolve('purchase_order', 1)
+    rows = ds.query(
+        "SELECT * FROM approval_policies WHERE status = 'active'", [])
+    assert result['policy_code'] == sort_rules(rows)[0]['code']
+    assert result['policy_code'] == 'po_high_new'

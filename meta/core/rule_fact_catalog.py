@@ -53,6 +53,35 @@ def _field_type_of(field: Any) -> str:
     return str(raw or 'string').strip().lower()
 
 
+def context_facts() -> List[Dict[str, Any]]:
+    """定制上下文事实（由 rule_customization.context_fact_specs() 派生）。
+
+    禁止在本模块手写第二份 context.* 字段清单；类型/算子全部由
+    owner 声明与 ``rule_predicate.operators_for_field_type`` 派生。
+    """
+    from meta.core.rule_customization import context_fact_specs
+
+    items: List[Dict[str, Any]] = []
+    for spec in context_fact_specs():
+        field_id = str(spec.get('field_id') or '')
+        if not field_id:
+            continue
+        data_type = str(spec.get('data_type') or 'string').strip().lower()
+        label_key = str(spec.get('label_key') or field_id)
+        items.append({
+            'field_id': field_id,
+            'source': 'context',
+            'data_type': data_type,
+            'label': '上下文 %s' % label_key,
+            'description': '定制上下文事实（只读注入，不落库）',
+            'nullable': bool(spec.get('nullable', True)),
+            'axis': spec.get('axis'),
+            'max_length': spec.get('max_length'),
+            'allowed_operators': _allowed_for_type(data_type),
+        })
+    return items
+
+
 def _field_fact(field: Any) -> Optional[Dict[str, Any]]:
     field_id = getattr(field, 'db_column', None) or getattr(field, 'id', None)
     if not field_id:
@@ -130,6 +159,12 @@ def object_facts(object_id: str,
             'allowed_operators': _allowed_for_type(value_type),
         })
 
+    for fact in context_facts():
+        if fact['field_id'] in seen:
+            continue
+        seen.add(fact['field_id'])
+        facts.append(fact)
+
     for key, fields in sorted((decision_fields or {}).items()):
         for field_id in sorted(fields or ()):
             fact_id = 'decisions.%s.%s' % (key, field_id)
@@ -175,6 +210,7 @@ def operators_payload() -> Dict[str, Any]:
         'allowed_operators': allowed_operators(),
         'operators': operator_catalog(),
         'atoms': atom_catalog(),
+        'context_facts': context_facts(),
         'field_type_operators': {
             key: list(value) for key, value in field_type_operators_map().items()
         },

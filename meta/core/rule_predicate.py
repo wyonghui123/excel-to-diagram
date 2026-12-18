@@ -146,10 +146,15 @@ FACT_UNKNOWN = 'RULE_FACT_UNKNOWN'
 
 @dataclass
 class PredicateResult:
-    """一次条件求值的结果；``explain`` 逐条对应叶子原子比较。"""
+    """一次条件求值的结果；``explain`` 逐条对应叶子原子比较。
+
+    ``context_snapshot``：本次求值注入的脱敏上下文快照（未注入为 None），
+    供 explain/snapshot 输出使用，不改变 ``explain`` 每项的固定 5 键结构。
+    """
 
     passed: bool
     explain: List[Dict[str, Any]] = field(default_factory=list)
+    context_snapshot: Optional[Dict[str, Any]] = None
 
 
 def normalize_operator(operator: Any) -> str:
@@ -185,13 +190,18 @@ def condition_target(condition: Mapping[str, Any]) -> Any:
 
 def resolve_fact(record: Mapping[str, Any], field_id: str,
                  context: Any = None) -> Any:
-    """读取条件事实；默认 ``record.get``，``decisions.*`` 走受控解析。
+    """读取条件事实；默认 ``record.get``，``decisions.*``/``context.*`` 受控解析。
 
     M5 命名决策输出以 ``decisions.<key>.<field>`` 暴露：调用方可传
     ``context``（映射含 ``decision_resolver`` 或对象带同名可调用属性），
     也支持 ``record`` 已嵌套 ``{'decisions': {...}}`` 的结构。
+    M9a 上下文事实以 ``context.*`` 暴露：只读 ``context['customization']``
+    （或等价注入对象），不回写 record、不落库；缺失返回 None。
     不允许任意属性访问或表达式求值。
     """
+    if isinstance(field_id, str) and field_id.startswith('context.'):
+        from meta.core.rule_customization import resolve_context_fact
+        return resolve_context_fact(context, field_id)
     if isinstance(field_id, str) and field_id.startswith('decisions.'):
         resolver = None
         if isinstance(context, Mapping):
@@ -337,6 +347,18 @@ def _is_composite(node: Any) -> bool:
 def evaluate(record: Mapping[str, Any], node: Any,
              context: Any = None) -> PredicateResult:
     """求值一个条件节点（原子 / 列表 / and-or-not 组合），并返回 explain。"""
+    result = _evaluate_node(record, node, context)
+    from meta.core.rule_customization import (
+        injected_customization, masked_context_snapshot)
+    injected = injected_customization(context)
+    if injected is None:
+        return result
+    return PredicateResult(result.passed, result.explain,
+                           masked_context_snapshot(injected))
+
+
+def _evaluate_node(record: Mapping[str, Any], node: Any,
+                   context: Any = None) -> PredicateResult:
     if node is None:
         return PredicateResult(True, [])
     if isinstance(node, (list, tuple)):
@@ -366,7 +388,7 @@ def evaluate(record: Mapping[str, Any], node: Any,
 def _evaluate_group(record: Mapping[str, Any], children: Iterable[Any],
                     logic: str, context: Any = None) -> PredicateResult:
     """组合节点：全部求值后再聚合，保证 explain 完整且顺序稳定。"""
-    results = [evaluate(record, child, context) for child in children]
+    results = [_evaluate_node(record, child, context) for child in children]
     explain: List[Dict[str, Any]] = []
     for result in results:
         explain.extend(result.explain)

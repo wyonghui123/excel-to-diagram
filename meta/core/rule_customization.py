@@ -14,6 +14,7 @@ schema 列、fact catalog、resolver、decision_meta、view config 均从本模�
 """
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, Mapping, Optional, Tuple
@@ -112,6 +113,118 @@ def context_fact_specs() -> Tuple[Dict[str, Any], ...]:
         'label_key': 'effective_at',
     })
     return tuple(items)
+
+
+#: 上下文事实保留前缀（业务字段/自定义字段不得使用）。
+CONTEXT_FACT_PREFIX = 'context.'
+
+
+def context_fact_spec(field_id: Any) -> Optional[Dict[str, Any]]:
+    """按 field_id 取上下文事实声明；非上下文事实返回 None。"""
+    text = str(field_id or '')
+    if not text.startswith(CONTEXT_FACT_PREFIX):
+        return None
+    for item in context_fact_specs():
+        if item['field_id'] == text:
+            return dict(item)
+    return None
+
+
+def is_context_fact(field_id: Any) -> bool:
+    """字段是否落在保留的 ``context.`` 命名空间。"""
+    return isinstance(field_id, str) and field_id.startswith(CONTEXT_FACT_PREFIX)
+
+
+def injected_customization(context: Any) -> Any:
+    """从求值上下文中取注入的 customizing 对象/映射（只读）。
+
+    支持 ``{'customization': ...}`` / ``{'customization_context': ...}``
+    求值上下文，或直接传 :class:`CustomizationContext` / 带同名属性的对象。
+    未注入返回 ``None``，不回退读取 record（避免业务字段伪造上下文）。
+    """
+    if context is None:
+        return None
+    if isinstance(context, CustomizationContext):
+        return context
+    if isinstance(context, Mapping):
+        for key in ('customization', 'customization_context'):
+            if key in context:
+                value = context.get(key)
+                if value is not None:
+                    return value
+        return None
+    for attr in ('customization', 'customization_context'):
+        value = getattr(context, attr, None)
+        if value is not None:
+            return value
+    return None
+
+
+def _safe_axis_text(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        return text or None
+    if isinstance(value, bool) or isinstance(value, (dict, list, tuple, set)):
+        return None
+    return str(value)
+
+
+def _safe_effective_text(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    try:
+        parsed = _normalize_effective_at(value)
+    except ValueError:
+        return None
+    if parsed is None:
+        return None
+    return parsed.isoformat(sep=' ')
+
+
+def resolve_context_fact(context: Any, field_id: Any) -> Any:
+    """解析 ``context.*`` 事实值（只读注入上下文；缺失/非法返回 None）。"""
+    spec = context_fact_spec(field_id)
+    if spec is None:
+        return None
+    injected = injected_customization(context)
+    if injected is None:
+        return None
+    axis = spec.get('axis')
+    if axis:
+        return _safe_axis_text(_context_value(injected, str(axis)))
+    return _safe_effective_text(_context_value(injected, 'effective_at'))
+
+
+def mask_identifier(value: Any) -> Optional[str]:
+    """敏感标识脱敏（稳定摘要，不泄露原值）。"""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    digest = hashlib.sha256(text.encode('utf-8')).hexdigest()[:8]
+    return '***' + digest
+
+
+def masked_context_snapshot(customization: Any) -> Dict[str, Any]:
+    """explain/snapshot 用脱敏上下文快照（tenant_id 只输出摘要）。"""
+    if customization is None:
+        customization = {}
+    snapshot: Dict[str, Any] = {
+        'tenant_id': mask_identifier(_context_value(customization, 'tenant_id')),
+    }
+    for spec in AXIS_SPECS:
+        snapshot[spec.axis] = _safe_axis_text(
+            _context_value(customization, spec.axis))
+    snapshot['item_group_id'] = _safe_axis_text(
+        _context_value(customization, 'item_group_id'))
+    snapshot['line_type_id'] = _safe_axis_text(
+        _context_value(customization, 'line_type_id'))
+    snapshot['effective_at'] = _safe_effective_text(
+        _context_value(customization, 'effective_at'))
+    return snapshot
 
 
 def _context_value(context: Any, key: str) -> Any:
