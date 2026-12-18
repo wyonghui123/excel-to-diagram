@@ -213,3 +213,10 @@ class TestItemInterceptorWiring:
         ctx = self._ctx(_ds(), 'crud_create', params)
         assert UomConversionGuardInterceptor().before_action(ctx) is None
         assert ctx.params == params
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

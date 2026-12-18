@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **589** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **591** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -450,6 +450,11 @@
 - **范围与过程**：利用第二十七批迁移后的 `memory_template_conn` + `inventory_test_doubles`，复跑 27 个库存/单据/序列/质量类小文件候选；对 20 个因 `TENANT_REQUIRE_CONTEXT=1` 失败的文件统一补 `tenant_scope(1)` autouse 夹具，其中 9 个转绿。
 - **结果**：**10 个文件 PG+SQLite 双绿**纳入白名单（`org_context_resolver`、`inventory_inv2_invariants`、`inventory_count_variance_task`、`inventory_atp`、`inventory_counting_freeze`、`inventory_receipt_bridge`、`inventory_segment_posting`、`demand_trace_service`、`mto_consignment_flow`、`stock_availability`），SQLite 回归 **61 passed**，**PG 白名单 579 → 589**；其余失败集中在 sqlite-only 夹具（`_vendor_invoice_helpers` / `hu_test_doubles` 裸 sqlite3）、PG CHECK/语法差异（`IS NOT ?`、状态枚举）与测试替身差异，未纳入文件已还原夹具改动。
 
+### P2 第二十九批批次记录（2026-12-18，87 文件大批量试跑）
+
+- **范围与过程**：一次纳入 87 个白名单外小文件候选（`service/**`/`unit/**`/`core/**`/`declaration/**`/`architecture/**`/`ecommerce/**`，排除 sqlite3 裸连接、`create_app`、`shared_app` 等），分 2 块做 PG 试跑；对 10 个 `TenantContextMissingError` 文件批量补租户夹具后复跑。
+- **结果**：仅 **2 个文件 PG+SQLite 双绿**纳入白名单（`service_guard_base`、`item_sales_uom`），SQLite 回归 **29 passed**，**PG 白名单 589 → 591**。大批量失败主因：约 1/3 为 SQLite 基线已漂移（错误码登记 / ratchet 行数 / 状态枚举等），其余为 sqlite-only 夹具（`hu_test_doubles` / `transfer_order_test_doubles` 裸 sqlite3、`_vendor_invoice_helpers`）与 `create_app` D-2 数据源绑定；后续需继续迁移共享夹具，单纯扩大文件批量收益有限。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -485,3 +490,4 @@
 | 2026-12-18 | P2 第二十六批 | 37 个剩余小文件候选 PG 试跑，仅 2 个双绿纳入白名单（572 → 574），SQLite 回归 12 passed；其余为 sqlite-only 夹具 / `create_app` 绑定 / 基线漂移，剩余软文件收益见底，见 §11 |
 | 2026-12-18 | P2 第二十七批 | 启动共享夹具迁移：`memory_template_conn` 支持 PG 隔离 schema，compat 补 `INTEGER PRIMARY KEY` identity 与 `sqlite3.IntegrityError` 归一，修 `set_param` 空 id、波次夹具 boolean 与租户夹具，5 个双绿纳入白名单（574 → 579），SQLite 回归 27 passed，见 §11 |
 | 2026-12-18 | P2 第二十八批 | 复跑 27 个库存/单据候选并批量补 20 个文件租户夹具，10 个双绿纳入白名单（579 → 589），SQLite 回归 61 passed；其余因 sqlite-only 夹具/PG CHECK 差异排除，见 §11 |
+| 2026-12-18 | P2 第二十九批 | 87 文件大批量 PG 试跑 + 10 个租户夹具批量补齐，仅 2 个双绿纳入白名单（589 → 591），SQLite 回归 29 passed；多数为 SQLite 基线漂移与 sqlite-only 夹具/`create_app` 绑定，见 §11 |
