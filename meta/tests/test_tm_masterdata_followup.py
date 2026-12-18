@@ -1371,3 +1371,291 @@ def test_equipment_group_ui_config_valid():
     assert result['schema'] == []
     assert result['widget'] == []
     assert result['field'] == []
+
+
+def test_masterdata_service_equipment_group_active_only():
+    from meta.services.transport_masterdata_service import (
+        TransportMasterdataService)
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['transport_equipment_groups'])
+        ds = MemDataSource(conn)
+        gid = ds.insert('transport_equipment_groups', {
+            'code': 'G_ACTIVE', 'name': '干货车', 'status': 'active',
+            'max_weight': 1000, 'weight_uom_id': 1})
+        ds.insert('transport_equipment_groups', {
+            'code': 'G_OFF', 'name': '停用车', 'status': 'inactive'})
+        svc = TransportMasterdataService(ds)
+        by_id = svc.get_equipment_group(group_id=gid)
+        assert by_id and by_id['code'] == 'G_ACTIVE'
+        assert svc.get_equipment_group(code='G_ACTIVE')['id'] == gid
+        assert svc.get_equipment_group(code='G_OFF') is None
+        assert svc.get_equipment_group() is None
+    finally:
+        conn.close()
+
+
+# ════════════════════════════════════════
+# MD-T7 承运商资质/合规主数据
+# ════════════════════════════════════════
+def test_carrier_qualification_schema_declared():
+    schema = _load_schema('carrier_qualification')
+    assert schema['id'] == 'carrier_qualification'
+    assert schema['table_name'] == 'carrier_qualifications'
+    assert schema['semantics']['category'] == 'core_entity'
+    assert schema['semantics']['business_key'] == [
+        'carrier_id', 'qualification_type', 'cert_no']
+    fields = {item['id']: item for item in schema['fields']}
+    assert set(_enum_values(fields['qualification_type'])) == {
+        'insurance', 'business_license', 'hazmat', 'iso', 'gdp', 'other'}
+    assert set(_enum_values(fields['status'])) == {
+        'active', 'suspended', 'revoked'}
+    for item in fields['qualification_type']['enum_values']:
+        assert item.get('label')
+        assert item.get('color')
+        assert item.get('category')
+    assert fields['carrier_id']['required'] is True
+    assert fields['carrier_id']['semantics']['display']['target_type'] == \
+        'carrier'
+    assert fields['valid_from']['type'] == 'date'
+    assert fields['valid_to']['type'] == 'date'
+    assert fields['status']['default'] == 'active'
+    edges = {item['id']: item for item in schema['relations']}
+    assert 'carrier_qualification_to_carrier' in edges
+    edge = edges['carrier_qualification_to_carrier']
+    assert edge['target'] == 'carrier'
+    assert edge['source_field'] == 'carrier_id'
+    assert edge['target_field'] == 'id'
+    assert edge['cardinality'] == 'N:1'
+    index_names = {item.get('name') for item in schema['indexes']}
+    assert {'idx_cq_carrier', 'idx_cq_lookup',
+            'uq_cq_cert'}.issubset(index_names)
+    guards = {item['name']: item for item in schema.get('guards', [])}
+    assert 'relation_target_exists' in guards
+    assert guards['relation_target_exists']['params']['relation_id'] == \
+        'carrier_qualification_to_carrier'
+    assert 'carrier_qualification_period_valid' in guards
+    assert 'carrier_qualification_carrier_ref' not in guards
+    sql = (_SCHEMA_DIR / 'generated_schema.sql').read_text(encoding='utf-8')
+    assert 'CREATE TABLE IF NOT EXISTS carrier_qualifications' in sql
+    start = sql.index('CREATE TABLE IF NOT EXISTS carrier_qualifications')
+    end = sql.find('\n)\n', start)
+    ddl = sql[start:end if end > start else start + 4000]
+    assert 'FOREIGN KEY (carrier_id) REFERENCES carriers(id)' in ddl
+
+
+def test_carrier_qualification_guards():
+    from meta.core.guard_registry import (
+        GUARDS, GuardContext, relation_target_exists)
+    import types
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['carriers'])
+        ds = MemDataSource(conn)
+        carrier_id = ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 11, 'code': 'SF',
+            'name': '顺丰', 'status': 'active'})
+        meta_object = types.SimpleNamespace(
+            id='carrier_qualification',
+            relations=[types.SimpleNamespace(
+                id='carrier_qualification_to_carrier',
+                source_field='carrier_id', target_object='carrier',
+                target_field='id')])
+
+        def ctx_for(data, ds_source=None):
+            return GuardContext(
+                object_id='carrier_qualification', action='crud_create',
+                params=data, old_data={}, data_source=ds_source,
+                meta_object=meta_object,
+                declaration={'params': {
+                    'relation_id': 'carrier_qualification_to_carrier'}})
+
+        assert relation_target_exists(
+            ctx_for({'carrier_id': carrier_id}, ds)).ok is True
+        # carrier_id 空由 YAML required 负责，守卫放行
+        assert relation_target_exists(
+            ctx_for({'carrier_id': None}, ds)).ok is True
+
+        # 目标不存在拒绝
+        missing = relation_target_exists(ctx_for({'carrier_id': 99999}, ds))
+        assert missing.ok is False
+        assert missing.field_name == 'carrier_id'
+
+        # 目标表缺失 fail-open
+        empty_conn = _new_memory_conn()
+        try:
+            empty_ds = MemDataSource(empty_conn)
+            assert relation_target_exists(
+                ctx_for({'carrier_id': 99999}, empty_ds)).ok is True
+        finally:
+            empty_conn.close()
+
+        period_guard = GUARDS['carrier_qualification_period_valid']
+        assert period_guard(_decl_ctx({
+            'valid_from': '2026-01-01', 'valid_to': '2026-12-31'})).ok
+        assert period_guard(_decl_ctx({
+            'valid_from': '2026-01-01', 'valid_to': None})).ok
+        reversed_result = period_guard(_decl_ctx({
+            'valid_from': '2026-12-31', 'valid_to': '2026-01-01'}))
+        assert reversed_result.ok is False
+        assert reversed_result.field_name == 'valid_to'
+    finally:
+        conn.close()
+
+
+def test_carrier_eligibility_windows():
+    from meta.services.transport_masterdata_service import (
+        TransportMasterdataService)
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['carriers', 'carrier_qualifications'])
+        ds = MemDataSource(conn)
+        carrier_id = ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 11, 'code': 'SF',
+            'name': '顺丰', 'status': 'active'})
+        svc = TransportMasterdataService(ds)
+
+        def insert_q(**kwargs):
+            base = {
+                'tenant_id': 1, 'carrier_id': carrier_id,
+                'qualification_type': 'insurance', 'cert_no': None,
+                'valid_from': '2026-01-01', 'valid_to': '2026-12-31',
+                'status': 'active'}
+            base.update(kwargs)
+            return ds.insert('carrier_qualifications', base)
+
+        insert_q(cert_no='INS-1')
+        # 有效期内（含首尾边界）
+        for day in ('2026-01-01', '2026-06-01', '2026-12-31'):
+            result = svc.get_carrier_eligibility(carrier_id, day)
+            assert result['eligible'] is True
+            assert result['has_any'] is True
+            assert result['expired'] == []
+            assert result['not_yet_valid'] == []
+            assert result['suspended_or_revoked'] == []
+            assert result['checked'][0]['state'] == 'valid'
+        # 过期归类（required_types 为空不肯停）
+        after = svc.get_carrier_eligibility(carrier_id, '2027-01-01')
+        assert after['expired'] == ['insurance']
+        assert after['has_any'] is False
+        assert after['eligible'] is True
+        # required_types 缺失 → False
+        required = svc.get_carrier_eligibility(
+            carrier_id, '2027-01-01', required_types=['insurance'])
+        assert required['missing_types'] == ['insurance']
+        assert required['eligible'] is False
+
+        # 同类型过期 + 有效替代 → eligible True
+        insert_q(cert_no='INS-2', valid_from='2027-01-01',
+                 valid_to='2027-12-31')
+        replaced = svc.get_carrier_eligibility(
+            carrier_id, '2027-06-01', required_types=['insurance'])
+        assert replaced['eligible'] is True
+        assert replaced['missing_types'] == []
+        assert [item['cert_no'] for item in replaced['checked']] == \
+            ['INS-1', 'INS-2']
+        assert {item['state'] for item in replaced['checked']} == \
+            {'expired', 'valid'}
+        # 未生效归类
+        ds.insert('carrier_qualifications', {
+            'tenant_id': 1, 'carrier_id': carrier_id,
+            'qualification_type': 'hazmat', 'cert_no': 'HZ-1',
+            'valid_from': '2027-01-01', 'valid_to': '2027-12-31',
+            'status': 'active'})
+        future = svc.get_carrier_eligibility(carrier_id, '2025-06-01')
+        assert 'hazmat' in future['not_yet_valid']
+        assert 'insurance' in future['not_yet_valid']
+        assert future['expired'] == []
+        assert future['has_any'] is False  # 全部尚未生效
+        future_required = svc.get_carrier_eligibility(
+            carrier_id, '2025-06-01', required_types=['hazmat'])
+        assert future_required['eligible'] is False
+
+        # 暂停/撤销阻断
+        suspended_id = ds.insert('carrier_qualifications', {
+            'tenant_id': 1, 'carrier_id': carrier_id,
+            'qualification_type': 'iso', 'cert_no': 'ISO-1',
+            'valid_from': '2026-01-01', 'valid_to': '2026-12-31',
+            'status': 'suspended'})
+        suspended = svc.get_carrier_eligibility(carrier_id, '2027-06-01')
+        assert suspended['suspended_or_revoked'] == ['iso']
+        assert suspended['eligible'] is False
+        ds.update('carrier_qualifications', suspended_id,
+                  {'status': 'revoked'})
+        revoked = svc.get_carrier_eligibility(carrier_id, '2027-06-01')
+        assert revoked['suspended_or_revoked'] == ['iso']
+        assert revoked['eligible'] is False
+    finally:
+        conn.close()
+
+
+def test_carrier_qualification_metadata_complete():
+    from meta.tools.validate_ui_view_config import validate_docs
+
+    schema = _load_schema('carrier_qualification')
+    assert schema['display_name_field'] in {
+        item['id'] for item in schema['fields']}
+    assert schema['audit']['enabled'] is True
+    for stage in ('create', 'update', 'delete'):
+        assert stage in schema['audit']
+    assert schema['deletion_policy'] == {
+        'id': 'restrict', 'mode': 'restrict',
+        'restrict_on': [], 'cascade_delete': []}
+    assert schema['category_config']['create_permission'] == \
+        'carrier_qualification:create'
+    assert schema['category_config']['update_permission'] == \
+        'carrier_qualification:update'
+    assert schema['category_config']['delete_permission'] == \
+        'carrier_qualification:delete'
+    ui = schema['ui_view_config']
+    list_fields = [item['field'] for item in ui['list']['columns']]
+    for field_id in ('carrier_id', 'qualification_type', 'cert_no',
+                     'valid_from', 'valid_to', 'status'):
+        assert field_id in list_fields
+    assert len(ui['form']['sections']) >= 3
+    assert ui['detail']['facets']
+    result = validate_docs(docs=[
+        ('carrier_qualification.yaml', schema)])
+    assert result['schema'] == []
+    assert result['widget'] == []
+    assert result['field'] == []
+
+
+def test_v619_carrier_qualification_migration():
+    from meta.migrations import v619__carrier_qualifications as migration
+
+    conn = _new_memory_conn()
+    try:
+        assert migration.migrate_conn(conn) is True
+        assert migration.migrate_conn(conn) is True  # 幂等
+        assert migration.verify_conn(conn) is True
+        ds = MemDataSource(conn)
+        ds.insert('carrier_qualifications', {
+            'tenant_id': 1, 'carrier_id': 1,
+            'qualification_type': 'insurance', 'cert_no': 'INS-1',
+            'status': 'active'})
+        assert migration.rollback(conn) is True
+        assert not conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name='carrier_qualifications'").fetchone()
+    finally:
+        conn.close()
+
+
+def test_v616_zone_migration_matches_generated_columns():
+    from meta.migrations import v616__transport_zones_and_lane_period as migration
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['transport_lanes'])
+        assert migration.migrate_conn(conn) is True
+        for table in ('transport_zones', 'transport_zone_members'):
+            cols = {row[1] for row in conn.execute(
+                'PRAGMA table_info(%s)' % table).fetchall()}
+            assert {'tenant_id', 'uid'}.issubset(cols), (table, cols)
+        assert migration.verify_conn(conn) is True
+    finally:
+        conn.close()

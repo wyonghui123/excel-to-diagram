@@ -1580,6 +1580,19 @@ def transport_equipment_group_values_valid(ctx: GuardContext) -> GuardResult:
     return GuardResult.pass_()
 
 
+@register('carrier_qualification_period_valid')
+def carrier_qualification_period_valid(ctx: GuardContext) -> GuardResult:
+    """承运商资质有效期：两端都有且 valid_from > valid_to 拒绝。"""
+    data = ctx.effective_data
+    valid_from = normalize_date(data.get('valid_from'))
+    valid_to = normalize_date(data.get('valid_to'))
+    if valid_from and valid_to and valid_from > valid_to:
+        return GuardResult.fail(
+            '资质生效起 %s 不能晚于生效止 %s' % (valid_from, valid_to),
+            'valid_to')
+    return GuardResult.pass_()
+
+
 # ---------------------------------------------------------------- MES 主数据（T10 · 2026-11-25）
 def _declared_default(ctx: GuardContext, key: str) -> bool:
     """布尔字段缺省时的默认值，唯一来源是 YAML 字段声明（D-8）。

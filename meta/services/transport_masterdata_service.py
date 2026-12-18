@@ -18,7 +18,7 @@ from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core import carrier_ref
-from meta.core.date_windows import is_within
+from meta.core.date_windows import is_within, normalize_date
 from meta.core.tenant_sql_guard import tenant_scoped_query
 
 logger = logging.getLogger(__name__)
@@ -77,6 +77,105 @@ class TransportMasterdataService:
         """校验 rate_tables.party_id 与运价键 carrier_id 一致（不一致抛 ValueError）。"""
         carrier_ref.validate_rate_carrier_party_consistency(
             self.ds, rate_table_party_id, carrier_id)
+
+    # ------------------------------------------------------------ MD-T6
+    def get_equipment_group(self, *, group_id: Any = None,
+                            code: Any = None) -> Optional[Dict[str, Any]]:
+        """按 id 或 code 读取 active 设备组。"""
+        if group_id in (None, '') and not code:
+            return None
+        fields = (
+            'id', 'code', 'name', 'transport_mode_id', 'status', 'max_weight',
+            'weight_uom_id', 'max_volume', 'volume_uom_id', 'usable_length',
+            'usable_width', 'usable_height', 'length_uom_id',
+            'is_temp_controlled', 'temp_min', 'temp_max', 'description')
+        sql = ('SELECT %s FROM transport_equipment_groups '
+               "WHERE status = 'active'" % ', '.join(fields))
+        params = []
+        if group_id not in (None, ''):
+            sql += ' AND id = ?'
+            params.append(group_id)
+        else:
+            sql += ' AND code = ?'
+            params.append(str(code).strip())
+        rows = _safe_query(self.ds, sql, params)
+        return dict(rows[0]) if rows else None
+
+    # ------------------------------------------------------------ MD-T7
+    def get_carrier_eligibility(self, carrier_id: Any, on_date: Any = None,
+                                required_types: Any = None) -> Dict[str, Any]:
+        """承运商资质有效期/状态判定（闭区间，按 type 归类）。
+
+        规则：
+        - 单条有效：status='active' 且 valid_from <= on_date <= valid_to（空端开放）；
+        - valid_from > 未来 → not_yet_valid；valid_to < on_date → expired；
+        - suspended/revoked → suspended_or_revoked（阻断 eligible）；
+        - required_types 传入时每类型至少一条有效记录，否则 missing_types；
+        - required_types 为空时仅 suspended/revoked 阻断，过期记录不阻断。
+        """
+        day = normalize_date(on_date) or date.today().isoformat()
+        if isinstance(required_types, str):
+            required = (required_types.strip(),)
+        else:
+            required = tuple(
+                str(item).strip() for item in (required_types or ())
+                if str(item or '').strip())
+        rows = _safe_query(
+            self.ds,
+            'SELECT id, carrier_id, qualification_type, cert_no, '
+            'valid_from, valid_to, status FROM carrier_qualifications '
+            'WHERE carrier_id = ? ORDER BY id',
+            [carrier_id])
+        checked = []
+        valid_types = set()
+        expired = []
+        not_yet_valid = []
+        suspended_or_revoked = []
+        for row in rows:
+            qtype = str(row.get('qualification_type') or '').strip()
+            status = str(row.get('status') or '').strip()
+            vf = normalize_date(row.get('valid_from'))
+            vt = normalize_date(row.get('valid_to'))
+            state = ''
+            if status == 'suspended':
+                suspended_or_revoked.append(qtype)
+                state = 'suspended_or_revoked'
+            elif status == 'revoked':
+                suspended_or_revoked.append(qtype)
+                state = 'suspended_or_revoked'
+            elif status != 'active':
+                state = 'inactive'
+            elif vf and day < vf:
+                not_yet_valid.append(qtype)
+                state = 'not_yet_valid'
+            elif vt and day > vt:
+                expired.append(qtype)
+                state = 'expired'
+            else:
+                valid_types.add(qtype)
+                state = 'valid'
+            checked.append({
+                'id': row.get('id'),
+                'qualification_type': qtype,
+                'cert_no': row.get('cert_no'),
+                'valid_from': vf,
+                'valid_to': vt,
+                'status': status,
+                'state': state,
+            })
+        missing_types = [item for item in required
+                         if item not in valid_types]
+        eligible = bool(not suspended_or_revoked
+                        and not missing_types)
+        return {
+            'eligible': eligible,
+            'has_any': bool(valid_types),
+            'checked': checked,
+            'missing_types': missing_types,
+            'expired': expired,
+            'not_yet_valid': not_yet_valid,
+            'suspended_or_revoked': suspended_or_revoked,
+        }
 
     # ------------------------------------------------------------ MD-T4
     def _location_candidates(

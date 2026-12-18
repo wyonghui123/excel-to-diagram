@@ -75,6 +75,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'candidates',
     'carrier_capability',
     'carrier_external_codes',
+    'carrier_qualifications',
     'carrier_transport_modes',
     'carriers',
     'case_actions',

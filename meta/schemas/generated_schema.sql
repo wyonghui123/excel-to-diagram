@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 14:09:26.975611
+-- 生成时间: 2026-12-18 14:17:17.464855
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -1736,6 +1736,25 @@ CREATE TABLE IF NOT EXISTS carrier_external_codes (
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (carrier_id) REFERENCES carriers(id)
+)
+
+-- 承运商资质: 承运商资质与合规文件（有效期/状态）
+CREATE TABLE IF NOT EXISTS carrier_qualifications (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    carrier_id INTEGER NOT NULL,
+    qualification_type VARCHAR(30) NOT NULL CHECK (qualification_type IN ('insurance', 'business_license', 'hazmat', 'iso', 'gdp', 'other')),
+    cert_no VARCHAR(80),
+    valid_from DATETIME,
+    valid_to DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'revoked')),
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
     FOREIGN KEY (carrier_id) REFERENCES carriers(id)
 )
 
@@ -14688,6 +14707,13 @@ CREATE INDEX IF NOT EXISTS idx_carrier_external_codes_carrier_id ON carrier_exte
 CREATE UNIQUE INDEX IF NOT EXISTS uq_carrier_external_code ON carrier_external_codes(tenant_id, carrier_id, code_type, code_value)
 CREATE INDEX IF NOT EXISTS idx_cec_code_value ON carrier_external_codes(code_value)
 CREATE INDEX IF NOT EXISTS idx_carrier_external_codes_tenant ON carrier_external_codes(tenant_id)
+
+-- Indexes for 承运商资质
+CREATE INDEX IF NOT EXISTS idx_cq_carrier ON carrier_qualifications(carrier_id)
+CREATE INDEX IF NOT EXISTS idx_cq_lookup ON carrier_qualifications(carrier_id, qualification_type, status, valid_to)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cq_cert ON carrier_qualifications(tenant_id, carrier_id, qualification_type, cert_no)
+CREATE INDEX IF NOT EXISTS idx_carrier_qualifications_tenant ON carrier_qualifications(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_carrier_qualifications_uid ON carrier_qualifications(uid)
 
 -- Indexes for 承运商运输方式
 CREATE INDEX IF NOT EXISTS idx_carrier_transport_modes_carrier_id ON carrier_transport_modes(carrier_id)
