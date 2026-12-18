@@ -39,6 +39,13 @@ LANE_FIELDS = (
     'transport_mode_id', 'service_id', 'distance_km', 'distance_source',
     'valid_from', 'valid_to', 'status')
 
+MODE_FIELDS = (
+    'id', 'code', 'name', 'mode_group', 'status', 'sort_order', 'description')
+
+SERVICE_FIELDS = (
+    'id', 'code', 'name', 'transport_mode_id', 'carrier_id', 'transit_days',
+    'transit_hours', 'cutoff_time', 'calendar_id', 'status', 'description')
+
 
 def _safe_query(ds, sql: str, params: list):
     if ds is None:
@@ -176,6 +183,66 @@ class TransportMasterdataService:
             'not_yet_valid': not_yet_valid,
             'suspended_or_revoked': suspended_or_revoked,
         }
+
+    # ------------------------------------------------------------ MD-T9
+    def get_active_mode(self, *, mode_id: Any = None,
+                        code: Any = None) -> Optional[Dict[str, Any]]:
+        """按 id 或 code 读取 active 运输方式。"""
+        if mode_id in (None, '') and not code:
+            return None
+        sql = ('SELECT %s FROM transport_modes WHERE status = %s'
+               % (', '.join(MODE_FIELDS), "'active'"))
+        params = []
+        if mode_id not in (None, ''):
+            sql += ' AND id = ?'
+            params.append(mode_id)
+        else:
+            sql += ' AND code = ?'
+            params.append(str(code).strip())
+        rows = _safe_query(self.ds, sql, params)
+        return dict(rows[0]) if rows else None
+
+    def resolve_service(self, *, service_id: Any = None, code: Any = None,
+                        require_active: bool = True,
+                        on_date: Any = None) -> Optional[Dict[str, Any]]:
+        """按 id 或 code 解析运输服务（本期无服务有效期列，on_date 仅保留接口）。"""
+        del on_date
+        if service_id in (None, '') and not code:
+            return None
+        sql = 'SELECT %s FROM transport_services WHERE 1 = 1' \
+            % ', '.join(SERVICE_FIELDS)
+        params = []
+        if require_active:
+            sql += " AND status = 'active'"
+        if service_id not in (None, ''):
+            sql += ' AND id = ?'
+            params.append(service_id)
+        else:
+            sql += ' AND code = ?'
+            params.append(str(code).strip())
+        rows = _safe_query(self.ds, sql, params)
+        return dict(rows[0]) if rows else None
+
+    def assert_carrier_supports_mode(self, carrier_id: Any,
+                                     mode_id: Any) -> None:
+        """校验承运商支持指定运输方式；无记录抛 ValueError，表缺失 fail-open。"""
+        if self.ds is None:
+            logger.warning(
+                '[transport_masterdata] 无数据源，跳过承运商方式校验')
+            return
+        try:
+            rows = list(tenant_scoped_query(
+                self.ds,
+                'SELECT id FROM carrier_transport_modes '
+                'WHERE carrier_id = ? AND transport_mode_id = ?',
+                [carrier_id, mode_id]) or [])
+        except Exception as exc:  # noqa: BLE001 - 旧库缺表 fail-open
+            logger.warning(
+                '[transport_masterdata] 承运商方式表不可用，跳过校验: %s', exc)
+            return
+        if not rows:
+            raise ValueError(
+                '承运商 %s 不支持运输方式 %s' % (carrier_id, mode_id))
 
     # ------------------------------------------------------------ MD-T4
     def _location_candidates(

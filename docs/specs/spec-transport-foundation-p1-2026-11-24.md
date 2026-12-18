@@ -167,6 +167,7 @@ party(身份) 1──1 carriers ──1:N── carrier_external_codes（SCAC/DO
 - 唯一：`code`（非空唯一）；端点唯一由守卫 `transport_lane_no_duplicate` 保证。
 - 索引：`idx_lane_from(from_level, from_code)`、`idx_lane_to(to_level, to_code)`、`idx_lane_mode(transport_mode_id)`。
 - 守卫：端点编码非空且起止不相同；`level=location` 时编码必须在 `locations.code` 存在；`level=city/state/country` 时必须在 `regions.code` 存在（postal/zone 的字典校验 P2 开启）；service 方式一致；同端点 + 同方式不重复。
+  > **2026-12-18 TM 主数据 followup 校准（MD-T4）**：`postal3/postal5` 格式校验与 `zone` 编码存在性校验已由 MD-T4 补齐（`transport_zones/transport_zone_members` + `_check_endpoint_code`）；同端点重复判定按有效期闭区间重叠收紧。
 - **距离唯一口径**：`distance_source='external'` 时 `distance_km` 必须为空，P1 不缓存外部距离计算结果；`lookup/estimate/manual` 才允许落值。
 - 权限：`transport_lane:create|update|delete`。
 
@@ -194,6 +195,7 @@ party(身份) 1──1 carriers ──1:N── carrier_external_codes（SCAC/DO
 - **G2 最低收费**：`calc_procedure_executor` 无 `max(computed, min)` 算子；P1 只存档（用独立 `RT_MIN_FREIGHT` 记录 + `priority` 表达），P2 新增 `floor` 算子后再计算。
 - **G3 阶梯单位**：阶梯走 `rate_unit` + `rate_qty` + `scale`，单位取 `uoms`，不再有 `default_uom_id` 文案。
 - **G4 取价适配器**：P1 不建；P2 新增 `TransportPricingService`（照 `purchase_pricing_service` 模式），从 shipment / lane 上下文填 `slot_keys`。
+  > **2026-12-18 TM 主数据 followup 校准（MD-T5）**：G1 由 `transport_pricing_service.get_rate_table_effective_range`（有效期聚合 helper）落地；G2 校准为 `RT_MIN_FREIGHT` 记录 + `TransportPricingService` 比对（不扩 `calc_procedure_step` 算子）；G4 由 `TransportPricingService` 落地。
 - **G5 三方匹配**：线路端点仍是 `transport_lanes` 的层级 + 编码，不参与取价键；取价只用归一后的 `lane_id`。
 
 ### 2.8 `rate_tables` 扩展：party_id
@@ -412,7 +414,7 @@ python d:\filework\test.py --file meta/tests/test_transport_rate.py
 | # | 问题 | 当前处理 |
 |---|---|---|
 | Q1 | 卖付侧（sell-side）报价 | P2，P1 只做买付 |
-| Q2 | postal / zone 字典与校验 | 字段已支持，字典与校验 P2 |
+| Q2 | postal / zone 字典与校验 | 字段已支持，字典与校验 P2（2026-12-18 TM 主数据 followup 校准：MD-T4 已补齐 zone/zone_member 主数据与端点校验） |
 | Q3 | 燃油附加费按指数联动 | P2，先用 `per_percent` 固定比例 |
 | Q4 | 承运商服务区域（哪些 lane 可用） | P2，`carrier_lanes` 或 routing guide |
 | Q5 | 设备组 / 车型容量 | P2，`transport_equipment_groups` |
@@ -460,6 +462,7 @@ python d:\filework\test.py --file meta/tests/test_transport_rate.py
 1. `shipment.carrier_name` 在 P2 前仍是第二来源——P1 不读写它，风险受控。
 2. `carrier.name` 是覆盖式简称，party 改名后旧简称会保留——属于业务预期，不是数据缺陷。
 3. `postal3/postal5/zone` 端点 P1 接受自由编码且不做字典校验——P2 补字典后再收紧。
+   > **2026-12-18 TM 主数据 followup 校准（MD-T4）**：P1 自由编码暂缓已结束：postal3/postal5 做格式校验，zone 查 active `transport_zones` 字典。
 
 ---
 

@@ -1912,3 +1912,212 @@ def test_delivery_restriction_service_code_guard():
             empty_conn.close()
     finally:
         conn.close()
+
+
+# ════════════════════════════════════════
+# MD-T9 主数据读取服务与规则口径统一
+# ════════════════════════════════════════
+def test_masterdata_service_carrier_resolution():
+    from meta.services.transport_masterdata_service import (
+        TransportMasterdataService)
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['carriers'])
+        ds = MemDataSource(conn)
+        sf_id = ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 11, 'code': 'SF',
+            'name': '顺丰', 'status': 'active'})
+        yto_id = ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 22, 'code': 'YTO',
+            'name': '圆通', 'status': 'active'})
+        off_id = ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 33, 'code': 'OFF',
+            'name': '停用承', 'status': 'inactive'})
+        svc = TransportMasterdataService(ds)
+        # carrier_id 优先
+        assert svc.resolve_carrier(
+            carrier_id=sf_id, party_id=22)['id'] == sf_id
+        # party_id 唯一
+        assert svc.resolve_carrier(party_id=22)['id'] == yto_id
+        # 名称唯一 active；inactive 默认拒绝
+        assert svc.resolve_carrier(carrier_name='顺丰')['id'] == sf_id
+        assert svc.resolve_carrier(carrier_name='停用承') is None
+        assert svc.resolve_carrier(
+            carrier_name='停用承', require_active=False) is None
+        assert svc.resolve_carrier(carrier_id=off_id) is None
+        assert svc.resolve_carrier(
+            carrier_id=off_id, require_active=False)['id'] == off_id
+        # 不存在/多命中 → None（名称同名多行）
+        assert svc.resolve_carrier(carrier_id=99999) is None
+        assert svc.resolve_carrier(carrier_name='不存在') is None
+        ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 44, 'code': 'DUP1',
+            'name': '重复名', 'status': 'active'})
+        ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 45, 'code': 'DUP2',
+            'name': '重复名', 'status': 'active'})
+        assert svc.resolve_carrier(carrier_name='重复名') is None
+    finally:
+        conn.close()
+
+
+def test_masterdata_service_mode_service_equipment():
+    from meta.services.transport_masterdata_service import (
+        TransportMasterdataService)
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, [
+            'transport_modes', 'transport_services',
+            'transport_equipment_groups'])
+        ds = MemDataSource(conn)
+        tl_id = ds.insert('transport_modes', {
+            'tenant_id': 1, 'code': 'TL', 'name': '整车',
+            'mode_group': 'truck', 'status': 'active', 'sort_order': 1})
+        ds.insert('transport_modes', {
+            'tenant_id': 1, 'code': 'OFF_MODE', 'name': '停用方式',
+            'mode_group': 'truck', 'status': 'inactive', 'sort_order': 2})
+        svc_id = ds.insert('transport_services', {
+            'tenant_id': 1, 'code': 'STD', 'name': '标快',
+            'transport_mode_id': tl_id, 'status': 'active'})
+        off_svc_id = ds.insert('transport_services', {
+            'tenant_id': 1, 'code': 'OFF_SVC', 'name': '停用服务',
+            'transport_mode_id': tl_id, 'status': 'inactive'})
+        group_id = ds.insert('transport_equipment_groups', {
+            'tenant_id': 1, 'code': 'G1', 'name': '干货车',
+            'status': 'active'})
+        svc = TransportMasterdataService(ds)
+        assert svc.get_active_mode(mode_id=tl_id)['code'] == 'TL'
+        assert svc.get_active_mode(code='TL')['id'] == tl_id
+        assert svc.get_active_mode(code='OFF_MODE') is None
+        assert svc.get_active_mode() is None
+        assert svc.resolve_service(service_id=svc_id)['code'] == 'STD'
+        assert svc.resolve_service(code='STD')['id'] == svc_id
+        assert svc.resolve_service(code='OFF_SVC') is None
+        assert svc.resolve_service(
+            service_id=off_svc_id, require_active=False)['id'] == off_svc_id
+        assert svc.resolve_service(code='STD', on_date='2030-01-01')
+        assert svc.resolve_service() is None
+        assert svc.get_equipment_group(code='G1')['id'] == group_id
+    finally:
+        conn.close()
+
+
+def test_carrier_supports_mode():
+    from meta.services.transport_masterdata_service import (
+        TransportMasterdataService)
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['carrier_transport_modes'])
+        ds = MemDataSource(conn)
+        ds.insert('carrier_transport_modes', {
+            'tenant_id': 1, 'carrier_id': 5, 'transport_mode_id': 2})
+        svc = TransportMasterdataService(ds)
+        assert svc.assert_carrier_supports_mode(5, 2) is None
+        with pytest.raises(ValueError) as exc_info:
+            svc.assert_carrier_supports_mode(5, 3)
+        assert '不支持' in str(exc_info.value)
+        # 表缺失 fail-open
+        empty_conn = _new_memory_conn()
+        try:
+            empty_svc = TransportMasterdataService(MemDataSource(empty_conn))
+            assert empty_svc.assert_carrier_supports_mode(5, 3) is None
+        finally:
+            empty_conn.close()
+    finally:
+        conn.close()
+
+
+def test_masterdata_service_tenant_safe(monkeypatch):
+    import meta.services.transport_masterdata_service as service_module
+
+    calls = []
+    real_guard = service_module.tenant_scoped_query
+
+    def recording_guard(ds, sql, params):
+        calls.append((sql, list(params or [])))
+        return real_guard(ds, sql, params)
+
+    monkeypatch.setattr(
+        service_module, 'tenant_scoped_query', recording_guard)
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['transport_modes'])
+        ds = MemDataSource(conn)
+        ds.insert('transport_modes', {
+            'tenant_id': 1, 'code': 'TL', 'name': '整车',
+            'mode_group': 'truck', 'status': 'active'})
+        service_module.TransportMasterdataService(ds).get_active_mode(
+            code='TL')
+        assert calls
+        assert 'transport_modes' in calls[0][0]
+        assert calls[0][1][0] == 'TL'
+    finally:
+        conn.close()
+
+
+def test_transport_dims_contract_unchanged():
+    from meta.services.transport_dims import dims_for_shipment
+
+    class _DS:
+        def __init__(self):
+            self.sql = []
+
+        def query(self, sql, params):
+            self.sql.append((sql, params))
+            return []
+
+    ds = _DS()
+    result = dims_for_shipment(
+        ds, appointment={'org_id': 7, 'carrier_id': 99, 'lane_id': 88})
+    assert result == {'org_id': 7}
+    assert set(result.keys()) <= {'org_id'}
+    assert 'carrier_id' not in result
+    assert 'lane_id' not in result
+
+
+def test_transport_pricing_service_resolves_lane_from_locations():
+    from meta.services.transport_pricing_service import TransportPricingService
+
+    conn = _new_memory_conn()
+    try:
+        ctx_data = _seed_transport_pricing(conn)
+        create_tables(conn, ['locations', 'transport_modes'])
+        ds = ctx_data['ds']
+        ds.insert('transport_modes', {
+            'tenant_id': 1, 'code': 'TL', 'name': '整车',
+            'mode_group': 'truck', 'status': 'active'})
+        origin_id = ds.insert('locations', {
+            'tenant_id': 1, 'code': 'A', 'name': '起点',
+            'location_type': 'warehouse'})
+        dest_id = ds.insert('locations', {
+            'tenant_id': 1, 'code': 'B', 'name': '终点',
+            'location_type': 'warehouse'})
+        svc = TransportPricingService(ds)
+        result = svc.price({
+            'carrier_id': ctx_data['sf_id'],
+            'from_location_id': origin_id,
+            'to_location_id': dest_id,
+            'transport_mode_id': 1,
+            'currency': 'CNY',
+            'service_date': '2026-06-01',
+            'base': 1.0,
+        })
+        assert result['lane_id'] == ctx_data['lane_id']
+        assert result['total'] == 200.0
+        # 无起止匹配 → TM_RATE_MISSING
+        from meta.services.transport_pricing_service import (
+            TransportPricingError)
+        with pytest.raises(TransportPricingError) as exc_info:
+            svc.price({
+                'carrier_id': ctx_data['sf_id'],
+                'from_location_id': origin_id,
+                'to_location_id': 99999,
+                'currency': 'CNY',
+                'service_date': '2026-06-01',
+            })
+        assert exc_info.value.code == 'TM_RATE_MISSING'
+    finally:
+        conn.close()

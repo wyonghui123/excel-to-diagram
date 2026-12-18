@@ -331,7 +331,7 @@ class TransportPricingService:
         return tables[0]
 
     def _validate_lane(self, lane_id: Any, context: Dict[str, Any],
-                       service_date: str) -> Dict[str, Any]:
+                       service_date: str, master=None) -> Dict[str, Any]:
         rows = _rows(
             self.ds, 'SELECT * FROM transport_lanes WHERE id = ?', [lane_id])
         if not rows:
@@ -349,11 +349,25 @@ class TransportPricingService:
                 'TM_RATE_MISSING', '运输线路 %s 在 %s 不在有效期'
                 % (lane_id, service_date), field_name='lane_id')
         mode_id = context.get('transport_mode_id')
-        if mode_id not in (None, '') \
-                and str(mode_id) != str(lane.get('transport_mode_id')):
-            raise TransportPricingError(
-                'TM_RATE_MISSING', '运输线路 %s 与运输方式 %s 不一致'
-                % (lane_id, mode_id), field_name='transport_mode_id')
+        if mode_id not in (None, ''):
+            if master is not None:
+                mode = master.get_active_mode(mode_id=mode_id)
+                if mode is None:
+                    table_exists = True
+                    try:
+                        self.ds.query(
+                            'SELECT 1 FROM transport_modes LIMIT 1', [])
+                    except Exception:  # noqa: BLE001 - 旧库缺表 fail-open
+                        table_exists = False
+                    if table_exists:
+                        raise TransportPricingError(
+                            'TM_RATE_MISSING',
+                            '运输方式 %s 不存在或未启用' % mode_id,
+                            field_name='transport_mode_id')
+            if str(mode_id) != str(lane.get('transport_mode_id')):
+                raise TransportPricingError(
+                    'TM_RATE_MISSING', '运输线路 %s 与运输方式 %s 不一致'
+                    % (lane_id, mode_id), field_name='transport_mode_id')
         service_id = context.get('service_id')
         if service_id not in (None, '') \
                 and str(service_id) != str(lane.get('service_id') or ''):
@@ -367,9 +381,6 @@ class TransportPricingService:
         ctx = dict(context or {})
         lane_id = ctx.get('lane_id')
         currency = ctx.get('currency')
-        if lane_id in (None, ''):
-            raise TransportPricingError(
-                'TM_RATE_MISSING', '缺少 lane_id', field_name='lane_id')
         if currency in (None, ''):
             raise TransportPricingError(
                 'TM_RATE_MISSING', '缺少 currency', field_name='currency')
@@ -380,6 +391,22 @@ class TransportPricingService:
         from meta.services.transport_masterdata_service import (
             TransportMasterdataService)
         master = TransportMasterdataService(self.ds)
+        if lane_id in (None, ''):
+            from_location_id = ctx.get('from_location_id')
+            to_location_id = ctx.get('to_location_id')
+            if from_location_id not in (None, '') \
+                    and to_location_id not in (None, ''):
+                lane = master.resolve_lane(
+                    from_location_id, to_location_id,
+                    on_date=service_date,
+                    transport_mode_id=ctx.get('transport_mode_id'),
+                    service_id=ctx.get('service_id'))
+                if lane:
+                    lane_id = lane.get('id')
+            if lane_id in (None, ''):
+                raise TransportPricingError(
+                    'TM_RATE_MISSING', '缺少 lane_id（且无法按起止地点解析线路）',
+                    field_name='lane_id')
         carrier = None
         if ctx.get('carrier_id') not in (None, ''):
             carrier = master.resolve_carrier(
@@ -393,7 +420,7 @@ class TransportPricingService:
                 field_name=('carrier_id' if ctx.get('carrier_id')
                             not in (None, '') else 'carrier_party_id'))
 
-        self._validate_lane(lane_id, ctx, service_date)
+        self._validate_lane(lane_id, ctx, service_date, master)
         try:
             slots = self._slots(carrier['id'], lane_id)
         except TransportPricingError:

@@ -13,6 +13,9 @@
     → ``actual_dock_resource_id → resources.org_id``
 
 不做 ``carrier_id`` / ``lane_id`` 维度（参数模型未支持，读全局值即可）。
+注：carrier_id/lane_id 维度已在 ``factor_catalogs``（运价键）存在，但不进入
+``control_parameter_value`` 规则参数维度；规则侧承运商维度校验走
+``TransportMasterdataService.get_carrier_eligibility`` 与既有规则服务。
 """
 from __future__ import annotations
 
