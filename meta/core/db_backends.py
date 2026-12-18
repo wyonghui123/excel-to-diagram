@@ -1403,6 +1403,15 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/audit/test_audit_compliance.py',
         'meta/tests/service/data/test_data_permission_service.py',
         'meta/tests/service/permission/test_permission_service_all.py',
+        # P2 第三十七批 get_data_source 夹具改 new_compat_conn
+        'meta/tests/service/currency/test_currency.py',
+        'meta/tests/service/f2/test_f2_party_relation.py',
+        'meta/tests/service/f4/test_f4_address_library.py',
+        'meta/tests/service/f4/test_f4_region_dictionary.py',
+        'meta/tests/service/party/test_party_relation_role_dict.py',
+        'meta/tests/service/reversal/test_reversal_orchestrator.py',
+        'meta/tests/service/sla/test_sla_ladder.py',
+        'meta/tests/unit/test_enrichment_engine_enum.py',
     ),
     BACKEND_SQLITE: (),
 })

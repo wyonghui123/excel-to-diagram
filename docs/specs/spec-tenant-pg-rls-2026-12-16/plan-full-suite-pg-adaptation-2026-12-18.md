@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **755** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **763** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -519,6 +519,12 @@
 - **定向治理**：对 `build_sqlite_template` / `copy_sqlite_file` 模板复制模式的 4 个测试文件（`test_audit_compliance`、`test_allocation_by_rule`、`test_data_permission_service`、`test_permission_service_all`）改为每用例 `new_compat_conn()` 直接建表/种子，并补 autouse `tenant_scope(1)`；移除对 SQLite 模板文件的路径依赖。
 - **结果**：4 个文件 PG+SQLite 双绿纳入白名单（**751 → 755**，路径零缺失/零重复）；PG **154 passed / 0 failed**，SQLite **154 passed / 0 failed**。
 
+### P2 第三十七批批次记录（2026-12-19，`get_data_source("sqlite")` 夹具批量 codemod）
+
+- **候选与批量改造**：扫描剩余测试文件中 `get_data_source('sqlite', ...)` 调用，得 106 个候选文件（另含样本文件共 110 个），AST codemod 将调用替换为 `_tds.new_compat_conn()`，补 `_tds` import、`import pytest` 与 autouse `tenant_scope(1)` 夹具（条件改为 `'_p2_tenant_ctx' not in text`，避免文件已有 `tenant_scope(2)` 时漏加）；module 级 DB fixture 改 function 级。
+- **结果**：110 个候选中 **8 个文件 PG+SQLite 双绿**纳入白名单（**755 → 763**，路径零缺失/零重复）；PG **198 passed / 0 failed**，SQLite **198 passed / 0 failed**；其余 102 个文件全部从备份还原（相对 HEAD 零 diff）。
+- **失败主因分类**：PG 不支持 `json_extract`（需 JSONB 函数转换）、`PRAGMA` 无法翻译、缺表/DDL 未建（`attachment_links`/`business_objects`）、`duplicate key`/SQLite 语义差异、原始测试已有 `tenant_scope(2)` 与 fixture 冲突、模板复制/SQLite 文件路径型夹具、重型夹具 chunk 超时（180s）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -562,3 +568,4 @@
 | 2026-12-18 | P2 第三十四批 | 大批量 codemod 115 个 `SQLiteAdapter()`/`:memory:` 候选；compat 层补 PG 列类型归一（bool/空日期）、INSERT 布尔字面量、日期列空串/NULLIF 改写与 module→function 夹具修复；`attendance_schedule_generator` 双引号字面量改单引号，`quality_fixtures` enum_type_id 改 NULL；46 文件双绿纳入白名单（687 → 733），SQLite 694 passed，69 文件还原，见 §11 |
 | 2026-12-19 | P2 第三十五批 | AST codemod 112 个路径型 `sqlite3.connect`/`SQLiteAdapter` 候选；compat 参数比较支持日期列空串归一 NULL；18 文件双绿纳入白名单（733 → 751），SQLite 345 passed，94 文件还原，见 §11 |
 | 2026-12-19 | P2 第三十六批 | 4 个 `build_sqlite_template`/`copy_sqlite_file` 模板复制型测试改 `new_compat_conn()` 直接建表 + tenant 上下文；4 文件双绿纳入白名单（751 → 755），PG 154 passed，SQLite 154 passed，见 §11 |
+| 2026-12-19 | P2 第三十七批 | 110 个 `get_data_source("sqlite")` 夹具候选 AST codemod 迁移 `new_compat_conn()` + autouse tenant 上下文；8 文件双绿纳入白名单（755 → 763），PG 198 passed，SQLite 198 passed，102 文件还原，见 §11 |

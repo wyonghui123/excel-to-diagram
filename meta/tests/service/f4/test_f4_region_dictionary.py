@@ -19,6 +19,14 @@ import os
 import sys
 
 import pytest
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -188,7 +196,7 @@ def region_ds(tmp_path):
                          aspects_defs=aspects)
     assert obj is not None, 'region.yaml 加载失败'
 
-    ds = get_data_source("sqlite", database=str(tmp_path / 'f4_region.db'))
+    ds = _tds.new_compat_conn()
     sync_schema_from_meta(ds, [obj])
     yield ds
     _clear_data_source_cache_for_testing()
@@ -312,7 +320,7 @@ def cascade_ds(tmp_path):
                                 aspects_defs=aspects)
     addr_obj = load_yaml_file(os.path.join(_SCHEMA_DIR, 'address.yaml'),
                               aspects_defs=aspects)
-    ds = get_data_source("sqlite", database=str(tmp_path / 'f4_cascade.db'))
+    ds = _tds.new_compat_conn()
     sync_schema_from_meta(ds, [region_obj, addr_obj])
 
     MetaRegistry().register(region_obj)

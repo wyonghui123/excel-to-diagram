@@ -22,6 +22,14 @@ import os
 import sys
 
 import pytest
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -72,7 +80,7 @@ def cur_ds(tmp_path):
                          aspects_defs=aspects)
     assert obj is not None, 'currency.yaml 加载失败'
 
-    ds = get_data_source('sqlite', database=str(tmp_path / 'currency.db'))
+    ds = _tds.new_compat_conn()
     sync_schema_from_meta(ds, [obj])
     yield ds
     _clear_data_source_cache_for_testing()
@@ -129,7 +137,7 @@ class TestStructure:
         obj = load_yaml_file(os.path.join(_SCHEMA_DIR, 'currency.yaml'),
                              aspects_defs=aspects)
         tmp = tempfile.mkdtemp()
-        ds = get_data_source('sqlite', database=os.path.join(tmp, 'pat.db'))
+        ds = _tds.new_compat_conn()
         sync_schema_from_meta(ds, [obj])
         v = MetadataDrivenValidator(ds)
 
@@ -162,7 +170,7 @@ class TestStructure:
         obj = load_yaml_file(os.path.join(_SCHEMA_DIR, 'currency.yaml'),
                              aspects_defs=aspects)
         tmp = tempfile.mkdtemp()
-        ds = get_data_source('sqlite', database=os.path.join(tmp, 'ddl.db'))
+        ds = _tds.new_compat_conn()
         sync_schema_from_meta(ds, [obj])
         rows = ds.query("SELECT sql FROM sqlite_master WHERE type='table' "
                         "AND name='currencies'")
@@ -209,7 +217,7 @@ class TestStructure:
         from meta.core.metadata_driven_validator import MetadataDrivenValidator
         from meta.core.schema_generator import sync_schema_from_meta
         tmp = tempfile.mkdtemp()
-        ds = get_data_source('sqlite', database=os.path.join(tmp, 'ml.db'))
+        ds = _tds.new_compat_conn()
         sync_schema_from_meta(ds, [obj])
         v = MetadataDrivenValidator(ds)
         errs = v.validate_create(obj, {'code': 'ABCD', 'name': 'x'})

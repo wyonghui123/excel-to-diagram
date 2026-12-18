@@ -13,6 +13,14 @@ from meta.core.reversal_orchestrator import (
     reverse_document,
     reverse_document_edges,
 )
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 RULE_ID = 'receipt_line_to_inventory_txn'
 
@@ -21,7 +29,7 @@ RULE_ID = 'receipt_line_to_inventory_txn'
 def app_ds(tmp_path, monkeypatch):
     monkeypatch.setenv('SQLITE_DB_DIR', str(tmp_path / 'db'))
     _clear_data_source_cache_for_testing()
-    ds = get_data_source('sqlite', database=str(tmp_path / 'biz.db'))
+    ds = _tds.new_compat_conn()
     ensure_doc_flow_edge_tables(ds)
     yield ds
     _clear_data_source_cache_for_testing()

@@ -16,6 +16,14 @@ import tempfile
 import os
 from meta.core.enrichment_engine import EnrichmentEngine, init_enrichment_engine, enrich_record, enrich_records
 from meta.core.redundancy_registry import RedundancyRegistry, JoinStep
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 def _get_test_db_path():
@@ -30,7 +38,7 @@ class TestEnrichmentEngineJoinPathResolution:
     @pytest.fixture
     def engine(self):
         from meta.core.datasource import get_data_source
-        ds = get_data_source('sqlite', path=_get_test_db_path())
+        ds = _tds.new_compat_conn()
         rr = RedundancyRegistry()
         rr.build_from_registry()
         return EnrichmentEngine(ds, rr)
@@ -77,7 +85,7 @@ class TestEnrichmentIntegration:
     @pytest.fixture
     def engine(self):
         from meta.core.datasource import get_data_source
-        ds = get_data_source('sqlite', path=_get_test_db_path())
+        ds = _tds.new_compat_conn()
         rr = RedundancyRegistry()
         rr.build_from_registry()
         return EnrichmentEngine(ds, rr)
@@ -86,7 +94,7 @@ class TestEnrichmentIntegration:
         """TC-EEI-001: RedundancyRegistry 和 EnrichmentEngine 协同工作"""
         from meta.core.enrichment_engine import init_enrichment_engine
         from meta.core.datasource import get_data_source
-        ds = get_data_source('sqlite', path=_get_test_db_path())
+        ds = _tds.new_compat_conn()
         rr = RedundancyRegistry()
         rr.build_from_registry()
         engine = EnrichmentEngine(ds, rr)
@@ -141,14 +149,14 @@ class TestEnrichmentEngineInit:
     def test_init_enrichment_engine(self):
         """TC-EEI-001: 初始化函数存在"""
         from meta.core.datasource import get_data_source
-        ds = get_data_source('sqlite', path=_get_test_db_path())
+        ds = _tds.new_compat_conn()
         engine = init_enrichment_engine(ds)
         assert engine is not None
 
     def test_engine_has_registry(self):
         """TC-EEI-002: Engine 有 registry 属性"""
         from meta.core.datasource import get_data_source
-        ds = get_data_source('sqlite', path=_get_test_db_path())
+        ds = _tds.new_compat_conn()
         engine = init_enrichment_engine(ds)
         assert hasattr(engine, 'registry')
         assert engine.registry is not None

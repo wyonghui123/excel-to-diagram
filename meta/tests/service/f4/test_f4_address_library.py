@@ -22,6 +22,14 @@ import os
 import sys
 
 import pytest
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -79,7 +87,7 @@ def addr_ds(tmp_path):
                          aspects_defs=aspects)
     assert obj is not None, 'address.yaml 加载失败'
 
-    ds = get_data_source("sqlite", database=str(tmp_path / 'f4_address.db'))
+    ds = _tds.new_compat_conn()
     sync_schema_from_meta(ds, [region_obj, obj])
     ds.insert('regions', {
         'id': 1, 'code': 'CN', 'name': '中国',

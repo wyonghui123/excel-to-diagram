@@ -38,6 +38,14 @@ from meta.core.task_sla import (
     open_sla,
     pause_sla,
 )
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 T0 = datetime(2026, 10, 2, 9, 0, 0)
 
@@ -50,7 +58,7 @@ def _at(minutes: float) -> datetime:
 def ds(tmp_path):
     from meta.core.datasource import get_data_source
 
-    source = get_data_source("sqlite", database=str(tmp_path / "a9.db"))
+    source = _tds.new_compat_conn()
     with source.transaction():
         ensure_sla_tables(source)
     yield source
