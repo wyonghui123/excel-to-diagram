@@ -81,6 +81,14 @@ jobs:
       run: |
         python meta/tools/pg_readiness_report.py --check
 
+    - name: Check migration policy (version uniqueness / PG coverage)
+      run: |
+        python -m meta.tools.metadata_gate --steps migration_policy
+
+    - name: Check rule model metadata audit (strict)
+      run: |
+        python -m meta.tools.rule_model_audit --strict
+
     - name: Check deploy topology backend declarations
       run: |
         python tools/validate_deploy_topology.py

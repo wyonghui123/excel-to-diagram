@@ -1,0 +1,161 @@
+# -*- coding: utf-8 -*-
+"""规则模型元数据门禁统一入口（spec-rule-model-evolution §15.11.4 / M9-0b）。
+
+按顺序执行既有门禁工具（不重复实现其逻辑），并附加 M9-0c 迁移政策检查：
+
+  declaration_gate / schema_lint / sync_schema(sqlite/pg snapshot) /
+  drift_check --strict / gen_capability_matrix --check --strict /
+  migration_equivalence --check / rule_model_audit --strict /
+  migration_policy（版本号唯一性 + PG 覆盖口径，进程内调用）
+
+用法::
+
+    python -m meta.tools.metadata_gate
+    python -m meta.tools.metadata_gate --steps schema_lint,migration_policy
+    python -m meta.tools.metadata_gate --json out.json
+
+退出码：0 全部通过；1 任一步骤失败。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+@dataclass(frozen=True)
+class GateStep:
+    name: str
+    argv: Tuple[str, ...]
+    internal: Optional[str] = None
+
+
+def _py(*args: str) -> Tuple[str, ...]:
+    return (sys.executable, *args)
+
+
+GATE_STEPS: Tuple[GateStep, ...] = (
+    GateStep('declaration_gate', _py('-m', 'meta.tools.declaration_gate')),
+    GateStep('schema_lint', _py('-m', 'meta.tools.schema_lint')),
+    GateStep('sync_schema_sqlite',
+             _py('-m', 'meta.tools.sync_schema', '--check',
+                 '--against', 'snapshot')),
+    GateStep('sync_schema_pg',
+             _py('-m', 'meta.tools.sync_schema', '--check',
+                 '--against', 'snapshot', '--source', 'postgresql')),
+    GateStep('drift_check',
+             _py('-m', 'meta.tools.drift_check', '--strict')),
+    GateStep('capability_matrix',
+             _py('-m', 'meta.tools.gen_capability_matrix',
+                 '--check', '--strict')),
+    GateStep('migration_equivalence',
+             _py('-m', 'meta.tools.migration_equivalence', '--check')),
+    GateStep('rule_model_audit',
+             _py('-m', 'meta.tools.rule_model_audit', '--strict')),
+    GateStep('migration_policy', (), internal='migration_policy'),
+)
+
+
+def _run_migration_policy(migrations_dir: Optional[Path] = None) -> Dict[str, Any]:
+    from meta.core import migration_policy as policy
+
+    directory = migrations_dir or (PROJECT_ROOT / 'meta' / 'migrations')
+    dup = policy.duplicate_version_report(directory)
+    pg = policy.pg_compatibility_report(directory)
+    errors: List[str] = []
+    errors.extend(item['message'] for item in dup.get('violations') or [])
+    errors.extend(pg.get('errors') or [])
+    return {
+        'ok': not errors,
+        'errors': errors,
+        'warnings': pg.get('warnings') or [],
+        'duplicate_versions': dup.get('violations') or [],
+        'pg_migrations': pg.get('migrations') or {},
+    }
+
+
+def _default_runner(argv: Sequence[str]) -> Dict[str, Any]:
+    proc = subprocess.run(
+        list(argv), cwd=str(PROJECT_ROOT), capture_output=True, text=True,
+        encoding='utf-8', errors='replace', timeout=900)
+    return {
+        'returncode': proc.returncode,
+        'stdout': proc.stdout,
+        'stderr': proc.stderr,
+    }
+
+
+def run_gate(
+        steps: Optional[Sequence[str]] = None,
+        *,
+        runner: Callable[[Sequence[str]], Dict[str, Any]] = _default_runner,
+        migrations_dir: Optional[Path] = None,
+        ) -> Dict[str, Any]:
+    selected = list(GATE_STEPS)
+    if steps:
+        wanted = set(steps)
+        selected = [step for step in selected if step.name in wanted]
+        unknown = wanted - {step.name for step in selected}
+        if unknown:
+            return {
+                'ok': False,
+                'steps': [],
+                'errors': ['未知门禁步骤: %s' % sorted(unknown)],
+            }
+    results: List[Dict[str, Any]] = []
+    for step in selected:
+        if step.internal == 'migration_policy':
+            payload = _run_migration_policy(migrations_dir)
+            results.append({
+                'name': step.name,
+                'ok': bool(payload.get('ok')),
+                'detail': payload,
+            })
+            continue
+        outcome = runner(step.argv)
+        results.append({
+            'name': step.name,
+            'ok': outcome.get('returncode', 1) == 0,
+            'returncode': outcome.get('returncode'),
+            'stdout': (outcome.get('stdout') or '')[-4000:],
+            'stderr': (outcome.get('stderr') or '')[-4000:],
+        })
+    return {
+        'ok': all(item['ok'] for item in results),
+        'steps': results,
+    }
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description='规则模型元数据门禁统一入口')
+    parser.add_argument('--steps', default='',
+                        help='逗号分隔步骤名；省略=全部')
+    parser.add_argument('--json', '--out', default='',
+                        help='JSON 报告输出路径')
+    args = parser.parse_args(argv)
+    steps = [item.strip() for item in args.steps.split(',') if item.strip()]
+    report = run_gate(steps or None)
+    if args.json:
+        Path(args.json).write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + '\n',
+            encoding='utf-8')
+    for item in report.get('steps') or []:
+        print('[%s] %s' % ('OK' if item['ok'] else 'FAIL', item['name']))
+        if not item['ok']:
+            for message in item.get('detail', {}).get('errors') or []:
+                print('  - %s' % message)
+            if item.get('stderr'):
+                print('  ' + item['stderr'].strip().splitlines()[-1])
+    for error in report.get('errors') or []:
+        print('[FAIL] %s' % error)
+    return 0 if report.get('ok') else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main(sys.argv[1:]))

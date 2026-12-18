@@ -505,6 +505,8 @@ def audit_metadata_consistency() -> List[Dict[str, Any]]:
                 'metadata_consistency', 'error', 'RULE_TARGET_FIELDS_DIVERGE',
                 '%s value_fields 未由 schema 元数据派生' % target))
 
+    _audit_m9_owner_contracts(findings)
+
     operators_ts = (
         _PROJECT_ROOT / 'src' / 'composables' / 'conditionRule' /
         'operatorCatalog.generated.ts')
@@ -521,6 +523,136 @@ def audit_metadata_consistency() -> List[Dict[str, Any]]:
                 'metadata_consistency', 'warning',
                 'FRONTEND_OPERATOR_CATALOG_CHECK_FAILED', str(exc)))
     return findings
+
+
+def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
+    """M9/M10 owner 契约守卫：BUNDLE_SPECS / 自定义字段 / 包 / 定制轴（§15.0.1）。"""
+    try:
+        from meta.core import rule_customization as rc
+        from meta.core import rule_custom_fields as rcf
+        from meta.core import rule_model_bundle as rmb
+        from meta.core import rule_package as rp
+        from meta.core import schema_metadata as sm
+        from meta.core.rule_targets import RULE_TARGETS
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'METADATA_IMPORT_FAILED',
+            'M9 owner 导入失败: %s' % exc))
+        return
+
+    # 1) BUNDLE_SPECS 与 owner 字段派生一致（快照 vs 实时）
+    v1 = rmb.BUNDLE_SPECS.get(1) or {}
+    v2 = rmb.BUNDLE_SPECS.get(2) or {}
+    if tuple(v1.get('top_fields') or ()) != tuple(rmb.BUNDLE_V1_TOP_FIELDS):
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'BUNDLE_SPECS_DIVERGE',
+            'BUNDLE_SPECS[1].top_fields 与 v1 顶层字段不一致'))
+    if tuple(v2.get('top_fields') or ()) != tuple(
+            tuple(rmb.BUNDLE_V1_TOP_FIELDS) + tuple(rmb.BUNDLE_V2_EXTRA_FIELDS)):
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'BUNDLE_SPECS_DIVERGE',
+            'BUNDLE_SPECS[2].top_fields 与 v1+v2 扩展字段不一致'))
+    sections = {spec.field: spec for spec in (v2.get('sections') or ())}
+    custom_spec = sections.get('required_custom_fields')
+    if custom_spec is None or tuple(custom_spec.item_fields or ()) != tuple(
+            rcf.BUNDLE_REQUIRED_FIELDS):
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'BUNDLE_SPECS_DIVERGE',
+            'BUNDLE_SPECS required_custom_fields 未由 CustomFieldSpec 派生'))
+    package_spec = sections.get('package')
+    if package_spec is None or tuple(package_spec.item_fields or ()) != tuple(
+            rp.PACKAGE_MANIFEST_FIELDS):
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'BUNDLE_SPECS_DIVERGE',
+            'BUNDLE_SPECS package 未由 PACKAGE_MANIFEST_FIELDS 派生'))
+    variant_spec = sections.get('variants')
+    try:
+        live_variant_fields = rmb.bundle_section_item_fields('variants')
+    except ValueError:
+        live_variant_fields = None
+    if variant_spec is None:
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'BUNDLE_SPECS_DIVERGE',
+            'BUNDLE_SPECS 缺少 variants 段声明'))
+    elif variant_spec.item_fields != live_variant_fields:
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'BUNDLE_SPECS_DIVERGE',
+            'BUNDLE_SPECS variants 字段与 RULE_TARGETS[decision_variant] 不一致'))
+
+    # 2) 自定义字段契约派生
+    if not set(rcf.BUNDLE_REQUIRED_FIELDS) <= set(rcf.CUSTOM_FIELD_FIELDS):
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'CUSTOM_FIELD_CONTRACT_DIVERGE',
+            'BUNDLE_REQUIRED_FIELDS 不是 CustomFieldSpec 字段子集'))
+
+    # 3) 定制轴 owner 派生与唯一性
+    axes = tuple(spec.axis for spec in rc.AXIS_SPECS)
+    if tuple(rc.CUSTOMIZATION_AXES) != axes:
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'CUSTOMIZATION_AXIS_DIVERGE',
+            'CUSTOMIZATION_AXES 未由 AXIS_SPECS 派生'))
+    if len(set(axes)) != len(axes):
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'CUSTOMIZATION_AXIS_DIVERGE',
+            'AXIS_SPECS 存在重复轴'))
+    columns = tuple(spec.scope_column for spec in rc.AXIS_SPECS)
+    if len(set(columns)) != len(columns):
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'CUSTOMIZATION_AXIS_DIVERGE',
+            'AXIS_SPECS 存在重复 scope_column'))
+    expected_order = tuple(
+        spec.axis for spec in sorted(
+            rc.AXIS_SPECS, key=lambda item: (-item.specificity_rank, item.axis)))
+    if tuple(rc.SPECIFICITY_ORDER) != expected_order:
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'CUSTOMIZATION_AXIS_DIVERGE',
+            'SPECIFICITY_ORDER 与 AXIS_SPECS rank 排序不一致'))
+    context_facts = {item['field_id'] for item in rc.context_fact_specs()}
+    expected_facts = {spec.context_fact for spec in rc.AXIS_SPECS} | {
+        'context.effective_at'}
+    if context_facts != expected_facts:
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'CUSTOMIZATION_AXIS_DIVERGE',
+            'context_fact_specs 与 AXIS_SPECS 派生集合不一致'))
+
+    # 4) 包 owner 词表自洽
+    if not set(rp.PACKAGE_LAYERS) or not set(rp.PACKAGE_STATUSES):
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'RULE_PACKAGE_OWNER_INVALID',
+            'PACKAGE_LAYERS/PACKAGE_STATUSES 不能为空'))
+    if not set(rp.PACKAGE_REQUIRES_FIELDS) <= set(rp.PACKAGE_MANIFEST_FIELDS) | {
+            'version_constraint'}:
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'RULE_PACKAGE_OWNER_INVALID',
+            'PACKAGE_REQUIRES_FIELDS 未由 PACKAGE_MANIFEST_FIELDS 派生'))
+
+    # 5) M9 新 schema（若已落地）：owner 动态枚举不得写第二份 enum_values
+    for schema_name, field_ids in (
+            ('decision_variant', ('target_type', 'status')),
+            ('rule_custom_field', ('status',)),
+            ('rule_package', ('layer', 'status')),
+            ('rule_package_component', ('target',))):
+        try:
+            field_map = sm.schema_field_map(schema_name)
+        except FileNotFoundError:
+            continue
+        for field_id in field_ids:
+            if field_id in field_map and sm.schema_enum_values(
+                    schema_name, field_id):
+                findings.append(_finding(
+                    'metadata_consistency', 'error', 'SCHEMA_DYNAMIC_ENUM_COPIED',
+                    '%s.%s 不得在 schema 写 owner 动态枚举 enum_values'
+                    % (schema_name, field_id)))
+        if schema_name == 'decision_variant':
+            scope_columns = {
+                spec.scope_column for spec in rc.AXIS_SPECS}
+            schema_scope_columns = {
+                name for name in field_map if name.startswith('scope_')}
+            if schema_scope_columns != scope_columns:
+                findings.append(_finding(
+                    'metadata_consistency', 'error',
+                    'VARIANT_SCOPE_COLUMNS_DIVERGE',
+                    'decision_variant scope_* 列与 AXIS_SPECS 不一致'))
 
 
 _CHECKS = {

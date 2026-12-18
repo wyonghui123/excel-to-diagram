@@ -34,6 +34,11 @@ from typing import List, Optional
 from datetime import datetime
 from meta.core.db_path import get_meta_db_path
 from meta.core.db_backends import PG_INCOMPATIBLE_SQL_PATTERNS
+from meta.core.migration_policy import (
+    PG_LEGACY_MAX_VERSION,
+    is_pg_skipped_legacy,
+    migration_version,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -115,7 +120,6 @@ CREATE TABLE IF NOT EXISTS migration_lock (
 # - 之后的新迁移必须版本号 > PG_LEGACY_MAX_VERSION，且通过 PG 兼容检查：
 #   .py 必须提供 migrate_pg(data_source)；.sql 不得含 SQLite 专有语法。
 # ----------------------------------------------------------------------
-PG_LEGACY_MAX_VERSION = 585
 PG_BASELINE_MIGRATION_NAME = "__pg_baseline__"
 PG_BASELINE_SCHEMA_PATH = "meta/schemas/generated_schema_pg.sql"
 PG_BASELINE_RLS_PATH = "meta/schemas/generated_rls.sql"
@@ -159,15 +163,8 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 """
 
-_MIGRATION_VERSION_RE = re.compile(r"^v(\d+)__")
-
 # 新迁移 PG 兼容检查模式清单见 meta/core/db_backends.py::PG_INCOMPATIBLE_SQL_PATTERNS
-
-
-def migration_version(migration_name: str) -> Optional[int]:
-    """从迁移文件名解析版本号（v392__xxx.py → 392）；不符合命名返回 None。"""
-    m = _MIGRATION_VERSION_RE.match(os.path.basename(migration_name or ""))
-    return int(m.group(1)) if m else None
+# migration_version / PG_LEGACY_MAX_VERSION 唯一 owner = meta.core.migration_policy
 
 
 def is_legacy_sqlite_only(migration_name: str) -> bool:
@@ -1497,7 +1494,7 @@ class MigrationRunner:
             f for f in os.listdir(self.migrations_dir)
             if (f.endswith(".sql") or f.endswith(".py"))
             and not f.startswith("_")
-            and not is_legacy_sqlite_only(f)
+            and not is_pg_skipped_legacy(f)
             and migration_version(f) is not None
             and f not in self.superseded_migrations
         ])
@@ -1673,7 +1670,7 @@ def collect_pending_pg_migrations(runner: "MigrationRunner") -> List[str]:
         f for f in os.listdir(runner.migrations_dir)
         if (f.endswith(".sql") or f.endswith(".py"))
         and not f.startswith("_")
-        and not is_legacy_sqlite_only(f)
+        and not is_pg_skipped_legacy(f)
         and migration_version(f) is not None
         and f not in runner.superseded_migrations
     )
@@ -1972,7 +1969,7 @@ def _cli_main():
                 if (f.endswith('.sql') or f.endswith('.py'))
                 and not f.startswith('_')
                 and migration_version(f) is not None
-                and not is_legacy_sqlite_only(f)
+                and not is_pg_skipped_legacy(f)
                 and f not in executed
                 and f not in runner.superseded_migrations
             ])

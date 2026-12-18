@@ -445,6 +445,25 @@ def _guardrails() -> Dict[str, Any]:
     return {"tests": tests, "baselines": baselines, "note": "静态快照；未执行测试"}
 
 
+def _scan_migration_policy() -> Dict[str, Any]:
+    """迁移版本唯一性与 PG 覆盖口径（spec-rule-model-evolution §15.13 / M9-0c）。"""
+    try:
+        from meta.core import migration_policy as policy
+
+        directory = PROJECT_ROOT / "meta" / "migrations"
+        duplicates = policy.duplicate_version_report(directory)
+        pg_compat = policy.pg_compatibility_report(directory)
+        return {
+            "duplicates_ok": duplicates["ok"],
+            "new_duplicate_versions": duplicates["violations"],
+            "pg_ok": pg_compat["ok"],
+            "pg_errors": pg_compat["errors"],
+            "pg_warnings": pg_compat["warnings"],
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {"error": str(exc)}
+
+
 def build_report() -> Dict[str, Any]:
     files = _production_files()
     code, scan_errors = _scan_code(files)
@@ -463,6 +482,7 @@ def build_report() -> Dict[str, Any]:
         "metrics": code["metrics"],
         "non_db_bypass_candidates": code["non_db_bypass_candidates"],
         "guardrails": _guardrails(),
+        "migration_policy": _scan_migration_policy(),
     }
     return report
 
@@ -527,6 +547,12 @@ def _print_summary(report: Dict[str, Any]) -> None:
     for name, block in report["non_db_bypass_candidates"].items():
         if isinstance(block, dict) and "files_count" in block:
             print(f"[bypass] {name}: {block['files_count']} 文件")
+    mp = report.get("migration_policy") or {}
+    if "error" in mp:
+        print(f"[migration_policy] 检查失败: {mp['error']}")
+    elif mp:
+        print(f"[migration_policy] 版本唯一={mp['duplicates_ok']} "
+              f"PG 覆盖={mp['pg_ok']} 待后续回填={len(mp['pg_warnings'])}")
 
 
 def main() -> int:

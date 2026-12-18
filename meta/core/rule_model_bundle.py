@@ -11,8 +11,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from meta.core import rule_custom_fields, rule_package
 from meta.core.decision_table_compiler import validate_table
 from meta.core.decision_runtime import VALID_SOURCE_KINDS
 from meta.core.rule_decisions import DECISION_TYPE_NAMES
@@ -30,6 +32,11 @@ BUNDLE_VERSION = 1
 RULE_MODEL_BUNDLE_INVALID = 'RULE_MODEL_BUNDLE_INVALID'
 RULE_MODEL_BUNDLE_UNSUPPORTED_VERSION = 'RULE_MODEL_BUNDLE_UNSUPPORTED_VERSION'
 RULE_MODEL_BUNDLE_KEY_INVALID = 'RULE_MODEL_BUNDLE_KEY_INVALID'
+RULE_MODEL_BUNDLE_ERROR_CODES: Tuple[str, ...] = (
+    RULE_MODEL_BUNDLE_INVALID,
+    RULE_MODEL_BUNDLE_UNSUPPORTED_VERSION,
+    RULE_MODEL_BUNDLE_KEY_INVALID,
+)
 
 
 def _bundle_error(code: str, message: str) -> str:
@@ -38,6 +45,107 @@ def _bundle_error(code: str, message: str) -> str:
 _TABLE_ENTRY_FIELDS = (
     'seq', 'condition', 'output', 'is_enabled', 'effective_from', 'effective_to')
 _DEF_DEP_FIELDS = ('seq', 'depends_on_key')
+
+BUNDLE_V1_TOP_FIELDS: Tuple[str, ...] = (
+    'bundle_version', 'kind', 'tables', 'definitions')
+BUNDLE_V2_EXTRA_FIELDS: Tuple[str, ...] = (
+    'variants', 'required_custom_fields', 'package')
+BUNDLE_V2_TOP_FIELDS: Tuple[str, ...] = (
+    BUNDLE_V1_TOP_FIELDS + BUNDLE_V2_EXTRA_FIELDS)
+
+
+@dataclass(frozen=True)
+class BundleSectionSpec:
+    """bundle 顶层字段契约：字段来源由 owner 派生，禁止函数内另写白名单。"""
+
+    field: str
+    kind: str
+    required: bool
+    source: str
+    item_fields: Optional[Tuple[str, ...]] = None
+
+
+def _variant_item_fields_live() -> Tuple[str, ...]:
+    spec = RULE_TARGETS.get('decision_variant')
+    if not spec:
+        raise ValueError(
+            'variants 字段 owner 未注册: RULE_TARGETS[decision_variant]')
+    return tuple(spec.get('key_fields') or ()) + tuple(
+        spec.get('value_fields') or ())
+
+
+def _snapshot_variant_fields() -> Optional[Tuple[str, ...]]:
+    try:
+        return _variant_item_fields_live()
+    except ValueError:
+        return None
+
+
+BUNDLE_SPECS: Dict[int, Dict[str, Any]] = {
+    1: {
+        'version': 1,
+        'kind': BUNDLE_KIND,
+        'top_fields': BUNDLE_V1_TOP_FIELDS,
+        'sections': (
+            BundleSectionSpec(
+                field='tables', kind='array', required=True,
+                source='RULE_TARGETS:decision_table'),
+            BundleSectionSpec(
+                field='definitions', kind='array', required=True,
+                source='RULE_TARGETS:decision_definition'),
+        ),
+    },
+    2: {
+        'version': 2,
+        'kind': BUNDLE_KIND,
+        'top_fields': BUNDLE_V2_TOP_FIELDS,
+        'sections': (
+            BundleSectionSpec(
+                field='tables', kind='array', required=True,
+                source='RULE_TARGETS:decision_table'),
+            BundleSectionSpec(
+                field='definitions', kind='array', required=True,
+                source='RULE_TARGETS:decision_definition'),
+            BundleSectionSpec(
+                field='variants', kind='array', required=False,
+                source='RULE_TARGETS:decision_variant',
+                item_fields=_snapshot_variant_fields()),
+            BundleSectionSpec(
+                field='required_custom_fields', kind='array', required=False,
+                source='rule_custom_fields.BUNDLE_REQUIRED_FIELDS',
+                item_fields=tuple(rule_custom_fields.BUNDLE_REQUIRED_FIELDS)),
+            BundleSectionSpec(
+                field='package', kind='object', required=False,
+                source='rule_package.PACKAGE_MANIFEST_FIELDS',
+                item_fields=tuple(rule_package.PACKAGE_MANIFEST_FIELDS)),
+        ),
+    },
+}
+
+
+def bundle_spec(version: int) -> Dict[str, Any]:
+    spec = BUNDLE_SPECS.get(version)
+    if spec is None:
+        raise KeyError(version)
+    return spec
+
+
+def bundle_section_item_fields(section: str) -> Tuple[str, ...]:
+    """v2 段元素字段的实时 owner 派生（校验用；与 BUNDLE_SPECS 快照做审计比对）。"""
+    if section == 'variants':
+        return _variant_item_fields_live()
+    if section == 'required_custom_fields':
+        return tuple(rule_custom_fields.BUNDLE_REQUIRED_FIELDS)
+    if section == 'package':
+        return tuple(rule_package.PACKAGE_MANIFEST_FIELDS)
+    raise KeyError(section)
+
+
+def _bundle_version_of(bundle: Mapping[str, Any]) -> Optional[int]:
+    raw = bundle.get('bundle_version')
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return None
+    return raw if raw in BUNDLE_SPECS else None
 
 
 def canonical_json(value: Any) -> str:
@@ -224,19 +332,27 @@ def _pick_rows(data_source, table: str, natural_key: str,
 def export_bundle(
         data_source, *,
         tables: Optional[Sequence[str]] = None,
-        definitions: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+        definitions: Optional[Sequence[str]] = None,
+        bundle_version: int = BUNDLE_VERSION) -> Dict[str, Any]:
     """从当前 active（无 active 时 draft）导出确定性 bundle。"""
     from meta.services.rule_config_publish_service import (
         RuleConfigPublishService,
     )
 
+    if bundle_version not in BUNDLE_SPECS:
+        raise ValueError(_bundle_error(
+            RULE_MODEL_BUNDLE_UNSUPPORTED_VERSION,
+            'bundle_version 必须是 %s 之一' % sorted(BUNDLE_SPECS)))
     service = RuleConfigPublishService(data_source=data_source)
     bundle: Dict[str, Any] = {
-        'bundle_version': BUNDLE_VERSION,
+        'bundle_version': bundle_version,
         'kind': BUNDLE_KIND,
         'tables': [],
         'definitions': [],
     }
+    if bundle_version == 2:
+        bundle['variants'] = []
+        bundle['required_custom_fields'] = []
     table_rows = _pick_rows(data_source, 'decision_tables', 'code', tables)
     for code in sorted(table_rows):
         loaded = service._load('decision_table', table_rows[code]['id'])
@@ -491,6 +607,151 @@ def _validate_previous_ids(
                           % (key, alias))
 
 
+def _validate_bundle_v2_sections(
+        bundle: Mapping[str, Any], errors: List[str]) -> None:
+    """bundle v2 可选段结构校验（字段白名单由 owner 实时派生）。"""
+    variants = bundle.get('variants')
+    if variants is not None:
+        if not isinstance(variants, list):
+            errors.append(_bundle_error(
+                RULE_MODEL_BUNDLE_INVALID, 'variants 必须是数组'))
+        else:
+            try:
+                allowed = set(bundle_section_item_fields('variants'))
+            except ValueError as exc:
+                allowed = set()
+                if variants:
+                    errors.append(_bundle_error(
+                        RULE_MODEL_BUNDLE_INVALID, str(exc)))
+                    # 保留 owner 缺失关键词供调用方/测试识别
+            codes = set()
+            for index, item in enumerate(variants):
+                path = 'variants[%d]' % index
+                if not isinstance(item, Mapping):
+                    errors.append(_bundle_error(
+                        RULE_MODEL_BUNDLE_INVALID, path + ' 必须是对象'))
+                    continue
+                if allowed:
+                    unknown = set(item) - allowed
+                    if unknown:
+                        errors.append(_bundle_error(
+                            RULE_MODEL_BUNDLE_INVALID,
+                            '%s 含未知字段: %s' % (path, sorted(unknown))))
+                code = str(item.get('code') or '')
+                if not code or not re.match(r'^[a-z][a-z0-9_]*$', code):
+                    errors.append(_bundle_error(
+                        RULE_MODEL_BUNDLE_KEY_INVALID,
+                        '%s code 必须是小写 slug: %r' % (path, code)))
+                elif code in codes:
+                    errors.append(_bundle_error(
+                        RULE_MODEL_BUNDLE_INVALID,
+                        '%s code 重复: %s' % (path, code)))
+                if code:
+                    codes.add(code)
+
+    required_fields = bundle.get('required_custom_fields')
+    if required_fields is not None:
+        if not isinstance(required_fields, list):
+            errors.append(_bundle_error(
+                RULE_MODEL_BUNDLE_INVALID,
+                'required_custom_fields 必须是数组'))
+        else:
+            allowed = set(rule_custom_fields.BUNDLE_REQUIRED_FIELDS)
+            seen = set()
+            for index, item in enumerate(required_fields):
+                path = 'required_custom_fields[%d]' % index
+                if not isinstance(item, Mapping):
+                    errors.append(_bundle_error(
+                        RULE_MODEL_BUNDLE_INVALID, path + ' 必须是对象'))
+                    continue
+                unknown = set(item) - allowed
+                if unknown:
+                    errors.append(_bundle_error(
+                        RULE_MODEL_BUNDLE_INVALID,
+                        '%s 含未知字段: %s' % (path, sorted(unknown))))
+                missing = [
+                    field for field in allowed
+                    if not str(item.get(field) or '').strip()]
+                if missing:
+                    errors.append(_bundle_error(
+                        RULE_MODEL_BUNDLE_INVALID,
+                        '%s 缺少字段: %s' % (path, sorted(missing))))
+                    continue
+                key = (str(item.get('object_id')), str(item.get('field_id')))
+                if key in seen:
+                    errors.append(_bundle_error(
+                        RULE_MODEL_BUNDLE_INVALID,
+                        '%s 重复: %s.%s' % (path, key[0], key[1])))
+                seen.add(key)
+
+    package = bundle.get('package')
+    if package is not None:
+        if not isinstance(package, Mapping):
+            errors.append(_bundle_error(
+                RULE_MODEL_BUNDLE_INVALID, 'package 必须是对象'))
+        else:
+            allowed = set(rule_package.PACKAGE_MANIFEST_FIELDS)
+            unknown = set(package) - allowed
+            if unknown:
+                errors.append(_bundle_error(
+                    RULE_MODEL_BUNDLE_INVALID,
+                    'package 含未知字段: %s' % sorted(unknown)))
+            missing = [
+                field for field in ('publisher', 'package_id', 'version',
+                                    'layer')
+                if not str(package.get(field) or '').strip()]
+            if missing:
+                errors.append(_bundle_error(
+                    RULE_MODEL_BUNDLE_INVALID,
+                    'package 缺少字段: %s' % sorted(missing)))
+            layer = str(package.get('layer') or '')
+            if layer and layer not in rule_package.PACKAGE_LAYERS:
+                errors.append(_bundle_error(
+                    RULE_MODEL_BUNDLE_INVALID,
+                    'package.layer 非法: %r' % layer))
+            raw_version = str(package.get('version') or '')
+            if raw_version:
+                try:
+                    rule_package.parse_version(raw_version)
+                except ValueError as exc:
+                    errors.append(_bundle_error(
+                        RULE_MODEL_BUNDLE_INVALID, str(exc)))
+            requires = package.get('requires')
+            if requires is not None:
+                if not isinstance(requires, list):
+                    errors.append(_bundle_error(
+                        RULE_MODEL_BUNDLE_INVALID,
+                        'package.requires 必须是数组'))
+                else:
+                    req_allowed = set(rule_package.PACKAGE_REQUIRES_FIELDS)
+                    for index, req in enumerate(requires):
+                        path = 'package.requires[%d]' % index
+                        if not isinstance(req, Mapping):
+                            errors.append(_bundle_error(
+                                RULE_MODEL_BUNDLE_INVALID,
+                                path + ' 必须是对象'))
+                            continue
+                        extra = set(req) - req_allowed
+                        if extra:
+                            errors.append(_bundle_error(
+                                RULE_MODEL_BUNDLE_INVALID,
+                                '%s 含未知字段: %s'
+                                % (path, sorted(extra))))
+                        for field in ('publisher', 'package_id',
+                                      'version_constraint'):
+                            if not str(req.get(field) or '').strip():
+                                errors.append(_bundle_error(
+                                    RULE_MODEL_BUNDLE_INVALID,
+                                    '%s 缺少 %s' % (path, field)))
+                        constraint = str(req.get('version_constraint') or '')
+                        if constraint:
+                            try:
+                                rule_package.parse_version_constraint(constraint)
+                            except ValueError as exc:
+                                errors.append(_bundle_error(
+                                    RULE_MODEL_BUNDLE_INVALID, str(exc)))
+
+
 def validate_bundle(
         bundle: Any, *,
         data_source=None,
@@ -510,19 +771,20 @@ def validate_bundle(
                 RULE_MODEL_BUNDLE_INVALID, 'bundle 顶层必须是 JSON 对象')],
             'warnings': [],
         }
-    unknown_top = set(bundle) - {
-        'bundle_version', 'kind', 'tables', 'definitions'}
-    if unknown_top:
-        errors.append(_bundle_error(
-            RULE_MODEL_BUNDLE_INVALID,
-            'bundle 含未知顶层字段: %s' % sorted(unknown_top)))
     if bundle.get('kind') != BUNDLE_KIND:
         errors.append(_bundle_error(
             RULE_MODEL_BUNDLE_INVALID, 'kind 必须是 %s' % BUNDLE_KIND))
-    if bundle.get('bundle_version') != BUNDLE_VERSION:
+    version = _bundle_version_of(bundle)
+    if version is None:
         errors.append(_bundle_error(
             RULE_MODEL_BUNDLE_UNSUPPORTED_VERSION,
-            'bundle_version 必须是 %d' % BUNDLE_VERSION))
+            'bundle_version 必须是 %s 之一' % sorted(BUNDLE_SPECS)))
+    else:
+        unknown_top = set(bundle) - set(BUNDLE_SPECS[version]['top_fields'])
+        if unknown_top:
+            errors.append(_bundle_error(
+                RULE_MODEL_BUNDLE_INVALID,
+                'bundle 含未知顶层字段: %s' % sorted(unknown_top)))
     tables = bundle.get('tables')
     definitions = bundle.get('definitions')
     if not isinstance(tables, list):
@@ -533,6 +795,8 @@ def validate_bundle(
         errors.append(_bundle_error(
             RULE_MODEL_BUNDLE_INVALID, 'definitions 必须是数组'))
         definitions = []
+    if version == 2:
+        _validate_bundle_v2_sections(bundle, errors)
 
     if allowlist is None:
         try:
@@ -692,6 +956,18 @@ def import_bundle(
             'bundle_hash': digest,
             'status': 'invalid',
             'errors': report['errors'],
+            'warnings': report['warnings'],
+            'tables': [], 'definitions': [],
+        }
+    if bundle.get('bundle_version') == 2 and any(
+            bundle.get(field) for field in BUNDLE_V2_EXTRA_FIELDS):
+        return {
+            'bundle_hash': digest,
+            'status': 'invalid',
+            'errors': [_bundle_error(
+                RULE_MODEL_BUNDLE_INVALID,
+                'bundle v2 的 variants/required_custom_fields/package '
+                '导入尚未启用（M9a/M9b/M9c 交付后开放）')],
             'warnings': report['warnings'],
             'tables': [], 'definitions': [],
         }

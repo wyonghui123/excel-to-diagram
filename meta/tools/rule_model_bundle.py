@@ -39,7 +39,8 @@ def _cmd_export(args) -> int:
     bundle = export_bundle(
         ds,
         tables=args.table or None,
-        definitions=args.definition or None)
+        definitions=args.definition or None,
+        bundle_version=args.bundle_version)
     if args.out:
         Path(args.out).write_text(
             json.dumps(bundle, ensure_ascii=False, indent=2, sort_keys=True)
@@ -95,6 +96,7 @@ def main(argv=None) -> int:
     p_export.add_argument('--ds', default=None)
     p_export.add_argument('--table', action='append')
     p_export.add_argument('--definition', action='append')
+    p_export.add_argument('--bundle-version', type=int, default=1)
     p_export.set_defaults(func=_cmd_export)
 
     p_validate = sub.add_parser('validate', help='只读校验 bundle')

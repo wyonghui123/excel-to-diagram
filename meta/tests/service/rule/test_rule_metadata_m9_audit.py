@@ -1,0 +1,101 @@
+# -*- coding: utf-8 -*-
+"""M9-0b：rule_model_audit metadata_consistency 扩展与负向漂移测试。"""
+import pytest
+
+from meta.core import rule_custom_fields as rcf
+from meta.core import rule_customization as rc
+from meta.core import rule_package as rp
+from meta.tools import metadata_gate
+from meta.tools import rule_model_audit as audit
+
+pytestmark = pytest.mark.unit
+
+
+def _codes(findings):
+    return {item['code'] for item in findings}
+
+
+def test_metadata_consistency_passes_without_m9_drift():
+    findings = audit.audit_metadata_consistency()
+    assert findings == []
+
+
+def test_owner_drift_is_detected_as_bundle_specs_diverge(monkeypatch):
+    monkeypatch.setattr(
+        rcf, 'BUNDLE_REQUIRED_FIELDS', ('object_id',))
+    findings = audit.audit_metadata_consistency()
+    assert 'BUNDLE_SPECS_DIVERGE' in _codes(findings)
+
+
+def test_package_owner_drift_is_detected(monkeypatch):
+    monkeypatch.setattr(
+        rp, 'PACKAGE_MANIFEST_FIELDS',
+        tuple(rp.PACKAGE_MANIFEST_FIELDS) + ('extra_field',))
+    findings = audit.audit_metadata_consistency()
+    assert 'BUNDLE_SPECS_DIVERGE' in _codes(findings)
+
+
+def test_rule_targets_drift_is_detected(monkeypatch):
+    from meta.core.rule_targets import RULE_TARGETS
+
+    monkeypatch.setitem(
+        RULE_TARGETS['decision_table'], 'value_fields', ('code',))
+    findings = audit.audit_metadata_consistency()
+    assert 'RULE_TARGET_FIELDS_DIVERGE' in _codes(findings)
+
+
+def test_customization_axis_drift_is_detected(monkeypatch):
+    monkeypatch.setattr(rc, 'CUSTOMIZATION_AXES', ('org_id',))
+    findings = audit.audit_metadata_consistency()
+    assert 'CUSTOMIZATION_AXIS_DIVERGE' in _codes(findings)
+
+
+def test_dynamic_enum_in_new_schema_is_detected(monkeypatch):
+    from meta.core import schema_metadata as sm
+
+    real_map = sm.schema_field_map
+    real_enum = sm.schema_enum_values
+
+    def fake_map(schema_name):
+        if schema_name == 'rule_package':
+            return {'layer': {'id': 'layer', 'name': '层', 'type': 'string'}}
+        if schema_name == 'decision_variant':
+            return {}
+        if schema_name == 'rule_custom_field':
+            return {}
+        if schema_name == 'rule_package_component':
+            return {}
+        return real_map(schema_name)
+
+    def fake_enum(schema_name, field_id):
+        if schema_name == 'rule_package' and field_id == 'layer':
+            return ('base', 'partner', 'tenant')
+        return real_enum(schema_name, field_id)
+
+    monkeypatch.setattr(sm, 'schema_field_map', fake_map)
+    monkeypatch.setattr(sm, 'schema_enum_values', fake_enum)
+    findings = audit.audit_metadata_consistency()
+    assert 'SCHEMA_DYNAMIC_ENUM_COPIED' in _codes(findings)
+
+
+def test_metadata_gate_runner_and_unknown_step():
+    calls = []
+
+    def fake_runner(argv):
+        calls.append(argv)
+        return {'returncode': 0, 'stdout': 'ok', 'stderr': ''}
+
+    report = metadata_gate.run_gate(
+        ['declaration_gate', 'migration_policy'], runner=fake_runner)
+    assert report['ok'] is True
+    assert report['steps'][0]['name'] == 'declaration_gate'
+    assert calls
+
+    failed = metadata_gate.run_gate(
+        ['declaration_gate'],
+        runner=lambda argv: {'returncode': 1, 'stdout': '', 'stderr': 'bad'})
+    assert failed['ok'] is False
+
+    unknown = metadata_gate.run_gate(['no_such_step'])
+    assert unknown['ok'] is False
+    assert any('未知门禁步骤' in item for item in unknown['errors'])
