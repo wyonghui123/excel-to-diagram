@@ -470,26 +470,27 @@ def _severity_for(ds, rules: Optional[List[Dict[str, Any]]],
     return None, default
 
 
+class ExpenseBudgetUsageProvider:
+    """费控预算用量 Provider：动态聚合报销已用 + 申请占用（不落计数器）。"""
+
+    provider_id = 'expense'
+
+    def compute_usage(self, ds, budget: Dict[str, Any],
+                      as_of: Optional[str] = None) -> Dict[str, Any]:
+        return compute_usage(ds, budget, as_of)
+
+
+def budget_limit_service(ds):
+    from meta.services.budget_limit_service import BudgetLimitService
+    return BudgetLimitService(
+        ds, budget_table=TABLE_BUDGET,
+        providers={'expense': ExpenseBudgetUsageProvider()})
+
+
 def _evaluate(ds, budget: Dict[str, Any], current: float) -> Dict[str, Any]:
-    usage = compute_usage(ds, budget)
-    budget_amount = float(usage['budget_amount'] or 0)
-    consumed = round_money(float(usage['used_amount']) + float(usage['reserved_amount'])
-                           + current, 4)
-    exceeded = consumed > budget_amount + TOLERANCE
-    threshold_pct = float(budget.get('warning_threshold_pct')
-                          if budget.get('warning_threshold_pct') not in (None, '')
-                          else 80)
-    warning = (not exceeded and budget_amount > 0
-               and consumed >= budget_amount * threshold_pct / 100.0 - TOLERANCE)
-    return {
-        **usage,
-        'current_amount': round_money(current, 4),
-        'consumed_amount': consumed,
-        'exceeded': exceeded,
-        'warning': warning,
-        'over_amount': round_money(max(0.0, consumed - budget_amount), 4)
-        if exceeded else 0.0,
-    }
+    return budget_limit_service(ds).check(
+        budget, current, provider_id='expense',
+        threshold_pct=budget.get('warning_threshold_pct'), tolerance=TOLERANCE)
 
 
 def check_claim(ds, claim: Dict[str, Any], lines: Optional[List[Dict[str, Any]]] = None,

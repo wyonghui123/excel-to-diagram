@@ -296,78 +296,68 @@ def team_summary(ds, *, manager_employee_id: Any = None, org_id: Any = None,
                 ds, 'SELECT id, name, org_id, manager_employee_id FROM employees', (),
                 'employees'):
             employees[int(row['id'])] = row
-    visible_ids: Optional[set] = None
-    if manager_employee_id not in (None, ''):
-        from meta.services.data_scope_resolver import visible_employee_ids
-        visible_ids = visible_employee_ids(
-            ds, manager_employee_id=manager_employee_id)
+    from meta.services.summary_report_service import GroupSpec, SummaryReportService
+    report = SummaryReportService(ds)
+    visible_ids: Optional[set] = report.resolve_visible_ids(
+        manager_employee_id=manager_employee_id)
     claims = list_claims(ds, org_id=org_id, date_from=date_from, date_to=date_to,
                          limit=100000, offset=0)
-    if visible_ids is not None:
-        claims = [c for c in claims
-                  if int(c.get('requester_employee_id') or 0) in visible_ids]
-    if org_id not in (None, ''):
-        claims = [c for c in claims if int(c.get('org_id') or 0) == int(org_id)]
-    claim_ids = {int(c['id']) for c in claims}
+    sum_fields = (
+        ('claimed_amount', 'total_claimed_amount'),
+        ('approved_amount', 'total_approved_amount'),
+    )
+    claim_specs = [
+        GroupSpec('by_status', 'status', key_as='status',
+                  count_key='claim_count', sum_fields=sum_fields),
+        GroupSpec('by_org', 'org_id', key_coerce=int,
+                  count_key='claim_count', sum_fields=sum_fields),
+        GroupSpec('by_employee', 'requester_employee_id',
+                  key_as='requester_employee_id', key_coerce=int,
+                  count_key='claim_count', sum_fields=sum_fields,
+                  extras=(('employee_name', lambda row: (
+                      employees.get(int(row.get('requester_employee_id') or 0))
+                      or {}).get('name')),)),
+    ]
+    built = report.build(
+        claims, claim_specs, scope_field='requester_employee_id',
+        visible_ids=visible_ids,
+        filters={'org_id': org_id} if org_id not in (None, '') else None)
+    filtered_claims = built['rows']
+    claim_count = built['row_count']
+    claim_ids = {int(c['id']) for c in filtered_claims}
+    totals = report.totals(filtered_claims, sum_fields=sum_fields)
+    totals.update(report.totals(filtered_claims, sum_fields=(
+        ('net_payable_amount', 'net_payable_amount'),
+        ('total_paid_amount', 'total_paid_amount'),
+    )))
+
     category_names: Dict[int, str] = {}
     if table_exists(ds, 'expense_categories'):
         category_names = {
             int(row['id']): row.get('name')
             for row in fetch_all(ds, 'SELECT id, name FROM expense_categories', ())}
-    by_status: Dict[str, Dict[str, Any]] = {}
-    by_org: Dict[int, Dict[str, Any]] = {}
-    by_employee: Dict[int, Dict[str, Any]] = {}
-    by_category: Dict[int, Dict[str, Any]] = {}
-    total_claimed = 0.0
-    total_approved = 0.0
-    total_net = 0.0
-    total_paid = 0.0
-    for claim in claims:
-        status = claim.get('status') or 'unknown'
-        claimed = round_money(claim.get('total_claimed_amount') or 0, 4)
-        approved = round_money(claim.get('total_approved_amount') or 0, 4)
-        total_claimed += claimed
-        total_approved += approved
-        total_net += round_money(claim.get('net_payable_amount') or 0, 4)
-        total_paid += round_money(claim.get('total_paid_amount') or 0, 4)
-        bucket = by_status.setdefault(status, {
-            'status': status, 'claim_count': 0, 'claimed_amount': 0.0,
-            'approved_amount': 0.0})
-        bucket['claim_count'] += 1
-        bucket['claimed_amount'] += claimed
-        bucket['approved_amount'] += approved
-        org_key = int(claim.get('org_id') or 0)
-        org_bucket = by_org.setdefault(org_key, {
-            'org_id': org_key, 'claim_count': 0, 'claimed_amount': 0.0,
-            'approved_amount': 0.0})
-        org_bucket['claim_count'] += 1
-        org_bucket['claimed_amount'] += claimed
-        org_bucket['approved_amount'] += approved
-        emp_key = int(claim.get('requester_employee_id') or 0)
-        emp_info = employees.get(emp_key) or {}
-        emp_bucket = by_employee.setdefault(emp_key, {
-            'requester_employee_id': emp_key,
-            'employee_name': emp_info.get('name'),
-            'claim_count': 0, 'claimed_amount': 0.0, 'approved_amount': 0.0})
-        emp_bucket['claim_count'] += 1
-        emp_bucket['claimed_amount'] += claimed
-        emp_bucket['approved_amount'] += approved
+    line_rows: List[Dict[str, Any]] = []
     for claim_id in claim_ids:
         for line in _claim_lines(ds, claim_id):
             if line.get('is_personal_expense'):
                 continue
             if (line.get('line_status') or 'active') in ('rejected', 'returned'):
                 continue
-            cat_id = int(line.get('expense_category_id') or 0)
-            bucket = by_category.setdefault(cat_id, {
-                'category_id': cat_id,
-                'category_name': category_names.get(cat_id),
-                'line_count': 0, 'claimed_amount': 0.0, 'approved_amount': 0.0})
-            bucket['line_count'] += 1
-            bucket['claimed_amount'] += round_money(line.get('claim_amount') or 0, 4)
-            bucket['approved_amount'] += round_money(
-                line.get('approved_amount') if line.get('approved_amount') not in (None, '')
-                else line.get('claim_amount') or 0, 4)
+            approved = line.get('approved_amount')
+            line_rows.append({
+                'category_id': int(line.get('expense_category_id') or 0),
+                'claimed_amount': line.get('claim_amount') or 0,
+                'approved_amount': approved if approved not in (None, '')
+                else (line.get('claim_amount') or 0),
+            })
+    by_category = report.group(line_rows, GroupSpec(
+        'by_category', 'category_id', key_as='category_id', key_coerce=int,
+        count_key='line_count',
+        sum_fields=(('claimed_amount', 'claimed_amount'),
+                    ('approved_amount', 'approved_amount')),
+        extras=(('category_name', lambda row: category_names.get(
+            int(row.get('category_id') or 0))),)))
+
     open_findings = 0
     open_warnings = 0
     claims_with_findings = set()
@@ -383,29 +373,26 @@ def team_summary(ds, *, manager_employee_id: Any = None, org_id: Any = None,
                 if row.get('severity') == 'warn':
                     open_warnings += 1
                 claims_with_findings.add(int(row.get('claim_id') or claim_id))
-    for bucket in list(by_status.values()) + list(by_org.values()) \
-            + list(by_employee.values()) + list(by_category.values()):
-        bucket['claimed_amount'] = round_money(bucket['claimed_amount'], 2)
-        bucket['approved_amount'] = round_money(bucket['approved_amount'], 2)
-    claim_count = len(claims)
     violation_rate = round((len(claims_with_findings) / claim_count * 100.0), 2) \
         if claim_count else 0.0
     return {
         'totals': {
             'claim_count': claim_count,
-            'claimed_amount': round_money(total_claimed, 2),
-            'approved_amount': round_money(total_approved, 2),
-            'net_payable_amount': round_money(total_net, 2),
-            'total_paid_amount': round_money(total_paid, 2),
+            'claimed_amount': totals['claimed_amount'],
+            'approved_amount': totals['approved_amount'],
+            'net_payable_amount': totals['net_payable_amount'],
+            'total_paid_amount': totals['total_paid_amount'],
             'open_findings': open_findings,
             'open_warnings': open_warnings,
             'violation_rate': violation_rate,
         },
-        'by_status': sorted(by_status.values(), key=lambda item: item['status']),
-        'by_org': sorted(by_org.values(), key=lambda item: item['org_id']),
-        'by_employee': sorted(by_employee.values(),
+        'by_status': sorted(built['groups']['by_status'],
+                            key=lambda item: item['status']),
+        'by_org': sorted(built['groups']['by_org'],
+                         key=lambda item: item['org_id']),
+        'by_employee': sorted(built['groups']['by_employee'],
                               key=lambda item: -item['claimed_amount']),
-        'by_category': sorted(by_category.values(),
+        'by_category': sorted(by_category,
                               key=lambda item: -item['claimed_amount']),
         'data_scope': {
             'manager_employee_id': int(manager_employee_id)

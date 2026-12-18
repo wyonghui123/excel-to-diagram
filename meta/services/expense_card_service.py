@@ -216,92 +216,108 @@ def list_transactions(ds, *, status: Optional[str] = None,
     return fetch_all(ds, sql, params, TABLE_TXN)
 
 
+def _txn_error_factory(code: str, message: str, http_status: int):
+    mapping = {
+        'ext_txn_not_found': 'expense_card_transaction_not_found',
+        'ext_txn_validation_error': 'expense_validation_error',
+        'ext_txn_invalid_transition': 'expense_invalid_status_transition',
+        'ext_txn_claim_conflict': 'expense_card_transaction_matched',
+    }
+    return ExpenseError(mapping.get(code, code), message, http_status)
+
+
+def _card_txn_transition(ds, txn: Dict[str, Any], target: str,
+                         extra: Dict[str, Any], action: str) -> Dict[str, Any]:
+    from meta.services import expense_state
+    return expense_state.transition(
+        ds, 'expense_card_transaction', TABLE_TXN, txn, target,
+        extra=extra, label='公司卡流水', action=action)
+
+
+def _card_txn_event_payload(action: str, _ds, _before, after,
+                            payload: Dict[str, Any]) -> Dict[str, Any]:
+    if action == 'claim' and after:
+        return {'claim_id': after.get('matched_claim_id'),
+                'line_id': after.get('matched_line_id')}
+    return {'action': action, 'reason': payload.get('reason')}
+
+
+def _txn_service(ds):
+    from meta.services.external_transaction_service import (
+        ExternalTransactionService,
+        ExternalTransactionSpec,
+    )
+    return ExternalTransactionService(
+        ds,
+        ExternalTransactionSpec(
+            table=TABLE_TXN,
+            object_type='expense_card_transaction',
+            event_prefix='expense.card.transaction.',
+            audit_object_type='expense_card_transaction'),
+        action_targets={**TXN_TRANSITIONS, 'unclaim': 'imported'},
+        allowed_providers=PROVIDERS,
+        error_factory=_txn_error_factory,
+        transition_fn=_card_txn_transition,
+        event_payload=_card_txn_event_payload,
+        event_names={'claim': 'claimed'},
+    )
+
+
+def _prepare_import_item(ds, item: Dict[str, Any], provider: str):
+    try:
+        amount = round_money(float(item.get('original_amount')), 4)
+    except (TypeError, ValueError):
+        return None, 'original_amount 非法'
+    transaction_date = str(item.get('transaction_date') or '')[:10]
+    if not transaction_date:
+        return None, 'transaction_date 必填'
+    currency_id = item.get('original_currency_id')
+    card_id = item.get('card_id')
+    card = None
+    if card_id not in (None, ''):
+        card = _find_card(ds, int(card_id))
+        if not card:
+            return None, 'card_id 不存在: %s' % card_id
+    if currency_id in (None, '') and card and card.get('currency_id'):
+        currency_id = card.get('currency_id')
+    if currency_id in (None, ''):
+        currency_id = resolve_base_currency_id(ds)
+    if currency_id in (None, ''):
+        return None, 'original_currency_id 缺失'
+    ref = str(item.get('transaction_ref') or '').strip()
+    row = {
+        'card_id': int(card_id) if card_id not in (None, '') else None,
+        'provider': provider,
+        'transaction_ref': ref,
+        'transaction_date': transaction_date,
+        'posting_date': str(item.get('posting_date') or '')[:10] or None,
+        'merchant_name': item.get('merchant_name'),
+        'original_amount': amount,
+        'original_currency_id': int(currency_id),
+        'description': item.get('description'),
+        'status': 'imported',
+        'receipt_attachment_id': int(item['receipt_attachment_id'])
+        if item.get('receipt_attachment_id') not in (None, '') else None,
+        'raw_payload': dumps_json(item),
+        'imported_at': now_iso(),
+    }
+    return row, None
+
+
 def import_transactions(ds, payload: Dict[str, Any],
                         actor: Any = None) -> Dict[str, Any]:
     items = payload.get('items') if isinstance(payload, dict) else payload
     if not isinstance(items, list) or not items:
         fail('expense_validation_error', 'items 必须为非空数组')
     default_provider = payload.get('provider') if isinstance(payload, dict) else None
-    imported: List[Dict[str, Any]] = []
-    existing: List[Dict[str, Any]] = []
-    errors: List[Dict[str, Any]] = []
-    with ds.transaction():
-        for index, item in enumerate(items):
-            if not isinstance(item, dict):
-                errors.append({'index': index, 'error': 'item 必须为对象'})
-                continue
-            provider = item.get('provider') or default_provider or 'other'
-            if provider not in PROVIDERS:
-                provider = 'other'
-            ref = str(item.get('transaction_ref') or '').strip()
-            if not ref:
-                errors.append({'index': index, 'error': 'transaction_ref 必填'})
-                continue
-            found = fetch_one(
-                ds,
-                'SELECT * FROM %s WHERE provider = ? AND transaction_ref = ?' % TABLE_TXN,
-                (provider, ref), TABLE_TXN)
-            if found:
-                existing.append(found)
-                continue
-            try:
-                amount = round_money(float(item.get('original_amount')), 4)
-            except (TypeError, ValueError):
-                errors.append({'index': index, 'error': 'original_amount 非法'})
-                continue
-            transaction_date = str(item.get('transaction_date') or '')[:10]
-            if not transaction_date:
-                errors.append({'index': index, 'error': 'transaction_date 必填'})
-                continue
-            currency_id = item.get('original_currency_id')
-            card_id = item.get('card_id')
-            card = None
-            if card_id not in (None, ''):
-                card = _find_card(ds, int(card_id))
-                if not card:
-                    errors.append({'index': index, 'error': 'card_id 不存在: %s' % card_id})
-                    continue
-            if currency_id in (None, '') and card and card.get('currency_id'):
-                currency_id = card.get('currency_id')
-            if currency_id in (None, ''):
-                currency_id = resolve_base_currency_id(ds)
-            if currency_id in (None, ''):
-                errors.append({'index': index, 'error': 'original_currency_id 缺失'})
-                continue
-            row = {
-                'card_id': int(card_id) if card_id not in (None, '') else None,
-                'provider': provider,
-                'transaction_ref': ref,
-                'transaction_date': transaction_date,
-                'posting_date': str(item.get('posting_date') or '')[:10] or None,
-                'merchant_name': item.get('merchant_name'),
-                'original_amount': amount,
-                'original_currency_id': int(currency_id),
-                'description': item.get('description'),
-                'status': 'imported',
-                'receipt_attachment_id': int(item['receipt_attachment_id'])
-                if item.get('receipt_attachment_id') not in (None, '') else None,
-                'raw_payload': dumps_json(item),
-                'imported_at': now_iso(),
-            }
-            txn_id = insert_row(ds, TABLE_TXN, row)
-            after = _require_txn(ds, txn_id)
-            imported.append(after)
-            audit(ds, 'expense_card_transaction', txn_id, 'import', after=after,
-                  actor=actor)
-        if imported:
-            emit_event(ds, 'expense.card.transaction.imported',
-                       'expense_card_transaction', 0,
-                       {'count': len(imported), 'existing': len(existing),
-                        'errors': len(errors),
-                        'transaction_ids': [item['id'] for item in imported]})
-    return {
-        'imported': len(imported),
-        'existing': len(existing),
-        'errors': errors,
-        'items': imported,
-        'duplicates': existing,
-    }
+    service = _txn_service(ds)
+    return service.import_batch(
+        items,
+        default_provider=default_provider,
+        actor=actor,
+        prepare_item=lambda item, provider: _prepare_import_item(ds, item, provider),
+        wrap_transaction=True,
+    )
 
 
 def _release_line_card_link(ds, line: Dict[str, Any], actor: Any = None) -> None:
@@ -313,13 +329,10 @@ def _release_line_card_link(ds, line: Dict[str, Any], actor: Any = None) -> None
         return
     if int(txn.get('matched_line_id') or 0) == int(line['id']) \
             and txn.get('status') == 'claimed':
-        from meta.services import expense_state
-        expense_state.transition(
-            ds, 'expense_card_transaction', TABLE_TXN, txn, 'imported',
+        _txn_service(ds).transition(
+            int(txn['id']), 'unclaim',
             extra={'matched_claim_id': None, 'matched_line_id': None},
-            label='公司卡流水', action='unclaim')
-        audit(ds, 'expense_card_transaction', int(txn['id']), 'unclaim',
-              before=txn, after=_find_txn(ds, int(txn['id'])), actor=actor)
+            actor=actor, emit=False)
 
 
 def sync_line_card_transaction(ds, line: Dict[str, Any],
@@ -351,16 +364,13 @@ def sync_line_card_transaction(ds, line: Dict[str, Any],
             and int(txn.get('matched_line_id') or 0) == int(line['id']) \
             and int(txn.get('matched_claim_id') or 0) == int(line.get('claim_id') or 0):
         return
-    from meta.services import expense_state
-    expense_state.transition(
-        ds, 'expense_card_transaction', TABLE_TXN, txn, 'claimed',
+    _txn_service(ds).transition(
+        int(txn_id), 'claim',
         extra={
             'matched_claim_id': int(line.get('claim_id')) if line.get('claim_id') else None,
             'matched_line_id': int(line['id']),
         },
-        label='公司卡流水', action='claim')
-    audit(ds, 'expense_card_transaction', int(txn_id), 'claim',
-          before=txn, after=_find_txn(ds, int(txn_id)), actor=actor)
+        actor=actor, emit=False)
 
 
 def claim_transaction(ds, txn_id: int, claim_id: Any, line_id: Any,
@@ -400,19 +410,14 @@ def claim_transaction(ds, txn_id: int, claim_id: Any, line_id: Any,
             'source_type': 'card',
             'corporate_card_transaction_id': int(txn_id),
         })
-        from meta.services import expense_state
-        expense_state.transition(
-            ds, 'expense_card_transaction', TABLE_TXN, txn, 'claimed',
-            extra={'matched_claim_id': int(claim_id),
-                   'matched_line_id': int(line_id)},
-            label='公司卡流水', action='claim')
-        audit(ds, 'expense_card_transaction', int(txn_id), 'claim',
-              before=txn, after=_find_txn(ds, int(txn_id)), actor=actor)
         from meta.services.expense_service import recalculate_claim_totals
-        recalculate_claim_totals(ds, int(claim_id))
-        emit_event(ds, 'expense.card.transaction.claimed',
-                   'expense_card_transaction', int(txn_id),
-                   {'claim_id': int(claim_id), 'line_id': int(line_id)})
+
+        def _after_claim(_ds, _after, cid, lid):
+            recalculate_claim_totals(_ds, int(cid))
+
+        _txn_service(ds).claim(
+            int(txn_id), int(claim_id), int(line_id), actor=actor,
+            after_claim=_after_claim)
     return {
         'transaction': get_transaction(ds, txn_id),
         'claim_id': int(claim_id),
@@ -441,27 +446,23 @@ def match_transaction(ds, txn_id: int, action: str = 'match',
             extra['matched_line_id'] = int(line_id)
     from meta.services import expense_state
     with ds.transaction():
-        if action_norm == 'reverse' and txn.get('status') == 'claimed' \
-                and txn.get('matched_line_id') not in (None, ''):
-            line = fetch_one(ds, 'SELECT * FROM %s WHERE id = ?' % TABLE_LINE,
-                             (int(txn['matched_line_id']),), TABLE_LINE)
-            if line and int(line.get('corporate_card_transaction_id') or 0) == int(txn_id):
-                update_row(ds, TABLE_LINE, int(line['id']), {
-                    'corporate_card_transaction_id': None,
-                    'funding_source': 'employee_personal',
-                })
-                if line.get('claim_id'):
-                    from meta.services.expense_service import recalculate_claim_totals
-                    recalculate_claim_totals(ds, int(line['claim_id']))
-        expense_state.transition(
-            ds, 'expense_card_transaction', TABLE_TXN, txn, target,
-            extra=extra, label='公司卡流水', action=action_norm)
-        after = _require_txn(ds, txn_id)
-        audit(ds, 'expense_card_transaction', txn_id, action_norm, before=txn,
-              after=after, actor=actor, reason=reason)
-        emit_event(ds, 'expense.card.transaction.%s' % action_norm,
-                   'expense_card_transaction', txn_id,
-                   {'action': action_norm, 'reason': reason})
+        def _before_transition(_ds, _txn, _action, _extra):
+            if action_norm == 'reverse' and txn.get('status') == 'claimed' \
+                    and txn.get('matched_line_id') not in (None, ''):
+                line = fetch_one(_ds, 'SELECT * FROM %s WHERE id = ?' % TABLE_LINE,
+                                 (int(txn['matched_line_id']),), TABLE_LINE)
+                if line and int(line.get('corporate_card_transaction_id') or 0) == int(txn_id):
+                    update_row(_ds, TABLE_LINE, int(line['id']), {
+                        'corporate_card_transaction_id': None,
+                        'funding_source': 'employee_personal',
+                    })
+                    if line.get('claim_id'):
+                        from meta.services.expense_service import recalculate_claim_totals
+                        recalculate_claim_totals(_ds, int(line['claim_id']))
+
+        after = _txn_service(ds).transition(
+            int(txn_id), action_norm, extra=extra, actor=actor, reason=reason,
+            before_fn=_before_transition)
     return after
 
 
