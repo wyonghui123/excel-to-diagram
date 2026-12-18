@@ -98,7 +98,7 @@ class OrgClassificationService:
         """设置组织分类并派生兼容投影 org_type；返回最新分类。"""
         self._require_columns()
         normalized = org_domain.validate_org_classification(
-            kind, subtype, org_type=org_type)
+            kind, subtype, org_type=org_type, entity_store='org')
         row = self._get_org_row(org_id)
         if not row:
             raise DomainError('NOT_FOUND', '组织不存在: %s' % org_id, 404)

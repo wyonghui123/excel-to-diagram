@@ -455,12 +455,19 @@ def resolve_initial_classification(org_type: Optional[str],
 
 
 def validate_org_classification(kind: Optional[str], subtype: Optional[str] = None,
-                                org_type: Optional[str] = None) -> Dict[str, str]:
+                                org_type: Optional[str] = None,
+                                entity_store: Optional[str] = None) -> Dict[str, str]:
     """校验并归一组织分类，返回 {kind, subtype, org_type(兼容投影)}。"""
     cfg = get_config()
-    enum_kinds = set((get_config().get('org_kind_policy') or {}).keys())
+    kind_policy = cfg.get('org_kind_policy') or {}
+    enum_kinds = set(kind_policy.keys())
     if not kind or kind not in enum_kinds:
         raise DomainError('ORG_KIND_INVALID', '非法组织分类 org_kind: %r' % (kind,), 422)
+    if entity_store and (kind_policy.get(kind) or {}).get('entity_store') != entity_store:
+        raise DomainError(
+            'ORG_KIND_INVALID',
+            '组织分类 %r 不适用于实体存储 %r（实际为 %r）' % (
+                kind, entity_store, (kind_policy.get(kind) or {}).get('entity_store')), 422)
     allowed = list((cfg.get('subtypes_by_kind') or {}).get(kind) or [])
     if subtype is None:
         if org_type:

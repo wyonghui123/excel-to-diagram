@@ -538,7 +538,8 @@ class OrgAdjustmentService:
             raise DomainError(
                 'ORG_SUBTYPE_MISMATCH',
                 '不得同时提供 org_subtype 与 org_type', 422)
-        result = org_domain.validate_org_classification(kind, subtype, org_type)
+        result = org_domain.validate_org_classification(
+            kind, subtype, org_type, entity_store='org')
         payload['org_kind'] = result['kind']
         payload['org_subtype'] = result['subtype']
         payload.pop('org_type', None)

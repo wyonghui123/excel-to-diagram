@@ -49,6 +49,11 @@ class OrgMetadataTest(unittest.TestCase):
             self.assertEqual((field.get('ui') or {}).get('enum_type'), enum_type)
             self.assertEqual(set(_enum_values(field)),
                              set(enum_codes()[enum_type]))
+        kind_source = (((_field(org, 'org_kind').get('value_help') or {}).get('source')) or {})
+        self.assertEqual(
+            set((kind_source.get('value_filter') or {}).get('code__in') or []),
+            {'legal_entity', 'operating_unit', 'team'},
+            'org 管理下拉不得暴露 hcm_org 专属分类')
 
     def test_org_type_is_readonly_projection(self):
         org = _load('org')

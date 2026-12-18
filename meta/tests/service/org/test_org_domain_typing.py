@@ -61,6 +61,11 @@ class OrgClassificationServiceTest(unittest.TestCase):
             self.svc.classify(1, 'ghost', 'company', sync_party=False)
         self.assertEqual(ctx.exception.code, 'ORG_KIND_INVALID')
 
+    def test_hcm_only_kind_rejected_for_org_entity(self):
+        with self.assertRaises(DomainError) as ctx:
+            self.svc.classify(1, 'hcm_org', 'department', sync_party=False)
+        self.assertEqual(ctx.exception.code, 'ORG_KIND_INVALID')
+
     def test_invalid_org_subtype_rejected(self):
         with self.assertRaises(DomainError) as ctx:
             self.svc.classify(1, 'legal_entity', 'division', sync_party=False)
@@ -144,6 +149,7 @@ class OrgClassificationGuardTest(unittest.TestCase):
             action=action,
             params=params or {},
             old_data=old_data or {},
+            extra={},
         )
 
     def test_should_execute_only_org_mutations(self):
@@ -154,14 +160,79 @@ class OrgClassificationGuardTest(unittest.TestCase):
         ctx.meta_object = SimpleNamespace(id='party')
         self.assertFalse(self.guard.should_execute(ctx))
 
-    def test_direct_write_rejected_with_error_code(self):
-        for action in ('crud_create', 'crud_update'):
-            for field in ('org_kind', 'org_subtype', 'org_type'):
-                ctx = self._ctx(action, {field: 'team'}, {'org_type': 'department'})
-                with self.assertRaises(OrgClassificationWriteForbidden) as raiser:
-                    self.guard.before_action(ctx)
-                self.assertEqual(raiser.exception.code,
-                                 'ORG_CLASSIFICATION_WRITE_FORBIDDEN')
+    def test_update_projection_org_type_direct_write_rejected(self):
+        ctx = self._ctx('crud_update', {'org_type': 'team'},
+                        {'org_type': 'department'})
+        with self.assertRaises(OrgClassificationWriteForbidden) as raiser:
+            self.guard.before_action(ctx)
+        self.assertEqual(raiser.exception.code,
+                         'ORG_CLASSIFICATION_WRITE_FORBIDDEN')
+
+    def test_create_strips_classification_and_delegates_to_service(self):
+        conn = _make_db()
+        self.addCleanup(conn.close)
+        conn.execute(
+            "INSERT INTO orgs (id, code, name) VALUES (2, 'le', '法人')")
+        ctx = SimpleNamespace(
+            meta_object=SimpleNamespace(id='org'),
+            action='crud_create',
+            params={'code': 'le', 'name': '法人', 'org_kind': 'legal_entity',
+                    'org_subtype': 'company', 'org_type': 'department'},
+            old_data={},
+            extra={},
+            data_source=conn,
+            result=SimpleNamespace(data={'id': 2}),
+            object_id=2,
+        )
+        self.guard.before_action(ctx)
+        self.assertNotIn('org_kind', ctx.params)
+        self.assertNotIn('org_subtype', ctx.params)
+        self.assertNotIn('org_type', ctx.params)
+        self.guard.after_action(ctx)
+        row = conn.execute(
+            'SELECT org_kind, org_subtype, org_type FROM orgs WHERE id=2').fetchone()
+        self.assertEqual((row['org_kind'], row['org_subtype'], row['org_type']),
+                         ('legal_entity', 'company', 'company'))
+        self.assertEqual(ctx.result.data['org_type'], 'company')
+
+    def test_update_kind_only_infers_valid_subtype(self):
+        conn = _make_db()
+        self.addCleanup(conn.close)
+        old = {'org_kind': 'operating_unit', 'org_subtype': 'department',
+               'org_type': 'department'}
+        ctx = SimpleNamespace(
+            meta_object=SimpleNamespace(id='org'),
+            action='crud_update',
+            params={'org_kind': 'legal_entity', 'org_subtype': 'department'},
+            old_data=old,
+            extra={},
+            data_source=conn,
+            result=SimpleNamespace(data={'id': 1}),
+            object_id=1,
+        )
+        self.guard.before_action(ctx)
+        self.assertNotIn('org_kind', ctx.params)
+        self.assertNotIn('org_subtype', ctx.params)
+        self.guard.after_action(ctx)
+        row = conn.execute(
+            'SELECT org_kind, org_subtype, org_type FROM orgs WHERE id=1').fetchone()
+        self.assertEqual((row['org_kind'], row['org_subtype'], row['org_type']),
+                         ('legal_entity', 'company', 'company'))
+
+    def test_create_legacy_org_type_inferred_and_delegated(self):
+        ctx = self._ctx('crud_create', {'name': '小组', 'org_type': 'team'}, {})
+        self.guard.before_action(ctx)
+        self.assertNotIn('org_type', ctx.params)
+        self.assertEqual(ctx.extra.get('org_classification_pending'),
+                         {'kind': 'team', 'subtype': 'team'})
+
+    def test_invalid_classification_pair_rejected_before_persist(self):
+        ctx = self._ctx('crud_create',
+                        {'org_kind': 'legal_entity', 'org_subtype': 'division'}, {})
+        with self.assertRaises(Exception) as raiser:
+            self.guard.before_action(ctx)
+        self.assertEqual(getattr(raiser.exception, 'details', [{}])[0].get('rule'),
+                         'ORG_SUBTYPE_INVALID')
 
     def test_unchanged_readonly_field_not_rejected_on_update(self):
         ctx = self._ctx('crud_update', {'org_type': 'department'},

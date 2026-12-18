@@ -156,6 +156,9 @@ fields:
         type: enum
         enum_type_id: org_kind
         sort_by: sort_order
+        # org 实体可选分类：hcm_org 归 org_unit 专属，不在组织管理下拉暴露
+        value_filter:
+          code__in: [legal_entity, operating_unit, team]
       behavior:
         validation: true
         binding_strength: strict
