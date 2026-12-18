@@ -157,6 +157,9 @@ class ErrorCode(str, Enum):
     HU_AUTO_UNPACK_FAILED = 'HU_AUTO_UNPACK_FAILED'                          # 422
     LOCATION_CAPACITY_EXCEEDED = 'LOCATION_CAPACITY_EXCEEDED'                # 422
     UOM_CONVERSION_MISSING = 'UOM_CONVERSION_MISSING'                        # 422
+    # TM 运价主数据校验（spec-tm-masterdata-followup-2026-12-18 MD-T5）
+    RATE_RECORD_PERIOD_OVERLAP = 'RATE_RECORD_PERIOD_OVERLAP'                # 422
+    RATE_PARTY_MISMATCH = 'RATE_PARTY_MISMATCH'                              # 422
 
 
 # 用于脚本生成的常量
@@ -275,6 +278,9 @@ ERROR_HTTP_STATUS = {
     ErrorCode.HU_AUTO_UNPACK_FAILED: 422,
     ErrorCode.LOCATION_CAPACITY_EXCEEDED: 422,
     ErrorCode.UOM_CONVERSION_MISSING: 422,
+    # TM 运价主数据校验
+    ErrorCode.RATE_RECORD_PERIOD_OVERLAP: 422,
+    ErrorCode.RATE_PARTY_MISMATCH: 422,
 }
 
 # 统一转换为字符串键，允许 error_response 直接以 code 字符串查询

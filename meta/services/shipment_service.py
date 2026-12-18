@@ -198,13 +198,21 @@ class ShipmentService:
 
         now = now_str()
         delivery_no = self.allocate_delivery_no(header, order)
+        from meta.services.transport_masterdata_service import (
+            TransportMasterdataService)
+        carrier_fields = TransportMasterdataService(
+            self.ds).resolve_carrier_fields(
+                carrier_id=header.get('carrier_id'),
+                carrier_name=header.get('carrier_name'))
         row = {
             'delivery_no': delivery_no,
             'order_id': order['id'],
             'ship_from_location_id': header['ship_from_location_id'],
             'ship_to_party_id': header.get('ship_to_party_id'),
             'ship_to_address_text': header['ship_to_address_text'],
-            'carrier_name': header.get('carrier_name'),
+            'carrier_name': (carrier_fields.get('carrier_name')
+                             if carrier_fields.get('carrier_id') is not None
+                             else header.get('carrier_name')),
             'tracking_no': header.get('tracking_no'),
             'waybill_no': header.get('waybill_no'),
             'planned_ship_date': header.get('planned_ship_date'),
@@ -217,6 +225,8 @@ class ShipmentService:
             'created_at': now,
             'updated_at': now,
         }
+        if carrier_fields.get('carrier_id') is not None:
+            row['carrier_id'] = carrier_fields['carrier_id']
         # 方案 A：退货交货可显式指定单据类型；未给则按来源订单类型类别解释
         if not _blank(header.get('document_type_id')):
             row['document_type_id'] = header['document_type_id']

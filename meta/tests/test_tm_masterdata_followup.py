@@ -14,6 +14,7 @@
   MD-T9 主数据读取服务与规则口径统一
   MD-T10 治理门禁 lint/health/旧 spec 校准
 """
+import json
 import sqlite3
 from pathlib import Path
 
@@ -188,3 +189,1038 @@ def test_settlement_freight_order_unchanged():
     assert {'freight_no', 'delivery_id'}.issubset(field_ids)
     assert 'freight_order_line' in {
         p.stem for p in _SCHEMA_DIR.glob('freight_order_line*.yaml')}
+
+
+# ════════════════════════════════════════
+# MD-T3 承运商身份收敛
+# ════════════════════════════════════════
+def _schema_field(schema, field_id):
+    for item in schema.get('fields') or []:
+        if item.get('id') == field_id:
+            return item
+    return None
+
+
+def _assert_relation_field_metadata(schema, field_id, target):
+    field = _schema_field(schema, field_id)
+    assert field is not None, '%s missing field %s' % (schema.get('id'), field_id)
+    semantics = field.get('semantics') or {}
+    assert (semantics.get('display') or {}).get('target_type') == target, field_id
+    value_help = field.get('value_help') or {}
+    assert (value_help.get('source') or {}).get('target_bo') == target, field_id
+    assert (field.get('ui') or {}).get('relation') == target, field_id
+    relations = {item.get('source_field'): item
+                 for item in (schema.get('relations') or [])}
+    assert field_id in relations, '%s missing relation for %s' % (
+        schema.get('id'), field_id)
+    assert relations[field_id].get('target') == target
+
+
+def _ui_mentions_field(config, field_id):
+    if isinstance(config, dict):
+        for key, value in config.items():
+            if key == 'fields' and isinstance(value, list) and field_id in value:
+                return True
+            if isinstance(value, (dict, list)) and _ui_mentions_field(value, field_id):
+                return True
+        return False
+    if isinstance(config, list):
+        for item in config:
+            if _ui_mentions_field(item, field_id):
+                return True
+    return False
+
+
+def _carrier_guard(schema):
+    for item in schema.get('guards') or []:
+        if item.get('name') == 'carrier_ref_consistent':
+            return item
+    return None
+
+
+def test_carrier_capability_schema_uses_carrier_id():
+    schema = _load_schema('carrier_capability')
+    assert schema['semantics']['business_key'] == [
+        'carrier_id', 'service_level', 'capability', 'effective_from']
+    _assert_relation_field_metadata(schema, 'carrier_id', 'carrier')
+    name_field = _schema_field(schema, 'carrier_name')
+    assert name_field.get('nullable') is True
+    assert (name_field.get('semantics') or {}).get('derived') is True
+    assert (name_field.get('semantics') or {}).get('readonly') is True
+    guard = _carrier_guard(schema)
+    assert guard is not None
+    assert guard['params']['carrier_field'] == 'carrier_id'
+    assert guard['params']['name_field'] == 'carrier_name'
+    assert guard['params']['require_on_create'] is True
+    indexes = {item['name']: item for item in schema.get('indexes') or []}
+    assert indexes['uq_carrier_capability_carrier']['fields'] == [
+        'carrier_id', 'service_level', 'capability', 'effective_from']
+    assert indexes['uq_carrier_capability_carrier']['unique'] is True
+    assert 'idx_carrier_capability_name' in indexes
+    assert _ui_mentions_field(schema.get('ui_view_config'), 'carrier_id')
+
+
+def test_carrier_fields_metadata_complete():
+    cases = (
+        ('freight_order', 'carrier_id', 'carrier',
+         {'carrier_field': 'carrier_id', 'name_field': 'carrier_name',
+          'party_field': 'carrier_party_id'}),
+        ('transport_handover', 'actual_carrier_id', 'carrier',
+         {'carrier_field': 'actual_carrier_id',
+          'party_field': 'actual_carrier_party_id'}),
+        ('shipment', 'carrier_id', 'carrier',
+         {'carrier_field': 'carrier_id', 'name_field': 'carrier_name'}),
+        ('delivery', 'carrier_id', 'carrier',
+         {'carrier_field': 'carrier_id', 'name_field': 'carrier_name'}),
+        ('transfer_shipment', 'carrier_id', 'carrier',
+         {'carrier_field': 'carrier_id', 'name_field': 'carrier_name'}),
+    )
+    for bo_id, field_id, target, params in cases:
+        schema = _load_schema(bo_id)
+        _assert_relation_field_metadata(schema, field_id, target)
+        guard = _carrier_guard(schema)
+        assert guard is not None, bo_id
+        for key, value in params.items():
+            assert guard['params'].get(key) == value, (bo_id, key)
+        assert _ui_mentions_field(schema.get('ui_view_config'), field_id), bo_id
+
+
+def test_carrier_ref_consistent_guard():
+    from meta.core.guard_registry import GuardContext, carrier_ref_consistent
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['carriers'])
+        ds = MemDataSource(conn)
+        active_id = ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 11, 'code': 'SF',
+            'name': '顺丰', 'status': 'active'})
+        inactive_id = ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 12, 'code': 'OLD',
+            'name': '停运承运商', 'status': 'inactive'})
+
+        def run(data, decl, ds_arg):
+            ctx = GuardContext(
+                object_id='freight_order', action='crud_create',
+                params=data, old_data={}, data_source=ds_arg)
+            return carrier_ref_consistent(
+                ctx.with_declaration({'params': decl}))
+
+        decl = {'carrier_field': 'carrier_id', 'name_field': 'carrier_name',
+                'party_field': 'carrier_party_id'}
+        assert run({'carrier_id': active_id, 'carrier_name': '顺丰',
+                    'carrier_party_id': 11}, decl, ds).ok
+        # 空值放行
+        assert run({}, decl, ds).ok
+        # 名称不一致
+        bad_name = run({'carrier_id': active_id, 'carrier_name': '别家'},
+                       decl, ds)
+        assert not bad_name.ok and bad_name.field_name == 'carrier_name'
+        # party 不一致
+        bad_party = run({'carrier_id': active_id, 'carrier_party_id': 99},
+                        decl, ds)
+        assert not bad_party.ok and bad_party.field_name == 'carrier_party_id'
+        # 不存在
+        missing = run({'carrier_id': 999}, decl, ds)
+        assert not missing.ok and missing.field_name == 'carrier_id'
+        # require_on_create / require_active_on_create
+        strict = dict(decl, require_on_create=True,
+                      require_active_on_create=True)
+        assert not run({}, strict, ds).ok
+        assert not run({'carrier_id': inactive_id}, strict, ds).ok
+        # 缺表 fail-open
+        assert run({'carrier_id': 999}, decl, None).ok
+        # 缺 carrier_field 参数 fail
+        assert not run({'carrier_id': active_id}, {}, ds).ok
+    finally:
+        conn.close()
+
+
+def test_resolve_carrier_fields_helper():
+    from meta.services.transport_masterdata_service import (
+        TransportMasterdataService)
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['carriers'])
+        ds = MemDataSource(conn)
+        sf_id = ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 11, 'code': 'SF',
+            'name': '顺丰', 'status': 'active'})
+        ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 12, 'code': 'YTO',
+            'name': '圆通', 'status': 'active'})
+        # 同名多行（停用 + 启用）→ 名称匹配 fail-closed
+        ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 13, 'code': 'DUP1',
+            'name': '重复名', 'status': 'active'})
+        svc = TransportMasterdataService(ds)
+        by_id = svc.resolve_carrier_fields(carrier_id=sf_id)
+        assert by_id == {'carrier_id': sf_id, 'carrier_name': '顺丰',
+                         'carrier_party_id': 11}
+        by_party = svc.resolve_carrier_fields(party_id=12)
+        assert by_party['carrier_name'] == '圆通'
+        by_name = svc.resolve_carrier_fields(carrier_name=' 顺丰 ')
+        assert by_name['carrier_id'] == sf_id
+        # 优先级：carrier_id 优先于 party_id/name
+        priority = svc.resolve_carrier_fields(
+            carrier_id=sf_id, party_id=12, carrier_name='圆通')
+        assert priority['carrier_id'] == sf_id
+        # 未命中：null + 保留规范化名称
+        missing = svc.resolve_carrier_fields(carrier_name=' 不存在 ')
+        assert missing == {'carrier_id': None, 'carrier_name': '不存在',
+                           'carrier_party_id': None}
+        with pytest.raises(ValueError):
+            svc.resolve_carrier_fields(
+                carrier_name='不存在', require_active=True)
+        with pytest.raises(ValueError):
+            svc.resolve_carrier_fields(
+                carrier_id=ds.insert('carriers', {
+                    'tenant_id': 1, 'party_id': 14, 'code': 'OFF',
+                    'name': '停用', 'status': 'inactive'}),
+                require_active=True)
+    finally:
+        conn.close()
+
+
+def test_validate_rate_carrier_party_consistency():
+    from meta.services.transport_masterdata_service import (
+        TransportMasterdataService)
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['carriers'])
+        ds = MemDataSource(conn)
+        sf_id = ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 11, 'code': 'SF',
+            'name': '顺丰', 'status': 'active'})
+        svc = TransportMasterdataService(ds)
+        svc.validate_rate_carrier_party_consistency(None, 999)
+        svc.validate_rate_carrier_party_consistency(77, 999)  # 非承运商 party 放行
+        svc.validate_rate_carrier_party_consistency(11, sf_id)
+        with pytest.raises(ValueError):
+            svc.validate_rate_carrier_party_consistency(11, sf_id + 1)
+        with pytest.raises(ValueError):
+            svc.validate_rate_carrier_party_consistency(11, None)
+    finally:
+        conn.close()
+
+
+def test_v615_migration_backfill_and_rollback():
+    from meta.migrations import v615__tm_carrier_ref_convergence as migration
+
+    conn = _new_memory_conn()
+    try:
+        tables = ['carriers', 'carrier_capability', 'freight_orders',
+                  'transport_handovers', 'deliveries']
+        create_tables(conn, tables)
+        for index_name in ('uq_carrier_capability_carrier',
+                           'idx_carrier_capability_name',
+                           'idx_freight_order_carrier',
+                           'idx_delivery_carrier'):
+            conn.execute('DROP INDEX IF EXISTS %s' % index_name)
+        ds = MemDataSource(conn)
+        sf_id = ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 11, 'code': 'SF',
+            'name': '顺丰', 'status': 'active'})
+        # 同名多行不唯一 → 不回填
+        ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 13, 'code': 'DUP1',
+            'name': '重复名', 'status': 'active'})
+        ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 14, 'code': 'DUP2',
+            'name': '重复名', 'status': 'active'})
+        ds.insert('carrier_capability', {
+            'tenant_id': 1, 'carrier_name': '顺丰', 'service_level': 'standard',
+            'capability': 'intercept', 'effective_from': '2026-01-01',
+            'effective_to': None, 'status': 'active'})
+        ds.insert('carrier_capability', {
+            'tenant_id': 1, 'carrier_name': '重复名', 'service_level': 'standard',
+            'capability': 'intercept', 'effective_from': '2026-01-01',
+            'status': 'active'})
+        ds.insert('freight_orders', {
+            'tenant_id': 1, 'freight_no': 'FRT001', 'carrier_name': '顺丰',
+            'carrier_party_id': 11, 'status': 'draft'})
+        ds.insert('transport_handovers', {
+            'tenant_id': 1, 'doc_ref_type': 'delivery', 'doc_ref_id': 1,
+            'handover_type': 'load', 'seq': 1,
+            'actual_start_at': '2026-12-18 10:00:00',
+            'created_at': '2026-12-18 10:00:00',
+            'actual_carrier_party_id': 11})
+        ds.insert('deliveries', {
+            'tenant_id': 1, 'delivery_no': 'DN001', 'carrier_name': '顺丰',
+            'doc_type': 'sales_delivery', 'direction': 'outbound',
+            'status': 'released'})
+
+        assert migration.migrate_conn(conn) is True
+        cols = {row[1] for row in conn.execute(
+            'PRAGMA table_info(carrier_capability)')}
+        assert 'carrier_id' in cols
+        cap = dict(zip(
+            [d[0] for d in conn.execute(
+                'SELECT carrier_id, carrier_name FROM carrier_capability '
+                "WHERE carrier_name = '顺丰'").description],
+            conn.execute(
+                'SELECT carrier_id, carrier_name FROM carrier_capability '
+                "WHERE carrier_name = '顺丰'").fetchone()))
+        assert cap['carrier_id'] == sf_id
+        assert cap['carrier_name'] == '顺丰'
+        dup = conn.execute(
+            'SELECT carrier_id FROM carrier_capability '
+            "WHERE carrier_name = '重复名'").fetchone()[0]
+        assert dup is None
+        assert conn.execute(
+            'SELECT carrier_id FROM freight_orders WHERE freight_no = ?',
+            ('FRT001',)).fetchone()[0] == sf_id
+        assert conn.execute(
+            'SELECT actual_carrier_id FROM transport_handovers'
+        ).fetchone()[0] == sf_id
+        assert conn.execute(
+            'SELECT carrier_id FROM deliveries WHERE delivery_no = ?',
+            ('DN001',)).fetchone()[0] == sf_id
+        assert migration.verify_conn(conn) is True
+        assert migration.rollback(conn) is True
+    finally:
+        conn.close()
+
+
+def test_delivery_change_capability_uses_carrier_id_and_closed_window():
+    from meta.services.delivery_change_service import DeliveryChangeService
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['carriers', 'carrier_capability'])
+        ds = MemDataSource(conn)
+        sf_id = ds.insert('carriers', {
+            'tenant_id': 1, 'party_id': 11, 'code': 'SF',
+            'name': '顺丰', 'status': 'active'})
+        ds.insert('carrier_capability', {
+            'tenant_id': 1, 'carrier_id': sf_id, 'carrier_name': '顺丰',
+            'service_level': 'standard', 'capability': 'intercept',
+            'effective_from': '2026-01-01', 'effective_to': '2099-12-31',
+            'status': 'active'})
+        svc = DeliveryChangeService(ds)
+        result = svc._require_carrier_capability(
+            {'carrier_id': sf_id, 'carrier_name': '顺丰',
+             'service_level': 'standard'}, 'intercept', 'S2')
+        assert result['carrier_id'] == sf_id
+        assert result['capability'] == 'intercept'
+    finally:
+        conn.close()
+
+
+# ════════════════════════════════════════
+# MD-T4 区域/线路端点主数据闭环
+# ════════════════════════════════════════
+class _QueryStub:
+    """按 SQL 前缀映射返回预置行的最小只读数据源。"""
+
+    def __init__(self, handler):
+        self._handler = handler
+
+    def query(self, sql, params=()):
+        return self._handler(' '.join(sql.split()), list(params or ()))
+
+
+def _decl_ctx(data, ds=None, row_id=None, action='crud_create'):
+    from meta.core.guard_registry import GuardContext
+    return GuardContext(
+        object_id='x', action=action, params=data, old_data={},
+        data_source=ds, row_id=row_id)
+
+
+def test_transport_zone_schemas_declared():
+    from meta.core.guard_registry import _ENDPOINT_LEVELS
+
+    zone = _load_schema('transport_zone')
+    assert zone['id'] == 'transport_zone'
+    assert zone['table_name'] == 'transport_zones'
+    assert zone['semantics']['category'] == 'core_entity'
+    assert zone['semantics']['business_key'] == ['code']
+    assert zone['display_name_field'] == 'code'
+    assert zone['audit']['enabled'] is True
+    for stage in ('create', 'update', 'delete'):
+        assert stage in zone['audit'], stage
+    policy = zone['deletion_policy']
+    assert policy['id'] == 'cascade' and policy['mode'] == 'cascade'
+    assert policy['cascade_delete'] == ['transport_zone_members']
+    category = zone['category_config']
+    assert category == {
+        'create_permission': 'transport_zone:create',
+        'update_permission': 'transport_zone:update',
+        'delete_permission': 'transport_zone:delete',
+        'owner_auto_permission': False,
+    }
+    field_ids = {item['id'] for item in zone['fields']}
+    assert {'id', 'code', 'name', 'zone_type', 'status', 'description',
+            'created_at', 'updated_at'} == field_ids
+    zone_type = _schema_field(zone, 'zone_type')
+    assert {item['value'] for item in zone_type['enum_values']} == {
+        'postal_cluster', 'region_cluster', 'location_cluster', 'custom'}
+    for item in zone_type['enum_values']:
+        assert {'value', 'label', 'color', 'category'} <= set(item)
+    indexes = {item['name']: item for item in zone['indexes']}
+    assert indexes['uq_transport_zone_code']['unique'] is True
+    assert indexes['idx_transport_zone_status']['fields'] == ['status']
+    for key in ('list', 'form', 'detail'):
+        assert key in zone['ui_view_config'], key
+
+    member = _load_schema('transport_zone_member')
+    assert member['table_name'] == 'transport_zone_members'
+    assert member['semantics']['business_key'] == [
+        'zone_id', 'member_level', 'member_code']
+    assert member['deletion_policy']['mode'] == 'restrict'
+    mcategory = member['category_config']
+    assert mcategory['create_permission'] == 'transport_zone_member:create'
+    assert mcategory['owner_auto_permission'] is False
+    mfields = {item['id'] for item in member['fields']}
+    assert {'id', 'zone_id', 'member_level', 'member_code', 'note',
+            'created_at', 'updated_at'} == mfields
+    _assert_relation_field_metadata(member, 'zone_id', 'transport_zone')
+    level_field = _schema_field(member, 'member_level')
+    levels = {item['value'] for item in level_field['enum_values']}
+    assert levels == set(_ENDPOINT_LEVELS) - {'zone'}
+    for item in level_field['enum_values']:
+        assert {'value', 'label', 'color', 'category'} <= set(item)
+    mguards = {item['name'] for item in member['guards']}
+    assert mguards == {'transport_zone_member_code_exists',
+                       'transport_zone_member_no_overlap'}
+    mindexes = {item['name']: item for item in member['indexes']}
+    assert mindexes['uq_transport_zone_member']['fields'] == [
+        'zone_id', 'member_level', 'member_code']
+    assert mindexes['idx_transport_zone_member_lookup']['fields'] == [
+        'member_level', 'member_code']
+    assert mindexes['idx_transport_zone_member_zone']['fields'] == ['zone_id']
+    assert member['ui_view_config'].get('skip_auto_menu') is True
+    for key in ('list', 'form', 'detail'):
+        assert key in member['ui_view_config'], key
+
+    lane = _load_schema('transport_lane')
+    for field_id in ('from_level', 'to_level'):
+        field = _schema_field(lane, field_id)
+        values = {item['value'] for item in field['enum_values']}
+        assert values == set(_ENDPOINT_LEVELS)
+    lane_guards = {item['name'] for item in lane['guards']}
+    assert 'transport_lane_period_valid' in lane_guards
+    lane_indexes = {item['name'] for item in lane['indexes']}
+    assert 'idx_lane_validity' in lane_indexes
+
+
+def test_zone_member_guards():
+    from meta.core.guard_registry import (
+        GuardContext, transport_zone_member_code_exists,
+        transport_zone_member_no_overlap)
+
+    members = [
+        {'id': 1, 'zone_id': 1, 'member_level': 'city',
+         'member_code': '310000'},
+        {'id': 2, 'zone_id': 2, 'member_level': 'postal5',
+         'member_code': '20000'},
+    ]
+    zones = {1: {'id': 1, 'status': 'active'},
+             2: {'id': 2, 'status': 'inactive'},
+             3: {'id': 3, 'status': 'active'}}
+
+    def handler(sql, params):
+        if sql.startswith('SELECT id FROM regions WHERE code = ?'):
+            return [{'id': 9}] if params == ['310000'] else []
+        if sql.startswith('SELECT id FROM locations WHERE code = ?'):
+            return [{'id': 8}] if params == ['WH01'] else []
+        if sql.startswith('SELECT id, zone_id FROM transport_zone_members'):
+            level, code = params[0], params[1]
+            return [item for item in members
+                    if item['member_level'] == level
+                    and item['member_code'] == code]
+        if sql.startswith("SELECT id FROM transport_zones WHERE id = ?"):
+            zone = zones.get(params[0])
+            return [zone] if zone and zone.get('status') == 'active' else []
+        raise AssertionError(sql)
+
+    ds = _QueryStub(handler)
+
+    def ctx(data, row_id=None, source=ds):
+        return GuardContext(object_id='transport_zone_member',
+                            action='crud_create', params=data, old_data={},
+                            data_source=source, row_id=row_id)
+
+    assert transport_zone_member_code_exists(ctx({
+        'member_level': 'postal3', 'member_code': '200'})).ok
+    assert not transport_zone_member_code_exists(ctx({
+        'member_level': 'postal3', 'member_code': '20'})).ok
+    assert not transport_zone_member_code_exists(ctx({
+        'member_level': 'postal5', 'member_code': '2000A'})).ok
+    assert transport_zone_member_code_exists(ctx({
+        'member_level': 'city', 'member_code': '310000'})).ok
+    bad_region = transport_zone_member_code_exists(ctx({
+        'member_level': 'city', 'member_code': '999999'}))
+    assert not bad_region.ok and bad_region.field_name == 'member_code'
+    assert transport_zone_member_code_exists(ctx({
+        'member_level': 'location', 'member_code': 'WH01'})).ok
+    assert not transport_zone_member_code_exists(ctx({
+        'member_level': 'location', 'member_code': 'NOPE'})).ok
+    assert transport_zone_member_code_exists(ctx({
+        'member_level': 'city', 'member_code': '310000'}, source=None)).ok
+
+    # 已归属 active zone 1 的 city 310000：新区域 3 冲突
+    conflict = transport_zone_member_no_overlap(ctx({
+        'zone_id': 3, 'member_level': 'city', 'member_code': '310000'}))
+    assert not conflict.ok and conflict.field_name == 'member_code'
+    # 同一区域允许（唯一索引负责）
+    assert transport_zone_member_no_overlap(ctx({
+        'zone_id': 1, 'member_level': 'city', 'member_code': '310000'})).ok
+    # 其他区域为 inactive → 不参与重叠
+    assert transport_zone_member_no_overlap(ctx({
+        'zone_id': 3, 'member_level': 'postal5', 'member_code': '20000'})).ok
+    # 更新自身不误报
+    assert transport_zone_member_no_overlap(ctx({
+        'zone_id': 1, 'member_level': 'city', 'member_code': '310000'},
+        row_id=1)).ok
+    # 缺表 fail-open
+    assert transport_zone_member_no_overlap(ctx({
+        'zone_id': 3, 'member_level': 'city', 'member_code': '310000'},
+        source=None)).ok
+
+
+def test_lane_period_and_duplicate_guards():
+    from meta.core.guard_registry import (
+        transport_lane_no_duplicate, transport_lane_period_valid)
+
+    assert transport_lane_period_valid(_decl_ctx({
+        'valid_from': '2026-01-01', 'valid_to': '2026-12-31'})).ok
+    assert transport_lane_period_valid(_decl_ctx({
+        'valid_from': None, 'valid_to': '2026-12-31'})).ok
+    assert transport_lane_period_valid(_decl_ctx({
+        'valid_from': '2026-01-01', 'valid_to': '2026-01-01'})).ok
+    bad = transport_lane_period_valid(_decl_ctx({
+        'valid_from': '2026-12-31', 'valid_to': '2026-01-01'}))
+    assert not bad.ok and bad.field_name == 'valid_to'
+
+    rows = [{'id': 11, 'service_id': None,
+             'valid_from': '2026-01-01', 'valid_to': '2026-07-01'}]
+
+    def handler(sql, params):
+        if sql.startswith('SELECT id, service_id, valid_from, valid_to FROM transport_lanes'):
+            if params[0] != 'location' or params[1] != 'A' \
+                    or params[2] != 'city' or params[3] != '310000' \
+                    or params[4] != 5:
+                return []
+            other_id = params[5]
+            return [row for row in rows if row['id'] != other_id]
+        raise AssertionError(sql)
+
+    ds = _QueryStub(handler)
+    base = {'from_level': 'location', 'from_code': 'A',
+            'to_level': 'city', 'to_code': '310000',
+            'transport_mode_id': 5, 'service_id': None}
+    overlap = transport_lane_no_duplicate(_decl_ctx(
+        dict(base, valid_from='2026-06-01', valid_to='2026-12-31'), ds=ds))
+    assert not overlap.ok and overlap.field_name == 'to_code'
+    # 开放边界重叠
+    assert not transport_lane_no_duplicate(_decl_ctx(
+        dict(base, valid_from=None, valid_to=None), ds=ds)).ok
+    # 不重叠允许（半开/闭区间边界：另一条 valid_to=2026-07-01，本条从 07-02）
+    assert transport_lane_no_duplicate(_decl_ctx(
+        dict(base, valid_from='2026-07-02', valid_to='2026-08-01'),
+        ds=ds)).ok
+    # 不同 service 允许
+    assert transport_lane_no_duplicate(_decl_ctx(
+        dict(base, service_id=7, valid_from='2026-06-01',
+             valid_to='2026-12-31'), ds=ds)).ok
+    # 更新自身不误报
+    assert transport_lane_no_duplicate(_decl_ctx(
+        dict(base, valid_from='2026-06-01', valid_to='2026-12-31'),
+        ds=ds, row_id=11)).ok
+    # 缺表 fail-open
+    assert transport_lane_no_duplicate(_decl_ctx(
+        dict(base, valid_from='2026-06-01', valid_to='2026-12-31'))).ok
+
+
+def test_resolve_lane_priority():
+    from meta.services.transport_masterdata_service import (
+        TransportMasterdataService)
+
+    locations = {
+        1: {'id': 1, 'code': 'L1', 'address_id': 101,
+            'postal_code': '20012'},
+        2: {'id': 2, 'code': 'L2', 'address_id': 102,
+            'postal_code': '31000'},
+    }
+    addresses = {
+        101: {'id': 101, 'postal_code': '20012', 'city_id': 11,
+              'province_id': 12, 'country_id': 13},
+        102: {'id': 102, 'postal_code': '31000', 'city_id': 21,
+              'province_id': 22, 'country_id': 13},
+    }
+    regions = {
+        11: {'id': 11, 'code': 'CITY_A'},
+        12: {'id': 12, 'code': 'STATE_A'},
+        13: {'id': 13, 'code': 'CN'},
+        21: {'id': 21, 'code': 'CITY_B'},
+        22: {'id': 22, 'code': 'STATE_B'},
+    }
+    member_rows = [
+        {'zone_id': 9, 'member_level': 'location', 'member_code': 'L1'},
+        {'zone_id': 9, 'member_level': 'postal3', 'member_code': '200'},
+    ]
+    zones = {9: {'id': 9, 'code': 'Z1', 'status': 'active'}}
+    lanes = []
+
+    def handler(sql, params):
+        if sql.startswith('SELECT id, code, address_id FROM locations'):
+            row = locations.get(params[0])
+            return [row] if row else []
+        if sql.startswith('SELECT postal_code, city_id, province_id, country_id FROM addresses'):
+            row = addresses.get(params[0])
+            return [row] if row else []
+        if sql.startswith('SELECT code FROM regions WHERE id = ?'):
+            row = regions.get(params[0])
+            return [{'code': row['code']}] if row else []
+        if sql.startswith('SELECT zone_id FROM transport_zone_members'):
+            level, code = params[0], params[1]
+            return [item for item in member_rows
+                    if item['member_level'] == level
+                    and item['member_code'] == code]
+        if sql.startswith("SELECT code FROM transport_zones WHERE id = ? AND status = 'active'"):
+            row = zones.get(params[0])
+            return ([{'code': row['code']}] if row
+                    and row.get('status') == 'active' else [])
+        if sql.startswith('SELECT ') and 'FROM transport_lanes' in sql:
+            return list(lanes)
+        raise AssertionError(sql)
+
+    ds = _QueryStub(handler)
+    svc = TransportMasterdataService(ds)
+
+    def add_lane(lane_id, from_level, from_code, to_level, to_code,
+                 valid_from=None, valid_to=None, mode_id=5, service_id=None):
+        lanes.append({
+            'id': lane_id, 'code': 'LN%d' % lane_id,
+            'from_level': from_level, 'from_code': from_code,
+            'to_level': to_level, 'to_code': to_code,
+            'transport_mode_id': mode_id, 'service_id': service_id,
+            'distance_km': 100, 'distance_source': 'manual',
+            'valid_from': valid_from, 'valid_to': valid_to,
+            'status': 'active'})
+
+    # location 击败 postal5
+    add_lane(1, 'location', 'L1', 'location', 'L2')
+    add_lane(2, 'postal5', '20012', 'postal5', '31000')
+    picked = svc.resolve_lane(1, 2, on_date='2026-06-30')
+    assert picked['id'] == 1
+
+    # 过期线路不命中；回退到 postal5
+    lanes[0]['valid_to'] = '2025-12-31'
+    picked = svc.resolve_lane(1, 2, on_date='2026-06-30')
+    assert picked['id'] == 2
+
+    # 边界日闭区间命中（valid_to == on_date）
+    lanes[0]['valid_from'] = '2026-01-01'
+    lanes[0]['valid_to'] = '2026-06-30'
+    assert svc.resolve_lane(1, 2, on_date='2026-06-30')['id'] == 1
+    assert svc.resolve_lane(1, 2, on_date='2026-07-01')['id'] == 2
+
+    # zone 权重低于 postal5：新增 zone→location 仍不击败 postal5
+    add_lane(3, 'zone', 'Z1', 'location', 'L2')
+    lanes[0]['valid_to'] = '2025-12-31'
+    assert svc.resolve_lane(1, 2, on_date='2026-06-30')['id'] == 2
+
+    # tie-break：同权重取较小 lane.id
+    lanes.clear()
+    add_lane(11, 'postal5', '20012', 'postal5', '31000')
+    add_lane(10, 'postal5', '20012', 'postal5', '31000')
+    assert svc.resolve_lane(1, 2, on_date='2026-06-30')['id'] == 10
+
+    # service 过滤 / mode 过滤
+    assert svc.resolve_lane(1, 2, on_date='2026-06-30', service_id=99) is None
+    assert svc.resolve_lane(1, 2, on_date='2026-06-30',
+                            transport_mode_id=9) is None
+    assert svc.resolve_lane(999, 2, on_date='2026-06-30') is None
+    # 表缺失返回 None
+    assert TransportMasterdataService(None).resolve_lane(1, 2) is None
+
+
+def test_date_window_boundaries():
+    from meta.core.date_windows import (
+        is_within, normalize_date, windows_overlap)
+
+    assert normalize_date(None) is None
+    assert normalize_date('') is None
+    assert normalize_date('2026-06-30 12:00:00') == '2026-06-30'
+    assert normalize_date(' 2026-06-30 ') == '2026-06-30'
+
+    # 闭区间 vs 半开
+    assert is_within('2026-06-30', '2026-01-01', '2026-06-30',
+                     end_inclusive=True)
+    assert not is_within('2026-06-30', '2026-01-01', '2026-06-30',
+                         end_inclusive=False)
+    assert is_within('2026-06-29', '2026-01-01', '2026-06-30',
+                     end_inclusive=False)
+    assert is_within('2026-06-30', None, None)
+    assert not is_within('2025-12-31', '2026-01-01', None)
+    assert not is_within(None, '2026-01-01', None)
+
+    # 重叠：闭区间边界相等算重叠；半开等边界不重叠
+    a = ('2026-01-01', '2026-07-01')
+    b = ('2026-07-01', '2026-12-31')
+    assert windows_overlap(*a, *b, end_inclusive=True)
+    assert not windows_overlap(*a, *b, end_inclusive=False)
+    assert windows_overlap(None, None, '2026-01-01', '2026-02-01',
+                           end_inclusive=False)
+    assert not windows_overlap('2026-01-01', '2026-03-01',
+                               '2026-03-01', '2026-04-01',
+                               end_inclusive=False)
+
+
+def test_v616_zones_and_lane_period_migration():
+    from meta.migrations import v616__transport_zones_and_lane_period as migration
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['transport_lanes'])
+        assert migration.migrate_conn(conn) is True
+        assert migration.migrate_conn(conn) is True  # 幂等
+        assert migration.verify_conn(conn) is True
+        assert migration.rollback(conn) is True
+        tables = {row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        assert 'transport_zones' not in tables
+        assert 'transport_zone_members' not in tables
+    finally:
+        conn.close()
+
+
+# ════════════════════════════════════════
+# MD-T5 运价主数据补齐与最小取价适配器
+# ════════════════════════════════════════
+def test_pricing_seed_transport_min_and_procedures():
+    seed = yaml.safe_load(
+        (_SCHEMA_DIR.parent / 'seeds' / 'pricing.yaml').read_text(
+            encoding='utf-8'))
+    records = seed['records']
+    min_types = [item for item in records['rate_type']
+                 if item.get('code') == 'RT_MIN_FREIGHT']
+    assert len(min_types) == 1
+    min_type = min_types[0]
+    assert min_type['rate_class'] == 'freight'
+    assert min_type['calc_type'] == 'fixed'
+    assert min_type['mandatory'] is False
+    assert min_type['statistical'] is False
+    assert min_type['lookup_sequence']['code'] == 'LK_TRANSPORT'
+    assert min_type.get('lower_limit') is None
+    assert min_type.get('upper_limit') is None
+    procedures = {item.get('code'): item
+                  for item in records['calc_procedure']}
+    transport = procedures['PRICE_TRANSPORT']
+    assert transport['procedure_type'] == 'pricing'
+    assert transport['result_semantic'] == 'price'
+    steps = transport['steps']
+    assert [item['seq'] for item in steps] == [10, 20, 30, 40, 50, 90]
+    expected_codes = ['RT_FREIGHT', 'RT_FUEL', 'RT_WAITING',
+                      'RT_LIFTING', 'RT_ACCESSORIAL']
+    for step, code in zip(steps[:5], expected_codes):
+        assert step['element_type'] == 'formula'
+        assert step['rate_type']['code'] == code
+        assert step['params'] == {'expr': 'lookup_amount'}
+    assert steps[-1]['element_type'] == 'round'
+    assert steps[-1]['params'] == {'mode': 'round', 'digits': 2}
+    min_proc = procedures['PRICE_MIN_FREIGHT']
+    assert [item['seq'] for item in min_proc['steps']] == [10, 20]
+    assert min_proc['steps'][0]['rate_type']['code'] == 'RT_MIN_FREIGHT'
+    assert min_proc['steps'][0]['params'] == {'expr': 'lookup_amount'}
+
+
+def _seed_pricing_base(conn):
+    """创建运价相关表并播种 LK_TRANSPORT 与 5 个运费类（不含 min 与过程）。"""
+    create_tables(conn, [
+        'key_schemas', 'lookup_sequences', 'rate_types',
+        'calc_procedures', 'calc_procedure_steps', 'rate_records'])
+    ds = MemDataSource(conn)
+    ks_id = ds.insert('key_schemas', {
+        'code': 'KS_TRANSPORT', 'name': '运输因子',
+        'key_fields': json.dumps(['carrier_id', 'lane_id'])})
+    lk_id = ds.insert('lookup_sequences', {
+        'code': 'LK_TRANSPORT', 'name': '运输查找',
+        'steps': json.dumps([{'seq': 1, 'key_schema_id': ks_id}])})
+    rate_type_ids = {}
+    for code in ('RT_FREIGHT', 'RT_FUEL', 'RT_WAITING',
+                 'RT_LIFTING', 'RT_ACCESSORIAL'):
+        rate_type_ids[code] = ds.insert('rate_types', {
+            'tenant_id': 1, 'code': code, 'name': code,
+            'rate_class': 'freight', 'calc_type': 'fixed',
+            'rate_source': 'rate_record', 'sign': '+', 'rounding': 'round',
+            'lookup_sequence_id': lk_id})
+    return ds, ks_id, lk_id, rate_type_ids
+
+
+def test_v617_idempotent_verify_rollback():
+    from meta.migrations import v617__tm_pricing_masterdata_seeds as migration
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['pricing_determinations'])
+        ds, ks_id, lk_id, rate_type_ids = _seed_pricing_base(conn)
+        assert migration.migrate_conn(conn) is True
+        assert migration.migrate_conn(conn) is True  # 幂等
+        assert migration.verify_conn(conn) is True
+        min_id = ds.query(
+            "SELECT id FROM rate_types WHERE code = 'RT_MIN_FREIGHT'")[0]['id']
+        assert min_id not in rate_type_ids.values()
+        # 引用保护：有 rate_record 引用时保留 RT_MIN_FREIGHT，但过程可删
+        ds.insert('rate_records', {
+            'code': 'RR_MIN', 'rate_table_id': 1, 'key_schema_id': ks_id,
+            'keys': json.dumps({'carrier_id': 1, 'lane_id': 2}),
+            'rate_type_id': min_id, 'rate': 200,
+            'valid_from': '2026-01-01', 'valid_to': '2027-01-01',
+            'status': 'active'})
+        assert migration.rollback(conn) is True
+        assert ds.query(
+            "SELECT id FROM rate_types WHERE code = 'RT_MIN_FREIGHT'")
+        assert not ds.query(
+            "SELECT id FROM calc_procedures WHERE code = 'PRICE_TRANSPORT'")
+        assert not ds.query(
+            "SELECT id FROM calc_procedure_steps")
+    finally:
+        conn.close()
+
+    # 无引用时全部清理
+    conn = _new_memory_conn()
+    try:
+        _ds, _ks, _lk, _rates = _seed_pricing_base(conn)
+        assert migration.migrate_conn(conn) is True
+        assert migration.rollback(conn) is True
+        assert not _ds.query(
+            "SELECT id FROM rate_types WHERE code = 'RT_MIN_FREIGHT'")
+    finally:
+        conn.close()
+
+
+def test_rate_record_period_overlap_validation():
+    from meta.core.date_windows import is_within
+    from meta.services.transport_pricing_service import (
+        TransportPricingError, assert_rate_record_period_valid,
+        get_rate_table_effective_range)
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['rate_records'])
+        ds = MemDataSource(conn)
+        base = {
+            'code': 'RR1', 'rate_table_id': 1, 'key_schema_id': 1,
+            'keys': json.dumps({'carrier_id': 7, 'lane_id': 9}),
+            'rate_type_id': 2, 'rate': 100, 'status': 'active',
+            'valid_from': '2026-01-01', 'valid_to': '2026-07-01'}
+        ds.insert('rate_records', base)
+        # 重叠（半开）
+        with pytest.raises(TransportPricingError) as exc_info:
+            assert_rate_record_period_valid(ds, {
+                'rate_table_id': 1, 'rate_type_id': 2,
+                'key_schema_id': 1,
+                'keys': {'lane_id': 9, 'carrier_id': 7},
+                'valid_from': '2026-06-01', 'valid_to': '2026-12-31'})
+        assert exc_info.value.code == 'RATE_RECORD_PERIOD_OVERLAP'
+        # keys 字符串等价
+        with pytest.raises(TransportPricingError):
+            assert_rate_record_period_valid(ds, {
+                'rate_table_id': 1, 'rate_type_id': 2,
+                'key_schema_id': 1,
+                'keys': '{"lane_id": 9, "carrier_id": 7}',
+                'valid_from': '2026-01-01', 'valid_to': '2026-12-31'})
+        # 相邻（半开）允许
+        assert_rate_record_period_valid(ds, {
+            'rate_table_id': 1, 'rate_type_id': 2, 'key_schema_id': 1,
+            'keys': {'carrier_id': 7, 'lane_id': 9},
+            'valid_from': '2026-07-01', 'valid_to': '2026-12-31'})
+        # 边界日 == valid_to 半开不命中
+        assert not is_within('2026-07-01', '2026-01-01', '2026-07-01',
+                             end_inclusive=False)
+        assert_rate_record_period_valid(ds, {
+            'rate_table_id': 1, 'rate_type_id': 2, 'key_schema_id': 1,
+            'keys': {'carrier_id': 7, 'lane_id': 9},
+            'valid_from': '2026-07-01', 'valid_to': '2026-07-02'})
+        # 不同 keys / 费率类型 / 价目表允许
+        assert_rate_record_period_valid(ds, {
+            'rate_table_id': 1, 'rate_type_id': 2, 'key_schema_id': 1,
+            'keys': {'carrier_id': 8, 'lane_id': 9},
+            'valid_from': '2026-01-01', 'valid_to': '2026-12-31'})
+        assert_rate_record_period_valid(ds, {
+            'rate_table_id': 1, 'rate_type_id': 3, 'key_schema_id': 1,
+            'keys': {'carrier_id': 7, 'lane_id': 9},
+            'valid_from': '2026-01-01', 'valid_to': '2026-12-31'})
+        assert_rate_record_period_valid(ds, {
+            'rate_table_id': 2, 'rate_type_id': 2, 'key_schema_id': 1,
+            'keys': {'carrier_id': 7, 'lane_id': 9},
+            'valid_from': '2026-01-01', 'valid_to': '2026-12-31'})
+        # 更新自身排除
+        assert_rate_record_period_valid(ds, {
+            'rate_table_id': 1, 'rate_type_id': 2, 'key_schema_id': 1,
+            'keys': {'carrier_id': 7, 'lane_id': 9},
+            'valid_from': '2026-02-01', 'valid_to': '2026-06-01'},
+            exclude_id=1)
+        # null 边界开放区间
+        ds.insert('rate_records', dict(
+            base, code='RR2', keys=json.dumps({'carrier_id': 7, 'lane_id': 10}),
+            valid_from=None, valid_to=None))
+        with pytest.raises(TransportPricingError):
+            assert_rate_record_period_valid(ds, {
+                'rate_table_id': 1, 'rate_type_id': 2, 'key_schema_id': 1,
+                'keys': {'carrier_id': 7, 'lane_id': 10},
+                'valid_from': '2030-01-01', 'valid_to': '2030-02-01'})
+        # 有效期聚合
+        assert get_rate_table_effective_range(ds, 1) == (None, None)
+        ds.insert('rate_records', dict(
+            base, code='RR3', keys=json.dumps({'carrier_id': 9, 'lane_id': 9}),
+            valid_from='2026-03-01', valid_to='2026-09-01'))
+        assert get_rate_table_effective_range(ds, 1) == (None, None)
+        assert get_rate_table_effective_range(ds, 99) == (None, None)
+    finally:
+        conn.close()
+
+    conn = _new_memory_conn()
+    try:
+        create_tables(conn, ['rate_records'])
+        ds = MemDataSource(conn)
+        ds.insert('rate_records', {
+            'code': 'RR1', 'rate_table_id': 3, 'key_schema_id': 1,
+            'keys': json.dumps({'carrier_id': 7, 'lane_id': 9}),
+            'rate_type_id': 2, 'rate': 100, 'status': 'active',
+            'valid_from': '2026-03-01', 'valid_to': '2026-09-01'})
+        assert get_rate_table_effective_range(ds, 3) == (
+            '2026-03-01', '2026-09-01')
+    finally:
+        conn.close()
+
+
+def _seed_transport_pricing(conn, *, freight=100, fuel=15, min_charge=200):
+    from meta.migrations import v617__tm_pricing_masterdata_seeds as migration
+
+    tables = ['carriers', 'transport_lanes', 'rate_tables', 'key_schemas',
+              'lookup_sequences', 'rate_types', 'rate_records',
+              'calc_procedures', 'calc_procedure_steps',
+              'cumulative_usages', 'usage_groups']
+    create_tables(conn, tables)
+    ds, ks_id, lk_id, rate_type_ids = _seed_pricing_base(conn)
+    sf_id = ds.insert('carriers', {
+        'tenant_id': 1, 'party_id': 11, 'code': 'SF',
+        'name': '顺丰', 'status': 'active'})
+    other_id = ds.insert('carriers', {
+        'tenant_id': 1, 'party_id': 22, 'code': 'YTO',
+        'name': '圆通', 'status': 'active'})
+    lane_id = ds.insert('transport_lanes', {
+        'tenant_id': 1, 'code': 'L1', 'from_level': 'location',
+        'from_code': 'A', 'to_level': 'location', 'to_code': 'B',
+        'transport_mode_id': 1, 'status': 'active',
+        'valid_from': '2026-01-01', 'valid_to': '2026-12-31'})
+    assert migration.migrate_conn(conn) is True
+    min_rt_id = ds.query(
+        "SELECT id FROM rate_types WHERE code = 'RT_MIN_FREIGHT'")[0]['id']
+    rate_type_ids['RT_MIN_FREIGHT'] = min_rt_id
+    table_id = ds.insert('rate_tables', {
+        'tenant_id': 1, 'code': 'RTAB_SF', 'name': '顺丰协议',
+        'type': 'agreement', 'currency': 'CNY', 'party_id': 11,
+        'status': 'approved'})
+    keys = json.dumps({'carrier_id': sf_id, 'lane_id': lane_id})
+    for code, amount in (('RT_FREIGHT', freight), ('RT_FUEL', fuel),
+                         ('RT_MIN_FREIGHT', min_charge)):
+        ds.insert('rate_records', {
+            'code': 'RR_%s' % code, 'rate_table_id': table_id,
+            'key_schema_id': ks_id, 'keys': keys,
+            'rate_type_id': rate_type_ids[code], 'rate': amount,
+            'valid_from': '2026-01-01', 'valid_to': '2027-01-01',
+            'status': 'active'})
+    return {
+        'ds': ds, 'sf_id': sf_id, 'other_id': other_id,
+        'lane_id': lane_id, 'table_id': table_id,
+    }
+
+
+def test_transport_pricing_service_quote():
+    from meta.services.transport_pricing_service import (
+        TransportPricingError, TransportPricingService)
+
+    conn = _new_memory_conn()
+    try:
+        ctx_data = _seed_transport_pricing(conn)
+        ds = ctx_data['ds']
+        svc = TransportPricingService(ds)
+        ctx = {
+            'carrier_id': ctx_data['sf_id'],
+            'lane_id': ctx_data['lane_id'],
+            'currency': 'CNY',
+            'service_date': '2026-06-01',
+            'base': 1.0,
+        }
+        result = svc.price(ctx)
+        assert result['rate_table_id'] == ctx_data['table_id']
+        assert result['carrier_id'] == ctx_data['sf_id']
+        assert result['base_amount'] == 115.0
+        assert result['min_charge_applied'] is True
+        assert result['total'] == 200.0
+        codes = {line['rate_type']: line for line in result['lines']}
+        assert codes['RT_FREIGHT']['amount'] == 100.0
+        assert codes['RT_FUEL']['amount'] == 15.0
+        adjustment = codes['RT_MIN_FREIGHT']
+        assert adjustment['amount'] == 85.0
+        assert adjustment['kind'] == 'min_charge_adjustment'
+        assert result['slot_keys'] == [{
+            'carrier_id': ctx_data['sf_id'],
+            'lane_id': ctx_data['lane_id']}]
+        # 可重复调用
+        again = svc.price(ctx)
+        assert again['total'] == result['total']
+        # base >= min：不调整
+        ds.update('rate_records', ds.query(
+            "SELECT id FROM rate_records WHERE code = 'RR_RT_MIN_FREIGHT'"
+        )[0]['id'], {'rate': 50})
+        no_min = svc.price(ctx)
+        assert no_min['min_charge_applied'] is False
+        assert no_min['total'] == 115.0
+        assert not [line for line in no_min['lines']
+                    if line.get('kind') == 'min_charge_adjustment']
+
+        # 缺 rate 表
+        with pytest.raises(TransportPricingError) as exc_info:
+            svc.price(dict(ctx, currency='USD'))
+        assert exc_info.value.code == 'TM_RATE_MISSING'
+        # 无命中（lane_id 无匹配 keys）
+        other_lane = ds.insert('transport_lanes', {
+            'tenant_id': 1, 'code': 'L2', 'from_level': 'location',
+            'from_code': 'A', 'to_level': 'location', 'to_code': 'C',
+            'transport_mode_id': 1, 'status': 'active'})
+        with pytest.raises(TransportPricingError) as exc_info:
+            svc.price(dict(ctx, lane_id=other_lane))
+        assert exc_info.value.code == 'TM_RATE_MISSING'
+        # 线路不在有效期
+        with pytest.raises(TransportPricingError):
+            svc.price(dict(ctx, service_date='2027-01-01'))
+        # 线路方式不一致
+        with pytest.raises(TransportPricingError):
+            svc.price(dict(ctx, transport_mode_id=99))
+        # party/carrier 不一致
+        with pytest.raises(TransportPricingError) as exc_info:
+            svc.price(dict(ctx, carrier_id=ctx_data['other_id']))
+        assert exc_info.value.code == 'RATE_PARTY_MISMATCH'
+        # carrier_party_id 入口
+        via_party = svc.price(dict(ctx, carrier_party_id=11))
+        assert via_party['carrier_id'] == ctx_data['sf_id']
+        # 非 active 承运商
+        ds.update('carriers', ctx_data['other_id'], {'status': 'inactive'})
+        with pytest.raises(TransportPricingError):
+            svc.price(dict(ctx, carrier_id=ctx_data['other_id']))
+    finally:
+        conn.close()
+
+
+def test_no_rate_guard_added():
+    from meta.core.error_codes import ErrorCode
+    from meta.core.guard_registry import GUARDS
+
+    assert ErrorCode.RATE_RECORD_PERIOD_OVERLAP.value == \
+        'RATE_RECORD_PERIOD_OVERLAP'
+    assert ErrorCode.RATE_PARTY_MISMATCH.value == 'RATE_PARTY_MISMATCH'
+    assert 'rate_record_no_overlap' not in GUARDS
+    catalog = yaml.safe_load(
+        (_SCHEMA_DIR.parent / 'messages' / 'message_catalog.yaml').read_text(
+            encoding='utf-8'))
+    codes = {item.get('error_code') for item in catalog.get('messages', [])}
+    assert 'RATE_RECORD_PERIOD_OVERLAP' in codes
+    assert 'RATE_PARTY_MISMATCH' in codes

@@ -952,6 +952,17 @@ class OmniOrderFlowService:
         cols = {
             (item.get('name') if isinstance(item, dict) else item[1])
             for item in self.ds.query('PRAGMA table_info("deliveries")')}
+        if not carrier_id and carrier_name:
+            try:
+                from meta.services.transport_masterdata_service import (
+                    TransportMasterdataService)
+                resolved = TransportMasterdataService(
+                    self.ds).resolve_carrier_fields(carrier_name=carrier_name)
+                if resolved.get('carrier_id') is not None:
+                    carrier_id = resolved['carrier_id']
+                    carrier_name = resolved.get('carrier_name') or carrier_name
+            except Exception:  # noqa: BLE001 - 旧库/精简夹具 fail-open
+                pass
         found = rows(
             self.ds,
             'SELECT id FROM deliveries WHERE order_id = ? AND delivery_no = ? '

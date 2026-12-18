@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 12:02:22.758825
+-- 生成时间: 2026-12-18 13:45:45.701365
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -1710,7 +1710,8 @@ CREATE TABLE IF NOT EXISTS carrier_capability (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    carrier_name VARCHAR(80) NOT NULL,
+    carrier_id INTEGER,
+    carrier_name VARCHAR(80),
     service_level VARCHAR(40) NOT NULL,
     capability VARCHAR(40) NOT NULL,
     effective_from DATETIME NOT NULL,
@@ -1719,7 +1720,8 @@ CREATE TABLE IF NOT EXISTS carrier_capability (
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
+    uid TEXT(40),
+    FOREIGN KEY (carrier_id) REFERENCES carriers(id)
 )
 
 -- 承运商外部编码: 承运商外部编码（SCAC / DOT / EDI / 其他）
@@ -3538,6 +3540,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     to_party_id INTEGER,
     to_location_id INTEGER,
     to_address_text VARCHAR(200),
+    carrier_id INTEGER,
     carrier_name VARCHAR(80),
     tracking_no VARCHAR(80),
     waybill_no VARCHAR(40),
@@ -3586,7 +3589,8 @@ CREATE TABLE IF NOT EXISTS deliveries (
     version INTEGER NOT NULL DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    UNIQUE (tenant_id, delivery_no)
+    UNIQUE (tenant_id, delivery_no),
+    FOREIGN KEY (carrier_id) REFERENCES carriers(id)
 )
 
 -- 交付台账: 只读统一交付台账：出站交货 / 入站收货 / 内部调拨三方向行级投影
@@ -5048,6 +5052,7 @@ CREATE TABLE IF NOT EXISTS freight_orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     freight_no VARCHAR(40) NOT NULL,
     org_id INTEGER,
+    carrier_id INTEGER,
     carrier_party_id INTEGER,
     carrier_name VARCHAR(120),
     delivery_id INTEGER,
@@ -5067,7 +5072,8 @@ CREATE TABLE IF NOT EXISTS freight_orders (
     uid TEXT(40),
     UNIQUE (tenant_id, freight_no),
     FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (delivery_id) REFERENCES deliveries(id)
+    FOREIGN KEY (delivery_id) REFERENCES deliveries(id),
+    FOREIGN KEY (carrier_id) REFERENCES carriers(id)
 )
 
 -- 运费结算行: 运费结算行（费率快照 + 发票匹配键）
@@ -11215,6 +11221,7 @@ CREATE VIEW IF NOT EXISTS shipments AS SELECT d.id,
        d.from_location_id AS ship_from_location_id,
        d.to_party_id AS ship_to_party_id,
        d.to_address_text AS ship_to_address_text,
+       d.carrier_id,
        d.carrier_name,
        d.tracking_no,
        d.waybill_no,
@@ -12845,6 +12852,7 @@ CREATE VIEW IF NOT EXISTS transfer_shipments AS SELECT id,
        delivery_no AS shipment_no,
        order_id AS transfer_order_id,
        COALESCE(shipped_at, planned_date) AS ship_date,
+       carrier_id,
        carrier_name,
        waybill_no,
        status,
@@ -12908,6 +12916,7 @@ CREATE TABLE IF NOT EXISTS transport_handovers (
     seq INTEGER NOT NULL,
     appointment_id INTEGER,
     actual_dock_resource_id INTEGER,
+    actual_carrier_id INTEGER,
     actual_carrier_party_id INTEGER,
     actual_vehicle_resource_id INTEGER,
     actual_trailer_resource_id INTEGER,
@@ -12924,7 +12933,8 @@ CREATE TABLE IF NOT EXISTS transport_handovers (
     note VARCHAR(255),
     created_at DATETIME NOT NULL,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
+    uid TEXT(40),
+    FOREIGN KEY (actual_carrier_id) REFERENCES carriers(id)
 )
 
 -- 运输线路: 运输线路（层级 + 编码端点，按运输方式区分）
@@ -12942,6 +12952,8 @@ CREATE TABLE IF NOT EXISTS transport_lanes (
     distance_source VARCHAR(200) CHECK (distance_source IN ('lookup', 'estimate', 'external', 'manual')),
     service_id INTEGER,
     status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    valid_from DATETIME,
+    valid_to DATETIME,
     description VARCHAR(255),
     created_at DATETIME,
     updated_at DATETIME,
@@ -12991,6 +13003,34 @@ CREATE TABLE IF NOT EXISTS transport_services (
     FOREIGN KEY (transport_mode_id) REFERENCES transport_modes(id),
     FOREIGN KEY (carrier_id) REFERENCES carriers(id),
     FOREIGN KEY (calendar_id) REFERENCES calendars(id)
+)
+
+-- 运输区域: 运输区域（邮编簇/区域簇/库位簇/自定义，lane 端点 zone 编码来源）
+CREATE TABLE IF NOT EXISTS transport_zones (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) UNIQUE NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    zone_type VARCHAR(20) NOT NULL DEFAULT 'custom' CHECK (zone_type IN ('postal_cluster', 'region_cluster', 'location_cluster', 'custom')),
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME
+)
+
+-- 运输区域成员: 运输区域成员（区域包含的端点层级 + 编码）
+CREATE TABLE IF NOT EXISTS transport_zone_members (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    zone_id INTEGER NOT NULL,
+    member_level VARCHAR(20) NOT NULL CHECK (member_level IN ('location', 'postal3', 'postal5', 'city', 'state', 'country')),
+    member_code VARCHAR(80) NOT NULL,
+    note VARCHAR(200),
+    created_at DATETIME,
+    updated_at DATETIME,
+    FOREIGN KEY (zone_id) REFERENCES transport_zones(id)
 )
 
 -- 类型字典: 类型字典（单据类型 / 行类型的统一载体，按 scope_bo + level 判别）
@@ -14597,7 +14637,9 @@ CREATE INDEX IF NOT EXISTS idx_carriers_tenant ON carriers(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_carriers_uid ON carriers(uid)
 
 -- Indexes for 承运商能力
-CREATE UNIQUE INDEX IF NOT EXISTS uq_carrier_capability ON carrier_capability(tenant_id, carrier_name, service_level, capability, effective_from)
+CREATE INDEX IF NOT EXISTS idx_carrier_capability_carrier_id ON carrier_capability(carrier_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_carrier_capability_carrier ON carrier_capability(tenant_id, carrier_id, service_level, capability, effective_from)
+CREATE INDEX IF NOT EXISTS idx_carrier_capability_name ON carrier_capability(carrier_name, service_level)
 CREATE INDEX IF NOT EXISTS idx_carrier_capability_window ON carrier_capability(status, effective_from, effective_to)
 CREATE INDEX IF NOT EXISTS idx_carrier_capability_tenant ON carrier_capability(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_carrier_capability_uid ON carrier_capability(uid)
@@ -15097,6 +15139,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_deliveries_external_ref ON deliveries(tenan
 CREATE INDEX IF NOT EXISTS idx_delivery_type_status ON deliveries(doc_type, status)
 CREATE INDEX IF NOT EXISTS idx_delivery_order ON deliveries(order_id)
 CREATE INDEX IF NOT EXISTS idx_delivery_planned_date ON deliveries(planned_date)
+CREATE INDEX IF NOT EXISTS idx_delivery_carrier ON deliveries(carrier_id)
 CREATE INDEX IF NOT EXISTS idx_deliveries_tenant ON deliveries(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_deliveries_uid ON deliveries(uid)
 
@@ -15505,6 +15548,7 @@ CREATE INDEX IF NOT EXISTS idx_freight_orders_org_id ON freight_orders(org_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_freight_order_no ON freight_orders(tenant_id, freight_no)
 CREATE INDEX IF NOT EXISTS idx_freight_order_org_status ON freight_orders(org_id, status)
 CREATE INDEX IF NOT EXISTS idx_freight_order_delivery ON freight_orders(delivery_id)
+CREATE INDEX IF NOT EXISTS idx_freight_order_carrier ON freight_orders(carrier_id)
 CREATE INDEX IF NOT EXISTS idx_freight_orders_tenant ON freight_orders(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_freight_orders_uid ON freight_orders(uid)
 
@@ -17859,6 +17903,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_lane_code ON transport_lanes(tena
 CREATE INDEX IF NOT EXISTS idx_lane_from ON transport_lanes(from_level, from_code)
 CREATE INDEX IF NOT EXISTS idx_lane_to ON transport_lanes(to_level, to_code)
 CREATE INDEX IF NOT EXISTS idx_lane_mode ON transport_lanes(transport_mode_id)
+CREATE INDEX IF NOT EXISTS idx_lane_validity ON transport_lanes(transport_mode_id, valid_from, valid_to)
 CREATE INDEX IF NOT EXISTS idx_transport_lanes_tenant ON transport_lanes(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_lanes_uid ON transport_lanes(uid)
 
@@ -17875,6 +17920,16 @@ CREATE INDEX IF NOT EXISTS idx_ts_mode ON transport_services(transport_mode_id)
 CREATE INDEX IF NOT EXISTS idx_ts_carrier ON transport_services(carrier_id)
 CREATE INDEX IF NOT EXISTS idx_transport_services_tenant ON transport_services(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_services_uid ON transport_services(uid)
+
+-- Indexes for 运输区域
+CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_zone_code ON transport_zones(code)
+CREATE INDEX IF NOT EXISTS idx_transport_zone_status ON transport_zones(status)
+
+-- Indexes for 运输区域成员
+CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_zone_member ON transport_zone_members(zone_id, member_level, member_code)
+CREATE INDEX IF NOT EXISTS idx_transport_zone_member_lookup ON transport_zone_members(member_level, member_code)
+CREATE INDEX IF NOT EXISTS idx_transport_zone_member_zone ON transport_zone_members(zone_id)
+CREATE INDEX IF NOT EXISTS idx_transport_zone_members_id ON transport_zone_members(id)
 
 -- Indexes for 类型字典
 CREATE INDEX IF NOT EXISTS idx_type_definitions_number_sequence_id ON type_definitions(number_sequence_id)

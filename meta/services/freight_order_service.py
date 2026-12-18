@@ -22,6 +22,7 @@ from meta.core.meta_repository import MetaRepository
 from meta.core.state_action import apply_state
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.coercion import as_float, now_str
+from meta.core.carrier_ref import resolve_carrier_fields
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +117,17 @@ class FreightOrderService:
         data.setdefault('freight_date', now_str())
         data.setdefault('status', STATUS_DRAFT)
         data.setdefault('total_amount', 0)
+        if any(key in data for key in (
+                'carrier_id', 'carrier_party_id', 'carrier_name')):
+            resolved = resolve_carrier_fields(
+                self.ds,
+                carrier_id=data.get('carrier_id'),
+                party_id=data.get('carrier_party_id'),
+                carrier_name=data.get('carrier_name'))
+            if resolved.get('carrier_id') is not None:
+                data.update(resolved)
+            elif resolved.get('carrier_name') is not None:
+                data['carrier_name'] = resolved['carrier_name']
         if not data.get('freight_no'):
             from meta.services.document_number_service import (
                 DocumentNumberService)
@@ -214,6 +226,21 @@ class FreightOrderService:
             'trip_count': int(trips) if trips else None,
             'freight_date': data.get('freight_date') or now_str(),
         }
+        carrier_inputs = {
+            'carrier_id': data.get('carrier_id') if data.get('carrier_id')
+            is not None else delivery.get('carrier_id'),
+            'party_id': data.get('carrier_party_id'),
+            'carrier_name': data.get('carrier_name') or delivery.get(
+                'carrier_name'),
+        }
+        if any(value not in (None, '') for value in carrier_inputs.values()):
+            resolved = resolve_carrier_fields(self.ds, **carrier_inputs)
+            if resolved.get('carrier_id') is not None:
+                header['carrier_id'] = resolved['carrier_id']
+                header['carrier_name'] = resolved['carrier_name']
+                header['carrier_party_id'] = resolved['carrier_party_id']
+            elif resolved.get('carrier_name') is not None:
+                header['carrier_name'] = resolved['carrier_name']
         header.update({key: value for key, value in data.items()
                        if key not in ('delivery_id', 'freight_date',
                                       'estimated_freight_amount',

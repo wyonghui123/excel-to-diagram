@@ -92,6 +92,12 @@ fields:
     nullable: true
     max_length: 500
 
+  - id: carrier_id
+    name: 承运商主数据
+    type: integer
+    db_column: carrier_id
+    nullable: true
+
   - id: carrier_name
     name: 承运商
     type: string

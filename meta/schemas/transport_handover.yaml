@@ -157,6 +157,46 @@ fields:
       fieldGroup: 现场
       fieldGroupPosition: 10
 
+  - id: actual_carrier_id
+    name: 实际承运商主数据
+    type: integer
+    db_column: actual_carrier_id
+    nullable: true
+    description: 实际承运商主数据引用（可空；外部临时承运商仅保留 party/名称）
+    semantics:
+      meaning: 实际承运商引用
+      display:
+        type: association
+        target_type: carrier
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 实际承运商
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: carrier
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: carrier
+      multiple: false
+      clearable: true
+      fieldGroup: 现场
+      fieldGroupPosition: 15
+
   - id: actual_carrier_party_id
     name: 实际承运商
     type: integer
@@ -416,6 +456,24 @@ indexes:
     fields: [actual_start_at]
     description: 按时间取交接
 
+relations:
+  - id: transport_handover_to_carrier
+    name: 实际承运商
+    type: reference
+    target: carrier
+    source_field: actual_carrier_id
+    target_field: id
+    cardinality: N:1
+    description: 实际承运商主数据引用（可空）
+
+guards:
+  - name: carrier_ref_consistent
+    actions: [crud_create, crud_update]
+    params:
+      carrier_field: actual_carrier_id
+      party_field: actual_carrier_party_id
+      require_on_create: false
+
 ui_view_config:
   list:
     columns:
@@ -439,7 +497,7 @@ ui_view_config:
           - fields: [appointment_id]
       - title: 现场
         columns:
-          - fields: [actual_dock_resource_id, actual_carrier_party_id]
+          - fields: [actual_dock_resource_id, actual_carrier_id, actual_carrier_party_id]
           - fields: [actual_vehicle_resource_id, actual_trailer_resource_id]
           - fields: [actual_driver_resource_id, plate_no, driver_name]
           - fields: [seal_no]
@@ -453,7 +511,8 @@ ui_view_config:
     tabs:
       - title: 概览
         fields: [doc_ref_type, doc_ref_id, handover_type, seq, appointment_id,
-                 actual_dock_resource_id, actual_carrier_party_id,
+                 actual_dock_resource_id, actual_carrier_id,
+                 actual_carrier_party_id,
                  actual_vehicle_resource_id, actual_trailer_resource_id,
                  actual_driver_resource_id, plate_no, driver_name, seal_no,
                  actual_start_at, actual_end_at, handover_by, discrepancy_code,

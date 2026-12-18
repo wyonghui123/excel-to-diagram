@@ -298,8 +298,9 @@ def test_transport_lane_declared():
     fields = {item['id'] for item in schema['fields']}
     assert {'id', 'code', 'from_level', 'from_code', 'to_level', 'to_code',
             'transport_mode_id', 'distance_km', 'distance_source',
-            'service_id', 'status', 'description',
+            'service_id', 'status', 'valid_from', 'valid_to', 'description',
             'created_at', 'updated_at'} == fields
+    assert schema['semantics']['business_key'][-2:] == ['valid_from', 'valid_to']
     assert _field(schema, 'from_code')['required'] is True
     assert _field(schema, 'service_id')['nullable'] is True
 
@@ -311,7 +312,8 @@ def test_transport_lane_declared():
     assert guards == {'transport_lane_endpoints_valid',
                       'transport_lane_endpoint_code_exists',
                       'transport_lane_service_mode_matches',
-                      'transport_lane_no_duplicate'}
+                      'transport_lane_no_duplicate',
+                      'transport_lane_period_valid'}
 
     indexes = {item['name']: item for item in schema['indexes']}
     assert indexes['idx_lane_from']['fields'] == ['from_level', 'from_code']
@@ -344,7 +346,10 @@ def test_stage_b_guards_registered():
                  'transport_lane_endpoints_valid',
                  'transport_lane_endpoint_code_exists',
                  'transport_lane_service_mode_matches',
-                 'transport_lane_no_duplicate'):
+                 'transport_lane_no_duplicate',
+                 'transport_lane_period_valid',
+                 'transport_zone_member_code_exists',
+                 'transport_zone_member_no_overlap'):
         assert name in GUARDS, name
 
 
@@ -453,7 +458,11 @@ def test_lane_endpoint_code_exists_guard():
             'WH01-D01': {'id': 1, 'status': 'active'},
             'WH01-D02': {'id': 2, 'status': 'inactive'},
         },
-        regions={'310000': {'id': 10}})
+        regions={'310000': {'id': 10}},
+        zones={
+            'Z1': {'id': 1, 'status': 'active'},
+            'Z2': {'id': 2, 'status': 'inactive'},
+        })
 
     assert guard(_ctx({
         'from_level': 'location', 'from_code': 'WH01-D01',
@@ -474,10 +483,29 @@ def test_lane_endpoint_code_exists_guard():
         'to_level': 'city', 'to_code': '310000'}, source=source))
     assert not no_region.ok and no_region.field_name == 'from_code'
 
-    # postal / zone 在 P1 不校验字典
+    # postal 格式校验 + zone 字典校验（MD-T4 升级）
     assert guard(_ctx({
-        'from_level': 'postal5', 'from_code': '200000',
+        'from_level': 'postal5', 'from_code': '20000',
         'to_level': 'zone', 'to_code': 'Z1'}, source=source)).ok
+    assert guard(_ctx({
+        'from_level': 'postal3', 'from_code': '200',
+        'to_level': 'city', 'to_code': '310000'}, source=source)).ok
+    bad_postal3 = guard(_ctx({
+        'from_level': 'postal3', 'from_code': '20',
+        'to_level': 'city', 'to_code': '310000'}, source=source))
+    assert not bad_postal3.ok and bad_postal3.field_name == 'from_code'
+    bad_postal5 = guard(_ctx({
+        'from_level': 'city', 'from_code': '310000',
+        'to_level': 'postal5', 'to_code': '2000A'}, source=source))
+    assert not bad_postal5.ok and bad_postal5.field_name == 'to_code'
+    missing_zone = guard(_ctx({
+        'from_level': 'postal5', 'from_code': '20000',
+        'to_level': 'zone', 'to_code': 'NOZONE'}, source=source))
+    assert not missing_zone.ok and missing_zone.field_name == 'to_code'
+    inactive_zone = guard(_ctx({
+        'from_level': 'postal5', 'from_code': '20000',
+        'to_level': 'zone', 'to_code': 'Z2'}, source=source))
+    assert not inactive_zone.ok and inactive_zone.field_name == 'to_code'
 
     # 缺表 fail-open
     assert guard(_ctx({
@@ -655,7 +683,8 @@ class _StubSource:
     def __init__(self, parties=None, carriers_by_party=None,
                  primary_codes=None, scac_codes=None,
                  locations=None, regions=None,
-                 services=None, carrier_modes=None, lanes=None):
+                 services=None, carrier_modes=None, lanes=None,
+                 zones=None):
         self.parties = parties or {}
         self.carriers_by_party = carriers_by_party or {}
         self.primary_codes = primary_codes or {}
@@ -665,6 +694,7 @@ class _StubSource:
         self.services = services or {}
         self.carrier_modes = carrier_modes or {}
         self.lanes = lanes or {}
+        self.zones = zones or {}
 
     def query(self, sql, params=()):
         text = ' '.join(sql.split()).lower()
@@ -699,6 +729,24 @@ class _StubSource:
             carrier_id, mode_id = params
             rows = self.carrier_modes.get((carrier_id, mode_id)) or []
             return [{'id': i} for i in rows]
+        if text.startswith("select id from transport_zones where code = ? and status = 'active'"):
+            zone = self.zones.get(params[0])
+            return [zone] if zone and zone.get('status') == 'active' else []
+        if text.startswith('select id, service_id, valid_from, valid_to from transport_lanes'):
+            key = tuple(params[:5])
+            row_id = params[5]
+            rows = []
+            for item in self.lanes.get(key, []):
+                if isinstance(item, dict):
+                    if item.get('id') == row_id:
+                        continue
+                    rows.append(item)
+                else:
+                    if item == row_id:
+                        continue
+                    rows.append({'id': item, 'service_id': None,
+                                 'valid_from': None, 'valid_to': None})
+            return rows
         if text.startswith('select id from transport_lanes'):
             key = tuple(params[:5])
             row_id = params[5]

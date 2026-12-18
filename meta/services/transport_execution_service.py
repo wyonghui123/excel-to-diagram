@@ -38,6 +38,28 @@ from meta.core.tenant_sql_guard import (
 from meta.services.transport_dims import dims_for_shipment
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import as_int, as_float
+from meta.core.carrier_ref import resolve_carrier_fields
+
+
+def _table_has_column(ds, table: str, column: str) -> bool:
+    try:
+        if hasattr(ds, 'table_columns'):
+            cols = ds.table_columns(table)
+            if cols is not None:
+                return column in set(cols)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        rows = ds.query('PRAGMA table_info(%s)' % table, ())
+    except Exception:  # noqa: BLE001
+        return False
+    for row in rows or []:
+        if isinstance(row, dict):
+            if row.get('name') == column:
+                return True
+        elif len(row) > 1 and row[1] == column:
+            return True
+    return False
 
 HANDOVER_TABLE = MetadataResolver.table_name('transport_handover', 'transport_handovers')
 TRACE_OBJECT_TYPE = 'transport_handover'
@@ -207,32 +229,73 @@ class TransportExecutionService:
             self._assert_discrepancy_code(discrepancy_code)
 
         now = MetaRepository.now()
+        resolved_carrier = resolve_carrier_fields(
+            self.ds,
+            carrier_id=data.get('actual_carrier_id'),
+            party_id=data.get('actual_carrier_party_id'),
+            carrier_name=(data.get('actual_carrier_name')
+                          or data.get('carrier_name')))
+        actual_carrier_id = data.get('actual_carrier_id')
+        actual_carrier_party_id = data.get('actual_carrier_party_id')
+        if resolved_carrier.get('carrier_id') is not None:
+            actual_carrier_id = resolved_carrier['carrier_id']
+            actual_carrier_party_id = resolved_carrier.get('carrier_party_id')
+        support_carrier_id = _table_has_column(
+            self.ds, HANDOVER_TABLE, 'actual_carrier_id')
         with self.ds.transaction():
-            cursor = tenant_scoped_execute(
-                self.ds,
-                'INSERT INTO %s (doc_ref_type, doc_ref_id, handover_type, seq, '
-                'appointment_id, actual_dock_resource_id, '
-                'actual_carrier_party_id, actual_vehicle_resource_id, '
-                'actual_trailer_resource_id, actual_driver_resource_id, '
-                'plate_no, driver_name, seal_no, actual_start_at, actual_end_at, '
-                'handover_by, signature_ref, attachment_ref, discrepancy_code, '
-                'note, created_at) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
-                '?, ?, ?)' % HANDOVER_TABLE,
-                [doc_ref_type, _to_int(doc_ref_id), handover_type, seq_int,
-                 _to_int(data.get('appointment_id')) or None,
-                 _to_int(data.get('actual_dock_resource_id')) or None,
-                 _to_int(data.get('actual_carrier_party_id')) or None,
-                 _to_int(data.get('actual_vehicle_resource_id')) or None,
-                 _to_int(data.get('actual_trailer_resource_id')) or None,
-                 _to_int(data.get('actual_driver_resource_id')) or None,
-                 data.get('plate_no'), data.get('driver_name'),
-                 data.get('seal_no'),
-                 data.get('actual_start_at') or now,
-                 data.get('actual_end_at'),
-                 data.get('handover_by') or actor,
-                 data.get('signature_ref'), data.get('attachment_ref'),
-                 discrepancy_code, data.get('note'), now])
+            if support_carrier_id:
+                cursor = tenant_scoped_execute(
+                    self.ds,
+                    'INSERT INTO %s (doc_ref_type, doc_ref_id, handover_type, '
+                    'seq, appointment_id, actual_dock_resource_id, '
+                    'actual_carrier_id, actual_carrier_party_id, '
+                    'actual_vehicle_resource_id, actual_trailer_resource_id, '
+                    'actual_driver_resource_id, plate_no, driver_name, seal_no, '
+                    'actual_start_at, actual_end_at, handover_by, signature_ref, '
+                    'attachment_ref, discrepancy_code, note, created_at) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
+                    '?, ?, ?, ?, ?)' % HANDOVER_TABLE,
+                    [doc_ref_type, _to_int(doc_ref_id), handover_type, seq_int,
+                     _to_int(data.get('appointment_id')) or None,
+                     _to_int(data.get('actual_dock_resource_id')) or None,
+                     _to_int(actual_carrier_id) or None,
+                     _to_int(actual_carrier_party_id) or None,
+                     _to_int(data.get('actual_vehicle_resource_id')) or None,
+                     _to_int(data.get('actual_trailer_resource_id')) or None,
+                     _to_int(data.get('actual_driver_resource_id')) or None,
+                     data.get('plate_no'), data.get('driver_name'),
+                     data.get('seal_no'),
+                     data.get('actual_start_at') or now,
+                     data.get('actual_end_at'),
+                     data.get('handover_by') or actor,
+                     data.get('signature_ref'), data.get('attachment_ref'),
+                     discrepancy_code, data.get('note'), now])
+            else:
+                cursor = tenant_scoped_execute(
+                    self.ds,
+                    'INSERT INTO %s (doc_ref_type, doc_ref_id, handover_type, '
+                    'seq, appointment_id, actual_dock_resource_id, '
+                    'actual_carrier_party_id, actual_vehicle_resource_id, '
+                    'actual_trailer_resource_id, actual_driver_resource_id, '
+                    'plate_no, driver_name, seal_no, actual_start_at, '
+                    'actual_end_at, handover_by, signature_ref, attachment_ref, '
+                    'discrepancy_code, note, created_at) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
+                    '?, ?, ?, ?)' % HANDOVER_TABLE,
+                    [doc_ref_type, _to_int(doc_ref_id), handover_type, seq_int,
+                     _to_int(data.get('appointment_id')) or None,
+                     _to_int(data.get('actual_dock_resource_id')) or None,
+                     _to_int(actual_carrier_party_id) or None,
+                     _to_int(data.get('actual_vehicle_resource_id')) or None,
+                     _to_int(data.get('actual_trailer_resource_id')) or None,
+                     _to_int(data.get('actual_driver_resource_id')) or None,
+                     data.get('plate_no'), data.get('driver_name'),
+                     data.get('seal_no'),
+                     data.get('actual_start_at') or now,
+                     data.get('actual_end_at'),
+                     data.get('handover_by') or actor,
+                     data.get('signature_ref'), data.get('attachment_ref'),
+                     discrepancy_code, data.get('note'), now])
             handover_id = cursor.lastrowid
             if handover_type == 'return':
                 self._return_handling_unit(data.get('hu_id'))
