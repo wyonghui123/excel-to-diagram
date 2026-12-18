@@ -1,6 +1,6 @@
 # 组织域统一模型实施规格（OD-P0 ~ OD-P4）
 
-> 状态：已细化，待实施（v1.3，2026-12-18 单一事实规范 + 权限回归 + 元数据模型驱动审视修订）
+> 状态：主体已实施（v1.4，2026-12-18 OD-P0~OD-P4 主体落地；P0/P1 提交 44ee7d1e、P2 提交 c58a61c4、P3 提交 c526b831、P4 提交 149a7553；切换开关 ORG_ADJUSTMENT_ENFORCED / ORG_PROJECTION_ENFORCED 默认关闭；OD-P4-5 仅评估未执行）
 > 范围：组织域分型与元数据、多用途组织层级、组织生效版本与组织调整、岗位报告线、组织/权限边界与 Party 镜像策略
 > 非目标：不重写财务 ledger/税务/intercompany/多公司账务；不做 Fusion 式“单行多 classification”物理合表；不物理合并 `org` / `org_unit`（保留为 OD-P4-5 的可选评估）；不替换既有权限引擎框架
 > 上游依据：
@@ -637,3 +637,4 @@ compat_org_type_by_subtype:
 | 2026-12-18 | v1.1 | 单一事实规范审视：清除 subtype 与 org_functions 重复语义；确定 legal_entity/org_type/法人雇主/层级/岗位/负责人/成员投影唯一真源与投影关系；补 `org_role_assignment`；明确层级分阶段权威与切换回滚；统一半开区间与调整失败状态；新增对象治理矩阵、视图生成约束、SSOT 守卫测试与 AC-OD-1~17；新增错误码与开放决策 |
 | 2026-12-18 | v1.2 | 权限回归专项：新增 §2.10 权限回归风险与兼容红线（8 类触点、强制全量权限快照 0 差异门禁、禁止改动清单）；补充 `test_org_domain_permission_regression.py`、AC-OD-18~20；明确 P1 视图/函数候选集、P2 security 切换、P4 成员/负责人/任务分派兼容要求 |
 | 2026-12-18 | v1.3 | 元数据模型驱动审视：`org_domain.yaml` 改为 policy-only，词表/标签迁 `enum_type` 元数据注册；新增 §2.11（Schema-first 交付顺序、能力类型/状态流转/动作/文档六件套约束、§2.11.3 对象元数据声明矩阵、字段/UI/关系/只读投影/aspect/租户/DQ 要求）；修正 `org_hierarchy_def` active‖inactive、`org_hierarchy_version` draft‖published‖archived+事件、`org_adjustment` document_header、item document_line、`position_hierarchy_edge` 去状态字段；新增 `test_org_domain_metadata.py` 与 AC-OD-21~22、OD-P0 枚举/元数据任务 |
+| 2026-12-18 | v1.4 | 实施落地记录：OD-P0~P2（枚举/分类/法人投影/组织层级 v626 + 只读回填/双读切换/权限读取）；OD-P3（`org_adjustment`/`org_adjustment_item`/`org_entity_version` v627、`OrgAdjustmentService` 状态机/整单事务/失败保持 approved+retry/幂等补偿/as_of、`ORG_ADJUSTMENT_ENFORCED` 守卫）；OD-P4（`position_hierarchy_edge`/`org_role_assignment` v628、`PositionHierarchyService`/`OrgRoleService`、`ORG_PROJECTION_ENFORCED` 守卫、`meta/core/org_security_mapping.py` 共享映射 helper 并接入成员投影缺映射判定）；切换开关默认关闭；OD-P4-5 合表评估仍为非目标 |
