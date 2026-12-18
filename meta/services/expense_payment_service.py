@@ -156,6 +156,10 @@ def generate_claim_payments(ds, claim_id: int, actor: Any = None) -> List[Dict[s
             created.append(payment)
             audit(ds, 'expense_payment', payment_id, 'create', after=payment,
                   actor=actor)
+            from meta.services.shared_service_adapter import dispatch_state_change
+            dispatch_state_change(
+                ds, 'expense_payment', payment_id, 'pending',
+                action='generate', actor=actor)
         if claim['status'] == 'approved':
             from meta.services import expense_state
             expense_state.transition(
@@ -243,6 +247,10 @@ def record_payment_receipt(ds, payment_id: int,
             emit_event(ds, 'expense_payment.paid', 'expense_payment', payment_id,
                        {'payment_reference': payment_reference,
                         'claim_id': payment.get('claim_id')})
+            from meta.services.shared_service_adapter import dispatch_state_change
+            dispatch_state_change(
+                ds, 'expense_payment', payment_id, 'paid',
+                action='receipt', actor=actor)
             if payment.get('claim_id'):
                 from meta.services.expense_service import (
                     mark_claim_paid_if_settled)
@@ -266,6 +274,10 @@ def record_payment_receipt(ds, payment_id: int,
                   after=after, actor=actor, reason=failure_reason or payment_reference)
             emit_event(ds, 'expense_payment.failed', 'expense_payment', payment_id,
                        {'reason': failure_reason})
+            from meta.services.shared_service_adapter import dispatch_state_change
+            dispatch_state_change(
+                ds, 'expense_payment', payment_id, 'failed',
+                action='fail', actor=actor)
         return {**get_payment(ds, payment_id),
                 'claim': _maybe_claim(ds, payment.get('claim_id'))}
     fail('expense_payment_invalid_state', '未知回执状态: %s' % status)
@@ -298,6 +310,10 @@ def cancel_payment(ds, payment_id: int, reason: Optional[str] = None,
               after=after, actor=actor, reason=reason)
         emit_event(ds, 'expense_payment.cancelled', 'expense_payment', payment_id,
                    {'reason': reason})
+        from meta.services.shared_service_adapter import dispatch_state_change
+        dispatch_state_change(
+            ds, 'expense_payment', payment_id, 'cancelled',
+            action='cancel', actor=actor)
     return after
 
 

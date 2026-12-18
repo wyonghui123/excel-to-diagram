@@ -280,6 +280,8 @@ CREATE TABLE IF NOT EXISTS expense_payments (
     id INTEGER PRIMARY KEY,
     payment_no VARCHAR(40) NOT NULL,
     claim_id INTEGER,
+    provider_org_id INTEGER,
+    catalog_item_id INTEGER,
     payee_type VARCHAR(16) NOT NULL CHECK (payee_type IN ('employee', 'card_issuer')),
     payee_employee_id INTEGER,
     card_issuer_party_id INTEGER,

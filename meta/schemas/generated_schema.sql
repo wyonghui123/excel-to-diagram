@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 18:56:56.370997
+-- 生成时间: 2026-12-18 19:13:37.013288
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -4700,6 +4700,8 @@ CREATE TABLE IF NOT EXISTS expense_payments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     payment_no VARCHAR(40) NOT NULL,
     claim_id INTEGER,
+    provider_org_id INTEGER,
+    catalog_item_id INTEGER,
     payee_type VARCHAR(16) NOT NULL CHECK (payee_type IN ('employee', 'card_issuer')),
     payee_employee_id INTEGER,
     card_issuer_party_id INTEGER,
@@ -15394,6 +15396,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_expense_payment_no ON expense_payments(tena
 CREATE INDEX IF NOT EXISTS idx_expense_payment_claim_payee ON expense_payments(claim_id, payee_type, status)
 CREATE INDEX IF NOT EXISTS idx_expense_payment_status ON expense_payments(status)
 CREATE INDEX IF NOT EXISTS idx_expense_payment_batch ON expense_payments(export_batch_no)
+CREATE INDEX IF NOT EXISTS idx_expense_payment_provider_org ON expense_payments(provider_org_id)
+CREATE INDEX IF NOT EXISTS idx_expense_payment_catalog_item ON expense_payments(catalog_item_id)
 CREATE INDEX IF NOT EXISTS idx_expense_payments_id ON expense_payments(id)
 CREATE INDEX IF NOT EXISTS idx_expense_payments_tenant ON expense_payments(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_expense_payments_uid ON expense_payments(uid)

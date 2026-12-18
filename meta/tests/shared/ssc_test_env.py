@@ -22,6 +22,7 @@ from meta.migrations import v603__finance_expense_control_metadata as v603
 from meta.migrations import v604__finance_expense_p1_metadata as v604
 from meta.migrations import v614__shared_service_center_phase0 as v614
 from meta.migrations import v615__shared_service_quality_phase2b as v615
+from meta.migrations import v616__shared_service_payment_adapter as v616
 from meta.tests.shared.expense_test_env import OLD_AND_SUPPORT_DDL
 
 _TASKS_OLD_DDL = v614.TASK_DDL.replace(
@@ -93,7 +94,7 @@ def _connect(db_path):
 
 
 def build_env(tmp_path, *, with_expense: bool = False, migrate: bool = True,
-              migrate_quality: bool = False):
+              migrate_quality: bool = False, migrate_payment: bool = False):
     """创建隔离临时库并应用迁移，返回 (adapter, db_path)。"""
     db_path = str(tmp_path / ('ssc_expense_env.db' if with_expense else 'ssc_env.db'))
     conn = _connect(db_path)
@@ -175,6 +176,9 @@ def build_env(tmp_path, *, with_expense: bool = False, migrate: bool = True,
     if migrate_quality:
         assert v615.migrate(db_path) is True
         assert v615.verify(db_path) is True
+    if migrate_payment:
+        assert v616.migrate(db_path) is True
+        assert v616.verify(db_path) is True
     adapter = SQLiteAdapter()
     adapter.connect(path=db_path)
     adapter.execute('PRAGMA foreign_keys=OFF')

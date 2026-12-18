@@ -115,6 +115,12 @@ def get_adapter(object_type: str) -> Optional[Any]:
             register_adapter(ExpenseClaimSharedServiceAdapter())
         except Exception:  # noqa: BLE001
             return None
+    elif key == 'expense_payment':
+        try:
+            from meta.services.payment_shared_service_adapter import ExpensePaymentSharedServiceAdapter
+            register_adapter(ExpensePaymentSharedServiceAdapter())
+        except Exception:  # noqa: BLE001
+            return None
     return _ADAPTERS.get(key)
 
 

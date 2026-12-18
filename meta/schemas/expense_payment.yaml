@@ -143,6 +143,61 @@ fields:
       fieldGroup: 基本信息
       fieldGroupPosition: 20
 
+  - id: provider_org_id
+    name: 服务方组织
+    type: integer
+    db_column: provider_org_id
+    nullable: true
+    description: 共享服务承接组织快照（SSC 开单时写入；空 = 由目录项默认承接组织决定）
+    semantics:
+      meaning: 服务方组织引用
+      immutable: true
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    value_help:
+      source:
+        type: relation
+        target_bo: org
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+
+  - id: catalog_item_id
+    name: 服务目录项
+    type: integer
+    db_column: catalog_item_id
+    nullable: true
+    description: 共享服务目录项快照（SSC 开单时写入；空 = 按 Adapter catalog_item_code 解析）
+    semantics:
+      meaning: 服务目录项引用
+      immutable: true
+      display:
+        type: association
+        target_type: service_catalog_item
+        display_field: name
+    value_help:
+      source:
+        type: relation
+        target_bo: service_catalog_item
+      behavior:
+        validation: true
+        binding_strength: relaxed
+        multiple: false
+      presentation:
+        result_type: select
+    ui:
+      widget: select
+      clearable: true
+
   - id: payee_type
     name: 收款方类型
     type: string
@@ -398,6 +453,19 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+shared_service:
+  enabled: true
+  request_mode: business_document
+  source_object_type: expense_payment
+  catalog_item_code: EXPENSE_PAYMENT
+  requester_org_field: claim_id
+  provider_org_field: provider_org_id
+  catalog_item_field: catalog_item_id
+  title_field: payment_no
+  open_on: { state: pending }
+  close_on: { states: [paid, failed, cancelled] }
+  action_permission: expense_payment:receipt
+
 transitions:
   - action: export
     from: [pending]
@@ -422,6 +490,10 @@ indexes:
     name: idx_expense_payment_status
   - fields: [export_batch_no]
     name: idx_expense_payment_batch
+  - fields: [provider_org_id]
+    name: idx_expense_payment_provider_org
+  - fields: [catalog_item_id]
+    name: idx_expense_payment_catalog_item
 
 relations:
   - id: expense_payment_to_claim
