@@ -7,7 +7,15 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
+
+from meta.core.schema_metadata import business_value_fields
+
+#: 决策表/命名决策发布目标 → schema 元数据映射（[spec-rule-model §14.3]）
+_DECISION_SCHEMA_TARGETS: Dict[str, Tuple[str, str]] = {
+    'decision_table': ('decision_table', 'code'),
+    'decision_definition': ('decision_definition', 'key'),
+}
 
 RULE_TARGETS: Dict[str, Dict[str, Any]] = {
     'control_parameter_value': {
@@ -46,9 +54,9 @@ RULE_TARGETS: Dict[str, Dict[str, Any]] = {
         'table': 'decision_tables',
         'label': '决策表',
         'key_fields': ('code',),
-        'value_fields': ('name', 'object_id', 'decision_type', 'hit_policy',
-                         'version', 'effective_from', 'effective_to',
-                         'description', 'previous_ids'),
+        'schema': 'decision_table',
+        'natural_key': 'code',
+        'value_fields': (),  # 由 schema 元数据在模块末尾派生
         'required': ('code', 'name', 'object_id', 'decision_type'),
         'aggregate': True,
         'child_table': 'decision_table_entries',
@@ -62,11 +70,9 @@ RULE_TARGETS: Dict[str, Dict[str, Any]] = {
         'table': 'decision_definitions',
         'label': '命名决策定义',
         'key_fields': ('key',),
-        'value_fields': ('name', 'source_kind', 'source_table_code',
-                         'source_object_id', 'source_rule_type',
-                         'source_rule_key_prefix', 'version',
-                         'effective_from', 'effective_to', 'owner',
-                         'description', 'previous_ids'),
+        'schema': 'decision_definition',
+        'natural_key': 'key',
+        'value_fields': (),  # 由 schema 元数据在模块末尾派生
         'required': ('key', 'name', 'source_kind'),
         'aggregate': True,
         'child_table': 'decision_dependencies',
@@ -75,6 +81,12 @@ RULE_TARGETS: Dict[str, Dict[str, Any]] = {
         'aggregate_only': False,
     },
 }
+
+
+# [spec-rule-model §14.3] 业务字段由 schema 元数据派生（不再手工维护第二份列表）
+for _target, (_schema, _natural_key) in _DECISION_SCHEMA_TARGETS.items():
+    RULE_TARGETS[_target]['value_fields'] = business_value_fields(
+        _schema, natural_key=_natural_key)
 
 
 def target_for_source(source: str) -> Optional[str]:

@@ -87,10 +87,13 @@ def test_view_config_is_closed_against_code_declarations(service):
         ROW_ORDER,
         VALIDATION_DISPOSITIONS,
     )
+    from meta.core.rule_decisions import DECISION_TABLE_OUTPUT_SEVERITIES
     from meta.core.rule_hit_policy import HIT_POLICIES
 
     decision_meta = config['decision_meta']
     assert decision_meta['decision_types'] == list(MVP_DECISION_TYPES)
+    assert decision_meta['output_severities'] == list(
+        DECISION_TABLE_OUTPUT_SEVERITIES)
     assert decision_meta['hit_policies'] == list(HIT_POLICIES)
     assert decision_meta['validation_dispositions'] == list(
         VALIDATION_DISPOSITIONS)

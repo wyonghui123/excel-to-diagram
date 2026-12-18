@@ -11,7 +11,7 @@
 | 里程碑 | 交付 | 关键契约 | 验收 |
 |---|---|---|---|
 | M1（P0） | 模型契约 + 条件 AST 归一 | 不新建平行词表模块：`rule_predicate`（统一 atom/group/not 归一/求值/explain/运算符白名单）为条件唯一 owner；`rule_decisions` 补 `DECISION_TYPES` 注册；契约测试 + 文档作为跨模块校验；可选 facade 仅 re-export 且禁止被 owner 反向 import | 条件求值/explain 对 approval、structured rules/决策表行同源；未知运算符/字段加载期报错；legacy 字符串表达式保留既有 `ExpressionEvaluator` 适配边界 |
-| M2（P0） | 命中语义与重叠检查 | `rule_hit_policy` 保持 `first/all/unique`，`order_by` 唯一真源；新增 `rule_overlap_check.py`（精确重叠 ERROR 保持，语义疑似重叠 WARNING） | >100 vs >=100、区间/枚举/生效期重叠可检出；`rule_scenarios` 的 `trace_policy`/`selection_hit_policy` 无残留旧字段 |
+| M2（P0） | 命中语义与重叠检查 | `rule_hit_policy` 保持 `first/all/unique`，`order_by` 唯一真源；新增 `rule_overlap_check.py`（精确重叠 ERROR 保持，语义重叠分级；TBD-4 评审后 exact/suspect 默认阻断见 §13.4） | >100 vs >=100、区间/枚举/生效期重叠可检出；`rule_scenarios` 的 `trace_policy`/`selection_hit_policy` 无残留旧字段 |
 | M3（P0） | 解释/模拟覆盖收口 | 所有 `rule_scenarios.SCENARIOS` / `rule_catalog_service` 载体声明解释与模拟能力；覆盖所有 `RuleDecision` 类型 | 场景枚举测试断言每个场景/载体有 handler 或显式 `unsupported(reason)`；无静默 `not_instrumented` 伪数据 |
 | M4（P1） | 通用决策表模型 | 新增 BO schema `decision_table` + `decision_table_entry`；`decision_table_compiler` 编译为现有 `RuleDecision`/dispatcher；不新增执行引擎 | MVP 支持 validation/default/integration_route；行条件复用规范 AST（canonical JSON，审计可 diff、禁 SQL 过滤）；行序固定 `seq ASC, id ASC`；无新 `order_by` 词表；first/all/unique 命中；试算/解释给出候选行、命中行、输出 |
 | M5（P1） | 命名决策与显式依赖 | 新增 BO schema `decision_definition` + 子表 `decision_dependency`（不用 `depends_on` JSON）；`decision_definition` 用显式 `source_kind/source_table_code/source_object_id/source_rule_type/source_rule_key_prefix` 列替代多态字符串；显式 DAG、环检测、`decisions.<key>.<field>` 事实路径 | 依赖按拓扑序执行；缺依赖/环/未知 key 加载期失败；可反查依赖关系；发布失效缓存；禁止隐式链 |
@@ -46,7 +46,7 @@
 - 不实现完整 DMN 1.7/FEEL、ODM DRL/agenda、BRF+ 全表达式类型目录。
 - 不实现通用前向/后向推理、自适应/预测模型、自然语言访谈（Oracle IA 类）。
 - 不扶正或扩展实验性 `rule_chain`；不新增第三方规则引擎依赖。
-- 不在本 spec 实施生效期历史快照、AI 自动建模、DMN 导入导出（P2 另立 spec）。
+- 不在本 spec 实施生效期历史快照、AI 自动建模、DMN 导入导出（P2 另立 spec）；TBD-3 仅做平台自身规则模型 bundle 导出/导入（§13.3），不等同于 DMN 互操作。
 
 ---
 
@@ -88,7 +88,7 @@
     - 原子 `{field: <field_id>, op: <canonical>, value: <scalar|list|null>}`（兼容 `field_id/operator/value_number/value_text/value_json` 输入并归一化为规范键）；
     - 组合 `{logic: "and"|"or"|"not", children: [<node>...]}`（兼容 `conditions` 别名与列表=AND 简写）。
   - 运算符白名单（与 `rule_predicate` 现有支持一致）：`eq/ne/gt/ge/lt/le/in/not_in/between/is_null/is_not_null/like/contains`（规范名以 `rule_predicate.OPERATORS` 为准；`gte`/`lte` 作为别名归一为 `ge`/`le`），含现有别名归一（`=`/`==`/`!=`/`<>`/`>`/`>=`/`<`/`<=`/`not in` 等）。
-  - 审批策略维持 R2 单层 AND，不放开 OR 分组；决策表行可用 OR 行或组合节点表达（由决策表字段/适配器约束）。
+  - 审批策略默认维持 R2 单层 AND；TBD-1 评审采纳**受控一层 OR-of-AND 分组**（`condition_mode=all|any_group`，`any_group` 为组内 AND、组间 OR；不开放任意嵌套/NOT，见 §13.1），未显式启用 `any_group` 的策略行为不变；决策表行可用 OR 行或组合节点表达（由决策表字段/适配器约束）。
   - `condition_converter` 仅保留为历史字符串→结构化条件的迁移适配器，不再作为运行期独立求值路径；`condition_evaluator` 的**规则模型结构化载体**统一委托 `rule_predicate`；权限/UI 可用性等非规则模型调用点不强行改语义，先登记调用点清单，按语法差异用例逐步收敛。
   - `MetaRule.condition`（`RuleEngine`/`ExpressionEvaluator`）和 `RuleCondition` 的结构化字段是两种方言：`rule_predicate` 只作为结构化条件规范；自由字符串表达式保留现有 `ExpressionEvaluator` 适配器，不强行改写成 AST；决策表行新增时强制走规范 AST。规范 AST 归一入口放在 `rule_predicate.py` 内，避免新建模块反向依赖求值器。
 - **验收标准**：
@@ -100,16 +100,17 @@
 ### FR-003 命中语义与重叠检查增强（M2）
 
 - **描述**：
-  - 保持 `rule_hit_policy` 的封闭词表 `first/all/unique` 与 `ORDER_BY=[priority DESC, effective_from DESC, id DESC]`；不新增 `priority/collect` 命中策略（P2 再评估）。
-  - 保留现有 `validate_hit_policies`：非选择型规则非法声明返回 `RULE_HIT_POLICY_UNSUPPORTED`；`unique` 文本相等重叠返回 `RULE_OVERLAP`（ERROR 行为不变）。
+  - 保持 `rule_hit_policy` 的封闭词表 `first/all/unique` 与 `ORDER_BY=[priority DESC, effective_from DESC, id DESC]`；TBD-5 评审确认**不新增 `priority` 命中策略**（`priority` 仅作为固定排序字段），`collect` 延后并设触发门禁（§13.5）。
+  - 保留现有 `validate_hit_policies`：非选择型规则非法声明返回 `RULE_HIT_POLICY_UNSUPPORTED`；`unique` 文本相等重叠返回 `RULE_OVERLAP`（ERROR 行为不变）；TBD-4 评审后将可证明的 `suspect` 重叠也纳入发布阻断（`RULE_OVERLAP_CONFLICT`，§13.4；M2 基线实现为 WARNING）。
   - 新增纯逻辑模块 `meta/core/rule_overlap_check.py`：
     - 对 `hit_policy=unique` 的规则对做字段约束可满足性分析：支持单字段 `eq/ne/in/not_in/gt/ge/lt/le/between/is_null/is_not_null` 的数值区间与枚举集合；组合节点保守处理（无法判定则标 `unknown`）；
-    - 结论分级：`exact`（文本归一相等，沿用 ERROR）、`suspect`（语义可能重叠，WARNING，如 `> 100` vs `>= 100`、区间相交、同值枚举、生效期相交）、`disjoint`（可证明不重叠）、`unknown`（表达力不足，提示人工评审）；
+    - 结论分级：`exact`（文本归一相等，沿用 ERROR）、`suspect`（可证明存在同时满足两条规则的输入，如 `> 100` vs `>= 100`、区间相交、同值枚举、生效期相交）、`disjoint`（可证明不重叠）、`unknown`（表达力不足，提示人工评审）；
     - 生效期区间（`effective_from/effective_to`）参与判定，区间不交则不报重叠。
+    - **评审后默认门禁（TBD-4，§13.4）**：`hit_policy=unique` 时 `exact` 与 `suspect` 默认阻断发布，`unknown` 保留 WARNING；`strict` 模式再将 `unknown` 升级为阻断；历史例外只能经带有效期/原因的 allowlist 豁免并留痕。
   - `rule_scenarios.SCENARIOS` 已拆分为 `trace_policy` / `selection_hit_policy`，本里程碑只做全仓残留清理与守卫测试，不再重命名。
 - **验收标准**：
   - `rule_overlap_check` 单测覆盖：`>100` vs `>=100` → suspect；`>100` vs `<=100` → disjoint；`in [a,b]` vs `eq a` → suspect；不同生效期 → disjoint；带 OR 组合 → unknown/保守；
-  - 规则列表/试算/审计工具可读取 suspect 报告（WARNING 不阻断启动，不改变存量规则语义）；
+  - 规则列表/试算/审计工具可读取分级报告；按 TBD-4 评审结论，`unique` 的 `exact/suspect` 默认阻断发布，`unknown` 保留 WARNING；历史豁免需 allowlist 留痕（§13.4）；
   - 场景注册表契约测试断言：所有 `selection_hit_policy` 值在 `first/all` 内、所有 `trace_policy` 值在 `first/best/all` 内；代码与规则中心不再读取旧 `hit_policy` 场景字段。
 - **优先级**：Must
 
@@ -132,7 +133,7 @@
 
 - **描述**：
   - 新增配置型 BO schema（按 `config_rule`/`config_rule_term` 元数据规范声明，不只是自由 JSON）：
-    - `meta/schemas/decision_table.yaml`（表 `decision_tables`）：`code`（唯一 slug）、`name`、`object_id`（作用对象，必填）、`decision_type`（封闭值域由 `rule_decisions.DECISION_TYPES` 派生，MVP：`validation | default | integration_route`）、`hit_policy`（词表引用 `rule_hit_policy.SELECTION_POLICIES`）、`status`/`version`/`effective_from/effective_to`（字段语义与既有配置发布对象对齐）、`description`；`aspects: [audit_aspect]`、`semantics.category: business_config`、显式 `deletion_policy`（含 id）；
+    - `meta/schemas/decision_table.yaml`（表 `decision_tables`）：`code`（唯一 slug）、`name`、`object_id`（作用对象，必填）、`decision_type`（封闭值域由 `rule_decisions.DECISION_TYPES` 派生，MVP：`validation | default | integration_route`；TBD-2 评审确认决策表载体保持这三类，统一规则模型的其他 Decision 类型由专用载体承载，不在此扩展，见 §13.2）、`hit_policy`（词表引用 `rule_hit_policy.SELECTION_POLICIES`）、`status`/`version`/`effective_from/effective_to`（字段语义与既有配置发布对象对齐）、`description`、`previous_ids`；`aspects: [audit_aspect]`、`semantics.category: business_config`、显式 `deletion_policy`（含 id）；
     - `decision_table_entry.yaml`（表 `decision_table_entries`，`parent_object: decision_table`，`deletion_policy: cascade`，同 `config_rule_term` 的 hierarchy/audit 规范）：`table_id`、`seq`、`condition_json`（规范 AST，`type: json`）、`output_json`（`type: json`，按 decision_type 校验的 typed output）、`enabled`、`effective_from/effective_to`。
     - 不在表头新增 `order_by` 字段/词表：行序固定 `seq ASC, id ASC`（确定性排序在编译器常量中声明一次，与 `rule_hit_policy.ORDER_BY` 分离并写测试）。
   - 行条件必须走 FR-002 的规范 AST；字段/度量/原子必须通过事实目录校验（M6）；`condition_json`/`output_json` 仅作为动态列 AST/output 的**规范序列化载体**（不是新 DSL）：JSON 必须通过 AST/Decision 契约校验、按 `sort_keys` 稳定序列化供审计 diff 与试算比较，禁止在 SQL 中直接按 JSON 内容过滤；编译器提供只读字段引用索引（供影响面/反查）并随发布失效。
@@ -149,7 +150,7 @@
   - 规则中心新增 `decision_table` 只读/试算适配器：列表、详情、行预览、试算（输入 record/context → 候选行/命中行/输出/explain）。
 - **验收标准**：
   - 三类 decision_type 各至少 1 个端到端用例：表配置→发布→触发→typed decision→dispatcher 动作/调用方结果；
-  - `hit_policy=first/all/unique` 语义测试；`unique` 复用 `rule_overlap_check` 对表行报疑似重叠（WARNING/发布提示，按配置严格模式可阻断）；
+  - `hit_policy=first/all/unique` 语义测试；`unique` 复用 `rule_overlap_check` 对表行分级校验：`exact/suspect` 默认阻断发布，`unknown` WARNING（`strict` 阻断），历史例外走 allowlist（§13.4）；
   - `condition_json`/`output_json` 非法、字段未知、disposition 非允许动作 → 加载/发布期失败，错误含 `table_code` + `entry_seq`；
   - publish/rollback 后缓存失效，试算结果与真实执行一致；`rule_dry_run` 仍零 DB 写。
 - **优先级**：Should（M4 完成后进入 M5）
@@ -244,12 +245,12 @@
 - schema 引用校验在加载期完成，不能依赖运行期数据库反射。
 
 ### 7.2 业务约束
-- 审批策略维持现有 AND 语义；决策表若要表达 OR，使用多行或组合 AST（审批策略的 OR 需另立 spec）。
+- 审批策略默认 `condition_mode=all` 维持现有 AND 语义；TBD-1 评审允许显式 `condition_mode=any_group` 的一层 OR-of-AND 分组（组内 AND、组间 OR，不支持任意嵌套/NOT，见 §13.1）；决策表表达 OR 使用多行或组合 AST。
 - `rule_key`/`decision_key` 一经发布不得复用；重命名走别名/`previous_ids` 规则。
 
 ### 7.3 假设
 - 规则中心/配置发布服务具备现有的 draft/active 状态与 audit 机制，可扩展新 target。
-- 决策表 MVP 的 validation/default/integration_route 覆盖首批业务场景；approval/state_guard/assignment 适配由后续增量 spec 追加。
+- 决策表 MVP 的 validation/default/integration_route 覆盖首批业务场景；TBD-2 评审确认不在本 spec 扩展 approval/state_guard/assignment，其他类型继续由统一规则模型下的专用载体承载（§13.2）；如未来有表格建模需求，按“同一 typed decision + dispatcher 适配器”另立增量 spec。
 
 ---
 
@@ -263,7 +264,9 @@
 | M4 决策表 | P1/Should | M1、M3 | 2 个 schema + 编译器 + 发布/试算适配 | 三类 decision_type 端到端；发布/回滚/缓存；schema 门禁通过 |
 | M5 命名决策 | P1/Should | M4、M1 | `decision_definition` + `decision_dependency` + DAG 运行时 | 复用/环/缺依赖/字段路径/缓存失效/反查测试 |
 | M6 事实目录 + 审计 | P1/Should | M1、M4 | 事实目录 API + `rule_model_audit.py` | 目录一致性、审计报告样本、测试向量 |
-| P2 | Future | M1–M6 | 生效期快照 / AI 建模 / DMN 映射 | 另立 spec |
+| M8 单一事实与元数据整改 | P1/P2 | M1–M6 | 算子元数据/字段能力矩阵唯一源；决策表子词表 owner 化；发布字段 schema 派生；元数据守卫测试 | 见 §14；M7b/M7c 前置依赖 M8a/M8b/M8c |
+| M7 TBD 评审增量 | P0/P1 | M1–M6、M8（M7b 依赖 M8b/M8c；M7c 依赖 M8c/枚举 owner） | TBD-4 unique 阻断 + allowlist；TBD-3 bundle 导出/导入；TBD-1 审批一层 OR 分组 | 见 §13.6；TBD-2/5 不新增实现 |
+| P2 | Future | M1–M6 | 生效期快照 / AI 建模 / DMN 映射 / `collect` 聚合 | 另立 spec |
 
 ---
 
@@ -274,7 +277,7 @@
 | 现状 | 问题 | 改造 |
 |---|---|---|
 | `rule_predicate.evaluate` 支持 atom/list/`{logic:and\|or\|not, children}` | 但 approval 列表只 AND；`condition_converter`/`condition_evaluator` 另算；`MetaRule.condition` 为自由字符串 | M1 以 `rule_predicate` 为规范 AST，新增 `normalize_condition`/`validate_condition`；structured 载体统一；legacy expr 保留适配 |
-| `MetaRule` 治理字段已齐；`rule_hit_policy` 已封闭词表；`validate_hit_policies` 有 UNSUPPORTED/OVERLAP | unique 只做文本归一相等；无法识别区间/枚举/生效期 | M2 新增纯逻辑 `rule_overlap_check`；ERROR 行为不变，新增 suspect WARNING 报告 |
+| `MetaRule` 治理字段已齐；`rule_hit_policy` 已封闭词表；`validate_hit_policies` 有 UNSUPPORTED/OVERLAP | unique 只做文本归一相等；无法识别区间/枚举/生效期 | M2 新增纯逻辑 `rule_overlap_check`（M2 基线 suspect 为 WARNING）；TBD-4 评审后按 §13.4 将 exact/suspect 默认阻断发布、unknown 保留 WARNING |
 | `rule_scenarios` 已拆 `trace_policy`/`selection_hit_policy`，注册表有闭合校验 | 部分场景/`rule_catalog_service` 来源仍未接解释/模拟；前端/文档可能残留旧字段 | M3 逐场景/载体登记能力并补 handler/unsupported(reason)；残留清理测试 |
 | 规则 YAML 内嵌 + 规则目录/发布；`rule_chain` 实验实现零生产调用 | 决策资产不可独立复用；决策表缺失 | M4 决策表 BO 模型 + 编译到现有引擎；M5 `decision_definition` + 显式 DAG；不碰 `rule_chain` 生产路径 |
 | `RuleExplainer` 4 场景、`rule_simulate_service` 3 场景完整、`rule_dry_run` 5 载体 | 覆盖不均；缺少模型覆盖/冲突/测试向量工具 | M3 统一输出/能力矩阵；M6 `rule_model_audit.py` |
@@ -445,13 +448,13 @@
 
 ## 10. TBD 与待评审决议
 
-| ID | 问题 | 建议默认 | 状态 |
+| ID | 问题 | 评审结论（2026-12-18） | 状态 |
 |---|---|---|---|
-| TBD-1 | 审批策略是否开放 OR 分组条件 | 维持 R2 单层 AND；OR 由决策表多行或未来独立 spec 处理 | 已按默认实施（待评审确认） |
-| TBD-2 | 决策表 MVP 是否包含 approval/state_guard/assignment 适配 | MVP 仅 validation/default/integration_route；其余增量 spec | 已按默认实施（待评审确认） |
-| TBD-3 | 决策表/命名决策的配置载体 | BO schema + 复用 `rule_config_publish_service`；不做纯 YAML 运行时 | 已按默认实施（待评审确认） |
-| TBD-4 | `unique` 语义重叠是否默认阻断发布 | 默认 WARNING + 报告；严格模式可选阻断 | 已按默认实施（待评审确认） |
-| TBD-5 | 是否需要 `priority`/`collect` 命中策略 | P2 前不新增；先以 `first/all/unique` + 决策表行序覆盖 | 已按默认实施（待评审确认） |
+| TBD-1 | 审批策略是否开放 OR 分组条件 | 默认 R2 单层 AND 不变；**受控开放一层 OR-of-AND 分组**（`condition_mode=all\|any_group`，组内 AND、组间 OR；不支持任意嵌套/NOT），历史策略不改变；详见 §13.1 | 评审通过，增量实现 M7c（P1） |
+| TBD-2 | 决策表 MVP 是否包含 approval/state_guard/assignment 适配 | 统一规则模型已覆盖 6 类 typed decision；决策表仅作为其中一种载体，保持 MVP 三类 `validation/default/integration_route`，**不扩展**；不新增平行模型；详见 §13.2 | 评审通过，定稿不扩展 |
+| TBD-3 | 决策表/命名决策的配置载体 | 运行期真源保持 DB BO schema + `rule_config_publish_service`，不做纯 YAML 运行期；**增补确定性 bundle 导出/校验/导入（只写 draft）与 CI 门禁**；详见 §13.3 | 评审通过，运行期已实施；bundle 增量 M7b（P1） |
+| TBD-4 | `unique` 语义重叠是否默认阻断发布 | 调整为**分级默认门禁**：`exact` 与可证明 `suspect` 默认阻断发布，`unknown` 保留 WARNING；`strict` 升级 unknown；历史例外走带有效期 allowlist；详见 §13.4 | 评审通过，变更默认（P0，M7a） |
+| TBD-5 | 是否需要 `priority`/`collect` 命中策略 | **不新增 `priority` 命中策略**（`priority` 仅为 `ORDER_BY` 排序字段）；`collect` 延后，满足 §13.5 触发条件后另立增量；`first/all/unique` 与决策表行序保持 | 评审通过，不新增实现 |
 | TBD-6 | P2 生效期快照/AI 建模/DMN 互操作是否立独立 spec | 是，另立 spec；本 spec 不实施 | 待排期 |
 
 ---
@@ -465,6 +468,14 @@
 - [x] M5：命名决策可复用、显式 DAG 环/缺依赖失败、`decisions.<key>.<field>` 解析受控、`rule_chain` 生产调用仍为 0。
 - [x] M6：事实目录与 schema 一致；`rule_model_audit.py` 报告包含重叠/覆盖/测试向量；不自动改规则。
 - [x] 所有迁移通过临时库 `migrate → 重复 migrate → verify → rollback`；文档/索引同步更新。
+- [ ] TBD-1（M7c）：审批策略 `condition_mode=all\|any_group` 落地；默认 `all` 行为不变，`any_group` 一层 DNF（组内 AND、组间 OR）通过配置/运行期/explain/试算/快照/测试。
+- [ ] TBD-3（M7b）：规则模型 bundle 导出/校验/导入（只写 draft）+ CI 命令 + round-trip hash 测试；不提供纯 YAML 运行期。
+- [ ] TBD-4（M7a）：`hit_policy=unique` 的 `exact/suspect` 默认阻断发布、`unknown` WARNING、`strict` 升级、allowlist 过期/留痕与存量迁移报告通过。
+- [ ] TBD-5：命中策略词表仍为 `first/all/unique`，不存在 `priority` 别名；`collect` 未达 §13.5 触发条件前不实现。
+- [x] M8a：算子展示/别名与字段类型 × 算子能力矩阵唯一 owner（§14.1）；后端 catalog 与前端渲染/归一契约测试通过，legacy SQL 矩阵不再作为规则模型能力真源。
+- [x] M8b：决策表输出类型/严重级子词表回归 `rule_decisions` owner，编译器/目录/前端 `decision_meta` 无重复字面量（§14.2）。
+- [x] M8c：`decision_table`/`decision_definition` 发布字段由 schema 元数据派生，`RULE_TARGETS.value_fields`/发布归一/bundle 无手工双写并有契约测试（§14.3）。
+- [x] M8d：元数据一致性守卫纳入 `rule_model_audit` 与测试（§14.4）；TBD 增量落地前先满足对应 owner 元数据要求。
 
 ---
 
@@ -518,7 +529,7 @@
 | `meta/api/rule_center_api.py` | `/rules` 列表/详情、`/rules/simulate`、`/rules/config/draft|publish|rollback|history`、`/bo/<type>/rules/explain`、trace API | 列表/详情自动支持新 source（catalog）；`/rules/simulate` 支持参数透传 `table_code`/`decision_key`（场景新分支）；写走 config target；错误码/鉴权/租户沿用；不新建平行菜单权限 | M4/M5 |
 | `meta/schemas/rule_center_view.yaml` + 前端 `RuleCenterPage.vue` / `ruleCenterService.js` / `RuleCenter/*` | 已有规则中心页签/条件构建器；前端 `approvalPolicyConditions.js` 有 `OP_ALIASES`、`conditionRule/operators.ts` 按字段类型维护算子下拉 | view-config 增新源/页签/列；前端消费 view-config 与后端 `allowed_operators`/事实目录；新增决策表矩阵编辑与试算展示；决策表/命名决策详情编辑复用 config API；收敛前端重复算子表（目标：后端为唯一真源，前端只保留 UI 符号映射，M6 完成） | M4/M5/M6 |
 | `meta/services/document_approval_service.py` | `evaluate_conditions` 单层 AND；策略按 priority/effective_from 排序；`rule_dry_run` 复用同谓词 | 支持审批策略条件引用 `decisions.<key>.<field>`：`resolve` 前由 `DecisionRuntime` 解析依赖并把结果注入 record；快照记录命中决策结果；explain/dry-run 传入相同上下文；不改变现有审批规则默认行为 | M5/M3 |
-| `approval_policy_admin_service.py` | 已复用 `rule_predicate.OPERATOR_ALIASES/normalize_operator` | 校验/写库沿用统一算子白名单；条件行保持 `{field_id, operator, value}` 表达但校验器走规范化后的算子集合；不加 OR 语义（TBD-1） | M1 |
+| `approval_policy_admin_service.py` | 已复用 `rule_predicate.OPERATOR_ALIASES/normalize_operator` | 校验/写库沿用统一算子白名单；条件行保持 `{field_id, operator, value}` 表达但校验器走规范化后的算子集合；默认 `condition_mode=all` 保持单层 AND；TBD-1 评审增量支持 `any_group` 一层 OR-of-AND 分组（§13.1） | M1/M7c |
 | `notification_rule_evaluator.py` / `integration_route_evaluator.py` / `contract_clause_rule_engine.py` / `task_assignee_resolver.py` | 已直接调用 `rule_predicate.evaluate`（部分做 node 转换） | 核对节点转换不丢失 `and/or/not/not_in/between/contains`；接入 `normalize_condition` 校验与统一 explain；决策表/命名决策可被这些调用方按需消费（先校验后接入，不强制改默认路径） | M1/M3/M4/M5 |
 | `doc_flow_rule_store` / `control_parameter` / `line_type` / `sourcing` | 已有目录/场景/部分发布/试算 | 不新写目标（doc_flow 仍只读）；统一模拟输出/explain 字段与能力矩阵；保留既有 resolver 引擎，仅在其条件解析入口委托规范 AST（如适用） | M3 |
 | `state_rule_meta` / `transition_engine` / `numbering_engine` | 状态/取号属规则场景或 dry-run 预览 | 解释/模拟能力矩阵登记（有 handler 或明确 `unsupported(reason)`）；不伪造 trace；状态守卫 eligible/explain 统一输出 | M3 |
@@ -536,7 +547,7 @@
 
 #### M2（P0）命中语义 + 重叠检查
 1. 实现 `meta/core/rule_overlap_check.py` 纯函数：单字段区间/枚举/空值约束可满足性；`exact/suspect/disjoint/unknown` 分级；生效期区间交叠判定；组合节点保守 unknown。
-2. 接入 `rule_declaration_validator.validate_hit_policies`（exact 保持 ERROR）与审计/规则中心报告（suspect WARNING，不阻断存量）；测试边界：`>100` vs `>=100`、区间/枚举、生效期不相交、OR/不支持表达式 unknown。
+2. 接入 `rule_declaration_validator.validate_hit_policies`（exact 保持 ERROR）与审计/规则中心报告；M2 基线 suspect WARNING，TBD-4 评审后按 §13.4 将 `unique` 的 `exact/suspect` 默认阻断发布、`unknown` 保留 WARNING；测试边界：`>100` vs `>=100`、区间/枚举、生效期不相交、OR/不支持表达式 unknown、allowlist 过期/留痕。
 3. 场景字段守卫测试：校验 `rule_scenarios` `trace_policy`/`selection_hit_policy` 值域及旧字段清理；回写 research/文档若仍有旧术语。
 
 #### M3（P0）解释/模拟覆盖
@@ -575,3 +586,440 @@
 - [x] `RuleExplainer` 统一信封覆盖 6 类 `RuleDecision`；`rule_model_audit` 的能力矩阵无未登记来源。
 - [x] 新增 schema 通过 `schema_lint`/`declaration_gate`/`gen_capability_matrix --check --strict`/`test_layering_contract.py`/layering guard；迁移通过临时库三件套；`test_bo_semantics_derivation.py` 若受影响同步更新。
 - [x] 审批/校验/路由对命名决策的接入不改变未引用 `decisions.*` 的既有行为；`rule_dry_run` 仍零 DB 写。
+
+---
+
+## 13. TBD 评审结论与增量规格（2026-12-18 评审采纳）
+
+> 评审依据：`research-rule-model-head-products-2026-12-18.md` 头部产品研究 + 当前 M1–M6 实现盘点。
+> 本节是 §10 的细化与后续增量契约：
+> - **TBD-1**：受控一层 OR-of-AND 分组（增量 M7c）；
+> - **TBD-2**：确认统一规则模型，决策表保持三类输出、不扩展（无代码增量）；
+> - **TBD-3**：运行期保持 DB + 发布服务，增补 bundle 导出/校验/导入（增量 M7b）；
+> - **TBD-4**：`unique` 可证明重叠默认阻断发布（默认策略变更 M7a）；
+> - **TBD-5**：不新增 `priority` 命中策略，`collect` 设触发门禁（无代码增量）。
+> M1–M6 已验收行为保持不变，除 TBD-4 明确变更默认门禁、且以存量报告 + allowlist 过渡。
+
+### 13.0 TBD-2：统一规则模型答复（先定边界）
+
+**问题：我们是用统一的规则模型吗？**
+
+是。M1–M6 后，规则模型统一在以下五层契约上，所有载体共用 owner，不按载体各造一套求值语义：
+
+| 层 | 统一契约 / owner | 说明 |
+|---|---|---|
+| 事实 | BO schema / registry / `rule_fact_catalog` / `rule_atoms` / `decisions.<key>.<field>` | 字段、度量、安全原子、命名决策输出统一解析 |
+| 条件 | `rule_predicate`（规范 AST + 归一/校验/求值/explain） | `and/or/not` 与 14 类算子；legacy 字符串表达式保留适配边界 |
+| 规则集 | `rule_hit_policy`（`first/all/unique` + 固定 `ORDER_BY`）/ `rule_combine_mode` | 命中策略/顺序显式化，禁止服务内自写排序/首条 |
+| 输出 | `rule_decisions.DECISION_TYPES`（6 类 typed decision） | validation/approval/assignment/default/state_guard/integration_route |
+| 动作与解释 | `rule_action_matrix` + `RuleDispatcher`；`RuleExplainer`/trace/simulate/dry-run | 决策与副作用分离；统一 explain 信封 |
+
+**统一规则模型 ≠ 所有载体都产出所有 Decision 类型**：
+
+- `decision_table` 是一种**配置型建模载体**，其 `decision_type` 是该载体的输出白名单；MVP 仅允许 `validation/default/integration_route`，其余类型继续由各自专用载体承载：
+  - `approval`：`approval_policies` + `DocumentApprovalResolver`（策略优先级、版本、步骤链、快照语义）；
+  - `state_guard`：状态机守卫 / `transition_engine`；
+  - `assignment`：任务指派 resolver。
+- 这些专用载体已复用同一事实/条件 AST/typed decision/explain 契约；命名决策（`decision_definition`）可引用 `decision_table` 或 `rule_set`，并可作为 `decisions.*` 事实被审批策略消费。
+- 因此，**TBD-2 评审结论：保持决策表 MVP 三类，不扩展 `approval/state_guard/assignment`，不新建平行 Decision 类或第二执行循环。**
+
+未来若出现明确业务需求（需要表格化维护 `state_guard/assignment`），必须另立增量 spec，并满足：
+
+1. 在 `rule_decisions.DECISION_TYPES` 既有 typed decision 上补齐该类型输出契约与校验（不新造 Decision 类）；
+2. 通过既有 consumer/dispatcher 接入，禁止决策表直接写副作用；
+3. `approval` 进入决策表必须额外论证步骤链、优先级、版本/快照保持同源，默认不做；
+4. 同步补 `explain/trace/simulate/dry-run`、能力矩阵、负向校验与端到端测试。
+
+**验收守卫**：契约测试断言 `decision_table` 允许类型恒等于 `('validation','default','integration_route')`，`rule_decisions.DECISION_TYPES` 仍为 6 类且双向闭合；非法 decision_type 发布/加载期拒绝；不新增源码中硬编码的第四类。
+
+### 13.1 TBD-1：审批策略受控一层 OR 分组（M7c，P1）
+
+**目标**：在保持审批策略历史默认行为不变的前提下，支持常见业务表达式 `(A AND B) OR (C AND D)` 的一层 DNF（OR-of-AND），不引入任意嵌套表达式。
+
+**非目标**：
+
+- 不开放任意深度嵌套括号、组内 OR、任意 `NOT` 组合；
+- 不将审批策略改为通用表达式树/决策表；跨策略选择仍由既有 `priority DESC, effective_from DESC, id DESC` + 生效期决定；
+- 不改变审批步骤/金额分段/快照语义。
+
+**数据模型**：
+
+- `approval_policies` 新增列 `condition_mode`：`VARCHAR(16) NOT NULL DEFAULT 'all'`，封闭值 `all | any_group`；同步 `approval_policy` schema、SQLite/PG 生成基线及新迁移（migrate/verify/rollback 三件套）。
+- 现有 `approval_policy_conditions.group_no`、`logic` 继续使用：
+  - `logic` 仍只允许 `and`（每行 `logic != 'and'` 仍拒绝，错误码 `APPROVAL_CONDITION_LOGIC_INVALID`）；
+  - `group_no` 为正整数，默认 `1`；非法值报 `APPROVAL_CONDITION_GROUP_INVALID`；
+  - `condition_mode` 非法值报 `APPROVAL_CONDITION_MODE_INVALID`。
+
+**语义**：
+
+| condition_mode | 行序 | 求值语义 | 兼容性 |
+|---|---|---|---|
+| `all`（默认） | `group_no ASC, id ASC` | 所有条件行 AND（与现状逐字节等价；`group_no` 仅作历史排序） | 历史策略 / 旧客户端不传时保持 `all` |
+| `any_group` | 先按 `group_no` 分组；组内 `id ASC` | 组内 AND；多个 `group_no` 组间 OR；空条件列表=通过；单组等价于 AND | 需显式设置 `condition_mode=any_group` 才启用 |
+
+- 实现统一走 `rule_predicate.evaluate`：`any_group` 时构造 `{logic: 'or', children: [{logic: 'and', children: [group rows...]}, ...]}` 规范 AST，不新增求值器；
+- 组内叶子 explain 仍固定 `field/op/expected/actual/passed`；组信息通过快照/信封附加 `condition_groups: [{group_no, condition_ids}]` 表达，不改变既有叶子字段结构；
+- `condition_mode=any_group` 且无任何条件行：视为条件通过（与现有一致）；空组（仅含非法/空字段行）在配置期拒绝。
+
+**配置/运行期/界面适配**：
+
+- `approval_policy_admin_service`：创建/更新/查询/校验接受 `condition_mode`（缺省 `all`）与 `group_no`；保存条件行继续整体替换；接口返回 `condition_mode` 与分组信息；旧载荷不传 `condition_mode` 时保持 `all`；
+- `document_approval_service`：`resolve` 加载策略 `condition_mode`，`_conditions_hold` 按上表构造 AST 并调用 `rule_predicate.evaluate`；快照新增 `condition_mode`、`condition_groups`，保留既有 `conditions`/`conditions_explain` 字段与顺序；
+- `rule_dry_run.dry_run_approval`、`rule_simulate_service`、`RuleExplainer` 使用同一条件构造/求值入口，传同一快照上下文；缺失 `condition_mode` 的旧 DB 行按 `all` 处理；
+- 前端审批策略面板提供 `condition_mode` 选择（默认 AND；选择 any_group 后按组展示，组间显示 OR），条件行分组编辑；不维护第二份条件语义；
+- 审计记录保存前后 `condition_mode`、条件行分组与完整元数据。
+
+**错误码与测试**：
+
+- 错误码：`APPROVAL_CONDITION_MODE_INVALID`、`APPROVAL_CONDITION_LOGIC_INVALID`、`APPROVAL_CONDITION_GROUP_INVALID`；
+- 单测覆盖：
+  - 旧策略 `condition_mode=all` 结果/explain 与改造前完全一致（含多 group_no 历史行）；
+  - `any_group` 单组等价 AND；两组 OR；组内多行 AND；空条件通过；不同组顺序稳定；
+  - 配置校验拒绝未知 mode、行 `logic=or/not`、非整数/非正 `group_no`；
+  - 快照字段完整性、explain 叶子字段与顺序、dry-run/simulate/真实 resolve 同源；
+  - 迁移添加列默认 `all`，历史行不加显式值仍走 `all`。
+
+**回滚/上线**：
+
+- 迁移回滚可移除 `condition_mode` 列（回滚前先停用/迁移 any_group 策略）；功能未启用时无行为变化；
+- 上线顺序：schema 迁移 → 配置/运行期支持 → 前端可选开放；默认策略仍为 `all`，仅显式配置 `any_group` 才生效。
+
+### 13.3 TBD-3：规则模型 bundle 导出/校验/导入（M7b，P1）
+
+**评审结论**：运行期唯一真源仍是 DB BO schema（`decision_tables`/`decision_table_entries`/`decision_definitions`/`decision_dependencies`）+ `rule_config_publish_service`（draft→publish→rollback→audit）；**不做纯 YAML 运行期，不引入双状态机**。为满足元数据即代码、Git diff、CI 评审和跨环境交付，增补确定性 bundle 能力。
+
+**bundle 结构（`bundle_version: 1`）**：
+
+- 字段集合、列名与顺序必须复用 §14.3 的 schema/`RULE_TARGETS` 派生元数据（头字段来自 `business_value_fields()`），bundle 模块不得手抄第二套头字段/子表字段清单；
+- 文件为 UTF-8 JSON（`kind: "rule_model_bundle"`），canonical 序列化：key 排序、稳定缩进、无时间戳/技术字段，便于 diff 与 hash 比对；
+- 顶层字段固定：
+  - `bundle_version`（整数，当前 1）
+  - `kind`（`rule_model_bundle`）
+  - `tables`：按 `code` 升序的决策表数组，每项包含：
+    - 业务头字段：`code/name/object_id/decision_type/hit_policy/version/effective_from/effective_to/description/previous_ids`；
+    - `entries`：按 `seq ASC`（同 seq 按稳定 JSON）排列，字段 `seq/condition/output/is_enabled/effective_from/effective_to`；`condition` 为归一规范 AST，`output` 为 typed output；
+  - `definitions`：按 `key` 升序的命名决策数组，字段：
+    - `key/name/source_kind/source_table_code/source_object_id/source_rule_type/source_rule_key_prefix/owner/version/effective_from/effective_to/description/previous_ids`；
+    - `dependencies`：按 `seq ASC` 排列，字段 `seq/depends_on_key`。
+- **不导出**：`id`、`status`、`tenant_id`、`created_at/created_by/updated_at/updated_by` 等技术/状态/租户字段；`status` 由导入流程固定为 `draft`，发布由统一发布服务产生。
+- 导出默认取各 key 的 `active` 版本；同名 key 存在 active/draft 多版本时只导出 active（无 active 时导出 draft 并在报告标注 `source_status=draft`）；`previous_ids` 按规范化 JSON 数组输出。
+
+**模块与接口**：
+
+- 纯逻辑模块 `meta/core/rule_model_bundle.py`：
+  - `canonical_serialize(bundle) -> str`
+  - `bundle_hash(bundle) -> sha256 hex`
+  - `export_bundle(data_source, *, tables=None, definitions=None) -> dict`
+  - `validate_bundle(bundle, *, data_source=None, overlap_mode='standard') -> report`（只读，零 DB 写）
+  - `import_bundle(publish_service, bundle, *, user_id=None, user_name=None) -> report`（**只写 draft**）
+- CLI `meta/tools/rule_model_bundle.py`：
+  - `export --out bundle.json [--table code ...] [--definition key ...]`
+  - `validate --bundle bundle.json [--ds ...] [--overlap-mode standard|strict]`：退出码 0/1，输出结构化 JSON findings；
+  - `import --bundle bundle.json --user <name>`：默认只做校验并输出计划；必须显式 `--write-draft` 才写入 draft。
+- API/前端（可选读/写复用现有规则配置接口）：只读导出接口可挂在规则中心配置路径下；写操作复用 `rule_config_publish_service.save_draft`，不新增状态机或直写 active 接口；UI 可提供“导出 bundle”和“导入草稿”入口。
+
+**校验规则（校验阶段零写入，全部通过后才导入）**：
+
+1. 结构校验：`kind/bundle_version` 正确；无未知顶层/条目字段；重复的 `table.code` 或 `definition.key` 直接报错；
+2. 键与别名：`code/key` 符合 slug 规则；`previous_ids` 复用 `rule_keys.normalize_previous_ids`，不得包含当前键、不得重复、不得与已发布别名冲突；已发布键的 `previous_ids` 只允许追加旧别名，不允许删除/改写已有别名；
+3. 决策表：调用 `decision_table_compiler.validate_table(..., overlap_mode=effective_mode)`，覆盖 AST、typed output、字段目录、`hit_policy`、`unique` 重叠分级（§13.4）；
+4. 命名决策：复用发布服务 `_validate_decision_definition` 的校验规则（显式 `source_*` 列组合、来源存在/启用、`dependencies` 存在/非停用、DAG 无环、跨 bundle 与本地 DB 合并后的依赖图校验）；来源/依赖可指向 bundle 内对象或本地已有 active/draft 对象；
+5. 错误按路径聚合（如 `tables[1].entries[2]`、`definitions[0].dependencies[1]`），含稳定错误码与 message；有任何 error 不写入任何 draft。
+
+**导入语义**：
+
+- 统一调用 `RuleConfigPublishService.save_draft` 写 `draft`，**绝不允许直接写 `active`**；
+- 匹配键为 `table.code` / `definition.key`：
+  - 当前 active/draft 归一化配置与 bundle 完全一致（不含技术字段/状态差异）→ 报告 `unchanged`，不新建草稿；
+  - 有差异 → 生成/更新 `draft`，报告 `draft_id` 与 `action=create|update`；
+  - 缺失于 bundle 的现有配置**不删除、不停用**（避免误删环境差异）；停用/删除仍走既有显式操作；
+- 导入结果返回逐项报告（`unchanged/created/updated/error`）与 `bundle_hash`；写 draft 的审计 `extra_data` 记录 `rule_model_bundle_hash` 与导入者；发布仍走原有 `publish` 审计；
+- 幂等性：同一 bundle 连续导入第二次结果为全 `unchanged`；任何校验失败时不写入任何 draft。
+
+**验收测试**：
+
+- 导出 → 校验 → 导入 → 再导出：canonical JSON 与 `bundle_hash` 一致；
+- 输入对象/字段/空白 JSON 顺序变化不影响 canonical 输出与 hash；
+- 导出不含 `id/status/tenant_id/created_*/updated_*`；输入含非法 AST/typed output/未知对象/悬空依赖/环/重复键/别名冲突/非法 previous_ids 时 `validate` 失败且零写入；
+- `import --write-draft` 只产生 draft，不改变 active；`unchanged` 幂等；缺失条目不删除现有配置；
+- CI 命令在坏 bundle 上非零退出；发布/回滚流程与既有 target 回归不变；
+- 代码守卫：不存在绕过发布服务直接写 `decision_tables/decision_definitions` active 的路径。
+
+### 13.4 TBD-4：`unique` 重叠分级默认阻断（M7a，P0，默认策略变更）
+
+**评审结论**：采纳头部产品 `Unique` 语义的 fail-closed 方向。`unique` 的 `exact` 与**可证明重叠**的 `suspect` 默认阻断发布；仅表达力不足的 `unknown` 保留 WARNING；`strict` 模式可把 `unknown` 升级为阻断；任何豁免必须可审计且带有效期。
+
+**分级与错误码（决策表与 BO YAML 规则集统一口径）**：
+
+| overlap 级别 | 判定含义 | `hit_policy=unique` 默认（standard） | `strict` 模式 | 错误/提示码 |
+|---|---|---|---|---|
+| `exact` | 条件归一后完全相等 | ERROR 阻断 | ERROR | `RULE_OVERLAP`（既有，不豁免） |
+| `suspect` | 已证明存在同时满足两条规则的输入（区间/枚举/生效期可满足） | **ERROR 阻断** | ERROR | `RULE_OVERLAP_CONFLICT`（新增稳定码） |
+| `unknown` | 表达力不足（OR/NOT/like/contains 等保守） | WARNING + 进入报告 | ERROR 阻断 | `RULE_OVERLAP_UNKNOWN`（既有 warning 码，strict 下升 error） |
+| `disjoint` | 可证明不重叠 | 无发现 | 无发现 | — |
+
+- 决策表 `validate_table` 与发布校验：错误消息统一带 `[table_code=... entry_seq=a,b]` 和稳定码前缀；`exact`/`suspect` 写入 `errors`；`unknown` 写入 `warnings`（strict 时写入 `errors`）；
+- BO YAML 规则集：
+  - `validate_hit_policies` 对 `unique` 的 `exact` 保留 `RULE_OVERLAP` ERROR，对 `suspect` 输出 `RULE_OVERLAP_CONFLICT` ERROR；非 `unique` 命中策略不触发该门禁；
+  - `validate_hit_policy_warnings` 只输出 `RULE_OVERLAP_UNKNOWN`（以及被豁免项的 `RULE_OVERLAP_WAIVED` 提示），不再把可证明 `suspect` 降级为 warn；
+  - 发布门禁/CI/规则审计阻断 error；YAML 加载期沿用既有 `RULE_DECLARATION_STRICT` 机制（默认收集报告不阻塞进程启动，strict 抛错），但规则中心 health 与 `rule_model_audit` 必须把 error 明确标记为阻断级；
+- 运行期语义不变：`rule_hit_policy.select('unique', ...)` 仍拒绝运行期取数；决策表 `hit_policy=unique` 命中多行仍报 `DECISION_TABLE_OVERLAP`。
+
+**统一模式开关**：
+
+- 新增统一环境变量 `RULE_OVERLAP_MODE=standard|strict`（默认 `standard`）：
+  - `standard`：上表默认（exact/suspect 阻断，unknown 警告）；
+  - `strict`：exact/suspect/unknown 全部阻断；
+  - 不提供 `off`；若配置非法值按 `standard` 并报配置错误日志，不静默关闭；
+- 兼容别名：显式 `RULE_DECISION_TABLE_STRICT=1` 对决策表等价 `strict`；`RULE_DECLARATION_STRICT=1` 对 BO 声明校验等价 `strict`；未设置时以 `RULE_OVERLAP_MODE` 为准；
+- 后续可将其提升为租户/对象级配置（复用现有配置读取方式），但不改变默认 `standard` 的阻断语义。
+
+**历史例外 allowlist（仅过渡，不静默豁免）**：
+
+- 文件 `meta/config/rule_overlap_allowlist.json`（或经既有配置表加载），结构：
+  - 顶层 `pairs` 映射稳定 pair key → `{reason, owner, expires_on}`；
+  - pair key 格式：BO 规则 `bo_yaml:<object_id>.<rule_id>|<object_id>.<rule_id>`（两键字典序排序）；决策表 `decision_table:<code>:seq:<seq_a>|seq:<seq_b>`（按 seq 字典序）；避免使用易变 row id；
+- 仅允许豁免 `suspect` / `unknown`，**`exact` 永不豁免**；
+- allowlist 条目必须含非空 `reason/owner/expires_on`；过期后冲突重新变为 ERROR，并额外输出 `RULE_OVERLAP_WAIVER_EXPIRED`；
+- 命中有效豁免时报告 WARNING `RULE_OVERLAP_WAIVED`（message 含原级别与 reason/expires_on），并进入发布审计/规则审计，不允许从报告中消失。
+
+**存量迁移与发布流程**：
+
+1. 先用 `rule_model_audit` / `list_health` 全量扫描现有 `hit_policy=unique` 的 BO 规则与决策表，列出 exact/suspect/unknown；
+2. `exact` 必须直接修复或删除重叠规则（不允许加白）；`suspect` 逐项人工评审，确认是历史合法例外才登记 allowlist（默认有效期建议 ≤90 天），否则修复；
+3. 切默认 `standard` 门禁；新发布/CI 默认阻断 exact+suspect；存量加载报表展示但可按既有声明校验策略平滑过渡；
+4. 到期前由审计报告提示清理 allowlist；不提供永久静默白名单。
+
+**验收测试**：
+
+- `rule_overlap_check` 级别回归保持：`>100` vs `>=100` → suspect；`>100` vs `<=100` → disjoint；枚举/生效期测试保持；
+- 决策表 `hit_policy=unique`：exact/suspect 默认 `validate_table` 返回 errors（含 `RULE_OVERLAP`/`RULE_OVERLAP_CONFLICT` 与 seq）；unknown 默认 warnings，`strict`/`RULE_OVERLAP_MODE=strict`/`RULE_DECISION_TABLE_STRICT=1` 升 errors；发布服务默认阻断；
+- BO 规则集 `unique`：exact/suspect 发布门禁阻断；unknown 报告 warning；strict 阻断；其他 hit_policy 不受影响；
+- allowlist：有效豁免变为 `RULE_OVERLAP_WAIVED` 并留痕；过期产生 `RULE_OVERLAP_WAIVER_EXPIRED` 阻断；`exact` 即使写 allowlist 也阻断；非法/缺字段条目不得静默忽略；
+- 运行期 unique 多命中仍报 `DECISION_TABLE_OVERLAP`；`rule_hit_policy.select` 仍拒绝 unique 取数；
+- 迁移/审计测试：存量报告可枚举 pair、level、建议动作；发布/回滚/历史行为不变。
+
+### 13.5 TBD-5：不新增 `priority` 命中策略；`collect` 触发门禁（无代码增量）
+
+**评审结论**：
+
+- **不新增 `priority` 命中策略**。现有 `ORDER_BY = ('priority DESC', 'effective_from DESC', 'id DESC')` 已表达优先级排序；`first` 即“按固定顺序取首条”。`priority` 是排序字段，不是 `HIT_POLICIES` 枚举值，避免排序语义与命中策略双口径。
+- 决策表行序继续固定 `seq ASC, id ASC`；不新增 `order_by` 字段，不把 `priority` 列为决策表命中策略。`HIT_POLICIES` 保持 `('first', 'all', 'unique')`，`validate_hit_policy('priority')` 必须返回非法理由；
+- **`collect` 暂不实现**；`all` 已覆盖“返回全部命中”，聚合由调用方或命名决策消费。只有同时满足以下触发条件，才另立增量 spec：
+  1. 业务场景确实需要单次决策调用对多条命中做确定性聚合（`sum/min/max/count/list` 之一）；
+  2. 不能通过 `hit_policy=all` + 调用方/命名决策组合清晰表达；
+  3. 有明确的 typed output 同质契约与聚合字段；
+  4. 能给出 explain、试算、回滚与审计的确定性语义。
+
+**未来 `collect` 的最小设计约束（仅在触发后启用，不在本 spec 实施）**：
+
+- owner 仍是 `rule_hit_policy`；新增 `collect` 必须同步 `HIT_POLICIES`、`SELECTION_POLICIES`、`validate_hit_policy`、运行期 `select` 与所有引用词表的 schema/API/view-config；
+- 聚合操作显式声明（不得隐藏默认聚合），如决策表新增 `collect_agg ∈ {list,sum,min,max,count}` 与对应输出字段/值域校验；非 `collect` 策略填写该字段必须报错；
+- 仅允许同质输出聚合；`sum/min/max` 仅数值字段，`count` 返回整数，`list` 保留稳定行序；不支持的组合在编译/发布期失败；
+- explain 必须列出全部命中行及聚合过程；试算/审计/回滚与规则中心筛选值域同步；
+- 缺失/非法聚合配置、空命中、混合类型、非 `collect` 传聚合字段均要有负向测试。
+
+**当前验收守卫**：
+
+- 契约测试断言 `HIT_POLICIES == ('first', 'all', 'unique')`，`priority` 与 `collect` 均被 `validate_hit_policy` 拒绝；`ORDER_BY` 仍为固定三元组；决策表 schema/编译器拒绝 `hit_policy=priority/collect`；规则中心 `decision_meta.hit_policies` 与该词表同源。
+
+### 13.6 实施顺序与验收汇总（M7）
+
+| 增量 | 对应 TBD | 优先级 | 依赖 | 主要产出 | 关键验收 |
+|---|---|---|---|---|---|
+| M7a unique 默认阻断 | TBD-4 | P0 | M1/M2/M6 | `rule_overlap_check`/validator 分级；`RULE_OVERLAP_MODE`；allowlist 与存量报告；决策表/BO 发布门禁 | exact+suspect 默认阻断；unknown WARNING/strict 阻断；allowlist 过期/留痕；迁移报告 |
+| M7b bundle 导出/导入/CI | TBD-3 | P1 | M4/M5/M6 | `rule_model_bundle.py` + CLI；canonical JSON/hash；validate/import(draft only) | round-trip hash；坏 bundle 零写入；只写 draft；幂等；不删缺失配置 |
+| M7c 审批一层 OR 分组 | TBD-1 | P1（按业务需求） | M1/M3/M5 | `condition_mode=all\|any_group` + 迁移；审批配置/运行期/快照/explain/试算/前端 | 默认 all 不变；any_group DNF 正确；错误码/快照/试算同源 |
+| TBD-2 统一模型定稿 | TBD-2 | — | M1–M6 | 无代码增量；契约守卫与文档澄清 | 决策表仍三类；6 类 Decision 双向闭合；无平行模型 |
+| TBD-5 priority/collect 门禁 | TBD-5 | — | M1/M2/M4 | 无代码增量；契约守卫与触发清单 | 词表不变；priority/collect 被拒；collect 触发条件记录 |
+
+**M7 总体验收**：
+
+- 上表各增量按 §11 对应未勾选项逐项验收；TBD-4 涉及默认门禁变更，需在合并前产出存量扫描报告与 allowlist 迁移说明；
+- 所有新增/变更 schema、环境开关、错误码、API/CLI 参数同步文档与测试；不得绕开 `rule_config_publish_service` 的状态机；
+- TBD-2/TBD-5 保持“不新增实现”，仅新增守卫测试防止后续回归引入 `priority/collect` 或第四类决策表输出。
+
+---
+
+## 14. 单一事实与元数据模型驱动整改（M8）
+
+> 实施状态：M8a–M8d 已实现并通过契约/回归测试（2026-12-18）；M7a/M7b/M7c 尚未实施。
+> 来源：2026-12-18 单一事实/元数据模型驱动审视结论。
+> 目标：在 M7 增量实施前（或并行于 M7a）收敛算子、字段类型矩阵、决策表子词表、发布字段列表的重复定义，把“owner 唯一 + 元数据派生 + 契约守卫”固化为实现约束。
+> 原则：**模型/语义词表归 owner 模块；schema 是字段/列元数据真源；UI 渲染、校验、发布、bundle、审计均消费同一元数据，不手抄第二份。**
+
+### 14.0 单一事实与元数据职责矩阵
+
+| 元数据/契约 | 唯一 owner | 必须由 owner 派生/消费的方 | 当前问题（整改项） |
+|---|---|---|---|
+| 规范算子、别名、展示 symbol/label | `meta/core/rule_predicate.py`（或由新增 `rule_operator_catalog.py` 统一持有并由 `rule_predicate` re-export） | `rule_fact_catalog`、`condition_parser` SQL 适配、`condition_permission_service`、规则中心前端、审计/测试 | 前后端各维护一套符号/标签/别名；标签已漂移；前端未消费 `operator_catalog`（§14.1） |
+| 字段类型 → 允许算子能力矩阵 | 同上（规则模型算子元数据 owner） | `rule_fact_catalog`、`condition_permission_service`、字段元数据/前端下拉、`condition_parser` 兼容校验 | 矩阵仍写在 legacy `condition_parser` 且用 SQL 符号；`NOT LIKE` 等无法归一被静默过滤；无匹配 fallback 全量算子（§14.1） |
+| 决策表允许 `decision_type` / validation 输出 `severity` | `meta/core/rule_decisions.py` | `decision_table_compiler`、`rule_catalog_service.decision_meta`、规则中心 schema/view、测试 | 编译器硬编码 `MVP_DECISION_TYPES` 字面量和独立 severity 三元组，未在 owner 声明子集/排除原因（§14.2） |
+| 决策表/命名决策可写业务字段与列元数据 | `meta/schemas/decision_table.yaml` / `decision_definition.yaml` + 生成的 schema 基线 | `rule_targets.value_fields`、`rule_config_publish_service` 归一/写库、TBD-3 bundle 导出/导入、schema introspector | `RULE_TARGETS.value_fields`、`_normalize_decision` 与 schema 手工双写；新增字段需多处同改且无契约测试（§14.3） |
+| 动作/命中策略/场景/来源/键前缀等（已收敛项） | `rule_decisions` / `rule_hit_policy` / `rule_scenarios` / `rule_keys` | 编译、发布、试算、审计、视图 | 已有 owner 与契约测试；M8d 扩展一致性审计守卫（§14.4） |
+
+**硬约束（M8 起所有后续增量必须遵守）**：
+
+1. 新增枚举/词表只能在其 owner 模块定义一次，禁止在服务/工具/前端/测试中复制字面量；允许派生集合，但必须显式从 owner 取值或过滤并在 owner 记录子集理由。
+2. 新增业务字段只改 schema YAML + 迁移（如需要）并重新生成 SQL；发布目标、归一器、bundle、测试通过元数据派生，不得手改多份列表。
+3. 前端展示/选项默认消费后端元数据（`/rules/fact-catalog` `operator_catalog`、`decision_meta`），本地仅允许无业务语义的渲染 fallback，且契约测试保证 fallback 不形成第二真源。
+4. 每次新增 owner 元数据同步补契约测试，并让 `rule_model_audit` 能发现漂移（§14.4）。
+
+### 14.1 M8a（P1）：算子元数据与字段类型能力矩阵唯一源
+
+#### 14.1.1 统一 owner 数据结构
+
+在 `meta/core/rule_predicate.py` 内（或抽成无业务依赖的 `meta/core/rule_operator_catalog.py` 并由 `rule_predicate` re-export；现有 `from meta.core.rule_predicate import OPERATORS` / `OPERATOR_ALIASES` 保持兼容）定义一份算子元数据：
+
+- `OPERATOR_SPECS`（每算子一条，冻结/不可变结构）：`code`、`symbol`、`label`、`abstract_label`（UI 长标签可选）、`aliases`、`field_types` 或独立 `FIELD_TYPE_OPERATORS`（见下）、`sql_op`（legacy SQL 适配映射，仅适配层使用）；
+- 由 `OPERATOR_SPECS` 派生且成为唯一输出的兼容常量：
+  - `OPERATORS`（规范 code 顺序集合，保持现有 13 个顺序与成员不变：`eq/ne/gt/ge/lt/le/in/not_in/between/is_null/is_not_null/like/contains`）；
+  - `OPERATOR_ALIASES`（由 specs 派生，必须覆盖当前全部别名，含 `=`/`==`/`!=`/`<>`/`gte`/`lte`/`not in` 等）；
+  - `OPERATOR_SYMBOLS`、`OPERATOR_LABELS`（展示元数据唯一源；当前 `rule_fact_catalog` 的字典移出/转 re-export）；
+  - `operator_catalog()`（面向 API 的 `[{code,symbol,label,aliases}]`，由 specs 生成）；
+- 字段类型能力矩阵同处 owner 定义（规范 code，不再使用 SQL 符号）：
+
+| 字段类型组 | 兼容矩阵（迁移基线，规范 code） | 说明 |
+|---|---|---|
+| `number`（integer/int/number/decimal/float） | `eq/ne/gt/ge/lt/le/in/not_in` | 由 legacy `= != > >= < <= IN NOT IN` 归一而来 |
+| `date`（date/datetime/timestamp） | `eq/ne/gt/ge/lt/le` | 一致 |
+| `boolean`（boolean/bool） | `eq/ne` | 一致 |
+| `text` | `like` | legacy `NOT LIKE` 不在 `rule_predicate.OPERATORS`；不进入规则模型能力；如后续要支持 `not_like` 必须先入 `OPERATORS` 并补求值/explain |
+| `string`/未知类型 | `eq/ne/like/in/not_in` | 未知类型明确回退 `string`；**禁止**“匹配为空则返回全量 `OPERATORS`” |
+| 系统字段 / 决策输出动态事实 / 度量 | `OPERATORS` 全量 | 保持现有 `rule_fact_catalog` 行为；类型约束由具体字段元数据覆盖 |
+
+- 提供 owner API：`operators_for_field_type(field_type) -> Tuple[str, ...]`、`is_operator_allowed(field_type, op) -> bool`（先 `normalize_operator` 归一，再校验，兼容旧别名）；`operator_catalog()` 中 `aliases` 包含符号与别名，避免前端再维护一份。
+- `OPERATOR_ALIASES` 是否支持 `between/is_null/...` 的符号表达保持现状；新增别名必须在 spec 中使用 owner 的 `aliases` 定义并补归一测试。
+
+#### 14.1.2 `condition_parser` 降级为 SQL/表达式适配层
+
+- [condition_parser.py](file:///d:/filework/excel-to-diagram/meta/core/condition_parser.py) 不再拥有 `OPERATORS_BY_FIELD_TYPE` 业务矩阵：
+  - `allowed_operators_for(field_type)` 改为委托 owner `operators_for_field_type`，返回**规范 code**（不再返回 `=`/`LIKE`/`NOT IN` 等 SQL 符号）；
+  - `validate_operator(field_type, op)` 委托 owner `is_operator_allowed`，先归一化别名；`IS NULL/IS NOT NULL` 按 owner 字段矩阵/兼容规则明确处理，不再靠隐式 `_NULL_OPS` 复制；
+  - 保留 SQL 构造所需的 `sql_operator_for(code)` 或等价映射（由 `OPERATOR_SPECS.sql_op` 派生）；`SUPPORTED_OPS` 仅作为 SQL/旧表达式求值适配集合，不再被下游当作规则模型算子真源。
+- `rule_fact_catalog`：
+  - 删除本地 `OPERATOR_SYMBOLS/OPERATOR_LABELS` 及自行拼装逻辑；`operators_payload()`/`operator_catalog()` 直接从 owner 导出；
+  - `_allowed_for_type` 直接调用 owner `operators_for_field_type`，不做静默过滤，不 fallback 全量；`allowed_operators` 仍为排序后的 `OPERATORS`，字段/输出事实按字段类型或动态全量下发；
+  - `/rules/fact-catalog` 响应结构保持 `allowed_operators` + `operators_payload`（含 `atoms`、`operator_catalog`）兼容；新增 `operator_catalog` 必须被前端消费（§14.1.3）。
+- `condition_permission_service`：
+  - 字段元数据接口改为下发 owner 规范 code（与 fact catalog 同源）；如外部调用方仍需要 SQL 符号，可在响应附带兼容字段或前端用 `operator_catalog.symbol` 渲染，**不得后端再返回第二套符号词表**；
+  - 相关权限/校验测试改为断言规范 code 集合与 owner 一致。
+- 迁移注意：任何存量数据/外部 payload 使用 SQL 符号的写路径必须经过 `normalize_operator`/`is_operator_allowed` 归一，不能因去除 `condition_parser` 矩阵而拒绝合法旧别名；`NOT LIKE` 存量数据保留读兼容（按既有 parser 语义），但新 UI 不再提供该算子，是否升级为 `not_like` 走独立增量。
+
+#### 14.1.3 前端算子展示/归一消费元数据
+
+- 规则中心加载 `/rules/fact-catalog`（或现有字段元数据/规则中心初始化接口）时把 `operators_payload.operator_catalog` 注入共享状态/组合式函数（如 `useOperatorCatalog`），前端：
+  - 删除本地 `OPERATOR_SYMBOLS`、`OPERATOR_LABELS` 业务字典；
+  - `OP_ALIASES`、`normalizeOp`、`getOperatorOptions`、`operatorLabel` 都从注入的 catalog 派生；catalog 未加载时仅允许：
+    - 选项列表为空/加载态，不用本地猜测算子；
+    - `normalizeOp` 仅做大小写/空白和 catalog 已给别名（如 `==`→`eq` 若 owner 定义）归一，未知值原样返回；
+  - `approvalPolicyConditions.js` 不再直接依赖本地算子常量；由审批策略页/规则中心传入 catalog 或调用共享 store；离线单测注入后端 `operator_catalog()` 同构 fixture。
+- 契约测试：
+  - Python 契约测试断言 `operator_catalog()` 字段完整、`aliases` 与 `OPERATOR_ALIASES` 双向一致、所有返回 code 均在 `OPERATORS`；
+  - 前端 Vitest 使用后端 catalog fixture 断言 symbol/label/options/aliases 与后端输出一致，且代码中不存在第二份 `OPERATOR_LABELS`/`OPERATOR_SYMBOLS`；
+  - E2E/组件测试断言字段/审批条件下拉的 label 与 backend catalog 一致，`gte/lte` 等别名归一正确。
+
+### 14.2 M8b（P2）：决策表子词表 owner 化
+
+**owner 新增**（`meta/core/rule_decisions.py`）：
+
+- `DECISION_TABLE_DECISION_TYPES: Tuple[str, ...] = ('validation', 'default', 'integration_route')`：决策表载体允许输出子集，显式归属 `rule_decisions`；被 `DECISION_TYPES` 包含由模块导入时断言；
+- `DECISION_TABLE_OUTPUT_SEVERITIES: Tuple[str, ...] = ('error', 'warning', 'info')`：决策表 validation 输出允许严重级子集；显式记录 `tech_debt` 排除原因（表输出面向运行时阻断/提示，`tech_debt` 属规则治理审计分级，不进入决策表输出），并在 `rule_decisions` 用断言保证是其 `VALID_SEVERITIES` 真子集；
+- 可选 `DECISION_TABLE_CAPABILITIES` 汇总供 `decision_meta` 直接序列化（`decision_types`、`output_severities`、`source_kinds` 引用 `decision_runtime.VALID_SOURCE_KINDS` 等），不在目录服务再拼字面量。
+
+**消费方改造**：
+
+- `decision_table_compiler`：`MVP_DECISION_TYPES` 引用 `DECISION_TABLE_DECISION_TYPES`（保留旧名作为 re-export 兼容测试/代码），`VALIDATION_OUTPUT_SEVERITIES` 引用 owner 常量；删除本地字面量元组；
+- `rule_catalog_service`：`decision_meta` 下发 `decision_types`、`output_severities`（新增字段，前端/配置校验读取；`hit_policies` 继续从 `rule_hit_policy.HIT_POLICIES`、`source_kinds` 从 `decision_runtime`、`row_order` 从 compiler/owner）；
+- `rule_center_view.yaml`/前端 `DecisionConfigEditor.vue`/`decisionConfig.js`：校验提示/下拉直接读 `decision_meta.output_severities`，不手写 `['error','warning','info']`；schema `decision_table.yaml` 描述字段的枚举与 owner 对齐（避免文档与实际不同步）；
+- `rule_model_audit`：新增检查 `MVP_DECISION_TYPES`/severity 与 owner 一致、`decision_meta` 与 owner 一致、决策表 schema描述枚举与 owner 文案一致（或不再硬编码具体词表到 schema description，引用元数据名）。
+
+**验收测试**：
+
+- `test_rule_decisions`（或现有契约文件）断言子集合法性、`DECISION_TABLE_DECISION_TYPES ⊂ DECISION_TYPES`、`DECISION_TABLE_OUTPUT_SEVERITIES ⊂ VALID_SEVERITIES`；
+- `test_rule_center_view_contract` 断言 `decision_meta.decision_types == list(DECISION_TABLE_DECISION_TYPES)`、`output_severities` 一致、前后端无重复字面量（静态 grep/architecture test）；
+- `test_decision_table` 覆盖非法 decision_type/severity 仍拒绝且报错文案来自 owner；编译/发布/试算回归通过。
+
+### 14.3 M8c（P2）：发布字段与 schema 元数据同源
+
+**目标**：决策表/命名决策的可写业务字段、列顺序、发布归一、bundle 导出/导入全部由 schema 元数据派生，消除 `rule_targets.py`、`_normalize_decision`、未来 bundle 的手工双写。
+
+**实现方案**：
+
+1. **元数据读取 helper**（`meta/core/schema_metadata.py` 或现有 schema loader 的公共函数）：
+   - 复用 `rule_ids.load_schema_docs()`/schema 目录加载 YAML，返回 `fields`（id、db_column、type、required、nullable、默认/派生标记等），按 schema 声明顺序；
+   - 提供 `business_value_fields(schema_name, *, natural_key, managed_fields=('id','status'))`，默认排除 `id/status/natural_key`（decision_table 为 `code`，decision_definition 为 `key`），其余字段即 `value_fields`；如某 target 需额外排除/派生，必须在 target 元数据中显式声明理由，不得用隐式 list 复制；
+   - schema 中补机器可读标记（如 field `publish.derived: false` 或 `ui/operations` 元数据）仅当默认排除规则不足；不把发布逻辑写进 YAML 表达式。
+2. **`rule_targets.RULE_TARGETS` 去手工字段列表**：
+   - `decision_table`、`decision_definition` 的 target 配置改为 `schema: 'decision_table' | 'decision_definition'` + `natural_key`，`value_fields` 在导入/build 时由 `business_value_fields()` 派生并缓存（保留 `RULE_TARGETS[target]['value_fields']` 读取接口兼容现有调用方，测试确认值与 schema 派生一致，顺序为 schema 字段顺序）；
+   - `key_fields`、`source`、表名等仍由 target 元数据持有；其他 legacy target 可先在 M8c 保持显式，但纳入同一契约测试（value_fields 必须是其对应 schema 业务字段的子集/相等，差异需在 target 中明示 `exclude_fields` + 理由），后续逐 target 收敛。
+3. **发布服务归一/写库去重**：
+   - `_write_draft_header` 已按 `spec['value_fields']` 循环；确保其列顺序与派生字段一致，不再出现漏列/多列；
+   - `_normalize_decision` 改为：
+     - 先按 `spec['value_fields']` 取可写头字段，应用字段级 canonicalizer 注册表（如 `previous_ids -> previous_ids_to_json`，保留 `name/description` trimming、`version/effective_*` 归一规则，按字段类型/json列声明而非手写 return 字典）；
+     - 再追加子项归一：decision_table `entries`（复用编译器输出归一）、decision_definition `dependencies`（JSON 归一/去重校验）；禁止在目标函数里重复抄写头字段名列表；
+   - 发布校验（`_validate_decision_table`/`_validate_decision_definition`）读取同一 target/schema 元数据做必填、字段类型/枚举检查，错误码和文案稳定；字段级校验规则（对象存在、来源列组合、DAG）保留在 owner/校验函数。
+4. **M7b bundle 复用**：
+   - `rule_model_bundle.export_bundle`/`validate_bundle`/`import_bundle` 的头字段集合与排序直接使用 `RULE_TARGETS[target]['value_fields']`（及 schema 子表明细），不得在 bundle 模块定义第二组字段白名单；bundle diff/hash 测试随 M8c 一起建立；
+   - `previous_ids` 等 JSON 字段用同一 canonicalizer，保证发布后的 DB 值与导出 bundle 的 canonical 形式可比较。
+5. **变更流程固化**：
+   - 新增/修改 schema 业务字段时：改 YAML → 重新生成 SQLite/PG 基线 + 迁移（如需要）→ 发布/归一/校验/测试/前端通过元数据自动跟随；除字段级语义函数外无需改 `rule_targets` 列表；
+   - 在 spec/PR 模板中要求说明字段 owner 与受影响消费方（`rule_targets` 派生、bundle、UI `view config`/表单）。
+
+**验收测试**：
+
+- `test_rule_targets_schema_contract.py`：对 `decision_table`/`decision_definition` 断言 `RULE_TARGETS[target]['value_fields'] == tuple(business_value_fields(...))`；断言字段顺序与 schema 一致；任意新增 schema 字段测试 fixture 模拟时必须自动出现在 value_fields，不允许手工漏配；
+- 发布服务测试：使用动态字段顺序/新增字段 fixture，`_write_draft_header` INSERT/UPDATE 列集合与参数一致，`_normalize_decision` 输出包含所有 value_fields（包括 `previous_ids`），不丢字段；旧请求缺省字段仍按既有默认/None 处理；
+- 迁移/schema 生成回归：`generated_schema.sql`/PG 与 YAML 单源一致；
+- bundle（M7b 完成后）assert 导出字段集合等于派生 value_fields，round-trip 不引入额外技术字段。
+
+### 14.4 M8d（P2）：元数据一致性守卫与审计扩展
+
+**测试守卫（CI 必跑）**：
+
+- `meta/tests/service/rule/test_operator_single_source.py`：
+  - `OPERATORS/OPERATOR_ALIASES/OPERATOR_SYMBOLS/OPERATOR_LABELS/operator_catalog()` 全部由 `OPERATOR_SPECS` 派生一致；
+  - `operators_for_field_type(t)` 对全部字段类型返回规范 code、非空、⊆ `OPERATORS`，且未知类型明确回退 `string` 而非全量；
+  - `condition_parser.allowed_operators_for`、`validate_operator`、`condition_permission_service` 字段元数据与 owner 同源；
+  - 静态/结构守卫：`rule_fact_catalog`/`condition_parser`/服务中不出现手写算子 symbol/label 字典或 `OPERATORS_BY_FIELD_TYPE` 业务矩列表。
+- 前端 `src/composables/conditionRule/__tests__/operators.spec.js`：注入后端同构 catalog fixture，断言 options/labels/aliases/normalizeOp；断言 `operators.ts` 无第二份业务标签表（或仅渲染 fallback 且代码审查/静态测试确认）。
+- `test_rule_center_view_contract.py` 增强：`decision_meta` 全字段来自 owner（types/hit_policies/validation_dispositions/row_order/source_kinds/output_severities），`rule_center_view.yaml` 中相关枚举/标签引用一致。
+- `test_rule_targets_schema_contract.py`（§14.3）。
+
+**`rule_model_audit.py` 扩展**（finding 类别 `metadata_consistency`）：
+
+- 检查算子 catalog/能力矩阵/别名与 `rule_predicate` owner 一致；
+- 检查决策表 `decision_type`/severity 与 `rule_decisions` owner 一致，`decision_meta` 与 owner 一致；
+- 检查 `RULE_TARGETS.value_fields` 与 schema 元数据派生一致（声明差异必须在允许列表且有原因）；
+- 检查 TBD/M7 新增枚举（`condition_mode`、`RULE_OVERLAP_MODE`/错误码、allowlist schema、bundle 版本）是否只在 owner 定义并被消费方引用（M7 增量落地时必须挂入此检查）；
+- `--strict` 时任何 metadata_consistency ERROR 使审计/CI 失败；非 strict 时输出 finding 但不静默通过退出码（CI 用 strict）。
+
+### 14.5 实施任务拆解与顺序
+
+| 任务 ID | 内容 | 优先级 | 依赖 | 验收产物 |
+|---|---|---|---|---|
+| M8a-1 | 新建/扩展算子元数据 owner（`OPERATOR_SPECS`、派生常量、字段类型能力矩阵、`operator_catalog`），补 owner 单测 | P1 | 无 | owner 单测全绿；现有算子成员/别名不变 |
+| M8a-2 | `condition_parser`/`condition_permission_service`/`rule_fact_catalog` 改为消费 owner；去除 SQL 矩阵真源与静默 fallback；兼容旧别名测试 | P1 | M8a-1 | 字段元数据/fact catalog 算子集合一致；`NOT LIKE` 兼容边界测试 |
+| M8a-3 | 前端 `operators.ts`/`approvalPolicyConditions.js` 改为 catalog 驱动，删除业务标签/符号双写；更新 Vitest/E2E | P1 | M8a-1/M8a-2 | 前端测试与后端 catalog fixture 一致 |
+| M8b | `rule_decisions` 增加决策表类型/严重级子集 owner；compiler/catalog/view/frontend/audit 消费；契约测试 | P2 | 无（可与 M8a 并行） | 无重复字面量；`decision_meta` 新字段测试 |
+| M8c | schema 元数据 helper + `RULE_TARGETS` 派生 + `_normalize_decision` 字段级 canonicalizer + 契约测试；为 M7b bundle 提供字段来源 | P2 | M8b（可并行 M8a） | `test_rule_targets_schema_contract.py`；发布字段不丢 |
+| M8d | `rule_model_audit` metadata_consistency + CI 守卫测试 + 文档/schema 流程约束 | P2 | M8a/M8b/M8c 接口稳定后持续 | audit strict 通过；漂移负向测试失败 |
+| M7a（TBD-4） | unique 重叠默认阻断 + allowlist + 统一模式（§13.4） | P0 | M1/M2/M6（可与 M8a/M8b 并行；overlap 模式常量归 `rule_hit_policy`/owner 并接入 M8d） | §13.4 验收 |
+| M7b（TBD-3） | bundle 导出/校验/导入（§13.3） | P1 | **M8c**（字段派生）、M4/M5/M6 | §13.3 验收 + 字段集合与 M8c 一致 |
+| M7c（TBD-1） | 审批一层 OR-of-AND 分组（§13.1） | P1 | M1/M3/M5、M8c（字段/枚举归 schema+owner） | §13.1 验收；`condition_mode` 仅 owner/schema 定义 |
+
+**实施顺序建议**：
+
+1. 先做 **M8a-1 → M8a-2 → M8a-3**（算子是跨层最高风险漂移，且改动边界清晰）；
+2. 并行做 **M8b**（小改动，清掉决策表硬编码）与 **M8c**（发布字段派生，为 bundle 铺路）；
+3. **M7a** 可与 M8b/M8c 并行启动（独立 P0 门禁）；但新增 `RULE_OVERLAP_MODE`/错误码/allowlist 结构先按 §14.0 归属 `rule_hit_policy`/新 owner，并纳入 M8d 审计；
+4. **M7b** 必须在 **M8c** 后启动，bundle 字段直接引用派生元数据；**M7c** 在 M8c 后启动，`condition_mode` 入 schema 并只由 owner/元数据暴露给前端/服务；
+5. **M8d** 随每个增量补守卫，最后统一 `--strict` 审计与 CI。
+
+**M8 风险与控制**：
+
+- 风险 1：把 `condition_parser` 返回从 SQL 符号改为规范 code 影响既有调用方/前端展示。控制：先全局检索 `allowed_operators_for`/`validate_operator` 调用点，更新契约测试；保留 `normalize_operator` 入参兼容；外部 API 若需符号，由前端 catalog `symbol` 渲染，不做后端双词表。
+- 风险 2：schema 派生字段顺序变化影响 SQL 列序或测试断言。控制：以 schema 字段顺序为准一次性调整 `_write_draft_header`/归一/测试；SQL INSERT 使用显式列名，不依赖列序；迁移不改 DB 列序。
+- 风险 3：新 TBD 增量再次引入手工字段/枚举。控制：M8d `metadata_consistency` 检查覆盖新增字段；PR 验收要求列明 owner 与消费方；架构测试扫描字面量词表。
+
+**M8 总体验收**：§11 的 M8a–M8d 勾选全部完成；`rule_model_audit --strict` 无 `metadata_consistency` 错误；新增/修改测试覆盖跨层漂移负向场景；spec/schema/view config/前端/发布/bundle 文档同步更新。

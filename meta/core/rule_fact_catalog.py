@@ -3,58 +3,24 @@
 
 口径：
   - 事实来源 = BO 字段 + 系统字段 + 派生度量 + 命名决策输出（decisions.<key>.<field>）；
-  - ``allowed_operators`` 以 :mod:`meta.core.rule_predicate` 的规范算子为唯一真源；
-  - 字段类型 → 算子矩阵复用 :func:`meta.core.condition_parser.allowed_operators_for`
-    （前端条件构建器只保留 UI 符号映射，不再手抄白名单）。
+  - ``allowed_operators``、展示符号/标签、字段类型 → 算子能力矩阵全部以
+    :mod:`meta.core.rule_predicate`（``OPERATOR_SPECS`` / ``FIELD_TYPE_OPERATORS``）
+    为唯一真源；本模块仅组装事实目录，不再维护第二份算子矩阵。
 """
 from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Set
 
-from meta.core.condition_parser import (
-    OPERATORS_BY_FIELD_TYPE,
-    allowed_operators_for,
-)
 from meta.core.models import registry
 from meta.core.rule_metrics import DEFAULT_METRIC_REGISTRY
 from meta.core.rule_predicate import (
-    OPERATOR_ALIASES,
+    OPERATOR_LABELS,
+    OPERATOR_SYMBOLS,
     OPERATORS,
-    normalize_operator,
+    field_type_operators_map,
+    operator_catalog,
+    operators_for_field_type,
 )
-
-#: 规范算子 → UI 符号（仅展示层映射）
-OPERATOR_SYMBOLS: Dict[str, str] = {
-    'eq': '=',
-    'ne': '!=',
-    'gt': '>',
-    'ge': '>=',
-    'lt': '<',
-    'le': '<=',
-    'in': 'IN',
-    'not_in': 'NOT IN',
-    'between': 'BETWEEN',
-    'is_null': 'IS NULL',
-    'is_not_null': 'IS NOT NULL',
-    'like': 'LIKE',
-    'contains': 'CONTAINS',
-}
-
-OPERATOR_LABELS: Dict[str, str] = {
-    'eq': '等于',
-    'ne': '不等于',
-    'gt': '大于',
-    'ge': '大于等于',
-    'lt': '小于',
-    'le': '小于等于',
-    'in': '在列表中',
-    'not_in': '不在列表中',
-    'between': '介于',
-    'is_null': '为空',
-    'is_not_null': '不为空',
-    'like': '模糊匹配',
-    'contains': '包含',
-}
 
 _SYSTEM_FACT_FIELDS: Dict[str, Dict[str, Any]] = {
     'id': {'data_type': 'integer', 'label': 'ID'},
@@ -74,31 +40,8 @@ def allowed_operators() -> List[str]:
 
 
 def _allowed_for_type(field_type: str) -> List[str]:
-    """字段类型矩阵符号 → 规范算子代码（去重保序，封闭于 OPERATORS）。"""
-    result: List[str] = []
-    seen: Set[str] = set()
-    for raw in allowed_operators_for(field_type):
-        code = normalize_operator(raw)
-        if code in OPERATORS and code not in seen:
-            seen.add(code)
-            result.append(code)
-    return result or allowed_operators()
-
-
-def operator_catalog() -> List[Dict[str, Any]]:
-    """算子能力声明（code / symbol / label / aliases），供前端渲染与别名归一。"""
-    items: List[Dict[str, Any]] = []
-    for code in allowed_operators():
-        aliases = sorted(
-            alias for alias, canonical in OPERATOR_ALIASES.items()
-            if canonical == code)
-        items.append({
-            'code': code,
-            'symbol': OPERATOR_SYMBOLS.get(code, code),
-            'label': OPERATOR_LABELS.get(code, code),
-            'aliases': aliases,
-        })
-    return items
+    """字段类型 → 规范算子（由 rule_predicate owner 派生，不做静默全量 fallback）。"""
+    return list(operators_for_field_type(field_type))
 
 
 def _field_type_of(field: Any) -> str:
@@ -233,6 +176,6 @@ def operators_payload() -> Dict[str, Any]:
         'operators': operator_catalog(),
         'atoms': atom_catalog(),
         'field_type_operators': {
-            key: list(value) for key, value in OPERATORS_BY_FIELD_TYPE.items()
+            key: list(value) for key, value in field_type_operators_map().items()
         },
     }

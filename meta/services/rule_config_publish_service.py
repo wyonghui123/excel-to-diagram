@@ -792,6 +792,38 @@ class RuleConfigPublishService:
                 f"VALUES ({placeholders})",
                 tuple(row.values()))
 
+    def _normalize_decision_header(
+            self, target: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """按 target/schema 元数据归一决策表/命名决策头字段（不手抄字段列表）。"""
+        from meta.core.schema_metadata import (
+            schema_field_defaults,
+            schema_required_fields,
+        )
+
+        def _text(value: Any) -> Optional[str]:
+            if value is None or value == '':
+                return None
+            return str(value).strip()
+
+        spec = self._spec(target)
+        schema = spec.get('schema')
+        required = set(schema_required_fields(schema)) if schema else set()
+        defaults = schema_field_defaults(schema) if schema else {}
+        header: Dict[str, Any] = {}
+        for field in spec['key_fields']:
+            header[field] = _text(payload.get(field)) or ''
+        for field in spec['value_fields']:
+            raw = payload.get(field)
+            if raw is None and field in defaults:
+                raw = defaults.get(field)
+            if field == 'previous_ids':
+                header[field] = self._canonical_previous_ids(raw)
+            elif field in required:
+                header[field] = _text(raw) or ''
+            else:
+                header[field] = _text(raw)
+        return header
+
     def _normalize_decision(self, target: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         def _text(value: Any) -> Optional[str]:
             if value is None or value == '':
@@ -823,19 +855,9 @@ class RuleConfigPublishService:
                     'effective_from': _text(raw.get('effective_from')),
                     'effective_to': _text(raw.get('effective_to')),
                 })
-            return {
-                'code': _text(payload.get('code')) or '',
-                'name': _text(payload.get('name')) or '',
-                'object_id': _text(payload.get('object_id')) or '',
-                'decision_type': _text(payload.get('decision_type')) or '',
-                'hit_policy': _text(payload.get('hit_policy')) or 'first',
-                'version': _text(payload.get('version')),
-                'effective_from': _text(payload.get('effective_from')),
-                'effective_to': _text(payload.get('effective_to')),
-                'description': _text(payload.get('description')),
-                'previous_ids': self._canonical_previous_ids(payload.get('previous_ids')),
-                'entries': entries,
-            }
+            header = self._normalize_decision_header(target, payload)
+            header['entries'] = entries
+            return header
 
         deps_raw = payload.get('dependencies') or []
         dependencies: List[Dict[str, Any]] = []
@@ -848,22 +870,9 @@ class RuleConfigPublishService:
                 'seq': seq_value,
                 'depends_on_key': _text(raw.get('depends_on_key')) or '',
             })
-        return {
-            'key': _text(payload.get('key')) or '',
-            'name': _text(payload.get('name')) or '',
-            'source_kind': _text(payload.get('source_kind')) or '',
-            'source_table_code': _text(payload.get('source_table_code')),
-            'source_object_id': _text(payload.get('source_object_id')),
-            'source_rule_type': _text(payload.get('source_rule_type')),
-            'source_rule_key_prefix': _text(payload.get('source_rule_key_prefix')),
-            'version': _text(payload.get('version')),
-            'effective_from': _text(payload.get('effective_from')),
-            'effective_to': _text(payload.get('effective_to')),
-            'owner': _text(payload.get('owner')),
-            'description': _text(payload.get('description')),
-            'previous_ids': self._canonical_previous_ids(payload.get('previous_ids')),
-            'dependencies': dependencies,
-        }
+        header = self._normalize_decision_header(target, payload)
+        header['dependencies'] = dependencies
+        return header
 
     @staticmethod
     def _canonical_previous_ids(value: Any) -> Optional[str]:

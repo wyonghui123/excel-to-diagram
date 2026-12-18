@@ -13,7 +13,7 @@ pytestmark = pytest.mark.unit
 def test_audit_selected_checks_pass():
     report = audit.run_audit([
         'fact_catalog', 'capabilities', 'explain_decision',
-        'overlap', 'frontend_operators',
+        'overlap', 'frontend_operators', 'metadata_consistency',
     ])
     codes = {item['code'] for item in report['findings']}
     assert 'FACT_OPERATOR_UNKNOWN' not in codes

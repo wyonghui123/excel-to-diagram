@@ -340,3 +340,14 @@ DECISION_TYPES = {
     'integration_route': IntegrationRouteDecision,
 }
 DECISION_TYPE_NAMES = frozenset(DECISION_TYPES)
+
+#: 决策表载体允许输出的 typed decision 子集（[spec-rule-model §14.2] 唯一 owner）
+DECISION_TABLE_DECISION_TYPES: Tuple[str, ...] = (
+    'validation', 'default', 'integration_route')
+#: 决策表 validation 输出允许的严重级子集；排除 tech_debt（属规则治理审计分级，
+#: 不进入运行时决策输出），如后续开放必须先在 owner 记录变更并同步校验/前端。
+DECISION_TABLE_OUTPUT_SEVERITIES: Tuple[str, ...] = (
+    'error', 'warning', 'info')
+
+assert set(DECISION_TABLE_DECISION_TYPES) <= DECISION_TYPE_NAMES
+assert set(DECISION_TABLE_OUTPUT_SEVERITIES) <= VALID_SEVERITIES

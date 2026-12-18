@@ -554,7 +554,8 @@ import ApprovalPolicyPanel from '@/views/RuleCenter/ApprovalPolicyPanel.vue'
 import DecisionConfigEditor from '@/views/RuleCenter/DecisionConfigEditor.vue'
 import { apiV1 } from '@/utils/httpClient'
 import { getRule, getRuleCenterViewConfig, getRuleConfigHistory, listRuleHolds, listRules, publishRuleConfig, releaseRuleHold, rollbackRuleConfig, simulateRule } from '@/services/domain/X1/ruleCenterService'
-import { createRuleDraft, listRuleHealth } from '@/services/domain/X1/ruleCenterService'
+import { createRuleDraft, getRuleOperatorCatalog, listRuleHealth } from '@/services/domain/X1/ruleCenterService'
+import { setOperatorCatalog } from '@/composables/conditionRule/operators'
 
 const FALLBACK_CONFIG = {
   title: '',
@@ -724,6 +725,13 @@ const canEditConfig = computed(() =>
 )
 
 onMounted(async () => {
+  getRuleOperatorCatalog()
+    .then((response) => {
+      if (response?.success && response.data) setOperatorCatalog(response.data)
+    })
+    .catch(() => {
+      // 元数据接口不可用时保留生成的只读 baseline，不阻断规则中心
+    })
   try {
     const response = await getRuleCenterViewConfig()
     if (response.success && response.data?.tabs?.length) {

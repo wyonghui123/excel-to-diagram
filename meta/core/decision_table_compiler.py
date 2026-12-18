@@ -25,6 +25,8 @@ from meta.core.rule_action_matrix import (
     allowed_actions,
 )
 from meta.core.rule_decisions import (
+    DECISION_TABLE_DECISION_TYPES,
+    DECISION_TABLE_OUTPUT_SEVERITIES,
     DECISION_TYPES,
     DecisionError,
     DefaultDecision,
@@ -49,11 +51,8 @@ from meta.core.rule_predicate import (
     validate_condition,
 )
 
-#: MVP 支持的决策类型（从 rule_decisions.DECISION_TYPES 派生，不另立清单）
-MVP_DECISION_TYPES: Tuple[str, ...] = tuple(
-    name for name in ('validation', 'default', 'integration_route')
-    if name in DECISION_TYPES
-)
+#: 兼容别名：词表 owner 见 rule_decisions.DECISION_TABLE_DECISION_TYPES
+MVP_DECISION_TYPES: Tuple[str, ...] = DECISION_TABLE_DECISION_TYPES
 
 #: validation 输出允许的处置动作：动作矩阵 validation 允许集合 ∩ {block, warn_ack}
 VALIDATION_DISPOSITIONS: Tuple[str, ...] = tuple(sorted(
@@ -67,7 +66,7 @@ ROW_ORDER_PY = tuple(
 
 VALID_TABLE_STATUSES = ('draft', 'active', 'inactive')
 SLUG_RE = re.compile(r'^[a-z][a-z0-9_]*$')
-VALIDATION_OUTPUT_SEVERITIES = ('error', 'warning', 'info')
+VALIDATION_OUTPUT_SEVERITIES: Tuple[str, ...] = DECISION_TABLE_OUTPUT_SEVERITIES
 
 _SYSTEM_FIELDS = frozenset({
     'id', 'created_at', 'updated_at', 'created_by', 'updated_by',

@@ -1019,10 +1019,12 @@ class RuleCatalogService:
             ROW_ORDER,
             VALIDATION_DISPOSITIONS,
         )
+        from meta.core.rule_decisions import DECISION_TABLE_OUTPUT_SEVERITIES
         from meta.core.rule_hit_policy import HIT_POLICIES
 
         config['decision_meta'] = {
             'decision_types': list(MVP_DECISION_TYPES),
+            'output_severities': list(DECISION_TABLE_OUTPUT_SEVERITIES),
             'hit_policies': list(HIT_POLICIES),
             'validation_dispositions': list(VALIDATION_DISPOSITIONS),
             'row_order': list(ROW_ORDER),

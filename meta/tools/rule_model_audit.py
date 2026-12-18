@@ -7,7 +7,8 @@
   - explain_decision  RuleDecision 类型解释覆盖（统一信封）
   - overlap           hit_policy=unique 规则的疑似重叠审计（rule_overlap_check）
   - decision_runtime  命名决策定义图（缺 key / 停用 / 环）
-  - frontend_operators 前端算子白名单未复制（仅保留 UI 符号映射）
+  - frontend_operators 前端算子白名单未复制（仅保留元数据驱动的展示层）
+  - metadata_consistency 单一事实/元数据 owner 一致性（§14 M8）
 
 用法:
   python -m meta.tools.rule_model_audit --json report.json --strict
@@ -294,6 +295,11 @@ def audit_frontend_operators() -> List[Dict[str, Any]]:
         findings.append(_finding(
             'frontend_operators', 'warning', 'FRONTEND_WHITELIST_COPY',
             'operators.ts 仍包含本地字段类型算子白名单 baseOperatorOptions'))
+    if 'GENERATED_OPERATOR_CATALOG' not in text or \
+            'setOperatorCatalog' not in text:
+        findings.append(_finding(
+            'frontend_operators', 'warning', 'FRONTEND_CATALOG_NOT_WIRED',
+            'operators.ts 未接入后端生成的算子 catalog / 运行期刷新'))
     if approval_js.exists():
         approval_text = approval_js.read_text(encoding='utf-8')
         if 'OP_ALIASES = {' in approval_text:
@@ -307,6 +313,95 @@ def audit_frontend_operators() -> List[Dict[str, Any]]:
     return findings
 
 
+def audit_metadata_consistency() -> List[Dict[str, Any]]:
+    """单一事实/元数据 owner 一致性（spec-rule-model §14 / M8d）。"""
+    findings: List[Dict[str, Any]] = []
+    try:
+        from meta.core import rule_predicate as rp
+        from meta.core import rule_fact_catalog as rfc
+        from meta.core.condition_parser import (
+            allowed_operators_for,
+            validate_operator,
+        )
+        from meta.core.rule_targets import RULE_TARGETS
+        from meta.core.schema_metadata import business_value_fields
+        from meta.core.rule_decisions import (
+            DECISION_TABLE_DECISION_TYPES,
+            DECISION_TABLE_OUTPUT_SEVERITIES,
+        )
+        from meta.core.decision_table_compiler import (
+            MVP_DECISION_TYPES,
+            VALIDATION_OUTPUT_SEVERITIES,
+        )
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'METADATA_IMPORT_FAILED', str(exc)))
+        return findings
+
+    expected_catalog = rp.operator_catalog()
+    if rfc.operator_catalog() != expected_catalog:
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'OPERATOR_CATALOG_DIVERGE',
+            'rule_fact_catalog.operator_catalog 与 rule_predicate owner 不一致'))
+    payload = rfc.operators_payload()
+    expected_field_matrix = rp.field_type_operators_map()
+    if payload.get('field_type_operators') != {
+            key: expected_field_matrix.get(key)
+            for key in expected_field_matrix}:
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'OPERATOR_FIELD_MATRIX_DIVERGE',
+            'operators_payload.field_type_operators 与 owner 不一致'))
+    for field_type in sorted(expected_field_matrix):
+        if allowed_operators_for(field_type) != list(
+                rp.operators_for_field_type(field_type)):
+            findings.append(_finding(
+                'metadata_consistency', 'error', 'OPERATOR_PARSER_DIVERGE',
+                'condition_parser 字段类型算子矩阵与 owner 不一致: %s'
+                % field_type))
+            break
+    if validate_operator('number', 'like'):
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'OPERATOR_PARSER_DIVERGE',
+            'condition_parser.validate_operator 未拒绝 number/like'))
+    if not validate_operator('text', 'NOT LIKE'):
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'OPERATOR_PARSER_DIVERGE',
+            'condition_parser 未保留NOT LIKE存量兼容'))
+
+    if tuple(MVP_DECISION_TYPES) != tuple(DECISION_TABLE_DECISION_TYPES) or \
+            tuple(VALIDATION_OUTPUT_SEVERITIES) != tuple(
+                DECISION_TABLE_OUTPUT_SEVERITIES):
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'DECISION_TABLE_VOCAB_DIVERGE',
+            '决策表输出类型/严重级与 rule_decisions owner 不一致'))
+
+    for target, schema, natural_key in (
+            ('decision_table', 'decision_table', 'code'),
+            ('decision_definition', 'decision_definition', 'key')):
+        expected = business_value_fields(schema, natural_key=natural_key)
+        if tuple(RULE_TARGETS.get(target, {}).get('value_fields') or ()) != expected:
+            findings.append(_finding(
+                'metadata_consistency', 'error', 'RULE_TARGET_FIELDS_DIVERGE',
+                '%s value_fields 未由 schema 元数据派生' % target))
+
+    operators_ts = (
+        _PROJECT_ROOT / 'src' / 'composables' / 'conditionRule' /
+        'operatorCatalog.generated.ts')
+    if operators_ts.exists():
+        try:
+            from meta.tools.gen_operator_catalog import render
+            if operators_ts.read_text(encoding='utf-8') != render():
+                findings.append(_finding(
+                    'metadata_consistency', 'error',
+                    'FRONTEND_OPERATOR_CATALOG_STALE',
+                    'operatorCatalog.generated.ts 与 rule_predicate owner 不同步'))
+        except Exception as exc:  # noqa: BLE001
+            findings.append(_finding(
+                'metadata_consistency', 'warning',
+                'FRONTEND_OPERATOR_CATALOG_CHECK_FAILED', str(exc)))
+    return findings
+
+
 _CHECKS = {
     'fact_catalog': audit_fact_catalog,
     'capabilities': audit_capabilities,
@@ -314,6 +409,7 @@ _CHECKS = {
     'overlap': audit_overlap,
     'decision_runtime': audit_decision_runtime,
     'frontend_operators': audit_frontend_operators,
+    'metadata_consistency': audit_metadata_consistency,
 }
 
 

@@ -8,13 +8,16 @@
  *   - AWS IAM Condition: 严格按 field type 限定
  *   - Tableau Filter: 每种数据类型对应不同 filter card
  *
- * Field × Operator 矩阵:
- *   - integer/float/decimal:  =, ≠, >, <, ≥, ≤, 在列表中, 不在列表中
- *   - datetime/date/timestamp: =, ≠, 晚于, 早于, 不早于, 不晚于  (无 IN — 时间多值无业务语义)
- *   - boolean:                  =, ≠  (Salesforce/Tableau 标准)
- *   - text (长文本):            包含, 不包含  (LIKE / NOT LIKE)
- *   - string (短文本) / enum:   包含, 等于, 不等于, 在列表中, 不在列表中
+ * [spec-rule-model §14.1] 字段类型 × 算子能力、symbol / label / 别名
+ * 由后端 owner (`rule_predicate`) 生成的 baseline 与 `/rules/operators`
+ * 运行期 catalog 驱动；本模块不再手写业务算表白名单。
  */
+
+import {
+  GENERATED_OPERATOR_CATALOG,
+  type OperatorCatalogItem,
+  type OperatorCatalogPayload,
+} from './operatorCatalog.generated'
 
 export interface OperatorOption {
   value: string
@@ -37,56 +40,76 @@ export interface FieldMeta {
   allowed_operators?: string[]
 }
 
-/**
- * 规范算子 → UI 符号（前端只保留展示层符号映射，白名单以事实目录 / allowed_operators 为唯一真源）
- *
- * [spec-rule-model M6 2026-12-18] 删除本地「字段类型 × 算子」硬编码矩阵：
- * 下拉选项完全由后端 allowed_operators 驱动；本映射仅用于符号显示与归一。
- */
-export const OPERATOR_SYMBOLS: Record<string, string> = {
-  eq: '=',
-  ne: '!=',
-  gt: '>',
-  ge: '>=',
-  lt: '<',
-  le: '<=',
-  in: 'IN',
-  not_in: 'NOT IN',
-  between: 'BETWEEN',
-  is_null: 'IS NULL',
-  is_not_null: 'IS NOT NULL',
-  like: 'LIKE',
-  contains: 'CONTAINS',
+/** 规范算子 → UI 符号/标签（运行期由 catalog 重建的视图对象） */
+export const OPERATOR_SYMBOLS: Record<string, string> = {}
+export const OPERATOR_LABELS: Record<string, string> = {}
+/** 符号 / 别名 → 规范名（运行期由 catalog aliases 重建） */
+export const OP_ALIASES: Record<string, string> = {}
+/** 字段类型 → 规范算子（元数据派生，仅用于 allowed_operators 缺失时兜底） */
+const FIELD_TYPE_OPERATORS: Record<string, string[]> = {}
+
+function replaceRecord(target: Record<string, string>, source: Record<string, string>) {
+  Object.keys(target).forEach((key) => { delete target[key] })
+  Object.assign(target, source)
 }
 
-export const OPERATOR_LABELS: Record<string, string> = {
-  eq: '等于',
-  ne: '不等',
-  gt: '大于',
-  ge: '大于等于',
-  lt: '小于',
-  le: '小于等于',
-  in: '在列表中',
-  not_in: '不在列表中',
-  between: '介于',
-  is_null: '为空',
-  is_not_null: '不为空',
-  like: '包含（模糊匹配）',
-  contains: '包含',
-}
-
-/** 符号 / 别名 → 规范名（由 OPERATOR_SYMBOLS 派生，避免手抄第二份白名单） */
-export const OP_ALIASES: Record<string, string> = (() => {
-  const map: Record<string, string> = {}
-  for (const [code, symbol] of Object.entries(OPERATOR_SYMBOLS)) {
-    map[code.toLowerCase()] = code
-    map[symbol.toLowerCase()] = code
-    map[symbol.replace(/\s+/g, '_').toLowerCase()] = code
+function applyOperatorCatalog(payload: Partial<OperatorCatalogPayload> | null | undefined) {
+  const items: OperatorCatalogItem[] = (
+    payload && Array.isArray(payload.operators)) ? payload.operators : []
+  if (items.length) {
+    const symbols: Record<string, string> = {}
+    const labels: Record<string, string> = {}
+    const aliases: Record<string, string> = {}
+    for (const item of items) {
+      const code = String(item?.code || '').trim()
+      if (!code) continue
+      const symbol = String(item?.symbol || code)
+      symbols[code] = symbol
+      labels[code] = String(item?.label || symbol)
+      const allAliases = [code, symbol, ...(Array.isArray(item.aliases) ? item.aliases : [])]
+      for (const alias of allAliases) {
+        const text = String(alias ?? '').trim()
+        if (!text) continue
+        aliases[text.toLowerCase()] = code
+        aliases[text.replace(/\s+/g, '_').toLowerCase()] = code
+      }
+    }
+    replaceRecord(OPERATOR_SYMBOLS, symbols)
+    replaceRecord(OPERATOR_LABELS, labels)
+    replaceRecord(OP_ALIASES, aliases)
   }
-  map['=='] = 'eq'
-  map['<>'] = 'ne'
-  return map
-})()
+  const fieldTypes = payload?.field_type_operators
+  if (fieldTypes && typeof fieldTypes === 'object') {
+    Object.keys(FIELD_TYPE_OPERATORS).forEach((key) => { delete FIELD_TYPE_OPERATORS[key] })
+    for (const [key, values] of Object.entries(fieldTypes)) {
+      if (Array.isArray(values)) FIELD_TYPE_OPERATORS[String(key).toLowerCase()] = values.map(String)
+    }
+  }
+}
+
+/**
+ * 注入后端 `/rules/operators` / fact-catalog 下发的算子元数据。
+ * 运行期收到最新 catalog 后原地更新导出对象，所有已引用它的视图自动生效。
+ */
+export function setOperatorCatalog(
+  catalog:
+    | Partial<OperatorCatalogPayload>
+    | { operator_catalog?: OperatorCatalogItem[]; field_type_operators?: Record<string, string[]> }
+    | null
+    | undefined,
+) {
+  if (!catalog) return
+  const raw = catalog as Record<string, any>
+  const items = Array.isArray(raw.operators)
+    ? raw.operators
+    : (Array.isArray(raw.operator_catalog) ? raw.operator_catalog : [])
+  applyOperatorCatalog({
+    operators: items,
+    field_type_operators: raw.field_type_operators,
+  })
+}
+
+applyOperatorCatalog(GENERATED_OPERATOR_CATALOG)
 
 /** 符号 / 别名 → 规范名；无法识别时原样返回 */
 export function normalizeOp(op: unknown): string {
@@ -96,18 +119,22 @@ export function normalizeOp(op: unknown): string {
 }
 
 /**
- * 字段可用算子：以后端下发的 allowed_operators 为唯一真源
- *
- * [spec-rule-model M6 2026-12-18] 后端 `/rules/fact-catalog` 与字段元数据接口
- * 共用同一算子词表；前端不再复制字段类型矩阵，仅做符号/标签渲染。
+ * 字段可用算子：优先使用后端下发的 allowed_operators；
+ * 缺失时按同一元数据派生的字段类型矩阵兜底，不再手写算子白名单。
  */
 export function getOperatorOptions(
-  _fieldType,
+  fieldType?: string | null,
   allowedOperators?: string[] | null,
 ): OperatorOption[] {
-  const source = Array.isArray(allowedOperators) && allowedOperators.length > 0
-    ? allowedOperators
-    : Object.keys(OPERATOR_SYMBOLS)
+  let source: string[]
+  if (Array.isArray(allowedOperators) && allowedOperators.length > 0) {
+    source = allowedOperators
+  } else {
+    const ft = String(fieldType || 'string').trim().toLowerCase()
+    source = FIELD_TYPE_OPERATORS[ft]
+      || FIELD_TYPE_OPERATORS.string
+      || Object.keys(OPERATOR_SYMBOLS)
+  }
   const seen = new Set<string>()
   const options: OperatorOption[] = []
   for (const raw of source) {

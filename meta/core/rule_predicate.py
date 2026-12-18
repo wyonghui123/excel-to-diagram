@@ -13,31 +13,125 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Mapping
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 from meta.core.coercion import as_float, as_text
 
 logger = logging.getLogger(__name__)
 
-#: 运算符别名 → 规范名。配置侧历史写法（``=`` / ``>=``）与规范名并存。
+
+@dataclass(frozen=True)
+class OperatorSpec:
+    """算子元数据唯一声明（[spec-rule-model §14.1] 符号/标签/别名/SQL 适配同源）。"""
+
+    code: str
+    symbol: str
+    label: str
+    aliases: Tuple[str, ...]
+    sql_op: str = ''
+
+
+#: 规范算子元数据（唯一真源；顺序稳定，供 catalog/别名/字段矩阵派生）。
+OPERATOR_SPECS: Tuple[OperatorSpec, ...] = (
+    OperatorSpec('eq', '=', '等于', ('=', '==', 'eq'), '='),
+    OperatorSpec('ne', '!=', '不等于', ('!=', '<>', 'ne'), '<>'),
+    OperatorSpec('gt', '>', '大于', ('>', 'gt'), '>'),
+    OperatorSpec('ge', '>=', '大于等于', ('>=', 'ge', 'gte'), '>='),
+    OperatorSpec('lt', '<', '小于', ('<', 'lt'), '<'),
+    OperatorSpec('le', '<=', '小于等于', ('<=', 'le', 'lte'), '<='),
+    OperatorSpec('in', 'IN', '在列表中', ('in',), 'IN'),
+    OperatorSpec('not_in', 'NOT IN', '不在列表中', ('not_in', 'not in'), 'NOT IN'),
+    OperatorSpec('between', 'BETWEEN', '介于', ('between',), 'BETWEEN'),
+    OperatorSpec('is_null', 'IS NULL', '为空', ('is_null', 'is null'), 'IS NULL'),
+    OperatorSpec('is_not_null', 'IS NOT NULL', '不为空',
+                 ('is_not_null', 'is not null'), 'IS NOT NULL'),
+    OperatorSpec('like', 'LIKE', '模糊匹配', ('like',), 'LIKE'),
+    OperatorSpec('contains', 'CONTAINS', '包含', ('contains',), 'CONTAINS'),
+)
+
+#: 运算符别名 → 规范名（由 OPERATOR_SPECS 派生；兼容历史配置写法）。
 OPERATOR_ALIASES: Dict[str, str] = {
-    '=': 'eq', '==': 'eq', 'eq': 'eq',
-    '!=': 'ne', '<>': 'ne', 'ne': 'ne',
-    '>': 'gt', 'gt': 'gt',
-    '>=': 'ge', 'ge': 'ge', 'gte': 'ge',
-    '<': 'lt', 'lt': 'lt',
-    '<=': 'le', 'le': 'le', 'lte': 'le',
-    'in': 'in',
-    'not_in': 'not_in', 'not in': 'not_in',
-    'between': 'between',
-    'is_null': 'is_null', 'is null': 'is_null',
-    'is_not_null': 'is_not_null', 'is not null': 'is_not_null',
-    'like': 'like',
-    # 集合 / 文本包含：字段变更条件（changed_fields contains x）复用同一求值器
-    'contains': 'contains',
+    alias.lower(): spec.code
+    for spec in OPERATOR_SPECS
+    for alias in spec.aliases
 }
 
 #: 规范运算符集合（由别名表派生，唯一真源仍是本模块）。
 OPERATORS = frozenset(OPERATOR_ALIASES.values())
+
+#: 规范算子 → UI 符号 / 标签（展示层元数据，随 operator_catalog 下发）。
+OPERATOR_SYMBOLS: Dict[str, str] = {
+    spec.code: spec.symbol for spec in OPERATOR_SPECS
+}
+OPERATOR_LABELS: Dict[str, str] = {
+    spec.code: spec.label for spec in OPERATOR_SPECS
+}
+
+#: 字段类型能力矩阵（规范算子 code；[spec-rule-model §14.1] 唯一 owner）。
+FIELD_TYPE_OPERATORS: Dict[str, Tuple[str, ...]] = {
+    'number': ('eq', 'ne', 'gt', 'ge', 'lt', 'le', 'in', 'not_in'),
+    'date': ('eq', 'ne', 'gt', 'ge', 'lt', 'le'),
+    'boolean': ('eq', 'ne'),
+    'text': ('like',),
+    'string': ('eq', 'ne', 'like', 'in', 'not_in'),
+}
+
+_FIELD_TYPE_GROUPS: Dict[str, Tuple[str, ...]] = {
+    'number': ('integer', 'int', 'number', 'decimal', 'float'),
+    'date': ('date', 'datetime', 'timestamp'),
+    'boolean': ('boolean', 'bool'),
+    'text': ('text',),
+    'string': ('string', 'enum', 'reference'),
+}
+
+#: NULL 判断兼容集：求值/旧数据写入支持，不改变字段类型下拉矩阵。
+NULL_CHECK_OPERATORS: Tuple[str, ...] = ('is_null', 'is_not_null')
+
+
+def operators_for_field_type(field_type: Optional[str]) -> Tuple[str, ...]:
+    """字段类型 → 允许的规范算子（未知类型明确回退 string，禁止全量 fallback）。"""
+    ft = str(field_type or 'string').strip().lower()
+    for group, aliases in _FIELD_TYPE_GROUPS.items():
+        if ft in aliases:
+            return FIELD_TYPE_OPERATORS[group]
+    return FIELD_TYPE_OPERATORS['string']
+
+
+def field_type_operators_map() -> Dict[str, List[str]]:
+    """具体字段类型 → 规范算子（含别名分组展开，供元数据下发/前端生成）。"""
+    result: Dict[str, List[str]] = {}
+    for group, aliases in _FIELD_TYPE_GROUPS.items():
+        ops = list(FIELD_TYPE_OPERATORS[group])
+        for alias in aliases:
+            result[alias] = ops
+    # 未知类型回退 string 也显式声明
+    for key in list(result):
+        if not result[key]:
+            result[key] = list(FIELD_TYPE_OPERATORS['string'])
+    return result
+
+
+def is_operator_allowed(field_type: Optional[str], operator: Any) -> bool:
+    """校验 (field_type, operator)：先归一别名，兼容 NULL 判断。"""
+    code = normalize_operator(operator)
+    if code in NULL_CHECK_OPERATORS:
+        return True
+    return code in operators_for_field_type(field_type)
+
+
+def operator_catalog() -> List[Dict[str, Any]]:
+    """算子能力声明（code/symbol/label/aliases），由 OPERATOR_SPECS 派生。"""
+    items: List[Dict[str, Any]] = []
+    for spec in sorted(OPERATOR_SPECS, key=lambda item: item.code):
+        aliases = sorted(
+            alias for alias, canonical in OPERATOR_ALIASES.items()
+            if canonical == spec.code)
+        items.append({
+            'code': spec.code,
+            'symbol': spec.symbol,
+            'label': spec.label,
+            'aliases': aliases,
+        })
+    return items
 
 #: 组合节点判定：只有带 children / conditions 的字典才是组合节点，
 #: 审批条件行自带的 ``logic`` / ``group_no`` 列不参与（R2 单层 AND）。
