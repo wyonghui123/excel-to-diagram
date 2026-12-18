@@ -176,3 +176,10 @@ def test_atp_include_inbound_deducts_hard_pegged_supply():
                           include_inbound=True)
     assert inbound['inbound_pegged'] == pytest.approx(5)
     assert inbound['available_on_hand'] == pytest.approx(0)
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

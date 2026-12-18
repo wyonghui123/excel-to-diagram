@@ -193,3 +193,10 @@ def test_manual_adjustment_posting_is_blocked_by_freeze():
         adjustment_service.post(header_id)
     assert exc.value.code == INV_COUNT_BLOCKED
     assert _tx_count(conn) == 0
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

@@ -1218,6 +1218,17 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/line/test_line_items.py',
         'meta/tests/service/org/test_org_hierarchy_closure.py',
         'meta/tests/service/wave/test_wave_template_service.py',
+        # P2 第二十八批 库存/单据夹具迁移
+        'meta/tests/service/demand/test_demand_trace_service.py',
+        'meta/tests/service/inventory/test_inventory_atp.py',
+        'meta/tests/service/inventory/test_inventory_count_variance_task.py',
+        'meta/tests/service/inventory/test_inventory_counting_freeze.py',
+        'meta/tests/service/inventory/test_inventory_inv2_invariants.py',
+        'meta/tests/service/inventory/test_inventory_receipt_bridge.py',
+        'meta/tests/service/inventory/test_inventory_segment_posting.py',
+        'meta/tests/service/mto/test_mto_consignment_flow.py',
+        'meta/tests/service/stock/test_stock_availability.py',
+        'meta/tests/unit/test_org_context_resolver.py',
     ),
     BACKEND_SQLITE: (),
 })

@@ -120,3 +120,10 @@ def test_correction_keeps_variance_task():
     assert len(tasks) == 1
     assert tasks[0]['id'] == posted['variance_task_id']
     assert tasks[0]['status'] == 'pending'
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

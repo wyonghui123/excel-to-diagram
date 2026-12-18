@@ -113,3 +113,10 @@ def test_i10_ensure_root_task_is_idempotent_and_project_scoped():
     count = conn.execute(
         'SELECT COUNT(*) FROM project_tasks WHERE project_id = 1').fetchone()[0]
     assert count == 1
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

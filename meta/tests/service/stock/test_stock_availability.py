@@ -199,3 +199,10 @@ def test_staleness_passthrough_from_reservation_query():
 
     assert result['snapshot_stale'] is True
     assert result['available_on_hand'] == 0
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

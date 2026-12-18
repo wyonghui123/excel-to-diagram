@@ -256,3 +256,10 @@ def test_reservation_projection_written_to_balance():
         "AND item_id=? AND batch_id=? AND stock_status='unrestricted'"
         % BAL_TABLE, [ORG_ID, LOCATION_ID, ITEM_ID, BATCH_ID]).fetchone()
     assert row and float(row[0]) == pytest.approx(0)
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

@@ -164,3 +164,10 @@ def test_inherit_from_document_shipment_line():
         'demand_object_type, demand_object_id FROM demand_trace_links').fetchall()
     assert rows == [('shipment', SHIPMENT_ID, 11,
                      'sales_order_line', SO_LINE_ID)]
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

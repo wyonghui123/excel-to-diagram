@@ -191,3 +191,10 @@ def test_consignment_receipt_and_consume_transfer():
         "ORDER BY id", ['consign-consume-1']).fetchall()
     assert len(rows) == 2
     assert all('寄售消耗' in (row[0] or '') for row in rows)
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

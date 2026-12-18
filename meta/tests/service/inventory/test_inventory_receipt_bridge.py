@@ -240,3 +240,10 @@ def test_transfer_receipt_post_writes_rcv_to():
     line = inv.MemDS(conn).query(
         'SELECT * FROM transfer_order_lines WHERE id = 100')[0]
     assert line['qty_received'] == 100.0
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
