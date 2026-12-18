@@ -16,6 +16,13 @@ from datetime import datetime, timedelta
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.services.trace_link_service import link_hu, link_serial
 from meta.tests.hu_test_doubles import build_db, ds
 

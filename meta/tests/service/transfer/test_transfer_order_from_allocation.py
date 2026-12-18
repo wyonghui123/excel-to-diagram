@@ -14,6 +14,13 @@ from contextlib import contextmanager
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.services.transfer_order_from_allocation import (
     ConversionError,
     TransferOrderFromAllocationService,

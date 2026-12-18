@@ -18,6 +18,14 @@ from meta.tests.transfer_order_test_doubles import (
     TO_GOODS_TYPE_ID, TO_STANDARD_TYPE_ID, MemDS, add_transfer_order,
     release_transfer_order, seeded_db, to_guard)
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 ORDER_ID = 1
 LINE_ID = 100
 

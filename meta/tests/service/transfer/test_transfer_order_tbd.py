@@ -14,6 +14,13 @@ from contextlib import contextmanager
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 pytestmark = pytest.mark.unit
 
 from meta.services.purchase_order_guard_service import (
@@ -90,10 +97,16 @@ CREATE TABLE purchase_orders (
 # 局部装置
 # ---------------------------------------------------------------------------
 def _add_control_value(conn, param_id, value, value_id=None):
-    conn.execute(
-        'INSERT INTO control_parameter_values (id, control_parameter_id, value, '
-        "status) VALUES (?, ?, ?, 'active')",
-        [value_id, param_id, str(value)])
+    if value_id is None:
+        conn.execute(
+            'INSERT INTO control_parameter_values (control_parameter_id, value, '
+            "status) VALUES (?, ?, 'active')",
+            [param_id, str(value)])
+    else:
+        conn.execute(
+            'INSERT INTO control_parameter_values (id, control_parameter_id, '
+            "value, status) VALUES (?, ?, ?, 'active')",
+            [value_id, param_id, str(value)])
     conn.commit()
 
 

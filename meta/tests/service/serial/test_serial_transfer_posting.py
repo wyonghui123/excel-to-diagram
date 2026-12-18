@@ -20,6 +20,14 @@ from meta.services.serial_number_service import (
 from meta.services.transfer_order_service import TransferOrderError
 from meta.tests import transfer_order_test_doubles as d
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 _INV_TX_SCHEMA = """
 CREATE TABLE inventory_transactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

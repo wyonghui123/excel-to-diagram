@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **591** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **608** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -455,6 +455,16 @@
 - **范围与过程**：一次纳入 87 个白名单外小文件候选（`service/**`/`unit/**`/`core/**`/`declaration/**`/`architecture/**`/`ecommerce/**`，排除 sqlite3 裸连接、`create_app`、`shared_app` 等），分 2 块做 PG 试跑；对 10 个 `TenantContextMissingError` 文件批量补租户夹具后复跑。
 - **结果**：仅 **2 个文件 PG+SQLite 双绿**纳入白名单（`service_guard_base`、`item_sales_uom`），SQLite 回归 **29 passed**，**PG 白名单 589 → 591**。大批量失败主因：约 1/3 为 SQLite 基线已漂移（错误码登记 / ratchet 行数 / 状态枚举等），其余为 sqlite-only 夹具（`hu_test_doubles` / `transfer_order_test_doubles` 裸 sqlite3、`_vendor_invoice_helpers`）与 `create_app` D-2 数据源绑定；后续需继续迁移共享夹具，单纯扩大文件批量收益有限。
 
+### P2 第三十批批次记录（2026-12-18，hu/transfer 共享替身后端无关化）
+
+- **共享夹具迁移**：`meta/tests/hu_test_doubles.py::build_db` 与 `meta/tests/transfer_order_test_doubles.py::build_db` 由裸 `sqlite3.connect(':memory:')` 改为 `test_db_support.make_ds` + `_AdapterCompatConnection`（与 `receipt_test_doubles` 一致）；`transfer_order_test_doubles::_Tx.__enter__` 改用适配器 `begin_transaction`。
+- **共享兼容层（`test_db_support.py`）**：PG 侧连接级 `PRAGMA`（`foreign_keys` / `legacy_alter_table`）作为无害 no-op；`CREATE VIEW IF NOT EXISTS` 翻译为 `CREATE OR REPLACE VIEW`；`_AdapterCompatConnection` 补 SQLite 后端 `backup(target)` 兼容（供 sqlite-only 迁移复制库用例在 SQLite 绿色回归）。
+- **生产 SQL 后端无关化**：`meta/core/line_items.py::LineItems.next_sequence(numeric_only=True)` 的 `NOT GLOB '*[^0-9]*'` 过滤改为 Python 侧等价实现，避免 SQLite 专有 GLOB 阻断 PG（调用方 `transfer_order_guard` / `sales_order_expand` 等）。
+- **测试夹具修复**：`transfer_order_test_doubles.add_approval_step` 与 `test_transfer_order_tbd._add_control_value` 在 id 缺省时不再显式插入 NULL；13 个 hu/transfer 测试文件补 autouse `tenant_scope(1)` 夹具。
+- **sqlite-only 用例登记（D-3）**：`TokenBlacklistService` 3 条（生产实现经 `safe_connect` 直连 sqlite 文件）、`test_hu_events_all::test_migration_is_idempotent_and_backfills_duplicates`、`test_hu_links_posting_all::test_migration_migrate_verify_backfill_and_rollback`、`test_doc_flow_edges_all` 3 条（v215/v231 `migrate(db_path)` 与 `:memory:` 夹具）。
+- **结果**：**17 个文件 PG+SQLite 双绿**纳入白名单（`batch_trace`、`hu_cross_org_serial`、`serial_transfer_posting`、`transfer_order_guard`、`runtime_services_contracts`、`hu_ship_align_all`、`hu_reservation_all`、`hu_links_posting_all`、`hu_hardening_all`、`hu_gates_all`、`hu_events_all`、`inventory_transfer_bridge`、`transfer_order_from_allocation`、`transfer_order_tbd`、`doc_flow_edges_all`、`transfer_order_receipt_bridge`、`transfer_order_service`），PG **271 passed / 8 skipped**，SQLite 回归 **323 passed**，**PG 白名单 591 → 608**。
+- **未纳入**：`service/hu/test_hu_schema_all.py`（`test_columns_and_yaml_definition_match` 在 SQLite 基线同样失败：YAML/`generated_schema` 已含 `CAST(... AS TEXT)` 而 `v220.VIEW_SQL` 未同步，属既有基线漂移）；`api/test_hu_seal_api.py`（`create_app` D-2 绑定）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -491,3 +501,4 @@
 | 2026-12-18 | P2 第二十七批 | 启动共享夹具迁移：`memory_template_conn` 支持 PG 隔离 schema，compat 补 `INTEGER PRIMARY KEY` identity 与 `sqlite3.IntegrityError` 归一，修 `set_param` 空 id、波次夹具 boolean 与租户夹具，5 个双绿纳入白名单（574 → 579），SQLite 回归 27 passed，见 §11 |
 | 2026-12-18 | P2 第二十八批 | 复跑 27 个库存/单据候选并批量补 20 个文件租户夹具，10 个双绿纳入白名单（579 → 589），SQLite 回归 61 passed；其余因 sqlite-only 夹具/PG CHECK 差异排除，见 §11 |
 | 2026-12-18 | P2 第二十九批 | 87 文件大批量 PG 试跑 + 10 个租户夹具批量补齐，仅 2 个双绿纳入白名单（589 → 591），SQLite 回归 29 passed；多数为 SQLite 基线漂移与 sqlite-only 夹具/`create_app` 绑定，见 §11 |
+| 2026-12-18 | P2 第三十批 | `hu_test_doubles`/`transfer_order_test_doubles` 迁移 `make_ds`+兼容连接，compat 补 PRAGMA no-op / `CREATE VIEW IF NOT EXISTS` / `backup`，`line_items` 去 `NOT GLOB`，17 个 hu/transfer 文件双绿纳入白名单（591 → 608），PG 271 passed / 8 skipped，SQLite 323 passed，见 §11 |

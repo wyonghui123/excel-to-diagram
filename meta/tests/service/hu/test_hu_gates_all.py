@@ -17,6 +17,13 @@ ALLOW_RAW_SQL: 测试替身直接造批次状态与序列质量；仅豁免本�
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 pytestmark = pytest.mark.unit
 
 from meta.core.feature_flags import clear_cache, set_flag  # noqa: E402

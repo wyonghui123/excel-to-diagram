@@ -34,7 +34,13 @@ _PG_BOOL_DEFAULT_RE = re.compile(
 
 
 def _translate_ddl_for_pg(sql):
-    """把 SQLite 风格 CREATE TABLE DDL 翻译为 PG 可执行形态（幂等）。"""
+    """把 SQLite 风格 DDL 翻译为 PG 可执行形态（幂等）。"""
+    if re.match(
+            r'^\s*(?:--[^\n]*\n\s*)*CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+IF\s+NOT\s+EXISTS\b',
+            sql, re.I):
+        return re.sub(
+            r'^(\s*(?:--[^\n]*\n\s*)*)CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+IF\s+NOT\s+EXISTS\b',
+            r'\1CREATE OR REPLACE VIEW', sql, count=1, flags=re.I)
     if not re.match(r'^\s*(?:--[^\n]*\n\s*)*(?:CREATE\s+TABLE|ALTER\s+TABLE)\b',
                     sql, re.I):
         return sql
@@ -207,6 +213,13 @@ def _translate_pragma_for_pg(sql):
     if m:
         return _PG_PRAGMA_FK_LIST_SQL, (m.group(1),)
     return None
+
+
+# 无等价语义的连接级 PRAGMA（迁移中的 foreign_keys / legacy_alter_table 开关）；
+# PG 下作为无害 no-op，避免迁移重建表路径报语法错误。
+_PG_NOOP_PRAGMA_RE = re.compile(
+    r'^\s*PRAGMA\s+[A-Za-z_][A-Za-z0-9_]*\s*(?:=\s*[A-Za-z0-9_+-]+)?\s*;?\s*$',
+    re.I)
 
 
 _SQLITE_RAISE_TRIGGER_RE = re.compile(
@@ -682,6 +695,8 @@ class _AdapterCompatConnection:
             pragma = _translate_pragma_for_pg(sql)
             if pragma is not None:
                 sql, params = pragma
+            elif _PG_NOOP_PRAGMA_RE.match(sql or ''):
+                return _ScalarCursor(0)
             elif not params:
                 sql = _translate_ddl_for_pg(sql)
             sql = _translate_sqlite_fns_for_pg(sql)
@@ -777,6 +792,17 @@ class _AdapterCompatConnection:
 
     def close(self):
         self._adapter.disconnect()
+
+    def backup(self, target):
+        """SQLite 后端兼容 ``sqlite3.Connection.backup(target)``（夹具复制库用）。"""
+        path = getattr(self._adapter, '_db_path', None)
+        if not path:
+            raise AttributeError('backup')
+        source = sqlite3.connect(path)
+        try:
+            source.backup(target)
+        finally:
+            source.close()
 
     def __enter__(self):
         return self

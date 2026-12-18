@@ -6,9 +6,12 @@
 """
 
 import importlib
-import sqlite3
+import tempfile
+from pathlib import Path
 
+from meta.tests import test_db_support as _tds
 from meta.tests.receipt_test_doubles import MemDS
+from meta.tests.test_db_support import _AdapterCompatConnection
 
 _MIGRATION = importlib.import_module('meta.migrations.v211__handling_unit')
 _STATUS_MIGRATION = importlib.import_module(
@@ -99,7 +102,8 @@ CREATE TABLE transfer_order_lines (
 
 
 def build_db(with_hu: bool = True):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _AdapterCompatConnection(
+        _tds.make_ds(Path(tempfile.mkdtemp(prefix='p2_')), 'mem.db'))
     conn.executescript(SCHEMA)
     if with_hu:
         for _table, ddl in _MIGRATION.TABLES:

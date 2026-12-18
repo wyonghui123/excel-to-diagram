@@ -10,6 +10,13 @@ from meta.tests import hu_test_doubles as D
 from meta.tests.hu_test_doubles import build_db, add_item, add_serial, service
 
 
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 def _seed(conn):
     add_item(conn, 900, '物料900')
     conn.execute('UPDATE items SET serial_tracked = 1 WHERE id = 900')

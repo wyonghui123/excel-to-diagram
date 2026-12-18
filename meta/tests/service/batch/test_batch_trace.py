@@ -23,6 +23,13 @@ from meta.tests.hu_test_doubles import (  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _reset_flags():
     set_flag('ENABLE_HU_SSOT_HARDENING', True)
     set_flag('ENABLE_BATCH_SERIAL_HU_ALIGNMENT', False)

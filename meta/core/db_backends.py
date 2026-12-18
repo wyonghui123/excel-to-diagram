@@ -1232,6 +1232,24 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         # P2 第二十九批 大批量软文件
         'meta/tests/service/item/test_item_sales_uom.py',
         'meta/tests/service/service/test_service_guard_base.py',
+        # P2 第三十批 hu/transfer 共享夹具迁移
+        'meta/tests/service/batch/test_batch_trace.py',
+        'meta/tests/service/hu/test_hu_cross_org_serial.py',
+        'meta/tests/service/serial/test_serial_transfer_posting.py',
+        'meta/tests/service/transfer/test_transfer_order_guard.py',
+        'meta/tests/service/runtime/test_runtime_services_contracts.py',
+        'meta/tests/service/hu/test_hu_ship_align_all.py',
+        'meta/tests/service/hu/test_hu_reservation_all.py',
+        'meta/tests/service/hu/test_hu_links_posting_all.py',
+        'meta/tests/service/hu/test_hu_hardening_all.py',
+        'meta/tests/service/hu/test_hu_gates_all.py',
+        'meta/tests/service/hu/test_hu_events_all.py',
+        'meta/tests/service/inventory/test_inventory_transfer_bridge.py',
+        'meta/tests/service/transfer/test_transfer_order_from_allocation.py',
+        'meta/tests/service/transfer/test_transfer_order_tbd.py',
+        'meta/tests/service/doc_flow/test_doc_flow_edges_all.py',
+        'meta/tests/service/transfer/test_transfer_order_receipt_bridge.py',
+        'meta/tests/service/transfer/test_transfer_order_service.py',
     ),
     BACKEND_SQLITE: (),
 })
@@ -1335,6 +1353,54 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/unit/test_document_primitives.py::test_seal_provider_defaults_to_none',
         'reason': 'get_seal_provider(None) 触发 ControlParameterResolver 懒取 SQLite 平台库（get_data_source(\'sqlite\')）',
         'removal_phase': 'P2/M3：ControlParameterResolver(None) 后端无关化后移除',
+    },
+    {
+        'test': ('meta/tests/service/runtime/test_runtime_services_contracts.py'
+                 '::TestTokenBlacklistService::test_add_and_check_blacklist'),
+        'reason': 'TokenBlacklistService 生产实现经 safe_connect 直连 sqlite 文件（meta/token_blacklist.db）',
+        'removal_phase': 'P2/M3：token 黑名单存储后端无关化后移除',
+    },
+    {
+        'test': ('meta/tests/service/runtime/test_runtime_services_contracts.py'
+                 '::TestTokenBlacklistService::test_token_not_in_blacklist'),
+        'reason': 'TokenBlacklistService 生产实现经 safe_connect 直连 sqlite 文件（meta/token_blacklist.db）',
+        'removal_phase': 'P2/M3：token 黑名单存储后端无关化后移除',
+    },
+    {
+        'test': ('meta/tests/service/runtime/test_runtime_services_contracts.py'
+                 '::TestTokenBlacklistService::test_expired_token_not_blacklisted'),
+        'reason': 'TokenBlacklistService 生产实现经 safe_connect 直连 sqlite 文件（meta/token_blacklist.db）',
+        'removal_phase': 'P2/M3：token 黑名单存储后端无关化后移除',
+    },
+    {
+        'test': ('meta/tests/service/hu/test_hu_events_all.py'
+                 '::test_migration_is_idempotent_and_backfills_duplicates'),
+        'reason': '用例自建 SQLite 文件并调用 conn.backup / v421.migrate(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/hu/test_hu_links_posting_all.py'
+                 '::test_migration_migrate_verify_backfill_and_rollback'),
+        'reason': '用例自建 SQLite 文件并调用 v216.migrate/verify(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/doc_flow/test_doc_flow_edges_all.py'
+                 '::test_v215_migration_registers_six_rules_and_is_idempotent'),
+        'reason': '用例自建 SQLite 文件并调用 v215.migrate(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/doc_flow/test_doc_flow_edges_all.py'
+                 '::test_attach_edge_writes_once_and_degrades_without_rule'),
+        'reason': '用例直接 sqlite3.connect(\':memory:\') 建规则表（SQLite 专有测试写法）',
+        'removal_phase': 'P2/M3：改走 make_ds/db fixture 后移除',
+    },
+    {
+        'test': ('meta/tests/service/doc_flow/test_doc_flow_edges_all.py'
+                 '::test_migration_upserts_two_transfer_rules'),
+        'reason': '用例自建 SQLite 文件并调用 v231.migrate(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
     },
 )
 

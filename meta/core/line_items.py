@@ -112,14 +112,24 @@ class LineItems:
             return 0
         column = self.repository.column(self.sequence_field)
         where = '{0} = ?'.format(self.repository.column(self.parent_field))
+        increment = self.sequence_step if step is None else int(step)
         if numeric_only:
-            where += " AND {0} NOT GLOB '*[^0-9]*'".format(column)
-            select = 'MAX(CAST({0} AS INTEGER)) AS max_seq'.format(column)
-        else:
-            select = 'MAX({0}) AS max_seq'.format(column)
+            # 非数字历史值在 Python 侧过滤（等价原 SQLite `NOT GLOB '*[^0-9]*'`），
+            # 避免 SQLite 专有 GLOB 语法阻断 PG。
+            rows = self.repository.query(where, [parent_id], columns=column)
+            best = 0
+            for row in rows:
+                value = row.get(column) if hasattr(row, 'get') else None
+                if value is None:
+                    continue
+                text = str(value)
+                if not (text.isascii() and text.isdigit()):
+                    continue
+                best = max(best, int(text))
+            return best + increment
+        select = 'MAX({0}) AS max_seq'.format(column)
         rows = self.repository.query(where, [parent_id], columns=select)
         current = rows[0].get('max_seq') if rows else None
-        increment = self.sequence_step if step is None else int(step)
         try:
             return int(current or 0) + increment
         except (TypeError, ValueError):
