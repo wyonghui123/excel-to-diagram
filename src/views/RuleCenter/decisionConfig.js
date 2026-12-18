@@ -88,10 +88,17 @@ export function buildDecisionVariantPayload(row, form) {
   }
 }
 
-export function buildCustomizationContext(axes = [], values = {}) {
+export function buildCustomizationContext(axes = [], values = {}, extraKeys = []) {
   const context = {}
+  const keys = []
   for (const axis of axes || []) {
     const key = axis.axis || axis.id
+    if (key) keys.push(key)
+  }
+  for (const key of extraKeys || []) {
+    if (key) keys.push(key)
+  }
+  for (const key of keys) {
     const raw = values[key]
     if (raw === '' || raw === null || raw === undefined) continue
     const text = String(raw).trim()

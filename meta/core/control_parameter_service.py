@@ -18,21 +18,106 @@
 """
 
 import logging
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from meta.core.rule_keys import DIMENSION_FIELDS
+from meta.core.rule_keys import (
+    CONTROL_PARAMETER_DIM_FIELDS,
+    DIMENSION_FIELDS,
+    control_parameter_scope_key,
+    normalize_control_parameter_rank,
+)
 
 logger = logging.getLogger(__name__)
 
 #: 维度列（与 control_parameter_value 的字段一一对应；空 = 通配）
-#: 由 meta.core.rule_keys.DIMENSION_FIELDS 唯一声明（spec §13.1 / F-13-12）
+#: 由 meta.core.rule_keys.CONTROL_PARAMETER_DIM_FIELDS 唯一声明（M9d-1）
 
-_TRUE_VALUES = ('true', '1', 'yes', 'y', '是')
-_FALSE_VALUES = ('false', '0', 'no', 'n', '否')
+#: 控制参数值类型封闭词表（owner；与 control_parameter_def.value_type 枚举契约相等）
+CONTROL_PARAMETER_VALUE_TYPES: Tuple[str, ...] = (
+    'bool', 'enum', 'int', 'decimal', 'number', 'string', 'ref',
+)
+#: 布尔字面量单点 owner（解析 / 校验 / 前端口径共用）
+CONTROL_PARAMETER_TRUE_LITERALS: Tuple[str, ...] = ('true', '1', 'yes', 'y', '是')
+CONTROL_PARAMETER_FALSE_LITERALS: Tuple[str, ...] = ('false', '0', 'no', 'n', '否')
+_TRUE_VALUES = CONTROL_PARAMETER_TRUE_LITERALS
+_FALSE_VALUES = CONTROL_PARAMETER_FALSE_LITERALS
 
 
 class ControlParameterError(ValueError):
     """参数定义或取值不合法。"""
+
+
+class ControlParameterValueError(ValueError):
+    """参数值无法按 value_type 解析 / 校验（`reason` 供写守卫映射）。"""
+
+    def __init__(self, message: str, *, reason: str = 'invalid_value'):
+        super().__init__(message)
+        self.reason = reason
+
+
+def parse_typed_value(definition: Dict[str, Any], raw: Any) -> Any:
+    """按 value_type 解析原始值（唯一实现；resolver / guard / simulate 复用）。
+
+    - 空值（None / 空白）返回 None；
+    - 无法解析抛 :class:`ControlParameterValueError`（不在此处吞异常）。
+    """
+    value_type = str(definition.get('value_type') or 'string').strip().lower()
+    if value_type not in CONTROL_PARAMETER_VALUE_TYPES:
+        raise ControlParameterValueError(
+            f'未知值类型: {value_type!r}', reason='invalid_type')
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None
+    text = str(raw).strip()
+    if value_type == 'bool':
+        lowered = text.lower()
+        if lowered in CONTROL_PARAMETER_TRUE_LITERALS:
+            return True
+        if lowered in CONTROL_PARAMETER_FALSE_LITERALS:
+            return False
+        raise ControlParameterValueError(
+            f'取值「{raw}」不是布尔值（应为 true / false）')
+    if value_type == 'int':
+        try:
+            return int(text)
+        except (TypeError, ValueError) as exc:
+            raise ControlParameterValueError(
+                f'取值「{raw}」不是整数') from exc
+    if value_type in ('decimal', 'number'):
+        try:
+            number = Decimal(text)
+        except (InvalidOperation, ValueError) as exc:
+            raise ControlParameterValueError(
+                f'取值「{raw}」不是数值') from exc
+        if not number.is_finite():
+            raise ControlParameterValueError(f'取值「{raw}」不是数值')
+        return float(number)
+    if value_type == 'ref':
+        try:
+            return int(text)
+        except (TypeError, ValueError) as exc:
+            raise ControlParameterValueError(
+                f'引用型参数取值「{raw}」必须是目标对象主键') from exc
+    if value_type == 'enum':
+        return text
+    return raw  # string 原样返回
+
+
+def validate_typed_value(definition: Dict[str, Any], raw: Any) -> Any:
+    """写入前类型校验（含 ref / enum 定义契约）；不合法抛 ControlParameterValueError。"""
+    parsed = parse_typed_value(definition, raw)
+    if parsed is None:
+        return None
+    value_type = str(definition.get('value_type') or 'string').strip().lower()
+    if value_type == 'ref' and not str(
+            definition.get('target_bo') or '').strip():
+        raise ControlParameterValueError(
+            '引用型参数未配置目标对象，无法校验取值')
+    if value_type == 'enum' and not str(
+            definition.get('enum_type_id') or '').strip():
+        raise ControlParameterValueError(
+            '枚举型参数未配置枚举类型，无法校验取值')
+    return parsed
 
 
 class ControlParameterResolver:
@@ -80,24 +165,23 @@ class ControlParameterResolver:
 
     def _fetch_defs(self) -> List[Dict[str, Any]]:
         clause, params = self._tenant_scope_clause('control_parameter_defs')
-        sql = ("SELECT * FROM control_parameter_defs WHERE status = 'active'"
-               + clause)
+        sql = "SELECT * FROM control_parameter_defs WHERE 1 = 1" + clause
         if clause:
             sql += ' ORDER BY tenant_id'
-        return self.ds.query(sql, params)
+        rows = self.ds.query(sql, params) or []
+        # 精简夹具可能无 status 列（视为 active）；真实表过滤非 active
+        return [row for row in rows
+                if str(row.get('status') or 'active').strip().lower() == 'active']
 
     def _fetch_values(self, include_draft: bool = False) -> List[Dict[str, Any]]:
         clause, params = self._tenant_scope_clause('control_parameter_values')
-        if include_draft:
-            #: 试算草稿模式专用：draft 只在发布流内置位，运行期解析仍走 active
-            base = ("SELECT * FROM control_parameter_values "
-                    "WHERE status IN ('active', 'draft')")
-        else:
-            base = "SELECT * FROM control_parameter_values WHERE status = 'active'"
-        sql = base + clause
+        sql = "SELECT * FROM control_parameter_values WHERE 1 = 1" + clause
         if clause:
             sql += ' ORDER BY tenant_id, id'
-        return self.ds.query(sql, params)
+        rows = self.ds.query(sql, params) or []
+        allowed = {'active', 'draft'} if include_draft else {'active'}
+        return [row for row in rows
+                if str(row.get('status') or 'active').strip().lower() in allowed]
 
     def _ensure_loaded(self, include_draft: bool = False
                        ) -> Tuple[Dict[str, Dict[str, Any]],
@@ -176,7 +260,8 @@ class ControlParameterResolver:
             'candidates': [
                 {'value_id': r.get('id'),
                  'specificity_rank': r.get('specificity_rank'),
-                 'dims': {f: r.get(f) for f in DIMENSION_FIELDS},
+                 'scope_key': control_parameter_scope_key(r),
+                 'dims': {f: r.get(f) for f in CONTROL_PARAMETER_DIM_FIELDS},
                  'value': r.get('value')}
                 for r in matched
             ],
@@ -195,12 +280,17 @@ class ControlParameterResolver:
             return {'code': code, 'defined': False, 'rows': [], 'hit': None,
                     'default_value': None, 'value_type': None}
         rows = values.get(definition.get('id'), [])
+        decorated = [
+            dict(row, scope_key=control_parameter_scope_key(row))
+            for row in rows
+        ]
+        hit = self._match(decorated, dims)
         return {
             'code': code,
             'defined': True,
             'definition': definition,
-            'rows': list(rows),
-            'hit': self._match(rows, dims),
+            'rows': decorated,
+            'hit': hit,
             'default_value': definition.get('default_value'),
             'value_type': definition.get('value_type'),
         }
@@ -217,7 +307,7 @@ class ControlParameterResolver:
 
     @staticmethod
     def _matches(row: Dict[str, Any], dims: Dict[str, Any]) -> bool:
-        for field in DIMENSION_FIELDS:
+        for field in CONTROL_PARAMETER_DIM_FIELDS:
             expected = row.get(field)
             if expected is None:
                 continue  # 该维度通配
@@ -228,42 +318,31 @@ class ControlParameterResolver:
         return True
 
     def _convert(self, definition: Dict[str, Any], raw: Any) -> Any:
-        value_type = str(definition.get('value_type') or 'string')
-        if raw is None or (isinstance(raw, str) and not raw.strip()):
-            return None
         try:
-            if value_type == 'bool':
-                text = str(raw).strip().lower()
-                if text in _TRUE_VALUES:
-                    return True
-                if text in _FALSE_VALUES:
-                    return False
-                raise ControlParameterError(f'布尔值无法解析: {raw!r}')
-            if value_type == 'int':
-                return int(str(raw).strip())
-            if value_type == 'decimal':
-                return float(str(raw).strip())
-            if value_type == 'ref':
-                return int(str(raw).strip())
-            return raw  # enum / string 原样返回
+            return parse_typed_value(definition, raw)
         except (TypeError, ValueError) as e:
+            value_type = str(definition.get('value_type') or 'string')
             logger.error('[control_parameter] 参数 %s 取值 %r 与值类型 %s 不符: %s',
                          definition.get('code'), raw, value_type, e)
             fallback = definition.get('default_value')
             if fallback is not None and str(fallback) != str(raw):
-                return self._convert({**definition, 'value_type': value_type, 'default_value': None}, fallback)
+                return self._convert(
+                    {**definition, 'value_type': value_type,
+                     'default_value': None}, fallback)
             return None
 
 
 def _same(left: Any, right: Any) -> bool:
     if left is None or right is None:
         return left is None and right is None
-    return str(left) == str(right)
+    return str(left).strip() == str(right).strip()
 
 
 def _rank(row: Dict[str, Any]) -> int:
-    value = row.get('specificity_rank')
-    return int(value) if value is not None else 100
+    try:
+        return normalize_control_parameter_rank(row.get('specificity_rank'))
+    except ValueError:
+        return 100
 
 
 def _tenant_pref(row: Dict[str, Any], tenant_id: int) -> int:

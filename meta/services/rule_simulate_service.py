@@ -21,7 +21,12 @@ import time
 from dataclasses import asdict
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from meta.core.rule_keys import control_parameter_codes_key, line_type_key
+from meta.core.rule_keys import (
+    CONTROL_PARAMETER_DIM_FIELDS,
+    control_parameter_codes_key,
+    control_parameter_scope_key,
+    line_type_key,
+)
 from meta.core.rule_scenarios import get_scenario, source_capability
 from meta.core.rule_trace_service import (
     DIMENSION_FIELDS,
@@ -250,12 +255,24 @@ class RuleSimulateService:
 
         resolved = self._resolve_factors(factors, record_id, object_type, data)
         dims = {f: resolved[f] for f in DIMENSION_FIELDS if resolved.get(f) is not None}
+        context_snapshot: Optional[Dict[str, Any]] = None
+        context_dims: Dict[str, Any] = {}
+        if scenario == 'control_parameter' and customization_context is not None:
+            from meta.core.rule_customization import (
+                control_parameter_dims,
+                masked_context_snapshot,
+            )
+            context_dims = control_parameter_dims(customization_context)
+            dims = {**context_dims, **dims}
+            context_snapshot = masked_context_snapshot(customization_context)
         code_list = self._normalize_codes(codes)
         if scenario == 'control_parameter' and not code_list:
             raise RuleSimulateError('控制参数试算必须提供 codes')
 
         key = (scenario, mode, object_type, record_id,
                tuple(sorted((k, str(v)) for k, v in dims.items())),
+               tuple(sorted((k, str(v))
+                            for k, v in (context_snapshot or {}).items())),
                tuple(code_list or ()), self._event_key(event),
                str(from_state), str(to_state), _generation)
         cached = _cache.get(key)
@@ -314,6 +331,9 @@ class RuleSimulateService:
             result['baseline'] = payload if mode == 'baseline' else None
             result['draft'] = payload if mode == 'draft' else None
             result['diff'] = []
+        if context_snapshot is not None:
+            result['customization_context'] = context_snapshot
+            result['context_dims'] = context_dims
 
         _cache[key] = (time.time(), result)
         return result
@@ -468,9 +488,10 @@ class RuleSimulateService:
                     'code': code,
                     'value_id': row.get('id'),
                     'specificity_rank': row.get('specificity_rank'),
-                    'specificity': sum(1 for f in DIMENSION_FIELDS
+                    'scope_key': control_parameter_scope_key(row),
+                    'specificity': sum(1 for f in CONTROL_PARAMETER_DIM_FIELDS
                                        if row.get(f) is not None),
-                    'dims': {f: row.get(f) for f in DIMENSION_FIELDS},
+                    'dims': {f: row.get(f) for f in CONTROL_PARAMETER_DIM_FIELDS},
                     'value': row.get('value'),
                     'status': row.get('status') or 'active',
                     'hit': bool(is_hit),

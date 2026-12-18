@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from meta.core.models_enums import RuleType
 from meta.core.rule_scenarios import (
@@ -38,8 +38,13 @@ RULE_TYPES = tuple(item.value for item in RuleType) + DERIVED_RULE_TYPES
 # 因子轴：场景注册表的只读并集投影（spec 2026-11-09 FR-004）
 # 新代码必须按场景读取 rule_scenarios.SCENARIO_FACTOR_KEYS，本常量仅供旧代码兼容。
 DIMENSION_FIELDS = _SCENARIO_DIMENSION_FIELDS
-# 控制参数的四个因子维度（发布审计键同源，保留别名避免重复声明）
+# 控制参数的四个因子维度（发布审计键 / 守卫唯一性 / 上下文适配器同源）
 CONTROL_PARAMETER_DIM_FIELDS = DIMENSION_FIELDS
+
+#: specificity_rank 缺省值（schema default；守卫与审计归一化共用）
+DEFAULT_CONTROL_PARAMETER_RANK = 100
+
+_DIM_INT_RE = re.compile(r'^-?\d+$')
 
 
 def _natural(value: Any) -> str:
@@ -160,6 +165,65 @@ def control_parameter_value_key(code: str, row: Dict[str, Any]) -> str:
     """发布审计键的天然部分：``{code}|{org}|{doc_type}|{line_type}|{item_group}``。"""
     dims = '|'.join(_natural(row.get(field)) for field in CONTROL_PARAMETER_DIM_FIELDS)
     return f'{code}|{dims}'
+
+
+def _natural_dimension(value: Any) -> str:
+    """维度取值归一：None / 空白 → ``*``；其余去首尾空白后转文本。"""
+    if value is None:
+        return '*'
+    if isinstance(value, str):
+        text = value.strip()
+        return text or '*'
+    return str(value).strip()
+
+
+def _key_id(value: Any) -> Any:
+    """租户 / 参数主键归一：数字串转 int，空值 None，其余保留文本。"""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value
+    text = str(value).strip()
+    if not text:
+        return None
+    if _DIM_INT_RE.match(text):
+        return int(text)
+    return text
+
+
+def normalize_control_parameter_rank(value: Any) -> int:
+    """specificity_rank 归一：缺省 100；bool / 非整数 / 负数抛 ValueError。"""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return DEFAULT_CONTROL_PARAMETER_RANK
+    if isinstance(value, bool):
+        raise ValueError('specificity_rank 不能为布尔值: %r' % (value,))
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, str) and _DIM_INT_RE.match(value.strip()):
+        number = int(value.strip())
+    else:
+        raise ValueError('specificity_rank 必须为整数: %r' % (value,))
+    if number < 0:
+        raise ValueError('specificity_rank 不能为负: %s' % number)
+    return number
+
+
+def control_parameter_scope_key(row: Mapping[str, Any]) -> str:
+    """控制参数取值行的作用域键（不含租户 / 优先级）：按维度声明顺序拼接。"""
+    if not isinstance(row, Mapping):
+        raise TypeError('control_parameter scope row 必须是映射')
+    return '|'.join(
+        _natural_dimension(row.get(field))
+        for field in CONTROL_PARAMETER_DIM_FIELDS)
+
+
+def control_parameter_combo_key(tenant_id: Any, control_parameter_id: Any,
+                                row: Mapping[str, Any]) -> Tuple[Any, Any, str]:
+    """唯一性比较三元组：同租户 + 同参数 + 同作用域键。"""
+    return (_key_id(tenant_id), _key_id(control_parameter_id),
+            control_parameter_scope_key(row))
 
 
 def line_type_assignment_key(document_type_id: Any, item_group_id: Any = None) -> str:

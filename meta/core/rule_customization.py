@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from meta.core.rule_keys import CONTROL_PARAMETER_DIM_FIELDS
+
 
 @dataclass(frozen=True)
 class AxisSpec:
@@ -273,6 +275,48 @@ def specificity_key(scope: Mapping[str, Any]) -> Tuple[int, ...]:
         spec = _CONTEXT_AXIS_SPECS_BY_AXIS[axis]
         values.append(0 if _is_wildcard(_scope_value(scope, spec)) else 1)
     return tuple(values)
+
+
+@dataclass(frozen=True)
+class ParameterDimSpec:
+    """控制参数维度 → 上下文属性的适配声明（M9d-1）。
+
+    dim 集合/顺序恒等于 ``rule_keys.CONTROL_PARAMETER_DIM_FIELDS``；
+    只有异名上下文属性（如 document_type）在此出现。
+    """
+    dim: str
+    context_attr: str
+
+
+#: 异名上下文属性映射（仅此处出现；同名的直接沿用 dim）
+_PARAMETER_CONTEXT_ALIASES = {'document_type_id': 'document_type'}
+
+PARAMETER_DIM_SPECS: Tuple[ParameterDimSpec, ...] = tuple(
+    ParameterDimSpec(
+        dim=dim,
+        context_attr=_PARAMETER_CONTEXT_ALIASES.get(dim, dim),
+    )
+    for dim in CONTROL_PARAMETER_DIM_FIELDS
+)
+
+
+def control_parameter_dims(context: Any) -> Dict[str, Any]:
+    """控制参数解析用的维度字典（由上下文经 PARAMETER_DIM_SPECS 适配）。
+
+    缺失 / 空白维度省略；异名映射（document_type → document_type_id）只在此处
+    出现；非法类型抛 RULE_CUSTOMIZATION_CONTEXT_INVALID。
+    """
+    if context is None:
+        return {}
+    dims: Dict[str, Any] = {}
+    for spec in PARAMETER_DIM_SPECS:
+        raw = _context_value(context, spec.context_attr)
+        if raw is None and spec.context_attr != spec.dim:
+            raw = _context_value(context, spec.dim)
+        value = _normalize_axis_value(spec.dim, raw)
+        if value is not None:
+            dims[spec.dim] = value
+    return dims
 
 
 def _normalize_axis_value(axis: str, value: Any) -> Optional[str]:

@@ -75,6 +75,21 @@
                 />
               </div>
             </el-form-item>
+            <el-form-item
+              v-if="simulateParameterDims.length"
+              :label="messages.parameter_dims || '参数维度'"
+            >
+              <div class="customization-context">
+                <el-input
+                  v-for="dim in simulateParameterDims"
+                  :key="dim.dim"
+                  v-model="simulateContext[dim.context_attr || dim.dim]"
+                  class="customization-input"
+                  :placeholder="dim.label || dim.dim"
+                  clearable
+                />
+              </div>
+            </el-form-item>
             <el-form-item>
               <el-button type="primary" :loading="simulating" @click="runSimulate">
                 {{ messages.simulate_run }}
@@ -710,6 +725,13 @@ const traceDecisions = computed(() => traceMeta.value.decisions || {})
 const configModeOptions = computed(() => simulateMeta.value.config_modes || [])
 const decisionMeta = computed(() => config.value.decision_meta || {})
 const customizationAxes = computed(() => decisionMeta.value.customization?.axes || [])
+const parameterDims = computed(() => decisionMeta.value.customization?.parameter_dims || [])
+const simulateParameterDims = computed(() => {
+  if (simulateForm.scenario !== 'control_parameter') return []
+  const axisKeys = new Set(customizationAxes.value.map(axis => axis.axis || axis.id))
+  return parameterDims.value.filter(
+    dim => !axisKeys.has(dim.context_attr || dim.dim))
+})
 
 const simulateCandidates = computed(() => simulateResult.value?.candidates || [])
 const customizationResult = computed(() => simulateResult.value?.customization || null)
@@ -983,7 +1005,8 @@ function buildSimulatePayload() {
   }
   if (Object.keys(factors).length) payload.factors = factors
   const customizationContext = buildCustomizationContext(
-    customizationAxes.value, simulateContext)
+    customizationAxes.value, simulateContext,
+    simulateParameterDims.value.map(dim => dim.context_attr || dim.dim))
   if (customizationContext) payload.customization_context = customizationContext
   return payload
 }

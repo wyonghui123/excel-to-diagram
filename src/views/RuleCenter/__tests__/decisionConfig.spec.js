@@ -154,5 +154,15 @@ describe('buildDecisionVariantPayload / buildCustomizationContext', () => {
       org_id: '10',
       effective_at: '2026-01-01T00:00:00',
     })
+    // M9d-1：控制参数额外维度（line_type_id / item_group_id）按 extraKeys 透传
+    expect(buildCustomizationContext(axes, {
+      org_id: '10',
+      line_type_id: 'LT',
+      item_group_id: '2',
+    }, ['line_type_id', 'item_group_id'])).toEqual({
+      org_id: '10',
+      line_type_id: 'LT',
+      item_group_id: '2',
+    })
   })
 })
