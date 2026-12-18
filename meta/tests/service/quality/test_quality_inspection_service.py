@@ -28,11 +28,19 @@ from meta.tests.shared.quality_fixtures import (
     set_batch_quality_status,
 )
 from meta.tests.shared.schema_subset import create_tables
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture()
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _tds.new_compat_conn()
     create_tables(connection, QUALITY_TABLES)
     seed_quality_fixture(connection)
     connection.commit()

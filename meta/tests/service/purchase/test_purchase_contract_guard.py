@@ -39,6 +39,14 @@ from meta.services.purchase_contract_guard_service import (
     PurchaseContractGuardService,
 )
 from meta.tests import inventory_test_doubles as inv
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 RULE_ID = 'purchase_contract_line_release'
 _RULE = {
@@ -168,7 +176,7 @@ def _build(contract_status='active', line_status='open', line_no='10',
            measure='quantity', contract_amount=0, min_release_qty=5,
            min_release_amount=0, amount_limit=None):
     _ensure_registry()
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn()
     for bo in ('purchase_contract', 'purchase_contract_line',
                'purchase_order', 'purchase_order_line'):
         _create_bo_table(conn, bo)

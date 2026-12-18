@@ -68,7 +68,7 @@ INSERT INTO inspection_plan_lines
 INSERT INTO control_parameter_defs
   (id, code, name, domain, value_type, enum_type_id, default_value, status)
   VALUES (1, 'quality.inspection.no_plan_policy', '无计划策略', 'inventory',
-          'enum', 'quality_no_plan_policy', 'block', 'active');
+          'enum', NULL, 'block', 'active');
 INSERT INTO control_parameter_values
   (id, control_parameter_id, org_id, specificity_rank, value, status)
   VALUES (1, 1, NULL, 100, 'block', 'active');

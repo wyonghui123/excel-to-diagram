@@ -34,6 +34,14 @@ from meta.core.models import (
     FieldType, ActionType,
 )
 from meta.tests.shared.db_schema import create_audit_logs
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 TABLE = "sales_orders"
 
@@ -135,7 +143,7 @@ def _rules():
 
 def _prepare(tmp_path, db_name):
     """构造独立 sqlite 库 + ActionExecutor，返回 (ds, executor, obj)"""
-    ds = SQLiteAdapter()
+    ds = _tds.new_compat_conn()
     ds.connect(path=str(tmp_path / db_name))
     create_audit_logs(ds)
     obj = _make_object(_rules())

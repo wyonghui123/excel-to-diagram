@@ -39,6 +39,14 @@ from meta.services.change_notification_service import (
     ChangeEventRequest,
     ChangeNotificationService,
 )
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 pytestmark = pytest.mark.integration
 
@@ -97,7 +105,7 @@ def _execute_sql_file(adapter, path):
 def _make_ds(subscriptions=None):
     db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
     db_file.close()
-    adapter = SQLiteAdapter()
+    adapter = _tds.new_compat_conn()
     adapter.connect(path=db_file.name)
     adapter.execute(_CHANGE_EVENTS_DDL)
     adapter.execute(_CHANGE_SUBSCRIPTIONS_DDL)

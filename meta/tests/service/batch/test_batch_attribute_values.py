@@ -19,6 +19,14 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 pytestmark = pytest.mark.unit
 
@@ -66,7 +74,7 @@ class MemDS:
 
 
 def _build_db(definitions):
-    conn = sqlite3.connect(':memory:')
+    conn = _tds.new_compat_conn()
     conn.executescript(BASE_SCHEMA)
     conn.execute("INSERT INTO batches (id, batch_no) VALUES (1, 'B001')")
     for row in definitions:

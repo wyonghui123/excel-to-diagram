@@ -12,6 +12,14 @@ import os
 
 import pytest
 import yaml
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 pytestmark = pytest.mark.unit
 
@@ -141,7 +149,7 @@ def test_helpdesk_service_list_messages_and_help_types(tmp_path):
     from meta.tests.factories._raw_sql_bridge import insert
     from meta.tests.shared.schema_subset import create_tables
 
-    ds = SQLiteAdapter()
+    ds = _tds.new_compat_conn()
     ds.connect(path=str(tmp_path / 'ui_contracts.db'))
     ds.execute('PRAGMA foreign_keys = OFF')
     create_tables(ds, [

@@ -29,6 +29,14 @@ from meta.services.retail_common import (  # noqa: E402
 )
 from meta.services.token_service import TokenService  # noqa: E402
 from meta.tests.shared.mocks import MemDataSource  # noqa: E402
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 STORE_ID = 10
 NON_STORE_ID = 11
@@ -86,7 +94,7 @@ CREATE TABLE IF NOT EXISTS inventory_balances (
 
 @pytest.fixture
 def client():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn()
     conn.execute(LOCATIONS_DDL)
     conn.execute(BALANCE_DDL)
     for table in TABLE_ORDER:

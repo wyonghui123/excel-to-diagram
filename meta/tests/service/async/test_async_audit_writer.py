@@ -36,6 +36,14 @@ from meta.core.action_executor import AuditLogger
 from meta.services import async_audit_writer as aaw_module
 aaw_module._TESTING_MODE = True
 from meta.services.async_audit_writer import AsyncAuditWriter
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 def _create_test_db():
@@ -43,7 +51,7 @@ def _create_test_db():
     db_path = db_file.name
     db_file.close()
 
-    adapter = SQLiteAdapter()
+    adapter = _tds.new_compat_conn()
     adapter.connect(path=db_path)
 
     create_audit_logs(adapter)

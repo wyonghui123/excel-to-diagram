@@ -47,6 +47,14 @@ from meta.services.sales_contract_guard_service import (
     SalesContractGuardService,
 )
 from meta.tests import inventory_test_doubles as inv
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 RULE_ID = 'contract_line_release'
 _RULE = {
@@ -170,7 +178,7 @@ def _types(conn, rows):
 def _build(contract_status='active', line_status='open', line_no='10',
            over_release_mode='block', approval_threshold='0',
            measure='quantity', contract_amount=0):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn()
     for bo in ('sales_contract', 'sales_contract_line', 'sales_contract_schedule',
                'sales_order', 'sales_order_line'):
         _create_bo_table(conn, bo)
@@ -519,7 +527,7 @@ def test_virtual_fields_from_doc_flow():
 
 
 def test_release_edge_skipped_when_rule_missing():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn()
     for bo in ('sales_contract', 'sales_contract_line',
                'sales_order', 'sales_order_line'):
         _create_bo_table(conn, bo)

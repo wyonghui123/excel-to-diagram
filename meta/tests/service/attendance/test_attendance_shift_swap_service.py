@@ -92,7 +92,7 @@ CREATE TABLE attendance_shift_swaps (
 
 @pytest.fixture
 def conn():
-    c = sqlite3.connect(':memory:')
+    c = _tds.new_compat_conn()
     c.executescript(_SCHEMA)
     c.execute("INSERT INTO shifts (tenant_id, code, name, start_time, end_time, "
               "break_minutes) VALUES (1, 'S1', '早班', '09:00', '18:00', 60)")
@@ -121,6 +121,14 @@ from meta.services.attendance_shift_swap_service import (  # noqa: E402
     reject_request,
     submit_request,
 )
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 # ---------------------------------------------------------------------------

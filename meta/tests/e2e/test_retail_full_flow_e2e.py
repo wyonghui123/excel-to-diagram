@@ -30,6 +30,14 @@ from meta.services.store_day_close_service import StoreDayCloseService  # noqa: 
 from meta.services.store_profile_service import StoreProfileService  # noqa: E402
 from meta.services.store_shift_service import StoreShiftService  # noqa: E402
 from meta.tests.shared.mocks import MemDataSource  # noqa: E402
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 STORE_ID = 10
 REGISTER_ID = 3
@@ -136,7 +144,7 @@ class _NoopIssueService:
 
 @pytest.fixture
 def env(monkeypatch):
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn()
     for ddl in PLATFORM_DDL:
         conn.execute(ddl)
     for table in v560.TABLE_ORDER:

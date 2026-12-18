@@ -25,6 +25,14 @@ from meta.services.item_structure_config_service import (
     ItemStructureConfigService,
 )
 from meta.tests.factories._raw_sql_bridge import delete, insert, update
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 CONFIG_ID = 100
 ROOT_STRUCTURE = 10
@@ -79,7 +87,7 @@ class _SqliteDS:
             self.conn.commit()
 
 
-@pytest.fixture(scope='module', autouse=True)
+@pytest.fixture(scope='function', autouse=True)
 def _fresh_registry():
     """[TEST-EFF] registry 全量 YAML 解析每用例约 1s；本模块不注册新对象，
     改为模块级重载一次，用例间仍共享同一份干净注册表。"""
@@ -95,7 +103,7 @@ def _fresh_registry():
 
 @pytest.fixture()
 def env():
-    conn = sqlite3.connect(':memory:')
+    conn = _tds.new_compat_conn()
     conn.executescript(
         """
         CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT, name TEXT,

@@ -110,7 +110,7 @@ CREATE UNIQUE INDEX uq_spr_origin
 
 @pytest.fixture
 def conn():
-    c = sqlite3.connect(':memory:')
+    c = _tds.new_compat_conn()
     c.executescript(_FULL_SCHEMA)
     c.execute("""
         INSERT INTO attendance_punch_rules
@@ -140,6 +140,14 @@ from meta.services.attendance_punch_service import (  # noqa: E402
     _DUP_CHANNEL_HARD_CLIENT_UUID,
     _DUP_CHANNEL_SHORT_WINDOW,
 )
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 TENANT = 1
 NOW = '2026-12-10T09:00:00'

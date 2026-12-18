@@ -16,6 +16,14 @@ import pytest
 from meta.migrations import v545__hcm_benefits_p0 as v545
 from meta.services import benefit_enrollment_service as svc
 from meta.services import benefit_plan_service as plan_service
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 EMPLOYMENT_DDL = """CREATE TABLE employment (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -65,7 +73,7 @@ DEPENDENTS_DDL = """CREATE TABLE dependents (
 
 @pytest.fixture
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _tds.new_compat_conn()
     connection.row_factory = sqlite3.Row
     for _name, ddl, index_sqls in v545.TABLES:
         connection.execute(ddl)

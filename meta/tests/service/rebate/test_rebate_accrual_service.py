@@ -14,6 +14,14 @@ from meta.services.rebate_accrual_service import (
 )
 from meta.tests.shared.mocks import MemDataSource
 from meta.tests.shared.schema_subset import create_tables
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 TABLES = [
     'rebate_contract_type',
@@ -50,7 +58,7 @@ def _d(value):
 
 @pytest.fixture
 def ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn()
     conn.row_factory = sqlite3.Row
     create_tables(conn, TABLES)
     yield MemDataSource(conn)

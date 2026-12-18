@@ -21,6 +21,14 @@ from meta.tests.service.retail import (  # noqa: E402
     test_retail_return_service as r5_fixture,
 )
 from meta.tests.shared.mocks import MemDataSource  # noqa: E402
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 AUDIT_LOG_DDL = (
     'CREATE TABLE audit_logs ('
@@ -41,7 +49,7 @@ AUDIT_LOG_DDL = (
 
 
 def _build_env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn()
     for ddl in r5_fixture.FIXTURE_DDL + (AUDIT_LOG_DDL,):
         conn.execute(ddl)
     for sql in v575.INDEX_SQLS:

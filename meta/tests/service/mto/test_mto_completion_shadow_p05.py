@@ -23,6 +23,14 @@ from meta.services.fulfillment_completion_shadow_service import (
 )
 from meta.tests.shared.mocks import MemDataSource
 from meta.tests.shared.schema_subset import create_tables
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 pytestmark = pytest.mark.unit
 
@@ -38,7 +46,7 @@ def _next() -> int:
 
 @pytest.fixture()
 def ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn()
     create_tables(conn, TABLES)
     yield MemDataSource(conn)
     conn.close()

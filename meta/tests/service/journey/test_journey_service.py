@@ -6,6 +6,14 @@ import pytest
 
 from meta.services import journey_service as svc
 from meta.tests.factories import hcm_p1_flow_fixture as fx
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 pytestmark = pytest.mark.unit
 
@@ -29,7 +37,7 @@ class _DS:
 
 @pytest.fixture()
 def env():
-    conn = sqlite3.connect(':memory:')
+    conn = _tds.new_compat_conn()
     fx.create_flow_schema(conn)
     fx.create_outbox(conn)
     process_id = fx.seed_process_instance(conn, state='approved')

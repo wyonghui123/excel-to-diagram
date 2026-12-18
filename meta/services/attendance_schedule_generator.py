@@ -105,7 +105,7 @@ def _approved_absence_dates(
     cur = conn.execute(
         'SELECT work_date FROM absence_request_days '
         'WHERE tenant_id=? AND employee_id=? AND work_date>=? AND work_date<=? '
-        'AND request_status IN ("APPROVED")',
+        "AND request_status IN ('APPROVED')",
         (tenant_id, employee_id, date_from, date_to),
     )
     return {r[0] for r in cur.fetchall()}
@@ -116,7 +116,7 @@ def _employee_in_group(conn: sqlite3.Connection, tenant_id: int, group_id: int,
     cur = conn.execute(
         'SELECT 1 FROM attendance_group_members '
         'WHERE tenant_id=? AND group_id=? AND employee_id=? '
-        'AND scope_type="EMPLOYEE" '
+        "AND scope_type='EMPLOYEE' "
         'AND (effective_from IS NULL OR effective_from<=?) '
         'AND (effective_to IS NULL OR effective_to>=?) LIMIT 1',
         (tenant_id, group_id, employee_id, work_date, work_date),
@@ -315,7 +315,7 @@ def _resolve_time_system_id(conn: sqlite3.Connection, tenant_id: int, group_id: 
         if {'employee_id', 'group_id'} <= group_cols:
             row = conn.execute(
                 'SELECT group_id FROM attendance_group_members '
-                'WHERE tenant_id=? AND employee_id=? AND scope_type="EMPLOYEE" '
+                "WHERE tenant_id=? AND employee_id=? AND scope_type='EMPLOYEE' "
                 'AND (effective_from IS NULL OR effective_from<=?) '
                 'AND (effective_to IS NULL OR effective_to>=?) '
                 'ORDER BY id DESC LIMIT 1',

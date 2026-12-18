@@ -26,12 +26,20 @@ from meta.core.models import (
     FieldType, RelationType, ActionType, RuleType, RuleTrigger, ValidationSeverity
 )
 from meta.core.models_annotations import SemanticAnnotation
+from meta.tests import test_db_support as _tds
 
 
-@pytest.fixture(scope='module')
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
+@pytest.fixture(scope='function')
 def ds(tmp_path_factory):
     """创建测试数据源"""
-    data_source = SQLiteAdapter()
+    data_source = _tds.new_compat_conn()
     # v3.13+ :memory: 不支持，改用临时文件
     db_path = tmp_path_factory.mktemp("test_executor") / "test.db"
     data_source.connect(path=str(db_path))
@@ -40,7 +48,7 @@ def ds(tmp_path_factory):
     return data_source
 
 
-@pytest.fixture(scope='module')
+@pytest.fixture(scope='function')
 def executor_setup(ds):
     """设置ActionExecutor"""
     parent, child = create_test_objects()
@@ -51,7 +59,7 @@ def executor_setup(ds):
     return ds, executor, parent
 
 
-@pytest.fixture(scope='module')
+@pytest.fixture(scope='function')
 def parent_id(executor_setup):
     """创建测试数据并返回ID"""
     ds, executor, parent = executor_setup
@@ -161,7 +169,7 @@ def setup_database(ds, parent, child):
 def test_audit_logger(tmp_path):
     print("\n=== 测试 AuditLogger ===")
     
-    ds = SQLiteAdapter()
+    ds = _tds.new_compat_conn()
     # v3.13+ :memory: 不支持，改用临时文件
     db_path = tmp_path / "test_audit.db"
     ds.connect(path=str(db_path))
@@ -191,7 +199,7 @@ def test_action_executor_create(tmp_path):
     """测试 ActionExecutor CRUD Create - 使用 fixture 设置"""
     print("\n=== 测试 ActionExecutor CRUD Create ===")
     
-    ds = SQLiteAdapter()
+    ds = _tds.new_compat_conn()
     # v3.13+ :memory: 不支持，改用临时文件
     db_path = tmp_path / "test_executor_create.db"
     ds.connect(path=str(db_path))
@@ -461,7 +469,7 @@ def _external_worker_object():
 
 def test_create_blocks_duplicate_person_identity(tmp_path):
     """[P0-4 §3.6] 同证件已挂到其它 party 时，建外部人员被阻断。"""
-    ds = SQLiteAdapter()
+    ds = _tds.new_compat_conn()
     ds.connect(path=str(tmp_path / "person_dup.db"))
     create_audit_logs(ds)
     _setup_person_duplicate_db(ds)
@@ -485,7 +493,7 @@ def test_create_blocks_duplicate_person_identity(tmp_path):
 
 def test_create_allows_unique_person_identity(tmp_path):
     """[P0-4 §3.6] 无重复证件时正常创建。"""
-    ds = SQLiteAdapter()
+    ds = _tds.new_compat_conn()
     ds.connect(path=str(tmp_path / "person_ok.db"))
     create_audit_logs(ds)
     _setup_person_duplicate_db(ds)
@@ -548,7 +556,7 @@ def test_update_work_condition_triggers_classification_review(
         svc, 'handle_work_condition_change',
         lambda data_source, **kwargs: calls.append(kwargs) or {'requested': 1})
 
-    ds = SQLiteAdapter()
+    ds = _tds.new_compat_conn()
     ds.connect(path=str(tmp_path / "worker_review.db"))
     create_audit_logs(ds)
     _setup_worker_condition_db(ds)
@@ -574,7 +582,7 @@ def test_update_without_condition_change_skips_review(tmp_path, monkeypatch):
         svc, 'handle_work_condition_change',
         lambda data_source, **kwargs: calls.append(kwargs) or {'requested': 1})
 
-    ds = SQLiteAdapter()
+    ds = _tds.new_compat_conn()
     ds.connect(path=str(tmp_path / "worker_no_review.db"))
     create_audit_logs(ds)
     _setup_worker_condition_db(ds)

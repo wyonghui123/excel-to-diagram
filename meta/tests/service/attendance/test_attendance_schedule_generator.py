@@ -114,7 +114,7 @@ _TWO_WEEK_ONE_REST = [
 
 @pytest.fixture
 def conn():
-    c = sqlite3.connect(':memory:')
+    c = _tds.new_compat_conn()
     c.executescript(_SCHEMA)
     c.execute("INSERT INTO attendance_punch_rules (tenant_id, code, name, methods) VALUES (1, 'DEFAULT', '默认', '[]')")
     c.execute("INSERT INTO attendance_groups (tenant_id, code, name, punch_rule_id) VALUES (1, 'G1', '考勤组', 1)")
@@ -143,6 +143,14 @@ from meta.services.attendance_schedule_generator import (  # noqa: E402
     batch_insert_schedules,
     publish_schedule,
 )
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 def _run_gen(conn, from_date, to_date, employee_ids=(100,)):

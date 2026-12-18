@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **687** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **733** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -497,6 +497,17 @@
 - **SQLite 基线漂移前置筛选**：先用 `scripts/pg_baseline_drift_screen.py` 筛 20 个候选（SQLite 全绿，登记为 `sqlite_green`），再迁移其中 13 个。
 - **结果**：**13 个文件 PG+SQLite 双绿**纳入白名单（**674 → 687**，路径零缺失/零重复）；PG **165 passed / 0 failed**，SQLite **165 passed / 0 failed**。
 
+### P2 第三十四批批次记录（2026-12-18，大批量 codemod + 共享夹具类型兼容修复）
+
+- **批量候选与筛选**：扫描剩余 895 个非白名单测试文件，识别 447 个含直连 SQLite 模式的文件；对 27 个纯 `SQLiteAdapter()` 文件 + 88 个 `sqlite3.connect(':memory:')` 文件（共 115 个）批量 codemod 为 `new_compat_conn()` 并补 autouse `tenant_scope(1)`。
+- **共享兼容夹具修复（`meta/tests/test_db_support.py`）**：
+  - 按 PG `information_schema` 列类型归一 `insert`/`update`/`execute` 参数：boolean 与 0/1 互换、空串日期/时间戳 → NULL；
+  - 无参数 `INSERT ... VALUES` 布尔列 0/1 字面量改写为 `FALSE/TRUE`；
+  - 日期/时间戳列 `= ''` / `<> ''` 改写为 `IS NULL` / `IS NOT NULL`，`NULLIF(date_col, '')` 改写为 `CASE WHEN CAST(... AS TEXT) = '' ...`；
+  - 19 个迁移文件中 module 级 DB fixture 改为 function 级（规避 PG provider 每用例断连）。
+- **生产/共享测试适配**：`meta/services/attendance_schedule_generator.py` 3 处 SQL 双引号字面量（`"EMPLOYEE"`/`"APPROVED"`）改单引号（PG 端口径）；`meta/tests/shared/quality_fixtures.py` 的 `control_parameter_defs.enum_type_id` 种子由非法字符串改为 `NULL`（列类型为 INTEGER）。
+- **结果**：115 个候选中 **46 个文件 PG+SQLite 双绿**纳入白名单（**687 → 733**，路径零缺失/零重复）；SQLite 回归 **694 passed / 0 failed**；其余 69 个文件全部从备份还原（含迁移/sqlite-only/基线漂移/超时文件）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -537,3 +548,4 @@
 | 2026-12-18 | P2 第三十一批 | 剩余共享测试替身迁移 `new_compat_conn()` + PG 布尔/JSONB/时间空串兼容；43 个文件双绿纳入白名单（608 → 651），PG 815 passed / 28 skipped，SQLite 847 passed；新增 `scripts/pg_baseline_drift_screen.py` 与 `pg-baseline-drift-registry.json` 隔离 SQLite 基线漂移文件，见 §11 |
 | 2026-12-18 | P2 第三十二批 | 23 个直接构造 `SQLiteAdapter` 的夹具迁移 `new_compat_conn` + tenant 上下文，`decision_effect` 兼容 PG JSONB 原生 dict/list，`task_events` 种子补显式 id；23 文件双绿纳入白名单（651 → 674），PG 476 passed / 1 skipped，SQLite 477 passed，见 §11 |
 | 2026-12-18 | P2 第三十三批 | 13 个直接构造 `SQLiteAdapter` 的夹具迁移 `new_compat_conn` + tenant 上下文；compat 层 `insert`/`update` 归一 PG 完整性异常为 `sqlite3.IntegrityError`，`attribute_provider` 缓存令牌改弱引用防 id 复用串缓存；13 文件双绿纳入白名单（674 → 687），PG 165 passed，SQLite 165 passed，见 §11 |
+| 2026-12-18 | P2 第三十四批 | 大批量 codemod 115 个 `SQLiteAdapter()`/`:memory:` 候选；compat 层补 PG 列类型归一（bool/空日期）、INSERT 布尔字面量、日期列空串/NULLIF 改写与 module→function 夹具修复；`attendance_schedule_generator` 双引号字面量改单引号，`quality_fixtures` enum_type_id 改 NULL；46 文件双绿纳入白名单（687 → 733），SQLite 694 passed，69 文件还原，见 §11 |

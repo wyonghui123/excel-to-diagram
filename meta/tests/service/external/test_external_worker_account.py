@@ -38,6 +38,15 @@ from meta.tests.factories.external_worker_account_fixture import (
     set_timesheet_status,
     set_worker_category,
 )
+from meta.tests import test_db_support as _tds
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 class _DS:
@@ -59,7 +68,7 @@ class _DS:
 
 class ProvisionWorkerAccountTest(unittest.TestCase):
     def setUp(self):
-        self.conn = sqlite3.connect(':memory:')
+        self.conn = _tds.new_compat_conn()
         self.conn.executescript(
             """
             CREATE TABLE parties (

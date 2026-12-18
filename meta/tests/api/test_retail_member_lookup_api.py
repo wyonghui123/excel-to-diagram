@@ -13,6 +13,14 @@ from meta.api.retail_api import init_services, retail_bp  # noqa: E402
 from meta.services.auth_middleware import token_blacklist_service  # noqa: E402
 from meta.services.token_service import TokenService  # noqa: E402
 from meta.tests.shared.mocks import MemDataSource  # noqa: E402
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 TEST_USER = {
     'user_id': 1, 'id': 1, 'username': 'retail_tester',
@@ -30,7 +38,7 @@ def _auth(monkeypatch):
 
 @pytest.fixture
 def client():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn()
     conn.execute(
         'CREATE TABLE retail_transactions ('
         'id INTEGER PRIMARY KEY AUTOINCREMENT, store_id INTEGER, '

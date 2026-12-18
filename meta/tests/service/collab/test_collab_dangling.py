@@ -25,6 +25,14 @@ from meta.core.interceptors.collab_ref_guard_interceptor import (
 )
 from meta.core.models import registry
 from meta.core.sql_adapters import SQLiteAdapter
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 pytestmark = pytest.mark.integration
 
@@ -54,7 +62,7 @@ def adapter():
     db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
     path = db_file.name
     db_file.close()
-    ds = SQLiteAdapter()
+    ds = _tds.new_compat_conn()
     ds.connect(path=path)
     ds.execute(_DDL)
     ds.insert('deliveries', {'uid': EXISTING_UID, 'source_doc_no': None})

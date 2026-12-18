@@ -21,6 +21,14 @@ from meta.tests.shared.quality_fixtures import (
     seed_quality_fixture,
 )
 from meta.tests.shared.schema_subset import create_tables
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 USER = {'id': 7, 'user_id': 7, 'username': 'inspector', 'name': 'inspector',
         'permissions': ['*'], 'token_version': 0}
@@ -52,7 +60,7 @@ class _MemDS:
 
 @pytest.fixture()
 def ds():
-    conn = sqlite3.connect(':memory:')
+    conn = _tds.new_compat_conn()
     create_tables(conn, QUALITY_TABLES)
     seed_quality_fixture(conn)
     conn.commit()

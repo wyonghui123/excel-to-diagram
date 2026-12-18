@@ -26,6 +26,14 @@ from meta.services.serial_number_service import (  # noqa: E402
     SerialNumberService,
 )
 from meta.tests.receipt_test_doubles import MemDS  # noqa: E402
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 _MIGRATION = importlib.import_module('meta.migrations.v202__serial_number_model')
 
@@ -66,7 +74,7 @@ CREATE TABLE inventory_transactions (
 
 
 def _db():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn()
     conn.executescript(_SCHEMA)
     for _table, ddl in _MIGRATION.TABLES:
         conn.executescript(ddl)

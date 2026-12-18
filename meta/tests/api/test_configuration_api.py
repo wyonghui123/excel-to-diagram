@@ -36,6 +36,14 @@ from meta.services.item_structure_config_service import (  # noqa: E402
     ItemStructureConfigError,
 )
 from meta.tests.factories._raw_sql_bridge import insert  # noqa: E402
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 AUTH = {"Authorization": "Bearer test-token", "Content-Type": "application/json"}
 
@@ -376,7 +384,7 @@ class _SqliteDS:
 @pytest.fixture()
 def wired_client(monkeypatch):
     """真实 `init_services` + 最小配置三表：验证 /match 读库路径。"""
-    conn = sqlite3.connect(':memory:')
+    conn = _tds.new_compat_conn()
     conn.executescript(
         """
         CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT, name TEXT,

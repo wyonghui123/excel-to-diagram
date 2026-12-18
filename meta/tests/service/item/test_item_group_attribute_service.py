@@ -16,6 +16,14 @@ from meta.services.item_group_attribute_service import (  # noqa: E402
 )
 from meta.tests.shared.mocks import MemDataSource  # noqa: E402
 from meta.tests.shared.schema_subset import create_tables  # noqa: E402
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 class _AuditSpy:
@@ -31,7 +39,7 @@ class _AuditSpy:
 
 @pytest.fixture
 def env():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn()
     create_tables(conn, ['item_groups', 'attribute_definitions',
                          'enum_values', 'item_group_attributes'])
     ds = MemDataSource(conn)

@@ -16,6 +16,14 @@ from meta.services.import_export.import_sheet_mixin import ImportSheetMixin  # n
 from meta.services.item_barcode_service import ItemBarcodeService  # noqa: E402
 from meta.tests.shared.mocks import MemDataSource  # noqa: E402
 from meta.tests.shared.schema_subset import create_tables  # noqa: E402
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 #: L0 导入框架经 hook 延迟解析商品条码服务（生产由 meta.api.wiring 登记）。
 register_hook('item.barcode_service', ItemBarcodeService, replace=True)
@@ -23,7 +31,7 @@ register_hook('item.barcode_service', ItemBarcodeService, replace=True)
 
 @pytest.fixture
 def ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn()
     create_tables(conn, ['item_groups', 'items', 'item_barcodes', 'uoms', 'locations'])
     ds = MemDataSource(conn)
     ds.insert('item_groups', {'id': 1, 'code': 'G1', 'name': '默认类目'})
