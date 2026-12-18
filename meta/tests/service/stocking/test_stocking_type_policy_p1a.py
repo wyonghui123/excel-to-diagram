@@ -17,6 +17,13 @@ from contextlib import redirect_stdout
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.core import stocking_type_policy as stp
 from meta.migrations import v519__stocking_type_policy as v519
 from meta.services.inventory_guard_service import InventoryError

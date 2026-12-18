@@ -2,6 +2,13 @@
 """[P4-1 2026-11-23] MetaRepository 用例（spec-bo-generalization-p4 §5 G3）。"""
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.core.meta_repository import MetaRepository, MetaRepositoryError
 from meta.core.tenant_context import tenant_scope
 from meta.core.tenant_sql_guard import reset_tenant_column_cache

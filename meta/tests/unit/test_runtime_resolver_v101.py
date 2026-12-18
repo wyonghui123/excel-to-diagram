@@ -14,6 +14,13 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))))
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 from meta.core.perm_cache import get_permission_cache
 from meta.core.runtime_dimension_resolver import RuntimeDimensionResolver
 from meta.tests.factories._dimension_scope_engine_helpers import (

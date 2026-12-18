@@ -108,8 +108,8 @@ def scan_overdue(ds: Any, now: Optional[datetime] = None) -> List[Dict[str, Any]
         rows = ds.query(
             "SELECT * FROM deliveries WHERE arrived_at IS NULL "
             "AND shipped_at IS NOT NULL "
-            "AND (reversed_at IS NULL OR reversed_at = '') "
-            "AND (cancelled_at IS NULL OR cancelled_at = '')")
+            "AND (reversed_at IS NULL OR CAST(reversed_at AS TEXT) = '') "
+            "AND (cancelled_at IS NULL OR CAST(cancelled_at AS TEXT) = '')")
     except Exception as exc:  # noqa: BLE001 - 旧库 / 夹具缺表
         logger.warning('[delivery][transit] 读取 deliveries 失败: %s', exc)
         return []
@@ -258,8 +258,8 @@ def reconcile(ds: Any, limit: int = 500,
         "/* tenant_id: 平台级日结对账跨租户聚合 */ "
         "WHERE d.transit_mode = 'inventory' AND d.shipped_at IS NOT NULL "
         "AND d.arrived_at IS NULL "
-        "AND (d.cancelled_at IS NULL OR d.cancelled_at = '') "
-        "AND (d.reversed_at IS NULL OR d.reversed_at = '') "
+        "AND (d.cancelled_at IS NULL OR CAST(d.cancelled_at AS TEXT) = '') "
+        "AND (d.reversed_at IS NULL OR CAST(d.reversed_at AS TEXT) = '') "
         "AND (l.status IS NULL OR l.status <> 'cancelled')"
         + _deferred_ship_confirm_filter(ds) +
         " GROUP BY d.org_id, d.transit_location_id, l.item_id "

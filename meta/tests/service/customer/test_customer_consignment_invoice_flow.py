@@ -13,6 +13,13 @@ import os
 from pathlib import Path
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 import yaml
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')

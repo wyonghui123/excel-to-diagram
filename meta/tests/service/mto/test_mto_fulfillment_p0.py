@@ -12,6 +12,13 @@ import sqlite3
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.core.delivery.transit import TRANSIT_MISMATCH_EVENT, TRANSIT_OVERDUE_EVENT
 from meta.services import fulfillment_action_registrations as reg
 from meta.services import work_order_completion
@@ -69,7 +76,8 @@ def _create_cost_view(conn) -> None:
 
 @pytest.fixture()
 def cost_ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn()
     create_tables(conn, COST_TABLES)
     fx.create_aux_tables(conn)
     _create_cost_view(conn)
@@ -79,7 +87,8 @@ def cost_ds():
 
 @pytest.fixture()
 def transit_ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn()
     create_tables(conn, TRANSIT_TABLES)
     yield MemDataSource(conn)
     conn.close()

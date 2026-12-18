@@ -10,6 +10,13 @@ import sqlite3
 import tempfile
 from typing import Iterator
 
+
+def _new_helper_conn():
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn()
+    db_path = getattr(getattr(conn, '_adapter', None), '_db_path', None)
+    return conn, db_path
+
 import sys
 from pathlib import Path
 _PROJECT_ROOT = str(Path(__file__).resolve().parent.parent.parent.parent)
@@ -43,13 +50,8 @@ def make_dim_scope_engine_ds() -> Iterator[object]:
     Yields:
         DS-like wrapper (cursor 自动 commit).
     """
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
-    from meta.tests import test_db_support as _tds
-    _tds.require_sqlite_scaffold('meta.tests.factories._dimension_scope_engine_helpers')
-    conn = sqlite3.connect(db_path)
-    conn.execute("PRAGMA journal_mode=WAL")
+    conn, db_path = _new_helper_conn()
+    # 不切 WAL：适配器自带独立连接，切回 DELETE 会因另一连接持锁报 database is locked
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS permission_set_dimension_scopes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -118,7 +120,8 @@ def make_dim_scope_engine_ds() -> Iterator[object]:
         yield _MockDS(conn, db_path)
     finally:
         conn.close()
-        os.unlink(db_path)
+        if db_path and os.path.exists(db_path):
+            os.unlink(db_path)
 
 
 def make_runtime_resolver_ds() -> Iterator[object]:
@@ -131,12 +134,7 @@ def make_runtime_resolver_ds() -> Iterator[object]:
     Yields:
         _MockDS (暴露 db_path, 可直接传给 RuntimeDimensionResolver).
     """
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
-    from meta.tests import test_db_support as _tds
-    _tds.require_sqlite_scaffold('meta.tests.factories._dimension_scope_engine_helpers')
-    conn = sqlite3.connect(db_path)
+    conn, db_path = _new_helper_conn()
     conn.executescript("""
         CREATE TABLE org_members (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -172,7 +170,8 @@ def make_runtime_resolver_ds() -> Iterator[object]:
         yield _MockDS(conn, db_path)
     finally:
         conn.close()
-        os.unlink(db_path)
+        if db_path and os.path.exists(db_path):
+            os.unlink(db_path)
 
 
 def seed_basic_scope(ds) -> None:
@@ -303,12 +302,7 @@ def make_scope_alignment_ds() -> Iterator[object]:
     表: orgs(含 code/parent_id) + org_members + permission_sets +
         org_permission_sets + data_permission_rules + permission_set_dimension_scopes
     """
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
-    from meta.tests import test_db_support as _tds
-    _tds.require_sqlite_scaffold('meta.tests.factories._dimension_scope_engine_helpers')
-    conn = sqlite3.connect(db_path)
+    conn, db_path = _new_helper_conn()
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS orgs (
             id INTEGER PRIMARY KEY, code TEXT, name TEXT,
@@ -373,7 +367,8 @@ def make_scope_alignment_ds() -> Iterator[object]:
         yield MockDS(conn)
     finally:
         conn.close()
-        os.unlink(db_path)
+        if db_path and os.path.exists(db_path):
+            os.unlink(db_path)
 
 
 def seed_aligned_role(ds, permission_set_id: int, bind_org_id: int,

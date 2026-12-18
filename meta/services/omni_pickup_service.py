@@ -253,7 +253,7 @@ class OmniPickupService:
             cursor = self.ds.execute(
                 'UPDATE delivery_slots SET reserved_qty = reserved_qty + ?, '
                 'updated_at = ? WHERE id = ? AND reserved_qty + ? <= capacity '
-                "AND (cutoff_at IS NULL OR cutoff_at = '' OR cutoff_at > ?)",
+                "AND (cutoff_at IS NULL OR CAST(cutoff_at AS TEXT) = '' OR cutoff_at > ?)",
                 [qty, current, as_int(slot_id), qty, current])
             if getattr(cursor, 'rowcount', 0) == 0:
                 found = rows(

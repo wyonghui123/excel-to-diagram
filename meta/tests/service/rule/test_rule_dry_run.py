@@ -10,6 +10,13 @@ from datetime import date, datetime
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.core import rule_dry_run
 from meta.core.declaration_loader import load_declaration
 from meta.core.number_sequence_engine import NumberSequenceEngine
@@ -188,12 +195,9 @@ def test_deletion_dry_run_resolves_declaration_policy():
 # ----------------------------------------------------------------------
 @pytest.fixture()
 def seq_ds(tmp_path):
-    from meta.core.datasource import (
-        _clear_data_source_cache_for_testing, get_data_source,
-    )
-    ds = get_data_source('sqlite', database=str(tmp_path / 'dry_run_seq.db'))
+    from meta.tests import test_db_support as _tds
+    ds = _tds.make_ds(tmp_path, 'dry_run_seq.db')
     yield ds
-    _clear_data_source_cache_for_testing()
 
 
 def test_numbering_dry_run_matches_allocate(seq_ds):

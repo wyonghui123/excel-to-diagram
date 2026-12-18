@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **608** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **651** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -465,6 +465,22 @@
 - **结果**：**17 个文件 PG+SQLite 双绿**纳入白名单（`batch_trace`、`hu_cross_org_serial`、`serial_transfer_posting`、`transfer_order_guard`、`runtime_services_contracts`、`hu_ship_align_all`、`hu_reservation_all`、`hu_links_posting_all`、`hu_hardening_all`、`hu_gates_all`、`hu_events_all`、`inventory_transfer_bridge`、`transfer_order_from_allocation`、`transfer_order_tbd`、`doc_flow_edges_all`、`transfer_order_receipt_bridge`、`transfer_order_service`），PG **271 passed / 8 skipped**，SQLite 回归 **323 passed**，**PG 白名单 591 → 608**。
 - **未纳入**：`service/hu/test_hu_schema_all.py`（`test_columns_and_yaml_definition_match` 在 SQLite 基线同样失败：YAML/`generated_schema` 已含 `CAST(... AS TEXT)` 而 `v220.VIEW_SQL` 未同步，属既有基线漂移）；`api/test_hu_seal_api.py`（`create_app` D-2 绑定）。
 
+### P2 第三十一批批次记录（2026-12-18，共享测试替身迁移 + SQLite 基线漂移隔离治理）
+
+- **共享兼容层（`meta/tests/test_db_support.py`）**：新增 `new_compat_conn()` 作为后端无关连接统一入口；PG 侧新增布尔列兼容（`_pg_bool_columns` / `_coerce_pg_bool_params` 多行 VALUES / `_rewrite_pg_bool_sql` 与 DDL 清缓存）；`_split_statements` 修复行注释 `--` 内分号误切；空/纯注释 SQL 返回空标量游标；`CREATE [OR REPLACE] VIEW IF NOT EXISTS` 翻译与连接级 PRAGMA no-op；SQLite 分支保留 `backup(target)`。
+- **共享测试替身迁移（剩余裸 sqlite3 → `new_compat_conn()` / 后端无关适配器）**：
+  - `factories`：`_position_permission_set_helpers`、`_permission_grant_helpers`、`_billing_plan_helpers`、`_location_resolver_helpers`、`_dimension_scope_engine_helpers`（同时移除 helper 的 WAL 切换，避免适配器双连接下 `PRAGMA journal_mode=DELETE` 锁冲突）、`_org_function_helpers`、`_p13_helpers`、`_customer_invoice_helpers`（`build_conn` / `build_file` / `make_ds`；文件级迁移辅助仍登记为 sqlite-only）。
+  - `shared`：`work_order_cost_fixtures`（`cost_finalized_at` 改 `TIMESTAMPTZ` 修 `COALESCE(text, CURRENT_TIMESTAMP)`）、`transition_event_fixtures`、`meta_repository_fixtures`、`subcontract_fixtures`。
+  - 顶层替身：`coverage_doubles`、`labor_costing_doubles`、`inventory_test_doubles`（非迁移建库入口）。
+  - 仍保留裸 sqlite3 的均为 SQLite 专有文件迁移辅助（如 `stocking_migration_db` / `costing_migration_db` / `legacy_migration_db`、`_customer_invoice_helpers` 的 `*_file` 迁移辅助、`_vendor_invoice_helpers.make_env`、`expense_test_env`/`ssc_test_env`），对应用例已按 D-3 登记 sqlite-only。
+- **生产 SQL 后端无关化**：`meta/core/delivery/transit.py`、`meta/services/work_order_completion.py`、`meta/services/fulfillment_completion_shadow_service.py`、`meta/services/external_worker_account_service.py`、`meta/services/omni_pickup_service.py`、`meta/core/event_outbox.py` 中 timestamp 列 `= ''` 比较改为 `CAST(col AS TEXT) = ''`，避免 PG 类型错误导致查询异常被吞。
+- **测试夹具/断言适配**：约 37 个测试文件补 autouse `tenant_scope(1)`；`test_position_permission_set_schema` 断言兼容 PG 默认值；`test_subcontract_operation` 与 `test_work_order_completion_tolerance` 兼容 PG JSONB 返回 dict；`test_work_order_release_guards_all` 改用兼容连接 + `MemDataSource`；`test_transition_all` 的 module 级连接改 function 级 `new_compat_conn()`（PG provider 每用例回收隔离 schema）。
+- **SQLite 基线漂移隔离治理**：
+  - 新增 `scripts/pg_baseline_drift_screen.py`：候选文件先跑 SQLite 基线筛选，失败/错误直接登记为 `sqlite_baseline_drift`（后续批量自动跳过，`--retest-drift` 可复核）；SQLite 绿文件可选 `--pg` 复跑（仅白名单内文件），输出 `dual_green` / `pg_adaptation_needed` / `sqlite_green_pending_pg`。
+  - 新增登记清单 `docs/specs/spec-tenant-pg-rls-2026-12-16/pg-baseline-drift-registry.json`，首批收录 8 个既有漂移文件（`test_hu_schema_all`、`test_service_transition_parity`、`test_tenant_blindspots`、`test_fulfillment_static_scan`、`test_export_pagination_and_options`、`test_import_template`、`test_cascade_interceptor_detailed`、`test_p2_enhancements`）。
+- **sqlite-only 用例登记（D-3）**：新增 `test_location_resolver::test_scene_kind_seeds_cover_five`、`test_data_scope_dimension_activation::TestMigrationV135` 5 条、`test_f1_party_view_facets::TestSamplingRealSchema` 2 条、`test_permission_set::TestP13T4UIPermissionSetAPI::test_api_list_permission_sets`、`test_position_master_data` 2 条、`test_runtime_resolver_v101::TestRuntimeResolverUpward` T2/T3、`test_billing_due_list` 整文件、`test_stocking_type_policy_p1a` / `test_labor_costing_p1b` / `test_work_order_coverage_p1c` 迁移各 1 条、`test_transition_all` 4 条一致性生成器用例、`test_sales_uninvoiced_view_v420` 整文件。
+- **结果**：**43 个文件 PG+SQLite 双绿**纳入白名单（临时候选 45 个中 1 个已在既有白名单、1 个整文件 sqlite-only 剔除），PG 43 文件批次 **815 passed / 28 skipped / 0 failed**（exit 0），SQLite 全批回归 **845 passed / 8 skipped**，修复 helper WAL 锁冲突后 `test_runtime_resolver_v101` **2 passed / 1 skipped**、helper 依赖 7 文件回归 **180 passed / 6 skipped**；**PG 白名单 608 → 651**，白名单路径零缺失、零重复。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -502,3 +518,4 @@
 | 2026-12-18 | P2 第二十八批 | 复跑 27 个库存/单据候选并批量补 20 个文件租户夹具，10 个双绿纳入白名单（579 → 589），SQLite 回归 61 passed；其余因 sqlite-only 夹具/PG CHECK 差异排除，见 §11 |
 | 2026-12-18 | P2 第二十九批 | 87 文件大批量 PG 试跑 + 10 个租户夹具批量补齐，仅 2 个双绿纳入白名单（589 → 591），SQLite 回归 29 passed；多数为 SQLite 基线漂移与 sqlite-only 夹具/`create_app` 绑定，见 §11 |
 | 2026-12-18 | P2 第三十批 | `hu_test_doubles`/`transfer_order_test_doubles` 迁移 `make_ds`+兼容连接，compat 补 PRAGMA no-op / `CREATE VIEW IF NOT EXISTS` / `backup`，`line_items` 去 `NOT GLOB`，17 个 hu/transfer 文件双绿纳入白名单（591 → 608），PG 271 passed / 8 skipped，SQLite 323 passed，见 §11 |
+| 2026-12-18 | P2 第三十一批 | 剩余共享测试替身迁移 `new_compat_conn()` + PG 布尔/JSONB/时间空串兼容；43 个文件双绿纳入白名单（608 → 651），PG 815 passed / 28 skipped，SQLite 847 passed；新增 `scripts/pg_baseline_drift_screen.py` 与 `pg-baseline-drift-registry.json` 隔离 SQLite 基线漂移文件，见 §11 |

@@ -4,6 +4,13 @@ from types import SimpleNamespace
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.core import bo_status_event, generic_action
 from meta.core.event_outbox import EventContractRegistry
 from meta.core.models_enums import FieldStorage

@@ -130,8 +130,8 @@ def _shipped_by_schedule(
         "d.direction = 'outbound'",
         "d.doc_type <> 'sales_return'",
         "(d.status IS NULL OR d.status NOT IN ('cancelled', 'reversed'))",
-        "(d.cancelled_at IS NULL OR d.cancelled_at = '')",
-        "(d.reversed_at IS NULL OR d.reversed_at = '')",
+        "(d.cancelled_at IS NULL OR CAST(d.cancelled_at AS TEXT) = '')",
+        "(d.reversed_at IS NULL OR CAST(d.reversed_at AS TEXT) = '')",
         "(l.status IS NULL OR l.status <> 'cancelled')",
         'l.schedule_id IN (%s)' % _placeholders(len(schedule_ids)),
     ]

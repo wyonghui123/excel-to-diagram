@@ -17,6 +17,13 @@ import sqlite3
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.core.asset_rule_codes import WO_CLOSE_COMPLETION_SHORT
 from meta.services import work_order_completion
 from meta.services.work_order_closure_service import WorkOrderClosureService
@@ -50,7 +57,8 @@ TABLES = [
 
 @pytest.fixture()
 def ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn()
     create_tables(conn, TABLES)
     # receipt_lines 真实库为视图，子集快照取不到，用最小列形状占位
     fx.create_aux_tables(conn)
@@ -157,7 +165,10 @@ def test_percent_tolerance_within_allows_close_and_records_undercompleted(ds):
     assert result['status'] == 'Closed'
     events = _change_events(ds, work_order_id, 'work_order_undercompleted')
     assert len(events) == 1
-    payload = json.loads(events[0]['new_values'])
+    raw_payload = events[0]['new_values']
+    payload = (json.loads(raw_payload)
+               if isinstance(raw_payload, (str, bytes, bytearray))
+               else raw_payload)
     assert payload['short_qty'] == pytest.approx(4.0)
     assert payload['ratio'] == pytest.approx(0.04)
     assert payload['basis'] == 'percent'

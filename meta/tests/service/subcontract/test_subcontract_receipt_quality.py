@@ -7,6 +7,13 @@
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.services.quality_inspection_service import QualityInspectionService
 from meta.services.subcontract_service import SubcontractError, SubcontractService
 from meta.tests.shared.subcontract_fixtures import (

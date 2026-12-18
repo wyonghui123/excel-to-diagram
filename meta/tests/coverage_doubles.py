@@ -88,7 +88,8 @@ def coverage_db():
             覆盖 400 + 500 = 900，可计费 750（外协不在 labor/parts 内）。
     工单 2：物料 300 + 人工 100 = 400，无覆盖。
     """
-    conn = sqlite3.connect(':memory:')
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn()
     for ddl in _SCHEMA:
         conn.execute(ddl)
     _insert(conn, 'sla_coverages', {

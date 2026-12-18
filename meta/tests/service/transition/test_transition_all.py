@@ -25,6 +25,13 @@ os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.core import bo_status_event
 from meta.core import transition_engine as engine
 from meta.core.action_executor import ActionExecutor
@@ -471,11 +478,11 @@ ITEM_ID = 42
 
 # ---- Fixtures（module 级：连接池 + 表共享，避免跨连接 schema 不可见）----
 
-@pytest.fixture(scope='module')
-def ds(tmp_path_factory):
-    data_source = SQLiteAdapter()
-    db_path = tmp_path_factory.mktemp("test_state_preconditions") / "test.db"
-    data_source.connect(path=str(db_path))
+@pytest.fixture()
+def ds():
+    from meta.tests import test_db_support as _tds
+    # 非 SQLite 后端 provider 会在每个用例结束回收隔离环境，故夹具改为 function 级
+    data_source = _tds.new_compat_conn()
 
     create_audit_logs(data_source)
 
@@ -509,7 +516,7 @@ def ds(tmp_path_factory):
     register_table_name("pc_lines")
 
     yield data_source
-    data_source.disconnect()
+    data_source.close()
 
 
 @pytest.fixture(autouse=True)

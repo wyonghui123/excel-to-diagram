@@ -103,7 +103,7 @@ OUTBOX_PENDING_INDEX_DDL = (
 _PENDING_SQL = (
     f"SELECT id, event_id, event_name, source_app, entity, entity_id, payload, attempts "
     f"FROM {OUTBOX_TABLE} WHERE status = ? "
-    f"AND (next_retry_at IS NULL OR next_retry_at = '' OR next_retry_at <= ?) "
+    f"AND (next_retry_at IS NULL OR CAST(next_retry_at AS TEXT) = '' OR next_retry_at <= ?) "
     f"ORDER BY id LIMIT ?"
 )
 

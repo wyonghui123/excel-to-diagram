@@ -10,6 +10,13 @@ from pathlib import Path
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.migrations import v521__labor_costing_rate as v521
 from meta.services.labor_costing_service import LaborCostingService
 from meta.tests.labor_costing_doubles import (
@@ -70,7 +77,8 @@ def test_price_ignores_expired_card_and_skill_specific_line():
 
 
 def test_price_fail_open_when_rate_tables_missing():
-    conn = sqlite3.connect(':memory:')
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn()
     service = LaborCostingService(DictDS(conn))
     assert service.price(_entry(rate_id=101)) is None
 

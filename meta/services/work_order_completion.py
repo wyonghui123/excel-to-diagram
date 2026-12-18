@@ -87,8 +87,8 @@ def _tenant_scoped_completion_rows(ds: Any, marks: str, extra: str,
         "WHERE d.doc_type = 'purchase_delivery' "
         "AND d.source_doc_type = 'work_order' "
         "AND d.status = 'posted' "
-        "AND (d.cancelled_at IS NULL OR d.cancelled_at = '') "
-        "AND (d.reversed_at IS NULL OR d.reversed_at = '') "
+        "AND (d.cancelled_at IS NULL OR CAST(d.cancelled_at AS TEXT) = '') "
+        "AND (d.reversed_at IS NULL OR CAST(d.reversed_at AS TEXT) = '') "
         "AND (l.status IS NULL OR l.status <> 'cancelled') "
         'AND d.source_doc_id IN (%s)'
         '%s'

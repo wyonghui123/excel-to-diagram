@@ -18,6 +18,13 @@ import os
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 from meta.core import aggregate_projection

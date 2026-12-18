@@ -53,7 +53,8 @@ def _insert(conn, table, row):
 
 def rate_db():
     """标准费率库：一张生效卡（装配工 120/h，加班 1.5）+ 一张失效卡。"""
-    conn = sqlite3.connect(':memory:')
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn()
     for ddl in _RATE_DDL:
         conn.execute(ddl)
     _insert(conn, 'resources', {'id': 11, 'resource_role': '装配工'})

@@ -1250,6 +1250,50 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/doc_flow/test_doc_flow_edges_all.py',
         'meta/tests/service/transfer/test_transfer_order_receipt_bridge.py',
         'meta/tests/service/transfer/test_transfer_order_service.py',
+        # P2 第三十一批 共享测试替身迁移 + 布尔/租户/JSONB 兼容
+        'meta/tests/service/location/test_location_resolver.py',
+        'meta/tests/service/dim/test_dim_scope_bizkey.py',
+        'meta/tests/service/f1/test_f1_party_view_facets.py',
+        'meta/tests/service/f1/test_f1_governance_contracts.py',
+        'meta/tests/service/position/test_position_scope_readonly.py',
+        'meta/tests/service/data/test_data_scope_dimension_activation.py',
+        'meta/tests/unit/test_runtime_resolver_v101.py',
+        'meta/tests/unit/test_dimension_scope_engine.py',
+        'meta/tests/service/billing/test_billing_plan_trigger.py',
+        'meta/tests/service/billing/test_billing_plan_service.py',
+        'meta/tests/service/position/test_position_permission_set_schema.py',
+        'meta/tests/service/position/test_position_master_data.py',
+        'meta/tests/service/position/test_position_permission_binding.py',
+        'meta/tests/core/test_permission_grant_resolver.py',
+        'meta/tests/service/permission/test_permission_resolver_shadow.py',
+        'meta/tests/service/2026/test_2026_08_28_org_function_service.py',
+        'meta/tests/service/permission/test_permission_set.py',
+        'meta/tests/service/stocking/test_stocking_type_policy_p1a.py',
+        'meta/tests/service/work_order/test_work_order_release_guards_all.py',
+        'meta/tests/service/work_order/test_work_order_completion_tolerance.py',
+        'meta/tests/service/mto/test_mto_fulfillment_p0.py',
+        'meta/tests/service/rule/test_rule_dry_run.py',
+        'meta/tests/service/customer/test_customer_invoice_guard.py',
+        'meta/tests/service/transition/test_transition_all.py',
+        'meta/tests/service/labor/test_labor_costing_p1b.py',
+        'meta/tests/service/generic/test_generic_action.py',
+        'meta/tests/service/state/test_state_transition_all.py',
+        'meta/tests/service/subcontract/test_subcontract_receipt_quality.py',
+        'meta/tests/service/subcontract/test_subcontract_ops_all.py',
+        'meta/tests/service/subcontract/test_subcontract_operation.py',
+        'meta/tests/service/subcontract/test_subcontract_cancel_guard.py',
+        'meta/tests/service/meta/test_meta_repository.py',
+        'meta/tests/service/field/test_field_history.py',
+        'meta/tests/service/customer/test_customer_consignment_invoice_flow.py',
+        'meta/tests/service/invoice/test_invoice_pricing_adapter.py',
+        'meta/tests/service/work_order/test_work_order_coverage_p1c.py',
+        'meta/tests/service/customer/test_customer_invoice_posting.py',
+        'meta/tests/service/customer/test_customer_invoice_lines.py',
+        'meta/tests/service/customer/test_customer_invoice_billing.py',
+        'meta/tests/service/customer/test_customer_invoice_amount_schedule_all.py',
+        'meta/tests/service/customer/test_customer_invoice_declaration_all.py',
+        'meta/tests/service/customer/test_customer_invoice_actions_all.py',
+        'meta/tests/service/customer/test_customer_invoice_lineage.py',
     ),
     BACKEND_SQLITE: (),
 })
@@ -1400,6 +1444,136 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': ('meta/tests/service/doc_flow/test_doc_flow_edges_all.py'
                  '::test_migration_upserts_two_transfer_rules'),
         'reason': '用例自建 SQLite 文件并调用 v231.migrate(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/location/test_location_resolver.py'
+                 '::test_scene_kind_seeds_cover_five'),
+        'reason': '用例调用 build_profile_db_file + v425.migrate/verify(db_path)（SQLite 专有文件迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/data/test_data_scope_dimension_activation.py'
+                 '::TestMigrationV135::test_switches_page_type'),
+        'reason': '用例自建 SQLite 文件并调用 v135.migrate/verify(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/data/test_data_scope_dimension_activation.py'
+                 '::TestMigrationV135::test_rerun_is_idempotent'),
+        'reason': '用例自建 SQLite 文件并调用 v135.migrate(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/data/test_data_scope_dimension_activation.py'
+                 '::TestMigrationV135::test_missing_menus_table_fails'),
+        'reason': '用例自建 SQLite 文件并调用 v135.migrate/verify(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/data/test_data_scope_dimension_activation.py'
+                 '::TestMigrationV135::test_menu_row_missing_skips'),
+        'reason': '用例自建 SQLite 文件并调用 v135.migrate/verify(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/data/test_data_scope_dimension_activation.py'
+                 '::TestMigrationV135::test_rollback_restores_object_list'),
+        'reason': '用例自建 SQLite 文件并调用 v135.migrate(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/f1/test_f1_party_view_facets.py'
+                 '::TestSamplingRealSchema::test_schema_objects_created'),
+        'reason': 'fixture facets_env 走 get_data_source + _snapshot_db 直连 SQLite 文件（PG profile 禁止回退）',
+        'removal_phase': 'P2/M3：facets_env 改为后端无关 seed 后移除',
+    },
+    {
+        'test': ('meta/tests/service/f1/test_f1_party_view_facets.py'
+                 '::TestSamplingRealSchema::test_partial_unique_index_ddl'),
+        'reason': 'fixture facets_env 走 get_data_source + _snapshot_db 直连 SQLite 文件（PG profile 禁止回退）',
+        'removal_phase': 'P2/M3：facets_env 改为后端无关 seed 后移除',
+    },
+    {
+        'test': ('meta/tests/service/permission/test_permission_set.py'
+                 '::TestP13T4UIPermissionSetAPI::test_api_list_permission_sets'),
+        'reason': '用例经 create_app() 走 API 栈，PG 测试命名空间需先绑定用例数据源（计划 D-2）',
+        'removal_phase': 'P2/M3：create_app 测试绑定改造后移除',
+    },
+    {
+        'test': ('meta/tests/service/position/test_position_master_data.py'
+                 '::test_job_family_code_unique_and_status_enum'),
+        'reason': '断言 SQLite schema 快照的 status CHECK 约束；PG 快照以 VARCHAR 表达枚举，无 CHECK',
+        'removal_phase': 'P2/M3：PG 快照补 CHECK 或用例按后端断言后移除',
+    },
+    {
+        'test': ('meta/tests/service/position/test_position_master_data.py'
+                 '::test_position_defaults_and_enum_checks'),
+        'reason': '断言 SQLite schema 快照的 hiring_status CHECK 约束；PG 快照以 VARCHAR 表达枚举，无 CHECK',
+        'removal_phase': 'P2/M3：PG 快照补 CHECK 或用例按后端断言后移除',
+    },
+    {
+        'test': ('meta/tests/unit/test_runtime_resolver_v101.py'
+                 '::TestRuntimeResolverUpward::test_T2_version_direct'),
+        'reason': '生产 RuntimeDimensionResolver._get_role_dim_scopes 经 safe_connect 直连 meta/architecture.db（SQLite 文件）',
+        'removal_phase': 'P2/M3：架构维度作用域存储后端无关化后移除',
+    },
+    {
+        'test': ('meta/tests/unit/test_runtime_resolver_v101.py'
+                 '::TestRuntimeResolverUpward::test_T3_subdomain_from_version'),
+        'reason': '生产 RuntimeDimensionResolver._get_role_dim_scopes 经 safe_connect 直连 meta/architecture.db（SQLite 文件）',
+        'removal_phase': 'P2/M3：架构维度作用域存储后端无关化后移除',
+    },
+    {
+        'test': 'meta/tests/service/billing/test_billing_due_list.py',
+        'reason': '用例断言 billing_due_list CLI/只读工具直连 SQLite 文件（FileNotFoundError 依赖真实文件）',
+        'removal_phase': 'P2/M3：billing_due_list 工具支持后端无关只读源后移除',
+    },
+    {
+        'test': ('meta/tests/service/stocking/test_stocking_type_policy_p1a.py'
+                 '::test_migration_v519_idempotent_and_backfills_transit'),
+        'reason': '用例自建 SQLite 文件并调用 v519.migrate(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/labor/test_labor_costing_p1b.py'
+                 '::test_migration_v521_adds_columns_and_rebuilds_view'),
+        'reason': '用例自建 SQLite 文件并调用 v521.migrate/verify(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/work_order/test_work_order_coverage_p1c.py'
+                 '::test_migration_v522_adds_columns_backfills_and_verifies'),
+        'reason': '用例自建 SQLite 文件并调用 v522.migrate/verify(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/transition/test_transition_all.py'
+                 '::test_declared_edges_all_pass'),
+        'reason': 'meta.tools.transition_conformance._open_table 使用 sqlite3 :memory: 构造判定表（纯内存测试替身）',
+        'removal_phase': 'P2/M3：transition_conformance 改用后端无关内存连接后移除',
+    },
+    {
+        'test': ('meta/tests/service/transition/test_transition_all.py'
+                 '::test_undeclared_edge_is_detected'),
+        'reason': 'meta.tools.transition_conformance._open_table 使用 sqlite3 :memory: 构造判定表（纯内存测试替身）',
+        'removal_phase': 'P2/M3：transition_conformance 改用后端无关内存连接后移除',
+    },
+    {
+        'test': ('meta/tests/service/transition/test_transition_all.py'
+                 '::test_gate_is_seeded_so_declared_edge_passes'),
+        'reason': 'meta.tools.transition_conformance._open_table 使用 sqlite3 :memory: 构造判定表（纯内存测试替身）',
+        'removal_phase': 'P2/M3：transition_conformance 改用后端无关内存连接后移除',
+    },
+    {
+        'test': ('meta/tests/service/transition/test_transition_all.py'
+                 '::test_conformance_generates_cases_per_variant'),
+        'reason': 'meta.tools.transition_conformance._open_table 使用 sqlite3 :memory: 构造判定表（纯内存测试替身）',
+        'removal_phase': 'P2/M3：transition_conformance 改用后端无关内存连接后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_sales_uninvoiced_view_v420.py',
+        'reason': '用例围绕 v420.migrate/verify(db_path) 的 SQLite 文件迁移与视图校验',
         'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
     },
 )

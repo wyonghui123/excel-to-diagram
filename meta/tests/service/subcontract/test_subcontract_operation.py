@@ -8,6 +8,13 @@ import json
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.services.stock_segment_service import (
     SEGMENT_OWNED, SEGMENT_SUPPLIER_CUSTODY,
 )
@@ -315,7 +322,9 @@ def test_create_po_line_snapshots_rate_price():
         assert result['price_source'] == 'rate_table'
         assert result['unit_price'] == pytest.approx(8.5)
         line = ds.find_by_id('purchase_order_lines', result['po_line_id'])
-        trace = json.loads(line['price_trace'])
+        raw_trace = line['price_trace']
+        trace = (json.loads(raw_trace) if isinstance(raw_trace, (str, bytes, bytearray))
+                 else raw_trace)
         assert trace['rate_record_id'] == ids['good_id']
         assert line['line_no'] == '10'
         assert line['status'] == 'open'

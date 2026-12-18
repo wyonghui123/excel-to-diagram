@@ -405,7 +405,7 @@ def _load_outstanding_assets(ds, worker_id) -> List[Dict[str, Any]]:
         ds,
         'SELECT id FROM external_worker_assets WHERE external_worker_id = ? '
         'AND status IN (%s) '
-        "AND (returned_at IS NULL OR returned_at = '') ORDER BY id"
+        "AND (returned_at IS NULL OR CAST(returned_at AS TEXT) = '') ORDER BY id"
         % placeholders,
         [worker_id] + list(_OUTSTANDING_ASSET_STATUS),
         'external_worker_assets')

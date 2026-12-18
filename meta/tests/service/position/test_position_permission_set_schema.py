@@ -43,7 +43,8 @@ def test_snapshot_ddl_has_required_columns():
     ddl = table_ddl(TABLE)
     for column in REQUIRED_COLUMNS:
         assert column + ' ' in ddl, '生成的 DDL 缺少列: ' + column
-    assert 'tenant_id INTEGER NOT NULL DEFAULT 1' in ddl
+    assert ('tenant_id INTEGER NOT NULL DEFAULT 1' in ddl
+            or "tenant_id INTEGER NOT NULL DEFAULT (current_setting('app.tenant_id')::int)" in ddl)
 
 
 def test_empty_db_sync_creates_table_and_unique_index():

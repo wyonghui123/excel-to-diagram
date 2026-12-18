@@ -22,6 +22,13 @@ from types import SimpleNamespace
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.core.asset_rule_codes import (
     RULES,
     WO_CANCEL_MATERIAL_OPEN,
@@ -81,7 +88,8 @@ TABLES = [
 
 @pytest.fixture()
 def ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn()
     create_tables(conn, TABLES)
     # receipt_lines 真实库为视图，子集快照取不到，用最小列形状占位
     fx.create_aux_tables(conn)
@@ -566,10 +574,11 @@ NOW = '2026-06-01 10:00:00'
 
 @pytest.fixture()
 def ds_adapter(tmp_path):
-    adapter = SQLiteAdapter()
-    adapter.connect(path=str(tmp_path / 'work_order_permit.db'))
-    create_tables(adapter, PERMIT_TABLES, with_indexes=True)
-    return adapter
+    from meta.tests import test_db_support as _tds
+    from meta.tests.shared.mocks import MemDataSource
+    conn = _tds.new_compat_conn()
+    create_tables(conn, PERMIT_TABLES, with_indexes=True)
+    return MemDataSource(conn)
 
 
 def _permit_work_order(ds, required=1):

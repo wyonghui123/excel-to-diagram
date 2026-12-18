@@ -334,8 +334,8 @@ def build_conn(*, shipment_qty: float = 40.0,
                with_payment_term: bool = True,
                payment_term_lines=None) -> sqlite3.Connection:
     """建库并播种一套可直接开票的最小主数据（内存）。"""
-    _require_sqlite_scaffold()
-    conn = sqlite3.connect(':memory:')
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn()
     _init(conn, shipment_qty=shipment_qty, with_shipment=with_shipment,
           with_payment_term=with_payment_term,
           payment_term_lines=payment_term_lines)
@@ -344,8 +344,11 @@ def build_conn(*, shipment_qty: float = 40.0,
 
 def build_file(path, **kwargs) -> sqlite3.Connection:
     """同上，落盘版本（迁移测试需要真实文件路径）。"""
-    _require_sqlite_scaffold()
-    conn = sqlite3.connect(str(path))
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() == _tds._db.BACKEND_SQLITE:
+        conn = sqlite3.connect(str(path))
+    else:
+        conn = _tds.new_compat_conn()
     _init(conn, **kwargs)
     return conn
 
@@ -438,7 +441,6 @@ def build_permission_file(path, menu_rows=None) -> sqlite3.Connection:
 
 
 def make_ds(conn: sqlite3.Connection) -> MemoryDataSource:
-    _require_sqlite_scaffold()
     return MemoryDataSource(conn)
 
 

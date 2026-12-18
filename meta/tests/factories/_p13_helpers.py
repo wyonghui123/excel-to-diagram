@@ -18,9 +18,8 @@ def make_test_ds(tmp_path, with_role=None, with_permissions=None):
         - roles / permissions / role_permissions (用于迁移测试)
         - users (用于关联)
     """
-    db_path = str(tmp_path / 'test_p13.db')
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('test_p13.db')
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS permission_sets (

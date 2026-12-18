@@ -440,7 +440,8 @@ def stocking_availability_db(with_stocking=True):
     standard=10 / transit=5 / service_van=2 / line_side=1。
     ``with_stocking=False`` 时 locations 无 stocking_type（旧库口径）。
     """
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn()
     if with_stocking:
         conn.executescript(
             'CREATE TABLE locations (id INTEGER PRIMARY KEY, code TEXT, '

@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-18T22:15:21",
+  "files": {
+    "meta/tests/_consolidated/test_p2_enhancements.py": {
+      "status": "sqlite_baseline_drift",
+      "updated_at": "2026-12-18T22:00:00",
+      "reason": "任务状态机元数据缺失导致 SQLite 基线同样失败（第九批记录）",
+      "source_batch": "第九批"
+    },
+    "meta/tests/core/test_fulfillment_static_scan.py": {
+      "status": "sqlite_baseline_drift",
+      "updated_at": "2026-12-18T22:00:00",
+      "reason": "其他会话新增 omni_after_sale_service.py 硬编码源类型告警；SQLite 基线同样失败（第五/八批记录）",
+      "source_batch": "第五批/第八批"
+    },
+    "meta/tests/declaration/test_service_transition_parity.py": {
+      "status": "sqlite_baseline_drift",
+      "updated_at": "2026-12-18T22:00:00",
+      "reason": "SQLite 基线同样失败（P2 首批记录）",
+      "source_batch": "首批"
+    },
+    "meta/tests/import_export/test_export_pagination_and_options.py": {
+      "status": "sqlite_baseline_drift",
+      "updated_at": "2026-12-18T22:00:00",
+      "reason": "其他会话 schema/校验器基线漂移，SQLite 基线同样失败（第九批记录）",
+      "source_batch": "第九批"
+    },
+    "meta/tests/import_export/test_import_template.py": {
+      "status": "sqlite_baseline_drift",
+      "updated_at": "2026-12-18T22:00:00",
+      "reason": "其他会话 schema/校验器基线漂移，SQLite 基线同样失败（第九批记录）",
+      "source_batch": "第九批"
+    },
+    "meta/tests/interceptors/test_cascade_interceptor_detailed.py": {
+      "status": "sqlite_baseline_drift",
+      "updated_at": "2026-12-18T22:00:00",
+      "reason": "场景缺少声明校验器（decision_table/decision_definition），SQLite 基线同样失败（第九批记录）",
+      "source_batch": "第九批"
+    },
+    "meta/tests/service/hu/test_hu_schema_all.py": {
+      "status": "sqlite_baseline_drift",
+      "updated_at": "2026-12-18T22:00:00",
+      "reason": "test_columns_and_yaml_definition_match 在 SQLite 基线同样失败：YAML/generated_schema 已含 CAST(... AS TEXT) 而 v220.VIEW_SQL 未同步",
+      "source_batch": "第三十批"
+    },
+    "meta/tests/service/service/test_service_guard_base.py": {
+      "status": "dual_green",
+      "updated_at": "2026-12-18T22:15:21",
+      "reason": "",
+      "failure_nodeids": [],
+      "sqlite_failure_count": 0
+    },
+    "meta/tests/service/tenant/test_tenant_blindspots.py": {
+      "status": "sqlite_baseline_drift",
+      "updated_at": "2026-12-18T22:00:00",
+      "reason": "其他会话新代码导致静态基线漂移（P2 首批记录）",
+      "source_batch": "首批"
+    }
+  }
+}

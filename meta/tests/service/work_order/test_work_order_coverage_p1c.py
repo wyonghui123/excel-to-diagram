@@ -11,6 +11,13 @@ import sqlite3
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.migrations import v522__work_order_coverage as v522
 from meta.services.work_order_closure_service import WorkOrderClosureService
 from meta.tests import coverage_doubles as doubles

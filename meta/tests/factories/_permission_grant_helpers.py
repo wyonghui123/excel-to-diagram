@@ -9,9 +9,9 @@ from typing import Any, Dict, Iterable, List, Sequence
 
 def connect(db_path: str = ':memory:') -> sqlite3.Connection:
     from meta.tests import test_db_support as _tds
-    _tds.require_sqlite_scaffold(
-        'meta.tests.factories._permission_grant_helpers::connect')
-    return sqlite3.connect(db_path)
+    if db_path in ('', None, ':memory:'):
+        return _tds.new_compat_conn()
+    return _tds.new_compat_conn(db_path)
 
 
 def close(conn: sqlite3.Connection) -> None:

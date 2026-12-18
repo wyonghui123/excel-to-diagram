@@ -20,9 +20,8 @@ def make_test_ds() -> Iterator[Tuple[object, object]]:
     Yields:
         (DS, OrgFunctionService) 元组
     """
-    tmp = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    tmp.close()
-    conn = sqlite3.connect(tmp.name)
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn()
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS orgs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,7 +60,6 @@ def make_test_ds() -> Iterator[Tuple[object, object]]:
         yield ds
     finally:
         conn.close()
-        os.unlink(tmp.name)
 
 
 def insert_org(ds, code: str = 'test_org_of', name: str = 'Test Org',

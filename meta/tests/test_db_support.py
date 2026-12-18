@@ -74,6 +74,12 @@ def _strip_fk_clauses(sql):
 _PG_INSERT_COLS_RE = re.compile(
     r'^\s*INSERT\s+(?:OR\s+\w+\s+)?INTO\s+"?([A-Za-z_][A-Za-z0-9_]*)"?\s*\(([^)]*)\)',
     re.I)
+_PG_INSERT_VALUES_RE = re.compile(
+    r'^\s*INSERT\s+(?:OR\s+\w+\s+)?INTO\s+"?([A-Za-z_][A-Za-z0-9_]*)"?\s*'
+    r'\(([^)]*)\)\s*VALUES\s*(.*)$', re.I | re.S)
+_PG_UPDATE_SET_RE = re.compile(
+    r'^\s*UPDATE\s+"?([A-Za-z_][A-Za-z0-9_]*)"?\s+SET\s+(.*?)(?:\s+WHERE\s+.*)?$',
+    re.I | re.S)
 
 
 def _is_pg_dialect(adapter):
@@ -369,6 +375,19 @@ def make_ds(tmp_path, filename: str):
     return get_provider().make_ds(tmp_path, filename)
 
 
+def new_compat_conn(filename: str = 'mem.db'):
+    """创建后端无关的 sqlite3 风格连接（每次调用独立隔离环境）。
+
+    SQLite 后端为独立临时库文件；非 SQLite 后端为 provider 用例级隔离 schema。
+    供旧式「直接 sqlite3.connect + executescript」测试替身统一迁移使用。
+    """
+    import tempfile
+    from pathlib import Path
+
+    tmp_path = Path(tempfile.mkdtemp(prefix='p2_'))
+    return _AdapterCompatConnection(make_ds(tmp_path, filename))
+
+
 def make_seed(request=None):
     """按当前后端创建/复用会话级种子环境（SQLite: 种子库路径；PG: 模板 schema 句柄）。"""
     return get_provider().make_seed(request)
@@ -523,10 +542,22 @@ def _split_statements(script: str):
     statements = []
     buf = []
     in_quote = False
+    in_line_comment = False
     i = 0
     text = script or ''
     while i < len(text):
         ch = text[i]
+        if in_line_comment:
+            buf.append(ch)
+            if ch == '\n':
+                in_line_comment = False
+            i += 1
+            continue
+        if ch == '-' and not in_quote and i + 1 < len(text) and text[i + 1] == '-':
+            in_line_comment = True
+            buf.append('--')
+            i += 2
+            continue
         if ch == "'":
             if in_quote and i + 1 < len(text) and text[i + 1] == "'":
                 buf.append("''")
@@ -674,10 +705,119 @@ class _AdapterCompatConnection:
         self.row_factory = None
         self._last_insert_rowid = 0
         self._total_changes = 0
+        self._bool_columns = {}
+        self._pg_bool_names = None
+
+    def _pg_bool_column_names(self):
+        """当前 PG schema 中「确定为 boolean」的列名集合（全表同名非布尔则剔除）。"""
+        if self._pg_bool_names is None:
+            bools, others = set(), set()
+            try:
+                rows = self._adapter.execute(
+                    "SELECT column_name, data_type FROM information_schema.columns "
+                    "WHERE table_schema = current_schema()").fetchall()
+                for row in rows:
+                    name = str(row[0]).lower()
+                    if str(row[1] or '').lower() == 'boolean':
+                        bools.add(name)
+                    else:
+                        others.add(name)
+            except Exception:  # noqa: BLE001
+                pass
+            self._pg_bool_names = bools - others
+        return self._pg_bool_names
+
+    def _rewrite_pg_bool_sql(self, sql):
+        """把 ``bool_col = 1/0`` 字面量比较改写为 TRUE/FALSE。"""
+        names = self._pg_bool_column_names()
+        if not names or not sql:
+            return sql
+        pattern = re.compile(
+            r'("?(?:%s)"?)\s*=\s*([01])\b'
+            % '|'.join(re.escape(name) for name in sorted(names, key=len, reverse=True)),
+            re.I)
+
+        def _repl(match):
+            flag = 'TRUE' if match.group(2) == '1' else 'FALSE'
+            return '%s = %s' % (match.group(1), flag)
+
+        return pattern.sub(_repl, sql)
+
+    def _pg_bool_columns(self, table):
+        key = table.lower()
+        cols = self._bool_columns.get(key)
+        if cols is None:
+            try:
+                rows = self._adapter.execute(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = %s "
+                    "AND data_type = 'boolean'", (key,)).fetchall()
+                cols = {str(row[0]).lower() for row in rows}
+            except Exception:  # noqa: BLE001 - 元数据不可用时跳过转换
+                cols = set()
+            self._bool_columns[key] = cols
+        return cols
+
+    def _coerce_pg_bool_params(self, sql, params):
+        """PG 下把布尔列绑定的 0/1 归一为 True/False（SQLite 夹具惯用写法）。"""
+        if not params:
+            return params
+        out = list(params)
+
+        def _conv(index, column, bool_cols):
+            if index >= len(out):
+                return
+            value = out[index]
+            if (column.lower() in bool_cols and type(value) is int
+                    and value in (0, 1)):
+                out[index] = bool(value)
+
+        match = _PG_INSERT_VALUES_RE.match(sql or '')
+        if match:
+            table = match.group(1)
+            columns = [col.strip().strip('"')
+                       for col in match.group(2).split(',')]
+            bool_cols = self._pg_bool_columns(table)
+            placeholder_count = match.group(3).count('?')
+            for pos in range(placeholder_count):
+                if columns:
+                    _conv(pos, columns[pos % len(columns)], bool_cols)
+            return out
+        match = _PG_UPDATE_SET_RE.match(sql or '')
+        if match:
+            table = match.group(1)
+            bool_cols = self._pg_bool_columns(table)
+            params_index = 0
+            for segment in re.split(r',(?![^()]*\))', match.group(2)):
+                assign = re.match(r'\s*"?(\w+)"?\s*=\s*(\?|%s)', segment)
+                if assign:
+                    _conv(params_index, assign.group(1), bool_cols)
+                    params_index += 1
+                else:
+                    params_index += segment.count('?')
+            return out
+        bool_names = self._pg_bool_column_names()
+        if bool_names and '?' in (sql or ''):
+            pidx = 0
+            for hit in re.finditer(r'\?', sql):
+                prefix = sql[:hit.start()]
+                cm = re.search(
+                    r'"?([A-Za-z_][A-Za-z0-9_]*)"?\s*(?:=|<>|!=)\s*$', prefix)
+                if cm and pidx < len(out):
+                    col = cm.group(1).lower()
+                    if col in bool_names:
+                        value = out[pidx]
+                        if type(value) is int and value in (0, 1):
+                            out[pidx] = bool(value)
+                pidx += 1
+            return out
+        return params
 
     def execute(self, sql, params=None):
         if params is not None and not isinstance(params, (tuple, list)):
             params = (params,)
+        if not sql or not re.sub(r'^\s*--[^\n]*$', '', sql, flags=re.M).strip():
+            return _ScalarCursor(None)
         pg = _is_pg_dialect(self._adapter)
         if not pg and re.match(
                 r'^\s*SELECT\s+last_insert_rowid\s*\(\s*\)\s*;?\s*$',
@@ -699,6 +839,14 @@ class _AdapterCompatConnection:
                 return _ScalarCursor(0)
             elif not params:
                 sql = _translate_ddl_for_pg(sql)
+            if params:
+                params = self._coerce_pg_bool_params(sql, params)
+            if re.match(r'^\s*(?:CREATE|ALTER|DROP|TRUNCATE)\b', sql or '',
+                        re.I):
+                self._pg_bool_names = None
+                self._bool_columns.clear()
+            else:
+                sql = self._rewrite_pg_bool_sql(sql)
             sql = _translate_sqlite_fns_for_pg(sql)
         elif not params and re.match(r'^\s*CREATE\s+TABLE\b', sql or '', re.I):
             sql = _strip_fk_clauses(sql)

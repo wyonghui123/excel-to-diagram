@@ -2,6 +2,13 @@
 """[P4-5b 2026-11-23] 字段级历史：策略单一解析点 + TransitionService 写入路径。"""
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 from meta.core import audit_field_policy
 from meta.core import transition_engine as engine
 from meta.core.state_action import apply_state
