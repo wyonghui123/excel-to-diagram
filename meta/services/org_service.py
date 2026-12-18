@@ -62,6 +62,18 @@ class OrgService:
     def __init__(self, ds):
         self.ds = ds
 
+    # ========== 组织分类（OD-P1：唯一写手委托） ==========
+
+    def get_org_classification(self, org_id: int) -> Dict[str, Any]:
+        from meta.services.org_classification_service import OrgClassificationService
+        return OrgClassificationService(self.ds).get_classification(org_id)
+
+    def classify_org(self, org_id: int, kind: str, subtype: Optional[str] = None,
+                     **kwargs) -> Dict[str, Any]:
+        from meta.services.org_classification_service import OrgClassificationService
+        return OrgClassificationService(self.ds).classify(
+            org_id, kind, subtype, **kwargs)
+
     # ========== 租户作用域（P2） ==========
 
     def _insert_scoped(self, verb: str, table: str, columns: list, values: list):

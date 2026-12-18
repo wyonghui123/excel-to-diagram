@@ -23,20 +23,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_FUNCTION_LABELS = {
-    'procurement': '采购',
-    'inventory': '库存',
-    'storage': '仓储',
-    'sales': '销售',
-    'manufacturing': '制造',
-    'legal_entity': '法人',
-    'accounting': '会计',
-    'management_unit': '管理单元',
-    'administrative': '行政',
-    'profit_center': '利润中心',
-    'cost_center': '成本中心',
-    'warehouse': '仓库',
-}
+def _function_label(code: str) -> str:
+    """[OD-P0] 职能标签唯一来源=元数据枚举 org_function_type（删除本地标签表）。"""
+    from meta.core.org_domain_enums import enum_values_map
+    return (enum_values_map().get('org_function_type') or {}).get(code, code)
 
 
 class OrgScopeDenied(PermissionDenied):
@@ -137,7 +127,7 @@ class OrgScopeInterceptor(Interceptor):
             org_ids = service.record_org_ids(context.meta_object, new_record)
             missing = service.check_function(org_ids, function_type)
             if missing is not None:
-                label = _FUNCTION_LABELS.get(function_type, function_type)
+                label = _function_label(function_type)
                 raise OrgFunctionMissing(
                     f"ORG_FUNCTION_MISSING: 组织 #{missing} 未启用「{label}」职能"
                 )

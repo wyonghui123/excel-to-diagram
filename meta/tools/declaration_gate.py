@@ -211,6 +211,14 @@ def collect_errors(schema_dir: Optional[str] = None) -> List[Tuple[str, str, str
         check_snapshot=check_snapshot,
     )
     errors.extend(rule_violations)
+    # [OD-P0 2026-12-18] 组织域策略/枚举/schema 引用门禁（仅默认 schema 目录）
+    try:
+        if directory.resolve() == (Path(__file__).resolve().parents[1] / 'schemas').resolve():
+            from meta.tools.org_domain import run_check as _org_domain_check
+            for problem in _org_domain_check():
+                errors.append(('org_domain', '<org_domain>', problem))
+    except Exception as exc:  # noqa: BLE001 - 门禁自身异常按错误上报
+        errors.append(('org_domain', '<org_domain>', '检查异常: %s' % exc))
     if stamp is not None:
         _ERROR_CACHE[stamp] = list(errors)
     return errors

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 20:10:44.068051
+-- 生成时间: 2026-12-18 23:38:26.477983
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -7400,6 +7400,8 @@ CREATE TABLE IF NOT EXISTS orgs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name VARCHAR(100) NOT NULL,
     code VARCHAR(50) NOT NULL,
+    org_kind VARCHAR(32) NOT NULL DEFAULT 'operating_unit' CHECK (org_kind IN ('legal_entity', 'operating_unit', 'team', 'hcm_org')),
+    org_subtype VARCHAR(32) NOT NULL DEFAULT 'department' CHECK (org_subtype IN ('company', 'division', 'department', 'business_unit', 'other', 'team')),
     org_type VARCHAR(200) NOT NULL DEFAULT 'department' CHECK (org_type IN ('department', 'team', 'division', 'company')),
     org_scope VARCHAR(200) DEFAULT 'internal',
     status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
@@ -7447,14 +7449,11 @@ CREATE TABLE IF NOT EXISTS org_hierarchy (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
--- 法人主体: 法人主体面：恒取具备 legal_entity 职能的 org（候选集口径由视图 SQL 结构强制）
+-- 法人主体: 法人主体面：恒取 org_kind='legal_entity' 的 org（候选集口径由视图 SQL 结构强制）
 CREATE VIEW IF NOT EXISTS org_legal_entity AS SELECT o.id, o.code, o.name, o.org_type, o.parent_id, o.manager_id, o.status,
        o.tenant_id AS tenant_id
 FROM orgs o
-WHERE EXISTS (
-  SELECT 1 FROM org_functions f
-  WHERE f.org_id = o.id AND f.function_type = 'legal_entity'
-)
+WHERE o.org_kind = 'legal_entity'
 
 
 -- 组织成员: 组织成员关系（原 user_group_member.yaml, Plan A 迁移）
@@ -7656,9 +7655,17 @@ CREATE VIEW IF NOT EXISTS party_internal AS SELECT p.id, p.code, p.name, p.party
 FROM parties p
 WHERE p.source = 'org'
   AND EXISTS (
-    SELECT 1 FROM org_functions f
-    WHERE f.org_id = p.org_id
-      AND f.function_type IN ('legal_entity', 'management_unit')
+    SELECT 1 FROM orgs o
+    WHERE o.id = p.org_id
+      AND (
+        o.org_kind IN ('legal_entity')
+        OR o.org_subtype IN ('business_unit')
+        OR EXISTS (
+          SELECT 1 FROM org_functions f
+          WHERE f.org_id = p.org_id
+            AND f.function_type IN ('management_unit')
+        )
+      )
   )
 
 
@@ -16366,6 +16373,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_order_processing_rules_uid ON order_process
 CREATE UNIQUE INDEX IF NOT EXISTS idx_org_code ON orgs(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_org_parent ON orgs(parent_id)
 CREATE INDEX IF NOT EXISTS idx_org_type ON orgs(org_type)
+CREATE INDEX IF NOT EXISTS idx_org_classification ON orgs(org_kind, org_subtype, status)
 CREATE INDEX IF NOT EXISTS idx_org_status ON orgs(status)
 CREATE INDEX IF NOT EXISTS idx_orgs_name ON orgs(name)
 CREATE INDEX IF NOT EXISTS idx_orgs_tenant ON orgs(tenant_id)

@@ -146,13 +146,15 @@ def hire(data_source, *, person_id: int, org_unit_id: int, position_id: int,
     employee_no = employee_no or 'EMP-%s-%s' % (
         person_id, effective.strftime('%Y%m%d'))
 
+    # [OD-P1 2026-12-18] employees.org_id = 主雇佣法人雇主兼容投影（唯一写手 HCM）
+    employee_org_id = legal if legal is not None else org_unit['security_org_id']
     employee = execute(
         data_source,
         'INSERT INTO employees (employee_no, name, person_profile_id, user_id, '
         'org_id, position, position_id, employment_type, status, hire_date, '
         'tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [employee_no, employee_name, profile_id, user_id,
-         org_unit['security_org_id'], position.get('title'), position_id,
+         employee_org_id, position.get('title'), position_id,
          employment_type, 'active', effective.isoformat(), tenant])
     employee_id = employee.lastrowid
 
@@ -427,9 +429,11 @@ def transfer(data_source, *, person_id: int, to_org_unit_id: int,
         entity_id=new_assignment_id, change_type='create',
         effective_date=effective.isoformat(), actor=actor,
         reason_code=reason_code, process_instance_id=process_instance_id)
+    # [OD-P1 2026-12-18] employees.org_id 与主 employment.legal_entity_id 保持 parity
     update_employee_location(
         data_source, tenant, current.get('employee_id'),
-        target_org['security_org_id'], to_position_id)
+        target_legal if target_legal is not None else target_org['security_org_id'],
+        to_position_id)
 
     emit(data_source, EMPLOYEE_TRANSFERRED, 'employee', current.get('employee_id'), {
         'person_id': person_id,

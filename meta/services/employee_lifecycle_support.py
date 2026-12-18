@@ -398,11 +398,12 @@ def end_employment(ds, tenant: int, employment_id: int, end_date: str, *,
 
 
 def update_employee_location(ds, tenant: int, employee_id: Optional[int],
-                             security_org_id: int,
+                             legal_entity_id: int,
                              position_id: Optional[int]) -> None:
+    """更新 employees 兼容投影：org_id=主雇佣法人雇主，position_id=主职岗位。"""
     if employee_id is None:
         return
-    params = [security_org_id, position_id, employee_id]
+    params = [legal_entity_id, position_id, employee_id]
     sql = 'UPDATE employees SET org_id = ?, position_id = ? WHERE id = ?'
     execute(ds, sql + tenant_condition(ds, EMPLOYEE_TABLE, params, tenant),
             params)

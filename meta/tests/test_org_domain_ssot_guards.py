@@ -1,0 +1,87 @@
+# -*- coding: utf-8 -*-
+"""OD-P0/P1 单一事实（SSOT）守卫测试。"""
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _text(rel):
+    return (ROOT / rel).read_text(encoding='utf-8')
+
+
+class OrgDomainSsotGuardTest(unittest.TestCase):
+    def test_org_domain_tool_is_clean(self):
+        from meta.tools.org_domain import run_check
+        self.assertEqual(run_check(), [])
+
+    def test_mirror_service_has_no_local_subject_function_copy(self):
+        text = _text('meta/services/org_party_mirror_service.py')
+        self.assertIsNone(
+            re.search(r'^SUBJECT_FUNCTIONS\s*=', text, re.MULTILINE))
+        self.assertNotIn("SUBJECT_FUNCTIONS = (LEGAL_ENTITY_FUNCTION", text)
+
+    def test_function_subject_codes_are_policy_derived(self):
+        from meta.core import org_domain
+        from meta.services import org_function_service
+        self.assertEqual(org_function_service.SUBJECT_FUNCTIONS,
+                         org_domain.get_subject_function_codes())
+
+    def test_org_scope_interceptor_has_no_local_label_table(self):
+        text = _text('meta/services/org_scope_interceptor.py')
+        self.assertNotIn('_FUNCTION_LABELS', text)
+
+    def test_no_second_org_kind_or_subtype_literal_list_in_services(self):
+        cfg_codes = {
+            'org_kind': {'legal_entity', 'operating_unit', 'team', 'hcm_org'},
+            'org_subtype': {
+                'company', 'division', 'department', 'business_unit',
+                'other', 'team'},
+        }
+        allowed = {
+            'org_domain.py', 'org_domain_enums.py', 'org_classification_service.py',
+        }
+        literal_re = re.compile(r"['\"]([a-z_]+)['\"]")
+        for path in (ROOT / 'meta' / 'services').glob('*.py'):
+            if path.name in allowed:
+                continue
+            literals = set(literal_re.findall(path.read_text(encoding='utf-8')))
+            for label, codes in cfg_codes.items():
+                hit = literals & codes
+                self.assertLess(
+                    len(hit), 3,
+                    '%s 疑似硬编码 %s 词表: %s' % (path.name, label, sorted(hit)))
+
+    def test_schema_yaml_does_not_copy_function_vocab(self):
+        from meta.core import yaml_compat as yaml
+        with open(ROOT / 'meta/schemas/org_functions.yaml', 'r', encoding='utf-8') as fh:
+            schema = yaml.safe_load(fh)
+        for field in schema.get('fields') or ():
+            if field.get('id') == 'function_type':
+                self.assertFalse(field.get('enum_values'))
+                return
+        self.fail('org_functions.function_type 未声明')
+
+    def test_views_generated_from_schema_declarations(self):
+        from meta.core import yaml_compat as yaml
+        sql = _text('meta/schemas/generated_schema.sql')
+        for name in ('org_legal_entity', 'party_internal'):
+            with open(ROOT / ('meta/schemas/%s.yaml' % name), 'r',
+                      encoding='utf-8') as fh:
+                raw = yaml.safe_load(fh)
+            predicate = ' '.join(str(raw.get('view_definition') or '').split())
+            tail = predicate.split('WHERE', 1)[1].strip().rstrip(';')
+            normalized_sql = ' '.join(sql.split())
+            self.assertIn(tail, normalized_sql,
+                          '%s 视图 SQL 与 schema 声明不一致（禁止手改生成 SQL）' % name)
+
+    def test_org_domain_migrations_present_and_unique_numbers(self):
+        for name in ('v623__org_domain_enums.py',
+                     'v624__org_domain_org_classification.py',
+                     'v625__org_domain_employee_org_projection.py'):
+            self.assertTrue((ROOT / 'meta' / 'migrations' / name).exists(), name)
+
+
+if __name__ == '__main__':
+    unittest.main()

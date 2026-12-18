@@ -125,13 +125,96 @@ fields:
       business_key: true
       immutable: true
 
+  - id: org_kind
+    name: 组织分类
+    type: string
+    db_column: org_kind
+    required: true
+    default: operating_unit
+    max_length: 32
+    description: 组织分类（唯一分类真源；legal_entity/operating_unit/team）
+    enum_values:
+      - value: legal_entity
+        label: 法人主体
+        color: danger
+        is_initial: false
+      - value: operating_unit
+        label: 运营单位
+        color: primary
+        is_initial: true
+      - value: team
+        label: 团队
+        color: success
+      - value: hcm_org
+        label: 人事组织
+        color: info
+    semantics:
+      meaning: 组织分类（canonical）
+      enum_type_ref: org_kind
+    value_help:
+      source:
+        type: enum
+        enum_type_id: org_kind
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      enum_type: org_kind
+      filterable: true
+
+  - id: org_subtype
+    name: 组织子类型
+    type: string
+    db_column: org_subtype
+    required: true
+    default: department
+    max_length: 32
+    description: 组织结构性子类型（由 org_domain.yaml subtypes_by_kind 约束；不含业务职能码）
+    enum_values:
+      - value: company
+        label: 公司
+        color: danger
+      - value: division
+        label: 事业部
+        color: warning
+      - value: department
+        label: 部门
+        color: primary
+        is_initial: true
+      - value: business_unit
+        label: 业务单元
+        color: warning
+      - value: other
+        label: 其他
+        color: info
+      - value: team
+        label: 团队
+        color: success
+    semantics:
+      meaning: 组织子类型（canonical）
+      enum_type_ref: org_subtype
+    value_help:
+      source:
+        type: enum
+        enum_type_id: org_subtype
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      enum_type: org_subtype
+      filterable: true
+
   - id: org_type
-    name: 组织类型
+    name: 组织类型（兼容投影）
     type: string
     db_column: org_type
     required: true
     default: department
-    description: 组织类型（部门/团队/事业部/公司）
+    description: 组织类型兼容投影（只读；由 org_kind/org_subtype 派生，唯一写手 OrgClassificationService）
     enum_values:
       - value: department
         label: 部门
@@ -146,10 +229,14 @@ fields:
         label: 公司
         color: danger
     semantics:
-      meaning: 组织类型分类
+      meaning: 组织类型分类（兼容投影，禁止作为分类判定依据）
+      readonly_always: true
+      derived_from: orgs.org_kind,orgs.org_subtype
     ui:
       widget: select
       filterable: true
+      editable: false
+      readonly: true
 
   # [v3.5 2026-10-17 I5 拍板 C] org_scope 废弃 (Foundation 蓝图 v2.5 I5=B → v3.5 I5=C;
   #   v2.6 槽位已被 L1 职能域层砍除占用, 故本覆盖登记为 v3.5).
@@ -403,6 +490,8 @@ indexes:
     name: idx_org_parent
   - fields: [org_type]
     name: idx_org_type
+  - fields: [org_kind, org_subtype, status]
+    name: idx_org_classification
   # [v3.5 2026-10-17 I5=C] idx_org_scope 已撤 (列废弃且无消费方)
   # [生命周期 2026-10-07] 状态筛选索引（停用组织不进入新引用候选）
   - fields: [status]
@@ -619,10 +708,17 @@ ui_view_config:
       - field: code
         width: 120
         sortable: true
-      - field: org_type
-        width: 100
+      - field: org_kind
+        width: 110
         filterable: true
         filter_type: select
+      - field: org_subtype
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: org_type
+        width: 100
+        filterable: false
       # [v3.5 2026-10-17 I5=C] org_scope 废弃下线, 列表不再展示
       - field: parent_id
         width: 150
@@ -699,14 +795,12 @@ ui_view_config:
         label: 组织编码
         type: string
         operator: contains
-      - field: org_type
-        label: 组织类型
+      - field: org_kind
+        label: 组织分类
         type: select
-        options:
-          - { value: department, label: 部门 }
-          - { value: team, label: 团队 }
-          - { value: division, label: 事业部 }
-          - { value: company, label: 公司 }
+      - field: org_subtype
+        label: 组织子类型
+        type: select
 
   form:
     title: 组织信息
@@ -715,7 +809,8 @@ ui_view_config:
       - title: 基本信息
         columns:
           - fields: [code, name]
-          - fields: [org_type]
+          - fields: [org_kind, org_subtype]
+          # [OD-P1] org_type 为只读兼容投影，不在表单编辑；由分类服务派生
           # [v3.5 2026-10-17 I5=C] org_scope 废弃下线, 表单不再展示
           # [FIX 2026-09-06 Spec 19 v084] manager_id 死功能下线, 表单不再展示
           - fields: [parent_id]
@@ -734,6 +829,8 @@ ui_view_config:
         fields:
           - code
           - name
+          - org_kind
+          - org_subtype
           - org_type
           # [v3.5 2026-10-17 I5=C] org_scope 废弃下线, 详情不再展示
           - parent_id

@@ -24,8 +24,10 @@ DB Schema (Plan A 已建表):
 import logging
 from typing import List, Dict, Optional
 
-from meta.core import org_function
-from meta.services.org_party_mirror_service import SUBJECT_FUNCTIONS
+from meta.core import org_domain, org_function
+
+#: 兼容导出：主体职能集合由 org_domain.party_mirror_policy 派生（非本地清单副本）
+SUBJECT_FUNCTIONS = org_domain.get_subject_function_codes()
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +72,24 @@ class OrgFunctionService:
         if function_type not in valid_types:
             return None
 
+        # [OD-P1 2026-12-18] legal_entity 委托组织分类唯一写手（kind/subtype/投影 parity）
+        if function_type == org_function.LEGAL_ENTITY and self._has_classification_columns():
+            from meta.services.org_classification_service import OrgClassificationService
+            svc = OrgClassificationService(self.ds)
+            svc.classify(org_id, org_function.LEGAL_ENTITY, 'company')
+            if is_primary:
+                self.ds.execute(
+                    "UPDATE org_functions SET is_primary = 0 WHERE org_id = ?",
+                    [org_id])
+                self.ds.execute(
+                    "UPDATE org_functions SET is_primary = 1 "
+                    "WHERE org_id = ? AND function_type = ?",
+                    [org_id, org_function.LEGAL_ENTITY])
+            row = self.ds.execute(
+                "SELECT id FROM org_functions WHERE org_id = ? AND function_type = ?",
+                [org_id, org_function.LEGAL_ENTITY]).fetchone()
+            return row[0] if row else None
+
         # 若 is_primary=True, 先把现有主职能降级
         if is_primary:
             self.ds.execute(
@@ -89,6 +109,15 @@ class OrgFunctionService:
         self._sync_party_internal(org_id)
 
         return cursor.lastrowid if cursor.lastrowid else None
+
+    def _has_classification_columns(self) -> bool:
+        """旧库/最小夹具尚未执行 v501 时回退旧行为。"""
+        try:
+            cursor = self.ds.execute('PRAGMA table_info(orgs)')
+            cols = {row[1] for row in cursor.fetchall()}
+            return {'org_kind', 'org_subtype'}.issubset(cols)
+        except Exception:  # noqa: BLE001
+            return False
 
     def _sync_party_internal(self, org_id: int) -> None:
         """按 org 当前职能对齐其 party 内部表示（失败不阻断职能写入）。"""
@@ -116,6 +145,18 @@ class OrgFunctionService:
         **本步刻意不删数据**：全库 FK 均 on_delete=NO ACTION，无数据库兜底，
         删除动作待真实数据验证引用扫描准确性后再定。
         """
+        if function_type == org_function.LEGAL_ENTITY and self._has_classification_columns():
+            existing = self.ds.execute(
+                "SELECT 1 FROM org_functions WHERE org_id = ? AND function_type = ?",
+                [org_id, function_type]).fetchone()
+            if not existing:
+                return False
+            from meta.services.org_classification_service import OrgClassificationService
+            OrgClassificationService(self.ds).classify(
+                org_id, 'operating_unit', 'other')
+            self._handle_party_internal_revoked(org_id)
+            return True
+
         cursor = self.ds.execute(
             "DELETE FROM org_functions WHERE org_id = ? AND function_type = ?",
             [org_id, function_type]

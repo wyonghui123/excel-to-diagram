@@ -1,0 +1,95 @@
+# [OD-P0 2026-12-18] 组织域行为策略配置（policy-only）
+#
+# 唯一真源分工:
+#   · 值/label/排序: 平台 enum_type 元数据（见 meta/core/org_domain_enums.py + v500 seed）
+#   · 行为策略矩阵: 本文件（只按枚举 code 引用，不复制 label / 完整值清单）
+#   · function_type 合法值: meta/core/org_function.py::ALL（与 org_function_type 枚举双向 parity）
+# 依据: docs/specs/spec-org-domain-unification-2026-12-18.md §2.1 / §2.11
+version: 1
+
+# 各组织分类的实体存储与 Party 镜像策略
+org_kind_policy:
+  legal_entity:   {entity_store: org, party_mirror: true}
+  operating_unit: {entity_store: org, party_mirror: conditional}
+  team:           {entity_store: org, party_mirror: false, in_hierarchy: false}
+  hcm_org:        {entity_store: org_unit, party_mirror: false}
+
+# subtype 仅表达组织结构类别；cost_center/warehouse/manufacturing/sales 等属 org_functions 业务职能
+subtypes_by_kind:
+  legal_entity: [company]
+  operating_unit: [company, division, department, business_unit, other]
+  team: [team]
+  hcm_org: [company, business_unit, division, department, team]
+
+# 多用途层级策略（purpose 值归 enum_type org_hierarchy_purpose）
+hierarchy_purpose_policy:
+  security:
+    scope_entities: [org]
+    allowed_kinds: [legal_entity, operating_unit]
+    allowed_subtypes: [company, division, department, business_unit, other]
+    can_grant_permission: true
+    root_policy: single_root_allowed
+  management:
+    scope_entities: [org_unit]
+    allowed_subtypes: [company, business_unit, division, department, team]
+    can_grant_permission: false
+    root_policy: single_root_allowed
+  reporting:
+    scope_entities: [org]
+    allowed_kinds: [legal_entity, operating_unit]
+    allowed_subtypes: [company, division, department, business_unit, other]
+    can_grant_permission: false
+    root_policy: single_root_allowed
+  procurement:
+    scope_entities: [org]
+    allowed_kinds: [legal_entity, operating_unit]
+    allowed_subtypes: [company, division, department, business_unit, other]
+    can_grant_permission: false
+    root_policy: single_root_allowed
+  establishment:
+    scope_entities: [org]
+    allowed_kinds: [operating_unit]
+    allowed_subtypes: [business_unit, department, other]
+    can_grant_permission: false
+    root_policy: single_root_allowed
+
+# 岗位报告线策略（其余 type code 归 enum_type position_hierarchy_type）
+position_hierarchy_policy:
+  primary_code: reports_to
+  require_single_parent_per_type: true
+  allow_self: false
+
+# 组织负责人/角色策略（role code 归 enum_type org_role_type）
+org_role_policy:
+  manager_code: manager
+  primary_role_codes: [manager]
+  assignee_types_by_role: {manager: [employee, user]}
+
+# Party 镜像策略：满足任一命中即镜像；纯 subtype 命中时受 never_mirror_subtypes 限制
+party_mirror_policy:
+  mirror_kinds: [legal_entity]
+  mirror_subtypes: [business_unit]
+  mirror_functions: [management_unit]
+  never_mirror_subtypes: [department, team]
+
+# legacy orgs.org_type -> (kind, subtype) 兼容映射（有损，仅迁移/兼容投影）
+legacy_org_type_map:
+  company: {kind: operating_unit, subtype: company}
+  division: {kind: operating_unit, subtype: division}
+  department: {kind: operating_unit, subtype: department}
+  team: {kind: team, subtype: team}
+
+# (kind/subtype) -> 只读兼容投影 orgs.org_type
+compat_org_type_by_subtype:
+  legal_entity/company: company
+  operating_unit/company: company
+  operating_unit/division: division
+  operating_unit/business_unit: division
+  operating_unit/department: department
+  operating_unit/other: department
+  team/team: team
+  hcm_org/company: company
+  hcm_org/business_unit: division
+  hcm_org/division: division
+  hcm_org/department: department
+  hcm_org/team: team

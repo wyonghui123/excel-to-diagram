@@ -49,7 +49,8 @@ class TestHireFlow(unittest.TestCase):
             'SELECT status, org_id, user_id FROM employees WHERE id = ?',
             (result['employee_id'],)).fetchone()
         self.assertEqual(employee[0], 'active')
-        self.assertEqual(employee[1], 10)
+        # [OD-P1] employees.org_id 为主雇佣法人雇主投影（seed org_unit legal_entity_id=1）
+        self.assertEqual(employee[1], 1)
         self.assertEqual(employee[2], 9001)
 
         members = self.conn.execute(

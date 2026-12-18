@@ -674,6 +674,9 @@ def create_app(db_path=None):
     if is_module_enabled('party'):
         from meta.api.wiring import register_org_party_mirror_interceptor
         register_org_party_mirror_interceptor(bo_framework)
+    # [OD-P1 2026-12-18] 组织分类字段直写守卫（与 app_builder 同位登记）
+    from meta.api.wiring import register_org_classification_guard
+    register_org_classification_guard(bo_framework)
     # [多产品平台 §6.14.2] 跨应用事件：业务写成功后在同一事务内写 outbox。
     # 无事件契约时 should_execute 直接短路 → legacy 零影响。
     from meta.core.interceptors.outbox_interceptor import OutboxInterceptor

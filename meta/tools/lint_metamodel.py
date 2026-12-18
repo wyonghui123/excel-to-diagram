@@ -2265,10 +2265,12 @@ def main() -> int:
                         help="取号声明单源 lint（顶层与 document.numbering 重叠键）")
     parser.add_argument("--rule-ids", action="store_true",
                         help="B17 规则 ID 入 YAML lint（格式/唯一性/previous_ids/action_ref/快照）")
+    parser.add_argument("--org-domain", action="store_true",
+                        help="组织域策略/枚举/schema 引用门禁（OD-P0）")
     parser.add_argument("--all", action="store_true",
                         help="全部已实现 lint（relations + actions + permissions + "
                              "doc-flow + field-policies + capabilities + ui-config + "
-                             "keys + field-sets + master-data + numbering + rule-ids）")
+                             "keys + field-sets + master-data + numbering + rule-ids + org-domain）")
     args = parser.parse_args()
 
     # 无参数时默认执行全部已实现项，便于直接 `python meta/tools/lint_metamodel.py`
@@ -2276,9 +2278,18 @@ def main() -> int:
         args.relations or args.actions or args.permissions or args.doc_flow
         or args.field_policies or args.capabilities or args.ui_config or args.keys
         or args.field_sets or args.master_data or args.numbering or args.rule_ids
+        or args.org_domain
     )
 
     failed = False
+
+    if run_all or args.org_domain:
+        from meta.tools.org_domain import run_check as _org_domain_check
+        problems = _org_domain_check()
+        for problem in problems:
+            print("[org-domain] %s" % problem)
+        print("[org-domain] %d problem(s)" % len(problems))
+        failed = failed or bool(problems)
 
     if run_all or args.relations:
         violations, scanned = lint_relations()

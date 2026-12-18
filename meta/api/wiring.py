@@ -344,6 +344,15 @@ def register_org_party_mirror_interceptor(bo_framework=None) -> None:
     bo_framework.register_interceptor(OrgPartyMirrorInterceptor())
 
 
+def register_org_classification_guard(bo_framework=None) -> None:
+    """[OD-P1] 组织分类字段直写守卫（唯一写手 OrgClassificationService）。"""
+    bo_framework = _resolve_bo_framework(bo_framework)
+    from meta.services.org_classification_interceptor import (
+        OrgClassificationGuardInterceptor,
+    )
+    bo_framework.register_interceptor(OrgClassificationGuardInterceptor())
+
+
 def register_master_data_change_interceptor(bo_framework=None) -> None:
     """主数据关键字段变更事件拦截器（ChangeEvent 之后）。"""
     bo_framework = _resolve_bo_framework(bo_framework)

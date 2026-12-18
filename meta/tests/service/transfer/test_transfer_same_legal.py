@@ -43,7 +43,8 @@ class TestTransferSameLegal(unittest.TestCase):
         employee = self.conn.execute(
             'SELECT org_id FROM employees WHERE id = ?',
             (self.hire_result['employee_id'],)).fetchone()
-        self.assertEqual(employee[0], 20)
+        # [OD-P1] employees.org_id 为主雇佣法人雇主投影（同法人仍为 1，不再写安全组织）
+        self.assertEqual(employee[0], 1)
 
         members = self.conn.execute(
             'SELECT org_id FROM org_members WHERE user_id = 9001').fetchall()

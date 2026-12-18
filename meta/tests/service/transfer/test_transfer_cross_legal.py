@@ -52,7 +52,8 @@ class TestTransferCrossLegal(unittest.TestCase):
         employee = self.conn.execute(
             'SELECT org_id FROM employees WHERE id = ?',
             (self.hire_result['employee_id'],)).fetchone()
-        self.assertEqual(employee[0], 20)
+        # [OD-P1] employees.org_id 跟随主雇佣法人雇主（跨法人后为 2）
+        self.assertEqual(employee[0], 2)
 
         events = {row[0] for row in self.conn.execute(
             'SELECT event_name FROM event_outbox').fetchall()}

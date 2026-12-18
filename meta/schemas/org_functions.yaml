@@ -47,9 +47,21 @@ fields:
     db_column: function_type
     required: true
     max_length: 50
-    description: 职能码（值域唯一真源 meta/core/org_function.py，YAML 不复制枚举清单）
-    semantics: {meaning: 组织业务职能}
-    ui: {widget: text}
+    description: 职能码（值域唯一真源 meta/core/org_function.py::ALL，与元数据枚举 org_function_type 双向 parity）
+    semantics:
+      meaning: 组织业务职能
+      enum_type_ref: org_function_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: org_function_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      enum_type: org_function_type
   - id: is_primary
     name: 是否主职能
     type: boolean

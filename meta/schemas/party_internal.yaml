@@ -33,9 +33,17 @@ view_definition: |
   FROM parties p
   WHERE p.source = 'org'
     AND EXISTS (
-      SELECT 1 FROM org_functions f
-      WHERE f.org_id = p.org_id
-        AND f.function_type IN ('legal_entity', 'management_unit')
+      SELECT 1 FROM orgs o
+      WHERE o.id = p.org_id
+        AND (
+          o.org_kind IN ('legal_entity')
+          OR o.org_subtype IN ('business_unit')
+          OR EXISTS (
+            SELECT 1 FROM org_functions f
+            WHERE f.org_id = p.org_id
+              AND f.function_type IN ('management_unit')
+          )
+        )
     )
 
 # [F1 §3.2] 绑定只挂内部面（第二条声明路径；基表与 archive 面均不声明）
