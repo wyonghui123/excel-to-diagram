@@ -24,6 +24,14 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
 sys.path.insert(0, _PROJECT_ROOT)
 
 from meta.services.condition_permission_service import ConditionPermissionService
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 # ============== Schema Fixtures ==============
@@ -34,7 +42,7 @@ def ds():
     db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
     db_path = db_file.name
     db_file.close()
-    conn = sqlite3.connect(db_path)
+    conn = _tds.new_compat_conn()
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript("""
         -- 用户/组/角色

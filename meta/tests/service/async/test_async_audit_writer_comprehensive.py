@@ -33,6 +33,14 @@ from meta.services.async_audit_writer import (
     AUDIT_ASYNC_ENABLED, AUDIT_ASYNC_MAX_WORKERS,
     AUDIT_ASYNC_QUEUE_SIZE, AUDIT_MAX_RETRIES
 )
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 class TestAsyncAuditWriterSingleton:
@@ -131,7 +139,7 @@ class TestAsyncAuditWriterStats:
             from meta.core.datasource import get_data_source
             ds = get_data_source("sqlite", database=path)
             
-            conn = sqlite3.connect(path)
+            conn = _tds.new_compat_conn()
             create_audit_logs(conn)
             conn.commit()
             conn.close()
@@ -184,7 +192,7 @@ class TestAsyncAuditWriterSubmit:
             from meta.core.datasource import get_data_source
             ds = get_data_source("sqlite", database=path)
             
-            conn = sqlite3.connect(path)
+            conn = _tds.new_compat_conn()
             create_audit_logs(conn)
             conn.commit()
             conn.close()
@@ -223,7 +231,7 @@ class TestAsyncAuditWriterSubmit:
             from meta.core.datasource import get_data_source
             ds = get_data_source("sqlite", database=path)
             
-            conn = sqlite3.connect(path)
+            conn = _tds.new_compat_conn()
             create_audit_logs(conn)
             conn.commit()
             conn.close()
@@ -290,7 +298,7 @@ class TestAsyncAuditWriterRetry:
             from meta.core.datasource import get_data_source
             ds = get_data_source("sqlite", database=path)
             
-            conn = sqlite3.connect(path)
+            conn = _tds.new_compat_conn()
             create_audit_logs(conn)
             conn.commit()
             conn.close()
@@ -349,7 +357,7 @@ class TestAsyncAuditWriterFlush:
             from meta.core.datasource import get_data_source
             ds = get_data_source("sqlite", database=path)
             
-            conn = sqlite3.connect(path)
+            conn = _tds.new_compat_conn()
             create_audit_logs(conn)
             conn.commit()
             conn.close()
@@ -421,7 +429,7 @@ class TestAsyncAuditWriterConcurrency:
             from meta.core.datasource import get_data_source
             ds = get_data_source("sqlite", database=path)
             
-            conn = sqlite3.connect(path)
+            conn = _tds.new_compat_conn()
             create_audit_logs(conn)
             conn.commit()
             conn.close()

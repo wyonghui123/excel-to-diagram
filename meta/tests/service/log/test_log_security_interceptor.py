@@ -20,6 +20,14 @@ import sqlite3
 import os
 import tempfile
 from datetime import datetime
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 class TestSecurityLogInterceptor:
@@ -31,7 +39,7 @@ class TestSecurityLogInterceptor:
         db_fd, db_path = tempfile.mkstemp(suffix='.db')
         os.close(db_fd)
 
-        conn = sqlite3.connect(db_path)
+        conn = _tds.new_compat_conn()
         cursor = conn.cursor()
 
         cursor.execute('''
@@ -270,7 +278,7 @@ class TestSecurityLogFiltering:
         db_fd, db_path = tempfile.mkstemp(suffix='.db')
         os.close(db_fd)
 
-        conn = sqlite3.connect(db_path)
+        conn = _tds.new_compat_conn()
         cursor = conn.cursor()
 
         cursor.execute('''

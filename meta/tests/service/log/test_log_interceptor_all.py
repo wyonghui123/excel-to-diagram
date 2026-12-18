@@ -23,13 +23,21 @@ import os
 import tempfile
 import json
 from datetime import datetime, timedelta
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 def _new_temp_db_conn():
     """创建临时 sqlite 库连接，返回 (conn, db_path)。"""
     db_fd, db_path = tempfile.mkstemp(suffix='.db')
     os.close(db_fd)
-    return sqlite3.connect(db_path), db_path
+    return _tds.new_compat_conn(), db_path
 
 
 def _close_temp_db_conn(conn, db_path):

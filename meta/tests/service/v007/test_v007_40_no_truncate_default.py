@@ -32,6 +32,14 @@ import sys
 import pytest
 import sqlite3
 import tempfile
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 # 让测试可以导入 meta
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
@@ -327,7 +335,7 @@ class TestV00740ConnectionSafety:
 
         try:
             # 测试 sqlite3.connect timeout=30 + busy_timeout PRAGMA
-            conn = sqlite3.connect(db_path, timeout=30.0, check_same_thread=False)
+            conn = _tds.new_compat_conn()
             conn.execute("PRAGMA busy_timeout = 30000")
             conn.execute("CREATE TABLE IF NOT EXISTS test (id INTEGER)")
             conn.execute("INSERT INTO test VALUES (?)", (1,))

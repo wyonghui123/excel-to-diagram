@@ -36,6 +36,15 @@ from meta.services.audit_retry_worker import (
     AUDIT_RETRY_MAX_ATTEMPTS,
 )
 from meta.tests.shared.db_schema import create_audit_logs
+from meta.tests import test_db_support as _tds
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 class _MockDataSource:
@@ -44,7 +53,7 @@ class _MockDataSource:
     """
     def __init__(self, db_path):
         self._db_path = db_path
-        self._conn = sqlite3.connect(db_path, check_same_thread=False)
+        self._conn = _tds.new_compat_conn()
         self._conn.row_factory = sqlite3.Row
         self._in_txn = False
         self._create_schema()

@@ -987,18 +987,22 @@ class _AdapterCompatConnection:
                     params_index += segment.count('?')
             return out
         bool_names = self._pg_bool_column_names()
-        if bool_names and '?' in (sql or ''):
+        dates = self._pg_date_column_names()
+        if (bool_names or dates) and '?' in (sql or ''):
             pidx = 0
             for hit in re.finditer(r'\?', sql):
                 prefix = sql[:hit.start()]
                 cm = re.search(
-                    r'"?([A-Za-z_][A-Za-z0-9_]*)"?\s*(?:=|<>|!=)\s*$', prefix)
+                    r'"?([A-Za-z_][A-Za-z0-9_]*)"?\s*'
+                    r'(?:=|<>|!=|<=|>=|<|>)\s*$', prefix)
                 if cm and pidx < len(out):
                     col = cm.group(1).lower()
-                    if col in bool_names:
+                    if bool_names and col in bool_names:
                         value = out[pidx]
                         if type(value) is int and value in (0, 1):
                             out[pidx] = bool(value)
+                    if dates and col in dates and out[pidx] == '':
+                        out[pidx] = None
                 pidx += 1
             return out
         return params

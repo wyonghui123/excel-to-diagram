@@ -20,6 +20,14 @@ import sqlite3
 import tempfile
 
 import pytest
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, _PROJECT_ROOT)
@@ -28,13 +36,13 @@ os.environ['TEST_ENTRY'] = '1'
 os.environ['ALLOW_RAW_SQL'] = '1'
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="function")
 def hierarchy_db():
     """创建含层级数据的测试 DB"""
     tmp_dir = tempfile.mkdtemp(prefix='hierarchy_')
     db_path = os.path.join(tmp_dir, 'test.db')
 
-    conn = sqlite3.connect(db_path)
+    conn = _tds.new_compat_conn()
     conn.executescript('''
         -- 层级表
         CREATE TABLE products (id INTEGER PRIMARY KEY, code TEXT);

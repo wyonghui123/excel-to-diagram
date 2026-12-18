@@ -23,6 +23,14 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
 DB_PATH = os.path.join(_PROJECT_ROOT, 'meta', 'architecture.db')
 
 import sys
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 _admin_token_path = os.path.join(_PROJECT_ROOT, 'tests', 'fixtures')
 if _admin_token_path not in sys.path:
     sys.path.insert(0, _admin_token_path)
@@ -79,7 +87,7 @@ def _assign_permissions(permission_set_id: int, cookie: str, count: int = 2) -> 
 
 def _count_child_tables(permission_set_id: int) -> dict:
     """[read-only] 统计角色在各子表中的引用数量."""
-    conn = sqlite3.connect(f'file:{DB_PATH}?mode=ro', uri=True)
+    conn = _tds.new_compat_conn()
     try:
         cur = conn.cursor()
         counts = {}

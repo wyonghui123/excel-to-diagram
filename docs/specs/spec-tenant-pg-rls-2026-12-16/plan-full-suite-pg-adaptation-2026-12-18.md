@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **733** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **751** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -508,6 +508,12 @@
 - **生产/共享测试适配**：`meta/services/attendance_schedule_generator.py` 3 处 SQL 双引号字面量（`"EMPLOYEE"`/`"APPROVED"`）改单引号（PG 端口径）；`meta/tests/shared/quality_fixtures.py` 的 `control_parameter_defs.enum_type_id` 种子由非法字符串改为 `NULL`（列类型为 INTEGER）。
 - **结果**：115 个候选中 **46 个文件 PG+SQLite 双绿**纳入白名单（**687 → 733**，路径零缺失/零重复）；SQLite 回归 **694 passed / 0 failed**；其余 69 个文件全部从备份还原（含迁移/sqlite-only/基线漂移/超时文件）。
 
+### P2 第三十五批批次记录（2026-12-19，路径型 sqlite3.connect 大批量 codemod）
+
+- **候选与批量改造**：扫描剩余 851 个非白名单测试文件，过滤 e2e/api/migrations/performance 与迁移/app 夹具后，对 112 个文件用 AST 精确替换 295 处 `sqlite3.connect(...)` / `SQLiteAdapter()` → `_tds.new_compat_conn()`，并补 autouse `tenant_scope(1)`；23 个文件的 module 级 DB fixture 改 function 级。
+- **共享夹具修复**：`meta/tests/test_db_support.py` 参数比较分支支持日期/时间戳列与 `''` 比较时归一为 `NULL`（`<=/>=/</>/=` 等），避免 PG `InvalidDatetimeFormat`。
+- **结果**：112 个候选中 **18 个文件 PG+SQLite 双绿**纳入白名单（**733 → 751**，路径零缺失/零重复）；SQLite 回归 **345 passed / 0 failed**；其余 94 个文件全部从备份还原（多为 SQLite 文件路径/PRAGMA 自省/复制种子/迁移型夹具，已留待后续定向治理）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -549,3 +555,4 @@
 | 2026-12-18 | P2 第三十二批 | 23 个直接构造 `SQLiteAdapter` 的夹具迁移 `new_compat_conn` + tenant 上下文，`decision_effect` 兼容 PG JSONB 原生 dict/list，`task_events` 种子补显式 id；23 文件双绿纳入白名单（651 → 674），PG 476 passed / 1 skipped，SQLite 477 passed，见 §11 |
 | 2026-12-18 | P2 第三十三批 | 13 个直接构造 `SQLiteAdapter` 的夹具迁移 `new_compat_conn` + tenant 上下文；compat 层 `insert`/`update` 归一 PG 完整性异常为 `sqlite3.IntegrityError`，`attribute_provider` 缓存令牌改弱引用防 id 复用串缓存；13 文件双绿纳入白名单（674 → 687），PG 165 passed，SQLite 165 passed，见 §11 |
 | 2026-12-18 | P2 第三十四批 | 大批量 codemod 115 个 `SQLiteAdapter()`/`:memory:` 候选；compat 层补 PG 列类型归一（bool/空日期）、INSERT 布尔字面量、日期列空串/NULLIF 改写与 module→function 夹具修复；`attendance_schedule_generator` 双引号字面量改单引号，`quality_fixtures` enum_type_id 改 NULL；46 文件双绿纳入白名单（687 → 733），SQLite 694 passed，69 文件还原，见 §11 |
+| 2026-12-19 | P2 第三十五批 | AST codemod 112 个路径型 `sqlite3.connect`/`SQLiteAdapter` 候选；compat 参数比较支持日期列空串归一 NULL；18 文件双绿纳入白名单（733 → 751），SQLite 345 passed，94 文件还原，见 §11 |

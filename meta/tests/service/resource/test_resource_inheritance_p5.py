@@ -26,6 +26,14 @@ import json
 import sqlite3
 import tempfile
 from unittest.mock import Mock, MagicMock
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, _PROJECT_ROOT)
@@ -41,7 +49,7 @@ def db_with_hierarchy():
     db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
     db_path = db_file.name
     db_file.close()
-    conn = sqlite3.connect(db_path)
+    conn = _tds.new_compat_conn()
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS products (
             id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, code TEXT, owner_id INTEGER

@@ -23,6 +23,14 @@ sys.path.insert(0, _PROJECT_ROOT)
 from meta.core.permission_flags import get_membership_source
 from meta.services.org_membership_projection_service import MembershipWriteForbidden
 from meta.services.org_service import OrgService
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture
@@ -31,7 +39,7 @@ def ds():
     db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
     db_path = db_file.name
     db_file.close()
-    conn = sqlite3.connect(db_path)
+    conn = _tds.new_compat_conn()
     conn.executescript("""
         CREATE TABLE org_members (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
