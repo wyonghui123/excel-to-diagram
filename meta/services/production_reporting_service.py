@@ -333,6 +333,7 @@ class ProductionReportingService:
         self._assert_required_parameters(operation, measurements, task_id)
 
         output_ids: List[Any] = []
+        total_qty_good = 0.0
         for index, line in enumerate(lines, start=1):
             output_line_id = line.get('output_line_id')
             if _blank(output_line_id):
@@ -344,6 +345,7 @@ class ProductionReportingService:
             qty_good = _num(line.get('qty_good'))
             qty_rejected = _num(line.get('qty_rejected'))
             qty_scrapped = _num(line.get('qty_scrapped'))
+            total_qty_good += qty_good
             if min(qty_good, qty_rejected, qty_scrapped) < 0:
                 raise InventoryError('PRODUCTION_QTY_INVALID',
                                      '三量不能为负', {'seq': index})
@@ -442,8 +444,59 @@ class ProductionReportingService:
         if not _blank(operation_id):
             apply_projection(self.ds, 'work_order_operation_status', [operation_id])
         self._mark_equipment_running(task)
+        # [EM-P1-3 2026-12-18] 报工成功路径自动累计设备 COUNT 寿命
+        # tasks 表无 resource_id 列，任务的调度资源快照在 production_tasks 头。
+        life_context = dict(task)
+        if _blank(life_context.get('resource_id')):
+            life_context['resource_id'] = header.get('resource_id')
+        self._accumulate_equipment_life(life_context, total_qty_good)
         return self._summary(task_id, client_token, totals,
                              len(output_ids))
+
+    def _accumulate_equipment_life(self, task: Dict[str, Any],
+                                   qty_good: float) -> None:
+        """报工成功 ⇒ 按 task.resource_id 找设备，COUNT 计量累加寿命。
+
+        仅调用 ``equipment_masterdata_service.record_life_usage``（算法/错误码唯一
+        实现）；缺表/缺列 fail-open；TIME 计量跳过。
+        """
+        if not isinstance(task, dict):
+            return
+        resource_id = task.get('resource_id')
+        if _blank(resource_id):
+            return
+        delta = int(qty_good) if qty_good and qty_good > 0 else 0
+        if delta < 1:
+            return
+        if not self._table_exists('equipment'):
+            return
+        for column in ('resource_id', 'life_limit', 'life_used',
+                       'life_warn_pct', 'life_uom_id'):
+            if not self._column_exists('equipment', column):
+                return
+        if not self._table_exists('uoms') or not self._table_exists('uom_groups'):
+            return
+        if not self._column_exists('uoms', 'uom_group_id') \
+                or not self._column_exists('uom_groups', 'code'):
+            return
+        try:
+            rows = tenant_scoped_query(
+                self.ds,
+                'SELECT e.id FROM equipment e '
+                'JOIN uoms u ON u.id = e.life_uom_id '
+                'JOIN uom_groups g ON g.id = u.uom_group_id '
+                'WHERE e.resource_id = ? AND e.life_limit IS NOT NULL '
+                'AND e.life_uom_id IS NOT NULL '
+                "AND UPPER(TRIM(g.code)) = 'COUNT'",
+                [resource_id])
+        except Exception:  # noqa: BLE001 - 缺表/缺列 fail-open
+            logger.warning('报工累计设备寿命查询失败（fail-open）', exc_info=True)
+            return
+        if not rows:
+            return
+        from meta.services.equipment_masterdata_service import record_life_usage
+        for row in rows:
+            record_life_usage(self.ds, row.get('id'), delta)
 
     def _mark_equipment_running(self, task: Dict[str, Any]) -> None:
         """报工成功 ⇒ 反查设备（`equipment.resource_id` = 任务资源）置 RUNNING。

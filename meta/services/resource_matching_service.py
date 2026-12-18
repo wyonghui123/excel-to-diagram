@@ -26,6 +26,8 @@ from typing import Any, Dict, List, Optional
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.work_calendar import WorkCalendarError, window_from_shift
 from meta.core.repository_support import table_exists
+from meta.core.exceptions import FieldPolicyViolationError
+from meta.core.interceptors.service_guard_interceptor import ServiceGuardInterceptor
 
 WEEKDAY_FIELDS = (
     'day_mask_mon', 'day_mask_tue', 'day_mask_wed', 'day_mask_thu',
@@ -1053,3 +1055,68 @@ def create_validated_assignment(conn, work_order_operation_id: int,
     result = dict(result)
     result['id'] = getattr(cursor, 'lastrowid', None)
     return result
+
+
+# ── [EM-P1-2 2026-12-18] resource_assignment BO 写前守卫（只做参数映射） ─────
+
+_ASSIGNMENT_OBJECT = 'resource_assignment'
+_ASSIGNMENT_SCHEDULING_FIELDS = (
+    'work_order_operation_id', 'resource_id', 'planned_start', 'planned_end',
+    'planned_qty',
+)
+
+
+class ResourceAssignmentGuardViolation(FieldPolicyViolationError):
+    """BO 写路径守卫异常：保留 ResourceMatchingError.code 错误码。"""
+
+    status_code = 400
+
+    def __init__(self, message: str = '', code: str = 'RESOURCE_MATCHING_ERROR'):
+        super().__init__(message, code=code)
+
+
+class ResourceAssignmentGuardInterceptor(ServiceGuardInterceptor):
+    """resource_assignments 写前委托 validate_assignment（优先级 58）。
+
+    唯一校验实现仍是 ``validate_assignment``；本类只做参数映射/调度字段变更短路。
+    """
+
+    objects = (_ASSIGNMENT_OBJECT,)
+    guard_priority = 58
+    error_types = (ResourceMatchingError,)
+
+    def _validation_error(self, error):
+        return ResourceAssignmentGuardViolation(
+            str(error), code=getattr(error, 'code', 'RESOURCE_MATCHING_ERROR'))
+
+    def _guard(self, context, params, old):
+        merged = dict(old or {})
+        merged.update(params or {})
+        if old and context.action == 'crud_update':
+            changed = any(
+                (old.get(field) != merged.get(field))
+                for field in _ASSIGNMENT_SCHEDULING_FIELDS
+            )
+            if not changed:
+                return
+        required = ('work_order_operation_id', 'resource_id',
+                    'planned_start', 'planned_end')
+        if any(merged.get(field) in (None, '') for field in required):
+            return
+        exclude_id = None
+        if context.action == 'crud_update':
+            exclude_id = getattr(context, 'object_id', None)
+            if exclude_id in (None, ''):
+                exclude_id = (params or {}).get('id') or old.get('id')
+        validate_assignment(
+            context.data_source,
+            merged.get('work_order_operation_id'),
+            merged.get('resource_id'),
+            merged.get('planned_start'),
+            merged.get('planned_end'),
+            planned_qty=merged.get('planned_qty'),
+            exclude_assignment_id=exclude_id,
+            skill_policy='block',
+            enforce_equipment=True,
+            enforce_availability=True,
+        )

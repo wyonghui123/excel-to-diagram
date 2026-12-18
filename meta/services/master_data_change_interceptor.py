@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING
 
 from meta.core.interceptors.base import Interceptor
 from meta.services.master_data_change_service import (
-    MASTER_DATA_KEY_FIELDS,
     changed_key_fields,
+    is_master_data_entity,
     publish_masterdata_changed,
 )
 
@@ -33,7 +33,7 @@ class MasterDataChangeInterceptor(Interceptor):
         return 91
 
     def should_execute(self, context: 'ActionContext') -> bool:
-        if getattr(context.meta_object, 'id', None) not in MASTER_DATA_KEY_FIELDS:
+        if not is_master_data_entity(getattr(context.meta_object, 'id', '')):
             return False
         return context.action in _GUARDED_ACTIONS
 

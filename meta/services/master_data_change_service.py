@@ -10,7 +10,8 @@ FR-006：
 
 import json
 import logging
-from typing import Any, Dict, Iterable, List, Optional
+from collections.abc import Mapping
+from typing import Any, Dict, Iterable, Iterator, List, Optional
 
 from meta.services.change_notification_service import (
     ChangeEventRequest,
@@ -22,27 +23,88 @@ logger = logging.getLogger(__name__)
 #: 事件类型（跨阶段契约名，勿改）
 MASTERDATA_CHANGED_EVENT = 'masterdata.changed.v1'
 
-#: 主数据对象 → 关键字段；只有这些字段变化才需要向边缘 / 订阅方分发
-MASTER_DATA_KEY_FIELDS: Dict[str, tuple] = {
-    'party': ('code', 'name', 'party_type', 'status', 'org_id'),
-    'customer_account': ('relation_id', 'status', 'credit_limit', 'payment_term_id'),
-    'vendor_account': ('relation_id', 'status', 'payment_term_id'),
-    'item': ('code', 'name', 'item_type', 'status', 'uom_id'),
-    'location': ('code', 'name', 'location_type', 'status', 'parent_id'),
-    'uom': ('code', 'name', 'status'),
-    'currency': ('code', 'name', 'status'),
-    'tax': ('code', 'name', 'rate', 'status'),
-}
+#: schema 元数据懒加载缓存（id -> MetaObject）
+_METADATA_CACHE: Optional[Dict[str, Any]] = None
+
+
+def _metadata_map() -> Dict[str, Any]:
+    global _METADATA_CACHE
+    if _METADATA_CACHE is None:
+        try:
+            from pathlib import Path
+            from meta.core.yaml_loader import load_yaml_directory
+            schemas = Path(__file__).resolve().parents[1] / 'schemas'
+            objects = load_yaml_directory(str(schemas))
+            _METADATA_CACHE = {
+                str(getattr(obj, 'id', '')): obj for obj in objects
+                if getattr(obj, 'id', None)
+            }
+        except Exception:  # noqa: BLE001 - 元数据不可用时安全退化为空表
+            logger.exception('[masterdata.changed] 加载 schema 元数据失败')
+            _METADATA_CACHE = {}
+    return _METADATA_CACHE
+
+
+def reset_metadata_cache() -> None:
+    """测试/热更新辅助：下一次访问重新加载 schema 元数据。"""
+    global _METADATA_CACHE
+    _METADATA_CACHE = None
+
+
+def _entity_id(entity: Any) -> str:
+    if isinstance(entity, str):
+        return entity
+    return str(getattr(entity, 'id', entity) or '')
+
+
+def _object_for(entity: Any):
+    return _metadata_map().get(_entity_id(entity))
+
+
+def _key_fields_for(entity: Any) -> tuple:
+    """派生关键字段：profile.change_fields 优先，缺省 CDE；未登记 profile 返回 ()。"""
+    obj = _object_for(entity)
+    if obj is None or not getattr(obj, 'is_masterdata_governed', lambda: False)():
+        return ()
+    from meta.core.masterdata_registry import masterdata_change_fields
+    return tuple(masterdata_change_fields(obj))
+
+
+class _MasterDataKeyFieldsView(Mapping):
+    """``MASTER_DATA_KEY_FIELDS`` 只读派生视图（不再维护第二张硬编码映射）。"""
+
+    def __getitem__(self, key: str) -> tuple:
+        fields = _key_fields_for(key)
+        if not fields:
+            raise KeyError(key)
+        return fields
+
+    def __iter__(self) -> Iterator[str]:
+        for oid, obj in _metadata_map().items():
+            if getattr(obj, 'is_masterdata_governed', lambda: False)():
+                from meta.core.masterdata_registry import masterdata_change_fields
+                if masterdata_change_fields(obj):
+                    yield oid
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
+
+
+#: 主数据对象 → 关键字段；只有这些字段变化才需要向边缘 / 订阅方分发。
+#: [EM-P1-5 2026-12-18] 派生自 schema ``master_data_profile.change_fields``
+#: （缺省为 CDE 字段），保持 ``masterdata.changed.v1`` 载荷五键契约不变。
+MASTER_DATA_KEY_FIELDS: Mapping = _MasterDataKeyFieldsView()
 
 
 def is_master_data_entity(entity: Any) -> bool:
-    return entity in MASTER_DATA_KEY_FIELDS
+    """仅当对象声明 ``master_data_profile`` 且有效 change_fields 非空时为 True。"""
+    return bool(_key_fields_for(entity))
 
 
 def changed_key_fields(entity: str, old_data: Optional[dict],
                        new_data: Optional[dict]) -> List[str]:
     """返回本次写入变化的关键字段（不存在于新旧行的字段忽略）。"""
-    keys = MASTER_DATA_KEY_FIELDS.get(entity) or ()
+    keys = _key_fields_for(entity)
     changed: List[str] = []
     for field in keys:
         old = (old_data or {}).get(field)
