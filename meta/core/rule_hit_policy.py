@@ -16,10 +16,70 @@ SQL 与 Python 两侧共用同一常量，避免两处排序口径漂移。
 
 from __future__ import annotations
 
+import logging
+import os
 from datetime import datetime
-from typing import Any, Dict, Optional, Sequence, Tuple
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 HIT_POLICIES = ('first', 'all', 'unique')
+
+#: 重叠分级门禁元数据（[spec-rule-model §13.4 / M7a] 唯一 owner）
+OVERLAP_MODE_ENV = 'RULE_OVERLAP_MODE'
+OVERLAP_MODES = ('standard', 'strict')
+DEFAULT_OVERLAP_MODE = 'standard'
+RULE_OVERLAP = 'RULE_OVERLAP'
+RULE_OVERLAP_CONFLICT = 'RULE_OVERLAP_CONFLICT'
+RULE_OVERLAP_UNKNOWN = 'RULE_OVERLAP_UNKNOWN'
+RULE_OVERLAP_WAIVED = 'RULE_OVERLAP_WAIVED'
+RULE_OVERLAP_WAIVER_EXPIRED = 'RULE_OVERLAP_WAIVER_EXPIRED'
+RULE_OVERLAP_ALLOWLIST_INVALID = 'RULE_OVERLAP_ALLOWLIST_INVALID'
+#: 规则中心 health 必须按阻断级展示的 overlap 错误码
+OVERLAP_BLOCKING_CODES = frozenset({
+    RULE_OVERLAP,
+    RULE_OVERLAP_CONFLICT,
+    RULE_OVERLAP_WAIVER_EXPIRED,
+    RULE_OVERLAP_ALLOWLIST_INVALID,
+})
+
+
+def resolve_overlap_mode(
+        *,
+        strict: bool = False,
+        domain: Optional[str] = None,
+        explicit: Optional[str] = None,
+        environ: Optional[Mapping[str, str]] = None) -> str:
+    """解析重叠门禁模式：显式/严格参数 > RULE_OVERLAP_MODE > 旧严格开关。
+
+    - 默认 ``standard``：exact/suspect 阻断发布，unknown 仅 WARNING；
+    - ``strict``：unknown 也阻断；
+    - 非法模式值回退 ``standard`` 并记录告警，不静默关闭门禁。
+    """
+    env = os.environ if environ is None else environ
+    if strict:
+        return 'strict'
+    raw_explicit = str(explicit or '').strip().lower()
+    if raw_explicit:
+        if raw_explicit in OVERLAP_MODES:
+            return raw_explicit
+        logger.warning('忽略非法 overlap_mode=%r，回退 %s',
+                       explicit, DEFAULT_OVERLAP_MODE)
+        return DEFAULT_OVERLAP_MODE
+    raw_env = str(env.get(OVERLAP_MODE_ENV) or '').strip().lower()
+    if raw_env:
+        if raw_env in OVERLAP_MODES:
+            return raw_env
+        logger.warning('忽略非法 %s=%r，回退 %s',
+                       OVERLAP_MODE_ENV, raw_env, DEFAULT_OVERLAP_MODE)
+        return DEFAULT_OVERLAP_MODE
+    if domain == 'decision_table' and \
+            str(env.get('RULE_DECISION_TABLE_STRICT', '') or '').strip() == '1':
+        return 'strict'
+    if domain == 'declaration' and \
+            str(env.get('RULE_DECLARATION_STRICT', '') or '').strip() == '1':
+        return 'strict'
+    return DEFAULT_OVERLAP_MODE
 #: 运行期可参与取数的命中策略（``unique`` 仅用于建模期重叠检查）
 SELECTION_POLICIES = tuple(
     policy for policy in HIT_POLICIES if policy != 'unique')

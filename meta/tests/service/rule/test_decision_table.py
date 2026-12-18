@@ -140,7 +140,7 @@ def test_validate_table_rejects_empty_and_unknown_output():
     assert any('RULE_FACT_UNKNOWN' in item for item in report['errors'])
 
 
-def test_unique_exact_overlap_is_error_and_suspect_warns_or_strict_fails():
+def test_unique_exact_overlap_is_error_and_suspect_blocks_by_default():
     same = [
         _entry(1, {'field': 'amount', 'op': 'ge', 'value': 100},
                _validation_output(code='A')),
@@ -149,7 +149,8 @@ def test_unique_exact_overlap_is_error_and_suspect_warns_or_strict_fails():
     ]
     report = validate_table(
         dict(TABLE, hit_policy='unique'), same, allowed_fields=FIELDS)
-    assert any('unique 行条件完全重叠' in item for item in report['errors'])
+    assert any('RULE_OVERLAP' in item and 'unique 行条件完全重叠' in item
+               for item in report['errors'])
 
     suspect_entries = [
         _entry(1, {'field': 'amount', 'op': 'ge', 'value': 100},
@@ -160,13 +161,56 @@ def test_unique_exact_overlap_is_error_and_suspect_warns_or_strict_fails():
     report = validate_table(
         dict(TABLE, hit_policy='unique'), suspect_entries,
         allowed_fields=FIELDS)
-    assert report['errors'] == []
-    assert any('unique 行疑似重叠' in item for item in report['warnings'])
+    assert any('RULE_OVERLAP_CONFLICT' in item for item in report['errors'])
+    assert not any('RULE_OVERLAP_CONFLICT' in item
+                   for item in report['warnings'])
 
     with pytest.raises(DecisionTableCompileError):
         compile_table(
             dict(TABLE, hit_policy='unique'), suspect_entries,
-            allowed_fields=FIELDS, strict=True)
+            allowed_fields=FIELDS)
+
+    # allowlist 豁免：发布告警但允许编译；运行期 unique 多命中仍报错
+    from meta.core.rule_overlap_allowlist import decision_table_pair_key
+    allowlist = {
+        decision_table_pair_key(TABLE['code'], 1, 2): {
+            'reason': '历史豁免', 'owner': 'rule-team',
+            'expires_on': '2099-01-01',
+        }
+    }
+    waived = validate_table(
+        dict(TABLE, hit_policy='unique'), suspect_entries,
+        allowed_fields=FIELDS, allowlist=allowlist)
+    assert waived['errors'] == []
+    assert any('RULE_OVERLAP_WAIVED' in item for item in waived['warnings'])
+
+    # 过期豁免必须阻断
+    expired = validate_table(
+        dict(TABLE, hit_policy='unique'), suspect_entries,
+        allowed_fields=FIELDS,
+        allowlist={decision_table_pair_key(TABLE['code'], 1, 2): {
+            'reason': '过期', 'owner': 'rule-team', 'expires_on': '2000-01-01'}})
+    assert any('RULE_OVERLAP_WAIVER_EXPIRED' in item
+               for item in expired['errors'])
+
+    # unknown：默认 WARNING，strict 阻断
+    unknown_entries = [
+        _entry(1, {'field': 'amount', 'op': 'ge', 'value': 100},
+               _validation_output(code='A')),
+        _entry(2, {'logic': 'or', 'children': [
+            {'field': 'amount', 'op': 'ge', 'value': 200},
+            {'field': 'status', 'op': 'eq', 'value': 'A'},
+        ]}, _validation_output(code='B')),
+    ]
+    standard = validate_table(
+        dict(TABLE, hit_policy='unique'), unknown_entries,
+        allowed_fields=FIELDS)
+    assert standard['errors'] == []
+    assert any('RULE_OVERLAP_UNKNOWN' in item for item in standard['warnings'])
+    strict_report = validate_table(
+        dict(TABLE, hit_policy='unique'), unknown_entries,
+        allowed_fields=FIELDS, strict=True)
+    assert any('RULE_OVERLAP_UNKNOWN' in item for item in strict_report['errors'])
 
 
 def test_select_policies_and_runtime_unique_overlap_error():
@@ -187,8 +231,12 @@ def test_select_policies_and_runtime_unique_overlap_error():
     assert [item['seq'] for item in all_result['selected']] == [1, 2]
     assert len(all_result['decisions']) == 2
 
+    from meta.core.rule_overlap_allowlist import decision_table_pair_key
     compiled_unique = compile_table(
-        dict(TABLE, hit_policy='unique'), entries, allowed_fields=FIELDS)
+        dict(TABLE, hit_policy='unique'), entries, allowed_fields=FIELDS,
+        allowlist={decision_table_pair_key(TABLE['code'], 1, 2): {
+            'reason': '运行期重叠测试', 'owner': 'rule-team',
+            'expires_on': '2099-01-01'}})
     assert compiled_unique['warnings']
     with pytest.raises(DecisionTableError) as exc:
         evaluate_table(compiled_unique, {'amount': 500})

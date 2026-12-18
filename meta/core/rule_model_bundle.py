@@ -1,0 +1,633 @@
+# -*- coding: utf-8 -*-
+"""规则模型 bundle 导出/校验/导入（spec-rule-model §13.3 / M7b）。
+
+- 运行期唯一真源仍是 DB + RuleConfigPublishService；
+- bundle 为确定性 canonical JSON，字段由 schema/RULE_TARGETS 派生；
+- validate 零写入；import 只写 draft，绝不直接写 active；
+- 缺失于 bundle 的现有配置不删除、不停用。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from meta.core.decision_table_compiler import validate_table
+from meta.core.decision_runtime import VALID_SOURCE_KINDS
+from meta.core.rule_decisions import DECISION_TYPE_NAMES
+from meta.core.rule_hit_policy import resolve_overlap_mode
+from meta.core.rule_keys import normalize_previous_ids
+from meta.core.rule_overlap_allowlist import (
+    OverlapAllowlistError,
+    load_overlap_allowlist,
+)
+from meta.core.rule_predicate import normalize_condition
+from meta.core.rule_targets import RULE_TARGETS
+
+BUNDLE_KIND = 'rule_model_bundle'
+BUNDLE_VERSION = 1
+
+_TABLE_ENTRY_FIELDS = (
+    'seq', 'condition', 'output', 'is_enabled', 'effective_from', 'effective_to')
+_DEF_DEP_FIELDS = ('seq', 'depends_on_key')
+
+
+def canonical_json(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False,
+                      separators=(',', ':'), default=str)
+
+
+def bundle_hash(bundle: Mapping[str, Any]) -> str:
+    return hashlib.sha256(
+        canonical_json(bundle).encode('utf-8')).hexdigest()
+
+
+def _parse_json(raw: Any, default: Any) -> Any:
+    if raw is None or raw == '':
+        return default
+    if isinstance(raw, (dict, list, int, float, bool)):
+        return raw
+    try:
+        return json.loads(str(raw))
+    except (TypeError, ValueError):
+        return raw
+
+
+def _bool_enabled(value: Any) -> bool:
+    if isinstance(value, str):
+        return value.strip().lower() not in ('', '0', 'false', 'no', 'off')
+    if value is None:
+        return True
+    return bool(value)
+
+
+def _normalize_export_condition(value: Any) -> Any:
+    if value is None or value == '':
+        return None
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except (TypeError, ValueError):
+            parsed = value
+    else:
+        parsed = value
+    try:
+        return normalize_condition(parsed)
+    except (TypeError, ValueError):
+        return parsed
+
+
+def _previous_ids_list(value: Any) -> List[str]:
+    if value in (None, ''):
+        return []
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except (TypeError, ValueError):
+            parsed = [part.strip() for part in value.split(',') if part.strip()]
+        value = parsed
+    try:
+        return list(normalize_previous_ids(value))
+    except ValueError:
+        return [str(item).strip() for item in (value or []) if str(item).strip()]
+
+
+def _entry_to_bundle(row: Mapping[str, Any]) -> Dict[str, Any]:
+    condition = _parse_json(
+        row.get('condition_json', row.get('condition')), None)
+    output = _parse_json(
+        row.get('output_json', row.get('output')), {})
+    enabled = row.get('is_enabled', row.get('enabled', True))
+    return {
+        'seq': int(row.get('seq') or 0),
+        'condition': _normalize_export_condition(condition),
+        'output': output if isinstance(output, (dict, list)) else {},
+        'is_enabled': _bool_enabled(enabled),
+        'effective_from': row.get('effective_from'),
+        'effective_to': row.get('effective_to'),
+    }
+
+
+def _sort_entries(entries: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    items = [dict(item) for item in entries]
+    return sorted(items, key=lambda item: (
+        int(item.get('seq') or 0), canonical_json(item)))
+
+
+def _header_values(target: str, source: Mapping[str, Any]) -> Dict[str, Any]:
+    spec = RULE_TARGETS[target]
+    item: Dict[str, Any] = {}
+    for key in spec['key_fields']:
+        item[key] = source.get(key)
+    for field in spec['value_fields']:
+        raw = source.get(field)
+        if field == 'previous_ids':
+            item[field] = _previous_ids_list(raw)
+        else:
+            item[field] = raw
+    return item
+
+
+def _table_item_from_loaded(loaded: Mapping[str, Any]) -> Dict[str, Any]:
+    item = _header_values('decision_table', loaded)
+    item['entries'] = _sort_entries([
+        _entry_to_bundle(entry)
+        for entry in (loaded.get('entries') or [])
+        if isinstance(entry, Mapping)
+    ])
+    return item
+
+
+def _definition_item_from_loaded(loaded: Mapping[str, Any]) -> Dict[str, Any]:
+    item = _header_values('decision_definition', loaded)
+    deps = []
+    for dep in (loaded.get('dependencies') or []):
+        if not isinstance(dep, Mapping):
+            continue
+        deps.append({
+            'seq': int(dep.get('seq') or 0),
+            'depends_on_key': str(dep.get('depends_on_key') or ''),
+        })
+    item['dependencies'] = sorted(
+        deps, key=lambda dep: (dep['seq'], dep['depends_on_key']))
+    return item
+
+
+def _canonical_bundle_item(target: str, item: Mapping[str, Any]) -> Dict[str, Any]:
+    """把输入 bundle item 归一为与导出一致的比较形态（纯逻辑）。"""
+    normalized = _header_values(target, item)
+    if target == 'decision_table':
+        entries = []
+        for raw in (item.get('entries') or []):
+            if not isinstance(raw, Mapping):
+                continue
+            entries.append(_entry_to_bundle({
+                'seq': raw.get('seq'),
+                'condition': raw.get('condition', raw.get('condition_json')),
+                'output': raw.get('output', raw.get('output_json')),
+                'is_enabled': raw.get('is_enabled', raw.get('enabled', True)),
+                'effective_from': raw.get('effective_from'),
+                'effective_to': raw.get('effective_to'),
+            }))
+        normalized['entries'] = _sort_entries(entries)
+    else:
+        deps = []
+        for raw in (item.get('dependencies') or []):
+            if not isinstance(raw, Mapping):
+                continue
+            deps.append({
+                'seq': int(raw.get('seq') or 0),
+                'depends_on_key': str(raw.get('depends_on_key') or ''),
+            })
+        normalized['dependencies'] = sorted(
+            deps, key=lambda dep: (dep['seq'], dep['depends_on_key']))
+    return normalized
+
+
+def _pick_rows(data_source, table: str, natural_key: str,
+               names: Optional[Sequence[str]] = None) -> Dict[str, Dict[str, Any]]:
+    from meta.core.tenant_sql_guard import tenant_scoped_query
+
+    rows = tenant_scoped_query(
+        data_source,
+        'SELECT * FROM %s WHERE status IN (\'active\', \'draft\') '
+        'ORDER BY id DESC' % table,
+        ()) or []
+    wanted = set(str(item) for item in names) if names is not None else None
+    picked: Dict[str, Dict[str, Any]] = {}
+    for row in rows:
+        key = str(row.get(natural_key) or '')
+        if not key or (wanted is not None and key not in wanted):
+            continue
+        existing = picked.get(key)
+        if existing is None:
+            picked[key] = dict(row)
+        elif (str(row.get('status') or '') == 'active'
+              and str(existing.get('status') or '') != 'active'):
+            picked[key] = dict(row)
+    return picked
+
+
+def export_bundle(
+        data_source, *,
+        tables: Optional[Sequence[str]] = None,
+        definitions: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    """从当前 active（无 active 时 draft）导出确定性 bundle。"""
+    from meta.services.rule_config_publish_service import (
+        RuleConfigPublishService,
+    )
+
+    service = RuleConfigPublishService(data_source=data_source)
+    bundle: Dict[str, Any] = {
+        'bundle_version': BUNDLE_VERSION,
+        'kind': BUNDLE_KIND,
+        'tables': [],
+        'definitions': [],
+    }
+    table_rows = _pick_rows(data_source, 'decision_tables', 'code', tables)
+    for code in sorted(table_rows):
+        loaded = service._load('decision_table', table_rows[code]['id'])
+        if loaded:
+            bundle['tables'].append(_table_item_from_loaded(loaded))
+    def_rows = _pick_rows(
+        data_source, 'decision_definitions', 'key', definitions)
+    for key in sorted(def_rows):
+        loaded = service._load('decision_definition', def_rows[key]['id'])
+        if loaded:
+            bundle['definitions'].append(_definition_item_from_loaded(loaded))
+    return bundle
+
+
+def _has_db_row(data_source, sql: str, params: tuple = ()) -> bool:
+    if data_source is None:
+        return False
+    try:
+        from meta.core.tenant_sql_guard import tenant_scoped_query
+        return bool(tenant_scoped_query(data_source, sql, params) or [])
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _validate_bundle_definitions(
+        definitions: Sequence[Mapping[str, Any]],
+        table_codes: set, data_source, errors: List[str]) -> None:
+    keys = [str(item.get('key') or '') for item in definitions]
+    key_set = set(keys)
+    graph: Dict[str, List[str]] = {}
+    for index, item in enumerate(definitions):
+        path = 'definitions[%d]' % index
+        key = str(item.get('key') or '')
+        source_kind = str(item.get('source_kind') or '')
+        if source_kind not in VALID_SOURCE_KINDS:
+            errors.append('%s.source_kind 非法: %r' % (path, source_kind))
+        table_code = str(item.get('source_table_code') or '')
+        object_id = str(item.get('source_object_id') or '')
+        rule_type = str(item.get('source_rule_type') or '')
+        key_prefix = str(item.get('source_rule_key_prefix') or '')
+        if source_kind == 'decision_table':
+            if not table_code:
+                errors.append(path + '.source_table_code 不能为空')
+            elif table_code not in table_codes and not _has_db_row(
+                    data_source,
+                    "SELECT id FROM decision_tables WHERE code = ? "
+                    "AND status IN ('active', 'draft') LIMIT 1",
+                    (table_code,)):
+                errors.append(
+                    '[DECISION_SOURCE_TABLE_UNKNOWN] %s: %s'
+                    % (path, table_code))
+            if object_id or rule_type or key_prefix:
+                errors.append(path + ': decision_table 来源不得填写 rule_set 列')
+        elif source_kind == 'rule_set':
+            if not object_id:
+                errors.append(path + '.source_object_id 不能为空')
+            else:
+                try:
+                    from meta.core.models import registry
+                    if registry.get(object_id) is None:
+                        errors.append(
+                            '[DECISION_SOURCE_OBJECT_UNKNOWN] %s: %s'
+                            % (path, object_id))
+                except Exception:  # noqa: BLE001
+                    pass
+            if bool(rule_type) == bool(key_prefix):
+                errors.append(
+                    path + ': source_rule_type 与 source_rule_key_prefix 必须且只能填一个')
+            if table_code:
+                errors.append(path + ': rule_set 来源不得填写 source_table_code')
+        deps: List[str] = []
+        seen = set()
+        for dep_index, dep in enumerate(item.get('dependencies') or []):
+            if not isinstance(dep, Mapping):
+                errors.append('%s.dependencies[%d] 必须是对象'
+                              % (path, dep_index))
+                continue
+            dep_key = str(dep.get('depends_on_key') or '').strip()
+            if not dep_key:
+                errors.append('%s.dependencies[%d] 不能为空'
+                              % (path, dep_index))
+                continue
+            if dep_key == key:
+                errors.append('[DECISION_DEP_CYCLE] %s 不能依赖自身' % key)
+                continue
+            if dep_key in seen:
+                errors.append('[DECISION_DEP_DUPLICATE] %s 重复依赖 %s'
+                              % (key, dep_key))
+                continue
+            seen.add(dep_key)
+            deps.append(dep_key)
+            if dep_key not in key_set and not _has_db_row(
+                    data_source,
+                    "SELECT id FROM decision_definitions WHERE key = ? "
+                    "AND status IN ('active', 'draft') LIMIT 1",
+                    (dep_key,)):
+                errors.append('[DECISION_DEP_UNKNOWN] %s 依赖不存在: %s'
+                              % (key, dep_key))
+        graph[key] = deps
+
+    visiting, visited = set(), set()
+
+    def _visit(node: str) -> bool:
+        if node in visited:
+            return False
+        if node in visiting:
+            return True
+        visiting.add(node)
+        for nxt in graph.get(node, []):
+            if _visit(nxt):
+                return True
+        visiting.remove(node)
+        visited.add(node)
+        return False
+
+    for key in keys:
+        if key and _visit(key):
+            errors.append('[DECISION_DEP_CYCLE] 命名决策依赖成环')
+            break
+
+
+def _validate_previous_ids(
+        target: str, key: str, item: Mapping[str, Any],
+        all_keys: set, data_source, errors: List[str]) -> None:
+    spec = RULE_TARGETS[target]
+    table = spec['table']
+    natural = spec['natural_key']
+    raw = item.get('previous_ids')
+    try:
+        aliases = normalize_previous_ids(raw)
+    except ValueError as exc:
+        errors.append('%s previous_ids 非法: %s' % (key, exc))
+        return
+    if key and key in aliases:
+        errors.append('[RULE_KEY_PREVIOUS_INVALID] %s previous_ids 不能包含当前键'
+                      % key)
+    if len(set(aliases)) != len(aliases):
+        errors.append('[RULE_KEY_PREVIOUS_INVALID] %s previous_ids 重复' % key)
+    if data_source is None:
+        return
+    try:
+        from meta.core.tenant_sql_guard import tenant_scoped_query
+        rows = tenant_scoped_query(
+            data_source,
+            'SELECT %s AS natural_key, status, previous_ids FROM %s '
+            'WHERE previous_ids IS NOT NULL' % (natural, table), ()) or []
+    except Exception:  # noqa: BLE001
+        rows = []
+    alias_set = set(aliases)
+    for row in rows:
+        owner = str(row.get('natural_key') or '')
+        if owner == key:
+            continue
+        existing_aliases = set(_previous_ids_list(row.get('previous_ids')))
+        conflict = alias_set & existing_aliases
+        if conflict or owner in alias_set:
+            errors.append(
+                '[RULE_KEY_PREVIOUS_CONFLICT] %s previous_ids 冲突: %s'
+                % (key, sorted(conflict or {owner})))
+    for alias in aliases:
+        if alias in all_keys:
+            errors.append('[RULE_KEY_PREVIOUS_CONFLICT] %s alias 被当前 bundle 键占用: %s'
+                          % (key, alias))
+        elif not _has_db_row(
+                data_source,
+                'SELECT id FROM %s WHERE %s = ? LIMIT 1' % (table, natural),
+                (alias,)):
+            errors.append('[RULE_KEY_PREVIOUS_UNKNOWN] %s previous_ids 键不存在: %s'
+                          % (key, alias))
+
+
+def validate_bundle(
+        bundle: Any, *,
+        data_source=None,
+        overlap_mode: Optional[str] = None,
+        allowlist: Optional[Mapping[str, Mapping[str, Any]]] = None,
+        ) -> Dict[str, List[str]]:
+    """只读校验 bundle：结构 + 编译器 + 定义图/来源/别名；零 DB 写。"""
+    from meta.services.rule_config_publish_service import (
+        RuleConfigPublishService,
+    )
+
+    errors: List[str] = []
+    warnings: List[str] = []
+    if not isinstance(bundle, Mapping):
+        return {'errors': ['bundle 顶层必须是 JSON 对象'], 'warnings': []}
+    unknown_top = set(bundle) - {
+        'bundle_version', 'kind', 'tables', 'definitions'}
+    if unknown_top:
+        errors.append('bundle 含未知顶层字段: %s' % sorted(unknown_top))
+    if bundle.get('kind') != BUNDLE_KIND:
+        errors.append('kind 必须是 %s' % BUNDLE_KIND)
+    if bundle.get('bundle_version') != BUNDLE_VERSION:
+        errors.append('bundle_version 必须是 %d' % BUNDLE_VERSION)
+    tables = bundle.get('tables')
+    definitions = bundle.get('definitions')
+    if not isinstance(tables, list):
+        errors.append('tables 必须是数组')
+        tables = []
+    if not isinstance(definitions, list):
+        errors.append('definitions 必须是数组')
+        definitions = []
+
+    if allowlist is None:
+        try:
+            allowlist = load_overlap_allowlist()
+        except OverlapAllowlistError as exc:
+            errors.append('[RULE_OVERLAP_ALLOWLIST_INVALID] %s' % exc)
+            allowlist = {}
+    mode = resolve_overlap_mode(
+        domain='decision_table', explicit=overlap_mode)
+
+    service = RuleConfigPublishService(data_source=data_source)
+    table_spec = RULE_TARGETS['decision_table']
+    def_spec = RULE_TARGETS['decision_definition']
+    table_keys = [key for key in table_spec['key_fields']]
+    table_allowed = set(table_keys) | set(table_spec['value_fields']) | {'entries'}
+    entry_allowed = set(_TABLE_ENTRY_FIELDS)
+
+    table_codes = set()
+    normalized_tables: List[Dict[str, Any]] = []
+    for index, item in enumerate(tables):
+        path = 'tables[%d]' % index
+        if not isinstance(item, Mapping):
+            errors.append(path + ' 必须是对象')
+            continue
+        unknown = set(item) - table_allowed
+        if unknown:
+            errors.append('%s 含未知字段: %s' % (path, sorted(unknown)))
+        code = str(item.get('code') or '')
+        if code in table_codes:
+            errors.append(path + ' code 重复: %s' % code)
+        if code:
+            table_codes.add(code)
+        for e_idx, entry in enumerate(item.get('entries') or []):
+            if isinstance(entry, Mapping):
+                extra = set(entry) - entry_allowed
+                if extra:
+                    errors.append('%s.entries[%d] 含未知字段: %s'
+                                  % (path, e_idx, sorted(extra)))
+        normalized = service._normalize_decision('decision_table', dict(item))
+        report = validate_table(
+            normalized, normalized.get('entries') or [],
+            overlap_mode=mode, allowlist=allowlist)
+        for message in report.get('errors') or []:
+            errors.append('%s: %s' % (path, message))
+        for message in report.get('warnings') or []:
+            warnings.append('%s: %s' % (path, message))
+        normalized_tables.append(normalized)
+
+    normalized_defs: List[Dict[str, Any]] = []
+    def_allowed = set(def_spec['key_fields']) | set(
+        def_spec['value_fields']) | {'dependencies'}
+    def_keys = set()
+    for index, item in enumerate(definitions):
+        path = 'definitions[%d]' % index
+        if not isinstance(item, Mapping):
+            errors.append(path + ' 必须是对象')
+            continue
+        unknown = set(item) - def_allowed
+        if unknown:
+            errors.append('%s 含未知字段: %s' % (path, sorted(unknown)))
+        key = str(item.get('key') or '')
+        if key in def_keys:
+            errors.append(path + ' key 重复: %s' % key)
+        if key:
+            def_keys.add(key)
+        for d_idx, dep in enumerate(item.get('dependencies') or []):
+            if isinstance(dep, Mapping):
+                extra = set(dep) - set(_DEF_DEP_FIELDS)
+                if extra:
+                    errors.append('%s.dependencies[%d] 含未知字段: %s'
+                                  % (path, d_idx, sorted(extra)))
+        normalized_defs.append(
+            service._normalize_decision('decision_definition', dict(item)))
+
+    _validate_bundle_definitions(
+        normalized_defs, table_codes, data_source, errors)
+
+    for normalized in normalized_tables:
+        key = str(normalized.get('code') or '')
+        if key:
+            _validate_previous_ids(
+                'decision_table', key, normalized, table_codes - {key},
+                data_source, errors)
+    for normalized in normalized_defs:
+        key = str(normalized.get('key') or '')
+        if key:
+            _validate_previous_ids(
+                'decision_definition', key, normalized, def_keys - {key},
+                data_source, errors)
+        for field in ('name', 'source_kind'):
+            if not str(normalized.get(field) or '').strip():
+                errors.append('[DECISION_BUNDLE_INVALID] %s 缺少 %s'
+                              % (key, field))
+    return {'errors': errors, 'warnings': warnings}
+
+
+def _toposort_definitions(
+        items: Sequence[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
+    by_key = {str(item.get('key') or ''): item for item in items}
+    result: List[Mapping[str, Any]] = []
+    visiting, done = set(), set()
+
+    def _visit(key: str) -> None:
+        if key in done or key in visiting:
+            return
+        visiting.add(key)
+        item = by_key.get(key)
+        if item:
+            for dep in item.get('dependencies') or []:
+                if isinstance(dep, Mapping):
+                    _visit(str(dep.get('depends_on_key') or ''))
+            result.append(item)
+        visiting.remove(key)
+        done.add(key)
+
+    for key in sorted(by_key):
+        _visit(key)
+    return result
+
+
+def import_bundle(
+        publish_service, bundle: Mapping[str, Any], *,
+        user_id: Any = None, user_name: Optional[str] = None,
+        overlap_mode: Optional[str] = None,
+        allowlist: Optional[Mapping[str, Mapping[str, Any]]] = None,
+        ) -> Dict[str, Any]:
+    """校验后只写 draft；有效 active 不直接修改/删除，幂等 unchanged。"""
+    report = validate_bundle(
+        bundle, data_source=publish_service.ds,
+        overlap_mode=overlap_mode, allowlist=allowlist)
+    digest = bundle_hash(bundle)
+    if report['errors']:
+        return {
+            'bundle_hash': digest,
+            'status': 'invalid',
+            'errors': report['errors'],
+            'warnings': report['warnings'],
+            'tables': [], 'definitions': [],
+        }
+
+    results: List[Dict[str, Any]] = []
+    for target, key_name, field in (
+            ('decision_table', 'code', 'tables'),
+            ('decision_definition', 'key', 'definitions')):
+        raw_items = list(bundle.get(field) or [])
+        if target == 'decision_definition':
+            raw_items = list(_toposort_definitions(raw_items))
+        else:
+            raw_items = sorted(
+                raw_items, key=lambda item: str(item.get(key_name) or ''))
+        for raw in raw_items:
+            key = str(raw.get(key_name) or '')
+            canonical = canonical_json(
+                _canonical_bundle_item(target, raw))
+            baseline_rows = publish_service._active_rows(
+                target, {key_name: key})
+            baseline = None
+            if baseline_rows:
+                loaded = publish_service._load(
+                    target, baseline_rows[0].get('id'))
+                if loaded:
+                    baseline = _table_item_from_loaded(loaded) if \
+                        target == 'decision_table' else \
+                        _definition_item_from_loaded(loaded)
+            if baseline is not None and \
+                    canonical_json(baseline) == canonical:
+                results.append({
+                    'target': target, 'key': key, 'action': 'unchanged',
+                    'status': 'active'})
+                continue
+            draft_row = publish_service._find_draft(target, {key_name: key})
+            draft_id = None
+            if draft_row:
+                loaded = publish_service._load(
+                    target, draft_row.get('id'))
+                if loaded:
+                    draft_item = _table_item_from_loaded(loaded) if \
+                        target == 'decision_table' else \
+                        _definition_item_from_loaded(loaded)
+                    if canonical_json(draft_item) == canonical:
+                        results.append({
+                            'target': target, 'key': key,
+                            'action': 'unchanged', 'status': 'draft',
+                            'draft_id': draft_row.get('id')})
+                        continue
+                draft_id = draft_row.get('id')
+            envelope = publish_service.save_draft(
+                target, dict(raw), user_id=user_id, user_name=user_name)
+            results.append({
+                'target': target,
+                'key': key,
+                'action': 'updated' if (baseline is not None or draft_id)
+                else 'created',
+                'status': 'draft',
+                'draft_id': envelope.get('id') or envelope.get('draft_id'),
+            })
+    return {
+        'bundle_hash': digest,
+        'status': 'ok',
+        'errors': [],
+        'warnings': report['warnings'],
+        'tables': [item for item in results if item['target'] == 'decision_table'],
+        'definitions': [
+            item for item in results if item['target'] == 'decision_definition'],
+    }

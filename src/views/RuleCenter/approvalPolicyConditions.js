@@ -94,10 +94,46 @@ function buildRuleNode(item, index, fieldMetadata) {
  * @param {Array} conditions 落库条件 [{ field_id, op, value }]
  * @param {Array} fieldMetadata 字段元数据（可选，用于 fieldType / picker）
  */
-export function conditionsToTree(conditions, fieldMetadata = []) {
+export function conditionsToTree(conditions, fieldMetadata = [], conditionMode = 'all') {
+  const list = Array.isArray(conditions) ? conditions : []
+  if (conditionMode === 'any_group') {
+    const groups = new Map()
+    let droppedCount = 0
+    list.forEach((item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        droppedCount += 1
+        return
+      }
+      const raw = item.group_no
+      const groupNo = Number.isInteger(Number(raw)) && Number(raw) > 0
+        ? Number(raw)
+        : 1
+      const node = buildRuleNode(item, groupNo * 1000 + groups.size, fieldMetadata)
+      if (!node) {
+        droppedCount += 1
+        return
+      }
+      if (!groups.has(groupNo)) groups.set(groupNo, [])
+      groups.get(groupNo).push(node)
+    })
+    const groupNodes = [...groups.keys()].sort((a, b) => a - b).map(groupNo => ({
+      type: 'group',
+      id: `group-${groupNo}`,
+      connector: 'AND',
+      groupNo,
+      children: groups.get(groupNo),
+    }))
+    return {
+      type: 'group',
+      id: 'root',
+      connector: 'OR',
+      children: groupNodes,
+      droppedCount,
+    }
+  }
   const children = []
   let droppedCount = 0
-  ;(Array.isArray(conditions) ? conditions : []).forEach((item) => {
+  list.forEach((item) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
       droppedCount += 1
       return
@@ -116,8 +152,40 @@ export function conditionsToTree(conditions, fieldMetadata = []) {
  * 构建器树 → 落库条件数组（递归展开所有叶子，op 归一为规范名）
  * 空字段 / 空运算符的未完成行会被跳过。
  */
-export function treeToConditions(tree) {
+export function treeToConditions(tree, conditionMode = 'all') {
   const result = []
+  if (conditionMode === 'any_group') {
+    const pushRule = (node, groupNo) => {
+      const field = String(node.field ?? '').trim()
+      const canonicalOp = normalizeOp(node.operator)
+      if (!field || !canonicalOp) return
+      result.push({
+        field_id: field,
+        operator: canonicalOp,
+        value: node.value ?? '',
+        group_no: groupNo,
+      })
+    }
+    const rootChildren = Array.isArray(tree?.children) ? tree.children : []
+    const isGrouped = rootChildren.some(
+      child => child && child.type !== 'rule' && Array.isArray(child.children)
+    )
+    rootChildren.forEach((child, index) => {
+      if (!child) return
+      const groupNo = isGrouped
+        ? (Number.isInteger(Number(child.groupNo)) && Number(child.groupNo) > 0
+          ? Number(child.groupNo) : index + 1)
+        : 1
+      if (child.type === 'rule') {
+        pushRule(child, groupNo)
+        return
+      }
+      ;(child.children || []).forEach((leaf) => {
+        if (leaf?.type === 'rule') pushRule(leaf, groupNo)
+      })
+    })
+    return result
+  }
   const walk = (node) => {
     if (!node) return
     if (node.type === 'rule') {

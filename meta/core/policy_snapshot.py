@@ -33,7 +33,8 @@ REQUIRED_STEP_KEYS = ('step_no', 'approver_type', 'approver_ref', 'approve_mode'
 
 VALID_APPROVE_MODES = ('any', 'all', 'serial')
 
-LIST_KEYS = ('steps', 'conditions', 'conditions_explain')
+LIST_KEYS = ('steps', 'conditions', 'conditions_explain', 'condition_groups')
+VALID_CONDITION_MODES = ('all', 'any_group')
 
 
 def _is_number(value: Any) -> bool:
@@ -63,6 +64,10 @@ def validate_snapshot(snapshot: Any) -> List[str]:
 
     if 'hit_policy' in snapshot and not _is_non_empty_str(snapshot.get('hit_policy')):
         problems.append('hit_policy 必须是非空字符串')
+
+    if 'condition_mode' in snapshot and \
+            snapshot.get('condition_mode') not in VALID_CONDITION_MODES:
+        problems.append('condition_mode 非法：%r' % snapshot.get('condition_mode'))
 
     if 'amount' in snapshot and snapshot.get('amount') is not None \
             and not _is_number(snapshot.get('amount')):

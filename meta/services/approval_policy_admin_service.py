@@ -16,6 +16,14 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.approval_condition import (
+    APPROVAL_CONDITION_GROUP_INVALID,
+    APPROVAL_CONDITION_LOGIC_INVALID,
+    CONDITION_MODES,
+    DEFAULT_CONDITION_MODE,
+    condition_groups_snapshot,
+    normalize_condition_mode,
+)
 from meta.core.approval_meta_loader import get_approval_meta
 from meta.core.models import registry
 from meta.core.rule_predicate import OPERATOR_ALIASES, normalize_operator
@@ -114,8 +122,20 @@ def _condition_row(raw: Any, index: int) -> Dict[str, Any]:
 
     logic = str(raw.get('logic') or 'and').strip().lower()
     if logic != 'and':
-        # R2：M3 只做单层 AND，OR / NOT 不在本期范围
-        raise ValueError('条件 #%d 仅支持 and（R2 单层 AND）' % (index + 1))
+        # 每行 logic 固定 and；组间 OR 由策略 condition_mode=any_group 表达
+        raise ValueError(
+            '[%s] 条件 #%d 仅支持 and（组间 OR 请使用 condition_mode=any_group）'
+            % (APPROVAL_CONDITION_LOGIC_INVALID, index + 1))
+
+    raw_group = raw.get('group_no', 1)
+    try:
+        group_no = int(1 if _blank(raw_group) else raw_group)
+    except (TypeError, ValueError):
+        raise ValueError('[%s] 条件 #%d group_no 必须是正整数'
+                         % (APPROVAL_CONDITION_GROUP_INVALID, index + 1))
+    if isinstance(raw_group, bool) or group_no < 1:
+        raise ValueError('[%s] 条件 #%d group_no 必须是正整数'
+                         % (APPROVAL_CONDITION_GROUP_INVALID, index + 1))
 
     value_text = raw.get('value_text')
     value_number = raw.get('value_number')
@@ -143,7 +163,7 @@ def _condition_row(raw: Any, index: int) -> Dict[str, Any]:
         value_json = None
 
     return {
-        'group_no': _int(raw.get('group_no'), 1, '条件 group_no'),
+        'group_no': group_no,
         'logic': logic,
         'field_id': field_id,
         'operator': operator,
@@ -203,19 +223,41 @@ def _step_row(raw: Any, index: int) -> Dict[str, Any]:
 # ----------------------------------------------------------------------
 # 读写
 # ----------------------------------------------------------------------
-def _condition_summary(conditions: List[Dict[str, Any]]) -> str:
-    parts = []
-    for row in conditions[:3]:
+def _condition_summary(conditions: List[Dict[str, Any]],
+                       mode: str = DEFAULT_CONDITION_MODE) -> str:
+    def _label(row: Dict[str, Any]) -> str:
         value = row.get('value_number')
         if value is None:
             value = row.get('value_text')
         if value is None:
             value = row.get('value_json')
-        parts.append('%s %s %s' % (row.get('field_id'), row.get('operator'),
-                                   '' if value is None else value))
+        return '%s %s %s' % (row.get('field_id'), row.get('operator'),
+                             '' if value is None else value)
+
+    if str(mode or DEFAULT_CONDITION_MODE) == 'any_group':
+        groups: Dict[int, List[Dict[str, Any]]] = {}
+        for row in conditions:
+            try:
+                group_no = int(row.get('group_no') or 1)
+            except (TypeError, ValueError):
+                group_no = 1
+            groups.setdefault(group_no, []).append(row)
+        return ' OR '.join(
+            '(%s)' % ' AND '.join(_label(row) for row in groups[key])
+            for key in sorted(groups))
+    parts = [_label(row) for row in conditions[:3]]
     if len(conditions) > 3:
         parts.append('…')
     return ' AND '.join(parts)
+
+
+def _has_condition_mode(ds) -> bool:
+    """兼容尚未执行 v608 的旧库/测试替身：缺列时按默认 all 处理。"""
+    try:
+        ds.query('SELECT condition_mode FROM %s LIMIT 1' % POLICY_TABLE, [])
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def list_policies(ds, *, scope_bo: Optional[str] = None,
@@ -239,14 +281,16 @@ def list_policies(ds, *, scope_bo: Optional[str] = None,
         params.extend(t_params)
     clause = (' WHERE ' + ' AND '.join(where)) if where else ''
 
+    has_mode = _has_condition_mode(ds)
+    mode_col = 'condition_mode' if has_mode else "'all' AS condition_mode"
     total, rows = page_query(
         ds,
         'SELECT COUNT(*) AS n FROM %s%s' % (POLICY_TABLE, clause),
         'SELECT id, code, name, scope_bo, trigger_action, priority, status, '
         '       task_type, version, effective_from, effective_to, description, '
-        '       updated_at '
+        '       %s, updated_at '
         'FROM %s%s ORDER BY priority DESC, id DESC LIMIT ? OFFSET ?'
-        % (POLICY_TABLE, clause),
+        % (mode_col, POLICY_TABLE, clause),
         params, limit=int(limit), offset=int(offset))
 
     ids = [row.get('id') for row in rows]
@@ -269,10 +313,12 @@ def list_policies(ds, *, scope_bo: Optional[str] = None,
     items = []
     for row in rows:
         item = dict(row)
+        item['condition_mode'] = item.get('condition_mode') or DEFAULT_CONDITION_MODE
         own = conditions.get(row.get('id'), [])
         item['condition_count'] = len(own)
         item['step_count'] = step_counts.get(row.get('id'), 0)
-        item['condition_summary'] = _condition_summary(own)
+        item['condition_summary'] = _condition_summary(
+            own, item['condition_mode'])
         items.append(item)
     return {'items': items, 'total': total}
 
@@ -283,10 +329,12 @@ def get_policy(ds, policy_id: int) -> Optional[Dict[str, Any]]:
     if not rows:
         return None
     policy = dict(rows[0])
+    policy['condition_mode'] = policy.get('condition_mode') or DEFAULT_CONDITION_MODE
     policy['conditions'] = tenant_scoped_query(
         ds,
         'SELECT * FROM %s WHERE policy_id = ? ORDER BY group_no ASC, id ASC'
         % CONDITION_TABLE, [policy_id])
+    policy['condition_groups'] = condition_groups_snapshot(policy['conditions'])
     policy['steps'] = tenant_scoped_query(
         ds,
         'SELECT * FROM %s WHERE policy_id = ? ORDER BY step_no ASC'
@@ -314,6 +362,8 @@ def _validate_header(payload: Dict[str, Any], base: Optional[Dict[str, Any]]) ->
     status = str(pick('status') or 'active').strip().lower()
     if status not in VALID_STATUSES:
         raise ValueError('status 必须是 %s' % '/'.join(VALID_STATUSES))
+    condition_mode = normalize_condition_mode(
+        pick('condition_mode') or DEFAULT_CONDITION_MODE)
 
     return {
         'code': code,
@@ -323,6 +373,7 @@ def _validate_header(payload: Dict[str, Any], base: Optional[Dict[str, Any]]) ->
         'task_type': _task_type(pick('task_type')),
         'priority': _int(pick('priority'), 100, 'priority'),
         'status': status,
+        'condition_mode': condition_mode,
         'description': pick('description'),
         'effective_from': _dt(pick('effective_from'), 'effective_from'),
         'effective_to': _dt(pick('effective_to'), 'effective_to'),
@@ -371,34 +422,61 @@ def save_policy(ds, payload: Dict[str, Any], *, policy_id: Optional[int] = None,
         raise ValueError('策略编码 %s 已存在' % header['code'])
 
     now = now_str()
+    has_mode = _has_condition_mode(ds)
     ds.begin_transaction()
     try:
         if policy_id is None:
-            cursor = tenant_scoped_execute(
-                ds,
-                'INSERT INTO %s (code, name, scope_bo, trigger_action, task_type, priority, '
-                'status, description, effective_from, effective_to, version, '
-                'created_by, updated_by, created_at, updated_at) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)' % POLICY_TABLE,
-                [header['code'], header['name'], header['scope_bo'],
-                 header['trigger_action'], header['task_type'], header['priority'],
-                 header['status'],
-                 header['description'], header['effective_from'],
-                 header['effective_to'], actor, actor, now, now])
+            if has_mode:
+                cursor = tenant_scoped_execute(
+                    ds,
+                    'INSERT INTO %s (code, name, scope_bo, trigger_action, task_type, priority, '
+                    'status, condition_mode, description, effective_from, effective_to, version, '
+                    'created_by, updated_by, created_at, updated_at) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)' % POLICY_TABLE,
+                    [header['code'], header['name'], header['scope_bo'],
+                     header['trigger_action'], header['task_type'], header['priority'],
+                     header['status'], header['condition_mode'],
+                     header['description'], header['effective_from'],
+                     header['effective_to'], actor, actor, now, now])
+            else:
+                cursor = tenant_scoped_execute(
+                    ds,
+                    'INSERT INTO %s (code, name, scope_bo, trigger_action, task_type, priority, '
+                    'status, description, effective_from, effective_to, version, '
+                    'created_by, updated_by, created_at, updated_at) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)' % POLICY_TABLE,
+                    [header['code'], header['name'], header['scope_bo'],
+                     header['trigger_action'], header['task_type'], header['priority'],
+                     header['status'],
+                     header['description'], header['effective_from'],
+                     header['effective_to'], actor, actor, now, now])
             policy_id = cursor.lastrowid
         else:
             version = int((base or {}).get('version') or 1) + 1
-            tenant_scoped_execute(
-                ds,
-                'UPDATE %s SET code = ?, name = ?, scope_bo = ?, trigger_action = ?, '
-                'task_type = ?, priority = ?, status = ?, description = ?, '
-                'effective_from = ?, effective_to = ?, version = ?, '
-                'updated_by = ?, updated_at = ? WHERE id = ?' % POLICY_TABLE,
-                [header['code'], header['name'], header['scope_bo'],
-                 header['trigger_action'], header['task_type'], header['priority'],
-                 header['status'],
-                 header['description'], header['effective_from'],
-                 header['effective_to'], version, actor, now, policy_id])
+            if has_mode:
+                tenant_scoped_execute(
+                    ds,
+                    'UPDATE %s SET code = ?, name = ?, scope_bo = ?, trigger_action = ?, '
+                    'task_type = ?, priority = ?, status = ?, condition_mode = ?, description = ?, '
+                    'effective_from = ?, effective_to = ?, version = ?, '
+                    'updated_by = ?, updated_at = ? WHERE id = ?' % POLICY_TABLE,
+                    [header['code'], header['name'], header['scope_bo'],
+                     header['trigger_action'], header['task_type'], header['priority'],
+                     header['status'], header['condition_mode'],
+                     header['description'], header['effective_from'],
+                     header['effective_to'], version, actor, now, policy_id])
+            else:
+                tenant_scoped_execute(
+                    ds,
+                    'UPDATE %s SET code = ?, name = ?, scope_bo = ?, trigger_action = ?, '
+                    'task_type = ?, priority = ?, status = ?, description = ?, '
+                    'effective_from = ?, effective_to = ?, version = ?, '
+                    'updated_by = ?, updated_at = ? WHERE id = ?' % POLICY_TABLE,
+                    [header['code'], header['name'], header['scope_bo'],
+                     header['trigger_action'], header['task_type'], header['priority'],
+                     header['status'],
+                     header['description'], header['effective_from'],
+                     header['effective_to'], version, actor, now, policy_id])
 
         # 子表整体替换（保存即全量语义，避免差量合并引入第二套口径）
         tenant_scoped_execute(
@@ -472,6 +550,8 @@ def options() -> Dict[str, Any]:
         'task_types': list(VALID_TASK_TYPES),
         'statuses': list(VALID_STATUSES),
         'approve_modes': list(VALID_APPROVE_MODES),
+        'condition_modes': list(CONDITION_MODES),
+        'default_condition_mode': DEFAULT_CONDITION_MODE,
         #: 路由参数键（spec §9.3），前端按其生成「多级审批」表单
         'routing_keys': ['approval_chain_of', 'start_with', 'levels',
                          'min_job_level', 'top_worker_id', 'include',

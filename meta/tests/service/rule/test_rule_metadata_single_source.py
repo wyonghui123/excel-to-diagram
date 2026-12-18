@@ -109,6 +109,26 @@ def test_decision_table_sub_vocab_owned_by_rule_decisions():
     assert 'tech_debt' not in DECISION_TABLE_OUTPUT_SEVERITIES
 
 
+def test_tbd5_hit_policy_vocab_has_no_priority_or_collect():
+    from meta.core.rule_hit_policy import HIT_POLICIES, ORDER_BY, validate_hit_policy
+
+    assert HIT_POLICIES == ('first', 'all', 'unique')
+    assert ORDER_BY == (
+        'priority DESC', 'effective_from DESC', 'id DESC')
+    assert validate_hit_policy('priority')
+    assert validate_hit_policy('collect')
+    from meta.core.decision_table_compiler import validate_table
+    report = validate_table(
+        {'code': 't', 'object_id': 'contract_obligation',
+         'decision_type': 'validation', 'hit_policy': 'collect'},
+        [{'seq': 1, 'condition': {'field': 'amount', 'op': 'ge',
+                                  'value': 1},
+          'output': {'severity': 'error', 'message': 'x',
+                     'disposition': 'block', 'code': 'X'}}],
+        allowed_fields=['amount'])
+    assert any('hit_policy' in item for item in report['errors'])
+
+
 def test_rule_target_fields_are_derived_from_schema_metadata():
     expected = {
         'decision_table': ('decision_table', 'code'),

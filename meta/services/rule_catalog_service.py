@@ -1418,6 +1418,7 @@ class RuleCatalogService:
             validate_all,
             validate_hit_policy_warnings,
         )
+        from meta.core.rule_hit_policy import OVERLAP_BLOCKING_CODES
         from meta.core.yaml_loader import get_declaration_errors
 
         errors: List[Any] = list(validate_all())
@@ -1450,10 +1451,12 @@ class RuleCatalogService:
             seen.add(signature)
             item = grouped.get((code, object_type))
             if item is None:
+                item_severity = (
+                    'error' if code in OVERLAP_BLOCKING_CODES else severity)
                 item = {
                     'check_key': code,
                     'label': object_type or '-',
-                    'severity': severity,
+                    'severity': item_severity,
                     'finding_count': 0,
                     'sample': message,
                     'message': message,

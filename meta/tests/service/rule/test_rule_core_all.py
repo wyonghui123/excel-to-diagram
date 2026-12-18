@@ -780,7 +780,7 @@ def test_unique_overlap_detected_by_normalized_condition():
 def test_unique_different_rule_type_or_condition_not_overlap():
     errors = validate_hit_policies([_hp_object([
         _hp_rule('R1', 'unique'),
-        _hp_rule('R2', 'unique', condition='amount > 200'),
+        _hp_rule('R2', 'unique', condition='amount <= 100'),
         _hp_rule('R3', 'unique', rule_type='state_transition'),
     ])])
     assert errors == []

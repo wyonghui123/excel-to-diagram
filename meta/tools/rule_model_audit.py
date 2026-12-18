@@ -185,10 +185,12 @@ def audit_explain_decision() -> List[Dict[str, Any]]:
 
 
 def collect_overlaps() -> List[Dict[str, Any]]:
-    """收集 hit_policy=unique 规则的疑似/未知重叠（供 findings 与 artifacts 共用）。"""
+    """收集 hit_policy=unique 规则的 exact/suspect/unknown 重叠（供 findings/artifacts）。"""
     from meta.core.models import registry
     from meta.core.rule_hit_policy import normalize_hit_policy
+    from meta.core.rule_overlap_allowlist import bo_rule_pair_key
     from meta.core.rule_overlap_check import (
+        LEVEL_EXACT,
         LEVEL_SUSPECT,
         LEVEL_UNKNOWN,
         find_overlaps,
@@ -204,11 +206,15 @@ def collect_overlaps() -> List[Dict[str, Any]]:
         if len(unique_rules) < 2:
             continue
         for report in find_overlaps(
-                unique_rules, levels=(LEVEL_SUSPECT, LEVEL_UNKNOWN)):
+                unique_rules,
+                levels=(LEVEL_EXACT, LEVEL_SUSPECT, LEVEL_UNKNOWN)):
             overlaps.append({
                 'rule_key': report['rule_key'],
                 'table_code': '',
                 'pair': [report['rule_key'], report['other_rule_key']],
+                'pair_key': bo_rule_pair_key(
+                    object_id, report['rule_key'],
+                    report['other_rule_key']),
                 'level': report['level'],
                 'reason': report['reason'],
                 'object_type': object_id,
@@ -216,21 +222,136 @@ def collect_overlaps() -> List[Dict[str, Any]]:
     return overlaps
 
 
-def audit_overlap() -> List[Dict[str, Any]]:
-    from meta.core.rule_overlap_check import LEVEL_SUSPECT
+def _audit_decision_table_overlaps() -> List[Dict[str, Any]]:
+    """扫描 DB 中 unique 决策表的重叠 finding（无 DB/无表时安全跳过）。"""
+    import re
+
+    from meta.core.decision_table_compiler import validate_table
+    from meta.core.rule_hit_policy import (
+        RULE_OVERLAP,
+        RULE_OVERLAP_ALLOWLIST_INVALID,
+        RULE_OVERLAP_CONFLICT,
+        RULE_OVERLAP_UNKNOWN,
+        RULE_OVERLAP_WAIVED,
+        RULE_OVERLAP_WAIVER_EXPIRED,
+        normalize_hit_policy,
+    )
 
     findings: List[Dict[str, Any]] = []
-    for item in collect_overlaps():
-        level = 'warning'
-        code = ('RULE_OVERLAP_SUSPECT'
-                if item['level'] == LEVEL_SUSPECT
-                else 'RULE_OVERLAP_UNKNOWN')
+    known_codes = {
+        RULE_OVERLAP, RULE_OVERLAP_CONFLICT, RULE_OVERLAP_UNKNOWN,
+        RULE_OVERLAP_WAIVED, RULE_OVERLAP_WAIVER_EXPIRED,
+        RULE_OVERLAP_ALLOWLIST_INVALID,
+    }
+    try:
+        from meta.core.datasource import get_data_source
+        from meta.core.db_path import get_meta_db_path
+        from meta.services.decision_table_service import DecisionTableService
+
+        ds = get_data_source('sqlite', database=str(get_meta_db_path()))
+        service = DecisionTableService(data_source=ds)
+        rows = list(service.list_tables(status='active')) + list(
+            service.list_tables(status='draft'))
+        seen_codes = set()
+        for row in rows:
+            code = str(row.get('code') or '')
+            status = str(row.get('status') or '')
+            if not code or code in seen_codes:
+                continue
+            detail = service.get_table(code, status=status)
+            if not detail:
+                continue
+            table = detail.get('table') or row
+            if normalize_hit_policy(table.get('hit_policy')) != 'unique':
+                continue
+            seen_codes.add(code)
+            report = validate_table(table, detail.get('entries') or [])
+            for level, messages in (
+                    ('error', report.get('errors') or []),
+                    ('warning', report.get('warnings') or [])):
+                for message in messages:
+                    match = re.search(r'\[(RULE_OVERLAP\w*)\]', message)
+                    if not match or match.group(1) not in known_codes:
+                        continue
+                    findings.append(_finding(
+                        'overlap', level, match.group(1), message,
+                        table_code=code, status=status))
+    except Exception:  # noqa: BLE001
+        return findings
+    return findings
+
+
+def audit_overlap() -> List[Dict[str, Any]]:
+    from meta.core.rule_hit_policy import (
+        RULE_OVERLAP,
+        RULE_OVERLAP_CONFLICT,
+        RULE_OVERLAP_UNKNOWN,
+        RULE_OVERLAP_WAIVED,
+        RULE_OVERLAP_WAIVER_EXPIRED,
+        resolve_overlap_mode,
+    )
+    from meta.core.rule_overlap_allowlist import (
+        OverlapAllowlistError,
+        allowlist_verdict,
+        load_overlap_allowlist,
+    )
+    from meta.core.rule_overlap_check import (
+        LEVEL_EXACT,
+        LEVEL_SUSPECT,
+        LEVEL_UNKNOWN,
+    )
+
+    mode = resolve_overlap_mode(domain='declaration')
+    findings: List[Dict[str, Any]] = []
+    try:
+        allowlist = load_overlap_allowlist()
+    except OverlapAllowlistError as exc:
         findings.append(_finding(
-            'overlap', level, code,
-            '%s 与 %s: %s' % (
-                item['rule_key'], item['pair'][1], item['reason']),
-            object_type=item['object_type'],
-            level_detail=item['level']))
+            'overlap', 'error', 'RULE_OVERLAP_ALLOWLIST_INVALID',
+            'overlap allowlist 非法: %s' % exc))
+        allowlist = {}
+    for item in collect_overlaps():
+        level = item['level']
+        pair_label = '%s 与 %s' % (item['rule_key'], item['pair'][1])
+        if level == LEVEL_EXACT:
+            findings.append(_finding(
+                'overlap', 'error', RULE_OVERLAP,
+                '%s: %s' % (pair_label, item['reason']),
+                object_type=item['object_type'], level_detail=level))
+            continue
+        verdict = allowlist_verdict(
+            item.get('pair_key', ''), level, allowlist)
+        status = verdict.get('status')
+        if status == 'waived':
+            entry = verdict.get('entry') or {}
+            findings.append(_finding(
+                'overlap', 'warning', RULE_OVERLAP_WAIVED,
+                '%s: %s（豁免至 %s，owner=%s）'
+                % (pair_label, item['reason'], entry.get('expires_on'),
+                   entry.get('owner')),
+                object_type=item['object_type'], level_detail=level))
+            continue
+        if status == 'expired':
+            entry = verdict.get('entry') or {}
+            findings.append(_finding(
+                'overlap', 'error', RULE_OVERLAP_WAIVER_EXPIRED,
+                '%s: %s（豁免已过期 %s，owner=%s）'
+                % (pair_label, item['reason'], entry.get('expires_on'),
+                   entry.get('owner')),
+                object_type=item['object_type'], level_detail=level))
+            continue
+        if level == LEVEL_SUSPECT:
+            findings.append(_finding(
+                'overlap', 'error', RULE_OVERLAP_CONFLICT,
+                '%s: %s' % (pair_label, item['reason']),
+                object_type=item['object_type'], level_detail=level))
+        elif level == LEVEL_UNKNOWN:
+            findings.append(_finding(
+                'overlap', 'error' if mode == 'strict' else 'warning',
+                RULE_OVERLAP_UNKNOWN,
+                '%s: %s' % (pair_label, item['reason']),
+                object_type=item['object_type'], level_detail=level))
+    findings.extend(_audit_decision_table_overlaps())
     return findings
 
 

@@ -1,0 +1,214 @@
+# -*- coding: utf-8 -*-
+"""M7b 规则模型 bundle 导出/校验/导入契约测试（临时 SQLite）。"""
+import json
+import sqlite3
+
+import pytest
+
+from meta.core.datasource import get_data_source
+from meta.core.db_path import get_meta_db_path
+from meta.core.rule_model_bundle import (
+    bundle_hash,
+    export_bundle,
+    import_bundle,
+    validate_bundle,
+)
+from meta.migrations import (
+    v605__decision_table_tables as v605,
+    v606__decision_definition_tables as v606,
+    v607__decision_previous_ids as v607,
+)
+from meta.services.rule_config_publish_service import RuleConfigPublishService
+
+pytestmark = pytest.mark.integration
+
+_MAIN_TABLES = ('audit_logs', 'orgs', 'enum_types', 'number_sequences')
+
+
+def _make_service(tmp_path, name='bundle.db'):
+    db_path = tmp_path / name
+    main = sqlite3.connect(str(get_meta_db_path()))
+    conn = sqlite3.connect(str(db_path))
+    try:
+        for table in _MAIN_TABLES:
+            row = main.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+                (table,)).fetchone()
+            assert row, f'主库缺少表 {table}'
+            conn.execute(row[0])
+        for ddl in v605.TABLE_DDL.values():
+            conn.execute(ddl)
+        for sql in v605.INDEX_SQLS:
+            conn.execute(sql)
+        for ddl in v606.TABLE_DDL.values():
+            conn.execute(ddl)
+        for sql in v606.INDEX_SQLS:
+            conn.execute(sql)
+        for table in v607.TABLES:
+            conn.execute('ALTER TABLE %s ADD COLUMN %s %s' % (
+                table, v607.COLUMN_NAME, v607.COLUMN_DDL))
+        conn.commit()
+    finally:
+        conn.close()
+        main.close()
+    ds = get_data_source('sqlite', database=str(db_path))
+    return ds, RuleConfigPublishService(data_source=ds)
+
+
+def _table_payload(threshold=100):
+    return {
+        'code': 'bundle_limit_table',
+        'name': 'Bundle 限额校验',
+        'object_id': 'contract_obligation',
+        'decision_type': 'validation',
+        'hit_policy': 'first',
+        'version': 'v1',
+        'previous_ids': [],
+        'entries': [{
+            'seq': 1,
+            'condition': {'field': 'amount', 'op': '>=', 'value': threshold},
+            'output': {
+                'severity': 'error',
+                'message': '超过限额',
+                'disposition': 'block',
+                'code': 'LIMIT',
+            },
+        }],
+    }
+
+
+def _definition_payload():
+    return {
+        'key': 'bundle.limit_check',
+        'name': 'Bundle 限额命名决策',
+        'source_kind': 'decision_table',
+        'source_table_code': 'bundle_limit_table',
+        'previous_ids': [],
+        'dependencies': [],
+    }
+
+
+def test_bundle_roundtrip_import_writes_draft_only_and_is_idempotent(tmp_path):
+    ds1, svc1 = _make_service(tmp_path, 'src.db')
+    svc1.save_draft('decision_table', _table_payload())
+    svc1.save_draft('decision_definition', _definition_payload())
+
+    bundle = export_bundle(ds1)
+    assert bundle['kind'] == 'rule_model_bundle'
+    assert bundle['bundle_version'] == 1
+    assert [item['code'] for item in bundle['tables']] == [
+        'bundle_limit_table']
+    table = bundle['tables'][0]
+    assert 'id' not in table and 'status' not in table and 'tenant_id' not in table
+    assert 'id' not in table['entries'][0]
+    assert [item['key'] for item in bundle['definitions']] == [
+        'bundle.limit_check']
+    assert 'id' not in bundle['definitions'][0]
+
+    report = validate_bundle(bundle)
+    assert report['errors'] == []
+    assert report['warnings'] == []
+    digest = bundle_hash(bundle)
+    assert digest == bundle_hash(json.loads(json.dumps(bundle, sort_keys=True)))
+
+    ds2, svc2 = _make_service(tmp_path, 'dst.db')
+    result = import_bundle(svc2, bundle, user_name='tester')
+    assert result['status'] == 'ok'
+    assert result['bundle_hash'] == digest
+    assert [item['action'] for item in result['tables']] == ['created']
+    assert [item['action'] for item in result['definitions']] == ['created']
+    assert svc2._active_rows('decision_table', {'code': 'bundle_limit_table'}) == []
+    assert svc2._active_rows('decision_definition', {'key': 'bundle.limit_check'}) == []
+    assert svc2._find_draft('decision_table', {'code': 'bundle_limit_table'})
+    assert svc2._find_draft('decision_definition', {'key': 'bundle.limit_check'})
+
+    # 缺失条目不删除现有配置；再次导入全部 unchanged
+    bundle_again = import_bundle(svc2, bundle, user_name='tester')
+    assert bundle_again['status'] == 'ok'
+    assert all(item['action'] == 'unchanged'
+               for item in bundle_again['tables'] + bundle_again['definitions'])
+    exported2 = export_bundle(ds2)
+    assert bundle_hash(exported2) == digest
+
+
+def test_bundle_active_not_modified_and_changed_import_creates_draft(tmp_path):
+    ds, svc = _make_service(tmp_path)
+    svc.save_draft('decision_table', _table_payload())
+    svc.publish('decision_table', {'code': 'bundle_limit_table'})
+    active_before = svc._active_rows(
+        'decision_table', {'code': 'bundle_limit_table'})[0]
+
+    bundle = export_bundle(ds)
+    changed = json.loads(json.dumps(bundle))
+    changed['tables'][0]['entries'][0]['output']['message'] = '新消息'
+    result = import_bundle(svc, changed, user_name='tester')
+    assert result['status'] == 'ok'
+    table_result = result['tables'][0]
+    assert table_result['action'] == 'updated'
+    active_after = svc._active_rows(
+        'decision_table', {'code': 'bundle_limit_table'})[0]
+    assert active_after['id'] == active_before['id']
+    assert active_after['status'] == 'active'
+    draft = svc._find_draft('decision_table', {'code': 'bundle_limit_table'})
+    assert draft and draft['id'] != active_before['id']
+    loaded = svc._load('decision_table', draft['id'])
+    assert '新消息' in json.dumps(loaded['entries'], ensure_ascii=False)
+
+
+def test_bundle_cli_export_validate_and_import_dry_run(tmp_path):
+    from meta.tools.rule_model_bundle import main
+
+    ds1, svc1 = _make_service(tmp_path, 'cli_src.db')
+    svc1.save_draft('decision_table', _table_payload())
+    out = tmp_path / 'bundle.json'
+    assert main(['export', '--ds', str(tmp_path / 'cli_src.db'),
+                 '--out', str(out)]) == 0
+    assert out.exists()
+    assert main(['validate', '--bundle', str(out)]) == 0
+
+    ds2, svc2 = _make_service(tmp_path, 'cli_dst.db')
+    assert main(['import', '--bundle', str(out),
+                 '--ds', str(tmp_path / 'cli_dst.db')]) == 0
+    assert not svc2._find_draft(
+        'decision_table', {'code': 'bundle_limit_table'})
+    assert main(['import', '--bundle', str(out),
+                 '--ds', str(tmp_path / 'cli_dst.db'),
+                 '--write-draft']) == 0
+    assert svc2._find_draft('decision_table', {'code': 'bundle_limit_table'})
+
+
+def test_bundle_validate_rejects_bad_payload_and_import_zero_write(tmp_path):
+    ds, svc = _make_service(tmp_path)
+    bad = {
+        'bundle_version': 1,
+        'kind': 'rule_model_bundle',
+        'tables': [{
+            'code': 'bad_table',
+            'name': 'Bad',
+            'object_id': 'contract_obligation',
+            'decision_type': 'validation',
+            'hit_policy': 'first',
+            'entries': [{
+                'seq': 1,
+                'condition': {'field': 'amount', 'op': 'bad_op', 'value': 1},
+                'output': {
+                    'severity': 'error', 'message': 'x',
+                    'disposition': 'block', 'code': 'X',
+                },
+            }],
+        }],
+        'definitions': [{
+            'key': 'bundle.bad',
+            'name': 'Bad',
+            'source_kind': 'decision_table',
+            'source_table_code': 'bad_table',
+            'dependencies': [{'seq': 1, 'depends_on_key': 'missing.key'}],
+        }],
+    }
+    report = validate_bundle(bad)
+    assert report['errors']
+    result = import_bundle(svc, bad)
+    assert result['status'] == 'invalid'
+    assert result['errors']
+    assert not svc._active_rows('decision_table', {'code': 'bad_table'})
+    assert not svc._find_draft('decision_table', {'code': 'bad_table'})

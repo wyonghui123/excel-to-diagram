@@ -584,13 +584,14 @@ class RuleConfigPublishService:
 
     def _validate_decision_table(self, data: Dict[str, Any],
                                  errors: List[str]) -> None:
-        """决策表头 + 行：复用 decision_table_compiler（规范 AST/typed output）。"""
-        import os
+        """决策表头 + 行：复用 decision_table_compiler（规范 AST/typed output）。
+
+        [§13.4 / M7a] 默认 standard：unique exact/suspect 阻断，unknown WARNING；
+        严格模式与 allowlist 由编译器统一解析，发布不再自行读取开关。
+        """
         from meta.core.decision_table_compiler import validate_table
 
-        strict = os.environ.get('RULE_DECISION_TABLE_STRICT', '0').strip() == '1'
-        report = validate_table(
-            data, data.get('entries') or [], strict=strict)
+        report = validate_table(data, data.get('entries') or [])
         errors.extend(report.get('errors') or [])
 
     def _validate_decision_definition(self, data: Dict[str, Any],

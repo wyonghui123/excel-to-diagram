@@ -37,11 +37,25 @@ from meta.core.rule_decisions import (
 )
 from meta.core.rule_hit_policy import (
     HIT_POLICIES,
+    RULE_OVERLAP,
+    RULE_OVERLAP_ALLOWLIST_INVALID,
+    RULE_OVERLAP_CONFLICT,
+    RULE_OVERLAP_UNKNOWN,
+    RULE_OVERLAP_WAIVED,
+    RULE_OVERLAP_WAIVER_EXPIRED,
     normalize_hit_policy,
+    resolve_overlap_mode,
     select,
+)
+from meta.core.rule_overlap_allowlist import (
+    OverlapAllowlistError,
+    allowlist_verdict,
+    decision_table_pair_key,
+    load_overlap_allowlist,
 )
 from meta.core.rule_overlap_check import (
     LEVEL_EXACT,
+    LEVEL_SUSPECT,
     LEVEL_UNKNOWN,
     analyze_overlap,
 )
@@ -436,8 +450,20 @@ def _normalize_entry(entry: Any, *, table_code: str,
 
 def validate_table(table: Any, entries: Sequence[Any], *,
                    allowed_fields: Optional[Iterable[str]] = None,
-                   strict: bool = False) -> Dict[str, List[str]]:
-    """校验决策表头与行，返回 ``{'errors': [...], 'warnings': [...]}``。"""
+                   strict: bool = False,
+                   overlap_mode: Optional[str] = None,
+                   allowlist: Optional[Mapping[str, Mapping[str, Any]]] = None,
+                   ) -> Dict[str, List[str]]:
+    """校验决策表头与行，返回 ``{'errors': [...], 'warnings': [...]}``。
+
+    [spec-rule-model §13.4 / M7a] ``unique`` 分级：
+    - exact → ``RULE_OVERLAP`` ERROR；
+    - suspect → 默认 ``RULE_OVERLAP_CONFLICT`` ERROR（有效 allowlist 可豁免）；
+    - unknown → 默认 WARNING，strict 模式升级 ERROR；
+    - allowlist 过期/非法必须显式报错，不静默忽略。
+    """
+    effective_mode = resolve_overlap_mode(
+        strict=strict, domain='decision_table', explicit=overlap_mode)
     errors: List[str] = []
     warnings: List[str] = []
     table_code = str(_get(table, 'code') or '').strip() or '<unknown>'
@@ -500,6 +526,14 @@ def validate_table(table: Any, entries: Sequence[Any], *,
     if hit_policy == 'unique' and decision_type in MVP_DECISION_TYPES:
         active_entries = [item for item in normalized_entries
                           if item.get('is_enabled', True)]
+        if allowlist is None:
+            try:
+                allowlist = load_overlap_allowlist()
+            except OverlapAllowlistError as exc:
+                errors.append(
+                    prefix + '[%s] overlap allowlist 非法: %s'
+                    % (RULE_OVERLAP_ALLOWLIST_INVALID, exc))
+                allowlist = {}
         for index, left in enumerate(active_entries):
             for right in active_entries[index + 1:]:
                 result = analyze_overlap(
@@ -510,17 +544,47 @@ def validate_table(table: Any, entries: Sequence[Any], *,
                      'effective_from': right.get('effective_from'),
                      'effective_to': right.get('effective_to')},
                 )
+                seq_prefix = (
+                    '[table_code=%s entry_seq=%s,%s] '
+                    % (table_code, left['seq'], right['seq']))
                 if result.level == LEVEL_EXACT:
+                    errors.append(
+                        seq_prefix + '[%s] unique 行条件完全重叠: %s'
+                        % (RULE_OVERLAP, result.reason))
+                    continue
+                if result.level not in (LEVEL_SUSPECT, LEVEL_UNKNOWN):
+                    continue
+                pair_key = decision_table_pair_key(
+                    table_code, left['seq'], right['seq'])
+                verdict = allowlist_verdict(pair_key, result.level, allowlist)
+                status = verdict.get('status')
+                if status == 'waived':
+                    entry = verdict.get('entry') or {}
+                    warnings.append(
+                        seq_prefix + '[%s] unique 行%s重叠已豁免至 %s'
+                        '（owner=%s，reason=%s）'
+                        % (RULE_OVERLAP_WAIVED, result.level,
+                           entry.get('expires_on'), entry.get('owner'),
+                           entry.get('reason')))
+                    continue
+                if status == 'expired':
+                    entry = verdict.get('entry') or {}
+                    errors.append(
+                        seq_prefix + '[%s] unique 行%s重叠豁免已过期'
+                        '（expires_on=%s，owner=%s）：%s'
+                        % (RULE_OVERLAP_WAIVER_EXPIRED, result.level,
+                           entry.get('expires_on'), entry.get('owner'),
+                           entry.get('reason')))
+                    continue
+                if result.level == LEVEL_SUSPECT:
+                    errors.append(
+                        seq_prefix + '[%s] unique 行语义重叠(suspect): %s'
+                        % (RULE_OVERLAP_CONFLICT, result.reason))
+                else:
                     message = (
-                        '[table_code=%s entry_seq=%s,%s] unique 行条件完全重叠: %s'
-                        % (table_code, left['seq'], right['seq'], result.reason))
-                    errors.append(message)
-                elif result.level in ('suspect', LEVEL_UNKNOWN):
-                    message = (
-                        '[table_code=%s entry_seq=%s,%s] unique 行疑似重叠(%s): %s'
-                        % (table_code, left['seq'], right['seq'],
-                           result.level, result.reason))
-                    if strict:
+                        seq_prefix + '[%s] unique 行无法判定重叠(unknown): %s'
+                        % (RULE_OVERLAP_UNKNOWN, result.reason))
+                    if effective_mode == 'strict':
                         errors.append(message)
                     else:
                         warnings.append(message)
@@ -543,10 +607,14 @@ def _sort_entries(entries: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 def compile_table(table: Any, entries: Sequence[Any], *,
                   allowed_fields: Optional[Iterable[str]] = None,
-                  strict: bool = False) -> Dict[str, Any]:
+                  strict: bool = False,
+                  overlap_mode: Optional[str] = None,
+                  allowlist: Optional[Mapping[str, Mapping[str, Any]]] = None,
+                  ) -> Dict[str, Any]:
     """校验并编译决策表为只读内存模型；失败抛 ``DecisionTableCompileError``。"""
-    report = validate_table(table, entries, allowed_fields=allowed_fields,
-                            strict=strict)
+    report = validate_table(
+        table, entries, allowed_fields=allowed_fields, strict=strict,
+        overlap_mode=overlap_mode, allowlist=allowlist)
     if report['errors']:
         raise DecisionTableCompileError(
             report['errors'][0], code='DECISION_TABLE_INVALID',

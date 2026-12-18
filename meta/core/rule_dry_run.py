@@ -23,7 +23,12 @@ from meta.core.number_sequence_engine import NumberSequenceEngine, NumberSequenc
 from meta.core.record_validations import validate_record
 from meta.core.reference_restrict_checker import ReferenceRestrictChecker
 from meta.core.rule_hit_policy import DEFAULT_HIT_POLICY, select, sort_key
-from meta.core.rule_predicate import evaluate_conditions
+from meta.core.approval_condition import (
+    DEFAULT_CONDITION_MODE,
+    condition_groups_snapshot,
+    evaluate_approval_conditions,
+    normalize_condition_mode,
+)
 from meta.core.state_action import apply_state
 from meta.core.transition_service import TransitionConflict
 from meta.core.yaml_loader import parse_deletion_policy, parse_meta_object
@@ -383,8 +388,11 @@ def dry_run_approval(object_type: str, record: Mapping[str, Any], *,
         if end and snapshot_time > end:
             continue
         conditions = list(policy.get('conditions') or [])
-        if conditions and not evaluate_conditions(
-                dict(record or {}), conditions,
+        condition_mode = normalize_condition_mode(
+            policy.get('condition_mode') or DEFAULT_CONDITION_MODE,
+            strict=False)
+        if conditions and not evaluate_approval_conditions(
+                dict(record or {}), conditions, condition_mode,
                 context=predicate_context).passed:
             continue
         hits.append(policy)
@@ -397,13 +405,17 @@ def dry_run_approval(object_type: str, record: Mapping[str, Any], *,
     if steps and not matched:
         matched = steps
     conditions = list(policy.get('conditions') or [])
-    explain = evaluate_conditions(
-        dict(record or {}), conditions,
+    condition_mode = normalize_condition_mode(
+        policy.get('condition_mode') or DEFAULT_CONDITION_MODE, strict=False)
+    explain = evaluate_approval_conditions(
+        dict(record or {}), conditions, condition_mode,
         context=predicate_context).explain if conditions else []
     return dict(
         base,
         required=True, reason='matched',
         policy_id=policy.get('id'), policy_code=policy.get('code'),
+        condition_mode=condition_mode,
+        condition_groups=condition_groups_snapshot(conditions),
         steps=matched, conditions_explain=explain,
     )
 

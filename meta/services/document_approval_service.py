@@ -23,13 +23,18 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.approval_condition import (
+    DEFAULT_CONDITION_MODE,
+    condition_groups_snapshot,
+    evaluate_approval_conditions,
+    normalize_condition_mode,
+)
 from meta.core.approval_meta_loader import get_approval_meta
 from meta.core.policy_snapshot import SNAPSHOT_SCHEMA_VERSION, snapshot_problems_for_log
 from meta.core.rule_decisions import ApprovalRequirement
 from meta.core.rule_hit_policy import (
     DEFAULT_HIT_POLICY, order_by_sql, select, sort_key)
 from meta.core.rule_metrics import DEFAULT_METRIC_REGISTRY, MetricSession
-from meta.core.rule_predicate import evaluate_conditions
 from meta.core.decision_runtime import (
     DecisionContext,
     DecisionRuntime,
@@ -127,6 +132,8 @@ class DocumentApprovalResolver:
         steps = self._load_steps(policy_id, amount)
         eval_record = metrics.enrich(
             record, [c.get('field_id') for c in matched_conditions])
+        condition_mode = normalize_condition_mode(
+            policy.get('condition_mode') or DEFAULT_CONDITION_MODE, strict=False)
         snapshot = {
             # G-13-6：快照结构版本（写入期校验见 meta.core.policy_snapshot）
             'schema_version': SNAPSHOT_SCHEMA_VERSION,
@@ -145,9 +152,12 @@ class DocumentApprovalResolver:
             'amount': amount,
             'steps': steps,
             'conditions': matched_conditions,
+            # [M7c] 条件语义与分组信息随快照冻结
+            'condition_mode': condition_mode,
+            'condition_groups': condition_groups_snapshot(matched_conditions),
             # FR-002：命中策略的逐条解释（field / op / expected / actual / passed）
-            'conditions_explain': evaluate_conditions(
-                eval_record, matched_conditions,
+            'conditions_explain': evaluate_approval_conditions(
+                eval_record, matched_conditions, condition_mode,
                 context=decision_eval_context).explain,
             # FR-003：本次求值用到的派生度量（derived_cache=True，非事实源）
             'metrics': metrics.snapshot(),
@@ -303,8 +313,12 @@ class DocumentApprovalResolver:
                 # 条件 field_id 可以直接是注册表中的度量 code（FR-003）
                 eval_record = metrics.enrich(
                     record, [c.get('field_id') for c in conditions])
+            condition_mode = normalize_condition_mode(
+                policy.get('condition_mode') or DEFAULT_CONDITION_MODE,
+                strict=False)
             if not self._conditions_hold(
-                    eval_record, conditions, context=decision_context):
+                    eval_record, conditions, context=decision_context,
+                    condition_mode=condition_mode):
                 continue
             hits.append((policy.get('id'), policy, conditions))
 
@@ -332,9 +346,11 @@ class DocumentApprovalResolver:
 
     def _conditions_hold(self, record: Dict[str, Any],
                          conditions: List[Dict[str, Any]],
-                         context: Optional[Dict[str, Any]] = None) -> bool:
-        # R2：M3 只做单层 AND；求值统一走 rule_predicate（FR-001/FR-002）
-        return evaluate_conditions(record, conditions, context=context).passed
+                         context: Optional[Dict[str, Any]] = None,
+                         condition_mode: str = DEFAULT_CONDITION_MODE) -> bool:
+        # [M7c] all=逐行 AND；any_group=一层 OR-of-AND；统一走 rule_predicate
+        return evaluate_approval_conditions(
+            record, conditions, condition_mode, context=context).passed
 
     # 条件求值已统一到 meta.core.rule_predicate（FR-001/FR-002），此处不再重复实现。
 

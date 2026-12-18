@@ -164,7 +164,7 @@ class _Object:
         self.rules = rules
 
 
-def test_validator_exact_error_unchanged_and_suspect_warning_separate():
+def test_validator_exact_error_and_suspect_default_block():
     exact_obj = _Object([
         _Rule('R1', 'amount > 100'),
         _Rule('R2', ' amount >  100 '),
@@ -175,10 +175,88 @@ def test_validator_exact_error_unchanged_and_suspect_warning_separate():
         _Rule('R1', 'amount > 100'),
         _Rule('R2', 'amount >= 100'),
     ])
+    errors = validate_hit_policies([suspect_obj])
+    assert [e.code for e in errors] == ['RULE_OVERLAP_CONFLICT']
+    assert 'R1' in errors[0].message and 'R2' in errors[0].message
+    assert validate_hit_policy_warnings([suspect_obj]) == []
+
+    unknown_obj = _Object([
+        _Rule('R1', 'amount > 100 OR status = 1'),
+        _Rule('R2', 'amount > 50'),
+    ])
+    assert validate_hit_policies([unknown_obj]) == []
+    assert [w.code for w in validate_hit_policy_warnings([unknown_obj])] == [
+        'RULE_OVERLAP_UNKNOWN']
+    strict_errors = validate_hit_policies(
+        [unknown_obj], overlap_mode='strict')
+    assert [e.code for e in strict_errors] == ['RULE_OVERLAP_UNKNOWN']
+
+
+def test_overlap_allowlist_waive_expire_and_invalid(monkeypatch, tmp_path):
+    import json
+
+    from meta.core.rule_overlap_allowlist import bo_rule_pair_key
+
+    suspect_obj = _Object([
+        _Rule('R1', 'amount > 100'),
+        _Rule('R2', 'amount >= 100'),
+    ])
+    pair_key = bo_rule_pair_key('purchase_order', 'R1', 'R2')
+    allowlist_file = tmp_path / 'allowlist.json'
+
+    def _write(entry):
+        allowlist_file.write_text(
+            json.dumps({'pairs': {pair_key: entry}}), encoding='utf-8')
+
+    monkeypatch.setenv('RULE_OVERLAP_ALLOWLIST_PATH', str(allowlist_file))
+    _write({
+        'reason': '历史双写过渡',
+        'owner': 'rule-team',
+        'expires_on': '2099-01-01',
+    })
     assert validate_hit_policies([suspect_obj]) == []
     warnings = validate_hit_policy_warnings([suspect_obj])
-    assert [w.code for w in warnings] == ['RULE_OVERLAP_SUSPECT']
-    assert 'R1' in warnings[0].message and 'R2' in warnings[0].message
+    assert [w.code for w in warnings] == ['RULE_OVERLAP_WAIVED']
+    assert '2099-01-01' in warnings[0].message
+
+    _write({
+        'reason': '过期豁免',
+        'owner': 'rule-team',
+        'expires_on': '2000-01-01',
+    })
+    expired = validate_hit_policies([suspect_obj])
+    assert [e.code for e in expired] == ['RULE_OVERLAP_WAIVER_EXPIRED']
+    assert validate_hit_policy_warnings([suspect_obj]) == []
+
+    # exact 永不豁免
+    allowlist_file.write_text(json.dumps({'pairs': {
+        pair_key: {'reason': 'x', 'owner': 'o', 'expires_on': '2099-01-01'},
+    }}), encoding='utf-8')
+    exact_obj = _Object([
+        _Rule('R1', 'amount > 100'),
+        _Rule('R2', 'amount > 100'),
+    ])
+    assert [e.code for e in validate_hit_policies([exact_obj])] == ['RULE_OVERLAP']
+
+    allowlist_file.write_text(json.dumps({'pairs': {
+        pair_key: {'reason': '', 'owner': 'o', 'expires_on': '2099-01-01'},
+    }}), encoding='utf-8')
+    invalid = validate_hit_policies([suspect_obj])
+    assert any(e.code == 'RULE_OVERLAP_ALLOWLIST_INVALID' for e in invalid)
+
+
+def test_overlap_mode_env_precedence_and_invalid_fallback(monkeypatch):
+    unknown_obj = _Object([
+        _Rule('R1', 'amount > 100 OR status = 1'),
+        _Rule('R2', 'amount > 50'),
+    ])
+    monkeypatch.setenv('RULE_OVERLAP_MODE', 'strict')
+    assert [e.code for e in validate_hit_policies([unknown_obj])] == [
+        'RULE_OVERLAP_UNKNOWN']
+    monkeypatch.setenv('RULE_OVERLAP_MODE', 'bogus')
+    assert validate_hit_policies([unknown_obj]) == []
+    assert [w.code for w in validate_hit_policy_warnings([unknown_obj])] == [
+        'RULE_OVERLAP_UNKNOWN']
 
 
 def test_validator_warning_skips_disjoint_and_reports_unknown():

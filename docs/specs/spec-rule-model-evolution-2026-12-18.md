@@ -468,10 +468,10 @@
 - [x] M5：命名决策可复用、显式 DAG 环/缺依赖失败、`decisions.<key>.<field>` 解析受控、`rule_chain` 生产调用仍为 0。
 - [x] M6：事实目录与 schema 一致；`rule_model_audit.py` 报告包含重叠/覆盖/测试向量；不自动改规则。
 - [x] 所有迁移通过临时库 `migrate → 重复 migrate → verify → rollback`；文档/索引同步更新。
-- [ ] TBD-1（M7c）：审批策略 `condition_mode=all\|any_group` 落地；默认 `all` 行为不变，`any_group` 一层 DNF（组内 AND、组间 OR）通过配置/运行期/explain/试算/快照/测试。
-- [ ] TBD-3（M7b）：规则模型 bundle 导出/校验/导入（只写 draft）+ CI 命令 + round-trip hash 测试；不提供纯 YAML 运行期。
-- [ ] TBD-4（M7a）：`hit_policy=unique` 的 `exact/suspect` 默认阻断发布、`unknown` WARNING、`strict` 升级、allowlist 过期/留痕与存量迁移报告通过。
-- [ ] TBD-5：命中策略词表仍为 `first/all/unique`，不存在 `priority` 别名；`collect` 未达 §13.5 触发条件前不实现。
+- [x] TBD-1（M7c）：审批策略 `condition_mode=all\|any_group` 落地；默认 `all` 行为不变，`any_group` 一层 DNF（组内 AND、组间 OR）通过配置/运行期/explain/试算/快照/测试。
+- [x] TBD-3（M7b）：规则模型 bundle 导出/校验/导入（只写 draft）+ CI 命令 + round-trip hash 测试；不提供纯 YAML 运行期。
+- [x] TBD-4（M7a）：`hit_policy=unique` 的 `exact/suspect` 默认阻断发布、`unknown` WARNING、`strict` 升级、allowlist 过期/留痕与存量迁移报告通过。
+- [x] TBD-5：命中策略词表仍为 `first/all/unique`，不存在 `priority` 别名；`collect` 未达 §13.5 触发条件前不实现（守卫测试已补）。
 - [x] M8a：算子展示/别名与字段类型 × 算子能力矩阵唯一 owner（§14.1）；后端 catalog 与前端渲染/归一契约测试通过，legacy SQL 矩阵不再作为规则模型能力真源。
 - [x] M8b：决策表输出类型/严重级子词表回归 `rule_decisions` owner，编译器/目录/前端 `decision_meta` 无重复字面量（§14.2）。
 - [x] M8c：`decision_table`/`decision_definition` 发布字段由 schema 元数据派生，`RULE_TARGETS.value_fields`/发布归一/bundle 无手工双写并有契约测试（§14.3）。
@@ -843,7 +843,7 @@
 
 ## 14. 单一事实与元数据模型驱动整改（M8）
 
-> 实施状态：M8a–M8d 已实现并通过契约/回归测试（2026-12-18）；M7a/M7b/M7c 尚未实施。
+> 实施状态：M8a–M8d、M7a/M7b/M7c 及 TBD-5 守卫已实现并通过契约/回归测试（2026-12-18）。
 > 来源：2026-12-18 单一事实/元数据模型驱动审视结论。
 > 目标：在 M7 增量实施前（或并行于 M7a）收敛算子、字段类型矩阵、决策表子词表、发布字段列表的重复定义，把“owner 唯一 + 元数据派生 + 契约守卫”固化为实现约束。
 > 原则：**模型/语义词表归 owner 模块；schema 是字段/列元数据真源；UI 渲染、校验、发布、bundle、审计均消费同一元数据，不手抄第二份。**

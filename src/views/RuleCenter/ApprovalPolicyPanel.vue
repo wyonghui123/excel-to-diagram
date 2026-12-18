@@ -139,6 +139,17 @@
         <el-form-item :label="fieldLabel('description')">
           <el-input v-model="form.description" type="textarea" :rows="2" />
         </el-form-item>
+        <el-form-item :label="fieldLabel('condition_mode')">
+          <el-select
+            v-model="form.conditionLogic"
+            class="full-width"
+            data-test="condition-logic-select"
+            @change="onConditionLogicChange"
+          >
+            <el-option label="全部满足（AND）" value="all" />
+            <el-option label="任一组满足（组内 AND，组间 OR）" value="any_group" />
+          </el-select>
+        </el-form-item>
         <el-form-item :label="fieldLabel('conditions_json')">
           <div class="condition-mode">
             <el-radio-group
@@ -403,6 +414,7 @@ const form = reactive({
   effective_from: '',
   effective_to: '',
   conditionMode: 'builder',
+  conditionLogic: 'all',
   conditionsText: '[]',
   conditionTree: conditionsToTree([]),
   steps: [],
@@ -451,22 +463,32 @@ watch(
   () => form.conditionTree,
   (tree) => {
     if (form.conditionMode !== 'builder' || !tree) return
-    form.conditionsText = JSON.stringify(treeToConditions(tree), null, 2)
+    form.conditionsText = JSON.stringify(
+      treeToConditions(tree, form.conditionLogic), null, 2)
   },
   { deep: true }
 )
 
-function onConditionModeChange(mode) {
-  if (mode !== 'builder') return
+function rebuildConditionTree() {
   try {
     const parsed = JSON.parse(form.conditionsText || '[]')
     if (!Array.isArray(parsed)) throw new Error('conditions must be an array')
-    form.conditionTree = conditionsToTree(parsed, conditionFieldMetadata.value)
+    form.conditionTree = conditionsToTree(
+      parsed, conditionFieldMetadata.value, form.conditionLogic)
   } catch {
     // 解析失败：停留在 JSON 模式，不静默丢数据
     form.conditionMode = 'json'
     message.error(msg('conditions_invalid'))
   }
+}
+
+function onConditionModeChange(mode) {
+  if (mode !== 'builder') return
+  rebuildConditionTree()
+}
+
+function onConditionLogicChange() {
+  if (form.conditionMode === 'builder') rebuildConditionTree()
 }
 
 function statusTone(status) {
@@ -523,6 +545,7 @@ function emptyForm() {
     effective_from: '',
     effective_to: '',
     conditionMode: 'builder',
+    conditionLogic: 'all',
     conditionsText: '[]',
     conditionTree: conditionsToTree([]),
     steps: [],
@@ -539,14 +562,16 @@ function applyForm(policy) {
   form.description = policy.description || ''
   form.effective_from = policy.effective_from || ''
   form.effective_to = policy.effective_to || ''
+  form.conditionLogic = policy.condition_mode || 'all'
   const conditions = Array.isArray(policy.conditions) ? policy.conditions : []
   // 先锁 JSON 模式，避免 tree 监听回写覆盖原始文本
   form.conditionMode = 'json'
-  const tree = conditionsToTree(conditions, conditionFieldMetadata.value)
+  const tree = conditionsToTree(
+    conditions, conditionFieldMetadata.value, form.conditionLogic)
   // 详情行可能带 value_text / value_number / value_json；无丢弃项时归一成落库契约
-  // {field_id, operator, value}，避免 JSON 模式下原样回存造成字段冗余与误读
   form.conditionsText = JSON.stringify(
-    tree.droppedCount > 0 ? conditions : treeToConditions(tree),
+    tree.droppedCount > 0 ? conditions
+      : treeToConditions(tree, form.conditionLogic),
     null,
     2
   )
@@ -611,6 +636,7 @@ function buildPayload() {
     description: form.description,
     effective_from: form.effective_from || null,
     effective_to: form.effective_to || null,
+    condition_mode: form.conditionLogic || 'all',
     conditions,
     steps: form.steps.map((step, index) => ({
       ...step,

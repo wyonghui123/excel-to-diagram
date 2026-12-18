@@ -49,8 +49,25 @@ from meta.core.rule_action_matrix import HOLD, validate_action
 from meta.core.rule_combine_mode import validate_combine_mode
 from meta.core.rule_constraint_evaluator import KEY_SEVERITIES
 from meta.core.rule_decisions import FAILURE_ACTIONS
-from meta.core.rule_hit_policy import normalize_hit_policy, validate_hit_policy
+from meta.core.rule_hit_policy import (
+    normalize_hit_policy,
+    resolve_overlap_mode,
+    RULE_OVERLAP,
+    RULE_OVERLAP_ALLOWLIST_INVALID,
+    RULE_OVERLAP_CONFLICT,
+    RULE_OVERLAP_UNKNOWN,
+    RULE_OVERLAP_WAIVED,
+    RULE_OVERLAP_WAIVER_EXPIRED,
+    validate_hit_policy,
+)
+from meta.core.rule_overlap_allowlist import (
+    OverlapAllowlistError,
+    allowlist_verdict,
+    bo_rule_pair_key,
+    load_overlap_allowlist,
+)
 from meta.core.rule_overlap_check import (
+    LEVEL_EXACT,
     LEVEL_SUSPECT,
     LEVEL_UNKNOWN,
     find_overlaps,
@@ -372,24 +389,48 @@ def _condition_signature(rule: Any) -> tuple:
     )
 
 
-def validate_hit_policies(
-        objects: Optional[Iterable[Any]] = None) -> List[DeclarationError]:
-    """命中策略校验（M5 / FR-006）。
+def _full_bo_rule_key(object_id: str, rule_key: str) -> str:
+    text = str(rule_key or '')
+    prefix = str(object_id or '')
+    if prefix and not text.startswith(prefix + '.'):
+        return bo_yaml_key(prefix, text)
+    return text
 
-    1. 显式声明的 ``hit_policy`` 必须落在封闭词表 ``first / all / unique`` 内；
-       未声明视为默认 ``first``，不报错。
-    2. 非选择型 ``rule_type``（见 :data:`SELECTIVE_RULE_TYPE_VALUES`）
-       **显式声明** ``first`` 报 ``RULE_HIT_POLICY_UNSUPPORTED``：
-       这些类型全量求值，声明值不会被任何代码消费（§11.1 #3）。
-       ``unique`` 不在此列：它本就不进运行期，只在建模期做静态重叠检查。
-    3. ``unique`` 只做建模期静态重叠检查：同一对象、同一 ``rule_type`` 下
-       条件文本相同的多条 ``unique`` 规则即视为「规则重叠」。这是 lint 下界，
-       不做语义重叠识别（§11.1 #4）。
+
+def _load_allowlist_safe(errors: Optional[List[DeclarationError]] = None,
+                         object_id: str = 'rule_overlap') -> Dict[str, Any]:
+    try:
+        return load_overlap_allowlist()
+    except OverlapAllowlistError as exc:
+        if errors is not None:
+            errors.append(DeclarationError(
+                RULE_OVERLAP_ALLOWLIST_INVALID, object_id,
+                'overlap allowlist 非法: %s' % exc))
+        return {}
+
+
+def validate_hit_policies(
+        objects: Optional[Iterable[Any]] = None,
+        *,
+        overlap_mode: Optional[str] = None) -> List[DeclarationError]:
+    """命中策略校验（M5 / FR-006 + TBD-4 / §13.4）。
+
+    1. 显式 ``hit_policy`` 必须属于 ``first / all / unique``；
+    2. 非选择型 ``rule_type`` 显式声明 ``first`` 报 ``RULE_HIT_POLICY_UNSUPPORTED``；
+    3. ``unique`` 静态重叠按 ``rule_overlap_check`` 分级：
+       - ``exact`` → ``RULE_OVERLAP`` ERROR（永不豁免）；
+       - ``suspect`` → 默认 ``RULE_OVERLAP_CONFLICT`` ERROR，仅有效 allowlist 可豁免；
+       - ``unknown`` → 默认仅 WARNING 报告，``strict`` 模式升级
+         ``RULE_OVERLAP_UNKNOWN`` ERROR；
+       - allowlist 过期 → ``RULE_OVERLAP_WAIVER_EXPIRED`` ERROR；非法结构报
+         ``RULE_OVERLAP_ALLOWLIST_INVALID``。
     """
+    mode = resolve_overlap_mode(domain='declaration', explicit=overlap_mode)
     errors: List[DeclarationError] = []
+    allowlist = _load_allowlist_safe(errors)
     for meta_object in _objects(objects):
         object_id = str(getattr(meta_object, 'id', '') or '')
-        seen: Dict[tuple, str] = {}
+        unique_rules: List[Any] = []
         for rule in (getattr(meta_object, 'rules', None) or []):
             declared = getattr(rule, 'hit_policy', '')
             reason = validate_hit_policy(declared)
@@ -399,8 +440,7 @@ def validate_hit_policies(
                     'RULE_HIT_POLICY_INVALID', object_id,
                     '%s：%s' % (rule_key, reason)))
                 continue
-            # 用原始声明值判「显式声明」：normalize 会把空值补成 first，
-            # 直接拿 normalized 值判断会把未声明的规则全部误报。
+            # 用原始声明值判「显式声明」：normalize 会把空值补成 first
             declared_text = str(declared or '').strip().lower()
             rule_type = getattr(rule, 'rule_type', None)
             rule_type_value = str(getattr(rule_type, 'value', rule_type) or '')
@@ -411,28 +451,62 @@ def validate_hit_policies(
                     '%s：rule_type=%s 非选择型，命中策略 %s 无运行期消费'
                     % (rule_key, rule_type_value, declared_text)))
                 continue
-            if normalize_hit_policy(declared) != 'unique':
-                continue
-            signature = _condition_signature(rule)
-            previous = seen.get(signature)
-            if previous is not None:
+            if normalize_hit_policy(declared) == 'unique':
+                unique_rules.append(rule)
+        if len(unique_rules) < 2:
+            continue
+        for report in find_overlaps(
+                unique_rules,
+                levels=(LEVEL_EXACT, LEVEL_SUSPECT, LEVEL_UNKNOWN)):
+            full_a = _full_bo_rule_key(object_id, report['rule_key'])
+            full_b = _full_bo_rule_key(object_id, report['other_rule_key'])
+            pair_key = bo_rule_pair_key(object_id, report['rule_key'],
+                                        report['other_rule_key'])
+            level = report['level']
+            if level == LEVEL_EXACT:
                 errors.append(DeclarationError(
-                    'RULE_OVERLAP', object_id,
+                    RULE_OVERLAP, object_id,
                     '%s 与 %s 条件重叠（hit_policy=unique）'
-                    % (rule_key, previous)))
-            else:
-                seen[signature] = rule_key
+                    % (full_a, full_b)))
+                continue
+            verdict = allowlist_verdict(pair_key, level, allowlist)
+            if verdict.get('status') == 'waived':
+                continue
+            if verdict.get('status') == 'expired':
+                entry = verdict.get('entry') or {}
+                errors.append(DeclarationError(
+                    RULE_OVERLAP_WAIVER_EXPIRED, object_id,
+                    '%s 与 %s 重叠豁免已过期（expires_on=%s，owner=%s）：%s'
+                    % (full_a, full_b, entry.get('expires_on'),
+                       entry.get('owner'), entry.get('reason'))))
+                continue
+            if level == LEVEL_SUSPECT:
+                errors.append(DeclarationError(
+                    RULE_OVERLAP_CONFLICT, object_id,
+                    '%s 与 %s：unique 语义重叠(suspect): %s'
+                    % (full_a, full_b, report['reason'])))
+            elif mode == 'strict':
+                errors.append(DeclarationError(
+                    RULE_OVERLAP_UNKNOWN, object_id,
+                    '%s 与 %s：unique 无法判定重叠(unknown): %s'
+                    % (full_a, full_b, report['reason'])))
     return errors
 
 
 def validate_hit_policy_warnings(
-        objects: Optional[Iterable[Any]] = None) -> List[DeclarationError]:
-    """``hit_policy=unique`` 规则的语义疑似重叠 / 无法判定提示（M2）。
+        objects: Optional[Iterable[Any]] = None,
+        *,
+        overlap_mode: Optional[str] = None) -> List[DeclarationError]:
+    """``hit_policy=unique`` 的不可判定提示与有效豁免留痕。
 
-    返回 WARNING 级报告，不进入 :func:`validate_all`，不阻断加载；
-    ``exact`` 级重叠仍由 :func:`validate_hit_policies` 报 ``RULE_OVERLAP`` ERROR。
+    返回 WARNING 级报告：``unknown`` 级别始终提示（strict 模式另由
+    :func:`validate_hit_policies` 报 ``RULE_OVERLAP_UNKNOWN`` ERROR）；
+    有效 allowlist 的 suspect/unknown 报 ``RULE_OVERLAP_WAIVED``；
+    exact/未豁免 suspect 为阻断错误，不再在这里降级重复输出。
     """
+    mode = resolve_overlap_mode(domain='declaration', explicit=overlap_mode)
     warnings: List[DeclarationError] = []
+    allowlist = _load_allowlist_safe()
     for meta_object in _objects(objects):
         object_id = str(getattr(meta_object, 'id', '') or '')
         unique_rules = [
@@ -443,13 +517,30 @@ def validate_hit_policy_warnings(
             continue
         for report in find_overlaps(
                 unique_rules, levels=(LEVEL_SUSPECT, LEVEL_UNKNOWN)):
-            code = ('RULE_OVERLAP_SUSPECT' if report['level'] == LEVEL_SUSPECT
-                    else 'RULE_OVERLAP_UNKNOWN')
-            warnings.append(DeclarationError(
-                code, object_id,
-                '%s 与 %s：%s'
-                % (report['rule_key'], report['other_rule_key'],
-                   report['reason'])))
+            full_a = _full_bo_rule_key(object_id, report['rule_key'])
+            full_b = _full_bo_rule_key(object_id, report['other_rule_key'])
+            pair_key = bo_rule_pair_key(object_id, report['rule_key'],
+                                        report['other_rule_key'])
+            verdict = allowlist_verdict(pair_key, report['level'], allowlist)
+            status = verdict.get('status')
+            if status == 'waived':
+                entry = verdict.get('entry') or {}
+                warnings.append(DeclarationError(
+                    RULE_OVERLAP_WAIVED, object_id,
+                    '%s 与 %s：%s 重叠已豁免至 %s（owner=%s，reason=%s）'
+                    % (full_a, full_b, report['level'],
+                       entry.get('expires_on'), entry.get('owner'),
+                       entry.get('reason'))))
+                continue
+            if status == 'expired':
+                # 过期项由 validate_hit_policies 报阻断错误，不在此重复
+                continue
+            if report['level'] == LEVEL_UNKNOWN:
+                warnings.append(DeclarationError(
+                    RULE_OVERLAP_UNKNOWN, object_id,
+                    '%s 与 %s：%s%s'
+                    % (full_a, full_b, report['reason'],
+                       '（strict 模式将阻断）' if mode == 'strict' else '')))
     return warnings
 
 
