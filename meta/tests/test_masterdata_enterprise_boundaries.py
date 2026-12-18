@@ -50,6 +50,15 @@ class MasterDataBoundaryTest(unittest.TestCase):
         self.assertIn('code', _field_ids(org))
         self.assertNotIn('org_id', _field_ids(org_unit))
         self.assertIn('org_id', _field_ids(employee))
+        # employee.org_id 语义是法人雇主（指向 org），不是人事组织
+        employee_org = next(
+            field for field in employee.get('fields', []) if field.get('id') == 'org_id')
+        self.assertIn('法人雇主', employee_org.get('description', ''))
+        self.assertEqual(
+            employee_org.get('value_help', {}).get('source', {}).get('target_bo'), 'org')
+        # 人事组织归属由 assignment.org_unit_id 表达
+        assignment = _raw('assignment')
+        self.assertIn('org_unit_id', _field_ids(assignment))
         self.assertEqual(self.registry['org']['owner'], 'masterdata.organization')
         self.assertEqual(self.registry['org_unit']['owner'], 'masterdata.organization')
         # 两者均有独立表，不合并

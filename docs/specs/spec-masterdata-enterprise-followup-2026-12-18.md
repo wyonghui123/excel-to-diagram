@@ -68,7 +68,7 @@
 | ID | 单一事实 | 裁定 | 唯一实现/声明 |
 |---|---|---|---|
 | S1 | 主数据分类与归属 | 治理画像唯一真源为 schema 顶层 `master_data_profile` 块；`semantics.category` + `bo_capabilities.yaml` 是 BO 能力类型真源，两者正交；除纠正明显误标（`inventory_balance`：master_data→fact）外不批量改写历史 category | `meta/core/masterdata_registry.py` + `meta/config/bo_capabilities.yaml` |
-| S2 | 组织 | `org`（安全/运营组织）与 `org_unit`（HCM 人事组织，经 `security_org_id` 映射）并存，不合并、不双写；权限/审批读 `org`，人员归属读 `org_unit`/`employee.org_id` | `org.yaml` / `org_unit.yaml` / `employee.yaml` |
+| S2 | 组织 | `org`（安全/运营组织）与 `org_unit`（HCM 人事组织，经 `security_org_id` 映射）并存，不合并、不双写；权限/审批读 `org`，人事组织归属读 `assignment.org_unit_id`（`org_unit`）；`employee.org_id` 保持法人雇主语义（指向 `org`），不等于人事组织 | `org.yaml` / `org_unit.yaml` / `employee.yaml` / `assignment.yaml` |
 | S3 | 组织职能 | `org_functions` 唯一载体；补齐 schema 登记，不新建第二张组织职能表 | `org_functions.yaml`（新增登记） |
 | S4 | 门店经营与履约 | `store_profiles` 是 POS/零售经营属性真源；`location_fulfillment_profile` 是履约策略真源；均以 `location_id` 关联，不互相复制经营/履约字段 | 两对象 `master_data_profile.owner` 分别为 `masterdata.retail`、`masterdata.warehouse` |
 | S5 | 费率家族 | 四套对象按用途分工、不合并：`rate_table/rate_record/rate_type`（通用定价/运价计算）、`rate_card/rate_card_line`（供应商人员费率卡）、`resource_rate`（资源费率）、`piece_rate_rule`（计件规则）；禁止新建第五套通用费率表 | 各服务只读各自对象 |
@@ -94,7 +94,7 @@
 
 | 边界 | 真实源（owner） | 允许的跨域引用 | 禁止 |
 |---|---|---|---|
-| 组织 | `org` / `org_unit` 均由 masterdata.organization 主控（见 §2.4） | `org_unit.security_org_id → org`；`employee.org_id → org_unit` | 复制 org 字段到 org_unit |
+| 组织 | `org` / `org_unit` 均由 masterdata.organization 主控（见 §2.4） | `org_unit.security_org_id → org`；`assignment.org_unit_id → org_unit`；`employee.org_id → org`（法人雇主） | 复制 org 字段到 org_unit；把 `employee.org_id` 当作人事组织 |
 | 门店档案 | `store_profiles`（masterdata.retail） / `location_fulfillment_profile`（masterdata.warehouse） | 均引用 `location.location_id`；跨读通过服务 | 两表互相同步/复制字段 |
 | 费率 | 见 S5 | 交易行引用 `rate_record/rate_card_line/resource_rate/piece_rate_rule` 的 id | 新建通用 `rate_*` 表或跨表写第二份费率 |
 | 技能 | 见 S6 | MES 派工读 `operation_resource_requirement` + `person_skill`/`skill` | 在 `skill_requirement` 增加 operation scope 或复制 `min_level` |
@@ -686,6 +686,7 @@ python -m meta.tools.gen_capability_matrix --check
 2. **报工设备资源取数校准**：`tasks` 表无 `resource_id` 列，任务调度资源在 `production_tasks.resource_id`；`_report` 在调用 `_accumulate_equipment_life` 时以 `task.resource_id` 优先、缺省回退 `production_tasks.resource_id`（不新增列）。
 3. **检验计划绑定查询租户限定**：`inspection_plan_lines` 与 `inspection_plans` 均有 `tenant_id`，JOIN 查询不能使用非限定 `apply_tenant_scope`；resolver 改为按别名 `l.`/`p.` 使用 `tenant_condition`（DataSource 路径仍走 `tenant_scoped_query`），避免真实 schema 上的 `ambiguous column name: tenant_id`，同时保持精简夹具兼容。
 4. **既有基线**：`schema_lint` 仍为 6 处既有 `carrier_qualification/transport_*` LINT-2 基线；`declaration_gate` 仍为 19 处既有 `expense_*` 基线（未登记消费者 0）；`layering_baseline.json`、`tenant_raw_sql_baseline.json` 未修改。
+5. **org / org_unit / employee 引用口径校准**：§1.1 S2 与 §1.2 原写 `employee.org_id → org_unit` 与既有统一模型不符；依据 `spec-unified-resource-model-2026-11-01` FR-015、`spec-hcm-core-master-data-hire-transfer-exit-2026-12-08` M1/M2 与 `employee.yaml`/`assignment.yaml`，`employee.org_id` 是法人雇主（指向 `org`），人事组织归属是 `assignment.org_unit_id → org_unit`，权限投影映射走 `assignment.org_unit_id → org_unit.security_org_id → org`；本次仅校准文档与边界测试，不改表结构。另记：旧统一资源模型 FR-013 的 `resource_group.org_unit_id` 早于 HCM `org_unit` 表，其目标仍是 `org`（部门/团队级 org），与 HCM `org_unit` 同名不同表，后续若启用 `membership_source=org_unit` 需先明确口径。
 
 ### 8.3 新增/更新测试与验证
 
