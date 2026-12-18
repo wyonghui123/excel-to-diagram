@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **751** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **755** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -514,6 +514,11 @@
 - **共享夹具修复**：`meta/tests/test_db_support.py` 参数比较分支支持日期/时间戳列与 `''` 比较时归一为 `NULL`（`<=/>=/</>/=` 等），避免 PG `InvalidDatetimeFormat`。
 - **结果**：112 个候选中 **18 个文件 PG+SQLite 双绿**纳入白名单（**733 → 751**，路径零缺失/零重复）；SQLite 回归 **345 passed / 0 failed**；其余 94 个文件全部从备份还原（多为 SQLite 文件路径/PRAGMA 自省/复制种子/迁移型夹具，已留待后续定向治理）。
 
+### P2 第三十六批批次记录（2026-12-19，模板复制型夹具定向改造）
+
+- **定向治理**：对 `build_sqlite_template` / `copy_sqlite_file` 模板复制模式的 4 个测试文件（`test_audit_compliance`、`test_allocation_by_rule`、`test_data_permission_service`、`test_permission_service_all`）改为每用例 `new_compat_conn()` 直接建表/种子，并补 autouse `tenant_scope(1)`；移除对 SQLite 模板文件的路径依赖。
+- **结果**：4 个文件 PG+SQLite 双绿纳入白名单（**751 → 755**，路径零缺失/零重复）；PG **154 passed / 0 failed**，SQLite **154 passed / 0 failed**。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -556,3 +561,4 @@
 | 2026-12-18 | P2 第三十三批 | 13 个直接构造 `SQLiteAdapter` 的夹具迁移 `new_compat_conn` + tenant 上下文；compat 层 `insert`/`update` 归一 PG 完整性异常为 `sqlite3.IntegrityError`，`attribute_provider` 缓存令牌改弱引用防 id 复用串缓存；13 文件双绿纳入白名单（674 → 687），PG 165 passed，SQLite 165 passed，见 §11 |
 | 2026-12-18 | P2 第三十四批 | 大批量 codemod 115 个 `SQLiteAdapter()`/`:memory:` 候选；compat 层补 PG 列类型归一（bool/空日期）、INSERT 布尔字面量、日期列空串/NULLIF 改写与 module→function 夹具修复；`attendance_schedule_generator` 双引号字面量改单引号，`quality_fixtures` enum_type_id 改 NULL；46 文件双绿纳入白名单（687 → 733），SQLite 694 passed，69 文件还原，见 §11 |
 | 2026-12-19 | P2 第三十五批 | AST codemod 112 个路径型 `sqlite3.connect`/`SQLiteAdapter` 候选；compat 参数比较支持日期列空串归一 NULL；18 文件双绿纳入白名单（733 → 751），SQLite 345 passed，94 文件还原，见 §11 |
+| 2026-12-19 | P2 第三十六批 | 4 个 `build_sqlite_template`/`copy_sqlite_file` 模板复制型测试改 `new_compat_conn()` 直接建表 + tenant 上下文；4 文件双绿纳入白名单（751 → 755），PG 154 passed，SQLite 154 passed，见 §11 |

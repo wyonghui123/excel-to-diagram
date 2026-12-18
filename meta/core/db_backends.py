@@ -1398,6 +1398,11 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/token/test_token_version_service.py',
         'meta/tests/service/v007/test_v007_40_no_truncate_default.py',
         'meta/tests/service/wildcard/test_wildcard_support_p1.py',
+        # P2 第三十六批 模板复制型夹具改 new_compat_conn 直接建表
+        'meta/tests/service/allocation/test_allocation_by_rule.py',
+        'meta/tests/service/audit/test_audit_compliance.py',
+        'meta/tests/service/data/test_data_permission_service.py',
+        'meta/tests/service/permission/test_permission_service_all.py',
     ),
     BACKEND_SQLITE: (),
 })

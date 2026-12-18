@@ -21,6 +21,13 @@ sys.path.insert(0, _PROJECT_ROOT)
 from meta.services.permission_service import PermissionService
 
 
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 _SCHEMA_SQL = """
         CREATE TABLE users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -99,26 +106,13 @@ class _MockDS:
         self._conn.commit()
 
 
-@pytest.fixture(scope="module")
-def _permission_db_template(tmp_path_factory):
-    """完整 schema（含 token_version 列）建一次，用例复制使用。"""
-    path = tmp_path_factory.mktemp("permission_service_tpl") / "template.db"
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.executescript(_SCHEMA_SQL)
-        conn.commit()
-    finally:
-        conn.close()
-    return path
-
-
 @pytest.fixture
-def ds(tmp_path, _permission_db_template):
-    from meta.tests.shared.db_schema import copy_sqlite_file
+def ds():
+    from meta.tests import test_db_support as _tds
 
-    db_path = tmp_path / "permission_service.db"
-    copy_sqlite_file(_permission_db_template, db_path)
-    conn = sqlite3.connect(str(db_path))
+    conn = _tds.new_compat_conn()
+    conn.executescript(_SCHEMA_SQL)
+    conn.commit()
     try:
         yield _MockDS(conn)
     finally:

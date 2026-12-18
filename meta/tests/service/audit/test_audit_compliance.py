@@ -29,6 +29,13 @@ sys.path.insert(0, _PROJECT_ROOT)
 from meta.tests.shared.db_schema import create_audit_logs
 
 
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 # ============================================================================
 # Fixtures
 # ============================================================================
@@ -150,29 +157,15 @@ class MockDS:
         self._conn.commit()
 
 
-@pytest.fixture(scope="module")
-def _audit_db_template(tmp_path_factory):
-    """audit_logs + 权限表 + 基础种子只建一次，用例复制模板。"""
-    path = tmp_path_factory.mktemp("audit_compliance_tpl") / "template.db"
-    conn = sqlite3.connect(str(path))
-    try:
-        conn.executescript(_SCHEMA_SQL)
-        create_audit_logs(conn)
-        conn.executescript(_SEED_SQL)
-        conn.commit()
-    finally:
-        conn.close()
-    return path
-
-
 @pytest.fixture
-def db_for_audit(tmp_path, _audit_db_template):
-    from meta.tests.shared.db_schema import copy_sqlite_file
+def db_for_audit():
+    from meta.tests import test_db_support as _tds
 
-    db_path = tmp_path / "audit_compliance.db"
-    copy_sqlite_file(_audit_db_template, db_path)
-    # check_same_thread=False 允许跨线程访问 (P9-T1 thread_safety 测试需要)
-    conn = sqlite3.connect(str(db_path), check_same_thread=False)
+    conn = _tds.new_compat_conn()
+    conn.executescript(_SCHEMA_SQL)
+    create_audit_logs(conn)
+    conn.executescript(_SEED_SQL)
+    conn.commit()
     try:
         yield MockDS(conn)
     finally:
