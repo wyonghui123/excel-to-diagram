@@ -8,7 +8,7 @@
 
 - [平台化改造清单（源自费控 BO P0/P1 实践）](tasks-platformization-from-expense-2026-12-18.md) · 427 行 · 2026-12-18
 - [WM 主数据待办细化 Spec（2026-12-18）](spec-wms-masterdata-followup-2026-12-18.md) · 341 行 · 2026-12-18
-- [运输管理（TM）主数据待办实施规格（MD-T1～MD-T10）](spec-tm-masterdata-followup-2026-12-18.md) · 603 行 · 2026-12-18
+- [运输管理（TM）主数据待办实施规格（MD-T1～MD-T10）](spec-tm-masterdata-followup-2026-12-18.md) · 673 行 · 2026-12-18
 - [财务费控与差旅费用管理（Expense Control / T&E）实施规格](spec-finance-expense-control-2026-12-18.md) · 1183 行 · 2026-12-18
 - [头部 TMS 产品主数据研究（2026-12-18 更新）](research-tms-masterdata-leaders-2026-12-18.md) · 135 行 · 2026-12-18
 - [服务域售后（Entitlement / RMA / 返修 / 备件 / 计费）实施规格](spec-service-after-sales-2026-12-17.md) · 513 行 · 2026-12-17

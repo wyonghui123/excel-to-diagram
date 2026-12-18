@@ -17,12 +17,12 @@
 | 核心问题 | `transport_modes` 无种子；计划 `freight_order` 与结算单 `freight_orders` 撞名；承运商存在 `carrier.id`/`party.id`/`carrier_name` 三轨；zone/postal 自由编码；运价缺最低收费/有效期聚合/适配器；预约/交接引用无 relations |
 | 本轮范围 | MD-T1～MD-T10：种子、命名裁定、引用收敛、区域/线路闭环、运价主数据补齐、设备组、资质、关系元数据、读取服务、治理门禁 |
 | 明确不做 | `carrier_lanes`/routing guide 新表；承运商公共网络/招标/份额分配；Distance/Duration Matrix 独立对象；月台预约重构；结算重写；AI 协议抽取；`items`/`resource` 重复造危险品/温控列 |
-| 单一事实 | `transport_modes` → `meta/seeds/tm_masterdata.yaml`；承运商主键 → `carriers.id`（party 只作关联）；区域/线路解析 → 唯一 helper；最低收费 → `RT_MIN_FREIGHT` 记录；有效期聚合 → 唯一 helper；计划表名 → `transport_freight_*` |
+| 单一事实 | `transport_modes` → `meta/seeds/tm_masterdata.yaml`；承运商主键 → `carriers.id`（party 只作关联）；所有主数据解析/日期窗口/最低收费/有效期聚合 → 唯一实现（`TransportMasterdataService`、`meta/core/date_windows.py`、`RT_MIN_FREIGHT`、`get_rate_table_effective_range`）；计划表名 → `transport_freight_*`；详见 §1.1 SSOT 审视 |
 | 既有对象校准 | `carrier_capability.table_name = carrier_capability`（单数）；`transport_handovers` 实际列为 `actual_dock_resource_id` / `actual_vehicle_resource_id` / `actual_trailer_resource_id` / `actual_driver_resource_id`，**无 org_id**；`dangerous_goods` + `items.storage_condition_id` 已存在 |
 | 守卫原则 | 只读；空值放行；目标表缺失 fail-open（旧库/精简夹具）；新增守卫必须在 `meta/core/guard_registry.py` 注册并在 YAML 声明；遵循 P1 决定 **不新增 rate_* 守卫**（`test_removed_transport_rate_guards_absent`） |
 | 迁移原则 | 当前最高 `v613__wms_masterdata_seeds.py`；本规格用 `v614`～`v619`；每个迁移含 `migrate_conn/verify_conn/rollback/migrate_pg`；DDL 探测只用 `meta/migrations/_migration_schema.py` 助手；幂等 + 可回滚 + PG shim |
 | 测试入口 | `python D:/filework/test.py --root D:/filework/after-sales-worktree --file meta/tests/test_tm_masterdata_followup.py`（禁 pytest，L1）；新增测试集中在 `test_tm_masterdata_followup.py`，同步更新 `test_transport_p1.py` |
-| 新增错误码 | 服务层仅 `RATE_RECORD_PERIOD_OVERLAP`(422) 入 `error_codes` + 消息目录；其余沿用 `asset_rule_codes.py` 既有 `TM_*`/`GUARD_VIOLATION` |
+| 新增错误码 | 服务层 `RATE_RECORD_PERIOD_OVERLAP`(422)、`RATE_PARTY_MISMATCH`(422) 入 `error_codes` + 消息目录；其余沿用 `asset_rule_codes.py` 既有 `TM_*`/`GUARD_VIOLATION` |
 
 ---
 
@@ -39,6 +39,24 @@
    - `meta/services/transport_dims.py` 明确只解析 `org_id`，不解析 `carrier_id`/`lane_id`；
    - `dangerous_goods`（`item_id/un_no/hazard_class`）与 `storage_conditions` + `items.storage_condition_id` 已存在（规则模型 §7 表 3 的“无字段”结论已过时）。
 2. **2026 头部产品研究结论**：承运商主数据 = 主键 + 外部标识 + 合规资质 + 绩效/认证；区域/邮编/设备组可聚合；费率与执行路由同源 + 生效期治理。详见研究文档。
+
+---
+
+## 1.1 单一事实规范复核结论（SSOT 审视，2026-12-18）
+
+> 审视范围：本 spec 全部任务与旧 spec/现有代码的重叠面。以下 9 条为**强制约束**，各任务正文均已按此收敛；实施时不得在任务外另起第二套实现。
+
+| # | 审出的重复/冲突 | 收敛后的单一事实 |
+|---|---|---|
+| S1 | 承运商解析散落在 `delivery_change_service` / `freight_order_service` / `handover` / `shipment` 等处，各自写 SQL；MD-T3 旧稿另有 `resolve_carrier_for_party` | 唯一实现 `TransportMasterdataService.resolve_carrier`（`meta/services/transport_masterdata_service.py`）；该模块在 MD-T3 创建基础承运商解析，MD-T4/T6/T7 增量加方法，MD-T9 补齐并统一切换消费者；禁止任何服务再手写承运商匹配 SQL |
+| S2 | 承运商引用守卫原计划 3 个（capability/freight_order/handover）各写一份存在性/名称/party 校验 | 唯一通用守卫 `carrier_ref_consistent`（`guard_registry` 注册一次），各 YAML 通过 `params`（`carrier_field`/`name_field`/`party_field`/`require_on_create`）声明；不允许按对象复制守卫函数 |
+| S3 | 名称快照同步逻辑分散在各写入服务 | 唯一 helper `TransportMasterdataService.resolve_carrier_fields(...)` 返回 `{carrier_id, carrier_name, carrier_party_id}`；所有写入服务调用它，不各自 `if not name` 拼快照 |
+| S4 | 主数据/运价有效期判断各自写字符串比较；`carrier_capability` 闭区间、`rate_record` 半开区间但不显式 | 新增唯一日期窗口工具 `meta/core/date_windows.py`（`is_within`/`windows_overlap`，显式 `end_inclusive`）；**主数据窗口（carrier_capability/carrier_qualification/lane）统一闭区间 `end_inclusive=True`；定价窗口沿用既有引擎半开 `end_inclusive=False`**；两处均调用同一工具并在测试固定边界日 |
+| S5 | 最低收费存在 `RT_MIN_FREIGHT` 与 `rate_type.lower_limit/upper_limit` 两个候选真源 | 最低收费真源 = `RT_MIN_FREIGHT` rate_record（适配器比对并追加调整行，见 MD-T5）；`rate_type.lower_limit/upper_limit` 仅保留引擎既有的费率边界裁剪语义，**不作为第二套最低收费机制**；`RT_MIN_FREIGHT` 类型本身 `lower_limit/upper_limit` 留空 |
+| S6 | 旧 spec 修订散落在 MD-T1/T2/T5/T9/T10 多处 | 唯一登记点 §2.5“旧 spec 校准登记表”，每个旧文档/章节只有一个责任任务；MD-T10 只按表验收，不重复描述改法 |
+| S7 | `delivery_restriction.service_code` 引用校验写在 MD-T5（运价任务）又出现在 MD-T8 | 归属 MD-T8（元数据引用任务）；MD-T5 不再包含该 relation/guard 与测试 |
+| S8 | 设备组温控字段命名与既有 `storage_conditions` 不一致；旧稿称“按 items UoM 模式”但 `items` 无分单位列 | 设备组温控字段与 `storage_conditions` 对齐：`is_temp_controlled`/`temp_min`/`temp_max`（℃ 口径）；容量单位显式建 `weight_uom_id`/`volume_uom_id`/`length_uom_id` → `uom.id`，容量非空时对应 uom 必填（守卫强制），不假设隐式单位 |
+| S9 | lane 端点层级在 YAML/守卫/zone member 多处硬编码枚举 | 代码侧唯一常量 = `guard_registry._ENDPOINT_LEVELS`（7 级）；`transport_zone_member.member_level` 必须等于该集合减去 `zone`；MD-T10 lint 断言两处 YAML 枚举与常量集合一致 |
 
 ---
 
@@ -72,6 +90,47 @@
 - 新测试文件 `meta/tests/test_masterdata_wms_followup.py` 同级新增 `meta/tests/test_tm_masterdata_followup.py`；用 `sqlite3.connect(':memory:')` + `meta.tests.shared.schema_subset.create_tables(conn, tables)` 建最小真实表，或 `_StubSource`（参考 `test_transport_p1.py`）；SQLiteAdapter / guard context 参考 `test_masterdata_wms_followup.py`。
 - 可按任务切分为 `pytest.mark.unit`；需要 DB 跑迁移的用例用临时文件 db（`tmp_path` / `tempfile`）并以 `migrate_conn(conn)` 直接测。
 - 所有测试必须经统一入口运行（L1），不得直接 `pytest`。
+
+### 2.5 旧 spec 校准登记表（单一维护点）
+
+> 实施/验收时只按本表修改旧 spec 头部或对应段落的“修订注记”，不重写历史结论；MD-T10 只验证本表完成情况，不再另列一套。修改需在旧文档头部注明“2026-12-18 TM 主数据 followup 校准（MD-Tx）”。
+
+| 旧文档 | 校准位置 | 修改内容 | 唯一责任任务 |
+|---|---|---|---|
+| `spec-transport-foundation-p1-2026-11-24.md` | §2.11 | `transport_modes` 初始值落点由 `meta/seeds/pricing.yaml` 改为 `meta/seeds/tm_masterdata.yaml`；`pricing.yaml` 继续只管理 `rate_type`/`factor_catalog`/`key_schema`/`lookup_sequence` | MD-T1 |
+| 同上 | §2.5/§2.6 | `zone/postal3/postal5` 自由编码标记为“P1 暂缓，由 MD-T4 补齐” | MD-T4 |
+| 同上 | G1/G2/G4 | G1 由 MD-T5 有效期聚合 helper 落地；G2 校准为 `RT_MIN_FREIGHT` 记录 + 适配器比对（不扩 `calc_procedure_step` 算子）；G4 由 `TransportPricingService` 落地 | MD-T5 |
+| 同上 | §2.13 命名引用 | 计划产物引用改用 `transport_freight_*` 命名 | MD-T2 |
+| `spec-transport-freight-order-impl-2026-11-24.md` | 头部 + 全文对象名 | 按 MD-T2 改名对照表替换计划对象/表名，结算单名保留 | MD-T2 |
+| `spec-tm-rule-model-2026-11-28.md` | §7 表 3 第 5 行 | “item/resource 无危险品/温控字段”更正为既有 `dangerous_goods` + `items.storage_condition_id → storage_conditions`，不重复建列 | MD-T7 |
+| 同上 | §7-3 第 3 行 | `carrier_qualification` 由 MD-T7 落地，字段以本 spec MD-T7 为准 | MD-T7 |
+| 同上 | §11 / Q4 | 记录 `carrier_id/lane_id` 不进入 `control_parameter_value` 规则维度；本期不建 `carrier_lanes` | MD-T9 |
+| 同上 | G8 最低收费 | 最低收费真源为 `RT_MIN_FREIGHT` 记录；`rate_type.lower_limit/upper_limit` 不作第二套最低收费 | MD-T5 |
+| `spec-oms-supply-chain-unified-architecture-2026-12-06` | carrier_capability 相关段 | 增补 `carrier_id` 业务键、`carrier_name` 仅快照、读路径按 `carrier_id` + legacy 名称回退 | MD-T3 |
+
+### 2.6 日期窗口工具契约（`meta/core/date_windows.py`，唯一实现）
+
+```python
+def normalize_date(value) -> Optional[str]          # 统一 YYYY-MM-DD；空/''/None -> None
+def is_within(day, valid_from, valid_to, *, end_inclusive: bool = True) -> bool
+def windows_overlap(a_from, a_to, b_from, b_to, *, end_inclusive: bool = True) -> bool
+```
+
+- 语义（ISO 日期字符串比较）：
+  - `is_within`: `(valid_from is None or valid_from <= day)` 且 `(valid_to is None or (day <= valid_to if end_inclusive else day < valid_to))`；
+  - `windows_overlap`: `end_inclusive=True` 用 `a_from <= b_to and b_from <= a_to`；`False`（半开 `[from, to)`）用 `a_from < b_to and b_from < a_to`；`None` 视为 `-∞/+∞`；两个开放区间恒重叠。
+- 调用约定：`carrier_capability` 生效窗口、`carrier_qualification` 有效期、`transport_lanes.valid_from/valid_to` 命中与重复判定使用 `end_inclusive=True`；`rate_record` 有效期命中/重叠判定使用 `end_inclusive=False`（与既有 `pricing_service` 查询 `valid_to > ?` 一致）。禁止在业务代码再写裸字符串日期比较。
+- 边界测试固定：闭区间 `day==valid_to` 命中；半开 `day==valid_to` 不命中；相邻 `[.., d)` 与 `[d, ..)` 不重叠；`[.., d]` 与 `[d, ..]` 重叠；`None` 开放边界。
+
+### 2.7 主数据读取服务所有权（唯一实现位置）
+
+- `meta/services/transport_masterdata_service.py` 在 **MD-T3 首次创建**，按任务渐进扩展，禁止其他模块建同名/同职责 helper：
+  - MD-T3：`resolve_carrier`、`resolve_carrier_fields`、`validate_rate_carrier_party_consistency`；
+  - MD-T4：`resolve_lane`；
+  - MD-T6：`get_equipment_group`；
+  - MD-T7：`get_carrier_eligibility`；
+  - MD-T9：`get_active_mode`、`resolve_service`、`assert_carrier_supports_mode` 及全部消费者切换（delivery_change/freight_order/handover/shipment/delivery/transfer_shipment/pricing）。
+- 任务间依赖从此调整：切片 B 顺序 MD-T3 → MD-T4 → MD-T5；切片 C 的 MD-T8/MD-T9 不再“首次创建”解析逻辑，只消费上述方法。
 
 ---
 
@@ -115,7 +174,8 @@ records:
 - `verify_conn`：先 `validate_seed_against_schemas()` 非空即失败；再逐条查 `(tenant_id, code)` 并比对 `name/mode_group/status/sort_order/description`（忽略 `created_at/updated_at`）；返回 bool。
 - `rollback(conn)`：仅删已写入 `created_by=MARKER` 且字段仍等于清单值且**未被引用**的行（若 `transport_modes` 无 `created_by` 列则跳过并打印，不按 code 盲删用户自定义行；引用表：`carrier_transport_modes.transport_mode_id`、`transport_services.transport_mode_id`、`transport_lanes.transport_mode_id`；表不存在视为无引用）；被引用跳过并打印。
 - `migrate_pg`：委托 `meta.migrations._pg_migration_shim.run_pg_migration_conn`。
-- 旧 spec 校准：在 `spec-transport-foundation-p1` 头部加修订注记（§2.11 的 seed 落点由 `pricing.yaml` 改为 `meta/seeds/tm_masterdata.yaml`；`pricing.yaml` 继续只管理 rate_type/factor/key_schema/lookup_sequence）。
+- 单一事实：`meta/seeds/tm_masterdata.yaml` 是运行期唯一清单；上方 spec 清单仅作评审快照，漂移由 `validate_seed_against_schemas()` 与 MD-T10 lint 拦截。
+- 旧 spec 校准：按 §2.5 登记表 MD-T1 行执行（只在该旧文档加修订注记，本 spec 不重复描述）。
 
 **测试用例**
 1. `test_tm_seed_manifest_matches_schema`: 8 条、code 集合、mode_group/status 均命中 YAML 枚举；`validate_seed_against_schemas()==[]`。
@@ -142,8 +202,7 @@ records:
 | `freight_order_lines`（计划） / BO `freight_order_line` | `transport_freight_order_lines` / BO `transport_freight_order_line` |
 
 **落点**
-- 修订 `docs/specs/spec-transport-freight-order-impl-2026-11-24.md`：头部追加“2026-12-18 命名校准（MD-T2）”，正文对象/表名按上表替换；保留历史说明但不再作为实施依据。
-- 修订 `spec-tm-rule-model`、`spec-wms-transport-execution-c1-c6` 中 `freight_order_stop_id` → `transport_freight_order_stop_id` 的引用注记。
+- 按 §2.5 登记表 MD-T2 行修订旧计划 spec（头部“2026-12-18 命名校准（MD-T2）” + 正文对象/表名替换；同时把 `freight_order_stop_id` 引用注记为 `transport_freight_order_stop_id`）。
 - `meta/schemas/freight_order.yaml`、`freight_order_line.yaml`、`freight_order_service.py`、`freight_order_actions.py` **不动**。
 
 **验收**
@@ -160,6 +219,32 @@ records:
 
 **目标**：所有承运商运营引用可追溯到 `carriers.id`；`carrier_name` 只做快照/兼容读；新增写入拒绝仅有名称。
 
+**3-0 通用承运商引用守卫与写入 helper（唯一实现，SSOT S2/S3）**
+- 守卫 `carrier_ref_consistent`（`meta/core/guard_registry.py` 注册一次；actions 由各 YAML 声明 `[crud_create, crud_update]`）：
+  - params：`carrier_field`（必填）、`name_field`（可选）、`party_field`（可选）、`require_on_create`（bool 默认 false）、`require_active_on_create`（bool 默认 false）；
+  - 行为：
+    1. 取 `carrier_id = ctx.effective_data.get(carrier_field)`；
+    2. `carriers` 表缺失（`_load_one` 返回 None）→ pass（fail-open）；
+    3. `carrier_id` 为空：若 `require_on_create` 且 `ctx.action == 'crud_create'` → fail field `carrier_field`；否则放行（允许外部临时承运商/历史数据保持 null）；
+    4. `carrier_id` 非空：查 `SELECT id, name, party_id, status FROM carriers WHERE id = ?`；不存在 → fail `carrier_field`；
+    5. `name_field` 配置且 effective 值非空且 != `row['name']` → fail `name_field`；
+    6. `party_field` 配置且 effective 值非空且 != `row['party_id']` → fail `party_field`；
+    7. `require_active_on_create` 且 `ctx.action == 'crud_create'` 且 `row['status'] != 'active'` → fail `carrier_field`。
+  - YAML 使用矩阵：
+
+    | 对象 | carrier_field | name_field | party_field | require_on_create | require_active_on_create |
+    |---|---|---|---|---|---|
+    | `carrier_capability` | `carrier_id` | `carrier_name` | — | true | true |
+    | `freight_orders` | `carrier_id` | `carrier_name` | `carrier_party_id` | false | false |
+    | `transport_handovers` | `actual_carrier_id` | — | `actual_carrier_party_id` | false | false |
+    | `shipments` / `deliveries` / `transfer_shipments` | `carrier_id` | `carrier_name` | —（若对象有 carrier_partner/party 字段可加） | false | false |
+
+- 写入唯一 helper：`TransportMasterdataService.resolve_carrier_fields(*, carrier_id=None, party_id=None, carrier_name=None, require_active=False) -> dict`：
+  - 解析优先级：`carrier_id`（必须存在）→ `party_id`（通过 `resolve_carrier(party_id=...)`）→ `carrier_name`（唯一 active 匹配）；
+  - 命中返回 `{'carrier_id': c['id'], 'carrier_name': c['name'], 'carrier_party_id': c.get('party_id')}`，名称快照由本 helper 统一权威填充；
+  - 均未命中返回 `{'carrier_id': None, 'carrier_name': normalized_input_name, 'carrier_party_id': None}`；`require_active=True` 且有输入却未命中时抛 `ValueError`（由调用方决定是否转业务错误）；
+  - 所有写入服务（`freight_order_service`、`transport_execution_service.record_handover`、`shipment_service`、delivery 写入、`transfer_shipment_service`）只调用此 helper，禁止各自拼名称快照或写 carrier 匹配 SQL。
+
 **3-1 `carrier_capability`（OMS v471，表名 `carrier_capability`）**
 - YAML 改动：
   - `semantics.business_key: [carrier_id, service_level, capability, effective_from]`；
@@ -167,15 +252,9 @@ records:
   - `carrier_name`：改为 `nullable: true`，description 改为“承运商名称快照（仅展示/兼容旧查询，禁止用于匹配业务键）”；
   - 索引：替换 `uq_carrier_capability` → `uq_carrier_capability_carrier` fields `[carrier_id, service_level, capability, effective_from]` unique true；新增非唯一 `idx_carrier_capability_name` fields `[carrier_name, service_level]`；
   - relations：新增 `carrier_capability_to_carrier`（`target: carrier`, `source_field: carrier_id`, `target_field: id`, `cardinality: N:1`）；
-  - guards：新增 `carrier_capability_carrier_ref` actions `[crud_create, crud_update]`。
-- 守卫行为 `carrier_capability_carrier_ref`：
-  - 取 `carrier_id = ctx.effective_data.get('carrier_id')`；
-  - 若为空：create 直接 fail（field `carrier_id`，“必须选择承运商主数据”）；update 仅当旧数据也为空且只改非承运商字段时放行？**统一**：任何 create/update 的 effective 数据 `carrier_id` 为空都 fail（存量旧行如需改其他字段先回填，迁移已提供回填与报告）；但旧库无 `carriers` 表时 fail-open；
-  - 查询 `SELECT id, name, status FROM carriers WHERE id = ?`（`_load_one`；返回 `None` 表缺失→pass；空→fail field carrier_id）；
-  - `carrier_name` 非空且 != `row['name']` → fail field `carrier_name`；
-  - create 且 `row['status'] != 'active'` → fail field carrier_id。
+  - guards：声明通用 `carrier_ref_consistent`（见 3-0，params `{carrier_field: carrier_id, name_field: carrier_name, require_on_create: true, require_active_on_create: true}`，actions `[crud_create, crud_update]`）；create 缺 carrier_id 拒绝，update 的 legacy null 行仅改非 carrier 字段放行。
 - `delivery_change_service._require_carrier_capability` 修改：
-  - 用 MD-T9 `resolve_carrier(carrier_name=...)` 解析唯一承运商（仅 active 唯一命中才算命中；否则 `cid=None`）；
+  - 用 `TransportMasterdataService.resolve_carrier(carrier_name=...)` 解析唯一 active 承运商（否则 `cid=None`；MD-T3 内已提供该方法，不依赖 MD-T9 完成）；
   - `cid` 存在：先查 `carrier_id=cid` 的 active 行；若无，再查 `carrier_id IS NULL AND carrier_name=?` 的 legacy 行（通过 `self.ds.find`/tenant guardian 或两条查询合并，保持异常兜底 `[]`）；
   - `cid` 不存在：保持原 `carrier_name` 查询（fail-closed 语义不变：缺配置即不可拦截）；
   - 生效窗口闭区间逻辑不变。
@@ -190,11 +269,10 @@ records:
   - 字段 `carrier_id`（integer nullable，semantics association carrier，ui select relation carrier，fieldGroup 承运商）；
   - relations 追加 `freight_order_to_carrier`（`carrier_id → carrier.id`）、`freight_order_to_carrier_party`（`carrier_party_id → party.id`）；
   - 索引 `idx_freight_order_carrier` fields `[carrier_id]`；
-  - guards 追加 `freight_order_carrier_ref` actions `[crud_create, crud_update]`：`carrier_id` 非空时校验 carrier 存在；若 `carrier_party_id` 也非空，校验 `carrier.party_id == carrier_party_id`；`carrier_name` 非空且不与 `carrier.name` 一致 fail（空则放行快照可由服务填）；表缺失 fail-open。
+  - guards 追加通用 `carrier_ref_consistent`（params `{carrier_field: carrier_id, name_field: carrier_name, party_field: carrier_party_id, require_on_create: false}`，actions `[crud_create, crud_update]`），替代原计划的对象专属守卫。
 - 服务 `meta/services/freight_order_service.py`（构造入口 `create`/`create_from_delivery`，并在 header 更新路径统一处理）：
-  - 从 `delivery_id` 或 payload 取 `carrier_party_id`；用 `SELECT id, name FROM carriers WHERE party_id = ?`（唯一）解析 `carrier_id`；
-  - 若 `carrier_id` 未给且有唯一解析：填入；`carrier_name` 为空或与承运商名不同时同步为 `carriers.name`（写入前以 service 为准，避免守卫拒绝）；
-  - `create_from_delivery` 从 delivery 的 `carrier_name` 唯一匹配 active carrier 回填（找不到则保持 null，不阻断结算）。
+  - 调用 `TransportMasterdataService.resolve_carrier_fields(carrier_id=payload.get('carrier_id'), party_id=carrier_party_id)`；将返回的 `carrier_id/carrier_name` 写入 payload（不改写原 `carrier_party_id`，`party_id` 为空时保留 payload 原 party）；不再手写 `SELECT ... FROM carriers`；
+  - `create_from_delivery`：取 delivery 的 `carrier_name` 调 `resolve_carrier_fields(carrier_name=...)`；唯一 active 命中填 `carrier_id` 与规范名称；未命中保留原 `carrier_name`、`carrier_id=NULL`（不阻断结算）。
 - 迁移 v615 的 freight 部分：
   - `freight_orders` 加 `carrier_id` 列（缺失才加）；
   - 按 `carriers.party_id = freight_orders.carrier_party_id`（唯一）回填；无 party 或非承运商 party 保持 null；
@@ -204,37 +282,40 @@ records:
 - YAML：
   - 字段新增 `actual_carrier_id`（integer nullable，db_column `actual_carrier_id`，semantics association carrier，ui select relation carrier）；
   - relations 新增 `transport_handover_to_carrier`（`actual_carrier_id → carrier.id`）与 MD-T8 的其它 relations；
-  - guards 新增 `transport_handover_carrier_ref`：`actual_carrier_id` 非空校验 exists；若 `actual_carrier_party_id` 非空校验 `carrier.party_id` 一致（允许 carrier 缺失时以下游 party 为准？**不允许**：carrier 记录存在才校验，不存在 fail field `actual_carrier_id`；表缺失 fail-open）。
+  - guards 声明通用 `carrier_ref_consistent`（params `{carrier_field: actual_carrier_id, party_field: actual_carrier_party_id, require_on_create: false}`）。
 - 服务 `transport_execution_service.record_handover`：
-  - 入参 `actual_carrier_party_id` 若对应唯一 carrier（`carriers.party_id=?`），自动填 `actual_carrier_id`；
-  - 无 carrier 记录的外部临时承运商保持 `actual_carrier_id=NULL`；`actual_carrier_party_id` 仍写 party（若传）。
+  - 调用 `resolve_carrier_fields(carrier_id=params.get('actual_carrier_id'), party_id=params.get('actual_carrier_party_id'))`；唯一命中写 `actual_carrier_id`（写入前校验）；无 carrier 记录的外部临时承运商 `actual_carrier_id=NULL`、`actual_carrier_party_id` 保留；不写 SQL 匹配。
 - 迁移 v615：加列；按 party→carrier 唯一回填 `actual_carrier_id`；verify 存在性。
 
 **3-4 单据侧 `shipments` / `deliveries` / `transfer_shipments`**
-- YAML：三张表各加 `carrier_id`（integer nullable，association carrier）+ relation `*_to_carrier`（`carrier_id → carrier.id`, N:1）+ 索引 `idx_*_carrier`；保留 `carrier_name` 原字段（快照）。
-- 写入服务：
-  - `shipment_service.create_shipment` / 更新入口：接受 `carrier_id` 或 `carrier_name`；若给 carrier_id 校验/同步 name 快照；若只给 name，调用 `resolve_carrier(carrier_name=...)` 唯一命中则填 carrier_id，否则允许保留文本（外部临时承运商）但不参与主数据匹配；
-  - `delivery` 写入（OMS/交付创建路径）：同上，`carrier_name` 保留 OMS 通道文本，若唯一命中则填 `carrier_id`；
+- YAML：三张表各加 `carrier_id`（integer nullable，association carrier）+ relation `*_to_carrier`（`carrier_id → carrier.id`, N:1）+ 索引 `idx_*_carrier`；保留 `carrier_name` 原字段（快照）；guards 声明通用 `carrier_ref_consistent`（params `{carrier_field: carrier_id, name_field: carrier_name, require_on_create: false}`）。
+- 写入服务（统一调 `resolve_carrier_fields`，不写各自同步逻辑）：
+  - `shipment_service.create_shipment` / 更新入口：`fields = resolve_carrier_fields(carrier_id=..., carrier_name=...)`；命中用权威快照写 `carrier_name`，未命中保留传入文本、`carrier_id=NULL`（外部临时承运商）；
+  - `delivery` 写入（OMS/交付创建路径）：同上；`carrier_name` 保留 OMS 通道文本，唯一命中填 `carrier_id`；
   - `transfer_shipment_service.create` / post 前：同上；
-  - 不在本任务强制非空 `carrier_id`（外部承运商/旧数据兼容；新写仅名称不匹配时只存快照并记录）。
+  - 不在本任务强制非空 `carrier_id`（外部承运商/旧数据兼容；仅名称不匹配时只存快照并在日志计数）。
 - 迁移 v615：三表加列；按 `carrier_name = carriers.name` 且 **唯一 active** 回填 `carrier_id`；不匹配保持 null；verify 仅验证 non-null 引用存在。
 
-**3-5 运价一致性 helper**
-- 在 `meta/services/transport_masterdata_service.py`（或 MD-T5 模块，避免重复；建议放 `transport_pricing_service.py` 或 masterdata service，并在另一处 import；规格指定放 `transport_masterdata_service.py`）提供：
-  - `resolve_carrier_for_party(ds, party_id) -> Optional[dict]`（`carriers.party_id=?` 唯一 active）
-  - `validate_rate_carrier_party_consistency(ds, rate_table_party_id, carrier_id) -> None/raise`：若 `rate_table_party_id` 非空且能按 `carriers.party_id` 唯一解析到 carrier，则 `carrier_id` 必须等于该 carrier.id；若 `rate_table_party_id` 为空（内部通用协议）则放行；无法解析（party 不是承运商）时不阻断（返回 None）。
-  - 语义：`rate_tables.party_id` 存的是 party.id（承运商对应 party），`slot_keys.carrier_id` 是 `carriers.id`，校验的是 `carrier.party_id == party_id` 且 `carrier.id == carrier_id`。
+**3-5 基础服务与运价一致性 helper（`meta/services/transport_masterdata_service.py` 首次创建，SSOT S1/S3）**
+- 本任务创建服务骨架并实现：
+  - `resolve_carrier(*, carrier_id=None, party_id=None, carrier_name=None, require_active=True) -> Optional[Dict]`：优先级 carrier_id → party_id（`carriers.party_id=?` 唯一）→ carrier_name（`carriers.name=?` 唯一且 active；多/无命中返回 None）；返回 `id/code/name/party_id/status/time_zone/network_ref`；表缺失/未命中返回 None（不抛错）；SQL 用 `tenant_scoped_query` 或参数化只读查询；
+  - `resolve_carrier_fields(...)`（见 3-0）；
+  - `validate_rate_carrier_party_consistency(rate_table_party_id, carrier_id) -> None`：若 `rate_table_party_id` 非空且能唯一解析为承运商（`party_id` 命中某 carrier），则 `carrier_id` 必须等于该 carrier.id，否则抛 `ValueError`（由 MD-T5 转业务错误）；`rate_table_party_id` 为空（内部通用协议）或 party 非承运商时放行；
+  - 语义：`rate_tables.party_id` 是 party.id（承运商对应 party），`slot_keys.carrier_id` 是 `carriers.id`；校验 `carrier.party_id == rate_table_party_id` 且 `carrier.id == carrier_id`。
+- 服务文件后续扩展者：MD-T4 加 `resolve_lane`、MD-T6 加 `get_equipment_group`、MD-T7 加 `get_carrier_eligibility`、MD-T9 加 `get_active_mode`/`resolve_service`/`assert_carrier_supports_mode` 与消费者切换；**不允许**另建 `resolve_carrier_for_party` 或第二个承运商解析模块。
 
 **迁移 v615 总契约**
 - 文件 `meta/migrations/v615__tm_carrier_ref_convergence.py`；依次处理上述 6 张表（每表缺表跳过）；回填使用参数化 SQL；输出每表回填/未匹配统计；`verify_conn` 汇总所有 non-null 引用合法性 + 索引存在；`rollback(conn)` 只删除本迁移创建的索引，**保留新增列与回填数据**（这些表为 C 类业务表无 `created_by`，无法区分回填值与用户后续写入，盲删会丢数据）；迁移注释、`verify` 与测试均固化该策略。
 
 **测试用例**
-1. `test_carrier_capability_schema_and_guard`: 新字段/索引/relation/guard 声明；无 carrier_id create 拒绝；active carrier 通过；名称不一致拒绝；不存在 carrier 拒绝；表缺失 fail-open。
-2. `test_delivery_change_reads_by_carrier_id_with_legacy_fallback`: stub ds 验证先 carrier_id、后 legacy name 查询；生效窗口边界。
-3. `test_v615_backfill_carrier_refs`: 最小库建 carriers + carrier_capability（旧结构）+ freight_orders + transport_handovers + shipments/deliveries/transfer_shipments；预置唯一/重复名称与 party；跑 `migrate_conn` 两次幂等；断言回填规则、`verify_conn=True`、重复名不误回填。
-4. `test_freight_order_carrier_ref_guard`: carrier/party 不一致拒绝、名称不一致拒绝、合法通过。
-5. `test_validate_rate_carrier_party_consistency`: 匹配/不一致/内部通用/非承运商 party 四种分支。
-6. `test_handover_and_doc_carrier_id_fields`: schema/relations 声明及生成 DDL FK（新库）断言。
+1. `test_carrier_capability_schema_and_guard`: 新字段/索引/relation/`carrier_ref_consistent` 声明；无 carrier_id create 拒绝；active carrier 通过；名称不一致拒绝；不存在 carrier 拒绝；update legacy null 行改非承运商字段放行；表缺失 fail-open。
+2. `test_carrier_ref_consistent_generic`: 参数化守卫在 4 类对象矩阵下行为一致（name/party 校验、require_on_create、require_active_on_create、fail-open）。
+3. `test_resolve_carrier_fields_helper`: carrier_id/party_id/name 三种输入优先级；唯一命中快照同步；多命中/无命中返回 null + 保留名称；`require_active=True` 未命中抛错。
+4. `test_delivery_change_reads_by_carrier_id_with_legacy_fallback`: stub ds 验证先 carrier_id、后 legacy name 查询；生效窗口边界（`date_windows.is_within(..., end_inclusive=True)`）。
+5. `test_v615_backfill_carrier_refs`: 最小库建 carriers + carrier_capability（旧结构）+ freight_orders + transport_handovers + shipments/deliveries/transfer_shipments；预置唯一/重复名称与 party；跑 `migrate_conn` 两次幂等；断言回填规则、`verify_conn=True`、重复名不误回填。
+6. `test_freight_order_carrier_ref_guard`: carrier/party 不一致拒绝、名称不一致拒绝、合法通过（经 `carrier_ref_consistent`）。
+7. `test_validate_rate_carrier_party_consistency`: 匹配/不一致/内部通用/非承运商 party 四种分支。
+8. `test_handover_and_doc_carrier_id_fields`: schema/relations/guard 声明及生成 DDL FK（新库）断言。
 
 **验收**：无 `carrier_name` 作为唯一业务键（除旧 unique 索引删除）；`shipment/delivery/transfer` 新写可带 `carrier_id`；`freight_orders` 结算回归通过。
 
@@ -242,7 +323,7 @@ records:
 
 ### MD-T4 区域/线路端点主数据闭环（P1）
 
-**目标**：补 `transport_zone` 与成员、升级 lane 端点校验与有效期、提供唯一线路解析 helper；不新增 `carrier_lanes`（Q4 决议）。
+**目标**：补 `transport_zone` 与成员、升级 lane 端点校验与有效期、在 `TransportMasterdataService` 增加唯一线路解析方法；不新增 `carrier_lanes`（Q4 决议）。
 
 **4-1 新对象 `transport_zone`（表 `transport_zones`）**
 | 字段 | 类型/约束 | 说明 |
@@ -261,7 +342,7 @@ records:
 |---|---|---|
 | `id` | integer PK | 技术主键 |
 | `zone_id` | integer, required | relation → `transport_zone.id`，FK cascade delete；索引 `idx_transport_zone_member_zone` |
-| `member_level` | string(20), required, enum `postal3/postal5/city/state/country/location` | 与 lane 端点层级同值域，不允许 `zone` 嵌套 |
+| `member_level` | string(20), required, enum `postal3/postal5/city/state/country/location` | 必须等于 `guard_registry._ENDPOINT_LEVELS - {'zone'}`（SSOT S9），不允许 `zone` 嵌套 |
 | `member_code` | string(80), required | 层级对应编码（postal 3/5 位；city/state/country 为 region code；location 为 location code） |
 | `note` | string(200), nullable | 说明 |
 
@@ -278,22 +359,22 @@ records:
 
 **4-3 `transport_lanes` 扩展**
 - YAML：新增字段 `valid_from`（date nullable，柱名 `valid_from`）、`valid_to`（date nullable）；`semantics.business_key` 追加 `[valid_from, valid_to]` 或不改（实施时若 metadata 校验要求 business_key 唯一性字段存在即可保持原值；建议追加避免语义漂移）；索引 `idx_lane_validity (transport_mode_id, valid_from, valid_to)`；
-- 新守卫 `transport_lane_period_valid` actions `[crud_create, crud_update]`：两端都填且 `valid_from > valid_to` → fail field `valid_to`；
-- 升级 `transport_lane_no_duplicate`：同 `(from_level, from_code, to_level, to_code, transport_mode_id)` 且 `service_id` 相等（null 视为相等）且 **有效期区间重叠**（`[valid_from, valid_to]` 闭区间；null 视为 -∞/+∞）才拒绝；不重叠允许；更新排除自身；
-- 升级 `transport_lane_endpoint_code_exists`（`_check_endpoint_code`）：
+- 新守卫 `transport_lane_period_valid` actions `[crud_create, crud_update]`：用 `date_windows.is_within`/日期比较，两端都填且 `valid_from > valid_to` → fail field `valid_to`；
+- 升级 `transport_lane_no_duplicate`：同 `(from_level, from_code, to_level, to_code, transport_mode_id)` 且 `service_id` 相等（null 视为相等）且有效期重叠（**闭区间**，调用 `date_windows.windows_overlap(..., end_inclusive=True)`；null 视为 -∞/+∞）才拒绝；不重叠允许；更新排除自身；
+- 升级 `transport_lane_endpoint_code_exists`（`_check_endpoint_code`，层级集合以 `guard_registry._ENDPOINT_LEVELS` 为唯一常量）：
   - `postal3` 格式 `^\d{3}$`，`postal5` 格式 `^\d{5}$`，格式错误 fail 对应 `from_code/to_code`；
   - `zone`: 查 `transport_zones` 中 `code=? AND status='active'`；表缺失 fail-open；不存在 fail；
   - `city/state/country` 维持 `regions` 校验；`location` 维持 `locations` 启用校验；
-- 端点解析 helper `resolve_transport_lane`（在 `meta/services/transport_masterdata_service.py`，见 MD-T9）：
+- 线路解析方法 **`TransportMasterdataService.resolve_lane`**（同一服务文件，MD-T3 已创建；不另建同名模块函数）：
   - 输入 `from_location_id`, `to_location_id`；读取每个 location 的候选 `(level, code)`：
     - `location`: locations.code
     - `postal5`: address.postal_code 若长度=5；`postal3`: address.postal_code 前 3 位（长度≥3）
     - `city`: address.city_id → regions.code (level=city)；`state`: address.province_id → regions.code（level=province）；`country`: address.country_id → regions.code（level=country）；若 `locations.address_id` 为空则跳过这些候选；
     - `zone`: 通过 `transport_zone_members` active zone 成员匹配上述任一候选（含 location），得到该 zone 的 code；
   - 优先级权重固定常量：`location=1, postal5=2, postal3=3, city=4, state=5, zone=6, country=7`；
-  - 对所有 from 候选 × to 候选查 active lane（有效期内，on_date 默认当前日；`service_id` 可选过滤；端点匹配 level+code+mode；`valid_from IS NULL OR <= date`、`valid_to IS NULL OR >= date`）；选择 `(rank(from)+rank(to), rank(from), rank(to), lane.id)` 最小者（稳定 tie-break；等价实现需测试固定向量）；
+  - 对所有 from 候选 × to 候选查 active lane（有效期内用 `date_windows.is_within(on_date, valid_from, valid_to, end_inclusive=True)`；on_date 默认当前日；`service_id` 可选过滤；端点匹配 level+code+mode）；选择 `(rank(from)+rank(to), rank(from), rank(to), lane.id)` 最小者（稳定 tie-break；等价实现需测试固定向量）；
   - 无候选返回 `None`；SQL 走 tenant 护栏 wrapper 或参数化只读查询（表缺失/无数据返回 None，不抛错）。
-- 不建 `carrier_lanes` 的决议写入旧 `spec-tm-rule-model` Q4 注记。
+- 不建 `carrier_lanes` 的决议按 §2.5 登记表写入旧 spec（MD-T9 行合并维护，MD-T4 不单独改该旧文档）。
 
 **迁移 v616**
 - 文件 `meta/migrations/v616__transport_zones_and_lane_period.py`；建 `transport_zones`、`transport_zone_members`（表不存在才建，DDL 与 generated_schema 一致，仅 SQLite 用 `sqlite_ddl_with_autoincrement`）；`transport_lanes` 加 `valid_from/valid_to`；建索引；verify 检查两张表存在 + 列存在 + 索引存在；rollback 仅删本迁移新增两张表与 lane 两列（SQLite 需重建表含 drop column 兼容方案：若列已有数据则打印跳过并保留，测试按策略断言）；PG 入口委托。
@@ -303,7 +384,8 @@ records:
 2. `test_zone_member_guards`: postal 格式、region/location 存在、跨 active zone 重叠、inactive zone 不参与重叠、更新自身不误报、表缺失 fail-open。
 3. `test_lane_endpoint_guard_upgraded`: zone 不存在拒绝、inactive zone 拒绝、postal 格式错误拒绝；保留原 location/region 用例（更新 `test_transport_p1.py` 的 `_StubSource` 支持 zones 查询）。
 4. `test_lane_period_and_duplicate`: `valid_from>valid_to` 拒绝；同端点+mode+service 重叠拒绝（含 null 开放区间）；不重叠允许；不同 service 允许。
-5. `test_resolve_transport_lane_priority`: 7 级固定向量（location 击败 postal5、postal5 击败 zone、过期线路不命中、tie-break 固定、无匹配 None）。
+5. `test_resolve_lane_priority`: `TransportMasterdataService.resolve_lane` 7 级固定向量（location 击败 postal5、postal5 击败 zone、过期线路不命中、边界日闭区间命中、tie-break 固定、无匹配 None）。
+6. `test_date_window_boundaries`: `date_windows` 的闭区间/半开/开放边界矩阵。
 
 **验收**：`test_transport_p1.py` 全绿（含 zone/postal 新断言）；`generated_schema.sql` 出现 `transport_zones`/`transport_zone_members` 及 FK/索引。
 
@@ -315,11 +397,11 @@ records:
 
 **5-1 种子扩展（`meta/seeds/pricing.yaml`）**
 - 新增 `rate_type`：
-  - `RT_MIN_FREIGHT`：`rate_class: freight`、`calc_type: fixed`、`rate_source: rate_record`、`lookup_sequence: {bo: lookup_sequence, code: LK_TRANSPORT}`、`mandatory: false`、`statistical: false`、`sign: "+"`、`description: 最低收费存档记录`；
+  - `RT_MIN_FREIGHT`：`rate_class: freight`、`calc_type: fixed`、`rate_source: rate_record`、`lookup_sequence: {bo: lookup_sequence, code: LK_TRANSPORT}`、`mandatory: false`、`statistical: false`、`sign: "+"`、`lower_limit: null`、`upper_limit: null`、`description: 最低收费存档记录`；
 - 新增 `calc_procedure`（`procedure_type: pricing`、`result_semantic: price`）：
   - `PRICE_TRANSPORT`：步骤 seq 10..50 分别为 `element_type: formula` + `rate_type: {bo: rate_type, code: RT_FREIGHT|RT_FUEL|RT_WAITING|RT_LIFTING|RT_ACCESSORIAL}` + `params: {expr: lookup_amount}`；seq 90 `element_type: round` + `params: {mode: round, digits: 2}`；
   - `PRICE_MIN_FREIGHT`：seq 10 `formula` + `rate_type: RT_MIN_FREIGHT` + `params: {expr: lookup_amount}`；seq 20 `round` digits 2。
-- 说明：不扩展 `calc_procedure_step.element_type` 枚举（不加 floor 算子）；最低收费由 `TransportPricingService` 通过独立 `RT_MIN_FREIGHT` 记录与 min-only 过程取数后比较，等价 floor；记录此校准到 P1 G2。
+- 说明（SSOT S5）：不扩展 `calc_procedure_step.element_type` 枚举（不加 floor 算子）；**最低收费唯一真源 = `RT_MIN_FREIGHT` rate_record**，由 `TransportPricingService` 通过 min-only 过程取数后与基础合计比较，等价 floor；`rate_type.lower_limit/upper_limit` 保持既有“费率值上下限裁剪”语义，**不再承担最低收费**（`RT_MIN_FREIGHT` 自身 limits 留空，避免双夹）；旧 spec 校准按 §2.5 MD-T5 行执行。
 - 新增迁移 `v617__tm_pricing_masterdata_seeds.py`：只播种 `RT_MIN_FREIGHT` 与上述两个 `calc_procedure`/步骤（若 `pricing.yaml` 播种主流程已覆盖，则 verify 只校验存在）；幂等按 `code`，verify 比对；rollback 只删未被 `rate_records`/`pricing_determinations` 引用的本迁移行；结构与 v613/v614 一致；PG 入口。
 
 **5-2 有效期聚合与重叠校验（遵守 D10：不新增 guard_registry 守卫）**
@@ -327,10 +409,10 @@ records:
   - `get_rate_table_effective_range(ds, rate_table_id) -> Tuple[Optional[str], Optional[str]]`：`SELECT MIN(valid_from), MAX(valid_to) FROM rate_records WHERE rate_table_id=?`（tenant 护栏；空表返回 `(None, None)`；null 视为开放端保持 null）；
   - `assert_rate_record_period_valid(ds, payload, exclude_id=None) -> None`：
     - 必填 `rate_table_id`, `rate_type_id`, `keys`；`valid_from <= valid_to`（两者都有时）；
-    - 查询同表同 `rate_type_id` 且 `status='active'` 的现有记录（排除 `exclude_id`）；把 `keys` 规范化（`json.dumps(json.loads(keys), sort_keys=True, separators=(',',':'))`，兼容 dict/str）；同 `key_schema_id` + 同规范化 keys + 有效期区间重叠（闭开 `[from, to)`？P1 §2.9 与 pricing 引擎使用“含下不含上”`[valid_from, valid_to)`，**统一按 `[from, to)`**：`from < existing_to` 且 `existing_from < to`，null=±∞）→ 抛 `TransportPricingError('RATE_RECORD_PERIOD_OVERLAP', ...)`；
+    - 查询同表同 `rate_type_id` 且 `status='active'` 的现有记录（排除 `exclude_id`）；把 `keys` 规范化（`json.dumps(json.loads(keys), sort_keys=True, separators=(',',':'))`，兼容 dict/str）；同 `key_schema_id` + 同规范化 keys + 有效期重叠（**半开 `[valid_from, valid_to)`**，统一调 `date_windows.windows_overlap(..., end_inclusive=False)`，null=±∞，SSOT S4）→ 抛 `TransportPricingError('RATE_RECORD_PERIOD_OVERLAP', ...)`；
   - `save_rate_record(payload, record_id=None)`：先调 `assert_rate_record_period_valid`，再创建/更新（走既有 CRUD/service，不绕开表结构）；运输费率维护接口只走本方法；
-  - 风险登记：通用 `rate_record` 元数据 CRUD 仍可绕过本校验（遵守 P1 D10 暂不改平台守卫）；在 `spec-tm-rule-model`/本 spec 风险表记录，并由 MD-T10 lint 检查运输相关文档/代码不得新增 `rate_record_no_overlap` 守卫。
-- 错误码登记：`RATE_RECORD_PERIOD_OVERLAP` 加入 `meta/core/error_codes.py` + 消息目录（`message_catalog --check` 通过）。
+  - 风险登记：通用 `rate_record` 元数据 CRUD 仍可绕过本校验（遵守 P1 D10 暂不改平台守卫）；仅在文档风险表记录，MD-T10 lint 检查不得新增 `rate_record_no_overlap` 守卫。
+- 错误码登记：`RATE_RECORD_PERIOD_OVERLAP`、`RATE_PARTY_MISMATCH`（均 422）加入 `meta/core/error_codes.py` + 消息目录（`message_catalog --check` 通过）。
 
 **5-3 `TransportPricingService`（`meta/services/transport_pricing_service.py`）**
 - 类：`TransportPricingError(ValueError)`，属性 `code`、`field_name`（参考 `FreightOrderError` 风格）；
@@ -341,25 +423,21 @@ records:
   - `resolve_rate_table(self, carrier, currency, on_date) -> Dict`：候选 `rate_tables` 条件 `status='approved'`、`currency=?`、`COALESCE(type,'agreement')='agreement'`；优先 `party_id = carrier.party_id`，次选 `party_id IS NULL`；按 `id ASC` 顺序逐个尝试取价；无表或全部无命中抛 `TransportPricingError('TM_RATE_MISSING', ...)`；
   - `_slots(carrier_id, lane_id) -> list[dict]`：查 `lookup_sequences` 中 `code='LK_TRANSPORT'` 的 `steps`（用 `tenant_scoped_query`/既有 normalize；或复用 `PricingService._slot_keys_for`），按 slot 的 `key_schema.key_fields` = `['carrier_id','lane_id']` 组 `[{'carrier_id': ..., 'lane_id': ...}]`；任一键缺失抛 `TM_RATE_MISSING`（或字段错误）；
   - 取价流程：
-    1. 用 MD-T9 `resolve_carrier` 解析 carrier（接受 carrier_id/carrier_party_id；若均无抛 `TM_RATE_MISSING`）；用 MD-T4/MD-T9 校验 lane active + 日期有效 + mode 一致；`services` 可选校验；
-    2. 解析 `service_date` 日期与 currency；调用 `validate_rate_carrier_party_consistency(ds, table.party_id, carrier.id)`；
+    1. 用 `TransportMasterdataService.resolve_carrier` 解析 carrier（接受 carrier_id/carrier_party_id；若均无抛 `TM_RATE_MISSING`）；用 `TransportMasterdataService.resolve_lane` 校验 lane active + 日期有效 + mode 一致；`services` 可选校验；
+    2. 解析 `service_date` 日期与 currency；调用 `TransportMasterdataService.validate_rate_carrier_party_consistency(table.party_id, carrier['id'])`（MD-T3 提供）；校验失败捕获 `ValueError` 并转 `TransportPricingError('RATE_PARTY_MISMATCH', field_name='party_id')`；
     3. `PricingService(self.ds).price_line(process_code='PRICE_TRANSPORT', rate_table_id=table['id'], slot_keys=slots, base=base, sequence_code='LK_TRANSPORT', valid_on=service_date, persist=False)`；捕获 `PricingError`/`ResolutionError`/`CalculationError` → 转 `TransportPricingError('TM_RATE_MISSING'|'TM_RATE_SEQUENCE_INVALID')`；
     4. 必须确认 **`RT_FREIGHT` 步骤实际命中**（看 `price_line` 返回的 `step_results`/`traces`；如引擎主查表 `hit_ids` 在混合 `rate_class` 下不能等价表达，则适配器在调用前用 `PricingService.load_candidates(rate_table_id, rate_type_id=RT_FREIGHT.id, valid_on=service_date)` + lookup 或独立 `PRICE_FREIGHT_ONLY` 判定存在性）；未命中则试下一张表，最终 `TM_RATE_MISSING`；附加费未命中按 0 处理；
     5. min charge：调用 `price_line(process_code='PRICE_MIN_FREIGHT', rate_table_id=table['id'], slot_keys=slots, base=base, sequence_code='LK_TRANSPORT', valid_on=service_date, persist=False)`；仅当 `RT_MIN_FREIGHT` 实际命中（`hit_ids` 非空）且 `net_amount > base_total` 时追加调整行 `{rate_type: 'RT_MIN_FREIGHT', amount: round(min - base_total, 2), kind: 'min_charge_adjustment'}`；
     6. 返回 `{carrier_id, lane_id, rate_table_id, currency, service_date, slot_keys, lines: [{rate_type, amount, ...}], base_amount, min_charge_applied, total, result}`（`result` 保留 `price_line` 原始输出供 trace，金额保留 2 位）；
   - `explain(self, document_type, document_id, document_line_id=None)`：直接委托 `PricingService.explain`（可选，不新增明细表）。
-- `delivery_restriction.service_code` 校验：
-  - YAML 增 relation `delivery_restriction_to_service`：`type: reference`, `target: transport_service`, `source_field: service_code`, `target_field: code`, `cardinality: N:1`；
-  - `guards` 增 `relation_target_exists`，`params: {relation_id: delivery_restriction_to_service}`，actions `[crud_create, crud_update]`；
-  - 注意 `relation_target_exists` 已支持 `target_field=code`（SQL `SELECT 1 FROM transport_services WHERE code = ? LIMIT 1`；空值放行；表缺失 fail-open）。
+- 注：`delivery_restriction.service_code` 的 relation/guard 归属 MD-T8（SSOT S7），本任务不重复实现。
 
 **测试用例**
-1. `test_pricing_seed_transport_min_and_procedures`: `RT_MIN_FREIGHT` 及 `PRICE_TRANSPORT`/`PRICE_MIN_FREIGHT` 记录存在、步骤顺序/表达式正确；旧 `test_seed_declares_transport_rate_types` 5 类型仍通过。
+1. `test_pricing_seed_transport_min_and_procedures`: `RT_MIN_FREIGHT`（`lower_limit/upper_limit` 为空）及 `PRICE_TRANSPORT`/`PRICE_MIN_FREIGHT` 记录存在、步骤顺序/表达式正确；旧 `test_seed_declares_transport_rate_types` 5 类型仍通过。
 2. `test_v617_idempotent_verify_rollback`: 临时库播种与回滚引用保护。
-3. `test_rate_record_period_overlap_validation`: `[2026-01-01,2026-07-01)` vs `[2026-06-01,2026-12-31)` 拒绝（`RATE_RECORD_PERIOD_OVERLAP`）；相邻 `[..,2026-07-01)` / `[2026-07-01,..)` 允许；不同 keys/type/table 允许；null 边界开放区间正确；`keys` 为 dict/字符串两种输入等价。
-4. `test_transport_pricing_service_quote`: 用 in-memory 真实表（含 rate_tables/rate_records/rate_types/calc_procedure/steps/lookup）或 stub PricingService 注入；验证：正常 base+fuel 合计；min 调整追加；base≥min 不追加；缺 rate 表/无命中 `TM_RATE_MISSING`；party/carrier 不一致拒绝。
-5. `test_delivery_restriction_service_code_guard`: 存在 service_code 通过、不存在拒绝、空放行、表缺失 fail-open。
-6. `test_no_rate_guard_added`: `test_transport_p1.py` 既有 `test_removed_transport_rate_guards_absent` 不回归；新增测试断言 `RATE_RECORD_PERIOD_OVERLAP` 在 error_codes 且无名为 `rate_record_no_overlap` 的注册守卫。
+3. `test_rate_record_period_overlap_validation`: `[2026-01-01,2026-07-01)` vs `[2026-06-01,2026-12-31)` 拒绝（`RATE_RECORD_PERIOD_OVERLAP`）；相邻 `[..,2026-07-01)` / `[2026-07-01,..)` 允许；`day==valid_to` 半开不命中；不同 keys/type/table 允许；null 边界开放区间正确；`keys` 为 dict/字符串两种输入等价。
+4. `test_transport_pricing_service_quote`: 用 in-memory 真实表（含 rate_tables/rate_records/rate_types/calc_procedure/steps/lookup）或 stub PricingService 注入；验证：正常 base+fuel 合计；min 调整追加；base≥min 不追加；缺 rate 表/无命中 `TM_RATE_MISSING`；party/carrier 不一致抛 `RATE_PARTY_MISMATCH`。
+5. `test_no_rate_guard_added`: `test_transport_p1.py` 既有 `test_removed_transport_rate_guards_absent` 不回归；新增测试断言 `RATE_RECORD_PERIOD_OVERLAP`/`RATE_PARTY_MISMATCH` 在 error_codes 且无名为 `rate_record_no_overlap` 的注册守卫。
 
 **验收**：`price()` 对同一上下文可重复调用（纯计算+可选外部 persist 由调用方决定）；返回明细可追溯；`RATE_RECORD_PERIOD_OVERLAP` 消息目录检查通过。
 
@@ -379,13 +457,13 @@ records:
 | `max_weight` | number, nullable | 最大载重，>0 校验；单位 `weight_uom_id` |
 | `max_volume` | number, nullable | 最大容积，>0；单位 `volume_uom_id` |
 | `usable_length` / `usable_width` / `usable_height` | number, nullable | 可用内尺寸，>0；长度单位 `length_uom_id` |
-| `weight_uom_id` / `volume_uom_id` / `length_uom_id` | integer, nullable, relation → `uom`（按 `items.yaml`/`uoms` 既有列与 relation 写法复用） | 计量单位 |
-| `temperature_controlled` | boolean, required, default false | 是否温控设备 |
-| `temperature_min` / `temperature_max` | number, nullable | 温控下限/上限（℃；`min <= max`） |
+| `weight_uom_id` / `volume_uom_id` / `length_uom_id` | integer, nullable, relation → `uom.id`（BO `uom`，表 `uoms`）；**容量/尺寸非空时对应 uom 必填**（守卫强制） | 显式计量单位；不假设隐式单位（`items` 无分单位列，不复刻其写法） |
+| `is_temp_controlled` | boolean, required, default false | 是否温控设备（字段名与 `storage_conditions` 对齐） |
+| `temp_min` / `temp_max` | number, nullable | 温控下限/上限（℃；语义同 `storage_conditions.temp_min/temp_max`，`min <= max`） |
 | `description` | text, nullable | 说明 |
 
 - 索引：`uq_te_group_code (code)`、`idx_te_group_mode (transport_mode_id, status)`；`deletion_policy: restrict`（`restrict_on` 追加 `{table: resources, foreign_key: transport_equipment_group_id, message: 设备组被资源引用，不能删除}`，按既有 YAML 形状书写）；
-- 守卫 `transport_equipment_group_values_valid` actions `[crud_create, crud_update]`：所有非空容量/尺寸 > 0；`temperature_min <= temperature_max`；`temperature_controlled=true` 时至少设置 `temperature_min` 或 `temperature_max` 之一（或两者都空允许？**要求至少一端非空**，与 storage_condition 一致性口径；若业务需要“全温区”用两端都填极值；测试断言）；失败字段对应。
+- 守卫 `transport_equipment_group_values_valid` actions `[crud_create, crud_update]`：所有非空容量/尺寸 > 0；`max_weight` 非空 → `weight_uom_id` 非空；`max_volume` 非空 → `volume_uom_id` 非空；任一 `usable_*` 非空 → `length_uom_id` 非空；`temp_min/temp_max` 均非空时 `temp_min <= temp_max`；`is_temp_controlled=true` 时 `temp_min`/`temp_max` 至少一端非空（字段名/温控语义直接对齐既有 `storage_conditions`，不新建温区主数据）；失败字段对应。
 - `resources` 表新增 `transport_equipment_group_id`（integer nullable，relation `resource_to_transport_equipment_group` target `transport_equipment_group` source_field `transport_equipment_group_id` target_field id cardinality N:1，索引 `idx_resource_equipment_group`）；不加守卫强制仅 vehicle（资源角色由业务维护）。
 
 **迁移 v618**
@@ -393,7 +471,7 @@ records:
 
 **测试用例**
 1. `test_equipment_group_schema_declared`: 字段/索引/relations/fk/guards/restrict_on 声明。
-2. `test_equipment_group_guards`: 负容量/零尺寸拒绝、温控缺值拒绝、min>max 拒绝、合法通过、空值放行。
+2. `test_equipment_group_guards`: 负容量/零尺寸拒绝；容量非空但缺对应 uom 拒绝；`is_temp_controlled=true` 缺 temp 值拒绝、temp_min>temp_max 拒绝；字段名与 `storage_conditions` 对齐断言；合法通过、空值放行。
 3. `test_resource_equipment_group_column`: resource 字段与 relation 声明、迁移幂等/verify。
 
 **指标对齐**：OTM Equipment Group 必填 effective weight / profile、SAP 车厢容量/隔舱、Transporeon 多设备细分（冷藏/Mega/Jumbo/Long-truck）由 `max_weight/max_volume/usable_*/temperature_*` 与 `transport_mode_id` 承载；装载决策规则后续单独接入。
@@ -420,7 +498,7 @@ records:
   - `carrier_qualification_carrier_ref` actions `[crud_create, crud_update]`：`carrier_id` 必填且存在（表缺失 fail-open）；`carrier_qualification` 不挂 org；
   - `carrier_qualification_period_valid`：两端都有且 `valid_from > valid_to` → fail field `valid_to`；
   - `carrier_qualification_enum_valid` 可由元数据 enum 负责，不额外建守卫（保持 schema 声明为准）。
-- 读取 helper（MD-T9 `TransportMasterdataService.get_carrier_eligibility`）：
+- 读取方法 `TransportMasterdataService.get_carrier_eligibility`（§2.7：本任务在既有服务上新增，不新建 helper 模块；窗口判定用 `date_windows.is_within(..., end_inclusive=True)`）：
   - 输入 `carrier_id`, `on_date=None`（默认今日 ISO）, `required_types=None`（None = 仅查是否存在过期/暂停；传入集合则校验每个 type 至少一条有效记录）；
   - 判定单条有效：`status='active'` 且 `(valid_from IS NULL OR valid_from <= on_date)` 且 `(valid_to IS NULL OR valid_to >= on_date)`（闭区间，与 carrier_capability 一致）；
   - 返回 `{'eligible': bool, 'checked': [...], 'missing_types': [...], 'expired': [...], 'not_yet_valid': [...], 'suspended_or_revoked': [...]}`（过期/未生效/停用分别列出；`required_types` 为 None 且无任何 active 资质时 eligible ？**定义**：`required_types is None` 时只要求没有 expired/suspended/revoked 阻断项时 eligible=True 且返回 `'has_any': bool`；实施以测试固定，避免歧义；建议 required_types 默认空 tuple 表示“不要求具体资质”，仅当存在 suspended/revoked 或传了 required_types 缺有效时 eligible=False；过期记录不影响 eligible 除非 required_types 要求该类型且无其他有效替代）。
@@ -431,7 +509,7 @@ records:
 **测试用例**
 1. `test_carrier_qualification_schema_declared`: 字段/枚举/索引/relations/guards。
 2. `test_carrier_qualification_guards`: 缺 carrier / 不存在 carrier 拒绝（表缺失放行）、period 反转拒绝。
-3. `test_carrier_eligibility_windows`: 有效期内 active→eligible；过期/未生效/暂停/撤销分别归类；边界 `valid_to` 当天有效；required_types 多类型：缺类型/过期无替代→eligible=False；同类型两条（一条过期、一条有效）→eligible=True。
+3. `test_carrier_eligibility_windows`: 有效期内 active→eligible；过期/未生效/暂停/撤销分别归类；边界 `valid_to` 当天有效（`date_windows.is_within(..., end_inclusive=True)`）；required_types 多类型：缺类型/过期无替代→eligible=False；同类型两条（一条过期、一条有效）→eligible=True。
 
 ---
 
@@ -445,16 +523,18 @@ records:
 | `transport_appointment`（`transport_appointments`） | `transport_appointment_to_org`（`org_id → org.id`）、`transport_appointment_to_dock_resource`（`dock_resource_id → resource.id`） |
 | `transport_handover`（`transport_handovers`） | `transport_handover_to_appointment`（`appointment_id → transport_appointment.id`）、`transport_handover_to_dock_resource`（`actual_dock_resource_id → resource.id`）、`transport_handover_to_carrier_party`（`actual_carrier_party_id → party.id`）、`transport_handover_to_vehicle_resource`（`actual_vehicle_resource_id → resource.id`）、`transport_handover_to_trailer_resource`（`actual_trailer_resource_id → resource.id`）、`transport_handover_to_driver_resource`（`actual_driver_resource_id → resource.id`）；`transport_handover_to_carrier`（`actual_carrier_id → carrier.id`，MD-T3 已建） |
 | `freight_order`（`freight_orders`） | `freight_order_to_carrier_party`（`carrier_party_id → party.id`）；`freight_order_to_carrier`（`carrier_id → carrier.id`，MD-T3 已建） |
-| `delivery_restriction` | `delivery_restriction_to_service`（`service_code → transport_service.code`，MD-T5 已建）；原有 `delivery_restriction_carrier` 保留 |
+| `delivery_restriction` | `delivery_restriction_to_service`（`type: reference`, `target: transport_service`, `source_field: service_code`, `target_field: code`, `cardinality: N:1`；本任务建）；原有 `delivery_restriction_carrier` 保留 |
 
-- 所有 id 型 relation 的 guards 声明 `relation_target_exists`（`params: {relation_id: <上面的 relation id>}`，`actions: [crud_create, crud_update]`）；`delivery_restriction_to_service` 的守卫已在 MD-T5 声明，不重复声明。
+- 本表新增的每个 id 型 relation 及 `delivery_restriction_to_service`（code 型）的 guards 声明 `relation_target_exists`（`params: {relation_id: <上面的 relation id>}`，`actions: [crud_create, crud_update]`，同一 YAML 允许多条同名 guard 以不同 params 并存）；`relation_target_exists` 已支持 `target_field=code`（`SELECT 1 FROM transport_services WHERE code = ? LIMIT 1`；空值放行；表缺失 fail-open）。
+- 本任务负责 `delivery_restriction.service_code` 的 relation/guard 与测试（SSOT S7：原 MD-T5 内容移入本任务）。
 - `transport_appointment.doc_ref_type/doc_ref_id` 为多态引用，登记为 lint 白名单例外；`transport_handover.doc_ref_type/doc_ref_id` 同理。
 - 不新增迁移：relations/guards 为元数据；新库由 `sync_schema --generate` 生成 FK；旧库（缺 FK）由运行时守卫兜底；不重建旧表。
 
 **测试用例**
 1. `test_tm_relations_declared`: 逐项断言 relations 名称/source_field/target/target_field/cardinality 与 guard 声明。
 2. `test_relation_target_exists_guards`: 对 appointment.dock_resource_id、handover.actual_driver_resource_id/existing appointment、freight_order.carrier_party_id 各测：不存在拒绝、空放行、表缺失 fail-open、存在通过（用 `_StubSource` 或真实最小 db，与 `test_masterdata_wms_followup.py` 的 relation 守卫测试同构）。
-3. `test_generated_schema_fk_for_tm_relations`: 读取 `generated_schema.sql`，断言 `transport_handovers`/`transport_appointments`/`freight_orders` CREATE TABLE 含对应 `REFERENCES` 子句（id 型 relation）。
+3. `test_generated_schema_fk_for_tm_relations`: 读取 `generated_schema.sql`，断言 `transport_handovers`/`transport_appointments`/`freight_orders` CREATE TABLE 含对应 `REFERENCES` 子句（id 型 relation；code 型 relation 不产生 DDL FK）。
+4. `test_delivery_restriction_service_code_guard`: 存在 service_code 通过、不存在拒绝（field service_code）、空放行、表缺失 fail-open。
 
 ---
 
@@ -462,22 +542,18 @@ records:
 
 **目标**：TM 主数据读取收口到一个服务；所有状态/有效期/唯一解析规则只写一处；固定规则维度决策。
 
-**服务 `meta/services/transport_masterdata_service.py`**
+**服务 `meta/services/transport_masterdata_service.py`（§2.7：MD-T3 已创建，本任务只补齐剩余方法与消费者切换，不新建第二个模块）**
 ```python
 class TransportMasterdataService:
     def __init__(self, data_source): ...
-    def get_active_mode(self, *, mode_id=None, code=None) -> Optional[Dict]
-    def resolve_carrier(self, *, carrier_id=None, party_id=None,
-                        carrier_name=None, require_active=True) -> Optional[Dict]
+    # MD-T3 已实现：resolve_carrier / resolve_carrier_fields / validate_rate_carrier_party_consistency
+    # MD-T4 已实现：resolve_lane
+    # MD-T6 已实现：get_equipment_group
+    # MD-T7 已实现：get_carrier_eligibility
+    def get_active_mode(self, *, mode_id=None, code=None) -> Optional[Dict]         # 本任务
     def resolve_service(self, *, service_id=None, code=None,
-                        require_active=True, on_date=None) -> Optional[Dict]
-    def resolve_lane(self, *, from_location_id, to_location_id,
-                     transport_mode_id, on_date=None, service_id=None) -> Optional[Dict]
-    def get_equipment_group(self, *, group_id=None, code=None,
-                            require_active=True) -> Optional[Dict]
-    def get_carrier_eligibility(self, carrier_id, on_date=None,
-                                required_types=None) -> Dict
-    def assert_carrier_supports_mode(self, carrier_id, mode_id) -> None  # 不支持抛 ValueError
+                        require_active=True, on_date=None) -> Optional[Dict]        # 本任务
+    def assert_carrier_supports_mode(self, carrier_id, mode_id) -> None            # 本任务，不支持抛 ValueError
 ```
 - 解析/状态规则：
   - 全部查询带 tenant 护栏：优先 `tenant_scoped_query`（来自 `meta.core.tenant_sql_guard`），或使用既有 tenant-aware data_source API；禁止新增未被现状护栏识别的裸 SQL（`test_tenant_paths_all` 新文件 0 违规）。
@@ -486,16 +562,14 @@ class TransportMasterdataService:
   - `resolve_service`：by id/code，`status='active'`；若传 on_date 且未来可能扩展日历不校验（本期无 service 有效期列，不假装校验）。
   - `resolve_lane`：MD-T4 契约；返回 lane dict（含 `id/from_level/from_code/to_level/to_code/transport_mode_id/service_id/valid_from/valid_to`）。
   - `get_equipment_group`：by id/code，`status='active'`。
-  - `assert_carrier_supports_mode`：查 `carrier_transport_modes`（该表无 `status` 列，只查 `carrier_id=? AND transport_mode_id=?` 是否存在；表缺失按无支持处理或 fail-open？**读取契约**：表缺失抛 `ValueError` 前先由调用方决定；本 helper 表缺失返回支持=通过并 WARNING，与旧库兼容；存在但无记录抛 `ValueError`）；不支持抛 `ValueError`（不新增错误码），测试断言异常类型与文案关键字。
-- 服务消费者改造（避免双实现）：
-  - `delivery_change_service._require_carrier_capability` 用 `resolve_carrier`；
-  - `transport_execution_service.record_handover` 用 `resolve_carrier(party_id=...)` 回填 `actual_carrier_id`；
-  - `freight_order_service` 用 `resolve_carrier(party_id=...)`；
-  - `shipment_service`/`delivery`/`transfer_shipment_service` 用 `resolve_carrier(carrier_name=...)`（或 carrier_id 直接校验存在）；
-  - `TransportPricingService` 用 `resolve_carrier`/`resolve_lane`/`get_active_mode`。
+  - `assert_carrier_supports_mode`：查 `carrier_transport_modes`（该表无 `status` 列，只查 `carrier_id=? AND transport_mode_id=?` 是否存在）；表缺失 fail-open 返回通过并 WARNING（兼容旧库）；表存在但无记录抛 `ValueError`（不新增错误码），测试断言异常类型与文案关键字。
+- 服务消费者改造（统一走 `TransportMasterdataService`，不再保留第二套实现）：
+  - MD-T3 已切换：`delivery_change_service`（`resolve_carrier`）、`transport_execution_service.record_handover`（`resolve_carrier_fields`）、`freight_order_service`（`resolve_carrier_fields`）、`shipment_service`/`delivery`/`transfer_shipment_service`（`resolve_carrier_fields`）；
+  - 本任务补齐/验收：`TransportPricingService` 使用 `resolve_carrier`/`resolve_lane`/`get_active_mode`/`validate_rate_carrier_party_consistency`；检索仓库确保无其它直接查询 `carriers WHERE name/party_id` 的新增路径（既有迁移/迁移测试除外）。
 - 规则参数口径：
   - `meta/services/transport_dims.py` docstring 更新：明确“carrier_id/lane_id 维度已在 `factor_catalogs`（运价键）存在，但**不进入 `control_parameter_value` 规则参数维度**；规则侧承运商维度校验走 `get_carrier_eligibility` 与既有规则服务”。
-  - 新增测试断言：`transport_dims` 无 `carrier_id`/`lane_id` 输出键（用既有函数返回值断言 `set(result.keys()) <= {'org_id'}`，不改行为）；`spec-tm-rule-model` §11 追加该决议注记。
+  - 旧 spec 校准按 §2.5 登记表 MD-T9 行执行（`spec-tm-rule-model` §11/Q4），本任务不重复描述改法。
+  - 新增测试断言：`transport_dims` 无 `carrier_id`/`lane_id` 输出键（用既有函数返回值断言 `set(result.keys()) <= {'org_id'}`，不改行为）。
 
 **测试用例**
 1. `test_masterdata_service_carrier_resolution`: carrier_id 优先；party_id 唯一；名称唯一 active；多/无命中 None；inactive 拒绝（require_active）。
@@ -512,13 +586,14 @@ class TransportMasterdataService:
 
 **`meta/tools/tm_masterdata_lint.py`（仿 `wms_masterdata_lint.py`：`run_lint(root) -> list[dict]` + CLI 非 0 退出）**
 规则：
-1. `carrier_name` 不得作为场景主数据/能力/结算/单据的 `semantics.business_key` 或唯一索引字段：检查对象列表 `{'carrier_capability','freight_order','shipment','delivery','transfer_shipment'}` 的 YAML `business_key`/`indexes[unique]`/`fields` 名称不含仅 `carrier_name` 的业务键（`carrier_name` 可出现在非唯一索引/快照字段）；`carrier_capability` 必须含 `carrier_id` 字段与 relation。
-2. 运输主数据表（`carriers`, `carrier_external_codes`, `carrier_transport_modes`, `transport_modes`, `transport_services`, `transport_lanes`, `transport_zones`, `transport_zone_members`, `transport_equipment_groups`, `transport_appointments`, `transport_handovers`, `freight_orders`, `freight_order_lines`, `carrier_qualifications`, `carrier_capability`）中以 `_id` 结尾的字段必须有 `relations` 声明，白名单：`doc_ref_id`、`appointment_id`（T8 已声明）等；生成 checklist 输出到 lint 结果。
-3. `transport_zone_member` 的 `member_level` 枚举不得新增 `zone`（禁止嵌套）；`transport_lanes` 端点层级枚举必须与 zone member 层级同集合（除 zone→location 映射关系；写测试断言集合差集）。
+1. `carrier_name` 不得作为场景主数据/能力/结算/单据的 `semantics.business_key` 或唯一索引字段：检查对象列表 `{'carrier_capability','freight_order','shipment','delivery','transfer_shipment'}` 的 YAML `business_key`/`indexes[unique]`/`fields` 名称不含仅 `carrier_name` 的业务键（`carrier_name` 可出现在非唯一索引/快照字段）；`carrier_capability` 必须含 `carrier_id` 字段与 relation；上述对象的承运商校验 guard 名必须为通用 `carrier_ref_consistent`（禁止再出现 `carrier_capability_carrier_ref`/`freight_order_carrier_ref`/`transport_handover_carrier_ref` 等对象专属守卫）。
+2. 运输主数据表（`carriers`, `carrier_external_codes`, `carrier_transport_modes`, `transport_modes`, `transport_services`, `transport_lanes`, `transport_zones`, `transport_zone_members`, `transport_equipment_groups`, `transport_appointments`, `transport_handovers`, `freight_orders`, `freight_order_lines`, `carrier_qualifications`, `carrier_capability`）中以 `_id` 结尾的字段必须有 `relations` 声明（`doc_ref_id` 多态白名单、`tenant_id` 等审计列除外；`appointment_id` 已由 T8 声明，不再白名单）；生成 checklist 输出到 lint 结果。
+3. 端点层级 SSOT：`transport_lanes` 的 `from_level/to_level` 与 `transport_zone_member.member_level` 的 YAML 枚举必须分别等于 `guard_registry._ENDPOINT_LEVELS` 与 `_ENDPOINT_LEVELS - {'zone'}`（SSOT S9；`transport_zone_member` 严禁 `zone` 嵌套）。
 4. 计划表名围栏：`meta/schemas` 中不得出现表名 `freight_order_stops` / 计划语义的 `freight_order_lines` 新定义（仅允许结算单 `freight_orders`/`freight_order_lines` 现有 YAML）；任何新计划对象须以 `transport_freight_` 前缀。
 5. `transport_modes` seed 校验：调用 `meta.core.tm_masterdata_seed.validate_seed_against_schemas()` 必须为空；`meta/seeds/tm_masterdata.yaml` 存在且含 8 条。
 6. `delivery_restriction.yaml` 必须存在 `delivery_restriction_to_service` relation + `relation_target_exists` guard（params.relation_id 对应）。
-7. `generated_schema.sql` 不得含未加 relation 的 transport 主数据 `_id` 字段（通过 YAML 侧检查已足够；此条可选校验生成物与 YAML 一致）。
+7. 守卫唯一性：`carrier_ref_consistent` 只允许在 `guard_registry.GUARDS` 注册一次；禁止在 `guard_registry`/领域 guards 注册重复承运商引用守卫；`rate_record_no_overlap` 等 P1 已移除的 rate 守卫不得重新出现（`test_removed_transport_rate_guards_absent` 回归）。
+8. 日期窗口：审查新增 `transport_*`/承运相关服务不得自行拼 `valid_from <=` / `valid_to >=` 字符串比较（lint 对已知模式做启发式检查；至少测试里断言审计过的模块导入 `date_windows`）；如现状已有 `pricing_service` 内部查询不强制迁移，新增代码必须用 `date_windows`。
 
 **`meta/tools/tm_masterdata_health.py`（或 `meta/services/transport_masterdata_health.py` + CLI）**
 - 输出 JSON（`--json`）或表格：
@@ -533,20 +608,12 @@ class TransportMasterdataService:
 
 **测试**
 1. `test_tm_masterdata_lint_ok`: 当前仓库 `run_lint(root)==[]`。
-2. `test_tm_masterdata_lint_catches_violations`: 在临时目录复制最小 schema 夹具备份，构造：carrier_capability 以 name 为唯一键、缺 carrier_id relation、delivery_restriction 丢 guard、出现 `freight_order_stop.yaml`、seed 缺一条 → 断言 lint 报错且定位到对象。
+2. `test_tm_masterdata_lint_catches_violations`: 在临时目录复制最小 schema 夹具备份，构造：carrier_capability 以 name 为唯一键、缺 carrier_id relation、出现对象专属 carrier guard 名、transport_zone_member 枚举含 `zone`、delivery_restriction 丢 guard、出现 `freight_order_stop.yaml`、seed 缺一条 → 断言 lint 报错且定位到对象。
 3. `test_tm_masterdata_health_counts`: 内存/临时 db 预置未回填数据与坏 service_code，断言计数正确、表缺失不抛错、`--strict` 退出码 1。
-4. `test_tm_old_spec_amendments`: 读取旧计划 spec 头部含“命名校准”与 `transport_freight_orders` 等关键字（防止文档回退；若旧 spec 修改在 MD-T2 已做）。
+4. `test_tm_old_spec_amendments`: 按 §2.5 登记表逐行校验旧文档已加对应修订注记/关键字（如计划 spec 的 `transport_freight_orders`、pricing seed 落点、zone/postal P2 完成、G2 最低收费真源、rule model §7 危险品/温控更正、§11/Q4 决议、carrier_capability 说明）。
 
-**旧 spec 校准清单（实施时逐条改头部注记，不改历史结论正文）**
-- `spec-transport-foundation-p1`：
-  - §2.11 seed 落点 → `meta/seeds/tm_masterdata.yaml`；
-  - G1/G2/G4 状态更新：G1 由 MD-T5 聚合 helper 落地，G2 由 `RT_MIN_FREIGHT` + 适配器比较落地（不扩 floor 算子），G4 由 `TransportPricingService` 落地；G5 继续生效；
-  - zone/postal P2 标记“由 MD-T4 落地”。
-- `spec-transport-freight-order-impl`：MD-T2 改名表与引用。
-- `spec-tm-rule-model`：
-  - §7 表 3 “item/resource 无危险品/温控字段”更正为 `dangerous_goods` + `items.storage_condition_id → storage_conditions` 已具备；`carrier_qualification` 标注由 MD-T7 落地；
-  - §11/Q4 维度与 `carrier_lanes` 决议（MD-T9 不扩 rule dims；不建 `carrier_lanes`）。
-- `spec-oms-supply-chain-unified-architecture-2026-12-06`：`carrier_capability` 增补 `carrier_id` 业务键与读路径说明。
+**旧 spec 校准（按 §2.5 登记表执行与验收）**
+- 本任务不重复描述各旧文档改法；`test_tm_old_spec_amendments` 必须能检出全部 §2.5 行的预期关键字/修订注记（每条至少断言：旧文档含 `2026-12-18 TM 主数据 followup 校准（MD-Tx）` 或对应目标节修订内容；MD-T2 的旧计划 spec 改名表由 MD-T2 自测 + 本任务复核）。
 
 **运行手册（dev/生产发布顺序）**
 1. `python -m meta.tools.sync_schema --generate` 与 `--generate --source postgresql`（检查输出包含新表/列/FK/索引）；运行 `python -m meta.tools.declaration_gate`、`schema_lint`、`validate_ui_view_config`；`python tools/gen_tenant_tables.py --check`、`gen_uid_type_codes.py --check`、`python -m meta.tools.message_catalog --check`（或仓库实际模块名，实施时读取 tools 目录确认）。
@@ -566,16 +633,17 @@ class TransportMasterdataService:
 ```
 MD-T1 (seed) ──────────────────────────────┐
 MD-T2 (命名契约) ──────────────────────────┤
-MD-T3 (carrier_id 收敛/回填/helper) ───────┼──> MD-T5 (用 consistency helper)
-MD-T4 (zone + lane + resolver) ───────────┼──> MD-T9 (合并读取服务)
-MD-T6 (equipment group) ──────────────────┤
-MD-T7 (carrier qualification) ────────────┘
-MD-T8 (relations/guards) ─────────────────> MD-T10 (lint/health/runbook/旧spec注记)
+MD-T3 (创建 TransportMasterdataService 基础 + carrier_id 收敛/回填/通用守卫) ─┬─> MD-T4 (+resolve_lane)
+                                                                              ├─> MD-T5 (用 consistency/lane/carrier)
+                                                                              ├─> MD-T6 (+get_equipment_group)
+                                                                              ├─> MD-T7 (+get_carrier_eligibility)
+                                                                              └─> MD-T9 (剩余方法 + 消费者收口)
+MD-T8 (relations/guards；含 delivery_restriction_service) ──> MD-T10 (lint/health/runbook/旧 spec 验收)
 ```
 
 交付切片：
 - **切片 A（P0）**：MD-T1 + MD-T2；
-- **切片 B（P1）**：MD-T3 + MD-T4 + MD-T5；
+- **切片 B（P1）**：MD-T3（必须先做，搭建唯一服务）→ MD-T4 + MD-T5；
 - **切片 C（P2）**：MD-T6 + MD-T7 + MD-T8 + MD-T9 + MD-T10。
 
 ## 5. 风险与已知限制
@@ -588,6 +656,8 @@ MD-T8 (relations/guards) ─────────────────> MD
 | `transport_zone_member` 禁止跨 active zone 重复成员 | 限制表达力但保证解析唯一；研究中的 OTM 允许区域重叠，本平台 MVP 选择确定性优先，若业务需要重叠需另立解析规则（不在本期） |
 | MD-T5 新增 `PRICE_TRANSPORT`/`PRICE_MIN_FREIGHT` 种子与旧 `pricing_seed` 基线数量断言 | 实施时更新 `test_pricing_seed` / `test_transport_p1.py` 基线并保留旧 5 类型断言 |
 | MD-T4 postal3/postal5 按数字邮编校验（`^\d{3}$`/`^\d{5}$`） | 覆盖国内/数字邮编场景；如业务需要字母数字国际邮编，另立变更放宽正则并更新守卫测试，不在本期预埋 |
+| 日期窗口语义双轨（主数据闭区间 / 运价半开） | 统一经 `meta/core/date_windows.py`（SSOT S4/S6）并显式传 `end_inclusive`；边界测试覆盖 `day==valid_to` 两种语义；禁止裸字符串比较，MD-T10 lint 启发式拦截新增代码 |
+| 通用守卫 `carrier_ref_consistent` 参数配置错误会导致漏检 | YAML 矩阵与守卫单测双覆盖（MD-T3 `test_carrier_ref_consistent_generic`），MD-T10 lint 校验必填 params |
 
 ## 6. 全局验收矩阵
 
