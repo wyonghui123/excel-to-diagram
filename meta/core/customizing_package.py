@@ -70,6 +70,8 @@ _COMPONENT_DECLARATIONS: Tuple[Dict[str, Any], ...] = (
         'schemas': ('type_definition',),
         'rule_targets': (),
         'depends_on': (),
+        'owner': 'meta.core.type_dictionary_tenant',
+        'validator': 'meta.services.type_definition_guard_service',
     },
     {
         'kind': 'numbering',
@@ -78,6 +80,8 @@ _COMPONENT_DECLARATIONS: Tuple[Dict[str, Any], ...] = (
         'schemas': ('number_sequence',),
         'rule_targets': (),
         'depends_on': (),
+        'owner': 'meta.services.document_number_service',
+        'validator': 'meta.core.schema_metadata',
     },
     {
         'kind': 'control_parameter',
@@ -86,6 +90,8 @@ _COMPONENT_DECLARATIONS: Tuple[Dict[str, Any], ...] = (
         'schemas': ('control_parameter_value',),
         'rule_targets': ('control_parameter_value',),
         'depends_on': (),
+        'owner': 'meta.services.control_parameter_service',
+        'validator': 'meta.services.control_parameter_service',
     },
     {
         'kind': 'line_type_assignment',
@@ -94,6 +100,8 @@ _COMPONENT_DECLARATIONS: Tuple[Dict[str, Any], ...] = (
         'schemas': ('line_type_assignment',),
         'rule_targets': ('line_type_assignment',),
         'depends_on': ('type_dictionary',),
+        'owner': 'meta.services.line_type_service',
+        'validator': 'meta.services.line_type_service',
     },
     {
         'kind': 'doc_conversion',
@@ -102,6 +110,8 @@ _COMPONENT_DECLARATIONS: Tuple[Dict[str, Any], ...] = (
         'schemas': ('doc_flow_rule',),
         'rule_targets': (),
         'depends_on': ('type_dictionary',),
+        'owner': 'meta.core.doc_conversion_contract',
+        'validator': 'meta.core.doc_conversion_contract',
     },
     {
         'kind': 'attribute_dictionary',
@@ -113,6 +123,8 @@ _COMPONENT_DECLARATIONS: Tuple[Dict[str, Any], ...] = (
         ),
         'rule_targets': (),
         'depends_on': (),
+        'owner': 'meta.services.attribute_scope_service',
+        'validator': 'meta.services.attribute_lint_service',
     },
     {
         'kind': 'rule_model',
@@ -126,6 +138,8 @@ _COMPONENT_DECLARATIONS: Tuple[Dict[str, Any], ...] = (
             'decision_table', 'decision_definition', 'decision_variant',
         ),
         'depends_on': (),
+        'owner': 'meta.core.rule_package',
+        'validator': 'meta.core.rule_package',
     },
 )
 
@@ -321,6 +335,16 @@ def build_component_registry() -> Dict[str, Dict[str, Any]]:
                     for field in exported
                 },
             }
+        excluded_fields = []
+        for entity in entities.values():
+            for field in entity['excluded_fields']:
+                if field not in excluded_fields:
+                    excluded_fields.append(field)
+        if str(declaration['apply_policy']) not in APPLY_POLICIES:
+            raise _fail(
+                CUSTOMIZING_PACKAGE_INVALID,
+                '%s apply_policy 非法: %r'
+                % (kind, declaration['apply_policy']))
         registry[kind] = {
             'kind': kind,
             'title': str(declaration['title']),
@@ -328,6 +352,9 @@ def build_component_registry() -> Dict[str, Dict[str, Any]]:
             'apply_policy': str(declaration['apply_policy']),
             'depends_on': tuple(declaration.get('depends_on') or ()),
             'rule_targets': tuple(declaration.get('rule_targets') or ()),
+            'owner': str(declaration.get('owner') or ''),
+            'validator': str(declaration.get('validator') or ''),
+            'exclude_fields': tuple(excluded_fields),
             'entities': entities,
             'export_fields': tuple(all_exported),
         }

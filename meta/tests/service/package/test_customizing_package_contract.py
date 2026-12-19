@@ -67,7 +67,18 @@ def test_component_registry_is_owner_and_policies_closed():
         assert spec['apply_policy'] in cp.APPLY_POLICIES
         assert spec['entities']
         assert spec['export_fields']
+        assert spec['owner'].startswith('meta.')
+        assert spec['validator'].startswith('meta.')
         assert set(spec['depends_on']) <= set(cp.COMPONENT_KINDS)
+    for kind in cp.COMPONENT_KINDS:
+        spec = registry[kind]
+        entity_excluded = {
+            field
+            for entity in spec['entities'].values()
+            for field in entity['excluded_fields']
+        }
+        assert set(spec['exclude_fields']) == entity_excluded
+        assert not (set(spec['exclude_fields']) & set(spec['export_fields']))
 
 
 def test_export_fields_and_keys_are_derived_from_schema_metadata():
