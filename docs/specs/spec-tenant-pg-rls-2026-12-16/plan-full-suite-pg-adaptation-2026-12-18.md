@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **931** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **943** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -609,6 +609,25 @@
   - `test_omni_task_kind_extension` 仅 1 条 `:memory:` sqlite 迁移用例，PG 端全 skip 不满足 `passed>0` 契约，未纳入；
   - `_snapshot_db(platform_migrated_seed, ...)` 路径型集成测试（`_snapshot_db` 入参 PG 为 dict）与 `create_app()` D-2 未绑定 / 文件路径迁移 / SQLite 基线漂移候选未纳入。
 
+### P2 第四十七批批次记录（2026-12-19，招聘域共享装置 PG 化 + 人事生命周期布尔/JSONB 适配）
+
+- **共享夹具/测试装置 PG 化**：
+  - `meta/tests/service/recruiting/conftest.py`：3 条 `users` 插入补 `tenant_id=1`（避免触发 PG 默认 `current_setting('app.tenant_id')`），`currencies.code` 由 `'B2CNY'` 改为 `'B2C'`（PG `VARCHAR(3)` 长度约束）；
+  - `meta/tests/service/recruiting/test_requisition_service.py`：`org` 夹具 `users` 插入补 `tenant_id=1`；
+  - 11 个 recruiting 测试文件补 autouse `tenant_scope(1)` 夹具；
+  - `test_recruiting_events.py` 增 `_decode` 兼容 PG jsonb 返回 dict（事件 `new_values`/`old_values`），`test_recruiting_events.py` / `test_offer_accept_to_hire.py` 的日期断言改 `str(value)[:10]`（PG timestamp 返回 `YYYY-MM-DD 00:00:00`）。
+- **生产 PG 兼容修复**：
+  - `meta/services/employee_lifecycle_service.py`（`hire` 插入 `assignment`）与 `meta/services/employee_lifecycle_support.py`（`insert_assignment`）的 `is_primary` 改为传 `True` / `bool(is_primary)`，修复 PG boolean 列不接受整数字面量；
+  - `meta/services/recruiting_service.py`：`time_to_hire` 对 jsonb 列不使用 `LIKE`，改为 `CAST(ce.new_values AS TEXT) LIKE ?`；`_stage_first_hits` 兼容 `new_values` 已是 dict 的情况。
+- **结果**：**12 个文件 PG+SQLite 双绿**纳入白名单（11 个 recruiting + 1 个既有 `service/rule/test_rule_layered_phase0_guards.py`，**931 → 943**，路径零缺失/零重复）；PG **68 passed / 0 skipped / 0 failed**（12/12 trusted），SQLite **68 passed / 0 skipped / 0 failed**（12/12 trusted）。
+- **运维注意**：
+  - `db` fixture 在 PG 下每用例克隆全量 YAML + 迁移 schema，并发（≥4 worker）克隆会触发 PG profile 默认 15s 语句超时（`QueryCanceled`），本批运行统一设置 `PG_TEST_STATEMENT_TIMEOUT_MS=120000` 并限制 3 worker；
+  - PG 模板 schema 按工作树 `meta/schemas/*.yaml` + `meta/migrations/*.py` + `generated_schema_pg.sql` 内容哈希命名；多 Agent 并发改写 schema 并重新生成基线快照时，可能读到半成品（观测到一次 0 表模板导致批量 `relation "orgs" does not exist`），待 schema 写回稳定后重建模板即可恢复。
+- **未纳入（已按 HEAD 字节还原/仅探测）**：
+  - `test_recruiting_chain_e2e.py`、`test_recruiting_headcount_integration.py`：夹具在 `orgs` 等前置建表路径上 PG schema 缺表，整文件失败，已还原排除；
+  - ecommerce 3 文件仍受 `holds.reason` `VARCHAR(200)` 截断阻塞；`test_omni_task_kind_extension` 单条 sqlite-only 不满足 `passed>0` 契约；
+  - 其余仍为 legacy `get_data_source('sqlite', database=get_test_db_path())` 假绿类、`_snapshot_db(platform_migrated_seed, ...)` 路径型夹具与 `create_app()` D-2 未绑定候选。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -662,3 +681,4 @@
 | 2026-12-19 | P2 第四十四批 | compat 层 PG `P0001` 异常归一为 `sqlite3.IntegrityError`；omni 9 文件补 tenant 夹具并复用 PG 化共享夹具（`holds` 夹具类型修正、v588 文件迁移用例登记 sqlite-only）；9 文件双绿纳入白名单（906 → 915），PG 56 passed / 1 skipped、SQLite 57 passed，见 §11 |
 | 2026-12-19 | P2 第四十五批 | 重试 26 个 inventory/电商共享夹具剩余候选，7 个文件双绿纳入白名单（915 → 922）；`test_rule_hold_service` 2 条 SQLite 专有 schema/执行计划用例登记 sqlite-only；其余 19 个失败主因为 PG schema `source_line_id` INTEGER 类型漂移与 ecommerce `varchar(200)` 截断，已还原，见 §11 |
 | 2026-12-19 | P2 第四十六批 | 维度 API 脚手架 `dimension_api_harness` 迁 `new_compat_conn()` + 函数级夹具，`_audit_helper` 审计/名称解析改 `get_platform_data_source()`；9 文件双绿纳入白名单（922 → 931），8 条自建 SQLite 文件迁移用例登记 sqlite-only；PG 70 passed / 8 skipped、SQLite 78 passed，见 §11 |
+| 2026-12-19 | P2 第四十七批 | 招聘域共享装置 PG 化（recruiting conftest / test_requisition_service 补 `tenant_id`、币种 code 缩短为 `B2C`、11 文件补 `tenant_scope(1)` 夹具、jsonb/日期断言适配）+ 生产兼容修复（`employee_lifecycle` `is_primary` 传 bool、`recruiting_service` jsonb `CAST AS TEXT LIKE` 与 dict 兼容）；12 文件双绿纳入白名单（931 → 943），PG 68 passed、SQLite 68 passed；`chain_e2e`/`headcount_integration` 还原排除，见 §11 |

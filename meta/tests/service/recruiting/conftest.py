@@ -40,16 +40,16 @@ def recruiting_seed(db):
         "VALUES (?, 'ORG-B2-REC', 'B2 招聘测试组织', 'department', 'active', 1)",
         (ORG_ID,))
     conn.execute(
-        "INSERT OR IGNORE INTO users (id, username, email, display_name, status) "
-        "VALUES (?, 'b2.rec.tester', 'b2.rec.tester@example.com', 'B2 招聘测试员', 'active')",
+        "INSERT OR IGNORE INTO users (id, username, email, display_name, status, tenant_id) "
+        "VALUES (?, 'b2.rec.tester', 'b2.rec.tester@example.com', 'B2 招聘测试员', 'active', 1)",
         (USER_ID,))
     conn.execute(
-        "INSERT OR IGNORE INTO users (id, username, email, display_name, status) "
-        "VALUES (?, 'b2.rec.interviewer', 'b2.rec.iv@example.com', 'B2 面试官', 'active')",
+        "INSERT OR IGNORE INTO users (id, username, email, display_name, status, tenant_id) "
+        "VALUES (?, 'b2.rec.interviewer', 'b2.rec.iv@example.com', 'B2 面试官', 'active', 1)",
         (INTERVIEWER_ID,))
     conn.execute(
-        "INSERT OR IGNORE INTO users (id, username, email, display_name, status) "
-        "VALUES (?, 'b2.rec.panel', 'b2.rec.panel@example.com', 'B2 面试委员', 'active')",
+        "INSERT OR IGNORE INTO users (id, username, email, display_name, status, tenant_id) "
+        "VALUES (?, 'b2.rec.panel', 'b2.rec.panel@example.com', 'B2 面试委员', 'active', 1)",
         (PANEL_ID,))
     # hire() 走 org_unit 表（与 orgs 并存），security_org_id 必须非空
     conn.execute(
@@ -64,7 +64,7 @@ def recruiting_seed(db):
         (POSITION_ID, ORG_ID))
     conn.execute(
         "INSERT OR IGNORE INTO currencies (id, code, name, status, tenant_id) "
-        "VALUES (?, 'B2CNY', 'B2 测试币种', 'active', 1)",
+        "VALUES (?, 'B2C', 'B2 测试币种', 'active', 1)",
         (CURRENCY_ID,))
     # hire() 事件走平台 outbox（不在 generated_schema），测试库补建
     conn.execute(

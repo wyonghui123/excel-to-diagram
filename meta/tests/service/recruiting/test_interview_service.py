@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import pytest
 """B2-T4 面试服务（§2.5 / §3.1）。
 
 覆盖：排期（round_no 自增 / 申请阶段投影 INTERVIEW / 参与者行）、面试官时间冲突、
@@ -118,3 +119,10 @@ def test_cancel_requires_reason_and_no_show(db, make_application):
                            scheduled_end='2026-02-06 11:00:00')
     no_show = close_interview(db.ds, scheduled2['id'], outcome='no_show')
     assert no_show['status'] == 'NO_SHOW'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

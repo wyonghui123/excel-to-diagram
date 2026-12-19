@@ -33,8 +33,8 @@ def org(db):
         "VALUES (?, 'ORG-RQ-T3', '招聘需求测试组织', 'department', 'active', 1)",
         (ORG_ID,))
     db.conn.execute(
-        "INSERT OR IGNORE INTO users (id, username, email, display_name, status) "
-        "VALUES (?, 'rq.tester', 'rq.tester@example.com', '招聘测试员', 'active')",
+        "INSERT OR IGNORE INTO users (id, username, email, display_name, status, tenant_id) "
+        "VALUES (?, 'rq.tester', 'rq.tester@example.com', '招聘测试员', 'active', 1)",
         (USER_ID,))
     db.conn.commit()
     return ORG_ID
@@ -112,3 +112,10 @@ def test_hold_before_open_is_rejected(db, org):
     requisition_id = _create(db)['id']
     with pytest.raises(TransitionConflict):
         hold_requisition(db.ds, requisition_id)
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

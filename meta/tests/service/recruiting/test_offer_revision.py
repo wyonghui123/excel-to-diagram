@@ -93,3 +93,10 @@ def test_revise_keeps_template_variables_in_snapshot(db, make_offer):
     snapshot = json.loads(revision['snapshot_json'])
     assert snapshot['variables']['benefits'] == '补充商业保险'
     assert snapshot['base_salary'] == 23000
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

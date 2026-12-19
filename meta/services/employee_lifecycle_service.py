@@ -187,7 +187,7 @@ def hire(data_source, *, person_id: int, org_unit_id: int, position_id: int,
         'fte, assignment_type, is_primary, status, probation_status, source, '
         'effective_start_date, effective_sequence, tenant_id) '
         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [employment_id, position_id, org_unit_id, 1.0, 'primary', 1,
+        [employment_id, position_id, org_unit_id, 1.0, 'primary', True,
          'active', 'pending' if probation_pending else 'none', 'hire',
          effective.isoformat(), 1, tenant])
     assignment_id = assignment.lastrowid

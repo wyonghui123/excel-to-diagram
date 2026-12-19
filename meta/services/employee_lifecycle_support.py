@@ -362,7 +362,7 @@ def insert_assignment(ds, tenant: int, employment_id: int,
         'effective_sequence, tenant_id) '
         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [employment_id, position_id, org_unit_id, manager_employee_id, 1.0,
-         assignment_type, is_primary, status, 'none', source,
+         assignment_type, bool(is_primary), status, 'none', source,
          effective.isoformat(), effective_end_date, 1, tenant])
     return int(cursor.lastrowid)
 

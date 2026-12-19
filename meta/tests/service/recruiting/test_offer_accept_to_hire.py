@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import pytest
 """B2-T7 Offer 接受 → 入职（A-11 / A-12）。
 
 覆盖：接受后员工生成 + `hire_employee_id` 回填 + 申请投影 HIRED；
@@ -31,7 +32,7 @@ def test_accept_creates_employee_and_projects_hired(db, make_issued_offer):
 
     employee = db.ds.query('SELECT * FROM employees WHERE id = ?',
                            [result['employee_id']])[0]
-    assert employee['hire_date'] == '2026-03-01'
+    assert str(employee['hire_date'])[:10] == '2026-03-01'
     assert employee['status'] == 'active'
 
 
@@ -75,3 +76,10 @@ def test_accept_handler_returns_failure_for_missing_offer(db, monkeypatch):
     monkeypatch.setattr('meta.core.db_path.get_meta_db_path', lambda: db.path)
     result = accept_offer_handler({})
     assert result['success'] is False
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

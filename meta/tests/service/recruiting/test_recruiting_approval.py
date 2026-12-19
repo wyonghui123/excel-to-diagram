@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import pytest
 """B2-T5 两处审批接入（§13 T5 / A-1 A-2）。
 
 覆盖：需求提交生成 `tasks(type=approval)`、审批驳回回到 DRAFT、审批通过置 OPEN
@@ -101,3 +102,10 @@ def test_offer_submit_then_approve_issues_and_projects_stage(db, make_offer):
                               [offer['application_id']])[0]
     assert offer['status'] == 'ISSUED'
     assert application['stage'] == 'OFFER'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

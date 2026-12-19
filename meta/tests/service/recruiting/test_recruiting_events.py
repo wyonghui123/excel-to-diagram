@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: SLA 事件用例需要把 stage_entered_at 回拨到历史时点。
+import pytest
 """B2-T13 事件口径（§12.7 冻结，D15）：10 个事件名 + 载荷最小键集。"""
 
 import json
@@ -21,12 +22,18 @@ from meta.services.recruiting_service import (
 )
 
 
+def _decode(value):
+    if isinstance(value, (dict, list)):
+        return value
+    return json.loads(value or '{}')
+
+
 def _event(db, object_type, event_type):
     rows = db.ds.query(
         'SELECT * FROM change_events WHERE object_type = ? AND event_type = ? '
         'ORDER BY id DESC', [object_type, event_type])
     assert rows, 'missing event {0}/{1}'.format(object_type, event_type)
-    payload = json.loads(rows[0]['new_values'] or '{}')
+    payload = _decode(rows[0]['new_values'])
     return rows[0], payload
 
 
@@ -47,7 +54,7 @@ def test_application_and_stage_events(db, make_application):
         'SELECT old_values FROM change_events WHERE object_type = ? '
         "AND event_type = 'stage_changed' ORDER BY id DESC LIMIT 1",
         ['job_application'])[0]
-    assert json.loads(row['old_values'])['stage'] == 'APPLIED'
+    assert _decode(row['old_values'])['stage'] == 'APPLIED'
 
 
 def test_interview_events_round_schedule_reschedule_cancel(db, make_application,
@@ -83,7 +90,7 @@ def test_offer_events_issued_accepted_declined(db, make_issued_offer,
     issued = make_issued_offer()
     _, payload = _event(db, 'offer', 'offer_issued')
     assert payload['revision_no'] == 1
-    assert payload['expires_on'] == '2026-12-31'
+    assert str(payload['expires_on'])[:10] == '2026-12-31'
 
     accepted = accept_offer(db.ds, issued['offer_id'])
     _, payload = _event(db, 'offer', 'offer_accepted')
@@ -131,3 +138,10 @@ def test_offer_submit_does_not_emit_frozen_event(db, make_offer):
         "SELECT id FROM change_events WHERE object_type = 'offer' "
         "AND event_type = 'offer_issued'")
     assert len(rows) == 1
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

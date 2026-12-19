@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import pytest
 """B2-T4 求职申请服务（§2.4 / §3.1 / §0 D16）。
 
 覆盖：建申请（JA 取号 / APPLIED / attempt_no）、同候同需求进行中唯一、
@@ -90,3 +91,10 @@ def test_projected_stage_requires_offer_service(db, make_application):
         assert False, 'OFFER 阶段只能由 Offer 服务投影'
     except ValueError as error:
         assert 'STAGE_REQUIRES_OFFER_PROJECTION' in str(error)
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

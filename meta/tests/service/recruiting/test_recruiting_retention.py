@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 保留期用例需要把 retention_until 回拨到过去以触发批量清理。
+import pytest
 """B2-T6 PIPL 保留期与匿名化（§2.6.2 / §9.2，A-29）。
 
 覆盖：purge 后明文 PII 清空、两个哈希与 consent_scope/opt_out_at 保留、
@@ -96,3 +97,10 @@ def test_batch_purge_only_targets_expired(db):
 
     again = purge_expired_candidates(db.ds, '2026-12-14')
     assert again['purged_count'] == 0
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

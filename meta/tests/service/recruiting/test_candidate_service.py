@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import pytest
 """B2-T4 候选人服务（§2.3 / §3.1 / §0 D13）。
 
 覆盖：建档取号、PII 哈希、精确键查重只标重不合、保留期默认值、幂等匿名化。
@@ -72,3 +73,10 @@ def test_purge_candidate_is_idempotent(db, make_candidate):
     second = purge_candidate(db.ds, candidate['id'])
     assert second['already_purged'] is True
     assert second['anonymized_at'] == first['anonymized_at']
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

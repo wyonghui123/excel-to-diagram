@@ -857,8 +857,9 @@ def _stage_first_hits(ds, *, requisition_id: Optional[int] = None,
             continue
         if end and at > end:
             continue
+        raw_values = event.get('new_values')
         try:
-            values = json.loads(event.get('new_values') or '{}')
+            values = raw_values if isinstance(raw_values, dict) else json.loads(raw_values or '{}')
         except (TypeError, ValueError):
             continue
         stage = values.get('stage')
@@ -910,7 +911,7 @@ def time_to_hire(ds, *, requisition_id: Optional[int] = None) -> Dict[str, Any]:
             "SELECT ce.object_id AS app_id, ce.created_at AS at FROM change_events ce "
             "JOIN job_applications a ON a.id = ce.object_id "
             "WHERE ce.object_type = 'job_application' AND ce.event_type = 'stage_changed' "
-            "AND ce.new_values LIKE ? AND a.requisition_id = ? "
+            "AND CAST(ce.new_values AS TEXT) LIKE ? AND a.requisition_id = ? "
             "ORDER BY ce.created_at ASC LIMIT 1",
             ('%HIRED%', int(requisition['id'])))
         if not hired or not hired.get('at'):

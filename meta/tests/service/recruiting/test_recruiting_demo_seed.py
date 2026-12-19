@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import pytest
 """§6.3 演示种子形状（dev/test fixture，不写死在迁移里）。"""
 
 import json
@@ -69,3 +70,10 @@ def test_demo_offer_issued_at_revision_two(db, recruiting_demo_seed):
     assert json.loads(revisions[0]['snapshot_json'])['base_salary'] == 20000
     assert json.loads(revisions[1]['snapshot_json'])['base_salary'] == 22000
     assert revisions[1]['change_reason'] == '候选人议薪'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

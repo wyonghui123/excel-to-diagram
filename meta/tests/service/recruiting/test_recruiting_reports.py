@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 报表口径需要把 stage_entered_at / applied_at / issued_at 回拨到历史时点。
+import pytest
 """B2-T12 报表与 SLA（§12.8 口径写死，A-31）。
 
 覆盖：aging = as_of − stage_entered_at、over_sla 阈值、漏斗首达去重、
@@ -137,3 +138,10 @@ def test_scan_stage_sla_is_idempotent(db, make_application):
         "AND event_type = 'stage_sla_breached' AND object_id = ?",
         [application['id']])
     assert len(events) == 1
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
