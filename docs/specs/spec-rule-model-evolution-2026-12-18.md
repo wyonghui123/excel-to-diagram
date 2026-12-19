@@ -1306,7 +1306,7 @@ AXIS_SPECS = (
 
 ### 15.4 M10a（P2）：受控扩展注册表（禁止任意脚本）
 
-> 状态（2026-12-19）：**已落码**，owner [meta/core/rule_extensions.py](../meta/core/rule_extensions.py)；说明：仅代码/配置白名单 manifest + callable，不含 DB/bundle 可执行字符串。`rule_dispatcher.dispatch` 已接线：context 提供 `decision_type` + `tenant_id` 时优先解析受控 `action_handler` 扩展并记录 `trace/explain`；禁用/无匹配回退内置处理器；未提供租户上下文时行为与原先一致（校验 `test_rule_m10a_extensions.py::test_action_handler_wired_into_rule_dispatcher`）。
+> 状态（2026-12-19）：**已落码**，owner [meta/core/rule_extensions.py](../meta/core/rule_extensions.py)；说明：仅代码/配置白名单 manifest + callable，不含 DB/bundle 可执行字符串。`rule_dispatcher.dispatch` 已接线：context 提供 `decision_type` + `tenant_id` 时优先解析受控 `action_handler` 扩展并记录 `trace/explain`；禁用/无匹配回退内置处理器；未提供租户上下文时行为与原先一致（校验 `test_rule_m10a_extensions.py::test_action_handler_wired_into_rule_dispatcher`）。启动装载入口 `bootstrap_extensions(specs, registry=None, fail_fast=False)` 已提供并返回 `health_summary()`；不接任意脚本/动态路径。
 
 - 新增 owner `meta/core/rule_extensions.py`：
   - `EXTENSION_KINDS = ('fact_provider', 'metric', 'action_handler')`；

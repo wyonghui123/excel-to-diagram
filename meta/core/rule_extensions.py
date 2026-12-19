@@ -866,3 +866,14 @@ def register_extension(spec: Any) -> ExtensionSpec:
 
 def load_extensions(specs: Iterable[Any], *, fail_fast: bool = False) -> List[Dict[str, Any]]:
     return DEFAULT_EXTENSION_REGISTRY.load(specs, fail_fast=fail_fast)
+
+
+def bootstrap_extensions(
+        specs: Iterable[Any] = (), *,
+        registry: Optional['ExtensionRegistry'] = None,
+        fail_fast: bool = False) -> Dict[str, Any]:
+    """启动期唯一装载入口：只接收代码白名单 manifest，返回 health_summary。"""
+    target = registry if registry is not None else DEFAULT_EXTENSION_REGISTRY
+    if specs:
+        target.load(specs, fail_fast=fail_fast)
+    return target.health_summary()

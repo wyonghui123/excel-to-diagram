@@ -297,6 +297,20 @@ def test_owner_vocabularies_are_reused_not_duplicated():
     assert 'validation' in DECISION_TYPE_NAMES
 
 
+def test_bootstrap_extensions_entry_loads_and_returns_health():
+    registry = rex.ExtensionRegistry()
+    summary = rex.bootstrap_extensions(
+        [_fact_spec(extension_id='ext_boot')], registry=registry)
+    assert summary['ok'] is True
+    assert summary['total'] == 1
+    assert summary['extensions'][0]['extension_id'] == 'ext_boot'
+    bad = rex.bootstrap_extensions(
+        [_fact_spec(extension_id='ext_boot_bad', kind='bad')],
+        registry=rex.ExtensionRegistry())
+    assert bad['ok'] is False
+    assert bad['errors'][0]['code'] == rex.RULE_EXTENSION_KIND_INVALID
+
+
 def test_extension_health_summary_exposes_errors_and_manifests():
     registry = rex.ExtensionRegistry()
     assert registry.health_summary() == {
