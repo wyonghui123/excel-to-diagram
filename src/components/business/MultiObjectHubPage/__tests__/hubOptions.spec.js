@@ -319,7 +319,8 @@ describe('resolveHubOptions', () => {
           label_field: 'name',
           code_field: 'code',
           badge_fields: ['status'],
-          query_params: { view: 'security' }
+          query_params: { view: 'security' },
+          root_param: 'root_id'
         },
         units: {
           label: '单元树',
@@ -388,7 +389,8 @@ describe('resolveHubOptions', () => {
         scopeKey: 'security',
         labelField: 'name',
         codeField: 'code',
-        badgeFields: ['status']
+        badgeFields: ['status'],
+        rootParam: 'root_id'
       })
       expect(options.scopeKeys).toEqual(['demo', 'demo_unit', 'demo_role', 'security', 'units'])
       expect(options.scopeResolve).toMatchObject({
@@ -456,6 +458,62 @@ describe('resolveHubOptions', () => {
       state.targets = { demo_unit: { ids: [8] }, demo_role: { ids: [9, 10] } }
       expect(options.filterStrategies.demo_unit({})).toEqual({ org_id__in: '8' })
       expect(options.filterStrategies.demo_role({})).toEqual({ org_id__in: '9,10' })
+    })
+
+    it('management 标签映射与 runtime binding inactiveHint 解析', () => {
+      const hub = {
+        ...NEW_HUB,
+        view_context: {
+          ...NEW_HUB.view_context,
+          management: {
+            enabled: true,
+            label: '层级管理',
+            permission: 'org_hierarchy:read',
+            object_types: ['demo_def', 'demo_ver'],
+            tabs: { demo_def: '定义', demo_ver: '版本' },
+            default_tab: 'demo_def',
+            state_key: 'demoManageState'
+          },
+          runtime_config: {
+            endpoint: '/api/v1/demo/runtime-config',
+            readonly_bindings: [
+              {
+                object: 'demo',
+                field: 'parent_id',
+                flag: 'demo_enforced',
+                hint: '开关开启提示',
+                inactive_hint: '开关关闭兼容提示'
+              }
+            ]
+          }
+        }
+      }
+      const { options } = resolveHubOptions(hub, { enableViewContext: true })
+      expect(options.viewContextConfig.management).toMatchObject({
+        label: '层级管理',
+        permission: 'org_hierarchy:read',
+        objectTypes: ['demo_def', 'demo_ver'],
+        tabs: { demo_def: { label: '定义' }, demo_ver: { label: '版本' } },
+        defaultTab: 'demo_def',
+        stateKey: 'demoManageState'
+      })
+      expect(options.viewContextConfig.runtimeConfig.readonlyBindings[0]).toMatchObject({
+        objectType: 'demo',
+        field: 'parent_id',
+        flag: 'demo_enforced',
+        hint: '开关开启提示',
+        inactiveHint: '开关关闭兼容提示'
+      })
+      // 未声明 tabs 标签时回退对象 key（保持旧行为）
+      const hubNoTabs = {
+        ...hub,
+        view_context: {
+          ...hub.view_context,
+          management: { ...hub.view_context.management, tabs: undefined }
+        }
+      }
+      const fallback = resolveHubOptions(hubNoTabs, { enableViewContext: true })
+      expect(fallback.options.viewContextConfig.management.tabs.demo_def).toEqual({ label: 'demo_def' })
     })
 
     it('新 scopeAdapter 按 activeScopeKey 写入对应 scopeIds 桶', () => {

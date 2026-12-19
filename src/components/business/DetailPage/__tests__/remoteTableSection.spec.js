@@ -7,6 +7,7 @@ import {
 } from '@/components/business/ObjectPage/sectionRegistry'
 import RemoteTableSection from '@/components/business/RemoteTableSection/RemoteTableSection.vue'
 import ReadonlyAggregateSection from '@/components/business/ReadonlyAggregateSection/ReadonlyAggregateSection.vue'
+import RemoteHierarchyTree from '@/components/business/RemoteHierarchyTree/RemoteHierarchyTree.vue'
 
 function baseCtx(overrides = {}) {
   return {
@@ -148,5 +149,79 @@ describe('sectionRegistry remote_table 注册', () => {
       { resolveEndpoint: () => '/api/v2/aggregate/po', handlers: {} }
     )
     expect(Object.keys(props).sort()).toEqual(['endpoint', 'fetchFn'])
+  })
+})
+
+describe('detailSections remote_tree（OM-UI-P2 只读树分区）', () => {
+  function treeCtx(tab) {
+    const ctx = baseCtx()
+    ctx.entityMeta.ui_view_config.detail.tabs = [tab]
+    return ctx
+  }
+
+  it('解析 remote_tree 声明并插值 {id}，只读不可勾选', () => {
+    const ctx = treeCtx({
+      id: 'version_tree',
+      label: '版本树（只读）',
+      type: 'remote_tree',
+      endpoint: '/api/v1/demo/hierarchy/nodes',
+      query: { version_id: '{id}', view: 'security' },
+      params_from_context: { as_of: 'as_of' },
+      node_id_field: 'id',
+      label_field: 'name',
+      code_field: 'code',
+      parent_field: 'parent_id',
+      root_param: 'root_id',
+      empty_text: '暂无节点'
+    })
+    const section = buildDetailSections(ctx).find((s) => s.key === 'version_tree')
+    expect(section.type).toBe('remote_tree')
+    expect(section.props).toMatchObject({
+      scopeKey: 'version_tree',
+      readonly: true,
+      selectable: false,
+      paramsFromContext: { as_of: 'as_of' }
+    })
+    expect(section.props.source).toEqual({
+      treeEndpoint: '/api/v1/demo/hierarchy/nodes',
+      method: 'get',
+      queryParams: { version_id: '42', view: 'security' },
+      nodeIdField: 'id',
+      labelField: 'name',
+      codeField: 'code',
+      parentField: 'parent_id',
+      searchParam: '',
+      rootParam: 'root_id',
+      searchPlaceholder: '',
+      emptyText: '暂无节点'
+    })
+  })
+
+  it('remote_tree 节点映射到 RemoteHierarchyTree，props 白名单稳定', () => {
+    expect(MAIN_CONTENT_SECTION_TYPES).toContain('remote_tree')
+    const section = {
+      type: 'remote_tree',
+      key: 'version_tree',
+      props: {
+        source: { treeEndpoint: '/x' },
+        scopeKey: 'version_tree',
+        readonly: true,
+        selectable: false,
+        paramsFromContext: { as_of: 'as_of' }
+      }
+    }
+    expect(resolveSectionComponent(section)).toBe(RemoteHierarchyTree)
+    const props = buildSectionProps(section, {
+      handlers: {},
+      resolveEndpoint: () => '/x'
+    })
+    expect(props).toEqual({
+      source: { treeEndpoint: '/x' },
+      params: {},
+      scopeKey: 'version_tree',
+      readonly: true,
+      selectable: false,
+      paramsFromContext: { as_of: 'as_of' }
+    })
   })
 })

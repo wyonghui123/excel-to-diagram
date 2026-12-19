@@ -43,4 +43,25 @@ describe('detailFieldDefs runtime readonly policy', () => {
     })
     expect(defs.parent_id.readonly).toBe(false)
   })
+
+  it('runtimeHints 提供开关关闭时的兼容提示：可编辑但展示 hint', () => {
+    const defs = buildDetailFieldDefs({
+      entityMeta: metaWithParent(),
+      effectiveMode: 'edit',
+      id: 1,
+      runtimeHints: { parent_id: '兼容期直接修改上级将记入审计日志' }
+    })
+    expect(defs.parent_id.readonly).toBe(false)
+    expect(defs.parent_id.editable).toBe(true)
+    expect(defs.parent_id.readonlyHint).toBe('兼容期直接修改上级将记入审计日志')
+    // 已只读字段的 readonlyHint 优先于 runtimeHints
+    const defs2 = buildDetailFieldDefs({
+      entityMeta: metaWithParent(),
+      effectiveMode: 'edit',
+      id: 1,
+      runtimeReadonly: { parent_id: '开关开启只读提示' },
+      runtimeHints: { parent_id: '关闭态提示' }
+    })
+    expect(defs2.parent_id.readonlyHint).toBe('开关开启只读提示')
+  })
 })

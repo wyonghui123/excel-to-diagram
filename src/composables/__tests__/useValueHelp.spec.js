@@ -559,6 +559,30 @@ describe('useValueHelp', () => {
       expect(call[2].value_filter).toBeUndefined()
     })
 
+    it('depends_on 非空对象被透传（枚举依赖声明）', () => {
+      const vh = useValueHelp({
+        source: {
+          type: 'enum',
+          enum_type_id: 'demo_subtype',
+          depends_on: { parent_field: 'kind', resolver: 'demo.resolver:get', required: true },
+        },
+      })
+      vh.loadOptions()
+      const call = boService.searchValueHelp.mock.calls[0]
+      expect(call[2].depends_on).toEqual({
+        parent_field: 'kind', resolver: 'demo.resolver:get', required: true,
+      })
+    })
+
+    it('depends_on 空对象不被透传', () => {
+      const vh = useValueHelp({
+        source: { type: 'enum', enum_type_id: 'status', depends_on: {} },
+      })
+      vh.loadOptions()
+      const call = boService.searchValueHelp.mock.calls[0]
+      expect(call[2].depends_on).toBeUndefined()
+    })
+
     it('hierarchy 非空对象被透传', () => {
       const vh = useValueHelp({
         source: {
