@@ -742,9 +742,10 @@ class SalesQuotationConversionService:
                      date_field: str) -> Optional[str]:
         if document_type_id in (None, '') or business_date in (None, ''):
             return None
-        from meta.services.document_number_service import DocumentNumberService
-        return DocumentNumberService(self.ds).allocate_for(
-            bo, {'document_type_id': document_type_id, date_field: business_date})
+        from meta.core.doc_flow_conversion import allocate_conversion_number
+        return allocate_conversion_number(
+            self.ds, bo, document_type_id=document_type_id,
+            business_date=business_date, date_field=date_field)
 
     @staticmethod
     def _created_id(result) -> Any:

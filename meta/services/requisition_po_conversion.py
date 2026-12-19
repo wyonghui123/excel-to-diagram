@@ -18,7 +18,9 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.action_kernel import inject_user_context
 from meta.core.action_kernel import created_id
-from meta.core.doc_flow_attach import attach_edge
+from meta.core.doc_flow_conversion import (
+    allocate_conversion_number, write_conversion_edge,
+)
 from meta.core.line_items import LineItems
 from meta.core.coercion import today_str
 from meta.core.metadata_resolver import MetadataResolver
@@ -182,7 +184,7 @@ class RequisitionToPoService:
                 result['allocations'].append(self._created_id(alloc_result))
 
                 # DOC_FLOW 阶段 2：需求行 → 采购订单行（attach 既有目标行）
-                attach_edge(
+                write_conversion_edge(
                     self.ds, self.platform_ds, 'requisition_line_to_po_line',
                     row['id'], po_line_id, alloc_data['qty'],
                     unit=str(row.get('uom_id') or ''),
@@ -305,10 +307,9 @@ class RequisitionToPoService:
         """
         if document_type_id in (None, '') or order_date in (None, ''):
             return None
-        from meta.services.document_number_service import DocumentNumberService
-        return DocumentNumberService(self.ds).allocate_for(
-            'purchase_order',
-            {'document_type_id': document_type_id, 'order_date': order_date})
+        return allocate_conversion_number(
+            self.ds, 'purchase_order', document_type_id=document_type_id,
+            business_date=order_date, date_field='order_date')
 
     # ------------------------------------------------------------------ 组装
     def _autosource(self, requisition: Dict[str, Any],

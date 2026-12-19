@@ -20,8 +20,10 @@ import logging
 from datetime import date
 from typing import Any, Dict, List, Optional
 
-from meta.core.doc_flow_attach import attach_edge
-from meta.services.document_number_service import DocumentNumberError, DocumentNumberService
+from meta.core.doc_flow_conversion import (
+    allocate_conversion_number, write_conversion_edge,
+)
+from meta.services.document_number_service import DocumentNumberError
 from meta.services.inventory_issue_service import (
     ALLOCATION_TABLE,
     DEFAULT_HEADER_TYPE_CODE,
@@ -254,9 +256,9 @@ class InventoryIssueFromAllocationService:
                            issue_date: Any) -> str:
         """取号在事务外（编号引擎硬约束）。"""
         try:
-            number = DocumentNumberService(self.ds).allocate_for(
-                ENTITY, {'document_type_id': header_type['id'],
-                         'issue_date': issue_date})
+            number = allocate_conversion_number(
+                self.ds, ENTITY, document_type_id=header_type['id'],
+                business_date=issue_date, date_field='issue_date')
         except DocumentNumberError as error:
             raise InventoryIssueError(
                 'ISSUE_STATE_INVALID', '出库单取号失败：{0}'.format(error),
@@ -390,7 +392,7 @@ class InventoryIssueFromAllocationService:
                     'target_line_id': line['id'],
                     'updated_at': now,
                 })
-                attach_edge(
+                write_conversion_edge(
                     self.ds, None, EDGE_ALLOCATION_TO_LINE,
                     allocation['id'], line['id'], _num(line.get('qty')),
                     target_item=str(line.get('item_id')),

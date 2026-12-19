@@ -329,13 +329,12 @@ class TransferOrderService:
             raise TransferOrderError(
                 '调拨单类型或日期缺失，无法取号',
                 field_name='transfer_order_no', rule='TO_NUMBER_REQUIRED')
-        from meta.services.document_number_service import (
-            DocumentNumberError, DocumentNumberService)
+        from meta.core.doc_flow_conversion import allocate_conversion_number
+        from meta.services.document_number_service import DocumentNumberError
         try:
-            return DocumentNumberService(self.ds).allocate_for(
-                'transfer_order',
-                {'document_type_id': document_type_id,
-                 'transfer_date': transfer_date},
+            return allocate_conversion_number(
+                self.ds, 'transfer_order', document_type_id=document_type_id,
+                business_date=transfer_date, date_field='transfer_date',
                 required=True)
         except DocumentNumberError as error:
             raise TransferOrderError(

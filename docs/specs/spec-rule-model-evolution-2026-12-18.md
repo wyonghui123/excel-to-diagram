@@ -2028,7 +2028,7 @@ def migrate_pg(data_source) -> bool:
 
 | 任务 ID | 内容 | 状态/优先级 | 依赖 | 验收 |
 |---|---|---|---|---|
-| CD-1 CAP-10 共用转单助手 | 抽“取号 + 写边 + 余量扣减”共用 helper；`/derive` 与 `create_from_*` 逐步复用，不改语义 | 可独立启动 / P2 | 现有 `doc_flow_service`、`create_from_*` 回归基线 | 现有转单测试全绿；无重复取号/负余量；边/追溯一致 |
+| CD-1 CAP-10 共用转单助手 | `meta/core/doc_flow_conversion.py`：`allocate_conversion_number`（已有号不重复取号）+ `write_conversion_edge`（委托 `attach_edge`）+ `open_quantity`/`resolve_quantity`（唯一 Σ 口径）；已接入 `doc_flow_service`/`doc_flow_derive_engine` 与 requisition_po / transfer_order_from_allocation / inventory_issue_from_allocation / sales_quotation_conversion / receipt / transfer_order 取号路径 | 已完成 / P2 | 现有 `doc_flow_service`、`create_from_*` 回归基线 | 现有转单测试全绿；无重复取号/负余量；边/追溯一致 |
 | CD-2 `type_definitions` 租户级迁移 | schema/迁移、租户视图、模板/租户初始化和种子、守卫/缓存/测试 | 待排期 / P1 | 20.1 已决策；平台模板口径确认 | 跨租户隔离；存量回填/模板复制幂等；引用/编号绑定正确 |
 | CD-3 Document Conversion 租户级与 Copy Control 归一 | `doc_flow_rule` 租户覆盖/平台默认、方向/过滤/公式/字段映射/分拆合并声明式、发布/审计 | 待排期 / P2 | CD-1、CD-2（类型约束）、表达式 owner | 下推/拉单/分拆/合并/过滤/公式场景；租户覆盖生效；无效配置阶段拒绝 |
 | CD-4 通用 Customizing Package（Export/Import）信封 | 按新 spec §9 决策 5/9：zip + canonical JSON + `MANIFEST.sha256`、owner component registry + 生成 JSON Schema；scope 过滤、plan/compare/dry-run/apply/audit；种子 component 适配器覆盖 spec §3.2 全部 component；按 §9 决策 2 默认保留租户覆盖/新增、不自动删除、显式撤销/替换/删除走审批；不建 CTS Transport Request/landscape | 门禁后（真实多租户/模板分发触发）/ P2 | CD-2、ADR-0003；不阻塞 CD-1/CD-3 局部交付 | dry-run/compare 零写入；依赖顺序/环检测；幂等重放；不自动删除/覆盖保留；跨租户隔离；冲突策略可审计；结果/错误明细可下载；JSON Schema/hash 稳定 |

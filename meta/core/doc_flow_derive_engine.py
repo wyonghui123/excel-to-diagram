@@ -132,18 +132,9 @@ def _next_line_no(app_ds, target_obj, target_table: str,
 
 def _consumed_in_pool(app_ds, source_bo: str, source_id: str,
                       source_item: str, pool: str) -> float:
-    """指定池内该源行的已消耗量（§3.4 公式：active 正向 − active 红字）。"""
-    row = app_ds.execute(
-        """SELECT
-             COALESCE(SUM(CASE WHEN status='active' AND quantity_sign='normal'
-                               THEN quantity ELSE 0 END), 0)
-           - COALESCE(SUM(CASE WHEN status='active' AND quantity_sign='red'
-                               THEN quantity ELSE 0 END), 0)
-           FROM doc_flow_edges
-           WHERE source_bo=? AND source_id=? AND source_item=? AND pool=?""",
-        (source_bo, str(source_id), source_item, pool),
-    ).fetchall()
-    return _num(row[0][0]) if row else 0.0
+    """指定池内该源行的已消耗量（委托共用助手，保持旧调用签名）。"""
+    from meta.core.doc_flow_conversion import pool_consumed
+    return pool_consumed(app_ds, source_bo, source_id, source_item, pool)
 
 
 def _find_edge_by_key(app_ds, key: Tuple) -> Optional[str]:
@@ -514,23 +505,25 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
         raise
 
     # ── 5. Σ 校验（权威判定；违反 → 异常上抛 → 事务整体回滚）─────────────
-    consumed = _consumed_in_pool(
-        app_ds, source_bo_id, source_id, source_item, rule["pool"]
-    )
-    if consumed > source_qty + _QTY_EPSILON:
+    from meta.core.doc_flow_conversion import open_quantity
+    state = open_quantity(
+        app_ds, source_bo=source_bo_id, source_id=source_id,
+        source_item=source_item, source_qty=source_qty, pool=rule["pool"])
+    if state.consumed_qty > state.source_qty + _QTY_EPSILON:
         raise DocFlowDeriveError(
             "OVER_DERIVE",
             "超额派生被拒（事务已回滚）: 源行 {0}.id={1} 数量={2}, "
             "本次后已消耗={3}, 超出={4}".format(
-                source_bo_id, source_id, source_qty, consumed,
-                round(consumed - source_qty, 9),
+                source_bo_id, source_id, state.source_qty,
+                state.consumed_qty,
+                round(state.consumed_qty - state.source_qty, 9),
             ),
         )
 
     return DeriveResult(
         edge_id=edge_id, target_id=target_id, replay=False,
-        source_qty=source_qty, consumed_qty=consumed,
-        open_qty=source_qty - consumed,
+        source_qty=state.source_qty, consumed_qty=state.consumed_qty,
+        open_qty=state.open_qty,
         source_id=source_id,
         source_item=source_item,
         target_item=ed_item,

@@ -37,12 +37,12 @@ class ReceiptCreationMixin:
         """按单据类型指向的序列取号（R-RC-8：必须在开事务前调用）。"""
         if _blank(document_type_id) or _blank(receipt_date):
             return None
-        from meta.services.document_number_service import (
-            DocumentNumberError, DocumentNumberService)
+        from meta.core.doc_flow_conversion import allocate_conversion_number
+        from meta.services.document_number_service import DocumentNumberError
         try:
-            return DocumentNumberService(self.ds).allocate_for(
-                'receipt', {'document_type_id': document_type_id,
-                            'receipt_date': receipt_date})
+            return allocate_conversion_number(
+                self.ds, 'receipt', document_type_id=document_type_id,
+                business_date=receipt_date, date_field='receipt_date')
         except DocumentNumberError as error:
             raise ReceiptError(str(error), field_name='receipt_no',
                                rule='RC_NUMBER_REQUIRED') from error

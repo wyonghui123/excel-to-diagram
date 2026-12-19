@@ -17,7 +17,10 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from meta.core.doc_flow_batch_engine import derive_batch
-from meta.core.doc_flow_derive_engine import _consumed_in_pool, _num
+from meta.core.doc_flow_conversion import (
+    ConversionQtyError, open_quantity, resolve_quantity,
+)
+from meta.core.doc_flow_derive_engine import _num
 from meta.core.doc_flow_schema import DOC_FLOW_CONSUMED_VIEW
 from meta.core.models import registry
 from meta.core.rule_provider import get_doc_flow_rule, list_doc_flow_rules
@@ -358,23 +361,18 @@ class DocFlowService:
                     "DOC_FLOW_SOURCE_NOT_FOUND",
                     "上游记录不存在: {0}".format(item["source_id"]), 404)
             total_qty = _num(rows[0][0])
-            consumed = _consumed_in_pool(
-                self.app_ds, rule.get("source_bo"), item["source_id"],
-                item["source_item"], pool)
-            open_qty = total_qty - consumed
-            if item["quantity"] is None:
-                if open_qty <= _QTY_EPSILON:
-                    raise DocFlowServiceError(
-                        "DOC_FLOW_QTY_INVALID",
-                        "上游已结清，无可用数量: {0}".format(item["source_id"]), 400)
-                item["quantity"] = open_qty
-            elif item["quantity"] > open_qty + _QTY_EPSILON:
+            try:
+                state = open_quantity(
+                    self.app_ds, source_bo=rule.get("source_bo"),
+                    source_id=item["source_id"],
+                    source_item=item["source_item"],
+                    source_qty=total_qty, pool=pool)
+                item["quantity"] = resolve_quantity(
+                    state, item["quantity"], source_id=item["source_id"],
+                    source_item=item["source_item"])
+            except ConversionQtyError as exc:
                 raise DocFlowServiceError(
-                    "DOC_FLOW_QTY_EXCEEDED", "本次生成数量超过未结量", 409,
-                    {"source_id": item["source_id"],
-                     "source_item": item["source_item"],
-                     "open_qty": open_qty,
-                     "requested": item["quantity"]})
+                    exc.code, exc.message, exc.status, exc.details) from exc
 
     def _raise_mapped(self, exc: Exception) -> None:
         code = getattr(exc, "code", "")

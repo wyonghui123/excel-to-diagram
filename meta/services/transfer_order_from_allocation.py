@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.bo_error import BoDomainError
 from meta.core.action_kernel import created_id
-from meta.core.doc_flow_attach import attach_edge
+from meta.core.doc_flow_conversion import write_conversion_edge
 from meta.core.guard_support import REQUIRE_VALUE, as_decimal_or_raise
 
 logger = logging.getLogger(__name__)
@@ -425,7 +425,7 @@ class TransferOrderFromAllocationService:
                  float(row['convert_qty']), _ALLOCATION_ACTIVE, now,
                  row['id']])
             # DOC_FLOW 阶段 2：需求分配 → 调拨行（attach 模式，失败降级不阻断）
-            attach_edge(
+            write_conversion_edge(
                 self.ds, self.platform_ds, 'allocation_to_transfer_line',
                 row['id'], line_id, float(row['convert_qty']),
                 target_item=str(line_id), unit=str(uom_id or ''),
