@@ -147,6 +147,17 @@ ui_actions:
     permission: org_hierarchy:publish
     action: org_hierarchy_version.publish
     visible_when: "status == 'draft'"
+    # [OM-UI-P0 2026-12-19] 复用既有 DetailPage input_fields 入参弹窗（不新增 params DSL）
+    confirm_message: 发布后将重建层级闭包，确认发布？
+    input_fields:
+      - field: effective_from
+        label: 生效日期
+        type: date
+        required: true
+      - field: change_note
+        label: 变更说明
+        type: text
+        required: false
   archive:
     label: 归档
     icon: archive
@@ -154,6 +165,7 @@ ui_actions:
     permission: org_hierarchy:archive
     action: org_hierarchy_version.archive
     visible_when: "status == 'published'"
+    confirm_message: 归档后该版本不可再发布，确认归档？
 
 seeds:
   permissions:

@@ -159,6 +159,16 @@ class OrgManagementMultiviewMetadataTest(unittest.TestCase):
         self.assertEqual(cancel['input_fields'][0]['type'], 'textarea')
         self.assertTrue((adj.get('ui_actions') or {}).get('publish', {}).get('confirm_message'))
 
+        version = _load('org_hierarchy_version')
+        publish = (version.get('ui_actions') or {}).get('publish') or {}
+        self.assertEqual(publish.get('action'), 'org_hierarchy_version.publish')
+        self.assertTrue(publish.get('confirm_message'))
+        fields = {f.get('field'): f for f in publish.get('input_fields') or ()}
+        self.assertEqual(fields['effective_from'].get('type'), 'date')
+        self.assertTrue(fields['effective_from'].get('required'))
+        self.assertEqual(fields['change_note'].get('type'), 'text')
+        self.assertFalse(fields['change_note'].get('required'))
+
 
 class OrgStructureFacadeSsotTest(unittest.TestCase):
     def setUp(self):

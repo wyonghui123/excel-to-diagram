@@ -440,6 +440,7 @@ def get_org_permission_config(org_id):
 
         payload.update({
             'as_of': point,
+            'source_mode': trace_mode,
             'security_org_id': org_id,
             'security_path': security_path,
             'source_trace': {
