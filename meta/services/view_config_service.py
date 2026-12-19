@@ -545,14 +545,16 @@ class ViewConfigService:
             if getattr(getattr(config, 'list', None), 'data_source', None):
                 lst = config.list
                 if not lst.columns:
+                    # 仅“只声明 data_source、无列”的只读列表沿用自动生成；
+                    # 既有显式列的资源页（audit_log 等）保持原配置，不补 detail/form。
                     built_list = self.build_list_view_from_fields(object_type)
                     lst.columns = built_list.columns
                     if not lst.actions:
                         lst.actions = built_list.actions
-                if not getattr(getattr(config, 'detail', None), 'facets', None):
-                    config.detail = self.build_detail_view_from_fields(object_type)
-                if not getattr(getattr(config, 'form', None), 'sections', None):
-                    config.form = self.build_form_view_from_fields(object_type)
+                    if not getattr(getattr(config, 'detail', None), 'facets', None):
+                        config.detail = self.build_detail_view_from_fields(object_type)
+                    if not getattr(getattr(config, 'form', None), 'sections', None):
+                        config.form = self.build_form_view_from_fields(object_type)
             if config.list:
                 meta_object = registry.get(object_type)
                 if meta_object:
