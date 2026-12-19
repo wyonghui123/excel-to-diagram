@@ -225,16 +225,16 @@ Phase 5 业务切换与验证：Comparison/Setup Data Reports、健康检查、�
 
 | ID | 任务 | 验收 | 门禁/依赖 |
 |---|---|---|---|
-| CD-2 | `type_definitions` 租户级迁移：`tenant_id`、租户视图、唯一键、模板/租户初始化、守卫/缓存/测试 | 跨租户隔离；回填/模板复制幂等；引用/编号绑定正确 | 20.1 已决策；平台模板口径确认 |
-| CD-3 | Document Conversion 租户级与 Copy Control 归一：`doc_flow_rule` 平台默认+租户覆盖；方向/过滤/公式/映射/拆合声明式；发布/审计 | 下推/拉单/分拆/合并/过滤/公式场景；租户覆盖生效；无效配置阶段拒绝；`doc_flow_edges` 一致 | CD-1、CD-2（类型约束）、表达式 owner |
+| CD-2（已完成 2026-12-19） | `type_definitions` 租户级迁移：`tenant_id`、租户视图、唯一键、模板/租户初始化、守卫/缓存/测试；`v620__type_definitions_tenant.py` + `type_dictionary_tenant.py` | 跨租户隔离；回填/模板复制幂等；引用/编号绑定正确 | 20.1 已决策；平台模板口径确认 |
+| CD-3（已完成 2026-12-19） | Document Conversion 租户级与 Copy Control 归一：`doc_flow_rule` 平台默认+租户覆盖；方向/过滤/公式/映射/拆合声明式；发布/审计；`doc_conversion_contract.py` + `v621__doc_flow_rule_tenant_overrides.py` | 下推/拉单/分拆/合并/过滤/公式场景；租户覆盖生效；无效配置阶段拒绝；`doc_flow_edges` 一致 | CD-1、CD-2（类型约束）、表达式 owner |
 | AI-L4（契约映射已完成 2026-12-19） | 主数据种子与配置包入口/账本隔离：`meta/core/master_data_seed_contract.py` 提供独立 seed manifest/seed_ref 校验、配置包种子隔离断言、零写入 dry-run 规划（insert/update/skip/preserve/manual_merge + 行级错误）；运行时导入服务/独立账本按 CD-4 门禁落码 | 主数据不能进 Customizing Package；seed dry-run/幂等/冲突通过（`test_master_data_seed_contract.py`） | P2，可与 CD-2 并行 |
-| AI-L7 | 升级预览与兼容性评估：统一 `predicted_disposition`（insert/update/skip/preserve/manual_merge/revert）+ 冲突优先级/审阅状态；N-1 升级/回滚/迁移 roundtrip/租户覆盖保留测试集；dry-run 零写入报告 | 预览 dry-run 零写入；预测处置/冲突报告可导出；N-1 升级/回滚/覆盖保留测试通过 | AI-L0；包契约随 CD-4 落地 |
+| AI-L7（契约映射已完成 2026-12-19） | 升级预览与兼容性评估：`meta/core/upgrade_preview_contract.py` 唯一持有 `predicted_disposition`（insert/update/skip/preserve/manual_merge/revert）+ 冲突优先级/审阅状态 + 零写入报告/hash；N-1 升级/回滚/迁移 roundtrip/租户覆盖保留测试集；运行时 apply 随 CD-4 门禁接线 | 预览 dry-run 零写入；预测处置/冲突报告可导出；N-1 升级/回滚/覆盖保留测试通过（`test_upgrade_preview_contract.py`、`test_customizing_package_contract.py`） | AI-L0；包契约随 CD-4 落地 |
 
 ### Phase 3：扩展包与通用 Package 运行时（真实触发门禁后）
 
 | ID | 任务 | 验收 | 门禁/依赖 |
 |---|---|---|---|
-| CD-4 | 通用 Customizing Package（Export/Import）信封：按 §9 决策 9 建 **owner component registry + 生成 JSON Schema**；按 §9 决策 5 用 zip + canonical JSON + `MANIFEST.sha256`；scope、plan/compare/dry-run/apply/audit；种子 component 适配器；按 §9 决策 2 默认 create/update、preserve、不删除；**不建 CTS Transport** | dry-run/compare 零写入；依赖顺序/环检测；幂等重放；不自动删除/覆盖保留；跨租户隔离；结果/错误明细；JSON Schema/hash 稳定 | CD-2、ADR-0003、§9 决策 1/2/5/9；不阻塞 CD-1/CD-3 局部交付 |
+| CD-4（契约前置已完成 2026-12-19；运行时待门禁） | 通用 Customizing Package（Export/Import）信封：owner `meta/core/customizing_package.py` + 生成 JSON Schema；zip + canonical JSON + `MANIFEST.sha256`；scope/依赖拓扑/零写入 plan/compare 与纯内存 apply 模拟；种子隔离接入 `master_data_seed_contract`；按 §9 决策 2 默认 create/update、preserve、不删除；运行时表/API/UI/账本待门禁接线；**不建 CTS Transport** | dry-run/compare 零写入；依赖顺序/环检测；幂等重放；不自动删除/覆盖保留；跨租户隔离；结果/错误明细；JSON Schema/hash 稳定（`test_customizing_package_contract.py`） | CD-2、ADR-0003、§9 决策 1/2/5/9；不阻塞 CD-1/CD-3 局部交付 |
 | CD-5 | `rule_model` component 适配：Rule Package 接入通用 Package，守 M9c-1/2 门禁 | Rule Package 原子发布/回滚不退化；不混用种子策略 | M9c-1/2 触发、CD-4 |
 | AI-L6 | 扩展包复合模型（按 §9 决策 1/2/3/5/7/9）：正式命名 EP、`package_type`/publisher/namespace/version；复合 manifest（code_extension + customizing baseline + seed 模板引用 + artifacts 物理子包）、managed_properties、upgrade_policy（默认 pull/stage/update 规则）、override_policy、覆盖解析、升级保留策略 | 命名/子类/命名空间/版本校验；显式拆物理子包；升级不覆盖租户覆盖/不删租户新增；默认 pull/审批/push 白名单；预测处置/升级模式；包 roundtrip/租户隔离 | AI-L0、CD-4、§9 决策；扩展包立项时实施 |
 | CD-6 | `attribute_dictionary` component 适配：按 §9 决策 6 落租户物化基线 + `origin`/`source_package_code/version` provenance（平台行仍 tenant_id=0）；扩展 `attribute_definition.yaml`/`attribute_scope.yaml`/`item_group_attributes.yaml` 与 `attribute_scope_service.py`（同层 item_group>object）；值表/`attribute_promotion` 排除 | 特征定义/范围/物料组模板可导出/比较/导入；三层层级/覆盖保留/跨租户隔离；值表/提升不入包；无第二解析引擎 | CD-4、AI-L6、§9 决策 6；属性 schema 改造 |
@@ -244,6 +244,8 @@ Phase 5 业务切换与验证：Comparison/Setup Data Reports、健康检查、�
 | AI-L11 | 元数据模型驱动守卫：component registry/export 字段从 `meta/schemas`+`schema_metadata`+`rule_targets` 派生（不硬编码列清单）；`doc_flow_rule` 元数据债务、属性/类型字典租户元数据、包管理 UI 元数据化纳入验收；扩展 `rule_model_audit`/`schema_lint` | 无第二份字段/目标/组件/枚举清单；导出字段由 schema 元数据派生；doc_flow/属性/类型字典元数据声明与测试通过；UI 元数据化 | AI-L0、AI-L9；P1/P2，随 AI-L10 先行 |
 
 **顺序建议**：Phase 0（AI-L0/AI-L2/AI-L1/AI-L10/AI-L11）→ Phase 1（CD-1）→ Phase 2（CD-2/CD-3、AI-L4、AI-L9 契约映射）→ Phase 3（CD-4、CD-5、CD-6、AI-L6、AI-L7、AI-L8，门禁触发后）。M9c-1/2、M10b-1+ 原门禁不变。
+
+> 2026-12-19 进展：CD-2/CD-3 已完成；CD-4/AI-L7 已按 §15.15.6 #5 先落 owner 纯函数、契约与审计守卫（未建运行时表/API/UI，运行时接线仍待真实分发门禁）。
 
 ---
 

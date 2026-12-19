@@ -103,6 +103,42 @@ def test_doc_ssot_detects_missing_spec(tmp_path):
     assert 'SSOT_SPEC_MISSING' in _codes(findings)
 
 
+def test_doc_ssot_detects_component_owner_drift(monkeypatch):
+    from meta.core import customizing_package as cp
+
+    monkeypatch.setattr(
+        cp, 'COMPONENT_KINDS', tuple(reversed(cp.COMPONENT_KINDS)))
+    findings = audit.audit_doc_ssot()
+    assert 'SSOT_COMPONENT_OWNER_DIVERGE' in _codes(findings)
+
+
+def test_doc_ssot_detects_disposition_owner_drift(monkeypatch):
+    from meta.core import upgrade_preview_contract as preview
+
+    monkeypatch.setattr(
+        preview, 'PREDICTED_DISPOSITIONS',
+        tuple(reversed(preview.PREDICTED_DISPOSITIONS)))
+    findings = audit.audit_doc_ssot()
+    assert 'SSOT_DISPOSITION_OWNER_DIVERGE' in _codes(findings)
+
+
+def test_metadata_driven_detects_component_export_field_drift(monkeypatch):
+    from meta.core import customizing_package as cp
+
+    original = cp.component_registry()
+
+    def _drifted():
+        data = json.loads(json.dumps(original))
+        first_kind = cp.COMPONENT_KINDS[0]
+        first_schema = next(iter(data[first_kind]['entities']))
+        data[first_kind]['entities'][first_schema]['export_fields'] = ['ghost']
+        return data
+
+    monkeypatch.setattr(cp, 'component_registry', _drifted)
+    findings = audit.audit_metadata_driven()
+    assert 'METADATA_COMPONENT_EXPORT_DRIFT' in _codes(findings)
+
+
 def test_metadata_driven_detects_unknown_target_field(monkeypatch):
     from meta.core.rule_targets import RULE_TARGETS
 

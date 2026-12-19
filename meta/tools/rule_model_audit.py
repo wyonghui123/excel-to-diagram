@@ -1422,6 +1422,36 @@ def audit_doc_ssot(
             disposition_count=len(dispositions)))
         return findings
 
+    from meta.core import layered_delivery_contract as contract
+    try:
+        from meta.core import customizing_package as cp
+        owner_kinds = tuple(cp.COMPONENT_KINDS)
+        if owner_kinds != kinds:
+            findings.append(_finding(
+                'doc_ssot', 'error', 'SSOT_COMPONENT_OWNER_DIVERGE',
+                'component registry owner 与 spec §3.2 不一致: owner=%r spec=%r'
+                % (owner_kinds, kinds),
+                file=contract.COMPONENT_REGISTRY_OWNER))
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'doc_ssot', 'error', 'SSOT_COMPONENT_OWNER_MISSING',
+            'component registry owner 不可用: %s' % exc,
+            file=contract.COMPONENT_REGISTRY_OWNER))
+    try:
+        from meta.core import upgrade_preview_contract as preview
+        owner_dispositions = tuple(preview.PREDICTED_DISPOSITIONS)
+        if owner_dispositions != dispositions:
+            findings.append(_finding(
+                'doc_ssot', 'error', 'SSOT_DISPOSITION_OWNER_DIVERGE',
+                'predicted_disposition owner 与 spec §6.1 不一致: owner=%r spec=%r'
+                % (owner_dispositions, dispositions),
+                file=contract.UPGRADE_PREVIEW_OWNER))
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'doc_ssot', 'error', 'SSOT_DISPOSITION_OWNER_MISSING',
+            'upgrade preview owner 不可用: %s' % exc,
+            file=contract.UPGRADE_PREVIEW_OWNER))
+
     kind_threshold = max(4, len(kinds) - 2)
     disposition_threshold = max(3, len(dispositions) - 2)
     bullet_kind_re = re.compile(
@@ -1472,6 +1502,8 @@ def audit_doc_ssot(
     for path in _iter_scan_python_files(
             root, ('meta/core', 'meta/services', 'meta/tools', 'meta/api')):
         rel = path.relative_to(root).as_posix()
+        if rel == contract.COMPONENT_REGISTRY_OWNER:
+            continue
         try:
             text = path.read_text(encoding='utf-8')
         except Exception:  # noqa: BLE001
@@ -1578,6 +1610,36 @@ def audit_metadata_driven(
         findings.append(_finding(
             'metadata_driven', 'error', 'METADATA_TARGET_SCHEMA_MISSING',
             'doc_flow_rule 不得进入 rule_model 包目标', target='doc_flow_rule'))
+
+    try:
+        from meta.core import customizing_package as cp
+        registry = cp.component_registry()
+        fresh = cp.build_component_registry()
+        for kind in cp.COMPONENT_KINDS:
+            current_entry = registry.get(kind) or {}
+            fresh_entry = fresh.get(kind) or {}
+            if (current_entry.get('export_fields')
+                    != fresh_entry.get('export_fields')):
+                findings.append(_finding(
+                    'metadata_driven', 'error',
+                    'METADATA_COMPONENT_EXPORT_DRIFT',
+                    'component %s 导出字段与 schema 元数据派生不一致' % kind,
+                    component=kind))
+            for schema_name, entity in (
+                    current_entry.get('entities') or {}).items():
+                expected = cp.derive_export_fields(schema_name)
+                if tuple(entity.get('export_fields') or ()) != expected:
+                    findings.append(_finding(
+                        'metadata_driven', 'error',
+                        'METADATA_COMPONENT_EXPORT_DRIFT',
+                        'component %s/%s export_fields 未由 schema 元数据派生'
+                        % (kind, schema_name),
+                        component=kind, schema=schema_name))
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'metadata_driven', 'error',
+            'METADATA_COMPONENT_REGISTRY_FAILED',
+            'component registry 元数据校验失败: %s' % exc))
 
     for schema_name, task in sorted(contract.KNOWN_METADATA_DEBT.items()):
         path = sm.SCHEMA_DIR / f'{schema_name}.yaml'
