@@ -5,6 +5,7 @@
 # 边界:
 #   - 只允许 create，禁止 update / delete；状态由服务层判定后写入。
 #   - group_id 为打卡时的考勤组快照，写入后只读。
+#   - work_location_id 为打卡时考勤组工作站点快照，写入后只读，不改写历史。
 #   - consent_id 无 consent 对象，仅存整数引用，不建关系。
 #   - deletion_policy mode=restrict 且 restrict_on 为空（不挂级联）。
 #   - origin_type / origin_id 为「业务补录溯源」：由补签单审批通过后写入，
@@ -259,6 +260,51 @@ fields:
       editable: false
       fieldGroup: 归属快照
       fieldGroupPosition: 50
+
+  - id: work_location_id
+    name: 工作站点
+    type: integer
+    db_column: work_location_id
+    nullable: true
+    description: 打卡时工作站点快照（写入后只读）
+    semantics:
+      meaning: 打卡时工作站点快照
+      readonly_always: true
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 地点编码
+            width: 140
+          - field: name
+            label: 地点名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+      editable: false
+      fieldGroup: 归属快照
+      fieldGroupPosition: 55
 
   - id: location_lat
     name: 纬度
@@ -804,7 +850,8 @@ ui_view_config:
         columns:
           - fields: [employee_id, punch_time]
           - fields: [punch_type, method]
-          - fields: [group_id, status]
+          - fields: [group_id, work_location_id]
+          - fields: [status]
       - title: 定位与环境
         columns:
           - fields: [location_lat, location_lng]
@@ -829,7 +876,7 @@ ui_view_config:
       - id: basic
         label: 打卡信息
         type: fields
-        fields: [employee_id, punch_time, punch_type, method, group_id, status, org_id]
+        fields: [employee_id, punch_time, punch_type, method, group_id, work_location_id, status, org_id]
       - id: environment
         label: 定位与环境
         type: fields

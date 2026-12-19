@@ -37,6 +37,7 @@ from meta.services.piece_rate_service import (
 )
 from meta.services.payroll_item_service import load_item_rules, load_unit_codes
 from meta.core.coercion import now_str
+from meta.core.repository_support import column_exists
 
 # 薪资项编码
 ITEM_WORK_MINUTES = 'ATT_WORK_MINUTES'
@@ -99,6 +100,8 @@ LINE_DTO_KEYS = (
     'external_item_code', 'quantity', 'unit', 'amount', 'currency',
     'source_type', 'source_id', 'period_start', 'period_end', 'batch_version',
     'social_insurance_city', 'payroll_profile_code', 'cost_center_code',
+    # [P1 T08] 可选维度：时间录入码 / 项目（未填时 None，旧库缺列时兼容为 None）
+    'time_entry_code_id', 'project_id',
 )
 
 # 批次状态
@@ -300,11 +303,14 @@ def add_payroll_line(conn: sqlite3.Connection, tenant_id: int, batch_id: int,
                      source_type: Optional[str] = None,
                      source_id: Optional[int] = None,
                      social_insurance_city: Optional[str] = None,
-                     payroll_profile_code: Optional[str] = None) -> Dict[str, Any]:
+                     payroll_profile_code: Optional[str] = None,
+                     time_entry_code_id: Optional[int] = None,
+                     project_id: Optional[int] = None) -> Dict[str, Any]:
     """写入一条薪资输入明细行。
 
     social_insurance_city / payroll_profile_code 是 build 时冻结的薪资关系快照
     （spec §2.6 / §10-S6），只能由 `build_payroll_lines` 传入，手工加行保持为空。
+    time_entry_code_id / project_id 为 P1 可选维度（未填为 NULL；旧库缺列时忽略）。
 
     Raises:
         ValueError: INVALID_ITEM_CODE / INVALID_UNIT / PAYROLL_AMOUNT_FORBIDDEN
@@ -338,15 +344,26 @@ def add_payroll_line(conn: sqlite3.Connection, tenant_id: int, batch_id: int,
         raise ValueError('DUPLICATE_PAYROLL_LINE')
 
     now = now_str()
+    columns = [
+        'tenant_id', 'batch_id', 'employee_id', 'item_code', 'quantity', 'unit',
+        'amount', 'source_type', 'source_id', 'social_insurance_city',
+        'payroll_profile_code',
+    ]
+    values: List[Any] = [
+        tenant_id, batch_id, employee_id, item_code, quantity, unit, amount,
+        source_type, source_id, social_insurance_city, payroll_profile_code,
+    ]
+    for col, val in (('time_entry_code_id', time_entry_code_id),
+                     ('project_id', project_id)):
+        if column_exists(conn, 'attendance_payroll_input_lines', col):
+            columns.append(col)
+            values.append(val)
+    columns.extend(['created_at', 'updated_at'])
+    values.extend([now, now])
     cur = conn.execute(
-        'INSERT INTO attendance_payroll_input_lines '
-        '(tenant_id, batch_id, employee_id, item_code, quantity, unit, amount, '
-        ' source_type, source_id, social_insurance_city, payroll_profile_code, '
-        ' created_at, updated_at) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        (tenant_id, batch_id, employee_id, item_code, quantity, unit, amount,
-         source_type, source_id, social_insurance_city, payroll_profile_code,
-         now, now),
+        'INSERT INTO attendance_payroll_input_lines (%s) VALUES (%s)'
+        % (', '.join(columns), ', '.join('?' for _ in columns)),
+        tuple(values),
     )
     return {
         'line_id': cur.lastrowid,
@@ -356,6 +373,8 @@ def add_payroll_line(conn: sqlite3.Connection, tenant_id: int, batch_id: int,
         'quantity': quantity,
         'unit': unit,
         'amount': amount,
+        'time_entry_code_id': time_entry_code_id,
+        'project_id': project_id,
     }
 
 
@@ -741,11 +760,18 @@ def build_payroll_export_payload(conn: sqlite3.Connection, tenant_id: int,
         ).fetchone()
         org_code = row[0] if row else None
 
+    line_table = 'attendance_payroll_input_lines'
+    tec_expr = ('l.time_entry_code_id'
+                if column_exists(conn, line_table, 'time_entry_code_id') else 'NULL')
+    project_expr = ('l.project_id'
+                    if column_exists(conn, line_table, 'project_id') else 'NULL')
     rows = conn.execute(
         'SELECT l.employee_id, e.employee_no, e.name, l.item_code, l.quantity, '
         '       l.unit, l.amount, l.source_type, l.source_id, '
-        '       l.social_insurance_city, l.payroll_profile_code '
+        '       l.social_insurance_city, l.payroll_profile_code, '
+        '       %s, %s '
         'FROM attendance_payroll_input_lines l '
+        % (tec_expr, project_expr) +
         'LEFT JOIN employees e ON e.id = l.employee_id '
         '  AND e.tenant_id = l.tenant_id '
         'WHERE l.tenant_id = ? AND l.batch_id = ? '
@@ -772,6 +798,7 @@ def build_payroll_export_payload(conn: sqlite3.Connection, tenant_id: int,
             r[7], r[8], batch['period_start'], batch['period_end'],
             int(batch['version'] or 0), r[9], r[10],
             None,  # cost_center_code：平台暂无成本中心主数据
+            r[11], r[12],
         )
         # 键集合唯一来源 = LINE_DTO_KEYS（导出方案列映射白名单同源派生）
         lines.append(dict(zip(LINE_DTO_KEYS, raw)))

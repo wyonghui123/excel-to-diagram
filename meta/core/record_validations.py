@@ -25,8 +25,10 @@ logger = logging.getLogger(__name__)
 
 RULES = frozenset({
     'required', 'required_if', 'min', 'max', 'min_length', 'max_length',
-    'regex', 'in',
+    'regex', 'in', 'exists_in',
 })
+
+_IDENTIFIER_RE = re.compile(r'^[a-z_][a-z0-9_]*$')
 
 
 def _empty(value: Any) -> bool:
@@ -46,8 +48,13 @@ def _message(item: Mapping[str, Any], field: str) -> str:
 
 
 def validate_record(meta_obj: Any, record: Mapping[str, Any],
-                    mode: str = 'create') -> List[str]:
-    """按声明校验单条记录；返回错误消息列表（未声明返回空）。"""
+                    mode: str = 'create',
+                    data_source: Any = None) -> List[str]:
+    """按声明校验单条记录；返回错误消息列表（未声明返回空）。
+
+    ``data_source`` 供 `exists_in` 规则查库；声明了 `exists_in` 的写入口必须传入，
+    缺失时不静默放行（按声明 message 报错）。
+    """
     items = [item for item in (getattr(meta_obj, 'validations', None) or ())
              if isinstance(item, Mapping) and item.get('field') and item.get('rule')]
     errors: List[str] = []
@@ -113,8 +120,51 @@ def validate_record(meta_obj: Any, record: Mapping[str, Any],
             accepted = item.get('values') or []
             if value not in accepted:
                 errors.append(_message(item, field))
+        elif rule == 'exists_in':
+            error = _validate_exists_in(item, field, value, data_source)
+            if error:
+                errors.append(error)
     errors.extend(_validate_declaration_rules(meta_obj, record))
     return errors
+
+
+def _validate_exists_in(item: Mapping[str, Any], field: str, value: Any,
+                        data_source: Any) -> str:
+    """`exists_in`：字段值必须在目标表中存在（可租户隔离 / 附加等值过滤）。"""
+    message = _message(item, field)
+    if data_source is None:
+        logger.warning('[validations] exists_in 缺少 data_source: %s', field)
+        return message
+    table = str(item.get('table') or '')
+    value_column = str(item.get('value_column') or 'id')
+    if not _IDENTIFIER_RE.match(table) or not _IDENTIFIER_RE.match(value_column):
+        logger.warning('[validations] exists_in 非法表/列名: %s.%s', table, value_column)
+        return message
+    sql = 'SELECT 1 FROM %s WHERE %s = ?' % (table, value_column)
+    params: List[Any] = [value]
+    filters = item.get('filters')
+    if isinstance(filters, Mapping):
+        for column, expected in filters.items():
+            if not _IDENTIFIER_RE.match(str(column)):
+                logger.warning('[validations] exists_in 非法过滤列: %s', column)
+                return message
+            sql += ' AND %s = ?' % column
+            params.append(expected)
+    if item.get('tenant_scoped', True):
+        try:
+            from meta.core.tenant_context import current_tenant_id
+            from meta.core.tenant_sql_guard import has_tenant_column
+            if has_tenant_column(data_source, table):
+                sql += ' AND tenant_id = ?'
+                params.append(current_tenant_id())
+        except Exception as exc:  # noqa: BLE001 - 探测失败按无租户列处理
+            logger.warning('[validations] exists_in 租户列探测失败: %s', exc)
+    try:
+        row = data_source.execute(sql + ' LIMIT 1', tuple(params)).fetchone()
+    except Exception as exc:  # noqa: BLE001 - 查询失败按校验失败（fail-closed）
+        logger.warning('[validations] exists_in 查询失败: %s', exc)
+        return message
+    return '' if row else message
 
 
 def _validate_declaration_rules(meta_obj: Any,

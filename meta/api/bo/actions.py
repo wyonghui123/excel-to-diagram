@@ -132,7 +132,8 @@ def validate_bo_payload(object_type):
     # [DP-09 2026-11-22] 预校验同步声明式 validations，避免"预校验通过、
     # 真实创建被拒"的两套判定。
     from meta.core.record_validations import validate_record
-    for message in validate_record(meta_obj, data, mode=mode):
+    for message in validate_record(meta_obj, data, mode=mode,
+                                   data_source=_get_data_source()):
         errors.append({
             'field_id': '',
             'field_name': '',

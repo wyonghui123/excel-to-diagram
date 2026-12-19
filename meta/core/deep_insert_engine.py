@@ -338,7 +338,8 @@ class DeepInsertEngine:
                 logger.warning('[deep_insert] 默认值解析失败（不阻断写入）: %s', e)
 
         from meta.core.record_validations import validate_record
-        errors = validate_record(meta_obj, payload, mode=mode)
+        errors = validate_record(meta_obj, payload, mode=mode,
+                                 data_source=data_source)
         if errors:
             return payload, ActionResult(
                 success=False,

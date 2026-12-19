@@ -16,6 +16,8 @@
 """
 from __future__ import annotations
 
+import json
+import math
 import sqlite3
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
@@ -124,31 +126,117 @@ def _is_duplicate_short_window(
 # 合法性判定
 # ---------------------------------------------------------------------------
 
+def _parse_json_list(value: Any) -> List[Any]:
+    if not value:
+        return []
+    try:
+        data = json.loads(value) if isinstance(value, str) else value
+    except (TypeError, ValueError):
+        return []
+    return data if isinstance(data, list) else []
+
+
+def _haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """两点球面距离（米）。"""
+    radius = 6371000.0
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    d_phi = math.radians(lat2 - lat1)
+    d_lambda = math.radians(lng2 - lng1)
+    a = (math.sin(d_phi / 2) ** 2
+         + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2) ** 2)
+    return 2 * radius * math.asin(math.sqrt(a))
+
+
+def _load_group_rule_context(
+    conn: sqlite3.Connection,
+    tenant_id: int,
+    group_id: Optional[int],
+) -> Optional[Dict[str, Any]]:
+    """读取考勤组打卡规则与绑定站点坐标/白名单（一次查询）。"""
+    if not group_id:
+        return None
+    cur = conn.execute(
+        'SELECT p.methods, p.gps_radius_m, p.wifi_bssids, p.device_ids, '
+        '       g.work_location_id, l.latitude, l.longitude '
+        'FROM attendance_groups g '
+        'LEFT JOIN attendance_punch_rules p '
+        '  ON p.id = g.punch_rule_id AND p.tenant_id = g.tenant_id '
+        'LEFT JOIN locations l '
+        '  ON l.id = g.work_location_id AND l.tenant_id = g.tenant_id '
+        'WHERE g.tenant_id = ? AND g.id = ? LIMIT 1',
+        (tenant_id, group_id),
+    )
+    row = cur.fetchone()
+    if not row:
+        return None
+    return {
+        'methods_raw': row[0],
+        'gps_radius_m': row[1],
+        'wifi_bssids': _parse_json_list(row[2]),
+        'device_ids': _parse_json_list(row[3]),
+        'work_location_id': row[4],
+        'latitude': row[5],
+        'longitude': row[6],
+    }
+
+
+def _evaluate_punch_rule(
+    context: Optional[Dict[str, Any]],
+    method: str,
+    payload: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """按考勤组规则判定打卡合规性（方法 / 模拟定位 / GPS 半径 / WiFi / 设备白名单）。"""
+    if context is None:
+        return True  # 考勤组不存在时不阻断（避免脏数据阻塞）
+    if context.get('methods_raw') is not None:
+        allowed = _parse_json_list(context.get('methods_raw'))
+        if method not in allowed:
+            return False
+    data = payload or {}
+    site_lat, site_lng = context.get('latitude'), context.get('longitude')
+    if site_lat is not None and site_lng is not None:
+        if bool(data.get('is_mock_location')):
+            return False
+        if method == 'GPS':
+            lat_raw, lng_raw = data.get('location_lat'), data.get('location_lng')
+            if lat_raw is None or lng_raw is None:
+                return False
+            try:
+                lat, lng = float(lat_raw), float(lng_raw)
+                target_lat, target_lng = float(site_lat), float(site_lng)
+            except (TypeError, ValueError):
+                return False
+            try:
+                radius = float(context.get('gps_radius_m'))
+            except (TypeError, ValueError):
+                radius = 100.0
+            if _haversine_m(lat, lng, target_lat, target_lng) > radius:
+                return False
+    if method == 'WIFI' and context.get('wifi_bssids'):
+        if data.get('wifi_bssid') not in context['wifi_bssids']:
+            return False
+    if method == 'DEVICE' and context.get('device_ids'):
+        if data.get('device_id') not in context['device_ids']:
+            return False
+    return True
+
+
 def _validate_method_in_punch_rule(
     conn: sqlite3.Connection,
     tenant_id: int,
     group_id: Optional[int],
     method: str,
+    payload: Optional[Dict[str, Any]] = None,
 ) -> bool:
-    """打卡方式需命中考勤组 punch_rule.methods（JSON array）。
+    """打卡合规校验（方法白名单 + 站点围栏/模拟定位 + WiFi/设备白名单）。
 
-    若 group_id 为空（MANUAL / 未绑定考勤组），默认放行。
+    若 group_id 为空（未绑定考勤组）或 method=MANUAL，默认放行。
     返回 False → status=INVALID。
     """
     if not group_id or method == 'MANUAL':
         return True
-    cur = conn.execute(
-        'SELECT p.methods FROM attendance_groups g '
-        'JOIN attendance_punch_rules p ON p.id=g.punch_rule_id '
-        'WHERE g.tenant_id=? AND g.id=? LIMIT 1',
-        (tenant_id, group_id),
-    )
-    row = cur.fetchone()
-    if not row:
-        return True  # 考勤组不存在时不阻断（避免脏数据阻塞）
-    import json as _json
-    allowed = _json.loads(row[0] or '[]')
-    return method in allowed
+    context = _load_group_rule_context(conn, tenant_id, group_id)
+    return _evaluate_punch_rule(context, method, payload)
 
 
 # ---------------------------------------------------------------------------
@@ -224,7 +312,12 @@ def record_punch(
 
     # --- 合法性判定 ---
     group_id = payload.get('group_id')
-    valid = _validate_method_in_punch_rule(conn, tenant_id, group_id, method)
+    context = _load_group_rule_context(conn, tenant_id, group_id)
+    if not group_id or method == 'MANUAL':
+        valid = True
+    else:
+        valid = _evaluate_punch_rule(context, method, payload)
+    work_location_id = context.get('work_location_id') if context else None
     status = _STATUS_VALID if valid else _STATUS_INVALID
 
     # --- 构造 INSERT dict ---
@@ -235,6 +328,7 @@ def record_punch(
         'punch_type': punch_type,
         'method': method,
         'group_id': group_id,
+        'work_location_id': work_location_id,
         'source': source,
         'external_id': external_id,
         'client_uuid': client_uuid,

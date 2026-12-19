@@ -22,6 +22,8 @@ import sqlite3
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Sequence
 
+from meta.core.repository_support import column_exists
+
 SCOPE_EMPLOYEE = 'EMPLOYEE'
 SCOPE_ORG = 'ORG'
 SCOPE_POSITION = 'POSITION'
@@ -230,7 +232,7 @@ def resolve_group(conn: sqlite3.Connection, tenant_id: int, employee_id: int,
     group_id = resolve_group_id(conn, tenant_id, employee_id, work_date)
     cursor = conn.execute(
         'SELECT g.id, g.code, g.name, g.group_type, g.work_time_system_id, '
-        '       g.default_shift_id, g.calendar_id, g.punch_rule_id, '
+        '       g.default_shift_id, g.calendar_id, g.work_location_id, g.punch_rule_id, '
         '       g.approval_policy_id, g.effective_from, g.effective_to, '
         '       g.org_id, g.status '
         'FROM attendance_groups g WHERE g.tenant_id = ? AND g.id = ? LIMIT 1',
@@ -303,14 +305,20 @@ def expand_members(conn: sqlite3.Connection, tenant_id: int, group_id: int,
 # 考勤组 → 规则装载
 # ---------------------------------------------------------------------------
 
-def resolve_rules(conn: sqlite3.Connection, tenant_id: int, group_id: int) -> Dict[str, Any]:
-    """装载考勤组规则束：组 + 工时制度 + 打卡规则 + 日历/班次/审批策略引用。
+def resolve_rules(conn: sqlite3.Connection, tenant_id: int, group_id: int,
+                  work_date: Any = None) -> Dict[str, Any]:
+    """装载考勤组规则束：组 + 工时制度 + 打卡规则 + 站点/日历/班次/审批策略引用。
+
+    ``work_date`` 用于判定打卡规则时点有效性（默认今日）。
 
     Raises:
         ValueError: ATTENDANCE_GROUP_MISSING / WORK_TIME_SYSTEM_MISSING /
-                    PUNCH_RULE_MISSING。
+                    PUNCH_RULE_MISSING / PUNCH_RULE_NOT_EFFECTIVE /
+                    WORK_LOCATION_MISSING / WORK_LOCATION_GEO_INVALID /
+                    APPROVAL_POLICY_MISSING。
     """
     group = resolve_group_by_id(conn, tenant_id, group_id)
+    effective_date = _date_text(work_date) or date.today().isoformat()
 
     work_time_system: Optional[Dict[str, Any]] = None
     if group.get('work_time_system_id'):
@@ -334,13 +342,48 @@ def resolve_rules(conn: sqlite3.Connection, tenant_id: int, group_id: int) -> Di
              'is_face_consent_required', 'rounding_mark_minutes', 'rounding_break_minutes',
              'is_round_to_schedule', 'late_grace_minutes', 'early_grace_minutes',
              'makeup_max_days_after', 'makeup_max_times_per_month', 'makeup_max_minutes',
-             'makeup_escalate_after', 'status'))
+             'makeup_escalate_after', 'status', 'effective_from', 'effective_to'))
         punch_rule = dict(punch_rule) if punch_rule else None
         if punch_rule is not None:
             for key in ('methods', 'wifi_bssids', 'device_ids'):
                 punch_rule[key] = _loads_list(punch_rule.get(key))
     if not punch_rule or str(punch_rule.get('status') or '').strip().lower() != 'active':
         raise ValueError('PUNCH_RULE_MISSING: attendance group has no active punch rule')
+    rule_start = _date_text(punch_rule.get('effective_from'))
+    rule_end = _date_text(punch_rule.get('effective_to'))
+    if ((rule_start and effective_date < rule_start)
+            or (rule_end and effective_date > rule_end)):
+        raise ValueError(
+            'PUNCH_RULE_NOT_EFFECTIVE: punch rule %s not effective on %s'
+            % (punch_rule.get('id'), effective_date))
+
+    work_location: Optional[Dict[str, Any]] = None
+    work_location_id = group.get('work_location_id')
+    if work_location_id:
+        work_location = _load_by_id(
+            conn, tenant_id, 'locations', work_location_id,
+            ('id', 'code', 'name', 'latitude', 'longitude'))
+        if not work_location:
+            raise ValueError(
+                'WORK_LOCATION_MISSING: work location %s not found' % work_location_id)
+        work_location = dict(work_location)
+        lat, lng = work_location.get('latitude'), work_location.get('longitude')
+        if (lat is None) != (lng is None):
+            raise ValueError(
+                'WORK_LOCATION_GEO_INVALID: work location %s has incomplete coordinates'
+                % work_location_id)
+
+    approval_policy_id = group.get('approval_policy_id')
+    if approval_policy_id:
+        sql = "SELECT 1 FROM approval_policies WHERE id = ? AND lower(COALESCE(status, '')) = 'active'"
+        params: List[Any] = [approval_policy_id]
+        if column_exists(conn, 'approval_policies', 'tenant_id'):
+            sql += ' AND tenant_id = ?'
+            params.append(tenant_id)
+        if not conn.execute(sql + ' LIMIT 1', params).fetchone():
+            raise ValueError(
+                'APPROVAL_POLICY_MISSING: approval policy %s not found or inactive'
+                % approval_policy_id)
 
     return {
         'group': group,
@@ -348,7 +391,9 @@ def resolve_rules(conn: sqlite3.Connection, tenant_id: int, group_id: int) -> Di
         'punch_rule': punch_rule,
         'calendar_id': group.get('calendar_id'),
         'default_shift_id': group.get('default_shift_id'),
-        'approval_policy_id': group.get('approval_policy_id'),
+        'work_location_id': work_location_id,
+        'work_location': work_location,
+        'approval_policy_id': approval_policy_id,
     }
 
 
@@ -356,7 +401,7 @@ def resolve_group_by_id(conn: sqlite3.Connection, tenant_id: int,
                         group_id: int) -> Dict[str, Any]:
     cursor = conn.execute(
         'SELECT g.id, g.code, g.name, g.group_type, g.work_time_system_id, '
-        '       g.default_shift_id, g.calendar_id, g.punch_rule_id, '
+        '       g.default_shift_id, g.calendar_id, g.work_location_id, g.punch_rule_id, '
         '       g.approval_policy_id, g.effective_from, g.effective_to, '
         '       g.org_id, g.status '
         'FROM attendance_groups g WHERE g.tenant_id = ? AND g.id = ? LIMIT 1',

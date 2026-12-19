@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-19 19:50:13.257739
+-- 生成时间: 2026-12-19 21:13:28.138145
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -45,6 +45,29 @@ CREATE TABLE IF NOT EXISTS absence_certifications (
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
+-- 假期资格条件: 假期计划适用人群条件（组织范围、司龄天数、周工时、性别限制、有效期）
+CREATE TABLE IF NOT EXISTS absence_eligibility_profiles (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    org_id INTEGER,
+    min_service_days INTEGER,
+    max_service_days INTEGER,
+    min_weekly_hours REAL,
+    max_weekly_hours REAL,
+    gender_limit VARCHAR(16) NOT NULL DEFAULT 'ANY' CHECK (gender_limit IN ('ANY', 'MALE', 'FEMALE')),
+    effective_from DATETIME,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code)
+)
+
 -- 假期台账: 假期事实台账（只追加；余额由累计流水派生）
 CREATE TABLE IF NOT EXISTS absence_ledgers (
     created_by VARCHAR(200),
@@ -79,11 +102,15 @@ CREATE TABLE IF NOT EXISTS absence_plans (
     code VARCHAR(40) NOT NULL,
     name VARCHAR(128) NOT NULL,
     absence_type_id INTEGER NOT NULL,
+    plan_kind VARCHAR(32) NOT NULL DEFAULT 'STANDARD' CHECK (plan_kind IN ('STANDARD', 'QUALIFICATION', 'DONATION', 'COMPENSATORY')),
+    accrual_term VARCHAR(32) NOT NULL DEFAULT 'CALENDAR_YEAR' CHECK (accrual_term IN ('CALENDAR_YEAR', 'ANNIVERSARY', 'PLAN_YEAR', 'FIXED')),
+    plan_year_start_month INTEGER,
     accrual_rule_id INTEGER,
     ceiling REAL,
     carryover_limit REAL,
     carryover_expire_month INTEGER,
     negative_limit REAL NOT NULL DEFAULT 0,
+    eligibility_profile_id INTEGER,
     eligibility_scope TEXT,
     effective_from DATETIME,
     effective_to DATETIME,
@@ -107,6 +134,8 @@ CREATE TABLE IF NOT EXISTS absence_reasons (
     name VARCHAR(128) NOT NULL,
     absence_type_id INTEGER,
     sort_order INTEGER NOT NULL DEFAULT 0,
+    effective_from DATETIME,
+    effective_to DATETIME,
     status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     org_id INTEGER,
     created_at DATETIME,
@@ -183,6 +212,8 @@ CREATE TABLE IF NOT EXISTS absence_types (
     min_unit REAL NOT NULL DEFAULT 0.5,
     payroll_effect VARCHAR(16) NOT NULL DEFAULT 'NONE' CHECK (payroll_effect IN ('NONE', 'PAY', 'DEDUCT')),
     gender_limit VARCHAR(16) NOT NULL DEFAULT 'ANY' CHECK (gender_limit IN ('ANY', 'MALE', 'FEMALE')),
+    effective_from DATETIME,
+    effective_to DATETIME,
     org_id INTEGER,
     status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
@@ -600,6 +631,7 @@ CREATE TABLE IF NOT EXISTS attendance_groups (
     work_time_system_id INTEGER NOT NULL,
     default_shift_id INTEGER,
     calendar_id INTEGER,
+    work_location_id INTEGER,
     punch_rule_id INTEGER,
     approval_policy_id INTEGER,
     effective_from DATETIME,
@@ -705,6 +737,8 @@ CREATE TABLE IF NOT EXISTS attendance_payroll_input_lines (
     amount REAL,
     source_type VARCHAR(32),
     source_id INTEGER,
+    time_entry_code_id INTEGER,
+    project_id INTEGER,
     social_insurance_city VARCHAR(40),
     payroll_profile_code VARCHAR(40),
     org_id INTEGER,
@@ -758,6 +792,7 @@ CREATE TABLE IF NOT EXISTS attendance_punch_records (
     punch_type VARCHAR(16) NOT NULL DEFAULT 'UNKNOWN' CHECK (punch_type IN ('IN', 'OUT', 'UNKNOWN')),
     method VARCHAR(16) NOT NULL DEFAULT 'MANUAL' CHECK (method IN ('GPS', 'WIFI', 'BLE', 'FACE', 'DEVICE', 'REMOTE', 'MANUAL')),
     group_id INTEGER,
+    work_location_id INTEGER,
     location_lat REAL,
     location_lng REAL,
     wifi_bssid VARCHAR(64),
@@ -811,6 +846,8 @@ CREATE TABLE IF NOT EXISTS attendance_punch_rules (
     makeup_max_times_per_month INTEGER NOT NULL DEFAULT 3,
     makeup_max_minutes INTEGER NOT NULL DEFAULT 0,
     makeup_escalate_after INTEGER NOT NULL DEFAULT 0,
+    effective_from DATETIME,
+    effective_to DATETIME,
     org_id INTEGER,
     status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     created_at DATETIME,
@@ -1813,7 +1850,7 @@ CREATE TABLE IF NOT EXISTS cases (
     resolved_by VARCHAR(64),
     closed_at DATETIME,
     closed_by VARCHAR(64),
-    close_code VARCHAR(40) CHECK (close_code IN ('resolved_no_action', 'accepted', 'repaired', 'scrapped', 'returned', 'other')),
+    close_code VARCHAR(40) CHECK (close_code IN ('resolved_no_action', 'accepted', 'repaired', 'scrapped', 'returned', 'other', 'answered', 'transferred', 'no_response', 'resolved', 'compensated', 'escalated', 'submitted', 'guided', 'refused', 'completed', 'cancelled', 'arbitrated')),
     resolution_note TEXT,
     root_cause TEXT,
     containment_summary TEXT,
@@ -1864,6 +1901,28 @@ CREATE TABLE IF NOT EXISTS case_actions (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
+-- 通用举证: 通用举证元数据（多态挂接 case 或业务单据，append-only）
+CREATE TABLE IF NOT EXISTS case_evidence (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id INTEGER,
+    subject_type VARCHAR(32) CHECK (subject_type IN ('case', 'channel_after_sale', 'rma_order', 'work_order', 'sales_order', 'customer_invoice')),
+    subject_id INTEGER,
+    scene VARCHAR(32) NOT NULL,
+    evidence_type VARCHAR(32) NOT NULL,
+    content TEXT,
+    submitted_by_type VARCHAR(16) NOT NULL DEFAULT 'AGENT' CHECK (submitted_by_type IN ('CUSTOMER', 'AGENT', 'PLATFORM', 'SUPPLIER')),
+    submitted_by_id INTEGER,
+    submitted_at DATETIME,
+    result VARCHAR(16) NOT NULL DEFAULT 'PENDING' CHECK (result IN ('PENDING', 'ACCEPTED', 'REJECTED')),
+    result_by INTEGER,
+    result_at DATETIME,
+    remark VARCHAR(500),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
 -- 案例影响行: 案例受影响行（物料/批次/数量/金额/缺陷）
 CREATE TABLE IF NOT EXISTS case_lines (
     created_at DATETIME,
@@ -1898,7 +1957,7 @@ CREATE TABLE IF NOT EXISTS case_links (
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     case_id INTEGER NOT NULL,
-    relation VARCHAR(30) NOT NULL CHECK (relation IN ('counterparty_document', 'finance_document', 'claim', 'inventory_txn', 'service_request', 'work_order', 'knowledge_article', 'other')),
+    relation VARCHAR(30) NOT NULL CHECK (relation IN ('counterparty_document', 'finance_document', 'claim', 'inventory_txn', 'service_request', 'work_order', 'knowledge_article', 'sales_order', 'channel_after_sale', 'refund_record', 'other')),
     object_type VARCHAR(60) NOT NULL,
     object_id VARCHAR(64) NOT NULL,
     direction VARCHAR(10) CHECK (direction IN ('in', 'out')),
@@ -1930,7 +1989,7 @@ CREATE TABLE IF NOT EXISTS case_types (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(32) NOT NULL,
     name VARCHAR(100) NOT NULL,
-    domain VARCHAR(30) NOT NULL DEFAULT 'generic' CHECK (domain IN ('quality', 'delivery', 'service', 'audit', 'compliance', 'maintenance', 'hr', 'generic')),
+    domain VARCHAR(30) NOT NULL DEFAULT 'generic' CHECK (domain IN ('quality', 'delivery', 'service', 'audit', 'compliance', 'maintenance', 'hr', 'ecommerce', 'omni', 'generic')),
     source_object_types TEXT NOT NULL,
     default_severity VARCHAR(20) NOT NULL DEFAULT 'minor' CHECK (default_severity IN ('minor', 'major', 'critical')),
     stages TEXT NOT NULL,
@@ -2086,6 +2145,8 @@ CREATE TABLE IF NOT EXISTS channel_after_sales (
     arbitration_status VARCHAR(20) NOT NULL DEFAULT 'none' CHECK (arbitration_status IN ('none', 'buyer_requested', 'platform_intervened', 'decided')),
     internal_return_order_id INTEGER,
     internal_exchange_order_id INTEGER,
+    linked_case_id INTEGER,
+    linked_return_order_id INTEGER,
     refund_request_ref VARCHAR(128),
     logistics_intercept_status VARCHAR(16) NOT NULL DEFAULT 'none' CHECK (logistics_intercept_status IN ('none', 'requested', 'succeeded', 'failed')),
     return_tracking_no VARCHAR(64),
@@ -2102,6 +2163,8 @@ CREATE TABLE IF NOT EXISTS channel_after_sales (
     FOREIGN KEY (sales_order_id) REFERENCES sales_orders(id),
     FOREIGN KEY (internal_return_order_id) REFERENCES sales_orders(id),
     FOREIGN KEY (internal_exchange_order_id) REFERENCES sales_orders(id),
+    FOREIGN KEY (linked_case_id) REFERENCES cases(id),
+    FOREIGN KEY (linked_return_order_id) REFERENCES sales_orders(id),
     FOREIGN KEY (raw_payload_ref) REFERENCES channel_order_raws(id)
 )
 
@@ -3011,6 +3074,167 @@ CREATE TABLE IF NOT EXISTS cost_allocations (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
 )
+
+-- 客服工作台案例: 只读查询投影：客服工作台案例列表与详情（来源 cases + case_links + channel_after_sales + 客户脱敏）
+CREATE VIEW IF NOT EXISTS cs_case_view AS SELECT
+  b.id AS id,
+  b.id AS case_id,
+  b.case_no AS case_no,
+  b.case_type_code AS case_type_code,
+  b.domain AS domain,
+  b.channel AS channel,
+  b.status AS status,
+  b.priority AS priority,
+  b.shop_id AS shop_id,
+  b.assignee AS assignee,
+  b.first_response_due_at AS first_response_due_at,
+  CASE WHEN b.first_response_due_at IS NOT NULL
+        AND b.first_responded_at IS NULL
+        AND b.status NOT IN ('resolved', 'closed', 'cancelled')
+        AND datetime(b.first_response_due_at) < datetime('now')
+       THEN 1 ELSE 0 END AS first_response_breached,
+  b.due_at AS due_at,
+  CASE WHEN b.due_at IS NOT NULL
+        AND b.status NOT IN ('resolved', 'closed', 'cancelled')
+        AND datetime(b.due_at) < datetime('now')
+       THEN 1 ELSE 0 END AS due_breached,
+  b.platform_deadline_at AS platform_deadline_at,
+  CASE WHEN b.platform_deadline_at IS NOT NULL
+        AND b.status NOT IN ('resolved', 'closed', 'cancelled')
+        AND datetime(b.platform_deadline_at) < datetime('now')
+       THEN 1 ELSE 0 END AS platform_deadline_breached,
+  CASE WHEN (
+        (b.first_response_due_at IS NOT NULL
+         AND b.first_responded_at IS NULL
+         AND datetime(b.first_response_due_at) < datetime('now'))
+        OR (b.due_at IS NOT NULL
+            AND datetime(b.due_at) < datetime('now'))
+        OR (b.platform_deadline_at IS NOT NULL
+            AND datetime(b.platform_deadline_at) < datetime('now'))
+       )
+       AND b.status NOT IN ('resolved', 'closed', 'cancelled')
+       THEN 1 ELSE 0 END AS sla_breached,
+  b.csat_score AS csat_score,
+  b.customer_id AS customer_id,
+  b.customer_name AS customer_name,
+  b.order_no AS order_no,
+  b.order_status AS order_status,
+  b.after_sale_type AS after_sale_type,
+  b.after_sale_status AS after_sale_status,
+  b.arbitration_status AS arbitration_status,
+  b.updated_at AS updated_at,
+  b.after_sale_no AS after_sale_no,
+  b.customer_phone_last4 AS customer_phone_last4,
+  b.refund_ref AS refund_ref,
+  b.org_id AS org_id,
+  b.tenant_id AS tenant_id
+FROM (
+  SELECT
+    k.id AS id,
+    k.case_no AS case_no,
+    k.case_type_code AS case_type_code,
+    k.domain AS domain,
+    k.channel AS channel,
+    k.status AS status,
+    k.severity AS priority,
+    COALESCE(
+      cas.shop_id,
+      (SELECT coe.shop_id FROM channel_order_exts coe
+       WHERE coe.tenant_id = k.tenant_id
+         AND coe.sales_order_id = k.order_id
+       ORDER BY coe.id LIMIT 1)
+    ) AS shop_id,
+    k.owner_user_id AS assignee,
+    k.first_response_due_at AS first_response_due_at,
+    k.first_responded_at AS first_responded_at,
+    k.due_at AS due_at,
+    k.csat_score AS csat_score,
+    cas.platform_deadline_at AS platform_deadline_at,
+    cas.after_sale_type AS after_sale_type,
+    cas.status AS after_sale_status,
+    COALESCE(cas.arbitration_status, 'none') AS arbitration_status,
+    cas.external_after_sale_no AS after_sale_no,
+    COALESCE(
+      cas.refund_request_ref,
+      (SELECT cl.object_id FROM case_links cl
+       WHERE cl.tenant_id = k.tenant_id AND cl.case_id = k.id
+         AND cl.relation = 'refund_record'
+       ORDER BY cl.id LIMIT 1)
+    ) AS refund_ref,
+    COALESCE(so.customer_account_id, so.contact_party_id) AS customer_id,
+    CASE
+      WHEN COALESCE(NULLIF(trim(so.contact_name_text), ''),
+                    NULLIF(trim(p.name), '')) IS NULL THEN NULL
+      WHEN length(COALESCE(NULLIF(trim(so.contact_name_text), ''),
+                           NULLIF(trim(p.name), ''))) <= 1 THEN '**'
+      ELSE substr(COALESCE(NULLIF(trim(so.contact_name_text), ''),
+                           NULLIF(trim(p.name), '')), 1, 1) || '**'
+    END AS customer_name,
+    COALESCE(so.order_no, k.source_doc_no) AS order_no,
+    so.status AS order_status,
+    CASE
+      WHEN so.contact_phone_text IS NULL
+           OR trim(so.contact_phone_text) = '' THEN NULL
+      WHEN length(replace(replace(trim(so.contact_phone_text), ' ', ''), '-', '')) < 4
+        THEN NULL
+      ELSE substr(replace(replace(trim(so.contact_phone_text), ' ', ''), '-', ''), -4)
+    END AS customer_phone_last4,
+    k.org_id AS org_id,
+    k.updated_at AS updated_at,
+    k.tenant_id AS tenant_id
+  FROM (
+    SELECT
+      c.id AS id,
+      c.case_no AS case_no,
+      c.case_type_code AS case_type_code,
+      ct.domain AS domain,
+      c.channel AS channel,
+      c.status AS status,
+      c.severity AS severity,
+      c.owner_user_id AS owner_user_id,
+      c.first_response_due_at AS first_response_due_at,
+      c.first_responded_at AS first_responded_at,
+      c.due_at AS due_at,
+      c.csat_score AS csat_score,
+      c.source_doc_no AS source_doc_no,
+      c.org_id AS org_id,
+      c.updated_at AS updated_at,
+      c.tenant_id AS tenant_id,
+      COALESCE(
+        CASE WHEN c.source_object_type = 'sales_order'
+             THEN NULLIF(CAST(c.source_object_id AS INTEGER), 0) END,
+        (SELECT CAST(cl.object_id AS INTEGER) FROM case_links cl
+         WHERE cl.tenant_id = c.tenant_id AND cl.case_id = c.id
+           AND cl.relation = 'sales_order'
+         ORDER BY cl.id LIMIT 1)
+      ) AS order_id,
+      (SELECT cas2.id FROM channel_after_sales cas2
+       WHERE cas2.tenant_id = c.tenant_id
+         AND (
+           cas2.linked_case_id = c.id
+           OR EXISTS (
+             SELECT 1 FROM case_links cl2
+             WHERE cl2.tenant_id = c.tenant_id AND cl2.case_id = c.id
+               AND cl2.relation = 'channel_after_sale'
+               AND cl2.object_id = CAST(cas2.id AS TEXT)
+           )
+           OR (
+             c.source_object_type = 'sales_order'
+             AND cas2.sales_order_id = NULLIF(CAST(c.source_object_id AS INTEGER), 0)
+             AND c.external_ref IS NOT NULL
+             AND cas2.external_after_sale_no = c.external_ref
+           )
+         )
+       ORDER BY cas2.id DESC
+       LIMIT 1) AS channel_after_sale_id
+    FROM cases c
+    LEFT JOIN case_types ct ON ct.id = c.case_type_id
+  ) k
+  LEFT JOIN sales_orders so ON so.id = k.order_id
+  LEFT JOIN parties p ON p.id = so.contact_party_id
+  LEFT JOIN channel_after_sales cas ON cas.id = k.channel_after_sale_id
+) b
+
 
 -- 累计用量: 累计用量——费率记录跨单据累计已用量（合同量用满失效）
 CREATE TABLE IF NOT EXISTS cumulative_usages (
@@ -6064,7 +6288,8 @@ CREATE TABLE IF NOT EXISTS inventory_locks (
     FOREIGN KEY (item_id) REFERENCES items(id),
     FOREIGN KEY (batch_id) REFERENCES batches(id),
     FOREIGN KEY (location_id) REFERENCES locations(id),
-    FOREIGN KEY (hu_id) REFERENCES handling_units(id)
+    FOREIGN KEY (hu_id) REFERENCES handling_units(id),
+    FOREIGN KEY (serial_id) REFERENCES serial_numbers(id)
 )
 
 -- 库存策略配置: 展示锁/安全缓冲/可售比例/同步缓冲/软锁 TTL/离线优先 等库存策略参数
@@ -6564,7 +6789,7 @@ CREATE TABLE IF NOT EXISTS kb_articles (
     title VARCHAR(200) NOT NULL,
     summary VARCHAR(300) NOT NULL,
     body TEXT,
-    category_code VARCHAR(40) CHECK (category_code IN ('POLICY', 'BENEFITS', 'PAYROLL', 'ATTENDANCE', 'TRAINING', 'OTHER')),
+    category_code VARCHAR(40) CHECK (category_code IN ('POLICY', 'BENEFITS', 'PAYROLL', 'ATTENDANCE', 'TRAINING', 'AFTER_SALE', 'CUSTOMER_SERVICE', 'OTHER')),
     sensitivity VARCHAR(16) NOT NULL DEFAULT 'INTERNAL' CHECK (sensitivity IN ('PUBLIC', 'INTERNAL', 'HR_ONLY', 'CONFIDENTIAL')),
     status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'in_review', 'published', 'archived')),
     version INTEGER NOT NULL DEFAULT 1,
@@ -12874,6 +13099,26 @@ CREATE TABLE IF NOT EXISTS time_entries (
     FOREIGN KEY (resource_assignment_id) REFERENCES resource_assignments(id)
 )
 
+-- 时间录入码: 时间录入码字典（类别、计量单位、有效期、状态）
+CREATE TABLE IF NOT EXISTS time_entry_codes (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    category VARCHAR(16) NOT NULL DEFAULT 'WORK' CHECK (category IN ('WORK', 'OVERTIME', 'ABSENCE', 'MANUAL')),
+    unit VARCHAR(16) NOT NULL DEFAULT 'HOUR' CHECK (unit IN ('DAY', 'HOUR', 'MINUTE')),
+    org_id INTEGER,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code)
+)
+
 -- 调拨单: 调拨单头（行见 transfer_order_line）
 CREATE TABLE IF NOT EXISTS transfer_orders (
     created_by VARCHAR(200),
@@ -14176,6 +14421,13 @@ CREATE INDEX IF NOT EXISTS idx_absence_certifications_due_date ON absence_certif
 CREATE INDEX IF NOT EXISTS idx_absence_certifications_tenant ON absence_certifications(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_certifications_uid ON absence_certifications(uid)
 
+-- Indexes for 假期资格条件
+CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_eligibility_profiles_code ON absence_eligibility_profiles(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_absence_eligibility_profiles_status ON absence_eligibility_profiles(status)
+CREATE INDEX IF NOT EXISTS idx_absence_eligibility_profiles_name ON absence_eligibility_profiles(name)
+CREATE INDEX IF NOT EXISTS idx_absence_eligibility_profiles_tenant ON absence_eligibility_profiles(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_eligibility_profiles_uid ON absence_eligibility_profiles(uid)
+
 -- Indexes for 假期台账
 CREATE INDEX IF NOT EXISTS idx_absence_ledgers_employee_id ON absence_ledgers(employee_id)
 CREATE INDEX IF NOT EXISTS idx_absence_ledgers_org_id ON absence_ledgers(org_id)
@@ -14190,6 +14442,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_ledgers_uid ON absence_ledgers(uid)
 CREATE INDEX IF NOT EXISTS idx_absence_plans_org_id ON absence_plans(org_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_plans_code ON absence_plans(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_absence_plans_type ON absence_plans(absence_type_id)
+CREATE INDEX IF NOT EXISTS idx_absence_plans_eligibility_profile ON absence_plans(eligibility_profile_id)
 CREATE INDEX IF NOT EXISTS idx_absence_plans_name ON absence_plans(name)
 CREATE INDEX IF NOT EXISTS idx_absence_plans_tenant ON absence_plans(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_plans_uid ON absence_plans(uid)
@@ -14740,6 +14993,12 @@ CREATE INDEX IF NOT EXISTS idx_case_actions_dedupe ON case_actions(dedupe_key)
 CREATE INDEX IF NOT EXISTS idx_case_actions_case ON case_actions(case_id, status)
 CREATE INDEX IF NOT EXISTS idx_case_actions_task ON case_actions(approval_task_id)
 CREATE INDEX IF NOT EXISTS idx_case_actions_tenant ON case_actions(tenant_id)
+
+-- Indexes for 通用举证
+CREATE INDEX IF NOT EXISTS idx_case_evidence_case ON case_evidence(case_id)
+CREATE INDEX IF NOT EXISTS idx_case_evidence_subject_scene ON case_evidence(subject_type, subject_id, scene)
+CREATE INDEX IF NOT EXISTS idx_case_evidence_submitted_at ON case_evidence(submitted_at)
+CREATE INDEX IF NOT EXISTS idx_case_evidence_tenant ON case_evidence(tenant_id)
 
 -- Indexes for 案例影响行
 CREATE UNIQUE INDEX IF NOT EXISTS uq_case_lines_no ON case_lines(tenant_id, case_id, line_no)
@@ -17997,6 +18256,13 @@ CREATE INDEX IF NOT EXISTS idx_time_entry_assignment ON time_entries(resource_as
 CREATE UNIQUE INDEX IF NOT EXISTS uq_time_entry_origin_key ON time_entries(tenant_id, origin_key)
 CREATE INDEX IF NOT EXISTS idx_time_entry_resource_started ON time_entries(resource_id, started_at)
 CREATE INDEX IF NOT EXISTS idx_time_entries_tenant ON time_entries(tenant_id)
+
+-- Indexes for 时间录入码
+CREATE UNIQUE INDEX IF NOT EXISTS uq_time_entry_codes_code ON time_entry_codes(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_time_entry_codes_status ON time_entry_codes(status)
+CREATE INDEX IF NOT EXISTS idx_time_entry_codes_name ON time_entry_codes(name)
+CREATE INDEX IF NOT EXISTS idx_time_entry_codes_tenant ON time_entry_codes(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_time_entry_codes_uid ON time_entry_codes(uid)
 
 -- Indexes for 调拨单
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_transfer_order_no ON transfer_orders(tenant_id, transfer_order_no)

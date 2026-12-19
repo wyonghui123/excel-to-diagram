@@ -662,7 +662,8 @@ class ManageService:
         row_errors: Dict[int, str] = {}
         for idx, row in enumerate(rows, start=1):
             errors = self._validate_value_helps(meta_obj, row)
-            errors.extend(validate_record(meta_obj, row, mode=mode))
+            errors.extend(validate_record(meta_obj, row, mode=mode,
+                                          data_source=self.data_source))
             if errors:
                 row_errors[idx] = f"第 {idx} 行: " + "; ".join(errors)
         return row_errors

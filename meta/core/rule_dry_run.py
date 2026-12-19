@@ -137,14 +137,15 @@ def dry_run_transition(object_type: str, action: str,
 def dry_run_validation(object_id: str, record: Mapping[str, Any], *,
                        mode: str = 'create',
                        meta_object=None,
-                       declaration: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                       declaration: Optional[Dict[str, Any]] = None,
+                       data_source=None) -> Dict[str, Any]:
     """预演声明式字段校验（不修改传入 record）。"""
     meta = _meta_object(object_id, meta_object, declaration)
     if meta is None:
         return {'ok': False, 'valid': False, 'errors': [],
                 'code': 'E_DECLARATION_NOT_FOUND', 'message': '对象声明不存在'}
     snapshot = dict(record or {})
-    errors = validate_record(meta, snapshot, mode=mode)
+    errors = validate_record(meta, snapshot, mode=mode, data_source=data_source)
     return {'ok': True, 'valid': not errors, 'errors': list(errors),
             'mode': mode, 'code': None, 'message': ''}
 

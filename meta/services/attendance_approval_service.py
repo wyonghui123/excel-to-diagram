@@ -26,6 +26,10 @@ from meta.services.absence_calc_service import (
     on_request_cancelled,
 )
 from meta.services.absence_reason_service import validate_reason_reference
+from meta.services.absence_eligibility_service import (
+    CODE_ELIGIBILITY_REJECTED,
+    evaluate_plan_eligibility,
+)
 from meta.services.attendance_overtime_service import (
     RECORD_CONFIRMED,
     confirm_overtime,
@@ -60,20 +64,32 @@ STATUS_CANCELLED = 'cancelled'
 
 def _validate_reason(conn: sqlite3.Connection, tenant_id: int,
                      request_id: int) -> None:
-    """提交前校验 reason_id 引用（字典存在 / 未停用 / 类型一致）。
+    """提交前校验 reason_id 引用与假期计划资格（提交 pre_check）。
 
     依据 spec-hcm-attendance-residuals-2026-12-11.md §1.7 SSOT-3：校验只发生在
     提交动作，不落 reason_valid 字段。
+    P1 T07：plan_id 非空时按资格条件/旧范围评估，并做计划-假别类型与单位硬校验。
     """
     row = conn.execute(
-        'SELECT reason_id, absence_type_id FROM {0} '
-        'WHERE tenant_id=? AND id=?'.format(ABSENCE_TABLE),
+        'SELECT reason_id, absence_type_id, start_at, plan_id, employee_id, unit '
+        'FROM {0} WHERE tenant_id=? AND id=?'.format(ABSENCE_TABLE),
         (tenant_id, request_id),
     ).fetchone()
     if not row:
         return
-    reason_id, absence_type_id = row[0], row[1]
-    validate_reason_reference(conn, tenant_id, reason_id, absence_type_id)
+    reason_id, absence_type_id, start_at, plan_id, employee_id, request_unit = row
+    validate_reason_reference(
+        conn, tenant_id, reason_id, absence_type_id, work_date=start_at)
+    if plan_id:
+        result = evaluate_plan_eligibility(
+            conn, tenant_id, int(plan_id), int(employee_id),
+            work_date=start_at, absence_type_id=absence_type_id,
+            unit=request_unit)
+        if not result.get('eligible'):
+            raise ValueError(
+                '%s: plan_id=%s employee_id=%s reasons=%s'
+                % (CODE_ELIGIBILITY_REJECTED, plan_id, employee_id,
+                   ','.join(result.get('reasons') or [])))
 
 
 def submit_absence_request(

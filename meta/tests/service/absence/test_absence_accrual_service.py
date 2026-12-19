@@ -57,8 +57,25 @@ CREATE TABLE absence_plans (
     carryover_expire_month INTEGER,
     negative_limit REAL NOT NULL DEFAULT 0,
     eligibility_scope TEXT,
+    eligibility_profile_id INTEGER,
     effective_from DATE,
     effective_to DATE
+);
+
+CREATE TABLE absence_eligibility_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    org_id INTEGER,
+    min_service_days INTEGER,
+    max_service_days INTEGER,
+    min_weekly_hours REAL,
+    max_weekly_hours REAL,
+    gender_limit VARCHAR(16) NOT NULL DEFAULT 'ANY',
+    effective_from DATE,
+    effective_to DATE,
+    status VARCHAR(16) NOT NULL DEFAULT 'active'
 );
 
 CREATE TABLE absence_ledgers (
@@ -127,16 +144,36 @@ def _add_plan(conn, rule_id, **kwargs):
     fields = {
         'ceiling': None, 'carryover_limit': None, 'carryover_expire_month': None,
         'negative_limit': 0, 'eligibility_scope': None,
+        'eligibility_profile_id': None,
     }
     fields.update(kwargs)
     cur = conn.execute(
         'INSERT INTO absence_plans '
         '(tenant_id, code, absence_type_id, accrual_rule_id, ceiling, carryover_limit, '
-        ' carryover_expire_month, negative_limit, eligibility_scope) '
-        'VALUES (1, ?, 1, ?, ?, ?, ?, ?, ?)',
+        ' carryover_expire_month, negative_limit, eligibility_scope, eligibility_profile_id) '
+        'VALUES (1, ?, 1, ?, ?, ?, ?, ?, ?, ?)',
         ('PLAN-{0}'.format(rule_id), rule_id, fields['ceiling'],
          fields['carryover_limit'], fields['carryover_expire_month'],
-         fields['negative_limit'], fields['eligibility_scope']))
+         fields['negative_limit'], fields['eligibility_scope'],
+         fields['eligibility_profile_id']))
+    return cur.lastrowid
+
+
+def _add_profile(conn, **kwargs):
+    fields = {
+        'code': 'PROF-1', 'name': '资格条件', 'min_service_days': None,
+        'max_service_days': None, 'min_weekly_hours': None,
+        'max_weekly_hours': None, 'status': 'active',
+    }
+    fields.update(kwargs)
+    cur = conn.execute(
+        'INSERT INTO absence_eligibility_profiles '
+        '(tenant_id, code, name, min_service_days, max_service_days, '
+        ' min_weekly_hours, max_weekly_hours, status) '
+        'VALUES (1, ?, ?, ?, ?, ?, ?, ?)',
+        (fields['code'], fields['name'], fields['min_service_days'],
+         fields['max_service_days'], fields['min_weekly_hours'],
+         fields['max_weekly_hours'], fields['status']))
     return cur.lastrowid
 
 
@@ -499,6 +536,45 @@ def test_expire_ledger_uses_batch_remaining(conn):
     assert result['expired'][0]['quantity'] == 2.0
     assert read_balance(conn, T, E, plan_id) == 4.0
     assert open_batches(conn, T, E, plan_id, '2026-04-01') == [(other, 4.0)]
+
+
+# ---------------------------------------------------------------------------
+# 7) P1 T07：资格条件（profile）过滤
+# ---------------------------------------------------------------------------
+
+def test_accrual_profile_eligible_grants(conn):
+    rule_id = _add_rule(conn, amount=2.0)
+    profile_id = _add_profile(conn, min_service_days=30)
+    plan_id = _add_plan(conn, rule_id, eligibility_profile_id=profile_id)
+
+    result = svc.run_accrual(conn, T, as_of_date='2026-03-15')
+
+    assert result['granted_count'] == 1
+    assert result['granted'][0]['plan_id'] == plan_id
+    assert read_balance(conn, T, E, plan_id) == 2.0
+
+
+def test_accrual_profile_ineligible_skips(conn):
+    rule_id = _add_rule(conn, amount=2.0)
+    profile_id = _add_profile(conn, min_service_days=9999)
+    _add_plan(conn, rule_id, eligibility_profile_id=profile_id)
+
+    result = svc.run_accrual(conn, T, as_of_date='2026-03-15')
+
+    assert result['granted_count'] == 0
+    out = [s for s in result['skipped'] if s.get('reason') == 'OUT_OF_SCOPE']
+    assert out and out[0]['eligibility_reasons'] == ['SERVICE_DAYS_BELOW_MIN']
+
+
+def test_accrual_missing_profile_skips(conn):
+    rule_id = _add_rule(conn, amount=2.0)
+    _add_plan(conn, rule_id, eligibility_profile_id=404)
+
+    result = svc.run_accrual(conn, T, as_of_date='2026-03-15')
+
+    assert result['granted_count'] == 0
+    out = [s for s in result['skipped'] if s.get('reason') == 'OUT_OF_SCOPE']
+    assert out and out[0]['eligibility_reasons'] == ['PROFILE_NOT_FOUND']
 
 
 def test_expire_ledger_ignores_legacy_uncored_grant(conn):

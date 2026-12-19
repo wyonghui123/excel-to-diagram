@@ -212,6 +212,8 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     'validations.item': frozenset({
         "field", "rule", "value", "values", "other_field", "message",
         "id", "previous_ids",
+        # [T02 2026-12-19] exists_in 存在性校验参数
+        "table", "value_column", "tenant_scoped", "filters",
     }),
     # 字段主控项：[MDM 2026-11-22] master_data.resolve_field_conflicts
     # 注：data_quality 不进本白名单——其真源是 meta/quality/rules/*.yaml（独立 loader），

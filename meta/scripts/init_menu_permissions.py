@@ -111,6 +111,13 @@ MIGRATION_OWNED_MENUS = (
     'att-shift-pattern-list',
     'att-punch-rule-list',
     'att-absence-type-list',
+    # [v622 2026-12-19] 请假原因 / 计件规则 / 计件记录（migration 建行，防 7.5/7.6 清理）
+    'att-absence-reason-list',
+    'att-piece-rate-rule-list',
+    'att-piece-rate-record-list',
+    # [v623 2026-12-19] P1：假期资格条件 / 时间录入码（migration 建行，防 7.5/7.6 清理）
+    'att-absence-eligibility-profile-list',
+    'att-time-entry-code-list',
     'att-absence-accrual-rule-list',
     'att-absence-plan-list',
     'att-schedule-list',

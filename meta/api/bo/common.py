@@ -201,7 +201,8 @@ def _validate_value_helps(object_type: str, data: dict, mode: str = 'create') ->
     anchor = resolve_write_anchor(meta_obj) or meta_obj
     errors = validate_value_helps(_get_data_source(), anchor, data)
     from meta.core.record_validations import validate_record
-    errors.extend(validate_record(anchor, data, mode=mode))
+    errors.extend(validate_record(anchor, data, mode=mode,
+                                  data_source=_get_data_source()))
     # [H4] 配置类 JSON 字段结构契约（methods/ot_rates/pattern_json 等）
     from meta.core.json_contract import validate_object_json
     errors.extend(validate_object_json(
