@@ -29,6 +29,13 @@ from meta.core.value_help_accessor import (
 from meta.core.yaml_loader import load_yaml_file
 from meta.services.sales_order_amount_service import SalesOrderAmountService
 
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 pytestmark = pytest.mark.unit
 
 _SCHEMA_DIR = os.path.join(str(PROJECT_ROOT), 'meta', 'schemas')
@@ -178,7 +185,7 @@ def _is_document_object(meta_obj) -> bool:
             or meta_obj.id in DOCUMENT_OBJECT_IDS)
 
 
-@pytest.fixture(scope='module', autouse=True)
+@pytest.fixture(scope='function', autouse=True)
 def _load_registry():
     """加载全量 YAML（台账需要遍历全部已注册对象）。"""
     registry.reload(os.path.join(str(PROJECT_ROOT), 'meta', 'schemas'))

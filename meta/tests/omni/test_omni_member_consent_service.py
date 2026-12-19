@@ -15,6 +15,13 @@ from meta.services.member_consent_service import MemberConsentService  # noqa: E
 from meta.services.omni_common import OmniError  # noqa: E402
 from meta.tests.omni.omni_fixtures import build_omni_conn  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 MEMBER_EXT_DDL = """
 CREATE TABLE IF NOT EXISTS parties (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

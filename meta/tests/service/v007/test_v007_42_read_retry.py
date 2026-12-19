@@ -21,6 +21,13 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 # 跳过测试如果模块缺失
 try:
     from meta.core.sql_connection_pool import (

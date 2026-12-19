@@ -24,6 +24,14 @@ from meta.core.models import (
     FieldStorage, FieldType, ImportExportConfig, MetaAlternativeKey, MetaField, MetaObject,
 )
 from meta.core.models_annotations import SemanticAnnotation
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 def _field(field_id, business_key=False):
@@ -301,7 +309,7 @@ def test_lookup_is_tenant_scoped_under_enforce(monkeypatch, tmp_path):
     from meta.core.tenant_sql_guard import reset_tenant_column_cache
 
     monkeypatch.setenv('TENANT_SQL_REWRITE', 'enforce')
-    ds = get_data_source('sqlite', database=str(tmp_path / 'lookup_tenant.db'))
+    ds = _tds.new_compat_conn()
     with system_scope('test-setup'):
         ds.execute(
             "CREATE TABLE items (id INTEGER PRIMARY KEY, code TEXT, "

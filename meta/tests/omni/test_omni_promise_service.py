@@ -18,6 +18,14 @@ from meta.tests.omni.omni_fixtures import (
     ITEM_ID, LOCATION_ID, OTHER_LOCATION_ID, OTHER_ORG_ID, add_balance,
     add_rule, build_omni_conn,
 )
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 pytestmark = pytest.mark.unit
 
@@ -207,7 +215,7 @@ def test_recalculate_promises_updates_unshipped_and_skips_shipped():
     tasks = ds.query(
         "SELECT * FROM tasks WHERE task_kind = 'promise_recalc'")
     assert len(tasks) == 1
-    inputs = json.loads(tasks[0]['inputs'])
+    inputs = _tds.loads_json(tasks[0]['inputs'])
     assert inputs['fulfillment_line_id'] == 10
     assert inputs['reason'] == 'atp_changed'
     assert inputs['original_promised_ship_date'] == '2026-12-10'
@@ -229,7 +237,7 @@ def test_recalculate_promises_blocks_without_atp():
     tasks = ds.query(
         "SELECT * FROM tasks WHERE task_kind = 'promise_recalc'")
     assert len(tasks) == 1
-    assert json.loads(tasks[0]['inputs'])['action'] == 'needs_redispatch'
+    assert _tds.loads_json(tasks[0]['inputs'])['action'] == 'needs_redispatch'
 
 
 def test_short_pick_reallocate_splits_to_other_store_with_atp():

@@ -29,6 +29,13 @@ from meta.services.inventory_posting_service import InventoryPostingService
 from meta.services.shipment_service import ShipmentError, ShipmentService
 from meta.tests import inventory_test_doubles as inv
 
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 RULE_ID = v214.RULE_ID
 
 _ORDER_ID = 10

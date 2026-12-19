@@ -27,6 +27,14 @@ from meta.services.helpdesk import HelpdeskService
 from meta.services.kb_article_service import KbArticleService
 from meta.tests.factories._raw_sql_bridge import insert
 from meta.tests.shared.schema_subset import create_tables
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 pytestmark = pytest.mark.unit
 
@@ -105,7 +113,7 @@ def _type_values(code, seq_id):
 
 @pytest.fixture()
 def world(tmp_path, monkeypatch):
-    ds = SQLiteAdapter()
+    ds = _tds.new_compat_conn()
     ds.connect(path=str(tmp_path / 'self_help.db'))
     ds.execute('PRAGMA foreign_keys = OFF')
     create_tables(ds, TABLES, with_indexes=True)

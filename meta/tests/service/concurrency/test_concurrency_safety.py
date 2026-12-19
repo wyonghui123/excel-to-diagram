@@ -21,6 +21,14 @@ import sqlite3
 import tempfile
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture
@@ -31,7 +39,7 @@ def concurrent_db():
 
     # [FIX 2026-11-09] 本文件是多线程并发测试，fixture 连接会在 worker 线程复用；
     #   sqlite3 默认 check_same_thread=True 会直接抛 ProgrammingError
-    conn = sqlite3.connect(db_path, check_same_thread=False)
+    conn = _tds.new_compat_conn()
     conn.row_factory = sqlite3.Row
 
     conn.execute("""

@@ -37,6 +37,13 @@ from meta.tests.inventory_test_doubles import (
     seed,
 )
 
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 SUPPLIER_ID = 88
 PRICE = 12.5
 DAY = '2026-11-20'

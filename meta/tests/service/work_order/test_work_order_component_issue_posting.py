@@ -51,6 +51,13 @@ from meta.tests.inventory_test_doubles import (
 from meta.tests.shared.mocks import MemDataSource
 from meta.tests.shared.schema_subset import create_tables
 
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 _ITEM_ID = 501
 _WO_ID = 1
 _COMPONENT_ID = 1

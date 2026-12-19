@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **819** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **843** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -555,6 +555,13 @@
 - **结果**：17 个文件 PG+SQLite 双绿纳入白名单（**802 → 819**，路径零缺失/零重复）；PG **324 passed / 0 failed**，SQLite **324 passed / 0 failed**；其余 203 个已改候选文件从备份还原（相对 HEAD 零 diff）。
 - **失败主因分类**：迁移模块 `migrate/rollback(sqlite_path)` 直接 sqlite3/文件路径型测试、`detect_runtime_config`/`safe_connect`/`sql_connection_pool` 等生产 SQLite 回退触发 PG 守卫、缺表/DDL 未建（`audit_logs`/`attachments`/`task_executions`/`permission_rules_v2`）、`COALESCE(timestamp_col, '')` 等 SQLite 语义差异、JSONB/时间格式差异、较长耗时用例超过单文件 timeout。
 
+### P2 第四十一批批次记录（2026-12-19，剩余 SQLite 标记候选批量迁移 + 超时重试）
+
+- **候选与批量改造**：扫描剩余 634 个非白名单测试文件（排除 dirty/untracked 与 `migrations`/`e2e`/`performance` 等目录），取含 SQLite 标记（`PRAGMA`/`sqlite_master`/`sqlite3.connect`/`SQLiteAdapter`/`get_data_source("sqlite")`/`json.loads` 等）的 427 个文件做 AST codemod：`sqlite3.connect`/`SQLiteAdapter`/`get_data_source("sqlite")` → `_tds.new_compat_conn()`、`json.loads` → `_tds.loads_json`、顶层 import 末尾补 `_tds`/`pytest` 导入与 autouse `tenant_scope(1)` 夹具、module 级 fixture 降为 function 级。
+- **验证方法**：临时白名单注入后 4 worker 并行逐文件 `test.py --db pg` 快筛（45s/文件），427 个候选中 99 个因 CPU 饱和超时；扫描超时日志过滤掉已出现 `F/E` 的失败用例后，对 36 个无失败标记文件以 100/120s 超时二次验证，最终 24 个文件 PG+SQLite 双绿纳入白名单（**819 → 843**，路径零缺失/零重复）。
+- **结果**：PG **353 passed / 6 skipped / 0 failed**（24/24 trusted），SQLite **353 passed / 6 skipped / 0 failed**；其余 403 个已改候选文件全部从备份还原（相对 HEAD 零 diff）；`test_consignment_consumption.py` 在 4 worker 验收中触达 120s 超时，单文件复跑 12 passed 确认通过。
+- **失败主因分类**：生产 SQLite 回退/被禁止驱动守卫（80，`sql_connection_pool` 访问 `architecture.db` 审计日志、`detect_runtime_config`、`ecommerce_fixtures` 内存库等）、测试直接用 sqlite 文件路径迁移/`migrate(sqlite_path)`（55）、缺表/DDL 未建（47，`audit_logs`/`attachments` 等）、`create_app()` D-2 未绑定用例数据源（44）、SQLite 语义断言差异（37，大小写/布尔/时间格式/JSONB）、完整性/其他差异；另有 13 个重型夹具文件单文件运行超 120s 未纳入。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -602,3 +609,4 @@
 | 2026-12-19 | P2 第三十八批 | `build_sqlite_template`/`copy_sqlite_template` 共享夹具 PG 兼容（令牌 + 每用例隔离 schema 执行 prepare）+ `json_extract/json_valid` jsonb 重载、`PRAGMA table_info`/`datetime(?)` 翻译、task JSONB 列 `as_json_value` 适配；19 个模板复制型候选 18 文件双绿纳入白名单（763 → 781），PG 493 passed，SQLite 493 passed，1 文件还原，见 §11 |
 | 2026-12-19 | P2 第三十九批 | 重试 44 个 `get_data_source("sqlite")` 候选 + 抽样无 SQLite 标记文件直通；修正验证为 trusted 契约并修正 codemod 夹具缩进；21 文件纳入白名单（781 → 802），SQLite 318 passed / 0 failed / 26 skipped；同时补 3 个批次38 case 测试的 hook 装配导入并复核 18 文件双端可信通过，见 §11 |
 | 2026-12-19 | P2 第四十批 | 220 个 PRAGMA/JSONB/conn 候选 AST codemod 迁移 `new_compat_conn()`/`loads_json()` + tenant 上下文；修正 INSERT 字面量混排参数列映射、孤儿 schema 清扫改分批 DROP；17 文件双绿纳入白名单（802 → 819），PG 324 passed / SQLite 324 passed，203 文件还原，见 §11 |
+| 2026-12-19 | P2 第四十一批 | 427 个剩余 SQLite 标记候选 AST codemod 迁移 + tenant fixture，99 个超时文件日志筛选后 36 个重试；24 文件双绿纳入白名单（819 → 843），PG 353 passed / SQLite 353 passed（各 6 skipped），403 文件还原，见 §11 |

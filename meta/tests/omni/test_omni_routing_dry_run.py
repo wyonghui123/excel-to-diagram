@@ -14,6 +14,14 @@ from meta.services.omni_routing_service import OmniRoutingService
 from meta.tests.omni.omni_fixtures import (
     ITEM_ID, LOCATION_ID, ORG_ID, add_balance, add_rule, build_omni_conn,
 )
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 pytestmark = pytest.mark.unit
 
@@ -150,7 +158,7 @@ def test_attribution_fields_written_to_action_result_and_projected():
 
     logs = ds.query("SELECT * FROM rule_hit_logs WHERE rule_type = 'route'")
     assert len(logs) == 1
-    detail = json.loads(logs[0]['action_result'])
+    detail = _tds.loads_json(logs[0]['action_result'])
     assert detail['excluded_best']['location_id'] == LOCATION_ID
     assert detail['decision_cost_gap'] == gap
     assert detail['policy_reason'] == result['policy_reason']
@@ -202,7 +210,7 @@ def test_force_location_id_select_reject_infeasible_and_unauthorized():
     assert forced['decision_key'] == 'rule:%s:v1:%s' % (rule_id, LOCATION_ID)
     row = ds.query('SELECT * FROM fulfillment_order_lines WHERE id = 1')[0]
     assert row['location_id'] == LOCATION_ID
-    detail = json.loads(ds.query(
+    detail = _tds.loads_json(ds.query(
         "SELECT action_result FROM rule_hit_logs WHERE rule_type = 'route'"
     )[0]['action_result'])
     assert detail['selected_location_id'] == LOCATION_ID

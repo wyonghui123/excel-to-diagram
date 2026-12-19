@@ -32,6 +32,14 @@ from meta.core.schema_generator import SchemaGenerator  # noqa: E402
 from meta.tests.factories._raw_sql_bridge import (  # noqa: E402
     delete, insert, update,
 )
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 TABLES = ["factor_catalog", "key_schema", "lookup_sequence", "rate_type",
           "exclusion_group", "rate_table", "rate_record",
@@ -58,7 +66,7 @@ class _FakeTokenService:
                 "permissions": ["*"]}
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="function")
 def _schemas_loaded():
     """[TEST-EFF 2026-12-11] registry 全量重载约 0.7s，模块内只做一次。
 
@@ -77,7 +85,7 @@ def _schemas_loaded():
 @pytest.fixture()
 def ds(_schemas_loaded):
     """内存 SQLite + 按 yaml 声明真实建表（与 test_pricing_service 同口径）。"""
-    conn = sqlite3.connect(":memory:")
+    conn = _tds.new_compat_conn()
     gen = SchemaGenerator("sqlite")
     for name in TABLES:
         mo = registry.get(name)

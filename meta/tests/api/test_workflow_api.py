@@ -19,6 +19,14 @@ from meta.core.task_event_schema import ensure_task_event_tables
 from meta.core.task_schema import ensure_task_tables
 from meta.core.workflow_schedule_scheduler import WorkflowScheduleScheduler
 from meta.core.workflow_store import publish_workflow
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -32,7 +40,7 @@ def _reset_workflow_scheduler():
 def ds(tmp_path):
     from meta.core.datasource import get_data_source
 
-    source = get_data_source("sqlite", database=str(tmp_path / "api.db"))
+    source = _tds.new_compat_conn()
     with source.transaction():
         ensure_task_tables(source)
         ensure_task_event_tables(source)

@@ -29,6 +29,14 @@ from meta.services.work_order_service import (  # noqa: E402
     WorkOrderError,
     WorkOrderService,
 )
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 pytestmark = pytest.mark.unit
 
@@ -77,7 +85,7 @@ _SCHEMA = (
 def _build(tmp_path):
     from meta.core.datasource import get_data_source
 
-    source = get_data_source("sqlite", database=str(tmp_path / "bridge.db"))
+    source = _tds.new_compat_conn()
     with source.transaction():
         ensure_task_tables(source)
         from meta.core.task_event_schema import ensure_task_event_tables
@@ -147,7 +155,7 @@ class TestBridgeCreation:
         )
         assert len(rows) == 2
         # created_at 同秒、id 为随机 uuid，行序不稳定 → 按 line_refs 定位
-        by_ref = {json.loads(row["line_refs"])[0]: row for row in rows}
+        by_ref = {_tds.loads_json(row["line_refs"])[0]: row for row in rows}
         assert by_ref["31"]["title"] == "上门诊断"
         assert by_ref["32"]["title"] == "更换配件"
         assert {row["doc_ref"] for row in rows} == {"work_order:21"}
@@ -159,9 +167,9 @@ class TestBridgeCreation:
         create_operation_tasks(ds, 21, created_by="owner")
 
         rows = ds.query("SELECT id, deps, line_refs FROM tasks")
-        by_op = {json.loads(row["line_refs"])[0]: row for row in rows}
+        by_op = {_tds.loads_json(row["line_refs"])[0]: row for row in rows}
         assert by_op["31"]["deps"] in (None, "", "[]")
-        assert json.loads(by_op["32"]["deps"]) == [
+        assert _tds.loads_json(by_op["32"]["deps"]) == [
             {"task_id": by_op["31"]["id"], "when": "done_or_skipped"}]
         # 桥接同事务重算投影：全部 pending → 工序 pending
         statuses = ds.query(
@@ -175,8 +183,8 @@ class TestBridgeCreation:
 
         create_operation_tasks(ds, 21, created_by="owner")
         rows = ds.query("SELECT id, deps, line_refs FROM tasks")
-        by_op = {json.loads(row["line_refs"])[0]: row for row in rows}
-        chain = json.loads(by_op["32"]["deps"])
+        by_op = {_tds.loads_json(row["line_refs"])[0]: row for row in rows}
+        chain = _tds.loads_json(by_op["32"]["deps"])
         first_id = by_op["31"]["id"]
 
         assert not deps_satisfied(chain, {first_id: "in_progress"})
@@ -190,7 +198,7 @@ class TestBridgeCreation:
 
         create_operation_tasks(ds, 21, created_by="owner")
         rows = ds.query("SELECT id, status, line_refs FROM tasks")
-        by_op = {json.loads(row["line_refs"])[0]: row for row in rows}
+        by_op = {_tds.loads_json(row["line_refs"])[0]: row for row in rows}
         first_id, second_id = by_op["31"]["id"], by_op["32"]["id"]
         assert by_op["31"]["status"] == "ready"
         assert by_op["32"]["status"] == "pending"
@@ -215,8 +223,8 @@ class TestBridgeCreation:
 
         assert second == first
         rows = ds.query("SELECT id, deps, line_refs FROM tasks")
-        by_op = {json.loads(row["line_refs"])[0]: row for row in rows}
-        assert json.loads(by_op["32"]["deps"]) == [
+        by_op = {_tds.loads_json(row["line_refs"])[0]: row for row in rows}
+        assert _tds.loads_json(by_op["32"]["deps"]) == [
             {"task_id": by_op["31"]["id"], "when": "done_or_skipped"}]
 
     def test_重复调用幂等(self, ds):

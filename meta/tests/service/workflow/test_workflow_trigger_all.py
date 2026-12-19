@@ -35,6 +35,14 @@ from meta.core.workflow_trigger import (
     parse_trigger_expr,
     start_runs_for_event,
 )
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 pytestmark = pytest.mark.unit
 
@@ -76,7 +84,7 @@ def _prepare_wf_trigger_schema(source):
     ensure_consumed_table(source)
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="function")
 def _wf_trigger_db_template(tmp_path_factory):
     from meta.tests.shared.db_schema import build_sqlite_template
     return build_sqlite_template(
@@ -145,7 +153,7 @@ def _run_rows(ds):
         "FROM workflow_runs ORDER BY created_at, id").fetchall()
     projected = []
     for r in rows:
-        meta = json.loads(r[5]) if r[5] else {}
+        meta = _tds.loads_json(r[5]) if r[5] else {}
         projected.append({"id": r[0], "workflow_key": r[1],
                           "workflow_version": r[2], "trigger_kind": r[3],
                           "inputs": r[4], "doc_ref": meta.get("doc_ref")})
@@ -332,7 +340,7 @@ class TestStartRunsForEvent:
         payload = {"order_no": "ORD-9", "quantity": 3}
         start_runs_for_event(ds, event_name=EVENT, payload=payload)
         run_row = _run_rows(ds)[0]
-        assert json.loads(run_row["inputs"]) == payload
+        assert _tds.loads_json(run_row["inputs"]) == payload
 
     def test_app_id_propagated_to_tasks(self, ds):
         """TC-WFT-026: app_id 透传到克隆任务（A8 行级可见性）"""
@@ -464,7 +472,7 @@ WF_KEY = "wf-s2"
 
 @pytest.fixture()
 def ii_ds(tmp_path):
-    source = get_data_source("sqlite", database=str(tmp_path / "s2.db"))
+    source = _tds.new_compat_conn()
     with source.transaction():
         ensure_task_tables(source)
         ensure_task_event_tables(source)
@@ -494,7 +502,7 @@ def _read_task(ii_ds, task_id):
     rows = ii_ds.execute("SELECT status, inputs FROM tasks WHERE id = ?",
                          (task_id,)).fetchall()
     status, inputs = rows[0]
-    return status, (json.loads(inputs) if inputs else None)
+    return status, (_tds.loads_json(inputs) if inputs else None)
 
 
 class TestInputsInjection:

@@ -27,6 +27,13 @@ from unittest.mock import Mock, MagicMock, patch
 from meta.core.action_context import ActionContext, ActionResult
 
 
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 def _make_meta(object_id='user', table_name='users', fields=None, **kwargs):
     meta = Mock()
     meta.id = object_id
