@@ -214,12 +214,14 @@ def _check_types(handle, bo: str, req: Dict[str, Any]) -> List[Issue]:
     if not _table_exists(handle, 'type_definitions'):
         return [_issue(ERROR, bo, 'types', '表 type_definitions 不存在',
                        '先执行迁移补齐平台基础表')]
+    t_clause, t_params = tenant_condition('type_definitions', handle)
+    t_extra = (' AND ' + t_clause) if t_clause else ''
     for level, code in req.get('types') or []:
         row = _rows(
             handle,
             'SELECT status FROM type_definitions '
-            'WHERE scope_bo=? AND level=? AND code=?',
-            (bo, level, code))
+            'WHERE scope_bo=? AND level=? AND code=?' + t_extra,
+            tuple([bo, level, code] + list(t_params)))
         if not row:
             issues.append(_issue(
                 ERROR, bo, 'types.{0}.{1}'.format(level, code),
@@ -236,11 +238,13 @@ def _check_types(handle, bo: str, req: Dict[str, Any]) -> List[Issue]:
 
 
 def _header_type_id(handle, bo: str, code: str):
+    t_clause, t_params = tenant_condition('type_definitions', handle)
+    t_extra = (' AND ' + t_clause) if t_clause else ''
     row = _rows(
         handle,
         'SELECT id FROM type_definitions '
-        'WHERE scope_bo=? AND level=? AND code=?',
-        (bo, 'header', code))
+        'WHERE scope_bo=? AND level=? AND code=?' + t_extra,
+        tuple([bo, 'header', code] + list(t_params)))
     return row[0][0] if row else None
 
 
@@ -259,13 +263,16 @@ def _check_numbering(handle, bo: str, req: Dict[str, Any]) -> List[Issue]:
     n_clause, n_params = tenant_condition(
         'number_sequences', handle, column_prefix='n.')
     n_extra = (' AND ' + n_clause) if n_clause else ''
+    t_clause, t_params = tenant_condition(
+        'type_definitions', handle, column_prefix='t.')
+    t_extra = (' AND ' + t_clause) if t_clause else ''
     row = _rows(
         handle,
         'SELECT n.code, n.status FROM type_definitions t '
         'LEFT JOIN number_sequences n ON n.id = t.number_sequence_id'
-        + n_extra +
+        + n_extra + t_extra +
         " WHERE t.scope_bo=? AND t.level='header' AND t.code=?",
-        list(n_params) + [bo, code])
+        list(n_params) + list(t_params) + [bo, code])
     if row:
         seq_code, seq_status = row[0]
         if not seq_code:
@@ -297,8 +304,8 @@ def _check_numbering(handle, bo: str, req: Dict[str, Any]) -> List[Issue]:
         'SELECT t.code FROM type_definitions t '
         'JOIN number_sequences n ON n.id = t.number_sequence_id '
         "WHERE t.scope_bo=? AND t.level='header' AND n.code=?"
-        + n_extra,
-        [bo, code] + list(n_params))
+        + n_extra + t_extra,
+        [bo, code] + list(n_params) + list(t_params))
     if not bound:
         return [_issue(
             ERROR, bo, 'numbering',
@@ -332,9 +339,11 @@ def _check_default_type(handle, bo: str, req: Dict[str, Any]) -> List[Issue]:
     header_id = _header_type_id(handle, bo, header)
     if header_id is None:
         return []
+    t_clause, t_params = tenant_condition('type_definitions', handle)
+    t_extra = (' AND ' + t_clause) if t_clause else ''
     row = _rows(handle,
-                'SELECT default_type_id FROM type_definitions WHERE id=?',
-                (header_id,))
+                'SELECT default_type_id FROM type_definitions WHERE id=?' + t_extra,
+                tuple([header_id] + list(t_params)))
     default_id = row[0][0] if row else None
     if not default_id:
         return [_issue(
@@ -344,8 +353,8 @@ def _check_default_type(handle, bo: str, req: Dict[str, Any]) -> List[Issue]:
             "(SELECT id FROM type_definitions WHERE scope_bo='{0}' AND level='line' "
             "ORDER BY id LIMIT 1) WHERE id={1}".format(bo, header_id))]
     resolved = _rows(
-        handle, 'SELECT scope_bo, level FROM type_definitions WHERE id=?',
-        (default_id,))
+        handle, 'SELECT scope_bo, level FROM type_definitions WHERE id=?' + t_extra,
+        tuple([default_id] + list(t_params)))
     if not resolved or resolved[0][0] != bo or resolved[0][1] != 'line':
         return [_issue(
             ERROR, bo, 'default_type',
@@ -586,8 +595,11 @@ def _unregistered_with_seeds(handle, level: str = WARN) -> List[Issue]:
         registered |= set(load_declarations())
     except Exception:  # noqa: BLE001 - 声明不可读时保持原行为，不阻断检查
         pass
+    t_clause, t_params = tenant_condition('type_definitions', handle)
+    t_extra = (' WHERE ' + t_clause) if t_clause else ''
     scopes = {row[0] for row in _rows(
-        handle, 'SELECT DISTINCT scope_bo FROM type_definitions') if row[0]}
+        handle, 'SELECT DISTINCT scope_bo FROM type_definitions' + t_extra,
+        tuple(t_params)) if row[0]}
     return [
         _issue(level, scope, 'registration',
                '已有类型种子但未登记完备性要求',
@@ -681,9 +693,11 @@ def _registration_snapshot() -> Dict[str, List[str]]:
         handle, should_close = _open()
         try:
             if _table_exists(handle, 'type_definitions'):
+                t_clause, t_params = tenant_condition('type_definitions', handle)
+                t_extra = (' WHERE ' + t_clause) if t_clause else ''
                 scopes = {row[0] for row in _rows(
-                    handle, 'SELECT DISTINCT scope_bo FROM type_definitions')
-                    if row[0]}
+                    handle, 'SELECT DISTINCT scope_bo FROM type_definitions' + t_extra,
+                    tuple(t_params)) if row[0]}
                 unregistered = sorted(
                     scopes - (set(registered) | set(exempted)))
         finally:

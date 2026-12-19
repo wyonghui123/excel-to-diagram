@@ -116,16 +116,16 @@ def _table_exists(conn, table):
 def _insert_type(conn, item, default_type_id=None, seq_id=None):
     level = item.get('level') or 'header'
     code = item['code']
-    if _exists(conn, 'SELECT 1 FROM type_definitions WHERE scope_bo=? AND level=? '
+    if _exists(conn, 'SELECT 1 FROM type_definitions WHERE tenant_id=1 AND scope_bo=? AND level=? '
                      'AND code=?', (SCOPE_BO, level, code)):
         print('  SKIP type %s/%s' % (level, code))
-        return conn.execute('SELECT id FROM type_definitions WHERE scope_bo=? '
+        return conn.execute('SELECT id FROM type_definitions WHERE tenant_id=1 AND scope_bo=? '
                             'AND level=? AND code=?',
                             (SCOPE_BO, level, code)).fetchone()[0]
-    cols = ['scope_bo', 'level', 'code', 'name', 'status',
+    cols = ['tenant_id', 'scope_bo', 'level', 'code', 'name', 'status',
             'document_category', 'line_category', 'is_default',
             'default_type_id', 'number_sequence_id']
-    vals = [SCOPE_BO, level, code, item.get('name') or code,
+    vals = [1, SCOPE_BO, level, code, item.get('name') or code,
             item.get('status') or 'active', item.get('document_category'),
             item.get('line_category'), int(item.get('is_default') or 0),
             default_type_id, seq_id]
@@ -431,7 +431,7 @@ def _render_update_block(decl: SeedDeclaration) -> str:
         "            level = item.get('level') or 'header'\n"
         "            target = item.get('status') or 'active'\n"
         "            conn.execute(\n"
-        "                'UPDATE type_definitions SET status=? WHERE scope_bo=? '\n"
+        "                'UPDATE type_definitions SET status=? WHERE tenant_id=1 AND scope_bo=? '\n"
         "                'AND level=? AND code=? AND status<>?',\n"
         "                (target, SCOPE_BO, level, item['code'], target))\n"
     )
@@ -531,8 +531,8 @@ def _audit_seed_capability(decl: SeedDeclaration, handle, capability: str):
             sql += ' AND scope_bo=?'
             params.append(decl.bo)
         elif capability == 'types':
-            sql = ('SELECT 1 FROM type_definitions WHERE scope_bo=? AND level=? '
-                   'AND code=?')
+            sql = ('SELECT 1 FROM type_definitions WHERE tenant_id=1 '
+                   'AND scope_bo=? AND level=? AND code=?')
             params = [decl.bo, item.get('level') or 'header', value]
         if handle.execute(sql, params).fetchone() is None:
             missing.append(value)

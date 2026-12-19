@@ -85,6 +85,7 @@ class TypeDefinitionGuardService:
                 '层级必须是「单据头」或「单据行」',
                 field_name='level', rule='invalid_level')
 
+        expected_tenant = self._expected_tenant(data)
         # I6：创建后 scope_bo / level 不可变
         if exclude_id is not None:
             old = self._fetch(exclude_id)
@@ -97,6 +98,12 @@ class TypeDefinitionGuardService:
                     raise TypeDefinitionGuardError(
                         '层级创建后不可修改',
                         field_name='level', rule='immutable')
+                old_tenant = old.get('tenant_id')
+                if (old_tenant is not None and expected_tenant is not None
+                        and int(old_tenant) != int(expected_tenant)):
+                    raise TypeDefinitionGuardError(
+                        '类型字典归属租户创建后不可修改',
+                        field_name='tenant_id', rule='tenant_immutable')
 
         document_category = data.get('document_category')
         line_category = data.get('line_category')
@@ -134,9 +141,9 @@ class TypeDefinitionGuardService:
                     '单据行类型不能指定默认行类型',
                     field_name='default_type_id', rule='header_only_field')
 
-        # I4：默认行类型必须同 scope_bo 且 level=line
+        # I4：默认行类型必须同 scope_bo 且 level=line（且同租户，CD-2 I7）
         if not _is_blank(default_type_id):
-            self._assert_default_type(default_type_id, scope_bo)
+            self._assert_default_type(default_type_id, scope_bo, expected_tenant)
 
         # scope_bo 目标 BO 暂按警告级（sales_order 尚未建模）
         if self._resolve_table(scope_bo) is None:
@@ -187,11 +194,32 @@ class TypeDefinitionGuardService:
     # I4
     # ------------------------------------------------------------------
 
-    def _assert_default_type(self, default_type_id: Any, scope_bo: str) -> None:
+    @staticmethod
+    def _expected_tenant(data: Dict[str, Any]) -> Optional[int]:
+        """写入行归属租户：显式 tenant_id 优先，否则当前租户上下文。"""
+        if data and data.get('tenant_id') is not None:
+            try:
+                return int(data.get('tenant_id'))
+            except (TypeError, ValueError):
+                return None
+        try:
+            from meta.core.tenant_context import current_tenant_id
+            return int(current_tenant_id())
+        except Exception:  # noqa: BLE001 - 租户上下文不可用时 fail-open
+            return None
+
+    def _assert_default_type(self, default_type_id: Any, scope_bo: str,
+                             expected_tenant: Optional[int] = None) -> None:
         target = self._fetch(default_type_id)
         if target is None:
             # 记录不存在或查询失败：交给外键 / 后续校验兜底（fail-open）
             return
+        target_tenant = target.get('tenant_id')
+        if (expected_tenant is not None and target_tenant is not None
+                and int(target_tenant) != int(expected_tenant)):
+            raise TypeDefinitionGuardError(
+                '默认行类型必须与当前类型属于同一租户',
+                field_name='default_type_id', rule='default_type_tenant_mismatch')
         if _text(target.get('scope_bo')) != scope_bo:
             raise TypeDefinitionGuardError(
                 '默认行类型必须与当前类型属于同一归属对象',

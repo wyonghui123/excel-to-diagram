@@ -1463,7 +1463,7 @@ def test_internal_iso_pairing_cross_tenant_isolated(tmp_path):
             'party1_id INTEGER, party2_id INTEGER, role TEXT, status TEXT, '
             'tenant_id INTEGER NOT NULL DEFAULT 1)')
 
-        # 类型种子（type_definitions 为平台共享表，不按租户拆分）
+        # 类型种子（CD-2：type_definitions 已租户化，各租户独立种子）
         ds.execute(
             "INSERT INTO type_definitions (id, scope_bo, level, code, tenant_id) "
             "VALUES (31, 'sales_order', 'line', 'STD', 1)")
@@ -1473,6 +1473,15 @@ def test_internal_iso_pairing_cross_tenant_isolated(tmp_path):
         ds.execute(
             "INSERT INTO type_definitions (id, scope_bo, level, code, tenant_id) "
             "VALUES (51, 'purchase_order', 'document', 'INTERNAL_PO', 1)")
+        ds.execute(
+            "INSERT INTO type_definitions (id, scope_bo, level, code, tenant_id) "
+            "VALUES (33, 'sales_order', 'line', 'STD', 2)")
+        ds.execute(
+            "INSERT INTO type_definitions (id, scope_bo, level, code, tenant_id) "
+            "VALUES (34, 'sales_order', 'line', 'SVC', 2)")
+        ds.execute(
+            "INSERT INTO type_definitions (id, scope_bo, level, code, tenant_id) "
+            "VALUES (52, 'purchase_order', 'document', 'INTERNAL_PO', 2)")
 
         # 采购订单 / 行 / 计划行
         ds.execute(
@@ -1643,8 +1652,8 @@ def test_internal_iso_pairing_cross_tenant_isolated(tmp_path):
             svc._assert_pair_not_fulfilled(1)
         assert exc7.value.code == 'PAIR_ALREADY_FULFILLED'
         assert svc._resolve_type_id(
-            'purchase_order', 'document', 'INTERNAL_PO') == 51
-        assert svc._resolve_line_type_ids([]) == {'STD': 31, 'SVC': 32}
+            'purchase_order', 'document', 'INTERNAL_PO') == 52
+        assert svc._resolve_line_type_ids([]) == {'STD': 33, 'SVC': 34}
         assert svc._resolve_customer_account(202, 201) == 302
 
 
@@ -3905,8 +3914,9 @@ def test_transfer_order_from_allocation_cross_tenant_isolated(tmp_path):
                 [{'demand_bo': 'requisition', 'demand_line_id': 20}])
         assert exc.value.code == 'DEMAND_LINE_NOT_FOUND'
         assert svc._default_line_type_id(1) == 5
-        # type_definitions 为平台级类型表，不做租户过滤（属预期）
-        assert svc._default_line_type_id(2) == 6
+        # CD-2：type_definitions 已租户化，租户 1 不可见租户 2 类型
+        with pytest.raises(ConversionError):
+            svc._default_line_type_id(2)
         assert svc._default_header_type_id() == 1
         assert svc._item_group_ids([101, 202]) == {'101': 7}
         allocs[0]['convert_qty'] = 4.0
@@ -3935,6 +3945,7 @@ def test_transfer_order_from_allocation_cross_tenant_isolated(tmp_path):
         assert exc.value.code == 'ALLOCATION_NOT_FOUND'
         assert set(svc._load_demand_lines(allocs2)) == {20}
         assert svc._default_line_type_id(2) == 6
+        assert svc._default_header_type_id() == 2
         assert svc._item_group_ids([101, 202]) == {'202': 8}
 
 
@@ -5979,7 +5990,7 @@ def test_inventory_issue_from_allocation_cross_tenant_isolated(tmp_path):
         lines = svc._load_requisition_lines(allocations)
         assert set(lines) == {10}
         assert svc._load_requisition_lines([{'demand_line_id': 20}]) == {}
-        # type_definitions 是平台表（PLATFORM_TABLES），出库类型全局共享
+        # CD-2：type_definitions 租户化，按租户解析出库类型
         assert svc._header_type(None)['id'] == 1
 
     with tenant_scope(2):
@@ -5992,7 +6003,7 @@ def test_inventory_issue_from_allocation_cross_tenant_isolated(tmp_path):
         lines = svc._load_requisition_lines(allocations)
         assert set(lines) == {20}
         assert svc._load_requisition_lines([{'demand_line_id': 10}]) == {}
-        assert svc._header_type(None)['id'] == 1
+        assert svc._header_type(None)['id'] == 2
 
 
 # ---------------------------------------------------------------------------
@@ -7228,10 +7239,10 @@ def test_shipment_numbering_ready_and_document_category_cross_tenant(tmp_path):
     with tenant_scope(1):
         assert svc._numbering_ready() is True
         assert svc._load_document_category(1) == 'delivery'
-    # type_definitions 为共享字典表：分类读取按共享放行
+    # CD-2：type_definitions 已租户化，租户 2 不可见租户 1 的单据类型分类
     with tenant_scope(2):
         assert svc._numbering_ready() is True
-        assert svc._load_document_category(1) == 'delivery'
+        assert svc._load_document_category(1) == ''
 
 
 # ---------------------------------------------------------------------------

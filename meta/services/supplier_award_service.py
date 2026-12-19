@@ -61,7 +61,7 @@ _PO_SEQUENCE_SQL = (
     'SELECT seq.code, seq.pattern, seq.scope_fields, seq.date_field, '
     '       seq.start_value, seq.on_exhaust '
     '  FROM number_sequences seq '
-    '  JOIN type_definitions t ON t.number_sequence_id = seq.id '
+    '  JOIN type_definitions t ON t.number_sequence_id = seq.id AND t.tenant_id = seq.tenant_id '
     " WHERE t.scope_bo = 'purchase_order' AND t.level = 'header' "
     "   AND t.status = 'active' AND seq.tenant_id = ? "
     " ORDER BY (CASE WHEN t.code = 'PO_STD' THEN 0 ELSE 1 END), t.id LIMIT 1")
@@ -70,7 +70,7 @@ _CONTRACT_SEQUENCE_SQL = (
     'SELECT seq.code, seq.pattern, seq.scope_fields, seq.date_field, '
     '       seq.start_value, seq.on_exhaust '
     '  FROM number_sequences seq '
-    '  JOIN type_definitions t ON t.number_sequence_id = seq.id '
+    '  JOIN type_definitions t ON t.number_sequence_id = seq.id AND t.tenant_id = seq.tenant_id '
     " WHERE t.scope_bo = 'purchase_contract' AND t.level = 'header' "
     "   AND t.status = 'active' AND seq.tenant_id = ? "
     " ORDER BY (CASE WHEN t.code = 'PC' THEN 0 ELSE 1 END), t.id LIMIT 1")

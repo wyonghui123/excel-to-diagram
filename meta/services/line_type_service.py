@@ -192,7 +192,10 @@ class LineTypeResolver:
         return self.ds.query(sql, params)
 
     def _fetch_doc_types(self) -> List[Dict[str, Any]]:
-        return self.ds.query(self.doc_type_sql)
+        """CD-2：type_definitions 租户化后按当前租户过滤；缓存键含 tenant_id。"""
+        sql, params = apply_tenant_scope(
+            self.doc_type_sql, [], 'type_definitions', data_source=self.ds)
+        return self.ds.query(sql, params)
 
     @staticmethod
     def _match(rows: List[Dict[str, Any]],

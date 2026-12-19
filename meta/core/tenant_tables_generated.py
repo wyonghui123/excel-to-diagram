@@ -79,7 +79,6 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'carrier_transport_modes',
     'carriers',
     'case_actions',
-    'case_evidence',
     'case_lines',
     'case_links',
     'case_messages',
@@ -129,7 +128,6 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'control_parameter_defs',
     'control_parameter_values',
     'cost_allocations',
-    'cs_case_view',
     'cumulative_usages',
     'currencies',
     'currency_rates',
@@ -167,6 +165,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'document_hu_link_view',
     'document_hu_links',
     'document_serial_links',
+    'document_types',
     'domains',
     'employee_data_scopes',
     'employee_payroll_profiles',
@@ -266,6 +265,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'kb_articles',
     'key_schemas',
     'line_type_assignments',
+    'line_types',
     'location_class_container_types',
     'location_classes',
     'location_format_segments',
@@ -573,6 +573,7 @@ SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
     'attribute_definitions',
     'attribute_scopes',
     'batch_attribute_values',
+    'doc_flow_rule',
     'item_attribute_values',
     'party_attribute_values',
     'supplier_form_answer',
@@ -580,8 +581,6 @@ SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
 })
 
 SCHEMA_SHARED_TABLES = frozenset({  # tenancy: shared（需 tenancy_reason）
-    'document_types',
-    'line_types',
     'reason_codes',
     'stock_segment_stocking_policies',
 })

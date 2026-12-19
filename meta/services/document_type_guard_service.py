@@ -121,8 +121,9 @@ class DocumentTypeGuardService:
         self._assert_type(object_type, type_id)
 
     def _assert_type(self, object_type: str, type_id: Any) -> None:
+        # CD-2：type_definitions 已租户化；apply_tenant_scope 在同租户内解析类型
         sql, params = apply_tenant_scope(
-            'SELECT id, scope_bo, level, status FROM {0} WHERE id = ?'.format(
+            'SELECT id, scope_bo, level, status, tenant_id FROM {0} WHERE id = ?'.format(
                 self.TABLE), [type_id], self.TABLE, data_source=self._ds)
         rows = self._ds.query(sql, params)
         if not rows:

@@ -11,9 +11,13 @@
 #      rejection_enabled）是"类型自带的执行配置"，按
 #      spec-unified-delivery-2026-11-18 §4.5 / §29.1 层 3 收敛到本表，
 #      不再另建配置对象。
-#   ③ code 的唯一性是 (scope_bo, level, code) 复合唯一，不再全局唯一。
+#   ③ code 的唯一性是 (tenant_id, scope_bo, level, code) 复合唯一（CD-2 租户化），
+#      不再全局唯一；document_type / line_type 视图只做 level 切片、不建第二套表。
 #   ④ 旧名已收口：document_type / line_type 是 level 切片视图（见各自 YAML），
 #      写面只有本对象的管理页。
+#   ⑥ 租户隔离（CD-2）：tenancy=tenant，tenant_id 由平台机制列自动参与唯一键与
+#      租户过滤；tenant_id=0 行是平台标准模板/基线，租户开通/初始化时按
+#      scope_bo+level+code 幂等复制（type_dictionary_tenant）。
 #   ⑤ scope_bo / level 创建后不可变（服务层守卫）；default_type_id 必须同 scope
 #      且 level=line（服务层守卫）。
 #
@@ -28,12 +32,13 @@ name: 类型字典
 table_name: type_definitions
 description: 类型字典（单据类型 / 行类型的统一载体，按 scope_bo + level 判别）
 display_name_field: name
+tenancy: tenant
 aspects: [audit_aspect]
 
 semantics:
   meaning: 类型字典
   category: core_entity
-  business_key: [scope_bo, level, code]
+  business_key: [tenant_id, scope_bo, level, code]
   display_name_field: name
   aliases:
     - 类型字典
@@ -100,7 +105,22 @@ fields:
       meaning: 自增主键
       primary_key: true
 
-  # 唯一性靠复合索引 idx_type_definition_scope_code，不在此处声明 unique
+  - id: tenant_id
+    name: 租户
+    type: integer
+    db_column: tenant_id
+    required: true
+    default: 1
+    description: 数据归属租户；0 = 平台标准模板/基线，非 0 = 租户字典（存量默认 1）
+    semantics:
+      meaning: 类型字典归属租户（0 为平台模板）
+      immutable: true
+      data_category: code
+    ui:
+      widget: number
+      readonly: true
+
+  # 唯一性靠复合索引 idx_type_definition_scope_code（自动补 tenant_id 前导列），不在此处声明 unique
   - id: code
     name: 类型编码
     type: string
@@ -729,11 +749,18 @@ rules:
       confirm_message: "停用后不能再新建此类单据。确定停用吗？"
 
 indexes:
+  # 租户表唯一索引由生成器自动补 tenant_id 前导列 → (tenant_id, scope_bo, level, code)
   - fields: [scope_bo, level, code]
     unique: true
     name: idx_type_definition_scope_code
   - fields: [scope_bo, level, status]
     name: idx_type_definition_scope_status
+  # is_default 角色唯一：同租户同 scope_bo + level + document_role 仅一个默认类型
+  - type: partial
+    fields: [tenant_id, scope_bo, level, document_role]
+    unique: true
+    condition: "is_default = 1"
+    name: uq_type_default_role
 
 relations:
   - id: type_definition_to_default_type

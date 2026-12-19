@@ -19,9 +19,8 @@ table_name: document_types
 description: 单据类型（type_definitions 的 header 切片，只读）
 display_name_field: name
 object_type: view
-# 平台字典：type_definitions 无 tenant_id，全租户共享，故显式豁免租户隔离
-tenancy: shared
-tenancy_reason: 平台级单据类型字典（type_definitions 全局配置），无租户维度
+# CD-2：底层 type_definitions 已租户化；视图跟随租户隔离（暴露 tenant_id 供改写器/调用方过滤）
+tenancy: tenant
 view_definition: |
   SELECT id, code, name,
          document_category AS category,
@@ -29,7 +28,8 @@ view_definition: |
          number_sequence_id,
          status, description, created_at, scope_bo,
          milestone_flow, asn_required, pod_required, rejection_enabled,
-         carrier_required, putaway_required
+         carrier_required, putaway_required,
+         tenant_id
   FROM type_definitions
   WHERE level = 'header'
 
@@ -74,6 +74,20 @@ fields:
     semantics:
       meaning: 自增主键
       primary_key: true
+
+  - id: tenant_id
+    name: 租户
+    type: integer
+    db_column: tenant_id
+    required: true
+    description: 所属租户（底层 type_definitions.tenant_id，随租户隔离）
+    semantics:
+      meaning: 类型字典归属租户
+      immutable: true
+      data_category: code
+    ui:
+      widget: number
+      readonly: true
 
   - id: code
     name: 单据类型编码

@@ -5,11 +5,11 @@
 
 分层口径:
   L1 平台 schema（只读，随发布升级刷新，不参与行级租户隔离）:
-     type_definitions / enum_types / enum_values / menus / menu_permissions /
+     enum_types / enum_values / menus / menu_permissions /
      permission_set_dimension_scopes / permission_set_permissions
   L2 租户配置（tenant_id 隔离 + schema 审计声明 + 升级只插缺省保留客户值）:
      control_parameter_defs / control_parameter_values /
-     line_type_assignments / currency_rates
+     line_type_assignments / currency_rates / type_definitions（CD-2 租户化）
   L3 个人偏好（tenant_id 隔离 + 审计声明 + 仅本人可写）:
      filter_variants
 
@@ -61,7 +61,6 @@ L3_PREFERENCE_SCHEMAS = {
 
 #: L1 平台 schema（平台发布维护，租户只读）
 L1_PLATFORM_TABLES = (
-    'type_definitions',
     'enum_types',
     'enum_values',
     'menus',
@@ -70,6 +69,9 @@ L1_PLATFORM_TABLES = (
     'permission_set_permissions',
 )
 
+#: [CD-2 2026-12-19] 租户级配置字典（不再属于 L1 平台表）
+TENANT_DICTIONARY_TABLES = ('type_definitions',)
+
 _SEED_DDL = """
 CREATE TABLE currencies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -77,6 +79,7 @@ CREATE TABLE currencies (
 );
 CREATE TABLE type_definitions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
     code TEXT,
     name TEXT,
     scope_bo TEXT,
@@ -180,6 +183,13 @@ def test_l1_platform_config_tables_not_tenant_scoped():
     for table in L1_PLATFORM_TABLES:
         assert table in PLATFORM_TABLES, table
         assert is_tenant_scoped(table) is False, table
+
+
+def test_type_dictionary_is_tenant_scoped():
+    """CD-2：type_definitions 从 L1 平台表迁入租户域（复合唯一键含 tenant_id）。"""
+    for table in TENANT_DICTIONARY_TABLES:
+        assert table not in PLATFORM_TABLES, table
+        assert is_tenant_scoped(table), table
 
 
 def test_sales_config_seed_preserves_customer_values():

@@ -228,10 +228,13 @@ def _approval_values(cond: Dict[str, Any]):
 def check_declaration(decl: SeedDeclaration, handle) -> List[Any]:
     """声明 vs 库比对；返回 bo_completeness.Issue 列表。"""
     from meta.core.bo_completeness import ERROR, WARN, _issue
+    from meta.core.tenant_sql_guard import tenant_condition
 
     issues: List[Any] = []
     if not _table_exists(handle, 'type_definitions'):
         return issues
+    td_clause, td_params = tenant_condition('type_definitions', handle)
+    td_extra = (' AND ' + td_clause) if td_clause else ''
 
     for item in decl.types:
         level = item.get('level') or 'header'
@@ -240,8 +243,9 @@ def check_declaration(decl: SeedDeclaration, handle) -> List[Any]:
             continue
         status = _one(
             handle,
-            'SELECT status FROM type_definitions WHERE scope_bo=? AND level=? AND code=?',
-            (decl.bo, level, code))
+            'SELECT status FROM type_definitions WHERE scope_bo=? AND level=? AND code=?'
+            + td_extra,
+            tuple([decl.bo, level, code] + list(td_params)))
         if status is None:
             issues.append(_issue(
                 ERROR, decl.bo, 'seeds.types.{0}.{1}'.format(level, code),
@@ -290,16 +294,19 @@ def check_declaration(decl: SeedDeclaration, handle) -> List[Any]:
                 '类型声明的序列 {0} 未在 seeds.numbering 中'.format(expected),
                 '在 seeds.numbering 补充 {0}'.format(expected)))
             continue
-        from meta.core.tenant_sql_guard import tenant_condition
         ns_clause, ns_params = tenant_condition(
             'number_sequences', handle, column_prefix='ns.')
         ns_extra = (' AND ' + ns_clause) if ns_clause else ''
+        td_clause, td_params = tenant_condition(
+            'type_definitions', handle, column_prefix='td.')
+        td_extra = (' AND ' + td_clause) if td_clause else ''
         row = handle.execute(
             'SELECT ns.code FROM type_definitions td '
             'LEFT JOIN number_sequences ns ON ns.id = td.number_sequence_id'
-            + ns_extra +
+            + ns_extra + td_extra +
             ' WHERE td.scope_bo=? AND td.level=? AND td.code=?',
-            tuple(list(ns_params) + [decl.bo, level, item.get('code')])).fetchone()
+            tuple(list(ns_params) + list(td_params)
+                  + [decl.bo, level, item.get('code')])).fetchone()
         if row is None:
             continue  # 类型缺失已由上方 types 校验报 ERROR
         if row[0] != expected:

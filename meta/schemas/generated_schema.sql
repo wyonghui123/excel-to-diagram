@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-19 08:59:18.715654
+-- 生成时间: 2026-12-19 19:50:13.257739
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -4083,7 +4083,8 @@ CREATE VIEW IF NOT EXISTS document_types AS SELECT id, code, name,
        number_sequence_id,
        status, description, created_at, scope_bo,
        milestone_flow, asn_required, pod_required, rejection_enabled,
-       carrier_required, putaway_required
+       carrier_required, putaway_required,
+       tenant_id
 FROM type_definitions
 WHERE level = 'header'
 
@@ -6611,7 +6612,8 @@ CREATE TABLE IF NOT EXISTS key_schemas (
 CREATE VIEW IF NOT EXISTS line_types AS SELECT id, code, name,
        line_category AS category,
        COALESCE(delivery_relevant, 1) AS delivery_relevant,
-       status, description, created_at, scope_bo
+       status, description, created_at, scope_bo,
+       tenant_id
 FROM type_definitions
 WHERE level = 'line'
 
@@ -13098,6 +13100,7 @@ CREATE TABLE IF NOT EXISTS type_definitions (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
     code VARCHAR(32) NOT NULL,
     name VARCHAR(50) NOT NULL,
     scope_bo VARCHAR(40) NOT NULL,
@@ -13128,6 +13131,7 @@ CREATE TABLE IF NOT EXISTS type_definitions (
     status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     description TEXT,
     created_at DATETIME,
+    uid TEXT(40),
     FOREIGN KEY (default_type_id) REFERENCES type_definitions(id),
     FOREIGN KEY (number_sequence_id) REFERENCES number_sequences(id)
 )
@@ -18055,9 +18059,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_services_uid ON transport_service
 
 -- Indexes for 类型字典
 CREATE INDEX IF NOT EXISTS idx_type_definitions_number_sequence_id ON type_definitions(number_sequence_id)
-CREATE UNIQUE INDEX IF NOT EXISTS idx_type_definition_scope_code ON type_definitions(scope_bo, level, code)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_type_definition_scope_code ON type_definitions(tenant_id, scope_bo, level, code)
 CREATE INDEX IF NOT EXISTS idx_type_definition_scope_status ON type_definitions(scope_bo, level, status)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_type_default_role ON type_definitions(tenant_id, scope_bo, level, document_role) WHERE is_default = 1
 CREATE INDEX IF NOT EXISTS idx_type_definitions_name ON type_definitions(name)
+CREATE INDEX IF NOT EXISTS idx_type_definitions_tenant ON type_definitions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_type_definitions_uid ON type_definitions(uid)
 
 -- Indexes for 计量单位
 CREATE UNIQUE INDEX IF NOT EXISTS idx_uom_code ON uoms(tenant_id, code)

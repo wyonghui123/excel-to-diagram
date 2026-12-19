@@ -200,7 +200,7 @@ def test_b126_line_type_isolated_and_cache_bucketed(tmp_path):
 # 3. 汇率（currency_rates / currencies）
 # ----------------------------------------------------------------------
 def test_b126_currency_convert_and_guard_isolated(tmp_path):
-    from meta.core.currency_convert import resolve_rate
+    from meta.core.currency_convert import CurrencyRateMissing, resolve_rate
     from meta.services.currency_rate_guard_service import (
         CurrencyRateGuardService, CurrencyRateGuardError)
 
@@ -222,7 +222,7 @@ def test_b126_currency_convert_and_guard_isolated(tmp_path):
         "(1, 21, 22, 'spot', '2026-01-01', 7.2, 'active', 2)",
     )
     with tenant_scope(1):
-        with pytest.raises(Exception):
+        with pytest.raises(CurrencyRateMissing):
             resolve_rate(ds, 11, 12, '2026-06-01')
         guard = CurrencyRateGuardService(ds)
         # 租户 1 不应看到租户 2 的同币对同日记录
@@ -728,8 +728,10 @@ def test_b126_rule_config_publish_isolated(tmp_path):
         'user_id INTEGER, user_name TEXT, old_data TEXT, new_data TEXT, '
         'created_at TEXT, trace_id TEXT, '
         'tenant_id INTEGER NOT NULL DEFAULT 1)',
+        # CD-2：type_definitions 已租户化，租户 2 必须引用自租户类型
         "INSERT INTO type_definitions (id, code, status, tenant_id) VALUES "
-        "(1, 'SO', 'active', 1), (3, 'LT', 'active', 1)",
+        "(1, 'SO', 'active', 1), (3, 'LT', 'active', 1), "
+        "(4, 'SO', 'active', 2), (5, 'LT', 'active', 2)",
         "INSERT INTO item_groups (id, code, status, tenant_id) VALUES "
         "(2, 'IG1', 'active', 1), (12, 'IG1', 'active', 2)",
     )
@@ -737,8 +739,8 @@ def test_b126_rule_config_publish_isolated(tmp_path):
     payload1 = {'document_type_id': 1, 'item_group_id': 2,
                 'line_type_id': 3, 'specificity_rank': 100,
                 'description': 't1'}
-    payload2 = {'document_type_id': 1, 'item_group_id': 12,
-                'line_type_id': 3, 'specificity_rank': 100,
+    payload2 = {'document_type_id': 4, 'item_group_id': 12,
+                'line_type_id': 5, 'specificity_rank': 100,
                 'description': 't2'}
 
     with tenant_scope(1):

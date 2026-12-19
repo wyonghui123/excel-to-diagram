@@ -47,7 +47,7 @@ PLATFORM_TABLES = frozenset({
     "tenants",
     "test_objects",
     "test_table",
-    "type_definitions",
+    # CD-2：type_definitions 已租户化（tenant_id + 复合唯一键），不再属于平台表
     "versions",
 })
 

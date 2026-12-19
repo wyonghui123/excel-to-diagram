@@ -111,7 +111,8 @@ class TestSchemaFace:
         d = _raw(_TYPE_DEF_YAML)
         assert d['id'] == 'type_definition'
         assert d['table_name'] == 'type_definitions'
-        assert d['semantics']['business_key'] == ['scope_bo', 'level', 'code']
+        assert d['semantics']['business_key'] == [
+            'tenant_id', 'scope_bo', 'level', 'code']
 
     def test_compound_unique_index(self):
         indexes = _raw(_TYPE_DEF_YAML)['indexes']

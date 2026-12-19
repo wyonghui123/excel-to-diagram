@@ -129,10 +129,10 @@ _CURRENCY_RATES = [
 
 
 def _type_id(ds, code, level):
-    """按 (scope_bo, level, code) 查类型字典主键。"""
+    """按 (tenant_id=1, scope_bo, level, code) 查类型字典主键（CD-2 租户化）。"""
     rows = ds.query(
         "SELECT id FROM type_definitions "
-        "WHERE scope_bo = ? AND level = ? AND code = ?",
+        "WHERE tenant_id = 1 AND scope_bo = ? AND level = ? AND code = ?",
         [_SCOPE_BO, level, code])
     return rows[0].get('id') if rows else None
 
@@ -144,15 +144,15 @@ def _upsert_line_types(ds):
         if existing_id:
             ds.execute(
                 "UPDATE type_definitions SET name = ?, line_category = ?, "
-                "description = ? WHERE id = ?",
+                "description = ? WHERE id = ? AND tenant_id = 1",
                 [name, category, desc, existing_id])
             updated += 1
         else:
             ds.execute(
                 "INSERT INTO type_definitions "
-                "(code, name, scope_bo, level, line_category, status, "
+                "(tenant_id, code, name, scope_bo, level, line_category, status, "
                 " description, created_at) "
-                "VALUES (?, ?, ?, 'line', ?, 'active', ?, datetime('now'))",
+                "VALUES (1, ?, ?, ?, 'line', ?, 'active', ?, datetime('now'))",
                 [code, name, _SCOPE_BO, category, desc])
             inserted += 1
     return inserted, updated
@@ -166,15 +166,15 @@ def _upsert_doc_types(ds):
         if existing_id:
             ds.execute(
                 "UPDATE type_definitions SET name = ?, document_category = ?, "
-                "default_type_id = ?, description = ? WHERE id = ?",
+                "default_type_id = ?, description = ? WHERE id = ? AND tenant_id = 1",
                 [name, category, line_id, desc, existing_id])
             updated += 1
         else:
             ds.execute(
                 "INSERT INTO type_definitions "
-                "(code, name, scope_bo, level, document_category, "
+                "(tenant_id, code, name, scope_bo, level, document_category, "
                 " default_type_id, status, description, created_at) "
-                "VALUES (?, ?, ?, 'header', ?, ?, 'active', ?, datetime('now'))",
+                "VALUES (1, ?, ?, ?, 'header', ?, ?, 'active', ?, datetime('now'))",
                 [code, name, _SCOPE_BO, category, line_id, desc])
             inserted += 1
     return inserted, updated
