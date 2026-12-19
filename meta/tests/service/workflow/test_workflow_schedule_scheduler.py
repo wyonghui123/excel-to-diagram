@@ -30,6 +30,14 @@ from meta.core.workflow_schedule_scheduler import (
     WorkflowScheduleScheduler,
 )
 from meta.core.workflow_store import publish_workflow
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 
 @pytest.fixture()
@@ -37,7 +45,7 @@ def ds(tmp_path):
     """独立临时平台库（任务四表 + 事件账两表 + 编排定义表）。"""
     from meta.core.datasource import get_data_source
 
-    source = get_data_source("sqlite", database=str(tmp_path / "c6.db"))
+    source = _tds.new_compat_conn()
     with source.transaction():
         ensure_task_tables(source)
         ensure_task_event_tables(source)

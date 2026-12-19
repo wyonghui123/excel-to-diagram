@@ -15,6 +15,14 @@ from meta.core.doc_flow_schema import ensure_doc_flow_edge_tables
 from meta.core.models import FieldType, MetaObject
 from meta.core.models_annotations import SemanticAnnotation
 from meta.services.doc_flow_service import DocFlowService, DocFlowServiceError
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 HEAD_BO = "tft_invoice"
 LINE_BO = "tft_invoice_line"
@@ -154,8 +162,8 @@ def service(metas, tmp_path, monkeypatch):
 
     monkeypatch.setattr(uid_module, '_load_registry', _registry_with_test_tables)
 
-    app_ds = get_data_source("sqlite", database=str(tmp_path / "biz.db"))
-    platform_ds = get_data_source("sqlite", database=str(tmp_path / "platform.db"))
+    app_ds = _tds.new_compat_conn()
+    platform_ds = _tds.new_compat_conn()
     invalidate_cache()
     sync_schema_from_meta(
         app_ds, [metas[0], metas[1], metas[2], metas[8], metas[9]])

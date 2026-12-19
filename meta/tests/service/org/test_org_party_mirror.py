@@ -26,6 +26,14 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(
 sys.path.insert(0, _PROJECT_ROOT)
 
 from meta.tests.factories._raw_sql_bridge import delete, insert, update
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 _META_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 _SCHEMA_DIR = os.path.join(_META_DIR, 'schemas')
@@ -67,7 +75,7 @@ def mirror_env(tmp_path):
             registry.register(o)
     invalidate_cache()
 
-    ds = get_data_source('sqlite', database=str(tmp_path / 'mirror.db'))
+    ds = _tds.new_compat_conn()
     ds.execute(
         "CREATE TABLE IF NOT EXISTS orgs ("
         "id INTEGER PRIMARY KEY AUTOINCREMENT, code VARCHAR(200), "

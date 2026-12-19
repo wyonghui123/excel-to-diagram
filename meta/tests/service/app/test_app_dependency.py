@@ -52,6 +52,14 @@ from meta.core.app_loader import (  # noqa: E402
 from meta.core.app_package import build_package  # noqa: E402
 from meta.core.app_registry import AppRegistrationError, register_apps  # noqa: E402
 from meta.core.datasource import get_data_source  # noqa: E402
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 
 def _manifest(tmp_path, app_id="app_a", *, min_version="", max_version="",
@@ -312,7 +320,7 @@ def _make_package(tmp_path, app_id="demo_app", *, bo_ids=("thing",),
 
 @pytest.fixture
 def platform_ds(tmp_path):
-    ds = get_data_source("sqlite", database=str(tmp_path / "platform.db"))
+    ds = _tds.new_compat_conn()
     ensure_installed_apps_table(ds)
     yield ds
     ds.disconnect()

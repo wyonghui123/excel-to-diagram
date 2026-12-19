@@ -14,6 +14,14 @@ from meta.core.models import (
     ActionType,
 )
 from meta import get_meta_object
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 
 class TestConditionEvaluatorBasic:
@@ -226,7 +234,7 @@ class TestManageServiceDeletabilityCheck:
             os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
             'architecture.db'
         )
-        ds = get_data_source("sqlite", database=db_path)
+        ds = _tds.new_compat_conn()
         service = ManageService(ds)
 
         result = service.check_can_delete('user', {'id': 1})
@@ -241,7 +249,7 @@ class TestManageServiceDeletabilityCheck:
             os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
             'architecture.db'
         )
-        ds = get_data_source("sqlite", database=db_path)
+        ds = _tds.new_compat_conn()
         service = ManageService(ds)
 
         result = service.check_can_delete('domain', {'relation_count': 0})
@@ -256,7 +264,7 @@ class TestManageServiceDeletabilityCheck:
             os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
             'architecture.db'
         )
-        ds = get_data_source("sqlite", database=db_path)
+        ds = _tds.new_compat_conn()
         service = ManageService(ds)
 
         result = service.check_can_delete('domain', {'relation_count': 5})
@@ -271,7 +279,7 @@ class TestManageServiceDeletabilityCheck:
             os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))),
             'architecture.db'
         )
-        ds = get_data_source("sqlite", database=db_path)
+        ds = _tds.new_compat_conn()
         service = ManageService(ds)
 
         result = service.check_can_add('domain', {})

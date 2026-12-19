@@ -17,6 +17,14 @@ from meta.services.equipment_group_runtime_service import (
     EquipmentGroupRuntimeService,
     GroupRuntimeError,
 )
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 DDL = (
     """CREATE TABLE equipment (
@@ -72,7 +80,7 @@ WINDOW = ('2026-11-01 00:00:00', '2026-11-01 01:00:00')
 
 @pytest.fixture()
 def ds(tmp_path):
-    source = get_data_source('sqlite', database=str(tmp_path / 'group.db'))
+    source = _tds.new_compat_conn()
     for ddl in DDL:
         source.execute(ddl)
     source.commit()

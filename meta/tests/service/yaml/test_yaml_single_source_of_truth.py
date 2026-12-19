@@ -17,6 +17,14 @@ import os
 import unittest
 
 import pytest
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
 sys.path.insert(0, project_root)
@@ -117,7 +125,7 @@ class TestUIConfigDerivation:
             from meta.core.bo_framework import BOFramework
             from meta.core.datasource import get_data_source
             
-            ds = get_data_source('sqlite', database='meta/architecture.db')
+            ds = _tds.new_compat_conn()
             bo = BOFramework(ds)
             
             ui_config = bo.get_ui_config('org')

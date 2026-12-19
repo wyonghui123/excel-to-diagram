@@ -19,6 +19,7 @@ from meta.services.case_service import CaseError, CaseService
 from meta.tests.factories._raw_sql_bridge import insert
 from meta.tests.shared.schema_subset import create_tables
 from meta.tests import test_db_support as _tds
+import meta.services.equipment_case_executor  # noqa: F401  (跨层 hook 装配)
 
 TABLES = [
     'cases', 'case_lines', 'case_actions', 'case_links',

@@ -21,6 +21,7 @@ from meta.tests import test_db_support as _tds
 
 from meta.core.event_outbox import ensure_outbox_table
 from meta.services.case_service import CaseError, CaseService
+import meta.services.equipment_case_executor  # noqa: F401  (跨层 hook 装配)
 from meta.tests.factories._raw_sql_bridge import insert, update
 from meta.tests.shared.schema_subset import create_tables
 

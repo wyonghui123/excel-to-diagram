@@ -20,6 +20,14 @@ import sys
 
 import pytest
 import yaml
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -79,7 +87,7 @@ def loc_ds(tmp_path):
                        'party.yaml', 'location_class.yaml', 'location.yaml')]
     assert all(o is not None for o in objs), 'location 相关 YAML 加载失败'
 
-    ds = get_data_source('sqlite', database=str(tmp_path / 'location.db'))
+    ds = _tds.new_compat_conn()
     sync_schema_from_meta(ds, objs)
     # 父行：site 用例硬编码 address_id=101 / calendar_id=201
     # addresses.country_id 也是真外键 → regions，故先落 region 父行

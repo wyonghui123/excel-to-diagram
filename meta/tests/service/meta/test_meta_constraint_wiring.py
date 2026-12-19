@@ -25,6 +25,14 @@ import os
 import sys
 
 import pytest
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )))
@@ -61,8 +69,7 @@ def _validator(tmp_path, name):
 
     aspects = parse_aspects_yaml(_SCHEMA_DIR)
     obj = load_yaml_file(os.path.join(_SCHEMA_DIR, name), aspects_defs=aspects)
-    ds = get_data_source('sqlite',
-                         database=str(tmp_path / f'{name.replace(".", "_")}.db'))
+    ds = _tds.new_compat_conn()
     sync_schema_from_meta(ds, [obj])
     return obj, MetadataDrivenValidator(ds)
 

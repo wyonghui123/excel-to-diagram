@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 
 import pytest
+import meta.services.equipment_case_executor  # noqa: F401  (跨层 hook 装配)
 from meta.tests import test_db_support as _tds
 
 from meta.core.event_outbox import ensure_outbox_table

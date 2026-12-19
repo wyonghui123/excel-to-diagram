@@ -33,6 +33,14 @@ from meta.core.task_executor_adapter import (
     start_task,
 )
 from meta.core.bo_action_executor import OUTCOME_ASYNC, OUTCOME_COMPLETED
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 
 @pytest.fixture()
@@ -43,7 +51,7 @@ def ds(tmp_path):
     from meta.core.task_idempotency import ensure_idempotency_table
     from meta.core.task_schema import ensure_task_tables
 
-    source = get_data_source("sqlite", database=str(tmp_path / "a5.db"))
+    source = _tds.new_compat_conn()
     with source.transaction():
         ensure_task_tables(source)
         ensure_task_event_tables(source)

@@ -38,6 +38,14 @@ from meta.core.workflow_engine import (
     start_run,
 )
 from meta.core.workflow_store import WorkflowStoreError, publish_workflow
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 pytestmark = pytest.mark.unit
 
@@ -51,7 +59,7 @@ def ds(tmp_path):
     """独立临时平台库（任务四表 + 事件账两表）。"""
     from meta.core.datasource import get_data_source
 
-    source = get_data_source("sqlite", database=str(tmp_path / "c1_engine.db"))
+    source = _tds.new_compat_conn()
     with source.transaction():
         ensure_task_tables(source)
         ensure_task_event_tables(source)

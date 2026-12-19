@@ -18,6 +18,14 @@ from meta.services.equipment_downtime_service import (
     EquipmentRuntimeError,
 )
 from meta.services.equipment_status_service import EquipmentStatusService
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 DDL = (
     """CREATE TABLE equipment (
@@ -79,7 +87,7 @@ SEQUENCE = {
 
 @pytest.fixture()
 def ds(tmp_path):
-    source = get_data_source('sqlite', database=str(tmp_path / 'runtime.db'))
+    source = _tds.new_compat_conn()
     for ddl in DDL:
         source.execute(ddl)
     source.insert('number_sequences', dict(SEQUENCE))

@@ -43,6 +43,14 @@ from meta.services.fulfillment_routing_service import (  # noqa: E402
 from meta.core.task_executor_adapter import start_task  # noqa: E402
 from meta.core.task_tick import platform_tick  # noqa: E402
 from meta.core.workflow_engine import advance_run, get_run, list_run_tasks  # noqa: E402
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 DEFAULT_EVIDENCE_DIR = str(
     Path(__file__).resolve().parents[4]
@@ -220,7 +228,7 @@ def ds(tmp_path, monkeypatch):
     from meta.core.task_idempotency import ensure_idempotency_table
     from meta.core.task_schema import ensure_task_tables
 
-    source = get_data_source("sqlite", database=str(tmp_path / "b4b_e2e.db"))
+    source = _tds.new_compat_conn()
     with source.transaction():
         _exec_script(source, _SCHEMA)
         _exec_script(source, _ROUTING_SCHEMA)

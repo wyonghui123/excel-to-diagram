@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **781** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **802** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -535,6 +535,16 @@
   - 测试侧将 `json.loads(DB 列)` 统一替换 `_tds.loads_json`，少量时间戳断言兼容 PG 空格/T 两种格式。
 - **结果**：19 个候选中 **18 个文件 PG+SQLite 双绿**纳入白名单（**763 → 781**，路径零缺失/零重复）；PG **493 passed / 0 failed**，SQLite **493 passed / 0 failed**；`test_task_query_board_all.py` 因 `warehouse_tasks.task_id` 为 INTEGER 但共享夹具写入字符串任务 id（SQLite 动态类型容忍、PG 严格类型拒绝）未纳入并已还原。
 
+### P2 第三十九批批次记录（2026-12-19，`get_data_source("sqlite")` 重试 + 无 SQLite 标记直通）
+
+- **验证方法修正**：以 `test.py` 汇总契约为准（`trusted=True`、`failed=errors=0`、`passed+skipped==total`）；夹具注入改为按 AST 顶层 import 末尾插入，避免缩进/collection error 被误判为通过。
+- **候选与结果**：
+  - 对 44 个剩余 `get_data_source("sqlite")` 候选重新 codemod（替换 `_tds.new_compat_conn()`，补 `_tds` 导入、autouse `tenant_scope(1)`、`loads_json` 替换），PG 逐文件可信验证 18 个通过；
+  - 无 SQLite 标记候选抽样 24 个直通 PG 验证，3 个 API 文件通过（`test_api_smoke_tests` / `test_bo_action_api_openapi` / `test_bo_framework_display_name_api`）。
+- **结果**：21 个文件纳入白名单（**781 → 802**，路径零缺失/零重复）；PG 21 文件逐文件可信通过，SQLite **21/21 通过（318 passed / 0 failed / 26 skipped）**；23 个已改候选从备份还原。
+- **批次 38 复核修正**：`test_case_actions` / `test_case_approval` / `test_case_delivery_discrepancy` 独立运行时缺 `case_executor.maintenance` hook，补 `import meta.services.equipment_case_executor` 装配；18 个批次 38 文件 PG 与 SQLite 均以 `trusted=True` 复核通过。
+- **失败主因**：`warehouse_tasks.task_id` INTEGER 与字符串任务 id 冲突、共享 `platform_migrated_seed` 仍依赖 SQLite 文件、`datasource_cache` 单例身份断言、`_snapshot_db` 路径/dict 差异、重型夹具超时。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -580,3 +590,4 @@
 | 2026-12-19 | P2 第三十六批 | 4 个 `build_sqlite_template`/`copy_sqlite_file` 模板复制型测试改 `new_compat_conn()` 直接建表 + tenant 上下文；4 文件双绿纳入白名单（751 → 755），PG 154 passed，SQLite 154 passed，见 §11 |
 | 2026-12-19 | P2 第三十七批 | 110 个 `get_data_source("sqlite")` 夹具候选 AST codemod 迁移 `new_compat_conn()` + autouse tenant 上下文；8 文件双绿纳入白名单（755 → 763），PG 198 passed，SQLite 198 passed，102 文件还原，见 §11 |
 | 2026-12-19 | P2 第三十八批 | `build_sqlite_template`/`copy_sqlite_template` 共享夹具 PG 兼容（令牌 + 每用例隔离 schema 执行 prepare）+ `json_extract/json_valid` jsonb 重载、`PRAGMA table_info`/`datetime(?)` 翻译、task JSONB 列 `as_json_value` 适配；19 个模板复制型候选 18 文件双绿纳入白名单（763 → 781），PG 493 passed，SQLite 493 passed，1 文件还原，见 §11 |
+| 2026-12-19 | P2 第三十九批 | 重试 44 个 `get_data_source("sqlite")` 候选 + 抽样无 SQLite 标记文件直通；修正验证为 trusted 契约并修正 codemod 夹具缩进；21 文件纳入白名单（781 → 802），SQLite 318 passed / 0 failed / 26 skipped；同时补 3 个批次38 case 测试的 hook 装配导入并复核 18 文件双端可信通过，见 §11 |

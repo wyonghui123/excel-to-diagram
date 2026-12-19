@@ -11,6 +11,14 @@ from meta.services.device_event_ingest_service import (
     DeviceEventIngestService,
     DeviceIngestError,
 )
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 DDL = (
     """CREATE TABLE equipment (
@@ -144,7 +152,7 @@ def _ago(minutes=30):
 
 @pytest.fixture()
 def ds(tmp_path):
-    source = get_data_source('sqlite', database=str(tmp_path / 'ingest.db'))
+    source = _tds.new_compat_conn()
     for ddl in DDL:
         source.execute(ddl)
     source.insert('number_sequences', dict(SEQUENCE))

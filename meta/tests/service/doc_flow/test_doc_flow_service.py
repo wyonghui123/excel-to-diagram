@@ -15,6 +15,14 @@ from meta.core.doc_flow_rule_store import (
 from meta.core.doc_flow_schema import ensure_doc_flow_edge_tables
 from meta.core.models import FieldType
 from meta.core.models_annotations import SemanticAnnotation
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 SOURCE_BO = "dfs_order_line"
 HEAD_BO = "dfs_delivery"
@@ -81,8 +89,8 @@ def isolated_env(tmp_path, monkeypatch):
 
 @pytest.fixture
 def dbs(tmp_path):
-    app_ds = get_data_source("sqlite", database=str(tmp_path / "biz.db"))
-    platform_ds = get_data_source("sqlite", database=str(tmp_path / "platform.db"))
+    app_ds = _tds.new_compat_conn()
+    platform_ds = _tds.new_compat_conn()
     return app_ds, platform_ds
 
 

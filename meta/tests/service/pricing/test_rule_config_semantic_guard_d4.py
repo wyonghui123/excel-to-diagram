@@ -34,6 +34,14 @@ from meta.services.rule_config_semantic_guard import (
     validate_sourcing_rule,
     validate_sourcing_rule_line,
 )
+from meta.tests import test_db_support as _tds
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 pytestmark = pytest.mark.unit
 
@@ -103,7 +111,7 @@ _DDL = (
 
 
 def _setup(tmp_path, name='d4.db'):
-    ds = get_data_source('sqlite', database=str(tmp_path / name))
+    ds = _tds.new_compat_conn()
     with ds.transaction():
         for sql in _DDL:
             ds.execute(sql)
