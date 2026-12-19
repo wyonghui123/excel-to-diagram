@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **915** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **922** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -588,6 +588,16 @@
 - **结果**：**9 个 omni 文件 PG+SQLite 双绿**纳入白名单（**906 → 915**，路径零缺失/零重复）；PG **56 passed / 1 skipped / 0 failed**（9/9 trusted），SQLite **57 passed / 0 failed**（9/9 trusted）；共享兼容层回归 `test_test_db_support.py` PG **12 passed**。
 - **剩余 omni/ecommerce（13 个）**：`test_omni_after_sale_service.py` 为其他任务 staged 改动（未触碰）；3 个 ecommerce 夹具复用文件受 `varchar(200)` 截断/接口 500 阻塞；其余为 metadata contract / 手写 sqlite3 DDL + `sqlite_master` 校验类测试。
 
+### P2 第四十五批批次记录（2026-12-19，inventory 夹具集群剩余候选收口）
+
+- **候选范围**：重试 26 个已使用 PG 化 `inventory_test_doubles` / 电商共享夹具的剩余候选（补 autouse `tenant_scope(1)` 夹具后 PG 逐文件验证）。
+- **结果**：**7 个文件 PG+SQLite 双绿**纳入白名单（consignment/customer/inventory/rule/sales/transfer 各 1～3 个，**915 → 922**，路径零缺失/零重复）；PG **98 passed / 2 skipped / 0 failed**（7/7 trusted），SQLite **100 passed / 0 failed**（7/7 trusted）。
+- **sqlite-only 登记**：`test_rule_hold_service.py` 的 `test_v231_installs_table_and_partial_indexes`（直查 `sqlite_master`）与 `test_active_query_uses_partial_index_not_scan`（`EXPLAIN QUERY PLAN`）登记 `SQLITE_ONLY_TESTS`（PG 端 skip 2，其余 11 条双端运行）。
+- **未纳入（19 个，已按 HEAD 字节精确还原）**：
+  - 生产 PG schema 类型漂移：`source_line_id` 在 PG 为 INTEGER，而测试写入 `'1:out'` / `'201:line'` 等字符串（inventory_adjustment / serial_adjustment_count_posting / sales_return_lifecycle 及 measurement/non_move/pack/task_exception 等整文件失败）；`inventory_reservations_status_check` 缺 `'closed'`（reservation_single_writer 1 条）；
+  - ecommerce 3 文件仍受 `varchar(200)` 截断/接口 500 阻塞；
+  - task_group（缺 `waves` 表）、transport（预约状态机/类型错配）、shipment_reverse（语义差异）、wave/wms 整文件差异、inventory_count 与 wms_mobile_api 超时等。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -639,3 +649,4 @@
 | 2026-12-19 | P2 第四十二批 | 214 个无 SQLite 标记未试候选直通 PG 验证（34 直接通过）+ 25 个 `TenantContextMissingError` 文件补 autouse `tenant_scope(1)` 夹具（15 通过）；49 文件双绿纳入白名单（843 → 892），PG 851 passed / SQLite 851 passed（各 2 skipped），见 §11 |
 | 2026-12-19 | P2 第四十三批 | `ecommerce_fixtures.build_ecom_ds` 迁移 `new_compat_conn()`；compat 层补 `UPDATE OF`/`WHEN` 触发器翻译与 PG schema 探测方法，`transition_service` 去重 `updated_at` 赋值，`omni_fixtures` 补 v594 迁移；14 文件（6 omni + 8 ecommerce）双绿纳入白名单（892 → 906），PG 100 passed / SQLite 100 passed，见 §11 |
 | 2026-12-19 | P2 第四十四批 | compat 层 PG `P0001` 异常归一为 `sqlite3.IntegrityError`；omni 9 文件补 tenant 夹具并复用 PG 化共享夹具（`holds` 夹具类型修正、v588 文件迁移用例登记 sqlite-only）；9 文件双绿纳入白名单（906 → 915），PG 56 passed / 1 skipped、SQLite 57 passed，见 §11 |
+| 2026-12-19 | P2 第四十五批 | 重试 26 个 inventory/电商共享夹具剩余候选，7 个文件双绿纳入白名单（915 → 922）；`test_rule_hold_service` 2 条 SQLite 专有 schema/执行计划用例登记 sqlite-only；其余 19 个失败主因为 PG schema `source_line_id` INTEGER 类型漂移与 ecommerce `varchar(200)` 截断，已还原，见 §11 |

@@ -257,3 +257,10 @@ def test_reverse_shipment_goes_through_orchestrator(monkeypatch):
     replay = _service(conn).reverse_shipment(_ORDER_ID)
     assert replay['idempotent'] is True
     assert len(seen) == 1
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

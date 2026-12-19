@@ -318,3 +318,10 @@ def test_release_holds_for_count_releases_every_line():
         count_id, {'username': 'deleter'}) == 2
     assert service.list_holds(count_id) == []
     assert all(row['released_at'] is not None for row in _holds(conn))
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

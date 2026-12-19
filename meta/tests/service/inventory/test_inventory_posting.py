@@ -434,3 +434,10 @@ def test_untracked_item_drops_batch_id():
     assert balance['batch_id'] == 0
     tx = _rows(conn, 'SELECT * FROM inventory_transactions')[0]
     assert not tx['batch_id']
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

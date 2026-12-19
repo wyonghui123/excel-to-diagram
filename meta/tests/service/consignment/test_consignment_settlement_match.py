@@ -261,3 +261,10 @@ def test_anchor_and_source_kind_for_consignment():
     # 单独结算锚点合法
     matcher._validate_anchors([{
         'line_no': 1, 'consignment_settlement_line_id': 2}])
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

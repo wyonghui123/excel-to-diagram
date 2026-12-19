@@ -1592,6 +1592,13 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/omni/test_omni_member_service.py',
         'meta/tests/omni/test_omni_pickup_service.py',
         'meta/tests/omni/test_omni_rule_engine.py',
+        'meta/tests/service/consignment/test_consignment_settlement_match.py',
+        'meta/tests/service/customer/test_customer_consignment_consumption.py',
+        'meta/tests/service/customer/test_customer_consignment_guard.py',
+        'meta/tests/service/inventory/test_inventory_posting.py',
+        'meta/tests/service/rule/test_rule_hold_service.py',
+        'meta/tests/service/sales/test_sales_return_receipt.py',
+        'meta/tests/service/transfer/test_transfer_ship_reversal.py',
     ),
     BACKEND_SQLITE: (),
 })
@@ -1885,6 +1892,18 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::test_v588_seed_idempotent_verify_rollback_and_rules_valid'),
         'reason': '用例自建 SQLite 文件并调用 v588.migrate/verify(db_path)（SQLite 专有迁移入口）',
         'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/rule/test_rule_hold_service.py'
+                 '::test_v231_installs_table_and_partial_indexes'),
+        'reason': '用例直查 sqlite_master 校验 holds 表与部分索引 DDL（SQLite 专有 schema 查询）',
+        'removal_phase': 'P2/M3：改走 _migration_schema 后端无关探测后移除',
+    },
+    {
+        'test': ('meta/tests/service/rule/test_rule_hold_service.py'
+                 '::test_active_query_uses_partial_index_not_scan'),
+        'reason': '用例使用 EXPLAIN QUERY PLAN 校验 SQLite 部分索引命中计划',
+        'removal_phase': 'P2/M3：改走后端无关执行计划断言后移除',
     },
 )
 

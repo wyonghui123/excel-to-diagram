@@ -412,3 +412,10 @@ def test_register_actions_exposes_three_actions():
         'permission_required'] == 'customer_consignment_consumption:reverse'
     assert by_name['customer_consignment_consumption.confirm'][
         'object_type'] == 'customer_consignment_consumption'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
