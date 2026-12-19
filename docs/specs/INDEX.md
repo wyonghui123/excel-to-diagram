@@ -1,12 +1,15 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 604 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 607 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (470)
+## （根目录） (473)
 
+- [组织管理页多类型 / 多架构 / 多视角升级实施规格（OM-UI-P0 ~ OM-UI-P4）](spec-org-management-multiview-2026-12-19.md) · 748 行 · 2026-12-19
 - [组织域统一模型实施规格（OD-P0 ~ OD-P4）](spec-org-domain-unification-2026-12-18.md) · 640 行 · 2026-12-19
+- [OD-P4-5 评估报告：`org` / `org_unit` 是否物理收敛](research-org-unit-consolidation-assessment-2026-12-19.md) · 65 行 · 2026-12-19
+- [组织管理页多类型/多架构/多视角：头部产品研究（2026-12-19）](research-hcm-org-management-ui-benchmark-2026-12-19.md) · 170 行 · 2026-12-19
 - [平台化改造清单（源自费控 BO P0/P1 实践）](tasks-platformization-from-expense-2026-12-18.md) · 427 行 · 2026-12-18
 - [MES 主数据 P1 实现任务（T1–T9 · M1 门禁）](tasks-mes-masterdata-2026-11-24.md) · 814 行 · 2026-12-18
 - [WM 主数据待办细化 Spec（2026-12-18）](spec-wms-masterdata-followup-2026-12-18.md) · 343 行 · 2026-12-18
