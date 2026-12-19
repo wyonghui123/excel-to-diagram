@@ -11,6 +11,15 @@ import os
 import tempfile
 import pytest
 
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 class TestValueHelpValidation:
     """Test value_help.validation functionality"""
@@ -62,7 +71,7 @@ class TestValueHelpValidation:
             os.close(db_fd)
 
             try:
-                conn = sqlite3.connect(db_path)
+                conn = _tds.new_compat_conn()
                 cursor = conn.cursor()
 
                 cursor.execute('''
@@ -125,7 +134,7 @@ class TestValueHelpValidation:
                 conn.commit()
                 conn.close()
 
-                ds = get_data_source("sqlite", database=db_path)
+                ds = _tds.new_compat_conn()
 
                 schema_dir = get_yaml_schema_dir()
                 rel_file = os.path.join(schema_dir, 'relationship.yaml')
@@ -173,7 +182,7 @@ class TestValueHelpValidation:
         os.close(db_fd)
 
         try:
-            conn = sqlite3.connect(db_path)
+            conn = _tds.new_compat_conn()
             cursor = conn.cursor()
 
             cursor.execute('''
@@ -235,7 +244,7 @@ class TestValueHelpValidation:
             conn.commit()
             conn.close()
 
-            ds = get_data_source("sqlite", database=db_path)
+            ds = _tds.new_compat_conn()
 
             schema_dir = get_yaml_schema_dir()
             rel_file = os.path.join(schema_dir, 'relationship.yaml')
@@ -285,7 +294,7 @@ class TestValueHelpValidation:
             os.close(db_fd)
 
             try:
-                conn = sqlite3.connect(db_path)
+                conn = _tds.new_compat_conn()
                 cursor = conn.cursor()
 
                 cursor.execute('''
@@ -348,7 +357,7 @@ class TestValueHelpValidation:
                 conn.commit()
                 conn.close()
 
-                ds = get_data_source("sqlite", database=db_path)
+                ds = _tds.new_compat_conn()
 
                 schema_dir = get_yaml_schema_dir()
                 rel_file = os.path.join(schema_dir, 'relationship.yaml')

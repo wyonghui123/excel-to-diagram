@@ -15,6 +15,15 @@ from meta.services.member_resolve_service import MemberResolveService
 from meta.services.omni_common import OmniError
 from meta.tests.omni.omni_fixtures import build_omni_conn
 
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 pytestmark = pytest.mark.unit
 
 SHOP_ID = 7
@@ -143,7 +152,7 @@ def test_resolve_no_fallback_to_primary_phone_hash_and_deny_audit(env):
         "WHERE action='member_resolve_denied' ORDER BY id DESC LIMIT 1"
     ).fetchone()
     assert row[0] == 'member_account'
-    extra = json.loads(row[1])
+    extra = _tds.loads_json(row[1])
     assert set(extra.keys()) == {
         'identifier_type', 'channel', 'shop_id', 'reason_code', 'value_mask'}
     assert extra['reason_code'] == 'not_found'
@@ -187,7 +196,7 @@ def test_resolve_status_semantics_merge_normalize_and_attribution(env):
     denied = conn.execute(
         "SELECT extra_data FROM audit_logs WHERE action='member_resolve_denied' "
         'ORDER BY id DESC LIMIT 1').fetchone()
-    assert json.loads(denied[0])['reason_code'] == 'not_active'
+    assert _tds.loads_json(denied[0])['reason_code'] == 'not_active'
 
     source = _register(svc, '13800138206', name='来源')
     target = _register(svc, '13800138207', name='保留')
@@ -210,7 +219,7 @@ def test_resolve_status_semantics_merge_normalize_and_attribution(env):
         "WHERE action='member_resolve_normalized' ORDER BY id DESC LIMIT 1"
     ).fetchone()
     assert norm[0] == target['id']
-    norm_extra = json.loads(norm[1])
+    norm_extra = _tds.loads_json(norm[1])
     assert norm_extra['normalized_from_member_id'] == source['id']
     assert norm_extra['member_id'] == target['id']
 
@@ -239,7 +248,7 @@ def test_resolve_identity_conflict_and_merge_chain_limit(env):
     conflict_deny = conn.execute(
         "SELECT extra_data FROM audit_logs WHERE action='member_resolve_denied' "
         'ORDER BY id DESC LIMIT 1').fetchone()
-    assert json.loads(conflict_deny[0])['reason_code'] == 'conflict'
+    assert _tds.loads_json(conflict_deny[0])['reason_code'] == 'conflict'
 
     chain = [_register(svc, '1380013821%d' % idx, name='链%d' % idx)
              for idx in range(7)]

@@ -21,6 +21,15 @@ from meta.core.models import (
 )
 from meta.core.table_name_validator import register_table_name
 
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 register_table_name("test_objects")
 
 
@@ -226,7 +235,7 @@ def test_schema_comparator(tmp_path):
     from meta.core.datasource import DataSource, DataSourceType
     from meta.core.sql_adapters import SQLiteAdapter
     
-    ds = SQLiteAdapter()
+    ds = _tds.new_compat_conn()
     # v3.13+ :memory: 不支持，改用临时文件
     db_path = tmp_path / "test_comparator.db"
     ds.connect(path=str(db_path))
@@ -252,7 +261,7 @@ def test_schema_migrator(tmp_path):
     from meta.core.datasource import DataSource, DataSourceType
     from meta.core.sql_adapters import SQLiteAdapter
     
-    ds = SQLiteAdapter()
+    ds = _tds.new_compat_conn()
     # v3.13+ :memory: 不支持，改用临时文件
     db_path = tmp_path / "test_migrator.db"
     ds.connect(path=str(db_path))
@@ -298,7 +307,7 @@ def test_schema_comparator_detects_type_drift(tmp_path):
     """
     from meta.core.sql_adapters import SQLiteAdapter
 
-    ds = SQLiteAdapter()
+    ds = _tds.new_compat_conn()
     ds.connect(path=str(tmp_path / "test_type_drift.db"))
     ds.execute(
         "CREATE TABLE users ("

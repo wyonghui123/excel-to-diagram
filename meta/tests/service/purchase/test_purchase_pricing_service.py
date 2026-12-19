@@ -22,6 +22,15 @@ from meta.services.purchase_pricing_service import (
     SOURCE_RATE_TABLE,
 )
 
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 pytestmark = pytest.mark.unit
 
 
@@ -193,7 +202,7 @@ def test_tier_low_band_hits_agreement_price():
     assert result['unit_price'] == 10.0
     assert svc.writes['order']['price_list_id'] == 601
     assert svc.writes['line']['price_source'] == SOURCE_AGREEMENT
-    trace = json.loads(svc.writes['line']['price_trace'])
+    trace = _tds.loads_json(svc.writes['line']['price_trace'])
     assert trace['price_break_cumulative'] is False
     assert trace['result']['scope'] == 'local'
 
@@ -201,7 +210,7 @@ def test_tier_low_band_hits_agreement_price():
 def test_tier_high_band_hits_agreement_price():
     svc, result = _run(150)
     assert result['unit_price'] == 9.0
-    assert json.loads(svc.writes['line']['price_trace'])['result']['scope'] == 'local'
+    assert _tds.loads_json(svc.writes['line']['price_trace'])['result']['scope'] == 'local'
 
 
 def test_tier_boundary_belongs_to_higher_band():
@@ -223,7 +232,7 @@ def test_local_miss_falls_back_to_global_agreement():
     result = svc.price_line(9101, force=True)
     assert result['price_source'] == SOURCE_AGREEMENT
     assert result['unit_price'] == 11.0
-    assert json.loads(svc.writes['line']['price_trace'])['result']['scope'] == 'global'
+    assert _tds.loads_json(svc.writes['line']['price_trace'])['result']['scope'] == 'global'
 
 
 def test_overlapping_bands_raise_instead_of_guessing():

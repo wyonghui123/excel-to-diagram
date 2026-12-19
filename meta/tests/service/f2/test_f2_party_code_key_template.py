@@ -25,6 +25,15 @@ import sys
 
 import pytest
 
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )))
@@ -65,7 +74,7 @@ def party_ds(tmp_path):
     obj = load_yaml_file(os.path.join(_SCHEMA_DIR, 'party.yaml'))
     assert obj is not None, 'party.yaml 加载失败'
 
-    ds = get_data_source("sqlite", database=str(tmp_path / 'f2_party_code.db'))
+    ds = _tds.new_compat_conn()
     sync_schema_from_meta(ds, [obj])
     ds.execute("CREATE TABLE IF NOT EXISTS orgs "
                "(id INTEGER PRIMARY KEY AUTOINCREMENT)")

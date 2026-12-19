@@ -20,6 +20,15 @@ from datetime import date
 import pytest
 import yaml
 
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )))
@@ -73,7 +82,7 @@ def seq_ds(tmp_path):
     dt_obj = load_yaml_file(_DOC_TYPE_YAML_PATH, aspects_defs=aspects)
     assert ns_obj is not None and td_obj is not None and dt_obj is not None
 
-    ds = get_data_source('sqlite', database=str(tmp_path / 'number_sequence.db'))
+    ds = _tds.new_compat_conn()
     # 顺序固定：底层表 → 视图
     sync_schema_from_meta(ds, [ns_obj, td_obj, dt_obj])
     yield ds

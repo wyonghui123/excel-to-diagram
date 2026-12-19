@@ -175,7 +175,7 @@ def sweep_orphan_schemas() -> int:
             if (now - created).total_seconds() < ttl_hours * 3600:
                 continue
             try:
-                cur.execute('DROP SCHEMA IF EXISTS %s CASCADE' % _quote_ident(name))
+                _drop_schema(name)
                 dropped += 1
             except Exception as e:  # noqa: BLE001 - 单个孤儿清理失败不影响预检
                 logger.warning('清扫孤儿测试 schema 失败 %s: %s', name, e)
