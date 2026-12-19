@@ -688,9 +688,12 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
                     'rule_package schema 缺少 PACKAGE_MANIFEST_FIELDS: %s'
                     % ','.join(missing_manifest)))
         if schema_name == 'rule_custom_field':
+            db_columns = {
+                str(item.get('db_column') or fid)
+                for fid, item in field_map.items()}
             missing_custom = [
                 name for name in rcf.CUSTOM_FIELD_FIELDS
-                if name not in field_map]
+                if name not in db_columns]
             if missing_custom:
                 findings.append(_finding(
                     'metadata_consistency', 'error',
@@ -782,6 +785,34 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
         findings.append(_finding(
             'metadata_consistency', 'error', 'DECISION_META_CHECK_FAILED',
             str(exc)))
+
+    # 5c) M10a 受控扩展 owner 契约（无第二词表/第二动作矩阵）
+    try:
+        from meta.core import rule_extensions as rext
+        from meta.core import rule_fact_catalog as rfc
+        expected_kinds = ('fact_provider', 'metric', 'action_handler')
+        if tuple(rext.EXTENSION_KINDS) != expected_kinds:
+            findings.append(_finding(
+                'metadata_consistency', 'error', 'EXTENSION_OWNER_DIVERGE',
+                'EXTENSION_KINDS 与 owner 词表不一致: %r'
+                % (tuple(rext.EXTENSION_KINDS),)))
+        expected_codes = {
+            'RULE_EXTENSION_UNKNOWN', 'RULE_EXTENSION_KIND_INVALID',
+            'RULE_EXTENSION_CONTRACT_INVALID', 'RULE_EXTENSION_DISABLED',
+            'RULE_EXTENSION_TENANT_DENIED', 'RULE_EXTENSION_ERROR',
+        }
+        if set(rext.EXTENSION_ERROR_CODES) != expected_codes:
+            findings.append(_finding(
+                'metadata_consistency', 'error', 'EXTENSION_OWNER_DIVERGE',
+                'EXTENSION_ERROR_CODES 与 owner 错误码不一致'))
+        if not set(rfc.EXTENSIBLE_FACT_SOURCES) <= set(rfc.FACT_SOURCE_IDS):
+            findings.append(_finding(
+                'metadata_consistency', 'error', 'EXTENSION_OWNER_DIVERGE',
+                'EXTENSIBLE_FACT_SOURCES 必须来自 FACT_SOURCE_IDS'))
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'metadata_consistency', 'error',
+            'EXTENSION_OWNER_CHECK_FAILED', str(exc)))
 
     # 6) M9d 控制参数 owner 契约（维度 / 值类型 / 布尔字面量 / 无新宽表）
     try:

@@ -482,7 +482,7 @@
 - [x] M9b（P1，2026-12-19 已落码 M9b-0/1/2）：自定义字段事实接入（§15.2）；`rule_custom_field` schema/迁移 v619、字段元数据经统一 provider/事实目录、生命周期/别名/引用保护、bundle v2 `required_custom_fields` 自动派生与漂移拒绝、缓存失效；验证：`test_rule_m9b_custom_fields.py` 8 passed、schema_lint 通过、`rule_model_audit --strict` 通过。
 - [ ] M9c（P1，Deferred — ADR-0002）：Rule Package / ALM 分层（§15.3、§15.7）；bundle v2 包清单/命名空间/依赖/原子发布/回滚/严格生产门禁与审计通过，v1 兼容；触发门禁前不实施，相邻对象不纳入。
 - [x] M9d（P1，已落码 2026-12-18/19：提交 `861c26fb`/`96aa5034`/`4365ba79`）：参数型 Customizing 复用控制参数两表（§15.10、§15.12.3）；不新增 `xxcustomizings` 宽表，完成 context→参数维度适配、全写路径守卫收敛、解释/试算接线、value_type/标签元数据收口（§15.11 M9d-3）、存量直读 SQL 收敛与语义对齐（§15.12 M9d-4）及 SSOT 契约测试。
-- [ ] M10a（P2，待评审）：受控扩展注册表（§15.4）；只允许契约化 fact/metric/action 扩展，禁止任意脚本，失败隔离与审计通过。
+- [x] M10a（P2，2026-12-19 已落码）：受控扩展注册表（§15.4）；`rule_extensions.py` 契约化 fact/metric/action 扩展、租户白名单、异常/超时隔离、禁用回退、审计事件与 explain trace；不提供任意脚本/第二词表/第二动作矩阵；验证：`test_rule_m10a_extensions.py` 6 passed、`rule_model_audit --strict` 通过。
 - [ ] M10b（P2，gated）：field policy 输出契约（§15.5）；仅在明确 UI 行为需求且通过 action/typed-decision 契约评审后启动，不改变 TBD-2 决策表三类范围。
 - [ ] M10c（P2，待排期）：规则运营管理体验（§15.6）；决策表测试场景/Excel 导入导出、where-used 影响分析、draft/active diff 均复用现有编译器/解释器/审计。
 - [x] M9-0d（P1，2026-12-19 已落码）：元数据守卫补强（§15.14）；`rule_model_audit --strict` 覆盖 `PACKAGE_COMPONENT_TARGETS ⊆ RULE_TARGETS`、`decision_meta.customization` ↔ owner+schema、前端生产代码轴/维度硬编码扫描；负向测试必须失败。
@@ -1041,7 +1041,7 @@
 
 ## 15. Customizing 平台化增量规格（M9/M10；M9-0/M9a/M9d 已落码，M9b/M9c/M10 未实现）
 
-> 状态（2026-12-19 同步）：**M9-0/0a/0b/0c、M9a-1..4、M9d-1..4 已落码**（提交 `d3513445`、`9f0b4b91`、`a1e96672`、`3c4972fa`、`e5092514`、`861c26fb`、`96aa5034`、`4365ba79`）；**M9b-0/1/2 已落码（2026-12-19）**；**M9c 按 [ADR-0002](../adr/ADR-0002-rule-package-alm-boundary.md) 判定 Deferred**（触发门禁见 [M9c 研究 §5](./research-m9c-rule-package-alm-value-2026-12-19.md)）；**M10a/M10c 未实施、M10b 仍 gated**。
+> 状态（2026-12-19 同步）：**M9-0/0a/0b/0c、M9a-1..4、M9d-1..4 已落码**（提交 `d3513445`、`9f0b4b91`、`a1e96672`、`3c4972fa`、`e5092514`、`861c26fb`、`96aa5034`、`4365ba79`）；**M9b-0/1/2 已落码（2026-12-19）**；**M9c 按 [ADR-0002](../adr/ADR-0002-rule-package-alm-boundary.md) 判定 Deferred**（触发门禁见 [M9c 研究 §5](./research-m9c-rule-package-alm-value-2026-12-19.md)）；**M10a 已落码（2026-12-19）、M10c 未实施、M10b 仍 gated**。
 > 研究输入：SAP S/4HANA Cloud 三层扩展（Key User / Developer / Side-by-Side）、Microsoft Dataverse Business Rules + Solution Layers/ALM、ServiceNow Workflow Studio Decision Tables、Oracle Fusion Application Composer/Page Composer + Sandbox/角色配置、NetSuite SuiteBuilder/SuiteFlow/SuiteScript/SuiteBundler、Pega Circumstancing/Rule Resolution。
 > 定位：**我们以统一规则模型承载“规则型 customizing”**；不是通用低代码平台，不做任意脚本执行、完整页面布局设计器、UI 个性化或全模块 ERP customizing。
 
@@ -1304,6 +1304,8 @@ AXIS_SPECS = (
 
 ### 15.4 M10a（P2）：受控扩展注册表（禁止任意脚本）
 
+> 状态（2026-12-19）：**已落码**，owner [meta/core/rule_extensions.py](../meta/core/rule_extensions.py)；说明：仅代码/配置白名单 manifest + callable，不含 DB/bundle 可执行字符串。
+
 - 新增 owner `meta/core/rule_extensions.py`：
   - `EXTENSION_KINDS = ('fact_provider', 'metric', 'action_handler')`；
   - 扩展清单（代码/配置白名单，**不存 DB/bundle 中的可执行代码字符串**）：`extension_id`、`kind`、`version`、`owner`、`capabilities`、`tenant_scope`、`enabled`；启动时校验契约与重复 id，失败即 fail-fast 或禁用并记录健康错误。
@@ -1370,7 +1372,7 @@ AXIS_SPECS = (
 
 ### 15.8 任务拆解、依赖、实施顺序与风险控制
 
-> **实施状态（2026-12-19 同步）**：M9-0/0a/0b/0c、M9a-1..4、M9d-1..4 **已完成**；**2026-12-19 元数据驱动复审新增 M9-0d/M9a-3b/M9a-3c 已完成**；**M9b-0/1/2 已落码（自定义字段 schema/迁移 v619、事实目录/provider、引用保护与 bundle v2 required_custom_fields）**；M9c-0..2 **Deferred（ADR-0002，见 §15.3 状态与触发门禁）**；M10a/M10c **未实施**、M10b **gated**；`M9/M10 守卫` 随已完成增量已部分接入，余随 M9c/M10 收口。
+> **实施状态（2026-12-19 同步）**：M9-0/0a/0b/0c、M9a-1..4、M9d-1..4 **已完成**；**2026-12-19 元数据驱动复审新增 M9-0d/M9a-3b/M9a-3c 已完成**；**M9b-0/1/2 已落码（自定义字段 schema/迁移 v619、事实目录/provider、引用保护与 bundle v2 required_custom_fields）**；**M10a 已落码（受控扩展注册表，2026-12-19）**；M9c-0..2 **Deferred（ADR-0002，见 §15.3 状态与触发门禁）**；M10c **未实施**、M10b **gated**；`M9/M10 守卫` 随已完成增量已部分接入，余随 M9c/M10 收口。
 
 | 任务 ID | 内容 | 优先级 | 依赖 | 验收产物 |
 |---|---|---|---|---|

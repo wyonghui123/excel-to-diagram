@@ -37,7 +37,7 @@ FACT_SOURCE_IDS: tuple = tuple(item['id'] for item in FACT_SOURCE_SPECS)
 EXTENSIBLE_FACT_SOURCES: tuple = tuple(
     item['id'] for item in FACT_SOURCE_SPECS if item.get('extensible'))
 
-_FACT_PROVIDERS: Dict[str, Callable[[str], List[Dict[str, Any]]]] = {}
+_FACT_PROVIDERS: Dict[str, List[Callable[[str], List[Dict[str, Any]]]]] = {}
 
 
 def fact_source_specs() -> List[Dict[str, Any]]:
@@ -54,11 +54,24 @@ def register_fact_provider(
             '事实来源 %r 未在 FACT_SOURCE_SPECS 登记为 extensible' % source)
     if not callable(provider):
         raise TypeError('fact provider 必须可调用')
-    _FACT_PROVIDERS[source] = provider
+    providers = _FACT_PROVIDERS.setdefault(source, [])
+    if provider not in providers:
+        providers.append(provider)
 
 
-def unregister_fact_provider(source: str) -> None:
-    _FACT_PROVIDERS.pop(str(source or '').strip(), None)
+def unregister_fact_provider(
+        source: str,
+        provider: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
+) -> None:
+    key = str(source or '').strip()
+    if provider is None:
+        _FACT_PROVIDERS.pop(key, None)
+        return
+    providers = _FACT_PROVIDERS.get(key)
+    if providers and provider in providers:
+        providers.remove(provider)
+        if not providers:
+            _FACT_PROVIDERS.pop(key, None)
 
 
 def clear_fact_providers() -> None:
@@ -286,22 +299,31 @@ def object_facts(
         seen.add(fact['field_id'])
         facts.append(fact)
 
-    active_providers = dict(_FACT_PROVIDERS)
-    if providers:
-        active_providers.update(dict(providers))
-    for source, provider in sorted(active_providers.items()):
-        if source not in EXTENSIBLE_FACT_SOURCES or not callable(provider):
+    active_providers: Dict[str, List[Callable[[str], List[Dict[str, Any]]]]] = {
+        source: list(items) for source, items in _FACT_PROVIDERS.items()}
+    for source, value in (providers or {}).items():
+        extra = list(value) if isinstance(value, (list, tuple)) else [value]
+        active_providers.setdefault(source, []).extend(
+            item for item in extra if callable(item))
+    for source, source_providers in sorted(active_providers.items()):
+        if source not in EXTENSIBLE_FACT_SOURCES:
             continue
-        try:
-            raw_facts = provider(object_id) or []
-        except Exception:  # noqa: BLE001 - provider 失败不中断内置事实目录
-            raw_facts = []
-        for raw in raw_facts:
-            fact = _provider_fact(source, raw)
-            if fact is None or fact['field_id'] in seen:
+        for provider in source_providers:
+            if not callable(provider):
                 continue
-            seen.add(fact['field_id'])
-            facts.append(fact)
+            try:
+                raw_facts = provider(object_id) or []
+            except Exception:  # noqa: BLE001 - provider 失败不中断内置事实目录
+                raw_facts = []
+            for raw in raw_facts:
+                try:
+                    fact = _provider_fact(source, raw)
+                except ValueError:
+                    continue
+                if fact is None or fact['field_id'] in seen:
+                    continue
+                seen.add(fact['field_id'])
+                facts.append(fact)
 
     for key, fields in sorted((decision_fields or {}).items()):
         for field_id in sorted(fields or ()):
