@@ -53,6 +53,10 @@
 12. 测试唯一入口 python D:/filework/test.py --root D:/filework/after-sales-worktree --file <path>；
     门禁：validate_ui_view_config（schema 扩展后）、declaration_gate、gen_capability_matrix --check、
     masterdata_registry --check、org_domain --check、前端单测/E2E 回归。
+13. MOMP 分层（§12）：通用能力层只承接可复用机制（视图上下文/as_of 只读传递/多树源契约/
+    scope-resolve 管线/动作参数弹窗/远程只读分区/元数据校验器），组件与工具中禁止出现
+    org/security/manager 等领域字面量；组织领域层提供 org.yaml 声明、org_structure_api 与
+    领域 service、权限码与语义口径；领域差异通过 YAML 声明或注入 adapter/fetcher 表达。
 ```
 
 ---
@@ -631,6 +635,7 @@ ui_actions:
 ## 10. 实施切片（OM-UI）
 
 > 通用约束：每切片独立 commit 并跑测试；改 schema 后按需运行 `sync_schema --generate`/`--generate --source postgresql`、`gen_capability_matrix`、`gen_uid_type_codes`、`gen_tenant_tables`、`masterdata_registry --generate`；不手改 generated；不修改 layering/tenant baselines。
+> 分层约束：本切片表混合了通用能力与组织领域任务，实际实施必须按 §12 拆分为「通用能力提交」与「组织领域提交」；通用层文件不得 import 组织 service/出现 org 领域字面量，领域差异只通过 YAML 声明或注入回调表达。
 
 ### OM-UI-P0：只读查询 facade 与元数据契约
 
@@ -726,7 +731,80 @@ ui_actions:
 
 ---
 
-## 12. 风险与开放问题
+## 12. MOMP 分层归属（通用能力层 vs 组织领域层）
+
+> 依据现有 MOMP pattern：`MultiObjectHubPage`（解析 `hub` 配置）→ `MultiObjectManagementPage`（壳：左树 + tabs + 列表 + 详情）→ `useMultiObjectPage`（状态与过滤）→ `MetaListPage`（列表/详情/动作）→ `ObjectPage`/`DetailPage`（详情分区）；共享能力通过 `options.scopeTree` / `options.filterStrategies` / `options.scopeAdapter` / `options.fetcher` / `customFetcher` / `slot` 注入，**通用组件零对象硬编码**（见 `hubOptions.js` 注释与 `MultiObjectManagementPage.vue` 的 scopeTree 注入）。
+
+### 12.1 判定原则
+
+1. **可被其他 hub/MOMP 页复用的机制 → 通用能力层**：不包含 org/party/item/region 等任何对象词；行为由声明或注入回调驱动。
+2. **只对组织域成立的语义 → 组织领域层**：purpose/security 继承、legacy/new 来源、org_unit↔org 映射、岗位汇报线、角色分派/调整单、org_kind/org_subtype 策略与权限边界。
+3. **通用层禁止领域分支**：不得在通用组件/工具中出现 `if (objectType === 'org')`、`if (purpose === 'security')`、`org_hierarchy` 等硬编码；领域差异只能来自 YAML `ui_view_config` 声明、注入的 adapter/fetcher，或领域层自己的组件。
+4. **后端分层**：`meta/core` 不得 import `meta/services`（既有 layering 契约）；通用契约/校验只放 `meta/core`/`meta/tools`；组织树/as_of/权限口径逻辑放 `meta/api/org_structure_api.py` + `meta/services/org_*` / `position_hierarchy_service` / `org_adjustment_service`，不写进通用 core/工具。
+5. **默认开关属于平台层，启用配置属于领域层**：通用能力用平台特性开关灰度；组织页是否声明 `view_context` / `tree_views` 由 `org.yaml` 领域元数据决定，未声明时其他 hub 页面零影响。
+
+### 12.2 通用能力层（平台 / MOMP / 元数据工具）
+
+| 能力 | 层内落点（现有/计划） | 通用契约/职责 | 不得包含 |
+|---|---|---|---|
+| 视图上下文能力 | `src/composables/useViewContext.js`（新增）、`MultiObjectManagementPage.vue`、`hubOptions.js` | 解析 `hub.view_context`：perspective/architecture/as_of/include_history 状态、URL/stateKey 持久化、只读历史态与写动作禁用传递（provide/inject）、context 变更事件 | 不允许出现具体 purpose/对象名/权限码；具体选项由 YAML 传入 |
+| 多树源容器 | 扩展 `HierarchyScopeTree` 或新增 `RemoteHierarchyTree`；`options.scopeTree` 支持 `treeSource` | 调用声明式 `tree_endpoint`（参数由 `tree_views` 声明映射）、渲染 `nodes`（id/parent_id/label/code/badges/child_count）、搜索/root_id 懒加载/空态/错误重试/勾选 effective 事件 | 不内置 org 树/legacy `parent_id` 判断；`legacy_fallback` 由领域 API 返回 `source_mode` 后由声明处理 |
+| scope 解析管线 | `MultiObjectHubPage.vue` 现有 `runBridges` 泛化 + `scope_resolve` runner（建议抽 composable） | 监听勾选 → 调用声明的 `scope_resolve.endpoint` → 把 `targets[obj].ids` 写入 filterStrategies 使用的响应式容器；空集哨兵；请求序号防竞态；失败降级策略按声明 | 不实现闭包/祖先 SQL、不硬编码 org/org_unit 映射；服务端解析逻辑归领域 |
+| 列表远程取数 | `MetaListPage` 已有 `options.fetcher`；补充通用能力：把页面 `as_of/readonly` 上下文注入 fetcher params | 统一分页/排序/过滤参数传递、加载/空/错误态、只读态禁用 inline edit/写按钮 | 不写具体 endpoint 拼接；filters→请求参数映射由领域声明/fetcher 适配器提供 |
+| 详情分区通用原语 | `DetailPage/detailSections.js` + `ObjectPage/sectionRegistry.js` + `ReadonlyAggregateSection` | 扩展通用只读分区能力：① `readonly_aggregate` 支持 `as_of`/只读上下文透传；② 可选新增 `remote_table`/`related_list` 通用分区（metadata：endpoint/query/columns/row_key/pagination/as_of/readonly） | 不在通用分区内写角色/岗位/权限判断；不把 `org_*` 分支加进 `AssociationSection.vue` |
+| 动作参数弹窗与执行 | `MetaListPage` 动作链 + 新增通用 `ActionParamsDialog`（读取 `ui_actions.params`） | 解析 params 声明（date/datetime/string/textarea/number/select）、必填/默认/校验、确认弹窗、组 payload、权限/只读态禁用、错误码展示、成功后刷新协调 | 不硬编码具体动作参数语义（如 `effective_from` 含义由 YAML/领域 service 解释） |
+| 分类级联机制 | 表单/SearchHelp 通用组件 + `value_help` 支持 `depends_on`（或通用 `remote options` 适配） | 按依赖字段动态过滤/禁用选项、清空非法值 | 不内置 org_kind/org_subtype 矩阵；策略数据归领域 |
+| 元数据契约与校验 | `meta/tools/ui_view_config.schema.json`、`validate_ui_view_config.py`；必要时 `meta/core/declaration_schema.py` | `hub.view_context` / `hub.tree_views` / `hub.scope_resolve` / `ui_actions.params` 结构校验、id 唯一、type 枚举、旧配置兼容 | 不写 org 专属校验分支；不校验领域矩阵（由 `org_domain --check` 负责） |
+| 通用前端守卫与测试 | `src/components/business/MultiObjectManagementPage/__tests__`、`hubOptions.spec.js`、`src/composables/__tests__` | 覆盖旧 6 个 hub 页面零回归、新契约解析、通用组件行为（参数弹窗/树源/as_of 只读/scope runner） | 不依赖 org 元数据/服务；测试用通用 fixture |
+| 平台特性开关 | `config`/环境变量开关（如 `HUB_VIEW_CONTEXT_ENABLED`，名称另定） | 控制通用能力是否启用；未启用时走现行路径 | 不识别 org 业务开关（`ORG_HIERARCHY_*` 属领域） |
+
+### 12.3 组织领域层（org domain）
+
+| 能力 | 层内落点（现有/计划） | 领域职责 | 备注 |
+|---|---|---|---|
+| 页面声明配置 | `meta/schemas/org.yaml`（`hub.view_context` / `tree_views` / `scope_resolve` / tabs / detail / columns / filters / form / ui_actions.params`） | 声明视角、架构树用途、对象 tab、分区、参数、分类级联依赖、动作权限码 | 通用组件只消费声明；不新增 org 专属 Vue 壳 |
+| 只读查询 facade | `meta/api/org_structure_api.py`（新增，委托 org services） | 端点 1–13：层级 defs/tree/versions/nodes、scope-resolve、roles、position-tree、org-units、positions、employees、adjustments、entity-versions、org summary | 权限装饰器/租户条件复用平台契约；业务口径全在本层 |
+| 层级/source 口径 | `meta/core/org_hierarchy_scope.py`、`meta/services/org_hierarchy_service.py` | `source_mode` legacy/new、默认层级选择、版本 as_of 覆盖、闭包子树、`legacy_fallback` 计算并写入响应 `source_mode/hierarchy` | 页面不做来源判断；legacy 行为/错误关闭在服务层 |
+| 角色分派/岗位/调整单语义 | `org_role_service.py`、`position_hierarchy_service.py`、`org_adjustment_service.py` | as_of 区间查询、primary manager、岗位汇报树、调整单范围解析、生效版本与错误码 | 写动作由已有 `action_runtime` service actions 承载 |
+| 权限预览与边界 | `meta/api/org_api.py`（`/orgs/{id}/permission-config` 增量）+ `OrgService`/权限 helper | `security_path`、`source_trace`、as_of 口径、权限快照 0 差异；标注 org_unit 无权限/角色分派非权限来源 | 不允许通用层拼权限来源；不查授权表旁路 |
+| 分类策略与级联数据 | `meta/config/org_domain.yaml`、`meta/core/org_domain.py`、`meta/schemas/org.yaml`；必要时 `GET /api/v1/org-structure/domain-policy` | kind→subtype 合法矩阵、hcm_org 归属、校验错误码；只返回 code（label 走枚举元数据） | 通用层只消费依赖字段机制 |
+| 动作声明与参数映射 | `org_hierarchy_def.yaml` / `org_hierarchy_version.yaml` / `org_role_assignment.yaml` / `org_adjustment.yaml` 的 `actions` / `ui_actions.params` / `action_runtime.arg_map` | 参数到 service 方法的映射、错误映射、权限码绑定；写动作业务校验 | `ui_actions.params` 的 `select` 选项如引用枚举，只引用元数据枚举 code |
+| 权限码与迁移 | `v629__org_domain_actions_permissions.py`、`meta/tests/test_org_domain_*.py` | 新增权限码镜像、领域回归测试 | 通用层不感知具体权限码 |
+| 领域前端（尽量少） | 优先通过 `org.yaml` 通用分区/fetcher 完成；确需定制时放 `src/components/business/org/` 或注入 `customFetcher` | 复杂复合展示（如组织摘要/权限预览）的领域适配；不回写通用组件 | 若 `customFetcher` 仅是 org 专用，命名与实现归属 org，避免其他对象复用误伤 |
+| 领域测试与 E2E | `meta/tests/api/test_org_structure_api.py`、org 元数据/服务测试、org-management E2E 场景 | legacy/new 矩阵、as_of、权限/租户、调整单流程、分类级联、org 页面回归 | 通用能力测试在平台目录，互不混放 |
+
+### 12.4 现有扩展点复用 vs 新增（避免重造轮子）
+
+| 需求 | 现有可复用扩展点 | 是否新增通用能力 | 说明 |
+|---|---|---|---|
+| 左树注入 | `options.scopeTree.component/props/events` | 是（通用树源 `treeSource` 契约） | 保持 `HierarchyScopeTree` 兼容，org 不写专用树组件 |
+| 树选择→右表过滤 | `options.filterStrategies` + `options.scopeAdapter` + `hubOptions.js` 的 `bridge` | 是（`scope_resolve` runner 泛化 `runBridges`） | 后端 `scope-resolve` 是领域实现；前端 runner 是通用机制 |
+| 右表自定义数据源 | `MetaListPage` 的 `options.fetcher`（已在 `useMetaListPage.js:82` 透传） | 小增强（把页面 context/as_of/readonly 统一注入 fetcher 参数） | 各 tab 的 fetcher 适配器由 org 领域提供或声明式 endpoint |
+| 详情分区只读展示 | `readonly_aggregate`（endpoint 注入）+ `customFetcher`（`AssociationSection`） | 是（新增通用 `remote_table`/`related_list` 分区，优先替代 `customFetcher` 堆叠） | org 的 roles/positions/history 用通用远程分区 + endpoint；不把 `org_*` 分支塞入 `AssociationSection.vue` |
+| 动作按钮与权限 | `ui_actions` + `visible_when` + permission + 现有 action 执行链 | 是（`ui_actions.params` 声明 + 通用参数弹窗；readonly/context 门控） | 参数业务含义与 service 校验归领域 |
+| 表单分类级联 | `value_help` + 枚举元数据 | 是（`depends_on`/远程 options 依赖机制） | `org_domain.yaml` 策略是领域真源；不得前端硬编码 |
+| 元数据校验 | `ui_view_config.schema.json` + `validate_ui_view_config` | 是（新契约键结构校验） | 领域枚举/策略校验由 `org_domain --check` 承担 |
+| as_of/历史语义 | 页面上下文 + 通用请求参数透传 | 是（只做上下文与只读态机制） | `as_of` 如何影响版本/区间/来源是领域 service/API 语义 |
+
+### 12.5 拆分提交与审查清单
+
+- **通用能力提交**（建议先做、独立测试）：
+  1. `hubOptions`/`useViewContext`/树源组件/scope runner/`ActionParamsDialog`/通用 `remote_table` 分区/`MetaListPage` fetcher context 注入；
+  2. `ui_view_config.schema.json` + `validate_ui_view_config.py` 契约扩展；
+  3. 通用组件单测（旧 6 hub 页面回归 + 新夹具）。
+- **组织领域提交**（依赖通用契约）：
+  1. `org_structure_api.py` + 权限/租户/legacy-new/as_of 单测；
+  2. `org.yaml` 与相关 schema 的 `ui_view_config` / `ui_actions.params` 声明；
+  3. 组织详情分区 endpoint 适配（优先复用通用远程分区）、调整单向导和层级管理入口（由声明驱动）；
+  4. 领域 E2E。
+- **Review 红线**：
+  - 通用层 diff 中若出现 `org` / `org_unit` / `security` / `manager` / `position` 等领域字面量或 import `meta.services.org_*`，直接驳回；
+  - 领域层若复制通用组件（新建 OrgManagementPage.vue 壳、独立树/列表实现），直接驳回；
+  - `ui_view_config` 中出现前端第二份枚举 label/选项表，或新增 `customFetcher` 分支塞进通用共享组件，直接驳回。
+
+---
+
+## 13. 风险与开放问题
 
 | # | 风险/问题 | 影响 | 建议/待拍板 |
 |---|---|---|---|
