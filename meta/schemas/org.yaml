@@ -709,6 +709,36 @@ ui_view_config:
       default_as_of: today
       allow_history: true
       url_sync: true
+      # [OM-UI-P3 2026-12-19] 层级管理只读入口（元数据列表 + ui_actions，不占用右表主 tabs）
+      management:
+        enabled: true
+        label: 层级管理
+        permission: org_hierarchy:read
+        object_types: [org_hierarchy_def, org_hierarchy_version]
+        default_tab: org_hierarchy_def
+        state_key: orgHierarchyManageState
+      # [OM-UI-P3 2026-12-19] 调整单向导（通用 3 步弹窗，写入口复用 service action）
+      wizard:
+        enabled: true
+        label: 发起调整
+        permission: org_adjustment:create
+        action: org_adjustment.create
+        success_message: 调整单草稿已保存
+        target_tab: org_adjustment
+        fields:
+          - { field: title, label: 调整单标题, type: text, required: true, placeholder: 请输入调整单标题 }
+          - { field: effective_date, label: 生效日期, type: date, required: true }
+          - { field: scope_entities, label: 范围实体, type: text, required: true, default: org, placeholder: org / org_unit / position / mixed }
+          - { field: reason, label: 调整原因, type: textarea, required: false, rows: 3 }
+        items:
+          label: 调整项
+          add_label: 添加调整项
+          min_items: 1
+          item_fields:
+            - { field: item_type, label: 明细类型, type: text, required: true, placeholder: update_org / create_org / disable_org 等 }
+            - { field: target_entity, label: 目标实体, type: text, required: true, default: org, placeholder: org / org_unit }
+            - { field: target_id, label: 目标ID, type: number, required: false }
+            - { field: payload, label: 变更内容(JSON), type: textarea, required: false, rows: 2, placeholder: '{"name": "新名称"}' }
       perspectives:
         - key: org
           label: 组织视角

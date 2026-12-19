@@ -124,6 +124,25 @@ actions:
     permission: org_adjustment:cancel
 
 action_runtime:
+  # [OM-UI-P3 2026-12-19] 向导保存草稿：头 + 明细一次 action 调用（不新增写 facade）
+  - action_ref: org_adjustment.create
+    service: "meta.services.org_adjustment_service:OrgAdjustmentService"
+    method: create_draft_with_items
+    arg_map:
+      title: "{params.title}"
+      effective_date: "{params.effective_date}"
+      scope_entities: "{params.scope_entities}"
+      reason: "{params.reason}"
+      items: "{params.items}"
+      actor: "{actor}"
+    permission: org_adjustment:create
+    description: 创建组织调整单草稿（含明细）
+    reason: 向导一次保存头与明细，明细校验/归一复用 OrgAdjustmentService.add_item
+    governance: audit
+    idempotent: false
+    error_map:
+      ORG_ADJUSTMENT_ITEM_INVALID: ORG_ADJUSTMENT_ITEM_INVALID
+      ORG_ADJUSTMENT_DATA_CONFLICT: ORG_ADJUSTMENT_DATA_CONFLICT
   - action_ref: org_adjustment.submit
     service: "meta.services.org_adjustment_service:OrgAdjustmentService"
     method: submit

@@ -328,6 +328,34 @@ def _validate_hub(cfg: dict) -> list:
                     ("hub.view_context", "default_as_of 仅允许 today 或 fixed:YYYY-MM-DD"))
         if view_context.get("enabled") and not (isinstance(tree_views, dict) and tree_views):
             violations.append(("hub.view_context", "enabled=true 时必须声明 hub.tree_views"))
+        management = view_context.get("management")
+        if isinstance(management, dict):
+            mgmt_types = management.get("object_types")
+            if not isinstance(mgmt_types, list) or not mgmt_types:
+                violations.append(("hub.view_context.management", "object_types 必须是非空数组"))
+            elif management.get("default_tab") and management.get("default_tab") not in mgmt_types:
+                violations.append(
+                    ("hub.view_context.management", "default_tab %r 不在 object_types 内"
+                     % management.get("default_tab")))
+            if not str(management.get("label") or "").strip():
+                violations.append(("hub.view_context.management", "label 必填"))
+        wizard = view_context.get("wizard")
+        if isinstance(wizard, dict):
+            if not str(wizard.get("label") or "").strip():
+                violations.append(("hub.view_context.wizard", "label 必填"))
+            if not str(wizard.get("action") or "").strip():
+                violations.append(("hub.view_context.wizard", "action 必填"))
+            if not isinstance(wizard.get("fields"), list) or not wizard.get("fields"):
+                violations.append(("hub.view_context.wizard", "fields 必须是非空数组"))
+            else:
+                violations.extend(_validate_input_fields(
+                    "hub.view_context.wizard.fields", wizard.get("fields"),
+                    require_select_source=True))
+            items_cfg = wizard.get("items")
+            if isinstance(items_cfg, dict) and "item_fields" in items_cfg:
+                violations.extend(_validate_input_fields(
+                    "hub.view_context.wizard.items.item_fields",
+                    items_cfg.get("item_fields"), require_select_source=True))
 
     scope_resolve = hub.get("scope_resolve")
     if isinstance(scope_resolve, dict):

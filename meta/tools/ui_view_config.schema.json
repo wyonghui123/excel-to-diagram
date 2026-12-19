@@ -227,7 +227,57 @@
         "perspectives": {
           "type": "array",
           "items": { "$ref": "#/$defs/hubPerspective" }
+        },
+        "management": { "$ref": "#/$defs/hubManagement" },
+        "wizard": { "$ref": "#/$defs/hubWizard" }
+      }
+    },
+    "hubWizard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "action", "fields"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "label": { "type": "string", "minLength": 1 },
+        "permission": { "type": "string" },
+        "action": { "type": "string", "minLength": 1 },
+        "success_message": { "type": "string" },
+        "target_tab": { "type": "string" },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/inputField" }
+        },
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "label": { "type": "string" },
+            "add_label": { "type": "string" },
+            "min_items": { "type": "integer" },
+            "item_fields": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/inputField" }
+            }
+          }
         }
+      }
+    },
+    "hubManagement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "object_types"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "label": { "type": "string", "minLength": 1 },
+        "permission": { "type": "string" },
+        "object_types": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "default_tab": { "type": "string" },
+        "state_key": { "type": "string" }
       }
     },
     "hubPerspective": {

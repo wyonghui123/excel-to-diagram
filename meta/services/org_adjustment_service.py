@@ -275,6 +275,34 @@ class OrgAdjustmentService:
             [values[col] for col in insert_cols])
         return self._get_adjustment(cursor.lastrowid)
 
+    def create_draft_with_items(self, title: Any, effective_date: Any, *,
+                                scope_entities: Any = 'org',
+                                reason: Optional[str] = None,
+                                items: Optional[Any] = None,
+                                actor: Optional[Any] = None,
+                                **_unused: Any) -> Dict[str, Any]:
+        """[OM-UI-P3 2026-12-19] 向导保存草稿：头 + 明细一次 action 调用。"""
+        if scope_entities in (None, ''):
+            scope_entities = 'org'
+        if items is not None and not isinstance(items, list):
+            raise DomainError(ITEM_INVALID, 'items 必须为数组', 422)
+        draft = self.create_draft(
+            title, effective_date, scope_entities=scope_entities,
+            reason=reason, actor=actor)
+        created: List[Dict[str, Any]] = []
+        for index, raw_item in enumerate(items or []):
+            if not isinstance(raw_item, dict):
+                raise DomainError(
+                    ITEM_INVALID, 'items[%d] 必须为对象' % index, 422)
+            created.append(self.add_item(
+                draft['id'],
+                raw_item.get('item_type'),
+                target_entity=raw_item.get('target_entity'),
+                target_id=raw_item.get('target_id'),
+                payload=raw_item.get('payload'),
+            ))
+        return {'adjustment': draft, 'items': created}
+
     def update_draft(self, adjustment_id: Any, *,
                      title: Any = _UNSET,
                      effective_date: Any = _UNSET,

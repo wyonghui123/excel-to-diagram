@@ -112,6 +112,20 @@
                   :type="treeMeta.sourceMode === 'legacy' ? 'warning' : 'success'"
                 >{{ treeMeta.sourceModeLabel || treeMeta.sourceMode }}</el-tag>
                 <el-tag v-if="viewContext.readonly" size="small" type="warning">历史只读</el-tag>
+                <el-button
+                  v-if="hasManagementEntry"
+                  size="small"
+                  data-testid="momp-management-entry"
+                  @click="managementVisible = true"
+                >{{ viewContextConfig.management.label }}</el-button>
+                <el-button
+                  v-if="hasWizardEntry"
+                  size="small"
+                  type="primary"
+                  plain
+                  data-testid="momp-wizard-entry"
+                  @click="wizardVisible = true"
+                >{{ viewContextConfig.wizard.label }}</el-button>
                 <span
                   v-if="resolveNotice || (scopeResolveState.status === 'error' && scopeResolveState.error)"
                   class="momp-vc-notice"
@@ -200,6 +214,28 @@
       :default-unselected-types="['annotation', 'relationship']"
       :menu-code="menuCode"
       @success="page.handleExportSuccess"
+    />
+    <!-- [OM-UI-P3 2026-12-19] 通用管理入口弹窗（声明驱动；独立对象元数据列表，复用 MOMP 自身） -->
+    <el-dialog
+      v-model="managementVisible"
+      :title="viewContextConfig.management?.label || '管理'"
+      width="82%"
+      top="6vh"
+      destroy-on-close
+    >
+      <div v-if="managementVisible" class="momp-management-body">
+        <MultiObjectManagementPage
+          :object-types="viewContextConfig.management.objectTypes"
+          :options="managementOptions"
+        />
+      </div>
+    </el-dialog>
+    <!-- [OM-UI-P3 2026-12-19] 通用 3 步创建向导（声明驱动） -->
+    <CreateWizardDialog
+      v-if="hasWizardEntry"
+      v-model="wizardVisible"
+      :config="viewContextConfig.wizard"
+      @saved="handleWizardSaved"
     />
   </div>
 </template>
@@ -303,6 +339,8 @@
 import { ref, watch, computed, reactive, onMounted, onActivated, onBeforeUnmount, provide, nextTick } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { useTabStore } from '@/stores/tabStore'
+import { useAuthStore } from '@/stores/authStore'
+import CreateWizardDialog from './CreateWizardDialog.vue'
 import { FolderOpened, Connection, TrendCharts } from '@element-plus/icons-vue'
 import { MasterDetailLayout } from '@/components/common/MasterDetailLayout'
 import { MetaListPage } from '@/components/business/MetaListPage'
@@ -517,6 +555,48 @@ const page = reactive(useMultiObjectPage(props.objectTypes, props.options, coord
 // ============================================================
 const viewContextConfig = computed(() => props.options?.viewContextConfig || {})
 const treeViews = computed(() => props.options?.treeViews || {})
+const managementVisible = ref(false)
+const wizardVisible = ref(false)
+const hasWizardEntry = computed(() => {
+  if (!isViewContextMode.value) return false
+  const wiz = viewContextConfig.value.wizard
+  if (!wiz || !wiz.action) return false
+  if (!wiz.permission) return true
+  try {
+    return useAuthStore().hasPermission(wiz.permission)
+  } catch {
+    return true
+  }
+})
+
+function handleWizardSaved() {
+  const targetTab = viewContextConfig.value.wizard?.targetTab
+  if (targetTab && page.tabs.some((tab) => tab.name === targetTab)) {
+    page.activeTab = targetTab
+    nextTick(() => refreshTabByName(targetTab))
+    return
+  }
+  refreshTabByName(page.activeTab)
+}
+const managementOptions = computed(() => {
+  const mgmt = viewContextConfig.value.management || {}
+  return {
+    defaultTab: mgmt.defaultTab,
+    stateKey: mgmt.stateKey,
+    disableVersionContext: true
+  }
+})
+const hasManagementEntry = computed(() => {
+  if (!isViewContextMode.value) return false
+  const mgmt = viewContextConfig.value.management
+  if (!mgmt || !Array.isArray(mgmt.objectTypes) || !mgmt.objectTypes.length) return false
+  if (!mgmt.permission) return true
+  try {
+    return useAuthStore().hasPermission(mgmt.permission)
+  } catch {
+    return true
+  }
+})
 const isViewContextMode = computed(() => (
   !!props.options?.viewContextConfig && Object.keys(treeViews.value).length > 0
 ))

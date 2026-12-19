@@ -72,8 +72,9 @@ class OrgAdjustmentMetadataTest(unittest.TestCase):
         self.assertTrue(used_permissions <= seeds,
                         '未登记权限码: %s' % sorted(used_permissions - seeds))
         runtime = {r.get('action_ref') for r in schema.get('action_runtime') or ()}
+        # [OM-UI-P3 2026-12-19] 追加向导草稿创建 service action
         self.assertEqual(runtime, {
-            'org_adjustment.submit', 'org_adjustment.approve',
+            'org_adjustment.create', 'org_adjustment.submit', 'org_adjustment.approve',
             'org_adjustment.publish', 'org_adjustment.cancel',
         })
         cap = type_for_category((schema.get('semantics') or {}).get('category'))

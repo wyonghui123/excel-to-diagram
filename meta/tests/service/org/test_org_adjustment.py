@@ -492,6 +492,36 @@ class OrgAdjustmentApplyTest(OrgAdjustmentTestBase):
                             for d in report['differences']))
 
 
+class OrgAdjustmentWizardCreateTest(OrgAdjustmentTestBase):
+    def test_create_draft_with_items_saves_header_and_items(self):
+        result = self.svc.create_draft_with_items(
+            '向导创建调整', '2026-12-20', scope_entities='org',
+            reason='组织改名', items=[{
+                'item_type': 'update_org', 'target_entity': 'org',
+                'target_id': 3, 'payload': {'name': '部门1-新'},
+            }], actor=7)
+        self.assertEqual(result['adjustment']['status'], 'draft')
+        self.assertEqual(result['adjustment']['title'], '向导创建调整')
+        self.assertEqual(len(result['items']), 1)
+        self.assertEqual(result['items'][0]['item_type'], 'update_org')
+        self.assertEqual(result['items'][0]['target_id'], 3)
+
+    def test_create_draft_with_items_rejects_bad_item(self):
+        with self.assertRaises(DomainError) as raised:
+            self.svc.create_draft_with_items(
+                '坏明细', '2026-12-20', items=[{
+                    'item_type': 'update_org', 'target_entity': 'org',
+                    'target_id': None, 'payload': {'name': 'x'},
+                }])
+        self.assertEqual(raised.exception.code, ORG_ADJUSTMENT_ITEM_INVALID)
+
+    def test_create_draft_with_items_rejects_non_list_items(self):
+        with self.assertRaises(DomainError) as raised:
+            self.svc.create_draft_with_items(
+                '非数组', '2026-12-20', items={'a': 1})
+        self.assertEqual(raised.exception.code, ORG_ADJUSTMENT_ITEM_INVALID)
+
+
 class OrgAdjustmentWriteGuardTest(unittest.TestCase):
     def setUp(self):
         self.guard = OrgAdjustmentWriteGuardInterceptor()

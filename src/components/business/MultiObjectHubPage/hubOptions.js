@@ -267,13 +267,57 @@ function normalizeViewContext(raw, treeViews, objectTypes, menuCode) {
   const defaultPerspective = perspectives.some((p) => p.key === raw.default_perspective)
     ? raw.default_perspective
     : perspectives[0].key
+  // [OM-UI-P3 2026-12-19] 通用管理入口声明（只读层级定义/版本等独立对象列表）
+  let management = null
+  if (raw.management && typeof raw.management === 'object' && raw.management.enabled !== false) {
+    const mgmtTypes = Array.isArray(raw.management.object_types)
+      ? raw.management.object_types.filter((t) => typeof t === 'string' && t.trim())
+      : []
+    if (mgmtTypes.length) {
+      const defaultTab = mgmtTypes.includes(raw.management.default_tab)
+        ? raw.management.default_tab
+        : mgmtTypes[0]
+      management = {
+        label: String(raw.management.label || '管理'),
+        permission: String(raw.management.permission || ''),
+        objectTypes: mgmtTypes,
+        defaultTab,
+        stateKey: String(raw.management.state_key || '')
+      }
+    }
+  }
+  // [OM-UI-P3 2026-12-19] 通用创建向导声明（3 步弹窗，写入口复用 action_runtime）
+  let wizard = null
+  if (raw.wizard && typeof raw.wizard === 'object' && raw.wizard.enabled !== false
+      && raw.wizard.action && Array.isArray(raw.wizard.fields) && raw.wizard.fields.length) {
+    const itemsRaw = raw.wizard.items && typeof raw.wizard.items === 'object'
+      ? raw.wizard.items : {}
+    wizard = {
+      label: String(raw.wizard.label || '新建'),
+      permission: String(raw.wizard.permission || ''),
+      action: String(raw.wizard.action),
+      successMessage: String(raw.wizard.success_message || '保存成功'),
+      targetTab: String(raw.wizard.target_tab || ''),
+      fields: raw.wizard.fields,
+      items: Array.isArray(itemsRaw.item_fields) && itemsRaw.item_fields.length
+        ? {
+            label: String(itemsRaw.label || '明细'),
+            addLabel: String(itemsRaw.add_label || '添加明细'),
+            minItems: Number.isInteger(itemsRaw.min_items) ? itemsRaw.min_items : 0,
+            itemFields: itemsRaw.item_fields
+          }
+        : null
+    }
+  }
   return {
     enabled: true,
     defaultPerspective,
     defaultAsOf: raw.default_as_of || 'today',
     allowHistory: raw.allow_history !== false,
     urlSync: raw.url_sync !== false,
-    perspectives
+    perspectives,
+    management,
+    wizard
   }
 }
 

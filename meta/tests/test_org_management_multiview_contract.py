@@ -150,6 +150,31 @@ class OrgManagementMultiviewMetadataTest(unittest.TestCase):
         position_cols = {c.get('field') for c in tabs['org_positions'].get('columns') or ()}
         self.assertTrue({'headcount', 'vacancy_count', 'fte_capacity', 'headcount_limit'} <= position_cols)
 
+    def test_p3_management_and_wizard_declarations(self):
+        vc = self.hub.get('view_context') or {}
+        management = vc.get('management') or {}
+        self.assertEqual(management.get('label'), '层级管理')
+        self.assertEqual(management.get('permission'), 'org_hierarchy:read')
+        self.assertEqual(management.get('object_types'),
+                         ['org_hierarchy_def', 'org_hierarchy_version'])
+        self.assertIn(management.get('default_tab'), management.get('object_types') or ())
+        wizard = vc.get('wizard') or {}
+        self.assertEqual(wizard.get('label'), '发起调整')
+        self.assertEqual(wizard.get('action'), 'org_adjustment.create')
+        self.assertEqual(wizard.get('permission'), 'org_adjustment:create')
+        self.assertEqual(wizard.get('target_tab'), 'org_adjustment')
+        field_names = [f.get('field') for f in wizard.get('fields') or ()]
+        self.assertEqual(field_names, ['title', 'effective_date', 'scope_entities', 'reason'])
+        item_fields = [f.get('field') for f in (wizard.get('items') or {}).get('item_fields') or ()]
+        self.assertEqual(item_fields, ['item_type', 'target_entity', 'target_id', 'payload'])
+        # 写入口声明在 org_adjustment action_runtime 中（service action，不新增写 facade）
+        adj = _load('org_adjustment')
+        runtime = {r.get('action_ref'): r for r in adj.get('action_runtime') or ()}
+        create_action = runtime.get('org_adjustment.create') or {}
+        self.assertEqual(create_action.get('method'), 'create_draft_with_items')
+        self.assertEqual(create_action.get('permission'), 'org_adjustment:create')
+        self.assertTrue(create_action.get('arg_map'))
+
     def test_remote_table_fields_flow_into_ui_config_props(self):
         raw = _load('org')
         ui_cfg = (raw.get('ui_view_config') or {})
