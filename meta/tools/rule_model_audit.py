@@ -13,6 +13,7 @@
   - layered_delivery   分层交付边界守卫（AI-L1：层清单唯一 / 禁入目标 / 禁入字面量）
   - doc_ssot           分层交付文档 SSOT 防漂移守卫（AI-L10）
   - metadata_driven    元数据模型驱动守卫（AI-L11：目标字段来自 schema / 已知债务登记）
+  - extension_governance 扩展治理守卫（AI-L5：禁止动态求值/脚本载荷与兼容矩阵登记）
 
 用法:
   python -m meta.tools.rule_model_audit --json report.json --strict
@@ -834,6 +835,7 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
             'RULE_EXTENSION_UNKNOWN', 'RULE_EXTENSION_KIND_INVALID',
             'RULE_EXTENSION_CONTRACT_INVALID', 'RULE_EXTENSION_DISABLED',
             'RULE_EXTENSION_TENANT_DENIED', 'RULE_EXTENSION_ERROR',
+            'RULE_EXTENSION_INCOMPATIBLE',
         }
         if set(rext.EXTENSION_ERROR_CODES) != expected_codes:
             findings.append(_finding(
@@ -1591,6 +1593,52 @@ def audit_metadata_driven(
     return findings
 
 
+def audit_extension_governance(
+        project_root: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """AI-L5 扩展治理守卫：禁止动态求值/脚本载荷，校验兼容矩阵登记。"""
+    from meta.core import rule_extensions as rex
+
+    findings: List[Dict[str, Any]] = []
+    root = Path(project_root) if project_root is not None else _PROJECT_ROOT
+    target = root / 'meta' / 'core' / 'rule_extensions.py'
+    if not target.exists():
+        return [_finding(
+            'extension_governance', 'error', 'EXTENSION_OWNER_MISSING',
+            '扩展治理 owner 缺失: meta/core/rule_extensions.py')]
+    try:
+        tree = ast.parse(target.read_text(encoding='utf-8'))
+    except Exception as exc:  # noqa: BLE001
+        return [_finding(
+            'extension_governance', 'error', 'EXTENSION_OWNER_UNREADABLE',
+            '扩展治理 owner 无法解析: %s' % exc)]
+    forbidden_calls = {'eval', 'exec', 'compile', '__import__'}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Name) and func.id in forbidden_calls:
+            name = func.id
+        elif isinstance(func, ast.Attribute) and func.attr in {'eval', 'exec'}:
+            name = func.attr
+        else:
+            continue
+        findings.append(_finding(
+            'extension_governance', 'error',
+            'EXTENSION_SCRIPT_EVAL_FORBIDDEN',
+            '扩展注册表禁止动态求值/执行调用: %s (line %d)'
+            % (name, node.lineno), line=node.lineno))
+    if not getattr(rex, 'HOOK_CONTRACT_VERSIONS', None):
+        findings.append(_finding(
+            'extension_governance', 'error',
+            'EXTENSION_COMPAT_MATRIX_MISSING',
+            '扩展 hook 版本兼容矩阵未登记（HOOK_CONTRACT_VERSIONS）'))
+    if not getattr(rex, 'SCRIPT_PAYLOAD_KEYS', None):
+        findings.append(_finding(
+            'extension_governance', 'error', 'EXTENSION_SCRIPT_GUARD_MISSING',
+            '扩展脚本载荷拒绝集合未登记（SCRIPT_PAYLOAD_KEYS）'))
+    return findings
+
+
 _CHECKS = {
     'fact_catalog': audit_fact_catalog,
     'capabilities': audit_capabilities,
@@ -1604,6 +1652,7 @@ _CHECKS = {
     'layered_delivery': audit_layered_delivery,
     'doc_ssot': audit_doc_ssot,
     'metadata_driven': audit_metadata_driven,
+    'extension_governance': audit_extension_governance,
 }
 
 

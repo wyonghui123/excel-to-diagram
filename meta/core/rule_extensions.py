@@ -9,7 +9,10 @@
 
 硬约束:
   · 只注册代码/配置白名单中的 manifest + callable，**不存储/求值 DB/bundle 中的
-    可执行代码字符串**，不提供任意表达式/脚本评估器；
+    可执行代码字符串**，不提供任意表达式/脚本评估器；租户不可上传脚本
+    （SCRIPT_PAYLOAD_KEYS 载荷直接契约拒绝）；
+  · 版本兼容矩阵：`hook_version` 必须命中 HOOK_CONTRACT_VERSIONS，
+    `platform_compat` 为当前平台版本范围约束（不兼容注册/装载 fail-closed）；
   · 来源复用 ``rule_fact_catalog.FACT_SOURCE_SPECS``，字段类型复用
     ``rule_predicate`` 类型能力矩阵，动作复用 ``rule_action_matrix.RULE_ACTIONS``，
     决策类型复用 ``rule_decisions.DECISION_TYPE_NAMES``，禁止第二套词表/动作矩阵；
@@ -28,6 +31,7 @@ RULE_EXTENSION_CONTRACT_INVALID = 'RULE_EXTENSION_CONTRACT_INVALID'
 RULE_EXTENSION_DISABLED = 'RULE_EXTENSION_DISABLED'
 RULE_EXTENSION_TENANT_DENIED = 'RULE_EXTENSION_TENANT_DENIED'
 RULE_EXTENSION_ERROR = 'RULE_EXTENSION_ERROR'
+RULE_EXTENSION_INCOMPATIBLE = 'RULE_EXTENSION_INCOMPATIBLE'
 
 EXTENSION_ERROR_CODES: Tuple[str, ...] = (
     RULE_EXTENSION_UNKNOWN,
@@ -36,10 +40,23 @@ EXTENSION_ERROR_CODES: Tuple[str, ...] = (
     RULE_EXTENSION_DISABLED,
     RULE_EXTENSION_TENANT_DENIED,
     RULE_EXTENSION_ERROR,
+    RULE_EXTENSION_INCOMPATIBLE,
 )
 
 #: 扩展类别 owner 词表（禁止消费者私造 kind）
 EXTENSION_KINDS: Tuple[str, ...] = ('fact_provider', 'metric', 'action_handler')
+
+#: hook 契约版本兼容矩阵（扩展 manifest.hook_version 必须命中；新版本需显式登记）
+HOOK_CONTRACT_VERSIONS: Tuple[str, ...] = ('v1',)
+
+#: 扩展契约中禁止携带的可执行脚本/代码载荷键（租户不得上传脚本）
+SCRIPT_PAYLOAD_KEYS = frozenset({
+    'script', 'script_body', 'source_code', 'python_code',
+    'javascript', 'js_code', 'shell', 'exec', 'eval',
+})
+
+_PLATFORM_CONSTRAINT_TOKEN_RE = re.compile(
+    r'^\s*(<=|>=|==|=|<|>)?\s*(\d+(?:\.\d+){0,2})\s*$')
 
 #: manifest id：小写字母/数字/下划线/点/短横线
 EXTENSION_ID_PATTERN = re.compile(r'^[a-z][a-z0-9_.-]{1,79}$')
@@ -71,6 +88,86 @@ class RuleExtensionError(ValueError):
             'kind': self.kind,
             'version': self.version,
         }
+
+
+def current_platform_version() -> str:
+    """当前平台版本（唯一来源 app_dependency.get_platform_version）。"""
+    from meta.core.app_dependency import get_platform_version
+    return str(get_platform_version())
+
+
+def _parse_platform_version(raw: Any) -> Optional[Tuple[int, int, int]]:
+    text = str(raw or '').strip()
+    if not text:
+        return None
+    parts = text.split('.')
+    if not 1 <= len(parts) <= 3 or not all(part.isdigit() for part in parts):
+        return None
+    nums = tuple(int(part) for part in parts)
+    return nums + (0,) * (3 - len(nums))
+
+
+def parse_platform_compat(raw: Any) -> Optional[Tuple[Tuple[str, Tuple[int, int, int]], ...]]:
+    """解析 platform_compat 约束（支持空格/逗号分隔的多条件 AND）。"""
+    text = str(raw or '').strip()
+    if not text:
+        return None
+    constraints = []
+    for token in [item for item in re.split(r'[\s,]+', text) if item]:
+        match = _PLATFORM_CONSTRAINT_TOKEN_RE.match(token)
+        if not match:
+            raise ValueError('platform_compat 约束非法: %r' % (token,))
+        version = _parse_platform_version(match.group(2))
+        if version is None:
+            raise ValueError('platform_compat 版本非法: %r' % (token,))
+        constraints.append((match.group(1) or '==', version))
+    if not constraints:
+        raise ValueError('platform_compat 不能为空')
+    return tuple(constraints)
+
+
+def platform_compatible(constraint: Any,
+                        platform_version: Optional[str] = None) -> bool:
+    """判定 platform_compat 是否兼容当前平台版本（未声明/版本不可解析时放行）。"""
+    parsed = parse_platform_compat(constraint)
+    if not parsed:
+        return True
+    current = _parse_platform_version(
+        platform_version if platform_version is not None
+        else current_platform_version())
+    if current is None:
+        return True
+    for operator, expected in parsed:
+        cmp = (current > expected) - (current < expected)
+        if operator == '>=' and cmp < 0:
+            return False
+        if operator == '>' and cmp <= 0:
+            return False
+        if operator == '<=' and cmp > 0:
+            return False
+        if operator == '<' and cmp >= 0:
+            return False
+        if operator in ('==', '=') and cmp != 0:
+            return False
+    return True
+
+
+def compat_matrix(specs: Iterable[Any], *,
+                  platform_version: Optional[str] = None) -> List[Dict[str, Any]]:
+    """扩展 manifest/hook 版本兼容矩阵（供 bootstrap/健康页/发布校验）。"""
+    rows: List[Dict[str, Any]] = []
+    for raw in specs or []:
+        spec = raw if isinstance(raw, ExtensionSpec) else ExtensionSpec(**raw)
+        rows.append({
+            'extension_id': spec.extension_id,
+            'kind': spec.kind,
+            'version': spec.version,
+            'hook_version': spec.hook_version,
+            'platform_compat': spec.platform_compat or '',
+            'compatible': platform_compatible(
+                spec.platform_compat, platform_version),
+        })
+    return rows
 
 
 def _normalize_tenant_scope(value: Any) -> Any:
@@ -120,6 +217,8 @@ class ExtensionSpec:
     enabled: bool = True
     priority: int = 0
     timeout_seconds: Optional[float] = None
+    platform_compat: Optional[str] = None
+    hook_version: str = 'v1'
     contract: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -127,6 +226,19 @@ class ExtensionSpec:
         object.__setattr__(self, 'kind', str(self.kind or '').strip())
         object.__setattr__(self, 'version', str(self.version or '').strip())
         object.__setattr__(self, 'owner', str(self.owner or '').strip())
+        compat = self.platform_compat
+        compat_text = str(compat).strip() if compat not in (None, '') else None
+        if compat_text is not None:
+            try:
+                parse_platform_compat(compat_text)
+            except ValueError as exc:
+                raise RuleExtensionError(
+                    RULE_EXTENSION_CONTRACT_INVALID, str(exc),
+                    extension_id=self.extension_id, kind=self.kind,
+                    version=self.version) from exc
+        object.__setattr__(self, 'platform_compat', compat_text)
+        object.__setattr__(
+            self, 'hook_version', str(self.hook_version or 'v1').strip())
         caps = self.capabilities or ()
         if isinstance(caps, str):
             caps = (caps,)
@@ -178,6 +290,8 @@ def _manifest_meta(spec: ExtensionSpec) -> Dict[str, Any]:
             else list(spec.tenant_scope)),
         'enabled': spec.enabled,
         'priority': spec.priority,
+        'hook_version': spec.hook_version,
+        'platform_compat': spec.platform_compat or '',
     }
 
 
@@ -366,6 +480,22 @@ def _validate_action_contract(spec: ExtensionSpec, err_cls) -> None:
             'action_handler 需要可调用 handler', **ctx)
 
 
+def _reject_script_payload(payload: Any, ctx: Dict[str, Any]) -> None:
+    """递归拒绝扩展契约中的可执行脚本/代码载荷（租户不可上传脚本）。"""
+    if isinstance(payload, Mapping):
+        for key, value in payload.items():
+            lowered = str(key).strip().lower()
+            if lowered in SCRIPT_PAYLOAD_KEYS and value not in (None, '', (), [], {}):
+                raise RuleExtensionError(
+                    RULE_EXTENSION_CONTRACT_INVALID,
+                    '扩展契约禁止携带可执行脚本/代码载荷字段: %s' % key,
+                    **ctx)
+            _reject_script_payload(value, ctx)
+    elif isinstance(payload, (list, tuple)):
+        for item in payload:
+            _reject_script_payload(item, ctx)
+
+
 def _validate_contract(spec: ExtensionSpec) -> None:
     err_cls = RuleExtensionError
 
@@ -381,7 +511,12 @@ def _validate_contract(spec: ExtensionSpec) -> None:
             '扩展类别非法: %r' % (spec.kind,), **ctx)
     if not spec.owner:
         raise _invalid('owner 不能为空', **ctx)
+    if spec.hook_version not in HOOK_CONTRACT_VERSIONS:
+        raise _invalid(
+            'hook_version 不在兼容矩阵 %r 中: %r'
+            % (HOOK_CONTRACT_VERSIONS, spec.hook_version), **ctx)
     _validate_version(spec.version, err_cls, **ctx)
+    _reject_script_payload(spec.contract, ctx)
     if spec.kind == 'fact_provider':
         _validate_fact_contract(spec, err_cls)
     elif spec.kind == 'metric':
@@ -411,6 +546,14 @@ class ExtensionRegistry:
                 RULE_EXTENSION_CONTRACT_INVALID,
                 '扩展注册项必须为 ExtensionSpec')
         _validate_contract(spec)
+        if not platform_compatible(spec.platform_compat):
+            raise RuleExtensionError(
+                RULE_EXTENSION_INCOMPATIBLE,
+                '扩展 %s 的 platform_compat=%r 不兼容当前平台 %s'
+                % (spec.extension_id, spec.platform_compat,
+                   current_platform_version()),
+                extension_id=spec.extension_id, kind=spec.kind,
+                version=spec.version)
         if spec.extension_id in self._items:
             raise RuleExtensionError(
                 RULE_EXTENSION_CONTRACT_INVALID,
@@ -495,9 +638,18 @@ class ExtensionRegistry:
         return {
             'ok': not errors,
             'total': len(self._items),
+            'platform_version': current_platform_version(),
             'errors': errors,
             'extensions': self.manifests(),
         }
+
+    def compat_matrix(self,
+                      platform_version: Optional[str] = None) -> List[Dict[str, Any]]:
+        """当前已注册扩展的版本兼容矩阵（hook/platform 约束）。"""
+        return compat_matrix(
+            sorted(self._items.values(),
+                   key=lambda item: item.extension_id),
+            platform_version=platform_version)
 
     def audit_events(self) -> List[Dict[str, Any]]:
         return list(self._audit_log)

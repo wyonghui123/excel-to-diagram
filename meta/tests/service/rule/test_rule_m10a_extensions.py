@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """M10a 受控扩展注册表契约 / 租户白名单 / 失败隔离 / 审计留痕单测。"""
+# ALLOW_SLEEP: 验证 timeout_seconds 隔离需让 resolver 短暂休眠超过超时（仅此用例）。
 from __future__ import annotations
 
 import time
@@ -292,7 +293,10 @@ def test_owner_vocabularies_are_reused_not_duplicated():
         'RULE_EXTENSION_UNKNOWN', 'RULE_EXTENSION_KIND_INVALID',
         'RULE_EXTENSION_CONTRACT_INVALID', 'RULE_EXTENSION_DISABLED',
         'RULE_EXTENSION_TENANT_DENIED', 'RULE_EXTENSION_ERROR',
+        'RULE_EXTENSION_INCOMPATIBLE',
     }
+    assert rex.HOOK_CONTRACT_VERSIONS == ('v1',)
+    assert {'script', 'source_code'} <= set(rex.SCRIPT_PAYLOAD_KEYS)
     assert 'block' in RULE_ACTIONS
     assert 'validation' in DECISION_TYPE_NAMES
 
@@ -314,7 +318,9 @@ def test_bootstrap_extensions_entry_loads_and_returns_health():
 def test_extension_health_summary_exposes_errors_and_manifests():
     registry = rex.ExtensionRegistry()
     assert registry.health_summary() == {
-        'ok': True, 'total': 0, 'errors': [], 'extensions': []}
+        'ok': True, 'total': 0,
+        'platform_version': rex.current_platform_version(),
+        'errors': [], 'extensions': []}
     registry.load([
         _fact_spec(extension_id='ext_ok'),
         _fact_spec(extension_id='ext_bad', kind='unknown'),

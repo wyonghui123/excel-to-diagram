@@ -211,9 +211,9 @@ Phase 5 业务切换与验证：Comparison/Setup Data Reports、健康检查、�
 | AI-L0 | 分层与变更模式 ADR：固化 L0-L5、扩展包复合交付、`平台默认<扩展包基线<租户覆盖`、各层交付/升级语义 | ADR Accepted；链接本 spec/ADR-0003 | 无 |
 | AI-L2 | 固化 layer-aware 验收命令集/检查清单（文档/脚本入口）：单测/契约、schema lint、迁移 roundtrip、audit strict、前端、包/租户隔离（后续可用） | 一条命令/文档入口可执行；接入 AI 迭代流程 | 无（随能力增量扩展） |
 | AI-L1 | `rule_model_audit` 分层守卫：检查配置包/服务不得引用 L0 内部表/代码、不得把 `doc_flow_edges`/主数据纳入配置包、无第二份层清单 | 正/负向测试 + audit strict | AI-L0 |
-| AI-L5 | 扩展治理：受控扩展 manifest/hook 版本兼容矩阵、启动 bootstrap 健康检查、租户不可上传脚本断言 | 契约/审计/测试 | M10a 已有基础 |
+| AI-L5（已完成 2026-12-19） | 扩展治理：受控扩展 manifest/hook 版本兼容矩阵（`platform_compat`/`hook_version`）、启动 bootstrap 健康检查（含 `platform_version`）、租户不可上传脚本断言（`SCRIPT_PAYLOAD_KEYS` 拒绝）与 `extension_governance` 审计守卫 | 契约/审计/测试（`test_rule_extension_governance.py`） | M10a 基础 + AI-L5 落码 |
 
-> Phase 0 已落码（2026-12-19）：AI-L0 = `ADR-0004-layered-config-delivery-change-mode.md`；AI-L2 = `meta/tools/layer_acceptance.py`（`python -m meta.tools.layer_acceptance --list`）；AI-L1/AI-L10/AI-L11 = `rule_model_audit` 的 `layered_delivery` / `doc_ssot` / `metadata_driven` 检查及正负向测试（`meta/tests/service/rule/test_rule_layered_phase0_guards.py`）。
+> Phase 0 已落码（2026-12-19）：AI-L0 = `ADR-0004-layered-config-delivery-change-mode.md`；AI-L2 = `meta/tools/layer_acceptance.py`（`python -m meta.tools.layer_acceptance --list`）；AI-L1/AI-L10/AI-L11 = `rule_model_audit` 的 `layered_delivery` / `doc_ssot` / `metadata_driven` 检查及正负向测试（`meta/tests/service/rule/test_rule_layered_phase0_guards.py`）；AI-L5 = `rule_extensions` 的 `platform_compat`/`hook_version` 兼容矩阵、`SCRIPT_PAYLOAD_KEYS` 脚本载荷拒绝、`rule_model_audit --checks extension_governance` 守卫（`meta/tests/service/rule/test_rule_extension_governance.py`）。
 
 ### Phase 1：独立低风险能力
 
