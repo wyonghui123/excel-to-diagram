@@ -1312,13 +1312,29 @@ def _parse_list_data_source(data: Any, where: str) -> Dict[str, Any]:
         if not isinstance(key, str) or not isinstance(value, str) or not key or not value:
             raise ValueError(f'{where}.params_map: 键与值都必须是非空字符串，实际为 {key!r}: {value!r}')
 
-    return {
+    # [OM-UI 2026-12-19] 视图上下文参数映射白名单（as_of/include_history），透传给前端
+    params_from_context_raw = data.get('params_from_context') or {}
+    if not isinstance(params_from_context_raw, dict):
+        raise ValueError(f'{where}.params_from_context: 必须是对象')
+    params_from_context: Dict[str, str] = {}
+    for key, value in params_from_context_raw.items():
+        if (not isinstance(key, str) or not key
+                or not isinstance(value, str) or value not in ('as_of', 'include_history')):
+            raise ValueError(
+                f'{where}.params_from_context: 键必须非空且值仅支持 as_of/include_history，'
+                f'实际为 {key!r}: {value!r}')
+        params_from_context[key] = value
+
+    result = {
         'url': url,
         'method': method,
         'items_path': items_path,
         'total_path': total_path,
         'params_map': dict(params_map),
     }
+    if params_from_context:
+        result['params_from_context'] = params_from_context
+    return result
 
 
 def _parse_list_stats(data: Any, where: str) -> Dict[str, Any]:

@@ -4,7 +4,11 @@ import unittest
 from pathlib import Path
 
 from meta.core import yaml_compat as yaml
-from meta.core.yaml_loader import parse_ui_detail_tab, parse_ui_view_config
+from meta.core.yaml_loader import (
+    parse_ui_detail_tab,
+    parse_ui_list_view_config,
+    parse_ui_view_config,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS = ROOT / 'meta' / 'schemas'
@@ -204,6 +208,47 @@ class OrgManagementMultiviewMetadataTest(unittest.TestCase):
         parsed = parse_ui_view_config(ui_cfg, raw.get('fields') or [])
         for key in ('view_context', 'tree_views', 'scope_resolve'):
             self.assertIn(key, parsed.hub or {})
+        # [E2E 回归] 列表 data_source 的 params_from_context 必须透传到运行期 ui-meta
+        self.assertEqual(
+            parsed.list.data_source.get('params_from_context'),
+            {'as_of': 'as_of', 'include_history': 'include_history'})
+
+    def test_list_data_source_params_from_context_whitelist(self):
+        cfg = parse_ui_list_view_config({
+            'data_source': {
+                'url': '/api/v1/demo/items',
+                'items_path': 'data.items',
+                'params_map': {'as_of': 'as_of'},
+                'params_from_context': {'as_of': 'as_of', 'include_history': 'include_history'},
+            }
+        })
+        self.assertEqual(cfg.data_source['params_from_context'], {
+            'as_of': 'as_of', 'include_history': 'include_history'})
+        with self.assertRaises(ValueError):
+            parse_ui_list_view_config({
+                'data_source': {
+                    'url': '/api/v1/demo/items',
+                    'params_from_context': {'view': 'perspective'},
+                }
+            })
+
+    def test_data_source_only_view_config_keeps_declaration_and_auto_columns(self):
+        from meta.core.yaml_loader import get_yaml_schema_dir, register_from_directory
+        from meta.services.view_config_service import view_config_service
+        register_from_directory(get_yaml_schema_dir())
+        view_config_service.invalidate_cache('position')
+        view_config_service.invalidate_cache('org_unit')
+        for object_type, suffix in (
+            ('position', '/org-structure/positions'),
+            ('org_unit', '/org-structure/org-units'),
+        ):
+            cfg = view_config_service.get_or_build_view_config(object_type)
+            self.assertTrue(cfg.list.data_source['url'].endswith(suffix),
+                            '%s data_source 被自动生成覆盖' % object_type)
+            self.assertTrue(cfg.list.columns, '%s 自动列未补齐' % object_type)
+            self.assertEqual(
+                cfg.list.data_source.get('params_from_context', {}).get('as_of'),
+                'as_of')
 
     def test_ui_actions_input_fields(self):
         role = _load('org_role_assignment')
@@ -253,6 +298,11 @@ class OrgStructureFacadeSsotTest(unittest.TestCase):
             'OrgAdjustmentService', 'OrgScopeService',
         ):
             self.assertIn(service, self.source)
+
+    def test_v1_sunset_whitelist_covers_org_structure(self):
+        # [E2E 回归] 生产入口 v1 CRUD 日落中间件必须放行独立只读 facade
+        server_src = (ROOT / 'meta' / 'server.py').read_text(encoding='utf-8')
+        self.assertIn("'org-structure'", server_src)
 
     def test_as_of_and_empty_sentinel_contract(self):
         self.assertIn('as_of_not_supported', self.source)

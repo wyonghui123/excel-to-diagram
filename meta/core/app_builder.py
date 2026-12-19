@@ -932,6 +932,7 @@ class ApplicationBuilder:
             'overlaps',     # /api/v1/roles/*/overlaps (FR-005)
             'telemetry',    # M14: /api/v1/telemetry/* (stats/traces/configure)
             # [Spec 16 2026-08-29] 见 meta/server.py 的 V1_SPECIAL_PREFIXES (本文件不被实际调用)
+            'org-structure',  # [OM-UI-P0 2026-12-19] 组织管理多视图 facade
         }
 
         @app.before_request

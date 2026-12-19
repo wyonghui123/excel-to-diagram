@@ -540,6 +540,19 @@ class ViewConfigService:
             )
         
         if config:
+            # [OM-UI-P0 2026-12-19] 仅声明 data_source 的只读列表：补齐自动列 / 详情 / 表单，
+            #   不因“显式配置为空”而覆盖掉 data_source 等声明。
+            if getattr(getattr(config, 'list', None), 'data_source', None):
+                lst = config.list
+                if not lst.columns:
+                    built_list = self.build_list_view_from_fields(object_type)
+                    lst.columns = built_list.columns
+                    if not lst.actions:
+                        lst.actions = built_list.actions
+                if not getattr(getattr(config, 'detail', None), 'facets', None):
+                    config.detail = self.build_detail_view_from_fields(object_type)
+                if not getattr(getattr(config, 'form', None), 'sections', None):
+                    config.form = self.build_form_view_from_fields(object_type)
             if config.list:
                 meta_object = registry.get(object_type)
                 if meta_object:
@@ -1155,6 +1168,7 @@ class ViewConfigService:
         """检查配置是否为空"""
         return (
             not config.list.columns and
+            not getattr(config.list, 'data_source', None) and
             not config.detail.facets and
             not config.form.sections and
             # [P9 2026-11-06] 只声明 report 的对象不能被自动生成覆盖。

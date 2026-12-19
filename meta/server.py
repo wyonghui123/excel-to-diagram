@@ -1513,6 +1513,8 @@ def create_app(db_path=None):
         'signature_documents',  # /api/v1/signature_documents/<id>/content
         'signature_evidence',   # /api/v1/signature_evidence/<id>/download
         'signature_callbacks',  # /api/v1/signature_callbacks/<provider_code>
+        # [OM-UI-P0 2026-12-19] 组织管理多视图只读 facade（独立 Blueprint，非 v1 BO CRUD）
+        'org-structure',
     }
 
     # v1.4 P8 Sunset (2026-06-05): 应当 sunset 到 v2 的主表 CRUD 资源
