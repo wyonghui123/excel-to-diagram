@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | Proposed（需求驱动；当前仅完成边界定稿与契约骨架，M9c-1/M9c-2 默认不排期） |
+| 状态 | Accepted（2026-12-19 放行 M9c-0 补完；M9c-1/M9c-2 仍按 D6 触发门禁不自动排期） |
 | 日期 | 2026-12-19 |
 | 决策范围 | Rule Package 的领域账本归属、与 Config 轨（`.bip` / `app_deployments` / `ConfigAdapter`）的边界、可复用基础设施、生命周期开放问题 |
 | 不在范围 | 规则求值/AST、租户运行期隔离、自定义字段存储（M9b）、包签名/市场审核（平台路线图 G10/P3）、UI 页面实现；**枚举/主数据/平台类型字典的打包**（见 D5，另行分层） |
@@ -71,20 +71,22 @@
   2. `rule_package.py` 的 `PACKAGE_MANIFEST_FIELDS` / `PACKAGE_LAYERS` / `PACKAGE_STATUSES` / `PACKAGE_COMPONENT_TARGETS` 与 schema、bundle v2、`RULE_TARGETS` 闭合；
   3. M9c 字段/错误码无第二真源；`rule_model_audit --strict` 纳入该检查。
 
-### D4：生命周期未决点先定稿，再动 M9c-1 代码
+### D4：生命周期未决点定稿（2026-12-19，M9c-0 补完随放行确认）
 
-以下点目前 spec 未给封闭答案，**必须在 M9c-0 后续补充/评审确认**，不得由实现者临时拍板：
+以下点已在 M9c-0 定稿；M9c-1/M9c-2 编码不得临时偏离，变更须修订本节：
 
-| # | 未决点 | 当前建议 |
+| # | 未决点 | 定稿决策 |
 |---|---|---|
-| Q1 | 同 `(publisher, package_id)` 新版本激活后，旧版本 `rule_packages.status` 如何流转？现状只有 `staged/installed/disabled/rolled_back` | 建议：同包仅允许一个 `installed`；新版本激活将旧版本转 `disabled`（或经 spec 修订新增 `superseded`），旧组件释放所有权但保留历史 |
-| Q2 | rollback 所需的“安装前 active 行”存在哪里？组件表只有当前 `target_row_id` | 建议：激活时把每个组件被 supersede 的旧行 id 结构化写入 `PACKAGE_ACTIVATE` 审计（`before.rows`），rollback 从该审计恢复；覆盖 v1→v2→rollback 用例；如审计保留期不足再评估组件历史列/子表 |
-| Q3 | `disable` 后是否允许重新启用？ | 首期建议不做 `enable_package`；停用后通过新版本 install/activate 恢复；如产品要求再补状态转换 |
-| Q4 | 所有权判定范围 | 仅 `rule_packages.status='installed'` 的组件占有 target/key；旧版本/停用/回滚包不占所有权，否则 key 永久锁死 |
-| Q5 | `base` 包 publisher 白名单 | 由 `rule_package.py` owner 常量声明（当前 skeleton 缺失，需补），partner 包强制 `<publisher>_<package_id>_` 前缀 |
+| Q1 | 同 `(publisher, package_id)` 新版本激活后，旧版本 `rule_packages.status` 如何流转？现状只有 `staged/installed/disabled/rolled_back` | 同包仅允许一个 `installed`；新版本激活将旧版本转 `disabled`（不新增状态枚举），旧组件释放所有权但保留历史，审计记录 `superseded_by` |
+| Q2 | rollback 所需的“安装前 active 行”存在哪里？组件表只有当前 `target_row_id` | 激活时把每个组件被 supersede 的旧行 id 结构化写入 `PACKAGE_ACTIVATE` 审计（`before.rows`），rollback 从该审计恢复；审计保留期不足时再评估历史列/子表 |
+| Q3 | `disable` 后是否允许重新启用？ | 首期不提供 `enable_package`；停用后通过新版本 install/activate 恢复；如产品要求再补状态转换与契约 |
+| Q4 | 所有权判定范围 | 仅 `rule_packages.status='installed'` 的组件占有 target/key；`staged/disabled/rolled_back` 不占所有权，避免 key 永久锁死 |
+| Q5 | `base` 包 publisher 白名单 | owner 常量 `BASE_PACKAGE_PUBLISHERS=('platform',)`；base 非白名单报 `RULE_PACKAGE_BASE_LOCKED`；partner 规则 key 强制 `<publisher>_<package_id>_` 前缀（`RULE_PACKAGE_NAMESPACE_INVALID`） |
 | Q6 | 严格模式默认值 | 默认 `RULE_PACKAGE_STRICT=0` 兼容存量；开启时包归属 key 只读、非包来源发布报 `RULE_PACKAGE_REQUIRED`；健康检查暴露模式 |
 | Q7 | API/UI 范围 | 首期只交付 CLI + 服务 + 最小 API；Rule Center“定制包”页签作为后续增量，避免 UI 先于语义定稿 |
-| Q8 | `required_custom_fields` 非空包 | 依赖 M9b 存储；M9b 落地前 continue fail-closed，不得半激活 |
+| Q8 | `required_custom_fields` 非空包 | M9b 已落码字段定义/事实接入；M9c-1 阶段包内字段必须在租户 active 自定义字段定义中可解析，否则 fail-closed 拒绝 stage/activate，不得半激活；自定义字段值数据不进包 |
+
+> **M9c-0 补完（2026-12-19）**：[rule_package.py](file:///d:/filework/excel-to-diagram/meta/core/rule_package.py) 已补齐 owner 纯函数：`build_package_code`/`validate_package_code`、`BASE_PACKAGE_PUBLISHERS`/`validate_base_publisher`、`package_namespace_prefix`/`validate_package_namespace`、`find_dependency_cycle`/`validate_dependency_graph`、`package_strict_mode_enabled`；契约测试 `test_rule_m9c0_package_owner.py`。M9c-1/M9c-2 仍按 D6 门禁，不在本次一起实施。
 
 ### D5：相邻对象不进 `rule_package`，按对象性质分层
 

@@ -557,6 +557,7 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
         from meta.core import rule_customization as rc
         from meta.core import rule_custom_fields as rcf
         from meta.core import rule_extensions as rext
+        from meta.core import rule_field_policy_contract as rfpc
         from meta.core import rule_model_bundle as rmb
         from meta.core import rule_package as rp
         from meta.core import schema_metadata as sm
@@ -671,6 +672,8 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
         ('rule_model_bundle', rmb.RULE_MODEL_BUNDLE_ERROR_CODES,
          ('RULE_MODEL_BUNDLE_',)),
         ('rule_extensions', rext.EXTENSION_ERROR_CODES, ('RULE_EXTENSION_',)),
+        ('rule_field_policy_contract', rfpc.FIELD_POLICY_ERROR_CODES,
+         ('RULE_FIELD_POLICY_',)),
     )
     for owner_name, codes, prefixes in owner_code_sets:
         values = tuple(codes or ())

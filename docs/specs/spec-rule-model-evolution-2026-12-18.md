@@ -480,10 +480,10 @@
 - [x] M8d：元数据一致性守卫纳入 `rule_model_audit` 与测试（§14.4）；TBD 增量落地前先满足对应 owner 元数据要求。
 - [x] M9a（P1，已落码 2026-12-18/19：提交 `9f0b4b91`/`a1e96672`/`3c4972fa`/`e5092514`）：定制上下文与决策变体解析（§15.1、§15.12.5）；变体 schema/发布/运行期解析/explain/试算/API/前端/审计闭环，context 不得跨租户；审批策略与变体共用 `matches_scope`/`specificity_key` 的 parity 测试通过。
 - [x] M9b（P1，2026-12-19 已落码 M9b-0/1/2）：自定义字段事实接入（§15.2）；`rule_custom_field` schema/迁移 v619、字段元数据经统一 provider/事实目录、生命周期/别名/引用保护、bundle v2 `required_custom_fields` 自动派生与漂移拒绝、缓存失效；验证：`test_rule_m9b_custom_fields.py` 8 passed、schema_lint 通过、`rule_model_audit --strict` 通过。
-- [ ] M9c（P1，Deferred — ADR-0002）：Rule Package / ALM 分层（§15.3、§15.7）；bundle v2 包清单/命名空间/依赖/原子发布/回滚/严格生产门禁与审计通过，v1 兼容；触发门禁前不实施，相邻对象不纳入。
+- [ ] M9c（P1，Deferred — ADR-0002；**M9c-0 补完 2026-12-19，M9c-1/M9c-2 仍不排期**）：Rule Package / ALM 分层（§15.3、§15.7）；ADR Q1–Q7 已定稿；owner 纯函数（`build_package_code`/`validate_package_code`、base publisher 白名单、partner namespace、依赖环检测、严格模式开关）已落码，契约测试 `test_rule_m9c0_package_owner.py`；M9c-1/M9c-2 继续受触发门禁约束，相邻对象不纳入。
 - [x] M9d（P1，已落码 2026-12-18/19：提交 `861c26fb`/`96aa5034`/`4365ba79`）：参数型 Customizing 复用控制参数两表（§15.10、§15.12.3）；不新增 `xxcustomizings` 宽表，完成 context→参数维度适配、全写路径守卫收敛、解释/试算接线、value_type/标签元数据收口（§15.11 M9d-3）、存量直读 SQL 收敛与语义对齐（§15.12 M9d-4）及 SSOT 契约测试。
 - [x] M10a（P2，2026-12-19 已落码）：受控扩展注册表（§15.4）；`rule_extensions.py` 契约化 fact/metric/action 扩展、租户白名单、异常/超时隔离、禁用回退、审计事件与 explain trace；不提供任意脚本/第二词表/第二动作矩阵；验证：`test_rule_m10a_extensions.py` 6 passed、`rule_model_audit --strict` 通过。
-- [ ] M10b（P2，gated）：field policy 输出契约（§15.5）；仅在明确 UI 行为需求且通过 action/typed-decision 契约评审后启动，不改变 TBD-2 决策表三类范围。
+- [ ] M10b（P2，gated；**M10b-0 契约已落码 2026-12-19**）：field policy 输出契约（§15.5）；M10b-0 完成存量 FieldPolicy 能力盘点、优先级/权限/fail-open 纯契约（`rule_field_policy_contract.py` + `test_rule_m10b0_field_policy_contract.py`），未注册 typed decision、未新增 API/UI；M10b-1+ 仍需明确 UI 行为需求并通过 action/typed-decision 契约评审后放行，不改变 TBD-2 决策表三类范围。
 - [x] M10c（P2，2026-12-19 已落码）：规则运营管理体验（§15.6）；**服务层+API+UI 已落码**：`rule_ops_service.py`（测试场景保存/试算、CSV 导出与仅写 draft 导入、where-used、draft/active 与 bundle diff、租户/角色与审计）+ `rule_center_api.py` `/api/v2/rules/ops/...` 路由（复用 `rule_center:read/write` 权限）+ `RuleOpsPanel.vue` 决策编辑抽屉运营入口（场景/CSV/差异/影响）；CSV 列由 `decision_table_entry` schema 派生并接入 `rule_model_audit` 守卫；导入按 §15.6 复用 owner `save_draft` 只写 draft（DataAdapter data 轨仅用于 BO 业务数据记录，不承接决策表配置草稿，避免第二导入器/绕过发布校验）；验证：`test_rule_m10c_rule_ops.py` 5 passed、`test_rule_ops_api.py` 2 passed、`ruleOps.spec.js` + `decisionConfig.spec.js` 11 passed、ESLint 通过、`rule_model_audit --strict` 通过。
 - [x] M9-0d（P1，2026-12-19 已落码）：元数据守卫补强（§15.14）；`rule_model_audit --strict` 覆盖 `PACKAGE_COMPONENT_TARGETS ⊆ RULE_TARGETS`、`decision_meta.customization` ↔ owner+schema、前端生产代码轴/维度硬编码扫描；负向测试必须失败。
 - [x] M9a-3b（P1，2026-12-19 已落码）：前端变体轴元数据闭环（§15.14 F1）；`DecisionConfigEditor.vue`/`decisionConfig.js` 移除 `scope_*` 硬编码，按 `meta.customization.axes` 动态初始化/渲染/提交，补动态轴与静态扫描契约测试。
@@ -1331,6 +1331,14 @@ AXIS_SPECS = (
   - 失败策略：推荐 fail-open 到现有表单元数据 + 记录 telemetry/审计（不因规则异常隐藏字段），但权限/安全相关字段默认值不得 fail-open 绕过权限；契约测试覆盖。
 - 验收：输出契约/权限/缓存/失败隔离/explain 测试；前端 metadata 消费契约测试（先 API 契约再 UI）。
 
+**M10b-0 契约记录（2026-12-19 已落码；纯契约，不注册 typed decision、不新增 API/UI）**：
+
+- **存量单一真源盘点**：`FieldPolicyEngine`（`FieldPolicy`/`NormalizedFieldPolicySet` + `/api/v2/meta/{object_type}/field-policies`）仍是字段可编辑/可见/必填唯一判定源；其既有硬守卫顺序为 `readonly_always > immutable > computed > ui.editable(false) > 策略 > mutability > 字段定义兜底`；`declarative_field_policy.py` 只读取对象 YAML `state_field_immutability` guard 参数，不是第二引擎；`field_policy_validation.py`/`field_policy_interceptor.py` 已承接字段策略校验/拦截，M10b-1 必须复用而非平行实现。
+- **覆盖优先级（只收紧、不放宽）**：`permission → system_field → readonly_always → immutable → computed → ui.editable(false) → rule_field_policy → mutability → field_definition`；规则只能隐藏字段、置只读、新增必填、在可编辑且可见时提供标量默认值；不得放宽硬守卫、不可见字段或权限过滤结果。
+- **失败策略**：规则求值异常/超时 fail-open 到现有引擎结果（仍需权限过滤），记录 telemetry/审计；规则输出非法（未知输出字段/非法类型）报 `RULE_FIELD_POLICY_OUTPUT_INVALID`，未知/未授权字段报 `RULE_FIELD_POLICY_FIELD_INVALID`。
+- **owner 边界**：`meta/core/rule_field_policy_contract.py` 仅提供输出白名单/校验/收紧合并/权限过滤纯函数；`field_policy` 未注册进 `DECISION_TYPES`/`DECISION_TABLE_DECISION_TYPES`/`RULE_ACTION_MATRIX`，TBD-2 三类边界不变；M10b-1 再评审 typed decision 与只读投影 API。
+- **契约测试**：`test_rule_m10b0_field_policy_contract.py` 覆盖输出白名单/类型/只收紧/权限前置过滤/未注册边界/优先级记录。
+
 ### 15.6 M10c（P2）：规则运营管理体验
 
 全部复用既有 owner/执行器，不新增求值逻辑：
@@ -1374,7 +1382,7 @@ AXIS_SPECS = (
 
 ### 15.8 任务拆解、依赖、实施顺序与风险控制
 
-> **实施状态（2026-12-19 同步）**：M9-0/0a/0b/0c、M9a-1..4、M9d-1..4 **已完成**；**2026-12-19 元数据驱动复审新增 M9-0d/M9a-3b/M9a-3c 已完成**；**M9b-0/1/2 已落码（自定义字段 schema/迁移 v619、事实目录/provider、引用保护与 bundle v2 required_custom_fields）**；**M10a 已落码（受控扩展注册表，2026-12-19）**；**M10c 已落码（2026-12-19：`rule_ops_service.py` + `/api/v2/rules/ops/...` + `RuleOpsPanel.vue`）**；M9c-0..2 **Deferred（ADR-0002，见 §15.3 状态与触发门禁）**；M10b **gated**；`M9/M10 守卫` 已随 M9a/M9b/M9d/M10a/M10c 收口（含 owner 错误码/CSV 列/前端硬编码负向测试）；M9c 运行期包/ALM 守卫待 gate 后实施。
+> **实施状态（2026-12-19 同步）**：M9-0/0a/0b/0c、M9a-1..4、M9d-1..4 **已完成**；**2026-12-19 元数据驱动复审新增 M9-0d/M9a-3b/M9a-3c 已完成**；**M9b-0/1/2 已落码（自定义字段 schema/迁移 v619、事实目录/provider、引用保护与 bundle v2 required_custom_fields）**；**M10a 已落码（受控扩展注册表，2026-12-19）**；**M10c 已落码（2026-12-19：`rule_ops_service.py` + `/api/v2/rules/ops/...` + `RuleOpsPanel.vue`）**；**M9c-0 补完已落码（2026-12-19：owner 纯函数 + ADR Q1–Q7 定稿）**，M9c-1/M9c-2 仍 **Deferred（ADR-0002，见 §15.3 状态与触发门禁）**；**M10b-0 契约已落码（2026-12-19：字段策略输出纯契约/边界测试）**，M10b-1+ **仍 gated**；`M9/M10 守卫` 已随 M9a/M9b/M9d/M10a/M10c 收口（含 owner 错误码/CSV 列/前端硬编码负向测试）；M9c/M10b 运行期守卫待对应 gate 放行后实施。
 
 | 任务 ID | 内容 | 优先级 | 依赖 | 验收产物 |
 |---|---|---|---|---|
