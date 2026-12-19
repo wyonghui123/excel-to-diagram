@@ -231,6 +231,22 @@ class UomConversionGuardService:
                 '请先把销售单位改为基本单位或其他可销售单位，再删除该换算行',
                 field_name='换算单位', rule='conversion_is_sales_uom')
 
+        # [SCM P1 2026-12-19] D11：物料采购单位 / 供应商物料记录采购单位引用保护
+        purchase_uom = item.get('purchase_uom_id') if item is not None else None
+        if purchase_uom not in (None, '') and str(purchase_uom) == str(uom_id):
+            raise UomConversionGuardError(
+                '该换算单位是商品的采购单位（items.purchase_uom_id），'
+                '请先把采购单位改为基本单位或其他可换算单位，再删除该换算行',
+                field_name='换算单位', rule='conversion_is_purchase_uom')
+        supplier_refs = self._count_supplier_item_info_refs(item_id, uom_id)
+        if supplier_refs:
+            raise UomConversionGuardError(
+                f'该换算单位被 {supplier_refs} 条供应商物料信息记录引用'
+                '（supplier_item_infos.purchase_uom_id），'
+                '请先调整或删除相关记录后再删除换算行',
+                field_name='换算单位',
+                rule='conversion_in_use_by_supplier_item_info')
+
         open_docs = self._count_open_document_refs(item_id, uom_id)
         if open_docs:
             raise UomConversionGuardError(
@@ -305,15 +321,25 @@ class UomConversionGuardService:
                 field_name='基本单位', rule='base_uom_locked')
 
         sales_uom = item.get('sales_uom')
-        if sales_uom is None or str(sales_uom) == str(new_base_uom):
-            return
-        compatible = UomQuantityService(self.ds).is_compatible(
-            item_id, sales_uom, new_base_uom)
-        if compatible is False:
-            raise UomConversionGuardError(
-                '物料销售单位与基本单位不可换算',
-                field_name='销售单位',
-                rule='sales_uom_incompatible_with_base')
+        if sales_uom is not None and str(sales_uom) != str(new_base_uom):
+            compatible = UomQuantityService(self.ds).is_compatible(
+                item_id, sales_uom, new_base_uom)
+            if compatible is False:
+                raise UomConversionGuardError(
+                    '物料销售单位与基本单位不可换算',
+                    field_name='销售单位',
+                    rule='sales_uom_incompatible_with_base')
+
+        # [SCM P1 2026-12-19] D11：采购单位变更基本单位后同样须可换算
+        purchase_uom = item.get('purchase_uom_id')
+        if purchase_uom is not None and str(purchase_uom) != str(new_base_uom):
+            compatible = UomQuantityService(self.ds).is_compatible(
+                item_id, purchase_uom, new_base_uom)
+            if compatible is False:
+                raise UomConversionGuardError(
+                    '物料采购单位与基本单位不可换算',
+                    field_name='采购单位',
+                    rule='purchase_uom_incompatible_with_base')
 
     def validate_item_sales_uom(self, item_id: Any, sales_uom: Any,
                                 base_uom: Any = None) -> None:
@@ -338,6 +364,31 @@ class UomConversionGuardService:
             raise UomConversionGuardError(
                 '物料销售单位与基本单位不可换算',
                 field_name='销售单位', rule='sales_uom_incompatible')
+
+    def validate_item_purchase_uom(self, item_id: Any, purchase_uom_id: Any,
+                                   base_uom: Any = None) -> None:
+        """物料写入 `purchase_uom_id` 前校验（D11 / SS-09，与 sales_uom 对称）。
+
+        `purchase_uom_id` 为空或等于基本单位时通过；否则必须可换算到基本单位
+        （复用 `UomQuantityService.is_compatible`，不新建第二套换算逻辑）。
+        创建时可传 `item_id=None`（此时仅做组内换算判定）。
+        查询失败 / 数据不足（`is_compatible` 返回 None）放行。
+        """
+        if purchase_uom_id is None:
+            return
+        if base_uom is None and item_id is not None:
+            item = self._fetch_item(item_id)
+            if item is None:
+                return
+            base_uom = item.get('base_uom')
+        if base_uom is None or str(purchase_uom_id) == str(base_uom):
+            return
+        compatible = UomQuantityService(self.ds).is_compatible(
+            item_id, purchase_uom_id, base_uom)
+        if compatible is False:
+            raise UomConversionGuardError(
+                '物料采购单位与基本单位不可换算',
+                field_name='采购单位', rule='purchase_uom_incompatible')
 
     def validate_item_immutable_fields(self, item_id: Any,
                                        changes: Dict[str, Any]) -> None:
@@ -612,7 +663,8 @@ class UomConversionGuardService:
 
     def _fetch_item(self, item_id: Any) -> Optional[Dict[str, Any]]:
         return self._tenant_scoped_one(
-            "SELECT id, code, item_type, base_uom, sales_uom, is_weighted, status,"
+            "SELECT id, code, item_type, base_uom, sales_uom, purchase_uom_id,"
+            " is_weighted, status,"
             " item_group_id, shelf_life_days, batch_tracked, serial_tracked,"
             " structure_role, style_code, near_expiry_days,"
             f" min_remaining_shelf_life_days FROM {self.ITEM_TABLE} WHERE id = ?",
@@ -704,6 +756,22 @@ class UomConversionGuardService:
             f"SELECT COUNT(*) AS cnt FROM {self.INVENTORY_TX_TABLE}"
             " WHERE item_id = ? AND uom_id = ? AND tenant_id = ?",
             [item_id, uom_id, int(current_tenant_id())])
+
+    def _count_supplier_item_info_refs(self, item_id: Any, uom_id: Any) -> int:
+        """供应商物料信息记录对该「商品 + 单位」的采购单位引用数（D11）。
+
+        表缺失 / 查询失败按 0 计（fail-open，不阻断旧库/旧测试夹具的删除路径）。
+        """
+        rows = self._tenant_scoped_rows(
+            "SELECT COUNT(*) AS cnt FROM supplier_item_infos"
+            " WHERE item_id = ? AND purchase_uom_id = ?",
+            [item_id, uom_id])
+        if not rows:
+            return 0
+        try:
+            return int(rows[0].get('cnt') or 0)
+        except (TypeError, ValueError):
+            return 0
 
     def _count_open_document_refs(self, item_id: Any, uom_id: Any) -> int:
         """未结单据行引用数（I-13 口径③）；表缺失 / 查询失败按 0 计（fail-open）。"""

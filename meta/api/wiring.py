@@ -198,6 +198,11 @@ def register_domain_interceptors(bo_framework=None) -> None:
         SupplierNegotiationGuardInterceptor,
     )
     bo_framework.register_interceptor(SupplierNegotiationGuardInterceptor())
+    # [SCM 销售主数据 P1 2026-12-19] 供应商物料信息守卫（D11/D12）。
+    from meta.services.supplier_item_info_guard_interceptor import (
+        SupplierItemInfoGuardInterceptor,
+    )
+    bo_framework.register_interceptor(SupplierItemInfoGuardInterceptor())
     # [SHIPMENT 2026-10-30] 交货单守卫（P51）。
     from meta.services.shipment_guard_interceptor import ShipmentGuardInterceptor
     bo_framework.register_interceptor(ShipmentGuardInterceptor())

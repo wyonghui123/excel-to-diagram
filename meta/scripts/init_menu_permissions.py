@@ -50,6 +50,8 @@ if sys.stdout.encoding != 'utf-8':
 # 该迁移仍是 SUCCESS ⇒ 记录与副作用漂移（v225 库存库龄菜单就是这样消失的）。
 MIGRATION_OWNED_MENUS = (
     'procurement',
+    # [v624 2026-12-19] SCM 销售主数据 P1：供应商物料信息（migration 建行，防 7.5/7.6 清理）
+    'supplier-item-info-list',
     'goods-receipt-management',
     'transfer-order-management',
     'transfer-shipment-management',

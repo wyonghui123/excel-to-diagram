@@ -92,6 +92,9 @@ class UomConversionGuardInterceptor(Interceptor):
                     # V-SU-1：创建时 item_id 尚不可用，仅按传入值做组内换算判定
                     service.validate_item_sales_uom(
                         None, params.get('sales_uom'), params.get('base_uom'))
+                    # [SCM P1 2026-12-19] D11：采购单位可换算（与 sales_uom 对称）
+                    service.validate_item_purchase_uom(
+                        None, params.get('purchase_uom_id'), params.get('base_uom'))
                     # 补 §5.2 不变量：I-01 / I-02 / I-30（创建无旧行）
                     service.validate_item_master_fields(None, params)
                 else:
@@ -104,6 +107,9 @@ class UomConversionGuardInterceptor(Interceptor):
                     if 'sales_uom' in params:
                         service.validate_item_sales_uom(
                             context.object_id, params.get('sales_uom'))
+                    if 'purchase_uom_id' in params:
+                        service.validate_item_purchase_uom(
+                            context.object_id, params.get('purchase_uom_id'))
                     # 补 §5.2 不变量：I-01 / I-02 / I-10 / I-30
                     service.validate_item_master_fields(
                         context.object_id, params, old_data=context.old_data)

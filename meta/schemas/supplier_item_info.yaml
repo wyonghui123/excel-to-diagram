@@ -1,0 +1,640 @@
+# ============================================
+# 供应商物料信息（supplier_item_info）— 供应链 · 销售相关主数据 P1（T05）
+# 依据: docs/specs/spec-scm-sales-master-data-2026-12-19.md §3.2
+#
+# [定位]
+#   供应商 × 物料（× 采购组织 × 有效期）的采购执行参数主数据：
+#   采购单位 / 采购提前期 / 采购起订量 / 采购倍数 / 默认采购价目表指针。
+#
+# [单一事实边界]
+#   - 供应商料号不存本表（D10）：统一读 item_xrefs（partner_type='vendor',
+#     partner_id=supplier_party_id, item_id → part_no）。
+#   - 价格事实只存 rate_tables / rate_records（D3）：本表只存 rate_table_id 指针，
+#     不复制价格/阶梯/币种。
+#   - 寻源优先级归 sourcing_rules，本表不加 is_preferred。
+#   - supplier_account_id 仅默认档案属性，不作为解析键（D5 / D12）。
+#   - min_order_qty / order_multiple 为采购口径（按采购单位），与 items 同名字段
+#     （销售口径、sales_order_guard_service 已消费）分域并存（D4 / SS-15）。
+# ============================================
+
+id: supplier_item_info
+name: 供应商物料信息
+table_name: supplier_item_infos
+tenancy: tenant
+description: 供应商-物料采购信息记录（采购单位 / 提前期 / 起订量 / 采购倍数 / 默认采购价目表 / 有效期）
+display_name_field: code
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 供应商-物料采购信息记录
+  category: core_entity
+  business_key: [code]
+  aliases:
+    - 供应商物料信息
+    - 采购信息记录
+    - supplier item info
+    - purchasing info record
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 记录编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 64
+    pattern: "^[A-Z][A-Z0-9_-]*$"
+    description: 记录唯一编码（租户内唯一，如 SII_T10001_2001）
+    semantics:
+      meaning: 供应商物料信息业务编码
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: supplier_party_id
+    name: 供应商
+    type: integer
+    db_column: supplier_party_id
+    required: true
+    description: 供应商往来单位 party（必填）
+    semantics:
+      meaning: 供应商往来单位
+      display:
+        type: association
+        target_type: party
+        display_field: name
+        placeholder: "请选择供应商"
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 220
+    ui:
+      widget: select
+      relation: party
+      multiple: false
+      clearable: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: supplier_account_id
+    name: 供应商档案
+    type: integer
+    db_column: supplier_account_id
+    nullable: true
+    description: 供应商默认档案（vendor_account）；空 = 该供应商默认档案；仅档案属性，不作解析键
+    semantics:
+      meaning: 供应商默认档案属性（非解析键）
+      display:
+        type: association
+        target_type: vendor_account
+        display_field: code
+        placeholder: "不指定"
+    value_help:
+      source:
+        type: bo
+        target_bo: vendor_account
+        value_field: id
+        display_field: code
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code}"
+        columns:
+          - field: code
+            label: 档案编码
+            width: 180
+    ui:
+      widget: select
+      relation: vendor_account
+      multiple: false
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: item_id
+    name: 物料
+    type: integer
+    db_column: item_id
+    required: true
+    description: 采购物料（必填）
+    semantics:
+      meaning: 供应商供货物料
+      display:
+        type: association
+        target_type: item
+        display_field: name
+        placeholder: "请选择物料"
+    value_help:
+      source:
+        type: bo
+        target_bo: item
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 物料编码
+            width: 150
+          - field: name
+            label: 物料名称
+            width: 220
+    ui:
+      widget: select
+      relation: item
+      multiple: false
+      clearable: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: purchase_org_id
+    name: 采购组织
+    type: integer
+    db_column: purchase_org_id
+    nullable: true
+    description: 适用采购组织；空 = 全组织通用
+    semantics:
+      meaning: 适用的采购组织（空 = 全组织通用）
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "全组织通用"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 50
+
+  - id: purchase_uom_id
+    name: 采购单位
+    type: integer
+    db_column: purchase_uom_id
+    nullable: true
+    description: 采购单位；空 = 物料基本单位；非空须可换算到该物料基本单位
+    semantics:
+      meaning: 本记录口径的采购计量单位（空 = 物料基本单位）
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+        placeholder: "使用物料基本单位"
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 单位编码
+            width: 120
+          - field: name
+            label: 单位名称
+            width: 180
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+      clearable: true
+      fieldGroup: 采购参数
+      fieldGroupPosition: 60
+
+  - id: lead_time_days
+    name: 采购提前期(天)
+    type: integer
+    db_column: lead_time_days
+    nullable: true
+    description: 供应商承诺采购提前期（自然日）；空 = 未维护（不默认 0）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 供应商承诺采购提前期（自然日）
+    ui:
+      widget: number
+      fieldGroup: 采购参数
+      fieldGroupPosition: 70
+
+  - id: min_order_qty
+    name: 最小起订量（采购）
+    type: float
+    db_column: min_order_qty
+    nullable: true
+    description: 采购最小起订量（按采购单位计）；空 = 不限；与 items.min_order_qty（销售口径）分域并存
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 采购口径最小起订量（按采购单位）
+    ui:
+      widget: number
+      fieldGroup: 采购参数
+      fieldGroupPosition: 80
+
+  - id: order_multiple
+    name: 采购倍数
+    type: float
+    db_column: order_multiple
+    nullable: true
+    description: 采购订单数量倍数（按采购单位计）；空 = 不限；与 items.order_multiple（销售口径）分域并存
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 采购口径订单倍数（按采购单位）
+    ui:
+      widget: number
+      fieldGroup: 采购参数
+      fieldGroupPosition: 90
+
+  - id: rate_table_id
+    name: 默认采购价目表
+    type: integer
+    db_column: rate_table_id
+    nullable: true
+    description: 默认采购价目表指针（须同供应商、scope_bo=purchase_order、status=approved）；价格事实只在 rate_tables/rate_records
+    semantics:
+      meaning: 默认采购价目表指针（价格不复制到本对象）
+      display:
+        type: association
+        target_type: rate_table
+        display_field: name
+        placeholder: "不指定"
+    value_help:
+      source:
+        type: bo
+        target_bo: rate_table
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          scope_bo: purchase_order
+          status: approved
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 价目表编码
+            width: 160
+          - field: name
+            label: 名称
+            width: 200
+          - field: currency
+            label: 币种
+            width: 90
+    ui:
+      widget: select
+      relation: rate_table
+      multiple: false
+      clearable: true
+      fieldGroup: 采购参数
+      fieldGroupPosition: 100
+
+  - id: valid_from
+    name: 有效期起
+    type: date
+    db_column: valid_from
+    nullable: true
+    description: 有效期起始日（含）；空 = 不限起点
+    semantics:
+      meaning: 记录有效期起始日期（含当日）
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 110
+
+  - id: valid_to
+    name: 有效期止
+    type: date
+    db_column: valid_to
+    nullable: true
+    description: 有效期截止日（含）；不得早于有效期起；空 = 不限终点
+    semantics:
+      meaning: 记录有效期截止日期（含当日）
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 120
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: active
+    description: 启用状态（active_status）
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: active_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 有效期
+      fieldGroupPosition: 130
+
+  - id: description
+    name: 说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 备注说明
+    semantics:
+      meaning: 记录备注说明
+      searchable: true
+    ui:
+      widget: textarea
+      fieldGroup: 有效期
+      fieldGroupPosition: 140
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+validations:
+  - field: valid_to
+    rule: min
+    other_field: valid_from
+    message: 结束日期不得早于开始日期
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uq_supplier_item_infos_code
+  - fields: [supplier_party_id, item_id]
+    name: idx_supplier_item_infos_supplier_item
+  - fields: [item_id]
+    name: idx_supplier_item_infos_item
+  - fields: [status]
+    name: idx_supplier_item_infos_status
+
+ui_view_config:
+  # 菜单由 v624 迁移写入（MIGRATION_OWNED_MENUS）；YAML 不声明 menu
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 供应商物料信息
+    columns:
+      - field: code
+        width: 180
+        sortable: true
+      - field: supplier_party_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: party
+        display_field: name
+      - field: item_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: item
+        display_field: name
+      - field: purchase_org_id
+        width: 140
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+      - field: purchase_uom_id
+        width: 110
+      - field: lead_time_days
+        width: 110
+      - field: rate_table_id
+        width: 150
+      - field: valid_from
+        width: 110
+        format: date
+      - field: valid_to
+        width: 110
+        format: date
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code]
+    actions:
+      - id: create
+        label: 新建供应商物料信息
+        icon: plus
+        type: primary
+        permission: supplier_item_info:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 供应商物料信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, status]
+          - fields: [supplier_party_id, supplier_account_id]
+          - fields: [item_id]
+          - fields: [purchase_org_id]
+      - title: 采购参数
+        columns:
+          - fields: [purchase_uom_id, lead_time_days]
+          - fields: [min_order_qty, order_multiple]
+          - fields: [rate_table_id]
+      - title: 有效期
+        columns:
+          - fields: [valid_from, valid_to]
+          - fields: [description]
+  detail:
+    layout: tabs
+    title: "供应商物料信息 {record.code}"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, supplier_party_id, supplier_account_id, item_id,
+                 purchase_org_id, purchase_uom_id, lead_time_days,
+                 min_order_qty, order_multiple, rate_table_id]
+      - id: validity
+        label: 有效期与状态
+        type: fields
+        fields: [valid_from, valid_to, status, description]
+
+category_config:
+  create_permission: supplier_item_info:create
+  update_permission: supplier_item_info:update
+  delete_permission: supplier_item_info:delete
+  owner_auto_permission: false

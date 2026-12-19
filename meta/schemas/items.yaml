@@ -9,7 +9,10 @@
 #  - allow_* 用途开关: D11 待定（倾向一期暂缓）→ 本期不落列
 #  - 供应方式: D10 已拍移出 item → 归"供应计划策略"（步 5）
 #  - 会计处置: D1 随财务相邻项挂起（v2.4）→ 不进 item
-#  - 采购/销售/库存/质量域参数(hybrid: 采购单位/提前期/安全库存/批次控制 等): 落 item_attribute_values 分层值表
+#  - 多作用域计划参数(提前期/安全库存/再订货点等)与按供应商/组织的执行参数:
+#      不落 items 物理列; 供应商×物料×采购组织参数落 supplier_item_infos(P1),
+#      多作用域计划参数由 P2「作用域计划参数规则」承载 (spec-scm-sales-master-data-2026-12-19 D4/SS-15)
+#  - 采购单位默认值(purchase_uom_id)已落物理列(物料内在全局单值, 可被供应商物料记录覆盖)
 #
 # [待接线] item_group_id / base_uom 引用 item_groups / uoms（同步建表）
 
@@ -568,6 +571,55 @@ fields:
     description: 物料默认销售计量单位；空 = 使用基本单位
     semantics:
       meaning: 物料默认销售计量单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+        placeholder: "未指定（使用基本单位）"
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 单位编码
+            width: 120
+          - field: name
+            label: 单位名称
+            width: 180
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+      clearable: true
+      placeholder: "未指定（使用基本单位）"
+
+  # [SCM P1 2026-12-19] 采购单位默认值（D4 分层承载①：物料内在全局单值）：
+  #   物料级默认采购单位；供应商物料记录 supplier_item_infos.purchase_uom_id 可覆盖；
+  #   非空须 = base_uom 或存在 item_uom_conversions 换算行（D11 守卫）；
+  #   不加 freeze_on_issue（与 min_order_qty / order_multiple 同口径）。
+  - id: purchase_uom_id
+    name: 采购单位
+    type: integer
+    db_column: purchase_uom_id
+    nullable: true
+    description: 物料级默认采购单位（空 = 使用基本单位）；供应商物料记录（supplier_item_infos.purchase_uom_id）可覆盖
+    semantics:
+      meaning: 物料级默认采购计量单位（可被供应商物料记录覆盖）
       display:
         type: association
         target_type: uom
@@ -1412,7 +1464,7 @@ ui_view_config:
       - title: 计量信息
         columns:
           - fields: [base_uom, sales_uom]
-          - fields: [is_weighted]
+          - fields: [purchase_uom_id, is_weighted]
           - fields: [barcode]
           - fields: [net_weight, gross_weight]
       - title: 存储与批次
@@ -1450,6 +1502,7 @@ ui_view_config:
           - style_code
           - base_uom
           - sales_uom
+          - purchase_uom_id
           - is_weighted
           - min_order_qty
           - order_multiple
