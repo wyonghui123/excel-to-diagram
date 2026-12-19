@@ -1210,6 +1210,37 @@ def apply_package_import():
         return error_response('执行包导入失败', status=500)
 
 
+@rule_center_bp.route('/packages/export', methods=['POST'])
+@login_required
+@require_permission('rule_center:read')
+def export_package():
+    """导出指定租户配置行为 CP manifest zip（zip_base64 + sha256）。"""
+    payload = request.get_json(force=True, silent=True) or {}
+    required = ('package_code', 'publisher', 'version', 'tenant_id')
+    missing = [field for field in required
+               if payload.get(field) in (None, '')]
+    if missing:
+        return error_response(
+            '缺少必填字段: %s' % ','.join(missing), status=400)
+    try:
+        result = package_delivery.get_rule_package_delivery_service(
+        ).export_package(
+            package_code=str(payload['package_code']),
+            publisher=str(payload['publisher']),
+            version=str(payload['version']),
+            scope=payload.get('scope', '*'),
+            tenant_id=payload['tenant_id'],
+            component_kinds=payload.get('component_kinds'),
+            name=payload.get('name'),
+        )
+        return ok(result)
+    except package_delivery.PackageDeliveryError as e:
+        return _package_error_response(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to export package: %s', e)
+        return error_response('导出包失败', status=500)
+
+
 @rule_center_bp.route('/packages/deployments', methods=['GET'])
 @login_required
 @require_permission('rule_center:read')

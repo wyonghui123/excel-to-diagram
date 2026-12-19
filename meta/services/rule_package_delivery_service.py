@@ -9,10 +9,14 @@
   · 组件写入只接已存在 owner 适配器（type_dictionary / doc_conversion），
     未接适配器的组件 fail-closed；不重写领域发布事务；
   · code_extension 代码产物仍走环境发布（release_history / code_release_id），
-    本服务不安装代码；种子只引用不写入（独立 L4 轨）。
+    本服务不安装代码；种子只引用不写入（独立 L4 轨）；
+  · Export：指定租户配置行（type_dictionary / doc_conversion）→ 确定性
+    CP manifest zip 与摘要（可回灌 plan/apply 做跨租户分发）。
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import logging
 from datetime import datetime
@@ -51,6 +55,9 @@ PACKAGE_COMPONENT_VALIDATION_FAILED = 'PACKAGE_COMPONENT_VALIDATION_FAILED'
 PACKAGE_COMPONENT_APPLY_FAILED = 'PACKAGE_COMPONENT_APPLY_FAILED'
 PACKAGE_CODE_EXTENSION_STAGE_PENDING = 'PACKAGE_CODE_EXTENSION_STAGE_PENDING'
 PACKAGE_PLAN_STALE = 'PACKAGE_PLAN_STALE'
+PACKAGE_EXPORT_KIND_UNSUPPORTED = 'PACKAGE_EXPORT_KIND_UNSUPPORTED'
+PACKAGE_EXPORT_EMPTY_COMPONENT = 'PACKAGE_EXPORT_EMPTY_COMPONENT'
+PACKAGE_EXPORT_INVALID_ROW = 'PACKAGE_EXPORT_INVALID_ROW'
 
 
 class PackageDeliveryError(RuntimeError):
@@ -660,6 +667,119 @@ class RulePackageDeliveryService:
             'idempotent': False,
             'seed_refs': plan['seed_refs'],
             'seed_track': plan['seed_track'],
+        }
+
+    # ------------------------------------------------------------------
+    # 包导出（Export 运行时：租户配置行 → CP manifest zip）
+    # ------------------------------------------------------------------
+
+    def _export_row(self, entity_meta: Mapping[str, Any],
+                    row: Mapping[str, Any]) -> Dict[str, Any]:
+        field_types = entity_meta.get('field_types') or {}
+        required = set(entity_meta.get('required_fields') or ())
+        exported: Dict[str, Any] = {}
+        for field in entity_meta.get('export_fields') or ():
+            value = row.get(field)
+            if value is None:
+                if field in required:
+                    raise PackageDeliveryError(
+                        PACKAGE_EXPORT_INVALID_ROW,
+                        '租户行缺少必填字段: %s' % field)
+                continue
+            field_type = field_types.get(field)
+            if isinstance(field_type, list):
+                if isinstance(value, str):
+                    text = value.strip()
+                    if text == '':
+                        value = {} if 'object' in field_type else []
+                    else:
+                        try:
+                            value = json.loads(text)
+                        except ValueError:
+                            pass
+            elif field_type == 'boolean':
+                if isinstance(value, str):
+                    value = value.strip().lower() in ('1', 'true', 'yes')
+                else:
+                    value = bool(value)
+            elif field_type == 'integer':
+                try:
+                    value = int(value)
+                except (TypeError, ValueError):
+                    pass
+            elif field_type == 'number':
+                try:
+                    value = float(value)
+                except (TypeError, ValueError):
+                    pass
+            elif field_type == 'string' and not isinstance(value, str):
+                value = str(value)
+            exported[field] = value
+        return exported
+
+    def export_package(self, *, package_code: str, publisher: str,
+                       version: str, scope: Any, tenant_id: Any,
+                       component_kinds: Optional[Sequence[str]] = None,
+                       name: Optional[str] = None) -> Dict[str, Any]:
+        """导出指定租户的配置行生成 CP manifest zip（确定性 zip + sha256）。"""
+        kinds = list(component_kinds or SUPPORTED_COMPONENTS)
+        for kind in kinds:
+            if kind not in cp.COMPONENT_KINDS:
+                raise PackageDeliveryError(
+                    PACKAGE_EXPORT_KIND_UNSUPPORTED,
+                    '未知组件: %s' % kind)
+            if kind not in SUPPORTED_COMPONENTS:
+                raise PackageDeliveryError(
+                    PACKAGE_EXPORT_KIND_UNSUPPORTED,
+                    '组件暂不支持导出: %s（当前支持: %s）'
+                    % (kind, ','.join(SUPPORTED_COMPONENTS)))
+        ordered = [kind for kind in cp.COMPONENT_APPLY_ORDER if kind in kinds]
+        tenant_key = int(tenant_id)
+        components = []
+        summary: List[Dict[str, Any]] = []
+        for kind in ordered:
+            entity_payloads: Dict[str, List[Dict[str, Any]]] = {}
+            for entity, entity_meta in cp.component_spec(kind)[
+                    'entities'].items():
+                rows = self._load_existing_rows(tenant_key, kind, entity)
+                exported = [self._export_row(entity_meta, row)
+                            for row in rows]
+                if not exported:
+                    raise PackageDeliveryError(
+                        PACKAGE_EXPORT_EMPTY_COMPONENT,
+                        '组件 %s 在 tenant=%s 下没有可导出行'
+                        % (kind, tenant_key))
+                entity_payloads[entity] = exported
+                summary.append({
+                    'kind': kind, 'entity': entity, 'rows': len(exported)})
+            components.append(cp.seal_component(
+                kind, name or kind, entity_payloads))
+        try:
+            manifest = cp.build_package_manifest(
+                package_code=package_code,
+                publisher=publisher,
+                version=version,
+                scope=scope,
+                components=components,
+            )
+            zip_bytes = cp.build_package_zip(manifest)
+        except cp.CustomizingPackageError as exc:
+            raise PackageDeliveryError(
+                getattr(exc, 'code', None) or PACKAGE_MANIFEST_INVALID,
+                exc.message) from exc
+        return {
+            'package_code': manifest['package_code'],
+            'publisher': manifest['publisher'],
+            'version': manifest['version'],
+            'scope': manifest['scope'],
+            'tenant_id': tenant_key,
+            'package_sha256': cp.package_sha256(manifest),
+            'manifest_sha256': cp.manifest_sha256(manifest),
+            'zip_sha256': hashlib.sha256(zip_bytes).hexdigest(),
+            'zip_base64': base64.b64encode(zip_bytes).decode('ascii'),
+            'components': summary,
+            'seed_track': None,
+            'touches_master_data_rows': False,
         }
 
     # ------------------------------------------------------------------

@@ -39,6 +39,7 @@ class _FakeService:
     def __init__(self):
         self.plan_calls = []
         self.apply_calls = []
+        self.export_calls = []
         self.list_calls = []
         self.error = None
         self.records = {
@@ -78,6 +79,18 @@ class _FakeService:
             'ledger': self.records[1],
             'applied': True,
             'write_count': 1,
+        }
+
+    def export_package(self, **kwargs):
+        self.export_calls.append(kwargs)
+        if self.error is not None:
+            raise self.error
+        return {
+            'package_code': kwargs['package_code'],
+            'version': kwargs['version'],
+            'zip_base64': 'eA==',
+            'manifest_sha256': 'a' * 64,
+            'components': [],
         }
 
     def list_deployments(self, **kwargs):
@@ -178,6 +191,50 @@ def test_apply_endpoint_uses_current_user_and_maps_conflicts(
         '/api/v2/rules/packages/apply', headers=AUTH,
         json={'manifest': {'package_code': 'acme.cd4'}, 'tenant_id': 101})
     assert conflict.status_code == 409
+
+
+def test_export_endpoint_maps_required_fields_and_errors(
+        delivery_client, fake_service):
+    missing = delivery_client.post(
+        '/api/v2/rules/packages/export', headers=AUTH,
+        json={'package_code': 'acme.cd4.export', 'publisher': 'acme'})
+    assert missing.status_code == 400
+
+    resp = delivery_client.post(
+        '/api/v2/rules/packages/export', headers=AUTH,
+        json={
+            'package_code': 'acme.cd4.export',
+            'publisher': 'acme',
+            'version': '1.0.0',
+            'tenant_id': 101,
+            'scope': ['101'],
+            'component_kinds': ['type_dictionary'],
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['zip_base64'] == 'eA=='
+    assert fake_service.export_calls[0] == {
+        'package_code': 'acme.cd4.export',
+        'publisher': 'acme',
+        'version': '1.0.0',
+        'scope': ['101'],
+        'tenant_id': 101,
+        'component_kinds': ['type_dictionary'],
+        'name': None,
+    }
+
+    fake_service.error = PackageDeliveryError(
+        'PACKAGE_EXPORT_KIND_UNSUPPORTED', '组件暂不支持导出')
+    failed = delivery_client.post(
+        '/api/v2/rules/packages/export', headers=AUTH,
+        json={
+            'package_code': 'acme.cd4.export',
+            'publisher': 'acme',
+            'version': '1.0.0',
+            'tenant_id': 101,
+            'component_kinds': ['numbering'],
+        })
+    assert failed.status_code == 400
 
 
 def test_deployments_list_and_detail(delivery_client, fake_service):
