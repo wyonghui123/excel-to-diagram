@@ -1,12 +1,13 @@
 # 供应链 · 销售相关主数据规格与实现方案（P0 真源回补 · P1 供应商物料信息记录与采购单位默认列）
 
-> 版本：v1.3 · 2026-12-19
-> 状态：已实现（P0 = `9fe098e2`，P1 = `agent/scm-master-p1` 顶端提交；验收记录见 §7；P2 方向仅登记）
+> 版本：v1.4 · 2026-12-20
+> 状态：已实现并合并 main 适配（P0 = `9fe098e2`，P1 = `dc1a2fb7`，合并 main = `fa102816`，合并适配提交见 §7；验收记录见 §7；P2 方向仅登记）
 > 依据研究：[research-scm-sales-master-data-2026-12-19.md](research-scm-sales-master-data-2026-12-19.md)（SS-01~SS-08 / MD-01~MD-06 / P0-P1 建议）
 > 变更：v1.1 追加 §8 审视并据其修正 D2/D3/D5，新增 D10~D13；移除 `supplier_item_info.supplier_part_no`（归 `item_xrefs`），补采购单位守卫、只读溯源列、解析冲突 fail-closed、客户销售组织消费契约表。
 > 变更：v1.2 系统审视全部参数的「作用域」问题（SS-15）：`safety_stock_qty` / `lead_time_days` 属多作用域参数，不再落 `items` 物理列；T04 仅保留 `purchase_uom_id`；新增 §3.1 参数承载分层矩阵；P2 新增「作用域计划参数规则」方向；澄清 `items.min_order_qty/order_multiple`（销售口径）与 `supplier_item_infos` 同名字段（采购口径）分域并存。
 > 变更：v1.3 实现收口：§3.4 勾选验收清单（T04 用例文件定名 `test_item_purchase_uom.py`）、§7 填写验收记录；实现中补充：`tenancy.py` 将 `purchase_pricing_determinations` 归平台层以保持 D1 无 `tenant_id`、`uid_type_codes.yaml` 登记 `supplier_item_infos: SII`、`drift_allowlist.json` 追加存量豁免。
-> 数据快照：主库 `meta/architecture.db` 只读盘点，2026-12-19；最新迁移 `v623__hcm_labor_master_data_p1.py`，下一个可用编号 **v624**。
+> 变更：v1.4 合并 main（`2c229225` / `4f6c2d3e`）适配：main 已占用 `v624__package_deployments.py`，本 spec 迁移与测试重编号为 **v625**（`v625__scm_sales_master_data_p1.py` / `test_v625_scm_sales_master_data_p1.py`），并重生成 SQL/租户表/uid 类型码/索引与账本。
+> 数据快照：主库 `meta/architecture.db` 只读盘点，2026-12-19；实现时最新迁移 `v623__hcm_labor_master_data_p1.py`（编号 v624），合并 main 后 main 已占用 `v624__package_deployments.py`，故本改动实际落 **v625**。
 > 约束：YAML 是 DDL 唯一真源（先改 YAML → 重新生成 SQL/租户表清单）；禁直接 pytest（L1，统一 `test.py` / `scripts/test_entry.py`）；原生 SQL 必带 `tenant_id`；不修改既有迁移 v179/v325/v622/v623；不触碰主工作区其他 agent 的脏文件、不做主工作树 commit（无 PM 授权）。
 
 ---
@@ -15,12 +16,12 @@
 
 ```text
 目标：补齐「供应链 · 销售相关主数据」的元数据真源缺口（P0，零表结构变更）+
-      两个高价值主数据能力（P1，新增 1 张租户表 + items 1 个物理列 + v624 迁移）。
+      两个高价值主数据能力（P1，新增 1 张租户表 + items 1 个物理列 + v625 迁移）。
 范围：P0 = rate_tables / rate_records YAML 真源回补 + purchase_pricing_determination YAML 回补
           + 漂移护栏增强（DB 多余列）
       P1 = supplier_item_info（供应商-物料采购信息记录）新对象
           + items 采购单位默认列（仅 purchase_uom_id；多作用域计划参数不进 items，见 D4）
-          + v624 迁移（建表/加列/回填/菜单/权限/授权）+ 生成物 + 账本 + 测试
+          + v625 迁移（建表/加列/回填/菜单/权限/授权）+ 生成物 + 账本 + 测试
       P2 = 仅登记（作用域计划参数规则、销售范围维度、税分类→税码、促销/返利接线、寻源联动、空表种子等）
 
 关键决策（实现必须遵守）：
@@ -32,7 +33,7 @@ D2 协议对方标识层级与双列口径（SS-01）：
    - 账户/交易层：客户专属价继续由 rate_records.keys.customer_account_id 表达（既有 key_schema，不变）；
      不强制销售价目表填写 party_id；supplier_account_id 仅默认档案属性，不作 supplier_item_info 解析键；
    - 采购定价服务只按 scope_bo='purchase_order' + supplier_party_id 取数；
-   - v624 幂等回填：scope_bo='purchase_order' 且 supplier_party_id 空时以 party_id 回填。
+   - v625 幂等回填：scope_bo='purchase_order' 且 supplier_party_id 空时以 party_id 回填。
 D3 采购价格事实只存 rate_tables / rate_records；supplier_item_info 不复制价格/阶梯/币种，
    仅以 rate_table_id 指针引用采购价目表（写入守卫校验同供应商 + scope/status；P2 消费优先级：
    info record 显式指针 > purchase_pricing_determinations 规则匹配，P1 不改采购取价链）；
@@ -50,7 +51,7 @@ D4 参数按「作用域」分层承载（单一事实；不把多作用域参�
    items.yaml 头部旧注释同步修正；attribute_definition 边界（参与计算/需索引/被引用参数一律提为物理字段）+ 该表 tenancy exempt 维持不变。
 D5 supplier_item_info 遵循采购域供应商身份口径：supplier_party_id 必填 + supplier_account_id 可空；
    purchase_org_id 可空（空=全组织通用）；tenancy: tenant，显式 org_scope: {mode: global}。
-D6 v624 只种菜单/权限/授权，不塞演示主数据行；新菜单由迁移写入并登记 MIGRATION_OWNED_MENUS，
+D6 v625 只种菜单/权限/授权，不塞演示主数据行；新菜单由迁移写入并登记 MIGRATION_OWNED_MENUS，
    YAML ui_view_config 仅 skip_auto_menu: true（不写 ui_view_config.menu，避免 YAML 菜单声明要求脚本侧存在）。
 D7 漂移护栏增强：sync_schema.compare_schema 增加 extra_columns（DB 有、YAML 无的多余列），
    drift 测试同步 fail；历史存量多余列只允许进 meta/schemas/drift_allowlist.json 并写明原因，
@@ -75,7 +76,7 @@ T02 P0  purchase_pricing_determination.yaml 新增 + 生成物
 T03 P0  口径校验、客户销售组织消费契约、漂移护栏（extra_columns + allowlist）与 P0 回归
 T04 P1  items.yaml 采购单位默认列（仅 purchase_uom_id）+ UI + 换算守卫
 T05 P1  supplier_item_info.yaml + 只读解析服务
-T06 P1  v624 迁移（建表/加列/回填/菜单/权限/授权/幂等/verify/rollback）+ 账本/生成物
+T06 P1  v625 迁移（建表/加列/回填/菜单/权限/授权/幂等/verify/rollback）+ 账本/生成物
 T07 P1  测试矩阵、验收记录、文档索引与提交收口
 P2  登记（不做）
 ```
@@ -90,9 +91,9 @@ P2  登记（不做）
 |---|---|---|---|
 | P0 元数据真源回补 | `rate_tables` 3 列、`rate_records` 4 列、`purchase_pricing_determinations` 1 表回补进 YAML 基线 | 否（仅生成物基线补全） | 否 |
 | P0 护栏 | DB 多余列漂移检测 + 存量 allowlist + 客户销售组织消费契约表 | 否 | 否 |
-| P1 物料参数 | `items` 仅新增 `purchase_uom_id`（采购单位默认值）+ 采购单位换算守卫扩展；`safety_stock_qty` / `lead_time_days` 按 D4 不落 items | 是（ALTER ADD COLUMN ×1） | v624 |
-| P1 新对象 | `supplier_item_info`（表 `supplier_item_infos`）+ `SupplierItemInfoService.resolve` + 写入守卫 | 是（CREATE TABLE） | v624 |
-| P1 可访问性 | 菜单 `supplier-item-info-list`、权限 4 个、admin/采购经理授权、`MIGRATION_OWNED_MENUS` | 否（数据） | v624 |
+| P1 物料参数 | `items` 仅新增 `purchase_uom_id`（采购单位默认值）+ 采购单位换算守卫扩展；`safety_stock_qty` / `lead_time_days` 按 D4 不落 items | 是（ALTER ADD COLUMN ×1） | v625 |
+| P1 新对象 | `supplier_item_info`（表 `supplier_item_infos`）+ `SupplierItemInfoService.resolve` + 写入守卫 | 是（CREATE TABLE） | v625 |
+| P1 可访问性 | 菜单 `supplier-item-info-list`、权限 4 个、admin/采购经理授权、`MIGRATION_OWNED_MENUS` | 否（数据） | v625 |
 | P2 方向 | 作用域计划参数规则（安全库存/再订货点/计划提前期）、销售范围、税分类→税码、促销返利接线、寻源联动、空表种子等 | — | — |
 
 ### 1.2 边界（不在本轮做）
@@ -100,7 +101,7 @@ P2  登记（不做）
 - **不改价格引擎模型**：`rate_tables` / `rate_records` 仍是价格与阶梯条件唯一事实源；不新建供应商价目表或价格阶梯表。
 - **不改寻源模型**：`sourcing_rule` / `sourcing_rule_line` 继续承担来源优先级、分配比例、供应商可选集；`supplier_item_info` 不重复定义优先级。
 - **不补齐空表业务种子**：促销、返利、寻源规则、供应商资格、承运商、渠道门店等空表种子不在 P1 范围（P2，见 §5）。
-- **不改既有迁移**：v179/v325 已建立的列/表/索引保持原样；v624 只做新增与幂等回填。
+- **不改既有迁移**：v179/v325 已建立的列/表/索引保持原样；v625 只做新增与幂等回填。
 - **不新建计划参数规则对象**：`safety_stock_qty`、再订货点、按组织/地点的计划提前期属多作用域计划参数（D4/SS-15），P1 不建表、不落 `items` 列，P2 单独立项（§5 第 4 条）。
 - **不改共享主库手工数据**：实现与测试使用 worktree 私有 DB/端口；迁移由测试夹具或服务启动链执行，不手工对 `meta/architecture.db` 做写操作。
 
@@ -297,7 +298,7 @@ P2  登记（不做）
 - `ui_view_config.detail.tabs[0].fields`（basic）追加 `purchase_uom_id`；
 - 新字段**不加 `freeze_on_issue`**（与 `min_order_qty` / `order_multiple` 同口径，可维护/调整）。
 
-**v624 加列 DDL**（在 T06 迁移中）：`ALTER TABLE items ADD COLUMN purchase_uom_id INTEGER`（列存在则跳过）；**不加** `lead_time_days` / `safety_stock_qty`。
+**v625 加列 DDL**（在 T06 迁移中）：`ALTER TABLE items ADD COLUMN purchase_uom_id INTEGER`（列存在则跳过）；**不加** `lead_time_days` / `safety_stock_qty`。
 
 **DoD**：生成物含 `purchase_uom_id` 1 列且不含 `lead_time_days` / `safety_stock_qty`；采购单位不可换算被守卫拒绝、删除被引用换算行被拒；已有 items 测试零回归。
 
@@ -373,7 +374,7 @@ validations:
   - `rate_table_id` 非空 → 校验目标价目表 `scope_bo='purchase_order'`、`status='approved'`、`supplier_party_id == 记录.supplier_party_id`，不满足抛 `SUPPLIER_ITEM_INFO_RATE_TABLE_INVALID`；
   - 守卫只做引用一致性与可换算性，不改写字段、不自动生成价目表。
 
-**索引（YAML `indexes`，与 v624 DDL 同名同列）**：
+**索引（YAML `indexes`，与 v625 DDL 同名同列）**：
 - `uq_supplier_item_infos_code`：`unique: true`，`fields: [code]` → 生成 `UNIQUE (tenant_id, code)` + `CREATE UNIQUE INDEX ... (tenant_id, code)`（与 HCM v623 同口径）；
 - `idx_supplier_item_infos_supplier_item`：`fields: [supplier_party_id, item_id]`；
 - `idx_supplier_item_infos_item`：`fields: [item_id]`；
@@ -383,7 +384,7 @@ validations:
 - `list`：`detail_mode: drawer`；列：`code`、`supplier_party_id`（association/party，value_help 过滤）、`item_id`（association/item）、`purchase_org_id`（association/org）、`purchase_uom_id`、`lead_time_days`、`rate_table_id`、`valid_from`、`valid_to`、`status`（select 过滤）；`searchFields: [code]`；`actions: create`（权限 `supplier_item_info:create`）+ `export`；`defaultSort: {field: code, order: asc}`；
 - `form`：sections `基本信息`（`[code, status]`、`[supplier_party_id, supplier_account_id]`、`[item_id]`、`[purchase_org_id]`）、`采购参数`（`[purchase_uom_id, lead_time_days]`、`[min_order_qty, order_multiple]`、`[rate_table_id]`）、`有效期`（`[valid_from, valid_to]`、`[description]`）；
 - `detail`：tabs `basic`（基本信息 + 采购参数字段）、`validity`（有效期/状态/说明）。
-- `category_config: {create_permission: supplier_item_info:create}`（与 HCM 新对象一致；权限本体由 v624 `PERMISSION_SEEDS` 写入）。
+- `category_config: {create_permission: supplier_item_info:create}`（与 HCM 新对象一致；权限本体由 v625 `PERMISSION_SEEDS` 写入）。
 
 #### 3.2.3 只读解析契约 `SupplierItemInfoService.resolve`
 
@@ -408,9 +409,9 @@ class SupplierItemInfoService:
 
 **DoD**：YAML lint/生成通过；generic BO API 可创建/查询/更新/删除记录（写入守卫拦截非法采购单位/价目表指针）；`resolve` 在组织优先、有效期、停用、**重复冲突 fail-closed**、租户隔离上的单测通过。
 
-### 3.3 T06：v624 迁移、菜单权限授权、账本与生成物
+### 3.3 T06：v625 迁移、菜单权限授权、账本与生成物
 
-**新增文件**：`meta/migrations/v624__scm_sales_master_data_p1.py`
+**新增文件**：`meta/migrations/v625__scm_sales_master_data_p1.py`
 
 结构沿用 `v623__hcm_labor_master_data_p1.py`：
 - 常量：`NEW_TABLES`（`supplier_item_infos` 建表 + 4 个索引）、`EXTEND_COLUMNS`（`items` 1 列 `purchase_uom_id`）、`MENUS`、`PERMISSION_SEEDS`、`ALL_CODES`、`ROLE_GRANTS`、`MENU_GRANT_ROLES`、`GROUP_CODE = 'procurement'`；
@@ -513,9 +514,9 @@ UPDATE rate_tables
 
 | 测试文件 | 关键用例 | 覆盖任务 |
 |---|---|---|
-| `meta/tests/migrations/test_v624_scm_sales_master_data_p1.py` | ① migrate 建表/加列/索引/菜单/权限；② 再 migrate 幂等；③ verify 通过；④ rollback 清理表/列/菜单/权限；⑤ admin 授权存在；⑥ rate_tables 回填在空值场景幂等 | T06 |
+| `meta/tests/migrations/test_v625_scm_sales_master_data_p1.py` | ① migrate 建表/加列/索引/菜单/权限；② 再 migrate 幂等；③ verify 通过；④ rollback 清理表/列/菜单/权限；⑤ admin 授权存在；⑥ rate_tables 回填在空值场景幂等 | T06 |
 | `meta/tests/service/purchase/test_supplier_item_info.py` | ① 必填缺失拒绝（code/supplier_party_id/item_id）；② 日期倒挂拒绝；③ `lead_time_days<0`、`min_order_qty<=0`、`order_multiple<=0` 拒绝；④ `status` 枚举校验；⑤ 新建/查询/更新/删除（generic BO，含 tenant_id）；⑥ `resolve` 组织精确优先 > 全局、有效期边界（含当日）、停用不命中、无记录返回 None、租户隔离；⑦ 同优先级重复命中抛 `SUPPLIER_ITEM_INFO_CONFLICT`；⑧ 写入守卫：不可换算采购单位拒绝、跨供应商/非 approved/非 purchase_order 的 rate_table 指针拒绝；⑨ 表列不含 `supplier_part_no`（供件号走 `item_xrefs` 测试） | T05/T06 |
-| `meta/tests/service/item/test_item_purchase_uom.py`（新增，实现时命名；守卫用例覆盖 ①②③） | ① `purchase_uom_id` 可创建/回填；② `purchase_uom_id` 非空须 = base_uom 或可换算（不可换算拒绝，与 `sales_uom` I-10 对称）；③ 删除被 `purchase_uom_id`（items / supplier_item_infos）引用的换算行被拒；④ `items` YAML/DDL 不含 `lead_time_days` / `safety_stock_qty`（D4 分层守卫，见 v624 用例）；⑤ 既有 items 字段与冻结行为不受影响（`test_item_sales_uom.py` 零回归） | T04 |
+| `meta/tests/service/item/test_item_purchase_uom.py`（新增，实现时命名；守卫用例覆盖 ①②③） | ① `purchase_uom_id` 可创建/回填；② `purchase_uom_id` 非空须 = base_uom 或可换算（不可换算拒绝，与 `sales_uom` I-10 对称）；③ 删除被 `purchase_uom_id`（items / supplier_item_infos）引用的换算行被拒；④ `items` YAML/DDL 不含 `lead_time_days` / `safety_stock_qty`（D4 分层守卫，见 v625 用例）；⑤ 既有 items 字段与冻结行为不受影响（`test_item_sales_uom.py` 零回归） | T04 |
 | `meta/tests/service/purchase/test_purchase_pricing_service.py`（扩展现有） | ① `rate_table` 采购 scope 缺 `supplier_party_id` 被 `required_if` 拒；② 销售 scope 仅 `party_id` 通过、`scope_bo` 缺省且两列空通过；③ `rate_record` `qty_to<qty_from` 被拒/相等通过；④ 溯源列 `source_negotiation_id` / `source_response_line_id` 通用 BO 直写被拒或忽略（readonly_always）；⑤ 既有采购取价用例全绿 | T01/T03 |
 | `meta/tests/service/customer/test_customer_sales_org.py` / `meta/tests/service/sales/test_sales_order_defaults.py`（扩展现有） | 固化 §2.3 消费契约：`payment_term_id`/`incoterm_code` 组织→账户→控制参数，`rate_table_id` 组织→账户，`tax_classification_id`/`currency_id` 预留不消费 | T03 |
 | `meta/tests/integration/test_schema_migration_drift.py` + compare_schema 单测 | ① 迁移链与 YAML 无漂移；② 新增多余列检测（构造 expected/actual 纯函数单测，不污染真实数据）；③ 存量多余列仅 allowlist 命中 | T03 |
@@ -525,8 +526,8 @@ UPDATE rate_tables
 **验收清单（实现完成后逐项打勾并写入 §7）**：
 - [x] P0：`rate_tables` 3 列、`rate_records` 4 列、`purchase_pricing_determinations` 表已在 YAML 真源中存在；`generated_schema.sql` / `generated_schema_pg.sql` 重生成且与 YAML 一致；
 - [x] P0：多余列护栏生效；`drift_allowlist.json` 仅含存量历史多余列且每条有原因；
-- [x] P1：`items.purchase_uom_id` 1 个新列 YAML + DDL 一致（且不含 `lead_time_days` / `safety_stock_qty`）；`supplier_item_info.yaml` 与 v624 DDL/索引一致；
-- [x] P1：v624 `migrate` ×2 幂等、`verify` 通过、`rollback` 干净；
+- [x] P1：`items.purchase_uom_id` 1 个新列 YAML + DDL 一致（且不含 `lead_time_days` / `safety_stock_qty`）；`supplier_item_info.yaml` 与 v625 DDL/索引一致；
+- [x] P1：v625 `migrate` ×2 幂等、`verify` 通过、`rollback` 干净；
 - [x] P1：菜单 `supplier-item-info-list` 在 `MIGRATION_OWNED_MENUS` 中；4 个权限与 admin 授权验证通过；
 - [x] 生成物：`tenant_tables_generated.py` 含 `supplier_item_infos`；租户账本指纹更新并追加 2 条 rebaseline；
 - [x] 测试：上表全部测试文件通过（记录命令与通过数；`--all` 假失败已用 `--failed` 确认）；
@@ -544,7 +545,7 @@ UPDATE rate_tables
 | 3 | T03 P0 | 改 `meta/tools/sync_schema.py`（extra_columns）、`meta/tests/integration/test_schema_migration_drift.py`、`meta/schemas/drift_allowlist.json`；扩展采购定价校验与客户销售组织消费契约测试 |
 | 4 | T04 P1 | 改 `meta/schemas/items.yaml`、`meta/services/uom_conversion_guard_service.py`、`meta/services/uom_conversion_guard_interceptor.py`；生成 SQL 快照 |
 | 5 | T05 P1 | 新增 `meta/schemas/supplier_item_info.yaml`、`meta/services/supplier_item_info_service.py`、`meta/services/supplier_item_info_guard_service.py`、`meta/services/supplier_item_info_guard_interceptor.py`；改 `meta/api/wiring.py`（守卫注册）；生成 SQL 快照 |
-| 6 | T06 P1 | 新增 `meta/migrations/v624__scm_sales_master_data_p1.py`；改 `meta/scripts/init_menu_permissions.py`；生成 `meta/core/tenant_tables_generated.py`；改 `meta/tests/service/tenant/tenant_raw_sql_baseline.json` |
+| 6 | T06 P1 | 新增 `meta/migrations/v625__scm_sales_master_data_p1.py`；改 `meta/scripts/init_menu_permissions.py`；生成 `meta/core/tenant_tables_generated.py`；改 `meta/tests/service/tenant/tenant_raw_sql_baseline.json` |
 | 7 | T07 P1 | 新增/扩展 §3.4 测试文件；更新本 spec §7、研究文档链接、`docs/specs/INDEX.md` |
 
 > 说明：T01/T02/T04/T05 的 YAML 改动可先批量完成后再一次性生成 SQL 快照；但 P0 与 P1 分两次提交，便于回滚与评审。
@@ -579,7 +580,7 @@ UPDATE rate_tables
 | `compare_schema` 新增 extra_columns 误报大量存量残留列 | 先跑 `--strict` 全量收集并逐条写 `drift_allowlist.json` 原因；只允许存量，本次改动引入的多余列必须修 YAML |
 | 新租户表导致 `tenant_raw_sql_baseline` 指纹测试失败 | 按 §3.3 第 6 步用生成工具更新 `tenant_tables_generated.py`、重算指纹并追加 2 条 rebaseline；不手工改表名清单 |
 | `resolve` 裸 SQL 触发租户护栏新增债务 | 统一使用 `tenant_condition` / `tenant_scoped_query`；跑 tenant 护栏测试确认不抬高基线 |
-| YAML `ui_view_config.menu` 触发脚本菜单声明校验失败 | 新对象 `skip_auto_menu: true`，菜单只由 v624 `MENUS` + `MIGRATION_OWNED_MENUS` 管理（D6） |
+| YAML `ui_view_config.menu` 触发脚本菜单声明校验失败 | 新对象 `skip_auto_menu: true`，菜单只由 v625 `MENUS` + `MIGRATION_OWNED_MENUS` 管理（D6） |
 | 主工作区存在其他 agent 脏文件/暂存 | 在独立 worktree 实施；不对主工作区 commit/stash/reset；合并后按 L9 两端核对 |
 | `items` 日期/数值类型差异（YAML `date` 生成 DATETIME） | 迁移 DDL 用 `DATETIME` 与生成基线一致；`numeric_range` 键为 `gte`/`gt`，避免写成 `ge` |
 | 既有销售/采购订单行为受影响 | P1 只增主数据与解析服务，不接入单据；回归 `test_purchase_pricing_service.py`、销售取价、采购订单关键用例 |
@@ -601,7 +602,9 @@ UPDATE rate_tables
 | 提交 | 说明 |
 |---|---|
 | P0 `9fe098e2` | `feat(scm): backfill purchase pricing metadata truth source and drift guard (P0)` —— T01/T02/T03 + `tenancy.py` 平台层归类 |
-| P1（本分支顶端） | `feat(scm): add supplier item info and item purchase uom (P1)` —— T04/T05/T06/T07 + 生成物/账本/文档 |
+| P1 `dc1a2fb7` | `feat(scm): add supplier item info and item purchase uom (P1)` —— T04/T05/T06/T07 + 生成物/账本/文档 |
+| 合并 `fa102816` | `Merge branch 'main' into agent/scm-master-p1`（吸收 `2c229225` CD-4 / `4f6c2d3e` PG 白名单） |
+| 合并适配（本分支顶端） | 迁移 `v624 → v625` 重编号（main 占用 `v624__package_deployments.py`）+ 生成物重生成（SQL/PG 快照、租户表、uid 类型码、specs 索引）+ 账本指纹重算 + 合并后回归 |
 
 ### 7.2 迁移与生成物
 
@@ -611,7 +614,7 @@ UPDATE rate_tables
   - `python -m meta.tools.sync_schema --generate` 与 `--generate --source postgresql` → 两份快照均含 7 个回补列、`purchase_pricing_determinations`（无 tenant_id）、`items.purchase_uom_id`、`supplier_item_infos` + 4 索引；
   - `python tools/gen_uid_type_codes.py` → `uid_type_codes.yaml` 登记 `supplier_item_infos: "SII"`（同时补齐 main 既有 HCM 两张表的类型码）；
   - `python scripts/gen_specs_index.py` → `docs/specs/INDEX.md` 纳入本 spec 与研究文档。
-- 迁移 `v624__scm_sales_master_data_p1.py`：建表 `supplier_item_infos`（含 `tenant_id`/`uid`/`UNIQUE(tenant_id, code)` + 4 条命名索引）、`items ADD COLUMN purchase_uom_id`（不含 `lead_time_days`/`safety_stock_qty`，`verify` 反向断言）、幂等回填 `rate_tables(scope_bo='purchase_order' AND supplier_party_id IS NULL).supplier_party_id = party_id`、菜单 `supplier-item-info-list`（`procurement` 组，`/supplier-item-infos`，sort 74）、4 权限码、admin（及存在时的 purchase_manager）默认授权；`init_menu_permissions.py` 已登记 `MIGRATION_OWNED_MENUS`。`migrate` ×2 幂等、`verify` 通过、`rollback` 干净（见 7.4 用例）。
+- 迁移 `v625__scm_sales_master_data_p1.py`：建表 `supplier_item_infos`（含 `tenant_id`/`uid`/`UNIQUE(tenant_id, code)` + 4 条命名索引）、`items ADD COLUMN purchase_uom_id`（不含 `lead_time_days`/`safety_stock_qty`，`verify` 反向断言）、幂等回填 `rate_tables(scope_bo='purchase_order' AND supplier_party_id IS NULL).supplier_party_id = party_id`、菜单 `supplier-item-info-list`（`procurement` 组，`/supplier-item-infos`，sort 74）、4 权限码、admin（及存在时的 purchase_manager）默认授权；`init_menu_permissions.py` 已登记 `MIGRATION_OWNED_MENUS`。`migrate` ×2 幂等、`verify` 通过、`rollback` 干净（见 7.4 用例）。
 - 漂移护栏：`sync_schema.compare_schema` 新增 `extra_columns`；`drift_allowlist.json` 追加 387 条存量多余列（其中 337 条 `uid` 合成列）、8 条存量 type/CHECK 漂移、`parties.uid` 与 `supplier_item_infos.uid`（生成器合成列）豁免并逐条写明原因；`test_schema_migration_drift.py` 恢复通过并移出 `quarantine.json`。
 - 租户账本：`tenant_raw_sql_baseline.json` 指纹更新为 `4e70a22957817e870b48c5331c0f899e786867507225393a398ade056126f202`（新增 `supplier_item_infos` 租户表 + `purchase_pricing_determinations` 归平台层），business / meta_other 各追加 1 条（日期 2026-12-19）rebaseline 记录；新增两个服务均走 `tenant_condition`/`tenant_scoped_query`，per-file 扫描零新增绕过。
 
@@ -620,12 +623,14 @@ UPDATE rate_tables
 | 批次 / 文件 | 结果 |
 |---|---|
 | P0 批次：`test_sync_schema_drift_allowlist.py`、`test_schema_single_source.py`、`test_schema_migration_drift.py`、`test_customer_sales_org.py`、`test_purchase_pricing_service.py` | 85 passed |
-| P1 新增/相关：`test_item_purchase_uom.py`、`test_supplier_item_info.py`、`test_v624_scm_sales_master_data_p1.py`、`test_item_sales_uom.py`、`test_uom_conversion_guard.py` | 119 passed |
+| P1 新增/相关：`test_item_purchase_uom.py`、`test_supplier_item_info.py`、`test_v625_scm_sales_master_data_p1.py`、`test_item_sales_uom.py`、`test_uom_conversion_guard.py` | 119 passed |
 | `test_supplier_item_info.py`（补齐 YAML 契约 + 通用 BO CRUD 后） | 26 passed |
 | `test_schema_migration_drift.py::test_migrations_do_not_drift_from_yaml`（allowlist 最终态） | passed |
 | `test_tenant_core_all.py`（表分类/集合互斥/租户表登记） | passed |
 | `test_tenant_paths_all.py::test_tenant_scope_fingerprint_matches_ledger` / `::test_baseline_ledger_never_increases` | passed |
 | `test_permission_single_source.py` | passed |
+| 合并 main 后回归（2026-12-20）：`test_v625_scm_sales_master_data_p1.py`、`test_supplier_item_info.py`、`test_item_purchase_uom.py`、`test_schema_migration_drift.py`、`test_customer_sales_org.py`、`test_purchase_pricing_service.py`、`test_schema_single_source.py` | 122 用例：初跑 1 failed（main `v624__package_deployments.py` 的 `created_at/updated_at` 建成 `TEXT` 与 YAML `DATETIME` 漂移）→ 修为 `DATETIME` 后 `test_schema_migration_drift.py` + `test_v625_*.py` + `test_rule_package_delivery_service.py` 复跑 15 passed |
+| 合并 main 后生成物 | `gen_tenant_tables.py` / `sync_schema --generate`（SQL + PG）/ `gen_uid_type_codes.py` / `gen_specs_index.py` 重跑一致；`generated_schema_pg.sql` 保留 main `4f6c2d3e` 对 `cs_case_view` 的 `datetime()` 手工修正（不回退他人 PG 适配）；租户指纹维持 `4e70a229…` |
 
 **与本次改动无关的 main 既有失败（未在本改动引入，未修改他人代码/夹具，仅登记）**：
 - `test_supplier_award_all.py`（14 failed/6 passed）、`test_supplier_sourcing_all.py`（3 failed）：main 分支 `type_definitions` 已租户化（CD-2）但两测试夹具仍为旧表结构（缺 `tenant_id` / 旧 `ON CONFLICT`），与本次改动无关。
@@ -635,7 +640,7 @@ UPDATE rate_tables
 
 ### 7.4 结论
 
-P0（真源回补 + 多余列护栏 + 消费契约）与 P1（`supplier_item_info` + `items.purchase_uom_id` + v624 + 解析/守卫/拦截器）均按 D1–D13 落地；P2 方向（作用域计划参数规则、销售范围维度、税分类→税码、促销/返利接线、寻源联动、空表种子、`purchase_pricing_determinations` 租户化、`purchase_manager` 角色种子）按 §5 仅登记不实现。合并后按 L9 在 main 与 worktree 两端核对 `git log -S supplier_item_info` / `git log -S purchase_pricing_determination`，worktree 7 天内清理。
+P0（真源回补 + 多余列护栏 + 消费契约）与 P1（`supplier_item_info` + `items.purchase_uom_id` + v625 + 解析/守卫/拦截器）均按 D1–D13 落地；P2 方向（作用域计划参数规则、销售范围维度、税分类→税码、促销/返利接线、寻源联动、空表种子、`purchase_pricing_determinations` 租户化、`purchase_manager` 角色种子）按 §5 仅登记不实现。合并后按 L9 在 main 与 worktree 两端核对 `git log -S supplier_item_info` / `git log -S purchase_pricing_determination`，worktree 7 天内清理。
 
 ---
 
@@ -687,9 +692,9 @@ P0（真源回补 + 多余列护栏 + 消费契约）与 P1（`supplier_item_inf
 | MD-3 派生/快照只读 | 无新增派生计算列/JSON；溯源列 `source_negotiation_id`/`source_response_line_id` 声明 `readonly_always` + `ui.editable:false`；`items` 新参数为可维护主数据，不冻结（与 min_order_qty 同口径），交易快照由单据行承担 | 已覆盖（补声明后） | 测试需验证通用 BO/直线 API 不能改写溯源列；`supplier_item_infos.status` 仅 active/inactive 生命周期，不做状态机 |
 | MD-4 JSON 契约 | 不新增 JSON 字段；`rate_records.keys` 既有 `json_contract`/key_schema 不变；`supplier_item_infos` 全为标量列；`purchase_pricing_determination` 全标量 | 已覆盖 | 无需新增；若未来把“供应商物料扩展属性”塞本对象 JSON，必须先补 `json_contract`，本轮禁止 |
 | MD-5 fail-closed | `supplier_item_info.resolve` 同优先级多条 active → `SUPPLIER_ITEM_INFO_CONFLICT`；采购单位不可换算被守卫拒绝；`rate_table_id` 指针不满足同供应商/approved/purchase_order 抛 `SUPPLIER_ITEM_INFO_RATE_TABLE_INVALID`；缺省 `scope_bo` 时序有测试覆盖 | 部分覆盖（修正后） | `required_if` 只在 `other_field` 出现在 record 时触发——落地必须保证默认值先应用或测试覆盖“缺省 scope_bo”，否则存在静默绕过；`supplier_account_id` 归属一致性按实现核对 |
-| MD-6 YAML 为 DDL 真源 | P0 回补 7 列 + 1 表进 YAML 并重生成 SQL/PG 快照；T03 用 `extra_columns` 堵 DB 多余列盲区；P1 YAML 先行；v624 只做旧库 ALTER/CREATE + 权限菜单种子，DDL 与生成基线逐列对齐并由 drift 测试守护；不修改 v179/v325 | 已覆盖（流程约束） | 迁移手写 DDL 是既有 HCM v623 同模式，靠 drift 测试 + verify 保证等价；若后续平台提供“从 YAML 生成迁移片段”工具再统一替换 |
+| MD-6 YAML 为 DDL 真源 | P0 回补 7 列 + 1 表进 YAML 并重生成 SQL/PG 快照；T03 用 `extra_columns` 堵 DB 多余列盲区；P1 YAML 先行；v625 只做旧库 ALTER/CREATE + 权限菜单种子，DDL 与生成基线逐列对齐并由 drift 测试守护；不修改 v179/v325 | 已覆盖（流程约束） | 迁移手写 DDL 是既有 HCM v623 同模式，靠 drift 测试 + verify 保证等价；若后续平台提供“从 YAML 生成迁移片段”工具再统一替换 |
 | MD-7 复用既有资产 | 供件号复用 `item_xrefs`（SS-10）；单位换算/守卫复用 `item_uom_conversions` + `uom_conversion_guard_service`（SS-09）；价格复用 `rate_tables`/`rate_records`；伙伴/档案复用 `party`/`vendor_account`；不新建第二套价目表/换算表/供件号表；`item_attribute_values` 因属性边界不用于计算型参数（SS-07） | 已覆盖（修正后） | `item_uom_conversions` 不新增 `is_purchase_uom`；若未来需“采购可用单位白名单/换算因子按采购视图区分”另立 P2 评估 |
-| MD-8 UI 三态与权限/菜单 | 新对象 YAML 声明 list/form/detail + `actions.create` 权限 `supplier_item_info:create` + `category_config.create_permission`；菜单不写 YAML `menu`，由 v624 `MENUS` 写库并登记 `MIGRATION_OWNED_MENUS`（避免 HCM 踩过的 YAML 菜单声明校验问题）；权限 4 个由 `PERMISSION_SEEDS` 写入并授 admin | 部分覆盖 | 基线 `permission_sets` 只有 `admin` / `editor`，无 `purchase_manager`；`ROLE_GRANTS` 中 `purchase_manager` 不存在即跳过，实际可用角色只有 admin。不在迁移里私造角色集（权限扩散风险）；验收以 admin 为准，采购业务角色种子登记 P2 |
+| MD-8 UI 三态与权限/菜单 | 新对象 YAML 声明 list/form/detail + `actions.create` 权限 `supplier_item_info:create` + `category_config.create_permission`；菜单不写 YAML `menu`，由 v625 `MENUS` 写库并登记 `MIGRATION_OWNED_MENUS`（避免 HCM 踩过的 YAML 菜单声明校验问题）；权限 4 个由 `PERMISSION_SEEDS` 写入并授 admin | 部分覆盖 | 基线 `permission_sets` 只有 `admin` / `editor`，无 `purchase_manager`；`ROLE_GRANTS` 中 `purchase_manager` 不存在即跳过，实际可用角色只有 admin。不在迁移里私造角色集（权限扩散风险）；验收以 admin 为准，采购业务角色种子登记 P2 |
 
 ### 8.4 审视结论：v1.1 / v1.2 修正与遗留缺口
 

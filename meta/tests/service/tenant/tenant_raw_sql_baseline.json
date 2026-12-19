@@ -43,7 +43,7 @@
        "reason": "HCM 劳动力主数据 P0/P1（v622/v623）新增 absence_eligibility_profiles / time_entry_codes 两张租户表（tenancy: tenant）导致租户表集合指纹变化；新增服务 raw SQL 均带 tenant_id 谓词，未新增绕过，按当前口径保持基线"},
       {"date": "2026-12-19", "literal": 334, "dynamic": 288, "write": 37,
        "rebaseline": true,
-       "reason": "SCM 销售相关主数据 P0/P1（v624）新增 supplier_item_infos（tenancy: tenant）并将 v179 历史表 purchase_pricing_determinations 归入平台层（无 tenant_id，D1 保持现状、租户化列入 P2）导致租户表集合指纹变化；新增 supplier_item_info_service/guard 的 raw SQL 均走 tenant_condition/tenant_scoped_query 并带 tenant_id 谓词，未新增绕过，按当前口径保持基线"}
+       "reason": "SCM 销售相关主数据 P0/P1（v625）新增 supplier_item_infos（tenancy: tenant）并将 v179 历史表 purchase_pricing_determinations 归入平台层（无 tenant_id，D1 保持现状、租户化列入 P2）导致租户表集合指纹变化；新增 supplier_item_info_service/guard 的 raw SQL 均走 tenant_condition/tenant_scoped_query 并带 tenant_id 谓词，未新增绕过，按当前口径保持基线"}
     ],
     "meta_other": [
       {"date": "2026-11-19", "literal": 50, "dynamic": 276, "write": 21,
@@ -85,7 +85,7 @@
        "reason": "同 business：HCM 劳动力主数据 P0/P1 新增 2 张租户表导致集合指纹变化；未新增 meta_other 绕过，按当前口径保持基线"},
       {"date": "2026-12-19", "literal": 170, "dynamic": 307, "write": 45,
        "rebaseline": true,
-       "reason": "同 business：SCM 销售相关主数据 P0/P1（v624）新增 supplier_item_infos 租户表、purchase_pricing_determinations 归入平台层导致集合指纹变化；未新增 meta_other 绕过，按当前口径保持基线"}
+       "reason": "同 business：SCM 销售相关主数据 P0/P1（v625）新增 supplier_item_infos 租户表、purchase_pricing_determinations 归入平台层导致集合指纹变化；未新增 meta_other 绕过，按当前口径保持基线"}
     ]
   }
 }

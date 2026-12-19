@@ -1,6 +1,6 @@
 # ALLOW_RAW_SQL: 迁移按平台口径直写建表/ALTER/权限/菜单与默认授权，并保证幂等。
 # -*- coding: utf-8 -*-
-"""[SCM 销售相关主数据 P1] v624 迁移。
+"""[SCM 销售相关主数据 P1] v625 迁移。
 
 依据: docs/specs/spec-scm-sales-master-data-2026-12-19.md §3.3
 职责:
@@ -291,15 +291,15 @@ def migrate_conn(conn: sqlite3.Connection) -> bool:
 def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
     path = Path(db_path)
     if not path.exists():
-        print('[v624] DB 不存在: %s' % path)
+        print('[v625] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v624] 开始: SCM 销售相关主数据 P1（供应商物料信息 + items 采购单位）')
+        print('[v625] 开始: SCM 销售相关主数据 P1（供应商物料信息 + items 采购单位）')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        print('[v624] 迁移提交完成')
+        print('[v625] 迁移提交完成')
     except Exception:
         conn.rollback()
         raise
@@ -311,7 +311,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
 def verify(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
-        print('[v624 verify] FAIL: DB 不存在')
+        print('[v625 verify] FAIL: DB 不存在')
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -350,7 +350,7 @@ def verify(db_path) -> bool:
         problems.extend(verify_permissions(conn, ALL_CODES))
         set_ids = _resolve_set_ids(conn)
         if 'admin' not in set_ids:
-            print('[v624 verify] [warn] 未找到系统管理员权限集 admin，跳过默认授权校验')
+            print('[v625 verify] [warn] 未找到系统管理员权限集 admin，跳过默认授权校验')
         elif _has_table(conn, 'permission_set_permissions'):
             for code in ALL_CODES:
                 perm = conn.execute(
@@ -364,11 +364,11 @@ def verify(db_path) -> bool:
                 if not grant:
                     problems.append('admin 未授权: %s' % code)
         if problems:
-            print('[v624 verify] 失败:')
+            print('[v625 verify] 失败:')
             for item in problems:
                 print('  ! %s' % item)
             return False
-        print('[v624 verify] 通过')
+        print('[v625 verify] 通过')
         return True
     finally:
         conn.close()
@@ -377,7 +377,7 @@ def verify(db_path) -> bool:
 def rollback(db_path) -> bool:
     path = Path(db_path)
     if not path.exists():
-        print('[v624 rollback] DB 不存在: %s' % path)
+        print('[v625 rollback] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -408,7 +408,7 @@ def rollback(db_path) -> bool:
         for table, _ddl, _indexes in NEW_TABLES:
             conn.execute('DROP TABLE IF EXISTS %s' % table)
         conn.commit()
-        print('[v624 rollback] 已回滚')
+        print('[v625 rollback] 已回滚')
         return True
     except Exception:
         conn.rollback()

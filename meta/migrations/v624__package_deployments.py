@@ -52,8 +52,8 @@ CREATE TABLE IF NOT EXISTS package_deployments (
     operator        TEXT NOT NULL DEFAULT '',
     code_release_id TEXT NOT NULL DEFAULT '',
     components_json TEXT NOT NULL DEFAULT '[]',
-    created_at      TEXT,
-    updated_at      TEXT
+    created_at      DATETIME,
+    updated_at      DATETIME
 )
 """
 

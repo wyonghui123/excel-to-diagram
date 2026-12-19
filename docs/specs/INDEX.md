@@ -6,9 +6,9 @@
 
 ## （根目录） (474)
 
-- [供应链 · 销售相关主数据规格与实现方案（P0 真源回补 · P1 供应商物料信息记录与采购单位默认列）](spec-scm-sales-master-data-2026-12-19.md) · 730 行 · 2026-12-19
+- [供应链 · 销售相关主数据规格与实现方案（P0 真源回补 · P1 供应商物料信息记录与采购单位默认列）](spec-scm-sales-master-data-2026-12-19.md) · 733 行 · 2026-12-19
 - [Spec：规则模型演进（模型契约 · 条件 AST · 决策表 · 命名决策）](spec-rule-model-evolution-2026-12-18.md) · 2047 行 · 2026-12-19
-- [Spec：多分层配置交付与 AI Coding 迭代细化方案（2026-12-19）](spec-layered-config-delivery-ai-coding-2026-12-19.md) · 479 行 · 2026-12-19
+- [Spec：多分层配置交付与 AI Coding 迭代细化方案（2026-12-19）](spec-layered-config-delivery-ai-coding-2026-12-19.md) · 480 行 · 2026-12-19
 - [HCM 劳动力主数据 P1 实现规格（T07 / T08）](spec-hcm-labor-p1-implementation-2026-12-19.md) · 133 行 · 2026-12-19
 - [HCM 劳动力主数据规格（盘点 · 对标差距 · 单一事实审视）](spec-hcm-labor-master-data-2026-12-19.md) · 648 行 · 2026-12-19
 - [供应链 · 销售相关主数据研究（研究 v1.0，2026-12-19）](research-scm-sales-master-data-2026-12-19.md) · 185 行 · 2026-12-19
@@ -716,7 +716,7 @@
 
 ## spec-tenant-pg-rls-2026-12-16 (6)
 
-- [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 729 行 · 2026-12-19
+- [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 745 行 · 2026-12-19
 - [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 636 行 · 2026-12-17
 - [多 DB 兼容方案研究（SQLite + PostgreSQL 双后端过渡期）（2026-12-16）](spec-tenant-pg-rls-2026-12-16/research-multi-db-compat-2026-12-16.md) · 94 行 · 2026-12-17
 - [头部产品「拓扑 → 部署架构 → 持续运营」基础设施研究（2026-12-17）](spec-tenant-pg-rls-2026-12-16/research-head-products-dev-ops-infra-2026-12-17.md) · 357 行 · 2026-12-17

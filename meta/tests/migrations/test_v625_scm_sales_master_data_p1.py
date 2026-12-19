@@ -1,6 +1,6 @@
-# ALLOW_RAW_SQL: 迁移用例在临时库自建迁移前最小旧表，验证 v624 建表/ALTER/菜单/权限/回填。
+# ALLOW_RAW_SQL: 迁移用例在临时库自建迁移前最小旧表，验证 v625 建表/ALTER/菜单/权限/回填。
 # -*- coding: utf-8 -*-
-"""v624 迁移测试：SCM 销售相关主数据 P1（供应商物料信息 + items 采购单位）。
+"""v625 迁移测试：SCM 销售相关主数据 P1（供应商物料信息 + items 采购单位）。
 
 依据: docs/specs/spec-scm-sales-master-data-2026-12-19.md §3.3 / §3.4
 """
@@ -13,7 +13,7 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.migrations import v624__scm_sales_master_data_p1 as v624
+from meta.migrations import v625__scm_sales_master_data_p1 as v625
 
 _BASE_DDL = """
 CREATE TABLE items (
@@ -73,7 +73,7 @@ CREATE TABLE menu_permissions (
 
 
 def _make_db(tmp_path):
-    path = tmp_path / 'scm_p1_v624.db'
+    path = tmp_path / 'scm_p1_v625.db'
     conn = sqlite3.connect(str(path))
     conn.executescript(_BASE_DDL)
     conn.execute(
@@ -90,8 +90,8 @@ def _conn(path):
 
 def test_migrate_verify_table_columns_indexes(tmp_path):
     path = _make_db(tmp_path)
-    assert v624.migrate(path) is True
-    assert v624.verify(path) is True
+    assert v625.migrate(path) is True
+    assert v625.verify(path) is True
     conn = _conn(path)
     try:
         tables = {r[0] for r in conn.execute(
@@ -99,14 +99,14 @@ def test_migrate_verify_table_columns_indexes(tmp_path):
         assert 'supplier_item_infos' in tables
         cols = {r[1] for r in conn.execute(
             'PRAGMA table_info(supplier_item_infos)')}
-        assert set(v624._REQUIRED_TABLE_COLUMNS) <= cols
+        assert set(v625._REQUIRED_TABLE_COLUMNS) <= cols
         assert 'tenant_id' in cols
         assert 'supplier_part_no' not in cols
 
         indexes = {r[0] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='index' "
             "AND tbl_name='supplier_item_infos'")}
-        assert set(v624._REQUIRED_INDEXES) <= indexes
+        assert set(v625._REQUIRED_INDEXES) <= indexes
 
         item_cols = {r[1] for r in conn.execute('PRAGMA table_info(items)')}
         assert 'purchase_uom_id' in item_cols
@@ -122,9 +122,9 @@ def test_migrate_verify_table_columns_indexes(tmp_path):
 
 def test_menus_permissions_grants_and_idempotency(tmp_path):
     path = _make_db(tmp_path)
-    assert v624.migrate(path) is True
-    assert v624.migrate(path) is True
-    assert v624.verify(path) is True
+    assert v625.migrate(path) is True
+    assert v625.migrate(path) is True
+    assert v625.verify(path) is True
     conn = _conn(path)
     try:
         menus = {r[0]: (r[1], r[2]) for r in conn.execute(
@@ -137,18 +137,18 @@ def test_menus_permissions_grants_and_idempotency(tmp_path):
             'SELECT COUNT(*) FROM menu_permissions').fetchone()[0] == 1
 
         codes = {r[0] for r in conn.execute('SELECT code FROM permissions')}
-        assert set(v624.ALL_CODES) <= codes
+        assert set(v625.ALL_CODES) <= codes
         # 重复 migrate 不翻倍
         assert conn.execute(
             'SELECT COUNT(*) FROM permissions WHERE code IN (%s)'
-            % ', '.join('?' for _ in v624.ALL_CODES), v624.ALL_CODES
-        ).fetchone()[0] == len(v624.ALL_CODES)
+            % ', '.join('?' for _ in v625.ALL_CODES), v625.ALL_CODES
+        ).fetchone()[0] == len(v625.ALL_CODES)
 
         grants = {r[0] for r in conn.execute(
             'SELECT p.code FROM permission_set_permissions sp '
             'JOIN permissions p ON p.id = sp.permission_id '
             'WHERE sp.permission_set_id = 1 AND sp.granted = 1')}
-        assert set(v624.ALL_CODES) <= grants
+        assert set(v625.ALL_CODES) <= grants
         menu_grants = {r[0] for r in conn.execute(
             'SELECT menu_code FROM permission_set_menu_permissions '
             'WHERE permission_set_id = 1')}
@@ -159,7 +159,7 @@ def test_menus_permissions_grants_and_idempotency(tmp_path):
 
 def test_menu_codes_registered_in_migration_owned():
     from meta.scripts.init_menu_permissions import MIGRATION_OWNED_MENUS
-    expected = {row['menu_code'] for row in v624.MENUS}
+    expected = {row['menu_code'] for row in v625.MENUS}
     assert expected <= set(MIGRATION_OWNED_MENUS)
 
 
@@ -181,8 +181,8 @@ def test_rate_table_supplier_backfill_idempotent(tmp_path):
     conn.commit()
     conn.close()
 
-    assert v624.migrate(path) is True
-    assert v624.migrate(path) is True
+    assert v625.migrate(path) is True
+    assert v625.migrate(path) is True
     conn = _conn(path)
     try:
         rows = dict(conn.execute(
@@ -197,8 +197,8 @@ def test_rate_table_supplier_backfill_idempotent(tmp_path):
 
 def test_rollback_removes_objects(tmp_path):
     path = _make_db(tmp_path)
-    assert v624.migrate(path) is True
-    assert v624.rollback(path) is True
+    assert v625.migrate(path) is True
+    assert v625.rollback(path) is True
     conn = _conn(path)
     try:
         tables = {r[0] for r in conn.execute(

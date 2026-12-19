@@ -2,7 +2,7 @@
   "_comment": "既有 Schema 漂移豁免清单：均为 2026-11-19 迁移前即存在的存量问题，非本次引入；2026-12-19 追加 DB 多余列（extra_columns）与少量存量类型/CHECK 漂移。键为 table.column；用 --strict 可忽略本清单查看全量。",
   "_usage": "sync_schema --check 会把这些条目从失败统计中剔除；新增条目必须写明理由，禁止用于掩盖本次改动引入的漂移。",
   "parties.uid": "生成器为 party 合成的跨实例身份列 uid，YAML 期望字段集合不含合成列（uid 治理统一收口前豁免）",
-  "supplier_item_infos.uid": "生成器为 tenant 主数据表合成的跨实例身份列 uid（v624 建列，与 YAML 生成基线一致）；build_expected_schema 期望字段集合不含合成列，与存量 339 项 uid 同口径豁免",
+  "supplier_item_infos.uid": "生成器为 tenant 主数据表合成的跨实例身份列 uid（v625 建列，与 YAML 生成基线一致）；build_expected_schema 期望字段集合不含合成列，与存量 339 项 uid 同口径豁免",
   "vendor_invoices.exchange_rate": "历史列声明 NUMERIC(18,6)，SQLite REAL 亲和性等价，重建表风险大于收益",
   "vendor_invoices.gross_amount": "历史金额列精度声明差异，SQLite REAL 亲和性等价",
   "vendor_invoices.net_amount": "历史金额列精度声明差异，SQLite REAL 亲和性等价",
