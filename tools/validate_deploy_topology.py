@@ -69,7 +69,9 @@ REQUIRED_PATH_KEYS = (
     'backup_offsite_root', 'log_root', 'state_root',
 )
 FORBIDDEN_PATH_KEYS = frozenset({'deploy_root', 'apps_root', 'db_path', 'database'})
-CROSS_ENV_PATH_KEYS = ('backup_root', 'state_root', 'releases_root')
+#: [2026-12-19 AI-L9] 扩展包/扩展模块存储根（可选但声明时必须绝对且互斥/跨环境隔离）
+PACKAGE_PATH_KEYS = ('packages_root', 'extensions_root')
+CROSS_ENV_PATH_KEYS = ('backup_root', 'state_root', 'releases_root') + PACKAGE_PATH_KEYS
 CROSS_ENV_BACKEND_DEPLOY_ROOT = 'deploy_root'
 
 
@@ -245,6 +247,37 @@ def _validate_remote_topology(
             errors.append(f"{ctx}: paths.{key} 需为非空字符串")
         elif not value.startswith('/') or value.startswith('//'):
             errors.append(f"{ctx}: paths.{key} 必须为绝对路径: {value!r}")
+    _validate_package_paths(ctx, target, paths, errors)
+
+
+def _validate_package_paths(
+    ctx: str,
+    target: Dict[str, Any],
+    paths: Dict[str, Any],
+    errors: List[str],
+) -> None:
+    """AI-L9：packages_root / extensions_root 声明时须与 deploy/apps 根互斥。"""
+    declared = {
+        key: paths.get(key) for key in PACKAGE_PATH_KEYS
+        if isinstance(paths.get(key), str) and paths.get(key).strip()
+    }
+    if len(declared) == 2:
+        a, b = declared['packages_root'], declared['extensions_root']
+        if _paths_overlap(a, b):
+            errors.append(
+                f'{ctx}: paths.packages_root 与 paths.extensions_root 不得重叠'
+                f'（{a} / {b}）')
+    occupied = {}
+    for top_key in ('deploy_root', 'apps_root'):
+        value = target.get(top_key)
+        if isinstance(value, str) and value.strip():
+            occupied[top_key] = value
+    for path_key, path_value in declared.items():
+        for top_key, top_value in occupied.items():
+            if _paths_overlap(path_value, top_value):
+                errors.append(
+                    f'{ctx}: paths.{path_key} 不得与 {top_key} 重叠'
+                    f'（{path_value} / {top_value}）')
 
 
 def _safe_dsn_env_label(value: str) -> str:

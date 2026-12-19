@@ -84,6 +84,9 @@ staging:
     state_root: /var/lib/excel-to-diagram/staging
     backend_log: /opt/app/staging/logs/backend.log
     core_service_log: /opt/app/staging/logs/core_service.log
+    # [2026-12-19 AI-L9] 扩展包/扩展模块存储根（不与 apps_root/deploy_root 重叠）
+    packages_root: /opt/app/staging/packages
+    extensions_root: /opt/app/staging/extensions
 
   # [2026-12-17 A1] 应用层 + 控制面 (A0 基线: staging 由 staging_services.sh 管理)
   services:
@@ -219,6 +222,9 @@ production:
     state_root: /var/lib/excel-to-diagram/production
     backend_log: /opt/app/shared/logs/backend.log
     core_service_log: /var/log/core_service.log
+    # [2026-12-19 AI-L9] 扩展包/扩展模块存储根（不与 apps_root/deploy_root 重叠）
+    packages_root: /opt/app/deployments/packages
+    extensions_root: /opt/app/deployments/extensions
 
   # [2026-12-17 A1] 应用层 + 控制面 (A0 基线: prod systemd 单元)
   services:

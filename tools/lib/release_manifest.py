@@ -20,7 +20,7 @@ import tempfile
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional, Union
+from typing import Any, List, Optional, Union
 
 MANIFEST_NAME = 'MANIFEST.sha256'
 RELEASE_META_NAME = 'release_manifest.json'
@@ -78,6 +78,18 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: f.read(1024 * 1024), b''):
             h.update(chunk)
     return h.hexdigest()
+
+
+def canonical_json_bytes(payload: Any) -> bytes:
+    """规范化 UTF-8 JSON（无时间戳/随机数，sort_keys + 紧凑分隔符）。"""
+    return json.dumps(
+        payload, ensure_ascii=False, sort_keys=True,
+        separators=(',', ':')).encode('utf-8')
+
+
+def canonical_json_sha256(payload: Any) -> str:
+    """规范化 JSON payload 的 sha256（扩展包/配置包/计划 hash 复用）。"""
+    return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
 
 
 def _iter_package_files(root: Path):

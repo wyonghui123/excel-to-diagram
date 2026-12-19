@@ -54,6 +54,12 @@ APPROVAL_ENV_VARS = {
     "prod-deploy": "APPROVED_DEPLOY",
     "prod-rollback": "APPROVED_ROLLBACK",
     "migrate": "APPROVED_MIGRATION",
+    # [2026-12-19 AI-L9] 分层包/配置/种子动作审批门禁（spec §11.3，fail-closed）
+    "package-install": "APPROVED_PACKAGE_INSTALL",
+    "package-upgrade": "APPROVED_PACKAGE_UPGRADE",
+    "config-apply": "APPROVED_CONFIG_APPLY",
+    "config-revert": "APPROVED_CONFIG_REVERT",
+    "seed-apply": "APPROVED_SEED_APPLY",
 }
 
 _EXIT_CODE = 2
