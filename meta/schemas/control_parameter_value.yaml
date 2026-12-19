@@ -54,6 +54,8 @@ org_scope:
 
 semantics:
   category: business_config
+  rule_target:
+    key_fields: [control_parameter_id, org_id, document_type_id, line_type_id, item_group_id]
 
 fields:
   - id: id

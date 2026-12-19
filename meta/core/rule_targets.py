@@ -9,7 +9,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Tuple
 
-from meta.core.schema_metadata import business_value_fields
+from meta.core.schema_metadata import (
+    business_value_fields,
+    derive_rule_target_fields,
+)
 
 #: 决策表/命名决策发布目标 → schema 元数据映射（[spec-rule-model §14.3]）
 _DECISION_SCHEMA_TARGETS: Dict[str, Tuple[str, str]] = {
@@ -24,19 +27,18 @@ RULE_TARGETS: Dict[str, Dict[str, Any]] = {
         'table': 'control_parameter_values',
         'schema': 'control_parameter_value',
         'label': '控制参数取值',
-        'key_fields': ('control_parameter_id', 'org_id', 'document_type_id',
-                       'line_type_id', 'item_group_id'),
-        'value_fields': ('specificity_rank', 'value', 'description'),
-        'required': ('control_parameter_id', 'value'),
+        'key_fields': (),
+        'value_fields': (),
+        'required': (),
     },
     'line_type_assignment': {
         'source': 'line_type',
         'table': 'line_type_assignments',
         'schema': 'line_type_assignment',
         'label': '行类型确定规则',
-        'key_fields': ('document_type_id', 'item_group_id'),
-        'value_fields': ('specificity_rank', 'line_type_id', 'description'),
-        'required': ('document_type_id', 'line_type_id'),
+        'key_fields': (),
+        'value_fields': (),
+        'required': (),
     },
     # [M1 2026-12-03] 合同条款触发规则（租户级；spec-rule-model-scope §9.3.2）。
     # 目录来源 contract_clause 在 M2 注册进 rule_scenarios；本项先提供写目标。
@@ -45,12 +47,9 @@ RULE_TARGETS: Dict[str, Dict[str, Any]] = {
         'table': 'contract_clause_rules',
         'schema': 'contract_clause_rule',
         'label': '合同条款规则',
-        'key_fields': ('rule_key',),
-        'value_fields': ('contract_type_id', 'when_json',
-                         'required_clause_codes_json', 'priority', 'enabled',
-                         'version', 'effective_from', 'effective_to',
-                         'description'),
-        'required': ('rule_key', 'when_json', 'required_clause_codes_json'),
+        'key_fields': (),
+        'value_fields': (),
+        'required': (),
     },
     # [spec-rule-model M4 2026-12-18] 通用决策表（聚合目标：头 + 行子表）
     'decision_table': {
@@ -104,6 +103,22 @@ RULE_TARGETS: Dict[str, Dict[str, Any]] = {
 for _target, (_schema, _natural_key) in _DECISION_SCHEMA_TARGETS.items():
     RULE_TARGETS[_target]['value_fields'] = business_value_fields(
         _schema, natural_key=_natural_key)
+
+# [spec-layered §13.3 #2 / CD-4] 遗留目标也切到 schema 元数据派生：
+# key/value/required 全部来自 schema semantics.rule_target + 字段/审计元数据，
+# 不在 rule_targets.py 另抄字段清单。
+for _target, _spec in RULE_TARGETS.items():
+    if _spec.get('value_fields') or _spec.get('source') not in (
+            'control_parameter', 'line_type', 'contract_clause'):
+        continue
+    _derived = derive_rule_target_fields(str(_spec.get('schema') or ''))
+    if not _derived:
+        raise RuntimeError(
+            'RULE_TARGETS 目标 %s 缺少 schema semantics.rule_target 声明'
+            % _target)
+    _spec['key_fields'] = _derived['key_fields']
+    _spec['value_fields'] = _derived['value_fields']
+    _spec['required'] = _derived['required']
 
 
 def target_for_source(source: str) -> Optional[str]:

@@ -25,6 +25,8 @@ semantics:
     - 合同条款规则
     - 条款触发规则
     - contract clause rule
+  rule_target:
+    key_fields: [rule_key]
 
 deletion_policy:
   id: restrict

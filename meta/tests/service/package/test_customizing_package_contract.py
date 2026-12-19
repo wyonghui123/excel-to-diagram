@@ -388,3 +388,59 @@ def test_n_minus_one_apply_roundtrip_replay_and_rollback():
     assert exported['report_hash'] == reviewed['report_hash']
 
     assert applied['snapshot'] == snapshot
+
+
+def test_seed_component_adapter_delegates_seed_contract_zero_write():
+    schema = 'number_sequence'
+    kind = 'numbering'
+    key_field = cp.component_spec(kind)['entities'][schema]['key_fields'][0]
+    incoming_new = _row(kind, schema, suffix='new', **{key_field: 'NEW'})
+    incoming_same = _row(kind, schema, suffix='same', **{key_field: 'SAME'})
+    incoming_changed = _row(kind, schema, suffix='newc', **{key_field: 'CHG'})
+    existing_same = copy.deepcopy(incoming_same)
+    existing_changed = _row(kind, schema, suffix='oldc', **{key_field: 'CHG'})
+    component = _component(kind, {schema: [
+        incoming_new, incoming_same, incoming_changed]})
+    manifest = _manifest([component])
+
+    plan = cp.plan_seed_component_import(
+        manifest, component_kind=kind, tenant_id=1,
+        existing_rows_by_schema={schema: [existing_same, existing_changed]})
+    assert plan['dry_run'] is True
+    assert plan['applied'] is False
+    assert plan['write_count'] == 0
+    assert plan['apply_policy'] == 'seed'
+    assert len(plan['plan_hash']) == 64
+    actions = {
+        tuple(item['key']): item['action']
+        for item in plan['seed_plans'][schema]['plan']
+    }
+    assert actions[('NEW',)] == 'insert'
+    assert actions[('SAME',)] == 'skip'
+    assert actions[('CHG',)] == 'preserve'
+    assert plan['summary']['insert'] == 1
+    assert plan['summary']['skip'] == 1
+    assert plan['summary']['preserve'] == 1
+    assert plan['summary']['errors'] == 0
+    assert plan == cp.plan_seed_component_import(
+        manifest, component_kind=kind, tenant_id=1,
+        existing_rows_by_schema={schema: [existing_same, existing_changed]})
+
+    with pytest.raises(cp.CustomizingPackageError) as exc_info:
+        cp.plan_seed_component_import(
+            manifest, component_kind='doc_conversion', tenant_id=1)
+    assert exc_info.value.code == cp.CUSTOMIZING_COMPONENT_UNKNOWN
+
+    type_comp = _component(
+        'type_dictionary',
+        {'type_definition': [_row('type_dictionary', 'type_definition')]},
+        name='types')
+    doc_comp = _component(
+        'doc_conversion',
+        {'doc_flow_rule': [_row('doc_conversion', 'doc_flow_rule')]},
+        name='doc_rules')
+    full_manifest = _manifest([type_comp, doc_comp])
+    with pytest.raises(cp.CustomizingPackageError) as exc_info:
+        cp.plan_seed_component_import(
+            full_manifest, component_kind='doc_conversion', tenant_id=1)
+    assert exc_info.value.code == cp.CUSTOMIZING_COMPONENT_NOT_SEED_POLICY

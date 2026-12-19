@@ -139,6 +139,32 @@ def test_metadata_driven_detects_component_export_field_drift(monkeypatch):
     assert 'METADATA_COMPONENT_EXPORT_DRIFT' in _codes(findings)
 
 
+def test_rule_targets_legacy_fields_derived_from_schema_metadata():
+    from meta.core.rule_targets import RULE_TARGETS
+    from meta.core.schema_metadata import derive_rule_target_fields
+
+    for target in ('control_parameter_value', 'line_type_assignment',
+                   'contract_clause_rule'):
+        spec = RULE_TARGETS[target]
+        derived = derive_rule_target_fields(spec['schema'])
+        assert derived is not None
+        for key in ('key_fields', 'value_fields', 'required'):
+            assert tuple(spec[key]) == derived[key]
+    assert RULE_TARGETS['contract_clause_rule']['value_fields'][4] == 'enabled'
+    assert RULE_TARGETS['control_parameter_value']['required'] == (
+        'control_parameter_id', 'value')
+
+
+def test_metadata_driven_detects_rule_target_not_derived(monkeypatch):
+    from meta.core.rule_targets import RULE_TARGETS
+
+    original = dict(RULE_TARGETS['control_parameter_value'])
+    tampered = dict(original, value_fields=('ghost',))
+    monkeypatch.setitem(RULE_TARGETS, 'control_parameter_value', tampered)
+    findings = audit.audit_metadata_driven()
+    assert 'METADATA_RULE_TARGET_NOT_DERIVED' in _codes(findings)
+
+
 def test_metadata_driven_detects_unknown_target_field(monkeypatch):
     from meta.core.rule_targets import RULE_TARGETS
 

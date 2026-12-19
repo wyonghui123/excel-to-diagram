@@ -445,7 +445,7 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 | 规则可编辑目标 | `meta/core/rule_targets.py` `RULE_TARGETS`（含聚合子表契约、schema 派生 `value_fields`） | `rule_model` / `control_parameter_value` / `line_type_assignment` 等 component 直接消费 `RULE_TARGETS` 与 owner 服务；不维护第二目标/字段映射 |
 | 规则语义 owner | `rule_decisions.py`、`rule_action_matrix.py`、`rule_predicate.py`、`rule_fact_catalog.py`、`rule_custom_fields.py`、`rule_extensions.py`、`rule_field_policy_contract.py`、`rule_model_audit` | 包校验/词表/动作/扩展契约调用 owner；文档只引用；不写第二清单 |
 | 属性/特征字典 | `attribute_definition.yaml`、`attribute_scope.yaml`、`item_group_attributes.yaml`、值表 schemas；`attribute_scope_service.py`、`attribute_value_service.py`、`attribute_promotion_service.py`、`attribute_provider.py` | `attribute_dictionary` component 复用现有定义/解析/校验 owner；值表与 `attribute_promotion` 排除；扩展包基线层需改元数据与解析 owner |
-| `doc_flow_rule` | `meta/core/doc_flow_rule_store.py`（平台库 DDL + 幂等 upsert + status）、`doc_flow_derive_engine.py`、`doc_flow_service.py`、`app.yaml` 能力声明 | **元数据债务**：当前非 `meta/schemas` YAML；CD-3 先补元数据 schema/声明（含租户维度）与校验，再谈包适配；保留“`app.yaml` 能力 vs `status` 运行态”分离 |
+| `doc_flow_rule` | `meta/schemas/doc_flow_rule.yaml`（CD-3 已迁入，平台默认 `tenant_id=0` + 租户覆盖）、`meta/core/doc_flow_rule_store.py`、`meta/core/doc_conversion_contract.py`、`doc_flow_derive_engine.py`、`doc_flow_service.py`、`app.yaml` 能力声明 | CD-3 已完成（2026-12-19）：schema/校验/租户覆盖/发布契约已落；包 `doc_conversion` 适配按 CD-4 门禁接线；保留“`app.yaml` 能力 vs `status` 运行态”分离 |
 | 视图/UI | `rule_center_view.yaml`、`decision_meta`、`rule_catalog_service` | 未来包管理/自定义字段/影响分析 UI 由元数据派生页签/列/动作/权限，不硬编码 |
 | 环境/拓扑 | `deploy_topology.yaml` + `deploy_topology.py` | §11 的 `packages_root`/`extensions_root` 等先落该文件与校验器 |
 | 层/域归属 | `meta/tests/layering_baseline.json`、`AGENTS.md` 分层守卫 | 新包/校验/部署 API 服务归层归域按 baseline 声明并跑 layering 契约测试 |
@@ -455,8 +455,8 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 | # | 发现 | 判定 | 必须动作 |
 |---|---|---|---|
 | 1 | component 集合/manifest 字段/优先级/`predicted_disposition` 目前仅存在于文档，尚无 owner 元数据中心 | **文档先行的契约设计，落码前需补元数据载体** | 按 §9 决策 9，CD-4 建 owner component registry（代码模块声明 + 生成 JSON Schema），导出字段/校验器/依赖从 registry/schema 元数据派生；文档改为引用；AI-L10/AI-L11 守卫 |
-| 2 | `RULE_TARGETS` 中部分目标（`control_parameter_value`、`line_type_assignment`、`contract_clause_rule`）仍是手写 `key_fields/value_fields` 元组，未全部走 schema 派生；只有决策表/命名决策/变体走了 `business_value_fields` | **同类两制，包适配器若重新手写会成第三份映射** | 包适配器统一消费 `RULE_TARGETS` + owner 读取接口；后续迭代把遗留目标也切到 schema 派生（不阻断当前设计，但需登记）；禁止第三套字段清单 |
-| 3 | `doc_flow_rule` 由 `doc_flow_rule_store.py` DDL 建表并 upsert `app.yaml` 能力，不在 `meta/schemas/*.yaml`；当前平台库无 `tenant_id` | **最高元数据债务** | CD-3 先产出 `doc_flow_rule` 的 schema/owner 元数据声明（租户维度、字段、唯一/索引、能力/状态分离、hook 引用须解析到 `rule_extensions` 注册项而非任意字符串），再接入 `doc_conversion` component；不得把 DDL 列复制到包适配器 |
+| 2 | `RULE_TARGETS` 中部分目标（`control_parameter_value`、`line_type_assignment`、`contract_clause_rule`）仍是手写 `key_fields/value_fields` 元组，未全部走 schema 派生；只有决策表/命名决策/变体走了 `business_value_fields` | **已于 2026-12-19 切到 schema 派生**：schema top-level `semantics.rule_target.key_fields` + 字段 `primary_key/audit_field` 元数据派生 key/value/required（`schema_metadata.derive_rule_target_fields`） | 包适配器统一消费 `RULE_TARGETS` + owner 读取接口；禁止第三套字段清单；`rule_model_audit` 守卫 `METADATA_RULE_TARGET_NOT_DERIVED` |
+| 3 | `doc_flow_rule` 由 `doc_flow_rule_store.py` DDL 建表并 upsert `app.yaml` 能力，不在 `meta/schemas/*.yaml`；当前平台库无 `tenant_id` | **CD-3 已于 2026-12-19 清零**：`meta/schemas/doc_flow_rule.yaml` 声明 + `v621` 租户覆盖 + `doc_conversion_contract.py` 校验/发布；hook 解析到 `rule_extensions` 注册项 | 后续包 `doc_conversion` component 只消费 schema/store/contract owner；不得把 DDL 列复制到包适配器 |
 | 4 | 属性/特征字典已有完整 schema/解析 owner，但当前仅平台/租户两层，`attribute_scopes` 为对象/分类四档；扩展包基线层尚无元数据字段 | **目标与现状差距** | 按 §9 决策 6 修改 `attribute_definition.yaml`/`attribute_scope.yaml`/`item_group_attributes.yaml` 与 `attribute_scope_service.py`（租户物化基线 + `origin`/`source_package` provenance、同层 item_group>object）；`attribute_dictionary` component 只派生 definitions/scopes/item_group 模板；不建第二解析引擎 |
 | 5 | `type_definitions` 租户级改造若只加 SQL 列，不同步 schema YAML/视图/`tenancy` 派生/缓存，会产生第二真源 | **迁移风险** | CD-2 同步 YAML schema、tenancy 声明、唯一键/索引、视图、resolver 缓存失效、种子/权限与 audit；`tenancy.py` 相关集合优先由 YAML 派生，禁止手写第二表清单 |
 | 6 | 包导出字段/列清单若在 adapter/前端/文档硬编码，会与 schema 漂移 | **高风险重复** | Component adapter 的 `export_fields/value_fields` 必须从 `schema_metadata.business_value_fields` / schema YAML / `RULE_TARGETS` 派生；排除字段（如自动列/系统列/owner 动态枚举）显式元数据声明并测试；参考 M10c CSV 列由 `decision_table_entry` schema 派生 |
@@ -465,7 +465,7 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 
 ### 13.4 落到任务的验收要求
 
-- **CD-4**：按 §9 决策 9 先落 owner component registry 元数据（含 `component_kind`、目标 schema/`RULE_TARGETS` 引用、key/export fields 派生、apply policy、依赖、exclude fields、validator/owner 引用）+ 生成 JSON Schema；按 §9 决策 5 输出 zip + canonical JSON + `MANIFEST.sha256`；manifest/导出物由 registry 生成；补 `export_fields` 不硬编码测试与 owner 审计；
+- **CD-4**：按 §9 决策 9 先落 owner component registry 元数据（含 `component_kind`、目标 schema/`RULE_TARGETS` 引用、key/export fields 派生、apply policy、依赖、exclude fields、validator/owner 引用）+ 生成 JSON Schema；按 §9 决策 5 输出 zip + canonical JSON + `MANIFEST.sha256`；manifest/导出物由 registry 生成；种子 component 适配器 `plan_seed_component_import` 委托 L4 seed 契约做零写入 dry-run（默认 preserve/skip、不删除）；补 `export_fields` 不硬编码测试与 owner 审计；
 - **CD-3**：`doc_flow_rule` 元数据 schema/声明（租户级、字段/索引/唯一、能力/状态分离、hook 引用扩展注册表）先于 `doc_conversion` component；补迁移/校验/包导出字段派生测试；
 - **CD-2/CD-6**：`type_definitions` 与 `attribute_dictionary` 走 YAML schema/tenancy/owner 解析改造；CD-6 按 §9 决策 6 加 origin/source_package provenance 与解析规则；`origin`/layer 等枚举由 owner 元数据定义、schema 只存编码；属性值/提升仍排除；不新建第二优先级引擎；
 - **AI-L10/AI-L11（Phase 0 已落码）**：`rule_model_audit` 新增 `doc_ssot`（重复清单/审批 owner 漂移）与 `metadata_driven`（`RULE_TARGETS` 字段必须命中 schema 元数据字段或 `db_column`、必需字典 schema 存在、`doc_flow_rule` 已知债务登记）检查；后续 CD-4/CD-6 继续扩展包 adapter 硬编码字段/owner 动态枚举/组件升级枚举失配守卫；
@@ -474,5 +474,5 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 ### 13.5 结论
 
 - 本方案方向与仓库“元数据模型驱动”一致（schema YAML + owner 模块 + 派生视图 + 审计守卫），但当前处于**契约设计先行阶段**，落码前必须把“文档内定义”迁到 owner 元数据并让 adapter/导出字段/UI 派生；
-- 最大元数据债务是 **`doc_flow_rule` 非 schema YAML 且无租户列**，其次是 **component registry/manifest 尚无元数据载体** 与 **`RULE_TARGETS` 遗留目标未全量 schema 派生**；
+- 2026-12-19 已清零三项主要债务：**`doc_flow_rule` schema/租户覆盖（CD-3）**、**component registry/manifest owner（CD-4 契约前置）**、**`RULE_TARGETS` 遗留目标 schema 派生（`semantics.rule_target`）**；运行时表/API/UI/账本与 CD-5/CD-6/AI-L6/AI-L8 仍按门禁推进；
 - Phase 0 已落码 AI-L0（ADR-0004）/ AI-L2（`meta/tools/layer_acceptance.py`）/ AI-L1、AI-L10、AI-L11（`rule_model_audit` 的 `layered_delivery`、`doc_ssot`、`metadata_driven` 检查及正负向测试）；后续 CD-3/CD-4/CD-6 按上述要求继续扩展并跑统一测试/审计。

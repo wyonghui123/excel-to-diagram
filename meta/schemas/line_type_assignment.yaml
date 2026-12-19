@@ -48,6 +48,8 @@ audit:
 
 semantics:
   category: security_entity
+  rule_target:
+    key_fields: [document_type_id, item_group_id]
 
 fields:
   - id: id

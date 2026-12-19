@@ -1605,6 +1605,26 @@ def audit_metadata_driven(
                 'RULE_TARGETS 目标 %s 引用了 schema %s 不存在的字段: %s'
                 % (target, schema_name, ','.join(unknown)),
                 target=target, schema=schema_name, fields=unknown))
+        derived = sm.derive_rule_target_fields(schema_name)
+        legacy_schema_targets = (
+            'control_parameter_value', 'line_type_assignment',
+            'contract_clause_rule',
+        )
+        if derived is None and target in legacy_schema_targets:
+            findings.append(_finding(
+                'metadata_driven', 'error',
+                'METADATA_RULE_TARGET_NOT_DERIVED',
+                'RULE_TARGETS 目标 %s 缺少 schema semantics.rule_target 声明'
+                % target, target=target, schema=schema_name))
+        elif derived is not None:
+            for key in ('key_fields', 'value_fields', 'required'):
+                if tuple(spec.get(key) or ()) != derived[key]:
+                    findings.append(_finding(
+                        'metadata_driven', 'error',
+                        'METADATA_RULE_TARGET_NOT_DERIVED',
+                        'RULE_TARGETS 目标 %s.%s 未由 schema 元数据派生'
+                        % (target, key),
+                        target=target, schema=schema_name, key=key))
 
     if 'doc_flow_rule' in set(rp.PACKAGE_COMPONENT_TARGETS or ()):
         findings.append(_finding(

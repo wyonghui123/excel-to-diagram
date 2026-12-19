@@ -54,6 +54,65 @@ def schema_required_fields(schema_name: str) -> Tuple[str, ...]:
     )
 
 
+_TARGET_SYSTEM_FIELD_IDS = frozenset({'id', 'status', 'tenant_id'})
+
+
+def derive_rule_target_fields(
+        schema_name: str) -> Optional[Dict[str, Tuple[str, ...]]]:
+    """由 schema 元数据派生规则目标写入契约（key/value/required）。
+
+    声明入口：schema top-level ``semantics.rule_target.key_fields``（必需）与
+    可选 ``excluded_fields``；``value_fields`` 按 schema 字段顺序派生并排除
+    系统列、主键/审计列（field semantics ``primary_key`` / ``audit_field``）、
+    显式排除字段与业务键字段；``required`` 取必填且无默认值的字段 id。
+    未声明 ``semantics.rule_target`` 的 schema 返回 None（如决策表目标仍走
+    ``value_fields`` + natural_key 既有派生）。
+    """
+    document = load_schema_document(schema_name)
+    semantics = document.get('semantics')
+    if not isinstance(semantics, dict):
+        return None
+    target_meta = semantics.get('rule_target')
+    if not isinstance(target_meta, dict):
+        return None
+    raw_key_fields = target_meta.get('key_fields')
+    if not isinstance(raw_key_fields, (list, tuple)) or not raw_key_fields:
+        return None
+    key_ids = [str(item) for item in raw_key_fields if str(item)]
+    excluded_ids = {
+        str(item) for item in (target_meta.get('excluded_fields') or ())
+        if str(item)
+    }
+    key_id_set = set(key_ids)
+    column_by_id: Dict[str, str] = {}
+    value_ids = []
+    required_ids = []
+    for item in schema_fields(schema_name):
+        field_id = str(item['id'])
+        field_semantics = item.get('semantics')
+        if not isinstance(field_semantics, dict):
+            field_semantics = {}
+        column_by_id[field_id] = str(item.get('db_column') or field_id)
+        if (field_id in _TARGET_SYSTEM_FIELD_IDS
+                or field_id in excluded_ids
+                or bool(field_semantics.get('primary_key'))
+                or bool(field_semantics.get('audit_field'))):
+            continue
+        if field_id not in key_id_set:
+            value_ids.append(field_id)
+        if bool(item.get('required')) and 'default' not in item:
+            required_ids.append(field_id)
+    return {
+        'key_fields': tuple(
+            column_by_id.get(field_id, field_id) for field_id in key_ids),
+        'value_fields': tuple(
+            column_by_id.get(field_id, field_id) for field_id in value_ids),
+        'required': tuple(
+            column_by_id.get(field_id, field_id)
+            for field_id in required_ids),
+    }
+
+
 def schema_field_defaults(schema_name: str) -> Dict[str, Any]:
     return {
         str(item['id']): item.get('default')

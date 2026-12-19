@@ -23,7 +23,9 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from meta.core import schema_metadata as sm
 from meta.core.master_data_seed_contract import (
     SeedContractError,
+    plan_seed_import,
     validate_config_package_seed_isolation,
+    validate_seed_manifest,
 )
 from meta.core.rule_package import PACKAGE_CODE_PATTERN, parse_version
 from meta.core.rule_targets import RULE_TARGETS
@@ -143,6 +145,7 @@ CUSTOMIZING_SCHEMA_MAJOR_UNSUPPORTED = 'CUSTOMIZING_SCHEMA_MAJOR_UNSUPPORTED'
 CUSTOMIZING_PACKAGE_SEED_FORBIDDEN = 'CUSTOMIZING_PACKAGE_SEED_FORBIDDEN'
 CUSTOMIZING_PACKAGE_ZIP_INVALID = 'CUSTOMIZING_PACKAGE_ZIP_INVALID'
 CUSTOMIZING_PACKAGE_APPROVAL_REQUIRED = 'CUSTOMIZING_PACKAGE_APPROVAL_REQUIRED'
+CUSTOMIZING_COMPONENT_NOT_SEED_POLICY = 'CUSTOMIZING_COMPONENT_NOT_SEED_POLICY'
 CUSTOMIZING_ERROR_CODES: Tuple[str, ...] = (
     CUSTOMIZING_PACKAGE_INVALID,
     CUSTOMIZING_COMPONENT_UNKNOWN,
@@ -156,6 +159,7 @@ CUSTOMIZING_ERROR_CODES: Tuple[str, ...] = (
     CUSTOMIZING_PACKAGE_SEED_FORBIDDEN,
     CUSTOMIZING_PACKAGE_ZIP_INVALID,
     CUSTOMIZING_PACKAGE_APPROVAL_REQUIRED,
+    CUSTOMIZING_COMPONENT_NOT_SEED_POLICY,
 )
 _PUBLISHER_RE = re.compile(r'^[a-z][a-z0-9_.-]{0,63}$')
 _VERSION_TEXT_RE = re.compile(r'^(\d+)\.(\d+)(?:\.(\d+))?$')
@@ -230,6 +234,9 @@ def derive_key_fields(schema_name: str,
     if isinstance(semantics, Mapping) and isinstance(
             semantics.get('business_key'), (list, tuple)):
         raw_fields = semantics.get('business_key') or ()
+    if not raw_fields and isinstance(semantics, Mapping) and isinstance(
+            semantics.get('rule_target'), Mapping):
+        raw_fields = semantics['rule_target'].get('key_fields') or ()
     if not raw_fields and rule_target:
         target = RULE_TARGETS.get(rule_target) or {}
         raw_fields = target.get('key_fields') or ()
@@ -1036,6 +1043,96 @@ def plan_package_import(
     return plan
 
 
+def plan_seed_component_import(
+        manifest: Mapping[str, Any],
+        *,
+        component_kind: str,
+        tenant_id: Any,
+        existing_rows_by_schema: Optional[Mapping[str, Any]] = None,
+        conflict_strategy: str = 'preserve') -> Dict[str, Any]:
+    """种子 component 适配器：按 CD-4 种子策略委托 L4 seed 契约做零写入 dry-run。
+
+    - 仅接受 ``apply_policy='seed'`` 的 component（type_dictionary / numbering /
+      control_parameter / line_type_assignment，均来自 registry apply_policy）；
+    - 使用 registry 派生的业务键/导出字段构造 seed manifest，再调用
+      ``master_data_seed_contract.plan_seed_import``（默认 preserve/skip，不删除）；
+    - 纯函数，不写库、不建账本；运行时账本/审批待门禁。
+    """
+    normalized = validate_manifest(manifest)
+    if not manifest_in_scope(normalized['scope'], tenant_id):
+        raise _fail(
+            CUSTOMIZING_PACKAGE_SCOPE_DENIED,
+            '租户 %r 未命中包 scope: %r'
+            % (tenant_id, normalized['scope']))
+    components = {comp['kind']: comp for comp in normalized['components']}
+    if component_kind not in components:
+        raise _fail(
+            CUSTOMIZING_COMPONENT_UNKNOWN,
+            '包内无 component: %r' % component_kind)
+    spec = component_spec(component_kind)
+    if spec['apply_policy'] != 'seed':
+        raise _fail(
+            CUSTOMIZING_COMPONENT_NOT_SEED_POLICY,
+            '%s apply_policy=%s，非 seed 策略'
+            % (component_kind, spec['apply_policy']))
+    component = components[component_kind]
+    plans: Dict[str, Dict[str, Any]] = {}
+    totals = {
+        'total': 0, 'planned': 0, 'errors': 0,
+        'insert': 0, 'update': 0, 'skip': 0, 'preserve': 0,
+        'manual_merge': 0,
+    }
+    for schema_name, entity in spec['entities'].items():
+        rows = component['payload'].get(schema_name) or []
+        if not rows:
+            continue
+        existing = []
+        if isinstance(existing_rows_by_schema, Mapping):
+            raw_existing = existing_rows_by_schema.get(schema_name) or []
+            if isinstance(raw_existing, (list, tuple)):
+                existing = list(raw_existing)
+        seed_manifest = {
+            'seed_code': 'customizing.%s.%s' % (component_kind, schema_name),
+            'version': normalized['version'],
+            'business_object': schema_name,
+            'scope': copy.deepcopy(normalized['scope']),
+            'conflict_strategy': conflict_strategy,
+            'business_key_fields': list(entity['key_fields']),
+            'columns': list(entity['export_fields']),
+        }
+        try:
+            validated_seed = validate_seed_manifest(seed_manifest)
+        except SeedContractError as exc:
+            raise _fail(
+                CUSTOMIZING_PACKAGE_INVALID,
+                '种子 component adapter manifest 非法: %s' % exc.message
+            ) from exc
+        seed_plan = plan_seed_import(
+            validated_seed, rows, existing, dry_run=True)
+        plans[schema_name] = seed_plan
+        summary = seed_plan['summary']
+        totals['total'] += int(summary.get('total', 0))
+        totals['planned'] += int(summary.get('planned', 0))
+        totals['errors'] += int(summary.get('error_count', 0))
+        for action in ('insert', 'update', 'skip', 'preserve', 'manual_merge'):
+            totals[action] += int(summary.get(action, 0))
+    plan: Dict[str, Any] = {
+        'dry_run': True,
+        'applied': False,
+        'write_count': 0,
+        'package_code': normalized['package_code'],
+        'version': normalized['version'],
+        'tenant_id': tenant_id,
+        'component_kind': component_kind,
+        'apply_policy': spec['apply_policy'],
+        'conflict_strategy': conflict_strategy,
+        'seed_plans': plans,
+        'summary': totals,
+    }
+    plan['plan_hash'] = canonical_json_sha256(plan)
+    return plan
+
+
 def simulate_package_apply_in_memory(
         manifest: Mapping[str, Any],
         rows_by_component: Optional[Mapping[str, Any]] = None,
@@ -1125,6 +1222,7 @@ __all__ = [
     'CUSTOMIZING_PACKAGE_SEED_FORBIDDEN',
     'CUSTOMIZING_PACKAGE_ZIP_INVALID',
     'CUSTOMIZING_PACKAGE_APPROVAL_REQUIRED',
+    'CUSTOMIZING_COMPONENT_NOT_SEED_POLICY',
     'CustomizingPackageError',
     'derive_export_fields',
     'derive_required_fields',
@@ -1144,5 +1242,6 @@ __all__ = [
     'verify_package_zip',
     'manifest_in_scope',
     'plan_package_import',
+    'plan_seed_component_import',
     'simulate_package_apply_in_memory',
 ]
