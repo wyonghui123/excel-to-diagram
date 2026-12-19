@@ -1413,6 +1413,9 @@ class SchemaMigrator:
         """
         if obj.object_type != ObjectType.ENTITY or not obj.table_name:
             return []
+        # PG 外键由基线快照/迁移负责（SQLite PRAGMA + 重建表路径仅适用于 sqlite）
+        if str(getattr(self.ds, 'dialect', 'sqlite') or 'sqlite').lower() != 'sqlite':
+            return []
 
         try:
             cursor = self.ds.execute(
@@ -1578,6 +1581,34 @@ class SchemaMigrator:
     def _cleanup_stale_indexes(self, sorted_objects, dry_run=False):
         """删除基于过时 metadata 创建的 UNIQUE 索引"""
         import re
+        dialect = str(getattr(self.ds, 'dialect', 'sqlite') or 'sqlite').lower()
+        if dialect != 'sqlite':
+            try:
+                cur = self.ds.execute(
+                    "SELECT tablename, indexname FROM pg_indexes "
+                    "WHERE schemaname = current_schema()"
+                )
+                actual_by_table = {}
+                for row in (cur.fetchall() if cur else []):
+                    actual_by_table.setdefault(row[0], []).append(row[1])
+            except Exception as e:
+                print(f"[CLEANUP] PG index metadata query failed: {e}")
+                return
+            for obj in sorted_objects:
+                expected_names = set()
+                for sql in self.generator.generate_create_index(obj):
+                    m = re.search(r'INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)', sql, re.IGNORECASE)
+                    if m:
+                        expected_names.add(m.group(1))
+                for idx_name in actual_by_table.get(obj.table_name, []):
+                    if idx_name.startswith('uidx_') and idx_name not in expected_names:
+                        if not dry_run:
+                            try:
+                                self.ds.execute(f"DROP INDEX IF EXISTS {idx_name}")
+                                self.ds.commit()
+                            except Exception as e:
+                                print(f"[CLEANUP] Failed to drop {idx_name}: {e}")
+            return
         for obj in sorted_objects:
             expected_indexes = self.generator.generate_create_index(obj)
             expected_names = set()

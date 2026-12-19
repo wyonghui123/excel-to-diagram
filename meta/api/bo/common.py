@@ -177,13 +177,10 @@ def _get_data_source():
     归属靠 `app_registry` 的注册期映射推断、由 `server.py` 的 `before_request`
     完成绑定。未绑定（平台请求 / `APP_DB_ROUTING=0`）→ 平台库，行为不变。
     """
-    global _data_source
-    if _data_source is None:
-        from meta.core.datasource import get_data_source
-        db_path = get_meta_db_path()
-        _data_source = get_data_source("sqlite", database=db_path)
-    from meta.core.datasource import resolve_data_source
-    return resolve_data_source(_data_source)
+    # [P2 批 51] 平台默认库统一走平台数据源抽象（PG 等多后端下跟随当前平台库）；
+    # SQLite 生产/测试回落到 meta 库，与旧逻辑等价。
+    from meta.core.datasource import get_platform_data_source, resolve_data_source
+    return resolve_data_source(get_platform_data_source())
 
 
 def _validate_value_helps(object_type: str, data: dict, mode: str = 'create') -> list:

@@ -736,7 +736,13 @@ class BOFramework:
         - Prometheus metrics + structured log
         """
         ds = self._ds()  # [§6.5.3 改动 3]
-        config = get_runtime_config()
+        # [P2 批 51] 非 SQLite 后端（PG 测试命名空间）不跑 SQLite 运行时配置检测，
+        # 单例未初始化时按默认防御配置继续，避免 commit/rollback 抛 RuntimeError。
+        try:
+            config = get_runtime_config()
+        except Exception:
+            config = None
+        use_explicit_rollback = True if config is None else config.use_explicit_conn_rollback
         success = True
         err_msg = None
         try:
@@ -762,7 +768,7 @@ class BOFramework:
                 success = False
 
             # [V007.15 L2] 显式调 conn.rollback() 强制重置 (防御性)
-            if config.use_explicit_conn_rollback:
+            if use_explicit_rollback:
                 try:
                     if hasattr(ds, '_write_queue') and ds._write_queue:
                         wq = ds._write_queue
@@ -794,7 +800,11 @@ class BOFramework:
         [V007.15 L2] rollback with state-aware defense + observability.
         """
         ds = self._ds()  # [§6.5.3 改动 3]
-        config = get_runtime_config()
+        try:
+            config = get_runtime_config()
+        except Exception:
+            config = None
+        use_explicit_rollback = True if config is None else config.use_explicit_conn_rollback
         success = True
         err_msg = None
         try:
@@ -820,7 +830,7 @@ class BOFramework:
                 success = False
 
             # [V007.15 L2] 显式 conn.rollback() 兜底
-            if config.use_explicit_conn_rollback:
+            if use_explicit_rollback:
                 try:
                     if hasattr(ds, '_write_queue') and ds._write_queue:
                         wq = ds._write_queue

@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1615** 个文件（2026-12-19 复核）；PG 就绪白名单已扩至 **973** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1615** 个文件（2026-12-19 复核）；PG 就绪白名单已扩至 **1016** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -686,6 +686,31 @@
 - **未纳入（已按 HEAD 字节还原）**：
   - 已修改的 28 个候选测试文件全部还原；其余候选仍受 create_app+/seed 克隆成本、PG check 约束、整型转换、repo drift 等既有大类阻塞。
 
+### P2 第五十一批批次记录（2026-12-20，大批量：会话级 seed 绑定 + PG schema sync 性能与平台数据源系统性修复）
+
+- **扫描与试跑**：
+  - 剩余非白名单 649 个（总测试 1615，白名单 973）：`clean` 157、`weak` 89、`strong` 403；
+  - 构造「会话级种子克隆 + 默认租户上下文」夹具（`_p2_bind_pg_seed_session`）批量应用 106 个 clean 候选（52 API + 54 非 API），PG 一次大批量试跑（6–8 并发）：103 个产出结果（3 个测试文件挂起超时排除），**43 个直接通过**；
+  - 对 36 个近通过/异常候选（F=1–6 或 trusted=False 全 passed）用最新代码重跑：0 个新增通过——剩余失败均为 repo drift / SQLite 基线漂移（错误码未登记、生成物与 YAML 不一致、`safe_connect` 直连 sqlite 读 `architecture.db`、`data_permissions.id` 列缺失、产品值帮助种子数据差异等），非 PG 适配缺陷。
+- **核心改造（测试基础设施 PG 性能与隔离）**：
+  - `meta/tests/pg_test_provider.py`：新增会话级持久绑定 `bind_session_seed` / `release_session_seed`（`_SESSION_DS` 不进 `_TRACKED`，用例级 `cleanup_all()` 结束恢复 `_ACTIVE_PG_DS` 为会话数据源，避免每个用例清理把会话种子 schema drop 掉导致后续用例 `create_app()` 未绑定 → FakeApp 500）；抽出 `_clone_template_into`；模板 schema 为空/损坏时自动丢弃重建（`_template_has_tables`）；测试连接增加 `synchronous_commit=off`、`jit=off`；克隆后幂等补建 SQLite 启动脚本独占的平台运行表 `permission_set_menu_permissions`；
+  - `meta/tests/test_db_support.py`：新增 `bind_session_env` / `release_session_env`（SQLite 为 no-op）；PG 命名空间注入平台 SQLite 重定向钩子；
+  - `meta/tests/api/test_action_api.py` 等 43 个 winner 测试文件：追加会话级 autouse 夹具（绑定持久 PG 种子 + `tenant_scope(1)`）。
+- **生产 PG 兼容与性能修复**：
+  - `meta/core/sql_adapters.py`：`PostgreSQLAdapter` 新增 schema 元数据批量缓存（`pg_class`/`pg_attribute`/`pg_index`/`pg_attrdef`/`pg_type` 一次查询），`table_exists()`/`get_table_columns()` 走缓存，DDL 时失效——消除 `create_app` 全量 schema sync 逐表查 `information_schema` 导致分钟级卡死（实测 sync 9.7s、create_app 11.8s）；
+  - `meta/core/schema_generator.py`：`_sync_missing_fks` 非 sqlite 直接跳过（SQLite PRAGMA/重建表路径不适用 PG）；`_cleanup_stale_indexes` PG 改用单次 `pg_indexes` 批量查询（避免 584 次 sqlite_master 失败查询）；
+  - `meta/core/schema_sync_guard.py`：`_query_names` PG 分支 `table_schema = 'public'` → `current_schema()`（否则 PG 测试 schema 下守卫永不命中，每次 `create_app` 全量 sync）；
+  - `meta/services/token_blacklist_service.py`：平台库为 PG 时改用平台数据源（幂等建表、`INSERT ... ON CONFLICT DO UPDATE`），消除认证中间件每请求直连 `token_blacklist.db` 触发 forbidden-driver 守卫；SQLite 仍走原文件；
+  - `meta/core/datasource.py`：新增 `set_data_source_redirect_hook`（生产恒 None）；`meta/tests/test_db_support.py` 在 PG 命名空间注册钩子，把指向 `get_meta_db_path()` 的 `get_data_source('sqlite', ...)` 重定向到当前活动 PG 数据源（单库语义等价，消除直连 `architecture.db` 守卫与陈旧副本）；
+  - `meta/api/bo/common.py`：`_get_data_source()` 改 `get_platform_data_source()`；
+  - `meta/core/bo_framework.py`：commit/rollback 在 `get_runtime_config()` 未初始化（PG 命名空间不跑 SQLite 运行时检测）时回落默认防御配置，修复写接口 500（`test_bo_api` 失败 67 → 2，仅余缺表项）；
+  - `scripts/test_entry.py`：`_prune_progress_files` 只清 900s 未更新的陈旧进度文件（并发 `test.py` 下误删活跃会话进度导致 `--json` total=0 假阴性）；`_make_run_copy`/`_cleanup_worker_dbs` 的 `worker_run.db` 按 trace_id 隔离（并发 SQLite 运行不再互相覆盖/报 `database is locked`）。
+- **结果**：**43 个文件 PG+SQLite 双绿**纳入白名单（**973 → 1016**，路径零缺失/零重复）；PG **744 passed / 30 skipped / 0 failed / 0 errors / 774 total**（43/43 trusted），SQLite **749 passed / 25 skipped / 0 failed / 0 errors / 774 total**（43/43 trusted）。
+  - 43 个文件：`api/test_action_api.py`、`api/test_action_evaluate_batch.py`、`api/test_agent_api.py`、`api/test_audit_api_contract.py`、`api/test_audit_api_endpoints.py`、`api/test_audit_management_api.py`、`api/test_auth_api_granular.py`、`api/test_auth_api_optimized.py`、`api/test_bo_validate_api.py`、`api/test_export_import_api.py`、`api/test_field_policies_api.py`、`api/test_m8_api.py`、`api/test_meta_enum_all.py`、`api/test_meta_utility_routes_api.py`、`api/test_object_meta_all.py`、`api/test_owner_transfer_api.py`、`api/test_permission_rule_all.py`、`api/test_rebate_api.py`、`api/test_stats_api.py`、`api/test_task_api.py`、`api/test_ui_meta_all.py`、`api/test_ui_meta_list_views.py`、`api/test_ui_meta_unit_all.py`、`api/test_value_help_api.py`、`import_export/test_import_template.py`、`interceptors/test_validation_interceptors.py`、`service/audit/test_audit_interceptor_unified.py`、`service/audit/test_audit_labels.py`、`service/audit/test_audit_v1_permission_h1.py`、`service/auth/test_auth_middleware.py`、`service/boundary/test_boundary_conditions.py`、`service/cleanup/test_cleanup_integrity.py`、`service/dev/test_dev_login_prod.py`、`service/field/test_field_masking.py`、`service/message/test_message_contract_adoption.py`、`service/notification/test_notification_subscription_test.py`、`service/parametrized/test_parametrized_crud.py`、`service/relation/test_relation_endpoints.py`、`service/security/test_security_pentest.py`、`service/signature/test_signature_ui_meta.py`、`service/value/test_value_help_pick_by_code.py`、`test_api_v2_consumer_scenarios.py`、`unit/test_enum_color_single_source.py`。
+- **未纳入（已按 HEAD 字节还原）**：
+  - 63 个非 winner 候选测试文件全部还原（含 3 个超时文件 `api/test_schema_api.py`、`service/recruiting/test_offer_service.py`、`service/recruiting/test_recruiting_headcount_integration.py`）；
+  - 剩余大类的共同特征：repo drift / SQLite 基线漂移（如 `test_bo_semantics_derivation`、`test_error_mapping`、`test_metadata_completeness`）、`safe_connect` 直连 `architecture.db` 的 `forbidden_driver` 守卫、`permission_audit_service` 的 `dp.id` 列缺失、`test_key_template_api` 产品值帮助种子数据差异等。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -743,3 +768,4 @@
 | 2026-12-19 | P2 第四十八批 | 剩余大批量试跑（216 clean / 132 窄候选）+ 空 PG schema 绑定夹具模式（`make_ds(tmp_path,'bind.db')` + `tenant_scope(1)`，必要时 rebind `bo_framework._data_source`）+ 生产修复（`rule_catalog_service._meta_db`、`control_parameter_service.ds` 改 `get_platform_data_source()`；`structured_logger` 试验改动已回退）；17 文件双绿纳入白名单（943 → 960），PG 330 passed、SQLite 330 passed（各 17/17 trusted）；11 个失败文件按 HEAD 还原，见 §11 |
 | 2026-12-19 | P2 第四十九批 | 剩余 655 非白名单按强信号分桶 + 102 候选批量试跑；autouse `tenant_scope(1)` 夹具与 `make_ds(tmp_path,'bind.db')` 绑定夹具两种模式；生产修复 `meta/tools/rule_model_audit.py` 两处直连 SQLite 改 `get_platform_data_source()`；8 文件双绿纳入白名单（960 → 968），PG 179 passed、SQLite 179 passed（各 8/8 trusted），3 回归文件双端 31 passed；29 个失败文件按 HEAD 还原，见 §11 |
 | 2026-12-19 | P2 第五十批 | clean/weak 剩余桶批量试跑；修复 PG 基线视图 `datetime()`（6 处）与 `meta_api.py` 两处直连 SQLite 改 `get_platform_data_source()`；5 文件双绿纳入白名单（968 → 973），PG 76 passed、SQLite 76 passed（各 5/5 trusted），回归 `test_relation_api` SQLite 13 passed；28 个已修改候选文件按 HEAD 还原，见 §11 |
+| 2026-12-20 | P2 第五十一批 | 大批量：会话级持久 seed 绑定夹具（`bind_session_seed`，跨用例存活）+ PG schema sync 元数据缓存/守卫 `current_schema()`/索引批量清理 + `token_blacklist_service` 走平台数据源 + `get_data_source('sqlite')` 平台库重定向钩子 + `bo_framework` 事务配置回落 + `test_entry` 进度清理/worker 库并发隔离；106 clean 候选大批量试跑，43 文件双绿纳入白名单（973 → 1016），PG 744 passed / 30 skipped、SQLite 749 passed / 25 skipped（各 43/43 trusted，总 774），63 个非 winner 文件按 HEAD 还原，见 §11 |

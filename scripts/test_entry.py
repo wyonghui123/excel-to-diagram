@@ -428,17 +428,34 @@ def _progress_path(trace_id: str) -> Path:
 
 
 def _prune_progress_files(keep: int = 5) -> None:
-    """[TEST-EFF P1-1] 只留最近 keep 份本轮进度/失败明细文件，防目录膨胀。"""
+    """[TEST-EFF P1-1] 只留最近 keep 份本轮进度/失败明细文件，防目录膨胀。
+
+    [P2 批 51] 并发的多进程 test.py 各自持有独立 progress 文件；若中途被当作
+    "旧的" 删掉，该进程后续写盘会从 total=0 的默认结构重建，最终 --json 的
+    total 丢失（passed>0 但 passed+skipped!=total → 被验收契约误判）。因此只
+    清理超过 STALE_SECONDS 未更新的陈旧文件，活跃会话的进度文件一律保留。
+    """
+    stale_before = time.time() - 900
     try:
         files = sorted(RESULTS_DIR.glob('test_progress_*.json'), key=lambda p: p.stat().st_mtime)
         for old in files[:-keep]:
-            old.unlink(missing_ok=True)
+            try:
+                if old.stat().st_mtime >= stale_before:
+                    continue
+                old.unlink(missing_ok=True)
+            except OSError:
+                pass
     except OSError:
         pass
     try:
         files = sorted(RESULTS_DIR.glob('test_failed_*.jsonl'), key=lambda p: p.stat().st_mtime)
         for old in files[:-keep]:
-            old.unlink(missing_ok=True)
+            try:
+                if old.stat().st_mtime >= stale_before:
+                    continue
+                old.unlink(missing_ok=True)
+            except OSError:
+                pass
     except OSError:
         pass
 
@@ -750,11 +767,16 @@ def _prune_template_db(db_path: Path) -> None:
         conn.close()
 
 
-def _make_run_copy(template: str) -> str:
-    """复制只读模板 base_test.db 为本轮工作库，测试写入不污染模板指纹。"""
+def _make_run_copy(template: str, trace_id: str = '') -> str:
+    """复制只读模板 base_test.db 为本轮工作库，测试写入不污染模板指纹。
+
+    [P2 批 51] 文件名按 trace_id 隔离：多个并发 test.py 进程（批跑/多 Agent）
+    共用固定 `worker_run.db` 时会互相覆盖并触发 sqlite "database is locked"。
+    """
     import sqlite3
 
-    dst = RESULTS_DIR / 'worker_run.db'
+    name = 'worker_run_%s.db' % trace_id if trace_id else 'worker_run.db'
+    dst = RESULTS_DIR / name
     for suffix in ('', '-wal', '-shm'):
         try:
             Path(f'{dst}{suffix}').unlink()
@@ -920,10 +942,15 @@ def _cleanup_shared_db() -> None:
             pass
 
 
-def _cleanup_worker_dbs() -> None:
-    """只清理本轮 worker 库；base_test.db 留待下一轮按指纹复用。"""
+def _cleanup_worker_dbs(trace_id: str = '') -> None:
+    """只清理本轮 worker 库；base_test.db 留待下一轮按指纹复用。
+
+    [P2 批 51] 传入 trace_id 时只删本轮的 worker_run_<trace>.db*，
+    避免并发 test.py 互删对方正在使用的工作库。
+    """
     try:
-        for p in RESULTS_DIR.glob('worker_*.db*'):
+        pattern = ('worker_run_%s.db*' % trace_id) if trace_id else 'worker_*.db*'
+        for p in RESULTS_DIR.glob(pattern):
             try:
                 p.unlink()
             except OSError:
@@ -1466,7 +1493,7 @@ def run_pytest(cmd: list, args) -> dict:
         # [TEST-EFF P2-3d] 非并行模式也走「模板 + 本轮副本」：测试写入副本，
         # 模板指纹得以保留，下一轮可直接复用（原实现写模板导致每轮重建 205MB）。
         if _parallel_workers(cmd) == 0:
-            base_db = _make_run_copy(base_db)
+            base_db = _make_run_copy(base_db, trace_id)
         env['SQLITE_DB_PATH'] = base_db
         env['ARCH_DB_PATH'] = base_db
         env['TEST_DB_PATH'] = base_db
@@ -1566,7 +1593,7 @@ def run_pytest(cmd: list, args) -> dict:
     # [TEST-EFF P2-3c] worker 库每轮必清；base_test.db 未过期则保留，
     # 下一轮命中指纹即跳过 205MB 快照生成与 schema 预热（纯静态测试省 10s+）。
     if base_db:
-        _cleanup_worker_dbs()
+        _cleanup_worker_dbs(trace_id)
         _drop_stale_snapshot()
     _mark('cleanup_worker_dbs')
 

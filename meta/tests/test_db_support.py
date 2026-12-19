@@ -432,6 +432,32 @@ def clone_case_env(source, tmp_path):
     return get_provider().clone_seed(source, tmp_path)
 
 
+def bind_session_env(source, tmp_path):
+    """[P2 批 51] 绑定会话级隔离数据源（跨用例存活）。
+
+    SQLite 后端直接跳过（返回 None，保持原有 session 种子行为）；
+    其他后端委托 provider 的 ``bind_session_seed`` 钩子，用例级
+    ``cleanup_all()`` 不会回收该环境。
+    """
+    if current_backend() == _db.BACKEND_SQLITE:
+        return None
+    provider = get_provider()
+    hook = getattr(provider, 'bind_session_seed', None)
+    if not callable(hook):
+        return clone_case_env(source, tmp_path)
+    return hook(source, tmp_path)
+
+
+def release_session_env() -> None:
+    """[P2 批 51] session teardown 回收会话级隔离数据源（SQLite 为 no-op）。"""
+    if current_backend() == _db.BACKEND_SQLITE:
+        return
+    provider = get_provider()
+    hook = getattr(provider, 'release_session_seed', None)
+    if callable(hook):
+        hook()
+
+
 def cleanup_all(backend=None) -> None:
     """用例结束回收隔离资源（SQLite 零开销）。"""
     provider = get_provider(backend)
@@ -534,9 +560,47 @@ def install_runtime_guard(backend=None) -> None:
         )
         if replacement is not None:
             datasource_mod.get_platform_data_source = replacement
+        _install_platform_sqlite_redirect(datasource_mod)
 
     _GUARD['backend'] = name
     _GUARD['installed'] = True
+
+
+def _install_platform_sqlite_redirect(datasource_mod) -> None:
+    """[P2 批 51] PG 测试命名空间：把指向平台 meta 库的 ``get_data_source('sqlite', ...)``
+    重定向到当前平台数据源（活动 PG 数据源）。
+
+    PG 下两侧本就是同一个库；不重定向会直连 ``architecture.db`` 触发
+    forbidden-driver 守卫，或读到陈旧 sqlite 副本。仅匹配平台库路径，其他 sqlite
+    文件（应用库等）不受影响。
+    """
+    try:
+        from meta.core.db_path import get_meta_db_path
+        target = os.path.normcase(os.path.abspath(str(get_meta_db_path())))
+    except Exception:  # noqa: BLE001 - 路径解析失败不注入
+        return
+
+    def _hook(db_path):
+        if not db_path:
+            return None
+        try:
+            if os.path.normcase(os.path.abspath(str(db_path))) != target:
+                return None
+        except Exception:  # noqa: BLE001
+            return None
+        try:
+            ds = datasource_mod.get_platform_data_source()
+        except Exception:  # noqa: BLE001 - 无绑定数据源时回落原路径
+            return None
+        dialect = str(getattr(ds, 'dialect', '') or '').lower()
+        if dialect in ('postgresql', 'postgres', 'pg'):
+            return ds
+        return None
+
+    try:
+        datasource_mod.set_data_source_redirect_hook(_hook)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def set_runtime_guard_active(active: bool) -> None:

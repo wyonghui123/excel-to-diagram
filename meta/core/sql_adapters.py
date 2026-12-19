@@ -2191,6 +2191,7 @@ class PostgreSQLAdapter(SQLDataSource):
         self._tx_conn = None
         self._tx_tenant_id: Optional[int] = None
         self._id_column_cache: Dict[str, bool] = {}
+        self._schema_meta_cache: Optional[Dict[str, Any]] = None
         self._sp_cursor = None
         self._sp_seq = 0
         self._advisory_lock_conn = None
@@ -2596,14 +2597,86 @@ class PostgreSQLAdapter(SQLDataSource):
     def _placeholder(self) -> str:
         return "%s"
 
-    def table_exists(self, table_name: str) -> bool:
-        sql = (
-            "SELECT EXISTS (SELECT 1 FROM information_schema.tables "
-            "WHERE table_schema = current_schema() AND table_name = %s)"
+    def _load_schema_meta(self) -> Dict[str, Any]:
+        """一次性批量加载当前 schema 的表/视图与列元数据（供 schema sync 加速）。
+
+        逐表查询 information_schema 在 500+ 表上代价极高（每表两次重查询），
+        SchemaComparator 逐对象比较时会退化为分钟级；这里按 schema 缓存，
+        DDL 执行后自动失效。
+        """
+        cache = self._schema_meta_cache
+        if cache is not None:
+            return cache
+        tables_cur = self.execute(
+            "SELECT c.relname FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = current_schema() "
+            "AND c.relkind IN ('r', 'p', 'v', 'm', 'f')"
         )
-        cursor = self.execute(sql, (table_name,))
-        row = cursor.fetchone()
-        return bool(row and row[0])
+        tables = {row[0] for row in tables_cur.fetchall()}
+        columns_cur = self.execute(
+            """
+            SELECT c.relname,
+                   a.attname,
+                   CASE t.typname
+                     WHEN 'varchar' THEN 'character varying'
+                     WHEN 'bpchar' THEN 'character'
+                     WHEN 'int4' THEN 'integer'
+                     WHEN 'int8' THEN 'bigint'
+                     WHEN 'int2' THEN 'smallint'
+                     WHEN 'bool' THEN 'boolean'
+                     WHEN 'float8' THEN 'double precision'
+                     WHEN 'float4' THEN 'real'
+                     WHEN 'numeric' THEN 'numeric'
+                     WHEN 'timestamptz' THEN 'timestamp with time zone'
+                     WHEN 'timestamp' THEN 'timestamp without time zone'
+                     WHEN 'date' THEN 'date'
+                     WHEN 'time' THEN 'time without time zone'
+                     WHEN 'timetz' THEN 'time with time zone'
+                     WHEN 'jsonb' THEN 'jsonb'
+                     WHEN 'json' THEN 'json'
+                     WHEN 'uuid' THEN 'uuid'
+                     WHEN 'bytea' THEN 'bytea'
+                     WHEN 'text' THEN 'text'
+                     ELSE t.typname
+                   END AS data_type,
+                   NOT a.attnotnull AS is_nullable,
+                   pg_get_expr(d.adbin, d.adrelid) AS column_default,
+                   CASE WHEN t.typname IN ('varchar', 'bpchar') AND a.atttypmod > 4
+                        THEN a.atttypmod - 4 ELSE NULL END AS max_length,
+                   t.typname AS udt_name,
+                   CASE WHEN pk.attnum IS NOT NULL THEN 1 ELSE 0 END AS is_pk
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            JOIN pg_attribute a ON a.attrelid = c.oid
+            JOIN pg_type t ON t.oid = a.atttypid
+            LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
+            LEFT JOIN (
+                SELECT i.indrelid, unnest(i.indkey) AS attnum
+                FROM pg_index i
+                WHERE i.indisprimary
+            ) pk ON pk.indrelid = c.oid AND pk.attnum = a.attnum
+            WHERE n.nspname = current_schema()
+              AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+              AND a.attnum > 0 AND NOT a.attisdropped
+            ORDER BY c.relname, a.attnum
+            """
+        )
+        columns: Dict[str, Dict[str, Dict]] = {}
+        for row in columns_cur.fetchall():
+            tbl = row[0]
+            columns.setdefault(tbl, {})[row[1]] = {
+                "type": self._normalize_pg_type(row[2], row[6], row[5]),
+                "required": row[3] == "NO",
+                "default": row[4],
+                "primary_key": bool(row[7]),
+            }
+        cache = {'tables': tables, 'columns': columns}
+        self._schema_meta_cache = cache
+        return cache
+
+    def table_exists(self, table_name: str) -> bool:
+        return table_name in self._load_schema_meta()['tables']
 
     @classmethod
     def _normalize_pg_type(cls, data_type: str, udt_name: str = None,
@@ -2619,34 +2692,8 @@ class PostgreSQLAdapter(SQLDataSource):
         return name
 
     def get_table_columns(self, table_name: str) -> Dict[str, Dict]:
-        sql = """
-            SELECT c.column_name, c.data_type, c.is_nullable, c.column_default,
-                   c.character_maximum_length, c.udt_name,
-                   CASE WHEN pk.column_name IS NOT NULL THEN 1 ELSE 0 END
-            FROM information_schema.columns c
-            LEFT JOIN (
-                SELECT kcu.column_name
-                FROM information_schema.table_constraints tc
-                JOIN information_schema.key_column_usage kcu
-                  ON tc.constraint_name = kcu.constraint_name
-                 AND tc.table_schema = kcu.table_schema
-                WHERE tc.constraint_type = 'PRIMARY KEY'
-                  AND tc.table_schema = current_schema()
-                  AND tc.table_name = %s
-            ) pk ON pk.column_name = c.column_name
-            WHERE c.table_schema = current_schema() AND c.table_name = %s
-            ORDER BY c.ordinal_position
-        """
-        cursor = self.execute(sql, (table_name, table_name))
-        columns = {}
-        for row in cursor.fetchall():
-            columns[row[0]] = {
-                "type": self._normalize_pg_type(row[1], row[5], row[4]),
-                "required": row[2] == "NO",
-                "default": row[3],
-                "primary_key": bool(row[6]),
-            }
-        return columns
+        cached = self._load_schema_meta()['columns'].get(table_name) or {}
+        return {name: dict(info) for name, info in cached.items()}
 
     def drop_column(self, table_name: str, column_name: str) -> bool:
         table_name = validate_table_name(table_name)
@@ -2753,6 +2800,8 @@ class PostgreSQLAdapter(SQLDataSource):
             params = None
         sql = translate_sql_to_postgres(command, has_params=params is not None)
         args = tuple(params) if params is not None else None
+        if sql and re.match(r'\s*(?:CREATE|ALTER|DROP|TRUNCATE)\b', sql, re.I):
+            self._schema_meta_cache = None
 
         # 事务内游标，或测试/调用方注入的游标（不依赖连接池）
         if self._cursor is not None:

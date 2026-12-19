@@ -89,7 +89,7 @@ def _query_names(data_source, kind_sql: str) -> Set[str]:
     if dialect in ("postgresql", "postgres", "pg"):
         cursor = data_source.execute(
             "SELECT table_name AS name FROM information_schema.tables "
-            "WHERE table_schema = 'public'"
+            "WHERE table_schema = current_schema()"
         )
     else:
         cursor = data_source.execute(

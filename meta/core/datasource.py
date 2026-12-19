@@ -40,6 +40,17 @@ _data_source_cache_stats = {
 # 「中途 shutdown → 后续合法重建」场景（如多库隔离测试）仍可工作。
 _data_sources_shutdown = False
 
+# [P2 批 51] 测试守卫注入的 SQLite→平台数据源重定向钩子（生产恒为 None，零影响）。
+# 用途：PG 测试命名空间下业务模块仍常见 `get_data_source('sqlite', database=get_meta_db_path())`
+# 取"平台库"；单库语义里平台库就是当前活动 PG 数据源，需重定向而非直连本地 sqlite 文件。
+_ds_redirect_hook = None
+
+
+def set_data_source_redirect_hook(hook) -> None:
+    """注册/清除 SQLite→平台数据源重定向钩子（仅测试基础设施调用）。"""
+    global _ds_redirect_hook
+    _ds_redirect_hook = hook
+
 
 def is_data_sources_shutdown() -> bool:
     """是否已进入数据源收尾窗口（供 _ensure_pool 守卫使用）。"""
@@ -601,6 +612,16 @@ def get_data_source(source_type: str, **kwargs) -> DataSource:
 
     # [V007.24] cache key: (type, db_path)
     db_path = str(kwargs.get("database", kwargs.get("path", "")))
+
+    # [P2 批 51] 平台库重定向（仅测试守卫在非 SQLite 后端下注入；生产恒 None）
+    if dst == DataSourceType.SQLITE and _ds_redirect_hook is not None:
+        try:
+            redirected = _ds_redirect_hook(db_path)
+        except Exception:
+            redirected = None
+        if redirected is not None:
+            return redirected
+
     cache_key = (dst, db_path)
 
     hit_instance = None
