@@ -227,7 +227,7 @@ Phase 5 业务切换与验证：Comparison/Setup Data Reports、健康检查、�
 |---|---|---|---|
 | CD-2 | `type_definitions` 租户级迁移：`tenant_id`、租户视图、唯一键、模板/租户初始化、守卫/缓存/测试 | 跨租户隔离；回填/模板复制幂等；引用/编号绑定正确 | 20.1 已决策；平台模板口径确认 |
 | CD-3 | Document Conversion 租户级与 Copy Control 归一：`doc_flow_rule` 平台默认+租户覆盖；方向/过滤/公式/映射/拆合声明式；发布/审计 | 下推/拉单/分拆/合并/过滤/公式场景；租户覆盖生效；无效配置阶段拒绝；`doc_flow_edges` 一致 | CD-1、CD-2（类型约束）、表达式 owner |
-| AI-L4 | 主数据种子与配置包入口/账本隔离：独立 manifest/导入服务/行级错误/冲突策略 | 主数据不能进 Customizing Package；seed dry-run/幂等/冲突通过 | P2，可与 CD-2 并行 |
+| AI-L4（契约映射已完成 2026-12-19） | 主数据种子与配置包入口/账本隔离：`meta/core/master_data_seed_contract.py` 提供独立 seed manifest/seed_ref 校验、配置包种子隔离断言、零写入 dry-run 规划（insert/update/skip/preserve/manual_merge + 行级错误）；运行时导入服务/独立账本按 CD-4 门禁落码 | 主数据不能进 Customizing Package；seed dry-run/幂等/冲突通过（`test_master_data_seed_contract.py`） | P2，可与 CD-2 并行 |
 | AI-L7 | 升级预览与兼容性评估：统一 `predicted_disposition`（insert/update/skip/preserve/manual_merge/revert）+ 冲突优先级/审阅状态；N-1 升级/回滚/迁移 roundtrip/租户覆盖保留测试集；dry-run 零写入报告 | 预览 dry-run 零写入；预测处置/冲突报告可导出；N-1 升级/回滚/覆盖保留测试通过 | AI-L0；包契约随 CD-4 落地 |
 
 ### Phase 3：扩展包与通用 Package 运行时（真实触发门禁后）
