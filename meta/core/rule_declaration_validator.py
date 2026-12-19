@@ -288,6 +288,13 @@ def validate_doc_flow_rules(
                 'DOC_FLOW_DUPLICATE', rule_id, 'rule_id 重复'))
         seen.add(rule_id)
 
+        # [CD-3 2026-12-19] doc_conversion 契约 owner：方向/合并策略/表达式/hook
+        # 引用静态校验（不依赖 BO 注册表，统一收口到 doc_conversion_contract）
+        from meta.core.doc_conversion_contract import validate_rule_definition
+        for item in validate_rule_definition(rule, check_schema=False):
+            errors.append(DeclarationError(
+                item['code'], rule_id, item['message']))
+
         if not known:
             continue
 

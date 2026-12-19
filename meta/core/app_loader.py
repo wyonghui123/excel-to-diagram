@@ -181,6 +181,14 @@ class DocFlowRuleDecl:
     split_key: List[str] = field(default_factory=list)        # 分单键字段名
     target_line_bo: str = ""             # 明细行 BO；空 = 单表模式
     head_fk_field: str = ""              # 明细行→单头 外键字段（显式声明优先）
+    # [CD-3 2026-12-19] 方向 / 类型约束 / 合并（租户覆盖经 doc_conversion_contract）
+    direction: str = "push"              # push=下推 / pull=拉单
+    source_doc_type: str = ""            # 源单据类型约束（type_definitions.code）
+    target_doc_type: str = ""            # 目标单据类型约束
+    source_line_type: str = ""           # 源行类型约束
+    target_line_type: str = ""           # 目标行类型约束
+    merge_key: List[str] = field(default_factory=list)        # 合并匹配键字段名
+    merge_strategy: str = "sum"          # 合并数量聚合策略
 
     def to_store_dict(self) -> Dict[str, Any]:
         """转成 doc_flow_rule_store.upsert_rules 需要的字典。"""
@@ -191,6 +199,11 @@ class DocFlowRuleDecl:
             "source_qty_field": self.source_qty_field,
             "target_qty_field": self.target_qty_field,
             "pool": self.pool,
+            "direction": self.direction,
+            "source_doc_type": self.source_doc_type,
+            "target_doc_type": self.target_doc_type,
+            "source_line_type": self.source_line_type,
+            "target_line_type": self.target_line_type,
             "check_hook": self.check_hook,
             "map_hook": self.map_hook,
             "create_hook": self.create_hook,
@@ -200,6 +213,8 @@ class DocFlowRuleDecl:
             "transform": dict(self.transform),
             "lookup_ref": dict(self.lookup_ref),
             "split_key": list(self.split_key),
+            "merge_key": list(self.merge_key),
+            "merge_strategy": self.merge_strategy,
             "target_line_bo": self.target_line_bo,
             "head_fk_field": self.head_fk_field,
         }
@@ -608,6 +623,11 @@ def _parse_doc_flow(raw: Dict[str, Any], app_id: str) -> tuple:
             source_qty_field=_optional_str(item, "source_qty_field") or "quantity",
             target_qty_field=_optional_str(item, "target_qty_field"),
             pool=_optional_str(item, "pool") or "default",
+            direction=_optional_str(item, "direction") or "push",
+            source_doc_type=_optional_str(item, "source_doc_type"),
+            target_doc_type=_optional_str(item, "target_doc_type"),
+            source_line_type=_optional_str(item, "source_line_type"),
+            target_line_type=_optional_str(item, "target_line_type"),
             check_hook=_optional_str(item, "check_hook"),
             map_hook=_optional_str(item, "map_hook"),
             create_hook=_optional_str(item, "create_hook"),
@@ -618,6 +638,8 @@ def _parse_doc_flow(raw: Dict[str, Any], app_id: str) -> tuple:
             transform=_parse_str_map(item, "transform", ctx, "字段转换表达式"),
             lookup_ref=_parse_str_map(item, "lookup_ref", ctx, "码表编码"),
             split_key=_parse_split_key(item, ctx),
+            merge_key=_parse_str_list(item, "merge_key", ctx, "合并键字段名"),
+            merge_strategy=_optional_str(item, "merge_strategy") or "sum",
             target_line_bo=_optional_str(item, "target_line_bo"),
             head_fk_field=_optional_str(item, "head_fk_field"),
         )

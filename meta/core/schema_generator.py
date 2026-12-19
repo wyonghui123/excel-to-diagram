@@ -136,6 +136,11 @@ def enum_check_values(field: MetaField) -> List[str]:
 
 # 运行时内部状态（审计成败 / 账号冻结）由业务代码写入，不受 YAML 枚举约束；
 # 若自动生成 CHECK，会拦截 success/failure/denied 等合法写入，故豁免。
+# [CD-3 2026-12-19] 运行期/Migration 拥有 DDL 的表：元数据声明进 meta/schemas
+# （供规则目录/审计/字段契约派生），但 schema 基线不预建表——由迁移链按序建表
+# 并在末尾迁移重建到 YAML 终态，避免旧迁移的 ON CONFLICT(rule_id) 与租户覆盖键冲突。
+RUNTIME_MANAGED_TABLES = frozenset({'doc_flow_rule'})
+
 CHECK_EXEMPT_COLUMNS = {
     ("users", "status"),
     ("audit_logs", "status"),
@@ -495,6 +500,8 @@ class SchemaGenerator:
         # 写锚不生成 DDL：物理表结构由被锚定对象自身的 schema 负责。
         if is_write_anchor(meta_object):
             return ""
+        if meta_object.table_name in RUNTIME_MANAGED_TABLES:
+            return ""
 
         if not meta_object.table_name:
             return ""
@@ -850,6 +857,8 @@ class SchemaGenerator:
         3. 查询分析推荐（source=QUERY_ANALYSIS）
         """
         if meta_object.object_type in [ObjectType.VIEW, ObjectType.VIRTUAL]:
+            return []
+        if meta_object.table_name in RUNTIME_MANAGED_TABLES:
             return []
         
         from meta.core.index_rule_engine import IndexRuleEngine

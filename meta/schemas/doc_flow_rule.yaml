@@ -1,0 +1,429 @@
+# 单据流规则（doc_conversion）元数据声明 — CD-3 / spec-rule-model-evolution §15.15.4
+#
+# 口径:
+#   ① 规则是租户级可覆盖配置：tenant_id=0 为平台默认规则，tenant_id>0 为租户覆盖行；
+#      唯一性 = (tenant_id, rule_id)，租户覆盖按 rule_id 命中时优先于平台默认。
+#   ② tenancy: exempt —— 0=平台默认 / N=租户覆盖，读路径由 doc_flow_rule_store
+#      的租户优先解析显式处理，不适用单值 tenant_id 谓词（详见 tenancy.py）。
+#   ③ 方向/条件/公式/字段映射/分拆/合并为声明式字段；hook 列（check/map/create）
+#      必须解析到 rule_extensions 注册项，禁止任意字符串脚本。
+#   ④ 本对象不进 RULE_ACTION_TARGETS / DECISION_TYPES；发布走 doc_conversion_contract。
+id: doc_flow_rule
+name: 单据流规则
+table_name: doc_flow_rule
+tenancy: exempt
+description: 单据流转（下推/拉单/分拆/合并/过滤/公式）规则声明与租户覆盖载体
+display_name_field: rule_id
+
+semantics:
+  meaning: 单据流转规则
+  category: business_config
+  business_key: [tenant_id, rule_id]
+  aliases:
+    - 单据流规则
+    - doc conversion rule
+    - doc flow rule
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: tenant_id
+    name: 租户
+    type: integer
+    db_column: tenant_id
+    required: true
+    default: 0
+    description: 0=平台默认规则；非 0=租户覆盖规则
+    semantics:
+      meaning: 规则归属租户（0 为平台默认）
+      immutable: true
+      data_category: code
+    ui:
+      widget: number
+      readonly: true
+
+  - id: rule_id
+    name: 规则标识
+    type: string
+    db_column: rule_id
+    required: true
+    max_length: 80
+    description: 规则唯一标识（同租户内唯一；租户覆盖沿用平台 rule_id）
+    semantics:
+      meaning: 单据流规则标识
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: source_bo
+    name: 来源对象
+    type: string
+    db_column: source_bo
+    required: true
+    max_length: 64
+    description: 源 BO 的 YAML id
+    semantics:
+      meaning: 源业务对象
+      data_category: code
+    ui:
+      widget: input
+
+  - id: target_bo
+    name: 目标对象
+    type: string
+    db_column: target_bo
+    required: true
+    max_length: 64
+    description: 目标 BO 的 YAML id
+    semantics:
+      meaning: 目标业务对象
+      data_category: code
+    ui:
+      widget: input
+
+  - id: direction
+    name: 转单方向
+    type: string
+    db_column: direction
+    required: true
+    default: push
+    max_length: 16
+    description: push=源单据下推；pull=目标单据从源拉取（词表 owner = doc_conversion_contract.DIRECTIONS）
+    semantics:
+      meaning: 单据转换方向
+      filterable: true
+      filter_type: enum
+      filter_label: 转单方向
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: source_qty_field
+    name: 来源数量字段
+    type: string
+    db_column: source_qty_field
+    required: true
+    default: quantity
+    max_length: 64
+    description: 源行数量列（默认 quantity）
+    semantics:
+      meaning: 来源数量字段
+      data_category: code
+    ui:
+      widget: input
+
+  - id: target_qty_field
+    name: 目标数量字段
+    type: string
+    db_column: target_qty_field
+    required: true
+    default: ""
+    max_length: 64
+    description: 目标行数量列；留空沿用默认 quantity
+    semantics:
+      meaning: 目标数量字段
+      data_category: code
+    ui:
+      widget: input
+
+  - id: source_doc_type
+    name: 来源单据类型
+    type: string
+    db_column: source_doc_type
+    required: true
+    default: ""
+    max_length: 64
+    description: 可选：按 type_definitions(code) 约束源单据头类型（空=不限）
+    semantics:
+      meaning: 来源单据类型约束
+      data_category: code
+    ui:
+      widget: input
+
+  - id: target_doc_type
+    name: 目标单据类型
+    type: string
+    db_column: target_doc_type
+    required: true
+    default: ""
+    max_length: 64
+    description: 可选：目标单据头类型约束（空=不限）
+    semantics:
+      meaning: 目标单据类型约束
+      data_category: code
+    ui:
+      widget: input
+
+  - id: source_line_type
+    name: 来源行类型
+    type: string
+    db_column: source_line_type
+    required: true
+    default: ""
+    max_length: 64
+    description: 可选：源行类型约束（空=不限）
+    semantics:
+      meaning: 来源行类型约束
+      data_category: code
+    ui:
+      widget: input
+
+  - id: target_line_type
+    name: 目标行类型
+    type: string
+    db_column: target_line_type
+    required: true
+    default: ""
+    max_length: 64
+    description: 可选：目标行类型约束（空=不限）
+    semantics:
+      meaning: 目标行类型约束
+      data_category: code
+    ui:
+      widget: input
+
+  - id: pool
+    name: 规则池
+    type: string
+    db_column: pool
+    required: true
+    default: default
+    max_length: 32
+    description: 规则池（first 命中 / 多池隔离）
+    semantics:
+      meaning: 规则池
+      data_category: code
+    ui:
+      widget: input
+
+  - id: condition
+    name: 过滤条件
+    type: text
+    db_column: condition
+    required: true
+    default: ""
+    description: 过滤条件表达式（复用既有表达式 owner，禁止第二套 AST/脚本）
+    semantics:
+      meaning: 转单过滤条件
+    ui:
+      widget: textarea
+
+  - id: field_map
+    name: 字段映射
+    type: json
+    db_column: field_map
+    required: true
+    default: "{}"
+    description: 源字段 → 目标字段映射 JSON
+    semantics:
+      meaning: 字段映射配置
+    ui:
+      widget: textarea
+
+  - id: copied_fields
+    name: 复制字段
+    type: json
+    db_column: copied_fields
+    required: true
+    default: "[]"
+    description: 抬头/行直接复制的字段名列表
+    semantics:
+      meaning: 复制字段列表
+    ui:
+      widget: textarea
+
+  - id: transform
+    name: 公式转换
+    type: json
+    db_column: transform
+    required: true
+    default: "{}"
+    description: 目标字段公式转换表达式 JSON（复用表达式 owner）
+    semantics:
+      meaning: 公式转换配置
+    ui:
+      widget: textarea
+
+  - id: lookup_ref
+    name: 引用查表
+    type: json
+    db_column: lookup_ref
+    required: true
+    default: "{}"
+    description: 引用码表/主数据查表配置 JSON（数据源 doc_flow_lookup）
+    semantics:
+      meaning: 查表映射配置
+    ui:
+      widget: textarea
+
+  - id: split_key
+    name: 分拆键
+    type: json
+    db_column: split_key
+    required: true
+    default: "[]"
+    description: 行分拆分组键字段列表（空=不分拆）
+    semantics:
+      meaning: 分拆键配置
+    ui:
+      widget: textarea
+
+  - id: merge_key
+    name: 合并键
+    type: json
+    db_column: merge_key
+    required: true
+    default: "[]"
+    description: 多来源合并匹配键字段列表（空=不合并）
+    semantics:
+      meaning: 合并键配置
+    ui:
+      widget: textarea
+
+  - id: merge_strategy
+    name: 合并策略
+    type: string
+    db_column: merge_strategy
+    required: true
+    default: sum
+    max_length: 16
+    description: 合并数量聚合策略（sum/first/last/max/min/count；owner = doc_conversion_contract.MERGE_STRATEGIES）
+    semantics:
+      meaning: 合并聚合策略
+      data_category: code
+    ui:
+      widget: select
+
+  - id: target_line_bo
+    name: 目标行对象
+    type: string
+    db_column: target_line_bo
+    required: true
+    default: ""
+    max_length: 64
+    description: 目标行 BO 标识（可选）
+    semantics:
+      meaning: 目标行对象
+      data_category: code
+    ui:
+      widget: input
+
+  - id: head_fk_field
+    name: 抬头外键字段
+    type: string
+    db_column: head_fk_field
+    required: true
+    default: ""
+    max_length: 64
+    description: 目标行回指抬头的 FK 字段名（可选）
+    semantics:
+      meaning: 行抬头外键字段
+      data_category: code
+    ui:
+      widget: input
+
+  - id: display_fields
+    name: 展示字段
+    type: json
+    db_column: display_fields
+    required: true
+    default: "[]"
+    description: 转单选择器展示字段列表
+    semantics:
+      meaning: 展示字段列表
+    ui:
+      widget: textarea
+
+  - id: check_hook
+    name: 校验钩子
+    type: string
+    db_column: check_hook
+    nullable: true
+    max_length: 128
+    description: 前置校验 hook 标识；必须解析到 rule_extensions 注册项
+    semantics:
+      meaning: 校验钩子
+      data_category: code
+    ui:
+      widget: input
+
+  - id: map_hook
+    name: 映射钩子
+    type: string
+    db_column: map_hook
+    nullable: true
+    max_length: 128
+    description: 映射 hook 标识；必须解析到 rule_extensions 注册项
+    semantics:
+      meaning: 映射钩子
+      data_category: code
+    ui:
+      widget: input
+
+  - id: create_hook
+    name: 创建钩子
+    type: string
+    db_column: create_hook
+    nullable: true
+    max_length: 128
+    description: 创建 hook 标识；必须解析到 rule_extensions 注册项
+    semantics:
+      meaning: 创建钩子
+      data_category: code
+    ui:
+      widget: input
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 16
+    description: active=可派生；deprecated=停新不禁旧（运行态由 set_rule_status 显式变更）
+    semantics:
+      meaning: 规则运行状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    nullable: true
+    description: 创建时间
+    semantics:
+      meaning: 规则创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 更新时间
+    semantics:
+      meaning: 规则更新时间
+      audit_field: true
+
+indexes:
+  # 租户覆盖键：(tenant_id, rule_id)；平台默认行 tenant_id=0
+  - fields: [tenant_id, rule_id]
+    unique: true
+    name: uq_doc_flow_rule_tenant_rule
+  - fields: [tenant_id, source_bo, target_bo, status]
+    name: idx_doc_flow_rule_source_target
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

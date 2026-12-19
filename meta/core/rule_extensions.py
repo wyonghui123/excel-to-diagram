@@ -2,7 +2,8 @@
 """受控扩展注册表（M10a / spec-rule-model-evolution §15.4）。
 
 唯一 owner:
-  · ``EXTENSION_KINDS``：fact_provider / metric / action_handler；
+  · ``EXTENSION_KINDS``：fact_provider / metric / action_handler /
+    doc_flow_hook（CD-3：单据流规则 hook 引用注册项）；
   · 扩展 manifest 词表与契约校验；
   · 租户白名单、禁用/未知/异常错误码与失败隔离；
   · explain/audit trace 所需的 extension_id/version/kind。
@@ -44,7 +45,8 @@ EXTENSION_ERROR_CODES: Tuple[str, ...] = (
 )
 
 #: 扩展类别 owner 词表（禁止消费者私造 kind）
-EXTENSION_KINDS: Tuple[str, ...] = ('fact_provider', 'metric', 'action_handler')
+EXTENSION_KINDS: Tuple[str, ...] = (
+    'fact_provider', 'metric', 'action_handler', 'doc_flow_hook')
 
 #: hook 契约版本兼容矩阵（扩展 manifest.hook_version 必须命中；新版本需显式登记）
 HOOK_CONTRACT_VERSIONS: Tuple[str, ...] = ('v1',)
@@ -523,6 +525,11 @@ def _validate_contract(spec: ExtensionSpec) -> None:
         _validate_metric_contract(spec, err_cls)
     elif spec.kind == 'action_handler':
         _validate_action_contract(spec, err_cls)
+    elif spec.kind == 'doc_flow_hook':
+        # CD-3：单据流 hook 只允许引用注册项（名称由契约声明，不接受任意脚本）
+        hook_name = str(spec.contract.get('hook') or '').strip()
+        if not hook_name:
+            raise _invalid('doc_flow_hook 契约缺 hook 名称', **ctx)
 
 
 class ExtensionRegistry:

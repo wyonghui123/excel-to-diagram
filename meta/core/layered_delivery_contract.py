@@ -50,6 +50,6 @@ CONFIG_PACKAGE_MODULE_PATTERN = '*customizing_package*.py'
 LAYER_LIST_OWNER = 'meta/core/layered_delivery_contract.py'
 
 #: 已知元数据债务（CD-x 落地前只在审计中以 info 登记，不阻断 --strict）
-KNOWN_METADATA_DEBT = {
-    'doc_flow_rule': 'CD-3',
-}
+#: CD-3 已把 doc_flow_rule 迁入 meta/schemas/doc_flow_rule.yaml（含 tenant_id），
+#: 当前无遗留债务（保留空映射以便后续新债务显式登记审计）。
+KNOWN_METADATA_DEBT: Dict[str, str] = {}

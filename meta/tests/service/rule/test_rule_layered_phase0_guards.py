@@ -23,8 +23,10 @@ def test_phase0_audits_pass_on_repo():
     )
     assert [item for item in findings
             if item['level'] in ('error', 'warning')] == []
-    assert any(item['code'] == 'METADATA_SCHEMA_DEBT'
-               and item['level'] == 'info' for item in findings)
+    # CD-3：doc_flow_rule 元数据债务已清零（schema 已迁入且含 tenant_id）
+    assert not any(item['code'] == 'METADATA_SCHEMA_DEBT' for item in findings)
+    from meta.core import schema_metadata as sm
+    assert 'tenant_id' in sm.schema_field_names('doc_flow_rule')
 
 
 def test_layered_delivery_detects_forbidden_rule_target(monkeypatch):
