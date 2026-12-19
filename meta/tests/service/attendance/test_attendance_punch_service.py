@@ -61,6 +61,7 @@ CREATE TABLE attendance_groups (
     work_time_system_id INTEGER,
     default_shift_id INTEGER,
     calendar_id INTEGER,
+    work_location_id INTEGER,
     punch_rule_id INTEGER,
     approval_policy_id INTEGER,
     effective_from DATETIME, effective_to DATETIME,
@@ -80,6 +81,7 @@ CREATE TABLE attendance_punch_records (
     punch_type VARCHAR(16) NOT NULL DEFAULT 'UNKNOWN',
     method VARCHAR(16) NOT NULL DEFAULT 'MANUAL',
     group_id INTEGER,
+    work_location_id INTEGER,
     location_lat REAL, location_lng REAL,
     wifi_bssid VARCHAR(64), device_id VARCHAR(64),
     device_fingerprint VARCHAR(128), ip_address VARCHAR(64),
@@ -105,6 +107,15 @@ CREATE UNIQUE INDEX uq_spr_client
     WHERE client_uuid IS NOT NULL;
 CREATE UNIQUE INDEX uq_spr_origin
     ON attendance_punch_records(tenant_id, origin_type, origin_id);
+
+CREATE TABLE locations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    latitude REAL,
+    longitude REAL
+);
 """
 
 
@@ -341,6 +352,100 @@ def test_record_punch_without_outbox_table_is_noop(conn):
     # 默认 fixture 无 event_outbox 表 → 业务写不受影响
     r = record_punch(conn, TENANT, _payload())
     assert r['status'] == _STATUS_VALID
+
+
+# ---------------------------------------------------------------------------
+# T01 站点围栏 / 模拟定位 / WiFi 与设备白名单 / 站点快照
+# ---------------------------------------------------------------------------
+
+def _bind_site(conn, lat=31.2304, lng=121.4737):
+    conn.execute(
+        "INSERT INTO locations (id, tenant_id, code, name, latitude, longitude) "
+        "VALUES (1, 1, 'SITE-SH', '上海园区', ?, ?)", (lat, lng))
+    conn.execute('UPDATE attendance_groups SET work_location_id = 1 WHERE id = 1')
+    conn.commit()
+
+
+def test_gps_within_radius_is_valid_and_snapshots_work_location(conn):
+    _bind_site(conn)
+    r = record_punch(conn, TENANT, _payload(
+        location_lat=31.2305, location_lng=121.4738))
+    assert r['status'] == _STATUS_VALID
+    row = conn.execute(
+        'SELECT work_location_id FROM attendance_punch_records WHERE id = ?',
+        (r['record_id'],)).fetchone()
+    assert row[0] == 1
+
+
+def test_gps_outside_radius_is_invalid(conn):
+    _bind_site(conn)
+    r = record_punch(conn, TENANT, _payload(
+        location_lat=31.2500, location_lng=121.4737))
+    assert r['status'] == 'INVALID'
+
+
+def test_gps_missing_coordinates_is_invalid(conn):
+    _bind_site(conn)
+    r = record_punch(conn, TENANT, _payload())
+    assert r['status'] == 'INVALID'
+
+
+def test_mock_location_is_invalid_when_site_has_geo(conn):
+    _bind_site(conn)
+    r = record_punch(conn, TENANT, _payload(
+        location_lat=31.2305, location_lng=121.4738, is_mock_location=True))
+    assert r['status'] == 'INVALID'
+
+
+def test_site_without_geo_keeps_gps_compat(conn):
+    _bind_site(conn, lat=None, lng=None)
+    r = record_punch(conn, TENANT, _payload())
+    assert r['status'] == _STATUS_VALID
+    row = conn.execute(
+        'SELECT work_location_id FROM attendance_punch_records WHERE id = ?',
+        (r['record_id'],)).fetchone()
+    assert row[0] == 1
+
+
+def test_wifi_whitelist(conn):
+    conn.execute(
+        "UPDATE attendance_punch_rules SET wifi_bssids = ? WHERE id = 1",
+        ('["AA:BB:CC"]',))
+    conn.commit()
+    hit = record_punch(conn, TENANT, _payload(
+        method='WIFI', wifi_bssid='AA:BB:CC', punch_time='2026-12-10T09:00:00'))
+    assert hit['status'] == _STATUS_VALID
+    miss = record_punch(conn, TENANT, _payload(
+        method='WIFI', wifi_bssid='DD:EE:FF', punch_time='2026-12-10T10:00:00'))
+    assert miss['status'] == 'INVALID'
+    conn.execute("UPDATE attendance_punch_rules SET wifi_bssids = '[]' WHERE id = 1")
+    conn.commit()
+    free = record_punch(conn, TENANT, _payload(
+        method='WIFI', wifi_bssid='DD:EE:FF', punch_time='2026-12-10T11:00:00'))
+    assert free['status'] == _STATUS_VALID
+
+
+def test_device_whitelist(conn):
+    conn.execute(
+        "UPDATE attendance_punch_rules SET methods = ?, device_ids = ? WHERE id = 1",
+        ('["GPS","WIFI","DEVICE"]', '["DEV-1"]'))
+    conn.commit()
+    hit = record_punch(conn, TENANT, _payload(
+        method='DEVICE', device_id='DEV-1', punch_time='2026-12-10T09:00:00'))
+    assert hit['status'] == _STATUS_VALID
+    miss = record_punch(conn, TENANT, _payload(
+        method='DEVICE', device_id='DEV-2', punch_time='2026-12-10T10:00:00'))
+    assert miss['status'] == 'INVALID'
+    conn.execute("UPDATE attendance_punch_rules SET device_ids = '[]' WHERE id = 1")
+    conn.commit()
+    free = record_punch(conn, TENANT, _payload(
+        method='DEVICE', device_id='DEV-2', punch_time='2026-12-10T11:00:00'))
+    assert free['status'] == _STATUS_VALID
+
+
+def test_method_not_in_punch_rule_is_invalid(conn):
+    r = record_punch(conn, TENANT, _payload(method='FACE'))
+    assert r['status'] == 'INVALID'
 
 
 def test_raw_payload_masked_and_size_checked(conn):

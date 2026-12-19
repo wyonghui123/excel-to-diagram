@@ -39,6 +39,8 @@ CREATE TABLE absence_reasons (
     sort_order INTEGER NOT NULL DEFAULT 0,
     status VARCHAR(16) NOT NULL DEFAULT 'active',
     org_id INTEGER,
+    effective_from DATE,
+    effective_to DATE,
     created_at DATETIME,
     updated_at DATETIME,
     uid TEXT(40),
@@ -53,6 +55,7 @@ CREATE TABLE absence_requests (
     reason_id INTEGER,
     reason VARCHAR(500),
     status VARCHAR(16) NOT NULL DEFAULT 'draft',
+    start_at DATETIME,
     updated_at DATETIME,
     FOREIGN KEY (reason_id) REFERENCES absence_reasons(id)
 );
@@ -76,6 +79,15 @@ def conn():
         ],
     )
     c.executemany(
+        'INSERT INTO absence_reasons '
+        '(id, tenant_id, code, name, absence_type_id, status, effective_from, effective_to) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+            (6, 1, 'ANNUAL_EXPIRED', '年假-已过期', 1, 'active', '2025-01-01', '2025-12-31'),
+            (7, 1, 'ANNUAL_FUTURE', '年假-未生效', 1, 'active', '2027-01-01', None),
+        ],
+    )
+    c.executemany(
         'INSERT INTO absence_requests '
         '(id, tenant_id, employee_id, absence_type_id, reason_id, status) '
         'VALUES (?, ?, ?, ?, ?, ?)',
@@ -86,8 +98,11 @@ def conn():
             (13, 1, 100, 1, 4, 'draft'),
             (14, 1, 100, 1, 5, 'draft'),
             (15, 1, 100, 1, None, 'draft'),
+            (16, 1, 100, 1, 6, 'draft'),
         ],
     )
+    c.execute(
+        "UPDATE absence_requests SET start_at = '2026-12-10T09:00:00' WHERE id IN (10, 16)")
     c.commit()
     yield c
     c.close()
@@ -135,6 +150,20 @@ def test_跨租户视为不存在(conn):
         validate_reason_reference(conn, TENANT, 5, 1)
 
 
+def test_过期原因按业务日期拒绝(conn):
+    with pytest.raises(ValueError, match='ABSENCE_REASON_NOT_EFFECTIVE'):
+        validate_reason_reference(conn, TENANT, 6, 1, work_date='2026-12-10')
+    assert validate_reason_reference(
+        conn, TENANT, 6, 1, work_date='2025-06-01')['id'] == 6
+
+
+def test_未生效原因按业务日期拒绝(conn):
+    with pytest.raises(ValueError, match='ABSENCE_REASON_NOT_EFFECTIVE'):
+        validate_reason_reference(conn, TENANT, 7, 1, work_date='2026-12-10')
+    assert validate_reason_reference(
+        conn, TENANT, 7, 1, work_date='2027-01-05')['id'] == 7
+
+
 @pytest.mark.parametrize('empty', [None, 0])
 def test_未选原因直接返回空(conn, empty):
     assert validate_reason_reference(conn, TENANT, empty, 1) is None
@@ -161,6 +190,12 @@ def test_提交时拦截停用原因(conn):
     with pytest.raises(ValueError, match='ABSENCE_REASON_INACTIVE'):
         submit_absence_request(conn, TENANT, 12)
     assert _status(conn, 12) == 'draft'
+
+
+def test_提交时拦截过期原因(conn):
+    with pytest.raises(ValueError, match='ABSENCE_REASON_NOT_EFFECTIVE'):
+        submit_absence_request(conn, TENANT, 16)
+    assert _status(conn, 16) == 'draft'
 
 
 def test_提交时放行未选原因(conn):

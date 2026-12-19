@@ -7,6 +7,10 @@
 #     语义不同，不可互相替代（§11 S9）。
 #   - round_to_schedule=true 时先对齐班次边界，忽略断点取整（§11 S8 / R-ATT-8）。
 #   - face_required=true 时 methods 至少包含一个非 FACE 方式（合规替代，§12 H4）。
+#   - gps_radius_m / wifi_bssids / device_ids 在考勤组绑定工作站点（attendance_group.work_location_id）
+#     的坐标或配置白名单时由打卡服务消费；站点未配置坐标时不启用距离校验。
+#   - 时点有效性 = status=active 且 (effective_from 为空或 <= 业务日期) 且
+#     (effective_to 为空或 >= 业务日期)；status 只表生命周期/停用。
 # ============================================
 
 id: attendance_punch_rule
@@ -123,7 +127,7 @@ fields:
     db_column: gps_radius_m
     required: true
     default: 100
-    description: GPS 打卡允许半径，默认 100 米
+    description: GPS 打卡允许半径，默认 100 米；考勤组绑定站点坐标时由打卡服务按 Haversine 距离消费
     constraints:
       - type: numeric_range
         gte: 0
@@ -140,7 +144,7 @@ fields:
     type: json
     db_column: wifi_bssids
     nullable: true
-    description: '允许的 WiFi BSSID 数组（去重，单值 ≤ 64 字符）'
+    description: '允许的 WiFi BSSID 数组（去重，单值 ≤ 64 字符）；非空时打卡服务校验 WIFI 打卡 BSSID 命中白名单'
     semantics:
       meaning: 允许的 WiFi BSSID 列表
       json_contract:
@@ -159,7 +163,7 @@ fields:
     type: json
     db_column: device_ids
     nullable: true
-    description: '允许的考勤机设备编号数组（去重，单值 ≤ 64 字符）'
+    description: '允许的考勤机设备编号数组（去重，单值 ≤ 64 字符）；非空时打卡服务校验 DEVICE 打卡设备命中白名单'
     semantics:
       meaning: 允许的考勤机设备列表
       json_contract:
@@ -395,6 +399,34 @@ fields:
       fieldGroup: 补签限额
       fieldGroupPosition: 190
 
+  - id: effective_from
+    name: 生效起始
+    type: date
+    db_column: effective_from
+    nullable: true
+    description: 生效起始日（含）；NULL 表示不限起点
+    semantics:
+      meaning: 生效起始日期
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 191
+      hidden_in_list: true
+
+  - id: effective_to
+    name: 生效截止
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效截止日（含）；NULL 表示不限终点
+    semantics:
+      meaning: 生效截止日期
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 192
+      hidden_in_list: true
+
   - id: org_id
     name: 归属组织
     type: integer
@@ -494,6 +526,12 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+validations:
+  - field: effective_to
+    rule: min
+    other_field: effective_from
+    message: 结束日期不得早于开始日期
+
 indexes:
   - fields: [code]
     unique: true
@@ -582,6 +620,9 @@ ui_view_config:
         columns:
           - fields: [makeup_max_days_after, makeup_max_times_per_month]
           - fields: [makeup_max_minutes, makeup_escalate_after]
+      - title: 有效期
+        columns:
+          - fields: [effective_from, effective_to]
   detail:
     layout: tabs
     title: 打卡规则详情
@@ -605,6 +646,8 @@ ui_view_config:
           - makeup_max_times_per_month
           - makeup_max_minutes
           - makeup_escalate_after
+          - effective_from
+          - effective_to
 
 category_config:
   create_permission: attendance_punch_rule:create

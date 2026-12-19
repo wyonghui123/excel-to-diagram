@@ -4,7 +4,10 @@
 # 定位: 员工考勤归属单元，绑定工时制度、默认班次、节假日日历与打卡规则。
 # 边界:
 #   - default_shift_id 只是缺省值，实际排班以 attendance_schedule 为准（§11 S11）。
-#   - approval_policy_id 无 approval_policy 对象，仅存整数引用，不建关系。
+#   - approval_policy_id 引用规则中心 approval_policies 主键（保存时声明式校验存在性，
+#     服务读取 fail-closed）；不建关系，不另建审批策略表。
+#   - work_location_id 是考勤域唯一工作站点绑定（复用 location 的坐标/围栏）；
+#     不回退 employee/position 的 location，不读取 location.calendar_id（默认日历仍只认 calendar_id）。
 # 唯一键: U(tenant_id, code)；删除被成员 / 日排班 / 轮班模式引用时拒绝。
 # ============================================
 
@@ -277,6 +280,50 @@ fields:
       fieldGroup: 规则引用
       fieldGroupPosition: 60
 
+  - id: work_location_id
+    name: 工作站点
+    type: integer
+    db_column: work_location_id
+    nullable: true
+    description: 考勤组工作站点（复用 location，仅用于位置/围栏；默认日历仍以本对象 calendar_id 为准）
+    semantics:
+      meaning: 工作站点引用
+      display:
+        type: association
+        target_type: location
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 地点编码
+            width: 140
+          - field: name
+            label: 地点名称
+            width: 200
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+      fieldGroup: 规则引用
+      fieldGroupPosition: 65
+      hidden_in_list: true
+
   - id: punch_rule_id
     name: 打卡规则
     type: integer
@@ -325,7 +372,7 @@ fields:
     type: integer
     db_column: approval_policy_id
     nullable: true
-    description: 审批策略 ID（无 approval_policy 对象，仅存整数引用，不建关系）
+    description: 审批策略 ID（引用规则中心 approval_policies 主键；保存时校验存在性，当前仅校验与返回，不建关系、不另建审批策略表）
     semantics:
       meaning: 审批策略引用（弱引用）
       data_category: number
@@ -462,6 +509,16 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+validations:
+  - field: approval_policy_id
+    rule: exists_in
+    table: approval_policies
+    value_column: id
+    tenant_scoped: true
+    filters:
+      status: active
+    message: 审批策略不存在或不属于当前租户
+
 indexes:
   - fields: [code]
     unique: true
@@ -575,8 +632,8 @@ ui_view_config:
       - title: 规则引用
         columns:
           - fields: [work_time_system_id, default_shift_id]
-          - fields: [calendar_id, punch_rule_id]
-          - fields: [approval_policy_id]
+          - fields: [calendar_id, work_location_id]
+          - fields: [punch_rule_id, approval_policy_id]
       - title: 有效期
         columns:
           - fields: [effective_from, effective_to]
@@ -598,6 +655,7 @@ ui_view_config:
           - work_time_system_id
           - default_shift_id
           - calendar_id
+          - work_location_id
           - punch_rule_id
           - approval_policy_id
           - effective_from

@@ -7,6 +7,8 @@
 #   - 二元启停统一用 active_status（§12.8 S21）。
 #   - 布尔字段统一 is_ 前缀（LINT-6）。
 #   - 余额单位随本对象 unit，计划/台账不重复定义单位语义（§11 S10）。
+#   - 时点有效性 = status=active 且 (effective_from 为空或 <= 业务日期) 且
+#     (effective_to 为空或 >= 业务日期)；status 只表生命周期/停用。
 # ============================================
 
 id: absence_type
@@ -307,6 +309,34 @@ fields:
       fieldGroup: 规则
       fieldGroupPosition: 100
 
+  - id: effective_from
+    name: 生效起始
+    type: date
+    db_column: effective_from
+    nullable: true
+    description: 生效起始日（含）；NULL 表示不限起点
+    semantics:
+      meaning: 生效起始日期
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 101
+      hidden_in_list: true
+
+  - id: effective_to
+    name: 生效截止
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效截止日（含）；NULL 表示不限终点
+    semantics:
+      meaning: 生效截止日期
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 102
+      hidden_in_list: true
+
   - id: org_id
     name: 归属组织
     type: integer
@@ -406,6 +436,12 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+validations:
+  - field: effective_to
+    rule: min
+    other_field: effective_from
+    message: 结束日期不得早于开始日期
+
 indexes:
   - fields: [code]
     unique: true
@@ -498,6 +534,9 @@ ui_view_config:
           - fields: [certification_due_days, max_days_per_request]
           - fields: [min_unit, payroll_effect]
           - fields: [gender_limit]
+      - title: 有效期
+        columns:
+          - fields: [effective_from, effective_to]
   detail:
     layout: tabs
     title: 假期类型详情
@@ -511,6 +550,10 @@ ui_view_config:
         label: 薪资与组织
         type: fields
         fields: [payroll_effect, gender_limit, org_id, status]
+      - id: period
+        label: 有效期
+        type: fields
+        fields: [effective_from, effective_to]
 
 category_config:
   create_permission: absence_type:create

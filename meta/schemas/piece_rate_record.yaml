@@ -797,6 +797,14 @@ relations:
 
 ui_view_config:
   skip_auto_menu: true
+  menu:
+    code: att-piece-rate-record-list
+    label: 计件记录
+    route: /time-attendance/piece-rate-records
+    icon: List
+    color: '#409EFF'
+    sort_order: 210
+    parent: time-attendance
   list:
     detail_mode: drawer
     title: 计件记录

@@ -38,6 +38,7 @@ CREATE TABLE attendance_groups (
     work_time_system_id INTEGER,
     default_shift_id INTEGER,
     calendar_id INTEGER,
+    work_location_id INTEGER,
     punch_rule_id INTEGER,
     approval_policy_id INTEGER,
     effective_from DATE,
@@ -97,7 +98,25 @@ CREATE TABLE attendance_punch_rules (
     makeup_max_times_per_month INTEGER DEFAULT 3,
     makeup_max_minutes INTEGER DEFAULT 0,
     makeup_escalate_after INTEGER DEFAULT 0,
-    status VARCHAR(16) NOT NULL DEFAULT 'active'
+    status VARCHAR(16) NOT NULL DEFAULT 'active',
+    effective_from DATE,
+    effective_to DATE
+);
+
+CREATE TABLE approval_policies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(200) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'active'
+);
+
+CREATE TABLE locations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    latitude REAL,
+    longitude REAL
 );
 
 CREATE TABLE org_unit (
@@ -155,6 +174,12 @@ def conn():
                  VALUES (1, 1, 'PR-1', '默认打卡', '["GPS", "WIFI"]', 'active')""")
     c.execute("""INSERT INTO attendance_punch_rules (id, tenant_id, code, name, methods, status)
                  VALUES (2, 1, 'PR-2', '停用打卡', '["GPS"]', 'inactive')""")
+    c.execute("""INSERT INTO approval_policies (id, code, name, status)
+                 VALUES (5, 'AP-5', '默认审批策略', 'active')""")
+    c.execute("""INSERT INTO locations (id, tenant_id, code, name, latitude, longitude)
+                 VALUES (1, 1, 'SITE-SH', '上海园区', 31.2304, 121.4737)""")
+    c.execute("""INSERT INTO locations (id, tenant_id, code, name, latitude, longitude)
+                 VALUES (2, 1, 'SITE-PARTIAL', '半坐标站点', 31.2304, NULL)""")
     c.execute("""INSERT INTO attendance_groups
                  (id, tenant_id, code, name, work_time_system_id, calendar_id, punch_rule_id,
                   approval_policy_id, effective_from, effective_to, status)
@@ -259,6 +284,8 @@ def test_resolve_rules_loads_bundle(conn):
     assert rules['punch_rule']['methods'] == ['GPS', 'WIFI']
     assert rules['calendar_id'] == 9
     assert rules['approval_policy_id'] == 5
+    assert rules['work_location_id'] is None
+    assert rules['work_location'] is None
 
 
 def test_resolve_rules_missing_work_time_system(conn):
@@ -274,6 +301,64 @@ def test_resolve_rules_inactive_punch_rule(conn):
 def test_resolve_group_by_id_missing(conn):
     with pytest.raises(ValueError, match='ATTENDANCE_GROUP_MISSING'):
         svc.resolve_rules(conn, 1, 404)
+
+
+def test_resolve_group_exposes_work_location_id(conn):
+    conn.execute('UPDATE attendance_groups SET work_location_id = 1 WHERE id = 1')
+    conn.commit()
+    group = svc.resolve_group(conn, 1, 101, '2026-12-14')
+    assert group['work_location_id'] == 1
+
+
+def test_resolve_rules_loads_work_location(conn):
+    conn.execute('UPDATE attendance_groups SET work_location_id = 1 WHERE id = 1')
+    conn.commit()
+    rules = svc.resolve_rules(conn, 1, 1)
+    assert rules['work_location_id'] == 1
+    assert rules['work_location']['code'] == 'SITE-SH'
+    assert rules['work_location']['latitude'] == 31.2304
+    # 默认日历仍只认考勤组 calendar_id，不读 location.calendar_id
+    assert rules['calendar_id'] == 9
+
+
+def test_resolve_rules_missing_work_location(conn):
+    conn.execute('UPDATE attendance_groups SET work_location_id = 404 WHERE id = 1')
+    conn.commit()
+    with pytest.raises(ValueError, match='WORK_LOCATION_MISSING'):
+        svc.resolve_rules(conn, 1, 1)
+
+
+def test_resolve_rules_partial_geo_fails_closed(conn):
+    conn.execute('UPDATE attendance_groups SET work_location_id = 2 WHERE id = 1')
+    conn.commit()
+    with pytest.raises(ValueError, match='WORK_LOCATION_GEO_INVALID'):
+        svc.resolve_rules(conn, 1, 1)
+
+
+def test_resolve_rules_missing_approval_policy(conn):
+    conn.execute('UPDATE attendance_groups SET approval_policy_id = 999 WHERE id = 1')
+    conn.commit()
+    with pytest.raises(ValueError, match='APPROVAL_POLICY_MISSING'):
+        svc.resolve_rules(conn, 1, 1)
+
+
+def test_resolve_rules_inactive_approval_policy(conn):
+    conn.execute("UPDATE approval_policies SET status='inactive' WHERE id = 5")
+    conn.commit()
+    with pytest.raises(ValueError, match='APPROVAL_POLICY_MISSING'):
+        svc.resolve_rules(conn, 1, 1)
+
+
+def test_resolve_rules_punch_rule_not_effective(conn):
+    conn.execute(
+        "UPDATE attendance_punch_rules SET effective_from='2026-01-01', "
+        "effective_to='2026-01-31' WHERE id = 1")
+    conn.commit()
+    with pytest.raises(ValueError, match='PUNCH_RULE_NOT_EFFECTIVE'):
+        svc.resolve_rules(conn, 1, 1, '2026-12-14')
+    # 区间内仍可装载
+    rules = svc.resolve_rules(conn, 1, 1, '2026-01-15')
+    assert rules['punch_rule']['effective_to'] == '2026-01-31'
 
 
 # ---------------------------------------------------------------------------

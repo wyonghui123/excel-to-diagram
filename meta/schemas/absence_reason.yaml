@@ -6,6 +6,8 @@
 #   - 分类唯一维度 = absence_type_id，不设 category 枚举（两份分类必打架，§1.7 SSOT-1）。
 #   - 停用不删除：status=inactive；被申请引用时禁止删除（deletion_policy restrict）。
 #   - 不预置业务原因：迁移只播枚举（复用 active_status），原因集合属租户数据（§1.7 MD-3）。
+#   - 时点有效性 = status=active 且 (effective_from 为空或 <= 业务日期) 且
+#     (effective_to 为空或 >= 业务日期)；status 只表生命周期/停用。
 # 唯一键: U(tenant_id, code)。
 # ============================================
 
@@ -159,6 +161,34 @@ fields:
       fieldGroup: 归属
       fieldGroupPosition: 40
 
+  - id: effective_from
+    name: 生效起始
+    type: date
+    db_column: effective_from
+    nullable: true
+    description: 生效起始日（含）；NULL 表示不限起点
+    semantics:
+      meaning: 生效起始日期
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 55
+      hidden_in_list: true
+
+  - id: effective_to
+    name: 生效截止
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效截止日（含）；NULL 表示不限终点
+    semantics:
+      meaning: 生效截止日期
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 56
+      hidden_in_list: true
+
   - id: status
     name: 状态
     type: string
@@ -258,6 +288,12 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+validations:
+  - field: effective_to
+    rule: min
+    other_field: effective_from
+    message: 结束日期不得早于开始日期
+
 indexes:
   - fields: [code]
     unique: true
@@ -285,6 +321,14 @@ relations:
 
 ui_view_config:
   skip_auto_menu: true
+  menu:
+    code: att-absence-reason-list
+    label: 请假原因
+    route: /time-attendance/absence-reasons
+    icon: List
+    color: '#409EFF'
+    sort_order: 55
+    parent: time-attendance
   list:
     detail_mode: drawer
     title: 请假原因
@@ -345,6 +389,9 @@ ui_view_config:
         columns:
           - fields: [org_id, sort_order]
           - fields: [status]
+      - title: 有效期
+        columns:
+          - fields: [effective_from, effective_to]
   detail:
     layout: tabs
     title: 请假原因详情
@@ -356,7 +403,7 @@ ui_view_config:
       - id: scope
         label: 归属与状态
         type: fields
-        fields: [org_id, sort_order, status]
+        fields: [org_id, sort_order, status, effective_from, effective_to]
 
 category_config:
   create_permission: absence_reason:create

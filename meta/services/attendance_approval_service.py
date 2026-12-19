@@ -66,14 +66,15 @@ def _validate_reason(conn: sqlite3.Connection, tenant_id: int,
     提交动作，不落 reason_valid 字段。
     """
     row = conn.execute(
-        'SELECT reason_id, absence_type_id FROM {0} '
+        'SELECT reason_id, absence_type_id, start_at FROM {0} '
         'WHERE tenant_id=? AND id=?'.format(ABSENCE_TABLE),
         (tenant_id, request_id),
     ).fetchone()
     if not row:
         return
-    reason_id, absence_type_id = row[0], row[1]
-    validate_reason_reference(conn, tenant_id, reason_id, absence_type_id)
+    reason_id, absence_type_id, start_at = row[0], row[1], row[2]
+    validate_reason_reference(
+        conn, tenant_id, reason_id, absence_type_id, work_date=start_at)
 
 
 def submit_absence_request(
