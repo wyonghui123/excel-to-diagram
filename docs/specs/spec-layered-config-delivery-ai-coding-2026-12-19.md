@@ -246,6 +246,7 @@ Phase 5 业务切换与验证：Comparison/Setup Data Reports、健康检查、�
 **顺序建议**：Phase 0（AI-L0/AI-L2/AI-L1/AI-L10/AI-L11）→ Phase 1（CD-1）→ Phase 2（CD-2/CD-3、AI-L4、AI-L9 契约映射）→ Phase 3（CD-4、CD-5、CD-6、AI-L6、AI-L7、AI-L8，门禁触发后）。M9c-1/2、M10b-1+ 原门禁不变。
 
 > 2026-12-19 进展：CD-2/CD-3 已完成；CD-4/AI-L7/AI-L6 已按 §15.15.6 #5 先落 owner 纯函数、契约与审计守卫（未建运行时表/API/UI，运行时接线仍待真实分发门禁）。
+> 2026-12-19 虚拟测试分发：`meta/tests/service/package/test_virtual_extension_distribution.py` 以纯内存仿真覆盖安装（零写入 + 子包拆分）、租户覆盖/新增后升级保留与 manual_merge、revert 显式审批、种子独立 L4 轨、scope 跨租户隔离、push 与 `package_deployments` 账本契约校验（不建运行时表/API/UI）。
 
 ---
 
