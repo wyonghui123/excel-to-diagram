@@ -41,6 +41,22 @@ SYSTEM_FIELDS = frozenset({
     "deleted_at", "version",
 })
 
+#: [OM-UI-P0] 通用视图上下文参数白名单（params_from_context 的 value 必须命中）
+CONTEXT_PARAM_KEYS = frozenset({"as_of", "include_history"})
+
+#: [OM-UI-P0] 树视图协议枚举（集中声明，通用组件不做领域分支）
+TREE_VIEW_KINDS = frozenset({"org_hierarchy", "position_hierarchy", "bo_tree"})
+
+#: [OM-UI-P0] 树视图/过滤规则禁止出现的来源/领域策略/二次标签映射键
+FORBIDDEN_HUB_KEYS = frozenset({
+    "legacy_fallback", "source", "scope_entity", "view_field", "badge_map",
+})
+
+#: [OM-UI-P0] 动作入参 input_fields.type 词表
+INPUT_FIELD_TYPES = frozenset({
+    "date", "text", "textarea", "number", "select", "datetime",
+})
+
 
 def load_schema() -> dict:
     """读取 ui_view_config JSON Schema。"""
@@ -138,6 +154,292 @@ def refs_from_config(cfg: dict):
                 yield from refs_from_config(variant)
 
 
+def _declared_action_names(raw: dict) -> set:
+    """对象声明的动作名集合：actions[].id/action/name + action_runtime[].action_ref/id。"""
+    names = set()
+    actions = raw.get("actions")
+    entries = actions.values() if isinstance(actions, dict) else (actions or [])
+    for item in entries:
+        if isinstance(item, str):
+            names.add(item.strip())
+        elif isinstance(item, dict):
+            for key in ("id", "action", "name", "handler"):
+                val = item.get(key)
+                if isinstance(val, str) and val.strip():
+                    names.add(val.strip())
+    for runtime in raw.get("action_runtime") or ():
+        if isinstance(runtime, dict):
+            for key in ("action_ref", "id", "name"):
+                val = runtime.get(key)
+                if isinstance(val, str) and val.strip():
+                    names.add(val.strip())
+    return names
+
+
+def _validate_params_from_context(where: str, mapping) -> list:
+    violations = []
+    if mapping is None:
+        return violations
+    if not isinstance(mapping, dict):
+        violations.append((where, "params_from_context 必须是对象"))
+        return violations
+    for key, value in mapping.items():
+        if not isinstance(value, str) or not value:
+            violations.append(
+                (where, "params_from_context.%s 的值必须是上下文字段名" % key))
+            continue
+        if value not in CONTEXT_PARAM_KEYS:
+            violations.append(
+                (where, "params_from_context.%s 引用了未知上下文字段 %r（允许：%s）"
+                 % (key, value, "/".join(sorted(CONTEXT_PARAM_KEYS)))))
+    return violations
+
+
+def _validate_input_fields(where: str, fields, require_select_source=False) -> list:
+    violations = []
+    if fields is None:
+        return violations
+    if not isinstance(fields, list):
+        violations.append((where, "input_fields 必须是数组"))
+        return violations
+    for index, item in enumerate(fields):
+        loc = "%s[%d]" % (where, index)
+        if not isinstance(item, dict):
+            violations.append((loc, "input_fields 项必须是对象"))
+            continue
+        field = item.get("field")
+        if not isinstance(field, str) or not field.strip():
+            violations.append((loc, "input_fields 项缺少 field"))
+        field_type = item.get("type")
+        if field_type is not None and field_type not in INPUT_FIELD_TYPES:
+            violations.append(
+                (loc, "非法 input_fields.type %r，允许值：%s"
+                 % (field_type, "/".join(sorted(INPUT_FIELD_TYPES)))))
+        if "required" in item and not isinstance(item.get("required"), bool):
+            violations.append((loc, "input_fields.required 必须是布尔"))
+        options = item.get("options")
+        if options is not None and not isinstance(options, list):
+            violations.append((loc, "input_fields.options 必须是数组"))
+        if (require_select_source and field_type == "select"
+                and options is not None
+                and not item.get("enum_type") and not item.get("options_source")):
+            violations.append(
+                (loc, "select 入参 options 必须声明元数据来源（enum_type 或 options_source），"
+                      "禁止在 ui_actions 内硬编码业务选项闭集"))
+    return violations
+
+
+def _validate_hub(cfg: dict) -> list:
+    """[OM-UI-P0] hub 新键通用校验（未声明新键的旧 hub 零新增报错）。"""
+    violations = []
+    hub = cfg.get("hub")
+    if not isinstance(hub, dict):
+        return violations
+    object_types = [t for t in (hub.get("object_types") or []) if isinstance(t, str)]
+
+    tree_views = hub.get("tree_views")
+    if tree_views is not None:
+        if not isinstance(tree_views, dict):
+            violations.append(("hub.tree_views", "tree_views 必须是对象"))
+            tree_views = {}
+        for view_key, view in tree_views.items():
+            loc = "hub.tree_views.%s" % view_key
+            if not isinstance(view, dict):
+                violations.append((loc, "树视图声明必须是对象"))
+                continue
+            for forbidden in sorted(FORBIDDEN_HUB_KEYS & set(view)):
+                violations.append(
+                    (loc, "禁止声明来源/领域策略/标签映射键 %r" % forbidden))
+            if not str(view.get("label") or "").strip():
+                violations.append((loc, "tree_views.label 必填（页面展示唯一真源）"))
+            if view.get("kind") not in TREE_VIEW_KINDS:
+                violations.append(
+                    (loc, "非法 kind %r，允许值：%s"
+                     % (view.get("kind"), "/".join(sorted(TREE_VIEW_KINDS)))))
+            if not str(view.get("tree_endpoint") or "").strip():
+                violations.append((loc, "tree_endpoint 必填"))
+            if not str(view.get("scope_key") or "").strip():
+                violations.append((loc, "scope_key 必填"))
+            if view.get("badge_map") is not None:
+                violations.append((loc, "禁止 badge_map（枚举标签唯一归 enum_type）"))
+
+    filters = hub.get("filters")
+    if isinstance(filters, dict):
+        for target, rule in filters.items():
+            loc = "hub.filters.%s" % target
+            if not isinstance(rule, dict):
+                continue
+            for forbidden in sorted(FORBIDDEN_HUB_KEYS & set(rule)):
+                violations.append(
+                    (loc, "禁止声明来源/领域策略/标签映射键 %r" % forbidden))
+            if rule.get("bridge") and rule.get("scope_resolve"):
+                violations.append((loc, "同一目标不允许同时声明 bridge 与 scope_resolve"))
+            if (rule.get("scope_resolve") and not rule.get("target_field")
+                    and not rule.get("field") and not rule.get("scope_field")):
+                violations.append(
+                    (loc, "scope_resolve 规则必须声明 target_field/field/scope_field"))
+
+    view_context = hub.get("view_context")
+    if isinstance(view_context, dict):
+        known_views = set(tree_views.keys()) if isinstance(tree_views, dict) else set()
+        perspectives = view_context.get("perspectives")
+        if perspectives is not None:
+            if not isinstance(perspectives, list):
+                violations.append(("hub.view_context.perspectives", "必须是数组"))
+                perspectives = []
+            perspective_keys = []
+            for index, perspective in enumerate(perspectives):
+                loc = "hub.view_context.perspectives[%d]" % index
+                if not isinstance(perspective, dict):
+                    violations.append((loc, "视角声明必须是对象"))
+                    continue
+                key = str(perspective.get("key") or "").strip()
+                if key:
+                    perspective_keys.append(key)
+                p_views = perspective.get("tree_views") or []
+                if not isinstance(p_views, list) or not p_views:
+                    violations.append((loc, "tree_views 必须是非空数组"))
+                    p_views = []
+                for view_key in p_views:
+                    if view_key not in known_views:
+                        violations.append(
+                            (loc, "引用了未在 hub.tree_views 声明的视图 %r" % view_key))
+                default_view = perspective.get("default_tree_view")
+                if default_view and default_view not in p_views:
+                    violations.append(
+                        (loc, "default_tree_view %r 不在该视角 tree_views 内" % default_view))
+                for tab in perspective.get("tabs") or ():
+                    if object_types and tab not in object_types:
+                        violations.append(
+                            (loc, "tabs 引用了未在 hub.object_types 声明的对象 %r" % tab))
+            default_perspective = view_context.get("default_perspective")
+            if default_perspective and perspective_keys and default_perspective not in perspective_keys:
+                violations.append(
+                    ("hub.view_context", "default_perspective %r 未在 perspectives 内"
+                     % default_perspective))
+        default_as_of = view_context.get("default_as_of")
+        if default_as_of and default_as_of != "today":
+            value = str(default_as_of)
+            if value.startswith("fixed:"):
+                value = value[len("fixed:"):]
+            parts = value.split("-")
+            if len(parts) != 3 or not all(p.isdigit() for p in parts):
+                violations.append(
+                    ("hub.view_context", "default_as_of 仅允许 today 或 fixed:YYYY-MM-DD"))
+        if view_context.get("enabled") and not (isinstance(tree_views, dict) and tree_views):
+            violations.append(("hub.view_context", "enabled=true 时必须声明 hub.tree_views"))
+
+    scope_resolve = hub.get("scope_resolve")
+    if isinstance(scope_resolve, dict):
+        if not str(scope_resolve.get("endpoint") or "").strip():
+            violations.append(("hub.scope_resolve", "endpoint 必填"))
+        violations.extend(_validate_params_from_context(
+            "hub.scope_resolve", scope_resolve.get("params_from_context")))
+    return violations
+
+
+def _validate_list_data_source(cfg: dict) -> list:
+    violations = []
+    lst = cfg.get("list")
+    if not isinstance(lst, dict):
+        return violations
+    data_source = lst.get("data_source")
+    if isinstance(data_source, dict):
+        violations.extend(_validate_params_from_context(
+            "list.data_source", data_source.get("params_from_context")))
+    return violations
+
+
+def _validate_detail_sections(cfg: dict) -> list:
+    violations = []
+    detail = cfg.get("detail")
+    if not isinstance(detail, dict):
+        return violations
+    for kind in ("tabs", "facets"):
+        for index, tab in enumerate(detail.get(kind) or ()):
+            if not isinstance(tab, dict):
+                continue
+            loc = "detail.%s[%d]" % (kind, index)
+            violations.extend(_validate_params_from_context(
+                loc, tab.get("params_from_context")))
+            if tab.get("type") == "remote_table":
+                if not str(tab.get("endpoint") or "").strip():
+                    violations.append((loc, "remote_table 必须声明 endpoint"))
+                if "query" in tab and not isinstance(tab.get("query"), dict):
+                    violations.append((loc, "remote_table.query 必须是对象"))
+                if "columns" in tab:
+                    columns = tab.get("columns")
+                    if not isinstance(columns, list):
+                        violations.append((loc, "remote_table.columns 必须是数组"))
+                    else:
+                        for c_index, col in enumerate(columns):
+                            if not isinstance(col, dict) or not str(col.get("field") or "").strip():
+                                violations.append(
+                                    ("%s.columns[%d]" % (loc, c_index),
+                                     "remote_table 列必须声明 field"))
+            if "input_fields" in tab:
+                violations.extend(_validate_input_fields(
+                    "%s.input_fields" % loc, tab.get("input_fields")))
+    for index, action in enumerate(detail.get("actions") or ()):
+        if not isinstance(action, dict):
+            continue
+        loc = "detail.actions[%d]" % index
+        violations.extend(_validate_input_fields(loc + ".input_fields",
+                                                 action.get("input_fields")))
+        violations.extend(_validate_input_fields(loc + ".params",
+                                                 action.get("params")))
+    return violations
+
+
+def _validate_ui_actions(raw: dict, cfg: dict) -> list:
+    """[OM-UI-P0] ui_actions 通用交叉校验（动作存在性 / 写动作权限 / 入参结构）。"""
+    violations = []
+    raw_actions = raw.get("ui_actions")
+    if not isinstance(raw_actions, dict):
+        return violations
+    declared = _declared_action_names(raw)
+    seeds = set((raw.get("seeds") or {}).get("permissions") or ())
+    has_declared_actions = bool(raw.get("actions") or raw.get("action_runtime"))
+    for action_id, config in raw_actions.items():
+        loc = "ui_actions.%s" % action_id
+        if not isinstance(config, dict):
+            violations.append((loc, "ui_actions 项必须是对象"))
+            continue
+        if "params" in config and "input_fields" in config:
+            violations.append((loc, "params 仅为兼容别名，不得与 input_fields 并存"))
+        if "input_fields" in config:
+            violations.extend(_validate_input_fields(
+                loc + ".input_fields", config.get("input_fields"),
+                require_select_source=True))
+        elif "params" in config:
+            violations.extend(_validate_input_fields(
+                loc + ".params", config.get("params")))
+        if "confirm_message" in config and not isinstance(config.get("confirm_message"), str):
+            violations.append((loc, "confirm_message 必须是字符串"))
+        action_name = config.get("action")
+        if action_name:
+            if not isinstance(action_name, str) or not action_name.strip():
+                violations.append((loc, "action 必须是非空字符串"))
+            elif has_declared_actions and action_name not in declared:
+                violations.append(
+                    (loc, "action %r 未在对象 actions/action_runtime 中声明" % action_name))
+        if action_name and not str(config.get("permission") or "").strip():
+            violations.append((loc, "业务动作必须声明 permission"))
+        permission = str(config.get("permission") or "").strip()
+        if permission and seeds and permission not in seeds:
+            # 平台既有权限（如 org:read/org:create 等）可能不在对象 seeds 中；
+            # 仅当对象显式声明 seeds.permissions 且动作来自 action_runtime 时强校验。
+            runtime_permissions = {
+                str((r or {}).get("permission") or "")
+                for r in (raw.get("action_runtime") or ())
+                if isinstance(r, dict) and r.get("action_ref") == action_name
+            }
+            if runtime_permissions and permission not in runtime_permissions:
+                violations.append(
+                    (loc, "permission %r 未在 action_runtime/seeds 中登记" % permission))
+    return violations
+
+
 def validate_docs(docs=None, schema=None) -> dict:
     """校验 schema 文档集合，返回分类违规与扫描统计。
 
@@ -152,6 +454,7 @@ def validate_docs(docs=None, schema=None) -> dict:
     schema_violations = []
     widget_violations = []
     field_violations = []
+    contract_violations = []
     scanned = 0
 
     for label, raw in _iter_raw_docs(docs):
@@ -191,10 +494,20 @@ def validate_docs(docs=None, schema=None) -> dict:
                 field_violations.append(
                     (label, where, "字段 %r 不存在于实体 schema" % field_id))
 
+        # [OM-UI-P0] 新契约通用校验（未声明新键的对象零新增报错）
+        for where, message in (
+            _validate_hub(cfg)
+            + _validate_list_data_source(cfg)
+            + _validate_detail_sections(cfg)
+            + _validate_ui_actions(raw, cfg)
+        ):
+            contract_violations.append((label, where, message))
+
     return {
         "schema": schema_violations,
         "widget": widget_violations,
         "field": field_violations,
+        "contract": contract_violations,
         "scanned": scanned,
     }
 
@@ -202,7 +515,7 @@ def validate_docs(docs=None, schema=None) -> dict:
 def main() -> int:
     result = validate_docs()
     total = (len(result["schema"]) + len(result["widget"])
-             + len(result["field"]))
+             + len(result["field"]) + len(result.get("contract") or []))
     print("ui_view_config files: %d" % result["scanned"])
     print("schema errors: %d" % len(result["schema"]))
     for item in result["schema"][:50]:
@@ -213,6 +526,9 @@ def main() -> int:
     print("field-ref errors: %d" % len(result["field"]))
     for item in result["field"][:50]:
         print("  F %s" % (item,))
+    print("contract errors: %d" % len(result.get("contract") or []))
+    for item in (result.get("contract") or [])[:50]:
+        print("  C %s" % (item,))
     if total:
         print("FAIL: %d violation(s)" % total)
         return 1
