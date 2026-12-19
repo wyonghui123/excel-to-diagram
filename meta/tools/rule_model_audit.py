@@ -556,6 +556,7 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
     try:
         from meta.core import rule_customization as rc
         from meta.core import rule_custom_fields as rcf
+        from meta.core import rule_extensions as rext
         from meta.core import rule_model_bundle as rmb
         from meta.core import rule_package as rp
         from meta.core import schema_metadata as sm
@@ -659,6 +660,31 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
             'metadata_consistency', 'error', 'PACKAGE_TARGET_DIVERGE',
             'PACKAGE_COMPONENT_TARGETS 含未知 RULE_TARGETS 目标: %s'
             % ','.join(unknown_package_targets)))
+
+    # 4b) M9/M10 owner 错误码契约（唯一 / 大写蛇形 / 归属前缀）
+    owner_code_sets = (
+        ('rule_custom_fields', rcf.RULE_CUSTOM_FIELD_ERROR_CODES,
+         ('RULE_CUSTOM_FIELD_',)),
+        ('rule_customization', rc.RULE_CUSTOMIZATION_ERROR_CODES,
+         ('RULE_CUSTOMIZATION_', 'RULE_VARIANT_')),
+        ('rule_package', rp.RULE_PACKAGE_ERROR_CODES, ('RULE_PACKAGE_',)),
+        ('rule_model_bundle', rmb.RULE_MODEL_BUNDLE_ERROR_CODES,
+         ('RULE_MODEL_BUNDLE_',)),
+        ('rule_extensions', rext.EXTENSION_ERROR_CODES, ('RULE_EXTENSION_',)),
+    )
+    for owner_name, codes, prefixes in owner_code_sets:
+        values = tuple(codes or ())
+        if not values or len(set(values)) != len(values):
+            findings.append(_finding(
+                'metadata_consistency', 'error', 'OWNER_ERROR_CODES_DIVERGE',
+                '%s 错误码集合为空或存在重复' % owner_name))
+        for code in values:
+            text = str(code or '')
+            if (not text.isupper() or text.replace('_', '').isalnum() is False
+                    or not text.startswith(prefixes)):
+                findings.append(_finding(
+                    'metadata_consistency', 'error', 'OWNER_ERROR_CODES_DIVERGE',
+                    '%s 错误码格式/前缀非法: %r' % (owner_name, code)))
 
     # 5) M9 新 schema（若已落地）：owner 动态枚举不得写第二份 enum_values
     for schema_name, field_ids in (

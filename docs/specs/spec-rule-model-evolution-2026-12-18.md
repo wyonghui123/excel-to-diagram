@@ -488,7 +488,7 @@
 - [x] M9-0d（P1，2026-12-19 已落码）：元数据守卫补强（§15.14）；`rule_model_audit --strict` 覆盖 `PACKAGE_COMPONENT_TARGETS ⊆ RULE_TARGETS`、`decision_meta.customization` ↔ owner+schema、前端生产代码轴/维度硬编码扫描；负向测试必须失败。
 - [x] M9a-3b（P1，2026-12-19 已落码）：前端变体轴元数据闭环（§15.14 F1）；`DecisionConfigEditor.vue`/`decisionConfig.js` 移除 `scope_*` 硬编码，按 `meta.customization.axes` 动态初始化/渲染/提交，补动态轴与静态扫描契约测试。
 - [x] M9a-3c（P2，2026-12-19 已落码）：决策配置编辑器元数据补全（§15.14 F2）；`decision_meta` 派生 entry/dependency 字段标签与变体候选列，前端替换硬编码标签/列清单。
-- [ ] M9/M10 SSOT 守卫（随增量；M9a/M9d 已完成部分已接入，余随 M9b/M9c/M10 收口）：`BUNDLE_SPECS`/`AXIS_SPECS`/`CustomFieldSpec`/`PACKAGE_MANIFEST_FIELDS`/错误码 owner 契约、schema/view/CLI/bundle 派生一致性测试接入 `rule_model_audit --strict`（§15.0.1、§15.8、§15.9、§15.11、§15.13）；每个新 schema 通过 §15.11.4 元数据门禁（`declaration_gate`/`schema_lint`/`sync_schema --diff`/`drift_check --strict`/`gen_capability_matrix --check --strict`/迁移 roundtrip）与 §15.13 迁移门禁（版本唯一、`migration_equivalence --check`、`pg_readiness_report`、>585 迁移 `migrate_pg`）；M9c 边界 ADR 确认无第二套包/回滚/审计；不得出现 `manifest_json` 依赖、第二套字段/轴/枚举或服务直读 schema YAML。
+- [x] M9/M10 SSOT 守卫（2026-12-19 收口）：`BUNDLE_SPECS`/`AXIS_SPECS`/`CustomFieldSpec`/`PACKAGE_MANIFEST_FIELDS`/错误码 owner 契约、schema/view/前端硬编码/运营 CSV 列派生一致性检查与负向测试已接入 `rule_model_audit --strict`（§15.0.1、§15.8、§15.9、§15.11、§15.13）；M9a/M9b/M9d/M10a/M10c 增量已覆盖；M9c 因 ADR-0002 Deferred 不实施包/ALM 运行时守卫（owner 词表守卫已就绪），M10b 仍 gated；每个新 schema 仍须通过 §15.11.4 元数据门禁与 §15.13 迁移门禁（版本唯一、`migration_equivalence --check`、`pg_readiness_report`、>585 迁移 `migrate_pg`）；不得出现 `manifest_json` 依赖、第二套字段/轴/枚举或服务直读 schema YAML。
 
 ---
 
@@ -1374,7 +1374,7 @@ AXIS_SPECS = (
 
 ### 15.8 任务拆解、依赖、实施顺序与风险控制
 
-> **实施状态（2026-12-19 同步）**：M9-0/0a/0b/0c、M9a-1..4、M9d-1..4 **已完成**；**2026-12-19 元数据驱动复审新增 M9-0d/M9a-3b/M9a-3c 已完成**；**M9b-0/1/2 已落码（自定义字段 schema/迁移 v619、事实目录/provider、引用保护与 bundle v2 required_custom_fields）**；**M10a 已落码（受控扩展注册表，2026-12-19）**；**M10c 已落码（2026-12-19：`rule_ops_service.py` + `/api/v2/rules/ops/...` + `RuleOpsPanel.vue`）**；M9c-0..2 **Deferred（ADR-0002，见 §15.3 状态与触发门禁）**；M10b **gated**；`M9/M10 守卫` 随已完成增量已部分接入，余随 M9c/M10 收口。
+> **实施状态（2026-12-19 同步）**：M9-0/0a/0b/0c、M9a-1..4、M9d-1..4 **已完成**；**2026-12-19 元数据驱动复审新增 M9-0d/M9a-3b/M9a-3c 已完成**；**M9b-0/1/2 已落码（自定义字段 schema/迁移 v619、事实目录/provider、引用保护与 bundle v2 required_custom_fields）**；**M10a 已落码（受控扩展注册表，2026-12-19）**；**M10c 已落码（2026-12-19：`rule_ops_service.py` + `/api/v2/rules/ops/...` + `RuleOpsPanel.vue`）**；M9c-0..2 **Deferred（ADR-0002，见 §15.3 状态与触发门禁）**；M10b **gated**；`M9/M10 守卫` 已随 M9a/M9b/M9d/M10a/M10c 收口（含 owner 错误码/CSV 列/前端硬编码负向测试）；M9c 运行期包/ALM 守卫待 gate 后实施。
 
 | 任务 ID | 内容 | 优先级 | 依赖 | 验收产物 |
 |---|---|---|---|---|
