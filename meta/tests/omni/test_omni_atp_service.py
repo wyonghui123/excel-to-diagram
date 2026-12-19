@@ -314,3 +314,10 @@ def test_concurrent_soft_locks_do_not_oversell():
         "('open','partially_fulfilled')")[0]['c']
     assert active == 1
     assert service.compute_atp(LOCATION_ID, ITEM_ID)['atp'] == 0
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

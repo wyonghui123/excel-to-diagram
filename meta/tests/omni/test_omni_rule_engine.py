@@ -1,5 +1,6 @@
 # ALLOW_RAW_SQL: 规则引擎与 v588 种子测试直查临时库/内存库副作用
 # -*- coding: utf-8 -*-
+# ALLOW_SQLITE_SYNTAX: test_v588_seed_idempotent_verify_rollback_and_rules_valid 直连 sqlite3 文件跑迁移 verify（已登记 sqlite-only）
 """全渠道 O2-T1 · 规则引擎门面与 v588 履约种子测试。"""
 from __future__ import annotations
 
@@ -185,3 +186,10 @@ def test_b2b_rule_fields_and_default_seed():
         'route', {'channel': 'b2b', 'credit_status': 'hold'},
         channel='b2b', persist=False)
     assert not_matched['matched'] is False
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

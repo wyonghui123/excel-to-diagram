@@ -442,3 +442,10 @@ def test_change_status_freeze_unfreeze_close(env):
         svc.get_account(999999)
     assert exc.value.code == 'MEMBER_ACCOUNT_NOT_FOUND'
     assert exc.value.http_status == 404
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

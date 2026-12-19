@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **906** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **915** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -578,6 +578,16 @@
 - **结果**：**14 个文件 PG+SQLite 双绿**纳入白名单（6 `omni` + 8 `ecommerce`，**892 → 906**，路径零缺失/零重复）；PG **100 passed / 0 failed**（14/14 trusted），SQLite **100 passed / 0 failed**（14/14 trusted）；共享兼容层回归 `test_test_db_support.py` PG **12 passed**。
 - **未纳入**：另试 3 个复用电商夹具的 ecommerce 文件（`test_channel_order_change_service` / `test_channel_waybill_service` / `test_ecommerce_p1_gate`）因 `varchar(200)` 截断（长错误消息写入 200 长度列）与部分接口 500 未通过，已按 HEAD 字节精确还原（相对 HEAD 零 diff）。
 
+### P2 第四十四批批次记录（2026-12-19，omni 共享夹具红利收口）
+
+- **共享兼容层（`meta/tests/test_db_support.py`）**：`_AdapterCompatConnection.execute` / `insert` / `update` 的 PG 异常归一新增 `P0001`（PL/pgSQL `RAISE EXCEPTION`）→ `sqlite3.IntegrityError`，与 SQLite `RAISE(ABORT)` 触发器异常语义对齐（append-only 触发器用例可直接断言 `sqlite3.IntegrityError`）。
+- **测试适配**：
+  - 9 个 omni 候选补 autouse `tenant_scope(1)` 夹具，复用已 PG 化的 `omni_fixtures.build_omni_conn`（含 v594 迁移）；
+  - `test_omni_after_sale_extensions._build` 在 `legacy._build()` 后按 canonical schema 重建 `holds`（`record_id INTEGER`），修正 legacy 夹具 `record_id TEXT` 在 PG 严格类型比较下的 `text = integer`；
+  - `test_omni_rule_engine.py::test_v588_seed_idempotent_verify_rollback_and_rules_valid` 依赖 SQLite 文件迁移入口，登记 `SQLITE_ONLY_TESTS` 并补 `ALLOW_SQLITE_SYNTAX` 头注释（PG 端 skip 1，文件其余 2 条双端运行）。
+- **结果**：**9 个 omni 文件 PG+SQLite 双绿**纳入白名单（**906 → 915**，路径零缺失/零重复）；PG **56 passed / 1 skipped / 0 failed**（9/9 trusted），SQLite **57 passed / 0 failed**（9/9 trusted）；共享兼容层回归 `test_test_db_support.py` PG **12 passed**。
+- **剩余 omni/ecommerce（13 个）**：`test_omni_after_sale_service.py` 为其他任务 staged 改动（未触碰）；3 个 ecommerce 夹具复用文件受 `varchar(200)` 截断/接口 500 阻塞；其余为 metadata contract / 手写 sqlite3 DDL + `sqlite_master` 校验类测试。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -628,3 +638,4 @@
 | 2026-12-19 | P2 第四十一批 | 427 个剩余 SQLite 标记候选 AST codemod 迁移 + tenant fixture，99 个超时文件日志筛选后 36 个重试；24 文件双绿纳入白名单（819 → 843），PG 353 passed / SQLite 353 passed（各 6 skipped），403 文件还原，见 §11 |
 | 2026-12-19 | P2 第四十二批 | 214 个无 SQLite 标记未试候选直通 PG 验证（34 直接通过）+ 25 个 `TenantContextMissingError` 文件补 autouse `tenant_scope(1)` 夹具（15 通过）；49 文件双绿纳入白名单（843 → 892），PG 851 passed / SQLite 851 passed（各 2 skipped），见 §11 |
 | 2026-12-19 | P2 第四十三批 | `ecommerce_fixtures.build_ecom_ds` 迁移 `new_compat_conn()`；compat 层补 `UPDATE OF`/`WHEN` 触发器翻译与 PG schema 探测方法，`transition_service` 去重 `updated_at` 赋值，`omni_fixtures` 补 v594 迁移；14 文件（6 omni + 8 ecommerce）双绿纳入白名单（892 → 906），PG 100 passed / SQLite 100 passed，见 §11 |
+| 2026-12-19 | P2 第四十四批 | compat 层 PG `P0001` 异常归一为 `sqlite3.IntegrityError`；omni 9 文件补 tenant 夹具并复用 PG 化共享夹具（`holds` 夹具类型修正、v588 文件迁移用例登记 sqlite-only）；9 文件双绿纳入白名单（906 → 915），PG 56 passed / 1 skipped、SQLite 57 passed，见 §11 |

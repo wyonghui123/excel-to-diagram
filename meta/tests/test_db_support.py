@@ -1123,7 +1123,9 @@ class _AdapterCompatConnection:
         try:
             inner = self._adapter.execute(sql, params)
         except Exception as exc:  # noqa: BLE001 - PG 完整性错误归一为 sqlite3.IntegrityError
-            if pg and str(getattr(exc, 'pgcode', '') or '').startswith('23'):
+            code = str(getattr(exc, 'pgcode', '') or '')
+            # P0001 = PL/pgSQL RAISE EXCEPTION（SQLite RAISE(ABORT) 触发器的 PG 等价物）
+            if pg and (code.startswith('23') or code == 'P0001'):
                 raise sqlite3.IntegrityError(str(exc)) from exc
             raise
         if pg:
@@ -1177,7 +1179,8 @@ class _AdapterCompatConnection:
         try:
             return self._adapter.insert(table_name, data)
         except Exception as exc:  # noqa: BLE001
-            if str(getattr(exc, 'pgcode', '') or '').startswith('23'):
+            code = str(getattr(exc, 'pgcode', '') or '')
+            if code.startswith('23') or code == 'P0001':
                 raise sqlite3.IntegrityError(str(exc)) from exc
             raise
 
@@ -1187,7 +1190,8 @@ class _AdapterCompatConnection:
         try:
             return self._adapter.update(table_name, record_id, data)
         except Exception as exc:  # noqa: BLE001
-            if str(getattr(exc, 'pgcode', '') or '').startswith('23'):
+            code = str(getattr(exc, 'pgcode', '') or '')
+            if code.startswith('23') or code == 'P0001':
                 raise sqlite3.IntegrityError(str(exc)) from exc
             raise
 

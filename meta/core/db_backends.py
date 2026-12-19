@@ -1583,6 +1583,15 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/ecommerce/test_ecommerce_delivery_restriction.py',
         'meta/tests/ecommerce/test_ecommerce_api.py',
         'meta/tests/ecommerce/test_ecommerce_after_sale_service.py',
+        'meta/tests/omni/test_omni_after_sale_extensions.py',
+        'meta/tests/omni/test_omni_agent_intake.py',
+        'meta/tests/omni/test_omni_atp_service.py',
+        'meta/tests/omni/test_omni_e2e_regression.py',
+        'meta/tests/omni/test_omni_member_attribution_service.py',
+        'meta/tests/omni/test_omni_member_growth_service.py',
+        'meta/tests/omni/test_omni_member_service.py',
+        'meta/tests/omni/test_omni_pickup_service.py',
+        'meta/tests/omni/test_omni_rule_engine.py',
     ),
     BACKEND_SQLITE: (),
 })
@@ -1869,6 +1878,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': ('meta/tests/service/attribute/test_attribute_promotion.py'
                  '::test_migration_is_idempotent'),
         'reason': '用例自建 SQLite 文件并调用 v232.migrate/verify(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/omni/test_omni_rule_engine.py'
+                 '::test_v588_seed_idempotent_verify_rollback_and_rules_valid'),
+        'reason': '用例自建 SQLite 文件并调用 v588.migrate/verify(db_path)（SQLite 专有迁移入口）',
         'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
     },
 )

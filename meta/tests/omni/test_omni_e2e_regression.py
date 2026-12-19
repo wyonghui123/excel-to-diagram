@@ -319,3 +319,10 @@ def test_pos_after_sale_e2e_return_inspect_refund_idempotent(monkeypatch):
     assert dup_refund['idempotent'] is True
     assert dup_refund['refund']['refund_seq'] == 1
     assert len(port.calls) == 1
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

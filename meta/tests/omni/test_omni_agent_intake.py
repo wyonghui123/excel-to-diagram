@@ -322,3 +322,10 @@ def test_case360_readonly_aggregates_and_rebuildable():
     empty_scope = read_model.case_360(
         sales_order_id=400, allowed_shop_ids=[])
     assert empty_scope['order'] is None
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

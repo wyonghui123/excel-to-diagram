@@ -241,3 +241,10 @@ def test_register_pos_auto_binds_and_other_channels_do_not(env):
     assert conn.execute(
         'SELECT COUNT(*) FROM member_attributions WHERE member_id=?',
         (pos_no_shop['id'],)).fetchone()[0] == 0
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

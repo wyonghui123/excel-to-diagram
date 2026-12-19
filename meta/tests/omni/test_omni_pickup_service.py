@@ -419,3 +419,10 @@ def test_pickup_api_smoke(monkeypatch):
                      'data_scope_location_ids': [7]}
     assert client.get('/api/omni/store/workspace',
                       query_string={'location_id': 7}).status_code == 200
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

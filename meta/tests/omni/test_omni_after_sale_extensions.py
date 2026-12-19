@@ -19,6 +19,14 @@ _STATE = {'ds': None}
 
 def _build():
     conn, ds = legacy._build()
+    # legacy 夹具里 holds.record_id 为 TEXT，与 canonical schema（INTEGER）不一致，PG 严格类型比较会报错
+    conn.execute('DROP TABLE IF EXISTS holds')
+    conn.execute(
+        'CREATE TABLE holds (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+        'tenant_id INTEGER NOT NULL DEFAULT 1, object_type VARCHAR(200) NOT NULL, '
+        'record_id INTEGER NOT NULL, rule_key VARCHAR(200) NOT NULL, '
+        'code VARCHAR(200), reason VARCHAR(200), applied_by VARCHAR(200), '
+        'applied_at DATETIME NOT NULL, released_by VARCHAR(200), released_at DATETIME)')
     _STATE['ds'] = ds
     return conn, ds
 
@@ -402,3 +410,10 @@ def as_float(value, default=0.0):
         return float(value)
     except (TypeError, ValueError):
         return default
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
