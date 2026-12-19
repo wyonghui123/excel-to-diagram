@@ -118,6 +118,23 @@ def test_frontend_hardcoded_axis_is_detected(tmp_path, monkeypatch):
     assert 'FRONTEND_METADATA_HARDCODE' in _codes(findings)
 
 
+def test_extension_owner_drift_is_detected(monkeypatch):
+    from meta.core import rule_extensions as rext
+
+    monkeypatch.setattr(rext, 'EXTENSION_KINDS', ('fact_provider',))
+    findings = audit.audit_metadata_consistency()
+    assert 'EXTENSION_OWNER_DIVERGE' in _codes(findings)
+
+
+def test_rule_ops_csv_contract_drift_is_detected(monkeypatch):
+    from meta.services import rule_ops_service as rops
+
+    monkeypatch.setattr(
+        rops, 'ENTRY_CSV_COLUMNS', ('seq', 'not_in_schema'))
+    findings = audit.audit_metadata_consistency()
+    assert 'RULE_OPS_CSV_CONTRACT_DIVERGE' in _codes(findings)
+
+
 def test_metadata_gate_runner_and_unknown_step():
     calls = []
 

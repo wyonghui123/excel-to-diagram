@@ -822,12 +822,20 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
             str((meta or {}).get('db_column') or field_id)
             for field_id, meta in schema_field_map('decision_table_entry').items()
         }
-        columns = [item['column'] for item in rops.csv_columns()]
-        if columns != list(rops.ENTRY_CSV_COLUMNS) or not set(columns) <= schema_columns:
+        try:
+            columns = [item['column'] for item in rops.csv_columns()]
+        except Exception as exc:  # noqa: BLE001
             findings.append(_finding(
                 'metadata_consistency', 'error', 'RULE_OPS_CSV_CONTRACT_DIVERGE',
-                'rule_ops CSV 列必须来自 decision_table_entry schema: %r'
-                % (columns,)))
+                'rule_ops CSV 列无法从 decision_table_entry schema 派生: %s'
+                % exc))
+        else:
+            if (columns != list(rops.ENTRY_CSV_COLUMNS)
+                    or not set(columns) <= schema_columns):
+                findings.append(_finding(
+                    'metadata_consistency', 'error', 'RULE_OPS_CSV_CONTRACT_DIVERGE',
+                    'rule_ops CSV 列必须来自 decision_table_entry schema: %r'
+                    % (columns,)))
     except Exception as exc:  # noqa: BLE001
         findings.append(_finding(
             'metadata_consistency', 'error',
