@@ -18,6 +18,7 @@ hierarchy:
 semantics:
   meaning: 决策表行
   category: business_config
+  business_key: [table_id, seq]
 
 deletion_policy:
   id: cascade

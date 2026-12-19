@@ -16,6 +16,7 @@ aspects: [audit_aspect]
 semantics:
   meaning: 自定义字段元数据
   category: business_config
+  business_key: [object_id, field_id]
   aliases:
     - 自定义字段
     - rule custom field

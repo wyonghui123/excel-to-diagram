@@ -453,7 +453,7 @@ def test_export_package_round_trips_tenant_rows(db):
         svc.export_package(
             package_code='acme.cd4.bad', publisher='acme', version='1.0.0',
             scope='*', tenant_id=101,
-            component_kinds=['rule_model'])
+            component_kinds=['ghost_component'])
     assert exc_info.value.code == PACKAGE_EXPORT_KIND_UNSUPPORTED
 
 
@@ -585,8 +585,10 @@ def test_control_parameter_and_line_type_assignment_adapters(db):
         type_ids['SO_DOC'], type_ids['SO_LINE'], 'active')]
 
 
-def test_unsupported_component_fails_closed_before_writes(db):
+def test_unsupported_component_fails_closed_before_writes(db, monkeypatch):
     svc = RulePackageDeliveryService(db.ds)
+    monkeypatch.setattr(
+        service_module, 'SUPPORTED_COMPONENTS', ('type_dictionary',))
     numbering_entities = cp.component_spec('rule_model')['entities']
     entity_name = sorted(numbering_entities)[0]
     entity = numbering_entities[entity_name]
@@ -624,3 +626,325 @@ def test_unsupported_component_fails_closed_before_writes(db):
     assert _count(
         db, 'SELECT COUNT(*) FROM type_definitions WHERE tenant_id = 101') == 0
     assert _count(db, 'SELECT COUNT(*) FROM package_deployments') == 0
+
+
+def _attribute_definition_row(code='CD4_ATTR', **overrides):
+    row = {
+        'code': code,
+        'name': '测试属性',
+        'data_type': 'string',
+        'usage_class': 'descriptive',
+        'value_domain_type': 'none',
+        'multi_value_flag': False,
+        'is_configurable': False,
+        'status': 'active',
+        'revision': 1,
+        'description': 'CD-6 适配器测试',
+    }
+    row.update(overrides)
+    return row
+
+
+def _attribute_component(definition_rows, scope_rows=None, group_rows=None):
+    payload = {'attribute_definition': list(definition_rows)}
+    if scope_rows is not None:
+        payload['attribute_scope'] = list(scope_rows)
+    if group_rows is not None:
+        payload['item_group_attributes'] = list(group_rows)
+    return cp.seal_component(
+        'attribute_dictionary', 'attributes', payload)
+
+
+def test_attribute_dictionary_adapter_insert_update_validate_and_export(db):
+    svc = RulePackageDeliveryService(db.ds)
+    first = cp.build_package_manifest(
+        package_code='acme.cd6.attr', publisher='acme', version='1.0.0',
+        scope='*', components=[
+            _attribute_component([_attribute_definition_row()])])
+    applied = svc.apply_import(
+        first, tenant_id=101,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert applied['applied'] is True
+    assert applied['write_count'] == 1
+    attribute_id = db.conn.execute(
+        "SELECT id FROM attribute_definitions WHERE tenant_id = 101 "
+        "AND code = 'CD4_ATTR'").fetchone()[0]
+
+    group_id = 90001
+    db.conn.execute(
+        'INSERT INTO item_groups '
+        '(id, code, name, status, default_charge_basis, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+        (group_id, 'CD4_GRP', '测试物料组', 'active', 'INVENTORY', 101))
+    db.conn.commit()
+
+    scope_row = {
+        'attribute_id': attribute_id,
+        'scope_type': 'object',
+        'scope_ref': 'contract_obligation',
+        'required_flag': False,
+        'seq': 10,
+        'status': 'active',
+        'description': '单据范围',
+    }
+    group_row = {
+        'item_group_id': group_id,
+        'attribute_code': 'CD4_ATTR',
+        'is_required': True,
+        'display_order': 10,
+    }
+    second = cp.build_package_manifest(
+        package_code='acme.cd6.attr', publisher='acme', version='1.0.1',
+        scope='*', components=[_attribute_component(
+            [_attribute_definition_row(name='测试属性-更新')],
+            [scope_row], [group_row])])
+    base_rows = {'attribute_dictionary': {
+        'attribute_definition': [_attribute_definition_row()]}}
+    plan = svc.plan_import(second, tenant_id=101, base_rows=base_rows)
+    assert plan['disposition_counts'] == {'update': 1, 'insert': 2}
+    updated = svc.apply_import(
+        second, tenant_id=101, base_rows=base_rows,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert updated['applied'] is True
+    assert updated['write_count'] == 3
+    assert db.conn.execute(
+        "SELECT name FROM attribute_definitions "
+        "WHERE tenant_id = 101 AND code = 'CD4_ATTR'").fetchone()[0] == (
+            '测试属性-更新')
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM attribute_scopes WHERE tenant_id = 101 "
+        "AND attribute_id = ? AND scope_type = 'object' "
+        "AND scope_ref = 'contract_obligation'", (attribute_id,)) == 1
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM item_group_attributes WHERE tenant_id = 101 "
+        "AND item_group_id = ? AND attribute_code = 'CD4_ATTR'",
+        (group_id,)) == 1
+
+    bad_scope = dict(scope_row, scope_type='bogus')
+    bad = cp.build_package_manifest(
+        package_code='acme.cd6.attr', publisher='acme', version='1.0.2',
+        scope='*', components=[_attribute_component(
+            [_attribute_definition_row(name='测试属性-更新')],
+            [bad_scope])])
+    failed = svc.apply_import(
+        bad, tenant_id=101,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert failed['ledger']['status'] == 'failed'
+    assert failed['write_count'] == 0
+    assert failed['component_results'][0]['code'] == (
+        PACKAGE_COMPONENT_VALIDATION_FAILED)
+
+    exported = svc.export_package(
+        package_code='acme.cd6.attr.export', publisher='acme',
+        version='1.0.0', scope='*', tenant_id=101,
+        component_kinds=['attribute_dictionary'])
+    assert {
+        (item['entity'], item['rows']) for item in exported['components']
+    } == {
+        ('attribute_definition', 1),
+        ('attribute_scope', 1),
+        ('item_group_attributes', 1),
+    }
+    verified = cp.verify_package_zip(
+        base64.b64decode(exported['zip_base64']))
+    re_plan = svc.plan_import(verified, tenant_id=101)
+    assert re_plan['disposition_counts'] == {'skip': 3}
+
+
+def _decision_table_row(code='cd4_limit_table', **overrides):
+    row = {
+        'code': code,
+        'name': 'CD4 费用限额表',
+        'object_id': 'contract_obligation',
+        'decision_type': 'validation',
+        'hit_policy': 'first',
+        'status': 'active',
+        'version': 'v1',
+        'description': 'CD-5 适配器测试',
+    }
+    row.update(overrides)
+    return row
+
+
+def _decision_entries(table_id, count=2):
+    rows = [
+        {
+            'table_id': table_id,
+            'seq': 1,
+            'condition_json': {
+                'field': 'amount', 'op': '>=', 'value': 100},
+            'output_json': {
+                'severity': 'error', 'message': '超过限额',
+                'disposition': 'block', 'code': 'LIMIT_V1'},
+            'is_enabled': True,
+        },
+    ]
+    if count > 1:
+        rows.append({
+            'table_id': table_id,
+            'seq': 2,
+            'condition_json': {
+                'field': 'amount', 'op': '<', 'value': 100},
+            'output_json': {
+                'severity': 'info', 'message': '限额内', 'code': 'LIMIT_V0'},
+            'is_enabled': True,
+        })
+    return rows
+
+
+def test_rule_model_adapter_aggregates_entries_and_round_trips(db):
+    svc = RulePackageDeliveryService(db.ds)
+    first = cp.build_package_manifest(
+        package_code='acme.cd5.model', publisher='acme', version='1.0.0',
+        scope='*', components=[
+            cp.seal_component(
+                'rule_model', 'models', {
+                    'decision_table': [_decision_table_row()],
+                    'decision_table_entry': _decision_entries(999999),
+                    'decision_definition': [{
+                        'key': 'cd4.expense_limit',
+                        'name': '费用限额命名决策',
+                        'source_kind': 'decision_table',
+                        'source_table_code': 'cd4_limit_table',
+                        'status': 'active',
+                        'version': 'v1',
+                        'description': '命名决策测试',
+                    }],
+                    'rule_custom_field': [{
+                        'object_id': 'sales_order',
+                        'field_id': 'cf_cd4_flag',
+                        'label': 'CD4 自定义标志',
+                        'description': '自定义字段测试',
+                        'data_type': 'string',
+                        'is_nullable': True,
+                        'status': 'active',
+                        'previous_ids': [],
+                    }],
+                }),
+        ])
+    plan = svc.plan_import(first, tenant_id=101)
+    assert plan['disposition_counts'] == {'insert': 5}
+    applied = svc.apply_import(
+        first, tenant_id=101,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert applied['applied'] is True
+    assert applied['component_results'][0]['result'] == 'applied'
+    table_id = db.conn.execute(
+        "SELECT id FROM decision_tables WHERE tenant_id = 101 "
+        "AND code = 'cd4_limit_table' AND status = 'active'").fetchone()[0]
+    assert _count(
+        db,
+        'SELECT COUNT(*) FROM decision_table_entries WHERE table_id = ? '
+        'AND tenant_id = 101', (table_id,)) == 2
+    assert db.conn.execute(
+        "SELECT depends_on_key FROM decision_dependencies "
+        "WHERE decision_id = (SELECT id FROM decision_definitions "
+        "WHERE tenant_id = 101 AND key = 'cd4.expense_limit' "
+        "AND status = 'active')").fetchall() == []
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM rule_custom_fields WHERE tenant_id = 101 "
+        "AND object_id = 'sales_order' AND field_id = 'cf_cd4_flag' "
+        "AND status = 'active'") == 1
+
+    exported = svc.export_package(
+        package_code='acme.cd5.model.export', publisher='acme',
+        version='1.0.0', scope='*', tenant_id=101,
+        component_kinds=['rule_model'])
+    counts = {(item['entity'], item['rows'])
+              for item in exported['components']}
+    assert counts == {
+        ('decision_table', 1),
+        ('decision_table_entry', 2),
+        ('decision_definition', 1),
+        ('rule_custom_field', 1),
+    }
+    verified = cp.verify_package_zip(
+        base64.b64decode(exported['zip_base64']))
+    round_trip = svc.apply_import(
+        verified, tenant_id=103,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert round_trip['applied'] is True
+    new_table_id = db.conn.execute(
+        "SELECT id FROM decision_tables WHERE tenant_id = 103 "
+        "AND code = 'cd4_limit_table' AND status = 'active'").fetchone()[0]
+    assert new_table_id != table_id
+    assert _count(
+        db,
+        'SELECT COUNT(*) FROM decision_table_entries WHERE table_id = ? '
+        'AND tenant_id = 103', (new_table_id,)) == 2
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM decision_definitions WHERE tenant_id = 103 "
+        "AND key = 'cd4.expense_limit' AND status = 'active'") == 1
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM rule_custom_fields WHERE tenant_id = 103 "
+        "AND object_id = 'sales_order' AND field_id = 'cf_cd4_flag' "
+        "AND status = 'active'") == 1
+
+    bad_table = cp.build_package_manifest(
+        package_code='acme.cd5.model', publisher='acme', version='1.0.1',
+        scope='*', components=[
+            cp.seal_component(
+                'rule_model', 'models', {
+                    'decision_table': [_decision_table_row(
+                        code='cd4_bad_table', decision_type='unknown')],
+                    'decision_table_entry': _decision_entries(888888, 1),
+                }),
+        ])
+    failed = svc.apply_import(
+        bad_table, tenant_id=101,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert failed['ledger']['status'] == 'failed'
+    assert failed['component_results'][0]['code'] == (
+        PACKAGE_COMPONENT_VALIDATION_FAILED)
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM decision_tables WHERE tenant_id = 101 "
+        "AND code = 'cd4_bad_table'") == 0
+
+
+def test_rule_model_variant_adapter_publishes_after_targets(db):
+    svc = RulePackageDeliveryService(db.ds)
+    base = cp.build_package_manifest(
+        package_code='acme.cd5.base', publisher='acme', version='1.0.0',
+        scope='*', components=[
+            cp.seal_component(
+                'rule_model', 'models', {
+                    'decision_table': [_decision_table_row('cd4_base_table')],
+                    'decision_table_entry': _decision_entries(777777, 1),
+                })])
+    svc.apply_import(
+        base, tenant_id=101,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    variant_manifest = cp.build_package_manifest(
+        package_code='acme.cd5.variant', publisher='acme', version='1.0.0',
+        scope='*', components=[
+            cp.seal_component(
+                'rule_model', 'models', {
+                    'decision_table': [_decision_table_row(
+                        'cd4_variant_table')],
+                    'decision_table_entry': _decision_entries(666666, 1),
+                    'decision_variant': [{
+                        'code': 'cd4_variant_org',
+                        'name': '组织变体',
+                        'target_type': 'decision_table',
+                        'base_key': 'cd4_base_table',
+                        'variant_key': 'cd4_variant_table',
+                        'scope_org_id': '10',
+                        'priority': 0,
+                        'status': 'active',
+                        'version': 'v1',
+                    }],
+                })])
+    result = svc.apply_import(
+        variant_manifest, tenant_id=101,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert result['applied'] is True
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM decision_variants WHERE tenant_id = 101 "
+        "AND code = 'cd4_variant_org' AND status = 'active'") == 1

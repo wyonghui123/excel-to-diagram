@@ -344,6 +344,69 @@ class RulePackageDeliveryService:
                 "WHERE tenant_id = ? AND status = 'active'",
                 (int(tenant_id),))
             return [dict(row) for row in rows]
+        if entity == 'attribute_definition':
+            rows = self.ds.query(
+                "SELECT * FROM attribute_definitions "
+                "WHERE tenant_id = ? AND status = 'active' ORDER BY code",
+                (int(tenant_id),))
+            return [dict(row) for row in rows]
+        if entity == 'attribute_scope':
+            rows = self.ds.query(
+                "SELECT * FROM attribute_scopes "
+                "WHERE tenant_id = ? AND status = 'active' "
+                "ORDER BY attribute_id, scope_type, scope_ref",
+                (int(tenant_id),))
+            return [dict(row) for row in rows]
+        if entity == 'item_group_attributes':
+            rows = self.ds.query(
+                'SELECT * FROM item_group_attributes WHERE tenant_id = ? '
+                'ORDER BY item_group_id, attribute_code',
+                (int(tenant_id),))
+            return [dict(row) for row in rows]
+        if entity == 'decision_table':
+            rows = self.ds.query(
+                "SELECT * FROM decision_tables "
+                "WHERE tenant_id = ? AND status = 'active' ORDER BY code",
+                (int(tenant_id),))
+            return [dict(row) for row in rows]
+        if entity == 'decision_table_entry':
+            rows = self.ds.query(
+                'SELECT e.* FROM decision_table_entries e '
+                'JOIN decision_tables t ON t.id = e.table_id '
+                "WHERE t.tenant_id = ? AND t.status = 'active' "
+                'ORDER BY e.table_id, e.seq',
+                (int(tenant_id),))
+            result = []
+            for row in rows:
+                item = dict(row)
+                item['is_enabled'] = bool(item.pop('enabled', True))
+                result.append(item)
+            return result
+        if entity == 'decision_definition':
+            rows = self.ds.query(
+                "SELECT * FROM decision_definitions "
+                "WHERE tenant_id = ? AND status = 'active' ORDER BY key",
+                (int(tenant_id),))
+            return [dict(row) for row in rows]
+        if entity == 'decision_variant':
+            rows = self.ds.query(
+                "SELECT * FROM decision_variants "
+                "WHERE tenant_id = ? AND status = 'active' ORDER BY code",
+                (int(tenant_id),))
+            return [dict(row) for row in rows]
+        if entity == 'rule_custom_field':
+            from meta.core.tenant_context import tenant_scope
+            from meta.services.rule_custom_field_service import (
+                RuleCustomFieldService)
+            with tenant_scope(int(tenant_id)):
+                rows = RuleCustomFieldService(self.ds).list_fields(
+                    include_inactive=False, include_draft=False)
+            result = []
+            for row in rows:
+                item = dict(row)
+                item['is_nullable'] = bool(item.get('nullable'))
+                result.append(item)
+            return result
         return []
 
     def _collect_existing_rows(self, tenant_id: Any,
@@ -609,6 +672,10 @@ class RulePackageDeliveryService:
 
         results: List[Dict[str, Any]] = []
         total_written = 0
+        rule_model_context = None
+        if any(component['kind'] == 'rule_model'
+               for component in baseline.get('components') or ()):
+            rule_model_context = self._build_rule_model_context(baseline)
         for component in baseline.get('components') or ():
             kind = component['kind']
             pending_items = todo_by_component.get(kind) or []
@@ -616,6 +683,9 @@ class RulePackageDeliveryService:
                 results.append({
                     'component': kind, 'result': 'skipped', 'rows': 0})
                 continue
+            if kind == 'rule_model':
+                pending_items = self._expand_rule_model_items(
+                    pending_items, incoming, rule_model_context)
             applied_rows = 0
             try:
                 with self.ds.transaction():
@@ -629,7 +699,9 @@ class RulePackageDeliveryService:
                                 % (kind, item['entity'], key))
                         applied_rows += self._apply_component_row(
                             kind, item['entity'], row, tenant_key,
-                            user_id=user_id, user_name=user_name)
+                            user_id=user_id, user_name=user_name,
+                            context=(rule_model_context
+                                     if kind == 'rule_model' else None))
                 results.append({
                     'component': kind, 'result': 'applied',
                     'rows': applied_rows})
@@ -757,24 +829,22 @@ class RulePackageDeliveryService:
         summary: List[Dict[str, Any]] = []
         for kind in ordered:
             entity_payloads: Dict[str, List[Dict[str, Any]]] = {}
-            skipped_empty = False
             for entity, entity_meta in cp.component_spec(kind)[
                     'entities'].items():
                 rows = self._load_existing_rows(tenant_key, kind, entity)
                 exported = [self._export_row(entity_meta, row)
                             for row in rows]
                 if not exported:
-                    if explicit_kinds:
-                        raise PackageDeliveryError(
-                            PACKAGE_EXPORT_EMPTY_COMPONENT,
-                            '组件 %s 在 tenant=%s 下没有可导出行'
-                            % (kind, tenant_key))
-                    skipped_empty = True
-                    break
+                    continue
                 entity_payloads[entity] = exported
                 summary.append({
                     'kind': kind, 'entity': entity, 'rows': len(exported)})
-            if skipped_empty:
+            if not entity_payloads:
+                if explicit_kinds:
+                    raise PackageDeliveryError(
+                        PACKAGE_EXPORT_EMPTY_COMPONENT,
+                        '组件 %s 在 tenant=%s 下没有可导出行'
+                        % (kind, tenant_key))
                 continue
             components.append(cp.seal_component(
                 kind, name or kind, entity_payloads))
@@ -821,15 +891,114 @@ class RulePackageDeliveryService:
                 return kind
         return None
 
+    def _build_rule_model_context(
+            self, baseline: Mapping[str, Any]) -> Dict[str, Any]:
+        """聚合 rule_model 包内子行：决策表行按父表编码归组（跨租户可回灌）。"""
+        payload: Mapping[str, Any] = {}
+        for component in baseline.get('components') or ():
+            if component['kind'] == 'rule_model':
+                payload = component.get('payload') or {}
+                break
+        table_rows = list(payload.get('decision_table') or ())
+        entry_rows = list(payload.get('decision_table_entry') or ())
+        table_rows_by_code: Dict[str, Mapping[str, Any]] = {}
+        for row in table_rows:
+            code = str(row.get('code') or '')
+            if code:
+                table_rows_by_code[code] = row
+        table_ids = sorted({
+            row.get('table_id') for row in entry_rows
+            if row.get('table_id') is not None})
+        id_to_code: Dict[Any, str] = {}
+        if table_ids:
+            placeholders = ', '.join('?' for _ in table_ids)
+            rows = self.ds.query(
+                'SELECT id, code FROM decision_tables WHERE id IN (%s)'
+                % placeholders, tuple(table_ids))
+            for row in rows:
+                id_to_code[row['id']] = str(row.get('code') or '')
+        single_code = (next(iter(table_rows_by_code))
+                       if len(table_rows_by_code) == 1 else None)
+        entries_by_code: Dict[str, List[Dict[str, Any]]] = {}
+        entry_key_fields = tuple(
+            cp.component_spec('rule_model')['entities'][
+                'decision_table_entry']['key_fields'])
+        entry_code_by_key: Dict[Tuple[str, ...], str] = {}
+        for row in entry_rows:
+            table_id = row.get('table_id')
+            code = id_to_code.get(table_id)
+            if not code and single_code:
+                code = single_code
+            if not code or code not in table_rows_by_code:
+                raise PackageDeliveryError(
+                    PACKAGE_COMPONENT_VALIDATION_FAILED,
+                    'decision_table_entry.table_id 无法关联到包内决策表: %r'
+                    % (table_id,))
+            entries_by_code.setdefault(code, []).append({
+                'seq': row.get('seq'),
+                'condition_json': row.get('condition_json'),
+                'output_json': row.get('output_json'),
+                'is_enabled': row.get('is_enabled', True),
+                'effective_from': row.get('effective_from'),
+                'effective_to': row.get('effective_to'),
+            })
+            entry_code_by_key[preview.row_key(row, entry_key_fields)] = code
+        return {
+            'table_rows_by_code': table_rows_by_code,
+            'entries_by_code': entries_by_code,
+            'entry_code_by_key': entry_code_by_key,
+        }
+
+    def _expand_rule_model_items(
+            self, pending_items: Sequence[Mapping[str, Any]],
+            incoming: Mapping[Tuple[str, str, Tuple[str, ...]],
+                              Mapping[str, Any]],
+            context: Mapping[str, Any]) -> List[Dict[str, Any]]:
+        """把待写决策表行提到前面；仅子行变更时补齐父表写入项。"""
+        table_items: List[Dict[str, Any]] = []
+        other_items: List[Dict[str, Any]] = []
+        queued_codes: set = set()
+        for item in pending_items:
+            item_dict = dict(item)
+            if item_dict.get('entity') == 'decision_table':
+                row = incoming.get(
+                    ('rule_model', 'decision_table', tuple(item_dict['key'])))
+                if row is not None:
+                    queued_codes.add(str(row.get('code') or ''))
+                table_items.append(item_dict)
+            else:
+                other_items.append(item_dict)
+        for item in other_items:
+            if item.get('entity') != 'decision_table_entry':
+                continue
+            code = (context.get('entry_code_by_key') or {}).get(
+                tuple(item['key']))
+            if not code or code in queued_codes:
+                continue
+            queued_codes.add(code)
+            table_items.append({
+                'component': 'rule_model',
+                'entity': 'decision_table',
+                'key': [code],
+                'predicted_disposition': 'update',
+            })
+        return table_items + other_items
+
     def _apply_component_row(self, kind: str, entity: str,
                              row: Mapping[str, Any], tenant_id: int, *,
                              user_id: Any = None,
-                             user_name: Optional[str] = None) -> int:
+                             user_name: Optional[str] = None,
+                             context: Optional[Mapping[str, Any]] = None
+                             ) -> int:
         method = getattr(self, '_apply_%s_row' % kind, None)
         if not callable(method):
             raise PackageDeliveryError(
                 PACKAGE_COMPONENT_ADAPTER_MISSING,
                 '组件缺少运行时写库适配器: %s' % kind)
+        if context is not None:
+            return method(
+                tenant_id, entity, row, user_id=user_id,
+                user_name=user_name, context=context)
         return method(
             tenant_id, entity, row, user_id=user_id, user_name=user_name)
 
@@ -961,7 +1130,9 @@ class RulePackageDeliveryService:
     def _apply_rule_config_row(self, target: str, entity: str,
                                row: Mapping[str, Any], tenant_id: int, *,
                                user_id: Any = None,
-                               user_name: Optional[str] = None) -> int:
+                               user_name: Optional[str] = None,
+                               extra_payload: Optional[Mapping[str, Any]] = None
+                               ) -> int:
         if entity != target:
             raise PackageDeliveryError(
                 PACKAGE_COMPONENT_ADAPTER_MISSING,
@@ -980,6 +1151,8 @@ class RulePackageDeliveryService:
             for field in list(target_spec['key_fields'])
             + list(target_spec['value_fields'])
         }
+        if extra_payload:
+            payload.update(extra_payload)
         try:
             with tenant_scope(int(tenant_id)):
                 service = RuleConfigPublishService(self.ds)
@@ -1029,6 +1202,251 @@ class RulePackageDeliveryService:
                 PACKAGE_COMPONENT_VALIDATION_FAILED,
                 'doc_conversion 校验失败(%s): %s'
                 % (exc.code, exc)) from exc
+        return 1
+
+    def _apply_attribute_dictionary_row(self, tenant_id: int, entity: str,
+                                        row: Mapping[str, Any], *,
+                                        user_id: Any = None,
+                                        user_name: Optional[str] = None
+                                        ) -> int:
+        if entity == 'attribute_definition':
+            return self._apply_attribute_definition_row(
+                tenant_id, row, user_id=user_id, user_name=user_name)
+        if entity == 'attribute_scope':
+            return self._apply_attribute_scope_row(
+                tenant_id, row, user_id=user_id, user_name=user_name)
+        if entity == 'item_group_attributes':
+            return self._apply_item_group_attribute_row(
+                tenant_id, row, user_id=user_id, user_name=user_name)
+        raise PackageDeliveryError(
+            PACKAGE_COMPONENT_ADAPTER_MISSING,
+            '实体未接适配器: %s' % entity)
+
+    @staticmethod
+    def _attribute_export_fields(entity: str) -> Tuple[str, ...]:
+        return tuple(cp.component_spec('attribute_dictionary')['entities'][
+            entity]['export_fields'])
+
+    def _apply_attribute_definition_row(self, tenant_id: int,
+                                        row: Mapping[str, Any], *,
+                                        user_id: Any = None,
+                                        user_name: Optional[str] = None
+                                        ) -> int:
+        from meta.services.attribute_lint_service import (
+            AttributeLintError, AttributeLintService)
+        fields = self._attribute_export_fields('attribute_definition')
+        data = {field: row.get(field) for field in fields if field in row}
+        code = str(data.get('code') or '').strip()
+        if not code:
+            raise PackageDeliveryError(
+                PACKAGE_COMPONENT_VALIDATION_FAILED,
+                'attribute_definition.code 不能为空')
+        data['code'] = code
+        rows = self.ds.query(
+            'SELECT * FROM attribute_definitions '
+            'WHERE tenant_id = ? AND code = ?', (int(tenant_id), code))
+        existing = dict(rows[0]) if rows else None
+        if existing is not None:
+            if str(data.get('data_type') or existing.get('data_type')) != str(
+                    existing.get('data_type')):
+                raise PackageDeliveryError(
+                    PACKAGE_COMPONENT_VALIDATION_FAILED,
+                    'attribute_definition.data_type 不可变更: %s' % code)
+        effective = dict(existing or {})
+        effective.update(data)
+        effective['tenant_id'] = int(tenant_id)
+        try:
+            AttributeLintService(self.ds).check_definition(
+                effective,
+                exclude_id=existing.get('id') if existing else None)
+        except AttributeLintError as exc:
+            raise PackageDeliveryError(
+                PACKAGE_COMPONENT_VALIDATION_FAILED,
+                'attribute_definition 校验失败(%s/%s): %s'
+                % (exc.field_name or 'row', exc.rule, exc)) from exc
+        if existing is not None:
+            columns = [field for field in fields
+                       if field != 'code' and field in data]
+            if not columns:
+                return 0
+            assignments = ', '.join('%s = ?' % col for col in columns)
+            self.ds.execute(
+                'UPDATE attribute_definitions SET %s '
+                'WHERE id = ? AND tenant_id = ?' % assignments,
+                tuple(data[col] for col in columns)
+                + (existing['id'], int(tenant_id)))
+            return 1
+        columns = ['tenant_id'] + [field for field in fields if field in data]
+        placeholders = ', '.join('?' for _ in columns)
+        self.ds.execute(
+            'INSERT INTO attribute_definitions (%s) VALUES (%s)'
+            % (', '.join(columns), placeholders),
+            tuple(tenant_id if col == 'tenant_id' else data[col]
+                  for col in columns))
+        return 1
+
+    def _apply_attribute_scope_row(self, tenant_id: int,
+                                   row: Mapping[str, Any], *,
+                                   user_id: Any = None,
+                                   user_name: Optional[str] = None) -> int:
+        from meta.services.attribute_lint_service import (
+            AttributeLintError, AttributeLintService)
+        fields = self._attribute_export_fields('attribute_scope')
+        data = {field: row.get(field) for field in fields if field in row}
+        attribute_id = data.get('attribute_id')
+        exists = self.ds.query(
+            'SELECT id FROM attribute_definitions WHERE id = ?',
+            (attribute_id,))
+        if not exists:
+            raise PackageDeliveryError(
+                PACKAGE_COMPONENT_VALIDATION_FAILED,
+                'attribute_scope.attribute_id 引用的属性不存在: %r'
+                % (attribute_id,))
+        try:
+            AttributeLintService(self.ds).check_scope(data)
+        except AttributeLintError as exc:
+            raise PackageDeliveryError(
+                PACKAGE_COMPONENT_VALIDATION_FAILED,
+                'attribute_scope 校验失败(%s/%s): %s'
+                % (exc.field_name or 'row', exc.rule, exc)) from exc
+        key_fields = ('attribute_id', 'scope_type', 'scope_ref')
+        key_values = tuple(data.get(field) for field in key_fields)
+        rows = self.ds.query(
+            'SELECT * FROM attribute_scopes WHERE tenant_id = ? AND '
+            'attribute_id = ? AND scope_type = ? AND scope_ref = ?',
+            (int(tenant_id),) + key_values)
+        existing = dict(rows[0]) if rows else None
+        if existing is not None:
+            columns = [field for field in fields
+                       if field not in key_fields and field in data]
+            if not columns:
+                return 0
+            assignments = ', '.join('%s = ?' % col for col in columns)
+            self.ds.execute(
+                'UPDATE attribute_scopes SET %s '
+                'WHERE id = ? AND tenant_id = ?' % assignments,
+                tuple(data[col] for col in columns)
+                + (existing['id'], int(tenant_id)))
+            return 1
+        columns = ['tenant_id'] + [field for field in fields if field in data]
+        placeholders = ', '.join('?' for _ in columns)
+        self.ds.execute(
+            'INSERT INTO attribute_scopes (%s) VALUES (%s)'
+            % (', '.join(columns), placeholders),
+            tuple(tenant_id if col == 'tenant_id' else data[col]
+                  for col in columns))
+        return 1
+
+    def _apply_item_group_attribute_row(self, tenant_id: int,
+                                        row: Mapping[str, Any], *,
+                                        user_id: Any = None,
+                                        user_name: Optional[str] = None
+                                        ) -> int:
+        from meta.core.tenant_context import tenant_scope
+        from meta.services.item_group_attribute_service import (
+            ItemGroupAttributeError, ItemGroupAttributeService)
+        fields = self._attribute_export_fields('item_group_attributes')
+        data = {field: row.get(field) for field in fields if field in row}
+        try:
+            with tenant_scope(int(tenant_id)):
+                ItemGroupAttributeService(self.ds).upsert(data)
+        except ItemGroupAttributeError as exc:
+            raise PackageDeliveryError(
+                PACKAGE_COMPONENT_VALIDATION_FAILED,
+                'item_group_attributes 校验失败(%s): %s'
+                % (exc.code, exc)) from exc
+        return 1
+
+    def _apply_rule_model_row(self, tenant_id: int, entity: str,
+                              row: Mapping[str, Any], *,
+                              user_id: Any = None,
+                              user_name: Optional[str] = None,
+                              context: Optional[Mapping[str, Any]] = None
+                              ) -> int:
+        if entity == 'decision_table_entry':
+            return 0
+        if entity == 'decision_table':
+            code = str(row.get('code') or '')
+            entries = list(
+                ((context or {}).get('entries_by_code') or {}).get(code) or [])
+            return self._apply_rule_config_row(
+                'decision_table', entity, row, tenant_id,
+                user_id=user_id, user_name=user_name,
+                extra_payload={'entries': entries})
+        if entity == 'decision_definition':
+            dependencies = self._existing_definition_dependencies(
+                int(tenant_id), str(row.get('key') or ''))
+            return self._apply_rule_config_row(
+                'decision_definition', entity, row, tenant_id,
+                user_id=user_id, user_name=user_name,
+                extra_payload={'dependencies': dependencies})
+        if entity == 'decision_variant':
+            return self._apply_rule_config_row(
+                'decision_variant', entity, row, tenant_id,
+                user_id=user_id, user_name=user_name)
+        if entity == 'rule_custom_field':
+            return self._apply_rule_custom_field_row(
+                tenant_id, row, user_id=user_id, user_name=user_name)
+        raise PackageDeliveryError(
+            PACKAGE_COMPONENT_ADAPTER_MISSING,
+            '实体未接适配器: %s' % entity)
+
+    def _existing_definition_dependencies(self, tenant_id: int,
+                                          key: str) -> List[Dict[str, Any]]:
+        """保留既有命名决策的依赖行（包契约不含 decision_dependency 实体）。"""
+        if not key:
+            return []
+        from meta.core.tenant_context import tenant_scope
+        with tenant_scope(tenant_id):
+            rows = self.ds.query(
+                "SELECT id FROM decision_definitions "
+                "WHERE tenant_id = ? AND key = ? AND status = 'active' "
+                'ORDER BY id DESC LIMIT 1', (tenant_id, key))
+            if not rows:
+                return []
+            deps = self.ds.query(
+                'SELECT seq, depends_on_key FROM decision_dependencies '
+                'WHERE decision_id = ? ORDER BY seq ASC, id ASC',
+                (rows[0]['id'],))
+        return [dict(dep) for dep in deps]
+
+    def _apply_rule_custom_field_row(self, tenant_id: int,
+                                     row: Mapping[str, Any], *,
+                                     user_id: Any = None,
+                                     user_name: Optional[str] = None) -> int:
+        from meta.core.tenant_context import tenant_scope
+        from meta.services.rule_custom_field_service import (
+            RuleCustomFieldError, RuleCustomFieldService)
+        object_id = str(row.get('object_id') or '').strip()
+        field_id = str(row.get('field_id') or '').strip()
+        payload = {
+            'object_id': object_id,
+            'field_id': field_id,
+            'label': row.get('label'),
+            'description': row.get('description'),
+            'data_type': row.get('data_type'),
+            'nullable': row.get('is_nullable'),
+            'status': row.get('status'),
+            'previous_ids': row.get('previous_ids'),
+            'storage_column': row.get('storage_column'),
+            'permission_scope': row.get('permission_scope'),
+        }
+        try:
+            with tenant_scope(int(tenant_id)):
+                service = RuleCustomFieldService(self.ds)
+                existing = service.get_field(
+                    object_id, field_id, include_inactive=True,
+                    allow_alias=False)
+                if existing is None:
+                    service.create_field(payload, user_id=user_id)
+                else:
+                    service.update_field(
+                        object_id, field_id, payload, user_id=user_id)
+        except RuleCustomFieldError as exc:
+            raise PackageDeliveryError(
+                PACKAGE_COMPONENT_VALIDATION_FAILED,
+                'rule_custom_field 校验失败(%s): %s'
+                % (getattr(exc, 'code', 'invalid'), exc)) from exc
         return 1
 
 
