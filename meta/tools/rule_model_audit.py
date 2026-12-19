@@ -814,6 +814,25 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
             'metadata_consistency', 'error',
             'EXTENSION_OWNER_CHECK_FAILED', str(exc)))
 
+    # 5d) M10c 运营 CSV 列契约（必须由 decision_table_entry schema 派生）
+    try:
+        from meta.core.schema_metadata import schema_field_map
+        from meta.services import rule_ops_service as rops
+        schema_columns = {
+            str((meta or {}).get('db_column') or field_id)
+            for field_id, meta in schema_field_map('decision_table_entry').items()
+        }
+        columns = [item['column'] for item in rops.csv_columns()]
+        if columns != list(rops.ENTRY_CSV_COLUMNS) or not set(columns) <= schema_columns:
+            findings.append(_finding(
+                'metadata_consistency', 'error', 'RULE_OPS_CSV_CONTRACT_DIVERGE',
+                'rule_ops CSV 列必须来自 decision_table_entry schema: %r'
+                % (columns,)))
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'metadata_consistency', 'error',
+            'RULE_OPS_CSV_CONTRACT_CHECK_FAILED', str(exc)))
+
     # 6) M9d 控制参数 owner 契约（维度 / 值类型 / 布尔字面量 / 无新宽表）
     try:
         from meta.core import rule_keys as rk
