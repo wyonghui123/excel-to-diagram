@@ -257,3 +257,85 @@ def test_global_profile_fallback_when_no_sales_org_profile(tmp_path):
     assert r['profile_scope'] == 'GLOBAL'
     assert r['effective_limit_base'] == Decimal('5000.0000')
     assert r['total_exposure_base'] == Decimal('800.0000')
+
+
+def test_explain_exposure_returns_itemized_details(tmp_path):
+    ds, svc = _svc(tmp_path)
+    add_order(ds, 1, gross_amount=1000, status='submitted')
+    add_invoice(ds, 100, gross_amount=200, status='posted',
+                schedules=[{'amount': 200, 'due_date': '2026-12-31'}])
+
+    exp = svc.explain_exposure(CID, SID, AS_OF)
+    assert exp['total_exposure_base'] == Decimal('1200.0000')
+    assert exp['order_exposure_base'] == Decimal('1000.0000')
+    assert exp['invoice_exposure_base'] == Decimal('200.0000')
+    assert exp['orders'][0]['doc_id'] == 1
+    assert exp['invoices'][0]['doc_id'] == 100
+    assert exp['invoices'][0]['remaining_amount'] == '200.0000'
+    assert set(exp) >= {
+        'orders', 'invoices', 'overdue', 'available_credit_base',
+        'warnings', 'rate_snapshots', 'projected',
+    }
+
+
+def test_diagnostics_reports_settings_and_profile_resolution(tmp_path):
+    from meta.services.customer_credit.settings import build_diagnostics
+
+    ds = build_env(tmp_path)
+    add_profile(ds, sales_org_id=SID, credit_limit=1000)
+    add_profile(ds, sales_org_id=None, credit_limit=2000)
+
+    diag = build_diagnostics(ds, CID, SID)
+    assert diag['mode'] == 'shadow'
+    assert diag['enforcement_mode'] == 'shadow'
+    assert diag['no_profile_policy'] == 'allow'
+    assert diag['rate_type'] == 'spot'
+    assert diag['business_timezone'] == 'Asia/Shanghai'
+    res = diag['profile_resolution']
+    assert res['source'] == 'SALES_ORG'
+    assert res['scope'] == 'SALES_ORG'
+    assert res['profile_id'] is not None
+    assert res['customer_account_id'] == CID
+    assert res['sales_org_id'] == SID
+
+    global_diag = build_diagnostics(ds, CID, 999)
+    assert global_diag['profile_resolution']['source'] == 'GLOBAL'
+    assert global_diag['profile_resolution']['scope'] == 'GLOBAL'
+
+    none_diag = build_diagnostics(ds, 9999, SID)
+    assert none_diag['profile_resolution']['source'] == 'NONE'
+    assert none_diag['profile_resolution']['profile_id'] is None
+
+
+def test_coverage_report_distribution_filter_and_decision_stats(tmp_path):
+    from meta.services.customer_credit.check_service import CustomerCreditCheckService
+
+    ds, svc = _svc(tmp_path, limit=100)
+    # 其他客户的红字发票不得因 OR 优先级漏进本客户报表
+    add_invoice(ds, 200, customer_account_id=CID + 500, gross_amount=-50,
+                reversal_of_invoice_id=199, schedules=[])
+    add_invoice(ds, 100, gross_amount=100, status='posted',
+                schedules=[{'amount': 100, 'due_date': '2026-12-31'}])
+    other_cid = CID + 1
+    add_profile(ds, customer_account_id=other_cid, credit_limit=1000)
+    add_order(ds, 1, gross_amount=200, status='submitted')
+    add_order(ds, 2, customer_account_id=other_cid, gross_amount=50,
+              status='submitted')
+    checker = CustomerCreditCheckService(ds)
+    checker.simulate('sales_order', 1, 'submit', as_of_date=AS_OF)
+    checker.simulate('sales_order', 2, 'submit', as_of_date=AS_OF)
+
+    report = svc.coverage_report(CID, SID, AS_OF)
+    assert report['warnings'] == []
+    dist = {(x['document_category'], x['status']): x['count']
+            for x in report['invoice_distribution']}
+    assert dist == {('invoice', 'posted'): 1}
+    stats = report['check_log_decisions']
+    assert stats['total'] == 1
+    assert stats['by_decision'] == {'block': 1}
+    assert stats['by_reason'] == {'CREDIT_LIMIT_EXCEEDED': 1}
+
+    all_report = svc.coverage_report(None, SID, AS_OF)
+    all_stats = all_report['check_log_decisions']
+    assert all_stats['total'] == 2
+    assert all_stats['by_decision'] == {'block': 1, 'pass': 1}

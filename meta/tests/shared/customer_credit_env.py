@@ -12,17 +12,20 @@ from meta.services.customer_credit.profile_service import ProfileService
 
 BASE_DDL = """
 CREATE TABLE currencies (
-    id INTEGER PRIMARY KEY, code TEXT, name TEXT, decimal_places INTEGER DEFAULT 2
+    id INTEGER PRIMARY KEY, code TEXT, name TEXT, decimal_places INTEGER DEFAULT 2,
+    tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE customer_sales_orgs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     customer_account_id INTEGER, sales_org_id INTEGER,
-    currency_id INTEGER, status TEXT DEFAULT 'active'
+    currency_id INTEGER, status TEXT DEFAULT 'active',
+    tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE currency_rates (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     currency_id INTEGER NOT NULL, to_currency_id INTEGER NOT NULL,
-    rate REAL NOT NULL, rate_type TEXT DEFAULT 'spot', valid_from TEXT NOT NULL
+    rate REAL NOT NULL, rate_type TEXT DEFAULT 'spot', valid_from TEXT NOT NULL,
+    tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE sales_orders (
     id INTEGER PRIMARY KEY,
@@ -34,13 +37,15 @@ CREATE TABLE sales_orders (
     document_category TEXT DEFAULT 'standard',
     status TEXT DEFAULT 'draft',
     approval_status TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE sales_order_lines (
     id INTEGER PRIMARY KEY,
     order_id INTEGER NOT NULL,
     line_no INTEGER,
-    gross_amount REAL
+    gross_amount REAL,
+    tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE customer_invoices (
     id INTEGER PRIMARY KEY,
@@ -54,7 +59,8 @@ CREATE TABLE customer_invoices (
     status TEXT DEFAULT 'draft',
     reversal_of_invoice_id INTEGER,
     posting_date TEXT,
-    updated_at TEXT
+    updated_at TEXT,
+    tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE customer_invoice_lines (
     id INTEGER PRIMARY KEY,
@@ -66,7 +72,8 @@ CREATE TABLE customer_invoice_lines (
     source_line_id INTEGER,
     shipment_line_id INTEGER,
     schedule_id INTEGER,
-    order_line_id INTEGER
+    order_line_id INTEGER,
+    tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE customer_invoice_schedules (
     id INTEGER PRIMARY KEY,
@@ -74,17 +81,20 @@ CREATE TABLE customer_invoice_schedules (
     due_date TEXT,
     amount REAL,
     amount_applied REAL DEFAULT 0,
-    status TEXT DEFAULT 'open'
+    status TEXT DEFAULT 'open',
+    tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE shipment_lines (
     id INTEGER PRIMARY KEY,
     delivery_id INTEGER,
-    order_line_id INTEGER
+    order_line_id INTEGER,
+    tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE sales_order_schedules (
     id INTEGER PRIMARY KEY,
     order_id INTEGER,
-    line_id INTEGER
+    line_id INTEGER,
+    tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE tasks (
     id VARCHAR(64) PRIMARY KEY,

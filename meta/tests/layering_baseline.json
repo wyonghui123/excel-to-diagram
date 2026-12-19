@@ -221,13 +221,15 @@
         "module_patterns": [
           "^sales_",
           "^rebate_",
-          "^customer_sales_org_"
+          "^customer_sales_org_",
+          "^customer_credit"
         ],
         "schema_patterns": [
           "^sales_",
           "^rebate_",
           "^customer_sales_org",
-          "^customer_salesperson"
+          "^customer_salesperson",
+          "^customer_credit_"
         ]
       },
       "D02": {
@@ -1409,6 +1411,12 @@
         "owner": "platform",
         "since": "2026-12-05"
       },
+      "customer_credit": {
+        "domain": "D01",
+        "layer": "L4",
+        "owner": "platform",
+        "since": "2026-12-19"
+      },
       "customer_invoice": {
         "domain": "D08",
         "layer": "L4",
@@ -2411,6 +2419,7 @@
     "subpackage_domains": {
       "case_executors": "X1",
       "channel_adapters": "D13",
+      "customer_credit": "D01",
       "customer_invoice": "D08",
       "document_extraction": "P05",
       "document_extraction/parsers": "P05",
@@ -2760,6 +2769,7 @@
           "^fulfillment_(?!routing_service$|templates$)",
           "^subcontract_",
           "^customer_invoice",
+          "^customer_credit",
           "^vendor_invoice",
           "^consignment_",
           "^customer_consignment_",

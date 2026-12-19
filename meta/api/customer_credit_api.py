@@ -6,6 +6,7 @@
 路由:
   · GET  /api/v1/customer_credit_exposure       敞口查询（只读计算，不落日志）
   · GET  /api/v1/customer_credit_coverage       覆盖率与告警报表（只读）
+  · GET  /api/v1/customer_credit_diagnostics    参数与档案解析诊断（只读）
   · POST /api/v1/customer_credit_checks:simulate 检查试算（仅追加 simulate 检查日志）
 权限: 统一绑定 customer_credit_exposure:read（禁止复用不相关写权限）。
 """
@@ -27,6 +28,7 @@ from meta.services.customer_credit.common import (
 from meta.services.customer_credit.exposure_service import (
     CustomerCreditExposureService,
 )
+from meta.services.customer_credit.settings import build_diagnostics
 
 customer_credit_bp = Blueprint('customer_credit', __name__)
 
@@ -97,6 +99,17 @@ def get_customer_credit_exposure():
         payload['used_rates'] = jsonable(result.get('rate_snapshots') or [])
         payload['missing_rates'] = jsonable(result.get('missing_rates') or [])
     return ok(payload)
+
+
+@customer_credit_bp.route('/api/v1/customer_credit_diagnostics', methods=['GET'])
+@login_required
+@require_permission(CREDIT_READ_PERMISSION)
+def get_customer_credit_diagnostics():
+    customer_account_id = request.args.get('customer_account_id', type=int)
+    sales_org_id = request.args.get('sales_org_id', type=int)
+    payload = build_diagnostics(
+        get_data_source(), customer_account_id, sales_org_id)
+    return ok(jsonable(payload))
 
 
 @customer_credit_bp.route('/api/v1/customer_credit_coverage', methods=['GET'])

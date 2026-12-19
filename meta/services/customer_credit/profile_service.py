@@ -12,6 +12,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.customer_credit.common import (
     CustomerCreditError,
     PROFILE_TABLE,
@@ -20,6 +21,15 @@ from meta.services.customer_credit.common import (
     q4,
     to_dec,
 )
+
+def _tenant_condition(ds, table: str, prefix: str = '') -> Tuple[str, List[Any]]:
+    clause, params = tenant_condition(table, ds, column_prefix=prefix)
+    return clause, list(params or [])
+
+
+def _and_tenant(clause: str) -> str:
+    return (' AND ' + clause) if clause else ''
+
 
 CREDIT_STATUSES = ('normal', 'frozen', 'exempt')
 CONTROL_STRENGTHS = ('warn', 'special_approval', 'block')
@@ -87,15 +97,19 @@ class ProfileService:
 
     # ------------------------------------------------------------------ 读取/解析
     def get_profile(self, profile_id: Any) -> Optional[Dict[str, Any]]:
+        clause, tparams = _tenant_condition(self.ds, PROFILE_TABLE)
         rows = self.ds.query(
-            'SELECT * FROM %s WHERE id = ?' % PROFILE_TABLE, (int(profile_id),))
+            'SELECT * FROM %s WHERE id = ?%s' % (PROFILE_TABLE, _and_tenant(clause)),
+            [int(profile_id)] + tparams)
         return rows[0] if rows else None
 
     def find_profile(self, customer_account_id: Any, scope_key: str
                      ) -> Optional[Dict[str, Any]]:
+        clause, tparams = _tenant_condition(self.ds, PROFILE_TABLE)
         rows = self.ds.query(
-            'SELECT * FROM %s WHERE customer_account_id = ? AND scope_key = ?'
-            % PROFILE_TABLE, (int(customer_account_id), scope_key))
+            'SELECT * FROM %s WHERE customer_account_id = ? AND scope_key = ?%s'
+            % (PROFILE_TABLE, _and_tenant(clause)),
+            [int(customer_account_id), scope_key] + tparams)
         return rows[0] if rows else None
 
     def lock_profile(self, profile_id: Any) -> None:
@@ -103,15 +117,18 @@ class ProfileService:
         if profile_id in (None, ''):
             return
         from meta.services.customer_credit.common import is_pg_ds
+        clause, tparams = _tenant_condition(self.ds, PROFILE_TABLE)
         if is_pg_ds(self.ds):
             self.ds.execute(
-                'SELECT id FROM %s WHERE id = ? FOR UPDATE' % PROFILE_TABLE,
-                (int(profile_id),))
+                'SELECT id FROM %s WHERE id = ?%s FOR UPDATE'
+                % (PROFILE_TABLE, _and_tenant(clause)),
+                [int(profile_id)] + tparams)
             return
         # SQLite：写事务内对档案行执行 no-op UPDATE，获取库级写锁并序列化并发检查
         self.ds.execute(
-            'UPDATE %s SET updated_at = updated_at WHERE id = ?' % PROFILE_TABLE,
-            (int(profile_id),))
+            'UPDATE %s SET updated_at = updated_at WHERE id = ?%s'
+            % (PROFILE_TABLE, _and_tenant(clause)),
+            [int(profile_id)] + tparams)
 
     def resolve_profile(self, customer_account_id: Any, sales_org_id: Any,
                         lock: bool = False) -> Dict[str, Any]:
@@ -239,10 +256,11 @@ class ProfileService:
 
     def assert_unique(self, payload: Dict[str, Any],
                       exclude_id: Optional[int] = None) -> None:
+        clause, tparams = _tenant_condition(self.ds, PROFILE_TABLE)
         rows = self.ds.query(
-            'SELECT id FROM %s WHERE customer_account_id = ? AND scope_key = ?'
-            % PROFILE_TABLE,
-            (int(payload['customer_account_id']), payload['scope_key']))
+            'SELECT id FROM %s WHERE customer_account_id = ? AND scope_key = ?%s'
+            % (PROFILE_TABLE, _and_tenant(clause)),
+            [int(payload['customer_account_id']), payload['scope_key']] + tparams)
         for row in rows:
             if exclude_id is None or int(row['id']) != int(exclude_id):
                 raise CustomerCreditError(
@@ -272,9 +290,11 @@ class ProfileService:
         self.assert_unique(payload, exclude_id=int(old['id']))
         payload['updated_at'] = now_text()
         sets = ', '.join('%s = ?' % k for k in payload)
+        clause, tparams = _tenant_condition(self.ds, PROFILE_TABLE)
         self.ds.execute(
-            'UPDATE %s SET %s WHERE id = ?' % (PROFILE_TABLE, sets),
-            tuple(payload.values()) + (int(old['id']),))
+            'UPDATE %s SET %s WHERE id = ?%s'
+            % (PROFILE_TABLE, sets, _and_tenant(clause)),
+            tuple(payload.values()) + (int(old['id']),) + tuple(tparams))
         return self.get_profile(old['id'])
 
     def delete_profile(self, profile_id: Any) -> bool:
@@ -284,9 +304,11 @@ class ProfileService:
                 'CREDIT_PROFILE_NOT_FOUND', '信用档案不存在: %s' % profile_id)
         from meta.services.customer_credit.common import table_exists
         if table_exists(self.ds, CHECK_LOG_TABLE):
+            log_clause, log_tparams = _tenant_condition(self.ds, CHECK_LOG_TABLE)
             rows = self.ds.query(
-                'SELECT COUNT(*) AS cnt FROM %s WHERE profile_id = ?'
-                % CHECK_LOG_TABLE, (int(old['id']),))
+                'SELECT COUNT(*) AS cnt FROM %s WHERE profile_id = ?%s'
+                % (CHECK_LOG_TABLE, _and_tenant(log_clause)),
+                [int(old['id'])] + log_tparams)
             count = int((rows[0] or {}).get('cnt') or 0) if rows else 0
             if count > 0:
                 raise CustomerCreditError(
@@ -294,8 +316,10 @@ class ProfileService:
                     '信用档案已产生 %d 条检查日志，禁止删除；请改用 frozen/exempt 状态'
                     % count,
                     {'profile_id': int(old['id']), 'check_log_count': count})
-        self.ds.execute('DELETE FROM %s WHERE id = ?' % PROFILE_TABLE,
-                        (int(old['id']),))
+        clause, tparams = _tenant_condition(self.ds, PROFILE_TABLE)
+        self.ds.execute(
+            'DELETE FROM %s WHERE id = ?%s' % (PROFILE_TABLE, _and_tenant(clause)),
+            [int(old['id'])] + tparams)
         return True
 
     # ------------------------------------------------------------------ 派生

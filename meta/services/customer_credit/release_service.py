@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict, List, Optional
 
+from meta.core.tenant_sql_guard import tenant_condition
 from meta.services.customer_credit.common import (
     CustomerCreditError,
     RELEASE_TABLE,
@@ -50,6 +51,15 @@ def _int_or_none(value: Any) -> Optional[int]:
         return None
 
 
+def _tenant_condition(ds, table: str, prefix: str = ''):
+    clause, params = tenant_condition(table, ds, column_prefix=prefix)
+    return clause, list(params or [])
+
+
+def _and_tenant(clause: str) -> str:
+    return (' AND ' + clause) if clause else ''
+
+
 class ReleaseService:
     def __init__(self, ds, settings: Optional[CreditSettings] = None):
         self.ds = ds
@@ -61,9 +71,11 @@ class ReleaseService:
 
     # ------------------------------------------------------------------ 读取
     def get_request(self, request_id: Any) -> Optional[Dict[str, Any]]:
+        clause, tparams = _tenant_condition(self.ds, RELEASE_TABLE)
         rows = self.ds.query(
-            'SELECT * FROM %s WHERE id = ?' % RELEASE_TABLE,
-            (int(request_id),))
+            'SELECT * FROM %s WHERE id = ?%s'
+            % (RELEASE_TABLE, _and_tenant(clause)),
+            [int(request_id)] + tparams)
         return rows[0] if rows else None
 
     def _require_request(self, request_id: Any) -> Dict[str, Any]:
@@ -108,12 +120,15 @@ class ReleaseService:
         sid = _int_or_none(sales_org_id)
         if cid is None or source_doc_id in (None, '') or not fingerprint:
             return None
+        clause, tparams = _tenant_condition(self.ds, RELEASE_TABLE)
         rows = self.ds.query(
             "SELECT * FROM %s WHERE customer_account_id = ? "
             "AND source_doc_type = ? AND source_doc_id = ? "
             "AND status = 'approved' AND consumed_at IS NULL "
-            "AND source_fingerprint = ? ORDER BY id DESC" % RELEASE_TABLE,
-            (cid, str(source_doc_type), int(source_doc_id), str(fingerprint)))
+            "AND source_fingerprint = ?%s ORDER BY id DESC"
+            % (RELEASE_TABLE, _and_tenant(clause)),
+            [cid, str(source_doc_type), int(source_doc_id), str(fingerprint)]
+            + tparams)
         settings = self._current_settings()
         for row in rows or []:
             row_sid = _int_or_none(row.get('sales_org_id'))
@@ -126,11 +141,12 @@ class ReleaseService:
 
     def list_active_for_source(self, source_doc_type: str,
                                source_doc_id: Any) -> List[Dict[str, Any]]:
+        clause, tparams = _tenant_condition(self.ds, RELEASE_TABLE)
         rows = self.ds.query(
             "SELECT * FROM %s WHERE source_doc_type = ? AND source_doc_id = ? "
-            "AND status IN ('pending', 'approved') AND consumed_at IS NULL "
-            "ORDER BY id DESC" % RELEASE_TABLE,
-            (str(source_doc_type), int(source_doc_id)))
+            "AND status IN ('pending', 'approved') AND consumed_at IS NULL%s "
+            "ORDER BY id DESC" % (RELEASE_TABLE, _and_tenant(clause)),
+            [str(source_doc_type), int(source_doc_id)] + tparams)
         return list(rows or [])
 
     # ------------------------------------------------------------------ 申请
@@ -269,16 +285,20 @@ class ReleaseService:
         request_id = self.ds.insert(RELEASE_TABLE, row)
         request_id = int(request_id) if request_id is not None else None
         if request_id is None:
+            clause, tparams = _tenant_condition(self.ds, RELEASE_TABLE)
             rows = self.ds.query(
-                'SELECT id FROM %s WHERE request_no = ?' % RELEASE_TABLE,
-                (row['request_no'],))
+                'SELECT id FROM %s WHERE request_no = ?%s'
+                % (RELEASE_TABLE, _and_tenant(clause)),
+                [row['request_no']] + tparams)
             request_id = int(rows[0]['id']) if rows else None
         if request_id is not None:
             task_id = self._create_approval_task(request_id, actor_id)
             if task_id:
+                clause, tparams = _tenant_condition(self.ds, RELEASE_TABLE)
                 self.ds.execute(
-                    'UPDATE %s SET approval_task_id = ?, updated_at = ? WHERE id = ?'
-                    % RELEASE_TABLE, (str(task_id), now_text(), request_id))
+                    'UPDATE %s SET approval_task_id = ?, updated_at = ? WHERE id = ?%s'
+                    % (RELEASE_TABLE, _and_tenant(clause)),
+                    [str(task_id), now_text(), request_id] + tparams)
         return self.present_request(self._require_request(request_id))
 
     def _create_approval_task(self, request_id: int, actor_id: Any) -> Optional[str]:
@@ -338,9 +358,11 @@ class ReleaseService:
             raise CustomerCreditError(
                 'CREDIT_RELEASE_STATE_INVALID', '特批已消费，不可撤销',
                 {'request_id': int(row['id']), 'status': status})
+        clause, tparams = _tenant_condition(self.ds, RELEASE_TABLE)
         self.ds.execute(
-            "UPDATE %s SET status = 'cancelled', updated_at = ? WHERE id = ?"
-            % RELEASE_TABLE, (now_text(), int(row['id'])))
+            "UPDATE %s SET status = 'cancelled', updated_at = ? WHERE id = ?%s"
+            % (RELEASE_TABLE, _and_tenant(clause)),
+            [now_text(), int(row['id'])] + tparams)
         self._cancel_approval_task(row.get('approval_task_id'))
         return self.present_request(self._require_request(row['id']))
 
@@ -348,10 +370,13 @@ class ReleaseService:
         if task_id in (None, '') or not table_exists(self.ds, 'tasks'):
             return
         try:
+            clause, tparams = _tenant_condition(self.ds, 'tasks')
+            and_t = (' AND ' + clause) if clause else ''
             self.ds.execute(
                 "UPDATE tasks SET status = 'cancelled', updated_at = ? "
-                "WHERE id = ? AND status IN ('pending', 'claimed', 'in_progress')",
-                (now_text(), str(task_id)))
+                "WHERE id = ? AND status IN ('pending', 'claimed', 'in_progress')%s"
+                % and_t,
+                [now_text(), str(task_id)] + tparams)
         except Exception as exc:  # noqa: BLE001
             logger.warning('[customer_credit] 关闭审批任务降级 task=%s: %s',
                            task_id, exc)
@@ -379,8 +404,11 @@ class ReleaseService:
             sets += ', approval_task_id = COALESCE(approval_task_id, ?)'
             params.append(str(task_id)[:64])
         params.append(int(row['id']))
-        self.ds.execute('UPDATE %s SET %s WHERE id = ?' % (RELEASE_TABLE, sets),
-                        tuple(params))
+        clause, tparams = _tenant_condition(self.ds, RELEASE_TABLE)
+        self.ds.execute(
+            'UPDATE %s SET %s WHERE id = ?%s'
+            % (RELEASE_TABLE, sets, _and_tenant(clause)),
+            tuple(params) + tuple(tparams))
         return self.present_request(self._require_request(row['id']))
 
     def on_rejected(self, request_id: Any, *, reject_reason: Any = None,
@@ -404,8 +432,11 @@ class ReleaseService:
             sets += ', approver_id = ?'
             params.append(approver)
         params.append(int(row['id']))
-        self.ds.execute('UPDATE %s SET %s WHERE id = ?' % (RELEASE_TABLE, sets),
-                        tuple(params))
+        clause, tparams = _tenant_condition(self.ds, RELEASE_TABLE)
+        self.ds.execute(
+            'UPDATE %s SET %s WHERE id = ?%s'
+            % (RELEASE_TABLE, sets, _and_tenant(clause)),
+            tuple(params) + tuple(tparams))
         return self.present_request(self._require_request(row['id']))
 
     # ------------------------------------------------------------------ 消费
@@ -430,11 +461,13 @@ class ReleaseService:
                 'CREDIT_RELEASE_EXPIRED', '特批已过期，不可消费',
                 {'request_id': int(row['id']), 'valid_until': row.get('valid_until')})
         now = now_text()
+        clause, tparams = _tenant_condition(self.ds, RELEASE_TABLE)
         self.ds.execute(
             "UPDATE %s SET status = 'consumed', consumed_at = ?, "
             "consumed_by_action = ?, updated_at = ? "
-            "WHERE id = ? AND status = 'approved' AND consumed_at IS NULL"
-            % RELEASE_TABLE, (now, action, now, int(row['id'])))
+            "WHERE id = ? AND status = 'approved' AND consumed_at IS NULL%s"
+            % (RELEASE_TABLE, _and_tenant(clause)),
+            [now, action, now, int(row['id'])] + tparams)
         return self.present_request(self._require_request(row['id']))
 
 

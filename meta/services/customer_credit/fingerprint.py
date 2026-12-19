@@ -14,6 +14,7 @@ import json
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.customer_credit.common import to_dec, q4_str
 
 FINGERPRINT_VERSION = 'v1'
@@ -101,26 +102,34 @@ def load_source_doc(ds, source_doc_type: str, source_doc_id: Any) -> Dict[str, A
             'CREDIT_SOURCE_DOC_INVALID', '源单 ID 非法: %r' % (source_doc_id,))
 
     if doc_type == 'sales_order':
-        rows = ds.query('SELECT * FROM sales_orders WHERE id = ?', (doc_id,))
+        row_sql, row_params = apply_tenant_scope(
+            'SELECT * FROM sales_orders WHERE id = ?', [doc_id],
+            'sales_orders', data_source=ds)
+        rows = ds.query(row_sql, tuple(row_params))
         if not rows:
             from meta.services.customer_credit.common import CustomerCreditError
             raise CustomerCreditError(
                 'CREDIT_SOURCE_NOT_FOUND', '销售订单不存在: %s' % doc_id)
         header = rows[0]
-        line_rows = ds.query(
+        line_sql, line_params = apply_tenant_scope(
             'SELECT id, gross_amount FROM sales_order_lines WHERE order_id = ? '
-            'ORDER BY id', (doc_id,))
+            'ORDER BY id', [doc_id], 'sales_order_lines', data_source=ds)
+        line_rows = ds.query(line_sql, tuple(line_params))
     else:
-        rows = ds.query('SELECT * FROM customer_invoices WHERE id = ?', (doc_id,))
+        row_sql, row_params = apply_tenant_scope(
+            'SELECT * FROM customer_invoices WHERE id = ?', [doc_id],
+            'customer_invoices', data_source=ds)
+        rows = ds.query(row_sql, tuple(row_params))
         if not rows:
             from meta.services.customer_credit.common import CustomerCreditError
             raise CustomerCreditError(
                 'CREDIT_SOURCE_NOT_FOUND', '客户发票不存在: %s' % doc_id)
         header = rows[0]
-        line_rows = ds.query(
+        line_sql, line_params = apply_tenant_scope(
             'SELECT id, gross_amount, source_doc_type, source_doc_id, '
             'source_line_id FROM customer_invoice_lines WHERE invoice_id = ? '
-            'ORDER BY id', (doc_id,))
+            'ORDER BY id', [doc_id], 'customer_invoice_lines', data_source=ds)
+        line_rows = ds.query(line_sql, tuple(line_params))
 
     effective_gross = header.get('gross_amount')
     if effective_gross in (None, ''):

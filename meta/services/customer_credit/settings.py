@@ -121,8 +121,57 @@ def resolve_as_of_date(value: Any, settings: CreditSettings) -> str:
     return parsed.strftime('%Y-%m-%d')
 
 
+def build_diagnostics(ds, customer_account_id: Any = None,
+                      sales_org_id: Any = None) -> Dict[str, Any]:
+    """FR-010 诊断：返回当前参数与解析后的档案来源（精确/全局/无）。"""
+    settings = load_settings(ds)
+    payload: Dict[str, Any] = {
+        'mode': settings.enforcement_mode,
+        'enforcement_mode': settings.enforcement_mode,
+        'no_profile_policy': settings.no_profile_policy,
+        'rate_type': settings.rate_type,
+        'business_timezone': settings.business_timezone,
+        'settings': settings.as_dict(),
+        'warnings': list(settings.warnings),
+        'profile_resolution': {'source': 'NOT_REQUESTED'},
+    }
+    if customer_account_id not in (None, ''):
+        resolved: Dict[str, Any] = {
+            'customer_account_id': (int(customer_account_id)
+                                    if str(customer_account_id).lstrip('-').isdigit()
+                                    else customer_account_id),
+            'sales_org_id': (int(sales_org_id)
+                             if sales_org_id not in (None, '')
+                             and str(sales_org_id).lstrip('-').isdigit()
+                             else sales_org_id),
+            'source': 'NONE',
+            'scope': 'NONE',
+            'profile_id': None,
+        }
+        try:
+            from meta.services.customer_credit.profile_service import ProfileService
+            resolution = ProfileService(ds).resolve_profile(
+                customer_account_id, sales_org_id)
+            profile = resolution.get('profile')
+            scope = resolution.get('scope') or 'NONE'
+            resolved.update({
+                'source': scope,
+                'scope': scope,
+                'scope_key': resolution.get('scope_key'),
+                'profile_id': resolution.get('profile_id'),
+                'credit_status': (profile or {}).get('credit_status'),
+                'control_strength': (profile or {}).get('control_strength'),
+                'credit_currency_id': (profile or {}).get('credit_currency_id'),
+            })
+        except Exception as exc:  # noqa: BLE001 - 诊断接口不因解析失败抛错
+            resolved['source'] = 'ERROR'
+            resolved['error'] = str(exc)
+        payload['profile_resolution'] = resolved
+    return payload
+
+
 __all__ = [
-    'CreditSettings', 'load_settings', 'resolve_as_of_date',
+    'CreditSettings', 'load_settings', 'resolve_as_of_date', 'build_diagnostics',
     'MODE_OFF', 'MODE_SHADOW', 'MODE_ENFORCE', 'MODES',
     'NO_PROFILE_ALLOW', 'NO_PROFILE_WARN', 'NO_PROFILE_BLOCK',
     'NO_PROFILE_POLICIES', 'DEFAULTS', 'PARAM_ENFORCEMENT_MODE',

@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.services.customer_credit.common import (
     CustomerCreditError,
     jsonable,
@@ -61,6 +62,10 @@ class _SqlParams:
             self.values.append(v)
         return ', '.join(marks)
 
+    def absorb(self, values: Any) -> None:
+        """吸收已在 SQL 片段中带 '?' 占位符的参数（保持顺序）。"""
+        self.values.extend(list(values or []))
+
 
 @dataclass
 class ExposureContext:
@@ -80,7 +85,8 @@ class CustomerCreditExposureService:
 
     # ------------------------------------------------------------------ 公开入口
     def compute_exposure(self, customer_account_id: Any, sales_org_id: Any,
-                         as_of_date: Any, overrides: Optional[Dict[str, Any]] = None,
+                         as_of_date: Any = None,
+                         overrides: Optional[Dict[str, Any]] = None,
                          *, profile: Optional[Dict[str, Any]] = None,
                          profile_scope: Optional[str] = None,
                          settings: Optional[CreditSettings] = None,
@@ -147,6 +153,46 @@ class CustomerCreditExposureService:
                  'rate_type': settings.rate_type})
         return result
 
+    def explain_exposure(self, customer_account_id: Any, sales_org_id: Any = None,
+                         as_of_date: Any = None,
+                         overrides: Optional[Dict[str, Any]] = None, *,
+                         settings: Optional[CreditSettings] = None,
+                         raise_on_missing_rate: bool = True
+                         ) -> Dict[str, Any]:
+        """FR-003：返回敞口分项明细（订单 / 期次逐条最小字段集）。"""
+        result = self.compute_exposure(
+            customer_account_id, sales_org_id, as_of_date, overrides,
+            settings=settings, raise_on_missing_rate=raise_on_missing_rate)
+        return {
+            'customer_account_id': result['customer_account_id'],
+            'sales_org_id': result['sales_org_id'],
+            'as_of_date': result['as_of_date'],
+            'credit_currency_id': result['credit_currency_id'],
+            'rate_type': result['rate_type'],
+            'profile_id': result['profile_id'],
+            'profile_scope': result['profile_scope'],
+            'profile': result['profile'],
+            'effective_limit_base': result['effective_limit_base'],
+            'order_exposure_base': result['order_exposure_base'],
+            'invoice_exposure_base': result['invoice_exposure_base'],
+            'manual_exposure_base': result['manual_exposure_base'],
+            'total_exposure_base': result['total_exposure_base'],
+            'current_order_exposure_base': result['current_order_exposure_base'],
+            'current_invoice_exposure_base': result['current_invoice_exposure_base'],
+            'current_total_exposure_base': result['current_total_exposure_base'],
+            'projected_exposure_base': result['projected_exposure_base'],
+            'available_credit_base': result['available_credit_base'],
+            'current_available_credit_base': result['current_available_credit_base'],
+            'overdue': result['overdue'],
+            'orders': result['orders'],
+            'invoices': result['invoices'],
+            'warnings': result['warnings'],
+            'rate_snapshots': result['rate_snapshots'],
+            'missing_rates': result['missing_rates'],
+            'rate_missing': result['rate_missing'],
+            'projected': result['projected'],
+        }
+
     # ------------------------------------------------------------------ SQL
     def _fallback_currency_id(self, customer_account_id: int,
                               sales_org_id: Optional[int]) -> int:
@@ -154,25 +200,32 @@ class CustomerCreditExposureService:
         try:
             if table_exists(self.ds, 'customer_sales_orgs'):
                 if sales_org_id is not None:
-                    rows = self.ds.query(
+                    sql, params = apply_tenant_scope(
                         'SELECT currency_id FROM customer_sales_orgs '
                         'WHERE customer_account_id = ? AND sales_org_id = ? '
                         'AND currency_id IS NOT NULL ORDER BY id LIMIT 1',
-                        (customer_account_id, sales_org_id))
+                        [customer_account_id, sales_org_id],
+                        'customer_sales_orgs', data_source=self.ds)
+                    rows = self.ds.query(sql, tuple(params))
                     if rows:
                         return int(rows[0]['currency_id'])
-                rows = self.ds.query(
+                sql, params = apply_tenant_scope(
                     'SELECT currency_id FROM customer_sales_orgs '
                     'WHERE customer_account_id = ? AND currency_id IS NOT NULL '
-                    'ORDER BY id LIMIT 1', (customer_account_id,))
+                    'ORDER BY id LIMIT 1',
+                    [customer_account_id], 'customer_sales_orgs',
+                    data_source=self.ds)
+                rows = self.ds.query(sql, tuple(params))
                 if rows:
                     return int(rows[0]['currency_id'])
         except Exception:  # noqa: BLE001
             pass
         try:
             if table_exists(self.ds, 'currencies'):
-                rows = self.ds.query(
-                    'SELECT id FROM currencies ORDER BY id LIMIT 1')
+                sql, params = apply_tenant_scope(
+                    'SELECT id FROM currencies ORDER BY id LIMIT 1',
+                    [], 'currencies', data_source=self.ds)
+                rows = self.ds.query(sql, tuple(params))
                 if rows:
                     return int(rows[0]['id'])
         except Exception:  # noqa: BLE001
@@ -188,7 +241,48 @@ class CustomerCreditExposureService:
         p = _SqlParams()
         as_of_upper = as_of + ' 23:59:59'
 
+        # 各租户表谓词（旧库/最小夹具缺 tenant_id 列时 tenant_condition 返回空）
+        ol_clause, ol_params = tenant_condition(
+            'sales_order_lines', self.ds, column_prefix='ol.')
+        ss_clause, ss_params = tenant_condition(
+            'sales_order_schedules', self.ds, column_prefix='ss.')
+        ol2_clause, ol2_params = tenant_condition(
+            'sales_order_lines', self.ds, column_prefix='ol2.')
+        ol3_clause, ol3_params = tenant_condition(
+            'sales_order_lines', self.ds, column_prefix='ol3.')
+        sl_clause, sl_params = tenant_condition(
+            'shipment_lines', self.ds, column_prefix='sl.')
+        ss2_clause, ss2_params = tenant_condition(
+            'sales_order_schedules', self.ds, column_prefix='ss2.')
+        il_clause, il_params = tenant_condition(
+            'customer_invoice_lines', self.ds, column_prefix='il.')
+        i_clause, i_params = tenant_condition(
+            'customer_invoices', self.ds, column_prefix='i.')
+
+        def _and(clause):
+            return (' AND ' + clause) if clause else ''
+
+        def _pre(clause):
+            return (clause + ' AND ') if clause else ''
+
+        ol_and = _and(ol_clause)
+        ss_and = _and(ss_clause)
+        ol2_and = _and(ol2_clause)
+        ol3_and = _and(ol3_clause)
+        sl_and = _and(sl_clause)
+        ss2_and = _and(ss2_clause)
+        il_pre = _pre(il_clause)
+        i_pre = _pre(i_clause)
+
         # resolved_lines: 正向标准已过账发票行（含投影发票）→ 解析到订单
+        p.absorb(ol_params)
+        p.absorb(ss_params)
+        p.absorb(ol2_params)
+        p.absorb(ol3_params)
+        p.absorb(sl_params)
+        p.absorb(ss2_params)
+        p.absorb(il_params)
+        p.absorb(i_params)
         rl_cid = p.bind(cid)
         rl_sid_null = p.bind(sid)
         rl_sid_eq = p.bind(sid)
@@ -204,36 +298,45 @@ resolved_lines AS (
            CASE
              WHEN il.order_line_id IS NOT NULL THEN
                (SELECT ol.order_id FROM sales_order_lines ol
-                 WHERE ol.id = il.order_line_id)
+                 WHERE ol.id = il.order_line_id%s)
              WHEN il.schedule_id IS NOT NULL
                   AND il.source_doc_type IN ('billing_schedule', 'service_confirmation') THEN
                (SELECT ss.order_id FROM sales_order_schedules ss
-                 WHERE ss.id = il.schedule_id)
+                 WHERE ss.id = il.schedule_id%s)
              WHEN il.source_doc_type = 'sales_order' THEN
                COALESCE((SELECT ol2.order_id FROM sales_order_lines ol2
-                          WHERE ol2.id = il.source_line_id), il.source_doc_id)
+                          WHERE ol2.id = il.source_line_id%s), il.source_doc_id)
              WHEN il.source_doc_type = 'shipment' THEN
                (SELECT ol3.order_id FROM shipment_lines sl
-                 JOIN sales_order_lines ol3 ON ol3.id = sl.order_line_id
-                 WHERE sl.id = COALESCE(il.shipment_line_id, il.source_line_id))
+                 JOIN sales_order_lines ol3 ON ol3.id = sl.order_line_id%s
+                 WHERE sl.id = COALESCE(il.shipment_line_id, il.source_line_id)%s)
              WHEN il.source_doc_type IN ('billing_schedule', 'service_confirmation') THEN
                COALESCE(il.source_doc_id,
                         (SELECT ss2.order_id FROM sales_order_schedules ss2
-                          WHERE ss2.id = il.schedule_id))
+                          WHERE ss2.id = il.schedule_id%s))
              ELSE NULL
            END AS order_id
       FROM customer_invoice_lines il
       JOIN customer_invoices i ON i.id = il.invoice_id
-     WHERE i.customer_account_id = %s
+     WHERE %s%s i.customer_account_id = %s
        AND (%s IS NULL OR i.sales_org_id = %s)
        AND i.document_category = 'invoice'
        AND i.direction = 1
        AND i.reversal_of_invoice_id IS NULL
        AND (i.status = 'posted'
             OR (i.id = %s AND i.status NOT IN ('posted', 'cancelled', 'reversed')))
-)""" % (rl_cid, rl_sid_null, rl_sid_eq, rl_proj_inv)
+)""" % (ol_and, ss_and, ol2_and, ol3_and, sl_and, ss2_and,
+         il_pre, i_pre, rl_cid, rl_sid_null, rl_sid_eq, rl_proj_inv)
 
         # orders facts
+        o_line_clause, o_line_params = tenant_condition(
+            'sales_order_lines', self.ds, column_prefix='ol.')
+        o_clause, o_params = tenant_condition(
+            'sales_orders', self.ds, column_prefix='o.')
+        o_line_and = _and(o_line_clause)
+        o_pre = _pre(o_clause)
+        p.absorb(o_line_params)
+        p.absorb(o_params)
         o_cid = p.bind(cid)
         o_sid_null = p.bind(sid)
         o_sid_eq = p.bind(sid)
@@ -245,7 +348,7 @@ SELECT 'order' AS kind, o.id AS doc_id, o.id AS parent_id,
        o.status AS doc_status, o.currency_id AS currency_id,
        COALESCE(o.gross_amount,
                 (SELECT COALESCE(SUM(ol.gross_amount), 0)
-                   FROM sales_order_lines ol WHERE ol.order_id = o.id),
+                   FROM sales_order_lines ol WHERE ol.order_id = o.id%s),
                 0) AS amount,
        CASE WHEN o.status IN ('submitted', 'confirmed')
                  AND COALESCE(o.approval_status, '') <> 'rejected'
@@ -253,12 +356,12 @@ SELECT 'order' AS kind, o.id AS doc_id, o.id AS parent_id,
        1 AS in_projected,
        'order' AS source, '' AS source_doc_type
   FROM sales_orders o
- WHERE o.customer_account_id = %s
+ WHERE %s o.customer_account_id = %s
    AND (%s IS NULL OR o.sales_org_id = %s)
    AND o.document_category = 'standard'
    AND ((o.status IN ('submitted', 'confirmed')
          AND COALESCE(o.approval_status, '') <> 'rejected')
-        OR o.id = %s)""" % (o_cid, o_sid_null, o_sid_eq, o_proj)
+        OR o.id = %s)""" % (o_line_and, o_pre, o_cid, o_sid_null, o_sid_eq, o_proj)
 
         inv_line_fact = """
 SELECT 'inv_line' AS kind, rl.order_id AS doc_id, rl.invoice_id AS parent_id,
@@ -270,13 +373,18 @@ SELECT 'inv_line' AS kind, rl.order_id AS doc_id, rl.invoice_id AS parent_id,
        COALESCE(rl.source_doc_type, '') AS source_doc_type
   FROM resolved_lines rl"""
 
-        def _invoice_filter(extra: str) -> str:
-            a = p.bind(cid)
-            b = p.bind(sid)
-            c = p.bind(sid)
-            return ('i.customer_account_id = %s\n   AND (%s IS NULL OR i.sales_org_id = %s)\n   %s'
-                    % (a, b, c, extra))
+        inv_i_clause, inv_i_params = tenant_condition(
+            'customer_invoices', self.ds, column_prefix='i.')
+        inv_s_clause, inv_s_params = tenant_condition(
+            'customer_invoice_schedules', self.ds, column_prefix='s.')
+        inv_i_pre = _pre(inv_i_clause)
+        inv_s_pre = _pre(inv_s_clause)
 
+        p.absorb(inv_i_params)
+        p.absorb(inv_s_params)
+        a_sched = p.bind(cid)
+        b_sched = p.bind(sid)
+        c_sched = p.bind(sid)
         actual_sched = """
 SELECT 'invoice' AS kind, i.id AS doc_id, i.id AS parent_id,
        i.invoice_no AS doc_no, s.id AS schedule_id, s.due_date AS due_date,
@@ -287,11 +395,19 @@ SELECT 'invoice' AS kind, i.id AS doc_id, i.id AS parent_id,
        '' AS source_doc_type
   FROM customer_invoices i
   JOIN customer_invoice_schedules s ON s.invoice_id = i.id
- WHERE %s""" % _invoice_filter(
-            "AND i.status = 'posted'\n   AND i.document_category IN ('invoice', 'credit_memo', 'debit_memo')\n"
-            "   AND i.reversal_of_invoice_id IS NULL\n   AND s.status IN ('open', 'partial')\n"
-            "   AND (COALESCE(s.amount, 0) - COALESCE(s.amount_applied, 0)) <> 0")
+ WHERE %s%s i.customer_account_id = %s
+   AND (%s IS NULL OR i.sales_org_id = %s)
+   AND i.status = 'posted'
+   AND i.document_category IN ('invoice', 'credit_memo', 'debit_memo')
+   AND i.reversal_of_invoice_id IS NULL
+   AND s.status IN ('open', 'partial')
+   AND (COALESCE(s.amount, 0) - COALESCE(s.amount_applied, 0)) <> 0""" % (
+            inv_i_pre, inv_s_pre, a_sched, b_sched, c_sched)
 
+        p.absorb(inv_i_params)
+        a_fb = p.bind(cid)
+        b_fb = p.bind(sid)
+        c_fb = p.bind(sid)
         actual_fallback = """
 SELECT 'invoice' AS kind, i.id AS doc_id, i.id AS parent_id,
        i.invoice_no AS doc_no, NULL AS schedule_id, NULL AS due_date,
@@ -301,11 +417,20 @@ SELECT 'invoice' AS kind, i.id AS doc_id, i.id AS parent_id,
        1 AS in_current, 1 AS in_projected, 'fallback' AS source,
        '' AS source_doc_type
   FROM customer_invoices i
- WHERE %s""" % _invoice_filter(
-            "AND i.status = 'posted'\n   AND i.document_category IN ('invoice', 'credit_memo', 'debit_memo')\n"
-            "   AND i.reversal_of_invoice_id IS NULL\n"
-            "   AND NOT EXISTS (SELECT 1 FROM customer_invoice_schedules s2 WHERE s2.invoice_id = i.id)")
+ WHERE %s i.customer_account_id = %s
+   AND (%s IS NULL OR i.sales_org_id = %s)
+   AND i.status = 'posted'
+   AND i.document_category IN ('invoice', 'credit_memo', 'debit_memo')
+   AND i.reversal_of_invoice_id IS NULL
+   AND NOT EXISTS (SELECT 1 FROM customer_invoice_schedules s2 WHERE s2.invoice_id = i.id)""" % (
+            inv_i_pre, a_fb, b_fb, c_fb)
 
+        p.absorb(inv_i_params)
+        p.absorb(inv_s_params)
+        a_ps = p.bind(cid)
+        b_ps = p.bind(sid)
+        c_ps = p.bind(sid)
+        p_proj_id = p.bind(proj_invoice_id)
         proj_sched = """
 SELECT 'invoice' AS kind, i.id AS doc_id, i.id AS parent_id,
        i.invoice_no AS doc_no, s.id AS schedule_id, s.due_date AS due_date,
@@ -316,17 +441,19 @@ SELECT 'invoice' AS kind, i.id AS doc_id, i.id AS parent_id,
        '' AS source_doc_type
   FROM customer_invoices i
   JOIN customer_invoice_schedules s ON s.invoice_id = i.id
- WHERE %s""" % _invoice_filter(
-            "AND i.id = ? AND i.status NOT IN ('posted', 'cancelled', 'reversed')\n"
-            "   AND i.document_category IN ('invoice', 'credit_memo', 'debit_memo')\n"
-            "   AND i.reversal_of_invoice_id IS NULL\n"
-            "   AND (COALESCE(s.amount, 0) - COALESCE(s.amount_applied, 0)) <> 0")
-        # 上面 _invoice_filter 未绑定 i.id 参数，补一个占位绑定（顺序敏感，重新构建）
-        p_proj_id = p.bind(proj_invoice_id)
-        # 重新生成 proj_sched 使占位符顺序正确
-        proj_sched = proj_sched.replace(
-            'AND i.id = ? AND', 'AND i.id = %s AND' % p_proj_id)
+ WHERE %s%s i.customer_account_id = %s
+   AND (%s IS NULL OR i.sales_org_id = %s)
+   AND i.id = %s AND i.status NOT IN ('posted', 'cancelled', 'reversed')
+   AND i.document_category IN ('invoice', 'credit_memo', 'debit_memo')
+   AND i.reversal_of_invoice_id IS NULL
+   AND (COALESCE(s.amount, 0) - COALESCE(s.amount_applied, 0)) <> 0""" % (
+            inv_i_pre, inv_s_pre, a_ps, b_ps, c_ps, p_proj_id)
 
+        p.absorb(inv_i_params)
+        a_pf = p.bind(cid)
+        b_pf = p.bind(sid)
+        c_pf = p.bind(sid)
+        p_proj_id2 = p.bind(proj_invoice_id)
         proj_fallback = """
 SELECT 'invoice' AS kind, i.id AS doc_id, i.id AS parent_id,
        i.invoice_no AS doc_no, NULL AS schedule_id, NULL AS due_date,
@@ -336,14 +463,13 @@ SELECT 'invoice' AS kind, i.id AS doc_id, i.id AS parent_id,
        0 AS in_current, 1 AS in_projected, 'fallback' AS source,
        '' AS source_doc_type
   FROM customer_invoices i
- WHERE %s""" % _invoice_filter(
-            "AND i.id = ? AND i.status NOT IN ('posted', 'cancelled', 'reversed')\n"
-            "   AND i.document_category IN ('invoice', 'credit_memo', 'debit_memo')\n"
-            "   AND i.reversal_of_invoice_id IS NULL\n"
-            "   AND NOT EXISTS (SELECT 1 FROM customer_invoice_schedules s2 WHERE s2.invoice_id = i.id)")
-        p_proj_id2 = p.bind(proj_invoice_id)
-        proj_fallback = proj_fallback.replace(
-            'AND i.id = ? AND', 'AND i.id = %s AND' % p_proj_id2)
+ WHERE %s i.customer_account_id = %s
+   AND (%s IS NULL OR i.sales_org_id = %s)
+   AND i.id = %s AND i.status NOT IN ('posted', 'cancelled', 'reversed')
+   AND i.document_category IN ('invoice', 'credit_memo', 'debit_memo')
+   AND i.reversal_of_invoice_id IS NULL
+   AND NOT EXISTS (SELECT 1 FROM customer_invoice_schedules s2 WHERE s2.invoice_id = i.id)""" % (
+            inv_i_pre, a_pf, b_pf, c_pf, p_proj_id2)
 
         parts = [orders_fact, inv_line_fact, actual_sched, actual_fallback,
                  proj_sched, proj_fallback]
@@ -364,19 +490,24 @@ SELECT 'doc' AS kind, %s AS doc_id, %s AS parent_id,
         facts_sql = '\nUNION ALL\n'.join(parts)
 
         # 汇率子查询（直接 + 反向）
+        cr1_clause, cr1_params = tenant_condition(
+            'currency_rates', self.ds, column_prefix='cr.')
+        cr2_clause, cr2_params = tenant_condition(
+            'currency_rates', self.ds, column_prefix='cr.')
+        cr1_and = _and(cr1_clause)
+        cr2_and = _and(cr2_clause)
         f_dc = p.bind(credit_currency_id)
         f_rt = p.bind(rate_type)
         f_asof = p.bind(as_of_upper)
+        p.absorb(cr1_params)
         f_cc = p.bind(credit_currency_id)
         f_rt2 = p.bind(rate_type)
         f_asof2 = p.bind(as_of_upper)
+        p.absorb(cr2_params)
 
-        sql = """
-WITH resolved_lines AS (SELECT 1)
-"""  # placeholder replaced below
-        sql = "WITH %s,\nfacts AS (\n%s\n)\nSELECT f.kind, f.doc_id, f.parent_id, f.doc_no,\n       f.schedule_id, f.due_date, f.direction, f.document_category,\n       f.doc_status, f.currency_id, f.amount, f.in_current, f.in_projected,\n       f.source, f.source_doc_type,\n       (SELECT cr.rate FROM currency_rates cr\n         WHERE cr.currency_id = f.currency_id\n           AND cr.to_currency_id = %s\n           AND cr.rate_type = %s\n           AND cr.valid_from <= %s\n         ORDER BY cr.valid_from DESC, cr.id DESC LIMIT 1) AS direct_rate,\n       (SELECT cr.rate FROM currency_rates cr\n         WHERE cr.currency_id = %s\n           AND cr.to_currency_id = f.currency_id\n           AND cr.rate_type = %s\n           AND cr.valid_from <= %s\n         ORDER BY cr.valid_from DESC, cr.id DESC LIMIT 1) AS reverse_rate\n  FROM facts f" % (
-            resolved_lines.strip(), facts_sql, f_dc, f_rt, f_asof,
-            f_cc, f_rt2, f_asof2)
+        sql = "WITH %s,\nfacts AS (\n%s\n)\nSELECT f.kind, f.doc_id, f.parent_id, f.doc_no,\n       f.schedule_id, f.due_date, f.direction, f.document_category,\n       f.doc_status, f.currency_id, f.amount, f.in_current, f.in_projected,\n       f.source, f.source_doc_type,\n       (SELECT cr.rate FROM currency_rates cr\n         WHERE cr.currency_id = f.currency_id\n           AND cr.to_currency_id = %s\n           AND cr.rate_type = %s\n           AND cr.valid_from <= %s%s\n         ORDER BY cr.valid_from DESC, cr.id DESC LIMIT 1) AS direct_rate,\n       (SELECT cr.rate FROM currency_rates cr\n         WHERE cr.currency_id = %s\n           AND cr.to_currency_id = f.currency_id\n           AND cr.rate_type = %s\n           AND cr.valid_from <= %s%s\n         ORDER BY cr.valid_from DESC, cr.id DESC LIMIT 1) AS reverse_rate\n  FROM facts f" % (
+            resolved_lines.strip(), facts_sql, f_dc, f_rt, f_asof, cr1_and,
+            f_cc, f_rt2, f_asof2, cr2_and)
         return sql, p.values
 
     # ------------------------------------------------------------------ 聚合
@@ -676,31 +807,40 @@ WITH resolved_lines AS (SELECT 1)
     def coverage_report(self, customer_account_id: Optional[int] = None,
                         sales_org_id: Optional[int] = None,
                         as_of_date: Any = None) -> Dict[str, Any]:
-        """只读覆盖率报告：未关联发票行 / 无期次发票 / 贷项借项红冲数量与金额。"""
+        """只读覆盖率报告：未关联发票行 / 无期次发票 / 贷项借项红冲 / 检查决策统计。"""
         settings = load_settings(self.ds)
         as_of = resolve_as_of_date(as_of_date, settings)
-        p = _SqlParams()
-        conds = []
-        if customer_account_id not in (None, ''):
-            conds.append('i.customer_account_id = %s' % p.bind(int(customer_account_id)))
-        if sales_org_id not in (None, ''):
-            conds.append('i.sales_org_id = %s' % p.bind(int(sales_org_id)))
-        cond_sql = (' WHERE ' + ' AND '.join(conds)) if conds else ''
-
         report: Dict[str, Any] = {'as_of_date': as_of, 'warnings': []}
+
+        t_clause, t_params = tenant_condition(
+            'customer_invoices', self.ds, column_prefix='i.')
+        base_conds: List[str] = []
+        base_params: List[Any] = []
+        if t_clause:
+            base_conds.append(t_clause)
+            base_params.extend(t_params)
+        if customer_account_id not in (None, ''):
+            base_conds.append('i.customer_account_id = ?')
+            base_params.append(int(customer_account_id))
+        if sales_org_id not in (None, ''):
+            base_conds.append('i.sales_org_id = ?')
+            base_params.append(int(sales_org_id))
+        cond_sql = (' WHERE ' + ' AND '.join(base_conds)) if base_conds else ''
+        and_or_where = ' AND ' if base_conds else ' WHERE '
+
         # 未关联正向标准发票行
         try:
             sql = """
 SELECT COUNT(*) AS cnt, COALESCE(SUM(i.gross_amount), 0) AS gross
   FROM customer_invoices i%s%s
-""" % (cond_sql, ' AND ' if cond_sql else ' WHERE')
+""" % (cond_sql, and_or_where)
             rows = self.ds.query(
                 sql + "i.status = 'posted' AND i.document_category = 'invoice' "
                       "AND i.direction = 1 AND i.reversal_of_invoice_id IS NULL "
                       "AND EXISTS (SELECT 1 FROM customer_invoice_lines il "
                       "  WHERE il.invoice_id = i.id "
                       "    AND (il.source_doc_type IS NULL OR il.source_doc_type = 'manual'))",
-                tuple(p.values))
+                tuple(base_params))
             report['manual_or_unlinked_invoice_lines'] = {
                 'invoices': int((rows[0] or {}).get('cnt') or 0) if rows else 0,
                 'amount': q4_str((rows[0] or {}).get('gross') or 0) if rows else '0.0000',
@@ -710,24 +850,17 @@ SELECT COUNT(*) AS cnt, COALESCE(SUM(i.gross_amount), 0) AS gross
 
         # 无期次已过账发票
         try:
-            p2 = _SqlParams()
-            conds2 = []
-            if customer_account_id not in (None, ''):
-                conds2.append('i.customer_account_id = %s' % p2.bind(int(customer_account_id)))
-            if sales_org_id not in (None, ''):
-                conds2.append('i.sales_org_id = %s' % p2.bind(int(sales_org_id)))
-            where2 = (' WHERE ' + ' AND '.join(conds2)) if conds2 else ''
             sql2 = """
 SELECT COUNT(*) AS cnt, COALESCE(SUM(i.gross_amount), 0) AS gross
   FROM customer_invoices i%s%s
-""" % (where2, ' AND ' if where2 else ' WHERE')
+""" % (cond_sql, and_or_where)
             rows = self.ds.query(
                 sql2 + "i.status = 'posted' "
                        "AND i.document_category IN ('invoice', 'credit_memo', 'debit_memo') "
                        "AND i.reversal_of_invoice_id IS NULL "
                        "AND NOT EXISTS (SELECT 1 FROM customer_invoice_schedules s "
                        "  WHERE s.invoice_id = i.id)",
-                tuple(p2.values))
+                tuple(base_params))
             report['posted_invoices_without_schedule'] = {
                 'invoices': int((rows[0] or {}).get('cnt') or 0) if rows else 0,
                 'amount': q4_str((rows[0] or {}).get('gross') or 0) if rows else '0.0000',
@@ -737,23 +870,16 @@ SELECT COUNT(*) AS cnt, COALESCE(SUM(i.gross_amount), 0) AS gross
 
         # 贷项/借项/红冲计数
         try:
-            p3 = _SqlParams()
-            conds3 = []
-            if customer_account_id not in (None, ''):
-                conds3.append('i.customer_account_id = %s' % p3.bind(int(customer_account_id)))
-            if sales_org_id not in (None, ''):
-                conds3.append('i.sales_org_id = %s' % p3.bind(int(sales_org_id)))
-            where3 = (' WHERE ' + ' AND '.join(conds3)) if conds3 else ''
             sql3 = """
 SELECT i.document_category AS category, i.status AS status,
        COUNT(*) AS cnt, COALESCE(SUM(i.gross_amount), 0) AS gross
   FROM customer_invoices i%s%s
-  GROUP BY i.document_category, i.status
-""" % (where3, ' AND ' if where3 else ' WHERE')
+""" % (cond_sql, and_or_where)
             rows = self.ds.query(
-                sql3 + "i.document_category IN ('invoice', 'credit_memo', 'debit_memo', 'cancellation') "
-                       "OR i.reversal_of_invoice_id IS NOT NULL",
-                tuple(p3.values))
+                sql3 + "(i.document_category IN ('invoice', 'credit_memo', 'debit_memo', 'cancellation') "
+                       "OR i.reversal_of_invoice_id IS NOT NULL) "
+                       "GROUP BY i.document_category, i.status",
+                tuple(base_params))
             report['invoice_distribution'] = [
                 {'document_category': r.get('category'), 'status': r.get('status'),
                  'count': int(r.get('cnt') or 0),
@@ -762,6 +888,45 @@ SELECT i.document_category AS category, i.status AS status,
             ]
         except Exception as exc:  # noqa: BLE001
             report['warnings'].append('coverage_distribution_query_failed: %s' % exc)
+
+        # FR-009 检查日志决策 / 阻断原因统计
+        try:
+            if table_exists(self.ds, 'customer_credit_check_logs'):
+                log_t_clause, log_t_params = tenant_condition(
+                    'customer_credit_check_logs', self.ds)
+                log_conds: List[str] = []
+                log_params: List[Any] = []
+                if log_t_clause:
+                    log_conds.append(log_t_clause)
+                    log_params.extend(log_t_params)
+                if customer_account_id not in (None, ''):
+                    log_conds.append('customer_account_id = ?')
+                    log_params.append(int(customer_account_id))
+                if sales_org_id not in (None, ''):
+                    log_conds.append('sales_org_id = ?')
+                    log_params.append(int(sales_org_id))
+                log_where = (' WHERE ' + ' AND '.join(log_conds)) if log_conds else ''
+                rows = self.ds.query(
+                    'SELECT decision, reason_code, COUNT(*) AS cnt '
+                    'FROM customer_credit_check_logs' + log_where +
+                    ' GROUP BY decision, reason_code', tuple(log_params))
+                by_decision: Dict[str, int] = {}
+                by_reason: Dict[str, int] = {}
+                total = 0
+                for r in rows or []:
+                    cnt = int(r.get('cnt') or 0)
+                    total += cnt
+                    dec = str(r.get('decision') or '')
+                    reason = str(r.get('reason_code') or '')
+                    by_decision[dec] = by_decision.get(dec, 0) + cnt
+                    by_reason[reason] = by_reason.get(reason, 0) + cnt
+                report['check_log_decisions'] = {
+                    'total': total,
+                    'by_decision': by_decision,
+                    'by_reason': by_reason,
+                }
+        except Exception as exc:  # noqa: BLE001
+            report['warnings'].append('coverage_check_log_query_failed: %s' % exc)
         return report
 
 
