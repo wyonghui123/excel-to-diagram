@@ -478,6 +478,8 @@ class ApplicationBuilder:
         from meta.api.public_verify_api import (
             public_verify_bp, init_public_verify_api,
         )
+        # [OM-UI-P0 2026-12-19] 组织管理页多视图只读查询 facade（/api/v1/org-structure/*）。
+        from meta.api.org_structure_api import org_structure_bp
         from meta.api.rule_center_api import rule_center_bp, rule_trace_bp
         from meta.api.approval_policy_api import approval_policy_bp
         from meta.api.amount_trace_api import amount_trace_bp
@@ -487,6 +489,7 @@ class ApplicationBuilder:
         from telemetry import telemetry_bp
 
         app.register_blueprint(query_bp)
+        app.register_blueprint(org_structure_bp)
         app.register_blueprint(manage_bp)
         app.register_blueprint(meta_bp)
         app.register_blueprint(agent_bp)

@@ -141,6 +141,20 @@ class OrgHierarchyService:
         sql += ' ORDER BY purpose, code, id'
         return self._rows_to_dicts(self.ds.execute(sql, params))
 
+    # ------------------------------------------------------------------
+    # [OM-UI-P0 2026-12-19] 只读 facade 公共薄封装（仅转发既有私有读取，不新增逻辑）
+    # ------------------------------------------------------------------
+
+    def get_definition(self, hierarchy: Any) -> Dict[str, Any]:
+        return self._get_def(hierarchy)
+
+    def get_version(self, version_id: int) -> Dict[str, Any]:
+        return self._get_version(version_id)
+
+    def list_nodes(self, version_id: int) -> List[Dict[str, Any]]:
+        self._ensure_tables('org_hierarchy_versions', 'org_hierarchy_nodes')
+        return self._load_nodes(version_id)
+
     def get_default_hierarchy(self, purpose: str) -> Dict[str, Any]:
         definition = org_hierarchy_scope.get_default_hierarchy(self.ds, purpose)
         self._validate_purpose_def(definition)

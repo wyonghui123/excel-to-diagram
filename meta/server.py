@@ -141,6 +141,7 @@ from meta.api.permission_set_api import permission_set_bp, init_permission_set_s
 from meta.api.data_permission_api import data_perm_bp, init_data_perm_services
 # from meta.api.role_data_permission_api import role_data_permission_bp  # 模块不存在，已废弃
 from meta.api.org_api import org_bp, init_org_services
+from meta.api.org_structure_api import org_structure_bp
 from meta.api.org_function_api import org_function_bp, init_org_function_services
 from meta.api.enum_api import enum_bp, init_enum_services
 from meta.api.meta_enum_api import meta_enum_bp
@@ -1136,6 +1137,7 @@ def create_app(db_path=None):
     app.register_blueprint(ps_matrix_bp)  # /api/v1/permission-sets/<id>/resource-action-matrix (GET+PUT)
     app.register_blueprint(mgmt_meta_bp)  # /api/v1/meta/*
     app.register_blueprint(org_bp)
+    app.register_blueprint(org_structure_bp)
     app.register_blueprint(org_function_bp)
     app.register_blueprint(enum_bp)
     app.register_blueprint(meta_enum_bp)  # /api/v2/meta/*（B2-1 统一枚举/矩阵 schema）
