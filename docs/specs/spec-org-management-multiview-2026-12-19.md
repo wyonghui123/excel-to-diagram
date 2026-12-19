@@ -41,9 +41,11 @@
    列/筛选/按钮全部来自 ui_view_config；默认列不展示 manager_id；增加「主负责人」只读派生列。
 8. 详情抽屉分区：基本信息 / 负责人与角色 / 岗位与人员 / 权限 / 层级与历史 / 成员（兼容）/ 业务伙伴关系；
    所有分区接受 as_of；历史态禁用写动作并显示只读横幅。
-9. 动作参数：ui_actions 支持声明 params（date/select/string/textarea 等）；
-   publish(version) 需 effective_from/change_note、end(role/edge) 需 effective_to、create(version) 需 hierarchy_id/effective_from；
-   参数由通用动作弹窗收集后调用已注册 service action，不在前端拼业务校验。
+9. 动作参数复用现有 DetailPage 入参弹窗机制：ui_actions 条目使用既有
+   input_fields（field/label/type/required/options/default/placeholder）与 confirm_message；
+   不新增第二套 params DSL。通用层补齐 ui_view_derivation 透传/合并（_action_item 当前丢弃
+   input_fields/confirm_message，ensure_detail 对显式 detail 不合并 ui_actions）；
+   动作仍调用既有 /api/v2/action/{actionId}（useBoAction），参数业务语义由 service 校验。
 10. 后端新增只读查询 facade（org_structure_api）：树/版本/节点/scope-resolve/角色/岗位/人员/调整单/版本历史/汇总；
     全部委托既有 Service（OrgHierarchyService / OrgRoleService / PositionHierarchyService /
     OrgAdjustmentService / OrgScopeService），不新增第二套递归 SQL、不查授权表；
@@ -366,9 +368,16 @@ ui_view_config:
 - `org_role_assignment`：`ui_view_config.list` 增加 `org_entity/org_id/role_code/assignee_type/assignee_id/is_primary/effective_from/effective_to/status`（已声明）；`ui_actions` 增加 `end`（需 `effective_to` 参数）与 `assign`（或在 tab 内打开分派弹窗）。
 - `position_hierarchy_edge`：保持 `skip_generic_api: true`，本轮仅用于岗位树/人员 tab 的只读展示，不增加独立管理页（写动作经 service/调整单）。若后续开放，需新增参数化 `ui_actions` 与权限（已有 `position_hierarchy:write`）。
 
-### 5.3 `ui_actions` 参数声明（新增通用能力）
+### 5.3 `ui_actions` 入参：复用现有 `detail.actions.input_fields`（不新增 params DSL）
 
-在 `ui_actions` 条目上新增可选 `params`（数组），由通用动作弹窗渲染并校验后传给 action handler：
+**检查结论（2026-12-19）**：现有 `DetailPage.vue` 已内置业务动作入参弹窗：
+- 读取 `ui_view_config.detail.actions[*].input_fields`（形状 `{field, label, type, required, options, default, placeholder}`）、`confirm_message`、`action`；
+- 通过 `useBoAction.call` 调用 `POST /api/v2/action/{actionId}`（自动带 `source_doc_id`、`params`）；
+- `configure` 已处理权限、`visible_when`、`available_actions`。
+
+因此**不再新增 `ui_actions.params` 与独立 `ActionParamsDialog`**，统一复用 `input_fields` 与现有弹窗；本 spec 早期草案中的 `params:` 写法作废（实现时在 derivation 做 `params → input_fields` 兼容别名即可）。
+
+`org_hierarchy_version.yaml` 声明示例（改为 `input_fields`）：
 
 ```yaml
 ui_actions:
@@ -379,15 +388,10 @@ ui_actions:
     permission: org_hierarchy:publish
     action: org_hierarchy_version.publish
     visible_when: "status == 'draft'"
-    params:
-      - id: effective_from
-        label: 生效日期
-        type: date
-        required: true
-      - id: change_note
-        label: 变更说明
-        type: textarea
-        required: false
+    confirm_message: 发布后将重建层级闭包，确认发布？
+    input_fields:
+      - { field: effective_from, label: 生效日期, type: date, required: true }
+      - { field: change_note, label: 变更说明, type: text, required: false }
   end:
     label: 结束
     icon: event_busy
@@ -395,17 +399,16 @@ ui_actions:
     permission: org_role:end
     action: org_role_assignment.end
     visible_when: "status == 'active'"
-    params:
-      - id: effective_to
-        label: 结束日期
-        type: date
-        required: true
+    input_fields:
+      - { field: effective_to, label: 结束日期, type: date, required: true }
 ```
 
-- 参数类型：`date` / `datetime` / `string` / `textarea` / `number` / `select`（`options_source` 可引用枚举或 value_help）；`required/default/placeholder/help`。
-- 参数收集后作为动作请求体 `params` 传入；`action_runtime` 的 `arg_map` 通过 `{params.<id>}` 读取，保持现有 service action 机制。
-- 无 `params` 的 `ui_actions` 行为不变（直接调用）。
-- 校验：`validate_ui_view_config` 增加 `ui_actions.params` 结构校验（type 枚举、id 唯一、required 布尔）；动作执行仍由 service 做业务校验与错误码返回。
+必须补齐的通用层缺口（详见 §13）：
+1. `meta/core/ui_view_derivation.py::_action_item` 当前只保留 `id/label/variant/permission/action/endpoint/icon/method/visible_when`，会丢弃 `input_fields/confirm_message/dialog/position/http` 等；需原样透传（additive，不改变旧字段）。
+2. `ensure_detail` 在当前显式 `detail` 含 `facets`/`section_tabs` 时直接返回，导致 org 显式 detail 的 `ui_actions` 永远进不了 `detail.actions`；需**增量合并**（只追加未存在的 action，不覆盖显式 actions/facets/sections）。
+3. 无 `input_fields` 的 `ui_actions` 行为不变（直接调用）；无 `ui_actions` 的显式 detail 对象输出保持原样（字节级/结构级回归断言）。
+4. 列表侧（toolbar/row）需要入参的动作：优先放详情分区/弹窗；若确需在列表动作上带参数，复用 `actions[*].input_fields` 并在 `useListActions` 增加通用入参弹窗（与 DetailPage 同 schema），不解析 `params`。
+5. 校验：`validate_ui_view_config` 对 `ui_actions[*].input_fields` 做结构校验（字段名、type 白名单 `date/text/textarea/number/select/datetime`、options 形状、required 布尔）；业务校验仍归 service。
 
 ### 5.4 as_of / readonly 上下文传递
 
@@ -643,8 +646,8 @@ ui_actions:
 |---|---|---|
 | OM-UI-P0-1 | 新增 `meta/api/org_structure_api.py`（端点 1–13，§6.2），全部委托既有 service；在 `meta/server.py` 注册；权限装饰器 + 租户条件；复用 v629 权限码 | 新 API 单测（含权限 403/跨租户 404/legacy-new 切换/as_of 过滤/空集）；无新增递归 SQL（grep/守卫通过）；permission single-source 守卫通过 |
 | OM-UI-P0-2 | 扩展 `GET /api/v1/orgs/{id}/permission-config` 增量字段（`as_of`、`security_path`、`source_trace`、`source_mode`），保持旧字段/权限快照 0 差异 | 既有权限预览测试全绿 + 新增字段测试；权限快照对比 0 差异 |
-| OM-UI-P0-3 | 扩展 `ui_view_config.schema.json` 与 `validate_ui_view_config`：`hub.view_context` / `hub.tree_views` / `hub.scope_resolve` / `ui_actions.params` 结构校验；未声明时旧页面通过 | `validate_ui_view_config` 全绿；注入违规 fixture 能被拒；现有 6 个 hub 页面零改动通过 |
-| OM-UI-P0-4 | 元数据更新首批：`org.yaml` 声明 `view_context` + `tree_views` + `scope_resolve`（灰度开关默认关）；`org_hierarchy_version.yaml` / `org_role_assignment.yaml` 补 `ui_actions.params`（publish/end 等） | `validate_ui_view_config`、`declaration_gate`、`org_domain --check`、`masterdata_registry --check` 全绿；schema 解析快照一致 |
+| OM-UI-P0-3 | 扩展 `ui_view_config.schema.json` 与 `validate_ui_view_config`：`hub.view_context` / `hub.tree_views` / `hub.scope_resolve` / `ui_actions.input_fields`/`confirm_message` / `list.data_source.params_from_context` / `detail` 的 `remote_table` 结构校验；未声明时旧页面通过 | `validate_ui_view_config` 全绿；注入违规 fixture 能被拒；现有 6 个 hub 页面零改动通过 |
+| OM-UI-P0-4 | 元数据更新首批：`org.yaml` 声明 `view_context` + `tree_views` + `scope_resolve`（灰度开关默认关）；`org_hierarchy_version.yaml` / `org_role_assignment.yaml` 的动作改用 `input_fields`/`confirm_message`（publish/end 等）；通用层修 `ui_view_derivation` 透传/合并 | `validate_ui_view_config`、`declaration_gate`、`org_domain --check`、`masterdata_registry --check` 全绿；schema 解析快照一致 |
 
 ### OM-UI-P1：视图上下文栏 + 多视图树 + 右表多 tab
 
@@ -671,7 +674,7 @@ ui_actions:
 
 | 任务 | 内容 | 验收 |
 |---|---|---|
-| OM-UI-P3-1 | 通用动作参数弹窗组件（读取 `ui_actions.params`，类型渲染/校验/提交） | 单测：date/select/textarea/required；无参动作行为不变；取消不调用 |
+| OM-UI-P3-1 | 复用现有 DetailPage `input_fields` 入参弹窗：扩展 `ui_view_derivation._action_item` 透传 `input_fields/confirm_message`、`ensure_detail` 增量合并 `ui_actions` 到显式 detail.actions；`params → input_fields` 兼容别名；列表侧动作必要时复用同 schema | 后端单测：显式 detail 旧输出零变化；org 动作进入 detail.actions；date/text/select/required 弹窗可用；取消不调用；`validate_ui_view_config` 校验 |
 | OM-UI-P3-2 | 组织调整创建向导（基本→调整项→草稿）+ 调整单详情动作（submit/approve/publish/cancel） | E2E：草稿→提交→审批→未来生效→publish 状态流；未到日期保持 approved；失败显示 last_error/retry；权限按钮 |
 | OM-UI-P3-3 | 编辑表单 `parent_id` 只读化（开关开启）+ 发起调整引导；分类级联表单 | E2E：开关开时表单不可改 parent，引导创建调整单；开关关时兼容保存带提示；非法 kind/subtype 被前端阻止/后端拒绝 |
 | OM-UI-P3-4 | 「层级管理」只读页（defs/versions/nodes 树 + activate/deactivate/validate/publish/archive 参数动作） | E2E：新建草稿版本→校验→发布→归档；read_only 列表/详情可读不可改；无权限不可见 |
@@ -694,7 +697,7 @@ ui_actions:
 
 - `meta/tests/api/test_org_structure_api.py`（新增）：端点 1–13 正常/权限 403/跨租户 404/非法参数 400/`source_mode` 矩阵/`as_of` 历史与未来日期/空集哨兵/截断标记；`OrgHierarchyService`/`OrgRoleService`/`PositionHierarchyService` 委托断言（mock 或真实内存库）。
 - `meta/tests/api/test_org_permission_config_as_of.py`（新增或扩展既有 org 权限测试）：增量字段 + 旧字段兼容 + 权限快照 0 差异。
-- `meta/tests/test_org_domain_metadata.py` / 组织元数据测试：`hub.view_context`/`tree_views`/`scope_resolve`、`ui_actions.params`、分类级联配置合法；无硬编码第二份枚举。
+- `meta/tests/test_org_domain_metadata.py` / 组织元数据测试：`hub.view_context`/`tree_views`/`scope_resolve`、`ui_actions.input_fields`、分类级联配置合法；无硬编码第二份枚举。
 - 既有回归：org/role/position/adjustment 服务测试、generic_api_mode 测试、permission single-source、declaration_gate、validate_ui_view_config。
 
 ### 11.2 前端单测/组件（Vitest）
@@ -752,9 +755,9 @@ ui_actions:
 | scope 解析管线 | `MultiObjectHubPage.vue` 现有 `runBridges` 泛化 + `scope_resolve` runner（建议抽 composable） | 监听勾选 → 调用声明的 `scope_resolve.endpoint` → 把 `targets[obj].ids` 写入 filterStrategies 使用的响应式容器；空集哨兵；请求序号防竞态；失败降级策略按声明 | 不实现闭包/祖先 SQL、不硬编码 org/org_unit 映射；服务端解析逻辑归领域 |
 | 列表远程取数 | `MetaListPage` 已有 `options.fetcher`；补充通用能力：把页面 `as_of/readonly` 上下文注入 fetcher params | 统一分页/排序/过滤参数传递、加载/空/错误态、只读态禁用 inline edit/写按钮 | 不写具体 endpoint 拼接；filters→请求参数映射由领域声明/fetcher 适配器提供 |
 | 详情分区通用原语 | `DetailPage/detailSections.js` + `ObjectPage/sectionRegistry.js` + `ReadonlyAggregateSection` | 扩展通用只读分区能力：① `readonly_aggregate` 支持 `as_of`/只读上下文透传；② 可选新增 `remote_table`/`related_list` 通用分区（metadata：endpoint/query/columns/row_key/pagination/as_of/readonly） | 不在通用分区内写角色/岗位/权限判断；不把 `org_*` 分支加进 `AssociationSection.vue` |
-| 动作参数弹窗与执行 | `MetaListPage` 动作链 + 新增通用 `ActionParamsDialog`（读取 `ui_actions.params`） | 解析 params 声明（date/datetime/string/textarea/number/select）、必填/默认/校验、确认弹窗、组 payload、权限/只读态禁用、错误码展示、成功后刷新协调 | 不硬编码具体动作参数语义（如 `effective_from` 含义由 YAML/领域 service 解释） |
+| 动作入参与执行 | 复用 `DetailPage.vue` 既有 `input_fields` 弹窗 + `useBoAction`（`POST /api/v2/action/{actionId}`）；补齐 `ui_view_derivation` 透传/合并与列表侧复用同 schema；新增只读/历史上下文门控 | 解析 `input_fields`（date/text/number/select 等）、必填/默认/确认/组 payload；权限/只读禁用；错误码展示；刷新协调 | 不新增第二套 params DSL/独立弹窗组件；不硬编码动作参数业务语义（由 YAML/service 解释） |
 | 分类级联机制 | 表单/SearchHelp 通用组件 + `value_help` 支持 `depends_on`（或通用 `remote options` 适配） | 按依赖字段动态过滤/禁用选项、清空非法值 | 不内置 org_kind/org_subtype 矩阵；策略数据归领域 |
-| 元数据契约与校验 | `meta/tools/ui_view_config.schema.json`、`validate_ui_view_config.py`；必要时 `meta/core/declaration_schema.py` | `hub.view_context` / `hub.tree_views` / `hub.scope_resolve` / `ui_actions.params` 结构校验、id 唯一、type 枚举、旧配置兼容 | 不写 org 专属校验分支；不校验领域矩阵（由 `org_domain --check` 负责） |
+| 元数据契约与校验 | `meta/tools/ui_view_config.schema.json`、`validate_ui_view_config.py`；必要时 `meta/core/declaration_schema.py` | `hub.view_context` / `hub.tree_views` / `hub.scope_resolve` / `ui_actions.input_fields`/`confirm_message` / `list.data_source.params_from_context` / `detail.remote_table` 结构校验、id 唯一、type 枚举、旧配置兼容 | 不写 org 专属校验分支；不校验领域矩阵（由 `org_domain --check` 负责） |
 | 通用前端守卫与测试 | `src/components/business/MultiObjectManagementPage/__tests__`、`hubOptions.spec.js`、`src/composables/__tests__` | 覆盖旧 6 个 hub 页面零回归、新契约解析、通用组件行为（参数弹窗/树源/as_of 只读/scope runner） | 不依赖 org 元数据/服务；测试用通用 fixture |
 | 平台特性开关 | `config`/环境变量开关（如 `HUB_VIEW_CONTEXT_ENABLED`，名称另定） | 控制通用能力是否启用；未启用时走现行路径 | 不识别 org 业务开关（`ORG_HIERARCHY_*` 属领域） |
 
@@ -762,13 +765,13 @@ ui_actions:
 
 | 能力 | 层内落点（现有/计划） | 领域职责 | 备注 |
 |---|---|---|---|
-| 页面声明配置 | `meta/schemas/org.yaml`（`hub.view_context` / `tree_views` / `scope_resolve` / tabs / detail / columns / filters / form / ui_actions.params`） | 声明视角、架构树用途、对象 tab、分区、参数、分类级联依赖、动作权限码 | 通用组件只消费声明；不新增 org 专属 Vue 壳 |
+| 页面声明配置 | `meta/schemas/org.yaml`（`hub.view_context` / `tree_views` / `scope_resolve` / tabs / detail / columns / filters / form / `ui_actions.input_fields`） | 声明视角、架构树用途、对象 tab、分区、动作入参、分类级联依赖、动作权限码 | 通用组件只消费声明；不新增 org 专属 Vue 壳 |
 | 只读查询 facade | `meta/api/org_structure_api.py`（新增，委托 org services） | 端点 1–13：层级 defs/tree/versions/nodes、scope-resolve、roles、position-tree、org-units、positions、employees、adjustments、entity-versions、org summary | 权限装饰器/租户条件复用平台契约；业务口径全在本层 |
 | 层级/source 口径 | `meta/core/org_hierarchy_scope.py`、`meta/services/org_hierarchy_service.py` | `source_mode` legacy/new、默认层级选择、版本 as_of 覆盖、闭包子树、`legacy_fallback` 计算并写入响应 `source_mode/hierarchy` | 页面不做来源判断；legacy 行为/错误关闭在服务层 |
 | 角色分派/岗位/调整单语义 | `org_role_service.py`、`position_hierarchy_service.py`、`org_adjustment_service.py` | as_of 区间查询、primary manager、岗位汇报树、调整单范围解析、生效版本与错误码 | 写动作由已有 `action_runtime` service actions 承载 |
 | 权限预览与边界 | `meta/api/org_api.py`（`/orgs/{id}/permission-config` 增量）+ `OrgService`/权限 helper | `security_path`、`source_trace`、as_of 口径、权限快照 0 差异；标注 org_unit 无权限/角色分派非权限来源 | 不允许通用层拼权限来源；不查授权表旁路 |
 | 分类策略与级联数据 | `meta/config/org_domain.yaml`、`meta/core/org_domain.py`、`meta/schemas/org.yaml`；必要时 `GET /api/v1/org-structure/domain-policy` | kind→subtype 合法矩阵、hcm_org 归属、校验错误码；只返回 code（label 走枚举元数据） | 通用层只消费依赖字段机制 |
-| 动作声明与参数映射 | `org_hierarchy_def.yaml` / `org_hierarchy_version.yaml` / `org_role_assignment.yaml` / `org_adjustment.yaml` 的 `actions` / `ui_actions.params` / `action_runtime.arg_map` | 参数到 service 方法的映射、错误映射、权限码绑定；写动作业务校验 | `ui_actions.params` 的 `select` 选项如引用枚举，只引用元数据枚举 code |
+| 动作声明与参数映射 | `org_hierarchy_def.yaml` / `org_hierarchy_version.yaml` / `org_role_assignment.yaml` / `org_adjustment.yaml` 的 `actions` / `ui_actions.input_fields` / `action_runtime.arg_map` | 参数到 service 方法的映射、错误映射、权限码绑定；写动作业务校验 | `ui_actions.input_fields` 的 `select` 选项如引用枚举，只引用元数据枚举 code |
 | 权限码与迁移 | `v629__org_domain_actions_permissions.py`、`meta/tests/test_org_domain_*.py` | 新增权限码镜像、领域回归测试 | 通用层不感知具体权限码 |
 | 领域前端（尽量少） | 优先通过 `org.yaml` 通用分区/fetcher 完成；确需定制时放 `src/components/business/org/` 或注入 `customFetcher` | 复杂复合展示（如组织摘要/权限预览）的领域适配；不回写通用组件 | 若 `customFetcher` 仅是 org 专用，命名与实现归属 org，避免其他对象复用误伤 |
 | 领域测试与 E2E | `meta/tests/api/test_org_structure_api.py`、org 元数据/服务测试、org-management E2E 场景 | legacy/new 矩阵、as_of、权限/租户、调整单流程、分类级联、org 页面回归 | 通用能力测试在平台目录，互不混放 |
@@ -781,7 +784,7 @@ ui_actions:
 | 树选择→右表过滤 | `options.filterStrategies` + `options.scopeAdapter` + `hubOptions.js` 的 `bridge` | 是（`scope_resolve` runner 泛化 `runBridges`） | 后端 `scope-resolve` 是领域实现；前端 runner 是通用机制 |
 | 右表自定义数据源 | `MetaListPage` 的 `options.fetcher`（已在 `useMetaListPage.js:82` 透传） | 小增强（把页面 context/as_of/readonly 统一注入 fetcher 参数） | 各 tab 的 fetcher 适配器由 org 领域提供或声明式 endpoint |
 | 详情分区只读展示 | `readonly_aggregate`（endpoint 注入）+ `customFetcher`（`AssociationSection`） | 是（新增通用 `remote_table`/`related_list` 分区，优先替代 `customFetcher` 堆叠） | org 的 roles/positions/history 用通用远程分区 + endpoint；不把 `org_*` 分支塞入 `AssociationSection.vue` |
-| 动作按钮与权限 | `ui_actions` + `visible_when` + permission + 现有 action 执行链 | 是（`ui_actions.params` 声明 + 通用参数弹窗；readonly/context 门控） | 参数业务含义与 service 校验归领域 |
+| 动作按钮与权限 | `ui_actions` + `visible_when` + permission + 现有 DetailPage `input_fields` 弹窗 + `useBoAction` 执行链 | 小增强（`ui_view_derivation` 透传 `input_fields/confirm_message` 并增量合并；readonly/context 门控；列表侧按需复用同 schema） | 参数业务含义与 service 校验归领域；不新增 params DSL |
 | 表单分类级联 | `value_help` + 枚举元数据 | 是（`depends_on`/远程 options 依赖机制） | `org_domain.yaml` 策略是领域真源；不得前端硬编码 |
 | 元数据校验 | `ui_view_config.schema.json` + `validate_ui_view_config` | 是（新契约键结构校验） | 领域枚举/策略校验由 `org_domain --check` 承担 |
 | as_of/历史语义 | 页面上下文 + 通用请求参数透传 | 是（只做上下文与只读态机制） | `as_of` 如何影响版本/区间/来源是领域 service/API 语义 |
@@ -789,12 +792,12 @@ ui_actions:
 ### 12.5 拆分提交与审查清单
 
 - **通用能力提交**（建议先做、独立测试）：
-  1. `hubOptions`/`useViewContext`/树源组件/scope runner/`ActionParamsDialog`/通用 `remote_table` 分区/`MetaListPage` fetcher context 注入；
+  1. `hubOptions`/`useViewContext`/树源组件/scope runner/复用 `DetailPage` `input_fields` 弹窗并补 `ui_view_derivation` 透传与合并/通用 `remote_table` 分区/`useListQuery` context 参数注入；
   2. `ui_view_config.schema.json` + `validate_ui_view_config.py` 契约扩展；
   3. 通用组件单测（旧 6 hub 页面回归 + 新夹具）。
 - **组织领域提交**（依赖通用契约）：
   1. `org_structure_api.py` + 权限/租户/legacy-new/as_of 单测；
-  2. `org.yaml` 与相关 schema 的 `ui_view_config` / `ui_actions.params` 声明；
+  2. `org.yaml` 与相关 schema 的 `ui_view_config` / `ui_actions.input_fields` 声明；
   3. 组织详情分区 endpoint 适配（优先复用通用远程分区）、调整单向导和层级管理入口（由声明驱动）；
   4. 领域 E2E。
 - **Review 红线**：
@@ -804,7 +807,295 @@ ui_actions:
 
 ---
 
-## 13. 风险与开放问题
+## 13. MOMP 回归检查与细化实现方案（实施前必读）
+
+> 本章基于对 worktree 现有 MOMP 代码的逐文件核查（2026-12-19），把前文章节落成具体改动点、运行时状态契约、灰度与回归门禁。**实现顺序：先通用层纯函数/契约与测试，再通用组件，再组织领域声明与接口；每一步都必须先让旧路径 golden 测试通过。**
+
+### 13.1 核查结论：MOMP 共享面与真实调用链
+
+| 模块 | 已核实事实（影响实现方式） |
+|---|---|
+| `MultiObjectHubPage.vue` | 1) 通过 `metaService.getUIConfig(objectType)` 读 **v2** `/api/v2/meta/<obj>/ui-config`（10min 缓存）；2) 调 `resolveHubOptions(hub, { menuCode, bridgeIds })` 得到 `objectTypes/options/bridges`；3) bridge runner：watch `bridges` + `scopeIds[scopeKey].effective`，异步写 reactive `bridgeIds`（`null/undefined`=未选全量、`[]`=空集哨兵），带 `bridgeSeq` 竞态保护与失败回退全量；4) 把 options 传给 MOMP，并把 `refreshCoordinator` 注入 page；听 `@toolbar-action refresh` 调 `pageRef.refresh`。 |
+| `MultiObjectManagementPage.vue` | 1) `page = reactive(useMultiObjectPage(props.objectTypes, props.options, coordinator))`；2) 左树 `<component :is="options.scopeTree.component || RelationScopeTree" :key="scopeTreeKey" v-bind="scopeTreeProps" v-on="scopeTreeEvents">`；`scopeTreeProps` 追加 `scopeIds`（及 `versionId` 等，除非 `disableVersionContext`）；`scopeTreeEvents` 追加 `scope-change → page.handleScopeChange`；3) 顶部 `GlobalToolbar`（`#actions` 只有“切换图表”、`#chart-config`），`onGlobalAction` 才转发 `toolbar-action`；4) tabs 行用 `page.tabs` + `#tabsExtra` slot；每个 `visitedTabs` 挂一个 `MetaListPage`（`v-show` 保活，仅首次激活挂载），传 `:initial-filters="page.combinedFilters"`、`:options="listOptions"`、detail/dialogs 开关；`metaListPageRefs` 按 tab 名保存 ref，`activeMetaListPage` 取当前；5) `watch(() => page.combinedFilters)` → `activeMetaListPage.setContextFilters(newFilters)` + 若未开 `VITE_FEATURE_SCOPETREE_FILTERSOURCE` 则 `coordinator.refreshAll()`（会刷新所有已挂载 MetaListPage）；6) `onBeforeRouteLeave` 调 `page.saveStateForDiagram()`；`provide('mompViewMode')`/`refreshCoordinator`；7) **同一组件被 `src/views/SystemManagement/ArchDataManagement.vue` 直接使用**（版本上下文 + `RelationScopeTree` + 图表模式 + 快捷键/调试），组织页不是唯一调用方。 |
+| `hubOptions.js` | `resolveHubOptions` 校验：`object_types` 非空；`scope.type` 仅允许 `hierarchy`（否则 `return null` 由调用方回退通用列表）；`scope_key` 必须在 `object_types` 内（否则 return null）。`buildFilterStrategies`：`filters.<obj>.bridge` 读 `bridgeIds[obj]`（null/undefined→不改 filters；[]→`${target_field}__in='-1'`）；否则普通 scope 读 `scopeIds[scopeKey].selected/effective`（空→不改 filters 即全量；`mode: direct` 只取 selected）。`buildScopeProps` 输出树组件 props；`scopeAdapter.handleScopeChange(scope, ctx)` 写 `scopeIds[scopeKey]` 的 selected/effective。 |
+| `useMultiObjectPage.js` | 1) `scopeIds` 只按 `objectTypes` 初始化；`scopeAdapter` 缺省实现空目标静默 return；2) 过滤优先级：`filterStrategies[type]` > `customFilterBuilders[type]` > 默认 hierarchy/association 过滤；3) `combinedFilters` 仅计算**当前 activeTab** 的过滤；4) 状态保存/恢复（图表切换）：保存 `activeTab/scopeIds/tabFilters/versionId` 等，恢复时回写 `scopeIds` 与 `tabFilters`；5) `config.stateRestoreKey`、版本上下文开关、`filterFlow` 等通用机制。 |
+| `MetaListPage` / `useMetaListPage` | 1) `useMetaListPage.js:82` 在 setup 时把 `props.options.fetcher` 作为 `config.fetcher` 传入 `useMetaList`（**只取一次，不是响应式重取**）；2) 支持 `options.initialFilters/setContextFilters/autoLoad/...` 及已暴露/可暴露的 `refresh/loadList`；3) 详情通过 `MetaListDialogs` 渲染 `DetailPage`（`enableDetailPage`）。 |
+| `useListQuery.js` | 1) `loadList` 中 fetcher 优先级：`config.fetcher` → 若 `metaConfig.list.data_source` 存在则 `buildFetcher(declared)` → 否则 `boService.query(objectType, params)`；2) `buildFetcher`（`metaResourceService.js:115`）已支持 `url/method/items_path/total_path/params_map` 与 `extraParams`（可为函数！），返回 `{success,data:{items,total}}`；3) params 由分页/排序/过滤/contextFilters 构建（`_buildQueryParams`）；4) **结论：各 tab 的自定义只读列表接口已可用对象自身 YAML 的 `list.data_source` 声明，无需给 MOMP 新增 per-tab fetcher 机制**，只需新增“视图上下文参数注入”。 |
+| `DetailPage.vue` | 1) `entityMeta` 来自 v2 ui-config（`metaService.getUIConfig`，含 `ui_view_config.detail`）；2) 已存在业务动作参数弹窗：读取 `detail.actions[*]` 的 `input_fields/confirm_message/action`（`DetailPage.vue` 约 L87–180、L393–419），`useBoAction.call` → `POST /api/v2/action/{actionId}`；3) `computedActions` 综合 permission、`visible_when`、`available_actions`；4) 详情分区由 `detailSections.js` 解析：支持显式 `section_tabs`/`facets`、`readonly_aggregate`、`association`（`customFetcher`）/facets 注册组件；5) `ReadonlyAggregateSection.vue` 支持注入 `fetchFn`，但内嵌 `/orgs/` 特判与固定 `endpoint` 取数。 |
+| 后端元数据 | 1) v2 `/api/v2/meta/<obj>/ui-config`：`bo_framework.get_ui_config` 使用 loader 的 `ui_view_config` → `ensure_detail` → `_inject_actions` → 缓存于 registry（schema 改动后需清缓存/重启；测试注意）；2) `ui_view_derivation.ensure_detail`：**显式 detail 含 `facets` 或 `section_tabs` 时直接原样返回**（因此显式 detail 的 `ui_actions` 不会进入 `detail.actions`）；缺省时 `derive_detail` 才用 `_action_item` 从 `ui_actions` 派生；3) `_action_item` 现仅保留 `id/label/variant/permission/action/endpoint/icon/method/visible_when`，**丢弃 `input_fields/confirm_message/dialog/position/http` 等**；4) v1 `/api/v1/meta/<obj>/ui-meta`：`_list_block`/`_form_block`/`_detail_block`，`_action_to_dict` 原样保留 dict 字段；`_detail_block` 目前不返回 `actions`，`ui-meta` 合并动作主要来自 `list.actions`；5) `org.yaml` 有显式 `detail`（`section_tabs`），所以当前 org 的 `ui_actions` 不会被自动映射进详情动作。 |
+| 现有测试 | `src/components/business/MultiObjectHubPage/__tests__/hubOptions.spec.js`、`MultiObjectManagementPage/__tests__/MultiObjectManagementPage.spec.js`、`src/composables/__tests__/useMultiObjectPage.spec.js` 覆盖旧行为（mock `scopeIds` reactive、bridge、scopeAdapter、filters、state restore）；后端 `meta/tests/service/ui/test_ui_detail_derivation.py`、`meta/tests/service/detail/test_detail_derivation_samples.py` 覆盖 detail 派生/显式 detail 保留。**注意：本轮尝试在 worktree 运行 vitest 失败（`node_modules` 未安装、`vitest/config` 无法解析），实施前需在依赖就绪环境（或按项目规则安装依赖后）先跑通并记录基线。** |
+
+### 13.2 回归风险清单
+
+| # | 风险 / 触发点 | 影响范围 | 规避设计（必须落实到实现） | 必测回归 |
+|---|---|---|---|---|
+| R1 | `hubOptions.js` 新逻辑改变旧配置输出（字段多出/顺序/校验更严） | 所有 6+ hub 页面（物料/区划/位置/业务伙伴/日历/单位等） | 新键仅在 `hub.view_context` 等声明存在时启用；旧分支逐行保留；测试读取所有现有 hub YAML 作为 fixture 做 golden deepEqual | 全量旧 hub fixture 解析输出与改前一致 |
+| R2 | `MultiObjectManagementPage` 被 ArchDataManagement 复用（版本上下文/RelationScopeTree/图表/快捷键） | 系统管理-架构数据管理 | 新 UI 严格由 `options.viewContextConfig?.enabled && options.treeViews` 控制；未启用时不渲染上下文栏、不改 `scopeTreeProps/Events`、不改 GlobalToolbar、不改 version context 注入、不改 `scopeTreeKey` 规则；现有 `mompViewMode`/chart/refreshCoordinator 契约不动 | MOMP 组件单测 + ArchData 页面冒烟（版本切换、图表切换、树选择、快捷键） |
+| R3 | 新树视图 `scopeKey` 不在 `objectTypes`，`scopeIds[scopeKey]` 未初始化 → scopeAdapter 静默丢弃选择 | 新多架构树 | `hubOptions` 新分支产出 `options.scopeKeys = objectTypes ∪ 所有 view.scopeKey`；`useMultiObjectPage` 按 `scopeKeys` init（缺省=objectTypes，旧 keys 完全一致）；解析时校验 view.scopeKey 在 scopeKeys 否则报错禁用该 view；旧 `scopeAdapter` 不变 | 单测：旧 scopeIds keys 不变；新 view scopeKey 正常写入/清空 |
+| R4 | scope-resolve 异步竞态/失败回退全量 → 选中后短暂或永久展示全量数据 | 组织页数据可见性/性能 | 新 `scopeResolveState` 显式状态机 `idle/pending/ready/error` + `seq`（仿桥接 seq）；选中变化同步置 `pending`（filter strategy 输出空集哨兵而非全量）；过期响应丢弃；失败置 `error` 输出哨兵并显示错误+重试，**禁止静默全量**；未选中（selected/effective 均为空）才是 `idle`（全量）；快速切换用 seq 断言只应用最后一次 | 单测：请求时序、过期丢弃、失败哨兵、未选=全量、空集哨兵 |
+| R5 | 页面状态保存/恢复（图表切换 `saveStateForDiagram`/`restoreStateFromDiagram`）恢复旧视图的 `scopeIds/tabFilters`，与新视图/ as_of 交叉污染 | org 页 + 图表切换 + 旧 hub 页 | 视图上下文用独立命名空间（URL query + `${stateKey}:viewContext`）；恢复时比较 `contextKey`：不一致则丢弃旧 `scopeIds/tabFilters` 并触发树重挂载/resolve；旧快照（无 contextKey）行为不变；`saveStateForDiagram` 字段不增删（或只加可选键），避免旧测试/图表页受影响 | 单测：旧快照恢复完全一致；新上下文切换后不恢复陈旧 filters；切图表再回来不重复/不泄漏全量 |
+| R6 | 给 MOMP 加 per-tab fetcher/改 `listOptions` 导致旧页面 fetcher/性能回归 | 所有 MOMP 页 | **复用既有 `list.data_source` + `buildFetcher`**；不改 `listOptions` 共享 computed；`useListQuery.loadList` 仅在 `data_source.params_from_context` 存在且上下文启用时给 `buildFetcher` 传 `extraParams` 函数；无上下文/无映射时调用原样 `buildFetcher(declared)`，query 参数零变化 | 单测：`buildFetcher` 旧路径调用形态/参数不变；org 新路径带 as_of；旧页面请求数无变化 |
+| R7 | 详情动作链路分叉：`ui_actions` 已声明但 `ensure_detail` 显式 detail 不合并、`_action_item` 丢字段，动作按钮缺失；若另造 `params` 弹窗则与 DetailPage 重复 | 组织详情动作 + 现有所有 `ui_actions`/`detail.actions` 对象 | 统一复用 `DetailPage` `input_fields`/`confirm_message`/`useBoAction`；修 `_action_item` 透传字段（白名单 additive）；`ensure_detail` **仅增量追加**不在显式 `detail.actions` 中的 action；保持原 dict 不变（未合并时不拷贝不改值）；v1 `ui-meta` 详情动作仅在确认前端消费处补且只增不改；schema 校验扩展（`input_fields` 结构）；`params` 作为兼容别名在 derivation 归一化，不新增独立弹窗组件 | 后端 `test_ui_detail_derivation`/`test_detail_derivation_samples` 全绿 + 新增：显式 detail 输出字典 deepEqual（无 ui_actions 对象）、有 ui_actions 对象增量追加且不覆盖同 action、字段透传、params 别名；前端 DetailPage 弹窗既有测试 + org 动作 E2E |
+| R8 | `DetailPage` / `detailSections` / `ReadonlyAggregateSection` 全局改造导致其他对象详情分区/契约测试/权限失败 | 所有对象详情页 | 上下文通过 `inject(MOMP_VIEW_CONTEXT_KEY, null)` 获取，`null` 时所有逻辑走原路径；`computedActions` 只增 `context.readonly` 分支；`readonly_aggregate` 仅新增可选 `params_from_context`/query 合并，未声明时请求参数/响应处理不变；保留 `/orgs/` 现有特判（或另加通用分支前先 snapshot 对比）；新 `remote_table` 是新 type，旧 type 分支不动；K10a 等源码契约测试需保持 `computedActions` 结构 | 既有 DetailPage/权限/分区测试；ReadonlyAggregate 单测（旧 endpoint 调用参数不变）；org 新分区 E2E |
+| R9 | 元数据输出缓存/校验漂移：v2 ui-config 缓存不刷新，或 v1 ui-meta/v2 ui-config 字段不一致；schema 校验阻断旧配置 | 所有元数据驱动页 | 新键在 `ui_view_config.schema.json`/`validate_ui_view_config` 中全部可选（新增 `remote_table`、`input_fields`、`view_context/tree_views/scope_resolve`、`params_from_context`）；旧 schema 回归 fixture 必须全过；改动后显式清 `UIConfigBuilder`/registry 缓存并重启或增加缓存失效点；新增接口契约测试同时命中 `/api/v2/meta/org/ui-config`、`/api/v1/meta/org/ui-meta` 与至少 2 个旧对象 | `validate_ui_view_config`、`declaration_gate`、元数据快照测试、缓存失效测试 |
+| R10 | 只读/关闭对象在页面露出通用 CRUD 按钮（404/绕过） | `org_hierarchy_def`/`org_role_assignment`（read_only）、`org_hierarchy_version`/`position_hierarchy_edge`（skip_generic_api） | 只读/跳过对象 tab 设置 `enableAutoCrud: false`（或通用层按 schema 的 `generic_api_mode=read_only`/`skip_generic_api` 自动关写入口，需平台元数据暴露）；历史态/无写权限统一禁用写按钮；动作只来自已声明 `ui_actions`/详情 actions，后端 service 动作仍鉴权 | E2E：只读对象无新建/编辑/删除按钮、动作权限隐藏；403 处理 |
+| R11 | 刷新风暴/重复请求：现有 `watch combinedFilters` 已会 `setContextFilters + coordinator.refreshAll()`，再加 context watch/手动 refresh 双重触发 | 所有 MOMP 页性能/测试稳定性 | 单一刷新通道：上下文变化不塞进 `combinedFilters`；MOMP 新增 dirty 机制：active tab 立即 `refresh/loadList`，其他 visited tab 标脏、激活时再刷（避免 N tab 同时请求）；不修改旧页面不启用 context 的 watch 分支；禁止同时调用 `refreshAll` 与单独 refs.loadList | 单测 mock 请求计数：context 切换仅 active 刷新 + 切 tab 补一次；旧页面请求数不变 |
+| R12 | `as_of`/context 参数误入 `combinedFilters`/通用 BO 查询或其他页面 URL | 旧对象列表、导出、分页 | `asOf` 不进 `combinedFilters`/`contextFilters`；只通过 `params_from_context` 注入声明了 `data_source` 的接口；URL query 仅在 `view_context.url_sync !== false` 且启用时读写；无 router 的测试环境不访问 router（沿用 MOMP `if (router)` 守卫） | 单测：旧页面无 URL 变化、无额外 query 参数；新页面 URL 同步/后退恢复 |
+| R13 | 左树重挂载/状态恢复导致选择丢失或重复拉树；`scopeTreeKey` 含 context 后与现有 `treeReloadCounter`/版本上下文交互 | org 页 + archdata | 仅新模式下 `scopeTreeKey` 加入 `contextKey + view.key`；旧模式表达式完全不变；context 变化时显式清空 `scopeIds` 并 bump 一次 key；不是每次渲染/每次 watcher 都 bump；树请求去重用 `treeRequestSeq`（沿用现有 `treeReloadCounter` 风格）；测试切视角只发 1 次树请求 | 组件单测：context 变化树请求次数=1；旧页面 treeReloadCounter 行为不变 |
+| R14 | 桥接（bridge）与新 scope-resolve 共存/顺序干扰（party 等用 bridge；org 可能后加 bridge 或旧 filters 配置） | 业务伙伴等 bridge 页面、org | 旧 `bridges`/`bridgeIds` 逻辑完全不动；新 `scopeResolveState` 独立对象，仅当 `resolved.scopeResolve` 存在时启用 runner；`buildFilterStrategies` 保持 `bridge` 优先（一个对象不允许同时 bridge+scope_resolve，配置校验拒绝）；无 `view_context` 时不创建 runner/不发请求 | 既有 bridge 页面测试（hubOptions/MOMP）；配置冲突校验测试 |
+| R15 | 组织 `as_of` 历史/未来态下写按钮与投影/守卫冲突；history 只读只是 UI 不作为安全边界 | org 页、审计/权限 | UI 层：`readonly` 会让详情/列表写动作隐藏或禁用 + 横幅；服务端仍执行既有守卫/权限（不在前端做最终授权）；不改变 `ORG_ADJUSTMENT_ENFORCED`/`ORG_PROJECTION_ENFORCED`/`ORG_HIERARCHY_WRITE_MODE` 语义；`as_of` 非当天且来源 legacy 时禁用日期选择 | E2E：历史态无写入口；直接调用 API 仍被后端拒绝；legacy 日期禁用 |
+| R16 | 旧硬编码/测试契约（DetailPage 源码 K10a、MOMP 组件 mock、hardcode-scan 规则）被新代码打破 | 前端测试/门禁 | 先跑现有单测/扫描并记录基线；新增通用层严禁出现 org/security/manager 等领域字面量（§12）；测试 fixture 用通用对象名；修改 mock 仅扩展不弱化断言 | 前端单测全量 + hardcode 扫描 + `npm run build` |
+
+### 13.3 细化实现方案（文件级改动与契约）
+
+#### A. 通用层（先行，独立于组织业务）
+
+**A1. `src/components/business/MultiObjectHubPage/hubOptions.js`**
+- 保持 `resolveHubOptions(hub, ctx)` 旧输出完全不变（`scopeTree/scopeAdapter/filterStrategies/bridges` 字段与行为不改）。
+- 新增 ctx 可选 `scopeResolveState`（reactive，由调用方创建；旧调用不传）。函数末尾若 `hub.view_context` 或 `hub.tree_views` 存在则解析并附加：
+  - `options.viewContextConfig`：规范化后的 `{enabled, defaultPerspective, defaultAsOf, allowHistory, urlSync, perspectives:[{key,label,treeViews,defaultTreeView,tabs}]}`；
+  - `options.treeViews`：`{key: {key,label,kind,purpose?,scopeEntity?,hierarchyType?,treeEndpoint,method,scopeKey,labelField?,codeField?,badgeFields?,queryParams?,searchPlaceholder?,emptyText?,legacyFallback?}}`；
+  - `options.scopeKeys`：`unique(objectTypes + 所有 view.scopeKey)`；
+  - `options.scopeResolve`：`{endpoint, method, includeDescendants, emptySentinel, paramsFromContext?}` 或 null；
+  - `options.viewContextState`：直接引用传入 state（或由 hub 注入）。
+  - 新增分支校验：每个 view 必有 `key/label/kind/tree_endpoint/scope_key`；`scope_key` 必须属于 `scopeKeys`；`kind` 白名单（`org_hierarchy`/`position_hierarchy`/`bo_tree` 或后续扩展，实现按通用字符串透传 + 基础校验）；不合法 view 打印一次 `console.error` 并跳过；无合法 view → 报错并回退旧 `scope` 路径（`resolveHubOptions` 返回 null 或退回 legacy 配置，二选一需固定并测试）。
+- 过滤策略：旧对象规则原样；新模式下对 `hub.filters[obj]` 支持 `scope_resolve: true`（或 `resolve: true`）+ `target_field`（默认 `id`）+ `empty_sentinel`：
+  ```js
+  strategies[obj] = (filters) => {
+    const st = scopeResolveState // {status, targets}
+    if (!st || st.status === 'idle') return filters           // 未选/未启用 = 全量（旧语义）
+    const key = `${rule.target_field || rule.field || 'id'}__in`
+    if (st.status === 'pending' || st.status === 'error') return {...filters, [key]: sentinel}
+    const ids = st.targets?.[obj]?.ids ?? st.targets?.[obj] ?? []
+    return ids.length ? {...filters, [key]: ids.join(',')} : {...filters, [key]: sentinel}
+  }
+  ```
+  （实现时统一 `targets[obj]` 为 `{ids,count,truncated}` 或数组，以接口响应为准，写死在通用工具 `normalizeResolveTargets` 中并测试。）
+- `scopeAdapter`：新模式下读取动态 `scopeKey`（来自 view/ctx，由 MOMP 传入或事件内携带 `scopeKey`），写 `scopeIds[scopeKey]`；旧 `handleScopeChange` 逻辑保留不变（可在新模式下用同一个函数，但 target 以当前 active view 的 scopeKey 解析；在函数内 `const key = ctx.activeScopeKey || scopeKey` 仅当新配置提供 `activeScopeKey` 时生效，旧调用不传则走旧 key）。
+- 导出新增纯函数 `resolveTreeSource(view, context)`（把 `treeViews[view]` + 当前 context + 选中搜索/root 参数映射为请求参数对象），便于单测和复用（RemoteHierarchyTree 只负责请求与渲染）。
+
+**A2. `src/composables/useHubViewContext.js`（新增，泛型）**
+- `createHubViewContext(config, { initialState, persistKey, today } = {})` → 返回非响应式状态对象（由调用方 `reactive()` 包裹）：
+  ```js
+  {
+    enabled, perspective, architecture, asOf, includeHistory,
+    readonly,          // getter/computed: enabled && asOf && asOf !== today()
+    contextKey,        // `${perspective}|${architecture}|${asOf}|${includeHistory ? 1 : 0}`
+    contextParams,     // { as_of, include_history }（通用命名；是否使用由 data_source.params_from_context 决定）
+    availablePerspectives, availableViews,
+    setPerspective(key), setArchitecture(key), setAsOf(dateStr), setIncludeHistory(bool),
+    reset(), serialize(), restore(snapshot), syncFromRoute(query), toRouteQuery()
+  }
+  ```
+- 校验：日期格式 `YYYY-MM-DD`；`architecture` 不在当前 perspective 可用视图时回退 default；`perspective` 不在配置时回退 default；无 router 环境不调用 router（由 MOMP 传入回调或使用可注入 router adapter）。
+- 持久化策略：URL query 由 MOMP 已有 `route.query` 机制配合（仅启用且 `url_sync !== false` 时写 `perspective/architecture/as_of/include_history`，不覆盖其他 query 参数）；本地/state 快照用 `stateKey + ':viewContext'`（JSON，版本号字段 `v:1`）；旧快照无该键 → 不恢复上下文（按默认）。
+- 提供 `toContextParams()` 返回 `{as_of: asOf, include_history: includeHistory ? '1' : '0'}`；但仅在 `data_source.params_from_context` / section 声明引用时才发送具体参数（避免多余参数）。
+
+**A3. `src/components/business/HierarchyScopeTree/RemoteHierarchyTree.vue`（新增通用组件，避免改存量树）**
+- Props（全通用、无领域词）：
+  ```js
+  { treeSource: { endpoint, method='get', params={}, responseNodesPath='data.nodes', searchParam, rootParam, ... },
+    scopeKey, idsKey, effectiveIdsKey,
+    labelField='name', codeField='code', badgeFields=[], nodeIcon?, emptyText?, searchPlaceholder? }
+  ```
+- Emits：
+  - `scope-change`：`{ [idsKey]: selectedIds, [effectiveIdsKey]: effectiveIds }`（与 `HierarchyScopeTree` 相同形状，复用 `scopeAdapter` 与现有 filter 语义）；
+  - `load-error`：`{ message, code }`；`loaded`：`{ count, truncated, source_mode }`（可选，供页面徽标）。
+- 行为：`mounted` 用 `treeSource` 请求（`params` 为纯对象，可由 `resolveTreeSource` 生成，响应式变化时由父组件重挂载/传新 props）；内部 `seq` 丢弃过期响应；loading/empty/error 三态；支持 `searchParam` 关键词本地或服务端搜索（声明决定，默认服务端请求）；支持 `rootParam` 懒加载（可选）；节点展开/勾选/`effectiveIds` 由服务端返回的 `child_count` 或 `children` 展开计算（与目标端语义一致：effective = 选中 ∪ 子孙，节点数据需含 parent 信息或服务端返回 `descendant_ids`？**实现约定**：树接口返回扁平 `nodes` + `parent_id`，客户端按 parent_id 计算 descendants 并与 `HierarchyScopeTree` 一致；若服务端返回截断/懒加载则 scope-resolve 由服务端按 selected_node_ids 展开，客户端只传 selected；因此 `RemoteHierarchyTree` 可以默认只发 selected IDs + `include_descendants=true`，effective 仅用于展示/兼容旧 adapter；**统一选择：新模式下 scope-resolve 只依赖 `selected_node_ids` + `include_descendants`，客户端 `effective` 不再作为过滤依据**，避免懒加载/截断不一致——需要在 `hubOptions` 新分支策略中明确只读 selected 并传给 resolve runner，旧的 `effective` scope 策略不变）。
+- 不引用 `boService`/org API；请求使用 `apiV2`（通用命名空间，与 `buildFetcher` 一致的 `resolveRequest` 规则或统一 `requestJson` 工具）。所有标签/徽标渲染使用通用 badge 解析（传入 `badgeOptions` map 或按 code 原文显示，不在组件内嵌枚举表）。
+
+**A4. `src/components/business/MultiObjectManagementPage/MultiObjectManagementPage.vue`**
+- 新增条件渲染（仅当 `options.viewContextConfig?.enabled`）：在 tabs 行上方渲染 `<ViewContextBar :state="options.viewContextState" :config="options.viewContextConfig" :tree-views="options.treeViews" />`（通用组件，读取 state；样式独立，不影响 `.momp-tabs-row` / `GlobalToolbar` 的 teleport ref）。无配置时 DOM 完全同旧版。
+- 左树：
+  - 旧模式：`scopeTreeProps/events/key` 逻辑保持原样（建议把现有逻辑抽出为 `buildLegacyScopeTree()` 但仍同值）。
+  - 新模式：`activeView = options.treeViews[viewContextState.architecture]`；树组件为 `RemoteHierarchyTree`（或由 `options.scopeTree.component` 注册），props = `buildTreeProps(activeView, viewContextState, scopeKey/idsKey/effectiveIdsKey)` + `treeSource`；`:key = 'vctx:' + viewContextState.contextKey + ':' + activeView.key + ':' + treeReloadTick`；事件 `scope-change` 调 `page.handleScopeChange(event)`（`scopeAdapter` 写 `scopeIds[activeView.scopeKey]`），`load-error` 触发通用错误提示/状态供 scope runner 使用。
+- 上下文变化（watch `viewContextState.contextKey`，仅新模式）：
+  1. `page.clearScopeByIds(options.scopeKeys or activeView.scopeKey)`（新增通用方法，清空 selected/effective）→ scope runner 由 watch 自动置 idle；
+  2. `page.resetTabFilters?.()`（若旧 tabFilters 存在）或让 combinedFilters 重算；
+  3. `treeReloadTick++`（一次重挂载/重拉树）；
+  4. dirty 刷新：`markAllTabsDirty(); activeMetaListPage.value?.refresh?.() ?? loadList?.()`；`watch(activeTab)` 切到脏 tab 且其 ref 存在时 `refresh/loadList` 并清脏标记（`metaListPageRefs` 已有）；
+  5. 不改 `GlobalToolbar`/chart/版本上下文路径。
+- `provide(MOMP_VIEW_CONTEXT_KEY, viewContextState)`（Symbol 由通用模块导出；页面级提供，descendant DetailPage/remote sections 可 inject）。`provide('mompViewMode')`/`refreshCoordinator` 保持不变。
+- 新增/扩展通用方法到 `useMultiObjectPage.js`（仅 generic）：
+  - `scopeKeys` 初始化：`const keys = Array.isArray(config.scopeKeys) && config.scopeKeys.length ? config.scopeKeys : objectTypes`（保持旧对象字段完全一致）；
+  - `clearScope(scopeKeys)`：清空 selected/effective/关联 tabFilters；测试确保旧调用不改变行为；
+  - 状态恢复保护：恢复 `scopeIds/tabFilters` 时若 `config.getContextKey?.()` 与保存的 `contextKey` 不一致则跳过；`saveStateForDiagram` 可选写入 `contextKey`（不传 getter 时快照完全同旧）；
+  - `restoreStateFromDiagram` 旧快照（无 contextKey）走原逻辑。
+- `ArchDataManagement` 直接使用 MOMP 时无 `viewContextConfig`，以上 new 分支全部跳过。
+
+**A5. `src/components/business/MultiObjectHubPage/MultiObjectHubPage.vue`**
+- 创建 `const scopeResolveState = reactive({ status: 'idle', key: '', targets: {}, error: null, seq: 0 })`（始终创建但旧页面不使用）；传入 `resolveHubOptions(hub, {menuCode, bridgeIds, scopeResolveState})`。
+- 创建 `viewContextState = reactive(createHubViewContext(resolved.options.viewContextConfig, {...}))`，挂到 `resolved.options.viewContextState`（仅当配置存在）；MOMP 使用它。
+- 新增 scope-resolve runner（仅当 `resolved.scopeResolve && resolved.options.treeViews`）：
+  - watch 依赖：`viewContextState.contextKey`、active view key、`pageRef.value?.page?.scopeIds?.[activeView.scopeKey]?.selected`（用与 bridge runner 相同的 pageRef reactive 访问方式；需确认 deep watch 或 getter 返回 join 字符串避免对象引用循环）；
+  - handler：`const selected = [...(selected||[])]`；若 `!selected.length` → `scopeResolveState.status='idle'; targets={}; key=contextKey; seq++; return`；
+  - 否则 `const seq=++scopeResolveState.seq; scopeResolveState.status='pending'; scopeResolveState.key=contextKey; scopeResolveState.error=null;` 调用 fetch（method/endpoint from config；body `{view: activeView.key, hierarchy_id: activeView.hierarchyId ?? undefined, purpose: activeView.purpose ?? undefined, as_of: viewContextState.asOf, include_descendants: config.includeDescendants !== false, selected_node_ids: selected.map(Number/原值保留), targets: Object.keys(options.objectTypes? or hub.filters scope_resolve keys).filter(...)}`；`hierarchy_id` 从 view 配置/default 选择传给；不在 runner 里拼领域条件，全部来自声明字段。
+  - 响应 `success && data.targets` → 若 seq 最新：`normalizeTargets(data.targets)` → `status='ready'; targets=...`；否则丢弃；`!success`/异常 → seq 最新：`status='error'; error={message,code}; targets={}`（不静默全量），调用通用错误提示并保留 `lastError` 供 banner/重试按钮（可选 `retry()` 方法暴露）。
+  - `onScopeResolveRetry` 重新执行上次请求（按钮放 ViewContextBar 或错误条）。
+- bridge runner 保持原逻辑：仅当 `bridges.length` 时执行；旧页面行为不变。
+- `refresh`/`toolbar-action` 契约不变。
+
+**A6. `MetaListPage` / `useMetaListPage` / `useListQuery` / `buildFetcher`**
+- `useMetaListPage`（或 MetaListPage setup）：`const viewContext = inject(MOMP_VIEW_CONTEXT_KEY, null)`；传入 `useMetaList` config：`viewContext`（保持可选）。
+- `useListQuery.loadList`（约 L213–218）：改为
+  ```js
+  const declared = metaConfig.value?.list?.data_source
+  const ctxParams = () => buildContextParams(declared?.params_from_context, config.viewContext)
+  const fetcher = config.fetcher || (declared ? buildFetcher(declared, ctxParams) : null)
+  ```
+  其中 `buildContextParams(map, ctx)`：无 map 或无 ctx/未启用 → `{}`；支持 `{as_of: 'as_of', include_history: 'include_history'}`（key=后端参数名，value=viewContext.contextParams 的 key）；返回值函数供 `buildFetcher` 的 `resolveExtra()` 每请求读取最新上下文（**解决 setup 时 fetcher 只取一次的问题**，无需改 `MetaListPage` props 响应性，也无需重挂载首屏）。`buildFetcher` 自身不改（已支持函数 extraParams 且 extra 先于 params 被显式过滤覆盖）。
+- 只读门控（通用）：`useMetaList`/`useListActions` 增加 `isWriteBlocked` 判定（`config.viewContext?.readonly === true`）：`handleToolbarAction`（create/import/批量删除等）与行内编辑/删除 action 执行前拦截并给提示；可见的 `ui_actions` 详情动作由 DetailPage 处理；列表按钮视觉置灰/隐藏规则保持集中在一个 helper（如 `applyReadonlyToActions(actions)`），默认 `false` 时输出与原 actions 相同（测试断言引用/内容不变）。
+- 刷新：MOMP 负责按 dirty 调用 MetaListPage 已暴露方法；若 `defineExpose` 未暴露 `refresh/loadList`，仅追加暴露（不改内部）。
+- 不改 `options.fetcher` 既有路径（非 data_source 的自定义页面仍用 `config.fetcher`，且优先于 data_source）。
+
+**A7. `DetailPage` / `useDetailPage` / `detailSections.js` / `ReadonlyAggregateSection.vue`**
+- `DetailPage`（或 `useDetailPage`）`inject(MOMP_VIEW_CONTEXT_KEY, null)`，暴露 `readonly`/`contextParams`；`computedActions`：若 `context.readonly === true` 过滤掉业务动作（写类）或标记不可用；编辑入口/表单字段只读（沿用 `props.editMode` 只读时同样路径）；`handleBusinessAction` 防御性拦截写动作；无 context 时输出与行为完全不变（测试断言）。
+- 详情业务动作弹窗**不新建**：复用现有 `input_fields`/`confirm_message` 弹窗；确保 `ui_view_config.detail.actions` 里 `input_fields` 从后端 v2 输出正确到达（依赖 A8）；若 `input_fields` 字段类型为 `text/date/number/select/datetime` 已支持，补齐缺少类型（如 textarea）仅扩展 UI。
+- `detailSections.js`：
+  - 现有类型（`readonly_aggregate`、`association`、facets、tabs）解析逻辑不动；新增 `type: 'remote_table'` 通用分区解析为通用组件 `RemoteTableSection`：
+    ```yaml
+    - id: roles
+      label: 负责人与角色
+      type: remote_table
+      endpoint: /api/v1/org-structure/roles
+      query: { org_entity: org, org_id: "{id}" }
+      params_from_context: { as_of: as_of }
+      row_key: id
+      columns: [{ field: role_code, label: 角色 }, ...]
+      empty_text: 暂无角色分派
+    ```
+    组件用通用请求工具、渲染只读表格/空/错/加载态；支持 `{id}`、`{row.field}` 轻量模板替换与 `params_from_context`；分页可选 `page/page_size`。
+  - `readonly_aggregate` 增加可选 `params_from_context`（不改未声明时请求）；`ReadonlyAggregateSection` 副作用最小：抽出一个通用 `resolveSectionUrl(endpoint, {id, context})`/请求参数拼装，保留 `/orgs/` 现有分支逻辑（或用契约测试锁住原请求 URL/参数）；旧 endpoint 输出必须逐字节一致。
+  - `customFetcher` 回调可接收第二参数 `{ viewContext }`（保持旧调用只传原参数也可用），供领域必要定制；新 org 分区优先用 `remote_table`，不往通用组件加 org 字面量。
+  - 详情数据刷新：`useDetailPage` 监听注入 context 的 `contextKey` → 重新加载详情的只读分区/remote_table（业务动作禁用）；无 context 无监听。
+
+**A8. 后端元数据通用修正（不写领域分支）**
+- `meta/core/ui_view_derivation.py`：
+  - `_action_item`：透传 `input_fields`、`confirm_message`、`dialog`、`position`、`http`、`available_when`?（按现有 `detail.actions` 支持字段为准，白名单扩展）；新增 `params → input_fields` 归一化（`id→field`、`label`、`type` 映射：`string→text`、`textarea→text` 或既有支持、`datetime`、`select`、`date`、`number`；仅作兼容别名，不改变 canonical `input_fields`）。
+  - `ensure_detail`：显式 detail（`facets`/`section_tabs`）返回前调用 `_merge_ui_actions_into_detail(config, meta_obj)`：从 `derive_detail(meta_obj).get('actions')` 取 UI actions；与显式 `detail.actions` 按 `action`（或 id）去重后**仅追加缺项**；没有任何追加时返回原对象内容不变（必要时返回 `config` 原引用以避免其他测试身份/顺序变化）；`derive_detail` 本身输出保持兼容（仅扩展字段）。
+  - 注意：`ui_view_derivation._inject_actions`?（位于 `bo_framework.py`）只注入对象级 `actions`；不要改动其输出结构；`ensure_detail` 在 `bo_framework.get_ui_config` 中先于 `_inject_actions`/缓存执行（按现顺序）；缓存需在 schema 改动测试中刷新/重启。
+- `meta/api/meta_api.py`：
+  - **不盲目改 v1 `/ui-meta` 的 detail payload**；先加契约测试固定 org 与 2 个旧对象的 `/ui-meta`、`/ui-config` 输出，再仅按前端实际消费路径做最小增量（若 `MetaListPage`/DetailPage 详情动作全走 v2 ui-config，则无需改 `_detail_block`；若决定统一 v1，也必须只增不改 + 全量快照）。
+- 校验器：
+  - `meta/tools/ui_view_config.schema.json` / `validate_ui_view_config.py`：新增可选键 `view_context`、`tree_views`、`scope_resolve`、`ui_actions.*.input_fields`/`confirm_message`、`detail` section `type: remote_table`、`params_from_context`；所有新增校验均为“声明后校验”，未声明对象不产生新报错；不写 org 专属校验（领域矩阵由 `org_domain --check` 负责）。
+  - 领域侧同步（§12 分工）：`org.yaml` 和对象 YAML 声明改用 `input_fields`（替换早期草案 `params`）；`org_role_assignment.yaml`/`org_hierarchy_version.yaml` 的 `ui_actions` 增加 `input_fields`。
+
+#### B. 组织领域层（依赖通用层，按 §12.3）
+- `meta/schemas/org.yaml`：按 §5.1/§5.2 声明 `view_context/tree_views/scope_resolve/tabs/detail`；详情新增 `roles`/`positions`/`permissions`/`history` 分区使用 `remote_table`/`readonly_aggregate`；分类筛选/表单级联等。
+- 各对象 `ui_view_config.list.data_source`：为 `org_unit`/`position`/`employee`(assignment)/`org_role_assignment`/`org_adjustment`（以及 as_of 下的 `org`）声明只读列表 `data_source`（`url/items_path/total_path/params_map/params_from_context`），复用 `buildFetcher`；`params_map` 将 `combinedFilters` 的 `*__in` 映射到对应接口参数（例如 `org_id__in`、`org_unit_id__in`）。
+- `meta/api/org_structure_api.py`（端点 1–13，§6）+ 权限/租户测试；全部委托既有 service；legacy/new/as_of/空集语义在服务端实现并返回。
+- `org_hierarchy_def/version` 等 `ui_actions` 声明改用 `input_fields`；`org_adjustment` 向导与提交/审批/发布/取消动作走已声明 `action_runtime`。
+- E2E 用例按 §11.3；领域单测按 §11.1。
+
+### 13.4 组件/数据契约清单（实现时可照写）
+
+**13.4.1 `scopeResolveState`（MultiObjectHubPage 创建，hubOptions 过滤策略读取）**
+
+```js
+const scopeResolveState = reactive({
+  status: 'idle',   // idle | pending | ready | error
+  key: '',          // 请求对应的 contextKey|viewKey|selected 签名（防陈旧）
+  targets: {},      // { [objectType]: { ids: number[], count: number, truncated: boolean } }
+  error: null,      // { code, message } | null
+  seq: 0
+})
+```
+
+- `idle`：无选择 → filters 不加范围条件（全量，兼容旧 org 行为）。
+- `pending` / `error`：filter strategy 输出空集哨兵 `empty_sentinel`（默认 `-1`），绝不回退全量；`error` 显示错误条 + 重试。
+- `ready`：`targets[obj].ids` 为空 → 哨兵；非空 → `${target_field}__in` 逗号串。
+- 空集哨兵与旧 bridge 的 `empty_sentinel` 保持一致（`'-1'` 可被子类视图覆盖）。
+
+**13.4.2 子树选择与新树事件**
+
+- `RemoteHierarchyTree` emits `scope-change`：`{ [idsKey]: selectedIds, [effectiveIdsKey]: effectiveIds }`（沿用 `HierarchyScopeTree` 事件形状；`idsKey/effectiveIdsKey` 由 MOMP 按 active view 的 `scopeKey` 计算：`camelize(scopeKey) + 'Ids'` / `'effective' + pascalize(scopeKey) + 'Ids'`，与旧 `hubOptions` 相同命名函数复用）。
+- 新 `scope-resolve` 请求只发送 `selected_node_ids` + `include_descendants`（不依赖客户端 effective），与懒加载/截断语义一致；旧 scope 过滤仍使用 `scopeIds[scopeKey].effective` 不变。
+- context 变化清空 scope：`page.clearScope([...scopeKeys])` → 树重挂载后 `scope-change` 空事件将 state 置回 idle（全量），不发起 resolve 请求。
+
+**13.4.3 列表 `data_source` 上下文注入（通用扩展）**
+
+```yaml
+ui_view_config:
+  list:
+    data_source:
+      url: /api/v1/org-structure/roles
+      method: get
+      items_path: items
+      total_path: total
+      params_map:
+        page: page
+        page_size: page_size
+        org_id__in: org_id__in
+        role_code: role_code
+        status: status
+      params_from_context:
+        as_of: as_of            # 后端参数名: viewContext.contextParams 键
+```
+
+```js
+// useListQuery.loadList 内（仅当声明存在且上下文启用时生效）
+const ctxParams = () => buildContextParams(declared?.params_from_context, config.viewContext)
+const fetcher = config.fetcher || (declared ? buildFetcher(declared, ctxParams) : null)
+```
+
+- `buildContextParams` 无映射/无上下文返回 `{}`；`buildFetcher` 已把 `resolveExtra()`（函数每次请求求值）合并到请求参数；因此上下文变化后无需重建 fetcher，只需触发列表刷新（MOMP dirty 机制）。
+- `as_of`/`include_history` 不进入 `combinedFilters`，避免污染通用 BO 查询与导出。
+
+**13.4.4 详情远程只读表格分区（新增通用 section type）**
+
+```yaml
+detail:
+  section_tabs:
+    - id: roles
+      label: 负责人与角色
+      type: remote_table
+      endpoint: /api/v1/org-structure/roles
+      query: { org_entity: org, org_id: "{id}" }
+      params_from_context: { as_of: as_of }
+      row_key: id
+      columns:
+        - { field: role_code, label: 角色 }
+        - { field: assignee_name, label: 承担者 }
+        - { field: is_primary, label: 主负责人 }
+        - { field: effective_from, label: 生效起 }
+        - { field: effective_to, label: 生效止 }
+      empty_text: 暂无角色分派
+```
+
+- `detailSections.js` 新增 `remote_table` → `RemoteTableSection.vue`（通用请求、加载/错误/空态、分页可选）；支持 `query` 模板 `{id}` 与 `params_from_context`；不写领域分支。
+- `ReadonlyAggregateSection` 同样支持 `params_from_context`（未声明时请求不变）；保留原有 `/orgs/` 特判，改动需锁旧请求契约测试。
+
+**13.4.5 动作入参（复用 `input_fields`，非新增 DSL）**
+
+- `ui_actions` 条目支持字段：`label/icon/type/permission/action/visible_when/confirm_message/input_fields`（字段形状与 `DetailPage.vue` 现有弹窗一致：`field/label/type/required/options/default/placeholder`）。
+- `_action_item` 透传字段；`ensure_detail` 显式 detail 增量合并；详情动作仍由 `DetailPage` 现有 `useBoAction.call` 执行 `POST /api/v2/action/{actionId}`；`action_runtime.arg_map` 通过 `{params.<field>}` 读取，无需更改。
+- 列表侧如需入参，复用 `actions[*].input_fields`（通用弹窗与详情同 schema）；不解析 `params`。
+
+### 13.5 实施与验证顺序（最小回归路径）
+
+1. **基线（不改代码）**
+   - 安装/确认前端依赖后跑：`npx vitest run src/components/business/MultiObjectHubPage/__tests__/hubOptions.spec.js src/components/business/MultiObjectManagementPage/__tests__/MultiObjectManagementPage.spec.js src/composables/__tests__/useMultiObjectPage.spec.js`；记录当前通过数（本轮 worktree 缺 `node_modules`，未能在当前环境执行）。
+   - 后端元数据/detail 基线：`python D:/filework/test.py --root D:/filework/after-sales-worktree --file meta/tests/service/ui/test_ui_detail_derivation.py,meta/tests/service/detail/test_detail_derivation_samples.py,meta/tests/test_org_domain_hierarchy_metadata.py,meta/tests/test_org_domain_role_position_metadata.py`（确认基线全绿）。
+2. **通用纯函数与契约（先提交，不改行为）**
+   - `hubOptions.js` 新解析与新过滤策略 + golden fixture（加载全部现有 hub YAML）；
+   - `useHubViewContext.js`（纯状态/序列化/校验单测）；
+   - `ui_view_config.schema.json`/`validate_ui_view_config` 可选键校验 + fixture；
+   - `ui_view_derivation` 透传/合并 + `test_ui_detail_derivation`/`test_detail_derivation_samples` 回归 + 新用例；锁 v1/v2 元数据输出。
+3. **通用组件（opt-in，默认关）**
+   - `RemoteHierarchyTree` 单测；
+   - MOMP 上下文栏 + 树切换 + scope-resolve runner + dirty 刷新 + context provide + clearScope；`hubOptions/MOMP/useMultiObjectPage` 旧测试全绿；补 ArchData 回归测试；
+   - `useListQuery`/`MetaListPage` 上下文参数注入与只读 gating 单测（旧 fetcher 路径断言不变）；
+   - `DetailPage`/`ReadonlyAggregate`/`RemoteTableSection` 上下文与只读单测（旧对象路径断言不变）。
+4. **领域层**
+   - `org_structure_api` + 权限/租户/legacy-new/as_of 单测；
+   - `org.yaml` 与各对象 `data_source`/`ui_actions.input_fields`/detail 分区声明；元数据测试/门禁；
+   - org-management E2E（§11.3）+ 旧 6 hub 页面回归 + ArchData 冒烟。
+5. **收尾**
+   - 前端 `npm run test:run`（相关子集 + 全量如可行）、`npm run build`、`npm run lint`；后端测试与门禁：`validate_ui_view_config`、`declaration_gate`、`org_domain --check`、`masterdata_registry --check`、`gen_capability_matrix --check`、`sync_schema --check --against snapshot`（仅确认无新增漂移）。
+
+---
+
+## 14. 风险与开放问题
 
 | # | 风险/问题 | 影响 | 建议/待拍板 |
 |---|---|---|---|
@@ -813,7 +1104,7 @@ ui_actions:
 | 3 | 权限预览扩展不能改变既有权限结果 | 回归风险 | 新增字段增量、不改计算；权限快照 0 差异作为验收硬门槛 |
 | 4 | `org_role_assignment`/`position_hierarchy_edge` 回填数据完整度（manager/投影 parity） | 页面显示的负责人/岗位树可能与旧投影不一致 | 展示 `source_mode`/parity 提示；以角色分派真源展示；OD-P4 parity 报告作为前置 |
 | 5 | 服务端树/scope-resolve 性能（大组织、多 tab、多视图） | 首屏慢 | 闭包表 + 字段裁剪 + 缓存 + 懒加载；P4 压测基线 |
-| 6 | `ui_actions.params` 为平台新能力，影响通用动作执行链 | 兼容风险 | 无 `params` 时保持原逻辑；只扩展 payload 收集；validate schema 先行 |
+| 6 | `ui_actions` 入参复用 `input_fields` 依赖 `ui_view_derivation` 修正（透传 + 显式 detail 增量合并），触及通用元数据输出 | 兼容风险 | 无 `ui_actions`/无 `input_fields` 的对象输出不变（快照/结构断言）；只追加不覆盖；`params` 仅作兼容别名；validate schema 先行 |
 | 7 | 混合“拖拽调整”需求（国内竞品预期） | 用户预期差 | 本期不做拖拽直写；用调整单向导承接；后续可基于 `org_adjustment` 做只读模拟/拖拽草稿（另立 spec） |
 | 8 | 大组织中的 `org_unit`/`employee` 权限码命名需与既有 HCM 权限对齐 | 403/可见性不一致 | 实现前 grep 既有权限码/测试确认；facade 复用既有读权限码，不新增同义权限 |
 | 9 | `org_type` 兼容列/历史链接/用户习惯 | 升级后误读 | 列表默认隐藏或标注兼容；筛选/表单只使用 `org_kind/org_subtype` |

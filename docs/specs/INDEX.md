@@ -6,7 +6,7 @@
 
 ## （根目录） (473)
 
-- [组织管理页多类型 / 多架构 / 多视角升级实施规格（OM-UI-P0 ~ OM-UI-P4）](spec-org-management-multiview-2026-12-19.md) · 826 行 · 2026-12-19
+- [组织管理页多类型 / 多架构 / 多视角升级实施规格（OM-UI-P0 ~ OM-UI-P4）](spec-org-management-multiview-2026-12-19.md) · 1117 行 · 2026-12-19
 - [组织域统一模型实施规格（OD-P0 ~ OD-P4）](spec-org-domain-unification-2026-12-18.md) · 640 行 · 2026-12-19
 - [OD-P4-5 评估报告：`org` / `org_unit` 是否物理收敛](research-org-unit-consolidation-assessment-2026-12-19.md) · 65 行 · 2026-12-19
 - [组织管理页多类型/多架构/多视角：头部产品研究（2026-12-19）](research-hcm-org-management-ui-benchmark-2026-12-19.md) · 170 行 · 2026-12-19
