@@ -1656,4 +1656,56 @@ describe('useMultiObjectPage', () => {
       expect(page.versionContext.selectedVersionId.value).toBe(7)
     })
   })
+
+  // [OM-UI-P0 2026-12-19] 新视图模式 scope 桶与 clearScope 泛化
+  describe('scopeKeys / clearScope 泛化（OM-UI-P0）', () => {
+    it('未传 scopeKeys 时 scopeIds 键与旧 objectTypes 完全一致', () => {
+      const page = createComposable()
+      expect(Object.keys(page.scopeIds).sort()).toEqual(
+        [...DEFAULT_OBJECT_TYPES, 'globalFilters', 'relationExtra'].sort()
+      )
+    })
+
+    it('scopeKeys 额外树视图键动态并入 scopeIds 桶，clearScope 清空全部普通桶', () => {
+      const page = createComposable(DEFAULT_OBJECT_TYPES, {
+        scopeKeys: [...DEFAULT_OBJECT_TYPES, 'security', 'position_reports_to']
+      })
+      expect(page.scopeIds.security).toEqual({ selected: [], effective: [] })
+      expect(page.scopeIds.position_reports_to).toEqual({ selected: [], effective: [] })
+
+      page.scopeIds.security.selected = [1]
+      page.scopeIds.security.effective = [1, 2]
+      page.scopeIds.domain.selected = [9]
+      page.scopeIds.relationExtra.relationCodes = ['A']
+      expect(page.hasScopeSelection.value).toBe(true)
+
+      page.clearScope()
+      expect(page.scopeIds.security).toEqual({ selected: [], effective: [] })
+      expect(page.scopeIds.position_reports_to).toEqual({ selected: [], effective: [] })
+      expect(page.scopeIds.domain).toEqual({ selected: [], effective: [] })
+      expect(page.scopeIds.relationExtra.relationCodes).toEqual([])
+    })
+
+    it('handleScopeChange 第二参把 activeScopeKey 透传给 scopeAdapter', () => {
+      const adapter = vi.fn((scope, ctx) => {
+        const target = ctx.scopeIds?.[ctx.activeScopeKey]
+        if (target) {
+          target.selected = scope.securityIds || []
+          target.effective = scope.effectiveSecurityIds || []
+        }
+        return ctx.activeScopeKey
+      })
+      const page = createComposable(DEFAULT_OBJECT_TYPES, {
+        scopeKeys: [...DEFAULT_OBJECT_TYPES, 'security'],
+        scopeAdapter: { handleScopeChange: adapter }
+      })
+      const result = page.handleScopeChange(
+        { securityIds: [5], effectiveSecurityIds: [5, 6] },
+        { activeScopeKey: 'security' }
+      )
+      expect(result).toBe('security')
+      expect(adapter).toHaveBeenCalled()
+      expect(page.scopeIds.security).toEqual({ selected: [5], effective: [5, 6] })
+    })
+  })
 })

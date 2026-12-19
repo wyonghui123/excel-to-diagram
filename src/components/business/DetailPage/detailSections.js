@@ -271,15 +271,42 @@ export function buildDetailSections({ entityMeta, effectiveMode, id, internalEdi
           }]
         })
       } else if (tab.type === 'readonly_aggregate') {
+        const rawProps = tab.props || {}
+        const paramsFromContext = tab.params_from_context || rawProps.params_from_context || null
         sections.push({
           key: tab.id || 'permission_preview',
           label: tab.label || '权限预览',
           icon: tab.icon || 'lock',
           type: 'readonly_aggregate',
           props: {
-            endpoint: (tab.endpoint || tab.props?.endpoint || '').replace('{id}', String(id)),
-            ...(tab.props || {})
+            ...rawProps,
+            endpoint: (tab.endpoint || rawProps.endpoint || '').replace('{id}', String(id)),
+            ...(paramsFromContext ? { paramsFromContext } : {})
           }
+        })
+      } else if (tab.type === 'remote_table') {
+        // [OM-UI-P0 2026-12-19] 通用远程只读表格分区：接口/参数/列全部声明在 YAML，
+        //   loader 把 query/params_from_context/row_key/columns/empty_text 收入 props（旧对象零新增 key）。
+        const rawProps = tab.props || {}
+        const pick = (directKey, propKey) => (
+          tab[directKey] !== undefined ? tab[directKey] : rawProps[propKey]
+        )
+        const remoteProps = {
+          ...rawProps,
+          endpoint: tab.endpoint || rawProps.endpoint || '',
+          query: pick('query', 'query') || {},
+          paramsFromContext: tab.params_from_context || rawProps.params_from_context || null,
+          rowKey: pick('row_key', 'row_key') || 'id',
+          columns: pick('columns', 'columns') || [],
+          emptyText: pick('empty_text', 'empty_text') || '暂无数据'
+        }
+        sections.push({
+          key: tab.id || 'remote_table',
+          label: tab.label || tab.id || '列表',
+          icon: tab.icon || 'list',
+          type: 'remote_table',
+          display: tab.display || 'always',
+          props: remoteProps
         })
       } else if (tab.type === 'custom') {
         sections.push({

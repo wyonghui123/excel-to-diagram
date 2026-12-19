@@ -31,6 +31,7 @@
       :object-id="id"
       :rule-trace-config="ruleTraceConfig"
       :doc-flow-matched="docFlowMatched"
+      :view-readonly="isViewReadonly"
       @refresh="handleRefresh"
       @update:editing="internalEditing = $event"
       @tab-change="handleTabChange"
@@ -247,6 +248,7 @@ const {
   computedFieldDefs,
   detailDescription,
   canEditRecord,
+  isViewReadonly,
   computedSections,
   handleFieldUpdate,
   handleOutMapping,
@@ -276,7 +278,8 @@ provide('fieldErrors', fieldErrors)
 // [K10a 2026-11-20] 动作列装配：YAML 声明式动作 + 后端 available_actions 可用性过滤。
 //   保留在父组件作为详情页对外契约的一部分（k10_platform_ui 静态契约依赖源文件）。
 const computedActions = computed(() => {
-  if (props.readonly) return []
+  // [OM-UI-P0 2026-12-19] 历史时点只读态：隐藏全部写动作（详情头仅有编辑/保存/删除/业务动作）
+  if (props.readonly || isViewReadonly.value) return []
 
   const isAddMode = effectiveMode.value === 'add' || props.id === 'new'
 
@@ -392,6 +395,10 @@ function buildAction(key) {
 // [spec §13] 业务 Action 派发：YAML detail.actions 中声明 action 的按钮
 //   → POST /api/v2/action/{actionId}，参数默认带 source_doc_id=当前对象 id。
 async function runBusinessAction(action) {
+  if (isViewReadonly.value) {
+    message.warning('当前为历史时点只读视图，不可执行写操作')
+    return
+  }
   // 多行交互动作（如退货选行）由专用弹窗承接，不走标量入参弹窗
   if (action.dialog === 'sales_return_order') {
     returnDialogVisible.value = true

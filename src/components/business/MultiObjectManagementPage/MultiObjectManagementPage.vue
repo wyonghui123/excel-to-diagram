@@ -67,6 +67,56 @@
           <template v-if="showVersionScopedContent">
             <!-- FIX 2026-07-30: hide tabs and list in chart view, show detailContent slot only -->
             <template v-if="viewMode === 'list'">
+              <!-- [OM-UI-P0 2026-12-19] 视图上下文栏：仅声明 hub.view_context 且灰度开启的页面渲染 -->
+              <div v-if="isViewContextMode" class="momp-view-context" data-testid="momp-view-context">
+                <div class="momp-vc-perspectives" role="tablist">
+                  <button
+                    v-for="item in viewContext.availablePerspectives"
+                    :key="item.key"
+                    type="button"
+                    class="momp-vc-perspective-btn"
+                    :class="{ 'is-active': viewContext.perspective === item.key }"
+                    @click="handlePerspectiveChange(item.key)"
+                  >{{ item.label }}</button>
+                </div>
+                <el-select
+                  :model-value="viewContext.architecture"
+                  size="small"
+                  class="momp-vc-select"
+                  @update:model-value="handleArchitectureChange"
+                >
+                  <el-option
+                    v-for="view in viewContext.availableViews"
+                    :key="view.key"
+                    :label="view.label"
+                    :value="view.key"
+                  />
+                </el-select>
+                <el-date-picker
+                  :model-value="viewContext.asOf"
+                  type="date"
+                  size="small"
+                  value-format="YYYY-MM-DD"
+                  class="momp-vc-date"
+                  @update:model-value="handleAsOfChange"
+                />
+                <el-checkbox
+                  v-if="viewContextConfig.allowHistory !== false"
+                  :model-value="viewContext.includeHistory"
+                  size="small"
+                  @update:model-value="handleIncludeHistoryChange"
+                >包含历史</el-checkbox>
+                <el-tag
+                  v-if="treeMeta.sourceMode"
+                  size="small"
+                  :type="treeMeta.sourceMode === 'legacy' ? 'warning' : 'success'"
+                >{{ treeMeta.sourceModeLabel || treeMeta.sourceMode }}</el-tag>
+                <el-tag v-if="viewContext.readonly" size="small" type="warning">历史只读</el-tag>
+                <span
+                  v-if="resolveNotice || (scopeResolveState.status === 'error' && scopeResolveState.error)"
+                  class="momp-vc-notice"
+                >{{ resolveNotice || scopeResolveState.error }}</span>
+              </div>
               <div class="momp-tabs-row">
                 <!-- [FIX 2026-08-21] 弃用 <el-tabs>: Element Plus 2.14 在 el-tab-pane v-for 随
                      objectTypes 动态重建 / 父级 v-if 整块移除时, pane beforeUnmount 的
@@ -250,7 +300,7 @@
  * [OK] 使用 isHierarchyType(hierarchyTypes, type) 判断层级对象
  */
 
-import { ref, watch, computed, reactive, onMounted, onActivated, onBeforeUnmount, provide } from 'vue'
+import { ref, watch, computed, reactive, onMounted, onActivated, onBeforeUnmount, provide, nextTick } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { useTabStore } from '@/stores/tabStore'
 import { FolderOpened, Connection, TrendCharts } from '@element-plus/icons-vue'
@@ -263,6 +313,12 @@ import ExportDialog from '@/components/business/ExportDialog/ExportDialog.vue'
 import { useMultiObjectPage } from '@/composables/useMultiObjectPage'
 import { useRefreshCoordinator } from '@/composables/useRefreshCoordinator'
 import { setRefreshCoordinator } from '@/services/meta/boService'
+import { RemoteHierarchyTree } from '@/components/business/RemoteHierarchyTree'
+import { createHubViewContext } from '@/composables/useHubViewContext'
+import { resolveTreeSource, normalizeResolveTargets } from '@/components/business/MultiObjectHubPage/hubOptions'
+import { splitEndpoint } from '@/components/business/RemoteHierarchyTree/treeUtils'
+import { buildParamsFromContext } from '@/utils/viewContextParams'
+import { apiV1, apiV2, apiRoot } from '@/utils/httpClient'
 
 const props = defineProps({
   objectTypes: { type: Array, required: true },
@@ -291,8 +347,21 @@ const menuCode = computed(() => {
 
 // [MOMP 通用化 2026-08-30] scopeTree 注入：默认 RelationScopeTree（archdata 零回归），
 //   主数据页注入 HierarchyScopeTree。页面语义只经由 options.scopeTree 传入，组件本体零硬编码。
-const scopeTreeComponent = computed(() => props.options?.scopeTree?.component || RelationScopeTree)
+// [OM-UI-P0 2026-12-19] 新视图模式（options.viewContextConfig + treeViews 存在）：
+//   左树改为 RemoteHierarchyTree，按当前视角/架构视图的 tree_endpoint 取服务端树。
+const scopeTreeComponent = computed(() => {
+  if (isViewContextMode.value && activeTreeView.value) return RemoteHierarchyTree
+  return props.options?.scopeTree?.component || RelationScopeTree
+})
 const scopeTreeProps = computed(() => {
+  if (isViewContextMode.value) {
+    return {
+      source: activeTreeView.value || {},
+      params: treeSourceParams.value,
+      scopeKey: activeScopeKey.value,
+      scopeIds: page?.scopeIds || {}
+    }
+  }
   if (page.disableVersionContext) {
     return {
       ...(props.options?.scopeTree?.props || {}),
@@ -310,7 +379,9 @@ const scopeTreeProps = computed(() => {
 })
 const scopeTreeEvents = computed(() => ({
   ...(props.options?.scopeTree?.events || {}),
-  'scope-change': page.handleScopeChange
+  'scope-change': handleTreeScopeChange,
+  load: handleTreeLoad,
+  error: handleTreeError
 }))
 
 // [MOMP 通用化 2026-08-30] disableVersionContext=true 时，sidebar/detail 不依赖版本号即可渲染
@@ -438,6 +509,217 @@ provide('refreshCoordinator', coordinator)
 setRefreshCoordinator(coordinator)
 
 const page = reactive(useMultiObjectPage(props.objectTypes, props.options, coordinator))
+
+// ============================================================
+// [OM-UI-P0 2026-12-19] 通用多视图上下文 / 远程树 / 服务端 scope-resolve
+//   · 仅在 options.viewContextConfig + treeViews 存在（YAML 声明 + 灰度开启）时生效
+//   · 旧页面（未声明 hub.view_context）所有分支不执行，行为与改造前完全一致
+// ============================================================
+const viewContextConfig = computed(() => props.options?.viewContextConfig || {})
+const treeViews = computed(() => props.options?.treeViews || {})
+const isViewContextMode = computed(() => (
+  !!props.options?.viewContextConfig && Object.keys(treeViews.value).length > 0
+))
+const viewContext = reactive(createHubViewContext(props.options?.viewContextConfig || null, {
+  treeViews: props.options?.treeViews || {},
+  persistKey: props.options?.stateKey ? `${props.options.stateKey}:viewContext` : ''
+}))
+const scopeResolveState = props.options?.scopeResolveState
+  || reactive({ status: 'idle', targets: {}, error: null })
+const activeTreeView = computed(() => treeViews.value[viewContext.architecture] || null)
+const activeScopeKey = computed(() => activeTreeView.value?.scopeKey || viewContext.architecture)
+const treeSourceParams = computed(() => resolveTreeSource(activeTreeView.value, {
+  asOf: viewContext.asOf,
+  includeHistory: viewContext.includeHistory
+}))
+const treeMeta = ref({ sourceMode: '', sourceModeLabel: '', raw: null })
+const resolveNotice = ref('')
+const dirtyTabs = reactive(new Set())
+let resolveSeq = 0
+
+provide('hubViewContext', isViewContextMode.value ? viewContext : null)
+
+if (isViewContextMode.value) {
+  viewContext.load()
+  if (route?.query) viewContext.syncFromRoute(route.query)
+}
+
+function requestByEndpoint(endpoint, method, payload) {
+  const { version, path } = splitEndpoint(endpoint)
+  const namespace = version === 'v2' ? apiV2 : (version === 'root' ? apiRoot : apiV1)
+  const verb = String(method || 'get').toLowerCase()
+  if (verb === 'get') return namespace.get(path, { params: payload })
+  if (verb === 'put') return namespace.put(path, payload)
+  return namespace.post(path, payload)
+}
+
+function resetScopeResolveState() {
+  resolveSeq++
+  scopeResolveState.status = 'idle'
+  scopeResolveState.targets = {}
+  scopeResolveState.error = null
+}
+
+async function resolveScopeForSelection() {
+  if (!isViewContextMode.value) return
+  const view = activeTreeView.value
+  const resolveConfig = props.options?.scopeResolve
+  const selected = [...(page.scopeIds?.[activeScopeKey.value]?.selected || [])]
+  const seq = ++resolveSeq
+  resolveNotice.value = ''
+  if (!selected.length || !resolveConfig?.endpoint || !view) {
+    scopeResolveState.status = 'idle'
+    scopeResolveState.targets = {}
+    scopeResolveState.error = null
+    return
+  }
+  scopeResolveState.status = 'pending'
+  scopeResolveState.error = null
+  try {
+    const payload = {
+      view: view.key,
+      selected_node_ids: selected,
+      include_descendants: resolveConfig.includeDescendants !== false,
+      as_of: viewContext.asOf,
+      include_history: viewContext.includeHistory,
+      ...buildParamsFromContext(resolveConfig.paramsFromContext, viewContext)
+    }
+    const result = await requestByEndpoint(resolveConfig.endpoint, resolveConfig.method, payload)
+    if (seq !== resolveSeq) return
+    if (!result || result.success === false) {
+      const code = String(result?.code || result?.businessCode || '').toLowerCase()
+      if (code === 'as_of_not_supported' || result?.httpStatus === 409) {
+        resolveNotice.value = result?.message || '当前层级来源不支持历史时点查看'
+      }
+      scopeResolveState.status = 'error'
+      scopeResolveState.error = result?.message || '范围解析失败'
+      return
+    }
+    const data = result.data || {}
+    scopeResolveState.targets = normalizeResolveTargets(data.targets || {})
+    scopeResolveState.status = 'ready'
+  } catch (e) {
+    if (seq !== resolveSeq) return
+    scopeResolveState.status = 'error'
+    scopeResolveState.error = String(e?.message || e)
+  }
+}
+
+function handleTreeScopeChange(scope) {
+  if (!isViewContextMode.value) {
+    return page.handleScopeChange(scope)
+  }
+  page.handleScopeChange(scope, { activeScopeKey: activeScopeKey.value })
+  resolveScopeForSelection()
+}
+
+function handleTreeLoad(payload) {
+  if (!isViewContextMode.value) return
+  treeMeta.value = {
+    sourceMode: payload?.sourceMode || '',
+    sourceModeLabel: payload?.sourceModeLabel || '',
+    raw: payload?.meta || null
+  }
+}
+
+function handleTreeError(payload) {
+  if (!isViewContextMode.value) return
+  const code = String(payload?.code || '').toLowerCase()
+  if (code === 'as_of_not_supported') {
+    resolveNotice.value = payload?.message || '当前层级来源不支持历史时点查看'
+  }
+}
+
+function refreshTabByName(tabName) {
+  const instance = metaListPageRefs[tabName]
+  if (instance?.refresh) instance.refresh()
+  else if (instance?.loadList) instance.loadList()
+}
+
+function refreshOnContextChanged() {
+  const active = page.activeTab
+  visitedTabs.forEach((tab) => {
+    if (tab !== active) dirtyTabs.add(tab)
+  })
+  nextTick(() => refreshTabByName(active))
+}
+
+function ensureActiveTabForPerspective() {
+  const allowed = viewContext.activePerspective?.tabs || []
+  if (!allowed.length || allowed.includes(page.activeTab)) return
+  const first = allowed[0]
+  if (first) {
+    page.activeTab = first
+    emit('tabChange', first)
+  }
+}
+
+function onViewSwitch() {
+  page.clearScope()
+  resetScopeResolveState()
+  treeMeta.value = { sourceMode: '', sourceModeLabel: '', raw: null }
+  resolveNotice.value = ''
+  scopeTreeKey.value++
+  ensureActiveTabForPerspective()
+  const active = page.activeTab
+  visitedTabs.forEach((tab) => dirtyTabs.add(tab))
+  nextTick(() => {
+    dirtyTabs.delete(active)
+    refreshTabByName(active)
+  })
+}
+
+function handlePerspectiveChange(key) {
+  viewContext.setPerspective(key)
+}
+
+function handleArchitectureChange(key) {
+  viewContext.setArchitecture(key)
+}
+
+function handleAsOfChange(value) {
+  if (!value) return
+  if (!viewContext.setAsOf(String(value))) {
+    resolveNotice.value = '日期不合法或当前页面不允许切换到历史时点'
+  }
+}
+
+function handleIncludeHistoryChange(value) {
+  viewContext.setIncludeHistory(value === true)
+}
+
+function syncViewContextToRoute() {
+  if (!router || !route || viewContextConfig.value.urlSync === false) return
+  const next = viewContext.toRouteQuery()
+  const same = Object.keys(next).every((key) => String(route.query?.[key] ?? '') === String(next[key] ?? ''))
+  if (!same) {
+    router.replace({ query: { ...route.query, ...next } }).catch(() => {})
+  }
+}
+
+if (isViewContextMode.value) {
+  watch(() => viewContext.perspective, (next, prev) => {
+    if (next === prev) return
+    ensureActiveTabForPerspective()
+    onViewSwitch()
+  })
+  watch(() => viewContext.architecture, (next, prev) => {
+    if (next === prev) return
+    onViewSwitch()
+  })
+  watch(() => [viewContext.asOf, viewContext.includeHistory], (next, prev) => {
+    if (!prev || (next[0] === prev[0] && next[1] === prev[1])) return
+    resolveNotice.value = ''
+    refreshOnContextChanged()
+    if (page.hasScopeSelection) resolveScopeForSelection()
+    else resetScopeResolveState()
+  })
+  watch(() => viewContext.contextKey, () => {
+    viewContext.persist()
+    syncViewContextToRoute()
+  })
+  onMounted(() => { syncViewContextToRoute() })
+}
 
 function handleSidebarCollapse(collapsed) {
   sidebarCollapsed.value = collapsed
@@ -899,7 +1181,13 @@ function onGlobalAction(action) {
 }
 
 // [FIX 2026-08-21] 按钮式 nav 的 tab 列表: 与 page.tabs 同源（name/label），避免依赖 el-tabs/pane 注入
-const tabsForNav = computed(() => (page.tabs || []).map(tab => ({ name: tab?.name, label: tab?.label })))
+// [OM-UI-P0 2026-12-19] 新视图模式按当前视角的 tabs 白名单过滤（未声明白名单则展示全部）
+const tabsForNav = computed(() => {
+  const allowed = isViewContextMode.value ? (viewContext.activePerspective?.tabs || []) : []
+  return (page.tabs || [])
+    .filter(tab => !allowed.length || allowed.includes(tab?.name))
+    .map(tab => ({ name: tab?.name, label: tab?.label }))
+})
 
 // [FIX 2026-08-21] 弃用 el-tabs 后改为手动切换 activeTab + 保持原 tab-change 语义
 function onNavTabChange(name) {
@@ -975,8 +1263,14 @@ const metaListPageRefs = reactive({})
 const visitedTabs = reactive(new Set([page.activeTab || page.tabs[0]?.name].filter(Boolean)))
 
 // 懒加载：首次访问 tab 时才渲染 MetaListPage
+// [OM-UI-P0 2026-12-19] 上下文变化后标记为 dirty 的 tab 在切回时刷新
 watch(() => page.activeTab, (newTab) => {
-  if (newTab) visitedTabs.add(newTab)
+  if (!newTab) return
+  visitedTabs.add(newTab)
+  if (dirtyTabs.has(newTab)) {
+    dirtyTabs.delete(newTab)
+    nextTick(() => refreshTabByName(newTab))
+  }
 })
 
 // 当前激活 tab 的 MetaListPage 引用

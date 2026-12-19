@@ -489,6 +489,7 @@ export function resolveHubOptions(hub, ctx = {}) {
     options.treeViews = treeViews
     options.scopeKeys = scopeKeys
     options.scopeResolve = scopeResolve
+    if (scopeResolveState) options.scopeResolveState = scopeResolveState
     if (ctx.viewContextState) options.viewContextState = ctx.viewContextState
   }
 

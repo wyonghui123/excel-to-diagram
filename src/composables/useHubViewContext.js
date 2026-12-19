@@ -4,6 +4,9 @@
  * 调用方用 reactive() 包裹本函数返回的普通对象：
  *   const state = reactive(createHubViewContext(config, { treeViews, today, persistKey }))
  *
+ * 注意：所有 getter / 方法均通过 `this` 读写，确保经 reactive 代理访问时依赖追踪与
+ * 写通知正常工作（不直接闭包引用原始 state 对象）。
+ *
  * 状态：perspective / architecture / asOf / includeHistory；
  * 派生：readonly（asOf !== 注入的 today）、contextKey、contextParams；
  * 持久化：URL query（syncFromRoute/toRouteQuery）与 stateKey + ':viewContext'（serialize/restore/persist/load）。
@@ -53,7 +56,47 @@ function resolveDefaultAsOf(cfg, today) {
 }
 
 function findPerspective(cfg, key) {
-  return cfg.perspectives.find((p) => p.key === key) || null
+  return cfg ? (cfg.perspectives.find((p) => p.key === key) || null) : null
+}
+
+function applySnapshotTo(target, cfg, snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return false
+  let changed = false
+  if (snapshot.perspective && (!cfg || findPerspective(cfg, snapshot.perspective))) {
+    if (target.perspective !== snapshot.perspective) {
+      target.perspective = snapshot.perspective
+      changed = true
+    }
+    const p = findPerspective(cfg, snapshot.perspective)
+    if (p && !p.treeViews.includes(target.architecture)) {
+      target.architecture = p.defaultTreeView
+    }
+  }
+  if (snapshot.architecture) {
+    const p = findPerspective(cfg, target.perspective)
+    if (!p || p.treeViews.includes(snapshot.architecture)) {
+      if (target.architecture !== snapshot.architecture) {
+        target.architecture = snapshot.architecture
+        changed = true
+      }
+    }
+  }
+  const asOfRaw = snapshot.asOf !== undefined ? snapshot.asOf : snapshot.as_of
+  if (isValidDateString(asOfRaw)) {
+    if (target.asOf !== asOfRaw) {
+      target.asOf = asOfRaw
+      changed = true
+    }
+  }
+  if (snapshot.includeHistory !== undefined || snapshot.include_history !== undefined) {
+    const raw = snapshot.includeHistory !== undefined ? snapshot.includeHistory : snapshot.include_history
+    const next = raw === true || raw === 1 || raw === '1' || raw === 'true'
+    if (target.includeHistory !== next) {
+      target.includeHistory = next
+      changed = true
+    }
+  }
+  return changed
 }
 
 /**
@@ -70,6 +113,10 @@ export function createHubViewContext(config, options = {}) {
     ? options.today
     : (typeof options.today === 'string' ? () => options.today : getBusinessToday)
 
+  function today() {
+    return todayProvider()
+  }
+
   const state = {
     enabled: !!cfg,
     perspective: '',
@@ -78,106 +125,43 @@ export function createHubViewContext(config, options = {}) {
     includeHistory: false
   }
 
-  function today() {
-    return todayProvider()
-  }
-
-  function defaultArchitecture(perspectiveKey) {
-    const p = cfg ? findPerspective(cfg, perspectiveKey) : null
-    return p ? p.defaultTreeView : ''
-  }
-
-  function applyPerspective(key) {
-    const p = cfg ? findPerspective(cfg, key) : null
-    if (!p) return false
-    state.perspective = p.key
-    if (!p.treeViews.includes(state.architecture)) {
-      state.architecture = p.defaultTreeView
-    }
-    return true
-  }
-
-  function reset() {
+  function initState(target) {
     if (!cfg) {
-      state.perspective = ''
-      state.architecture = ''
-      state.asOf = ''
-      state.includeHistory = false
+      target.perspective = ''
+      target.architecture = ''
+      target.asOf = ''
+      target.includeHistory = false
       return
     }
-    state.perspective = cfg.defaultPerspective
-    state.architecture = defaultArchitecture(cfg.defaultPerspective)
-    state.asOf = resolveDefaultAsOf(cfg, today())
-    state.includeHistory = false
+    target.perspective = cfg.defaultPerspective
+    const p = findPerspective(cfg, cfg.defaultPerspective)
+    target.architecture = p ? p.defaultTreeView : ''
+    target.asOf = resolveDefaultAsOf(cfg, today())
+    target.includeHistory = false
   }
-
-  function applySnapshot(snapshot) {
-    if (!snapshot || typeof snapshot !== 'object') return false
-    let changed = false
-    if (snapshot.perspective && (!cfg || findPerspective(cfg, snapshot.perspective))) {
-      if (state.perspective !== snapshot.perspective) {
-        state.perspective = snapshot.perspective
-        changed = true
-      }
-      const p = cfg ? findPerspective(cfg, snapshot.perspective) : null
-      if (p && !p.treeViews.includes(state.architecture)) {
-        state.architecture = p.defaultTreeView
-      }
-    }
-    if (snapshot.architecture) {
-      const p = cfg ? findPerspective(cfg, state.perspective) : null
-      if (!p || p.treeViews.includes(snapshot.architecture)) {
-        if (state.architecture !== snapshot.architecture) {
-          state.architecture = snapshot.architecture
-          changed = true
-        }
-      }
-    }
-    if (isValidDateString(snapshot.asOf)) {
-      if (state.asOf !== snapshot.asOf) {
-        state.asOf = snapshot.asOf
-        changed = true
-      }
-    } else if (isValidDateString(snapshot.as_of)) {
-      if (state.asOf !== snapshot.as_of) {
-        state.asOf = snapshot.as_of
-        changed = true
-      }
-    }
-    if (snapshot.includeHistory !== undefined || snapshot.include_history !== undefined) {
-      const raw = snapshot.includeHistory !== undefined ? snapshot.includeHistory : snapshot.include_history
-      const next = raw === true || raw === 1 || raw === '1' || raw === 'true'
-      if (state.includeHistory !== next) {
-        state.includeHistory = next
-        changed = true
-      }
-    }
-    return changed
-  }
-
-  reset()
-  if (options.initialState) applySnapshot(options.initialState)
+  initState(state)
+  if (options.initialState) applySnapshotTo(state, cfg, options.initialState)
 
   Object.defineProperties(state, {
     readonly: {
       enumerable: true,
       get() {
-        if (!cfg || !state.asOf) return false
-        return state.asOf !== today()
+        if (!cfg || !this.asOf) return false
+        return this.asOf !== today()
       }
     },
     contextKey: {
       enumerable: true,
       get() {
-        return `${state.perspective}|${state.architecture}|${state.asOf}|${state.includeHistory ? 1 : 0}`
+        return `${this.perspective}|${this.architecture}|${this.asOf}|${this.includeHistory ? 1 : 0}`
       }
     },
     contextParams: {
       enumerable: true,
       get() {
         return {
-          as_of: state.asOf,
-          include_history: state.includeHistory ? '1' : '0'
+          as_of: this.asOf,
+          include_history: this.includeHistory ? '1' : '0'
         }
       }
     },
@@ -191,7 +175,7 @@ export function createHubViewContext(config, options = {}) {
       enumerable: true,
       get() {
         if (!cfg) return []
-        const p = findPerspective(cfg, state.perspective)
+        const p = findPerspective(cfg, this.perspective)
         if (!p) return []
         return p.treeViews.map((key) => ({
           key,
@@ -202,49 +186,59 @@ export function createHubViewContext(config, options = {}) {
     activePerspective: {
       enumerable: true,
       get() {
-        return cfg ? findPerspective(cfg, state.perspective) : null
+        return findPerspective(cfg, this.perspective)
       }
     }
   })
 
-  state.setPerspective = (key) => {
+  state.setPerspective = function setPerspective(key) {
     if (!cfg) return false
-    const prev = state.perspective
-    const ok = applyPerspective(key)
-    return ok && (prev !== state.perspective || true)
-  }
-  state.setArchitecture = (key) => {
-    if (!cfg) return false
-    const p = findPerspective(cfg, state.perspective)
-    if (!p || !p.treeViews.includes(key)) return false
-    state.architecture = key
+    const p = findPerspective(cfg, key)
+    if (!p) return false
+    this.perspective = p.key
+    if (!p.treeViews.includes(this.architecture)) {
+      this.architecture = p.defaultTreeView
+    }
     return true
   }
-  state.setAsOf = (dateStr) => {
+  state.setArchitecture = function setArchitecture(key) {
+    if (!cfg) return false
+    const p = findPerspective(cfg, this.perspective)
+    if (!p || !p.treeViews.includes(key)) return false
+    this.architecture = key
+    return true
+  }
+  state.setAsOf = function setAsOf(dateStr) {
     if (!cfg) return false
     if (!isValidDateString(dateStr)) return false
     if (!cfg.allowHistory && dateStr !== today()) return false
-    state.asOf = dateStr
+    this.asOf = dateStr
     return true
   }
-  state.setIncludeHistory = (value) => {
+  state.setIncludeHistory = function setIncludeHistory(value) {
     if (!cfg) return false
-    state.includeHistory = value === true
+    this.includeHistory = value === true
     return true
   }
-  state.reset = reset
-  state.toContextParams = () => ({
-    as_of: state.asOf,
-    include_history: state.includeHistory ? '1' : '0'
-  })
-  state.serialize = () => ({
-    v: 1,
-    perspective: state.perspective,
-    architecture: state.architecture,
-    asOf: state.asOf,
-    includeHistory: state.includeHistory
-  })
-  state.restore = (snapshot) => {
+  state.reset = function reset() {
+    initState(this)
+  }
+  state.toContextParams = function toContextParams() {
+    return {
+      as_of: this.asOf,
+      include_history: this.includeHistory ? '1' : '0'
+    }
+  }
+  state.serialize = function serialize() {
+    return {
+      v: 1,
+      perspective: this.perspective,
+      architecture: this.architecture,
+      asOf: this.asOf,
+      includeHistory: this.includeHistory
+    }
+  }
+  state.restore = function restore(snapshot) {
     if (!cfg || !snapshot) return false
     let data = snapshot
     if (typeof snapshot === 'string') {
@@ -256,13 +250,13 @@ export function createHubViewContext(config, options = {}) {
     }
     if (!data || typeof data !== 'object') return false
     if (data.v !== undefined && data.v !== 1) return false
-    return applySnapshot(data)
+    return applySnapshotTo(this, cfg, data)
   }
-  state.persist = () => {
+  state.persist = function persist() {
     if (!persistKey || !cfg) return false
     try {
       if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(persistKey, JSON.stringify(state.serialize()))
+        localStorage.setItem(persistKey, JSON.stringify(this.serialize()))
         return true
       }
     } catch (e) {
@@ -270,18 +264,18 @@ export function createHubViewContext(config, options = {}) {
     }
     return false
   }
-  state.load = () => {
+  state.load = function load() {
     if (!persistKey || !cfg) return false
     try {
       if (typeof localStorage === 'undefined') return false
       const raw = localStorage.getItem(persistKey)
       if (!raw) return false
-      return state.restore(raw)
+      return this.restore(raw)
     } catch (e) {
       return false
     }
   }
-  state.syncFromRoute = (query) => {
+  state.syncFromRoute = function syncFromRoute(query) {
     if (!cfg || !query || typeof query !== 'object') return false
     const pick = (value) => (Array.isArray(value) ? value[0] : value)
     const snapshot = {}
@@ -295,15 +289,15 @@ export function createHubViewContext(config, options = {}) {
     if (includeHistory !== undefined && includeHistory !== null && includeHistory !== '') {
       snapshot.includeHistory = includeHistory
     }
-    return applySnapshot(snapshot)
+    return applySnapshotTo(this, cfg, snapshot)
   }
-  state.toRouteQuery = () => {
+  state.toRouteQuery = function toRouteQuery() {
     if (!cfg || cfg.urlSync === false) return {}
     return {
-      perspective: state.perspective,
-      architecture: state.architecture,
-      as_of: state.asOf,
-      include_history: state.includeHistory ? '1' : '0'
+      perspective: this.perspective,
+      architecture: this.architecture,
+      as_of: this.asOf,
+      include_history: this.includeHistory ? '1' : '0'
     }
   }
   return state

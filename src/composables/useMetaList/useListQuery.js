@@ -6,6 +6,7 @@
  */
 
 import { nextTick, unref, isRef } from 'vue'
+import { buildParamsFromContext } from '@/utils/viewContextParams'
 
 export function createListQuery(ctx) {
   const {
@@ -54,6 +55,7 @@ export function createListQuery(ctx) {
     hoveredCell,
     hasUnsavedChanges,
     navigableAssociations,
+    hubViewContext,
     config,
     runtime,
     boService,
@@ -211,8 +213,13 @@ export function createListQuery(ctx) {
       const params = _buildQueryParams(extraParams)
 
       // [M1] 未显式传 fetcher 时消费 YAML 的 list.data_source（audit_log 等只读对象）
+      // [OM-UI-P0 2026-12-19] data_source.params_from_context（仅 as_of/include_history）
+      //   从注入的视图上下文取值；旧页面无注入或未声明映射时参数零变化。
       const declared = metaConfig.value?.list?.data_source
-      const fetcher = config.fetcher || (declared ? buildFetcher(declared) : null)
+      const fetcher = config.fetcher || (declared
+        ? buildFetcher(declared, () => buildParamsFromContext(
+          declared.params_from_context, hubViewContext))
+        : null)
       const result = await (fetcher
         ? fetcher({ page: pagination.current, pageSize: pagination.pageSize, ...params })
         : boService.query(objectTypeRef.value, params))

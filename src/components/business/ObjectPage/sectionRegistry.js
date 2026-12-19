@@ -18,6 +18,7 @@ import AssociationSection from './AssociationSection.vue'
 import AttachmentSection from './AttachmentSection.vue'
 import HistorySection from './HistorySection.vue'
 import ReadonlyAggregateSection from '../ReadonlyAggregateSection/ReadonlyAggregateSection.vue'
+import RemoteTableSection from '../RemoteTableSection/RemoteTableSection.vue'
 
 /** main_content 内层只可能是这几种（其余类型在本层原本不渲染）。 */
 export const MAIN_CONTENT_SECTION_TYPES = Object.freeze([
@@ -25,7 +26,8 @@ export const MAIN_CONTENT_SECTION_TYPES = Object.freeze([
   'association',
   'annotation',
   'attachment',
-  'history'
+  'history',
+  'remote_table'
 ])
 
 export const SECTION_COMPONENTS = Object.freeze({
@@ -34,7 +36,8 @@ export const SECTION_COMPONENTS = Object.freeze({
   annotation: AssociationSection,
   attachment: AttachmentSection,
   history: HistorySection,
-  readonly_aggregate: ReadonlyAggregateSection
+  readonly_aggregate: ReadonlyAggregateSection,
+  remote_table: RemoteTableSection
 })
 
 /**
@@ -122,11 +125,24 @@ export function buildSectionProps(section, ctx) {
         parentObjectType: (section && section.parentObjectType) || parentObjectType,
         parentObjectId: (section && section.parentObjectId) || objectId
       }
-    case 'readonly_aggregate':
+    case 'readonly_aggregate': {
       // 该组件不接收 section（与改造前一致，避免多余属性落到根 DOM）
-      return {
+      const props = {
         endpoint: resolveEndpoint(section),
         fetchFn: (section.props && section.props.fetchFn) || null
+      }
+      // [OM-UI-P0 2026-12-19] 仅在声明 params_from_context 时追加，旧对象 prop 集合逐字不变
+      if (section.props && section.props.paramsFromContext) {
+        props.paramsFromContext = section.props.paramsFromContext
+      }
+      return props
+    }
+    case 'remote_table':
+      return {
+        section,
+        objectType,
+        objectId,
+        parentData: formData || {}
       }
     default:
       // 顶层未知 type 走兜底 FieldGroupSection，props 与 standard 一致（对应原 v-else）

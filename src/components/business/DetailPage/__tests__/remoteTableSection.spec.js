@@ -1,0 +1,138 @@
+import { describe, it, expect } from 'vitest'
+import { buildDetailSections } from '../detailSections'
+import {
+  buildSectionProps,
+  resolveSectionComponent,
+  MAIN_CONTENT_SECTION_TYPES
+} from '@/components/business/ObjectPage/sectionRegistry'
+import RemoteTableSection from '@/components/business/RemoteTableSection/RemoteTableSection.vue'
+import ReadonlyAggregateSection from '@/components/business/ReadonlyAggregateSection/ReadonlyAggregateSection.vue'
+
+function baseCtx(overrides = {}) {
+  return {
+    entityMeta: {
+      fields: [],
+      associations: [],
+      ui_view_config: {
+        detail: {
+          attachments: { enabled: false },
+          tabs: [
+            {
+              id: 'roles',
+              label: '角色分派',
+              type: 'remote_table',
+              endpoint: '/api/v1/orgs/{id}/role-assignments',
+              query: { org_id: '{id}' },
+              params_from_context: { as_of: 'as_of' },
+              row_key: 'id',
+              columns: [{ field: 'role_code', label: '角色' }],
+              empty_text: '暂无角色分派'
+            },
+            {
+              id: 'permission_preview',
+              label: '权限预览',
+              type: 'readonly_aggregate',
+              endpoint: '/api/v1/orgs/{id}/permission-config',
+              params_from_context: { as_of: 'as_of' }
+            }
+          ]
+        }
+      }
+    },
+    effectiveMode: 'view',
+    id: 42,
+    internalEditing: false,
+    data: {},
+    hasAuditAspect: false,
+    isSystemField: () => false,
+    authStore: { hasPermission: () => true },
+    ...overrides
+  }
+}
+
+describe('detailSections remote_table（OM-UI-P0）', () => {
+  it('解析 remote_table 声明（含 direct 与 props 兜底两种来源）', () => {
+    const sections = buildDetailSections(baseCtx())
+    const roles = sections.find((s) => s.key === 'roles')
+    expect(roles).toBeTruthy()
+    expect(roles.type).toBe('remote_table')
+    expect(roles.label).toBe('角色分派')
+    expect(roles.props).toMatchObject({
+      endpoint: '/api/v1/orgs/{id}/role-assignments',
+      query: { org_id: '{id}' },
+      paramsFromContext: { as_of: 'as_of' },
+      rowKey: 'id',
+      columns: [{ field: 'role_code', label: '角色' }],
+      emptyText: '暂无角色分派'
+    })
+  })
+
+  it('loader 把 remote_table 字段收进 props 时仍正确解析', () => {
+    const ctx = baseCtx()
+    ctx.entityMeta.ui_view_config.detail.tabs = [{
+      id: 'roles',
+      label: '角色分派',
+      type: 'remote_table',
+      props: {
+        // endpoint 为既有 dataclass 字段；其余由 loader 收口到 props
+        endpoint: '/api/v1/orgs/{id}/role-assignments',
+        query: { org_id: '{id}' },
+        params_from_context: { as_of: 'as_of' },
+        row_key: 'id',
+        columns: [{ field: 'role_code', label: '角色' }],
+        empty_text: '暂无角色分派'
+      }
+    }]
+    const roles = buildDetailSections(ctx).find((s) => s.key === 'roles')
+    expect(roles.type).toBe('remote_table')
+    expect(roles.props.query).toEqual({ org_id: '{id}' })
+    expect(roles.props.paramsFromContext).toEqual({ as_of: 'as_of' })
+    expect(roles.props.emptyText).toBe('暂无角色分派')
+  })
+
+  it('readonly_aggregate 透传 params_from_context', () => {
+    const sections = buildDetailSections(baseCtx())
+    const preview = sections.find((s) => s.key === 'permission_preview')
+    expect(preview.type).toBe('readonly_aggregate')
+    expect(preview.props.endpoint).toBe('/api/v1/orgs/42/permission-config')
+    expect(preview.props.paramsFromContext).toEqual({ as_of: 'as_of' })
+  })
+})
+
+describe('sectionRegistry remote_table 注册', () => {
+  it('注册组件与 props 白名单', () => {
+    expect(MAIN_CONTENT_SECTION_TYPES).toContain('remote_table')
+    const section = { type: 'remote_table', key: 'roles', props: { endpoint: '/x' } }
+    expect(resolveSectionComponent(section)).toBe(RemoteTableSection)
+    expect(resolveSectionComponent({ type: 'readonly_aggregate' })).toBe(ReadonlyAggregateSection)
+    const props = buildSectionProps(section, {
+      objectType: 'org',
+      objectId: 42,
+      formData: { code: 'HQ' },
+      fieldDefs: {},
+      editing: false,
+      valueHelpFieldKeys: [],
+      enumFieldKeys: [],
+      cardSize: 'sm',
+      formRenderKey: 1,
+      isCascadeField: () => false,
+      getCascadeParent: () => null,
+      uiConfig: null,
+      parentObjectType: '',
+      resolveEndpoint: (s) => s.props.endpoint,
+      handlers: {}
+    })
+    expect(props.section).toBe(section)
+    expect(props.objectType).toBe('org')
+    expect(props.objectId).toBe(42)
+    expect(props.parentData).toEqual({ code: 'HQ' })
+  })
+
+  it('readonly_aggregate 未声明 paramsFromContext 时 prop 集合不变', () => {
+    const props = buildSectionProps(
+      { type: 'readonly_aggregate', props: { fetchFn: null } },
+      { resolveEndpoint: () => '/api/v2/aggregate/po', handlers: {} }
+    )
+    expect(Object.keys(props).sort()).toEqual(['endpoint', 'fetchFn'])
+  })
+})

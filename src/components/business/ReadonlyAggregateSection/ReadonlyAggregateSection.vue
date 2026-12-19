@@ -105,8 +105,9 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch, inject } from 'vue'
 import { apiV1 } from '@/utils/httpClient'
+import { buildParamsFromContext } from '@/utils/viewContextParams'
 // [UI-Downshift 批次二修复] 来源标签（auto/include/exclude）的中文文案由
 //   GET /meta/permission-matrix-schema 的 ui_labels.source 下发，且 getSourceLabel
 //   是同步读取（非响应式）。权限预览 tab 不经过 useMenuPermission.loadMenus，
@@ -132,8 +133,11 @@ import ConditionRuleDialog from '@/components/business/security/ConditionRuleDia
 const props = defineProps({
   endpoint: { type: String, default: '' },   // 由元数据 config 注入，如 /orgs/{id}/permission-config（id 已插值）
   fetchFn: { type: Function, default: null }, // 可注入的拉取函数（默认用 apiV1.get）
+  // [OM-UI-P0] 视图上下文参数映射（仅 as_of/include_history），未声明时请求逐字不变
+  paramsFromContext: { type: Object, default: null }
 })
 const emit = defineEmits(['loaded'])
+const viewContext = inject('hubViewContext', null)
 
 const data = ref(null)
 const menus = ref([])
@@ -242,9 +246,10 @@ async function load() {
   try {
     let endpoint = props.endpoint
     if (endpoint.startsWith('/api/v1')) endpoint = endpoint.replace('/api/v1', '')
+    const contextParams = buildParamsFromContext(props.paramsFromContext, viewContext)
     const resp = props.fetchFn
-      ? await props.fetchFn(props.endpoint)
-      : await apiV1.get(endpoint)
+      ? await props.fetchFn(props.endpoint, contextParams)
+      : await apiV1.get(endpoint, { params: contextParams })
     if (resp.success && resp.data) {
       data.value = resp.data
       menus.value = resp.data.menus || []
@@ -271,6 +276,11 @@ function handleOpenConditionDialog(payload) {
 }
 
 onMounted(load)
+
+watch(
+  () => [props.endpoint, viewContext?.contextKey],
+  () => { load() }
+)
 </script>
 
 <style scoped lang="scss">
