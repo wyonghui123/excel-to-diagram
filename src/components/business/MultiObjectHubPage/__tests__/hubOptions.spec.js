@@ -1,5 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
-import { resolveHubOptions } from '../hubOptions'
+import {
+  resolveHubOptions,
+  resolveTreeSource,
+  normalizeResolveTargets,
+  EMPTY_ID_SENTINEL
+} from '../hubOptions'
 
 vi.mock('@/components/business/HierarchyScopeTree', () => ({
   HierarchyScopeTree: { name: 'HierarchyScopeTree' }
@@ -277,6 +282,232 @@ describe('resolveHubOptions', () => {
       expect(bridges).toHaveLength(0)
       expect(options.filterStrategies.party_archive({})).toEqual({})
       spy.mockRestore()
+    })
+  })
+
+  describe('view_context / tree_views / scope_resolve（OM-UI-P0）', () => {
+    const NEW_HUB = {
+      object_types: ['demo', 'demo_unit', 'demo_role'],
+      default_tab: 'demo',
+      tabs: { demo: '演示', demo_unit: '演示单元', demo_role: '角色' },
+      state_key: 'demoState',
+      disable_version_context: true,
+      scope: { type: 'hierarchy', object: 'demo', scope_key: 'demo', parent_field: 'parent_id' },
+      view_context: {
+        enabled: true,
+        default_perspective: 'org',
+        default_as_of: 'today',
+        allow_history: true,
+        perspectives: [
+          {
+            key: 'org',
+            label: '组织视角',
+            tree_views: ['security', 'units'],
+            default_tree_view: 'security',
+            tabs: ['demo', 'demo_unit', 'demo_role']
+          }
+        ]
+      },
+      tree_views: {
+        security: {
+          label: '安全层级',
+          kind: 'org_hierarchy',
+          purpose: 'security',
+          tree_endpoint: '/api/v1/demo/tree',
+          scope_key: 'security',
+          node_id_field: 'id',
+          label_field: 'name',
+          code_field: 'code',
+          badge_fields: ['status'],
+          query_params: { view: 'security' }
+        },
+        units: {
+          label: '单元树',
+          kind: 'bo_tree',
+          tree_endpoint: '/api/v1/demo/units/tree',
+          scope_key: 'units'
+        }
+      },
+      scope_resolve: {
+        endpoint: '/api/v1/demo/scope-resolve',
+        method: 'POST',
+        include_descendants: true
+      },
+      filters: {
+        demo: { field: 'id', scope_field: 'id', mode: 'effective', scope_resolve: true },
+        demo_unit: { scope_field: 'org_id' },
+        demo_role: { scope_field: 'org_id', target_field: 'org_id' }
+      }
+    }
+
+    it('旧配置输出不含新字段（旧 6 hub 零回归）', () => {
+      const { options } = resolveHubOptions(ITEM_HUB)
+      expect('viewContextConfig' in options).toBe(false)
+      expect('treeViews' in options).toBe(false)
+      expect('scopeResolve' in options).toBe(false)
+      expect('scopeKeys' in options).toBe(false)
+    })
+
+    it('开关关闭时回退旧 scope 单对象单 tab（不启用新字段）', () => {
+      const { objectTypes, options } = resolveHubOptions(NEW_HUB, { enableViewContext: false })
+      expect(objectTypes).toEqual(['demo'])
+      expect('viewContextConfig' in options).toBe(false)
+      // 旧过滤仍按 field 生效
+      expect(options.filterStrategies.demo({}, { demo: { effective: [1, 2] } }))
+        .toEqual({ id__in: '1,2' })
+    })
+
+    it('解析 viewContextConfig / treeViews / scopeKeys / scopeResolve', () => {
+      const resolveState = { status: 'idle', targets: {} }
+      const { objectTypes, options } = resolveHubOptions(NEW_HUB, {
+        enableViewContext: true,
+        scopeResolveState: resolveState
+      })
+      expect(objectTypes).toEqual(['demo', 'demo_unit', 'demo_role'])
+      expect(options.viewContextConfig).toMatchObject({
+        enabled: true,
+        defaultPerspective: 'org',
+        allowHistory: true,
+        urlSync: true
+      })
+      expect(options.viewContextConfig.perspectives[0]).toMatchObject({
+        key: 'org',
+        label: '组织视角',
+        treeViews: ['security', 'units'],
+        defaultTreeView: 'security',
+        tabs: ['demo', 'demo_unit', 'demo_role']
+      })
+      expect(Object.keys(options.treeViews)).toEqual(['security', 'units'])
+      expect(options.treeViews.security).toMatchObject({
+        key: 'security',
+        label: '安全层级',
+        kind: 'org_hierarchy',
+        purpose: 'security',
+        treeEndpoint: '/api/v1/demo/tree',
+        method: 'get',
+        scopeKey: 'security',
+        labelField: 'name',
+        codeField: 'code',
+        badgeFields: ['status']
+      })
+      expect(options.scopeKeys).toEqual(['demo', 'demo_unit', 'demo_role', 'security', 'units'])
+      expect(options.scopeResolve).toMatchObject({
+        endpoint: '/api/v1/demo/scope-resolve',
+        method: 'post',
+        includeDescendants: true,
+        emptySentinel: EMPTY_ID_SENTINEL
+      })
+    })
+
+    it('非法 tree_view（缺 label/kind 非法/含来源键）被跳过并报错', () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const hub = {
+        ...NEW_HUB,
+        tree_views: {
+          security: NEW_HUB.tree_views.security,
+          bad_kind: { label: '坏', kind: 'nope', tree_endpoint: '/x', scope_key: 'bad' },
+          no_label: { kind: 'org_hierarchy', tree_endpoint: '/x', scope_key: 'x' },
+          legacy: {
+            label: '来源', kind: 'org_hierarchy', tree_endpoint: '/x',
+            scope_key: 'legacy', legacy_fallback: true
+          }
+        }
+      }
+      const { options } = resolveHubOptions(hub, { enableViewContext: true })
+      expect(Object.keys(options.treeViews)).toEqual(['security'])
+      expect(spy).toHaveBeenCalled()
+      spy.mockRestore()
+    })
+
+    it('无合法 perspective 时回退旧路径', () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const hub = {
+        ...NEW_HUB,
+        view_context: { enabled: true, perspectives: [{ key: 'org', label: '组织', tree_views: ['missing'] }] }
+      }
+      const { options } = resolveHubOptions(hub, { enableViewContext: true })
+      expect('viewContextConfig' in options).toBe(false)
+      spy.mockRestore()
+    })
+
+    it('scope_resolve 过滤策略：idle 全量 / pending/error 哨兵 / ready ids / 空集哨兵', () => {
+      const state = { status: 'idle', targets: {} }
+      const { options } = resolveHubOptions(NEW_HUB, {
+        enableViewContext: true,
+        scopeResolveState: state
+      })
+      const strategy = options.filterStrategies.demo
+      expect(strategy({ status: 'active' })).toEqual({ status: 'active' })
+
+      state.status = 'pending'
+      expect(strategy({ status: 'active' }))
+        .toEqual({ status: 'active', id__in: EMPTY_ID_SENTINEL })
+
+      state.status = 'error'
+      expect(strategy({})).toEqual({ id__in: EMPTY_ID_SENTINEL })
+
+      state.status = 'ready'
+      state.targets = { demo: { ids: [1, 2], count: 2, truncated: false } }
+      expect(strategy({})).toEqual({ id__in: '1,2' })
+
+      state.targets = { demo: { ids: [], count: 0, truncated: false } }
+      expect(strategy({})).toEqual({ id__in: EMPTY_ID_SENTINEL })
+      // 其他目标按自身 scope_field/target_field 取值
+      state.targets = { demo_unit: { ids: [8] }, demo_role: { ids: [9, 10] } }
+      expect(options.filterStrategies.demo_unit({})).toEqual({ org_id__in: '8' })
+      expect(options.filterStrategies.demo_role({})).toEqual({ org_id__in: '9,10' })
+    })
+
+    it('新 scopeAdapter 按 activeScopeKey 写入对应 scopeIds 桶', () => {
+      const { options } = resolveHubOptions(NEW_HUB, { enableViewContext: true })
+      const scopeIds = { security: { selected: [], effective: [] }, demo: { selected: [], effective: [] } }
+      options.scopeAdapter.handleScopeChange(
+        { securityIds: [3], effectiveSecurityIds: [3, 4] },
+        { scopeIds, activeScopeKey: 'security' }
+      )
+      expect(scopeIds.security).toEqual({ selected: [3], effective: [3, 4] })
+      expect(scopeIds.demo).toEqual({ selected: [], effective: [] })
+    })
+  })
+})
+
+describe('resolveTreeSource / normalizeResolveTargets', () => {
+  const VIEW = {
+    queryParams: { view: 'security' },
+    purpose: 'security',
+    hierarchyType: '',
+    hierarchyId: null,
+    searchParam: 'search',
+    rootParam: 'root_id'
+  }
+
+  it('合并声明参数与上下文/搜索/根节点', () => {
+    expect(resolveTreeSource(VIEW, { asOf: '2026-12-19', includeHistory: true }))
+      .toEqual({
+        view: 'security',
+        purpose: 'security',
+        as_of: '2026-12-19',
+        include_history: '1'
+      })
+    expect(resolveTreeSource(VIEW, { asOf: '2026-12-19', includeHistory: false },
+      { search: '总部', rootId: 10 }))
+      .toEqual({
+        view: 'security',
+        purpose: 'security',
+        as_of: '2026-12-19',
+        include_history: '0',
+        search: '总部',
+        root_id: 10
+      })
+  })
+
+  it('targets 归一化兼容数组与对象两种形态', () => {
+    expect(normalizeResolveTargets({
+      org: [1, 2],
+      role: { ids: [3], count: 1, truncated: true }
+    })).toEqual({
+      org: { ids: [1, 2], count: 2, truncated: false },
+      role: { ids: [3], count: 1, truncated: true }
     })
   })
 })

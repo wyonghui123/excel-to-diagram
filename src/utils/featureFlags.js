@@ -23,7 +23,10 @@ const DEFAULTS = {
   //   2) addNodeCodeAttributes 预建 Map — 消除 O(节点²) find
   //   3) matchPathsToRelations Set 去重 — 消除 O(path²) some
   //   4) tooltip 事件委托 — 替换 2400+ 独立监听器
-  perfProcessSvg: true
+  perfProcessSvg: true,
+  // [OM-UI-P1 2026-12-19] MOMP 多视图上下文/多树/多 tab 灰度 kill-switch：
+  //   YAML view_context.enabled 是页面配置真源，本开关默认关（关闭即现行单树单 tab）
+  mompViewContext: false
 }
 
 function parseBool(v) {
