@@ -236,7 +236,7 @@ Phase 5 业务切换与验证：Comparison/Setup Data Reports、健康检查、�
 |---|---|---|---|
 | CD-4（契约前置已完成 2026-12-19；运行时待门禁） | 通用 Customizing Package（Export/Import）信封：owner `meta/core/customizing_package.py` + 生成 JSON Schema；zip + canonical JSON + `MANIFEST.sha256`；scope/依赖拓扑/零写入 plan/compare 与纯内存 apply 模拟；种子隔离接入 `master_data_seed_contract`；按 §9 决策 2 默认 create/update、preserve、不删除；运行时表/API/UI/账本待门禁接线；**不建 CTS Transport** | dry-run/compare 零写入；依赖顺序/环检测；幂等重放；不自动删除/覆盖保留；跨租户隔离；结果/错误明细；JSON Schema/hash 稳定（`test_customizing_package_contract.py`） | CD-2、ADR-0003、§9 决策 1/2/5/9；不阻塞 CD-1/CD-3 局部交付 |
 | CD-5 | `rule_model` component 适配：Rule Package 接入通用 Package，守 M9c-1/2 门禁 | Rule Package 原子发布/回滚不退化；不混用种子策略 | M9c-1/2 触发、CD-4 |
-| AI-L6 | 扩展包复合模型（按 §9 决策 1/2/3/5/7/9）：正式命名 EP、`package_type`/publisher/namespace/version；复合 manifest（code_extension + customizing baseline + seed 模板引用 + artifacts 物理子包）、managed_properties、upgrade_policy（默认 pull/stage/update 规则）、override_policy、覆盖解析、升级保留策略 | 命名/子类/命名空间/版本校验；显式拆物理子包；升级不覆盖租户覆盖/不删租户新增；默认 pull/审批/push 白名单；预测处置/升级模式；包 roundtrip/租户隔离 | AI-L0、CD-4、§9 决策；扩展包立项时实施 |
+| AI-L6（契约前置已完成 2026-12-19；运行时/扩展包立项待门禁） | 扩展包复合模型（按 §9 决策 1/2/3/5/7/9）：正式命名 EP、`package_type`/publisher/namespace/version；复合 manifest（code_extension + customizing baseline + seed 模板引用 + artifacts 物理子包）、managed_properties、upgrade_policy（默认 pull/stage/update 规则）、override_policy、覆盖解析、升级保留策略；契约前置 `meta/core/extension_package_contract.py`（纯函数 + `test_extension_package_contract.py`，未建运行时表/API/UI/账本） | 命名/子类/命名空间/版本校验；显式拆物理子包；升级不覆盖租户覆盖/不删租户新增；默认 pull/审批/push 白名单；预测处置/升级模式；包 roundtrip/租户隔离 | AI-L0、CD-4、§9 决策；扩展包立项时实施 |
 | CD-6 | `attribute_dictionary` component 适配：按 §9 决策 6 落租户物化基线 + `origin`/`source_package_code/version` provenance（平台行仍 tenant_id=0）；扩展 `attribute_definition.yaml`/`attribute_scope.yaml`/`item_group_attributes.yaml` 与 `attribute_scope_service.py`（同层 item_group>object）；值表/`attribute_promotion` 排除 | 特征定义/范围/物料组模板可导出/比较/导入；三层层级/覆盖保留/跨租户隔离；值表/提升不入包；无第二解析引擎 | CD-4、AI-L6、§9 决策 6；属性 schema 改造 |
 | AI-L8 | 发布列车与升级策略：核心版本化/expand-contract/feature flag；扩展包发布者控制、push/pull 升级、弃用窗口；Update/Upgrade/Stage 模式与回滚手册 | 升级模式/回滚/N-1 兼容/feature flag/审计验收 | AI-L0、CD-4；多租户/扩展包触发后实施 |
 | AI-L9（契约映射已完成 2026-12-19） | 开发/部署/运维基础设施接线：topology 已扩展 `packages_root`/`extensions_root` 并同步校验（绝对路径/互斥/跨环境隔离）；`release_manifest` 提供 canonical JSON sha256；`release_gate.APPROVAL_ENV_VARS` 已登记 `package-install/package-upgrade/config-apply/config-revert/seed-apply` 审批动作；`tools/lib/package_delivery_contract.py` 固定 `package_deployments` 字段/校验与 `plan_hash` 约定；运行时账本 DDL 与 health/alert/backup 联动留 CD-4/AI-L8 门禁落码 | topology 校验通过（`test_package_delivery_contract.py`）；扩展包产物 MANIFEST.sha256 可验；package_deployments 字段契约/审批/审计/hash 约定完整 | AI-L0、AI-L8、CD-4、§9 决策 8/9 |
@@ -245,7 +245,7 @@ Phase 5 业务切换与验证：Comparison/Setup Data Reports、健康检查、�
 
 **顺序建议**：Phase 0（AI-L0/AI-L2/AI-L1/AI-L10/AI-L11）→ Phase 1（CD-1）→ Phase 2（CD-2/CD-3、AI-L4、AI-L9 契约映射）→ Phase 3（CD-4、CD-5、CD-6、AI-L6、AI-L7、AI-L8，门禁触发后）。M9c-1/2、M10b-1+ 原门禁不变。
 
-> 2026-12-19 进展：CD-2/CD-3 已完成；CD-4/AI-L7 已按 §15.15.6 #5 先落 owner 纯函数、契约与审计守卫（未建运行时表/API/UI，运行时接线仍待真实分发门禁）。
+> 2026-12-19 进展：CD-2/CD-3 已完成；CD-4/AI-L7/AI-L6 已按 §15.15.6 #5 先落 owner 纯函数、契约与审计守卫（未建运行时表/API/UI，运行时接线仍待真实分发门禁）。
 
 ---
 
