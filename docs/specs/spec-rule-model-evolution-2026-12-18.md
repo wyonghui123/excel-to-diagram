@@ -484,7 +484,7 @@
 - [x] M9d（P1，已落码 2026-12-18/19：提交 `861c26fb`/`96aa5034`/`4365ba79`）：参数型 Customizing 复用控制参数两表（§15.10、§15.12.3）；不新增 `xxcustomizings` 宽表，完成 context→参数维度适配、全写路径守卫收敛、解释/试算接线、value_type/标签元数据收口（§15.11 M9d-3）、存量直读 SQL 收敛与语义对齐（§15.12 M9d-4）及 SSOT 契约测试。
 - [x] M10a（P2，2026-12-19 已落码）：受控扩展注册表（§15.4）；`rule_extensions.py` 契约化 fact/metric/action 扩展、租户白名单、异常/超时隔离、禁用回退、审计事件与 explain trace；不提供任意脚本/第二词表/第二动作矩阵；验证：`test_rule_m10a_extensions.py` 6 passed、`rule_model_audit --strict` 通过。
 - [ ] M10b（P2，gated）：field policy 输出契约（§15.5）；仅在明确 UI 行为需求且通过 action/typed-decision 契约评审后启动，不改变 TBD-2 决策表三类范围。
-- [ ] M10c（P2，进行中，2026-12-19）：规则运营管理体验（§15.6）；**服务层与 API 已落码**：`rule_ops_service.py`（测试场景保存/试算、CSV 导出与仅写 draft 导入、where-used、draft/active 与 bundle diff、租户/角色与审计）+ `rule_center_api.py` `/api/v2/rules/ops/...` 路由（复用 `rule_center:read/write` 权限），验证：`test_rule_m10c_rule_ops.py` 5 passed、`test_rule_ops_api.py` 2 passed；**UI 接线与 DataAdapter data 轨导入适配待续**。
+- [ ] M10c（P2，进行中，2026-12-19）：规则运营管理体验（§15.6）；**服务层+API+UI 已落码**：`rule_ops_service.py`（测试场景保存/试算、CSV 导出与仅写 draft 导入、where-used、draft/active 与 bundle diff、租户/角色与审计）+ `rule_center_api.py` `/api/v2/rules/ops/...` 路由（复用 `rule_center:read/write` 权限）+ `RuleOpsPanel.vue` 决策编辑抽屉运营入口（场景/CSV/差异/影响），验证：`test_rule_m10c_rule_ops.py` 5 passed、`test_rule_ops_api.py` 2 passed、`ruleOps.spec.js` + `decisionConfig.spec.js` 11 passed、ESLint 通过；**DataAdapter data 轨导入适配待续**。
 - [x] M9-0d（P1，2026-12-19 已落码）：元数据守卫补强（§15.14）；`rule_model_audit --strict` 覆盖 `PACKAGE_COMPONENT_TARGETS ⊆ RULE_TARGETS`、`decision_meta.customization` ↔ owner+schema、前端生产代码轴/维度硬编码扫描；负向测试必须失败。
 - [x] M9a-3b（P1，2026-12-19 已落码）：前端变体轴元数据闭环（§15.14 F1）；`DecisionConfigEditor.vue`/`decisionConfig.js` 移除 `scope_*` 硬编码，按 `meta.customization.axes` 动态初始化/渲染/提交，补动态轴与静态扫描契约测试。
 - [x] M9a-3c（P2，2026-12-19 已落码）：决策配置编辑器元数据补全（§15.14 F2）；`decision_meta` 派生 entry/dependency 字段标签与变体候选列，前端替换硬编码标签/列清单。
@@ -1041,7 +1041,7 @@
 
 ## 15. Customizing 平台化增量规格（M9/M10；M9-0/M9a/M9d 已落码，M9b/M9c/M10 未实现）
 
-> 状态（2026-12-19 同步）：**M9-0/0a/0b/0c、M9a-1..4、M9d-1..4 已落码**（提交 `d3513445`、`9f0b4b91`、`a1e96672`、`3c4972fa`、`e5092514`、`861c26fb`、`96aa5034`、`4365ba79`）；**M9b-0/1/2 已落码（2026-12-19）**；**M9c 按 [ADR-0002](../adr/ADR-0002-rule-package-alm-boundary.md) 判定 Deferred**（触发门禁见 [M9c 研究 §5](./research-m9c-rule-package-alm-value-2026-12-19.md)）；**M10a 已落码（2026-12-19）、M10c 服务层+API 已落码（UI 与 data 轨适配待续）、M10b 仍 gated**。
+> 状态（2026-12-19 同步）：**M9-0/0a/0b/0c、M9a-1..4、M9d-1..4 已落码**（提交 `d3513445`、`9f0b4b91`、`a1e96672`、`3c4972fa`、`e5092514`、`861c26fb`、`96aa5034`、`4365ba79`）；**M9b-0/1/2 已落码（2026-12-19）**；**M9c 按 [ADR-0002](../adr/ADR-0002-rule-package-alm-boundary.md) 判定 Deferred**（触发门禁见 [M9c 研究 §5](./research-m9c-rule-package-alm-value-2026-12-19.md)）；**M10a 已落码（2026-12-19）、M10c 服务层+API+UI 已落码（data 轨适配待续）、M10b 仍 gated**。
 > 研究输入：SAP S/4HANA Cloud 三层扩展（Key User / Developer / Side-by-Side）、Microsoft Dataverse Business Rules + Solution Layers/ALM、ServiceNow Workflow Studio Decision Tables、Oracle Fusion Application Composer/Page Composer + Sandbox/角色配置、NetSuite SuiteBuilder/SuiteFlow/SuiteScript/SuiteBundler、Pega Circumstancing/Rule Resolution。
 > 定位：**我们以统一规则模型承载“规则型 customizing”**；不是通用低代码平台，不做任意脚本执行、完整页面布局设计器、UI 个性化或全模块 ERP customizing。
 
@@ -1372,7 +1372,7 @@ AXIS_SPECS = (
 
 ### 15.8 任务拆解、依赖、实施顺序与风险控制
 
-> **实施状态（2026-12-19 同步）**：M9-0/0a/0b/0c、M9a-1..4、M9d-1..4 **已完成**；**2026-12-19 元数据驱动复审新增 M9-0d/M9a-3b/M9a-3c 已完成**；**M9b-0/1/2 已落码（自定义字段 schema/迁移 v619、事实目录/provider、引用保护与 bundle v2 required_custom_fields）**；**M10a 已落码（受控扩展注册表，2026-12-19）**；**M10c 服务层+API 已落码（2026-12-19：`rule_ops_service.py` + `/api/v2/rules/ops/...`，UI 与 data 轨适配待续）**；M9c-0..2 **Deferred（ADR-0002，见 §15.3 状态与触发门禁）**；M10b **gated**；`M9/M10 守卫` 随已完成增量已部分接入，余随 M9c/M10 收口。
+> **实施状态（2026-12-19 同步）**：M9-0/0a/0b/0c、M9a-1..4、M9d-1..4 **已完成**；**2026-12-19 元数据驱动复审新增 M9-0d/M9a-3b/M9a-3c 已完成**；**M9b-0/1/2 已落码（自定义字段 schema/迁移 v619、事实目录/provider、引用保护与 bundle v2 required_custom_fields）**；**M10a 已落码（受控扩展注册表，2026-12-19）**；**M10c 服务层+API+UI 已落码（2026-12-19：`rule_ops_service.py` + `/api/v2/rules/ops/...` + `RuleOpsPanel.vue`，data 轨适配待续）**；M9c-0..2 **Deferred（ADR-0002，见 §15.3 状态与触发门禁）**；M10b **gated**；`M9/M10 守卫` 随已完成增量已部分接入，余随 M9c/M10 收口。
 
 | 任务 ID | 内容 | 优先级 | 依赖 | 验收产物 |
 |---|---|---|---|---|

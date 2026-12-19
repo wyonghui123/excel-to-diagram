@@ -118,6 +118,45 @@ export function evaluateDecisionTable(code, payload = {}) {
   return apiV2.post(`/rules/decision-tables/${encodeURIComponent(code)}/evaluate`, payload)
 }
 
+/** M10c 规则运营：决策表测试场景 / CSV / where-used / diff。 */
+export function listRuleOpsScenarios(code) {
+  return apiV2.get(`/rules/ops/decision-tables/${encodeURIComponent(code)}/scenarios`)
+}
+
+export function saveRuleOpsScenario(code, payload = {}) {
+  return apiV2.post(`/rules/ops/decision-tables/${encodeURIComponent(code)}/scenarios`, payload)
+}
+
+export function deleteRuleOpsScenario(code, caseId) {
+  return apiV2.delete(
+    `/rules/ops/decision-tables/${encodeURIComponent(code)}/scenarios/${encodeURIComponent(caseId)}`)
+}
+
+export function runRuleOpsScenario(code, payload = {}) {
+  return apiV2.post(
+    `/rules/ops/decision-tables/${encodeURIComponent(code)}/scenarios/run`, payload)
+}
+
+export function exportRuleOpsCsv(code, params = {}) {
+  return apiV2.get(`/rules/ops/decision-tables/${encodeURIComponent(code)}/csv/export`, { params })
+}
+
+export function importRuleOpsCsv(code, payload = {}) {
+  return apiV2.post(`/rules/ops/decision-tables/${encodeURIComponent(code)}/csv/import`, payload)
+}
+
+export function getRuleOpsWhereUsed(params = {}) {
+  return apiV2.get('/rules/ops/where-used', { params })
+}
+
+export function diffRuleOpsDecisionTable(code) {
+  return apiV2.get(`/rules/ops/decision-tables/${encodeURIComponent(code)}/diff`)
+}
+
+export function diffRuleOpsBundles(payload = {}) {
+  return apiV2.post('/rules/ops/bundles/diff', payload)
+}
+
 /** 命名决策列表 / 求值（M5 / FR-006，只读）。 */
 export function listDecisionDefinitions(params = {}) {
   return apiV2.get('/rules/decision-definitions', { params })
