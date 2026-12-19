@@ -124,7 +124,7 @@ def test_v1_rejects_v2_fields_and_unsupported_version():
                for item in report['errors'])
 
 
-def test_v2_empty_bundle_validates_and_import_is_fail_closed():
+def test_v2_empty_bundle_validates_and_package_import_is_fail_closed():
     bundle = {
         'bundle_version': 2, 'kind': rmb.BUNDLE_KIND,
         'tables': [], 'definitions': [],
@@ -135,21 +135,33 @@ def test_v2_empty_bundle_validates_and_import_is_fail_closed():
     class _StubService:
         ds = None
 
+    # M9b-2：required_custom_fields 必须由规则实际引用派生，禁止人工声明漂移
     non_empty = dict(bundle, required_custom_fields=[{
         'object_id': 'demo', 'field_id': 'cf_cost', 'data_type': 'string'}])
-    assert rmb.validate_bundle(non_empty)['errors'] == []
+    non_empty_report = rmb.validate_bundle(non_empty)
+    assert any('required_custom_fields 与规则实际引用不一致' in item
+               for item in non_empty_report['errors'])
     result = rmb.import_bundle(_StubService(), non_empty)
     assert result['status'] == 'invalid'
     assert any(rmb.RULE_MODEL_BUNDLE_INVALID in item
                for item in result['errors'])
+
+    # M9c 仍 Deferred：package 非空导入继续 fail-closed
+    packaged = dict(bundle, package={
+        'publisher': 'partner', 'package_id': 'crm_pack',
+        'version': '1.0.0', 'layer': 'partner',
+        'display_name': 'CRM Pack', 'description': '', 'requires': []})
+    package_result = rmb.import_bundle(_StubService(), packaged)
+    assert package_result['status'] == 'invalid'
+    assert any('package 导入尚未启用' in item
+               for item in package_result['errors'])
 
 
 def test_v2_custom_fields_and_package_validation():
     bundle = {
         'bundle_version': 2, 'kind': rmb.BUNDLE_KIND,
         'tables': [], 'definitions': [],
-        'required_custom_fields': [
-            {'object_id': 'demo', 'field_id': 'cf_cost', 'data_type': 'number'}],
+        'required_custom_fields': [],
         'package': {
             'publisher': 'partner', 'package_id': 'crm_pack',
             'version': '1.0.0', 'layer': 'partner',

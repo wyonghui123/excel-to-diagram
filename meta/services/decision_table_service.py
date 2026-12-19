@@ -187,7 +187,13 @@ class DecisionTableService:
     def compile_row(self, table_row: Mapping[str, Any],
                     entries: Sequence[Mapping[str, Any]],
                     *, strict: bool = False) -> Dict[str, Any]:
-        compiled = compile_table(table_row, entries, strict=strict)
+        from meta.services.rule_custom_field_service import (
+            load_active_custom_fields,
+        )
+        custom_fields = load_active_custom_fields(
+            str(table_row.get('object_id') or ''), self.ds)
+        compiled = compile_table(
+            table_row, entries, strict=strict, custom_fields=custom_fields)
         compiled['_db_sig'] = self._db_sig(table_row, entries)
         return compiled
 

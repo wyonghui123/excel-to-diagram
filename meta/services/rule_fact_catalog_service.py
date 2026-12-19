@@ -69,12 +69,23 @@ class RuleFactCatalogService:
         except Exception:  # noqa: BLE001 - 旧库/测试环境无决策表时返回空
             return {}
 
+    def _custom_fields_by_object(self) -> Dict[str, List[Dict[str, Any]]]:
+        from meta.services.rule_custom_field_service import (
+            load_active_custom_fields_map,
+        )
+        try:
+            return load_active_custom_fields_map(self._ds)
+        except Exception:  # noqa: BLE001 - 旧库/测试库无自定义字段表时为空
+            return {}
+
     def get_catalog(self, object_type: Optional[str] = None) -> Dict[str, Any]:
         decision_fields = self._decision_fields_by_object()
+        custom_fields = self._custom_fields_by_object()
         if object_type:
             facts = object_facts(
                 object_type,
-                decision_fields.get(object_type, {}))
+                decision_fields.get(object_type, {}),
+                custom_fields=custom_fields.get(object_type, []))
             objects = [facts] if facts is not None else []
         else:
             objects = []
@@ -83,7 +94,8 @@ class RuleFactCatalogService:
                 if not object_id:
                     continue
                 facts = object_facts(
-                    object_id, decision_fields.get(object_id, {}))
+                    object_id, decision_fields.get(object_id, {}),
+                    custom_fields=custom_fields.get(object_id, []))
                 if facts is not None:
                     objects.append(facts)
         payload = operators_payload()
@@ -93,7 +105,10 @@ class RuleFactCatalogService:
 
     def get_object_facts(self, object_type: str) -> Optional[Dict[str, Any]]:
         decision_fields = self._decision_fields_by_object()
-        return object_facts(object_type, decision_fields.get(object_type, {}))
+        custom_fields = self._custom_fields_by_object()
+        return object_facts(
+            object_type, decision_fields.get(object_type, {}),
+            custom_fields=custom_fields.get(object_type, []))
 
 
 def get_rule_fact_catalog_service() -> RuleFactCatalogService:

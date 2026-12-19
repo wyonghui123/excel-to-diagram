@@ -1,0 +1,230 @@
+# 自定义字段元数据（Rule Custom Field）— 规则事实目录的可注册自定义字段定义
+# （spec-rule-model-evolution §15.2.1 / M9b-0）
+#
+# 口径:
+#   ① 字段集合派生自 meta/core/rule_custom_fields.CustomFieldSpec；
+#   ② status/data_type 为 owner 动态词表，schema 不写第二份 enum_values；
+#   ③ field_id 生命周期（不可复用/别名/引用保护）由 rule_custom_field_service 守卫。
+id: rule_custom_field
+name: 自定义字段
+table_name: rule_custom_fields
+tenancy: tenant
+description: 规则事实目录的自定义字段元数据（对象级、租户隔离）
+display_name_field: field_id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 自定义字段元数据
+  category: business_config
+  aliases:
+    - 自定义字段
+    - rule custom field
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: object_id
+    name: 对象
+    type: string
+    db_column: object_id
+    required: true
+    max_length: 64
+    description: 所属业务对象 id（models registry）
+    semantics:
+      meaning: 所属对象
+      data_category: code
+    ui:
+      widget: input
+
+  - id: field_id
+    name: 字段标识
+    type: string
+    db_column: field_id
+    required: true
+    max_length: 64
+    description: 自定义字段 id（cf_ 前缀 slug；对象内唯一且 active 后不可复用）
+    semantics:
+      meaning: 自定义字段标识
+      data_category: code
+    ui:
+      widget: input
+
+  - id: label
+    name: 显示名
+    type: string
+    db_column: label
+    max_length: 120
+    description: 字段显示名（进入事实目录/解释）
+    semantics:
+      meaning: 字段标签
+    ui:
+      widget: input
+
+  - id: description
+    name: 描述
+    type: text
+    db_column: description
+    description: 字段说明
+    semantics:
+      meaning: 字段说明
+    ui:
+      widget: textarea
+
+  - id: data_type
+    name: 数据类型
+    type: string
+    db_column: data_type
+    required: true
+    default: string
+    max_length: 32
+    description: 字段类型；合法值由 rule_predicate 类型能力矩阵 owner 派生
+    semantics:
+      meaning: 字段数据类型
+    ui:
+      widget: select
+
+  - id: is_nullable
+    name: 可空
+    type: boolean
+    db_column: nullable
+    required: true
+    default: true
+    description: 值是否允许为空
+    semantics:
+      meaning: 是否可空
+    ui:
+      widget: switch
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 16
+    description: 生命周期状态（draft / active / inactive）；由 owner 常量派生
+    semantics:
+      meaning: 自定义字段状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: previous_ids
+    name: 曾用标识
+    type: json
+    db_column: previous_ids
+    nullable: true
+    description: 重命名前的旧字段标识 JSON 数组；读路径可按别名解析到当前字段
+    semantics:
+      meaning: 曾用字段标识列表
+    ui:
+      widget: textarea
+
+  - id: storage_column
+    name: 存储列
+    type: string
+    db_column: storage_column
+    nullable: true
+    max_length: 64
+    description: 可选：自定义字段值物理存储列
+    semantics:
+      meaning: 存储列名
+    ui:
+      widget: input
+
+  - id: permission_scope
+    name: 权限范围
+    type: string
+    db_column: permission_scope
+    nullable: true
+    max_length: 64
+    description: 可选：字段权限范围标识
+    semantics:
+      meaning: 字段权限范围
+    ui:
+      widget: input
+
+indexes:
+  # (tenant_id, object_id, field_id) 由租户表唯一索引自动补前导列；旧字段 id 不得复用
+  - fields: [object_id, field_id]
+    unique: true
+    name: uq_rule_custom_field_object_field
+  - fields: [object_id, status]
+    name: idx_rule_custom_field_lookup
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 自定义字段
+    columns:
+      - field: object_id
+        width: 180
+      - field: field_id
+        width: 180
+      - field: label
+        width: 160
+      - field: data_type
+        width: 110
+      - field: status
+        width: 90
+    selection:
+      enabled: true
+      mode: multiple
+    defaultSort:
+      field: object_id
+      order: asc
+  form:
+    title: 自定义字段
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [object_id, field_id]
+          - fields: [label, data_type]
+          - fields: [nullable, status]
+          - fields: [storage_column, permission_scope]
+          - fields: [description]
+  detail:
+    title: 自定义字段详情
+    sections:
+      - title: 基本信息
+        fields: [object_id, field_id, label, description, data_type, nullable, status, previous_ids, storage_column, permission_scope]

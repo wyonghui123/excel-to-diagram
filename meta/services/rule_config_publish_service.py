@@ -636,8 +636,14 @@ class RuleConfigPublishService:
         严格模式与 allowlist 由编译器统一解析，发布不再自行读取开关。
         """
         from meta.core.decision_table_compiler import validate_table
+        from meta.services.rule_custom_field_service import (
+            load_active_custom_fields,
+        )
 
-        report = validate_table(data, data.get('entries') or [])
+        custom_fields = load_active_custom_fields(
+            str(data.get('object_id') or ''), self.ds)
+        report = validate_table(
+            data, data.get('entries') or [], custom_fields=custom_fields)
         errors.extend(report.get('errors') or [])
         # 允许重叠告警（如 RULE_OVERLAP_WAIVED/UNKNOWN）进入发布审计
         self._validation_warnings.extend(report.get('warnings') or [])

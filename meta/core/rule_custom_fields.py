@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, fields as dataclass_fields
-from typing import Optional, Tuple
+from typing import Any, Iterable, List, Mapping, Optional, Set, Tuple
 
 CUSTOM_FIELD_STATUSES: Tuple[str, ...] = ('draft', 'active', 'inactive')
 
@@ -70,3 +70,96 @@ def is_valid_field_id(field_id: str) -> bool:
     if any(text.startswith(prefix) for prefix in RESERVED_FIELD_PREFIXES):
         return False
     return bool(FIELD_ID_PATTERN.match(text))
+
+
+def supported_data_types() -> Tuple[str, ...]:
+    """自定义字段允许的数据类型：复用 rule_predicate.FIELD_TYPE_OPERATORS 类型组。"""
+    from meta.core.rule_predicate import field_type_operators_map
+
+    return tuple(sorted(field_type_operators_map()))
+
+
+def is_supported_data_type(data_type: Any) -> bool:
+    return str(data_type or '').strip().lower() in set(supported_data_types())
+
+
+def normalize_status(status: Any, *, default: str = 'draft') -> str:
+    text = str(status or default).strip().lower()
+    return text if text in CUSTOM_FIELD_STATUSES else default
+
+
+def normalize_previous_ids(value: Any) -> Tuple[str, ...]:
+    if value in (None, ''):
+        return ()
+    if isinstance(value, str):
+        import json
+        try:
+            value = json.loads(value)
+        except (TypeError, ValueError):
+            value = [part.strip() for part in value.split(',') if part.strip()]
+    if not isinstance(value, (list, tuple, set)):
+        return ()
+    result: List[str] = []
+    for item in value:
+        text = str(item or '').strip()
+        if text and text not in result:
+            result.append(text)
+    return tuple(result)
+
+
+def custom_field_spec_from_mapping(data: Mapping[str, Any]) -> CustomFieldSpec:
+    return CustomFieldSpec(
+        object_id=str(data.get('object_id') or '').strip(),
+        field_id=str(data.get('field_id') or '').strip(),
+        label=str(data.get('label') or '').strip(),
+        description=data.get('description'),
+        data_type=str(data.get('data_type') or 'string').strip().lower(),
+        nullable=bool(data.get('nullable', True)),
+        status=normalize_status(data.get('status')),
+        previous_ids=normalize_previous_ids(data.get('previous_ids')),
+        storage_column=data.get('storage_column'),
+        permission_scope=data.get('permission_scope'),
+    )
+
+
+def custom_field_spec_to_dict(spec: CustomFieldSpec) -> dict:
+    return {
+        'object_id': spec.object_id,
+        'field_id': spec.field_id,
+        'label': spec.label,
+        'description': spec.description,
+        'data_type': spec.data_type,
+        'nullable': bool(spec.nullable),
+        'status': spec.status,
+        'previous_ids': list(spec.previous_ids),
+        'storage_column': spec.storage_column,
+        'permission_scope': spec.permission_scope,
+    }
+
+
+def referenced_field_ids(value: Any) -> Set[str]:
+    """从条件/输出 JSON（或已解析结构）递归收集引用的字段 id。
+
+    只把条件节点里的 ``field`` / ``field_id`` 键当作字段引用，避免把输出文案
+    或普通字符串误判为事实引用。
+    """
+    found: Set[str] = set()
+
+    def _walk(node: Any) -> None:
+        if isinstance(node, Mapping):
+            for key in ('field', 'field_id'):
+                candidate = node.get(key)
+                if isinstance(candidate, str) and candidate.strip():
+                    found.add(candidate.strip())
+            for item in node.values():
+                _walk(item)
+        elif isinstance(node, (list, tuple, set)):
+            for item in node:
+                _walk(item)
+
+    _walk(value)
+    return found
+
+
+def is_custom_field_id(field_id: Any) -> bool:
+    return is_valid_field_id(field_id)

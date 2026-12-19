@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-18 23:17:35.819739
+-- 生成时间: 2026-12-19 08:59:18.715654
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -3163,6 +3163,104 @@ CREATE TABLE IF NOT EXISTS customer_consignment_sites (
     FOREIGN KEY (org_id) REFERENCES orgs(id),
     FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
     FOREIGN KEY (location_id) REFERENCES locations(id)
+)
+
+-- 信用检查记录: 客户信用检查快照（只追加：规则命中、敞口明细、决策与执行模式）
+CREATE TABLE IF NOT EXISTS customer_credit_check_logs (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    check_no VARCHAR(64) NOT NULL,
+    customer_account_id INTEGER NOT NULL,
+    sales_org_id INTEGER,
+    profile_id INTEGER,
+    profile_scope VARCHAR(16) NOT NULL CHECK (profile_scope IN ('SALES_ORG', 'GLOBAL', 'NONE')),
+    source_doc_type VARCHAR(32) NOT NULL CHECK (source_doc_type IN ('sales_order', 'customer_invoice')),
+    source_doc_id INTEGER NOT NULL,
+    source_fingerprint VARCHAR(128) NOT NULL,
+    check_stage VARCHAR(32) NOT NULL CHECK (check_stage IN ('order_submit', 'order_confirm', 'invoice_post', 'simulate')),
+    as_of_date DATETIME NOT NULL,
+    decision VARCHAR(24) NOT NULL CHECK (decision IN ('pass', 'warn', 'block', 'require_approval', 'released')),
+    reason_code VARCHAR(40) CHECK (reason_code IN ('FROZEN', 'EXEMPT', 'NO_PROFILE', 'CREDIT_LIMIT_EXCEEDED', 'SINGLE_ORDER_LIMIT_EXCEEDED', 'OVERDUE_DAYS', 'CURRENCY_RATE_MISSING', 'RELEASED')),
+    enforcement_mode VARCHAR(16) NOT NULL CHECK (enforcement_mode IN ('off', 'shadow', 'enforce')),
+    is_action_allowed INTEGER NOT NULL,
+    credit_currency_id INTEGER,
+    credit_limit_snapshot REAL,
+    tolerance_pct_snapshot REAL,
+    effective_limit_base REAL,
+    current_exposure_base REAL,
+    projected_exposure_base REAL,
+    projected_available_credit_base REAL,
+    doc_amount_base REAL,
+    overdue_days_max REAL,
+    overdue_amount_base REAL,
+    rule_results_json TEXT NOT NULL,
+    exposure_detail_json TEXT NOT NULL,
+    release_request_id INTEGER,
+    operator_id INTEGER,
+    created_at DATETIME NOT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (tenant_id, check_no),
+    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (profile_id) REFERENCES customer_credit_profiles(id)
+)
+
+-- 客户信用档案: 客户信用档案（额度 / 币种 / 容忍度 / 单笔限额 / 逾期阈值 / 控制强度 / 信用状态 / 作用域）
+CREATE TABLE IF NOT EXISTS customer_credit_profiles (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_account_id INTEGER NOT NULL,
+    sales_org_id INTEGER,
+    scope_key VARCHAR(64) NOT NULL,
+    credit_status VARCHAR(20) NOT NULL DEFAULT 'normal' CHECK (credit_status IN ('normal', 'frozen', 'exempt')),
+    credit_currency_id INTEGER NOT NULL,
+    credit_limit REAL NOT NULL DEFAULT 0,
+    tolerance_pct REAL NOT NULL DEFAULT 0,
+    single_order_limit REAL,
+    overdue_days_threshold REAL,
+    control_strength VARCHAR(20) NOT NULL DEFAULT 'block' CHECK (control_strength IN ('warn', 'special_approval', 'block')),
+    description TEXT,
+    next_review_date DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (sales_org_id) REFERENCES orgs(id),
+    FOREIGN KEY (credit_currency_id) REFERENCES currencies(id)
+)
+
+-- 客户信用特批: 客户信用特批申请（超限例外放行、审批任务回写、一次性消费）
+CREATE TABLE IF NOT EXISTS customer_credit_release_requests (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_no VARCHAR(64) NOT NULL,
+    customer_account_id INTEGER NOT NULL,
+    sales_org_id INTEGER,
+    source_doc_type VARCHAR(32) NOT NULL CHECK (source_doc_type IN ('sales_order', 'customer_invoice')),
+    source_doc_id INTEGER NOT NULL,
+    source_fingerprint VARCHAR(128) NOT NULL,
+    check_log_id INTEGER NOT NULL,
+    requested_amount_base REAL,
+    projected_exposure_base REAL,
+    reason TEXT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled', 'consumed')),
+    approval_task_id VARCHAR(64),
+    approver_id INTEGER,
+    approved_at DATETIME,
+    reject_reason TEXT,
+    valid_until DATETIME,
+    consumed_at DATETIME,
+    consumed_by_action VARCHAR(32) CHECK (consumed_by_action IN ('order_confirm', 'invoice_post')),
+    snapshot_json TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, request_no),
+    FOREIGN KEY (customer_account_id) REFERENCES customer_accounts(id),
+    FOREIGN KEY (check_log_id) REFERENCES customer_credit_check_logs(id)
 )
 
 -- 销售发票: 销售发票头（行见 customer_invoice_line，期次见 customer_invoice_schedule）
@@ -10339,6 +10437,25 @@ CREATE TABLE IF NOT EXISTS retail_transaction_lines (
     FOREIGN KEY (approved_by_employee_id) REFERENCES employees(id)
 )
 
+-- 自定义字段: 规则事实目录的自定义字段元数据（对象级、租户隔离）
+CREATE TABLE IF NOT EXISTS rule_custom_fields (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    object_id VARCHAR(64) NOT NULL,
+    field_id VARCHAR(64) NOT NULL,
+    label VARCHAR(120),
+    description TEXT,
+    data_type VARCHAR(32) NOT NULL DEFAULT 'string',
+    nullable INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft',
+    previous_ids TEXT,
+    storage_column VARCHAR(64),
+    permission_scope VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
 -- 规则命中日志: 规则评估与命中证据（只追加，供解释链路与审计追溯）
 CREATE TABLE IF NOT EXISTS rule_hit_logs (
     created_at DATETIME,
@@ -15019,6 +15136,30 @@ CREATE INDEX IF NOT EXISTS idx_customer_consignment_sites_code ON customer_consi
 CREATE INDEX IF NOT EXISTS idx_customer_consignment_sites_tenant ON customer_consignment_sites(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_consignment_sites_uid ON customer_consignment_sites(uid)
 
+-- Indexes for 信用检查记录
+CREATE INDEX IF NOT EXISTS idx_customer_credit_check_logs_customer_account_id ON customer_credit_check_logs(customer_account_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_customer_credit_check_no ON customer_credit_check_logs(tenant_id, check_no)
+CREATE INDEX IF NOT EXISTS idx_customer_credit_check_customer ON customer_credit_check_logs(customer_account_id, created_at)
+CREATE INDEX IF NOT EXISTS idx_customer_credit_check_source ON customer_credit_check_logs(source_doc_type, source_doc_id, created_at)
+CREATE INDEX IF NOT EXISTS idx_customer_credit_check_decision ON customer_credit_check_logs(decision, created_at)
+CREATE INDEX IF NOT EXISTS idx_customer_credit_check_profile ON customer_credit_check_logs(profile_id)
+CREATE INDEX IF NOT EXISTS idx_customer_credit_check_logs_tenant ON customer_credit_check_logs(tenant_id)
+
+-- Indexes for 客户信用档案
+CREATE INDEX IF NOT EXISTS idx_customer_credit_profiles_customer_account_id ON customer_credit_profiles(customer_account_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_customer_credit_profile_scope ON customer_credit_profiles(tenant_id, customer_account_id, scope_key)
+CREATE INDEX IF NOT EXISTS idx_customer_credit_profile_org_status ON customer_credit_profiles(sales_org_id, credit_status)
+CREATE INDEX IF NOT EXISTS idx_customer_credit_profiles_id ON customer_credit_profiles(id)
+CREATE INDEX IF NOT EXISTS idx_customer_credit_profiles_tenant ON customer_credit_profiles(tenant_id)
+
+-- Indexes for 客户信用特批
+CREATE INDEX IF NOT EXISTS idx_customer_credit_release_requests_customer_account_id ON customer_credit_release_requests(customer_account_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_customer_credit_release_no ON customer_credit_release_requests(tenant_id, request_no)
+CREATE INDEX IF NOT EXISTS idx_customer_credit_release_source ON customer_credit_release_requests(source_doc_type, source_doc_id, status)
+CREATE INDEX IF NOT EXISTS idx_customer_credit_release_customer ON customer_credit_release_requests(customer_account_id, created_at)
+CREATE INDEX IF NOT EXISTS idx_customer_credit_release_requests_tenant ON customer_credit_release_requests(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_credit_release_requests_uid ON customer_credit_release_requests(uid)
+
 -- Indexes for 销售发票
 CREATE INDEX IF NOT EXISTS idx_customer_invoices_currency_id ON customer_invoices(currency_id)
 CREATE INDEX IF NOT EXISTS idx_customer_invoices_org_id ON customer_invoices(org_id)
@@ -17141,6 +17282,11 @@ CREATE INDEX IF NOT EXISTS ix_retail_transaction_line_transaction ON retail_tran
 CREATE INDEX IF NOT EXISTS ix_retail_transaction_line_item ON retail_transaction_lines(item_id)
 CREATE INDEX IF NOT EXISTS idx_retail_transaction_lines_tenant ON retail_transaction_lines(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_retail_transaction_lines_uid ON retail_transaction_lines(uid)
+
+-- Indexes for 自定义字段
+CREATE UNIQUE INDEX IF NOT EXISTS uq_rule_custom_field_object_field ON rule_custom_fields(tenant_id, object_id, field_id)
+CREATE INDEX IF NOT EXISTS idx_rule_custom_field_lookup ON rule_custom_fields(object_id, status)
+CREATE INDEX IF NOT EXISTS idx_rule_custom_fields_tenant ON rule_custom_fields(tenant_id)
 
 -- Indexes for 规则命中日志
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_rule_hit_trace ON rule_hit_logs(tenant_id, trace_key, rule_id, rule_version)

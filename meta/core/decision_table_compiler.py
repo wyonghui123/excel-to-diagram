@@ -138,8 +138,12 @@ def parse_json_field(value: Any) -> Any:
     return value
 
 
-def allowed_fields_for_object(object_id: Any) -> Optional[Set[str]]:
-    """从事实目录派生对象可引用事实（字段/系统字段/派生度量，M6 目录内引用）。"""
+def allowed_fields_for_object(
+        object_id: Any,
+        *,
+        custom_fields: Optional[Iterable[Any]] = None,
+) -> Optional[Set[str]]:
+    """从事实目录派生对象可引用事实（字段/系统字段/派生度量/自定义字段）。"""
     object_id = str(object_id or '').strip()
     if not object_id:
         return None
@@ -148,7 +152,7 @@ def allowed_fields_for_object(object_id: Any) -> Optional[Set[str]]:
         return None
     try:
         from meta.core.rule_fact_catalog import object_facts
-        catalog = object_facts(object_id)
+        catalog = object_facts(object_id, custom_fields=custom_fields)
         if catalog is not None:
             return {item['field_id'] for item in catalog.get('facts') or []}
     except Exception:  # noqa: BLE001 - 目录不可用时退回字段集合
@@ -450,6 +454,7 @@ def _normalize_entry(entry: Any, *, table_code: str,
 
 def validate_table(table: Any, entries: Sequence[Any], *,
                    allowed_fields: Optional[Iterable[str]] = None,
+                   custom_fields: Optional[Iterable[Any]] = None,
                    strict: bool = False,
                    overlap_mode: Optional[str] = None,
                    allowlist: Optional[Mapping[str, Mapping[str, Any]]] = None,
@@ -480,7 +485,8 @@ def validate_table(table: Any, entries: Sequence[Any], *,
     if allowed_fields is not None:
         facts = set(str(item) for item in allowed_fields)
     elif object_id:
-        facts = allowed_fields_for_object(object_id)
+        facts = allowed_fields_for_object(
+            object_id, custom_fields=custom_fields)
         if facts is None:
             errors.append(prefix + 'object_id 引用的对象不存在: %s' % object_id)
     writable_fields = None
@@ -607,13 +613,15 @@ def _sort_entries(entries: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 def compile_table(table: Any, entries: Sequence[Any], *,
                   allowed_fields: Optional[Iterable[str]] = None,
+                  custom_fields: Optional[Iterable[Any]] = None,
                   strict: bool = False,
                   overlap_mode: Optional[str] = None,
                   allowlist: Optional[Mapping[str, Mapping[str, Any]]] = None,
                   ) -> Dict[str, Any]:
     """校验并编译决策表为只读内存模型；失败抛 ``DecisionTableCompileError``。"""
     report = validate_table(
-        table, entries, allowed_fields=allowed_fields, strict=strict,
+        table, entries, allowed_fields=allowed_fields,
+        custom_fields=custom_fields, strict=strict,
         overlap_mode=overlap_mode, allowlist=allowlist)
     if report['errors']:
         raise DecisionTableCompileError(
@@ -624,7 +632,8 @@ def compile_table(table: Any, entries: Sequence[Any], *,
     if allowed_fields is not None:
         facts = set(str(item) for item in allowed_fields)
     else:
-        facts = allowed_fields_for_object(_get(table, 'object_id'))
+        facts = allowed_fields_for_object(
+            _get(table, 'object_id'), custom_fields=custom_fields)
     decision_type = str(_get(table, 'decision_type') or '').strip()
     writable_fields = None
     if allowed_fields is None:

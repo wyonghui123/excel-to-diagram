@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Set
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set
 
 from meta.core.models import registry
 from meta.core.rule_metrics import DEFAULT_METRIC_REGISTRY
@@ -21,6 +21,117 @@ from meta.core.rule_predicate import (
     operator_catalog,
     operators_for_field_type,
 )
+
+#: 事实来源 owner 词表（M9b-0 / §15.2.1）；消费者不得私造字符串来源。
+FACT_SOURCE_SPECS: tuple = (
+    {'id': 'object_field', 'label': '对象字段', 'extensible': False},
+    {'id': 'object_field_alias', 'label': '对象字段别名', 'extensible': False},
+    {'id': 'system', 'label': '系统字段', 'extensible': False},
+    {'id': 'derived_metric', 'label': '派生指标', 'extensible': False},
+    {'id': 'decision', 'label': '命名决策输出', 'extensible': False},
+    {'id': 'context', 'label': '定制上下文', 'extensible': False},
+    {'id': 'custom_field', 'label': '自定义字段', 'extensible': False},
+    {'id': 'extension_provider', 'label': '扩展事实 Provider', 'extensible': True},
+)
+FACT_SOURCE_IDS: tuple = tuple(item['id'] for item in FACT_SOURCE_SPECS)
+EXTENSIBLE_FACT_SOURCES: tuple = tuple(
+    item['id'] for item in FACT_SOURCE_SPECS if item.get('extensible'))
+
+_FACT_PROVIDERS: Dict[str, Callable[[str], List[Dict[str, Any]]]] = {}
+
+
+def fact_source_specs() -> List[Dict[str, Any]]:
+    return [dict(item) for item in FACT_SOURCE_SPECS]
+
+
+def register_fact_provider(
+        source: str,
+        provider: Callable[[str], List[Dict[str, Any]]]) -> None:
+    """注册扩展事实 provider；只接受 owner 声明的 extensible 来源。"""
+    source = str(source or '').strip()
+    if source not in EXTENSIBLE_FACT_SOURCES:
+        raise ValueError(
+            '事实来源 %r 未在 FACT_SOURCE_SPECS 登记为 extensible' % source)
+    if not callable(provider):
+        raise TypeError('fact provider 必须可调用')
+    _FACT_PROVIDERS[source] = provider
+
+
+def unregister_fact_provider(source: str) -> None:
+    _FACT_PROVIDERS.pop(str(source or '').strip(), None)
+
+
+def clear_fact_providers() -> None:
+    _FACT_PROVIDERS.clear()
+
+
+def _provider_fact(source: str, raw: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(raw, Mapping):
+        return None
+    field_id = str(raw.get('field_id') or '').strip()
+    if not field_id:
+        return None
+    data_type = str(raw.get('data_type') or 'string').strip().lower()
+    from meta.core.rule_custom_fields import is_supported_data_type
+    if not is_supported_data_type(data_type):
+        raise ValueError(
+            '[RULE_CUSTOM_FIELD_TYPE_INVALID] 事实 %s 类型不受支持: %r'
+            % (field_id, data_type))
+    return {
+        'field_id': field_id,
+        'source': source,
+        'data_type': data_type,
+        'label': str(raw.get('label') or field_id),
+        'description': str(raw.get('description') or ''),
+        'nullable': bool(raw.get('nullable', True)),
+        'allowed_operators': _allowed_for_type(data_type),
+    }
+
+
+def custom_field_facts(
+        custom_fields: Optional[Iterable[Any]]) -> List[Dict[str, Any]]:
+    """把自定义字段元数据（CustomFieldSpec / dict）转为事实目录项。
+
+    只有 status=active 的字段进入可引用事实；数据类型必须属于
+    rule_predicate owner 的类型组，未知类型显式报错不静默回退。
+    """
+    from meta.core.rule_custom_fields import (
+        RULE_CUSTOM_FIELD_TYPE_INVALID,
+        custom_field_spec_from_mapping,
+        is_supported_data_type,
+    )
+    from meta.core.rule_custom_fields import CustomFieldSpec
+
+    items: List[Dict[str, Any]] = []
+    for raw in custom_fields or []:
+        if isinstance(raw, CustomFieldSpec):
+            spec = raw
+        elif isinstance(raw, Mapping):
+            spec = custom_field_spec_from_mapping(raw)
+        else:
+            continue
+        if not spec.field_id or not spec.object_id:
+            continue
+        if spec.status != 'active':
+            continue
+        if not is_supported_data_type(spec.data_type):
+            raise ValueError(
+                '[%s] 自定义字段 %s.%s 类型不受支持: %r'
+                % (RULE_CUSTOM_FIELD_TYPE_INVALID, spec.object_id,
+                   spec.field_id, spec.data_type))
+        items.append({
+            'field_id': spec.field_id,
+            'source': 'custom_field',
+            'data_type': spec.data_type,
+            'label': spec.label or spec.field_id,
+            'description': spec.description or '',
+            'nullable': bool(spec.nullable),
+            'storage_column': spec.storage_column,
+            'permission_scope': spec.permission_scope,
+            'allowed_operators': _allowed_for_type(spec.data_type),
+        })
+    return items
+
 
 _SYSTEM_FACT_FIELDS: Dict[str, Dict[str, Any]] = {
     'id': {'data_type': 'integer', 'label': 'ID'},
@@ -99,10 +210,14 @@ def _field_fact(field: Any) -> Optional[Dict[str, Any]]:
     }
 
 
-def object_facts(object_id: str,
-                 decision_fields: Optional[Mapping[str, Iterable[str]]] = None
-                 ) -> Optional[Dict[str, Any]]:
-    """单对象事实目录（字段 + 系统字段 + 派生度量 + 命名决策输出）。"""
+def object_facts(
+        object_id: str,
+        decision_fields: Optional[Mapping[str, Iterable[str]]] = None,
+        *,
+        custom_fields: Optional[Iterable[Any]] = None,
+        providers: Optional[Mapping[str, Callable[[str], List[Dict[str, Any]]]]] = None,
+) -> Optional[Dict[str, Any]]:
+    """单对象事实目录（字段 + 系统字段 + 派生度量 + 上下文 + 自定义字段 + 决策输出）。"""
     meta_object = registry.get(str(object_id or ''))
     if meta_object is None:
         return None
@@ -165,6 +280,29 @@ def object_facts(object_id: str,
         seen.add(fact['field_id'])
         facts.append(fact)
 
+    for fact in custom_field_facts(custom_fields):
+        if fact['field_id'] in seen:
+            continue
+        seen.add(fact['field_id'])
+        facts.append(fact)
+
+    active_providers = dict(_FACT_PROVIDERS)
+    if providers:
+        active_providers.update(dict(providers))
+    for source, provider in sorted(active_providers.items()):
+        if source not in EXTENSIBLE_FACT_SOURCES or not callable(provider):
+            continue
+        try:
+            raw_facts = provider(object_id) or []
+        except Exception:  # noqa: BLE001 - provider 失败不中断内置事实目录
+            raw_facts = []
+        for raw in raw_facts:
+            fact = _provider_fact(source, raw)
+            if fact is None or fact['field_id'] in seen:
+                continue
+            seen.add(fact['field_id'])
+            facts.append(fact)
+
     for key, fields in sorted((decision_fields or {}).items()):
         for field_id in sorted(fields or ()):
             fact_id = 'decisions.%s.%s' % (key, field_id)
@@ -192,9 +330,14 @@ def object_facts(object_id: str,
 
 def allowed_facts_for_object(
         object_id: str,
-        decision_fields: Optional[Mapping[str, Iterable[str]]] = None
+        decision_fields: Optional[Mapping[str, Iterable[str]]] = None,
+        *,
+        custom_fields: Optional[Iterable[Any]] = None,
+        providers: Optional[Mapping[str, Callable[[str], List[Dict[str, Any]]]]] = None,
 ) -> Set[str]:
-    catalog = object_facts(object_id, decision_fields) or {}
+    catalog = object_facts(
+        object_id, decision_fields, custom_fields=custom_fields,
+        providers=providers) or {}
     return {item['field_id'] for item in catalog.get('facts') or []}
 
 

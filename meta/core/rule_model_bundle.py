@@ -392,7 +392,133 @@ def export_bundle(
             if loaded:
                 bundle.setdefault('variants', []).append(
                     _variant_item_from_loaded(loaded))
+        bundle['required_custom_fields'] = _derive_required_custom_fields(
+            bundle, data_source)
     return bundle
+
+
+def _bundle_custom_field_refs(bundle: Mapping[str, Any]) -> set:
+    """从待导出/待校验规则（decision_table entries）派生 (object_id, field_id) 引用。"""
+    refs = set()
+    for table in bundle.get('tables') or []:
+        if not isinstance(table, Mapping):
+            continue
+        object_id = str(table.get('object_id') or '').strip()
+        if not object_id:
+            continue
+        for entry in table.get('entries') or []:
+            if not isinstance(entry, Mapping):
+                continue
+            for key in ('condition', 'output'):
+                for field_id in rule_custom_fields.referenced_field_ids(
+                        entry.get(key)):
+                    if rule_custom_fields.is_valid_field_id(field_id):
+                        refs.add((object_id, field_id))
+    return refs
+
+
+def _derive_required_custom_fields(
+        bundle: Mapping[str, Any],
+        data_source=None,
+) -> List[Dict[str, Any]]:
+    """M9b-2：required_custom_fields 从规则实际引用派生（不靠人工声明）。"""
+    refs = _bundle_custom_field_refs(bundle)
+    if not refs:
+        return []
+    rows_by_object: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    if data_source is not None:
+        try:
+            from meta.services.rule_custom_field_service import (
+                RuleCustomFieldService,
+            )
+            service = RuleCustomFieldService(data_source)
+            for object_id in sorted({item[0] for item in refs}):
+                rows_by_object[object_id] = {
+                    row.get('field_id'): row
+                    for row in service.list_fields(
+                        object_id, include_inactive=True, include_draft=True)
+                }
+        except Exception:  # noqa: BLE001 - 导出阶段无 DB 元数据时保留占位
+            rows_by_object = {}
+    result: List[Dict[str, Any]] = []
+    for object_id, field_id in sorted(refs):
+        row = (rows_by_object.get(object_id) or {}).get(field_id)
+        if row is None:
+            for candidate in (rows_by_object.get(object_id) or {}).values():
+                if field_id in (candidate.get('previous_ids') or []):
+                    row = candidate
+                    break
+        result.append({
+            'object_id': object_id,
+            'field_id': field_id,
+            'data_type': str((row or {}).get('data_type') or 'string'),
+        })
+    return result
+
+
+def _validate_required_custom_fields(
+        bundle: Mapping[str, Any],
+        data_source,
+        errors: List[str],
+) -> None:
+    """校验 required_custom_fields 与规则引用一致，且目标端字段存在/active/类型兼容。"""
+    required_fields = bundle.get('required_custom_fields')
+    if not isinstance(required_fields, list):
+        return
+    actual = []
+    for item in required_fields:
+        if not isinstance(item, Mapping):
+            continue
+        object_id = str(item.get('object_id') or '').strip()
+        field_id = str(item.get('field_id') or '').strip()
+        if object_id and field_id:
+            actual.append((object_id, field_id))
+    expected = _bundle_custom_field_refs(bundle)
+    missing = sorted(expected - set(actual))
+    extra = sorted(set(actual) - expected)
+    if missing or extra:
+        errors.append(_bundle_error(
+            RULE_MODEL_BUNDLE_INVALID,
+            'required_custom_fields 与规则实际引用不一致'
+            '（missing=%s, extra=%s）'
+            % ([('%s.%s' % pair) for pair in missing],
+               [('%s.%s' % pair) for pair in extra])))
+    if data_source is None:
+        return
+    try:
+        from meta.services.rule_custom_field_service import (
+            RuleCustomFieldService,
+        )
+        service = RuleCustomFieldService(data_source)
+        for index, item in enumerate(required_fields):
+            if not isinstance(item, Mapping):
+                continue
+            object_id = str(item.get('object_id') or '').strip()
+            field_id = str(item.get('field_id') or '').strip()
+            data_type = str(item.get('data_type') or '').strip().lower()
+            row = service.get_field(
+                object_id, field_id, include_inactive=True)
+            if row is None:
+                errors.append(_bundle_error(
+                    rule_custom_fields.RULE_CUSTOM_FIELD_MISSING,
+                    'required_custom_fields[%d] 字段不存在: %s.%s'
+                    % (index, object_id, field_id)))
+                continue
+            if row.get('status') != 'active':
+                errors.append(_bundle_error(
+                    rule_custom_fields.RULE_CUSTOM_FIELD_INCOMPATIBLE,
+                    'required_custom_fields[%d] 字段 %s.%s 状态为 %r（需 active）'
+                    % (index, object_id, field_id, row.get('status'))))
+            resolved_type = str(row.get('data_type') or '').strip().lower()
+            if data_type and data_type != resolved_type:
+                errors.append(_bundle_error(
+                    rule_custom_fields.RULE_CUSTOM_FIELD_INCOMPATIBLE,
+                    'required_custom_fields[%d] 字段 %s.%s 类型不兼容'
+                    '（bundle=%s, 目标=%s）'
+                    % (index, object_id, field_id, data_type, resolved_type)))
+    except Exception as exc:  # noqa: BLE001 - 校验阶段 DB 不可用不误报缺失
+        if 'no such table' not in str(exc).lower():
+            raise
 
 
 def _has_db_row(data_source, sql: str, params: tuple = ()) -> bool:
@@ -897,6 +1023,7 @@ def validate_bundle(
         definitions = []
     if version == 2:
         _validate_bundle_v2_sections(bundle, errors)
+        _validate_required_custom_fields(bundle, data_source, errors)
 
     if allowlist is None:
         try:
@@ -913,6 +1040,34 @@ def validate_bundle(
     table_keys = [key for key in table_spec['key_fields']]
     table_allowed = set(table_keys) | set(table_spec['value_fields']) | {'entries'}
     entry_allowed = set(_TABLE_ENTRY_FIELDS)
+
+    # M9b-2：bundle 内 required_custom_fields 作为编译期目标端自定义字段契约
+    custom_fields_by_object: Dict[str, List[Dict[str, Any]]] = {}
+    custom_field_service = None
+    if data_source is not None:
+        try:
+            from meta.services.rule_custom_field_service import (
+                RuleCustomFieldService,
+            )
+            custom_field_service = RuleCustomFieldService(data_source)
+        except Exception:  # noqa: BLE001
+            custom_field_service = None
+    for raw_item in bundle.get('required_custom_fields') or []:
+        if not isinstance(raw_item, Mapping):
+            continue
+        object_id = str(raw_item.get('object_id') or '').strip()
+        field_id = str(raw_item.get('field_id') or '').strip()
+        if not object_id or not field_id:
+            continue
+        row = dict(raw_item)
+        row.setdefault('status', 'active')
+        if custom_field_service is not None:
+            db_row = custom_field_service.get_field(
+                object_id, field_id, include_inactive=True)
+            if db_row is None or db_row.get('status') != 'active':
+                continue
+            row = db_row
+        custom_fields_by_object.setdefault(object_id, []).append(row)
 
     table_codes = set()
     normalized_tables: List[Dict[str, Any]] = []
@@ -949,6 +1104,8 @@ def validate_bundle(
         normalized = service._normalize_decision('decision_table', dict(item))
         report = validate_table(
             normalized, normalized.get('entries') or [],
+            custom_fields=custom_fields_by_object.get(
+                str(normalized.get('object_id') or '')),
             overlap_mode=mode, allowlist=allowlist)
         for message in report.get('errors') or []:
             errors.append('%s: %s' % (path, message))
@@ -1086,16 +1243,13 @@ def import_bundle(
             'warnings': report['warnings'],
             'tables': [], 'definitions': [], 'variants': [],
         }
-    if bundle.get('bundle_version') == 2 and any(
-            bundle.get(field)
-            for field in ('required_custom_fields', 'package')):
+    if bundle.get('bundle_version') == 2 and bundle.get('package'):
         return {
             'bundle_hash': digest,
             'status': 'invalid',
             'errors': [_bundle_error(
                 RULE_MODEL_BUNDLE_INVALID,
-                'bundle v2 的 required_custom_fields/package '
-                '导入尚未启用（M9b/M9c 交付后开放）')],
+                'bundle v2 的 package 导入尚未启用（M9c Deferred，触发后开放）')],
             'warnings': report['warnings'],
             'tables': [], 'definitions': [], 'variants': [],
         }
