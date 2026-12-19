@@ -320,7 +320,8 @@ function normalizeViewContext(raw, treeViews, objectTypes, menuCode) {
           objectType: String(b.object),
           field: String(b.field),
           flag: String(b.flag),
-          hint: String(b.hint || '')
+          hint: String(b.hint || ''),
+          inactiveHint: String(b.inactive_hint || '')
         }))
       : []
     runtimeConfig = {

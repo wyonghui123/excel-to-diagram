@@ -869,6 +869,7 @@ def parse_value_help(data: Dict[str, Any]) -> Optional["ValueHelpConfig"]:
                 enum_type_id=sd.get("enum_type_id", ""),
                 filter_by_dimension=sd.get("filter_by_dimension", {}),
                 value_filter=sd.get("value_filter", {}),
+                depends_on=sd.get("depends_on", {}) or {},
                 sort_by=sd.get("sort_by", ""),
                 i18n_join_fields=sd.get("i18n_join_fields", []),
                 default_value_code=sd.get("default_value_code", ""),
@@ -1332,6 +1333,12 @@ def _parse_list_data_source(data: Any, where: str) -> Dict[str, Any]:
         'total_path': total_path,
         'params_map': dict(params_map),
     }
+    # [OM-UI-P3] 固定查询参数（只读 facade 需要默认 purpose/hierarchy_id 等时声明）
+    fixed_query = data.get('query') or {}
+    if not isinstance(fixed_query, dict):
+        raise ValueError(f'{where}.query: 必须是对象')
+    if fixed_query:
+        result['query'] = {str(k): v for k, v in fixed_query.items()}
     if params_from_context:
         result['params_from_context'] = params_from_context
     return result
@@ -1660,7 +1667,12 @@ def parse_ui_detail_tab(data: Dict[str, Any]) -> 'UIDetailTab':
     #   row_key/columns/empty_text）：原样收进 props（既有透传字段，旧对象无新增 key），
     #   前端 detailSections 由 props 兜底读取；不新增 dataclass 字段避免旧 ui-config 快照漂移。
     props = dict(data.get("props") or {})
-    for extra_key in ("query", "params_from_context", "row_key", "columns", "empty_text"):
+    for extra_key in (
+        "query", "params_from_context", "row_key", "columns", "empty_text", "trace_spec",
+        # [OM-UI-P2] remote_tree 分区声明字段（服务端树只读展示）
+        "method", "node_id_field", "label_field", "code_field", "parent_field",
+        "search_param", "root_param", "search_placeholder",
+    ):
         if extra_key in data and extra_key not in props:
             props[extra_key] = data.get(extra_key)
 

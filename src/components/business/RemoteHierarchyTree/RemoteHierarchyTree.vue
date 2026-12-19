@@ -15,17 +15,17 @@
     </div>
 
     <div class="rht-toolbar">
-      <AppButton v-if="!source.flat" variant="text" size="sm" @click="handleToggleExpandAll">
+      <AppButton v-if="!source.flat && selectable" variant="text" size="sm" @click="handleToggleExpandAll">
         <el-icon :size="14">
           <component :is="isAllExpanded ? Fold : Expand" />
         </el-icon>
         {{ isAllExpanded ? '收起' : '展开' }}
       </AppButton>
-      <AppButton variant="text" size="sm" @click="handleSelectAll">
+      <AppButton v-if="selectable" variant="text" size="sm" @click="handleSelectAll">
         <el-icon :size="14"><Select /></el-icon>
         全选
       </AppButton>
-      <AppButton variant="text" size="sm" @click="handleClear">
+      <AppButton v-if="selectable" variant="text" size="sm" @click="handleClear">
         <el-icon :size="14"><CircleClose /></el-icon>
         清空
       </AppButton>
@@ -51,7 +51,7 @@
         :data="treeData"
         :props="treeProps"
         node-key="id"
-        show-checkbox
+        :show-checkbox="selectable"
         :check-strictly="false"
         :default-expand-all="!!source.flat"
         :default-expanded-keys="expandedKeys"
@@ -60,6 +60,7 @@
         :filter-node-method="filterNodeMethod"
         :indent="source.flat ? 12 : 16"
         @check="handleCheck"
+        @node-expand="handleNodeExpand"
       >
         <template #default="{ data }">
           <span class="rht-node">
@@ -95,7 +96,7 @@
  *   - 过滤事实由 MOMP 调服务端 scope-resolve 产出，本组件不计算业务过滤
  *   - 视图切换通过 key 重挂载 + scopeIds[scopeKey] 恢复勾选
  */
-import { ref, computed, watch, onMounted, nextTick, shallowRef } from 'vue'
+import { ref, computed, watch, onMounted, nextTick, shallowRef, triggerRef, inject } from 'vue'
 import {
   Search, Loading, Expand, Fold, Select, CircleClose, RefreshRight
 } from '@element-plus/icons-vue'
@@ -103,6 +104,7 @@ import { apiV1, apiV2, apiRoot } from '@/utils/httpClient'
 import { AppButton } from '@/components/ui/AppButton'
 import { AppInput } from '@/components/ui/AppInput'
 import { createScopeGuard } from '@/composables/scopeGuard'
+import { buildParamsFromContext } from '@/utils/viewContextParams'
 import {
   normalizeTreeNodes,
   collectAllKeys,
@@ -121,10 +123,18 @@ const props = defineProps({
   params: { type: Object, default: () => ({}) },
   scopeKey: { type: String, required: true },
   // MOMP 传入 page.scopeIds，读 scopeIds[scopeKey] = { selected, effective }
-  scopeIds: { type: Object, default: () => ({}) }
+  scopeIds: { type: Object, default: () => ({}) },
+  // [OM-UI-P2] 只读树分区（详情历史版本树）：不可勾选，支持上下文参数注入
+  readonly: { type: Boolean, default: false },
+  selectable: { type: Boolean, default: true },
+  paramsFromContext: { type: Object, default: null }
 })
 
 const emit = defineEmits(['scope-change', 'load', 'error'])
+
+const viewContext = inject('hubViewContext', null)
+const contextParams = computed(() => buildParamsFromContext(props.paramsFromContext, viewContext))
+const expandedRoots = new Set()
 
 const treeRef = shallowRef(null)
 const treeData = shallowRef([])
@@ -153,13 +163,16 @@ function badgesOf(data) {
   }).filter((b) => b.label !== '')
 }
 
-function requestTree() {
+function requestTree(rootId) {
   const endpoint = splitEndpoint(props.source.treeEndpoint)
   const namespace = endpoint.version === 'v2'
     ? apiV2
     : (endpoint.version === 'root' ? apiRoot : apiV1)
   const method = String(props.source.method || 'get').toLowerCase()
-  const params = { ...(props.params || {}) }
+  const params = { ...(props.params || {}), ...(contextParams.value || {}) }
+  if (rootId !== undefined && rootId !== null && props.source.rootParam) {
+    params[props.source.rootParam] = rootId
+  }
   if (method === 'post') return namespace.post(endpoint.path, params)
   if (method === 'put') return namespace.put(endpoint.path, params)
   return namespace.get(endpoint.path, { params })
@@ -173,6 +186,7 @@ async function loadTreeData() {
   }
   loading.value = true
   error.value = ''
+  expandedRoots.clear()
   try {
     const result = await requestTree()
     if (result && result.success === false) {
@@ -249,6 +263,39 @@ watch(checkedKeysFromScope, (newKeys) => {
   })
 })
 
+/**
+ * [OM-UI-P1] root_id 懒加载：展开未加载子级且节点声明 child_count>0 时按 root_param 拉取子树并挂载。
+ * 服务端首屏返回完整树时不触发（children 已有值）。
+ */
+async function handleNodeExpand(data) {
+  if (!props.source?.rootParam || !data) return
+  const nodeId = data.originalId ?? data.id
+  if (nodeId === undefined || nodeId === null) return
+  const key = String(nodeId)
+  if (Array.isArray(data.children) && data.children.length) return
+  if (expandedRoots.has(key)) return
+  const childCount = Number(data.child_count ?? data.childCount ?? 0)
+  if (childCount <= 0) return
+  expandedRoots.add(key)
+  try {
+    const result = await requestTree(nodeId)
+    if (!result || result.success === false) return
+    const { nodes } = extractTreeNodes(result)
+    const normalized = normalizeTreeNodes(nodes, {
+      nodeIdField: props.source.nodeIdField,
+      parentField: props.source.parentField,
+      labelField: props.source.labelField,
+      codeField: props.source.codeField
+    })
+    if (normalized.length) {
+      data.children = normalized
+      triggerRef(treeData)
+    }
+  } catch (e) {
+    expandedRoots.delete(key)
+  }
+}
+
 function handleSearch(query) {
   treeRef.value?.filter(query)
 }
@@ -307,7 +354,12 @@ async function handleRefresh() {
 }
 
 watch(
-  () => [props.source?.treeEndpoint, props.source?.method, JSON.stringify(props.params || {})],
+  () => [
+    props.source?.treeEndpoint,
+    props.source?.method,
+    JSON.stringify(props.params || {}),
+    contextParams.value ? JSON.stringify(contextParams.value) : ''
+  ],
   () => { loadTreeData() }
 )
 

@@ -19,6 +19,7 @@ import AttachmentSection from './AttachmentSection.vue'
 import HistorySection from './HistorySection.vue'
 import ReadonlyAggregateSection from '../ReadonlyAggregateSection/ReadonlyAggregateSection.vue'
 import RemoteTableSection from '../RemoteTableSection/RemoteTableSection.vue'
+import RemoteHierarchyTree from '../RemoteHierarchyTree/RemoteHierarchyTree.vue'
 
 /** main_content 内层只可能是这几种（其余类型在本层原本不渲染）。 */
 export const MAIN_CONTENT_SECTION_TYPES = Object.freeze([
@@ -27,7 +28,8 @@ export const MAIN_CONTENT_SECTION_TYPES = Object.freeze([
   'annotation',
   'attachment',
   'history',
-  'remote_table'
+  'remote_table',
+  'remote_tree'
 ])
 
 export const SECTION_COMPONENTS = Object.freeze({
@@ -37,7 +39,8 @@ export const SECTION_COMPONENTS = Object.freeze({
   attachment: AttachmentSection,
   history: HistorySection,
   readonly_aggregate: ReadonlyAggregateSection,
-  remote_table: RemoteTableSection
+  remote_table: RemoteTableSection,
+  remote_tree: RemoteHierarchyTree
 })
 
 /**
@@ -145,6 +148,17 @@ export function buildSectionProps(section, ctx) {
         parentData: formData || {},
         onRefresh: handlers.onRefresh
       }
+    case 'remote_tree': {
+      const props = section.props || {}
+      return {
+        source: props.source || {},
+        params: props.params || {},
+        scopeKey: props.scopeKey || (section && section.key) || 'remote_tree',
+        readonly: props.readonly !== false,
+        selectable: props.selectable !== false,
+        paramsFromContext: props.paramsFromContext || null
+      }
+    }
     default:
       // 顶层未知 type 走兜底 FieldGroupSection，props 与 standard 一致（对应原 v-else）
       return standardProps

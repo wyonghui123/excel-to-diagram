@@ -135,11 +135,19 @@ export function useDetailPageView({
     return policy[props.objectType] || {}
   })
 
+  // [OM-UI-P3] 开关关闭时的兼容提示（声明文案，非只读）
+  const runtimeHintPolicy = inject('runtimeFieldHints', null)
+  const runtimeFieldHints = computed(() => {
+    const policy = unref(runtimeHintPolicy) || {}
+    return policy[props.objectType] || {}
+  })
+
   const computedFieldDefs = computed(() => buildDetailFieldDefs({
     entityMeta: entityMeta.value,
     effectiveMode: effectiveMode.value,
     id: props.id,
-    runtimeReadonly: runtimeReadonlyFields.value
+    runtimeReadonly: runtimeReadonlyFields.value,
+    runtimeHints: runtimeFieldHints.value
   }))
 
   // [2026-10-21 自解释说明] 详情页顶部「这是什么」说明文案。

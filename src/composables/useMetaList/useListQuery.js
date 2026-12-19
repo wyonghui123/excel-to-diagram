@@ -217,8 +217,10 @@ export function createListQuery(ctx) {
       //   从注入的视图上下文取值；旧页面无注入或未声明映射时参数零变化。
       const declared = metaConfig.value?.list?.data_source
       const fetcher = config.fetcher || (declared
-        ? buildFetcher(declared, () => buildParamsFromContext(
-          declared.params_from_context, hubViewContext))
+        ? buildFetcher(declared, () => ({
+          ...(declared.query || {}),
+          ...buildParamsFromContext(declared.params_from_context, hubViewContext)
+        }))
         : null)
       const result = await (fetcher
         ? fetcher({ page: pagination.current, pageSize: pagination.pageSize, ...params })

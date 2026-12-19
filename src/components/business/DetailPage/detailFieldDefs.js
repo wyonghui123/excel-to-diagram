@@ -1,4 +1,4 @@
-export function buildDetailFieldDefs({ entityMeta, effectiveMode, id, runtimeReadonly = {} }) {
+export function buildDetailFieldDefs({ entityMeta, effectiveMode, id, runtimeReadonly = {}, runtimeHints = {} }) {
   if (!entityMeta?.fields) return {}
   const defs = {}
   const isAddMode = effectiveMode === 'add' || id === 'new'
@@ -81,7 +81,9 @@ export function buildDetailFieldDefs({ entityMeta, effectiveMode, id, runtimeRea
       required: f.required === true,
       editable: fieldEditable,
       readonly: fieldReadonly,
-      readonlyHint: typeof runtimeHint === 'string' ? runtimeHint : '',
+      readonlyHint: typeof runtimeHint === 'string'
+        ? runtimeHint
+        : String((runtimeHints && runtimeHints[f.id]) || ''),
       immutable: isImmutable && !isAddMode,
       placeholder: f.ui?.placeholder || '',
       options: f.enum_values || f.options || undefined,

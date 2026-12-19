@@ -23,6 +23,9 @@ export class BOSearchHelpService extends BOBaseService {
     if (params.value_filter && Object.keys(params.value_filter).length > 0) {
       queryParams.set('value_filter', JSON.stringify(params.value_filter))
     }
+    if (params.depends_on && Object.keys(params.depends_on).length > 0) {
+      queryParams.set('depends_on', JSON.stringify(params.depends_on))
+    }
     if (params.hierarchy && Object.keys(params.hierarchy).length > 0) {
       queryParams.set('hierarchy', JSON.stringify(params.hierarchy))
     }

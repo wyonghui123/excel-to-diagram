@@ -273,6 +273,8 @@ export function buildDetailSections({ entityMeta, effectiveMode, id, internalEdi
       } else if (tab.type === 'readonly_aggregate') {
         const rawProps = tab.props || {}
         const paramsFromContext = tab.params_from_context || rawProps.params_from_context || null
+        // [OM-UI-P2] 口径/来源追溯展示声明（未声明时 traceSpec 不出现，旧分区输出不变）
+        const traceSpec = tab.trace_spec || rawProps.trace_spec || null
         sections.push({
           key: tab.id || 'permission_preview',
           label: tab.label || '权限预览',
@@ -281,6 +283,48 @@ export function buildDetailSections({ entityMeta, effectiveMode, id, internalEdi
           props: {
             ...rawProps,
             endpoint: (tab.endpoint || rawProps.endpoint || '').replace('{id}', String(id)),
+            ...(paramsFromContext ? { paramsFromContext } : {}),
+            ...(traceSpec ? { traceSpec } : {})
+          }
+        })
+      } else if (tab.type === 'remote_tree') {
+        // [OM-UI-P2] 通用远程只读树分区（服务端树，按 as_of 等上下文只读展示；不可勾选）
+        const rawProps = tab.props || {}
+        const pick = (directKey, propKey) => (
+          tab[directKey] !== undefined ? tab[directKey] : rawProps[propKey]
+        )
+        const rawQuery = pick('query', 'query') || {}
+        const interpolatedQuery = {}
+        for (const [k, v] of Object.entries(rawQuery)) {
+          interpolatedQuery[k] = (typeof v === 'string' && v.includes('{id}'))
+            ? v.replace(/\{id\}/g, String(id))
+            : v
+        }
+        const source = {
+          treeEndpoint: tab.endpoint || rawProps.endpoint || '',
+          method: String(pick('method', 'method') || 'get').toLowerCase(),
+          queryParams: interpolatedQuery,
+          nodeIdField: pick('node_id_field', 'node_id_field') || 'id',
+          labelField: pick('label_field', 'label_field') || 'name',
+          codeField: pick('code_field', 'code_field') || 'code',
+          parentField: pick('parent_field', 'parent_field') || 'parent_id',
+          searchParam: pick('search_param', 'search_param') || '',
+          rootParam: pick('root_param', 'root_param') || '',
+          searchPlaceholder: pick('search_placeholder', 'search_placeholder') || '',
+          emptyText: pick('empty_text', 'empty_text') || '暂无数据'
+        }
+        const paramsFromContext = tab.params_from_context || rawProps.params_from_context || null
+        sections.push({
+          key: tab.id || 'remote_tree',
+          label: tab.label || tab.id || '树',
+          icon: tab.icon || 'tree',
+          type: 'remote_tree',
+          display: tab.display || 'always',
+          props: {
+            source,
+            scopeKey: tab.id || 'remote_tree',
+            readonly: true,
+            selectable: false,
             ...(paramsFromContext ? { paramsFromContext } : {})
           }
         })

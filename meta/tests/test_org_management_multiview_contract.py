@@ -315,5 +315,67 @@ class OrgStructureFacadeSsotTest(unittest.TestCase):
             self.assertIn(perm, self.source)
 
 
+class OrgClassificationCascadeContractTest(unittest.TestCase):
+    def test_org_subtype_depends_on_uses_domain_policy_resolver(self):
+        data = _load('org')
+        fields = {f['id']: f for f in data['fields']}
+        vh = fields['org_subtype']['value_help']
+        dep = vh['source']['depends_on']
+        self.assertEqual(dep['parent_field'], 'org_kind')
+        self.assertEqual(dep['resolver'], 'meta.core.org_domain:get_subtypes_for_kind')
+        self.assertTrue(dep.get('required', True))
+        bindings = vh['behavior']['parameter_bindings']
+        self.assertTrue(any(b['local_field'] == 'org_kind' and b.get('required') for b in bindings))
+        # 不复制第二份值域：resolver 返回合法子类型集合
+        from meta.core.org_domain import get_subtypes_for_kind
+        self.assertEqual(list(get_subtypes_for_kind('legal_entity')), ['company'])
+        self.assertIn('business_unit', get_subtypes_for_kind('operating_unit'))
+
+    def test_enum_provider_dependency_filters_and_requires_parent(self):
+        from meta.core.models_value_help import ValueHelpSource
+        from meta.core.value_help_providers import EnumValueHelpProvider
+
+        captured = {}
+
+        class _StubBoProvider:
+            def search(self, query, search_fields, filters, page, page_size, sort, user_context=None):
+                captured['filters'] = dict(filters)
+                return {'data': [{'value': 'company', 'display': '公司', 'code': 'company'}],
+                        'total': 1, 'has_more': False}
+
+        source = ValueHelpSource(
+            type='enum', enum_type_id='org_subtype',
+            depends_on={
+                'parent_field': 'org_kind',
+                'resolver': 'meta.core.org_domain:get_subtypes_for_kind',
+                'required': True,
+            },
+        )
+        provider = EnumValueHelpProvider(source)
+        provider._bo_provider = _StubBoProvider()
+        result = provider.search('', [], {'org_kind': 'legal_entity'}, 1, 20, [], None)
+        self.assertEqual(result['total'], 1)
+        self.assertEqual(captured['filters'].get('code__in'), 'company')
+        self.assertNotIn('org_kind', captured['filters'])
+        # 缺父级字段值 → 空集（级联未选）
+        self.assertEqual(provider.search('', [], {}, 1, 20, [], None)['total'], 0)
+
+    def test_org_type_not_primary_filter_and_trace_spec_declared(self):
+        data = _load('org')
+        # 过滤主维度只有 org_kind/org_subtype，不含兼容列 org_type
+        filter_spec = data['ui_view_config']['list'].get('filters') or []
+        filter_fields = [f.get('field') for f in filter_spec]
+        self.assertIn('org_kind', filter_fields)
+        self.assertIn('org_subtype', filter_fields)
+        self.assertNotIn('org_type', filter_fields)
+        detail = data['ui_view_config']['detail']
+        preview = [t for t in detail['tabs'] if t.get('id') == 'permission_preview'][0]
+        self.assertEqual(preview['trace_spec']['path_key'], 'security_path')
+        self.assertEqual(preview['trace_spec']['trace_key'], 'source_trace')
+        self.assertEqual(preview['trace_spec']['notes_key'], 'non_permission_notes')
+        binding = data['ui_view_config']['hub']['view_context']['runtime_config']['readonly_bindings'][0]
+        self.assertTrue(binding.get('inactive_hint'))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -357,6 +357,16 @@ ui_view_config:
   skip_auto_menu: true
   list:
     title: 层级版本
+    # [OM-UI-P3] skip_generic_api 对象列表改走只读 facade（默认安全层级 purpose 可过滤）
+    data_source:
+      url: /api/v1/org-structure/hierarchy/versions
+      method: get
+      items_path: data.items
+      total_path: data.total
+      params_map:
+        purpose: purpose
+      query:
+        purpose: security
     columns:
       - { field: hierarchy_id, width: 140, filterable: true, filter_type: select }
       - { field: version_no, width: 100, sortable: true }
@@ -372,3 +382,29 @@ ui_view_config:
         label: 基本信息
         type: fields
         fields: [hierarchy_id, version_no, effective_from, effective_to, status, published_at, published_by, change_note, adjustment_id]
+      # [OM-UI-P3] 层级节点只读树 + 节点表（层级管理弹窗内查看版本结构）
+      - id: hierarchy_nodes
+        label: 层级节点
+        type: remote_table
+        endpoint: /api/v1/org-structure/hierarchy/nodes
+        query:
+          version_id: "{id}"
+        row_key: id
+        columns:
+          - { field: code, label: 编码, width: 140 }
+          - { field: name, label: 名称, width: 180 }
+          - { field: tree_order, label: 排序, width: 80 }
+          - { field: child_count, label: 子节点数, width: 90 }
+        empty_text: 该版本暂无层级节点
+      - id: hierarchy_node_tree
+        label: 层级节点树
+        icon: tree
+        type: remote_tree
+        endpoint: /api/v1/org-structure/hierarchy/nodes
+        query:
+          version_id: "{id}"
+        node_id_field: id
+        label_field: name
+        code_field: code
+        parent_field: parent_id
+        empty_text: 该版本暂无层级节点

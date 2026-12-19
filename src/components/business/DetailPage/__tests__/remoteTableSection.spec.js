@@ -35,7 +35,8 @@ function baseCtx(overrides = {}) {
               label: '权限预览',
               type: 'readonly_aggregate',
               endpoint: '/api/v1/orgs/{id}/permission-config',
-              params_from_context: { as_of: 'as_of' }
+              params_from_context: { as_of: 'as_of' },
+              trace_spec: { trace_key: 'source_trace', path_key: 'security_path' }
             }
           ]
         }
@@ -100,6 +101,14 @@ describe('detailSections remote_table（OM-UI-P0）', () => {
     expect(preview.type).toBe('readonly_aggregate')
     expect(preview.props.endpoint).toBe('/api/v1/orgs/42/permission-config')
     expect(preview.props.paramsFromContext).toEqual({ as_of: 'as_of' })
+    expect(preview.props.traceSpec).toEqual({ trace_key: 'source_trace', path_key: 'security_path' })
+  })
+
+  it('readonly_aggregate 未声明 trace_spec 时不注入 traceSpec', () => {
+    const ctx = baseCtx()
+    delete ctx.entityMeta.ui_view_config.detail.tabs[1].trace_spec
+    const preview = buildDetailSections(ctx).find((s) => s.key === 'permission_preview')
+    expect(preview.props).not.toHaveProperty('traceSpec')
   })
 })
 

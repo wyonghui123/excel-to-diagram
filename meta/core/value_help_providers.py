@@ -105,6 +105,7 @@ class EnumValueHelpProvider(ValueHelpProvider):
         self.enum_type_id = source.enum_type_id
         self.filter_by_dimension = source.filter_by_dimension
         self.value_filter = source.value_filter
+        self.depends_on = dict(getattr(source, "depends_on", None) or {})
         self.sort_by = source.sort_by
         self._bo_provider = BoValueHelpProvider(ValueHelpSource(
             type="bo",
@@ -153,6 +154,23 @@ class EnumValueHelpProvider(ValueHelpProvider):
             for item in fallback
         ]
 
+    def _resolve_depends_on_codes(self, parent_value: Any):
+        """调用 YAML 声明的 resolver('module:func') 求允许的枚举 code 列表（不复制领域值域）。"""
+        resolver = str((self.depends_on or {}).get("resolver") or "")
+        if ":" not in resolver:
+            return []
+        module_name, func_name = resolver.split(":", 1)
+        try:
+            import importlib
+            module = importlib.import_module(module_name.strip())
+            fn = getattr(module, func_name.strip())
+            codes = fn(str(parent_value))
+        except Exception:
+            return []
+        if not codes:
+            return []
+        return [str(code) for code in codes]
+
     def search(self, query: str, search_fields: List[str],
                filters: Dict[str, Any], page: int, page_size: int,
                sort: List[Dict[str, str]], user_context: Optional[Dict] = None) -> Dict[str, Any]:
@@ -165,6 +183,18 @@ class EnumValueHelpProvider(ValueHelpProvider):
                     combined_filters["dimensions__" + dim_field] = filters[dim_field]
         if self.value_filter:
             combined_filters.update(self.value_filter)
+        allowed_codes = None
+        if self.depends_on:
+            parent_field = str(self.depends_on.get("parent_field") or "")
+            parent_value = combined_filters.pop(parent_field, None) if parent_field else None
+            if parent_value in (None, ""):
+                if self.depends_on.get("required", True):
+                    return {"data": [], "total": 0, "has_more": False}
+            else:
+                allowed_codes = self._resolve_depends_on_codes(parent_value)
+                if not allowed_codes:
+                    return {"data": [], "total": 0, "has_more": False}
+                combined_filters["code__in"] = ",".join(allowed_codes)
         effective_sort = sort
         if not effective_sort and self.sort_by:
             effective_sort = [{"field": self.sort_by, "direction": "asc"}]
@@ -176,6 +206,9 @@ class EnumValueHelpProvider(ValueHelpProvider):
         fallback = self._get_fallback_enum_values()
         if fallback:
             converted = self._convert_fallback(fallback)
+            if allowed_codes is not None:
+                allowed_set = set(allowed_codes)
+                converted = [c for c in converted if str(c.get("value")) in allowed_set]
             if query:
                 q = query.lower()
                 converted = [c for c in converted if q in c.get("display", "").lower() or q in c.get("code", "").lower()]

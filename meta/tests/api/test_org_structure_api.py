@@ -53,17 +53,18 @@ SCHEMA = """
 CREATE TABLE orgs (
   id INTEGER PRIMARY KEY, code TEXT, name TEXT, parent_id INTEGER,
   org_kind TEXT, org_subtype TEXT, org_type TEXT, status TEXT,
-  manager_id INTEGER, updated_at TEXT
+  manager_id INTEGER, updated_at TEXT, tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE org_unit (
   id INTEGER PRIMARY KEY, code TEXT, name TEXT, parent_id INTEGER,
   org_type TEXT, org_subtype TEXT, status TEXT, security_org_id INTEGER,
-  manager_employee_id INTEGER, updated_at TEXT
+  manager_employee_id INTEGER, updated_at TEXT, tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE position (
   id INTEGER PRIMARY KEY, code TEXT, title TEXT, org_unit_id INTEGER,
   reports_to_position_id INTEGER, hiring_status TEXT, status TEXT,
-  fte_capacity REAL, headcount_limit INTEGER, updated_at TEXT
+  fte_capacity REAL, headcount_limit INTEGER, updated_at TEXT,
+  tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE employment (
   id INTEGER PRIMARY KEY, employee_id INTEGER, status TEXT
@@ -79,11 +80,13 @@ CREATE TABLE assignment (
 CREATE TABLE org_role_assignments (
   id INTEGER PRIMARY KEY, org_entity TEXT, org_id INTEGER, role_code TEXT,
   assignee_type TEXT, assignee_id INTEGER, is_primary INTEGER,
-  effective_from TEXT, effective_to TEXT, status TEXT
+  effective_from TEXT, effective_to TEXT, status TEXT,
+  tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE org_adjustments (
   id INTEGER PRIMARY KEY, adjustment_no TEXT, title TEXT, effective_date TEXT,
-  status TEXT, scope_entities TEXT, retry_count INTEGER, last_error TEXT
+  status TEXT, scope_entities TEXT, retry_count INTEGER, last_error TEXT,
+  tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE org_adjustment_items (
   id INTEGER PRIMARY KEY, adjustment_id INTEGER, target_entity TEXT,
@@ -184,6 +187,14 @@ def world(tmp_path, monkeypatch):
     app = Flask(__name__)
     app.config['TESTING'] = True
     app.register_blueprint(org_structure_bp)
+
+    @app.before_request
+    def _bind_tenant():
+        from flask import g
+        tid = _FakeTokenService.user.get('tenant_id')
+        if tid is not None:
+            g.tenant_id = int(tid)
+
     client = app.test_client()
     return client, db_path
 
@@ -565,3 +576,48 @@ def test_hierarchy_tree_and_scope_resolve_new_source(world, monkeypatch):
     assert summary['source_mode'] == 'new'
     assert summary['security_parent_id'] == 1
     assert summary['security_parent_name'] == '总部'
+
+
+# ----------------------------------------------------------------------
+# 权限边界 / 跨租户
+# ----------------------------------------------------------------------
+
+def test_readonly_facade_requires_permission_403(world):
+    client, _ = world
+    # 只有 org:read 权限：角色分派/调整单/层级树等需要各自权限码 → 403
+    _FakeTokenService.user = {
+        'user_id': 2, 'username': 'viewer', 'party_id': 1, 'permissions': ['org:read'],
+    }
+    resp = client.get('/api/v1/org-structure/roles?org_entity=org&org_id=1')
+    assert resp.status_code == 403, resp.get_data(as_text=True)
+    resp = client.get('/api/v1/org-structure/adjustments')
+    assert resp.status_code == 403, resp.get_data(as_text=True)
+    resp = client.get('/api/v1/org-structure/hierarchy/tree?view=security')
+    assert resp.status_code == 403, resp.get_data(as_text=True)
+    # 有 org:read 的摘要仍可访问
+    _ok(client.get('/api/v1/org-structure/orgs/1/summary'))
+
+
+def test_cross_tenant_isolation_404_and_empty(world):
+    client, db_path = world
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        "INSERT INTO orgs (id, code, name, parent_id, org_kind, org_subtype, org_type, status, updated_at, tenant_id) "
+        "VALUES (101, 'T2HQ', '租户二总部', NULL, 'legal_entity', 'company', 'group', 'active', '2026-12-01', 2)")
+    conn.commit()
+    conn.close()
+
+    _FakeTokenService.user = {
+        'user_id': 3, 'username': 't2_admin', 'party_id': 2,
+        'permissions': ['*'], 'tenant_id': 2,
+    }
+    # 租户二的用户看不到租户一的组织（404），只能看到自己的
+    resp = client.get('/api/v1/org-structure/orgs/1/summary')
+    assert resp.status_code == 404, resp.get_data(as_text=True)
+    _ok(client.get('/api/v1/org-structure/orgs/101/summary'))
+    # legacy 层级树按租户过滤，只返回租户二的组织
+    tree = _ok(client.get('/api/v1/org-structure/hierarchy/tree?view=security'))
+    assert [n['id'] for n in tree['nodes']] == [101]
+    # 角色分派列表不泄漏租户一数据
+    roles = _ok(client.get('/api/v1/org-structure/roles?org_entity=org&org_id=1'))
+    assert roles['items'] == []

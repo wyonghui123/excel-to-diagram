@@ -634,6 +634,21 @@ const runtimeReadonlyPolicy = computed(() => {
   return policy
 })
 provide('runtimeReadonlyPolicy', runtimeReadonlyPolicy)
+// [OM-UI-P3] 开关关闭时的兼容提示（可编辑但不只读，仅展示声明文案）
+const runtimeFieldHints = computed(() => {
+  const hints = {}
+  const cfg = runtimeConfig.value
+  if (!cfg || !cfg.readonlyBindings?.length) return hints
+  for (const binding of cfg.readonlyBindings) {
+    const active = runtimeFlags[binding.flag] === true
+    const hint = active ? binding.hint : binding.inactiveHint
+    if (!hint) continue
+    if (!hints[binding.objectType]) hints[binding.objectType] = {}
+    hints[binding.objectType][binding.field] = hint
+  }
+  return hints
+})
+provide('runtimeFieldHints', runtimeFieldHints)
 
 async function loadRuntimeConfig() {
   const cfg = runtimeConfig.value

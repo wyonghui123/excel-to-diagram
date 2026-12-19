@@ -250,7 +250,8 @@
               "object": { "type": "string", "minLength": 1 },
               "field": { "type": "string", "minLength": 1 },
               "flag": { "type": "string", "minLength": 1 },
-              "hint": { "type": "string" }
+              "hint": { "type": "string" },
+              "inactive_hint": { "type": "string" }
             }
           }
         }
@@ -384,6 +385,10 @@
             "items_path": { "type": "string" },
             "total_path": { "type": "string" },
             "params_map": { "type": "object" },
+            "query": {
+              "type": "object",
+              "description": "固定查询参数（后端参数名→常量值），与 params_map/params_from_context 合并后下发。"
+            },
             "params_from_context": {
               "type": "object",
               "description": "视图上下文参数注入映射：后端参数名 → 通用上下文字段（as_of/include_history）。",
@@ -460,6 +465,18 @@
               "row_key": { "type": "string" },
               "columns": { "type": "array", "items": { "type": "object" } },
               "empty_text": { "type": "string" },
+              "trace_spec": {
+                "type": "object",
+                "description": "只读聚合分区口径/来源追溯展示声明（字段键名由 YAML 注入，通用组件不含领域字面量）。"
+              },
+              "method": { "type": "string" },
+              "node_id_field": { "type": "string" },
+              "label_field": { "type": "string" },
+              "code_field": { "type": "string" },
+              "parent_field": { "type": "string" },
+              "search_param": { "type": "string" },
+              "root_param": { "type": "string" },
+              "search_placeholder": { "type": "string" },
               "actions": {
                 "type": "array",
                 "items": {

@@ -38,6 +38,9 @@ class ValueHelpSource:
     enum_type_id: str = ""
     filter_by_dimension: Dict[str, Any] = field(default_factory=dict)
     value_filter: Dict[str, Any] = field(default_factory=dict)
+    # [OM-UI-P1 分类级联] 枚举选项依赖：{parent_field, resolver: 'module:func', required}
+    #   由通用 provider 调用 resolver(parent_value) -> 允许的 code 列表，不复制领域值域
+    depends_on: Dict[str, Any] = field(default_factory=dict)
     sort_by: str = ""
     i18n_join_fields: List[str] = field(default_factory=list)
     default_value_code: str = ""

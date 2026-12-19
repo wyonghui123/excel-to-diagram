@@ -203,9 +203,19 @@ fields:
         type: enum
         enum_type_id: org_subtype
         sort_by: sort_order
+        # [OM-UI-P1] 分类级联：允许的 subtype 由 org_domain.yaml subtypes_by_kind 唯一真源求值
+        #   （resolver 只返回 code 集合，label 仍由 enum_type 元数据解析）
+        depends_on:
+          parent_field: org_kind
+          resolver: meta.core.org_domain:get_subtypes_for_kind
+          required: true
       behavior:
         validation: true
         binding_strength: strict
+        parameter_bindings:
+          - local_field: org_kind
+            target_field: org_kind
+            required: true
     ui:
       widget: select
       enum_type: org_subtype
@@ -748,6 +758,7 @@ ui_view_config:
             field: parent_id
             flag: adjustment_enforced
             hint: 上级变更请通过「发起调整」提交组织调整单
+            inactive_hint: 兼容期直接修改上级，将记入审计日志；建议通过「发起调整」变更
       perspectives:
         - key: org
           label: 组织视角
@@ -784,6 +795,7 @@ ui_view_config:
         badge_fields: [org_kind, org_subtype, status]
         query_params:
           view: security
+        root_param: root_id
         empty_text: 暂无组织层级
         search_placeholder: 搜索组织（编码/名称）
       management:
@@ -800,6 +812,7 @@ ui_view_config:
         badge_fields: [org_type, status]
         query_params:
           view: management
+        root_param: root_id
         empty_text: 暂无管理架构
         search_placeholder: 搜索组织单位（编码/名称）
       position_reports_to:
@@ -816,6 +829,7 @@ ui_view_config:
         badge_fields: [hiring_status, status]
         query_params:
           hierarchy_type: reports_to
+        root_param: position_id
         empty_text: 暂无岗位汇报线
       position_matrix:
         label: 矩阵汇报线
@@ -831,6 +845,7 @@ ui_view_config:
         badge_fields: [hiring_status, status]
         query_params:
           hierarchy_type: matrix
+        root_param: position_id
         empty_text: 暂无矩阵汇报线
       position_project:
         label: 项目汇报线
@@ -846,6 +861,7 @@ ui_view_config:
         badge_fields: [hiring_status, status]
         query_params:
           hierarchy_type: project
+        root_param: position_id
         empty_text: 暂无项目汇报线
       org_unit_tree:
         label: 人事组织树
@@ -859,6 +875,7 @@ ui_view_config:
         code_field: code
         parent_field: parent_id
         badge_fields: [org_type, status]
+        root_param: root_id
         empty_text: 暂无组织单元
         search_placeholder: 搜索组织单元（编码/名称）
     scope_resolve:
@@ -1200,6 +1217,23 @@ ui_view_config:
           - { field: effective_from, label: 生效自, width: 120 }
           - { field: effective_to, label: 生效至, width: 120 }
         empty_text: 该组织暂无关联人员/任职
+      # [OM-UI-P2] 岗位分区：汇报线只读子视图（服务端岗位树，按 as_of 只读）
+      - id: org_position_tree
+        label: 岗位汇报线
+        icon: tree
+        type: remote_tree
+        endpoint: /api/v1/org-structure/position-tree
+        query:
+          hierarchy_type: reports_to
+        params_from_context:
+          as_of: as_of
+          include_history: include_history
+        node_id_field: id
+        label_field: title
+        code_field: code
+        parent_field: parent_position_id
+        root_param: position_id
+        empty_text: 暂无岗位汇报线
       - id: org_versions
         label: 层级与历史
         type: remote_table
@@ -1236,6 +1270,24 @@ ui_view_config:
           - { field: change_note, label: 变更说明, width: 200 }
           - { field: published_at, label: 发布时间, width: 150 }
         empty_text: 暂无层级版本
+      # [OM-UI-P2] 历史分区：as_of 对应的只读层级版本树（RemoteHierarchyTree 只读分区）
+      - id: org_version_tree
+        label: 版本树（只读）
+        icon: tree
+        type: remote_tree
+        endpoint: /api/v1/org-structure/hierarchy/tree
+        query:
+          view: security
+          purpose: security
+        params_from_context:
+          as_of: as_of
+          include_history: include_history
+        node_id_field: id
+        label_field: name
+        code_field: code
+        parent_field: parent_id
+        root_param: root_id
+        empty_text: 当前时点暂无已发布层级版本
       - id: org_adjustments
         label: 关联调整单
         type: remote_table
@@ -1263,6 +1315,26 @@ ui_view_config:
         params_from_context:
           as_of: as_of
           include_history: include_history
+        # [OM-UI-P2] 口径/来源追溯/边界说明展示声明（键名注入通用只读聚合组件，组件不含领域字面量）
+        trace_spec:
+          as_of_key: as_of
+          source_mode_key: source_mode
+          trace_key: source_trace
+          path_key: security_path
+          path_id_key: org_id
+          path_label_key: name
+          path_code_key: code
+          relation_key: relation
+          relation_labels:
+            self: 当前组织
+            ancestor: 上级组织
+          mode_labels:
+            new: 发布版本
+            legacy: 兼容投影
+          warn_modes: [legacy]
+          path_title: 安全层级继承路径
+          notes_key: non_permission_notes
+          notes_title: 权限边界说明
 
       # [业务伙伴关系分区 2026-10-21] 组织侧视图：与 party_archive 的「业务伙伴关系」分区对称。
       #   为什么必须走 customFetcher: party_relations 无 org_id 列（party1_id 存的是
