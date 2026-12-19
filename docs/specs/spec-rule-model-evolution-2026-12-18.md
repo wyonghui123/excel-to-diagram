@@ -479,7 +479,7 @@
 - [x] M8c：`decision_table`/`decision_definition` 发布字段由 schema 元数据派生，`RULE_TARGETS.value_fields`/发布归一/bundle 无手工双写并有契约测试（§14.3）。
 - [x] M8d：元数据一致性守卫纳入 `rule_model_audit` 与测试（§14.4）；TBD 增量落地前先满足对应 owner 元数据要求。
 - [x] M9a（P1，已落码 2026-12-18/19：提交 `9f0b4b91`/`a1e96672`/`3c4972fa`/`e5092514`）：定制上下文与决策变体解析（§15.1、§15.12.5）；变体 schema/发布/运行期解析/explain/试算/API/前端/审计闭环，context 不得跨租户；审批策略与变体共用 `matches_scope`/`specificity_key` 的 parity 测试通过。
-- [x] M9b（P1，2026-12-19 已落码 M9b-0/1/2 + M9b-3 收口）：自定义字段事实接入（§15.2）；`rule_custom_field` schema/迁移 v619、字段元数据经统一 provider/事实目录、生命周期/别名/引用保护、bundle v2 `required_custom_fields` 自动派生与漂移拒绝、缓存失效；补充管理 API `/api/v2/rules/custom-fields...`（CRUD/rename/status/references）与 `previous_ids` 运行期读路径别名解析；验证：`test_rule_m9b_custom_fields.py` 8 passed、`test_rule_custom_field_api.py` 2 passed、`test_rule_m9b_alias_runtime.py` 3 passed、schema_lint 通过、`rule_model_audit --strict` 通过。
+- [x] M9b（P1，2026-12-19 已落码 M9b-0/1/2 + M9b-3 收口）：自定义字段事实接入（§15.2）；`rule_custom_field` schema/迁移 v619、字段元数据经统一 provider/事实目录、生命周期/别名/引用保护、bundle v2 `required_custom_fields` 自动派生与漂移拒绝、缓存失效；补充管理 API `/api/v2/rules/custom-fields...`（CRUD/rename/status/references）与 Rule Center「自定义字段」页签 UI（`CustomFieldsPanel.vue`、`rule_center_view.yaml` `custom_fields` tab、`customFields.spec.js` 3 passed）及 `previous_ids` 运行期读路径别名解析；验证：`test_rule_m9b_custom_fields.py` 8 passed、`test_rule_custom_field_api.py` 2 passed、`test_rule_m9b_alias_runtime.py` 3 passed、`test_rule_center_view_contract.py` 40 passed、ESLint 通过、schema_lint 通过、`rule_model_audit --strict` 通过。
 - [ ] M9c（P1，Deferred — ADR-0002；**M9c-0 补完 2026-12-19，M9c-1/M9c-2 仍不排期**）：Rule Package / ALM 分层（§15.3、§15.7）；ADR Q1–Q7 已定稿；owner 纯函数（`build_package_code`/`validate_package_code`、base publisher 白名单、partner namespace、依赖环检测、严格模式开关）已落码，契约测试 `test_rule_m9c0_package_owner.py`；M9c-1/M9c-2 继续受触发门禁约束，相邻对象不纳入。
 - [x] M9d（P1，已落码 2026-12-18/19：提交 `861c26fb`/`96aa5034`/`4365ba79`）：参数型 Customizing 复用控制参数两表（§15.10、§15.12.3）；不新增 `xxcustomizings` 宽表，完成 context→参数维度适配、全写路径守卫收敛、解释/试算接线、value_type/标签元数据收口（§15.11 M9d-3）、存量直读 SQL 收敛与语义对齐（§15.12 M9d-4）及 SSOT 契约测试。
 - [x] M10a（P2，2026-12-19 已落码）：受控扩展注册表（§15.4）；`rule_extensions.py` 契约化 fact/metric/action 扩展、租户白名单、异常/超时隔离、禁用回退、审计事件与 explain trace；`rule_dispatcher.dispatch` 已接 action_handler，`/api/v2/rules/health` 暴露 `extensions.health_summary()`；不提供任意脚本/第二词表/第二动作矩阵；验证：`test_rule_m10a_extensions.py` 8 passed、`test_rule_dispatcher.py`、`rule_model_audit --strict` 通过。
@@ -1230,7 +1230,7 @@ AXIS_SPECS = (
   - 发布期未知字段/类型不兼容/引用中删除阻断；停用后新发布拒绝、历史快照可读；
   - bundle v2 required_custom_fields 导出/校验/导入 draft 用例；
   - explain/dry-run 自定义字段标签与脱敏/权限范围测试。
-- **M9b-3 收口（2026-12-19）**：管理 API 已落 `/api/v2/rules/custom-fields`（GET/POST）、`/custom-fields/<object_id>/<field_id>`（GET/PUT/DELETE）、`/rename`、`/status`、`/references`；`rule_fact_catalog.custom_field_facts` 对 `previous_ids` 保留 alias fact（`alias_of`/`deprecated`）供历史规则编译，`DecisionTableService.evaluate/simulate` 读路径做别名双向补齐；`RuleCustomFieldService.scan_references` 增加审批策略条件引用，delete 保护与 where-used 同步覆盖。
+- **M9b-3 收口（2026-12-19）**：管理 API 已落 `/api/v2/rules/custom-fields`（GET/POST）、`/custom-fields/<object_id>/<field_id>`（GET/PUT/DELETE）、`/rename`、`/status`、`/references`；Rule Center 新增「自定义字段」页签 `CustomFieldsPanel.vue`（列表/筛选/新增/启停/重命名/删除/引用查询，写操作受 `canWriteConfig` 控制）；`rule_fact_catalog.custom_field_facts` 对 `previous_ids` 保留 alias fact（`alias_of`/`deprecated`）供历史规则编译，`DecisionTableService.evaluate/simulate` 读路径做别名双向补齐；`RuleCustomFieldService.scan_references` 增加审批策略条件引用，delete 保护与 where-used 同步覆盖。
 
 ### 15.3 M9c（P1）：Rule Package / ALM 分层与严格生产门禁
 

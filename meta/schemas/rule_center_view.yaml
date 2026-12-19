@@ -222,6 +222,12 @@ tabs:
     actions: [detail, edit, simulate, copy_key]
 
   # [spec-rule-model M9a-3 2026-12-18] 决策变体：作用域/优先级/生效期/目标；上下文试算在试算页签
+  - id: custom_fields
+    label: 自定义字段
+    kind: custom_fields
+    require: rule_center:read
+    sources: []
+
   - id: decision_variant
     label: 决策变体
     sources: [decision_variant]

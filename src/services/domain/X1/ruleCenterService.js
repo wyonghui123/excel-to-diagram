@@ -157,6 +157,48 @@ export function diffRuleOpsBundles(payload = {}) {
   return apiV2.post('/rules/ops/bundles/diff', payload)
 }
 
+/** M9b-3 自定义字段管理（CRUD / rename / status / references）。 */
+export function listRuleCustomFields(params = {}) {
+  return apiV2.get('/rules/custom-fields', { params })
+}
+
+export function createRuleCustomField(payload = {}) {
+  return apiV2.post('/rules/custom-fields', payload)
+}
+
+export function getRuleCustomField(objectId, fieldId) {
+  return apiV2.get(
+    `/rules/custom-fields/${encodeURIComponent(objectId)}/${encodeURIComponent(fieldId)}`)
+}
+
+export function updateRuleCustomField(objectId, fieldId, payload = {}) {
+  return apiV2.put(
+    `/rules/custom-fields/${encodeURIComponent(objectId)}/${encodeURIComponent(fieldId)}`,
+    payload)
+}
+
+export function renameRuleCustomField(objectId, fieldId, payload = {}) {
+  return apiV2.post(
+    `/rules/custom-fields/${encodeURIComponent(objectId)}/${encodeURIComponent(fieldId)}/rename`,
+    payload)
+}
+
+export function setRuleCustomFieldStatus(objectId, fieldId, status) {
+  return apiV2.post(
+    `/rules/custom-fields/${encodeURIComponent(objectId)}/${encodeURIComponent(fieldId)}/status`,
+    { status })
+}
+
+export function deleteRuleCustomField(objectId, fieldId) {
+  return apiV2.delete(
+    `/rules/custom-fields/${encodeURIComponent(objectId)}/${encodeURIComponent(fieldId)}`)
+}
+
+export function getRuleCustomFieldReferences(objectId, fieldId) {
+  return apiV2.get(
+    `/rules/custom-fields/${encodeURIComponent(objectId)}/${encodeURIComponent(fieldId)}/references`)
+}
+
 /** 命名决策列表 / 求值（M5 / FR-006，只读）。 */
 export function listDecisionDefinitions(params = {}) {
   return apiV2.get('/rules/decision-definitions', { params })

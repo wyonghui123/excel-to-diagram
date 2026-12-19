@@ -352,6 +352,10 @@
           />
         </div>
 
+        <div v-else-if="tab.kind === 'custom_fields'" class="custom-fields-pane">
+          <CustomFieldsPanel :can-write="canWriteConfig" />
+        </div>
+
         <div v-else-if="tab.kind" class="placeholder">
           <el-empty :description="`${tab.label} · ${messages.not_ready}`" />
         </div>
@@ -617,6 +621,7 @@ import { useMessage } from '@/composables/useMessage'
 import { useAuthStore } from '@/stores/authStore'
 import RuleTracePanel from '@/components/business/RuleTrace/RuleTracePanel.vue'
 import ApprovalPolicyPanel from '@/views/RuleCenter/ApprovalPolicyPanel.vue'
+import CustomFieldsPanel from '@/views/RuleCenter/CustomFieldsPanel.vue'
 import DecisionConfigEditor from '@/views/RuleCenter/DecisionConfigEditor.vue'
 import { buildCustomizationContext } from '@/views/RuleCenter/decisionConfig'
 import { apiV1 } from '@/utils/httpClient'
