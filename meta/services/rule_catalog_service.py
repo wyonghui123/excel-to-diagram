@@ -110,9 +110,8 @@ def _dimension_value(item: Dict[str, Any], key: str) -> Any:
 
 
 def _meta_db():
-    from meta.core.db_path import get_meta_db_path
-    from meta.core.datasource import get_data_source
-    return get_data_source('sqlite', database=get_meta_db_path())
+    from meta.core.datasource import get_platform_data_source
+    return get_platform_data_source()
 
 
 def _query(data_source, sql: str, table: Optional[str] = None) -> List[Dict[str, Any]]:

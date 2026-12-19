@@ -141,9 +141,8 @@ class ControlParameterResolver:
     def ds(self):
         """懒取默认数据源（避免 import 期连库）。"""
         if self._ds is None:
-            from meta.core.db_path import get_meta_db_path
-            from meta.core.datasource import get_data_source
-            self._ds = get_data_source('sqlite', database=get_meta_db_path())
+            from meta.core.datasource import get_platform_data_source
+            self._ds = get_platform_data_source()
         return self._ds
 
     def invalidate(self) -> None:

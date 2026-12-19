@@ -228,3 +228,13 @@ def test_error_response_derives_status_from_domain_code():
     with _app().app_context():
         _, status = error_response('x', error_code='E_VERSION_CONFLICT')
     assert status == 412
+
+
+@pytest.fixture(autouse=True)
+def _p2_bind_platform_ds(tmp_path):
+    from meta.core.tenant_context import tenant_scope
+    from meta.tests import test_db_support as _tds
+    with tenant_scope(1):
+        if _tds.current_backend() != 'sqlite':
+            _tds.make_ds(tmp_path, 'bind.db')
+        yield

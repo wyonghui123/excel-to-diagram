@@ -263,3 +263,18 @@ def test_conversion_off_keeps_current_behavior():
     assert 'contract_id' not in header
     assert framework.payloads('purchase_order_line')[0]['unit_price'] == 0
     assert 'contract_line_id' not in framework.payloads('purchase_order_line')[0]
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _p2_bind_platform_ds(tmp_path):
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        _tds.make_ds(tmp_path, 'bind.db')
+    yield

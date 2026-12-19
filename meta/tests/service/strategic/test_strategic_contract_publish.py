@@ -515,3 +515,18 @@ def test_publish_first_version_has_no_deviation(state_calls):
     service.publish(1)
 
     assert framework.creates[0][1]['deviation_level'] == 'none'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _p2_bind_platform_ds(tmp_path):
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        _tds.make_ds(tmp_path, 'bind.db')
+    yield

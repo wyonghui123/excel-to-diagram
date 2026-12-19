@@ -528,3 +528,18 @@ def test_load_document_section_parent_field_overrides_hierarchy(monkeypatch):
     batch_ctx = print_service.load_document('payroll_result_batch', '3')
     assert created[-1].filters == [('batch_id', '3')]
     assert 'payroll_result_line' in batch_ctx['collections']
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _p2_bind_platform_ds(tmp_path):
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        _tds.make_ds(tmp_path, 'bind.db')
+    yield

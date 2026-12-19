@@ -348,3 +348,25 @@ class TestExceptionHierarchy:
     def test_priority_before_permission_interceptor(self, guard):
         """P26 必须先于 PermissionInterceptor(P30) 执行"""
         assert guard.priority < 30
+
+
+@pytest.fixture(autouse=True)
+def _p2_bind_platform_ds(tmp_path):
+    from meta.core.tenant_context import tenant_scope
+    from meta.tests import test_db_support as _tds
+    with tenant_scope(1):
+        if _tds.current_backend() != 'sqlite':
+            ds = _tds.make_ds(tmp_path, 'bind.db')
+            ds.execute(
+                'CREATE TABLE IF NOT EXISTS org_members '
+                '(org_id INTEGER, user_id INTEGER)')
+            ds.commit()
+            from meta.core.bo_framework import bo_framework
+            old_ds = bo_framework._data_source
+            bo_framework._data_source = ds
+            try:
+                yield
+            finally:
+                bo_framework._data_source = old_ds
+        else:
+            yield

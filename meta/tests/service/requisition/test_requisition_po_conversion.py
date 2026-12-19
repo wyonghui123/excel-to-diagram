@@ -234,3 +234,18 @@ def test_handler_success_envelope_with_injected_service(monkeypatch):
     assert out['success'] is True
     assert out['data']['order_no'] == 'PO-TEST-0001'
     assert 'PO-TEST-0001' in out['message']
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _p2_bind_platform_ds(tmp_path):
+    from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != 'sqlite':
+        _tds.make_ds(tmp_path, 'bind.db')
+    yield

@@ -795,3 +795,10 @@ def test_source_delivery_must_be_opposite_direction():
     with pytest.raises(ReceiptError) as error:
         _create(service)
     assert error.value.rule == 'RV_SOURCE_DIRECTION_INVALID'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
