@@ -234,6 +234,35 @@ def test_seed_isolation_and_payload_validation_fail_closed():
     assert exc_info.value.code == cp.CUSTOMIZING_COMPONENT_PAYLOAD_INVALID
 
 
+def test_nullable_business_key_dimensions_allowed_for_config_components():
+    param_component = cp.seal_component(
+        'control_parameter', 'params', {
+            'control_parameter_value': [{
+                'control_parameter_id': 1,
+                'specificity_rank': 10,
+                'value': '10',
+                'status': 'active',
+            }],
+        })
+    assert param_component['kind'] == 'control_parameter'
+    line_component = cp.seal_component(
+        'line_type_assignment', 'lines', {
+            'line_type_assignment': [{
+                'document_type_id': 1,
+                'line_type_id': 2,
+                'specificity_rank': 10,
+                'status': 'active',
+            }],
+        })
+    assert line_component['kind'] == 'line_type_assignment'
+    header = _row('type_dictionary', 'type_definition')
+    header.pop('code')
+    with pytest.raises(cp.CustomizingPackageError) as exc_info:
+        cp.seal_component(
+            'type_dictionary', 'types', {'type_definition': [header]})
+    assert exc_info.value.code == cp.CUSTOMIZING_COMPONENT_PAYLOAD_INVALID
+
+
 def test_zip_roundtrip_canonical_manifest_hash_and_tamper():
     component = _component(
         'type_dictionary',

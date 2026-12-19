@@ -15,6 +15,7 @@ from meta.services.rule_package_delivery_service import (
     PACKAGE_APPROVAL_REQUIRED,
     PACKAGE_CODE_EXTENSION_STAGE_PENDING,
     PACKAGE_COMPONENT_ADAPTER_MISSING,
+    PACKAGE_COMPONENT_VALIDATION_FAILED,
     PACKAGE_EXPORT_EMPTY_COMPONENT,
     PACKAGE_EXPORT_KIND_UNSUPPORTED,
     PACKAGE_LEDGER_REPLAY_CONFLICT,
@@ -70,6 +71,44 @@ def _doc_rule(rule_id='cd4_shipment_to_issue', **overrides):
     }
     rule.update(overrides)
     return rule
+
+
+def _numbering_row(code='SEQ_SO', name='销售订单号',
+                   pattern='SO-{DATE:yyyymmdd}-{SEQ:4}', **overrides):
+    row = {
+        'code': code,
+        'name': name,
+        'pattern': pattern,
+        'scope_fields': [],
+        'date_field': 'order_date',
+        'start_value': 1,
+        'on_exhaust': 'error',
+        'status': 'active',
+    }
+    row.update(overrides)
+    return row
+
+
+def _control_parameter_row(**overrides):
+    row = {
+        'control_parameter_id': 1,
+        'specificity_rank': 10,
+        'value': '10',
+        'status': 'active',
+        'description': '测试控制参数',
+    }
+    row.update(overrides)
+    return row
+
+
+def _single_component_manifest(package_code, kind, entity, rows,
+                               *, version='1.0.0'):
+    return cp.build_package_manifest(
+        package_code=package_code, publisher='acme', version=version,
+        scope='*',
+        components=[
+            cp.seal_component(kind, kind, {entity: rows}),
+        ])
 
 
 def _cp_manifest(rows, doc_rules=None, *, version='1.0.0', scope='*'):
@@ -414,13 +453,141 @@ def test_export_package_round_trips_tenant_rows(db):
         svc.export_package(
             package_code='acme.cd4.bad', publisher='acme', version='1.0.0',
             scope='*', tenant_id=101,
-            component_kinds=['numbering'])
+            component_kinds=['rule_model'])
     assert exc_info.value.code == PACKAGE_EXPORT_KIND_UNSUPPORTED
+
+
+def test_numbering_adapter_and_export_round_trip(db):
+    svc = RulePackageDeliveryService(db.ds)
+    manifest = _single_component_manifest(
+        'acme.cd4.num', 'numbering', 'number_sequence',
+        [_numbering_row()])
+    plan = svc.plan_import(manifest, tenant_id=101)
+    assert plan['disposition_counts'] == {'insert': 1}
+    applied = svc.apply_import(
+        manifest, tenant_id=101,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert applied['applied'] is True
+    assert applied['write_count'] == 1
+    assert applied['ledger']['status'] == 'applied'
+    rows = db.conn.execute(
+        "SELECT code, name, pattern, scope_fields FROM number_sequences "
+        "WHERE tenant_id = 101 AND code = 'SEQ_SO'").fetchall()
+    assert len(rows) == 1
+    assert rows[0][0] == 'SEQ_SO'
+    assert rows[0][1] == '销售订单号'
+    assert rows[0][2] == 'SO-{DATE:yyyymmdd}-{SEQ:4}'
+    assert rows[0][3] == '[]'
+
+    exported = svc.export_package(
+        package_code='acme.cd4.num.export', publisher='acme', version='1.0.0',
+        scope='*', tenant_id=101, component_kinds=['numbering'])
+    assert exported['components'] == [
+        {'kind': 'numbering', 'entity': 'number_sequence', 'rows': 1}]
+    verified = cp.verify_package_zip(
+        base64.b64decode(exported['zip_base64']))
+    round_trip = svc.plan_import(verified, tenant_id=103)
+    assert round_trip['disposition_counts'] == {'insert': 1}
+    round_applied = svc.apply_import(
+        verified, tenant_id=103,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert round_applied['write_count'] == 1
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM number_sequences WHERE tenant_id = 103 "
+        "AND code = 'SEQ_SO'") == 1
+
+    bad_manifest = _single_component_manifest(
+        'acme.cd4.numbad', 'numbering', 'number_sequence',
+        [_numbering_row(code='SEQ_BAD', pattern='BAD-NO-SEQ')])
+    bad = svc.apply_import(
+        bad_manifest, tenant_id=101,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert bad['ledger']['status'] == 'failed'
+    assert bad['write_count'] == 0
+    assert bad['component_results'][0]['code'] == (
+        PACKAGE_COMPONENT_VALIDATION_FAILED)
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM number_sequences WHERE tenant_id = 101 "
+        "AND code = 'SEQ_BAD'") == 0
+
+
+def test_control_parameter_and_line_type_assignment_adapters(db):
+    svc = RulePackageDeliveryService(db.ds)
+    param_id = 90001
+    db.conn.execute(
+        "INSERT INTO control_parameter_defs "
+        "(id, code, name, domain, value_type, status, tenant_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (param_id, 'CD4_TEST_PARAM', '测试参数', 'sales', 'string',
+         'active', 101))
+    db.conn.commit()
+
+    cp_manifest = _single_component_manifest(
+        'acme.cd4.cp', 'control_parameter', 'control_parameter_value',
+        [_control_parameter_row(control_parameter_id=param_id)])
+    cp_applied = svc.apply_import(
+        cp_manifest, tenant_id=101,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert cp_applied['applied'] is True
+    assert cp_applied['write_count'] == 1
+    assert cp_applied['ledger']['status'] == 'applied'
+    cp_rows = db.conn.execute(
+        "SELECT value, status FROM control_parameter_values "
+        "WHERE tenant_id = 101 AND control_parameter_id = ?",
+        (param_id,)).fetchall()
+    assert [(row[0], row[1]) for row in cp_rows] == [('10', 'active')]
+
+    type_rows = [
+        _type_row('SO_DOC', '销售单据'),
+        _type_row('SO_LINE', '销售行', level='line',
+                  document_category='', line_category='material'),
+    ]
+    type_applied = svc.apply_import(
+        _cp_manifest(type_rows, version='1.0.0'), tenant_id=101,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert type_applied['write_count'] == 2
+    assert type_applied['ledger']['status'] == 'applied'
+    type_ids = {
+        row[0]: row[1]
+        for row in db.conn.execute(
+            "SELECT code, id FROM type_definitions WHERE tenant_id = 101 "
+            "AND code IN ('SO_DOC', 'SO_LINE')").fetchall()
+    }
+    assert set(type_ids) == {'SO_DOC', 'SO_LINE'}
+    lta_manifest = cp.build_package_manifest(
+        package_code='acme.cd4.lta', publisher='acme', version='1.0.0',
+        scope='*',
+        components=[
+            cp.seal_component(
+                'type_dictionary', 'types', {'type_definition': type_rows}),
+            cp.seal_component(
+                'line_type_assignment', 'line_type_assignment', {
+                    'line_type_assignment': [{
+                        'document_type_id': type_ids['SO_DOC'],
+                        'line_type_id': type_ids['SO_LINE'],
+                        'specificity_rank': 10,
+                        'status': 'active',
+                    }],
+                }),
+        ])
+    lta_applied = svc.apply_import(
+        lta_manifest, tenant_id=101,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert lta_applied['applied'] is True
+    assert lta_applied['write_count'] == 1
+    assert lta_applied['ledger']['status'] == 'applied'
+    lta_rows = db.conn.execute(
+        "SELECT document_type_id, line_type_id, status "
+        "FROM line_type_assignments WHERE tenant_id = 101").fetchall()
+    assert [(row[0], row[1], row[2]) for row in lta_rows] == [(
+        type_ids['SO_DOC'], type_ids['SO_LINE'], 'active')]
 
 
 def test_unsupported_component_fails_closed_before_writes(db):
     svc = RulePackageDeliveryService(db.ds)
-    numbering_entities = cp.component_spec('numbering')['entities']
+    numbering_entities = cp.component_spec('rule_model')['entities']
     entity_name = sorted(numbering_entities)[0]
     entity = numbering_entities[entity_name]
     fields = set(entity['required_fields']) | set(entity['key_fields'])
@@ -445,7 +612,7 @@ def test_unsupported_component_fails_closed_before_writes(db):
                 'type_dictionary', 'types',
                 {'type_definition': [_type_row()]}),
             cp.seal_component(
-                'numbering', 'numbers', {entity_name: [row]}),
+                'rule_model', 'models', {entity_name: [row]}),
         ])
     plan = svc.plan_import(manifest, tenant_id=101)
     assert plan['disposition_counts'] == {'insert': 2}

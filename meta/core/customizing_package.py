@@ -463,9 +463,16 @@ def validate_component_payload(
                     '%s.%s 第 %d 行缺少必填字段: %s'
                     % (kind, schema_name, row_no,
                        ','.join(missing_required)))
+            # 可空业务键维度（如控制参数的 org/单据类型/行类型/物料组）
+            # 允许缺省/空值；非空键字段缺失仍 fail-closed。
+            nullable_keys = {
+                field for field in key_fields
+                if (sm.schema_field_meta(schema_name, field) or {}).get('nullable')
+            }
             missing_keys = [
                 field for field in key_fields
-                if _value_text(row_dict.get(field)) == ''
+                if field not in nullable_keys
+                and _value_text(row_dict.get(field)) == ''
             ]
             if missing_keys:
                 raise _fail(

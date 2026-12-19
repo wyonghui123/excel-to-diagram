@@ -359,3 +359,12 @@ def get_control_parameter_resolver() -> ControlParameterResolver:
     if _resolver is None:
         _resolver = ControlParameterResolver()
     return _resolver
+
+
+def list_active_parameter_values(data_source, tenant_id: int) -> List[Dict[str, Any]]:
+    """CD-4 包导出/升级计划读取租户 active 控制参数取值（唯一读 owner）。"""
+    rows = data_source.query(
+        "SELECT * FROM control_parameter_values "
+        "WHERE tenant_id = ? AND status = 'active'",
+        (int(tenant_id),))
+    return [dict(row) for row in rows or ()]

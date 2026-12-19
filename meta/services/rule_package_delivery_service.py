@@ -40,8 +40,8 @@ TABLE = contract.PACKAGE_LEDGER_TABLE
 AUDIT_OBJECT_TYPE = 'package_deployment'
 CP_PACKAGE_TYPE = 'customizing'
 
-#: 已接入运行时写库适配器的组件（只接已存在 owner，其余 fail-closed）
-SUPPORTED_COMPONENTS: Tuple[str, ...] = ('type_dictionary', 'doc_conversion')
+#: 已接入运行时写库适配器的组件由类方法 ``_apply_<kind>_row`` 动态派生
+#: （不另建第二份 component 清单；导入完成后在模块末尾赋值）。
 
 PACKAGE_LEDGER_NOT_FOUND = 'PACKAGE_LEDGER_NOT_FOUND'
 PACKAGE_LEDGER_INVALID = 'PACKAGE_LEDGER_INVALID'
@@ -319,14 +319,29 @@ class RulePackageDeliveryService:
 
     def _load_existing_rows(self, tenant_id: Any, kind: str,
                             entity: str) -> List[Dict[str, Any]]:
-        if kind == 'type_dictionary' and entity == 'type_definition':
+        if entity == 'type_definition':
             rows = self.ds.query(
                 'SELECT * FROM type_definitions WHERE tenant_id = ?',
                 (int(tenant_id),))
             return [dict(row) for row in rows]
-        if kind == 'doc_conversion' and entity == 'doc_flow_rule':
+        if entity == 'doc_flow_rule':
             rows = self.ds.query(
                 'SELECT * FROM doc_flow_rule WHERE tenant_id = ?',
+                (int(tenant_id),))
+            return [dict(row) for row in rows]
+        if entity == 'number_sequence':
+            rows = self.ds.query(
+                'SELECT * FROM number_sequences WHERE tenant_id = ?',
+                (int(tenant_id),))
+            return [dict(row) for row in rows]
+        if entity == 'control_parameter_value':
+            from meta.core.control_parameter_service import (
+                list_active_parameter_values)
+            return list_active_parameter_values(self.ds, int(tenant_id))
+        if entity == 'line_type_assignment':
+            rows = self.ds.query(
+                "SELECT * FROM line_type_assignments "
+                "WHERE tenant_id = ? AND status = 'active'",
                 (int(tenant_id),))
             return [dict(row) for row in rows]
         return []
@@ -613,7 +628,8 @@ class RulePackageDeliveryService:
                                 '计划项未在基线 payload 中找到: %s:%s:%s'
                                 % (kind, item['entity'], key))
                         applied_rows += self._apply_component_row(
-                            kind, item['entity'], row, tenant_key)
+                            kind, item['entity'], row, tenant_key,
+                            user_id=user_id, user_name=user_name)
                 results.append({
                     'component': kind, 'result': 'applied',
                     'rows': applied_rows})
@@ -722,7 +738,9 @@ class RulePackageDeliveryService:
                        component_kinds: Optional[Sequence[str]] = None,
                        name: Optional[str] = None) -> Dict[str, Any]:
         """导出指定租户的配置行生成 CP manifest zip（确定性 zip + sha256）。"""
-        kinds = list(component_kinds or SUPPORTED_COMPONENTS)
+        explicit_kinds = component_kinds is not None
+        kinds = list(component_kinds) if explicit_kinds else list(
+            SUPPORTED_COMPONENTS)
         for kind in kinds:
             if kind not in cp.COMPONENT_KINDS:
                 raise PackageDeliveryError(
@@ -739,21 +757,31 @@ class RulePackageDeliveryService:
         summary: List[Dict[str, Any]] = []
         for kind in ordered:
             entity_payloads: Dict[str, List[Dict[str, Any]]] = {}
+            skipped_empty = False
             for entity, entity_meta in cp.component_spec(kind)[
                     'entities'].items():
                 rows = self._load_existing_rows(tenant_key, kind, entity)
                 exported = [self._export_row(entity_meta, row)
                             for row in rows]
                 if not exported:
-                    raise PackageDeliveryError(
-                        PACKAGE_EXPORT_EMPTY_COMPONENT,
-                        '组件 %s 在 tenant=%s 下没有可导出行'
-                        % (kind, tenant_key))
+                    if explicit_kinds:
+                        raise PackageDeliveryError(
+                            PACKAGE_EXPORT_EMPTY_COMPONENT,
+                            '组件 %s 在 tenant=%s 下没有可导出行'
+                            % (kind, tenant_key))
+                    skipped_empty = True
+                    break
                 entity_payloads[entity] = exported
                 summary.append({
                     'kind': kind, 'entity': entity, 'rows': len(exported)})
+            if skipped_empty:
+                continue
             components.append(cp.seal_component(
                 kind, name or kind, entity_payloads))
+        if not components:
+            raise PackageDeliveryError(
+                PACKAGE_EXPORT_EMPTY_COMPONENT,
+                'tenant=%s 下没有任何可导出的配置行' % tenant_key)
         try:
             manifest = cp.build_package_manifest(
                 package_code=package_code,
@@ -786,23 +814,35 @@ class RulePackageDeliveryService:
     # 组件写库适配器（只接已存在 owner）
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _kind_for_entity(entity: str) -> Optional[str]:
+        for kind in cp.COMPONENT_KINDS:
+            if entity in cp.component_spec(kind)['entities']:
+                return kind
+        return None
+
     def _apply_component_row(self, kind: str, entity: str,
-                             row: Mapping[str, Any], tenant_id: int) -> int:
-        if kind == 'type_dictionary':
-            return self._apply_type_dictionary_row(tenant_id, entity, row)
-        if kind == 'doc_conversion':
-            return self._apply_doc_conversion_row(tenant_id, entity, row)
-        raise PackageDeliveryError(
-            PACKAGE_COMPONENT_ADAPTER_MISSING,
-            '组件缺少运行时写库适配器: %s' % kind)
+                             row: Mapping[str, Any], tenant_id: int, *,
+                             user_id: Any = None,
+                             user_name: Optional[str] = None) -> int:
+        method = getattr(self, '_apply_%s_row' % kind, None)
+        if not callable(method):
+            raise PackageDeliveryError(
+                PACKAGE_COMPONENT_ADAPTER_MISSING,
+                '组件缺少运行时写库适配器: %s' % kind)
+        return method(
+            tenant_id, entity, row, user_id=user_id, user_name=user_name)
 
     def _apply_type_dictionary_row(self, tenant_id: int, entity: str,
-                                   row: Mapping[str, Any]) -> int:
+                                   row: Mapping[str, Any], *,
+                                   user_id: Any = None,
+                                   user_name: Optional[str] = None) -> int:
         if entity != 'type_definition':
             raise PackageDeliveryError(
                 PACKAGE_COMPONENT_ADAPTER_MISSING,
-                'type_dictionary 实体未接适配器: %s' % entity)
-        entity_meta = cp.component_spec('type_dictionary')['entities'][entity]
+                '实体未接适配器: %s' % entity)
+        kind_name = self._kind_for_entity(entity)
+        entity_meta = cp.component_spec(kind_name)['entities'][entity]
         key_fields = tuple(entity_meta['key_fields'])
         key = preview.row_key(row, key_fields)
         data = dict(row)
@@ -810,9 +850,13 @@ class RulePackageDeliveryService:
         level = str(data.get('level') or '')
         if level == 'header' and not data.get('line_category'):
             data['line_category'] = None
-        elif level == 'line' and not data.get('line_category'):
-            defaults = schema_metadata.schema_field_defaults('type_definition')
-            data['line_category'] = defaults.get('line_category') or 'material'
+        elif level == 'line':
+            if not data.get('line_category'):
+                defaults = schema_metadata.schema_field_defaults(
+                    'type_definition')
+                data['line_category'] = defaults.get('line_category') or 'material'
+            if not data.get('document_category'):
+                data['document_category'] = None
         where = ' AND '.join(
             ['tenant_id = ?'] + ['%s = ?' % field for field in key_fields])
         rows = self.ds.query(
@@ -851,12 +895,114 @@ class RulePackageDeliveryService:
             tuple(data[col] for col in columns))
         return 1
 
+    def _apply_numbering_row(self, tenant_id: int, entity: str,
+                             row: Mapping[str, Any], *,
+                             user_id: Any = None,
+                             user_name: Optional[str] = None) -> int:
+        if entity != 'number_sequence':
+            raise PackageDeliveryError(
+                PACKAGE_COMPONENT_ADAPTER_MISSING,
+                '实体未接适配器: %s' % entity)
+        from meta.core.number_sequence_engine import NumberSequenceEngine
+        data = dict(row)
+        data['tenant_id'] = int(tenant_id)
+        scope_fields = data.get('scope_fields')
+        if scope_fields is not None and not isinstance(scope_fields, str):
+            data['scope_fields'] = json.dumps(
+                scope_fields, ensure_ascii=False)
+        try:
+            NumberSequenceEngine(self.ds).validate_pattern(
+                str(data.get('pattern') or ''))
+        except Exception as exc:  # noqa: BLE001
+            raise PackageDeliveryError(
+                PACKAGE_COMPONENT_VALIDATION_FAILED,
+                'number_sequence pattern 非法: %s' % exc) from exc
+        code = data.get('code')
+        rows = self.ds.query(
+            'SELECT * FROM number_sequences WHERE tenant_id = ? AND code = ?',
+            (int(tenant_id), code))
+        existing = dict(rows[0]) if rows else None
+        if existing is not None:
+            columns = [col for col in data
+                       if col not in ('code', 'id')]
+            if not columns:
+                return 0
+            assignments = ', '.join('%s = ?' % col for col in columns)
+            self.ds.execute(
+                'UPDATE number_sequences SET %s '
+                'WHERE id = ? AND tenant_id = ?' % assignments,
+                tuple(data[col] for col in columns)
+                + (existing['id'], int(tenant_id)))
+            return 1
+        columns = [col for col in data if col != 'id']
+        placeholders = ', '.join('?' for _ in columns)
+        self.ds.execute(
+            'INSERT INTO number_sequences (%s) VALUES (%s)'
+            % (', '.join(columns), placeholders),
+            tuple(data[col] for col in columns))
+        return 1
+
+    def _apply_control_parameter_row(self, tenant_id: int, entity: str,
+                                     row: Mapping[str, Any], *,
+                                     user_id: Any = None,
+                                     user_name: Optional[str] = None) -> int:
+        return self._apply_rule_config_row(
+            'control_parameter_value', entity, row, tenant_id,
+            user_id=user_id, user_name=user_name)
+
+    def _apply_line_type_assignment_row(self, tenant_id: int, entity: str,
+                                        row: Mapping[str, Any], *,
+                                        user_id: Any = None,
+                                        user_name: Optional[str] = None) -> int:
+        return self._apply_rule_config_row(
+            'line_type_assignment', entity, row, tenant_id,
+            user_id=user_id, user_name=user_name)
+
+    def _apply_rule_config_row(self, target: str, entity: str,
+                               row: Mapping[str, Any], tenant_id: int, *,
+                               user_id: Any = None,
+                               user_name: Optional[str] = None) -> int:
+        if entity != target:
+            raise PackageDeliveryError(
+                PACKAGE_COMPONENT_ADAPTER_MISSING,
+                '实体未接适配器: %s' % entity)
+        from meta.core.rule_targets import RULE_TARGETS
+        from meta.core.tenant_context import tenant_scope
+        from meta.services.rule_config_publish_service import (
+            RuleConfigError, RuleConfigPublishService)
+        if str(row.get('status') or 'active') != 'active':
+            raise PackageDeliveryError(
+                PACKAGE_COMPONENT_VALIDATION_FAILED,
+                '%s 仅支持 active 行: %r' % (target, row.get('status')))
+        target_spec = RULE_TARGETS[target]
+        payload = {
+            field: row.get(field)
+            for field in list(target_spec['key_fields'])
+            + list(target_spec['value_fields'])
+        }
+        try:
+            with tenant_scope(int(tenant_id)):
+                service = RuleConfigPublishService(self.ds)
+                service.save_draft(
+                    target, payload,
+                    user_id=user_id, user_name=user_name)
+                service.publish(
+                    target, payload=payload,
+                    user_id=user_id, user_name=user_name)
+        except RuleConfigError as exc:
+            raise PackageDeliveryError(
+                PACKAGE_COMPONENT_VALIDATION_FAILED,
+                '%s 发布校验失败: %s' % (target, exc)) from exc
+        return 1
+
     def _apply_doc_conversion_row(self, tenant_id: int, entity: str,
-                                  row: Mapping[str, Any]) -> int:
+                                  row: Mapping[str, Any], *,
+                                  user_id: Any = None,
+                                  user_name: Optional[str] = None) -> int:
         if entity != 'doc_flow_rule':
             raise PackageDeliveryError(
                 PACKAGE_COMPONENT_ADAPTER_MISSING,
-                'doc_conversion 实体未接适配器: %s' % entity)
+                '实体未接适配器: %s' % entity)
         rule = dict(row)
         for field in ('field_map', 'transform', 'lookup_ref'):
             value = rule.get(field)
@@ -884,6 +1030,16 @@ class RulePackageDeliveryService:
                 'doc_conversion 校验失败(%s): %s'
                 % (exc.code, exc)) from exc
         return 1
+
+
+def _supported_components() -> Tuple[str, ...]:
+    return tuple(
+        kind for kind in cp.COMPONENT_KINDS
+        if callable(getattr(
+            RulePackageDeliveryService, '_apply_%s_row' % kind, None)))
+
+
+SUPPORTED_COMPONENTS = _supported_components()
 
 
 def worker_name(operator: str, user_name: Optional[str]) -> str:
