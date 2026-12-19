@@ -648,6 +648,24 @@ ui_view_config:
   list:
     detail_mode: drawer
     title: 员工
+    # [OM-UI-P0 2026-12-19] 人员/任职只读读模型（薄委托 org_structure_api）
+    data_source:
+      url: /api/v1/org-structure/employees
+      method: get
+      items_path: data.items
+      total_path: data.total
+      params_map:
+        page: page
+        page_size: page_size
+        id__in: id__in
+        org_unit_id__in: org_unit_id__in
+        position_ids: position_ids
+        is_primary: is_primary
+        as_of: as_of
+        include_history: include_history
+      params_from_context:
+        as_of: as_of
+        include_history: include_history
     columns:
       - field: employee_no
         width: 140
@@ -655,38 +673,19 @@ ui_view_config:
       - field: name
         width: 160
         sortable: true
-      - field: org_id
+      - field: org_unit_name
         width: 180
-        filterable: true
-        filter_type: value_help
-        render_as: association
-        target_type: org
-        display_field: name
-      - field: location_id
+      - field: position_title
         width: 160
-        filterable: true
-        filter_type: value_help
-        render_as: association
-        target_type: location
-        display_field: name
-      - field: position
-        width: 160
-      - field: supplier_party_id
-        width: 180
-        filterable: true
-        filter_type: value_help
-        render_as: association
-        target_type: party
-        display_field: name
-      - field: employment_type
+      - field: assignment_type
         width: 120
-        filterable: true
-        filter_type: select
+      - field: is_primary
+        width: 110
       - field: status
         width: 110
-        filterable: true
-        filter_type: select
-      - field: hire_date
+      - field: effective_from
+        width: 130
+      - field: effective_to
         width: 130
     selection:
       enabled: true

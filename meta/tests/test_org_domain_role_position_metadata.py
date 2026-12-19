@@ -116,7 +116,10 @@ class OrgRolePositionMetadataTest(unittest.TestCase):
             'org_role_assignment.activate', 'org_role_assignment.deactivate',
         })
         ui_actions = schema.get('ui_actions') or {}
-        self.assertEqual(set(ui_actions), {'activate', 'deactivate'})
+        # [OM-UI-P0 2026-12-19] 新增 end 动作入参（effective_to，date，required）
+        self.assertEqual(set(ui_actions), {'activate', 'deactivate', 'end'})
+        self.assertEqual(ui_actions['end'].get('action'), 'org_role_assignment.end')
+        self.assertTrue(ui_actions['end'].get('input_fields'))
         seeds = set((schema.get('seeds') or {}).get('permissions') or ())
         used = {a.get('permission') for a in schema.get('actions') or ()}
         used.update((v or {}).get('permission') for v in ui_actions.values())

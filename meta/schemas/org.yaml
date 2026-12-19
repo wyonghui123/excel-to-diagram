@@ -678,33 +678,210 @@ ui_view_config:
   # 页面形态：单页 hub（左树 = 组织层级，右表 = 组织列表）
   #   组织与左树是同一对象（自指范围）：勾选节点 → 右表 id__in = 勾选 ∪ 全部子孙；
   #   未勾选 = 不过滤（后端全量），符合「默认看全部组织」的业务预期。
+  # [OM-UI-P0 2026-12-19] 组织管理多类型/多架构/多视角 hub 声明（规范 §5/§13）
+  #   灰度开关 mompViewContext 默认关：关闭时按 hub.scope 回退旧单树单 tab（object_types 收敛为 [org]）。
   hub:
-    object_types: [org]
+    object_types: [org, org_unit, position, employee, org_role_assignment, org_adjustment]
     default_tab: org
     tabs:
       org: 组织
+      org_unit: 人事组织
+      position: 岗位
+      employee: 人员
+      org_role_assignment: 角色分派
+      org_adjustment: 调整单
     state_key: orgManagerStateBeforeDiagram
     disable_version_context: true
+    # 旧路径兼容字段（灰度关闭 / 旧 scopeAdapter 回退）
     scope:
       type: hierarchy
       object: org
       scope_key: org
       parent_field: parent_id
-      # 空串 = 保持后端返回顺序（与改造前一致）
       order_by: ''
-      # orgs 959 行 > 后端单次 500 行上限，逐页拉全量，否则树缺节点
       paginate_all: true
       node_icon: office
       empty_text: 暂无组织数据
       search_placeholder: 搜索组织（编码/名称）
+    view_context:
+      enabled: true
+      default_perspective: org
+      default_as_of: today
+      allow_history: true
+      url_sync: true
+      perspectives:
+        - key: org
+          label: 组织视角
+          tree_views: [security, management]
+          default_tree_view: security
+          tabs: [org, org_unit]
+        - key: position
+          label: 岗位视角
+          tree_views: [position_reports_to, position_matrix, position_project]
+          default_tree_view: position_reports_to
+          tabs: [position, employee]
+        - key: people
+          label: 人员视角
+          tree_views: [org_unit_tree]
+          default_tree_view: org_unit_tree
+          tabs: [employee, position]
+        - key: permission
+          label: 权限视角
+          tree_views: [security]
+          default_tree_view: security
+          tabs: [org, org_role_assignment]
+    tree_views:
+      security:
+        label: 安全层级
+        kind: org_hierarchy
+        purpose: security
+        tree_endpoint: /api/v1/org-structure/hierarchy/tree
+        method: get
+        scope_key: security
+        node_id_field: id
+        label_field: name
+        code_field: code
+        parent_field: parent_id
+        badge_fields: [org_kind, org_subtype, status]
+        query_params:
+          view: security
+        empty_text: 暂无组织层级
+        search_placeholder: 搜索组织（编码/名称）
+      management:
+        label: 管理架构
+        kind: org_hierarchy
+        purpose: management
+        tree_endpoint: /api/v1/org-structure/hierarchy/tree
+        method: get
+        scope_key: management
+        node_id_field: id
+        label_field: name
+        code_field: code
+        parent_field: parent_id
+        badge_fields: [org_type, status]
+        query_params:
+          view: management
+        empty_text: 暂无管理架构
+        search_placeholder: 搜索组织单位（编码/名称）
+      position_reports_to:
+        label: 岗位汇报线
+        kind: position_hierarchy
+        hierarchy_type: reports_to
+        tree_endpoint: /api/v1/org-structure/position-tree
+        method: get
+        scope_key: position_reports_to
+        node_id_field: id
+        label_field: title
+        code_field: code
+        parent_field: parent_position_id
+        badge_fields: [hiring_status, status]
+        query_params:
+          hierarchy_type: reports_to
+        empty_text: 暂无岗位汇报线
+      position_matrix:
+        label: 矩阵汇报线
+        kind: position_hierarchy
+        hierarchy_type: matrix
+        tree_endpoint: /api/v1/org-structure/position-tree
+        method: get
+        scope_key: position_matrix
+        node_id_field: id
+        label_field: title
+        code_field: code
+        parent_field: parent_position_id
+        badge_fields: [hiring_status, status]
+        query_params:
+          hierarchy_type: matrix
+        empty_text: 暂无矩阵汇报线
+      position_project:
+        label: 项目汇报线
+        kind: position_hierarchy
+        hierarchy_type: project
+        tree_endpoint: /api/v1/org-structure/position-tree
+        method: get
+        scope_key: position_project
+        node_id_field: id
+        label_field: title
+        code_field: code
+        parent_field: parent_position_id
+        badge_fields: [hiring_status, status]
+        query_params:
+          hierarchy_type: project
+        empty_text: 暂无项目汇报线
+      org_unit_tree:
+        label: 人事组织树
+        kind: bo_tree
+        object: org_unit
+        tree_endpoint: /api/v1/org-structure/org-units/tree
+        method: get
+        scope_key: org_unit_tree
+        node_id_field: id
+        label_field: name
+        code_field: code
+        parent_field: parent_id
+        badge_fields: [org_type, status]
+        empty_text: 暂无组织单元
+        search_placeholder: 搜索组织单元（编码/名称）
+    scope_resolve:
+      endpoint: /api/v1/org-structure/hierarchy/scope-resolve
+      method: POST
+      include_descendants: true
     filters:
       org:
         field: id
+        scope_field: id
+        target_field: id
+        mode: effective
+        scope_resolve: true
+      org_unit:
+        scope_field: id
+        target_field: id
+        mode: effective
+        scope_resolve: true
+      position:
+        scope_field: id
+        target_field: id
+        mode: effective
+        scope_resolve: true
+      employee:
+        scope_field: id
+        target_field: id
+        mode: effective
+        scope_resolve: true
+      org_role_assignment:
+        scope_field: id
+        target_field: id
+        mode: effective
+        scope_resolve: true
+      org_adjustment:
+        scope_field: id
+        target_field: id
+        mode: effective
+        scope_resolve: true
 
   list:
     detail_mode: drawer
     title: 组织管理
     description: 系统组织列表
+    # [OM-UI-P0 2026-12-19] 统一读模型：候选/主负责人/成员数由服务端只读 facade 返回
+    data_source:
+      url: /api/v1/org-structure/orgs
+      method: get
+      items_path: data.items
+      total_path: data.total
+      params_map:
+        page: page
+        page_size: page_size
+        id__in: id__in
+        org_kind: org_kind
+        org_subtype: org_subtype
+        status: status
+        search: search
+        as_of: as_of
+        include_history: include_history
+      params_from_context:
+        as_of: as_of
+        include_history: include_history
     columns:
       - field: name
         width: 200
@@ -722,6 +899,12 @@ ui_view_config:
       - field: org_type
         width: 100
         filterable: false
+      # [OM-UI-P0 2026-12-19] 外部读模型列：唯一来源 org_role_assignment（OrgRoleService.primary_manager）
+      - field: primary_manager
+        label: 主负责人
+        width: 150
+        filterable: false
+        computed: true
       # [v3.5 2026-10-17 I5=C] org_scope 废弃下线, 列表不再展示
       - field: parent_id
         width: 150
@@ -857,11 +1040,86 @@ ui_view_config:
           - assign
           - unassign
 
+      # [OM-UI-P0 2026-12-19] 通用远程只读分区（view context 参数由 as_of 映射）
+      - id: org_summary
+        label: 组织摘要
+        type: remote_table
+        endpoint: /api/v1/org-structure/orgs/{id}/summary
+        params_from_context:
+          as_of: as_of
+          include_history: include_history
+        row_key: as_of
+        columns:
+          - { field: primary_manager, label: 主负责人, width: 150 }
+          - { field: org_unit_count, label: 人事组织数, width: 110 }
+          - { field: position_count, label: 岗位数, width: 90 }
+          - { field: incumbent_count, label: 在岗人数, width: 100 }
+          - { field: open_position_count, label: 空缺岗位, width: 100 }
+        empty_text: 暂无摘要数据
+      - id: org_roles
+        label: 负责人与角色
+        type: remote_table
+        endpoint: /api/v1/org-structure/roles
+        query:
+          org_entity: org
+          org_id: "{id}"
+        params_from_context:
+          as_of: as_of
+          include_history: include_history
+        row_key: id
+        columns:
+          - { field: role_code, label: 角色类型, width: 120 }
+          - { field: assignee_type, label: 承担者类型, width: 110 }
+          - { field: assignee_name, label: 承担者, width: 140 }
+          - { field: is_primary, label: 主负责人, width: 90 }
+          - { field: effective_from, label: 生效自, width: 120 }
+          - { field: effective_to, label: 生效至, width: 120 }
+          - { field: status, label: 状态, width: 90 }
+        empty_text: 暂无角色分派
+      - id: org_positions
+        label: 岗位与人员
+        type: remote_table
+        endpoint: /api/v1/org-structure/positions
+        query:
+          security_org_id: "{id}"
+        params_from_context:
+          as_of: as_of
+          include_history: include_history
+        row_key: id
+        columns:
+          - { field: code, label: 岗位编码, width: 120 }
+          - { field: title, label: 岗位名称, width: 160 }
+          - { field: org_unit_name, label: 所属组织单元, width: 150 }
+          - { field: hiring_status, label: 在岗状态, width: 100 }
+          - { field: headcount, label: 在岗人数, width: 90 }
+          - { field: status, label: 状态, width: 80 }
+        empty_text: 暂无岗位
+      - id: org_versions
+        label: 层级与历史
+        type: remote_table
+        endpoint: /api/v1/org-structure/entity-versions
+        query:
+          entity_type: org
+          entity_id: "{id}"
+        params_from_context:
+          as_of: as_of
+          include_history: include_history
+        row_key: version_no
+        columns:
+          - { field: version_no, label: 版本号, width: 80 }
+          - { field: effective_from, label: 生效自, width: 120 }
+          - { field: effective_to, label: 生效至, width: 120 }
+          - { field: change_reason, label: 变更原因, width: 200 }
+          - { field: adjustment_id, label: 调整单ID, width: 100 }
+        empty_text: 暂无版本历史
       - id: permission_preview
         label: 权限预览
         icon: lock
         type: readonly_aggregate
         endpoint: /api/v1/orgs/{id}/permission-config
+        params_from_context:
+          as_of: as_of
+          include_history: include_history
 
       # [业务伙伴关系分区 2026-10-21] 组织侧视图：与 party_archive 的「业务伙伴关系」分区对称。
       #   为什么必须走 customFetcher: party_relations 无 org_id 列（party1_id 存的是

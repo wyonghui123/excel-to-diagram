@@ -56,18 +56,27 @@ export function extractRemoteRows(result) {
   const payload = result?.data !== undefined ? result.data : result
   if (Array.isArray(payload)) return { rows: payload, total: payload.length }
   if (!payload || typeof payload !== 'object') return { rows: [], total: 0 }
-  const rows = payload.items || payload.rows || payload.records || payload.list || []
-  const list = Array.isArray(rows) ? rows : []
-  return {
-    rows: list,
-    total: typeof payload.total === 'number' ? payload.total : list.length
+  const candidate = payload.items ?? payload.rows ?? payload.records ?? payload.list
+  if (Array.isArray(candidate)) {
+    return {
+      rows: candidate,
+      total: typeof payload.total === 'number' ? payload.total : candidate.length
+    }
   }
+  // 单对象聚合响应（如 summary）：包装为单行，列声明决定展示哪些键
+  if (payload && typeof payload === 'object' && Object.keys(payload).length) {
+    return { rows: [payload], total: 1 }
+  }
+  return { rows: [], total: 0 }
 }
 
 export function formatRemoteCell(value) {
   if (value === null || value === undefined) return ''
   if (typeof value === 'object') {
     if (Array.isArray(value)) return value.map(formatRemoteCell).join('、')
+    if (value.assignee_name) return String(value.assignee_name)
+    if (value.name) return String(value.name)
+    if (value.label) return String(value.label)
     return JSON.stringify(value)
   }
   return String(value)

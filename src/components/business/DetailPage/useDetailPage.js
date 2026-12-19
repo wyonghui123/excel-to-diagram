@@ -1,5 +1,5 @@
 import { ref, computed, watch } from 'vue'
-import { inject, computed } from 'vue'
+import { inject, computed, getCurrentInstance } from 'vue'
 import { useMessage } from '@/composables/useMessage'
 import { useCrudMessage } from '@/composables/useCrudMessage'
 import { useVersionContext } from '@/composables/useVersionContext'
@@ -20,7 +20,7 @@ export function useDetailPage(props, { emit, objectPageRef, authStore }) {
   const crudMessage = useCrudMessage()
 
   // [OM-UI-P0 2026-12-19] 视图上下文只读判定（as_of 非今天 → 只读历史态）
-  const hubViewContext = inject('hubViewContext', null)
+  const hubViewContext = getCurrentInstance() ? inject('hubViewContext', null) : null
   const isViewReadonly = computed(() => hubViewContext?.readonly === true)
 
   // [FR-005] 字段级错误：后端 errors[] 按 field_id 归集后，经 provide 下发给

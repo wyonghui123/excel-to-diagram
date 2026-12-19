@@ -13,7 +13,7 @@
  * ```
  */
 
-import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick, shallowRef, unref, isRef, inject } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick, shallowRef, unref, isRef, inject, getCurrentInstance } from 'vue'
 import { evaluateCondition } from '@/utils/safeExpression'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as ElementPlus from 'element-plus'
@@ -103,7 +103,8 @@ export function useMetaList(objectTypeOrRef, options = {}) {
   const { callPost } = useBoAction()
 
   // [OM-UI-P0 2026-12-19] 视图上下文（MOMP 新视图模式注入；旧页面无 provider → null 零影响）
-  const hubViewContext = inject('hubViewContext', null)
+  //   组件外（单测直接调用 composable）跳过 inject，避免 Vue 告警
+  const hubViewContext = getCurrentInstance() ? inject('hubViewContext', null) : null
 
   // ======== 配置项 ========
   const config = {

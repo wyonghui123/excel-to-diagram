@@ -136,6 +136,24 @@ actions: []
 
 ui_view_config:
   skip_auto_menu: true
+  # [OM-UI-P0 2026-12-19] 组织管理页「人事组织」tab 只读读模型（薄委托 org_structure_api）
+  list:
+    data_source:
+      url: /api/v1/org-structure/org-units
+      method: get
+      items_path: data.items
+      total_path: data.total
+      params_map:
+        page: page
+        page_size: page_size
+        id__in: id__in
+        status: status
+        search: search
+        as_of: as_of
+        include_history: include_history
+      params_from_context:
+        as_of: as_of
+        include_history: include_history
 master_data_profile:
   kind: core
   domain: organization

@@ -526,6 +526,25 @@ ui_view_config:
   showChangeHistory: true
   list:
     title: 组织调整单
+    # [OM-UI-P0 2026-12-19] 调整单只读读模型（薄委托 org_structure_api；写动作走 action_runtime）
+    data_source:
+      url: /api/v1/org-structure/adjustments
+      method: get
+      items_path: data.items
+      total_path: data.total
+      params_map:
+        page: page
+        page_size: page_size
+        id__in: id__in
+        status: status
+        scope_entities: scope_entities
+        effective_from: effective_from
+        effective_to: effective_to
+        as_of: as_of
+        include_history: include_history
+      params_from_context:
+        as_of: as_of
+        include_history: include_history
     columns:
       - { field: adjustment_no, width: 170, sortable: true }
       - { field: title, width: 220 }
@@ -593,6 +612,7 @@ ui_actions:
     permission: org_adjustment:publish
     action: org_adjustment.publish
     visible_when: "status == 'approved'"
+    confirm_message: 确认立即生效该调整单？
   cancel:
     label: 取消
     icon: close
@@ -600,6 +620,13 @@ ui_actions:
     permission: org_adjustment:cancel
     action: org_adjustment.cancel
     visible_when: "status == 'draft' or status == 'submitted' or status == 'approved'"
+    confirm_message: 确认取消该调整单？
+    input_fields:
+      - field: reason
+        label: 取消原因
+        type: textarea
+        required: true
+        placeholder: 请输入取消原因
 
 seeds:
   permissions:

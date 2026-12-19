@@ -151,6 +151,7 @@ ui_actions:
     permission: org_role:activate
     action: org_role_assignment.activate
     visible_when: "status == 'inactive'"
+    confirm_message: 确认启用该角色分派？
   deactivate:
     label: 停用
     icon: pause_circle
@@ -158,6 +159,21 @@ ui_actions:
     permission: org_role:deactivate
     action: org_role_assignment.deactivate
     visible_when: "status == 'active'"
+    confirm_message: 确认停用该角色分派？
+  end:
+    label: 结束
+    icon: pause_circle
+    type: danger
+    permission: org_role:end
+    action: org_role_assignment.end
+    visible_when: "status == 'active'"
+    confirm_message: 确认结束该角色分派？
+    input_fields:
+      - field: effective_to
+        label: 结束日期
+        type: date
+        required: true
+        placeholder: 请选择结束日期
 
 seeds:
   permissions:
@@ -398,6 +414,26 @@ ui_view_config:
   showChangeHistory: true
   list:
     title: 组织角色分派
+    # [OM-UI-P0 2026-12-19] 角色分派只读读模型（薄委托 org_structure_api）
+    data_source:
+      url: /api/v1/org-structure/roles
+      method: get
+      items_path: data.items
+      total_path: data.total
+      params_map:
+        page: page
+        page_size: page_size
+        id__in: id__in
+        org_id__in: org_id__in
+        org_entity: org_entity
+        org_id: org_id
+        role_code: role_code
+        status: status
+        as_of: as_of
+        include_history: include_history
+      params_from_context:
+        as_of: as_of
+        include_history: include_history
     columns:
       - { field: org_entity, width: 100, filterable: true, filter_type: select }
       - { field: org_id, width: 100 }
