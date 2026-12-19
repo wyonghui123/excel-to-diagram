@@ -63,7 +63,7 @@ WIDGETS = ('code', 'factor_matrix', 'source_snippet', 'audit_log')
 # [规则模型 M7-3 2026-11-12] holds：挂起列表页签（数据来自 /api/holds，不进 list_rules）
 TAB_KINDS = (
     'table', 'simulate', 'health', 'rule_trace', 'holds', 'approval_policy',
-    'custom_fields',
+    'custom_fields', 'package_delivery',
 )
 FILTER_KEYS = (
     'keyword', 'domain', 'rule_type', 'source', 'configurable', 'status',

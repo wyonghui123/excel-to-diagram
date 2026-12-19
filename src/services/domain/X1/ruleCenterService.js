@@ -217,3 +217,28 @@ export function listRuleHolds(params = {}) {
 export function releaseRuleHold(holdId, payload = {}) {
   return apiRoot.post(`/holds/${encodeURIComponent(holdId)}/release`, payload)
 }
+
+/** 包导入零写入计划（CD-4：manifest + tenant_id）。 */
+export function planRulePackage(payload = {}) {
+  return apiV2.post('/rules/packages/plan', payload)
+}
+
+/** 包导入 apply（需审批环境变量；账本幂等记录）。 */
+export function applyRulePackage(payload = {}) {
+  return apiV2.post('/rules/packages/apply', payload)
+}
+
+/** 导出租户配置行为 CP manifest zip（返回 zip_base64 + sha256）。 */
+export function exportRulePackage(payload = {}) {
+  return apiV2.post('/rules/packages/export', payload)
+}
+
+/** 包部署账本列表。 */
+export function listRulePackageDeployments(params = {}) {
+  return apiV2.get('/rules/packages/deployments', { params })
+}
+
+/** 包部署账本单条详情。 */
+export function getRulePackageDeployment(deploymentId) {
+  return apiV2.get(`/rules/packages/deployments/${encodeURIComponent(deploymentId)}`)
+}

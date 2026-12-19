@@ -313,6 +313,16 @@ tabs:
     filters: []
     actions: []
 
+  # [CD-4 2026-12-20] 包交付页签：plan/apply/export/账本，数据来自 /api/v2/rules/packages/*
+  - id: package_delivery
+    label: 包交付
+    kind: package_delivery
+    require: rule_center:read
+    sources: []
+    columns: []
+    filters: []
+    actions: []
+
 detail:
   sections:
     - id: basic
