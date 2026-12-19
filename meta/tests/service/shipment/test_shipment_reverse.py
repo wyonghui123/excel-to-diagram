@@ -537,3 +537,14 @@ def test_return_shipment_registers_serial_returned():
     assert event[1] == created['id']
     assert event[2] == 'shipped' and event[3] == 'returned'
 
+
+
+# --- P2 PG 兼容（批 49）: 默认租户上下文，避免 TENANT_REQUIRE_CONTEXT 失败 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

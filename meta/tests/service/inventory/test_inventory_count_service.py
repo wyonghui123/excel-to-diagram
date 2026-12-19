@@ -554,3 +554,14 @@ def test_correct_requires_generated_adjustment():
         service.correct(count_id, reason='无调整单')
 
     assert exc.value.code == INV_COUNT_NO_ADJUSTMENT
+
+
+# --- P2 PG 兼容（批 49）: 默认租户上下文，避免 TENANT_REQUIRE_CONTEXT 失败 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

@@ -190,3 +190,14 @@ def test_simulate_has_no_side_effects(monkeypatch):
         field_state=case["from_state"])
     assert result["dry_run"] is True
     assert json.dumps(record, sort_keys=True) == before
+
+
+# --- P2 PG 兼容（批 49）: 默认租户上下文，避免 TENANT_REQUIRE_CONTEXT 失败 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

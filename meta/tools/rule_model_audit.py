@@ -275,11 +275,10 @@ def _audit_decision_table_overlaps() -> List[Dict[str, Any]]:
         RULE_OVERLAP_ALLOWLIST_INVALID,
     }
     try:
-        from meta.core.datasource import get_data_source
-        from meta.core.db_path import get_meta_db_path
+        from meta.core.datasource import get_platform_data_source
         from meta.services.decision_table_service import DecisionTableService
 
-        ds = get_data_source('sqlite', database=str(get_meta_db_path()))
+        ds = get_platform_data_source()
         service = DecisionTableService(data_source=ds)
         rows = list(service.list_tables(status='active')) + list(
             service.list_tables(status='draft'))
@@ -1768,12 +1767,11 @@ def _decision_table_vectors() -> List[Dict[str, Any]]:
     """为 active 决策表生成行级边界向量（输入 → hit/miss）；无表返回 []。"""
     vectors: List[Dict[str, Any]] = []
     try:
-        from meta.core.datasource import get_data_source
-        from meta.core.db_path import get_meta_db_path
+        from meta.core.datasource import get_platform_data_source
         from meta.core.decision_table_compiler import evaluate_table
         from meta.services.decision_table_service import DecisionTableService
 
-        ds = get_data_source('sqlite', database=str(get_meta_db_path()))
+        ds = get_platform_data_source()
         service = DecisionTableService(data_source=ds)
         for row in service.list_tables(status='active'):
             code = str(row.get('code') or '')

@@ -426,3 +426,17 @@ class TestStandardActionLoaderStartup:
         import inspect
         source = inspect.getsource(ab)
         assert 'StandardActionLoader' in source
+
+
+# --- P2 PG 兼容（批 49）: 绑定用例级 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(autouse=True)
+def _p2_bind_pg_ds(tmp_path):
+    from meta.tests import test_db_support as _p2_tds
+    if _p2_tds.current_backend() != 'sqlite':
+        _p2_tds.make_ds(tmp_path, 'bind.db')
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

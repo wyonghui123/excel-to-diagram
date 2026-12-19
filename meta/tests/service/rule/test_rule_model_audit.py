@@ -93,3 +93,28 @@ def test_audit_unknown_check_is_error(tmp_path):
     assert payload['ok'] is False
     assert any(item['code'] == 'CHECK_UNKNOWN'
                for item in payload['findings'])
+
+
+# --- P2 PG 兼容（批 49）: 默认租户上下文，避免 TENANT_REQUIRE_CONTEXT 失败 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
+# --- P2 PG 兼容（批 49）: 绑定用例级 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(autouse=True)
+def _p2_bind_pg_ds(tmp_path):
+    from meta.tests import test_db_support as _p2_tds
+    if _p2_tds.current_backend() != 'sqlite':
+        _p2_tds.make_ds(tmp_path, 'bind.db')
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
