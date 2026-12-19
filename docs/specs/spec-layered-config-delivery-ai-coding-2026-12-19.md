@@ -213,6 +213,8 @@ Phase 5 业务切换与验证：Comparison/Setup Data Reports、健康检查、�
 | AI-L1 | `rule_model_audit` 分层守卫：检查配置包/服务不得引用 L0 内部表/代码、不得把 `doc_flow_edges`/主数据纳入配置包、无第二份层清单 | 正/负向测试 + audit strict | AI-L0 |
 | AI-L5 | 扩展治理：受控扩展 manifest/hook 版本兼容矩阵、启动 bootstrap 健康检查、租户不可上传脚本断言 | 契约/审计/测试 | M10a 已有基础 |
 
+> Phase 0 已落码（2026-12-19）：AI-L0 = `ADR-0004-layered-config-delivery-change-mode.md`；AI-L2 = `meta/tools/layer_acceptance.py`（`python -m meta.tools.layer_acceptance --list`）；AI-L1/AI-L10/AI-L11 = `rule_model_audit` 的 `layered_delivery` / `doc_ssot` / `metadata_driven` 检查及正负向测试（`meta/tests/service/rule/test_rule_layered_phase0_guards.py`）。
+
 ### Phase 1：独立低风险能力
 
 | ID | 任务 | 验收 | 门禁/依赖 |
@@ -286,6 +288,7 @@ Phase 5 业务切换与验证：Comparison/Setup Data Reports、健康检查、�
 
 - [ADR-0002 Rule Package / ALM 边界](../adr/ADR-0002-rule-package-alm-boundary.md)
 - [ADR-0003 Customizing Package 与 Document Conversion 边界](../adr/ADR-0003-customizing-transport-and-doc-conversion-boundary.md)
+- [ADR-0004 分层配置交付与 AI Coding 变更模式（L0-L5）](../adr/ADR-0004-layered-config-delivery-change-mode.md)
 - [规则模型演进 Spec §15.15](./spec-rule-model-evolution-2026-12-18.md)
 - [M9c 研究 §7（含 Fusion 复核）](./research-m9c-rule-package-alm-value-2026-12-19.md)
 - [AI Coding 与多分层交付研究](./research-ai-coding-layered-delivery-2026-12-19.md)
@@ -393,7 +396,7 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 
 | # | 发现问题 | 处理 |
 |---|---|---|
-| 1 | component 清单/优先级/`predicted_disposition` 在本文、ADR-0003、§15.15、TODO、研究文档多处复制，易漂移 | 本文为文档 SSOT；ADR/§15.15/TODO 加引用声明；新增 AI-L10 文档/代码 SSOT 守卫（待落码） |
+| 1 | component 清单/优先级/`predicted_disposition` 在本文、ADR-0003、§15.15、TODO、研究文档多处复制，易漂移 | 本文为文档 SSOT；ADR/§15.15/TODO 加引用声明并裁剪重复清单；AI-L10 守卫已落码（`rule_model_audit --checks doc_ssot`，`SSOT_*` 码） |
 | 2 | 3 级优先级被通用化描述，但现有属性四档解析与 `doc_flow_rule` 平台表仅 2 级/无租户 | 明确为目标模型；§9 决策 6/7 已定稿实现方式；CD-2/CD-3/CD-6 必须落 schema/owner 改造与测试；不建第二解析引擎 |
 | 3 | `doc_flow_rule` 不在 `meta/schemas/*.yaml`，由 `doc_flow_rule_store.py` 平台 DDL 管理，且 `app.yaml` 管理能力/`status` 运行态分离 | SSOT 矩阵标出真实 owner；CD-3 先定 schema 迁移/租户方案，保留 status 生命周期分离原则 |
 | 4 | §11 与 spec-ops/部署手册存在职责重叠（拓扑、审批、回滚、备份） | §11 顶部加 SSOT 引用声明；新增 topology 键/门禁动作必须同步 spec-ops + 加载器/校验器/`release_gate.py`；审批动作补充 `seed-apply` 与链路图对齐 |
@@ -411,9 +414,9 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 5. **研究/ADR/spec 职责分离**：research 只给证据；ADR 只记决策边界；本文为整合方案与任务；`§15.15`/TODO 只做摘要/引用；冲突优先级：**代码 owner > ADR > 本文 > 派生摘要 > 研究**；
 6. **漂移守卫**：AI-L10 落码前，评审必须检查上述矩阵；落码后由审计/测试 fail-closed。
 
-### 12.5 待落码任务
+### 12.5 后续任务（Phase 0 部分已落码）
 
-- **AI-L10**：文档/代码 SSOT 防漂移守卫（扩展 `rule_model_audit` 或 docs lint）：检查 component 清单/优先级/`predicted_disposition`/审批动作/错误码是否出现第二份定义或失配；
+- **AI-L10（Phase 0 已落码）**：`rule_model_audit --checks doc_ssot` 检查消费文档不得复制 component 清单/`predicted_disposition`/审批环境变量，生产代码不得另建第二份 component 清单，并校验 spec/release_gate owner 引用（`SSOT_*` 错误码）；
 - **CD-4/CD-6**：落码后把 component kinds/契约/属性字典适配从文档迁移到代码 owner（含审计守卫）；
 - **CD-3**：`doc_flow_rule` 租户级方案须先形成 schema/owner 决策与迁移测试，保留 `status` 运行态与能力声明分离；
 - **AI-L9**：拓扑扩展、账本选择、门禁动作按 spec-ops/`release_gate.py`/`deploy_topology.yaml` 既有 SSOT 实施并补测试。
@@ -463,11 +466,11 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 - **CD-4**：按 §9 决策 9 先落 owner component registry 元数据（含 `component_kind`、目标 schema/`RULE_TARGETS` 引用、key/export fields 派生、apply policy、依赖、exclude fields、validator/owner 引用）+ 生成 JSON Schema；按 §9 决策 5 输出 zip + canonical JSON + `MANIFEST.sha256`；manifest/导出物由 registry 生成；补 `export_fields` 不硬编码测试与 owner 审计；
 - **CD-3**：`doc_flow_rule` 元数据 schema/声明（租户级、字段/索引/唯一、能力/状态分离、hook 引用扩展注册表）先于 `doc_conversion` component；补迁移/校验/包导出字段派生测试；
 - **CD-2/CD-6**：`type_definitions` 与 `attribute_dictionary` 走 YAML schema/tenancy/owner 解析改造；CD-6 按 §9 决策 6 加 origin/source_package provenance 与解析规则；`origin`/layer 等枚举由 owner 元数据定义、schema 只存编码；属性值/提升仍排除；不新建第二优先级引擎；
-- **AI-L10/AI-L11**：扩展 `rule_model_audit` 或 `schema_lint` 检查：文档/代码重复清单、包 adapter 硬编码字段、owner 动态枚举写进 schema、组件/升级枚举失配；失败 fail-closed；
+- **AI-L10/AI-L11（Phase 0 已落码）**：`rule_model_audit` 新增 `doc_ssot`（重复清单/审批 owner 漂移）与 `metadata_driven`（`RULE_TARGETS` 字段必须命中 schema 元数据字段或 `db_column`、必需字典 schema 存在、`doc_flow_rule` 已知债务登记）检查；后续 CD-4/CD-6 继续扩展包 adapter 硬编码字段/owner 动态枚举/组件升级枚举失配守卫；
 - **UI**：包管理/自定义字段/影响分析等新增界面使用视图元数据与权限元数据，不硬编码 tab/列/动作。
 
 ### 13.5 结论
 
 - 本方案方向与仓库“元数据模型驱动”一致（schema YAML + owner 模块 + 派生视图 + 审计守卫），但当前处于**契约设计先行阶段**，落码前必须把“文档内定义”迁到 owner 元数据并让 adapter/导出字段/UI 派生；
 - 最大元数据债务是 **`doc_flow_rule` 非 schema YAML 且无租户列**，其次是 **component registry/manifest 尚无元数据载体** 与 **`RULE_TARGETS` 遗留目标未全量 schema 派生**；
-- 本次仅完成审视与任务/验收补强，未改运行时代码；后续 CD-3/CD-4/CD-6/AI-L10/AI-L11 按上述要求落地并跑统一测试/审计。
+- Phase 0 已落码 AI-L0（ADR-0004）/ AI-L2（`meta/tools/layer_acceptance.py`）/ AI-L1、AI-L10、AI-L11（`rule_model_audit` 的 `layered_delivery`、`doc_ssot`、`metadata_driven` 检查及正负向测试）；后续 CD-3/CD-4/CD-6 按上述要求继续扩展并跑统一测试/审计。

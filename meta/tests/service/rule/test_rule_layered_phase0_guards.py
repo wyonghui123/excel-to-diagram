@@ -1,0 +1,161 @@
+# -*- coding: utf-8 -*-
+"""Phase 0 分层交付守卫与验收命令集测试（AI-L0/L1/L2/L10/L11）。"""
+import json
+from pathlib import Path
+
+import pytest
+
+from meta.tools import layer_acceptance
+from meta.tools import rule_model_audit as audit
+
+pytestmark = pytest.mark.unit
+
+
+def _codes(findings):
+    return {item['code'] for item in findings}
+
+
+def test_phase0_audits_pass_on_repo():
+    findings = (
+        audit.audit_layered_delivery()
+        + audit.audit_doc_ssot()
+        + audit.audit_metadata_driven()
+    )
+    assert [item for item in findings
+            if item['level'] in ('error', 'warning')] == []
+    assert any(item['code'] == 'METADATA_SCHEMA_DEBT'
+               and item['level'] == 'info' for item in findings)
+
+
+def test_layered_delivery_detects_forbidden_rule_target(monkeypatch):
+    from meta.core.rule_targets import RULE_TARGETS
+
+    monkeypatch.setitem(RULE_TARGETS, 'doc_flow_edges', {
+        'source': 'doc_flow',
+        'table': 'doc_flow_edges',
+        'label': '流转边',
+        'key_fields': ('id',),
+        'value_fields': (),
+        'required': (),
+    })
+    findings = audit.audit_layered_delivery()
+    assert 'CONFIG_PACKAGE_FORBIDDEN_TARGET' in _codes(findings)
+
+
+def test_layered_delivery_detects_forbidden_package_component(monkeypatch):
+    from meta.core import rule_package as rp
+
+    monkeypatch.setattr(
+        rp, 'PACKAGE_COMPONENT_TARGETS',
+        tuple(rp.PACKAGE_COMPONENT_TARGETS) + ('doc_flow_rule',))
+    findings = audit.audit_layered_delivery()
+    assert 'CONFIG_PACKAGE_FORBIDDEN_COMPONENT' in _codes(findings)
+
+
+def test_layered_delivery_detects_duplicate_layer_list_and_missing_adr(tmp_path):
+    target = tmp_path / 'meta' / 'core' / 'extra_layers.py'
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "DELIVERY_LAYERS = ('L0', 'L1')\n", encoding='utf-8')
+    findings = audit.audit_layered_delivery(project_root=tmp_path)
+    codes = _codes(findings)
+    assert 'LAYER_LIST_DUPLICATED' in codes
+    assert 'LAYERED_ADR_MISSING' in codes
+
+
+def test_layered_delivery_detects_forbidden_literal_in_config_package_module(
+        tmp_path):
+    target = tmp_path / 'meta' / 'core' / 'customizing_package.py'
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "TARGET_TABLE = 'doc_flow_edges'\n", encoding='utf-8')
+    findings = audit.audit_layered_delivery(project_root=tmp_path)
+    assert 'CONFIG_PACKAGE_FORBIDDEN_LITERAL' in _codes(findings)
+
+
+def test_doc_ssot_detects_duplicated_component_and_disposition_lists(tmp_path):
+    real_spec = audit._PROJECT_ROOT / audit._LAYERED_SPEC_REL
+    spec_target = tmp_path / audit._LAYERED_SPEC_REL
+    spec_target.parent.mkdir(parents=True)
+    spec_target.write_text(
+        real_spec.read_text(encoding='utf-8'), encoding='utf-8')
+    consumer = (
+        tmp_path
+        / 'docs/adr/ADR-0003-customizing-transport-and-doc-conversion-boundary.md')
+    consumer.parent.mkdir(parents=True)
+    consumer.write_text(
+        '- `type_dictionary` / `numbering` / `control_parameter` / '
+        '`line_type_assignment` / `doc_conversion` / `attribute_dictionary` '
+        '/ `rule_model`\n'
+        '- `insert` / `update` / `skip` / `preserve` / `manual_merge` / '
+        '`revert`\n',
+        encoding='utf-8')
+    findings = audit.audit_doc_ssot(project_root=tmp_path)
+    codes = _codes(findings)
+    assert 'SSOT_COMPONENT_LIST_DUPLICATED' in codes
+    assert 'SSOT_DISPOSITION_DUPLICATED' in codes
+
+
+def test_doc_ssot_detects_missing_spec(tmp_path):
+    findings = audit.audit_doc_ssot(project_root=tmp_path)
+    assert 'SSOT_SPEC_MISSING' in _codes(findings)
+
+
+def test_metadata_driven_detects_unknown_target_field(monkeypatch):
+    from meta.core.rule_targets import RULE_TARGETS
+
+    monkeypatch.setitem(RULE_TARGETS, 'tmp_target', {
+        'source': 'tmp',
+        'table': 'control_parameter_values',
+        'label': '临时目标',
+        'key_fields': ('ghost_field',),
+        'value_fields': (),
+        'required': (),
+    })
+    findings = audit.audit_metadata_driven()
+    assert 'METADATA_RULE_TARGET_FIELD_UNKNOWN' in _codes(findings)
+
+
+def test_audit_cli_new_checks_pass(tmp_path, monkeypatch):
+    monkeypatch.setattr(audit, '_load_registry', lambda: None)
+    monkeypatch.setattr(audit, 'collect_overlaps', lambda: [])
+    monkeypatch.setattr(audit, '_decision_table_vectors', lambda: [])
+    monkeypatch.setattr(audit, '_capability_matrix_artifact', lambda: [])
+    monkeypatch.setattr(audit, '_counts_artifact', lambda: {
+        'objects': 0, 'rules': 0,
+        'missing_governance_fields': 0, 'unmapped_carriers': [],
+    })
+    out = tmp_path / 'audit.json'
+    code = audit.main([
+        '--checks', 'layered_delivery,doc_ssot,metadata_driven',
+        '--out', str(out), '--strict',
+    ])
+    assert code == 0
+    payload = json.loads(out.read_text(encoding='utf-8'))
+    assert payload['checks'] == [
+        'layered_delivery', 'doc_ssot', 'metadata_driven']
+    assert payload['summary']['error_count'] == 0
+    assert payload['summary']['warning_count'] == 0
+
+
+def test_layer_acceptance_profiles_cover_all_layers():
+    items = layer_acceptance.profiles()
+    assert [item['layer'] for item in items] == [
+        'L0', 'L1', 'L2', 'L3', 'L4', 'L5']
+    l0 = items[0]
+    assert any('test.py --file' in cmd for cmd in l0['commands'])
+    assert any('rule_model_audit --strict' in cmd for cmd in l0['commands'])
+    assert all(item['checklist'] for item in items)
+
+
+def test_layer_acceptance_cli_json_and_run_guard(capsys):
+    assert layer_acceptance.main(['--layer', 'L1', '--json']) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert len(payload) == 1
+    assert payload[0]['layer'] == 'L1'
+    assert payload[0]['commands']
+    assert layer_acceptance.main(['--list', '--json']) == 0
+    all_items = json.loads(capsys.readouterr().out)
+    assert len(all_items) == 6
+    with pytest.raises(SystemExit):
+        layer_acceptance.main(['--run'])

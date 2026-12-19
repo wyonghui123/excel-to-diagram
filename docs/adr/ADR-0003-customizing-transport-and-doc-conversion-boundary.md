@@ -22,19 +22,13 @@
 
 后续建设通用的 **Customizing / Config Package** 轻量外壳（zip/确定性 manifest、版本、hash、scope/依赖、dry-run、plan/compare、apply、result/audit），由领域 component 提供内容契约与校验器；**Rule Package 只作为 `rule_model` component**，不承担全对象包职责。
 
-**扩展包（Extension Package，L1；原行业/伙伴方案包；子类 `package_type = industry|partner|solution`）是复合交付，不等同于单一 Customizing Package**：可同时包含行业/伙伴/方案代码/元数据/受控扩展 + 扩展包配置基线（`type_dictionary` / `attribute_dictionary` / `control_parameter` / `doc_conversion` / `rule_model` 等模板/默认值）+ 可选主数据种子模板。实现上采用“逻辑复合 manifest + 物理 component 分类型”（代码、配置、种子各按自身策略/账本；可拆成多个包组件），**平台默认 < 扩展包基线 < 租户客户化覆盖**；扩展包升级不得静默覆盖租户覆盖或删除租户新增配置；租户覆盖不回写扩展包；L3 开发扩展模块不叫“扩展包”，随包交付时作为 `code_extension` artifact。
+**扩展包（Extension Package，L1；原行业/伙伴方案包；子类 `package_type = industry|partner|solution`）是复合交付，不等同于单一 Customizing Package**：可同时包含行业/伙伴/方案代码/元数据/受控扩展 + 扩展包配置基线（component 清单见 Spec §3.2）+ 可选主数据种子模板。实现上采用“逻辑复合 manifest + 物理 component 分类型”（代码、配置、种子各按自身策略/账本；可拆成多个包组件），**平台默认 < 扩展包基线 < 租户客户化覆盖**；扩展包升级不得静默覆盖租户覆盖或删除租户新增配置；租户覆盖不回写扩展包；L3 开发扩展模块不叫“扩展包”，随包交付时作为 `code_extension` artifact。
 
 明确**不做**：transport request 编号/审批流、传输层、系统 landscape/TMS、传输路由、系统级传输锁。参考 Fusion FSM：Configuration Package 导出 `.zip` → 目标上传 → 导入流程，支持 scope 过滤与 Comparison Reports。
 
 导入语义参考 Fusion 并保留安全默认：目标不存在则 create；包不存在而目标存在则**不自动删除**；两边都有且不同则按 component 策略 update/冲突处理；相同则跳过。
 
-首批 component 归类：
-
-- `type_dictionary`：`type_definitions`（租户级配置字典；代码迁移 + 平台模板 + 租户初始化/种子）；
-- `numbering`、`control_parameter`、`line_type_assignment`；
-- `doc_conversion`：`doc_flow_rule` / Copy Control / 转单规则；
-- `attribute_dictionary`：属性/特征定义、范围、物料组模板（`attribute_definitions` / `attribute_scopes` / `item_group_attributes`；值表 `*_attribute_values` 与 `attribute_promotion` 不入包）；
-- `rule_model`：决策表、命名决策、变体、自定义字段（现 Rule Package 范围）。
+首批 component 封闭集合、依赖顺序与各 component 契约见 [Spec §3.2/§3.3](./../specs/spec-layered-config-delivery-ai-coding-2026-12-19.md)，本文不复制完整清单。本 ADR 只固定边界映射：`rule_model` 仅覆盖决策表/命名决策/变体/自定义字段（现 Rule Package 范围）；`doc_conversion` 覆盖 `doc_flow_rule`/Copy Control/转单规则；`type_dictionary` 覆盖租户级 `type_definitions`；`attribute_dictionary` 仅覆盖属性/特征定义、范围与物料组模板（值表 `*_attribute_values` 与 `attribute_promotion` 不入包）；其余 component 以 Spec §3.2 为准。
 
 > **单一事实声明**：以上为边界索引；component 封闭集合/契约/依赖顺序/优先级目标/`predicted_disposition`/任务清单/**设计决策快照**的文档 SSOT 是 [spec-layered-config-delivery-ai-coding-2026-12-19.md](./spec-layered-config-delivery-ai-coding-2026-12-19.md) §3/§6.1/§7/§9/§12/§13；本文不单独维护第二份完整清单；落码后以代码 owner 为准。
 

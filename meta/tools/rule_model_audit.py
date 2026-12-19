@@ -10,6 +10,9 @@
   - frontend_operators 前端算子白名单未复制（仅保留元数据驱动的展示层）
   - metadata_consistency 单一事实/元数据 owner 一致性（§14 M8）
   - decision_variants  决策变体结构/目标可用性/active 冲突审计（§15.1 / M9a-2）
+  - layered_delivery   分层交付边界守卫（AI-L1：层清单唯一 / 禁入目标 / 禁入字面量）
+  - doc_ssot           分层交付文档 SSOT 防漂移守卫（AI-L10）
+  - metadata_driven    元数据模型驱动守卫（AI-L11：目标字段来自 schema / 已知债务登记）
 
 用法:
   python -m meta.tools.rule_model_audit --json report.json --strict
@@ -19,13 +22,15 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import io
 import json
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -1201,6 +1206,391 @@ def audit_customizing_convergence(
     return findings
 
 
+_LAYERED_SPEC_REL = (
+    'docs/specs/spec-layered-config-delivery-ai-coding-2026-12-19.md')
+_LAYERED_ADR_REL = (
+    'docs/adr/ADR-0004-layered-config-delivery-change-mode.md')
+_DOC_SSOT_CONSUMERS = (
+    'docs/adr/ADR-0003-customizing-transport-and-doc-conversion-boundary.md',
+    _LAYERED_ADR_REL,
+    'docs/specs/spec-rule-model-evolution-2026-12-18.md',
+    'docs/TODO_LONGTERM.md',
+)
+_REQUIRED_METADATA_SCHEMAS = (
+    'attribute_definition',
+    'attribute_scope',
+    'item_group_attributes',
+    'type_definition',
+    'decision_table_entry',
+)
+_APPROVAL_ENV_TOKENS = (
+    'APPROVED_DEPLOY',
+    'APPROVED_ROLLBACK',
+    'APPROVED_MIGRATION',
+)
+
+
+def _iter_scan_python_files(root: Path, dirs: Tuple[str, ...]) -> List[Path]:
+    files: List[Path] = []
+    for rel_dir in dirs:
+        base = root / rel_dir
+        if not base.exists():
+            continue
+        for path in sorted(base.rglob('*.py')):
+            parts = set(path.parts)
+            if '__pycache__' in parts or 'tests' in parts:
+                continue
+            files.append(path)
+    return files
+
+
+def _non_docstring_string_constants(text: str) -> List[str]:
+    """提取源码中的字符串常量（排除模块/类/函数 docstring）。"""
+    tree = ast.parse(text)
+    docstring_nodes = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef,
+                             ast.AsyncFunctionDef)):
+            body = getattr(node, 'body', None) or []
+            if (body and isinstance(body[0], ast.Expr)
+                    and isinstance(body[0].value, ast.Constant)
+                    and isinstance(body[0].value.value, str)):
+                docstring_nodes.add(id(body[0].value))
+    values: List[str] = []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and id(node) not in docstring_nodes):
+            values.append(node.value)
+    return values
+
+
+def audit_layered_delivery(
+        project_root: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """AI-L1 分层交付边界守卫（spec-layered-config-delivery §7 / §13）。"""
+    from meta.core import layered_delivery_contract as contract
+    from meta.core import rule_package as rp
+    from meta.core.rule_targets import RULE_TARGETS
+
+    findings: List[Dict[str, Any]] = []
+    root = Path(project_root) if project_root is not None else _PROJECT_ROOT
+
+    expected_layers = ('L0', 'L1', 'L2', 'L3', 'L4', 'L5')
+    if tuple(contract.DELIVERY_LAYERS) != expected_layers:
+        findings.append(_finding(
+            'layered_delivery', 'error', 'LAYER_OWNER_DIVERGE',
+            'DELIVERY_LAYERS 必须为 L0-L5 单一 owner 声明: %r'
+            % (tuple(contract.DELIVERY_LAYERS),)))
+
+    for rel in (_LAYERED_SPEC_REL, _LAYERED_ADR_REL):
+        if not (root / rel).exists():
+            findings.append(_finding(
+                'layered_delivery', 'error', 'LAYERED_ADR_MISSING',
+                '分层交付文档缺失: %s' % rel))
+
+    layer_assign_re = re.compile(
+        r'^\s*(DELIVERY_LAYERS|DELIVERY_LAYER_CODES|LAYER_CODES)\s*[:=]',
+        re.M)
+    for path in _iter_scan_python_files(
+            root, ('meta/core', 'meta/services', 'meta/tools')):
+        rel = path.relative_to(root).as_posix()
+        if rel == contract.LAYER_LIST_OWNER:
+            continue
+        try:
+            text = path.read_text(encoding='utf-8')
+        except Exception:  # noqa: BLE001
+            continue
+        if layer_assign_re.search(text):
+            findings.append(_finding(
+                'layered_delivery', 'error', 'LAYER_LIST_DUPLICATED',
+                '层清单只允许在 %s 声明，禁止第二份: %s'
+                % (contract.LAYER_LIST_OWNER, rel), file=rel))
+
+    forbidden = set(contract.RULE_PACKAGE_FORBIDDEN_TARGETS)
+    for target, spec in sorted(RULE_TARGETS.items()):
+        candidates = {
+            str(target),
+            str((spec or {}).get('source') or ''),
+            str((spec or {}).get('table') or ''),
+        }
+        hit = sorted(candidates & forbidden)
+        if hit:
+            findings.append(_finding(
+                'layered_delivery', 'error', 'CONFIG_PACKAGE_FORBIDDEN_TARGET',
+                'RULE_TARGETS 目标 %s 不得承载配置包禁入对象: %s'
+                % (target, ','.join(hit)), target=target))
+
+    for target in tuple(rp.PACKAGE_COMPONENT_TARGETS or ()):
+        if str(target) in forbidden:
+            findings.append(_finding(
+                'layered_delivery', 'error',
+                'CONFIG_PACKAGE_FORBIDDEN_COMPONENT',
+                'Rule Package component 目标不得包含配置包禁入对象: %s'
+                % target, target=target))
+
+    forbidden_tables = tuple(contract.CONFIG_PACKAGE_FORBIDDEN_TABLES or ())
+    for path in _iter_scan_python_files(
+            root, ('meta/core', 'meta/services', 'meta/api')):
+        if not path.match(contract.CONFIG_PACKAGE_MODULE_PATTERN):
+            continue
+        rel = path.relative_to(root).as_posix()
+        try:
+            text = path.read_text(encoding='utf-8')
+            constants = _non_docstring_string_constants(text)
+        except Exception:  # noqa: BLE001
+            continue
+        hits = sorted({
+            table for table in forbidden_tables
+            if any(re.search(r'(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])'
+                             % re.escape(table), value)
+                   for value in constants)
+        })
+        if hits:
+            findings.append(_finding(
+                'layered_delivery', 'error',
+                'CONFIG_PACKAGE_FORBIDDEN_LITERAL',
+                '配置包模块不得引用禁入表: %s' % ','.join(hits),
+                file=rel, tables=hits))
+    return findings
+
+
+def _markdown_section(text: str, heading: str) -> str:
+    lines = text.splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if line.strip().startswith(heading):
+            start = index + 1
+            break
+    if start is None:
+        return ''
+    collected: List[str] = []
+    for line in lines[start:]:
+        if line.startswith('### ') or line.startswith('## '):
+            break
+        collected.append(line)
+    return '\n'.join(collected)
+
+
+def _parse_doc_component_kinds(text: str) -> List[str]:
+    section = _markdown_section(text, '### 3.2')
+    kinds: List[str] = []
+    for line in section.splitlines():
+        match = re.match(r'^\|\s*`([a-z][a-z0-9_]*)`\s*\|', line)
+        if match:
+            kinds.append(match.group(1))
+    return kinds
+
+
+def _parse_doc_predicted_dispositions(text: str) -> List[str]:
+    section = _markdown_section(text, '### 6.1')
+    for line in section.splitlines():
+        values = re.findall(r'`([a-z_]+)`（', line)
+        if len(values) >= 2:
+            return values
+    return []
+
+
+def _distinct_token_count(line: str, tokens: Tuple[str, ...]) -> int:
+    return sum(
+        1 for token in tokens
+        if re.search(r'(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])'
+                     % re.escape(token), line))
+
+
+def audit_doc_ssot(
+        project_root: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """AI-L10 文档/代码 SSOT 防漂移守卫（spec-layered-config-delivery §12）。"""
+    findings: List[Dict[str, Any]] = []
+    root = Path(project_root) if project_root is not None else _PROJECT_ROOT
+    spec_path = root / _LAYERED_SPEC_REL
+    if not spec_path.exists():
+        findings.append(_finding(
+            'doc_ssot', 'error', 'SSOT_SPEC_MISSING',
+            '分层交付文档 SSOT 缺失: %s' % _LAYERED_SPEC_REL))
+        return findings
+    spec_text = spec_path.read_text(encoding='utf-8')
+    kinds = tuple(_parse_doc_component_kinds(spec_text))
+    dispositions = tuple(_parse_doc_predicted_dispositions(spec_text))
+    if not kinds or not dispositions:
+        findings.append(_finding(
+            'doc_ssot', 'error', 'SSOT_SPEC_PARSE_FAILED',
+            '无法从 spec 解析 component 清单或 predicted_disposition 枚举',
+            component_kind_count=len(kinds),
+            disposition_count=len(dispositions)))
+        return findings
+
+    kind_threshold = max(4, len(kinds) - 2)
+    disposition_threshold = max(3, len(dispositions) - 2)
+    bullet_kind_re = re.compile(
+        r'^\s*[-*]\s*`?(%s)`?\s*[：:]?'
+        % '|'.join(re.escape(kind) for kind in kinds))
+    for rel in _DOC_SSOT_CONSUMERS:
+        path = root / rel
+        if not path.exists():
+            continue
+        lines = path.read_text(encoding='utf-8').splitlines()
+        bullet_kinds = set()
+        for line_no, line in enumerate(lines, start=1):
+            kind_count = _distinct_token_count(line, kinds)
+            if kind_count >= kind_threshold:
+                findings.append(_finding(
+                    'doc_ssot', 'error', 'SSOT_COMPONENT_LIST_DUPLICATED',
+                    '消费文档不得复制完整 component 清单（见 spec §3.2）: %s:%d'
+                    % (rel, line_no), file=rel, line=line_no,
+                    kind_count=kind_count))
+            if _distinct_token_count(line, dispositions) >= disposition_threshold:
+                findings.append(_finding(
+                    'doc_ssot', 'error', 'SSOT_DISPOSITION_DUPLICATED',
+                    '消费文档不得复制 predicted_disposition 枚举（见 spec §6.1）: %s:%d'
+                    % (rel, line_no), file=rel, line=line_no))
+            if _distinct_token_count(line, _APPROVAL_ENV_TOKENS) >= 3:
+                findings.append(_finding(
+                    'doc_ssot', 'error', 'SSOT_APPROVAL_LIST_DUPLICATED',
+                    '消费文档不得复制审批环境变量清单（见 release_gate.py）: %s:%d'
+                    % (rel, line_no), file=rel, line=line_no))
+            bullet = bullet_kind_re.match(line)
+            if bullet:
+                bullet_kinds.add(bullet.group(1))
+        if len(bullet_kinds) >= max(4, len(kinds) - 2):
+            findings.append(_finding(
+                'doc_ssot', 'error', 'SSOT_COMPONENT_LIST_DUPLICATED',
+                '消费文档不得复制 component 封闭集合列表: %s' % rel, file=rel))
+
+    release_gate = root / 'tools' / 'lib' / 'release_gate.py'
+    if not release_gate.exists():
+        findings.append(_finding(
+            'doc_ssot', 'error', 'SSOT_APPROVAL_OWNER_MISSING',
+            '审批门禁 owner 缺失: tools/lib/release_gate.py'))
+    elif 'release_gate.py' not in spec_text:
+        findings.append(_finding(
+            'doc_ssot', 'error', 'SSOT_APPROVAL_OWNER_MISSING',
+            'spec 未引用审批门禁代码 owner release_gate.py'))
+
+    for path in _iter_scan_python_files(
+            root, ('meta/core', 'meta/services', 'meta/tools', 'meta/api')):
+        rel = path.relative_to(root).as_posix()
+        try:
+            text = path.read_text(encoding='utf-8')
+        except Exception:  # noqa: BLE001
+            continue
+        if sum(1 for kind in kinds if kind in text) < kind_threshold:
+            continue
+        try:
+            constants = _non_docstring_string_constants(text)
+        except Exception:  # noqa: BLE001
+            continue
+        present = {value for value in constants if value in kinds}
+        if len(present) >= kind_threshold:
+            findings.append(_finding(
+                'doc_ssot', 'error', 'SSOT_CODE_COMPONENT_LIST_DUPLICATED',
+                '生产代码不得另建第二份 component 清单（等待 CD-4 owner registry）: %s'
+                % rel, file=rel))
+    return findings
+
+
+@lru_cache(maxsize=8)
+def _schema_by_table_for(needed_tables: Tuple[str, ...]) -> Dict[str, str]:
+    """按需用原文表格名定位 schema 文件名，避免为全部 schema 做 YAML 解析。"""
+    from meta.core import schema_metadata as sm
+    mapping: Dict[str, str] = {}
+    if not needed_tables:
+        return mapping
+    patterns = {
+        table: re.compile(r'^table_name:\s*%s\s*$' % re.escape(table), re.M)
+        for table in needed_tables
+    }
+    for path in sorted(sm.SCHEMA_DIR.glob('*.yaml')):
+        try:
+            text = path.read_text(encoding='utf-8')
+        except Exception:  # noqa: BLE001
+            continue
+        for table, pattern in patterns.items():
+            if table not in mapping and pattern.search(text):
+                mapping[table] = path.stem
+        if len(mapping) == len(patterns):
+            break
+    return mapping
+
+
+def audit_metadata_driven(
+        project_root: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """AI-L11 元数据模型驱动守卫（spec-layered-config-delivery §13）。"""
+    from meta.core import layered_delivery_contract as contract
+    from meta.core import schema_metadata as sm
+    from meta.core import rule_package as rp
+    from meta.core.rule_targets import RULE_TARGETS
+
+    findings: List[Dict[str, Any]] = []
+    needed_tables = tuple(sorted({
+        str(spec.get('table') or '')
+        for spec in RULE_TARGETS.values()
+        if isinstance(spec, dict) and spec.get('table')
+        and not spec.get('schema')
+    } - {''}))
+    table_map = _schema_by_table_for(needed_tables)
+
+    for schema_name in _REQUIRED_METADATA_SCHEMAS:
+        if not (sm.SCHEMA_DIR / f'{schema_name}.yaml').exists():
+            findings.append(_finding(
+                'metadata_driven', 'error', 'METADATA_SCHEMA_MISSING',
+                '分层交付依赖的 schema 元数据缺失: %s' % schema_name,
+                schema=schema_name))
+
+    for target, spec in sorted(RULE_TARGETS.items()):
+        if not isinstance(spec, dict):
+            continue
+        schema_name = str(spec.get('schema') or table_map.get(
+            str(spec.get('table') or '')) or '')
+        if not schema_name:
+            findings.append(_finding(
+                'metadata_driven', 'error', 'METADATA_TARGET_SCHEMA_MISSING',
+                'RULE_TARGETS 目标 %s 无 schema 元数据来源（table=%s）'
+                % (target, spec.get('table')), target=target))
+            continue
+        try:
+            field_map = sm.schema_field_map(schema_name)
+        except Exception as exc:  # noqa: BLE001
+            findings.append(_finding(
+                'metadata_driven', 'error', 'METADATA_SCHEMA_LOAD_FAILED',
+                'schema 元数据加载失败 %s: %s' % (schema_name, exc),
+                target=target, schema=schema_name))
+            continue
+        allowed = set(field_map)
+        allowed.update(
+            str((meta or {}).get('db_column') or field_id)
+            for field_id, meta in field_map.items())
+        referenced: List[str] = []
+        for key in ('key_fields', 'value_fields', 'required'):
+            referenced.extend(str(item) for item in (spec.get(key) or ()))
+        unknown = sorted({item for item in referenced if item not in allowed})
+        if unknown:
+            findings.append(_finding(
+                'metadata_driven', 'error',
+                'METADATA_RULE_TARGET_FIELD_UNKNOWN',
+                'RULE_TARGETS 目标 %s 引用了 schema %s 不存在的字段: %s'
+                % (target, schema_name, ','.join(unknown)),
+                target=target, schema=schema_name, fields=unknown))
+
+    if 'doc_flow_rule' in set(rp.PACKAGE_COMPONENT_TARGETS or ()):
+        findings.append(_finding(
+            'metadata_driven', 'error', 'METADATA_TARGET_SCHEMA_MISSING',
+            'doc_flow_rule 不得进入 rule_model 包目标', target='doc_flow_rule'))
+
+    for schema_name, task in sorted(contract.KNOWN_METADATA_DEBT.items()):
+        path = sm.SCHEMA_DIR / f'{schema_name}.yaml'
+        if not path.exists():
+            findings.append(_finding(
+                'metadata_driven', 'info', 'METADATA_SCHEMA_DEBT',
+                '%s 尚未迁入 meta/schemas（已知债务，由 %s 处理）'
+                % (schema_name, task), schema=schema_name, task=task))
+        elif 'tenant_id' not in sm.schema_field_names(schema_name):
+            findings.append(_finding(
+                'metadata_driven', 'error', 'METADATA_DEBT_UNRESOLVED',
+                '%s 已迁入 schema 但缺少 tenant_id（%s）' % (schema_name, task),
+                schema=schema_name, task=task))
+    return findings
+
+
 _CHECKS = {
     'fact_catalog': audit_fact_catalog,
     'capabilities': audit_capabilities,
@@ -1211,6 +1601,9 @@ _CHECKS = {
     'metadata_consistency': audit_metadata_consistency,
     'decision_variants': audit_decision_variants,
     'customizing': audit_customizing_convergence,
+    'layered_delivery': audit_layered_delivery,
+    'doc_ssot': audit_doc_ssot,
+    'metadata_driven': audit_metadata_driven,
 }
 
 

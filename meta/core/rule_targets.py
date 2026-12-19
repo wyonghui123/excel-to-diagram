@@ -22,6 +22,7 @@ RULE_TARGETS: Dict[str, Dict[str, Any]] = {
     'control_parameter_value': {
         'source': 'control_parameter',
         'table': 'control_parameter_values',
+        'schema': 'control_parameter_value',
         'label': '控制参数取值',
         'key_fields': ('control_parameter_id', 'org_id', 'document_type_id',
                        'line_type_id', 'item_group_id'),
@@ -31,6 +32,7 @@ RULE_TARGETS: Dict[str, Dict[str, Any]] = {
     'line_type_assignment': {
         'source': 'line_type',
         'table': 'line_type_assignments',
+        'schema': 'line_type_assignment',
         'label': '行类型确定规则',
         'key_fields': ('document_type_id', 'item_group_id'),
         'value_fields': ('specificity_rank', 'line_type_id', 'description'),
@@ -41,6 +43,7 @@ RULE_TARGETS: Dict[str, Dict[str, Any]] = {
     'contract_clause_rule': {
         'source': 'contract_clause',
         'table': 'contract_clause_rules',
+        'schema': 'contract_clause_rule',
         'label': '合同条款规则',
         'key_fields': ('rule_key',),
         'value_fields': ('contract_type_id', 'when_json',

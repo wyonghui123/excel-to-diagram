@@ -1976,14 +1976,7 @@ def migrate_pg(data_source) -> bool:
 > 术语校准（2026-12-19 Fusion 深入复核）：**不做 SAP CTS 式重型 Transport Request/传输层/TMS landscape/传输锁/路由**；采用 Fusion FSM 风格轻量 Configuration Package：导出 `.zip`/确定性 manifest → 目标导入；支持 scope 过滤、dry-run/compare、按依赖顺序 apply、结果/错误明细与审计。
 
 1. **通用信封**：未来建设 `customizing_package`（轻量 Export/Import）外壳（zip/确定性 manifest / 版本 / hash / scope / 依赖 / dry-run / plan/compare / apply / result / audit），不重写各领域校验与发布事务；不引入 transport request 编号/审批流/系统 landscape/传输层/锁；
-2. **首批 component 封闭集合**（owner 声明，后续扩展需 ADR 修订）：
-   - `type_dictionary`：`type_definitions`（租户级配置字典）；
-   - `numbering`：编号序列等租户配置；
-   - `control_parameter`：`control_parameter_value`（既有 M9d owner）；
-   - `line_type_assignment`：`line_type_assignment`（既有 `RULE_TARGETS` 目标）；
-   - `doc_conversion`：`doc_flow_rule` / Document Conversion / Copy Control；
-   - `attribute_dictionary`：`attribute_definitions` / `attribute_scopes` / `item_group_attributes`（属性/特征定义、范围、物料组模板；值表 `*_attribute_values` 与 `attribute_promotion` 不入包）；
-   - `rule_model`：决策表、命名决策、变体、自定义字段（现 Rule Package 范围）。
+2. **首批 component 封闭集合**（完整清单、契约与依赖顺序见 spec §3.2/§3.3，本处不再复制）：本处只固定规则模型域映射——`rule_model` 仅覆盖决策表、命名决策、变体、自定义字段（现 Rule Package 范围）；`doc_conversion` 覆盖 `doc_flow_rule`/Document Conversion/Copy Control；`type_dictionary` 覆盖租户级 `type_definitions`；`attribute_dictionary` 仅覆盖属性/特征定义、范围与物料组模板（值表 `*_attribute_values` 与 `attribute_promotion` 不入包）；其他 component 以 spec §3.2 为准。
 3. **manifest 最小字段（按新 spec §9 决策 5/9）**：`package_format_version`、`package_code`、`publisher`、`version`、`scope`、`components[]`；component 含 `kind`、`name`、`schema_version`、`payload`、`checksum`、`depends_on`；**格式 = zip + 规范化 UTF-8 canonical JSON**（禁止时间戳/随机数进入 hash，复用 `release_manifest` 的 `MANIFEST.sha256` 约定，不用 XML/CSV 做包格式）；JSON Schema 由代码 owner component registry 生成并严格校验，未知 major 拒绝；
 4. **应用流水线**：`plan(dry-run/compare)` → 各 component owner 校验 → 依赖拓扑排序（检测环，复用 `rule_package.find_dependency_cycle` 思路）→ 按 scope/依赖顺序应用 → 返回逐 component 结果/错误明细/审计；单次调用不得跨 component 偷偷放大事务；默认 create/update，**不自动删除目标端多余记录**；
 5. **按 component 类型分 apply 策略**：
@@ -2038,7 +2031,7 @@ def migrate_pg(data_source) -> bool:
 | CD-1 CAP-10 共用转单助手 | 抽“取号 + 写边 + 余量扣减”共用 helper；`/derive` 与 `create_from_*` 逐步复用，不改语义 | 可独立启动 / P2 | 现有 `doc_flow_service`、`create_from_*` 回归基线 | 现有转单测试全绿；无重复取号/负余量；边/追溯一致 |
 | CD-2 `type_definitions` 租户级迁移 | schema/迁移、租户视图、模板/租户初始化和种子、守卫/缓存/测试 | 待排期 / P1 | 20.1 已决策；平台模板口径确认 | 跨租户隔离；存量回填/模板复制幂等；引用/编号绑定正确 |
 | CD-3 Document Conversion 租户级与 Copy Control 归一 | `doc_flow_rule` 租户覆盖/平台默认、方向/过滤/公式/字段映射/分拆合并声明式、发布/审计 | 待排期 / P2 | CD-1、CD-2（类型约束）、表达式 owner | 下推/拉单/分拆/合并/过滤/公式场景；租户覆盖生效；无效配置阶段拒绝 |
-| CD-4 通用 Customizing Package（Export/Import）信封 | 按新 spec §9 决策 5/9：zip + canonical JSON + `MANIFEST.sha256`、owner component registry + 生成 JSON Schema；scope 过滤、plan/compare/dry-run/apply/audit；种子 component 适配器（type_dictionary/attribute_dictionary/numbering/control_parameter/line_type_assignment/doc_conversion/rule_model）；按 §9 决策 2 默认 create/update、`preserve/skip` 不删除、`revert/delete` 显式审批；不建 CTS Transport Request/landscape | 门禁后（真实多租户/模板分发触发）/ P2 | CD-2、ADR-0003；不阻塞 CD-1/CD-3 局部交付 | dry-run/compare 零写入；依赖顺序/环检测；幂等重放；不自动删除/覆盖保留；跨租户隔离；冲突策略可审计；结果/错误明细可下载；JSON Schema/hash 稳定 |
+| CD-4 通用 Customizing Package（Export/Import）信封 | 按新 spec §9 决策 5/9：zip + canonical JSON + `MANIFEST.sha256`、owner component registry + 生成 JSON Schema；scope 过滤、plan/compare/dry-run/apply/audit；种子 component 适配器覆盖 spec §3.2 全部 component；按 §9 决策 2 默认保留租户覆盖/新增、不自动删除、显式撤销/替换/删除走审批；不建 CTS Transport Request/landscape | 门禁后（真实多租户/模板分发触发）/ P2 | CD-2、ADR-0003；不阻塞 CD-1/CD-3 局部交付 | dry-run/compare 零写入；依赖顺序/环检测；幂等重放；不自动删除/覆盖保留；跨租户隔离；冲突策略可审计；结果/错误明细可下载；JSON Schema/hash 稳定 |
 | CD-5 `rule_model` component 适配 | Rule Package 作为通用 Transport 的 `rule_model` component；仍守 M9c-1/2 门禁 | 随 M9c 触发 / P2 | M9c-1/2、CD-4 | Rule Package 原子发布/回滚契约不退化；不混用种子 apply 策略 |
 | CD-6 `attribute_dictionary` component 适配 | 属性/特征定义、范围、物料组模板的包导出/比较/导入；按新 spec §9 决策 6 落租户物化基线 + `origin`/`source_package_code/version` provenance（平台行仍 `tenant_id=0`），解析优先级 `platform < extension baseline < tenant override`；排除值表/`attribute_promotion` | 随 CD-4 触发 / P2 | CD-4、AI-L6、新 spec §9 决策 6 | 特征定义/模板可打包；值/提升不入包；三层层级/租户覆盖保留/跨租户隔离；无第二解析引擎 |
 
