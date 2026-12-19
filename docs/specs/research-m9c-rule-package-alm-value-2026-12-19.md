@@ -300,9 +300,119 @@ Solution / Industry Template（顶层清单，可组合）
 
 ---
 
-## 7. 关联文档
+## 7. 补充研究：Customizing Transport 与 Document Flow / Copy Control 头部产品对照（2026-12-19）
+
+> 触发：确认 `type_definitions` 需要租户级、并进一步讨论“租户级配置是否属于 Customizing / 是否需要通用 Transport，以及 Copy Control 与 Document Flow 是否同一链路”。
+> 方法：官方产品文档优先；SAP 官方帮助页在检索中不可直接取得时使用可核实的第三方资料并标注来源属性（§7.5）。
+
+### 7.1 Customizing / 配置需要通用 Transport，而非仅 Rule 专用 Package
+
+| 产品 | 机制 | 包/传输包含什么 | 关键语义 |
+|---|---|---|---|
+| SAP（CTS/TMS，参考来源 §7.5） | Customizing Request / Workbench Request + Transport Organizer / STMS | client-dependent Customizing（单据类型/复制控制等配置）走 Customizing 请求；跨 client 的 Repository/全局设置走 Workbench 请求 | 配置与开发对象分请求类型；按系统 landscape DEV→QAS→PRD 传输；配置不是业务主数据 |
+| Oracle Fusion Cloud | Functional Setup Manager Configuration Packages | 整个 offering / functional area / implementation project 的 setup data；按 setup task 对应 business object 导出/导入，支持 scope/filter | 配置包包含 setup 定义与数据；与 CSV 大规模导入互补，CSV 不适合逐任务管理 |
+| Salesforce | Change Sets / Metadata API / Unlocked & Managed Packages | 元数据容器（对象、字段、权限、配置等）；Unlocked 适合内部业务应用，Managed 有受管升级规则 | 以 metadata 为统一包载体，部署与升级可追踪；不同包类型有不同可管理性 |
+| Dynamics 365 | Solutions（Managed / Unmanaged） | 配置/自定义项通过 solution 导出、导入、更新、卸载 | Managed 可安装/升级/卸载；Unmanaged 导入会覆盖已有自定义项，需显式选择 |
+| ServiceNow | Update Sets + Scoped Applications / AppRepo | sys_metadata 下的配置（表单、字段、业务规则、策略、流程、ACL 等），不包含 incident/user 等业务数据 | Update Set 支持 preview、冲突处理、commit；跨实例分发可将 update set 打包进 scoped app |
+| NetSuite | SuiteBundler | 区分 Customization Bundle（自定义对象）与 Configuration Bundle（Company Preferences/Features/Other Lists 等设置） | Configuration Bundle 安装是复制设置而非新建对象实例；目标已有数据时有 Replace / Merge / Preserve 策略 |
+
+**横向结论：**
+
+1. 头部产品均存在**通用配置/元数据 Transport 信封**（请求/包/解决方案/Update Set/Bundle），不是只服务规则。
+2. 但**内容域和部署策略是分开的**：
+   - 配置字典/设置种子（Oracle setup data、NetSuite configuration bundle）常需要幂等 upsert、保留租户修改、明确冲突策略（Replace/Merge/Preserve）；
+   - 元数据/规则对象（Salesforce metadata、Dynamics managed、Rule Package）常需要 draft→activate、版本升级、回滚或受管卸载；
+   - 应用元数据（.bip/BO/视图/菜单）与业务主数据、事务数据均不混入 Customizing transport。
+3. 因此我方建议：**通用 Customizing / Config Transport 信封 + 领域 component adapter**；Rule Package 只是 `rule_model` component，不把 `type_definitions` 塞进 M9c `rule_package`，也不为每类配置造第二套独立传输引擎。
+
+### 7.2 Copy Control 与 Document Flow：SAP 语义
+
+- SAP 中 **Copy Control** 是配置：定义源单据类型 → 目标单据类型的复制规则（抬头/行/计划行层级、复制要求、字段复制、例程等）。
+- **Document Flow** 是运行期/展示概念：单据之间由业务事务形成的关联序列，用于追溯“哪些单据由哪些前驱生成、数量与状态如何流动”。
+- 二者关系：Copy Control 决定“怎么复制/生成”，Document Flow 记录“实际生成了什么、链接关系是什么”；Copy Control 是创建 Document Flow 的关键配置，但不是 Document Flow 本身。
+
+### 7.3 对我方 `doc_flow_rule` / `doc_flow_edges` 的校准
+
+| 侧 | 我方对象 | 性质 | 是否进配置包 | 归一建议 |
+|---|---|---|---|---|
+| 配置侧 | `doc_flow_rule` | 租户级转单/复制规则（源/目标 BO、字段映射、复制字段、数量池、`split_key`、触发/过滤/公式、状态） | 是（`doc_conversion` component） | 升级为统一 Document Conversion / Copy Control 规则 owner，承载下推/拉单/分拆合并/过滤/公式声明式 |
+| 运行侧 | `doc_flow_edges` | 实际转单边、数量、余量、状态、追溯（已有 `tenant_id`） | 否 | 保持运行数据与追溯账本，不纳入配置传输 |
+| 扩展侧 | `check_hook`/`map_hook`/`create_hook` 及 VOFM 式例程 | 代码扩展 | 否 | 代码/插件版本发布，不租户上传脚本 |
+
+**结论：**
+
+1. 不再规划独立的 `doc_type_copy_control` 平行表与执行器；`Copy Control` 作为 `doc_flow_rule` 的配置语义（可在 UI/术语层展示为“复制控制/转单规则”）。
+2. `doc_flow_rule` 当前平台库无 `tenant_id`，而 `doc_flow_edges` 已租户；需按 ADR-0003 补租户维度或“平台默认 + 租户覆盖”，并纳入 Customizing Transport。
+3. 下推/拉单统一由同一 Document Conversion service 表达方向/触发；分拆/合并复用数量池与 `split_key` 并补合并策略；过滤与公式使用声明式表达式 owner，禁止任意脚本。
+4. CAP-10 先抽“取号 + 写边 + 余量扣减”共用助手，再推进字段映射声明式化与租户覆盖。
+
+### 7.4 对 Rule Package 与 Customizing Transport 的最终定位
+
+- **通用信封**：manifest / 版本 / hash / 依赖 / dry-run / plan / result / audit（后续可复用 artifact/audit 基础设施）。
+- **领域 component**：
+  - `type_dictionary`（租户级配置字典，代码迁移 + 平台模板 + 种子）；
+  - `numbering`、`control_parameter`、`line_type_assignment`；
+  - `doc_conversion`（`doc_flow_rule` / Copy Control）；
+  - `rule_model`（决策表、命名决策、变体、自定义字段——即现 Rule Package）。
+- **apply 策略按 component 类型分账本/策略**：种子类幂等 upsert/保留修改/冲突策略；规则类复用 Rule Package 原子发布/回滚；不强塞同一事务。
+- **不入 Customizing Transport**：平台/应用元数据（.bip/BO/菜单/系统枚举）、主数据种子、业务单据/`doc_flow_edges`、代码 hooks/脚本。
+
+### 7.5 Oracle Fusion 深入研究：transport 是否太重？
+
+**确认结论：SAP CTS 式 transport 对我们过重，Oracle Fusion 也不是 CTS 式 transport，而是 Functional Setup Manager 的 Configuration Package 导出/导入。**
+
+官方文档核实（26A/26C）要点：
+
+| 维度 | Oracle Fusion Functional Setup Manager 实际机制 |
+|---|---|
+| 载体 | **Configuration Package**：导出成功后可下载 `.zip`，目标环境上传并运行导入 |
+| 包内容 | 导出时所用 offering / functional area / implementation project 下的 **setup tasks 列表 + 关联 business objects + 这些 BO 的导出 setup 数据** |
+| 数据读写方式 | 每个 setup business object 通过其关联的 web service 读写源/目标环境 setup 数据 |
+| 范围过滤 | 可选 **Scope values** 过滤导出数据；包含 ready-to-use 数据时仅导出已修改的 |
+| 流程 | 创建 export process → 后台执行/查看结果 → 下载 zip → 目标环境 upload/import → 查看 process results/日志；支持对比报告（Comparison Reports）和 setup data reports |
+| 导入更新语义 | 目标不存在则 create；包不存在而目标存在则**不删除**；两边都有且属性不同才 update；相同则跳过；不自动删除目标端多余记录 |
+| 依赖顺序 | 按导出所用 offering/functional area/implementation project 的 task 顺序导入；部分基础对象固定最先导入；排除前置 BO 可能导致导入失败 |
+| 约束 | 仅用于 setup data；仅 XML/CSV；不能混用不同 export/import 方法（offering/functional area 导出只能同一 method 导入）；feature opt-in 可显式导入（implementation project 方式不支持）；不能导出用户级 profile 值 |
+| 是否有 CTS 重元素 | **没有** SAP 式 transport request（CR）、传输层/路由、TMS landscape、系统级 transport lock 等；本质是一次配置包 export/import 作业 + 范围过滤 + 比较/结果审计 |
+
+**对我方设计的校准：**
+
+1. **不要建 SAP CTS 式重型 transport**：不引入 transport request 编号/审批/传输路由/传输层/系统 landscape/锁机制；这些对当前产品阶段过重。
+2. **也不等于一个简单 JSON 文件**：Fusion 仍要求配置包有清晰的 setup task/business object 边界、scope 过滤、依赖顺序、导入结果/错误日志、对比预览、显式更新规则。
+3. 因此我方应命名为 **Customizing / Config Package（轻量 Export/Import 包）**，采用“zip/确定性 manifest + dry-run/plan/compare + apply + result/audit”，默认语义参考 Fusion：
+   - 默认 create/update，**不自动删除**目标端多余记录；
+   - 种子类保留租户修改，显式冲突策略（Replace/Merge/Preserve 风格）；
+   - 包内声明 scope/依赖顺序，按 component owner 校验与应用；
+   - 规则类 component（`rule_model`）保持 draft→activate/rollback 原子语义，不复用种子 update 语义；
+   - 支持导出/导入结果与错误明细、对比预览，便于定位失败 BO/component。
+
+### 7.6 来源
+
+- Oracle Fusion Cloud Applications Using Functional Setup Manager 24C（官方）：https://docs.oracle.com/en/cloud/saas/applications-common/24c/oafsm/using-functional-setup-manager.pdf
+- Oracle Fusion Cloud Applications Using Functional Setup Manager 25C（官方）：https://docs.oracle.com/en/cloud/saas/applications-common/25c/oafsm/using-functional-setup-manager.pdf
+- Oracle SCM Functional Setup Manager（官方）：http://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/26c/faips/scm-functional-setup-manager.html
+- Oracle Fusion Applications Configuration Packages: Explained（官方）：https://docs.oracle.com/cd/E25054_01/fusionapps.1111/e20385/F561709AN32AE3.htm
+- Oracle Fusion Cloud Applications Key Information About Setup Data Export and Import Processes 26C（官方）：https://docs.oracle.com/en/cloud/saas/applications-common/26c/oafsm/key-information-about-setup-data-export-and-import-processes.html
+- Oracle Fusion Cloud Applications Export Setup Data Using Implementation Project 26A（官方）：https://docs.oracle.com/en/cloud/saas/applications-common/26a/oafsm/export-setup-data-using-implementation-project.html
+- Oracle Fusion Cloud SCM & Manufacturing Functional Setup Manager 26C（官方）：https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/26c/faips/scm-functional-setup-manager.html
+- Salesforce Metadata API / Data Deployment Tools（官方）：https://developer.salesforce.com/docs/commerce/salesforce-commerce/guide/b2b-d2c-comm-data-deployment-tools.html
+- Salesforce What's an Unlocked Package?（官方）：https://developer.salesforce.com/docs/platform/sfdx-dev/guide/sfdx-dev-unlocked-pkg-whats-a-package.html
+- Microsoft Dynamics 365 解决方案概述（官方）：https://learn.microsoft.com/zh-cn/dynamics365/customerengagement/on-premises/customize/solutions-overview
+- Microsoft Dynamics 365 导出解决方案（官方）：https://learn.microsoft.com/en-us/dynamics365/customerengagement/on-premises/customize/export-solution
+- ServiceNow Deployment Options / Update sets（官方）：https://www.servicenow.com/docs/r/zurich/application-development/vc-and-deployment.html
+- NetSuite SuiteBundler Step 3 Select Objects（官方）：https://docs.cloud.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_N3373513.html
+- NetSuite SuiteBundler overview（官方）：https://www.netsuite.com.sg/portal/sg/platform/developer/suitebundler.shtml
+- SAPinsider Copy Control Gives You Flexibility to Manage Your SD Document Flow（第三方，SAP 语义参考）：https://sapinsider.org/copy-control-gives-you-flexibility-to-manage-your-sd-document-flow/
+- SAP SD Copy Control（第三方教程）：https://www.tutorialspoint.com/sap_sd/sap_sd_copy_control.htm
+- SAP Press SAP Change and Transport Management（TMS/Customizing Request 目录参考，第三方出版信息）：https://www.sap-press.com/sap-change-and-transport-management_2003/toc/220
+
+---
+
+## 8. 关联文档
 
 - [ADR-0002 Rule Package / ALM 边界](file:///d:/filework/excel-to-diagram/docs/adr/ADR-0002-rule-package-alm-boundary.md)
+- [ADR-0003 Customizing Transport 与 Document Conversion 边界](file:///d:/filework/excel-to-diagram/docs/adr/ADR-0003-customizing-transport-and-doc-conversion-boundary.md)
+- [AI Coding 与多分层交付研究](file:///d:/filework/excel-to-diagram/docs/specs/research-ai-coding-layered-delivery-2026-12-19.md)
 - [规则模型演进 Spec §15](file:///d:/filework/excel-to-diagram/docs/specs/spec-rule-model-evolution-2026-12-18.md)
 - [规则模型头部产品研究](file:///d:/filework/excel-to-diagram/docs/specs/research-rule-model-head-products-2026-12-18.md)
 - [平台应用包行业对标](file:///d:/filework/excel-to-diagram/docs/platform/INDUSTRY_BENCHMARK_APP_PLATFORM.md)

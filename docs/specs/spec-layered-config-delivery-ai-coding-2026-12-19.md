@@ -1,0 +1,473 @@
+# Spec：多分层配置交付与 AI Coding 迭代细化方案（2026-12-19）
+
+> 状态：方案细化（基于 2026-12-19 多轮行业研究；实施按 Phase 门禁推进）
+> 依据：ADR-0002、ADR-0003、`spec-rule-model-evolution-2026-12-18.md §15.15`、`research-m9c-rule-package-alm-value-2026-12-19.md §7`、`research-ai-coding-layered-delivery-2026-12-19.md`
+> 目标：把“通用功能 / 扩展包 / 客户化 / 开发扩展模块 / 配置 / 主数据 / 交易数据”分层、轻量 Customizing Package、Document Conversion 归一、AI coding 迭代与迁移部署固化为可执行方案与任务表。
+>
+> **文档职责（SSOT 声明）**：
+> - 本文是**分层方案、术语命名（EP/CP/DEM）、component 集合/契约、扩展包模型、升级预览、AI-L/CD 任务计划**的文档 SSOT（实现落码后以代码 owner 为准，见 §12）；
+> - 环境事实/部署编排/审批门禁/回滚/告警/备份的唯一决策真源是 `docs/specs/spec-ops-topology-deploy-infra-2026-12-17/spec.md` + `tools/config/deploy_topology.yaml`，本文 §11 只做映射，不重新定义环境事实与运维阈值；
+> - 规则模型域内术语/边界仍以 ADR-0002、ADR-0003 和 `spec-rule-model-evolution-2026-12-18.md §15.15` 为决策记录，本文是整合落地计划；研究文档只保存对标证据，不是决策真源；冲突时以实现代码 owner / ADR / 本文 §12 为准。
+
+---
+
+## 1. 目标与非目标
+
+### 1.1 目标
+
+1. 固化 L0-L5 分层与 Owner/变更方式/交付物边界；
+2. 固化 **Customizing / Config Package** 轻量 export/import 模型（非 SAP CTS 重型 transport），并明确扩展包复合交付与租户覆盖优先级；
+3. 将 `doc_flow_rule` / Copy Control 归一为 `doc_conversion` 配置规则，`type_definitions` 租户级配置字典，主数据与交易数据分离；
+4. 固化 AI coding 分层迭代、验证器优先、PR 人工审批、分层迁移部署与回滚方案；
+5. 给出可排期任务（CD-1..CD-6、AI-L0..AI-L11）、依赖、验收与门禁。
+
+### 1.2 非目标（硬约束）
+
+- 不建 SAP CTS 式 transport request / 审批 / 传输层 / TMS landscape / 传输锁 / 路由；
+- 不建 `doc_type_copy_control` 平行表/引擎；不将 `doc_conversion` 注册进 `DECISION_TYPES` / `DECISION_TABLE_DECISION_TYPES` / `RULE_ACTION_MATRIX`；
+- 不把 `type_definitions`、主数据、`.bip` 平台应用元数据、`doc_flow_edges`、代码 hooks 塞进 `rule_package` 或 Customizing Package；
+- 不引入租户可上传脚本/任意公式执行器；公式/过滤必须走统一声明式表达式 owner；
+- 未触发门禁前不提前建 Customizing Package/扩展包运行时表/API/UI（可先做纯函数/契约/审计守卫）；
+- AI 不得绕过测试/audit/迁移门禁、直接改租户或生产 DB、弱化断言或删除审计记录。
+
+---
+
+## 2. 分层架构（L0-L5）
+
+| 层 | 名称 | 内容/示例 | Owner/谁改 | 变更方式 | 交付/包 | 升级/回滚 |
+|---|---|---|---|---|---|---|
+| L0 | 平台/通用产品核心 | BO/schema/owner、规则引擎、通用服务/UI、系统迁移脚本 | 产品研发（代码） | 代码 PR + 测试/contract/schema/audit/migration 门禁 | 应用版本 + `.bip` + 代码迁移 | 标准升级/迁移回滚/备份；租户不可改核心 |
+| L1 | 扩展包（Extension Package，EP） | 按 `package_type` 分行业/伙伴/方案：行业代码/元数据/受控扩展 + 扩展包配置基线（type_dictionary/attribute_dictionary/numbering/control_parameter/doc_conversion/rule_model 等模板默认值）+ 可选主数据种子模板 | 产品/行业/伙伴团队（发布者托管） | 复合扩展包版本化 + 依赖/发布校验；component 分类型 apply；支持 managed 属性/push-pull/Update-Upgrade-Stage | 逻辑扩展包（复合 manifest）+ 物理 `.bip`/代码扩展产物/配置包/种子模板；可拆成多个 component/子包 | 托管升级/补丁；**扩展包基线升级不覆盖租户覆盖、不删除租户新增配置**；客户覆盖不回写 |
+| L2 | 客户化配置（Customizing） | `type_definitions`、编号、`control_parameter_value`、`line_type_assignment`、`doc_flow_rule`/Document Conversion、决策表/命名决策/变体、**属性字典/特征定义/范围/物料组模板**（`attribute_definitions` 租户定义、`attribute_scopes`、`item_group_attributes`） | 租户管理员/顾问 | 声明式配置 + 发布/包导入；位于平台默认/扩展包基线之上 | Customizing Package（轻量 export/import，含 `attribute_dictionary` component）或 UI 配置 | 平台默认 < 扩展包基线 < 租户覆盖；保留租户修改；显式冲突策略；默认不自动删除；规则类 draft→activate/rollback；特征值/提升不入包 |
+| L3 | 开发扩展模块（Developer Extension Module，DEM） | 受控扩展 manifest/hook、on-stack/side-by-side 扩展、VOFM 式例程 | 开发/伙伴（代码） | 代码 PR/CI/评审/版本发布 | 代码扩展构建产物/模块（**不称“扩展包”**；可被 L1 扩展包作为 `code_extension` artifact 携带交付） | 版本锁定/兼容矩阵/灰度；不得被配置包夹带或覆盖 |
+| L4 | 主数据种子 vs 主数据 | 种子模板/示例 vs 客户真实主数据（客户/物料/仓库/科目表等） | 顾问/业务 | 模板/导入任务 + 业务维护 | 独立 Seed/导入轨（非 Customizing Package） | 幂等 upsert/业务键/冲突策略/行级错误；不随配置升级覆盖真实主数据 |
+| L5 | 交易/运行数据 | 单据、`doc_flow_edges`、库存、财务记录 | 业务运行 | 业务流程/API | 不参与配置/扩展包 | 备份/DR/迁移项目/事务补偿；不参与配置回滚 |
+
+**优先级链**：`平台默认 < 扩展包基线 < 租户客户化覆盖`（目标模型；属性/特征基线按 §9 决策 6 落为租户物化基线 + provenance，其他 component 按各 owner 解析）。
+
+---
+
+## 3. 包与组件模型
+
+### 3.1 术语与命名规则
+
+- **扩展包（Extension Package，EP，L1）**：正式总称，取代“行业包/方案包”作为 L1 层名；复合交付物，不是单一 Customizing Package。可整合代码/元数据扩展 + 多个配置 component + 可选主数据种子模板，按 component 分类型/分账本/分策略应用。
+  - **子类 `package_type`**：`industry`（行业扩展包）、`partner`（伙伴扩展包）、`solution`（方案扩展包）；“行业包”仅作为 `industry` 子类别名保留，不再作为 L1 总称；
+  - **命名**：`publisher` + `namespace` + `package_code` + `version`，小写稳定编码；发布后不可改名/改语义；显示名可本地化；
+- **Customizing / Config Package（客户化配置包，CP，L2）**：轻量 Export/Import 配置包（zip/确定性 manifest、scope、依赖、dry-run/compare/plan/apply/result/audit）；参考 Oracle Fusion FSM Configuration Package，**不实现 SAP CTS 式 Transport**；不叫“扩展包”。
+- **开发扩展模块（Developer Extension Module，DEM，L3）**：代码/hook/插件单元，**不叫“扩展包”**；若随扩展包交付，作为扩展包内 `code_extension` artifact/manifest，受扩展包版本/签名/兼容策略约束，不与配置混用 apply 语义。
+- **物理分包原则（§9 决策 1）**：逻辑扩展包复合 manifest + **发布/构建工具显式拆物理 component/子包，运行时禁止自动拆包**；物理边界至少区分配置基线、`code_extension` artifact、主数据种子模板引用；构建产物记录 `artifacts[]`/sha256。
+
+### 3.2 Customizing Package 首批 component 封闭集合
+
+| component kind | 内容 | 校验/应用策略 | 冲突/保留 |
+|---|---|---|---|
+| `type_dictionary` | `type_definitions`（租户级配置字典） | 种子模式：dry-run/compare、幂等 create/update、依赖存在校验 | 默认保留租户修改、不自动删除；显式 Replace/Merge/Preserve 语义（按权限/策略） |
+| `numbering` | 编号序列等租户配置 | 种子模式 | 同上 |
+| `control_parameter` | `control_parameter_value`（M9d owner） | 种子模式 | 同上 |
+| `line_type_assignment` | `line_type_assignment`（既有 RULE_TARGETS 目标） | 种子模式/依赖校验 | 同上 |
+| `doc_conversion` | `doc_flow_rule` / Document Conversion / Copy Control 规则 | 声明式配置校验（源/目标 BO、类型约束、过滤/公式/映射、拆合策略）；写租户覆盖/草稿 | 平台默认+租户覆盖；不覆盖其他租户；不自动删除 |
+| `attribute_dictionary` | `attribute_definitions`、`attribute_scopes`、`item_group_attributes`（物料组属性模板） | 声明式配置校验：编码/类型/值域/范围/模板/父类目继承；按 §9 决策 6 落租户物化基线 + `origin`/`source_package` provenance（平台行仍 `tenant_id=0`）；dry-run/compare、幂等 create/update；值表 `*_attribute_values` 与 `attribute_promotion` 不入包 | 默认保留租户定义/覆盖、不自动删除；显式冲突策略；解析优先级 `platform < extension baseline < tenant override`，复用 `attribute_scope_service.py`，不建第二引擎 |
+| `rule_model` | 决策表、命名决策、决策变体、自定义字段（现 Rule Package 范围） | 复用 Rule Package validation + draft→activate/rollback | 按包版本/所有权；不得改成种子 upsert |
+
+### 3.3 Manifest 与应用流水线
+
+1. **通用 manifest 最小字段（owner 定稿）**：`package_format_version`、`package_code`、`publisher`、`version`、`scope`、`components[]`；component 含 `kind`、`name`、`schema_version`、`payload`、`checksum`、`depends_on`；**格式 = zip + 规范化 UTF-8 canonical JSON**（无时间戳/随机数进 hash；复用 `release_manifest` 的 `MANIFEST.sha256`/`package_sha256` 约定）；JSON Schema 由 owner component registry 生成（§9 决策 5/9）；
+2. **流水线**：`plan(dry-run/compare)` → owner 校验 → 依赖拓扑/环检测 → 按 scope/依赖顺序 apply → 逐 component 结果/错误明细/审计；单次调用不得跨 component 放大事务；
+3. **导入默认语义**（参考 Fusion + §9 决策 2）：目标不存在 create；包不存在而目标存在**不自动删除**；租户覆盖默认 `preserve/skip`、租户新增保留；仅未覆盖基线 update；双方都改 `manual_merge`；`revert/replace/delete` 显式审批；相同跳过；
+4. **依赖顺序**：`type_dictionary` → `attribute_dictionary` → `numbering`/`control_parameter` → `line_type_assignment`/`doc_conversion` → `rule_model`；缺失前置依赖/环 fail-closed；
+5. **扩展包复合 manifest**（AI-L6 实施，按 §9 决策 1/3/5/7/9）：可声明 code/extension artifact、customizing component（复用上表 kind）、主数据种子模板**引用**（`seed_code/version/hash/scope`，走独立 L4 seed 流程，不内嵌 row）；构建/发布工具显式拆物理子包；租户覆盖保留规则纳入升级验收。
+
+### 3.4 扩展包（L1）模型细化
+
+1. **Manifest 最小字段（AI-L6 实施；JSON Schema 由 component registry 生成）**：
+   - 包级：`package_format_version`、`package_code`、`publisher`、`namespace`、`package_type`（`industry|partner|solution`）、`version`（单调递增/不可变）、`platform_compat`（兼容核心版本范围）、`depends_on[]`、`upgrade_policy`、`override_policy`；
+   - 内容：`components[]`（复用 Customizing Package 的 component kind，作为基线）、`code_extension[]`（开发扩展模块 manifest/签名/兼容）、`master_data_seed_refs[]`（仅引用独立 L4 seed 模板，不内嵌数据行/不混入配置 apply）、`artifacts[]`（构建工具显式拆出的物理子包/文件清单 + sha256，按 §9 决策 1）；
+   - `managed_properties`：按 component 声明租户可编辑/只读/可覆盖/可升级范围；默认“基线可覆盖/租户可编辑”，仅结构/安全/代码组件可锁定（§9 决策 7）。
+2. **版本与所有权**：
+   - 发布版本不可变、版本号单调；租户不能修改已发布基线，只能写 L2 覆盖；发布者/来源签名与命名空间受信任；
+   - 生命周期：`draft → published → deprecated → retired`；弃用需公告/迁移向导/兼容窗口。
+3. **升级模式（按 §9 决策 7）**：
+   - `update`（兼容增量，不删除，默认用于纯配置基线）、`upgrade`（新层覆盖，删除不再包含组件需显式迁移计划+审批）、`stage`（先暂存/迁移/校验再切换，**含代码/schema/迁移依赖默认 stage**）；
+   - 默认 **pull**（租户可见变更/大版本由租户确认）；**push 仅安全/低风险补丁子集**，需 `push_allowed=true`、组件 managed 策略允许、发布者审批与分批灰度；
+   - 升级前输出 `predicted_disposition`（insert/update/skip/preserve/manual_merge/revert，按 §9 决策 2 默认 preserve/skip）；`revert`/删除必须显式审批。
+4. **与 L2 关系**：扩展包基线写入 L2 默认/基线层，L2 租户覆盖独立存储；升级只更新基线，按策略保留租户覆盖与租户新增；客户覆盖不回写扩展包；属性字典按 §9 决策 6 采用租户物化基线 + provenance，不改平台全局行。
+5. **与 L3 关系**：`code_extension` 只引用受控扩展模块 manifest/产物，缺失/不兼容 fail-closed；不能把任意脚本作为配置 payload；版本/签名/兼容矩阵纳入扩展包发布校验；物理子包由发布工具显式拆分并列入 `artifacts[]`。
+
+### 3.5 明确不入包
+
+- 平台/应用元数据：`.bip`、BO/视图/菜单/系统枚举；
+- 主数据种子与真实主数据（独立 L4 轨）；
+- 业务单据与 `doc_flow_edges`（L5）；
+- 代码 hooks/脚本/插件（L3）；
+- 属性/特征**值表**（`party_attribute_values`、`item_attribute_values`、`batch_attribute_values` 等 L4/业务值）与 `attribute_promotion` 提升记录（L0 平台 schema 迁移/开发通道，仅平台层定义可提升）；它们不是配置，不入 Customizing Package。
+
+---
+
+## 4. Document Conversion / `type_definitions` 细化（引用 §15.15）
+
+- `doc_flow_rule` 是业务规则/配置规则的一种 **Document Conversion Rule（Copy Control 配置侧）**，但不是 `rule_model` typed decision；
+- 统一 `doc_flow_rule` owner：下推/拉单、过滤、字段映射/公式、分拆/合并、租户级平台默认+租户覆盖；`doc_flow_edges` 保持运行数据；
+- `type_definitions` 租户级配置字典：加 `tenant_id`、租户视图、唯一键含租户、平台模板/租户初始化复制、套餐/种子幂等；
+- 详细契约、现状约束、CAP-10 两期、验收场景见 `spec-rule-model-evolution-2026-12-18.md §15.15.3/§15.15.4`。
+
+---
+
+## 5. AI Coding 迭代方案
+
+### 5.1 原则
+
+1. **Spec/契约先行**：先更新 spec/ADR/owner 契约与验收命令，再实现；禁止让 AI 猜跨层语义；
+2. **验证器优先（verifier-first）**：给 AI 明确测试/类型检查/lint/迁移/audit/包 roundtrip 命令与期望；AI 必须运行真实命令并贴证据；
+3. **隔离工作区**：worktree/agent 分支 + 独立端口/DB；AI 产物为草稿 PR/补丁；不直接推 main、不直接改共享/生产/租户数据；
+4. **人类审批 + 安全门禁**：draft PR → CI/测试/安全扫描 → 人工评审/合并；AI 可按 PR 评论/CI 失败循环修复直到 green，但无自批/合并权；
+5. **分层变更与 PR 拆分**：跨层变更拆分为独立 PR/迁移步骤，禁止一个 PR 混改核心/扩展包/客户化/主数据掩盖边界破坏；
+6. **禁止弱化门禁**：不得删除/跳过/弱化测试、audit 基线、schema/迁移校验；不得绕过 owner 自创第二套词表/动作矩阵/策略引擎。
+
+### 5.2 分层 AI 迭代矩阵
+
+| 层 | AI 可改 | 禁止 | 必跑验收 |
+|---|---|---|---|
+| L0 核心 | owner/schema/迁移/服务/编译/测试/文档契约 | 手改 generated_schema、绕过 owner、跨层硬编码、直接改生产 DB | 单测/契约、schema lint、migration roundtrip、`rule_model_audit --strict`、前后端检查 |
+| L1 扩展包 | 扩展包 manifest/component adapter/配置模板/种子模板/契约测试 | 把租户覆盖写回扩展包、把代码塞进配置包、绕过依赖/版本校验 | 包依赖/环/版本/hash/namespace/签名、导入 roundtrip、基线/覆盖优先级、升级模式/预测处置、租户隔离 |
+| L2 客户化 | 配置模板/包 payload/dry-run/compare/apply/规则/契约测试 | 直接写租户 DB、自动删除、任意脚本/公式、绕过发布审计 | 配置校验、dry-run 零写入、导入/create-update-no-delete、冲突/保留、租户隔离 |
+| L3 开发扩展模块 | 受控扩展 manifest/hook/插件代码/兼容测试 | 租户上传脚本、覆盖核心表/私有 API 滥用、绕过扩展注册表、冒充扩展包 | 扩展契约/租户/禁用回退/异常超时/审计、版本兼容 |
+| L4 主数据 | 种子模板/导入脚本/业务键/冲突/行级错误测试 | 混入 Customizing Package、无业务键 upsert、覆盖真实主数据 | 种子 dry-run、幂等/冲突、行级错误、依赖顺序 |
+| L5 交易数据 | 只读/测试夹具/迁移验证脚本（不直接改生产） | 进入配置包/扩展包、作为配置迁移 | 备份/恢复演练、回归/对账（按需） |
+
+### 5.3 AI 迭代流程（对齐当前仓库）
+
+1. **探索/计划**：读 spec/ADR/owner 契约与验收摘要（避免整库重读）；输出变更层、影响文件、测试计划；
+2. **隔离实现**：worktree/agent 分支；小步实现，遵守 Write/Edit/Read/Grep 与项目规则；
+3. **自证**：运行对应层验收命令（测试入口遵循项目 L1 铁律：`python d:\filework\test.py --file ...` / `--failed` 等；audit strict；schema lint；迁移测试；前端 vitest/eslint）；
+4. **提 PR**：draft PR，注明层、变更摘要、验收证据、风险/回滚；必要时拆分跨层 PR；
+5. **评审/修复循环**：人工评审/安全扫描（secret/依赖/代码扫描）；AI 按评论/CI 失败修复并复跑；
+6. **部署/迁移**：按 §6 分层流水线，先 dry-run/compare 后 apply；观察健康/审计，保留回滚。
+
+### 5.4 AI 迭代评估基线（Layer-aware Eval）
+
+- 元数据/契约：schema/owner/audit strict 不漂移；前后端无硬编码第二份清单；
+- 迁移：SQLite/PG roundtrip、幂等/回滚；
+- 包：export→validate→import roundtrip、依赖环/版本/哈希、scope 过滤、跨租户隔离、不自动删除、覆盖保留；
+- 运行期：决策表/转单/字段策略 golden 用例；扩展禁用回退/异常/超时；
+- 文档一致性：spec/ADR/TODO 状态行同步（可脚本/audit 校验）。
+
+---
+
+## 6. 分层迁移与部署方案
+
+```text
+Phase 0 发布前校验：contract/tests、schema lint、migration roundtrip、audit strict、
+                    package contract、tenant isolation、安全扫描
+Phase 1 L0 代码/schema 部署：迁移（SQLite/PG 对齐、幂等/回滚预案）+ 应用发布 + feature flag + health
+Phase 2 L1 扩展包：依赖/版本/冲突校验 + compare/dry-run；component 分类型 apply（代码/配置；种子模板另行）
+Phase 3 L2 客户化配置包：scope 过滤 → plan/compare → 依赖顺序 apply
+        顺序：type_dictionary → attribute_dictionary → numbering/control_parameter → line_type_assignment/doc_conversion → rule_model
+Phase 4 L4 主数据种子：独立导入轨（业务键/幂等/冲突策略/行级错误）；不影响租户真实主数据
+Phase 5 业务切换与验证：Comparison/Setup Data Reports、健康检查、审计/对账、回滚预案
+```
+
+**回滚策略**：
+
+- L0：迁移回滚/应用版本回退/备份；
+- L1：回退扩展包版本/卸载（若允许）/恢复配置快照；
+- L2：配置包/规则包版本回退、审计/快照、draft→activate/rollback；**不依赖自动删除**；
+- L4：业务备份/反向导入/审计；
+- L5：备份/DR/事务补偿，不走配置回滚。
+
+### 6.1 持续迭代与升级预览能力（2026-12-19 补充研究）
+
+参考 Salesforce 包版本/Push Upgrade/manageability、Dynamics Update/Upgrade/Stage、ServiceNow Upgrade Preview（predicted disposition/skip/冲突分级）、Oracle 季度更新 cadence + FSM compare、NetSuite Preview Bundle Update 与 managed bundle 发布者控制，补入：
+
+1. **统一升级预览（Upgrade Preview / Compare）**：
+   - 对核心迁移、扩展包、Customizing Package、规则包输出逐项 `predicted_disposition`：
+     `insert`（新增）、`update`（更新基线）、`skip`（因租户覆盖/定制而跳过，默认保留）、`preserve`（保留租户新增）、`manual_merge`（需人工合并）、`revert`（放弃租户修改回基线，**必须显式审批**）；
+   - 冲突分级/优先级、审阅状态（未审阅/已审阅/保留/回退）、影响详情与可导出报告；
+   - **dry-run 零写入**，apply 后产出逐项结果/错误/审计；
+2. **安全升级模式**（按包/层显式声明，默认保守）：
+   - `Update`：兼容增量，不删除目标现有组件/配置；
+   - `Upgrade`：新版本层覆盖，需显式处理新版本不再包含的组件（有迁移计划/确认，不静默删除租户新增）；
+   - `Stage`：先导入暂存并完成数据迁移/校验，再手动切换生效（参考 Dynamics Stage for Upgrade）；
+   - 回滚：上一版本快照/回到旧版本定义，旧版本不会删除新版本新增组件，需审计与清理计划；
+3. **发布列车与渐进交付**：
+   - 核心/平台固定 cadence；扩展包对齐或滞后兼容核心；客户化配置独立更新；
+   - 测试环境→试点租户/金丝雀→生产；feature flag/opt-in（参考 Oracle feature opt-in 不自动导入）；
+   - N/N-1 兼容窗口、弃用公告/影响分析/迁移向导；升级后健康检查、审计/对账、漂移检测；
+4. **发布者控制 vs 租户可编辑**：
+   - 行业/伙伴包引入组件级 managed 属性/可编辑范围（参考 Salesforce manageability、Dynamics managed properties、NetSuite managed bundle）；
+   - 支持发布者推送小版本（安全/小修复）vs 客户拉取大版本（破坏性/需迁移）；push 范围需契约约束；
+5. **AI 迭代增补**：
+   - AI 生成/更新迁移、N-1→N 兼容测试、升级预览 fixture/冲突摘要；不得自动执行 `revert/delete/apply` 到真实租户/生产；
+   - 升级/回滚/冲突解决命令必须人工审批并留审计证据。
+
+---
+
+## 7. 任务计划（Roadmap）
+
+### Phase 0：方案与守卫（可先启动）
+
+| ID | 任务 | 验收 | 门禁/依赖 |
+|---|---|---|---|
+| AI-L0 | 分层与变更模式 ADR：固化 L0-L5、扩展包复合交付、`平台默认<扩展包基线<租户覆盖`、各层交付/升级语义 | ADR Accepted；链接本 spec/ADR-0003 | 无 |
+| AI-L2 | 固化 layer-aware 验收命令集/检查清单（文档/脚本入口）：单测/契约、schema lint、迁移 roundtrip、audit strict、前端、包/租户隔离（后续可用） | 一条命令/文档入口可执行；接入 AI 迭代流程 | 无（随能力增量扩展） |
+| AI-L1 | `rule_model_audit` 分层守卫：检查配置包/服务不得引用 L0 内部表/代码、不得把 `doc_flow_edges`/主数据纳入配置包、无第二份层清单 | 正/负向测试 + audit strict | AI-L0 |
+| AI-L5 | 扩展治理：受控扩展 manifest/hook 版本兼容矩阵、启动 bootstrap 健康检查、租户不可上传脚本断言 | 契约/审计/测试 | M10a 已有基础 |
+
+### Phase 1：独立低风险能力
+
+| ID | 任务 | 验收 | 门禁/依赖 |
+|---|---|---|---|
+| CD-1 | CAP-10 共用转单助手：取号+写边+余量扣减；`/derive` 与 `create_from_*` 逐步复用 | 现有转单测试全绿；无重复取号/负余量；边/追溯一致 | 不依赖租户改造/扩展包触发 |
+
+### Phase 2：租户级配置与归一（按产品排期）
+
+| ID | 任务 | 验收 | 门禁/依赖 |
+|---|---|---|---|
+| CD-2 | `type_definitions` 租户级迁移：`tenant_id`、租户视图、唯一键、模板/租户初始化、守卫/缓存/测试 | 跨租户隔离；回填/模板复制幂等；引用/编号绑定正确 | 20.1 已决策；平台模板口径确认 |
+| CD-3 | Document Conversion 租户级与 Copy Control 归一：`doc_flow_rule` 平台默认+租户覆盖；方向/过滤/公式/映射/拆合声明式；发布/审计 | 下推/拉单/分拆/合并/过滤/公式场景；租户覆盖生效；无效配置阶段拒绝；`doc_flow_edges` 一致 | CD-1、CD-2（类型约束）、表达式 owner |
+| AI-L4 | 主数据种子与配置包入口/账本隔离：独立 manifest/导入服务/行级错误/冲突策略 | 主数据不能进 Customizing Package；seed dry-run/幂等/冲突通过 | P2，可与 CD-2 并行 |
+| AI-L7 | 升级预览与兼容性评估：统一 `predicted_disposition`（insert/update/skip/preserve/manual_merge/revert）+ 冲突优先级/审阅状态；N-1 升级/回滚/迁移 roundtrip/租户覆盖保留测试集；dry-run 零写入报告 | 预览 dry-run 零写入；预测处置/冲突报告可导出；N-1 升级/回滚/覆盖保留测试通过 | AI-L0；包契约随 CD-4 落地 |
+
+### Phase 3：扩展包与通用 Package 运行时（真实触发门禁后）
+
+| ID | 任务 | 验收 | 门禁/依赖 |
+|---|---|---|---|
+| CD-4 | 通用 Customizing Package（Export/Import）信封：按 §9 决策 9 建 **owner component registry + 生成 JSON Schema**；按 §9 决策 5 用 zip + canonical JSON + `MANIFEST.sha256`；scope、plan/compare/dry-run/apply/audit；种子 component 适配器；按 §9 决策 2 默认 create/update、preserve、不删除；**不建 CTS Transport** | dry-run/compare 零写入；依赖顺序/环检测；幂等重放；不自动删除/覆盖保留；跨租户隔离；结果/错误明细；JSON Schema/hash 稳定 | CD-2、ADR-0003、§9 决策 1/2/5/9；不阻塞 CD-1/CD-3 局部交付 |
+| CD-5 | `rule_model` component 适配：Rule Package 接入通用 Package，守 M9c-1/2 门禁 | Rule Package 原子发布/回滚不退化；不混用种子策略 | M9c-1/2 触发、CD-4 |
+| AI-L6 | 扩展包复合模型（按 §9 决策 1/2/3/5/7/9）：正式命名 EP、`package_type`/publisher/namespace/version；复合 manifest（code_extension + customizing baseline + seed 模板引用 + artifacts 物理子包）、managed_properties、upgrade_policy（默认 pull/stage/update 规则）、override_policy、覆盖解析、升级保留策略 | 命名/子类/命名空间/版本校验；显式拆物理子包；升级不覆盖租户覆盖/不删租户新增；默认 pull/审批/push 白名单；预测处置/升级模式；包 roundtrip/租户隔离 | AI-L0、CD-4、§9 决策；扩展包立项时实施 |
+| CD-6 | `attribute_dictionary` component 适配：按 §9 决策 6 落租户物化基线 + `origin`/`source_package_code/version` provenance（平台行仍 tenant_id=0）；扩展 `attribute_definition.yaml`/`attribute_scope.yaml`/`item_group_attributes.yaml` 与 `attribute_scope_service.py`（同层 item_group>object）；值表/`attribute_promotion` 排除 | 特征定义/范围/物料组模板可导出/比较/导入；三层层级/覆盖保留/跨租户隔离；值表/提升不入包；无第二解析引擎 | CD-4、AI-L6、§9 决策 6；属性 schema 改造 |
+| AI-L8 | 发布列车与升级策略：核心版本化/expand-contract/feature flag；扩展包发布者控制、push/pull 升级、弃用窗口；Update/Upgrade/Stage 模式与回滚手册 | 升级模式/回滚/N-1 兼容/feature flag/审计验收 | AI-L0、CD-4；多租户/扩展包触发后实施 |
+| AI-L9 | 开发/部署/运维基础设施接线：`deploy_topology` 扩展 `packages_root`/`extensions_root`（同步 spec-ops 决策）；复用 `package_core`/`release_manifest` 的 SHA-256 规范；按 §9 决策 8 新增独立 `package_deployments` 账本（`code_release_id` 关联 `release_history`/`app_deployments`）；`release_gate` 审批动作扩展；健康/告警/备份联动 | topology 校验通过；扩展包产物 MANIFEST.sha256 可验；package_deployments/审批/审计/rollback_ref 完整且与环境发布关联；health/alert/backup 联动 | AI-L0、AI-L8、CD-4、§9 决策 8/9 |
+| AI-L10 | 单一事实守卫：文档/代码 SSOT 引用检查，禁止第二份 component 清单/优先级/predicted_disposition/审批动作/错误码；扩展 `rule_model_audit` 或 docs lint，漂移 fail-closed | 重复清单/漂移检测测试通过；文档之间只引用不复制；审计输出可定位 | AI-L0；P1，可随 AI-L1 先行 |
+| AI-L11 | 元数据模型驱动守卫：component registry/export 字段从 `meta/schemas`+`schema_metadata`+`rule_targets` 派生（不硬编码列清单）；`doc_flow_rule` 元数据债务、属性/类型字典租户元数据、包管理 UI 元数据化纳入验收；扩展 `rule_model_audit`/`schema_lint` | 无第二份字段/目标/组件/枚举清单；导出字段由 schema 元数据派生；doc_flow/属性/类型字典元数据声明与测试通过；UI 元数据化 | AI-L0、AI-L9；P1/P2，随 AI-L10 先行 |
+
+**顺序建议**：Phase 0（AI-L0/AI-L2/AI-L1/AI-L10/AI-L11）→ Phase 1（CD-1）→ Phase 2（CD-2/CD-3、AI-L4、AI-L9 契约映射）→ Phase 3（CD-4、CD-5、CD-6、AI-L6、AI-L7、AI-L8，门禁触发后）。M9c-1/2、M10b-1+ 原门禁不变。
+
+---
+
+## 8. 验收矩阵（摘要）
+
+| 维度 | 必验项 |
+|---|---|
+| 分层边界 | 配置包不触碰 L0 核心表/代码/L3 扩展；`doc_flow_edges`/主数据/`.bip` 不入包；无第二份 owner 词表 |
+| 租户隔离 | 所有组件按 `tenant_id`/scope 隔离；导出/导入/查询/覆盖均不跨租户 |
+| 配置包 | manifest 确定性 hash；dry-run/compare 零写入；依赖顺序/环检测；create/update/no-delete；冲突/保留；幂等重放；结果/错误明细 |
+| 扩展包 | 正式名 Extension Package；`package_type`（industry/partner/solution）/publisher/namespace/version 校验；复合 manifest component 分类型 apply；managed_properties/upgrade_policy/更新模式；基线升级保留租户覆盖/新增；客户覆盖不回写；旧称“行业包”仅作 industry 子类别名 |
+| Document Conversion | 下推/拉单/分拆/合并/过滤/公式/租户覆盖/平台默认回退；edges 数量/追溯一致；无效配置阶段拒绝 |
+| 属性/特征字典 | `attribute_dictionary` component 覆盖定义/范围/物料组模板；值表 `*_attribute_values` 与 `attribute_promotion` 不入包；平台/扩展包基线/租户覆盖解析正确；跨租户隔离 |
+| 主数据 | 独立 seed 轨；业务键幂等/冲突；不进入 Customizing Package；不覆盖真实主数据 |
+| 持续迭代/升级 | 版本不可变/单调/依赖约束；升级预览 predicted_disposition（insert/update/skip/preserve/manual_merge/revert）dry-run 零写入；N-1 兼容/回滚/覆盖保留测试；发布列车/feature flag/opt-in；AI 不得自动执行 revert/delete/apply |
+| AI 迭代 | 契约/测试/audit/migration 证据；PR 分层声明；无直接租户/生产 DB 写入；无测试/audit 弱化 |
+| 基础设施接线 | topology 校验；扩展包/配置包 manifest 确定性 hash 与 `release_manifest` 规范一致；环境级部署 vs 租户级配置 apply 分离；审批门禁/账本/health/alert/backup/rollback 证据齐全 |
+| 单一事实 | component 清单/优先级/predicted_disposition/审批动作/错误码与 owner/enum/schema 无第二份复制；文档只引用 SSOT；漂移有审计守卫（AI-L10） |
+| 元数据驱动 | 表/字段/规则目标/导出字段由 `meta/schemas/*.yaml` + `schema_metadata`/`rule_targets`/owner 派生；`doc_flow_rule`/属性/类型字典元数据声明补齐；包管理 UI 由视图元数据派生；无第二份字段/词表/组件清单（AI-L11） |
+
+---
+
+## 9. 决策快照（原开放决策 1-9，2026-12-19 建议定稿）
+
+> 依据前序头部产品研究（Oracle FSM、Salesforce Packages/Push Upgrade/Manageability、Dynamics Managed Solutions Update/Upgrade/Stage、ServiceNow Upgrade Preview、NetSuite Bundle Update/Conflict；SAP Clean Core）。以下为推荐决策，作为 Phase 0 / CD-2..CD-6 / AI-L9 的设计输入；实施落码时如发现反例需走 ADR/变更记录，不得静默偏离。
+
+| # | 决策 | 理由 | 实施影响/验收 |
+|---|---|---|---|
+| 1 | **逻辑复合 manifest + 发布工具显式拆物理 component/子包，运行时禁止自动拆包**；物理边界至少区分配置基线、`code_extension` artifact、主数据种子模板引用 | 发布时拆分可确定性哈希、依赖/签名/审计/权限清晰；对齐 NetSuite 强制物理分包、Oracle 配置与代码分轨；避免运行时隐式拆包导致账本/回滚不一致 | AI-L6 manifest 支持多 component + 子包清单；构建/发布工具产出确定性物理包；运行时只按清单安装/apply；验收：拆包/漏包/依赖失败 fail-closed |
+| 2 | **冲突默认 `preserve/skip`**：租户已覆盖的基线跳过更新，租户新增保留；仅未覆盖基线行更新；双方都改标记 `manual_merge`；`revert`/`replace`/删除必须显式审批+审计，默认不自动删除 | 对齐 ServiceNow skip 定制/预测处置、Dynamics Update 不删、NetSuite Preserve；保护客户化资产 | 升级预览输出 predicted_disposition；默认策略写 manifest/元数据；`revert/delete` 走审批门禁；验收：覆盖保留/租户新增保留/冲突可审阅 |
+| 3 | **允许扩展包 manifest 仅引用主数据种子模板**（`seed_code/version/hash/scope`），**种子行不嵌入配置包**；实际应用走独立 L4 seed 作业/审批/账本 | 配置与主数据治理/冲突策略不同；参考 Oracle FSM 限制 setup data、NetSuite 配置 bundle 与主数据分离 | EP manifest 增加 `master_data_seed_refs[]`；配置 apply 不触达主数据；seed 独立 dry-run/幂等/行级错误；验收：reference 可校验、不可内嵌 row、独立账本 |
+| 4 | **强制轻量 PR 模板 + 机器可读评估报告**（L0-L3/包改动）：变更层/风险、验收命令、回滚与租户影响、数据影响；AI 生成代码必须附评估报告；纯文档/极低风险可标 `docs-only` 豁免但仍需评审 | 对齐 GitHub Copilot coding agent 的 draft PR/CI/security scan 与 Claude Code verifier-first/PR 评审循环；防止 AI 跨层/越门禁 | PR 模板 + CI/审计脚本检查必填字段；评估报告记录测试/审计/兼容性证据；验收：缺字段/假报告 fail-closed |
+| 5 | **包格式 = zip 容器 + 规范化 UTF-8 canonical JSON**（manifest + 每 component payload），**不使用 XML/CSV 作为包格式**（CSV 仅保留 M10c 规则行导入导出）；`package_format_version` + component `schema_version`；同 major 内只做向后兼容的 additive/minor，破坏性变更升 major 并需 N-1 迁移；未知 major 拒绝、未知字段按 JSON Schema 严格校验 | 对齐 Oracle FSM zip 但避免 XML/CSV 双语义；canonical JSON 便于确定性 hash/diff/审计；与仓库 JSON/JSON Schema 生态一致 | 复用 `release_manifest` SHA-256 规范；JSON Schema 由 component registry 派生；验收：roundtrip hash 稳定、major 拒绝、N-1 兼容/迁移测试 |
+| 6 | **属性/特征基线采用租户物化基线 + 显式来源标记**：平台行仍 `tenant_id=0`（平台默认）；扩展包基线物化到目标租户行并带 `origin='extension'` + `source_package_code/version` 等 provenance；租户覆盖为 `origin='tenant'`（或既有租户定义）；解析优先级 `platform < extension baseline < tenant override`，同层仍 `item_group > object`；同租户同 code 允许 baseline 与 override 并存、按 origin 解析 | 保持平台全局干净与租户隔离/RLS；支持不同租户安装不同扩展包及升级保留；避免三套全局平台层无法按租户激活 | CD-6 先改 `attribute_definition.yaml`/`attribute_scope.yaml`/`item_group_attributes.yaml` 与 `attribute_scope_service.py`（及值解析复用 `attribute_provider`/`attribute_value_service`）；唯一键含 origin/package 维度；验收：三层层级/覆盖保留/跨租户隔离/解析单测 |
+| 7 | **默认拉取（pull）升级**：租户可见配置/大版本默认由租户确认；**push 仅限安全/低风险补丁子集**，需 manifest `push_allowed=true`、组件 managed 策略允许、发布者审批与分批灰度；**默认应用模式 `stage`**（先暂存/校验/迁移再切换）对含代码/schema/迁移依赖的升级，纯配置基线可用 `update` 不删除；`upgrade`（删除新版本不再包含组件）需显式迁移计划+审批；`revert/delete` 需审批；managed 属性默认“基线可覆盖/租户可编辑”，仅结构/安全/代码组件可由发布者锁定 | 对齐 Salesforce push 受限+manageability、Dynamics Update/Upgrade/Stage、ServiceNow 升级预览；ERP 租户配置以安全/可审阅优先 | 扩展包 manifest `upgrade_policy`/`managed_properties`；`release_gate` 扩展审批动作；验收：push 白名单/拉取默认/Stage 暂存切换/恢复/审批审计 |
+| 8 | **新增独立 `package_deployments` 账本（含 `package_deployment_components` 子表或结果明细）**，与 `app_deployments`（应用运行时部署）、`release_history.jsonl`（环境级发布）分轨但关联：`package_deployments` 记 `env`/`tenant_id`（nullable，环境级安装可空）/`package_code`/`package_type`/`version`/`package_sha256`/`plan_hash`/`mode`/`status`/`previous_version`/`rollback_ref`/`approval`/`operator`/`code_release_id`/`result`；代码产物环境发布仍写 `release_history`/`app_deployments` 并通过 `code_release_id` 关联 | 包安装（租户配置/扩展包）与 app 运行时部署语义、粒度、保留策略不同；头部产品（ServiceNow update set/process result、Dynamics solution history、Oracle FSM process result）均分开记录；避免把 `app_deployments` 变成多态杂表 | AI-L9/CD-4 建 schema/迁移/幂等键/审计；复用 `release_gate` 审批与 `release_manifest` 校验；验收：环境级 vs 租户级记录可关联、plan_hash 防重放、回滚引用完整 |
+| 9 | **component registry 采用代码 owner 模块声明为真源**（如 `meta/core/customizing_package.py`，类比 `rule_targets.py`/`rule_extensions.py`），声明 component kinds/contracts/validators/apply policy/依赖/hooks；**字段与导出清单从 `meta/schemas`+`schema_metadata`+`RULE_TARGETS` 派生**；由 registry **生成 JSON Schema** 校验 manifest；文档/ADR/UI 只引用；`meta/schemas` YAML 只承载需要落库的表/BO schema，不复制第二份 component 定义 | 与仓库 owner 模式一致（`RULE_TARGETS`/owner 常量/审计守卫）；registry 含 callable/安全策略必须由代码 owner 管理，纯 YAML 无法承载；避免文档/YAML/代码三处漂移 | CD-4 建 owner registry + 生成 JSON Schema + `rule_model_audit`/AI-L10/AI-L11 守卫；验收：新增/篡改 component 枚举/字段派生漂移可检出，无第二份清单 |
+
+---
+
+## 10. 关联文档
+
+- [ADR-0002 Rule Package / ALM 边界](../adr/ADR-0002-rule-package-alm-boundary.md)
+- [ADR-0003 Customizing Package 与 Document Conversion 边界](../adr/ADR-0003-customizing-transport-and-doc-conversion-boundary.md)
+- [规则模型演进 Spec §15.15](./spec-rule-model-evolution-2026-12-18.md)
+- [M9c 研究 §7（含 Fusion 复核）](./research-m9c-rule-package-alm-value-2026-12-19.md)
+- [AI Coding 与多分层交付研究](./research-ai-coding-layered-delivery-2026-12-19.md)
+- [长期 TODO L20/L21](../TODO_LONGTERM.md)
+
+---
+
+## 11. 与现有开发/部署/运维基础设施的关联（2026-12-19）
+
+> **SSOT 引用声明**：环境事实/部署编排/审批门禁/回滚/告警/备份的**决策真源**是 [spec-ops-topology-deploy-infra-2026-12-17/spec.md](./spec-ops-topology-deploy-infra-2026-12-17/spec.md) 与 `tools/config/deploy_topology.yaml`；本文只做**分层模型 → 现有基础设施的映射与改造提案**，不重新定义环境事实、阈值、审批变量或回滚流程；本节提出的 topology 新键/门禁动作须同步回 spec-ops/deploy_topology/validate 校验，不另建第二拓扑或第二发布器。
+>
+> 原则：分层模型不新建一套交付平台；**代码/运行产物走现有环境级发布链路，租户配置/客户化走数据库级 apply 链路，业务数据走独立备份/恢复链路**。每个新能力复用既有 SSOT、门禁、账本与运维入口。
+
+### 11.1 现有基础设施锚点
+
+| 基础设施 | 现状锚点 | 在本模型中的职责 |
+|---|---|---|
+| 开发/隔离 | git worktree + `scripts/agent_bootstrap.ps1`、`scripts/ports.json`、`scripts/service_manager.py` | AI/开发者隔离开发、测试端口槽、PR 交付 |
+| 测试/质量门禁 | `d:\filework\test.py`、`.github/workflows/schema-check.yml`、`rule_model_audit --strict`、`schema_lint` | 分层契约/迁移/owner/审计/兼容性测试；PR 自动检查 |
+| 拓扑 SSOT | `tools/config/deploy_topology.yaml` + `tools/lib/deploy_topology.py` + `tools/validate_deploy_topology.py` | 环境/实例/服务/apps_root/路径/健康/DB 后端唯一真源；不硬编码端口/路径 |
+| 构建与完整性 | `tools/lib/package_core.py`、`tools/lib/release_manifest.py`（`MANIFEST.sha256`/`release_manifest.json`/PG marker） | 核心与扩展包产物构建/摘要/校验；扩展包应复用同一 SHA-256/清单规范 |
+| 发布编排/门禁 | `tools/staging_round.py`（preflight/staging/prod/rollback）、`tools/prod_deploy_orchestrator.py`、`tools/lib/release_gate.py`（`APPROVED_DEPLOY`/`APPROVED_ROLLBACK`/`APPROVED_MIGRATION` + `release_history.jsonl`） | L0/代码产物环境级发布、审批、健康确认、回滚记录 |
+| 迁移/DB | `meta/migrations/v*.py`（SQLite/PG）、`meta/core/db_backends.py`、`meta/core/tenancy.py`、RLS 阶段 | L0 schema/数据迁移；租户隔离；配置表落库；DB forward-only 原则 |
+| 应用部署账本 | `meta/migrations/v292__app_deployments.py`（`app_id/version/status/package_sha256/plan_hash/previous_version/rollback_ref/env/tenant_id` 等） | 继续承载应用运行时部署；扩展包/租户配置包安装升级按 §9 决策 8 使用独立 `package_deployments` 账本并通过 `code_release_id`/`plan_hash` 关联 |
+| 运维 | `scripts/health-check.sh`、`tools/alert_monitor_v0760.py`、`config/monitoring/prometheus.yml`、`tools/lib/backup_ops.py`、`scripts/backup.sh`、`scripts/recover_db.py`、`docs/OPS_MANUAL.md` | 健康/告警/备份/恢复/审计；包升级/配置 apply 后纳入健康与对账 |
+
+### 11.2 分层与基础设施的对应
+
+| 层 | 开发入口 | 构建/产物 | 部署/应用 | 运维/回滚 |
+|---|---|---|---|---|
+| L0 平台/核心 | worktree + PR + test.py/audit/schema-check | `package_core` + `release_manifest` 生成核心发布包 | `staging_round` preflight → staging → prod（`APPROVED_DEPLOY=1`）；迁移走 `meta/migrations` + `APPROVED_MIGRATION=1`；topology 解析部署路径 | `health-check`/`alert_monitor`/`prometheus`；`release_history.jsonl`；`prod-rollback --to last-good`；DB 走 `backup_ops`/`recover_db`（forward-only） |
+| L1 扩展包 EP | 发布者仓库/版本清单；AI 辅助生成 manifest/component | 复用 `release_manifest` 规范生成确定性 zip + `MANIFEST.sha256`；代码扩展产物 + 配置基线 + seed 模板分类型 | 代码扩展产物按 topology `apps_root`（或新增 `extensions_root`）做环境级安装；配置基线通过 L2 Customizing Package 按租户 apply；安装/升级记录写入通用部署账本 | 复用 `release_gate` 增加 package-install/upgrade 审批动作；升级预览/预测处置走服务层；回滚用上一版本快照 + 账本 `rollback_ref`；健康/告警联动 |
+| L2 Customizing Package CP | 配置 UI/导出 CLI/服务 API（不构造核心发布包） | 确定性 manifest+payload zip，导出/比较报告可存档 | 服务 API/CLI 按租户 dry-run/compare → 审批 → `RuleConfigPublishService`/配置服务 apply 写租户 DB；不调用 `staging_round` 做配置部署 | apply 结果/审计事件入账本；租户覆盖保留；`revert/delete` 需审批；备份/恢复依赖 DB 备份 |
+| L3 开发扩展模块 DEM | 受控扩展注册表 + CI 契约/安全测试 | on-stack 扩展随 L0 构建；side-by-side 扩展产物单独版本化/签名 | on-stack 随核心发布；side-by-side 作为部署单元/服务按 topology 部署；启动用 `bootstrap_extensions` 加载 manifest | 扩展健康进 `/api/v2/rules/health` 与 `health-check`/告警；版本兼容检查 fail-closed；不受租户配置包覆盖 |
+| L4 主数据 seed | 独立 seed 模板/导入服务（不走配置包 apply） | seed manifest/模板文件 | 独立 CLI/服务 run/作业，按租户业务键幂等 upsert/冲突报告 | 结果/审计/对账；错误行级报告；不参与 `staging_round` 代码回滚 |
+| L5 交易/运行数据 | 无（运行时写入） | 无 | 不部署/不下发 | `backup_ops`/`backup.sh`/`recover_db`/DR；发布回滚不倒退交易数据 |
+
+### 11.3 关键接线规则与改造点
+
+1. **环境级 vs 租户级两平面**：`deploy_topology` 是环境级（staging/prod/实例/服务/apps_root）；L0/L3/L1 的代码产物在环境级部署；L1 配置基线、L2、L4 seed 在租户级 DB/服务 apply。两者通过同一 `plan_hash`/审计关联，但不能把“租户配置 apply”伪装成环境发布。
+2. **拓扑扩展**：在 `deploy_topology.yaml`（SSOT）中新增 `packages_root`/`extensions_root`（或明确复用 `apps_root` 下子路径）、包能力开关/存储路径；同步 `validate_deploy_topology.py` 与 `schema-check.yml` 校验，禁止硬编码路径。
+3. **清单规范复用**：扩展包/配置包复用 `release_manifest` 的 `MANIFEST.sha256`（LF、排除自身/临时文件）和确定性 hash 约定；`release_manifest.json` 记录 `artifact.manifest_sha256`/version/publisher/package_type；不引入第二套完整性规范。
+4. **钱包/账本**（按 §9 决策 8）：
+   - 环境级发布继续写 `release_history.jsonl`（`release_gate.RECORD_FIELDS`）；
+   - 扩展包/租户配置 apply 使用独立 `package_deployments`（含 component 结果明细），记录 `package_code/package_type/version/package_sha256/plan_hash/tenant_id/env/status/previous_version/rollback_ref/approval/operator/code_release_id`；代码产物发布通过 `code_release_id` 关联 `release_history`/`app_deployments`；
+   - 关键字段 `plan_hash`/`package_sha256` 用于防重放/防篡改；`revert/delete` 单独审计。
+5. **门禁扩展**：`release_gate` 现有动作 `prod-deploy`/`prod-rollback`/`migrate` 外新增 `package-install`、`package-upgrade`、`config-apply`、`config-revert`、`seed-apply` 的审批环境变量（fail-closed），prod 必须显式审批；`--confirm` 不能替代审批变量；动作及变量名最终以 `release_gate.py` 代码为准。
+6. **回滚分层**：
+   - 代码/L0：`staging_round prod-rollback --to last-good` + `release_history`；DB forward-only，不承诺自动 DB 回滚；
+   - 扩展包/配置：基于版本快照/上一基线 + 审计 + `rollback_ref` 恢复；租户新增/覆盖默认保留，`revert` 需显式审批；
+   - 数据：`backup_ops`/`recover_db`/DR，与配置回滚分离。
+7. **健康/告警/观测**：`health-check.sh`、`alert_monitor`、`prometheus.yml` 纳入扩展健康（`/api/v2/rules/health.extensions`）、配置包 apply 失败/冲突数/待审阅数、升级预测冲突；升级/回滚后强制健康检查与对账。
+8. **CI/门禁**：`schema-check.yml` 扩展示例：package manifest schema/hash 校验、N-1 升级/回滚/覆盖保留测试、`rule_model_audit --strict`；所有测试仍走 `python d:\filework\test.py` 唯一入口，禁直接 pytest。
+
+### 11.4 端到端链路示意
+
+```text
+AI/开发者 worktree/PR
+  → test.py + schema lint + rule_model_audit --strict + CI schema-check
+  → L0/L3/L1 代码产物：package_core/build → release_manifest(MANIFEST.sha256)
+  → staging_round preflight → staging deploy → topology health/alert
+  → release_gate 审批 → prod deploy → release_history.jsonl
+
+L2 Customizing / L1 配置基线 / L4 seed（独立轨）
+  → 导出/模板 manifest（复用 release_manifest 约定）
+  → dry-run/compare（零写入，predicted_disposition）
+  → release_gate 审批（config-apply / seed-apply）
+  → 租户 DB apply（服务层 owner 校验/审计）
+  → 账本/plan_hash/结果/健康/告警；回滚按快照+审计
+```
+
+---
+
+## 12. 单一事实审视（SSOT Audit，2026-12-19）
+
+### 12.1 审视结论
+
+本方案在多轮研究中出现了**清单复制与目标/现状混写**风险，本次收敛为：
+
+1. **文档 SSOT**：术语命名（EP/CP/DEM）、component 封闭集合/契约/依赖顺序、优先级链目标、`predicted_disposition` 枚举、扩展包模型、**设计决策快照（§9）**、SSOT 矩阵（§12）与元数据驱动要求（§13）及 AI-L/CD 任务，以**本文 §3 / §6.1 / §7 / §9 / §11 / §12 / §13** 为唯一文档真源；ADR-0003 只保留决策边界，`spec-rule-model-evolution §15.15` 只保留规则模型域摘要，TODO 只保留链接与状态，研究文档只存证据；
+2. **代码 owner 优先**：一旦 CD-4/CD-6/AI-L10 落码，component kinds/错误码/枚举/动作必须以代码 owner 模块为唯一真源，文档改为引用；
+3. **目标 ≠ 现状**：三维优先级（平台默认 < 扩展包基线 < 租户覆盖）是**目标模型**，并非所有现有表已具备；现有 `attribute_scopes` 为 `(tenant, item_group) > (tenant, object) > (platform, item_group) > (platform, object)` 四档（仅平台/租户），现有 `doc_flow_rule` 是平台库 DDL 无 `tenant_id`。CD-2/CD-3/CD-6 必须先通过 schema/owner 设计落实现，不得仅靠文档宣称；
+4. **基础设施不重叠**：环境/发布/门禁/回滚/告警/备份的决策真源是 spec-ops 与 `deploy_topology.yaml`；本文 §11 只做映射与改造提案，新增 topology 键/门禁动作必须先改 spec-ops + 加载器/校验器/`release_gate.py`，不新建第二套部署实现。
+
+### 12.2 SSOT 矩阵
+
+| 事实域 | 唯一真源（当前） | 文档消费者 | 约束 |
+|---|---|---|---|
+| 分层/术语 EP/CP/DEM、`package_type` | 本文 §3.1、§3.4 | ADR-0003、§15.15、TODO、研究文档 | 消费文档只引用不复制第二份枚举/定义；CD-4 落码后以代码 owner 为准 |
+| component 封闭集合/契约/依赖顺序 | 本文 §3.2、§3.3 | ADR-0003、§15.15、TODO | 新增/修改先改本文并同步 owner/审计（AI-L10）；其他文档不得维护独立完整清单 |
+| 优先级链（平台默认 < 扩展包基线 < 租户覆盖） | 本文 §2/§3（目标模型）＋ §9 决策 6（属性基线实现方式） | ADR-0003 D1、§15.15.2 6.1、研究 §7 | 标注“目标”；现有实现按各 owner 现状执行（`attribute_scope_service.py` 四档、`rule_customizations` 等），改造走 CD-2/CD-3/CD-6 |
+| `predicted_disposition` 枚举/升级预览语义 | 本文 §6.1 | 研究 §7.2、AI-L7 | 唯一取值集合；实现后放代码 owner 并由审计校验 |
+| 规则模型枚举/动作/错误码 | `rule_decisions.py`、`rule_action_matrix.py`、`rule_package.py`、`rule_extensions.py`、`rule_custom_fields.py`、`rule_field_policy_contract.py` | 本文、§15.15、审计 | 文档不得复制第二套词表/动作矩阵/错误码；遵循 `rule_model_audit --strict` |
+| Schema/表/字段/租户归属 | `meta/schemas/*.yaml` + `sync_schema` + generated SQL/PG snapshot + `tenancy.py` | 本文方案提案、迁移 | 任何新表/加列/`tenant_id` 变更必须走 schema YAML + 迁移 + 生成 SQL + 审计；本文清单不是 schema 真源 |
+| 属性/特征字典 schema/解析 | `attribute_definition.yaml`、`attribute_scope.yaml`、`item_group_attributes.yaml`、`batch_attribute_values.yaml`、`item_attribute_values.yaml`、`party_attribute_values.yaml` + `attribute_scope_service.py` / `attribute_value_service.py` / `attribute_promotion_service.py` | 本文 `attribute_dictionary` component（CD-6） | 复用既有解析/校验/提升 owner，不建第二套属性解析/优先级引擎；值表与提升不入包 |
+| `doc_flow_rule` schema/owner | `meta/core/doc_flow_rule_store.py`（当前平台库 DDL，非 `meta/schemas` YAML）+ `doc_flow_derive_engine.py` / `doc_flow_service.py` / `doc_flow_lookup_store.py` | 本文 `doc_conversion`（CD-3）、ADR-0003 D4 | CD-3 必须先决定迁入 schema YAML/租户模型或保留 owner DDL 加租户列；不得假设已有租户级 schema |
+| 环境/拓扑/实例 | `tools/config/deploy_topology.yaml` + `tools/lib/deploy_topology.py`（唯一加载器） | 本文 §11、ops 脚本、CI | 唯一真源；本文 §11 只映射与提案，禁止第二拓扑/硬编码路径 |
+| 部署/回滚/告警/备份决策与阈值 | `docs/specs/spec-ops-topology-deploy-infra-2026-12-17/spec.md` | 本文 §11、OPS_MANUAL/DEPLOYMENT_STANDARDS | 本文不重定义环境/阈值/审批语义；变更先改 spec-ops |
+| 审批动作/环境变量/发布记录字段 | `tools/lib/release_gate.py`（`APPROVAL_ENV_VARS`/`RECORD_FIELDS`） | 本文 §11、staging_round | 新动作/字段先改代码与测试，文档只引用；`--confirm` 不替代审批变量 |
+| 产物完整性 | `tools/lib/release_manifest.py`（`MANIFEST.sha256`/`release_manifest.json`） | 本文 §11、package_core | 扩展包/配置包复用同一规范，不引入第二套 hash/清单 |
+| 部署账本 | `meta/migrations/v292__app_deployments.py`（应用运行时）＋ `release_history.jsonl`（环境级）＋ 新增 `package_deployments`（§9 决策 8） | 本文 §11、AI-L9 | 包安装/租户配置 apply 走 `package_deployments`，通过 `code_release_id`/`plan_hash` 关联环境发布；不得双账本无关联 |
+| 测试/CI 门禁 | `d:\filework\test.py`、`.github/workflows/schema-check.yml`、`rule_model_audit` | 本文验收矩阵 | 新测试注册到统一入口；禁直接 pytest；不弱化断言/审计 |
+
+### 12.3 本次发现的漂移/冲突与处理
+
+| # | 发现问题 | 处理 |
+|---|---|---|
+| 1 | component 清单/优先级/`predicted_disposition` 在本文、ADR-0003、§15.15、TODO、研究文档多处复制，易漂移 | 本文为文档 SSOT；ADR/§15.15/TODO 加引用声明；新增 AI-L10 文档/代码 SSOT 守卫（待落码） |
+| 2 | 3 级优先级被通用化描述，但现有属性四档解析与 `doc_flow_rule` 平台表仅 2 级/无租户 | 明确为目标模型；§9 决策 6/7 已定稿实现方式；CD-2/CD-3/CD-6 必须落 schema/owner 改造与测试；不建第二解析引擎 |
+| 3 | `doc_flow_rule` 不在 `meta/schemas/*.yaml`，由 `doc_flow_rule_store.py` 平台 DDL 管理，且 `app.yaml` 管理能力/`status` 运行态分离 | SSOT 矩阵标出真实 owner；CD-3 先定 schema 迁移/租户方案，保留 status 生命周期分离原则 |
+| 4 | §11 与 spec-ops/部署手册存在职责重叠（拓扑、审批、回滚、备份） | §11 顶部加 SSOT 引用声明；新增 topology 键/门禁动作必须同步 spec-ops + 加载器/校验器/`release_gate.py`；审批动作补充 `seed-apply` 与链路图对齐 |
+| 5 | `attribute_dictionary` 若自建解析/优先级会与现有 `attribute_scope_service.py` 冲突 | 按 §9 决策 6 落租户物化基线 + `origin`/`source_package` provenance；CD-6 复用现有 scope/value/promotion owner；component 仅覆盖 definitions/scopes/item_group templates；值表/提升排除 |
+| 6 | “Customizing Package”与 M9c “Rule Package”概念可能双信封/双表 | 明确 CP 是通用信封，Rule Package 是 `rule_model` component 的领域发布语义；`rule_package.py` 保持 owner；CD-4/CD-5 复用通用信封，不建平行包体系 |
+| 7 | “扩展包/`.bip`/开发扩展模块”命名与物理产物可能混淆 | §3.1 明确 EP 复合交付、`.bip`/apps 仍为 L0 应用元数据交付、L3 为 DEM 模块不叫包；扩展包只引用 `code_extension` artifact；复用 `package_core`/账本 |
+| 8 | 测试/验证脚本若另起入口会破坏铁律与门禁 | 本文验收矩阵统一指向 `d:\filework\test.py`、schema-check、`rule_model_audit`；AI-L10 可扩展既有审计/文档 lint，不新建 runner |
+
+### 12.4 固化规则（后续修改必须遵守）
+
+1. **不复制枚举/清单**：component 集合、`package_type`、`predicted_disposition`、审批动作、错误码、owner 词表只在一个真源定义，其他文档只链接；
+2. **目标/现状显式标注**：涉及尚未落码的表/租户维度/优先级，必须写“目标/待 CD-x”，不得写成已存在能力；
+3. **改 schema 走 owner 链**：`meta/schemas/*.yaml` → 生成 SQL/PG snapshot → 迁移 → audit；`doc_flow_rule` 等 owner DDL 表需同步 owner 模块与测试；
+4. **改基础设施走既有 SSOT**：拓扑改 `deploy_topology.yaml` + validator；门禁改 `release_gate.py` + 测试；产物完整性改 `release_manifest.py`；不新建第二加载器/打包器/回滚器；
+5. **研究/ADR/spec 职责分离**：research 只给证据；ADR 只记决策边界；本文为整合方案与任务；`§15.15`/TODO 只做摘要/引用；冲突优先级：**代码 owner > ADR > 本文 > 派生摘要 > 研究**；
+6. **漂移守卫**：AI-L10 落码前，评审必须检查上述矩阵；落码后由审计/测试 fail-closed。
+
+### 12.5 待落码任务
+
+- **AI-L10**：文档/代码 SSOT 防漂移守卫（扩展 `rule_model_audit` 或 docs lint）：检查 component 清单/优先级/`predicted_disposition`/审批动作/错误码是否出现第二份定义或失配；
+- **CD-4/CD-6**：落码后把 component kinds/契约/属性字典适配从文档迁移到代码 owner（含审计守卫）；
+- **CD-3**：`doc_flow_rule` 租户级方案须先形成 schema/owner 决策与迁移测试，保留 `status` 运行态与能力声明分离；
+- **AI-L9**：拓扑扩展、账本选择、门禁动作按 spec-ops/`release_gate.py`/`deploy_topology.yaml` 既有 SSOT 实施并补测试。
+
+---
+
+## 13. 元数据模型驱动审视（2026-12-19）
+
+### 13.1 审视口径
+
+依据仓库既有元数据模型原则（同类先例：`rule_targets.py`、`schema_metadata.business_value_fields`、`decision_meta`、`rule_model_audit`、`schema_lint`、`layering_baseline.json`）：
+
+1. **表/字段/类型/租户归属**的唯一真源是 `meta/schemas/*.yaml` + `schema_generator.py`/`sync_schema` + `schema_metadata.py`；DDL/字段能力/导出字段由 schema 元数据派生，禁止在服务/前端/包适配器/文档里复制第二份字段清单；
+2. **可编辑规则目标**的唯一真源是 `meta/core/rule_targets.py` 的 `RULE_TARGETS`（`source/table/key_fields/value_fields/required/aggregate`）；聚合目标的 `value_fields` 已由 `schema_metadata.business_value_fields` 派生；前端不得维护 `source → 目标表` 第二映射；
+3. **语义词表/枚举/错误码/动作矩阵**由现有 owner 模块唯一持有（`rule_decisions` / `rule_action_matrix` / `rule_predicate` / `rule_fact_catalog` / `rule_custom_fields` / `rule_extensions` / `rule_field_policy_contract`），由 `rule_model_audit` 做 owner 契约守卫；schema 不得为 owner 动态枚举写第二份 `enum_values`；
+4. **UI/租户配置视图**由元数据驱动（`rule_center_view.yaml` 页签/字段、`decision_meta.customization` 轴/列/标签、`rule_catalog_service`），不硬编码；
+5. **环境/层归属**分别由 `deploy_topology.yaml` 与 `meta/tests/layering_baseline.json` 声明，不另建常量表。
+
+### 13.2 现有元数据锚点
+
+| 元数据域 | 唯一真源 | 本方案应如何消费 |
+|---|---|---|
+| 表/字段/类型/租户 | `meta/schemas/*.yaml`、`schema_metadata.py`、`schema_generator.py`、`sync_schema`、`tenancy.py`、`schema_lint` | 包/配置 component 的字段、必填、类型、租户范围从 schema 元数据派生；新表/租户列先改 YAML+迁移+生成 SQL+audit |
+| 规则可编辑目标 | `meta/core/rule_targets.py` `RULE_TARGETS`（含聚合子表契约、schema 派生 `value_fields`） | `rule_model` / `control_parameter_value` / `line_type_assignment` 等 component 直接消费 `RULE_TARGETS` 与 owner 服务；不维护第二目标/字段映射 |
+| 规则语义 owner | `rule_decisions.py`、`rule_action_matrix.py`、`rule_predicate.py`、`rule_fact_catalog.py`、`rule_custom_fields.py`、`rule_extensions.py`、`rule_field_policy_contract.py`、`rule_model_audit` | 包校验/词表/动作/扩展契约调用 owner；文档只引用；不写第二清单 |
+| 属性/特征字典 | `attribute_definition.yaml`、`attribute_scope.yaml`、`item_group_attributes.yaml`、值表 schemas；`attribute_scope_service.py`、`attribute_value_service.py`、`attribute_promotion_service.py`、`attribute_provider.py` | `attribute_dictionary` component 复用现有定义/解析/校验 owner；值表与 `attribute_promotion` 排除；扩展包基线层需改元数据与解析 owner |
+| `doc_flow_rule` | `meta/core/doc_flow_rule_store.py`（平台库 DDL + 幂等 upsert + status）、`doc_flow_derive_engine.py`、`doc_flow_service.py`、`app.yaml` 能力声明 | **元数据债务**：当前非 `meta/schemas` YAML；CD-3 先补元数据 schema/声明（含租户维度）与校验，再谈包适配；保留“`app.yaml` 能力 vs `status` 运行态”分离 |
+| 视图/UI | `rule_center_view.yaml`、`decision_meta`、`rule_catalog_service` | 未来包管理/自定义字段/影响分析 UI 由元数据派生页签/列/动作/权限，不硬编码 |
+| 环境/拓扑 | `deploy_topology.yaml` + `deploy_topology.py` | §11 的 `packages_root`/`extensions_root` 等先落该文件与校验器 |
+| 层/域归属 | `meta/tests/layering_baseline.json`、`AGENTS.md` 分层守卫 | 新包/校验/部署 API 服务归层归域按 baseline 声明并跑 layering 契约测试 |
+
+### 13.3 本次审视发现（按风险）
+
+| # | 发现 | 判定 | 必须动作 |
+|---|---|---|---|
+| 1 | component 集合/manifest 字段/优先级/`predicted_disposition` 目前仅存在于文档，尚无 owner 元数据中心 | **文档先行的契约设计，落码前需补元数据载体** | 按 §9 决策 9，CD-4 建 owner component registry（代码模块声明 + 生成 JSON Schema），导出字段/校验器/依赖从 registry/schema 元数据派生；文档改为引用；AI-L10/AI-L11 守卫 |
+| 2 | `RULE_TARGETS` 中部分目标（`control_parameter_value`、`line_type_assignment`、`contract_clause_rule`）仍是手写 `key_fields/value_fields` 元组，未全部走 schema 派生；只有决策表/命名决策/变体走了 `business_value_fields` | **同类两制，包适配器若重新手写会成第三份映射** | 包适配器统一消费 `RULE_TARGETS` + owner 读取接口；后续迭代把遗留目标也切到 schema 派生（不阻断当前设计，但需登记）；禁止第三套字段清单 |
+| 3 | `doc_flow_rule` 由 `doc_flow_rule_store.py` DDL 建表并 upsert `app.yaml` 能力，不在 `meta/schemas/*.yaml`；当前平台库无 `tenant_id` | **最高元数据债务** | CD-3 先产出 `doc_flow_rule` 的 schema/owner 元数据声明（租户维度、字段、唯一/索引、能力/状态分离、hook 引用须解析到 `rule_extensions` 注册项而非任意字符串），再接入 `doc_conversion` component；不得把 DDL 列复制到包适配器 |
+| 4 | 属性/特征字典已有完整 schema/解析 owner，但当前仅平台/租户两层，`attribute_scopes` 为对象/分类四档；扩展包基线层尚无元数据字段 | **目标与现状差距** | 按 §9 决策 6 修改 `attribute_definition.yaml`/`attribute_scope.yaml`/`item_group_attributes.yaml` 与 `attribute_scope_service.py`（租户物化基线 + `origin`/`source_package` provenance、同层 item_group>object）；`attribute_dictionary` component 只派生 definitions/scopes/item_group 模板；不建第二解析引擎 |
+| 5 | `type_definitions` 租户级改造若只加 SQL 列，不同步 schema YAML/视图/`tenancy` 派生/缓存，会产生第二真源 | **迁移风险** | CD-2 同步 YAML schema、tenancy 声明、唯一键/索引、视图、resolver 缓存失效、种子/权限与 audit；`tenancy.py` 相关集合优先由 YAML 派生，禁止手写第二表清单 |
+| 6 | 包导出字段/列清单若在 adapter/前端/文档硬编码，会与 schema 漂移 | **高风险重复** | Component adapter 的 `export_fields/value_fields` 必须从 `schema_metadata.business_value_fields` / schema YAML / `RULE_TARGETS` 派生；排除字段（如自动列/系统列/owner 动态枚举）显式元数据声明并测试；参考 M10c CSV 列由 `decision_table_entry` schema 派生 |
+| 7 | 未来包管理/导入导出 UI 若手写页签/列/动作，会与 `rule_center_view.yaml`/权限/owner 动作漂移 | **中风险** | 新 UI 页面/页签/列/动作/权限从 `rule_center_view.yaml`、component registry、`rule_action_matrix`/权限常量派生；不新增硬编码列表；现有 `RuleCenterPage`/`RuleOpsPanel` 模式复用 |
+| 8 | 包/升级/冲突枚举若在 schema 写第二份 `enum_values` 或散落文档，会重演 owner 动态枚举漂移 | **高风险词表重复** | component kind/apply policy/upgrade mode/`predicted_disposition`/package_type 等由 owner 元数据定义；schema 若落表只存编码/引用，不写第二份枚举；`rule_model_audit` 扩 owner 检查（延续 M9/M10 已有守卫模式） |
+
+### 13.4 落到任务的验收要求
+
+- **CD-4**：按 §9 决策 9 先落 owner component registry 元数据（含 `component_kind`、目标 schema/`RULE_TARGETS` 引用、key/export fields 派生、apply policy、依赖、exclude fields、validator/owner 引用）+ 生成 JSON Schema；按 §9 决策 5 输出 zip + canonical JSON + `MANIFEST.sha256`；manifest/导出物由 registry 生成；补 `export_fields` 不硬编码测试与 owner 审计；
+- **CD-3**：`doc_flow_rule` 元数据 schema/声明（租户级、字段/索引/唯一、能力/状态分离、hook 引用扩展注册表）先于 `doc_conversion` component；补迁移/校验/包导出字段派生测试；
+- **CD-2/CD-6**：`type_definitions` 与 `attribute_dictionary` 走 YAML schema/tenancy/owner 解析改造；CD-6 按 §9 决策 6 加 origin/source_package provenance 与解析规则；`origin`/layer 等枚举由 owner 元数据定义、schema 只存编码；属性值/提升仍排除；不新建第二优先级引擎；
+- **AI-L10/AI-L11**：扩展 `rule_model_audit` 或 `schema_lint` 检查：文档/代码重复清单、包 adapter 硬编码字段、owner 动态枚举写进 schema、组件/升级枚举失配；失败 fail-closed；
+- **UI**：包管理/自定义字段/影响分析等新增界面使用视图元数据与权限元数据，不硬编码 tab/列/动作。
+
+### 13.5 结论
+
+- 本方案方向与仓库“元数据模型驱动”一致（schema YAML + owner 模块 + 派生视图 + 审计守卫），但当前处于**契约设计先行阶段**，落码前必须把“文档内定义”迁到 owner 元数据并让 adapter/导出字段/UI 派生；
+- 最大元数据债务是 **`doc_flow_rule` 非 schema YAML 且无租户列**，其次是 **component registry/manifest 尚无元数据载体** 与 **`RULE_TARGETS` 遗留目标未全量 schema 派生**；
+- 本次仅完成审视与任务/验收补强，未改运行时代码；后续 CD-3/CD-4/CD-6/AI-L10/AI-L11 按上述要求落地并跑统一测试/审计。

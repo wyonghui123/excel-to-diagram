@@ -1042,7 +1042,7 @@
 ## 15. Customizing 平台化增量规格（M9/M10；M9-0/M9a/M9b/M9d/M10a/M10c 已落码，M9c-1/2 与 M10b-1+ 待门禁/放行）
 
 > 状态（2026-12-19 同步）：**M9-0/0a/0b/0c、M9a-1..4、M9d-1..4 已落码**（提交 `d3513445`、`9f0b4b91`、`a1e96672`、`3c4972fa`、`e5092514`、`861c26fb`、`96aa5034`、`4365ba79`）；**M9b-0/1/2 已落码（2026-12-19）**；**M9c 按 [ADR-0002](../adr/ADR-0002-rule-package-alm-boundary.md) 判定 Deferred**（触发门禁见 [M9c 研究 §5](./research-m9c-rule-package-alm-value-2026-12-19.md)）；**M10a、M10c 已落码（2026-12-19）、M10b 仍 gated**。
-> 状态（2026-12-19 收口补充）：**M9c-0 补完、M10b-0 契约已落码**；M9c-1/M9c-2 仍 Deferred；M10b-1+ 仍 gated。
+> 状态（2026-12-19 收口补充）：**M9c-0 补完、M10b-0 契约已落码**；M9c-1/M9c-2 仍 Deferred；M10b-1+ 仍 gated；**§15.15 已按 ADR-0003 细化 Customizing Transport 与 Document Conversion / Copy Control 规格（实施未排期）**。
 > 研究输入：SAP S/4HANA Cloud 三层扩展（Key User / Developer / Side-by-Side）、Microsoft Dataverse Business Rules + Solution Layers/ALM、ServiceNow Workflow Studio Decision Tables、Oracle Fusion Application Composer/Page Composer + Sandbox/角色配置、NetSuite SuiteBuilder/SuiteFlow/SuiteScript/SuiteBundler、Pega Circumstancing/Rule Resolution。
 > 定位：**我们以统一规则模型承载“规则型 customizing”**；不是通用低代码平台，不做任意脚本执行、完整页面布局设计器、UI 个性化或全模块 ERP customizing。
 
@@ -1235,7 +1235,7 @@ AXIS_SPECS = (
 ### 15.3 M9c（P1）：Rule Package / ALM 分层与严格生产门禁
 
 > **状态：Deferred（ADR-0002，2026-12-19）**；本节保留为目标规格，未触发门禁前不排期 M9c-1/M9c-2。
-> **范围 SSOT**：`PACKAGE_COMPONENT_TARGETS` 初始仅 `decision_table`/`decision_definition`/`decision_variant`；**不包含**枚举、主数据、`type_definitions`（单据类型/行类型字典）、`line_type_assignment`、`doc_flow_rule`/`doc_type copy control` 等相邻对象（边界与分层见 ADR-0002 D5、研究 §6.6–§6.9）。
+> **范围 SSOT**：`PACKAGE_COMPONENT_TARGETS` 初始仅 `decision_table`/`decision_definition`/`decision_variant`；**不包含**枚举、主数据、`type_definitions`（单据类型/行类型字典）、`line_type_assignment`、`doc_flow_rule`/Copy Control 等相邻对象（边界与分层见 ADR-0002 D5、ADR-0003、研究 §6.6–§6.9 与 §7；`doc_flow_rule` 归 §15.15 的 `doc_conversion` 配置组件，不进入 `rule_package`）。
 
 #### 15.3.1 Package 模型与 schema
 
@@ -1946,3 +1946,109 @@ def migrate_pg(data_source) -> bool:
 - `python -m meta.tools.rule_model_audit --strict`
 - 前端单测：`src/views/RuleCenter/__tests__/decisionConfig.spec.js`（按项目前端测试入口执行）
 - 本次任务不新增 schema/迁移，无需触发 §15.11.4 的 schema 生成/迁移命令；M9b/M9c 一旦建 schema 必须补跑全套门禁。
+
+### 15.15 Customizing Package（轻量 Export/Import，原 Transport 语义）与 Document Conversion / Copy Control 边界及实现细化（2026-12-19 采纳 ADR-0003）
+
+> 状态：**规格细化已落文档，实施未排期**；决策见 [ADR-0003](../adr/ADR-0003-customizing-transport-and-doc-conversion-boundary.md)，头部产品研究见 [M9c 研究 §7](./research-m9c-rule-package-alm-value-2026-12-19.md)；M9c-1/2 / M10b-1+ 门禁不变。
+> 目的：确认 `type_definitions` 租户级、`doc_flow_rule` / Copy Control / Document Flow 归一方向后，给出术语归类、通用传输契约、实现切片、验收与非目标，避免后续实现再次分叉。
+> **整合方案（2026-12-19 后续研究增补）**：L0-L5 分层、扩展包复合交付、`平台默认 < 扩展包基线 < 租户覆盖`、Fusion 复核后的轻量 Customizing Package 语义、AI Coding 迭代与迁移部署任务表，统一细化见 [spec-layered-config-delivery-ai-coding-2026-12-19.md](./spec-layered-config-delivery-ai-coding-2026-12-19.md)（本节 15.15 与之一致，细节以新 spec 为落地计划）。
+
+#### 15.15.1 术语与归类：`doc_flow_rule` 是 rule 的一种，但不是 `rule_model` typed decision
+
+| 规则/配置类别 | 代表对象 | 执行模型 | 是否 typed decision / DECISION_TYPES | 归属 component | 交付/发布 |
+|---|---|---|---|---|---|
+| `rule_model` | 决策表、命名决策、决策变体、自定义字段、future field_policy | 事实/上下文 → 条件求值 → typed decision 输出 → action dispatcher | 是（现有封闭词表） | `rule_model`（现 Rule Package 范围） | bundle v2 / Rule Package draft→activate/rollback |
+| `doc_conversion` | `doc_flow_rule` / Copy Control / 转单规则 | 源单据+行+上下文 → 过滤/字段映射/公式/数量分配 → 生成目标单据与 `doc_flow_edges` | **否**（独立 Document Conversion 规则，不进入 `DECISION_TYPES` / 决策表三类输出） | `doc_conversion` | Customizing Transport（租户级/平台默认+租户覆盖） |
+| 配置字典/种子类 | `type_definitions`、编号、`control_parameter_value`、`line_type_assignment` | 配置读取/引用校验/业务服务消费 | 否 | `type_dictionary` / `numbering` / `control_parameter` / `line_type_assignment` | 代码迁移 + 配置种子（幂等 upsert/冲突策略） |
+
+**结论**：
+
+- 广义上，**`doc_flow_rule` 是业务规则/配置规则的一种**，可称 **Document Conversion Rule（Copy Control 配置侧）**；
+- 但它**不是决策表/命名决策/typed decision 的同一执行模型**：不注册进 `DECISION_TYPES`、`DECISION_TABLE_DECISION_TYPES`、`RULE_ACTION_MATRIX`，也不直接作为 `rule_model` bundle 的 target；
+- 因此不新建平行 `doc_type_copy_control` 表/引擎；`Copy Control` 作为 `doc_flow_rule` 的界面/业务术语与配置能力演进；
+- `doc_flow_edges` 是运行期流转/追溯数据，不是规则配置，不入任何配置包；
+- hooks / VOFM 式例程属于代码扩展层，不由租户上传。
+
+#### 15.15.2 通用 Customizing / Config Package 契约（轻量 Export/Import 信封 + 领域 component）
+
+> **SSOT 声明**：component 封闭集合/契约/依赖顺序/优先级目标/扩展包模型/`predicted_disposition`/任务清单/**设计决策快照**的文档 SSOT 是 [spec-layered-config-delivery-ai-coding-2026-12-19.md](./spec-layered-config-delivery-ai-coding-2026-12-19.md) §3/§6.1/§7/§9/§12/§13；下文仅保留规则模型域边界摘要，冲突时以该文与代码 owner 为准。
+
+> 术语校准（2026-12-19 Fusion 深入复核）：**不做 SAP CTS 式重型 Transport Request/传输层/TMS landscape/传输锁/路由**；采用 Fusion FSM 风格轻量 Configuration Package：导出 `.zip`/确定性 manifest → 目标导入；支持 scope 过滤、dry-run/compare、按依赖顺序 apply、结果/错误明细与审计。
+
+1. **通用信封**：未来建设 `customizing_package`（轻量 Export/Import）外壳（zip/确定性 manifest / 版本 / hash / scope / 依赖 / dry-run / plan/compare / apply / result / audit），不重写各领域校验与发布事务；不引入 transport request 编号/审批流/系统 landscape/传输层/锁；
+2. **首批 component 封闭集合**（owner 声明，后续扩展需 ADR 修订）：
+   - `type_dictionary`：`type_definitions`（租户级配置字典）；
+   - `numbering`：编号序列等租户配置；
+   - `control_parameter`：`control_parameter_value`（既有 M9d owner）；
+   - `line_type_assignment`：`line_type_assignment`（既有 `RULE_TARGETS` 目标）；
+   - `doc_conversion`：`doc_flow_rule` / Document Conversion / Copy Control；
+   - `attribute_dictionary`：`attribute_definitions` / `attribute_scopes` / `item_group_attributes`（属性/特征定义、范围、物料组模板；值表 `*_attribute_values` 与 `attribute_promotion` 不入包）；
+   - `rule_model`：决策表、命名决策、变体、自定义字段（现 Rule Package 范围）。
+3. **manifest 最小字段（按新 spec §9 决策 5/9）**：`package_format_version`、`package_code`、`publisher`、`version`、`scope`、`components[]`；component 含 `kind`、`name`、`schema_version`、`payload`、`checksum`、`depends_on`；**格式 = zip + 规范化 UTF-8 canonical JSON**（禁止时间戳/随机数进入 hash，复用 `release_manifest` 的 `MANIFEST.sha256` 约定，不用 XML/CSV 做包格式）；JSON Schema 由代码 owner component registry 生成并严格校验，未知 major 拒绝；
+4. **应用流水线**：`plan(dry-run/compare)` → 各 component owner 校验 → 依赖拓扑排序（检测环，复用 `rule_package.find_dependency_cycle` 思路）→ 按 scope/依赖顺序应用 → 返回逐 component 结果/错误明细/审计；单次调用不得跨 component 偷偷放大事务；默认 create/update，**不自动删除目标端多余记录**；
+5. **按 component 类型分 apply 策略**：
+
+| component 类型 | 校验/应用策略 | 冲突/保留 |
+|---|---|---|
+| `type_dictionary` / `numbering` / `control_parameter` / `line_type_assignment` | 种子模式：dry-run/compare、幂等 create/update、依赖存在校验 | 默认保留租户修改、不自动删除；显式冲突策略（Replace/Merge/Preserve 语义） |
+| `doc_conversion` | 校验源/目标 BO、字段映射、表达式/公式合法、依赖规则存在；写入租户覆盖/草稿 | 平台默认 + 租户覆盖；不覆盖别的租户 |
+| `attribute_dictionary` | 校验属性编码/类型/值域、范围、物料组模板/父类目继承；种子模式 dry-run/compare、幂等 create/update；值表与 `attribute_promotion` 不入包 | 默认保留租户定义/覆盖、不自动删除；显式冲突策略；按新 spec §9 决策 6：租户物化基线 + `origin`/`source_package_code/version` provenance（平台行仍 `tenant_id=0`），解析优先级 `platform < extension baseline < tenant override`，同层 `item_group > object`，复用 `attribute_scope_service.py` |
+| `rule_model` | 复用 Rule Package validation + draft→activate/rollback 原子语义 | 按包版本/所有权规则，不改成种子 upsert |
+
+6. **明确不入包**：平台/应用元数据（`.bip`、BO、视图、菜单、系统枚举）、业务主数据种子、业务单据与 `doc_flow_edges`、代码 hooks/脚本/插件。
+6.1 **扩展包（L1）是复合交付**：可包含行业代码/元数据/受控扩展 + 行业配置基线（`type_dictionary`/`control_parameter`/`doc_conversion`/`rule_model` 等模板）+ 可选主数据种子模板；实现上逻辑复合 manifest + 物理 component 分类型/分策略（参考 NetSuite 强制拆 customization/configuration bundle、Salesforce/Dynamics/ServiceNow 可 metadata 内混装、Oracle 配置与代码分轨）；优先级 **平台默认 < 扩展包基线 < 租户客户化覆盖**，扩展包升级不得静默覆盖租户覆盖或删除租户新增配置。
+7. **与 M9c 关系**：M9c-1/2 仍按 ADR-0002 门禁；触发后作为 `rule_model` component 对接通用信封，不抢占通用信封设计；`type_definitions` 永不进入 `rule_package`。
+
+#### 15.15.3 Document Conversion / Copy Control 细化（`doc_flow_rule` owner）
+
+**现状约束（代码事实）**：
+
+- `doc_flow_rule` 当前在平台库、无 `tenant_id`；`doc_flow_edges` 已有 `tenant_id`（详见研究 §6.9）；
+- 现有字段映射/复制/quantity pool/`split_key`/hooks 已驱动部分转单；`/api/v2/doc-flow/derive` 与 `create_from_*` 业务专属服务并存（CAP-10）；
+- 部分 `create_from_*` 自行取号/写边/扣减余量，字段映射不完全由规则表描述。
+
+**目标模型（细化）**：
+
+1. **配置侧 owner 统一**：`doc_flow_rule` 升级为 Document Conversion / Copy Control 规则配置，承载：
+   - 方向/触发：下推（源驱动生成目标）与拉单（目标从来源拉取）显式声明；
+   - 单证映射：源/目标 BO + 单据类型/行类型约束（依赖 `type_definitions` 租户化）；
+   - 过滤/条件：声明式条件，复用既有规则条件表达式 owner（禁止第二套 AST/脚本）；
+   - 字段映射/复制：显式字段映射、复制字段与公式计算；公式仅允许声明式表达式，复用统一表达式校验；
+   - 分拆/合并：复用数量池/`split_key`，补合并匹配键/聚合策略；
+   - hooks：仅允许代码注册 hook 引用；复杂逻辑走代码扩展层，不存租户脚本。
+2. **租户级解析**：优先“平台默认规则（如 `tenant_id=0` 模板）+ 租户覆盖”；唯一冲突按 `(tenant_id, rule_key)` 或租户覆盖键解决；`doc_flow_edges` 写入始终带当前租户；
+3. **运行/发布边界**：规则配置变更按 owner 校验/审计/版本生效；派生执行仍写运行期 `doc_flow_edges` 与余量；配置包应用不修改历史边；
+4. **CAP-10 收敛分两期**：
+   - 一期（可独立启动）：抽“取号 + 写边 + 余量扣减”共用助手，供 `/derive` 与 `create_from_*` 复用，不改变现有业务语义；
+   - 二期：过滤/字段映射/公式/分拆合并声明式化进 `doc_flow_rule`，逐业务域迁移 `create_from_*`；无法声明式化的保留代码 hook；
+5. **验收场景**：下推、拉单、同源行分拆、多源行合并、条件过滤、公式计算、租户覆盖、平台默认回退、`doc_flow_edges` 数量/追溯一致、无效公式/字段映射在配置阶段拒绝。
+
+#### 15.15.4 `type_definitions` 租户级配置字典细化（20.1/20.2）
+
+- **决策**：已确认租户级（2026-12-19）；平台保留标准模板/基线，租户开通/初始化时复制；
+- **数据模型**：`type_definitions` 加 `tenant_id`；唯一键改 `(tenant_id, scope_bo, level, code)`；`document_type`/`line_type` 视图去 `tenancy: shared` 并租户感知；
+- **迁移**：存量回填（按既定平台模板/租户口径）；同租户重映射 `default_type_id`、绑定租户 `number_sequence_id`；`PLATFORM_TABLES` 分类、`type_definition_guard_service`、resolver 缓存、权限/种子/测试同步；
+- **交付**：代码迁移 + 租户初始化/配置种子；种子支持 dry-run、幂等 upsert、默认 `preserve/skip` 保留租户修改、`revert/replace/delete` 显式审批审计（新 spec §9 决策 2）；依赖顺序：类型字典 → 属性字典 → 编号/控制参数 → `line_type_assignment`/`doc_conversion` → 决策表/变体；
+- **不进 `rule_package`**；若未来通用 Customizing Transport 落地，作为 `type_dictionary` component 接入。
+
+#### 15.15.5 任务拆解、依赖与门禁
+
+| 任务 ID | 内容 | 状态/优先级 | 依赖 | 验收 |
+|---|---|---|---|---|
+| CD-1 CAP-10 共用转单助手 | 抽“取号 + 写边 + 余量扣减”共用 helper；`/derive` 与 `create_from_*` 逐步复用，不改语义 | 可独立启动 / P2 | 现有 `doc_flow_service`、`create_from_*` 回归基线 | 现有转单测试全绿；无重复取号/负余量；边/追溯一致 |
+| CD-2 `type_definitions` 租户级迁移 | schema/迁移、租户视图、模板/租户初始化和种子、守卫/缓存/测试 | 待排期 / P1 | 20.1 已决策；平台模板口径确认 | 跨租户隔离；存量回填/模板复制幂等；引用/编号绑定正确 |
+| CD-3 Document Conversion 租户级与 Copy Control 归一 | `doc_flow_rule` 租户覆盖/平台默认、方向/过滤/公式/字段映射/分拆合并声明式、发布/审计 | 待排期 / P2 | CD-1、CD-2（类型约束）、表达式 owner | 下推/拉单/分拆/合并/过滤/公式场景；租户覆盖生效；无效配置阶段拒绝 |
+| CD-4 通用 Customizing Package（Export/Import）信封 | 按新 spec §9 决策 5/9：zip + canonical JSON + `MANIFEST.sha256`、owner component registry + 生成 JSON Schema；scope 过滤、plan/compare/dry-run/apply/audit；种子 component 适配器（type_dictionary/attribute_dictionary/numbering/control_parameter/line_type_assignment/doc_conversion/rule_model）；按 §9 决策 2 默认 create/update、`preserve/skip` 不删除、`revert/delete` 显式审批；不建 CTS Transport Request/landscape | 门禁后（真实多租户/模板分发触发）/ P2 | CD-2、ADR-0003；不阻塞 CD-1/CD-3 局部交付 | dry-run/compare 零写入；依赖顺序/环检测；幂等重放；不自动删除/覆盖保留；跨租户隔离；冲突策略可审计；结果/错误明细可下载；JSON Schema/hash 稳定 |
+| CD-5 `rule_model` component 适配 | Rule Package 作为通用 Transport 的 `rule_model` component；仍守 M9c-1/2 门禁 | 随 M9c 触发 / P2 | M9c-1/2、CD-4 | Rule Package 原子发布/回滚契约不退化；不混用种子 apply 策略 |
+| CD-6 `attribute_dictionary` component 适配 | 属性/特征定义、范围、物料组模板的包导出/比较/导入；按新 spec §9 决策 6 落租户物化基线 + `origin`/`source_package_code/version` provenance（平台行仍 `tenant_id=0`），解析优先级 `platform < extension baseline < tenant override`；排除值表/`attribute_promotion` | 随 CD-4 触发 / P2 | CD-4、AI-L6、新 spec §9 决策 6 | 特征定义/模板可打包；值/提升不入包；三层层级/租户覆盖保留/跨租户隔离；无第二解析引擎 |
+
+**执行顺序建议**：`CD-1` 可先行 → `CD-2` 与 `CD-3` 按产品排期推进 → `CD-4` 在真实分发触发后建设通用信封 → `CD-5` 随 M9c 触发接入 → `CD-6` 随 CD-4/AI-L6 接入；M9c-1/2 与 M10b-1+ 原门禁保持不变。决策细节与新任务表以 [spec-layered-config-delivery-ai-coding-2026-12-19.md](./spec-layered-config-delivery-ai-coding-2026-12-19.md) §7/§9 为准。
+
+#### 15.15.6 非目标与硬约束
+
+1. 不新增 `doc_type_copy_control` 平行引擎/平行表；`Copy Control` = `doc_flow_rule` 配置能力演进；属性/特征值表（`*_attribute_values`）与 `attribute_promotion` 不进 Customizing Package/`rule_package`；
+2. 不把 `doc_conversion` 注册进 `DECISION_TYPES` / `DECISION_TABLE_DECISION_TYPES` / `RULE_ACTION_MATRIX`；不改变 TBD-2 决策表三类输出；
+3. 不把 `type_definitions`、主数据、`.bip` 应用元数据、`doc_flow_edges`、代码 hooks 塞进 `rule_package`；
+4. 不引入租户可上传脚本/任意公式执行器；公式/过滤必须经统一表达式 owner 校验并支持 explain/审计；
+5. 通用 Customizing Package 未触发前不得提前建运行时表/API/UI；可先落 owner 纯函数与契约测试；
+6. 不实现 SAP CTS 式 Transport Request/传输层/系统 landscape/TMS/传输锁/传输路由；不要求“请求-目标系统”配对；采用轻量 Export/Import Configuration Package 语义。

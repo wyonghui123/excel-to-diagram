@@ -146,6 +146,7 @@
 ## 5. 关联文档
 
 - [规则模型演进 Spec §15](../specs/spec-rule-model-evolution-2026-12-18.md)
+- [ADR-0003 Customizing Transport 与 Document Conversion 边界](./ADR-0003-customizing-transport-and-doc-conversion-boundary.md)
 - [M9c 价值与必要性研究](../specs/research-m9c-rule-package-alm-value-2026-12-19.md)
 - [多产品平台路线图](../platform/MULTI_PRODUCT_PLATFORM_ROADMAP.md)
 - [应用平台行业对标](../platform/INDUSTRY_BENCHMARK_APP_PLATFORM.md)

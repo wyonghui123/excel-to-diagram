@@ -487,15 +487,31 @@
 ## L20: 租户级类型字典 / 转单规则 / 相邻对象打包评估（2026-12-19 记录）
 
 > 来源：M9c Rule Package / ALM 研究与后续确认，详见
-> [research-m9c-rule-package-alm-value-2026-12-19.md](./specs/research-m9c-rule-package-alm-value-2026-12-19.md) §6.6–§6.9、
-> [ADR-0002-rule-package-alm-boundary.md](./adr/ADR-0002-rule-package-alm-boundary.md) D5。
-> 状态：仅记录待办，未排期；不属 M9c 规则包范围。
+> [research-m9c-rule-package-alm-value-2026-12-19.md](./specs/research-m9c-rule-package-alm-value-2026-12-19.md) §6.6–§6.9、§7 补充研究、
+> [ADR-0002-rule-package-alm-boundary.md](./adr/ADR-0002-rule-package-alm-boundary.md) D5、
+> [ADR-0003-customizing-transport-and-doc-conversion-boundary.md](./adr/ADR-0003-customizing-transport-and-doc-conversion-boundary.md)。
+> 状态：20.1 已确认租户级；20.4/20.5 已确认归一为 Document Conversion / Copy Control 配置语义；其余未排期，不属 M9c 规则包范围。
+> 后续研究与实施计划：`docs/specs/research-ai-coding-layered-delivery-2026-12-19.md`、`docs/specs/spec-layered-config-delivery-ai-coding-2026-12-19.md`（L0-L5 分层、扩展包 Extension Package 复合交付与命名/子类/upgrade_policy、AI Coding 与迁移部署、AI-L0..AI-L11 + CD-1..CD-6 任务计划、§9 决策快照）。component 清单/契约/优先级/任务/决策以该 spec §3/§6.1/§7/§9/§12/§13 为文档 SSOT，TODO 只做状态与链接。
 
-- [ ] **20.1 `type_definitions` 是否改租户级 — 决策**：现状无 `tenant_id`、硬编码在 `PLATFORM_TABLES`，`document_type`/`line_type` 为 `tenancy: shared` 视图；业务语义（有管理写面、`number_sequence_id` 指向租户级 `number_sequences`、下游配置均租户级）更合理为租户级。需产品确认：租户是否要自定义单据/行类型；若不要，则明确“平台标准类型”并限制租户写语义。
-- [ ] **20.2 若 20.1 决定租户级 — 数据模型与迁移**：新增代码迁移 `meta/migrations/vNNN__type_definition_tenant_scope.py`：加 `tenant_id`、存量回填、唯一键改 `(tenant_id, scope_bo, level, code)`、`document_type`/`line_type` 视图去 `tenancy: shared` 并租户感知；同步 `tenancy.py` 分类、`type_definition_guard_service`、行类型 resolver 缓存、权限/种子/测试；租户开通时从平台模板复制基线类型（`default_type_id` 同租户重映射、`number_sequence_id` 绑定租户序列）。
-- [ ] **20.3 类型字典交付方式**：不进入 M9c `rule_package`；走“代码迁移（DDL+回填）+ 租户初始化/配置种子包”（dry-run、幂等 upsert、保留租户修改、显式冲突策略；依赖顺序：类型字典 → 编号/主数据 → `line_type_assignment`/`control_parameter_value`/`doc_flow_rule` → 决策表/变体）。
-- [ ] **20.4 `doc_flow_rule` 租户级与转单统一**：`doc_flow_rule` 当前在平台库、无 `tenant_id`（规则全局），`doc_flow_edges` 有 `tenant_id`；若 copy control/转单规则需租户级，需补租户维度或租户覆盖机制。同时评估通用 `/api/v2/doc-flow/derive` 与专属 `create_from_*` 服务（报价→订单、请购→PO 等硬编码映射）的收敛（CAP-10：先抽共用助手，字段映射声明式化列为二期）。
-- [ ] **20.5 未来 `doc_type copy control`（若建设）**：设计为租户级对象，纳入 Rule/Config Package 目标；依赖 `type_definitions`/主数据/编号/定价参数；VOFM 式脚本例程归代码扩展层，不进包。
+- [x] **20.1 `type_definitions` 是否改租户级 — 决策**：**已确认需要租户级（2026-12-19）**。现状无 `tenant_id`、硬编码在 `PLATFORM_TABLES`，`document_type`/`line_type` 为 `tenancy: shared` 视图；后续按租户级配置字典改造，平台保留标准模板/基线，租户开通时复制；不进入 M9c `rule_package`。
+- [ ] **20.2 20.1 已确认租户级 — 数据模型与迁移（待排期）**：新增代码迁移 `meta/migrations/vNNN__type_definition_tenant_scope.py`：加 `tenant_id`、存量回填、唯一键改 `(tenant_id, scope_bo, level, code)`、`document_type`/`line_type` 视图去 `tenancy: shared` 并租户感知；同步 `tenancy.py` 分类、`type_definition_guard_service`、行类型 resolver 缓存、权限/种子/测试；租户开通时从平台模板复制基线类型（`default_type_id` 同租户重映射、`number_sequence_id` 绑定租户序列）。
+- [ ] **20.3 类型字典交付方式**：不进入 M9c `rule_package`；走“代码迁移（DDL+回填）+ 租户初始化/配置种子包”（dry-run、幂等 upsert、默认 preserve/skip 保留租户修改、`revert/replace/delete` 显式审批；依赖顺序：类型字典 → 属性字典 → 编号/控制参数 → `line_type_assignment`/`doc_conversion` → 决策表/变体；见 spec §9 决策 2/5）。
+- [ ] **20.4 `doc_flow_rule` 租户级与 Document Conversion / Copy Control 归一**：`doc_flow_rule` 当前在平台库、无 `tenant_id`（规则全局），`doc_flow_edges` 有 `tenant_id`；确认 `doc_type copy control` 属于 Document Flow 转单链路的配置侧，统一升级 `doc_flow_rule` 为租户级/平台默认+租户覆盖的 Document Conversion（Copy Control）规则 owner，承载下推/拉单、分拆合并、过滤、公式/字段映射（声明式表达式）；`doc_flow_edges` 保持运行数据不进包；hooks/VOFM 式例程归代码扩展层。同步评估通用 `/api/v2/doc-flow/derive` 与专属 `create_from_*` 服务的收敛（CAP-10：先抽共用助手，字段映射声明式化列为二期）。
+- [x] **20.5 未来 `doc_type copy control` — 已决策归一**：**不新建平行 copy control 表/引擎（2026-12-19）**；按 20.4 并入 `doc_flow_rule`/Document Conversion 配置语义，作为未来 Customizing Transport 的 `doc_conversion` component；VOFM 式脚本例程归代码扩展层，不进包。
+- [ ] **20.6 通用 Customizing / Config Package（轻量 Export/Import，原 Transport 语义）**：按 ADR-0003 与 spec §15.15 设计通用 zip/manifest、版本、hash、scope/依赖、dry-run/compare、plan/apply/result/audit 外壳；**不建 SAP CTS 式 Transport Request/传输层/TMS/传输锁**；Rule Package 仅作为 `rule_model` component；component 包括 `type_dictionary` / `attribute_dictionary` / `numbering` / `control_parameter` / `line_type_assignment` / `doc_conversion` / `rule_model`；种子类幂等 create/update、默认不自动删除、保留修改/显式冲突策略，规则类复用 draft→activate/rollback，分账本/分失败策略；主数据种子、平台应用元数据、业务单据/edges、代码 hooks 不入包。任务拆解 CD-1..CD-6 见 spec §15.15.5 与 `spec-layered-config-delivery-ai-coding-2026-12-19.md` §7/§9。
+
+---
+
+## L21: 规则模型收尾受控项（2026-12-19 记录）
+
+> 来源：M9b/M10a/M10c/M9c-0/M10b-0 收尾复审。
+> 状态：受控待办，未排期；M9c-1/2 与 M10b-1+ 仍遵守 ADR-0002 与 spec §15.8 门禁。
+
+- [ ] **21.1 M9c-1（Rule Package 运行时草稿层）**：三张包表 schema/迁移、`stage_bundle` 只写 draft、包 code/namespace/依赖环校验接入服务与 CLI validate/install --mode draft；按 ADR-0003 作为通用 Customizing Transport 的 `rule_model` component 设计，不与种子类配置混用 apply 策略；不改发布事务；需真实多租户/模板分发触发。
+- [ ] **21.2 M9c-2（包激活/回滚/严格模式）**：从 `rule_config_publish_service` 抽共享 `publish_in_tx`，实现 activate/disable/rollback、包归属 key 只读、`RULE_PACKAGE_STRICT` 门禁与健康暴露；依赖 ADR-0002 Q1–Q8 方案与 diff 回归。
+- [ ] **21.3 M10b-1+（字段策略运行期）**：在 M10b-0 纯契约基础上评审并落地 `field_policy` typed decision/只读投影 API（权限过滤、缓存失效、fail-open/explain），再评估前端 metadata 消费；不得绕过现有 `FieldPolicyEngine` 硬守卫，不改变 TBD-2 决策表三类边界。
+- [ ] **21.4 M10c where-used 剩余索引**：`rule_sets` 分组需补 BO YAML 规则集引用索引（不靠运行期全表 grep）；`packages` 分组待 M9c-1 包表落地后接入；`rule_key` 目标扩展需与规则集索引一起评审。
+- [ ] **21.5 M10a 扩展内置清单与启动装配**：`bootstrap_extensions`/`health_summary` 已提供，但当前无内置扩展 manifest 源与 app 启动调用点；如引入受控扩展，补代码白名单 manifest 模块、启动 fail-fast/降级策略与健康页展示。
 
 ---
 
@@ -507,6 +523,7 @@
 - [ ] **新增长期**: L8-L14 来自 2026-07-13 部署事件复盘, 建议下次 sprint 评估
 - [ ] **新增长期**: L18 来自元模型驱动架构评估（P0 优先 18.1/18.2）
 - [ ] **新增长期**: L19 期初建模（19.1.1/19.1.2/19.1.3 已完成；19.2.x 等财务立项）
-- [ ] **新增长期**: L20 租户级类型字典 / 转单规则（2026-12-19 记录；20.1 待产品决策，未排期）
+- [ ] **新增长期**: L20 租户级类型字典 / 转单规则（2026-12-19 记录；20.1 已确认需要租户级，20.2 待排期）
+- [ ] **新增长期**: L21 规则模型收尾受控项（2026-12-19 记录；M9c-1/2、M10b-1+、where-used 索引、扩展启动清单均未排期）
 
 ---
