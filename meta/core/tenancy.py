@@ -41,6 +41,9 @@ PLATFORM_TABLES = frozenset({
     "permission_set_permissions",
     "permission_sets",
     "permissions",
+    # [SCM P0 2026-12-19] v179 历史表无 tenant_id（spec-scm-sales-master-data D1：
+    # YAML 不声明 tenancy、保持现状）；平台层优先剔除，租户化列入 P2（§5 第 7 条）。
+    "purchase_pricing_determinations",
     "relationships",
     "service_modules",
     "sub_domains",

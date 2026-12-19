@@ -564,17 +564,20 @@ def load_db_schema(ds: DataSource) -> Dict[str, Dict[str, Any]]:
 
 def compare_schema(expected: Dict[str, Dict[str, Any]],
                    actual: Dict[str, Dict[str, Any]]) -> Dict[str, List[str]]:
-    """比对期望与实际：表缺失 / 列缺失 / 类型亲和性不符 / CHECK 缺失或不一致。
+    """比对期望与实际：表缺失 / 列缺失 / 类型亲和性不符 / CHECK 缺失或不一致 / 多余列。
 
     类型按 SQLite 亲和性比较：`VARCHAR(10)` 与 `VARCHAR(200)` 视为同型
     （SQLite 不强制长度，应用层 max_length 才是实际约束），只有亲和性
     变化（如 TEXT→INTEGER）才计入漂移。
+    ``extra_columns``：expected 中存在的表里，actual 有而 expected 未声明的列
+    （[D7 2026-12-19] DB 有、YAML 无的真源漂移；存量豁免走 drift_allowlist.json）。
     """
     report = {
         "missing_tables": [],
         "missing_columns": [],
         "type_mismatches": [],
         "check_missing": [],
+        "extra_columns": [],
     }
     for table in sorted(expected):
         spec = expected[table]
@@ -603,11 +606,14 @@ def compare_schema(expected: Dict[str, Dict[str, Any]],
                 report["check_missing"].append(
                     "{0}.{1}: 期望 {2} / 实际 {3}".format(
                         table, column, want_check, have_check))
+        for column in sorted(got_columns):
+            if column not in spec["columns"]:
+                report["extra_columns"].append("{0}.{1}".format(table, column))
     return report
 
 
 def print_schema_report(report: Dict[str, List[str]], source_label: str) -> int:
-    """打印四类差异；返回差异总数。"""
+    """打印五类差异；返回差异总数。"""
     print("=== Schema 单源比对 ===")
     print("比对目标: {0}".format(source_label))
     print()
@@ -616,6 +622,7 @@ def print_schema_report(report: Dict[str, List[str]], source_label: str) -> int:
         ("missing_columns", "【列缺失】"),
         ("type_mismatches", "【类型不符】"),
         ("check_missing", "【CHECK 缺失或不一致】"),
+        ("extra_columns", "【多余列】"),
     )
     total = 0
     for key, title in titles:
@@ -632,6 +639,7 @@ def print_schema_report(report: Dict[str, List[str]], source_label: str) -> int:
     print("  列缺失: {0}".format(len(report["missing_columns"])))
     print("  类型不符: {0}".format(len(report["type_mismatches"])))
     print("  CHECK:  {0}".format(len(report["check_missing"])))
+    print("  多余列: {0}".format(len(report.get("extra_columns", []))))
     print("  合计:   {0}".format(total))
     print()
     return total

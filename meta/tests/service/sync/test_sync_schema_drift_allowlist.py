@@ -51,3 +51,47 @@ def test_apply_allowlist_empty_keeps_report_object():
 
     assert filtered is report
     assert ignored == []
+
+
+# [D7 2026-12-19] DB 多余列检测（extra_columns）：纯函数单测，不污染真实数据
+
+def _expected_with(cols):
+    return {'demo_table': {'table_name': 'demo_table', 'columns': cols}}
+
+
+def test_compare_schema_detects_extra_columns():
+    expected = _expected_with({'id': {'type': 'INTEGER'}})
+    actual = {'demo_table': {
+        'table_name': 'demo_table',
+        'columns': {
+            'id': {'type': 'INTEGER'},
+            'legacy_col': {'type': 'TEXT', 'notnull': 0, 'default': None},
+            'stray_col': {'type': 'INTEGER', 'notnull': 0, 'default': None},
+        },
+    }}
+
+    report = tool.compare_schema(expected, actual)
+
+    assert report['extra_columns'] == ['demo_table.legacy_col',
+                                       'demo_table.stray_col']
+    assert report['missing_columns'] == []
+    assert report['type_mismatches'] == []
+
+
+def test_compare_schema_extra_columns_empty_when_aligned():
+    expected = _expected_with({'id': {'type': 'INTEGER'}})
+    actual = {'demo_table': {
+        'table_name': 'demo_table',
+        'columns': {'id': {'type': 'INTEGER'}},
+    }}
+
+    assert tool.compare_schema(expected, actual)['extra_columns'] == []
+
+
+def test_apply_allowlist_filters_extra_columns():
+    report = {'extra_columns': ['t.a', 't.b']}
+
+    filtered, ignored = tool.apply_drift_allowlist(report, {'t.a': '存量遗留'})
+
+    assert filtered == {'extra_columns': ['t.b']}
+    assert ignored == ['t.a']

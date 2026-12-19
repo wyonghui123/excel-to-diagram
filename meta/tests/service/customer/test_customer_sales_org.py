@@ -431,3 +431,47 @@ class TestReapply:
             'sales_order', 11, {'sales_org_id': 320})
         assert out['payment_term_id'] is None
         assert out['incoterm_code'] is None
+
+
+# ── 5. 消费契约（SCM P0 · spec §2.3-2 / 客户销售组织消费契约表） ──
+
+class TestConsumptionContract:
+    """锁定字段消费边界，防止后续扩展不小心让预留字段进入订单默认值链。
+
+    契约（spec §2.3 表）:
+      - 订单默认值（组织 → 账户 → 控制参数）: payment_term_id / incoterm_code
+      - 价目表（组织 → 账户，单独解析）: rate_table_id
+      - 预留（未被销售订单/取价/税码确定消费）: tax_classification_id / currency_id
+    """
+
+    def test_override_fields_contract(self):
+        from meta.services.customer_sales_org_service import OVERRIDE_FIELDS
+        assert set(OVERRIDE_FIELDS) == {
+            'payment_term_id', 'incoterm_code', 'tax_classification_id',
+            'rate_table_id', 'currency_id',
+        }
+
+    def test_order_default_fields_narrow_contract(self):
+        from meta.services.customer_sales_org_service import ORDER_DEFAULT_FIELDS
+        assert ORDER_DEFAULT_FIELDS == ('payment_term_id', 'incoterm_code')
+
+    def test_rate_table_resolved_separately_not_in_order_defaults(self, ds, conn):
+        from meta.services.customer_sales_org_service import ORDER_DEFAULT_FIELDS
+        seed_account(conn, default_payment_term_id=1, default_rate_table_id=7)
+        seed_override(conn, payment_term_id=2, rate_table_id=9)
+
+        svc = CustomerSalesOrgService(ds)
+        order_defaults = svc.resolve(1, 318, fields=ORDER_DEFAULT_FIELDS)
+        assert 'rate_table_id' not in order_defaults
+        assert svc.resolve(1, 318, fields=('rate_table_id',)) == {'rate_table_id': 9}
+        assert svc.resolve(1, 999, fields=('rate_table_id',)) == {'rate_table_id': 7}
+
+    def test_reserved_fields_not_consumed_by_order_defaults(self, ds, conn):
+        seed_account(conn, tax_classification_id=5, default_payment_term_id=1)
+        seed_override(conn, currency_id=8)
+
+        from meta.services.customer_sales_org_service import ORDER_DEFAULT_FIELDS
+        out = CustomerSalesOrgService(ds).resolve(1, 318, fields=ORDER_DEFAULT_FIELDS)
+        assert 'tax_classification_id' not in out
+        assert 'currency_id' not in out
+        assert out == {'payment_term_id': 1}

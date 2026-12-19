@@ -294,3 +294,58 @@ def test_supplier_scoped_price_list_hit_when_supplier_matches():
     assert result['price_source'] == SOURCE_RATE_TABLE
     assert result['unit_price'] == 8.0
     assert svc.writes['order']['price_list_id'] == 702
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# [SCM P0 2026-12-19] rate_table / rate_record YAML 真源声明校验（spec §2.3-1）
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _meta_object(object_id):
+    from meta.tools.sync_schema import get_all_meta_objects
+    for obj in get_all_meta_objects():
+        if obj.id == object_id:
+            return obj
+    raise AssertionError('meta object not found: %s' % object_id)
+
+
+def test_rate_table_purchase_scope_requires_supplier_party():
+    from meta.core.record_validations import validate_record
+    meta = _meta_object('rate_table')
+
+    errors = validate_record(meta, {'scope_bo': 'purchase_order', 'supplier_party_id': None})
+    assert errors, '采购价目表缺 supplier_party_id 必须被 required_if 拒绝'
+
+    assert validate_record(
+        meta, {'scope_bo': 'purchase_order', 'supplier_party_id': 501}) == []
+
+
+def test_rate_table_sales_scope_and_default_scope_pass():
+    from meta.core.record_validations import validate_record
+    meta = _meta_object('rate_table')
+
+    # 销售 scope 仅 party_id 有值 → 通过
+    assert validate_record(meta, {'scope_bo': 'sales_order', 'party_id': 77}) == []
+    # scope_bo 缺省（默认 sales_order）且两列均空 → 通过
+    assert validate_record(meta, {'code': 'RT_NEW'}) == []
+    assert validate_record(meta, {'scope_bo': 'sales_order'}) == []
+
+
+def test_rate_record_qty_band_validation():
+    from meta.core.record_validations import validate_record
+    meta = _meta_object('rate_record')
+
+    assert validate_record(meta, {'qty_from': 100, 'qty_to': 99}) != []
+    assert validate_record(meta, {'qty_from': 100, 'qty_to': 100}) == []
+    assert validate_record(meta, {'qty_from': 100}) == []
+    assert validate_record(meta, {'qty_to': 10}) == []
+
+
+def test_rate_trace_columns_are_readonly_in_yaml():
+    """D13：溯源列声明 readonly_always + ui.editable=false + hidden_in_list。"""
+    for object_id, field_id in (('rate_table', 'source_negotiation_id'),
+                                ('rate_record', 'source_response_line_id')):
+        meta = _meta_object(object_id)
+        field = next(f for f in meta.fields if f.id == field_id)
+        assert getattr(field.semantics, 'readonly_always', False) is True
+        assert getattr(field.ui, 'editable', None) is False
+        assert getattr(field.ui, 'hidden_in_list', False) is True

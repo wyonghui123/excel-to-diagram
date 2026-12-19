@@ -21,10 +21,12 @@ from meta.core import bo_completeness, doc_flow_rule_store
 from meta.core.datasource import get_data_source
 from meta.core.doc_flow_schema import validate_pool_registry
 from meta.tools.sync_schema import (
+    apply_drift_allowlist,
     build_expected_schema,
     compare_schema,
     get_all_meta_objects,
     load_db_schema,
+    load_drift_allowlist,
 )
 
 _MAX_REPORT_LINES = 60
@@ -40,7 +42,8 @@ LEGACY_RETIRED_TABLES = {'group_data_permissions'}
 def _drift_lines(report):
     lines = [
         '[{0}] {1}'.format(key, item)
-        for key in ('missing_columns', 'type_mismatches', 'check_missing')
+        for key in ('missing_columns', 'type_mismatches', 'check_missing',
+                    'extra_columns')
         for item in report.get(key, [])
     ]
     lines += [
@@ -76,6 +79,8 @@ def migrated_schema(tmp_path_factory, platform_migrated_seed):
 def test_migrations_do_not_drift_from_yaml(migrated_schema):
     _db_path, expected, actual = migrated_schema
     report = compare_schema(expected, actual)
+    # [D7 2026-12-19] 存量历史多余列仅允许经 drift_allowlist.json 豁免（每条须有原因）
+    report, _ignored = apply_drift_allowlist(report, load_drift_allowlist())
     drift = _drift_lines(report)
     assert not drift, (
         '全量迁移后的库结构与 YAML 期望漂移（典型原因：迁移里手写的建表/重建 DDL '

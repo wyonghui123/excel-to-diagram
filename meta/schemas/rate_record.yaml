@@ -298,6 +298,97 @@ fields:
     ui:
       widget: input
 
+  # [SCM P0 2026-12-19] 数量阶梯 + 到货位置（v179 建列）：采购阶梯按数量/地点分化；
+  #   同一条件多档命中时由服务层取最低价。
+  - id: qty_from
+    name: 数量下限
+    type: float
+    db_column: qty_from
+    nullable: true
+    description: 数量阶梯下限（含）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 6
+    semantics:
+      meaning: 数量阶梯下限（含）
+    ui:
+      widget: number
+
+  - id: qty_to
+    name: 数量上限
+    type: float
+    db_column: qty_to
+    nullable: true
+    description: 数量阶梯上限（含）；不得小于数量下限
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 6
+    semantics:
+      meaning: 数量阶梯上限（含）
+    ui:
+      widget: number
+
+  - id: ship_to_location_id
+    name: 到货位置
+    type: integer
+    db_column: ship_to_location_id
+    nullable: true
+    description: 到货/收货位置 id（采购阶梯按地点分化）；弱引用，不建外键
+    semantics:
+      meaning: 费率记录的到货/收货位置（采购阶梯按地点分化）
+      display:
+        type: association
+        target_type: location
+        display_field: name
+        placeholder: "不限定"
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 位置编码
+            width: 140
+          - field: name
+            label: 位置名称
+            width: 220
+    ui:
+      widget: select
+      relation: location
+      multiple: false
+      clearable: true
+
+  # [SCM P0 2026-12-19] 溯源列（v325 建列，D13）：仅授标/寻源服务写入，通用 BO 不得直写。
+  - id: source_response_line_id
+    name: 溯源响应行
+    type: integer
+    db_column: source_response_line_id
+    nullable: true
+    description: 溯源：来源寻源响应行 id（弱引用，仅授标/寻源服务写入）
+    semantics:
+      meaning: 费率记录来源的寻源响应行（弱引用）
+      readonly_always: true
+    ui:
+      widget: input
+      editable: false
+      hidden_in_list: true
+
   # 【v1.6 迁入 · C-T0-5】排除对象 —— 属单条记录属性，非 key_schema
   - id: exclude_bo
     name: 排除对象
@@ -480,6 +571,12 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+validations:
+  - field: qty_to
+    rule: min
+    other_field: qty_from
+    message: 数量上限不得小于下限（qty_to < qty_from）
+
 indexes:
   - fields: [code]
     unique: true
@@ -581,6 +678,8 @@ ui_view_config:
       - title: 阶梯与消解
         columns:
           - fields: [scale_semantic, scale_divisor]
+          - fields: [qty_from, qty_to]
+          - fields: [ship_to_location_id]
           - fields: [exclude_bo, allocation_weight]
       - title: 其他信息
         columns:
@@ -624,6 +723,9 @@ ui_view_config:
           - scale
           - scale_semantic
           - scale_divisor
+          - qty_from
+          - qty_to
+          - ship_to_location_id
           - exclude_bo
           - allocation_weight
       - id: other

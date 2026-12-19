@@ -1,0 +1,503 @@
+# ============================================
+# 采购定价确定规则（purchase_pricing_determination）
+# 依据: docs/specs/spec-scm-sales-master-data-2026-12-19.md §2.2（T02 · P0 真源回补）
+#       docs/specs/spec-purchase-order-object-model-2026-11-01.md §4.4.2 / Q16
+#
+# [定位]
+#   把「采购组织 + 单据类型 + 供应商 + 基准日」映射到「采购价目表（scope_bo='purchase_order'）」。
+#   由 v179 建表并被 meta/services/purchase_pricing_service.py 查询；
+#   本 YAML 仅回补元数据真源（基线对齐 v179 DDL），不改变既有取价行为。
+#
+# [真源口径]
+#   - v179 历史表，无 tenant_id：不声明 tenancy（semantics.category = system_entity → platform）；
+#     租户化列入 P2 评估（spec §5 第 7 条）。
+#   - agreement_scope / status 为历史列：只声明类型/默认，不声明 enum_values/CHECK（D8）。
+#   - 匹配次序：按 seq 升序（小者优先）；采购组织/供应商精确维度优先于空值通配。
+# ============================================
+
+id: purchase_pricing_determination
+name: 采购定价确定规则
+table_name: purchase_pricing_determinations
+description: 采购定价确定规则——按采购组织 / 单据类型 / 供应商 / 基准日决定采购价目表
+display_name_field: code
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 采购定价确定规则
+  category: system_entity
+  business_key: [code]
+  display_name_field: code
+  aliases:
+    - 采购定价确定规则
+    - 采购定价规则
+    - purchase pricing determination
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 规则编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 200
+    pattern: "^[A-Za-z][A-Za-z0-9_]*$"
+    description: 规则唯一编码（如 PP_STD）
+    semantics:
+      meaning: 采购定价确定规则业务编码
+      business_key: true
+      immutable: true
+      data_category: code
+    ui:
+      widget: input
+
+  - id: name
+    name: 规则名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 200
+    description: 规则显示名称
+    semantics:
+      meaning: 采购定价确定规则显示名称
+      display_name: true
+      data_category: text
+    ui:
+      widget: input
+
+  - id: purchase_org_id
+    name: 采购组织
+    type: integer
+    db_column: purchase_org_id
+    required: false
+    nullable: true
+    description: 规则适用的采购组织；空 = 任意采购组织
+    semantics:
+      meaning: 规则作用的采购组织
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "任意采购组织"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      multiple: false
+      clearable: true
+
+  - id: document_type_id
+    name: 单据类型
+    type: integer
+    db_column: document_type_id
+    required: false
+    nullable: true
+    description: 规则适用的采购单据类型（scope_bo=purchase_order, level=header）；空 = 任意
+    semantics:
+      meaning: 规则作用的采购单据类型
+      display:
+        type: association
+        target_type: type_definition
+        display_field: name
+        placeholder: "任意单据类型"
+    value_help:
+      source:
+        type: bo
+        target_bo: type_definition
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          scope_bo: purchase_order
+          level: header
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 类型编码
+            width: 120
+          - field: name
+            label: 类型名称
+            width: 200
+    ui:
+      widget: select
+      relation: type_definition
+      multiple: false
+      clearable: true
+
+  - id: supplier_party_id
+    name: 供应商
+    type: integer
+    db_column: supplier_party_id
+    required: false
+    nullable: true
+    description: 规则适用的供应商 party；空 = 任意供应商
+    semantics:
+      meaning: 规则适用的供应商
+      display:
+        type: association
+        target_type: party
+        display_field: name
+        placeholder: "任意供应商"
+    value_help:
+      source:
+        type: bo
+        target_bo: party
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          status: active
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 220
+    ui:
+      widget: select
+      relation: party
+      multiple: false
+      clearable: true
+
+  - id: base_date_from
+    name: 基准日期起
+    type: datetime
+    db_column: base_date_from
+    required: false
+    nullable: true
+    description: 规则生效基准日期起（含）；空 = 不限起点
+    semantics:
+      meaning: 匹配基准日期的下限（含）
+    ui:
+      widget: date
+
+  - id: base_date_to
+    name: 基准日期止
+    type: datetime
+    db_column: base_date_to
+    required: false
+    nullable: true
+    description: 规则生效基准日期止（含）；不得早于基准日期起
+    semantics:
+      meaning: 匹配基准日期的上限（含）
+    ui:
+      widget: date
+
+  - id: seq
+    name: 匹配次序
+    type: integer
+    db_column: seq
+    required: true
+    default: 10
+    description: 匹配次序（小者优先）
+    semantics:
+      meaning: 规则匹配次序
+      filterable: true
+      filter_type: number
+      filter_label: 次序
+      filter_scope: local
+    ui:
+      widget: number
+
+  - id: rate_table_id
+    name: 采购价目表
+    type: integer
+    db_column: rate_table_id
+    required: false
+    nullable: true
+    description: 规则命中的采购价目表（scope_bo=purchase_order, status=approved）
+    semantics:
+      meaning: 命中的采购价目表
+      display:
+        type: association
+        target_type: rate_table
+        display_field: name
+        placeholder: "不限定价目表"
+    value_help:
+      source:
+        type: bo
+        target_bo: rate_table
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        value_filter:
+          scope_bo: purchase_order
+          status: approved
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 价目表编码
+            width: 160
+          - field: name
+            label: 名称
+            width: 200
+          - field: currency
+            label: 币种
+            width: 90
+    ui:
+      widget: select
+      relation: rate_table
+      multiple: false
+      clearable: true
+
+  - id: agreement_scope
+    name: 协议范围
+    type: string
+    db_column: agreement_scope
+    required: true
+    default: local
+    max_length: 200
+    description: 协议范围（local = 本地协议 / global = 集团协议）
+    semantics:
+      meaning: 采购协议归属范围（local / global）
+    ui:
+      widget: input
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 200
+    description: 规则状态（仅 active 参与匹配）
+    semantics:
+      meaning: 规则启用状态（服务按 status='active' 过滤）
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: input
+
+  - id: description
+    name: 描述
+    type: text
+    db_column: description
+    required: false
+    nullable: true
+    description: 规则业务说明
+    semantics:
+      meaning: 采购定价确定规则说明
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+validations:
+  - field: base_date_to
+    rule: min
+    other_field: base_date_from
+    message: 基准日期止不得早于基准日期起
+
+ui_view_config:
+  # 菜单不新增（P0 不动导航；菜单由既有迁移管理）
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 采购定价确定规则
+    description: 按采购组织 / 单据类型 / 供应商 / 基准日决定采购价目表
+    columns:
+      - field: code
+        width: 160
+        sortable: true
+      - field: name
+        width: 180
+        sortable: true
+      - field: purchase_org_id
+        width: 150
+      - field: document_type_id
+        width: 120
+      - field: supplier_party_id
+        width: 150
+      - field: rate_table_id
+        width: 150
+      - field: seq
+        width: 90
+        align: center
+      - field: base_date_from
+        width: 120
+        format: date
+      - field: base_date_to
+        width: 120
+        format: date
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields:
+      - code
+      - name
+      - description
+    actions:
+      - id: create
+        label: 新建规则
+        icon: plus
+        type: primary
+        permission: purchase_pricing_determination:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: seq
+      order: asc
+
+  form:
+    title: 采购定价确定规则
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [status, seq]
+      - title: 匹配维度
+        columns:
+          - fields: [purchase_org_id, document_type_id]
+          - fields: [supplier_party_id]
+          - fields: [base_date_from, base_date_to]
+      - title: 取价配置
+        columns:
+          - fields: [rate_table_id, agreement_scope]
+      - title: 其他信息
+        columns:
+          - fields: [description]
+
+  detail:
+    layout: tabs
+    title: "采购定价规则 {record.code} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - code
+          - name
+          - purchase_org_id
+          - document_type_id
+          - supplier_party_id
+          - base_date_from
+          - base_date_to
+          - seq
+          - rate_table_id
+          - agreement_scope
+          - status
+          - description
+
+category_config:
+  create_permission: purchase_pricing_determination:create
+  update_permission: purchase_pricing_determination:update
+  delete_permission: purchase_pricing_determination:delete
+  owner_auto_permission: false

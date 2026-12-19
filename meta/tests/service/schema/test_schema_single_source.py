@@ -38,10 +38,12 @@ from meta.migrations.v256__align_status_check import _has_status_check, migrate,
 from meta.migrations.v257__align_types_and_checks import (
     MAPPING_PATH, migrate as migrate_v257, verify as verify_v257)
 from meta.tools.sync_schema import (
+    apply_drift_allowlist,
     apply_schema_fixes,
     build_expected_schema,
     compare_schema,
     load_db_schema,
+    load_drift_allowlist,
 )
 
 RECEIPT_ID = 'receipt'
@@ -206,6 +208,8 @@ def test_generated_ddl_matches_itself(tmp_path):
         ds.disconnect()
 
     report = compare_schema(build_expected_schema([obj]), actual)
+    # 生成器为 party 合成的 uid 列不在 transform 后的持久字段集合里（存量豁免）
+    report, _ignored = apply_drift_allowlist(report, load_drift_allowlist())
     assert all(not items for items in report.values()), report
 
 
