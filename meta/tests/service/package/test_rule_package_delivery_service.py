@@ -1,0 +1,387 @@
+# -*- coding: utf-8 -*-
+# ALLOW_RAW_SQL: 用例用 raw SQL 断言账本/组件行实际写入结果与未写入语义。
+"""CD-4 运行时：package_deployments 账本 + 包导入 plan/apply 服务测试。"""
+from __future__ import annotations
+
+import pytest
+
+from meta.core import customizing_package as cp
+from meta.core import extension_package_contract as extension
+from meta.core import upgrade_preview_contract as preview
+from meta.services import rule_package_delivery_service as service_module
+from meta.services.rule_package_delivery_service import (
+    PACKAGE_APPROVAL_REQUIRED,
+    PACKAGE_CODE_EXTENSION_STAGE_PENDING,
+    PACKAGE_COMPONENT_ADAPTER_MISSING,
+    PACKAGE_LEDGER_REPLAY_CONFLICT,
+    PACKAGE_LEDGER_STATUS_INVALID,
+    PackageDeliveryError,
+    RulePackageDeliveryService,
+)
+
+pytestmark = pytest.mark.unit
+
+
+def _type_row(code='SO_STD', name='标准销售订单', **overrides):
+    row = {
+        'code': code,
+        'name': name,
+        'scope_bo': 'sales_order',
+        'level': 'header',
+        'direction': 0,
+        'is_default': False,
+        'delivery_relevant': True,
+        'status': 'active',
+        'document_category': 'standard',
+    }
+    row.update(overrides)
+    return row
+
+
+def _doc_rule(rule_id='cd4_shipment_to_issue', **overrides):
+    rule = {
+        'rule_id': rule_id,
+        'source_bo': 'shipment_line',
+        'target_bo': 'inventory_transaction',
+        'direction': 'push',
+        'source_qty_field': 'qty',
+        'target_qty_field': 'qty',
+        'source_doc_type': '',
+        'target_doc_type': '',
+        'source_line_type': '',
+        'target_line_type': '',
+        'pool': 'inventory_issue',
+        'condition': 'qty > 0',
+        'field_map': {},
+        'copied_fields': [],
+        'transform': {},
+        'lookup_ref': {},
+        'split_key': [],
+        'merge_key': [],
+        'merge_strategy': 'sum',
+        'target_line_bo': '',
+        'head_fk_field': '',
+        'display_fields': [],
+        'status': 'active',
+    }
+    rule.update(overrides)
+    return rule
+
+
+def _cp_manifest(rows, doc_rules=None, *, version='1.0.0', scope='*'):
+    components = [
+        cp.seal_component(
+            'type_dictionary', 'types', {'type_definition': rows}),
+    ]
+    if doc_rules:
+        components.append(cp.seal_component(
+            'doc_conversion', 'docs', {'doc_flow_rule': doc_rules}))
+    return cp.build_package_manifest(
+        package_code='acme.cd4', publisher='acme', version=version,
+        scope=scope, components=components)
+
+
+def _extension_manifest(rows, *, version='1.0.0', code_extension=()):
+    return extension.build_extension_manifest(
+        package_code='acme.industry.erp',
+        publisher='acme',
+        namespace='acme.industry',
+        package_type='industry',
+        version=version,
+        platform_compat='>=1.0.0 <2.0.0',
+        scope='*',
+        components=[
+            cp.seal_component(
+                'type_dictionary', 'types', {'type_definition': rows}),
+        ],
+        code_extension=list(code_extension),
+        master_data_seed_refs=[{
+            'seed_code': 'acme.items',
+            'version': '1.0.0',
+            'hash': 'a' * 64,
+            'scope': '*',
+        }],
+    )
+
+
+def _count(db, sql, params=()):
+    return db.conn.execute(sql, params).fetchone()[0]
+
+
+def test_plan_import_is_zero_write_and_scope_denied(db):
+    svc = RulePackageDeliveryService(db.ds)
+    manifest = _cp_manifest(
+        [_type_row()], [_doc_rule()], scope=['101'])
+    plan = svc.plan_import(manifest, tenant_id=101, env='staging')
+    assert plan['dry_run'] is True
+    assert plan['applied'] is False
+    assert plan['write_count'] == 0
+    assert plan['action'] == 'package-install'
+    assert plan['approval_env'] == 'APPROVED_PACKAGE_INSTALL'
+    assert len(plan['plan_hash']) == 64
+    assert len(plan['package_sha256']) == 64
+    assert plan['seed_track'] is None
+    assert plan['touches_master_data_rows'] is False
+    assert plan['disposition_counts'] == {'insert': 2}
+
+    assert _count(
+        db, 'SELECT COUNT(*) FROM type_definitions WHERE tenant_id = 101') == 0
+    assert _count(
+        db, 'SELECT COUNT(*) FROM doc_flow_rule WHERE tenant_id = 101') == 0
+    assert _count(db, 'SELECT COUNT(*) FROM package_deployments') == 0
+
+    with pytest.raises(PackageDeliveryError) as exc_info:
+        svc.plan_import(manifest, tenant_id=102)
+    assert exc_info.value.code == cp.CUSTOMIZING_PACKAGE_SCOPE_DENIED
+
+
+def test_apply_import_requires_approval_then_applies_and_ledgers(db):
+    svc = RulePackageDeliveryService(db.ds)
+    manifest = _cp_manifest([_type_row()], [_doc_rule()])
+    with pytest.raises(PackageDeliveryError) as exc_info:
+        svc.apply_import(
+            manifest, tenant_id=101, env='staging', approval_env={})
+    assert exc_info.value.code == PACKAGE_APPROVAL_REQUIRED
+    assert _count(
+        db, 'SELECT COUNT(*) FROM type_definitions WHERE tenant_id = 101') == 0
+    assert _count(db, 'SELECT COUNT(*) FROM package_deployments') == 0
+
+    result = svc.apply_import(
+        manifest, tenant_id=101, env='staging', operator='tester',
+        user_id='u1', user_name='测试员',
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert result['applied'] is True
+    assert result['idempotent'] is False
+    assert result['write_count'] == 2
+    assert {
+        item['component']: item['result']
+        for item in result['component_results']
+    } == {'type_dictionary': 'applied', 'doc_conversion': 'applied'}
+    ledger = result['ledger']
+    assert ledger['status'] == 'applied'
+    assert ledger['tenant_id'] == 101
+    assert ledger['env'] == 'staging'
+    assert ledger['package_type'] == 'customizing'
+    assert ledger['approval'] == 'APPROVED_PACKAGE_INSTALL'
+    assert ledger['operator'] == 'tester'
+    assert len(ledger['components']) == 2
+
+    rows = db.conn.execute(
+        "SELECT name FROM type_definitions WHERE tenant_id = 101 "
+        "AND code = 'SO_STD'").fetchall()
+    assert [row[0] for row in rows] == ['标准销售订单']
+    rules = db.conn.execute(
+        "SELECT rule_id FROM doc_flow_rule WHERE tenant_id = 101 "
+        "AND rule_id = 'cd4_shipment_to_issue'").fetchall()
+    assert [row[0] for row in rules] == ['cd4_shipment_to_issue']
+
+    replay = svc.apply_import(
+        manifest, tenant_id=101, env='staging', user_id='u1',
+        user_name='测试员',
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert replay['idempotent'] is True
+    assert replay['applied'] is False
+    assert replay['write_count'] == 0
+    assert replay['ledger']['id'] == ledger['id']
+    assert _count(db, 'SELECT COUNT(*) FROM package_deployments') == 1
+
+    listed = svc.list_deployments(tenant_id=101, env='staging')
+    assert len(listed) == 1 and listed[0]['id'] == ledger['id']
+    assert svc.get_deployment(ledger['id'])['plan_hash'] == ledger['plan_hash']
+    updated = svc.update_status(
+        ledger['id'], 'reverted', user_id='u1', user_name='测试员')
+    assert updated['status'] == 'reverted'
+    with pytest.raises(PackageDeliveryError) as exc_info:
+        svc.update_status(ledger['id'], 'ghost')
+    assert exc_info.value.code == PACKAGE_LEDGER_STATUS_INVALID
+
+    conflict = {
+        'package_code': ledger['package_code'],
+        'package_type': ledger['package_type'],
+        'version': ledger['version'],
+        'package_sha256': ledger['package_sha256'],
+        'plan_hash': 'f' * 64,
+        'tenant_id': 101,
+        'env': 'staging',
+        'status': 'pending',
+        'components': [],
+    }
+    with pytest.raises(PackageDeliveryError) as exc_info:
+        svc.record_deployment(conflict)
+    assert exc_info.value.code == PACKAGE_LEDGER_REPLAY_CONFLICT
+
+
+def test_apply_upgrade_preserves_tenant_override_and_updates_base(db):
+    svc = RulePackageDeliveryService(db.ds)
+    v1_rows = [
+        _type_row('SO_STD', 'Base v1'),
+        _type_row('SO_KEEP', 'Keep v1'),
+    ]
+    v1 = _cp_manifest(v1_rows, version='1.0.0')
+    svc.apply_import(
+        v1, tenant_id=101, approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    db.conn.execute(
+        "UPDATE type_definitions SET name = ? "
+        "WHERE tenant_id = ? AND code = ?",
+        ('Tenant定制', 101, 'SO_STD'))
+    db.conn.commit()
+
+    v101_rows = [
+        _type_row('SO_STD', 'Base v2'),
+        _type_row('SO_KEEP', 'Keep v2'),
+        _type_row('SO_NEW', 'New v2'),
+    ]
+    base_rows = {'type_dictionary': {'type_definition': list(v1_rows)}}
+    v101 = _cp_manifest(v101_rows, version='1.0.1')
+    plan = svc.plan_import(
+        v101, tenant_id=101, previous_version='1.0.0',
+        base_rows=base_rows)
+    assert plan['action'] == 'package-upgrade'
+    assert plan['approval_env'] == 'APPROVED_PACKAGE_UPGRADE'
+    assert plan['disposition_counts'] == {
+        'manual_merge': 1, 'update': 1, 'insert': 1}
+
+    result = svc.apply_import(
+        v101, tenant_id=101, previous_version='1.0.0',
+        base_rows=base_rows,
+        approval_env={'APPROVED_PACKAGE_UPGRADE': '1'})
+    assert result['applied'] is True
+    assert result['write_count'] == 2
+    assert result['ledger']['status'] == 'applied'
+    assert result['ledger']['previous_version'] == '1.0.0'
+
+    def _names():
+        rows = db.conn.execute(
+            "SELECT code, name FROM type_definitions "
+            "WHERE tenant_id = 101 ORDER BY code").fetchall()
+        return {row[0]: row[1] for row in rows}
+
+    assert _names() == {
+        'SO_KEEP': 'Keep v2',
+        'SO_NEW': 'New v2',
+        'SO_STD': 'Tenant定制',
+    }
+
+
+def test_apply_explicit_approved_revert_overwrites_tenant_override(db):
+    svc = RulePackageDeliveryService(db.ds)
+    v1_rows = [_type_row('SO_STD', 'Base v1')]
+    svc.apply_import(
+        _cp_manifest(v1_rows, version='1.0.0'), tenant_id=101,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    db.conn.execute(
+        "UPDATE type_definitions SET name = ? "
+        "WHERE tenant_id = ? AND code = ?",
+        ('Tenant定制', 101, 'SO_STD'))
+    db.conn.commit()
+
+    v101_rows = [_type_row('SO_STD', 'Base v2')]
+    v101 = _cp_manifest(v101_rows, version='1.0.1')
+    base_rows = {'type_dictionary': {'type_definition': list(v1_rows)}}
+    key_fields = tuple(
+        cp.component_spec('type_dictionary')[
+            'entities']['type_definition']['key_fields'])
+    key = list(preview.row_key(v1_rows[0], key_fields))
+    request = [('type_dictionary', 'type_definition', key)]
+
+    with pytest.raises(PackageDeliveryError) as exc_info:
+        svc.plan_import(
+            v101, tenant_id=101, previous_version='1.0.0',
+            base_rows=base_rows, revert_requests=request)
+    assert exc_info.value.code == cp.CUSTOMIZING_PACKAGE_APPROVAL_REQUIRED
+
+    plan = svc.plan_import(
+        v101, tenant_id=101, previous_version='1.0.0',
+        base_rows=base_rows, revert_requests=request,
+        approved_reverts=request)
+    assert plan['disposition_counts'] == {'revert': 1}
+    result = svc.apply_import(
+        v101, tenant_id=101, previous_version='1.0.0',
+        base_rows=base_rows, revert_requests=request,
+        approved_reverts=request,
+        approval_env={'APPROVED_PACKAGE_UPGRADE': '1'})
+    assert result['applied'] is True
+    assert result['write_count'] == 1
+    rows = db.conn.execute(
+        "SELECT name FROM type_definitions WHERE tenant_id = 101 "
+        "AND code = 'SO_STD'").fetchall()
+    assert [row[0] for row in rows] == ['Base v2']
+
+
+def test_extension_package_plan_seed_track_and_code_stage_fail_closed(db):
+    svc = RulePackageDeliveryService(db.ds)
+    code_extension = [{
+        'extension_id': 'acme_ext.wms_hook',
+        'version': '1.0.0',
+        'checksum': 'b' * 64,
+        'platform_compat': '>=1.0.0 <2.0.0',
+    }]
+    ext_with_code = _extension_manifest(
+        [_type_row()], code_extension=code_extension)
+    plan = svc.plan_import(ext_with_code, tenant_id=101)
+    assert plan['package_type'] == 'industry'
+    assert plan['requires_stage'] is True
+    assert plan['seed_track'] == 'independent_l4_seed'
+    assert len(plan['seed_refs']) == 1
+    assert plan['disposition_counts'] == {'insert': 1}
+    assert plan['touches_master_data_rows'] is False
+    with pytest.raises(PackageDeliveryError) as exc_info:
+        svc.apply_import(
+            ext_with_code, tenant_id=101,
+            approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert exc_info.value.code == PACKAGE_CODE_EXTENSION_STAGE_PENDING
+    assert _count(db, 'SELECT COUNT(*) FROM package_deployments') == 0
+    assert _count(
+        db, 'SELECT COUNT(*) FROM type_definitions WHERE tenant_id = 101') == 0
+
+    ext_config_only = _extension_manifest(
+        [_type_row()], version='1.0.1')
+    result = svc.apply_import(
+        ext_config_only, tenant_id=101,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert result['applied'] is True
+    assert result['ledger']['package_type'] == 'industry'
+    assert result['seed_track'] == 'independent_l4_seed'
+    assert _count(
+        db, 'SELECT COUNT(*) FROM type_definitions WHERE tenant_id = 101') == 1
+
+
+def test_unsupported_component_fails_closed_before_writes(db):
+    svc = RulePackageDeliveryService(db.ds)
+    numbering_entities = cp.component_spec('numbering')['entities']
+    entity_name = sorted(numbering_entities)[0]
+    entity = numbering_entities[entity_name]
+    fields = set(entity['required_fields']) | set(entity['key_fields'])
+    row = {}
+    for field in sorted(fields):
+        field_type = entity['field_types'].get(field, 'string')
+        if field_type == 'integer':
+            row[field] = 1
+        elif field_type == 'number':
+            row[field] = 1.0
+        elif field_type == 'boolean':
+            row[field] = True
+        elif isinstance(field_type, list):
+            row[field] = '{}'
+        else:
+            row[field] = '%s_1' % field
+    manifest = cp.build_package_manifest(
+        package_code='acme.cd4', publisher='acme', version='2.0.0',
+        scope='*',
+        components=[
+            cp.seal_component(
+                'type_dictionary', 'types',
+                {'type_definition': [_type_row()]}),
+            cp.seal_component(
+                'numbering', 'numbers', {entity_name: [row]}),
+        ])
+    plan = svc.plan_import(manifest, tenant_id=101)
+    assert plan['disposition_counts'] == {'insert': 2}
+    with pytest.raises(PackageDeliveryError) as exc_info:
+        svc.apply_import(
+            manifest, tenant_id=101,
+            approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert exc_info.value.code == PACKAGE_COMPONENT_ADAPTER_MISSING
+    assert _count(
+        db, 'SELECT COUNT(*) FROM type_definitions WHERE tenant_id = 101') == 0
+    assert _count(db, 'SELECT COUNT(*) FROM package_deployments') == 0

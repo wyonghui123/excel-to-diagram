@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """分层包交付契约映射（AI-L9 / spec-layered-config-delivery §9 决策 5/8、§11）。
 
-本模块只固定**契约**，不建表、不实现运行时发布器/账本（DDL 与运行时由 CD-4/
-AI-L9 门禁落码）：
+本模块固定**契约**；运行时账本/导入由 `meta/services/rule_package_delivery_service.py`
+与 `meta/migrations/v624__package_deployments.py` 落地（CD-4 2026-12-19，用户授权门禁）：
 - 扩展包/配置包/计划 hash 复用 ``release_manifest.canonical_json_sha256``；
 - 包/配置/种子动作审批环境变量以 ``release_gate.APPROVAL_ENV_VARS`` 为唯一 owner；
 - ``package_deployments`` 独立账本字段契约（与 ``app_deployments``/``release_history`` 分轨）；
