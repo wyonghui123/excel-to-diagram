@@ -852,6 +852,7 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/absence/test_absence_accrual_service.py',
         'meta/tests/service/absence/test_absence_batch_ops_service.py',
         'meta/tests/service/absence/test_absence_calc_service.py',
+        'meta/tests/service/absence/test_absence_eligibility_service.py',
         'meta/tests/service/absence/test_absence_reason_reference.py',
         'meta/tests/service/action/test_action_dispatcher.py',
         'meta/tests/service/action/test_action_executor_validation_integration.py',
@@ -941,6 +942,7 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/bo/test_bo_framework_display_name.py',
         'meta/tests/service/bo/test_bo_status_event.py',
         'meta/tests/service/bo/test_bo_status_interceptor.py',
+        'meta/tests/service/bom/test_bom_scenario_data.py',
         'meta/tests/service/bug/test_bug_v008_fk_sections.py',
         'meta/tests/service/business/test_business_key_service.py',
         'meta/tests/service/cache/test_cache_monitor.py',
@@ -1210,7 +1212,9 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/owner/test_owner_unification_p2.py',
         'meta/tests/service/p0/test_p0_meta_enhancement.py',
         'meta/tests/service/package/test_customizing_package_contract.py',
+        'meta/tests/service/package/test_extension_package_contract.py',
         'meta/tests/service/package/test_upgrade_preview_contract.py',
+        'meta/tests/service/package/test_virtual_extension_distribution.py',
         'meta/tests/service/party/test_party_account.py',
         'meta/tests/service/party/test_party_account_consistency.py',
         'meta/tests/service/party/test_party_address.py',
@@ -1356,6 +1360,7 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/rule/test_rule_m9a_context.py',
         'meta/tests/service/rule/test_rule_m9c0_package_owner.py',
         'meta/tests/service/rule/test_rule_m9d_control_parameter_convergence.py',
+        'meta/tests/service/rule/test_rule_metadata_m9_audit.py',
         'meta/tests/service/rule/test_rule_metadata_single_source.py',
         'meta/tests/service/rule/test_rule_metrics.py',
         'meta/tests/service/rule/test_rule_mode.py',
@@ -1646,6 +1651,7 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         # P2 第三十九批 get_data_source 重试（共享兼容增强后复核）
         # P2 第四十批 夹具批量迁移（PRAGMA/JSONB/conn）
     ),
+
     BACKEND_SQLITE: (),
 })
 # 兼容别名（历史调用方/契约测试使用）

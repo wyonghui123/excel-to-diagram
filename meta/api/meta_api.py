@@ -1340,11 +1340,9 @@ def get_filter_tree_data(object_type: str, filter_key: str):
 
 def _build_hierarchy_tree(levels: list, version_id: int = None) -> list:
     """构建层级树（领域->子领域->服务模块->业务对象）"""
-    from meta.core.datasource import get_data_source
-    import os
+    from meta.core.datasource import get_platform_data_source
 
-    db_path = get_meta_db_path()
-    ds = get_data_source("sqlite", database=db_path)
+    ds = get_platform_data_source()
 
     if not levels or 'domain' not in levels:
         return []
@@ -1534,11 +1532,9 @@ def _build_category_tree(object_type: str, version_id: int = None, business_obje
                              如果为空/None，表示用户选择了所有业务对象（只显示中心范围内）
                              如果有值，表示用户选择了部分业务对象（显示中心范围内和中心范围外）
     """
-    from meta.core.datasource import get_data_source
-    import os
+    from meta.core.datasource import get_platform_data_source
 
-    db_path = get_meta_db_path()
-    ds = get_data_source("sqlite", database=db_path)
+    ds = get_platform_data_source()
 
     category_config = [
         {'key': 'cross_domain', 'name': '跨领域'},
