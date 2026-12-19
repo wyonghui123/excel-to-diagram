@@ -18,7 +18,6 @@ import os
 from typing import Any, Dict, List, Optional
 
 from flask import g, request
-from meta.core.db_path import get_meta_db_path
 
 logger = logging.getLogger(__name__)
 
@@ -63,9 +62,8 @@ def _resolve_permission_names(perm_ids: List[Any]) -> List[str]:
     if not perm_ids:
         return []
     try:
-        from meta.core.datasource import get_data_source
-        db_path = get_meta_db_path()
-        ds = get_data_source('sqlite', database=db_path)
+        from meta.core.datasource import get_platform_data_source
+        ds = get_platform_data_source()
         placeholders = ','.join('?' * len(perm_ids))
         cursor = ds.execute(
             f"SELECT id, code, name FROM permissions WHERE id IN ({placeholders})",
@@ -86,9 +84,8 @@ def _resolve_menu_names(menu_codes: List[str]) -> Dict[str, str]:
     if not menu_codes:
         return {}
     try:
-        from meta.core.datasource import get_data_source
-        db_path = get_meta_db_path()
-        ds = get_data_source('sqlite', database=db_path)
+        from meta.core.datasource import get_platform_data_source
+        ds = get_platform_data_source()
         placeholders = ','.join('?' * len(menu_codes))
         # [FIX 2026-06-12] 修正: menus 表列名是 menu_code / menu_name (不是 code/name)
         cursor = ds.execute(
@@ -167,11 +164,10 @@ def write_permission_config_audit(
     """
     try:
         from meta.core.action_executor import AuditLogger
-        from meta.core.datasource import get_data_source
+        from meta.core.datasource import get_platform_data_source
 
         if audit_logger is None:
-            db_path = get_meta_db_path()
-            audit_logger = AuditLogger(get_data_source('sqlite', database=db_path))
+            audit_logger = AuditLogger(get_platform_data_source())
 
         user_id = _audit_user_id()
         user_name = _audit_user_name()

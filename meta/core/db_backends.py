@@ -1599,6 +1599,15 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/rule/test_rule_hold_service.py',
         'meta/tests/service/sales/test_sales_return_receipt.py',
         'meta/tests/service/transfer/test_transfer_ship_reversal.py',
+        'meta/tests/api/test_management_dimension_api.py',
+        'meta/tests/api/test_permission_dimension_api.py',
+        'meta/tests/omni/test_omni_member_m1_metadata_contract.py',
+        'meta/tests/omni/test_omni_policy_metadata_contract.py',
+        'meta/tests/omni/test_omni_rule_type_contract.py',
+        'meta/tests/omni/test_omni_member_metadata_contract.py',
+        'meta/tests/ecommerce/test_ecommerce_channel_metadata_contract.py',
+        'meta/tests/ecommerce/test_ecommerce_settlement_metadata_contract.py',
+        'meta/tests/service/approval/test_approval_condition_mode.py',
     ),
     BACKEND_SQLITE: (),
 })
@@ -1904,6 +1913,54 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::test_active_query_uses_partial_index_not_scan'),
         'reason': '用例使用 EXPLAIN QUERY PLAN 校验 SQLite 部分索引命中计划',
         'removal_phase': 'P2/M3：改走后端无关执行计划断言后移除',
+    },
+    {
+        'test': ('meta/tests/omni/test_omni_member_m1_metadata_contract.py'
+                 '::test_migration_idempotent_verify_trigger_and_unique_index'),
+        'reason': '用例自建 SQLite 文件并调用 v595.migrate/verify(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/omni/test_omni_policy_metadata_contract.py'
+                 '::test_migration_idempotent_verify_trigger_and_rollback'),
+        'reason': '用例自建 SQLite 文件并调用 v596.migrate/verify(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/omni/test_omni_rule_type_contract.py'
+                 '::test_v594_rebuild_preserves_rows_indexes_triggers'),
+        'reason': '用例自建 SQLite 文件并调用 v594.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/omni/test_omni_member_metadata_contract.py'
+                 '::test_migration_idempotent_verify_trigger_partial_index_and_seeds'),
+        'reason': '用例自建 SQLite 文件并调用 v593.migrate/verify(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/omni/test_omni_member_metadata_contract.py'
+                 '::test_capability_matrix_defaults_unsupported'),
+        'reason': '用例自建 SQLite 文件并调用 v593.migrate(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/ecommerce/test_ecommerce_channel_metadata_contract.py'
+                 '::test_migration_idempotent_triggers_verify_and_rollback'),
+        'reason': '用例自建 SQLite 文件并调用 v587.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/ecommerce/test_ecommerce_settlement_metadata_contract.py'
+                 '::test_migration_idempotent_triggers_verify_and_rollback'),
+        'reason': '用例自建 SQLite 文件并调用 v592.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/approval/test_approval_condition_mode.py'
+                 '::test_v608_migration_adds_default_all_and_rolls_back'),
+        'reason': '用例自建 SQLite 文件并调用 v608.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
     },
 )
 

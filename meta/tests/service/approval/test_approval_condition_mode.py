@@ -310,3 +310,10 @@ def test_m9a4_policy_ordering_parity_with_hit_policy_owner():
         "SELECT * FROM approval_policies WHERE status = 'active'", [])
     assert result['policy_code'] == sort_rules(rows)[0]['code']
     assert result['policy_code'] == 'po_high_new'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

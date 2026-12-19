@@ -17,7 +17,7 @@ from meta.tests.shared.dimension_api_harness import dimension_client
 pytestmark = pytest.mark.integration
 
 
-@pytest.fixture(scope='class')
+@pytest.fixture
 def mgmt_dimension_client():
     with dimension_client(
         api_module='meta.api.permission_dimension_api',
@@ -589,3 +589,10 @@ class TestResourceDimensionIndex:
         index = _build_resource_dimension_index(mappings, ["product"])
         assert index["product"] == []
         assert "ghost" in index
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

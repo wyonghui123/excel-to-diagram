@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **922** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **931** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -598,6 +598,17 @@
   - ecommerce 3 文件仍受 `varchar(200)` 截断/接口 500 阻塞；
   - task_group（缺 `waves` 表）、transport（预约状态机/类型错配）、shipment_reverse（语义差异）、wave/wms 整文件差异、inventory_count 与 wms_mobile_api 超时等。
 
+### P2 第四十六批批次记录（2026-12-19，维度 API 脚手架与审计平台数据源后端无关化 + metadata contract 收口）
+
+- **共享夹具迁移**：`meta/tests/shared/dimension_api_harness.py` 的 `MockDataSource` 由裸 `sqlite3.connect(db_path)` 改为 `test_db_support.new_compat_conn()`，移除临时文件创建/删除；两个维度 API 测试的类级夹具改函数级（PG provider 每用例回收连接）。
+- **生产兼容修复**：`meta/api/_audit_helper.py` 的 `write_permission_config_audit` 与 `_resolve_permission_names` / `_resolve_menu_names` 由 `get_data_source('sqlite', database=get_meta_db_path())` 改为 `get_platform_data_source()`（PG 测试不再触发禁止驱动/回退，单库语义下与平台库一致）。
+- **测试适配**：维度 API 两文件与 `test_approval_condition_mode` 补 autouse `tenant_scope(1)` 夹具；8 条自建 SQLite 文件/`:memory:` 直连 `sqlite3` 的迁移契约用例登记 `SQLITE_ONLY_TESTS`（omni 5、ecommerce 2、approval 1），文件其余用例双端运行。
+- **结果**：**9 个文件 PG+SQLite 双绿**纳入白名单（2 api + 4 omni + 2 ecommerce + 1 service，**922 → 931**，路径零缺失/零重复）；PG **70 passed / 8 skipped / 0 failed**（9/9 trusted），SQLite **78 passed / 0 failed**（9/9 trusted）。
+- **未纳入（已还原/仅探测）**：
+  - ecommerce 3 文件（`test_ecommerce_p1_gate` / `test_channel_order_change_service` / `test_channel_waybill_service`）根因为 `holds.reason` 生产 schema `VARCHAR(200)` 而 `ChannelOrderChangeService._create_hold` 写入 JSON payload 超长（SQLite 不校验长度、PG 报 `value too long for type character varying(200)`）；
+  - `test_omni_task_kind_extension` 仅 1 条 `:memory:` sqlite 迁移用例，PG 端全 skip 不满足 `passed>0` 契约，未纳入；
+  - `_snapshot_db(platform_migrated_seed, ...)` 路径型集成测试（`_snapshot_db` 入参 PG 为 dict）与 `create_app()` D-2 未绑定 / 文件路径迁移 / SQLite 基线漂移候选未纳入。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -650,3 +661,4 @@
 | 2026-12-19 | P2 第四十三批 | `ecommerce_fixtures.build_ecom_ds` 迁移 `new_compat_conn()`；compat 层补 `UPDATE OF`/`WHEN` 触发器翻译与 PG schema 探测方法，`transition_service` 去重 `updated_at` 赋值，`omni_fixtures` 补 v594 迁移；14 文件（6 omni + 8 ecommerce）双绿纳入白名单（892 → 906），PG 100 passed / SQLite 100 passed，见 §11 |
 | 2026-12-19 | P2 第四十四批 | compat 层 PG `P0001` 异常归一为 `sqlite3.IntegrityError`；omni 9 文件补 tenant 夹具并复用 PG 化共享夹具（`holds` 夹具类型修正、v588 文件迁移用例登记 sqlite-only）；9 文件双绿纳入白名单（906 → 915），PG 56 passed / 1 skipped、SQLite 57 passed，见 §11 |
 | 2026-12-19 | P2 第四十五批 | 重试 26 个 inventory/电商共享夹具剩余候选，7 个文件双绿纳入白名单（915 → 922）；`test_rule_hold_service` 2 条 SQLite 专有 schema/执行计划用例登记 sqlite-only；其余 19 个失败主因为 PG schema `source_line_id` INTEGER 类型漂移与 ecommerce `varchar(200)` 截断，已还原，见 §11 |
+| 2026-12-19 | P2 第四十六批 | 维度 API 脚手架 `dimension_api_harness` 迁 `new_compat_conn()` + 函数级夹具，`_audit_helper` 审计/名称解析改 `get_platform_data_source()`；9 文件双绿纳入白名单（922 → 931），8 条自建 SQLite 文件迁移用例登记 sqlite-only；PG 70 passed / 8 skipped、SQLite 78 passed，见 §11 |

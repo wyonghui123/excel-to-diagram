@@ -28,8 +28,6 @@ from __future__ import annotations
 import contextlib
 import importlib
 import os
-import sqlite3
-import tempfile
 
 from flask import Flask
 
@@ -37,17 +35,12 @@ from flask import Flask
 class MockDataSource:
     """最小数据源：只需 execute(sql, params) / close()，够维度引擎与 API 使用。"""
 
-    def __init__(self, db_path):
-        self.db_path = db_path
-        self.conn = sqlite3.connect(db_path)
-        self.conn.row_factory = sqlite3.Row
+    def __init__(self):
+        from meta.tests import test_db_support as _tds
+        self.conn = _tds.new_compat_conn()
 
     def execute(self, sql, params=None):
-        cursor = self.conn.cursor()
-        if params:
-            cursor.execute(sql, params)
-        else:
-            cursor.execute(sql)
+        cursor = self.conn.execute(sql, params)
         self.conn.commit()
         return cursor
 
@@ -173,8 +166,7 @@ def dimension_client(*, api_module, register, engine_cls, subject_table='roles',
     """
     os.environ['FLASK_ENV'] = 'testing'
 
-    db_fd, db_path = tempfile.mkstemp(suffix='.db')
-    ds = MockDataSource(db_path)
+    ds = MockDataSource()
     create_dimension_schema(ds, subject_table=subject_table, subject_column=subject_column)
     seed_dimension_data(ds, subject_table=subject_table, subject_column=subject_column)
 
@@ -193,6 +185,4 @@ def dimension_client(*, api_module, register, engine_cls, subject_table='roles',
         yield client, ds
     finally:
         ds.close()
-        os.close(db_fd)
-        os.unlink(db_path)
         os.environ.pop('FLASK_ENV', None)
