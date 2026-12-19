@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from datetime import datetime
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -1105,55 +1106,68 @@ class OrgAdjustmentService:
         adjustment_id = adjustment.get('id')
         now = self._now()
         current_item: Optional[Dict[str, Any]] = None
-        self.ds.execute('SAVEPOINT org_adjustment_apply')
-        try:
-            self._validate_same_adjustment(adjustment)
-            items = self._load_items(adjustment_id)
-            items = [item for item in items if item.get('status') != 'skipped']
-            if not items:
-                raise DomainError(ITEM_INVALID, '调整单没有可应用明细', 422)
-            self.ds.execute(
-                "UPDATE org_adjustment_items SET status = 'pending', "
-                "error_message = NULL, applied_at = NULL, updated_at = ? "
-                "WHERE adjustment_id = ?", [now, adjustment_id])
-            created: Dict[Tuple[str, str], int] = {}
-            for item in items:
-                current_item = item
-                result = self._apply_item(adjustment, item, created)
-                before_json = json.dumps(
-                    result.get('before'), ensure_ascii=False, sort_keys=True
-                ) if result.get('before') is not None else None
+        # [OD-P3 修复] 真实服务端为 DELETE 日志 + 写队列：未进入事务时裸 SAVEPOINT 会被
+        #   当作读语句路由到读连接，与写队列的写连接互锁（60s 超时，整单回滚失效）。
+        #   统一用 ds.transaction() 包裹，使 SAVEPOINT/读写都落在同一写连接；
+        #   测试用裸 sqlite 连接无 transaction()，用 nullcontext 保持原 SAVEPOINT 语义。
+        tx_factory = getattr(self.ds, 'transaction', None)
+        ctx = tx_factory() if callable(tx_factory) else nullcontext()
+        failure_error: Optional[DomainError] = None
+        failure_cause: Optional[Exception] = None
+        with ctx:
+            self.ds.execute('SAVEPOINT org_adjustment_apply')
+            try:
+                self._validate_same_adjustment(adjustment)
+                items = self._load_items(adjustment_id)
+                items = [item for item in items if item.get('status') != 'skipped']
+                if not items:
+                    raise DomainError(ITEM_INVALID, '调整单没有可应用明细', 422)
                 self.ds.execute(
-                    "UPDATE org_adjustment_items SET target_id = COALESCE(?, target_id), "
-                    "before_json = ?, status = 'applied', error_message = NULL, "
-                    "applied_at = ?, updated_at = ? WHERE id = ?",
-                    [result.get('target_id'), before_json, now, now, item.get('id')])
-            current_item = None
-            fields = {'published_by': actor, 'published_at': now}
-            apply_state(
-                self.ds, 'org_adjustment', ADJUSTMENT_TABLE, 'publish', adjustment_id,
-                extra_fields=fields, record=adjustment,
-                error_factory=lambda exc: DomainError(
-                    STATE_INVALID,
-                    '调整单 %r 发布状态迁移失败: %s' % (adjustment_id, exc), 422))
-            self.ds.execute('RELEASE SAVEPOINT org_adjustment_apply')
-        except Exception as exc:  # noqa: BLE001 - 整单回滚并登记失败
-            self.ds.execute('ROLLBACK TO SAVEPOINT org_adjustment_apply')
-            self.ds.execute('RELEASE SAVEPOINT org_adjustment_apply')
-            if isinstance(exc, DomainError) and exc.code == STATE_INVALID:
-                latest = self._find_adjustment(adjustment_id)
-                if latest and latest.get('status') == 'published':
-                    return latest
-            self._record_apply_failure(
-                adjustment_id, current_item, exc, now)
-            if isinstance(exc, DomainError) and exc.code == STATE_INVALID:
-                raise DomainError(
-                    STATE_INVALID,
-                    '调整单 %r 发布失败（状态可能已变化）: %s' % (adjustment_id, exc), 422)
-            raise DomainError(
-                APPLY_FAILED,
-                '调整单 %s 生效失败，整单已回滚: %s' % (
-                    adjustment.get('adjustment_no'), exc), 422) from exc
+                    "UPDATE org_adjustment_items SET status = 'pending', "
+                    "error_message = NULL, applied_at = NULL, updated_at = ? "
+                    "WHERE adjustment_id = ?", [now, adjustment_id])
+                created: Dict[Tuple[str, str], int] = {}
+                for item in items:
+                    current_item = item
+                    result = self._apply_item(adjustment, item, created)
+                    before_json = json.dumps(
+                        result.get('before'), ensure_ascii=False, sort_keys=True
+                    ) if result.get('before') is not None else None
+                    self.ds.execute(
+                        "UPDATE org_adjustment_items SET target_id = COALESCE(?, target_id), "
+                        "before_json = ?, status = 'applied', error_message = NULL, "
+                        "applied_at = ?, updated_at = ? WHERE id = ?",
+                        [result.get('target_id'), before_json, now, now, item.get('id')])
+                current_item = None
+                fields = {'published_by': actor, 'published_at': now}
+                apply_state(
+                    self.ds, 'org_adjustment', ADJUSTMENT_TABLE, 'publish', adjustment_id,
+                    extra_fields=fields, record=adjustment,
+                    error_factory=lambda exc: DomainError(
+                        STATE_INVALID,
+                        '调整单 %r 发布状态迁移失败: %s' % (adjustment_id, exc), 422))
+                self.ds.execute('RELEASE SAVEPOINT org_adjustment_apply')
+            except Exception as exc:  # noqa: BLE001 - 整单回滚并登记失败
+                self.ds.execute('ROLLBACK TO SAVEPOINT org_adjustment_apply')
+                self.ds.execute('RELEASE SAVEPOINT org_adjustment_apply')
+                if isinstance(exc, DomainError) and exc.code == STATE_INVALID:
+                    latest = self._find_adjustment(adjustment_id)
+                    if latest and latest.get('status') == 'published':
+                        return latest
+                self._record_apply_failure(
+                    adjustment_id, current_item, exc, now)
+                failure_cause = exc
+                if isinstance(exc, DomainError) and exc.code == STATE_INVALID:
+                    failure_error = DomainError(
+                        STATE_INVALID,
+                        '调整单 %r 发布失败（状态可能已变化）: %s' % (adjustment_id, exc), 422)
+                else:
+                    failure_error = DomainError(
+                        APPLY_FAILED,
+                        '调整单 %s 生效失败，整单已回滚: %s' % (
+                            adjustment.get('adjustment_no'), exc), 422)
+        if failure_error is not None:
+            raise failure_error from failure_cause
         return self._get_adjustment(adjustment_id)
 
     def _record_apply_failure(self, adjustment_id: Any,

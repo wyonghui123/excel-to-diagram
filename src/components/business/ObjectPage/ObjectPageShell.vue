@@ -326,7 +326,12 @@ const processedActions = computed(() => {
     key: action.id || action.key,
     label: action.label,
     icon: action.icon,
-    semantic: action.semantic || inferSemantic(action.id || action.key),
+    // [OM-UI-P3 2026-12-19] 业务动作（带 action 字段，如 org_adjustment.submit）的 id 可能是
+    //   submit / cancel 等通用词，不能映射成表单 save / cancel_edit 语义，否则浏览态会被
+    //   visibleActions 过滤掉，按钮永远不显示。
+    semantic: action.semantic || (action.action
+      ? String(action.action).toLowerCase()
+      : inferSemantic(action.id || action.key)),
     variant: mapActionVariant(action.variant || action.type, action.id || action.key),
     confirmMessage: action.confirm || action.confirmMessage,
     confirmTitle: action.confirmTitle || '确认操作',

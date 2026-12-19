@@ -767,7 +767,7 @@ ui_view_config:
           label: 组织视角
           tree_views: [security, management]
           default_tree_view: security
-          tabs: [org, org_unit]
+          tabs: [org, org_unit, org_role_assignment, org_adjustment]
         - key: position
           label: 岗位视角
           tree_views: [position_reports_to, position_matrix, position_project]

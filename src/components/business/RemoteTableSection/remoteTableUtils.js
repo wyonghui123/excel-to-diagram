@@ -112,20 +112,29 @@ export function resolveActionParams(params, { row, objectId, parentData } = {}) 
   const result = {}
   const rowData = row || {}
   const parent = parentData || {}
-  const resolveToken = (token) => {
+  const resolveTokenRaw = (token) => {
     // 行字段优先；无行上下文时 {id} 回落父对象 ID（section 级动作）
     if (Object.prototype.hasOwnProperty.call(rowData, token)
         && rowData[token] !== undefined && rowData[token] !== null) {
-      return String(rowData[token])
+      return rowData[token]
     }
-    if (token === 'id') return objectId === undefined || objectId === null ? '' : String(objectId)
-    if (parent[token] !== undefined && parent[token] !== null) return String(parent[token])
+    if (token === 'id') return objectId === undefined || objectId === null ? '' : objectId
+    if (parent[token] !== undefined && parent[token] !== null) return parent[token]
     return ''
   }
   for (const [key, value] of Object.entries(params || {})) {
-    result[key] = typeof value === 'string'
-      ? value.replace(/\{([^}]+)\}/g, (match, token) => resolveToken(token))
-      : value
+    if (typeof value !== 'string') {
+      result[key] = value
+      continue
+    }
+    // [OM-UI-P2 修复] 整个值就是单个占位符时保留原值类型（如 org_id: "{id}" 保持数字），
+    //   避免 service 动作 arg_map 收到字符串导致 int 校验失败；混合文本按字符串插值。
+    const pure = value.match(/^\{([^}]+)\}$/)
+    if (pure) {
+      result[key] = resolveTokenRaw(pure[1])
+    } else {
+      result[key] = value.replace(/\{([^}]+)\}/g, (match, token) => String(resolveTokenRaw(token)))
+    }
   }
   return result
 }

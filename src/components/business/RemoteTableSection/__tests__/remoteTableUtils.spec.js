@@ -95,9 +95,12 @@ describe('remoteTableUtils', () => {
       { org_id: '{id}', role: '{role_code}', parent: '{code}', id: '{id}' },
       { row: { id: 501, role_code: 'manager' }, objectId: 12, parentData: { code: 'HQ' } }
     )
-    expect(params).toEqual({ org_id: '501', role: 'manager', parent: 'HQ', id: '501' })
+    // 纯占位符保留原值类型（数字 id 仍为数字），混合文本仍为字符串
+    expect(params).toEqual({ org_id: 501, role: 'manager', parent: 'HQ', id: 501 })
     expect(resolveActionParams({ org_id: '{id}' }, { objectId: 7 }))
-      .toEqual({ org_id: '7' })
+      .toEqual({ org_id: 7 })
+    expect(resolveActionParams({ label: 'org-{id}-{code}' }, { objectId: 7, parentData: { code: 'HQ' } }))
+      .toEqual({ label: 'org-7-HQ' })
   })
 })
 

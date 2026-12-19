@@ -302,6 +302,10 @@
           "items": { "type": "string", "minLength": 1 }
         },
         "default_tab": { "type": "string" },
+        "tabs": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
         "state_key": { "type": "string" }
       }
     },

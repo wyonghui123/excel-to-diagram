@@ -446,6 +446,12 @@ async function runBusinessAction(action) {
 }
 
 async function handleObjectPageAction({ action }) {
+  // [OM-UI-P3 2026-12-19] 业务动作（YAML detail.actions 带 action 字段）优先派发，
+  // 避免 id 为 submit / cancel 等通用词时被误判为表单保存/取消编辑动作。
+  if (action.action) {
+    await runBusinessAction(action)
+    return
+  }
   const key = action.key || action.id
 
   switch (key) {

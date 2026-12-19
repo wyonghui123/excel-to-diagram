@@ -89,6 +89,13 @@ class UIConfigBuilder:
                     _detail['actions'] = _declared_actions
                 config['ui_view_config'] = _built_safe
 
+        # [OM-UI-P3 2026-12-19] /api/v2/meta/<obj>/ui-config 出口合并对象级 ui_actions → detail.actions，
+        # 与 bo_framework.get_schema / schema_loader.load_schema 口径一致；否则调整单/层级版本等
+        # 显式 detail 对象的业务动作按钮在前端不可见。
+        if config.get('ui_view_config') and getattr(meta_obj, 'ui_actions', None):
+            from meta.core.ui_view_derivation import ensure_detail
+            config['ui_view_config'] = ensure_detail(config['ui_view_config'], meta_obj)
+
         fields_info = []
         field_constraints = []
 
