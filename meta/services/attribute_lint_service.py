@@ -18,6 +18,8 @@
 import logging
 from typing import Any, Dict, Optional
 
+from meta.core.attribute_origin import (
+    DEFAULT_ORIGIN, ORIGIN_EXTENSION, ORIGIN_TENANT)
 from meta.core.models_enums import ObjectType
 from meta.core.coercion import as_int, as_bool
 
@@ -89,12 +91,20 @@ class AttributeLintService:
                     field_name='code',
                 )
         elif self._platform_code_exists(code, exclude_id=exclude_id):
-            raise AttributeLintError(
-                f"属性编码 '{code}' 已被平台层定义占用。租户层不得与平台层重名，"
-                '请换一个编码或直接复用平台层定义。',
-                rule='attribute_code_conflict_platform',
-                field_name='code',
-            )
+            origin = str(data.get('origin') or '').strip() or DEFAULT_ORIGIN
+            shadow_ok = origin == ORIGIN_EXTENSION
+            if origin == ORIGIN_TENANT:
+                # [CD-6] 平台默认 < 扩展包基线 < 租户覆盖：已物化扩展包基线的
+                # 平台编码允许租户再建覆盖行；无基线的平台编码仍禁止租户占用。
+                shadow_ok = self._tenant_baseline_exists(
+                    tenant_id, code, exclude_id=exclude_id)
+            if not shadow_ok:
+                raise AttributeLintError(
+                    f"属性编码 '{code}' 已被平台层定义占用。租户层不得与平台层重名，"
+                    '请换一个编码或直接复用平台层定义。',
+                    rule='attribute_code_conflict_platform',
+                    field_name='code',
+                )
 
         # L2 使用分级越界：参与计算 / 需索引 / 被引用 / 有生命周期 / 切权限的属性不进字典
         if usage_class not in ACTIVE_USAGE_CLASSES and status == 'active':
@@ -200,6 +210,19 @@ class AttributeLintService:
         sql = (f'SELECT id FROM {self.DEFINITION_TABLE} '
                'WHERE tenant_id = 0 AND code = ?')
         params = [code]
+        if exclude_id is not None:
+            sql += ' AND id != ?'
+            params.append(exclude_id)
+        sql += ' LIMIT 1'
+        return bool(self._query(sql, params))
+
+    def _tenant_baseline_exists(self, tenant_id: int, code: str,
+                                exclude_id: Optional[int] = None) -> bool:
+        """本租户是否存在该 code 的扩展包物化基线行（CD-6 覆盖链前提）。"""
+        sql = (f'SELECT id FROM {self.DEFINITION_TABLE} '
+               'WHERE tenant_id = ? AND code = ? AND origin = ? '
+               "AND source_package_code <> ''")
+        params = [tenant_id, code, ORIGIN_EXTENSION]
         if exclude_id is not None:
             sql += ' AND id != ?'
             params.append(exclude_id)

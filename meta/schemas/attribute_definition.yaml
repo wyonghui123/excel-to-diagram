@@ -5,8 +5,11 @@
 # 设计边界（重要）:
 #   1. 本表只装「描述性 / 分析性」属性。参与计算、需索引、被引用、有生命周期、切权限的属性
 #      一律走 attribute_promotion 提为物理字段，不在本表落地。
-#   2. tenant_id = 0 表示平台层定义（全租户可见）；> 0 表示租户私有定义。
-#      唯一键含 tenant_id ⇒ 跨租户可重名，平台层与租户层不可重名。
+#   2. tenant_id = 0 表示平台层定义（全租户可见）；> 0 表示租户层定义。
+#      三层来源 origin（platform < extension < tenant）由 meta/core/attribute_origin.py 定义：
+#      扩展包基线物化到目标租户行（origin=extension + source_package_code/version），
+#      租户覆盖为 origin=tenant；同租户同 code 允许 baseline 与 override 并存、按层解析。
+#      唯一键含 tenant_id/code/origin/source_package_code ⇒ 跨租户可重名，同租户多层可并存。
 #   3. 命名空间三段：平台层属性码不得与任一已注册对象的字段名重名；租户层不得与平台层重名。
 #      跨表比对 DSL 表达不了，由应用层 lint 强制（见 attribute lint 服务）。
 #   4. data_type 一经写入不可变更 —— 改类型视为新属性，换 code 重开。历史值语义会断裂。
@@ -24,7 +27,7 @@ semantics:
   meaning: 可扩展属性定义
   category: business_object  # [p2 B9.3 2026-12-16] 生命周期对象（含废弃流转），非纯启停主数据
   # 平台层与租户层各自独立编号，故为复合业务键
-  business_key: [tenant_id, code]
+  business_key: [tenant_id, code, origin, source_package_code]
   display_name_field: name
   aliases:
     - 属性字典
@@ -348,6 +351,50 @@ fields:
     ui:
       widget: textarea
 
+  # [CD-6] 来源与宿主 provenance：枚举/优先级由 meta/core/attribute_origin.py 定义，
+  # 本 schema 只存编码；字段由宿主物化/包交付写入，不随 Customizing Package 导出。
+  - id: origin
+    name: 来源层级
+    type: string
+    db_column: origin
+    required: true
+    default: tenant
+    max_length: 20
+    description: 行来源层级（platform / extension / tenant），编码由 meta/core/attribute_origin.py 定义
+    semantics:
+      meaning: 定义行来源层级（决定同 code 解析优先级）
+      data_category: code
+    ui:
+      widget: input
+
+  - id: source_package_code
+    name: 来源包编码
+    type: string
+    db_column: source_package_code
+    required: true
+    default: ''
+    max_length: 128
+    description: 扩展包基线来源包编码（origin=extension 时由宿主写入；租户/平台行为空串）
+    semantics:
+      meaning: 物化基线来源包编码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: source_package_version
+    name: 来源包版本
+    type: string
+    db_column: source_package_version
+    required: true
+    default: ''
+    max_length: 40
+    description: 扩展包基线来源包版本（origin=extension 时由宿主写入；租户/平台行为空串）
+    semantics:
+      meaning: 物化基线来源包版本
+      data_category: code
+    ui:
+      widget: input
+
   - id: created_at
     name: 创建时间
     type: datetime
@@ -428,8 +475,8 @@ rules:
       confirm_message: "废弃后不可再启用，历史值仍可读。确定废弃？"
 
 indexes:
-  # 平台层与租户层各自独立编号；跨租户允许重名
-  - fields: [tenant_id, code]
+  # 平台层 / 扩展包基线 / 租户覆盖各自独立编号；跨租户、同租户多层允许同 code 并存
+  - fields: [tenant_id, code, origin, source_package_code]
     unique: true
     name: idx_attribute_definition_tenant_code
   - fields: [tenant_id, status]

@@ -550,10 +550,16 @@ class TestSchema:
     def test_attribute_definition(self):
         doc = _load('attribute_definition')
         assert doc['table_name'] == 'attribute_definitions'
-        assert doc['semantics']['business_key'] == ['tenant_id', 'code']
+        assert doc['semantics']['business_key'] == [
+            'tenant_id', 'code', 'origin', 'source_package_code']
         tenant = next(f for f in doc['fields'] if f['id'] == 'tenant_id')
         assert tenant['default'] == 0
-        assert {'fields': ['tenant_id', 'code'], 'unique': True,
+        fields = {f['id']: f for f in doc['fields']}
+        assert fields['origin']['default'] == 'tenant'
+        assert fields['source_package_code']['default'] == ''
+        assert fields['source_package_version']['default'] == ''
+        assert {'fields': ['tenant_id', 'code', 'origin',
+                           'source_package_code'], 'unique': True,
                 'name': 'idx_attribute_definition_tenant_code'} in doc['indexes']
         assert doc['ui_view_config']['skip_auto_menu'] is True
 
@@ -562,8 +568,10 @@ class TestSchema:
         assert doc['table_name'] == 'attribute_scopes'
         scope_type = next(f for f in doc['fields'] if f['id'] == 'scope_type')
         assert [v['value'] for v in scope_type['enum_values']] == ['object', 'item_group']
-        assert {'fields': ['tenant_id', 'attribute_id', 'scope_type', 'scope_ref'],
-                'unique': True, 'name': 'idx_attribute_scope_tenant_attr_scope'} in doc['indexes']
+        assert {'fields': ['tenant_id', 'attribute_id', 'scope_type',
+                           'scope_ref', 'origin', 'source_package_code'],
+                'unique': True,
+                'name': 'idx_attribute_scope_tenant_attr_scope'} in doc['indexes']
 
     def test_party_attribute_values(self):
         doc = _load('party_attribute_values')

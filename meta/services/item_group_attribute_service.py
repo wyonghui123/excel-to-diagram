@@ -21,7 +21,11 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from meta.core.audit_service import AuditService
+from meta.core.attribute_origin import (
+    ATTRIBUTE_ORIGINS, DEFAULT_ORIGIN, ORIGIN_EXTENSION,
+    row_layer_rank)
 from meta.core.coercion import as_bool, is_blank
+from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import apply_tenant_scope
 
 _TABLE = 'item_group_attributes'
@@ -72,8 +76,25 @@ class ItemGroupAttributeService:
     # ------------------------------------------------------------------
     # 维护
     # ------------------------------------------------------------------
-    def upsert(self, data: Dict[str, Any]) -> Dict[str, Any]:
-        """按 (item_group_id, attribute_code) 新增或更新一条模板行。"""
+    def upsert(self, data: Dict[str, Any], *,
+               origin: str = DEFAULT_ORIGIN,
+               source_package_code: str = '',
+               source_package_version: str = '',
+               tenant_id: Optional[int] = None) -> Dict[str, Any]:
+        """按 (item_group_id, attribute_code, origin, source_package_code) 新增或更新模板行。
+
+        默认 ``origin='tenant'``：租户维护不覆盖扩展包基线行（baseline 与 override 并存）；
+        包交付适配器以 ``origin='extension'`` + provenance 写租户物化基线。
+        """
+        origin = str(origin or DEFAULT_ORIGIN).strip()
+        if origin not in ATTRIBUTE_ORIGINS:
+            raise ItemGroupAttributeError(
+                f'未知来源层级: {origin}', 'ORIGIN_INVALID', 'origin')
+        source_package_code = str(source_package_code or '').strip()
+        source_package_version = str(source_package_version or '').strip()
+        if origin != ORIGIN_EXTENSION:
+            source_package_code = ''
+            source_package_version = ''
         payload = self._pick_writable(data)
         group_id = payload.get('item_group_id')
         if group_id in (None, ''):
@@ -88,7 +109,9 @@ class ItemGroupAttributeService:
         definition = self._require_definition(code)
         payload['attribute_code'] = code
 
-        existing = self._find_row(group_id, code)
+        existing = self._find_row(
+            group_id, code, origin=origin,
+            source_package_code=source_package_code)
         if 'is_required' in payload:
             payload['is_required'] = 1 if as_bool(payload['is_required']) else 0
         if 'display_order' in payload and payload['display_order'] is not None:
@@ -101,6 +124,9 @@ class ItemGroupAttributeService:
 
         if existing is not None:
             changes = {k: v for k, v in payload.items() if k != 'item_group_id'}
+            if origin == ORIGIN_EXTENSION:
+                changes['source_package_code'] = source_package_code
+                changes['source_package_version'] = source_package_version
             if not changes:
                 return existing
             with self.ds.transaction():
@@ -109,6 +135,12 @@ class ItemGroupAttributeService:
                             old_data=existing, new_data=changes)
             return self.ds.find_by_id(_TABLE, existing['id']) or {}
 
+        payload['origin'] = origin
+        payload['source_package_code'] = source_package_code
+        payload['source_package_version'] = source_package_version
+        if tenant_id is not None:
+            # 包交付/显式租户物化：不依赖数据源的当前租户上下文注入
+            payload['tenant_id'] = int(tenant_id)
         with self.ds.transaction():
             row_id = self.ds.insert(_TABLE, payload)
             self._audit('CREATE', row_id, new_data=dict(payload))
@@ -221,24 +253,66 @@ class ItemGroupAttributeService:
         return chain
 
     def _rows_for_group(self, group_id: Any) -> List[Dict[str, Any]]:
+        """类目自身模板行；同 code 按来源层级取生效行（tenant > extension）。"""
         sql = (f"SELECT * FROM {_TABLE} WHERE item_group_id = ?"
                " ORDER BY display_order ASC, id ASC")
         sql, params = apply_tenant_scope(sql, [group_id], _TABLE,
                                          data_source=self.ds)
-        return self.ds.query(sql, params)
+        rows = self.ds.query(sql, params) or []
+        best: Dict[str, Any] = {}
+        best_key: Dict[str, tuple] = {}
+        for row in rows:
+            code = str(row.get('attribute_code') or '')
+            row_id = int(row.get('id') or 0)
+            rank = row_layer_rank(row)
+            key = (rank, row_id)
+            if code in best_key and key < best_key[code]:
+                continue
+            best_key[code] = key
+            best[code] = row
+        return sorted(
+            best.values(),
+            key=lambda row: (row.get('display_order') or 100,
+                             str(row.get('attribute_code') or '')))
 
-    def _find_row(self, group_id: Any, code: str) -> Optional[Dict[str, Any]]:
-        sql = f"SELECT * FROM {_TABLE} WHERE item_group_id = ? AND attribute_code = ?"
-        sql, params = apply_tenant_scope(sql, [group_id, code], _TABLE,
-                                         data_source=self.ds)
-        rows = self.ds.query(sql, params)
-        return rows[0] if rows else None
+    def _find_row(self, group_id: Any, code: str, *,
+                  origin: str = DEFAULT_ORIGIN,
+                  source_package_code: str = '') -> Optional[Dict[str, Any]]:
+        sql = (f"SELECT * FROM {_TABLE} WHERE item_group_id = ? "
+               "AND attribute_code = ? AND origin = ?")
+        params: List[Any] = [group_id, code, origin]
+        if origin == ORIGIN_EXTENSION:
+            sql += " AND source_package_code = ?"
+            params.append(source_package_code)
+        else:
+            sql += " AND (source_package_code IS NULL OR source_package_code = '')"
+        sql, scoped_params = apply_tenant_scope(sql, params, _TABLE,
+                                                data_source=self.ds)
+        rows = self.ds.query(sql, scoped_params) or []
+        if not rows:
+            if origin != ORIGIN_EXTENSION:
+                return None
+            # 跨包编码变更（或旧包基线）时沿用同 code 的最新扩展基线行，
+            # upsert 时会把 provenance 更新为当前包（保留租户覆盖行不动）。
+            fallback_sql = (f"SELECT * FROM {_TABLE} WHERE item_group_id = ? "
+                            "AND attribute_code = ? AND origin = ?")
+            fallback_sql, fallback_params = apply_tenant_scope(
+                fallback_sql, [group_id, code, origin], _TABLE,
+                data_source=self.ds)
+            fallback_rows = self.ds.query(fallback_sql, fallback_params) or []
+            return sorted(
+                fallback_rows,
+                key=lambda row: int(row.get('id') or 0),
+                reverse=True)[0] if fallback_rows else None
+        return sorted(
+            rows, key=lambda row: int(row.get('id') or 0), reverse=True)[0]
 
     def _require_definition(self, code: str) -> Dict[str, Any]:
-        """按编码取属性定义（平台层优先）；必须存在且 active（I-19）。"""
-        sql = (f"SELECT * FROM {_DEF_TABLE} WHERE code = ?"
-               " ORDER BY CASE WHEN tenant_id = 0 THEN 0 ELSE 1 END, id ASC")
-        rows = self.ds.query(sql, [code])
+        """按编码取生效属性定义（origin 层级 tenant > extension > platform）；必须 active（I-19）。"""
+        tenant_id = int(current_tenant_id() or 0)
+        sql = (f"SELECT * FROM {_DEF_TABLE} WHERE code = ? "
+               "AND tenant_id IN (0, ?)")
+        rows = self.ds.query(sql, [code, tenant_id]) or []
         if not rows:
             raise ItemGroupAttributeError(
                 f'属性定义不存在: {code}', 'ATTRIBUTE_NOT_FOUND', 'attribute_code')
@@ -247,7 +321,10 @@ class ItemGroupAttributeService:
             raise ItemGroupAttributeError(
                 f'属性 {code} 已停用 / 废弃，不允许写入模板',
                 'ATTRIBUTE_INACTIVE', 'attribute_code')
-        return active[0]
+        ranked = sorted(
+            active,
+            key=lambda row: (row_layer_rank(row), int(row.get('id') or 0)))
+        return ranked[-1]
 
     # ------------------------------------------------------------------
     # 默认值解析（data_type + value_domain）

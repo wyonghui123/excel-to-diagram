@@ -29,6 +29,7 @@ import weakref
 from collections import OrderedDict
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from meta.core.coercion import as_int
+from meta.core.attribute_origin import effective_origin, row_layer_rank
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
 logger = logging.getLogger(__name__)
@@ -220,9 +221,17 @@ class AttributeProvider:
         tenant = self.tenant_id if tenant_id is None else _as_int(tenant_id)
         if self.ds is None:
             return []
+        def_cols = self._table_columns('attribute_definitions')
+        scope_cols = self._table_columns('attribute_scopes')
+        extra_select = ''
+        if 'origin' in def_cols:
+            extra_select += ', d.origin AS definition_origin'
+        if 'origin' in scope_cols:
+            extra_select += ', s.origin AS scope_origin'
         sql = (
             'SELECT d.id AS attribute_id, d.code, d.name AS label, '
-            'd.data_type, d.usage_class, d.tenant_id, s.scope_type '
+            'd.data_type, d.usage_class, d.tenant_id, s.scope_type'
+            + extra_select + ' '
             'FROM attribute_scopes s '
             'JOIN attribute_definitions d ON d.id = s.attribute_id '
             "WHERE s.scope_type = 'object' AND s.scope_ref = ? "
@@ -238,17 +247,30 @@ class AttributeProvider:
                            bo_id, exc)
             return []
 
-        # 同 code 平台层与租户层并存时，租户层优先（列表顺序已按 tenant_id 升序，
-        # 平台层 0 在前，故后者覆盖前者）
+        # 同 code 按来源层级取优（platform < extension < tenant），同层不累加
         resolved: Dict[str, Dict[str, Any]] = {}
+        resolved_rank: Dict[str, int] = {}
         for row in rows:
-            resolved[str(row.get('code'))] = {
+            code = str(row.get('code'))
+            rank = row_layer_rank({
+                'tenant_id': row.get('tenant_id'),
+                'origin': row.get('scope_origin') or row.get('definition_origin'),
+            })
+            if code in resolved_rank and rank < resolved_rank[code]:
+                continue
+            resolved_rank[code] = rank
+            resolved[code] = {
                 'attribute_id': row.get('attribute_id'),
                 'code': row.get('code'),
                 'label': row.get('label'),
                 'data_type': row.get('data_type'),
                 'scope_level': row.get('scope_type') or 'object',
                 'tenant_id': row.get('tenant_id'),
+                'origin': effective_origin({
+                    'tenant_id': row.get('tenant_id'),
+                    'origin': row.get('definition_origin')
+                              or row.get('scope_origin'),
+                }),
             }
         return sorted(resolved.values(), key=lambda item: str(item['code']))
 
@@ -382,8 +404,15 @@ class AttributeProvider:
     def _load_definitions(self, tenant: int,
                           codes: Tuple[str, ...]) -> Dict[str, Dict[str, Any]]:
         placeholders = ','.join('?' for _ in codes)
+        def_cols = self._table_columns('attribute_definitions')
+        extra_cols = [
+            col for col in ('origin', 'source_package_code',
+                            'source_package_version')
+            if col in def_cols]
+        extra = (', ' + ', '.join(extra_cols)) if extra_cols else ''
         sql = (
-            'SELECT id, tenant_id, code, name, data_type, status, revision '
+            'SELECT id, tenant_id, code, name, data_type, status, revision'
+            + extra + ' '
             'FROM attribute_definitions '
             'WHERE code IN (%s) AND tenant_id IN (0, ?)' % placeholders
         )
@@ -393,9 +422,13 @@ class AttributeProvider:
             logger.warning('[attribute_provider] 属性定义读取失败: %s', exc)
             return {}
 
-        # 平台层（0）在前、租户层在后 → 同 code 时后写覆盖 = 租户优先
-        ordered = sorted(rows, key=lambda row: 0 if _as_int(
-            row.get('tenant_id')) == 0 else 1)
+        # 来源层级 platform(0) < extension(1) < tenant(2)；同层按 id 升序覆盖（后装优先）
+        ordered = sorted(
+            rows,
+            key=lambda row: (
+                row_layer_rank(row),
+                _as_int(row.get('id')),
+            ))
         return {str(row.get('code')): row for row in ordered}
 
     def _load_rows(self, cfg: Dict[str, str], columns: Iterable[str],

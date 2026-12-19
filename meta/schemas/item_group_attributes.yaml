@@ -6,6 +6,9 @@
 #  - 属性必须存在且 status='active'（I-19）；停用属性不得新增模板
 #  - 父类目模板对子类目生效：读取时沿 parent_id 向上合并，子类目同 code 覆盖父类目，
 #    不复制模板行（I-20）；生效范围判定由 ItemGroupAttributeService 负责
+#  - [CD-6] 三层来源 origin（platform < extension < tenant，见 meta/core/attribute_origin.py）：
+#    扩展包基线物化到目标租户行（origin=extension + source_package_code/version），租户覆盖
+#    为 origin=tenant；同一类目同属性允许 baseline 与 override 并存，按层级别取生效行
 #  - 本表是子表：由 item_groups 详情的 child_sections 挂载，不单独出菜单
 
 id: item_group_attribute
@@ -18,7 +21,7 @@ aspects: [audit_aspect]
 semantics:
   meaning: 物料组属性模板
   category: link_entity
-  business_key: [item_group_id, attribute_code]
+  business_key: [item_group_id, attribute_code, origin, source_package_code]
   display_name_field: attribute_code
 
 tenancy: tenant
@@ -171,11 +174,55 @@ fields:
     ui:
       widget: number
 
+  # [CD-6] 来源与宿主 provenance：枚举/优先级由 meta/core/attribute_origin.py 定义，
+  # 本 schema 只存编码；字段由宿主物化/包交付写入，不随 Customizing Package 导出。
+  - id: origin
+    name: 来源层级
+    type: string
+    db_column: origin
+    required: true
+    default: tenant
+    max_length: 20
+    description: 行来源层级（extension / tenant），编码由 meta/core/attribute_origin.py 定义
+    semantics:
+      meaning: 模板行来源层级（决定同属性解析优先级）
+      data_category: code
+    ui:
+      widget: input
+
+  - id: source_package_code
+    name: 来源包编码
+    type: string
+    db_column: source_package_code
+    required: true
+    default: ''
+    max_length: 128
+    description: 扩展包基线来源包编码（origin=extension 时由宿主写入；租户行为空串）
+    semantics:
+      meaning: 物化基线来源包编码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: source_package_version
+    name: 来源包版本
+    type: string
+    db_column: source_package_version
+    required: true
+    default: ''
+    max_length: 40
+    description: 扩展包基线来源包版本（origin=extension 时由宿主写入；租户行为空串）
+    semantics:
+      meaning: 物化基线来源包版本
+      data_category: code
+    ui:
+      widget: input
+
 indexes:
-  - fields: [item_group_id, attribute_code]
+  - fields: [item_group_id, attribute_code, origin, source_package_code]
     unique: true
     name: uq_item_group_attribute
-    description: 同一类目下同一属性只允许一条模板行
+    description: 同一类目下同一属性按来源层级各允许一条模板行（baseline 与 override 并存）
   - fields: [attribute_code]
     name: idx_item_group_attribute_code
     description: 按属性反查使用了该模板的类目

@@ -753,6 +753,205 @@ def test_attribute_dictionary_adapter_insert_update_validate_and_export(db):
     assert re_plan['disposition_counts'] == {'skip': 3}
 
 
+def test_cd6_attribute_provenance_override_preserve_and_tenant_isolation(db):
+    from meta.core.tenant_context import tenant_scope
+    from meta.services.attribute_scope_service import AttributeScopeService
+    from meta.services.item_group_attribute_service import (
+        ItemGroupAttributeService)
+
+    svc = RulePackageDeliveryService(db.ds)
+    approval = {'APPROVED_PACKAGE_INSTALL': '1'}
+    v1 = cp.build_package_manifest(
+        package_code='acme.cd6.layered', publisher='acme', version='1.0.0',
+        scope='*', components=[_attribute_component(
+            [_attribute_definition_row(code='CD6_PAINT', name='平台基线')])])
+    svc.apply_import(v1, tenant_id=101, approval_env=approval)
+    baseline_id, origin, pkg_code, pkg_version = db.conn.execute(
+        "SELECT id, origin, source_package_code, source_package_version "
+        "FROM attribute_definitions WHERE tenant_id = 101 "
+        "AND code = 'CD6_PAINT'").fetchone()
+    assert (origin, pkg_code, pkg_version) == (
+        'extension', 'acme.cd6.layered', '1.0.0')
+
+    # 租户覆盖行与基线同 code 并存（origin=tenant）
+    db.conn.execute(
+        'INSERT INTO attribute_definitions '
+        '(tenant_id, code, name, data_type, usage_class, value_domain_type, '
+        'multi_value_flag, is_configurable, status, revision, origin, '
+        'source_package_code, source_package_version) '
+        "VALUES (101, 'CD6_PAINT', '租户覆盖', 'string', 'descriptive', "
+        "'none', 0, 0, 'active', 1, 'tenant', '', '')")
+    db.conn.commit()
+    override_id = db.conn.execute(
+        "SELECT id FROM attribute_definitions WHERE tenant_id = 101 "
+        "AND code = 'CD6_PAINT' AND origin = 'tenant'").fetchone()[0]
+    assert override_id != baseline_id
+
+    group_id = 90002
+    db.conn.execute(
+        'INSERT INTO item_groups '
+        '(id, code, name, status, default_charge_basis, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+        (group_id, 'CD6_GRP', 'CD-6 物料组', 'active', 'INVENTORY', 101))
+    db.conn.commit()
+
+    scope_row = {
+        'attribute_id': baseline_id,
+        'scope_type': 'item_group',
+        'scope_ref': 'CD6_GRP',
+        'required_flag': True,
+        'seq': 10,
+        'status': 'active',
+    }
+    group_row = {
+        'item_group_id': group_id,
+        'attribute_code': 'CD6_PAINT',
+        'is_required': True,
+        'display_order': 10,
+    }
+    v2 = cp.build_package_manifest(
+        package_code='acme.cd6.layered', publisher='acme', version='1.0.1',
+        scope='*', components=[_attribute_component(
+            [_attribute_definition_row(code='CD6_PAINT', name='基线 v2')],
+            [scope_row], [group_row])])
+    base_v1 = {'attribute_dictionary': {
+        'attribute_definition': [
+            _attribute_definition_row(code='CD6_PAINT', name='平台基线')]}}
+    plan_v2 = svc.plan_import(
+        v2, tenant_id=101, previous_version='1.0.0', base_rows=base_v1)
+    applied_v2 = svc.apply_import(
+        v2, tenant_id=101, previous_version='1.0.0', base_rows=base_v1,
+        approval_env={'APPROVED_PACKAGE_UPGRADE': '1'})
+    assert applied_v2['applied'] is True
+    assert plan_v2['disposition_counts'] == {'update': 1, 'insert': 2}
+    assert applied_v2['write_count'] == 3
+
+    assert db.conn.execute(
+        "SELECT name FROM attribute_definitions WHERE id = ?",
+        (baseline_id,)).fetchone()[0] == '基线 v2'
+    assert db.conn.execute(
+        'SELECT source_package_version FROM attribute_definitions '
+        'WHERE id = ?', (baseline_id,)).fetchone()[0] == '1.0.1'
+    assert tuple(db.conn.execute(
+        'SELECT name, origin FROM attribute_definitions WHERE id = ?',
+        (override_id,)).fetchone()) == ('租户覆盖', 'tenant')
+    assert _count(
+        db, 'SELECT COUNT(*) FROM attribute_definitions WHERE '
+            "tenant_id = 101 AND code = 'CD6_PAINT'") == 2
+
+    scope_meta = db.conn.execute(
+        'SELECT origin, source_package_code, source_package_version '
+        'FROM attribute_scopes WHERE tenant_id = 101 AND attribute_id = ? '
+        "AND scope_type = 'item_group' AND scope_ref = 'CD6_GRP'",
+        (baseline_id,)).fetchone()
+    assert tuple(scope_meta) == ('extension', 'acme.cd6.layered', '1.0.1')
+    resolved = AttributeScopeService(db.ds).resolve(
+        101, 'contract_obligation', 'CD6_GRP')
+    assert list(resolved) == [override_id]
+    assert resolved[override_id]['required'] is True
+
+    group_baseline = db.conn.execute(
+        'SELECT id, origin, source_package_code, source_package_version '
+        'FROM item_group_attributes WHERE tenant_id = 101 '
+        'AND item_group_id = ? AND attribute_code = ?', (
+            group_id, 'CD6_PAINT')).fetchone()
+    assert tuple(group_baseline[1:]) == (
+        'extension', 'acme.cd6.layered', '1.0.1')
+    with tenant_scope(101):
+        ItemGroupAttributeService(db.ds).upsert({
+            'item_group_id': group_id,
+            'attribute_code': 'CD6_PAINT',
+            'is_required': False,
+        }, tenant_id=101)
+        assert _count(
+            db, 'SELECT COUNT(*) FROM item_group_attributes '
+                'WHERE tenant_id = 101 AND item_group_id = ? '
+                "AND attribute_code = 'CD6_PAINT'", (group_id,)) == 2
+        effective = ItemGroupAttributeService(db.ds).list_for_group(group_id)
+        assert len(effective) == 1
+        assert effective[0]['origin'] == 'tenant'
+
+    # 基线升级只更新基线行，保留租户覆盖与同一租户其它行
+    scope_v2_101 = _count(
+        db, 'SELECT COUNT(*) FROM attribute_scopes WHERE tenant_id = 101')
+    v3 = cp.build_package_manifest(
+        package_code='acme.cd6.layered', publisher='acme', version='1.0.2',
+        scope='*', components=[_attribute_component(
+            [_attribute_definition_row(code='CD6_PAINT', name='基线 v3')],
+            [scope_row],
+            [dict(group_row, display_order=30)])])
+    base_v2 = {'attribute_dictionary': {
+        'attribute_definition': [
+            _attribute_definition_row(code='CD6_PAINT', name='基线 v2')],
+        'item_group_attributes': [dict(group_row)],
+    }}
+    applied_v3 = svc.apply_import(
+        v3, tenant_id=101, previous_version='1.0.1', base_rows=base_v2,
+        approval_env={'APPROVED_PACKAGE_UPGRADE': '1'})
+    assert applied_v3['applied'] is True
+    # 基线定义 + 物料组模板更新；未变化的 scope 行 skip
+    assert applied_v3['write_count'] == 2
+    assert db.conn.execute(
+        'SELECT name FROM attribute_definitions WHERE id = ?',
+        (baseline_id,)).fetchone()[0] == '基线 v3'
+    assert db.conn.execute(
+        'SELECT name FROM attribute_definitions WHERE id = ?',
+        (override_id,)).fetchone()[0] == '租户覆盖'
+    assert _count(
+        db, 'SELECT COUNT(*) FROM attribute_scopes WHERE tenant_id = 101'
+    ) == scope_v2_101
+
+    # 跨租户隔离：同包（定义+范围）导入 102 只写 102，
+    # scope 引用重映射到 102 的物化基线定义
+    db.conn.execute(
+        'INSERT INTO item_groups '
+        '(id, code, name, status, default_charge_basis, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+        (90003, 'CD6_GRP', 'CD-6 物料组(102)', 'active', 'INVENTORY', 102))
+    db.conn.commit()
+    v2_scope_only = cp.build_package_manifest(
+        package_code='acme.cd6.layered', publisher='acme', version='1.0.1',
+        scope='*', components=[_attribute_component(
+            [_attribute_definition_row(code='CD6_PAINT', name='基线 v2')],
+            [scope_row])])
+    applied_102 = svc.apply_import(
+        v2_scope_only, tenant_id=102, approval_env=approval)
+    assert applied_102['applied'] is True
+    assert applied_102['write_count'] == 2
+    def_102 = db.conn.execute(
+        "SELECT id, origin, source_package_code FROM attribute_definitions "
+        "WHERE tenant_id = 102 AND code = 'CD6_PAINT'").fetchone()
+    assert def_102[0] != baseline_id
+    assert tuple(def_102[1:]) == ('extension', 'acme.cd6.layered')
+    scope_102 = db.conn.execute(
+        'SELECT attribute_id FROM attribute_scopes WHERE tenant_id = 102 '
+        "AND scope_type = 'item_group' AND scope_ref = 'CD6_GRP'").fetchone()
+    assert scope_102[0] == def_102[0]
+    assert _count(
+        db, 'SELECT COUNT(*) FROM attribute_definitions WHERE '
+            "tenant_id = 101 AND code = 'CD6_PAINT'") == 2
+    assert _count(
+        db, 'SELECT COUNT(*) FROM attribute_scopes WHERE tenant_id = 101') \
+        == scope_v2_101
+
+    # 导出只含本租户生效层（租户覆盖优先），且 provenance 不入包
+    exported = svc.export_package(
+        package_code='acme.cd6.layered.export', publisher='acme',
+        version='1.0.0', scope='*', tenant_id=101,
+        component_kinds=['attribute_dictionary'])
+    verified = cp.verify_package_zip(
+        base64.b64decode(exported['zip_base64']))
+    component = next(
+        item for item in verified['components']
+        if item['kind'] == 'attribute_dictionary')
+    definitions = component['payload']['attribute_definition']
+    assert len(definitions) == 1
+    assert definitions[0]['name'] == '租户覆盖'
+    assert 'origin' not in definitions[0]
+    assert 'source_package_code' not in definitions[0]
+    assert 'source_package_version' not in definitions[0]
+
+
 def _decision_table_row(code='cd4_limit_table', **overrides):
     row = {
         'code': code,

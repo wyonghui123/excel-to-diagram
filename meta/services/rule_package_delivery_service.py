@@ -24,6 +24,11 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from meta.core import customizing_package as cp
 from meta.core import doc_conversion_contract as doc_conversion
+from meta.core.attribute_origin import (
+    ORIGIN_EXTENSION,
+    baseline_provenance,
+    effective_origin,
+    row_layer_rank)
 from meta.core import extension_package_contract as extension
 from meta.core import schema_metadata
 from meta.core import upgrade_preview_contract as preview
@@ -317,8 +322,142 @@ class RulePackageDeliveryService:
             'package_type': CP_PACKAGE_TYPE,
         }
 
+    @staticmethod
+    def _prefer_effective_rows(
+            rows: Sequence[Mapping[str, Any]], key_fn,
+            package_code: Optional[str] = None) -> List[Dict[str, Any]]:
+        """按逻辑键去重：plan 只取扩展示基线（同包优先/最新），导出取最高层级行。"""
+        chosen: Dict[Any, Mapping[str, Any]] = {}
+        chosen_rank: Dict[Any, Tuple[int, ...]] = {}
+        pkg = str(package_code or '')
+        for row in rows:
+            key = key_fn(row)
+            layer = row_layer_rank(row)
+            row_id = int(row.get('id') or 0)
+            if package_code is not None:
+                cur = 1 if (
+                    str(row.get('origin') or '') == ORIGIN_EXTENSION
+                    and str(row.get('source_package_code') or '') == pkg
+                    and pkg) else 0
+                rank: Tuple[int, ...] = (cur, row_id)
+            else:
+                rank = (layer, row_id)
+            prev = chosen_rank.get(key)
+            if prev is not None and rank < prev:
+                continue
+            chosen_rank[key] = rank
+            chosen[key] = row
+        return [dict(row) for row in chosen.values()]
+
+    def _load_attribute_definitions(
+            self, tenant_id: int, *, baseline_only: bool,
+            package_code: Optional[str] = None) -> List[Dict[str, Any]]:
+        if baseline_only:
+            rows = self.ds.query(
+                "SELECT * FROM attribute_definitions "
+                "WHERE tenant_id = ? AND status = 'active' AND origin = ?",
+                (tenant_id, ORIGIN_EXTENSION)) or []
+            result = self._prefer_effective_rows(
+                rows, lambda row: str(row.get('code') or ''),
+                package_code=package_code or '')
+        else:
+            rows = self.ds.query(
+                "SELECT * FROM attribute_definitions "
+                "WHERE tenant_id = ? AND status = 'active'",
+                (tenant_id,)) or []
+            result = self._prefer_effective_rows(
+                rows, lambda row: str(row.get('code') or ''))
+        return sorted(result, key=lambda row: str(row.get('code') or ''))
+
+    def _load_attribute_scopes(
+            self, tenant_id: int, *, baseline_only: bool,
+            package_code: Optional[str] = None) -> List[Dict[str, Any]]:
+        if baseline_only:
+            rows = self.ds.query(
+                "SELECT * FROM attribute_scopes "
+                "WHERE tenant_id = ? AND status = 'active' AND origin = ?",
+                (tenant_id, ORIGIN_EXTENSION)) or []
+            result = self._prefer_effective_rows(
+                rows,
+                lambda row: (row.get('attribute_id'), row.get('scope_type'),
+                             row.get('scope_ref')),
+                package_code=package_code or '')
+            return sorted(result, key=lambda row: (
+                int(row.get('attribute_id') or 0),
+                str(row.get('scope_type') or ''),
+                str(row.get('scope_ref') or '')))
+        defs = self._load_attribute_definitions(tenant_id, baseline_only=False)
+        def_by_id = {row.get('id'): row for row in defs}
+        effective_def_by_code = {
+            str(row.get('code') or ''): row.get('id') for row in defs}
+        platform_defs = self.ds.query(
+            "SELECT id, code, origin FROM attribute_definitions "
+            "WHERE tenant_id = 0 AND status = 'active'") or []
+        for row in platform_defs:
+            def_by_id.setdefault(row.get('id'), dict(row))
+            effective_def_by_code.setdefault(
+                str(row.get('code') or ''), row.get('id'))
+        rows = self.ds.query(
+            "SELECT * FROM attribute_scopes "
+            "WHERE tenant_id = ? AND status = 'active'",
+            (tenant_id,)) or []
+        deduped = self._prefer_effective_rows(
+            rows,
+            lambda row: (
+                str((def_by_id.get(row.get('attribute_id')) or {}).get('code')
+                    or row.get('attribute_id')),
+                row.get('scope_type'), row.get('scope_ref')),
+        )
+        result: List[Dict[str, Any]] = []
+        for row in deduped:
+            item = dict(row)
+            ref_def = def_by_id.get(item.get('attribute_id')) or {}
+            code = str(ref_def.get('code') or '')
+            if code and effective_def_by_code.get(code) is not None:
+                item['attribute_id'] = effective_def_by_code[code]
+            scope_layer = row_layer_rank(row)
+            def_layer = row_layer_rank(ref_def) if ref_def else 0
+            item['_sort_key'] = (
+                max(scope_layer, def_layer),
+                int(item.get('attribute_id') or 0),
+                str(item.get('scope_type') or ''),
+                str(item.get('scope_ref') or ''))
+            result.append(item)
+        result.sort(key=lambda row: row['_sort_key'])
+        for row in result:
+            row.pop('_sort_key', None)
+        return result
+
+    def _load_item_group_attributes(
+            self, tenant_id: int, *, baseline_only: bool,
+            package_code: Optional[str] = None) -> List[Dict[str, Any]]:
+        if baseline_only:
+            rows = self.ds.query(
+                "SELECT * FROM item_group_attributes "
+                "WHERE tenant_id = ? AND origin = ?",
+                (tenant_id, ORIGIN_EXTENSION)) or []
+            result = self._prefer_effective_rows(
+                rows,
+                lambda row: (row.get('item_group_id'),
+                             str(row.get('attribute_code') or '')),
+                package_code=package_code or '')
+        else:
+            rows = self.ds.query(
+                "SELECT * FROM item_group_attributes WHERE tenant_id = ?",
+                (tenant_id,)) or []
+            result = self._prefer_effective_rows(
+                rows,
+                lambda row: (row.get('item_group_id'),
+                             str(row.get('attribute_code') or '')))
+        return sorted(result, key=lambda row: (
+            int(row.get('item_group_id') or 0),
+            str(row.get('attribute_code') or '')))
+
     def _load_existing_rows(self, tenant_id: Any, kind: str,
-                            entity: str) -> List[Dict[str, Any]]:
+                            entity: str, *,
+                            baseline_only: bool = False,
+                            package_code: Optional[str] = None
+                            ) -> List[Dict[str, Any]]:
         if entity == 'type_definition':
             rows = self.ds.query(
                 'SELECT * FROM type_definitions WHERE tenant_id = ?',
@@ -345,24 +484,17 @@ class RulePackageDeliveryService:
                 (int(tenant_id),))
             return [dict(row) for row in rows]
         if entity == 'attribute_definition':
-            rows = self.ds.query(
-                "SELECT * FROM attribute_definitions "
-                "WHERE tenant_id = ? AND status = 'active' ORDER BY code",
-                (int(tenant_id),))
-            return [dict(row) for row in rows]
+            return self._load_attribute_definitions(
+                int(tenant_id), baseline_only=baseline_only,
+                package_code=package_code)
         if entity == 'attribute_scope':
-            rows = self.ds.query(
-                "SELECT * FROM attribute_scopes "
-                "WHERE tenant_id = ? AND status = 'active' "
-                "ORDER BY attribute_id, scope_type, scope_ref",
-                (int(tenant_id),))
-            return [dict(row) for row in rows]
+            return self._load_attribute_scopes(
+                int(tenant_id), baseline_only=baseline_only,
+                package_code=package_code)
         if entity == 'item_group_attributes':
-            rows = self.ds.query(
-                'SELECT * FROM item_group_attributes WHERE tenant_id = ? '
-                'ORDER BY item_group_id, attribute_code',
-                (int(tenant_id),))
-            return [dict(row) for row in rows]
+            return self._load_item_group_attributes(
+                int(tenant_id), baseline_only=baseline_only,
+                package_code=package_code)
         if entity == 'decision_table':
             rows = self.ds.query(
                 "SELECT * FROM decision_tables "
@@ -413,11 +545,17 @@ class RulePackageDeliveryService:
                                baseline: Mapping[str, Any]
                                ) -> Dict[str, Dict[str, List[Dict[str, Any]]]]:
         rows: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
+        package_code = str(baseline.get('package_code') or '')
         for component in baseline.get('components') or ():
             kind = component['kind']
             entities = cp.component_spec(kind)['entities']
             for entity in entities:
-                loaded = self._load_existing_rows(tenant_id, kind, entity)
+                if kind == 'attribute_dictionary':
+                    loaded = self._load_existing_rows(
+                        tenant_id, kind, entity, baseline_only=True,
+                        package_code=package_code)
+                else:
+                    loaded = self._load_existing_rows(tenant_id, kind, entity)
                 if loaded:
                     rows.setdefault(kind, {})[entity] = loaded
         return rows
@@ -697,11 +835,20 @@ class RulePackageDeliveryService:
                                 PACKAGE_PLAN_STALE,
                                 '计划项未在基线 payload 中找到: %s:%s:%s'
                                 % (kind, item['entity'], key))
+                        if kind == 'rule_model':
+                            row_context = rule_model_context
+                        elif kind == 'attribute_dictionary':
+                            # [CD-6] 扩展包基线物化 provenance（目标租户行带包编码/版本）
+                            row_context = {
+                                'package_code': plan['package_code'],
+                                'package_version': plan['version'],
+                            }
+                        else:
+                            row_context = None
                         applied_rows += self._apply_component_row(
                             kind, item['entity'], row, tenant_key,
                             user_id=user_id, user_name=user_name,
-                            context=(rule_model_context
-                                     if kind == 'rule_model' else None))
+                            context=row_context)
                 results.append({
                     'component': kind, 'result': 'applied',
                     'rows': applied_rows})
@@ -1207,17 +1354,23 @@ class RulePackageDeliveryService:
     def _apply_attribute_dictionary_row(self, tenant_id: int, entity: str,
                                         row: Mapping[str, Any], *,
                                         user_id: Any = None,
-                                        user_name: Optional[str] = None
-                                        ) -> int:
-        if entity == 'attribute_definition':
-            return self._apply_attribute_definition_row(
-                tenant_id, row, user_id=user_id, user_name=user_name)
-        if entity == 'attribute_scope':
-            return self._apply_attribute_scope_row(
-                tenant_id, row, user_id=user_id, user_name=user_name)
-        if entity == 'item_group_attributes':
-            return self._apply_item_group_attribute_row(
-                tenant_id, row, user_id=user_id, user_name=user_name)
+                                        user_name: Optional[str] = None,
+                                        context: Optional[Mapping[str, Any]]
+                                        = None) -> int:
+        from meta.core.tenant_context import tenant_scope
+        with tenant_scope(int(tenant_id)):
+            if entity == 'attribute_definition':
+                return self._apply_attribute_definition_row(
+                    tenant_id, row, user_id=user_id, user_name=user_name,
+                    context=context)
+            if entity == 'attribute_scope':
+                return self._apply_attribute_scope_row(
+                    tenant_id, row, user_id=user_id, user_name=user_name,
+                    context=context)
+            if entity == 'item_group_attributes':
+                return self._apply_item_group_attribute_row(
+                    tenant_id, row, user_id=user_id, user_name=user_name,
+                    context=context)
         raise PackageDeliveryError(
             PACKAGE_COMPONENT_ADAPTER_MISSING,
             '实体未接适配器: %s' % entity)
@@ -1227,11 +1380,19 @@ class RulePackageDeliveryService:
         return tuple(cp.component_spec('attribute_dictionary')['entities'][
             entity]['export_fields'])
 
+    @staticmethod
+    def _attribute_provenance(
+            context: Optional[Mapping[str, Any]]) -> Dict[str, str]:
+        ctx = context or {}
+        return baseline_provenance(
+            ctx.get('package_code'), ctx.get('package_version'))
+
     def _apply_attribute_definition_row(self, tenant_id: int,
                                         row: Mapping[str, Any], *,
                                         user_id: Any = None,
-                                        user_name: Optional[str] = None
-                                        ) -> int:
+                                        user_name: Optional[str] = None,
+                                        context: Optional[Mapping[str, Any]]
+                                        = None) -> int:
         from meta.services.attribute_lint_service import (
             AttributeLintError, AttributeLintService)
         fields = self._attribute_export_fields('attribute_definition')
@@ -1242,9 +1403,15 @@ class RulePackageDeliveryService:
                 PACKAGE_COMPONENT_VALIDATION_FAILED,
                 'attribute_definition.code 不能为空')
         data['code'] = code
+        prov = self._attribute_provenance(context)
+        # 物化基线：只匹配 origin=extension 的本 tenant 行，租户覆盖行（origin=tenant）保持不动
         rows = self.ds.query(
-            'SELECT * FROM attribute_definitions '
-            'WHERE tenant_id = ? AND code = ?', (int(tenant_id), code))
+            "SELECT * FROM attribute_definitions "
+            "WHERE tenant_id = ? AND code = ? AND origin = ? "
+            "ORDER BY CASE WHEN source_package_code = ? THEN 0 ELSE 1 END, "
+            "id DESC LIMIT 1",
+            (int(tenant_id), code, ORIGIN_EXTENSION,
+             prov['source_package_code']))
         existing = dict(rows[0]) if rows else None
         if existing is not None:
             if str(data.get('data_type') or existing.get('data_type')) != str(
@@ -1254,6 +1421,7 @@ class RulePackageDeliveryService:
                     'attribute_definition.data_type 不可变更: %s' % code)
         effective = dict(existing or {})
         effective.update(data)
+        effective.update(prov)
         effective['tenant_id'] = int(tenant_id)
         try:
             AttributeLintService(self.ds).check_definition(
@@ -1267,41 +1435,75 @@ class RulePackageDeliveryService:
         if existing is not None:
             columns = [field for field in fields
                        if field != 'code' and field in data]
+            columns = list(dict.fromkeys(
+                columns + list(prov.keys())))
             if not columns:
                 return 0
             assignments = ', '.join('%s = ?' % col for col in columns)
+            values = {**data, **prov}
             self.ds.execute(
                 'UPDATE attribute_definitions SET %s '
                 'WHERE id = ? AND tenant_id = ?' % assignments,
-                tuple(data[col] for col in columns)
+                tuple(values[col] for col in columns)
                 + (existing['id'], int(tenant_id)))
             return 1
-        columns = ['tenant_id'] + [field for field in fields if field in data]
+        insert_data = dict(data)
+        insert_data.update(prov)
+        insert_data['tenant_id'] = int(tenant_id)
+        columns = [field for field in fields if field in insert_data]
+        columns = list(dict.fromkeys(columns + ['tenant_id'] + list(prov.keys())))
         placeholders = ', '.join('?' for _ in columns)
         self.ds.execute(
             'INSERT INTO attribute_definitions (%s) VALUES (%s)'
             % (', '.join(columns), placeholders),
-            tuple(tenant_id if col == 'tenant_id' else data[col]
-                  for col in columns))
+            tuple(insert_data.get(col) for col in columns))
         return 1
 
     def _apply_attribute_scope_row(self, tenant_id: int,
                                    row: Mapping[str, Any], *,
                                    user_id: Any = None,
-                                   user_name: Optional[str] = None) -> int:
+                                   user_name: Optional[str] = None,
+                                   context: Optional[Mapping[str, Any]]
+                                   = None) -> int:
         from meta.services.attribute_lint_service import (
             AttributeLintError, AttributeLintService)
         fields = self._attribute_export_fields('attribute_scope')
         data = {field: row.get(field) for field in fields if field in row}
-        attribute_id = data.get('attribute_id')
-        exists = self.ds.query(
-            'SELECT id FROM attribute_definitions WHERE id = ?',
-            (attribute_id,))
-        if not exists:
+        source_attribute_id = data.get('attribute_id')
+        source_rows = self.ds.query(
+            'SELECT id, code, tenant_id, origin, source_package_code '
+            'FROM attribute_definitions WHERE id = ?',
+            (source_attribute_id,))
+        if not source_rows:
             raise PackageDeliveryError(
                 PACKAGE_COMPONENT_VALIDATION_FAILED,
                 'attribute_scope.attribute_id 引用的属性不存在: %r'
-                % (attribute_id,))
+                % (source_attribute_id,))
+        attribute_code = str(source_rows[0].get('code') or '')
+        prov = self._attribute_provenance(context)
+        target_def = self.ds.query(
+            "SELECT id FROM attribute_definitions "
+            "WHERE tenant_id = ? AND code = ? AND origin = ? "
+            "ORDER BY CASE WHEN source_package_code = ? THEN 0 ELSE 1 END, "
+            "id DESC LIMIT 1",
+            (int(tenant_id), attribute_code, ORIGIN_EXTENSION,
+             prov['source_package_code']))
+        if target_def:
+            data['attribute_id'] = target_def[0].get('id')
+        else:
+            candidates = self.ds.query(
+                "SELECT id, tenant_id, origin FROM attribute_definitions "
+                "WHERE code = ? AND tenant_id IN (0, ?) AND status = 'active'",
+                (attribute_code, int(tenant_id))) or []
+            if not candidates:
+                raise PackageDeliveryError(
+                    PACKAGE_COMPONENT_VALIDATION_FAILED,
+                    'attribute_scope 目标属性不存在: %s' % attribute_code)
+            ranked = sorted(
+                candidates,
+                key=lambda item: (
+                    row_layer_rank(item), int(item.get('id') or 0)))
+            data['attribute_id'] = ranked[-1].get('id')
         try:
             AttributeLintService(self.ds).check_scope(data)
         except AttributeLintError as exc:
@@ -1312,44 +1514,61 @@ class RulePackageDeliveryService:
         key_fields = ('attribute_id', 'scope_type', 'scope_ref')
         key_values = tuple(data.get(field) for field in key_fields)
         rows = self.ds.query(
-            'SELECT * FROM attribute_scopes WHERE tenant_id = ? AND '
-            'attribute_id = ? AND scope_type = ? AND scope_ref = ?',
-            (int(tenant_id),) + key_values)
+            "SELECT * FROM attribute_scopes WHERE tenant_id = ? AND "
+            "attribute_id = ? AND scope_type = ? AND scope_ref = ? "
+            "AND origin = ? "
+            "ORDER BY CASE WHEN source_package_code = ? THEN 0 ELSE 1 END, "
+            "id DESC LIMIT 1",
+            (int(tenant_id),) + key_values
+            + (ORIGIN_EXTENSION, prov['source_package_code']))
         existing = dict(rows[0]) if rows else None
         if existing is not None:
             columns = [field for field in fields
                        if field not in key_fields and field in data]
+            columns = list(dict.fromkeys(
+                columns + list(prov.keys())))
             if not columns:
                 return 0
             assignments = ', '.join('%s = ?' % col for col in columns)
+            values = {**data, **prov}
             self.ds.execute(
                 'UPDATE attribute_scopes SET %s '
                 'WHERE id = ? AND tenant_id = ?' % assignments,
-                tuple(data[col] for col in columns)
+                tuple(values[col] for col in columns)
                 + (existing['id'], int(tenant_id)))
             return 1
-        columns = ['tenant_id'] + [field for field in fields if field in data]
+        insert_data = dict(data)
+        insert_data.update(prov)
+        insert_data['tenant_id'] = int(tenant_id)
+        columns = [field for field in fields if field in insert_data]
+        columns = list(dict.fromkeys(columns + ['tenant_id'] + list(prov.keys())))
         placeholders = ', '.join('?' for _ in columns)
         self.ds.execute(
             'INSERT INTO attribute_scopes (%s) VALUES (%s)'
             % (', '.join(columns), placeholders),
-            tuple(tenant_id if col == 'tenant_id' else data[col]
-                  for col in columns))
+            tuple(insert_data.get(col) for col in columns))
         return 1
 
     def _apply_item_group_attribute_row(self, tenant_id: int,
                                         row: Mapping[str, Any], *,
                                         user_id: Any = None,
-                                        user_name: Optional[str] = None
-                                        ) -> int:
+                                        user_name: Optional[str] = None,
+                                        context: Optional[Mapping[str, Any]]
+                                        = None) -> int:
         from meta.core.tenant_context import tenant_scope
         from meta.services.item_group_attribute_service import (
             ItemGroupAttributeError, ItemGroupAttributeService)
         fields = self._attribute_export_fields('item_group_attributes')
         data = {field: row.get(field) for field in fields if field in row}
+        prov = self._attribute_provenance(context)
         try:
             with tenant_scope(int(tenant_id)):
-                ItemGroupAttributeService(self.ds).upsert(data)
+                ItemGroupAttributeService(self.ds).upsert(
+                    data,
+                    origin=ORIGIN_EXTENSION,
+                    source_package_code=prov['source_package_code'],
+                    source_package_version=prov['source_package_version'],
+                    tenant_id=int(tenant_id))
         except ItemGroupAttributeError as exc:
             raise PackageDeliveryError(
                 PACKAGE_COMPONENT_VALIDATION_FAILED,

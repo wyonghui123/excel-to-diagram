@@ -915,6 +915,9 @@ CREATE TABLE IF NOT EXISTS attribute_definitions (
     status VARCHAR(20) NOT NULL DEFAULT 'active',
     revision INTEGER NOT NULL DEFAULT 1,
     description TEXT,
+    origin VARCHAR(20) NOT NULL DEFAULT 'tenant',
+    source_package_code VARCHAR(128) NOT NULL DEFAULT '',
+    source_package_version VARCHAR(40) NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ
 );
 
@@ -931,6 +934,9 @@ CREATE TABLE IF NOT EXISTS attribute_scopes (
     seq INTEGER NOT NULL DEFAULT 10,
     status VARCHAR(20) NOT NULL DEFAULT 'active',
     description TEXT,
+    origin VARCHAR(20) NOT NULL DEFAULT 'tenant',
+    source_package_code VARCHAR(128) NOT NULL DEFAULT '',
+    source_package_version VARCHAR(40) NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ
 );
 
@@ -5735,6 +5741,9 @@ CREATE TABLE IF NOT EXISTS item_group_attributes (
     is_required BOOLEAN NOT NULL DEFAULT FALSE,
     default_value_text TEXT,
     display_order INTEGER NOT NULL DEFAULT 100,
+    origin VARCHAR(20) NOT NULL DEFAULT 'tenant',
+    source_package_code VARCHAR(128) NOT NULL DEFAULT '',
+    source_package_version VARCHAR(40) NOT NULL DEFAULT '',
     tenant_id INTEGER NOT NULL DEFAULT (current_setting('app.tenant_id')::int)
 );
 
@@ -14021,12 +14030,12 @@ CREATE INDEX IF NOT EXISTS idx_attendance_work_time_systems_tenant ON attendance
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_work_time_systems_uid ON attendance_work_time_systems(uid);
 
 -- Indexes for 属性定义
-CREATE UNIQUE INDEX IF NOT EXISTS idx_attribute_definition_tenant_code ON attribute_definitions(tenant_id, code);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_attribute_definition_tenant_code ON attribute_definitions(tenant_id, code, origin, source_package_code);
 CREATE INDEX IF NOT EXISTS idx_attribute_definition_tenant_status ON attribute_definitions(tenant_id, status);
 CREATE INDEX IF NOT EXISTS idx_attribute_definitions_name ON attribute_definitions(name);
 
 -- Indexes for 属性适用范围
-CREATE UNIQUE INDEX IF NOT EXISTS idx_attribute_scope_tenant_attr_scope ON attribute_scopes(tenant_id, attribute_id, scope_type, scope_ref);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_attribute_scope_tenant_attr_scope ON attribute_scopes(tenant_id, attribute_id, scope_type, scope_ref, origin, source_package_code);
 CREATE INDEX IF NOT EXISTS idx_attribute_scope_lookup ON attribute_scopes(tenant_id, scope_type, scope_ref);
 
 -- Indexes for 审计日志
@@ -15625,7 +15634,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_item_groups_uid ON item_groups(uid);
 
 -- Indexes for 物料组属性模板
 CREATE INDEX IF NOT EXISTS idx_item_group_attributes_item_group_id ON item_group_attributes(tenant_id, item_group_id);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_item_group_attribute ON item_group_attributes(tenant_id, item_group_id, attribute_code);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_item_group_attribute ON item_group_attributes(tenant_id, item_group_id, attribute_code, origin, source_package_code);
 CREATE INDEX IF NOT EXISTS idx_item_group_attribute_code ON item_group_attributes(tenant_id, attribute_code);
 CREATE INDEX IF NOT EXISTS idx_item_group_attributes_display_order ON item_group_attributes(tenant_id, display_order);
 CREATE INDEX IF NOT EXISTS idx_item_group_attributes_tenant ON item_group_attributes(tenant_id);

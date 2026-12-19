@@ -21,6 +21,7 @@ import zipfile
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from meta.core import schema_metadata as sm
+from meta.core.attribute_origin import PROVENANCE_FIELDS as _ATTRIBUTE_PROVENANCE_FIELDS
 from meta.core.master_data_seed_contract import (
     SeedContractError,
     plan_seed_import,
@@ -51,10 +52,11 @@ PACKAGE_COMPONENT_FIELDS: Tuple[str, ...] = (
 )
 #: 组件应用策略（种子/声明式配置/规则包）
 APPLY_POLICIES: Tuple[str, ...] = ('seed', 'declarative', 'package_rule')
-#: 不随包导出的系统/租户归属字段（始终由宿主环境管理）
+#: 不随包导出的系统/租户归属/宿主 provenance 字段（始终由宿主环境管理；
+#: provenance 集合固定由 meta/core/attribute_origin.py 声明，禁止在适配器另抄）
 EXPORT_SYSTEM_EXCLUDED_FIELDS: Tuple[str, ...] = (
     'id', 'tenant_id', 'created_at', 'created_by', 'updated_at', 'updated_by',
-)
+) + tuple(_ATTRIBUTE_PROVENANCE_FIELDS)
 #: §3.3 依赖顺序（拓扑排序时的等价顺序）
 COMPONENT_APPLY_ORDER: Tuple[str, ...] = (
     'type_dictionary', 'attribute_dictionary', 'numbering',

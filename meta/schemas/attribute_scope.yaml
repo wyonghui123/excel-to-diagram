@@ -5,9 +5,12 @@
 #   必填性是「属性 × 对象 × 租户」的属性，不是属性自身的属性。同一属性可以作用于多个对象，
 #   在 A 对象必填、在 B 对象可选。放定义表就得用逗号串或 JSON，等于把关系塞进标量。
 #
-# 解析优先级（四档，就近覆盖、不累加）:
-#   (租户, 具体分类) > (租户, 对象) > (平台, 具体分类) > (平台, 对象)
-#   只取最具体的一条，不把多档规则叠加 —— 叠加会让「上层必填、下层可选」无法表达。
+# 解析优先级（层优先 + 同层就近覆盖、不累加）:
+#   层: 平台(platform) < 扩展包基线(extension) < 租户覆盖(tenant)   （见 meta/core/attribute_origin.py）
+#   同层具体度: 具体分类(item_group) > 对象(object)
+#   即 (租户, 分类) > (租户, 对象) > (扩展基线, 分类) > (扩展基线, 对象)
+#      > (平台, 分类) > (平台, 对象)
+#   只取优先级最高的一条，不把多档规则叠加 —— 叠加会让「上层必填、下层可选」无法表达。
 #
 # 设计边界:
 #   - 组织 / 工厂级差异不进本表。要按组织取不同值，走组织级对象；只是必填或可见性不同，
@@ -30,7 +33,7 @@ aspects: [audit_aspect]
 semantics:
   meaning: 属性适用范围与必填性
   category: core_entity
-  business_key: [tenant_id, attribute_id, scope_type, scope_ref]
+  business_key: [tenant_id, attribute_id, scope_type, scope_ref, origin, source_package_code]
   display_name_field: scope_ref
   aliases:
     - 属性适用范围
@@ -227,6 +230,50 @@ fields:
     ui:
       widget: textarea
 
+  # [CD-6] 来源与宿主 provenance：枚举/优先级由 meta/core/attribute_origin.py 定义，
+  # 本 schema 只存编码；字段由宿主物化/包交付写入，不随 Customizing Package 导出。
+  - id: origin
+    name: 来源层级
+    type: string
+    db_column: origin
+    required: true
+    default: tenant
+    max_length: 20
+    description: 行来源层级（platform / extension / tenant），编码由 meta/core/attribute_origin.py 定义
+    semantics:
+      meaning: 范围行来源层级（决定同属性同范围解析优先级）
+      data_category: code
+    ui:
+      widget: input
+
+  - id: source_package_code
+    name: 来源包编码
+    type: string
+    db_column: source_package_code
+    required: true
+    default: ''
+    max_length: 128
+    description: 扩展包基线来源包编码（origin=extension 时由宿主写入；租户/平台行为空串）
+    semantics:
+      meaning: 物化基线来源包编码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: source_package_version
+    name: 来源包版本
+    type: string
+    db_column: source_package_version
+    required: true
+    default: ''
+    max_length: 40
+    description: 扩展包基线来源包版本（origin=extension 时由宿主写入；租户/平台行为空串）
+    semantics:
+      meaning: 物化基线来源包版本
+      data_category: code
+    ui:
+      widget: input
+
   - id: created_at
     name: 创建时间
     type: datetime
@@ -273,8 +320,8 @@ rules:
       confirm_message: "停用后该范围不再参与解析。确定停用？"
 
 indexes:
-  # 同一属性在同一租户内的同一范围只允许一行；四列均非空 ⇒ 普通唯一约束即可生效
-  - fields: [tenant_id, attribute_id, scope_type, scope_ref]
+  # 同一属性在同一租户内的同一范围按来源层级各允许一行（baseline 与 override 并存）
+  - fields: [tenant_id, attribute_id, scope_type, scope_ref, origin, source_package_code]
     unique: true
     name: idx_attribute_scope_tenant_attr_scope
   # 反查：某对象 / 某分类下声明了哪些属性
