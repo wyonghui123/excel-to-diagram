@@ -371,6 +371,15 @@ def register_org_projection_guard(bo_framework=None) -> None:
     bo_framework.register_interceptor(OrgProjectionGuardInterceptor())
 
 
+def register_org_masterdata_guard(bo_framework=None) -> None:
+    """[OD-P2/P4] 层级定义/角色分派通用 CRUD 写守卫（写入口仅 service）。"""
+    bo_framework = _resolve_bo_framework(bo_framework)
+    from meta.services.org_masterdata_write_guard_interceptor import (
+        OrgMasterDataWriteGuardInterceptor,
+    )
+    bo_framework.register_interceptor(OrgMasterDataWriteGuardInterceptor())
+
+
 def register_master_data_change_interceptor(bo_framework=None) -> None:
     """主数据关键字段变更事件拦截器（ChangeEvent 之后）。"""
     bo_framework = _resolve_bo_framework(bo_framework)

@@ -30,6 +30,114 @@ deletion_policy:
       foreign_key: position_id
       message: 汇报线只追加/结束区间，不开放删除
 
+actions:
+  - id: position_hierarchy_edge_read
+    name: 查询岗位汇报线
+    type: crud
+    method: GET
+    path: "/api/v1/position_hierarchy_edges/{id}"
+    description: 查询单条汇报线边
+    permission: position_hierarchy:read
+  - id: position_hierarchy_edge_list
+    name: 查询岗位汇报线列表
+    type: crud
+    method: GET
+    path: "/api/v1/position_hierarchy_edges"
+    description: 查询岗位汇报线边列表
+    permission: position_hierarchy:read
+  - id: position_hierarchy_edge_add
+    name: 新增岗位汇报线
+    type: business
+    method: POST
+    path: "/api/v1/position_hierarchy_edges"
+    description: 新增汇报线边（区间不重叠、无环）
+    permission: position_hierarchy:write
+  - id: position_hierarchy_edge_set_reports_to
+    name: 变更主汇报上级
+    type: business
+    method: POST
+    path: "/api/v1/position_hierarchy_edges/reports-to"
+    description: 设置/结束岗位主汇报线（同日合并，否则关旧开新）
+    permission: position_hierarchy:write
+  - id: position_hierarchy_edge_end
+    name: 结束岗位汇报线
+    type: business
+    method: POST
+    path: "/api/v1/position_hierarchy_edges/{id}/end"
+    description: 关闭汇报线有效区间（不删除）
+    permission: position_hierarchy:write
+  - id: position_hierarchy_edge_end_primary
+    name: 结束主汇报线
+    type: business
+    method: POST
+    path: "/api/v1/position_hierarchy_edges/end-primary"
+    description: 结束岗位当前开放的主汇报线边
+    permission: position_hierarchy:write
+
+action_runtime:
+  - action_ref: position_hierarchy_edge.add
+    service: "meta.services.position_hierarchy_service:PositionHierarchyService"
+    method: add_edge
+    arg_map:
+      position_id: "{params.position_id}"
+      reports_to_position_id: "{params.reports_to_position_id}"
+      hierarchy_type_code: "{params.hierarchy_type_code}"
+      effective_from: "{params.effective_from}"
+      effective_to: "{params.effective_to}"
+    permission: position_hierarchy:write
+    description: 新增岗位汇报线
+    reason: 需校验岗位存在、目标合法、同类型区间不重叠与无环
+    governance: audit
+    idempotent: false
+    error_map:
+      POSITION_HIERARCHY_TYPE_INVALID: POSITION_HIERARCHY_TYPE_INVALID
+      POSITION_HIERARCHY_CYCLE: POSITION_HIERARCHY_CYCLE
+  - action_ref: position_hierarchy_edge.set_reports_to
+    service: "meta.services.position_hierarchy_service:PositionHierarchyService"
+    method: set_reports_to
+    arg_map:
+      position_id: "{params.position_id}"
+      reports_to_position_id: "{params.reports_to_position_id}"
+      effective_from: "{params.effective_from}"
+    permission: position_hierarchy:write
+    description: 变更主汇报上级
+    reason: 需同日合并或关闭旧开放边并新增新边，同时刷新旧列投影
+    governance: audit
+    idempotent: false
+    error_map:
+      POSITION_HIERARCHY_TYPE_INVALID: POSITION_HIERARCHY_TYPE_INVALID
+      POSITION_HIERARCHY_CYCLE: POSITION_HIERARCHY_CYCLE
+  - action_ref: position_hierarchy_edge.end
+    service: "meta.services.position_hierarchy_service:PositionHierarchyService"
+    method: end_edge
+    arg_map: {edge_id: "{id}", effective_to: "{params.effective_to}"}
+    permission: position_hierarchy:write
+    description: 结束岗位汇报线
+    reason: 仅关闭区间不删除，并刷新旧列投影
+    governance: audit
+    idempotent: false
+    error_map:
+      POSITION_HIERARCHY_TYPE_INVALID: POSITION_HIERARCHY_TYPE_INVALID
+      NOT_FOUND: NOT_FOUND
+  - action_ref: position_hierarchy_edge.end_primary
+    service: "meta.services.position_hierarchy_service:PositionHierarchyService"
+    method: end_primary
+    arg_map:
+      position_id: "{params.position_id}"
+      effective_to: "{params.effective_to}"
+    permission: position_hierarchy:write
+    description: 结束岗位主汇报线
+    reason: 需定位当前开放主汇报边并刷新旧列投影
+    governance: audit
+    idempotent: false
+    error_map:
+      POSITION_HIERARCHY_TYPE_INVALID: POSITION_HIERARCHY_TYPE_INVALID
+
+seeds:
+  permissions:
+    - position_hierarchy:read
+    - position_hierarchy:write
+
 fields:
   - id: id
     name: ID

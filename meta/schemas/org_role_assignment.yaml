@@ -12,6 +12,8 @@ tenancy: tenant
 description: 组织角色分派（组织负责人/管理角色；区间生效）
 display_name_field: id
 aspects: [audit_aspect]
+# [OD-P4 2026-12-18] 通用 CRUD 只读；写入口仅 service 动作（OrgRoleService）
+generic_api_mode: read_only
 
 semantics:
   meaning: 组织角色分派
@@ -30,6 +32,140 @@ deletion_policy:
     - table: org_role_assignments
       foreign_key: org_id
       message: 组织角色停用不删除，保留历史区间
+
+authorization:
+  check: true
+  permissions:
+    read: org_role:read
+    list: org_role:read
+
+actions:
+  - id: org_role_assignment_read
+    name: 查询组织角色分派
+    type: crud
+    method: GET
+    path: "/api/v1/org_role_assignments/{id}"
+    description: 查询单条组织角色分派
+    permission: org_role:read
+  - id: org_role_assignment_list
+    name: 查询组织角色分派列表
+    type: crud
+    method: GET
+    path: "/api/v1/org_role_assignments"
+    description: 查询组织角色分派列表
+    permission: org_role:read
+  - id: org_role_assignment_assign
+    name: 分派组织角色
+    type: business
+    method: POST
+    path: "/api/v1/org_role_assignments"
+    description: 新增角色分派（区间不重叠、主负责人唯一）
+    permission: org_role:assign
+  - id: org_role_assignment_end
+    name: 结束组织角色分派
+    type: business
+    method: POST
+    path: "/api/v1/org_role_assignments/{id}/end"
+    description: 关闭有效区间（同事务刷新旧负责人投影）
+    permission: org_role:end
+  - id: org_role_assignment_activate
+    name: 启用组织角色分派
+    type: business
+    method: POST
+    path: "/api/v1/org_role_assignments/{id}/activate"
+    description: inactive → active（校验区间重叠）
+    permission: org_role:activate
+  - id: org_role_assignment_deactivate
+    name: 停用组织角色分派
+    type: business
+    method: POST
+    path: "/api/v1/org_role_assignments/{id}/deactivate"
+    description: active → inactive（停用不删除）
+    permission: org_role:deactivate
+
+action_runtime:
+  - action_ref: org_role_assignment.assign
+    service: "meta.services.org_role_service:OrgRoleService"
+    method: assign
+    arg_map:
+      org_entity: "{params.org_entity}"
+      org_id: "{params.org_id}"
+      role_code: "{params.role_code}"
+      assignee_type: "{params.assignee_type}"
+      assignee_id: "{params.assignee_id}"
+      is_primary: "{params.is_primary}"
+      effective_from: "{params.effective_from}"
+      effective_to: "{params.effective_to}"
+    permission: org_role:assign
+    description: 分派组织角色
+    reason: 需校验组织存在、区间不重叠、主负责人唯一并投影旧负责人列
+    governance: audit
+    idempotent: false
+    error_map:
+      ORG_ROLE_INVALID: ORG_ROLE_INVALID
+      ORG_ROLE_ASSIGNMENT_CONFLICT: ORG_ROLE_ASSIGNMENT_CONFLICT
+  - action_ref: org_role_assignment.end
+    service: "meta.services.org_role_service:OrgRoleService"
+    method: end_assignment
+    arg_map: {assignment_id: "{id}", effective_to: "{params.effective_to}"}
+    permission: org_role:end
+    description: 结束组织角色分派
+    reason: 需按日期关闭区间并同事务刷新旧负责人投影
+    governance: audit
+    idempotent: false
+    error_map:
+      ORG_ROLE_INVALID: ORG_ROLE_INVALID
+      ORG_ROLE_ASSIGNMENT_CONFLICT: ORG_ROLE_ASSIGNMENT_CONFLICT
+      NOT_FOUND: NOT_FOUND
+  - action_ref: org_role_assignment.activate
+    service: "meta.services.org_role_service:OrgRoleService"
+    method: activate_assignment
+    arg_map: {assignment_id: "{id}"}
+    permission: org_role:activate
+    description: 启用组织角色分派
+    reason: 重新启用前需校验区间不重叠并刷新投影
+    governance: audit
+    idempotent: true
+    error_map:
+      ORG_ROLE_INVALID: ORG_ROLE_INVALID
+      ORG_ROLE_ASSIGNMENT_CONFLICT: ORG_ROLE_ASSIGNMENT_CONFLICT
+      NOT_FOUND: NOT_FOUND
+  - action_ref: org_role_assignment.deactivate
+    service: "meta.services.org_role_service:OrgRoleService"
+    method: deactivate_assignment
+    arg_map: {assignment_id: "{id}"}
+    permission: org_role:deactivate
+    description: 停用组织角色分派
+    reason: 停用不删除，并同事务刷新旧负责人投影
+    governance: audit
+    idempotent: true
+    error_map:
+      ORG_ROLE_INVALID: ORG_ROLE_INVALID
+      NOT_FOUND: NOT_FOUND
+
+ui_actions:
+  activate:
+    label: 启用
+    icon: play_circle
+    type: secondary
+    permission: org_role:activate
+    action: org_role_assignment.activate
+    visible_when: "status == 'inactive'"
+  deactivate:
+    label: 停用
+    icon: pause_circle
+    type: default
+    permission: org_role:deactivate
+    action: org_role_assignment.deactivate
+    visible_when: "status == 'active'"
+
+seeds:
+  permissions:
+    - org_role:read
+    - org_role:assign
+    - org_role:end
+    - org_role:activate
+    - org_role:deactivate
 
 fields:
   - id: id

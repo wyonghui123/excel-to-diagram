@@ -31,8 +31,25 @@ class OrgRolePositionMetadataTest(unittest.TestCase):
                          'relationship')
         self.assertTrue(schema.get('skip_generic_api'))
         self.assertFalse(schema.get('transitions'))
-        self.assertFalse(schema.get('action_runtime'))
-        self.assertFalse(schema.get('actions'))
+        action_ids = {a.get('id') for a in schema.get('actions') or ()}
+        self.assertTrue({
+            'position_hierarchy_edge_read', 'position_hierarchy_edge_list',
+            'position_hierarchy_edge_add', 'position_hierarchy_edge_set_reports_to',
+            'position_hierarchy_edge_end', 'position_hierarchy_edge_end_primary',
+        } <= action_ids)
+        runtime = {r.get('action_ref') for r in schema.get('action_runtime') or ()}
+        self.assertEqual(runtime, {
+            'position_hierarchy_edge.add',
+            'position_hierarchy_edge.set_reports_to',
+            'position_hierarchy_edge.end',
+            'position_hierarchy_edge.end_primary',
+        })
+        seeds = set((schema.get('seeds') or {}).get('permissions') or ())
+        used = {a.get('permission') for a in schema.get('actions') or ()}
+        used.update((r or {}).get('permission')
+                    for r in schema.get('action_runtime') or ())
+        used.discard(None)
+        self.assertTrue(used <= seeds, '未登记权限码: %s' % sorted(used - seeds))
         self.assertNotIn('status', {f.get('id') for f in schema.get('fields') or ()})
         edge_type = _field(schema, 'hierarchy_type_code')
         self.assertEqual((edge_type.get('semantics') or {}).get('enum_type_ref'),
@@ -85,6 +102,30 @@ class OrgRolePositionMetadataTest(unittest.TestCase):
         self.assertTrue((ROOT / 'meta/quality/rules/org_role_assignment.yaml').exists())
         cap = type_for_category((schema.get('semantics') or {}).get('category'))
         self.assertEqual(cap.id, 'master_data')
+        # OD-P4：通用 CRUD 只读；角色分派写入口仅 service 动作
+        self.assertEqual(schema.get('generic_api_mode'), 'read_only')
+        action_ids = {a.get('id') for a in schema.get('actions') or ()}
+        self.assertTrue({
+            'org_role_assignment_read', 'org_role_assignment_list',
+            'org_role_assignment_assign', 'org_role_assignment_end',
+            'org_role_assignment_activate', 'org_role_assignment_deactivate',
+        } <= action_ids)
+        runtime = {r.get('action_ref') for r in schema.get('action_runtime') or ()}
+        self.assertEqual(runtime, {
+            'org_role_assignment.assign', 'org_role_assignment.end',
+            'org_role_assignment.activate', 'org_role_assignment.deactivate',
+        })
+        ui_actions = schema.get('ui_actions') or {}
+        self.assertEqual(set(ui_actions), {'activate', 'deactivate'})
+        seeds = set((schema.get('seeds') or {}).get('permissions') or ())
+        used = {a.get('permission') for a in schema.get('actions') or ()}
+        used.update((v or {}).get('permission') for v in ui_actions.values())
+        used.update((r or {}).get('permission')
+                    for r in schema.get('action_runtime') or ())
+        used.discard(None)
+        self.assertTrue(used <= seeds, '未登记权限码: %s' % sorted(used - seeds))
+        auth = (schema.get('authorization') or {}).get('permissions') or {}
+        self.assertEqual(auth.get('read'), 'org_role:read')
 
     def test_generated_schema_and_migration(self):
         sql = (SCHEMAS / 'generated_schema.sql').read_text(encoding='utf-8')
@@ -100,6 +141,8 @@ class OrgRolePositionMetadataTest(unittest.TestCase):
             self.assertIn('CREATE TABLE IF NOT EXISTS %s' % table, pg)
         self.assertTrue(
             (ROOT / 'meta/migrations/v628__org_domain_role_position_hierarchy.py').exists())
+        self.assertTrue(
+            (ROOT / 'meta/migrations/v629__org_domain_actions_permissions.py').exists())
 
 
 if __name__ == '__main__':

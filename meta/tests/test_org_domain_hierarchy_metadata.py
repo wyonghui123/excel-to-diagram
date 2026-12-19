@@ -51,6 +51,35 @@ class OrgHierarchyMetadataTest(unittest.TestCase):
                       (ROOT / 'meta/config/masterdata_scope.yaml').read_text(encoding='utf-8'))
         self.assertTrue((ROOT / 'meta/quality/rules/org_hierarchy_def.yaml').exists())
 
+    def test_hierarchy_def_actions_and_write_restrictions(self):
+        schema = _load('org_hierarchy_def')
+        # 通用 CRUD 只读：写入口仅 service 动作，禁止通用 CRUD 直写绕过唯一写手
+        self.assertEqual(schema.get('generic_api_mode'), 'read_only')
+        self.assertFalse(schema.get('skip_generic_api'))
+        action_ids = {a.get('id') for a in schema.get('actions') or ()}
+        self.assertEqual(action_ids, {
+            'org_hierarchy_def_read', 'org_hierarchy_def_list',
+            'org_hierarchy_def_create', 'org_hierarchy_def_activate',
+            'org_hierarchy_def_deactivate',
+        })
+        runtime = {r.get('action_ref') for r in schema.get('action_runtime') or ()}
+        self.assertEqual(runtime, {
+            'org_hierarchy_def.create', 'org_hierarchy_def.activate',
+            'org_hierarchy_def.deactivate',
+        })
+        ui_actions = schema.get('ui_actions') or {}
+        self.assertEqual(set(ui_actions), {'activate', 'deactivate'})
+        seeds = set((schema.get('seeds') or {}).get('permissions') or ())
+        used = {a.get('permission') for a in schema.get('actions') or ()}
+        used.update((v or {}).get('permission') for v in ui_actions.values())
+        used.update((r or {}).get('permission')
+                    for r in schema.get('action_runtime') or ())
+        used.discard(None)
+        self.assertTrue(used)
+        self.assertTrue(used <= seeds, '未登记权限码: %s' % sorted(used - seeds))
+        auth = (schema.get('authorization') or {}).get('permissions') or {}
+        self.assertEqual(auth.get('read'), 'org_hierarchy:read')
+
     def test_hierarchy_version_business_config_flow(self):
         schema = _load('org_hierarchy_version')
         self.assertEqual((schema.get('semantics') or {}).get('category'),
@@ -76,6 +105,31 @@ class OrgHierarchyMetadataTest(unittest.TestCase):
         cap = type_for_category((schema.get('semantics') or {}).get('category'))
         self.assertIsNotNone(cap)
         self.assertEqual(cap.id, 'config')
+        # OD-P2-6：发布/归档/校验动作与权限码登记，动作经 service 暴露
+        action_ids = {a.get('id') for a in schema.get('actions') or ()}
+        self.assertTrue({
+            'org_hierarchy_version_list', 'org_hierarchy_version_read',
+            'org_hierarchy_version_create', 'org_hierarchy_version_validate',
+            'org_hierarchy_version_publish', 'org_hierarchy_version_archive',
+        } <= action_ids)
+        runtime = {r.get('action_ref') for r in schema.get('action_runtime') or ()}
+        self.assertEqual(runtime, {
+            'org_hierarchy_version.create', 'org_hierarchy_version.validate',
+            'org_hierarchy_version.publish', 'org_hierarchy_version.archive',
+        })
+        ui_actions = schema.get('ui_actions') or {}
+        self.assertEqual(set(ui_actions), {'validate', 'publish', 'archive'})
+        seeds = set((schema.get('seeds') or {}).get('permissions') or ())
+        used = {a.get('permission') for a in schema.get('actions') or ()}
+        used.update((v or {}).get('permission') for v in ui_actions.values())
+        used.update((r or {}).get('permission')
+                    for r in schema.get('action_runtime') or ())
+        used.discard(None)
+        self.assertTrue(used <= seeds, '未登记权限码: %s' % sorted(used - seeds))
+        for item in schema.get('ui_actions') or {}:
+            self.assertTrue(
+                (schema['ui_actions'][item] or {}).get('action'),
+                'ui_actions.%s 缺少 action 绑定' % item)
 
     def test_node_and_closure_are_auxiliary_no_state_machine(self):
         for name, table in (('org_hierarchy_node', 'org_hierarchy_nodes'),
@@ -111,6 +165,33 @@ class OrgHierarchyMetadataTest(unittest.TestCase):
 
     def test_migration_v626_present(self):
         self.assertTrue((ROOT / 'meta/migrations/v626__org_domain_hierarchy.py').exists())
+
+    def test_migration_v629_seeds_action_permissions(self):
+        from meta.migrations import v629__org_domain_actions_permissions as v629
+        import sqlite3
+        conn = sqlite3.connect(':memory:')
+        try:
+            conn.execute(
+                'CREATE TABLE permissions (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+                'code TEXT UNIQUE, name TEXT)')
+            v629.migrate_conn(conn)
+            codes = {row[0] for row in conn.execute('SELECT code FROM permissions')}
+            self.assertTrue({
+                'org_hierarchy:read', 'org_hierarchy:create',
+                'org_hierarchy:activate', 'org_hierarchy:deactivate',
+                'org_hierarchy:version_create', 'org_hierarchy:validate',
+                'org_hierarchy:publish', 'org_hierarchy:archive',
+                'org_role:read', 'org_role:assign', 'org_role:end',
+                'org_role:activate', 'org_role:deactivate',
+                'position_hierarchy:read', 'position_hierarchy:write',
+            } <= codes)
+            self.assertTrue(v629.verify_conn(conn))
+            v629.migrate_conn(conn)  # 幂等
+            self.assertTrue(v629.verify_conn(conn))
+            self.assertTrue(v629.rollback_conn(conn))
+            self.assertFalse(v629.verify_conn(conn))
+        finally:
+            conn.close()
 
 
 if __name__ == '__main__':

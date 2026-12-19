@@ -683,6 +683,9 @@ def create_app(db_path=None):
     # [OD-P4 2026-12-18] 旧汇报线/负责人投影列直写守卫（开关 ORG_PROJECTION_ENFORCED）
     from meta.api.wiring import register_org_projection_guard
     register_org_projection_guard(bo_framework)
+    # [OD-P2/P4 2026-12-18] 层级定义/角色分派通用 CRUD 写守卫（与 app_builder 同位登记）
+    from meta.api.wiring import register_org_masterdata_guard
+    register_org_masterdata_guard(bo_framework)
     # [多产品平台 §6.14.2] 跨应用事件：业务写成功后在同一事务内写 outbox。
     # 无事件契约时 should_execute 直接短路 → legacy 零影响。
     from meta.core.interceptors.outbox_interceptor import OutboxInterceptor

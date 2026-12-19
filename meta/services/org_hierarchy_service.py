@@ -16,6 +16,7 @@
 """
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -25,6 +26,7 @@ from meta.core.tenant_sql_guard import tenant_condition
 
 READ_ONLY_CODE = 'ORG_HIERARCHY_READ_ONLY'
 MAX_DEPTH = 10
+_CODE_PATTERN = re.compile(r'^[a-z][a-z0-9_]*$')
 
 
 class OrgHierarchyService:
@@ -143,6 +145,70 @@ class OrgHierarchyService:
         definition = org_hierarchy_scope.get_default_hierarchy(self.ds, purpose)
         self._validate_purpose_def(definition)
         return definition
+
+    def create_hierarchy(self, code: Any, name: Any, purpose: Any,
+                         scope_entity: Any, *, is_default: bool = False,
+                         description: Optional[str] = None,
+                         actor: Optional[Any] = None) -> Dict[str, Any]:
+        """新建层级定义（唯一写手；通用 CRUD 已按 read_only 关闭）。"""
+        self._assert_writable()
+        self._ensure_tables('org_hierarchy_defs')
+        code = str(code or '').strip()
+        name = str(name or '').strip()
+        if not code or not _CODE_PATTERN.match(code):
+            raise DomainError(
+                'ORG_HIERARCHY_DEF_INVALID',
+                '层级编码非法（需匹配 %s）: %r' % (_CODE_PATTERN.pattern, code), 422)
+        if not name:
+            raise DomainError('ORG_HIERARCHY_DEF_INVALID', '层级名称不能为空', 422)
+        self._validate_purpose_def(
+            {'purpose': purpose, 'scope_entity': scope_entity})
+        tc, tp = tenant_condition('org_hierarchy_defs', self.ds)
+        rows = self.ds.execute(
+            'SELECT id FROM org_hierarchy_defs WHERE code = ?' + (
+                ' AND ' + tc if tc else ''),
+            [code] + list(tp) if tc else [code]).fetchall()
+        if rows:
+            raise DomainError(
+                'ORG_HIERARCHY_DEF_INVALID', '层级编码已存在: %s' % code, 422)
+        if is_default:
+            self._assert_single_default(purpose)
+        now = self._now()
+        cursor = self.ds.execute(
+            'INSERT INTO org_hierarchy_defs (tenant_id, code, name, purpose, '
+            'scope_entity, is_default, status, description, created_at, '
+            'updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [1, code, name, purpose, scope_entity, 1 if is_default else 0,
+             'active', description, now, now])
+        return self._get_def(cursor.lastrowid)
+
+    def activate_hierarchy(self, hierarchy_id: Any,
+                           actor: Optional[Any] = None) -> Dict[str, Any]:
+        self._assert_writable()
+        self._ensure_tables('org_hierarchy_defs')
+        definition = self._get_def(hierarchy_id)
+        if definition.get('status') == 'active':
+            return definition
+        self._validate_purpose_def(definition)
+        if definition.get('is_default'):
+            self._assert_single_default(
+                definition['purpose'], exclude_id=definition['id'])
+        self.ds.execute(
+            "UPDATE org_hierarchy_defs SET status = 'active', updated_at = ? "
+            'WHERE id = ?', [self._now(), definition['id']])
+        return self._get_def(definition['id'])
+
+    def deactivate_hierarchy(self, hierarchy_id: Any,
+                             actor: Optional[Any] = None) -> Dict[str, Any]:
+        self._assert_writable()
+        self._ensure_tables('org_hierarchy_defs')
+        definition = self._get_def(hierarchy_id)
+        if definition.get('status') == 'inactive':
+            return definition
+        self.ds.execute(
+            "UPDATE org_hierarchy_defs SET status = 'inactive', updated_at = ? "
+            'WHERE id = ?', [self._now(), definition['id']])
+        return self._get_def(definition['id'])
 
     def is_grantable(self, hierarchy: Any) -> bool:
         """仅 can_grant_permission=true 且 scope 含 org 的层级可授予权限。"""
@@ -419,7 +485,8 @@ class OrgHierarchyService:
 
     def publish_version(self, version_id: int, effective_from: Any = None,
                         change_note: Optional[str] = None,
-                        adjustment_id: Optional[int] = None) -> Dict[str, Any]:
+                        adjustment_id: Optional[int] = None, *,
+                        actor: Optional[Any] = None) -> Dict[str, Any]:
         self._assert_writable()
         self._ensure_tables('org_hierarchy_defs', 'org_hierarchy_versions',
                             'org_hierarchy_nodes', 'org_hierarchy_closures')
@@ -480,10 +547,11 @@ class OrgHierarchyService:
         self.ds.execute(
             "UPDATE org_hierarchy_versions SET effective_from = ?, "
             "effective_to = NULL, status = 'published', published_at = ?, "
+            "published_by = COALESCE(?, published_by), "
             "change_note = COALESCE(?, change_note), "
             "adjustment_id = COALESCE(?, adjustment_id), updated_at = ? "
             "WHERE id = ?",
-            [new_from, self._now(), change_note, adjustment_id,
+            [new_from, self._now(), actor, change_note, adjustment_id,
              self._now(), version_id])
         self._rebuild_closure(defn['id'], version_id, defn['scope_entity'])
         if org_hierarchy_scope.is_new_source(defn['purpose']):

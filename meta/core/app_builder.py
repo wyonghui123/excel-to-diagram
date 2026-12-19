@@ -312,6 +312,9 @@ class ApplicationBuilder:
         # [OD-P4 2026-12-18] 旧汇报线/负责人投影列直写守卫（开关 ORG_PROJECTION_ENFORCED）
         from meta.api.wiring import register_org_projection_guard
         register_org_projection_guard(bo_framework)
+        # [OD-P2/P4 2026-12-18] 层级定义/角色分派通用 CRUD 写守卫（与 server.py 同位登记）
+        from meta.api.wiring import register_org_masterdata_guard
+        register_org_masterdata_guard(bo_framework)
         bo_framework.register_interceptor(SecurityLogInterceptor())
         bo_framework.register_interceptor(OwnerAutoPermissionInterceptor())
         # [消息平台 2026-11-14] 变更事件：CRUD 成功后写 change_events（fail-open）。

@@ -8,6 +8,8 @@ tenancy: tenant
 description: 组织层级定义（按 purpose 管理的层级树配置）
 display_name_field: name
 aspects: [audit_aspect]
+# [OD-P2 2026-12-18] 通用 CRUD 只读；写入口仅 service 动作（OrgHierarchyService）
+generic_api_mode: read_only
 
 semantics:
   meaning: 组织层级定义
@@ -25,6 +27,119 @@ deletion_policy:
     - table: org_hierarchy_versions
       foreign_key: hierarchy_id
       message: 该层级定义下已有版本，停用不删除
+
+authorization:
+  check: true
+  permissions:
+    read: org_hierarchy:read
+    list: org_hierarchy:read
+
+actions:
+  - id: org_hierarchy_def_read
+    name: 查询组织层级定义
+    type: crud
+    method: GET
+    path: "/api/v1/org_hierarchy_defs/{id}"
+    description: 查询单条组织层级定义
+    permission: org_hierarchy:read
+  - id: org_hierarchy_def_list
+    name: 查询组织层级定义列表
+    type: crud
+    method: GET
+    path: "/api/v1/org_hierarchy_defs"
+    description: 查询组织层级定义列表
+    permission: org_hierarchy:read
+  - id: org_hierarchy_def_create
+    name: 新建组织层级定义
+    type: business
+    method: POST
+    path: "/api/v1/org_hierarchy_defs"
+    description: 新建层级定义（路由 OrgHierarchyService）
+    permission: org_hierarchy:create
+  - id: org_hierarchy_def_activate
+    name: 启用组织层级定义
+    type: business
+    method: POST
+    path: "/api/v1/org_hierarchy_defs/{id}/activate"
+    description: inactive → active（同 purpose 默认层级唯一）
+    permission: org_hierarchy:activate
+  - id: org_hierarchy_def_deactivate
+    name: 停用组织层级定义
+    type: business
+    method: POST
+    path: "/api/v1/org_hierarchy_defs/{id}/deactivate"
+    description: active → inactive（停用不删除）
+    permission: org_hierarchy:deactivate
+
+action_runtime:
+  - action_ref: org_hierarchy_def.create
+    service: "meta.services.org_hierarchy_service:OrgHierarchyService"
+    method: create_hierarchy
+    arg_map:
+      code: "{params.code}"
+      name: "{params.name}"
+      purpose: "{params.purpose}"
+      scope_entity: "{params.scope_entity}"
+      is_default: "{params.is_default}"
+      description: "{params.description}"
+      actor: "{actor}"
+    permission: org_hierarchy:create
+    description: 新建组织层级定义
+    reason: 需按 purpose/scope 策略校验并保证同 purpose 唯一 active 默认层级
+    governance: audit
+    idempotent: false
+    error_map:
+      ORG_HIERARCHY_DEF_INVALID: ORG_HIERARCHY_DEF_INVALID
+      ORG_HIERARCHY_DEFAULT_CONFLICT: ORG_HIERARCHY_DEFAULT_CONFLICT
+      ORG_HIERARCHY_READ_ONLY: ORG_HIERARCHY_READ_ONLY
+  - action_ref: org_hierarchy_def.activate
+    service: "meta.services.org_hierarchy_service:OrgHierarchyService"
+    method: activate_hierarchy
+    arg_map: {hierarchy_id: "{id}", actor: "{actor}"}
+    permission: org_hierarchy:activate
+    description: 启用组织层级定义
+    reason: 启用默认层级前需校验同 purpose 唯一 active 默认与策略矩阵
+    governance: audit
+    idempotent: true
+    error_map:
+      ORG_HIERARCHY_DEF_INVALID: ORG_HIERARCHY_DEF_INVALID
+      ORG_HIERARCHY_DEFAULT_CONFLICT: ORG_HIERARCHY_DEFAULT_CONFLICT
+      ORG_HIERARCHY_READ_ONLY: ORG_HIERARCHY_READ_ONLY
+  - action_ref: org_hierarchy_def.deactivate
+    service: "meta.services.org_hierarchy_service:OrgHierarchyService"
+    method: deactivate_hierarchy
+    arg_map: {hierarchy_id: "{id}", actor: "{actor}"}
+    permission: org_hierarchy:deactivate
+    description: 停用组织层级定义
+    reason: 停用不删除，仅 service 可改层级状态
+    governance: audit
+    idempotent: true
+    error_map:
+      ORG_HIERARCHY_DEF_INVALID: ORG_HIERARCHY_DEF_INVALID
+      ORG_HIERARCHY_READ_ONLY: ORG_HIERARCHY_READ_ONLY
+
+ui_actions:
+  activate:
+    label: 启用
+    icon: play_circle
+    type: secondary
+    permission: org_hierarchy:activate
+    action: org_hierarchy_def.activate
+    visible_when: "status == 'inactive'"
+  deactivate:
+    label: 停用
+    icon: pause_circle
+    type: default
+    permission: org_hierarchy:deactivate
+    action: org_hierarchy_def.deactivate
+    visible_when: "status == 'active'"
+
+seeds:
+  permissions:
+    - org_hierarchy:read
+    - org_hierarchy:create
+    - org_hierarchy:activate
+    - org_hierarchy:deactivate
 
 fields:
   - id: id

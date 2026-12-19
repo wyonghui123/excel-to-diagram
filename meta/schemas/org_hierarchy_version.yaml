@@ -27,6 +27,142 @@ deletion_policy:
   mode: restrict
   restrict_on: []
 
+actions:
+  - id: org_hierarchy_version_list
+    name: 查询组织层级版本列表
+    type: crud
+    method: GET
+    path: "/api/v1/org_hierarchy_versions"
+    description: 查询层级版本列表（经 service/元数据只读暴露）
+    permission: org_hierarchy:read
+  - id: org_hierarchy_version_read
+    name: 查询组织层级版本
+    type: crud
+    method: GET
+    path: "/api/v1/org_hierarchy_versions/{id}"
+    description: 查询单条层级版本
+    permission: org_hierarchy:read
+  - id: org_hierarchy_version_create
+    name: 创建层级草稿版本
+    type: business
+    method: POST
+    path: "/api/v1/org_hierarchy_versions"
+    description: 创建 draft 版本（可复制既有版本节点）
+    permission: org_hierarchy:version_create
+  - id: org_hierarchy_version_validate
+    name: 校验层级草稿
+    type: business
+    method: POST
+    path: "/api/v1/org_hierarchy_versions/{id}/validate"
+    description: 校验草稿版本节点（单父/无环/深度/类型矩阵）
+    permission: org_hierarchy:validate
+  - id: org_hierarchy_version_publish
+    name: 发布层级版本
+    type: business
+    method: POST
+    path: "/api/v1/org_hierarchy_versions/{id}/publish"
+    description: draft → published（重建闭包并按需投影旧 parent_id）
+    permission: org_hierarchy:publish
+  - id: org_hierarchy_version_archive
+    name: 归档层级版本
+    type: business
+    method: POST
+    path: "/api/v1/org_hierarchy_versions/{id}/archive"
+    description: published → archived（终态不删除）
+    permission: org_hierarchy:archive
+
+action_runtime:
+  - action_ref: org_hierarchy_version.create
+    service: "meta.services.org_hierarchy_service:OrgHierarchyService"
+    method: create_draft_version
+    arg_map:
+      hierarchy_id: "{params.hierarchy_id}"
+      effective_from: "{params.effective_from}"
+      copy_from_version: "{params.copy_from_version}"
+      change_note: "{params.change_note}"
+      adjustment_id: "{params.adjustment_id}"
+    permission: org_hierarchy:version_create
+    description: 创建层级草稿版本
+    reason: 需校验日期唯一性、归属层级与可选复制来源节点
+    governance: audit
+    idempotent: false
+    error_map:
+      ORG_HIERARCHY_VERSION_INVALID: ORG_HIERARCHY_VERSION_INVALID
+      ORG_HIERARCHY_DEF_INVALID: ORG_HIERARCHY_DEF_INVALID
+      ORG_HIERARCHY_READ_ONLY: ORG_HIERARCHY_READ_ONLY
+  - action_ref: org_hierarchy_version.validate
+    service: "meta.services.org_hierarchy_service:OrgHierarchyService"
+    method: validate_draft
+    arg_map: {version_id: "{id}"}
+    permission: org_hierarchy:validate
+    description: 校验层级草稿
+    reason: 仅 draft 可校验，需按 purpose 节点矩阵与树规则校验
+    governance: none
+    idempotent: true
+    error_map:
+      ORG_HIERARCHY_VERSION_INVALID: ORG_HIERARCHY_VERSION_INVALID
+  - action_ref: org_hierarchy_version.publish
+    service: "meta.services.org_hierarchy_service:OrgHierarchyService"
+    method: publish_version
+    arg_map:
+      version_id: "{id}"
+      effective_from: "{params.effective_from}"
+      change_note: "{params.change_note}"
+      adjustment_id: "{params.adjustment_id}"
+      actor: "{actor}"
+    permission: org_hierarchy:publish
+    description: 发布层级版本
+    reason: 需区间衔接校验、闭包重建与旧 parent_id 投影
+    governance: audit
+    idempotent: false
+    error_map:
+      ORG_HIERARCHY_VERSION_INVALID: ORG_HIERARCHY_VERSION_INVALID
+      ORG_HIERARCHY_DEF_INVALID: ORG_HIERARCHY_DEF_INVALID
+      ORG_HIERARCHY_READ_ONLY: ORG_HIERARCHY_READ_ONLY
+  - action_ref: org_hierarchy_version.archive
+    service: "meta.services.org_hierarchy_service:OrgHierarchyService"
+    method: archive_version
+    arg_map: {version_id: "{id}"}
+    permission: org_hierarchy:archive
+    description: 归档层级版本
+    reason: 仅 published 可归档，终态不删除
+    governance: audit
+    idempotent: false
+    error_map:
+      ORG_HIERARCHY_VERSION_INVALID: ORG_HIERARCHY_VERSION_INVALID
+      ORG_HIERARCHY_READ_ONLY: ORG_HIERARCHY_READ_ONLY
+
+ui_actions:
+  validate:
+    label: 校验
+    icon: rule
+    type: secondary
+    permission: org_hierarchy:validate
+    action: org_hierarchy_version.validate
+    visible_when: "status == 'draft'"
+  publish:
+    label: 发布
+    icon: publish
+    type: primary
+    permission: org_hierarchy:publish
+    action: org_hierarchy_version.publish
+    visible_when: "status == 'draft'"
+  archive:
+    label: 归档
+    icon: archive
+    type: default
+    permission: org_hierarchy:archive
+    action: org_hierarchy_version.archive
+    visible_when: "status == 'published'"
+
+seeds:
+  permissions:
+    - org_hierarchy:read
+    - org_hierarchy:version_create
+    - org_hierarchy:validate
+    - org_hierarchy:publish
+    - org_hierarchy:archive
+
 fields:
   - id: id
     name: ID
