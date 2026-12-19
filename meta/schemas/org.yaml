@@ -1050,7 +1050,9 @@ ui_view_config:
           include_history: include_history
         row_key: as_of
         columns:
-          - { field: primary_manager, label: 主负责人, width: 150 }
+          - { field: primary_manager_name, label: 主负责人, width: 150 }
+          - { field: security_parent_name, label: 安全层级上级, width: 150 }
+          - { field: management_parent_name, label: 当前视图上级, width: 150 }
           - { field: org_unit_count, label: 人事组织数, width: 110 }
           - { field: position_count, label: 岗位数, width: 90 }
           - { field: incumbent_count, label: 在岗人数, width: 100 }
@@ -1076,6 +1078,47 @@ ui_view_config:
           - { field: effective_to, label: 生效至, width: 120 }
           - { field: status, label: 状态, width: 90 }
         empty_text: 暂无角色分派
+        # [OM-UI-P2 2026-12-19] 角色分派动作（写入口唯一走 org_role_assignment.* service action）
+        actions:
+          - key: assign
+            label: 分派角色
+            type: primary
+            scope: section
+            action: org_role_assignment.assign
+            permission: org_role:assign
+            params:
+              org_entity: org
+              org_id: "{id}"
+            input_fields:
+              - { field: role_code, label: 角色类型, type: text, required: true }
+              - { field: assignee_type, label: 承担者类型, type: text, required: true, default: employee }
+              - { field: assignee_id, label: 承担者ID, type: number, required: true }
+              - { field: is_primary, label: 是否主负责人, type: number, required: false, default: 0 }
+              - { field: effective_from, label: 生效日期, type: date, required: true }
+              - { field: effective_to, label: 结束日期, type: date, required: false }
+          - key: end
+            label: 结束
+            type: danger
+            action: org_role_assignment.end
+            permission: org_role:end
+            visible_when: "status == 'active'"
+            confirm_message: 确认结束该角色分派？
+            input_fields:
+              - { field: effective_to, label: 结束日期, type: date, required: true }
+          - key: activate
+            label: 启用
+            type: primary
+            action: org_role_assignment.activate
+            permission: org_role:activate
+            visible_when: "status == 'inactive'"
+            confirm_message: 确认启用该角色分派？
+          - key: deactivate
+            label: 停用
+            type: danger
+            action: org_role_assignment.deactivate
+            permission: org_role:deactivate
+            visible_when: "status == 'active'"
+            confirm_message: 确认停用该角色分派？
       - id: org_positions
         label: 岗位与人员
         type: remote_table
@@ -1091,9 +1134,33 @@ ui_view_config:
           - { field: title, label: 岗位名称, width: 160 }
           - { field: org_unit_name, label: 所属组织单元, width: 150 }
           - { field: hiring_status, label: 在岗状态, width: 100 }
+          - { field: fte_capacity, label: 编制FTE, width: 90 }
+          - { field: headcount_limit, label: 编制上限, width: 90 }
           - { field: headcount, label: 在岗人数, width: 90 }
+          - { field: vacancy_count, label: 空缺, width: 70 }
           - { field: status, label: 状态, width: 80 }
         empty_text: 暂无岗位
+      - id: org_employees
+        label: 人员/任职
+        type: remote_table
+        endpoint: /api/v1/org-structure/employees
+        query:
+          security_org_id: "{id}"
+        params_from_context:
+          as_of: as_of
+          include_history: include_history
+        row_key: id
+        columns:
+          - { field: employee_no, label: 工号, width: 110 }
+          - { field: name, label: 姓名, width: 120 }
+          - { field: org_unit_name, label: 人事组织, width: 150 }
+          - { field: position_title, label: 主岗, width: 150 }
+          - { field: assignment_type, label: 任职类型, width: 100 }
+          - { field: is_primary, label: 主岗标记, width: 90 }
+          - { field: status, label: 任职状态, width: 90 }
+          - { field: effective_from, label: 生效自, width: 120 }
+          - { field: effective_to, label: 生效至, width: 120 }
+        empty_text: 该组织暂无关联人员/任职
       - id: org_versions
         label: 层级与历史
         type: remote_table
@@ -1112,6 +1179,43 @@ ui_view_config:
           - { field: change_reason, label: 变更原因, width: 200 }
           - { field: adjustment_id, label: 调整单ID, width: 100 }
         empty_text: 暂无版本历史
+      - id: org_hierarchy_versions
+        label: 层级版本
+        type: remote_table
+        endpoint: /api/v1/org-structure/hierarchy/versions
+        query:
+          purpose: security
+        params_from_context:
+          as_of: as_of
+          include_history: include_history
+        row_key: id
+        columns:
+          - { field: version_no, label: 版本号, width: 80 }
+          - { field: status, label: 状态, width: 90 }
+          - { field: effective_from, label: 生效自, width: 120 }
+          - { field: effective_to, label: 生效至, width: 120 }
+          - { field: change_note, label: 变更说明, width: 200 }
+          - { field: published_at, label: 发布时间, width: 150 }
+        empty_text: 暂无层级版本
+      - id: org_adjustments
+        label: 关联调整单
+        type: remote_table
+        endpoint: /api/v1/org-structure/adjustments
+        query:
+          org_ids: "{id}"
+        params_from_context:
+          as_of: as_of
+          include_history: include_history
+        row_key: id
+        columns:
+          - { field: adjustment_no, label: 调整单号, width: 140 }
+          - { field: title, label: 标题, width: 180 }
+          - { field: effective_date, label: 生效日期, width: 120 }
+          - { field: status, label: 状态, width: 100 }
+          - { field: scope_entities, label: 范围实体, width: 110 }
+          - { field: retry_count, label: 重试次数, width: 90 }
+          - { field: last_error, label: 最近错误, width: 180 }
+        empty_text: 暂无关联调整单
       - id: permission_preview
         label: 权限预览
         icon: lock

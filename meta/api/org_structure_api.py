@@ -496,11 +496,20 @@ def _legacy_hierarchy_tree(ds, view: str, purpose: str, point: Optional[str],
 @_handle_errors
 def list_hierarchy_versions():
     ds = _ds()
+    service = OrgHierarchyService(ds)
     hierarchy_id = _parse_int(request.args.get('hierarchy_id'))
+    if hierarchy_id is None and request.args.get('purpose'):
+        purpose = (request.args.get('purpose') or 'security').strip() or 'security'
+        try:
+            definition = service.get_default_hierarchy(purpose)
+            hierarchy_id = definition.get('id')
+        except DomainError:
+            hierarchy_id = None
+        if hierarchy_id is None:
+            return ok({'items': [], 'total': 0})
     if hierarchy_id is None:
         return error_response('hierarchy_id 必填', error_code='data_invalid', status=400)
     point = _parse_as_of(request.args.get('as_of'))
-    service = OrgHierarchyService(ds)
     versions = service.list_versions(hierarchy_id)
     status = request.args.get('status')
     items = []
@@ -934,6 +943,8 @@ def list_org_roles():
     page, page_size, offset = _paging()
     point = _parse_as_of(request.args.get('as_of'))
     include_inactive = _parse_bool(request.args.get('include_inactive'), False)
+    include_inactive = include_inactive or _parse_bool(request.args.get('include_history'), False)
+    status_filter = (request.args.get('status') or '').strip()
     where = ['1=1']
     params: List[Any] = []
     if request.args.get('org_entity'):
@@ -960,7 +971,10 @@ def list_org_roles():
         params.append(point)
         where.append("(effective_to IS NULL OR substr(effective_to, 1, 10) > ?)")
         params.append(point)
-    if not include_inactive:
+    if status_filter:
+        where.append('status = ?')
+        params.append(status_filter)
+    elif not include_inactive:
         where.append("status = 'active'")
     tc, tp = tenant_condition('org_role_assignments', ds)
     if tc:
@@ -974,12 +988,27 @@ def list_org_roles():
         'SELECT * FROM org_role_assignments WHERE ' + where_sql +
         ' ORDER BY effective_from DESC, id DESC LIMIT ? OFFSET ?',
         params + [page_size, offset], 'org_role_assignments')
+    org_ids = {row.get('org_id') for row in rows
+               if row.get('org_entity') == 'org' and row.get('org_id') is not None}
+    unit_ids = {row.get('org_id') for row in rows
+                if row.get('org_entity') == 'org_unit' and row.get('org_id') is not None}
+    org_map = _org_display(ds, org_ids)
+    unit_map = _org_unit_display(ds, unit_ids)
     items = []
     for row in rows:
+        entity_type = row.get('org_entity')
+        entity_id = row.get('org_id')
+        entity_row: Dict[str, Any] = {}
+        if entity_type == 'org' and entity_id is not None:
+            entity_row = org_map.get(int(entity_id)) or {}
+        elif entity_type == 'org_unit' and entity_id is not None:
+            entity_row = unit_map.get(int(entity_id)) or {}
         items.append({
             'id': row.get('id'),
-            'org_entity': row.get('org_entity'),
-            'org_id': row.get('org_id'),
+            'org_entity': entity_type,
+            'org_id': entity_id,
+            'org_name': entity_row.get('name'),
+            'org_code': entity_row.get('code'),
             'role_code': row.get('role_code'),
             'assignee_type': row.get('assignee_type'),
             'assignee_id': row.get('assignee_id'),
@@ -1236,6 +1265,8 @@ def list_positions():
     items = []
     for row in rows:
         unit = units.get(int(row.get('org_unit_id') or 0)) or {}
+        headcount = headcount_map.get(int(row['id']), 0)
+        vacancy_count = 1 if row.get('status') == 'active' and headcount == 0 else 0
         items.append({
             'id': row.get('id'),
             'code': row.get('code'),
@@ -1247,7 +1278,8 @@ def list_positions():
             'status': row.get('status'),
             'fte_capacity': row.get('fte_capacity'),
             'headcount_limit': row.get('headcount_limit'),
-            'headcount': headcount_map.get(int(row['id']), 0),
+            'headcount': headcount,
+            'vacancy_count': vacancy_count,
         })
     return ok({'items': items, 'total': total, 'page': page, 'page_size': page_size})
 
@@ -1268,6 +1300,14 @@ def list_employees():
     cols = _table_columns(ds, 'assignment')
     where = ['1=1']
     params: List[Any] = []
+    security_org_id = _parse_int(request.args.get('security_org_id'))
+    if security_org_id is not None:
+        units = sorted(_units_by_security_orgs(ds, {security_org_id}))
+        if not units:
+            return ok({'items': [], 'total': 0})
+        clause, values = _in_clause('a.org_unit_id', units)
+        where.append(clause.replace(' AND ', '', 1))
+        params.extend(values)
     if 'employee_id__in' in request.args or 'id__in' in request.args:
         raw = request.args.get('employee_id__in', request.args.get('id__in'))
         emp_ids = _parse_ids(raw)
@@ -1384,9 +1424,9 @@ def list_adjustments():
 
     provided_ids = False
     ids: List[int] = []
-    for name in ('id__in', 'org_ids'):
+    for name in ('id__in', 'org_id', 'org_ids'):
         if name in request.args:
-            if name == 'org_ids':
+            if name in ('org_id', 'org_ids'):
                 org_ids = _parse_ids(request.args.get(name))
                 if org_ids:
                     scope_adjustment_ids = _adjustments_for_scope(ds, set(org_ids), set())
@@ -1421,6 +1461,9 @@ def list_adjustments():
             'scope_entities': row.get('scope_entities'),
             'retry_count': row.get('retry_count'),
             'last_error': row.get('last_error'),
+            'submitted_at': row.get('submitted_at'),
+            'approved_at': row.get('approved_at'),
+            'created_at': row.get('created_at'),
         })
     total = len(filtered)
     return ok({'items': _paginate(filtered, page, page_size), 'total': total,
@@ -1530,6 +1573,7 @@ def get_org_summary(org_id: int):
 
     mode = _source_mode('security')
     hierarchy = {'purpose': 'security', 'source_mode': mode, 'as_of': point}
+    h_service = None
     if mode == 'new':
         try:
             h_service = OrgHierarchyService(ds)
@@ -1543,12 +1587,44 @@ def get_org_summary(org_id: int):
             })
         except Exception:  # noqa: BLE001
             hierarchy['version_id'] = None
+
+    def _parent_of(purpose: str) -> Optional[int]:
+        if _source_mode(purpose) == 'new':
+            try:
+                service = h_service or OrgHierarchyService(ds)
+                definition = service.get_default_hierarchy(purpose)
+                chain = service.ancestors(definition, org_id, as_of=point, include_self=False)
+                return int(chain[-1]) if chain else None
+            except Exception:  # noqa: BLE001
+                return None
+        parent = org.get('parent_id')
+        return int(parent) if parent is not None else None
+
+    parent_id = int(org['parent_id']) if org.get('parent_id') is not None else None
+    security_parent_id = _parent_of('security')
+    management_parent_id = _parent_of('management')
+    name_ids = {v for v in (parent_id, security_parent_id, management_parent_id) if v is not None}
+    parent_map = _org_display(ds, name_ids) if name_ids else {}
+
+    def _name_of(value: Optional[int]) -> Optional[str]:
+        if value is None:
+            return None
+        return (parent_map.get(int(value)) or {}).get('name')
+
     return ok({
         'org_unit_count': len(unit_ids),
         'position_count': len(position_ids),
         'incumbent_count': incumbent_count,
         'open_position_count': open_position_count,
         'primary_manager': primary_manager,
+        'primary_manager_name': ((primary_manager or {}).get('assignee_name')),
+        'primary_manager_role_code': ((primary_manager or {}).get('role_code')),
+        'parent_id': parent_id,
+        'parent_name': _name_of(parent_id),
+        'security_parent_id': security_parent_id,
+        'security_parent_name': _name_of(security_parent_id),
+        'management_parent_id': management_parent_id,
+        'management_parent_name': _name_of(management_parent_id),
         'hierarchy': hierarchy,
         'as_of': point,
         'source_mode': mode,

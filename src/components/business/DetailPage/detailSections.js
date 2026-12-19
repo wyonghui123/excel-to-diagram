@@ -298,7 +298,10 @@ export function buildDetailSections({ entityMeta, effectiveMode, id, internalEdi
           paramsFromContext: tab.params_from_context || rawProps.params_from_context || null,
           rowKey: pick('row_key', 'row_key') || 'id',
           columns: pick('columns', 'columns') || [],
-          emptyText: pick('empty_text', 'empty_text') || '暂无数据'
+          emptyText: pick('empty_text', 'empty_text') || '暂无数据',
+          // [OM-UI-P2 2026-12-19] 行/区声明式动作（复用 input_fields/confirm_message）
+          actions: tab.actions || rawProps.actions || [],
+          readonly: !!(tab.readonly || rawProps.readonly)
         }
         sections.push({
           key: tab.id || 'remote_table',

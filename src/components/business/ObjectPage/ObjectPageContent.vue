@@ -191,6 +191,16 @@ const historyRefs = ref({})
 //   用于在 onTabChange 和 coordinator refresh 时调用 section.refresh()
 //   解决"详情页 v-show 切 tab 后子列表 stale"问题
 const associationRefs = ref({})
+// [OM-UI-P2 2026-12-19] remote_table 分区 refs（tab 切换 / 动作后刷新）
+const remoteTableRefs = ref({})
+
+function setRemoteTableRef(key, el) {
+  if (el) {
+    remoteTableRefs.value[key] = el
+  } else {
+    delete remoteTableRefs.value[key]
+  }
+}
 
 function setHistoryRef(key, el) {
   if (el) {
@@ -244,6 +254,8 @@ function setSectionRef(section, el) {
   if (!section) return
   if (section.type === 'association' || section.type === 'annotation') {
     setAssociationRef(section.key, el)
+  } else if (section.type === 'remote_table') {
+    setRemoteTableRef(section.key, el)
   } else if (section.type === 'history') {
     setHistoryRef(section.key, el)
   }
@@ -358,6 +370,15 @@ function onTabChange(tabKey) {
       })
     }
   }
+  if (section && section.type === 'remote_table') {
+    const remoteRef = remoteTableRefs.value[tabKey]
+    if (remoteRef && typeof remoteRef.refresh === 'function') {
+      nextTick(() => {
+        try { remoteRef.refresh() }
+        catch (e) { console.warn(`[ObjectPageContent] remote_table refresh failed for "${tabKey}":`, e) }
+      })
+    }
+  }
   emit('tab-change', tabKey)
 }
 
@@ -366,7 +387,10 @@ function onTabChange(tabKey) {
 //   （避免 v-show 缓存导致 stale）。history section 由 HistorySection 自身
 //   监听 props 变化刷新，不需要在这里触发。
 async function refreshAllSections() {
-  const refs = Object.values(associationRefs.value).filter(Boolean)
+  const refs = [
+    ...Object.values(associationRefs.value),
+    ...Object.values(remoteTableRefs.value)
+  ].filter(Boolean)
   if (refs.length === 0) return
   // 并行刷新，不相互阻塞；任一失败不阻断其他
   await Promise.allSettled(refs.map(r => {
@@ -451,7 +475,8 @@ defineExpose({
   // [L2 2026-06-18] L1 commit 注册的 coordinator 回调依赖此方法
   //   调用场景：coordinator 触发 → DetailPage.coordinatorRefresh → objectPageRef.value.refreshAllSections()
   refreshAllSections,
-  associationRefs
+  associationRefs,
+  remoteTableRefs
 })
 </script>
 

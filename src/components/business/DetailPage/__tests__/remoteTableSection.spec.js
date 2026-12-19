@@ -26,7 +26,9 @@ function baseCtx(overrides = {}) {
               params_from_context: { as_of: 'as_of' },
               row_key: 'id',
               columns: [{ field: 'role_code', label: '角色' }],
-              empty_text: '暂无角色分派'
+              empty_text: '暂无角色分派',
+              actions: [{ key: 'end', label: '结束', action: 'demo.end', input_fields: [{ field: 'effective_to', type: 'date' }] }],
+              readonly: false
             },
             {
               id: 'permission_preview',
@@ -63,7 +65,9 @@ describe('detailSections remote_table（OM-UI-P0）', () => {
       paramsFromContext: { as_of: 'as_of' },
       rowKey: 'id',
       columns: [{ field: 'role_code', label: '角色' }],
-      emptyText: '暂无角色分派'
+      emptyText: '暂无角色分派',
+      actions: [{ key: 'end', label: '结束', action: 'demo.end', input_fields: [{ field: 'effective_to', type: 'date' }] }],
+      readonly: false
     })
   })
 
@@ -120,12 +124,13 @@ describe('sectionRegistry remote_table 注册', () => {
       uiConfig: null,
       parentObjectType: '',
       resolveEndpoint: (s) => s.props.endpoint,
-      handlers: {}
+      handlers: { onRefresh: () => {} }
     })
     expect(props.section).toBe(section)
     expect(props.objectType).toBe('org')
     expect(props.objectId).toBe(42)
     expect(props.parentData).toEqual({ code: 'HQ' })
+    expect(typeof props.onRefresh).toBe('function')
   })
 
   it('readonly_aggregate 未声明 paramsFromContext 时 prop 集合不变', () => {

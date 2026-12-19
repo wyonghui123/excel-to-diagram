@@ -142,7 +142,8 @@ export function buildSectionProps(section, ctx) {
         section,
         objectType,
         objectId,
-        parentData: formData || {}
+        parentData: formData || {},
+        onRefresh: handlers.onRefresh
       }
     default:
       // 顶层未知 type 走兜底 FieldGroupSection，props 与 standard 一致（对应原 v-else）

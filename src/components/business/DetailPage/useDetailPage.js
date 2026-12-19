@@ -396,6 +396,10 @@ export function useDetailPage(props, { emit, objectPageRef, authStore }) {
       console.debug('[DetailPage] Fetching fresh data (forceRefresh)')
       await fetchObjectData({ forceRefresh: true })
       console.debug('[DetailPage] after fetchData, dataStatus:', dataStatus.value)
+      // [OM-UI-P2 2026-12-19] 远程分区动作成功后联动刷新其他分区（主负责人/摘要等）
+      if (payload && payload.refreshSections && objectPageRef.value?.refreshAllSections) {
+        await objectPageRef.value.refreshAllSections()
+      }
     }
   }
 

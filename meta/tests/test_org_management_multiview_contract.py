@@ -120,6 +120,36 @@ class OrgManagementMultiviewMetadataTest(unittest.TestCase):
         self.assertEqual(preview.get('type'), 'readonly_aggregate')
         self.assertEqual((preview.get('params_from_context') or {}).get('as_of'), 'as_of')
 
+    def test_detail_p2_sections_and_actions(self):
+        detail = (self.org.get('ui_view_config') or {}).get('detail') or {}
+        tabs = {tab.get('id'): tab for tab in detail.get('tabs') or ()}
+        # P2：组织摘要列含当前视图上级/安全上级/主负责人扁平名
+        summary_cols = {c.get('field') for c in tabs['org_summary'].get('columns') or ()}
+        self.assertTrue({
+            'primary_manager_name', 'security_parent_name',
+            'management_parent_name', 'open_position_count',
+        } <= summary_cols)
+        # P2：角色分区动作声明完整（section assign + row end/activate/deactivate）
+        role_actions = {a.get('key'): a for a in tabs['org_roles'].get('actions') or ()}
+        self.assertEqual(set(role_actions), {'assign', 'end', 'activate', 'deactivate'})
+        self.assertEqual(role_actions['assign'].get('scope'), 'section')
+        self.assertEqual(role_actions['assign'].get('action'), 'org_role_assignment.assign')
+        self.assertTrue(role_actions['assign'].get('input_fields'))
+        self.assertEqual(role_actions['end'].get('action'), 'org_role_assignment.end')
+        self.assertEqual(role_actions['end']['input_fields'][0]['field'], 'effective_to')
+        for key in ('end', 'activate', 'deactivate'):
+            self.assertEqual(role_actions[key].get('scope', 'row'), 'row')
+            self.assertTrue(role_actions[key].get('confirm_message'))
+        # P2：岗位/人员/历史各自独立只读分区
+        self.assertIn('org_employees', tabs)
+        self.assertEqual(tabs['org_employees'].get('query', {}).get('security_org_id'), '{id}')
+        self.assertIn('org_hierarchy_versions', tabs)
+        self.assertEqual(tabs['org_hierarchy_versions'].get('query', {}).get('purpose'), 'security')
+        self.assertIn('org_adjustments', tabs)
+        self.assertEqual(tabs['org_adjustments'].get('query', {}).get('org_ids'), '{id}')
+        position_cols = {c.get('field') for c in tabs['org_positions'].get('columns') or ()}
+        self.assertTrue({'headcount', 'vacancy_count', 'fte_capacity', 'headcount_limit'} <= position_cols)
+
     def test_remote_table_fields_flow_into_ui_config_props(self):
         raw = _load('org')
         ui_cfg = (raw.get('ui_view_config') or {})

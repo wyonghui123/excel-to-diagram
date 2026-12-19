@@ -297,6 +297,27 @@ def test_hierarchy_versions_requires_hierarchy_id(world):
     assert resp.get_json()['success'] is False
 
 
+def test_hierarchy_versions_purpose_resolves_default(world):
+    client, db_path = world
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        "INSERT INTO org_hierarchy_defs (id, code, name, purpose, scope_entity, "
+        "is_default, status) VALUES (1, 'security_default', '安全层级', "
+        "'security', 'org', 1, 'active')")
+    conn.execute(
+        "INSERT INTO org_hierarchy_versions (id, hierarchy_id, version_no, "
+        "status, effective_from, effective_to, change_note, published_at) "
+        "VALUES (11, 1, 1, 'published', '2026-01-01', NULL, '初始发布', "
+        "'2026-01-01 09:00:00')")
+    conn.commit()
+    conn.close()
+
+    data = _ok(client.get('/api/v1/org-structure/hierarchy/versions?purpose=security'))
+    assert data['total'] == 1
+    assert data['items'][0]['version_no'] == 1
+    assert data['items'][0]['status'] == 'published'
+
+
 # ----------------------------------------------------------------------
 # 列表 / 树 / 汇总
 # ----------------------------------------------------------------------
@@ -358,6 +379,8 @@ def test_list_positions_with_scope_filter_and_headcount(world):
     assert rows[100]['headcount'] == 1
     assert rows[100]['org_unit_name'] == '平台部'
     assert rows[101]['headcount'] == 0
+    assert rows[100]['vacancy_count'] == 0
+    assert rows[101]['vacancy_count'] == 1
 
     scoped = _ok(client.get('/api/v1/org-structure/positions?org_unit_id__in=11'))
     assert sorted(row['id'] for row in scoped['items']) == [100, 102]
@@ -376,6 +399,11 @@ def test_list_employees_with_scope_filter(world):
     # as_of 早于生效日 → 空
     early = _ok(client.get('/api/v1/org-structure/employees?as_of=2025-01-01'))
     assert early['items'] == []
+    # security_org_id 经 org_unit 映射过滤（org 2 关联两个 org_unit）
+    by_org = _ok(client.get('/api/v1/org-structure/employees?security_org_id=2'))
+    assert by_org['total'] == 2
+    none_org = _ok(client.get('/api/v1/org-structure/employees?security_org_id=3'))
+    assert none_org['items'] == []
 
 
 def test_list_roles_and_adjustments_with_as_of(world):
@@ -385,14 +413,38 @@ def test_list_roles_and_adjustments_with_as_of(world):
     assert roles['items'][0]['assignee_name']
     by_org = _ok(client.get('/api/v1/org-structure/roles?org_id=1'))
     assert [row['id'] for row in by_org['items']] == [501]
+    assert by_org['items'][0]['org_name'] == '总部'
 
     adjustments = _ok(client.get('/api/v1/org-structure/adjustments'))
     assert adjustments['total'] == 1
     assert adjustments['items'][0]['adjustment_no'] == 'ADJ-001'
     scoped = _ok(client.get('/api/v1/org-structure/adjustments?org_ids=2'))
     assert scoped['total'] == 1
+    scoped_single = _ok(client.get('/api/v1/org-structure/adjustments?org_id=2'))
+    assert scoped_single['total'] == 1
     future = _ok(client.get('/api/v1/org-structure/adjustments?as_of=2026-01-01'))
     assert future['total'] == 0
+
+
+def test_list_roles_include_history_and_status_filter(world):
+    client, db_path = world
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        "INSERT INTO org_role_assignments (id, org_entity, org_id, role_code, "
+        "assignee_type, assignee_id, is_primary, effective_from, effective_to, status) "
+        "VALUES (503, 'org', 1, 'supervisor', 'employee', 201, 0, "
+        "'2026-01-01', NULL, 'inactive')")
+    conn.commit()
+    conn.close()
+
+    active_only = _ok(client.get('/api/v1/org-structure/roles?org_id=1'))
+    assert [row['id'] for row in active_only['items']] == [501]
+    with_history = _ok(client.get(
+        '/api/v1/org-structure/roles?org_id=1&include_history=true'))
+    assert {row['id'] for row in with_history['items']} == {501, 503}
+    inactive = _ok(client.get(
+        '/api/v1/org-structure/roles?org_id=1&status=inactive'))
+    assert [row['id'] for row in inactive['items']] == [503]
 
 
 def test_entity_versions_history(world):
@@ -417,6 +469,13 @@ def test_org_summary(world):
     assert data['incumbent_count'] == 2
     assert data['open_position_count'] == 1
     assert data['primary_manager']['assignee_id'] == 201
+    assert data['primary_manager_name'] == '张三'
+    assert data['primary_manager_role_code'] == 'manager'
+    assert data['parent_id'] == 1
+    assert data['parent_name'] == '总部'
+    assert data['security_parent_id'] == 1
+    assert data['management_parent_id'] == 1
+    assert data['management_parent_name'] == '总部'
     assert data['source_mode'] == 'legacy'
     assert data['hierarchy']['purpose'] == 'security'
 

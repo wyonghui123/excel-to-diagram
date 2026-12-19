@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
   normalizeColumns,
+  normalizeRemoteActions,
+  resolveActionParams,
   buildRemoteTableRequest,
   extractRemoteRows,
   formatRemoteCell
@@ -68,6 +70,34 @@ describe('remoteTableUtils', () => {
     expect(formatRemoteCell('x')).toBe('x')
     expect(formatRemoteCell([1, 2])).toBe('1、2')
     expect(formatRemoteCell({ a: 1 })).toBe('{"a":1}')
+  })
+
+  it('normalizeRemoteActions 归一化行/区动作声明，过滤无 action 项', () => {
+    const actions = normalizeRemoteActions([
+      { action: 'demo.assign', label: '分派', scope: 'section', params: { org_id: '{id}' }, input_fields: [{ field: 'x' }] },
+      { key: 'end', action: 'demo.end', type: 'danger', confirm_message: '确认结束？', visible_when: "status == 'active'" },
+      { label: '无 action' },
+      null
+    ])
+    expect(actions).toHaveLength(2)
+    expect(actions[0]).toMatchObject({
+      key: 'demo.assign', action: 'demo.assign', label: '分派', scope: 'section',
+      inputFields: [{ field: 'x' }], params: { org_id: '{id}' }
+    })
+    expect(actions[1]).toMatchObject({
+      key: 'end', action: 'demo.end', scope: 'row', variant: 'danger',
+      confirmMessage: '确认结束？', visibleWhen: "status == 'active'", inputFields: []
+    })
+  })
+
+  it('resolveActionParams 按 row/parent/objectId 替换占位符', () => {
+    const params = resolveActionParams(
+      { org_id: '{id}', role: '{role_code}', parent: '{code}', id: '{id}' },
+      { row: { id: 501, role_code: 'manager' }, objectId: 12, parentData: { code: 'HQ' } }
+    )
+    expect(params).toEqual({ org_id: '501', role: 'manager', parent: 'HQ', id: '501' })
+    expect(resolveActionParams({ org_id: '{id}' }, { objectId: 7 }))
+      .toEqual({ org_id: '7' })
   })
 })
 

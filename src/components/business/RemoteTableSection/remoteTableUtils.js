@@ -81,3 +81,51 @@ export function formatRemoteCell(value) {
   }
   return String(value)
 }
+
+/**
+ * [OM-UI-P2 2026-12-19] 通用 remote_table 行/区动作声明归一化。
+ * 声明形状复用 detailAction 的 input_fields/confirm_message/visible_when，可额外声明：
+ *   scope: row（默认，按行动作）| section（表格上方按钮）
+ *   params: { 参数名: '{row字段}' | '{id}' } 固定入参（值模板解析）
+ */
+export function normalizeRemoteActions(actions) {
+  if (!Array.isArray(actions)) return []
+  return actions
+    .filter((item) => item && typeof item === 'object' && item.action)
+    .map((item) => ({
+      key: String(item.key || item.id || item.action),
+      action: String(item.action),
+      label: String(item.label || item.key || item.action),
+      variant: item.variant || item.type || 'primary',
+      permission: item.permission || '',
+      scope: item.scope === 'section' ? 'section' : 'row',
+      visibleWhen: item.visible_when || item.visibleWhen || null,
+      confirmMessage: item.confirm_message || item.confirmMessage || '',
+      inputFields: Array.isArray(item.input_fields)
+        ? item.input_fields
+        : (Array.isArray(item.inputFields) ? item.inputFields : []),
+      params: item.params && typeof item.params === 'object' ? item.params : {}
+    }))
+}
+
+export function resolveActionParams(params, { row, objectId, parentData } = {}) {
+  const result = {}
+  const rowData = row || {}
+  const parent = parentData || {}
+  const resolveToken = (token) => {
+    // 行字段优先；无行上下文时 {id} 回落父对象 ID（section 级动作）
+    if (Object.prototype.hasOwnProperty.call(rowData, token)
+        && rowData[token] !== undefined && rowData[token] !== null) {
+      return String(rowData[token])
+    }
+    if (token === 'id') return objectId === undefined || objectId === null ? '' : String(objectId)
+    if (parent[token] !== undefined && parent[token] !== null) return String(parent[token])
+    return ''
+  }
+  for (const [key, value] of Object.entries(params || {})) {
+    result[key] = typeof value === 'string'
+      ? value.replace(/\{([^}]+)\}/g, (match, token) => resolveToken(token))
+      : value
+  }
+  return result
+}

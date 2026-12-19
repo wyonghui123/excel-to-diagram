@@ -377,6 +377,28 @@ def _validate_detail_sections(cfg: dict) -> list:
                                 violations.append(
                                     ("%s.columns[%d]" % (loc, c_index),
                                      "remote_table 列必须声明 field"))
+                if "actions" in tab:
+                    actions = tab.get("actions")
+                    if not isinstance(actions, list):
+                        violations.append((loc, "remote_table.actions 必须是数组"))
+                    else:
+                        for a_index, action in enumerate(actions):
+                            a_loc = "%s.actions[%d]" % (loc, a_index)
+                            if not isinstance(action, dict):
+                                violations.append((a_loc, "动作声明必须是对象"))
+                                continue
+                            if not str(action.get("action") or "").strip():
+                                violations.append((a_loc, "动作必须声明 action"))
+                            if "confirm_message" in action and not isinstance(
+                                    action.get("confirm_message"), str):
+                                violations.append((a_loc, "confirm_message 必须是字符串"))
+                            scope = action.get("scope", "row")
+                            if scope not in ("row", "section"):
+                                violations.append((a_loc, "scope 仅允许 row/section"))
+                            if "input_fields" in action:
+                                violations.extend(_validate_input_fields(
+                                    a_loc + ".input_fields", action.get("input_fields"),
+                                    require_select_source=True))
             if "input_fields" in tab:
                 violations.extend(_validate_input_fields(
                     "%s.input_fields" % loc, tab.get("input_fields")))

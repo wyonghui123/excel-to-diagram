@@ -385,7 +385,17 @@
               },
               "row_key": { "type": "string" },
               "columns": { "type": "array", "items": { "type": "object" } },
-              "empty_text": { "type": "string" }
+              "empty_text": { "type": "string" },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    { "type": "string" },
+                    { "$ref": "#/$defs/detailAction" }
+                  ]
+                }
+              },
+              "readonly": { "type": "boolean" }
             }
           }
         },
