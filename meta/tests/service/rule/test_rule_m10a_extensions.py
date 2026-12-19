@@ -295,3 +295,56 @@ def test_owner_vocabularies_are_reused_not_duplicated():
     }
     assert 'block' in RULE_ACTIONS
     assert 'validation' in DECISION_TYPE_NAMES
+
+
+def test_action_handler_wired_into_rule_dispatcher():
+    from meta.core.exceptions import ValidationFailedError
+    from meta.core.rule_dispatcher import dispatch
+
+    class _Decision:
+        action = 'block'
+        matched = True
+        rule_key = 'dispatch_ext_rule'
+        severity = 'error'
+
+    registry = rex.ExtensionRegistry()
+    registry.register(_action_spec(
+        extension_id='ext_dispatch',
+        contract={
+            'decision_type': 'validation',
+            'action': 'block',
+            'handler': lambda params, context: {
+                'ok': True, 'params': dict(params),
+                'has_context': bool(context)},
+        }))
+    events = []
+    result = dispatch(_Decision(), {
+        'decision_type': 'validation',
+        'tenant_id': 7,
+        'extension_registry': registry,
+        'extension_params': {'id': 'SO1'},
+        'audit_sink': events.append,
+    })
+    assert result.applied[0]['extension_id'] == 'ext_dispatch'
+    assert result.applied[0]['data'] == {
+        'ok': True, 'params': {'id': 'SO1'}, 'has_context': True}
+    assert result.trace['kind'] == 'action_handler'
+    assert result.trace['decision_type'] == 'validation'
+    assert result.explain['extension_id'] == 'ext_dispatch'
+    assert events and events[-1]['extension_id'] == 'ext_dispatch'
+    assert registry.audit_events()[-1]['event'] == 'rule_extension.action_handler'
+
+    disabled = rex.ExtensionRegistry()
+    disabled.register(_action_spec(
+        extension_id='ext_disabled_dispatch', enabled=False))
+    with pytest.raises(ValidationFailedError):
+        dispatch(_Decision(), {
+            'decision_type': 'validation',
+            'tenant_id': 7,
+            'extension_registry': disabled,
+        })
+    with pytest.raises(ValidationFailedError):
+        dispatch(_Decision(), {
+            'decision_type': 'validation',
+            'extension_registry': registry,
+        })

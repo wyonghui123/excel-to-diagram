@@ -1039,9 +1039,10 @@
 
 ---
 
-## 15. Customizing 平台化增量规格（M9/M10；M9-0/M9a/M9d 已落码，M9b/M9c/M10 未实现）
+## 15. Customizing 平台化增量规格（M9/M10；M9-0/M9a/M9b/M9d/M10a/M10c 已落码，M9c-1/2 与 M10b-1+ 待门禁/放行）
 
 > 状态（2026-12-19 同步）：**M9-0/0a/0b/0c、M9a-1..4、M9d-1..4 已落码**（提交 `d3513445`、`9f0b4b91`、`a1e96672`、`3c4972fa`、`e5092514`、`861c26fb`、`96aa5034`、`4365ba79`）；**M9b-0/1/2 已落码（2026-12-19）**；**M9c 按 [ADR-0002](../adr/ADR-0002-rule-package-alm-boundary.md) 判定 Deferred**（触发门禁见 [M9c 研究 §5](./research-m9c-rule-package-alm-value-2026-12-19.md)）；**M10a、M10c 已落码（2026-12-19）、M10b 仍 gated**。
+> 状态（2026-12-19 收口补充）：**M9c-0 补完、M10b-0 契约已落码**；M9c-1/M9c-2 仍 Deferred；M10b-1+ 仍 gated。
 > 研究输入：SAP S/4HANA Cloud 三层扩展（Key User / Developer / Side-by-Side）、Microsoft Dataverse Business Rules + Solution Layers/ALM、ServiceNow Workflow Studio Decision Tables、Oracle Fusion Application Composer/Page Composer + Sandbox/角色配置、NetSuite SuiteBuilder/SuiteFlow/SuiteScript/SuiteBundler、Pega Circumstancing/Rule Resolution。
 > 定位：**我们以统一规则模型承载“规则型 customizing”**；不是通用低代码平台，不做任意脚本执行、完整页面布局设计器、UI 个性化或全模块 ERP customizing。
 
@@ -1304,7 +1305,7 @@ AXIS_SPECS = (
 
 ### 15.4 M10a（P2）：受控扩展注册表（禁止任意脚本）
 
-> 状态（2026-12-19）：**已落码**，owner [meta/core/rule_extensions.py](../meta/core/rule_extensions.py)；说明：仅代码/配置白名单 manifest + callable，不含 DB/bundle 可执行字符串。
+> 状态（2026-12-19）：**已落码**，owner [meta/core/rule_extensions.py](../meta/core/rule_extensions.py)；说明：仅代码/配置白名单 manifest + callable，不含 DB/bundle 可执行字符串。`rule_dispatcher.dispatch` 已接线：context 提供 `decision_type` + `tenant_id` 时优先解析受控 `action_handler` 扩展并记录 `trace/explain`；禁用/无匹配回退内置处理器；未提供租户上下文时行为与原先一致（校验 `test_rule_m10a_extensions.py::test_action_handler_wired_into_rule_dispatcher`）。
 
 - 新增 owner `meta/core/rule_extensions.py`：
   - `EXTENSION_KINDS = ('fact_provider', 'metric', 'action_handler')`；
@@ -1768,6 +1769,7 @@ meta/schemas/*.yaml（表/列/类型/索引/标签）
 - **M9b 自定义字段**：项目当前无用户自定义字段存储/服务；`item_group_attributes` 是物料组属性模板，不等同 M9b；`custom_field` 命中仅在查询计算字段/权限维度链。结论：暂不立项；保留 `CustomFieldSpec`/`FACT_SOURCE_SPECS` owner 与 schema 契约模板，出现真实需求再实施。
 - **M9c Rule Package/ALM**：已有 bundle v1/v2 契约（导出/校验/导入 draft、`BUNDLE_SPECS`/`rule_package.py` owner 骨架）与发布/回滚；无包/分层/依赖/伙伴分发需求。`tenant_id=1` 模板行事实承担 base 模板，未来可映射 `PACKAGE_LAYERS` 的 `base` 层概念。结论：**Deferred（ADR-0002，2026-12-19）**；触发门禁见研究 §5；相邻对象（枚举/主数据/`type_definitions`/`doc_flow_rule`/`doc_type copy control`）不纳入 `rule_package`，各自分层见 ADR-0002 D5 与 TODO L20。
 - **M10**：无扩展注册/字段策略需求，维持 P2 gated。
+- **后续状态（2026-12-19）**：M9b 自定义字段 metadata/facts 已落码（`rule_custom_field` v619、provider、bundle `required_custom_fields`）；M10a 受控扩展注册表已落码并接入 `rule_dispatcher`；M10c 运营服务/API/UI 已落码；M9c-0 补完与 M10b-0 纯契约已落码；M9c-1/2 与 M10b-1+ 保持门禁。
 
 #### 15.12.6 验收与任务映射
 
@@ -1864,9 +1866,9 @@ def migrate_pg(data_source) -> bool:
 
 ### 15.14 元数据模型驱动复审与细化实现/任务（2026-12-19）
 
-> **落码状态（2026-12-19）**：F1/F2/F3 对应 `M9a-3b`、`M9-0d`、`M9a-3c` **已实现并通过相关单测与 `rule_model_audit --strict`**；M9b/M9c/M10 相关条目仍为待触发/未立项门禁。
+> **落码状态（2026-12-19）**：F1/F2/F3 对应 `M9a-3b`、`M9-0d`、`M9a-3c` **已实现并通过相关单测与 `rule_model_audit --strict`**；后续 `M9b`、`M10a`、`M10c`、`M9c-0 补完`、`M10b-0 契约` 已落码；`M9c-1/2` 仍 Deferred、`M10b-1+` 仍 gated。
 >
-> 复审范围：已落码的 M9-0/0a/0b/0c、M9a、M9d；未实现的 M9b/M9c/M10 只列契约与门禁任务。
+> 复审范围：已落码的 M9-0/0a/0b/0c、M9a、M9b、M9d、M10a/M10c；M9c-1/2 与 M10b-1+ 只列契约与门禁任务。
 > 复审口径：沿用 §9.7/§14.0/§15.0.1/§15.11 的派生链：
 > `meta/schemas/*.yaml`（结构/标签/静态枚举）→ `schema_metadata`（唯一只读入口）→ owner 词表/算法 → `RULE_TARGETS`/`decision_meta`/`view`/`bundle`/`audit` → 前端只消费 metadata，禁止第二份字段/轴/维度/标签清单。
 

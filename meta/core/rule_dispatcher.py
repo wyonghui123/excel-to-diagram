@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from meta.core.exceptions import ValidationFailedError
 from meta.core.rule_action_matrix import (
@@ -61,6 +61,9 @@ class DispatchResult:
     matched: bool = False
     applied: List[Dict[str, Any]] = field(default_factory=list)
     skipped: List[Dict[str, Any]] = field(default_factory=list)
+    #: M10a 受控 action_handler 扩展命中时的 trace / explain（内置处理器为空）
+    trace: Dict[str, Any] = field(default_factory=dict)
+    explain: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def held(self) -> List[Dict[str, Any]]:
@@ -264,6 +267,56 @@ _SKIP_REASONS = {
 NO_ACTION = 'no_action_declared'
 
 
+def _decision_type_of(decision: Any, ctx: Dict[str, Any]) -> str:
+    value = getattr(decision, 'decision_type', None) or ctx.get('decision_type')
+    if value is None:
+        return ''
+    value = getattr(value, 'value', value)
+    return str(value or '').strip().lower()
+
+
+def _dispatch_extension(
+        decision: Any, action: str, key: str,
+        ctx: Dict[str, Any],
+) -> Optional[Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]]:
+    """M10a 扩展 action_handler 唯一挂接点：首期由 dispatcher 调用，禁用/无匹配回退内置。"""
+    if not ctx.get('use_extensions', True):
+        return None
+    decision_type = _decision_type_of(decision, ctx)
+    tenant_id = ctx.get('tenant_id')
+    if not decision_type or tenant_id is None:
+        return None
+    registry = ctx.get('extension_registry')
+    if registry is None:
+        from meta.core.rule_extensions import DEFAULT_EXTENSION_REGISTRY
+        registry = DEFAULT_EXTENSION_REGISTRY
+    spec = registry.resolve_action_handler(
+        decision_type, action, tenant_id=tenant_id)
+    if spec is None:
+        return None
+    params = ctx.get('extension_params')
+    if not isinstance(params, Mapping):
+        params = {}
+    extension_context = ctx.get('extension_context')
+    if not isinstance(extension_context, Mapping):
+        extension_context = ctx
+    dispatched = registry.dispatch_action(
+        decision_type, action, tenant_id=tenant_id,
+        params=params, context=extension_context,
+        extension_id=spec.extension_id,
+        audit_sink=ctx.get('audit_sink'))
+    trace = dict(dispatched.get('trace') or {})
+    explain = dict(dispatched.get('explain') or {})
+    entry = {
+        'action': action,
+        'rule_key': key,
+        'extension_id': trace.get('extension_id'),
+        'version': trace.get('version'),
+        'data': dispatched.get('data'),
+    }
+    return entry, trace, explain
+
+
 def dispatch(decision: Any, context: Optional[Dict[str, Any]] = None) -> DispatchResult:
     """按 ``decision.action`` 分派处置动作。
 
@@ -299,6 +352,14 @@ def dispatch(decision: Any, context: Optional[Dict[str, Any]] = None) -> Dispatc
             return result
         action = fallback
         result.action = fallback
+
+    extension = _dispatch_extension(decision, action, key, ctx)
+    if extension is not None:
+        entry, trace, explain = extension
+        result.applied.append(entry)
+        result.trace = trace
+        result.explain = explain
+        return result
 
     handler = _HANDLERS.get(action)
     if handler is None:
