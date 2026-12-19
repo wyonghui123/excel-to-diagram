@@ -60,6 +60,17 @@ CREATE TABLE IF NOT EXISTS decision_variants (
     status VARCHAR(16) NOT NULL DEFAULT 'draft', version VARCHAR(40),
     previous_ids TEXT, tenant_id INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS approval_policies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(64) NOT NULL, name VARCHAR(120),
+    status VARCHAR(16) NOT NULL DEFAULT 'active', version VARCHAR(40),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS approval_policy_conditions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    policy_id INTEGER NOT NULL, field_id VARCHAR(64),
+    tenant_id INTEGER NOT NULL DEFAULT 1
+);
 """
 
 
@@ -104,12 +115,14 @@ def insert_decision_table(
 def insert_custom_field(conn: sqlite3.Connection, *,
                         tenant_id: int = 1, object_id: str = 'sales_order',
                         field_id: str = 'cf_cost', label: str = '成本',
-                        data_type: str = 'number', status: str = 'active') -> None:
+                        data_type: str = 'number', status: str = 'active',
+                        previous_ids: Iterable[str] = ()) -> None:
     conn.execute(
         "INSERT INTO rule_custom_fields "
-        "(tenant_id, object_id, field_id, label, data_type, status) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        (tenant_id, object_id, field_id, label, data_type, status))
+        "(tenant_id, object_id, field_id, label, data_type, status, previous_ids) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (tenant_id, object_id, field_id, label, data_type, status,
+         json.dumps(list(previous_ids or []), ensure_ascii=False)))
     conn.commit()
 
 
@@ -151,6 +164,22 @@ def insert_decision_variant(conn: sqlite3.Connection, *,
         "(code, name, target_type, base_key, variant_key, status, version, tenant_id) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (code, name, target_type, base_key, variant_key, status, version, tenant_id))
+    conn.commit()
+
+
+def insert_approval_policy_ref(conn: sqlite3.Connection, *,
+                               policy_id: int = 1, code: str = 'AP_COST',
+                               name: str = '成本审批', field_id: str = 'cf_cost',
+                               status: str = 'active', version: str = 'v1',
+                               tenant_id: int = 1) -> None:
+    conn.execute(
+        "INSERT INTO approval_policies "
+        "(id, code, name, status, version, tenant_id) VALUES (?, ?, ?, ?, ?, ?)",
+        (policy_id, code, name, status, version, tenant_id))
+    conn.execute(
+        "INSERT INTO approval_policy_conditions "
+        "(policy_id, field_id, tenant_id) VALUES (?, ?, ?)",
+        (policy_id, field_id, tenant_id))
     conn.commit()
 
 

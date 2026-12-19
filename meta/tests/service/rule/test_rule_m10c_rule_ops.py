@@ -21,6 +21,7 @@ from meta.tests.factories.rule_ops_factory import (
     draft_table_id,
     entry_output,
     init_rule_ops_db,
+    insert_approval_policy_ref,
     insert_custom_field,
     insert_decision_definition,
     insert_decision_dependency,
@@ -179,6 +180,7 @@ def test_m10c_where_used_custom_field_and_decision_references(tmp_path):
             object_id='sales_order',
             entries=[_entry(1, {'field': 'cf_cost', 'op': 'ge', 'value': 10})])
         insert_custom_field(conn)
+        insert_approval_policy_ref(conn, field_id='cf_cost')
         insert_decision_definition(
             conn, def_id=1, key='base_def', name='基础决策',
             source_table_code='cost_check', status='active')
@@ -193,9 +195,13 @@ def test_m10c_where_used_custom_field_and_decision_references(tmp_path):
 
         svc = RuleOpsService(ds, tenant_id=1, roles={'rule_admin'})
         field_impact = svc.where_used('custom_field', 'sales_order.cf_cost')
-        assert field_impact['ok'] and field_impact['total'] == 1
-        ref = field_impact['references'][0]
-        assert ref['target'] == 'decision_table' and ref['code'] == 'cost_check'
+        assert field_impact['ok'] and field_impact['total'] == 2
+        refs_by_target = {
+            item['target']: item for item in field_impact['references']}
+        assert refs_by_target['decision_table']['code'] == 'cost_check'
+        assert refs_by_target['approval_policy']['code'] == 'AP_COST'
+        assert field_impact['groups']['approval_policies'][0]['target'] == \
+            'approval_policy'
         assert field_impact['blocked'] is True
 
         table_impact = svc.where_used('decision_table', 'cost_check')

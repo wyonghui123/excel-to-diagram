@@ -507,6 +507,32 @@ class RuleCustomFieldService:
                     'version': table.get('version'),
                     'fields': matched,
                 })
+
+        # 审批策略条件引用（approval_policy_conditions.field_id）
+        try:
+            placeholders = ', '.join('?' for _ in names)
+            policies = self._query(
+                "SELECT DISTINCT p.code, p.name, p.status, p.version "
+                "FROM approval_policy_conditions c "
+                "JOIN approval_policies p ON p.id = c.policy_id "
+                "WHERE c.field_id IN (%s) "
+                "AND p.status IN ('draft', 'active') ORDER BY p.code" %
+                placeholders, tuple(sorted(names)))
+        except Exception as exc:  # noqa: BLE001
+            if 'no such table' in str(exc).lower():
+                policies = []
+            else:
+                raise
+        for policy in policies or []:
+            policy = _row_to_dict(policy)
+            refs.append({
+                'target': 'approval_policy',
+                'code': policy.get('code'),
+                'name': policy.get('name'),
+                'status': policy.get('status'),
+                'version': policy.get('version'),
+                'fields': sorted(names),
+            })
         return refs
 
     def validate_rule_references(

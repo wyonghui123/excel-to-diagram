@@ -622,7 +622,10 @@ class RuleOpsService:
         result: List[Dict[str, Any]] = []
         for ref in refs or []:
             item = dict(ref)
-            item['group'] = 'decision_tables'
+            item['group'] = (
+                'approval_policies'
+                if item.get('target') == 'approval_policy'
+                else 'decision_tables')
             item['relation'] = 'field_reference'
             result.append(item)
         return result

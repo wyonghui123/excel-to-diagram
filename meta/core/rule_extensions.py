@@ -489,6 +489,16 @@ class ExtensionRegistry:
     def health_errors(self) -> List[Dict[str, Any]]:
         return list(self._health_errors)
 
+    def health_summary(self) -> Dict[str, Any]:
+        """启动/健康检查消费摘要：已注册 manifest 数与非致命加载错误。"""
+        errors = self.health_errors()
+        return {
+            'ok': not errors,
+            'total': len(self._items),
+            'errors': errors,
+            'extensions': self.manifests(),
+        }
+
     def audit_events(self) -> List[Dict[str, Any]]:
         return list(self._audit_log)
 

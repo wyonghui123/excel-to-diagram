@@ -163,3 +163,36 @@ def referenced_field_ids(value: Any) -> Set[str]:
 
 def is_custom_field_id(field_id: Any) -> bool:
     return is_valid_field_id(field_id)
+
+
+def custom_field_alias_map(custom_fields: Iterable[Any]) -> dict:
+    """返回 previous_ids 别名 → 当前 field_id 映射（只读历史别名解析用）。"""
+    aliases: dict = {}
+    for raw in custom_fields or ():
+        if isinstance(raw, CustomFieldSpec):
+            spec = raw
+        elif isinstance(raw, Mapping):
+            spec = custom_field_spec_from_mapping(raw)
+        else:
+            continue
+        if not spec.field_id:
+            continue
+        for alias in spec.previous_ids:
+            if alias and alias != spec.field_id:
+                aliases.setdefault(alias, spec.field_id)
+    return aliases
+
+
+def apply_custom_field_aliases(
+        record: Mapping[str, Any],
+        aliases: Optional[Mapping[str, str]]) -> dict:
+    """读路径别名映射：current ↔ previous_ids 双向补齐（不覆盖已存在键）。"""
+    result = dict(record or {})
+    for alias, current in (aliases or {}).items():
+        if not alias or not current:
+            continue
+        if current not in result and alias in result:
+            result[current] = result[alias]
+        if alias not in result and current in result:
+            result[alias] = result[current]
+    return result

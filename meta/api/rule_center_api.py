@@ -122,7 +122,11 @@ def list_rules():
 def get_rule_health():
     """规则声明健康检查（health 页签，R-A10）：聚合 validate_all 结果。"""
     try:
-        return ok(get_rule_catalog_service().list_health())
+        data = get_rule_catalog_service().list_health()
+        if isinstance(data, dict):
+            from meta.core.rule_extensions import DEFAULT_EXTENSION_REGISTRY
+            data['extensions'] = DEFAULT_EXTENSION_REGISTRY.health_summary()
+        return ok(data)
     except Exception as e:  # noqa: BLE001
         logger.exception('Failed to load rule health: %s', e)
         return error_response('查询规则健康检查失败', status=500)
@@ -280,6 +284,194 @@ def _rule_ops_error(exc) -> Any:
         status=_RULE_OPS_HTTP_STATUS.get(getattr(exc, 'code', ''), 400),
         error_code=getattr(exc, 'code', 'RULE_OPS_INVALID_INPUT'),
         details={'context': getattr(exc, 'context', {}) or {}})
+
+
+def _custom_field_service():
+    from meta.services.rule_custom_field_service import RuleCustomFieldService
+    return RuleCustomFieldService()
+
+
+def _custom_field_error(exc) -> Any:
+    from meta.core.rule_custom_fields import (
+        RULE_CUSTOM_FIELD_ALIAS_REUSED,
+        RULE_CUSTOM_FIELD_ID_REUSED,
+        RULE_CUSTOM_FIELD_IN_USE,
+        RULE_CUSTOM_FIELD_MISSING,
+        RULE_CUSTOM_FIELD_TYPE_CHANGE_FORBIDDEN,
+    )
+    code = getattr(exc, 'code', 'RULE_CUSTOM_FIELD_INCOMPATIBLE')
+    status_map = {
+        RULE_CUSTOM_FIELD_MISSING: 404,
+        RULE_CUSTOM_FIELD_IN_USE: 409,
+        RULE_CUSTOM_FIELD_ID_REUSED: 409,
+        RULE_CUSTOM_FIELD_ALIAS_REUSED: 409,
+        RULE_CUSTOM_FIELD_TYPE_CHANGE_FORBIDDEN: 409,
+    }
+    return error_response(
+        str(exc), status=status_map.get(code, 400),
+        error_code=code, details={'context': {'code': code}})
+
+
+@rule_center_bp.route('/custom-fields', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def list_rule_custom_fields():
+    from meta.services.rule_custom_field_service import RuleCustomFieldError
+
+    try:
+        items = _custom_field_service().list_fields(
+            request.args.get('object_id') or None,
+            include_inactive=_as_bool(request.args.get('include_inactive')) is True,
+            include_draft=_as_bool(request.args.get('include_draft')) is not False)
+        return ok({'items': items, 'total': len(items)})
+    except RuleCustomFieldError as e:
+        return _custom_field_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to list custom fields: %s', e)
+        return error_response('查询自定义字段失败', status=500)
+
+
+@rule_center_bp.route('/custom-fields', methods=['POST'])
+@login_required
+@require_permission('rule_center:write')
+def create_rule_custom_field():
+    from meta.services.rule_custom_field_service import RuleCustomFieldError
+
+    payload = request.get_json(force=True, silent=True) or {}
+    user = _current_user()
+    try:
+        created = _custom_field_service().create_field(
+            payload, user_id=user.get('user_id') or user.get('username'))
+        return ok(created)
+    except RuleCustomFieldError as e:
+        return _custom_field_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to create custom field: %s', e)
+        return error_response('创建自定义字段失败', status=500)
+
+
+@rule_center_bp.route('/custom-fields/<object_id>/<field_id>', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def get_rule_custom_field(object_id: str, field_id: str):
+    from meta.services.rule_custom_field_service import RuleCustomFieldError
+
+    try:
+        row = _custom_field_service().resolve_field(
+            object_id, field_id, require_active=False)
+        if row is None:
+            return error_response(
+                '自定义字段不存在: %s.%s' % (object_id, field_id),
+                status=404, error_code='RULE_CUSTOM_FIELD_MISSING',
+                details={'context': {'code': 'RULE_CUSTOM_FIELD_MISSING'}})
+        return ok(row)
+    except RuleCustomFieldError as e:
+        return _custom_field_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to get custom field: %s', e)
+        return error_response('查询自定义字段失败', status=500)
+
+
+@rule_center_bp.route('/custom-fields/<object_id>/<field_id>', methods=['PUT'])
+@login_required
+@require_permission('rule_center:write')
+def update_rule_custom_field(object_id: str, field_id: str):
+    from meta.services.rule_custom_field_service import RuleCustomFieldError
+
+    payload = request.get_json(force=True, silent=True) or {}
+    user = _current_user()
+    try:
+        updated = _custom_field_service().update_field(
+            object_id, field_id, payload,
+            user_id=user.get('user_id') or user.get('username'))
+        return ok(updated)
+    except RuleCustomFieldError as e:
+        return _custom_field_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to update custom field: %s', e)
+        return error_response('更新自定义字段失败', status=500)
+
+
+@rule_center_bp.route(
+    '/custom-fields/<object_id>/<field_id>/rename', methods=['POST'])
+@login_required
+@require_permission('rule_center:write')
+def rename_rule_custom_field(object_id: str, field_id: str):
+    from meta.services.rule_custom_field_service import RuleCustomFieldError
+
+    payload = request.get_json(force=True, silent=True) or {}
+    new_field_id = payload.get('new_field_id') or payload.get('field_id') or ''
+    user = _current_user()
+    try:
+        renamed = _custom_field_service().rename_field(
+            object_id, field_id, new_field_id,
+            user_id=user.get('user_id') or user.get('username'))
+        return ok(renamed)
+    except RuleCustomFieldError as e:
+        return _custom_field_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to rename custom field: %s', e)
+        return error_response('重命名自定义字段失败', status=500)
+
+
+@rule_center_bp.route(
+    '/custom-fields/<object_id>/<field_id>/status', methods=['POST'])
+@login_required
+@require_permission('rule_center:write')
+def set_rule_custom_field_status(object_id: str, field_id: str):
+    from meta.services.rule_custom_field_service import RuleCustomFieldError
+
+    payload = request.get_json(force=True, silent=True) or {}
+    user = _current_user()
+    try:
+        updated = _custom_field_service().set_status(
+            object_id, field_id, payload.get('status') or '',
+            user_id=user.get('user_id') or user.get('username'))
+        return ok(updated)
+    except RuleCustomFieldError as e:
+        return _custom_field_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to set custom field status: %s', e)
+        return error_response('更新自定义字段状态失败', status=500)
+
+
+@rule_center_bp.route('/custom-fields/<object_id>/<field_id>', methods=['DELETE'])
+@login_required
+@require_permission('rule_center:write')
+def delete_rule_custom_field(object_id: str, field_id: str):
+    from meta.services.rule_custom_field_service import RuleCustomFieldError
+
+    try:
+        deleted = _custom_field_service().delete_field(object_id, field_id)
+        if not deleted:
+            return error_response(
+                '自定义字段不存在: %s.%s' % (object_id, field_id),
+                status=404, error_code='RULE_CUSTOM_FIELD_MISSING',
+                details={'context': {'code': 'RULE_CUSTOM_FIELD_MISSING'}})
+        return ok({'deleted': True, 'object_id': object_id,
+                   'field_id': field_id})
+    except RuleCustomFieldError as e:
+        return _custom_field_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to delete custom field: %s', e)
+        return error_response('删除自定义字段失败', status=500)
+
+
+@rule_center_bp.route(
+    '/custom-fields/<object_id>/<field_id>/references', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def get_rule_custom_field_references(object_id: str, field_id: str):
+    from meta.services.rule_custom_field_service import RuleCustomFieldError
+
+    try:
+        refs = _custom_field_service().scan_references(object_id, field_id)
+        return ok({'items': refs, 'total': len(refs)})
+    except RuleCustomFieldError as e:
+        return _custom_field_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to scan custom field references: %s', e)
+        return error_response('查询自定义字段引用失败', status=500)
 
 
 @rule_center_bp.route('/ops/decision-tables/<code>/scenarios', methods=['GET'])

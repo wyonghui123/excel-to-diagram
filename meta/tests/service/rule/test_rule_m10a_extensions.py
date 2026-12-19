@@ -297,6 +297,21 @@ def test_owner_vocabularies_are_reused_not_duplicated():
     assert 'validation' in DECISION_TYPE_NAMES
 
 
+def test_extension_health_summary_exposes_errors_and_manifests():
+    registry = rex.ExtensionRegistry()
+    assert registry.health_summary() == {
+        'ok': True, 'total': 0, 'errors': [], 'extensions': []}
+    registry.load([
+        _fact_spec(extension_id='ext_ok'),
+        _fact_spec(extension_id='ext_bad', kind='unknown'),
+    ])
+    summary = registry.health_summary()
+    assert summary['ok'] is False
+    assert summary['total'] == 1
+    assert summary['errors'][0]['extension_id'] == 'ext_bad'
+    assert summary['extensions'][0]['extension_id'] == 'ext_ok'
+
+
 def test_action_handler_wired_into_rule_dispatcher():
     from meta.core.exceptions import ValidationFailedError
     from meta.core.rule_dispatcher import dispatch

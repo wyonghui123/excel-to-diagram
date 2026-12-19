@@ -143,6 +143,22 @@ def custom_field_facts(
             'permission_scope': spec.permission_scope,
             'allowed_operators': _allowed_for_type(spec.data_type),
         })
+        for alias in spec.previous_ids:
+            if not alias or alias == spec.field_id:
+                continue
+            items.append({
+                'field_id': alias,
+                'source': 'custom_field',
+                'data_type': spec.data_type,
+                'label': spec.label or spec.field_id,
+                'description': spec.description or '',
+                'nullable': bool(spec.nullable),
+                'storage_column': spec.storage_column,
+                'permission_scope': spec.permission_scope,
+                'allowed_operators': _allowed_for_type(spec.data_type),
+                'alias_of': spec.field_id,
+                'deprecated': True,
+            })
     return items
 
 

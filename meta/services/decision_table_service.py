@@ -195,6 +195,8 @@ class DecisionTableService:
         compiled = compile_table(
             table_row, entries, strict=strict, custom_fields=custom_fields)
         compiled['_db_sig'] = self._db_sig(table_row, entries)
+        from meta.core.rule_custom_fields import custom_field_alias_map
+        compiled['custom_field_aliases'] = custom_field_alias_map(custom_fields)
         return compiled
 
     def get_compiled(self, code: str, *, include_draft: bool = False,
@@ -232,6 +234,10 @@ class DecisionTableService:
         if not isinstance(record, Mapping):
             raise DecisionTableError('record 必须是映射',
                                      code='DECISION_TABLE_INPUT_INVALID')
+        aliases = compiled.get('custom_field_aliases') or {}
+        if aliases:
+            from meta.core.rule_custom_fields import apply_custom_field_aliases
+            record = apply_custom_field_aliases(record, aliases)
         return evaluate_table(compiled, record, context=context, now=now)
 
     def _resolve_table_code(self, code: str, customization_context: Any):
@@ -315,8 +321,13 @@ class DecisionTableService:
             context, customization_context)
 
         def _run(compiled: Mapping[str, Any]) -> Dict[str, Any]:
+            eval_record = record
+            aliases = compiled.get('custom_field_aliases') or {}
+            if aliases:
+                from meta.core.rule_custom_fields import apply_custom_field_aliases
+                eval_record = apply_custom_field_aliases(record, aliases)
             raw = evaluate_table(
-                compiled, record, context=eval_context, now=now)
+                compiled, eval_record, context=eval_context, now=now)
             return serialize_evaluation(raw)
 
         baseline = draft = None
