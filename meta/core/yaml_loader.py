@@ -1639,7 +1639,15 @@ def parse_ui_detail_tab(data: Dict[str, Any]) -> 'UIDetailTab':
             actions.append(a)
         else:
             actions.append(str(a))
-    
+
+    # [OM-UI-P0 2026-12-19] 通用 remote_table 分区声明字段（query/params_from_context/
+    #   row_key/columns/empty_text）：原样收进 props（既有透传字段，旧对象无新增 key），
+    #   前端 detailSections 由 props 兜底读取；不新增 dataclass 字段避免旧 ui-config 快照漂移。
+    props = dict(data.get("props") or {})
+    for extra_key in ("query", "params_from_context", "row_key", "columns", "empty_text"):
+        if extra_key in data and extra_key not in props:
+            props[extra_key] = data.get(extra_key)
+
     return UIDetailTab(
         id=data.get("id", ""),
         label=data.get("label", ""),
@@ -1650,7 +1658,7 @@ def parse_ui_detail_tab(data: Dict[str, Any]) -> 'UIDetailTab':
         actions=actions,
         endpoint=data.get("endpoint", ""),
         icon=data.get("icon", ""),
-        props=data.get("props", {}),
+        props=props,
         customFetcher=data.get("customFetcher", ""),
         readonly=data.get("readonly", False),
         pageSize=data.get("pageSize", 20),

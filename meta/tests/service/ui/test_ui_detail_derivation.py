@@ -74,3 +74,112 @@ def test_ensure_detail_fills_missing():
     merged = ensure_detail({}, obj)
     assert merged['detail']['facets']
     assert merged['detail']['title'] == obj.name
+
+
+class _FakeObj:
+    """最小对象桩：只提供 ui_view_config.detail 与 ui_actions（通用字段透传测试）。"""
+
+    def __init__(self, detail=None, ui_actions=None):
+        self.id = 'demo_object'
+        self.name = '演示对象'
+        self.fields = []
+        self.states = []
+        self.document_profile = None
+        self.ui_view_config = {'detail': detail or {}}
+        self.ui_actions = ui_actions or {}
+
+
+def test_action_item_passthrough_input_fields_and_confirm():
+    from meta.core.ui_view_derivation import _action_item
+    item = _action_item('publish', {
+        'label': '发布',
+        'action': 'demo.publish',
+        'permission': 'demo:publish',
+        'confirm_message': '确认发布？',
+        'input_fields': [
+            {'field': 'effective_from', 'label': '生效日期',
+             'type': 'date', 'required': True},
+        ],
+        'dialog': 'custom_dialog',
+        'position': 'toolbar',
+        'http': {'method': 'post'},
+        'available_when': "status == 'draft'",
+    })
+    assert item['action'] == 'demo.publish'
+    assert item['confirm_message'] == '确认发布？'
+    assert item['dialog'] == 'custom_dialog'
+    assert item['position'] == 'toolbar'
+    assert item['http'] == {'method': 'post'}
+    assert item['available_when'] == "status == 'draft'"
+    assert item['input_fields'][0]['field'] == 'effective_from'
+
+
+def test_action_item_params_alias_normalized_to_input_fields():
+    from meta.core.ui_view_derivation import _action_item
+    item = _action_item('end', {
+        'label': '结束',
+        'action': 'demo.end',
+        'params': [
+            {'id': 'effective_to', 'label': '结束日期',
+             'type': 'string', 'required': True},
+        ],
+    })
+    assert 'params' not in item
+    assert item['input_fields'] == [{
+        'field': 'effective_to', 'label': '结束日期',
+        'type': 'text', 'required': True,
+    }]
+
+
+def test_ensure_detail_explicit_without_ui_actions_returns_same_content():
+    obj = _FakeObj()
+    explicit = {'detail': {
+        'tabs': [{'id': 'basic', 'type': 'fields', 'fields': []}],
+        'actions': [{'id': 'edit'}],
+    }}
+    merged = ensure_detail(explicit, obj)
+    assert merged is explicit
+    assert merged['detail'] == explicit['detail']
+
+
+def test_ensure_detail_explicit_merges_ui_actions_incrementally():
+    obj = _FakeObj(
+        detail={
+            'tabs': [{'id': 'basic', 'type': 'fields', 'fields': []}],
+            'actions': [{'id': 'edit'},
+                        {'id': 'end', 'action': 'demo.end',
+                         'label': '显式结束'}],
+        },
+        ui_actions={
+            'end': {'label': '派生结束', 'action': 'demo.end',
+                    'confirm_message': '确认结束？'},
+            'publish': {'label': '发布', 'action': 'demo.publish',
+                        'confirm_message': '确认发布？',
+                        'input_fields': [{'field': 'effective_from',
+                                          'type': 'date', 'required': True}]},
+        },
+    )
+    merged = ensure_detail(obj.ui_view_config, obj)
+    assert merged is not obj.ui_view_config  # 有追加 → 返回新对象
+    actions = {item.get('action') or item.get('id'): item
+               for item in merged['detail']['actions']}
+    assert actions['edit'] == {'id': 'edit'}
+    # 已存在同名 action：不覆盖显式声明
+    assert actions['demo.end']['label'] == '显式结束'
+    # 追加派生动作且透传入参
+    publish = actions['demo.publish']
+    assert publish['label'] == '发布'
+    assert publish['confirm_message'] == '确认发布？'
+    assert publish['input_fields'][0]['field'] == 'effective_from'
+    # 原对象未被原地修改
+    assert len(obj.ui_view_config['detail']['actions']) == 2
+
+
+def test_ensure_detail_keeps_explicit_tabs():
+    obj = _obj('org')
+    explicit = {'detail': {
+        'tabs': [{'id': 'basic', 'type': 'fields', 'fields': ['code']}],
+    }}
+    merged = ensure_detail(explicit, obj)
+    assert merged['detail']['tabs'][0]['id'] == 'basic'
+    assert 'facets' not in merged['detail']
