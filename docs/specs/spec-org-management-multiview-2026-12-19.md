@@ -1,6 +1,6 @@
 # 组织管理页多类型 / 多架构 / 多视角升级实施规格（OM-UI-P0 ~ OM-UI-P4）
 
-> 状态：草案（未实施，2026-12-19）
+> 状态：草案（未实施，2026-12-19；v1.1 补充 §15 单一事实规范审视 SSOT Audit）
 > 范围：`/org-management` 页面（组织管理）多类型、多层级架构、岗位/人员、权限来源与多视角结构升级；页面元数据契约、只读查询接口、交互行为、兼容与测试门禁
 > 非目标：不合并 `org` / `org_unit` 物理表；不改变权限引擎/授权来源（仍只认 security purpose 的 org 层级）；不把角色/权限绑定到 position 或 assignment；不替换现有 MultiObjectHubPage / MetaListPage 框架；不实现移动端专项
 > 上游依据：
@@ -110,14 +110,14 @@
 
 | 术语 | 定义 |
 |---|---|
-| 视图上下文（view context） | 页面一级状态：`perspective`（组织/岗位/人员/权限）、`architecture_view`（树视图 key，如 `security`/`management`/`position_reports_to`）、`as_of`（YYYY-MM-DD，默认当天）、`include_history`（是否显示停用/已结束区间） |
+| 视图上下文（view context） | 页面一级状态：`perspective`（组织/岗位/人员/权限）、`architecture_view`（树视图 key，如 `security`/`management`/`position_reports_to`）、`as_of`（YYYY-MM-DD，默认当天；当天来自平台统一日期服务/服务端业务日期 Asia/Shanghai，不在组件各自 `new Date()`）、`include_history`（是否显示停用/已结束区间） |
 | 多类型 | `org_kind`（legal_entity/operating_unit/team）与 `org_subtype`（company/division/department/business_unit/other/team 等）；`org_unit` 专属 `hcm_org` 子类型由 `org_unit.yaml` 约束；`org_type` 仅兼容只读投影 |
 | 多架构 | `org_hierarchy_def.purpose` 维度：`security`/`management`/`reporting`/`procurement`/`establishment`；岗位汇报线类型 `reports_to`/`matrix`/`project`；`org_unit.parent_id` 人事组织树 |
 | 多视角 | 同一选中范围在不同对象/指标维度的呈现：组织视角、岗位视角、人员视角、权限视角 |
-| scope 解析 | 树选中节点集合（勾选 ∪ 子孙）→ 归一化 `ids` 集合；按目标对象返回各自过滤字段的 ID 集；未选任何节点 = 不过滤（全量）；选中但无命中 = 空集哨兵（防后端跳过条件回退全量） |
+| scope 解析 | 树选中节点集合（勾选 ∪ 子孙）→ 归一化 `ids` 集合；**唯一计算方为服务端 `scope-resolve`（基于 `org_hierarchy_closure`/既有单一 legacy helper）**，前端只提交 `selected_node_ids` 并消费返回 `targets[].ids`；未选任何节点 = 不过滤（全量）；选中但无命中 = 空集哨兵（防后端跳过条件回退全量）；前端本地 `effective` 仅作旧树事件兼容/勾选展示，不得作为新过滤事实 |
 | legacy 来源 | `meta/core/org_hierarchy_scope.py::source_mode(purpose) == 'legacy'`：读 `orgs.parent_id` / `org_unit.parent_id` / 旧 `org_hierarchy`；`new` 时读 `org_hierarchy_closure`/`node` |
 | new 来源 | `source_mode == 'new'`：以 `org_hierarchy_*` 版本化层级为唯一读取来源，旧列仅兼容投影 |
-| 主负责人 | `org_role_assignment` 中 `role_code='manager'` 且 `is_primary=1` 的有效区间记录（按 `as_of` 求值） |
+| 主负责人 | `org_role_assignment` 中 `role_code='manager'` 且 `is_primary=1` 的有效区间记录（按 `as_of` 求值，唯一读取方 `OrgRoleService.primary_manager`）；`orgs.manager_id`/`org_unit.manager_employee_id` 仅当前兼容投影，历史视图不得以其替代 |
 | 成员（兼容） | `org_members` 中的登录用户成员关系（历史授权来源与兼容展示；`is_manager` 不复用） |
 
 ---
@@ -177,7 +177,7 @@
 
 视图公共要求：
 - 服务端返回扁平节点 + `parent_id`（可选嵌套），节点字段至少：`node_id`（视图内唯一，通常为实体 ID）、`entity_type`、`entity_id`、`parent_id`、`code`、`name`、`depth`、`badges`（枚举 code，如 `org_kind`/`org_subtype`/`status`/`hiring_status`）、`child_count`、`effective` 信息。
-- 节点徽标 label/颜色从元数据枚举解析，不在 `hub.tree_views.badge_map` 重复维护 label（如保留兼容 badge_map，后续逐步废弃）。
+- 节点徽标 label/颜色从元数据枚举解析；**新增 `hub.tree_views` 不得声明 `badge_map`/标签映射**（存量兼容如存在只读不扩展，后续逐步废弃）。
 - 支持服务端搜索（code/name 模糊）与按 `root_id` 懒加载子树；首屏默认拉取完整树（上限见 §6.5）。
 - 每个视图的 `source_mode`（new/legacy）与 `hierarchy` 元数据随树响应返回，页面在工具栏显示来源徽标。
 
@@ -186,8 +186,8 @@
 | tab key | 对象 | 默认 scope 解析 | 主要列（来自 ui_view_config，页面不写死） | 默认动作 | 读权限 |
 |---|---|---|---|---|---|
 | `org` | 组织 | 当前视图所选范围映射到 `org.id__in` | 名称、编码、`org_kind`、`org_subtype`、上级（当前视图上级/安全上级分列或详情展示）、主负责人（派生）、状态、成员数（兼容）、更新时间 | 新建、导出、导入、批量删除、发起调整（受 `ORG_ADJUSTMENT_ENFORCED` 控制） | `org:read` |
-| `org_unit` | 人事组织 | org scope → `org_unit.id`（经 `security_org_id` 映射或组织视图 `org_unit` 节点） | 编码、名称、类型、上级、负责人（`manager_employee_id` 投影只读）、状态 | 只读列表（跳转 HCM 维护） | 既有 `org_unit:read` |
-| `position` | 岗位 | org_unit scope → `position.org_unit_id__in` | 岗位编码、标题、所属人事组织、`hiring_status`、`status`、`fte_capacity`、`headcount_limit`、在岗人数（聚合只读） | 只读列表（跳转岗位维护） | `position_hierarchy:read`（或既有 position 读权限） |
+| `org_unit` | 人事组织 | org scope → `org_unit.id`（经 `security_org_id` 映射或组织视图 `org_unit` 节点） | 编码、名称、类型、上级、负责人（当前视图可只读展示 `manager_employee_id` 投影并标注；历史/as_of 必须取 `org_role_assignment` 经角色接口求值，不得用投影冒充历史）、状态 | 只读列表（跳转 HCM 维护） | 既有 `org_unit:read` |
+| `position` | 岗位 | org_unit scope → `position.org_unit_id__in` | 岗位编码、标题、所属人事组织、`hiring_status`、`status`、`fte_capacity`、`headcount_limit`、在岗人数/空缺数（唯一由后端聚合字段返回，前端不得用分页行数计算或相减） | 只读列表（跳转岗位维护） | `position_hierarchy:read`（或既有 position 读权限） |
 | `employee` | 人员/任职 | scope → `assignment.org_unit_id__in` → 员工集合（按 `as_of` 求有效任职；主岗/兼岗标记） | 工号、姓名、法人雇主、人事组织、主岗（岗位/组织）、任职状态、生效区间 | 只读列表（跳转 HCM 员工页） | 既有 employee/assignment 读权限 |
 | `org_role_assignment` | 角色分派 | scope → `org_id__in` / `org_entity` 映射 | 组织实体、组织、角色类型、承担者类型/姓名、主负责人、生效起止、状态 | 分派 / 结束 / 启用 / 停用（ui_actions + 参数弹窗） | `org_role:read` |
 | `org_adjustment` | 变更/调整单 | scope → 调整单明细范围涉及的组织（服务端解析） | 调整单号、标题、生效日期、状态、范围实体、最近错误、提交/审批时间 | 新建调整、提交、审批、发布、取消（ui_actions） | `org_adjustment:read` |
@@ -239,7 +239,7 @@ ui_view_config:
   hub:
     object_types: [org, org_unit, position, employee, org_role_assignment, org_adjustment]
     default_tab: org
-    tabs: { org: 组织, org_unit: 人事组织, position: 岗位, employee: 人员, ... }
+    tabs: {}                           # 可省略；缺省 label 取对象元数据 name/label 唯一来源，仅覆盖展示时才声明 tabs.<key>.label
     state_key: orgManagerStateBeforeDiagram
     disable_version_context: true
     view_context:                       # 新增：视图上下文栏
@@ -268,14 +268,13 @@ ui_view_config:
           tree_views: [security]
           default_tree_view: security
           tabs: [org, org_role_assignment]
-    tree_views:                          # 新增：左树多视图声明（按 key）
+    tree_views:                          # 新增：左树多视图声明（按 key）；纯展示/端点绑定，不含 legacy/new 来源策略
       security:
-        label: 安全层级
+        # label 可省略：缺省取 purpose 枚举元数据 label（org_hierarchy_purpose）；仅覆盖标题时声明
         kind: org_hierarchy
         purpose: security
         scope_entity: org
         tree_endpoint: /api/v1/org-structure/hierarchy/tree
-        legacy_fallback: parent_id       # orgs.parent_id
         node_id_field: id
         label_field: name
         code_field: code
@@ -283,18 +282,16 @@ ui_view_config:
         empty_text: 暂无组织数据
         search_placeholder: 搜索组织（编码/名称）
       management:
-        label: 管理汇报层级
         kind: org_hierarchy
         purpose: management
         scope_entity: org_unit
         tree_endpoint: /api/v1/org-structure/hierarchy/tree
-        legacy_fallback: org_unit_parent_id
         node_id_field: id
         label_field: name
         code_field: code
-        badge_fields: [status, org_type]
+        badge_fields: [org_subtype, status]
       position_reports_to:
-        label: 岗位汇报线
+        # label 可省略：缺省取 hierarchy_type 枚举元数据 label；仅覆盖标题时声明
         kind: position_hierarchy
         hierarchy_type: reports_to
         tree_endpoint: /api/v1/org-structure/position-tree
@@ -303,7 +300,7 @@ ui_view_config:
         code_field: code
         badge_fields: [hiring_status, status]
       org_units:
-        label: 人事组织结构
+        # label 可省略：缺省取对象元数据 name/label（org_unit）
         kind: bo_tree
         object: org_unit
         parent_field: parent_id
@@ -315,7 +312,7 @@ ui_view_config:
       endpoint: /api/v1/org-structure/hierarchy/scope-resolve
       method: POST
       include_descendants: true
-      empty_sentinel: '-1'
+      # empty_sentinel 可省略，缺省使用通用常量 EMPTY_ID_SENTINEL='-1'，仅覆盖时声明
     filters:
       org:
         scope_field: id
@@ -339,10 +336,12 @@ ui_view_config:
 ```
 
 契约要求：
-- `tree_views[*].kind` 支持 `org_hierarchy` / `position_hierarchy` / `bo_tree`；前端不直接查库，不自行递归 `parent_id`（仅 `bo_tree` 且未提供 `tree_endpoint` 时可退回旧客户端组树作为兼容）。
-- `filters` 的 scope 字段由 `scope_resolve` 返回的目标对象 ID 集驱动；旧的 `filters.<tab>.field` / `bridge` 写法继续支持。
+- `tree_views[*].kind` 支持 `org_hierarchy` / `position_hierarchy` / `bo_tree`；前端不直接查库，不自行递归 `parent_id`（仅 `bo_tree` 且未提供 `tree_endpoint` 时可退回旧客户端组树作为兼容，且该兼容树不得参与 scope 过滤）。
+- **来源策略单一归属**：legacy/new 由 `meta/core/org_hierarchy_scope.py` + `OrgHierarchyService` 决定，接口返回 `source_mode`；`tree_views` 禁止声明 `legacy_fallback`/`source`/任何来源分支键，校验器拒绝；前端只展示响应徽标，不自行判断来源。
+- `filters` 的 scope 字段由 `scope_resolve` 返回的目标对象 ID 集驱动；旧的 `filters.<tab>.field` / `bridge` 写法继续支持。新范围解析只消费服务端 `scopeResolveState` 的 `ids`；前端 `effective` 不参与新策略过滤。
 - `view_context` 未声明时，页面按现行 `hub.scope` 单树渲染（向后兼容既有 6 个 hub 页面）。
-- 所有枚举 badge/label 来自元数据枚举解析（`enum_type`），YAML 不再维护第二份 label。
+- 所有枚举 badge/label 来自元数据枚举解析（`enum_type`）；对象/树标题缺省取 schema `name/label` 或枚举元数据 label，YAML 仅允许覆盖展示文案，不再维护第二份枚举 label/徽标映射；`org_type` 不作徽标/筛选。
+- `tabs`/`tree_views` 中任何 `label` 仅表示展示覆盖，禁止写成与枚举/对象元数据不同的同义第二份词表；分类合法性/组合矩阵只读 `org_domain.yaml`（经枚举 code 引用）。
 
 ### 5.2 `ui_view_config` 对象配置调整
 
@@ -351,7 +350,7 @@ ui_view_config:
 - `list.columns`：
   - 保留 `name/code/org_kind/org_subtype/status/member_count/description/updated_at`；
   - 移除或默认隐藏 `org_type`（兼容列保留但标注「兼容投影」/不参与筛选）；
-  - 新增只读派生列 `primary_manager`（来源：org_role_assignment 当前 primary manager，按 as_of 求值；渲染为姓名 + 承担者类型），属于只读计算列，不落列/不写回 `manager_id`。
+  - 新增只读派生列 `primary_manager`（唯一来源：`org_role_assignment`，经 `OrgRoleService` 按 as_of 求值，由后端列表/详情响应返回；渲染为姓名 + 承担者类型），属于只读计算列，不落列/不写回 `manager_id`；历史态不得读取 `manager_id`/`manager_employee_id` 投影代替。
   - 上级列在详情展示，列表可不重复展示或展示当前视图上级（如果视图树提供）。
 - `list.filters`：`org_kind`（select，来自枚举）、`org_subtype`（select 级联）、`status`；不再提供 `org_type` 作为主筛选。
 - `form`：
@@ -414,15 +413,16 @@ ui_actions:
 
 - 只读历史态属于页面上下文，不写回业务数据：
   - 组件层：`MetaListPage`/详情分区接收 `as_of` 与 `readonly` props（由页面注入）；
+  - **“今天”唯一口径**：默认 `as_of=today` 与 `readonly` 判定使用平台统一日期服务/服务端业务日期（Asia/Shanghai），经 `today` provider 注入 `useHubViewContext`；组件禁止各自 `new Date()`。服务端始终是生效日期与只读校验的最终权威，前端 `readonly` 仅为提前禁用 UX；
   - 写动作（`ui_actions`、create/update/delete/batch）在 `as_of != today` 时统一禁用并显示 tooltip；
-  - 后端只读查询接口显式接收 `as_of` 参数并返回 `{as_of, source_mode}`；写接口不因页面传入 as_of 而改变（服务端不会信任前端只读标记）。
+  - 后端只读查询接口显式接收 `as_of` 参数并返回 `{as_of, source_mode}`；legacy 不支持历史由接口返回 `NOT_SUPPORTED`/409 判定，前端不靠本地开关猜测；写接口不因页面传入 as_of 而改变（服务端不会信任前端只读标记）。
 - 元数据可声明 `supports_as_of: true`（`ui_view_config` 或 schema 顶层保留键）用于列表/详情接口的只读查询；未支持 as_of 的对象在历史态展示当前值并标注「历史态仅支持支持版本的对象」。
 
 ### 5.5 分类级联（不新增第二份选项表）
 
 - 方案 A（优先）：`org.yaml` 的 `org_subtype` 字段 `value_help` 增加 `depends_on: org_kind` + `value_filter` 由后端策略接口按 `org_kind` 过滤合法 subtype（数据来自 `org_domain.yaml` + 元数据枚举）；
-- 方案 B（如 value_help 暂不支持依赖）：新增只读接口 `GET /api/v1/org-structure/domain-policy` 返回 `subtypes_by_kind`（只返回 code，label 仍由枚举元数据解析），前端下拉按返回集合禁用非法项；服务端仍保留 `validate_org_classification` 最终校验。
-- 禁止在 Vue/JS 内硬编码 `subtypes_by_kind` 或中文 label。
+- 方案 B（如 value_help 暂不支持依赖）：新增只读接口 `GET /api/v1/org-structure/domain-policy`，**纯委托读取 `org_domain.subtypes_by_kind(kind)` 的 code 集合**（不建表、不缓存副本、不返回 label；label 唯一由 `enum_type` 元数据解析），前端下拉按返回集合禁用非法项；服务端仍保留 `validate_org_classification` 最终校验。
+- 禁止在 Vue/JS/新 YAML 内硬编码 `subtypes_by_kind`、`org_kind/org_subtype` 闭集或中文 label；`org_domain.yaml` 只声明组合/行为策略并校验 code 已注册到枚举元数据（不得复制值域清单）。
 
 ---
 
@@ -442,6 +442,7 @@ ui_actions:
 4. 租户隔离：所有查询使用 `tenant_condition(...)` 或 service 既有租户逻辑；返回 404 不泄露跨租户存在性。
 5. 错误响应沿用平台 `error_response(message, code=..., status=...)`；业务错误码沿用 `ORG_HIERARCHY_*` / `ORG_ROLE_*` / `ORG_ADJUSTMENT_*`，不新增无谓错误码。
 6. 读接口只读，无副作用；写操作一律走已注册 `action_runtime` service actions（`/api/v2/bo/<object_type>/<id>/actions/<action>`），不要在 facade 新增写端点。
+7. **单一事实红线（facade 内）**：禁止新增递归 CTE（new 子树读 `org_hierarchy_closure`，legacy 仅调用既有单一 helper）；禁止直接查授权表或重算权限；禁止在 facade 维护第二份枚举/标签/计数口径；禁止以 `manager_id`/`manager_employee_id`/`position.reports_to_position_id` 等投影列作为历史事实或写源；所有读取返回单一 `source_mode`/`as_of` 口径。
 
 ### 6.2 端点清单
 
@@ -464,6 +465,7 @@ ui_actions:
 
 > 路径中 `org-structure` 为 facade 命名空间；实现时可按平台路由风格统一为 kebab-case。
 > 端点 8/9/10 如现有通用 BO/查询接口已满足过滤与 `as_of` 需求，可先复用并在前端 adapter 中转换，但需要输出上述口径（尤其 `as_of` 有效任职/区间语义）；否则走 facade，禁止前端多请求拼装。
+> **口径与投影约束**：端点 8 的 `org_type`/`manager_employee_id` 仅为当前兼容字段（`as_of != today` 时不得返回/使用 `manager_employee_id` 作为历史负责人，历史负责人一律走端点 6 role assignment 按 `as_of` 求值并标注）；端点 9 的 `headcount`/空缺数与端点 13 的计数/空缺数均由后端 service/facade 聚合返回，前端不得基于分页列表求和或相减；`member_count`（`org_members` 兼容登录成员）与 `incumbent_count/headcount`（任职在岗）语义不同，不得互换。端点 5 输出 `ids: []` 为唯一空集协议，`-1` 哨兵仅由通用前端集中转换。
 
 ### 6.3 关键响应示例
 
@@ -607,11 +609,15 @@ ui_actions:
 1. **写入口唯一**：页面所有写操作只走已声明 service actions 或调整单；`org_hierarchy_def` / `org_role_assignment` 通用 CRUD 只读（本轮已加 `generic_api_mode: read_only` + `OrgMasterDataWriteGuardInterceptor` 兜底）；`org_hierarchy_version` / `position_hierarchy_edge` 保持 `skip_generic_api: true`。
 2. **版本化字段**：`orgs.parent_id`、`org_unit.parent_id` 等经 `ORG_ADJUSTMENT_ENFORCED` 守卫；页面在开关开启时不得提供直接编辑；调整单生效由服务/作业完成，页面只展示 `as_of` 与状态。
 3. **分类**：`org_kind` / `org_subtype` 唯一分类真源；`org_type` 只读投影；页面不得用 `org_type` 做分类过滤/判断，不新增第二份枚举表。
-4. **负责人**：`org_role_assignment` 为负责人真源；`orgs.manager_id` / `org_unit.manager_employee_id` 是投影（页面只读展示投影或直接展示 role assignment）；不得通过页面写 `manager_id` 或 `org_members.is_manager`。
+4. **负责人**：`org_role_assignment` 为负责人真源；`orgs.manager_id` / `org_unit.manager_employee_id` 是投影（仅当前视图只读兼容展示；历史/as_of 一律由 `OrgRoleService.primary_manager(as_of)` 求值，不得用投影冒充历史）；不得通过页面写 `manager_id` 或 `org_members.is_manager`。
 5. **岗位汇报线**：`position_hierarchy_edge` 为真源；`position.reports_to_position_id` 仅只读投影；`assignment.manager_employee_id` 仅无岗位兼容快照，页面不得据此反推组织/岗位树。
 6. **权限边界**：权限只认 security purpose 且 `can_grant_permission=true` 的 org 层级；`org_unit` 不挂权限；`org_role_assignment` 与岗位均不是权限来源，页面权限视角必须显式标注；不改变 resolver 来源顺序/生效口径（权限快照 0 差异）。
 7. **成员**：`org_members` 作为兼容展示保留，不再扩展 `is_manager` 语义；招聘/调动后的成员投影由后端服务维护，页面不旁路写。
 8. **元数据优先**：新增/调整 UI 先改 `meta/schemas/*.yaml` 与 `ui_view_config` 并过 `validate_ui_view_config`；不在 Vue 中硬编码枚举/状态按钮/视图形状；生成物由脚本生成，不手改。
+9. **来源与范围唯一**：legacy/new 唯一由 `meta/core/org_hierarchy_scope.py` + `OrgHierarchyService` 判定并回传 `source_mode`；选中范围唯一由服务端 `scope-resolve` 计算（new 走闭包，legacy 走既有单一 helper）；页面不做来源分支、不自算子孙范围、不新增递归 SQL。
+10. **计数/派生唯一**：`member_count`（兼容成员投影）、`incumbent_count/headcount`（任职在岗）、`open_position_count`（空缺，规则归后端）、`org_unit_count/position_count` 由后端聚合返回；前端不得由分页列表计算/相减；`org_type` 等投影列不得作历史/筛选/写源。
+11. **元数据派生单一来源**：v1 `ui-meta` 与 v2 `ui-config`（含 `ui_actions` 合并、显式 detail 增量）必须共用 `ui_view_derivation` 同一派生函数，禁止任一出口另写规则；旧对象输出快照不变；`as_of` 默认“今天”统一由平台日期 provider/服务端业务日期提供。
+12. **历史事实分源**：`org_entity_version`（实体字段历史）、`org_hierarchy_version`（层级结构版本）、`org_adjustment`（调整流程单）各自为唯一真源并由各自接口返回；禁止前端 diff/当前表推造历史或用调整单替代版本快照。
 
 ---
 
@@ -751,7 +757,7 @@ ui_actions:
 | 能力 | 层内落点（现有/计划） | 通用契约/职责 | 不得包含 |
 |---|---|---|---|
 | 视图上下文能力 | `src/composables/useViewContext.js`（新增）、`MultiObjectManagementPage.vue`、`hubOptions.js` | 解析 `hub.view_context`：perspective/architecture/as_of/include_history 状态、URL/stateKey 持久化、只读历史态与写动作禁用传递（provide/inject）、context 变更事件 | 不允许出现具体 purpose/对象名/权限码；具体选项由 YAML 传入 |
-| 多树源容器 | 扩展 `HierarchyScopeTree` 或新增 `RemoteHierarchyTree`；`options.scopeTree` 支持 `treeSource` | 调用声明式 `tree_endpoint`（参数由 `tree_views` 声明映射）、渲染 `nodes`（id/parent_id/label/code/badges/child_count）、搜索/root_id 懒加载/空态/错误重试/勾选 effective 事件 | 不内置 org 树/legacy `parent_id` 判断；`legacy_fallback` 由领域 API 返回 `source_mode` 后由声明处理 |
+| 多树源容器 | 扩展 `HierarchyScopeTree` 或新增 `RemoteHierarchyTree`；`options.scopeTree` 支持 `treeSource` | 调用声明式 `tree_endpoint`（参数由 `tree_views` 声明映射）、渲染 `nodes`（id/parent_id/label/code/badges/child_count）、搜索/root_id 懒加载/空态/错误重试 | 不内置 org 树/legacy `parent_id` 判断；来源分支只在服务层（响应 `source_mode`），前端只按响应展示 |
 | scope 解析管线 | `MultiObjectHubPage.vue` 现有 `runBridges` 泛化 + `scope_resolve` runner（建议抽 composable） | 监听勾选 → 调用声明的 `scope_resolve.endpoint` → 把 `targets[obj].ids` 写入 filterStrategies 使用的响应式容器；空集哨兵；请求序号防竞态；失败降级策略按声明 | 不实现闭包/祖先 SQL、不硬编码 org/org_unit 映射；服务端解析逻辑归领域 |
 | 列表远程取数 | `MetaListPage` 已有 `options.fetcher`；补充通用能力：把页面 `as_of/readonly` 上下文注入 fetcher params | 统一分页/排序/过滤参数传递、加载/空/错误态、只读态禁用 inline edit/写按钮 | 不写具体 endpoint 拼接；filters→请求参数映射由领域声明/fetcher 适配器提供 |
 | 详情分区通用原语 | `DetailPage/detailSections.js` + `ObjectPage/sectionRegistry.js` + `ReadonlyAggregateSection` | 扩展通用只读分区能力：① `readonly_aggregate` 支持 `as_of`/只读上下文透传；② 可选新增 `remote_table`/`related_list` 通用分区（metadata：endpoint/query/columns/row_key/pagination/as_of/readonly） | 不在通用分区内写角色/岗位/权限判断；不把 `org_*` 分支加进 `AssociationSection.vue` |
@@ -767,7 +773,7 @@ ui_actions:
 |---|---|---|---|
 | 页面声明配置 | `meta/schemas/org.yaml`（`hub.view_context` / `tree_views` / `scope_resolve` / tabs / detail / columns / filters / form / `ui_actions.input_fields`） | 声明视角、架构树用途、对象 tab、分区、动作入参、分类级联依赖、动作权限码 | 通用组件只消费声明；不新增 org 专属 Vue 壳 |
 | 只读查询 facade | `meta/api/org_structure_api.py`（新增，委托 org services） | 端点 1–13：层级 defs/tree/versions/nodes、scope-resolve、roles、position-tree、org-units、positions、employees、adjustments、entity-versions、org summary | 权限装饰器/租户条件复用平台契约；业务口径全在本层 |
-| 层级/source 口径 | `meta/core/org_hierarchy_scope.py`、`meta/services/org_hierarchy_service.py` | `source_mode` legacy/new、默认层级选择、版本 as_of 覆盖、闭包子树、`legacy_fallback` 计算并写入响应 `source_mode/hierarchy` | 页面不做来源判断；legacy 行为/错误关闭在服务层 |
+| 层级/source 口径 | `meta/core/org_hierarchy_scope.py`、`meta/services/org_hierarchy_service.py` | `source_mode` legacy/new、默认层级选择、版本 as_of 覆盖、闭包子树、legacy 回退计算并写入响应 `source_mode/hierarchy` | 页面不做来源判断；legacy 行为/错误关闭在服务层 |
 | 角色分派/岗位/调整单语义 | `org_role_service.py`、`position_hierarchy_service.py`、`org_adjustment_service.py` | as_of 区间查询、primary manager、岗位汇报树、调整单范围解析、生效版本与错误码 | 写动作由已有 `action_runtime` service actions 承载 |
 | 权限预览与边界 | `meta/api/org_api.py`（`/orgs/{id}/permission-config` 增量）+ `OrgService`/权限 helper | `security_path`、`source_trace`、as_of 口径、权限快照 0 差异；标注 org_unit 无权限/角色分派非权限来源 | 不允许通用层拼权限来源；不查授权表旁路 |
 | 分类策略与级联数据 | `meta/config/org_domain.yaml`、`meta/core/org_domain.py`、`meta/schemas/org.yaml`；必要时 `GET /api/v1/org-structure/domain-policy` | kind→subtype 合法矩阵、hcm_org 归属、校验错误码；只返回 code（label 走枚举元数据） | 通用层只消费依赖字段机制 |
@@ -854,11 +860,11 @@ ui_actions:
 - 保持 `resolveHubOptions(hub, ctx)` 旧输出完全不变（`scopeTree/scopeAdapter/filterStrategies/bridges` 字段与行为不改）。
 - 新增 ctx 可选 `scopeResolveState`（reactive，由调用方创建；旧调用不传）。函数末尾若 `hub.view_context` 或 `hub.tree_views` 存在则解析并附加：
   - `options.viewContextConfig`：规范化后的 `{enabled, defaultPerspective, defaultAsOf, allowHistory, urlSync, perspectives:[{key,label,treeViews,defaultTreeView,tabs}]}`；
-  - `options.treeViews`：`{key: {key,label,kind,purpose?,scopeEntity?,hierarchyType?,treeEndpoint,method,scopeKey,labelField?,codeField?,badgeFields?,queryParams?,searchPlaceholder?,emptyText?,legacyFallback?}}`；
+  - `options.treeViews`：`{key: {key,label?,kind,purpose?,scopeEntity?,hierarchyType?,treeEndpoint,method,scopeKey,labelField?,codeField?,badgeFields?,queryParams?,searchPlaceholder?,emptyText?}}`（**不含 `legacyFallback`/来源策略键**；`label` 可省略，缺省由元数据派生）；
   - `options.scopeKeys`：`unique(objectTypes + 所有 view.scopeKey)`；
-  - `options.scopeResolve`：`{endpoint, method, includeDescendants, emptySentinel, paramsFromContext?}` 或 null；
+  - `options.scopeResolve`：`{endpoint, method, includeDescendants, emptySentinel, paramsFromContext?}` 或 null（`emptySentinel` 缺省取通用常量 `EMPTY_ID_SENTINEL='-1'`）；
   - `options.viewContextState`：直接引用传入 state（或由 hub 注入）。
-  - 新增分支校验：每个 view 必有 `key/label/kind/tree_endpoint/scope_key`；`scope_key` 必须属于 `scopeKeys`；`kind` 白名单（`org_hierarchy`/`position_hierarchy`/`bo_tree` 或后续扩展，实现按通用字符串透传 + 基础校验）；不合法 view 打印一次 `console.error` 并跳过；无合法 view → 报错并回退旧 `scope` 路径（`resolveHubOptions` 返回 null 或退回 legacy 配置，二选一需固定并测试）。
+  - 新增分支校验：每个 view 必有 `key/kind/tree_endpoint/scope_key`（`label` 可选）；`scope_key` 必须属于 `scopeKeys`；`kind` 白名单（`org_hierarchy`/`position_hierarchy`/`bo_tree` 或后续扩展，实现按通用字符串透传 + 基础校验）；**禁止出现 `legacy_fallback`/`source`/来源判断键**（通用校验拒绝并报错）；不合法 view 打印一次 `console.error` 并跳过；无合法 view → 报错并回退旧 `scope` 路径（`resolveHubOptions` 返回 null 或退回 legacy 配置，二选一需固定并测试）。
 - 过滤策略：旧对象规则原样；新模式下对 `hub.filters[obj]` 支持 `scope_resolve: true`（或 `resolve: true`）+ `target_field`（默认 `id`）+ `empty_sentinel`：
   ```js
   strategies[obj] = (filters) => {
@@ -879,7 +885,7 @@ ui_actions:
   ```js
   {
     enabled, perspective, architecture, asOf, includeHistory,
-    readonly,          // getter/computed: enabled && asOf && asOf !== today()
+    readonly,          // getter/computed: enabled && asOf && asOf !== today()（today 由平台统一日期 provider 注入，禁止组件各自 new Date()）
     contextKey,        // `${perspective}|${architecture}|${asOf}|${includeHistory ? 1 : 0}`
     contextParams,     // { as_of, include_history }（通用命名；是否使用由 data_source.params_from_context 决定）
     availablePerspectives, availableViews,
@@ -887,7 +893,7 @@ ui_actions:
     reset(), serialize(), restore(snapshot), syncFromRoute(query), toRouteQuery()
   }
   ```
-- 校验：日期格式 `YYYY-MM-DD`；`architecture` 不在当前 perspective 可用视图时回退 default；`perspective` 不在配置时回退 default；无 router 环境不调用 router（由 MOMP 传入回调或使用可注入 router adapter）。
+- 校验：日期格式 `YYYY-MM-DD`；`architecture` 不在当前 perspective 可用视图时回退 default；`perspective` 不在配置时回退 default；无 router 环境不调用 router（由 MOMP 传入回调或使用可注入 router adapter）；`today` 未注入时由调用方（MOMP）传入平台日期服务默认值，组件内不得散落本地日期构造；服务端返回 `NOT_SUPPORTED`/409 时状态按服务端结果校正并提示（以服务端业务日期/来源为最终权威）。
 - 持久化策略：URL query 由 MOMP 已有 `route.query` 机制配合（仅启用且 `url_sync !== false` 时写 `perspective/architecture/as_of/include_history`，不覆盖其他 query 参数）；本地/state 快照用 `stateKey + ':viewContext'`（JSON，版本号字段 `v:1`）；旧快照无该键 → 不恢复上下文（按默认）。
 - 提供 `toContextParams()` 返回 `{as_of: asOf, include_history: includeHistory ? '1' : '0'}`；但仅在 `data_source.params_from_context` / section 声明引用时才发送具体参数（避免多余参数）。
 
@@ -901,7 +907,7 @@ ui_actions:
 - Emits：
   - `scope-change`：`{ [idsKey]: selectedIds, [effectiveIdsKey]: effectiveIds }`（与 `HierarchyScopeTree` 相同形状，复用 `scopeAdapter` 与现有 filter 语义）；
   - `load-error`：`{ message, code }`；`loaded`：`{ count, truncated, source_mode }`（可选，供页面徽标）。
-- 行为：`mounted` 用 `treeSource` 请求（`params` 为纯对象，可由 `resolveTreeSource` 生成，响应式变化时由父组件重挂载/传新 props）；内部 `seq` 丢弃过期响应；loading/empty/error 三态；支持 `searchParam` 关键词本地或服务端搜索（声明决定，默认服务端请求）；支持 `rootParam` 懒加载（可选）；节点展开/勾选/`effectiveIds` 由服务端返回的 `child_count` 或 `children` 展开计算（与目标端语义一致：effective = 选中 ∪ 子孙，节点数据需含 parent 信息或服务端返回 `descendant_ids`？**实现约定**：树接口返回扁平 `nodes` + `parent_id`，客户端按 parent_id 计算 descendants 并与 `HierarchyScopeTree` 一致；若服务端返回截断/懒加载则 scope-resolve 由服务端按 selected_node_ids 展开，客户端只传 selected；因此 `RemoteHierarchyTree` 可以默认只发 selected IDs + `include_descendants=true`，effective 仅用于展示/兼容旧 adapter；**统一选择：新模式下 scope-resolve 只依赖 `selected_node_ids` + `include_descendants`，客户端 `effective` 不再作为过滤依据**，避免懒加载/截断不一致——需要在 `hubOptions` 新分支策略中明确只读 selected 并传给 resolve runner，旧的 `effective` scope 策略不变）。
+- 行为：`mounted` 用 `treeSource` 请求（`params` 为纯对象，可由 `resolveTreeSource` 生成，响应式变化时由父组件重挂载/传新 props）；内部 `seq` 丢弃过期响应；loading/empty/error 三态；支持 `searchParam` 关键词本地或服务端搜索（声明决定，默认服务端请求）；支持 `rootParam` 懒加载（可选）；节点展开/勾选展示可由返回的扁平 `nodes+parent_id` 计算（**仅 UI 勾选/兼容旧事件形状 `{idsKey: selected, effectiveIdsKey: effective}`，不是范围事实**）；**唯一范围事实**：新模式下 `scope-resolve` 只依赖 `selected_node_ids` + `include_descendants`，由服务端基于闭包计算子孙并返回 `targets[].ids`；截断/懒加载时客户端 `effective` 可能不完整，严禁用于过滤；`hubOptions` 新策略只读 `scopeResolveState`，旧 `effective` 策略原样保留。
 - 不引用 `boService`/org API；请求使用 `apiV2`（通用命名空间，与 `buildFetcher` 一致的 `resolveRequest` 规则或统一 `requestJson` 工具）。所有标签/徽标渲染使用通用 badge 解析（传入 `badgeOptions` map 或按 code 原文显示，不在组件内嵌枚举表）。
 
 **A4. `src/components/business/MultiObjectManagementPage/MultiObjectManagementPage.vue`**
@@ -975,9 +981,10 @@ ui_actions:
   - `ensure_detail`：显式 detail（`facets`/`section_tabs`）返回前调用 `_merge_ui_actions_into_detail(config, meta_obj)`：从 `derive_detail(meta_obj).get('actions')` 取 UI actions；与显式 `detail.actions` 按 `action`（或 id）去重后**仅追加缺项**；没有任何追加时返回原对象内容不变（必要时返回 `config` 原引用以避免其他测试身份/顺序变化）；`derive_detail` 本身输出保持兼容（仅扩展字段）。
   - 注意：`ui_view_derivation._inject_actions`?（位于 `bo_framework.py`）只注入对象级 `actions`；不要改动其输出结构；`ensure_detail` 在 `bo_framework.get_ui_config` 中先于 `_inject_actions`/缓存执行（按现顺序）；缓存需在 schema 改动测试中刷新/重启。
 - `meta/api/meta_api.py`：
-  - **不盲目改 v1 `/ui-meta` 的 detail payload**；先加契约测试固定 org 与 2 个旧对象的 `/ui-meta`、`/ui-config` 输出，再仅按前端实际消费路径做最小增量（若 `MetaListPage`/DetailPage 详情动作全走 v2 ui-config，则无需改 `_detail_block`；若决定统一 v1，也必须只增不改 + 全量快照）。
+  - **派生单一来源**：v1 `/ui-meta` 与 v2 `/ui-config` 的 detail 派生/`ui_actions` 合并必须共用 `ui_view_derivation` 同一函数，禁止只在其中一条出口加规则；先加契约/parity 测试固定 org 与 2 个旧对象的 `/ui-meta`、`/ui-config` 现有输出。
+  - 若 `MetaListPage`/DetailPage 实际只消费 v2 `ui-config`，v1 `_detail_block` 可保持不扩展，但不得生成与 v2 冲突的第二套 actions/input_fields 语义；若统一 v1，则从同一派生函数取结果、只增不改 + 全量快照；`hub.view_context/tree_views/scope_resolve` 为 YAML 原样透传，两条出口共用同一 builder/cache 失效口径。
 - 校验器：
-  - `meta/tools/ui_view_config.schema.json` / `validate_ui_view_config.py`：新增可选键 `view_context`、`tree_views`、`scope_resolve`、`ui_actions.*.input_fields`/`confirm_message`、`detail` section `type: remote_table`、`params_from_context`；所有新增校验均为“声明后校验”，未声明对象不产生新报错；不写 org 专属校验（领域矩阵由 `org_domain --check` 负责）。
+  - `meta/tools/ui_view_config.schema.json` / `validate_ui_view_config.py`：新增可选键 `view_context`、`tree_views`、`scope_resolve`、`ui_actions.*.input_fields`/`confirm_message`、`detail` section `type: remote_table`、`params_from_context`；所有新增校验均为“声明后校验”，未声明对象不产生新报错；**`tree_views` 拒绝 `legacy_fallback/source` 等来源策略键、拒绝 `badge_map` 类标签二次映射**；不写 org 专属校验（领域矩阵由 `org_domain --check` 负责）。
   - 领域侧同步（§12 分工）：`org.yaml` 和对象 YAML 声明改用 `input_fields`（替换早期草案 `params`）；`org_role_assignment.yaml`/`org_hierarchy_version.yaml` 的 `ui_actions` 增加 `input_fields`。
 
 #### B. 组织领域层（依赖通用层，按 §12.3）
@@ -985,6 +992,7 @@ ui_actions:
 - 各对象 `ui_view_config.list.data_source`：为 `org_unit`/`position`/`employee`(assignment)/`org_role_assignment`/`org_adjustment`（以及 as_of 下的 `org`）声明只读列表 `data_source`（`url/items_path/total_path/params_map/params_from_context`），复用 `buildFetcher`；`params_map` 将 `combinedFilters` 的 `*__in` 映射到对应接口参数（例如 `org_id__in`、`org_unit_id__in`）。
 - `meta/api/org_structure_api.py`（端点 1–13，§6）+ 权限/租户测试；全部委托既有 service；legacy/new/as_of/空集语义在服务端实现并返回。
 - `org_hierarchy_def/version` 等 `ui_actions` 声明改用 `input_fields`；`org_adjustment` 向导与提交/审批/发布/取消动作走已声明 `action_runtime`。
+- **领域侧单一事实落地**：`domain-policy`（若走方案 B）仅委托 `org_domain.subtypes_by_kind` 返回 code；所有计数/在岗/空缺/负责人/as_of 求值在 facade 调用既有 service 聚合，前端只渲染；端点 5 范围解析与端点 8 tree 复用既有单一 helper/闭包，不写第二套递归。
 - E2E 用例按 §11.3；领域单测按 §11.1。
 
 ### 13.4 组件/数据契约清单（实现时可照写）
@@ -1115,3 +1123,60 @@ detail:
 2. 右表是否首期包含 `employee`/`position` tab，或先以详情 `positions` 分区承接（建议首期右表含 `position` 与 `org_role_assignment`，`employee` 在 P2 加入）。
 3. 灰度开关命名 `ORG_MGMT_MULTIVIEW_UI` 与开关归属（环境变量/租户配置/特性开关表）。
 4. 调整单创建入口首期范围（仅移动上级，还是同时支持层级版本发布）。
+
+---
+
+## 15. 单一事实规范审视（SSOT Audit）
+
+> 对照上游 [组织域统一模型实施规格](spec-org-domain-unification-2026-12-18.md) §1「单一事实规范审视（SSOT Audit）」与 §1.2「单一事实归属矩阵」、`meta/tests/test_org_domain_ssot_guards.py` 及平台 SSOT 口径棘轮（`test_ssot_convention_ratchet.py`）逐项审视本页方案。
+> 总规则不变：**每个业务事实只允许一个 canonical 真源 + 由唯一服务维护的派生投影**；页面/前端只消费接口与元数据，不得复制闭集、另算投影、或把兼容投影当作历史事实。
+
+### 15.1 审视发现与裁定
+
+| # | 发现（双源/歧义/越权点） | 裁定：唯一真源与归属 | 本 spec 修订/落点 | 守卫测试 / 门禁 |
+|---|---|---|---|---|
+| SS1 | `hub.tree_views.*.legacy_fallback` 把 legacy/new 来源策略复制进 UI 元数据，前端可能据此分支，形成第二套来源判断 | legacy/new 唯一由 `meta/core/org_hierarchy_scope.py` + `OrgHierarchyService` 判定，接口返回 `source_mode`；`tree_views` 只做展示/端点绑定，**禁止** `legacy_fallback`/`source` 键，前端只渲染徽标 | §5.1 示例与契约、§13.3 A1/A3/A8、§8.9 | `validate_ui_view_config` 拒绝来源键；`hubOptions.spec.js` 断言配置校验；`org_domain --check`/tree API 测试 |
+| SS2 | 在前端按 `parent_id` 自算“选中 ∪ 子孙”作为过滤范围（effective），与闭包/懒加载/截断不一致，形成第二套范围真源 | 范围唯一真源 = 服务端 `scope-resolve`（new 读 `org_hierarchy_closure`，legacy 调既有单一 helper）；前端只提交 `selected_node_ids` 并消费 `targets[].ids`；`scopeIds.effective` 仅保留旧树事件兼容/勾选展示，不参与新过滤 | §3「scope 解析」、§5.1 契约、§13.3 A1/A3/A5、§6.2 端点 5 注 | `hubOptions` 新策略单测：仅读 `scopeResolveState`、不读 `effective`；scope-resolve 空集/错误/竞态测试 |
+| SS3 | `domain-policy` 若自存/返回 `subtypes_by_kind` 或 label，会成为 `org_domain.yaml`/枚举的第二份词表 | 唯一真源：`org_domain.subtypes_by_kind`（code）+ `enum_type`（值/标签）；domain-policy 端点纯委托 `org_domain.py` 读取，不建表/不缓存副本/不返回 label；schema/UI 只引用枚举，不复制闭集 | §5.5、§8.3、§8.8、§13.3 B | 契约测试断言响应 == `org_domain` 输出；硬编码扫描禁止新 Vue/YAML 复制 `org_kind/org_subtype` 闭集与中文 label |
+| SS4 | 历史/as_of 视图若用 `org_unit.manager_employee_id` / `orgs.manager_id` 投影展示负责人，会用“当前投影冒充历史事实” | 负责人唯一真源=`org_role_assignment`，唯一读取方 `OrgRoleService.primary_manager(as_of)`；投影仅当前快照兼容展示并标注；后端列表/详情/摘要返回 `primary_manager`，前端不拼接、不从投影反推 | §3、§4.4、§5.2、§6.2 端点 6/8/13 注、§8.4、§13.3 B | 历史态 E2E/单测（投影与角色分派故意不同→显示角色分派）；facade 禁读 `manager_id` 作为历史源 |
+| SS5 | 在岗人数/空缺数/成员数/组织数若前端基于分页列表求和或相减：形成第二套口径且受分页/scope 截断影响 | 计数唯一计算方=后端 service/facade 聚合（summary/positions/roles 响应字段）；明确区分 `member_count`（`org_members` 兼容登录成员，投影服务维护）、`incumbent_count/headcount`（任职在岗）、`headcount_limit/fte_capacity`（岗位容量）、`open_position_count`（空缺，规则归后端）；前端只展示 | §4.4、§5.2、§6.2 端点 9/13 注、§8.10 | 分页 fixture 单测断言显示服务端字段而非求和外推；API 计数一致性测试（汇总=明细真源服务计算） |
+| SS6 | 元数据双出口 v1 `ui-meta` 与 v2 `ui-config` 各自派生；`ui_actions`/input_fields 若只改一条链会出现两份动作语义 | 派生/合并唯一实现于 `meta/core/ui_view_derivation.py`（经统一 builder 两出口调用）；`hub.view_context/tree_views/scope_resolve` 原样透传单一 YAML；缓存失效口径统一；前端不补算派生 | §13.3 A8、§8.11 | v1/v2 契约 parity 测试 + 旧对象快照不变；缓存失效测试；`validate_ui_view_config` |
+| SS7 | `as_of` 默认“当天”与只读判断若组件各自 `new Date()`，与服务器/业务时区不一致形成两套“今天”；legacy 是否支持历史若前端自判 | “今天”唯一来源=平台统一日期服务/服务端业务日期（Asia/Shanghai），`today` 由 provider 注入 `useHubViewContext`；服务端是生效日期/只读最终权威，UI `readonly` 仅提前禁用 UX；legacy 不支持历史由接口 `NOT_SUPPORTED`/409 判定 | §3、§5.4、§13.3 A2/A4、§8.11 | `useHubViewContext` 单测注入固定 today；legacy 409/flag 测试；grep 新组件无裸 `new Date()` 业务日期 |
+| SS8 | 历史时间线混用 `org_entity_version` / `org_hierarchy_version` / `org_adjustment`，或前端 diff 当前表/用调整单拼历史 | 三事实各自单一真源：`org_entity_version`=实体字段历史快照、`org_hierarchy_version`=层级结构版本、`org_adjustment`=调整流程单；各自由专用读接口返回（§6.2 端点 3/11/12），禁止前端 diff 推造历史或互相替代 | §3、§6.2、§8.12 | 领域接口单测断言数据源；history E2E 使用固定版本数据 |
+| SS9 | 权限视角在前端推导继承路径，或把 `org_role_assignment`/岗位当权限来源、`org_unit` 挂权限 | 权限唯一真源=security purpose 的 org 层级 + `org_permission_sets`/`org_data_permissions`/`org_members`；唯一读取路径既有 `permission_grant_resolver`/`org_scope`；预览端点仅调用既有 resolver 并增量返回字段；页面不计算继承、不以角色/岗位作权限、不直接查授权表 | §5.1 permission 视角说明、§6.1.3/6.1.7、§8.6、§15.3 | 权限快照 0 差异硬门槛；facade grep 无授权表直查/递归重算；角色/岗位非权限单测 |
+| SS10 | facade 或树组件新增递归 CTE / 前端递归 `bo_tree` 参与范围过滤，复制 `OrgScopeService` 过渡实现 | new 子树只读 `org_hierarchy_closure`（`OrgHierarchyService`）；legacy 只委托既有单一 helper（`OrgScopeService` 唯一过渡 CTE 或 `OrgHierarchyService`）；`org_structure_api` 禁止新增 `WITH RECURSIVE`；`bo_tree` 无 endpoint 的兼容客户端组树仅展示、不得作 scope 过滤 | §5.1 契约、§6.1.7、§13.3 A3/B、§13.5 | 扩展 `test_org_domain_ssot_guards`：facade 无 `WITH RECURSIVE`；原有 `org_scope_service` 仅 1 处 CTE 守卫保持 |
+| SS11 | 标签/枚举第二份：`tabs`/`tree_views` 中文标题、`badge_map`、`org_type` 徽标、列 label 复制枚举/字段元数据 | 值/标签唯一真源=`enum_type`（枚举标签）+ schema 字段 `label/name`；`tabs`/`tree_views` 的 `label` 可省略（缺省派生），仅允许标题覆盖；禁止 `badge_map` 重写枚举 label；`org_type` 不作徽标/筛选；`remote_table` 列有对应字段时用字段元数据 label，自定义聚合列才显式声明 | §5.1 示例/契约、§5.2、§13.3 A8 | `validate_ui_view_config` 拒绝 `badge_map` 等标签映射；硬编码/重复 label 扫描测试 |
+| SS12 | 写入口/状态机/按钮在 Vue 复制，或 `ui_actions.params` 与 `input_fields` 两套 schema；页面/前端自行判断可写/错误文案 | 写入口唯一=`action_runtime` service actions + `OrgMasterDataWriteGuardInterceptor` + 调整单流程；`ui_actions` 入参 canonical=`input_fields`/`confirm_message`（`params` 仅兼容别名归一化）；状态/按钮/错误码来自元数据与服务端响应；前端只消费 `source_mode`/错误码/可用动作，不复制后端开关判断 | §5.3、§8.1/8.2/8.8、§9、§13.3 A6/A7/A8 | 现有 `test_org_domain_action_wiring`/metadata/guard 测试；`validate_ui_view_config` 校验 input_fields；旧动作输出快照不变 |
+| SS13 | `empty_sentinel='-1'` 在多处复制；`scope-resolve` 空集协议分散 | 后端唯一空集协议=`ids: []`；前端哨兵常量唯一=`EMPTY_ID_SENTINEL='-1'`（YAML 仅覆盖时声明，转换集中在通用 helper）；旧 `bridge` 空集哨兵语义保持不变 | §5.1、§13.3 A1/A5、§15.3 | 通用 helper 单测；`hubOptions` 旧 bridge 测试保持；空集过滤 E2E |
+| SS14 | 同一口径数据在列表、详情聚合、remote_table 多处重复声明/前端拼接（如 roles、org_unit 数） | 每个事实只有一处读契约：roles 统一端点 6（列表/详情共用）；计数统一 summary/服务端字段；详情分区只声明一个端点/data_source；前端禁止用列表页数据拼装详情聚合；`readonly_aggregate` 保留旧 endpoint 契约不变 | §5.2、§6.2 注、§13.3 A6/A7/B | 详情/列表共用 adapter 单测；`ReadonlyAggregateSection` 旧请求 URL/参数契约测试；聚合端点一致性测试 |
+| SS15 | 灰度/业务开关（`ORG_HIERARCHY_SOURCE` / `ORG_HIERARCHY_WRITE_MODE` / `ORG_ADJUSTMENT_ENFORCED` / `ORG_HIERARCHY_SOURCE_<PURPOSE>`）在页面重复判断形成第二套状态真源 | 后端开关唯一由 service/scope helper 读取并通过 `source_mode`、错误码、可用动作体现；页面只消费响应，不读环境/配置自己推导；`ORG_MGMT_MULTIVIEW_UI` 仅纯 UI 灰度，不改业务事实与权限口径 | §8.9、§9、§13.3 A5 | 开关矩阵测试（legacy/new×as_of×只读）；grep 前端不消费业务开关名 |
+
+### 15.2 页面级真源补充归属矩阵（在 §1.2 基础上）
+
+| 页面事实 | Canonical 真源 / 唯一计算方 | 派生/展示 | 禁止 |
+|---|---|---|---|
+| 层级来源 legacy/new | `meta/core/org_hierarchy_scope.py` + `OrgHierarchyService` | 接口 `source_mode`、页面来源徽标 | `tree_views` 来源键、前端自行判断/回退旧表 |
+| 选中范围与子孙 | 服务端 `scope-resolve`（new 闭包 / legacy 单一 helper） | `targets[].ids`、`count/truncated` | 前端 `effective` 过滤、自算闭包/递归、新增递归 SQL |
+| 树节点标题/徽标/枚举标签 | `enum_type` 元数据 + schema 字段 label/name | 接口 `badges` code + 通用 badge 解析 | YAML/JS 复制枚举闭集或 label 映射、`org_type` 作徽标/筛选 |
+| 分类组合/级联 | `org_domain.yaml` 策略（code 引用）+ `enum_type` 值域 | `domain-policy` 纯委托返回 code；`value_help` | 接口/前端缓存副本、返回中文 label、复制清单 |
+| 主负责人（含历史 as_of） | `org_role_assignment` + `OrgRoleService.primary_manager` | 后端 `primary_manager` 字段；投影仅当前视图兼容展示 | 历史态用 `manager_id`/`manager_employee_id`；页面写 `is_manager` |
+| 在岗/空缺/容量/成员数 | 后端 service/facade 聚合（任职、岗位、`org_members` 投影服务） | 接口字段 `headcount/incumbent_count/open_position_count/member_count` | 前端分页求和/相减、`member_count` 当编制人数 |
+| 组织/层级/实体历史 | `org_entity_version`、`org_hierarchy_version`、`org_adjustment` 各自接口 | 端点 3/11/12 列表与详情 | 前端 diff 生成历史、调整单替代版本快照、当前表推造历史 |
+| 权限与路径预览 | security purpose 层级 + 既有 `permission_grant_resolver`/`org_scope` | 预览接口增量字段、权限快照 | 前端推导继承、角色分派/岗位当权限、直查授权表 |
+| 元数据（ui-config/ui-meta） | `ui_view_derivation` + 单一 YAML | v1/v2 共用派生函数、缓存统一失效 | 两出口各写规则、前端补算 `ui_actions`/detail 合并 |
+| “今天”/as_of 默认值 | 平台统一日期服务 / 服务端业务日期（Asia/Shanghai） | `today` provider 注入、接口 `as_of/source_mode` | 组件各自 `new Date()`、前端决定 legacy 是否支持历史 |
+| 空集哨兵/过滤协议 | 后端 `ids: []` 协议 + 通用常量 `EMPTY_ID_SENTINEL` | 通用 helper 集中转换 | 多层硬编码 `'-1'`/各自判断空集回退全量 |
+
+### 15.3 新增守卫与验收补充（并入 §11 / §13.5）
+
+1. **后端 SSOT 守卫扩展**（建议 append 到 `meta/tests/test_org_domain_ssot_guards.py` 或新增同域测试）：
+   - `meta/api/org_structure_api.py` 不含 `WITH RECURSIVE`、不直查 `org_permission_sets`/`org_members` 授权表、不以 `manager_id`/`manager_employee_id`/`position.reports_to_position_id` 作为历史查询源；
+   - `domain-policy` 响应与 `org_domain.subtypes_by_kind` 一致（无 label/无副本）；facade 计数等于调用既有 service 的计算结果；
+   - v1/v2 元数据派生 parity 与旧对象快照不变；权限快照 0 差异。
+2. **前端 SSOT 单测**：
+   - 新 `scope_resolve` 策略仅消费 `scopeResolveState`；`pending/error` 输出空集哨兵且不回退全量；旧 `effective`/`bridge` 策略零改动；
+   - `useHubViewContext` 的 `today` 必须注入、`readonly` 基于注入值；不得使用裸业务日期；
+   - 分页列表夹具下展示服务端 `headcount/open_position_count/member_count`，不因页大小变化；
+   - 新通用层硬编码扫描仍通过（无 org/security/manager 领域字面量），且新增配置不含 `legacy_fallback`/`badge_map`/`org_type` 在筛选/徽标。
+3. **E2E/契约**：历史 as_of 下负责人来自角色分派（与当前投影故意不同）；分类级联由策略/枚举驱动且无第二份标签；legacy 历史日期被接口拒绝并回退当天；权限预览字段增量且旧响应逐项一致。
+4. **硬门禁**：以上任一项失败不得进入 OM-UI-P2；通用层与领域层分包提交（§12.5），提交说明标注对应 SS 编号/守卫测试名。
