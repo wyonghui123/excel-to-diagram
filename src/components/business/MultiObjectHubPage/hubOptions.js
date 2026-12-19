@@ -309,6 +309,26 @@ function normalizeViewContext(raw, treeViews, objectTypes, menuCode) {
         : null
     }
   }
+  // [OM-UI-P3 2026-12-19] 运行时开关配置（只读绑定由页面拉取开关值后提供）
+  let runtimeConfig = null
+  if (raw.runtime_config && typeof raw.runtime_config === 'object'
+      && raw.runtime_config.endpoint) {
+    const bindings = Array.isArray(raw.runtime_config.readonly_bindings)
+      ? raw.runtime_config.readonly_bindings
+        .filter((b) => b && b.object && b.field && b.flag)
+        .map((b) => ({
+          objectType: String(b.object),
+          field: String(b.field),
+          flag: String(b.flag),
+          hint: String(b.hint || '')
+        }))
+      : []
+    runtimeConfig = {
+      endpoint: String(raw.runtime_config.endpoint),
+      method: String(raw.runtime_config.method || 'get').toLowerCase(),
+      readonlyBindings: bindings
+    }
+  }
   return {
     enabled: true,
     defaultPerspective,
@@ -317,7 +337,8 @@ function normalizeViewContext(raw, treeViews, objectTypes, menuCode) {
     urlSync: raw.url_sync !== false,
     perspectives,
     management,
-    wizard
+    wizard,
+    runtimeConfig
   }
 }
 

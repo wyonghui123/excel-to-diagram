@@ -827,7 +827,7 @@ def post_scope_resolve():
         for node_id in sorted(selected):
             try:
                 descendants = service.descendants(
-                    definition, node_id, as_of=point, include_self=include_desc)
+                    definition['id'], node_id, as_of=point, include_self=include_desc)
             except DomainError:
                 descendants = []
             expanded.update(int(v) for v in descendants)
@@ -1470,6 +1470,21 @@ def list_adjustments():
                'page': page, 'page_size': page_size})
 
 
+@org_structure_bp.route('/org-structure/runtime-config', methods=['GET'])
+@require_permission('org:read')
+@_handle_errors
+def get_runtime_config():
+    """[OM-UI-P3 2026-12-19] 前端只读开关/来源模式（供声明式只读绑定与提示）。"""
+    return ok({
+        'adjustment_enforced': org_adjustment_scope.is_enforced(),
+        'adjustment_read_only': org_adjustment_scope.is_read_only(),
+        'source_modes': {
+            'security': _source_mode('security'),
+            'management': _source_mode('management'),
+        },
+    })
+
+
 # ----------------------------------------------------------------------
 # 12. 组织实体版本历史
 # ----------------------------------------------------------------------
@@ -1593,7 +1608,7 @@ def get_org_summary(org_id: int):
             try:
                 service = h_service or OrgHierarchyService(ds)
                 definition = service.get_default_hierarchy(purpose)
-                chain = service.ancestors(definition, org_id, as_of=point, include_self=False)
+                chain = service.ancestors(definition['id'], org_id, as_of=point, include_self=False)
                 return int(chain[-1]) if chain else None
             except Exception:  # noqa: BLE001
                 return None

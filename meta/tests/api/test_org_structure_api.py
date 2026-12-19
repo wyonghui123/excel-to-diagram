@@ -117,6 +117,11 @@ CREATE TABLE org_hierarchy_closure (
   id INTEGER PRIMARY KEY, version_id INTEGER, ancestor_id INTEGER,
   descendant_id INTEGER, depth INTEGER
 );
+CREATE TABLE org_hierarchy_closures (
+  id INTEGER PRIMARY KEY, version_id INTEGER, ancestor_entity TEXT,
+  ancestor_id INTEGER, descendant_entity TEXT, descendant_id INTEGER,
+  depth INTEGER
+);
 """
 
 SEED = """
@@ -481,3 +486,82 @@ def test_org_summary(world):
 
     missing = client.get('/api/v1/org-structure/orgs/9999/summary')
     assert missing.status_code == 404
+
+
+def test_runtime_config_reflects_enforced_flag(world, monkeypatch):
+    client, _ = world
+    monkeypatch.delenv('ORG_ADJUSTMENT_ENFORCED', raising=False)
+    data = _ok(client.get('/api/v1/org-structure/runtime-config'))
+    assert data['adjustment_enforced'] is False
+    assert data['adjustment_read_only'] is False
+    assert data['source_modes'] == {'security': 'legacy', 'management': 'legacy'}
+
+    monkeypatch.setenv('ORG_ADJUSTMENT_ENFORCED', '1')
+    enforced = _ok(client.get('/api/v1/org-structure/runtime-config'))
+    assert enforced['adjustment_enforced'] is True
+
+
+def test_hierarchy_tree_and_scope_resolve_new_source(world, monkeypatch):
+    client, db_path = world
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        "INSERT INTO org_hierarchy_defs (id, code, name, purpose, scope_entity, "
+        "is_default, status) VALUES (1, 'security_default', '安全层级', "
+        "'security', 'org', 1, 'active')")
+    conn.execute(
+        "INSERT INTO org_hierarchy_versions (id, hierarchy_id, version_no, "
+        "status, effective_from, effective_to, change_note, published_at) "
+        "VALUES (11, 1, 1, 'published', '2026-01-01', NULL, '初始发布', "
+        "'2026-01-01 09:00:00')")
+    conn.execute(
+        "INSERT INTO org_hierarchy_nodes (id, version_id, org_id, parent_org_id, "
+        "tree_order) VALUES (1, 11, 1, NULL, 0), (2, 11, 2, 1, 0), "
+        "(3, 11, 3, 2, 0)")
+    conn.execute(
+        "INSERT INTO org_hierarchy_closures (id, version_id, ancestor_entity, "
+        "ancestor_id, descendant_entity, descendant_id, depth) VALUES "
+        "(1, 11, 'org', 1, 'org', 1, 0), (2, 11, 'org', 1, 'org', 2, 1), "
+        "(3, 11, 'org', 1, 'org', 3, 2), (4, 11, 'org', 2, 'org', 2, 0), "
+        "(5, 11, 'org', 2, 'org', 3, 1), (6, 11, 'org', 3, 'org', 3, 0)")
+    conn.commit()
+    conn.close()
+    monkeypatch.setenv('ORG_HIERARCHY_SOURCE_SECURITY', 'new')
+
+    # 新来源允许历史时点，且返回层级/版本元数据与节点深度
+    tree = _ok(client.get(
+        '/api/v1/org-structure/hierarchy/tree?view=security&as_of=2026-06-01'))
+    assert tree['source_mode'] == 'new'
+    assert tree['hierarchy']['version_id'] == 11
+    assert [n['id'] for n in tree['nodes']] == [1, 2, 3]
+    assert [n['depth'] for n in tree['nodes']] == [0, 1, 2]
+    assert tree['nodes'][0]['child_count'] == 1
+
+    # root_id 裁剪 + 历史时点早于版本生效 → 空集而非 409
+    subtree = _ok(client.get(
+        '/api/v1/org-structure/hierarchy/tree?view=security&as_of=2026-06-01&root_id=2'))
+    assert [n['id'] for n in subtree['nodes']] == [2, 3]
+    pre = _ok(client.get(
+        '/api/v1/org-structure/hierarchy/tree?view=security&as_of=2025-06-01'))
+    assert pre['nodes'] == []
+
+    # scope-resolve 走新来源闭包扩展（含自身，不返回 legacy 409）
+    resolved = _ok(client.post('/api/v1/org-structure/hierarchy/scope-resolve', json={
+        'view': 'security', 'selected_node_ids': [1],
+        'include_descendants': True, 'as_of': '2026-06-01',
+        'targets': ['org'],
+    }))
+    assert resolved['source_mode'] == 'new'
+    assert resolved['targets']['org']['ids'] == [1, 2, 3]
+    leaf = _ok(client.post('/api/v1/org-structure/hierarchy/scope-resolve', json={
+        'view': 'security', 'selected_node_ids': [2],
+        'include_descendants': True, 'as_of': '2026-06-01',
+        'targets': ['org'],
+    }))
+    assert leaf['targets']['org']['ids'] == [2, 3]
+
+    # 摘要新来源上级解析（ancestors 走新层级闭包）
+    summary = _ok(client.get(
+        '/api/v1/org-structure/orgs/2/summary?as_of=2026-06-01'))
+    assert summary['source_mode'] == 'new'
+    assert summary['security_parent_id'] == 1
+    assert summary['security_parent_name'] == '总部'

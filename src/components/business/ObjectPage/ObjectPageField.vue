@@ -118,6 +118,9 @@
     />
     <!-- [FR-005] 后端 errors[] 按 field_id 下发的字段级提示 -->
     <p v-if="fieldError" class="op-field-error">{{ fieldError }}</p>
+    <p v-if="getFieldReadonlyHint(fieldKey)" class="op-field-readonly-hint">
+      {{ getFieldReadonlyHint(fieldKey) }}
+    </p>
   </div>
 </template>
 
@@ -474,6 +477,10 @@ function formatReadValue(key) {
   //   如果 value 本身就是后端写入的脏占位符 (且 enum options 没匹配), 显示 '-'
   if (_isLegacyNull(value)) return '-'
   return value
+}
+
+function getFieldReadonlyHint(key) {
+  return props.fieldDefs[key]?.readonlyHint || ''
 }
 
 function isFieldReadonly(key) {

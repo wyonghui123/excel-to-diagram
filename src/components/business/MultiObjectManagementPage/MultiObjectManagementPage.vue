@@ -619,9 +619,39 @@ let resolveSeq = 0
 
 provide('hubViewContext', isViewContextMode.value ? viewContext : null)
 
+// [OM-UI-P3 2026-12-19] 运行时开关 + 声明式字段只读绑定（ORG_ADJUSTMENT_ENFORCED 等）
+const runtimeFlags = reactive({})
+const runtimeConfig = computed(() => props.options?.viewContextConfig?.runtimeConfig || null)
+const runtimeReadonlyPolicy = computed(() => {
+  const policy = {}
+  const cfg = runtimeConfig.value
+  if (!cfg || !cfg.readonlyBindings?.length) return policy
+  for (const binding of cfg.readonlyBindings) {
+    if (runtimeFlags[binding.flag] !== true) continue
+    if (!policy[binding.objectType]) policy[binding.objectType] = {}
+    policy[binding.objectType][binding.field] = binding.hint || true
+  }
+  return policy
+})
+provide('runtimeReadonlyPolicy', runtimeReadonlyPolicy)
+
+async function loadRuntimeConfig() {
+  const cfg = runtimeConfig.value
+  if (!isViewContextMode.value || !cfg?.endpoint) return
+  try {
+    const result = await requestByEndpoint(cfg.endpoint, cfg.method, {})
+    const data = result?.data || {}
+    Object.keys(runtimeFlags).forEach((key) => delete runtimeFlags[key])
+    if (data && typeof data === 'object') Object.assign(runtimeFlags, data)
+  } catch (e) {
+    console.warn('[MOMP] runtime config load failed:', e)
+  }
+}
+
 if (isViewContextMode.value) {
   viewContext.load()
   if (route?.query) viewContext.syncFromRoute(route.query)
+  loadRuntimeConfig()
 }
 
 function requestByEndpoint(endpoint, method, payload) {

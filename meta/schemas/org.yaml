@@ -739,6 +739,15 @@ ui_view_config:
             - { field: target_entity, label: 目标实体, type: text, required: true, default: org, placeholder: org / org_unit }
             - { field: target_id, label: 目标ID, type: number, required: false }
             - { field: payload, label: 变更内容(JSON), type: textarea, required: false, rows: 2, placeholder: '{"name": "新名称"}' }
+      # [OM-UI-P3 2026-12-19] 运行时开关绑定：ORG_ADJUSTMENT_ENFORCED 开启时 parent_id 只读并引导调整单
+      runtime_config:
+        endpoint: /api/v1/org-structure/runtime-config
+        method: get
+        readonly_bindings:
+          - object: org
+            field: parent_id
+            flag: adjustment_enforced
+            hint: 上级变更请通过「发起调整」提交组织调整单
       perspectives:
         - key: org
           label: 组织视角

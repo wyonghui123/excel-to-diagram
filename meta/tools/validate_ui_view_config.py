@@ -356,6 +356,13 @@ def _validate_hub(cfg: dict) -> list:
                 violations.extend(_validate_input_fields(
                     "hub.view_context.wizard.items.item_fields",
                     items_cfg.get("item_fields"), require_select_source=True))
+        runtime_cfg = view_context.get("runtime_config")
+        if isinstance(runtime_cfg, dict):
+            if not str(runtime_cfg.get("endpoint") or "").strip():
+                violations.append(("hub.view_context.runtime_config", "endpoint 必填"))
+            bindings = runtime_cfg.get("readonly_bindings")
+            if bindings is not None and not isinstance(bindings, list):
+                violations.append(("hub.view_context.runtime_config", "readonly_bindings 必须是数组"))
 
     scope_resolve = hub.get("scope_resolve")
     if isinstance(scope_resolve, dict):

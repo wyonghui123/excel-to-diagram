@@ -174,6 +174,14 @@ class OrgManagementMultiviewMetadataTest(unittest.TestCase):
         self.assertEqual(create_action.get('method'), 'create_draft_with_items')
         self.assertEqual(create_action.get('permission'), 'org_adjustment:create')
         self.assertTrue(create_action.get('arg_map'))
+        runtime_cfg = vc.get('runtime_config') or {}
+        self.assertEqual(runtime_cfg.get('endpoint'), '/api/v1/org-structure/runtime-config')
+        bindings = runtime_cfg.get('readonly_bindings') or []
+        self.assertEqual(len(bindings), 1)
+        self.assertEqual(bindings[0].get('object'), 'org')
+        self.assertEqual(bindings[0].get('field'), 'parent_id')
+        self.assertEqual(bindings[0].get('flag'), 'adjustment_enforced')
+        self.assertTrue(bindings[0].get('hint'))
 
     def test_remote_table_fields_flow_into_ui_config_props(self):
         raw = _load('org')

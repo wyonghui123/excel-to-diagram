@@ -229,7 +229,31 @@
           "items": { "$ref": "#/$defs/hubPerspective" }
         },
         "management": { "$ref": "#/$defs/hubManagement" },
-        "wizard": { "$ref": "#/$defs/hubWizard" }
+        "wizard": { "$ref": "#/$defs/hubWizard" },
+        "runtime_config": { "$ref": "#/$defs/hubRuntimeConfig" }
+      }
+    },
+    "hubRuntimeConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["endpoint"],
+      "properties": {
+        "endpoint": { "type": "string", "minLength": 1 },
+        "method": { "type": "string" },
+        "readonly_bindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["object", "field", "flag"],
+            "properties": {
+              "object": { "type": "string", "minLength": 1 },
+              "field": { "type": "string", "minLength": 1 },
+              "flag": { "type": "string", "minLength": 1 },
+              "hint": { "type": "string" }
+            }
+          }
+        }
       }
     },
     "hubWizard": {
