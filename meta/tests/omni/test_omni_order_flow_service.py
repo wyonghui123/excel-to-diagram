@@ -613,3 +613,10 @@ def test_b2b_and_platform_share_review_route_redispatch_rules():
     by_key = {row['rule_key']: row for row in rows}
     assert int(by_key['B2B_REVIEW_FALLBACK']['priority']) < int(
         by_key['REVIEW_FALLBACK']['priority'])
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

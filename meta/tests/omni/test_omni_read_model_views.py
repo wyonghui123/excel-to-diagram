@@ -536,3 +536,13 @@ def test_kpi_metric_entries_have_definitions_and_sources():
         assert 'sources' in entry and isinstance(entry['sources'], list)
     assert snap['thresholds']['inventory_accuracy']['direction'] == 'below'
     assert snap['thresholds']['pickup_no_show_rate']['limit'] == 0.10
+
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

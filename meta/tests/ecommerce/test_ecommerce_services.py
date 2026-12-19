@@ -355,3 +355,10 @@ def test_dead_letter_task_and_exception_queue():
     queue = ChannelExceptionService(ds).exceptions(shop_id=shop_id)
     assert any(item['source'] == 'channel_inbound_event'
                for item in queue)
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

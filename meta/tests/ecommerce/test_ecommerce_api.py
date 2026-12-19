@@ -150,3 +150,10 @@ def test_listing_api_fixed_virtual_rejected_without_approval(api):
     })
     assert bad.status_code == 400
     assert bad.get_json()['code'] == 'VIRTUAL_STOCK_NOT_ALLOWED'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

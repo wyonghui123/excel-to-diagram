@@ -132,9 +132,8 @@ CREATE TABLE fulfillment_order_lines (
 
 
 def build_ecom_ds(shop_active: bool = True, dead_letter_threshold: int = 5):
-    import sqlite3
-    conn = sqlite3.connect(':memory:')
-    conn.row_factory = sqlite3.Row
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn()
     conn.executescript(BASE_DDL)
     conn.execute("INSERT INTO locations (id, org_id, status, name) "
                  "VALUES (?, ?, 'active', '默认仓')", [LOCATION_ID, ORG_ID])

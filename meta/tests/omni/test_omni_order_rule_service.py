@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from meta.migrations import v589__ecommerce_delivery_restriction as v589
+from meta.migrations import v594__omni_validate_rule_type as v594
 from meta.migrations.v586__omni_policy_metadata import (
     migrate_conn as migrate_v586,
 )
@@ -34,6 +35,7 @@ def _setup():
     with redirect_stdout(io.StringIO()):
         migrate_v586(conn)
         v589.migrate_conn(conn)
+        v594.migrate_conn(conn)
     return conn, ds, shop_id
 
 
@@ -129,3 +131,10 @@ def test_channel_rule_shell_has_no_sql_and_flow_uses_omni_service():
     _conn, ds, _shop_id = _setup()
     flow = OmniOrderFlowService(ds)
     assert isinstance(flow.rules, OmniOrderRuleService)
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

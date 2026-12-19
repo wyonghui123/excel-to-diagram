@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **892** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **906** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -569,6 +569,15 @@
 - **结果**：49 个文件 PG+SQLite 双绿纳入白名单（**843 → 892**，路径零缺失/零重复）；PG **851 passed / 2 skipped / 0 failed**（853 total，49/49 trusted），SQLite **851 passed / 2 skipped / 0 failed**（853 total，49/49 trusted）。
 - **失败主因分类**（无标记候选未纳入）：`create_app()` D-2 未绑定用例数据源 43、被禁止驱动/生产 SQLite 回退 34、断言语义差异 22、缺表/其他 15；另有 35 个超时文件日志已含 `F/E`，6 个重试文件与 1 个 240s 仍超时的招聘重型夹具文件未纳入。
 
+### P2 第四十三批批次记录（2026-12-19，电商共享夹具 PG 化 + 触发器/状态迁移兼容）
+
+- **共享夹具迁移**：`meta/tests/ecommerce/ecommerce_fixtures.py::build_ecom_ds` 由裸 `sqlite3.connect(':memory:')` 改为 `test_db_support.new_compat_conn()`，DSN 建表/种子/v587/v589/v592 迁移在 PG 隔离 schema 与 SQLite 临时库双端执行；`meta/tests/omni/omni_fixtures.py::build_omni_conn` 在 v586 后补放 v594 迁移，使 `rule_hit_logs`/`order_processing_rules` 的 `rule_type` CHECK 纳入 `validate`。
+- **共享兼容层（`meta/tests/test_db_support.py`）**：SQLite `RAISE(ABORT)` 触发器翻译支持 `BEFORE UPDATE OF col1, col2 ON ...` 与 `WHEN (...) 条件`（PG 侧 WHEN 置于 `FOR EACH ROW` 之后）；`_AdapterCompatConnection` 补 `is_pg_shim` / `schema_has_table` / `schema_table_columns` / `schema_index_names` / `schema_table_sql`，供 `meta.migrations._migration_schema` 的 schema 探测在 PG 上走兼容路径。
+- **生产兼容修复**：`meta/core/transition_service.py::apply` 合并 `extra_sets` 中与自动写入列同名的 `updated_at`（避免 PG `multiple assignments to same column`，保持 SQLite「后者生效」语义）。
+- **测试适配**：14 个候选文件补 autouse `tenant_scope(1)` 夹具；`test_omni_order_rule_service` / `test_channel_rule_service` 的 `_setup` 在 v586/v589 后补 `v594.migrate_conn`。
+- **结果**：**14 个文件 PG+SQLite 双绿**纳入白名单（6 `omni` + 8 `ecommerce`，**892 → 906**，路径零缺失/零重复）；PG **100 passed / 0 failed**（14/14 trusted），SQLite **100 passed / 0 failed**（14/14 trusted）；共享兼容层回归 `test_test_db_support.py` PG **12 passed**。
+- **未纳入**：另试 3 个复用电商夹具的 ecommerce 文件（`test_channel_order_change_service` / `test_channel_waybill_service` / `test_ecommerce_p1_gate`）因 `varchar(200)` 截断（长错误消息写入 200 长度列）与部分接口 500 未通过，已按 HEAD 字节精确还原（相对 HEAD 零 diff）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -618,3 +627,4 @@
 | 2026-12-19 | P2 第四十批 | 220 个 PRAGMA/JSONB/conn 候选 AST codemod 迁移 `new_compat_conn()`/`loads_json()` + tenant 上下文；修正 INSERT 字面量混排参数列映射、孤儿 schema 清扫改分批 DROP；17 文件双绿纳入白名单（802 → 819），PG 324 passed / SQLite 324 passed，203 文件还原，见 §11 |
 | 2026-12-19 | P2 第四十一批 | 427 个剩余 SQLite 标记候选 AST codemod 迁移 + tenant fixture，99 个超时文件日志筛选后 36 个重试；24 文件双绿纳入白名单（819 → 843），PG 353 passed / SQLite 353 passed（各 6 skipped），403 文件还原，见 §11 |
 | 2026-12-19 | P2 第四十二批 | 214 个无 SQLite 标记未试候选直通 PG 验证（34 直接通过）+ 25 个 `TenantContextMissingError` 文件补 autouse `tenant_scope(1)` 夹具（15 通过）；49 文件双绿纳入白名单（843 → 892），PG 851 passed / SQLite 851 passed（各 2 skipped），见 §11 |
+| 2026-12-19 | P2 第四十三批 | `ecommerce_fixtures.build_ecom_ds` 迁移 `new_compat_conn()`；compat 层补 `UPDATE OF`/`WHEN` 触发器翻译与 PG schema 探测方法，`transition_service` 去重 `updated_at` 赋值，`omni_fixtures` 补 v594 迁移；14 文件（6 omni + 8 ecommerce）双绿纳入白名单（892 → 906），PG 100 passed / SQLite 100 passed，见 §11 |

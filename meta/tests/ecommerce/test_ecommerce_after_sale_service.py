@@ -821,3 +821,10 @@ def test_register_return_logistics_validation_and_forward_status():
         actor='tester', moment=MOMENT)
     assert out['after_sale']['status'] == 'rejected'
     assert out['after_sale']['return_tracking_no'] == 'SF999'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

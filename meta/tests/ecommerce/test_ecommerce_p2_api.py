@@ -263,3 +263,10 @@ def test_invoice_upload_api_unsupported_fallback_and_permission(api):
                          json={'invoice_no': 'INV-API-2'})
     assert denied.status_code == 403
     assert denied.get_json()['code'] == 'forbidden'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

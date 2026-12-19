@@ -381,3 +381,10 @@ def test_sync_service_keeps_single_inventory_source():
     for forbidden in ('INSERT INTO INVENTORY_', 'UPDATE INVENTORY_',
                       'DELETE FROM INVENTORY_', 'ATP_BASE ='):
         assert forbidden not in upper, forbidden
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

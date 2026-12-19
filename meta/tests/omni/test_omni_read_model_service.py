@@ -171,3 +171,13 @@ def test_exceptions_unified_tasks_legacy_and_scope():
     compat = ChannelExceptionService(ds).exceptions(shop_id=shop_id)
     assert compat == rm.exceptions(shop_id=shop_id)
     assert any(item['error_code'] == 'SETTLEMENT_DIFF' for item in compat)
+
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

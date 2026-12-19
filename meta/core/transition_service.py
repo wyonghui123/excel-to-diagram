@@ -127,10 +127,14 @@ class TransitionService:
 
         sets = ['{0} = ?'.format(self.status_column)]
         params: list = [target]
+        extra = dict(extra_sets or {})
         if self.updated_at_column:
             sets.append('{0} = ?'.format(self.updated_at_column))
-            params.append(now_str())
-        for column, value in (extra_sets or {}).items():
+            if self.updated_at_column in extra:
+                params.append(extra.pop(self.updated_at_column))
+            else:
+                params.append(now_str())
+        for column, value in extra.items():
             sets.append('{0} = ?'.format(column))
             params.append(value)
 

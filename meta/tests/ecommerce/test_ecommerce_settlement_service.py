@@ -510,3 +510,10 @@ def test_invoice_supported_failure_then_success_and_idempotent():
         assert info['invoice_info']['external_ref'] == 'INV-REF-1'
     finally:
         unregister_adapter('jd')
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

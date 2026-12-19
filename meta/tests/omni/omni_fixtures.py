@@ -7,6 +7,7 @@ import io
 from contextlib import redirect_stdout
 from typing import Any, Dict
 
+from meta.migrations import v594__omni_validate_rule_type as v594
 from meta.migrations.v586__omni_policy_metadata import migrate_conn
 from meta.services.omni_common import dumps_json, now
 from meta.services.omni_profile_service import OmniProfileService
@@ -111,6 +112,7 @@ def build_omni_conn(shared_profile: bool = True,
     conn.executescript(EXTRA_DDL)
     with redirect_stdout(io.StringIO()):
         migrate_conn(conn)
+        v594.migrate_conn(conn)
     ds = MemDataSource(conn)
     if shared_profile:
         data = {

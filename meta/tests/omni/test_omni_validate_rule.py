@@ -571,3 +571,10 @@ def test_platform_review_api_validation_error_codes(monkeypatch):
                           json={'now': MOMENT})
     assert missing.status_code == 409
     assert missing.get_json()['code'] == 'RULE_FIELD_MISSING'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

@@ -263,8 +263,10 @@ _PG_NOOP_PRAGMA_RE = re.compile(
 _SQLITE_RAISE_TRIGGER_RE = re.compile(
     r'^\s*CREATE\s+TRIGGER\s+(?:IF\s+NOT\s+EXISTS\s+)?'
     r'"?([A-Za-z_][A-Za-z0-9_]*)"?\s+'
-    r'(BEFORE|AFTER)\s+(INSERT|UPDATE|DELETE)\s+ON\s+'
+    r'(BEFORE|AFTER)\s+(INSERT|UPDATE|DELETE)'
+    r'(?:\s+OF\s+([A-Za-z_][A-Za-z0-9_,\s]*?))?\s+ON\s+'
     r'"?([A-Za-z_][A-Za-z0-9_]*)"?\s+'
+    r'(?:WHEN\s+(.+?)\s+)?'
     r"BEGIN\s+SELECT\s+RAISE\s*\(\s*ABORT\s*,\s*'((?:[^']|'')*)'\s*\)"
     r'\s*;\s*END\s*;?\s*$', re.I | re.S)
 
@@ -1147,8 +1149,10 @@ class _AdapterCompatConnection:
         name = match.group(1)
         timing = match.group(2).upper()
         event = match.group(3).upper()
-        table = match.group(4)
-        message = match.group(5).replace("''", "'").replace("'", "''")
+        of_cols = (match.group(4) or '').strip()
+        table = match.group(5)
+        when = (match.group(6) or '').strip()
+        message = match.group(7).replace("''", "'").replace("'", "''")
         fn = name + '_fn'
         self._adapter.execute(
             "CREATE OR REPLACE FUNCTION %s() RETURNS trigger AS $trg$\n"
@@ -1156,8 +1160,10 @@ class _AdapterCompatConnection:
             % (fn, message))
         self._adapter.execute('DROP TRIGGER IF EXISTS %s ON %s' % (name, table))
         self._adapter.execute(
-            'CREATE TRIGGER %s %s %s ON %s FOR EACH ROW EXECUTE FUNCTION %s()'
-            % (name, timing, event, table, fn))
+            'CREATE TRIGGER %s %s %s%s ON %s FOR EACH ROW%s EXECUTE FUNCTION %s()'
+            % (name, timing, event,
+               ' OF ' + of_cols if of_cols else '', table,
+               ' WHEN (' + when + ')' if when else '', fn))
 
     def query(self, sql, params=None):
         cur = self.execute(sql, params)
@@ -1254,6 +1260,38 @@ class _AdapterCompatConnection:
     @property
     def dialect(self):
         return getattr(self._adapter, 'dialect', None)
+
+    @property
+    def is_pg_shim(self):
+        """供 ``meta.migrations._migration_schema`` 的 schema 探测走 PG 路径。"""
+        return _is_pg_dialect(self._adapter)
+
+    def schema_has_table(self, name):
+        try:
+            return bool(self._adapter.table_exists(name))
+        except Exception:  # noqa: BLE001
+            return False
+
+    def schema_table_columns(self, table):
+        try:
+            cols = self._adapter.get_table_columns(table)
+        except Exception:  # noqa: BLE001
+            return []
+        if isinstance(cols, dict):
+            return list(cols.keys())
+        return list(cols or [])
+
+    def schema_index_names(self, table):
+        try:
+            rows = self._adapter.execute(
+                "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() "
+                "AND tablename = %s", (table,)).fetchall()
+            return [r[0] for r in rows]
+        except Exception:  # noqa: BLE001
+            return []
+
+    def schema_table_sql(self, table):
+        return ' '.join(self.schema_table_columns(table))
 
     @property
     def total_changes(self):

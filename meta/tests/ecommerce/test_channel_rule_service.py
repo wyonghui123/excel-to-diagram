@@ -13,6 +13,7 @@ from flask import Flask
 from meta.api.ecommerce_api import ecommerce_bp, init_services
 from meta.core.omni_rules_dsl import validate_action, validate_condition
 from meta.migrations import v589__ecommerce_delivery_restriction as v589
+from meta.migrations import v594__omni_validate_rule_type as v594
 from meta.migrations.v586__omni_policy_metadata import (
     migrate_conn as migrate_v586,
 )
@@ -36,6 +37,7 @@ def _setup():
     with redirect_stdout(io.StringIO()):
         migrate_v586(conn)
         v589.migrate_conn(conn)
+        v594.migrate_conn(conn)
     return conn, ds, shop_id
 
 
@@ -481,3 +483,10 @@ def test_channel_rule_api_smoke(monkeypatch):
         'now': MOMENT, 'warehouse_id': LOCATION_ID})
     assert plan.status_code == 200
     assert plan.get_json()['data']['status'] == 'planned'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
