@@ -76,6 +76,46 @@ def test_dynamic_enum_in_new_schema_is_detected(monkeypatch):
     monkeypatch.setattr(sm, 'schema_enum_values', fake_enum)
     findings = audit.audit_metadata_consistency()
     assert 'SCHEMA_DYNAMIC_ENUM_COPIED' in _codes(findings)
+    assert 'PACKAGE_SCHEMA_FIELD_DIVERGE' in _codes(findings)
+    assert 'CUSTOM_FIELD_SCHEMA_DIVERGE' in _codes(findings)
+
+
+def test_package_component_target_drift_is_detected(monkeypatch):
+    monkeypatch.setattr(
+        rp, 'PACKAGE_COMPONENT_TARGETS',
+        tuple(rp.PACKAGE_COMPONENT_TARGETS) + ('unknown_target',))
+    findings = audit.audit_metadata_consistency()
+    assert 'PACKAGE_TARGET_DIVERGE' in _codes(findings)
+
+
+def test_decision_meta_customization_drift_is_detected(monkeypatch):
+    original = rc.customization_decision_meta
+
+    def fake_meta():
+        meta = original()
+        meta['axes'] = [dict(meta['axes'][0], label='篡改标签')] + list(
+            meta['axes'][1:])
+        return meta
+
+    monkeypatch.setattr(rc, 'customization_decision_meta', fake_meta)
+    findings = audit.audit_metadata_consistency()
+    assert 'DECISION_META_DIVERGE' in _codes(findings)
+
+
+def test_frontend_hardcoded_axis_is_detected(tmp_path, monkeypatch):
+    target = tmp_path / 'src' / 'views' / 'RuleCenter' / 'decisionConfig.js'
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "payload.scope_org_id = form.scope_org_id\n", encoding='utf-8')
+    hits = audit._frontend_metadata_hardcode_hits(
+        tmp_path, ('scope_org_id',))
+    assert ('src/views/RuleCenter/decisionConfig.js', 'scope_org_id') in hits
+
+    monkeypatch.setattr(
+        audit, '_frontend_metadata_hardcode_hits',
+        lambda root, columns: [('fake.vue', 'scope_org_id')])
+    findings = audit.audit_metadata_consistency()
+    assert 'FRONTEND_METADATA_HARDCODE' in _codes(findings)
 
 
 def test_metadata_gate_runner_and_unknown_step():

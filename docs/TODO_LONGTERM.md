@@ -484,6 +484,21 @@
 
 ---
 
+## L20: 租户级类型字典 / 转单规则 / 相邻对象打包评估（2026-12-19 记录）
+
+> 来源：M9c Rule Package / ALM 研究与后续确认，详见
+> [research-m9c-rule-package-alm-value-2026-12-19.md](./specs/research-m9c-rule-package-alm-value-2026-12-19.md) §6.6–§6.9、
+> [ADR-0002-rule-package-alm-boundary.md](./adr/ADR-0002-rule-package-alm-boundary.md) D5。
+> 状态：仅记录待办，未排期；不属 M9c 规则包范围。
+
+- [ ] **20.1 `type_definitions` 是否改租户级 — 决策**：现状无 `tenant_id`、硬编码在 `PLATFORM_TABLES`，`document_type`/`line_type` 为 `tenancy: shared` 视图；业务语义（有管理写面、`number_sequence_id` 指向租户级 `number_sequences`、下游配置均租户级）更合理为租户级。需产品确认：租户是否要自定义单据/行类型；若不要，则明确“平台标准类型”并限制租户写语义。
+- [ ] **20.2 若 20.1 决定租户级 — 数据模型与迁移**：新增代码迁移 `meta/migrations/vNNN__type_definition_tenant_scope.py`：加 `tenant_id`、存量回填、唯一键改 `(tenant_id, scope_bo, level, code)`、`document_type`/`line_type` 视图去 `tenancy: shared` 并租户感知；同步 `tenancy.py` 分类、`type_definition_guard_service`、行类型 resolver 缓存、权限/种子/测试；租户开通时从平台模板复制基线类型（`default_type_id` 同租户重映射、`number_sequence_id` 绑定租户序列）。
+- [ ] **20.3 类型字典交付方式**：不进入 M9c `rule_package`；走“代码迁移（DDL+回填）+ 租户初始化/配置种子包”（dry-run、幂等 upsert、保留租户修改、显式冲突策略；依赖顺序：类型字典 → 编号/主数据 → `line_type_assignment`/`control_parameter_value`/`doc_flow_rule` → 决策表/变体）。
+- [ ] **20.4 `doc_flow_rule` 租户级与转单统一**：`doc_flow_rule` 当前在平台库、无 `tenant_id`（规则全局），`doc_flow_edges` 有 `tenant_id`；若 copy control/转单规则需租户级，需补租户维度或租户覆盖机制。同时评估通用 `/api/v2/doc-flow/derive` 与专属 `create_from_*` 服务（报价→订单、请购→PO 等硬编码映射）的收敛（CAP-10：先抽共用助手，字段映射声明式化列为二期）。
+- [ ] **20.5 未来 `doc_type copy control`（若建设）**：设计为租户级对象，纳入 Rule/Config Package 目标；依赖 `type_definitions`/主数据/编号/定价参数；VOFM 式脚本例程归代码扩展层，不进包。
+
+---
+
 ## 跟踪 / 提醒
 
 - [ ] 每月回顾进度 (推荐在月度 ops 会议)
@@ -492,5 +507,6 @@
 - [ ] **新增长期**: L8-L14 来自 2026-07-13 部署事件复盘, 建议下次 sprint 评估
 - [ ] **新增长期**: L18 来自元模型驱动架构评估（P0 优先 18.1/18.2）
 - [ ] **新增长期**: L19 期初建模（19.1.1/19.1.2/19.1.3 已完成；19.2.x 等财务立项）
+- [ ] **新增长期**: L20 租户级类型字典 / 转单规则（2026-12-19 记录；20.1 待产品决策，未排期）
 
 ---

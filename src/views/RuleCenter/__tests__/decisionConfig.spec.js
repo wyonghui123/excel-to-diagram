@@ -107,7 +107,12 @@ describe('normalizeDecisionDependencies / buildDecisionDefinitionPayload', () =>
 })
 
 describe('buildDecisionVariantPayload / buildCustomizationContext', () => {
-  it('构造决策变体 payload（priority 默认 0、空作用域清理）', () => {
+  it('构造决策变体 payload（priority 默认 0、空作用域清理、轴由 metadata 派生）', () => {
+    const axes = [
+      { axis: 'org_id', scope_column: 'scope_org_id' },
+      { axis: 'document_type', scope_column: 'scope_document_type' },
+      { axis: 'role_code', scope_column: 'scope_role_code' },
+    ]
     const payload = buildDecisionVariantPayload(
       { rule_key: 'decision_variant:org_limit' },
       {
@@ -123,6 +128,7 @@ describe('buildDecisionVariantPayload / buildCustomizationContext', () => {
         effective_to: '',
         version: 'v1',
       },
+      axes,
     )
     expect(payload).toMatchObject({
       rule_key: 'decision_variant:org_limit',
@@ -137,7 +143,30 @@ describe('buildDecisionVariantPayload / buildCustomizationContext', () => {
     expect(() => buildDecisionVariantPayload(
       { rule_key: 'decision_variant:x' },
       { priority: 'abc', target_type: 'decision_table' },
+      axes,
     )).toThrow('priority')
+  })
+
+  it('新增/变更轴时 payload 自动跟随 decision_meta.customization.axes', () => {
+    const payload = buildDecisionVariantPayload(
+      { rule_key: 'decision_variant:dynamic' },
+      {
+        name: '动态轴',
+        target_type: 'decision_table',
+        base_key: 'base_table',
+        variant_key: 'variant_table',
+        priority: 5,
+      },
+      [
+        { axis: 'org_id', scope_column: 'scope_org_id' },
+        { axis: 'region', scope_column: 'scope_region' },
+      ],
+      { scope_org_id: '10', scope_region: 'east' },
+    )
+    expect(payload.scope_org_id).toBe('10')
+    expect(payload.scope_region).toBe('east')
+    expect(payload).not.toHaveProperty('scope_document_type')
+    expect(payload).not.toHaveProperty('scope_role_code')
   })
 
   it('由 decision_meta.customization.axes 动态构造上下文，空值返回 null', () => {

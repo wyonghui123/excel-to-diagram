@@ -64,7 +64,7 @@ export function buildDecisionTablePayload(row, form, entries) {
   }
 }
 
-export function buildDecisionVariantPayload(row, form) {
+export function buildDecisionVariantPayload(row, form, axes = [], scopeValues = {}) {
   const rawPriority = form.priority
   const priority = rawPriority === '' || rawPriority === null || rawPriority === undefined
     ? 0
@@ -72,20 +72,28 @@ export function buildDecisionVariantPayload(row, form) {
   if (!Number.isInteger(priority)) {
     throw new Error('priority: 必须为整数')
   }
-  return {
+  const payload = {
     rule_key: row.rule_key,
     name: form.name,
     target_type: form.target_type,
     base_key: form.base_key,
     variant_key: form.variant_key,
-    scope_org_id: form.scope_org_id || '',
-    scope_document_type: form.scope_document_type || '',
-    scope_role_code: form.scope_role_code || '',
     priority,
     effective_from: form.effective_from || '',
     effective_to: form.effective_to || '',
     version: form.version || '',
   }
+  // 作用域列只从 decision_meta.customization.axes 派生，禁止在此手写轴名。
+  for (const axis of axes || []) {
+    const column = axis?.scope_column
+    if (!column) continue
+    const raw = scopeValues?.[column]
+      ?? form?.scopeValues?.[column]
+      ?? form?.[column]
+      ?? ''
+    payload[column] = raw == null ? '' : raw
+  }
+  return payload
 }
 
 export function buildCustomizationContext(axes = [], values = {}, extraKeys = []) {

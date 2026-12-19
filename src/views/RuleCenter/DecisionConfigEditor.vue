@@ -27,7 +27,7 @@
           :key="axis.axis"
           :label="axisLabel(axis)"
         >
-          <el-input v-model="form[axis.scope_column]" clearable />
+          <el-input v-model="scopeValues[axis.scope_column]" clearable />
         </el-form-item>
         <el-form-item :label="labelOf('priority')">
           <el-input-number
@@ -132,7 +132,7 @@
             <el-switch v-model="row.enabled" size="small" />
           </template>
         </el-table-column>
-        <el-table-column label="condition_json" min-width="220">
+        <el-table-column :label="entryLabel('condition_json')" min-width="220">
           <template #default="{ row }">
             <el-input
               v-model="row.condition_json"
@@ -142,7 +142,7 @@
             />
           </template>
         </el-table-column>
-        <el-table-column label="output_json" min-width="220">
+        <el-table-column :label="entryLabel('output_json')" min-width="220">
           <template #default="{ row }">
             <el-input
               v-model="row.output_json"
@@ -236,6 +236,9 @@ const detail = props.row?.detail || {}
 const rowFactors = props.row?.factors || {}
 const natural = String(props.row?.rule_key || '').split(':').slice(1).join(':')
 
+const customizationAxes = computed(() => props.meta?.customization?.axes || [])
+const variantTargetTypes = computed(() => props.meta?.customization?.target_types || [])
+
 const form = reactive({
   name: props.row?.name || detail.name || natural,
   object_id: detail.object_id || rowFactors.source_object_id || props.row?.scope_bo || '',
@@ -254,16 +257,19 @@ const form = reactive({
   target_type: detail.target_type || rowFactors.target_type || 'decision_table',
   base_key: detail.base_key || rowFactors.base_key || '',
   variant_key: detail.variant_key || rowFactors.variant_key || '',
-  scope_org_id: detail.scope_org_id ?? rowFactors.scope_org_id ?? '',
-  scope_document_type: detail.scope_document_type ?? rowFactors.scope_document_type ?? '',
-  scope_role_code: detail.scope_role_code ?? rowFactors.scope_role_code ?? '',
   priority: Number(detail.priority ?? rowFactors.priority ?? 0),
 })
 
+// 变体作用域值由 decision_meta.customization.axes 动态建键，禁止静态 scope_* 字段。
+const scopeValues = reactive({})
+for (const axis of customizationAxes.value) {
+  const column = axis?.scope_column
+  if (!column) continue
+  scopeValues[column] = detail[column] ?? rowFactors[column] ?? ''
+}
+
 const entries = ref(normalizeDecisionTableEntries(detail))
 const dependencies = ref(normalizeDecisionDependencies(detail))
-const customizationAxes = computed(() => props.meta?.customization?.axes || [])
-const variantTargetTypes = computed(() => props.meta?.customization?.target_types || [])
 
 function labelOf(key) {
   return props.labels[key] || key
@@ -271,6 +277,10 @@ function labelOf(key) {
 
 function axisLabel(axis) {
   return props.labels[axis.label_key] || axis.label || axis.axis
+}
+
+function entryLabel(key) {
+  return props.meta?.customization?.entry_fields?.[key] || key
 }
 
 function addEntry() {
@@ -292,7 +302,8 @@ function addDependency() {
 
 function buildPayload() {
   if (props.target === 'decision_variant') {
-    return buildDecisionVariantPayload(props.row, form)
+    return buildDecisionVariantPayload(
+      props.row, form, customizationAxes.value, scopeValues)
   }
   if (props.target === 'decision_table') {
     return buildDecisionTablePayload(props.row, form, entries.value)

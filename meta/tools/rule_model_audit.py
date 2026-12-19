@@ -651,6 +651,14 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
         findings.append(_finding(
             'metadata_consistency', 'error', 'RULE_PACKAGE_OWNER_INVALID',
             'PACKAGE_REQUIRES_FIELDS 未由 PACKAGE_MANIFEST_FIELDS 派生'))
+    unknown_package_targets = [
+        target for target in rp.PACKAGE_COMPONENT_TARGETS
+        if target not in RULE_TARGETS]
+    if unknown_package_targets:
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'PACKAGE_TARGET_DIVERGE',
+            'PACKAGE_COMPONENT_TARGETS 含未知 RULE_TARGETS 目标: %s'
+            % ','.join(unknown_package_targets)))
 
     # 5) M9 新 schema（若已落地）：owner 动态枚举不得写第二份 enum_values
     for schema_name, field_ids in (
@@ -669,6 +677,26 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
                     'metadata_consistency', 'error', 'SCHEMA_DYNAMIC_ENUM_COPIED',
                     '%s.%s 不得在 schema 写 owner 动态枚举 enum_values'
                     % (schema_name, field_id)))
+        if schema_name == 'rule_package':
+            missing_manifest = [
+                name for name in rp.PACKAGE_MANIFEST_FIELDS
+                if name not in field_map]
+            if missing_manifest:
+                findings.append(_finding(
+                    'metadata_consistency', 'error',
+                    'PACKAGE_SCHEMA_FIELD_DIVERGE',
+                    'rule_package schema 缺少 PACKAGE_MANIFEST_FIELDS: %s'
+                    % ','.join(missing_manifest)))
+        if schema_name == 'rule_custom_field':
+            missing_custom = [
+                name for name in rcf.CUSTOM_FIELD_FIELDS
+                if name not in field_map]
+            if missing_custom:
+                findings.append(_finding(
+                    'metadata_consistency', 'error',
+                    'CUSTOM_FIELD_SCHEMA_DIVERGE',
+                    'rule_custom_field schema 缺少 CustomFieldSpec 字段: %s'
+                    % ','.join(missing_custom)))
         if schema_name == 'decision_variant':
             scope_columns = {
                 spec.scope_column for spec in rc.AXIS_SPECS}
@@ -691,6 +719,69 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
                         'VARIANT_SCOPE_COLUMNS_DIVERGE',
                         'decision_variant.%s 类型/长度与 AXIS_SPECS 不一致'
                         % spec.scope_column))
+
+    # 5b) decision_meta.customization 契约（前端唯一来源；owner + schema 派生）
+    try:
+        meta = rc.customization_decision_meta()
+        variant_labels = sm.schema_field_labels('decision_variant')
+        expected_axes = [
+            {
+                'axis': spec.axis,
+                'id': spec.axis,
+                'scope_column': spec.scope_column,
+                'context_fact': spec.context_fact,
+                'data_type': spec.data_type,
+                'specificity_rank': spec.specificity_rank,
+                'label_key': spec.label_key,
+                'label': variant_labels.get(spec.scope_column, spec.axis),
+            }
+            for spec in rc.AXIS_SPECS
+        ]
+        expected_dims = []
+        for sort_index, spec in enumerate(rc.PARAMETER_DIM_SPECS):
+            field_meta = sm.schema_field_meta(
+                'control_parameter_value', spec.dim) or {}
+            expected_dims.append({
+                'dim': spec.dim,
+                'context_attr': spec.context_attr,
+                'label': field_meta.get('label') or spec.dim,
+                'data_type': field_meta.get('type') or 'string',
+                'nullable': bool(field_meta.get('nullable', True)),
+                'max_length': field_meta.get('max_length'),
+                'sort': sort_index,
+            })
+        expected_meta = {
+            'axes': expected_axes,
+            'specificity_order': list(rc.SPECIFICITY_ORDER),
+            'target_types': list(rc.VARIANT_TARGET_TYPES),
+            'context_facts': [
+                spec['field_id'] for spec in rc.context_fact_specs()],
+            'effective_at_fact': 'context.effective_at',
+            'fields': variant_labels,
+            'entry_fields': sm.schema_field_labels('decision_table_entry'),
+            'dependency_fields': sm.schema_field_labels('decision_dependency'),
+            'candidate_fields': list(rc.VARIANT_CANDIDATE_FIELDS),
+            'parameter_dims': expected_dims,
+        }
+        for key, expected_value in expected_meta.items():
+            if meta.get(key) != expected_value:
+                findings.append(_finding(
+                    'metadata_consistency', 'error', 'DECISION_META_DIVERGE',
+                    'decision_meta.customization.%s 与 owner/schema 不一致'
+                    % key))
+        hits = _frontend_metadata_hardcode_hits(
+            _PROJECT_ROOT,
+            tuple(spec.scope_column for spec in rc.AXIS_SPECS))
+        if hits:
+            findings.append(_finding(
+                'metadata_consistency', 'error',
+                'FRONTEND_METADATA_HARDCODE',
+                '前端生产代码硬编码轴列，应由 decision_meta 驱动: %s'
+                % ','.join('%s:%s' % item for item in hits[:5])))
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'metadata_consistency', 'error', 'DECISION_META_CHECK_FAILED',
+            str(exc)))
 
     # 6) M9d 控制参数 owner 契约（维度 / 值类型 / 布尔字面量 / 无新宽表）
     try:
@@ -752,6 +843,27 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
         findings.append(_finding(
             'metadata_consistency', 'error',
             'CONTROL_PARAMETER_CONTRACT_CHECK_FAILED', str(exc)))
+
+
+def _frontend_metadata_hardcode_hits(
+        project_root: Path,
+        scope_columns: tuple) -> List[tuple]:
+    """扫描前端生产文件是否手写 AXIS_SPECS 的 scope 列名（测试文件除外）。"""
+    rel_paths = (
+        Path('src') / 'views' / 'RuleCenter' / 'DecisionConfigEditor.vue',
+        Path('src') / 'views' / 'RuleCenter' / 'decisionConfig.js',
+        Path('src') / 'views' / 'RuleCenterPage.vue',
+    )
+    hits: List[tuple] = []
+    for rel in rel_paths:
+        path = project_root / rel
+        if not path.exists():
+            continue
+        text = path.read_text(encoding='utf-8')
+        for column in scope_columns:
+            if re.search(r'\b%s\b' % re.escape(str(column)), text):
+                hits.append((str(rel).replace('\\', '/'), column))
+    return hits
 
 
 def audit_decision_variants(

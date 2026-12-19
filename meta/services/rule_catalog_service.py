@@ -1112,21 +1112,7 @@ class RuleCatalogService:
         from meta.core.rule_hit_policy import HIT_POLICIES
 
         from meta.core import rule_customization as rc
-        from meta.core.schema_metadata import schema_field_labels, schema_field_meta
 
-        variant_labels = schema_field_labels('decision_variant')
-        parameter_dims = []
-        for sort_index, spec in enumerate(rc.PARAMETER_DIM_SPECS):
-            meta = schema_field_meta('control_parameter_value', spec.dim) or {}
-            parameter_dims.append({
-                'dim': spec.dim,
-                'context_attr': spec.context_attr,
-                'label': meta.get('label') or spec.dim,
-                'data_type': meta.get('type') or 'string',
-                'nullable': bool(meta.get('nullable', True)),
-                'max_length': meta.get('max_length'),
-                'sort': sort_index,
-            })
         config['decision_meta'] = {
             'decision_types': list(MVP_DECISION_TYPES),
             'output_severities': list(DECISION_TABLE_OUTPUT_SEVERITIES),
@@ -1135,30 +1121,8 @@ class RuleCatalogService:
             'row_order': list(ROW_ORDER),
             'source_kinds': list(VALID_SOURCE_KINDS),
             'rule_types': list(RULE_TYPES),
-            # [spec-rule-model M9a-3] 定制上下文元数据由 rule_customization owner 派生
-            'customization': {
-                'axes': [
-                    {
-                        'axis': spec.axis,
-                        'id': spec.axis,
-                        'scope_column': spec.scope_column,
-                        'context_fact': spec.context_fact,
-                        'data_type': spec.data_type,
-                        'specificity_rank': spec.specificity_rank,
-                        'label_key': spec.label_key,
-                        'label': variant_labels.get(
-                            spec.scope_column, spec.axis),
-                    }
-                    for spec in rc.AXIS_SPECS
-                ],
-                'specificity_order': list(rc.SPECIFICITY_ORDER),
-                'target_types': list(rc.VARIANT_TARGET_TYPES),
-                'context_facts': [
-                    spec['field_id'] for spec in rc.context_fact_specs()],
-                'effective_at_fact': 'context.effective_at',
-                'fields': variant_labels,
-                'parameter_dims': parameter_dims,
-            },
+            # [spec-rule-model M9a-3/M9a-3c/M9-0d] 定制上下文元数据由 rule_customization owner 与 schema 派生
+            'customization': rc.customization_decision_meta(),
         }
         # [规则中心 UI 下沉 2026-11-17] P2 标记由动作清单派生，前端不再硬编码动作名。
         for tab in (config.get('tabs') or []):

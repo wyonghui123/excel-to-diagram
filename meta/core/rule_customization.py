@@ -57,6 +57,10 @@ SPECIFICITY_ORDER: Tuple[str, ...] = tuple(
 #: 变体可特化的目标类型（owner，封闭词表）
 VARIANT_TARGET_TYPES: Tuple[str, ...] = ('decision_table', 'decision_definition')
 
+#: 变体解析候选表列（owner，前端只消费 decision_meta，不手写第二份列清单）
+VARIANT_CANDIDATE_FIELDS: Tuple[str, ...] = (
+    'code', 'variant_key', 'priority', 'eligible', 'winner', 'reason')
+
 #: 错误码常量（owner 唯一定义；消费方禁止复制字符串字面量）
 RULE_CUSTOMIZATION_CONTEXT_INVALID = 'RULE_CUSTOMIZATION_CONTEXT_INVALID'
 RULE_VARIANT_TYPE_INVALID = 'RULE_VARIANT_TYPE_INVALID'
@@ -120,6 +124,54 @@ def context_fact_specs() -> Tuple[Dict[str, Any], ...]:
 
 #: 上下文事实保留前缀（业务字段/自定义字段不得使用）。
 CONTEXT_FACT_PREFIX = 'context.'
+
+
+def customization_decision_meta() -> Dict[str, Any]:
+    """决策配置编辑器所需的 customization 元数据（owner + schema 派生）。
+
+    ``rule_catalog_service`` 与 ``rule_model_audit`` 共用本函数，避免标签/轴/维度
+    在两处各自手写；schema 只经 ``schema_metadata`` 读取。
+    """
+    from meta.core.schema_metadata import schema_field_labels, schema_field_meta
+
+    variant_labels = schema_field_labels('decision_variant')
+    parameter_dims = []
+    for sort_index, spec in enumerate(PARAMETER_DIM_SPECS):
+        meta = schema_field_meta('control_parameter_value', spec.dim) or {}
+        parameter_dims.append({
+            'dim': spec.dim,
+            'context_attr': spec.context_attr,
+            'label': meta.get('label') or spec.dim,
+            'data_type': meta.get('type') or 'string',
+            'nullable': bool(meta.get('nullable', True)),
+            'max_length': meta.get('max_length'),
+            'sort': sort_index,
+        })
+    return {
+        'axes': [
+            {
+                'axis': spec.axis,
+                'id': spec.axis,
+                'scope_column': spec.scope_column,
+                'context_fact': spec.context_fact,
+                'data_type': spec.data_type,
+                'specificity_rank': spec.specificity_rank,
+                'label_key': spec.label_key,
+                'label': variant_labels.get(spec.scope_column, spec.axis),
+            }
+            for spec in AXIS_SPECS
+        ],
+        'specificity_order': list(SPECIFICITY_ORDER),
+        'target_types': list(VARIANT_TARGET_TYPES),
+        'context_facts': [
+            spec['field_id'] for spec in context_fact_specs()],
+        'effective_at_fact': 'context.effective_at',
+        'fields': variant_labels,
+        'entry_fields': schema_field_labels('decision_table_entry'),
+        'dependency_fields': schema_field_labels('decision_dependency'),
+        'candidate_fields': list(VARIANT_CANDIDATE_FIELDS),
+        'parameter_dims': parameter_dims,
+    }
 
 
 def context_fact_spec(field_id: Any) -> Optional[Dict[str, Any]]:

@@ -736,7 +736,8 @@ const simulateParameterDims = computed(() => {
 const simulateCandidates = computed(() => simulateResult.value?.candidates || [])
 const customizationResult = computed(() => simulateResult.value?.customization || null)
 const customizationCandidates = computed(() => customizationResult.value?.candidates || [])
-const customizationColumns = ['code', 'variant_key', 'priority', 'eligible', 'winner', 'reason']
+const customizationColumns = computed(
+  () => decisionMeta.value.customization?.candidate_fields || [])
 const customizationSummary = computed(() => {
   const result = customizationResult.value
   if (!result) return []

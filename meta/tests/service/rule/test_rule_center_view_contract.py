@@ -124,6 +124,12 @@ def test_view_config_is_closed_against_code_declarations(service):
         spec['field_id'] for spec in rc.context_fact_specs()]
     assert customization['effective_at_fact'] == 'context.effective_at'
     assert customization['fields'] == variant_labels
+    assert customization['entry_fields'] == schema_field_labels(
+        'decision_table_entry')
+    assert customization['dependency_fields'] == schema_field_labels(
+        'decision_dependency')
+    assert customization['candidate_fields'] == list(
+        rc.VARIANT_CANDIDATE_FIELDS)
     for column in tabs['decision_variant']['columns']:
         if column in variant_labels:
             assert config['column_labels'][column] == variant_labels[column]
