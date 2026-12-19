@@ -277,10 +277,17 @@ function normalizeViewContext(raw, treeViews, objectTypes, menuCode) {
       const defaultTab = mgmtTypes.includes(raw.management.default_tab)
         ? raw.management.default_tab
         : mgmtTypes[0]
+      const rawTabs = raw.management.tabs && typeof raw.management.tabs === 'object'
+        ? raw.management.tabs : {}
+      const tabsMap = {}
+      for (const ot of mgmtTypes) {
+        tabsMap[ot] = { label: String(rawTabs[ot] || ot) }
+      }
       management = {
         label: String(raw.management.label || '管理'),
         permission: String(raw.management.permission || ''),
         objectTypes: mgmtTypes,
+        tabs: tabsMap,
         defaultTab,
         stateKey: String(raw.management.state_key || '')
       }

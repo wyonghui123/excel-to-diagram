@@ -100,4 +100,75 @@ test.describe('组织管理多视图 MOMP', () => {
 
     expect(pageErrors).toEqual([])
   })
+
+  test('调整向导完整流程：填写基本信息/添加调整项/保存草稿', async ({ page }) => {
+    await openOrgManagement(page)
+    await page.locator('[data-testid="momp-wizard-entry"]').click()
+    const wizardDialog = page.locator('.el-dialog:visible', { hasText: '发起调整' })
+    await expect(wizardDialog).toBeVisible()
+
+    await wizardDialog.getByPlaceholder('请输入调整单标题').fill('E2E 组织调整单')
+    const dateInput = wizardDialog.locator('input[placeholder="请选择日期"]').first()
+    await dateInput.click()
+    await dateInput.fill('2026-12-31')
+    await dateInput.press('Enter')
+    await wizardDialog.getByRole('button', { name: '下一步' }).click()
+
+    // 第 2 步：填写一条调整项（payload 为 JSON 文本，必须为合法 JSON；update_org 必须有 target_id）
+    await wizardDialog.getByPlaceholder('update_org / create_org / disable_org 等').fill('update_org')
+    await wizardDialog
+      .locator('.cwd-item-form .el-form-item', { hasText: '目标ID' })
+      .locator('input')
+      .fill('1')
+    await wizardDialog.getByPlaceholder('{"name": "新名称"}').fill('{"name":"E2E组织"}')
+    await wizardDialog.getByRole('button', { name: '添加调整项' }).click()
+    await wizardDialog.getByRole('button', { name: '下一步' }).click()
+
+    // 第 3 步：确认并保存草稿（写库：worktree 测试库）
+    const saveResp = page.waitForResponse((resp) => (
+      resp.url().includes('/api/v2/action/') && resp.status() === 200
+    ), { timeout: 20000 })
+    await wizardDialog.getByRole('button', { name: '保存草稿' }).click()
+    await saveResp
+    await expect(wizardDialog).toBeHidden({ timeout: 15000 })
+    await expect(page.getByText('调整单草稿已保存').first()).toBeVisible({ timeout: 10000 })
+  })
+
+  test('层级管理弹窗：层级版本列表走只读 facade 并展示行', async ({ page }) => {
+    await openOrgManagement(page)
+    await page.locator('[data-testid="momp-management-entry"]').click()
+    const mgmtDialog = page.locator('.el-dialog:visible', { hasText: '层级管理' })
+    await expect(mgmtDialog).toBeVisible()
+
+    const tab = mgmtDialog.locator('.momp-tab-btn, .el-tabs__item', { hasText: '层级版本' }).first()
+    await expect(tab).toBeVisible({ timeout: 15000 })
+    const versionsResp = page.waitForResponse((resp) => (
+      resp.url().includes('/api/v1/org-structure/hierarchy/versions') && resp.status() === 200
+    ), { timeout: 20000 })
+    await tab.click()
+    await versionsResp
+    // 只读 facade 返回结构被列表消费：有数据渲染行，无数据渲染空态（真实库可能无默认安全层级版本）
+    // 列表消费只读 facade 结果（真实库可能无默认安全层级版本 → 空态也属正常）
+    await expect(mgmtDialog.locator('.el-pagination__total:visible').first()).toContainText(/共 \d+ 条/, { timeout: 15000 })
+    await mgmtDialog.locator('.el-dialog__headerbtn').click()
+    await expect(mgmtDialog).toBeHidden()
+  })
+
+  test('组织详情权限预览展示口径追溯与边界说明', async ({ page }) => {
+    await openOrgManagement(page)
+    await expect(page.locator('.el-table__row').first()).toBeVisible({ timeout: 20000 })
+    const previewResp = page.waitForResponse((resp) => (
+      resp.url().includes('/permission-config') && resp.status() === 200
+    ), { timeout: 20000 })
+    await page.locator('.el-table__row').first().dblclick()
+    // 详情抽屉内切到权限预览分区
+    const previewTab = page.getByText('权限预览', { exact: true }).first()
+    await expect(previewTab).toBeVisible({ timeout: 15000 })
+    await previewTab.click()
+    await previewResp
+    const trace = page.locator('[data-testid="ras-trace"]').first()
+    await expect(trace).toBeVisible({ timeout: 15000 })
+    await expect(trace.getByText(/口径日期/).first()).toBeVisible()
+    await expect(trace.getByText(/权限边界说明/).first()).toBeVisible()
+  })
 })

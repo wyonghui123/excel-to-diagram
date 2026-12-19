@@ -138,6 +138,10 @@ export function buildSectionProps(section, ctx) {
       if (section.props && section.props.paramsFromContext) {
         props.paramsFromContext = section.props.paramsFromContext
       }
+      // [OM-UI-P2] 口径/来源追溯声明透传（未声明时不注入，旧对象 prop 集合逐字不变）
+      if (section.props && section.props.traceSpec) {
+        props.traceSpec = section.props.traceSpec
+      }
       return props
     }
     case 'remote_table':

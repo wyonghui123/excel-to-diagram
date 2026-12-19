@@ -725,6 +725,9 @@ ui_view_config:
         label: 层级管理
         permission: org_hierarchy:read
         object_types: [org_hierarchy_def, org_hierarchy_version]
+        tabs:
+          org_hierarchy_def: 层级定义
+          org_hierarchy_version: 层级版本
         default_tab: org_hierarchy_def
         state_key: orgHierarchyManageState
       # [OM-UI-P3 2026-12-19] 调整单向导（通用 3 步弹窗，写入口复用 service action）

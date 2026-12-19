@@ -1,6 +1,6 @@
 # 组织管理页多类型 / 多架构 / 多视角升级实施规格（OM-UI-P0 ~ OM-UI-P4）
 
-> 状态：草案（未实施，2026-12-19；v1.1 补充 §15 单一事实规范审视 SSOT Audit；v1.2 补充 §16 元数据模型驱动审视 Metadata-Driven Audit）
+> 状态：已实施（OM-UI-P0 ~ P3 已落地并提交，2026-12-19；v1.1 补充 §15 单一事实规范审视 SSOT Audit；v1.2 补充 §16 元数据模型驱动审视 Metadata-Driven Audit；v1.3 补充 §17 实施记录与发布说明）
 > 范围：`/org-management` 页面（组织管理）多类型、多层级架构、岗位/人员、权限来源与多视角结构升级；页面元数据契约、只读查询接口、交互行为、兼容与测试门禁
 > 非目标：不合并 `org` / `org_unit` 物理表；不改变权限引擎/授权来源（仍只认 security purpose 的 org 层级）；不把角色/权限绑定到 position 或 assignment；不替换现有 MultiObjectHubPage / MetaListPage 框架；不实现移动端专项
 > 上游依据：
@@ -1269,3 +1269,39 @@ detail:
 3. **读模型契约**：端点 15/16 无上下文输出与既有 BO 列表等价；所有 6 tab 的 `data_source` 在带 scope/as_of/分页组合下返回列齐、total 正确；`ReadonlyAggregateSection` 旧 URL/参数/响应逐项不变；新 `remote_table` 分区有加载/空/错/分页/权限单测。
 4. **生成流水线**：改 schema 后执行并提交生成物（或确认无 diff）：`validate_ui_view_config` → `lint_metamodel` → `declaration_gate` → `sync_schema --generate`（+ `--source postgresql` 如涉及）→ `gen_capability_matrix` → `masterdata_registry --generate`；`gen_specs_index.py --check` 随文档变更；禁止手改 generated 文件。
 5. **验收硬标准**：新增/调整 tab、列、筛选、动作、上下文参数、详情分区时，**代码 diff 中只应出现通用能力与 YAML 声明**；若必须改 Vue 组件才能加一个列/分区/动作，则视为元数据驱动缺口，先补通用能力再落领域声明。
+
+---
+
+## 17. 实施记录与发布说明（v1.3，2026-12-19）
+
+### 17.1 已交付能力
+
+| 能力 | 落点 | 说明 |
+|---|---|---|
+| 视图上下文（视角/架构/as_of/历史） | `hub.view_context` + `hubOptions.js` + `useHubViewContext.js` + MOMP | 组织/岗位/人员/权限四视角；`as_of` 非当天只读；来源模式徽标 |
+| 服务端多树与 scope-resolve | `org_structure_api`（层级树/节点/scope-resolve）+ `RemoteHierarchyTree` | legacy/new 双来源；支持 `root_id` 懒加载（展开未加载子树按 `root_param` 拉取） |
+| 多类型分类级联 | `value_help.source.depends_on` 通用能力 + `org.yaml org_subtype` | 后端按 `meta.core.org_domain:get_subtypes_for_kind` 求允许 code（不复制值域），父字段缺失返回空集；`org_type` 仅兼容展示，不参与筛选 |
+| 权限口径追溯 | `org_api permission-config` 增量字段 + `ReadonlyAggregateSection.trace_spec` | 展示口径日期/来源模式/安全层级路径/边界说明；`trace_spec` 未声明时旧分区输出不变 |
+| 岗位/人员分区 | `org.yaml` 详情 `org_positions`/`org_employees`/`org_position_tree` | 岗位汇报线只读子视图走 `position-tree` 服务端树 |
+| 角色分派与调整单动作 | `org.yaml` remote_table actions / `ui_actions input_fields` + `RemoteTableSection` 动作参数弹窗 | 写入口唯一走 `org_role_assignment.*` / `org_adjustment.*` service actions |
+| 调整向导 | `hub.view_context.wizard` + `CreateWizardDialog.vue` | 3 步（基本信息/明细/确认草稿），保存走 `org_adjustment.create` |
+| 层级管理弹窗 | `hub.view_context.management` + MOMP 复用 + `org_hierarchy_version` 详情节点树 | 层级定义/层级版本只读列表；版本列表走 `data_source` 只读 facade（`query` 固定参数支持）；节点表/节点树分区 |
+| 历史版本树 | 详情 `org_version_tree`（`remote_tree` 通用分区） | 按 `as_of`/`include_history` 只读展示，树不可勾选 |
+| 运行时开关绑定 | `hub.view_context.runtime_config` + `runtimeFieldHints` | `ORG_ADJUSTMENT_ENFORCED` 开启时 `parent_id` 只读；关闭时展示 `inactive_hint` 兼容提示 |
+| 只读树通用分区 | `detailSections`/`sectionRegistry`/`RemoteHierarchyTree` | 新增 `remote_tree` 分区类型，支持上下文参数与只读不可勾选 |
+| 修复 | `PartyRelationsSection` 传递 `authStore` 使用 `props.authStore` | 修复组织详情抽屉打开时 setup ReferenceError 导致全局错误边界崩溃 |
+
+### 17.2 测试与门禁
+
+- 后端：`meta/tests/test_org_management_multiview_contract.py`（18 passed，含分类级联声明/枚举依赖过滤/trace_spec/inactive_hint 契约）、`meta/tests/api/test_org_structure_api.py`（22 passed，含只读接口 403 与跨租户隔离 404/空集）。
+- 前端单测：`remoteTableSection.spec.js`、`detailFieldDefs.runtime.spec.js`、`treeUtils.spec.js`、`hubOptions.spec.js`、`useValueHelp.spec.js`、`boSearchHelpService.spec.js`、`sectionRegistry.spec.js`、`ValueHelpField.spec.js` 共 189 passed。
+- E2E（worktree 测试库，slot1 3026/3030）：`e2e/features/org-management-multiview.spec.js` 覆盖视图上下文/视角切换/架构切换/向导草稿保存/层级管理弹窗/权限口径追溯；`arch-data.smoke.spec.js` 回归。
+- 门禁：`validate_ui_view_config` 0 errors；`org_domain --check` OK；`masterdata_registry --check` OK；`gen_capability_matrix --check` OK。`declaration_gate` 仅剩既有 expense 19 条历史告警（非本轮引入）。
+
+### 17.3 已知边界
+
+- 枚举级联当前仅作用于表单 `ValueHelpField`（父字段变化清空非法子值并按依赖重载）；列表筛选仍为全量子类型选项，未做筛选栏联动。
+- 层级版本只读列表依赖默认 security 层级定义存在；无定义时列表合法返回空态。
+- `as_of` 历史态在 legacy 来源下不可追溯权限路径（返回兼容投影提示，不伪造历史）。
+
+> 提交记录：`a4f954c5`（OM-UI-P0/P3 主体 13 切片）→ `fb294bd3`（P1/P2/P3 口径追溯/分类级联/兼容提示/只读树分区）→ 本次 E2E 与修复提交。

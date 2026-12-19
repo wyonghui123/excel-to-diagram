@@ -582,6 +582,7 @@ const managementOptions = computed(() => {
   const mgmt = viewContextConfig.value.management || {}
   return {
     defaultTab: mgmt.defaultTab,
+    tabs: mgmt.tabs || {},
     stateKey: mgmt.stateKey,
     disableVersionContext: true
   }
