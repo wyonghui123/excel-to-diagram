@@ -339,6 +339,90 @@ fields:
       fieldGroup: 来源
       fieldGroupPosition: 80
 
+  - id: time_entry_code_id
+    name: 时间录入码
+    type: integer
+    db_column: time_entry_code_id
+    nullable: true
+    description: 时间录入码维度（可空；未填时为空，不改变既有薪资项口径）
+    semantics:
+      meaning: 时间录入码引用
+      display:
+        type: association
+        target_type: time_entry_code
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: time_entry_code
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 时间码编码
+            width: 140
+          - field: name
+            label: 时间码名称
+            width: 200
+    ui:
+      widget: select
+      relation: time_entry_code
+      clearable: true
+      fieldGroup: 维度
+      fieldGroupPosition: 100
+
+  - id: project_id
+    name: 项目
+    type: integer
+    db_column: project_id
+    nullable: true
+    description: 项目成本维度（可空；未填时为空）
+    semantics:
+      meaning: 项目引用
+      display:
+        type: association
+        target_type: project
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: project
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 项目编码
+            width: 140
+          - field: name
+            label: 项目名称
+            width: 220
+    ui:
+      widget: select
+      relation: project
+      clearable: true
+      fieldGroup: 维度
+      fieldGroupPosition: 110
+
   - id: social_insurance_city
     name: 参保城市快照
     type: string
@@ -545,6 +629,9 @@ ui_view_config:
         columns:
           - fields: [source_type, source_id]
           - fields: [org_id]
+      - title: 维度
+        columns:
+          - fields: [time_entry_code_id, project_id]
   detail:
     layout: tabs
     title: 薪资输入明细详情
@@ -553,6 +640,10 @@ ui_view_config:
         label: 基本信息
         type: fields
         fields: [batch_id, employee_id, item_code, quantity, unit, amount, source_type, source_id, org_id]
+      - id: dimensions
+        label: 维度
+        type: fields
+        fields: [time_entry_code_id, project_id]
 
 category_config:
   create_permission: attendance_payroll_input_line:create

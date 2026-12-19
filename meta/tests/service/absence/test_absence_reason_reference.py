@@ -54,10 +54,54 @@ CREATE TABLE absence_requests (
     absence_type_id INTEGER NOT NULL,
     reason_id INTEGER,
     reason VARCHAR(500),
+    plan_id INTEGER,
+    unit VARCHAR(16) NOT NULL DEFAULT 'DAY',
     status VARCHAR(16) NOT NULL DEFAULT 'draft',
     start_at DATETIME,
     updated_at DATETIME,
     FOREIGN KEY (reason_id) REFERENCES absence_reasons(id)
+);
+
+CREATE TABLE absence_types (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    unit VARCHAR(16) NOT NULL DEFAULT 'DAY'
+);
+
+CREATE TABLE employees (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    hire_date DATE,
+    work_start_date DATE,
+    termination_date DATE,
+    org_id INTEGER
+);
+
+CREATE TABLE absence_eligibility_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    code VARCHAR(40),
+    name VARCHAR(128),
+    org_id INTEGER,
+    min_service_days INTEGER,
+    max_service_days INTEGER,
+    min_weekly_hours REAL,
+    max_weekly_hours REAL,
+    gender_limit VARCHAR(16) NOT NULL DEFAULT 'ANY',
+    effective_from DATE,
+    effective_to DATE,
+    status VARCHAR(16) NOT NULL DEFAULT 'active'
+);
+
+CREATE TABLE absence_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    code VARCHAR(40),
+    absence_type_id INTEGER NOT NULL,
+    eligibility_profile_id INTEGER,
+    eligibility_scope TEXT,
+    effective_from DATE,
+    effective_to DATE
 );
 """
 
@@ -103,6 +147,35 @@ def conn():
     )
     c.execute(
         "UPDATE absence_requests SET start_at = '2026-12-10T09:00:00' WHERE id IN (10, 16)")
+    c.executemany(
+        'INSERT INTO absence_types (id, tenant_id, unit) VALUES (?, ?, ?)',
+        [(1, 1, 'DAY'), (2, 1, 'HOUR')],
+    )
+    c.execute(
+        "INSERT INTO employees (id, tenant_id, hire_date, org_id) "
+        "VALUES (100, 1, '2020-01-01', 10)")
+    c.executemany(
+        'INSERT INTO absence_eligibility_profiles '
+        '(id, tenant_id, code, name, min_service_days, status) VALUES (?, ?, ?, ?, ?, ?)',
+        [(1, 1, 'PROF-LONG', '长期司龄', 9999, 'active'),
+         (2, 1, 'PROF-OPEN', '全员', 0, 'active')],
+    )
+    c.executemany(
+        'INSERT INTO absence_plans '
+        '(id, tenant_id, code, absence_type_id, eligibility_profile_id) '
+        'VALUES (?, ?, ?, ?, ?)',
+        [(1, 1, 'PLAN-REJECT', 1, 1),
+         (2, 1, 'PLAN-OK', 1, 2),
+         (3, 1, 'PLAN-TYPE2', 2, 2)],
+    )
+    c.executemany(
+        'INSERT INTO absence_requests '
+        '(id, tenant_id, employee_id, absence_type_id, plan_id, unit, status, start_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [(17, 1, 100, 1, 1, 'DAY', 'draft', '2026-12-10T09:00:00'),
+         (18, 1, 100, 1, 2, 'DAY', 'draft', '2026-12-10T09:00:00'),
+         (19, 1, 100, 1, 3, 'DAY', 'draft', '2026-12-10T09:00:00')],
+    )
     c.commit()
     yield c
     c.close()
@@ -196,6 +269,22 @@ def test_提交时拦截过期原因(conn):
     with pytest.raises(ValueError, match='ABSENCE_REASON_NOT_EFFECTIVE'):
         submit_absence_request(conn, TENANT, 16)
     assert _status(conn, 16) == 'draft'
+
+
+def test_提交时拦截不符合资格条件的计划(conn):
+    with pytest.raises(ValueError, match='ABSENCE_ELIGIBILITY_REJECTED'):
+        submit_absence_request(conn, TENANT, 17)
+    assert _status(conn, 17) == 'draft'
+
+
+def test_提交时满足资格条件通过(conn):
+    assert submit_absence_request(conn, TENANT, 18)['new_status'] == 'submitted'
+
+
+def test_提交时计划与假别类型不一致拒绝(conn):
+    with pytest.raises(ValueError, match='ABSENCE_PLAN_TYPE_MISMATCH'):
+        submit_absence_request(conn, TENANT, 19)
+    assert _status(conn, 19) == 'draft'
 
 
 def test_提交时放行未选原因(conn):

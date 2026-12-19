@@ -1,19 +1,24 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 600 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 605 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (466)
+## （根目录） (470)
 
+- [Spec：规则模型演进（模型契约 · 条件 AST · 决策表 · 命名决策）](spec-rule-model-evolution-2026-12-18.md) · 2047 行 · 2026-12-19
+- [Spec：多分层配置交付与 AI Coding 迭代细化方案（2026-12-19）](spec-layered-config-delivery-ai-coding-2026-12-19.md) · 478 行 · 2026-12-19
+- [研究：M9c Rule Package / ALM 的价值与必要性（2026-12-19）](research-m9c-rule-package-alm-value-2026-12-19.md) · 419 行 · 2026-12-19
+- [研究：AI Coding 迭代与通用功能 / 行业包 / 客户化 / 开发 / 配置 / 主数据多分层及迁移部署方案（2026-12-19）](research-ai-coding-layered-delivery-2026-12-19.md) · 334 行 · 2026-12-19
 - [平台化改造清单（源自费控 BO P0/P1 实践）](tasks-platformization-from-expense-2026-12-18.md) · 427 行 · 2026-12-18
-- [Spec：规则模型演进（模型契约 · 条件 AST · 决策表 · 命名决策）](spec-rule-model-evolution-2026-12-18.md) · 577 行 · 2026-12-18
-- [财务费控与差旅费用管理（Expense Control / T&E）实施规格](spec-finance-expense-control-2026-12-18.md) · 1243 行 · 2026-12-18
+- [WM 主数据待办细化 Spec（2026-12-18）](spec-wms-masterdata-followup-2026-12-18.md) · 341 行 · 2026-12-18
+- [研究：共享服务中心（SSC）的对象模型](spec-shared-service-center-object-model-2026-10-31.md) · 480 行 · 2026-12-18
+- [财务费控与差旅费用管理（Expense Control / T&E）实施规格](spec-finance-expense-control-2026-12-18.md) · 1861 行 · 2026-12-18
 - [头部产品规则模型研究（聚焦模型构件、语义与组合）](research-rule-model-head-products-2026-12-18.md) · 304 行 · 2026-12-18
 - [服务域售后（Entitlement / RMA / 返修 / 备件 / 计费）实施规格](spec-service-after-sales-2026-12-17.md) · 513 行 · 2026-12-17
 - [Retail 模块构建分析（域分解 · 对象清单 · 分期）](spec-retail-module-scope-2026-12-13.md) · 2009 行 · 2026-12-17
 - [Spec：全渠道（Omnichannel / Unified Commerce）模块范围与对象契约（统一库存 · 门店履约 · 通退通换 · 会员 OneID · 结算归属）](spec-omnichannel-module-scope-2026-12-15.md) · 1557 行 · 2026-12-17
-- [Spec：积分与会员（会员账户 · OneID · 等级成长 · 积分账本 · 同意与 PII · 渠道能力矩阵）](spec-member-points-and-membership-2026-12-16.md) · 600 行 · 2026-12-17
+- [Spec：积分与会员（会员账户 · OneID · 等级成长 · 积分账本 · 同意与 PII · 渠道能力矩阵）](spec-member-points-and-membership-2026-12-16.md) · 596 行 · 2026-12-17
 - [HCM 技能与能力（Skills & Capability）实现规格](spec-hcm-skills-capability-2026-12-17.md) · 821 行 · 2026-12-17
 - [HCM B3 绩效与目标（Performance & Goals）实现规格](spec-hcm-performance-b3-2026-12-15.md) · 1238 行 · 2026-12-17
 - [HCM B6 HR 工单（HR Help Desk）规格](spec-hcm-hr-helpdesk-b6-2026-12-14.md) — 已落码（2026-12- · 543 行 · 2026-12-17
@@ -368,7 +373,6 @@
 - [研究：采购任务的对象模型](spec-procurement-task-object-model-2026-10-31.md) · 401 行 · 2026-11-02
 - [P1.5 任务清单：计划层 `project_task` + 依赖边（2026-11-01）](tasks-project-p15-2026-11-01.md) · 110 行 · 2026-11-01
 - [研究：Work Center / Resource / Resource Capability 的统一模型](spec-work-center-resource-capability-research-2026-11-01.md) — 研究稿（待评审 · 427 行 · 2026-11-01
-- [研究：共享服务中心（SSC）的对象模型](spec-shared-service-center-object-model-2026-10-31.md) · 240 行 · 2026-11-01
 - [研究：统一资源模型（对标 Oracle / SAP，覆盖生产、服务、物流）](spec-resource-model-benchmark-oracle-sap-2026-11-01.md) — 研究稿（不涉及代码改动） · 465 行 · 2026-11-01
 - [Spec: 平台通用层下沉（Phase 1）](spec-platform-common-layer-downsink-2026-10-31-v1.0.md) — 已确认（里程碑 · 575 行 · 2026-11-01
 - [研究：Oracle Fusion Cloud 项目对象模型架构](spec-oracle-fusion-project-object-model-2026-10-31.md) · 255 行 · 2026-11-01
@@ -706,8 +710,9 @@
 - [租户化 P0 修复 Tasks（2026-11-19）](spec-tenant-p0-fixes-2026-11-19/tasks.md) · 44 行 · 2026-11-19
 - [租户化 P0 缺口修复 Spec（2026-11-19）](spec-tenant-p0-fixes-2026-11-19/spec.md) · 149 行 · 2026-11-19
 
-## spec-tenant-pg-rls-2026-12-16 (5)
+## spec-tenant-pg-rls-2026-12-16 (6)
 
+- [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 684 行 · 2026-12-19
 - [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 636 行 · 2026-12-17
 - [多 DB 兼容方案研究（SQLite + PostgreSQL 双后端过渡期）（2026-12-16）](spec-tenant-pg-rls-2026-12-16/research-multi-db-compat-2026-12-16.md) · 94 行 · 2026-12-17
 - [头部产品「拓扑 → 部署架构 → 持续运营」基础设施研究（2026-12-17）](spec-tenant-pg-rls-2026-12-16/research-head-products-dev-ops-infra-2026-12-17.md) · 357 行 · 2026-12-17

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-19 21:03:20.694179
+-- 生成时间: 2026-12-19 21:13:28.138145
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -45,6 +45,29 @@ CREATE TABLE IF NOT EXISTS absence_certifications (
     FOREIGN KEY (org_id) REFERENCES orgs(id)
 )
 
+-- 假期资格条件: 假期计划适用人群条件（组织范围、司龄天数、周工时、性别限制、有效期）
+CREATE TABLE IF NOT EXISTS absence_eligibility_profiles (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    org_id INTEGER,
+    min_service_days INTEGER,
+    max_service_days INTEGER,
+    min_weekly_hours REAL,
+    max_weekly_hours REAL,
+    gender_limit VARCHAR(16) NOT NULL DEFAULT 'ANY' CHECK (gender_limit IN ('ANY', 'MALE', 'FEMALE')),
+    effective_from DATETIME,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code)
+)
+
 -- 假期台账: 假期事实台账（只追加；余额由累计流水派生）
 CREATE TABLE IF NOT EXISTS absence_ledgers (
     created_by VARCHAR(200),
@@ -79,11 +102,15 @@ CREATE TABLE IF NOT EXISTS absence_plans (
     code VARCHAR(40) NOT NULL,
     name VARCHAR(128) NOT NULL,
     absence_type_id INTEGER NOT NULL,
+    plan_kind VARCHAR(32) NOT NULL DEFAULT 'STANDARD' CHECK (plan_kind IN ('STANDARD', 'QUALIFICATION', 'DONATION', 'COMPENSATORY')),
+    accrual_term VARCHAR(32) NOT NULL DEFAULT 'CALENDAR_YEAR' CHECK (accrual_term IN ('CALENDAR_YEAR', 'ANNIVERSARY', 'PLAN_YEAR', 'FIXED')),
+    plan_year_start_month INTEGER,
     accrual_rule_id INTEGER,
     ceiling REAL,
     carryover_limit REAL,
     carryover_expire_month INTEGER,
     negative_limit REAL NOT NULL DEFAULT 0,
+    eligibility_profile_id INTEGER,
     eligibility_scope TEXT,
     effective_from DATETIME,
     effective_to DATETIME,
@@ -710,6 +737,8 @@ CREATE TABLE IF NOT EXISTS attendance_payroll_input_lines (
     amount REAL,
     source_type VARCHAR(32),
     source_id INTEGER,
+    time_entry_code_id INTEGER,
+    project_id INTEGER,
     social_insurance_city VARCHAR(40),
     payroll_profile_code VARCHAR(40),
     org_id INTEGER,
@@ -13070,6 +13099,26 @@ CREATE TABLE IF NOT EXISTS time_entries (
     FOREIGN KEY (resource_assignment_id) REFERENCES resource_assignments(id)
 )
 
+-- 时间录入码: 时间录入码字典（类别、计量单位、有效期、状态）
+CREATE TABLE IF NOT EXISTS time_entry_codes (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(128) NOT NULL,
+    category VARCHAR(16) NOT NULL DEFAULT 'WORK' CHECK (category IN ('WORK', 'OVERTIME', 'ABSENCE', 'MANUAL')),
+    unit VARCHAR(16) NOT NULL DEFAULT 'HOUR' CHECK (unit IN ('DAY', 'HOUR', 'MINUTE')),
+    org_id INTEGER,
+    effective_from DATETIME,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code)
+)
+
 -- 调拨单: 调拨单头（行见 transfer_order_line）
 CREATE TABLE IF NOT EXISTS transfer_orders (
     created_by VARCHAR(200),
@@ -14372,6 +14421,13 @@ CREATE INDEX IF NOT EXISTS idx_absence_certifications_due_date ON absence_certif
 CREATE INDEX IF NOT EXISTS idx_absence_certifications_tenant ON absence_certifications(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_certifications_uid ON absence_certifications(uid)
 
+-- Indexes for 假期资格条件
+CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_eligibility_profiles_code ON absence_eligibility_profiles(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_absence_eligibility_profiles_status ON absence_eligibility_profiles(status)
+CREATE INDEX IF NOT EXISTS idx_absence_eligibility_profiles_name ON absence_eligibility_profiles(name)
+CREATE INDEX IF NOT EXISTS idx_absence_eligibility_profiles_tenant ON absence_eligibility_profiles(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_eligibility_profiles_uid ON absence_eligibility_profiles(uid)
+
 -- Indexes for 假期台账
 CREATE INDEX IF NOT EXISTS idx_absence_ledgers_employee_id ON absence_ledgers(employee_id)
 CREATE INDEX IF NOT EXISTS idx_absence_ledgers_org_id ON absence_ledgers(org_id)
@@ -14386,6 +14442,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_ledgers_uid ON absence_ledgers(uid)
 CREATE INDEX IF NOT EXISTS idx_absence_plans_org_id ON absence_plans(org_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_absence_plans_code ON absence_plans(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_absence_plans_type ON absence_plans(absence_type_id)
+CREATE INDEX IF NOT EXISTS idx_absence_plans_eligibility_profile ON absence_plans(eligibility_profile_id)
 CREATE INDEX IF NOT EXISTS idx_absence_plans_name ON absence_plans(name)
 CREATE INDEX IF NOT EXISTS idx_absence_plans_tenant ON absence_plans(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_absence_plans_uid ON absence_plans(uid)
@@ -18199,6 +18256,13 @@ CREATE INDEX IF NOT EXISTS idx_time_entry_assignment ON time_entries(resource_as
 CREATE UNIQUE INDEX IF NOT EXISTS uq_time_entry_origin_key ON time_entries(tenant_id, origin_key)
 CREATE INDEX IF NOT EXISTS idx_time_entry_resource_started ON time_entries(resource_id, started_at)
 CREATE INDEX IF NOT EXISTS idx_time_entries_tenant ON time_entries(tenant_id)
+
+-- Indexes for 时间录入码
+CREATE UNIQUE INDEX IF NOT EXISTS uq_time_entry_codes_code ON time_entry_codes(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_time_entry_codes_status ON time_entry_codes(status)
+CREATE INDEX IF NOT EXISTS idx_time_entry_codes_name ON time_entry_codes(name)
+CREATE INDEX IF NOT EXISTS idx_time_entry_codes_tenant ON time_entry_codes(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_time_entry_codes_uid ON time_entry_codes(uid)
 
 -- Indexes for 调拨单
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_transfer_order_no ON transfer_orders(tenant_id, transfer_order_no)

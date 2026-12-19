@@ -80,6 +80,8 @@ CREATE TABLE attendance_payroll_input_lines (
     source_id INTEGER,
     social_insurance_city VARCHAR(40),
     payroll_profile_code VARCHAR(40),
+    time_entry_code_id INTEGER,
+    project_id INTEGER,
     org_id INTEGER,
     created_at DATETIME,
     updated_at DATETIME,
@@ -768,6 +770,8 @@ def test_export_payload_structure(conn):
         'social_insurance_city': None,
         'payroll_profile_code': None,
         'cost_center_code': None,
+        'time_entry_code_id': None,
+        'project_id': None,
     }
 
 
@@ -787,6 +791,21 @@ def test_export_payload_line_count_matches_lines(conn):
 def test_export_payload_missing_batch_raises(conn):
     with pytest.raises(ValueError, match='BATCH_NOT_FOUND'):
         build_payroll_export_payload(conn, 1, 999999)
+
+
+def test_payroll_line_dimension_passthrough(conn):
+    """[P1 T08] 可选维度 time_entry_code_id / project_id 透传；未填时为 None。"""
+    batch = generate_payroll_batch(conn, 1, PERIOD_START, PERIOD_END)
+    added = add_payroll_line(
+        conn, 1, batch['batch_id'], 9001, ITEM_WORK_MINUTES, 8, 'HOUR',
+        source_type='MANUAL', time_entry_code_id=7, project_id=9)
+    assert added['time_entry_code_id'] == 7
+    assert added['project_id'] == 9
+    payload = build_payroll_export_payload(conn, 1, batch['batch_id'])
+    assert len(payload['lines']) == 1
+    line = payload['lines'][0]
+    assert line['time_entry_code_id'] == 7
+    assert line['project_id'] == 9
 
 
 # ---------------------------------------------------------------------------

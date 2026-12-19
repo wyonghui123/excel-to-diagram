@@ -1,0 +1,461 @@
+# ============================================
+# 假期资格条件（absence_eligibility_profile）— HCM 考勤与假勤 P1（T07）
+# 依据: docs/specs/spec-hcm-labor-p1-implementation-2026-12-19.md §2.1
+# 定位: 可复用的假期计划适用人群条件（组织/司龄/周工时/性别/有效期）。
+#
+# 口径:
+#   - status 复用 active_status，只表生命周期/停用；
+#     时点有效性 = status=active 且 (effective_from 为空或 <= 业务日期) 且
+#     (effective_to 为空或 >= 业务日期)。
+#   - 员工主数据暂无性别字段；gender_limit != ANY 时评估 fail-closed。
+#   - 本对象只做条件声明与读取，不承载余额或应计规则。
+# ============================================
+
+id: absence_eligibility_profile
+name: 假期资格条件
+table_name: absence_eligibility_profiles
+tenancy: tenant
+description: 假期计划适用人群条件（组织范围、司龄天数、周工时、性别限制、有效期）
+display_name_field: name
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 假期资格条件
+  category: core_entity
+  aliases:
+    - 假期资格条件
+    - 假期资格Profile
+    - absence eligibility profile
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: absence_plans
+      foreign_key: eligibility_profile_id
+      message: 该资格条件仍被假期计划引用，请先调整计划后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 条件编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 40
+    pattern: "^[A-Z][A-Z0-9_]*$"
+    description: 资格条件编码（租户内唯一）
+    semantics:
+      meaning: 资格条件业务代码
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 条件名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 128
+    description: 资格条件名称
+    semantics:
+      meaning: 资格条件显示名称
+      display_name: true
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: org_id
+    name: 归属组织
+    type: integer
+    db_column: org_id
+    nullable: true
+    description: 适用组织（空=不限组织）
+    semantics:
+      meaning: 归属组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+        placeholder: "不限组织"
+    value_help:
+      source:
+        type: bo
+        target_bo: org
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 组织编码
+            width: 140
+          - field: name
+            label: 组织名称
+            width: 220
+    ui:
+      widget: select
+      relation: org
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: min_service_days
+    name: 最低服务天数
+    type: integer
+    db_column: min_service_days
+    nullable: true
+    description: 最低司龄天数（含）；NULL 表示不限
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 最低服务天数
+    ui:
+      widget: number
+      fieldGroup: 资格条件
+      fieldGroupPosition: 40
+
+  - id: max_service_days
+    name: 最高服务天数
+    type: integer
+    db_column: max_service_days
+    nullable: true
+    description: 最高司龄天数（含）；NULL 表示不限
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 最高服务天数
+    ui:
+      widget: number
+      fieldGroup: 资格条件
+      fieldGroupPosition: 50
+
+  - id: min_weekly_hours
+    name: 最低周工时
+    type: decimal
+    db_column: min_weekly_hours
+    nullable: true
+    precision: 8
+    scale: 2
+    description: 最低周工时（小时，按 FTE×40 折合）；NULL 表示不限
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 2
+    semantics:
+      meaning: 最低周工时
+    ui:
+      widget: number
+      fieldGroup: 资格条件
+      fieldGroupPosition: 60
+
+  - id: max_weekly_hours
+    name: 最高周工时
+    type: decimal
+    db_column: max_weekly_hours
+    nullable: true
+    precision: 8
+    scale: 2
+    description: 最高周工时（小时，按 FTE×40 折合）；NULL 表示不限
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 2
+    semantics:
+      meaning: 最高周工时
+    ui:
+      widget: number
+      fieldGroup: 资格条件
+      fieldGroupPosition: 70
+
+  - id: gender_limit
+    name: 性别限制
+    type: string
+    db_column: gender_limit
+    required: true
+    max_length: 16
+    default: ANY
+    description: 性别限制（absence_gender_limit：不限 / 男 / 女；员工无性别字段时非 ANY fail-closed）
+    enum_values:
+      - value: ANY
+        label: 不限
+        color: info
+        is_initial: true
+      - value: MALE
+        label: 男
+        color: primary
+      - value: FEMALE
+        label: 女
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: absence_gender_limit
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 适用性别限制
+      filterable: true
+      filter_type: enum
+      filter_label: 性别限制
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 资格条件
+      fieldGroupPosition: 80
+
+  - id: effective_from
+    name: 生效起始
+    type: date
+    db_column: effective_from
+    nullable: true
+    description: 生效起始日（含）；NULL 表示不限起点
+    semantics:
+      meaning: 生效起始日期
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 90
+      hidden_in_list: true
+
+  - id: effective_to
+    name: 生效截止
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效截止日（含）；NULL 表示不限终点
+    semantics:
+      meaning: 生效截止日期
+    ui:
+      widget: date
+      fieldGroup: 有效期
+      fieldGroupPosition: 100
+      hidden_in_list: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: active
+    description: 启用状态（active_status）
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: active_status
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 有效期
+      fieldGroupPosition: 110
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+validations:
+  - field: effective_to
+    rule: min
+    other_field: effective_from
+    message: 结束日期不得早于开始日期
+  - field: max_service_days
+    rule: min
+    other_field: min_service_days
+    message: 最高服务天数不得小于最低服务天数
+  - field: max_weekly_hours
+    rule: min
+    other_field: min_weekly_hours
+    message: 最高周工时不得小于最低周工时
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uq_absence_eligibility_profiles_code
+  - fields: [status]
+    name: idx_absence_eligibility_profiles_status
+
+ui_view_config:
+  skip_auto_menu: true
+  menu:
+    code: att-absence-eligibility-profile-list
+    label: 假期资格条件
+    route: /time-attendance/absence-eligibility-profiles
+    icon: List
+    color: '#409EFF'
+    sort_order: 60
+    parent: time-attendance
+  list:
+    detail_mode: drawer
+    title: 假期资格条件
+    columns:
+      - field: code
+        width: 150
+        sortable: true
+      - field: name
+        width: 180
+        sortable: true
+      - field: org_id
+        width: 160
+        filterable: true
+        filter_type: value_help
+        render_as: association
+        target_type: org
+        display_field: name
+      - field: min_service_days
+        width: 120
+      - field: max_service_days
+        width: 120
+      - field: min_weekly_hours
+        width: 120
+      - field: max_weekly_hours
+        width: 120
+      - field: gender_limit
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [code, name]
+    actions:
+      - id: create
+        label: 新建资格条件
+        icon: plus
+        type: primary
+        permission: absence_eligibility_profile:create
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: code
+      order: asc
+  form:
+    title: 假期资格条件信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [org_id]
+      - title: 资格条件
+        columns:
+          - fields: [min_service_days, max_service_days]
+          - fields: [min_weekly_hours, max_weekly_hours]
+          - fields: [gender_limit]
+      - title: 有效期
+        columns:
+          - fields: [effective_from, effective_to]
+          - fields: [status]
+  detail:
+    layout: tabs
+    title: 假期资格条件详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, org_id, gender_limit]
+      - id: criteria
+        label: 资格与有效期
+        type: fields
+        fields: [min_service_days, max_service_days, min_weekly_hours,
+                 max_weekly_hours, effective_from, effective_to, status]
+
+category_config:
+  create_permission: absence_eligibility_profile:create
+  update_permission: absence_eligibility_profile:update
+  delete_permission: absence_eligibility_profile:delete
+  owner_auto_permission: false

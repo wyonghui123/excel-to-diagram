@@ -31,6 +31,11 @@ from meta.core.period_calendar import (
     month_end as _month_end,
     period_bounds,
 )
+from meta.services.absence_eligibility_service import (
+    evaluate_profile as _evaluate_profile,
+    load_employee_facts as _load_employee_facts,
+    load_profile as _load_eligibility_profile,
+)
 from meta.services.absence_calc_service import (
     EVENT_ADJUST,
     EVENT_ENCASH,
@@ -248,7 +253,7 @@ def _load_plans(conn, tenant_id: int, as_of: date,
     sql = (
         'SELECT p.id, p.absence_type_id, p.accrual_rule_id, p.ceiling, '
         'p.carryover_limit, p.carryover_expire_month, p.negative_limit, '
-        'p.eligibility_scope, t.unit '
+        'p.eligibility_scope, t.unit, p.eligibility_profile_id '
         'FROM absence_plans p '
         'JOIN absence_types t ON t.id=p.absence_type_id '
         'AND t.tenant_id=p.tenant_id '
@@ -267,7 +272,8 @@ def _load_plans(conn, tenant_id: int, as_of: date,
          'carryover_limit': float(row[4]) if row[4] is not None else None,
          'carryover_expire_month': row[5],
          'negative_limit': float(row[6] or 0),
-         'eligibility_scope': row[7], 'unit': row[8]}
+         'eligibility_scope': row[7], 'unit': row[8],
+         'eligibility_profile_id': row[9] if len(row) > 9 else None}
         for row in rows
     ]
 
@@ -355,8 +361,33 @@ def run_accrual(conn, tenant_id: int, as_of_date=None,
 
         for plan in rule_plans:
             scope = _parse_scope(plan['eligibility_scope'])
+            profile_id = plan.get('eligibility_profile_id')
+            profile = None
+            profile_missing = False
+            if profile_id:
+                try:
+                    profile = _load_eligibility_profile(
+                        conn, tenant_id, int(profile_id))
+                except ValueError:
+                    profile_missing = True
             for employee in employees:
-                if not _in_scope(scope, employee, as_of):
+                if profile_id:
+                    if profile_missing:
+                        skipped.append({
+                            'rule_id': rule['id'], 'plan_id': plan['id'],
+                            'employee_id': employee['id'], 'reason': 'OUT_OF_SCOPE',
+                            'eligibility_reasons': ['PROFILE_NOT_FOUND']})
+                        continue
+                    facts = _load_employee_facts(
+                        conn, tenant_id, employee['id'], as_of)
+                    evaluation = _evaluate_profile(profile, facts, as_of)
+                    if not evaluation['eligible']:
+                        skipped.append({
+                            'rule_id': rule['id'], 'plan_id': plan['id'],
+                            'employee_id': employee['id'], 'reason': 'OUT_OF_SCOPE',
+                            'eligibility_reasons': evaluation['reasons']})
+                        continue
+                elif not _in_scope(scope, employee, as_of):
                     skipped.append({'rule_id': rule['id'], 'plan_id': plan['id'],
                                     'employee_id': employee['id'],
                                     'reason': 'OUT_OF_SCOPE'})

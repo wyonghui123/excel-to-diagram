@@ -6,6 +6,9 @@
 #   - 所有数量字段单位随 absence_type.unit（§11 S10），本对象不重复定义单位。
 #   - 无 status：计划以 effective_from / effective_to 表达有效期。
 #   - 余额 = absence_ledger 的 SUM(quantity) 派生，不在本对象落余额列。
+#   - [P1 T07] 资格优先读 eligibility_profile_id；eligibility_scope 已废弃（仅服务兜底，UI 隐藏），
+#     清理旧列另开迁移，不做双写。
+#   - 时点有效性 = (effective_from 为空或 <= 业务日期) 且 (effective_to 为空或 >= 业务日期)。
 # ============================================
 
 id: absence_plan
@@ -142,6 +145,112 @@ fields:
       fieldGroup: 基本信息
       fieldGroupPosition: 30
 
+  - id: plan_kind
+    name: 计划分型
+    type: string
+    db_column: plan_kind
+    required: true
+    max_length: 32
+    default: STANDARD
+    description: 计划分型（absence_plan_kind：标准 / 资格 / 捐赠 / 补偿）
+    enum_values:
+      - value: STANDARD
+        label: 标准假期
+        color: primary
+        is_initial: true
+      - value: QUALIFICATION
+        label: 资格假期
+        color: info
+      - value: DONATION
+        label: 捐赠假期
+        color: success
+      - value: COMPENSATORY
+        label: 补偿假期
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: absence_plan_kind
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 假期计划分型
+      filterable: true
+      filter_type: enum
+      filter_label: 计划分型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 35
+
+  - id: accrual_term
+    name: 应计周期
+    type: string
+    db_column: accrual_term
+    required: true
+    max_length: 32
+    default: CALENDAR_YEAR
+    description: 应计年度口径（absence_accrual_term：自然年 / 入职周年 / 计划年度 / 固定日期）
+    enum_values:
+      - value: CALENDAR_YEAR
+        label: 自然年
+        color: primary
+        is_initial: true
+      - value: ANNIVERSARY
+        label: 入职周年
+        color: info
+      - value: PLAN_YEAR
+        label: 计划年度
+        color: warning
+      - value: FIXED
+        label: 固定日期
+        color: default
+    value_help:
+      source:
+        type: enum
+        enum_type_id: absence_accrual_term
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 假期应计年度口径
+      filterable: true
+      filter_type: enum
+      filter_label: 应计周期
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 45
+
+  - id: plan_year_start_month
+    name: 计划年度起始月
+    type: integer
+    db_column: plan_year_start_month
+    nullable: true
+    description: 计划年度起始月份（1-12；空=按自然年/入职周年规则）
+    constraints:
+      - type: numeric_range
+        gte: 1
+        lte: 12
+        decimal_places: 0
+    semantics:
+      meaning: 计划年度起始月份
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 46
+
   - id: accrual_rule_id
     name: 应计规则
     type: integer
@@ -247,14 +356,56 @@ fields:
       fieldGroup: 额度
       fieldGroupPosition: 80
 
+  - id: eligibility_profile_id
+    name: 资格条件
+    type: integer
+    db_column: eligibility_profile_id
+    nullable: true
+    description: 假期资格条件引用（优先于已废弃的 eligibility_scope；空=按旧范围/全员）
+    semantics:
+      meaning: 假期资格条件引用
+      display:
+        type: association
+        target_type: absence_eligibility_profile
+        display_field: name
+    value_help:
+      source:
+        type: bo
+        target_bo: absence_eligibility_profile
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 条件编码
+            width: 140
+          - field: name
+            label: 条件名称
+            width: 200
+    ui:
+      widget: select
+      relation: absence_eligibility_profile
+      clearable: true
+      fieldGroup: 资格
+      fieldGroupPosition: 95
+
   - id: eligibility_scope
-    name: 资格范围
+    name: 资格范围（已废弃）
     type: json
     db_column: eligibility_scope
     nullable: true
-    description: 资格范围（组织 / 最低服务天数）；空=全员适用
+    description: 已废弃（deprecated）：请改用 eligibility_profile_id；仅保留服务兜底读取，UI 隐藏只读
     semantics:
-      meaning: 计划适用人群范围
+      meaning: 计划适用人群范围（旧版；已废弃）
       json_contract:
         type: object
         properties:
@@ -268,6 +419,8 @@ fields:
       fieldGroup: 资格
       fieldGroupPosition: 90
       hidden_in_list: true
+      editable: false
+      readonly: true
 
   - id: effective_from
     name: 生效日期
@@ -360,12 +513,24 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+validations:
+  - field: eligibility_profile_id
+    rule: exists_in
+    table: absence_eligibility_profiles
+    value_column: id
+    tenant_scoped: true
+    filters:
+      status: active
+    message: 假期资格条件不存在或不属于当前租户
+
 indexes:
   - fields: [code]
     unique: true
     name: uq_absence_plans_code
   - fields: [absence_type_id]
     name: idx_absence_plans_type
+  - fields: [eligibility_profile_id]
+    name: idx_absence_plans_eligibility_profile
 
 relations:
   - id: absence_plan_to_absence_type
@@ -405,6 +570,10 @@ ui_view_config:
       - field: name
         width: 180
         sortable: true
+      - field: plan_kind
+        width: 120
+        filterable: true
+        filter_type: select
       - field: absence_type_id
         width: 160
         filterable: true
@@ -451,15 +620,16 @@ ui_view_config:
       - title: 基本信息
         columns:
           - fields: [code, name]
-          - fields: [absence_type_id, accrual_rule_id]
-          - fields: [org_id]
+          - fields: [plan_kind, absence_type_id]
+          - fields: [accrual_rule_id, accrual_term]
+          - fields: [plan_year_start_month, org_id]
       - title: 额度
         columns:
           - fields: [ceiling, carryover_limit]
           - fields: [carryover_expire_month, negative_limit]
       - title: 资格与有效期
         columns:
-          - fields: [eligibility_scope]
+          - fields: [eligibility_profile_id]
           - fields: [effective_from, effective_to]
   detail:
     layout: tabs
@@ -468,12 +638,13 @@ ui_view_config:
       - id: basic
         label: 基本信息
         type: fields
-        fields: [code, name, absence_type_id, accrual_rule_id, org_id]
+        fields: [code, name, plan_kind, absence_type_id, accrual_rule_id,
+                 accrual_term, plan_year_start_month, eligibility_profile_id, org_id]
       - id: quota
         label: 额度与有效期
         type: fields
         fields: [ceiling, carryover_limit, carryover_expire_month,
-                 negative_limit, eligibility_scope, effective_from, effective_to]
+                 negative_limit, effective_from, effective_to]
     # 运维动作：结转与到期都只能由作业写 ledger（幂等 marker 去重）
     actions:
       - id: carryover
