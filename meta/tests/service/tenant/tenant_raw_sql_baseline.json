@@ -1,7 +1,7 @@
 {
   "_note": "raw SQL 租户护栏基线账本（append-only）。每次调低基线追加一条；任何字段只允许持平或下降，test_baseline_ledger_never_increases 会拒绝抬高。唯一例外：带 rebaseline=true 的条目表示统计口径变更后的一次性重算（必须写 reason），此后仍只降不升。",
   "_fingerprint_note": "tenant_scope_fingerprint = sha256(TENANT_SCOPED_TABLES 排序后按换行拼接)。该值只允许随 rebaseline 条目一起更新，用于拦截 schema/tenancy 变更导致的口径静默漂移。",
-  "tenant_scope_fingerprint": "995e86863d65399202751abd6f52017e3aa4d18b2dfea7ff06dc1212fb3df474",
+  "tenant_scope_fingerprint": "0aff6723e44d21d76badf6debee003800ceb1fce8161723cee92a6fe92a8e193",
   "series": {
     "business": [
       {"date": "2026-11-19", "literal": 264, "dynamic": 284, "write": 0,
@@ -37,7 +37,10 @@
        "reason": "HCM 绩效/目标/校准/评分量表 13 张表（tenancy: tenant）重新生成 tenant_tables_generated.py 导致租户表集合指纹变化；同批清零剩余护栏债务：job_run_store/asset_task/import_staging/outsourcing_guard/production_reporting 补租户守卫或平台/探测说明，purchase_pricing 裸 SQL 改走 apply_tenant_scope/tenant_condition，payroll_item 整表探针与 migration_equivalence 读 schema_migrations 登记受控豁免；实测 334/288/37，较上期全部下降"},
       {"date": "2026-12-19", "literal": 334, "dynamic": 288, "write": 37,
        "rebaseline": true,
-       "reason": "客户信用 P0 新增 customer_credit_profiles / customer_credit_check_logs / customer_credit_release_requests 三张租户表导致租户表集合指纹变化；客户信用全部 raw SQL 补 tenant_condition/apply_tenant_scope 守卫，未新增绕过，按当前口径保持基线"}
+       "reason": "客户信用 P0 新增 customer_credit_profiles / customer_credit_check_logs / customer_credit_release_requests 三张租户表导致租户表集合指纹变化；客户信用全部 raw SQL 补 tenant_condition/apply_tenant_scope 守卫，未新增绕过，按当前口径保持基线"},
+      {"date": "2026-12-19", "literal": 334, "dynamic": 288, "write": 37,
+       "rebaseline": true,
+       "reason": "HCM 劳动力主数据 P0/P1（v622/v623）新增 absence_eligibility_profiles / time_entry_codes 两张租户表（tenancy: tenant）导致租户表集合指纹变化；新增服务 raw SQL 均带 tenant_id 谓词，未新增绕过，按当前口径保持基线"}
     ],
     "meta_other": [
       {"date": "2026-11-19", "literal": 50, "dynamic": 276, "write": 21,
@@ -73,7 +76,10 @@
        "reason": "同 business：绩效/目标/校准/评分量表 13 张租户表导致集合指纹变化；迁移等价性门禁读 schema_migrations 登记豁免，platform schema 探针清零动态绕过；实测 170/307/45"},
       {"date": "2026-12-19", "literal": 170, "dynamic": 307, "write": 45,
        "rebaseline": true,
-       "reason": "同 business：客户信用 P0 新增 3 张租户表导致集合指纹变化；未新增 meta_other 绕过，按当前口径保持基线"}
+       "reason": "同 business：客户信用 P0 新增 3 张租户表导致集合指纹变化；未新增 meta_other 绕过，按当前口径保持基线"},
+      {"date": "2026-12-19", "literal": 170, "dynamic": 307, "write": 45,
+       "rebaseline": true,
+       "reason": "同 business：HCM 劳动力主数据 P0/P1 新增 2 张租户表导致集合指纹变化；未新增 meta_other 绕过，按当前口径保持基线"}
     ]
   }
 }

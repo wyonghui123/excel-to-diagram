@@ -37,6 +37,7 @@ from meta.services.piece_rate_service import (
 )
 from meta.services.payroll_item_service import load_item_rules, load_unit_codes
 from meta.core.coercion import now_str
+from meta.core.repository_support import column_exists
 
 # 薪资项编码
 ITEM_WORK_MINUTES = 'ATT_WORK_MINUTES'
@@ -126,14 +127,6 @@ def _has_table(conn: sqlite3.Connection, name: str) -> bool:
     return bool(conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
     ).fetchone())
-
-
-def _table_columns(conn: sqlite3.Connection, table: str) -> set:
-    try:
-        rows = conn.execute('PRAGMA table_info("%s")' % table).fetchall()
-    except sqlite3.Error:
-        return set()
-    return {row[1] for row in rows}
 
 
 def _assert_period_editable(conn: sqlite3.Connection, tenant_id: int,
@@ -360,10 +353,9 @@ def add_payroll_line(conn: sqlite3.Connection, tenant_id: int, batch_id: int,
         tenant_id, batch_id, employee_id, item_code, quantity, unit, amount,
         source_type, source_id, social_insurance_city, payroll_profile_code,
     ]
-    existing_cols = _table_columns(conn, 'attendance_payroll_input_lines')
     for col, val in (('time_entry_code_id', time_entry_code_id),
                      ('project_id', project_id)):
-        if col in existing_cols:
+        if column_exists(conn, 'attendance_payroll_input_lines', col):
             columns.append(col)
             values.append(val)
     columns.extend(['created_at', 'updated_at'])
@@ -768,9 +760,11 @@ def build_payroll_export_payload(conn: sqlite3.Connection, tenant_id: int,
         ).fetchone()
         org_code = row[0] if row else None
 
-    line_cols = _table_columns(conn, 'attendance_payroll_input_lines')
-    tec_expr = 'l.time_entry_code_id' if 'time_entry_code_id' in line_cols else 'NULL'
-    project_expr = 'l.project_id' if 'project_id' in line_cols else 'NULL'
+    line_table = 'attendance_payroll_input_lines'
+    tec_expr = ('l.time_entry_code_id'
+                if column_exists(conn, line_table, 'time_entry_code_id') else 'NULL')
+    project_expr = ('l.project_id'
+                    if column_exists(conn, line_table, 'project_id') else 'NULL')
     rows = conn.execute(
         'SELECT l.employee_id, e.employee_no, e.name, l.item_code, l.quantity, '
         '       l.unit, l.amount, l.source_type, l.source_id, '

@@ -22,6 +22,8 @@ import sqlite3
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Sequence
 
+from meta.core.repository_support import column_exists
+
 SCOPE_EMPLOYEE = 'EMPLOYEE'
 SCOPE_ORG = 'ORG'
 SCOPE_POSITION = 'POSITION'
@@ -375,7 +377,7 @@ def resolve_rules(conn: sqlite3.Connection, tenant_id: int, group_id: int,
     if approval_policy_id:
         sql = "SELECT 1 FROM approval_policies WHERE id = ? AND lower(COALESCE(status, '')) = 'active'"
         params: List[Any] = [approval_policy_id]
-        if _table_has_column(conn, 'approval_policies', 'tenant_id'):
+        if column_exists(conn, 'approval_policies', 'tenant_id'):
             sql += ' AND tenant_id = ?'
             params.append(tenant_id)
         if not conn.execute(sql + ' LIMIT 1', params).fetchone():
@@ -409,15 +411,6 @@ def resolve_group_by_id(conn: sqlite3.Connection, tenant_id: int,
     if not rows:
         raise ValueError('ATTENDANCE_GROUP_MISSING: group %s not found' % group_id)
     return rows[0]
-
-
-def _table_has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
-    """探测表是否存在指定列（approval_policies 为平台级表，可能无 tenant_id）。"""
-    try:
-        rows = conn.execute('PRAGMA table_info("%s")' % table).fetchall()
-    except sqlite3.Error:
-        return False
-    return any(row[1] == column for row in rows)
 
 
 def _load_by_id(conn: sqlite3.Connection, tenant_id: int, table: str, row_id: int,

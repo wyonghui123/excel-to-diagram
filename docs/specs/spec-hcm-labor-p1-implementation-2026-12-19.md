@@ -24,9 +24,11 @@
   `gender_limit`（复用 `absence_gender_limit`，默认 `ANY`）、`effective_from`/`effective_to`（date，NULL=不限）、
   `status`（复用 `active_status`，默认 `active`）、`created_at`/`updated_at`。
 - 校验：`effective_to >= effective_from`、`max_service_days >= min_service_days`、`max_weekly_hours >= min_weekly_hours`。
-- UI 三态齐全，`ui_view_config.menu` 声明 `att-absence-eligibility-profile-list`
-  （label 假期资格条件，route `/time-attendance/absence-eligibility-profiles`，parent `time-attendance`，sort_order 60），
-  菜单写入 `MIGRATION_OWNED_MENUS`；权限 `absence_eligibility_profile:read/create/update/delete`。
+- UI 三态齐全；YAML 只声明 `ui_view_config.skip_auto_menu: true`（与 v501 HCM 菜单一致，不写 `ui_view_config.menu`，
+  否则 init 脚本 `_apply_yaml_menu_declarations` 因 system_menus 无该条目而启动报错）。
+  菜单 `att-absence-eligibility-profile-list`（label 假期资格条件，route `/time-attendance/absence-eligibility-profiles`，
+  parent `time-attendance`，sort_order 60）由 v623 迁移写入 `menus`/`menu_permissions`，并登记 `MIGRATION_OWNED_MENUS`；
+  权限 `absence_eligibility_profile:read/create/update/delete`。
 
 ### 2.2 `absence_plan` 扩展
 
@@ -86,8 +88,8 @@
   `unit`（枚举 `time_entry_unit`：`DAY/HOUR/MINUTE`）、`status`（复用 `active_status`，默认 `active`）、
   `effective_from`/`effective_to`、`org_id`、`created_at`/`updated_at`。
 - 校验：`effective_to >= effective_from`。
-- UI 三态 + 菜单 `att-time-entry-code-list`（label 时间录入码，route `/time-attendance/time-entry-codes`，
-  parent `time-attendance`，sort_order 220），写入 `MIGRATION_OWNED_MENUS`；
+- UI 三态；菜单 `att-time-entry-code-list`（label 时间录入码，route `/time-attendance/time-entry-codes`，
+  parent `time-attendance`，sort_order 220）由 v623 迁移写入并登记 `MIGRATION_OWNED_MENUS`，YAML 只保留 `skip_auto_menu: true`；
   权限 `time_entry_code:read/create/update/delete`。
 
 ### 3.2 `attendance_payroll_input_line` 扩展与导出透传
@@ -112,3 +114,20 @@
 
 - 迁移幂等、verify 通过、表/列/枚举/菜单/权限/授权齐全；
 - `add_payroll_line` 透传两个维度字段；未传时导出 DTO 两键为 `None`；导出方案白名单与 `LINE_DTO_KEYS` 集合相等（既有测试保持通过）。
+
+## 4. 合并前补充校验（2026-12-19）
+
+- **菜单声明修正**：v622/v623 的 5 个菜单（`att-absence-reason-list`、`att-piece-rate-rule-list`、
+  `att-piece-rate-record-list`、`att-absence-eligibility-profile-list`、`att-time-entry-code-list`）统一按 v501 口径：
+  YAML 仅 `skip_auto_menu: true`，菜单展示字段由迁移 `MENUS` + `ensure_menu(group_code='time-attendance')` 落库，
+  并登记 `MIGRATION_OWNED_MENUS`。修正前 YAML 的 `ui_view_config.menu` 会让 `init_menu_permissions`
+  的 `_apply_yaml_menu_declarations` 在 `create_app()` 抛 ValueError（启动失败）。
+- **表/列探测走 SSOT**：`absence_eligibility_service`、`attendance_group_service`、`attendance_payroll_export_service`
+  改用 `meta.core.repository_support.column_exists`，移除自写 `PRAGMA table_info`（PRAGMA 棘轮不再含我方文件）。
+- **租户护栏账本**：新增 2 张租户表使 `TENANT_SCOPED_TABLES` 指纹变化，已更新
+  `meta/tests/service/tenant/tenant_raw_sql_baseline.json` 的指纹并追加 business / meta_other 两条 rebaseline 记录
+  （新增 raw SQL 均带 `tenant_id`，基线数值不变）。
+- **补充验证**：P0/P1 受影响 8 个测试文件 204 passed；`test_tenant_scope_fingerprint_matches_ledger` passed；
+  `test_bo_api_value_help_guard.py` 7 passed（启动路径恢复）；`test_permission_single_source.py`、
+  `test_hcm_menu_coverage.py`、`test_schema_migration_drift.py` 通过；`test_ui_view_config_schema.py` 仅剩存量
+  `decision_variant.yaml` 失败；分层/状态写/投影写/PRAGMA/租户路径等棘轮失败均为既有存量，未由本轮引入。

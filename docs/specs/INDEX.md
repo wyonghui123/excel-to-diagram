@@ -1,13 +1,15 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 605 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 607 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (470)
+## （根目录） (472)
 
 - [Spec：规则模型演进（模型契约 · 条件 AST · 决策表 · 命名决策）](spec-rule-model-evolution-2026-12-18.md) · 2047 行 · 2026-12-19
 - [Spec：多分层配置交付与 AI Coding 迭代细化方案（2026-12-19）](spec-layered-config-delivery-ai-coding-2026-12-19.md) · 478 行 · 2026-12-19
+- [HCM 劳动力主数据 P1 实现规格（T07 / T08）](spec-hcm-labor-p1-implementation-2026-12-19.md) · 133 行 · 2026-12-19
+- [HCM 劳动力主数据规格（盘点 · 对标差距 · 单一事实审视）](spec-hcm-labor-master-data-2026-12-19.md) · 648 行 · 2026-12-19
 - [研究：M9c Rule Package / ALM 的价值与必要性（2026-12-19）](research-m9c-rule-package-alm-value-2026-12-19.md) · 419 行 · 2026-12-19
 - [研究：AI Coding 迭代与通用功能 / 行业包 / 客户化 / 开发 / 配置 / 主数据多分层及迁移部署方案（2026-12-19）](research-ai-coding-layered-delivery-2026-12-19.md) · 334 行 · 2026-12-19
 - [平台化改造清单（源自费控 BO P0/P1 实践）](tasks-platformization-from-expense-2026-12-18.md) · 427 行 · 2026-12-18

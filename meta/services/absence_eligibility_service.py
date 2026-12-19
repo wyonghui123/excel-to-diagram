@@ -18,6 +18,8 @@ import sqlite3
 from datetime import date
 from typing import Any, Dict, List, Optional, Sequence
 
+from meta.core.repository_support import column_exists
+
 CODE_PROFILE_NOT_FOUND = 'ABSENCE_ELIGIBILITY_PROFILE_NOT_FOUND'
 CODE_PLAN_NOT_FOUND = 'ABSENCE_PLAN_NOT_FOUND'
 CODE_PLAN_TYPE_MISMATCH = 'ABSENCE_PLAN_TYPE_MISMATCH'
@@ -32,14 +34,6 @@ GENDER_ANY = 'ANY'
 
 def _date_text(value: Any) -> str:
     return str(value or '').strip().replace('T', ' ')[:10]
-
-
-def _columns(conn: sqlite3.Connection, table: str) -> set:
-    try:
-        rows = conn.execute('PRAGMA table_info("%s")' % table).fetchall()
-    except sqlite3.Error:
-        return set()
-    return {row[1] for row in rows}
 
 
 def _has_table(conn: sqlite3.Connection, table: str) -> bool:
@@ -94,12 +88,11 @@ def load_employee_facts(conn: sqlite3.Connection, tenant_id: int,
     """装载资格评估所需员工事实（雇佣/组织/任职 FTE）；员工不存在返回 None。"""
     if not _has_table(conn, 'employees'):
         return None
-    emp_cols = _columns(conn, 'employees')
     fields = ['id', 'hire_date', 'work_start_date', 'org_id']
-    has_gender = 'gender' in emp_cols
+    has_gender = column_exists(conn, 'employees', 'gender')
     if has_gender:
         fields.append('gender')
-    if 'termination_date' in emp_cols:
+    if column_exists(conn, 'employees', 'termination_date'):
         fields.append('termination_date')
     row = conn.execute(
         'SELECT %s FROM employees WHERE id = ? AND tenant_id = ? LIMIT 1'

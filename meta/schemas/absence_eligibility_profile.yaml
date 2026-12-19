@@ -365,14 +365,6 @@ indexes:
 
 ui_view_config:
   skip_auto_menu: true
-  menu:
-    code: att-absence-eligibility-profile-list
-    label: 假期资格条件
-    route: /time-attendance/absence-eligibility-profiles
-    icon: List
-    color: '#409EFF'
-    sort_order: 60
-    parent: time-attendance
   list:
     detail_mode: drawer
     title: 假期资格条件
