@@ -1975,7 +1975,7 @@ def migrate_pg(data_source) -> bool:
 
 > 术语校准（2026-12-19 Fusion 深入复核）：**不做 SAP CTS 式重型 Transport Request/传输层/TMS landscape/传输锁/路由**；采用 Fusion FSM 风格轻量 Configuration Package：导出 `.zip`/确定性 manifest → 目标导入；支持 scope 过滤、dry-run/compare、按依赖顺序 apply、结果/错误明细与审计。
 
-1. **通用信封**：未来建设 `customizing_package`（轻量 Export/Import）外壳（zip/确定性 manifest / 版本 / hash / scope / 依赖 / dry-run / plan/compare / apply / result / audit），不重写各领域校验与发布事务；不引入 transport request 编号/审批流/系统 landscape/传输层/锁；
+1. **通用信封**：建设 `customizing_package`（轻量 Export/Import）外壳（zip/确定性 manifest / 版本 / hash / scope / 依赖 / dry-run / plan/compare / apply / result / audit），不重写各领域校验与发布事务；不引入 transport request 编号/审批流/系统 landscape/传输层/锁；契约前置已落 `meta/core/customizing_package.py` + `meta/core/upgrade_preview_contract.py` + `meta/core/extension_package_contract.py`（2026-12-19），运行时表/API/UI/账本待真实分发门禁；
 2. **首批 component 封闭集合**（完整清单、契约与依赖顺序见 spec §3.2/§3.3，本处不再复制）：本处只固定规则模型域映射——`rule_model` 仅覆盖决策表、命名决策、变体、自定义字段（现 Rule Package 范围）；`doc_conversion` 覆盖 `doc_flow_rule`/Document Conversion/Copy Control；`type_dictionary` 覆盖租户级 `type_definitions`；`attribute_dictionary` 仅覆盖属性/特征定义、范围与物料组模板（值表 `*_attribute_values` 与 `attribute_promotion` 不入包）；其他 component 以 spec §3.2 为准。
 3. **manifest 最小字段（按新 spec §9 决策 5/9）**：`package_format_version`、`package_code`、`publisher`、`version`、`scope`、`components[]`；component 含 `kind`、`name`、`schema_version`、`payload`、`checksum`、`depends_on`；**格式 = zip + 规范化 UTF-8 canonical JSON**（禁止时间戳/随机数进入 hash，复用 `release_manifest` 的 `MANIFEST.sha256` 约定，不用 XML/CSV 做包格式）；JSON Schema 由代码 owner component registry 生成并严格校验，未知 major 拒绝；
 4. **应用流水线**：`plan(dry-run/compare)` → 各 component owner 校验 → 依赖拓扑排序（检测环，复用 `rule_package.find_dependency_cycle` 思路）→ 按 scope/依赖顺序应用 → 返回逐 component 结果/错误明细/审计；单次调用不得跨 component 偷偷放大事务；默认 create/update，**不自动删除目标端多余记录**；
@@ -1994,9 +1994,9 @@ def migrate_pg(data_source) -> bool:
 
 #### 15.15.3 Document Conversion / Copy Control 细化（`doc_flow_rule` owner）
 
-**现状约束（代码事实）**：
+**现状约束（代码事实；2026-12-19 同步：`doc_flow_rule` 已由 CD-3 迁入 `meta/schemas/doc_flow_rule.yaml` + `v621` 租户覆盖，以下第 1 条为 CD-3 前记录）**：
 
-- `doc_flow_rule` 当前在平台库、无 `tenant_id`；`doc_flow_edges` 已有 `tenant_id`（详见研究 §6.9）；
+- `doc_flow_rule` CD-3 前在平台库、无 `tenant_id`，现已支持 `tenant_id=0` 平台默认 + 租户覆盖；`doc_flow_edges` 已有 `tenant_id`（详见研究 §6.9）；
 - 现有字段映射/复制/quantity pool/`split_key`/hooks 已驱动部分转单；`/api/v2/doc-flow/derive` 与 `create_from_*` 业务专属服务并存（CAP-10）；
 - 部分 `create_from_*` 自行取号/写边/扣减余量，字段映射不完全由规则表描述。
 
@@ -2016,7 +2016,7 @@ def migrate_pg(data_source) -> bool:
    - 二期：过滤/字段映射/公式/分拆合并声明式化进 `doc_flow_rule`，逐业务域迁移 `create_from_*`；无法声明式化的保留代码 hook；
 5. **验收场景**：下推、拉单、同源行分拆、多源行合并、条件过滤、公式计算、租户覆盖、平台默认回退、`doc_flow_edges` 数量/追溯一致、无效公式/字段映射在配置阶段拒绝。
 
-#### 15.15.4 `type_definitions` 租户级配置字典细化（20.1/20.2）
+#### 15.15.4 `type_definitions` 租户级配置字典细化（20.1/20.2；CD-2 已完成 2026-12-19）
 
 - **决策**：已确认租户级（2026-12-19）；平台保留标准模板/基线，租户开通/初始化时复制；
 - **数据模型**：`type_definitions` 加 `tenant_id`；唯一键改 `(tenant_id, scope_bo, level, code)`；`document_type`/`line_type` 视图去 `tenancy: shared` 并租户感知；
@@ -2035,7 +2035,7 @@ def migrate_pg(data_source) -> bool:
 | CD-5 `rule_model` component 适配 | Rule Package 作为通用 Transport 的 `rule_model` component；仍守 M9c-1/2 门禁 | 随 M9c 触发 / P2 | M9c-1/2、CD-4 | Rule Package 原子发布/回滚契约不退化；不混用种子 apply 策略 |
 | CD-6 `attribute_dictionary` component 适配 | 属性/特征定义、范围、物料组模板的包导出/比较/导入；按新 spec §9 决策 6 落租户物化基线 + `origin`/`source_package_code/version` provenance（平台行仍 `tenant_id=0`），解析优先级 `platform < extension baseline < tenant override`；排除值表/`attribute_promotion` | 随 CD-4 触发 / P2 | CD-4、AI-L6、新 spec §9 决策 6 | 特征定义/模板可打包；值/提升不入包；三层层级/租户覆盖保留/跨租户隔离；无第二解析引擎 |
 
-**执行顺序建议**：`CD-1` 可先行 → `CD-2` 与 `CD-3` 按产品排期推进 → `CD-4` 在真实分发触发后建设通用信封 → `CD-5` 随 M9c 触发接入 → `CD-6` 随 CD-4/AI-L6 接入；M9c-1/2 与 M10b-1+ 原门禁保持不变。决策细节与新任务表以 [spec-layered-config-delivery-ai-coding-2026-12-19.md](./spec-layered-config-delivery-ai-coding-2026-12-19.md) §7/§9 为准。
+**执行顺序建议（2026-12-19 状态同步）**：`CD-1`/`CD-2`/`CD-3` 已完成；CD-4/AI-L4/AI-L6/AI-L7/AI-L9 已落契约前置与纯内存虚拟分发仿真（`test_virtual_extension_distribution.py`），运行时表/API/UI/账本待真实分发触发；`CD-5` 随 M9c 触发接入 → `CD-6` 随 CD-4/AI-L6 接入；AI-L8 发布列车随多租户/扩展包触发；M9c-1/2 与 M10b-1+ 原门禁保持不变。决策细节与新任务表以 [spec-layered-config-delivery-ai-coding-2026-12-19.md](./spec-layered-config-delivery-ai-coding-2026-12-19.md) §7/§9 为准。
 
 #### 15.15.6 非目标与硬约束
 

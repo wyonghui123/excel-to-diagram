@@ -1450,6 +1450,41 @@ def audit_doc_ssot(
             'doc_ssot', 'error', 'SSOT_DISPOSITION_OWNER_MISSING',
             'upgrade preview owner 不可用: %s' % exc,
             file=contract.UPGRADE_PREVIEW_OWNER))
+    try:
+        from meta.core import extension_package_contract as extension
+        extension_vocab = {
+            'package_type': tuple(extension.EXTENSION_PACKAGE_TYPES),
+            'upgrade_mode': tuple(extension.UPGRADE_MODES),
+            'delivery_mode': tuple(extension.DELIVERY_MODES),
+            'artifact_kind': tuple(extension.ARTIFACT_KINDS),
+        }
+        missing_in_spec = []
+        for name, values in extension_vocab.items():
+            if not values or len(set(values)) != len(values):
+                findings.append(_finding(
+                    'doc_ssot', 'error', 'SSOT_EXTENSION_OWNER_INVALID',
+                    'extension package owner 词表非法: %s=%r'
+                    % (name, values),
+                    file=contract.EXTENSION_PACKAGE_OWNER))
+                continue
+            for value in values:
+                if value not in spec_text:
+                    missing_in_spec.append('%s=%s' % (name, value))
+        if missing_in_spec:
+            findings.append(_finding(
+                'doc_ssot', 'error', 'SSOT_EXTENSION_OWNER_DIVERGE',
+                'extension package owner 枚举未在 spec 声明: %s'
+                % ','.join(missing_in_spec),
+                file=contract.EXTENSION_PACKAGE_OWNER))
+        if 'extension_package_contract.py' not in spec_text:
+            findings.append(_finding(
+                'doc_ssot', 'error', 'SSOT_EXTENSION_OWNER_MISSING',
+                'spec 未引用扩展包契约代码 owner extension_package_contract.py'))
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'doc_ssot', 'error', 'SSOT_EXTENSION_OWNER_MISSING',
+            'extension package owner 不可用: %s' % exc,
+            file=contract.EXTENSION_PACKAGE_OWNER))
 
     kind_threshold = max(4, len(kinds) - 2)
     disposition_threshold = max(3, len(dispositions) - 2)

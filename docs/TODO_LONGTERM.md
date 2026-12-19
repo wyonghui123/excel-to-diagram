@@ -490,12 +490,12 @@
 > [research-m9c-rule-package-alm-value-2026-12-19.md](./specs/research-m9c-rule-package-alm-value-2026-12-19.md) §6.6–§6.9、§7 补充研究、
 > [ADR-0002-rule-package-alm-boundary.md](./adr/ADR-0002-rule-package-alm-boundary.md) D5、
 > [ADR-0003-customizing-transport-and-doc-conversion-boundary.md](./adr/ADR-0003-customizing-transport-and-doc-conversion-boundary.md)。
-> 状态：20.1 已确认租户级；20.4/20.5 已确认归一为 Document Conversion / Copy Control 配置语义；其余未排期，不属 M9c 规则包范围。
+> 状态：20.1 已确认租户级；20.2/20.4/20.5 已完成（2026-12-19）；20.3/20.6 契约前置已完成、运行时待门禁；不属 M9c 规则包范围。
 > 后续研究与实施计划：`docs/specs/research-ai-coding-layered-delivery-2026-12-19.md`、`docs/specs/spec-layered-config-delivery-ai-coding-2026-12-19.md`（L0-L5 分层、扩展包 Extension Package 复合交付与命名/子类/upgrade_policy、AI Coding 与迁移部署、AI-L0..AI-L11 + CD-1..CD-6 任务计划、§9 决策快照）。component 清单/契约/优先级/任务/决策以该 spec §3/§6.1/§7/§9/§12/§13 为文档 SSOT，TODO 只做状态与链接。
 
 - [x] **20.1 `type_definitions` 是否改租户级 — 决策**：**已确认需要租户级（2026-12-19）**。现状无 `tenant_id`、硬编码在 `PLATFORM_TABLES`，`document_type`/`line_type` 为 `tenancy: shared` 视图；后续按租户级配置字典改造，平台保留标准模板/基线，租户开通时复制；不进入 M9c `rule_package`。
 - [x] **20.2 20.1 已确认租户级 — 数据模型与迁移（已完成 2026-12-19，CD-2）**：新增代码迁移 `meta/migrations/v620__type_definitions_tenant.py`：加 `tenant_id`、存量回填、唯一键改 `(tenant_id, scope_bo, level, code)`、`document_type`/`line_type` 视图去 `tenancy: shared` 并租户感知；同步 `tenancy.py` 分类、`type_definition_guard_service`、行类型 resolver 缓存、权限/种子/测试；租户开通时从平台模板复制基线类型（`default_type_id` 同租户重映射、`number_sequence_id` 绑定租户序列）。
-- [ ] **20.3 类型字典交付方式**：不进入 M9c `rule_package`；走“代码迁移（DDL+回填）+ 租户初始化/配置种子包”（dry-run、幂等 upsert、默认 preserve/skip 保留租户修改、`revert/replace/delete` 显式审批；依赖顺序：类型字典 → 属性字典 → 编号/控制参数 → `line_type_assignment`/`doc_conversion` → 决策表/变体；见 spec §9 决策 2/5）。
+- [ ] **20.3 类型字典交付方式**：不进入 M9c `rule_package`；走“代码迁移（DDL+回填）+ 租户初始化/配置种子包”（dry-run、幂等 upsert、默认 preserve/skip 保留租户修改、`revert/replace/delete` 显式审批；依赖顺序：类型字典 → 属性字典 → 编号/控制参数 → `line_type_assignment`/`doc_conversion` → 决策表/变体；见 spec §9 决策 2/5）。**进展（2026-12-19）**：代码迁移 `v620` 与 `meta/core/type_dictionary_tenant.py` 已完成（CD-2），配置包侧契约前置 `customizing_package.py` / `extension_package_contract.py` 与虚拟分发仿真已落；运行时包导入器随 CD-4 门禁接线。
 - [x] **20.4 `doc_flow_rule` 租户级与 Document Conversion / Copy Control 归一（已完成 2026-12-19，CD-3）**：`doc_flow_rule` 已按 CD-3 迁入 `meta/schemas/doc_flow_rule.yaml` 并支持 `tenant_id=0` 平台默认 + 租户覆盖（`v621` + `doc_conversion_contract.py`），`doc_flow_edges` 保持运行数据不进包；确认 `doc_type copy control` 属于 Document Flow 转单链路的配置侧，统一升级 `doc_flow_rule` 为租户级/平台默认+租户覆盖的 Document Conversion（Copy Control）规则 owner，承载下推/拉单、分拆合并、过滤、公式/字段映射（声明式表达式）；hooks/VOFM 式例程归代码扩展层。同步评估通用 `/api/v2/doc-flow/derive` 与专属 `create_from_*` 服务的收敛（CAP-10：先抽共用助手，字段映射声明式化列为二期）。
 - [x] **20.5 未来 `doc_type copy control` — 已决策归一**：**不新建平行 copy control 表/引擎（2026-12-19）**；按 20.4 并入 `doc_flow_rule`/Document Conversion 配置语义，作为未来 Customizing Transport 的 `doc_conversion` component；VOFM 式脚本例程归代码扩展层，不进包。
 - [ ] **20.6 通用 Customizing / Config Package（轻量 Export/Import，原 Transport 语义）— 契约前置已完成 2026-12-19（运行时待门禁）**：按 ADR-0003、ADR-0004 与 spec §15.15 设计通用 zip/manifest、版本、hash、scope/依赖、dry-run/compare、plan/apply/result/audit 外壳；**不建 SAP CTS 式 Transport Request/传输层/TMS/传输锁**；Rule Package 仅作为 `rule_model` component；component 封闭集合（含 `type_dictionary` / `attribute_dictionary` / `doc_conversion` 等）以 `spec-layered-config-delivery-ai-coding-2026-12-19.md` §3.2 为文档 SSOT；种子类幂等 create/update、默认不自动删除、`preserve/skip` 保留租户修改，规则类复用 draft→activate/rollback，分账本/分失败策略；主数据种子、平台应用元数据、业务单据/edges、代码 hooks 不入包。任务拆解 CD-1..CD-6 见 spec §15.15.5 与 `spec-layered-config-delivery-ai-coding-2026-12-19.md` §7/§9。**进展**：`meta/core/customizing_package.py` 已落 owner registry/生成 JSON Schema/canonical zip + MANIFEST.sha256/依赖拓扑/scope/零写入 plan；`meta/core/upgrade_preview_contract.py` 已落预测处置与审阅契约；`meta/core/extension_package_contract.py` 已落 AI-L6 扩展包复合 manifest/物理子包拆分/升级策略/零写入 plan 契约（`test_extension_package_contract.py`），并以纯内存虚拟分发仿真 `test_virtual_extension_distribution.py` 验证安装/升级保留/双改人工合流/显式审批回滚/种子独立轨/跨租户隔离/push 与账本契约；运行时表/API/UI/账本随真实分发/扩展包立项门禁接线。
@@ -523,7 +523,7 @@
 - [ ] **新增长期**: L8-L14 来自 2026-07-13 部署事件复盘, 建议下次 sprint 评估
 - [ ] **新增长期**: L18 来自元模型驱动架构评估（P0 优先 18.1/18.2）
 - [ ] **新增长期**: L19 期初建模（19.1.1/19.1.2/19.1.3 已完成；19.2.x 等财务立项）
-- [ ] **新增长期**: L20 租户级类型字典 / 转单规则（2026-12-19 记录；20.1 已确认需要租户级，20.2 待排期）
+- [ ] **新增长期**: L20 租户级类型字典 / 转单规则（2026-12-19 记录；20.1/20.2/20.4/20.5 已完成，20.3/20.6 契约前置完成、运行时待门禁）
 - [ ] **新增长期**: L21 规则模型收尾受控项（2026-12-19 记录；M9c-1/2、M10b-1+、where-used 索引、扩展启动清单均未排期）
 
 ---

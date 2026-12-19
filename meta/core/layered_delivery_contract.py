@@ -49,9 +49,10 @@ CONFIG_PACKAGE_MODULE_PATTERN = '*customizing_package*.py'
 #: 层编码声明唯一 owner（禁止生产代码另建第二份层清单）
 LAYER_LIST_OWNER = 'meta/core/layered_delivery_contract.py'
 
-#: CD-4 契约前置：component registry 与升级预览词表代码 owner（审计跳过/比对）
+#: CD-4/AI-L6/AI-L7 契约前置：component registry/升级预览/扩展包词表代码 owner（审计跳过/比对）
 COMPONENT_REGISTRY_OWNER = 'meta/core/customizing_package.py'
 UPGRADE_PREVIEW_OWNER = 'meta/core/upgrade_preview_contract.py'
+EXTENSION_PACKAGE_OWNER = 'meta/core/extension_package_contract.py'
 
 #: 已知元数据债务（CD-x 落地前只在审计中以 info 登记，不阻断 --strict）
 #: CD-3 已把 doc_flow_rule 迁入 meta/schemas/doc_flow_rule.yaml（含 tenant_id），

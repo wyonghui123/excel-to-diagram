@@ -86,7 +86,10 @@ def _profile_entries() -> Dict[str, Dict[str, Any]]:
             'commands': [
                 _test_command(
                     'meta/tests/service/rule/test_rule_m9c0_package_owner.py,'
-                    'meta/tests/service/rule/test_rule_m9_bundle_contracts.py'),
+                    'meta/tests/service/rule/test_rule_m9_bundle_contracts.py,'
+                    'meta/tests/service/package/test_extension_package_contract.py,'
+                    'meta/tests/service/package/test_upgrade_preview_contract.py,'
+                    'meta/tests/service/doc_flow/test_doc_conversion_contract.py'),
                 _python_module_command(
                     'meta.tools.rule_model_audit', '--checks',
                     'layered_delivery,doc_ssot,metadata_driven', '--strict'),
@@ -98,14 +101,17 @@ def _profile_entries() -> Dict[str, Dict[str, Any]]:
                 '物理子包显式拆分（配置基线 / code_extension / seed 引用）',
                 '租户覆盖不回写扩展包；包/租户隔离（CD-4/AI-L6 触发后启用）',
             ],
-            'note': 'L1 运行期能力受 CD-4/CD-5/CD-6/AI-L6 门禁约束。',
+            'note': ('L1 运行期能力受 CD-4/CD-5/CD-6/AI-L6 门禁约束；'
+                     'CD-3/AI-L6/AI-L7 契约与虚拟分发仿真已可验收。'),
         },
         'L2': {
             'name': DELIVERY_LAYER_LABELS['L2'],
             'commands': [
                 _test_command(
                     'meta/tests/service/rule/test_rule_m9b_custom_fields.py,'
-                    'meta/tests/service/rule/test_rule_m10b0_field_policy_contract.py'),
+                    'meta/tests/service/rule/test_rule_m10b0_field_policy_contract.py,'
+                    'meta/tests/service/package/test_customizing_package_contract.py,'
+                    'meta/tests/service/package/test_virtual_extension_distribution.py'),
                 _python_module_command(
                     'meta.tools.rule_model_audit', '--checks',
                     'metadata_consistency,doc_ssot,metadata_driven', '--strict'),
@@ -135,13 +141,17 @@ def _profile_entries() -> Dict[str, Dict[str, Any]]:
         },
         'L4': {
             'name': DELIVERY_LAYER_LABELS['L4'],
-            'commands': [],
+            'commands': [
+                _test_command(
+                    'meta/tests/service/rule/test_master_data_seed_contract.py'),
+            ],
             'checklist': [
                 '种子模板经独立 manifest 引用（seed_code/version/hash/scope），不内嵌配置包',
                 '业务键幂等 upsert、行级错误、冲突策略，不覆盖真实主数据',
                 '独立账本/审批/审计，不参与配置包事务',
             ],
-            'note': '独立 L4 seed 轨尚未建设（AI-L4/CD-4 触发后启用）。',
+            'note': ('独立 L4 seed 运行时导入作业/账本尚未建设（AI-L4 契约与'
+                     '零写入 dry-run 规划已落，运行时随 CD-4/AI-L8 门禁启用）。'),
         },
         'L5': {
             'name': DELIVERY_LAYER_LABELS['L5'],

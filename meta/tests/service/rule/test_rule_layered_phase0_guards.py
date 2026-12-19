@@ -122,6 +122,16 @@ def test_doc_ssot_detects_disposition_owner_drift(monkeypatch):
     assert 'SSOT_DISPOSITION_OWNER_DIVERGE' in _codes(findings)
 
 
+def test_doc_ssot_detects_extension_owner_drift(monkeypatch):
+    from meta.core import extension_package_contract as ep
+
+    monkeypatch.setattr(
+        ep, 'EXTENSION_PACKAGE_TYPES',
+        tuple(ep.EXTENSION_PACKAGE_TYPES) + ('ghost_vocab',))
+    findings = audit.audit_doc_ssot()
+    assert 'SSOT_EXTENSION_OWNER_DIVERGE' in _codes(findings)
+
+
 def test_metadata_driven_detects_component_export_field_drift(monkeypatch):
     from meta.core import customizing_package as cp
 
