@@ -103,6 +103,8 @@ class InvoiceLifecycleMixin:
             if is_invoice and not is_red:
                 self._assert_lines_available(lines)
             totals = self._assert_header_totals(header, lines)
+            # [CUSTOMER_CREDIT P0] 过账前同一事务信用检查（未迁移库自动跳过）
+            self._run_customer_credit_guard_for_post(header)
 
             post_date = posting_date or header.get('posting_date') \
                 or _date_text(header['invoice_date'])
@@ -142,6 +144,30 @@ class InvoiceLifecycleMixin:
                     totals['gross_amount'])
         return {'id': int(invoice_id), 'status': STATUS_POSTED,
                 'posting_date': post_date, 'amounts': totals}
+
+    def _run_customer_credit_guard_for_post(self, header: Dict[str, Any]) -> None:
+        """过账信用守卫：同事务先锁档案行再算投影敞口；阻断抛结构化错误。"""
+        try:
+            from meta.services.customer_credit.common import credit_tables_ready
+        except Exception:  # noqa: BLE001
+            return
+        if not credit_tables_ready(self.ds):
+            return
+        from meta.services.customer_credit.check_service import (
+            CustomerCreditCheckService,
+        )
+        result = CustomerCreditCheckService(self.ds).check_invoice(
+            int(header['id']), persist=True)
+        if result.get('skipped'):
+            return
+        if not result.get('action_allowed', True):
+            error = result.get('error') or {}
+            raise CustomerInvoiceError(
+                error.get('message') or '客户信用检查未通过',
+                field_name='credit',
+                rule=error.get('code') or 'CREDIT_BLOCKED',
+                code=error.get('code') or 'CREDIT_BLOCKED',
+                details=error.get('data'))
 
     def reverse(self, invoice_id: Any, reason: str,
                 invoice_date: Optional[str] = None) -> Dict[str, Any]:

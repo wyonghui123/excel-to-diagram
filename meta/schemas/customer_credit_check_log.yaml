@@ -1,0 +1,674 @@
+# 客户信用检查日志（Customer Credit Check Log）
+# 依据: docs/specs/spec-customer-credit-realtime-exposure-2026-12-18.md §6.2 / §12.2
+#
+# 定位: 每次受控检查的不可变决策快照（append-only）；只增不改，不参与当前敞口计算，
+#       不得作为余额源。读取仅用于解释/审计/列表。
+#
+# 边界:
+#   · 仅内部 CheckService 通过数据访问层写入，无公开 create/update/delete；
+#   · generic_api_mode: read_only + 仅授予 read 权限；
+#   · rule_results_json / exposure_detail_json 声明为 type: json（schema_version=1）。
+
+id: customer_credit_check_log
+name: 信用检查记录
+table_name: customer_credit_check_logs
+description: 客户信用检查快照（只追加：规则命中、敞口明细、决策与执行模式）
+display_name_field: check_no
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 客户信用检查决策快照（只读审计记录）
+  category: system_entity
+  business_key: [check_no]
+  display_name_field: check_no
+  aliases:
+    - 信用检查记录
+    - 信用检查日志
+    - customer credit check log
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: false
+  delete:
+    enabled: false
+
+# 只读档位：仅内部 CheckService 写入；通用 API 只读
+generic_api_mode: read_only
+
+authorization:
+  check: true
+  permissions:
+    read: customer_credit_check_log:read
+    list: customer_credit_check_log:read
+
+seeds:
+  permissions:
+    - customer_credit_check_log:read
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: check_no
+    name: 检查编号
+    type: string
+    db_column: check_no
+    required: true
+    unique: true
+    max_length: 64
+    description: 检查业务幂等号（唯一）
+    semantics:
+      meaning: 检查业务编号
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: customer_account_id
+    name: 客户
+    type: integer
+    db_column: customer_account_id
+    required: true
+    description: 客户账户 ID（查询维度）
+    semantics:
+      meaning: 客户账户引用
+      display:
+        type: association
+        target_type: customer_account
+        display_field: name
+    ui:
+      widget: select
+      relation: customer_account
+
+  - id: sales_org_id
+    name: 销售组织
+    type: integer
+    db_column: sales_org_id
+    nullable: true
+    description: 销售组织 ID（查询维度）
+    semantics:
+      meaning: 销售组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    ui:
+      widget: select
+      relation: org
+
+  - id: profile_id
+    name: 命中档案
+    type: integer
+    db_column: profile_id
+    nullable: true
+    description: 命中的信用档案 ID（无档案为空）
+    semantics:
+      meaning: 信用档案引用
+      display:
+        type: association
+        target_type: customer_credit_profile
+        display_field: scope_key
+    ui:
+      widget: select
+      relation: customer_credit_profile
+
+  - id: profile_scope
+    name: 档案作用域
+    type: string
+    db_column: profile_scope
+    required: true
+    max_length: 16
+    description: 命中档案作用域（SALES_ORG / GLOBAL / NONE）
+    enum_values:
+      - value: SALES_ORG
+        label: 销售组织档案
+        color: primary
+      - value: GLOBAL
+        label: 全局档案
+        color: info
+      - value: NONE
+        label: 无档案
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: customer_credit_check_profile_scope
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 命中的档案作用域
+      filterable: true
+      filter_type: enum
+      filter_label: 档案作用域
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: source_doc_type
+    name: 源单类型
+    type: string
+    db_column: source_doc_type
+    required: true
+    max_length: 32
+    description: 源单类型（P0：sales_order / customer_invoice）
+    enum_values:
+      - value: sales_order
+        label: 销售订单
+        color: primary
+      - value: customer_invoice
+        label: 客户发票
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: customer_credit_check_source_doc_type
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 受控源单类型
+      filterable: true
+      filter_type: enum
+      filter_label: 源单类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: source_doc_id
+    name: 源单ID
+    type: integer
+    db_column: source_doc_id
+    required: true
+    description: 源单主键 ID
+    semantics:
+      meaning: 源单主键
+      data_category: code
+    ui:
+      widget: number
+
+  - id: source_fingerprint
+    name: 单据指纹
+    type: string
+    db_column: source_fingerprint
+    required: true
+    max_length: 128
+    description: 检查时单据业务指纹快照（唯一函数 compute_source_fingerprint v1）
+    semantics:
+      meaning: 单据业务指纹（不含流程字段）
+      readonly_always: true
+      data_category: code
+    ui:
+      widget: input
+      readonly: true
+
+  - id: check_stage
+    name: 检查阶段
+    type: string
+    db_column: check_stage
+    required: true
+    max_length: 32
+    description: 检查阶段（order_submit / order_confirm / invoice_post / simulate）
+    enum_values:
+      - value: order_submit
+        label: 订单提交
+        color: primary
+      - value: order_confirm
+        label: 订单确认
+        color: primary
+      - value: invoice_post
+        label: 发票过账
+        color: info
+      - value: simulate
+        label: 试算
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: customer_credit_check_stage
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 信用检查触发阶段
+      filterable: true
+      filter_type: enum
+      filter_label: 检查阶段
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: as_of_date
+    name: 业务日期
+    type: date
+    db_column: as_of_date
+    required: true
+    description: 本次敞口计算采用的业务日期（逾期/汇率/快照基准）
+    semantics:
+      meaning: 检查业务日期
+    ui:
+      widget: date
+
+  - id: decision
+    name: 规则决策
+    type: string
+    db_column: decision
+    required: true
+    max_length: 24
+    description: 规则策略结论（pass / warn / block / require_approval / released）
+    enum_values:
+      - value: pass
+        label: 通过
+        color: success
+      - value: warn
+        label: 警告
+        color: warning
+      - value: block
+        label: 阻断
+        color: danger
+      - value: require_approval
+        label: 需特批
+        color: danger
+      - value: released
+        label: 特批放行
+        color: success
+    value_help:
+      source:
+        type: enum
+        enum_type_id: customer_credit_check_decision
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 规则策略结论
+      filterable: true
+      filter_type: enum
+      filter_label: 规则决策
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: reason_code
+    name: 原因码
+    type: string
+    db_column: reason_code
+    nullable: true
+    max_length: 40
+    description: 决策原因码
+    enum_values:
+      - value: FROZEN
+        label: 客户冻结
+        color: danger
+      - value: EXEMPT
+        label: 客户豁免
+        color: info
+      - value: NO_PROFILE
+        label: 无信用档案
+        color: warning
+      - value: CREDIT_LIMIT_EXCEEDED
+        label: 超出信用额度
+        color: danger
+      - value: SINGLE_ORDER_LIMIT_EXCEEDED
+        label: 超出单笔订单限额
+        color: danger
+      - value: OVERDUE_DAYS
+        label: 逾期天数超阈值
+        color: warning
+      - value: CURRENCY_RATE_MISSING
+        label: 汇率缺失
+        color: danger
+      - value: RELEASED
+        label: 特批放行
+        color: success
+    value_help:
+      source:
+        type: enum
+        enum_type_id: customer_credit_check_reason_code
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 决策原因码
+      filterable: true
+      filter_type: enum
+      filter_label: 原因码
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: enforcement_mode
+    name: 执行模式
+    type: string
+    db_column: enforcement_mode
+    required: true
+    max_length: 16
+    description: 检查时模式快照（off / shadow / enforce）
+    enum_values:
+      - value: "off"
+        label: 关闭
+        color: info
+      - value: shadow
+        label: 影子
+        color: warning
+      - value: enforce
+        label: 强制
+        color: danger
+    value_help:
+      source:
+        type: enum
+        enum_type_id: customer_credit_check_enforcement_mode
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 检查时的 enforcement_mode 快照
+      filterable: true
+      filter_type: enum
+      filter_label: 执行模式
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: is_action_allowed
+    name: 是否放行
+    type: boolean
+    db_column: is_action_allowed
+    required: true
+    description: 实际是否放行（enforcement_mode 与 decision 的固定判定派生，对应 action_allowed 语义）
+    semantics:
+      meaning: 动作是否实际放行
+    ui:
+      widget: switch
+
+  - id: credit_currency_id
+    name: 信用币种
+    type: integer
+    db_column: credit_currency_id
+    nullable: true
+    description: 档案币种（无档案为空）
+    semantics:
+      meaning: 信用币种引用
+    ui:
+      widget: select
+      relation: currency
+
+  - id: credit_limit_snapshot
+    name: 信用额度快照
+    type: number
+    db_column: credit_limit_snapshot
+    nullable: true
+    description: 档案 credit_limit 原值快照
+    semantics:
+      meaning: 信用额度原始快照
+    ui:
+      widget: number
+
+  - id: tolerance_pct_snapshot
+    name: 容忍度快照
+    type: number
+    db_column: tolerance_pct_snapshot
+    nullable: true
+    description: 档案 tolerance_pct 快照
+    semantics:
+      meaning: 容忍度快照
+    ui:
+      widget: number
+
+  - id: effective_limit_base
+    name: 有效额度
+    type: number
+    db_column: effective_limit_base
+    nullable: true
+    description: 有效额度（信用币种）
+    semantics:
+      meaning: 有效额度
+    ui:
+      widget: number
+
+  - id: current_exposure_base
+    name: 动作前敞口
+    type: number
+    db_column: current_exposure_base
+    nullable: true
+    description: 动作前总敞口（信用币种）
+    semantics:
+      meaning: 动作前总敞口
+    ui:
+      widget: number
+
+  - id: projected_exposure_base
+    name: 投影后敞口
+    type: number
+    db_column: projected_exposure_base
+    nullable: true
+    description: 动作投影后总敞口（信用币种）
+    semantics:
+      meaning: 动作投影后总敞口
+    ui:
+      widget: number
+
+  - id: projected_available_credit_base
+    name: 投影后可用额度
+    type: number
+    db_column: projected_available_credit_base
+    nullable: true
+    description: effective_limit_base − projected_exposure_base（可为负）
+    semantics:
+      meaning: 动作投影后的可用额度
+    ui:
+      widget: number
+
+  - id: doc_amount_base
+    name: 本单折算金额
+    type: number
+    db_column: doc_amount_base
+    nullable: true
+    description: 本单折算金额（信用币种，检查展示用）
+    semantics:
+      meaning: 本单金额折算值
+    ui:
+      widget: number
+
+  - id: overdue_days_max
+    name: 最大逾期天数
+    type: number
+    db_column: overdue_days_max
+    nullable: true
+    description: 当前最大逾期天数
+    semantics:
+      meaning: 最大逾期天数
+    ui:
+      widget: number
+
+  - id: overdue_amount_base
+    name: 逾期金额
+    type: number
+    db_column: overdue_amount_base
+    nullable: true
+    description: 逾期金额（信用币种）
+    semantics:
+      meaning: 逾期金额
+    ui:
+      widget: number
+
+  - id: rule_results_json
+    name: 规则命中明细
+    type: json
+    db_column: rule_results_json
+    required: true
+    description: JSON 规则结果（schema_version=1，[{rule_code, actual, threshold, result, exceeded, explain}]）
+    semantics:
+      meaning: 规则评估明细 JSON
+    ui:
+      widget: textarea
+      readonly: true
+
+  - id: exposure_detail_json
+    name: 敞口明细
+    type: json
+    db_column: exposure_detail_json
+    required: true
+    description: JSON 敞口构成/明细/警告/汇率（schema_version=1）
+    semantics:
+      meaning: 敞口构成明细 JSON
+    ui:
+      widget: textarea
+      readonly: true
+
+  - id: release_request_id
+    name: 命中特批
+    type: integer
+    db_column: release_request_id
+    nullable: true
+    description: 命中的有效特批申请 ID（decision=released 时必填）
+    semantics:
+      meaning: 特批申请引用
+      display:
+        type: association
+        target_type: customer_credit_release_request
+        display_field: request_no
+    ui:
+      widget: select
+      relation: customer_credit_release_request
+
+  - id: operator_id
+    name: 操作人
+    type: integer
+    db_column: operator_id
+    nullable: true
+    description: 当前用户 ID（系统任务为空）
+    semantics:
+      meaning: 操作人用户 ID
+    ui:
+      widget: number
+
+  - id: created_at
+    name: 检查时间
+    type: datetime
+    db_column: created_at
+    required: true
+    description: 检查时间（系统时间）
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+    ui:
+      widget: datetime
+
+indexes:
+  - fields: [check_no]
+    unique: true
+    name: uidx_customer_credit_check_no
+  - fields: [customer_account_id, created_at]
+    name: idx_customer_credit_check_customer
+  - fields: [source_doc_type, source_doc_id, created_at]
+    name: idx_customer_credit_check_source
+  - fields: [decision, created_at]
+    name: idx_customer_credit_check_decision
+  - fields: [profile_id]
+    name: idx_customer_credit_check_profile
+
+relations:
+  - id: customer_credit_check_log_to_customer
+    name: 客户
+    type: reference
+    target: customer_account
+    source_field: customer_account_id
+    target_field: id
+    cardinality: N:1
+    description: 客户账户引用
+  - id: customer_credit_check_log_to_profile
+    name: 命中档案
+    type: reference
+    target: customer_credit_profile
+    source_field: profile_id
+    target_field: id
+    cardinality: N:1
+    description: 信用档案引用（可空）
+
+ui_view_config:
+  list:
+    title: 信用检查记录
+    columns:
+      - field: check_no
+        width: 190
+      - field: customer_account_id
+        width: 130
+      - field: source_doc_type
+        width: 120
+      - field: source_doc_id
+        width: 100
+      - field: check_stage
+        width: 120
+      - field: decision
+        width: 120
+      - field: is_action_allowed
+        width: 90
+      - field: created_at
+        width: 160
+    selection:
+      enabled: false
+      mode: single
+    defaultSort:
+      field: created_at
+      order: desc
+  detail:
+    title: 信用检查记录详情
+    sections:
+      - title: 检查上下文
+        fields: [check_no, customer_account_id, sales_org_id, profile_id, profile_scope,
+                 source_doc_type, source_doc_id, source_fingerprint, check_stage,
+                 as_of_date, enforcement_mode, decision, reason_code, is_action_allowed,
+                 release_request_id, operator_id, created_at]
+      - title: 额度与敞口
+        fields: [credit_currency_id, credit_limit_snapshot, tolerance_pct_snapshot,
+                 effective_limit_base, current_exposure_base, projected_exposure_base,
+                 projected_available_credit_base, doc_amount_base, overdue_days_max,
+                 overdue_amount_base]
+      - title: 规则与明细
+        fields: [rule_results_json, exposure_detail_json]

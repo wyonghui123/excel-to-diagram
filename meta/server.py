@@ -116,6 +116,7 @@ from meta.api.export_import_api import export_import_bp
 from meta.api.consignment_settlement_api import consignment_settlement_bp
 # [CUSTOMER_CONSIGNMENT 2026-11-21] /api/v1/customer-consignment/*（两处启动路径同址登记）。
 from meta.api.customer_consignment_api import customer_consignment_bp
+from meta.api.customer_credit_api import customer_credit_bp
 # [QUALITY 2026-11-22] /api/v1/quality/inspections/*（两处启动路径同址登记）。
 from meta.api.quality_inspection_api import quality_inspection_bp
 from meta.api.stats_api import stats_bp
@@ -1108,6 +1109,7 @@ def create_app(db_path=None):
     app.register_blueprint(export_import_bp)
     app.register_blueprint(consignment_settlement_bp)
     app.register_blueprint(customer_consignment_bp)
+    app.register_blueprint(customer_credit_bp)
     app.register_blueprint(quality_inspection_bp)
     app.register_blueprint(stats_bp)
     app.register_blueprint(schema_bp)

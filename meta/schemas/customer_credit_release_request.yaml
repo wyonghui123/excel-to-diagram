@@ -1,0 +1,584 @@
+# 客户信用特批申请（Customer Credit Release Request）
+# 依据: docs/specs/spec-customer-credit-realtime-exposure-2026-12-18.md §6.3 / §12.2 / FR-005 / FR-007
+#
+# 定位: 仅 special_approval 控制强度下的「超限例外放行」申请 + 平台审批任务缓存。
+#       审批事实源 = tasks(type=approval)；status 仅为缓存；expired 由 valid_until 实时派生，不落库。
+#
+# 边界:
+#   · generic_api_mode: read_only —— 创建/撤销只走 create_request / cancel_request action handler；
+#   · 审批通过/驳回由平台审批任务驱动 customer_credit_release_request.approve / .reject；
+#   · 不提供通用 update/delete；consumed 仅最终动作成功同事务写入；
+#   · 特批不修改信用档案额度。
+
+id: customer_credit_release_request
+name: 客户信用特批
+table_name: customer_credit_release_requests
+description: 客户信用特批申请（超限例外放行、审批任务回写、一次性消费）
+display_name_field: request_no
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 客户信用特批申请（审批业务单据）
+  category: business_document
+  business_key: [request_no]
+  display_name_field: request_no
+  aliases:
+    - 信用特批
+    - 特批申请
+    - customer credit release request
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: false
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+# 只读档位：生命周期字段禁止通用更新，创建/撤销只走 action handler
+generic_api_mode: read_only
+
+authorization:
+  check: true
+  permissions:
+    read: customer_credit_release_request:read
+    list: customer_credit_release_request:read
+    create: customer_credit_release_request:create
+
+# 平台审批注册（事实源 tasks(type=approval)，决策动作绑定 action_runtime）
+approval:
+  id: approve
+  table: customer_credit_release_requests
+  amount_fields: [requested_amount_base, projected_exposure_base]
+  title_prefix: 客户信用特批
+  title_field: request_no
+  id_key: id
+  approve_permission: customer_credit_release_request:approve
+  context_object:
+    object_type: customer_credit_release_request
+  decision_actions:
+    approve: customer_credit_release_request.approve
+    reject: customer_credit_release_request.reject
+
+seeds:
+  permissions:
+    - customer_credit_release_request:read
+    - customer_credit_release_request:create
+    - customer_credit_release_request:cancel
+    - customer_credit_release_request:approve
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: request_no
+    name: 特批编号
+    type: string
+    db_column: request_no
+    required: true
+    unique: true
+    max_length: 64
+    description: 特批业务编号（唯一）
+    semantics:
+      meaning: 特批业务编号
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: customer_account_id
+    name: 客户
+    type: integer
+    db_column: customer_account_id
+    required: true
+    description: 客户账户 ID
+    semantics:
+      meaning: 客户账户引用
+      display:
+        type: association
+        target_type: customer_account
+        display_field: name
+    ui:
+      widget: select
+      relation: customer_account
+
+  - id: sales_org_id
+    name: 销售组织
+    type: integer
+    db_column: sales_org_id
+    nullable: true
+    description: 销售组织 ID（可空）
+    semantics:
+      meaning: 销售组织引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    ui:
+      widget: select
+      relation: org
+
+  - id: source_doc_type
+    name: 源单类型
+    type: string
+    db_column: source_doc_type
+    required: true
+    max_length: 32
+    description: 源单类型（sales_order / customer_invoice）
+    enum_values:
+      - value: sales_order
+        label: 销售订单
+        color: primary
+      - value: customer_invoice
+        label: 客户发票
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: customer_credit_release_source_doc_type
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 特批对应源单类型
+      filterable: true
+      filter_type: enum
+      filter_label: 源单类型
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: source_doc_id
+    name: 源单ID
+    type: integer
+    db_column: source_doc_id
+    required: true
+    description: 源单主键 ID
+    semantics:
+      meaning: 源单主键
+      data_category: code
+    ui:
+      widget: number
+
+  - id: source_fingerprint
+    name: 单据指纹
+    type: string
+    db_column: source_fingerprint
+    required: true
+    max_length: 128
+    description: 单据业务指纹（compute_source_fingerprint v1；不含流程字段）
+    semantics:
+      meaning: 单据业务指纹
+      readonly_always: true
+      data_category: code
+    ui:
+      widget: input
+      readonly: true
+
+  - id: check_log_id
+    name: 阻断检查日志
+    type: integer
+    db_column: check_log_id
+    required: true
+    description: 创建特批时对应的阻断检查日志 ID
+    semantics:
+      meaning: 信用检查日志引用
+      display:
+        type: association
+        target_type: customer_credit_check_log
+        display_field: check_no
+    ui:
+      widget: select
+      relation: customer_credit_check_log
+
+  - id: requested_amount_base
+    name: 单据折算金额
+    type: number
+    db_column: requested_amount_base
+    nullable: true
+    description: 源单折算金额（信用币种，4 位小数）
+    semantics:
+      meaning: 申请金额（信用币种）
+    ui:
+      widget: number
+
+  - id: projected_exposure_base
+    name: 投影后敞口
+    type: number
+    db_column: projected_exposure_base
+    nullable: true
+    description: 创建特批时的投影总敞口（信用币种）
+    semantics:
+      meaning: 创建时投影敞口
+    ui:
+      widget: number
+
+  - id: reason
+    name: 申请原因
+    type: text
+    db_column: reason
+    required: true
+    description: 申请原因（必填）
+    semantics:
+      meaning: 特批申请原因
+    ui:
+      widget: textarea
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: pending
+    max_length: 20
+    description: 特批状态缓存（pending / approved / rejected / cancelled / consumed；过期由 valid_until 实时派生）
+    enum_values:
+      - value: pending
+        label: 待审批
+        color: warning
+        is_initial: true
+      - value: approved
+        label: 已批准
+        color: success
+      - value: rejected
+        label: 已驳回
+        color: danger
+      - value: cancelled
+        label: 已撤销
+        color: info
+      - value: consumed
+        label: 已消费
+        color: primary
+    value_help:
+      source:
+        type: enum
+        enum_type_id: customer_credit_release_status
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 特批状态（审批任务缓存）
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      readonly: true
+
+  - id: approval_task_id
+    name: 审批任务ID
+    type: string
+    db_column: approval_task_id
+    nullable: true
+    max_length: 64
+    description: 关联平台审批任务 tasks.id（string）
+    semantics:
+      meaning: 审批任务引用
+      readonly_always: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: approver_id
+    name: 审批人
+    type: integer
+    db_column: approver_id
+    nullable: true
+    description: 审批人用户 ID（批准/驳回时回写）
+    semantics:
+      meaning: 审批人用户 ID
+    ui:
+      widget: number
+      readonly: true
+
+  - id: approved_at
+    name: 批准时间
+    type: datetime
+    db_column: approved_at
+    nullable: true
+    description: 批准时间
+    semantics:
+      meaning: 批准时间快照
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: reject_reason
+    name: 驳回原因
+    type: text
+    db_column: reject_reason
+    nullable: true
+    description: 驳回原因
+    semantics:
+      meaning: 审批驳回原因
+    ui:
+      widget: textarea
+      readonly: true
+
+  - id: valid_until
+    name: 有效期至
+    type: datetime
+    db_column: valid_until
+    nullable: true
+    description: 有效期截止（空 = 不过期；过期后检查视为无效）
+    semantics:
+      meaning: 特批失效时间
+    ui:
+      widget: datetime
+
+  - id: consumed_at
+    name: 消费时间
+    type: datetime
+    db_column: consumed_at
+    nullable: true
+    description: 最终动作成功时写入（consumed 必伴随该字段）
+    semantics:
+      meaning: 特批消费时间
+    ui:
+      widget: datetime
+      readonly: true
+
+  - id: consumed_by_action
+    name: 消费动作
+    type: string
+    db_column: consumed_by_action
+    nullable: true
+    max_length: 32
+    description: 消费动作（order_confirm / invoice_post）
+    enum_values:
+      - value: order_confirm
+        label: 订单确认
+        color: primary
+      - value: invoice_post
+        label: 发票过账
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: customer_credit_release_consumed_by_action
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 消费特批的动作
+    ui:
+      widget: select
+      readonly: true
+
+  - id: snapshot_json
+    name: 申请时快照
+    type: json
+    db_column: snapshot_json
+    nullable: true
+    description: 从阻断检查日志复制的规则/敞口/汇率快照（schema_version=1）
+    semantics:
+      meaning: 特批申请时点快照 JSON
+    ui:
+      widget: textarea
+      readonly: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+
+indexes:
+  - fields: [request_no]
+    unique: true
+    name: uidx_customer_credit_release_no
+  - fields: [source_doc_type, source_doc_id, status]
+    name: idx_customer_credit_release_source
+  - fields: [customer_account_id, created_at]
+    name: idx_customer_credit_release_customer
+
+relations:
+  - id: customer_credit_release_to_customer
+    name: 客户
+    type: reference
+    target: customer_account
+    source_field: customer_account_id
+    target_field: id
+    cardinality: N:1
+    description: 客户账户引用
+  - id: customer_credit_release_to_check_log
+    name: 阻断检查日志
+    type: reference
+    target: customer_credit_check_log
+    source_field: check_log_id
+    target_field: id
+    cardinality: N:1
+    description: 创建特批时的阻断检查日志引用
+
+action_runtime:
+  - action_ref: customer_credit_release_request.create_request
+    handler: meta.services.customer_credit.release_actions:create_request_handler
+    description: "为处于 require_approval 的源单创建特批申请并登记平台审批任务"
+    reason: "需重跑信用检查、校验执行模式/指纹/重复申请并登记审批任务"
+    permission: customer_credit_release_request:create
+    governance: audit
+    idempotent: false
+    input_schema:
+      type: object
+      required: [source_doc_type, source_doc_id, reason]
+      properties:
+        source_doc_type: {type: string}
+        source_doc_id: {type: integer}
+        reason: {type: string}
+        valid_until: {type: string}
+        as_of_date: {type: string}
+        actor_id: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  - action_ref: customer_credit_release_request.cancel_request
+    handler: meta.services.customer_credit.release_actions:cancel_request_handler
+    description: "撤销未消费的特批申请（pending / approved）"
+    reason: "需校验状态不可变（已消费/已驳回/已撤销/已过期不可撤销）并关闭审批任务"
+    permission: customer_credit_release_request:cancel
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        request_id: {type: integer}
+        reason: {type: string}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  - action_ref: customer_credit_release_request.approve
+    handler: meta.services.customer_credit.release_actions:approve_handler
+    description: "特批审批通过（平台审批任务决策回调）"
+    reason: "需回写 status=approved/approver_id/approved_at 并保持与审批任务一致"
+    permission: customer_credit_release_request:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        request_id: {type: integer}
+        comment: {type: string}
+        actor_id: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+  - action_ref: customer_credit_release_request.reject
+    handler: meta.services.customer_credit.release_actions:reject_handler
+    description: "特批审批驳回（平台审批任务决策回调）"
+    reason: "需回写 status=rejected/reject_reason/approver_id 并保持与审批任务一致"
+    permission: customer_credit_release_request:approve
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      properties:
+        id: {type: integer}
+        request_id: {type: integer}
+        comment: {type: string}
+        reason: {type: string}
+        actor_id: {type: integer}
+    output_schema:
+      type: object
+      properties:
+        success: {type: boolean}
+        data: {type: object}
+        message: {type: string}
+
+ui_view_config:
+  list:
+    title: 客户信用特批
+    columns:
+      - field: request_no
+        width: 190
+      - field: customer_account_id
+        width: 130
+      - field: source_doc_type
+        width: 120
+      - field: source_doc_id
+        width: 100
+      - field: status
+        width: 100
+      - field: valid_until
+        width: 160
+      - field: created_at
+        width: 160
+    defaultSort:
+      field: created_at
+      order: desc
+  detail:
+    title: 客户信用特批详情
+    actions:
+      - action: customer_credit_release_request.cancel_request
+        label: 撤销
+    sections:
+      - title: 申请信息
+        fields: [request_no, customer_account_id, sales_org_id, source_doc_type,
+                 source_doc_id, source_fingerprint, check_log_id, requested_amount_base,
+                 projected_exposure_base, reason, status, approval_task_id, approver_id,
+                 approved_at, reject_reason, valid_until, consumed_at,
+                 consumed_by_action, snapshot_json, created_at, updated_at]

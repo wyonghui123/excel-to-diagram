@@ -174,6 +174,13 @@ def register_domain_interceptors(bo_framework=None) -> None:
     # [SALES_ORDER 2026-10-25] 销售订单守卫（P49）。
     from meta.services.sales_order_guard_interceptor import SalesOrderGuardInterceptor
     bo_framework.register_interceptor(SalesOrderGuardInterceptor())
+    # [CUSTOMER_CREDIT 2026-12-19] 客户信用守卫（P50）：订单提交/确认信用检查 + 档案/只读对象守卫。
+    from meta.services.customer_credit_guard_interceptor import (
+        CustomerCreditOrderGuardInterceptor,
+        CustomerCreditProfileGuardInterceptor,
+    )
+    bo_framework.register_interceptor(CustomerCreditOrderGuardInterceptor())
+    bo_framework.register_interceptor(CustomerCreditProfileGuardInterceptor())
     # [SALES_QUOTATION 2026-11-17] 销售报价单守卫（P47）。
     from meta.services.sales_quotation_guard_interceptor import SalesQuotationGuardInterceptor
     bo_framework.register_interceptor(SalesQuotationGuardInterceptor())

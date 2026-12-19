@@ -1,0 +1,417 @@
+# 客户信用档案（Customer Credit Profile）
+# 依据: docs/specs/spec-customer-credit-realtime-exposure-2026-12-18.md §6.1 / §12.2
+#
+# 定位: 按「客户 + 作用域」配置固定额度、币种、容忍度、单笔限额、逾期天数阈值、
+#       控制强度与信用状态。作用域 scope_key 由服务派生（GLOBAL / SO:<sales_org_id>），
+#       客户端不可改写；不往 customer_account / sales_order / customer_invoice 冗余信用字段。
+#
+# 边界:
+#   · 敞口实时派生（CustomerCreditExposureService），本对象不存已用额度/余额；
+#   · 被检查日志引用的档案禁止物理删除（deletion_policy restrict + 服务删除保护）；
+#   · 枚举/默认值是唯一来源，服务层不得另设不同默认值。
+
+id: customer_credit_profile
+name: 客户信用档案
+table_name: customer_credit_profiles
+description: 客户信用档案（额度 / 币种 / 容忍度 / 单笔限额 / 逾期阈值 / 控制强度 / 信用状态 / 作用域）
+display_name_field: scope_key
+tenancy: tenant
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 客户信用档案（授信配置类主数据）
+  category: business_config
+  business_key: [customer_account_id, scope_key, credit_currency_id]
+  display_name_field: scope_key
+  aliases:
+    - 客户信用档案
+    - 信用额度
+    - customer credit profile
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: customer_credit_check_logs
+      foreign_key: profile_id
+      message: 该信用档案已被检查日志引用，禁止删除；请切换信用状态（如 exempt/frozen）
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+authorization:
+  check: true
+  permissions:
+    read: customer_credit_profile:read
+    list: customer_credit_profile:read
+    create: customer_credit_profile:create
+    update: customer_credit_profile:update
+    delete: customer_credit_profile:delete
+
+seeds:
+  permissions:
+    - customer_credit_profile:create
+    - customer_credit_profile:read
+    - customer_credit_profile:update
+    - customer_credit_profile:delete
+    - customer_credit_exposure:read
+  control_parameters:
+    - {code: credit.enforcement_mode, name: 信用检查执行模式, value_type: enum,
+       default_value: shadow, domain: sales}
+    - {code: credit.no_profile_policy, name: 无信用档案处理策略, value_type: enum,
+       default_value: allow, domain: sales}
+    - {code: credit.rate_type, name: 信用敞口折算汇率类型, value_type: string,
+       default_value: spot, domain: sales}
+    - {code: credit.business_timezone, name: 信用检查业务时区, value_type: string,
+       default_value: Asia/Shanghai, domain: sales}
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: customer_account_id
+    name: 客户
+    type: integer
+    db_column: customer_account_id
+    required: true
+    description: 客户账户（FK → customer_accounts.id）
+    semantics:
+      meaning: 客户账户引用
+      display:
+        type: association
+        target_type: customer_account
+        display_field: name
+    ui:
+      widget: select
+      relation: customer_account
+
+  - id: sales_org_id
+    name: 销售组织
+    type: integer
+    db_column: sales_org_id
+    nullable: true
+    description: 销售组织（空 = 全局档案 GLOBAL）
+    semantics:
+      meaning: 销售组织作用域引用
+      display:
+        type: association
+        target_type: org
+        display_field: name
+    ui:
+      widget: select
+      relation: org
+
+  # 派生只读：GLOBAL 或 SO:<sales_org_id>；由 ProfileService 写入时计算
+  - id: scope_key
+    name: 作用域键
+    type: string
+    db_column: scope_key
+    required: true
+    max_length: 64
+    description: 作用域键（派生只读：GLOBAL 或 SO:<sales_org_id>）
+    semantics:
+      meaning: 作用域派生键
+      readonly_always: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      readonly: true
+
+  - id: credit_status
+    name: 信用状态
+    type: string
+    db_column: credit_status
+    required: true
+    default: normal
+    max_length: 20
+    description: 信用状态（normal / frozen / exempt）
+    enum_values:
+      - value: normal
+        label: 正常
+        color: success
+        is_initial: true
+      - value: frozen
+        label: 冻结
+        color: danger
+      - value: exempt
+        label: 豁免
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: customer_credit_profile_credit_status
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 信用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 信用状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: credit_currency_id
+    name: 信用币种
+    type: integer
+    db_column: credit_currency_id
+    required: true
+    description: 信用额度与敞口折算币种（FK → currencies.id）
+    semantics:
+      meaning: 信用币种引用
+      display:
+        type: association
+        target_type: currency
+        display_field: code
+    ui:
+      widget: select
+      relation: currency
+
+  - id: credit_limit
+    name: 信用额度
+    type: number
+    db_column: credit_limit
+    required: true
+    default: 0
+    description: 固定信用额度（信用币种，4 位小数）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 固定信用额度
+    ui:
+      widget: number
+
+  - id: tolerance_pct
+    name: 容忍度%
+    type: number
+    db_column: tolerance_pct
+    required: true
+    default: 0
+    description: 有效额度 = credit_limit × (1 + tolerance_pct / 100)
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 额度容忍度百分比
+    ui:
+      widget: number
+
+  - id: single_order_limit
+    name: 单笔订单限额
+    type: number
+    db_column: single_order_limit
+    nullable: true
+    description: 单笔订单限额（信用币种；空 = 不启用）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 4
+    semantics:
+      meaning: 单笔订单限额
+    ui:
+      widget: number
+
+  - id: overdue_days_threshold
+    name: 逾期天数阈值
+    type: number
+    db_column: overdue_days_threshold
+    nullable: true
+    description: 最大逾期天数阈值（空 = 不启用）
+    constraints:
+      - type: numeric_range
+        gte: 0
+        decimal_places: 0
+    semantics:
+      meaning: 逾期天数阈值
+    ui:
+      widget: number
+
+  - id: control_strength
+    name: 控制强度
+    type: string
+    db_column: control_strength
+    required: true
+    default: block
+    max_length: 20
+    description: 规则命中时的控制强度（warn / special_approval / block）
+    enum_values:
+      - value: warn
+        label: 仅警告
+        color: warning
+      - value: special_approval
+        label: 特批放行
+        color: primary
+      - value: block
+        label: 阻断
+        color: danger
+        is_initial: true
+    value_help:
+      source:
+        type: enum
+        enum_type_id: customer_credit_profile_control_strength
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 档案级控制强度（作用于规则命中）
+      filterable: true
+      filter_type: enum
+      filter_label: 控制强度
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: description
+    name: 说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 备注/授信依据
+    semantics:
+      meaning: 档案说明
+    ui:
+      widget: textarea
+
+  - id: next_review_date
+    name: 下次复核日
+    type: date
+    db_column: next_review_date
+    nullable: true
+    description: 下次复核日期（P0 仅存储展示）
+    semantics:
+      meaning: 额度复核日期
+    ui:
+      widget: date
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+
+indexes:
+  - fields: [customer_account_id, scope_key]
+    unique: true
+    name: uq_customer_credit_profile_scope
+  - fields: [sales_org_id, credit_status]
+    name: idx_customer_credit_profile_org_status
+
+relations:
+  - id: customer_credit_profile_to_customer
+    name: 客户
+    type: reference
+    target: customer_account
+    source_field: customer_account_id
+    target_field: id
+    cardinality: N:1
+    description: 客户账户引用
+  - id: customer_credit_profile_to_org
+    name: 销售组织
+    type: reference
+    target: org
+    source_field: sales_org_id
+    target_field: id
+    cardinality: N:1
+    description: 销售组织引用（可空）
+  - id: customer_credit_profile_to_currency
+    name: 信用币种
+    type: reference
+    target: currency
+    source_field: credit_currency_id
+    target_field: id
+    cardinality: N:1
+    description: 信用币种引用
+
+ui_view_config:
+  list:
+    title: 客户信用档案
+    columns:
+      - field: customer_account_id
+        width: 160
+      - field: scope_key
+        width: 130
+      - field: credit_status
+        width: 100
+      - field: credit_currency_id
+        width: 110
+      - field: credit_limit
+        width: 140
+      - field: tolerance_pct
+        width: 100
+      - field: control_strength
+        width: 130
+    defaultSort:
+      field: id
+      order: desc
+  form:
+    title: 客户信用档案
+    layout: vertical
+    sections:
+      - title: 作用域
+        columns:
+          - fields: [customer_account_id, sales_org_id]
+          - fields: [scope_key, credit_status]
+      - title: 额度与规则
+        columns:
+          - fields: [credit_currency_id, credit_limit]
+          - fields: [tolerance_pct, control_strength]
+          - fields: [single_order_limit, overdue_days_threshold]
+          - fields: [next_review_date]
+          - fields: [description]
+  detail:
+    title: 客户信用档案
+    sections:
+      - title: 基本信息
+        fields: [customer_account_id, sales_org_id, scope_key, credit_status,
+                 credit_currency_id, credit_limit, tolerance_pct, control_strength,
+                 single_order_limit, overdue_days_threshold, next_review_date,
+                 description, created_at, updated_at]
