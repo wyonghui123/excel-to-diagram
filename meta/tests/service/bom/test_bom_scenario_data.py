@@ -567,3 +567,14 @@ def test_guard_d1_structure_with_lines_not_deletable(ctx):
     with pytest.raises(ItemStructureGuardError) as exc:
         guard.validate_structure_delete(seed['structures']['S1-BIKE'])
     assert exc.value.rule == 'item_structure_in_use'
+
+
+# --- P2 PG 兼容（批 50）: 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

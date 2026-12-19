@@ -50,6 +50,7 @@ from meta.services.decision_table_service import (
     DecisionTableNotFound,
     get_decision_table_service,
 )
+from meta.services import rule_package_delivery_service as package_delivery
 
 logger = logging.getLogger(__name__)
 
@@ -1112,3 +1113,142 @@ def _dims(args) -> dict:
         if value is not None:
             dims[field] = value
     return dims
+
+
+# ----------------------------------------------------------------------
+# CD-4 包交付：账本 + 导入 plan/apply
+# ----------------------------------------------------------------------
+
+_PACKAGE_ERROR_STATUS = {
+    'PACKAGE_APPROVAL_REQUIRED': 403,
+    'PACKAGE_LEDGER_NOT_FOUND': 404,
+    'PACKAGE_LEDGER_REPLAY_CONFLICT': 409,
+    'PACKAGE_CODE_EXTENSION_STAGE_PENDING': 409,
+    'CUSTOMIZING_PACKAGE_SCOPE_DENIED': 403,
+}
+
+
+def _package_error_response(exc):
+    status = _PACKAGE_ERROR_STATUS.get(getattr(exc, 'code', ''), 400)
+    return error_response(
+        getattr(exc, 'message', str(exc)), status=status)
+
+
+def _strip_package_internal(result: dict) -> dict:
+    out = dict(result)
+    for key in ('manifest', 'baseline_manifest'):
+        out.pop(key, None)
+    if isinstance(out.get('plan'), dict):
+        plan = dict(out['plan'])
+        for key in ('manifest', 'baseline_manifest'):
+            plan.pop(key, None)
+        out['plan'] = plan
+    return out
+
+
+@rule_center_bp.route('/packages/plan', methods=['POST'])
+@login_required
+@require_permission('rule_center:read')
+def plan_package_import():
+    """包导入零写入计划：返回 plan_hash、处置预测与审批环境变量提示。"""
+    payload = request.get_json(force=True, silent=True) or {}
+    manifest = payload.get('manifest')
+    tenant_id = payload.get('tenant_id')
+    if manifest is None or tenant_id in (None, ''):
+        return error_response('manifest 与 tenant_id 必填', status=400)
+    try:
+        result = package_delivery.get_rule_package_delivery_service(
+        ).plan_import(
+            manifest,
+            tenant_id=tenant_id,
+            env=str(payload.get('env') or 'default'),
+            existing_rows=payload.get('existing_rows'),
+            base_rows=payload.get('base_rows'),
+            previous_version=payload.get('previous_version'),
+            revert_requests=payload.get('revert_requests') or (),
+            approved_reverts=payload.get('approved_reverts') or (),
+        )
+        return ok(_strip_package_internal(result))
+    except package_delivery.PackageDeliveryError as e:
+        return _package_error_response(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to plan package import: %s', e)
+        return error_response('生成包导入计划失败', status=500)
+
+
+@rule_center_bp.route('/packages/apply', methods=['POST'])
+@login_required
+@require_permission('rule_center:write')
+def apply_package_import():
+    """执行包导入 apply：环境审批闸门 → 组件级事务 → 账本幂等记录。"""
+    payload = request.get_json(force=True, silent=True) or {}
+    manifest = payload.get('manifest')
+    tenant_id = payload.get('tenant_id')
+    if manifest is None or tenant_id in (None, ''):
+        return error_response('manifest 与 tenant_id 必填', status=400)
+    user = _current_user()
+    try:
+        result = package_delivery.get_rule_package_delivery_service(
+        ).apply_import(
+            manifest,
+            tenant_id=tenant_id,
+            env=str(payload.get('env') or 'default'),
+            operator=str(payload.get('operator')
+                         or user.get('username') or ''),
+            user_id=user.get('user_id'), user_name=user.get('username'),
+            existing_rows=payload.get('existing_rows'),
+            base_rows=payload.get('base_rows'),
+            previous_version=payload.get('previous_version'),
+            revert_requests=payload.get('revert_requests') or (),
+            approved_reverts=payload.get('approved_reverts') or (),
+        )
+        return ok(_strip_package_internal(result))
+    except package_delivery.PackageDeliveryError as e:
+        return _package_error_response(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to apply package import: %s', e)
+        return error_response('执行包导入失败', status=500)
+
+
+@rule_center_bp.route('/packages/deployments', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def list_package_deployments():
+    """查询包部署账本（显式 tenant_id/env/package_code 过滤）。"""
+    args = request.args
+    limit = args.get('limit', 100, type=int) or 100
+    try:
+        items = package_delivery.get_rule_package_delivery_service(
+        ).list_deployments(
+            tenant_id=args.get('tenant_id', type=int),
+            env=args.get('env') or None,
+            package_code=args.get('package_code') or None,
+            limit=min(max(limit, 1), 500),
+        )
+        return ok({'items': items, 'total': len(items)})
+    except package_delivery.PackageDeliveryError as e:
+        return _package_error_response(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to list package deployments: %s', e)
+        return error_response('查询包部署账本失败', status=500)
+
+
+@rule_center_bp.route(
+    '/packages/deployments/<int:deployment_id>', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def get_package_deployment(deployment_id: int):
+    """查询单条包部署账本记录。"""
+    try:
+        record = package_delivery.get_rule_package_delivery_service(
+        ).get_deployment(deployment_id)
+        if record is None:
+            return error_response(
+                '包部署账本记录不存在', status=404,
+                error_code='NOT_FOUND')
+        return ok(record)
+    except package_delivery.PackageDeliveryError as e:
+        return _package_error_response(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to get package deployment: %s', e)
+        return error_response('查询包部署账本详情失败', status=500)

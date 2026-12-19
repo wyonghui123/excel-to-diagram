@@ -139,7 +139,9 @@ def enum_check_values(field: MetaField) -> List[str]:
 # [CD-3 2026-12-19] 运行期/Migration 拥有 DDL 的表：元数据声明进 meta/schemas
 # （供规则目录/审计/字段契约派生），但 schema 基线不预建表——由迁移链按序建表
 # 并在末尾迁移重建到 YAML 终态，避免旧迁移的 ON CONFLICT(rule_id) 与租户覆盖键冲突。
-RUNTIME_MANAGED_TABLES = frozenset({'doc_flow_rule'})
+# [CD-4 2026-12-19] package_deployments 账本表同理：DDL 由 v624 迁移拥有（含索引），
+# 避免运行期账本表提前进入 schema 基线快照。
+RUNTIME_MANAGED_TABLES = frozenset({'doc_flow_rule', 'package_deployments'})
 
 CHECK_EXEMPT_COLUMNS = {
     ("users", "status"),

@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1615** 个文件（2026-12-19 复核）；PG 就绪白名单已扩至 **968** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1615** 个文件（2026-12-19 复核）；PG 就绪白名单已扩至 **973** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -671,6 +671,21 @@
   - `test_ecommerce_c4_t3.py` 首轮终验因 PowerShell `Set-Content -Encoding UTF8` 写入列表带 BOM 导致路径无法解析，改用 Write 工具落盘清单后单独复验 PG 4/4 OK；
   - `omni/test_omni_after_sale_service.py` 工作区有他人 staged 改动，批次处理中主动跳过未触碰。
 
+### P2 第五十批批次记录（2026-12-19，clean/weak 剩余桶全量试跑 + PG 基线视图与 meta_api 数据源修复）
+
+- **扫描与试跑**：
+  - 剩余非白名单 652 个（总测试 1615，白名单 968）：`clean` 157（无强 SQLite / 无 `get_data_source` 标记）、`weak` 89、`strong` 406；
+  - `clean` 非 API/E2E 82 个批量 PG 试跑 **0 通过**：按失败特征分桶 `tenant_ctx` 11、`create_app` 绑定 2、混合 13、其余为多 Agent repo drift 守卫（numbering/architecture/tenant batch 等）与需真实表数据的端点类；
+  - 对 24 个 tenant/bind 候选追加夹具重跑 **0 直接通过**（离通过仅差 1–2 条的大类：PG check 约束 `inventory_transaction_types_category_check`、`invalid input syntax for type integer`、`relation "waves" does not exist`、SAVEPOINT 回滚语义、`OrgScopeDeclarationError` repo drift）；
+  - `weak` 非 API/E2E/performance 72 个批量 PG 试跑 **4 个直接通过**；8 个 `weak` API 文件试跑 0 通过（主因 `forbidden_driver` 回退与需 seed 表）；`weak` 5 个近通过候选追加夹具后 `service/bom/test_bom_scenario_data.py` 通过（`tenant_ctx` 夹具）。
+- **生产 PG 兼容修复**：
+  - `meta/schemas/generated_schema_pg.sql`：`cs_case_view` 中 6 处 SQLite `datetime(b.xxx)` 改为直接比较（PG 无 `datetime(timestamptz)` 函数，此前 PG seed 模板构建在 stmt #4712 失败，修复后 seed 基线可构建）；
+  - `meta/api/meta_api.py`：`_build_hierarchy_tree` / `_build_category_tree` 两处 `get_data_source("sqlite", database=get_meta_db_path())` 改为 `get_platform_data_source()`；回归 `meta/tests/api/test_relation_api.py` SQLite 13/13 trusted。
+- **结果**：**5 个文件 PG+SQLite 双绿**纳入白名单（**968 → 973**，路径零缺失/零重复）；PG **76 passed / 0 skipped / 0 failed / 0 errors / 76 total**（5/5 trusted），SQLite **76 passed / 0 skipped / 0 failed / 0 errors / 76 total**（5/5 trusted）。
+  - 5 个文件：`service/absence/test_absence_eligibility_service.py`、`service/package/test_extension_package_contract.py`、`service/package/test_virtual_extension_distribution.py`、`service/rule/test_rule_metadata_m9_audit.py`、`service/bom/test_bom_scenario_data.py`（追加 autouse `tenant_scope(1)` 夹具）。
+- **未纳入（已按 HEAD 字节还原）**：
+  - 已修改的 28 个候选测试文件全部还原；其余候选仍受 create_app+/seed 克隆成本、PG check 约束、整型转换、repo drift 等既有大类阻塞。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -727,3 +742,4 @@
 | 2026-12-19 | P2 第四十七批 | 招聘域共享装置 PG 化（recruiting conftest / test_requisition_service 补 `tenant_id`、币种 code 缩短为 `B2C`、11 文件补 `tenant_scope(1)` 夹具、jsonb/日期断言适配）+ 生产兼容修复（`employee_lifecycle` `is_primary` 传 bool、`recruiting_service` jsonb `CAST AS TEXT LIKE` 与 dict 兼容）；12 文件双绿纳入白名单（931 → 943），PG 68 passed、SQLite 68 passed；`chain_e2e`/`headcount_integration` 还原排除，见 §11 |
 | 2026-12-19 | P2 第四十八批 | 剩余大批量试跑（216 clean / 132 窄候选）+ 空 PG schema 绑定夹具模式（`make_ds(tmp_path,'bind.db')` + `tenant_scope(1)`，必要时 rebind `bo_framework._data_source`）+ 生产修复（`rule_catalog_service._meta_db`、`control_parameter_service.ds` 改 `get_platform_data_source()`；`structured_logger` 试验改动已回退）；17 文件双绿纳入白名单（943 → 960），PG 330 passed、SQLite 330 passed（各 17/17 trusted）；11 个失败文件按 HEAD 还原，见 §11 |
 | 2026-12-19 | P2 第四十九批 | 剩余 655 非白名单按强信号分桶 + 102 候选批量试跑；autouse `tenant_scope(1)` 夹具与 `make_ds(tmp_path,'bind.db')` 绑定夹具两种模式；生产修复 `meta/tools/rule_model_audit.py` 两处直连 SQLite 改 `get_platform_data_source()`；8 文件双绿纳入白名单（960 → 968），PG 179 passed、SQLite 179 passed（各 8/8 trusted），3 回归文件双端 31 passed；29 个失败文件按 HEAD 还原，见 §11 |
+| 2026-12-19 | P2 第五十批 | clean/weak 剩余桶批量试跑；修复 PG 基线视图 `datetime()`（6 处）与 `meta_api.py` 两处直连 SQLite 改 `get_platform_data_source()`；5 文件双绿纳入白名单（968 → 973），PG 76 passed、SQLite 76 passed（各 5/5 trusted），回归 `test_relation_api` SQLite 13 passed；28 个已修改候选文件按 HEAD 还原，见 §11 |

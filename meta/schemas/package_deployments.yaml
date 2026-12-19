@@ -1,0 +1,278 @@
+# 包部署账本（package_deployments）元数据声明 — CD-4 / spec-layered §9 决策 8
+#
+# 口径:
+#   ① 独立于 app_deployments：承载 L1/L2 配置基线与扩展包的 apply 记录，
+#      通过 plan_hash / code_release_id 与环境发布关联（不把租户配置 apply
+#      伪装成环境发布）。
+#   ② tenancy: exempt —— tenant_id=0 表示环境级安装，tenant_id>0 表示租户级安装；
+#      读路径由 rule_package_delivery_service 显式按 tenant_id 过滤（机制同
+#      doc_flow_rule），不适用自动租户谓词。
+#   ③ 列只存编码/引用、校验摘要与组件结果 JSON；package_type/status 等封闭词表
+#      归代码 owner（tools/lib/package_delivery_contract.py 等），本表不复制枚举 CHECK。
+#   ④ 运行期表（schema_generator.RUNTIME_MANAGED_TABLES）：DDL 由 v624 迁移拥有，
+#      不进 generated_schema 基线；YAML 供规则目录/审计/字段契约派生。
+id: package_deployments
+name: 包部署账本
+table_name: package_deployments
+tenancy: exempt
+description: 扩展包/配置包安装升级账本（含 component 结果明细）
+display_name_field: package_code
+
+semantics:
+  meaning: 包部署账本
+  category: business_config
+  business_key: [tenant_id, env, package_code, version, package_sha256]
+  aliases:
+    - 包部署账本
+    - package deployment ledger
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    description: 代理主键（自增）
+    semantics:
+      meaning: 包部署记录主键
+      data_category: code
+      immutable: true
+    ui:
+      widget: number
+
+  - id: tenant_id
+    name: 租户
+    type: integer
+    db_column: tenant_id
+    required: true
+    default: 0
+    description: 0=环境级安装；非 0=租户级安装
+    semantics:
+      meaning: 安装归属租户（0 为环境级）
+      data_category: code
+      immutable: true
+    ui:
+      widget: number
+
+  - id: env
+    name: 环境
+    type: string
+    db_column: env
+    required: true
+    default: default
+    max_length: 32
+    description: 目标环境标识（staging/prod/租户环境等）
+    semantics:
+      meaning: 部署目标环境
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: package_code
+    name: 包编码
+    type: string
+    db_column: package_code
+    required: true
+    max_length: 128
+    description: 包唯一编码（publisher.namespace.name 风格，owner 校验）
+    semantics:
+      meaning: 包编码
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: package_type
+    name: 包类型
+    type: string
+    db_column: package_type
+    required: true
+    max_length: 32
+    description: 包类型编码（词表 owner 在扩展包/配置包契约模块，表内只存编码）
+    semantics:
+      meaning: 包类型
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: version
+    name: 版本
+    type: string
+    db_column: version
+    required: true
+    max_length: 32
+    description: 包版本（单调递增，不可变）
+    semantics:
+      meaning: 包版本
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: package_sha256
+    name: 包摘要
+    type: string
+    db_column: package_sha256
+    required: true
+    max_length: 64
+    description: 规范化 manifest/zip 的 sha256（防篡改）
+    semantics:
+      meaning: 包内容摘要
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: plan_hash
+    name: 计划摘要
+    type: string
+    db_column: plan_hash
+    required: true
+    max_length: 64
+    description: apply 计划摘要（防重放/幂等键）
+    semantics:
+      meaning: 应用计划摘要
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: pending
+    max_length: 16
+    description: 账本状态编码（取值 owner=tools/lib/package_delivery_contract.py，写入前校验）
+    semantics:
+      meaning: 部署状态
+      filterable: true
+      filter_type: enum
+      filter_label: 部署状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: previous_version
+    name: 前序版本
+    type: string
+    db_column: previous_version
+    required: true
+    default: ""
+    max_length: 32
+    description: 升级前版本；空=首次安装
+    semantics:
+      meaning: 升级前序版本
+      data_category: code
+    ui:
+      widget: input
+
+  - id: rollback_ref
+    name: 回滚引用
+    type: string
+    db_column: rollback_ref
+    required: true
+    default: ""
+    max_length: 128
+    description: 回滚快照/基线引用（回滚时显式审批）
+    semantics:
+      meaning: 回滚基线引用
+      data_category: code
+    ui:
+      widget: input
+
+  - id: approval
+    name: 审批凭据
+    type: string
+    db_column: approval
+    required: true
+    default: ""
+    max_length: 128
+    description: 发布门禁审批凭据/环境变量名（release_gate owner）
+    semantics:
+      meaning: 发布审批凭据
+      data_category: code
+    ui:
+      widget: input
+
+  - id: operator
+    name: 操作人
+    type: string
+    db_column: operator
+    required: true
+    default: ""
+    max_length: 128
+    description: 执行 apply 的操作人标识
+    semantics:
+      meaning: 部署操作人
+      data_category: code
+    ui:
+      widget: input
+
+  - id: code_release_id
+    name: 代码发布编号
+    type: string
+    db_column: code_release_id
+    required: true
+    default: ""
+    max_length: 128
+    description: 关联 code_extension 的环境发布编号（release_history）
+    semantics:
+      meaning: 代码发布关联编号
+      data_category: code
+    ui:
+      widget: input
+
+  - id: components_json
+    name: 组件结果明细
+    type: json
+    db_column: components_json
+    required: true
+    default: "[]"
+    description: 各组件 apply 结果明细 JSON（component/result/rows/code 等）
+    semantics:
+      meaning: 组件应用结果明细
+      data_category: code
+    ui:
+      widget: textarea
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    nullable: true
+    description: 创建时间
+    semantics:
+      meaning: 账本记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 更新时间
+    semantics:
+      meaning: 账本记录更新时间
+      audit_field: true
+
+indexes:
+  # 同租户/环境下同包同版本同摘要的重复安装由唯一键幂等收敛
+  - fields: [tenant_id, env, package_code, version, package_sha256]
+    unique: true
+    name: uq_package_deployments_release
+  # plan_hash 用于防重放与账本关联/审计检索
+  - fields: [plan_hash]
+    name: idx_package_deployments_plan_hash
+  # 租户级/状态维度列表查询
+  - fields: [tenant_id, status]
+    name: idx_package_deployments_tenant_status

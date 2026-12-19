@@ -687,6 +687,7 @@
           "^operation_status_projection",
           "^line_type_service",
           "^default_resolvers",
+          "^package_deployments$",
           "^_",
           "^aspects",
           "^business_object",

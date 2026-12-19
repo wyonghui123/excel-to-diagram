@@ -245,8 +245,9 @@ Phase 5 业务切换与验证：Comparison/Setup Data Reports、健康检查、�
 
 **顺序建议**：Phase 0（AI-L0/AI-L2/AI-L1/AI-L10/AI-L11）→ Phase 1（CD-1）→ Phase 2（CD-2/CD-3、AI-L4、AI-L9 契约映射）→ Phase 3（CD-4、CD-5、CD-6、AI-L6、AI-L7、AI-L8，门禁触发后）。M9c-1/2、M10b-1+ 原门禁不变。
 
-> 2026-12-19 进展：CD-2/CD-3 已完成；CD-4/AI-L7/AI-L6 已按 §15.15.6 #5 先落 owner 纯函数、契约与审计守卫（未建运行时表/API/UI，运行时接线仍待真实分发门禁）。
-> 2026-12-19 虚拟测试分发：`meta/tests/service/package/test_virtual_extension_distribution.py` 以纯内存仿真覆盖安装（零写入 + 子包拆分）、租户覆盖/新增后升级保留与 manual_merge、revert 显式审批、种子独立 L4 轨、scope 跨租户隔离、push 与 `package_deployments` 账本契约校验（不建运行时表/API/UI）。
+> 2026-12-19 进展：CD-2/CD-3 已完成；CD-4/AI-L7/AI-L6 已按 §15.15.6 #5 先落 owner 纯函数、契约与审计守卫（当时未建运行时表/API/UI，运行时接线随后由用户授权门禁触发，见下方 CD-4 记录）。
+> 2026-12-19 虚拟测试分发：`meta/tests/service/package/test_virtual_extension_distribution.py` 以纯内存仿真覆盖安装（零写入 + 子包拆分）、租户覆盖/新增后升级保留与 manual_merge、revert 显式审批、种子独立 L4 轨、scope 跨租户隔离、push 与 `package_deployments` 账本契约校验（纯内存，不建运行时表/API/UI）。
+> 2026-12-19 CD-4 运行时最小垂直切片（用户授权门禁触发）：新增 `meta/schemas/package_deployments.yaml`（tenancy exempt、runtime-managed）+ `v624__package_deployments.py` 迁移（表 + 唯一键/检索索引，SQLite/PG 双向）；新增 `meta/services/rule_package_delivery_service.py`（账本幂等记录 + plan_hash 防重放 + 审批环境变量闸门 + 零写入 plan + 组件级事务 apply；写库适配器仅接 `type_dictionary`/`doc_conversion` 既有 owner，其余组件及含 `code_extension` 的包 fail-closed，种子保持独立 L4 轨不写主数据）；`rule_center_api` 增 `/api/v2/rules/packages/plan|apply|deployments|deployments/<id>` 四端点（`rule_center:read|write` 权限）；UI 页面、Export 运行时适配与其他组件写库适配器待续。
 
 ---
 
