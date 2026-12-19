@@ -3,6 +3,8 @@
 """CD-4 运行时：package_deployments 账本 + 包导入 plan/apply 服务测试。"""
 from __future__ import annotations
 
+import base64
+
 import pytest
 
 from meta.core import customizing_package as cp
@@ -13,6 +15,8 @@ from meta.services.rule_package_delivery_service import (
     PACKAGE_APPROVAL_REQUIRED,
     PACKAGE_CODE_EXTENSION_STAGE_PENDING,
     PACKAGE_COMPONENT_ADAPTER_MISSING,
+    PACKAGE_EXPORT_EMPTY_COMPONENT,
+    PACKAGE_EXPORT_KIND_UNSUPPORTED,
     PACKAGE_LEDGER_REPLAY_CONFLICT,
     PACKAGE_LEDGER_STATUS_INVALID,
     PackageDeliveryError,
@@ -344,6 +348,74 @@ def test_extension_package_plan_seed_track_and_code_stage_fail_closed(db):
     assert result['seed_track'] == 'independent_l4_seed'
     assert _count(
         db, 'SELECT COUNT(*) FROM type_definitions WHERE tenant_id = 101') == 1
+
+
+def test_export_package_round_trips_tenant_rows(db):
+    svc = RulePackageDeliveryService(db.ds)
+    manifest = _cp_manifest([_type_row()], [_doc_rule()])
+    svc.apply_import(
+        manifest, tenant_id=101,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+
+    exported = svc.export_package(
+        package_code='acme.cd4.export', publisher='acme', version='1.0.0',
+        scope='*', tenant_id=101)
+    assert exported['package_code'] == 'acme.cd4.export'
+    assert exported['tenant_id'] == 101
+    assert len(exported['zip_sha256']) == 64
+    assert len(exported['manifest_sha256']) == 64
+    assert exported['touches_master_data_rows'] is False
+    assert exported['seed_track'] is None
+    assert {
+        (item['kind'], item['entity'], item['rows'])
+        for item in exported['components']
+    } == {
+        ('type_dictionary', 'type_definition', 1),
+        ('doc_conversion', 'doc_flow_rule', 1),
+    }
+
+    zip_bytes = base64.b64decode(exported['zip_base64'])
+    verified = cp.verify_package_zip(zip_bytes)
+    assert verified['package_code'] == 'acme.cd4.export'
+    by_kind = {component['kind']: component
+               for component in verified['components']}
+    assert set(by_kind) == {'type_dictionary', 'doc_conversion'}
+    type_row = by_kind['type_dictionary']['payload']['type_definition'][0]
+    assert type_row['code'] == 'SO_STD'
+    assert type_row['name'] == '标准销售订单'
+    rule_row = by_kind['doc_conversion']['payload']['doc_flow_rule'][0]
+    assert rule_row['rule_id'] == 'cd4_shipment_to_issue'
+    assert isinstance(rule_row['field_map'], dict)
+
+    plan = svc.plan_import(verified, tenant_id=103)
+    assert plan['disposition_counts'] == {'insert': 2}
+    applied = svc.apply_import(
+        verified, tenant_id=103,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert applied['applied'] is True
+    assert applied['write_count'] == 2
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM type_definitions WHERE tenant_id = 103 "
+        "AND code = 'SO_STD'") == 1
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM doc_flow_rule WHERE tenant_id = 103 "
+        "AND rule_id = 'cd4_shipment_to_issue'") == 1
+
+    with pytest.raises(PackageDeliveryError) as exc_info:
+        svc.export_package(
+            package_code='acme.cd4.empty', publisher='acme', version='1.0.0',
+            scope='*', tenant_id=102,
+            component_kinds=['type_dictionary'])
+    assert exc_info.value.code == PACKAGE_EXPORT_EMPTY_COMPONENT
+
+    with pytest.raises(PackageDeliveryError) as exc_info:
+        svc.export_package(
+            package_code='acme.cd4.bad', publisher='acme', version='1.0.0',
+            scope='*', tenant_id=101,
+            component_kinds=['numbering'])
+    assert exc_info.value.code == PACKAGE_EXPORT_KIND_UNSUPPORTED
 
 
 def test_unsupported_component_fails_closed_before_writes(db):
