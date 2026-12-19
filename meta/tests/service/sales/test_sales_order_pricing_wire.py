@@ -391,3 +391,10 @@ class TestInterceptorTriggers:
                        object_id_value=10, params={'description': 'x'})
         interceptor.after_action(ctx)
         assert not _RecordingPricing.calls
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

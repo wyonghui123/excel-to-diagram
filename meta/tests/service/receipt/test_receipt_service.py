@@ -448,3 +448,10 @@ def test_legal_entity_derived_mismatch_blocks_even_if_snapshot_matches(
         _create(svc, header={'org_id': 1})
     assert exc.value.rule == 'RC_LEGAL_ENTITY_MISMATCH'
     assert exc.value.field_name == 'org_id'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

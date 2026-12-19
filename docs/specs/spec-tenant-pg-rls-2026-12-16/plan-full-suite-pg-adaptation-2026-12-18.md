@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **843** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1549** 个文件；PG 就绪白名单已扩至 **892** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -562,6 +562,13 @@
 - **结果**：PG **353 passed / 6 skipped / 0 failed**（24/24 trusted），SQLite **353 passed / 6 skipped / 0 failed**；其余 403 个已改候选文件全部从备份还原（相对 HEAD 零 diff）；`test_consignment_consumption.py` 在 4 worker 验收中触达 120s 超时，单文件复跑 12 passed 确认通过。
 - **失败主因分类**：生产 SQLite 回退/被禁止驱动守卫（80，`sql_connection_pool` 访问 `architecture.db` 审计日志、`detect_runtime_config`、`ecommerce_fixtures` 内存库等）、测试直接用 sqlite 文件路径迁移/`migrate(sqlite_path)`（55）、缺表/DDL 未建（47，`audit_logs`/`attachments` 等）、`create_app()` D-2 未绑定用例数据源（44）、SQLite 语义断言差异（37，大小写/布尔/时间格式/JSONB）、完整性/其他差异；另有 13 个重型夹具文件单文件运行超 120s 未纳入。
 
+### P2 第四十二批批次记录（2026-12-19，无 SQLite 标记候选直通 + tenant 夹具补全）
+
+- **候选与批量改造**：扫描剩余 619 个非白名单测试文件（排除 dirty/untracked 与 `migrations`/`e2e`/`performance` 等目录），筛选不含任何 SQLite 标记且历史批次未尝试过的 214 个候选（127 `service` / 52 `api` / 15 `omni` / 10 `architecture` 等），先不改代码临时注入白名单 4 worker 并行逐文件 PG 验证（75s/文件）：34 个文件直接 trusted 通过；41 个超时日志中仅 6 个无失败标记，240s 二次验证无新增通过。
+- **tenant 夹具补全**：首轮失败日志分类发现 25 个文件仅因 PG `TENANT_REQUIRE_CONTEXT=1` 触发 `TenantContextMissingError` 失败；统一追加 autouse `tenant_scope(1)` 夹具后重跑，15 个文件 trusted 通过（10 个仍有断言/teardown 失败，按 HEAD 字节精确还原）。
+- **结果**：49 个文件 PG+SQLite 双绿纳入白名单（**843 → 892**，路径零缺失/零重复）；PG **851 passed / 2 skipped / 0 failed**（853 total，49/49 trusted），SQLite **851 passed / 2 skipped / 0 failed**（853 total，49/49 trusted）。
+- **失败主因分类**（无标记候选未纳入）：`create_app()` D-2 未绑定用例数据源 43、被禁止驱动/生产 SQLite 回退 34、断言语义差异 22、缺表/其他 15；另有 35 个超时文件日志已含 `F/E`，6 个重试文件与 1 个 240s 仍超时的招聘重型夹具文件未纳入。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -610,3 +617,4 @@
 | 2026-12-19 | P2 第三十九批 | 重试 44 个 `get_data_source("sqlite")` 候选 + 抽样无 SQLite 标记文件直通；修正验证为 trusted 契约并修正 codemod 夹具缩进；21 文件纳入白名单（781 → 802），SQLite 318 passed / 0 failed / 26 skipped；同时补 3 个批次38 case 测试的 hook 装配导入并复核 18 文件双端可信通过，见 §11 |
 | 2026-12-19 | P2 第四十批 | 220 个 PRAGMA/JSONB/conn 候选 AST codemod 迁移 `new_compat_conn()`/`loads_json()` + tenant 上下文；修正 INSERT 字面量混排参数列映射、孤儿 schema 清扫改分批 DROP；17 文件双绿纳入白名单（802 → 819），PG 324 passed / SQLite 324 passed，203 文件还原，见 §11 |
 | 2026-12-19 | P2 第四十一批 | 427 个剩余 SQLite 标记候选 AST codemod 迁移 + tenant fixture，99 个超时文件日志筛选后 36 个重试；24 文件双绿纳入白名单（819 → 843），PG 353 passed / SQLite 353 passed（各 6 skipped），403 文件还原，见 §11 |
+| 2026-12-19 | P2 第四十二批 | 214 个无 SQLite 标记未试候选直通 PG 验证（34 直接通过）+ 25 个 `TenantContextMissingError` 文件补 autouse `tenant_scope(1)` 夹具（15 通过）；49 文件双绿纳入白名单（843 → 892），PG 851 passed / SQLite 851 passed（各 2 skipped），见 §11 |

@@ -136,3 +136,10 @@ def test_rule_management_api(monkeypatch):
     deleted = client.delete('/api/omni/rules/%s' % rule_id)
     assert deleted.status_code == 200
     assert deleted.get_json()['data']['deleted'] is True
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

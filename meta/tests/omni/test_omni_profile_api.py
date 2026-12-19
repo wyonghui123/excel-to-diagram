@@ -263,3 +263,10 @@ def test_atp_and_lock_endpoints(api):
         'order_id': 901, 'line_id': 1})
     assert insufficient.status_code == 409
     assert insufficient.get_json()['code'] == 'ATP_INSUFFICIENT'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

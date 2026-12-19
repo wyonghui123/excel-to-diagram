@@ -342,3 +342,10 @@ def test_rule_dsl_validation_and_invalid_rule_skipped():
         'ORDER BY id')
     outcomes = [row['outcome'] for row in rows]
     assert 'skipped' in outcomes and 'fallback' in outcomes
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

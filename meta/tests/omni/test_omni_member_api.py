@@ -376,3 +376,10 @@ def test_attribution_endpoints(api):
     allowed_get = http.get(base)
     assert allowed_get.status_code == 200
     assert allowed_get.get_json()['data']['total'] == 2
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

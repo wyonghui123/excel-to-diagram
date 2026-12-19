@@ -113,3 +113,10 @@ def test_resolve_api_permission_errors_and_masking(api):
         'identifier_type': 'member_no', 'identifier': account['member_no']})
     assert not_active.status_code == 409
     assert not_active.get_json()['code'] == 'MEMBER_ACCOUNT_NOT_ACTIVE'
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

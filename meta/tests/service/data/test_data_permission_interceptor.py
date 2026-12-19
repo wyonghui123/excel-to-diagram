@@ -372,3 +372,10 @@ class TestDataPermissionInterceptorExtended:
         # 这里的实现只替换顶层 expr 的 $user.id, subquery 留给 SQL 层
         # 处理, 关键是 OR 不被切走
         assert "OR owner_id" in cond['value']
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

@@ -676,3 +676,10 @@ class TestBillingAmountFormula:
         value = _evaluate(formula, {**BASE_RECORD, 'billing_percent': None,
                                     'billing_fixed_amount': 1234.5678}, LINE_ROW)
         assert value == pytest.approx(1234.57)
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield

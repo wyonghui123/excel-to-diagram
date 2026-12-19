@@ -585,3 +585,10 @@ def test_mixed_sign_order_discount_conserves_and_scales():
     assert _sum(ds.lines.values(), 'header_discount_amount') == Decimal('-50.00')
     assert _dec(ds.orders[5]['header_discount_amount']) == Decimal('-50.00')
     assert _dec(ds.orders[5]['net_amount']) == Decimal('450.00')
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
