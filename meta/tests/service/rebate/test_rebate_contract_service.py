@@ -12,6 +12,15 @@ from meta.services.rebate_contract_service import (
 from meta.tests.shared.mocks import MemDataSource
 from meta.tests.shared.schema_subset import create_tables
 
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 TABLES = [
     'rebate_contract_type',
     'rebate_contract',
@@ -28,7 +37,7 @@ TABLES = [
 
 @pytest.fixture
 def ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn()
     conn.row_factory = sqlite3.Row
     create_tables(conn, TABLES)
     yield MemDataSource(conn)
@@ -363,7 +372,7 @@ def test_eligibility_validates_key_schema_reference(service, ds):
     ok = dict(base, key_schema_id=key_schema_id,
               match_values=json.dumps({'product_id': 10}))
     row = service.save_eligibility(ok)
-    assert json.loads(row['match_values']) == {'product_id': 10}
+    assert _tds.loads_json(row['match_values']) == {'product_id': 10}
     assert row['seq'] == 1
 
 

@@ -1000,7 +1000,46 @@ class _AdapterCompatConnection:
             columns = [col.strip().strip('"')
                        for col in match.group(2).split(',')]
             types = self._pg_column_types(table)
-            placeholder_count = match.group(3).count('?')
+            values_text = (match.group(3) or '').strip()
+            # 按 VALUES 表达式位置映射列：允许字面量（如 (1, ?, ?, ?)）占位，
+            # 不能简单按 ? 序号映射列（会把后续参数整体错位）。
+            if columns and values_text.startswith('('):
+                depth = 0
+                end = -1
+                for i, ch in enumerate(values_text):
+                    if ch == '(':
+                        depth += 1
+                    elif ch == ')':
+                        depth -= 1
+                        if depth == 0:
+                            end = i
+                            break
+                inner = values_text[1:end] if end > 0 else ''
+                # 仅处理单行 VALUES（多行元组回落旧逻辑）
+                tail = values_text[end + 1:] if end > 0 else ''
+                if end > 0 and '(' not in tail:
+                    exprs = []
+                    buf = []
+                    d = 0
+                    for ch in inner:
+                        if ch == '(':
+                            d += 1
+                        elif ch == ')':
+                            d -= 1
+                        if ch == ',' and d == 0:
+                            exprs.append(''.join(buf).strip())
+                            buf = []
+                        else:
+                            buf.append(ch)
+                    exprs.append(''.join(buf).strip())
+                    pidx = 0
+                    for si, expr in enumerate(exprs):
+                        for _ in range(expr.count('?')):
+                            if si < len(columns):
+                                _conv(pidx, columns[si], types)
+                            pidx += 1
+                    return out
+            placeholder_count = values_text.count('?')
             for pos in range(placeholder_count):
                 if columns:
                     _conv(pos, columns[pos % len(columns)], types)

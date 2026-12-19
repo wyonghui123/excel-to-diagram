@@ -1070,6 +1070,10 @@ class RuleConfigPublishService:
         except (TypeError, ValueError):
             return str(parsed)
 
+    def normalize_target(self, target: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """公开归一入口：供 diff / 运营工具复用同一套 schema 归一逻辑。"""
+        return self._normalize(target, payload)
+
     def _normalize(self, target: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         spec = self._spec(target)
         if target == 'contract_clause_rule':

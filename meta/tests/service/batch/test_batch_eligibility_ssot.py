@@ -33,6 +33,15 @@ from meta.services.stock_availability_service import (  # noqa: E402
 )
 from meta.services.wave_allocation_service import WaveAllocationService  # noqa: E402
 
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 pytestmark = pytest.mark.unit
 
 BASE_SCHEMA = """
@@ -80,7 +89,7 @@ class MemDS:
 
 
 def _build_db():
-    conn = sqlite3.connect(':memory:')
+    conn = _tds.new_compat_conn()
     conn.executescript(BASE_SCHEMA)
     conn.executescript(BALANCE_DDL)
     from meta.migrations import v196__batch_foundation as v196

@@ -20,6 +20,15 @@ import time
 import pytest
 from typing import Dict, Any, List
 
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 # ---------------------------------------------------------------------------
 # 目标 API（待实现，RED 阶段全部 import 应失败 / 调用应 raise NotImplementedError）
@@ -222,7 +231,7 @@ class TestPerformanceBaselines:
         assert baseline.exists(), "缺少权限缓存性能 baseline"
 
         import json
-        data = json.loads(baseline.read_text(encoding="utf-8"))
+        data = _tds.loads_json(baseline.read_text(encoding="utf-8"))
         assert "baseline_qps" in data, "baseline 必须包含 baseline_qps"
         assert "target_qps" in data, "baseline 必须包含 target_qps"
         assert data["target_qps"] >= data["baseline_qps"] * 5, \

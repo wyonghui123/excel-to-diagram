@@ -25,6 +25,13 @@ from meta.services.type_definition_guard_service import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 class _FakeDS:
     """按 SQL 特征片段分流，只覆盖守卫与删除引用检查用到的查询。"""
 

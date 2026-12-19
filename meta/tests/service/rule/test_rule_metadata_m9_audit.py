@@ -118,7 +118,32 @@ def test_frontend_hardcoded_axis_is_detected(tmp_path, monkeypatch):
     assert 'FRONTEND_METADATA_HARDCODE' in _codes(findings)
 
 
-def test_metadata_gate_runner_and_unknown_step():
+def test_extension_owner_drift_is_detected(monkeypatch):
+    from meta.core import rule_extensions as rext
+
+    monkeypatch.setattr(rext, 'EXTENSION_KINDS', ('fact_provider',))
+    findings = audit.audit_metadata_consistency()
+    assert 'EXTENSION_OWNER_DIVERGE' in _codes(findings)
+
+
+def test_rule_ops_csv_contract_drift_is_detected(monkeypatch):
+    from meta.services import rule_ops_service as rops
+
+    monkeypatch.setattr(
+        rops, 'ENTRY_CSV_COLUMNS', ('seq', 'not_in_schema'))
+    findings = audit.audit_metadata_consistency()
+    assert 'RULE_OPS_CSV_CONTRACT_DIVERGE' in _codes(findings)
+
+
+def test_owner_error_codes_drift_is_detected(monkeypatch):
+    monkeypatch.setattr(
+        rcf, 'RULE_CUSTOM_FIELD_ERROR_CODES',
+        ('RULE_CUSTOM_FIELD_MISSING', 'RULE_CUSTOM_FIELD_MISSING'))
+    findings = audit.audit_metadata_consistency()
+    assert 'OWNER_ERROR_CODES_DIVERGE' in _codes(findings)
+
+
+def test_metadata_gate_runner_and_unknown_step(tmp_path):
     calls = []
 
     def fake_runner(argv):
@@ -126,7 +151,8 @@ def test_metadata_gate_runner_and_unknown_step():
         return {'returncode': 0, 'stdout': 'ok', 'stderr': ''}
 
     report = metadata_gate.run_gate(
-        ['declaration_gate', 'migration_policy'], runner=fake_runner)
+        ['declaration_gate', 'migration_policy'], runner=fake_runner,
+        migrations_dir=tmp_path)
     assert report['ok'] is True
     assert report['steps'][0]['name'] == 'declaration_gate'
     assert calls

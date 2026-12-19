@@ -556,6 +556,7 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
     try:
         from meta.core import rule_customization as rc
         from meta.core import rule_custom_fields as rcf
+        from meta.core import rule_extensions as rext
         from meta.core import rule_model_bundle as rmb
         from meta.core import rule_package as rp
         from meta.core import schema_metadata as sm
@@ -659,6 +660,31 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
             'metadata_consistency', 'error', 'PACKAGE_TARGET_DIVERGE',
             'PACKAGE_COMPONENT_TARGETS 含未知 RULE_TARGETS 目标: %s'
             % ','.join(unknown_package_targets)))
+
+    # 4b) M9/M10 owner 错误码契约（唯一 / 大写蛇形 / 归属前缀）
+    owner_code_sets = (
+        ('rule_custom_fields', rcf.RULE_CUSTOM_FIELD_ERROR_CODES,
+         ('RULE_CUSTOM_FIELD_',)),
+        ('rule_customization', rc.RULE_CUSTOMIZATION_ERROR_CODES,
+         ('RULE_CUSTOMIZATION_', 'RULE_VARIANT_')),
+        ('rule_package', rp.RULE_PACKAGE_ERROR_CODES, ('RULE_PACKAGE_',)),
+        ('rule_model_bundle', rmb.RULE_MODEL_BUNDLE_ERROR_CODES,
+         ('RULE_MODEL_BUNDLE_',)),
+        ('rule_extensions', rext.EXTENSION_ERROR_CODES, ('RULE_EXTENSION_',)),
+    )
+    for owner_name, codes, prefixes in owner_code_sets:
+        values = tuple(codes or ())
+        if not values or len(set(values)) != len(values):
+            findings.append(_finding(
+                'metadata_consistency', 'error', 'OWNER_ERROR_CODES_DIVERGE',
+                '%s 错误码集合为空或存在重复' % owner_name))
+        for code in values:
+            text = str(code or '')
+            if (not text.isupper() or text.replace('_', '').isalnum() is False
+                    or not text.startswith(prefixes)):
+                findings.append(_finding(
+                    'metadata_consistency', 'error', 'OWNER_ERROR_CODES_DIVERGE',
+                    '%s 错误码格式/前缀非法: %r' % (owner_name, code)))
 
     # 5) M9 新 schema（若已落地）：owner 动态枚举不得写第二份 enum_values
     for schema_name, field_ids in (
@@ -813,6 +839,33 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
         findings.append(_finding(
             'metadata_consistency', 'error',
             'EXTENSION_OWNER_CHECK_FAILED', str(exc)))
+
+    # 5d) M10c 运营 CSV 列契约（必须由 decision_table_entry schema 派生）
+    try:
+        from meta.core.schema_metadata import schema_field_map
+        from meta.services import rule_ops_service as rops
+        schema_columns = {
+            str((meta or {}).get('db_column') or field_id)
+            for field_id, meta in schema_field_map('decision_table_entry').items()
+        }
+        try:
+            columns = [item['column'] for item in rops.csv_columns()]
+        except Exception as exc:  # noqa: BLE001
+            findings.append(_finding(
+                'metadata_consistency', 'error', 'RULE_OPS_CSV_CONTRACT_DIVERGE',
+                'rule_ops CSV 列无法从 decision_table_entry schema 派生: %s'
+                % exc))
+        else:
+            if (columns != list(rops.ENTRY_CSV_COLUMNS)
+                    or not set(columns) <= schema_columns):
+                findings.append(_finding(
+                    'metadata_consistency', 'error', 'RULE_OPS_CSV_CONTRACT_DIVERGE',
+                    'rule_ops CSV 列必须来自 decision_table_entry schema: %r'
+                    % (columns,)))
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'metadata_consistency', 'error',
+            'RULE_OPS_CSV_CONTRACT_CHECK_FAILED', str(exc)))
 
     # 6) M9d 控制参数 owner 契约（维度 / 值类型 / 布尔字面量 / 无新宽表）
     try:

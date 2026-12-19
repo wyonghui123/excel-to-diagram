@@ -245,6 +245,225 @@ def evaluate_decision_table(code: str):
         return error_response('决策表求值失败', status=500)
 
 
+# ----------------------------------------------------------------------
+# M10c 规则运营（测试场景 / CSV 导入导出 / where-used / diff）
+# ----------------------------------------------------------------------
+
+_RULE_OPS_HTTP_STATUS = {
+    'RULE_OPS_NOT_FOUND': 404,
+    'RULE_OPS_PERMISSION_DENIED': 403,
+    'RULE_OPS_TARGET_INVALID': 400,
+    'RULE_OPS_INVALID_INPUT': 400,
+    'RULE_OPS_CSV_INVALID': 400,
+    'RULE_OPS_CSV_FORMULA_FORBIDDEN': 400,
+    'RULE_OPS_HASH_MISMATCH': 400,
+    'RULE_OPS_VALIDATION_FAILED': 400,
+}
+
+
+def _rule_ops_service():
+    from meta.core.tenant_context import current_tenant_id
+    from meta.services.rule_ops_service import RuleOpsService
+
+    user = _current_user()
+    try:
+        tenant_id = current_tenant_id()
+    except Exception:  # noqa: BLE001
+        tenant_id = None
+    actor = str(user.get('username') or user.get('user_id') or 'api')
+    return RuleOpsService(tenant_id=tenant_id, actor=actor)
+
+
+def _rule_ops_error(exc) -> Any:
+    return error_response(
+        getattr(exc, 'message', None) or str(exc),
+        status=_RULE_OPS_HTTP_STATUS.get(getattr(exc, 'code', ''), 400),
+        error_code=getattr(exc, 'code', 'RULE_OPS_INVALID_INPUT'),
+        details={'context': getattr(exc, 'context', {}) or {}})
+
+
+@rule_center_bp.route('/ops/decision-tables/<code>/scenarios', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def list_rule_ops_scenarios(code: str):
+    from meta.services.rule_ops_service import RuleOpsError
+
+    try:
+        items = _rule_ops_service().list_scenarios(code)
+        return ok({'items': items, 'total': len(items)})
+    except RuleOpsError as e:
+        return _rule_ops_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to list rule ops scenarios: %s', e)
+        return error_response('查询测试场景失败', status=500)
+
+
+@rule_center_bp.route('/ops/decision-tables/<code>/scenarios', methods=['POST'])
+@login_required
+@require_permission('rule_center:write')
+def save_rule_ops_scenario(code: str):
+    from meta.services.rule_ops_service import RuleOpsError
+
+    payload = request.get_json(force=True, silent=True) or {}
+    user = _current_user()
+    try:
+        item = _rule_ops_service().save_scenario(
+            code, payload.get('name') or '',
+            payload.get('record') or payload.get('data') or {},
+            context=payload.get('context'),
+            customization_context=payload.get('customization_context'),
+            case_id=payload.get('case_id'),
+            user_id=user.get('user_id') or user.get('username'))
+        return ok(item)
+    except RuleOpsError as e:
+        return _rule_ops_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to save rule ops scenario: %s', e)
+        return error_response('保存测试场景失败', status=500)
+
+
+@rule_center_bp.route(
+    '/ops/decision-tables/<code>/scenarios/<case_id>', methods=['DELETE'])
+@login_required
+@require_permission('rule_center:write')
+def delete_rule_ops_scenario(code: str, case_id: str):
+    from meta.services.rule_ops_service import RuleOpsError
+
+    user = _current_user()
+    try:
+        _rule_ops_service().delete_scenario(
+            case_id, user_id=user.get('user_id') or user.get('username'))
+        return ok({'deleted': True, 'case_id': case_id, 'table_code': code})
+    except RuleOpsError as e:
+        return _rule_ops_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to delete rule ops scenario: %s', e)
+        return error_response('删除测试场景失败', status=500)
+
+
+@rule_center_bp.route(
+    '/ops/decision-tables/<code>/scenarios/run', methods=['POST'])
+@login_required
+@require_permission('rule_center:read')
+def run_rule_ops_scenario(code: str):
+    from meta.services.rule_ops_service import RuleOpsError
+
+    payload = request.get_json(force=True, silent=True) or {}
+    try:
+        result = _rule_ops_service().run_scenario(
+            code,
+            record=payload.get('record') or payload.get('data'),
+            context=payload.get('context'),
+            config_mode=payload.get('config_mode') or 'baseline',
+            customization_context=payload.get('customization_context'),
+            case_id=payload.get('case_id'))
+        return ok(result)
+    except RuleOpsError as e:
+        return _rule_ops_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to run rule ops scenario: %s', e)
+        return error_response('测试场景试算失败', status=500)
+
+
+@rule_center_bp.route(
+    '/ops/decision-tables/<code>/csv/export', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def export_rule_ops_csv(code: str):
+    from meta.services.rule_ops_service import RuleOpsError
+
+    try:
+        result = _rule_ops_service().export_table_csv(
+            code, include_draft=_as_bool(request.args.get('include_draft')) is True)
+        return ok(result)
+    except RuleOpsError as e:
+        return _rule_ops_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to export decision table CSV: %s', e)
+        return error_response('导出决策表 CSV 失败', status=500)
+
+
+@rule_center_bp.route(
+    '/ops/decision-tables/<code>/csv/import', methods=['POST'])
+@login_required
+@require_permission('rule_center:write')
+def import_rule_ops_csv(code: str):
+    from meta.services.rule_ops_service import RuleOpsError
+
+    payload = request.get_json(force=True, silent=True) or {}
+    user = _current_user()
+    try:
+        result = _rule_ops_service().import_entries_to_draft(
+            code, payload.get('csv') or payload.get('csv_text') or '',
+            dry_run=bool(payload.get('dry_run')),
+            expected_hash=payload.get('expected_hash'),
+            user_id=user.get('user_id') or user.get('username'),
+            user_name=user.get('username'))
+    except RuleOpsError as e:
+        return _rule_ops_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to import decision table CSV: %s', e)
+        return error_response('导入决策表 CSV 失败', status=500)
+    if not result.get('ok'):
+        errors = result.get('errors') or []
+        code_value = errors[0].get('code') if errors else 'RULE_OPS_CSV_INVALID'
+        return error_response(
+            'CSV 导入校验失败', status=400, error_code=code_value,
+            details=result)
+    return ok(result)
+
+
+@rule_center_bp.route('/ops/where-used', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def rule_ops_where_used():
+    from meta.services.rule_ops_service import RuleOpsError
+
+    try:
+        result = _rule_ops_service().where_used(
+            request.args.get('target_type') or '',
+            request.args.get('target_key') or '')
+        return ok(result)
+    except RuleOpsError as e:
+        return _rule_ops_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to run where-used analysis: %s', e)
+        return error_response('影响分析失败', status=500)
+
+
+@rule_center_bp.route(
+    '/ops/decision-tables/<code>/diff', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def rule_ops_decision_table_diff(code: str):
+    from meta.services.rule_ops_service import RuleOpsError
+
+    try:
+        return ok(_rule_ops_service().diff_draft_active(code))
+    except RuleOpsError as e:
+        return _rule_ops_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to diff decision table %s: %s', code, e)
+        return error_response('决策表差异计算失败', status=500)
+
+
+@rule_center_bp.route('/ops/bundles/diff', methods=['POST'])
+@login_required
+@require_permission('rule_center:read')
+def rule_ops_bundle_diff():
+    from meta.services.rule_ops_service import RuleOpsError
+
+    payload = request.get_json(force=True, silent=True) or {}
+    try:
+        return ok(_rule_ops_service().diff_bundles(
+            payload.get('before') or {}, payload.get('after') or {}))
+    except RuleOpsError as e:
+        return _rule_ops_error(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to diff bundles: %s', e)
+        return error_response('bundle 差异计算失败', status=500)
+
+
 @rule_center_bp.route('/decision-definitions', methods=['GET'])
 @login_required
 @require_permission('rule_center:read')

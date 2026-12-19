@@ -49,6 +49,15 @@ from meta.services.sales_order_guard_service import (
     SalesOrderGuardService,
 )
 
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 PO = {
     'id': 11,
     'order_no': 'IPO-0001',
@@ -135,7 +144,7 @@ def test_build_so_line_copies_price_and_trace():
     assert line['source_purchase_order_line_id'] == 101
     assert line['line_no'] == '0001'
     assert line['net_amount'] == 125.0
-    trace = json.loads(line['price_trace'])
+    trace = _tds.loads_json(line['price_trace'])
     assert trace['po_id'] == 11
     assert trace['po_line_id'] == 101
     assert trace['po_unit_price'] == 12.5

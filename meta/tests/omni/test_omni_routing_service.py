@@ -15,6 +15,15 @@ from meta.tests.omni.omni_fixtures import (
     build_omni_conn,
 )
 
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 pytestmark = pytest.mark.unit
 
 MOMENT = '2026-12-15 10:00:00'
@@ -203,7 +212,7 @@ def test_decide_writes_line_decision_rule_hit_and_is_idempotent():
     assert len(logs) == 1
     assert logs[0]['rule_id'] == rule_id
     assert logs[0]['outcome'] == 'applied'
-    detail = json.loads(logs[0]['action_result'])
+    detail = _tds.loads_json(logs[0]['action_result'])
     assert detail['selected_location_id'] == LOCATION_ID
     assert detail['score_breakdown']
     # 幂等重放同 trace_key 不重复写命中日志

@@ -15,6 +15,13 @@ import pytest
 from meta.services import fulfillment_action_registrations as reg
 
 
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
+
 pytestmark = pytest.mark.unit
 
 

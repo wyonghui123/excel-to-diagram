@@ -205,6 +205,8 @@
         {{ messages.save_draft || '保存草稿' }}
       </el-button>
     </div>
+
+    <RuleOpsPanel v-if="target === 'decision_table' && tableCode" :code="tableCode" />
   </div>
 </template>
 
@@ -219,6 +221,8 @@ import {
   normalizeDecisionDependencies,
   normalizeDecisionTableEntries,
 } from '@/views/RuleCenter/decisionConfig'
+import RuleOpsPanel from '@/views/RuleCenter/RuleOpsPanel.vue'
+import { decisionTableCodeOf } from '@/views/RuleCenter/ruleOps'
 
 const props = defineProps({
   target: { type: String, required: true },
@@ -238,6 +242,7 @@ const natural = String(props.row?.rule_key || '').split(':').slice(1).join(':')
 
 const customizationAxes = computed(() => props.meta?.customization?.axes || [])
 const variantTargetTypes = computed(() => props.meta?.customization?.target_types || [])
+const tableCode = computed(() => decisionTableCodeOf(props.row) || natural)
 
 const form = reactive({
   name: props.row?.name || detail.name || natural,

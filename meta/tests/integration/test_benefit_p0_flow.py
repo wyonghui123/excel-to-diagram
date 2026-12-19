@@ -33,6 +33,15 @@ from meta.services import benefit_enrollment_service as enrollment_service
 from meta.services import benefit_plan_service as plan_service
 from meta.services import payroll_period_service as period_service
 
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 EMPLOYMENT_DDL = """CREATE TABLE employment (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     employee_id INTEGER,
@@ -123,7 +132,7 @@ EMPLOYMENT_ID = 10
 
 @pytest.fixture
 def conn():
-    connection = sqlite3.connect(':memory:')
+    connection = _tds.new_compat_conn()
     connection.row_factory = sqlite3.Row
     for _name, ddl, index_sqls in v545.TABLES:
         connection.execute(ddl)
@@ -272,7 +281,7 @@ def test_福利P0全链路串行(conn):
     assert round(active['coverage_amount'], 2) == 50000.00
     assert round(active['employee_contribution'], 2) == 248.00
     assert round(active['employer_contribution'], 2) == 372.00
-    snapshot = json.loads(active['calc_snapshot_json'])
+    snapshot = _tds.loads_json(active['calc_snapshot_json'])
     assert round(float(snapshot['amounts']['employee']), 2) == 248.00
     assert round(float(snapshot['amounts']['employer']), 2) == 372.00
 

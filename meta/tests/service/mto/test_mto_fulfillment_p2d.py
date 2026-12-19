@@ -18,6 +18,15 @@ from meta.services import work_order_completion
 from meta.tests.shared.mocks import MemDataSource
 from meta.tests.shared.schema_subset import create_tables
 
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 pytestmark = pytest.mark.unit
 
 TABLES = ['work_orders', 'work_order_components', 'deliveries',
@@ -33,7 +42,7 @@ def _next() -> int:
 
 @pytest.fixture()
 def ds():
-    conn = sqlite3.connect(':memory:', isolation_level=None)
+    conn = _tds.new_compat_conn()
     create_tables(conn, TABLES)
     yield MemDataSource(conn)
     conn.close()
@@ -302,7 +311,7 @@ def test_tri_reconcile_handler_derives_unattributed_tasks_idempotently(
     assert tasks[0]['origin_key'] == shadow.build_unattributed_origin_key(
         work_order_id, AS_OF)
     assert tasks[0]['task_kind'] == 'wms_count'
-    inputs = json.loads(tasks[0]['inputs'])
+    inputs = _tds.loads_json(tasks[0]['inputs'])
     assert inputs['work_order_id'] == work_order_id
     assert inputs['attribution'] == 'over_shipped'
 

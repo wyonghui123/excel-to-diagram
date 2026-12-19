@@ -25,6 +25,15 @@ from meta.core.analytical_engine import (
     AnalyticalEngine, OlapQueryCache, HierarchyNavigation, DimensionMember
 )
 
+from meta.tests import test_db_support as _tds
+
+
+@pytest.fixture(autouse=True)
+def _p2_tenant_ctx():
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
+
 
 def _get_test_db_path():
     """获取测试用临时数据库路径"""
@@ -37,7 +46,7 @@ class TestHierarchyNavigation:
     def setup_engine(self):
         from meta.core.sql_adapters import SQLiteAdapter
 
-        self.ds = SQLiteAdapter()
+        self.ds = _tds.new_compat_conn()
         self.ds.connect(path=_get_test_db_path())
         self.engine = AnalyticalEngine(self.ds)
 
@@ -132,7 +141,7 @@ class TestDimensionMembers:
         self._tmpfile = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
         self._tmpfile.close()
 
-        self.ds = SQLiteAdapter()
+        self.ds = _tds.new_compat_conn()
         self.ds.connect(path=self._tmpfile.name)
 
         self.ds.execute("""
@@ -332,7 +341,7 @@ class TestExecuteOlapWithCache:
         self._tmpfile = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
         self._tmpfile.close()
 
-        self.ds = SQLiteAdapter()
+        self.ds = _tds.new_compat_conn()
         self.ds.connect(path=self._tmpfile.name)
 
         self.ds.execute("""
@@ -415,7 +424,7 @@ class TestAnalyticalSummary:
     def setup_engine(self):
         from meta.core.sql_adapters import SQLiteAdapter
 
-        self.ds = SQLiteAdapter()
+        self.ds = _tds.new_compat_conn()
         self.ds.connect(path=_get_test_db_path())
         self.engine = AnalyticalEngine(self.ds)
 
@@ -456,7 +465,7 @@ class TestDimensionHierarchyEnhanced:
     def setup_engine(self):
         from meta.core.sql_adapters import SQLiteAdapter
 
-        self.ds = SQLiteAdapter()
+        self.ds = _tds.new_compat_conn()
         self.ds.connect(path=_get_test_db_path())
         self.engine = AnalyticalEngine(self.ds)
 
