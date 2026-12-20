@@ -172,6 +172,7 @@
 |------|--------|----------|
 | 2026-12-20 | AI Assistant | **L18 18.1/18.2 完成**: `drift_check` 修复系统列误报/跳过视图与运行期表/尊重 `--local`/`--strict` 仅对基线外新增 drift 阻断；新增 `drift_check_baseline.json` 存量豁免与 CI `Schema drift guard`；刷新 `.drift_report.json`；`schema_lint` 增 LINT-9 单库裸表名唯一性守卫 + `test_drift_and_table_naming.py` |
 | 2026-12-20 | AI Assistant | **L18 18.3/18.4/18.5 完成**: 删除死字段 `MetaField.data_quality_rules`（`skip_auto_menu` 已实现）；`server.py` 明确自动菜单 INSERT OR IGNORE → 手工声明 UPSERT 覆盖的单一归属/顺序约定；复核 `allowed_platform_modules` 加载期强制（APP-002/FR-011）为既有实现 |
+| 2026-12-20 | AI Assistant | **L18 18.8/18.9 完成**: 18.8 评估维持 `aspects` 复用，`schema_lint` 增 LINT-10 禁止未评估 `extends/inherits`；18.9 明确规则型对象菜单暴露只由显式 UI 元数据（`ui_view_config.list.columns`/`skip_auto_menu`/`menu_eligibility`）+ 手工声明决定、不按命名推断，守卫 `test_l18_meta_policy.py` |
 | 2026-11-17 | AI Assistant | **L19 期初建模 19.1.1/19.1.2/19.1.3 完成**: 新增 v285 控制参数 `inventory_enable_date` / `inventory_initialization_closed`；调整单创建/过账/红冲三处闸门（期初日期 < 启用日期 ≤ 正常单据日期，初始化结束后禁止新增/过账/红冲期初）；删除未接线的 `InventoryOpeningService` 及其测试，期初唯一写入口收敛为 opening 调整单 |
 | 2026-10-26 | AI Assistant | **新增 L18 元模型驱动架构治理**: 按「YAML → registry → DDL → 菜单/权限/UI」四段链路评估出 9 项（P0 2 项 / P1 5 项 / P2 2 项），含证据基线（drift_report 陈旧、table_prefix 未实现、菜单双写入者、DDL 双通道、死声明、设计态/运行态双轨、模块约束无执行点、无对象继承、规则型 BO 口径不一致）与推进顺序 |
 | 2026-07-13 16:40 | 协调智能体 | **审计恢复方向确认 + multipart 污染修复 + P0 升级** (TODO_LONGTERM.md v2)<br/>- 创建 `docs/HANDOFF_object_recovery.md` 接手文档 (L13 阶段 1-3)<br/>- 实测: AM-ROLE audit_logs 主实体 100% 完整, 关联 26/28 (缺 2)<br/>- 实测: 4 个 audit 缺口 (role_menu + role_dim_scope 完全无 audit)<br/>- **L8.5 紧急 P0 (新)**: multipart 污染 bug, 影响今天 4 个文件 (2 zip + monitor_prod.py + verify_deployment.py)<br/>- 临时修复 3 个文件 (移除 multipart 头), v002 zip 清理后 82286200 字节<br/>- **L11.3 升级**: DELETE 二次确认 + L13 强绑定<br/>- **新增 L15 (监控) L16 (SSH) L17 (部署前检查)**<br/>- L8.2 observability /api/upload_multi 待二次确认 (可能与 L8.5 是同一个 bug) |
@@ -403,7 +404,7 @@
 **目标**: 让「YAML 声明 → registry → DDL 物化 → 菜单/权限/UI 派生」四段链路可度量、可校验、单一权威
 
 > 评估口径: 以元模型驱动架构的四段链路为基准，逐段检查「声明是否生效、是否有唯一权威、是否可自动发现漂移」。
-> 进展（2026-12-20）：**18.1–18.5、18.7 已完成**；18.6 待收敛 DDL 权威（`schema_sync_guard` 已存在），18.8/18.9 已给评估口径待后续决策。18.1 drift_check 修复系统列误报（tenant_id/uid/updated_at 按生成器规则归一）、跳过视图/写锚/运行期表、真正使用 `--local`、非严格不阻断；新增存量基线 `meta/tools/drift_check_baseline.json`（仅 `permission` / `permission_set_dimension_scope` 遗留列，新增 drift fail-closed），`.drift_report.json` 以 fresh DB 刷新，CI 新增 `Schema drift guard` 步骤；18.2 采用显式「单库裸表名」约束：`schema_lint` 新增 LINT-9 全局物理表名唯一性（`table_prefix` 仍保留作未来独立库形态扩展点），守卫测试 `test_drift_and_table_naming.py`；18.3 `skip_auto_menu` 已实现并测试（旧证据过期），删除死字段 `MetaField.data_quality_rules`；18.4 复核确认既有「自动菜单 `INSERT OR IGNORE`(auto_generated=1) → 手工声明 UPSERT 覆盖(auto_generated=0)」的按行归属与启动顺序语义（`server.py` 先 auto 后 manual；手工声明为最终权威、stale 清理只删手工行）；18.5 `allowed_platform_modules` 已在 `app_loader` 加载期强制（APP-002 + `test_platform_gates_all.py` FR-011），旧证据过期。
+> 进展（2026-12-20）：**18.1–18.5、18.7–18.9 已完成**；18.6 待收敛 DDL 权威（`schema_sync_guard` 已存在；迁移优先权威仍待单独排期）。18.1 drift_check 修复系统列误报（tenant_id/uid/updated_at 按生成器规则归一）、跳过视图/写锚/运行期表、真正使用 `--local`、非严格不阻断；新增存量基线 `meta/tools/drift_check_baseline.json`（仅 `permission` / `permission_set_dimension_scope` 遗留列，新增 drift fail-closed），`.drift_report.json` 以 fresh DB 刷新，CI 新增 `Schema drift guard` 步骤；18.2 采用显式「单库裸表名」约束：`schema_lint` 新增 LINT-9 全局物理表名唯一性（`table_prefix` 仍保留作未来独立库形态扩展点），守卫测试 `test_drift_and_table_naming.py`；18.3 `skip_auto_menu` 已实现并测试（旧证据过期），删除死字段 `MetaField.data_quality_rules`；18.4 复核确认既有「自动菜单 `INSERT OR IGNORE`(auto_generated=1) → 手工声明 UPSERT 覆盖(auto_generated=0)」的按行归属与启动顺序语义（`server.py` 先 auto 后 manual；手工声明为最终权威、stale 清理只删手工行）；18.5 `allowed_platform_modules` 已在 `app_loader` 加载期强制（APP-002 + `test_platform_gates_all.py` FR-011），旧证据过期。
 
 | 子任务 | 工作量 | 优先级 | 状态 |
 |--------|--------|--------|------|
@@ -414,8 +415,8 @@
 | 18.5 平台模块约束执行点: `allowed_platform_modules` 落到加载期断言 | 0.5d | P1 | ✅ DONE (既有实现，复核确认) |
 | 18.6 DDL 权威收敛: 启动 sync 与冻结迁移二选一（迁移优先，sync 降级为校验） | 2d | P1 | TODO（注：`schema_sync_guard` 声明哈希守卫已存在，迁移优先权威仍待收敛） |
 | 18.7 设计态/运行态同步契约: `business_objects` 表与 BO YAML 的字段对齐规则 | 1d | P1 | ✅ DONE (2026-12-20，fresh drift 复核对齐；剩余 permission 历史列入 baseline) |
-| 18.8 对象继承/组合: `aspects` 之外评估 `extends`，消 138 对象重复声明 | 2d | P2 | TODO（评估结论：暂缓，避免 loader/generator 继承复杂度） |
-| 18.9 规则型 BO 暴露口径统一: 菜单/权限策略按对象类别收敛 | 0.5d | P2 | TODO（建议口径：规则型 BO 默认不自动生成菜单，由规则中心/所属业务页承载，显式手工声明保留） |
+| 18.8 对象继承/组合: `aspects` 之外评估 `extends`，消 138 对象重复声明 | 2d | P2 | ✅ DONE (2026-12-20，评估维持 aspects；LINT-10 禁止 extends/inherits) |
+| 18.9 规则型 BO 暴露口径统一: 菜单/权限策略按对象类别收敛 | 0.5d | P2 | ✅ DONE (2026-12-20，口径：菜单暴露只由显式 UI 元数据+手工声明决定，不按命名推断；守卫 `test_l18_meta_policy.py`) |
 
 **关键证据（评估基线）**:
 

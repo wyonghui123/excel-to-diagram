@@ -14,6 +14,7 @@
   LINT-8 baseline 死豁免（命中数 0）：默认告警，--fail-on-stale 计违规
   LINT-9 单库裸表名约束（L18 18.2）：可生成物理表的对象全局唯一 table_name，
          视图/写锚/运行期托管表不生成 DDL 跳过
+  LINT-10 对象继承约束（L18 18.8）：复用仅允许 aspects；禁止未评估的 extends/inherits 声明
 
 用法:
   python -m meta.tools.schema_lint            # 文本报告；有违规 exit 1
@@ -259,6 +260,18 @@ def _lint_single_db_bare_table_names(
     return issues
 
 
+def _lint_extends_inherits(schema: Dict[str, Any]) -> List[Dict[str, str]]:
+    """LINT-10：对象继承/组合仅允许 aspects，禁止未评估的 extends/inherits。"""
+    issues: List[Dict[str, str]] = []
+    object_id = str(schema.get('id'))
+    for key in ('extends', 'inherits'):
+        if schema.get(key):
+            issues.append(_violation(
+                'LINT-10', object_id, key,
+                '对象复用仅允许 aspects；{0} 继承尚未评估落地，禁止声明'.format(key)))
+    return issues
+
+
 _CHECKERS = (
     _lint_field_channels,
     _lint_enum_binding,
@@ -267,6 +280,7 @@ _CHECKERS = (
     _lint_reason_code,
     _lint_boolean_naming,
     _lint_reason_relations,
+    _lint_extends_inherits,
 )
 
 
@@ -329,7 +343,7 @@ def run_all(directory: Path = _SCHEMA_DIR,
 
 def format_report(issues: Sequence[Dict[str, str]]) -> str:
     if not issues:
-        return 'OK: Schema Lint LINT-1–LINT-9 全绿'
+        return 'OK: Schema Lint LINT-1–LINT-10 全绿'
     lines = ['FAIL: Schema Lint 违规 {0} 处'.format(len(issues))]
     for issue in issues:
         target = issue['object']
