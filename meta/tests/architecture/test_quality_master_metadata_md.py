@@ -46,12 +46,15 @@ QUALITY_PERMISSIONS = {
     'quality_inspection:record', 'quality_inspection:complete',
     'quality_inspection:cancel', 'quality_inspection:override_release',
 }
-#: T-Q5b：绑定全局枚举的字段 → enum_type_id
+#: T-Q5b / P2-1：绑定全局枚举的字段 → enum_type_id
 ENUM_BINDINGS = {
     ('inspection_plan', 'inspection_type'): 'quality_inspection_type',
     ('inspection', 'inspection_type'): 'quality_inspection_type',
     ('inspection_characteristic', 'severity'): 'quality_severity',
     ('inspection_line', 'severity'): 'quality_severity',
+    ('inspection_plan', 'sampling_method'): 'quality_sampling_method',
+    ('inspection_plan_line', 'sampling_method'): 'quality_sampling_method',
+    ('inspection', 'sampling_method'): 'quality_sampling_method',
 }
 CRUD_SUFFIXES = ('create', 'read', 'update', 'delete')
 #: 审计派生虚拟字段（meta/core/audit_derived_fields.py 全对象统一注入，非 DDL 列）
@@ -67,8 +70,8 @@ ALLOWED_VALUE_HELP_RELATION_GAPS = {
 ALLOWED_DUPLICATE_LOCAL_ENUMS = set()
 ALLOWED_ENUM_FIELDS = {
     'inspection_characteristic': {'data_type', 'severity', 'status'},
-    'inspection_plan': {'inspection_type', 'status'},
-    'inspection_plan_line': set(),
+    'inspection_plan': {'inspection_type', 'status', 'sampling_method'},
+    'inspection_plan_line': {'sampling_method'},
     'inspection': {
         'inspection_type', 'source_doc_type', 'quality_status_before',
         'scope_type', 'sampling_method', 'serial_disposition_mode',
@@ -294,10 +297,13 @@ def test_tq9_4_enum_fields_inventory():
 
 
 def test_tq5b_enum_seed_and_reserved_value_annotations():
-    """T-Q5b：绑定枚举由迁移种子落库；预留值 label 显式标注「预留」。"""
+    """T-Q5b / P2-1：绑定枚举由迁移种子落库；预留值 label 显式标注「预留」。"""
     from meta.migrations import v635__quality_metadata_alignment as v635
+    from meta.migrations import v638__quality_sampling_policy_seed as v638
 
     seed = {item['id']: {v[0] for v in item['values']} for item in v635.ENUM_TYPES}
+    seed.update({item['id']: {v[0] for v in item['values']}
+                 for item in v638.ENUM_TYPES})
     schemas = _all_schemas()
     for (name, fid), enum_type_id in ENUM_BINDINGS.items():
         field = [f for f in schemas[name]['fields'] if f.get('id') == fid][0]
@@ -307,7 +313,10 @@ def test_tq5b_enum_seed_and_reserved_value_annotations():
         ('inspection_plan', 'inspection_type'): {'production'},
         ('inspection', 'inspection_type'): {'production'},
         ('inspection', 'source_doc_type'): {'delivery', 'inventory', 'production'},
-        ('inspection', 'sampling_method'): {'fixed', 'percentage', 'aql'},
+        # P2-A：fixed / percentage 转正；aql 仍为 P2-B 预留
+        ('inspection', 'sampling_method'): {'aql'},
+        ('inspection_plan', 'sampling_method'): {'aql'},
+        ('inspection_plan_line', 'sampling_method'): {'aql'},
     }
     for (name, fid), codes in reserved.items():
         field = [f for f in schemas[name]['fields'] if f.get('id') == fid][0]
@@ -384,8 +393,11 @@ def test_tq9_7_runtime_semantics_allowlist(tmp_path):
                       if f.get('id') == 'sampling_method'][0]
     reserved_source = {'delivery', 'inventory', 'production'}
     assert reserved_source <= set(_enum_values(source_field))
-    reserved_sampling = set(_enum_values(sampling_field)) - {'full'}
-    assert reserved_sampling
+    # P2-A：fixed / percentage 已启用；aql 仍为预留（统一由 sampling_policy_service 拒绝）
+    sampling_codes = set(_enum_values(sampling_field))
+    reserved_sampling = {'aql'}
+    assert reserved_sampling <= sampling_codes
+    assert {'full', 'fixed', 'percentage'} <= sampling_codes
 
     assigned_source = set(re.findall(
         r"source_doc_type['\"]?\s*[=:]\s*['\"]([a-z_]+)['\"]", service))
@@ -393,8 +405,9 @@ def test_tq9_7_runtime_semantics_allowlist(tmp_path):
         r"sampling_method['\"]?\s*[=:]\s*['\"]([a-z_]+)['\"]", service))
     assert assigned_source <= {'manual', 'receipt'}, sorted(assigned_source)
     assert not (assigned_source & reserved_source)
-    assert assigned_sampling <= {'full'}, sorted(assigned_sampling)
-    assert not (assigned_sampling & reserved_sampling)
+    # P2-A 起抽样由 resolve_sampling 单点解析，服务不再硬编码字面量
+    assert not assigned_sampling, sorted(assigned_sampling)
+    assert 'resolve_sampling' in service
 
 
 def test_tq9_8_yaml_permission_literals_single_source():
@@ -621,3 +634,70 @@ def test_tq5e_derived_readonly_metadata():
         for fid in field_ids:
             assert (fields[fid].get('semantics') or {}).get('readonly_always') is True, (
                 name, fid)
+
+
+SAMPLING_COLUMNS = ('sampling_method', 'sample_size', 'sample_qty_per_unit',
+                    'sampling_percentage')
+
+
+def test_tq8_p2a_sampling_metadata_contract():
+    """P2-1（T-Q8 P2-A）：计划头/行抽样字段元数据、只读集、守卫注册与服务列清单同步。"""
+    schemas = _all_schemas()
+    snapshot_columns = _snapshot_columns()
+    plan = schemas['inspection_plan']
+    plan_line = schemas['inspection_plan_line']
+
+    for name, data in (('inspection_plan', plan), ('inspection_plan_line', plan_line)):
+        fields = {f.get('id'): f for f in data.get('fields') or []}
+        for fid in SAMPLING_COLUMNS:
+            field = fields.get(fid)
+            assert field is not None, (name, fid)
+            assert field.get('nullable') is True, (name, fid)
+            assert field.get('description'), (name, fid)
+        method = fields['sampling_method']
+        assert method.get('type') == 'string', name
+        assert (method.get('value_help') or {}).get('source', {}).get(
+            'enum_type_id') == 'quality_sampling_method', name
+        assert fields['sample_size'].get('type') == 'integer', name
+        pct_constraint = fields['sampling_percentage']['constraints'][0]
+        assert pct_constraint.get('gt') == 0 and pct_constraint.get('lte') == 100, name
+        qpu_constraint = fields['sample_qty_per_unit']['constraints'][0]
+        assert qpu_constraint.get('gt') == 0, name
+        assert set(SAMPLING_COLUMNS) <= snapshot_columns[name], name
+
+    policies = {p.get('id'): set(p.get('fields') or [])
+                for p in (plan.get('field_policies') or [])}
+    for pid in ('inspection_plan_approved_readonly',
+                'inspection_plan_on_hold_readonly',
+                'inspection_plan_obsolete_readonly'):
+        assert set(SAMPLING_COLUMNS) <= policies.get(pid, set()), pid
+
+    plan_guards = {g.get('name') for g in (plan.get('guards') or [])}
+    line_guards = {g.get('name') for g in (plan_line.get('guards') or [])}
+    assert 'inspection_plan_sampling_valid' in plan_guards
+    assert 'inspection_plan_line_sampling_valid' in line_guards
+    from meta.core import guard_registry
+    assert {'inspection_plan_sampling_valid',
+            'inspection_plan_line_sampling_valid'} <= set(guard_registry.GUARDS)
+
+    inspection = schemas['inspection']
+    insp_fields = {f.get('id'): f for f in inspection.get('fields') or []}
+    insp_method = insp_fields['sampling_method']
+    assert (insp_method.get('value_help') or {}).get('source', {}).get(
+        'enum_type_id') == 'quality_sampling_method'
+    for fid in ('sampling_method', 'sample_size', 'sample_qty_per_unit', 'sample_uom'):
+        assert (insp_fields[fid].get('semantics') or {}).get(
+            'readonly_always') is True, fid
+    virtual = insp_fields['sampling_quantity']
+    assert virtual.get('db_column') is None
+    formula = str((virtual.get('computation') or {}).get('formula') or '')
+    assert formula.replace(' ', '') == 'sample_size*sample_qty_per_unit'
+
+    service = open(os.path.join(REPO_ROOT, 'meta', 'services',
+                                'quality_inspection_service.py'),
+                   encoding='utf-8').read()
+    plan_cols_match = re.search(r'PLAN_COLUMNS\s*=\s*\((.*?)\)', service, re.S)
+    assert plan_cols_match
+    for fid in SAMPLING_COLUMNS:
+        assert "'%s'" % fid in plan_cols_match.group(1), fid
+        assert 'l.%s' % fid in service, fid

@@ -2131,6 +2131,56 @@ def inspection_plan_line_parent_draft(ctx: GuardContext) -> GuardResult:
     return GuardResult.pass_()
 
 
+@register('inspection_plan_sampling_valid')
+def inspection_plan_sampling_valid(ctx: GuardContext) -> GuardResult:
+    """P2-1（T-Q8 P2-A）：检验计划头抽样字段校验（方法可用性/互斥/范围/类型白名单）。"""
+    from meta.services.quality_decision import QualityError
+    from meta.services.sampling_policy_service import validate_plan_sampling
+
+    try:
+        validate_plan_sampling(ctx.data_source, ctx.effective_data)
+    except QualityError as exc:
+        return GuardResult.fail(str(exc), exc.field or '', exc.code)
+    except Exception as exc:  # noqa: BLE001 - 夹具缺表/不可用：fail-open
+        logger.debug('[inspection_plan_sampling_valid] skipped: %s', exc)
+    return GuardResult.pass_()
+
+
+@register('inspection_plan_line_sampling_valid')
+def inspection_plan_line_sampling_valid(ctx: GuardContext) -> GuardResult:
+    """P2-1（T-Q8 P2-A）：检验计划行抽样覆盖校验（继承计划头方式 + 字段互斥/范围）。"""
+    from meta.services.quality_decision import QualityError
+    from meta.services.sampling_policy_service import (
+        SAMPLING_FIELDS,
+        validate_line_sampling,
+    )
+
+    effective = dict(ctx.effective_data or {})
+    plan_id = effective.get('plan_id')
+    header = None
+    if plan_id not in (None, '') and ctx.data_source is not None:
+        try:
+            rows = list(ctx.query(
+                'SELECT %s FROM inspection_plans WHERE id=?'
+                % ', '.join(SAMPLING_FIELDS), [plan_id]) or [])
+        except Exception as exc:  # noqa: BLE001 - 夹具缺表/列：不继承头
+            logger.debug('[inspection_plan_line_sampling_valid] 计划头不可读: %s', exc)
+            rows = []
+        if rows:
+            row = rows[0]
+            if hasattr(row, 'keys'):
+                header = {key: row[key] for key in SAMPLING_FIELDS}
+            else:
+                header = dict(zip(SAMPLING_FIELDS, row))
+    try:
+        validate_line_sampling(effective, header=header, conn=ctx.data_source)
+    except QualityError as exc:
+        return GuardResult.fail(str(exc), exc.field or '', exc.code)
+    except Exception as exc:  # noqa: BLE001 - 夹具缺表/不可用：fail-open
+        logger.debug('[inspection_plan_line_sampling_valid] skipped: %s', exc)
+    return GuardResult.pass_()
+
+
 @register('inspection_line_parent_editable')
 def inspection_line_parent_editable(ctx: GuardContext) -> GuardResult:
     """T-Q5c：检验行仅在父检验单 pending / in_progress 状态可增删改。"""

@@ -441,9 +441,98 @@ fields:
     ui:
       widget: textarea
 
+  # P2-1（T-Q8 P2-A）抽样策略默认：空 = 继承控制参数
+  - id: sampling_method
+    name: 默认抽样方式
+    type: string
+    db_column: sampling_method
+    nullable: true
+    max_length: 20
+    description: 计划默认抽样方式（空 = 继承控制参数 quality.sampling.default_method；可用集合由 quality.sampling.enabled_methods 控制）
+    enum_values:
+      - value: full
+        label: 全检
+        color: success
+      - value: fixed
+        label: 固定样本
+        color: info
+      - value: percentage
+        label: 百分比
+        color: warning
+      - value: aql
+        label: AQL（P2-B 预留）
+        color: muted
+    value_help:
+      source:
+        type: enum
+        enum_type_id: quality_sampling_method
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 计划默认抽样方式
+      filterable: true
+      filter_type: enum
+      filter_label: 抽样方式
+    ui:
+      widget: select
+      clearable: true
+
+  - id: sample_size
+    name: 默认样本量
+    type: integer
+    db_column: sample_size
+    nullable: true
+    description: 固定抽样时的抽样单元数（正整数 1≤n≤批量；空 = 继承控制参数；仅 fixed 使用）
+    constraints:
+      - type: numeric_range
+        gte: 1
+    semantics:
+      meaning: 固定抽样单元数
+    ui:
+      widget: number
+
+  - id: sample_qty_per_unit
+    name: 默认单位样本量
+    type: number
+    db_column: sample_qty_per_unit
+    nullable: true
+    description: 每个抽样单元耗用的物料数量（>0；空 = 继承控制参数；检验总量 sampling_quantity 由检验单公式派生）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 每个抽样单元耗用量
+    ui:
+      widget: number
+
+  - id: sampling_percentage
+    name: 默认抽样比例(%)
+    type: number
+    db_column: sampling_percentage
+    nullable: true
+    description: 百分比抽样比例（0<pct≤100；空 = 继承控制参数；仅 percentage 使用）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        lte: 100
+        decimal_places: 3
+    semantics:
+      meaning: 百分比抽样比例
+    ui:
+      widget: number
+
 # T-Q5a：适用范围校验（类别存在 / 供应商地点须为 supplier_site 且属于该供应商 / 锚点至少其一）
+# P2-1：抽样字段校验（方法可用性/互斥/范围/类型白名单）
 guards:
   - name: inspection_plan_scope_valid
+    actions: [crud_create, crud_update]
+  - name: inspection_plan_sampling_valid
     actions: [crud_create, crud_update]
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
@@ -456,15 +545,15 @@ field_policies:
     when: {state: [draft]}
     effect: readonly
   - id: inspection_plan_approved_readonly
-    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, supplier_id, supplier_site_id, priority, approved_at, approved_by]
+    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, supplier_id, supplier_site_id, priority, approved_at, approved_by, sampling_method, sample_size, sample_qty_per_unit, sampling_percentage]
     when: {state: [approved]}
     effect: readonly
   - id: inspection_plan_on_hold_readonly
-    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, supplier_id, supplier_site_id, priority]
+    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, supplier_id, supplier_site_id, priority, sampling_method, sample_size, sample_qty_per_unit, sampling_percentage]
     when: {state: [on_hold]}
     effect: readonly
   - id: inspection_plan_obsolete_readonly
-    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, supplier_id, supplier_site_id, priority, approved_scope_key, approved_at, approved_by, note]
+    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, supplier_id, supplier_site_id, priority, approved_scope_key, approved_at, approved_by, note, sampling_method, sample_size, sample_qty_per_unit, sampling_percentage]
     when: {state: [obsolete]}
     effect: readonly
 
@@ -650,6 +739,10 @@ ui_view_config:
         display_field: name
       - field: priority
         width: 90
+      - field: sampling_method
+        width: 110
+        filterable: true
+        filter_type: select
       - field: version
         width: 80
       - field: status
@@ -690,6 +783,10 @@ ui_view_config:
           - fields: [item_category_id, equipment_id]
           - fields: [supplier_id, supplier_site_id]
           - fields: [priority, version]
+      - title: 抽样策略（空 = 继承控制参数）
+        columns:
+          - fields: [sampling_method, sample_size]
+          - fields: [sample_qty_per_unit, sampling_percentage]
       - title: 其他
         columns:
           - fields: [approved_at, approved_by]
@@ -702,7 +799,9 @@ ui_view_config:
         label: 基本信息
         type: fields
         fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id,
-                 equipment_id, supplier_id, supplier_site_id, priority, version, status,
+                 equipment_id, supplier_id, supplier_site_id, priority,
+                 sampling_method, sample_size, sample_qty_per_unit, sampling_percentage,
+                 version, status,
                  approved_scope_key, approved_at, approved_by, note,
                  created_at, updated_at]
   child_sections:

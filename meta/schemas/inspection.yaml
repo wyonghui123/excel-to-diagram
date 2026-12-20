@@ -393,22 +393,34 @@ fields:
     required: true
     default: full
     max_length: 20
-    description: P0 固定 full（全检）；其余值为 P1 预留（D3）
+    description: 建检快照的抽样方式（P2-A 支持 full/fixed/percentage；aql 为 P2-B 预留；写入后不可改）
     enum_values:
       - value: full
         label: 全检
         color: success
       - value: fixed
-        label: 固定样本（P1 预留）
-        color: muted
+        label: 固定样本
+        color: info
       - value: percentage
-        label: 百分比（P1 预留）
-        color: muted
+        label: 百分比
+        color: warning
       - value: aql
-        label: AQL（P1 预留）
+        label: AQL（P2-B 预留）
         color: muted
+    value_help:
+      source:
+        type: enum
+        enum_type_id: quality_sampling_method
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
     semantics:
       meaning: 抽样方式
+      readonly_always: true
     ui:
       widget: select
       editable: false
@@ -418,13 +430,14 @@ fields:
     type: number
     db_column: sample_size
     required: true
-    description: 样本量；P0 全检要求 sample_size = lot_qty
+    description: 抽样单元数（正整数语义；全检时 = lot_qty；固定/百分比按规则计算并夹紧到 [1, lot_qty]）
     constraints:
       - type: numeric_range
         gt: 0
         decimal_places: 6
     semantics:
       meaning: 样本量
+      readonly_always: true
 
   - id: sample_qty_per_unit
     name: 单位样本量
@@ -432,13 +445,14 @@ fields:
     db_column: sample_qty_per_unit
     required: true
     default: 1
-    description: 每个样本的计量数量（默认 1）
+    description: 每个抽样单元耗用的物料数量（>0，默认 1；建检快照只读）
     constraints:
       - type: numeric_range
         gt: 0
         decimal_places: 6
     semantics:
       meaning: 单位样本量
+      readonly_always: true
 
   # 派生：不落库（spec C7 / T0-22 fallback 见 §17.1.2）
   - id: sampling_quantity
@@ -466,6 +480,7 @@ fields:
     description: 样本计量单位
     semantics:
       meaning: 样本单位引用
+      readonly_always: true
       display:
         type: association
         target_type: uom

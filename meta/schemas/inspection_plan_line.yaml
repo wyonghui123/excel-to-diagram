@@ -32,10 +32,7 @@ import_export:
   auto_crud: false
 
 # T-Q5c：计划行仅在父计划 draft 状态可增删改（经 assert_plan_editable）
-guards:
-  - name: inspection_plan_line_parent_draft
-    actions: [crud_create, crud_update, crud_delete]
-
+# P2-1：guards 段移至 fields 之后统一声明（含 inspection_plan_line_sampling_valid）
 semantics:
   meaning: 检验计划行
   category: business_document_line
@@ -203,6 +200,98 @@ fields:
     ui:
       widget: textarea
 
+  # P2-1（T-Q8 P2-A）抽样覆盖：空 = 继承计划头 / 控制参数
+  - id: sampling_method
+    name: 抽样方式覆盖
+    type: string
+    db_column: sampling_method
+    nullable: true
+    max_length: 20
+    description: 行级抽样方式覆盖（空 = 继承计划头默认 / 控制参数；可用集合由 quality.sampling.enabled_methods 控制）
+    enum_values:
+      - value: full
+        label: 全检
+        color: success
+      - value: fixed
+        label: 固定样本
+        color: info
+      - value: percentage
+        label: 百分比
+        color: warning
+      - value: aql
+        label: AQL（P2-B 预留）
+        color: muted
+    value_help:
+      source:
+        type: enum
+        enum_type_id: quality_sampling_method
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 行级抽样方式覆盖
+      filterable: true
+      filter_type: enum
+      filter_label: 抽样方式
+    ui:
+      widget: select
+      clearable: true
+
+  - id: sample_size
+    name: 固定样本量覆盖
+    type: integer
+    db_column: sample_size
+    nullable: true
+    description: 固定抽样时的抽样单元数覆盖（正整数；空 = 继承计划头/控制参数；仅 fixed 使用）
+    constraints:
+      - type: numeric_range
+        gte: 1
+    semantics:
+      meaning: 固定抽样单元数覆盖
+    ui:
+      widget: number
+
+  - id: sample_qty_per_unit
+    name: 单位样本量覆盖
+    type: number
+    db_column: sample_qty_per_unit
+    nullable: true
+    description: 每个抽样单元耗用的物料数量覆盖（>0；空 = 继承计划头/控制参数）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 6
+    semantics:
+      meaning: 每个抽样单元耗用量覆盖
+    ui:
+      widget: number
+
+  - id: sampling_percentage
+    name: 抽样比例覆盖(%)
+    type: number
+    db_column: sampling_percentage
+    nullable: true
+    description: 百分比抽样比例覆盖（0<pct≤100；空 = 继承计划头/控制参数；仅 percentage 使用）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        lte: 100
+        decimal_places: 3
+    semantics:
+      meaning: 百分比抽样比例覆盖
+    ui:
+      widget: number
+
+guards:
+  - name: inspection_plan_line_parent_draft
+    actions: [crud_create, crud_update, crud_delete]
+  - name: inspection_plan_line_sampling_valid
+    actions: [crud_create, crud_update]
+
 indexes:
   - fields: [plan_id, line_no]
     unique: true
@@ -263,6 +352,12 @@ ui_view_config:
         display_field: name
       - field: is_required
         width: 100
+      - field: sampling_method
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: sample_size
+        width: 100
       - field: note
         width: 180
     selection:
@@ -282,6 +377,10 @@ ui_view_config:
           - fields: [target_value]
           - fields: [lower_limit, upper_limit]
           - fields: [uom_id, is_required]
+      - title: 抽样覆盖（空 = 继承计划头）
+        columns:
+          - fields: [sampling_method, sample_size]
+          - fields: [sample_qty_per_unit, sampling_percentage]
       - title: 其他
         columns:
           - fields: [note]

@@ -312,6 +312,21 @@
 
 ---
 
+### 6.2 P2-1 实施验收记录（2026-12-20，T-Q8 P2-A：fixed / percentage 抽样上线，AQL 留 P2-B）
+
+> 环境：主工作树 `d:\filework\excel-to-diagram`（并发会话在途改动未 stash/reset；`generated_schema.sql`/`.schema_version.json` 工作树含他人未提交改动，快照仅在本任务工作树补齐 4 列且不纳入本次提交；`generated_schema_pg.sql` 同样保留他人未提交改动）。迁移编号避让并发未跟踪 `v637__fleet_rollout_tables.py`，取 `v638`（种子）/`v639`（扩列）。
+
+| 项 | 提交 | 产物与验收 |
+|---|---|---|
+| 迁移 v638 | 见本次提交 | `meta/migrations/v638__quality_sampling_policy_seed.py`：UD 枚举 `quality_sampling_method`（full/fixed/percentage/aql）+ 8 个控制参数 defs/values（`enabled_methods=full,fixed,percentage`、`default_method=full`、`default_sample_size=1`、`default_sample_qty_per_unit=1`、`default_percentage=10`、`over_lot_policy=clamp`、`allowed_inspection_types=receiving,inventory,production`、`disallowed_type_policy=force_full`）；幂等只补缺、不覆盖运维已改值；含 `requires_tables/prerequisites/migrate/verify/rollback/migrate_pg/downgrade`。临时库 migrate×2 + verify + rollback 全通过。 |
+| 迁移 v639 | 见本次提交 | `meta/migrations/v639__quality_sampling_columns.py`：`inspection_plans` 与 `inspection_plan_lines` 各扩 4 列（`sampling_method VARCHAR(20) CHECK(...)`、`sample_size INTEGER`、`sample_qty_per_unit REAL`、`sampling_percentage REAL`，可空=继承）；按列探测幂等、verify 校验列、rollback 支持 DROP COLUMN、migrate_pg 走 `run_pg_migration_conn`。临时库通过。 |
+| 主库执行 | — | 备份 `meta/backups/architecture_before_v638_v639_20261221_000512.db`（223,842,304 bytes）后经 `MigrationRunner.run_migration(..., skip_backup=True)` 依次成功；`v638.verify`/`v639.verify` 均 PASS（主库原最大 `v636`）。 |
+| 服务 | 见本次提交 | 新增 `meta/services/sampling_policy_service.py`（唯一入口）：`effective_sampling_methods`（参数 ∩ UD 枚举，默认排除 aql）、`resolve_sampling`（显式/行 > 计划头 > 控制参数；full/fixed/percentage 计算、clamp/reject、类型白名单 force_full/reject；错误码 `QUALITY_SAMPLING_INVALID`/`QUALITY_SAMPLING_NOT_SUPPORTED`/`QUALITY_SAMPLING_NOT_ALLOWED_FOR_TYPE` 均 400）、`validate_plan_sampling`/`validate_line_sampling`；`sampling_quantity` 不计算不落库（由 YAML computation.formula 派生）。`quality_inspection_service.py`：`PLAN_COLUMNS` + `_plan_lines` SELECT 纳入 4 字段；`resolve_plan` 返回 `line_sampling`/`sampling`/`sampling_source`（首条声明覆盖的计划行按 `line_no` 优先）；`insert_inspection` 为抽样快照唯一写入点（调用 `resolve_sampling`、日志记录 source_level/forced_full、同 UOM 且抽样总量>批量 warning、跨 UOM 仅记录不换算）；`create_manual` 透传入参覆盖；`approve_plan` 批准前校计划头+各行抽样字段。接收判定矩阵未改。 |
+| 元数据/守卫 | 见本次提交 | 3 个 YAML：plan/line 新增 4 字段（type/constraints/description/UD 绑定 `quality_sampling_method`/list 列/筛选/form 分段/detail）；plan `field_policies` 3 条只读集补 4 字段；`inspection` sampling_method 绑 UD 枚举、4 个快照抽样字段标 `readonly_always`；`inspection_quantity` 保持虚拟列公式 `sample_size * sample_qty_per_unit`。新增守卫 `inspection_plan_sampling_valid`、`inspection_plan_line_sampling_valid`（注册并 YAML 声明）；`inspection_plan_line_parent_draft` 保留。 |
+| 测试 | 见本次提交 | 新增 `meta/tests/service/quality/test_sampling_policy.py` 16 项全绿（迁移幂等/verify/rollback、方法可用性、full/fixed/percentage 计算与优先级、clamp/reject、类型策略、守卫/approved 后改抽样被拒、服务快照/冻结/入参覆盖、审批校验、公式一致性、跨 UOM 仅记录、fixed 下判定语义不变）；更新 `test_quality_master_metadata_md.py` 17 项全绿（枚举绑定/预留标注/新增 P2-A 契约）；夹具 `quality_fixtures.py` 补 8 个抽样参数（id 101+ 避让用例）。回归：`test_quality_inspection_service`(21)、`test_quality_inspection_api`(4)、`test_receipt_quality_hook`(3)、`test_subcontract_receipt_quality`(26)、`test_quality_master_enablement`(13)、`test_quality_master_seed`(5)、`test_quality_schema_contract`(6)、`test_quality_gate`(26)、`test_quality_decision`(36) 全绿。`sync_schema --check --against snapshot --tracked-only` 零漂移 + `validate_ui_view_config.py` 0 error。 |
+
+---
+
 ## 7. 风险与注意事项
 
 1. **菜单清理误删**（v632）：只删除精确匹配的 3 个旧 `menu_code`；不删 `quality-management` 父菜单与其它质量相关菜单；执行前备份主库；先改 `init_menu_permissions.py`（去旧 3 条定义 + 加保留名单）再跑迁移，避免下次同步回潮。

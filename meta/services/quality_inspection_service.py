@@ -19,12 +19,14 @@ import sqlite3
 import uuid
 from contextlib import contextmanager
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from meta.core.contracts import quality as quality_contracts
 from meta.core.meta_repository import MetaRepository
 from meta.core.state_action import apply_state
 from meta.services import quality_decision as decision
+from meta.services import sampling_policy_service as sampling_policy
 from meta.services.quality_decision import QualityError
 from meta.services.quality_rollup import (
     recompute_batch_quality,
@@ -71,7 +73,11 @@ PLAN_COLUMNS = (
     'id', 'plan_no', 'inspection_type', 'org_id', 'item_id', 'item_category_id',
     'equipment_id', 'supplier_id', 'supplier_site_id', 'priority', 'version',
     'status', 'approved_scope_key',
+    'sampling_method', 'sample_size', 'sample_qty_per_unit', 'sampling_percentage',
 )
+
+#: P2-1：计划头/行抽样字段（空 = 继承）
+SAMPLING_FIELDS = sampling_policy.SAMPLING_FIELDS
 
 
 def _exec(conn: Any, sql: str, params: Sequence = ()) -> Any:
@@ -403,6 +409,11 @@ class QualityInspectionService:
                                int(plan.get('id')), plan, reason))
         candidates.sort(key=lambda item: (item[0], item[1], item[2]))
         _, rank, _, plan, reason = candidates[0]
+        header_sampling = {key: plan.get(key) for key in SAMPLING_FIELDS
+                           if plan.get(key) not in (None, '')}
+        line_sampling = self._plan_line_sampling_override(plan['id'])
+        merged_sampling = dict(header_sampling)
+        merged_sampling.update(line_sampling)
         return {
             'plan_id': plan['id'],
             'plan_version': plan.get('version'),
@@ -410,7 +421,22 @@ class QualityInspectionService:
             'specificity_rank': rank,
             'matched_reason': reason,
             'plan': plan,
+            # P2-1：抽样配置透传（行覆盖优先）；最终解析在 insert_inspection 单点完成
+            'line_sampling': line_sampling,
+            'sampling': merged_sampling,
+            'sampling_source': (
+                'line' if line_sampling
+                else ('header' if header_sampling else 'parameter')),
         }
+
+    def _plan_line_sampling_override(self, plan_id) -> dict:
+        """取首条声明了抽样覆盖的计划行（按 line_no 升序）；行内字段空 = 继承计划头。"""
+        for line in self._plan_lines(plan_id):
+            override = {key: line.get(key) for key in SAMPLING_FIELDS
+                        if line.get(key) not in (None, '')}
+            if override:
+                return override
+        return {}
 
     @staticmethod
     def _specificity(plan: Mapping):
@@ -622,6 +648,8 @@ class QualityInspectionService:
             'l.target_value AS override_target, '
             'l.lower_limit AS override_lower, l.upper_limit AS override_upper, '
             'l.uom_id, l.is_required, '
+            'l.sampling_method, l.sample_size, l.sample_qty_per_unit, '
+            'l.sampling_percentage, '
             'c.code AS characteristic_code, c.name AS characteristic_name, '
             'c.data_type, c.severity, c.target_value, c.lower_limit, '
             'c.upper_limit, c.uom_id AS default_uom_id '
@@ -650,12 +678,15 @@ class QualityInspectionService:
                           lines: Optional[Sequence[Mapping]] = None,
                           supplier_id=None, supplier_site_id=None,
                           sample_uom=None, serial_disposition_mode: str = 'lot',
+                          sampling_method=None, sample_size=None,
+                          sample_qty_per_unit=None, sampling_percentage=None,
                           inspection_date=None, user_id=None,
                           check_active: bool = True) -> dict:
-        """插入检验单 + 行快照；返回 {inspection_id, inspection_no, quality_status_before}。"""
-        if snapshot and str(snapshot.get('sampling_method') or 'full') != 'full':
-            raise QualityError('QUALITY_SAMPLING_NOT_SUPPORTED',
-                               'P0 仅支持全检（sampling_method=full）')
+        """插入检验单 + 行快照；返回 {inspection_id, inspection_no, quality_status_before}。
+
+        P2-1：抽样快照唯一写入点——调用 sampling_policy_service.resolve_sampling
+        （显式入参 > 计划行覆盖 > 计划头默认 > 控制参数），不再硬编码 full。
+        """
         if batch_id in (None, '') and serial_id in (None, '') and source_line_id in (None, ''):
             raise QualityError('QUALITY_NO_INVENTORY_ANCHOR',
                                '至少需要一个库存落点（批次 / 序列 / 来源行）')
@@ -664,6 +695,40 @@ class QualityInspectionService:
         lot = _qty(lot_qty, 'lot_qty')
         if lot <= 0:
             raise QualityError('QUALITY_RESULT_INVALID', '检验批量必须大于 0', 'lot_qty')
+
+        plan = dict(snapshot or {})
+        header_sampling: dict = {}
+        plan_row = plan.get('plan')
+        if isinstance(plan_row, Mapping):
+            header_sampling = {key: plan_row.get(key) for key in SAMPLING_FIELDS
+                               if plan_row.get(key) not in (None, '')}
+        elif any(plan.get(key) not in (None, '') for key in SAMPLING_FIELDS):
+            header_sampling = {key: plan.get(key) for key in SAMPLING_FIELDS
+                               if plan.get(key) not in (None, '')}
+        line_sampling = dict(plan.get('line_sampling') or {})
+        resolved = sampling_policy.resolve_sampling(
+            self.conn, lot_qty=lot,
+            method=sampling_method, sample_size=sample_size,
+            sample_qty_per_unit=sample_qty_per_unit,
+            percentage=sampling_percentage,
+            org_id=org_id, inspection_type=inspection_type,
+            line=line_sampling, header=header_sampling)
+        logger.info(
+            '[quality] 抽样解析 source=%s inspection=%s method=%s sample_size=%s '
+            'qty_per_unit=%s source_level=%s forced_full=%s',
+            source_doc_type, inspection_type, resolved['sampling_method'],
+            resolved['sample_size'], resolved['sample_qty_per_unit'],
+            resolved['source_level'], resolved['forced_full'])
+        sampling_total = (Decimal(str(resolved['sample_size']))
+                          * Decimal(str(resolved['sample_qty_per_unit'])))
+        same_uom = (sample_uom in (None, '') or uom_id in (None, '')
+                    or str(sample_uom) == str(uom_id))
+        if not same_uom:
+            logger.info('[quality] 样本单位 %s 与库存单位 %s 不同，P2-A 不做换算仅记录',
+                        sample_uom, uom_id)
+        elif sampling_total > lot:
+            logger.warning('[quality] 抽样总量 %s 超过批量 %s（%s）',
+                           sampling_total, lot, source_doc_type)
 
         scope_key = self.build_scope_key(
             org_id=org_id, item_id=item_id, batch_id=batch_id, serial_id=serial_id)
@@ -684,7 +749,6 @@ class QualityInspectionService:
         if not source_key:
             source_key = 'manual:{0}'.format(uuid.uuid4().hex)
 
-        plan = dict(snapshot or {})
         plan_id = plan.get('plan_id')
         now = now_str()
         # 生产环境 conn 为 DataSource（API / ReceiptService 传入），走平台审计；
@@ -707,9 +771,9 @@ class QualityInspectionService:
             'quality_status_before': before,
             'scope_type': scope_type,
             'active_scope_key': active_key,
-            'sampling_method': 'full',
-            'sample_size': float(lot),
-            'sample_qty_per_unit': 1,
+            'sampling_method': resolved['sampling_method'],
+            'sample_size': float(resolved['sample_size']),
+            'sample_qty_per_unit': float(resolved['sample_qty_per_unit']),
             'sample_uom': sample_uom,
             'serial_disposition_mode': serial_disposition_mode,
             'plan_id': plan_id,
@@ -795,7 +859,12 @@ class QualityInspectionService:
             uom_id=data.get('uom_id'), lot_qty=data.get('lot_qty'),
             scope_type=scope_type, snapshot=snapshot,
             lines=data.get('lines'), inspection_date=data.get('inspection_date'),
-            sample_uom=data.get('sample_uom'), user_id=user_id)
+            sample_uom=data.get('sample_uom'),
+            sampling_method=data.get('sampling_method'),
+            sample_size=data.get('sample_size'),
+            sample_qty_per_unit=data.get('sample_qty_per_unit'),
+            sampling_percentage=data.get('sampling_percentage'),
+            user_id=user_id)
         return result
 
     def _receipt_rows(self, receipt_id) -> list:
@@ -1243,6 +1312,8 @@ class QualityInspectionService:
             raise QualityError('QUALITY_PLAN_SCOPE_INVALID',
                                '指定供应商地点时必须指定供应商', 'supplier_id')
         validate_plan_scope(self.conn, plan, check_anchor=False)
+        # P2-1：批准前校抽样字段（计划头 + 各行覆盖继承），与 BO 守卫同一实现
+        sampling_policy.validate_plan_sampling(self.conn, plan)
         line_count = _row(self.conn,
                           'SELECT COUNT(*) FROM inspection_plan_lines WHERE plan_id=?',
                           (plan_id,))[0]
@@ -1259,6 +1330,14 @@ class QualityInspectionService:
                 'QUALITY_PLAN_INVALID',
                 '计划行引用了不可用检验项: {0!r}'.format(inactive_line[0]),
                 'lines')
+        line_rows = _rows(
+            self.conn,
+            'SELECT sampling_method, sample_size, sample_qty_per_unit, '
+            'sampling_percentage FROM inspection_plan_lines WHERE plan_id=? '
+            'ORDER BY line_no', (plan_id,))
+        for line_row in line_rows:
+            sampling_policy.validate_line_sampling(
+                _dict(line_row, SAMPLING_FIELDS), header=plan, conn=self.conn)
 
         scope_key = self.build_plan_scope_key(plan)
         version = int(plan.get('version') or 1)

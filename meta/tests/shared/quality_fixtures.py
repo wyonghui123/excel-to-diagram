@@ -74,6 +74,30 @@ INSERT INTO control_parameter_values
   (id, control_parameter_id, org_id, specificity_rank, value, status)
   VALUES (1, 1, NULL, 100, 'block', 'active');
 
+-- P2-1（T-Q8 P2-A）抽样控制参数默认值（与 v638 迁移种子同值；高 id 避让用例 id=2/10/20）
+INSERT INTO control_parameter_defs
+  (id, code, name, domain, value_type, enum_type_id, default_value, status)
+  VALUES
+  (101, 'quality.sampling.enabled_methods', '启用的抽样方式', 'inventory', 'string', NULL, 'full,fixed,percentage', 'active'),
+  (102, 'quality.sampling.default_method', '默认抽样方式', 'inventory', 'enum', NULL, 'full', 'active'),
+  (103, 'quality.sampling.default_sample_size', '默认固定样本量', 'inventory', 'int', NULL, '1', 'active'),
+  (104, 'quality.sampling.default_sample_qty_per_unit', '默认单位样本量', 'inventory', 'decimal', NULL, '1', 'active'),
+  (105, 'quality.sampling.default_percentage', '默认抽样比例', 'inventory', 'decimal', NULL, '10', 'active'),
+  (106, 'quality.sampling.over_lot_policy', '超批量抽样策略', 'inventory', 'string', NULL, 'clamp', 'active'),
+  (107, 'quality.sampling.allowed_inspection_types', '允许抽样的检验类型', 'inventory', 'string', NULL, 'receiving,inventory,production', 'active'),
+  (108, 'quality.sampling.disallowed_type_policy', '不允许类型时的策略', 'inventory', 'string', NULL, 'force_full', 'active');
+INSERT INTO control_parameter_values
+  (id, control_parameter_id, org_id, specificity_rank, value, status)
+  VALUES
+  (101, 101, NULL, 100, 'full,fixed,percentage', 'active'),
+  (102, 102, NULL, 100, 'full', 'active'),
+  (103, 103, NULL, 100, '1', 'active'),
+  (104, 104, NULL, 100, '1', 'active'),
+  (105, 105, NULL, 100, '10', 'active'),
+  (106, 106, NULL, 100, 'clamp', 'active'),
+  (107, 107, NULL, 100, 'receiving,inventory,production', 'active'),
+  (108, 108, NULL, 100, 'force_full', 'active');
+
 INSERT INTO number_sequences
   (id, code, name, pattern, date_field, start_value, on_exhaust, status)
   VALUES (1, 'QPL', '检验计划编号', 'QPL-{DATE:yyyymm}-{SEQ:6}',
