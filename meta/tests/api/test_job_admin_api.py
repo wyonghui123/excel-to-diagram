@@ -26,7 +26,8 @@ AUTH = {'Authorization': 'Bearer test-token'}
 
 @pytest.fixture()
 def conn():
-    c = sqlite3.connect(':memory:', isolation_level=None)
+    from meta.tests import test_db_support as _tds
+    c = _tds.new_compat_conn('job_admin.db')
     v246._do_tables(c)
     v246._do_indexes(c)
     v246._do_job_definitions(c)
@@ -379,3 +380,26 @@ def test_outbox_replay_range_rejects_invalid_time(client, monkeypatch):
                        json={'from': 'bad'})
     assert resp.status_code == 400
     assert 'ISO' in resp.get_json()['message']
+
+
+# --- P2 PG 兼容（批 53）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
+        yield
+        return
+    # 会话级持久绑定：跨用例存活（用例级 cleanup_all 不回收），session 结束释放
+    seed = request.getfixturevalue('platform_migrated_seed')
+    from meta.tests import test_db_support as _p2_tds
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()

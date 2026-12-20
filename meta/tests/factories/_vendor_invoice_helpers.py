@@ -535,8 +535,13 @@ def _build_template():
 
 
 def make_env(tmp_path):
-    """复制模板库到 tmp_path，返回已连接的 SQLiteAdapter。"""
+    """复制模板库到 tmp_path，返回已连接的 SQLiteAdapter（PG 后端为兼容连接）。"""
     from meta.tests import test_db_support as _tds
+    if _tds.current_backend() != _tds._db.BACKEND_SQLITE:
+        # PG 后端：用例级隔离 schema 兼容连接，按同一 DDL + 种子直接建库
+        ds = _tds.new_compat_conn('vendor_invoice_match.db')
+        _create_schema_and_seed(ds)
+        return ds
     _tds.require_sqlite_scaffold('meta.tests.factories._vendor_invoice_helpers::make_env')
     global _TEMPLATE_PATH
     if _TEMPLATE_PATH is None:

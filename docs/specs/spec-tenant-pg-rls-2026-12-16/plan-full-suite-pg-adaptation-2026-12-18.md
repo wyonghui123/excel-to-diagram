@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1615** 个文件（2026-12-19 复核）；PG 就绪白名单已扩至 **1038** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1634** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1052** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -734,6 +734,28 @@
   - 失败大类：repo drift / 产品值帮助与元数据种子差异（architecture/declaration 静态护栏、费用与元数据一致性类）、测试私有 SQLite schema 脚手架（`_vendor_invoice_helpers.make_env` 仅支持 sqlite 后端、直接构造 `SQLiteAdapter`）、`sql_connection_pool`/`db_config_detector` 直连 `meta/architecture.db` 触发守卫、领域模块自带 sqlite3 连接（`intent_resolver` 等）、以及 PG 下挂起超时文件（`api/test_schema_api.py`、`api/test_meta_api.py`、`api/test_hierarchy_filter_api.py`、`service/dimension/test_dimension_aware_filtering.py`、`service/field/test_field_controls.py`、`service/hierarchy/test_hierarchy_filter_service.py`、`service/non/test_non_move_execution.py`、`service/role/test_role_v1_cleanup.py`、`service/sales/test_sales_return_lifecycle.py`、`service/inventory/test_inventory_reservation_service.py`、`service/package/test_rule_package_delivery_service.py` 等）；
   - `strong` 桶 285 个（preflight 强 SQLite 信号）本批未处理。
 
+### P2 第五十三批批次记录（2026-12-20，大批量：strong 180 + clean/weak 114 试跑 + vendor 脚手架/定向夹具 PG 化 + 工时视图与排序 PG 兼容）
+
+- **扫描与试跑**：
+  - 剩余非白名单 466 个（总测试 1634，白名单 1038；排除 `e2e`/`performance`/`migrations`/`_consolidated`）：`clean` 97、`weak` 17、`strong` 352；
+  - `strong` 前两块 180 个候选 PG 并行试跑（6 并发，超时 300s，实测 2230s + 2437s）：**1 个直接通过**（`service/attribute/test_attribute_layered_origin.py`）、40 个 `UNTRUSTED`（用例全 passed 但触发 forbidden-driver 守卫）、121 个失败、13 个超时、4 个 `NO_JSON`（PG 建连瞬时超时）；主因为测试私有 SQLite 脚手架（直接构造 `SQLiteAdapter` / `sqlite3` 自建库 / `copy_sqlite_file`）、迁移类用例直连 sqlite 文件与 repo drift；
+  - `clean`/`weak` 剩余 102 个候选 PG 并行试跑（6 并发，超时 300s，实测 3024s）：**2 个直接通过**（`api/test_enum_all.py`、`api/test_master_data_seed_api.py`）、17 个超时、9 个 `UNTRUSTED`、74 个失败（静态架构/声明护栏 repo drift 为主）。
+- **核心改造**：
+  - `meta/tests/factories/_vendor_invoice_helpers.py`：`make_env` 在 PG 后端改用 `test_db_support.new_compat_conn()` 用例级隔离 schema 兼容连接并执行同一 `_create_schema_and_seed`（SQLite 保留模板复制路径与脚手架守卫）；
+  - `meta/migrations/v182__time_entry_labor_view.py`：`v_project_labor` 视图 `GROUP BY r.project_id` 补 `p.project_no, p.name`（PG 严格分组兼容，SQLite 语义等价）；
+  - `meta/services/benefit_self_service.py`：`_employment_id` 排序 `COALESCE(service_start_date, '') DESC` 改为可移植 `service_start_date DESC NULLS LAST`（PG TIMESTAMP 严格类型兼容）；
+  - 用例夹具 PG 化（私有 `sqlite3.connect(':memory:')` 改 `new_compat_conn()`）：`api/test_job_admin_api.py`、`service/benefit/test_benefit_self_service.py`、`service/labor/test_labor_queries.py`、`service/edge/test_edge_cases.py`（`test_numbers` 整数边界列改 `BIGINT`）。
+- **定向复验**：
+  - vendor 脚手架族 12 个候选分两轮 PG 试跑（4~6 并发，超时 300s→1500s）：8 个 PG 通过（`service/receipt/test_receipt_reversal`、`service/match/test_match_mode_resolution`、`service/vendor/test_vendor_invoice_reversal_platform`、`service/vendor/test_vendor_invoice_guard`、`service/vendor/test_vendor_invoice_charge_all`、`service/vendor/test_vendor_invoice_match_all`、`service/supplier/test_supplier_uninvoiced_ledger_all`、`api/test_supplier_uninvoiced_api`）；其余 4 个失败（`test_vendor_invoice_schedule` 12p/1f 审计整型空串、`test_vendor_invoice_adjustment` 24p/6f `Decimal` 精度断言、`test_grir_accrual_service` 与 `test_vendor_invoice_freight_match_p2e` 调 sqlite 文件迁移）已还原；
+  - 其余定向夹具 PG 化文件 `batch/test_batch_selection_policy`（26p/1f）、`core/test_fulfillment_source_profile`（`UNTRUSTED`）、`service/dimension/test_dimension_tree_endpoint`（生产代码 `pragma_table_info` 表值函数）、`api/test_skill_metadata_contract`（迁移 verify 写 sqlite 临时库）未通过，已还原；
+  - 14 个 winner 全部用最终代码 PG + SQLite 双端验收。
+- **结果**：**14 个文件 PG+SQLite 双绿**纳入白名单（**1038 → 1052**，路径零缺失/零重复）；PG **289 passed / 4 skipped / 0 failed / 0 errors / 293 total**（14/14 trusted），SQLite **290 passed / 3 skipped / 0 failed / 0 errors / 293 total**（14/14 trusted）。
+  - 14 个文件：`api/test_enum_all.py`、`api/test_job_admin_api.py`、`api/test_supplier_uninvoiced_api.py`、`service/attribute/test_attribute_layered_origin.py`、`service/benefit/test_benefit_self_service.py`、`service/edge/test_edge_cases.py`、`service/labor/test_labor_queries.py`、`service/match/test_match_mode_resolution.py`、`service/receipt/test_receipt_reversal.py`、`service/supplier/test_supplier_uninvoiced_ledger_all.py`、`service/vendor/test_vendor_invoice_charge_all.py`、`service/vendor/test_vendor_invoice_guard.py`、`service/vendor/test_vendor_invoice_match_all.py`、`service/vendor/test_vendor_invoice_reversal_platform.py`。
+- **未纳入（已按 HEAD 字节还原）**：
+  - 452 个非 winner 候选测试文件全部还原；
+  - 失败大类：strong 私有 SQLite 脚手架与迁移文件路径（`sqlite3` 直连、`SQLiteAdapter` 直构、`copy_sqlite_file`）、平台库/生产模块直连（`sql_connection_pool`、`db_config_detector`、`intent_scope_adapter`、`effective_intent_dao` 等）、`pragma_table_info` 表值函数（PG 不支持）、`Decimal` 与 float 精度断言、PG 下挂起超时（`api/test_schema_api.py`、`api/test_meta_api.py`、`api/test_hierarchy_filter_api.py`、`service/inventory/test_inventory_reservation_service.py`、`service/package/test_rule_package_delivery_service.py` 等）；
+  - `api/test_master_data_seed_api.py`：PG+SQLite 实跑双绿，但该文件已被其他会话暂存删除，为避免跨会话冲突本批不改动、不纳入。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -793,3 +815,4 @@
 | 2026-12-19 | P2 第五十批 | clean/weak 剩余桶批量试跑；修复 PG 基线视图 `datetime()`（6 处）与 `meta_api.py` 两处直连 SQLite 改 `get_platform_data_source()`；5 文件双绿纳入白名单（968 → 973），PG 76 passed、SQLite 76 passed（各 5/5 trusted），回归 `test_relation_api` SQLite 13 passed；28 个已修改候选文件按 HEAD 还原，见 §11 |
 | 2026-12-20 | P2 第五十一批 | 大批量：会话级持久 seed 绑定夹具（`bind_session_seed`，跨用例存活）+ PG schema sync 元数据缓存/守卫 `current_schema()`/索引批量清理 + `token_blacklist_service` 走平台数据源 + `get_data_source('sqlite')` 平台库重定向钩子 + `bo_framework` 事务配置回落 + `test_entry` 进度清理/worker 库并发隔离；106 clean 候选大批量试跑，43 文件双绿纳入白名单（973 → 1016），PG 744 passed / 30 skipped、SQLite 749 passed / 25 skipped（各 43/43 trusted，总 774），63 个非 winner 文件按 HEAD 还原，见 §11 |
 | 2026-12-20 | P2 第五十二批 | 大批量：`safe_connect_for_read` 平台库只读重定向钩子 + `PostgreSQLAdapter` 布尔列 0/1 字面量与绑定参数/写入值归一（schema 元数据驱动）+ 会话夹具改 PG-only 激活；clean 123 + weak 75 全量 PG 试跑（9 + 7 直接通过，定向复验 6 个），22 文件 PG+SQLite 双绿纳入白名单（1016 → 1038），PG 409 passed / 29 skipped、SQLite 411 passed / 27 skipped（各 22/22 trusted，总 438），176 个非 winner 文件按 HEAD 还原，见 §11 |
+| 2026-12-20 | P2 第五十三批 | 大批量：strong 前两块 180 + clean/weak 剩余 102 试跑；`_vendor_invoice_helpers.make_env` PG 兼容连接化 + `v_project_labor` 视图 GROUP BY 补列 + `benefit_self_service` 排序 `NULLS LAST` + 4 个用例夹具 `new_compat_conn()` 化（含 `BIGINT` 整数边界列）；14 文件 PG+SQLite 双绿纳入白名单（1038 → 1052），PG 289 passed / 4 skipped、SQLite 290 passed / 3 skipped（各 14/14 trusted，总 293），452 个非 winner 文件按 HEAD 还原（`api/test_master_data_seed_api.py` 实跑双绿但被其他会话暂存删除，未纳入），见 §11 |

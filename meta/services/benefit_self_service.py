@@ -74,7 +74,7 @@ def _employment_id(conn, tenant_id: int, ctx: Any) -> Any:
         conn,
         "SELECT id FROM employment WHERE tenant_id = ? AND status = 'active' "
         'AND (employee_id = ? OR (employee_id IS NULL AND person_id = ?)) '
-        "ORDER BY COALESCE(service_start_date, '') DESC, id DESC",
+        "ORDER BY service_start_date DESC NULLS LAST, id DESC",
         (tenant_id, ctx.employee_id, ctx.party_id))
     if not rows:
         raise ValueError('%s: 员工 %s 无在职任职记录，无法参保'

@@ -165,7 +165,7 @@ SELECT r.project_id,
 FROM resolved r
 JOIN projects p ON p.id = r.project_id
 WHERE r.project_id IS NOT NULL
-GROUP BY r.project_id
+GROUP BY r.project_id, p.project_no, p.name
 """),
     ('v_resource_labor_daily', """
 SELECT te.resource_id,

@@ -21,10 +21,8 @@ from datetime import datetime, date
 @pytest.fixture
 def edge_db():
     """创建边界测试数据库"""
-    with tempfile.NamedTemporaryFile(suffix='.db', delete=False) as f:
-        db_path = f.name
-
-    conn = sqlite3.connect(db_path)
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('edge_cases.db')
     conn.row_factory = sqlite3.Row
 
     conn.execute("""
@@ -44,8 +42,8 @@ def edge_db():
     conn.execute("""
         CREATE TABLE IF NOT EXISTS test_numbers (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            positive INTEGER,
-            negative INTEGER,
+            positive BIGINT,
+            negative BIGINT,
             zero INTEGER,
             decimal_val REAL
         )
@@ -62,8 +60,6 @@ def edge_db():
     conn.commit()
     yield conn
     conn.close()
-    if os.path.exists(db_path):
-        os.unlink(db_path)
 
 
 @pytest.fixture
@@ -523,3 +519,26 @@ class TestDuplicateHandling:
         cursor = edge_db.execute("SELECT COUNT(*) as cnt FROM domains WHERE name = 'same_name'")
         count = cursor.fetchone()['cnt']
         assert count == 2
+
+
+# --- P2 PG 兼容（批 53）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
+        yield
+        return
+    # 会话级持久绑定：跨用例存活（用例级 cleanup_all 不回收），session 结束释放
+    seed = request.getfixturevalue('platform_migrated_seed')
+    from meta.tests import test_db_support as _p2_tds
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()
