@@ -20,16 +20,23 @@ from meta.core.case_kernel.executors import (
     CaseExecutionError,
     register_case_executor,
 )
+from meta.services.quality_decision import FAIL_DISPOSITIONS
 
 CASE_TYPE_CODE = 'QUALITY'
 
-#: (code, name, action_group, qty_mode)
-QUALITY_ACTIONS = (
-    ('use_as_is', '让步接收', 'disposition', 'optional'),
-    ('rework', '返工', 'disposition', 'optional'),
-    ('scrap', '报废', 'disposition', 'optional'),
-    ('return', '退货', 'disposition', 'optional'),
-    ('pending_mrb', '待 MRB', 'disposition', 'optional'),
+#: P2-3（SS-Q09）：动作码与顺序单源 = quality_decision.FAIL_DISPOSITIONS；
+#: 本表仅承载展示名与执行分组，新增/改名处置只改真源常量。
+_ACTION_LABELS = {
+    'use_as_is': ('让步接收', 'disposition', 'optional'),
+    'rework': ('返工', 'disposition', 'optional'),
+    'scrap': ('报废', 'disposition', 'optional'),
+    'return': ('退货', 'disposition', 'optional'),
+    'pending_mrb': ('待 MRB', 'disposition', 'optional'),
+}
+
+#: (code, name, action_group, qty_mode) —— 由 FAIL_DISPOSITIONS 派生
+QUALITY_ACTIONS = tuple(
+    (code,) + _ACTION_LABELS[code] for code in FAIL_DISPOSITIONS
 )
 
 class _QualityDispositionExecutor:

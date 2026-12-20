@@ -1,0 +1,96 @@
+# -*- coding: utf-8 -*-
+"""P2-3（SS-Q09）处置/议题动作码单源派生测试。
+
+# ALLOW_RAW_SQL: 本文件用原始 SQL 构造 case_types 差量场景
+"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+
+os.environ.setdefault('ALLOW_RAW_SQL', '1')
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+import yaml
+
+from meta.migrations import v344__quality_inspection_seed as v344
+from meta.migrations import v642__quality_case_action_sync as v642
+from meta.services import quality_decision as decision
+from meta.services import quality_case_executors as executors
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
+
+
+def test_quality_actions_derived_from_fail_dispositions():
+    codes = tuple(row[0] for row in executors.QUALITY_ACTIONS)
+    assert codes == decision.FAIL_DISPOSITIONS
+    assert set(codes) == set(decision.FAIL_DISPOSITIONS)
+    assert 'accept' not in codes
+    for code, name, group, qty_mode in executors.QUALITY_ACTIONS:
+        assert code and name
+        assert group == 'disposition'
+        assert qty_mode == 'optional'
+    # 每条动作可被注册（单源派生后仍满足 case_kernel L12）
+    executors.ensure_registered('QUALITY')
+    registered = set(executors.registered_actions('QUALITY'))
+    assert set(decision.FAIL_DISPOSITIONS) <= registered
+
+
+def test_yaml_seed_and_decision_constants_aligned():
+    with open(os.path.join(REPO_ROOT, 'meta', 'schemas', 'inspection.yaml'),
+              encoding='utf-8') as handle:
+        schema = yaml.safe_load(handle)
+    field = [f for f in schema['fields'] if f.get('id') == 'disposition'][0]
+    enum_values = [item['value'] for item in field['enum_values']]
+    assert tuple(enum_values) == decision.DISPOSITIONS
+    assert list(v344.CASE_TYPE['allowed_action_codes']) == list(
+        decision.FAIL_DISPOSITIONS)
+    assert set(decision.BLOCKING_DISPOSITIONS) <= set(decision.FAIL_DISPOSITIONS)
+    assert set(decision.DISPOSITIONS) == set(decision.FAIL_DISPOSITIONS) | {'accept'}
+
+
+def test_v642_repairs_drift_and_is_idempotent(tmp_path):
+    db = tmp_path / 'v642.db'
+    conn = sqlite3.connect(str(db))
+    conn.executescript("""
+        CREATE TABLE case_types (
+            code TEXT PRIMARY KEY,
+            allowed_action_codes TEXT);
+    """)
+    conn.execute(
+        "INSERT INTO case_types (code, allowed_action_codes) VALUES ('QUALITY', ?)",
+        (json.dumps(['accept', 'rework'], ensure_ascii=False),))
+    conn.commit()
+    conn.close()
+
+    assert v642.verify(str(db)) is False
+    assert v642.migrate(str(db)) is True
+    assert v642.verify(str(db)) is True
+
+    conn = sqlite3.connect(str(db))
+    try:
+        row = conn.execute(
+            "SELECT allowed_action_codes FROM case_types WHERE code='QUALITY'"
+        ).fetchone()
+        assert json.loads(row[0]) == list(decision.FAIL_DISPOSITIONS)
+    finally:
+        conn.close()
+
+    # 第二次执行无变化（幂等）
+    assert v642.migrate(str(db)) is True
+    assert v642.verify(str(db)) is True
+    conn = sqlite3.connect(str(db))
+    try:
+        assert json.loads(conn.execute(
+            "SELECT allowed_action_codes FROM case_types WHERE code='QUALITY'"
+        ).fetchone()[0]) == list(decision.FAIL_DISPOSITIONS)
+    finally:
+        conn.close()
+
+    assert v642.rollback(str(db)) is True
+    assert v642.verify(str(db)) is True

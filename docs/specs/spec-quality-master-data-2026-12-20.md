@@ -339,6 +339,16 @@
 
 ---
 
+### 6.4 P2-3 实施验收记录（2026-12-21，SS-Q09：处置/议题动作码单源派生）
+
+| 项 | 提交 | 产物与验收 |
+|---|---|---|
+| 动作码单源 | 见本次提交 | `meta/services/quality_case_executors.py`：`QUALITY_ACTIONS` 不再独立维护动作码/顺序，改为由 `quality_decision.FAIL_DISPOSITIONS` 派生（`_ACTION_LABELS` 仅存展示名/分组/数量模式），新增或改名处置只需改真源常量；`ensure_registered` 仍满足 case_kernel L12 校验。 |
+| 存量对齐迁移 | 见本次提交 | 新增 `meta/migrations/v642__quality_case_action_sync.py`（零 DDL，幂等）：校验 `case_types(code='QUALITY').allowed_action_codes` 与 `FAIL_DISPOSITIONS` 逐项一致，差异显式打印差量并回填，不改历史 v344；含 `requires_tables/prerequisites/migrate/verify/rollback/migrate_pg/downgrade`。主库执行：存量已对齐（changed=False 无写入），v642.verify PASS。 |
+| 测试 | 见本次提交 | 新增 `meta/tests/service/quality/test_quality_case_action_sync.py` 3 项全绿（派生自 FAIL_DISPOSITIONS 且顺序一致、YAML disposition 枚举与 v344 种子与常量顺序一致、v642 漂移修复+幂等+回滚）；`test_quality_master_enablement.py` 场景 8 原集合断言随派生实现保持 13 项全绿（该文件含并发改动，本次未纳入提交）。 |
+
+---
+
 ## 7. 风险与注意事项
 
 1. **菜单清理误删**（v632）：只删除精确匹配的 3 个旧 `menu_code`；不删 `quality-management` 父菜单与其它质量相关菜单；执行前备份主库；先改 `init_menu_permissions.py`（去旧 3 条定义 + 加保留名单）再跑迁移，避免下次同步回潮。
