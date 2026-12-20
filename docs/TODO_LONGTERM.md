@@ -174,6 +174,7 @@
 | 2026-12-20 | AI Assistant | **L18 18.3/18.4/18.5 完成**: 删除死字段 `MetaField.data_quality_rules`（`skip_auto_menu` 已实现）；`server.py` 明确自动菜单 INSERT OR IGNORE → 手工声明 UPSERT 覆盖的单一归属/顺序约定；复核 `allowed_platform_modules` 加载期强制（APP-002/FR-011）为既有实现 |
 | 2026-12-20 | AI Assistant | **L18 18.8/18.9 完成**: 18.8 评估维持 `aspects` 复用，`schema_lint` 增 LINT-10 禁止未评估 `extends/inherits`；18.9 明确规则型对象菜单暴露只由显式 UI 元数据（`ui_view_config.list.columns`/`skip_auto_menu`/`menu_eligibility`）+ 手工声明决定、不按命名推断，守卫 `test_l18_meta_policy.py` |
 | 2026-12-20 | AI Assistant | **L18 18.6 完成（口径收敛）**: 基座 DDL 唯一入口为 `guarded_sync_schema`（声明哈希守卫；`manage_api` 启动仅经 guarded sync，禁止裸 `sync_schema_from_meta`）；迁移增量必须通过 `migration_equivalence --check`（metadata_gate）与基座对账；守卫测试 `test_ddl_authority_uses_guarded_sync_only` |
+| 2026-12-20 | AI Assistant | **L8–L17 陈旧待办复核归档**: 标注为 2026-07-13 yonaa 部署事件历史证据，不再作为活跃待办；部署/运维 SSOT 指向 spec-ops-topology-deploy-infra-2026-12-17 + deploy_topology.yaml；旧 yonaa 兼容由运维按需单独立项 |
 | 2026-11-17 | AI Assistant | **L19 期初建模 19.1.1/19.1.2/19.1.3 完成**: 新增 v285 控制参数 `inventory_enable_date` / `inventory_initialization_closed`；调整单创建/过账/红冲三处闸门（期初日期 < 启用日期 ≤ 正常单据日期，初始化结束后禁止新增/过账/红冲期初）；删除未接线的 `InventoryOpeningService` 及其测试，期初唯一写入口收敛为 opening 调整单 |
 | 2026-10-26 | AI Assistant | **新增 L18 元模型驱动架构治理**: 按「YAML → registry → DDL → 菜单/权限/UI」四段链路评估出 9 项（P0 2 项 / P1 5 项 / P2 2 项），含证据基线（drift_report 陈旧、table_prefix 未实现、菜单双写入者、DDL 双通道、死声明、设计态/运行态双轨、模块约束无执行点、无对象继承、规则型 BO 口径不一致）与推进顺序 |
 | 2026-07-13 16:40 | 协调智能体 | **审计恢复方向确认 + multipart 污染修复 + P0 升级** (TODO_LONGTERM.md v2)<br/>- 创建 `docs/HANDOFF_object_recovery.md` 接手文档 (L13 阶段 1-3)<br/>- 实测: AM-ROLE audit_logs 主实体 100% 完整, 关联 26/28 (缺 2)<br/>- 实测: 4 个 audit 缺口 (role_menu + role_dim_scope 完全无 audit)<br/>- **L8.5 紧急 P0 (新)**: multipart 污染 bug, 影响今天 4 个文件 (2 zip + monitor_prod.py + verify_deployment.py)<br/>- 临时修复 3 个文件 (移除 multipart 头), v002 zip 清理后 82286200 字节<br/>- **L11.3 升级**: DELETE 二次确认 + L13 强绑定<br/>- **新增 L15 (监控) L16 (SSH) L17 (部署前检查)**<br/>- L8.2 observability /api/upload_multi 待二次确认 (可能与 L8.5 是同一个 bug) |
@@ -186,6 +187,8 @@
 ---
 
 ## L8: 上传契约与"假成功"防护 (工作日: 0.5-1d)
+
+> **归档说明（2026-12-20 陈旧待办复核）**：L8–L17 为 2026-07-13 yonaa 部署事件遗留的运维/部署待办（core_service/upload、PrivateTmp、rebuild_zip、monitor_prod、SSH、audit_recovery、deploy_service 等）。当前部署/运维事实与门禁 SSOT 已迁移为 `docs/specs/spec-ops-topology-deploy-infra-2026-12-17/spec.md` + `tools/config/deploy_topology.yaml`（启停/备份/告警/发布按该体系）；本节仅保留历史证据，**不再作为活跃待办排期**。若仍需兼容旧 yonaa 通道（`tools/rebuild_zip.py`、`tools/post_deploy_check.py`、`tools/unzip_safe.py` 仍在库），由运维按需单独立项，不混入 L18–L21。
 
 > **状态**: ✅ P0 部分已实现 (a6aaee0) | ⚠️ **新发现 P0: multipart 污染**
 
@@ -399,6 +402,8 @@
 **改进**: 部署前 5 秒跑自动检查, 失败则 abort 部署并打印修复建议
 
 ---
+
+> **↑ L8–L17 归档区结束（2026-12-20）**；以下 L18 起为当前活跃/受控待办。
 
 ## L18: 元模型驱动架构治理 (工作日: 6-10d)
 
