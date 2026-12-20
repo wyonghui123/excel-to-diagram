@@ -285,17 +285,36 @@ def _sqlite_drill(backup_path: str) -> dict:
                 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
             ).fetchall()]
             steps.append(f'恢复后 integrity_check: {integrity} (tables={len(tables)})')
+            # AI-L9r：恢复后交付账本表/plan_hash 列校验（非平台最小库 not_applicable）
+            from tools.lib.package_delivery_ops import inspect_restored_ledgers
+            ledger_check = inspect_restored_ledgers(conn)
+            steps.append(
+                '恢复后交付账本校验: %s (applicable=%s)'
+                % (ledger_check.get('status'), ledger_check.get('applicable')))
         finally:
             conn.close()
         elapsed_ms = int(round((time.perf_counter() - started) * 1000))
-        ok = integrity == 'ok'
-        checks = {'integrity_check': integrity, 'table_count': len(tables)}
+        ledger_ok = bool(ledger_check.get('ok', True))
+        ok = integrity == 'ok' and ledger_ok
+        checks = {
+            'integrity_check': integrity,
+            'table_count': len(tables),
+            'ledger_tables': ledger_check,
+        }
+        error = None
+        if integrity != 'ok':
+            error = f'integrity_check 失败: {integrity}'
+        elif not ledger_ok:
+            error = ('恢复后交付账本表校验失败: missing_tables=%s '
+                     'missing_columns=%s' % (
+                         ledger_check.get('missing_tables'),
+                         ledger_check.get('missing_columns')))
         return {
             'ok': ok,
             'restore_duration_ms': elapsed_ms,
             'checks': checks,
             'steps': steps,
-            'error': None if ok else f'integrity_check 失败: {integrity}',
+            'error': error,
         }
     except Exception as exc:
         elapsed_ms = int(round((time.perf_counter() - started) * 1000))

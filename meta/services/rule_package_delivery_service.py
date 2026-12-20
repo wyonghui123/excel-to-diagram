@@ -176,6 +176,19 @@ class RulePackageDeliveryService:
             tenant_id, env, package_code, version, package_sha256)
         if existing is not None:
             if existing.get('plan_hash') != plan_hash:
+                conflict_record = {
+                    'package_code': package_code,
+                    'version': version,
+                    'id': existing.get('id'),
+                    'tenant_id': tenant_id,
+                    'env': env,
+                    'plan_hash': plan_hash,
+                    'existing_plan_hash': existing.get('plan_hash'),
+                    'status': 'replay_conflict',
+                }
+                self._audit(
+                    'REPLAY_CONFLICT', conflict_record,
+                    user_id=user_id, user_name=user_name)
                 raise PackageDeliveryError(
                     PACKAGE_LEDGER_REPLAY_CONFLICT,
                     '同一发布键已存在不同 plan_hash 的账本记录: '
@@ -1166,6 +1179,14 @@ class RulePackageDeliveryService:
                     'warnings': plan['warnings'],
                 }
             if existing_ledger.get('plan_hash') != plan['plan_hash']:
+                conflict_record = dict(existing_ledger)
+                conflict_record['status'] = 'replay_conflict'
+                conflict_record['plan_hash'] = plan['plan_hash']
+                conflict_record['existing_plan_hash'] = (
+                    existing_ledger.get('plan_hash'))
+                self._audit(
+                    'REPLAY_CONFLICT', conflict_record,
+                    user_id=user_id, user_name=user_name)
                 raise PackageDeliveryError(
                     PACKAGE_LEDGER_REPLAY_CONFLICT,
                     '同一发布键已存在不同 plan_hash 的账本记录: %s@%s'

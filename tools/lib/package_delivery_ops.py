@@ -1,0 +1,381 @@
+# -*- coding: utf-8 -*-
+"""AI-L9r 包交付/种子运维探针（只读健康摘要 + 告警映射 + 备份覆盖/恢复演练校验）。
+
+约束（spec-layered-config-delivery-ai-coding §14.7）：
+  · 只读查询账本/安装态/审计，不返回任何 payload（components_json/result_json 等）；
+  · 告警复用 ops-topology 既有形状（id/severity/summary/detail，见 backup_ops），
+    本模块不新定义阈值，只登记事件映射；
+  · 备份覆盖：数据库级备份天然覆盖交付账本表，这里提供覆盖清单与恢复后校验。
+"""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+PACKAGE_LEDGER_TABLE = 'package_deployments'
+SEED_LEDGER_TABLE = 'seed_deployments'
+INSTALLATION_TABLE = 'extension_package_installations'
+
+#: 数据库级备份必须覆盖的交付账本表（恢复演练校验清单）
+BACKUP_COVERED_LEDGER_TABLES: Tuple[str, ...] = (
+    PACKAGE_LEDGER_TABLE,
+    SEED_LEDGER_TABLE,
+    INSTALLATION_TABLE,
+)
+
+#: 账本表最小列覆盖（恢复后校验 plan_hash/幂等/状态可用）
+REQUIRED_LEDGER_COLUMNS: Dict[str, Tuple[str, ...]] = {
+    PACKAGE_LEDGER_TABLE: (
+        'tenant_id', 'env', 'package_code', 'version', 'package_sha256',
+        'plan_hash', 'status',
+    ),
+    SEED_LEDGER_TABLE: (
+        'tenant_id', 'env', 'seed_code', 'version', 'seed_sha256',
+        'plan_hash', 'status',
+    ),
+    INSTALLATION_TABLE: (
+        'tenant_id', 'package_code', 'installed_version', 'status',
+        'source_deployment_id',
+    ),
+}
+
+#: 禁止出现在健康摘要/告警中的 payload 字段
+PAYLOAD_FIELDS = frozenset({
+    'components_json', 'result_json', 'managed_json',
+    'manifest', 'baseline_manifest', 'old_data', 'new_data',
+})
+
+#: 包交付/种子事件 → 告警映射（复用既有告警形状，不新造阈值）
+EVENT_ALERT_MAP: Dict[str, Dict[str, str]] = {
+    'package_deploy_failed': {
+        'id': 'package_deployment_failed',
+        'severity': 'critical',
+        'summary': '包部署失败（package_deployments 存在 failed 记录）',
+    },
+    'package_deploy_partial': {
+        'id': 'package_deployment_partial',
+        'severity': 'warning',
+        'summary': '包部署部分成功（package_deployments 存在 partial 记录）',
+    },
+    'seed_deploy_failed': {
+        'id': 'seed_deployment_failed',
+        'severity': 'critical',
+        'summary': '主数据种子导入失败（seed_deployments 存在 failed 记录）',
+    },
+    'seed_deploy_partial': {
+        'id': 'seed_deployment_partial',
+        'severity': 'warning',
+        'summary': '主数据种子导入部分成功（seed_deployments 存在 partial 记录）',
+    },
+    'package_replay_conflict': {
+        'id': 'package_delivery_replay_conflict',
+        'severity': 'warning',
+        'summary': '包账本重放冲突（同发布键不同 plan_hash 被拒）',
+    },
+}
+
+
+def map_package_delivery_event(event: Mapping[str, Any]) -> Dict[str, Any]:
+    """事件 → 告警映射（未知事件 fail-closed 抛出 ValueError）。"""
+    if not isinstance(event, Mapping):
+        raise ValueError('事件必须为对象')
+    name = str(event.get('event') or '').strip()
+    mapping = EVENT_ALERT_MAP.get(name)
+    if mapping is None:
+        raise ValueError('未知包交付事件: %r' % (event.get('event'),))
+    alert = dict(mapping)
+    alert['event'] = name
+    alert['tenant_id'] = event.get('tenant_id')
+    alert['env'] = event.get('env')
+    alert['package_code'] = event.get('package_code')
+    alert['detail'] = str(event.get('detail') or '')[:300]
+    return alert
+
+
+def _rows(ds, sql: str, params: Sequence[Any] = ()) -> List[Dict[str, Any]]:
+    try:
+        return [dict(row) for row in ds.query(sql, tuple(params)) or ()]
+    except Exception:  # noqa: BLE001 - 表缺失/后端差异按不可用处理
+        return []
+
+
+def _status_counts(
+        ds, table: str, *, tenant_id: Optional[int] = None,
+        env: Optional[str] = None, has_env: bool = True
+) -> Dict[str, Any]:
+    clauses: List[str] = []
+    params: List[Any] = []
+    if tenant_id is not None:
+        clauses.append('tenant_id = ?')
+        params.append(int(tenant_id))
+    if env not in (None, '') and has_env:
+        clauses.append('env = ?')
+        params.append(str(env))
+    where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
+    rows = _rows(
+        ds,
+        'SELECT status, COUNT(*) AS cnt FROM {0}{1} GROUP BY status'.format(
+            table, where),
+        params)
+    if not rows:
+        exists = _rows(
+            ds, "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+            (table,))
+        if not exists:
+            # PG/非 sqlite 场景回退探测
+            exists = _rows(ds, 'SELECT COUNT(*) AS cnt FROM {0}'.format(table))
+        if not exists:
+            return {'available': False, 'total': 0, 'by_status': {}}
+    by_status = {str(r.get('status') or ''): int(r.get('cnt') or 0)
+                 for r in rows}
+    return {
+        'available': True,
+        'total': sum(by_status.values()),
+        'by_status': by_status,
+    }
+
+
+def _filters(tenant_id: Optional[int], env: Optional[str],
+             *, has_env: bool = True) -> Tuple[List[str], List[Any]]:
+    clauses: List[str] = []
+    params: List[Any] = []
+    if tenant_id is not None:
+        clauses.append('tenant_id = ?')
+        params.append(int(tenant_id))
+    if env not in (None, '') and has_env:
+        clauses.append('env = ?')
+        params.append(str(env))
+    return clauses, params
+
+
+def _select_where(table: str, columns: str, clauses: List[str],
+                  params: List[Any]) -> Tuple[str, List[Any]]:
+    where = (' WHERE ' + ' AND '.join(clauses)) if clauses else ''
+    return 'SELECT {0} FROM {1}{2}'.format(columns, table, where), params
+
+
+def collect_package_delivery_health(
+        ds, *, tenant_id: Optional[int] = None,
+        env: Optional[str] = None) -> Dict[str, Any]:
+    """只读健康摘要：包账本/种子账本失败与 partial 计数、最近成功/失败、重放冲突。"""
+    package_filters, package_params = _filters(tenant_id, env)
+    package_counts = _status_counts(
+        ds, PACKAGE_LEDGER_TABLE, tenant_id=tenant_id, env=env)
+    seed_counts = _status_counts(
+        ds, SEED_LEDGER_TABLE, tenant_id=tenant_id, env=env)
+    install_counts = _status_counts(
+        ds, INSTALLATION_TABLE, tenant_id=tenant_id, has_env=False)
+
+    last_success: Optional[str] = None
+    recent_failures: List[Dict[str, Any]] = []
+    if package_counts.get('available'):
+        sql, params = _select_where(
+            PACKAGE_LEDGER_TABLE, 'MAX(updated_at) AS last_success_at',
+            package_filters + ["status = 'applied'"], package_params)
+        rows = _rows(ds, sql, params)
+        last_success = rows[0].get('last_success_at') if rows else None
+        fail_sql, fail_params = _select_where(
+            PACKAGE_LEDGER_TABLE,
+            'id, tenant_id, env, package_code, version, status, updated_at',
+            package_filters + ["status IN ('failed', 'partial')"],
+            package_params)
+        recent_failures = _rows(
+            ds, fail_sql + ' ORDER BY id DESC LIMIT 5', fail_params)
+
+    seed_last_success: Optional[str] = None
+    if seed_counts.get('available'):
+        seed_filters, seed_params = _filters(tenant_id, env)
+        sql, params = _select_where(
+            SEED_LEDGER_TABLE, 'MAX(applied_at) AS last_success_at',
+            seed_filters + ["status = 'applied'"], seed_params)
+        rows = _rows(ds, sql, params)
+        seed_last_success = rows[0].get('last_success_at') if rows else None
+
+    audit_clauses = ["object_type = ?", "action = 'REPLAY_CONFLICT'"]
+    audit_params: List[Any] = ['package_deployment']
+    if env not in (None, ''):
+        audit_clauses.append('extra_data LIKE ?')
+        audit_params.append(f'%"env": "{env}"%')
+    conflict_rows = _rows(
+        ds,
+        'SELECT COUNT(*) AS cnt FROM audit_logs WHERE '
+        + ' AND '.join(audit_clauses),
+        audit_params)
+    replay_conflicts = int(
+        (conflict_rows[0].get('cnt') or 0) if conflict_rows else 0)
+
+    pkg_by = package_counts.get('by_status', {})
+    seed_by = seed_counts.get('by_status', {})
+    summary: Dict[str, Any] = {
+        'tenant_id': tenant_id,
+        'env': env,
+        'package_deployments': {
+            'available': package_counts.get('available', False),
+            'total': package_counts.get('total', 0),
+            'applied': int(pkg_by.get('applied', 0)),
+            'partial': int(pkg_by.get('partial', 0)),
+            'failed': int(pkg_by.get('failed', 0)),
+            'reverted': int(pkg_by.get('reverted', 0)),
+            'last_success_at': last_success,
+            'replay_conflicts': replay_conflicts,
+            'recent_failures': recent_failures,
+        },
+        'seed_deployments': {
+            'available': seed_counts.get('available', False),
+            'total': seed_counts.get('total', 0),
+            'applied': int(seed_by.get('applied', 0)),
+            'partial': int(seed_by.get('partial', 0)),
+            'failed': int(seed_by.get('failed', 0)),
+            'last_success_at': seed_last_success,
+        },
+        'installations': {
+            'available': install_counts.get('available', False),
+            'total': install_counts.get('total', 0),
+            'by_status': install_counts.get('by_status', {}),
+        },
+    }
+    alerts = evaluate_package_delivery_alerts(summary)
+    summary['healthy'] = not alerts
+    summary['alerts'] = alerts
+    return summary
+
+
+def evaluate_package_delivery_alerts(
+        summary: Optional[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """按健康摘要产出既有形状告警列表（空 = 健康）。"""
+    if not isinstance(summary, Mapping) or not summary:
+        return [{
+            'id': 'package_delivery_health_missing',
+            'severity': 'warning',
+            'summary': '包交付健康摘要不可用',
+            'detail': '未获取到 package_delivery 健康摘要，无法确认包交付状态',
+        }]
+    alerts: List[Dict[str, Any]] = []
+    package = summary.get('package_deployments') or {}
+    seed = summary.get('seed_deployments') or {}
+    if int(package.get('failed') or 0) > 0:
+        failures = package.get('recent_failures') or []
+        latest = failures[0] if failures else {}
+        alerts.append(map_package_delivery_event({
+            'event': 'package_deploy_failed',
+            'tenant_id': summary.get('tenant_id'),
+            'env': summary.get('env'),
+            'package_code': latest.get('package_code'),
+            'detail': 'failed=%s latest=%s@%s status=%s' % (
+                package.get('failed'), latest.get('package_code'),
+                latest.get('version'), latest.get('status')),
+        }))
+    if int(package.get('partial') or 0) > 0:
+        alerts.append(map_package_delivery_event({
+            'event': 'package_deploy_partial',
+            'tenant_id': summary.get('tenant_id'),
+            'env': summary.get('env'),
+            'detail': 'partial=%s' % package.get('partial'),
+        }))
+    if int(package.get('replay_conflicts') or 0) > 0:
+        alerts.append(map_package_delivery_event({
+            'event': 'package_replay_conflict',
+            'tenant_id': summary.get('tenant_id'),
+            'env': summary.get('env'),
+            'detail': 'replay_conflicts=%s' % package.get('replay_conflicts'),
+        }))
+    if int(seed.get('failed') or 0) > 0:
+        alerts.append(map_package_delivery_event({
+            'event': 'seed_deploy_failed',
+            'tenant_id': summary.get('tenant_id'),
+            'env': summary.get('env'),
+            'detail': 'seed_failed=%s' % seed.get('failed'),
+        }))
+    if int(seed.get('partial') or 0) > 0:
+        alerts.append(map_package_delivery_event({
+            'event': 'seed_deploy_partial',
+            'tenant_id': summary.get('tenant_id'),
+            'env': summary.get('env'),
+            'detail': 'seed_partial=%s' % seed.get('partial'),
+        }))
+    return alerts
+
+
+# ---------------------------------------------------------------------------
+# 备份覆盖清单 / 恢复演练校验
+# ---------------------------------------------------------------------------
+
+def _columns_of(conn, table: str) -> List[str]:
+    try:
+        return [str(row[1]) for row in conn.execute(
+            'PRAGMA table_info({0})'.format(table)).fetchall()]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _tables_of(conn) -> set:
+    try:
+        return {str(row[0]) for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def _as_conn(db_path_or_conn) -> Tuple[Any, bool]:
+    if isinstance(db_path_or_conn, (str, Path)):
+        conn = sqlite3.connect(str(db_path_or_conn), timeout=10)
+        return conn, True
+    return db_path_or_conn, False
+
+
+def backup_coverage_report(db_path_or_conn) -> Dict[str, Any]:
+    """校验数据库备份覆盖清单：交付账本表与最小列是否齐全。"""
+    conn, owned = _as_conn(db_path_or_conn)
+    try:
+        tables = _tables_of(conn)
+        details: Dict[str, Any] = {}
+        missing_tables: List[str] = []
+        missing_columns: Dict[str, List[str]] = {}
+        for table in BACKUP_COVERED_LEDGER_TABLES:
+            present = table in tables
+            columns = _columns_of(conn, table) if present else []
+            required = list(REQUIRED_LEDGER_COLUMNS.get(table, ()))
+            missing = sorted(set(required) - set(columns)) if present else []
+            details[table] = {
+                'present': present,
+                'missing_columns': missing,
+            }
+            if not present:
+                missing_tables.append(table)
+            if missing:
+                missing_columns[table] = missing
+        ok = not missing_tables and not missing_columns
+        return {
+            'ok': ok,
+            'covered_tables': list(BACKUP_COVERED_LEDGER_TABLES),
+            'tables': details,
+            'missing_tables': missing_tables,
+            'missing_columns': missing_columns,
+        }
+    finally:
+        if owned:
+            conn.close()
+
+
+def inspect_restored_ledgers(db_path_or_conn) -> Dict[str, Any]:
+    """恢复演练校验：平台库场景要求交付账本表齐全；非平台最小库返回 not_applicable。"""
+    conn, owned = _as_conn(db_path_or_conn)
+    try:
+        tables = _tables_of(conn)
+        ledger_hit = any(t in tables for t in BACKUP_COVERED_LEDGER_TABLES)
+        platform_like = 'schema_migrations' in tables
+        if not ledger_hit and not platform_like:
+            return {
+                'applicable': False,
+                'status': 'not_applicable',
+                'ok': True,
+                'reason': '临时/最小库未包含平台迁移与交付账本表',
+            }
+        report = backup_coverage_report(conn)
+        report['applicable'] = True
+        report['status'] = 'ok' if report['ok'] else 'fail'
+        return report
+    finally:
+        if owned:
+            conn.close()

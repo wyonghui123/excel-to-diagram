@@ -127,7 +127,20 @@ def get_rule_health():
         data = get_rule_catalog_service().list_health()
         if isinstance(data, dict):
             from meta.core.rule_extensions import DEFAULT_EXTENSION_REGISTRY
+            from tools.lib import package_delivery_ops as pkg_ops
             data['extensions'] = DEFAULT_EXTENSION_REGISTRY.health_summary()
+            try:
+                delivery_ds = package_delivery.get_rule_package_delivery_service().ds
+                data['package_delivery'] = (
+                    pkg_ops.collect_package_delivery_health(delivery_ds))
+            except Exception as health_exc:  # noqa: BLE001
+                logger.warning(
+                    'package_delivery health probe failed: %s', health_exc)
+                data['package_delivery'] = {
+                    'healthy': False,
+                    'available': False,
+                    'alerts': pkg_ops.evaluate_package_delivery_alerts(None),
+                }
         return ok(data)
     except Exception as e:  # noqa: BLE001
         logger.exception('Failed to load rule health: %s', e)

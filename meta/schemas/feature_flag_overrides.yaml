@@ -1,0 +1,113 @@
+# 发布列车 feature flag 覆盖（feature_flag_overrides）元数据声明 — AI-L8 / spec-layered §14.6
+#
+# 口径:
+#   ① 仅承载发布列车 feature flag（词表唯一 owner=meta/core/release_train_contract.py）的
+#      运行期覆盖值（on/off）；默认关闭、未知 flag/非法状态 fail-closed；
+#   ② tenancy: exempt —— 发布开关是环境级事实，不按租户分裂；
+#   ③ state 等封闭词表归代码 owner，本表不复制枚举 CHECK；
+#   ④ 运行期表（schema_generator.RUNTIME_MANAGED_TABLES）：DDL 由 v631 迁移拥有，
+#      不进 generated_schema 基线；YAML 供元数据/字段契约派生。
+id: feature_flag_overrides
+name: 发布特性开关覆盖
+table_name: feature_flag_overrides
+tenancy: exempt
+description: 发布列车 feature flag 运行期覆盖（默认关闭，仅登记词表内 flag）
+display_name_field: flag_name
+
+semantics:
+  meaning: 发布特性开关覆盖
+  category: business_config
+  business_key: [flag_name]
+  aliases:
+    - 发布特性开关覆盖
+    - feature flag override
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    description: 代理主键（自增）
+    semantics:
+      meaning: 特性开关覆盖主键
+      data_category: code
+      immutable: true
+    ui:
+      widget: number
+
+  - id: flag_name
+    name: 开关名称
+    type: string
+    db_column: flag_name
+    required: true
+    max_length: 128
+    description: 发布列车 feature flag 名称（必须在 release_train_contract.RELEASE_FEATURE_FLAGS 词表内）
+    semantics:
+      meaning: 特性开关名称
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: state
+    name: 开关状态
+    type: string
+    db_column: state
+    required: true
+    default: "off"
+    max_length: 8
+    description: on/off（词表 owner=release_train_contract，写入前校验）
+    semantics:
+      meaning: 特性开关覆盖状态
+      filterable: true
+      filter_type: enum
+      filter_label: 开关状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: updated_by
+    name: 更新人
+    type: string
+    db_column: updated_by
+    max_length: 64
+    description: 最近一次覆盖操作人（审计用）
+    semantics:
+      meaning: 覆盖更新人
+      data_category: code
+    ui:
+      widget: input
+
+  - id: reason
+    name: 变更原因
+    type: string
+    db_column: reason
+    max_length: 256
+    description: 覆盖原因（审计/变更说明）
+    semantics:
+      meaning: 覆盖变更原因
+      data_category: code
+    ui:
+      widget: textarea
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 最近一次覆盖更新时间
+    semantics:
+      meaning: 覆盖更新时间
+      audit_field: true
+
+indexes:
+  - fields: [flag_name]
+    unique: true
+    name: uq_feature_flag_overrides_flag_name

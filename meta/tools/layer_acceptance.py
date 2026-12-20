@@ -63,6 +63,11 @@ def _profile_entries() -> Dict[str, Dict[str, Any]]:
                 _test_command(
                     'meta/tests/service/rule/test_rule_model_audit.py,'
                     'meta/tests/service/rule/test_rule_layered_phase0_guards.py'),
+                _test_command(
+                    'meta/tests/core/test_release_train_contract.py,'
+                    'meta/tests/service/package/test_release_flag_runtime.py,'
+                    'meta/tests/migrations/test_v631_feature_flag_overrides.py,'
+                    'tools/tests/test_package_delivery_ops.py'),
                 _python_module_command('meta.tools.schema_lint'),
                 _python_module_command(
                     'meta.tools.metadata_gate', '--steps',

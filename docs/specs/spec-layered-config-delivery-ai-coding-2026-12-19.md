@@ -694,6 +694,26 @@ apply（`seed-apply` 审批 fail-closed、显式 revert 双审批、业务键幂
 4. 测试：N-1 兼容矩阵/expand-contract 顺序校验/flag 开关/弃用窗口/契约正负向；文档审计 `doc_ssot` 通过。
 5. 依赖：AI-L0、CD-4、AI-L6r；未获真实发布需求触发前保持契约+runbook 演进，不提前建重型发布系统。
 
+**状态**：已完成（2026-12-20）：
+- 契约：新增 `meta/core/release_train_contract.py`（纯函数）：核心版本复用
+  `meta/core/app_dependency.py`（`get_platform_version`）不复制版本字面量；`MIGRATION_PHASES = expand → migrate → contract`
+  阶段顺序/单步禁止 expand+contract/expand 禁止 breaking/contract 必须 `depends_on` 前置 expand 且发布版本严格晚于 expand；
+  N-1 兼容矩阵 `compatibility_matrix()` 与 `validate_n_minus_1_compatibility`（目标核心版本 ∈ {N-1, N}、包格式 major
+  受支持）；弃用窗口 `validate_deprecation_window`（必填字段/日期区间/窗口天数/过期标记）；
+  feature flag 词表 `RELEASE_FEATURE_FLAGS`（默认全部关闭）：`ENABLE_EXTENSION_PACKAGE_INSTALL_RUNTIME`、
+  `ENABLE_SEED_RUNTIME_TRACK`、`ENABLE_RELEASE_TRAIN_GATES`；`validate_release_train` 总校验；
+- feature flag 运行时：`meta/schemas/feature_flag_overrides.yaml`（runtime-managed，`RUNTIME_MANAGED_TABLES` 登记）+
+  `v631__feature_flag_overrides.py`（`feature_flag_overrides` 表，唯一键 `flag_name`，SQLite/PG/回滚）；
+  `feature_flags.py` 增加 `resolve_release_flag/resolve_release_flags/load_feature_flag_overrides`（默认关闭、
+  未知 flag/非法 token/覆盖表不可读一律 fail-closed，不存/不求值脚本或公式）；`meta/services/release_flag_service.py`
+  提供 `list_flags/get_override/set_override/clear_override/effective`；
+- 审计：`rule_model_audit.py` 的 `doc_ssot` 校验 spec 引用 `release_train_contract.py` 与迁移阶段/feature flag 词表/
+  `feature_flag_overrides` 存在，`layered_delivery` 校验 owner 存在且词表不得第二份声明；
+- Runbook：`docs/runbooks/package-release-train.md`（pre-flight、expand→migrate→contract 顺序、安装/升级/push/回滚人工审批点、
+  租户覆盖保留核验、N-1 兼容验收命令、feature flag 灰度/回滚、备份恢复演练联动、CI 门禁命令清单）；
+- 测试：contract 单测、`test_release_flag_runtime.py`（默认关闭/覆盖开关/fail-closed/非法值零写入）、v631 迁移探针 3 passed；
+  `rule_model_audit --strict` 0 error / 0 warning。
+
 ### 14.7 AI-L9r：健康检查/告警/备份联动
 
 **方案**：
@@ -705,6 +725,24 @@ apply（`seed-apply` 审批 fail-closed、显式 revert 双审批、业务键幂
    恢复后账本 `plan_hash`/幂等重放行为有测试。
 4. 测试：健康探针空/失败/partial 用例、告警事件映射、备份清单包含性、拓扑校验回归；不新增第二套运维阈值。
 
+**状态**：已完成（2026-12-20）：
+- 探针：新增 `tools/lib/package_delivery_ops.py`：
+  `collect_package_delivery_health(ds, tenant_id=?, env=?)` 只读汇总 `package_deployments` 的
+  applied/partial/failed/reverted 计数、最近成功时间、最近失败明细（仅 id/tenant/env/package_code/version/status/updated_at）、
+  重放冲突计数（`audit_logs` action=`REPLAY_CONFLICT`），`seed_deployments` failed/partial 计数与最近成功时间，
+  `extension_package_installations` 状态计数；支持租户/环境过滤；不返回任何 payload 字段；
+  `rule_center_api.get_rule_health` 响应新增 `package_delivery` 摘要与告警（异常降级不阻断健康接口）；
+- 告警：`EVENT_ALERT_MAP` + `map_package_delivery_event` + `evaluate_package_delivery_alerts` 复用 backup_ops 既有告警形状
+  （id/severity/summary/detail），映射 `package_deploy_failed`/`package_deploy_partial`/`seed_deploy_failed`/
+  `seed_deploy_partial`/`package_replay_conflict`，不新增阈值；`rule_package_delivery_service.record_deployment`/
+  `apply_import` 重放冲突写 `REPLAY_CONFLICT` 审计；
+- 备份/恢复：`BACKUP_COVERED_LEDGER_TABLES`（`package_deployments`/`seed_deployments`/`extension_package_installations`）
+  与最小列清单（含 `plan_hash`）由 `backup_coverage_report` 校验；`scripts/recover_db.py` SQLite 恢复演练报告新增
+  `checks.ledger_tables`（平台库校验账本表与 `plan_hash` 列缺失即演练失败；非平台最小库标记 `not_applicable` 保持兼容）；
+- 测试：`tools/tests/test_package_delivery_ops.py` 7 passed（空健康/失败+partial+重放冲突告警/租户环境过滤/无 payload
+  泄露/事件映射正负向/备份覆盖清单/恢复演练账本校验/恢复后账本幂等重放与 `plan_hash` 冲突 fail-closed）；
+  拓扑校验回归（`tools/tests/test_topology_schema_validation.py` 等）通过。
+
 ### 14.8 任务清单与优先级（本轮审查补充）
 
 | 任务 | 优先级 | 内容 | 依赖 | 验收 |
@@ -715,8 +753,8 @@ apply（`seed-apply` 审批 fail-closed、显式 revert 双审批、业务键幂
 | CD-4u（已完成 2026-12-20） | P1 | 升级预览/冲突审阅 UI 最小补齐（只渲染 plan 响应、导出报告、部署详情） | CD-4 UI | ESLint 0 error + Vitest 12 passed/契约通过 |
 | AI-L4r（已完成 2026-12-20） | P1 | 主数据种子运行时（`seed_deployments` + plan/apply/审批/行级错误/API） | AI-L4 契约、release_gate | v629 迁移 3 passed、seed 服务 8/API 5 passed、seed 不入包守卫、audit 0 error/0 warning |
 | AI-L6r（已完成 2026-12-20） | P2 | 扩展包安装态 + 完整安装/升级/回滚/托管属性/push 白名单运行时 | AI-L6 契约、CD-4、AI-L4r | v630 迁移 3 passed、安装运行时 10/API 4 passed、篡改/未绑定/白名单/跨租户 fail-closed、audit 0 error/0 warning |
-| AI-L8 | P2 | 发布列车契约/expand-contract/feature flag/N-1 兼容/runbook | AI-L0、CD-4、AI-L6r | 契约负向/runbook/doc_ssot 通过 |
-| AI-L9r | P2 | 包交付/种子健康探针、告警映射、备份覆盖与恢复演练校验 | AI-L9、AI-L4r | health/告警/备份测试 + 拓扑回归 |
+| AI-L8（已完成 2026-12-20） | P2 | 发布列车契约/expand-contract/feature flag/N-1 兼容/runbook | AI-L0、CD-4、AI-L6r | 契约正负向/flag 运行时/v631 迁移/runbook/doc_ssot 通过 |
+| AI-L9r（已完成 2026-12-20） | P2 | 包交付/种子健康探针、告警映射、备份覆盖与恢复演练校验 | AI-L9、AI-L4r | ops 7 passed（健康/告警/备份覆盖/恢复演练/重放）+ 拓扑回归 |
 | M9c-1/2 | 受控未排期 | TODO 21.1/21.2 Rule Package 包草稿/激活/回滚表（不因本节解锁） | 真实多租户/模板分发触发 | 原 TODO 21.1/21.2 验收 |
 
 > 统一验收入口：`python d:\filework\test.py --file <path>`（禁止直接 pytest）；全量相关回归后再跑
@@ -728,9 +766,9 @@ apply（`seed-apply` 审批 fail-closed、显式 revert 双审批、业务键幂
 | 维度 | 已适配 | 尚未适配 / 待办 |
 |---|---|---|
 | 开发（本地/CI 验收工具） | `test.py` 唯一测试入口；`lint_tests` ratchet（CI Lint 阻断）；`rule_model_audit --strict`（CI schema-check 阻断，含 `layered_delivery`/`doc_ssot`/`metadata_driven`/`extension_governance`）；`metadata_gate migration_policy` + SQLite/PG snapshot 漂移检查（CI schema-check）；`layer_acceptance` 已补新运行时/API/CD-6 测试入口；CI 守卫已纳入 `tools/tests/test_package_delivery_contract.py`；pre-commit schema/tenant/uid/layering 守卫 | `layer_acceptance` 尚未作为 CI 强制 job（当前为本地/命令入口）；`tools/tests` 其余守卫需继续按需登记 CI；迁移契约测试中的在途命名问题由对应 owner 清理 |
-| 部署（发布/路径/审批） | `tools/config/deploy_topology.yaml` staging/prod 已声明 `packages_root`/`extensions_root` 且通过重叠校验；`release_manifest` canonical sha256；`release_gate.APPROVAL_ENV_VARS` 已登记 `package-install/package-upgrade/config-apply/config-revert/seed-apply`；`tools/lib/package_delivery_contract.py` 契约与测试已接 CI；AI-L6r 扩展包安装态/升级/回滚运行时（v630）已落 | 发布列车/feature flag/回滚手册（AI-L8）；package apply 目前走运行时 API/账本，不由 `staging_round`/`prod_deploy_orchestrator` 直接编排 |
-| 运维（健康/告警/备份） | `backup_ops`/`health_gate`/`alert_monitor`/监控目标生成等既有基础工具可用；`package_deployments` 随 `v624` 迁移落库并可由数据库级备份覆盖 | `package_deployments`/`seed_deployments` 健康摘要探针、失败/partial 告警映射、备份恢复后账本幂等/plan_hash 演练校验未接（AI-L9r）；规则模型/包交付健康检查未加入 topology `health_check.checks` |
-| 持续迭代（文档/待办） | spec/TODO 状态同步；§14 补齐任务分级与验收；`doc_ssot` 审计阻止重复清单；AI-L0/L1/L2/L5/L10/L11、CD-6a/CD-6b/CD-6c、CD-4u、AI-L4r、AI-L6r 已落 | AI-L8、AI-L9r 按 §14.8 排期；M9c-1/2 仍受控未排期 |
+| 部署（发布/路径/审批） | `tools/config/deploy_topology.yaml` staging/prod 已声明 `packages_root`/`extensions_root` 且通过重叠校验；`release_manifest` canonical sha256；`release_gate.APPROVAL_ENV_VARS` 已登记 `package-install/package-upgrade/config-apply/config-revert/seed-apply`；`tools/lib/package_delivery_contract.py` 契约与测试已接 CI；AI-L6r 扩展包安装态/升级/回滚运行时（v630）已落；AI-L8 发布列车契约/feature flag 运行时（v631）/回滚 runbook 已落 | package apply 目前走运行时 API/账本，不由 `staging_round`/`prod_deploy_orchestrator` 直接编排 |
+| 运维（健康/告警/备份） | `backup_ops`/`health_gate`/`alert_monitor`/监控目标生成等既有基础工具可用；`package_deployments`/`seed_deployments` 随迁移落库并可由数据库级备份覆盖；AI-L9r 已落 `package_delivery_ops`（健康摘要/告警事件映射/备份覆盖清单/恢复演练账本校验）、`/api/v2/rules/health` 新增 `package_delivery` 摘要与告警、`recover_db --drill` 报告新增 `checks.ledger_tables`、重放冲突写审计 | 规则模型/包交付健康检查仍经既有 HTTP `/health` + 规则健康接口提供，未额外写入 topology `health_check.checks`（避免依赖需鉴权路由） |
+| 持续迭代（文档/待办） | spec/TODO 状态同步；§14 补齐任务分级与验收；`doc_ssot` 审计阻止重复清单；AI-L0/L1/L2/L5/L10/L11、CD-6a/CD-6b/CD-6c、CD-4u、AI-L4r、AI-L6r、AI-L8 已落 | AI-L9r 按 §14.8 排期；M9c-1/2 仍受控未排期 |
 
 ### 14.10 CD-6c：SSOT / 元数据守卫补强（2026-12-20 审查）
 

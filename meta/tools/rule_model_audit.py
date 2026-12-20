@@ -1353,6 +1353,32 @@ def audit_layered_delivery(
                 'CONFIG_PACKAGE_FORBIDDEN_LITERAL',
                 '配置包模块不得引用禁入表: %s' % ','.join(hits),
                 file=rel, tables=hits))
+
+    # AI-L8 发布列车契约 owner：文件存在且词表只允许在 owner 声明
+    release_owner_rel = 'meta/core/release_train_contract.py'
+    if not (root / release_owner_rel).exists():
+        findings.append(_finding(
+            'layered_delivery', 'error', 'RELEASE_TRAIN_OWNER_MISSING',
+            '发布列车契约 owner 缺失: %s' % release_owner_rel,
+            file=release_owner_rel))
+    else:
+        release_vocab_re = re.compile(
+            r'^\s*(MIGRATION_PHASES|RELEASE_MIGRATION_PHASES|'
+            r'RELEASE_FEATURE_FLAGS|FEATURE_FLAG_STATES)\s*[:=]', re.M)
+        for path in _iter_scan_python_files(
+                root, ('meta/core', 'meta/services', 'meta/tools')):
+            rel = path.relative_to(root).as_posix()
+            if rel == release_owner_rel:
+                continue
+            try:
+                text = path.read_text(encoding='utf-8')
+            except Exception:  # noqa: BLE001
+                continue
+            if release_vocab_re.search(text):
+                findings.append(_finding(
+                    'layered_delivery', 'error', 'RELEASE_TRAIN_VOCAB_DUPLICATED',
+                    '发布列车词表只允许在 %s 声明，禁止第二份: %s'
+                    % (release_owner_rel, rel), file=rel))
     return findings
 
 
@@ -1522,6 +1548,44 @@ def audit_doc_ssot(
             findings.append(_finding(
                 'doc_ssot', 'error', 'SSOT_COMPONENT_LIST_DUPLICATED',
                 '消费文档不得复制 component 封闭集合列表: %s' % rel, file=rel))
+
+    # AI-L8 发布列车契约：spec 必须声明 owner 引用与迁移阶段/feature flag 词表
+    try:
+        from meta.core import release_train_contract as rt
+        if not (root / rt.RELEASE_TRAIN_OWNER).exists():
+            findings.append(_finding(
+                'doc_ssot', 'error', 'SSOT_RELEASE_TRAIN_OWNER_MISSING',
+                '发布列车契约 owner 缺失: %s' % rt.RELEASE_TRAIN_OWNER,
+                file=rt.RELEASE_TRAIN_OWNER))
+        if 'release_train_contract.py' not in spec_text:
+            findings.append(_finding(
+                'doc_ssot', 'error', 'SSOT_RELEASE_TRAIN_OWNER_MISSING',
+                'spec 未引用发布列车契约代码 owner release_train_contract.py'))
+        missing_tokens: List[str] = []
+        for token in (
+                tuple(rt.MIGRATION_PHASES)
+                + tuple(rt.RELEASE_FEATURE_FLAGS)
+                + (rt.FEATURE_FLAG_TABLE,)):
+            if token not in spec_text:
+                missing_tokens.append(token)
+        if missing_tokens:
+            findings.append(_finding(
+                'doc_ssot', 'error', 'SSOT_RELEASE_TRAIN_OWNER_DIVERGE',
+                '发布列车 owner 词表未在 spec 声明: %s'
+                % ','.join(missing_tokens),
+                file=rt.RELEASE_TRAIN_OWNER))
+        frame_schema = root / 'meta' / 'schemas' / (
+            rt.FEATURE_FLAG_TABLE + '.yaml')
+        if not frame_schema.exists():
+            findings.append(_finding(
+                'doc_ssot', 'error', 'SSOT_RELEASE_TRAIN_SCHEMA_MISSING',
+                'feature flag 覆盖表元数据缺失: %s' % frame_schema.name,
+                file=rt.RELEASE_TRAIN_OWNER))
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'doc_ssot', 'error', 'SSOT_RELEASE_TRAIN_OWNER_MISSING',
+            '发布列车契约 owner 不可用: %s' % exc,
+            file='meta/core/release_train_contract.py'))
 
     release_gate = root / 'tools' / 'lib' / 'release_gate.py'
     if not release_gate.exists():

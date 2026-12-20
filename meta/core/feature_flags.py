@@ -119,3 +119,77 @@ def clear_cache() -> None:
 def list_flags() -> dict:
     """列出所有特性当前状态（用于调试）"""
     return {name: is_enabled(name) for name in DEFAULT_FLAGS.keys()}
+
+
+# ---------------------------------------------------------------------------
+# AI-L8 发布列车 feature flag 运行时（复用本模块作为既有 feature flag owner）
+#
+# 口径:
+#   · 词表唯一真源 = meta/core/release_train_contract.RELEASE_FEATURE_FLAGS；
+#   · 默认关闭；未知 flag / 非法 token / 读取覆盖失败一律 fail-closed 返回 False；
+#   · 覆盖值来自独立轻量配置表 feature_flag_overrides（见 v631 迁移），
+#     不引入租户脚本或任意表达式求值。
+# ---------------------------------------------------------------------------
+
+def is_release_flag(flag_name: str) -> bool:
+    """是否为已登记的发布列车 feature flag。"""
+    from meta.core import release_train_contract as rt
+    return str(flag_name or '').strip() in rt.RELEASE_FEATURE_FLAGS
+
+
+def resolve_release_flag(flag_name: str, *, overrides=None, env=None) -> bool:
+    """解析发布列车 feature flag（默认关闭、fail-closed）。
+
+    优先级: 环境变量（token 合法才生效）> 覆盖表 overrides > 词表默认值。
+    任何未知 flag、非法 token、异常均返回 False。
+    """
+    try:
+        from meta.core import release_train_contract as rt
+        name = str(flag_name or '').strip()
+        definition = rt.RELEASE_FEATURE_FLAGS.get(name)
+        if definition is None:
+            return False
+        if env is not None and name in env:
+            parsed = rt.env_flag_token(env.get(name))
+            if parsed is not None:
+                return parsed
+            return False
+        if isinstance(overrides, dict) and name in overrides:
+            raw_state = str(overrides.get(name) or '').strip().lower()
+            if raw_state in ('on', 'true', '1', 'yes'):
+                return True
+            if raw_state in ('off', 'false', '0', 'no'):
+                return False
+            return False
+        return bool(definition.get('default', False))
+    except Exception:  # noqa: BLE001 - fail-closed
+        return False
+
+
+def resolve_release_flags(*, overrides=None, env=None) -> dict:
+    """解析全部发布列车 feature flag（未知/异常均关闭）。"""
+    from meta.core import release_train_contract as rt
+    return {
+        name: resolve_release_flag(name, overrides=overrides, env=env)
+        for name in rt.RELEASE_FEATURE_FLAGS
+    }
+
+
+def load_feature_flag_overrides(data_source) -> dict:
+    """读取覆盖表 flag_name→state；表缺失/查询异常一律返回空（fail-closed）。"""
+    try:
+        from meta.core import release_train_contract as rt
+        rows = data_source.query(
+            'SELECT flag_name, state FROM {0}'.format(rt.FEATURE_FLAG_TABLE))
+    except Exception:  # noqa: BLE001 - fail-closed：读不到覆盖按默认关闭
+        return {}
+    overrides = {}
+    for row in rows or ():
+        try:
+            mapping = dict(row)
+        except Exception:  # noqa: BLE001
+            continue
+        name = str(mapping.get('flag_name') or '').strip()
+        if name:
+            overrides[name] = str(mapping.get('state') or '')
+    return overrides
