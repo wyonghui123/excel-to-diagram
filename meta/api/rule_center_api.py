@@ -1126,6 +1126,16 @@ _PACKAGE_ERROR_STATUS = {
     'PACKAGE_LEDGER_REPLAY_CONFLICT': 409,
     'PACKAGE_CODE_EXTENSION_STAGE_PENDING': 409,
     'CUSTOMIZING_PACKAGE_SCOPE_DENIED': 403,
+    'PACKAGE_INSTALLATION_NOT_FOUND': 404,
+    'PACKAGE_INSTALLATION_CONFLICT': 409,
+    'PACKAGE_PUSH_NOT_ALLOWED': 403,
+    'PACKAGE_REVERT_APPROVAL_REQUIRED': 403,
+    'PACKAGE_MIGRATION_APPROVAL_REQUIRED': 403,
+    'EXTENSION_LIFECYCLE_NOT_INSTALLABLE': 409,
+    'EXTENSION_MIGRATION_PLAN_REQUIRED': 409,
+    'EXTENSION_VERSION_NOT_MONOTONIC': 409,
+    'EXTENSION_ARTIFACT_HASH_MISMATCH': 409,
+    'EXTENSION_PLATFORM_INCOMPATIBLE': 409,
 }
 
 
@@ -1168,6 +1178,10 @@ def plan_package_import():
             previous_version=payload.get('previous_version'),
             revert_requests=payload.get('revert_requests') or (),
             approved_reverts=payload.get('approved_reverts') or (),
+            code_release_id=payload.get('code_release_id'),
+            lifecycle_state=str(
+                payload.get('lifecycle_state') or 'published'),
+            platform_version=payload.get('platform_version'),
         )
         return ok(_strip_package_internal(result))
     except package_delivery.PackageDeliveryError as e:
@@ -1202,6 +1216,10 @@ def apply_package_import():
             previous_version=payload.get('previous_version'),
             revert_requests=payload.get('revert_requests') or (),
             approved_reverts=payload.get('approved_reverts') or (),
+            code_release_id=payload.get('code_release_id'),
+            lifecycle_state=str(
+                payload.get('lifecycle_state') or 'published'),
+            platform_version=payload.get('platform_version'),
         )
         return ok(_strip_package_internal(result))
     except package_delivery.PackageDeliveryError as e:
@@ -1284,6 +1302,114 @@ def get_package_deployment(deployment_id: int):
     except Exception as e:  # noqa: BLE001
         logger.exception('Failed to get package deployment: %s', e)
         return error_response('查询包部署账本详情失败', status=500)
+
+
+# ----------------------------------------------------------------------
+# AI-L6r 扩展包安装态：查询 / 回滚 / 卸载
+# ----------------------------------------------------------------------
+
+
+@rule_center_bp.route('/packages/installations', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def list_package_installations():
+    """查询扩展包安装态（显式 tenant_id/status/package_code 过滤）。"""
+    args = request.args
+    limit = args.get('limit', 100, type=int) or 100
+    try:
+        items = package_delivery.get_rule_package_delivery_service(
+        ).list_installations(
+            tenant_id=args.get('tenant_id', type=int),
+            status=args.get('status') or None,
+            package_code=args.get('package_code') or None,
+            limit=min(max(limit, 1), 500),
+        )
+        return ok({'items': items, 'total': len(items)})
+    except package_delivery.PackageDeliveryError as e:
+        return _package_error_response(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to list package installations: %s', e)
+        return error_response('查询扩展包安装态失败', status=500)
+
+
+@rule_center_bp.route(
+    '/packages/installations/<int:installation_id>', methods=['GET'])
+@login_required
+@require_permission('rule_center:read')
+def get_package_installation(installation_id: int):
+    """查询单条扩展包安装态。"""
+    try:
+        record = package_delivery.get_rule_package_delivery_service(
+        ).get_installation(installation_id)
+        if record is None:
+            return error_response(
+                '扩展包安装态不存在', status=404, error_code='NOT_FOUND')
+        return ok(record)
+    except package_delivery.PackageDeliveryError as e:
+        return _package_error_response(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to get package installation: %s', e)
+        return error_response('查询扩展包安装态详情失败', status=500)
+
+
+@rule_center_bp.route(
+    '/packages/installations/<int:deployment_id>/rollback',
+    methods=['POST'])
+@login_required
+@require_permission('rule_center:write')
+def rollback_package_installation(deployment_id: int):
+    """回滚扩展包安装：显式审批 revert 处置 + 安装态/账本一致更新。"""
+    payload = request.get_json(force=True, silent=True) or {}
+    tenant_id = payload.get('tenant_id')
+    if tenant_id in (None, ''):
+        return error_response('tenant_id 必填', status=400)
+    user = _current_user()
+    try:
+        result = package_delivery.get_rule_package_delivery_service(
+        ).rollback_installation(
+            deployment_id,
+            tenant_id=tenant_id,
+            operator=str(payload.get('operator')
+                         or user.get('username') or ''),
+            user_id=user.get('user_id'), user_name=user.get('username'),
+            revert_requests=payload.get('revert_requests') or (),
+            approved_reverts=payload.get('approved_reverts') or (),
+        )
+        return ok(result)
+    except package_delivery.PackageDeliveryError as e:
+        return _package_error_response(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to rollback package installation: %s', e)
+        return error_response('回滚扩展包失败', status=500)
+
+
+@rule_center_bp.route(
+    '/packages/installations/<int:installation_id>/uninstall',
+    methods=['POST'])
+@login_required
+@require_permission('rule_center:write')
+def uninstall_package_installation(installation_id: int):
+    """卸载扩展包安装态（需 config-revert 审批，账本同步 reverted）。"""
+    payload = request.get_json(force=True, silent=True) or {}
+    tenant_id = payload.get('tenant_id')
+    if tenant_id in (None, ''):
+        return error_response('tenant_id 必填', status=400)
+    user = _current_user()
+    try:
+        result = package_delivery.get_rule_package_delivery_service(
+        ).uninstall_installation(
+            installation_id,
+            tenant_id=tenant_id,
+            operator=str(payload.get('operator')
+                         or user.get('username') or ''),
+            user_id=user.get('user_id'), user_name=user.get('username'),
+        )
+        return ok(result)
+    except package_delivery.PackageDeliveryError as e:
+        return _package_error_response(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to uninstall package installation: %s', e)
+        return error_response('卸载扩展包失败', status=500)
 
 
 # ----------------------------------------------------------------------

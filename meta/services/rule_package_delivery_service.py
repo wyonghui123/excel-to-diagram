@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import json
 import logging
@@ -65,6 +66,15 @@ PACKAGE_PLAN_STALE = 'PACKAGE_PLAN_STALE'
 PACKAGE_EXPORT_KIND_UNSUPPORTED = 'PACKAGE_EXPORT_KIND_UNSUPPORTED'
 PACKAGE_EXPORT_EMPTY_COMPONENT = 'PACKAGE_EXPORT_EMPTY_COMPONENT'
 PACKAGE_EXPORT_INVALID_ROW = 'PACKAGE_EXPORT_INVALID_ROW'
+#: AI-L6r 扩展包安装态/升级/回滚/push 运行时错误码
+PACKAGE_INSTALLATION_NOT_FOUND = 'PACKAGE_INSTALLATION_NOT_FOUND'
+PACKAGE_INSTALLATION_CONFLICT = 'PACKAGE_INSTALLATION_CONFLICT'
+PACKAGE_INSTALLATION_STATUS_INVALID = 'PACKAGE_INSTALLATION_STATUS_INVALID'
+PACKAGE_PUSH_NOT_ALLOWED = 'PACKAGE_PUSH_NOT_ALLOWED'
+PACKAGE_REVERT_APPROVAL_REQUIRED = 'PACKAGE_REVERT_APPROVAL_REQUIRED'
+PACKAGE_MIGRATION_APPROVAL_REQUIRED = 'PACKAGE_MIGRATION_APPROVAL_REQUIRED'
+
+INSTALLATION_TABLE = extension.INSTALLATION_TABLE
 
 
 class PackageDeliveryError(RuntimeError):
@@ -304,15 +314,18 @@ class RulePackageDeliveryService:
     # 包导入 plan
     # ------------------------------------------------------------------
 
-    def _prepare_manifest(self, manifest: Mapping[str, Any]) -> Dict[str, Any]:
+    def _prepare_manifest(self, manifest: Mapping[str, Any], *,
+                          platform_version: Any = None) -> Dict[str, Any]:
         if not isinstance(manifest, Mapping):
             raise PackageDeliveryError(
                 PACKAGE_MANIFEST_INVALID, 'manifest 必须为对象')
         _reject_embedded_seed_payload(manifest)
         if 'package_type' in manifest:
             try:
-                normalized = extension.validate_extension_manifest(manifest)
-                parts = extension.decompose_extension_package(normalized)
+                normalized = extension.validate_extension_manifest(
+                    manifest, platform_version=platform_version)
+                parts = extension.decompose_extension_package(
+                    normalized, platform_version=platform_version)
             except (extension.ExtensionPackageError,
                     cp.CustomizingPackageError) as exc:
                 raise PackageDeliveryError(
@@ -330,6 +343,10 @@ class RulePackageDeliveryService:
                 'code_extension': list(parts.get('code_extension') or ()),
                 'seed_refs': list(parts.get('master_data_seed_refs') or ()),
                 'package_type': str(normalized['package_type']),
+                'identity': extension.manifest_identity(normalized),
+                'component_kinds': sorted(
+                    str(comp['kind'])
+                    for comp in (normalized.get('components') or ())),
             }
         try:
             normalized = cp.validate_manifest(manifest)
@@ -344,7 +361,176 @@ class RulePackageDeliveryService:
             'code_extension': [],
             'seed_refs': [],
             'package_type': CP_PACKAGE_TYPE,
+            'identity': None,
+            'component_kinds': [],
         }
+
+    # ------------------------------------------------------------------
+    # AI-L6r 扩展包安装态（extension_package_installations）
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _decode_installation(row: Mapping[str, Any]) -> Dict[str, Any]:
+        record = dict(row)
+        raw = record.get('managed_json')
+        if isinstance(raw, dict):
+            managed: Any = dict(raw)
+        elif raw in (None, ''):
+            managed = {}
+        else:
+            try:
+                managed = json.loads(raw)
+            except (TypeError, ValueError):
+                managed = {}
+        if not isinstance(managed, dict):
+            managed = {}
+        record['managed'] = managed
+        return record
+
+    def _find_installation(
+            self, tenant_id: Any,
+            identity: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+        rows = self.ds.query(
+            'SELECT * FROM {0} WHERE tenant_id = ? AND publisher = ? '
+            'AND namespace = ? AND package_code = ? '
+            'ORDER BY id DESC LIMIT 1'.format(INSTALLATION_TABLE),
+            (int(tenant_id or 0), str(identity['publisher']),
+             str(identity['namespace']), str(identity['package_code'])))
+        return self._decode_installation(rows[0]) if rows else None
+
+    def get_installation(self, installation_id: Any
+                         ) -> Optional[Dict[str, Any]]:
+        rows = self.ds.query(
+            'SELECT * FROM {0} WHERE id = ?'.format(INSTALLATION_TABLE),
+            (installation_id,))
+        return self._decode_installation(rows[0]) if rows else None
+
+    def list_installations(
+            self, *, tenant_id: Optional[int] = None,
+            status: Optional[str] = None,
+            package_code: Optional[str] = None,
+            limit: int = 100) -> List[Dict[str, Any]]:
+        clauses: List[str] = []
+        params: List[Any] = []
+        if tenant_id is not None:
+            clauses.append('tenant_id = ?')
+            params.append(int(tenant_id))
+        if status not in (None, ''):
+            clauses.append('status = ?')
+            params.append(str(status))
+        if package_code not in (None, ''):
+            clauses.append('package_code = ?')
+            params.append(str(package_code))
+        sql = 'SELECT * FROM {0}'.format(INSTALLATION_TABLE)
+        if clauses:
+            sql += ' WHERE ' + ' AND '.join(clauses)
+        sql += ' ORDER BY id DESC LIMIT ?'
+        params.append(max(1, int(limit)))
+        return [self._decode_installation(row)
+                for row in self.ds.query(sql, tuple(params))]
+
+    def _sync_installation(
+            self, tenant_id: Any, identity: Mapping[str, Any], *,
+            version: str, status: str, managed: Mapping[str, Any],
+            source_deployment_id: Any) -> Dict[str, Any]:
+        """写入/更新安装态（与账本 source_deployment_id 关联，保留 installed_at）。"""
+        if status not in extension.INSTALLATION_STATUSES:
+            raise PackageDeliveryError(
+                PACKAGE_INSTALLATION_STATUS_INVALID,
+                '安装态 status 非法: %r（合法: %s）'
+                % (status, '/'.join(extension.INSTALLATION_STATUSES)))
+        existing = self._find_installation(tenant_id, identity)
+        now = _now()
+        managed_json = json.dumps(
+            dict(managed), ensure_ascii=False, sort_keys=True)
+        with self.ds.transaction():
+            if existing is None:
+                self.ds.execute(
+                    'INSERT INTO {0} (tenant_id, publisher, namespace, '
+                    'package_code, installed_version, package_type, status, '
+                    'managed_json, source_deployment_id, installed_at, '
+                    'updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    .format(INSTALLATION_TABLE),
+                    (
+                        int(tenant_id or 0),
+                        str(identity['publisher']),
+                        str(identity['namespace']),
+                        str(identity['package_code']),
+                        str(version),
+                        str(identity['package_type']),
+                        str(status),
+                        managed_json,
+                        source_deployment_id,
+                        now,
+                        now,
+                    ))
+            else:
+                self.ds.execute(
+                    'UPDATE {0} SET installed_version = ?, package_type = ?, '
+                    'status = ?, managed_json = ?, source_deployment_id = ?, '
+                    'updated_at = ? WHERE id = ?'.format(INSTALLATION_TABLE),
+                    (
+                        str(version),
+                        str(identity['package_type']),
+                        str(status),
+                        managed_json,
+                        source_deployment_id,
+                        now,
+                        existing['id'],
+                    ))
+        created = self._find_installation(tenant_id, identity)
+        if created is None:
+            raise PackageDeliveryError(
+                PACKAGE_INSTALLATION_NOT_FOUND, '安装态写入后未能读回')
+        return created
+
+    @staticmethod
+    def _seed_track_result(
+            seed_refs: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+        """扩展包种子引用只产出独立 L4 轨结果（不写种子/主数据行）。"""
+        result: List[Dict[str, Any]] = []
+        for ref in seed_refs:
+            result.append({
+                'seed_code': str(ref.get('seed_code') or ''),
+                'version': str(ref.get('version') or ''),
+                'hash': str(ref.get('hash') or ''),
+                'scope': copy.deepcopy(ref.get('scope')),
+                'track': 'independent_l4_seed',
+                'handled_by': 'master_data_seed_service',
+                'approval_env': 'APPROVED_SEED_APPLY',
+                'status': 'pending_seed_track',
+                'touches_master_data_rows': False,
+            })
+        return result
+
+    @staticmethod
+    def _baseline_keys(
+            base_rows: Optional[Mapping[str, Any]]
+            ) -> set:
+        """把基线行映射转成 (kind, entity, key) 集合（用于识别被移除的基线行）。"""
+        if not isinstance(base_rows, Mapping):
+            return set()
+        keys = set()
+        for kind, entities in base_rows.items():
+            try:
+                spec = cp.component_spec(str(kind))
+            except Exception:  # noqa: BLE001
+                continue
+            if not isinstance(entities, Mapping):
+                continue
+            for entity, rows in entities.items():
+                entity_meta = (spec.get('entities') or {}).get(entity)
+                if entity_meta is None or not isinstance(rows, (list, tuple)):
+                    continue
+                for row in rows:
+                    if not isinstance(row, Mapping):
+                        continue
+                    try:
+                        row_pk, _ = cp.plan_row_key(entity_meta, row)
+                    except Exception:  # noqa: BLE001
+                        continue
+                    keys.add((str(kind), str(entity), tuple(row_pk)))
+        return keys
 
     @staticmethod
     def _prefer_effective_rows(
@@ -691,10 +877,37 @@ class RulePackageDeliveryService:
                     base_rows: Optional[Mapping[str, Any]] = None,
                     previous_version: Optional[str] = None,
                     revert_requests: Sequence[Any] = (),
-                    approved_reverts: Sequence[Any] = ()) -> Dict[str, Any]:
+                    approved_reverts: Sequence[Any] = (),
+                    code_release_id: Optional[str] = None,
+                    lifecycle_state: str = 'published',
+                    platform_version: Any = None) -> Dict[str, Any]:
         """零写入导入计划（不写库、不写账本）；返回 plan + 账本预览字段。"""
-        prepared = self._prepare_manifest(manifest)
+        prepared = self._prepare_manifest(
+            manifest, platform_version=platform_version)
         baseline = prepared['baseline_manifest']
+        tenant_key = int(tenant_id or 0)
+        warnings: List[str] = []
+        push_whitelist: List[str] = []
+        removed_components: List[str] = []
+        removed_baseline_rows: List[List[Any]] = []
+        installation: Optional[Dict[str, Any]] = None
+        if prepared['is_extension']:
+            try:
+                warnings = extension.validate_install_lifecycle(lifecycle_state)
+            except extension.ExtensionPackageError as exc:
+                raise PackageDeliveryError(exc.code, exc.message) from exc
+            if str(previous_version or '').strip():
+                try:
+                    extension.validate_version_bump(
+                        prepared['identity']['package_code'],
+                        str(previous_version),
+                        str(prepared['manifest']['version']))
+                except extension.ExtensionPackageError as exc:
+                    raise PackageDeliveryError(exc.code, exc.message) from exc
+            installation = self._find_installation(
+                tenant_key, prepared['identity'])
+            push_whitelist = list(
+                extension.push_whitelist_components(prepared['manifest']))
         effective_existing = existing_rows
         if effective_existing is None:
             effective_existing = self._collect_existing_rows(
@@ -712,6 +925,7 @@ class RulePackageDeliveryService:
                     previous_version=previous_version,
                     revert_requests=revert_requests,
                     approved_reverts=approved_reverts,
+                    platform_version=platform_version,
                 )
             except (extension.ExtensionPackageError,
                     cp.CustomizingPackageError) as exc:
@@ -750,6 +964,65 @@ class RulePackageDeliveryService:
         for item in planned_items:
             disposition = str(item.get('predicted_disposition'))
             counts[disposition] = counts.get(disposition, 0) + 1
+        if prepared['is_extension']:
+            mode = str(plan.get('mode') or '')
+            if delivery == 'push':
+                if not str(previous_version or '').strip():
+                    raise PackageDeliveryError(
+                        PACKAGE_PUSH_NOT_ALLOWED,
+                        'push 仅允许基于已安装版本的补丁子集升级（需 previous_version）')
+                if prepared['code_extension']:
+                    raise PackageDeliveryError(
+                        PACKAGE_PUSH_NOT_ALLOWED,
+                        'push 不允许携带 code_extension（仅纯配置补丁）')
+                changed = sorted({
+                    str(item['component']) for item in planned_items
+                    if item.get('predicted_disposition') in (
+                        'insert', 'update', 'revert')})
+                outside = sorted(set(changed) - set(push_whitelist))
+                if outside:
+                    raise PackageDeliveryError(
+                        PACKAGE_PUSH_NOT_ALLOWED,
+                        'push 白名单外组件存在变更: %s（白名单: %s）'
+                        % (','.join(outside),
+                           ','.join(push_whitelist) or '空'))
+            if installation is not None and \
+                    installation.get('status') != 'uninstalled':
+                if str(previous_version or '').strip() and \
+                        installation.get('installed_version') and \
+                        str(installation.get('installed_version')) != \
+                        str(previous_version):
+                    raise PackageDeliveryError(
+                        PACKAGE_INSTALLATION_CONFLICT,
+                        'previous_version=%s 与安装态已安装版本 %s 不一致'
+                        % (previous_version,
+                           installation.get('installed_version')))
+                prev_kinds = set(
+                    installation.get('managed', {}).get(
+                        'component_kinds') or ())
+                if prev_kinds:
+                    removed_components = sorted(
+                        prev_kinds - set(prepared['component_kinds']))
+            base_keys = self._baseline_keys(effective_base)
+            if base_keys:
+                for item in planned_items:
+                    if str(item.get('predicted_disposition')) != 'preserve':
+                        continue
+                    marker = (
+                        str(item['component']), str(item['entity']),
+                        tuple(str(x) for x in (item.get('key') or ())))
+                    if marker in base_keys:
+                        removed_baseline_rows.append(
+                            [marker[0], marker[1], list(marker[2])])
+                removed_baseline_rows.sort()
+            if removed_components or removed_baseline_rows:
+                if mode != 'upgrade':
+                    raise PackageDeliveryError(
+                        extension.EXTENSION_MIGRATION_PLAN_REQUIRED,
+                        '升级移除组件/基线行需显式 migration_plan（upgrade 模式）: '
+                        'components=%s rows=%d'
+                        % (','.join(removed_components) or '-',
+                           len(removed_baseline_rows)))
         return {
             'dry_run': True,
             'applied': False,
@@ -766,10 +1039,26 @@ class RulePackageDeliveryService:
             'plan_hash': plan['plan_hash'],
             'requires_stage': requires_stage,
             'delivery': delivery,
+            'mode': str(plan.get('mode') or ''),
             'seed_refs': seed_refs,
             'seed_track': ('independent_l4_seed' if seed_refs else None),
+            'seed_track_result': (
+                self._seed_track_result(seed_refs)
+                if prepared['is_extension'] else []),
             'touches_master_data_rows': False,
             'disposition_counts': counts,
+            'lifecycle_state': str(lifecycle_state or 'published'),
+            'warnings': warnings,
+            'push_whitelist': push_whitelist,
+            'requires_code_release': bool(prepared['code_extension']),
+            'code_release_bound': bool(str(code_release_id or '').strip()),
+            'installed_version': (
+                str(installation.get('installed_version') or '')
+                if installation is not None else ''),
+            'removed_components': removed_components,
+            'removed_baseline_rows': removed_baseline_rows,
+            'requires_migration_approval': bool(
+                removed_components or removed_baseline_rows),
             'config_plan': config_plan,
             'manifest': prepared['manifest'],
             'baseline_manifest': baseline,
@@ -787,7 +1076,10 @@ class RulePackageDeliveryService:
                      previous_version: Optional[str] = None,
                      revert_requests: Sequence[Any] = (),
                      approved_reverts: Sequence[Any] = (),
-                     approval_env: Optional[Mapping[str, str]] = None
+                     approval_env: Optional[Mapping[str, str]] = None,
+                     code_release_id: Optional[str] = None,
+                     lifecycle_state: str = 'published',
+                     platform_version: Any = None
                      ) -> Dict[str, Any]:
         """执行包导入：审批闸门 → 组件级事务写入 → 账本记录（幂等）。"""
         plan = self.plan_import(
@@ -799,22 +1091,41 @@ class RulePackageDeliveryService:
             previous_version=previous_version,
             revert_requests=revert_requests,
             approved_reverts=approved_reverts,
+            code_release_id=code_release_id,
+            lifecycle_state=lifecycle_state,
+            platform_version=platform_version,
         )
-        prepared = self._prepare_manifest(manifest)
+        prepared = self._prepare_manifest(
+            manifest, platform_version=platform_version)
+        approval_dict = (
+            dict(approval_env) if approval_env is not None else None)
+        bound_release = str(code_release_id or '').strip()
         if prepared['code_extension']:
-            raise PackageDeliveryError(
-                PACKAGE_CODE_EXTENSION_STAGE_PENDING,
-                '含 code_extension 的扩展包需先经环境发布（code_release_id）'
-                '完成代码阶段，本服务不安装代码产物')
+            if not bound_release:
+                raise PackageDeliveryError(
+                    PACKAGE_CODE_EXTENSION_STAGE_PENDING,
+                    '含 code_extension 的扩展包需先经环境发布完成代码阶段并绑定 '
+                    'code_release_id；本服务不安装代码产物')
+            if len(bound_release) > 128:
+                raise PackageDeliveryError(
+                    PACKAGE_MANIFEST_INVALID,
+                    'code_release_id 长度不能超过 128: %r' % (bound_release,))
         action = plan['action']
         env_var = plan['approval_env']
         try:
-            release_gate.require_approval(
-                action, env_var,
-                env=dict(approval_env) if approval_env is not None else None)
+            release_gate.require_approval(action, env_var, env=approval_dict)
         except release_gate.ReleaseGateError as exc:
             raise PackageDeliveryError(
                 PACKAGE_APPROVAL_REQUIRED, str(exc)) from exc
+        if plan.get('requires_migration_approval'):
+            try:
+                release_gate.require_approval(
+                    'migrate',
+                    release_gate.APPROVAL_ENV_VARS['migrate'],
+                    env=approval_dict)
+            except release_gate.ReleaseGateError as exc:
+                raise PackageDeliveryError(
+                    PACKAGE_MIGRATION_APPROVAL_REQUIRED, str(exc)) from exc
 
         config_plan = plan['config_plan']
         items = list(config_plan.get('preview', {}).get('items') or ())
@@ -838,12 +1149,21 @@ class RulePackageDeliveryService:
         if existing_ledger is not None:
             if existing_ledger.get('status') in (
                     'applied', 'partial', 'reverted'):
+                installation = None
+                if prepared['is_extension']:
+                    installation = self._find_installation(
+                        tenant_key, prepared['identity'])
                 return {
                     'plan': plan,
                     'ledger': existing_ledger,
+                    'installation': installation,
                     'applied': False,
                     'write_count': 0,
                     'idempotent': True,
+                    'seed_refs': plan['seed_refs'],
+                    'seed_track': plan['seed_track'],
+                    'seed_track_result': plan['seed_track_result'],
+                    'warnings': plan['warnings'],
                 }
             if existing_ledger.get('plan_hash') != plan['plan_hash']:
                 raise PackageDeliveryError(
@@ -941,19 +1261,258 @@ class RulePackageDeliveryService:
                 'rollback_ref': '',
                 'approval': env_var,
                 'operator': worker_name(operator, user_name),
-                'code_release_id': '',
+                'code_release_id': (
+                    bound_release if prepared['code_extension'] else ''),
                 'components': results,
             }, user_id=user_id, user_name=user_name)['record']
+
+        installation: Optional[Dict[str, Any]] = None
+        if prepared['is_extension'] and status == 'applied':
+            managed = {
+                'mode': str(plan.get('mode') or ''),
+                'delivery': plan['delivery'],
+                'managed_properties': copy.deepcopy(
+                    prepared['manifest'].get('managed_properties') or []),
+                'component_kinds': list(prepared['component_kinds']),
+                'artifacts': copy.deepcopy(
+                    prepared['manifest'].get('artifacts') or []),
+                'code_release_id': (
+                    bound_release if prepared['code_extension'] else ''),
+            }
+            install_status = (
+                'upgraded' if str(previous_version or '').strip()
+                else 'installed')
+            installation = self._sync_installation(
+                tenant_key, prepared['identity'],
+                version=str(plan['version']),
+                status=install_status,
+                managed=managed,
+                source_deployment_id=ledger['id'])
+        elif prepared['is_extension']:
+            installation = self._find_installation(
+                tenant_key, prepared['identity'])
+        if plan.get('delivery') == 'push' and prepared['is_extension']:
+            push_record = dict(ledger)
+            push_record['delivery'] = 'push'
+            push_record['warnings'] = list(plan.get('warnings') or [])
+            self._audit('PUSH', push_record,
+                        user_id=user_id, user_name=user_name)
 
         return {
             'plan': plan,
             'ledger': ledger,
+            'installation': installation,
             'applied': True,
             'write_count': total_written,
             'component_results': results,
             'idempotent': False,
             'seed_refs': plan['seed_refs'],
             'seed_track': plan['seed_track'],
+            'seed_track_result': plan['seed_track_result'],
+            'warnings': plan['warnings'],
+            'removed_components': plan['removed_components'],
+            'removed_baseline_rows': plan['removed_baseline_rows'],
+        }
+
+    # ------------------------------------------------------------------
+    # AI-L6r 扩展包回滚 / 卸载（安装态与账本保持一致）
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _normalize_revert_keys(values: Sequence[Any]) -> set:
+        def _norm(item: Any) -> Any:
+            if isinstance(item, (list, tuple)):
+                return tuple(_norm(part) for part in item)
+            return str(item)
+        return {_norm(item) for item in (values or ())}
+
+    def _find_installation_for_ledger(
+            self, ledger: Mapping[str, Any]
+            ) -> Optional[Dict[str, Any]]:
+        rows = self.ds.query(
+            'SELECT * FROM {0} WHERE tenant_id = ? AND package_code = ? '
+            'AND source_deployment_id = ? ORDER BY id DESC LIMIT 1'.format(
+                INSTALLATION_TABLE),
+            (int(ledger.get('tenant_id') or 0), str(ledger['package_code']),
+             ledger['id']))
+        return self._decode_installation(rows[0]) if rows else None
+
+    def rollback_installation(
+            self, deployment_id: Any, *, tenant_id: Any,
+            operator: str = '', user_id: Any = None,
+            user_name: str = None,
+            approval_env: Optional[Mapping[str, str]] = None,
+            revert_requests: Sequence[Any] = (),
+            approved_reverts: Sequence[Any] = ()) -> Dict[str, Any]:
+        """回滚扩展包安装：显式审批 revert + 关联 code_release_id 回滚步骤。"""
+        ledger = self.get_deployment(deployment_id)
+        if ledger is None:
+            raise PackageDeliveryError(
+                PACKAGE_LEDGER_NOT_FOUND, '账本记录不存在: %r' % (deployment_id,))
+        if str(ledger.get('package_type') or '') not in \
+                extension.EXTENSION_PACKAGE_TYPES:
+            raise PackageDeliveryError(
+                PACKAGE_LEDGER_INVALID,
+                '仅扩展包账本支持安装态回滚: %r' % (ledger.get('package_type'),))
+        if int(ledger.get('tenant_id') or 0) != int(tenant_id or 0):
+            raise PackageDeliveryError(
+                PACKAGE_INSTALLATION_NOT_FOUND,
+                '安装态不存在或不属于租户 %r' % (tenant_id,))
+        if str(ledger.get('status') or '') not in ('applied', 'partial'):
+            raise PackageDeliveryError(
+                PACKAGE_LEDGER_STATUS_INVALID,
+                '仅 applied/partial 账本可回滚: %r' % (ledger.get('status'),))
+        installation = self._find_installation_for_ledger(ledger)
+        if installation is None:
+            raise PackageDeliveryError(
+                PACKAGE_INSTALLATION_NOT_FOUND,
+                '账本 %r 未关联安装态（无法回滚）' % (deployment_id,))
+        if str(installation.get('installed_version') or '') != \
+                str(ledger.get('version') or ''):
+            raise PackageDeliveryError(
+                PACKAGE_INSTALLATION_CONFLICT,
+                '安装态版本 %s 与账本版本 %s 不一致'
+                % (installation.get('installed_version'), ledger.get('version')))
+        approval_dict = (
+            dict(approval_env) if approval_env is not None else None)
+        try:
+            release_gate.require_approval(
+                'config-revert',
+                release_gate.APPROVAL_ENV_VARS['config-revert'],
+                env=approval_dict)
+        except release_gate.ReleaseGateError as exc:
+            raise PackageDeliveryError(
+                PACKAGE_APPROVAL_REQUIRED, str(exc)) from exc
+        requested = self._normalize_revert_keys(revert_requests)
+        approved = self._normalize_revert_keys(approved_reverts)
+        if not requested or not requested <= approved:
+            raise PackageDeliveryError(
+                PACKAGE_REVERT_APPROVAL_REQUIRED,
+                '回滚只接受显式审批的 revert 处置（revert_requests 非空且'
+                '全部包含在 approved_reverts 中）')
+        code_release_id = str(ledger.get('code_release_id') or '').strip()
+        rollback_steps: List[Dict[str, Any]] = []
+        if code_release_id:
+            try:
+                release_gate.require_approval(
+                    'prod-rollback',
+                    release_gate.APPROVAL_ENV_VARS['prod-rollback'],
+                    env=approval_dict)
+            except release_gate.ReleaseGateError as exc:
+                raise PackageDeliveryError(
+                    PACKAGE_APPROVAL_REQUIRED,
+                    '含 code_release_id 的回滚需回滚审批: %s' % exc) from exc
+            rollback_steps.append({
+                'step': 'code_release_rollback',
+                'code_release_id': code_release_id,
+            })
+        previous = str(ledger.get('previous_version') or '').strip()
+        rollback_ref = (
+            'code_release_rollback:%s' % code_release_id if code_release_id
+            else 'ledger:%s' % ledger['id'])
+        now = _now()
+        if previous:
+            new_install_status = 'rolled_back'
+            new_installed_version = previous
+            rollback_steps.append({
+                'step': 'config_baseline_restore',
+                'from_version': str(ledger.get('version') or ''),
+                'to_version': previous,
+            })
+        else:
+            new_install_status = 'uninstalled'
+            new_installed_version = str(installation.get('installed_version') or '')
+            rollback_steps.append({
+                'step': 'uninstall',
+                'from_version': str(ledger.get('version') or ''),
+            })
+        with self.ds.transaction():
+            self.ds.execute(
+                'UPDATE {0} SET status = ?, rollback_ref = ?, updated_at = ? '
+                'WHERE id = ?'.format(TABLE),
+                ('reverted', rollback_ref, now, ledger['id']))
+            self.ds.execute(
+                'UPDATE {0} SET installed_version = ?, status = ?, '
+                'source_deployment_id = ?, updated_at = ? WHERE id = ?'.format(
+                    INSTALLATION_TABLE),
+                (new_installed_version, new_install_status, ledger['id'], now,
+                 installation['id']))
+        updated_ledger = self.get_deployment(ledger['id'])
+        updated_installation = self.get_installation(installation['id'])
+        self._audit('ROLLBACK', updated_ledger,
+                    user_id=user_id, user_name=user_name or operator)
+        return {
+            'rolled_back': True,
+            'ledger': updated_ledger,
+            'installation': updated_installation,
+            'rollback_steps': rollback_steps,
+            'previous_version': previous,
+            'revert_count': len(requested),
+        }
+
+    def uninstall_installation(
+            self, installation_id: Any, *, tenant_id: Any,
+            operator: str = '', user_id: Any = None,
+            user_name: str = None,
+            approval_env: Optional[Mapping[str, str]] = None
+            ) -> Dict[str, Any]:
+        """卸载扩展包安装态（需 config-revert 审批；账本状态同步 reverted）。"""
+        installation = self.get_installation(installation_id)
+        if installation is None or int(installation.get('tenant_id') or 0) != \
+                int(tenant_id or 0):
+            raise PackageDeliveryError(
+                PACKAGE_INSTALLATION_NOT_FOUND,
+                '安装态不存在或不属于租户 %r: %r'
+                % (tenant_id, installation_id))
+        if str(installation.get('status') or '') == 'uninstalled':
+            return {
+                'uninstalled': False,
+                'idempotent': True,
+                'installation': installation,
+                'ledger': None,
+            }
+        approval_dict = (
+            dict(approval_env) if approval_env is not None else None)
+        try:
+            release_gate.require_approval(
+                'config-revert',
+                release_gate.APPROVAL_ENV_VARS['config-revert'],
+                env=approval_dict)
+        except release_gate.ReleaseGateError as exc:
+            raise PackageDeliveryError(
+                PACKAGE_APPROVAL_REQUIRED, str(exc)) from exc
+        ledger = None
+        if installation.get('source_deployment_id') is not None:
+            ledger = self.get_deployment(
+                installation['source_deployment_id'])
+        now = _now()
+        with self.ds.transaction():
+            self.ds.execute(
+                'UPDATE {0} SET status = ?, updated_at = ? WHERE id = ?'
+                .format(INSTALLATION_TABLE),
+                ('uninstalled', now, installation['id']))
+            if ledger is not None and str(ledger.get('status') or '') in (
+                    'applied', 'partial'):
+                self.ds.execute(
+                    'UPDATE {0} SET status = ?, rollback_ref = ?, '
+                    'updated_at = ? WHERE id = ?'.format(TABLE),
+                    ('reverted', 'uninstall:%s' % installation['id'], now,
+                     ledger['id']))
+        updated = self.get_installation(installation['id'])
+        updated_ledger = (
+            self.get_deployment(ledger['id']) if ledger is not None else None)
+        audit_record = dict(updated)
+        audit_record.update({
+            'version': updated.get('installed_version'),
+            'env': (updated_ledger or {}).get('env', ''),
+        })
+        self._audit('UNINSTALL', audit_record,
+                    user_id=user_id, user_name=user_name or operator)
+        return {
+            'uninstalled': True,
+            'idempotent': False,
+            'installation': updated,
+            'ledger': updated_ledger,
         }
 
     # ------------------------------------------------------------------

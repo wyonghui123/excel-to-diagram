@@ -1,0 +1,203 @@
+# 扩展包安装态（extension_package_installations）元数据声明 — AI-L6r / spec-layered §14.5
+#
+# 口径:
+#   ① 记录租户级扩展包安装态（唯一键 tenant_id+publisher+namespace+package_code），
+#      与 package_deployments（每次 plan/apply 账本）通过 source_deployment_id 关联；
+#      本表不是第二个账本表，只保存当前安装状态与 managed 属性快照。
+#   ② tenancy: exempt —— tenant_id=0 表示环境级安装，tenant_id>0 表示租户级安装；
+#      读路径由 rule_package_delivery_service 显式按 tenant_id 过滤。
+#   ③ status 等封闭词表归代码 owner（meta/core/extension_package_contract.py），
+#      本表不复制枚举 CHECK。
+#   ④ 运行期表（schema_generator.RUNTIME_MANAGED_TABLES）：DDL 由 v630 迁移拥有，
+#      不进 generated_schema 基线；YAML 供元数据/字段契约派生。
+id: extension_package_installations
+name: 扩展包安装态
+table_name: extension_package_installations
+tenancy: exempt
+description: 扩展包租户级安装态（版本/状态/managed 属性快照/来源账本）
+display_name_field: package_code
+
+semantics:
+  meaning: 扩展包安装态
+  category: business_config
+  business_key: [tenant_id, publisher, namespace, package_code]
+  aliases:
+    - 扩展包安装态
+    - extension package installation
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    description: 代理主键（自增）
+    semantics:
+      meaning: 扩展包安装态主键
+      data_category: code
+      immutable: true
+    ui:
+      widget: number
+
+  - id: tenant_id
+    name: 租户
+    type: integer
+    db_column: tenant_id
+    required: true
+    default: 0
+    description: 0=环境级安装；非 0=租户级安装
+    semantics:
+      meaning: 安装态归属租户（0 为环境级）
+      data_category: code
+      immutable: true
+    ui:
+      widget: number
+
+  - id: publisher
+    name: 发布者
+    type: string
+    db_column: publisher
+    required: true
+    max_length: 64
+    description: 扩展包发布者编码（包标识维度之一）
+    semantics:
+      meaning: 扩展包发布者
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: namespace
+    name: 命名空间
+    type: string
+    db_column: namespace
+    required: true
+    max_length: 64
+    description: 扩展包命名空间（包标识维度之一）
+    semantics:
+      meaning: 扩展包命名空间
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: package_code
+    name: 包编码
+    type: string
+    db_column: package_code
+    required: true
+    max_length: 64
+    description: 扩展包稳定编码（owner 校验）
+    semantics:
+      meaning: 扩展包编码
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: installed_version
+    name: 已安装版本
+    type: string
+    db_column: installed_version
+    required: true
+    max_length: 32
+    description: 当前已安装版本（单调递增；回滚时恢复为上一版本）
+    semantics:
+      meaning: 扩展包已安装版本
+      data_category: code
+    ui:
+      widget: input
+
+  - id: package_type
+    name: 包类型
+    type: string
+    db_column: package_type
+    required: true
+    max_length: 16
+    description: industry/partner/solution（词表 owner=extension_package_contract）
+    semantics:
+      meaning: 扩展包类型
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: status
+    name: 安装状态
+    type: string
+    db_column: status
+    required: true
+    default: installed
+    max_length: 16
+    description: 安装态编码（取值 owner=meta/core/extension_package_contract.py，写入前校验）
+    semantics:
+      meaning: 扩展包安装状态
+      filterable: true
+      filter_type: enum
+      filter_label: 安装状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: managed_json
+    name: 托管属性与基线快照
+    type: json
+    db_column: managed_json
+    required: true
+    default: "{}"
+    description: managed_properties/组件清单/升级模式等快照 JSON（不含 payload）
+    semantics:
+      meaning: 扩展包托管属性快照
+      data_category: code
+    ui:
+      widget: textarea
+
+  - id: source_deployment_id
+    name: 来源账本编号
+    type: integer
+    db_column: source_deployment_id
+    nullable: true
+    description: 指向 package_deployments.id（最近一次成功 apply/rollback 账本）
+    semantics:
+      meaning: 安装态来源账本
+      data_category: code
+    ui:
+      widget: number
+
+  - id: installed_at
+    name: 首次安装时间
+    type: datetime
+    db_column: installed_at
+    nullable: true
+    description: 首次安装时间（升级保留原值）
+    semantics:
+      meaning: 扩展包首次安装时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 安装态最近更新时间
+    semantics:
+      meaning: 安装态更新时间
+      audit_field: true
+
+indexes:
+  # 唯一键按租户+包标识（publisher+namespace+package_code）收敛为一条安装态
+  - fields: [tenant_id, publisher, namespace, package_code]
+    unique: true
+    name: uq_extension_package_installations_identity
+  # 租户/状态维度列表查询
+  - fields: [tenant_id, status]
+    name: idx_extension_package_installations_tenant_status
+  # 来源账本关联检索（账本→安装态/回滚一致性）
+  - fields: [source_deployment_id]
+    name: idx_extension_package_installations_deployment

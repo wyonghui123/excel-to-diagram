@@ -96,6 +96,16 @@ EXTENSION_OPTIONAL_FIELDS: Tuple[str, ...] = ('scope', 'push_allowed')
 EXTENSION_MANIFEST_FIELDS: Tuple[str, ...] = (
     EXTENSION_REQUIRED_FIELDS + EXTENSION_OPTIONAL_FIELDS)
 
+#: §14.5 安装态表名与状态封闭词表（唯一代码 owner；YAML 不复制枚举）
+INSTALLATION_TABLE = 'extension_package_installations'
+INSTALLATION_STATUSES: Tuple[str, ...] = (
+    'installed', 'upgraded', 'staged', 'rolled_back', 'uninstalled')
+INSTALLATION_FIELDS: Tuple[str, ...] = (
+    'tenant_id', 'publisher', 'namespace', 'package_code',
+    'installed_version', 'package_type', 'status', 'managed_json',
+    'source_deployment_id', 'installed_at', 'updated_at',
+)
+
 EXTENSION_PACKAGE_INVALID = 'EXTENSION_PACKAGE_INVALID'
 EXTENSION_SCHEMA_MAJOR_UNSUPPORTED = 'EXTENSION_SCHEMA_MAJOR_UNSUPPORTED'
 EXTENSION_PLATFORM_INCOMPATIBLE = 'EXTENSION_PLATFORM_INCOMPATIBLE'
@@ -114,6 +124,7 @@ EXTENSION_PUSH_NOT_ALLOWED = 'EXTENSION_PUSH_NOT_ALLOWED'
 EXTENSION_VERSION_NOT_MONOTONIC = 'EXTENSION_VERSION_NOT_MONOTONIC'
 EXTENSION_INVALID_LIFECYCLE_TRANSITION = (
     'EXTENSION_INVALID_LIFECYCLE_TRANSITION')
+EXTENSION_LIFECYCLE_NOT_INSTALLABLE = 'EXTENSION_LIFECYCLE_NOT_INSTALLABLE'
 EXTENSION_ERROR_CODES: Tuple[str, ...] = (
     EXTENSION_PACKAGE_INVALID,
     EXTENSION_SCHEMA_MAJOR_UNSUPPORTED,
@@ -132,6 +143,7 @@ EXTENSION_ERROR_CODES: Tuple[str, ...] = (
     EXTENSION_PUSH_NOT_ALLOWED,
     EXTENSION_VERSION_NOT_MONOTONIC,
     EXTENSION_INVALID_LIFECYCLE_TRANSITION,
+    EXTENSION_LIFECYCLE_NOT_INSTALLABLE,
 )
 
 _VERSION_TEXT_RE = re.compile(r'^(\d+)\.(\d+)(?:\.(\d+))?$')
@@ -1166,6 +1178,54 @@ def validate_version_bump(
     return new_text
 
 
+def manifest_identity(manifest: Mapping[str, Any]) -> Dict[str, str]:
+    """提取扩展包安装态唯一标识维度（publisher/namespace/package_code/type）。"""
+    if not isinstance(manifest, Mapping):
+        raise _fail(EXTENSION_PACKAGE_INVALID, 'manifest 必须为对象')
+    identity: Dict[str, str] = {}
+    for field in ('publisher', 'namespace', 'package_code', 'package_type'):
+        value = _non_empty_text(manifest.get(field))
+        if not value:
+            raise _fail(
+                EXTENSION_PACKAGE_INVALID, 'manifest.%s 不能为空' % field)
+        identity[field] = value
+    return identity
+
+
+def validate_install_lifecycle(state: Any = 'published') -> List[str]:
+    """安装/升级前置生命周期门禁：draft/retired fail-closed，deprecated 给弃用提示。"""
+    text = _non_empty_text(state) or 'published'
+    if text not in EXTENSION_LIFECYCLE_STATES:
+        raise _fail(
+            EXTENSION_INVALID_LIFECYCLE_TRANSITION,
+            '未知生命周期状态: %r（合法: %s）'
+            % (state, '/'.join(EXTENSION_LIFECYCLE_STATES)))
+    if text == 'draft':
+        raise _fail(
+            EXTENSION_LIFECYCLE_NOT_INSTALLABLE,
+            'draft 生命周期扩展包不可安装/升级，需先发布为 published')
+    if text == 'retired':
+        raise _fail(
+            EXTENSION_LIFECYCLE_NOT_INSTALLABLE,
+            'retired 生命周期扩展包已退役，禁止安装/升级')
+    warnings: List[str] = []
+    if text == 'deprecated':
+        warnings.append(
+            '扩展包生命周期为 deprecated（已弃用），请规划迁移到替代包或版本')
+    return warnings
+
+
+def push_whitelist_components(manifest: Mapping[str, Any]) -> Tuple[str, ...]:
+    """push 白名单：managed_properties 中显式 push=true 的组件引用集合。"""
+    entries = manifest.get('managed_properties') or ()
+    allowed = {
+        str(entry.get('component'))
+        for entry in entries
+        if isinstance(entry, Mapping) and entry.get('push') is True}
+    allowed.discard('')
+    return tuple(sorted(allowed))
+
+
 def validate_lifecycle_transition(current: str, target: str) -> str:
     """生命周期仅允许 draft → published → deprecated → retired。"""
     source = _non_empty_text(current)
@@ -1211,6 +1271,9 @@ __all__ = [
     'EXTENSION_OPTIONAL_FIELDS',
     'EXTENSION_MANIFEST_FIELDS',
     'EXTENSION_ERROR_CODES',
+    'INSTALLATION_TABLE',
+    'INSTALLATION_STATUSES',
+    'INSTALLATION_FIELDS',
     'ExtensionPackageError',
     'expected_artifact_sha256',
     'default_upgrade_mode',
@@ -1222,4 +1285,7 @@ __all__ = [
     'plan_extension_package_apply',
     'validate_version_bump',
     'validate_lifecycle_transition',
+    'manifest_identity',
+    'validate_install_lifecycle',
+    'push_whitelist_components',
 ]

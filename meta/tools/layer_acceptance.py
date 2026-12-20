@@ -90,6 +90,9 @@ def _profile_entries() -> Dict[str, Dict[str, Any]]:
                     'meta/tests/service/package/test_extension_package_contract.py,'
                     'meta/tests/service/package/test_upgrade_preview_contract.py,'
                     'meta/tests/service/package/test_rule_package_delivery_service.py,'
+                    'meta/tests/service/package/test_extension_package_install_runtime.py,'
+                    'meta/tests/api/test_extension_package_install_api.py,'
+                    'meta/tests/migrations/test_v630_extension_package_installations.py,'
                     'meta/tests/service/doc_flow/test_doc_conversion_contract.py'),
                 _python_module_command(
                     'meta.tools.rule_model_audit', '--checks',
@@ -103,7 +106,8 @@ def _profile_entries() -> Dict[str, Dict[str, Any]]:
                 '租户覆盖不回写扩展包；包/租户隔离（CD-4 运行时已启用）',
             ],
             'note': ('CD-4/CD-5/CD-6 运行时已落（账本/plan/apply/export/UI 最小页签）；'
-                     'AI-L6 契约与虚拟分发仿真已可验收，完整安装升级回滚运行时见 AI-L6r。'),
+                     'AI-L6 契约、虚拟分发仿真与 AI-L6r 完整运行时（extension_package_installations '
+                     '安装态/升级/回滚/push 白名单/生命周期，v630）已落。'),
         },
         'L2': {
             'name': DELIVERY_LAYER_LABELS['L2'],

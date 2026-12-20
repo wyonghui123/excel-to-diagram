@@ -143,6 +143,7 @@ def enum_check_values(field: MetaField) -> List[str]:
 # 避免运行期账本表提前进入 schema 基线快照。
 RUNTIME_MANAGED_TABLES = frozenset({
     'doc_flow_rule', 'package_deployments', 'seed_deployments',
+    'extension_package_installations',
 })
 
 CHECK_EXEMPT_COLUMNS = {
