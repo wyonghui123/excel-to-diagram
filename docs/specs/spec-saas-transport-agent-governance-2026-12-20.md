@@ -926,7 +926,7 @@ step running → 调执行面（单租户 apply/install/upgrade/seed/flag）
 > 优先级：P0 = 触发后首批；P1/P2 为后续阶段。任务默认状态 `未开始（受触发门禁）`；Phase 0 可在评审后先行。每项完成必须附验收命令输出/测试证据，且不弱化既有门禁。
 > **文件级实现蓝图、函数签名、迁移/API/测试接线与 PR 切片见 §17**（2026-12-20 基础设施复核后新增）。
 
-> 进度（2026-12-20）：评审已确认并落码——Phase 0（TG-0.1..0.6）已完成（`e9fe4fa5`、`bdb76a2b`）；Phase 1 TG-1.1 已完成（`7c3b7beb`，PR-1.1），PR-1.2 执行面审批收敛已完成（`446efa22`），PR-1.3/TG-1.2 舰队发布+定向 flag 已完成（`ca887eb7`）；TG-1.3..1.6 待做（PR-1.4..1.7）。
+> 进度（2026-12-20）：评审已确认并落码——Phase 0（TG-0.1..0.6）已完成（`e9fe4fa5`、`bdb76a2b`）；Phase 1 TG-1.1 已完成（`7c3b7beb`，PR-1.1），PR-1.2 执行面审批收敛已完成（`446efa22`），PR-1.3/TG-1.2 舰队发布+定向 flag 已完成（`ca887eb7`），PR-1.4/PR-1.5 TG-1.3/TG-1.4 registry+Agent 治理已完成（`763be488`），PR-1.6/TG-1.5 ops 接线已完成（`b3a51348`），PR-1.7/TG-1.6 live E2E 隔离环境用例已完成（`6d565196`；缺失隔离环境自动 skip，需配置 `E2E_BASE_URL`/`E2E_DB_PATH` 后实跑）。Phase 1 代码/测试/文档完成。
 
 ### Phase 0：契约与守卫（无运行时表/API；可先启动）
 
@@ -1183,8 +1183,8 @@ npx eslint <changed files>; npx vitest run <changed spec files>
 | `v633__change_control_tables.py` | `governance_change_requests`、`governance_change_request_targets` | 字段/索引以 §4.3.1–§4.3.2 为唯一契约：`change_code` 唯一；`(tenant_id, request_idempotency_key)`/`(tenant_id, execute_idempotency_key)` 唯一；`(tenant_id, env, status)` 索引；`governance_change_request_targets(change_request_id, tenant_id, env)` 唯一；`result_ref` 列 | `governance:approve`、`governance:admin`（D-04）+ 角色 `release_approver` 授权种子 | PR-1.1 | 已落（`7c3b7beb`） |
 | `v634__approval_policy_tables.py` | `governance_approval_requests`、`governance_approval_decisions`、`governance_policy_decisions` | 以 §4.3.3–§4.3.4 为唯一契约：`governance_approval_requests(change_request_id, action, status)` 索引（含 `plan_hash`/`quorum_rule`/`required_percent`）；`governance_approval_decisions(approval_request_id, approver_id)` 唯一；`governance_policy_decisions.decision_code` 唯一；`governance_approval_requests` 允许状态更新（带 `updated_at`/审计），后两表只追加 | — | PR-1.1 | 已落（`7c3b7beb`） |
 | `v637__fleet_rollout_tables.py` | `rollout_plans`、`rollout_steps` | 以 §4.3.5 为唯一契约：`rollout_plans.change_request_id` 唯一；`rollout_steps(rollout_plan_id, sequence)` 唯一；`rollout_steps(rollout_plan_id, tenant_id, env)` 唯一；`(rollout_plan_id, status)` 索引 | — | PR-1.3 | 已落（`ca887eb7`） |
-| `v638__package_registry_tables.py` | `package_registry_artifacts` | 以 §4.3.6 为唯一契约：`(publisher, namespace, package_code, package_version)` 唯一；`(package_code, package_version, status)` 索引；`package_sha256` 索引/按 §4.3.6 可选唯一 | `registry:publish` | PR-1.4 | 待做 |
-| `v639__agent_governance_tables.py` | `agent_principals`、`agent_runs`、`agent_tool_invocations` | 以 §4.3.7 为唯一契约：`principal_code` 唯一；`agent_runs.run_code` 唯一、`(agent_principal_id, started_at)` 索引、`(tenant_id, env)` 索引；`agent_tool_invocations(agent_run_id)` 索引（append-only） | — | PR-1.5 | 待做 |
+| `v638__package_registry_tables.py` | `package_registry_artifacts` | 以 §4.3.6 为唯一契约：`(publisher, namespace, package_code, package_version)` 唯一；`(package_code, package_version, status)` 索引；`package_sha256` 索引/按 §4.3.6 可选唯一 | `registry:publish` | PR-1.4 | 已落（`763be488`） |
+| `v639__agent_governance_tables.py` | `agent_principals`、`agent_runs`、`agent_tool_invocations` | 以 §4.3.7 为唯一契约：`principal_code` 唯一；`agent_runs.run_code` 唯一、`(agent_principal_id, started_at)` 索引、`(tenant_id, env)` 索引；`agent_tool_invocations(agent_run_id)` 索引（append-only） | — | PR-1.5 | 已落（`763be488`） |
 | `v640__feature_flag_targeting_rules.py` | `feature_flag_targeting_rules` | 字段/分桶/求值顺序唯一见 §7.4（本节不复制字面量）；`(flag_name, priority)` 索引/唯一按 owner 建；不动 `feature_flag_overrides` 既有语义与唯一键 | — | PR-1.3（D-05） | 已落（`ca887eb7`） |
 
 PG 要求：每个 `migrate` 对应 `migrate_pg(data_source)`（用 `meta.migrations._pg_migration_shim.PgMigrationConn`，`CREATE TABLE/INDEX IF NOT EXISTS`），索引名与 SQLite 一致；`rollback` 按索引→表顺序 DROP（仅用于测试/开发回滚，生产不执行 drop 数据，遵循 §14）。
@@ -1252,10 +1252,10 @@ python d:\filework\test.py --file meta\tests\e2e\test_governance_live_e2e.py   #
 | **PR-1.1** | `v633` + `v634` 迁移/YAML/`RUNTIME_MANAGED_TABLES`/权限种子 + `PolicyDecisionService`/`ApprovalService`/`ChangeControlService` + `/api/v2/governance` 首批路由（changes/approvals）+ `server.py` 注册 | PR-0.1/0.2/0.3 | TG-1.1 验收；服务/API 正负向；迁移探针；无 payload 泄露；旧测试全绿 | ✅ `7c3b7beb` |
 | **PR-1.2** | 执行面审批收敛（`governance_authorization.py` + 执行面可选上下文透传 + flag 灰度门禁） | PR-1.1 | flag off 回归不变；flag on 无审批拒绝/有审批放行；break-glass 审计告警 | ✅ `446efa22` |
 | **PR-1.3** | `v637` rollout + `FleetRolloutService` + 路由 + 定向 flag 规则表 `v640`（按 §7.4 D-05 定稿，不改 `feature_flag_overrides`） | PR-1.1、PR-1.2 | TG-1.2 验收；多租户隔离/健康门控/续跑；flag 解析 fail-closed | ✅ `ca887eb7` |
-| **PR-1.4** | `v638` registry + `PackageRegistryService` + 路由 + EP `dependencies` 校验/安装态冻结 | PR-1.1 | TG-1.3 验收；验签 mock/不可变/依赖解析；旧 manifest 兼容 | 待做 |
-| **PR-1.5** | `v639` agent 三表 + `AgentGovernanceService` + 路由 + 与 change/policy 关联 | PR-1.1、PR-0.3 | TG-1.4 验收；负向优先；无 prompt/密钥入库 | 待做 |
-| **PR-1.6** | ops/可观测接线（`package_delivery_ops` 覆盖清单/事件映射/健康摘要，`recover_db` 演练校验，OTel 属性） | PR-1.1~1.5 | TG-1.5 验收；不新增阈值；拓扑/告警回归 | 待做 |
-| **PR-1.7** | governance live E2E（独立隔离库/服务）+ runbook 增补 | PR-1.1~1.6 | TG-1.6 验收；`test.py --file` 可信通过；隔离库清理 | 待做 |
+| **PR-1.4** | `v638` registry + `PackageRegistryService` + 路由 + EP `dependencies` 校验/安装态冻结 | PR-1.1 | TG-1.3 验收；验签 mock/不可变/依赖解析；旧 manifest 兼容 | ✅ `763be488` |
+| **PR-1.5** | `v639` agent 三表 + `AgentGovernanceService` + 路由 + 与 change/policy 关联 | PR-1.1、PR-0.3 | TG-1.4 验收；负向优先；无 prompt/密钥入库 | ✅ `763be488` |
+| **PR-1.6** | ops/可观测接线（`package_delivery_ops` 覆盖清单/事件映射/健康摘要，`recover_db` 演练校验，OTel 属性） | PR-1.1~1.5 | TG-1.5 验收；不新增阈值；拓扑/告警回归 | ✅ `b3a51348` |
+| **PR-1.7** | governance live E2E（独立隔离库/服务）+ runbook 增补 | PR-1.1~1.6 | TG-1.6 验收；`test.py --file` 可信通过；隔离库清理 | ✅ `6d565196`（缺失隔离环境自动 skip，需配 `E2E_BASE_URL`/`E2E_DB_PATH` 实跑） |
 
 依赖原则：PR-0.x 全部无运行时表，可先合；PR-1.1 是数据/服务/API 基座；PR-1.2 可在 PR-1.1 合并后独立验证收敛；PR-1.3~1.5 彼此无硬依赖但共享 PR-1.1 基座，按 D-01 评审优先级顺序合入；每个 PR 合入时对应 flag 仍保持默认 off，按 §7/§14 灰度步骤单独开。
 
@@ -1265,6 +1265,7 @@ python d:\filework\test.py --file meta\tests\e2e\test_governance_live_e2e.py   #
 2. 用 `ReleaseFlagService.set_override('ENABLE_CHANGE_CONTROL_PLANE', 'on', updated_by=..., reason=...)` 在 staging/测试环境开启（`state` 合法值由 `release_train_contract.validate_feature_flag` 校验）；`effective()` 读覆盖表；env 显式覆盖优先（`ENABLE_CHANGE_CONTROL_PLANE` 取值须为 `release_train_contract.env_flag_token` 认可的合法 token，否则按 fail-closed）。
 3. 灰度顺序：控制面 API（flag off 时只读/404 或 disabled 响应）→ 审批写入路径 → 执行面收敛门禁 → rollout → registry → agent。
 4. 回滚：`clear_override` 或置 `off` 即恢复旧 env 审批路径；控制面表保留只读，不删除数据；不执行 DB down migration；若需回滚结构仅在开发/测试库执行迁移 `rollback()`。
+5. live E2E（隔离库/本地 HTTP，PR-1.7）：在独立测试库/端口开启 `ENABLE_CHANGE_CONTROL_PLANE` + 分项 flag 后，设置 `E2E_BASE_URL`/`E2E_DB_PATH` 运行 `python d:\filework\test.py --file meta\tests\e2e\test_governance_live_e2e.py`；完成后停止临时服务并删除隔离 DB/临时产物，不触碰主库。缺失这两个环境变量时用例自动 skip（默认 CI 安全）。
 
 ### 17.9 复核后仍需评审/确认的检查点
 
