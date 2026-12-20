@@ -31,6 +31,11 @@ authorization:
 import_export:
   auto_crud: false
 
+# T-Q5c：计划行仅在父计划 draft 状态可增删改（经 assert_plan_editable）
+guards:
+  - name: inspection_plan_line_parent_draft
+    actions: [crud_create, crud_update, crud_delete]
+
 semantics:
   meaning: 检验计划行
   category: business_document_line

@@ -80,7 +80,7 @@ REQUIRED_TABLES = (
     'inspection_plan_lines', 'inspections', 'inspection_lines',
 )
 
-#: 直写对象 → 已注册守卫（质量 3 对象 YAML 未声明 guards；location 沿用共用守卫）
+#: 直写对象 → 已注册守卫（质量对象守卫已在 YAML guards 声明：T-Q5a/T-Q5c）
 OBJECT_GUARDS: Dict[str, Tuple[str, ...]] = {
     'location': (
         'location_class_requires_bin', 'warehouse_role_requires_warehouse',
@@ -88,12 +88,31 @@ OBJECT_GUARDS: Dict[str, Tuple[str, ...]] = {
         'location_geo_consistency', 'location_object_level_derived',
         'location_serials_allowed_type_valid',
     ),
-    'inspection_characteristic': (),
+    'inspection_characteristic': ('inspection_characteristic_spec_valid',),
+    'inspection_plan': ('inspection_plan_scope_valid',),
+    'inspection_plan_line': ('inspection_plan_line_parent_draft',),
 }
 
 
 class SeedError(RuntimeError):
     """种子前置缺失或校验失败。"""
+
+
+class _ConnGuardDS:
+    """同事务守卫用 data_source 适配器（直连当前 connection，不另开连接）。"""
+
+    dialect = 'sqlite'
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def execute(self, sql, params=()):
+        return self._conn.execute(sql, tuple(params or ()))
+
+    def query(self, sql, params=()):
+        cursor = self._conn.execute(sql, tuple(params or ()))
+        names = [item[0] for item in (cursor.description or [])]
+        return [dict(zip(names, row)) for row in cursor.fetchall()]
 
 
 # ---------------------------------------------------------------- 基础工具
@@ -246,28 +265,19 @@ def _check_guards(ds, object_id: str, action: str, params: Dict[str, Any],
                 object_id, name, result.message, result.field_name or '-'))
 
 
-def _validate_characteristic(spec: Dict[str, Any], uom_id: Optional[int]) -> None:
-    data_type = spec['data_type']
-    if data_type == 'numeric':
-        if not uom_id:
-            raise SeedError('检验项 %s：numeric 必须解析到有效 uom_id' % spec['code'])
-        try:
-            target = float(spec['target_value'])
-            lower = float(spec['lower_limit'])
-            upper = float(spec['upper_limit'])
-        except (TypeError, ValueError):
-            raise SeedError('检验项 %s：numeric 规格上下限必须为数值' % spec['code'])
-        if not (lower <= target <= upper):
-            raise SeedError('检验项 %s：必须满足 lower <= target <= upper' % spec['code'])
-    elif spec.get('lower_limit') is not None or spec.get('upper_limit') is not None:
-        raise SeedError('检验项 %s：非 numeric 不应填上下限' % spec['code'])
-
-
-def _seed_characteristics(conn, uom_id: int, stats: Dict[str, Any],
+def _seed_characteristics(conn, ds, uom_id: int, stats: Dict[str, Any],
                           ids: Dict[str, Any]) -> Dict[str, int]:
     result = {}
     for spec in CHARACTERISTIC_SPECS:
-        _validate_characteristic(spec, uom_id)
+        resolved_uom = uom_id if spec['data_type'] == 'numeric' else None
+        _check_guards(ds, 'inspection_characteristic', 'crud_create', {
+            'code': spec['code'], 'name': spec['name'],
+            'data_type': spec['data_type'], 'uom_id': resolved_uom,
+            'target_value': spec['target_value'],
+            'lower_limit': spec['lower_limit'],
+            'upper_limit': spec['upper_limit'],
+            'precision': spec['precision'],
+        })
         row = _one(conn,
                    'SELECT id FROM inspection_characteristics WHERE code=?',
                    (spec['code'],))
@@ -291,7 +301,7 @@ def _seed_characteristics(conn, uom_id: int, stats: Dict[str, Any],
     return result
 
 
-def _seed_plans(conn, actors: Dict[str, Any], char_ids: Dict[str, int],
+def _seed_plans(conn, ds, actors: Dict[str, Any], char_ids: Dict[str, int],
                 site_id: int, stats: Dict[str, Any],
                 ids: Dict[str, Any]) -> Dict[str, int]:
     from meta.services.quality_inspection_service import QualityInspectionService
@@ -339,6 +349,15 @@ def _seed_plans(conn, actors: Dict[str, Any], char_ids: Dict[str, int],
             continue
 
         plan_no = _next_plan_no(conn, _today())
+        _check_guards(ds, 'inspection_plan', 'crud_create', {
+            'plan_no': plan_no, 'name': plan['name'],
+            'inspection_type': 'receiving', 'org_id': actors['org_id'],
+            'item_id': plan['item_id'],
+            'item_category_id': plan['item_category_id'],
+            'supplier_id': plan['supplier_id'],
+            'supplier_site_id': plan['supplier_site_id'],
+            'priority': plan['priority'], 'status': 'draft',
+        })
         cursor = conn.execute(
             'INSERT INTO inspection_plans '
             '(plan_no, name, inspection_type, org_id, item_id, item_category_id, '
@@ -349,6 +368,11 @@ def _seed_plans(conn, actors: Dict[str, Any], char_ids: Dict[str, int],
              plan['supplier_site_id'], plan['priority']))
         plan_id = int(cursor.lastrowid)
         for line_index, (char_code, lower, upper) in enumerate(plan['lines'], start=1):
+            _check_guards(ds, 'inspection_plan_line', 'crud_create', {
+                'plan_id': plan_id, 'line_no': line_index * 10,
+                'characteristic_id': char_ids[char_code],
+                'target_value': None, 'lower_limit': lower, 'upper_limit': upper,
+            })
             conn.execute(
                 'INSERT INTO inspection_plan_lines '
                 '(plan_id, line_no, characteristic_id, target_value, '
@@ -387,8 +411,7 @@ def seed_quality_master_data(
             supplier_party_id=supplier_party_id, org_id=org_id)
         ids['actors'] = actors
 
-        from meta.core.datasource import get_data_source
-        ds = get_data_source('sqlite', database=str(db_path))
+        ds = _ConnGuardDS(conn)
 
         # 1. 供应商地点
         site = _row_dict(conn, 'SELECT * FROM locations WHERE code=?', (SITE_CODE,))
@@ -421,10 +444,10 @@ def seed_quality_master_data(
         ids['site_id'] = site_id
 
         # 2. 检验项 ×4
-        char_ids = _seed_characteristics(conn, actors['uom_id'], stats, ids)
+        char_ids = _seed_characteristics(conn, ds, actors['uom_id'], stats, ids)
 
         # 3. 计划 ×2（draft → approve_plan）
-        _seed_plans(conn, actors, char_ids, site_id, stats, ids)
+        _seed_plans(conn, ds, actors, char_ids, site_id, stats, ids)
 
         # 4. 既有 SCN 实物物料检验开关
         row = _one(conn, 'SELECT inspection_required FROM items WHERE id=?',

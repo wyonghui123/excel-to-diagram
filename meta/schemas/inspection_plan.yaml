@@ -456,15 +456,15 @@ field_policies:
     when: {state: [draft]}
     effect: readonly
   - id: inspection_plan_approved_readonly
-    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, supplier_id, supplier_site_id, priority, approved_at, approved_by]
+    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, supplier_id, supplier_site_id, priority, approved_at, approved_by]
     when: {state: [approved]}
     effect: readonly
   - id: inspection_plan_on_hold_readonly
-    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, supplier_id, supplier_site_id, priority]
+    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, supplier_id, supplier_site_id, priority]
     when: {state: [on_hold]}
     effect: readonly
   - id: inspection_plan_obsolete_readonly
-    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, supplier_id, supplier_site_id, priority, approved_scope_key, approved_at, approved_by, note]
+    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, supplier_id, supplier_site_id, priority, approved_scope_key, approved_at, approved_by, note]
     when: {state: [obsolete]}
     effect: readonly
 

@@ -33,6 +33,11 @@ authorization:
 import_export:
   auto_crud: false
 
+# T-Q5c：检验行仅在父检验单 pending / in_progress 状态可增删改
+guards:
+  - name: inspection_line_parent_editable
+    actions: [crud_create, crud_update, crud_delete]
+
 semantics:
   meaning: 检验行
   category: business_document_line

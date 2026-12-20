@@ -2099,6 +2099,65 @@ def inspection_plan_scope_valid(ctx: GuardContext) -> GuardResult:
     return GuardResult.pass_()
 
 
+@register('inspection_characteristic_spec_valid')
+def inspection_characteristic_spec_valid(ctx: GuardContext) -> GuardResult:
+    """T-Q5c：检验项规格跨字段校验（numeric/boolean/date/precision）。"""
+    from meta.services.inspection_characteristic_service import (
+        CharacteristicValidationError, validate_characteristic)
+
+    try:
+        validate_characteristic(ctx.effective_data)
+    except CharacteristicValidationError as exc:
+        return GuardResult.fail(exc.message, exc.field,
+                                'QUALITY_CHARACTERISTIC_SPEC_INVALID')
+    return GuardResult.pass_()
+
+
+@register('inspection_plan_line_parent_draft')
+def inspection_plan_line_parent_draft(ctx: GuardContext) -> GuardResult:
+    """T-Q5c：计划行仅在父计划 draft 状态可增删改（接入 assert_plan_editable）。"""
+    from meta.services.quality_decision import QualityError
+    from meta.services.quality_inspection_service import QualityInspectionService
+
+    plan_id = (ctx.effective_data or {}).get('plan_id')
+    if plan_id in (None, '') or ctx.data_source is None:
+        return GuardResult.pass_()
+    try:
+        QualityInspectionService(ctx.data_source).assert_plan_editable(plan_id)
+    except QualityError as exc:
+        return GuardResult.fail(str(exc), exc.field or 'plan_id', exc.code)
+    except Exception as exc:  # noqa: BLE001 - 夹具缺表/不可用：fail-open
+        logger.debug('[inspection_plan_line_parent_draft] skipped: %s', exc)
+    return GuardResult.pass_()
+
+
+@register('inspection_line_parent_editable')
+def inspection_line_parent_editable(ctx: GuardContext) -> GuardResult:
+    """T-Q5c：检验行仅在父检验单 pending / in_progress 状态可增删改。"""
+    inspection_id = (ctx.effective_data or {}).get('inspection_id')
+    if inspection_id in (None, '') or ctx.data_source is None:
+        return GuardResult.pass_()
+    try:
+        rows = list(ctx.query('SELECT status FROM inspections WHERE id=?',
+                              [inspection_id]) or [])
+    except Exception as exc:  # noqa: BLE001 - 夹具缺表/不可用：fail-open
+        logger.debug('[inspection_line_parent_editable] skipped: %s', exc)
+        return GuardResult.pass_()
+    if not rows:
+        return GuardResult.fail('所属检验单不存在', 'inspection_id',
+                                'QUALITY_NOT_FOUND')
+    row = rows[0]
+    if hasattr(row, 'keys'):
+        status = row['status']
+    else:
+        status = row[0]
+    if str(status or '') not in ('pending', 'in_progress'):
+        return GuardResult.fail(
+            '检验单已完结（%s），检验行不可增删改' % status,
+            'inspection_id', 'QUALITY_STATE_INVALID')
+    return GuardResult.pass_()
+
+
 # [R1.5 2026-12-14] 零售域守卫（D11）在独立模块实现，导入即注册。
 # 放在文件末尾：``retail_guards`` 反向导入本模块的 GUARDS / GuardResult，
 # 必须等本模块定义完成后才执行，否则循环导入拿不到符号。

@@ -709,3 +709,101 @@ def test_scenario9_plan_scope_validation_and_guard(conn):
     ok_update = guard(_ctx('crud_update', {'supplier_site_id': 10},
                            old_data={'org_id': 1, 'item_id': 3, 'supplier_id': 5}))
     assert ok_update.ok
+
+
+def test_scenario10_characteristic_validation_and_line_guards(conn):
+    """T-Q5c：检验项规格校验 + 计划行/检验行父状态只读守卫。"""
+    from meta.core.guard_registry import GuardContext
+    from meta.core.guard_registry import (
+        inspection_characteristic_spec_valid as char_guard,
+    )
+    from meta.core.guard_registry import (
+        inspection_line_parent_editable as insp_line_guard,
+    )
+    from meta.core.guard_registry import (
+        inspection_plan_line_parent_draft as plan_line_guard,
+    )
+
+    ds = _GuardDS(conn)
+
+    def _ctx(object_id, action, params, old_data=None):
+        return GuardContext(object_id=object_id, action=action, params=params,
+                            old_data=old_data or {}, data_source=ds,
+                            meta_object=None)
+
+    invalid = [
+        ({'data_type': 'numeric', 'uom_id': None, 'target_value': '10',
+          'lower_limit': 1, 'upper_limit': 20}, 'uom_id'),
+        ({'data_type': 'numeric', 'uom_id': 1, 'target_value': '10',
+          'lower_limit': 20, 'upper_limit': 5}, 'lower_limit'),
+        ({'data_type': 'numeric', 'uom_id': 1, 'target_value': '30',
+          'lower_limit': 1, 'upper_limit': 20}, 'target_value'),
+        ({'data_type': 'numeric', 'uom_id': 1, 'target_value': 'abc',
+          'lower_limit': 1, 'upper_limit': 20}, 'target_value'),
+        ({'data_type': 'text', 'target_value': 'ok', 'lower_limit': 1},
+         'lower_limit'),
+        ({'data_type': 'boolean', 'target_value': 'maybe'}, 'target_value'),
+        ({'data_type': 'date', 'target_value': '2026/01/01'}, 'target_value'),
+        ({'data_type': 'date', 'target_value': '2026-02-30'}, 'target_value'),
+        ({'data_type': 'text', 'target_value': 'ok', 'precision': 7},
+         'precision'),
+    ]
+    for payload, field in invalid:
+        result = char_guard(_ctx('inspection_characteristic', 'crud_create', payload))
+        assert not result.ok, payload
+        assert result.field_name == field, (payload, result.field_name)
+        assert result.rule == 'QUALITY_CHARACTERISTIC_SPEC_INVALID'
+
+    valid = [
+        {'data_type': 'numeric', 'uom_id': 1, 'target_value': '10',
+         'lower_limit': 1, 'upper_limit': 20, 'precision': 2},
+        {'data_type': 'text', 'target_value': '完好'},
+        {'data_type': 'boolean', 'target_value': '是'},
+        {'data_type': 'date', 'target_value': '2026-01-01'},
+    ]
+    for payload in valid:
+        result = char_guard(_ctx('inspection_characteristic', 'crud_create', payload))
+        assert result.ok, (payload, result.message)
+
+    updated = char_guard(_ctx(
+        'inspection_characteristic', 'crud_update', {'target_value': '50'},
+        old_data={'data_type': 'numeric', 'uom_id': 1, 'target_value': '10',
+                  'lower_limit': 1, 'upper_limit': 20}))
+    assert not updated.ok and updated.field_name == 'target_value'
+
+    # 计划行：draft 允许，approved 拒绝（含 update/delete）
+    _add_draft_plan(conn, 100, item_id=3, lines=((1,),))
+    assert plan_line_guard(_ctx(
+        'inspection_plan_line', 'crud_create', {'plan_id': 100})).ok
+    conn.execute("UPDATE inspection_plans SET status='approved' WHERE id=100")
+    denied = plan_line_guard(_ctx(
+        'inspection_plan_line', 'crud_create', {'plan_id': 100}))
+    assert not denied.ok and denied.rule == 'QUALITY_PLAN_IMMUTABLE'
+    denied_update = plan_line_guard(_ctx(
+        'inspection_plan_line', 'crud_update', {'note': 'x'},
+        old_data={'plan_id': 100}))
+    assert not denied_update.ok and denied_update.rule == 'QUALITY_PLAN_IMMUTABLE'
+    denied_delete = plan_line_guard(_ctx(
+        'inspection_plan_line', 'crud_delete', {}, old_data={'plan_id': 100}))
+    assert not denied_delete.ok and denied_delete.rule == 'QUALITY_PLAN_IMMUTABLE'
+
+    # 检验行：pending/in_progress 允许，终态拒绝
+    open_ids = [
+        insert_inspection(conn, inspection_no='QIN-202611-990001', status='pending'),
+        insert_inspection(conn, inspection_no='QIN-202611-990002', status='in_progress'),
+    ]
+    closed_ids = [
+        insert_inspection(conn, inspection_no='QIN-202611-990003', status='accepted'),
+        insert_inspection(conn, inspection_no='QIN-202611-990004', status='rejected'),
+        insert_inspection(conn, inspection_no='QIN-202611-990005', status='cancelled'),
+    ]
+    for inspection_id in open_ids:
+        assert insp_line_guard(_ctx(
+            'inspection_line', 'crud_create', {'inspection_id': inspection_id})).ok
+    for inspection_id in closed_ids:
+        result = insp_line_guard(_ctx(
+            'inspection_line', 'crud_create', {'inspection_id': inspection_id}))
+        assert not result.ok and result.rule == 'QUALITY_STATE_INVALID'
+    deleted = insp_line_guard(_ctx(
+        'inspection_line', 'crud_delete', {}, old_data={'inspection_id': closed_ids[0]}))
+    assert not deleted.ok and deleted.rule == 'QUALITY_STATE_INVALID'

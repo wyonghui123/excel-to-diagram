@@ -317,6 +317,11 @@ relations:
     target_field: id
     cardinality: N:1
 
+# T-Q5c：检验项规格跨字段校验（numeric 必 uom / 上下限-目标有序 / 非 numeric 禁上下限 / boolean/date 格式）
+guards:
+  - name: inspection_characteristic_spec_valid
+    actions: [crud_create, crud_update]
+
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
 transitions:
   - action: activate

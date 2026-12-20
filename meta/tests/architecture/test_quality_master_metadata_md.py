@@ -76,14 +76,8 @@ ALLOWED_ENUM_FIELDS = {
     },
     'inspection_line': {'data_type', 'severity', 'result_state'},
 }
-ALLOWED_PLAN_POLICY_EQUIPMENT_GAP = {
-    'inspection_plan_approved_readonly',
-    'inspection_plan_on_hold_readonly',
-    'inspection_plan_obsolete_readonly',
-}
 ALLOWED_PLAN_LIST_COLUMN_GAPS = set()
 ALLOWED_PLAN_RELATION_GAPS = set()
-ALLOWED_CROSS_FIELD_VALIDATION_GAPS = {'inspection_characteristic'}
 
 TABLES_V344 = (
     'permissions', 'menus', 'case_types', 'number_sequences',
@@ -460,18 +454,32 @@ def test_tq9_10_readonly_matrix_and_ui_refs():
     plan = _all_schemas()['inspection_plan']
     policies = {p.get('id'): set(p.get('fields') or [])
                 for p in (plan.get('field_policies') or [])}
-    equipment_gap = {pid for pid in ALLOWED_PLAN_POLICY_EQUIPMENT_GAP
-                     if 'equipment_id' not in policies.get(pid, set())}
-    assert equipment_gap <= ALLOWED_PLAN_POLICY_EQUIPMENT_GAP
+    # T-Q5c：approved / on_hold / obsolete 三条只读集均纳入 equipment_id
+    for pid in ('inspection_plan_approved_readonly',
+                'inspection_plan_on_hold_readonly',
+                'inspection_plan_obsolete_readonly'):
+        assert 'equipment_id' in policies.get(pid, set()), pid
 
     for name in ('inspection_plan_line', 'inspection_line'):
         assert not (_all_schemas()[name].get('field_policies') or []), name
+
+    # T-Q5c：子表只读经 BO 守卫声明（不重复造 field_policies）
+    guard_expect = {
+        'inspection_plan_line': 'inspection_plan_line_parent_draft',
+        'inspection_line': 'inspection_line_parent_editable',
+        'inspection_characteristic': 'inspection_characteristic_spec_valid',
+        'inspection_plan': 'inspection_plan_scope_valid',
+    }
+    for name, guard_name in guard_expect.items():
+        names = {g.get('name') for g in (_all_schemas()[name].get('guards') or [])}
+        assert guard_name in names, (name, guard_name)
 
     service_path = os.path.join(REPO_ROOT, 'meta', 'services',
                                 'quality_inspection_service.py')
     service = open(service_path, encoding='utf-8').read()
     assert service.count('assert_plan_editable') == 1
-    callers = 0
+    guard_path = os.path.join(REPO_ROOT, 'meta', 'core', 'guard_registry.py')
+    callers = set()
     meta_root = os.path.join(REPO_ROOT, 'meta')
     for dirpath, dirnames, filenames in os.walk(meta_root):
         dirnames[:] = [d for d in dirnames
@@ -484,8 +492,8 @@ def test_tq9_10_readonly_matrix_and_ui_refs():
                 continue
             text = open(full, encoding='utf-8').read()
             if 'assert_plan_editable' in text:
-                callers += 1
-    assert callers == 0, 'assert_plan_editable 出现非预期调用方'
+                callers.add(os.path.normcase(full))
+    assert callers == {os.path.normcase(guard_path)}, callers
 
 
 def test_tq9_11_ui_columns_and_relations_gaps():
@@ -507,8 +515,9 @@ def test_tq9_12_validation_and_action_gaps():
     characteristic = schemas['inspection_characteristic']
     rule_types = {r.get('type') for r in (characteristic.get('rules') or [])}
     assert rule_types == {'state_transition'}
-    assert 'inspection_characteristic' in ALLOWED_CROSS_FIELD_VALIDATION_GAPS
-    assert not any(t not in ('state_transition',) for t in rule_types)
+    # T-Q5c：跨字段校验以 BO 守卫 + 轻量服务实现（rules 仍仅状态迁移）
+    char_guards = {g.get('name') for g in (characteristic.get('guards') or [])}
+    assert 'inspection_characteristic_spec_valid' in char_guards
 
     plan_line = schemas['inspection_plan_line']
     search_fields = ((plan_line.get('ui_view_config') or {}).get('list') or {}
