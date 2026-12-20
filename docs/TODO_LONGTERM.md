@@ -403,7 +403,7 @@
 **目标**: 让「YAML 声明 → registry → DDL 物化 → 菜单/权限/UI 派生」四段链路可度量、可校验、单一权威
 
 > 评估口径: 以元模型驱动架构的四段链路为基准，逐段检查「声明是否生效、是否有唯一权威、是否可自动发现漂移」。
-> 进展（2026-12-20）：**18.1–18.5 已完成**。18.1 drift_check 修复系统列误报（tenant_id/uid/updated_at 按生成器规则归一）、跳过视图/写锚/运行期表、真正使用 `--local`、非严格不阻断；新增存量基线 `meta/tools/drift_check_baseline.json`（仅 `permission` / `permission_set_dimension_scope` 遗留列，新增 drift fail-closed），`.drift_report.json` 以 fresh DB 刷新，CI 新增 `Schema drift guard` 步骤；18.2 采用显式「单库裸表名」约束：`schema_lint` 新增 LINT-9 全局物理表名唯一性（`table_prefix` 仍保留作未来独立库形态扩展点），守卫测试 `test_drift_and_table_naming.py`；18.3 `skip_auto_menu` 已实现并测试（旧证据过期），删除死字段 `MetaField.data_quality_rules`；18.4 复核确认既有「自动菜单 `INSERT OR IGNORE`(auto_generated=1) → 手工声明 UPSERT 覆盖(auto_generated=0)」的按行归属与启动顺序语义（`server.py` 先 auto 后 manual；手工声明为最终权威、stale 清理只删手工行）；18.5 `allowed_platform_modules` 已在 `app_loader` 加载期强制（APP-002 + `test_platform_gates_all.py` FR-011），旧证据过期。
+> 进展（2026-12-20）：**18.1–18.5、18.7 已完成**；18.6 待收敛 DDL 权威（`schema_sync_guard` 已存在），18.8/18.9 已给评估口径待后续决策。18.1 drift_check 修复系统列误报（tenant_id/uid/updated_at 按生成器规则归一）、跳过视图/写锚/运行期表、真正使用 `--local`、非严格不阻断；新增存量基线 `meta/tools/drift_check_baseline.json`（仅 `permission` / `permission_set_dimension_scope` 遗留列，新增 drift fail-closed），`.drift_report.json` 以 fresh DB 刷新，CI 新增 `Schema drift guard` 步骤；18.2 采用显式「单库裸表名」约束：`schema_lint` 新增 LINT-9 全局物理表名唯一性（`table_prefix` 仍保留作未来独立库形态扩展点），守卫测试 `test_drift_and_table_naming.py`；18.3 `skip_auto_menu` 已实现并测试（旧证据过期），删除死字段 `MetaField.data_quality_rules`；18.4 复核确认既有「自动菜单 `INSERT OR IGNORE`(auto_generated=1) → 手工声明 UPSERT 覆盖(auto_generated=0)」的按行归属与启动顺序语义（`server.py` 先 auto 后 manual；手工声明为最终权威、stale 清理只删手工行）；18.5 `allowed_platform_modules` 已在 `app_loader` 加载期强制（APP-002 + `test_platform_gates_all.py` FR-011），旧证据过期。
 
 | 子任务 | 工作量 | 优先级 | 状态 |
 |--------|--------|--------|------|
@@ -412,10 +412,10 @@
 | 18.3 死声明清理: `data_quality_rules` / `skip_auto_menu` 二选一（实现或删除） | 0.5d | P1 | ✅ DONE (2026-12-20) |
 | 18.4 菜单单一权威: 收敛 `menu_auto_generator` 与 `init_menu_permissions` 双写入者 | 1.5d | P1 | ✅ DONE (2026-12-20，按行归属单写 + 顺序/覆盖语义显式化) |
 | 18.5 平台模块约束执行点: `allowed_platform_modules` 落到加载期断言 | 0.5d | P1 | ✅ DONE (既有实现，复核确认) |
-| 18.6 DDL 权威收敛: 启动 sync 与冻结迁移二选一（迁移优先，sync 降级为校验） | 2d | P1 | TODO |
-| 18.7 设计态/运行态同步契约: `business_objects` 表与 BO YAML 的字段对齐规则 | 1d | P1 | TODO |
-| 18.8 对象继承/组合: `aspects` 之外评估 `extends`，消 138 对象重复声明 | 2d | P2 | TODO |
-| 18.9 规则型 BO 暴露口径统一: 菜单/权限策略按对象类别收敛 | 0.5d | P2 | TODO |
+| 18.6 DDL 权威收敛: 启动 sync 与冻结迁移二选一（迁移优先，sync 降级为校验） | 2d | P1 | TODO（注：`schema_sync_guard` 声明哈希守卫已存在，迁移优先权威仍待收敛） |
+| 18.7 设计态/运行态同步契约: `business_objects` 表与 BO YAML 的字段对齐规则 | 1d | P1 | ✅ DONE (2026-12-20，fresh drift 复核对齐；剩余 permission 历史列入 baseline) |
+| 18.8 对象继承/组合: `aspects` 之外评估 `extends`，消 138 对象重复声明 | 2d | P2 | TODO（评估结论：暂缓，避免 loader/generator 继承复杂度） |
+| 18.9 规则型 BO 暴露口径统一: 菜单/权限策略按对象类别收敛 | 0.5d | P2 | TODO（建议口径：规则型 BO 默认不自动生成菜单，由规则中心/所属业务页承载，显式手工声明保留） |
 
 **关键证据（评估基线）**:
 
