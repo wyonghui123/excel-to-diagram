@@ -93,9 +93,154 @@ def _connect(db_path):
     return conn
 
 
+def _is_pg_backend():
+    from meta.core import db_backends as _db
+    return _db.resolve_test_backend() == _db.BACKEND_PG
+
+
+def _pg_init_schema(adapter, *, with_expense, migrate, migrate_quality,
+                    migrate_payment):
+    """在已连接 schema 的适配器上建旧表/数据并重放 v603/v604/v614+ 迁移。"""
+    from meta.tests.test_db_support import _AdapterCompatConnection
+    conn = _AdapterCompatConnection(adapter)
+    conn.executescript(OLD_AND_SUPPORT_DDL)
+    import re as _re
+    pg_old_ddl = _re.sub(r'(\b\w+_at)\s+TEXT\b', r'\1 TIMESTAMP',
+                         SSC_OLD_DDL, flags=_re.I)
+    conn.executescript(pg_old_ddl)
+    conn.execute("INSERT INTO orgs (id, code, name) VALUES (9, 'HQ', '总部')")
+    conn.execute("INSERT INTO orgs (id, code, name) VALUES (8, 'BR', '分公司')")
+    conn.executemany(
+        'INSERT INTO currencies (id, code, name, decimal_places) VALUES (?, ?, ?, ?)',
+        [(1, 'CNY', '人民币', 2), (2, 'USD', '美元', 2)])
+    for row in (
+            "VALUES (21, 'E0001', '张三', 11, 1, 9, 1, '工程师', 'P5', 'full_time', "
+            "NULL, '2020-01-01', 'active')",
+            "VALUES (22, 'E0002', '经理', 12, 2, 9, 1, '经理', 'P6', 'full_time', "
+            "NULL, '2020-01-01', 'active')",
+            "VALUES (23, 'E0003', '审计员', 13, 3, 9, 1, '审计', 'P6', 'full_time', "
+            "NULL, '2020-01-01', 'active')"):
+        conn.execute(
+            "INSERT INTO employees (id, employee_no, name, person_profile_id, user_id, "
+            "org_id, location_id, position, job_grade, employment_type, "
+            "manager_employee_id, hire_date, status) " + row)
+    conn.execute("INSERT INTO users (id, username, party_id) VALUES (1, 'zhangsan', 101)")
+    conn.execute("INSERT INTO users (id, username, party_id) VALUES (2, 'manager', 102)")
+    conn.execute("INSERT INTO users (id, username, party_id) VALUES (3, 'auditor', 103)")
+    conn.execute('INSERT INTO person_profiles (id, party_id) VALUES (11, 101)')
+    conn.execute('INSERT INTO person_profiles (id, party_id) VALUES (12, 102)')
+    conn.execute('INSERT INTO person_profiles (id, party_id) VALUES (13, 103)')
+    conn.execute(
+        "INSERT INTO assignment (id, employment_id, org_unit_id, location_id, "
+        "assignment_type, is_primary, status, effective_start_date) "
+        "VALUES (31, 21, 9, 1, 'primary', 1, 'active', '2020-01-01')")
+    conn.execute(
+        "INSERT INTO projects (id, code, name, status) VALUES (10, 'P10', '项目A', 'active')")
+    conn.execute(
+        "INSERT INTO project_tasks (id, project_id, name) VALUES (101, 10, '任务A')")
+    conn.execute("INSERT INTO attachments (id, file_name) VALUES (1, 'receipt.pdf')")
+    conn.execute(
+        "INSERT INTO service_catalog_items (code, name, status, default_priority, "
+        "requires_approval, created_at, updated_at) "
+        "VALUES ('LEGACY_CAT', '旧目录项', 'active', 'medium', 0, "
+        "'2026-01-01 00:00:00', '2026-01-01 00:00:00')")
+    conn.execute(
+        "INSERT INTO service_requests (request_no, requester_org_id, provider_org_id, "
+        "status, created_at, updated_at) VALUES ('SR-001', 9, 9, 'submitted', "
+        "'2026-01-01 00:00:00', '2026-01-01 00:00:00')")
+    conn.execute(
+        "INSERT INTO work_orders (id, work_order_no, status) VALUES (1, 'WO-0001', 'resolved')")
+    conn.execute(
+        "INSERT INTO tasks (id, title, type, status, executor_type, task_kind, "
+        "created_at, updated_at) VALUES ('legacy-task-1', '旧任务', 'review', 'ready', "
+        "'human', 'APPROVAL', '2026-01-01 00:00:00', '2026-01-01 00:00:00')")
+    conn.execute(
+        "INSERT INTO sla_milestones (work_order_id, milestone_type, state, due_at, "
+        "started_at, created_at, updated_at) VALUES (1, 'resolution', 'Running', "
+        "'2026-01-02 00:00:00', '2026-01-01 00:00:00', '2026-01-01 00:00:00', "
+        "'2026-01-01 00:00:00')")
+    conn.execute(
+        "INSERT INTO service_events (work_order_id, event_type, occurred_at, "
+        "dedupe_key, created_at) VALUES (1, 'create', '2026-01-01 00:00:00', "
+        "'legacy-evt-1', '2026-01-01 00:00:00')")
+    conn.commit()
+    if with_expense:
+        assert v603.migrate_conn(conn) is True
+        assert v604.migrate_conn(conn) is True
+    if migrate:
+        assert v614.migrate_conn(conn) is True
+    if migrate_quality:
+        assert v615.migrate_conn(conn) is True
+    if migrate_payment:
+        assert v616.migrate_conn(conn) is True
+    conn.commit()
+
+
+def _pg_template_schema(with_expense, migrate, migrate_quality, migrate_payment):
+    import uuid
+    from meta.tests import pg_test_provider as _pg
+    prefix = _pg._schema_prefix()
+    key = '%d%d%d%d' % (int(with_expense), int(migrate),
+                        int(migrate_quality), int(migrate_payment))
+    target = prefix + 'ssc_tpl_' + key
+    if _pg._schema_exists(target) and _pg._template_has_tables(target):
+        return target
+    staging = prefix + 'ssc_tplb_' + uuid.uuid4().hex[:8]
+    _pg._create_schema(staging)
+    adapter = None
+    try:
+        adapter, _app = _pg._connect_adapter(staging)
+        _pg_init_schema(
+            adapter, with_expense=with_expense, migrate=migrate,
+            migrate_quality=migrate_quality, migrate_payment=migrate_payment)
+    except Exception:
+        if adapter is not None:
+            try:
+                adapter.disconnect()
+            except Exception:  # noqa: BLE001
+                pass
+        _pg._safe_drop_schema(staging)
+        raise
+    else:
+        adapter.disconnect()
+    cur = _pg._admin().cursor()
+    try:
+        cur.execute('ALTER SCHEMA %s RENAME TO %s' % (
+            _pg._quote_ident(staging), _pg._quote_ident(target)))
+    except Exception:
+        _pg._safe_drop_schema(staging)
+        if not _pg._schema_exists(target):
+            raise
+    finally:
+        cur.close()
+    return target
+
+
+def _build_env_pg(*, with_expense, migrate, migrate_quality, migrate_payment):
+    from meta.tests import test_db_support as _tds
+    from meta.tests import pg_test_provider as _pg
+    template = _pg_template_schema(
+        with_expense, migrate, migrate_quality, migrate_payment)
+    adapter, schema, _app = _pg._create_case_schema()
+    try:
+        _pg._clone_template_into(adapter, template, schema)
+    except Exception:
+        try:
+            adapter.disconnect()
+        except Exception:  # noqa: BLE001
+            pass
+        _pg._safe_drop_schema(schema)
+        raise
+    return _tds._AdapterCompatConnection(adapter), None
+
+
 def build_env(tmp_path, *, with_expense: bool = False, migrate: bool = True,
               migrate_quality: bool = False, migrate_payment: bool = False):
     """创建隔离临时库并应用迁移，返回 (adapter, db_path)。"""
+    if _is_pg_backend():
+        return _build_env_pg(
+            with_expense=with_expense, migrate=migrate,
+            migrate_quality=migrate_quality, migrate_payment=migrate_payment)
     db_path = str(tmp_path / ('ssc_expense_env.db' if with_expense else 'ssc_env.db'))
     conn = _connect(db_path)
     conn.executescript(OLD_AND_SUPPORT_DDL)

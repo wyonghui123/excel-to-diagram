@@ -62,7 +62,7 @@ CREATE TABLE assignment (
     tenant_id INTEGER DEFAULT 1);
 CREATE TABLE audit_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT, log_category TEXT, log_level TEXT,
-    object_type TEXT, object_id INTEGER, action TEXT, field_name TEXT,
+    object_type TEXT, object_id TEXT, action TEXT, field_name TEXT,
     old_value TEXT, new_value TEXT, user_id INTEGER, user_name TEXT,
     ip_address TEXT, user_agent TEXT, created_at TEXT, trace_id TEXT,
     transaction_id TEXT, change_set_id TEXT, reason_code TEXT,
@@ -110,8 +110,104 @@ CREATE TABLE type_definitions (
 """
 
 
+def _is_pg_backend():
+    from meta.core import db_backends as _db
+    return _db.resolve_test_backend() == _db.BACKEND_PG
+
+
+def _pg_init_schema(adapter):
+    """在已连接 schema 的适配器上建支持表 + v603/v604 建表与种子。"""
+    from meta.tests.test_db_support import _AdapterCompatConnection
+    conn = _AdapterCompatConnection(adapter)
+    conn.executescript(OLD_AND_SUPPORT_DDL)
+    conn.execute("INSERT INTO orgs (id, code, name) VALUES (9, 'HQ', '总部')")
+    conn.executemany(
+        'INSERT INTO currencies (id, code, name, decimal_places) VALUES (?, ?, ?, ?)',
+        [(1, 'CNY', '人民币', 2), (2, 'USD', '美元', 2)])
+    conn.execute(
+        "INSERT INTO employees (id, employee_no, name, person_profile_id, user_id, "
+        "org_id, location_id, position, job_grade, employment_type, "
+        "manager_employee_id, hire_date, status) "
+        "VALUES (21, 'E0001', '张三', 11, 1, 9, 1, '工程师', 'P5', 'full_time', "
+        "NULL, '2020-01-01', 'active')")
+    conn.execute(
+        "INSERT INTO users (id, username, party_id) VALUES (1, 'zhangsan', 101)")
+    conn.execute(
+        'INSERT INTO person_profiles (id, party_id) VALUES (11, 101)')
+    conn.execute(
+        "INSERT INTO assignment (id, employment_id, org_unit_id, location_id, "
+        "assignment_type, is_primary, status, effective_start_date) "
+        "VALUES (31, 21, 9, 1, 'primary', 1, 'active', '2020-01-01')")
+    conn.execute(
+        "INSERT INTO projects (id, code, name, status) VALUES (10, 'P10', '项目A', 'active')")
+    conn.execute(
+        "INSERT INTO project_tasks (id, project_id, name) VALUES (101, 10, '任务A')")
+    conn.execute("INSERT INTO attachments (id, file_name) VALUES (1, 'receipt.pdf')")
+    conn.commit()
+    assert v603.migrate_conn(conn) is True
+    assert v604.migrate_conn(conn) is True
+    conn.commit()
+
+
+def _pg_template_schema():
+    """进程内/槽位级模板 schema（建一次），用例按克隆复用（避免每例重放迁移）。"""
+    import uuid
+    from meta.tests import pg_test_provider as _pg
+    prefix = _pg._schema_prefix()
+    target = prefix + 'expense_tpl'
+    if _pg._schema_exists(target) and _pg._template_has_tables(target):
+        return target
+    staging = prefix + 'expense_tplb_' + uuid.uuid4().hex[:8]
+    _pg._create_schema(staging)
+    adapter = None
+    try:
+        adapter, _app = _pg._connect_adapter(staging)
+        _pg_init_schema(adapter)
+    except Exception:
+        if adapter is not None:
+            try:
+                adapter.disconnect()
+            except Exception:  # noqa: BLE001
+                pass
+        _pg._safe_drop_schema(staging)
+        raise
+    else:
+        adapter.disconnect()
+    cur = _pg._admin().cursor()
+    try:
+        cur.execute('ALTER SCHEMA %s RENAME TO %s' % (
+            _pg._quote_ident(staging), _pg._quote_ident(target)))
+    except Exception:
+        _pg._safe_drop_schema(staging)
+        if not _pg._schema_exists(target):
+            raise
+    finally:
+        cur.close()
+    return target
+
+
+def _build_env_pg():
+    """PG 后端：克隆进程内模板 schema，返回兼容连接。"""
+    from meta.tests import test_db_support as _tds
+    from meta.tests import pg_test_provider as _pg
+    template = _pg_template_schema()
+    adapter, schema, _app = _pg._create_case_schema()
+    try:
+        _pg._clone_template_into(adapter, template, schema)
+    except Exception:
+        try:
+            adapter.disconnect()
+        except Exception:  # noqa: BLE001
+            pass
+        _pg._safe_drop_schema(schema)
+        raise
+    return _tds._AdapterCompatConnection(adapter), None
+
+
 def build_env(tmp_path):
     """创建临时库 + 最小外部表 + v603 迁移，返回 (adapter, db_path)。"""
+    if _is_pg_backend():
+        return _build_env_pg()
     db_path = str(tmp_path / 'expense_env.db')
     conn = sqlite3.connect(db_path)
     conn.executescript(OLD_AND_SUPPORT_DDL)
@@ -152,21 +248,25 @@ def build_env(tmp_path):
 
 def seed_employee(adapter, employee_id=22, name='经理', manager_employee_id=None,
                   user_id=2, party_id=102, org_id=9, job_grade='P6'):
+    adapter.execute('DELETE FROM employees WHERE id = ?', (employee_id,))
+    adapter.execute('DELETE FROM users WHERE id = ?', (user_id,))
+    adapter.execute('DELETE FROM person_profiles WHERE id = ?', (employee_id + 100,))
+    adapter.execute('DELETE FROM assignment WHERE id = ?', (employee_id + 10,))
     adapter.execute(
-        'INSERT OR REPLACE INTO employees (id, employee_no, name, person_profile_id, '
+        'INSERT INTO employees (id, employee_no, name, person_profile_id, '
         'user_id, org_id, location_id, position, job_grade, employment_type, '
         "manager_employee_id, hire_date, status) VALUES (?, ?, ?, ?, ?, ?, 1, '经理', "
         "?, 'full_time', ?, '2020-01-01', 'active')",
         (employee_id, 'E%04d' % employee_id, name, employee_id + 100, user_id,
          org_id, job_grade, manager_employee_id))
     adapter.execute(
-        'INSERT OR REPLACE INTO users (id, username, party_id) VALUES (?, ?, ?)',
+        'INSERT INTO users (id, username, party_id) VALUES (?, ?, ?)',
         (user_id, 'user%d' % employee_id, party_id))
     adapter.execute(
-        'INSERT OR REPLACE INTO person_profiles (id, party_id) VALUES (?, ?)',
+        'INSERT INTO person_profiles (id, party_id) VALUES (?, ?)',
         (employee_id + 100, party_id))
     adapter.execute(
-        'INSERT OR REPLACE INTO assignment (id, employment_id, org_unit_id, '
+        'INSERT INTO assignment (id, employment_id, org_unit_id, '
         "location_id, assignment_type, is_primary, status, effective_start_date) "
         "VALUES (?, ?, ?, 1, 'primary', 1, 'active', '2020-01-01')",
         (employee_id + 10, employee_id, org_id))

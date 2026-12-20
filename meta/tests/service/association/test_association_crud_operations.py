@@ -28,15 +28,20 @@ class TestRolePermissionAssociation:
     @pytest.fixture
     def db_connection(self):
         """创建测试数据库连接"""
-        db_fd, db_path = tempfile.mkstemp(suffix='.db')
-        os.close(db_fd)
+        from meta.core import db_backends as _db
+        if _db.resolve_test_backend() != _db.BACKEND_SQLITE:
+            from meta.tests import test_db_support as _tds
+            db_path = None
+            conn = _tds.new_compat_conn('assoc.db')
+        else:
+            db_fd, db_path = tempfile.mkstemp(suffix='.db')
+            os.close(db_fd)
 
-        conn = sqlite3.connect(db_path)
+            conn = sqlite3.connect(db_path)
+            # [夹具补齐 2026-11-09] 裸 sqlite3 连接绕开 server 初始化，写路径需要 runtime config 单例
+            from meta.core.db_config_detector import detect_runtime_config
+            detect_runtime_config(db_path)
         cursor = conn.cursor()
-
-        # [夹具补齐 2026-11-09] 裸 sqlite3 连接绕开 server 初始化，写路径需要 runtime config 单例
-        from meta.core.db_config_detector import detect_runtime_config
-        detect_runtime_config(db_path)
 
         cursor.execute('''
             CREATE TABLE permission_sets (
@@ -71,7 +76,7 @@ class TestRolePermissionAssociation:
         conn.commit()
         yield conn
         conn.close()
-        if os.path.exists(db_path):
+        if db_path and os.path.exists(db_path):
             os.unlink(db_path)
 
     @pytest.fixture
@@ -238,15 +243,20 @@ class TestUserGroupMemberAssociation:
     @pytest.fixture
     def db_connection(self):
         """创建测试数据库连接"""
-        db_fd, db_path = tempfile.mkstemp(suffix='.db')
-        os.close(db_fd)
+        from meta.core import db_backends as _db
+        if _db.resolve_test_backend() != _db.BACKEND_SQLITE:
+            from meta.tests import test_db_support as _tds
+            db_path = None
+            conn = _tds.new_compat_conn('assoc.db')
+        else:
+            db_fd, db_path = tempfile.mkstemp(suffix='.db')
+            os.close(db_fd)
 
-        conn = sqlite3.connect(db_path)
+            conn = sqlite3.connect(db_path)
+            # [夹具补齐 2026-11-09] 写路径需要 runtime config 单例
+            from meta.core.db_config_detector import detect_runtime_config
+            detect_runtime_config(db_path)
         cursor = conn.cursor()
-
-        # [夹具补齐 2026-11-09] 写路径需要 runtime config 单例
-        from meta.core.db_config_detector import detect_runtime_config
-        detect_runtime_config(db_path)
 
         cursor.execute('''
             CREATE TABLE orgs (
@@ -279,7 +289,7 @@ class TestUserGroupMemberAssociation:
         conn.commit()
         yield conn
         conn.close()
-        if os.path.exists(db_path):
+        if db_path and os.path.exists(db_path):
             os.unlink(db_path)
 
     @pytest.fixture
@@ -446,15 +456,20 @@ class TestAssociationQuery:
     @pytest.fixture
     def db_connection(self):
         """创建测试数据库连接"""
-        db_fd, db_path = tempfile.mkstemp(suffix='.db')
-        os.close(db_fd)
+        from meta.core import db_backends as _db
+        if _db.resolve_test_backend() != _db.BACKEND_SQLITE:
+            from meta.tests import test_db_support as _tds
+            db_path = None
+            conn = _tds.new_compat_conn('assoc.db')
+        else:
+            db_fd, db_path = tempfile.mkstemp(suffix='.db')
+            os.close(db_fd)
 
-        conn = sqlite3.connect(db_path)
+            conn = sqlite3.connect(db_path)
+            # [夹具补齐 2026-11-09] 写路径需要 runtime config 单例
+            from meta.core.db_config_detector import detect_runtime_config
+            detect_runtime_config(db_path)
         cursor = conn.cursor()
-
-        # [夹具补齐 2026-11-09] 写路径需要 runtime config 单例
-        from meta.core.db_config_detector import detect_runtime_config
-        detect_runtime_config(db_path)
 
         cursor.execute('''
             CREATE TABLE permission_sets (
@@ -526,7 +541,7 @@ class TestAssociationQuery:
         conn.commit()
         yield conn
         conn.close()
-        if os.path.exists(db_path):
+        if db_path and os.path.exists(db_path):
             os.unlink(db_path)
 
     @pytest.fixture
@@ -690,3 +705,25 @@ class TestAssociationQuery:
         )
 
         assert result.success
+
+
+# --- P2 PG 兼容（批 59）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
+        yield
+        return
+    seed = request.getfixturevalue('platform_migrated_seed')
+    from meta.tests import test_db_support as _p2_tds
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()

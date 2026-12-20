@@ -164,7 +164,80 @@ CID = 1001
 SID = 10
 
 
+def _is_pg_backend():
+    from meta.core import db_backends as _db
+    return _db.resolve_test_backend() == _db.BACKEND_PG
+
+
+def _pg_init_schema(adapter):
+    from meta.tests.test_db_support import _AdapterCompatConnection
+    conn = _AdapterCompatConnection(adapter)
+    conn.executescript(BASE_DDL)
+    conn.execute("INSERT INTO currencies (id, code, name) VALUES (1, 'CNY', '人民币')")
+    conn.execute("INSERT INTO currencies (id, code, name) VALUES (2, 'USD', '美元')")
+    conn.execute(
+        "INSERT INTO customer_sales_orgs (customer_account_id, sales_org_id, currency_id) "
+        "VALUES (?, ?, 1)", (CID, SID))
+    conn.commit()
+    assert v617.migrate_pg(adapter) is True
+
+
+def _pg_template_schema():
+    import uuid
+    from meta.tests import pg_test_provider as _pg
+    prefix = _pg._schema_prefix()
+    target = prefix + 'credit_tpl'
+    if _pg._schema_exists(target) and _pg._template_has_tables(target):
+        return target
+    staging = prefix + 'credit_tplb_' + uuid.uuid4().hex[:8]
+    _pg._create_schema(staging)
+    adapter = None
+    try:
+        adapter, _app = _pg._connect_adapter(staging)
+        _pg_init_schema(adapter)
+    except Exception:
+        if adapter is not None:
+            try:
+                adapter.disconnect()
+            except Exception:  # noqa: BLE001
+                pass
+        _pg._safe_drop_schema(staging)
+        raise
+    else:
+        adapter.disconnect()
+    cur = _pg._admin().cursor()
+    try:
+        cur.execute('ALTER SCHEMA %s RENAME TO %s' % (
+            _pg._quote_ident(staging), _pg._quote_ident(target)))
+    except Exception:
+        _pg._safe_drop_schema(staging)
+        if not _pg._schema_exists(target):
+            raise
+    finally:
+        cur.close()
+    return target
+
+
+def _build_env_pg():
+    from meta.tests import test_db_support as _tds
+    from meta.tests import pg_test_provider as _pg
+    template = _pg_template_schema()
+    adapter, schema, _app = _pg._create_case_schema()
+    try:
+        _pg._clone_template_into(adapter, template, schema)
+    except Exception:
+        try:
+            adapter.disconnect()
+        except Exception:  # noqa: BLE001
+            pass
+        _pg._safe_drop_schema(schema)
+        raise
+    return _tds._AdapterCompatConnection(adapter)
+
+
 def build_env(tmp_path) -> SQLiteAdapter:
+    if _is_pg_backend():
+        return _build_env_pg()
     tmp_path = Path(tmp_path)
     tmp_path.mkdir(parents=True, exist_ok=True)
     db_path = tmp_path / 'customer_credit.db'

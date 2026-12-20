@@ -70,7 +70,7 @@ def fetch_one(ds, sql: str, params: Any = (), table: str = '') -> Optional[Dict[
     return rows[0] if rows else None
 
 
-def insert_row(ds, table: str, data: Dict[str, Any]) -> int:
+def insert_row(ds, table: str, data: Dict[str, Any]) -> Any:
     values = dict(data)
     values.setdefault('tenant_id', current_tenant_id())
     if 'created_at' not in values and has_column(ds, table, 'created_at'):
@@ -83,7 +83,12 @@ def insert_row(ds, table: str, data: Dict[str, Any]) -> int:
         ds, 'INSERT INTO %s (%s) VALUES (%s)' % (table, columns, placeholders),
         list(values.values()), table)
     cursor = ds.execute(sql, params)
-    return int(cursor.lastrowid)
+    rowid = cursor.lastrowid
+    try:
+        return int(rowid)
+    except (TypeError, ValueError):
+        # PG 下 TEXT 主键表（如 tasks.id 为 UUID）RETURNING id 返回字符串
+        return rowid
 
 
 def update_row(ds, table: str, row_id: int, data: Dict[str, Any],

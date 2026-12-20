@@ -475,8 +475,8 @@ SELECT 'invoice' AS kind, i.id AS doc_id, i.id AS parent_id,
                  proj_sched, proj_fallback]
 
         if doc_info:
-            d_kind = p.bind(str(doc_info.get('doc_type') or ''))
             d_id = p.bind(doc_info.get('id'))
+            d_pid = p.bind(doc_info.get('id'))
             d_cur = p.bind(doc_info.get('currency_id'))
             d_amt = p.bind(doc_info.get('gross_amount') or 0)
             parts.append("""
@@ -485,7 +485,7 @@ SELECT 'doc' AS kind, %s AS doc_id, %s AS parent_id,
        1 AS direction, '' AS document_category, '' AS doc_status,
        %s AS currency_id, %s AS amount,
        0 AS in_current, 0 AS in_projected, 'doc' AS source,
-       '' AS source_doc_type""" % (d_id, d_kind, d_cur, d_amt))
+       '' AS source_doc_type""" % (d_id, d_pid, d_cur, d_amt))
 
         facts_sql = '\nUNION ALL\n'.join(parts)
 

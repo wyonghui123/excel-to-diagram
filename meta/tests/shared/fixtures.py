@@ -443,6 +443,48 @@ def db_session():
         pass
 
 
+def _create_test_schema_pg(conn):
+    """PG 兼容 schema：按依赖顺序建表（避免前向 FK 引用）。"""
+    ddl = (
+        "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "username TEXT NOT NULL UNIQUE, email TEXT, display_name TEXT, "
+        "status TEXT DEFAULT 'active', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
+        "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)",
+        "CREATE TABLE IF NOT EXISTS products (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "name TEXT NOT NULL, status TEXT DEFAULT 'active', "
+        "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
+        "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)",
+        "CREATE TABLE IF NOT EXISTS versions (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "product_id INTEGER, name TEXT NOT NULL, "
+        "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
+        "FOREIGN KEY (product_id) REFERENCES products(id))",
+        "CREATE TABLE IF NOT EXISTS domains (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "name TEXT NOT NULL, code TEXT NOT NULL UNIQUE, version_id INTEGER, "
+        "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
+        "FOREIGN KEY (version_id) REFERENCES versions(id))",
+        "CREATE TABLE IF NOT EXISTS roles (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, description TEXT, "
+        "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)",
+        "CREATE TABLE IF NOT EXISTS user_groups (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, description TEXT, "
+        "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)",
+        "CREATE TABLE IF NOT EXISTS group_roles (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "group_id INTEGER NOT NULL, permission_set_id INTEGER NOT NULL, "
+        "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
+        "FOREIGN KEY (group_id) REFERENCES user_groups(id), "
+        "FOREIGN KEY (permission_set_id) REFERENCES roles(id), "
+        "UNIQUE(group_id, permission_set_id))",
+        "CREATE TABLE IF NOT EXISTS user_group_members (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "user_id INTEGER NOT NULL, group_id INTEGER NOT NULL, "
+        "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
+        "FOREIGN KEY (user_id) REFERENCES users(id), "
+        "FOREIGN KEY (group_id) REFERENCES user_groups(id))",
+    )
+    for stmt in ddl:
+        conn.execute(stmt)
+    conn.commit()
+
+
 @pytest.fixture
 def db_isolated():
     """
@@ -462,6 +504,20 @@ def db_isolated():
     """
     import sqlite3
     import tempfile
+
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() != _db.BACKEND_SQLITE:
+        from meta.tests import test_db_support as _tds
+        conn = _tds.new_compat_conn('db_isolated.db')
+        _create_test_schema_pg(conn)
+        try:
+            yield conn
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        return
 
     from meta.tests import test_db_support as _tds
     _tds.require_sqlite_scaffold('meta.tests.shared.fixtures::db_isolated')

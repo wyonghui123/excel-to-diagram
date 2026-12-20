@@ -2372,6 +2372,78 @@ def db_session():
         pass
 
 
+_DB_CONNECTION_SCHEMA_SQL = (
+    """
+    CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE,
+        email TEXT,
+        display_name TEXT,
+        status TEXT DEFAULT 'active',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE products (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        status TEXT DEFAULT 'active',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE versions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id INTEGER,
+        name TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (product_id) REFERENCES products(id)
+    )
+    """,
+    """
+    CREATE TABLE orgs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        description TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE permission_sets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        description TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE org_permission_sets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        org_id INTEGER NOT NULL,
+        permission_set_id INTEGER NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (org_id) REFERENCES orgs(id) ON DELETE CASCADE,
+        FOREIGN KEY (permission_set_id) REFERENCES permission_sets(id) ON DELETE CASCADE,
+        UNIQUE(org_id, permission_set_id)
+    )
+    """,
+    """
+    CREATE TABLE org_members (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        org_id INTEGER NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        FOREIGN KEY (org_id) REFERENCES orgs(id) ON DELETE CASCADE
+    )
+    """,
+)
+
+
 @pytest.fixture
 def db_connection():
     """
@@ -2394,6 +2466,22 @@ def db_connection():
     """
     import sqlite3
     import tempfile
+
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() != _db.BACKEND_SQLITE:
+        from meta.tests import test_db_support as _tds
+        conn = _tds.new_compat_conn('db_connection.db')
+        for _ddl in _DB_CONNECTION_SCHEMA_SQL:
+            conn.execute(_ddl)
+        conn.commit()
+        try:
+            yield conn
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        return
 
     from meta.tests import test_db_support as _tds
     _tds.require_sqlite_scaffold('meta.tests.conftest::db_connection')
@@ -2621,18 +2709,23 @@ def user_in_group(db_connection, created_user):
 @pytest.fixture
 def bo_framework(db_connection):
     from meta.core.bo_framework import BOFramework
-    from meta.core.sql_adapters import SQLiteAdapter
     from meta.core.yaml_loader import register_from_directory, get_yaml_schema_dir
     from meta.core.models import registry
-    
+
     schema_dir = get_yaml_schema_dir()
     if schema_dir and not registry._initialized:
         register_from_directory(schema_dir)
-    
+
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() != _db.BACKEND_SQLITE:
+        ds = getattr(db_connection, '_adapter', db_connection)
+        return BOFramework(ds)
+
+    from meta.core.sql_adapters import SQLiteAdapter
     ds = SQLiteAdapter()
     ds._conn = db_connection
     ds._connected = True
-    
+
     bf = BOFramework(ds)
     return bf
 

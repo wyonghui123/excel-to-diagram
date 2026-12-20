@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1077** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1098** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -855,6 +855,29 @@
   - 合计 PG **85 passed / 1 skipped / 0 failed / 0 errors**，SQLite **85 passed / 1 skipped / 0 failed / 0 errors**。
 - **未纳入**：其余候选保持 HEAD 未改动；临时脚本/输出已清理；PG 本批槽位（slot11–18、21）case/seed schema 已清理（保留 `t_seed_*` 与其他会话 `t_slot3_*`）。
 
+### P2 第五十九批批次记录（2026-12-20，SQLite 基线筛选 + 共享 env helper PG 化 + 会话种子夹具双绿）
+
+- **SQLite 基线筛选**：29 个候选先跑 SQLite 基线，28 绿（392 passed），1 个基线漂移（`test_platformization_p1.py` 1 失败）排除；严格 112 候选 PG 试跑仅 1 文件通过（PG 基线缺 baseline 用户/组织/角色导致 API 大量 500），不纳入本批。
+- **共享 helper PG 化（一次带出多文件）**：
+  - `meta/tests/shared/expense_test_env.py`：新增 `_build_env_pg` + 模板 schema（`<prefix>expense_tpl`，一次构建 + 克隆）+ `OLD_AND_SUPPORT_DDL` PG 化（`audit_logs.object_id` TEXT、`user_id` INTEGER），8 个 expense 文件受益；
+  - `meta/tests/shared/ssc_test_env.py`：模板 schema `<prefix>ssc_tpl_<flags>` + 旧 DDL `*_at TEXT` → TIMESTAMP 转换 + 按标志执行 v603/v604/v614/v615/v616 迁移，4 个 SSC 文件受益；
+  - `meta/tests/shared/customer_credit_env.py`：模板 schema `<prefix>credit_tpl` + `v617.migrate_pg`，3 个 customer_credit 文件受益。
+- **兼容层补齐**（`meta/tests/test_db_support.py`）：
+  - `_sqlite_style_value` dict/list → JSON；`_coerce_pg_value` 支持空串→NULL、JSON 列 dict/list、TEXT/UUID 列数值→文本；
+  - `_AdapterCompatConnection.execute` 支持 `BEGIN TRANSACTION`、`sqlite_master` 查询翻译（`_pg_sqlite_master`/`_pg_object_sql`）、`?` 占位符绑定文本列数值归一、文本列与整数字面量比较改写（`_rewrite_pg_text_literals`）。
+- **夹具/生产兼容修复**：
+  - `meta/tests/conftest.py` `db_connection`/`bo_framework` PG 分支、`meta/tests/shared/fixtures.py` `db_isolated` PG 分支；
+  - `meta/core/domain_repo.py` `insert_row` 容忍 TEXT 主键（UUID）返回；
+  - `meta/services/shared_service_task_service.py` 队列排序改 `NULLS LAST`（PG 兼容）；
+  - `meta/services/customer_credit/exposure_service.py` 修复 doc_info 分支参数绑定错位（`d_id`/`d_pid` 两次 bind）。
+- **定向修复**：
+  - `test_expense_services.py` SQL 双引号字面量改单引号；
+  - `test_ssc_phase0.py` 迁移幂等段 PG 用 `v614.migrate_conn`；
+  - `test_change_notification_service.py` adapter 夹具改函数级（避免用例级 `cleanup_all` 断连）+ PG 分支 `new_compat_conn`；
+  - `test_association_crud_operations.py` 本地 `db_connection` fixture PG 分支。
+- **结果**：**21 个文件 PG+SQLite 双绿**纳入白名单（**1077 → 1098**，路径零重复）：PG 233 passed / 0 failed / 0 skipped，SQLite 233 passed / 0 failed / 0 skipped；7 个关联回归文件（`test_expense_ex02_approval_flow`、`test_expense_api`、`test_expense_ex04_finding_boundary`、`test_metadata_contract`、`test_log_security_interceptor`、`test_log_interceptor_all`、`test_association_engine`）SQLite 91 passed / 0 failed。
+- **未纳入**：8 个 factory 样本文件（archive/attachment/billing/division/grir/pricing/sales/type）夹具注入已按 HEAD 还原；其余非 winner 文件未改动；临时脚本/输出已清理；PG 本批槽位（slot11–13）case/seed schema 已清理（保留 `t_seed_*` 与其他会话 `t_slot3_*`）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -920,3 +943,4 @@
 | 2026-12-20 | P2 第五十六批 | 共享会话种子夹具 `P2_SESSION_SEED=1`（整轮进程只克隆一次，4 文件 55 用例 43.6s）+ 导入导出 helper `_first_existing_version_id` PG 化；3 个文件双绿纳入白名单（1063 → 1066），PG 99 passed / 8 skipped、SQLite 104 passed / 3 skipped（各 3/3 trusted）；其余 133 个严格候选 0 直接通过，见 §11 |
 | 2026-12-20 | P2 第五十七批 | 严格过滤 53 候选 PG 全量试跑 + 同候选 SQLite 基线对照（PG-only 22 个主因为 PG 基线缺历史表/视图/列/CHECK/种子数据）；排序测试夹具改走会话绑定 PG 数据源；7 个文件双绿纳入白名单（1066 → 1073），PG 91 passed、SQLite 91 passed（各 7/7 trusted），其余 46 个候选还原，见 §11 |
 | 2026-12-20 | P2 第五十八批 | 92 严格候选 PG 全量试跑 + 58 个失败候选 SQLite 基线对照（21 个 PG-only）+ 21 个 PG-only 复跑；`safe_connect_for_write` 补测试守卫平台库重定向钩子（`filter_variant_api` 写入 PG 化）；4 个文件双绿纳入白名单（1073 → 1077），PG 85 passed / 1 skipped、SQLite 85 passed / 1 skipped（各 4/4 trusted），其余候选还原，见 §11 |
+| 2026-12-20 | P2 第五十九批 | SQLite 基线筛选 29 候选（28 绿/1 基线漂移）+ 共享 env helper（expense/ssc/customer_credit）模板 schema PG 化 + compat 层 `sqlite_master`/文本列字面量与参数归一 + `db_connection`/`bo_framework`/`db_isolated` PG 分支 + 3 处生产兼容修复；21 文件 PG+SQLite 双绿纳入白名单（1077 → 1098），PG 233 passed、SQLite 233 passed，7 回归文件 91 passed，见 §11 |

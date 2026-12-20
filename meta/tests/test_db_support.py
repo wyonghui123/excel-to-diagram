@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import datetime
 import importlib
+import json
 import logging
 import os
 import re
@@ -736,13 +737,15 @@ class _CompatRow:
 
 
 def _sqlite_style_value(value):
-    """把 PG 返回的日期/时间对象归一为 sqlite3 风格字符串（测试兼容层）。"""
+    """把 PG 返回的日期/时间/JSON 对象归一为 sqlite3 风格字符串（测试兼容层）。"""
     if isinstance(value, datetime.datetime):
         if value.microsecond == 0 and value.second == 0 and value.minute == 0 and value.hour == 0:
             return value.date().isoformat()
         return value.strftime('%Y-%m-%d %H:%M:%S')
     if isinstance(value, datetime.date):
         return value.isoformat()
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
     return value
 
 
@@ -805,6 +808,49 @@ class _ScalarCursor:
     @property
     def lastrowid(self):
         return self._value
+
+    def close(self):
+        return None
+
+
+class _ListCursor:
+    """内存结果游标（用于 PG 侧 sqlite_master 兼容查询）。"""
+
+    def __init__(self, rows, columns):
+        self._rows = [tuple(r) for r in rows]
+        self._idx = 0
+        self._keys = list(columns)
+        self.description = [
+            (c, None, None, None, None, None, None) for c in self._keys]
+
+    def fetchone(self):
+        if self._idx >= len(self._rows):
+            return None
+        row = self._rows[self._idx]
+        self._idx += 1
+        return _CompatRow(list(row), self._keys)
+
+    def fetchall(self):
+        rest = self._rows[self._idx:]
+        self._idx = len(self._rows)
+        return [_CompatRow(list(r), self._keys) for r in rest]
+
+    def fetchmany(self, size=None):
+        size = size if size is not None else 1
+        out = []
+        for _ in range(size):
+            row = self.fetchone()
+            if row is None:
+                break
+            out.append(row)
+        return out
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+    @property
+    def rowcount(self):
+        return len(self._rows)
 
     def close(self):
         return None
@@ -1031,10 +1077,20 @@ class _AdapterCompatConnection:
         if data_type in ('integer', 'bigint', 'smallint'):
             if isinstance(value, bool):
                 return int(value)
+            if value == '':
+                return None
             return value
+        if data_type in ('double precision', 'real', 'numeric') and value == '':
+            return None
         if data_type in ('date', 'timestamp without time zone',
                          'timestamp with time zone') and value == '':
             return None
+        if data_type in ('json', 'jsonb') and isinstance(value, (dict, list)):
+            return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+        if data_type in ('text', 'character varying', 'character', 'uuid') \
+                and isinstance(value, (int, float)) and not isinstance(value, bool):
+            # SQLite TEXT 亲和性会把数值写成文本，PG 需显式归一
+            return str(value)
         return value
 
     def _coerce_pg_row(self, table, data):
@@ -1140,7 +1196,8 @@ class _AdapterCompatConnection:
             return out
         bool_names = self._pg_bool_column_names()
         dates = self._pg_date_column_names()
-        if (bool_names or dates) and '?' in (sql or ''):
+        text_cols = self._pg_text_columns_in_sql(sql)
+        if (bool_names or dates or text_cols) and '?' in (sql or ''):
             pidx = 0
             for hit in re.finditer(r'\?', sql):
                 prefix = sql[:hit.start()]
@@ -1155,9 +1212,40 @@ class _AdapterCompatConnection:
                             out[pidx] = bool(value)
                     if dates and col in dates and out[pidx] == '':
                         out[pidx] = None
+                    if col in text_cols:
+                        value = out[pidx]
+                        if isinstance(value, (int, float)) and not isinstance(value, bool):
+                            out[pidx] = str(value)
                 pidx += 1
             return out
         return params
+
+    def _pg_text_columns_in_sql(self, sql):
+        """SQL 涉及表集合中的文本类列名集合（WHERE 比较数值参数时归一为文本）。"""
+        tables = re.findall(
+            r'\b(?:FROM|JOIN|UPDATE|INTO)\s+"?([A-Za-z_][A-Za-z0-9_]*)"?',
+            sql or '', re.I)
+        if not tables:
+            return set()
+        text_types = {'text', 'character varying', 'character', 'uuid'}
+        types = {}
+        for table in tables:
+            for cname, ctype in self._pg_column_types(table).items():
+                types.setdefault(cname, set()).add(ctype)
+        return {c for c, ts in types.items() if ts and ts <= text_types}
+
+    def _rewrite_pg_text_literals(self, sql):
+        """把文本列与整数字面量的比较改写为字符串字面量（SQLite 亲和性语义）。"""
+        if not sql:
+            return sql
+        cols = self._pg_text_columns_in_sql(sql)
+        if not cols:
+            return sql
+        alt = '|'.join(re.escape(c) for c in sorted(cols, key=len, reverse=True))
+        pattern = re.compile(
+            r'("?(?:%s)"?)\s*(=|<>|!=)\s*(-?\d+(?:\.\d+)?)\b' % alt, re.I)
+        return pattern.sub(
+            lambda m: "%s %s '%s'" % (m.group(1), m.group(2), m.group(3)), sql)
 
     def execute(self, sql, params=None):
         if params is not None and not isinstance(params, (tuple, list)):
@@ -1170,7 +1258,7 @@ class _AdapterCompatConnection:
         # 交给适配器直发，避免逐语句 savepoint 包装释放时把用户 savepoint 销毁。
         tx_cmd = re.sub(r'\s+', ' ', sql or '').strip().rstrip(';').upper()
         if tx_cmd in ('BEGIN', 'BEGIN IMMEDIATE', 'BEGIN DEFERRED',
-                      'BEGIN EXCLUSIVE', 'START TRANSACTION'):
+                      'BEGIN EXCLUSIVE', 'START TRANSACTION', 'BEGIN TRANSACTION'):
             begin = getattr(self._adapter, 'begin_transaction', None)
             if callable(begin):
                 begin()
@@ -1223,6 +1311,10 @@ class _AdapterCompatConnection:
             if trigger:
                 self._create_pg_raise_trigger(trigger)
                 return _ScalarCursor(0)
+            if re.search(r'\bsqlite_master\b', sql or '', re.I):
+                handled = self._pg_sqlite_master(sql, params)
+                if handled is not None:
+                    return handled
             pragma = _translate_pragma_for_pg(sql)
             if pragma is not None:
                 sql, params = pragma
@@ -1241,6 +1333,7 @@ class _AdapterCompatConnection:
             else:
                 sql = self._rewrite_pg_bool_sql(sql)
                 sql = self._rewrite_pg_bool_insert_literals(sql)
+                sql = self._rewrite_pg_text_literals(sql)
             sql = _translate_sqlite_fns_for_pg(sql)
         elif not params and re.match(r'^\s*CREATE\s+TABLE\b', sql or '', re.I):
             sql = _strip_fk_clauses(sql)
@@ -1269,6 +1362,112 @@ class _AdapterCompatConnection:
             except Exception:  # noqa: BLE001
                 pass
         return _AdapterCursor(inner)
+
+    def _pg_sqlite_master(self, sql, params):
+        """把常见 ``SELECT ... FROM sqlite_master ...`` 查询映射到 PG 系统目录。"""
+        m = re.match(
+            r'^\s*SELECT\s+(.+?)\s+FROM\s+sqlite_master\b(.*)$',
+            sql or '', re.I | re.S)
+        if not m:
+            return None
+        cols = [c.strip().strip('"').lower()
+                for c in m.group(1).split(',') if c.strip()]
+        rest = m.group(2) or ''
+        tm = re.search(r"\btype\s*=\s*'([A-Za-z_]+)'", rest, re.I)
+        obj_type = tm.group(1).lower() if tm else 'table'
+        names = None
+        nm = re.search(r'\bname\s*=\s*\?', rest, re.I)
+        if nm:
+            names = [str(params[0])] if params else []
+        else:
+            nm2 = re.search(r"\bname\s*=\s*'([^']*)'", rest, re.I)
+            if nm2:
+                names = [nm2.group(1)]
+        exclude_internal = bool(re.search(
+            r"name\s+NOT\s+LIKE\s+'sqlite_%'", rest, re.I))
+        order_name = bool(re.search(r'ORDER\s+BY\s+name\b', rest, re.I))
+        adapter = self._adapter
+        entries = []
+        if obj_type == 'table':
+            rows = adapter.execute(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'"
+            ).fetchall()
+            entries = [(r[0], r[0], 'table') for r in rows]
+        elif obj_type == 'view':
+            rows = adapter.execute(
+                "SELECT table_name FROM information_schema.views "
+                "WHERE table_schema = current_schema()").fetchall()
+            entries = [(r[0], r[0], 'view') for r in rows]
+        elif obj_type == 'index':
+            rows = adapter.execute(
+                "SELECT indexname, tablename FROM pg_indexes "
+                "WHERE schemaname = current_schema()").fetchall()
+            entries = [(r[0], r[1], 'index') for r in rows]
+        elif obj_type == 'trigger':
+            rows = adapter.execute(
+                "SELECT trigger_name, event_object_table FROM information_schema.triggers "
+                "WHERE trigger_schema = current_schema()").fetchall()
+            entries = [(r[0], r[1], 'trigger') for r in rows]
+        else:
+            return None
+        if names is not None:
+            wanted = set(names)
+            entries = [e for e in entries if e[0] in wanted]
+        if exclude_internal:
+            entries = [e for e in entries if not e[0].startswith('sqlite_')]
+        if order_name:
+            entries.sort(key=lambda e: e[0])
+        out_rows = []
+        for name, tbl_name, typ in entries:
+            row = []
+            for col in cols:
+                if col == 'name':
+                    row.append(name)
+                elif col == 'tbl_name':
+                    row.append(tbl_name)
+                elif col == 'type':
+                    row.append(typ)
+                elif col == 'sql':
+                    row.append(self._pg_object_sql(name, typ))
+                elif col == 'rootpage':
+                    row.append(0)
+                else:
+                    row.append(None)
+            out_rows.append(row)
+        return _ListCursor(out_rows, cols)
+
+    def _pg_object_sql(self, name, obj_type):
+        adapter = self._adapter
+        try:
+            if obj_type == 'table':
+                cols = adapter.execute(
+                    "SELECT column_name, data_type FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = %s "
+                    "ORDER BY ordinal_position", (name,)).fetchall()
+                parts = ['%s %s' % (c[0], (c[1] or '').upper()) for c in cols]
+                cons = adapter.execute(
+                    "SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c "
+                    "JOIN pg_class t ON t.oid = c.conrelid "
+                    "JOIN pg_namespace n ON n.oid = t.relnamespace "
+                    "WHERE n.nspname = current_schema() AND t.relname = %s "
+                    "AND c.contype IN ('c', 'p', 'u')", (name,)).fetchall()
+                parts.extend(c[0] for c in cons if c and c[0])
+                return 'CREATE TABLE %s (%s)' % (name, ', '.join(parts))
+            if obj_type == 'index':
+                r = adapter.execute(
+                    "SELECT indexdef FROM pg_indexes WHERE schemaname = "
+                    "current_schema() AND indexname = %s", (name,)).fetchone()
+                return r[0] if r else None
+            if obj_type == 'view':
+                r = adapter.execute(
+                    "SELECT view_definition FROM information_schema.views "
+                    "WHERE table_schema = current_schema() AND table_name = %s",
+                    (name,)).fetchone()
+                return r[0] if r else None
+        except Exception:  # noqa: BLE001
+            return None
+        return None
 
     def _create_pg_raise_trigger(self, match):
         """把 SQLite ``RAISE(ABORT, msg)`` 触发器翻译为 PG 触发器函数。"""

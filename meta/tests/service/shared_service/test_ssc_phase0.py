@@ -121,8 +121,12 @@ def test_migration_schema_backfill_and_seeds(env, tmp_path):
     assert seeded['sla_policy']
     # 迁移幂等
     from meta.migrations import v614__shared_service_center_phase0 as v614
-    assert v614.migrate(env.db_path if hasattr(env, 'db_path') else str(
-        tmp_path / 'ssc_env.db')) is True
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_SQLITE:
+        assert v614.migrate(env.db_path if hasattr(env, 'db_path') else str(
+            tmp_path / 'ssc_env.db')) is True
+    else:
+        assert v614.migrate_conn(env) is True
 
 
 # ── 目录 / 队列配置与校验 ───────────────────────────────────────────────────
@@ -479,3 +483,25 @@ def test_workbench_sort_dispatch_release_transfer_batch(env):
         task_svc.batch_process(
             env, [fast['task']['id'], other['task']['id']], _tag)
     assert exc.value.code == 'ssc_batch_cross_queue'
+
+
+# --- P2 PG 兼容（批 59）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
+        yield
+        return
+    seed = request.getfixturevalue('platform_migrated_seed')
+    from meta.tests import test_db_support as _p2_tds
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()

@@ -591,8 +591,7 @@ def list_queue_tasks(ds, queue_id: Any, *,
         "  AND m.state IN ('Pending', 'Running', 'Paused', 'Warned')"
         ') AS active_due_at '
         'FROM %s t WHERE %s '
-        'ORDER BY CASE WHEN active_due_at IS NULL THEN 1 ELSE 0 END, '
-        'active_due_at ASC, %s ASC, t.created_at ASC, t.id ASC'
+        'ORDER BY active_due_at ASC NULLS LAST, %s ASC, t.created_at ASC, t.id ASC'
         % (MILESTONE_TABLE, TASK_TABLE, ' AND '.join(clauses), PRIORITY_RANK_SQL))
     if limit is not None:
         sql += ' LIMIT %d' % int(limit)

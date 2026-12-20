@@ -33,16 +33,9 @@ from meta.services.change_notification_service import (
 from meta.tests.factories import _raw_sql_bridge as bridge
 
 
-@pytest.fixture(scope='class')
+@pytest.fixture()
 def adapter():
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
-
-    adp = SQLiteAdapter()
-    adp.connect(path=db_path)
-
-    adp.execute("""
+    _change_events_ddl = """
         CREATE TABLE IF NOT EXISTS change_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             object_type TEXT NOT NULL,
@@ -62,7 +55,27 @@ def adapter():
             audit_log_id INTEGER,
             retention_until TEXT
         )
-    """)
+    """
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() != _db.BACKEND_SQLITE:
+        from meta.tests import test_db_support as _tds
+        adp = _tds.new_compat_conn('change_notification.db')
+        adp.execute(_change_events_ddl)
+        adp.commit()
+        try:
+            yield adp
+        finally:
+            adp.disconnect()
+        return
+
+    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
+    db_path = db_file.name
+    db_file.close()
+
+    adp = SQLiteAdapter()
+    adp.connect(path=db_path)
+
+    adp.execute(_change_events_ddl)
     adp.commit()
 
     yield adp
@@ -407,3 +420,25 @@ class TestFieldChange:
         assert change.field_name == 'status'
         assert change.old_value == 'inactive'
         assert change.new_value == 'active'
+
+
+# --- P2 PG 兼容（批 59）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
+        yield
+        return
+    seed = request.getfixturevalue('platform_migrated_seed')
+    from meta.tests import test_db_support as _p2_tds
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()
