@@ -504,14 +504,14 @@
 
 ## L21: 规则模型收尾受控项（2026-12-19 记录）
 
-> 来源：M9b/M10a/M10c/M9c-0/M10b-0 收尾复审。
-> 状态：受控待办，未排期；M9c-1/2 与 M10b-1+ 仍遵守 ADR-0002 与 spec §15.8 门禁。§15.3/ADR-0002 Q1–Q8 目标规格已细化充分（2026-12-20 SSOT 复审确认，无需继续细化）；触发后直接按 §15.3 切片实施。
+> 来源：M9b/M10a/M10c/M9c-0/M10b-0 收尾复审；2026-12-20 头部产品对标瘦身复审 + MD-1~MD-8 审视。
+> 状态：受控待办，未排期；M9c-1/2 与 M10b-1+ 仍遵守 ADR-0002 与 spec §15.8 门禁。§15.3/ADR-0002 Q1–Q8 目标规格已细化充分；触发后按 §15.3“触发后实施基线（瘦身）”实施，不再直接按历史三表/全局重构方案开工。
 
-- [ ] **21.1 M9c-1（Rule Package 运行时草稿层）**：三张包表 schema/迁移、`stage_bundle` 只写 draft、包 code/namespace/依赖环校验接入服务与 CLI validate/install --mode draft；按 ADR-0003 作为通用 Customizing Transport 的 `rule_model` component 设计，不与种子类配置混用 apply 策略；不改发布事务；需真实多租户/模板分发触发。
-- [ ] **21.2 M9c-2（包激活/回滚/严格模式）**：从 `rule_config_publish_service` 抽共享 `publish_in_tx`，实现 activate/disable/rollback、包归属 key 只读、`RULE_PACKAGE_STRICT` 门禁与健康暴露；依赖 ADR-0002 Q1–Q8 方案与 diff 回归。
-- [ ] **21.3 M10b-1+（字段策略运行期）**：在 M10b-0 纯契约基础上评审并落地 `field_policy` typed decision/只读投影 API（权限过滤、缓存失效、fail-open/explain），再评估前端 metadata 消费；不得绕过现有 `FieldPolicyEngine` 硬守卫，不改变 TBD-2 决策表三类边界。
-- [ ] **21.4 M10c where-used 剩余索引**：`rule_sets` 分组需补 BO YAML 规则集引用索引（不靠运行期全表 grep）；`packages` 分组待 M9c-1 包表落地后接入；`rule_key` 目标扩展需与规则集索引一起评审。
-- [ ] **21.5 M10a 扩展内置清单与启动装配**：`bootstrap_extensions`/`health_summary` 已提供，但当前无内置扩展 manifest 源与 app 启动调用点；如引入受控扩展，补代码白名单 manifest 模块、启动 fail-fast/降级策略与健康页展示。
+- [ ] **21.1 M9c-1（Rule Package 运行时草稿层，瘦身基线）**：默认复用通用 CP 的 `rule_model` component + `package_deployments`/`extension_package_installations` 账本/依赖环/哈希/plan-apply，不直接建三张 `rule_package*` 表；优先补 `rule_sets` bundle manifest/版本/依赖校验与 CLI/组件校验；仅当外部发布者/多租户模板分发需要独立包身份时才升级薄三表（header/component/dependency，不复制 CP manifest 字段）；需真实多租户/模板分发触发。
+- [ ] **21.2 M9c-2（包激活/回滚/严格模式，瘦身基线）**：优先在 `RuleConfigPublishService` 新增多规则集原子 activate/rollback 事务编排入口，复用现有 validate/compile/publish 步骤，不做全局 `publish_in_tx` 重构；`RULE_PACKAGE_STRICT` 以现有 feature flag/control_parameter 表达，不建独立运行开关/健康子系统；API/UI 复用规则中心/包交付页签；仅升级薄三表时再补包归属只读/disable。
+- [ ] **21.3 M10b-1+（字段策略运行期，瘦身基线）**：先做只读字段策略投影（复用 `FieldPolicyEngine` 与现有权限过滤，按可见字段返回 policy），不先做 typed decision 注册与缓存失效/explain 框架；真实前端 metadata 消费需求评审后再评估缓存/fail-open explain；不得绕过现有 `FieldPolicyEngine` 硬守卫，不改变 TBD-2 决策表三类边界。
+- [ ] **21.4 M10c where-used 剩余索引**：`rule_sets` 分组补 BO YAML 规则集引用索引（不靠运行期全表 grep），可作为小工时优先项；`packages` 分组直接从 CP 账本/组件结果派生，不等 M9c-1 三表；`rule_key` 目标扩展与规则集索引一起评审。
+- [ ] **21.5 M10a 扩展内置清单与启动装配**：`bootstrap_extensions`/`health_summary` 已提供，但当前无内置扩展 manifest 源与 app 启动调用点；仅在引入内置受控扩展时补代码白名单 manifest 模块、启动 fail-fast/降级策略与健康页展示（轻量，无额外平台建设）。
 
 ---
 

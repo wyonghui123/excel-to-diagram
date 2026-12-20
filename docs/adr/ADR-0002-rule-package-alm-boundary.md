@@ -115,9 +115,19 @@
 
 **若仅内部备份/迁移需求**：优先增强 bundle v2 的导入校验/审计与文档，不引入 `rule_package*` 表。
 
+**触发后默认实施基线（2026-12-20 头部产品对标瘦身复审）**：触发后不直接照搬 §3 的完整三表 + 全局重构切片，默认走轻量基线（详见 `spec-rule-model-evolution-2026-12-18.md §15.3` 头部“触发后实施基线”）：
+
+1. 包容器复用通用 Customizing Package（`customizing_package` + `rule_model` component + `package_deployments`/`extension_package_installations` 账本），规则包不另建第二套 pack/账本；
+2. 多规则集原子 activate/rollback 优先在 `RuleConfigPublishService` 新增事务编排入口，复用现有校验/发布步骤（strangler），不先做全局 `publish_in_tx` 重构；
+3. `RULE_PACKAGE_STRICT` 等以现有 feature flag/control_parameter 表达，不新建独立运行开关/健康子系统；API/UI 复用规则中心包交付页签；
+4. 仅当需要独立外部发布者/多租户模板分发身份（命名空间/所有权/独立生命周期/可回滚安装）时，才升级为薄三表（`rule_package*` header/component/dependency，不复制 CP manifest 字段），且仍避免全局发布重构与独立 UI；
+5. where-used `packages` 分组优先从 CP 账本/组件结果派生，不等三张包表。
+
 ---
 
 ## 3. 触发后的实施切片（供排期引用）
+
+> 2026-12-20 复审：默认按 D6 的“触发后默认实施基线（瘦身）”执行；下表为**历史完整切片**，仅在第 4 条触发条件（外部发布者/多租户模板分发需要独立包身份）成立时升级采用。
 
 | 切片 | 范围 | 关键验收 |
 |---|---|---|

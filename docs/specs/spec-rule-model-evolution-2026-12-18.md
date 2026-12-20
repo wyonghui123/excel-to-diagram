@@ -1234,8 +1234,16 @@ AXIS_SPECS = (
 
 ### 15.3 M9c（P1）：Rule Package / ALM 分层与严格生产门禁
 
-> **状态：Deferred（ADR-0002，2026-12-19）**；本节保留为目标规格，未触发门禁前不排期 M9c-1/M9c-2。
+> **状态：Deferred（ADR-0002，2026-12-19）；2026-12-20 瘦身复审：触发后默认按下列“触发后实施基线”执行，本节 §15.3.1–§15.3.3 为历史完整方案（仅外部发布者/多租户模板分发升级时采用）**；未触发门禁前不排期 M9c-1/M9c-2。
 > **范围 SSOT**：`PACKAGE_COMPONENT_TARGETS` 初始仅 `decision_table`/`decision_definition`/`decision_variant`；**不包含**枚举、主数据、`type_definitions`（单据类型/行类型字典）、`line_type_assignment`、`doc_flow_rule`/Copy Control 等相邻对象（边界与分层见 ADR-0002 D5、ADR-0003、研究 §6.6–§6.9 与 §7；`doc_flow_rule` 归 §15.15 的 `doc_conversion` 配置组件，不进入 `rule_package`）。
+
+**触发后实施基线（2026-12-20 头部产品对标瘦身复审，ADR-0002 D6 引用）**：
+
+1. **默认轻量基线**：规则包继续作为通用 Customizing Package 的 `rule_model` component（复用 `customizing_package` manifest/依赖环检测/plan/apply 与 `package_deployments`/`extension_package_installations` 账本/回滚），不另建第二套 package store/账本；
+2. **原子发布**：多规则集 activate/rollback 优先在 `RuleConfigPublishService` 新增事务编排入口，复用现有 validate/compile/publish 步骤；不先做全局 `publish_in_tx` 重构（strangler）；
+3. **开关与界面**：`RULE_PACKAGE_STRICT` 等以现有 feature flag/control_parameter 表达，不建独立运行开关/健康子系统；CLI/API/UI 复用规则中心与包交付页签；
+4. **升级条件**：仅当需要独立外部发布者/多租户模板分发身份（命名空间、所有权、独立生命周期、可回滚安装）时，才落薄三表 `rule_package*`（header/component/dependency，不复制 CP manifest 字段）；即使升级也避免全局发布重构与独立 UI；
+5. **派生列表**：M10c `packages` 分组优先从 CP 账本/组件结果派生；`rule_sets` 引用索引按小项单独实施。
 
 #### 15.3.1 Package 模型与 schema
 

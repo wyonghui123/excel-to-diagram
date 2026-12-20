@@ -831,7 +831,7 @@ apply（`seed-apply` 审批 fail-closed、显式 revert 双审批、业务键幂
 - 文档消费约束：runbook 审批点只写动作名并引用 `release_gate.py`；`gen_capability_matrix` 生成物已按干净 HEAD 重新生成（含 `seed_deployments`/`extension_package_installations`/`feature_flag_overrides`）。
 
 **后续触发时再做（非当前细化缺口）**：
-1. M9c-1/2：需满足 `ADR-0002 D6` 任一真实触发条件后按 §15.3 切片实施；
+1. M9c-1/2：需满足 `ADR-0002 D6` 任一真实触发条件后按 `spec-rule-model-evolution §15.3` 的“触发后实施基线（2026-12-20 瘦身复审）”实施：默认复用 CP `rule_model` component + 账本 + 既有发布服务事务编排，不建独立三表/全局 `publish_in_tx` 重构/独立开关；仅外部发布者/多租户模板分发身份成立时才升级薄三表；
 2. M10b-1+（字段策略运行期）、M10c 剩余 where-used 索引（含 M9c-1 包表落地后的 `packages` 分组）、M10a 扩展启动装配：见 `docs/TODO_LONGTERM.md` L21，皆受控未排期。
 
 ### 14.12 元数据模型驱动（MD-1~MD-8）审视（2026-12-20，第三轮）
