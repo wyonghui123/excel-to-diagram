@@ -1165,6 +1165,51 @@ class _AdapterCompatConnection:
         if not sql or not re.sub(r'^\s*--[^\n]*$', '', sql, flags=re.M).strip():
             return _ScalarCursor(None)
         pg = _is_pg_dialect(self._adapter)
+        # [P2 批 54] 兼容层事务语句委托适配器真实事务（否则 PG 下 BEGIN 走 autocommit
+        # 池连接留下悬挂事务；SQLite 下 BEGIN 落到读池同样无效），用户 SAVEPOINT
+        # 交给适配器直发，避免逐语句 savepoint 包装释放时把用户 savepoint 销毁。
+        tx_cmd = re.sub(r'\s+', ' ', sql or '').strip().rstrip(';').upper()
+        if tx_cmd in ('BEGIN', 'BEGIN IMMEDIATE', 'BEGIN DEFERRED',
+                      'BEGIN EXCLUSIVE', 'START TRANSACTION'):
+            begin = getattr(self._adapter, 'begin_transaction', None)
+            if callable(begin):
+                begin()
+                return _ScalarCursor(0)
+        elif tx_cmd in ('COMMIT', 'END'):
+            commit = getattr(self._adapter, 'commit', None)
+            if callable(commit):
+                commit()
+                return _ScalarCursor(0)
+        elif tx_cmd == 'ROLLBACK':
+            rollback = getattr(self._adapter, 'rollback', None)
+            if callable(rollback):
+                rollback()
+                return _ScalarCursor(0)
+        elif tx_cmd.startswith(('SAVEPOINT ', 'RELEASE ', 'ROLLBACK TO',
+                                'ROLLBACK TRANSACTION TO')):
+            m_sp = re.match(
+                r'^SAVEPOINT\s+([A-Za-z_][A-Za-z0-9_$]*)$', tx_cmd)
+            if m_sp:
+                fn = getattr(self._adapter, 'set_savepoint', None)
+                if callable(fn):
+                    fn(m_sp.group(1).lower())
+                    return _ScalarCursor(0)
+            m_rel = re.match(
+                r'^RELEASE(?:\s+SAVEPOINT)?\s+([A-Za-z_][A-Za-z0-9_$]*)$',
+                tx_cmd)
+            if m_rel:
+                fn = getattr(self._adapter, 'release_savepoint', None)
+                if callable(fn):
+                    fn(m_rel.group(1).lower())
+                    return _ScalarCursor(0)
+            m_rb = re.match(
+                r'^ROLLBACK(?:\s+TRANSACTION)?\s+TO(?:\s+SAVEPOINT)?\s+'
+                r'([A-Za-z_][A-Za-z0-9_$]*)$', tx_cmd)
+            if m_rb:
+                fn = getattr(self._adapter, 'rollback_to', None)
+                if callable(fn):
+                    fn(m_rb.group(1).lower())
+                    return _ScalarCursor(0)
         if not pg and re.match(
                 r'^\s*SELECT\s+last_insert_rowid\s*\(\s*\)\s*;?\s*$',
                 sql or '', re.I):

@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1634** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1052** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1060** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -756,6 +756,25 @@
   - 失败大类：strong 私有 SQLite 脚手架与迁移文件路径（`sqlite3` 直连、`SQLiteAdapter` 直构、`copy_sqlite_file`）、平台库/生产模块直连（`sql_connection_pool`、`db_config_detector`、`intent_scope_adapter`、`effective_intent_dao` 等）、`pragma_table_info` 表值函数（PG 不支持）、`Decimal` 与 float 精度断言、PG 下挂起超时（`api/test_schema_api.py`、`api/test_meta_api.py`、`api/test_hierarchy_filter_api.py`、`service/inventory/test_inventory_reservation_service.py`、`service/package/test_rule_package_delivery_service.py` 等）；
   - `api/test_master_data_seed_api.py`：PG+SQLite 实跑双绿，但该文件已被其他会话暂存删除，为避免跨会话冲突本批不改动、不纳入。
 
+### P2 第五十四批批次记录（2026-12-20，大批量：strong 剩余 172 全量试跑 + 兼容层事务委托 + SQLite PRAGMA 写路由 + 定向 PG 化单点自建库业务测试）
+
+- **扫描与试跑**：
+  - 剩余非白名单 461 个（总测试 1645→1647，白名单 1052；排除 `e2e`/`performance`/`migrations`/`_consolidated`）：`clean` 93、`weak` 17、`strong` 351；
+  - `strong` 剩余 172 个（第 53 批未覆盖半区，分两块 86+86）PG 并行试跑（6 并发，超时 300s，两块实测 2080s + 1869s）：**0 个直接通过**；失败 89、`UNTRUSTED` 70、超时 12、`NO_JSON` 1；未覆盖半区几乎全是迁移类（直连 sqlite 文件）/sqlite 直连/私有业务脚手架，违规点集中在 `v230/v288/v289/v301/v437._connect`、`_pricing_w1_helpers.clone_schema/seed_row`、`sql_connection_pool._create_connection`、`db_config_detector.detect_runtime_config`、`safe_connect._open_safe_connection`、`L3GlobalCache` 等。
+- **核心改造**：
+  - `meta/tests/test_db_support.py`：`_AdapterCompatConnection.execute` 拦截 `BEGIN/BEGIN IMMEDIATE/COMMIT/ROLLBACK/SAVEPOINT/RELEASE/ROLLBACK TO` 并委托适配器事务 API（PG 避免 `BEGIN` 走 autocommit 池连接留下悬挂事务、`SAVEPOINT` 脱离事务块；SQLite 避免 `BEGIN` 落到读池无效），用户 savepoint 交由适配器直发，避免 PG 逐语句 savepoint 包装释放时把用户 savepoint 一并销毁；
+  - `meta/core/sql_adapters.py`：`_classify_operation` 将 `PRAGMA ignore_check_constraints` 归入写操作，并在完整语句上匹配写 PRAGMA 关键字（改走写队列连接后才对后续写语句生效）；
+  - 8 个候选测试 PG 化：`sqlite3.connect(':memory:')` 夹具改 `new_compat_conn()`、双引号字符串字面量改单引号、`pricing_service` 的 `element_type` CHECK 约束增加 PG `ALTER TABLE ... DROP CONSTRAINT` 分支、`self_service_fulfill` 与 `sales_order_fulfillment_orchestration` 改显式 `BEGIN`/`commit`/`rollback` 与 savepoint、`sales_quotation_conversion` 的 `BEGIN IMMEDIATE` 改 `BEGIN`、履约编排 `workflow_run_id` 改 `VARCHAR(200)`（与生产 PG schema 一致）、`unit/test_sales_order_pricing` 的 PG 唯一索引 `COALESCE(valid_from, '-infinity'::timestamp)`。
+- **定向复验**：
+  - 定向 PG 多轮复验（tr1~tr6，单文件/小批）：`prohibition` 13p、`secure_by_default` 20p、`p3_p4_integration` 36p、`sales_quotation_conversion` 14p、`sales_order_fulfillment_orchestration` 12p、`unit/test_sales_order_pricing` 4p、`pricing_service` 65p（超时放宽至 900s 后通过）、`self_service_fulfill` 12p；
+  - 8 个 winner 用最终代码 SQLite 双端验收（`prohibition`/`p3_p4_integration`/`secure_by_default`/`unit/test_sales_order_pricing` 直接通过；`pricing_service`/`self_service_fulfill`/`sales_order_fulfillment_orchestration`/`sales_quotation_conversion` 在兼容层 SQLite 事务委托与 PRAGMA 写路由修复后复跑通过）。
+- **结果**：**8 个文件 PG+SQLite 双绿**纳入白名单（**1052 → 1060**，路径零缺失/零重复）；PG **176 passed / 0 skipped / 0 failed / 0 errors / 176 total**（8/8 trusted），SQLite **176 passed / 0 skipped / 0 failed / 0 errors / 176 total**（8/8 trusted）。
+  - 8 个文件：`service/pricing/test_pricing_service.py`、`service/prohibition/test_prohibition.py`、`service/p3/test_p3_p4_integration.py`、`service/sales/test_sales_order_fulfillment_orchestration.py`、`service/sales/test_sales_quotation_conversion.py`、`service/secure/test_secure_by_default.py`、`service/self/test_self_service_fulfill.py`、`unit/test_sales_order_pricing.py`。
+- **未纳入（已按 HEAD 字节还原）**：
+  - 163 个非 winner 候选测试文件全部还原（含超时 12 个、`UNTRUSTED` 70 个）；`meta/tests/test_db_support.py`（在候选列表内）的兼容层事务委托改造保留为基础设施变更，不纳入白名单；
+  - `meta/tests/test_asset_master_guards.py` 为其他会话在途未跟踪新文件，本批对其的临时试跑改动已完整回退、不改动不纳入；
+  - 失败大类：迁移类用例直连 sqlite 文件（`v437` 等）、`sql_connection_pool`/`db_config_detector`/`safe_connect` 平台库直连、`L3GlobalCache` sqlite 内存缓存、FK/PRAGMA 类 schema 测试（compat 翻译会剥离 FK 子句）、其余单点自建测试库业务用例。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -816,3 +835,4 @@
 | 2026-12-20 | P2 第五十一批 | 大批量：会话级持久 seed 绑定夹具（`bind_session_seed`，跨用例存活）+ PG schema sync 元数据缓存/守卫 `current_schema()`/索引批量清理 + `token_blacklist_service` 走平台数据源 + `get_data_source('sqlite')` 平台库重定向钩子 + `bo_framework` 事务配置回落 + `test_entry` 进度清理/worker 库并发隔离；106 clean 候选大批量试跑，43 文件双绿纳入白名单（973 → 1016），PG 744 passed / 30 skipped、SQLite 749 passed / 25 skipped（各 43/43 trusted，总 774），63 个非 winner 文件按 HEAD 还原，见 §11 |
 | 2026-12-20 | P2 第五十二批 | 大批量：`safe_connect_for_read` 平台库只读重定向钩子 + `PostgreSQLAdapter` 布尔列 0/1 字面量与绑定参数/写入值归一（schema 元数据驱动）+ 会话夹具改 PG-only 激活；clean 123 + weak 75 全量 PG 试跑（9 + 7 直接通过，定向复验 6 个），22 文件 PG+SQLite 双绿纳入白名单（1016 → 1038），PG 409 passed / 29 skipped、SQLite 411 passed / 27 skipped（各 22/22 trusted，总 438），176 个非 winner 文件按 HEAD 还原，见 §11 |
 | 2026-12-20 | P2 第五十三批 | 大批量：strong 前两块 180 + clean/weak 剩余 102 试跑；`_vendor_invoice_helpers.make_env` PG 兼容连接化 + `v_project_labor` 视图 GROUP BY 补列 + `benefit_self_service` 排序 `NULLS LAST` + 4 个用例夹具 `new_compat_conn()` 化（含 `BIGINT` 整数边界列）；14 文件 PG+SQLite 双绿纳入白名单（1038 → 1052），PG 289 passed / 4 skipped、SQLite 290 passed / 3 skipped（各 14/14 trusted，总 293），452 个非 winner 文件按 HEAD 还原（`api/test_master_data_seed_api.py` 实跑双绿但被其他会话暂存删除，未纳入），见 §11 |
+| 2026-12-20 | P2 第五十四批 | 大批量：strong 剩余 172 全量 PG 试跑（0 直接通过）+ 兼容层事务语句委托适配器真实事务（PG/SQLite）+ `PRAGMA ignore_check_constraints` 写路由 + 8 个单点自建库业务测试 PG 化（夹具 `new_compat_conn()`/双引号字面量/PG CHECK 分支/显式事务/`workflow_run_id VARCHAR(200)`/PG 唯一索引 `COALESCE(valid_from, '-infinity'::timestamp)`）；8 文件 PG+SQLite 双绿纳入白名单（1052 → 1060），PG 176 passed / 0 skipped、SQLite 176 passed / 0 skipped（各 8/8 trusted，总 176），163 个非 winner 文件按 HEAD 还原，见 §11 |

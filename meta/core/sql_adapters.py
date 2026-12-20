@@ -1316,7 +1316,8 @@ _WRITE_PREFIXES = ('INSERT', 'UPDATE', 'DELETE', 'CREATE', 'DROP',
                    'ALTER', 'REPLACE')
 _WRITE_PRAGMA_KEYWORDS = ('JOURNAL_MODE', 'WAL_CHECKPOINT',
                           'SYNCHRONOUS', 'CACHE_SIZE', 'FOREIGN_KEYS',
-                          'LEGACY_ALTER_TABLE', 'WAL_AUTO_CHECKPOINT')
+                          'LEGACY_ALTER_TABLE', 'WAL_AUTO_CHECKPOINT',
+                          'IGNORE_CHECK_CONSTRAINTS')
 
 
 def _classify_operation(sql: str) -> str:
@@ -1326,8 +1327,9 @@ def _classify_operation(sql: str) -> str:
         if upper.startswith(prefix):
             return 'write'
     if upper.startswith('PRAGMA'):
+        upper_full = stripped.upper()
         for kw in _WRITE_PRAGMA_KEYWORDS:
-            if kw in upper:
+            if kw in upper_full:
                 return 'write'
         return 'read'
     return 'read'

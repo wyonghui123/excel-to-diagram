@@ -54,8 +54,9 @@ def _schemas_loaded():
 
 @pytest.fixture()
 def ds(_schemas_loaded):
-    """内存 SQLite + 按 yaml 声明真实建表。"""
-    conn = sqlite3.connect(":memory:")
+    """内存 SQLite + 按 yaml 声明真实建表（PG 为用例级隔离 schema 兼容连接）。"""
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('pricing_service.db')
     gen = SchemaGenerator("sqlite")
     for name in TABLES:
         mo = registry.get(name)
@@ -509,9 +510,15 @@ class TestErrorHandling:
         先关闭 CHECK 注入非法类型，以验证执行器侧"未注册"守卫仍生效。
         """
         _seed(ds)
-        ds.execute("PRAGMA ignore_check_constraints=ON")
+        from meta.core import db_backends as _db
+        if _db.resolve_test_backend() == _db.BACKEND_PG:
+            ds.execute("ALTER TABLE calc_procedure_steps DROP CONSTRAINT IF EXISTS "
+                       "calc_procedure_steps_element_type_check")
+        else:
+            ds.execute("PRAGMA ignore_check_constraints=ON")
         _set_steps(ds, [{"seq": 1, "element_type": "no_such_op"}])
-        ds.execute("PRAGMA ignore_check_constraints=OFF")
+        if _db.resolve_test_backend() != _db.BACKEND_PG:
+            ds.execute("PRAGMA ignore_check_constraints=OFF")
         with pytest.raises(CalculationError, match="未注册的 element_type"):
             _price(ds)
 
@@ -1050,3 +1057,25 @@ class TestPricingAllocationIsolation:
             " FROM allocation_results WHERE allocation_rule_id IS NOT NULL"
         ).fetchall()
         assert row == [("AR_TEST", 88.88, 1, "active")]
+
+
+# --- P2 PG 兼容（批 54）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
+        yield
+        return
+    seed = request.getfixturevalue('platform_migrated_seed')
+    from meta.tests import test_db_support as _p2_tds
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()

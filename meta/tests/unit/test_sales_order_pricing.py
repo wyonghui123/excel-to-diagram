@@ -119,7 +119,8 @@ def env():
     finally:
         logging.disable(previous_level)
 
-    conn = sqlite3.connect(':memory:')
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('sales_order_pricing.db')
     conn.executescript(
         """
         CREATE TABLE items (
@@ -160,12 +161,18 @@ def env():
             tax_amount REAL, gross_amount REAL, updated_at TEXT);
         """
     )
+    from meta.core import db_backends as _p2_db
+    _pg = _p2_db.resolve_test_backend() == _p2_db.BACKEND_PG
     gen = SchemaGenerator('sqlite')
     for name in PRICING_TABLES:
         mo = registry.get(name)
         assert mo is not None, f'{name} 未注册'
         conn.execute(gen.generate_create_table(mo))
         for index_sql in gen.generate_create_index(mo):
+            if _pg:
+                index_sql = index_sql.replace(
+                    "COALESCE(valid_from, '')",
+                    "COALESCE(valid_from, '-infinity'::timestamp)")
             conn.execute(index_sql)
 
     ds = _SqliteDS(conn)
@@ -372,3 +379,25 @@ class TestSalesOrderPricingE2E:
         assert line['tax_amount'] == pytest.approx(TAX)
         assert line['gross_amount'] == pytest.approx(GROSS)
         assert line['unit_price'] == pytest.approx(RATE)
+
+
+# --- P2 PG 兼容（批 54）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
+        yield
+        return
+    seed = request.getfixturevalue('platform_migrated_seed')
+    from meta.tests import test_db_support as _p2_tds
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()

@@ -42,10 +42,8 @@ sys.path.insert(0, _PROJECT_ROOT)
 @pytest.fixture
 def db_full_legacy():
     """完整的旧表 + 新表 + visibility 配置的测试数据库"""
-    db_file = tempfile.NamedTemporaryFile(suffix='.db', delete=False)
-    db_path = db_file.name
-    db_file.close()
-    conn = sqlite3.connect(db_path)
+    from meta.tests import test_db_support as _tds
+    conn = _tds.new_compat_conn('p3_p4_integration.db')
     conn.executescript("""
         -- [P3-T1] 新统一表
         CREATE TABLE IF NOT EXISTS data_permission_rules (
@@ -126,7 +124,7 @@ def db_full_legacy():
     conn.execute("INSERT INTO products (id, name, code, owner_id, visibility) VALUES (2, 'P2', 'p2', 2, 'private')")
     conn.execute("INSERT INTO versions (id, name, code, product_id, visibility) VALUES (1, 'V1', 'v1', 1, 'team')")
     conn.execute("INSERT INTO permission_set_dimension_scopes (id, permission_set_id, dimension_code, dimension_values, scope_mode) VALUES (1, 1, 'product', '[1]', 'include')")
-    conn.execute("INSERT INTO permission_rules (permission_set_id, resource_type, condition, permission_level) VALUES (1, 'product', \"status = 'active'\", 'read')")
+    conn.execute("INSERT INTO permission_rules (permission_set_id, resource_type, condition, permission_level) VALUES (1, 'product', 'status = ''active''', 'read')")
     # alice (id=1) → permission_set 1, bob (id=2) → permission_set 2
     conn.execute("INSERT INTO user_permission_sets (user_id, permission_set_id) VALUES (1, 1)")
     conn.execute("INSERT INTO user_permission_sets (user_id, permission_set_id) VALUES (2, 2)")
@@ -153,7 +151,6 @@ def db_full_legacy():
 
     yield MockDS(conn)
     conn.close()
-    os.unlink(db_path)
 
 
 # ============================================================================
@@ -695,3 +692,25 @@ class TestP4T6Integration:
         # Layer 1 失败 → Deny (即使 Layer 4 owner 通过)
         # 这验证了层独立性: 修改 Layer 1 不影响 Layer 4 内部逻辑
         assert result is False or (hasattr(result, 'allowed') and result.allowed is False)
+
+
+# --- P2 PG 兼容（批 54）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
+        yield
+        return
+    seed = request.getfixturevalue('platform_migrated_seed')
+    from meta.tests import test_db_support as _p2_tds
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()
