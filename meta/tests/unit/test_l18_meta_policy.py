@@ -49,3 +49,25 @@ def test_rule_object_menu_exposure_is_metadata_driven():
         assert (f'{obj_id}-list' in auto_codes) == should_auto
     # permission_rule 无独立列表配置（权限集内管理），不得凭命名自动生成菜单
     assert 'permission_rule-list' not in auto_codes
+
+
+def test_ddl_authority_uses_guarded_sync_only(tmp_path):
+    """18.6：启动 DDL 权威只允许走 guarded_sync_schema（声明哈希守卫），不允许裸 sync。"""
+    import inspect
+    from pathlib import Path
+    from meta.api import manage_api
+    from meta.core.datasource import get_data_source
+    from meta.core.schema_sync_guard import guarded_sync_schema
+
+    _load_registry()
+    source = Path(manage_api.__file__).read_text(encoding='utf-8')
+    assert 'guarded_sync_schema(' in source
+    assert 'sync_schema_from_meta(' not in source
+
+    obj = get_meta_object('item')
+    assert obj is not None
+    ds = get_data_source('sqlite', database=str(tmp_path / 'guard.db'))
+    first = guarded_sync_schema(ds, [obj])
+    assert first is not None
+    second = guarded_sync_schema(ds, [obj])
+    assert second == []
