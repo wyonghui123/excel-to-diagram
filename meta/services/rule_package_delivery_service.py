@@ -1325,24 +1325,25 @@ class RulePackageDeliveryService:
             raise PackageDeliveryError(
                 PACKAGE_COMPONENT_ADAPTER_MISSING,
                 '实体未接适配器: %s' % entity)
+        from meta.core import schema_metadata
         rule = dict(row)
-        for field in ('field_map', 'transform', 'lookup_ref'):
+        entity_meta = cp.component_spec('doc_conversion')['entities'][entity]
+        schema_name = entity_meta.get('schema_name') or 'doc_flow_rule'
+        field_types = schema_metadata.schema_field_types(schema_name)
+        defaults = schema_metadata.schema_field_defaults(schema_name)
+        for field, field_type in field_types.items():
+            if field_type != 'json':
+                continue
             value = rule.get(field)
-            if isinstance(value, str):
-                text = value.strip()
-                try:
-                    rule[field] = json.loads(text) if text else {}
-                except ValueError:
-                    pass
-        for field in ('copied_fields', 'split_key', 'merge_key',
-                      'display_fields'):
-            value = rule.get(field)
-            if isinstance(value, str):
-                text = value.strip()
-                try:
-                    rule[field] = json.loads(text) if text else []
-                except ValueError:
-                    pass
+            if not isinstance(value, str):
+                continue
+            default_text = str(defaults.get(field) or '{}').strip()
+            empty = {} if default_text.startswith('{') else []
+            text = value.strip()
+            try:
+                rule[field] = json.loads(text) if text else empty
+            except ValueError:
+                pass
         try:
             doc_conversion.publish_rule(
                 self.ds, rule, tenant_id=int(tenant_id))
@@ -1381,6 +1382,11 @@ class RulePackageDeliveryService:
     def _attribute_export_fields(entity: str) -> Tuple[str, ...]:
         return tuple(cp.component_spec('attribute_dictionary')['entities'][
             entity]['export_fields'])
+
+    @staticmethod
+    def _attribute_key_fields(entity: str) -> Tuple[str, ...]:
+        return tuple(cp.component_spec('attribute_dictionary')['entities'][
+            entity]['key_fields'])
 
     @staticmethod
     def _attribute_provenance(
@@ -1513,7 +1519,7 @@ class RulePackageDeliveryService:
                 PACKAGE_COMPONENT_VALIDATION_FAILED,
                 'attribute_scope 校验失败(%s/%s): %s'
                 % (exc.field_name or 'row', exc.rule, exc)) from exc
-        key_fields = ('attribute_id', 'scope_type', 'scope_ref')
+        key_fields = self._attribute_key_fields('attribute_scope')
         key_values = tuple(data.get(field) for field in key_fields)
         rows = self.ds.query(
             "SELECT * FROM attribute_scopes WHERE tenant_id = ? AND "

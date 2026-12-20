@@ -190,6 +190,65 @@ def test_metadata_driven_detects_unknown_target_field(monkeypatch):
     assert 'METADATA_RULE_TARGET_FIELD_UNKNOWN' in _codes(findings)
 
 
+def test_metadata_driven_detects_provenance_owner_drift(monkeypatch):
+    from meta.core import attribute_origin as ao
+
+    monkeypatch.setattr(
+        ao, 'PROVENANCE_FIELDS',
+        tuple(ao.PROVENANCE_FIELDS) + ('ghost_prov',))
+    findings = audit.audit_metadata_driven()
+    assert 'METADATA_PROVENANCE_FIELD_MISSING' in _codes(findings)
+
+
+def test_metadata_driven_detects_owner_enum_in_schema(monkeypatch):
+    from meta.core import schema_metadata as sm
+
+    original = sm.schema_enum_values
+
+    def _fake_enum(schema_name, field_id):
+        if schema_name == 'attribute_definition' and field_id == 'origin':
+            return ('platform', 'extension', 'tenant')
+        return original(schema_name, field_id)
+
+    monkeypatch.setattr(sm, 'schema_enum_values', _fake_enum)
+    findings = audit.audit_metadata_driven()
+    assert 'METADATA_OWNER_ENUM_DUPLICATED' in _codes(findings)
+
+
+def test_metadata_driven_detects_package_ledger_contract_drift(monkeypatch):
+    from tools.lib import package_delivery_contract as pdc
+
+    monkeypatch.setattr(
+        pdc, 'PACKAGE_LEDGER_REQUIRED_FIELDS',
+        tuple(pdc.PACKAGE_LEDGER_REQUIRED_FIELDS) + ('ghost_field',))
+    findings = audit.audit_metadata_driven()
+    assert 'METADATA_PACKAGE_LEDGER_DRIFT' in _codes(findings)
+
+
+def test_metadata_driven_detects_missing_component_adapter(monkeypatch):
+    from meta.core import customizing_package as cp
+
+    monkeypatch.setattr(
+        cp, 'COMPONENT_KINDS',
+        tuple(cp.COMPONENT_KINDS) + ('ghost_kind',))
+    findings = audit.audit_metadata_driven()
+    assert 'METADATA_COMPONENT_ADAPTER_MISSING' in _codes(findings)
+
+
+def test_metadata_driven_detects_hardcoded_adapter_fields(tmp_path):
+    target = (
+        tmp_path / 'meta' / 'services' / 'rule_package_delivery_service.py')
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        'class RulePackageDeliveryService:\n'
+        '    def _apply_type_dictionary_row(self, tenant_id, entity, row, **kw):\n'
+        "        fields = ('code', 'name')\n"
+        '        return len(fields)\n',
+        encoding='utf-8')
+    findings = audit.audit_metadata_driven(project_root=tmp_path)
+    assert 'METADATA_ADAPTER_FIELDS_HARDCODED' in _codes(findings)
+
+
 def test_audit_cli_new_checks_pass(tmp_path, monkeypatch):
     monkeypatch.setattr(audit, '_load_registry', lambda: None)
     monkeypatch.setattr(audit, 'collect_overlaps', lambda: [])

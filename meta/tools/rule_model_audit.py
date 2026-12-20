@@ -1707,6 +1707,214 @@ def audit_metadata_driven(
                 'metadata_driven', 'error', 'METADATA_DEBT_UNRESOLVED',
                 '%s 已迁入 schema 但缺少 tenant_id（%s）' % (schema_name, task),
                 schema=schema_name, task=task))
+
+    findings.extend(_audit_cd6c_metadata_guards(project_root))
+    return findings
+
+
+def _audit_cd6c_metadata_guards(
+        project_root: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """CD-6c：属性 provenance/账本契约/组件适配器的 SSOT 漂移守卫。"""
+    from meta.core import schema_metadata as sm
+
+    findings: List[Dict[str, Any]] = []
+    # 1) attribute_origin owner ↔ 三张属性 schema
+    try:
+        from meta.core import attribute_origin as ao
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'metadata_driven', 'error', 'METADATA_PROVENANCE_OWNER_FAILED',
+            'attribute_origin owner 导入失败: %s' % exc))
+        ao = None
+    if ao is not None:
+        for schema_name in ('attribute_definition', 'attribute_scope',
+                            'item_group_attributes'):
+            if not (sm.SCHEMA_DIR / f'{schema_name}.yaml').exists():
+                continue
+            try:
+                doc = sm.load_schema_document(schema_name)
+                field_map = sm.schema_field_map(schema_name)
+            except Exception as exc:  # noqa: BLE001
+                findings.append(_finding(
+                    'metadata_driven', 'error', 'METADATA_SCHEMA_LOAD_FAILED',
+                    'schema 元数据加载失败 %s: %s' % (schema_name, exc),
+                    schema=schema_name))
+                continue
+            for field_id in ao.PROVENANCE_FIELDS:
+                if field_id not in field_map:
+                    findings.append(_finding(
+                        'metadata_driven', 'error',
+                        'METADATA_PROVENANCE_FIELD_MISSING',
+                        '%s 缺少 provenance 字段 %s（owner: attribute_origin）'
+                        % (schema_name, field_id),
+                        schema=schema_name, field=field_id))
+            business_key = tuple(
+                (doc.get('semantics') or {}).get('business_key') or ())
+            for key in ('origin', 'source_package_code'):
+                if key not in business_key:
+                    findings.append(_finding(
+                        'metadata_driven', 'error',
+                        'METADATA_PROVENANCE_KEY_MISSING',
+                        '%s 业务键缺少 provenance 维度 %s'
+                        % (schema_name, key),
+                        schema=schema_name, key=key))
+            unique_indexes = [
+                idx for idx in (doc.get('indexes') or [])
+                if isinstance(idx, dict) and idx.get('unique')]
+            if not any(
+                    {'origin', 'source_package_code'}
+                    <= set(idx.get('fields') or ())
+                    for idx in unique_indexes):
+                findings.append(_finding(
+                    'metadata_driven', 'error',
+                    'METADATA_PROVENANCE_KEY_MISSING',
+                    '%s 唯一索引未覆盖 origin/source_package_code'
+                    % schema_name, schema=schema_name))
+            if sm.schema_enum_values(schema_name, 'origin'):
+                findings.append(_finding(
+                    'metadata_driven', 'error', 'METADATA_OWNER_ENUM_DUPLICATED',
+                    '%s.origin 不得写 enum_values（枚举 owner: attribute_origin）'
+                    % schema_name, schema=schema_name, field='origin'))
+
+    # 2) package_delivery_contract owner ↔ package_deployments schema
+    try:
+        from tools.lib import package_delivery_contract as pdc
+        from meta.core import schema_generator as sg
+        schema_name = 'package_deployments'
+        if not (sm.SCHEMA_DIR / f'{schema_name}.yaml').exists():
+            findings.append(_finding(
+                'metadata_driven', 'error', 'METADATA_SCHEMA_MISSING',
+                '分层交付依赖的 schema 元数据缺失: %s' % schema_name,
+                schema=schema_name))
+        else:
+            field_map = sm.schema_field_map(schema_name)
+            missing = [
+                field for field in pdc.PACKAGE_LEDGER_REQUIRED_FIELDS
+                if field not in field_map]
+            if missing:
+                findings.append(_finding(
+                    'metadata_driven', 'error',
+                    'METADATA_PACKAGE_LEDGER_DRIFT',
+                    'package_deployments 缺少账本契约必填字段: %s'
+                    % ','.join(missing), schema=schema_name))
+            for owner_field in ('status', 'package_type'):
+                if sm.schema_enum_values(schema_name, owner_field):
+                    findings.append(_finding(
+                        'metadata_driven', 'error',
+                        'METADATA_OWNER_ENUM_DUPLICATED',
+                        '%s.%s 不得写 enum_values（词表 owner: '
+                        'package_delivery_contract）'
+                        % (schema_name, owner_field),
+                        schema=schema_name, field=owner_field))
+            default_status = sm.schema_field_defaults(schema_name).get('status')
+            if default_status and str(default_status) not in \
+                    pdc.PACKAGE_LEDGER_STATUSES:
+                findings.append(_finding(
+                    'metadata_driven', 'error',
+                    'METADATA_PACKAGE_LEDGER_DRIFT',
+                    'package_deployments.status 默认值 %r 不在 owner 状态集合'
+                    % default_status, schema=schema_name))
+        if pdc.PACKAGE_LEDGER_TABLE not in getattr(
+                sg, 'RUNTIME_MANAGED_TABLES', frozenset()):
+            findings.append(_finding(
+                'metadata_driven', 'error',
+                'METADATA_RUNTIME_TABLE_UNREGISTERED',
+                '%s 未登记 RUNTIME_MANAGED_TABLES'
+                % pdc.PACKAGE_LEDGER_TABLE))
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'metadata_driven', 'error',
+            'METADATA_PACKAGE_LEDGER_OWNER_FAILED',
+            'package_delivery_contract owner 校验失败: %s' % exc))
+
+    # 3) component kinds ↔ 运行时适配器方法/字段派生守卫
+    try:
+        from meta.core import customizing_package as cp
+        root = Path(project_root) if project_root is not None else _PROJECT_ROOT
+        service_path = (
+            root / 'meta' / 'services' / 'rule_package_delivery_service.py')
+        if not service_path.exists():
+            findings.append(_finding(
+                'metadata_driven', 'error',
+                'METADATA_COMPONENT_ADAPTER_MISSING',
+                '包交付服务源码缺失: %s' % service_path))
+        else:
+            source = service_path.read_text(encoding='utf-8')
+            tree = ast.parse(source)
+            methods: Dict[str, Any] = {}
+            for node in tree.body:
+                if isinstance(node, ast.ClassDef) and \
+                        node.name == 'RulePackageDeliveryService':
+                    for item in node.body:
+                        if isinstance(item, (ast.FunctionDef,
+                                             ast.AsyncFunctionDef)):
+                            methods[item.name] = item
+            fields_by_kind: Dict[str, set] = {}
+            for kind in cp.COMPONENT_KINDS:
+                try:
+                    spec = cp.component_spec(kind) or {}
+                except Exception:  # noqa: BLE001
+                    spec = {}
+                field_set = set()
+                for ent in (spec.get('entities') or {}).values():
+                    field_set.update(ent.get('export_fields') or ())
+                    field_set.update(ent.get('key_fields') or ())
+                fields_by_kind[kind] = field_set
+            for kind in cp.COMPONENT_KINDS:
+                method_name = '_apply_%s_row' % kind
+                method = methods.get(method_name)
+                if method is None:
+                    findings.append(_finding(
+                        'metadata_driven', 'error',
+                        'METADATA_COMPONENT_ADAPTER_MISSING',
+                        'component %s 缺少运行时适配器方法 %s'
+                        % (kind, method_name), component=kind))
+                    continue
+                field_set = fields_by_kind.get(kind) or set()
+                for node in ast.walk(method):
+                    if not isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+                        continue
+                    values = [
+                        elt.value for elt in node.elts
+                        if isinstance(elt, ast.Constant)
+                        and isinstance(elt.value, str)]
+                    if len(values) >= 2 and len(values) == len(node.elts) \
+                            and field_set \
+                            and all(value in field_set for value in values):
+                        findings.append(_finding(
+                            'metadata_driven', 'error',
+                            'METADATA_ADAPTER_FIELDS_HARDCODED',
+                            'component %s 适配器硬编码字段清单: %s'
+                            % (kind, values),
+                            component=kind, line=getattr(node, 'lineno', None)))
+                        break
+            helper = methods.get('_attribute_export_fields')
+            helper_src = ast.get_source_segment(source, helper) \
+                if helper is not None else ''
+            if not helper_src or 'component_spec' not in helper_src \
+                    or 'export_fields' not in helper_src:
+                findings.append(_finding(
+                    'metadata_driven', 'error',
+                    'METADATA_ADAPTER_FIELDS_HARDCODED',
+                    '属性适配器缺少 _attribute_export_fields 派生 helper'))
+            else:
+                for name in ('_apply_attribute_definition_row',
+                             '_apply_attribute_scope_row',
+                             '_apply_item_group_attribute_row'):
+                    node = methods.get(name)
+                    seg = ast.get_source_segment(source, node) \
+                        if node is not None else ''
+                    if not seg or '_attribute_export_fields' not in seg:
+                        findings.append(_finding(
+                            'metadata_driven', 'error',
+                            'METADATA_ADAPTER_FIELDS_HARDCODED',
+                            '%s 未通过 _attribute_export_fields 派生字段'
+                            % name))
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'metadata_driven', 'error',
+            'METADATA_COMPONENT_ADAPTER_CHECK_FAILED',
+            'component 适配器元数据守卫失败: %s' % exc))
     return findings
 
 

@@ -422,7 +422,7 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 ### 12.5 后续任务（Phase 0 部分已落码）
 
 - **AI-L10（Phase 0 已落码）**：`rule_model_audit --checks doc_ssot` 检查消费文档不得复制 component 清单/`predicted_disposition`/审批环境变量，生产代码不得另建第二份 component 清单，并校验 spec/release_gate owner 引用（`SSOT_*` 错误码）；
-- **CD-4/CD-6（已完成 2026-12-20）**：component kinds/契约/属性字典适配已从文档迁移到代码 owner；**CD-6c 守卫补强待办**见 §14.10（`attribute_origin` ↔ 三表 provenance/业务键/无重复枚举、`package_delivery_contract` ↔ `package_deployments.yaml`、component kind ↔ 运行时适配器、adapter 字段派生检查）；
+- **CD-4/CD-6（已完成 2026-12-20）**：component kinds/契约/属性字典适配已从文档迁移到代码 owner；**CD-6c 守卫补强已完成 2026-12-20**（`attribute_origin` ↔ 三表 provenance/业务键/无重复枚举、`package_delivery_contract` ↔ `package_deployments.yaml`、component kind ↔ 运行时适配器、adapter 字段派生检查，见 §14.10）；
 - **CD-3（已完成 2026-12-19）**：`doc_flow_rule` 租户级方案已形成 schema/owner 决策与迁移测试（`v621`），保留 `status` 运行态与能力声明分离；
 - **AI-L9（契约/账本 DDL 已完成；运维联动待 AI-L9r）**：拓扑扩展、账本选择、门禁动作按 spec-ops/`release_gate.py`/`deploy_topology.yaml` 既有 SSOT 实施并补测试。
 
@@ -462,16 +462,16 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 | 3 | `doc_flow_rule` 由 `doc_flow_rule_store.py` DDL 建表并 upsert `app.yaml` 能力，不在 `meta/schemas/*.yaml`；当前平台库无 `tenant_id` | **CD-3 已于 2026-12-19 清零**：`meta/schemas/doc_flow_rule.yaml` 声明 + `v621` 租户覆盖 + `doc_conversion_contract.py` 校验/发布；hook 解析到 `rule_extensions` 注册项 | 后续包 `doc_conversion` component 只消费 schema/store/contract owner；不得把 DDL 列复制到包适配器 |
 | 4 | 属性/特征字典已有完整 schema/解析 owner，但此前仅平台/租户两层、`attribute_scopes` 为四档；扩展包基线层尚无元数据字段 | **已于 2026-12-20 清零（CD-6）**：`attribute_origin.py` 声明三层枚举/层级分/provenance 字段唯一 owner；三张 schema + `generated_schema*.sql` + `v626`（SQLite/PG）补 `origin`/`source_package_code`/`source_package_version` 与含 origin/package 的业务键/唯一索引；`attribute_scope_service.py` 三层优先且同层 item_group>object；值表/`attribute_promotion` 不入包 | `attribute_dictionary` component 仅派生 definitions/scopes/item_group 模板；不建第二解析引擎；CD-6a/CD-6b（值层兼容/跨实例引用）见 §14.1/§14.2；守卫补强见 CD-6c §14.10 |
 | 5 | `type_definitions` 租户级改造若只加 SQL 列，不同步 schema YAML/视图/`tenancy` 派生/缓存，会产生第二真源 | **迁移风险** | CD-2 同步 YAML schema、tenancy 声明、唯一键/索引、视图、resolver 缓存失效、种子/权限与 audit；`tenancy.py` 相关集合优先由 YAML 派生，禁止手写第二表清单 |
-| 6 | 包导出字段/列清单若在 adapter/前端/文档硬编码，会与 schema 漂移 | **高风险重复**；CD-4/CD-6 适配器已按 `export_fields` 派生（`_export_row`/`_apply_*_row` 从 `cp.component_spec` 取字段），`metadata_driven` 已守 registry↔schema；**adapter 内 SQL 列名/实体名硬编码与组件↔适配器失配尚无专门守卫** | 保持 `export_fields/value_fields` 从 schema/`RULE_TARGETS` 派生；排除字段显式元数据声明并测试；**CD-6c 补 adapter 字段/实体/适配器方法齐全性守卫（§14.10）** |
+| 6 | 包导出字段/列清单若在 adapter/前端/文档硬编码，会与 schema 漂移 | **高风险重复**；CD-4/CD-6 适配器已按 `export_fields` 派生（`_export_row`/`_apply_*_row` 从 `cp.component_spec` 取字段），`metadata_driven` 已守 registry↔schema；**CD-6c 已于 2026-12-20 补 adapter 字段派生/硬编码字段清单/组件↔适配器方法齐全性守卫**（并据此清理 `doc_conversion` JSON 字段清单与 `attribute_scope` 键字段硬编码） | 保持 `export_fields/value_fields` 从 schema/`RULE_TARGETS` 派生；排除字段显式元数据声明并测试；adapter 不复制字段清单 |
 | 7 | 未来包管理/导入导出 UI 若手写页签/列/动作，会与 `rule_center_view.yaml`/权限/owner 动作漂移 | **中风险** | 新 UI 页面/页签/列/动作/权限从 `rule_center_view.yaml`、component registry、`rule_action_matrix`/权限常量派生；不新增硬编码列表；现有 `RuleCenterPage`/`RuleOpsPanel` 模式复用；CD-4 最小页签已登记 TAB_KINDS/`rule_center_view.yaml`，其内部列/筛选为定制面板，升级预览 UI 按 §14.3 继续只消费 plan 响应 |
-| 8 | 包/升级/冲突枚举若在 schema 写第二份 `enum_values` 或散落文档，会重演 owner 动态枚举漂移 | **高风险词表重复**；CD-6 `origin`/`source_package_code/version` 由 `attribute_origin.py` 唯一声明、三张 schema 未写 `enum_values`；`package_deployments.status`/`package_type` 描述只引用 `package_delivery_contract.py` owner；但 `rule_model_audit` 的 owner 枚举校验目前只覆盖 M9 schema，未覆盖 `attribute_origin`/`package_delivery_contract` ↔ schema | component kind/apply policy/upgrade mode/`predicted_disposition`/package_type 等由 owner 元数据定义；schema 只存编码/引用，不写第二份 enum_values；**CD-6c 扩 owner 枚举/字段漂移守卫（§14.10）** |
+| 8 | 包/升级/冲突枚举若在 schema 写第二份 `enum_values` 或散落文档，会重演 owner 动态枚举漂移 | **高风险词表重复**；CD-6 `origin`/`source_package_code/version` 由 `attribute_origin.py` 唯一声明、三张 schema 未写 `enum_values`；`package_deployments.status`/`package_type` 描述只引用 `package_delivery_contract.py` owner；**CD-6c 已于 2026-12-20 扩 owner 枚举/字段漂移守卫**（覆盖 `attribute_origin`、`package_delivery_contract` ↔ schema） | component kind/apply policy/upgrade mode/`predicted_disposition`/package_type 等由 owner 元数据定义；schema 只存编码/引用，不写第二份 enum_values；守卫由 `rule_model_audit --checks metadata_driven` 持续校验 |
 
 ### 13.4 落到任务的验收要求
 
 - **CD-4**：按 §9 决策 9 先落 owner component registry 元数据（含 `component_kind`、目标 schema/`RULE_TARGETS` 引用、key/export fields 派生、apply policy、依赖、exclude fields、validator/owner 引用）+ 生成 JSON Schema；按 §9 决策 5 输出 zip + canonical JSON + `MANIFEST.sha256`；manifest/导出物由 registry 生成；种子 component 适配器 `plan_seed_component_import` 委托 L4 seed 契约做零写入 dry-run（默认 preserve/skip、不删除）；补 `export_fields` 不硬编码测试与 owner 审计；
 - **CD-3**：`doc_flow_rule` 元数据 schema/声明（租户级、字段/索引/唯一、能力/状态分离、hook 引用扩展注册表）先于 `doc_conversion` component；补迁移/校验/包导出字段派生测试；
 - **CD-2/CD-6**：`type_definitions` 与 `attribute_dictionary` 走 YAML schema/tenancy/owner 解析改造；CD-6 按 §9 决策 6 加 origin/source_package provenance 与解析规则；`origin`/layer 等枚举由 owner 元数据定义、schema 只存编码；属性值/提升仍排除；不新建第二优先级引擎；
-- **AI-L10/AI-L11（Phase 0 已落码）**：`rule_model_audit` 新增 `doc_ssot`（重复清单/审批 owner 漂移）与 `metadata_driven`（`RULE_TARGETS` 字段必须命中 schema 元数据字段或 `db_column`、必需字典 schema 存在、`doc_flow_rule` 已知债务登记、component registry export_fields ↔ schema 派生）检查；**CD-4/CD-6 收尾守卫（adapter 硬编码字段/owner 动态枚举/契约↔schema 漂移/组件↔适配器失配）尚未补齐，登记为 CD-6c（P0，见 §14.10）**；
+- **AI-L10/AI-L11（Phase 0 已落码；CD-6c 已于 2026-12-20 补齐）**：`rule_model_audit` 新增 `doc_ssot`（重复清单/审批 owner 漂移）与 `metadata_driven`（`RULE_TARGETS` 字段必须命中 schema 元数据字段或 `db_column`、必需字典 schema 存在、`doc_flow_rule` 已知债务登记、component registry export_fields ↔ schema 派生、`attribute_origin` ↔ 三表 provenance/业务键/唯一索引/无 enum_values、`package_delivery_contract` ↔ `package_deployments.yaml`、component kind ↔ 运行时适配器方法、adapter 字段派生/硬编码字段清单守卫）检查；
 - **UI**：包管理/自定义字段/影响分析等新增界面使用视图元数据与权限元数据，不硬编码 tab/列/动作。
 
 ### 13.5 结论
@@ -647,7 +647,7 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 |---|---|---|---|---|
 | CD-6a | P0 | 属性值层读取回退（生效定义 id 优先、同 code 降层回退、写路径/停用/提升语义不变） | CD-6 | provider/layered 单测全绿；provider + layered 回归 |
 | CD-6b | P0 | scope/物料组模板稳定业务引用（schema 字段 + v627 回填 + 导出/plan/apply 解析 + 旧包兼容） | CD-6a 可并行 | v627 迁移契约、跨实例双库 roundtrip、package 测试全绿 |
-| CD-6c | P0 | SSOT/元数据守卫补强（`attribute_origin` ↔ 三表 provenance/业务键/无 enum_values；`package_delivery_contract` ↔ `package_deployments.yaml`；component kind ↔ 运行时适配器齐全；adapter 字段派生/实体名失配检查；正负向守卫测试） | CD-6、AI-L11 | `rule_model_audit --strict` 与 phase0 守卫正负向测试全绿（细则 §14.10） |
+| CD-6c（已完成 2026-12-20） | P0 | SSOT/元数据守卫补强（`attribute_origin` ↔ 三表 provenance/业务键/无 enum_values；`package_delivery_contract` ↔ `package_deployments.yaml`；component kind ↔ 运行时适配器齐全；adapter 字段派生/硬编码字段清单检查；正负向守卫测试） | CD-6、AI-L11 | `rule_model_audit --strict` 与 phase0 守卫正负向测试全绿（细则 §14.10） |
 | CD-4u | P1 | 升级预览/冲突审阅 UI 最小补齐（只渲染 plan 响应、导出报告、部署详情） | CD-4 UI | ESLint 0 error + Vitest/契约通过 |
 | AI-L4r | P1 | 主数据种子运行时（`seed_deployments` + plan/apply/审批/行级错误/API） | AI-L4 契约、release_gate | v628 迁移、seed 服务/API 测试、seed 不入包守卫 |
 | AI-L6r | P2 | 扩展包安装态 + 完整安装/升级/回滚/托管属性/push 白名单运行时 | AI-L6 契约、CD-4、AI-L4r | 安装升级回滚/篡改 fail-closed/覆盖保留测试 |
@@ -699,4 +699,8 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 
 **验收命令**：`python d:\filework\test.py --file meta\tests\service\rule\test_rule_layered_phase0_guards.py`、
 `python -m meta.tools.rule_model_audit --strict`、`lint_tests --changed --baseline meta\tests\lint_baseline.json --fail-on medium`。
-**状态**：待实施（P0；与本轮 CD-6a/CD-6b 并行或之前落地，防止后续 schema/契约改动先漂移）。
+**状态**：已完成（2026-12-20）：`_audit_cd6c_metadata_guards` 已接入 `audit_metadata_driven`（错误码
+`METADATA_PROVENANCE_FIELD_MISSING` / `METADATA_PROVENANCE_KEY_MISSING` / `METADATA_OWNER_ENUM_DUPLICATED` /
+`METADATA_PACKAGE_LEDGER_DRIFT` / `METADATA_RUNTIME_TABLE_UNREGISTERED` / `METADATA_COMPONENT_ADAPTER_MISSING` /
+`METADATA_ADAPTER_FIELDS_HARDCODED`），并清理 `doc_conversion` JSON 字段清单与 `attribute_scope` 键字段硬编码；
+`test_rule_layered_phase0_guards.py` 新增 5 个正负向守卫用例（共 22 passed）。
