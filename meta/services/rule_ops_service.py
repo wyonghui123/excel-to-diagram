@@ -14,12 +14,13 @@ import csv
 import hashlib
 import io
 import json
+import re
 import threading
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from meta.core.rule_model_bundle import canonical_serialize
-from meta.core.rule_keys import decision_table_key
+from meta.core.rule_keys import bo_yaml_key, decision_table_key
 from meta.core.rule_targets import RULE_TARGETS, target_for_rule_key
 from meta.core.schema_metadata import schema_field_map
 
@@ -628,6 +629,48 @@ class RuleOpsService:
                 else 'decision_tables')
             item['relation'] = 'field_reference'
             result.append(item)
+        result.extend(self._where_used_rule_sets(object_id, field_id))
+        return result
+
+    def _where_used_rule_sets(self, object_id: str,
+                              field_id: str) -> List[Dict[str, Any]]:
+        """BO YAML 规则集引用（M10c 21.4）：只扫描目标 BO 自身的 rules。
+
+        不做全表 grep；规则集随 BO YAML 承载，没有 DB 依赖表，因此按对象
+        元数据在内存中匹配 target_fields 或 condition/action 表达式中的字段标识符。
+        """
+        from meta.core.models import registry
+        meta_obj = registry.get(object_id)
+        if meta_obj is None:
+            return []
+        token = re.compile(
+            r'(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])' % re.escape(field_id))
+        result: List[Dict[str, Any]] = []
+        for rule in getattr(meta_obj, 'rules', None) or []:
+            target_fields = getattr(rule, 'target_fields', None) or []
+            expression = '%s\n%s' % (
+                getattr(rule, 'condition', '') or '',
+                getattr(rule, 'action', '') or '')
+            if field_id not in target_fields and not token.search(expression):
+                continue
+            rule_id = str(getattr(rule, 'id', '') or '')
+            rule_type = getattr(rule, 'rule_type', '')
+            rule_type_text = str(getattr(rule_type, 'value', rule_type) or '')
+            result.append({
+                'target': 'rule_set', 'type': 'rule_set',
+                'group': 'rule_sets',
+                'code': bo_yaml_key(object_id, rule_id),
+                'key': bo_yaml_key(object_id, rule_id),
+                'rule_id': rule_id,
+                'name': str(getattr(rule, 'name', '') or rule_id),
+                'status': ('active' if getattr(rule, 'enabled', True)
+                           else 'inactive'),
+                'version': str(getattr(rule, 'version', '') or ''),
+                'relation': 'bo_rule_field_reference',
+                'object_id': object_id,
+                'field_id': field_id,
+                'rule_type': rule_type_text,
+            })
         return result
 
     def _where_used_decision_table(self, code: str) -> List[Dict[str, Any]]:
