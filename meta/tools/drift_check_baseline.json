@@ -1,0 +1,11 @@
+{
+  "_comment": "L18 18.1 drift 存量豁免（只减不增）：仅允许列出既有遗留列，新增 drift 一律 fail-closed；清理后请同步删除条目。",
+  "allowed_drift": {
+    "permission": {
+      "extra_columns": ["created_at", "created_by", "updated_at", "updated_by"]
+    },
+    "permission_set_dimension_scope": {
+      "extra_columns": ["updated_at"]
+    }
+  }
+}

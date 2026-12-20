@@ -1297,7 +1297,18 @@ class SchemaComparator:
         report["exists"] = True
         existing_columns = self.ds.get_table_columns(meta_object.table_name)
         meta_columns = {f.db_column: f for f in meta_object.get_persistent_fields()}
-        
+        expected_columns = set(meta_columns)
+        # [L18 18.1] 生成器会按租户/uid/审计物化规则追加系统列，比较器必须按同一规则计算期望列，
+        # 否则把 tenant_id / uid / updated_at 误报为 extra_columns（存量误报主因）。
+        if resolve_tenancy(meta_object) == "tenant":
+            if "tenant_id" not in expected_columns:
+                expected_columns.add("tenant_id")
+            for column_def in resolve_system_fields(meta_object):
+                expected_columns.add(column_def.split()[0])
+        if ("updated_at" not in expected_columns
+                and SchemaGenerator._is_audit_callback_table(meta_object.table_name)):
+            expected_columns.add("updated_at")
+
         for col_name, field in meta_columns.items():
             if col_name not in existing_columns:
                 report["missing_columns"].append(col_name)
@@ -1311,9 +1322,13 @@ class SchemaComparator:
                     "declared": declared,
                     "actual": actual,
                 })
-        
+
+        for col_name in sorted(expected_columns - set(meta_columns)):
+            if col_name not in existing_columns:
+                report["missing_columns"].append(col_name)
+
         for col_name in existing_columns:
-            if col_name not in meta_columns:
+            if col_name not in expected_columns:
                 report["extra_columns"].append(col_name)
         
         return report

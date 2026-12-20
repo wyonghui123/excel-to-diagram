@@ -54,6 +54,11 @@ jobs:
       run: |
         python -m meta.tools.sync_schema --source sqlite --local meta/architecture.db
 
+    - name: Schema drift guard (L18 18.1)
+      # YAML ↔ 生成库对账：基线内既有 drift 不算违规，新增 drift fail-closed
+      run: |
+        python -m meta.tools.drift_check --strict --json test_temp/drift_report_ci.json
+
     - name: Engine tests
       # meta/tests/test_*_eng.py：核心引擎用例（condition / scope / feature / metrics / nested_where 等）
       run: |

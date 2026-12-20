@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""[T11 2026-11-25] MES 主数据 Schema Lint（LINT-1–LINT-8）。
+"""[T11 2026-11-25] MES 主数据 Schema Lint（LINT-1–LINT-9）。
 
 依据: docs/specs/spec-mes-masterdata-2026-11-24.md §22
 分工: MD-G 在服务层校验业务规则；本模块在 schema 层静态扫描 YAML。
@@ -12,6 +12,8 @@
   LINT-6 新增布尔字段以 is_ 开头（存量字段进 baseline 豁免）
   LINT-7 指向 reason_code 的关系不得声明为 reference
   LINT-8 baseline 死豁免（命中数 0）：默认告警，--fail-on-stale 计违规
+  LINT-9 单库裸表名约束（L18 18.2）：可生成物理表的对象全局唯一 table_name，
+         视图/写锚/运行期托管表不生成 DDL 跳过
 
 用法:
   python -m meta.tools.schema_lint            # 文本报告；有违规 exit 1
@@ -217,6 +219,46 @@ def _lint_reason_relations(schema: Dict[str, Any]) -> List[Dict[str, str]]:
     return issues
 
 
+def _is_runtime_managed_table(table: str) -> bool:
+    from meta.core.schema_generator import RUNTIME_MANAGED_TABLES
+    return table in RUNTIME_MANAGED_TABLES
+
+
+def _lint_single_db_bare_table_names(
+        schemas: Sequence[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """LINT-9：单库裸表名约束（L18 18.2）。
+
+    多应用同落单库且未启用 table_prefix 命名空间时，所有可生成物理表的
+    对象必须共享全局唯一的裸表名；视图/写锚/运行期托管表不生成 DDL，跳过。
+    """
+    issues: List[Dict[str, str]] = []
+    owner_by_table: Dict[str, str] = {}
+    for schema in schemas:
+        table = str(schema.get('table_name') or schema.get('id') or '').strip()
+        if not table:
+            continue
+        if schema.get('is_view'):
+            continue
+        object_type = str(schema.get('object_type') or '').strip().lower()
+        if object_type in ('view', 'virtual'):
+            continue
+        category = str((schema.get('semantics') or {}).get('category') or '')
+        if category.strip().endswith('_anchor'):
+            continue
+        if _is_runtime_managed_table(table):
+            continue
+        object_id = str(schema.get('id'))
+        previous = owner_by_table.get(table)
+        if previous and previous != object_id:
+            issues.append(_violation(
+                'LINT-9', object_id, table,
+                '单库裸表名冲突：{0} 已被对象 {1} 占用（table_prefix 未启用，禁止撞表）'
+                .format(table, previous)))
+        else:
+            owner_by_table[table] = object_id
+    return issues
+
+
 _CHECKERS = (
     _lint_field_channels,
     _lint_enum_binding,
@@ -267,9 +309,11 @@ def run_all(directory: Path = _SCHEMA_DIR,
     baseline = _load_baseline(baseline_path) if use_baseline else {
         'lint1': set(), 'lint2': set(), 'lint6': set()}
     issues: List[Dict[str, str]] = []
-    for schema in _iter_schemas(directory, paths=paths):
+    schemas = list(_iter_schemas(directory, paths=paths))
+    for schema in schemas:
         for checker in _CHECKERS:
             issues.extend(checker(schema))
+    issues.extend(_lint_single_db_bare_table_names(schemas))
     if not use_baseline:
         return issues
 
@@ -285,7 +329,7 @@ def run_all(directory: Path = _SCHEMA_DIR,
 
 def format_report(issues: Sequence[Dict[str, str]]) -> str:
     if not issues:
-        return 'OK: Schema Lint LINT-1–LINT-7 全绿'
+        return 'OK: Schema Lint LINT-1–LINT-9 全绿'
     lines = ['FAIL: Schema Lint 违规 {0} 处'.format(len(issues))]
     for issue in issues:
         target = issue['object']

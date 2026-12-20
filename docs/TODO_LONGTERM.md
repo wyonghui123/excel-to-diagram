@@ -170,6 +170,7 @@
 
 | 日期 | 变更人 | 变更内容 |
 |------|--------|----------|
+| 2026-12-20 | AI Assistant | **L18 18.1/18.2 完成**: `drift_check` 修复系统列误报/跳过视图与运行期表/尊重 `--local`/`--strict` 仅对基线外新增 drift 阻断；新增 `drift_check_baseline.json` 存量豁免与 CI `Schema drift guard`；刷新 `.drift_report.json`；`schema_lint` 增 LINT-9 单库裸表名唯一性守卫 + `test_drift_and_table_naming.py` |
 | 2026-11-17 | AI Assistant | **L19 期初建模 19.1.1/19.1.2/19.1.3 完成**: 新增 v285 控制参数 `inventory_enable_date` / `inventory_initialization_closed`；调整单创建/过账/红冲三处闸门（期初日期 < 启用日期 ≤ 正常单据日期，初始化结束后禁止新增/过账/红冲期初）；删除未接线的 `InventoryOpeningService` 及其测试，期初唯一写入口收敛为 opening 调整单 |
 | 2026-10-26 | AI Assistant | **新增 L18 元模型驱动架构治理**: 按「YAML → registry → DDL → 菜单/权限/UI」四段链路评估出 9 项（P0 2 项 / P1 5 项 / P2 2 项），含证据基线（drift_report 陈旧、table_prefix 未实现、菜单双写入者、DDL 双通道、死声明、设计态/运行态双轨、模块约束无执行点、无对象继承、规则型 BO 口径不一致）与推进顺序 |
 | 2026-07-13 16:40 | 协调智能体 | **审计恢复方向确认 + multipart 污染修复 + P0 升级** (TODO_LONGTERM.md v2)<br/>- 创建 `docs/HANDOFF_object_recovery.md` 接手文档 (L13 阶段 1-3)<br/>- 实测: AM-ROLE audit_logs 主实体 100% 完整, 关联 26/28 (缺 2)<br/>- 实测: 4 个 audit 缺口 (role_menu + role_dim_scope 完全无 audit)<br/>- **L8.5 紧急 P0 (新)**: multipart 污染 bug, 影响今天 4 个文件 (2 zip + monitor_prod.py + verify_deployment.py)<br/>- 临时修复 3 个文件 (移除 multipart 头), v002 zip 清理后 82286200 字节<br/>- **L11.3 升级**: DELETE 二次确认 + L13 强绑定<br/>- **新增 L15 (监控) L16 (SSH) L17 (部署前检查)**<br/>- L8.2 observability /api/upload_multi 待二次确认 (可能与 L8.5 是同一个 bug) |
@@ -401,11 +402,12 @@
 **目标**: 让「YAML 声明 → registry → DDL 物化 → 菜单/权限/UI 派生」四段链路可度量、可校验、单一权威
 
 > 评估口径: 以元模型驱动架构的四段链路为基准，逐段检查「声明是否生效、是否有唯一权威、是否可自动发现漂移」。
+> 进展（2026-12-20）：**18.1、18.2 已完成**。drift_check 修复系统列误报（tenant_id/uid/updated_at 按生成器规则归一）、跳过视图/写锚/运行期表、真正使用 `--local`、非严格不阻断；新增存量基线 `meta/tools/drift_check_baseline.json`（仅 `permission` / `permission_set_dimension_scope` 遗留列，新增 drift fail-closed），`.drift_report.json` 以 fresh DB 刷新，CI 新增 `Schema drift guard` 步骤；18.2 采用显式「单库裸表名」约束：`schema_lint` 新增 LINT-9 全局物理表名唯一性（`table_prefix` 仍保留作未来独立库形态扩展点），守卫测试 `test_drift_and_table_naming.py`。
 
 | 子任务 | 工作量 | 优先级 | 状态 |
 |--------|--------|--------|------|
-| 18.1 漂移可度量: drift_check 常态化 (CI/启动自检 + 报告入库) | 1d | P0 | TODO |
-| 18.2 撞表检测: `table_prefix` 落地或显式断言「单库裸表名」约束 | 1d | P0 | TODO |
+| 18.1 漂移可度量: drift_check 常态化 (CI/启动自检 + 报告入库) | 1d | P0 | ✅ DONE (2026-12-20) |
+| 18.2 撞表检测: `table_prefix` 落地或显式断言「单库裸表名」约束 | 1d | P0 | ✅ DONE (2026-12-20，显式单库裸表名约束) |
 | 18.3 死声明清理: `data_quality_rules` / `skip_auto_menu` 二选一（实现或删除） | 0.5d | P1 | TODO |
 | 18.4 菜单单一权威: 收敛 `menu_auto_generator` 与 `init_menu_permissions` 双写入者 | 1.5d | P1 | TODO |
 | 18.5 平台模块约束执行点: `allowed_platform_modules` 落到加载期断言 | 0.5d | P1 | TODO |

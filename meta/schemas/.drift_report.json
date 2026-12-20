@@ -1,19 +1,127 @@
 {
   "source": "sqlite",
-  "local_db": "meta/architecture.db",
-  "yaml_objects_scanned": 350,
-  "yaml_objects_with_drift": 317,
+  "local_db": "test_temp/drift_fresh.db",
+  "yaml_objects_scanned": 557,
+  "yaml_objects_with_drift": 2,
+  "drift_violations": [],
+  "baselined_drift_objects": [
+    "permission",
+    "permission_set_dimension_scope"
+  ],
+  "skipped_objects": {
+    "delivery_ledger": "view_or_anchor",
+    "demand_trace_graph": "view_or_anchor",
+    "dimension_object_mapping": "no_table",
+    "document_hu_link_view": "view_or_anchor",
+    "document_type": "view_or_anchor",
+    "doc_flow_rule": "runtime_managed",
+    "extension_package_installations": "runtime_managed",
+    "feature_flag_overrides": "runtime_managed",
+    "hierarchies": "no_table",
+    "internal_transfer_delivery": "view_or_anchor",
+    "internal_transfer_delivery_line": "view_or_anchor",
+    "line_type": "view_or_anchor",
+    "org_legal_entity": "view_or_anchor",
+    "org_sales_org": "view_or_anchor",
+    "package_deployments": "runtime_managed",
+    "party_archive": "view_or_anchor",
+    "party_internal": "view_or_anchor",
+    "permission_resource": "view_or_anchor",
+    "permission_resource_inheritance": "view_or_anchor",
+    "permission_set_dimension_scopes": "view_or_anchor",
+    "purchase_receipt_delivery": "view_or_anchor",
+    "purchase_receipt_delivery_line": "view_or_anchor",
+    "receipt": "view_or_anchor",
+    "receipt_line": "view_or_anchor",
+    "seed_deployments": "runtime_managed",
+    "shipment": "view_or_anchor",
+    "shipment_delivery": "view_or_anchor",
+    "shipment_delivery_line": "view_or_anchor",
+    "shipment_line": "view_or_anchor",
+    "supplier_uninvoiced_open_line": "view_or_anchor",
+    "transfer_shipment": "view_or_anchor",
+    "transfer_shipment_line": "view_or_anchor",
+    "work_order_cost": "view_or_anchor"
+  },
   "reports": [
+    {
+      "object_id": "absence_accrual_rule",
+      "table_name": "absence_accrual_rules",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "absence_certification",
+      "table_name": "absence_certifications",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "absence_eligibility_profile",
+      "table_name": "absence_eligibility_profiles",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "absence_ledger",
+      "table_name": "absence_ledgers",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "absence_plan",
+      "table_name": "absence_plans",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "absence_reason",
+      "table_name": "absence_reasons",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "absence_request",
+      "table_name": "absence_requests",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "absence_request_day",
+      "table_name": "absence_request_days",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "absence_type",
+      "table_name": "absence_types",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
     {
       "object_id": "address",
       "table_name": "addresses",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -21,10 +129,7 @@
       "table_name": "adjustments",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -32,10 +137,7 @@
       "table_name": "allocation_results",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -43,9 +145,7 @@
       "table_name": "allocation_rules",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -53,13 +153,15 @@
       "table_name": "annotations",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "target_code",
-        "target_name",
-        "category_label",
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "asset_category",
+      "table_name": "asset_categories",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -79,16 +181,43 @@
       "type_mismatches": []
     },
     {
+      "object_id": "assignment",
+      "table_name": "assignment",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "assignment_group",
+      "table_name": "assignment_groups",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "assignment_package",
+      "table_name": "assignment_packages",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "assignment_permission_grant",
+      "table_name": "assignment_permission_grant",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
       "object_id": "attachment",
       "table_name": "attachments",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "code",
-        "download_url",
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -96,9 +225,7 @@
       "table_name": "attachment_extractions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -106,9 +233,7 @@
       "table_name": "attachment_extraction_fields",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -116,12 +241,119 @@
       "table_name": "attachment_links",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "target_code",
-        "target_name",
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "attendance_daily_result",
+      "table_name": "attendance_daily_results",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "attendance_exception_appeal",
+      "table_name": "attendance_exception_appeals",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "attendance_group",
+      "table_name": "attendance_groups",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "attendance_group_member",
+      "table_name": "attendance_group_members",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "attendance_makeup_request",
+      "table_name": "attendance_makeup_requests",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "attendance_payroll_input",
+      "table_name": "attendance_payroll_inputs",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "attendance_payroll_input_line",
+      "table_name": "attendance_payroll_input_lines",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "attendance_period_summary",
+      "table_name": "attendance_period_summaries",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "attendance_punch_record",
+      "table_name": "attendance_punch_records",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "attendance_punch_rule",
+      "table_name": "attendance_punch_rules",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "attendance_schedule",
+      "table_name": "attendance_schedules",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "attendance_shift_pattern",
+      "table_name": "attendance_shift_patterns",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "attendance_shift_swap",
+      "table_name": "attendance_shift_swaps",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "attendance_work_time_system",
+      "table_name": "attendance_work_time_systems",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -129,9 +361,7 @@
       "table_name": "attribute_definitions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -139,9 +369,7 @@
       "table_name": "attribute_scopes",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -149,18 +377,7 @@
       "table_name": "audit_logs",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "action_kind",
-        "outcome",
-        "cascade_root_id",
-        "cascade_root_action",
-        "retention_until",
-        "prev_hash",
-        "row_hash",
-        "created_at_epoch",
-        "updated_at",
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -168,10 +385,15 @@
       "table_name": "automation_tasks",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "background_check",
+      "table_name": "background_checks",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -179,10 +401,7 @@
       "table_name": "batches",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -198,9 +417,119 @@
       "table_name": "batch_selection_policies",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "benefit_contribution",
+      "table_name": "benefit_contributions",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "benefit_coverage_rule",
+      "table_name": "benefit_coverage_rules",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "benefit_eligibility_criterion",
+      "table_name": "benefit_eligibility_criteria",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "benefit_eligibility_profile",
+      "table_name": "benefit_eligibility_profiles",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "benefit_enrollment",
+      "table_name": "benefit_enrollments",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "benefit_enrollment_dependent",
+      "table_name": "benefit_enrollment_dependents",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "benefit_enrollment_window",
+      "table_name": "benefit_enrollment_windows",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "benefit_group",
+      "table_name": "benefit_groups",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "benefit_option",
+      "table_name": "benefit_options",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "benefit_plan",
+      "table_name": "benefit_plans",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "benefit_plan_option",
+      "table_name": "benefit_plan_options",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "benefit_plan_year",
+      "table_name": "benefit_plan_years",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "benefit_program",
+      "table_name": "benefit_programs",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "benefit_rate",
+      "table_name": "benefit_rates",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -208,20 +537,7 @@
       "table_name": "business_objects",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "product_code",
-        "version_code",
-        "service_module_code",
-        "domain_name",
-        "sub_domain_name",
-        "service_module_name",
-        "version_name",
-        "relation_count",
-        "bo_category",
-        "bo_sub_category",
-        "category_config"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -229,10 +545,7 @@
       "table_name": "calc_details",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -240,9 +553,7 @@
       "table_name": "calc_procedures",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -250,9 +561,7 @@
       "table_name": "calc_procedure_steps",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -260,14 +569,7 @@
       "table_name": "calc_results",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "charge_source",
-        "target",
-        "allocation_basis",
-        "allocation_rule_id",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -275,11 +577,7 @@
       "table_name": "calendars",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -287,11 +585,7 @@
       "table_name": "calendar_days",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -299,10 +593,31 @@
       "table_name": "calendar_shifts",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "calibration_placement",
+      "table_name": "calibration_placements",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "calibration_session",
+      "table_name": "calibration_sessions",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "candidate",
+      "table_name": "candidates",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -310,10 +625,15 @@
       "table_name": "carriers",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "carrier_capability",
+      "table_name": "carrier_capability",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -321,9 +641,7 @@
       "table_name": "carrier_external_codes",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -331,9 +649,7 @@
       "table_name": "carrier_transport_modes",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -341,10 +657,7 @@
       "table_name": "cases",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -352,9 +665,7 @@
       "table_name": "case_actions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -362,9 +673,7 @@
       "table_name": "case_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -372,9 +681,15 @@
       "table_name": "case_links",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "case_message",
+      "table_name": "case_messages",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -382,10 +697,15 @@
       "table_name": "case_types",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "cash_drawer_session",
+      "table_name": "cash_drawer_sessions",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -393,14 +713,7 @@
       "table_name": "change_events",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "delivery_latency_seconds",
-        "status_reason",
-        "idempotency_key",
-        "dispatch_claimed_at",
-        "dispatch_claim_token",
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -408,10 +721,7 @@
       "table_name": "change_requests",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -419,9 +729,7 @@
       "table_name": "change_request_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -429,9 +737,79 @@
       "table_name": "change_subscriptions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "channel_after_sale",
+      "table_name": "channel_after_sales",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "channel_inbound_event",
+      "table_name": "channel_inbound_events",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "channel_listing",
+      "table_name": "channel_listings",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "channel_order_ext",
+      "table_name": "channel_order_exts",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "channel_order_raw",
+      "table_name": "channel_order_raws",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "channel_settlement_bill",
+      "table_name": "channel_settlement_bills",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "channel_settlement_line",
+      "table_name": "channel_settlement_lines",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "channel_shop",
+      "table_name": "channel_shops",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "classification_review",
+      "table_name": "classification_reviews",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -439,9 +817,7 @@
       "table_name": "collab_identity_alias",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -449,9 +825,31 @@
       "table_name": "collab_inbound_hold",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "compliance_def",
+      "table_name": "compliance_defs",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "compliance_requirement",
+      "table_name": "compliance_requirements",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "comp_time_ledger",
+      "table_name": "comp_time_ledgers",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -459,10 +857,7 @@
       "table_name": "configurations",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -470,10 +865,7 @@
       "table_name": "configuration_components",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -481,10 +873,7 @@
       "table_name": "configuration_values",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -492,10 +881,7 @@
       "table_name": "config_rules",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -503,10 +889,7 @@
       "table_name": "config_rule_terms",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -514,9 +897,7 @@
       "table_name": "consignment_consumptions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -524,9 +905,7 @@
       "table_name": "consignment_consumption_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -534,9 +913,7 @@
       "table_name": "consignment_settlements",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -544,9 +921,7 @@
       "table_name": "consignment_settlement_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -554,10 +929,7 @@
       "table_name": "container_types",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -565,10 +937,7 @@
       "table_name": "contracts",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -576,9 +945,15 @@
       "table_name": "contract_clauses",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "contract_clause_rule",
+      "table_name": "contract_clause_rules",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -586,10 +961,7 @@
       "table_name": "contract_clause_snapshots",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -597,10 +969,7 @@
       "table_name": "contract_links",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -608,10 +977,7 @@
       "table_name": "contract_obligations",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -619,10 +985,7 @@
       "table_name": "contract_revisions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -630,9 +993,7 @@
       "table_name": "contract_templates",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -640,9 +1001,7 @@
       "table_name": "contract_template_clauses",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -650,9 +1009,7 @@
       "table_name": "contract_template_versions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -660,9 +1017,7 @@
       "table_name": "contract_types",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -670,10 +1025,7 @@
       "table_name": "contract_versions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -681,11 +1033,7 @@
       "table_name": "control_parameter_defs",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -693,9 +1041,15 @@
       "table_name": "control_parameter_values",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "cost_allocation",
+      "table_name": "cost_allocations",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -703,10 +1057,7 @@
       "table_name": "cumulative_usages",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -714,11 +1065,7 @@
       "table_name": "currencies",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -726,10 +1073,7 @@
       "table_name": "currency_rates",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -737,12 +1081,7 @@
       "table_name": "customer_accounts",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "customer_type",
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -750,9 +1089,7 @@
       "table_name": "customer_consignment_consumptions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -760,9 +1097,7 @@
       "table_name": "customer_consignment_consumption_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -770,9 +1105,31 @@
       "table_name": "customer_consignment_sites",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "customer_credit_check_log",
+      "table_name": "customer_credit_check_logs",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "customer_credit_profile",
+      "table_name": "customer_credit_profiles",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "customer_credit_release_request",
+      "table_name": "customer_credit_release_requests",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -780,10 +1137,7 @@
       "table_name": "customer_invoices",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -791,9 +1145,7 @@
       "table_name": "customer_invoice_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -801,9 +1153,7 @@
       "table_name": "customer_invoice_schedules",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -811,10 +1161,7 @@
       "table_name": "customer_salesperson_assignments",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -822,10 +1169,7 @@
       "table_name": "customer_sales_orgs",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -841,11 +1185,47 @@
       "table_name": "data_permissions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "id",
-        "auto_generated",
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "decision_definition",
+      "table_name": "decision_definitions",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "decision_dependency",
+      "table_name": "decision_dependencies",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "decision_table",
+      "table_name": "decision_tables",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "decision_table_entry",
+      "table_name": "decision_table_entries",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "decision_variant",
+      "table_name": "decision_variants",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -853,47 +1233,6 @@
       "table_name": "deliveries",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
-      "type_mismatches": []
-    },
-    {
-      "object_id": "delivery_ledger",
-      "table_name": "v_delivery_line_unified",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "source_object",
-        "source_line_id",
-        "source_doc_id",
-        "delivery_no",
-        "doc_type",
-        "direction",
-        "header_status",
-        "line_no",
-        "schedule_id",
-        "order_line_id",
-        "item_id",
-        "uom_id",
-        "planned_qty",
-        "shipped_qty",
-        "arrived_qty",
-        "posted_qty",
-        "rejected_qty",
-        "rejection_reason_code",
-        "rejection_disposition",
-        "lot_no",
-        "serial_no",
-        "hu_no",
-        "hu_type",
-        "putaway_location_id",
-        "reversal_of_line_id",
-        "status",
-        "created_at",
-        "updated_at"
-      ],
       "extra_columns": [],
       "type_mismatches": []
     },
@@ -902,9 +1241,23 @@
       "table_name": "delivery_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "delivery_restriction",
+      "table_name": "delivery_restrictions",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "delivery_slot",
+      "table_name": "delivery_slots",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -912,35 +1265,6 @@
       "table_name": "demand_allocations",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
-      "type_mismatches": []
-    },
-    {
-      "object_id": "demand_trace_graph",
-      "table_name": "v_demand_trace_graph",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "layer",
-        "relation",
-        "source_object_type",
-        "source_object_id",
-        "source_line_id",
-        "target_object_type",
-        "target_object_id",
-        "target_line_id",
-        "qty",
-        "signed_qty",
-        "status",
-        "peg_type",
-        "plan_version",
-        "valid_from",
-        "valid_to",
-        "occurred_at"
-      ],
       "extra_columns": [],
       "type_mismatches": []
     },
@@ -949,9 +1273,15 @@
       "table_name": "demand_trace_links",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "dependent",
+      "table_name": "dependents",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -959,10 +1289,7 @@
       "table_name": "device_events",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -970,10 +1297,7 @@
       "table_name": "device_signal_mappings",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -981,11 +1305,7 @@
       "table_name": "divisions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -993,35 +1313,6 @@
       "table_name": "document_hu_links",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
-      "type_mismatches": []
-    },
-    {
-      "object_id": "document_hu_link_view",
-      "table_name": "document_hu_link_view",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "hu_id",
-        "hu_no",
-        "hu_status",
-        "hu_type",
-        "doc_type",
-        "doc_id",
-        "doc_no",
-        "doc_status",
-        "doc_date",
-        "line_id",
-        "line_no",
-        "direction",
-        "link_type",
-        "tentative",
-        "qty",
-        "org_id",
-        "created_at"
-      ],
       "extra_columns": [],
       "type_mismatches": []
     },
@@ -1030,33 +1321,6 @@
       "table_name": "document_serial_links",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
-      "type_mismatches": []
-    },
-    {
-      "object_id": "document_type",
-      "table_name": "document_types",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "code",
-        "name",
-        "category",
-        "default_line_type_id",
-        "number_sequence_id",
-        "status",
-        "description",
-        "created_at",
-        "scope_bo",
-        "milestone_flow",
-        "asn_required",
-        "pod_required",
-        "rejection_enabled",
-        "carrier_required",
-        "putaway_required"
-      ],
       "extra_columns": [],
       "type_mismatches": []
     },
@@ -1065,15 +1329,15 @@
       "table_name": "domains",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "product_code",
-        "version_code",
-        "version_name",
-        "relation_count",
-        "child_count",
-        "bo_density"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "do_not_rehire",
+      "table_name": "do_not_rehires",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1081,10 +1345,7 @@
       "table_name": "employees",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1092,9 +1353,15 @@
       "table_name": "employee_data_scopes",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "employee_payroll_profile",
+      "table_name": "employee_payroll_profiles",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1102,10 +1369,23 @@
       "table_name": "employee_shift_assignments",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "work_center_id",
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "employment",
+      "table_name": "employment",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "engagement",
+      "table_name": "engagements",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1113,11 +1393,7 @@
       "table_name": "engineering_changes",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1125,10 +1401,7 @@
       "table_name": "engineering_change_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1136,11 +1409,7 @@
       "table_name": "enum_types",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "dimension_count",
-        "value_count"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1148,10 +1417,7 @@
       "table_name": "enum_values",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "enum_type_name"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1175,10 +1441,7 @@
       "table_name": "equipment_downtimes",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1194,9 +1457,127 @@
       "table_name": "exclusion_groups",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "expense_advance",
+      "table_name": "expense_advances",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "expense_advance_application",
+      "table_name": "expense_advance_applications",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "expense_budget",
+      "table_name": "expense_budgets",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "expense_card_transaction",
+      "table_name": "expense_card_transactions",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "expense_category",
+      "table_name": "expense_categories",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "expense_claim",
+      "table_name": "expense_claims",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "expense_claim_allocation",
+      "table_name": "expense_claim_allocations",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "expense_claim_line",
+      "table_name": "expense_claim_lines",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "expense_compliance_finding",
+      "table_name": "expense_compliance_findings",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "expense_corporate_card",
+      "table_name": "expense_corporate_cards",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "expense_document_verification",
+      "table_name": "expense_document_verifications",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "expense_payment",
+      "table_name": "expense_payments",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "expense_policy",
+      "table_name": "expense_policies",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "expense_policy_rule",
+      "table_name": "expense_policy_rules",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "expense_request",
+      "table_name": "expense_requests",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1204,9 +1585,39 @@
       "table_name": "external_rate_sources",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "external_worker",
+      "table_name": "external_workers",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "external_worker_asset",
+      "table_name": "external_worker_assets",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "external_worker_invoice",
+      "table_name": "external_worker_invoices",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "external_work_order",
+      "table_name": "external_work_orders",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1214,9 +1625,7 @@
       "table_name": "factor_catalogs",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1224,9 +1633,23 @@
       "table_name": "filter_variants",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "freight_order",
+      "table_name": "freight_orders",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "freight_order_line",
+      "table_name": "freight_order_lines",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1234,10 +1657,31 @@
       "table_name": "fulfillment_orders",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "fulfillment_order_line",
+      "table_name": "fulfillment_order_lines",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "fulfillment_pickup",
+      "table_name": "fulfillment_pickups",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "fulfillment_pickup_line",
+      "table_name": "fulfillment_pickup_lines",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1245,9 +1689,39 @@
       "table_name": "fulfillment_routing_rules",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "fulfillment_source_profile",
+      "table_name": "fulfillment_source_profiles",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "gig_assignment",
+      "table_name": "gig_assignments",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "global_assignment",
+      "table_name": "global_assignments",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "goal",
+      "table_name": "goals",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1255,9 +1729,7 @@
       "table_name": "grir_accrual_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1265,10 +1737,7 @@
       "table_name": "grir_accrual_runs",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1276,9 +1745,7 @@
       "table_name": "group_data_permissions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1286,10 +1753,7 @@
       "table_name": "handling_units",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1297,9 +1761,7 @@
       "table_name": "handling_unit_items",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1307,10 +1769,7 @@
       "table_name": "hu_transactions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1318,9 +1777,7 @@
       "table_name": "import_staging_rows",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1328,9 +1785,7 @@
       "table_name": "incoterms",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1338,10 +1793,7 @@
       "table_name": "inspections",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1357,9 +1809,7 @@
       "table_name": "inspection_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1367,10 +1817,7 @@
       "table_name": "inspection_plans",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1378,9 +1825,7 @@
       "table_name": "inspection_plan_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1388,105 +1833,31 @@
       "table_name": "integration_connection",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
-      "object_id": "internal_transfer_delivery",
-      "table_name": "deliveries",
+      "object_id": "internal_opportunity",
+      "table_name": "internal_opportunities",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "created_by",
-        "updated_by",
-        "order_no",
-        "from_party_id",
-        "from_location_id",
-        "to_party_id",
-        "to_location_id",
-        "to_address_text",
-        "tracking_no",
-        "asn_no",
-        "title_transfer_point",
-        "shipped_at",
-        "arrived_at",
-        "posted_at",
-        "posted_out_at",
-        "posted_in_at",
-        "pod_ref",
-        "pod_received_at",
-        "org_id",
-        "purchase_org_id",
-        "project_id",
-        "source_doc_type",
-        "source_doc_id",
-        "source_doc_no",
-        "reversal_of_id",
-        "reversed_at",
-        "reversal_reason",
-        "reason_code",
-        "received_by",
-        "linked_delivery_id",
-        "document_type_id",
-        "inventory_org_id",
-        "return_to",
-        "document_category",
-        "source",
-        "staged_at",
-        "tenant_id",
-        "released_at",
-        "closed_at",
-        "cancelled_at",
-        "doc_version",
-        "dispatch_source",
-        "shipped_by",
-        "transit_mode",
-        "transit_location_id",
-        "transit_org_id",
-        "reopen_of_id",
-        "uid",
-        "version"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
-      "object_id": "internal_transfer_delivery_line",
-      "table_name": "delivery_lines",
+      "object_id": "interview",
+      "table_name": "interviews",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "created_by",
-        "updated_by",
-        "schedule_id",
-        "item_id",
-        "uom_id",
-        "shipped_qty",
-        "arrived_qty",
-        "posted_qty",
-        "rejected_qty",
-        "rejection_reason_code",
-        "rejection_disposition",
-        "lot_no",
-        "serial_no",
-        "hu_no",
-        "hu_type",
-        "putaway_location_id",
-        "reversal_of_line_id",
-        "order_id",
-        "project_task_id",
-        "source_line_id",
-        "billed_qty",
-        "tenant_id",
-        "variance_reason",
-        "charge_basis",
-        "asset_category_code",
-        "capitalization_flag",
-        "asset_card_status",
-        "work_order_operation_id",
-        "defect_type"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "interview_participants",
+      "table_name": "interview_participants",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1494,10 +1865,7 @@
       "table_name": "inventory_adjustments",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1505,9 +1873,15 @@
       "table_name": "inventory_adjustment_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "inventory_allocation_rule",
+      "table_name": "inventory_allocation_rules",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1515,10 +1889,7 @@
       "table_name": "inventory_balances",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1526,10 +1897,7 @@
       "table_name": "inventory_counts",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1537,9 +1905,7 @@
       "table_name": "inventory_count_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1547,10 +1913,7 @@
       "table_name": "inventory_issues",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1558,9 +1921,7 @@
       "table_name": "inventory_issue_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1568,10 +1929,23 @@
       "table_name": "inventory_locks",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "inventory_policy",
+      "table_name": "inventory_policies",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "inventory_quota_ledger",
+      "table_name": "inventory_quota_ledger",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1579,10 +1953,7 @@
       "table_name": "inventory_reservations",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1590,9 +1961,7 @@
       "table_name": "inventory_transactions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1600,11 +1969,7 @@
       "table_name": "items",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1616,15 +1981,35 @@
       "type_mismatches": []
     },
     {
+      "object_id": "item_barcode",
+      "table_name": "item_barcodes",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
       "object_id": "item_group",
       "table_name": "item_groups",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "item_group_attribute",
+      "table_name": "item_group_attributes",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "item_listing",
+      "table_name": "item_listings",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1632,11 +2017,7 @@
       "table_name": "item_structures",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1644,11 +2025,7 @@
       "table_name": "item_structure_attributes",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1656,11 +2033,7 @@
       "table_name": "item_structure_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1668,10 +2041,7 @@
       "table_name": "item_uom_conversions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1679,9 +2049,63 @@
       "table_name": "item_xrefs",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "job_application",
+      "table_name": "job_applications",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "job_family",
+      "table_name": "job_family",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "job_grade",
+      "table_name": "job_grade",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "journey",
+      "table_name": "journeys",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "journey_task",
+      "table_name": "journey_tasks",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "kb_article",
+      "table_name": "kb_articles",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "kb_article_feedback",
+      "table_name": "kb_article_feedback",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1693,31 +2117,11 @@
       "type_mismatches": []
     },
     {
-      "object_id": "line_type",
-      "table_name": "line_types",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "code",
-        "name",
-        "category",
-        "delivery_relevant",
-        "status",
-        "description",
-        "created_at",
-        "scope_bo"
-      ],
-      "extra_columns": [],
-      "type_mismatches": []
-    },
-    {
       "object_id": "line_type_assignment",
       "table_name": "line_type_assignments",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1725,11 +2129,7 @@
       "table_name": "locations",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1737,10 +2137,7 @@
       "table_name": "location_classes",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1748,9 +2145,7 @@
       "table_name": "location_class_container_types",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1758,10 +2153,7 @@
       "table_name": "location_formats",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1769,9 +2161,15 @@
       "table_name": "location_format_segments",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "location_fulfillment_profile",
+      "table_name": "location_fulfillment_profiles",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1779,10 +2177,7 @@
       "table_name": "lock_codes",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1790,9 +2185,7 @@
       "table_name": "lookup_sequences",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1812,16 +2205,75 @@
       "type_mismatches": []
     },
     {
+      "object_id": "member_account",
+      "table_name": "member_accounts",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "member_attribution",
+      "table_name": "member_attributions",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "member_channel_capability",
+      "table_name": "member_channel_capabilities",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "member_consent",
+      "table_name": "member_consents",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "member_growth_ledger",
+      "table_name": "member_growth_ledgers",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "member_identity",
+      "table_name": "member_identities",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "member_merge_log",
+      "table_name": "member_merge_logs",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "member_tier",
+      "table_name": "member_tiers",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
       "object_id": "menu",
       "table_name": "menus",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "created_at",
-        "created_by",
-        "updated_by",
-        "updated_at"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1837,9 +2289,15 @@
       "table_name": "message_occurrences",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "mobility_document",
+      "table_name": "mobility_documents",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1847,10 +2305,7 @@
       "table_name": "notification_deliveries",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "template_id",
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1858,10 +2313,47 @@
       "table_name": "number_sequences",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "object_change_log",
+      "table_name": "object_change_log",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "occupational_health_exam",
+      "table_name": "occupational_health_exams",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "occupational_health_exam_factor",
+      "table_name": "occupational_health_exam_factors",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "offer",
+      "table_name": "offers",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "offer_revisions",
+      "table_name": "offer_revisions",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1869,9 +2361,15 @@
       "table_name": "operation_resource_requirements",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "order_processing_rule",
+      "table_name": "order_processing_rules",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1879,10 +2377,7 @@
       "table_name": "orgs",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1890,24 +2385,14 @@
       "table_name": "org_data_permissions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
-      "object_id": "org_legal_entity",
-      "table_name": "org_legal_entity",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "code",
-        "name",
-        "org_type",
-        "parent_id",
-        "manager_id",
-        "status"
-      ],
+      "object_id": "org_hierarchy",
+      "table_name": "org_hierarchy",
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
@@ -1916,22 +2401,30 @@
       "table_name": "org_members",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
-      "object_id": "org_sales_org",
-      "table_name": "org_sales_org",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "code",
-        "name",
-        "org_type",
-        "status"
-      ],
+      "object_id": "org_unit",
+      "table_name": "org_unit",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "overtime_record",
+      "table_name": "overtime_records",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "overtime_request",
+      "table_name": "overtime_requests",
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
@@ -1940,9 +2433,7 @@
       "table_name": "pack_specs",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1958,10 +2449,7 @@
       "table_name": "parties",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -1969,25 +2457,6 @@
       "table_name": "party_addresses",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
-      "type_mismatches": []
-    },
-    {
-      "object_id": "party_archive",
-      "table_name": "party_archive",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "code",
-        "name",
-        "party_type",
-        "source",
-        "org_id",
-        "status"
-      ],
       "extra_columns": [],
       "type_mismatches": []
     },
@@ -2004,26 +2473,6 @@
       "table_name": "party_groups",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
-      "type_mismatches": []
-    },
-    {
-      "object_id": "party_internal",
-      "table_name": "party_internal",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "code",
-        "name",
-        "party_type",
-        "source",
-        "org_id",
-        "status"
-      ],
       "extra_columns": [],
       "type_mismatches": []
     },
@@ -2032,9 +2481,7 @@
       "table_name": "party_relations",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2042,10 +2489,7 @@
       "table_name": "party_tax_registrations",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2053,11 +2497,7 @@
       "table_name": "payment_terms",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2065,9 +2505,119 @@
       "table_name": "payment_term_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "payroll_export_profile",
+      "table_name": "payroll_export_profiles",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "payroll_item",
+      "table_name": "payroll_items",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "payroll_period",
+      "table_name": "payroll_periods",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "payroll_result_batch",
+      "table_name": "payroll_result_batches",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "payroll_result_line",
+      "table_name": "payroll_result_lines",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "payslip",
+      "table_name": "payslips",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "performance_cycle",
+      "table_name": "performance_cycles",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "performance_feedback",
+      "table_name": "performance_feedbacks",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "performance_review",
+      "table_name": "performance_reviews",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "performance_review_item",
+      "table_name": "performance_review_items",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "performance_review_participant",
+      "table_name": "performance_review_participants",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "performance_review_rating",
+      "table_name": "performance_review_ratings",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "performance_template",
+      "table_name": "performance_templates",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "performance_template_section",
+      "table_name": "performance_template_sections",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2092,39 +2642,6 @@
       "type_mismatches": []
     },
     {
-      "object_id": "permission_resource",
-      "table_name": "permissions",
-      "exists": true,
-      "missing_columns": [],
-      "extra_columns": [
-        "action",
-        "resource_id",
-        "scope"
-      ],
-      "type_mismatches": []
-    },
-    {
-      "object_id": "permission_resource_inheritance",
-      "table_name": "data_permission_rules",
-      "exists": true,
-      "missing_columns": [],
-      "extra_columns": [
-        "permission_level",
-        "permission_set_id",
-        "condition_display",
-        "dimension_code",
-        "condition",
-        "scope_mode",
-        "is_denied",
-        "inherit_to_children",
-        "propagate_to_parents",
-        "source_table",
-        "source_id",
-        "expires_at"
-      ],
-      "type_mismatches": []
-    },
-    {
       "object_id": "permission_rule",
       "table_name": "permission_rules",
       "exists": true,
@@ -2137,9 +2654,7 @@
       "table_name": "permission_sets",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2161,16 +2676,56 @@
       "type_mismatches": []
     },
     {
-      "object_id": "permission_set_dimension_scopes",
-      "table_name": "permission_set_dimension_scopes",
+      "object_id": "permission_set_permission",
+      "table_name": "permission_set_permissions",
       "exists": true,
       "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
-      "object_id": "permission_set_permission",
-      "table_name": "permission_set_permissions",
+      "object_id": "person_bank_account",
+      "table_name": "person_bank_accounts",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "person_change_request_line",
+      "table_name": "person_change_request_lines",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "person_contact",
+      "table_name": "person_contacts",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "person_document",
+      "table_name": "person_documents",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "person_document_type",
+      "table_name": "person_document_types",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "person_identification",
+      "table_name": "person_identifications",
       "exists": true,
       "missing_columns": [],
       "extra_columns": [],
@@ -2181,11 +2736,71 @@
       "table_name": "person_profiles",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "person_skill",
+      "table_name": "person_skills",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "person_skill_evidence",
+      "table_name": "person_skill_evidences",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "piece_rate_record",
+      "table_name": "piece_rate_records",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "piece_rate_rule",
+      "table_name": "piece_rate_rules",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "piece_rate_rule_tier",
+      "table_name": "piece_rate_rule_tiers",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "piece_rate_warning",
+      "table_name": "piece_rate_warnings",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "position",
+      "table_name": "position",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "position_permission_set",
+      "table_name": "position_permission_sets",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2193,9 +2808,7 @@
       "table_name": "pricing_determinations",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2203,9 +2816,7 @@
       "table_name": "pricing_periods",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2213,9 +2824,7 @@
       "table_name": "print_bindings",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2223,9 +2832,7 @@
       "table_name": "print_runs",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2233,9 +2840,23 @@
       "table_name": "print_templates",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "probation",
+      "table_name": "probation",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "process_instance",
+      "table_name": "process_instances",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2243,9 +2864,7 @@
       "table_name": "process_instructions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2253,12 +2872,7 @@
       "table_name": "products",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "child_count",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2282,10 +2896,7 @@
       "table_name": "production_versions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2293,10 +2904,7 @@
       "table_name": "projects",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2304,10 +2912,7 @@
       "table_name": "project_structure_baselines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2315,10 +2920,7 @@
       "table_name": "project_tasks",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2326,10 +2928,31 @@
       "table_name": "project_task_dependencies",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "promotion",
+      "table_name": "promotions",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "promotion_rule",
+      "table_name": "promotion_rules",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "promotion_scope",
+      "table_name": "promotion_scopes",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2337,10 +2960,7 @@
       "table_name": "purchase_contracts",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2348,9 +2968,7 @@
       "table_name": "purchase_contract_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2358,9 +2976,7 @@
       "table_name": "purchase_contract_schedules",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2368,10 +2984,7 @@
       "table_name": "purchase_orders",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2379,9 +2992,7 @@
       "table_name": "purchase_order_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2389,79 +3000,71 @@
       "table_name": "purchase_order_schedules",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
-      "object_id": "purchase_receipt_delivery",
-      "table_name": "deliveries",
+      "object_id": "purchase_pricing_determination",
+      "table_name": "purchase_pricing_determinations",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "created_by",
-        "updated_by",
-        "order_id",
-        "order_no",
-        "from_location_id",
-        "to_party_id",
-        "to_address_text",
-        "carrier_name",
-        "tracking_no",
-        "waybill_no",
-        "shipped_at",
-        "posted_at",
-        "posted_out_at",
-        "posted_in_at",
-        "pod_ref",
-        "pod_received_at",
-        "reversed_at",
-        "reversal_reason",
-        "reason_code",
-        "linked_delivery_id",
-        "document_category",
-        "source",
-        "staged_at",
-        "tenant_id",
-        "released_at",
-        "closed_at",
-        "cancelled_at",
-        "doc_version",
-        "dispatch_source",
-        "shipped_by",
-        "transit_mode",
-        "transit_location_id",
-        "transit_org_id",
-        "reopen_of_id",
-        "uid",
-        "version"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
-      "object_id": "purchase_receipt_delivery_line",
-      "table_name": "delivery_lines",
+      "object_id": "qualification_def",
+      "table_name": "qualification_defs",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "created_by",
-        "updated_by",
-        "planned_qty",
-        "shipped_qty",
-        "posted_qty",
-        "remark",
-        "project_task_id",
-        "billed_qty",
-        "tenant_id",
-        "variance_reason",
-        "charge_basis",
-        "asset_category_code",
-        "capitalization_flag",
-        "asset_card_status",
-        "work_order_operation_id",
-        "defect_type"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "qualification_evidence",
+      "table_name": "qualification_evidences",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "qualification_holding",
+      "table_name": "qualification_holdings",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "qualification_requirement",
+      "table_name": "qualification_requirements",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "qualification_verification",
+      "table_name": "qualification_verifications",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "rate_card",
+      "table_name": "rate_cards",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "rate_card_line",
+      "table_name": "rate_card_lines",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2469,13 +3072,7 @@
       "table_name": "rate_records",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "qty_from",
-        "qty_to",
-        "ship_to_location_id",
-        "tenant_id",
-        "source_response_line_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2483,12 +3080,7 @@
       "table_name": "rate_tables",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "scope_bo",
-        "tenant_id",
-        "source_negotiation_id",
-        "supplier_party_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2496,9 +3088,23 @@
       "table_name": "rate_types",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "rating_scale",
+      "table_name": "rating_scales",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "rating_scale_level",
+      "table_name": "rating_scale_levels",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2512,421 +3118,104 @@
     {
       "object_id": "rebate_accrual",
       "table_name": "rebate_accrual",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "contract_id",
-        "contract_version",
-        "period",
-        "accrual_type",
-        "amount",
-        "currency",
-        "status",
-        "posted_at",
-        "reversed_at",
-        "gl_batch_id",
-        "reversal_of_accrual_id",
-        "settlement_id",
-        "fact_hash",
-        "manual_reason",
-        "manual_by",
-        "remark",
-        "created_at",
-        "updated_at",
-        "created_by",
-        "updated_by"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "rebate_accrual_calendar",
       "table_name": "rebate_accrual_calendars",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "contract_id",
-        "contract_version",
-        "period_code",
-        "period_start",
-        "period_end",
-        "execution_date",
-        "status",
-        "accrual_id",
-        "remark",
-        "created_at",
-        "updated_at",
-        "created_by",
-        "updated_by"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "rebate_condition",
       "table_name": "rebate_condition",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "contract_id",
-        "role",
-        "rate_type_id",
-        "rate_record_id",
-        "estimate_rate",
-        "estimate_type",
-        "tax_inclusive",
-        "valid_from",
-        "valid_to",
-        "status",
-        "created_at",
-        "updated_at",
-        "created_by",
-        "updated_by"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "rebate_contract",
       "table_name": "rebate_contract",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "code",
-        "contract_type_id",
-        "direction",
-        "name",
-        "partner_id",
-        "currency",
-        "valid_from",
-        "valid_to",
-        "settlement_basis",
-        "accrual_basis",
-        "accrual_frequency",
-        "tier_mode",
-        "achievement_mode",
-        "partial_mode",
-        "settlement_method",
-        "rounding_mode",
-        "rounding_scale",
-        "approval_required",
-        "conversion_date_type",
-        "fixed_rate",
-        "tax_inclusive",
-        "tax_code_id",
-        "status",
-        "version",
-        "parent_version_id",
-        "approved_at",
-        "released_at",
-        "closed_at",
-        "remark",
-        "created_at",
-        "updated_at",
-        "created_by",
-        "updated_by"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "rebate_contract_type",
       "table_name": "rebate_contract_type",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "code",
-        "name",
-        "description",
-        "direction",
-        "default_conversion_date_type",
-        "default_fixed_rate",
-        "default_tax_code_id",
-        "default_settlement_basis",
-        "default_accrual_basis",
-        "default_accrual_frequency",
-        "default_tier_mode",
-        "default_partial_mode",
-        "default_settlement_method",
-        "default_rounding_mode",
-        "default_rounding_scale",
-        "allow_negative_rebate",
-        "allow_clawback",
-        "approval_required",
-        "approval_threshold",
-        "number_sequence_id",
-        "calendar_template",
-        "status",
-        "created_at",
-        "updated_at",
-        "created_by",
-        "updated_by"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "rebate_eligibility",
       "table_name": "rebate_eligibility",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "contract_id",
-        "seq",
-        "match_level",
-        "key_schema_id",
-        "match_values",
-        "include_exclude",
-        "amount_basis",
-        "uom",
-        "uom_factor",
-        "date_basis_override",
-        "priority",
-        "status",
-        "created_at",
-        "updated_at",
-        "created_by",
-        "updated_by"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "rebate_settlement",
       "table_name": "rebate_settlement",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "code",
-        "contract_id",
-        "calendar_id",
-        "settlement_type",
-        "period_from",
-        "period_to",
-        "contract_version",
-        "settlement_method",
-        "approval_required",
-        "approval_status",
-        "approval_policy_code",
-        "approval_snapshot",
-        "rejected_by",
-        "fulfillment_doc_type",
-        "fulfillment_doc_id",
-        "rejected_at",
-        "reject_reason",
-        "tax_inclusive",
-        "settlement_rate",
-        "rate_date",
-        "status",
-        "gross_amount",
-        "previously_settled",
-        "accrual_reversed",
-        "net_amount",
-        "tax_amount",
-        "currency",
-        "snapshot_id",
-        "calc_result_id",
-        "reference_settlement_id",
-        "credit_invoice_id",
-        "attempt",
-        "approved_by",
-        "approved_at",
-        "posted_at",
-        "remark",
-        "created_at",
-        "updated_at",
-        "created_by",
-        "updated_by"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "rebate_settlement_calendar",
       "table_name": "rebate_settlement_calendar",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "contract_id",
-        "seq",
-        "settlement_type",
-        "period_from",
-        "period_to",
-        "reference_date_type",
-        "reference_date",
-        "execution_date",
-        "status",
-        "settlement_id",
-        "remark",
-        "created_at",
-        "updated_at",
-        "created_by",
-        "updated_by"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "rebate_settlement_line",
       "table_name": "rebate_settlement_line",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "settlement_id",
-        "line_no",
-        "item_id",
-        "category_id",
-        "rate_record_id",
-        "tier_from",
-        "tier_to",
-        "volume_amount",
-        "volume_qty",
-        "rate",
-        "amount",
-        "tax_amount",
-        "tax_code_id",
-        "tax_rate_percent",
-        "tax_source",
-        "basis",
-        "created_at",
-        "updated_at",
-        "created_by",
-        "updated_by"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "rebate_settlement_run",
       "table_name": "rebate_settlement_run",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "run_no",
-        "execution_date",
-        "contract_id",
-        "settlement_type",
-        "status",
-        "total_count",
-        "success_count",
-        "skipped_count",
-        "error_count",
-        "result_json",
-        "attempt",
-        "started_at",
-        "finished_at",
-        "remark",
-        "created_at",
-        "updated_at",
-        "created_by",
-        "updated_by"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "rebate_volume_snapshot",
       "table_name": "rebate_volume_snapshot",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "contract_id",
-        "contract_version",
-        "period_from",
-        "period_to",
-        "amount_basis",
-        "total_volume",
-        "total_qty",
-        "currency",
-        "uom",
-        "accrual_basis",
-        "settlement_basis",
-        "exchange_rate",
-        "rate_source",
-        "rate_date",
-        "fact_count",
-        "detail_json",
-        "config_hash",
-        "computed_at",
-        "created_at",
-        "updated_at",
-        "created_by",
-        "updated_by"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
-      "object_id": "receipt",
-      "table_name": "receipts",
-      "exists": false,
-      "missing_columns": [
-        "created_by",
-        "updated_by",
-        "document_type_id",
-        "id",
-        "receipt_no",
-        "receipt_date",
-        "actual_arrival_date",
-        "source_doc_type",
-        "source_doc_id",
-        "source_doc_no",
-        "received_from_party_id",
-        "reason_code",
-        "supplier_party_id",
-        "supplier_delivery_no",
-        "org_id",
-        "purchase_org_id",
-        "inventory_org_id",
-        "deliver_to_location_id",
-        "project_id",
-        "received_by",
-        "status",
-        "reversal_of_receipt_id",
-        "return_to",
-        "reversed_at",
-        "remark",
-        "created_at",
-        "updated_at"
-      ],
+      "object_id": "recertification_task",
+      "table_name": "recertification_tasks",
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
-      "object_id": "receipt_line",
-      "table_name": "receipt_lines",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "receipt_id",
-        "line_no",
-        "schedule_id",
-        "source_line_id",
-        "order_id",
-        "order_line_id",
-        "work_order_operation_id",
-        "charge_basis",
-        "asset_category_code",
-        "capitalization_flag",
-        "asset_card_status",
-        "item_id",
-        "project_task_id",
-        "uom_id",
-        "qty_received",
-        "qty_rejected",
-        "defect_type",
-        "rejection_reason_code",
-        "rejection_disposition",
-        "lot_no",
-        "serial_no",
-        "hu_no",
-        "hu_type",
-        "putaway_location_id",
-        "status",
-        "reversal_of_line_id",
-        "created_at",
-        "updated_at"
-      ],
+      "object_id": "recruiting_requisition",
+      "table_name": "recruiting_requisitions",
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
@@ -2935,9 +3224,7 @@
       "table_name": "regions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2945,32 +3232,15 @@
       "table_name": "relationships",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "product_code",
-        "version_code",
-        "relation_type_name",
-        "relation_type_name_en",
-        "relation_category",
-        "source_bo_name",
-        "target_bo_name",
-        "category_label",
-        "category_type",
-        "activity_label",
-        "domain_relation",
-        "sub_domain_relation",
-        "module_relation",
-        "is_in_scope",
-        "source_domain_name",
-        "source_sub_domain_name",
-        "source_service_module_name",
-        "target_domain_name",
-        "target_sub_domain_name",
-        "target_service_module_name",
-        "version_name",
-        "source_bo_code",
-        "target_bo_code"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "repatriation_plan",
+      "table_name": "repatriation_plans",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2978,10 +3248,7 @@
       "table_name": "requisitions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2989,9 +3256,7 @@
       "table_name": "requisition_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -2999,10 +3264,7 @@
       "table_name": "resources",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3010,9 +3272,7 @@
       "table_name": "resource_assignments",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3020,9 +3280,7 @@
       "table_name": "resource_availabilities",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3030,10 +3288,7 @@
       "table_name": "resource_capabilities",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3041,10 +3296,7 @@
       "table_name": "resource_capacities",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3052,10 +3304,7 @@
       "table_name": "resource_groups",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3063,10 +3312,7 @@
       "table_name": "resource_group_members",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3074,10 +3320,7 @@
       "table_name": "resource_rates",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3085,10 +3328,71 @@
       "table_name": "resource_territory_assignments",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "retail_payment",
+      "table_name": "retail_payments",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "retail_return",
+      "table_name": "retail_returns",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "retail_return_line",
+      "table_name": "retail_return_lines",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "retail_transaction",
+      "table_name": "retail_transactions",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "retail_transaction_discount",
+      "table_name": "retail_transaction_discounts",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "retail_transaction_line",
+      "table_name": "retail_transaction_lines",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "rule_custom_field",
+      "table_name": "rule_custom_fields",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "rule_hit_log",
+      "table_name": "rule_hit_logs",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3096,9 +3400,7 @@
       "table_name": "holds",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3110,14 +3412,19 @@
       "type_mismatches": []
     },
     {
+      "object_id": "safety_permit",
+      "table_name": "safety_permits",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
       "object_id": "salesperson",
       "table_name": "salespersons",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3125,10 +3432,7 @@
       "table_name": "salesperson_territory_assignments",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3136,10 +3440,7 @@
       "table_name": "sales_contracts",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3147,9 +3448,7 @@
       "table_name": "sales_contract_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3157,9 +3456,7 @@
       "table_name": "sales_contract_schedules",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3167,10 +3464,15 @@
       "table_name": "sales_orders",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "sales_order_billing_plan",
+      "table_name": "sales_order_billing_plans",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3178,9 +3480,7 @@
       "table_name": "sales_order_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3188,11 +3488,7 @@
       "table_name": "sales_order_schedules",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "delivery_id",
-        "delivered_qty",
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3200,10 +3496,7 @@
       "table_name": "sales_quotations",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3211,10 +3504,7 @@
       "table_name": "sales_quotation_conversions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3222,9 +3512,31 @@
       "table_name": "sales_quotation_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "security_access",
+      "table_name": "security_accesses",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "security_member_exception",
+      "table_name": "security_member_exception",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "self_service_request_payload",
+      "table_name": "self_service_request_payloads",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3232,10 +3544,7 @@
       "table_name": "serial_numbers",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3243,9 +3552,7 @@
       "table_name": "serial_transactions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3253,10 +3560,7 @@
       "table_name": "service_catalog_items",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3264,9 +3568,7 @@
       "table_name": "service_events",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3274,18 +3576,15 @@
       "table_name": "service_modules",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "product_code",
-        "version_code",
-        "sub_domain_code",
-        "domain_name",
-        "sub_domain_name",
-        "version_name",
-        "relation_count",
-        "child_count",
-        "bo_density"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "service_quality_plan",
+      "table_name": "service_quality_plans",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3293,10 +3592,7 @@
       "table_name": "service_requests",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3304,9 +3600,7 @@
       "table_name": "service_request_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3314,305 +3608,62 @@
       "table_name": "shifts",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
-      "type_mismatches": []
-    },
-    {
-      "object_id": "shipment",
-      "table_name": "shipments",
-      "exists": false,
-      "missing_columns": [
-        "created_by",
-        "updated_by",
-        "document_type_id",
-        "id",
-        "delivery_no",
-        "order_id",
-        "project_id",
-        "ship_from_location_id",
-        "ship_to_party_id",
-        "ship_to_address_text",
-        "carrier_name",
-        "tracking_no",
-        "waybill_no",
-        "planned_ship_date",
-        "actual_ship_date",
-        "actual_arrival_date",
-        "signature_ref",
-        "reversed_at",
-        "reversal_reason",
-        "status",
-        "source",
-        "remark",
-        "created_at",
-        "updated_at"
-      ],
-      "extra_columns": [],
-      "type_mismatches": []
-    },
-    {
-      "object_id": "shipment_delivery",
-      "table_name": "deliveries",
-      "exists": true,
-      "missing_columns": [],
-      "extra_columns": [
-        "created_by",
-        "updated_by",
-        "order_no",
-        "from_party_id",
-        "to_location_id",
-        "asn_no",
-        "posted_at",
-        "posted_out_at",
-        "posted_in_at",
-        "status",
-        "org_id",
-        "purchase_org_id",
-        "source_doc_type",
-        "source_doc_id",
-        "source_doc_no",
-        "reversal_of_id",
-        "reason_code",
-        "received_by",
-        "linked_delivery_id",
-        "inventory_org_id",
-        "return_to",
-        "staged_at",
-        "tenant_id",
-        "released_at",
-        "closed_at",
-        "cancelled_at",
-        "doc_version",
-        "dispatch_source",
-        "shipped_by",
-        "transit_mode",
-        "transit_location_id",
-        "transit_org_id",
-        "reopen_of_id",
-        "uid",
-        "version"
-      ],
-      "type_mismatches": []
-    },
-    {
-      "object_id": "shipment_delivery_line",
-      "table_name": "delivery_lines",
-      "exists": true,
-      "missing_columns": [],
-      "extra_columns": [
-        "created_by",
-        "updated_by",
-        "shipped_qty",
-        "arrived_qty",
-        "posted_qty",
-        "rejected_qty",
-        "rejection_reason_code",
-        "rejection_disposition",
-        "putaway_location_id",
-        "reversal_of_line_id",
-        "remark",
-        "order_id",
-        "source_line_id",
-        "tenant_id",
-        "variance_reason",
-        "charge_basis",
-        "asset_category_code",
-        "capitalization_flag",
-        "asset_card_status",
-        "work_order_operation_id",
-        "defect_type"
-      ],
-      "type_mismatches": []
-    },
-    {
-      "object_id": "shipment_line",
-      "table_name": "shipment_lines",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "delivery_id",
-        "schedule_id",
-        "order_line_id",
-        "item_id",
-        "project_task_id",
-        "uom_id",
-        "qty",
-        "lot_no",
-        "serial_no",
-        "hu_no",
-        "status",
-        "created_at",
-        "updated_at"
-      ],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "signature_document",
       "table_name": "signature_documents",
-      "exists": false,
-      "missing_columns": [
-        "created_at",
-        "created_by",
-        "updated_by",
-        "id",
-        "request_id",
-        "version_no",
-        "source_attachment_id",
-        "file_name",
-        "mime_type",
-        "sha256_before",
-        "sha256_after",
-        "signed_attachment_id",
-        "status",
-        "page_count"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "signature_event",
       "table_name": "signature_events",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "request_id",
-        "task_id",
-        "provider_id",
-        "event_type",
-        "provider_event_id",
-        "source",
-        "occurred_at",
-        "payload_json",
-        "payload_hash",
-        "prev_hash",
-        "event_hash"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "signature_evidence_bundle",
       "table_name": "signature_evidence_bundles",
-      "exists": false,
-      "missing_columns": [
-        "created_at",
-        "created_by",
-        "updated_by",
-        "id",
-        "request_id",
-        "status",
-        "attachment_id",
-        "manifest_json",
-        "sha256",
-        "generated_at"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "signature_participant",
       "table_name": "signature_participants",
-      "exists": false,
-      "missing_columns": [
-        "created_at",
-        "created_by",
-        "updated_by",
-        "id",
-        "request_id",
-        "role",
-        "party_type",
-        "party_ref_id",
-        "display_name",
-        "email",
-        "mobile",
-        "auth_level",
-        "order_no"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "signature_provider",
       "table_name": "signature_providers",
-      "exists": false,
-      "missing_columns": [
-        "created_at",
-        "created_by",
-        "updated_by",
-        "id",
-        "code",
-        "name",
-        "adapter",
-        "endpoint",
-        "credential_ref",
-        "capabilities_json",
-        "compliance_json",
-        "region",
-        "deployment",
-        "is_active"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "signature_request",
       "table_name": "signature_requests",
-      "exists": false,
-      "missing_columns": [
-        "created_at",
-        "created_by",
-        "updated_by",
-        "id",
-        "request_no",
-        "scene",
-        "origin",
-        "business_object_type",
-        "business_object_id",
-        "provider_id",
-        "provider_request_id",
-        "subject",
-        "status",
-        "auth_level_required",
-        "expires_at",
-        "submitted_at",
-        "completed_at",
-        "idempotency_key",
-        "requested_by",
-        "remark"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
     {
       "object_id": "signature_task",
       "table_name": "signature_tasks",
-      "exists": false,
-      "missing_columns": [
-        "created_at",
-        "created_by",
-        "updated_by",
-        "id",
-        "request_id",
-        "participant_id",
-        "document_id",
-        "action",
-        "seq",
-        "status",
-        "provider_task_id",
-        "access_token_hash",
-        "token_expires_at",
-        "sent_at",
-        "viewed_at",
-        "signed_at",
-        "declined_at",
-        "decline_reason",
-        "sign_ip",
-        "sign_user_agent"
-      ],
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
@@ -3621,10 +3672,47 @@
       "table_name": "skills",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "skill_alias",
+      "table_name": "skill_aliases",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "skill_external_mapping",
+      "table_name": "skill_external_mappings",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "skill_proficiency_level",
+      "table_name": "skill_proficiency_levels",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "skill_relation",
+      "table_name": "skill_relations",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "skill_requirement",
+      "table_name": "skill_requirements",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3632,10 +3720,7 @@
       "table_name": "sla_coverages",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3643,10 +3728,7 @@
       "table_name": "sla_coverage_rules",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3654,10 +3736,15 @@
       "table_name": "sla_milestones",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "social_insurance_city",
+      "table_name": "social_insurance_cities",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3665,9 +3752,7 @@
       "table_name": "sourcing_mode_policies",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3675,9 +3760,7 @@
       "table_name": "sourcing_rules",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3685,9 +3768,7 @@
       "table_name": "sourcing_rule_assignments",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3695,9 +3776,15 @@
       "table_name": "sourcing_rule_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "stock_segment_stocking_policy",
+      "table_name": "stock_segment_stocking_policies",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3709,21 +3796,139 @@
       "type_mismatches": []
     },
     {
+      "object_id": "store_calendar",
+      "table_name": "store_calendars",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "store_cash_register",
+      "table_name": "store_cash_registers",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "store_day_close",
+      "table_name": "store_day_closes",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "store_day_close_line",
+      "table_name": "store_day_close_lines",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "store_profile",
+      "table_name": "store_profiles",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "store_receipt_note",
+      "table_name": "store_receipt_notes",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "store_shift",
+      "table_name": "store_shifts",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "store_shift_declaration",
+      "table_name": "store_shift_declarations",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "store_stock_clearance",
+      "table_name": "store_stock_clearances",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "store_stock_clearance_line",
+      "table_name": "store_stock_clearance_lines",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
       "object_id": "sub_domain",
       "table_name": "sub_domains",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "product_code",
-        "version_code",
-        "domain_code",
-        "domain_name",
-        "version_name",
-        "relation_count",
-        "child_count",
-        "bo_density"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "supplier_form_answer",
+      "table_name": "supplier_form_answer",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "supplier_form_response",
+      "table_name": "supplier_form_response",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "supplier_form_template",
+      "table_name": "supplier_form_template",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "supplier_form_template_version",
+      "table_name": "supplier_form_template_version",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "supplier_item_info",
+      "table_name": "supplier_item_infos",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "supplier_lifecycle_process",
+      "table_name": "supplier_lifecycle_process",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3731,9 +3936,7 @@
       "table_name": "supplier_negotiations",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3741,9 +3944,7 @@
       "table_name": "supplier_negotiation_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3751,9 +3952,23 @@
       "table_name": "supplier_negotiation_suppliers",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "supplier_process_participant",
+      "table_name": "supplier_process_participant",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "supplier_qualification",
+      "table_name": "supplier_qualification",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3761,9 +3976,7 @@
       "table_name": "supplier_responses",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3771,49 +3984,6 @@
       "table_name": "supplier_response_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
-      "type_mismatches": []
-    },
-    {
-      "object_id": "supplier_uninvoiced_open_line",
-      "table_name": "v_supplier_uninvoiced_open_line",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "source_object",
-        "source_line_id",
-        "source_doc_id",
-        "source_doc_no",
-        "match_mode",
-        "basis",
-        "pool",
-        "supplier_account_id",
-        "supplier_party_id",
-        "item_id",
-        "uom_id",
-        "order_id",
-        "order_line_id",
-        "schedule_id",
-        "base_qty",
-        "consumed_qty",
-        "open_qty",
-        "draft_qty",
-        "valuation_price",
-        "price_source",
-        "currency_code",
-        "exchange_rate",
-        "posting_date",
-        "accrual_eligible",
-        "open_amount",
-        "anchor_status",
-        "promised_date",
-        "tenant_id",
-        "bucket",
-        "aging_days",
-        "aging_bucket"
-      ],
       "extra_columns": [],
       "type_mismatches": []
     },
@@ -3822,10 +3992,7 @@
       "table_name": "tasks",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3841,9 +4008,7 @@
       "table_name": "task_events",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3859,10 +4024,7 @@
       "table_name": "task_groups",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3870,9 +4032,7 @@
       "table_name": "task_kind_profiles",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3880,9 +4040,7 @@
       "table_name": "task_runs",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3890,9 +4048,7 @@
       "table_name": "task_templates",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3900,9 +4056,7 @@
       "table_name": "task_worklogs",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3910,11 +4064,7 @@
       "table_name": "tax_classifications",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3922,11 +4072,7 @@
       "table_name": "tax_codes",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3934,10 +4080,7 @@
       "table_name": "tax_rates",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3953,10 +4096,7 @@
       "table_name": "territories",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3964,10 +4104,7 @@
       "table_name": "territory_account_assignments",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -3987,13 +4124,35 @@
       "type_mismatches": []
     },
     {
+      "object_id": "timesheet",
+      "table_name": "timesheets",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "timesheet_line",
+      "table_name": "timesheet_lines",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
       "object_id": "time_entry",
       "table_name": "time_entries",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "time_entry_code",
+      "table_name": "time_entry_codes",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4001,10 +4160,7 @@
       "table_name": "transfer_orders",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4012,46 +4168,6 @@
       "table_name": "transfer_order_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
-      "type_mismatches": []
-    },
-    {
-      "object_id": "transfer_shipment",
-      "table_name": "transfer_shipments",
-      "exists": false,
-      "missing_columns": [
-        "created_by",
-        "updated_by",
-        "id",
-        "shipment_no",
-        "transfer_order_id",
-        "ship_date",
-        "carrier_name",
-        "waybill_no",
-        "status",
-        "remark",
-        "created_at",
-        "updated_at"
-      ],
-      "extra_columns": [],
-      "type_mismatches": []
-    },
-    {
-      "object_id": "transfer_shipment_line",
-      "table_name": "transfer_shipment_lines",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "transfer_shipment_id",
-        "line_no",
-        "transfer_order_line_id",
-        "qty",
-        "remark",
-        "created_at",
-        "updated_at"
-      ],
       "extra_columns": [],
       "type_mismatches": []
     },
@@ -4060,10 +4176,7 @@
       "table_name": "transport_appointments",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4079,10 +4192,7 @@
       "table_name": "transport_lanes",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4090,9 +4200,7 @@
       "table_name": "transport_modes",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4100,10 +4208,7 @@
       "table_name": "transport_services",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4111,9 +4216,7 @@
       "table_name": "type_definitions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4121,12 +4224,7 @@
       "table_name": "uoms",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "uom_type",
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4134,10 +4232,7 @@
       "table_name": "uom_conversions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4145,11 +4240,7 @@
       "table_name": "uom_groups",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4157,9 +4248,7 @@
       "table_name": "usage_groups",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4167,15 +4256,7 @@
       "table_name": "users",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "status_entered_at",
-        "updated_at",
-        "current_status_duration_days",
-        "inactive_days",
-        "account_age_days",
-        "password",
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4183,12 +4264,7 @@
       "table_name": "vendor_accounts",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "vendor_type",
-        "updated_at",
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4196,102 +4272,23 @@
       "table_name": "vendor_invoices",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
-      "type_mismatches": [
-        {
-          "column": "exchange_rate",
-          "declared": "REAL",
-          "actual": "NUMERIC(18,8)"
-        },
-        {
-          "column": "net_amount",
-          "declared": "REAL",
-          "actual": "NUMERIC(18,4)"
-        },
-        {
-          "column": "tax_amount",
-          "declared": "REAL",
-          "actual": "NUMERIC(18,4)"
-        },
-        {
-          "column": "gross_amount",
-          "declared": "REAL",
-          "actual": "NUMERIC(18,4)"
-        },
-        {
-          "column": "rounding_diff",
-          "declared": "REAL",
-          "actual": "NUMERIC(18,4)"
-        }
-      ]
+      "extra_columns": [],
+      "type_mismatches": []
     },
     {
       "object_id": "vendor_invoice_line",
       "table_name": "vendor_invoice_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
-      "type_mismatches": [
-        {
-          "column": "qty",
-          "declared": "REAL",
-          "actual": "NUMERIC(18,4)"
-        },
-        {
-          "column": "unit_price",
-          "declared": "REAL",
-          "actual": "NUMERIC(18,6)"
-        },
-        {
-          "column": "net_amount",
-          "declared": "REAL",
-          "actual": "NUMERIC(18,4)"
-        },
-        {
-          "column": "tax_amount",
-          "declared": "REAL",
-          "actual": "NUMERIC(18,4)"
-        },
-        {
-          "column": "gross_amount",
-          "declared": "REAL",
-          "actual": "NUMERIC(18,4)"
-        },
-        {
-          "column": "po_unit_price",
-          "declared": "REAL",
-          "actual": "NUMERIC(18,6)"
-        },
-        {
-          "column": "price_diff_amount",
-          "declared": "REAL",
-          "actual": "NUMERIC(18,4)"
-        },
-        {
-          "column": "price_diff_percent",
-          "declared": "REAL",
-          "actual": "NUMERIC(9,4)"
-        },
-        {
-          "column": "qty_over_receipt",
-          "declared": "REAL",
-          "actual": "NUMERIC(18,4)"
-        }
-      ]
+      "extra_columns": [],
+      "type_mismatches": []
     },
     {
       "object_id": "vendor_invoice_schedule",
       "table_name": "vendor_invoice_schedules",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4299,14 +4296,7 @@
       "table_name": "versions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "code",
-        "status",
-        "updated_at",
-        "product_code",
-        "product_name",
-        "child_count"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4318,14 +4308,27 @@
       "type_mismatches": []
     },
     {
+      "object_id": "warranty_contract",
+      "table_name": "warranty_contracts",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
+      "object_id": "warranty_coverage",
+      "table_name": "warranty_coverages",
+      "exists": true,
+      "missing_columns": [],
+      "extra_columns": [],
+      "type_mismatches": []
+    },
+    {
       "object_id": "wave",
       "table_name": "waves",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4341,9 +4344,7 @@
       "table_name": "wave_templates",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4351,9 +4352,7 @@
       "table_name": "workflows",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4361,10 +4360,7 @@
       "table_name": "workflow_runs",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4372,10 +4368,7 @@
       "table_name": "work_areas",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4383,9 +4376,7 @@
       "table_name": "work_area_locations",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4393,9 +4384,7 @@
       "table_name": "work_area_resource_groups",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4403,10 +4392,7 @@
       "table_name": "work_definitions",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4414,9 +4400,7 @@
       "table_name": "work_definition_item_requirements",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4424,9 +4408,7 @@
       "table_name": "work_definition_operations",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4434,9 +4416,7 @@
       "table_name": "work_definition_operation_outputs",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4444,9 +4424,7 @@
       "table_name": "work_definition_sequences",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4454,10 +4432,7 @@
       "table_name": "work_orders",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4465,33 +4440,14 @@
       "table_name": "work_order_components",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
-      "object_id": "work_order_cost",
-      "table_name": "work_order_cost",
-      "exists": false,
-      "missing_columns": [
-        "id",
-        "work_order_id",
-        "work_order_no",
-        "order_type",
-        "status",
-        "equipment_id",
-        "material_actual_amount",
-        "labor_minutes",
-        "labor_actual_amount",
-        "outsourced_actual_amount",
-        "overhead_allocated",
-        "total_actual_amount",
-        "cost_status",
-        "as_of",
-        "cost_finalized_at",
-        "tenant_id"
-      ],
+      "object_id": "work_order_cost_snapshot",
+      "table_name": "work_order_cost_snapshot",
+      "exists": true,
+      "missing_columns": [],
       "extra_columns": [],
       "type_mismatches": []
     },
@@ -4500,9 +4456,7 @@
       "table_name": "work_order_equipments",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4510,10 +4464,7 @@
       "table_name": "work_order_operations",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "work_center_id",
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4521,9 +4472,7 @@
       "table_name": "work_order_permits",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4531,10 +4480,7 @@
       "table_name": "work_plans",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4542,10 +4488,7 @@
       "table_name": "work_plan_forecasts",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id",
-        "uid"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4553,9 +4496,7 @@
       "table_name": "work_plan_lines",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     },
     {
@@ -4563,11 +4504,9 @@
       "table_name": "work_plan_targets",
       "exists": true,
       "missing_columns": [],
-      "extra_columns": [
-        "tenant_id"
-      ],
+      "extra_columns": [],
       "type_mismatches": []
     }
   ],
-  "timestamp": "2026-12-03T17:45:47.240050"
+  "timestamp": "2026-12-20T15:15:12.516062"
 }
