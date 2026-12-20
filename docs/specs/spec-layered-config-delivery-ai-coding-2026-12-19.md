@@ -511,6 +511,10 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 **涉及文件**：`meta/core/attribute_provider.py`、`meta/core/attribute_value_service.py`（仅回归验证）、
 `meta/tests/service/attribute/test_attribute_provider.py`、`meta/tests/service/attribute/test_attribute_layered_origin.py`。
 
+**状态**：已完成（2026-12-20）：`AttributeProvider._layer_definition_ids` + `_load` 层优先回退已落，
+`test_attribute_layered_origin.py` 新增 `test_provider_value_falls_back_across_definition_layers`
+（8 passed），`test_attribute_provider.py`（17 passed）回归通过。
+
 **验收用例（必须自动化）**：
 - 平台定义 id=1 写入值 → 安装扩展基线（新定义 id=2）→ 读取返回原值且 `definition_id=2`、`definition_version=新 revision`；
 - 再建租户覆盖定义 id=3 → 若覆盖层已有值取覆盖值；无覆盖值时可读回落基线/平台旧值；写入始终落 id=3；
@@ -645,7 +649,7 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 
 | 任务 | 优先级 | 内容 | 依赖 | 验收 |
 |---|---|---|---|---|
-| CD-6a | P0 | 属性值层读取回退（生效定义 id 优先、同 code 降层回退、写路径/停用/提升语义不变） | CD-6 | provider/layered 单测全绿；provider + layered 回归 |
+| CD-6a（已完成 2026-12-20） | P0 | 属性值层读取回退（生效定义 id 优先、同 code 降层回退、写路径/停用/提升语义不变） | CD-6 | provider/layered 单测全绿；provider + layered 回归 |
 | CD-6b | P0 | scope/物料组模板稳定业务引用（schema 字段 + v627 回填 + 导出/plan/apply 解析 + 旧包兼容） | CD-6a 可并行 | v627 迁移契约、跨实例双库 roundtrip、package 测试全绿 |
 | CD-6c（已完成 2026-12-20） | P0 | SSOT/元数据守卫补强（`attribute_origin` ↔ 三表 provenance/业务键/无 enum_values；`package_delivery_contract` ↔ `package_deployments.yaml`；component kind ↔ 运行时适配器齐全；adapter 字段派生/硬编码字段清单检查；正负向守卫测试） | CD-6、AI-L11 | `rule_model_audit --strict` 与 phase0 守卫正负向测试全绿（细则 §14.10） |
 | CD-4u | P1 | 升级预览/冲突审阅 UI 最小补齐（只渲染 plan 响应、导出报告、部署详情） | CD-4 UI | ESLint 0 error + Vitest/契约通过 |

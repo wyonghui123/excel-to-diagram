@@ -323,20 +323,36 @@ class AttributeProvider:
 
         rows = self._load_rows(
             cfg, columns, ids, tuple(defs_by_code), tenant, org_id)
+        layer_ids = self._layer_definition_ids(
+            tenant, tuple(defs_by_code), defs_by_code)
+        chosen_priority: Dict[Tuple[str, str], int] = {}
         for row in rows:
             oid = str(row.get('owner_id'))
             code = str(row.get('code'))
             target = result.get(oid, {}).get(code)
-            if target is None or target['source'] == SOURCE_VALUE:
+            if target is None:
                 continue
             definition = defs_by_code.get(code)
+            priority: Optional[int] = None
             if row.get('attribute_id') is not None and definition is not None:
-                if _as_int(row.get('attribute_id'), -1) != _as_int(
-                        definition.get('id'), -2):
+                allowed = [
+                    _as_int(item, -2)
+                    for item in layer_ids.get(code) or (definition.get('id'),)]
+                row_aid = _as_int(row.get('attribute_id'), -1)
+                if row_aid not in allowed:
+                    continue
+                priority = allowed.index(row_aid)
+            prev_priority = chosen_priority.get((oid, code))
+            if prev_priority is not None:
+                if priority is None:
+                    priority = prev_priority
+                if priority >= prev_priority:
                     continue
             value = _value_of(row)
             if value is None:
                 continue
+            if priority is not None:
+                chosen_priority[(oid, code)] = priority
             target.update({
                 'value': value,
                 'source': SOURCE_VALUE,
@@ -400,6 +416,54 @@ class AttributeProvider:
                     'value': value,
                     'source': SOURCE_VALUE if value is not None else SOURCE_MISSING,
                 })
+
+    def _layer_definition_ids(
+            self, tenant: int, codes: Tuple[str, ...],
+            defs_by_code: Dict[str, Dict[str, Any]]
+            ) -> Dict[str, Tuple[int, ...]]:
+        """同 code 可见 active 定义 id 的层优先级列表（生效定义 id 在前）。
+
+        CD-6a：值行按历史层定义 id 写入时，读取按层优先级回退；写路径仍只写生效定义 id。
+        """
+        if not codes:
+            return {}
+        placeholders = ','.join('?' for _ in codes)
+        def_cols = self._table_columns('attribute_definitions')
+        extra_cols = [
+            col for col in ('origin', 'source_package_code',
+                            'source_package_version')
+            if col in def_cols]
+        extra = (', ' + ', '.join(extra_cols)) if extra_cols else ''
+        sql = (
+            'SELECT id, tenant_id, code, revision, status'
+            + extra + ' '
+            'FROM attribute_definitions '
+            "WHERE code IN (%s) AND tenant_id IN (0, ?) AND status = 'active'"
+            % placeholders
+        )
+        try:
+            rows = self.ds.query(sql, list(codes) + [tenant]) or []
+        except Exception as exc:
+            logger.warning('[attribute_provider] 属性层定义读取失败: %s', exc)
+            return {}
+        grouped: Dict[str, list] = {}
+        for row in rows:
+            code = str(row.get('code'))
+            grouped.setdefault(code, []).append(row)
+        result: Dict[str, Tuple[int, ...]] = {}
+        for code, code_rows in grouped.items():
+            ordered = sorted(
+                code_rows,
+                key=lambda row: (
+                    row_layer_rank(row), _as_int(row.get('id'))),
+                reverse=True)
+            ids = tuple(_as_int(row.get('id')) for row in ordered)
+            effective = defs_by_code.get(code) or {}
+            eff_id = _as_int(effective.get('id'), -2)
+            if eff_id in ids:
+                ids = (eff_id,) + tuple(item for item in ids if item != eff_id)
+            result[code] = ids
+        return result
 
     def _load_definitions(self, tenant: int,
                           codes: Tuple[str, ...]) -> Dict[str, Dict[str, Any]]:

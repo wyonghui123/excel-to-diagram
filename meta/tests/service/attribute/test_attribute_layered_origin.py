@@ -236,6 +236,49 @@ def test_provider_definition_layer_priority(ds):
     assert entry3['definition_id'] == platform_def
 
 
+def test_provider_value_falls_back_across_definition_layers(ds):
+    """CD-6a：旧层定义 id 上的值在新增扩展基线/租户覆盖后仍可读，写路径不变。"""
+    platform_def = _definition(ds, 'color', tenant_id=0,
+                               origin=ORIGIN_PLATFORM, revision=1)
+    _insert(ds, 'item_attribute_values', item_id=200,
+            attribute_id=platform_def, attr_code='color',
+            value_text='plat-only')
+    AttributeProvider.invalidate()
+    entry = AttributeProvider(
+        ds, tenant_id=5).resolve('item', [200], ['color'])['200']['color']
+    assert entry['value'] == 'plat-only'
+    assert entry['definition_id'] == platform_def
+
+    # 安装扩展包基线（新定义行、无自有值）→ 旧平台值仍可读，归属生效定义
+    ext_def = _definition(ds, 'color', tenant_id=5,
+                          origin=ORIGIN_EXTENSION, package_code='acme.attr',
+                          version='1.0.0', revision=2)
+    AttributeProvider.invalidate()
+    entry = AttributeProvider(
+        ds, tenant_id=5).resolve('item', [200], ['color'])['200']['color']
+    assert entry['value'] == 'plat-only'
+    assert entry['definition_id'] == ext_def
+    assert entry['definition_version'] == 2
+
+    # 再建租户覆盖定义（仍无自有值）→ 继续回落；一旦覆盖层写入新值则覆盖层优先
+    tenant_def = _definition(ds, 'color', tenant_id=5,
+                             origin=ORIGIN_TENANT, revision=3)
+    AttributeProvider.invalidate()
+    entry = AttributeProvider(
+        ds, tenant_id=5).resolve('item', [200], ['color'])['200']['color']
+    assert entry['value'] == 'plat-only'
+    assert entry['definition_id'] == tenant_def
+
+    _insert(ds, 'item_attribute_values', item_id=200,
+            attribute_id=tenant_def, attr_code='color',
+            value_text='tenant-value')
+    AttributeProvider.invalidate()
+    entry = AttributeProvider(
+        ds, tenant_id=5).resolve('item', [200], ['color'])['200']['color']
+    assert entry['value'] == 'tenant-value'
+    assert entry['definition_id'] == tenant_def
+
+
 def test_provider_available_variables_dedupes_by_layer(ds):
     platform_def = _definition(ds, 'color', tenant_id=0,
                                origin=ORIGIN_PLATFORM)
