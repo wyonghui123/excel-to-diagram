@@ -1,0 +1,98 @@
+# Agent 工具调用证据 agent_tool_invocations（runtime-managed，DDL 归 v639）— PR-1.5 / spec §4.3.7
+id: agent_tool_invocations
+name: Agent工具调用证据
+table_name: agent_tool_invocations
+tenancy: exempt
+description: 工具调用只追加证据（仅参数哈希/决策/度量，严禁参数原文/prompt/密钥）
+display_name_field: tool_name
+
+semantics:
+  meaning: Agent 工具调用证据（append-only）
+  category: business_config
+  business_key: [agent_run_id, args_hash]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    semantics: {meaning: 调用证据主键, data_category: code, immutable: true}
+  - id: agent_run_id
+    name: Agent运行
+    type: integer
+    db_column: agent_run_id
+    required: true
+    semantics: {meaning: 所属 run 主键, data_category: code}
+  - id: tool_name
+    name: 工具名称
+    type: string
+    db_column: tool_name
+    required: true
+    max_length: 120
+    semantics: {meaning: MCP tool/命令类别, data_category: code}
+  - id: args_hash
+    name: 参数哈希
+    type: string
+    db_column: args_hash
+    required: true
+    max_length: 64
+    semantics: {meaning: 参数归一化 sha256（不存原文）, data_category: code}
+  - id: redacted_args_digest
+    name: 脱敏参数摘要
+    type: string
+    db_column: redacted_args_digest
+    nullable: true
+    max_length: 256
+    semantics: {meaning: 敏感参数脱敏摘要, data_category: code}
+  - id: decision_effect
+    name: 策略效果
+    type: string
+    db_column: decision_effect
+    required: true
+    max_length: 32
+    semantics: {meaning: 策略决定 effect 词表, data_category: code}
+  - id: policy_decision_id
+    name: 策略决策
+    type: integer
+    db_column: policy_decision_id
+    nullable: true
+    semantics: {meaning: 策略决定主键, data_category: code}
+  - id: status
+    name: 调用状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    semantics: {meaning: allowed|denied|succeeded|failed|timeout, data_category: code}
+  - id: duration_ms
+    name: 耗时
+    type: integer
+    db_column: duration_ms
+    required: true
+    default: 0
+    semantics: {meaning: 调用耗时毫秒, data_category: code}
+  - id: cost_usd
+    name: 成本
+    type: number
+    db_column: cost_usd
+    nullable: true
+    semantics: {meaning: 调用成本(USD), data_category: code}
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    nullable: true
+    semantics: {meaning: 证据创建时间, audit_field: true}
+
+indexes:
+  - fields: [agent_run_id]
+    name: idx_agent_tool_invocations_run
+  - fields: [policy_decision_id]
+    name: idx_agent_tool_invocations_decision

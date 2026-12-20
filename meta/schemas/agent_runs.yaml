@@ -1,0 +1,179 @@
+# Agent 运行 agent_runs（runtime-managed，DDL 归 v639）— PR-1.5 / spec §4.3.7
+id: agent_runs
+name: Agent运行记录
+table_name: agent_runs
+tenancy: exempt
+description: Agent 任务执行账本（状态机 owner agent_governance_contract；不存 prompt/密钥）
+display_name_field: run_code
+
+semantics:
+  meaning: Agent 执行运行记录
+  category: business_config
+  business_key: [run_code]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    semantics: {meaning: run 主键, data_category: code, immutable: true}
+  - id: run_code
+    name: 运行编码
+    type: string
+    db_column: run_code
+    required: true
+    max_length: 64
+    semantics: {meaning: 运行唯一编码, data_category: code}
+  - id: agent_principal_id
+    name: Agent主体
+    type: integer
+    db_column: agent_principal_id
+    required: true
+    semantics: {meaning: 所属主体主键, data_category: code}
+  - id: parent_run_id
+    name: 父运行
+    type: integer
+    db_column: parent_run_id
+    nullable: true
+    semantics: {meaning: 父任务运行主键, data_category: code}
+  - id: task_ref
+    name: 任务引用
+    type: string
+    db_column: task_ref
+    required: true
+    default: ""
+    max_length: 200
+    semantics: {meaning: 任务/工单/PR 摘要, data_category: code}
+  - id: worktree
+    name: 工作树
+    type: string
+    db_column: worktree
+    nullable: true
+    max_length: 512
+    semantics: {meaning: 代码执行工作树证据, data_category: code}
+  - id: branch
+    name: 分支
+    type: string
+    db_column: branch
+    nullable: true
+    max_length: 256
+    semantics: {meaning: 分支证据, data_category: code}
+  - id: commit_sha
+    name: 提交
+    type: string
+    db_column: commit_sha
+    nullable: true
+    max_length: 64
+    semantics: {meaning: commit 证据, data_category: code}
+  - id: tenant_id
+    name: 目标租户
+    type: integer
+    db_column: tenant_id
+    nullable: true
+    semantics: {meaning: 目标租户, data_category: code}
+  - id: env
+    name: 目标环境
+    type: string
+    db_column: env
+    nullable: true
+    max_length: 16
+    semantics: {meaning: 目标环境, data_category: code}
+  - id: autonomy_level
+    name: 采用自治级别
+    type: string
+    db_column: autonomy_level
+    required: true
+    default: read_only
+    max_length: 24
+    semantics: {meaning: 运行时采用级别（≤主体上限）, data_category: code}
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: planned
+    max_length: 24
+    semantics: {meaning: run 状态词表, data_category: code}
+  - id: policy_decision_id
+    name: 策略决策
+    type: integer
+    db_column: policy_decision_id
+    nullable: true
+    semantics: {meaning: 启动/关键动作策略决定主键, data_category: code}
+  - id: change_request_id
+    name: 关联变更
+    type: integer
+    db_column: change_request_id
+    nullable: true
+    semantics: {meaning: 关联变更请求主键, data_category: code}
+  - id: token_usage
+    name: Token用量
+    type: integer
+    db_column: token_usage
+    required: true
+    default: 0
+    semantics: {meaning: token 用量观测, data_category: code}
+  - id: cost_usd
+    name: 成本
+    type: number
+    db_column: cost_usd
+    required: true
+    default: 0
+    semantics: {meaning: 成本(USD)观测, data_category: code}
+  - id: tool_call_count
+    name: 工具调用数
+    type: integer
+    db_column: tool_call_count
+    required: true
+    default: 0
+    semantics: {meaning: 工具调用计数, data_category: code}
+  - id: evidence_uri
+    name: 证据引用
+    type: string
+    db_column: evidence_uri
+    nullable: true
+    max_length: 512
+    semantics: {meaning: 日志/trace/产物引用（不存大文本/密钥）, data_category: code}
+  - id: error_code
+    name: 错误码
+    type: string
+    db_column: error_code
+    nullable: true
+    max_length: 48
+    semantics: {meaning: 失败错误码, data_category: code}
+  - id: started_at
+    name: 开始时间
+    type: datetime
+    db_column: started_at
+    nullable: true
+    semantics: {meaning: 运行开始时间, audit_field: true}
+  - id: finished_at
+    name: 结束时间
+    type: datetime
+    db_column: finished_at
+    nullable: true
+    semantics: {meaning: 运行结束时间, audit_field: true}
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    nullable: true
+    semantics: {meaning: 运行创建时间, audit_field: true}
+
+indexes:
+  - fields: [run_code]
+    unique: true
+    name: uq_agent_runs_run_code
+  - fields: [agent_principal_id, started_at]
+    name: idx_agent_runs_principal_started
+  - fields: [tenant_id, env]
+    name: idx_agent_runs_tenant_env
+  - fields: [status]
+    name: idx_agent_runs_status

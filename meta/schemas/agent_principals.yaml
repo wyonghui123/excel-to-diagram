@@ -1,0 +1,117 @@
+# Agent 主体 agent_principals（runtime-managed，DDL 归 v639）— PR-1.5 / spec §4.3.7
+id: agent_principals
+name: Agent主体
+table_name: agent_principals
+tenancy: exempt
+description: AI Agent/服务主体（不存 token/凭证明文，永不可审批）
+display_name_field: display_name
+
+semantics:
+  meaning: Agent 治理主体
+  category: business_config
+  business_key: [principal_code]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    semantics: {meaning: 主体主键, data_category: code, immutable: true}
+  - id: principal_code
+    name: 主体编码
+    type: string
+    db_column: principal_code
+    required: true
+    max_length: 64
+    semantics: {meaning: 主体唯一编码, data_category: code}
+  - id: principal_type
+    name: 主体类型
+    type: string
+    db_column: principal_type
+    required: true
+    default: agent
+    max_length: 16
+    semantics: {meaning: agent|service, data_category: code}
+  - id: display_name
+    name: 显示名
+    type: string
+    db_column: display_name
+    required: true
+    default: ""
+    max_length: 120
+    semantics: {meaning: 显示名称, data_category: code}
+  - id: owner_user_id
+    name: 人类责任人
+    type: string
+    db_column: owner_user_id
+    required: true
+    default: ""
+    max_length: 64
+    semantics: {meaning: 人类责任人 ID, data_category: code}
+  - id: autonomy_level
+    name: 自治级别
+    type: string
+    db_column: autonomy_level
+    required: true
+    default: read_only
+    max_length: 24
+    semantics: {meaning: 自治上限（默认 read_only）, data_category: code}
+  - id: scope_json
+    name: 授权范围
+    type: json
+    db_column: scope_json
+    required: true
+    default: "{}"
+    description: 白名单 {tenants,envs,tools,repos,max_budget_usd}；默认空 scope 拒绝
+    semantics:
+      meaning: Agent 最小权限 scope
+      data_category: code
+      json_contract: {type: object}
+  - id: credential_mode
+    name: 凭证模式
+    type: string
+    db_column: credential_mode
+    required: true
+    default: short_lived
+    max_length: 24
+    semantics: {meaning: 固定 short_lived（不存 token 明文）, data_category: code}
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 16
+    semantics: {meaning: active|suspended|revoked, data_category: code}
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    nullable: true
+    semantics: {meaning: 主体创建时间, audit_field: true}
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    semantics: {meaning: 主体更新时间, audit_field: true}
+  - id: revoked_at
+    name: 吊销时间
+    type: datetime
+    db_column: revoked_at
+    nullable: true
+    semantics: {meaning: 吊销时间, audit_field: true}
+
+indexes:
+  - fields: [principal_code]
+    unique: true
+    name: uq_agent_principals_code
+  - fields: [status, principal_type]
+    name: idx_agent_principals_status_type

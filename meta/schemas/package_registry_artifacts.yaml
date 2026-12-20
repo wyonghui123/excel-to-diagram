@@ -1,0 +1,181 @@
+# 制品仓库 package_registry_artifacts（runtime-managed，DDL 归 v638）— PR-1.4 / spec §4.3.6
+id: package_registry_artifacts
+name: 制品仓库制品
+table_name: package_registry_artifacts
+tenancy: exempt
+description: 不可变制品索引（元数据/sha256/签名/SBOM/依赖摘要/状态，不存二进制）
+display_name_field: package_code
+
+semantics:
+  meaning: 制品仓库制品
+  category: business_config
+  business_key: [publisher, namespace, package_code, package_version]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    semantics: {meaning: 制品主键, data_category: code, immutable: true}
+  - id: publisher
+    name: 发布者
+    type: string
+    db_column: publisher
+    required: true
+    max_length: 64
+    semantics: {meaning: 制品发布者, data_category: code}
+  - id: namespace
+    name: 命名空间
+    type: string
+    db_column: namespace
+    required: true
+    max_length: 64
+    semantics: {meaning: 制品命名空间, data_category: code}
+  - id: package_code
+    name: 包编码
+    type: string
+    db_column: package_code
+    required: true
+    max_length: 64
+    semantics: {meaning: 制品包编码, data_category: code}
+  - id: package_version
+    name: 包版本
+    type: string
+    db_column: package_version
+    required: true
+    max_length: 32
+    semantics: {meaning: 制品版本（semver x.y.z）, data_category: code}
+  - id: package_type
+    name: 包类型
+    type: string
+    db_column: package_type
+    required: true
+    default: customizing
+    max_length: 24
+    semantics: {meaning: 包类型（EP 词表或 customizing）, data_category: code}
+  - id: format_version
+    name: 格式版本
+    type: string
+    db_column: format_version
+    nullable: true
+    max_length: 16
+    semantics: {meaning: 包格式版本, data_category: code}
+  - id: platform_compat
+    name: 平台兼容
+    type: string
+    db_column: platform_compat
+    nullable: true
+    max_length: 32
+    semantics: {meaning: 平台兼容范围, data_category: code}
+  - id: manifest_sha256
+    name: 清单摘要
+    type: string
+    db_column: manifest_sha256
+    nullable: true
+    max_length: 64
+    semantics: {meaning: canonical manifest 摘要, data_category: code}
+  - id: package_sha256
+    name: 包体摘要
+    type: string
+    db_column: package_sha256
+    required: true
+    max_length: 64
+    semantics: {meaning: 包体 sha256, data_category: code}
+  - id: signature_status
+    name: 签名状态
+    type: string
+    db_column: signature_status
+    required: true
+    default: unsigned
+    max_length: 16
+    semantics: {meaning: 签名校验状态, data_category: code}
+  - id: signature_ref
+    name: 签名引用
+    type: string
+    db_column: signature_ref
+    nullable: true
+    max_length: 256
+    semantics: {meaning: 签名 bundle/透明日志引用（不存私钥）, data_category: code}
+  - id: sbom_ref
+    name: SBOM 引用
+    type: string
+    db_column: sbom_ref
+    nullable: true
+    max_length: 256
+    semantics: {meaning: SBOM 引用, data_category: code}
+  - id: provenance_ref
+    name: Provenance 引用
+    type: string
+    db_column: provenance_ref
+    nullable: true
+    max_length: 256
+    semantics: {meaning: SLSA provenance 引用, data_category: code}
+  - id: size_bytes
+    name: 包体大小
+    type: integer
+    db_column: size_bytes
+    required: true
+    default: 0
+    semantics: {meaning: 包体字节数, data_category: code}
+  - id: storage_uri
+    name: 存储地址
+    type: string
+    db_column: storage_uri
+    nullable: true
+    max_length: 512
+    semantics: {meaning: OCI/对象存储地址, data_category: code}
+  - id: status
+    name: 制品状态
+    type: string
+    db_column: status
+    required: true
+    default: uploaded
+    max_length: 16
+    semantics: {meaning: 制品状态（词表 owner package_registry_contract）, data_category: code}
+  - id: metadata_json
+    name: 元数据摘要
+    type: json
+    db_column: metadata_json
+    required: true
+    default: "{}"
+    description: 白名单 dependencies/component_kinds/counts（禁止 payload/行数据）
+    semantics:
+      meaning: 制品元数据白名单 JSON
+      data_category: code
+      json_contract: {type: object}
+  - id: published_at
+    name: 发布时间
+    type: datetime
+    db_column: published_at
+    nullable: true
+    semantics: {meaning: 制品发布时间, audit_field: true}
+  - id: verified_at
+    name: 校验时间
+    type: datetime
+    db_column: verified_at
+    nullable: true
+    semantics: {meaning: 制品校验通过时间, audit_field: true}
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    nullable: true
+    semantics: {meaning: 制品登记时间, audit_field: true}
+
+indexes:
+  - fields: [publisher, namespace, package_code, package_version]
+    unique: true
+    name: uq_package_registry_artifacts_version
+  - fields: [package_code, package_version, status]
+    name: idx_package_registry_artifacts_pkg_status
+  - fields: [package_sha256]
+    name: idx_package_registry_artifacts_sha256
+  - fields: [publisher, namespace, package_code, status]
+    name: idx_package_registry_artifacts_identity

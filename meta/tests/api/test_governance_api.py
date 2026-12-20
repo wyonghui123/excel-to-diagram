@@ -149,6 +149,7 @@ def services(monkeypatch):
     monkeypatch.setattr(api, 'ApprovalService', lambda: approval)
     monkeypatch.setattr(api, 'FleetRolloutService', lambda: rollout)
     monkeypatch.setattr(api, '_control_plane_enabled', lambda: True)
+    monkeypatch.setattr(api, '_feature_enabled', lambda flag_name=None: True)
     return change, approval, rollout
 
 
@@ -164,13 +165,17 @@ def _client(monkeypatch, permissions=('*',)):
 
 def test_flag_off_returns_404_for_all_paths(monkeypatch, services):
     monkeypatch.setattr(api, '_control_plane_enabled', lambda: False)
+    monkeypatch.setattr(api, '_feature_enabled', lambda flag_name=None: False)
     client = _client(monkeypatch)
     for method, path in (
             ('post', '/api/v2/governance/changes/plan'),
             ('post', '/api/v2/governance/changes'),
             ('get', '/api/v2/governance/changes'),
             ('post', '/api/v2/governance/approvals/7/decisions'),
-            ('post', '/api/v2/governance/rollouts/7/start')):
+            ('post', '/api/v2/governance/rollouts/7/start'),
+            ('post', '/api/v2/governance/registry/artifacts'),
+            ('post', '/api/v2/governance/agents'),
+            ('post', '/api/v2/governance/agents/a1/runs')):
         resp = getattr(client, method)(path, headers=AUTH, json={})
         assert resp.status_code == 404
         assert resp.get_json()['code'] == 'not_found'
@@ -328,3 +333,94 @@ def test_rollout_control_routes_forward_actor_and_reason(monkeypatch, services):
         '/api/v2/governance/rollouts/7/start', headers=AUTH, json={})
     assert failed.status_code == 409
     assert failed.get_json()['code'] == ROLLOUT_INVALID_TRANSITION
+
+
+def test_registry_and_agent_routes_forward_actor(monkeypatch, services):
+    class _FakeRegistry:
+        def __init__(self):
+            self.calls = []
+
+        def publish_artifact(self, payload, **kwargs):
+            self.calls.append(('publish', payload, kwargs))
+            return {'id': 1, 'status': 'published'}
+
+        def verify_artifact(self, artifact_id, **kwargs):
+            self.calls.append(('verify', artifact_id, kwargs))
+            return {'id': artifact_id, 'signature_status': 'verified'}
+
+        def list_artifacts(self, **kwargs):
+            self.calls.append(('list', kwargs))
+            return [{'id': 1}]
+
+        def get_artifact(self, artifact_id):
+            return {'id': artifact_id}
+
+    class _FakeAgents:
+        def __init__(self):
+            self.calls = []
+
+        def create_principal(self, code, **kwargs):
+            self.calls.append(('create', code, kwargs))
+            return {'principal_code': code, 'status': 'active'}
+
+        def update_principal(self, code, **kwargs):
+            self.calls.append(('update', code, kwargs))
+            return {'principal_code': code}
+
+        def list_principals(self, **kwargs):
+            return [{'principal_code': 'a1'}]
+
+        def start_run(self, code, **kwargs):
+            self.calls.append(('run', code, kwargs))
+            return {'id': 9, 'status': 'running'}
+
+        def finish_run(self, run_id, **kwargs):
+            self.calls.append(('finish', run_id, kwargs))
+            return {'id': run_id, 'status': 'succeeded'}
+
+        def record_tool_call(self, run_id, evidence, **kwargs):
+            self.calls.append(('tool', run_id, evidence, kwargs))
+            return {'id': 3, 'status': 'succeeded'}
+
+    registry, agents = _FakeRegistry(), _FakeAgents()
+    monkeypatch.setattr(api, 'PackageRegistryService', lambda: registry)
+    monkeypatch.setattr(api, 'AgentGovernanceService', lambda: agents)
+    client = _client(monkeypatch)
+
+    resp = client.post(
+        '/api/v2/governance/registry/artifacts', headers=AUTH,
+        json={'publisher': 'acme', 'package_code': 'pkg'})
+    assert resp.status_code == 200
+    assert registry.calls[-1][2]['actor']['id'] == '1'
+    verified = client.post(
+        '/api/v2/governance/registry/artifacts/1/verify', headers=AUTH,
+        json={'policy': 'enforce', 'env': 'staging'})
+    assert verified.status_code == 200
+    assert registry.calls[-1][2]['env'] == 'staging'
+
+    created = client.post(
+        '/api/v2/governance/agents', headers=AUTH,
+        json={'principal_code': 'a1', 'scope': {'tenants': [101]}})
+    assert created.status_code == 200
+    assert agents.calls[-1][2]['scope'] == {'tenants': [101]}
+    run = client.post(
+        '/api/v2/governance/agents/a1/runs', headers=AUTH,
+        json={'task_ref': 't1', 'tenant_id': 101, 'env': 'staging'})
+    assert run.status_code == 200
+    assert agents.calls[-1][2]['tenant_id'] == 101
+    tool = client.post(
+        '/api/v2/governance/runs/9/tool-calls', headers=AUTH,
+        json={'evidence': {'tool_name': 'read_file', 'args_hash': 'a' * 64},
+              'action': 'read'})
+    assert tool.status_code == 200
+    assert agents.calls[-1][2] == {
+        'tool_name': 'read_file', 'args_hash': 'a' * 64}
+    assert agents.calls[-1][3]['action_name'] == 'read'
+
+    denied = _client(monkeypatch, permissions=('rule_center:read',))
+    assert denied.post(
+        '/api/v2/governance/registry/artifacts', headers=AUTH,
+        json={}).status_code == 403
+    assert denied.post(
+        '/api/v2/governance/agents', headers=AUTH,
+        json={}).status_code == 403

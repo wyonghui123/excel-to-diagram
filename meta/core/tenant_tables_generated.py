@@ -576,6 +576,9 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
 })
 
 SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
+    'agent_principals',
+    'agent_runs',
+    'agent_tool_invocations',
     'attribute_definitions',
     'attribute_scopes',
     'batch_attribute_values',
@@ -592,6 +595,7 @@ SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
     'rollout_plans',
     'rollout_steps',
     'package_deployments',
+    'package_registry_artifacts',
     'party_attribute_values',
     'seed_deployments',
     'supplier_form_answer',

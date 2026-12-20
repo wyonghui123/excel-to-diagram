@@ -1309,6 +1309,9 @@ class RulePackageDeliveryService:
                 'component_kinds': list(prepared['component_kinds']),
                 'artifacts': copy.deepcopy(
                     prepared['manifest'].get('artifacts') or []),
+                # [PR-1.4] 安装态冻结依赖声明（解析/固定由 PackageRegistryService）
+                'dependencies': copy.deepcopy(
+                    prepared['manifest'].get('dependencies') or []),
                 'code_release_id': (
                     bound_release if prepared['code_extension'] else ''),
             }

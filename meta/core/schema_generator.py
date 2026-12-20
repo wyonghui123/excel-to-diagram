@@ -151,6 +151,8 @@ RUNTIME_MANAGED_TABLES = frozenset({
     'governance_policy_decisions',
     # [治理控制面 PR-1.3 2026-12-20] 舰队发布表 DDL 归 v637；定向 flag 规则表归 v640
     'rollout_plans', 'rollout_steps', 'feature_flag_targeting_rules',
+    'package_registry_artifacts',
+    'agent_principals', 'agent_runs', 'agent_tool_invocations',
 })
 
 CHECK_EXEMPT_COLUMNS = {

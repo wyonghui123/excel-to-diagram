@@ -28,14 +28,19 @@ from flask import Blueprint, g, request
 from meta.api._response_contract import error_response, ok
 from meta.api.decorators import require_permission
 from meta.core import approval_policy_contract as approval_policy
+from meta.core import agent_governance_contract as agent_contract
 from meta.core import change_control_contract as change_contract
 from meta.core import fleet_rollout_contract as rollout_contract
 from meta.core import governance_permissions_contract as gov_perm
+from meta.core import package_registry_contract as registry_contract
 from meta.core import policy_decision_contract as policy
+from meta.core.agent_governance_contract import AgentGovernanceError
 from meta.core.approval_policy_contract import ApprovalPolicyError
 from meta.core.change_control_contract import ChangeControlError
 from meta.core.fleet_rollout_contract import FleetRolloutError
+from meta.core.package_registry_contract import PackageRegistryError
 from meta.core.policy_decision_contract import PolicyDecisionError
+from meta.services.agent_governance_service import AgentGovernanceService
 from meta.services.approval_service import ApprovalService
 from meta.services.auth_middleware import login_required
 from meta.services.change_control_service import (
@@ -43,6 +48,7 @@ from meta.services.change_control_service import (
     FLAG_NAME,
 )
 from meta.services.fleet_rollout_service import FleetRolloutService
+from meta.services.package_registry_service import PackageRegistryService
 from meta.services.release_flag_service import ReleaseFlagService
 
 logger = logging.getLogger(__name__)
@@ -76,6 +82,15 @@ _HTTP_STATUS = {
     rollout_contract.ROLLOUT_INVALID_TRANSITION: 409,
     rollout_contract.ROLLOUT_RING_INCOMPLETE: 400,
     rollout_contract.ROLLOUT_HEALTH_GATE_FAILED: 409,
+    registry_contract.REGISTRY_INVALID: 400,
+    registry_contract.REGISTRY_VERSION_IMMUTABLE: 409,
+    registry_contract.REGISTRY_SIGNATURE_INVALID: 422,
+    registry_contract.REGISTRY_DEPENDENCY_UNRESOLVED: 409,
+    registry_contract.REGISTRY_CONSTRAINT_INVALID: 400,
+    agent_contract.AGENT_SCOPE_DENIED: 403,
+    agent_contract.AGENT_AUTONOMY_EXCEEDED: 403,
+    agent_contract.AGENT_BUDGET_EXCEEDED: 409,
+    agent_contract.AGENT_INVALID: 400,
 }
 
 
@@ -83,6 +98,18 @@ def _control_plane_enabled() -> bool:
     try:
         return ReleaseFlagService().effective(FLAG_NAME, env=os.environ)
     except Exception:  # noqa: BLE001 - flag 解析异常 fail-closed
+        return False
+
+
+def _feature_enabled(flag_name=None) -> bool:
+    """总开关 + 分项能力开关（FLEET_ROLLOUT/REGISTRY/AGENT 独立默认 off）。"""
+    if not _control_plane_enabled():
+        return False
+    if not flag_name or flag_name == FLAG_NAME:
+        return True
+    try:
+        return bool(ReleaseFlagService().effective(flag_name, env=os.environ))
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -393,7 +420,7 @@ def create_approval_decision(approval_id: int):
 # Rollouts（PR-1.3 / TG-1.2）
 # ----------------------------------------------------------------------
 def _rollout_action(plan_id: int, action: str):
-    if not _control_plane_enabled():
+    if not _feature_enabled('ENABLE_FLEET_ROLLOUT'):
         return _disabled_response()
     payload = request.get_json(silent=True) or {}
     try:
@@ -442,6 +469,225 @@ def cancel_rollout(plan_id: int):
 @require_permission(_PERMISSION_WRITE)
 def rollback_rollout(plan_id: int):
     return _rollout_action(plan_id, 'rollback')
+
+
+# ----------------------------------------------------------------------
+# Package Registry（PR-1.4 / TG-1.3）
+# ----------------------------------------------------------------------
+@governance_bp.route('/registry/artifacts', methods=['GET'])
+@login_required
+@require_permission(gov_perm.PERMISSION_RULE_CENTER_READ)
+def list_registry_artifacts():
+    if not _feature_enabled('ENABLE_PACKAGE_REGISTRY'):
+        return _disabled_response()
+    try:
+        items = PackageRegistryService().list_artifacts(
+            publisher=request.args.get('publisher'),
+            namespace=request.args.get('namespace'),
+            package_code=request.args.get('package_code'),
+            status=request.args.get('status'),
+            limit=request.args.get('limit', 100),
+            offset=request.args.get('offset', 0))
+        return ok({'items': items, 'total': len(items)})
+    except PackageRegistryError as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to list registry artifacts: %s', exc)
+        return error_response('查询制品失败', status=500)
+
+
+@governance_bp.route('/registry/artifacts/<int:artifact_id>', methods=['GET'])
+@login_required
+@require_permission(gov_perm.PERMISSION_RULE_CENTER_READ)
+def get_registry_artifact(artifact_id: int):
+    if not _feature_enabled('ENABLE_PACKAGE_REGISTRY'):
+        return _disabled_response()
+    try:
+        return ok(PackageRegistryService().get_artifact(artifact_id))
+    except PackageRegistryError as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to get registry artifact: %s', exc)
+        return error_response('查询制品失败', status=500)
+
+
+@governance_bp.route('/registry/artifacts', methods=['POST'])
+@login_required
+@require_permission(gov_perm.PERMISSION_REGISTRY_PUBLISH)
+def register_registry_artifact():
+    if not _feature_enabled('ENABLE_PACKAGE_REGISTRY'):
+        return _disabled_response()
+    payload = request.get_json(silent=True) or {}
+    try:
+        return ok(PackageRegistryService().publish_artifact(
+            payload, actor=_actor()))
+    except PackageRegistryError as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to register registry artifact: %s', exc)
+        return error_response('登记制品失败', status=500)
+
+
+@governance_bp.route('/registry/artifacts/<int:artifact_id>/verify',
+                      methods=['POST'])
+@login_required
+@require_permission(gov_perm.PERMISSION_REGISTRY_PUBLISH)
+def verify_registry_artifact(artifact_id: int):
+    if not _feature_enabled('ENABLE_PACKAGE_REGISTRY'):
+        return _disabled_response()
+    payload = request.get_json(silent=True) or {}
+    try:
+        return ok(PackageRegistryService().verify_artifact(
+            artifact_id, policy=payload.get('policy'),
+            env=payload.get('env') or 'production', actor=_actor()))
+    except PackageRegistryError as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to verify registry artifact: %s', exc)
+        return error_response('校验制品失败', status=500)
+
+
+# ----------------------------------------------------------------------
+# Agent Governance（PR-1.5 / TG-1.4）
+# ----------------------------------------------------------------------
+def _agent_error(exc) -> Any:
+    return _error(exc)
+
+
+@governance_bp.route('/agents', methods=['POST'])
+@login_required
+@require_permission(gov_perm.PERMISSION_GOVERNANCE_ADMIN)
+def create_agent_principal():
+    if not _feature_enabled('ENABLE_AGENT_GOVERNANCE'):
+        return _disabled_response()
+    payload = request.get_json(silent=True) or {}
+    try:
+        return ok(AgentGovernanceService().create_principal(
+            payload.get('principal_code'), display_name=payload.get('display_name') or '',
+            owner_user_id=payload.get('owner_user_id') or '',
+            autonomy_level=payload.get('autonomy_level') or 'read_only',
+            scope=payload.get('scope'), principal_type=payload.get('principal_type') or 'agent',
+            credential_mode=payload.get('credential_mode') or 'short_lived',
+            actor=_actor()))
+    except AgentGovernanceError as exc:
+        return _agent_error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to create agent principal: %s', exc)
+        return error_response('创建 Agent 主体失败', status=500)
+
+
+@governance_bp.route('/agents', methods=['GET'])
+@login_required
+@require_permission(gov_perm.PERMISSION_RULE_CENTER_READ)
+def list_agent_principals():
+    if not _feature_enabled('ENABLE_AGENT_GOVERNANCE'):
+        return _disabled_response()
+    try:
+        items = AgentGovernanceService().list_principals(
+            status=request.args.get('status'))
+        return ok({'items': items, 'total': len(items)})
+    except AgentGovernanceError as exc:
+        return _agent_error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to list agent principals: %s', exc)
+        return error_response('查询 Agent 主体失败', status=500)
+
+
+@governance_bp.route('/agents/<code>', methods=['PATCH'])
+@login_required
+@require_permission(gov_perm.PERMISSION_GOVERNANCE_ADMIN)
+def update_agent_principal(code):
+    if not _feature_enabled('ENABLE_AGENT_GOVERNANCE'):
+        return _disabled_response()
+    payload = request.get_json(silent=True) or {}
+    try:
+        return ok(AgentGovernanceService().update_principal(
+            code,
+            display_name=payload.get('display_name'),
+            owner_user_id=payload.get('owner_user_id'),
+            autonomy_level=payload.get('autonomy_level'),
+            scope=payload.get('scope'),
+            status=payload.get('status'),
+            actor=_actor()))
+    except AgentGovernanceError as exc:
+        return _agent_error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to update agent principal: %s', exc)
+        return error_response('更新 Agent 主体失败', status=500)
+
+
+@governance_bp.route('/agents/<code>/runs', methods=['POST'])
+@login_required
+@require_permission(_PERMISSION_WRITE)
+def start_agent_run(code):
+    if not _feature_enabled('ENABLE_AGENT_GOVERNANCE'):
+        return _disabled_response()
+    payload = request.get_json(silent=True) or {}
+    try:
+        return ok(AgentGovernanceService().start_run(
+            code,
+            task_ref=payload.get('task_ref') or '',
+            tenant_id=payload.get('tenant_id'),
+            env=payload.get('env'),
+            worktree=payload.get('worktree'),
+            branch=payload.get('branch'),
+            commit_sha=payload.get('commit_sha'),
+            requested_autonomy=payload.get('autonomy_level'),
+            parent_run_id=payload.get('parent_run_id'),
+            change_request_id=payload.get('change_request_id'),
+            evidence_uri=payload.get('evidence_uri') or '',
+            actor=_actor()))
+    except AgentGovernanceError as exc:
+        return _agent_error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to start agent run: %s', exc)
+        return error_response('启动 Agent run 失败', status=500)
+
+
+@governance_bp.route('/runs/<int:run_id>/finish', methods=['POST'])
+@login_required
+@require_permission(_PERMISSION_WRITE)
+def finish_agent_run(run_id: int):
+    if not _feature_enabled('ENABLE_AGENT_GOVERNANCE'):
+        return _disabled_response()
+    payload = request.get_json(silent=True) or {}
+    try:
+        return ok(AgentGovernanceService().finish_run(
+            run_id,
+            status=payload.get('status') or 'succeeded',
+            token_usage=payload.get('token_usage'),
+            cost_usd=payload.get('cost_usd'),
+            evidence_uri=payload.get('evidence_uri'),
+            error_code=payload.get('error_code'),
+            actor=_actor()))
+    except AgentGovernanceError as exc:
+        return _agent_error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to finish agent run: %s', exc)
+        return error_response('结束 Agent run 失败', status=500)
+
+
+@governance_bp.route('/runs/<int:run_id>/tool-calls', methods=['POST'])
+@login_required
+@require_permission(_PERMISSION_WRITE)
+def record_agent_tool_call(run_id: int):
+    if not _feature_enabled('ENABLE_AGENT_GOVERNANCE'):
+        return _disabled_response()
+    payload = request.get_json(silent=True) or {}
+    try:
+        evidence = payload.get('evidence') if isinstance(
+            payload.get('evidence'), dict) else payload
+        action_name = payload.get('action')
+        if isinstance(evidence, dict):
+            evidence = {k: v for k, v in evidence.items()
+                        if k not in ('action', 'reason', 'actor')}
+        return ok(AgentGovernanceService().record_tool_call(
+            run_id, evidence, action_name=action_name, actor=_actor()))
+    except AgentGovernanceError as exc:
+        return _agent_error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to record agent tool call: %s', exc)
+        return error_response('记录工具调用失败', status=500)
 
 
 __all__ = ['governance_bp']

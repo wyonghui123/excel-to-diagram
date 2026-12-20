@@ -92,7 +92,9 @@ EXTENSION_REQUIRED_FIELDS: Tuple[str, ...] = (
     'code_extension', 'master_data_seed_refs', 'managed_properties',
     'artifacts',
 )
-EXTENSION_OPTIONAL_FIELDS: Tuple[str, ...] = ('scope', 'push_allowed')
+# [PR-1.4 2026-12-20] dependencies 可选：语义同 package_registry_contract 依赖声明白名单
+EXTENSION_OPTIONAL_FIELDS: Tuple[str, ...] = (
+    'scope', 'push_allowed', 'dependencies')
 EXTENSION_MANIFEST_FIELDS: Tuple[str, ...] = (
     EXTENSION_REQUIRED_FIELDS + EXTENSION_OPTIONAL_FIELDS)
 
@@ -787,6 +789,7 @@ def validate_extension_manifest(
     )
     override_policy = _normalize_override_policy(
         manifest.get('override_policy'))
+    dependencies = _normalize_dependencies(manifest.get('dependencies'))
 
     return {
         'package_format_version': format_version,
@@ -797,6 +800,7 @@ def validate_extension_manifest(
         'version': version,
         'platform_compat': platform_compat,
         'depends_on': depends_on,
+        'dependencies': dependencies,
         'scope': scope,
         'push_allowed': push_allowed,
         'upgrade_policy': upgrade_policy,
@@ -807,6 +811,49 @@ def validate_extension_manifest(
         'managed_properties': managed_properties,
         'artifacts': artifacts,
     }
+
+
+def _normalize_dependencies(raw: Any) -> List[Dict[str, Any]]:
+    """校验/规范化可选 dependencies（约束语法/键白名单 fail-closed）。"""
+    if raw in (None, ''):
+        return []
+    if not isinstance(raw, (list, tuple)):
+        raise ExtensionPackageError(
+            'EXTENSION_PACKAGE_INVALID', 'dependencies 必须为数组')
+    from meta.core import package_registry_contract as registry
+    specs: List[Dict[str, Any]] = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, Mapping):
+            raise ExtensionPackageError(
+                'EXTENSION_PACKAGE_INVALID',
+                'dependencies[%d] 必须为对象' % index)
+        unknown = set(item) - {
+            'package', 'package_code', 'publisher', 'namespace',
+            'version_range', 'optional'}
+        if unknown:
+            raise ExtensionPackageError(
+                'EXTENSION_PACKAGE_INVALID',
+                'dependencies[%d] 含非白名单键: %s'
+                % (index, sorted(unknown)))
+        code = str(item.get('package_code') or item.get('package') or '').strip()
+        if not code:
+            raise ExtensionPackageError(
+                'EXTENSION_PACKAGE_INVALID',
+                'dependencies[%d] 缺少 package_code' % index)
+        version_range = str(item.get('version_range') or '*').strip()
+        try:
+            registry.parse_constraint(version_range)
+        except registry.PackageRegistryError as exc:
+            raise ExtensionPackageError(
+                'EXTENSION_PACKAGE_INVALID', exc.message) from exc
+        specs.append({
+            'package_code': code,
+            'publisher': str(item.get('publisher') or '').strip() or None,
+            'namespace': str(item.get('namespace') or '').strip() or None,
+            'version_range': version_range,
+            'optional': bool(item.get('optional')),
+        })
+    return specs
 
 
 def _build_artifacts(parts: Mapping[str, Any]) -> List[Dict[str, str]]:
