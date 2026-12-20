@@ -352,7 +352,8 @@
           "^device_",
           "^equipment",
           "^measurement_record",
-          "^measuring_point"
+          "^measuring_point",
+          "^warranty_"
         ]
       },
       "D06": {
@@ -388,7 +389,8 @@
           "^service_request",
           "^service_catalog",
           "^service_event",
-          "^sla_"
+          "^sla_",
+          "^cs_case_view$"
         ]
       },
       "D08": {
@@ -947,7 +949,7 @@
           "^allocation_"
         ],
         "schema_patterns": [
-          "pricing",
+          "^pricing",
           "^currency_rate",
           "^tax_guard",
           "^payment_term_",
@@ -2415,7 +2417,32 @@
         "since": "2026-12-17"
       }
     },
-    "schema_domain_exceptions": [],
+    "schema_domain_exceptions": [
+      {
+        "owner": "架构平台组",
+        "expires_at": "2027-06-30",
+        "reason": "存量 schema 未命中域归属；纳入 layering-domain-guard 钩子时冻结，待补 schema_patterns 后清零",
+        "schema": "extension_package_installations"
+      },
+      {
+        "owner": "架构平台组",
+        "expires_at": "2027-06-30",
+        "reason": "存量 schema 未命中域归属；纳入 layering-domain-guard 钩子时冻结，待补 schema_patterns 后清零",
+        "schema": "feature_flag_overrides"
+      },
+      {
+        "owner": "架构平台组",
+        "expires_at": "2027-06-30",
+        "reason": "存量 schema 未命中域归属；纳入 layering-domain-guard 钩子时冻结，待补 schema_patterns 后清零",
+        "schema": "seed_deployments"
+      },
+      {
+        "owner": "架构平台组",
+        "expires_at": "2027-06-30",
+        "reason": "存量 schema 未命中域归属；纳入 layering-domain-guard 钩子时冻结，待补 schema_patterns 后清零",
+        "schema": "service_quality_plan"
+      }
+    ],
     "schema_patterns_note": "文件级静态映射（G3）：与 module_patterns 不互相推导；inspection*/items/batches 等命名不对称项在此显式登记。",
     "subpackage_domains": {
       "case_executors": "X1",
