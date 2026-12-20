@@ -526,23 +526,25 @@
 
 ---
 
-## 11. 未实现项细化方案（P2 蓝图登记，2026-12-20，仅方案不实施）
+## 11. 未实现项细化方案（P2 蓝图 v1.1，2026-12-20，仅方案不实施）
 
-> 本节把 §6.1 中「评估登记」的 **T-Q7（供应商资质/设备校准联动）**、**T-Q8（抽样策略主数据）** 以及未收口的 **SS-Q09（动作码单源派生）** 细化为可直接排期的实施蓝图。约束：本节不改任何代码/迁移/库；所有 DDL/新对象仅作为 P2 候选，实施前须重新确认业务口径与主库备份。
+> 本节把 §6.1 中「评估登记」的 **T-Q7（供应商资质/设备校准联动）**、**T-Q8（抽样策略主数据）** 以及未收口的 **SS-Q09（动作码单源派生）** 细化为可直接排期的实施蓝图；v1.1 已吸收头部产品对标研究（`docs/research/head-products-quality-p2-2026-12-20.md` §⑤ 的 5 条回写建议）。约束：本节不改任何代码/迁移/库；所有 DDL/新对象仅作为 P2 候选，实施前须重新确认业务口径与主库备份。
 > 编号口径：迁移编号一律在动笔时取 `schema_migrations` 最大 +1 并避让并发未提交迁移文件（P1 落地 `v635`/`v636` 后，当前预计从 `v637` 起，以实际为准）。
 
-### 11.1 T-Q7a 供应商资质校验（优先：零新对象/零 DDL 可落地）
+### 11.1 T-Q7a 供应商资质校验（优先：零新表/零 DDL，新增 1 个权限码）
 
 **现状取证（2026-12-20 只读）**
-- `supplier_qualification` 为供应商生命周期投影（`generic_api_mode: read_only`，禁止 CRUD 直写），字段 `relation_id`/`category_id`/`org_id`/`site_id`/`decision`/`status`/`valid_from`/`valid_to`；主库 0 行，`supplier_lifecycle_process` 亦 0 行。
+- `supplier_qualification` 为供应商生命周期投影（`generic_api_mode: read_only`，禁止 CRUD 直写），字段 `relation_id`/`category_id`/`org_id`/`site_id`/`decision`/`status`/`valid_from`/`valid_to`/`conditions`/`next_review_at`/`evidence_ref`；主库 0 行，`supplier_lifecycle_process` 亦 0 行。
 - 其 FK 指向的 `category`、`site` 表在当前 `generated_schema.sql` 与主库中均不存在（仅 SQLite 未启用 FK 才未报错）——属于跨域前置缺口，不能假设可直接按 id 关联。
 - `inspection_plan` 侧字段：`supplier_id`（引用 `party`）、`supplier_site_id`（`locations.location_type='supplier_site'`）、`item_id`/`item_category_id`（`item_groups`）、`org_id`（库存组织）；计划保存守卫 `inspection_plan_scope_valid`、批准校验 `approve_plan` 已落地。
+- 头部对标（SAP Quality Info Record：供应商+物料+工厂/采购组织、释放/冻结日期、免检量 QE、源头检验；Oracle Supplier Qualification 独立资格流程；Siemens/ETQ/Veeva 供应商评估/PPAP/SCAR/评分卡）：资质真源在供应商域，质量计划只读；条件合格须留痕；免检/豁免是独立机制，不能与资质门禁混用。
 
-**方案选型（推荐 A：控制参数 + 映射表，开箱向后兼容）**
-1. **开关**：新增控制参数 def `quality.inspection.require_supplier_qualification`（domain `inventory`、value_type `boolean/enum`、默认 `false`），经新迁移种子（幂等 upsert control_parameter_defs/values）。默认关闭，关闭时行为与现状完全一致；开启后按组织级可配。
-2. **范围映射（显式配置，不隐式猜测）**：新增控制参数 `quality.qualification.scope_map`（JSON，按 org 维护）
+**方案选型（推荐 A：控制参数 + 映射表 + 例外放行权限，开箱向后兼容）**
+1. **开关**：新增控制参数 def `quality.inspection.require_supplier_qualification`（domain `inventory`、value_type `boolean`、默认 `false`），经新迁移种子（幂等 upsert control_parameter_defs/values）。默认关闭，关闭时行为与现状完全一致；开启后按组织级可配。
+2. **范围映射（显式配置，不隐式猜测）**：新增控制参数 `quality.qualification.scope_map`（JSON，按 org 维护，含 `version` 供审计日志记录）
    ```json
-   {"orgs": {"<inventory_org_id>": "<purchase_org_id>"},
+   {"version": "2026-12-20",
+    "orgs": {"<inventory_org_id>": "<purchase_org_id>"},
     "groups": {"<item_group_id>": "<qualification_category_id>"},
     "sites": {"<location_supplier_site_id>": "<qualification_site_id>"},
     "accept_conditional": true,
@@ -551,113 +553,227 @@
    - `relation_id`：由 `supplier_id` 查 `party_relations(role='vendor', party_id=supplier_id)` 唯一解析；0 条或多条按 `QUALITY_SUPPLIER_MAPPING_MISSING` 失败（不随机取第一条）。
    - `category_id`：优先计划行/物料组经 `groups` 映射；未配置映射时视为「需资质但无法判定」→ 失败（fail-closed），给出可操作提示；`sites` 同理（计划无 `supplier_site_id` 时传空按空站点匹配）。
    - `org_id`：库存组织经 `orgs` 映射到采购组织；未配置时直接尝试同 id（仅当 `orgs` 中存在该采购组织用途时可接受），否则 `QUALITY_SUPPLIER_MAPPING_MISSING`。
+   - 映射参数变更须留控制参数变更审计；校验结果将 `scope_map.version` 与实际解析出的 `(relation_id, category_id, org_id, site_id)` 写入审计日志，保证历史判定可追溯。
 3. **判定规则**（统一函数 `validate_supplier_qualification(conn, plan, at_date=None)`，放 `meta/services/quality_inspection_service.py` 或新 `meta/services/quality_qualification_service.py`）：
    - 查 `supplier_qualification`：`relation_id=? AND category_id=? AND org_id=? AND COALESCE(site_id,0)=COALESCE(?,0) AND status='active' AND valid_from<=? AND (valid_to IS NULL OR valid_to>?)`（`valid_from` 左闭、`valid_to` 右开；`allow_open_valid_to=false` 时 `valid_to IS NULL` 记失败）。
-   - `decision` 允许集：`qualified`；`conditionally_qualified` 由 `accept_conditional` 控制（默认 `true` 仅记录 warning，若业务要求严格则改 `false` 失败）；`not_qualified` 必失败；`status` 为 `expired/revoked/superseded` 必失败。
+   - `decision` 允许集：`qualified`；`conditionally_qualified` 由 `accept_conditional` 控制（默认 `true`，放行但必须留痕）；`not_qualified` 必失败；`status` 为 `expired/revoked/superseded` 必失败。
+   - **条件合格留痕**：命中 `conditionally_qualified` 时，将 `qualification_no/decision/valid_from/valid_to/conditions/next_review_at/evidence_ref` 以结构化 JSON 记入计划审批审计日志（不改计划表结构）；计划详情/审批记录展示条件文本与复评日期，提醒跟催。
    - 判定时点：批准时取 `today`（或计划 `effective_date` 若后续新增）；收货建检时可选用 `inspection_date`（由参数 `quality.inspection.qualification_check_at` = `approve|receipt|both` 控制，默认 `approve`）。
 4. **接入点**：
    - `inspection_plan` BO 守卫（`inspection_plan_scope_valid` 内条件调用）与 `QualityInspectionService.approve_plan`（强校验）；开关关闭时短路；
    - `create_from_receipt` 仅当 `qualification_check_at` 含 `receipt` 时调用（失败默认阻断建检，参数 `quality.inspection.qualification_block_mode`=`block|warn`，默认 `block`，`warn` 仅记 `matched_reason`/日志）。
    - 错误码：`QUALITY_SUPPLIER_NOT_QUALIFIED`（400，`field='supplier_id'`）、`QUALITY_SUPPLIER_QUALIFICATION_EXPIRED`（400）、`QUALITY_SUPPLIER_MAPPING_MISSING`（400）、`QUALITY_SUPPLIER_QUALIFICATION_BLOCKED`（409，仅 `block` 策略建检阻断）；`quality_decision.HTTP_STATUS` 同步映射。
-5. **无需新建对象/表/权限/菜单**；仅新增参数种子迁移（建议 `v637` 占位，实际按当时最大 +1）与 YAML 可选注释（不改 schema 结构，不触发快照重生成）。
-6. **测试清单**（新增 `meta/tests/service/quality/test_quality_supplier_qualification.py` 或并入启用测试）：
+5. **例外放行（替代把 `warn` 当后门）**：
+   - 新增权限码 `quality_plan:override_supplier_qualification`（显式权限总数 11→12，默认仅授予有 `quality_plan:approve` 的角色），新迁移 seed 并同步 T-Q1/T-Q5d 权限单源测试与默认权限集；
+   - 审批/建检入口接受可选 `qualification_override_reason`：命中资质失败时，无该权限 → 403（`QUALITY_SUPPLIER_QUALIFICATION_OVERRIDE_FORBIDDEN`）；有权限但未填理由 → 400（`QUALITY_SUPPLIER_QUALIFICATION_OVERRIDE_REASON_REQUIRED`）；通过后写入审批审计日志（操作人、理由、命中失败码、解析作用域、时间），且不可静默绕过。
+6. **免检/豁免边界（显式不做）**：
+   - `resolve_inspection_required`（P1 已交付三值模式）只决定「是否建检」；资质门禁独立作用于「需建检的批准/收货」。`FORCE_OFF`/`inherit` 不构成资质豁免，不得用资质校验反向改写「是否检验」；
+   - SAP 式「免检数量 QE」「跳批/免检供应商」需要独立字段与累计台账，列入 P3（见 §11.5），P2 不用 `warn` 冒充。
+7. **迁移/权限/元数据影响**：
+   - 新增参数 defs/values + 权限码 `quality_plan:override_supplier_qualification` 种子（建议 `v637` 占位，实际按当时最大 +1）；不改 YAML 结构、不触发快照重生成；权限单源测试/§6.1 权限表同步更新（12 码）。
+8. **测试清单**（新增 `meta/tests/service/quality/test_quality_supplier_qualification.py` 或并入启用测试）：
    - 开关关闭：无资质仍可批准（行为不变）；
-   - 开关开启：合格/有条件合格（按 `accept_conditional`）可批准；`not_qualified`/`expired`/`revoked`/`superseded`/超出 `[valid_from, valid_to)` 拒绝并返回对应错误码/字段；
-   - 映射缺失各分支 fail-closed；`supplier_id` 无 vendor relation 或多条冲突；空 `supplier_site_id` 按空站点匹配；
+   - 开关开启：合格/有条件合格（按 `accept_conditional`）可批准；条件合格审计日志含条件/复评日/作用域；`not_qualified`/`expired`/`revoked`/`superseded`/超出 `[valid_from, valid_to)` 拒绝并返回对应错误码/字段；
+   - 映射缺失各分支 fail-closed；`supplier_id` 无 vendor relation 或多条冲突；空 `supplier_site_id` 按空站点匹配；等价映射在映射版本/审计日志中可还原；
    - 建检时点策略 `approve|receipt|both` 与 `block|warn` 行为；
-   - 幂等/回归：不改变 `resolve_plan` 排序与 `approved_scope_key` 计算，S17 计划（`SCN-QC-PLAN-*`）在开关关闭时不受影响。
-7. **前置风险**：`category`/`site` 未落地 → 映射参数无法引用真实数据时只能演示 id 映射；若后续补齐供应商主数据对象，应将映射升级为外键引用或独立映射对象（P3），避免 JSON 参数无限膨胀。资质有效性由供应商域投影维护，质量域只读不写（守护 D-Q08 真源边界）。
+   - 例外放行：无权限 403、无理由 400、有权限+理由通过且审计留痕；
+   - 边界：`resolve_inspection_required` 返回不需检验时不触发建检校验，计划审批仍校验；回归保证不改变 `resolve_plan` 排序与 `approved_scope_key` 计算，S17 计划（`SCN-QC-PLAN-*`）在开关关闭时不受影响。
+9. **前置条件与风险**：`category`/`site` 主数据与 `supplier_qualification` 投影产生流程（`supplier_lifecycle_process`）当前均未落地/0 行；**必须由供应商域先补齐主数据与资格流程（含 `category/site` 对象），T-Q7a 才能生产启用**；在此之前仅允许默认关闭 + id 映射完成代码与测试。若后续补齐供应商对象，应将 JSON 映射升级为外键引用/独立映射对象（P3），避免参数无限膨胀。资质有效性由供应商域投影维护，质量域只读不写（守护 D-Q08 真源边界）。
 
-### 11.2 T-Q7b 设备校准联动（需新对象 + DDL，后置）
+### 11.2 T-Q7b 设备校准联动（需新对象 + DDL，拆校准主数据与门禁接线两步）
 
 **现状取证**
 - `equipment`（主库 1 行）无任何校准/计量字段；库内 `calibration_sessions`/`calibration_placements` 是 **HCM 绩效校准（B3）** 对象，与设备计量校准无关，**禁止复用/改名/借用**（SS 风险：同名不同域）。
-- `inspection_plan.equipment_id` 已作为设备锚点接入（值帮助/relations/列表列/只读矩阵 P1 完成）；`inspection` 表当前**没有** `equipment_id` 快照列，`resolve_plan` 按传入 `equipment_id` 匹配计划但建检入参无设备上下文。
+- `inspection_plan.equipment_id` 已作为设备锚点接入（值帮助/relations/列表列/只读矩阵 P1 完成）；`inspection` 表当前**没有**设备快照列，`resolve_plan` 按传入 `equipment_id` 匹配计划但建检入参无设备上下文。
+- 头部对标（SAP PM：设备+校准维护计划/任务清单+检验批+使用决策+证书；Oracle OPM：校准规格+有效期规则+校准频次+校准样品/处置；MasterControl Asset Excellence：校准控制+维保排程；Siemens IBS gage management：量具类型/校准历史/到期监控；FDA 21 CFR 820.72：溯源/记录/状态标识/失准处置）：
+  - 校准需「规格/周期层 + 校准记录层 + 使用门禁层」三层；
+  - 门禁对象通常是**检验用测量/试验设备（量具）**，不是被检对象设备，二者必须分列，不能用一个 `equipment_id` 双关（v1.1 修正）。
 
-**方案（T-Q7b 独立里程碑；先补主数据对象再接线）**
-1. **新对象 `equipment_calibration`（表 `equipment_calibrations`）**：
+**语义约定（先定口径后动工）**
+- `inspection_plan.equipment_id`：保持既有语义 = **被检/校准对象设备**（检验对象锚点）；
+- 新增 `inspection_plan.instrument_id`（可空）= **检验用测量/试验设备（量具/仪器）**，值帮助过滤由控制参数 `quality.calibration.instrument_kinds`（默认 `measuring_instrument`，以 `equipment.equipment_kind` 实际枚举为准配置）限定；
+- 门禁目标由控制参数 `quality.inspection.calibration_gate_target` 决定：`instrument`（默认，校验 `instrument_id`）/ `equipment`（校验 `equipment_id`，用于被检对象本身是需校准设备或校准检验场景）/ `both` / `none`；
+- 同一检验单涉及多台仪器时 P2 先支持**单仪器（头级）**，行级 `inspection_line.instrument_id` 列入 P3 评估（避免一次扩张快照模型）。
+
+**P2-4a 校准主数据对象（先落地，不接线门禁）**
+1. **新对象 `equipment_calibration_spec`（表 `equipment_calibration_specs`，校准规格/周期）**：
+   | 字段 | 类型/约束 | 说明 |
+   |---|---|---|
+   | `id` | 自增 PK | — |
+   | `spec_no` | string(32) 唯一必填 | 序列 `EQP_CSPEC`（pattern `CSP-{DATE:yyyymm}-{SEQ:4}` 或按平台既有 spec 编号风格统一） |
+   | `equipment_id` | int 可空，relation→`equipment` | 单台设备专用规格；与 `equipment_kind` 二选一必填（同一时间同设备仅 1 条 active 规格） |
+   | `equipment_kind` | string(64) 可空 | 按设备类型套用的通用规格（如量具/仪器） |
+   | `cycle_value` | int 必填 >0 | 校准周期数值 |
+   | `cycle_unit` | enum `quality_calibration_cycle_unit`：`day`/`week`/`month`/`year` | 周期单位 |
+   | `first_due_days` | int 可空 ≥0 | 首次校准提前/宽限天数（可空=按周期从启用日/上次校准日推算） |
+   | `standard_ref` | string(120) 可空 | 溯源标准/标准器/依据（默认值，可被记录覆盖） |
+   | `method` | string(120) 可空 | 校准方法（默认值，可被记录覆盖） |
+   | `tolerance` | string(120) 可空 | 允差/判定规则说明（MVP 文本，结构化判定 P3） |
+   | `is_required` | boolean 默认 `true` | 是否强制校准/门禁必需 |
+   | `status` | enum `quality_calibration_status`：`active`/`inactive`（默认 `active`） | 停用保留历史 |
+   | `note` | text 可空 | 备注 |
+   - 守卫 `equipment_calibration_spec_scope_valid`：`equipment_id` 与 `equipment_kind` 恰有其一；`equipment_id` 或 `equipment_kind` 维度仅允许 1 条 `active` 且 `is_required=true` 规格（唯一约束/服务校验 + 冲突错误码 `EQUIPMENT_CALIBRATION_SPEC_CONFLICT`）；`equipment_kind` 取值以主数据枚举校验（参数可配）。
+   - 派生规则：`next_due_at = calibrated_at + cycle`（`month`/`year` 按月末截断：如 1-31 加 1 月 = 2-28/29；年同理），由服务函数 `compute_next_due(calibrated_at, cycle_value, cycle_unit)` 统一计算（guard 与服务共用，单一真源）；`first_due_days` 仅用于首次启用/提醒，不改变记录值。
+2. **新对象 `equipment_calibration`（表 `equipment_calibrations`，校准记录）**：
    | 字段 | 类型/约束 | 说明 |
    |---|---|---|
    | `id` | 自增 PK | — |
    | `calibration_no` | string(32) 唯一必填 | 序列 `EQP_CAL`（pattern `CAL-{DATE:yyyymm}-{SEQ:4}`，`NumberSequenceEngine` 取号） |
-   | `equipment_id` | int 必填，relation→`equipment` | 校准对象 |
+   | `equipment_id` | int 必填，relation→`equipment` | 校准对象（仪器或设备） |
+   | `calibration_spec_id` | int 可空，relation→`equipment_calibration_spec` | 采用的规格（选定后预填周期/方法/标准） |
    | `calibrated_at` | date 必填 | 校准完成日 |
-   | `next_due_at` | date 必填 | 下次到期日；`next_due_at > calibrated_at`（守卫校验） |
+   | `next_due_at` | date 必填 | 下次到期日；默认由规格周期计算，允许覆盖；守卫要求 `next_due_at > calibrated_at`（`equipment_calibration_dates_valid`） |
    | `result` | enum `quality_calibration_result`：`pass`/`fail`/`limited` | 校准结论 |
    | `certificate_no` | string(64) 可空 | 证书/报告号 |
    | `agency` | string(120) 可空 | 校准机构 |
+   | `standard_ref` | string(120) 可空 | 溯源标准/标准器 |
    | `method` | string(120) 可空 | 校准方法/标准 |
-   | `status` | enum `quality_calibration_status`：`active`/`void`（默认 `active`） | 作废保留历史，不物理删 |
+   | `performed_by` | string(120) 可空 | 校准执行人/内部人员 |
+   | `environment` | string(120) 可空 | 环境条件（可选） |
+   | `status` | enum `quality_calibration_status`：`active`/`void`（默认 `active`） | 作废保留历史，不物理删；**不存 `expired`**，到期状态由 `next_due_at < at_date` 实时派生（避免第二真源） |
    | `evidence_ref` | string(128) 可空 | 附件/报告引用 |
    | `note` | text 可空 | 备注 |
-   - 索引：`(equipment_id, calibrated_at)` 唯一（或 `(equipment_id, status, calibrated_at)`）；`(equipment_id, status, next_due_at)` 到期查询。
-   - 权限：`equipment_calibration:{read,create,update,delete}`（显式 4 条 + 自动 CRUD 按平台惯例）；默认集：查看者 `read`、编辑者 `read/create/update/delete`（经迁移种子）；菜单：`quality-equipment-calibrations`（`/quality/equipment-calibrations`，挂在 `quality-management` 下，`required_permissions=['equipment_calibration:read']`，`show_in_sidebar=1`）；`init_menu_permissions.py` 保留名单同步登记。
-   - `equipment_calibration` schema：`ui_view_config`（列表/表单/详情）、`relations`（equipment）、`value_help` 枚举绑定 `quality_calibration_result`/`quality_calibration_status`、`guards`：`equipment_calibration_dates_valid`（`next_due_at > calibrated_at`；`result=fail` 且 `status=active` 允许但门禁判失败）、`field_policies` 只读列（`calibration_no`/`created_at` 等）；`equipment` 侧可选仅加 `latest_calibration_id` 派生读模型（推荐 P3，P2 用查询/视图避免第二真源）。
-2. **`inspection` 增 `equipment_id` 快照列**（nullable，`readonly_always: true`，relation→`equipment`；值来源：建检入参 `equipment_id` 或命中计划 `equipment_id`；`field_policies` pending 允许补录、`in_progress` 起锁定，与 `plan_*` 同口径）。
-3. **枚举种子**（新迁移）：`quality_calibration_result`（pass/fail/limited）、`quality_calibration_status`（active/void），`number_sequences` 增 `EQP_CAL`（active），`permissions` 4 条与权限集/菜单种子；同迁移或拆分子迁移（DDL 表创建 + 种子 DDL 分开更易回滚）。
-4. **校验函数**：`validate_equipment_calibration(conn, equipment_id, at_date)`——取该设备 `status='active' AND result='pass' AND next_due_at>=at_date` 的最新校准（按 `calibrated_at DESC, id DESC`）；无记录/已过期/最新为 fail/limited 均失败；返回 `(ok, reason, due_date)`。放在 `meta/services/equipment_calibration_service.py`（新），供计划守卫、批准与建检共用。
-5. **接入点与开关**：控制参数 `quality.inspection.require_equipment_calibration`（默认 `false`，组织/设备级可覆盖）；`quality.inspection.calibration_block_mode`（`block|warn`，默认 `block`）；开启时：
-   - 计划保存/批准：`equipment_id` 非空则校验校准有效（`inspection_plan_scope_valid` / `approve_plan`）；
-   - 建检（`create_from_receipt`/`create_manual`）：`equipment_id` 非空则按 `inspection_date` 复核校准有效（`block` 阻断、`warn` 仅告警并写入 `matched_reason` 后缀或日志）。
-   - 错误码：`QUALITY_EQUIPMENT_CALIBRATION_REQUIRED` / `QUALITY_EQUIPMENT_CALIBRATION_EXPIRED` / `QUALITY_EQUIPMENT_CALIBRATION_FAILED`（400/409），`HTTP_STATUS` 同步；关闭时零行为变化。
-6. **迁移/生成影响**：新 schema + 新表 DDL → `sync_schema` 重生成 `generated_schema.sql`/`.sqlalchemy` 相关快照与 `.schema_version.json`；迁移编号 `v637+`（DDL 与种子可拆 `v637` 建表/枚举/序列、`v638` 权限/菜单/参数）；主库执行前备份、临时副本预演幂等/rollback（DDL 迁移 rollback 需显式 DROP 表，遵循破坏性迁移审批）。
-7. **测试清单**（`meta/tests/service/quality/test_equipment_calibration.py` + 元数据契约）：对象 CRUD/守卫/只读列；乘算/映射；开关关闭不阻断；有效校准通过、过期/失败/仅有 fail 记录/无记录拒绝；`at_date` 边界（`next_due_at=at_date` 当日有效、次日失效）；建检快照 `inspection.equipment_id` 写入与 `readonly_always`；权限/菜单单源断言；`calibration_session` 不被引用（反向断言）。
-8. **风险**：新增表/权限/菜单属结构性变更，需业务确认校准对象归属域（质量 vs 资产）与是否要求「到期提醒/再校准工单」联动（后者依赖资产任务域，建议 P3）；`inspection` 新增列影响既有快照校验与测试夹具，须一次性全量回归。
+   - 索引：`(equipment_id, calibrated_at)` 唯一（防同日重复；若同日多次校准允许则改 `(equipment_id, calibrated_at, calibration_no)`，实施前业务确认）、`(equipment_id, status, next_due_at)`、`(calibration_spec_id)`。
+   - 唯一性/门禁取「最新有效记录」：`status='active'` 按 `calibrated_at DESC, id DESC` 取第一条；`result='pass' AND next_due_at >= at_date` 才有效；`fail`/`limited` 或过期均判失败（`fail` 记录仍允许保存以便留痕，门禁拒用）。
+   - `equipment_calibration` schema：`ui_view_config`（列表/表单/详情，列表显示 equipment/calibrated_at/next_due_at/result/certificate_no/status）、`relations`（equipment、calibration_spec）、`value_help` 枚举绑定、`guards`（日期有效、规格/周期一致如自动计算）、`field_policies` 只读列（`calibration_no`、`created_at` 等）；`equipment` 不加 `latest_calibration_id` 派生列（避免双真源，查询/视图取最新；如性能需要后续物化）。
+3. **枚举/序列/权限/菜单种子**（新迁移）：
+   - 枚举：`quality_calibration_result`（`pass`/`fail`/`limited`）、`quality_calibration_status`（`active`/`inactive` 用于规格、`active`/`void` 用于记录——若同一枚举值域无法共用则拆 `quality_calibration_spec_status`/`quality_calibration_status`，实现时二选一并在 YAML 绑定）、`quality_calibration_cycle_unit`（`day`/`week`/`month`/`year`）；
+   - 序列：`EQP_CAL`、`EQP_CSPEC`（`number_sequences` active）；
+   - 权限：`equipment_calibration:{read,create,update,delete}` 与 `equipment_calibration_spec:{read,create,update,delete}`（显式 8 条 + 自动 CRUD 按平台惯例），默认集：查看者 read、编辑者 read/create/update/delete；
+   - 菜单：`quality-equipment-calibrations`（`/quality/equipment-calibrations`）、`quality-equipment-calibration-specs`（`/quality/equipment-calibration-specs`），挂 `quality-management` 下，`required_permissions` 各 read 码，`show_in_sidebar=1`；`init_menu_permissions.py` 保留名单同步登记。归属域（质量 vs 资产）需业务确认，默认质量域并留迁移到资产的选项。
+4. **迁移/快照/生成**：两个新 schema + 新表 DDL → `sync_schema` 重生成 `generated_schema.sql`/`.sqlalchemy` 快照与 `.schema_version.json`。迁移拆分：`v637+`（表/枚举/序列 DDL）与 `v638+`（权限/菜单/参数种子）分迁，便于回滚；主库执行前备份、临时副本预演幂等/rollback（DDL 迁移 rollback 需显式 DROP 表，遵循破坏性迁移审批）。
 
-### 11.3 T-Q8 抽样策略主数据（分两批：P2-A 无新对象可先落地；P2-B AQL 需新对象+判定扩展）
+**P2-4b 门禁接线（依赖 4a + 业务确认语义）**
+5. **字段扩展（YAML + DDL）**：
+   - `inspection_plan` 增 `instrument_id`（可空，relation→`equipment`，值帮助按 `quality.calibration.instrument_kinds` 过滤；列表列/表单/详情/搜索评估同步；不改变 `equipment_id` 语义）；
+   - `inspection` 增 `instrument_id` 快照列（可空、`readonly_always: true`、relation→`equipment`，值来源计划或建检入参；`field_policies` pending 可补录、`in_progress` 锁定，与 `plan_*` 同口径）。若 gate_target 为 `equipment` 且需在建检时校验被检设备，则复用计划快照 `inspection.equipment_id`（按需增列/或仅按计划记录校验并在 `matched_reason` 留证；实施时二选一并写入测试）。
+6. **校验函数**：新增 `meta/services/equipment_calibration_service.py`：
+   - `compute_next_due(calibrated_at, cycle_value, cycle_unit)`；
+   - `resolve_active_spec(conn, equipment_id)`（设备专用优先，其次 `equipment_kind` 通用规格；无规格且门禁开关开启时按 `is_required` 语义处理：默认 fail-closed → `QUALITY_EQUIPMENT_CALIBRATION_SPEC_MISSING`，可由参数 `quality.inspection.calibration_require_spec` 放宽为只校验记录）；
+   - `validate_equipment_calibration(conn, equipment_id, at_date, *, require_spec=True)`：取最新 active 记录，判定 `result='pass'` 且 `next_due_at >= at_date`；返回 `(ok, code, due_date)`，失败区分 `REQUIRED`（无记录）/`EXPIRED`/`FAILED`；规格/记录均无时按开关给出 `SPEC_MISSING`/`REQUIRED`。
+7. **接入点与开关**：控制参数 `quality.inspection.require_equipment_calibration`（默认 `false`，组织/设备级可覆盖）、`quality.inspection.calibration_block_mode`=`block|warn`（默认 `block`）、`quality.inspection.calibration_gate_target`=`instrument|equipment|both|none`（默认 `instrument`）、`quality.calibration.instrument_kinds`（默认 `measuring_instrument`）、`quality.inspection.calibration_require_spec`（默认 `true`）。开启时：
+   - 计划保存/批准：按 `gate_target` 取 `instrument_id`/`equipment_id`，非空则用 `today` 校验（`inspection_plan_scope_valid` / `approve_plan`）；
+   - 建检（`create_from_receipt`/`create_manual`）：按 `inspection_date` 复核；`block` 阻断（409），`warn` 仅告警并写入 `matched_reason` 后缀或审计日志；
+   - 错误码：`QUALITY_EQUIPMENT_CALIBRATION_REQUIRED` / `QUALITY_EQUIPMENT_CALIBRATION_EXPIRED` / `QUALITY_EQUIPMENT_CALIBRATION_FAILED` / `QUALITY_EQUIPMENT_CALIBRATION_SPEC_MISSING`（400 校验/409 阻断），`quality_decision.HTTP_STATUS` 同步；开关关闭时零行为变化。
+8. **测试清单**（`meta/tests/service/quality/test_equipment_calibration.py`、`test_equipment_calibration_gate.py` + 元数据契约）：
+   - 4a：规格对象 CRUD/唯一 active/二选一守卫/周期末月截断（1-31+1月、闰年 2-29、year 截断）/记录自动预填/日期守卫/作废保留历史/不存 expired 派生；权限 8 码与菜单单源断言；`calibration_session(s)` 不被引用（反向断言）；
+   - 4b：开关关闭不阻断（含无 instrument_id）；`gate_target` 四值与 `instrument_id`/`equipment_id` 组合；有效校准通过、过期/失败/仅 fail 记录/无记录/仅 void 记录/规格缺失拒绝；`at_date` 边界（`next_due_at=at_date` 当日有效、次日失效）；`block|warn` 行为；计划/建检快照 `inspection.instrument_id` 写入与 `readonly_always`；旧验收回归（`test_quality_inspection_service.py`/`test_receipt_quality_hook.py`/`test_subcontract_receipt_quality.py`）。
+9. **风险与 P3 延后**：校准归属域（质量/资产）与设备类型枚举值需业务确认；`inspection.instrument_id` 新列影响既有快照校验与测试夹具，须一次性全量回归；行级多仪器、到期预警任务、失准影响评估/在检批次拦截、再校准工单联动（依赖资产任务域）均为 P3（§11.5），不在 P2 承诺。
+
+### 11.3 T-Q8 抽样策略主数据（分两批：P2-A 固定/百分比；P2-B AQL 标准表 + 单次正常；动态切换放 P3）
 
 **现状取证**
 - `inspection` 已有字段：`sampling_method`（枚举 `full`/`fixed`/`percentage`/`aql`，后三者为「P1 预留」）、`sample_size`、`sample_qty_per_unit`、`sample_uom`、`lot_qty`、`sample_quantity`（派生只读）。
 - `inspection_plan_line` 仅有 `target_value`/`lower_limit`/`upper_limit`/`uom_id`/`is_required`/`note`，**无抽样字段**；`inspection_plan` 头亦无抽样默认。
 - `QualityInspectionService.insert_inspection` 当前硬编码 `sampling_method='full'`、`sample_size=lot`、`sample_qty_per_unit=1`，并拒绝 `sampling_method != full`（`QUALITY_SAMPLING_NOT_SUPPORTED`）；无任何抽样主数据表。
+- 头部对标：SAP Sampling Procedure（固定/百分比/100%/动态 + 验收/拒收数 + AQL + 动态修改规则/质量水平）；Oracle Inspection Level（100%/Fixed Count/Percentage/ANSI/ASQC Z1.4，仅 Receiving/WIP 可抽样；另定义每样本耗用物料量/UOM；**固定/百分比任一代表样本失败即整批拒收，AQL 在失败样本数 ≥ 拒收数时拒收**）；Dynamics 365（Item Sampling 固定/百分比/整牌照 + Acceptance Sampling Chart 码字表/AQL 表 + Test Group + Flexible Sampling Plans 多级/轮次/跳批/失败回退）；ISO 2859-1/ANSI Z1.4（正常/加严/放宽切换规则、转移得分 30、暂停/恢复；ISO 2859-1:2026 覆盖一次/二次/多次方案）。
 
-#### P2-A 固定 / 百分比抽样（推荐先做，零新对象）
+#### P2-A 固定 / 百分比抽样（先做：无新对象，仅扩列 + 参数 + 服务）
 
 1. **字段扩展（YAML + DDL，需审批）**：
-   - `inspection_plan_line` 新增（均 nullable，空白继承上层默认）：`sampling_method`（枚举 `inherit`/`fixed`/`percentage`+ value_help 绑定 `quality_sampling_method`）、`sample_size`（decimal/int）、`sample_qty_per_unit`（decimal）、`sampling_percentage`（decimal(6,3)）；
-   - `inspection_plan` 头部新增可选默认（`sampling_method`/`sampling_percentage`）或统一走控制参数（推荐先只用控制参数，避免头部与行双份默认）：
-     - 控制参数 defs（新迁移种子）：`quality.sampling.method`（默认 `full`）、`quality.sampling.sample_qty_per_unit`（默认 `1`）、`quality.sampling.percentage`（默认 `10`）、`quality.sampling.max_sample_ratio`（默认 `1.0`，防抽样超批量）。
-   - 枚举 `quality_sampling_method`（`full`/`fixed`/`percentage`，`aql` 在 P2-B 再纳入）种子迁移。
-2. **计算真源**：新增 `meta/services/sampling_policy_service.py`：
-   - `resolve_sampling(conn, *, lot_qty, method=None, sample_size=None, sample_qty_per_unit=None, percentage=None, org_id=None)`：
-     - `full`：`sample_size=lot_qty`，`sample_qty_per_unit=1`；
-     - `fixed`：`sample_size` 必填 >0，`sample_size=min(sample_size, lot_qty)`（或超限报 `QUALITY_SAMPLING_INVALID`，由参数 `clamp` 控制，默认 clamp）；`sample_qty_per_unit` 默认参数值（>0）；
-     - `percentage`：`sample_size=ceil(lot_qty * percentage / 100)`，限制 `[1, lot_qty]`；
-     - `sample_quantity = sample_size * sample_qty_per_unit`（抓 `sample_uom` 与 `planned_quantity` 对齐校验，若后续引入）；方法非法/参数缺失/越界抛 `QUALITY_SAMPLING_INVALID`（400，带 field）。
-   - 计划解析 `resolve_plan` 把命中计划的抽样快照返回；`insert_inspection` 改为调用 `resolve_sampling`（不再硬编码 full），快照写入 `inspection.sampling_method/sample_size/sample_qty_per_unit`，并在 `create_from_receipt`（采购/委外）透传行级抽样。
-3. **计划行守卫**：扩展 `inspection_characteristic_spec_valid` 同级或新增 `inspection_plan_line_sampling_valid`（`meta/services/sampling_policy_service.validate_line_sampling`）：`fixed` 必有 `sample_size` 且 >0、`percentage` 必有 `sampling_percentage`∈(0,100]、`full` 不得填数值覆盖；与父计划 `field_policies` 协同（approved/on_hold/obsolete 只读集补抽样字段）。
-4. **兼容与错误码**：`aql` 仍抛 `QUALITY_SAMPLING_NOT_SUPPORTED`（保留枚举与测试锁定）；其余非法参数 `QUALITY_SAMPLING_INVALID`；`quality_decision.HTTP_STATUS` 增补；P0 判定/处置/闸门不变（只改变样本量计算与快照）。
-5. **YAML/快照/权限**：
-   - 仅改 2 个 schema（plan_line、plan 若头部不加则只 plan_line + inspection 字段描述更新）；**新增 DDL 列** → `sync_schema` 全量重生成；T-Q9 #4/#7/#12 允许清单同步收缩（`sampling_method` 已绑定/预留值转正）；不改权限码（沿用 `quality_plan:manage` 等）；无需新菜单。
-   - 迁移：`v637+` 新枚举 `quality_sampling_method` + 控制参数 defs/values（若行/头需要列则 DDL 迁移与种子拆分）。
-6. **测试清单**：
-   - 计算：full/fixed/percentage 三方法、取整/夹紧、行覆盖 vs 参数默认、非法参数与 `sample_size>lot` 行为、sample_quantity 派生只读；
-   - 计划行守卫/只读矩阵；`resolve_plan` 快照透传；建检端到端（采购 + 委外 + 手动）快照字段正确且 `sampling_method` 不再恒 full；
-   - 元数据契约 #4/#7/#12 更新；回归 `test_quality_decision.py`/`test_quality_inspection_service.py`/`test_receipt_quality_hook.py`/`test_subcontract_receipt_quality.py`；
-   - 不回归：AQL 未实现前仍明确拒绝且有测试。
+   - `inspection_plan` 头新增可空默认：`sampling_method`、`sample_size`（int）、`sample_qty_per_unit`（decimal）、`sampling_percentage`（decimal(6,3)）；
+   - `inspection_plan_line` 新增可空覆盖（空白=继承计划头）：`sampling_method`、`sample_size`、`sample_qty_per_unit`、`sampling_percentage`；
+   - `sampling_method` 统一绑定枚举 `quality_sampling_method`：`full`/`fixed`/`percentage`/`aql`（`aql` 在 P2-B 生效，P2-A 保留枚举但调用即报不支持）；字段可空表示继承；`field_policies`：计划 `approved/on_hold/obsolete` 后上述字段随既有只读集锁定；
+   - **字段语义（对齐 Oracle sample qty per test）**：`sample_size` = 抽样单元数（件/样本数，整数 ≥1）；`sample_qty_per_unit` = 每个抽样单元耗用的物料数量（>0，默认 1）；`sample_uom` = 耗用量 UOM；`sample_quantity` = `sample_size × sample_qty_per_unit`（派生只读，YAML 描述同步）。
+   - 控制参数 defs（新迁移种子，经 `ControlParameterResolver` 取 org/document_type/item_group 作用域）：
+     - `quality.sampling.default_method` 默认 `full`；
+     - `quality.sampling.default_sample_size` 默认 `1`（仅 fixed 回退时用）；
+     - `quality.sampling.default_sample_qty_per_unit` 默认 `1`；
+     - `quality.sampling.default_percentage` 默认 `10`；
+     - `quality.sampling.over_lot_policy` = `clamp|reject`（默认 `clamp`：抽样单元数不超过 `lot_qty`）；
+     - `quality.sampling.allowed_inspection_types`（逗号分隔白名单，默认仅收货/过程类 `inspection_type`；具体枚举值以 `quality_inspection_type` 现状实现时确认；不在白名单的类型强制 `full` 或报 `QUALITY_SAMPLING_NOT_ALLOWED_FOR_TYPE`，具体二选一由 `quality.sampling.disallowed_type_policy`=`force_full|reject` 默认 `force_full` 控制）。
+2. **三级优先级与计算真源**：新增 `meta/services/sampling_policy_service.py`
+   - 优先级：**行覆盖 > 计划头默认 > 组织/全局参数**；解析结果返回 `(method, sample_size, sample_qty_per_unit, percentage, source_level)`，`source_level`（line/header/parameter）写入建检审计日志，便于审计追溯；
+   - `resolve_sampling(conn, *, lot_qty, method=None, sample_size=None, sample_qty_per_unit=None, percentage=None, org_id=None, inspection_type=None)`：
+     - `full`：`sample_size=lot_qty`、`sample_qty_per_unit=1`、`sample_quantity=lot_qty`；
+     - `fixed`：`sample_size` 必填整数 >0；按 `over_lot_policy` 夹紧到 `[1, lot_qty]` 或报 `QUALITY_SAMPLING_INVALID`；`sample_qty_per_unit` 默认参数值（>0）；
+     - `percentage`：`percentage`∈(0,100]；`sample_size=ceil(lot_qty * percentage / 100)`，夹紧到 `[1, lot_qty]`；
+     - `sample_quantity = sample_size × sample_qty_per_unit`；若 `sample_uom` 与批次库存 UOM 相同，校验/告警 `sample_quantity <= lot_qty`（跨 UOM 换算能力列 P3，P2 不做换算，仅记录）；
+     - `aql`：P2-A 抛 `QUALITY_SAMPLING_NOT_SUPPORTED`；方法非法/参数缺失/越界抛 `QUALITY_SAMPLING_INVALID`（400，带 field）。
+   - `resolve_plan` 命中计划后返回抽样解析结构；`insert_inspection` 改为调用 `resolve_sampling`（不再硬编码 full），快照写入 `inspection.sampling_method/sample_size/sample_qty_per_unit/sample_uom`；`create_from_receipt`（采购/委外）按命中计划行/头传递；手动建检按入参覆盖。
+3. **接收判定语义（显式写死，避免 P2-A 隐性改变判定）**：
+   - 固定/百分比抽样下：**任一必需检验行的代表性结果失败即整批判不合格**（与 P0 现有按检验行 pass/fail + `quality_decision` 处置矩阵一致；不新增样本级统计判定）；
+   - `sample_size/sample_qty_per_unit/sample_quantity` 只影响抽样数量与耗用快照，不改变处置矩阵；AQL 的统计判定在 P2-B2 单独立项。
+4. **计划守卫**：新增 `inspection_plan_line_sampling_valid`（`sampling_policy_service.validate_line_sampling`）+ `inspection_plan_scope_valid` 增加头字段校验：`fixed` 必有 `sample_size`>0、`percentage` 必有 `sampling_percentage`∈(0,100]、`full` 不得填数值覆盖（或填了忽略并提示）、字段间互斥（fixed 不用 percentage，反之亦然）；计划头与行一致继承校验；`allowed_inspection_types` 限制在保存/批准时校验（`QUALITY_SAMPLING_NOT_ALLOWED_FOR_TYPE`）。
+5. **兼容与错误码**：`QUALITY_SAMPLING_NOT_SUPPORTED` 仅保留给 `aql`（P2-B 后移除该路径并更新测试）；新增 `QUALITY_SAMPLING_INVALID`、`QUALITY_SAMPLING_NOT_ALLOWED_FOR_TYPE`；`quality_decision.HTTP_STATUS` 增补；开关关闭/默认 full 时零行为变化。
+6. **YAML/快照/权限**：
+   - 改 `inspection_plan.yaml`、`inspection_plan_line.yaml`、`inspection.yaml`（字段语义描述/sample_quantity 派生/枚举 `aql` 仍标注预留）；**新增 DDL 列** → `sync_schema` 重生成 `generated_schema.sql`/`.sqlalchemy` 快照与 `.schema_version.json`；T-Q9 #4/#7/#12 允许清单同步收缩（`sampling_method` 已绑定/预留值转正）；
+   - 权限码沿用 `quality_plan:manage` 等，无新权限/菜单；迁移 `v637+`（新枚举 `quality_sampling_method`）；DDL 扩列与新枚举/参数种子拆两个迁移（如 `v637` 枚举+参数、`v638` 扩列），便于回滚。
+7. **测试清单**：
+   - 计算矩阵：full/fixed/percentage、三级优先级（行覆盖头/参数）、`ceil` 取整、`over_lot_policy=clamp|reject`、`sample_quantity` 派生只读、跨 UOM 仅记录不换算、非法方法/参数/缺失字段错误码；
+   - 守卫/只读矩阵：计划头/行字段互斥、`full` 禁填覆盖、`allowed_inspection_types` 白名单、approved 后只读；
+   - 端到端：采购收货、委外收货、手动建检快照字段正确且 `sampling_method` 不再恒 full；`resolve_plan` 透传行抽样；接收判定语义测试（任一必需行失败 → 整批不合格，与 P0 一致）；
+   - 元数据契约 #4/#7/#12 更新；回归 `test_quality_decision.py`/`test_quality_inspection_service.py`/`test_receipt_quality_hook.py`/`test_subcontract_receipt_quality.py`；AQL 仍显式拒绝并有测试。
 
-#### P2-B AQL 抽样策略主数据（新对象 + 缺陷判定模型扩展，建议 P3 视业务确认）
+#### P2-B AQL 抽样标准表 + 单次正常检验（Single Normal；新对象，拆 B1/B2）
 
-1. **新对象 `sampling_plan`（表 `sampling_plans`）**：`id`、`standard_code`（`iso2859_1`）、`inspection_level`（`I/II/III`）、`aql`（decimal 6.3）、`lot_size_min`/`lot_size_max`、`sample_size_code`、`sample_size`、`accept_number`、`reject_number`、`status`（`active`/`inactive`）、`note`；唯一约束 `(standard_code, inspection_level, aql, lot_size_min)` + 区间不重叠守卫；全局主数据（可 `org_id` 可空扩展，默认全局）。权限 `sampling_plan:{read,create,update,delete}`、菜单 `quality-sampling-plans`（`required_permissions=['sampling_plan:read']`），`init_menu_permissions.py` 保留名单登记。
-2. **schema/枚举**：`quality_aql_inspection_level` 或枚举值绑定；`ui_view_config` 列表/表单；迁移种子至少提供常用表（II 级 normal、AQL 0.65/1.0/1.5/2.5/4.0）并由业务维护；控制参数 `quality.sampling.aql_enabled`（默认 `false`）。
-3. **计划/检验字段**：`inspection_plan_line.sampling_plan_id`（可空，覆盖或按 AQL 查表）；`inspections` 增快照列 `sampling_plan_id`、`accept_number`、`reject_number`（只读）；`resolve_sampling` 扩展 AQL：按 `lot_qty` 命中唯一行，取 `sample_size`（若 `sample_size>=lot_qty` 取 lot）、`accept_number`/`reject_number` 写快照；找不到/重叠报 `QUALITY_SAMPLING_PLAN_NOT_FOUND`/`QUALITY_SAMPLING_PLAN_AMBIGUOUS`。
-4. **判定模型前置（关键设计决策，未定前不实施）**：当前 `inspection_lines` 为逐检验项 pass/fail，无「缺陷数」计数列与 AQL 接收判定聚合；需业务确认：① 每条检验行记 `defect_count` 还是按特性二元不合格计 1；② 接收判定按 `inspection_lines` 不合格数 `<= accept_number` 还是引入多级抽样/加严放宽规则；③ 是否影响 `quality_decision` 处置矩阵。若仅需「样本量查表 + 手工录入合格数」，可先在 `inspections` 增 `accept_qty/reject_qty` 输入并复用现有 disposition；完整 AQL 切换（normal→tightened→reduced）须新状态机，建议另立规格。
-5. **迁移/快照/权限/测试**：DDL 新表 + seeds + 权限/菜单 + 参数；`sync_schema` 全量重生成；测试覆盖查表边界/重叠拒绝/快照/判定（按 4 的决策）/权限菜单单源/旧 `QUALITY_SAMPLING_NOT_SUPPORTED` 行为更新；`v6xx` 编号与 P2-A 拆开避免大迁移回滚困难。
+**范围声明（对标结论）**：P2-B 只做「AQL 抽样标准表主数据 + 单次正常（normal）方案查表与快照 + 可选人工接收/拒收数」；**不做**正常/加严/放宽切换、转移得分、暂停/恢复、跳批、二次/多次抽样（ISO 2859-1:2026）——这些依赖历史批次台账与质量水平状态机，见 §11.5 P3。
+
+**B1：AQL 主数据 + 选择器 + 快照（先落地）**
+1. **新对象 `sampling_plan`（表 `sampling_plans`，AQL 抽样方案行）**：
+   | 字段 | 类型/约束 | 说明 |
+   |---|---|---|
+   | `id` | 自增 PK | — |
+   | `standard_code` | string(32) 必填 | `ISO_2859_1` / `ANSI_Z1_4` |
+   | `standard_edition` | string(32) 必填 | 版本年份/版次（如 `1999`/`2026`/`2003`），不同版本不可混查 |
+   | `inspection_level` | string(16) 必填 | `I`/`II`/`III`/`S1`~`S4`（枚举 `quality_aql_inspection_level` 绑定） |
+   | `aql` | decimal(6,3) 必填 >0 | AQL 值（如 0.65/1.0/1.5/2.5/4.0） |
+   | `lot_qty_min` | int 必填 ≥1 | 批量区间下界（含） |
+   | `lot_qty_max` | int 可空 | 批量区间上界（含）；空=无上限（末区间） |
+   | `sample_size_code` | string(8) 可空 | 样本量码字（A/B/C…） |
+   | `sample_size` | int 必填 ≥1 | 样本量 n |
+   | `accept_number` | int 必填 ≥0 | 接收数 Ac |
+   | `reject_number` | int 必填 ≥1 | 拒收数 Re（通常 Re=Ac+1） |
+   | `status` | enum：`active`/`inactive`（默认 active） | 停用不删除 |
+   | `note` | text 可空 | 备注 |
+   - 唯一约束 `(standard_code, standard_edition, inspection_level, aql, lot_qty_min)`；守卫 `sampling_plan_interval_valid`：`lot_qty_min <= lot_qty_max`（可空处理）、同一 `(standard_code, standard_edition, inspection_level, aql, status=active)` 区间不得重叠（冲突报 `QUALITY_SAMPLING_PLAN_AMBIGUOUS`/保存校验错误）、`reject_number > accept_number`；
+   - 可选拆分方案：若业务单独维护「码字表」，可拆 `sampling_code_letter`（标准/版本/检验水平/批量区间→码字）+ `sampling_plan`（标准/版本/码字/AQL→n/Ac/Re），P2 默认用合并行表降低对象数，两表方案作为实现备选评估。
+   - 权限 `sampling_plan:{read,create,update,delete}`（显式 4 条 + 自动 CRUD 惯例）、默认集查看者 read/编辑者全 4 条；菜单 `quality-aql-sampling-plans`（`/quality/aql-sampling-plans`，`required_permissions=['sampling_plan:read']`）；`init_menu_permissions.py` 保留名单登记；全局主数据（`org_id` 暂为空；组织覆盖扩 P3）。
+2. **枚举/种子/开关**：枚举 `quality_aql_inspection_level`；迁移种子最小基线（如 `ISO_2859_1` 指定版本、检验水平 II、normal，AQL 0.65/1.0/1.5/2.5/4.0 常用区间行；数据须按标准表核对后导入，标注来源）；控制参数 `quality.sampling.aql_enabled`（默认 `false`，开启后才允许 `sampling_method=aql`）。
+3. **计划选择器字段（修正 v1.0 的 `sampling_plan_id` 误区）**：`sampling_plan_id` 关联的是「含批量区间的行」，计划保存时无法预知实际批量；因此计划头/行存**选择器**：`sampling_standard_code`、`sampling_standard_edition`、`inspection_level`、`aql`（均可空，行覆盖头、空白继承；P2-A 默认不填，`sampling_method=aql` 时必填）；类型白名单与优先级同 P2-A。
+4. **检验快照字段（`inspection` 增列，均 `readonly_always`）**：`sampling_standard_code`、`sampling_standard_edition`、`inspection_level`、`aql`、`sample_size_code`、`accept_number`、`reject_number`（连同既有 `sampling_method`/`sample_size`/`sample_qty_per_unit`/`sample_uom`/`sample_quantity`）；`accept_qty`、`reject_qty` 可空人工录入（用于记录与审计，不自动改写 disposition，B2 再评估自动判定）；`resolve_sampling` 在 `aql` 时按 `lot_qty` 查唯一 active 行（`min<=lot_qty<=max` 且末区间 `max IS NULL`），命中写快照；找不到/多条命中分别抛 `QUALITY_SAMPLING_PLAN_NOT_FOUND`/`QUALITY_SAMPLING_PLAN_AMBIGUOUS`；样本量与批量关系：若行内 `sample_size >= lot_qty`，按 `lot_qty` 写样本量并保留码字（头与表行需业务确认是否允许，默认夹紧 `lot_qty`）。
+5. **测试（B1）**：主数据对象唯一/区间不重叠/日期与数值守卫/权限菜单单源；查表边界（区间闭区间、末区间无上限、版本/水平/AQL 精确匹配）；缺失/歧义错误码；`aql_enabled=false` 时仍拒绝 `aql`；快照只读与继承优先级；类型白名单；P2-A 全量回归；T-Q9 允许清单更新（`aql` 转正/新增快照列白名单）。
+
+**B2：AQL 统计接收判定（自动判定，关键设计决策未定前不实施）**
+6. **判定模型决策（需业务确认，未定前 B1 仅做查表与人工录入）**：
+   - 口径 A（属性抽样、样本级）：每样本记录 pass/fail 或不合格品数 → 不合格样本数 `≤ accept_number` 接收、`≥ reject_number` 拒收；需新增样本结果明细表或 `inspection_lines` 增 `defect_count`（二选一定型）；
+   - 口径 B（特性级缺陷计数）：按 `inspection_lines` 缺陷数累计，需定义「一行=一个缺陷计数」还是「一行可记多缺陷」；
+   - 口径 C（仅换样本量、判定仍按 P0 特性 pass/fail 或人工处置）：等同 B1 扩展，不自动判定；
+   - 需同时确认对 `quality_decision` 处置矩阵、返工/让步/报废动作、复检重抽（重抽批次不计原始检验）、暂停/恢复的影响；建议先选口径 C 上线 B1（风险最低），再按业务选定 A/B 立 B2，完整切换规则（正常/加严/放宽/暂停/跳批）单列 P3 规格。
+7. **迁移/快照/权限/测试（B2 范围）**：若选 A/B，需 DDL（样本结果/缺陷字段）、判定服务与 `quality_decision` 联动、快照及审计；测试覆盖 Ac/Re 边界（defects=Re-1 接收、=Re 拒收、Ac=0、Re=Ac+1）、重抽不计原始、快照不可变、权限菜单单源、旧路径回归；迁移编号与 P2-A/B1 分离并先备份/预演（DDL rollback 显式 DROP）。
 
 ### 11.4 SS-Q09 动作码单源派生（小项，可并入任一 P2 里程碑）
 
 - 现状：`quality_decision.DISPOSITIONS`/`FAIL_DISPOSITIONS`、`inspection.yaml` `disposition` 枚举、`quality_case_executors.QUALITY_ACTIONS`、`case_types(QUALITY).allowed_action_codes` 靠测试锁定同值，新增/改名需 4–5 处同步。
-- 方案：以 `quality_decision.FAIL_DISPOSITIONS` 为唯一 Python 常量源，`quality_case_executors.QUALITY_ACTIONS = tuple(FAIL_DISPOSITIONS)` 派生；`inspection.yaml` 不变（YAML 仍需手工同值，由 T-Q9 #5 断言相等）；`v344` 种子动作集由同一常量生成（新迁移不改历史，改 `v344` 不推荐，保留现状并由测试守）；可选新增迁移将 `case_types(QUALITY).allowed_action_codes` 与常量校验（差量报错）。测试仅需新增「三者由同一常量派生」断言，低风险。
+- 方案（以 `quality_decision.FAIL_DISPOSITIONS` 为唯一 Python 常量源）：
+  1. `quality_case_executors.QUALITY_ACTIONS = tuple(FAIL_DISPOSITIONS)`（若产生循环导入，将常量下沉到无业务依赖的共享模块并保持 `quality_decision` 重导出兼容）；
+  2. `inspection.yaml` 的 `disposition` 枚举无法由 Python 生成，保留 YAML 同值并由现有 T-Q9 #5 测试断言与常量完全一致（值域+顺序若语义有要求）；
+  3. `case_types(QUALITY).allowed_action_codes` 的新增/种子来源统一引用同一常量；**不改历史 `v344`**，仅在需要同步存量行时新增幂等校验/修复迁移（差量按差异告警或回填，不静默改语义）；
+  4. 测试：新增「`QUALITY_ACTIONS` 元组由常量派生」「YAML 枚举集合与常量一致」「`case_types(QUALITY)` 种子/迁移常量与代码常量一致」断言；回归 quality case 执行与处置测试收敛。
 
-### 11.5 P2 建议排期顺序与前置条件
+### 11.5 P2 建议排期顺序、前置条件与 P3 候选
+
+**P2 里程碑**
 
 | 顺序 | 里程碑 | 规模/风险 | 前置条件 | 交付/验收 |
 |---|---|---|---|---|
-| P2-1 | T-Q8 P2-A（fixed/percentage 抽样） | 中（改 schema/DDL + 服务 + 测试） | 业务确认抽样公式与 `sample_qty_per_unit` 语义；迁移编号避让 | 元数据契约更新 + 计算/端到端测试全绿；AQL 仍显式拒绝 |
-| P2-2 | T-Q7a 供应商资质校验 | 小-中（零新对象/零 DDL，仅参数+函数） | 供应商域确认 `category/org/site` 映射口径；补齐 category/site 主数据或先以映射参数演示 | 开关关闭零回归；开关开启正反用例 + 映射缺失 fail-closed 测试 |
+| P2-1 | T-Q8 P2-A（fixed/percentage 抽样 + 三级优先级 + 判定语义写死） | 中（扩列 DDL + 服务 + 测试） | 业务确认 `sample_size`/`sample_qty_per_unit`/`sample_quantity` 语义与 `allowed_inspection_types` 白名单；迁移编号避让 | 元数据契约更新 + 计算/守卫/端到端测试全绿；任一必需行失败即整批不合格；AQL 仍显式拒绝 |
+| P2-2 | T-Q7a 供应商资质校验（含条件合格留痕 + 例外放行权限） | 小-中（零新表/零 DDL；参数 + 1 权限码 + 服务 + 审计） | 供应商域确认 `category/org/site` 映射口径；**生产启用前须补齐 category/site 主数据与 qualification 投影产生流程**（未完成前默认开关关闭） | 开关关闭零回归；开关开启正反用例 + 映射缺失 fail-closed + 条件合格审计留痕 + 例外放行 403/400/通过审计 |
 | P2-3 | SS-Q09 动作派生 + 清理残余登记 | 小 | 无 | 单源派生断言；T-Q9/§9 表更新 |
-| P2-4 | T-Q7b 设备校准对象与门禁 | 大（新表/对象/权限/菜单/快照列 + 全量回归） | 业务确认校准域归属（质量/资产）与到期联动范围；DDL 审批与主库备份 | 新对象 CRUD/守卫/权限/菜单 + 校准门禁矩阵 + 旧对象隔离断言 |
-| P2-5 | T-Q8 P2-B AQL 抽样策略 | 大（新对象 + 判定模型扩展，需业务确认） | §11.3 P2-B 第 4 条判定模型决策 + 是否需要加严放宽 | 抽样主数据/查表/快照/判定测试 + 权限菜单单源 |
+| P2-4a | T-Q7b 校准主数据（`equipment_calibration_spec` + `equipment_calibration`） | 大（2 新表/对象/权限 8 码/菜单/迁移） | 业务确认校准归属域（质量/资产）、`equipment_kind` 量具值域、同日多次校准是否允许；DDL 审批与主库备份 | 规格/记录 CRUD/守卫（周期月末截断、active 唯一）/权限菜单单源/历史作废保留/不存 expired/旧对象隔离断言 |
+| P2-4b | T-Q7b 校准门禁接线（`instrument_id` 语义分列 + 门禁参数 + 快照列） | 中（扩列 DDL + 服务 + 全量回归） | 依赖 P2-4a；业务确认 `calibration_gate_target` 与「被检设备 vs 检验用仪器」口径 | 开关关闭不阻断；四类 gate_target × 有效/过期/失败/无记录/仅 void/规格缺失矩阵；`inspection.instrument_id` 只读快照；旧验收回归 |
+| P2-5 | T-Q8 P2-B1（AQL 标准表主数据 + 选择器 + 快照） | 大（新表/对象/权限/菜单/快照列） | 业务确认采用标准版本与检验水平；种子表按 ISO 2859-1/ANSI Z1.4 核对；`aql_enabled` 默认 false | 区间唯一/不重叠/查表边界/缺失与歧义错误码/选择器继承/快照只读/权限菜单单源/AQL 旧拒绝行为更新为可用 |
+| P2-6 | T-Q8 P2-B2（AQL 自动接收判定，可选） | 中-大（DDL + 判定服务 + 处置联动） | §11.3 B2 第 6 条判定口径 A/B/C 业务决策；建议先按口径 C 上线 B1 再决定 | defects=Re-1/Ac=0/Re=Ac+1 边界、重抽不计原始、快照不可变、处置矩阵回归 |
 
-> 备注：T-Q7/T-Q8 在 P1 均未实施（仅评估登记）；本节为 P2 排期输入，不改变 §6.1 的 P1 验收结论。实施任一里程碑前须重新盘点 `schema_migrations` 最大编号与并发未提交迁移，禁止复用 `v632`/`v635`/`v636`。
+**P3 候选（本轮明确不做，另立规格）**
+
+| 候选 | 来源对标 | 依赖/说明 |
+|---|---|---|
+| AQL 动态切换（正常→加严→放宽→暂停→恢复）+ 转移得分/质量水平台账 + 跳批 | SAP Dynamic Modification Rule/Quality Level、Dynamics Flexible Sampling Plans、ISO 2859-1 转移规则 | 需按供应商+物料/检验计划维度历史批次台账与状态机；ISO 2859-1:2026 二次/多次抽样一并评估 |
+| 供应商免检数量 QE/豁免台账、冻结/释放日期、源头检验 | SAP Quality Info Record | 需供应商主数据/投影产生流程先落地；涉及「是否检验」与 `resolve_inspection_required` 协同及审计 |
+| 校准到期预警任务、失准影响评估（在检/已放行批次追溯）、行级多仪器、再校准工单联动 | SAP PM 维护计划、MasterControl CMMS、FDA 21 CFR 820.72 | 依赖资产任务域与批次追溯；P2 仅做单仪器 + 计划/建检门禁 |
+| 抽样耗用量跨 UOM 换算校验、结构化校准允差判定 | Oracle sample qty per test / 校准规格 | 需换算能力与允差模型；P2 仅同 UOM 校验/文本允差 |
+| 供应商资质映射对象化（外键引用替代 JSON `scope_map`） | Oracle Supplier Qualification 独立流程 | 待 `category/site`/供应商主数据落地后升级，避免参数膨胀 |
+
+> 备注：T-Q7/T-Q8 在 P1 均未实施（仅评估登记）；本节为 P2 排期输入，不改变 §6.1 的 P1 验收结论。实施任一里程碑前须重新盘点 `schema_migrations` 最大编号与并发未提交迁移，禁止复用 `v632`/`v635`/`v636`。对标依据见 `docs/research/head-products-quality-p2-2026-12-20.md`。
 
