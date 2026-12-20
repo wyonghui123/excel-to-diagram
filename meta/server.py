@@ -119,6 +119,8 @@ from meta.api.customer_consignment_api import customer_consignment_bp
 from meta.api.customer_credit_api import customer_credit_bp
 # [QUALITY 2026-11-22] /api/v1/quality/inspections/*（两处启动路径同址登记）。
 from meta.api.quality_inspection_api import quality_inspection_bp
+# [设备装配 BOM 2026-12-20] /api/v1/equipment-bom/*（两处启动路径同址登记）。
+from meta.api.equipment_bom_api import equipment_bom_bp
 from meta.api.stats_api import stats_bp
 from meta.api.schema_api import schema_bp
 from meta.api.notification_api import (
@@ -1185,6 +1187,8 @@ def create_app(db_path=None):
     # [P0-1 2026-11-13] 三方集成凭证收口（app_builder 已登记，生产入口补齐）。
     from meta.api.integration_api import integration_bp
     app.register_blueprint(integration_bp)
+    # [设备装配 BOM 2026-12-20] 只读装配行时点视图 / 设计 BOM 差异对账（app_builder 同址补齐）。
+    app.register_blueprint(equipment_bom_bp)
     # [集成模块 M2 2026-11-15] 连接管理 + 投递运行面（app_builder 同址补齐）。
     from meta.api.integration_module_api import (
         integration_module_bp, init_integration_module_api)

@@ -427,6 +427,8 @@ class ApplicationBuilder:
         from meta.api.equipment_runtime_api import equipment_runtime_bp
         # [设备在保 P2-16 2026-12-20] 只读在保判定 / 工单与报修提示 / 概览。
         from meta.api.equipment_warranty_api import equipment_warranty_bp
+        # [设备装配 BOM 2026-12-20] 只读装配行时点视图 / 设计 BOM 差异对账。
+        from meta.api.equipment_bom_api import equipment_bom_bp
         # [设备集成 P2 2026-11-30] 设备事件入站（连接级 HMAC + 幂等回执）。
         from meta.api.device_ingest_api import device_ingest_bp
         # [RF 手持 M2/T10 2026-12-04] /api/v1/rf/telemetry（批量埋点，登录态）。
@@ -619,6 +621,8 @@ class ApplicationBuilder:
         app.register_blueprint(equipment_runtime_bp)
         # [设备在保 P2-16 2026-12-20] /api/v2/equipment-warranty/*（只读提示）。
         app.register_blueprint(equipment_warranty_bp)
+        # [设备装配 BOM 2026-12-20] /api/v1/equipment-bom/*（只读查询/差异对账）。
+        app.register_blueprint(equipment_bom_bp)
         # [设备集成 P2 2026-11-30] /api/v2/device/events（入站事件）。
         app.register_blueprint(device_ingest_bp)
         # [RF 手持 M2/T10 2026-12-04] /api/v1/rf/telemetry（批量埋点，登录态）。

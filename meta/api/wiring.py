@@ -190,6 +190,11 @@ def register_domain_interceptors(bo_framework=None) -> None:
     # [CPQ T3 2026-12-02] 设备守卫（P50）。
     from meta.services.equipment_guard_interceptor import EquipmentGuardInterceptor
     bo_framework.register_interceptor(EquipmentGuardInterceptor())
+    # [设备装配 BOM 2026-12-20] 设备装配行单写入口守卫（DIRECT_WRITE_FORBIDDEN）。
+    from meta.services.equipment_bom_guard_interceptor import (
+        EquipmentBomGuardInterceptor,
+    )
+    bo_framework.register_interceptor(EquipmentBomGuardInterceptor())
     # [PURCHASE_CONTRACT 2026-11-16] 采购合同守卫（P48）。
     from meta.services.purchase_contract_guard_interceptor import PurchaseContractGuardInterceptor
     bo_framework.register_interceptor(PurchaseContractGuardInterceptor())
