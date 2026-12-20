@@ -172,6 +172,31 @@ def test_m10c_scenarios_save_run_and_tenant_isolation(tmp_path):
         conn.close()
 
 
+def test_m10c_scenario_visible_to_new_service_instance(tmp_path):
+    """HTTP 每请求新建 RuleOpsService：同一库+租户下场景必须跨实例可见。"""
+    conn, ds = _seed_db(tmp_path)
+    try:
+        insert_custom_field(conn)
+        insert_decision_table(
+            conn, table_id=1, status='active', version='v1',
+            entries=[_entry(1, {'field': 'cf_cost', 'op': 'ge', 'value': 1000})])
+        writer = RuleOpsService(ds, tenant_id=1, roles={'rule_admin'})
+        case = writer.save_scenario(
+            'expense_limit_check', '跨实例场景', {'cf_cost': 1200})
+        reader = RuleOpsService(ds, tenant_id=1, roles={'rule_admin'})
+        listed = reader.list_scenarios('expense_limit_check')
+        assert [item['case_id'] for item in listed] == [case['case_id']]
+        result = reader.run_scenario(
+            'expense_limit_check', case_id=case['case_id'],
+            config_mode='baseline')
+        assert result['ok'] is True and result['decision'] == 'blocked'
+        assert reader.delete_scenario(case['case_id']) is True
+        assert RuleOpsService(
+            ds, tenant_id=1, roles={'rule_admin'}).list_scenarios() == []
+    finally:
+        conn.close()
+
+
 def test_m10c_where_used_custom_field_and_decision_references(tmp_path):
     conn, ds = _seed_db(tmp_path)
     try:
@@ -261,3 +286,24 @@ def test_m10c_diff_draft_active_and_bundle_hashes(tmp_path):
         assert same['same'] is True and same['changed_sections'] == []
     finally:
         conn.close()
+
+# --- P2 PG 兼容（批 55）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
+        yield
+        return
+    seed = request.getfixturevalue('platform_migrated_seed')
+    from meta.tests import test_db_support as _p2_tds
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()

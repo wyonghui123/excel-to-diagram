@@ -216,6 +216,11 @@ def parse_entries_csv(csv_text: str) -> Tuple[List[Dict[str, Any]], List[Dict[st
     return entries, errors
 
 
+_SCENARIO_STORE: Dict[Tuple[Any, Any], Dict[str, Dict[str, Any]]] = {}
+_SCENARIO_LOCK = threading.RLock()
+_SCENARIO_SEQ = 0
+
+
 class RuleOpsService:
     """规则运营服务（租户/角色感知；写操作全部落审计事件）。"""
 
@@ -229,9 +234,6 @@ class RuleOpsService:
         self.actor = actor or 'rule_ops'
         self._audit_sink = audit_sink
         self.audit_events: List[Dict[str, Any]] = []
-        self._scenarios: Dict[str, Dict[str, Any]] = {}
-        self._scenario_seq = 0
-        self._lock = threading.RLock()
 
     @property
     def ds(self):
@@ -239,6 +241,17 @@ class RuleOpsService:
             from meta.services.decision_table_service import _meta_db
             self._ds = _meta_db()
         return self._ds
+
+    def _scenario_bucket(self) -> Dict[str, Dict[str, Any]]:
+        """测试场景仓库：按数据库路径 + 租户共享（HTTP 每请求新建服务实例）。"""
+        ds = self._ds
+        if ds is None:
+            try:
+                ds = self.ds
+            except Exception:  # noqa: BLE001
+                ds = None
+        db_key = str(getattr(ds, '_db_path', '') or id(ds))
+        return _SCENARIO_STORE.setdefault((db_key, self.tenant_id), {})
 
     # ------------------------------------------------------------------
     # 权限 / 审计 / 查询基础
@@ -302,9 +315,10 @@ class RuleOpsService:
         self._require_write()
         if not isinstance(record, Mapping):
             raise RuleOpsError(RULE_OPS_INVALID_INPUT, '测试场景 record 必须是对象')
-        with self._lock:
-            self._scenario_seq += 1
-            cid = str(case_id or 'sc_%s_%d' % (table_code, self._scenario_seq))
+        with _SCENARIO_LOCK:
+            global _SCENARIO_SEQ
+            _SCENARIO_SEQ += 1
+            cid = str(case_id or 'sc_%s_%d' % (table_code, _SCENARIO_SEQ))
             item = {
                 'case_id': cid,
                 'tenant_id': self.tenant_id,
@@ -316,7 +330,7 @@ class RuleOpsService:
                 'created_by': user_id,
                 'created_at': _now_text(),
             }
-            self._scenarios[cid] = item
+            self._scenario_bucket()[cid] = item
         self._audit('scenario.save', target_type='decision_table',
                     target_key=str(table_code), action='SAVE',
                     detail={'case_id': cid, 'user_id': user_id})
@@ -324,18 +338,20 @@ class RuleOpsService:
 
     def list_scenarios(self, table_code: Optional[str] = None) -> List[Dict[str, Any]]:
         self._require_read()
-        items = [dict(item) for item in self._scenarios.values()
-                 if item.get('tenant_id') == self.tenant_id
-                 and (not table_code or item.get('table_code') == table_code)]
+        with _SCENARIO_LOCK:
+            items = [dict(item) for item in self._scenario_bucket().values()
+                     if item.get('tenant_id') == self.tenant_id
+                     and (not table_code or item.get('table_code') == table_code)]
         return sorted(items, key=lambda item: item.get('created_at') or '')
 
     def delete_scenario(self, case_id: str, *, user_id: Any = None) -> bool:
         self._require_write()
-        with self._lock:
-            item = self._scenarios.get(str(case_id))
+        with _SCENARIO_LOCK:
+            bucket = self._scenario_bucket()
+            item = bucket.get(str(case_id))
             if item is None or item.get('tenant_id') != self.tenant_id:
                 raise RuleOpsError(RULE_OPS_NOT_FOUND, '测试场景不存在: %s' % case_id)
-            self._scenarios.pop(str(case_id), None)
+            bucket.pop(str(case_id), None)
         self._audit('scenario.delete', target_type='decision_table',
                     target_key=item.get('table_code') or '', action='DELETE',
                     detail={'case_id': case_id, 'user_id': user_id})
@@ -352,7 +368,8 @@ class RuleOpsService:
         effective_context = context
         effective_customization = customization_context
         if case_id:
-            item = self._scenarios.get(str(case_id))
+            with _SCENARIO_LOCK:
+                item = self._scenario_bucket().get(str(case_id))
             if item is None or item.get('tenant_id') != self.tenant_id:
                 raise RuleOpsError(RULE_OPS_NOT_FOUND, '测试场景不存在: %s' % case_id)
             effective_code = item.get('table_code') or effective_code
