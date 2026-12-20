@@ -1,0 +1,251 @@
+# 统一变更控制面：审批单（governance_approval_requests）元数据声明 — PR-1.1 / spec §4.3.3
+#
+# 口径:
+#   ① 只存审批编排与 plan_hash 快照，不存配置 payload/密钥；
+#   ② tenancy: exempt —— 平台控制面表，服务层按 tenant_id 强制过滤；
+#   ③ action/quorum_rule/status 词表归 meta/core/approval_policy_contract.py
+#      （action 只读引用 tools/lib/release_gate.py APPROVAL_ENV_VARS），本表不复制 CHECK；
+#   ④ 运行期表：DDL 由 v634 迁移拥有，不进 generated_schema 基线。
+id: governance_approval_requests
+name: 审批单
+table_name: governance_approval_requests
+tenancy: exempt
+description: 变更控制面审批单（quorum/plan_hash 快照/过期/状态）
+display_name_field: action
+
+semantics:
+  meaning: 治理审批单
+  category: business_config
+  business_key: [change_request_id, action]
+  aliases:
+    - 审批单
+    - approval request
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    description: 代理主键（自增）
+    semantics:
+      meaning: 审批单主键
+      data_category: code
+      immutable: true
+    ui:
+      widget: number
+
+  - id: change_request_id
+    name: 变更请求
+    type: integer
+    db_column: change_request_id
+    required: true
+    description: 关联 change_requests.id
+    semantics:
+      meaning: 所属变更请求
+      data_category: code
+      immutable: true
+    ui:
+      widget: number
+
+  - id: action
+    name: 受治理动作
+    type: string
+    db_column: action
+    required: true
+    max_length: 32
+    description: 必须属于 release_gate.APPROVAL_ENV_VARS 的 key（owner 校验）
+    semantics:
+      meaning: 受治理动作
+      data_category: code
+    ui:
+      widget: select
+
+  - id: tenant_id
+    name: 目标租户
+    type: integer
+    db_column: tenant_id
+    required: true
+    default: 0
+    description: 目标租户（平台级=0）
+    semantics:
+      meaning: 审批目标租户
+      data_category: code
+    ui:
+      widget: number
+
+  - id: env
+    name: 目标环境
+    type: string
+    db_column: env
+    required: true
+    default: default
+    max_length: 16
+    description: 目标环境键
+    semantics:
+      meaning: 审批目标环境
+      data_category: code
+    ui:
+      widget: input
+
+  - id: quorum_rule
+    name: 票决规则
+    type: string
+    db_column: quorum_rule
+    required: true
+    default: any_of
+    max_length: 16
+    description: all_of/any_of/percent（owner approval_policy_contract.QUORUM_RULES）
+    semantics:
+      meaning: 审批票决规则
+      data_category: code
+    ui:
+      widget: select
+
+  - id: required_approvals
+    name: 所需审批人数
+    type: integer
+    db_column: required_approvals
+    required: true
+    default: 1
+    description: all_of 为所需不同审批人数；any_of 为 1；percent 以 required_percent 计
+    semantics:
+      meaning: 所需审批票数
+      data_category: code
+    ui:
+      widget: number
+
+  - id: required_percent
+    name: 所需百分比
+    type: integer
+    db_column: required_percent
+    nullable: true
+    description: 可空；0-100，仅 percent 规则使用
+    semantics:
+      meaning: 审批通过百分比阈值
+      data_category: code
+    ui:
+      widget: number
+
+  - id: plan_hash
+    name: 计划哈希快照
+    type: string
+    db_column: plan_hash
+    nullable: true
+    max_length: 64
+    description: 审批绑定的 plan_hash 快照；与 change 不一致则审批失效
+    semantics:
+      meaning: 审批绑定计划哈希
+      data_category: code
+    ui:
+      widget: input
+
+  - id: status
+    name: 审批状态
+    type: string
+    db_column: status
+    required: true
+    default: pending
+    max_length: 16
+    description: 状态词表/状态机 owner=approval_policy_contract.APPROVAL_STATUSES
+    semantics:
+      meaning: 审批单状态
+      filterable: true
+      filter_type: enum
+      filter_label: 审批状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: requested_by
+    name: 申请人
+    type: string
+    db_column: requested_by
+    required: true
+    max_length: 64
+    description: 申请人主体 id（不得作为审批人）
+    semantics:
+      meaning: 审批单申请人
+      data_category: code
+    ui:
+      widget: input
+
+  - id: requested_at
+    name: 发起时间
+    type: datetime
+    db_column: requested_at
+    nullable: true
+    description: 审批单创建时间
+    semantics:
+      meaning: 审批单发起时间
+      audit_field: true
+
+  - id: expires_at
+    name: 过期时间
+    type: datetime
+    db_column: expires_at
+    nullable: true
+    description: 到期后拒绝决策并转 expired
+    semantics:
+      meaning: 审批单过期时间
+      audit_field: true
+
+  - id: decided_at
+    name: 决定时间
+    type: datetime
+    db_column: decided_at
+    nullable: true
+    description: 审批单终结时间
+    semantics:
+      meaning: 审批单决定时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 最近更新时间
+    semantics:
+      meaning: 审批单更新时间
+      audit_field: true
+
+  - id: policy_decision_id
+    name: 策略决定
+    type: integer
+    db_column: policy_decision_id
+    nullable: true
+    description: 可空；触发本审批的策略决定 id
+    semantics:
+      meaning: 关联策略决定
+      data_category: code
+    ui:
+      widget: number
+
+  - id: reason
+    name: 原因摘要
+    type: string
+    db_column: reason
+    required: true
+    default: ""
+    max_length: 500
+    description: 可空；摘要（不含密钥）
+    semantics:
+      meaning: 审批原因摘要
+      data_category: code
+    ui:
+      widget: textarea
+
+indexes:
+  - fields: [change_request_id, action, status]
+    name: idx_governance_approval_requests_change_action_status
+  - fields: [tenant_id, env, status]
+    name: idx_governance_approval_requests_tenant_env_status
+  - fields: [status, expires_at]
+    name: idx_governance_approval_requests_status_expires

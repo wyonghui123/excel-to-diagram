@@ -1,0 +1,344 @@
+# -*- coding: utf-8 -*-
+# ALLOW_RAW_SQL: 测试需直接推进变更状态（模拟并发 applying/回滚）并查计数（服务未暴露强制状态接口）。
+"""PR-1.1 变更控制服务测试（TG-1.1）：生命周期/策略/审批/幂等/并发/隔离/无 payload 泄露。"""
+from __future__ import annotations
+
+import pytest
+
+from meta.core import approval_policy_contract as approval
+from meta.core import change_control_contract as cc
+from meta.core import policy_decision_contract as policy
+from meta.core.approval_policy_contract import ApprovalPolicyError
+from meta.core.change_control_contract import ChangeControlError
+from meta.core.policy_decision_contract import PolicyDecisionError
+from meta.services.approval_service import ApprovalService
+from meta.services.change_control_service import (
+    ChangeControlService,
+    FLAG_NAME,
+)
+from meta.services.release_flag_service import ReleaseFlagService
+
+pytestmark = pytest.mark.unit
+
+
+def _payload(**overrides):
+    data = {
+        'change_type': 'extension_package',
+        'title': 'install acme.erp 1.2.0',
+        'publisher': 'acme',
+        'namespace': 'acme.industry',
+        'package_code': 'acme.industry.erp',
+        'package_version': '1.2.0',
+        'artifact_sha256': 'a' * 64,
+        'plan_hash': 'b' * 64,
+        'tenant_id': 101,
+        'env': 'production',
+        'requested_by': 'alice',
+        'requested_by_type': 'user',
+        'targets': [{'tenant_id': 101, 'env': 'production'}],
+    }
+    data.update(overrides)
+    return data
+
+
+def _count(db, table, where='', params=()):
+    sql = 'SELECT COUNT(*) AS c FROM {0}'.format(table)
+    if where:
+        sql += ' WHERE ' + where
+    return int(db.ds.query(sql, tuple(params))[0]['c'])
+
+
+def _set_status(db, code, status):
+    with db.ds.transaction():
+        db.ds.execute(
+            'UPDATE governance_change_requests SET status = ? WHERE change_code = ?',
+            (status, code))
+
+
+def _approve(db, change_code):
+    svc = ChangeControlService(db.ds)
+    detail = svc.get_change(change_code)
+    approval_id = detail['approval_request_id']
+    ApprovalService(db.ds).decide(
+        approval_id, actor_id='bob', decision='approve',
+        actor_roles=['release_approver'], principal_type='user')
+    return ApprovalService(db.ds).get_request(approval_id)
+
+
+def test_flag_default_off_and_override_toggle(db):
+    svc = ChangeControlService(db.ds)
+    assert svc.is_enabled() is False
+    ReleaseFlagService(db.ds).set_override(
+        FLAG_NAME, 'on', updated_by='ops', reason='TG-1.1 灰度')
+    assert svc.is_enabled() is True
+    assert svc.is_enabled(env={FLAG_NAME: 'false'}) is False
+
+
+def test_plan_change_is_zero_write_and_computes_policy_preview(db):
+    svc = ChangeControlService(db.ds)
+    preview = svc.plan_change(_payload())
+    assert preview['change_type'] == 'extension_package'
+    assert len(preview['plan_hash']) == 64
+    assert preview['risk_level'] == 'medium'
+    assert preview['policy_preview']['effect'] == 'require_approval'
+    assert preview['policy_preview']['reason_codes']
+    assert _count(db, 'governance_change_requests') == 0
+    assert _count(db, 'governance_policy_decisions') == 0
+
+
+def test_create_rejects_extra_payload_and_returns_no_payload_fields(db):
+    svc = ChangeControlService(db.ds)
+    with pytest.raises(ChangeControlError) as exc_info:
+        svc.create_change(_payload(payload={'secret': 's3cr3t'}))
+    assert exc_info.value.code == cc.CHANGE_INVALID
+    assert _count(db, 'governance_change_requests') == 0
+
+    created = svc.create_change(_payload())
+    assert created['status'] == 'draft'
+    assert created['change_code'].startswith('CR-production-')
+    assert created['risk_level'] == 'medium'
+    assert created['plan_hash'] == 'b' * 64
+    assert [t['status'] for t in created['targets']] == ['pending']
+    assert 'plan_summary_json' not in created
+    for value in created.values():
+        assert 's3cr3t' not in str(value)
+
+
+def test_create_idempotency_key_and_conflict(db):
+    svc = ChangeControlService(db.ds)
+    first = svc.create_change(_payload(), idempotency_key='req-1')
+    again = svc.create_change(_payload(), idempotency_key='req-1')
+    assert again['change_code'] == first['change_code']
+    assert again.get('idempotent') is True
+    assert _count(db, 'governance_change_requests') == 1
+    with pytest.raises(ChangeControlError) as exc_info:
+        svc.create_change(_payload(title='different'), idempotency_key='req-1')
+    assert exc_info.value.code == cc.CHANGE_IDEMPOTENCY_CONFLICT
+    assert _count(db, 'governance_change_requests') == 1
+
+
+def test_production_submit_creates_approval_and_execute_requires_approval(db):
+    svc = ChangeControlService(db.ds)
+    created = svc.create_change(_payload())
+    code = created['change_code']
+    submitted = svc.submit_change(code, actor={'id': 'alice', 'type': 'user'})
+    assert submitted['status'] == 'submitted'
+    assert submitted['policy_decision']['effect'] == 'require_approval'
+    assert submitted['approval_request']['status'] == 'pending'
+    assert submitted['approval_request']['plan_hash'] == 'b' * 64
+    assert submitted['approval_request']['required_approvals'] == 1
+
+    with pytest.raises(ChangeControlError) as exc_info:
+        svc.execute_change(code)
+    assert exc_info.value.code == cc.CHANGE_REQUIRED
+
+    request = _approve(db, code)
+    assert request['status'] == 'approved'
+    assert svc.get_change(code)['status'] == 'approved'
+    executed = svc.execute_change(code, idempotency_key='exec-1')
+    assert executed['status'] == 'applied'
+    assert all(t['status'] == 'applied' for t in executed['targets'])
+    assert all(t['result_ref'] for t in executed['targets'])
+    # 重复执行幂等返回同一结果
+    repeated = svc.execute_change(code, idempotency_key='exec-1')
+    assert repeated['status'] == 'applied'
+    with pytest.raises(ChangeControlError) as exc_info:
+        svc.execute_change(code, idempotency_key='exec-2')
+    assert exc_info.value.code == cc.CHANGE_IDEMPOTENCY_CONFLICT
+
+
+def test_staging_low_risk_auto_approved_and_executed(db):
+    svc = ChangeControlService(db.ds)
+    payload = _payload(
+        env='staging', title='staging install',
+        targets=[{'tenant_id': 101, 'env': 'staging'}])
+    created = svc.create_change(payload)
+    assert created['risk_level'] == 'low'
+    submitted = svc.submit_change(created['change_code'])
+    assert submitted['policy_decision']['effect'] == 'allow'
+    assert submitted['status'] == 'approved'
+    executed = svc.execute_change(created['change_code'])
+    assert executed['status'] == 'applied'
+
+
+def test_high_risk_quorum_two_and_self_agent_duplicate_rejected(db):
+    svc = ChangeControlService(db.ds)
+    high = _payload(
+        title='migration with revert',
+        plan_summary={
+            'components': [{'kind': 'extension_package', 'rows': 10, 'revert': 2}],
+            'totals': {'revert': 2},
+        })
+    created = svc.create_change(high)
+    assert created['risk_level'] == 'high'
+    code = created['change_code']
+    submitted = svc.submit_change(code)
+    approval_id = submitted['approval_request']['id']
+    req = submitted['approval_request']
+    assert req['quorum_rule'] == 'all_of'
+    assert req['required_approvals'] == 2
+
+    approvals = ApprovalService(db.ds)
+    # 自批拒绝
+    with pytest.raises(ApprovalPolicyError) as exc_info:
+        approvals.decide(approval_id, actor_id='alice', decision='approve')
+    assert exc_info.value.code == approval.APPROVAL_SELF_NOT_ALLOWED
+    # Agent 不可审批
+    with pytest.raises(ApprovalPolicyError) as exc_info:
+        approvals.decide(
+            approval_id, actor_id='agent:coder', decision='approve',
+            principal_type='agent')
+    assert exc_info.value.code == approval.APPROVAL_AGENT_NOT_ALLOWED
+    assert _count(db, 'governance_approval_decisions') == 0
+
+    first = approvals.decide(
+        approval_id, actor_id='bob', decision='approve',
+        actor_roles=['release_approver'])
+    assert first['approval_status'] == 'pending'
+    assert first['quorum']['approve_count'] == 1
+    # 重复票拒绝
+    with pytest.raises(ApprovalPolicyError) as exc_info:
+        approvals.decide(approval_id, actor_id='bob', decision='approve')
+    assert exc_info.value.code == approval.APPROVAL_DUPLICATE_DECISION
+    second = approvals.decide(
+        approval_id, actor_id='carol', decision='approve',
+        actor_roles=['release_approver'])
+    assert second['approval_status'] == 'approved'
+    assert second['change_status'] == 'approved'
+    assert _count(db, 'governance_approval_decisions', 'approval_request_id = ?',
+                  (approval_id,)) == 2
+
+
+def test_plan_hash_mismatch_rejected_with_zero_decision(db):
+    svc = ChangeControlService(db.ds)
+    created = svc.create_change(_payload())
+    code = created['change_code']
+    submitted = svc.submit_change(code)
+    approval_id = submitted['approval_request']['id']
+    with db.ds.transaction():
+        db.ds.execute(
+            'UPDATE governance_change_requests SET plan_hash = ? WHERE change_code = ?',
+            ('c' * 64, code))
+    with pytest.raises(ChangeControlError) as exc_info:
+        ApprovalService(db.ds).decide(
+            approval_id, actor_id='bob', decision='approve')
+    assert exc_info.value.code == cc.CHANGE_PLAN_MISMATCH
+    assert _count(db, 'governance_approval_decisions') == 0
+
+
+def test_expired_approval_fail_closed(db):
+    svc = ChangeControlService(db.ds)
+    created = svc.create_change(_payload())
+    submitted = svc.submit_change(created['change_code'])
+    approval_id = submitted['approval_request']['id']
+    with pytest.raises(ApprovalPolicyError) as exc_info:
+        ApprovalService(db.ds).decide(
+            approval_id, actor_id='bob', decision='approve',
+            now='2099-01-01T00:00:00+00:00')
+    assert exc_info.value.code == approval.APPROVAL_EXPIRED
+    assert _count(db, 'governance_approval_decisions') == 0
+    req = ApprovalService(db.ds).get_request(approval_id)
+    assert req['status'] == 'expired'
+    # 过期后 execute 也不可执行
+    with pytest.raises(ChangeControlError) as exc_info:
+        svc.execute_change(created['change_code'])
+    assert exc_info.value.code in (cc.CHANGE_REQUIRED, approval.APPROVAL_EXPIRED)
+
+
+def test_concurrent_apply_same_tenant_env_package_rejected(db):
+    svc = ChangeControlService(db.ds)
+    first = svc.create_change(_payload(title='first'))
+    second = svc.create_change(_payload(title='second'))
+    for item in (first, second):
+        svc.submit_change(item['change_code'])
+        _approve(db, item['change_code'])
+    _set_status(db, first['change_code'], 'applying')
+    with pytest.raises(ChangeControlError) as exc_info:
+        svc.execute_change(second['change_code'])
+    assert exc_info.value.code == cc.CHANGE_CONCURRENT_APPLY
+
+
+def test_cancel_cancels_pending_approval_and_blocks_execute(db):
+    svc = ChangeControlService(db.ds)
+    created = svc.create_change(_payload())
+    code = created['change_code']
+    submitted = svc.submit_change(code)
+    approval_id = submitted['approval_request']['id']
+    cancelled = svc.cancel_change(code, actor={'id': 'alice'}, reason='abort')
+    assert cancelled['status'] == 'cancelled'
+    assert ApprovalService(db.ds).get_request(approval_id)['status'] == 'cancelled'
+    with pytest.raises(ChangeControlError) as exc_info:
+        svc.execute_change(code)
+    assert exc_info.value.code == cc.CHANGE_INVALID_TRANSITION
+
+
+def test_rollback_only_applying_and_marks_targets(db):
+    svc = ChangeControlService(db.ds)
+    created = svc.create_change(_payload())
+    code = created['change_code']
+    svc.submit_change(code)
+    _approve(db, code)
+    _set_status(db, code, 'applying')
+    rolled = svc.rollback_change(code, actor={'id': 'alice'}, reason='bad')
+    assert rolled['status'] == 'rolled_back'
+    assert all(t['status'] == 'rolled_back' for t in rolled['targets'])
+    # applied 终态不可回滚
+    _set_status(db, code, 'applied')
+    with pytest.raises(ChangeControlError) as exc_info:
+        svc.rollback_change(code)
+    assert exc_info.value.code == cc.CHANGE_INVALID_TRANSITION
+
+
+def test_tenant_isolation_and_list_filters(db):
+    svc = ChangeControlService(db.ds)
+    created = svc.create_change(_payload())
+    code = created['change_code']
+    with pytest.raises(ChangeControlError):
+        svc.get_change(code, tenant_id=999)
+    assert svc.list_changes(tenant_id=999) == []
+    listed = svc.list_changes(tenant_id=101, env='production', status='draft')
+    assert [item['change_code'] for item in listed] == [code]
+    with pytest.raises(ChangeControlError):
+        svc.list_changes(status='bogus')
+
+
+def test_policy_decision_service_deny_on_revoked_subject(db):
+    from meta.services.policy_decision_service import PolicyDecisionService
+    svc = PolicyDecisionService(db.ds)
+    decision = svc.evaluate(
+        {'type': 'user', 'id': 'alice', 'status': 'revoked'},
+        'apply.extension_package', {'type': 'change_request'},
+        tenant_id=101, env='production', risk_level='high', target_count=1)
+    assert decision['effect'] == 'deny'
+    assert policy.POLICY_SUBJECT_REVOKED in decision['reason_codes']
+    assert decision['id'] is not None
+    assert len(decision['input_hash']) == 64
+    stored = svc.get(decision['id'])
+    assert stored['decision_code'] == decision['decision_code']
+    assert stored['effect'] == 'deny'
+
+
+def test_governance_api_routes_declare_login_and_permissions():
+    from flask import Flask
+    from meta.api.governance_api import governance_bp
+    from meta.core import governance_permissions_contract as gov_perm
+
+    app = Flask(__name__)
+    app.register_blueprint(governance_bp)
+    rules = [
+        rule for rule in app.url_map.iter_rules()
+        if rule.rule.startswith('/api/v2/governance')]
+    assert len(rules) >= 11
+    allowed = set(gov_perm.REUSED_PERMISSION_CODES) | set(
+        gov_perm.GOVERNANCE_PERMISSION_CODES)
+    seen = set()
+    for rule in rules:
+        view = app.view_functions[rule.endpoint]
+        binding = getattr(view, '_permission_binding', None)
+        assert binding and binding.get('value') in allowed, rule.rule
+        seen.add(binding['value'])
+    assert {
+        gov_perm.PERMISSION_RULE_CENTER_READ,
+        gov_perm.PERMISSION_RULE_CENTER_WRITE,
+        gov_perm.PERMISSION_GOVERNANCE_APPROVE,
+    } <= seen

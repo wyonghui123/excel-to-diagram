@@ -1,0 +1,407 @@
+# 统一变更控制面：变更请求头（governance_change_requests）元数据声明 — PR-1.1 / spec §4.3.1
+#
+# 口径:
+#   ① 只存变更编排/引用/白名单摘要（plan_summary_json），不存配置 payload/脚本/密钥；
+#   ② tenancy: exempt —— 控制面平台表，tenant_id=0 为平台级，租户目标见 targets 表，
+#      服务层按 tenant_id 强制过滤；
+#   ③ status/change_type/risk_level 等封闭词表归 meta/core/change_control_contract.py，
+#      本表不复制枚举 CHECK；
+#   ④ 运行期表（schema_generator.RUNTIME_MANAGED_TABLES）：DDL 由 v633 迁移拥有，
+#      不进 generated_schema 基线；YAML 供元数据/字段契约派生。
+id: governance_change_requests
+name: 变更请求
+table_name: governance_change_requests
+tenancy: exempt
+description: 跨包统一变更控制面的变更请求头（不存 payload）
+display_name_field: change_code
+
+semantics:
+  meaning: 统一变更请求
+  category: business_config
+  business_key: [change_code]
+  aliases:
+    - 变更请求
+    - change request
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    description: 代理主键（自增）
+    semantics:
+      meaning: 变更请求主键
+      data_category: code
+      immutable: true
+    ui:
+      widget: number
+
+  - id: change_code
+    name: 变更编号
+    type: string
+    db_column: change_code
+    required: true
+    max_length: 64
+    description: 全局唯一，形如 CR-<env>-<yyyyMMdd>-<6位随机>；发布后不可改
+    semantics:
+      meaning: 变更请求编号
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: change_type
+    name: 变更类型
+    type: string
+    db_column: change_type
+    required: true
+    max_length: 32
+    description: 枚举 owner=change_control_contract.CHANGE_TYPES
+    semantics:
+      meaning: 变更类型
+      data_category: code
+    ui:
+      widget: select
+
+  - id: title
+    name: 标题摘要
+    type: string
+    db_column: title
+    required: true
+    default: ""
+    max_length: 200
+    description: 人读摘要（不含密钥/payload）
+    semantics:
+      meaning: 变更摘要
+      data_category: code
+    ui:
+      widget: input
+
+  - id: publisher
+    name: 发布者
+    type: string
+    db_column: publisher
+    nullable: true
+    max_length: 64
+    description: 被变更包的发布者标识（非包类变更为空）
+    semantics:
+      meaning: 包发布者
+      data_category: code
+    ui:
+      widget: input
+
+  - id: namespace
+    name: 命名空间
+    type: string
+    db_column: namespace
+    nullable: true
+    max_length: 64
+    description: 被变更包的命名空间（非包类变更为空）
+    semantics:
+      meaning: 包命名空间
+      data_category: code
+    ui:
+      widget: input
+
+  - id: package_code
+    name: 包编码
+    type: string
+    db_column: package_code
+    nullable: true
+    max_length: 64
+    description: 被变更包编码（非包类变更为空）
+    semantics:
+      meaning: 包编码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: package_version
+    name: 包版本
+    type: string
+    db_column: package_version
+    nullable: true
+    max_length: 32
+    description: 被变更包版本（x.y.z）
+    semantics:
+      meaning: 包版本
+      data_category: code
+    ui:
+      widget: input
+
+  - id: artifact_sha256
+    name: 制品摘要
+    type: string
+    db_column: artifact_sha256
+    nullable: true
+    max_length: 64
+    description: 可空；registry 制品或发布产物 sha256
+    semantics:
+      meaning: 制品摘要
+      data_category: code
+    ui:
+      widget: input
+
+  - id: plan_hash
+    name: 计划哈希
+    type: string
+    db_column: plan_hash
+    nullable: true
+    max_length: 64
+    description: 可空；执行面 dry-run 计划哈希，审批与执行必须绑定同一 plan_hash
+    semantics:
+      meaning: 执行计划哈希
+      data_category: code
+    ui:
+      widget: input
+
+  - id: plan_summary_json
+    name: 计划摘要
+    type: json
+    db_column: plan_summary_json
+    required: true
+    default: "{}"
+    description: 白名单摘要 JSON（components/totals 计数），禁止行内容与 payload
+    semantics:
+      meaning: 执行计划白名单摘要
+      data_category: code
+      json_contract:
+        type: object
+        description: '{components:[{kind,rows,insert,update,skip,preserve,manual_merge,revert}], totals:{...}}，由 meta/core/change_control_contract.py 校验，服务层写入'
+    ui:
+      widget: textarea
+
+  - id: risk_level
+    name: 风险等级
+    type: string
+    db_column: risk_level
+    required: true
+    default: low
+    max_length: 16
+    description: low/medium/high/critical，由策略计算（owner change_control_contract.RISK_LEVELS）
+    semantics:
+      meaning: 变更风险等级
+      data_category: code
+    ui:
+      widget: select
+
+  - id: status
+    name: 变更状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 24
+    description: 状态词表/状态机 owner=change_control_contract.CHANGE_STATUSES
+    semantics:
+      meaning: 变更请求状态
+      filterable: true
+      filter_type: enum
+      filter_label: 变更状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: tenant_id
+    name: 主目标租户
+    type: integer
+    db_column: tenant_id
+    required: true
+    default: 0
+    description: 主目标租户（平台级=0）；多租户批量见 targets 表
+    semantics:
+      meaning: 主目标租户
+      data_category: code
+    ui:
+      widget: number
+
+  - id: env
+    name: 目标环境
+    type: string
+    db_column: env
+    required: true
+    default: default
+    max_length: 16
+    description: 目标环境键（合法值以 deploy_topology 环境键为准）
+    semantics:
+      meaning: 目标环境
+      data_category: code
+    ui:
+      widget: input
+
+  - id: requested_by
+    name: 申请人
+    type: string
+    db_column: requested_by
+    required: true
+    max_length: 64
+    description: 申请人主体 id（不得与审批人相同）
+    semantics:
+      meaning: 变更申请人
+      data_category: code
+    ui:
+      widget: input
+
+  - id: requested_by_type
+    name: 申请人类型
+    type: string
+    db_column: requested_by_type
+    required: true
+    default: user
+    max_length: 16
+    description: user/agent/service（owner change_control_contract.REQUESTER_TYPES）
+    semantics:
+      meaning: 申请人主体类型
+      data_category: code
+    ui:
+      widget: select
+
+  - id: source_system
+    name: 来源系统
+    type: string
+    db_column: source_system
+    nullable: true
+    max_length: 64
+    description: 可空；CI/工单/PR 来源系统标识
+    semantics:
+      meaning: 变更来源系统
+      data_category: code
+    ui:
+      widget: input
+
+  - id: external_ref
+    name: 外部引用
+    type: string
+    db_column: external_ref
+    nullable: true
+    max_length: 128
+    description: 可空；CI run id / 工单号 / PR 号
+    semantics:
+      meaning: 外部单号引用
+      data_category: code
+    ui:
+      widget: input
+
+  - id: approval_request_id
+    name: 主审批单
+    type: integer
+    db_column: approval_request_id
+    nullable: true
+    description: 可空；最近/主审批单 id
+    semantics:
+      meaning: 关联审批单
+      data_category: code
+    ui:
+      widget: number
+
+  - id: rollout_plan_id
+    name: 发布计划
+    type: integer
+    db_column: rollout_plan_id
+    nullable: true
+    description: 可空；舰队发布 plan id（PR-1.3）
+    semantics:
+      meaning: 关联发布计划
+      data_category: code
+    ui:
+      widget: number
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    nullable: true
+    description: 创建时间（UTC ISO8601）
+    semantics:
+      meaning: 变更创建时间
+      audit_field: true
+
+  - id: submitted_at
+    name: 提交时间
+    type: datetime
+    db_column: submitted_at
+    nullable: true
+    description: 提交并进入策略评估时间
+    semantics:
+      meaning: 变更提交时间
+      audit_field: true
+
+  - id: decided_at
+    name: 决策时间
+    type: datetime
+    db_column: decided_at
+    nullable: true
+    description: 策略/审批决定时间
+    semantics:
+      meaning: 变更决策时间
+      audit_field: true
+
+  - id: finished_at
+    name: 完成时间
+    type: datetime
+    db_column: finished_at
+    nullable: true
+    description: 执行结束时间
+    semantics:
+      meaning: 变更完成时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 最近更新时间
+    semantics:
+      meaning: 变更更新时间
+      audit_field: true
+
+  - id: request_idempotency_key
+    name: 创建幂等键
+    type: string
+    db_column: request_idempotency_key
+    nullable: true
+    max_length: 128
+    description: 可空；同租户内唯一
+    semantics:
+      meaning: 创建请求幂等键
+      data_category: code
+    ui:
+      widget: input
+
+  - id: execute_idempotency_key
+    name: 执行幂等键
+    type: string
+    db_column: execute_idempotency_key
+    nullable: true
+    max_length: 128
+    description: 可空；同租户内唯一
+    semantics:
+      meaning: 执行请求幂等键
+      data_category: code
+    ui:
+      widget: input
+
+indexes:
+  - fields: [change_code]
+    unique: true
+    name: uq_governance_change_requests_code
+  - fields: [tenant_id, request_idempotency_key]
+    unique: true
+    name: uq_governance_change_requests_request_idem
+  - fields: [tenant_id, execute_idempotency_key]
+    unique: true
+    name: uq_governance_change_requests_execute_idem
+  - fields: [tenant_id, env, status]
+    name: idx_governance_change_requests_tenant_env_status
+  - fields: [status, updated_at]
+    name: idx_governance_change_requests_status_updated
+  - fields: [package_code, package_version]
+    name: idx_governance_change_requests_package

@@ -144,6 +144,11 @@ def enum_check_values(field: MetaField) -> List[str]:
 RUNTIME_MANAGED_TABLES = frozenset({
     'doc_flow_rule', 'package_deployments', 'seed_deployments',
     'extension_package_installations', 'feature_flag_overrides',
+    # [治理控制面 PR-1.1 2026-12-20] 变更/审批/策略决策表 DDL 归 v633/v634 迁移拥有
+    # （物理表名加 governance_ 前缀，避免与既有变更申请表 change_requests 冲突）
+    'governance_change_requests', 'governance_change_request_targets',
+    'governance_approval_requests', 'governance_approval_decisions',
+    'governance_policy_decisions',
 })
 
 CHECK_EXEMPT_COLUMNS = {

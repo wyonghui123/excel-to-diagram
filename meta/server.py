@@ -1316,8 +1316,11 @@ def create_app(db_path=None):
     from meta.api.approval_policy_api import approval_policy_bp
     from meta.api.amount_trace_api import amount_trace_bp
     from meta.api.rule_hold_api import rule_hold_bp
+    # [治理控制面 PR-1.1 2026-12-20] /api/v2/governance 变更/审批 API
+    from meta.api.governance_api import governance_bp
     app.register_blueprint(rule_center_bp)
     app.register_blueprint(rule_trace_bp)
+    app.register_blueprint(governance_bp)
     # [审批 M3 2026-11-15] 审批策略配置（CRUD + 命中试算，规则中心页签数据源）。
     app.register_blueprint(approval_policy_bp)
     app.register_blueprint(amount_trace_bp)

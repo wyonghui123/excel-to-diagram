@@ -1,6 +1,6 @@
 # Spec：多租户 SaaS Transport 控制面与 AI Agent 治理能力细化方案（2026-12-20）
 
-> 状态：方案细化（待评审；Phase 0 可先落契约/守卫，Phase 1+ 按触发门禁与评审结论推进）
+> 状态：评审已确认（2026-12-20；D-01..D-14 与 5 个开放问题结论见 §15；Phase 0 已落契约/守卫，Phase 1+ 按触发门禁与评审结论推进）
 > 依据：`spec-layered-config-delivery-ai-coding-2026-12-19.md`（分层/包/升级/任务 SSOT）、`spec-ops-topology-deploy-infra-2026-12-17/spec.md` + `tools/config/deploy_topology.yaml`（环境/部署/审批/运维 SSOT）、ADR-0002（D6 触发门禁）、ADR-0003、ADR-0004、2026-12-20 头部产品（SAP BTP / Salesforce 2GP / ServiceNow / Power Platform / Argo CD & Rollouts / Sigstore / OPA / GitHub Copilot / Claude Code / MCP）研究结论。
 > 目标：在**不推翻**现有 CP/EP/种子账本、契约与门禁的前提下，补齐“跨包统一变更控制面、可审计审批与策略决策、多租户舰队渐进发布、制品供应链信任、AI Agent 操作治理”五类 P0 缺口，并给出 P1/P2 演进与可验收任务表。
 
@@ -25,7 +25,7 @@
 |---|---|---|
 | 分层/术语 EP/CP/DEM、component 集合/契约、升级预览、AI-L/CD 任务 | `spec-layered-config-delivery-ai-coding-2026-12-19.md` §2/§3/§6.1/§7/§9/§12/§13/§14 | 引用，不复制 component 清单/词表 |
 | 环境拓扑、主机/端口/路径/健康阈值/告警/备份/回滚流程 | `spec-ops-topology-deploy-infra-2026-12-17/spec.md` + `tools/config/deploy_topology.yaml` | 引用 env 键与阈值 owner，不重新定义数值 |
-| 发布门禁审批 env 变量与 `release_history` 记录格式 | `tools/lib/release_gate.py`（`APPROVAL_ENV_VARS` / `RECORD_FIELDS`） | 定义上层 `approval_requests` 如何映射到该 owner |
+| 发布门禁审批 env 变量与 `release_history` 记录格式 | `tools/lib/release_gate.py`（`APPROVAL_ENV_VARS` / `RECORD_FIELDS`） | 定义上层 `governance_approval_requests` 如何映射到该 owner |
 | CP manifest / component registry / 规范化 zip | `meta/core/customizing_package.py` | 复用，不建第二套解析/打包 |
 | EP manifest / 生命周期 / 安装态契约 | `meta/core/extension_package_contract.py` | 复用并扩展依赖版本约束字段（§8） |
 | 发布列车版本/兼容/N-1/expand-contract/feature flag 词表 | `meta/core/release_train_contract.py` | 引用；定向灰度扩展见 §7.4 |
@@ -37,9 +37,9 @@
 ### 0.3 与旧 Spec §1.2 非目标、ADR-0002 D6 的关系（关键定调）
 
 1. **不建重型 CTS**：旧 Spec §1.2“不建 SAP CTS 式 transport request / 审批 / 传输层 / TMS landscape / 传输锁 / 路由”仍然有效。本文不建独立传输实例、不复制 payload、不引入传输锁/路由/landscape 建模，不替代 CP/EP 的 plan/apply。
-2. **“薄控制面”不是 CTS**：本文定义的控制面只是**编排与索引投影层**：`change_requests` 记录“谁、对哪个租户/环境/环、以什么制品与计划、经过什么审批/策略、结果指向哪条既有账本”；实际校验、依赖拓扑、写库、回滚、幂等重放全部复用现有 owner。若去掉控制面表，仍可从既有账本 + `audit_logs` 还原事实（Phase 0 可先以只读投影形式验证）。
+2. **“薄控制面”不是 CTS**：本文定义的控制面只是**编排与索引投影层**：`governance_change_requests` 记录“谁、对哪个租户/环境/环、以什么制品与计划、经过什么审批/策略、结果指向哪条既有账本”；实际校验、依赖拓扑、写库、回滚、幂等重放全部复用现有 owner。若去掉控制面表，仍可从既有账本 + `audit_logs` 还原事实（Phase 0 可先以只读投影形式验证）。
 3. **对旧 §1.2 第 6 条（未触发门禁前不提前建运行时表/API/UI）的遵守**：本文把新表/API 全部放在 Phase 1+，并要求先满足触发判定。Phase 0 只允许纯契约/守卫/只读投影，不建表。
-4. **ADR-0002 D6 触发判定（拟定，待评审确认，见 §15 D-01）**：用户场景“多租户 SaaS 扩展包跨租户 transport + 外部伙伴/行业模板分发 + 对外 API/交付物 + AI Agent 参与发布运维”同时接近 D6 条件 1（≥2 外部租户/伙伴分发）、2（平台级行业模板授权/版本化交付/可回滚安装）、4（bundle 导出导入升级为对外 API/交付物且需依赖版本与命名空间治理）。本 Spec 按“**触发后默认瘦身基线**”设计：默认复用 CP `rule_model` component + 现有账本；仅当外部发布者/多租户模板分发需要独立包身份时，才在现有 `extension_package_contract` 上扩展，不另建 `rule_package*` 三表、不做全局 `publish_in_tx` 重构。
+4. **ADR-0002 D6 触发判定（2026-12-20 评审确认触发，见 §15 D-01 / ADR-0002 D6 触发记录）**：用户场景“多租户 SaaS 扩展包跨租户 transport + 外部伙伴/行业模板分发 + 对外 API/交付物 + AI Agent 参与发布运维”同时接近 D6 条件 1（≥2 外部租户/伙伴分发）、2（平台级行业模板授权/版本化交付/可回滚安装）、4（bundle 导出导入升级为对外 API/交付物且需依赖版本与命名空间治理）。本 Spec 按“**触发后默认瘦身基线**”设计：默认复用 CP `rule_model` component + 现有账本；仅当外部发布者/多租户模板分发需要独立包身份时，才在现有 `extension_package_contract` 上扩展，不另建 `rule_package*` 三表、不做全局 `publish_in_tx` 重构。
 5. **不建第二套事实**：本文所有新表均为 runtime-managed（DDL 归迁移，YAML 只做字段/语义/审计契约，登记 `schema_generator.RUNTIME_MANAGED_TABLES`），且不存配置 payload/主数据行/脚本/密钥明文。新表登记前必须同步 owner、迁移、YAML、迁移探针与 `metadata_driven` 守卫（沿用 §14.12 MD-1..MD-8）。
 
 ---
@@ -86,7 +86,7 @@
 
 ### 2.2 非目标（硬约束）
 
-- 不建 SAP CTS 式 Transport Request 实体（不建 `transport_request`/传输层/TMS landscape/传输锁/路由表）、不把 `change_requests` 实现为“必须经 CTS 才能 apply”的唯一通道；现有 CP/EP/seed runtime API 仍可独立工作（受策略门禁保护）。
+- 不建 SAP CTS 式 Transport Request 实体（不建 `transport_request`/传输层/TMS landscape/传输锁/路由表）、不把 `governance_change_requests` 实现为“必须经 CTS 才能 apply”的唯一通道；现有 CP/EP/seed runtime API 仍可独立工作（受策略门禁保护）。
 - 不把 CP/EP/seed 的 payload、行数据、主数据、业务单据、`doc_flow_edges`、脚本/公式/密钥明文写入控制面表；控制面只存引用、hash、计数与白名单摘要。
 - 不建第二套包解析器/依赖拓扑/差异引擎/写库适配器/健康阈值/告警框架/策略引擎自研 DSL；策略首期可用内置确定性规则，后续接 OPA/Cedar，不自创策略语言。
 - 不在 Phase 0 建运行时表/API/UI；不在触发条件未确认前自动排期 Phase 1。
@@ -115,20 +115,20 @@
          -> 执行面：既有 plan/apply/install/upgrade/seed/flag/migrate 入口
          -> 账本：package_deployments / seed_deployments / extension_package_installations / release_history
          -> 健康门控：health_gate / package_delivery_ops 摘要
-         -> 回写 change_request_targets / rollout_steps 的引用与状态（仅投影）
+         -> 回写 governance_change_request_targets / rollout_steps 的引用与状态（仅投影）
 ```
 
 ### 3.2 关键对象关系（文本 ER）
 
 ```
-change_requests 1---N change_request_targets
-change_requests 1---N approval_requests 1---N approval_decisions
-change_requests 1---N policy_decisions
-change_requests 1---1 rollout_plan 1---N rollout_steps
-package_registry_artifacts 1---N change_requests (by publisher/namespace/package_code/version/sha256)
+governance_change_requests 1---N governance_change_request_targets
+governance_change_requests 1---N governance_approval_requests 1---N governance_approval_decisions
+governance_change_requests 1---N governance_policy_decisions
+governance_change_requests 1---1 rollout_plan 1---N rollout_steps
+package_registry_artifacts 1---N governance_change_requests (by publisher/namespace/package_code/version/sha256)
 agent_principals 1---N agent_runs 1---N agent_tool_invocations
-agent_runs 0---1 change_requests (agent 发起的变更)
-change_request_targets N---1 既有账本记录（deployment_id / seed_deployment_id / installation_id / release_id）
+agent_runs 0---1 governance_change_requests (agent 发起的变更)
+governance_change_request_targets N---1 既有账本记录（deployment_id / seed_deployment_id / installation_id / release_id）
 ```
 
 ### 3.3 术语
@@ -153,9 +153,9 @@ change_request_targets N---1 既有账本记录（deployment_id / seed_deploymen
 
 1. **runtime-managed 例外**：每张新表 = `meta/schemas/<table>.yaml`（字段/类型/语义/`json_contract`/注释，不写 `enum_values`）+ 迁移建表（DDL/索引/SQLite+PG/回滚）+ `schema_generator.RUNTIME_MANAGED_TABLES` 登记 + 唯一写入口服务 + owner 常量（状态/类型词表唯一真源）。状态/类型词表只在代码 owner，不在 YAML/文档复制第二份。
 2. **JSON 列**：只允许白名单摘要（`counts/reasons/refs`），不得出现 payload/行数据/密钥/完整 prompt 或工具参数原文；必须在 YAML 写 `semantics.json_contract` 且由 owner 校验（沿用 MD-4）。
-3. **不可变与只追加**：`approval_decisions`、`policy_decisions`、`agent_tool_invocations` 为 append-only（服务只 INSERT，禁止 UPDATE/DELETE；纠错用新记录并在摘要/原因码中引用被纠正记录）；其余表允许状态更新但必须有状态时间字段（`updated_at`，或语义等价的 `finished_at/decided_at/verified_at`）与审计。
-4. **租户隔离**：涉及租户目标的表含 `tenant_id`（平台级为 0）并在服务层强制过滤；子表（`approval_decisions`/`agent_tool_invocations`）不带 `tenant_id`，通过父表联结继承租户，服务层联结校验后写入/查询，不允许跨租户挂载；跨租户查询/写入 fail-closed。权限复用/新增见 §5.6。
-5. **时间与幂等**：时间统一 UTC ISO8601 字符串（与既有账本一致）；写接口接受 `Idempotency-Key`：创建/执行幂等由 `change_requests.request_idempotency_key`/`execute_idempotency_key` + 租户内唯一索引兜底并返回原结果，冲突返回 `CHANGE_IDEMPOTENCY_CONFLICT`；其余写操作由业务唯一键自然幂等（审批重复票唯一键、制品版本不可变唯一键、`agent_run_id + seq`）。
+3. **不可变与只追加**：`governance_approval_decisions`、`governance_policy_decisions`、`agent_tool_invocations` 为 append-only（服务只 INSERT，禁止 UPDATE/DELETE；纠错用新记录并在摘要/原因码中引用被纠正记录）；其余表允许状态更新但必须有状态时间字段（`updated_at`，或语义等价的 `finished_at/decided_at/verified_at`）与审计。
+4. **租户隔离**：涉及租户目标的表含 `tenant_id`（平台级为 0）并在服务层强制过滤；子表（`governance_approval_decisions`/`agent_tool_invocations`）不带 `tenant_id`，通过父表联结继承租户，服务层联结校验后写入/查询，不允许跨租户挂载；跨租户查询/写入 fail-closed。权限复用/新增见 §5.6。
+5. **时间与幂等**：时间统一 UTC ISO8601 字符串（与既有账本一致）；写接口接受 `Idempotency-Key`：创建/执行幂等由 `governance_change_requests.request_idempotency_key`/`execute_idempotency_key` + 租户内唯一索引兜底并返回原结果，冲突返回 `CHANGE_IDEMPOTENCY_CONFLICT`；其余写操作由业务唯一键自然幂等（审批重复票唯一键、制品版本不可变唯一键、`agent_run_id + seq`）。
 6. **与既有账本一致性**：删除/回滚控制面记录不得删除既有账本；账本存在但控制面索引缺失时以账本为准（可重建投影）；控制面状态与账本状态冲突时 fail-closed 并告警（`CHANGE_LEDGER_DIVERGENCE`）。
 7. **Phase 0 无表**：可先定义 owner 契约（错误码/状态机/纯函数校验）与只读投影（从既有账本 + `audit_logs` + `release_history` 聚合），Phase 1 才落表。
 
@@ -163,10 +163,10 @@ change_request_targets N---1 既有账本记录（deployment_id / seed_deploymen
 
 | 表 | 阶段 | 用途 | 写入 owner 服务 |
 |---|---|---|---|
-| `change_requests` | Phase 1（TG-1.1） | 统一变更头：身份/类型/制品/计划 hash/状态/风险 | `ChangeControlService`（owner `change_control_contract.py`） |
-| `change_request_targets` | Phase 1（TG-1.1） | 变更目标 `(tenant, env, ring)` 与既有账本外键/结果投影 | 同上 |
-| `approval_requests` / `approval_decisions` | Phase 1（TG-1.1） | 审批单与只追加审批决策（quorum/过期/职责分离） | `ApprovalService`（owner `approval_policy_contract.py`） |
-| `policy_decisions` | Phase 1（TG-1.1） | 策略评估结果与依据摘要（allow/deny/require_approval/conditions） | `PolicyDecisionService`（owner `policy_decision_contract.py`） |
+| `governance_change_requests` | Phase 1（TG-1.1） | 统一变更头：身份/类型/制品/计划 hash/状态/风险 | `ChangeControlService`（owner `change_control_contract.py`） |
+| `governance_change_request_targets` | Phase 1（TG-1.1） | 变更目标 `(tenant, env, ring)` 与既有账本外键/结果投影 | 同上 |
+| `governance_approval_requests` / `governance_approval_decisions` | Phase 1（TG-1.1） | 审批单与只追加审批决策（quorum/过期/职责分离） | `ApprovalService`（owner `approval_policy_contract.py`） |
+| `governance_policy_decisions` | Phase 1（TG-1.1） | 策略评估结果与依据摘要（allow/deny/require_approval/conditions） | `PolicyDecisionService`（owner `policy_decision_contract.py`） |
 | `rollout_plans` / `rollout_steps` | Phase 1（TG-1.2） | 舰队发布计划/批次步骤/健康门控与暂停回退状态 | `FleetRolloutService`（owner `fleet_rollout_contract.py`） |
 | `package_registry_artifacts` | Phase 1（TG-1.3） | 不可变制品索引：manifest/sha256/签名/SBOM/依赖声明/状态 | `PackageRegistryService`（owner `package_registry_contract.py`） |
 | `agent_principals` / `agent_runs` / `agent_tool_invocations` | Phase 1（TG-1.4，可先 principals+runs，tool_calls 紧随） | Agent 身份/执行账本/工具调用证据 | `AgentGovernanceService`（owner `agent_governance_contract.py`） |
@@ -175,7 +175,9 @@ change_request_targets N---1 既有账本记录（deployment_id / seed_deploymen
 
 ### 4.3 表字段定义（契约级）
 
-#### 4.3.1 `change_requests`
+> **物理表名定稿（2026-12-20）**：仓库既有业务单据「变更申请」已占用物理表 `change_requests`（`meta/schemas/change_request.yaml`，M3/FR-007）。为避免元数据/迁移冲突，控制面 5 张表物理名统一加 `governance_` 前缀：`governance_change_requests`、`governance_change_request_targets`、`governance_approval_requests`、`governance_approval_decisions`、`governance_policy_decisions`；服务/API/契约概念名（Change / ApprovalRequest / PolicyDecision）与字段名不变。
+
+#### 4.3.1 `governance_change_requests`
 
 | 字段 | 类型 | 约束/说明 |
 |---|---|---|
@@ -201,12 +203,12 @@ change_request_targets N---1 既有账本记录（deployment_id / seed_deploymen
 
 索引/唯一：`UNIQUE(change_code)`；`UNIQUE(tenant_id, request_idempotency_key)`；`UNIQUE(tenant_id, execute_idempotency_key)`；`INDEX(tenant_id, env, status)`；`INDEX(status, updated_at)`；`INDEX(package_code, package_version)`。
 
-#### 4.3.2 `change_request_targets`
+#### 4.3.2 `governance_change_request_targets`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `id` | integer PK | |
-| `change_request_id` | integer | FK → `change_requests.id` |
+| `change_request_id` | integer | FK → `governance_change_requests.id` |
 | `tenant_id` | integer | 目标租户（平台级=0） |
 | `env` | string(16) | 目标环境 |
 | `ring_code` | string(24) | 可空；环码取自 rollout owner 词表（见 §3.3），owner 校验 |
@@ -222,9 +224,9 @@ change_request_targets N---1 既有账本记录（deployment_id / seed_deploymen
 
 唯一：`UNIQUE(change_request_id, tenant_id, env)`；`INDEX(tenant_id, env, status)`。
 
-#### 4.3.3 `approval_requests` / `approval_decisions`
+#### 4.3.3 `governance_approval_requests` / `governance_approval_decisions`
 
-`approval_requests`：
+`governance_approval_requests`：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -235,14 +237,14 @@ change_request_targets N---1 既有账本记录（deployment_id / seed_deploymen
 | `quorum_rule` | string(16) | `all_of|any_of|percent`（owner `approval_policy_contract`；语义见 §6.4），由策略输出，不接受客户端下调 |
 | `required_approvals` | integer | `all_of` 为所需不同审批人数；`any_of` 为 1；`percent` 时可为 0（以 `required_percent` 计）；高风险默认 ≥2 见 §6.2/§6.4 |
 | `required_percent` | integer | 可空；0–100，仅 `percent` 规则使用 |
-| `plan_hash` | string(64) | 审批绑定的计划哈希快照（与 `change_requests.plan_hash` 一致；不一致则审批失效 `CHANGE_PLAN_MISMATCH`） |
+| `plan_hash` | string(64) | 审批绑定的计划哈希快照（与 `governance_change_requests.plan_hash` 一致；不一致则审批失效 `CHANGE_PLAN_MISMATCH`） |
 | `status` | string(16) | 状态机/词表见 §4.4.2（owner `approval_policy_contract`） |
 | `requested_by` | string(64) | |
 | `requested_at` / `expires_at` / `decided_at` / `updated_at` | string(32) | `expires_at` 到期后服务拒绝决策且状态转 `expired` |
 | `policy_decision_id` | integer | 可空；触发本审批的策略决定 |
 | `reason` | string(500) | 可空；摘要，不含密钥 |
 
-`approval_decisions`（append-only）：
+`governance_approval_decisions`（append-only）：
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -257,7 +259,7 @@ change_request_targets N---1 既有账本记录（deployment_id / seed_deploymen
 
 唯一：`UNIQUE(approval_request_id, approver_id)`（同一人不能重复计票）；不变量：`requested_by != approver_id`（除 break-glass 记录，见 §6.5）。
 
-#### 4.3.4 `policy_decisions`
+#### 4.3.4 `governance_policy_decisions`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -303,7 +305,7 @@ change_request_targets N---1 既有账本记录（deployment_id / seed_deploymen
 | `ring_code` | string(24) | 环码 |
 | `tenant_id` / `env` | integer/string | 目标 |
 | `status` | string(20) | `pending|running|succeeded|failed|skipped|paused|rolled_back` |
-| `change_target_id` | integer | 可空；关联 `change_request_targets` |
+| `change_target_id` | integer | 可空；关联 `governance_change_request_targets` |
 | `attempt_count` | integer | 默认 0 |
 | `last_error_code` | string(48) | 可空 |
 | `health_json` | text(JSON) | 白名单：`{passed,attempts,checks:[{name,ok,status}]}`，来自 `health_gate`/健康探针摘要，禁止凭据/响应 body |
@@ -410,7 +412,7 @@ applying --显式回滚完成--> rolled_back
 scheduled/applying --取消(未开始目标)--> cancelled (已有目标结果保留)
 ```
 
-约束：状态只能按上述迁移；`applying` 进入前必须有 `policy_decisions.effect ∈ {allow, allow_with_conditions}` 且（若需审批）审批单 `approved`；`plan_hash` 非空时执行面必须校验一致，不一致拒绝（`CHANGE_PLAN_MISMATCH`）；终态（`applied|partially_applied|rejected|cancelled|rolled_back|failed`）不可回退，仅允许新建 change 做补偿/回滚。
+约束：状态只能按上述迁移；`applying` 进入前必须有 `governance_policy_decisions.effect ∈ {allow, allow_with_conditions}` 且（若需审批）审批单 `approved`；`plan_hash` 非空时执行面必须校验一致，不一致拒绝（`CHANGE_PLAN_MISMATCH`）；终态（`applied|partially_applied|rejected|cancelled|rolled_back|failed`）不可回退，仅允许新建 change 做补偿/回滚。
 
 #### 4.4.2 Approval 状态机
 
@@ -443,9 +445,9 @@ failed -> rolled_back（如 auto_rollback/人工回滚）
 
 ### 4.5 关键不变量
 
-1. `change_request_targets` 标记 `applied` 时，既有账本外键（`package_deployment_id`/`seed_deployment_id`/`installation_id`/`release_id`）或通用 `result_ref` 至少一个非空；`config_apply`/`feature_flag`/外部记录类以 `result_ref` 引用审计或结果摘要（不建第二结果表）；
-2. `approval_request` 覆盖的 `(change_request_id, action)` 与最终执行动作一致，且审批通过时 `change_request.plan_hash` 未变化（与 `approval_requests.plan_hash` 快照一致）；
-3. 任一 `policy_decisions.effect=deny` 不得产生成功写入；策略引擎异常/超时视为 deny（fail-closed）；
+1. `governance_change_request_targets` 标记 `applied` 时，既有账本外键（`package_deployment_id`/`seed_deployment_id`/`installation_id`/`release_id`）或通用 `result_ref` 至少一个非空；`config_apply`/`feature_flag`/外部记录类以 `result_ref` 引用审计或结果摘要（不建第二结果表）；
+2. `approval_request` 覆盖的 `(change_request_id, action)` 与最终执行动作一致，且审批通过时 `change_request.plan_hash` 未变化（与 `governance_approval_requests.plan_hash` 快照一致）；
+3. 任一 `governance_policy_decisions.effect=deny` 不得产生成功写入；策略引擎异常/超时视为 deny（fail-closed）；
 4. `extension_package_installations` 的 `installed_version` 变更必须能追溯到 `change_request` 或被标记为 legacy/direct（受控偏差，仅限旧运行时 API 直连，后续收敛）；
 5. 同一 `(tenant, env)` 不允许两个同时处于 `applying` 的 `change_request` 修改同一 `package_code`（乐观并发检查，冲突 `CHANGE_CONCURRENT_APPLY`）。
 
@@ -469,7 +471,7 @@ failed -> rolled_back（如 auto_rollback/人工回滚）
 5) execute：POST /changes/{code}/execute {idempotency_key}
    → 再次校验策略/审批/plan_hash/并发
    → 调执行面既有 plan/apply/install/upgrade/seed/flag/migrate 入口（不复制逻辑）
-   → 写 change_request_targets 外键；rollout 场景由 rollout 驱动逐 step 执行
+   → 写 governance_change_request_targets 外键；rollout 场景由 rollout 驱动逐 step 执行
 6) 收尾：回写 applied/failed/partially_applied；失败/健康异常按 §7 自动回退或暂停
 ```
 
@@ -580,7 +582,7 @@ failed -> rolled_back（如 auto_rollback/人工回滚）
 ### 5.6 权限、审计与 UI 边界
 
 - **权限**：不新增平行权限体系；读/写复用 `rule_center:read`/`rule_center:write`；新增最小权限码与角色映射以 §15 D-04 评审结论为准（建议 `governance:approve`/`governance:admin`/`registry:publish`，并新增专用角色 `release_approver` 承载 `governance:approve`；对标见 §17.10），由 permissions 迁移种子单源登记（实现见 §11 规则 4）。权限码字面量只出现在 permissions owner/种子，不在服务散落硬编码；职责分离（申请人≠审批人、Agent 不授票）由服务层硬校验，不依赖 RBAC 装饰器。
-- **审计**：所有状态迁移写 `audit_logs`（action 前缀 `GOV_*`，含 change_code/decision_code/审批人/目标/错误码，不含 payload/密钥）；`approval_decisions`/`policy_decisions` 本身即可审计证据；沿用既有审计查询。
+- **审计**：所有状态迁移写 `audit_logs`（action 前缀 `GOV_*`，含 change_code/decision_code/审批人/目标/错误码，不含 payload/密钥）；`governance_approval_decisions`/`governance_policy_decisions` 本身即可审计证据；沿用既有审计查询。
 - **UI（不做重型新页面）**：复用规则中心包交付页签扩展“变更/审批/发布”视图（Phase 1 可先 API + 最小只读面板）；不建独立 ALM 门户；不新增菜单除非经 `ui_view_config` 登记。
 - **Feature flag**：控制面总开关 `ENABLE_CHANGE_CONTROL_PLANE`（默认关闭，登记 `RELEASE_FEATURE_FLAGS` owner）；分项开关 `ENABLE_FLEET_ROLLOUT`、`ENABLE_PACKAGE_REGISTRY`、`ENABLE_AGENT_GOVERNANCE` 默认关闭。开关只做能力启用，不替代审批/策略。
 - **flag 解析口径（2026-12-20 基础设施复核）**：必须经发布列车 flag 通道解析（`ReleaseFlagService.effective(name, env=...)` 或 `feature_flags.resolve_release_flag(name, overrides=load_feature_flag_overrides(ds), env=...)`），优先级 env（合法 token）> `feature_flag_overrides` 覆盖表 > 词表默认（off）；fail-closed。**禁止使用 legacy `feature_flags.is_enabled()`**（其 `DEFAULT_FLAGS` 缺省为 True，且不读覆盖表）。`ReleaseFlagService.effective()` 默认 `env=None` 不自动读 `os.environ`，需要 env 覆盖时显式传 `env=os.environ`。
@@ -598,7 +600,7 @@ failed -> rolled_back（如 auto_rollback/人工回滚）
  → 3. 内置策略规则（owner `policy_decision_contract`，确定性纯函数）
  → 4. （P1）外部策略引擎 OPA/Cedar（可选，失败即 deny）
  → 5. 输出 effect + reason_codes + obligations（如 required_approvals/expires_in/conditions）
- → 落 policy_decisions（append-only）
+ → 落 governance_policy_decisions（append-only）
 ```
 
 - 首期只做 `engine=builtin` 确定性规则，不引入脚本/表达式执行（遵守旧 Spec §1.2）；OPA/Cedar 通过适配器接入时，输入输出仍映射到本契约，策略包版本写入 `policy_set_version`。
@@ -631,7 +633,7 @@ failed -> rolled_back（如 auto_rollback/人工回滚）
 
 要求：
 
-1. `APPROVAL_ENV_VARS` 仍是动作→env 变量名的唯一 owner；控制面 `approval_requests.action` 只能取 owner 中的 key（owner 校验），不复制一份独立枚举。
+1. `APPROVAL_ENV_VARS` 仍是动作→env 变量名的唯一 owner；控制面 `governance_approval_requests.action` 只能取 owner 中的 key（owner 校验），不复制一份独立枚举。
 2. 控制面审批通过后，调用执行面时按既有契约传入授权上下文（服务函数参数/一次性内部凭证），不要求运维手工设置 env；但为兼容现有 CLI/脚本，两者可并存：**有效授权 =（控制面 approved 审批单）OR（合法 break-glass 记录）**。
 3. 未启用控制面时行为不变（env 审批 fail-closed）；启用后“无有效审批而直接调用执行面”必须拒绝（feature flag 灰度，默认关闭）。
 4. `release_history` 记录字段由 `release_gate.RECORD_FIELDS` 拥有；控制面关联通过 `approval` 对象或 `notes`/外部 ref 传递，不擅自改 schema；若需新增字段，同步 owner 与测试。
@@ -639,14 +641,14 @@ failed -> rolled_back（如 auto_rollback/人工回滚）
 ### 6.4 职责分离与 quorum
 
 - 申请人 `requested_by` 不得成为审批人（服务层硬校验，`APPROVAL_SELF_NOT_ALLOWED`）；同一审批人只能投一次。
-- 审批票仅限人类用户：Agent principal 即便持有 RBAC 权限也不得审批；`quorum_rule`（`all_of|any_of|percent`，owner `approval_policy_contract`）由策略输出并固化在 `approval_requests.quorum_rule`，客户端不可下调；`all_of` 票数由策略给出（高风险管理动作至少 2 票），`any_of` 任一具审批权者即可，`percent` 按 `required_percent` 计。
+- 审批票仅限人类用户：Agent principal 即便持有 RBAC 权限也不得审批；`quorum_rule`（`all_of|any_of|percent`，owner `approval_policy_contract`）由策略输出并固化在 `governance_approval_requests.quorum_rule`，客户端不可下调；`all_of` 票数由策略给出（高风险管理动作至少 2 票），`any_of` 任一具审批权者即可，`percent` 按 `required_percent` 计。
 - 审批单默认 `expires_at` 由策略配置（如 24h/7d，具体在 owner，不写死）；到期自动 `expired`，执行前校验过期即拒绝。
 - 审批必须绑定 `plan_hash`；若提交后 plan 重新生成导致 hash 变化，审批失效，需重新审批（`CHANGE_PLAN_MISMATCH`）。
 
 ### 6.5 Break-glass（受控例外）
 
 - 仅在控制面/策略服务不可用或紧急事故时允许，沿用 `release_gate.require_approval(action, env_var)` 的 env 方式，但必须：
-  1. 记录 `break_glass=true`、操作人、原因、关联事故单号到 `audit_logs`（及 `policy_decisions` 若有服务可用）；
+  1. 记录 `break_glass=true`、操作人、原因、关联事故单号到 `audit_logs`（及 `governance_policy_decisions` 若有服务可用）；
   2. 事后 24h 内在控制面补录/复核（不自动免除审计）；
   3. 任何情况下不得以 break-glass 绕过 `rule_model_audit --strict`/测试/迁移校验等质量门禁，仅绕过审批流程。
 - 告警：break-glass 事件映射为高优告警（复用 `backup_ops` 告警形状/事件映射 owner，不新建告警框架；具体告警事件在 `package_delivery_ops`/ops owner 登记）。
@@ -821,7 +823,7 @@ step running → 调执行面（单租户 apply/install/upgrade/seed/flag）
 
 ### 10.4 租户级恢复与漂移（P1）
 
-- **租户级恢复**：现有 `recover_db` 做库级恢复；租户级恢复复用 `package_deployments`/安装态/配置包导出与显式 revert（不新建租户备份副本表）；恢复演练报告引用既有 `checks.ledger_tables` + 控制面表覆盖校验（`change_requests` 等加入 `backup_coverage_report` 最小列清单）。
+- **租户级恢复**：现有 `recover_db` 做库级恢复；租户级恢复复用 `package_deployments`/安装态/配置包导出与显式 revert（不新建租户备份副本表）；恢复演练报告引用既有 `checks.ledger_tables` + 控制面表覆盖校验（`governance_change_requests` 等加入 `backup_coverage_report` 最小列清单）。
 - **漂移检测**：复用 `meta/tools/drift_check.py` 与 `drift_check_baseline`；新增控制面 schema 后按既有 drift 基线流程登记，不手工绕过。
 - **环境差异配置/密钥/连接引用（P2→P1 评估）**：环境差异（dev/staging/prod）继续由 `deploy_topology.yaml` + 环境变量/密钥设施承载；控制面只存引用（`external_ref`），不存环境配置值/密钥；租户级连接引用不进入包 payload。
 
@@ -911,11 +913,11 @@ step running → 调执行面（单租户 apply/install/upgrade/seed/flag）
 
 1. 控制面依赖执行面，执行面不依赖控制面内部实现（只接受可选上下文字符串/参数）；避免循环依赖。
 2. 所有新 owner 契约模块放 `meta/core/*_contract.py`（纯函数/词表/校验，无 DB），服务放 `meta/services/*`；词表/枚举在本文只在 §4.3/§4.4（及 §7.4 定向规则、§5.4 错误码）定义一次，其他章节只引用；落码后以代码 owner 为唯一真源，不写 YAML `enum_values` 或第二份副本。
-3. 新表迁移编号以合并后主干为准（2026-12-20 工作区最大 `v631`；**编码前重新确认并分配 v 号**，禁止撞号/与未合并迁移冲突；暂定切片见 §17.3）。
+3. 新表迁移编号以合并后主干为准（2026-12-20 复核：主干最大 `v632__quality_master_data_alignment.py`；PR-1.1 分配 `v633`/`v634`，**编码前重新确认**，禁止撞号/与未合并迁移冲突；切片见 §17.3）。
 4. 控制面 API 路由放新 `meta/api/governance_api.py`（`Blueprint('governance_api', __name__, url_prefix='/api/v2/governance')`），在 **`meta/server.py`** 中 import 并 `app.register_blueprint(governance_bp)`（现有 `rule_center_bp` 同位置；`meta/api/wiring.py` 只做 hook/port/BO action 注册，**不注册 Flask blueprint**）。端点鉴权用 `meta/api/decorators.py` 的 `@login_required` + `@require_permission('<code>')`，响应统一用 `meta/api/_response_contract.py` 的 `ok()` / `error_response()`。权限码不新建权限表：随迁移用 `meta/migrations/_seed_helper.ensure_permissions(conn, PERMISSIONS)` 补种并在 `verify()` 用 `verify_permissions` 校验（v629 模式）；菜单/UI 沿用 `meta/schemas/rule_center_view.yaml` + `meta/scripts/init_menu_permissions.py` / schema `ui_view_config` 既有单源，不建第二菜单体系。
 5. 服务写审计用 `meta.core.audit_service.AuditService(ds).log(object_type=..., object_id=..., action=..., user_id=..., user_name=..., old_data=..., new_data=..., extra_data={...})`（范本 `RulePackageDeliveryService._audit`，失败不阻断业务）；禁止手写 `INSERT INTO audit_logs`。
 6. 执行面方法签名以实际代码为准（2026-12-20 复核）：`RulePackageDeliveryService.plan_import(manifest, *, tenant_id, env='default', existing_rows=None, base_rows=None, previous_version=None, revert_requests=(), approved_reverts=(), code_release_id=None, lifecycle_state='published', platform_version=None)`、`apply_import(manifest, *, tenant_id, env='default', operator='', user_id=None, user_name=None, ..., approval_env=None, ...)`、`rollback_installation(...)`、`uninstall_installation(...)`；`MasterDataSeedService.plan_import/apply_import/record_deployment/update_status`；`ReleaseFlagService.effective/set_override/clear_override/list_flags/get_override`。审批 env 映射（`approval_env`）只能由服务端在控制面校验/旧 env 审批收敛后构造，不得直接取客户端请求体。
-7. 迁移模板（v631 为准）：`meta/migrations/v<NNN>__<desc>.py` 需含 `requires_tables()/prerequisites()/migrate(db_path, skip_backup=False)/verify(db_path)/rollback(db_path)/migrate_pg(data_source)`（`meta.core.migration_policy.NEW_MIGRATION_CONTRACT_FUNCTIONS` 6 个），并写 `downgrade = rollback`；`migration_lint` L1–L8 已存在但**尚未**接入 `meta/tools/metadata_gate.py` 的 9 步（`declaration_gate/schema_lint/sync_schema_sqlite/sync_schema_pg/drift_check/capability_matrix/migration_equivalence/rule_model_audit/migration_policy`），由 TG-0.6 增量接入；`drift_check` 会跳过 `RUNTIME_MANAGED_TABLES` 并把 `skipped` 写入生成物 `meta/schemas/.drift_report.json`（不手改，运行工具刷新）。
+7. 迁移模板（v631 为准）：`meta/migrations/v<NNN>__<desc>.py` 需含 `requires_tables()/prerequisites()/migrate(db_path, skip_backup=False)/verify(db_path)/rollback(db_path)/migrate_pg(data_source)`（`meta.core.migration_policy.NEW_MIGRATION_CONTRACT_FUNCTIONS` 6 个），并写 `downgrade = rollback`；`migration_lint` L1–L8 已存在并已接入 `meta/tools/metadata_gate.py`（PR-0.2 起为第 10 步 `migration_lint`，存量白名单 `tools/migration_lint.legacy.yaml` 只减不增；原 9 步：`declaration_gate/schema_lint/sync_schema_sqlite/sync_schema_pg/drift_check/capability_matrix/migration_equivalence/rule_model_audit/migration_policy`）；`drift_check` 会跳过 `RUNTIME_MANAGED_TABLES` 并把 `skipped` 写入生成物 `meta/schemas/.drift_report.json`（不手改，运行工具刷新）。
 
 ---
 
@@ -939,7 +941,7 @@ step running → 调执行面（单租户 apply/install/upgrade/seed/flag）
 
 | 任务 | 优先级 | 内容 | 依赖 | 验收 |
 |---|---|---|---|---|
-| **TG-1.1** Change + Approval + Policy 控制面 | P0 | 落 `change_requests`/`change_request_targets`/`approval_requests`/`approval_decisions`/`policy_decisions`（YAML+迁移+`RUNTIME_MANAGED_TABLES`+owner+服务+API）；实现 §5 流程、§6 策略/职责分离/quorum/过期/plan_hash 绑定/幂等/并发锁；与 `release_gate` 授权收敛（flag 灰度） | TG-0.1、TG-0.2、TG-0.3 | 迁移探针 3+ passed；服务/API 单测与正负向（自批/重复票/quorum/过期/plan mismatch/并发/跨租户/策略异常 deny/幂等）；无 payload 泄露断言；`rule_model_audit --strict`、`schema_lint`、迁移契约全绿 |
+| **TG-1.1** Change + Approval + Policy 控制面 | P0 | 落 `governance_change_requests`/`governance_change_request_targets`/`governance_approval_requests`/`governance_approval_decisions`/`governance_policy_decisions`（YAML+迁移+`RUNTIME_MANAGED_TABLES`+owner+服务+API）；实现 §5 流程、§6 策略/职责分离/quorum/过期/plan_hash 绑定/幂等/并发锁；与 `release_gate` 授权收敛（flag 灰度） | TG-0.1、TG-0.2、TG-0.3 | 迁移探针 3+ passed；服务/API 单测与正负向（自批/重复票/quorum/过期/plan mismatch/并发/跨租户/策略异常 deny/幂等）；无 payload 泄露断言；`rule_model_audit --strict`、`schema_lint`、迁移契约全绿 |
 | **TG-1.2** Fleet Rollout + 定向 flag | P0 | 落 `rollout_plans`/`rollout_steps` + `FleetRolloutService` + API；实现 ring/canary、步间健康门控、暂停/续跑/回滚、自动回退；按 §7.4 决策扩展定向 flag（默认 off、稳定分桶、fail-closed） | TG-1.1、`package_delivery_ops`/`health_gate` | 多租户隔离 rollout 测试（环顺序/失败暂停/自动回退/续跑幂等/取消/跨租户不串）；健康门控 mock 正负向；flag 定向解析单测（优先级/百分比/非法值/表不可读）；无第二阈值 |
 | **TG-1.3** Registry + 供应链验证 | P0 | 落 `package_registry_artifacts` + `PackageRegistryService` + API；发布/验签（Cosign 接口抽象，可先验签适配器/mock）/SBOM/provenance 引用；EP `dependencies` semver 解析与安装态冻结；服务集成 `artifact_ref` 强制校验 | TG-1.1、`extension_package_contract`、`release_train_contract` | 不可变版本/哈希篡改/签名失败/未验证/revoked/dep 约束不满足/环/降级需审批 等正负向；旧 manifest 兼容；跨租户隔离；registry 表无二进制/密钥；安装账本关联测试 |
 | **TG-1.4** Agent 治理平面 | P0 | 落 `agent_principals`/`agent_runs`/`agent_tool_invocations` + `AgentGovernanceService` + API；自治分级/scope/预算/策略拒绝/工具调用证据；与 change/approval/policy 关联；最小只读/建议/执行审批链路 | TG-1.1、TG-0.4 | principal 默认 read_only；越 scope/超自治/超预算拒绝；自批拒绝；工具调用 append-only；provenance 反查（run→change→审批→账本）；撤销后拒绝；无 prompt/密钥入库；跨租户隔离 |
@@ -1052,8 +1054,9 @@ npx eslint <changed files>; npx vitest run <changed spec files>
 ## 15. 决策快照与开放问题
 
 > 各评审点的头部产品对标研究与推荐结论见 **§17.10**（2026-12-20 补充研究）；下表为决策快照。
+> **评审结论（2026-12-20 已确认）**：D-01..D-14 全部按本 Spec 建议采纳（其中 D-04 的三码最小集与 `release_approver` 角色、D-05 的 `feature_flag_targeting_rules` 已定稿）；开放问题 1–5 的结论见本节末。
 
-| 编号 | 问题 | 本 Spec 建议（拟定；评审确认后写入 ADR/owner） |
+| 编号 | 问题 | 评审结论（2026-12-20 已确认；写入 ADR/owner） |
 |---|---|---|
 | **D-01** | 是否正式触发 ADR-0002 D6？ | 触发条件 1/2/4 已由本场景满足；建议评审确认后更新 ADR-0002 状态记录，并按“瘦身基线”实施（不建 `rule_package*` 三表/全局发布重构） |
 | **D-02** | 新控制面与旧 Spec §1.2 的关系 | 旧硬非目标（CTS/传输层/TMS/传输锁/路由）保留；新增“薄控制面”仅编排+索引投影，不存 payload、不替代执行面；在旧 Spec §1.2 增加指向本文的边界注释（不改变原非目标） |
@@ -1066,17 +1069,17 @@ npx eslint <changed files>; npx vitest run <changed spec files>
 | **D-09** | 健康/告警阈值是否复制 | 不复制；引用 `spec-ops`/`deploy_topology`/`health_gate`/`backup_ops`/`package_delivery_ops` owner；本文只定义事件映射与步骤状态 |
 | **D-10** | 制品存储选型 | 首期允许对象存储/本地 registry 适配器（接口抽象 `storage_uri`），生产推荐 OCI；不把二进制存入平台 DB |
 | **D-11** | rollout 异步执行方式 | 首期同步/后台线程沿用现有调度（`ops_scheduler` 等），不引入新 MQ；有界重试+暂停/续跑；P1 再评估异步化 |
-| **D-12** | 控制面与既有 `release_history` 的关系 | `change_request_targets.release_id` 只存引用；发布记录字段仍由 `release_gate.RECORD_FIELDS` 拥有；不改字段，必要时通过 `approval`/`notes` 关联 |
+| **D-12** | 控制面与既有 `release_history` 的关系 | `governance_change_request_targets.release_id` 只存引用；发布记录字段仍由 `release_gate.RECORD_FIELDS` 拥有；不改字段，必要时通过 `approval`/`notes` 关联 |
 | **D-13** | 每次迭代是否强制 migration/柔性评审 | 否“强制写 migration”，是“强制做变更分类”（§10.5）：仅 schema/数据/运行期表变更触发迁移契约与 expand-contract 声明；纯代码/配置/文档迭代不造空迁移，但必须过兼容/flag/回滚检查；共享 schema 下 DDL 不做租户环分批 |
 | **D-14** | 是否引入每租户 schema/独立库或第二迁移工具 | 当前不采用：维持共享 schema + expand-first + 租户 flag 灰度 + 延迟 contract（§10.6）；不引入 Flyway/Liquibase/Atlas/Bytebase 作为第二迁移框架；仅在强合规隔离/单租户规模/迁移 SLA 无法满足时另立 ADR 评估 |
 
-**开放问题（评审确认）**：
+**开放问题（2026-12-20 评审确认）**：
 
-1. Phase 1 首批范围是否一次性覆盖 G1–G5，还是按 TG-1.1 → 1.2 → 1.3 → 1.4 分批（推荐分批，每批完成后再开放下一 flag）？
-2. 外部发布者/伙伴是否存在独立命名空间与信任白名单（影响 registry/EP 依赖解析的跨 publisher 策略）？
-3. 审批人来源现有 RBAC 角色如何映射（`governance:approve` 分配给哪些角色）？是否需要多级审批模板（首期不做，仅 quorum）？
-4. 租户级恢复是否纳入首批演练，还是随 P1（依赖备份/恢复资源）？
-5. OTel 现有 trace/metrics 后端是否已具备（若无，P1 先落属性与 Prometheus 指标，不新建后端）？
+1. **分批**：Phase 1 按 TG-1.1 → 1.2 → 1.3 → 1.4 分批，每批验收通过后再开放下一 flag，不一次性覆盖 G1–G5。
+2. **命名空间 = 发布者身份**；外部发布者/伙伴制品必须签名 + 签名身份在白名单，内部 `platform` 命名空间与外部隔离（跨 publisher 依赖须目标 publisher 在信任白名单）。
+3. **审批人**：`governance:approve` 绑定独立人类角色 `release_approver`（不默认授予写权限角色/默认开发者）；**不做多级审批模板**，首期仅 quorum（`any_of`/`all_of`/`percent`）。
+4. **租户级恢复放 P1**；Phase 1 仅将新增控制面表纳入现有备份覆盖清单与恢复演练检查（复用 `package_delivery_ops`/`recover_db`）。
+5. **OTel**：Phase 1 先落结构化日志 + Prometheus 指标 + 统一属性（`change_code`/`tenant_id`/`package_version`/`agent_run_id`/`principal_code`），不新建后端；OTel SDK 作为门面可选。
 
 ---
 
@@ -1130,7 +1133,7 @@ npx eslint <changed files>; npx vitest run <changed spec files>
 
 ## 17. 实现蓝图（基础设施复核后的文件级改造清单，2026-12-20）
 
-> 本节把 §3–§13 的契约落到具体文件/函数/迁移/路由/测试与 PR 切片。路径基于 `d:\filework\excel-to-diagram`。实施前先以合并后主干复核迁移最大版本号（当前工作区最大为 `v631__feature_flag_overrides.py`，新迁移从 `v632` 顺延；共享工作区存在他人未提交迁移，禁止撞号/改写他人文件）。
+> 本节把 §3–§13 的契约落到具体文件/函数/迁移/路由/测试与 PR 切片。路径基于 `d:\filework\excel-to-diagram`。实施前先以合并后主干复核迁移最大版本号（**2026-12-20 复核：主干最大已是 `v632__quality_master_data_alignment.py`，PR-1.1 从 `v633` 顺延，后续 v634~v638；禁止撞号/改写他人迁移文件**）。
 
 ### 17.1 基础设施复核结论（原假设 vs 核实事实）
 
@@ -1140,7 +1143,7 @@ npx eslint <changed files>; npx vitest run <changed spec files>
 | 2 | 响应 `{ok,data,error}` 风格（§5.3） | `meta/api/_response_contract.py` 提供 `ok(data, message=None)`、`ok_list`、`ok_message`、`error_response(message, error_code=..., status=..., details=...)`；`meta/api/rule_center_api.py` 用 `@login_required` + `@require_permission('<code>')`（`decorators.py`，内调 `permission_gate.evaluate_code`，admin 特权在 RBAC 层短路） | 保持；**职责分离/自批禁止必须在服务层硬校验**，不能只靠装饰器（admin 可绕过 RBAC） |
 | 3 | 权限码经 permissions 种子单源登记（§5.6/D-04） | v629 既有模式：迁移内 `PERMISSIONS: Tuple[Tuple[str,str], ...]` + `meta.migrations._seed_helper.ensure_permissions(conn, PERMISSIONS)`，`verify()` 用 `verify_permissions(conn, codes)`；菜单/UI 单源为 `init_menu_permissions.py`/schema `ui_view_config` | 新权限码随对应建表迁移补种并进 `verify()`；不建第二权限体系 |
 | 4 | `ENABLE_*` 开关登记 `RELEASE_FEATURE_FLAGS`（§5.6） | 存在两套 flag：legacy `feature_flags.is_enabled()`（`DEFAULT_FLAGS` 缺省 True、不读覆盖表）与发布列车 `resolve_release_flag(flag, overrides=..., env=...)` + `load_feature_flag_overrides(ds)` + `ReleaseFlagService.effective()`（默认 off、env 合法 token > 覆盖表 > 默认、fail-closed；`effective()` 的 `env` 默认 `None`，不自动读 `os.environ`） | **已修正 §5.6**：只能用发布列车通道；禁止 `is_enabled()`；需要 env 覆盖时显式传 `env=os.environ` |
-| 5 | 迁移契约函数/"metadata_gate 9 步" | `migration_policy.NEW_MIGRATION_CONTRACT_FUNCTIONS` = 6 个：`requires_tables/prerequisites/migrate/verify/rollback/migrate_pg`；`migration_lint` L1–L8 已存在但未接入 `metadata_gate`（9 步：declaration_gate/schema_lint/sync_schema_sqlite/sync_schema_pg/drift_check/capability_matrix/migration_equivalence/rule_model_audit/migration_policy）；`RUNTIME_MANAGED_TABLES` 被 schema_generator/sync_schema/schema_lint/drift_check 统一跳过；`drift_check` 生成 `meta/schemas/.drift_report.json` | 迁移按 v631 模板（`downgrade = rollback` 别名）；**已同步 §10.5**（6 函数 + `GATE_STEPS` 以代码为准）；TG-0.6 再把 `migration_lint` 增量接入 `metadata_gate`（带 `tools/migration_lint.legacy.yaml` 存量白名单） |
+| 5 | 迁移契约函数/"metadata_gate 9 步" | `migration_policy.NEW_MIGRATION_CONTRACT_FUNCTIONS` = 6 个：`requires_tables/prerequisites/migrate/verify/rollback/migrate_pg`；`migration_lint` L1–L8 已存在并已接入 `metadata_gate`（PR-0.2 起为第 10 步，存量 `tools/migration_lint.legacy.yaml` 只减不增；9 步：declaration_gate/schema_lint/sync_schema_sqlite/sync_schema_pg/drift_check/capability_matrix/migration_equivalence/rule_model_audit/migration_policy）；`RUNTIME_MANAGED_TABLES` 被 schema_generator/sync_schema/schema_lint/drift_check 统一跳过；`drift_check` 生成 `meta/schemas/.drift_report.json` | 迁移按 v631 模板（`downgrade = rollback` 别名）；**已同步 §10.5**（6 函数 + `GATE_STEPS` 以代码为准）；`migration_lint` 已按 PR-0.2 接入 `metadata_gate`（带 `tools/migration_lint.legacy.yaml` 存量白名单） |
 | 6 | 执行面入口泛称 "`plan/apply`"（§5.2） | 实际方法：`RulePackageDeliveryService.plan_import/apply_import/rollback_installation/uninstall_installation/get_installation/list_installations/record_deployment/update_status`；`MasterDataSeedService.plan_import/apply_import/record_deployment/update_status`；`ReleaseFlagService.effective/set_override/clear_override/list_flags/get_override`；审批 env 以 `approval_env: Mapping[str,str]` 传入并由服务内调 `release_gate.require_approval(action, env_var, env=...)` | **已同步 §5.2 与 §11 规则 6**：蓝图按真实签名接线；`approval_env` 仅服务端构造 |
 | 7 | 审计写 `audit_logs`（§5.6） | 既有服务用 `meta.core.audit_service.AuditService(ds).log(object_type=..., object_id=..., action=..., user_id=..., user_name=..., old_data=..., new_data=..., extra_data={...})`（见 `RulePackageDeliveryService._audit`，异常不阻断业务） | 新服务沿用 `AuditService.log`；不手写 INSERT |
 | 8 | rollout 复用健康/告警/备份（§7.3/§11） | `tools/lib/package_delivery_ops.py`：`collect_package_delivery_health`、`evaluate_package_delivery_alerts`、`map_package_delivery_event`、`backup_coverage_report`、`inspect_restored_ledgers`；`BACKUP_COVERED_LEDGER_TABLES` 在 `package_delivery_ops.py`（表名常量来自 `tools/lib/package_delivery_contract.py`） | TG-1.5 扩展该 owner 的覆盖清单/事件映射；不新增阈值 |
@@ -1171,16 +1174,16 @@ npx eslint <changed files>; npx vitest run <changed spec files>
 3. `meta/core/schema_generator.py`：`RUNTIME_MANAGED_TABLES` 增加新表名；运行 `drift_check` 刷新 `meta/schemas/.drift_report.json`（生成物，只允许新增 `runtime_managed` 条目）。
 4. `meta/tests/migrations/test_v<NNN>__<desc>.py`：参照 `test_v631_feature_flag_overrides.py`（建表/唯一键/迁移探针/回滚/重复执行幂等/PG 兼容或 `migrate_pg` 桩验证）。
 
-暂定迁移切片（编号以合并后主干重排）：
+暂定迁移切片（2026-12-20 按主干最大 v632 顺延重排）：
 
-| 迁移（暂定） | 表 | 关键索引/约束（对齐 §4.3） | 权限码补种 | 归属 PR |
+| 迁移 | 表 | 关键索引/约束（对齐 §4.3） | 权限码补种 | 归属 PR |
 |---|---|---|---|---|
-| `v632__change_control_tables.py` | `change_requests`、`change_request_targets` | 字段/索引以 §4.3.1–§4.3.2 为唯一契约：`change_code` 唯一；`(tenant_id, request_idempotency_key)`/`(tenant_id, execute_idempotency_key)` 唯一；`(tenant_id, env, status)` 索引；`change_request_targets(change_request_id, tenant_id, env)` 唯一；`result_ref` 列 | `governance:approve`、`governance:admin`（D-04）+ 角色 `release_approver` 授权种子 | PR-1.1 |
-| `v633__approval_policy_tables.py` | `approval_requests`、`approval_decisions`、`policy_decisions` | 以 §4.3.3–§4.3.4 为唯一契约：`approval_requests(change_request_id, action, status)` 索引（含 `plan_hash`/`quorum_rule`/`required_percent`）；`approval_decisions(approval_request_id, approver_id)` 唯一；`policy_decisions.decision_code` 唯一；`approval_requests` 允许状态更新（带 `updated_at`/审计），后两表只追加 | — | PR-1.1 |
-| `v634__fleet_rollout_tables.py` | `rollout_plans`、`rollout_steps` | 以 §4.3.5 为唯一契约：`rollout_plans.change_request_id` 唯一；`rollout_steps(rollout_plan_id, sequence)` 唯一；`rollout_steps(rollout_plan_id, tenant_id, env)` 唯一；`(rollout_plan_id, status)` 索引 | — | PR-1.3 |
-| `v635__package_registry_tables.py` | `package_registry_artifacts` | 以 §4.3.6 为唯一契约：`(publisher, namespace, package_code, package_version)` 唯一；`(package_code, package_version, status)` 索引；`package_sha256` 索引/按 §4.3.6 可选唯一 | `registry:publish` | PR-1.4 |
-| `v636__agent_governance_tables.py` | `agent_principals`、`agent_runs`、`agent_tool_invocations` | 以 §4.3.7 为唯一契约：`principal_code` 唯一；`agent_runs.run_code` 唯一、`(agent_principal_id, started_at)` 索引、`(tenant_id, env)` 索引；`agent_tool_invocations(agent_run_id)` 索引（append-only） | — | PR-1.5 |
-| `v637__feature_flag_targeting_rules.py` | `feature_flag_targeting_rules` | 字段/分桶/求值顺序唯一见 §7.4（本节不复制字面量）；`(flag_name, priority)` 索引/唯一按 owner 建；不动 `feature_flag_overrides` 既有语义与唯一键 | — | PR-1.3（D-05） |
+| `v633__change_control_tables.py` | `governance_change_requests`、`governance_change_request_targets` | 字段/索引以 §4.3.1–§4.3.2 为唯一契约：`change_code` 唯一；`(tenant_id, request_idempotency_key)`/`(tenant_id, execute_idempotency_key)` 唯一；`(tenant_id, env, status)` 索引；`governance_change_request_targets(change_request_id, tenant_id, env)` 唯一；`result_ref` 列 | `governance:approve`、`governance:admin`（D-04）+ 角色 `release_approver` 授权种子 | PR-1.1 |
+| `v634__approval_policy_tables.py` | `governance_approval_requests`、`governance_approval_decisions`、`governance_policy_decisions` | 以 §4.3.3–§4.3.4 为唯一契约：`governance_approval_requests(change_request_id, action, status)` 索引（含 `plan_hash`/`quorum_rule`/`required_percent`）；`governance_approval_decisions(approval_request_id, approver_id)` 唯一；`governance_policy_decisions.decision_code` 唯一；`governance_approval_requests` 允许状态更新（带 `updated_at`/审计），后两表只追加 | — | PR-1.1 |
+| `v635__fleet_rollout_tables.py` | `rollout_plans`、`rollout_steps` | 以 §4.3.5 为唯一契约：`rollout_plans.change_request_id` 唯一；`rollout_steps(rollout_plan_id, sequence)` 唯一；`rollout_steps(rollout_plan_id, tenant_id, env)` 唯一；`(rollout_plan_id, status)` 索引 | — | PR-1.3 |
+| `v636__package_registry_tables.py` | `package_registry_artifacts` | 以 §4.3.6 为唯一契约：`(publisher, namespace, package_code, package_version)` 唯一；`(package_code, package_version, status)` 索引；`package_sha256` 索引/按 §4.3.6 可选唯一 | `registry:publish` | PR-1.4 |
+| `v637__agent_governance_tables.py` | `agent_principals`、`agent_runs`、`agent_tool_invocations` | 以 §4.3.7 为唯一契约：`principal_code` 唯一；`agent_runs.run_code` 唯一、`(agent_principal_id, started_at)` 索引、`(tenant_id, env)` 索引；`agent_tool_invocations(agent_run_id)` 索引（append-only） | — | PR-1.5 |
+| `v638__feature_flag_targeting_rules.py` | `feature_flag_targeting_rules` | 字段/分桶/求值顺序唯一见 §7.4（本节不复制字面量）；`(flag_name, priority)` 索引/唯一按 owner 建；不动 `feature_flag_overrides` 既有语义与唯一键 | — | PR-1.3（D-05） |
 
 PG 要求：每个 `migrate` 对应 `migrate_pg(data_source)`（用 `meta.migrations._pg_migration_shim.PgMigrationConn`，`CREATE TABLE/INDEX IF NOT EXISTS`），索引名与 SQLite 一致；`rollback` 按索引→表顺序 DROP（仅用于测试/开发回滚，生产不执行 drop 数据，遵循 §14）。
 
@@ -1188,13 +1191,13 @@ PG 要求：每个 `migrate` 对应 `migrate_pg(data_source)`（用 `meta.migrat
 
 | 文件 | 类型 | 核心接口（签名级） | 依赖/注意 |
 |---|---|---|---|
-| `meta/services/policy_decision_service.py` | 新增 | `class PolicyDecisionService(ds)`：`evaluate(subject: Mapping, action: Mapping, resource: Mapping, *, tenant_id, env, risk_level='low', persist=True) -> dict`；异常/未知情形返回 `effect='deny'` + `POLICY_ENGINE_UNAVAILABLE`（fail-closed） | 只调 `policy_decision_contract.evaluate_builtin`；写 `policy_decisions`（append-only）+ `AuditService.log` |
-| `meta/services/approval_service.py` | 新增 | `create_request(change_id, *, action, requested_by, quorum_rule, required_approvals, required_percent=None, plan_hash, ttl) -> dict`（`plan_hash` 固化到 `approval_requests`）；`decide(approval_id, *, actor_id, decision, comment) -> dict`；`evaluate_quorum(approval_id) -> dict`；`expire_stale()`；`get/list` | 服务层硬校验：`actor_id` 必须为人类用户（Agent principal 拒绝）；`actor_id != requested_by`→`APPROVAL_SELF_NOT_ALLOWED`；`plan_hash` 与 change 不一致→`CHANGE_PLAN_MISMATCH`；重复票→`APPROVAL_DUPLICATE_DECISION`（唯一键兜底）；过期→`APPROVAL_EXPIRED`；quorum 按 `quorum_rule`（词表/语义见 §4.3.3、§6.4）判定；决策写 `approval_decisions`（append-only）并驱动 change 状态 |
+| `meta/services/policy_decision_service.py` | 新增 | `class PolicyDecisionService(ds)`：`evaluate(subject: Mapping, action: Mapping, resource: Mapping, *, tenant_id, env, risk_level='low', persist=True) -> dict`；异常/未知情形返回 `effect='deny'` + `POLICY_ENGINE_UNAVAILABLE`（fail-closed） | 只调 `policy_decision_contract.evaluate_builtin`；写 `governance_policy_decisions`（append-only）+ `AuditService.log` |
+| `meta/services/approval_service.py` | 新增 | `create_request(change_id, *, action, requested_by, quorum_rule, required_approvals, required_percent=None, plan_hash, ttl) -> dict`（`plan_hash` 固化到 `governance_approval_requests`）；`decide(approval_id, *, actor_id, decision, comment) -> dict`；`evaluate_quorum(approval_id) -> dict`；`expire_stale()`；`get/list` | 服务层硬校验：`actor_id` 必须为人类用户（Agent principal 拒绝）；`actor_id != requested_by`→`APPROVAL_SELF_NOT_ALLOWED`；`plan_hash` 与 change 不一致→`CHANGE_PLAN_MISMATCH`；重复票→`APPROVAL_DUPLICATE_DECISION`（唯一键兜底）；过期→`APPROVAL_EXPIRED`；quorum 按 `quorum_rule`（词表/语义见 §4.3.3、§6.4）判定；决策写 `governance_approval_decisions`（append-only）并驱动 change 状态 |
 | `meta/services/change_control_service.py` | 新增 | `class ChangeControlError(code, message)`；`plan_change(payload) -> dict`（调执行面 `plan_import` 预览，零写入）；`create_change(payload, actor) -> dict`；`submit_change(code, *, actor, comment=None) -> dict`；`execute_change(code, *, idempotency_key, actor) -> dict`；`cancel_change/rollback_change/get_change/list_changes` | 执行面适配私有方法 `_apply_target(target)` 按 `change_type` 分派：CP/EP→`RulePackageDeliveryService.apply_import/rollback_installation/uninstall_installation`（传入服务端构造的 `approval_env`/`change_code`），seed→`MasterDataSeedService.apply_import`，flag→`ReleaseFlagService.set_override/clear_override`，migration/code_release→既有 staging/release 入口（只读调用/委托） |
 | `meta/services/fleet_rollout_service.py` | 新增 | `create_plan(change_code, rings)`；`start/pause/resume/cancel/rollback(plan_id, *, actor, reason=None)`；内部 `_run_ring(plan_id)`、`_run_step(step)`、`_health_ok(tenant_id, env) -> bool`（调 `package_delivery_ops.collect_package_delivery_health`，异常 fail-closed） | 每 step 独立事务；续跑只处理 `pending/failed`；不定义新阈值；自动回滚调用既有 rollback 入口并记 `ROLLOUT_HEALTH_GATE_FAILED` |
 | `meta/services/package_registry_service.py` | 新增 | `publish_artifact(meta, *, actor)`（同版本不同 sha256→`REGISTRY_VERSION_IMMUTABLE`）；`verify_artifact(artifact_id, *, policy=None)`（签名适配器 `verify_signature(sha256, signature_ref)` 可注入 mock）；`resolve_dependencies(namespace, package_code, constraint)`；`list_artifacts/get_artifact/revoke` | 不存二进制（仅 `storage_uri`/sha256/签名/SBOM ref）；验证结果写 artifact 状态字段 + 审计 |
-| `meta/services/agent_governance_service.py` | 新增 | `create_principal/update_principal/list_principals`；`start_run(principal_code, *, task_ref, tenant_id, env, worktree, commit) -> dict`；`finish_run(run_id, *, status, tokens, cost, evidence_uri)`；`record_tool_call(run_id, *, tool_name, args_hash, policy_decision_id, status, duration_ms, cost)`；`check_scope/enforce_budget` | 默认 `read_only`；越权/超预算拒并写 `policy_decisions`；`agent_tool_invocations` 只插入；不存 prompt/密钥/工具参数原文 |
-| `meta/services/governance_authorization.py` | 新增 | `resolve_execution_approval(action, *, plan_hash=None, approval_ref=None, env=None) -> dict`：flag 关→原样 `release_gate.require_approval(...)`；flag 开→校验 `approval_requests(approved, action 匹配, plan_hash 匹配, 未过期)`，否则回退合法 break-glass env（记录审计），都不满足抛 `ReleaseGateError`/`CHANGE_REQUIRED` | 放在服务层（不放进 `tools/lib/release_gate.py`，避免 tools 反向依赖 DB）；`approval_env` 只由本函数产出的映射注入既有服务 |
+| `meta/services/agent_governance_service.py` | 新增 | `create_principal/update_principal/list_principals`；`start_run(principal_code, *, task_ref, tenant_id, env, worktree, commit) -> dict`；`finish_run(run_id, *, status, tokens, cost, evidence_uri)`；`record_tool_call(run_id, *, tool_name, args_hash, policy_decision_id, status, duration_ms, cost)`；`check_scope/enforce_budget` | 默认 `read_only`；越权/超预算拒并写 `governance_policy_decisions`；`agent_tool_invocations` 只插入；不存 prompt/密钥/工具参数原文 |
+| `meta/services/governance_authorization.py` | 新增 | `resolve_execution_approval(action, *, plan_hash=None, approval_ref=None, env=None) -> dict`：flag 关→原样 `release_gate.require_approval(...)`；flag 开→校验 `governance_approval_requests(approved, action 匹配, plan_hash 匹配, 未过期)`，否则回退合法 break-glass env（记录审计），都不满足抛 `ReleaseGateError`/`CHANGE_REQUIRED` | 放在服务层（不放进 `tools/lib/release_gate.py`，避免 tools 反向依赖 DB）；`approval_env` 只由本函数产出的映射注入既有服务 |
 | `meta/services/rule_package_delivery_service.py` / `master_data_seed_service.py` | 仅必要修改 | 在既有方法上新增 keyword-only 可选参数（如 `change_code=None`/`approval_ref=None`，默认 None）用于透传审计/账本 `approval` 字段；flag 关闭时行为 100% 不变；不复制校验/写库逻辑 | 旧调用方与旧测试保持兼容；改动需补 flag off 回归 + flag on 拒绝/放行用例 |
 
 > 说明：`AuditService` 写入失败不阻断业务（沿用 `_audit` 行为）；但审批/策略记录本身是控制面表强一致写入，不做“写失败忽略”。
@@ -1213,7 +1216,7 @@ PG 要求：每个 `migrate` 对应 `migrate_pg(data_source)`（用 `meta.migrat
 | 归属 | 文件（新增/修改） | 关键用例 |
 |---|---|---|
 | 契约 | `meta/tests/core/test_governance_contracts.py` | 状态机合法/非法迁移、错误码集合、action 必须 ∈ `APPROVAL_ENV_VARS`、内置策略正负向、semver 依赖不可解/环、自治级别拒绝 |
-| 迁移 | `meta/tests/migrations/test_v632__change_control_tables.py` 等 5 个（每迁移一文件） | 建表/唯一键/探针/回滚/幂等/权限种子校验 |
+| 迁移 | `meta/tests/migrations/test_v633__change_control_tables.py`、`test_v634__approval_policy_tables.py` 等（每迁移一文件） | 建表/唯一键/探针/回滚/幂等/权限种子校验 |
 | 服务 | `meta/tests/service/governance/test_change_control_service.py`、`test_approval_policy_service.py`、`test_fleet_rollout_service.py`、`test_package_registry_service.py`、`test_agent_governance_service.py` | 自批/重复票/quorum/过期/plan mismatch/并发/跨租户/策略异常 deny/幂等；rollout 环顺序/失败暂停/自动回退/续跑；registry 不可变/验签失败/依赖不满足；Agent scope/预算/撤销 |
 | 执行面收敛 | `meta/tests/service/package/test_extension_package_install_runtime.py`（扩展）、`meta/tests/service/rule/...`、`tools/tests/test_release_gate.py` | flag off：旧 env 审批行为不变；flag on：无有效审批直连执行面拒绝（`CHANGE_REQUIRED`/gate error）、有审批放行并透传 ref |
 | 运维 | `tools/tests/test_package_delivery_ops.py`（扩展） | 控制面表备份覆盖/恢复演练/告警事件映射/健康摘要降级 fail-closed |
@@ -1223,7 +1226,7 @@ PG 要求：每个 `migrate` 对应 `migrate_pg(data_source)`（用 `meta.migrat
 
 ```powershell
 python d:\filework\test.py --file meta\tests\core\test_governance_contracts.py
-python d:\filework\test.py --file meta\tests\migrations\test_v632__change_control_tables.py
+python d:\filework\test.py --file meta\tests\migrations\test_v633__change_control_tables.py
 python d:\filework\test.py --file meta\tests\service\governance\test_change_control_service.py
 python d:\filework\test.py --file tools\tests\test_release_gate.py,tools\tests\test_package_delivery_ops.py
 python -m meta.tools.rule_model_audit --checks doc_ssot --strict
@@ -1241,11 +1244,11 @@ python d:\filework\test.py --file meta\tests\e2e\test_governance_live_e2e.py   #
 | **PR-0.1** | 6 个 `meta/core/*_contract.py` 契约模块 + 单测 | 本 Spec 评审 | 单测全绿；`rule_model_audit --checks doc_ssot --strict` 0 error；无运行时影响 |
 | **PR-0.2** | `RELEASE_FEATURE_FLAGS` 4 开关 + `release_gate.env_approval_granted` + `migration_declaration`（可选）+ `migration_lint` 接入 `metadata_gate`（TG-0.6） | PR-0.1 | 新迁移 lint 0 FAIL、存量白名单不回归；`metadata_gate` 全绿；flag 默认 off 断言 |
 | **PR-0.3** | 只读投影 PoC（TG-0.3）+ 权限名/种子方案评审（TG-0.4）+ 文档 SSOT/INDEX（TG-0.5，git add 后 `gen_specs_index.py`） | PR-0.1 | 投影一致性单测；无写路径；文档检查通过 |
-| **PR-1.1** | `v632` + `v633` 迁移/YAML/`RUNTIME_MANAGED_TABLES`/权限种子 + `PolicyDecisionService`/`ApprovalService`/`ChangeControlService` + `/api/v2/governance` 首批路由（changes/approvals）+ `server.py` 注册 | PR-0.1/0.2/0.3 | TG-1.1 验收；服务/API 正负向；迁移探针；无 payload 泄露；旧测试全绿 |
+| **PR-1.1** | `v633` + `v634` 迁移/YAML/`RUNTIME_MANAGED_TABLES`/权限种子 + `PolicyDecisionService`/`ApprovalService`/`ChangeControlService` + `/api/v2/governance` 首批路由（changes/approvals）+ `server.py` 注册 | PR-0.1/0.2/0.3 | TG-1.1 验收；服务/API 正负向；迁移探针；无 payload 泄露；旧测试全绿 |
 | **PR-1.2** | 执行面审批收敛（`governance_authorization.py` + 执行面可选上下文透传 + flag 灰度门禁） | PR-1.1 | flag off 回归不变；flag on 无审批拒绝/有审批放行；break-glass 审计告警 |
-| **PR-1.3** | `v634` rollout + `FleetRolloutService` + 路由 + 定向 flag 规则表 `v637`（按 §7.4 D-05 建议，不改 `feature_flag_overrides`） | PR-1.1、PR-1.2 | TG-1.2 验收；多租户隔离/健康门控/续跑；flag 解析 fail-closed |
-| **PR-1.4** | `v635` registry + `PackageRegistryService` + 路由 + EP `dependencies` 校验/安装态冻结 | PR-1.1 | TG-1.3 验收；验签 mock/不可变/依赖解析；旧 manifest 兼容 |
-| **PR-1.5** | `v636` agent 三表 + `AgentGovernanceService` + 路由 + 与 change/policy 关联 | PR-1.1、PR-0.3 | TG-1.4 验收；负向优先；无 prompt/密钥入库 |
+| **PR-1.3** | `v635` rollout + `FleetRolloutService` + 路由 + 定向 flag 规则表 `v638`（按 §7.4 D-05 定稿，不改 `feature_flag_overrides`） | PR-1.1、PR-1.2 | TG-1.2 验收；多租户隔离/健康门控/续跑；flag 解析 fail-closed |
+| **PR-1.4** | `v636` registry + `PackageRegistryService` + 路由 + EP `dependencies` 校验/安装态冻结 | PR-1.1 | TG-1.3 验收；验签 mock/不可变/依赖解析；旧 manifest 兼容 |
+| **PR-1.5** | `v637` agent 三表 + `AgentGovernanceService` + 路由 + 与 change/policy 关联 | PR-1.1、PR-0.3 | TG-1.4 验收；负向优先；无 prompt/密钥入库 |
 | **PR-1.6** | ops/可观测接线（`package_delivery_ops` 覆盖清单/事件映射/健康摘要，`recover_db` 演练校验，OTel 属性） | PR-1.1~1.5 | TG-1.5 验收；不新增阈值；拓扑/告警回归 |
 | **PR-1.7** | governance live E2E（独立隔离库/服务）+ runbook 增补 | PR-1.1~1.6 | TG-1.6 验收；`test.py --file` 可信通过；隔离库清理 |
 
@@ -1262,7 +1265,7 @@ python d:\filework\test.py --file meta\tests\e2e\test_governance_live_e2e.py   #
 
 1. D-04 权限码最终命名与角色分配（建议 `governance:approve/governance:admin/registry:publish`，否则改名后需同步迁移种子与路由装饰器）。
 2. D-05 定向 flag 数据表达（建议新建 `feature_flag_targeting_rules` 规则表，不改 `feature_flag_overrides` 唯一键；对标依据见 §17.10）。
-3. 迁移编号：当前工作区最大 `v631`；编码前必须 `git pull`/合并主干并重新确认最大版本，禁止与未合并迁移撞号。
+3. 迁移编号：2026-12-20 复核主干最大 `v632`（质量主数据）；PR-1.1 已分配 `v633`/`v634`，后续切片 `v635~v638`；编码前仍须重新确认主干最大版本，禁止与未合并迁移撞号。
 4. `tools/migration_lint.py` 接入 `metadata_gate` 时先跑存量基线（`legacy.yaml` 白名单）确认 0 FAIL，避免阻断既有 CI。
 5. `approval_env` 注入路径必须只存在于服务端收敛函数（`governance_authorization.py`），不得透传客户端字段；负向测试须覆盖“客户端伪造 approval 字段被忽略/拒绝”。
 
@@ -1288,7 +1291,7 @@ python d:\filework\test.py --file meta\tests\e2e\test_governance_live_e2e.py   #
 | **开放问题 3 审批人映射/多级审批** | ServiceNow 审批规则支持“任意人/全部人/全部回应且一人同意/% 用户同意”；GitHub 是刚性 required reviewers + prevent self-review | `governance:approve` 绑定独立 `release_approver` 角色（不默认给写权限角色）；首期 quorum 支持 `any_of`/`all_of`/`percent` 三种规则（按 action 配置），不做多级审批模板/流程设计器；自批与重复票硬拒绝；break-glass 走 env + flag + 审计 + 告警。 |
 | **开放问题 4 租户级恢复** | 恢复演练优先覆盖新增账本，租户级恢复是高成本能力 | 放 P1；Phase 1 只把新控制面表纳入现有备份覆盖清单与恢复演练检查（复用 `package_delivery_ops`/`recover_db`，成本低）。 |
 | **开放问题 5 OTel 后端** | 可观测先标准化属性与指标，再按现有栈导出 | Phase 1 先盘点现有后端；只落结构化日志 + Prometheus 指标 + 统一属性（`change_code/tenant_id/package_version/agent_run_id/principal_code`），OTel SDK 作为门面可选，不新建后端。 |
-| **§17.9 迁移编号与 lint 基线** | 迁移工具普遍用版本唯一 + 增量门禁 + 存量白名单只减不增 | 迁移编号在 PR rebase 后抢占（当前最大 `v631`，禁止与未合并迁移撞号）；`migration_lint` 接入 `metadata_gate` 前先跑存量基线生成只减不增的 `legacy.yaml` 白名单；新迁移严格 0 FAIL。 |
+| **§17.9 迁移编号与 lint 基线** | 迁移工具普遍用版本唯一 + 增量门禁 + 存量白名单只减不增 | 迁移编号在 PR rebase 后抢占（2026-12-20 主干最大 `v632`，PR-1.1 用 `v633`/`v634`，禁止与未合并迁移撞号）；`migration_lint` 已接入 `metadata_gate`（存量白名单只减不增）；新迁移严格 0 FAIL。 |
 | **§17.9 approval_env 注入** | 审批令牌/批准上下文不应由客户端提交（GitHub 审批由平台侧记录） | 维持：`approval_env` 仅由服务端 `governance_authorization.resolve_execution_approval()` 构造；客户端伪造字段直接忽略/拒绝并记审计；负向测试强制覆盖。 |
 
 ---

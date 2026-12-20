@@ -25,6 +25,12 @@ REUSED_PERMISSION_CODES: Tuple[str, ...] = (
     'rule_center:read',
     'rule_center:write',
 )
+#: 具名常量（路由装饰器/服务只读引用 owner，不散落硬编码字面量）
+PERMISSION_RULE_CENTER_READ = 'rule_center:read'
+PERMISSION_RULE_CENTER_WRITE = 'rule_center:write'
+PERMISSION_GOVERNANCE_APPROVE = 'governance:approve'
+PERMISSION_GOVERNANCE_ADMIN = 'governance:admin'
+PERMISSION_REGISTRY_PUBLISH = 'registry:publish'
 #: 专用角色 → 权限码映射（不默认授予默认开发者/rule_center:write 持有者）
 GOVERNANCE_ROLE_PERMISSIONS: Dict[str, Tuple[str, ...]] = {
     'release_approver': ('governance:approve',),

@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 状态 | Accepted（2026-12-19 放行 M9c-0 补完；M9c-1/M9c-2 仍按 D6 触发门禁不自动排期） |
+| 状态 | Accepted（2026-12-19 放行 M9c-0 补完；**2026-12-20 确认触发 D6**：按 D6 瘦身基线由 `spec-saas-transport-agent-governance-2026-12-20.md` §15 D-01 推进，不建 `rule_package*` 三表/不做全局 `publish_in_tx` 重构；M9c-1/M9c-2 原完整切片仍不自动排期） |
 | 日期 | 2026-12-19 |
 | 决策范围 | Rule Package 的领域账本归属、与 Config 轨（`.bip` / `app_deployments` / `ConfigAdapter`）的边界、可复用基础设施、生命周期开放问题 |
 | 不在范围 | 规则求值/AST、租户运行期隔离、自定义字段存储（M9b）、包签名/市场审核（平台路线图 G10/P3）、UI 页面实现；**枚举/主数据/平台类型字典的打包**（见 D5，另行分层） |
@@ -122,6 +122,12 @@
 3. `RULE_PACKAGE_STRICT` 等以现有 feature flag/control_parameter 表达，不新建独立运行开关/健康子系统；API/UI 复用规则中心包交付页签；
 4. 仅当需要独立外部发布者/多租户模板分发身份（命名空间/所有权/独立生命周期/可回滚安装）时，才升级为薄三表（`rule_package*` header/component/dependency，不复制 CP manifest 字段），且仍避免全局发布重构与独立 UI；
 5. where-used `packages` 分组优先从 CP 账本/组件结果派生，不等三张包表。
+
+**D6 触发记录（2026-12-20）**：用户场景“多租户 SaaS 扩展包跨租户 transport + 外部伙伴/行业模板分发 + 对外 API/交付物 + AI Agent 参与发布运维”同时满足触发条件 1（≥2 外部租户/伙伴分发）、2（平台级行业模板授权/版本化交付/可回滚安装）、4（bundle 导出导入升级为对外 API/交付物且需依赖版本与命名空间治理）。经评审确认（决议编号 D-01）：
+
+- 正式触发 D6，按本节“触发后默认实施基线（瘦身）”执行：复用 CP `rule_model` component + 既有账本；仅当外部发布者/多租户模板分发需要独立包身份时，才在现有 `extension_package_contract` 上扩展；
+- 不新建 `rule_package*` 三表、不做全局 `publish_in_tx` 重构；
+- 后续控制面数据表/服务/API 与分阶段任务（TG-1.1..1.6）唯一计划见 [spec-saas-transport-agent-governance-2026-12-20.md](../specs/spec-saas-transport-agent-governance-2026-12-20.md) §12/§17；边界定调见该 Spec §0.3 与 §15 D-01/D-02/D-03。
 
 ---
 

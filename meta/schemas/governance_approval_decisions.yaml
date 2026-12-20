@@ -1,0 +1,138 @@
+# 统一变更控制面：审批决策票（governance_approval_decisions）元数据声明 — PR-1.1 / spec §4.3.3
+#
+# 口径:
+#   ① append-only（服务只 INSERT，不 UPDATE/DELETE；纠错用新记录）；
+#   ② 子表不带 tenant_id，通过父表 approval_requests 联结继承租户；
+#   ③ decision/approver 词表与职责分离归 meta/core/approval_policy_contract.py；
+#   ④ 运行期表：DDL 由 v634 迁移拥有，不进 generated_schema 基线。
+id: governance_approval_decisions
+name: 审批决策
+table_name: governance_approval_decisions
+tenancy: exempt
+description: 审批单的 append-only 审批票（同一审批人仅一票）
+display_name_field: approver_id
+
+semantics:
+  meaning: 审批决策票
+  category: business_config
+  business_key: [approval_request_id, approver_id]
+  aliases:
+    - 审批决策
+    - approval decision
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    description: 代理主键（自增）
+    semantics:
+      meaning: 审批决策主键
+      data_category: code
+      immutable: true
+    ui:
+      widget: number
+
+  - id: approval_request_id
+    name: 审批单
+    type: integer
+    db_column: approval_request_id
+    required: true
+    description: 关联 approval_requests.id
+    semantics:
+      meaning: 所属审批单
+      data_category: code
+      immutable: true
+    ui:
+      widget: number
+
+  - id: approver_id
+    name: 审批人
+    type: string
+    db_column: approver_id
+    required: true
+    max_length: 64
+    description: 人类用户 id（Agent principal 禁止审批；service 仅限 break-glass）
+    semantics:
+      meaning: 审批人标识
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: approver_roles
+    name: 审批人角色快照
+    type: string
+    db_column: approver_roles
+    required: true
+    default: ""
+    max_length: 200
+    description: 审批时角色快照（审计用）
+    semantics:
+      meaning: 审批人角色快照
+      data_category: code
+    ui:
+      widget: input
+
+  - id: decision
+    name: 决策
+    type: string
+    db_column: decision
+    required: true
+    max_length: 16
+    description: approve/reject（owner approval_policy_contract.APPROVAL_DECISIONS）
+    semantics:
+      meaning: 审批决策结果
+      data_category: code
+    ui:
+      widget: select
+
+  - id: comment
+    name: 审批意见
+    type: string
+    db_column: comment
+    required: true
+    default: ""
+    max_length: 500
+    description: 可空；审批意见摘要
+    semantics:
+      meaning: 审批意见
+      data_category: code
+    ui:
+      widget: textarea
+
+  - id: policy_decision_id
+    name: 策略决定
+    type: integer
+    db_column: policy_decision_id
+    nullable: true
+    description: 审批动作本身的策略决定 id
+    semantics:
+      meaning: 关联策略决定
+      data_category: code
+    ui:
+      widget: number
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    nullable: true
+    description: 决策记录时间
+    semantics:
+      meaning: 审批决策时间
+      audit_field: true
+
+indexes:
+  - fields: [approval_request_id, approver_id]
+    unique: true
+    name: uq_governance_approval_decisions_approver
+  - fields: [approval_request_id]
+    name: idx_governance_approval_decisions_request

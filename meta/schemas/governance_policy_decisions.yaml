@@ -1,0 +1,252 @@
+# 统一变更控制面：策略决策日志（governance_policy_decisions）元数据声明 — PR-1.1 / spec §4.3.4
+#
+# 口径:
+#   ① append-only（服务只 INSERT，不 UPDATE/DELETE；纠错用新记录）；
+#   ② effect/engine/reason_codes 词表归 meta/core/policy_decision_contract.py，
+#      本表不复制枚举 CHECK；摘要只存原因码/白名单输入摘要，不存敏感信息；
+#   ③ tenancy: exempt —— 平台控制面表，服务层按 tenant_id 过滤；
+#   ④ 运行期表：DDL 由 v634 迁移拥有，不进 generated_schema 基线。
+id: governance_policy_decisions
+name: 策略决定
+table_name: governance_policy_decisions
+tenancy: exempt
+description: 策略评估结果与依据摘要（append-only 决策日志）
+display_name_field: decision_code
+
+semantics:
+  meaning: 策略决策日志
+  category: business_config
+  business_key: [decision_code]
+  aliases:
+    - 策略决定
+    - policy decision
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    description: 代理主键（自增）
+    semantics:
+      meaning: 策略决定主键
+      data_category: code
+      immutable: true
+    ui:
+      widget: number
+
+  - id: decision_code
+    name: 决策编号
+    type: string
+    db_column: decision_code
+    required: true
+    max_length: 64
+    description: 全局唯一，形如 PD-<yyyyMMdd>-<8位>
+    semantics:
+      meaning: 策略决定编号
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: change_request_id
+    name: 变更请求
+    type: integer
+    db_column: change_request_id
+    nullable: true
+    description: 可空；关联 change_requests.id
+    semantics:
+      meaning: 关联变更请求
+      data_category: code
+    ui:
+      widget: number
+
+  - id: action
+    name: 受治理动作
+    type: string
+    db_column: action
+    required: true
+    max_length: 48
+    description: 受治理动作名（change/submit/approve/apply/...）
+    semantics:
+      meaning: 受治理动作名
+      data_category: code
+    ui:
+      widget: input
+
+  - id: subject_type
+    name: 主体类型
+    type: string
+    db_column: subject_type
+    required: true
+    default: user
+    max_length: 16
+    description: user/agent/service
+    semantics:
+      meaning: 策略主体类型
+      data_category: code
+    ui:
+      widget: select
+
+  - id: subject_id
+    name: 主体标识
+    type: string
+    db_column: subject_id
+    required: true
+    default: ""
+    max_length: 64
+    description: 用户/Agent principal/service 标识
+    semantics:
+      meaning: 策略主体标识
+      data_category: code
+    ui:
+      widget: input
+
+  - id: resource_type
+    name: 资源类型
+    type: string
+    db_column: resource_type
+    required: true
+    default: ""
+    max_length: 48
+    description: 如 change_request/package/tenant/approval_request
+    semantics:
+      meaning: 策略资源类型
+      data_category: code
+    ui:
+      widget: input
+
+  - id: resource_id
+    name: 资源标识
+    type: string
+    db_column: resource_id
+    required: true
+    default: ""
+    max_length: 128
+    description: 资源 id/编码
+    semantics:
+      meaning: 策略资源标识
+      data_category: code
+    ui:
+      widget: input
+
+  - id: tenant_id
+    name: 租户
+    type: integer
+    db_column: tenant_id
+    nullable: true
+    description: 可空；目标租户
+    semantics:
+      meaning: 策略目标租户
+      data_category: code
+    ui:
+      widget: number
+
+  - id: env
+    name: 环境
+    type: string
+    db_column: env
+    nullable: true
+    max_length: 16
+    description: 可空；目标环境
+    semantics:
+      meaning: 策略目标环境
+      data_category: code
+    ui:
+      widget: input
+
+  - id: effect
+    name: 决策效果
+    type: string
+    db_column: effect
+    required: true
+    max_length: 24
+    description: 词表 owner=policy_decision_contract.EFFECTS
+    semantics:
+      meaning: 策略决策效果
+      data_category: code
+    ui:
+      widget: select
+
+  - id: reason_codes_json
+    name: 原因码
+    type: json
+    db_column: reason_codes_json
+    required: true
+    default: "[]"
+    description: 稳定原因码字符串数组（禁止自由文本泄漏敏感信息）
+    semantics:
+      meaning: 策略原因码集合
+      data_category: code
+      json_contract:
+        type: array
+        description: 原因码白名单数组（policy_decision_contract.REASON_CODES），由 policy_decision_contract.validate_summary_json 校验
+    ui:
+      widget: textarea
+
+  - id: input_hash
+    name: 输入哈希
+    type: string
+    db_column: input_hash
+    required: true
+    default: ""
+    max_length: 64
+    description: 归一化输入（action/subject/resource/context 白名单字段）哈希
+    semantics:
+      meaning: 策略输入归一化哈希
+      data_category: code
+    ui:
+      widget: input
+
+  - id: policy_set_version
+    name: 策略集版本
+    type: string
+    db_column: policy_set_version
+    required: true
+    default: ""
+    max_length: 32
+    description: 内置规则版本或 OPA bundle/Cedar policy 版本
+    semantics:
+      meaning: 策略集版本
+      data_category: code
+    ui:
+      widget: input
+
+  - id: engine
+    name: 策略引擎
+    type: string
+    db_column: engine
+    required: true
+    default: builtin
+    max_length: 24
+    description: builtin/opa/cedar（首期 builtin）
+    semantics:
+      meaning: 策略引擎类型
+      data_category: code
+    ui:
+      widget: select
+
+  - id: evaluated_at
+    name: 评估时间
+    type: datetime
+    db_column: evaluated_at
+    nullable: true
+    description: 策略评估时间
+    semantics:
+      meaning: 策略评估时间
+      audit_field: true
+
+indexes:
+  - fields: [decision_code]
+    unique: true
+    name: uq_governance_policy_decisions_code
+  - fields: [change_request_id]
+    name: idx_governance_policy_decisions_change
+  - fields: [subject_type, subject_id, evaluated_at]
+    name: idx_governance_policy_decisions_subject

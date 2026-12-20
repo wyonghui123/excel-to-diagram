@@ -24,6 +24,7 @@
 ### 1.2 非目标（硬约束）
 
 - 不建 SAP CTS 式 transport request / 审批 / 传输层 / TMS landscape / 传输锁 / 路由；
+  > 边界注释（2026-12-20）：本硬非目标继续有效。`spec-saas-transport-agent-governance-2026-12-20.md` §0.3 的“薄控制面”仅为编排与索引投影层（不建独立传输实例/不复制 payload/不替代执行面，去掉控制面表仍可从既有账本+审计还原），不属于 CTS；其 Phase 1 表/API 以该 Spec §15 评审确认结论与 §17 蓝图为准。
 - 不建 `doc_type_copy_control` 平行表/引擎；不将 `doc_conversion` 注册进 `DECISION_TYPES` / `DECISION_TABLE_DECISION_TYPES` / `RULE_ACTION_MATRIX`；
 - 不把 `type_definitions`、主数据、`.bip` 平台应用元数据、`doc_flow_edges`、代码 hooks 塞进 `rule_package` 或 Customizing Package；
 - 不引入租户可上传脚本/任意公式执行器；公式/过滤必须走统一声明式表达式 owner；

@@ -1,0 +1,238 @@
+# 统一变更控制面：变更目标（governance_change_request_targets）元数据声明 — PR-1.1 / spec §4.3.2
+#
+# 口径:
+#   ① 每个目标记录 (tenant_id, env, ring_code) 与既有账本引用，不复制执行结果；
+#   ② tenancy: exempt —— 平台控制面子表，服务层联结父表强制租户过滤；
+#   ③ status 等词表归 meta/core/change_control_contract.py，本表不复制枚举 CHECK；
+#   ④ 运行期表：DDL 由 v633 迁移拥有，不进 generated_schema 基线。
+id: governance_change_request_targets
+name: 变更目标
+table_name: governance_change_request_targets
+tenancy: exempt
+description: 变更请求的目标租户/环境/环与既有账本引用
+display_name_field: env
+
+semantics:
+  meaning: 变更请求目标
+  category: business_config
+  business_key: [change_request_id, tenant_id, env]
+  aliases:
+    - 变更目标
+    - change request target
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    description: 代理主键（自增）
+    semantics:
+      meaning: 变更目标主键
+      data_category: code
+      immutable: true
+    ui:
+      widget: number
+
+  - id: change_request_id
+    name: 变更请求
+    type: integer
+    db_column: change_request_id
+    required: true
+    description: 父变更请求 id
+    semantics:
+      meaning: 所属变更请求
+      data_category: code
+      immutable: true
+    ui:
+      widget: number
+
+  - id: tenant_id
+    name: 目标租户
+    type: integer
+    db_column: tenant_id
+    required: true
+    default: 0
+    description: 目标租户（平台级=0）
+    semantics:
+      meaning: 目标租户
+      data_category: code
+    ui:
+      widget: number
+
+  - id: env
+    name: 目标环境
+    type: string
+    db_column: env
+    required: true
+    default: default
+    max_length: 16
+    description: 目标环境键
+    semantics:
+      meaning: 目标环境
+      data_category: code
+    ui:
+      widget: input
+
+  - id: ring_code
+    name: 发布环
+    type: string
+    db_column: ring_code
+    nullable: true
+    max_length: 24
+    description: 可空；环码取自 rollout owner 词表
+    semantics:
+      meaning: 发布环码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: status
+    name: 目标状态
+    type: string
+    db_column: status
+    required: true
+    default: pending
+    max_length: 24
+    description: 词表 owner=change_control_contract.TARGET_STATUSES
+    semantics:
+      meaning: 目标执行状态
+      filterable: true
+      filter_type: enum
+      filter_label: 目标状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: package_deployment_id
+    name: 包部署账本
+    type: integer
+    db_column: package_deployment_id
+    nullable: true
+    description: 可空；package_deployments.id 引用
+    semantics:
+      meaning: 包部署账本引用
+      data_category: code
+    ui:
+      widget: number
+
+  - id: seed_deployment_id
+    name: 种子部署账本
+    type: integer
+    db_column: seed_deployment_id
+    nullable: true
+    description: 可空；seed_deployments.id 引用
+    semantics:
+      meaning: 种子部署账本引用
+      data_category: code
+    ui:
+      widget: number
+
+  - id: installation_id
+    name: 安装态账本
+    type: integer
+    db_column: installation_id
+    nullable: true
+    description: 可空；extension_package_installations.id 引用
+    semantics:
+      meaning: 扩展包安装态引用
+      data_category: code
+    ui:
+      widget: number
+
+  - id: release_id
+    name: 发布记录
+    type: string
+    db_column: release_id
+    nullable: true
+    max_length: 64
+    description: 可空；release_history.jsonl 记录 id
+    semantics:
+      meaning: 发布记录引用
+      data_category: code
+    ui:
+      widget: input
+
+  - id: result_ref
+    name: 结果引用
+    type: string
+    db_column: result_ref
+    nullable: true
+    max_length: 256
+    description: 可空；通用结果引用（审计 id/摘要，不存 payload）
+    semantics:
+      meaning: 通用结果引用
+      data_category: code
+    ui:
+      widget: input
+
+  - id: rollout_step_id
+    name: 发布步骤
+    type: integer
+    db_column: rollout_step_id
+    nullable: true
+    description: 可空；rollout_steps.id 引用（PR-1.3）
+    semantics:
+      meaning: 关联发布步骤
+      data_category: code
+    ui:
+      widget: number
+
+  - id: error_code
+    name: 错误码
+    type: string
+    db_column: error_code
+    nullable: true
+    max_length: 48
+    description: 可空；稳定错误码
+    semantics:
+      meaning: 目标失败错误码
+      data_category: code
+    ui:
+      widget: input
+
+  - id: error_summary
+    name: 错误摘要
+    type: string
+    db_column: error_summary
+    nullable: true
+    max_length: 500
+    description: 可空；错误摘要（不泄露 payload）
+    semantics:
+      meaning: 目标失败摘要
+      data_category: code
+    ui:
+      widget: textarea
+
+  - id: started_at
+    name: 开始时间
+    type: datetime
+    db_column: started_at
+    nullable: true
+    description: 目标开始执行时间
+    semantics:
+      meaning: 目标开始时间
+      audit_field: true
+
+  - id: finished_at
+    name: 完成时间
+    type: datetime
+    db_column: finished_at
+    nullable: true
+    description: 目标结束时间
+    semantics:
+      meaning: 目标完成时间
+      audit_field: true
+
+indexes:
+  - fields: [change_request_id, tenant_id, env]
+    unique: true
+    name: uq_governance_change_request_targets_identity
+  - fields: [tenant_id, env, status]
+    name: idx_governance_change_request_targets_tenant_env_status
