@@ -16,8 +16,11 @@
      （item_structure_phantom_without_structure）。
   4. 非虚拟件不再向下穿透 —— 本服务是「单层 + 虚拟件穿透」，不是无限深展开。
   5. `optional_flag = true` 的行默认不参与展开（P1 尚无配置结果）；显式
-     include_optional=True 时按全选展开。被跳过的行计入 skipped_optional。
+     include_optional=True 时按全选展开；include_optional_defaults=True 时仅纳入
+     default_flag=true 的可选行（设计默认配置）。被跳过的行计入 skipped_optional。
   6. 行 / 结构的生效日期窗口不覆盖 as_of 时不参与展开。
+  6.1 include_lineage=True 时每个叶子结果附加 `structure_line_id`（叶子结构行 id，
+     用于追溯来源设计 BOM 行）；默认 False 不附加，返回结构与旧版一致。
   7. 展开链上任一组件物料重复出现即判环（覆盖跨版本），抛 item_structure_cycle；
      深度超过 max_depth 抛 item_structure_max_depth_exceeded。
   8. 组件物料不存在（item_structure_component_missing）或未签发
@@ -77,7 +80,9 @@ class ItemStructureExplodeService:
     def explode_structure(self, structure_id: Any, qty: Any = 1,
                           include_optional: bool = False,
                           as_of: Optional[str] = None,
-                          max_depth: int = 20) -> Dict[str, Any]:
+                          max_depth: int = 20,
+                          include_lineage: bool = False,
+                          include_optional_defaults: bool = False) -> Dict[str, Any]:
         """展开指定结构版本。根结构不要求 active（允许预览草稿）。"""
         as_of = _to_date_text(as_of) or date.today().isoformat()
         root = self._fetch_structure(structure_id)
@@ -112,6 +117,8 @@ class ItemStructureExplodeService:
             as_of=as_of,
             max_depth=max_depth,
             result=result,
+            include_lineage=include_lineage,
+            include_optional_defaults=include_optional_defaults,
         )
         return result
 
@@ -119,7 +126,9 @@ class ItemStructureExplodeService:
                      alternative_no: Any = 1, qty: Any = 1,
                      include_optional: bool = False,
                      as_of: Optional[str] = None,
-                     max_depth: int = 20) -> Dict[str, Any]:
+                     max_depth: int = 20,
+                     include_lineage: bool = False,
+                     include_optional_defaults: bool = False) -> Dict[str, Any]:
         """按生效版本解析结构后展开；无生效版本抛 item_structure_no_active_version。"""
         as_of = _to_date_text(as_of) or date.today().isoformat()
         if usage != 'production':
@@ -150,14 +159,16 @@ class ItemStructureExplodeService:
                 rule='item_structure_no_active_version')
         return self.explode_structure(
             structure['id'], qty=qty, include_optional=include_optional,
-            as_of=as_of, max_depth=max_depth)
+            as_of=as_of, max_depth=max_depth, include_lineage=include_lineage,
+            include_optional_defaults=include_optional_defaults)
 
     # ---------- 递归 ----------
 
     def _explode(self, structure: Dict[str, Any], parent_qty, base_qty: Any,
                  parent_path: str, level: int, item_chain: Sequence[Any],
                  include_optional: bool, as_of: str, max_depth: int,
-                 result: Dict[str, Any]) -> None:
+                 result: Dict[str, Any], include_lineage: bool = False,
+                 include_optional_defaults: bool = False) -> None:
         if level > max_depth:
             raise ItemStructureExplodeError(
                 f'展开深度超过 {max_depth} 层，疑似结构异常',
@@ -173,10 +184,15 @@ class ItemStructureExplodeService:
             optional = bool(line.get('optional_flag'))
             group_code = str(line.get('substitute_group_code') or '')
             if optional and not include_optional:
-                # 替代组内的可选行随锚点进 substitutes，不计入 skipped_optional
-                if not group_code:
-                    result['skipped_optional'] += 1
-                continue
+                # 设计默认配置：仅纳入 default_flag=true 的可选行（替代组成员除外）
+                is_default_option = (
+                    include_optional_defaults and not group_code
+                    and bool(line.get('default_flag')))
+                if not is_default_option:
+                    # 替代组内的可选行随锚点进 substitutes，不计入 skipped_optional
+                    if not group_code:
+                        result['skipped_optional'] += 1
+                    continue
 
             component_id = line.get('component_item_id')
             path = f"{parent_path}.{line.get('line_no')}" if parent_path \
@@ -205,6 +221,8 @@ class ItemStructureExplodeService:
                         as_of=as_of,
                         max_depth=max_depth,
                         result=result,
+                        include_lineage=include_lineage,
+                        include_optional_defaults=include_optional_defaults,
                     )
                     continue
                 result['warnings'].append({
@@ -233,6 +251,8 @@ class ItemStructureExplodeService:
                 'included_in_base_price': bool(line.get('included_in_base_price')),
                 'operation_seq': line.get('operation_seq'),
                 'substitute_group_code': line.get('substitute_group_code'),
+                **({'structure_line_id': line.get('id')}
+                   if include_lineage else {}),
             })
 
             if group_code and not optional and group_code in anchored_groups:
@@ -321,7 +341,7 @@ class ItemStructureExplodeService:
         try:
             rows = self.ds.query(
                 "SELECT id, line_no, component_item_id, qty_per, fixed_qty, "
-                "optional_flag, phantom_flag, included_in_base_price, "
+                "optional_flag, default_flag, phantom_flag, included_in_base_price, "
                 "valid_from, valid_to, operation_seq, substitute_group_code "
                 f"FROM {_LINE_TABLE} WHERE structure_id = ? ORDER BY line_no", [structure_id])
         except Exception as e:

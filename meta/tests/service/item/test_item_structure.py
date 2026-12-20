@@ -735,6 +735,38 @@ class TestExplode:
         assert any(w['rule'] == 'item_structure_usage_not_enabled'
                    for w in result['warnings'])
 
+    def test_include_lineage_default_unchanged(self):
+        result = self.svc.explode_structure(100, qty=1, as_of='2026-06-01')
+        assert all('structure_line_id' not in r for r in result['lines'])
+
+    def test_include_lineage_returns_leaf_line_ids(self):
+        result = self.svc.explode_structure(
+            100, qty=1, as_of='2026-06-01', include_lineage=True)
+        rows = {r['path']: r for r in result['lines']}
+        # 幻影件 10（行 11）穿透到子结构 200 的叶子行 21
+        assert (rows['10.1']['structure_line_id'], rows['10.1']['line_no']) == (21, 1)
+        assert (rows['20']['structure_line_id'], rows['20']['line_no']) == (12, 20)
+
+    def test_include_optional_defaults_only_takes_defaults(self):
+        # 行 13 是可选默认（default_flag=1）：未开启默认口径时仍剔除
+        self.conn.execute(
+            "UPDATE item_structure_lines SET default_flag=1 WHERE id=13")
+        excluded = self.svc.explode_structure(100, qty=1, as_of='2026-06-01')
+        assert 5 not in [r['component_item_id'] for r in excluded['lines']]
+
+        included = self.svc.explode_structure(
+            100, qty=1, as_of='2026-06-01', include_optional_defaults=True)
+        assert 5 in [r['component_item_id'] for r in included['lines']]
+        assert included['skipped_optional'] == 0
+
+        # 非默认可选项（default_flag=0）即使开启默认口径也剔除
+        _add_line(self.conn, 15, 100, 40, 6, qty_per=1, optional_flag=1)
+        _add_item(self.conn, 6)
+        result = self.svc.explode_structure(
+            100, qty=1, as_of='2026-06-01', include_optional_defaults=True)
+        assert 6 not in [r['component_item_id'] for r in result['lines']]
+        assert result['skipped_optional'] == 1
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 手工选择（P2 验收：四选一选项类与必选件混排）
