@@ -44,6 +44,17 @@ from meta.core.sqlite_tx_state import get_tx_state, TxState
 
 logger = logging.getLogger(__name__)
 
+# [P2 批 52] 测试守卫注入的只读连接重定向钩子（生产恒为 None，零影响）。
+# PG 测试命名空间下，指向平台库的 safe_connect_for_read 需要返回平台 PG 兼容连接，
+# 避免直连 sqlite 触发 forbidden-driver 守卫或读到陈旧副本。
+_conn_redirect_hook = None
+
+
+def set_connection_redirect_hook(hook) -> None:
+    """注册/清除只读连接重定向钩子（仅测试基础设施调用）。"""
+    global _conn_redirect_hook
+    _conn_redirect_hook = hook
+
 
 def _bump_counter(counter_key: str, value: int = 1) -> None:
     """递增 OBS_COUNTERS 中对应 metric, 失败降级 log."""
@@ -258,6 +269,16 @@ def safe_connect_for_read(db_path: str) -> Iterator[sqlite3.Connection]:
         自动 close; 即使业务代码 raise 也会清理连接.
     """
     _bump_counter('safe_connect_read_total')
+    redirected = None
+    if _conn_redirect_hook is not None:
+        try:
+            redirected = _conn_redirect_hook(db_path)
+        except Exception:  # noqa: BLE001 - 钩子异常回落原路径
+            redirected = None
+    if redirected is not None:
+        # [P2 批 52] 平台库重定向连接（如 PG 测试命名空间下的兼容连接）
+        yield redirected
+        return
     conn = _open_safe_connection(db_path)
     proxy = _RetryingReadConnection(conn, db_path)
     try:

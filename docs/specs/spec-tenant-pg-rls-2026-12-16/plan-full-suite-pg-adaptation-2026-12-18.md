@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1615** 个文件（2026-12-19 复核）；PG 就绪白名单已扩至 **1016** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1615** 个文件（2026-12-19 复核）；PG 就绪白名单已扩至 **1038** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -711,6 +711,29 @@
   - 63 个非 winner 候选测试文件全部还原（含 3 个超时文件 `api/test_schema_api.py`、`service/recruiting/test_offer_service.py`、`service/recruiting/test_recruiting_headcount_integration.py`）；
   - 剩余大类的共同特征：repo drift / SQLite 基线漂移（如 `test_bo_semantics_derivation`、`test_error_mapping`、`test_metadata_completeness`）、`safe_connect` 直连 `architecture.db` 的 `forbidden_driver` 守卫、`permission_audit_service` 的 `dp.id` 列缺失、`test_key_template_api` 产品值帮助种子数据差异等。
 
+### P2 第五十二批批次记录（2026-12-20，大批量：clean/weak 全量试跑 + safe_connect 只读重定向 + PG 布尔列归一）
+
+- **扫描与试跑**：
+  - 剩余非白名单 483 个（总测试 1615，白名单 1016；排除 `e2e`/`performance`/`migrations`/`_consolidated`）：`clean` 123、`weak` 75、`strong` 285；
+  - `clean` 123 个候选一次性 PG 并行试跑（6 并发，超时 300s，实测 3269s）：**9 个直接通过**、13 个超时挂起（子 pytest 孤儿进程需按 PID 精准清理）、101 个失败；其中 11 个 `trusted=False` 异常（10 个全 passed、1 个 `test_export_e2e` 无汇总）；
+  - `weak` 75 个候选一次性 PG 并行试跑（6 并发，超时 300s，实测 2356s）：**7 个直接通过**、8 个超时、60 个失败；其中 3 个 `trusted=False` 全 passed 异常（`test_permission_services`、`test_bo_transaction_lock`、`test_data_permission_generator`）；
+  - 异常文件定位：`safe_connect_for_read` / `sql_connection_pool` / `db_config_detector` 等直连平台库 `meta/architecture.db` 触发 forbidden-driver 守卫；测试私有 SQLite 脚手架（`_vendor_invoice_helpers.make_env`、`SQLiteAdapter` 直构）、领域模块自带 sqlite 文件（`intent_resolver`、`offline_queue`）等属 sqlite-only 路径；`test_db_admin_api`、`sql_connection_pool` 重定向实测挂起，回退不入库。
+- **核心改造**：
+  - `meta/core/safe_connect.py`：新增 `set_connection_redirect_hook`（生产恒 `None`）与 `safe_connect_for_read` 只读连接重定向（仅测试基础设施注入）；
+  - `meta/tests/test_db_support.py`：PG 命名空间在平台 SQLite 数据源重定向钩子基础上，同步注册 `safe_connect` 只读重定向钩子（返回 `_AdapterCompatConnection`）；
+  - `meta/core/sql_adapters.py`：`PostgreSQLAdapter` 新增 SQLite 0/1 布尔惯用写法归一——① `execute` 按当前 schema 元数据把「确定为 BOOLEAN」的列 `= 0/1` 字面量比较改写为 `= FALSE/TRUE`；② INSERT/UPDATE 绑定参数按目标列类型归一（0/1 → bool、bool → int、空日期串 → NULL，支持单行/多行 VALUES 与 SET 赋值列映射）；③ DDL 执行后同步失效布尔列名与列类型缓存。
+- **定向复验（最新代码）**：
+  - `safe_connect` 只读重定向：`api/test_overlap_api.py`、`api/test_diagnostics_api.py` PG 通过（`api/test_db_admin_api.py` 重定向下挂起超时，排除）；
+  - 布尔列归一：`api/test_bo_api.py`（failed 2→0）、`api/test_notification_api.py`（failed 1→0）、`api/test_extended_apis.py`（failed 1→0）、`api/test_permission_set_menu_audit.py`（failed 3→0）PG 通过；`api/test_menu_permission_api.py` failed 5→4 仍失败排除；
+  - 会话夹具 `_p2_bind_pg_seed_session` 改为 **PG-only** 激活（`resolve_test_backend() == 'pg'` 才请求 `platform_migrated_seed` 并进入 `tenant_scope(1)`；SQLite 后端直接 `yield` 保持基线行为——此前无条件请求种子/切租户导致 `test_condition_tree_architecture`、`test_excel_field_control_visual` 在 SQLite 下失败，PG-only 后双端恢复）；
+  - 22 个 winner 全部用最终代码重跑 PG（6 并发）+ SQLite（3 并发）双端验收。
+- **结果**：**22 个文件 PG+SQLite 双绿**纳入白名单（**1016 → 1038**，路径零缺失/零重复）；PG **409 passed / 29 skipped / 0 failed / 0 errors / 438 total**（22/22 trusted），SQLite **411 passed / 27 skipped / 0 failed / 0 errors / 438 total**（22/22 trusted）。
+  - 22 个文件：`api/test_annotation_api.py`、`api/test_api_v2_association_endpoints.py`、`api/test_bo_api.py`、`api/test_bo_api_value_help_guard.py`、`api/test_case_message_visibility.py`、`api/test_diagnostics_api.py`、`api/test_extended_apis.py`、`api/test_key_template_user_editable_v1_1.py`、`api/test_notification_api.py`、`api/test_org_api.py`、`api/test_overlap_api.py`、`api/test_permission_set_menu_audit.py`、`api/test_relation_api.py`、`api/test_rule_package_delivery_api.py`、`core/test_core_utilities.py`、`query/test_query_filters.py`、`service/condition/test_condition_tree_architecture.py`、`service/description/test_description_search_filter.py`、`service/excel/test_excel_field_control_visual.py`、`service/export/test_export_column_fixes.py`、`service/item/test_item_purchase_uom.py`、`service/rule/test_rule_center_view_contract.py`。
+- **未纳入（已按 HEAD 字节还原）**：
+  - 176 个非 winner 候选测试文件全部还原（`clean` 114 + `weak` 62）；
+  - 失败大类：repo drift / 产品值帮助与元数据种子差异（architecture/declaration 静态护栏、费用与元数据一致性类）、测试私有 SQLite schema 脚手架（`_vendor_invoice_helpers.make_env` 仅支持 sqlite 后端、直接构造 `SQLiteAdapter`）、`sql_connection_pool`/`db_config_detector` 直连 `meta/architecture.db` 触发守卫、领域模块自带 sqlite3 连接（`intent_resolver` 等）、以及 PG 下挂起超时文件（`api/test_schema_api.py`、`api/test_meta_api.py`、`api/test_hierarchy_filter_api.py`、`service/dimension/test_dimension_aware_filtering.py`、`service/field/test_field_controls.py`、`service/hierarchy/test_hierarchy_filter_service.py`、`service/non/test_non_move_execution.py`、`service/role/test_role_v1_cleanup.py`、`service/sales/test_sales_return_lifecycle.py`、`service/inventory/test_inventory_reservation_service.py`、`service/package/test_rule_package_delivery_service.py` 等）；
+  - `strong` 桶 285 个（preflight 强 SQLite 信号）本批未处理。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -769,3 +792,4 @@
 | 2026-12-19 | P2 第四十九批 | 剩余 655 非白名单按强信号分桶 + 102 候选批量试跑；autouse `tenant_scope(1)` 夹具与 `make_ds(tmp_path,'bind.db')` 绑定夹具两种模式；生产修复 `meta/tools/rule_model_audit.py` 两处直连 SQLite 改 `get_platform_data_source()`；8 文件双绿纳入白名单（960 → 968），PG 179 passed、SQLite 179 passed（各 8/8 trusted），3 回归文件双端 31 passed；29 个失败文件按 HEAD 还原，见 §11 |
 | 2026-12-19 | P2 第五十批 | clean/weak 剩余桶批量试跑；修复 PG 基线视图 `datetime()`（6 处）与 `meta_api.py` 两处直连 SQLite 改 `get_platform_data_source()`；5 文件双绿纳入白名单（968 → 973），PG 76 passed、SQLite 76 passed（各 5/5 trusted），回归 `test_relation_api` SQLite 13 passed；28 个已修改候选文件按 HEAD 还原，见 §11 |
 | 2026-12-20 | P2 第五十一批 | 大批量：会话级持久 seed 绑定夹具（`bind_session_seed`，跨用例存活）+ PG schema sync 元数据缓存/守卫 `current_schema()`/索引批量清理 + `token_blacklist_service` 走平台数据源 + `get_data_source('sqlite')` 平台库重定向钩子 + `bo_framework` 事务配置回落 + `test_entry` 进度清理/worker 库并发隔离；106 clean 候选大批量试跑，43 文件双绿纳入白名单（973 → 1016），PG 744 passed / 30 skipped、SQLite 749 passed / 25 skipped（各 43/43 trusted，总 774），63 个非 winner 文件按 HEAD 还原，见 §11 |
+| 2026-12-20 | P2 第五十二批 | 大批量：`safe_connect_for_read` 平台库只读重定向钩子 + `PostgreSQLAdapter` 布尔列 0/1 字面量与绑定参数/写入值归一（schema 元数据驱动）+ 会话夹具改 PG-only 激活；clean 123 + weak 75 全量 PG 试跑（9 + 7 直接通过，定向复验 6 个），22 文件 PG+SQLite 双绿纳入白名单（1016 → 1038），PG 409 passed / 29 skipped、SQLite 411 passed / 27 skipped（各 22/22 trusted，总 438），176 个非 winner 文件按 HEAD 还原，见 §11 |

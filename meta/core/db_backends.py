@@ -1693,6 +1693,29 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         # P2 第三十八批 模板复制型夹具 PG 兼容 + get_data_source/task JSONB 适配
         # P2 第三十九批 get_data_source 重试（共享兼容增强后复核）
         # P2 第四十批 夹具批量迁移（PRAGMA/JSONB/conn）
+        # P2 第五十二批 会话级持久 seed + 平台数据源/事务修复
+        'meta/tests/api/test_annotation_api.py',
+        'meta/tests/api/test_api_v2_association_endpoints.py',
+        'meta/tests/api/test_bo_api.py',
+        'meta/tests/api/test_bo_api_value_help_guard.py',
+        'meta/tests/api/test_case_message_visibility.py',
+        'meta/tests/api/test_diagnostics_api.py',
+        'meta/tests/api/test_extended_apis.py',
+        'meta/tests/api/test_key_template_user_editable_v1_1.py',
+        'meta/tests/api/test_notification_api.py',
+        'meta/tests/api/test_org_api.py',
+        'meta/tests/api/test_overlap_api.py',
+        'meta/tests/api/test_permission_set_menu_audit.py',
+        'meta/tests/api/test_relation_api.py',
+        'meta/tests/api/test_rule_package_delivery_api.py',
+        'meta/tests/core/test_core_utilities.py',
+        'meta/tests/query/test_query_filters.py',
+        'meta/tests/service/condition/test_condition_tree_architecture.py',
+        'meta/tests/service/description/test_description_search_filter.py',
+        'meta/tests/service/excel/test_excel_field_control_visual.py',
+        'meta/tests/service/export/test_export_column_fixes.py',
+        'meta/tests/service/item/test_item_purchase_uom.py',
+        'meta/tests/service/rule/test_rule_center_view_contract.py',
     ),
 
     BACKEND_SQLITE: (),

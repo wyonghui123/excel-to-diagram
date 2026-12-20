@@ -602,6 +602,21 @@ def _install_platform_sqlite_redirect(datasource_mod) -> None:
     except Exception:  # noqa: BLE001
         pass
 
+    # [P2 批 52] 裸 sqlite 连接工厂（safe_connect_for_read）同样重定向到平台 PG
+    # 数据源：用兼容连接暴露 sqlite3.Connection 子集（含布尔 0/1 字面量改写）。
+    try:
+        import meta.core.safe_connect as safe_connect_mod
+
+        def _safe_connect_hook(db_path):
+            ds = _hook(db_path)
+            if ds is None:
+                return None
+            return _AdapterCompatConnection(ds)
+
+        safe_connect_mod.set_connection_redirect_hook(_safe_connect_hook)
+    except Exception:  # noqa: BLE001
+        pass
+
 
 def set_runtime_guard_active(active: bool) -> None:
     """开启/关闭用例执行窗口守卫。"""
