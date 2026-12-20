@@ -1,6 +1,6 @@
 # 质量模块 · 主数据启用与治理实施规格（实施规格 v1.2，2026-12-20）
 
-> 状态：**P0 已实施（v1.3 回填 §6 验收记录，2026-12-20；v1.2 MD 元数据模型驱动细化：MD-Q01~Q16、§10.4 T-Q5a~T-Q5g 实现方案与依赖顺序、T-Q9 断言 #8~#13、T-Q0 增加 MD 执行点实测、T-Q3 修正“未接线守卫”口径）**
+> 状态：**P0/P1 已实施（v1.3 回填 §6 验收记录，2026-12-20）；P2-1/P2-2/P2-3 已实施（2026-12-21，v638~v642，§6.2~§6.4；P2-4a/P2-4b/P2-5 待业务确认前置条件）**（v1.2 MD 元数据模型驱动细化：MD-Q01~Q16、§10.4 T-Q5a~T-Q5g 实现方案与依赖顺序、T-Q9 断言 #8~#13、T-Q0 增加 MD 执行点实测、T-Q3 修正“未接线守卫”口径）
 > 性质：把 [research-quality-master-data-2026-12-20.md](research-quality-master-data-2026-12-20.md) 的只读研究结论落为可实施规格。**P0 零 DDL、零新表、零 YAML 变更**：只做权限/菜单单源对齐（数据种子迁移）、可重复基线种子 S17、启用冒烟与元数据契约基线测试；P1 仅登记任务卡（YAML 元数据补全、权限码细分、缺陷代码目录、资质/校准联动），不重复设计。
 > 关联规格：[spec-quality-inspection-p0-2026-11-21.md](spec-quality-inspection-p0-2026-11-21.md)（质量检验 P0 v3.3）、[tasks-quality-inspection-p0-2026-11-22.md](tasks-quality-inspection-p0-2026-11-22.md)、[research-quality-post-inspection-2026-11-21.md](research-quality-post-inspection-2026-11-21.md)、[research-quality-flow-delivery-relations-2026-11-22.md](research-quality-flow-delivery-relations-2026-11-22.md)、[research-fusion-quality-2026-11-21.md](research-fusion-quality-2026-11-21.md)、[research-qms-products-benchmark-2026-11-21.md](research-qms-products-benchmark-2026-11-21.md)；格式参照 [spec-retail-b2c-omni-master-data-2026-12-20.md](spec-retail-b2c-omni-master-data-2026-12-20.md)（v1.2）。
 > 边界：不改 P0 状态机/判定/闸门/处置矩阵语义；不新建表/字段/YAML 结构；不改交易/库存/收货执行逻辑；不合并 SSC `service_quality_plans`；不建 `supplier_site` 独立对象；不引入合规型 QMS 主数据（文档/培训/审计）。
