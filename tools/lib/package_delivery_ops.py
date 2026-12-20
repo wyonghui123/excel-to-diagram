@@ -27,12 +27,58 @@ from tools.lib.package_delivery_contract import (
     PACKAGE_LEDGER_TABLE,
 )
 
-#: 数据库级备份必须覆盖的交付账本表（恢复演练校验清单）
+#: 治理控制面表（PR-1.6 / TG-1.5）：纳入数据库级备份覆盖与恢复演练校验，
+#: 表/最小列与 v633–v640 迁移契约保持一致（缺失/缺列即 fail-closed）。
+GOVERNANCE_BACKUP_TABLES: Tuple[str, ...] = (
+    'governance_change_requests',
+    'governance_change_request_targets',
+    'governance_approval_requests',
+    'governance_approval_decisions',
+    'governance_policy_decisions',
+    'rollout_plans',
+    'rollout_steps',
+    'package_registry_artifacts',
+    'agent_principals',
+    'agent_runs',
+    'agent_tool_invocations',
+)
+GOVERNANCE_REQUIRED_COLUMNS: Dict[str, Tuple[str, ...]] = {
+    'governance_change_requests': (
+        'change_code', 'change_type', 'status', 'plan_hash',
+        'rollout_plan_id', 'created_at', 'updated_at'),
+    'governance_change_request_targets': (
+        'change_request_id', 'tenant_id', 'env', 'ring_code', 'status'),
+    'governance_approval_requests': (
+        'change_request_id', 'action', 'status', 'plan_hash', 'expires_at'),
+    'governance_approval_decisions': (
+        'approval_request_id', 'approver_id', 'decision', 'decided_at'),
+    'governance_policy_decisions': (
+        'decision_code', 'action', 'subject_type', 'subject_id',
+        'effect', 'evaluated_at'),
+    'rollout_plans': (
+        'change_request_id', 'strategy', 'status', 'auto_rollback',
+        'updated_at'),
+    'rollout_steps': (
+        'rollout_plan_id', 'sequence', 'ring_code', 'tenant_id', 'env',
+        'status'),
+    'package_registry_artifacts': (
+        'publisher', 'namespace', 'package_code', 'package_version',
+        'package_sha256', 'status'),
+    'agent_principals': (
+        'principal_code', 'principal_type', 'autonomy_level', 'status'),
+    'agent_runs': (
+        'run_code', 'agent_principal_id', 'status', 'policy_decision_id',
+        'created_at'),
+    'agent_tool_invocations': (
+        'agent_run_id', 'tool_name', 'args_hash', 'decision_effect', 'status'),
+}
+
+#: 数据库级备份必须覆盖的交付账本表（恢复演练校验清单，含治理控制面表）
 BACKUP_COVERED_LEDGER_TABLES: Tuple[str, ...] = (
     PACKAGE_LEDGER_TABLE,
     SEED_LEDGER_TABLE,
     INSTALLATION_TABLE,
-)
+) + GOVERNANCE_BACKUP_TABLES
 
 #: 账本表必填列覆盖（由各 owner 契约派生，恢复后校验 plan_hash/幂等/状态可用）
 REQUIRED_LEDGER_COLUMNS: Dict[str, Tuple[str, ...]] = {
@@ -40,6 +86,7 @@ REQUIRED_LEDGER_COLUMNS: Dict[str, Tuple[str, ...]] = {
     SEED_LEDGER_TABLE: tuple(SEED_LEDGER_REQUIRED_FIELDS),
     INSTALLATION_TABLE: tuple(INSTALLATION_FIELDS),
 }
+REQUIRED_LEDGER_COLUMNS.update(GOVERNANCE_REQUIRED_COLUMNS)
 
 #: 禁止出现在健康摘要/告警中的 payload 字段
 PAYLOAD_FIELDS = frozenset({
@@ -83,6 +130,16 @@ EVENT_ALERT_MAP: Dict[str, Dict[str, str]] = {
         'id': 'break_glass_used',
         'severity': 'critical',
         'summary': '控制面 break-glass 环境变量绕过审批执行（高优告警）',
+    },
+    'governance_store_unavailable': {
+        'id': 'governance_store_unavailable',
+        'severity': 'warning',
+        'summary': '治理控制面表不可用（无法确认控制面状态，按不健康告警）',
+    },
+    'governance_rollout_failed': {
+        'id': 'governance_rollout_failed',
+        'severity': 'critical',
+        'summary': '舰队发布存在 failed 计划（需要人工介入/回退）',
     },
 }
 
@@ -216,6 +273,30 @@ def collect_package_delivery_health(
     replay_conflicts = int(
         (conflict_rows[0].get('cnt') or 0) if conflict_rows else 0)
 
+    # 治理控制面只读摘要（PR-1.6）：仅计数/状态分布，不返回 payload/内容
+    gov_counts: Dict[str, Any] = {}
+    for label, table in (
+            ('changes', 'governance_change_requests'),
+            ('approvals', 'governance_approval_requests'),
+            ('rollouts', 'rollout_plans'),
+            ('registry_artifacts', 'package_registry_artifacts'),
+            ('agent_principals', 'agent_principals'),
+            ('agent_runs', 'agent_runs')):
+        counts = _status_counts(ds, table, has_env=False)
+        gov_counts[label] = {
+            'available': bool(counts.get('available')),
+            'total': int(counts.get('total') or 0),
+            'by_status': counts.get('by_status', {}),
+        }
+    gov_available = all(
+        bool(item.get('available')) for item in gov_counts.values())
+    break_glass_rows = _rows(
+        ds,
+        "SELECT COUNT(*) AS cnt FROM audit_logs WHERE action = "
+        "'GOV_BREAK_GLASS_USED'")
+    break_glass_count = int(
+        (break_glass_rows[0].get('cnt') or 0) if break_glass_rows else 0)
+
     pkg_by = package_counts.get('by_status', {})
     seed_by = seed_counts.get('by_status', {})
     summary: Dict[str, Any] = {
@@ -244,6 +325,16 @@ def collect_package_delivery_health(
             'available': install_counts.get('available', False),
             'total': install_counts.get('total', 0),
             'by_status': install_counts.get('by_status', {}),
+        },
+        'governance_control_plane': {
+            'available': gov_available,
+            'changes': gov_counts['changes'],
+            'approvals': gov_counts['approvals'],
+            'rollouts': gov_counts['rollouts'],
+            'registry_artifacts': gov_counts['registry_artifacts'],
+            'agent_principals': gov_counts['agent_principals'],
+            'agent_runs': gov_counts['agent_runs'],
+            'break_glass_count': break_glass_count,
         },
     }
     alerts = evaluate_package_delivery_alerts(summary)
@@ -317,7 +408,59 @@ def evaluate_package_delivery_alerts(
             'env': summary.get('env'),
             'detail': 'seed_partial=%s' % seed.get('partial'),
         }))
+    gov = summary.get('governance_control_plane') or {}
+    if gov:
+        if gov.get('available') is False:
+            alerts.append(map_package_delivery_event({
+                'event': 'governance_store_unavailable',
+                'tenant_id': summary.get('tenant_id'),
+                'env': summary.get('env'),
+                'detail': '治理控制面表缺失/查询失败',
+            }))
+        rollouts = gov.get('rollouts') or {}
+        failed_rollouts = int(
+            (rollouts.get('by_status') or {}).get('failed') or 0)
+        if failed_rollouts > 0:
+            alerts.append(map_package_delivery_event({
+                'event': 'governance_rollout_failed',
+                'tenant_id': summary.get('tenant_id'),
+                'env': summary.get('env'),
+                'detail': 'failed_rollouts=%s' % failed_rollouts,
+            }))
+        if int(gov.get('break_glass_count') or 0) > 0:
+            alerts.append(map_package_delivery_event({
+                'event': 'break_glass_used',
+                'tenant_id': summary.get('tenant_id'),
+                'env': summary.get('env'),
+                'detail': 'break_glass_count=%s' % gov.get('break_glass_count'),
+            }))
     return alerts
+
+
+def governance_otel_attributes(summary: Optional[Mapping[str, Any]]
+                               ) -> Dict[str, Any]:
+    """治理控制面 OTel 属性白名单（仅健康/计数/租户/env，无 payload/标识明细）。"""
+    if not isinstance(summary, Mapping) or not summary:
+        return {'governance.health': 'unknown'}
+    gov = summary.get('governance_control_plane') or {}
+    attrs: Dict[str, Any] = {
+        'governance.health': (
+            'healthy' if summary.get('healthy') else 'unhealthy'),
+        'governance.tenant_id': summary.get('tenant_id'),
+        'governance.env': summary.get('env'),
+        'governance.break_glass_count': int(
+            gov.get('break_glass_count') or 0),
+    }
+    for key in ('changes', 'approvals', 'rollouts',
+                'registry_artifacts', 'agent_principals', 'agent_runs'):
+        section = gov.get(key) or {}
+        attrs['governance.%s.total' % key] = int(section.get('total') or 0)
+        by_status = section.get('by_status') or {}
+        for status in ('failed', 'paused', 'revoked', 'suspended'):
+            if status in by_status:
+                attrs['governance.%s.%s' % (key, status)] = int(
+                    by_status.get(status) or 0)
+    return {key: value for key, value in attrs.items() if value is not None}
 
 
 # ---------------------------------------------------------------------------

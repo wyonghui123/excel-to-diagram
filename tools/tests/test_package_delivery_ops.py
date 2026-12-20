@@ -62,6 +62,18 @@ def _build_ops_db(tmp_path: Path, *, with_seed: bool = True) -> Path:
         'id INTEGER PRIMARY KEY, object_type TEXT, object_id TEXT, '
         'action TEXT, user_id TEXT, user_name TEXT, old_data TEXT, '
         'new_data TEXT, extra_data TEXT, created_at TEXT)')
+    # PR-1.6：治理控制面表按 owner 备份清单补齐（最小列，供健康/备份/演练覆盖）
+    existing = {
+        row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    for table in ops.BACKUP_COVERED_LEDGER_TABLES:
+        if table in existing:
+            continue
+        if table == ops.SEED_LEDGER_TABLE and not with_seed:
+            continue
+        columns = ['id INTEGER PRIMARY KEY'] + [
+            '%s TEXT' % col for col in ops.REQUIRED_LEDGER_COLUMNS[table]]
+        conn.execute('CREATE TABLE %s (%s)' % (table, ', '.join(columns)))
     conn.commit()
     conn.close()
     return db_path
@@ -183,6 +195,35 @@ def test_health_summary_counts_alerts_and_no_payload_leak(tmp_path):
         assert prod['package_deployments']['total'] == 1
         assert prod['seed_deployments']['total'] == 0
         assert prod['installations']['total'] == 0
+    finally:
+        conn.close()
+
+
+def test_governance_health_alerts_and_otel(tmp_path):
+    db_path = _build_ops_db(tmp_path)
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(
+            "INSERT INTO rollout_plans (strategy, status) VALUES ('ring', 'failed')")
+        conn.execute(
+            "INSERT INTO audit_logs (object_type, action) "
+            "VALUES ('package_deployment', 'GOV_BREAK_GLASS_USED')")
+        conn.commit()
+        summary = ops.collect_package_delivery_health(_SqliteDs(conn))
+        assert summary['governance_control_plane']['available'] is True
+        alert_ids = {alert['id'] for alert in summary['alerts']}
+        assert {'governance_rollout_failed', 'break_glass_used'} <= alert_ids
+        attrs = ops.governance_otel_attributes(summary)
+        assert attrs['governance.health'] == 'unhealthy'
+        assert attrs['governance.break_glass_count'] == 1
+        assert attrs['governance.rollouts.failed'] == 1
+        assert 'secret' not in json.dumps(attrs)
+        assert ops.governance_otel_attributes(None) == {
+            'governance.health': 'unknown'}
+        # 备份覆盖包含治理控制面表
+        report = ops.backup_coverage_report(db_path)
+        assert report['ok'] is True
+        assert set(ops.GOVERNANCE_BACKUP_TABLES) <= set(report['covered_tables'])
     finally:
         conn.close()
 
