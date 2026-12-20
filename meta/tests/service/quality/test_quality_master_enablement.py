@@ -596,3 +596,111 @@ def test_scenario8_ss_consistency_locks(conn):
         'inspection_type': plan[5]})
     assert len(plan[6].split('|')) == 7
     assert plan[6] == expected == result['approved_scope_key']
+
+
+class _GuardDS:
+    """守卫校验用极简 data_source（满足 query + execute）。"""
+
+    dialect = 'sqlite'
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def execute(self, sql, params=()):
+        return self.conn.execute(sql, tuple(params or ()))
+
+    def query(self, sql, params=()):
+        cursor = self.conn.execute(sql, tuple(params or ()))
+        names = [item[0] for item in (cursor.description or [])]
+        return [dict(zip(names, row)) for row in cursor.fetchall()]
+
+
+def test_scenario9_plan_scope_validation_and_guard(conn):
+    """T-Q5a：适用范围校验（类别/供应商地点/锚点），服务与 BO 守卫同一实现。"""
+    from meta.core.guard_registry import GuardContext
+    from meta.core.guard_registry import inspection_plan_scope_valid as guard
+
+    conn.executescript("""
+        CREATE TABLE item_groups (
+            id INTEGER PRIMARY KEY, tenant_id INTEGER DEFAULT 1,
+            code TEXT, name TEXT);
+        CREATE TABLE locations (
+            id INTEGER PRIMARY KEY, tenant_id INTEGER DEFAULT 1,
+            code TEXT, name TEXT, location_type TEXT, party_id INTEGER);
+        INSERT INTO item_groups (id, code, name) VALUES (1, 'G1', '组1');
+        INSERT INTO locations (id, code, name, location_type, party_id) VALUES
+            (10, 'L10', '供应商地点', 'supplier_site', 5),
+            (11, 'L11', '仓库', 'warehouse', 5),
+            (12, 'L12', '他供应商地点', 'supplier_site', 6);
+    """)
+    conn.commit()
+    service = QualityInspectionService(conn)
+
+    # 非法样例 1：物料类别不存在
+    _add_draft_plan(conn, 91, category_id=999, lines=((1,),))
+    with pytest.raises(QualityError) as exc:
+        service.approve_plan(91)
+    assert exc.value.code == 'QUALITY_PLAN_SCOPE_INVALID'
+    assert exc.value.field == 'item_category_id'
+
+    # 非法样例 2：有地点无供应商
+    _add_draft_plan(conn, 92, item_id=3, supplier_id=None, site_id=10, lines=((1,),))
+    with pytest.raises(QualityError) as exc:
+        service.approve_plan(92)
+    assert exc.value.code == 'QUALITY_PLAN_SCOPE_INVALID'
+    assert exc.value.field == 'supplier_id'
+
+    # 非法样例 3：地点不存在
+    _add_draft_plan(conn, 93, item_id=3, supplier_id=5, site_id=999, lines=((1,),))
+    with pytest.raises(QualityError) as exc:
+        service.approve_plan(93)
+    assert exc.value.code == 'QUALITY_PLAN_SCOPE_INVALID'
+    assert exc.value.field == 'supplier_site_id'
+
+    # 非法样例 4：地点类型非 supplier_site
+    _add_draft_plan(conn, 94, item_id=3, supplier_id=5, site_id=11, lines=((1,),))
+    with pytest.raises(QualityError) as exc:
+        service.approve_plan(94)
+    assert exc.value.code == 'QUALITY_PLAN_SCOPE_INVALID'
+    assert exc.value.field == 'supplier_site_id'
+
+    # 非法样例 5：地点不属于该供应商
+    _add_draft_plan(conn, 95, item_id=3, supplier_id=5, site_id=12, lines=((1,),))
+    with pytest.raises(QualityError) as exc:
+        service.approve_plan(95)
+    assert exc.value.code == 'QUALITY_PLAN_SCOPE_INVALID'
+    assert exc.value.field == 'supplier_site_id'
+
+    # 合法样例 1：类别级（类别存在）
+    _add_draft_plan(conn, 96, category_id=1, lines=((1,),))
+    assert service.approve_plan(96)['status'] == 'approved'
+
+    # 合法样例 2：物料 + 供应商地点级（地点存在且属于该供应商）
+    _add_draft_plan(conn, 97, item_id=3, supplier_id=5, site_id=10, lines=((1,),))
+    approved = service.approve_plan(97)
+    assert approved['status'] == 'approved'
+    assert approved['approved_scope_key'] == '1|3|*|5|10|*|receiving'
+
+    # BO 守卫：create 缺锚点 / 类别不存在 / 合法
+    ds = _GuardDS(conn)
+
+    def _ctx(action, params, old_data=None):
+        return GuardContext(object_id='inspection_plan', action=action,
+                            params=params, old_data=old_data or {},
+                            data_source=ds,
+                            meta_object=None)
+
+    no_anchor = guard(_ctx('crud_create', {'org_id': 1, 'name': '无锚点'}))
+    assert not no_anchor.ok and no_anchor.rule == 'QUALITY_PLAN_SCOPE_INVALID'
+    bad_cat = guard(_ctx('crud_create', {'org_id': 1, 'item_category_id': 999}))
+    assert not bad_cat.ok and bad_cat.field_name == 'item_category_id'
+    good = guard(_ctx('crud_create', {
+        'org_id': 1, 'item_category_id': 1, 'supplier_id': 5, 'supplier_site_id': 10}))
+    assert good.ok
+    # update：合并旧行后地点与供应商不一致被拒
+    bad_update = guard(_ctx('crud_update', {'supplier_site_id': 12},
+                            old_data={'org_id': 1, 'item_id': 3, 'supplier_id': 5}))
+    assert not bad_update.ok and bad_update.field_name == 'supplier_site_id'
+    ok_update = guard(_ctx('crud_update', {'supplier_site_id': 10},
+                           old_data={'org_id': 1, 'item_id': 3, 'supplier_id': 5}))
+    assert ok_update.ok

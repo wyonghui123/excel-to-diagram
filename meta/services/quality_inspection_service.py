@@ -109,6 +109,83 @@ def _qty(value: Any, field: str) -> Any:
     return decision.to_decimal(value, field, 6)
 
 
+def validate_plan_scope(conn: Any, plan: Mapping, *, query=None,
+                        check_anchor: bool = True) -> None:
+    """T-Q5a：检验计划适用范围校验（类别/供应商地点/锚点）。
+
+    · 锚点 item_id / item_category_id / equipment_id 至少其一；
+    · item_category_id 非空须存在 item_groups.id；
+    · supplier_site_id 非空须 supplier_id 必填，且地点存在、location_type='supplier_site'、
+      地点 party_id == supplier_id；违规抛 QUALITY_PLAN_SCOPE_INVALID。
+    · 精简夹具缺表/缺列时跳过对应存在性校验（fail-open），锚点校验始终生效。
+    """
+    def blank(value: Any) -> bool:
+        return value in (None, '')
+
+    def fetch(sql: str, params: Sequence = ()) -> Optional[Any]:
+        if query is not None:
+            rows = list(query(sql, list(params)) or [])
+            return rows[0] if rows else None
+        return _row(conn, sql, params)
+
+    def value_of(row: Any, key: str, index: int) -> Any:
+        if hasattr(row, 'keys'):
+            return row[key]
+        return row[index]
+
+    if check_anchor and (blank(plan.get('item_id'))
+                         and blank(plan.get('item_category_id'))
+                         and blank(plan.get('equipment_id'))):
+        raise QualityError('QUALITY_PLAN_SCOPE_INVALID',
+                           '计划必须指定物料、物料类别或设备之一', 'item_id')
+
+    category_id = plan.get('item_category_id')
+    if not blank(category_id):
+        try:
+            row = fetch('SELECT id FROM item_groups WHERE id=?', (category_id,))
+        except Exception as exc:  # noqa: BLE001 - 精简夹具缺表/缺列：跳过
+            logger.debug('[quality] 校验物料类别跳过：%s', exc)
+            row = {'id': category_id}
+        if not row:
+            raise QualityError(
+                'QUALITY_PLAN_SCOPE_INVALID',
+                '物料类别不存在: {0!r}'.format(category_id), 'item_category_id')
+
+    site_id = plan.get('supplier_site_id')
+    if not blank(site_id):
+        supplier_id = plan.get('supplier_id')
+        if blank(supplier_id):
+            raise QualityError(
+                'QUALITY_PLAN_SCOPE_INVALID',
+                '指定供应商地点时必须指定供应商', 'supplier_id')
+        skip = False
+        try:
+            row = fetch(
+                'SELECT id, location_type, party_id FROM locations WHERE id=?',
+                (site_id,))
+        except Exception as exc:  # noqa: BLE001 - 精简夹具缺表/缺列：跳过
+            logger.debug('[quality] 校验供应商地点跳过：%s', exc)
+            skip = True
+            row = None
+        if skip:
+            return
+        if not row:
+            raise QualityError(
+                'QUALITY_PLAN_SCOPE_INVALID',
+                '供应商地点不存在: {0!r}'.format(site_id), 'supplier_site_id')
+        location_type = value_of(row, 'location_type', 1)
+        party_id = value_of(row, 'party_id', 2)
+        if str(location_type or '') != 'supplier_site':
+            raise QualityError(
+                'QUALITY_PLAN_SCOPE_INVALID',
+                '地点不是供应商地点（location_type 须为 supplier_site）',
+                'supplier_site_id')
+        if str(party_id if party_id not in (None, '') else '') != str(supplier_id):
+            raise QualityError(
+                'QUALITY_PLAN_SCOPE_INVALID',
+                '供应商地点不属于指定供应商', 'supplier_site_id')
+
+
 class QualityInspectionService:
     """检验单读写 + 判定编排。"""
 
@@ -1009,8 +1086,9 @@ class QualityInspectionService:
                                '计划必须指定物料、物料类别或设备之一', 'item_id')
         if plan.get('supplier_site_id') not in (None, '') \
                 and plan.get('supplier_id') in (None, ''):
-            raise QualityError('QUALITY_PLAN_INVALID',
+            raise QualityError('QUALITY_PLAN_SCOPE_INVALID',
                                '指定供应商地点时必须指定供应商', 'supplier_id')
+        validate_plan_scope(self.conn, plan, check_anchor=False)
         line_count = _row(self.conn,
                           'SELECT COUNT(*) FROM inspection_plan_lines WHERE plan_id=?',
                           (plan_id,))[0]

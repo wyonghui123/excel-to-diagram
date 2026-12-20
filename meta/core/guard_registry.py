@@ -22,7 +22,6 @@ from __future__ import annotations
 import ast
 import json
 import logging
-import re
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Mapping, Sequence
 from meta.core.coercion import as_float, as_int
@@ -35,8 +34,6 @@ CC_CUSTOMER_MISMATCH = 'CC_CUSTOMER_MISMATCH'
 CC_STATE_INVALID = 'CC_STATE_INVALID'
 GUARD_CONSUMED_EXCEEDED = 'GUARD_CONSUMED_EXCEEDED'
 GUARD_VIOLATION = 'GUARD_VIOLATION'
-GET_RELATION_MISSING = 'RELATION_DECLARATION_MISSING'
-GET_RELATION_TARGET_MISSING = 'RELATION_TARGET_MISSING'
 
 
 class GuardNotImplemented(LookupError):
@@ -872,63 +869,6 @@ def inventory_lock_requires_scope(ctx: GuardContext) -> GuardResult:
         'item_id')
 
 
-@register('relation_target_exists')
-def relation_target_exists(ctx: GuardContext) -> GuardResult:
-    """MD-F9：引用关系（relations[].source_field）目标存在性校验。
-
-    规则（字段 / 目标 BO / 目标列）全部从 BO YAML relations 派生，
-    不在守卫里硬编码字段名；空值由元数据可空性负责，这里直接放行。
-    """
-    relation_id = str(ctx.param('relation_id') or '').strip()
-    if not relation_id:
-        return GuardResult.pass_()
-    meta_object = getattr(ctx, 'meta_object', None)
-    if meta_object is None:
-        try:
-            from meta.core.models import registry
-            meta_object = registry.get(ctx.object_id)
-        except Exception:  # noqa: BLE001 - 夹具/未注册
-            meta_object = None
-    relations = list(getattr(meta_object, 'relations', None) or [])
-    relation = next(
-        (item for item in relations
-         if str(getattr(item, 'id', '')) == relation_id), None)
-    if relation is None:
-        return GuardResult.fail(
-            '守卫 relation_target_exists 未找到关系声明 %s' % relation_id,
-            '', GET_RELATION_MISSING)
-    source_field = str(getattr(relation, 'source_field', '') or '')
-    target_object = str(getattr(relation, 'target_object', '') or '')
-    target_field = str(getattr(relation, 'target_field', '') or 'id')
-    value = ctx.effective_data.get(source_field)
-    if value in (None, ''):
-        return GuardResult.pass_()
-    table_name = target_object
-    try:
-        from meta.core.metadata_resolver import MetadataResolver
-        table_name = MetadataResolver.table_name(
-            target_object, fallback=target_object)
-    except Exception:  # noqa: BLE001 - 解析失败保持 BO id 兜底
-        table_name = target_object
-    if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', table_name) \
-            or not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', target_field):
-        return GuardResult.fail(
-            '%s 的关系目标表/列声明非法' % source_field,
-            source_field, GET_RELATION_MISSING)
-    row = _load_one(
-        ctx,
-        'SELECT 1 AS hit FROM %s WHERE %s = ? LIMIT 1'
-        % (table_name, target_field),
-        [value])
-    if row is None:
-        return GuardResult.pass_()  # 目标表缺失（精简夹具/旧库）fail-open
-    if not row:
-        return GuardResult.fail(
-            '%s=%s 引用的目标记录不存在' % (source_field, value),
-            source_field, GET_RELATION_TARGET_MISSING)
-    return GuardResult.pass_()
-
-
 @register('items_batch_tracked_requires_batches')
 def items_batch_tracked_requires_batches(ctx: GuardContext) -> GuardResult:
     """MD-24：开启 ``batch_tracked`` 前，该物料存量库存必须已全部带批次。"""
@@ -1677,6 +1617,9 @@ def equipment_resource_compatibility(ctx: GuardContext) -> GuardResult:
         'TOOL': 'tool',
         'FACILITY': 'facility',
         'VEHICLE': 'vehicle',
+        # [资产主数据 v627 T02] MD-G14 补 IT / METER（同为机器类资源）
+        'IT': 'machine',
+        'METER': 'machine',
     }
     asset_class = str(data.get('asset_class') or '').strip().upper()
     expected = compatible.get(asset_class)
@@ -1798,6 +1741,361 @@ def hu_nesting_invariants(ctx: GuardContext) -> GuardResult:
             return GuardResult.fail(
                 '容器嵌套深度超过上限 {0} 层'.format(depth_limit), 'parent_hu_id')
         current = _to_int(row.get('parent_hu_id'))
+    return GuardResult.pass_()
+
+
+# ---------------------------------------------------------------- 资产主数据（v627 · 2026-12-20）
+#: 保管人主体类型 → 目标表（equipment.custodian_* / asset_tasks.*_custodian_*）
+_CUSTODIAN_TYPE_TABLES = {
+    'EMPLOYEE': 'employees',
+    'ORG': 'orgs',
+    'PARTY': 'parties',
+}
+
+#: 资产类别引用列（asset_category_code_referenced 检查清单；缺表/缺列自动跳过）
+_ASSET_CATEGORY_REF_COLUMNS = (
+    ('items', 'asset_category_code'),
+    ('item_groups', 'default_asset_category_code'),
+    ('purchase_order_lines', 'asset_category_code'),
+    ('requisition_lines', 'asset_category_code'),
+    ('receipt_lines', 'asset_category_code'),
+    ('inventory_issue_lines', 'asset_category_code'),
+    ('inventory_issues', 'asset_category_code'),
+    ('delivery_lines', 'asset_category_code'),
+    ('demand_allocations', 'asset_category_code'),
+)
+
+
+def _check_custodian_pair(ctx: GuardContext, type_field: str, id_field: str, *,
+                          label: str, rules: Mapping[str, str],
+                          required: bool = False) -> GuardResult:
+    """保管人主体对校验：同空同非空 / 类型命中枚举 / 目标主体存在。"""
+    data = ctx.effective_data
+    raw_type = data.get(type_field)
+    ctype = str(raw_type or '').strip().upper()
+    cid = _to_int(data.get(id_field))
+    if not ctype and not cid:
+        if required:
+            return GuardResult.fail(
+                '%s必须指定类型与主体' % label, id_field, rules['required'])
+        return GuardResult.pass_()
+    if not ctype or not cid:
+        return GuardResult.fail(
+            '%s类型与主体必须同时填写或同时为空' % label,
+            id_field if cid else type_field, rules['pair'])
+    if ctype not in _CUSTODIAN_TYPE_TABLES:
+        return GuardResult.fail(
+            '%s类型 %s 非法（仅 EMPLOYEE / ORG / PARTY）' % (label, ctype),
+            type_field, rules['type'])
+    table = _CUSTODIAN_TYPE_TABLES[ctype]
+    row = _load_one(ctx, 'SELECT id FROM %s WHERE id = ?' % table, [cid])
+    if row is None:
+        return GuardResult.pass_()  # 夹具缺表：fail-open
+    if not row:
+        return GuardResult.fail(
+            '%s主体不存在：%s(id=%s)' % (label, ctype, cid),
+            id_field, rules['not_found'])
+    return GuardResult.pass_()
+
+
+@register('location_object_level_derived')
+def location_object_level_derived(ctx: GuardContext) -> GuardResult:
+    """I-LOC-1/I-LOC-3：object_level = parent + 1；有子位置禁改 parent_id。
+
+    派生值写回由 ComputedFieldHandler（wiring 注册 'location' 钩子）在写回阶段
+    注入（readonly_always 会剔除客户端传值，守卫只负责校验与拒绝）。
+    """
+    data = ctx.effective_data
+    parent_id = _to_int(data.get('parent_id')) or None
+    row_id = _to_int(ctx.row_id) or _to_int(data.get('id'))
+
+    if parent_id and row_id and parent_id == row_id:
+        return GuardResult.fail(
+            '位置不能把自己设为上级位置', 'parent_id', 'LOCATION_PARENT_INVALID')
+
+    if ctx.action == 'crud_update' and row_id:
+        old_parent = _to_int(ctx.old_data.get('parent_id')) or None
+        if old_parent != parent_id:
+            children = _load_one(
+                ctx, 'SELECT COUNT(*) AS cnt FROM locations WHERE parent_id = ?',
+                [row_id])
+            if children is None:
+                pass  # 夹具缺表
+            elif _to_int(children.get('cnt')) > 0:
+                return GuardResult.fail(
+                    '该位置存在下级位置，不能修改上级位置', 'parent_id',
+                    'LOCATION_HAS_CHILDREN')
+
+    if not parent_id:
+        level = 1
+    else:
+        parent = _load_one(
+            ctx, 'SELECT id, object_level FROM locations WHERE id = ?',
+            [parent_id])
+        if parent is None:
+            return GuardResult.pass_()  # 夹具缺表
+        if not parent:
+            return GuardResult.fail(
+                '上级位置 {0} 不存在'.format(parent_id), 'parent_id',
+                'LOCATION_PARENT_INVALID')
+        parent_level = parent.get('object_level')
+        if parent_level in (None, ''):
+            return GuardResult.fail(
+                '上级位置 {0} 的层级(object_level)尚未派生，请先修复上级位置'.format(
+                    parent_id), 'parent_id', 'LOCATION_PARENT_LEVEL_MISSING')
+        level = _to_int(parent_level) + 1
+
+    if level > 8:
+        return GuardResult.fail(
+            '位置层级深度超过上限 8 层（当前：{0}）'.format(level), 'parent_id',
+            'LOCATION_LEVEL_EXCEEDED')
+    return GuardResult.pass_()
+
+
+@register('location_serials_allowed_type_valid')
+def location_serials_allowed_type_valid(ctx: GuardContext) -> GuardResult:
+    """I-LOC-2：serials_allowed=true 仅允许 location_type ∈ {site, zone}。"""
+    data = ctx.effective_data
+    location_type = str(data.get('location_type') or '').strip().lower()
+    if not location_type:
+        return GuardResult.pass_()  # 必填由元数据负责
+    if _bool_default(ctx, 'serials_allowed') and location_type not in ('site', 'zone'):
+        return GuardResult.fail(
+            '位置类型 {0} 不允许开启挂设备（仅 site / zone 可为真）'.format(
+                location_type), 'serials_allowed', 'LOCATION_SERIALS_NOT_ALLOWED')
+    return GuardResult.pass_()
+
+
+@register('equipment_custodian_pair_valid')
+def equipment_custodian_pair_valid(ctx: GuardContext) -> GuardResult:
+    """I-CUST-1：equipment.custodian_type / custodian_id 同空同非空 + 主体存在。"""
+    return _check_custodian_pair(
+        ctx, 'custodian_type', 'custodian_id', label='设备保管人',
+        rules={
+            'required': 'EQUIPMENT_CUSTODIAN_PAIR_INVALID',
+            'pair': 'EQUIPMENT_CUSTODIAN_PAIR_INVALID',
+            'type': 'EQUIPMENT_CUSTODIAN_TYPE_INVALID',
+            'not_found': 'EQUIPMENT_CUSTODIAN_NOT_FOUND',
+        })
+
+
+@register('asset_task_custodian_ref_valid')
+def asset_task_custodian_ref_valid(ctx: GuardContext) -> GuardResult:
+    """T04：asset_task.from_* / to_* 保管人主体各自成对 + 目标存在。"""
+    rules = {
+        'required': 'ASSET_TASK_CUSTODIAN_PAIR_INVALID',
+        'pair': 'ASSET_TASK_CUSTODIAN_PAIR_INVALID',
+        'type': 'ASSET_TASK_CUSTODIAN_TYPE_INVALID',
+        'not_found': 'ASSET_TASK_CUSTODIAN_NOT_FOUND',
+    }
+    for prefix, label in (('from', '原保管人'), ('to', '目标保管人')):
+        result = _check_custodian_pair(
+            ctx, prefix + '_custodian_type', prefix + '_custodian_id',
+            label=label, rules=rules)
+        if not result.ok:
+            return result
+    return GuardResult.pass_()
+
+
+@register('warranty_coverage_date_valid')
+def warranty_coverage_date_valid(ctx: GuardContext) -> GuardResult:
+    """I-WAR-1：end_date IS NULL OR end_date >= start_date。"""
+    data = ctx.effective_data
+    start = _span_start(data.get('start_date'))
+    end_raw = data.get('end_date')
+    if not start or end_raw in (None, ''):
+        return GuardResult.pass_()  # 必填/长期由元数据表达
+    end = _span_start(end_raw)
+    if end < start:
+        return GuardResult.fail(
+            '保修结束日期 {0} 不得早于开始日期 {1}'.format(end, start),
+            'end_date', 'WARRANTY_DATE_INVALID')
+    return GuardResult.pass_()
+
+
+@register('warranty_coverage_org_aligned')
+def warranty_coverage_org_aligned(ctx: GuardContext) -> GuardResult:
+    """I-WAR-3：明细设备 org 必须等于合同头 org（fail-closed）。"""
+    data = ctx.effective_data
+    equipment_id = _to_int(data.get('equipment_id'))
+    contract_id = _to_int(data.get('warranty_contract_id'))
+    if not contract_id:
+        return GuardResult.fail(
+            '设备保修明细必须指定维保合同', 'warranty_contract_id',
+            'WARRANTY_CONTRACT_NOT_FOUND')
+    if not equipment_id:
+        return GuardResult.fail(
+            '设备保修明细必须指定设备', 'equipment_id',
+            'WARRANTY_EQUIPMENT_NOT_FOUND')
+    contract = _load_one(
+        ctx, 'SELECT id, org_id FROM warranty_contracts WHERE id = ?',
+        [contract_id])
+    if contract is None:
+        return GuardResult.pass_()  # 夹具缺表
+    if not contract:
+        return GuardResult.fail(
+            '设备维保合同 {0} 不存在'.format(contract_id),
+            'warranty_contract_id', 'WARRANTY_CONTRACT_NOT_FOUND')
+    equipment = _load_one(
+        ctx, 'SELECT id, org_id FROM equipment WHERE id = ?', [equipment_id])
+    if equipment is None:
+        return GuardResult.pass_()  # 夹具缺表
+    if not equipment:
+        return GuardResult.fail(
+            '设备 {0} 不存在'.format(equipment_id),
+            'equipment_id', 'WARRANTY_EQUIPMENT_NOT_FOUND')
+    contract_org = _to_int(contract.get('org_id'))
+    equipment_org = _to_int(equipment.get('org_id'))
+    if contract_org != equipment_org:
+        return GuardResult.fail(
+            '该设备与合同的归属组织不一致，请拆合同或调整设备组织',
+            'equipment_id', 'WARRANTY_ORG_MISMATCH')
+    return GuardResult.pass_()
+
+
+@register('equipment_org_warranty_aligned')
+def equipment_org_warranty_aligned(ctx: GuardContext) -> GuardResult:
+    """SS-W15：设备改 org 时，名下保修明细的合同头 org 必须与新 org 一致。"""
+    data = ctx.effective_data
+    params = ctx.params or {}
+    if 'org_id' not in params:
+        return GuardResult.pass_()  # 未改 org 不触发
+    row_id = _to_int(ctx.row_id) or _to_int(data.get('id'))
+    if not row_id:
+        return GuardResult.pass_()
+    new_org = _to_int(data.get('org_id'))
+    old_org = _to_int(ctx.old_data.get('org_id'))
+    if old_org == new_org:
+        return GuardResult.pass_()
+    try:
+        rows = ctx.query(
+            'SELECT h.org_id AS org_id FROM warranty_coverages c '
+            'JOIN warranty_contracts h ON c.warranty_contract_id = h.id '
+            'WHERE c.equipment_id = ?', [row_id])
+    except Exception:  # noqa: BLE001 - 夹具缺表：fail-open
+        return GuardResult.pass_()
+    for row in rows or []:
+        if _to_int(row.get('org_id')) != new_org:
+            return GuardResult.fail(
+                '该设备存在保修合同归属不一致，请先处理保修后再调整组织',
+                'org_id', 'EQUIPMENT_ORG_WARRANTY_MISMATCH')
+    return GuardResult.pass_()
+
+
+def _enum_value_set(ctx: GuardContext, field_id: str):
+    """从元数据读取字段枚举集合，返回 set 或 None（元数据不可用）。"""
+    meta = getattr(ctx, 'meta_object', None)
+    getter = getattr(meta, 'get_field', None)
+    field = getter(field_id) if callable(getter) else None
+    if field is None:
+        try:
+            from meta.core.yaml_loader import get_meta_object
+            obj = get_meta_object(str(ctx.object_id or ''))
+            field = obj.get_field(field_id) if obj is not None else None
+        except Exception:  # noqa: BLE001
+            field = None
+    if field is None:
+        return None
+    opts = getattr(field, 'enum_values', None) or []
+    values = {str(opt.get('value')) for opt in opts
+              if isinstance(opt, Mapping) and opt.get('value') is not None}
+    return values or None
+
+
+@register('asset_category_class_valid')
+def asset_category_class_valid(ctx: GuardContext) -> GuardResult:
+    """I-CAT-2：default_asset_class 必须取 equipment.asset_class 合法枚举（元数据同源）。"""
+    data = ctx.effective_data
+    value = str(data.get('default_asset_class') or '').strip()
+    if not value:
+        return GuardResult.pass_()  # 必填由元数据负责
+    allowed = _enum_value_set(ctx, 'default_asset_class')
+    if allowed is None:
+        return GuardResult.pass_()  # 元数据不可用：不阻断
+    if value not in allowed:
+        return GuardResult.fail(
+            '默认设备类别 {0} 非法（合法值：{1}）'.format(
+                value, '/'.join(sorted(allowed))),
+            'default_asset_class', 'ASSET_CATEGORY_CLASS_INVALID')
+    return GuardResult.pass_()
+
+
+def _category_strict_validation(ctx: GuardContext) -> bool:
+    """灰度控制参数 asset.category.strict_validation，缺失/异常默认 true（fail-closed）。"""
+    try:
+        from meta.core.parameter_reader import read_parameter
+        raw = read_parameter(
+            ctx.data_source, 'asset.category.strict_validation', 'true')
+    except Exception:  # noqa: BLE001
+        return True
+    if raw in (None, ''):
+        return True
+    return _is_true(raw)
+
+
+@register('asset_category_code_exists')
+def asset_category_code_exists(ctx: GuardContext) -> GuardResult:
+    """I-CAT-1：asset_category_code / default_asset_category_code 非空须命中 ACTIVE 类别。"""
+    data = ctx.effective_data
+    if 'asset_category_code' in data or 'default_asset_category_code' not in data:
+        field_name = 'asset_category_code'
+    else:
+        field_name = 'default_asset_category_code'
+    code = str(data.get(field_name) or '').strip()
+    if not code:
+        return GuardResult.pass_()
+    row = _load_one(
+        ctx,
+        "SELECT id FROM asset_categories WHERE code = ? AND status = 'ACTIVE'",
+        [code])
+    if row is None:
+        return GuardResult.pass_()  # 夹具缺表：fail-open
+    if row:
+        return GuardResult.pass_()
+    if not _category_strict_validation(ctx):
+        logger.warning(
+            '[asset_category_code_exists] 类别 %s 不存在或未启用（strict=false 仅告警）',
+            code)
+        return GuardResult.pass_()
+    return GuardResult.fail(
+        '资产类别编码 {0} 不存在或未启用（ACTIVE）'.format(code),
+        field_name, 'ASSET_CATEGORY_NOT_FOUND')
+
+
+@register('asset_category_code_referenced')
+def asset_category_code_referenced(ctx: GuardContext) -> GuardResult:
+    """I-CAT-1：资产类别被任一引用字段使用时禁止删除（crud_delete 前置）。"""
+    data = ctx.effective_data
+    code = str(data.get('code') or '').strip()
+    if not code:
+        return GuardResult.pass_()
+    for table, column in _ASSET_CATEGORY_REF_COLUMNS:
+        try:
+            rows = ctx.query(
+                'SELECT id FROM {0} WHERE {1} = ?'.format(table, column), [code])
+        except Exception:  # noqa: BLE001 - 缺表/缺列：跳过
+            continue
+        if rows:
+            return GuardResult.fail(
+                '资产类别编码 {0} 仍被 {1} 引用，不能删除'.format(code, table),
+                'code', 'ASSET_CATEGORY_REFERENCED')
+    return GuardResult.pass_()
+
+
+@register('inspection_plan_scope_valid')
+def inspection_plan_scope_valid(ctx: GuardContext) -> GuardResult:
+    """T-Q5a：检验计划适用范围校验（锚点/类别/供应商地点存在性与对齐）。"""
+    from meta.services.quality_decision import QualityError
+    from meta.services.quality_inspection_service import validate_plan_scope
+
+    try:
+        validate_plan_scope(
+            ctx.data_source, ctx.effective_data,
+            query=(ctx.query if ctx.data_source is not None else None))
+    except QualityError as exc:
+        return GuardResult.fail(str(exc), exc.field or '', exc.code)
+    except Exception as exc:  # noqa: BLE001 - 夹具缺表/不可用：fail-open
+        logger.debug('[inspection_plan_scope_valid] skipped: %s', exc)
     return GuardResult.pass_()
 
 

@@ -263,7 +263,7 @@ ui_view_config:
     selection:
       enabled: true
       mode: multiple
-    searchFields: [note]
+    searchFields: [target_value, note]
     actions: []
   form:
     title: 检验计划行

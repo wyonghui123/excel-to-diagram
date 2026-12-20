@@ -52,8 +52,6 @@ VIRTUAL_FIELDS = {'updated_at'}
 
 # --- 允许清单（只减不增；P1 修复后从清单移除） ---
 ALLOWED_VALUE_HELP_RELATION_GAPS = {
-    ('inspection_plan', 'item_category_id'),
-    ('inspection_plan', 'supplier_site_id'),
     ('inspection', 'source_doc_id'),
     ('inspection', 'source_line_id'),
     ('inspection', 'batch_id'),
@@ -79,15 +77,9 @@ ALLOWED_PLAN_POLICY_EQUIPMENT_GAP = {
     'inspection_plan_on_hold_readonly',
     'inspection_plan_obsolete_readonly',
 }
-ALLOWED_PLAN_LIST_COLUMN_GAPS = {
-    'item_category_id', 'equipment_id', 'supplier_site_id',
-}
-ALLOWED_PLAN_RELATION_GAPS = {
-    'equipment_id', 'item_category_id', 'supplier_site_id',
-}
+ALLOWED_PLAN_LIST_COLUMN_GAPS = set()
+ALLOWED_PLAN_RELATION_GAPS = set()
 ALLOWED_CROSS_FIELD_VALIDATION_GAPS = {'inspection_characteristic'}
-ALLOWED_NO_SIDE_EFFECT_ACTION_GAPS = {('inspection', 'save_results')}
-ALLOWED_NO_FIELD_GROUP_GAPS = set(SCHEMA_NAMES)
 
 TABLES_V344 = (
     'permissions', 'menus', 'case_types', 'number_sequences',
@@ -472,19 +464,87 @@ def test_tq9_12_validation_and_action_gaps():
     plan_line = schemas['inspection_plan_line']
     search_fields = ((plan_line.get('ui_view_config') or {}).get('list') or {}
                      ).get('searchFields')
-    assert search_fields == ['note']
+    # T-Q5g：searchFields 调整为可检索实际列（覆盖值 + 行备注）
+    assert search_fields == ['target_value', 'note']
+    plan_line_fields = {f.get('id') for f in plan_line.get('fields') or []}
+    assert set(search_fields) <= plan_line_fields
 
     inspection = schemas['inspection']
     ui_actions = inspection.get('ui_actions') or {}
     assert 'save_results' not in ui_actions
     assert set(ui_actions.keys()) == {'start', 'complete', 'cancel'}
-    assert ('inspection', 'save_results') in ALLOWED_NO_SIDE_EFFECT_ACTION_GAPS
+    # T-Q5g 结论：结果录入由子表 inspection_line CRUD 承担（单入口，不声明 save_results 动作）
+    child_objects = {
+        (c.get('child_object'), c.get('enableAutoCrud'))
+        for c in ((inspection.get('ui_view_config') or {}).get('child_sections') or [])
+    }
+    assert ('inspection_line', True) in child_objects
 
 
 def test_tq9_13_no_field_group_metadata():
+    """T-Q5g 结论：框架不消费 ui.fieldGroup（布局由 ui_view_config.form.sections 驱动），保持不声明。"""
     for name, data in _all_schemas().items():
         for field in (data.get('fields') or []):
             ui = field.get('ui') or {}
             assert 'fieldGroup' not in ui, (name, field.get('id'))
             assert 'fieldGroupPosition' not in ui, (name, field.get('id'))
-        assert name in ALLOWED_NO_FIELD_GROUP_GAPS
+
+
+def test_tq5a_tq5g_plan_scope_metadata():
+    """T-Q5a：计划 3 个逻辑引用补 value_help/relations/列表列，且守卫声明生效。"""
+    plan = _load('inspection_plan')
+    fields = {f.get('id'): f for f in plan.get('fields') or []}
+    expected = {
+        'item_category_id': ('item_group', 'name'),
+        'equipment_id': ('equipment', 'equipment_no'),
+        'supplier_site_id': ('location', 'name'),
+    }
+    for fid, (target_bo, display_field) in expected.items():
+        field = fields[fid]
+        vh = field.get('value_help') or {}
+        source = vh.get('source') or {}
+        behavior = vh.get('behavior') or {}
+        assert source.get('type') == 'bo', fid
+        assert source.get('target_bo') == target_bo, fid
+        assert source.get('value_field') == 'id', fid
+        assert source.get('display_field') == display_field, fid
+        assert behavior.get('multiple') is False, fid
+        assert behavior.get('validation') is True, fid
+        assert behavior.get('binding_strength') == 'strict', fid
+        assert (field.get('semantics') or {}).get('display', {}).get('target_type') == target_bo
+        assert (field.get('ui') or {}).get('widget') == 'select', fid
+        assert (field.get('ui') or {}).get('relation') == target_bo, fid
+    relations = {r.get('source_field'): r for r in plan.get('relations') or []}
+    for fid, (target_bo, _display) in expected.items():
+        relation = relations[fid]
+        assert relation.get('type') == 'reference'
+        assert relation.get('target') == target_bo
+        assert relation.get('target_field') == 'id'
+        assert relation.get('cardinality') == 'N:1'
+    columns = {c.get('field'): c for c in (
+        (plan.get('ui_view_config') or {}).get('list', {}).get('columns') or [])}
+    for fid, (target_bo, display_field) in expected.items():
+        column = columns[fid]
+        assert column.get('render_as') == 'association'
+        assert column.get('target_type') == target_bo
+        assert column.get('display_field') == display_field
+    guard_names = {g.get('name') for g in plan.get('guards') or []}
+    assert 'inspection_plan_scope_valid' in guard_names
+
+
+def test_tq5e_derived_readonly_metadata():
+    """T-Q5e：派生/快照列显式 semantics.readonly_always=true。"""
+    expected = {
+        'inspection_plan': {'version', 'approved_scope_key', 'approved_at', 'approved_by'},
+        'inspection': {'quality_status_before', 'active_scope_key',
+                       'sampling_quantity', 'accepted_qty', 'rejected_qty'},
+        'inspection_line': {
+            'characteristic_code', 'characteristic_name', 'data_type', 'severity',
+            'is_required', 'target_value', 'lower_limit', 'upper_limit', 'uom_id',
+        },
+    }
+    for name, field_ids in expected.items():
+        fields = {f.get('id'): f for f in _load(name).get('fields') or []}
+        for fid in field_ids:
+            assert (fields[fid].get('semantics') or {}).get('readonly_always') is True, (
+                name, fid)

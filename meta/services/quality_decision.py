@@ -55,6 +55,7 @@ class QualityError(Exception):
         'QUALITY_NO_INVENTORY_ANCHOR': 400,
         'QUALITY_DUPLICATE_ACTIVE': 409,
         'QUALITY_PLAN_SCOPE_CONFLICT': 409,
+        'QUALITY_PLAN_SCOPE_INVALID': 400,
         'QUALITY_PLAN_INVALID': 400,
         'QUALITY_PLAN_IMMUTABLE': 409,
         # §5.5：来源检验已开始/已有结果时，禁止收货冲销

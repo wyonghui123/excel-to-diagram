@@ -334,6 +334,7 @@ fields:
         color: danger
     semantics:
       meaning: 建单前质量状态
+      readonly_always: true
     ui:
       widget: select
       editable: false
@@ -372,6 +373,7 @@ fields:
     semantics:
       meaning: 未完结检验范围唯一键
       data_category: code
+      readonly_always: true
 
   - id: sampling_method
     name: 抽样方式
@@ -437,6 +439,7 @@ fields:
     semantics:
       meaning: 检验总量
       virtual: true
+      readonly_always: true
     computation:
       type: formula
       formula: "sample_size * sample_qty_per_unit"
@@ -713,6 +716,7 @@ fields:
     semantics:
       meaning: 接受数量
       virtual: true
+      readonly_always: true
     computation:
       type: formula
       formula: "lot_qty if disposition == 'accept' or disposition == 'use_as_is' else 0"
@@ -729,6 +733,7 @@ fields:
     semantics:
       meaning: 拒收数量
       virtual: true
+      readonly_always: true
     computation:
       type: formula
       formula: "lot_qty if disposition in ('rework', 'scrap', 'return', 'pending_mrb') else 0"
@@ -846,6 +851,9 @@ rules:
       icon: close
       confirm_message: "取消后单据作废，物料状态恢复到建单前，确定取消吗？"
 
+# T-Q5g 结论：检验结果录入由子表 inspection_line 的 CRUD（ui_view_config.child_sections
+# enableAutoCrud）承担；POST /api/v1/quality/inspections/<id>/results 仅作 API 入口，
+# 不重复声明 ui_action，避免双入口。
 ui_actions:
   start:
     label: 开始检验

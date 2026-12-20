@@ -56,6 +56,7 @@ semantics:
   aliases:
     - 检验计划
     - 质检计划
+    - 设备检验计划
     - Inspection Plan
 
 deletion_policy:
@@ -199,12 +200,81 @@ fields:
     type: integer
     db_column: item_category_id
     nullable: true
-    description: 适用物料类别（P1；逻辑引用，平台暂无独立类别对象）
+    description: 适用物料类别（引用 item_groups.id；空 = 不限类别）
     semantics:
-      meaning: 物料类别引用（逻辑）
+      meaning: 物料类别引用
+      display:
+        type: association
+        target_type: item_group
+        display_field: name
       filterable: true
       filter_type: relation
       filter_label: 物料类别
+    value_help:
+      source:
+        type: bo
+        target_bo: item_group
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+        hierarchy:
+          enabled: true
+          parent_field: parent_id
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dialog
+        display_mode: tree
+        display_format: "{name}"
+        columns:
+          - field: code
+            label: 编码
+            width: 140
+          - field: name
+            label: 名称
+            width: 220
+    ui:
+      widget: select
+      relation: item_group
+      clearable: true
+
+  # 资产主数据 T06：设备锚点（检验/校准对象）；item_id / item_category_id / equipment_id 三者至少其一
+  - id: equipment_id
+    name: 设备
+    type: integer
+    db_column: equipment_id
+    nullable: true
+    description: 设备锚点（检验/校准对象）；与 item_id / item_category_id 至少填一项（三者至少其一）
+    semantics:
+      meaning: 设备锚点引用
+      filterable: true
+      filter_type: relation
+      filter_label: 设备
+      display:
+        type: association
+        target_type: equipment
+        display_field: equipment_no
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: equipment
+        value_field: id
+        display_field: equipment_no
+        code_field: equipment_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+    ui:
+      widget: select
+      relation: equipment
+      clearable: true
 
   - id: supplier_id
     name: 供应商
@@ -231,9 +301,32 @@ fields:
     type: integer
     db_column: supplier_site_id
     nullable: true
-    description: 适用供应商地点；空 = 该供应商全部地点；有值时 supplier_id 必填（逻辑引用）
+    description: 适用供应商地点（引用 locations 中 location_type='supplier_site' 且 party_id=supplier_id 的地点；空 = 该供应商全部地点；有值时 supplier_id 必填）
     semantics:
-      meaning: 供应商地点引用（逻辑）
+      meaning: 供应商地点引用
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 供应商地点
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      relation: location
+      clearable: true
 
   - id: priority
     name: 优先级
@@ -261,6 +354,7 @@ fields:
     semantics:
       meaning: 计划版本号
       immutable: true
+      readonly_always: true
 
   - id: status
     name: 状态
@@ -301,6 +395,7 @@ fields:
     semantics:
       meaning: 计划生效范围唯一键
       data_category: code
+      readonly_always: true
 
   - id: approved_at
     name: 批准时间
@@ -311,6 +406,7 @@ fields:
     semantics:
       meaning: 批准时间
       audit_field: true
+      readonly_always: true
 
   - id: approved_by
     name: 批准人
@@ -320,6 +416,7 @@ fields:
     description: 最近一次批准人（user.id）
     semantics:
       meaning: 批准人
+      readonly_always: true
 
   - id: note
     name: 备注
@@ -332,6 +429,11 @@ fields:
       searchable: true
     ui:
       widget: textarea
+
+# T-Q5a：适用范围校验（类别存在 / 供应商地点须为 supplier_site 且属于该供应商 / 锚点至少其一）
+guards:
+  - name: inspection_plan_scope_valid
+    actions: [crud_create, crud_update]
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
 # [P3-lite 2026-12-05] 状态 × 字段矩阵（R-MM-03）：draft 仅锁计划单号；approved 锁适用范围
@@ -434,6 +536,8 @@ indexes:
     name: idx_inspection_plan_org_item_status
   - fields: [org_id, item_category_id, status]
     name: idx_inspection_plan_org_category_status
+  - fields: [equipment_id]
+    name: ix_inspection_plans_equipment
 
 relations:
   - id: inspection_plan_to_org
@@ -457,6 +561,27 @@ relations:
     source_field: supplier_id
     target_field: id
     cardinality: N:1
+  - id: inspection_plan_to_equipment
+    name: 设备
+    type: reference
+    target: equipment
+    source_field: equipment_id
+    target_field: id
+    cardinality: N:1
+  - id: inspection_plan_to_item_category
+    name: 物料类别
+    type: reference
+    target: item_group
+    source_field: item_category_id
+    target_field: id
+    cardinality: N:1
+  - id: inspection_plan_to_supplier_site
+    name: 供应商地点
+    type: reference
+    target: location
+    source_field: supplier_site_id
+    target_field: id
+    cardinality: N:1
 
 # 状态目录（与 status 字段 enum_values 同口径）
 states:
@@ -471,7 +596,7 @@ ui_view_config:
   list:
     detail_mode: page
     title: 检验计划
-    description: 按物料 / 供应商 / 组织定义检验规则
+    description: 按物料 / 物料类别 / 设备 / 供应商 / 组织定义检验规则
     columns:
       - field: plan_no
         width: 170
@@ -492,10 +617,25 @@ ui_view_config:
         render_as: association
         target_type: item
         display_field: name
+      - field: item_category_id
+        width: 160
+        render_as: association
+        target_type: item_group
+        display_field: name
+      - field: equipment_id
+        width: 150
+        render_as: association
+        target_type: equipment
+        display_field: equipment_no
       - field: supplier_id
         width: 160
         render_as: association
         target_type: party
+        display_field: name
+      - field: supplier_site_id
+        width: 160
+        render_as: association
+        target_type: location
         display_field: name
       - field: priority
         width: 90
@@ -536,7 +676,7 @@ ui_view_config:
       - title: 适用范围
         columns:
           - fields: [org_id, item_id]
-          - fields: [item_category_id]
+          - fields: [item_category_id, equipment_id]
           - fields: [supplier_id, supplier_site_id]
           - fields: [priority, version]
       - title: 其他
@@ -551,7 +691,7 @@ ui_view_config:
         label: 基本信息
         type: fields
         fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id,
-                 supplier_id, supplier_site_id, priority, version, status,
+                 equipment_id, supplier_id, supplier_site_id, priority, version, status,
                  approved_scope_key, approved_at, approved_by, note,
                  created_at, updated_at]
   child_sections:

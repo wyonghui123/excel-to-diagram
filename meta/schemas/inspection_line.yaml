@@ -144,6 +144,7 @@ fields:
       meaning: 检验项编码快照
       data_category: code
       immutable: true
+      readonly_always: true
 
   - id: characteristic_name
     name: 检验项名称快照
@@ -155,6 +156,7 @@ fields:
     semantics:
       meaning: 检验项名称快照
       immutable: true
+      readonly_always: true
       searchable: true
 
   - id: data_type
@@ -176,6 +178,7 @@ fields:
     semantics:
       meaning: 数据类型快照
       immutable: true
+      readonly_always: true
 
   - id: severity
     name: 严重度快照
@@ -197,6 +200,7 @@ fields:
     semantics:
       meaning: 严重度快照
       immutable: true
+      readonly_always: true
 
   - id: is_required
     name: 是否必填快照
@@ -208,6 +212,7 @@ fields:
     semantics:
       meaning: 必填标记快照
       immutable: true
+      readonly_always: true
     ui:
       widget: switch
 
@@ -221,6 +226,7 @@ fields:
     semantics:
       meaning: 目标值快照
       immutable: true
+      readonly_always: true
 
   - id: lower_limit
     name: 下限快照
@@ -231,6 +237,7 @@ fields:
     semantics:
       meaning: 规格下限快照
       immutable: true
+      readonly_always: true
 
   - id: upper_limit
     name: 上限快照
@@ -241,6 +248,7 @@ fields:
     semantics:
       meaning: 规格上限快照
       immutable: true
+      readonly_always: true
 
   - id: uom_id
     name: 单位快照
@@ -251,6 +259,7 @@ fields:
     semantics:
       meaning: 单位快照
       immutable: true
+      readonly_always: true
       display:
         type: association
         target_type: uom
