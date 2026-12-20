@@ -225,3 +225,14 @@ def test_seed_permissions_required(seed_client, fake_seed_service):
     allowed_apply = seed_client.post(
         '/api/v2/rules/seeds/apply', headers=AUTH, json=_payload())
     assert allowed_apply.status_code in (200, 201)
+
+
+def test_seed_apply_rejects_client_forged_approval_fields(
+        seed_client, fake_seed_service):
+    for field in ('approval_env', 'approval', 'approved_env'):
+        resp = seed_client.post(
+            '/api/v2/rules/seeds/apply', headers=AUTH,
+            json={**_payload(), field: {'APPROVED_SEED_APPLY': '1'}})
+        assert resp.status_code == 400
+        assert resp.get_json()['code'] == 'data_invalid'
+    assert fake_seed_service.apply_calls == []

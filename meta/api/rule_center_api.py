@@ -1152,6 +1152,22 @@ _PACKAGE_ERROR_STATUS = {
 }
 
 
+_CLIENT_FORBIDDEN_APPROVAL_FIELDS = ('approval_env', 'approval', 'approved_env')
+
+
+def _reject_client_approval_fields(payload):
+    """拒绝客户端伪造审批环境字段（approval_env 只能由服务端授权解析生成）。"""
+    for field in _CLIENT_FORBIDDEN_APPROVAL_FIELDS:
+        if field in payload:
+            logger.warning(
+                '拒绝客户端提交审批字段: field=%s path=%s',
+                field, request.path)
+            return error_response(
+                '客户端不可提交 %s 字段：审批环境由服务端授权解析生成' % field,
+                error_code='data_invalid', status=400)
+    return None
+
+
 def _package_error_response(exc):
     status = _PACKAGE_ERROR_STATUS.get(getattr(exc, 'code', ''), 400)
     return error_response(
@@ -1214,6 +1230,9 @@ def apply_package_import():
     tenant_id = payload.get('tenant_id')
     if manifest is None or tenant_id in (None, ''):
         return error_response('manifest 与 tenant_id 必填', status=400)
+    rejected = _reject_client_approval_fields(payload)
+    if rejected is not None:
+        return rejected
     user = _current_user()
     try:
         result = package_delivery.get_rule_package_delivery_service(
@@ -1229,6 +1248,8 @@ def apply_package_import():
             previous_version=payload.get('previous_version'),
             revert_requests=payload.get('revert_requests') or (),
             approved_reverts=payload.get('approved_reverts') or (),
+            approval_ref=payload.get('approval_ref'),
+            change_code=payload.get('change_code'),
             code_release_id=payload.get('code_release_id'),
             lifecycle_state=str(
                 payload.get('lifecycle_state') or 'published'),
@@ -1376,6 +1397,9 @@ def rollback_package_installation(deployment_id: int):
     tenant_id = payload.get('tenant_id')
     if tenant_id in (None, ''):
         return error_response('tenant_id 必填', status=400)
+    rejected = _reject_client_approval_fields(payload)
+    if rejected is not None:
+        return rejected
     user = _current_user()
     try:
         result = package_delivery.get_rule_package_delivery_service(
@@ -1385,6 +1409,8 @@ def rollback_package_installation(deployment_id: int):
             operator=str(payload.get('operator')
                          or user.get('username') or ''),
             user_id=user.get('user_id'), user_name=user.get('username'),
+            approval_ref=payload.get('approval_ref'),
+            change_code=payload.get('change_code'),
             revert_requests=payload.get('revert_requests') or (),
             approved_reverts=payload.get('approved_reverts') or (),
         )
@@ -1407,6 +1433,9 @@ def uninstall_package_installation(installation_id: int):
     tenant_id = payload.get('tenant_id')
     if tenant_id in (None, ''):
         return error_response('tenant_id 必填', status=400)
+    rejected = _reject_client_approval_fields(payload)
+    if rejected is not None:
+        return rejected
     user = _current_user()
     try:
         result = package_delivery.get_rule_package_delivery_service(
@@ -1416,6 +1445,8 @@ def uninstall_package_installation(installation_id: int):
             operator=str(payload.get('operator')
                          or user.get('username') or ''),
             user_id=user.get('user_id'), user_name=user.get('username'),
+            approval_ref=payload.get('approval_ref'),
+            change_code=payload.get('change_code'),
         )
         return ok(result)
     except package_delivery.PackageDeliveryError as e:
@@ -1499,6 +1530,9 @@ def apply_master_data_seed_import():
         return error_response('manifest / rows / tenant_id 必填', status=400)
     if not isinstance(rows, list):
         return error_response('rows 必须为数组', status=400)
+    rejected = _reject_client_approval_fields(payload)
+    if rejected is not None:
+        return rejected
     user = _current_user()
     try:
         result = seed_import.get_master_data_seed_service().apply_import(
@@ -1512,6 +1546,8 @@ def apply_master_data_seed_import():
             existing_rows=payload.get('existing_rows'),
             revert_requests=payload.get('revert_requests') or (),
             approved_reverts=payload.get('approved_reverts') or (),
+            approval_ref=payload.get('approval_ref'),
+            change_code=payload.get('change_code'),
             code_release_id=payload.get('code_release_id'),
         )
         return ok(_strip_seed_internal(result))

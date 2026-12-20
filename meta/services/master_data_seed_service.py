@@ -688,6 +688,8 @@ class MasterDataSeedService:
             revert_requests: Iterable[Any] = (),
             approved_reverts: Iterable[Any] = (),
             approval_env: Optional[Mapping[str, str]] = None,
+            approval_ref: Optional[Any] = None,
+            change_code: Optional[str] = None,
             code_release_id: Optional[str] = None) -> Dict[str, Any]:
         """执行种子导入：审批闸门 → 行级幂等 upsert → 独立账本记录。"""
         plan = self.plan_import(
@@ -697,7 +699,18 @@ class MasterDataSeedService:
             approved_reverts=approved_reverts)
         digest = plan.pop('digest')
         approval_env_map = dict(approval_env) if approval_env is not None else None
+        from meta.services.governance_authorization import (
+            merge_approval_env, resolve_execution_approval)
         try:
+            resolved = resolve_execution_approval(
+                plan['action'], plan_hash=plan.get('plan_hash'),
+                approval_ref=approval_ref, change_code=change_code,
+                env=approval_env_map, data_source=self.ds,
+                tenant_id=tenant_id, target_env=env,
+                actor=user_id or operator or None)
+            approval_env_map = merge_approval_env(approval_env_map, resolved)
+            approval_label = str(
+                resolved.get('approval_label') or plan['approval_env'])
             release_gate.require_approval(
                 plan['action'], plan['approval_env'],
                 env=approval_env_map)
@@ -722,6 +735,15 @@ class MasterDataSeedService:
             revert_env = release_gate.APPROVAL_ENV_VARS[
                 SEED_REVERT_APPROVAL_ACTION]
             try:
+                resolved_revert = resolve_execution_approval(
+                    SEED_REVERT_APPROVAL_ACTION,
+                    plan_hash=plan.get('plan_hash'),
+                    approval_ref=approval_ref, change_code=change_code,
+                    env=approval_env_map, data_source=self.ds,
+                    tenant_id=tenant_id, target_env=env,
+                    actor=user_id or operator or None)
+                approval_env_map = merge_approval_env(
+                    approval_env_map, resolved_revert)
                 release_gate.require_approval(
                     SEED_REVERT_APPROVAL_ACTION, revert_env,
                     env=approval_env_map)
@@ -863,7 +885,7 @@ class MasterDataSeedService:
                 'seed_sha256': plan['seed_sha256'],
                 'plan_hash': plan['plan_hash'],
                 'status': status,
-                'approval': plan['approval_env'],
+                'approval': approval_label,
                 'applied_by': applied_by,
                 'applied_at': _now(),
                 'result': result_payload,

@@ -79,6 +79,11 @@ EVENT_ALERT_MAP: Dict[str, Dict[str, str]] = {
         'severity': 'warning',
         'summary': '包交付账本/安装态表不可用（无法确认交付状态，按不健康告警）',
     },
+    'break_glass_used': {
+        'id': 'break_glass_used',
+        'severity': 'critical',
+        'summary': '控制面 break-glass 环境变量绕过审批执行（高优告警）',
+    },
 }
 
 

@@ -1090,6 +1090,8 @@ class RulePackageDeliveryService:
                      revert_requests: Sequence[Any] = (),
                      approved_reverts: Sequence[Any] = (),
                      approval_env: Optional[Mapping[str, str]] = None,
+                     approval_ref: Optional[Any] = None,
+                     change_code: Optional[str] = None,
                      code_release_id: Optional[str] = None,
                      lifecycle_state: str = 'published',
                      platform_version: Any = None
@@ -1125,7 +1127,17 @@ class RulePackageDeliveryService:
                     'code_release_id 长度不能超过 128: %r' % (bound_release,))
         action = plan['action']
         env_var = plan['approval_env']
+        from meta.services.governance_authorization import (
+            merge_approval_env, resolve_execution_approval)
         try:
+            resolved = resolve_execution_approval(
+                action, plan_hash=plan.get('plan_hash'),
+                approval_ref=approval_ref, change_code=change_code,
+                env=approval_dict, data_source=self.ds,
+                tenant_id=tenant_id, target_env=env,
+                actor=user_id or operator or None)
+            approval_dict = merge_approval_env(approval_dict, resolved)
+            approval_label = str(resolved.get('approval_label') or env_var)
             release_gate.require_approval(action, env_var, env=approval_dict)
         except release_gate.ReleaseGateError as exc:
             raise PackageDeliveryError(
@@ -1280,7 +1292,7 @@ class RulePackageDeliveryService:
                 'status': status,
                 'previous_version': str(previous_version or ''),
                 'rollback_ref': '',
-                'approval': env_var,
+                'approval': approval_label,
                 'operator': worker_name(operator, user_name),
                 'code_release_id': (
                     bound_release if prepared['code_extension'] else ''),
@@ -1363,6 +1375,8 @@ class RulePackageDeliveryService:
             operator: str = '', user_id: Any = None,
             user_name: str = None,
             approval_env: Optional[Mapping[str, str]] = None,
+            approval_ref: Optional[Any] = None,
+            change_code: Optional[str] = None,
             revert_requests: Sequence[Any] = (),
             approved_reverts: Sequence[Any] = ()) -> Dict[str, Any]:
         """回滚扩展包安装：显式审批 revert + 关联 code_release_id 回滚步骤。"""
@@ -1396,7 +1410,16 @@ class RulePackageDeliveryService:
                 % (installation.get('installed_version'), ledger.get('version')))
         approval_dict = (
             dict(approval_env) if approval_env is not None else None)
+        from meta.services.governance_authorization import (
+            merge_approval_env, resolve_execution_approval)
         try:
+            resolved = resolve_execution_approval(
+                'config-revert', approval_ref=approval_ref,
+                change_code=change_code, env=approval_dict,
+                data_source=self.ds, tenant_id=tenant_id,
+                target_env=ledger.get('env'),
+                actor=user_id or operator or None)
+            approval_dict = merge_approval_env(approval_dict, resolved)
             release_gate.require_approval(
                 'config-revert',
                 release_gate.APPROVAL_ENV_VARS['config-revert'],
@@ -1415,6 +1438,14 @@ class RulePackageDeliveryService:
         rollback_steps: List[Dict[str, Any]] = []
         if code_release_id:
             try:
+                resolved_rollback = resolve_execution_approval(
+                    'prod-rollback', approval_ref=approval_ref,
+                    change_code=change_code, env=approval_dict,
+                    data_source=self.ds, tenant_id=tenant_id,
+                    target_env=ledger.get('env'),
+                    actor=user_id or operator or None)
+                approval_dict = merge_approval_env(
+                    approval_dict, resolved_rollback)
                 release_gate.require_approval(
                     'prod-rollback',
                     release_gate.APPROVAL_ENV_VARS['prod-rollback'],
@@ -1475,7 +1506,9 @@ class RulePackageDeliveryService:
             self, installation_id: Any, *, tenant_id: Any,
             operator: str = '', user_id: Any = None,
             user_name: str = None,
-            approval_env: Optional[Mapping[str, str]] = None
+            approval_env: Optional[Mapping[str, str]] = None,
+            approval_ref: Optional[Any] = None,
+            change_code: Optional[str] = None
             ) -> Dict[str, Any]:
         """卸载扩展包安装态（需 config-revert 审批；账本状态同步 reverted）。"""
         installation = self.get_installation(installation_id)
@@ -1494,7 +1527,16 @@ class RulePackageDeliveryService:
             }
         approval_dict = (
             dict(approval_env) if approval_env is not None else None)
+        from meta.services.governance_authorization import (
+            merge_approval_env, resolve_execution_approval)
         try:
+            resolved = resolve_execution_approval(
+                'config-revert', approval_ref=approval_ref,
+                change_code=change_code, env=approval_dict,
+                data_source=self.ds, tenant_id=tenant_id,
+                target_env=(installation.get('env') or None),
+                actor=user_id or operator or None)
+            approval_dict = merge_approval_env(approval_dict, resolved)
             release_gate.require_approval(
                 'config-revert',
                 release_gate.APPROVAL_ENV_VARS['config-revert'],
