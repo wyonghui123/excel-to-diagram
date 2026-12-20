@@ -60,9 +60,54 @@
           </span>
         </div>
         <div v-if="planSummary" class="pd-summary">
-          <div>plan_hash：{{ planSummary.plan_hash }}</div>
-          <div>动作：{{ planSummary.action || '-' }}；处置：{{ formatJson(planSummary.disposition_counts) }}</div>
-          <pre class="pd-result">{{ formatJson(planSummary.items) }}</pre>
+          <div>包：{{ planSummary.package_code }} @ {{ planSummary.version }}（前序：{{ planSummary.previous_version || '-' }}）</div>
+          <div>动作：{{ planSummary.action || '-' }}；plan_hash：{{ planSummary.plan_hash }}</div>
+          <div v-if="planSummary.report_hash">预览报告 hash：{{ planSummary.report_hash }}</div>
+          <div v-if="planSummary.requires_stage" class="pd-warning">该包需要 stage 流程，请按审批提示执行。</div>
+        </div>
+        <div v-if="planSummary" class="pd-preview">
+          <div class="pd-preview-header">
+            <span class="pd-preview-title">升级预览</span>
+            <el-button size="small" @click="downloadPreviewReport">导出预览报告 JSON</el-button>
+          </div>
+          <div class="pd-summary">
+            <span v-for="group in previewGroups" :key="group.entity" class="pd-tag">
+              {{ group.entity }}={{ group.total }}（{{ formatDispositionCounts(group.by_disposition) }}）
+            </span>
+          </div>
+          <div class="pd-form-row">
+            <el-select v-model="previewFilters.entity" size="small" clearable placeholder="按 entity 筛选">
+              <el-option v-for="value in filterOptions.entities" :key="value" :label="value" :value="value" />
+            </el-select>
+            <el-select v-model="previewFilters.disposition" size="small" clearable placeholder="按处置筛选">
+              <el-option v-for="value in filterOptions.dispositions" :key="value" :label="value" :value="value" />
+            </el-select>
+            <el-select v-model="previewFilters.reviewStatus" size="small" clearable placeholder="按审阅状态筛选">
+              <el-option v-for="value in filterOptions.reviewStatuses" :key="value" :label="value" :value="value" />
+            </el-select>
+            <el-input v-model="previewFilters.keyword" size="small" clearable placeholder="关键字（key/字段）" />
+            <span class="pd-hint">共 {{ planSummary.items.length }} 项，命中 {{ filteredPreviewItems.length }} 项</span>
+          </div>
+          <el-table :data="filteredPreviewItems" size="small" border max-height="320">
+            <el-table-column prop="component" label="组件" width="140" />
+            <el-table-column prop="entity" label="实体" width="150" />
+            <el-table-column label="业务键" min-width="160">
+              <template #default="{ row }">{{ previewKeyText(row.key) }}</template>
+            </el-table-column>
+            <el-table-column prop="predicted_disposition" label="处置" width="110" />
+            <el-table-column prop="conflict_priority" label="冲突优先级" width="130" />
+            <el-table-column prop="review_status" label="审阅状态" width="100" />
+            <el-table-column label="差异字段" min-width="150">
+              <template #default="{ row }">
+                {{ (row.changed_fields || []).join(', ') || '-' }}
+              </template>
+            </el-table-column>
+            <el-table-column label="需审批" width="80">
+              <template #default="{ row }">{{ row.requires_approval ? '是' : '-' }}</template>
+            </el-table-column>
+            <el-table-column prop="note" label="提示" min-width="110" />
+          </el-table>
+          <div v-if="!planSummary.items.length" class="pd-hint">无预览项</div>
         </div>
         <pre v-if="applyResultText" class="pd-result">{{ applyResultText }}</pre>
       </el-collapse-item>
@@ -93,14 +138,25 @@
             </template>
           </el-table-column>
         </el-table>
-        <pre v-if="detailText" class="pd-result">{{ detailText }}</pre>
+        <div v-if="detailSummary" class="pd-summary">
+          <div>账本 #{{ detailSummary.id }}：{{ detailSummary.package_code }} @ {{ detailSummary.version }}（{{ detailSummary.env }} / 租户 {{ detailSummary.tenant_id }}）</div>
+          <div>状态：{{ detailSummary.status }}；plan_hash：{{ detailSummary.plan_hash }}</div>
+          <div>操作人：{{ detailSummary.operator || '-' }}；审批：{{ detailSummary.approval || '-' }}</div>
+          <el-table :data="detailSummary.components" size="small" border>
+            <el-table-column prop="component" label="组件" width="150" />
+            <el-table-column prop="result" label="结果" width="100" />
+            <el-table-column prop="rows" label="行数" width="80" />
+            <el-table-column prop="code" label="错误码" min-width="160" />
+            <el-table-column prop="message" label="错误信息" min-width="200" />
+          </el-table>
+        </div>
       </el-collapse-item>
     </el-collapse>
   </div>
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useMessage } from '@/composables/useMessage'
 import {
   applyRulePackage,
@@ -110,9 +166,17 @@ import {
   planRulePackage,
 } from '@/services/domain/X1/ruleCenterService'
 import {
+  buildPreviewReport,
+  extractResponseError,
+  filterPreviewItems,
   formatJson,
+  groupPreviewItems,
   parseComponentKinds,
   parseJsonObject,
+  previewFilterOptions,
+  previewKeyText,
+  previewReportFileName,
+  summarizeDeploymentDetail,
   summarizeExportResult,
   summarizePlanResult,
 } from '@/views/RuleCenter/packageDelivery'
@@ -143,22 +207,42 @@ const importForm = ref({
   previous_version: '',
   manifestText: '',
 })
+const planRaw = ref(null)
 const planSummary = ref(null)
+const previewFilters = ref({
+  entity: '',
+  disposition: '',
+  reviewStatus: '',
+  keyword: '',
+})
 const applyResultText = ref('')
 
 const ledgerForm = ref({ tenant_id: '', env: '', package_code: '' })
 const deployments = ref([])
-const detailText = ref('')
+const detailSummary = ref(null)
+
+const filterOptions = computed(() =>
+  previewFilterOptions(planSummary.value?.items || []),
+)
+const previewGroups = computed(() =>
+  groupPreviewItems(planSummary.value?.items || []),
+)
+const filteredPreviewItems = computed(() =>
+  filterPreviewItems(planSummary.value?.items || [], previewFilters.value),
+)
+
+function formatDispositionCounts(counts) {
+  return Object.entries(counts || {})
+    .map(([key, value]) => `${key}:${value}`)
+    .join(' ')
+}
 
 function resetError() {
   errorText.value = ''
 }
 
 function responseError(response, fallback) {
-  if (response && response.success === false) {
-    return response.message || fallback
-  }
-  return ''
+  return extractResponseError(response, fallback)
 }
 
 async function runExport() {
@@ -203,12 +287,26 @@ function downloadZip() {
     bytes[index] = binary.charCodeAt(index)
   }
   const blob = new Blob([bytes], { type: 'application/zip' })
+  downloadBlob(blob, `${exportForm.value.package_code || 'package'}-${exportForm.value.version || '0'}.zip`)
+}
+
+function downloadBlob(blob, fileName) {
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `${exportForm.value.package_code || 'package'}-${exportForm.value.version || '0'}.zip`
+  anchor.download = fileName
   anchor.click()
   URL.revokeObjectURL(url)
+}
+
+function downloadPreviewReport() {
+  if (!planRaw.value) return
+  const report = buildPreviewReport(planRaw.value)
+  const blob = new Blob(
+    [JSON.stringify(report, null, 2)],
+    { type: 'application/json' },
+  )
+  downloadBlob(blob, previewReportFileName(report))
 }
 
 function buildImportPayload() {
@@ -243,11 +341,17 @@ async function runPlan() {
     const error = responseError(response, '生成包导入计划失败')
     if (error) {
       errorText.value = error
+      planRaw.value = null
+      planSummary.value = null
       return
     }
-    planSummary.value = summarizePlanResult(response.data || {})
+    planRaw.value = response.data || {}
+    planSummary.value = summarizePlanResult(planRaw.value)
+    previewFilters.value = { entity: '', disposition: '', reviewStatus: '', keyword: '' }
   } catch (err) {
     errorText.value = err?.message || '生成包导入计划失败'
+    planRaw.value = null
+    planSummary.value = null
   } finally {
     loading.value = false
   }
@@ -321,11 +425,13 @@ async function loadDetail(deploymentId) {
     const error = responseError(response, '查询账本详情失败')
     if (error) {
       errorText.value = error
+      detailSummary.value = null
       return
     }
-    detailText.value = formatJson(response.data || {})
+    detailSummary.value = summarizeDeploymentDetail(response.data || {})
   } catch (err) {
     errorText.value = err?.message || '查询账本详情失败'
+    detailSummary.value = null
   } finally {
     loading.value = false
   }
@@ -340,6 +446,9 @@ async function loadDetail(deploymentId) {
   color: #f56c6c;
   margin-bottom: 8px;
 }
+.pd-warning {
+  color: #e6a23c;
+}
 .pd-form-row {
   display: flex;
   flex-wrap: wrap;
@@ -347,7 +456,8 @@ async function loadDetail(deploymentId) {
   margin-bottom: 8px;
   align-items: center;
 }
-.pd-form-row .el-input {
+.pd-form-row .el-input,
+.pd-form-row .el-select {
   width: 200px;
 }
 .pd-summary {
@@ -365,6 +475,21 @@ async function loadDetail(deploymentId) {
 .pd-hint {
   font-size: 12px;
   color: #909399;
+}
+.pd-preview {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #ebeef5;
+}
+.pd-preview-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.pd-preview-title {
+  font-weight: 600;
+  font-size: 13px;
 }
 .pd-result {
   margin-top: 8px;

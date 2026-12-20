@@ -594,6 +594,13 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
    可选层加一次 Playwright smoke（前端 e2e 基建已存在时）。验收：前端 ESLint 0 error + Vitest 通过；
    后端 API 测试不回归。
 
+**状态**：已完成（2026-12-20）：`packageDelivery.js` 新增 `summarizePlanResult` 扩展（包/版本/前序版本/report_hash）、
+`previewFilterOptions` / `groupPreviewItems` / `filterPreviewItems` / `buildPreviewReport` / `previewReportFileName` /
+`summarizeDeploymentDetail` / `extractResponseError`（筛选项与分组全部从 plan 响应动态派生，不在前端复制枚举）；
+`PackageDeliveryPanel.vue` 新增"升级预览"区（分组统计、entity/处置/审阅状态/关键字筛选表格、差异字段/冲突优先级/审阅状态、
+导出预览报告 JSON 原样透传 plan 响应且不重算 hash、错误态清空预览）、部署详情改为结构化只读组件结果表（含错误码/错误信息）；
+`packageDelivery.spec.js` 12 passed；改动文件 ESLint 0 error；后端 API 契约未改。
+
 ### 14.4 AI-L4r：主数据种子运行时（独立账本/审批/行级错误）
 
 **范围**：只做 L4 种子导入轨，继续保持与 Customizing Package / `package_deployments` 隔离；不写业务交易数据
@@ -675,7 +682,7 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 | CD-6a（已完成 2026-12-20） | P0 | 属性值层读取回退（生效定义 id 优先、同 code 降层回退、写路径/停用/提升语义不变） | CD-6 | provider/layered 单测全绿；provider + layered 回归 |
 | CD-6b（已完成 2026-12-20） | P0 | scope/物料组模板稳定业务引用（schema 字段 + v628 回填 + 导出/plan/apply 解析 + 旧包兼容） | CD-6a 可并行 | v628 迁移探针/策略通过，跨实例双库 roundtrip、package 测试 16 passed，`rule_model_audit --strict` 0 error/warning |
 | CD-6c（已完成 2026-12-20） | P0 | SSOT/元数据守卫补强（`attribute_origin` ↔ 三表 provenance/业务键/无 enum_values；`package_delivery_contract` ↔ `package_deployments.yaml`；component kind ↔ 运行时适配器齐全；adapter 字段派生/硬编码字段清单检查；正负向守卫测试） | CD-6、AI-L11 | `rule_model_audit --strict` 与 phase0 守卫正负向测试全绿（细则 §14.10） |
-| CD-4u | P1 | 升级预览/冲突审阅 UI 最小补齐（只渲染 plan 响应、导出报告、部署详情） | CD-4 UI | ESLint 0 error + Vitest/契约通过 |
+| CD-4u（已完成 2026-12-20） | P1 | 升级预览/冲突审阅 UI 最小补齐（只渲染 plan 响应、导出报告、部署详情） | CD-4 UI | ESLint 0 error + Vitest 12 passed/契约通过 |
 | AI-L4r | P1 | 主数据种子运行时（`seed_deployments` + plan/apply/审批/行级错误/API） | AI-L4 契约、release_gate | v628 迁移、seed 服务/API 测试、seed 不入包守卫 |
 | AI-L6r | P2 | 扩展包安装态 + 完整安装/升级/回滚/托管属性/push 白名单运行时 | AI-L6 契约、CD-4、AI-L4r | 安装升级回滚/篡改 fail-closed/覆盖保留测试 |
 | AI-L8 | P2 | 发布列车契约/expand-contract/feature flag/N-1 兼容/runbook | AI-L0、CD-4、AI-L6r | 契约负向/runbook/doc_ssot 通过 |
