@@ -242,6 +242,9 @@ fields:
     semantics:
       meaning: 组件应用结果明细
       data_category: code
+      json_contract:
+        type: array
+        description: 组件 apply 结果数组；元素键与校验由 tools/lib/package_delivery_contract.py 组件结果契约负责（component/result/rows/code/message 等），运行期表仅服务层写入
     ui:
       widget: textarea
 

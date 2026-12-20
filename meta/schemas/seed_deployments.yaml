@@ -194,6 +194,9 @@ fields:
     semantics:
       meaning: 行级导入结果明细
       data_category: code
+      json_contract:
+        type: object
+        description: 行级结果/错误对象（row_no/key/action/result/code/message 等），形状由 meta/core/master_data_seed_contract.py 契约校验，运行期表仅服务层写入
     ui:
       widget: textarea
 

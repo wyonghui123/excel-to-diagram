@@ -155,6 +155,9 @@ fields:
     semantics:
       meaning: 扩展包托管属性快照
       data_category: code
+      json_contract:
+        type: object
+        description: managed_properties/组件清单/升级模式等快照对象（不含 payload），键由 meta/core/extension_package_contract.py 契约校验，运行期表仅服务层写入
     ui:
       widget: textarea
 
