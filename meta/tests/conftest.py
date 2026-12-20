@@ -871,6 +871,31 @@ def platform_migrated_seed(request):
     return tds.make_seed(request)
 
 
+@pytest.fixture(scope='session', autouse=True)
+def _p2_auto_seed_session(request, tmp_path_factory):
+    """[P2 批 56] opt-in 会话级 PG 种子绑定（`P2_SESSION_SEED=1`）。
+
+    仅在 PG 后端且显式开启时生效：整轮 pytest 进程只克隆一次种子 schema 并
+    跨文件复用，避免每个测试模块各自定义同名夹具导致「每文件一次克隆」。
+    """
+    if os.environ.get('P2_SESSION_SEED') != '1':
+        yield
+        return
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() != _db.BACKEND_PG:
+        yield
+        return
+    seed = request.getfixturevalue('platform_migrated_seed')
+    from meta.tests import test_db_support as _tds
+    _tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _tds.release_session_env()
+
+
 def _build_sqlite_platform_seed(request):
     """[TEST-EFF P0-3] 全量 YAML 基线 + 全量迁移后的库, 按内容哈希落盘缓存。
 

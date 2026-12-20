@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1063** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1066** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -794,6 +794,25 @@
   - 241 个非 winner 候选全部还原，未改动业务代码/其他会话文件；
   - 剩余 11 个静态守卫中 `core/test_fulfillment_static_scan.py`（15p/1f）、`architecture/test_rule_governance_guards.py`（5p/2f）、`architecture/test_rule_execution_guards.py`（6p/1f）、`test_layering_contract.py` 等因其他会话在途改动/基线漂移失败，本批未改；全量 241 试探仍顺延，下一批按小波（3–4 worker、单 chunk 3–4 文件、唯一端口）执行。
 
+### P2 第五十六批批次记录（2026-12-20，共享会话种子夹具提速 + 导入导出 helper PG 化）
+
+- **批量慢的真正根因（定位并修复）**：
+  - 批 51–55 每个候选文件末尾追加了**同名模块级**会话夹具 `_p2_bind_pg_seed_session`；pytest 按模块区分 FixtureDef，等价于每个文件都克隆/销毁一次 562 表种子 schema，而不是「每进程一次」，也未跨文件复用；
+  - `meta/tests/conftest.py` 新增 opt-in 会话级夹具 `_p2_auto_seed_session`（仅 `P2_SESSION_SEED=1` 且 PG 后端生效，默认零开销）：整轮 pytest 进程只克隆一次种子 schema 并 `tenant_scope(1)` 跨文件复用；
+  - 实测提速：4 文件 55 用例 43.6s 完成（旧每文件克隆方式下 4 文件 17 用例即需 399s）；单文件 50 用例 63.7s（其中首个 setup 61s 为一次性种子克隆 + 共享 app 初始化）。
+- **批量试跑结果**：
+  - 严格候选 136（剔除白名单、dirty、直连 sqlite3/SQLiteAdapter/迁移/禁用 helper、测试参数 `db/ds/platform_migrated_seed`）全量 PG 试跑，另对 ≤8 用例的 50 个小文件快扫；**0 个直接通过**；
+  - 失败主因：间接经 sqlite 测试 env helper 触发禁用驱动、`architecture.db` 禁用驱动、以及其他会话在途改动导致的静态守卫/声明基线漂移；说明剩余候选需逐个定向修复，无「直接批量放行」余量。
+- **定向修复（1 个共享 helper 带出 3 个双绿文件）**：
+  - `meta/tests/shared/import_export_helpers.py::_first_existing_version_id`：PG 后端改走 `get_platform_data_source()`（复用会话种子绑定）且不再调用 `require_sqlite_scaffold`；products 插入显式带 `tenant_id=1` 与布尔 `TRUE`（PG 模板 `products.tenant_id` 默认值依赖 `app.tenant_id` GUC，直接走默认会报 `unrecognized configuration parameter "app.tenant_id"`）；SQLite 分支保持原样；
+  - 3 个 winner 文件补回标准模块级会话夹具，保证普通 `test.py --db pg --file` 独立运行同样通过。
+- **结果**：**3 个文件 PG+SQLite 双绿**纳入白名单（**1063 → 1066**，路径零缺失/零重复；各 3/3 trusted）：
+  - `meta/tests/test_import_export_export_api.py`：PG 58 passed / 5 skipped / 0 failed / 0 errors；SQLite 63 passed / 0 skipped；
+  - `meta/tests/test_import_export_import_api.py`：PG 31 passed / 3 skipped / 0 failed；SQLite 31 passed / 3 skipped；
+  - `meta/tests/service/transaction/test_transaction_consistency.py`：PG 10 passed / 0 failed；SQLite 10 passed / 0 failed；
+  - 合计 PG **99 passed / 8 skipped / 0 failed / 0 errors**，SQLite **104 passed / 3 skipped / 0 failed / 0 errors**。PG 额外 5 个 skipped 为业务对象/关系数据缺失触发的既有 `pytest.skip` 分支（PG 种子暂无该部分数据）。
+- **未纳入**：其余 133 个候选保持 HEAD 未改动；临时白名单注入已重建恢复为 HEAD + 3 个 winner；批量扫描临时脚本/输出已清理。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -856,3 +875,4 @@
 | 2026-12-20 | P2 第五十三批 | 大批量：strong 前两块 180 + clean/weak 剩余 102 试跑；`_vendor_invoice_helpers.make_env` PG 兼容连接化 + `v_project_labor` 视图 GROUP BY 补列 + `benefit_self_service` 排序 `NULLS LAST` + 4 个用例夹具 `new_compat_conn()` 化（含 `BIGINT` 整数边界列）；14 文件 PG+SQLite 双绿纳入白名单（1038 → 1052），PG 289 passed / 4 skipped、SQLite 290 passed / 3 skipped（各 14/14 trusted，总 293），452 个非 winner 文件按 HEAD 还原（`api/test_master_data_seed_api.py` 实跑双绿但被其他会话暂存删除，未纳入），见 §11 |
 | 2026-12-20 | P2 第五十四批 | 大批量：strong 剩余 172 全量 PG 试跑（0 直接通过）+ 兼容层事务语句委托适配器真实事务（PG/SQLite）+ `PRAGMA ignore_check_constraints` 写路由 + 8 个单点自建库业务测试 PG 化（夹具 `new_compat_conn()`/双引号字面量/PG CHECK 分支/显式事务/`workflow_run_id VARCHAR(200)`/PG 唯一索引 `COALESCE(valid_from, '-infinity'::timestamp)`）；8 文件 PG+SQLite 双绿纳入白名单（1052 → 1060），PG 176 passed / 0 skipped、SQLite 176 passed / 0 skipped（各 8/8 trusted，总 176），163 个非 winner 文件按 HEAD 还原，见 §11 |
 | 2026-12-20 | P2 第五十五批 | 提速基础设施：PG 种子克隆改管理连接直连（70–190s → 13.6s，约 8x）+ conftest opt-in `P2_PER_FILE_JSONL` 逐用例归因；3 个静态守卫文件 PG+SQLite 双绿纳入白名单（1060 → 1063），PG 628 passed / SQLite 628 passed（各 3/3 trusted）；241 个非 winner 候选按 HEAD 还原，全量试探因 PG 每文件数据源初始化约 45s 顺延，见 §11 |
+| 2026-12-20 | P2 第五十六批 | 共享会话种子夹具 `P2_SESSION_SEED=1`（整轮进程只克隆一次，4 文件 55 用例 43.6s）+ 导入导出 helper `_first_existing_version_id` PG 化；3 个文件双绿纳入白名单（1063 → 1066），PG 99 passed / 8 skipped、SQLite 104 passed / 3 skipped（各 3/3 trusted）；其余 133 个严格候选 0 直接通过，见 §11 |

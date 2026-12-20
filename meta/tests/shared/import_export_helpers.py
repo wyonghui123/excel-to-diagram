@@ -28,18 +28,33 @@ def _first_existing_version_id() -> int:
     [2026-11-19] version_id 已有 value_help 校验，空表时回退 1 会直接创建失败，
     因此改为按需补基线数据。
     """
+    from meta.core import db_backends as _db
     from meta.tests import test_db_support as _tds
-    _tds.require_sqlite_scaffold(
-        'meta.tests.shared.import_export_helpers::_first_existing_version_id')
-    ds = get_data_source('sqlite', database=get_test_db_path())
+    is_pg = _db.resolve_test_backend() == _db.BACKEND_PG
+    if is_pg:
+        # [P2 批 56] PG 后端：使用会话种子绑定的平台数据源（禁止回落 SQLite）
+        from meta.core.datasource import get_platform_data_source
+        ds = get_platform_data_source()
+    else:
+        _tds.require_sqlite_scaffold(
+            'meta.tests.shared.import_export_helpers::_first_existing_version_id')
+        ds = get_data_source('sqlite', database=get_test_db_path())
     row = ds.execute("SELECT id FROM versions ORDER BY id LIMIT 1").fetchone()
     if not row:
         now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        bool_true = 'TRUE' if is_pg else '1'
         # 用 INSERT OR IGNORE：同一测试进程内多次调用 / 并发初始化不应冲突
-        ds.execute(
-            "INSERT OR IGNORE INTO products "
-            "(name, code, description, is_active, created_at, created_by) "
-            "VALUES ('测试产品', 'TEST_PRODUCT', '', 1, ?, 'system')", [now])
+        if is_pg:
+            # PG 模板 products.tenant_id 默认值读取 app.tenant_id GUC，显式给默认租户
+            ds.execute(
+                "INSERT OR IGNORE INTO products "
+                "(name, code, description, is_active, tenant_id, created_at, created_by) "
+                "VALUES ('测试产品', 'TEST_PRODUCT', '', TRUE, 1, ?, 'system')", [now])
+        else:
+            ds.execute(
+                "INSERT OR IGNORE INTO products "
+                "(name, code, description, is_active, created_at, created_by) "
+                "VALUES ('测试产品', 'TEST_PRODUCT', '', 1, ?, 'system')", [now])
         product = ds.execute(
             "SELECT id FROM products WHERE code = 'TEST_PRODUCT' LIMIT 1").fetchone()
         product_id = product[0] if not isinstance(product, dict) else product['id']
@@ -47,8 +62,8 @@ def _first_existing_version_id() -> int:
             "INSERT OR IGNORE INTO versions "
             "(product_id, name, description, is_current, visibility, "
             " created_at, created_by) "
-            "VALUES (?, 'v1.0', '测试基线版本', 1, 'public', ?, 'system')",
-            [product_id, now])
+            "VALUES (?, 'v1.0', '测试基线版本', %s, 'public', ?, 'system')"
+            % bool_true, [product_id, now])
         row = ds.execute("SELECT id FROM versions ORDER BY id LIMIT 1").fetchone()
     return row[0] if not isinstance(row, dict) else row['id']
 
