@@ -505,7 +505,7 @@
 ## L21: 规则模型收尾受控项（2026-12-19 记录）
 
 > 来源：M9b/M10a/M10c/M9c-0/M10b-0 收尾复审。
-> 状态：受控待办，未排期；M9c-1/2 与 M10b-1+ 仍遵守 ADR-0002 与 spec §15.8 门禁。
+> 状态：受控待办，未排期；M9c-1/2 与 M10b-1+ 仍遵守 ADR-0002 与 spec §15.8 门禁。§15.3/ADR-0002 Q1–Q8 目标规格已细化充分（2026-12-20 SSOT 复审确认，无需继续细化）；触发后直接按 §15.3 切片实施。
 
 - [ ] **21.1 M9c-1（Rule Package 运行时草稿层）**：三张包表 schema/迁移、`stage_bundle` 只写 draft、包 code/namespace/依赖环校验接入服务与 CLI validate/install --mode draft；按 ADR-0003 作为通用 Customizing Transport 的 `rule_model` component 设计，不与种子类配置混用 apply 策略；不改发布事务；需真实多租户/模板分发触发。
 - [ ] **21.2 M9c-2（包激活/回滚/严格模式）**：从 `rule_config_publish_service` 抽共享 `publish_in_tx`，实现 activate/disable/rollback、包归属 key 只读、`RULE_PACKAGE_STRICT` 门禁与健康暴露；依赖 ADR-0002 Q1–Q8 方案与 diff 回归。

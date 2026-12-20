@@ -483,7 +483,7 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 - 本方案方向与仓库“元数据模型驱动”一致（schema YAML + owner 模块 + 派生视图 + 审计守卫）；Phase 0–2 已落码，Phase 3 中 CD-4/CD-5/CD-6 运行时与 UI 最小页签、AI-L4r 种子运行时、AI-L6r 扩展包完整安装升级回滚、AI-L8 发布列车/feature flag/回滚手册与 AI-L9r health/alert/backup 联动均已完成（2026-12-20）；剩余项为受控未排期的 M9c-1/2（TODO 21.1/21.2）及 §13.5 属性值层遗留风险；
 - 2026-12-19 已清零三项主要债务：**`doc_flow_rule` schema/租户覆盖（CD-3）**、**component registry/manifest owner（CD-4 契约前置）**、**`RULE_TARGETS` 遗留目标 schema 派生（`semantics.rule_target`）**；2026-12-20 CD-4/CD-5/CD-6 运行时切片已收口（7 类 component 适配器 + 属性三层 provenance 解析），AI-L4r/AI-L6r/AI-L8/AI-L9r 已落码并纳入 `metadata_driven` 漂移守卫；
 - Phase 0 已落码 AI-L0（ADR-0004）/ AI-L2（`meta/tools/layer_acceptance.py`）/ AI-L1、AI-L10、AI-L11（`rule_model_audit` 的 `layered_delivery`、`doc_ssot`、`metadata_driven` 检查及正负向测试）；CD-3/CD-4/CD-6 均已按上述要求扩展并跑统一测试/审计；
-- 属性字典遗留风险（CD-6）：值表行按 `attribute_id` 绑定生效定义，层切换（平台/基线/租户覆盖）后旧层值的读取回退或重键迁移策略待评估；`attribute_scope.attribute_id` 与 `item_group_attributes.item_group_id` 的跨实例 CP 分发仍需按稳定业务编码重映射补充测试。
+- 属性字典遗留风险（CD-6）：**已于 2026-12-20 清零**：CD-6a 值层回退由 `meta/core/attribute_provider.py` 实现——生效定义 id 优先、同 code 降层回退、写路径不重键历史值、停用/提升语义不变（`test_attribute_layered_origin.py::test_provider_value_falls_back_across_definition_layers`）；CD-6b 以稳定业务编码 `attribute_code`/`item_group_code`（`v628`）完成跨实例重映射、旧包兼容与未知编码 fail-closed（`test_rule_package_delivery_service.py` 跨实例双库 roundtrip、未知编码零写入、旧包 `legacy_reference` 用例）；无剩余遗留风险。
 
 ---
 
@@ -769,10 +769,10 @@ apply（`seed-apply` 审批 fail-closed、显式 revert 双审批、业务键幂
 
 | 维度 | 已适配 | 尚未适配 / 待办 |
 |---|---|---|
-| 开发（本地/CI 验收工具） | `test.py` 唯一测试入口；`lint_tests` ratchet（CI Lint 阻断）；`rule_model_audit --strict`（CI schema-check 阻断，含 `layered_delivery`/`doc_ssot`/`metadata_driven`/`extension_governance`）；`metadata_gate migration_policy` + SQLite/PG snapshot 漂移检查（CI schema-check）；`layer_acceptance` 已补新运行时/API/CD-6 测试入口；CI 守卫已纳入 `tools/tests/test_package_delivery_contract.py`；pre-commit schema/tenant/uid/layering 守卫 | `layer_acceptance` 尚未作为 CI 强制 job（当前为本地/命令入口）；`tools/tests` 其余守卫需继续按需登记 CI；迁移契约测试中的在途命名问题由对应 owner 清理 |
-| 部署（发布/路径/审批） | `tools/config/deploy_topology.yaml` staging/prod 已声明 `packages_root`/`extensions_root` 且通过重叠校验；`release_manifest` canonical sha256；`release_gate.APPROVAL_ENV_VARS` 已登记 `package-install/package-upgrade/config-apply/config-revert/seed-apply`；`tools/lib/package_delivery_contract.py` 契约与测试已接 CI；AI-L6r 扩展包安装态/升级/回滚运行时（v630）已落；AI-L8 发布列车契约/feature flag 运行时（v631）/回滚 runbook 已落 | package apply 目前走运行时 API/账本，不由 `staging_round`/`prod_deploy_orchestrator` 直接编排 |
-| 运维（健康/告警/备份） | `backup_ops`/`health_gate`/`alert_monitor`/监控目标生成等既有基础工具可用；`package_deployments`/`seed_deployments` 随迁移落库并可由数据库级备份覆盖；AI-L9r 已落 `package_delivery_ops`（健康摘要/告警事件映射/备份覆盖清单/恢复演练账本校验）、`/api/v2/rules/health` 新增 `package_delivery` 摘要与告警、`recover_db --drill` 报告新增 `checks.ledger_tables`、重放冲突写审计 | 规则模型/包交付健康检查仍经既有 HTTP `/health` + 规则健康接口提供，未额外写入 topology `health_check.checks`（避免依赖需鉴权路由） |
-| 持续迭代（文档/待办） | spec/TODO 状态同步；§14 补齐任务分级与验收；`doc_ssot` 审计阻止重复清单；AI-L0/L1/L2/L5/L10/L11、CD-6a/CD-6b/CD-6c、CD-4u、AI-L4r、AI-L6r、AI-L8、AI-L9r 均已完成（2026-12-20） | M9c-1/2 仍受控未排期；属性值层遗留风险（§13.5）待评估；`layer_acceptance` 尚未作为 CI 强制 job |
+| 开发（本地/CI 验收工具） | `test.py` 唯一测试入口；`lint_tests` ratchet（CI Lint 阻断）；`rule_model_audit --strict`（CI schema-check 阻断，含 `layered_delivery`/`doc_ssot`/`metadata_driven`/`extension_governance`）；`metadata_gate migration_policy` + SQLite/PG snapshot 漂移检查（CI schema-check）；`layer_acceptance` 已补新运行时/API/CD-6 测试入口；CI 守卫已纳入 `tools/tests/test_package_delivery_contract.py` 与 `tools/tests/test_package_delivery_ops.py`；pre-commit schema/tenant/uid/layering 守卫 | `layer_acceptance` 尚未作为 CI 强制 job（当前为本地/命令入口，已接受）；`tools/tests` 其余守卫需继续按需登记 CI；迁移契约测试中的在途命名问题由对应 owner 清理 |
+| 部署（发布/路径/审批） | `tools/config/deploy_topology.yaml` staging/prod 已声明 `packages_root`/`extensions_root` 且通过重叠校验；`release_manifest` canonical sha256；`release_gate.APPROVAL_ENV_VARS` 已登记 `package-install/package-upgrade/config-apply/config-revert/seed-apply`；`tools/lib/package_delivery_contract.py` 契约与测试已接 CI；AI-L6r 扩展包安装态/升级/回滚运行时（v630）已落；AI-L8 发布列车契约/feature flag 运行时（v631）/回滚 runbook 已落 | 已接受偏差：package apply 走运行时 API/账本，暂不接入 `staging_round`/`prod_deploy_orchestrator` 编排（待真实发布编排需求触发） |
+| 运维（健康/告警/备份） | `backup_ops`/`health_gate`/`alert_monitor`/监控目标生成等既有基础工具可用；`package_deployments`/`seed_deployments`/`extension_package_installations` 随迁移落库并可由数据库级备份覆盖；AI-L9r 已落 `package_delivery_ops`（健康摘要/告警事件映射/备份覆盖清单/恢复演练账本校验）、`/api/v2/rules/health` 新增 `package_delivery` 摘要与告警、`recover_db --drill` 报告新增 `checks.ledger_tables`、重放冲突写审计 | 已接受偏差：规则/包交付健康检查经既有 HTTP `/health` + 规则健康接口提供，未额外写入 topology `health_check.checks`（该接口需鉴权，不新增匿名探测面） |
+| 持续迭代（文档/待办） | spec/TODO/SSOT 矩阵状态同步；§14 补齐任务分级与验收；`doc_ssot` 审计阻止重复清单；AI-L0/L1/L2/L5/L10/L11、CD-6a/CD-6b/CD-6c、CD-4u、AI-L4r、AI-L6r、AI-L8、AI-L9r 均已完成（2026-12-20）；属性值层遗留风险已由 CD-6a/CD-6b 清零（§14.11） | M9c-1/2 仍受控未排期（ADR-0002 D6 触发门禁，目标细化已充分）；`layer_acceptance` 尚未作为 CI 强制 job（已接受）；其余受控项见 TODO L21 |
 
 ### 14.10 CD-6c：SSOT / 元数据守卫补强（2026-12-20 审查）
 
@@ -810,3 +810,24 @@ apply（`seed-apply` 审批 fail-closed、显式 revert 双审批、业务键幂
 `METADATA_PACKAGE_LEDGER_DRIFT` / `METADATA_RUNTIME_TABLE_UNREGISTERED` / `METADATA_COMPONENT_ADAPTER_MISSING` /
 `METADATA_ADAPTER_FIELDS_HARDCODED`），并清理 `doc_conversion` JSON 字段清单与 `attribute_scope` 键字段硬编码；
 `test_rule_layered_phase0_guards.py` 新增 5 个正负向守卫用例（共 22 passed）。
+
+### 14.11 细化充分性评估与 SSOT 复审（2026-12-20，第二轮）
+
+**结论：本 spec 的细化已充分，无需为既有任务继续补设计细节。** 依据：
+- Phase 0–3 任务表（§7、§14.8）中 CD-1..CD-6（含 CD-4u/CD-6a/b/c）、AI-L0..AI-L11（含 AI-L4r/AI-L6r/AI-L8/AI-L9r）均已完成并带验收命令与通过记录；§14.1–§14.10 已把每个增量的问题、方案、涉及文件、测试与状态写全；
+- 唯一未落码项 M9c-1/2 的目标规格已在 `spec-rule-model-evolution-2026-12-18.md §15.3`（三表字段/所有权/依赖/状态机/严格模式/CLI/测试）与 `ADR-0002` Q1–Q8、D6 触发门禁细化到可直接排期切片，触发前无需重复细化；
+- 已接受偏差（非待办，显式记录避免反复审视）：
+  1. package apply 走运行时 API + `package_deployments` 账本，未接入 `staging_round`/`prod_deploy_orchestrator`（避免在真实发布编排需求前扩写环境编排）；
+  2. 规则/包交付健康摘要经 `/api/v2/rules/health` 暴露，未写入 topology `health_check.checks`（该路由需鉴权，避免为探针新增公网/匿名面）；
+  3. `layer_acceptance` 作为本地/命令验收入口（已含 L0/L1 新测试与 `tools/tests/test_package_delivery_ops.py`），暂不作为 CI 强制 job；CI 已登记 `tools/tests` 显式清单中的包交付/运维守卫；
+  4. feature flag 覆盖通过 `release_flag_service`/环境变量服务级操作，暂无管理 API/UI（默认关闭 + fail-closed，开启属发布动作）。
+
+**SSOT 复审记录（本轮修正的文档漂移）**：
+- §13.5 属性值层“遗留风险”与 §14.1/§14.2“已完成”矛盾 → 改为按 CD-6a/CD-6b 已完成事实与测试证据收敛；
+- 消费文档 `spec-rule-model-evolution-2026-12-18.md §15.15.5`（CD-4/CD-5/CD-6 状态与“执行顺序建议”）、`§15` 状态行仍写“运行时待门禁/未排期” → 同步为已完成（2026-12-20）并引用本文 §14；
+- 代码 owner／schema 漂移守卫已覆盖新增运行时表与 owner：`attribute_origin`、`package_delivery_contract`、`extension_package_contract`（`INSTALLATION_*`/`INSTALLATION_KEY_FIELDS`）、`release_train_contract`（`FEATURE_FLAG_TABLE`/`FEATURE_FLAG_FIELDS`/`RELEASE_FEATURE_FLAGS` 默认关闭），运维探针表名/必填列从各 owner 导入；
+- 文档消费约束：runbook 审批点只写动作名并引用 `release_gate.py`；`gen_capability_matrix` 生成物已按干净 HEAD 重新生成（含 `seed_deployments`/`extension_package_installations`/`feature_flag_overrides`）。
+
+**后续触发时再做（非当前细化缺口）**：
+1. M9c-1/2：需满足 `ADR-0002 D6` 任一真实触发条件后按 §15.3 切片实施；
+2. M10b-1+（字段策略运行期）、M10c 剩余 where-used 索引（含 M9c-1 包表落地后的 `packages` 分组）、M10a 扩展启动装配：见 `docs/TODO_LONGTERM.md` L21，皆受控未排期。
