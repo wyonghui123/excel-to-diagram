@@ -278,12 +278,15 @@ fields:
     nullable: true
     description: 失效日期；空 = 当前有效
     semantics:
-      meaning: 失效日期（空 = 当前有效）
+      meaning: 失效日期（空 = 当前有效；服务维护，换件/拆除时写入）
+      readonly_always: true
+      import_visible: false
       filterable: true
       filter_type: date
       filter_label: 失效日期
     ui:
       widget: date
+      editable: false
       fieldGroup: 生效
       fieldGroupPosition: 20
 
@@ -304,13 +307,16 @@ fields:
         color: info
         is_initial: true
     semantics:
-      meaning: 装配行来源
+      meaning: 装配行来源（服务维护；ITEM_STRUCTURE=设计 BOM 展开，MANUAL=手工偏差）
+      readonly_always: true
+      import_visible: false
       filterable: true
       filter_type: enum
       filter_label: 来源
       filter_scope: local
     ui:
       widget: select
+      editable: false
       fieldGroup: 来源
       fieldGroupPosition: 10
 
@@ -319,9 +325,11 @@ fields:
     type: integer
     db_column: source_structure_line_id
     nullable: true
-    description: 来源设计 BOM 行（source=ITEM_STRUCTURE 时填写）
+    description: 来源设计 BOM 行（服务写，仅 source=ITEM_STRUCTURE 时填写）
     semantics:
-      meaning: 设计 BOM 行引用
+      meaning: 设计 BOM 行引用（服务写，仅 source=ITEM_STRUCTURE）
+      readonly_always: true
+      import_visible: false
       display:
         type: association
         target_type: item_structure_line
@@ -347,6 +355,7 @@ fields:
             width: 120
     ui:
       widget: select
+      editable: false
       relation: item_structure_line
       multiple: false
       clearable: true
@@ -387,13 +396,16 @@ fields:
         label: 已拆除
         color: info
     semantics:
-      meaning: 装配行状态
+      meaning: 装配行状态（服务维护；ACTIVE=当前有效，REPLACED=已更换，REMOVED=已拆除）
+      readonly_always: true
+      import_visible: false
       filterable: true
       filter_type: enum
       filter_label: 状态
       filter_scope: local
     ui:
       widget: select
+      editable: false
       fieldGroup: 生效
       fieldGroupPosition: 30
 
@@ -474,3 +486,59 @@ ui_view_config:
         label: 生效与来源
         type: fields
         fields: [valid_from, valid_to, status, source, source_structure_line_id, deviation_reason, note]
+
+action_runtime:
+  - action_ref: equipment_bom_line.register_baseline
+    handler: meta.services.equipment_bom_actions:register_baseline_handler
+    description: "按设计 BOM 生成设备首次装配基线（幂等；已初始化不重复生成）"
+    reason: "需校验设备/结构行归属并批量写入实际装配行"
+    permission: equipment_bom_line:create
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [equipment_id]
+      properties:
+        equipment_id: {type: integer}
+        structure_id: {type: integer}
+        deviations: {type: array}
+        effective_at: {type: string}
+        actor: {type: string}
+  - action_ref: equipment_bom_line.replace_component
+    handler: meta.services.equipment_bom_actions:replace_component_handler
+    description: "换件/偏差登记（旧行 REPLACED + 新行 ACTIVE，同事务）"
+    reason: "需保证换件时间链、结构行归属与偏差原因"
+    permission: equipment_bom_line:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [equipment_id, position_no, item_id]
+      properties:
+        equipment_id: {type: integer}
+        position_no: {type: string}
+        item_id: {type: integer}
+        qty: {type: number}
+        uom_id: {type: integer}
+        serial_number_id: {type: integer}
+        source: {type: string}
+        source_structure_line_id: {type: integer}
+        deviation_reason: {type: string}
+        effective_at: {type: string}
+        actor: {type: string}
+  - action_ref: equipment_bom_line.remove_component
+    handler: meta.services.equipment_bom_actions:remove_component_handler
+    description: "拆除装配位（旧行 REMOVED + 失效日期，同事务）"
+    reason: "需校验当前行与生效日并保留拆除原因"
+    permission: equipment_bom_line:update
+    governance: audit
+    idempotent: true
+    input_schema:
+      type: object
+      required: [equipment_id, position_no]
+      properties:
+        equipment_id: {type: integer}
+        position_no: {type: string}
+        effective_at: {type: string}
+        reason: {type: string}
+        actor: {type: string}
