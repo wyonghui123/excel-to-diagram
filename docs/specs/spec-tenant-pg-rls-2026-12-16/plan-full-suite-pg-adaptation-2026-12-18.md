@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1060** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1063** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -775,6 +775,25 @@
   - `meta/tests/test_asset_master_guards.py` 为其他会话在途未跟踪新文件，本批对其的临时试跑改动已完整回退、不改动不纳入；
   - 失败大类：迁移类用例直连 sqlite 文件（`v437` 等）、`sql_connection_pool`/`db_config_detector`/`safe_connect` 平台库直连、`L3GlobalCache` sqlite 内存缓存、FK/PRAGMA 类 schema 测试（compat 翻译会剥离 FK 子句）、其余单点自建测试库业务用例。
 
+### P2 第五十五批批次记录（2026-12-20，提速基础设施 + 静态守卫双绿纳入）
+
+- **瓶颈定位（为何大批量慢）**：
+  - 旧夹具每个 pytest 进程首启都要 `platform_migrated_seed` → `bind_session_seed` 克隆模板 schema（562 表 + 视图 + 序列），原实现逐句走 `adapter.execute`（每条 SQL 都要过 SQLite→PG 方言翻译 + 租户改写），单进程克隆实测 70–190s（6 并发下更慢）；
+  - 原生单连接 profile：列表列举 0.19s、562 张 `CREATE TABLE (LIKE ... INCLUDING ALL)` 11.30s、`INSERT SELECT` 2.55s、547 个 identity 列 setval 1.09s、视图 0.14s；`DROP SCHEMA ... CASCADE` 单句仍会超 `max_locks_per_transaction`，保持分批 DROP TABLE；
+  - PG 侧每文件首个数据源初始化（schema/列元数据探测走适配器）另约 45s/文件，与克隆无关，是后续大批量仍需分波跑的主因。
+- **核心改造**：
+  - `meta/tests/pg_test_provider.py`：`_clone_template_into` / `_reset_identity_sequences` / `_copy_views` 改走管理连接直连（schema 限定名；identity 列单查询 + 分批 `setval`；视图创建临时切 `search_path` 并恢复），保留逐句自动提交避免超出 `max_locks_per_transaction`；克隆耗时 **70–190s → 13.6s**（约 8x），克隆后表数 563（含 runtime 表）、13 视图、非空表行数与模板一致（577 行）、548 个 identity 列校验全部合法。
+  - `meta/tests/conftest.py`：`pytest_runtest_logreport` 增加 opt-in 环境变量 `P2_PER_FILE_JSONL` 逐用例 jsonl 输出（未设置时零开销），供多文件合跑批量扫描按文件归因。
+- **扫描与试跑**：
+  - 非白名单 tracked `test_*.py` 共 420 个候选，静态硬过滤（migration / SQLiteAdapter 直构 / copy_sqlite / pool_prod）后余 244 个；
+  - 夹具分级：仅对 `architecture/`、`declaration/`、`core/`、`test_layering_contract.py` 中 AST 判定无 DB/API 依赖的 14 个纯静态守卫用 lite 夹具（仅 `tenant_scope(1)`，跳过种子克隆）；其余 230 个用完整会话种子夹具；
+  - 244 个全量 PG 扫描实测：6 并发下每 chunk 2 个 python 进程（test.py + pytest）导致 12 进程超订 8 核，且每个文件首个数据源初始化约 45s，多个 chunk 在 420–900s 超时后二分再跑，未能在本批完成，已中止并转为单文件验证静态守卫；失败样本主因是 `sqlite3`/`SQLiteAdapter` 直连违禁与静态守卫受其他会话在途改动/基线漂移影响。
+- **结果**：**3 个文件 PG+SQLite 双绿**纳入白名单（**1060 → 1063**，路径零缺失/零重复；PG **628 passed / 0 skipped / 0 failed / 0 errors**、SQLite **628 passed / 0 skipped / 0 failed / 0 errors**，各 3/3 trusted）：
+  - `declaration/test_declaration_gate_full.py`（608 passed，47s）、`core/test_release_train_contract.py`（10 passed）、`architecture/test_domain_rule_id_guards.py`（10 passed）。
+- **未纳入（已按 HEAD 字节还原）**：
+  - 241 个非 winner 候选全部还原，未改动业务代码/其他会话文件；
+  - 剩余 11 个静态守卫中 `core/test_fulfillment_static_scan.py`（15p/1f）、`architecture/test_rule_governance_guards.py`（5p/2f）、`architecture/test_rule_execution_guards.py`（6p/1f）、`test_layering_contract.py` 等因其他会话在途改动/基线漂移失败，本批未改；全量 241 试探仍顺延，下一批按小波（3–4 worker、单 chunk 3–4 文件、唯一端口）执行。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -836,3 +855,4 @@
 | 2026-12-20 | P2 第五十二批 | 大批量：`safe_connect_for_read` 平台库只读重定向钩子 + `PostgreSQLAdapter` 布尔列 0/1 字面量与绑定参数/写入值归一（schema 元数据驱动）+ 会话夹具改 PG-only 激活；clean 123 + weak 75 全量 PG 试跑（9 + 7 直接通过，定向复验 6 个），22 文件 PG+SQLite 双绿纳入白名单（1016 → 1038），PG 409 passed / 29 skipped、SQLite 411 passed / 27 skipped（各 22/22 trusted，总 438），176 个非 winner 文件按 HEAD 还原，见 §11 |
 | 2026-12-20 | P2 第五十三批 | 大批量：strong 前两块 180 + clean/weak 剩余 102 试跑；`_vendor_invoice_helpers.make_env` PG 兼容连接化 + `v_project_labor` 视图 GROUP BY 补列 + `benefit_self_service` 排序 `NULLS LAST` + 4 个用例夹具 `new_compat_conn()` 化（含 `BIGINT` 整数边界列）；14 文件 PG+SQLite 双绿纳入白名单（1038 → 1052），PG 289 passed / 4 skipped、SQLite 290 passed / 3 skipped（各 14/14 trusted，总 293），452 个非 winner 文件按 HEAD 还原（`api/test_master_data_seed_api.py` 实跑双绿但被其他会话暂存删除，未纳入），见 §11 |
 | 2026-12-20 | P2 第五十四批 | 大批量：strong 剩余 172 全量 PG 试跑（0 直接通过）+ 兼容层事务语句委托适配器真实事务（PG/SQLite）+ `PRAGMA ignore_check_constraints` 写路由 + 8 个单点自建库业务测试 PG 化（夹具 `new_compat_conn()`/双引号字面量/PG CHECK 分支/显式事务/`workflow_run_id VARCHAR(200)`/PG 唯一索引 `COALESCE(valid_from, '-infinity'::timestamp)`）；8 文件 PG+SQLite 双绿纳入白名单（1052 → 1060），PG 176 passed / 0 skipped、SQLite 176 passed / 0 skipped（各 8/8 trusted，总 176），163 个非 winner 文件按 HEAD 还原，见 §11 |
+| 2026-12-20 | P2 第五十五批 | 提速基础设施：PG 种子克隆改管理连接直连（70–190s → 13.6s，约 8x）+ conftest opt-in `P2_PER_FILE_JSONL` 逐用例归因；3 个静态守卫文件 PG+SQLite 双绿纳入白名单（1060 → 1063），PG 628 passed / SQLite 628 passed（各 3/3 trusted）；241 个非 winner 候选按 HEAD 还原，全量试探因 PG 每文件数据源初始化约 45s 顺延，见 §11 |

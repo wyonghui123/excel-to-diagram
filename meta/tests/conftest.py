@@ -1188,6 +1188,18 @@ def pytest_runtest_logreport(report):
     # （controller 会收到 worker 上报的同一份 report，不会漏计）。
     if _IS_XDIST_WORKER:
         return
+    # [P2 批 55] opt-in 逐用例 jsonl（批量扫描按文件归因；不设置 env 时零开销）
+    _p2_jsonl = os.environ.get('P2_PER_FILE_JSONL')
+    if _p2_jsonl and report.when in ('setup', 'call', 'teardown'):
+        try:
+            with open(_p2_jsonl, 'a', encoding='utf-8') as _p2_jf:
+                _p2_jf.write(json.dumps({
+                    'test': report.nodeid,
+                    'when': report.when,
+                    'outcome': report.outcome,
+                }, ensure_ascii=False) + '\n')
+        except Exception:
+            pass
     progress_file = _get_progress_file()
 
     # [QUARANTINE] --quarantine 模式下记录已恢复通过的条目, sessionfinish 提示清理

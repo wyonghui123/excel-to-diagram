@@ -451,31 +451,39 @@ def _template_has_tables(template: str) -> bool:
         cur.close()
 
 
+_CLONE_SETVAL_BATCH = 100
+
+
 def _reset_identity_sequences(adapter, schema: str, tables) -> None:
-    """克隆后把自增序列推进到 MAX(id)+1，避免后续默认插入撞已复制主键。"""
-    for tbl in tables:
-        q = _quote_ident(tbl)
-        cur = adapter.execute(
-            "SELECT column_name FROM information_schema.columns "
-            "WHERE table_schema = %s AND table_name = %s "
-            "AND (is_identity = 'YES' OR column_default LIKE 'nextval(%')",
-            [schema, tbl],
+    """克隆后把自增序列推进到 MAX(id)+1，避免后续默认插入撞已复制主键。
+
+    [P2 批 55] 走管理连接直连 + 批量 setval（原实现逐表逐列经 adapter 往返，
+    562 张表约 547 列被放大成 1600+ 条翻译后 SQL）。
+    """
+    cur = _admin().cursor()
+    try:
+        cur.execute(
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_schema = %s "
+            "AND (is_identity = 'YES' OR column_default LIKE 'nextval(%%') "
+            "ORDER BY table_name, ordinal_position",
+            (schema,),
         )
-        cols = [row[0] for row in cur.fetchall()]
-        for col in cols:
-            seq_cur = adapter.execute(
-                'SELECT pg_get_serial_sequence(%s, %s)',
-                ['%s.%s' % (schema, tbl), col],
-            )
-            row = seq_cur.fetchone()
-            seq = row[0] if row else None
-            if not seq:
-                continue
-            adapter.execute(
-                'SELECT setval(%s, COALESCE((SELECT MAX(%s) FROM %s), 0) + 1, false)'
-                % ('%s', _quote_ident(col), q),
-                [seq],
-            )
+        pairs = cur.fetchall()
+        for i in range(0, len(pairs), _CLONE_SETVAL_BATCH):
+            exprs = []
+            for tbl, col in pairs[i:i + _CLONE_SETVAL_BATCH]:
+                ref = "'%s'" % ('%s.%s' % (schema, tbl)).replace("'", "''")
+                colref = "'%s'" % col.replace("'", "''")
+                exprs.append(
+                    'setval(pg_get_serial_sequence(%s, %s), '
+                    'COALESCE((SELECT MAX(%s) FROM %s.%s), 0) + 1, false)'
+                    % (ref, colref, _quote_ident(col), _quote_ident(schema),
+                       _quote_ident(tbl))
+                )
+            cur.execute('SELECT ' + ', '.join(exprs))
+    finally:
+        cur.close()
 
 
 def _template_views(template: str):
@@ -503,47 +511,66 @@ def _copy_views(adapter, template: str, schema: str) -> None:
         for prefix in qualified:
             body = body.replace(prefix, '')
         pending.append((name, body))
-    # 视图间可能有依赖：按轮次重试直到全部创建或无法推进
-    last_error = None
-    while pending:
-        failed = []
-        progressed = False
-        for name, body in pending:
-            try:
-                adapter.execute(
-                    'CREATE OR REPLACE VIEW %s AS %s'
-                    % (_quote_ident(name), body)
-                )
-                progressed = True
-            except Exception as e:  # noqa: BLE001 - 依赖未就绪时下一轮重试
-                failed.append((name, body))
-                last_error = e
-        if not progressed:
-            raise RuntimeError(
-                'PG 种子克隆创建视图失败（%d 个未创建，首个错误: %s）'
-                % (len(failed), last_error)
-            )
-        pending = failed
+    # 视图间可能有依赖：按轮次重试直到全部创建或无法推进。
+    # [P2 批 55] 走管理连接直连；视图体里剥离了模板限定符，需临时把
+    # search_path 指向用例 schema 才能解析未限定对象。
+    cur = _admin().cursor()
+    try:
+        cur.execute('SHOW search_path')
+        saved_path = cur.fetchone()[0]
+        cur.execute('SET search_path TO %s' % _quote_ident(schema))
+        try:
+            last_error = None
+            while pending:
+                failed = []
+                progressed = False
+                for name, body in pending:
+                    try:
+                        cur.execute(
+                            'CREATE OR REPLACE VIEW %s.%s AS %s'
+                            % (_quote_ident(schema), _quote_ident(name), body)
+                        )
+                        progressed = True
+                    except Exception as e:  # noqa: BLE001 - 依赖未就绪时下一轮重试
+                        failed.append((name, body))
+                        last_error = e
+                if not progressed:
+                    raise RuntimeError(
+                        'PG 种子克隆创建视图失败（%d 个未创建，首个错误: %s）'
+                        % (len(failed), last_error)
+                    )
+                pending = failed
+        finally:
+            cur.execute('SET search_path TO %s' % saved_path)
+    finally:
+        cur.close()
 
 
 def _clone_template_into(adapter, template, schema):
-    """把模板 schema 的表/序列/视图克隆到已创建的用例 schema。"""
-    tables = _template_tables(template)
-    from meta.core.tenant_context import tenant_scope
+    """把模板 schema 的表/序列/视图克隆到已创建的用例 schema。
 
-    # 逐句自动提交（不用单个大事务）：527 张表 + 索引一次事务会超出
-    # max_locks_per_transaction，导致后续 DROP SCHEMA 报 out of shared memory。
-    with tenant_scope(1):
+    [P2 批 55] 克隆全程走管理连接直连：adapter.execute 每条 SQL 都要过
+    SQLite→PG 方言翻译 + 租户改写，1124 条克隆语句实测被放大到 70-190s；
+    直连后回到原生耗时（约 15s）。仍保持逐句自动提交（不用单个大事务）：
+    562 张表 + 索引一次事务会超出 max_locks_per_transaction。
+    """
+    tables = _template_tables(template)
+    qtpl = _quote_ident(template)
+    qsch = _quote_ident(schema)
+    cur = _admin().cursor()
+    try:
         for tbl in tables:
             q = _quote_ident(tbl)
-            adapter.execute(
-                'CREATE TABLE %s (LIKE %s.%s INCLUDING ALL)'
-                % (q, _quote_ident(template), q)
+            cur.execute(
+                'CREATE TABLE %s.%s (LIKE %s.%s INCLUDING ALL)'
+                % (qsch, q, qtpl, q)
             )
-            adapter.execute(
-                'INSERT INTO %s SELECT * FROM %s.%s'
-                % (q, _quote_ident(template), q)
+            cur.execute(
+                'INSERT INTO %s.%s SELECT * FROM %s.%s'
+                % (qsch, q, qtpl, q)
             )
+    finally:
+        cur.close()
     _reset_identity_sequences(adapter, schema, tables)
     _copy_views(adapter, template, schema)
     _ensure_pg_runtime_tables(adapter)
