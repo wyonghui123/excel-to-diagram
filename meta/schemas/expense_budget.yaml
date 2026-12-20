@@ -489,9 +489,9 @@ ui_view_config:
       - {field: period_end, width: 110}
       - {field: budget_amount, width: 130}
       - {field: status, width: 100, filterable: true, filter_type: select}
-      - {field: used_amount, label: 已用, width: 110, source: usage, format: money, test_id: usage-used}
-      - {field: reserved_amount, label: 占用, width: 110, source: usage, format: money}
-      - {field: available_amount, label: 可用, width: 110, source: usage, format: money, test_id: usage-available}
+      - {field: used_amount, label: 已用, width: 110, source: usage, computed: true, format: money, test_id: usage-used}
+      - {field: reserved_amount, label: 占用, width: 110, source: usage, computed: true, format: money}
+      - {field: available_amount, label: 可用, width: 110, source: usage, computed: true, format: money, test_id: usage-available}
     searchFields: [budget_code, name]
     filters: [status, budget_type, org_id, project_id, category_id]
     actions:

@@ -510,7 +510,8 @@ fields:
       audit_field: true
 
 validations:
-  - field: approval_policy_id
+  - id: approval_policy_exists
+    field: approval_policy_id
     rule: exists_in
     table: approval_policies
     value_column: id

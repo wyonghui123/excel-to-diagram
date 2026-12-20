@@ -580,9 +580,12 @@ SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
     'attribute_scopes',
     'batch_attribute_values',
     'doc_flow_rule',
+    'extension_package_installations',
+    'feature_flag_overrides',
     'item_attribute_values',
     'package_deployments',
     'party_attribute_values',
+    'seed_deployments',
     'supplier_form_answer',
     'supplier_form_template_version',
 })

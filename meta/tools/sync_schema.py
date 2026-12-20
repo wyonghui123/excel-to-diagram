@@ -24,6 +24,7 @@ from meta.core.datasource import DataSource, get_data_source, DataSourceFactory
 from meta.core.schema_generator import (
     SchemaGenerator, SchemaMigrator,
     allowed_check_values, normalize_sql_type, parse_schema_text,
+    RUNTIME_MANAGED_TABLES,
     rebuild_table_with_checks, resolve_tenancy, sqlite_type_affinity,
 )
 from meta.core.models import MetaObject, ObjectType
@@ -513,6 +514,9 @@ def build_expected_schema(meta_objects: List[MetaObject]) -> Dict[str, Dict[str,
         if obj.object_type in (ObjectType.VIRTUAL, ObjectType.VIEW) or not obj.table_name:
             continue
         if obj.is_view and str(getattr(obj.semantics, "category", "") or "").strip().endswith("_anchor"):
+            continue
+        # 运行期/迁移拥有 DDL 的表不进 schema 基线（与 SchemaGenerator 同口径）
+        if obj.table_name in RUNTIME_MANAGED_TABLES:
             continue
         columns = {}
         for field in obj.get_persistent_fields():

@@ -166,7 +166,7 @@ fields:
     semantics:
       meaning: 同特异性时的优先级
     ui:
-      widget: inputNumber
+      widget: number
 
   - id: effective_from
     name: 生效时间

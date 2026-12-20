@@ -343,15 +343,18 @@ fields:
       audit_field: true
 
 validations:
-  - field: effective_to
+  - id: effective_range_order
+    field: effective_to
     rule: min
     other_field: effective_from
     message: 结束日期不得早于开始日期
-  - field: max_service_days
+  - id: service_days_range_order
+    field: max_service_days
     rule: min
     other_field: min_service_days
     message: 最高服务天数不得小于最低服务天数
-  - field: max_weekly_hours
+  - id: weekly_hours_range_order
+    field: max_weekly_hours
     rule: min
     other_field: min_weekly_hours
     message: 最高周工时不得小于最低周工时

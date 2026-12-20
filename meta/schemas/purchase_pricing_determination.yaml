@@ -393,7 +393,8 @@ fields:
       audit_field: true
 
 validations:
-  - field: base_date_to
+  - id: base_date_range_order
+    field: base_date_to
     rule: min
     other_field: base_date_from
     message: 基准日期止不得早于基准日期起

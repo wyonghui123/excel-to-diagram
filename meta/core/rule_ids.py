@@ -2,7 +2,8 @@
 
 约定（spec §5）：
 - 全局 ID = ``<object_id>:<kind>:<slug>``，YAML 中只写 ``slug``（``id`` 字段）；
-- ``slug`` 正则 ``^[a-z][a-z0-9_]*$``；
+- ``slug`` 正则 ``^[a-z][a-z0-9_]*$``（``numbering`` 的 id 是取号序列 code，
+  允许大写 ``^[A-Za-z][A-Za-z0-9_]*$``，如 ``EXP_STD``）；
 - ``previous_ids`` 为历史别名（重命名时写入旧 slug 或完整旧 ID），别名唯一且不得
   与任何当前 ID / 其他别名冲突，已删除 ID（快照 retired）不得再次分配；
 - ``rules[].action_ref`` 必须能在声明词表内解析：标准动作 id、或
@@ -23,6 +24,8 @@ SNAPSHOT_FILENAME = ".rule_ids_snapshot.json"
 SNAPSHOT_PATH = SCHEMA_DIR / SNAPSHOT_FILENAME
 
 SLUG_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+#: numbering 的 id 是取号序列 code（如 EXP_STD），允许大写
+NUMBERING_SLUG_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 RULE_ID_RE = re.compile(
     r"^(?P<object>[a-z][a-z0-9_]*):(?P<kind>[a-z_]+):(?P<slug>[a-z][a-z0-9_]*)$"
 )
@@ -462,10 +465,11 @@ def lint_rule_ids(docs: Optional[Iterable] = None, *,
         if not entry.slug:
             violations.append((entry.label, entry.path, "缺少规则 id"))
             continue
-        if not SLUG_RE.match(entry.slug):
+        slug_re = NUMBERING_SLUG_RE if entry.kind == "numbering" else SLUG_RE
+        if not slug_re.match(entry.slug):
             violations.append((
                 entry.label, entry.path,
-                "规则 id slug 非法（须匹配 %s）: %r" % (SLUG_RE.pattern, entry.slug)))
+                "规则 id slug 非法（须匹配 %s）: %r" % (slug_re.pattern, entry.slug)))
         if entry.kind not in RULE_KINDS:
             violations.append((
                 entry.label, entry.path,

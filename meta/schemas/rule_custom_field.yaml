@@ -221,11 +221,11 @@ ui_view_config:
         columns:
           - fields: [object_id, field_id]
           - fields: [label, data_type]
-          - fields: [nullable, status]
+          - fields: [is_nullable, status]
           - fields: [storage_column, permission_scope]
           - fields: [description]
   detail:
     title: 自定义字段详情
     sections:
       - title: 基本信息
-        fields: [object_id, field_id, label, description, data_type, nullable, status, previous_ids, storage_column, permission_scope]
+        fields: [object_id, field_id, label, description, data_type, is_nullable, status, previous_ids, storage_column, permission_scope]

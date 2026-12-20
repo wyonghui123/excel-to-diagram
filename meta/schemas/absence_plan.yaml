@@ -406,6 +406,7 @@ fields:
     description: 已废弃（deprecated）：请改用 eligibility_profile_id；仅保留服务兜底读取，UI 隐藏只读
     semantics:
       meaning: 计划适用人群范围（旧版；已废弃）
+      readonly_always: true
       json_contract:
         type: object
         properties:
@@ -514,7 +515,8 @@ fields:
       audit_field: true
 
 validations:
-  - field: eligibility_profile_id
+  - id: eligibility_profile_exists
+    field: eligibility_profile_id
     rule: exists_in
     table: absence_eligibility_profiles
     value_column: id

@@ -572,7 +572,8 @@ fields:
       audit_field: true
 
 validations:
-  - field: qty_to
+  - id: qty_range_order
+    field: qty_to
     rule: min
     other_field: qty_from
     message: 数量上限不得小于下限（qty_to < qty_from）

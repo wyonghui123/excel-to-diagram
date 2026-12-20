@@ -527,7 +527,8 @@ fields:
       audit_field: true
 
 validations:
-  - field: effective_to
+  - id: effective_range_order
+    field: effective_to
     rule: min
     other_field: effective_from
     message: 结束日期不得早于开始日期

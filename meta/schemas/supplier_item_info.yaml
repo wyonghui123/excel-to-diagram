@@ -519,7 +519,8 @@ fields:
       audit_field: true
 
 validations:
-  - field: valid_to
+  - id: valid_range_order
+    field: valid_to
     rule: min
     other_field: valid_from
     message: 结束日期不得早于开始日期

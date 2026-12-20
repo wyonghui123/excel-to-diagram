@@ -420,7 +420,8 @@ fields:
       audit_field: true
 
 validations:
-  - field: supplier_party_id
+  - id: supplier_required_for_purchase
+    field: supplier_party_id
     rule: required_if
     other_field: scope_bo
     value: purchase_order
