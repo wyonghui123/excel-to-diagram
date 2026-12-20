@@ -5166,6 +5166,10 @@ CREATE TABLE IF NOT EXISTS inspection_plans (
     approved_at TIMESTAMPTZ,
     approved_by INTEGER,
     note TEXT,
+    sampling_method VARCHAR(20),
+    sample_size INTEGER,
+    sample_qty_per_unit DOUBLE PRECISION,
+    sampling_percentage DOUBLE PRECISION,
     tenant_id INTEGER NOT NULL DEFAULT (current_setting('app.tenant_id')::int),
     uid VARCHAR(40),
     UNIQUE (tenant_id, plan_no),
@@ -5184,6 +5188,10 @@ CREATE TABLE IF NOT EXISTS inspection_plan_lines (
     uom_id INTEGER,
     is_required BOOLEAN,
     note TEXT,
+    sampling_method VARCHAR(20),
+    sample_size INTEGER,
+    sample_qty_per_unit DOUBLE PRECISION,
+    sampling_percentage DOUBLE PRECISION,
     tenant_id INTEGER NOT NULL DEFAULT (current_setting('app.tenant_id')::int)
 );
 
