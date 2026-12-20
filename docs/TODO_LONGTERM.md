@@ -170,6 +170,7 @@
 
 | 日期 | 变更人 | 变更内容 |
 |------|--------|----------|
+| 2026-12-20 | AI Assistant | **新增 L22 多租户 SaaS Transport 控制面与 AI Agent 治理**: 细化 spec `docs/specs/spec-saas-transport-agent-governance-2026-12-20.md`（薄控制面/审批策略/舰队渐进发布/制品供应链/Agent 治理/任务 TG-0..TG-3/验收矩阵）；Phase 0 可先启动，Phase 1+ 受 ADR-0002 D6 触发判定约束 |
 | 2026-12-20 | AI Assistant | **L18 18.1/18.2 完成**: `drift_check` 修复系统列误报/跳过视图与运行期表/尊重 `--local`/`--strict` 仅对基线外新增 drift 阻断；新增 `drift_check_baseline.json` 存量豁免与 CI `Schema drift guard`；刷新 `.drift_report.json`；`schema_lint` 增 LINT-9 单库裸表名唯一性守卫 + `test_drift_and_table_naming.py` |
 | 2026-12-20 | AI Assistant | **L18 18.3/18.4/18.5 完成**: 删除死字段 `MetaField.data_quality_rules`（`skip_auto_menu` 已实现）；`server.py` 明确自动菜单 INSERT OR IGNORE → 手工声明 UPSERT 覆盖的单一归属/顺序约定；复核 `allowed_platform_modules` 加载期强制（APP-002/FR-011）为既有实现 |
 | 2026-12-20 | AI Assistant | **L18 18.8/18.9 完成**: 18.8 评估维持 `aspects` 复用，`schema_lint` 增 LINT-10 禁止未评估 `extends/inherits`；18.9 明确规则型对象菜单暴露只由显式 UI 元数据（`ui_view_config.list.columns`/`skip_auto_menu`/`menu_eligibility`）+ 手工声明决定、不按命名推断，守卫 `test_l18_meta_policy.py` |
@@ -526,6 +527,19 @@
 
 ---
 
+## L22: 多租户 SaaS Transport 控制面与 AI Agent 治理（2026-12-20 记录）
+
+> 来源：2026-12-20 头部产品对标研究（SAP BTP / Salesforce 2GP / ServiceNow / Power Platform / Argo CD & Rollouts / Sigstore / OPA / GitHub Copilot / Claude Code / MCP）。
+> 状态：方案细化完成，待评审；Phase 0（契约/守卫/只读投影）可先启动，Phase 1+ 受 ADR-0002 D6 触发判定与结论约束（Spec §0.3/§15 D-01）。
+> 文档 SSOT：[spec-saas-transport-agent-governance-2026-12-20.md](./specs/spec-saas-transport-agent-governance-2026-12-20.md)（对象模型/状态机/API/表契约/任务 TG-0..TG-3/验收/风险）。TODO 只做状态与链接。
+
+- [ ] **22.1 Phase 0 契约与守卫**（TG-0.1..0.5）：控制面纯契约 owner、D6/边界评审与 flag 词表、只读投影 PoC、权限单源方案、文档/索引接线；无新表/API。
+- [ ] **22.2 Phase 1 P0**（TG-1.1..1.6）：Change/Approval/Policy 控制面、Fleet Rollout + 定向 flag、Registry/供应链验签与 semver 依赖、Agent 治理平面、运维/可观测接线、live E2E。
+- [ ] **22.3 Phase 2 P1**（TG-2.1..2.5）：CP 回滚对称/租户升级预览、迁移续跑与依赖运行时、OTel/SLO/DLQ、WORM 审计与租户级恢复、环境差异/密钥引用治理。
+- [ ] **22.4 Phase 3 P2**（TG-3.1..3.3）：CLI/SDK/scaffold、租户模拟器、发布者门户/包目录/许可/Usage。
+
+---
+
 ## 跟踪 / 提醒
 
 - [ ] 每月回顾进度 (推荐在月度 ops 会议)
@@ -536,5 +550,6 @@
 - [ ] **新增长期**: L19 期初建模（19.1.1/19.1.2/19.1.3 已完成；19.2.x 等财务立项）
 - [x] **新增长期**: L20 租户级类型字典 / 转单规则（2026-12-20 更新；20.1/20.2/20.3/20.4/20.5/20.6 已完成；运行时包交付、AI-L4r/AI-L6r/AI-L8/AI-L9r 与 CD-6 属性三层 provenance 已落，遗留风险见 20.6）
 - [ ] **新增长期**: L21 规则模型收尾受控项（2026-12-19 记录；M9c-1/2、M10b-1+、where-used 索引、扩展启动清单均未排期）
+- [ ] **新增长期**: L22 多租户 SaaS Transport 控制面与 AI Agent 治理（2026-12-20 细化 spec；Phase 0 可先启动，Phase 1+ 待 D6 触发判定评审）
 
 ---
