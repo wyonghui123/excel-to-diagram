@@ -749,9 +749,6 @@ class EnhancedMetaField(MetaField):
     field_group: str = ""                             # 所属字段组
     group_position: int = 100                         # 组内位置
     
-    # ── 新增：数据质量 ──
-    data_quality_rules: Dict[str, Any] = field(default_factory=dict)
-    
     # ── 新增：跨系统映射 ──
     external_mappings: Dict[str, Dict[str, str]] = field(default_factory=dict)
     
