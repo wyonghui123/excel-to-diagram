@@ -422,7 +422,7 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 ### 12.5 后续任务（Phase 0 部分已落码）
 
 - **AI-L10（Phase 0 已落码）**：`rule_model_audit --checks doc_ssot` 检查消费文档不得复制 component 清单/`predicted_disposition`/审批环境变量，生产代码不得另建第二份 component 清单，并校验 spec/release_gate owner 引用（`SSOT_*` 错误码）；
-- **CD-4/CD-6（已完成 2026-12-20）**：component kinds/契约/属性字典适配已从文档迁移到代码 owner；**CD-6c 守卫补强已完成 2026-12-20**（`attribute_origin` ↔ 三表 provenance/业务键/无重复枚举、`package_delivery_contract` ↔ `package_deployments.yaml`、component kind ↔ 运行时适配器、adapter 字段派生检查，见 §14.10）；
+- **CD-4/CD-6（已完成 2026-12-20）**：component kinds/契约/属性字典适配已从文档迁移到代码 owner；**CD-6a/CD-6b 已完成 2026-12-20**（属性值层回退见 §14.1；scope/物料组稳定业务引用 + `v628` 迁移见 §14.2）；**CD-6c 守卫补强已完成 2026-12-20**（`attribute_origin` ↔ 三表 provenance/业务键/无重复枚举、`package_delivery_contract` ↔ `package_deployments.yaml`、component kind ↔ 运行时适配器、adapter 字段派生检查，见 §14.10）；
 - **CD-3（已完成 2026-12-19）**：`doc_flow_rule` 租户级方案已形成 schema/owner 决策与迁移测试（`v621`），保留 `status` 运行态与能力声明分离；
 - **AI-L9（契约/账本 DDL 已完成；运维联动待 AI-L9r）**：拓扑扩展、账本选择、门禁动作按 spec-ops/`release_gate.py`/`deploy_topology.yaml` 既有 SSOT 实施并补测试。
 
@@ -529,14 +529,16 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 报引用不存在（或回灌到错误对象）。需要稳定业务编码 + 旧包兼容。
 
 **方案**：
-1. **schema/迁移**（新迁移 `v627__attribute_dictionary_stable_refs.py`，SQLite/PG 双通道）：
+1. **schema/迁移**（新迁移 `v628__attribute_dictionary_stable_refs.py`，SQLite/PG 双通道；**注**：原计划
+   `v627` 已被并发会话 `v627__asset_master_data.py` 占用，本任务顺延至 `v628`，AI-L4r 种子迁移顺延 `v629`）：
    - `attribute_scope` 补 `attribute_code VARCHAR(60) NOT NULL DEFAULT ''`（导出字段），
      回填：按 `attribute_id` 关联 `attribute_definitions.code`（跨租户按原行 tenant 关联；平台行 `tenant_id=0`）；
      保留 `attribute_id` 作为租户内 FK，不删列；唯一约束仍由现有 `(tenant_id, attribute_id, scope_type, scope_ref, origin, source_package_code)` 承担。
    - `item_group_attributes` 补 `item_group_code VARCHAR(64) NOT NULL DEFAULT ''`（导出字段），
      回填：按 `item_group_id` 关联 `item_groups.code`；`item_group_id` 仍为租户内 FK，唯一约束不变。
-   - 两字段列入 `item_group_attributes` / `attribute_scope` 的导出字段（schema 元数据派生），但 `business_key` 仍保持现有行唯一键。
-   - `v627` verify/rollback 与 `rule_model_audit --strict` 同步（provenance stable refs 由 schema 声明派生，不另建清单）。
+   - 两字段列入 `item_group_attributes` / `attribute_scope` 的导出字段（schema 元数据派生），但 `business_key` 仍保持现有行唯一键；
+     `semantics.package_key` 声明 plan/apply 逻辑键，字段 `semantics.package_legacy_field` 声明旧包回退字段（单一事实由 schema 派生）。
+   - `v628` verify/rollback 与 `rule_model_audit --strict` 同步（provenance stable refs 由 schema 声明派生，不另建清单）。
 2. **导出**：`rule_package_delivery_service` 导出 `attribute_scope` 时由 `attribute_definitions.code` 填充 `attribute_code`，
    导出 `item_group_attributes` 时由 `item_groups.code` 填充 `item_group_code`；载荷不包含 `attribute_id`/`item_group_id`
    也可解析（若为兼容旧包保留 id，则**仅作 fallback**，新属性字段优先）。
@@ -552,8 +554,29 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 4. **测试**：新增"两个独立 SQLite 库"跨实例 roundtrip——库 A 导出 CP zip，库 B 仅预置目标租户/类目（无源定义数据）
    导入成功且 rows 全部指向库 B 的新 id；未知 code 导入失败且整组件零写入；旧格式载荷（无 code）保持兼容或明确拒绝；
    跨租户隔离与既有同库测试不回归。
-5. **验收命令**：`test_rule_package_delivery_service.py`、`test_attribute_layered_origin.py`、迁移契约（v627）、
+5. **验收命令**：`test_rule_package_delivery_service.py`、`test_attribute_layered_origin.py`、迁移契约（v628）、
    `rule_model_audit --strict`、`lint_tests --changed`。
+
+**状态**：已完成（2026-12-20）：
+- schema：`attribute_scope.yaml` 新增 `attribute_code` + `semantics.package_key` + 字段 `semantics.package_legacy_field`；
+  `item_group_attributes.yaml` 新增 `item_group_code` + `semantics.package_key` + 字段 `semantics.package_legacy_field`；
+  `generated_schema.sql` / `generated_schema_pg.sql` 两张表片段同步（未改其他表/未覆盖其他会话脏改动）。
+- 迁移：`v628__attribute_dictionary_stable_refs.py`（migrate/verify/rollback/migrate_pg，列探测 + 幂等回填/漂移修复）；
+  `test_v628_attribute_dictionary_stable_refs.py` 5 用例（列补齐/回填/幂等/漂移修复/缺表/缺库/回滚）通过；
+  `test_migration_policy.py` 8 passed。
+- 包契约：`customizing_package` 新增 `derive_plan_key_fields` / `derive_plan_key_aliases` /
+  `plan_row_key` / `legacy_row_key`；plan/apply 逻辑键切至稳定编码并支持旧键双索引匹配；预览项对旧载荷标注
+  `note=legacy_reference`；payload 必填校验对旧包回退字段容错；比较字段排除数值引用列（跨实例 id 不误判差异）。
+- 导出/导入：`_load_attribute_scopes` 回填 `attribute_code`（定义快照优先，按有效定义 id 覆盖），
+  `_load_item_group_attributes` 回填 `item_group_code`；`_apply_attribute_scope_row` 优先按 code 解析目标租户定义
+  （本包 `origin=extension` 基线 → 目标租户生效定义 → 平台定义，缺失 fail-closed），旧包按 id 回查编码；
+  `_apply_item_group_attribute_row` 优先按 code 解析目标租户类目（缺失 fail-closed），旧包回退 id；
+  `ItemGroupAttributeService.upsert` 与 `AttributeGuardInterceptor` 同步写入稳定编码快照。
+- 测试：`test_rule_package_delivery_service.py` 16 passed（含新增跨实例双库 roundtrip、未知 code/item_group_code
+  fail-closed 零写入、旧包兼容 + `legacy_reference` 提示/重复导入 skip）；`test_attribute_layered_origin.py` 8 passed、
+  `test_attribute_dictionary.py` 56 passed、`test_item_group_attribute_service.py` 14 passed、
+  `test_attribute_provider.py` 17 passed、`test_customizing_package_contract.py` 12 passed、
+  `test_rule_layered_phase0_guards.py` 22 passed；`rule_model_audit --strict` 0 error / 0 warning。
 
 ### 14.3 CD-4u：升级预览与部署审阅 UI（最小补齐）
 
@@ -577,7 +600,7 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 （`doc_flow_edges` 等 L5），不接代码扩展。
 **方案**：
 1. **schema/迁移**：新增 `meta/schemas/seed_deployments.yaml`（`tenancy: exempt`、runtime-managed，DDL 由新迁移
-   `v628__seed_deployments.py` 拥有、不进 `generated_schema*.sql`）：字段至少含
+   `v629__seed_deployments.py` 拥有、不进 `generated_schema*.sql`；`v628` 已用于 CD-6b）：字段至少含
    `tenant_id`、`env`、`seed_code`、`version`、`seed_sha256`、`plan_hash`、`status`（applied/failed/partial/reverted）、
    `applied_by`、`applied_at`、`result_json`（行级结果/错误）、`code_release_id`（可空）；唯一键 `(tenant_id, env, seed_code, version, seed_sha256)`；
    与 `package_deployments` 不共用账本行。
@@ -594,7 +617,7 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
    首期不做 UI，后续复用 CD-4 账本视图模式。
 4. **测试**：plan 零写入；缺审批 fail-closed；同包重放幂等/plan_hash 冲突；preserve/skip/显式 revert 审批；
    行级错误与 partial 状态；租户隔离；种子账本与 `package_deployments` 隔离；拒绝种子入配置包；
-   迁移契约 v628；`rule_model_audit --strict`。
+   迁移契约 v629；`rule_model_audit --strict`。
 5. **依赖**：`master_data_seed_contract.py`（已存在）、`release_gate`、schema YAML + sync 生成物；不阻塞 CD-4 其余能力。
 
 ### 14.5 AI-L6r：扩展包完整运行时（安装/升级/回滚/托管边界）
@@ -650,7 +673,7 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 | 任务 | 优先级 | 内容 | 依赖 | 验收 |
 |---|---|---|---|---|
 | CD-6a（已完成 2026-12-20） | P0 | 属性值层读取回退（生效定义 id 优先、同 code 降层回退、写路径/停用/提升语义不变） | CD-6 | provider/layered 单测全绿；provider + layered 回归 |
-| CD-6b | P0 | scope/物料组模板稳定业务引用（schema 字段 + v627 回填 + 导出/plan/apply 解析 + 旧包兼容） | CD-6a 可并行 | v627 迁移契约、跨实例双库 roundtrip、package 测试全绿 |
+| CD-6b（已完成 2026-12-20） | P0 | scope/物料组模板稳定业务引用（schema 字段 + v628 回填 + 导出/plan/apply 解析 + 旧包兼容） | CD-6a 可并行 | v628 迁移探针/策略通过，跨实例双库 roundtrip、package 测试 16 passed，`rule_model_audit --strict` 0 error/warning |
 | CD-6c（已完成 2026-12-20） | P0 | SSOT/元数据守卫补强（`attribute_origin` ↔ 三表 provenance/业务键/无 enum_values；`package_delivery_contract` ↔ `package_deployments.yaml`；component kind ↔ 运行时适配器齐全；adapter 字段派生/硬编码字段清单检查；正负向守卫测试） | CD-6、AI-L11 | `rule_model_audit --strict` 与 phase0 守卫正负向测试全绿（细则 §14.10） |
 | CD-4u | P1 | 升级预览/冲突审阅 UI 最小补齐（只渲染 plan 响应、导出报告、部署详情） | CD-4 UI | ESLint 0 error + Vitest/契约通过 |
 | AI-L4r | P1 | 主数据种子运行时（`seed_deployments` + plan/apply/审批/行级错误/API） | AI-L4 契约、release_gate | v628 迁移、seed 服务/API 测试、seed 不入包守卫 |
@@ -670,7 +693,7 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 | 开发（本地/CI 验收工具） | `test.py` 唯一测试入口；`lint_tests` ratchet（CI Lint 阻断）；`rule_model_audit --strict`（CI schema-check 阻断，含 `layered_delivery`/`doc_ssot`/`metadata_driven`/`extension_governance`）；`metadata_gate migration_policy` + SQLite/PG snapshot 漂移检查（CI schema-check）；`layer_acceptance` 已补新运行时/API/CD-6 测试入口；CI 守卫已纳入 `tools/tests/test_package_delivery_contract.py`；pre-commit schema/tenant/uid/layering 守卫 | `layer_acceptance` 尚未作为 CI 强制 job（当前为本地/命令入口）；`tools/tests` 其余守卫需继续按需登记 CI；迁移契约测试中的在途命名问题由对应 owner 清理 |
 | 部署（发布/路径/审批） | `tools/config/deploy_topology.yaml` staging/prod 已声明 `packages_root`/`extensions_root` 且通过重叠校验；`release_manifest` canonical sha256；`release_gate.APPROVAL_ENV_VARS` 已登记 `package-install/package-upgrade/config-apply/config-revert/seed-apply`；`tools/lib/package_delivery_contract.py` 契约与测试已接 CI | 扩展包完整安装/升级/回滚的持久化安装态与发布列车/feature flag/回滚手册（AI-L6r/AI-L8）；package apply 目前走运行时 API/账本，不由 `staging_round`/`prod_deploy_orchestrator` 直接编排 |
 | 运维（健康/告警/备份） | `backup_ops`/`health_gate`/`alert_monitor`/监控目标生成等既有基础工具可用；`package_deployments` 随 `v624` 迁移落库并可由数据库级备份覆盖 | `package_deployments`/`seed_deployments` 健康摘要探针、失败/partial 告警映射、备份恢复后账本幂等/plan_hash 演练校验未接（AI-L9r）；规则模型/包交付健康检查未加入 topology `health_check.checks` |
-| 持续迭代（文档/待办） | spec/TODO 状态同步；§14 补齐任务分级与验收；`doc_ssot` 审计阻止重复清单；AI-L0/L1/L2/L5/L10/L11 已落 | AI-L4r（种子运行时）、CD-4u（升级预览 UI 增强）、CD-6a/CD-6b、CD-6c、AI-L6r、AI-L8、AI-L9r 按 §14.8 排期；M9c-1/2 仍受控未排期 |
+| 持续迭代（文档/待办） | spec/TODO 状态同步；§14 补齐任务分级与验收；`doc_ssot` 审计阻止重复清单；AI-L0/L1/L2/L5/L10/L11、CD-6a/CD-6b/CD-6c 已落 | AI-L4r（种子运行时）、CD-4u（升级预览 UI 增强）、AI-L6r、AI-L8、AI-L9r 按 §14.8 排期；M9c-1/2 仍受控未排期 |
 
 ### 14.10 CD-6c：SSOT / 元数据守卫补强（2026-12-20 审查）
 

@@ -22,6 +22,8 @@ semantics:
   meaning: 物料组属性模板
   category: link_entity
   business_key: [item_group_id, attribute_code, origin, source_package_code]
+  # [CD-6b] 包交付 plan/apply 逻辑键：按跨实例稳定业务编码定位（不与物理唯一键混用）
+  package_key: [item_group_code, attribute_code]
   display_name_field: attribute_code
 
 tenancy: tenant
@@ -81,6 +83,23 @@ fields:
       widget: select
       relation: item_group
       multiple: false
+
+  # [CD-6b] 导出字段：item_groups.code 快照，跨实例交付时按编码定位目标租户类目；
+  # 旧包缺失本字段时回退 item_group_id（package_legacy_field）。
+  - id: item_group_code
+    name: 物料组编码
+    type: string
+    db_column: item_group_code
+    required: true
+    default: ''
+    max_length: 64
+    description: 所属物料组编码快照（item_groups.code，跨实例稳定业务引用）
+    semantics:
+      meaning: 模板所属物料组编码快照
+      data_category: code
+      package_legacy_field: item_group_id
+    ui:
+      widget: input
 
   - id: attribute_code
     name: 属性编码

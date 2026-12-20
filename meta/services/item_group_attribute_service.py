@@ -100,7 +100,9 @@ class ItemGroupAttributeService:
         if group_id in (None, ''):
             raise ItemGroupAttributeError(
                 '必须指定物料组', 'ITEM_GROUP_REQUIRED', 'item_group_id')
-        self._require_group(group_id)
+        group = self._require_group(group_id)
+        # [CD-6b] 稳定业务引用快照：跨实例交付按 item_group_code 定位目标类目
+        payload['item_group_code'] = str(group.get('code') or '')
 
         code = str(payload.get('attribute_code') or '').strip()
         if not code:

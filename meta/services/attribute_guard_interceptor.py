@@ -98,6 +98,10 @@ class AttributeGuardInterceptor(Interceptor):
                 service.check_definition(data, exclude_id=exclude_id)
             elif object_id == 'attribute_scope':
                 service.check_scope(data)
+                attribute_code = self._attribute_code_for(
+                    context.data_source, data.get('attribute_id'))
+                if attribute_code:
+                    context.params['attribute_code'] = attribute_code
             elif object_id == 'item_attribute_value':
                 ItemAttributeValueService(context.data_source).validate_write(data)
             elif object_id == 'batch_attribute_value':
@@ -106,6 +110,19 @@ class AttributeGuardInterceptor(Interceptor):
                 AttributeValueService(context.data_source).validate_write(data)
         except (AttributeLintError, AttributeValueError) as e:
             self._reject(e)
+
+    @staticmethod
+    def _attribute_code_for(data_source, attribute_id) -> str:
+        """按 attribute_id 回填 attribute_code 快照（失败不阻断写入）。"""
+        if attribute_id in (None, ''):
+            return ''
+        try:
+            rows = data_source.query(
+                'SELECT code FROM attribute_definitions WHERE id = ?',
+                (attribute_id,)) or []
+        except Exception:  # noqa: BLE001 - 快照填充失败不阻断业务写入
+            return ''
+        return str(rows[0].get('code') or '') if rows else ''
 
     @staticmethod
     def _reject(error) -> None:

@@ -281,6 +281,84 @@ def derive_key_fields(schema_name: str,
     return tuple(fields)
 
 
+def derive_plan_key_fields(schema_name: str,
+                           rule_target: Optional[str] = None) -> Tuple[str, ...]:
+    """派生包交付 plan/apply 逻辑键：优先 semantics.package_key，缺省回退业务键。"""
+    doc = sm.load_schema_document(schema_name)
+    semantics = doc.get('semantics')
+    raw_fields: Sequence[Any] = ()
+    if isinstance(semantics, Mapping) and isinstance(
+            semantics.get('package_key'), (list, tuple)):
+        raw_fields = semantics.get('package_key') or ()
+    exported = set(derive_export_fields(schema_name))
+    fields = [
+        str(field) for field in raw_fields
+        if field and str(field) in exported
+    ]
+    if fields:
+        return tuple(fields)
+    return derive_key_fields(schema_name, rule_target=rule_target)
+
+
+def derive_plan_key_aliases(schema_name: str) -> Dict[str, str]:
+    """派生逻辑键字段的旧包回退字段（schema 字段 semantics.package_legacy_field）。"""
+    exported = set(derive_export_fields(schema_name))
+    aliases: Dict[str, str] = {}
+    for field_meta in sm.schema_fields(schema_name):
+        field_id = str(field_meta.get('id') or '')
+        semantics = field_meta.get('semantics')
+        if not field_id or not isinstance(semantics, Mapping):
+            continue
+        legacy = _non_empty_text(semantics.get('package_legacy_field'))
+        if legacy and legacy in exported:
+            aliases[field_id] = legacy
+    return aliases
+
+
+def plan_row_key(entity: Mapping[str, Any],
+                 row: Mapping[str, Any]) -> Tuple[Tuple[str, ...], bool]:
+    """计算 plan/apply 逻辑键，返回 (key, used_legacy)。
+
+    新格式优先使用稳定编码字段；旧包缺稳定字段且回退字段非空时按回退字段组键。
+    """
+    plan_fields = tuple(
+        entity.get('plan_key_fields') or entity.get('key_fields') or ())
+    aliases = dict(entity.get('plan_key_aliases') or {})
+    values: List[str] = []
+    used_legacy = False
+    for field in plan_fields:
+        value = row.get(field)
+        if _value_text(value) == '':
+            alias = aliases.get(field)
+            if alias and _value_text(row.get(alias)) != '':
+                value = row.get(alias)
+                used_legacy = True
+        values.append(_value_text(value))
+    return tuple(values), used_legacy
+
+
+def legacy_row_key(entity: Mapping[str, Any],
+                   row: Mapping[str, Any]) -> Optional[Tuple[str, ...]]:
+    """按旧包回退字段组键（用于旧包行与既有行的兼容匹配）。"""
+    plan_fields = tuple(
+        entity.get('plan_key_fields') or entity.get('key_fields') or ())
+    aliases = dict(entity.get('plan_key_aliases') or {})
+    if not aliases:
+        return None
+    values: List[str] = []
+    used_alias = False
+    for field in plan_fields:
+        alias = aliases.get(field)
+        if alias and _value_text(row.get(alias)) != '':
+            values.append(_value_text(row.get(alias)))
+            used_alias = True
+        elif _value_text(row.get(field)) != '':
+            values.append(_value_text(row.get(field)))
+        else:
+            return None
+    return tuple(values) if used_alias else None
+
+
 def _json_schema_type(field_type: Any) -> Any:
     text = str(field_type or 'string').strip().lower()
     if text in ('integer', 'int'):
@@ -327,6 +405,12 @@ def build_component_registry() -> Dict[str, Dict[str, Any]]:
                     schema_name,
                     rule_target=_rule_target_for_schema(
                         declaration, schema_name)),
+                'plan_key_fields': derive_plan_key_fields(
+                    schema_name,
+                    rule_target=_rule_target_for_schema(
+                        declaration, schema_name)),
+                'plan_key_aliases': tuple(
+                    sorted(derive_plan_key_aliases(schema_name).items())),
                 'export_fields': exported,
                 'required_fields': derive_required_fields(schema_name),
                 'excluded_fields': tuple(
@@ -440,6 +524,7 @@ def validate_component_payload(
         entity = entities[schema_name]
         allowed = set(entity['export_fields'])
         required = set(entity['required_fields'])
+        legacy_aliases = dict(entity.get('plan_key_aliases') or {})
         key_fields = tuple(entity['key_fields'])
         seen_keys = set()
         normalized_rows: List[Dict[str, Any]] = []
@@ -458,7 +543,14 @@ def validate_component_payload(
                     % (kind, schema_name, row_no, ','.join(unknown_fields)))
             row_dict = {str(field): copy.deepcopy(value)
                         for field, value in row.items()}
-            missing_required = sorted(required - set(row_dict))
+            # 旧包兼容：稳定编码字段缺失但回退字段（如 attribute_id / item_group_id）
+            # 有值时视为满足必填；新包仍要求稳定编码字段完整。
+            missing_required = sorted(
+                field for field in required - set(row_dict)
+                if not (
+                    field in legacy_aliases
+                    and _value_text(row_dict.get(legacy_aliases[field])) != ''
+                ))
             if missing_required:
                 raise _fail(
                     CUSTOMIZING_COMPONENT_PAYLOAD_INVALID,
@@ -1009,16 +1101,51 @@ def plan_package_import(
             if not incoming_rows and not _rows_for(existing_rows, kind, schema_name):
                 continue
             key_fields = tuple(entity['key_fields'])
+            plan_fields = tuple(entity.get('plan_key_fields') or key_fields)
             exported = tuple(entity['export_fields'])
+            # 稳定引用字段存在时，旧包回退数值列仅作定位兼容，不参与内容比较
+            # （跨实例导入时数值 id 必然不同，避免误判为 manual_merge）。
+            legacy_alias_targets = {
+                alias for alias in dict(
+                    entity.get('plan_key_aliases') or {}).values()}
+            compare_fields = tuple(
+                field for field in exported
+                if field not in legacy_alias_targets)
             existing_list = _rows_for(existing_rows, kind, schema_name)
             base_list = _rows_for(base_rows, kind, schema_name)
-            existing_map = {
-                row_key(row, key_fields): row for row in existing_list
-            }
-            base_map = {row_key(row, key_fields): row for row in base_list}
+            existing_map: Dict[Tuple[str, ...], Mapping[str, Any]] = {}
+            existing_legacy_map: Dict[Tuple[str, ...], Mapping[str, Any]] = {}
+            for row in existing_list:
+                pk, _ = plan_row_key(entity, row)
+                existing_map[pk] = row
+                legacy_key = legacy_row_key(entity, row)
+                if legacy_key is not None:
+                    existing_legacy_map[legacy_key] = row
+            base_map: Dict[Tuple[str, ...], Mapping[str, Any]] = {}
+            base_legacy_map: Dict[Tuple[str, ...], Mapping[str, Any]] = {}
+            for row in base_list:
+                pk, _ = plan_row_key(entity, row)
+                base_map[pk] = row
+                legacy_key = legacy_row_key(entity, row)
+                if legacy_key is not None:
+                    base_legacy_map[legacy_key] = row
+
+            def _fill_stable_keys(row, source):
+                if not isinstance(row, Mapping) or not isinstance(source, Mapping):
+                    return row
+                filled = dict(row)
+                changed = False
+                for plan_field in plan_fields:
+                    if (_value_text(filled.get(plan_field)) == ''
+                            and _value_text(source.get(plan_field)) != ''):
+                        filled[plan_field] = source.get(plan_field)
+                        changed = True
+                return filled if changed else row
+
             incoming_keys = set()
+            matched_existing_keys = set()
             for incoming in incoming_rows:
-                key = row_key(incoming, key_fields)
+                key, used_legacy = plan_row_key(entity, incoming)
                 incoming_keys.add(key)
                 request_key = (kind, schema_name, key)
                 if request_key in requests and request_key not in approvals:
@@ -1029,10 +1156,27 @@ def plan_package_import(
                 approved_revert = (
                     request_key in requests and request_key in approvals)
                 existing = existing_map.get(key)
+                if existing is None and used_legacy:
+                    existing = existing_legacy_map.get(key)
                 base = base_map.get(key)
+                if base is None and used_legacy:
+                    base = base_legacy_map.get(key)
+                if base is None and existing is not None:
+                    existing_legacy_key = legacy_row_key(entity, existing)
+                    if existing_legacy_key is not None:
+                        base = base_legacy_map.get(existing_legacy_key)
+                if existing is not None:
+                    ex_key, _ = plan_row_key(entity, existing)
+                    matched_existing_keys.add(ex_key)
+                compare_incoming = incoming
+                compare_base = base
+                if used_legacy:
+                    source = existing if existing is not None else base
+                    compare_incoming = _fill_stable_keys(incoming, source)
+                    compare_base = _fill_stable_keys(base, existing)
                 disposition = classify_row_disposition(
-                    incoming, existing, base,
-                    compare_fields=exported,
+                    compare_incoming, existing, compare_base,
+                    compare_fields=compare_fields,
                     approved_revert=approved_revert)
                 item = {
                     'component': kind,
@@ -1040,14 +1184,16 @@ def plan_package_import(
                     'key': key,
                     'schema_version': component['schema_version'],
                 }
+                if used_legacy:
+                    item['note'] = 'legacy_reference'
                 item.update(disposition)
                 items.append(item)
             for key, existing in existing_map.items():
-                if key in incoming_keys:
+                if key in incoming_keys or key in matched_existing_keys:
                     continue
                 disposition = classify_row_disposition(
                     None, existing, base_map.get(key),
-                    compare_fields=exported)
+                    compare_fields=compare_fields)
                 item = {
                     'component': kind,
                     'entity': schema_name,

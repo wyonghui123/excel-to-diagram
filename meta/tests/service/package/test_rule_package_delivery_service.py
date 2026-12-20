@@ -952,6 +952,268 @@ def test_cd6_attribute_provenance_override_preserve_and_tenant_isolation(db):
     assert 'source_package_version' not in definitions[0]
 
 
+def test_cd6b_cross_instance_roundtrip_uses_stable_codes(
+        db, platform_migrated_seed, tmp_path):
+    """CD-6b：库 A 导出的属性字典（scope/物料组模板）导入库 B 按稳定编码重映射。"""
+    from meta.tests import test_db_support as tds
+
+    approval = {'APPROVED_PACKAGE_INSTALL': '1'}
+    svc_a = RulePackageDeliveryService(db.ds)
+    group_id_a = 91001
+    db.conn.execute(
+        'INSERT INTO item_groups '
+        '(id, code, name, status, default_charge_basis, tenant_id) '
+        "VALUES (?, 'CD6B_GRP', 'CD-6b 类目A', 'active', 'INVENTORY', 101)",
+        (group_id_a,))
+    db.conn.commit()
+
+    manifest = cp.build_package_manifest(
+        package_code='acme.cd6b.src', publisher='acme', version='1.0.0',
+        scope='*', components=[_attribute_component(
+            [_attribute_definition_row(code='CD6B_COLOR', name='颜色')],
+            [{
+                'attribute_code': 'CD6B_COLOR',
+                'attribute_id': 424242,
+                'scope_type': 'item_group',
+                'scope_ref': 'CD6B_GRP',
+                'required_flag': True,
+                'seq': 10,
+                'status': 'active',
+            }],
+            [{
+                'item_group_code': 'CD6B_GRP',
+                'item_group_id': 424242,
+                'attribute_code': 'CD6B_COLOR',
+                'is_required': True,
+                'display_order': 10,
+            }])])
+    applied_a = svc_a.apply_import(
+        manifest, tenant_id=101, approval_env=approval)
+    assert applied_a['applied'] is True
+    assert applied_a['write_count'] == 3
+
+    def_a = db.conn.execute(
+        "SELECT id FROM attribute_definitions WHERE tenant_id = 101 "
+        "AND code = 'CD6B_COLOR'").fetchone()[0]
+    scope_a = db.conn.execute(
+        "SELECT attribute_id, attribute_code FROM attribute_scopes "
+        "WHERE tenant_id = 101 AND scope_type = 'item_group' "
+        "AND scope_ref = 'CD6B_GRP'").fetchone()
+    assert tuple(scope_a) == (def_a, 'CD6B_COLOR')
+    group_a = db.conn.execute(
+        "SELECT item_group_id, item_group_code FROM item_group_attributes "
+        "WHERE tenant_id = 101 AND attribute_code = 'CD6B_COLOR'").fetchone()
+    assert tuple(group_a) == (group_id_a, 'CD6B_GRP')
+
+    exported = svc_a.export_package(
+        package_code='acme.cd6b.src.export', publisher='acme',
+        version='1.0.0', scope='*', tenant_id=101,
+        component_kinds=['attribute_dictionary'])
+    verified = cp.verify_package_zip(
+        base64.b64decode(exported['zip_base64']))
+    payload = next(
+        item for item in verified['components']
+        if item['kind'] == 'attribute_dictionary')['payload']
+    scope_export = payload['attribute_scope'][0]
+    assert scope_export['attribute_code'] == 'CD6B_COLOR'
+    assert scope_export['attribute_id'] == def_a
+    assert 'origin' not in scope_export
+    assert 'source_package_code' not in scope_export
+    group_export = payload['item_group_attributes'][0]
+    assert group_export['item_group_code'] == 'CD6B_GRP'
+    assert group_export['item_group_id'] == group_id_a
+
+    target_dir = tmp_path / 'cd6b_b'
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = tds.clone_case_env(platform_migrated_seed, target_dir)
+    try:
+        group_id_b = 92002
+        # 推进库 B 的定义自增序列，确保跨实例重映射后数值 id 与库 A 不同
+        target.conn.execute(
+            'INSERT INTO attribute_definitions '
+            '(id, tenant_id, code, name, data_type, usage_class, '
+            'value_domain_type, multi_value_flag, is_configurable, status, '
+            'revision, origin, source_package_code, source_package_version) '
+            "VALUES (500, 101, 'CD6B_B_SEQ', '占位', 'string', "
+            "'descriptive', 'none', 0, 0, 'inactive', 1, 'tenant', '', '')")
+        target.conn.execute(
+            'DELETE FROM attribute_definitions WHERE id = 500')
+        target.conn.execute(
+            'INSERT INTO item_groups '
+            '(id, code, name, status, default_charge_basis, tenant_id) '
+            "VALUES (?, 'CD6B_GRP', 'CD-6b 类目B', 'active', 'INVENTORY', 101)",
+            (group_id_b,))
+        target.conn.commit()
+        svc_b = RulePackageDeliveryService(target.ds)
+        plan_b = svc_b.plan_import(verified, tenant_id=101)
+        assert plan_b['disposition_counts'] == {'insert': 3}
+        assert all(
+            item.get('note') != 'legacy_reference'
+            for item in plan_b['config_plan']['preview']['items'])
+
+        applied_b = svc_b.apply_import(
+            verified, tenant_id=101, approval_env=approval)
+        assert applied_b['applied'] is True
+        assert applied_b['write_count'] == 3
+        def_b = target.conn.execute(
+            "SELECT id FROM attribute_definitions WHERE tenant_id = 101 "
+            "AND code = 'CD6B_COLOR'").fetchone()[0]
+        assert def_b != def_a
+        scope_b = target.conn.execute(
+            "SELECT attribute_id, attribute_code FROM attribute_scopes "
+            "WHERE tenant_id = 101 AND scope_type = 'item_group' "
+            "AND scope_ref = 'CD6B_GRP'").fetchone()
+        assert tuple(scope_b) == (def_b, 'CD6B_COLOR')
+        group_b = target.conn.execute(
+            "SELECT item_group_id, item_group_code "
+            "FROM item_group_attributes "
+            "WHERE tenant_id = 101 AND attribute_code = 'CD6B_COLOR'").fetchone()
+        assert tuple(group_b) == (group_id_b, 'CD6B_GRP')
+
+        # 重复导入：跨实例 id 不同但稳定编码键一致，全部 skip
+        again = svc_b.plan_import(verified, tenant_id=101)
+        assert again['disposition_counts'] == {'skip': 3}
+    finally:
+        target.close()
+
+
+def test_cd6b_unknown_code_fails_closed_with_zero_writes(db):
+    """CD-6b：未知属性编码 / 未知物料组编码 fail-closed 且组件事务零写入。"""
+    svc = RulePackageDeliveryService(db.ds)
+    approval = {'APPROVED_PACKAGE_INSTALL': '1'}
+
+    bad_scope = cp.build_package_manifest(
+        package_code='acme.cd6b.bad.scope', publisher='acme', version='1.0.0',
+        scope='*', components=[_attribute_component(
+            [_attribute_definition_row(code='CD6B_OK1', name='合法定义')],
+            [{
+                'attribute_code': 'CD6B_MISSING',
+                'attribute_id': 888888,
+                'scope_type': 'object',
+                'scope_ref': 'party',
+                'required_flag': False,
+                'seq': 10,
+                'status': 'active',
+            }])])
+    failed_scope = svc.apply_import(
+        bad_scope, tenant_id=101, approval_env=approval)
+    assert failed_scope['ledger']['status'] == 'failed'
+    assert failed_scope['write_count'] == 0
+    assert failed_scope['component_results'][0]['code'] == (
+        PACKAGE_COMPONENT_VALIDATION_FAILED)
+    assert _count(
+        db, "SELECT COUNT(*) FROM attribute_definitions "
+            "WHERE tenant_id = 101 AND code = 'CD6B_OK1'") == 0
+    assert _count(
+        db, 'SELECT COUNT(*) FROM attribute_scopes WHERE tenant_id = 101') == 0
+
+    bad_group = cp.build_package_manifest(
+        package_code='acme.cd6b.bad.group', publisher='acme', version='1.0.0',
+        scope='*', components=[_attribute_component(
+            [_attribute_definition_row(code='CD6B_OK2', name='合法定义2')],
+            None,
+            [{
+                'item_group_code': 'CD6B_NO_SUCH_GROUP',
+                'item_group_id': 999999,
+                'attribute_code': 'CD6B_OK2',
+                'is_required': True,
+                'display_order': 10,
+            }])])
+    failed_group = svc.apply_import(
+        bad_group, tenant_id=101, approval_env=approval)
+    assert failed_group['ledger']['status'] == 'failed'
+    assert failed_group['write_count'] == 0
+    assert failed_group['component_results'][0]['code'] == (
+        PACKAGE_COMPONENT_VALIDATION_FAILED)
+    assert _count(
+        db, "SELECT COUNT(*) FROM attribute_definitions "
+            "WHERE tenant_id = 101 AND code = 'CD6B_OK2'") == 0
+    assert _count(
+        db, 'SELECT COUNT(*) FROM item_group_attributes '
+            'WHERE tenant_id = 101') == 0
+
+
+def test_cd6b_legacy_payload_falls_back_to_ids_with_hint(db):
+    """CD-6b：旧包缺稳定编码字段时按 attribute_id/item_group_id 兼容并提示 legacy_reference。"""
+    svc = RulePackageDeliveryService(db.ds)
+    approval = {'APPROVED_PACKAGE_INSTALL': '1'}
+    v1 = cp.build_package_manifest(
+        package_code='acme.cd6b.legacy', publisher='acme', version='1.0.0',
+        scope='*', components=[_attribute_component(
+            [_attribute_definition_row(code='CD6B_LEGACY', name='基线')])])
+    svc.apply_import(v1, tenant_id=101, approval_env=approval)
+    def_id = db.conn.execute(
+        "SELECT id FROM attribute_definitions WHERE tenant_id = 101 "
+        "AND code = 'CD6B_LEGACY'").fetchone()[0]
+    group_id = 93001
+    db.conn.execute(
+        'INSERT INTO item_groups '
+        '(id, code, name, status, default_charge_basis, tenant_id) '
+        "VALUES (?, 'CD6B_LEG', 'CD-6b 旧包类目', 'active', 'INVENTORY', 101)",
+        (group_id,))
+    db.conn.commit()
+
+    legacy_scope = {
+        'attribute_id': def_id,
+        'scope_type': 'object',
+        'scope_ref': 'party',
+        'required_flag': True,
+        'seq': 10,
+        'status': 'active',
+    }
+    legacy_group = {
+        'item_group_id': group_id,
+        'attribute_code': 'CD6B_LEGACY',
+        'is_required': True,
+        'display_order': 10,
+    }
+    v2 = cp.build_package_manifest(
+        package_code='acme.cd6b.legacy', publisher='acme', version='1.0.1',
+        scope='*', components=[_attribute_component(
+            [_attribute_definition_row(code='CD6B_LEGACY', name='基线')],
+            [legacy_scope], [legacy_group])])
+    plan_v2 = svc.plan_import(v2, tenant_id=101)
+    legacy_items = [
+        item for item in plan_v2['config_plan']['preview']['items']
+        if item['entity'] in ('attribute_scope', 'item_group_attributes')]
+    assert len(legacy_items) == 2
+    assert all(
+        item.get('note') == 'legacy_reference' for item in legacy_items)
+
+    applied_v2 = svc.apply_import(
+        v2, tenant_id=101, approval_env=approval)
+    assert applied_v2['applied'] is True
+    assert applied_v2['write_count'] == 2
+    assert db.conn.execute(
+        "SELECT attribute_code FROM attribute_scopes WHERE tenant_id = 101 "
+        "AND attribute_id = ? AND scope_type = 'object' AND scope_ref = 'party'",
+        (def_id,)).fetchone()[0] == 'CD6B_LEGACY'
+    assert db.conn.execute(
+        "SELECT item_group_code FROM item_group_attributes "
+        "WHERE tenant_id = 101 AND item_group_id = ? "
+        "AND attribute_code = 'CD6B_LEGACY'", (group_id,)).fetchone()[0] == (
+            'CD6B_LEG')
+
+    # 旧格式重复导入：通过旧键匹配既有行，全部 skip 且仍带 legacy_reference 提示
+    v3 = cp.build_package_manifest(
+        package_code='acme.cd6b.legacy', publisher='acme', version='1.0.2',
+        scope='*', components=[_attribute_component(
+            [_attribute_definition_row(code='CD6B_LEGACY', name='基线')],
+            [legacy_scope], [legacy_group])])
+    plan_v3 = svc.plan_import(v3, tenant_id=101)
+    assert plan_v3['disposition_counts'] == {'skip': 3}
+    legacy_items_v3 = [
+        item for item in plan_v3['config_plan']['preview']['items']
+        if item['entity'] in ('attribute_scope', 'item_group_attributes')]
+    assert len(legacy_items_v3) == 2
+    assert all(
+        item.get('note') == 'legacy_reference' for item in legacy_items_v3)
+    applied_v3 = svc.apply_import(
+        v3, tenant_id=101, approval_env=approval)
+    assert applied_v3['applied'] is True
+    assert applied_v3['write_count'] == 0
+
+
 def _decision_table_row(code='cd4_limit_table', **overrides):
     row = {
         'code': code,
@@ -1147,3 +1409,20 @@ def test_rule_model_variant_adapter_publishes_after_targets(db):
         db,
         "SELECT COUNT(*) FROM decision_variants WHERE tenant_id = 101 "
         "AND code = 'cd4_variant_org' AND status = 'active'") == 1
+
+
+# --- P2 PG 兼容（批 52）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(platform_migrated_seed, tmp_path_factory):
+    from meta.tests import test_db_support as _p2_tds
+    # 会话级持久绑定：跨用例存活（用例级 cleanup_all 不回收），session 结束释放
+    _p2_tds.bind_session_env(platform_migrated_seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()
