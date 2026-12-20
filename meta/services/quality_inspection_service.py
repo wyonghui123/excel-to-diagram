@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from datetime import date, datetime
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
@@ -107,6 +108,50 @@ def _bool(value: Any) -> bool:
 
 def _qty(value: Any, field: str) -> Any:
     return decision.to_decimal(value, field, 6)
+
+
+class _SqliteConnDataSource:
+    """裸 sqlite3 连接 → NumberSequenceEngine 需要的最小 DataSource 形状。"""
+
+    dialect = 'sqlite'
+
+    def __init__(self, conn: Any):
+        self._conn = conn
+
+    @property
+    def in_transaction(self) -> bool:
+        return bool(getattr(self._conn, 'in_transaction', False))
+
+    def execute(self, sql: str, params: Sequence[Any] = ()):
+        return self._conn.execute(sql, tuple(params or ()))
+
+    def query(self, sql: str, params: Sequence[Any] = ()) -> list:
+        cursor = self._conn.execute(sql, tuple(params or ()))
+        columns = [item[0] for item in (cursor.description or [])]
+        return [dict(zip(columns, row)) for row in cursor.fetchall()]
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+    def rollback(self) -> None:
+        self._conn.rollback()
+
+    @contextmanager
+    def transaction(self):
+        if self.in_transaction:
+            yield
+            return
+        starter = getattr(self._conn, 'begin_transaction', None)
+        if callable(starter):
+            starter()
+        else:
+            self._conn.execute('BEGIN IMMEDIATE')
+        try:
+            yield
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
 
 
 def validate_plan_scope(conn: Any, plan: Mapping, *, query=None,
@@ -236,9 +281,55 @@ class QualityInspectionService:
     # ──────────────────────────────────────────────────────────────
 
     @staticmethod
+    def _number_sequence_config(conn: Any, code: str) -> Optional[dict]:
+        """读取 number_sequences(code, status='active') 配置；缺失返回 None。"""
+        try:
+            cursor = conn.execute(
+                "SELECT * FROM number_sequences WHERE code=? AND status='active'",
+                (code,))
+            row = cursor.fetchone()
+        except Exception as exc:  # noqa: BLE001 - 精简夹具未建 number_sequences
+            logger.debug('[quality] number_sequences 不可读（%s）: %s', code, exc)
+            return None
+        if not row:
+            return None
+        columns = [item[0] for item in (cursor.description or [])]
+        data = dict(zip(columns, row))
+        if not str(data.get('pattern') or '').strip():
+            return None
+        return {
+            'code': data.get('code') or code,
+            'pattern': data.get('pattern'),
+            'date_field': data.get('date_field') or 'created_at',
+            'start_value': data.get('start_value') or 1,
+            'on_exhaust': data.get('on_exhaust') or 'error',
+            'scope_fields': data.get('scope_fields'),
+        }
+
+    @staticmethod
+    def _sequence_data_source(conn: Any) -> Any:
+        """把裸 sqlite 连接包装成 NumberSequenceEngine 可用的最小数据源。"""
+        if hasattr(conn, 'transaction') and hasattr(conn, 'execute'):
+            return conn
+        return _SqliteConnDataSource(conn)
+
+    @staticmethod
     def _next_no(conn: Any, table: str, field: str, prefix: str,
                  business_date: str) -> str:
-        month = str(business_date or today_str())[:7].replace('-', '')
+        """取号：优先 NumberSequenceEngine（number_sequences 配置），缺失时表扫描兜底。"""
+        business_date = str(business_date or today_str())[:10]
+        config = QualityInspectionService._number_sequence_config(conn, prefix)
+        if config is not None:
+            from meta.core.number_sequence_engine import NumberSequenceEngine
+            ds = QualityInspectionService._sequence_data_source(conn)
+            engine = NumberSequenceEngine(ds)
+            date_values = {str(config.get('date_field') or 'created_at'):
+                           business_date}
+            if getattr(ds, 'in_transaction', False):
+                return engine.allocate_in_transaction(config, {}, date_values)
+            return engine.allocate(config, {}, date_values)
+        # 兜底：精简夹具未配置 number_sequences（主库/测试基线均有 QPL/QIN 行）
+        month = business_date[:7].replace('-', '')
         like = '{0}-{1}-%'.format(prefix, month)
         row = _row(conn,
                    'SELECT {0} FROM {1} WHERE {0} LIKE ? ORDER BY {0} DESC LIMIT 1'
@@ -343,14 +434,52 @@ class QualityInspectionService:
             return 7, 'item'
         return 8, 'item_category'
 
+    def _no_plan_policy_registry(self) -> tuple:
+        """值域取枚举 quality_no_plan_policy，默认取控制参数 def 注册表。"""
+        fallback_values = ('block', 'warn', 'skip')
+        allowed = None
+        try:
+            rows = _rows(
+                self.conn,
+                'SELECT code FROM enum_values WHERE enum_type_id=? '
+                'AND is_active=1 ORDER BY sort_order',
+                ('quality_no_plan_policy',))
+            codes = {str(row[0]).strip().lower() for row in rows
+                     if row and row[0] not in (None, '')}
+            if codes:
+                allowed = codes
+        except Exception as exc:  # noqa: BLE001 - 精简夹具无枚举表
+            logger.debug('[quality] quality_no_plan_policy 枚举不可读: %s', exc)
+        if allowed is None:
+            allowed = set(fallback_values)
+        default = None
+        try:
+            row = _row(
+                self.conn,
+                "SELECT default_value FROM control_parameter_defs "
+                "WHERE code=? AND status='active'",
+                ('quality.inspection.no_plan_policy',))
+            if row and row[0] not in (None, ''):
+                default = str(row[0]).strip().lower()
+        except Exception as exc:  # noqa: BLE001 - 精简夹具无参数定义表
+            logger.debug('[quality] no_plan_policy 默认值不可读: %s', exc)
+        if default not in allowed:
+            default = 'block' if 'block' in allowed else sorted(allowed)[0]
+        return allowed, default
+
     def no_plan_policy(self, org_id=None) -> str:
-        """读取控制参数 quality.inspection.no_plan_policy（组织级优先，默认 block）。"""
+        """读取控制参数 quality.inspection.no_plan_policy（值域/默认来自注册表）。"""
+        allowed, default = self._no_plan_policy_registry()
         raw = read_parameter(
             parameter_data_source(self.conn),
-            'quality.inspection.no_plan_policy', 'block',
+            'quality.inspection.no_plan_policy', default,
             org_id=org_id, empty_as_default=True)
-        value = str(raw).strip().lower() if raw is not None else 'block'
-        return value if value in ('block', 'warn', 'skip') else 'block'
+        value = str(raw).strip().lower() if raw not in (None, '') else default
+        if value not in allowed:
+            logger.warning(
+                '[quality] 非法 no_plan_policy=%r，保守回落 block', raw)
+            return 'block' if 'block' in allowed else default
+        return value
 
     # ──────────────────────────────────────────────────────────────
     # 前置守卫
@@ -543,14 +672,15 @@ class QualityInspectionService:
             self.assert_no_active(org_id=org_id, item_id=item_id,
                                   batch_id=batch_id, serial_id=serial_id)
 
+        # T-Q5f：取号在业务写副作用之前（独立短事务，避免嵌入调用方事务）
+        business_date = str(inspection_date or today_str())[:10]
+        inspection_no = self._next_no(self.conn, 'inspections', 'inspection_no',
+                                      'QIN', business_date)
         before = self.freeze_material(batch_id=batch_id, serial_id=serial_id)
         if batch_id not in (None, '') and serial_id in (None, '') \
                 and str(serial_disposition_mode or 'lot') == 'lot':
             # lot 处置：批次级检验同时冻结批内序列
             set_batch_serials_status(self.conn, batch_id, 'inspection')
-        business_date = str(inspection_date or today_str())[:10]
-        inspection_no = self._next_no(self.conn, 'inspections', 'inspection_no',
-                                      'QIN', business_date)
         if not source_key:
             source_key = 'manual:{0}'.format(uuid.uuid4().hex)
 

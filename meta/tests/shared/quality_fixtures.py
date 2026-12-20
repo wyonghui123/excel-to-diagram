@@ -20,6 +20,7 @@ QUALITY_TABLES = (
     'inspection_characteristics', 'inspection_plans', 'inspection_plan_lines',
     'inspections', 'inspection_lines',
     'control_parameter_defs', 'control_parameter_values',
+    'number_sequences',
 )
 
 _SEED_SQL = """
@@ -72,6 +73,15 @@ INSERT INTO control_parameter_defs
 INSERT INTO control_parameter_values
   (id, control_parameter_id, org_id, specificity_rank, value, status)
   VALUES (1, 1, NULL, 100, 'block', 'active');
+
+INSERT INTO number_sequences
+  (id, code, name, pattern, date_field, start_value, on_exhaust, status)
+  VALUES (1, 'QPL', '检验计划编号', 'QPL-{DATE:yyyymm}-{SEQ:6}',
+          'created_at', 1, 'error', 'active');
+INSERT INTO number_sequences
+  (id, code, name, pattern, date_field, start_value, on_exhaust, status)
+  VALUES (2, 'QIN', '检验单编号', 'QIN-{DATE:yyyymm}-{SEQ:6}',
+          'inspection_date', 1, 'error', 'active');
 """
 
 

@@ -567,9 +567,16 @@ def test_scenario8_ss_consistency_locks(conn):
         conn, 'inspection_plans', 'plan_no', 'QPL', '2026-12-20')
     assert re.match(r'^QPL-\d{6}-\d{6}$', qpl)
     assert qpl == 'QPL-202612-000001'
+    # T-Q5f：走 NumberSequenceEngine 后按周期月复位、同月单调递增
+    assert QualityInspectionService._next_no(
+        conn, 'inspection_plans', 'plan_no', 'QPL', '2026-12-20'
+    ) == 'QPL-202612-000002'
     assert QualityInspectionService._next_no(
         conn, 'inspection_plans', 'plan_no', 'QPL', '2026-11-05'
-    ) == 'QPL-202611-000003'
+    ) == 'QPL-202611-000001'
+    assert QualityInspectionService._next_no(
+        conn, 'inspection_plans', 'plan_no', 'QPL', '2026-11-05'
+    ) == 'QPL-202611-000002'
     qin = QualityInspectionService._next_no(
         conn, 'inspections', 'inspection_no', 'QIN', '2026-12-20')
     assert re.match(r'^QIN-\d{6}-\d{6}$', qin)
@@ -807,3 +814,102 @@ def test_scenario10_characteristic_validation_and_line_guards(conn):
     deleted = insp_line_guard(_ctx(
         'inspection_line', 'crud_delete', {}, old_data={'inspection_id': closed_ids[0]}))
     assert not deleted.ok and deleted.rule == 'QUALITY_STATE_INVALID'
+
+
+def test_scenario11_number_engine_concurrency_and_exhaust(tmp_path):
+    """T-Q5f：编号引擎并发唯一 / 月复位 / on_exhaust=error 抛错。"""
+    import threading
+
+    from meta.core.number_sequence_engine import NumberSequenceError
+    from meta.tests.shared.schema_subset import create_tables
+
+    db_path = tmp_path / 'number_engine.db'
+    setup = sqlite3.connect(str(db_path), timeout=30)
+    create_tables(setup, ['number_sequences'])
+    setup.execute(
+        "INSERT INTO number_sequences (id, code, name, pattern, date_field, "
+        "start_value, on_exhaust, status) VALUES (1, 'QPL', '计划编号', "
+        "'QPL-{DATE:yyyymm}-{SEQ:6}', 'created_at', 1, 'error', 'active')")
+    setup.commit()
+    setup.close()
+
+    results = []
+    errors = []
+    lock = threading.Lock()
+
+    def worker():
+        local = sqlite3.connect(str(db_path), timeout=30)
+        try:
+            for _ in range(5):
+                value = QualityInspectionService._next_no(
+                    local, 'inspection_plans', 'plan_no', 'QPL', '2026-12-20')
+                with lock:
+                    results.append(value)
+        except Exception as exc:  # noqa: BLE001
+            with lock:
+                errors.append(exc)
+        finally:
+            local.close()
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert not errors, errors
+    assert len(results) == 40
+    assert len(set(results)) == 40
+    suffixes = sorted(int(item.rsplit('-', 1)[-1]) for item in results)
+    assert suffixes == list(range(1, 41))
+    assert all(re.match(r'^QPL-202612-\d{6}$', item) for item in results)
+
+    # on_exhaust=error：流水超出位数必须抛错（不静默回落表扫描）
+    setup = sqlite3.connect(str(db_path), timeout=30)
+    setup.execute(
+        "UPDATE number_sequences SET pattern='QPL-{DATE:yyyymm}-{SEQ:2}', "
+        "start_value=99 WHERE code='QPL'")
+    setup.commit()
+    setup.close()
+    conn = sqlite3.connect(str(db_path), timeout=30)
+    try:
+        assert QualityInspectionService._next_no(
+            conn, 'inspection_plans', 'plan_no', 'QPL', '2027-01-15'
+        ) == 'QPL-202701-99'
+        with pytest.raises(NumberSequenceError):
+            QualityInspectionService._next_no(
+                conn, 'inspection_plans', 'plan_no', 'QPL', '2027-01-15')
+    finally:
+        conn.close()
+
+
+def test_scenario11b_no_plan_policy_registry_sources(conn, caplog):
+    """T-Q5f：no_plan_policy 值域/默认读枚举与控制参数 def；非法值回落 block 并告警。"""
+    conn.executescript("""
+        CREATE TABLE enum_values (
+            id INTEGER PRIMARY KEY, enum_type_id TEXT, code TEXT,
+            name TEXT, sort_order INTEGER, is_active INTEGER DEFAULT 1);
+        INSERT INTO enum_values (enum_type_id, code, sort_order, is_active)
+        VALUES ('quality_no_plan_policy', 'block', 1, 1),
+               ('quality_no_plan_policy', 'warn', 2, 1),
+               ('quality_no_plan_policy', 'skip', 3, 1);
+    """)
+    conn.execute(
+        "UPDATE control_parameter_defs SET default_value='warn' WHERE id=1")
+    conn.execute('DELETE FROM control_parameter_values')
+    conn.commit()
+    service = QualityInspectionService(conn)
+    assert service.no_plan_policy(1) == 'warn'
+
+    conn.execute(
+        "INSERT INTO control_parameter_values "
+        "(id, control_parameter_id, org_id, specificity_rank, value, status) "
+        "VALUES (1, 1, NULL, 100, 'skip', 'active')")
+    conn.commit()
+    assert service.no_plan_policy(1) == 'skip'
+
+    conn.execute(
+        "UPDATE control_parameter_values SET value='illegal' WHERE id=1")
+    conn.commit()
+    with caplog.at_level('WARNING'):
+        assert service.no_plan_policy(1) == 'block'
+    assert any('非法 no_plan_policy' in record.message for record in caplog.records)
