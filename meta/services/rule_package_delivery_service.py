@@ -510,7 +510,7 @@ class RulePackageDeliveryService:
                 'scope': copy.deepcopy(ref.get('scope')),
                 'track': 'independent_l4_seed',
                 'handled_by': 'master_data_seed_service',
-                'approval_env': 'APPROVED_SEED_APPLY',
+                'approval_env': release_gate.APPROVAL_ENV_VARS['seed-apply'],
                 'status': 'pending_seed_track',
                 'touches_master_data_rows': False,
             })

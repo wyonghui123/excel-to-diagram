@@ -13,9 +13,19 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-PACKAGE_LEDGER_TABLE = 'package_deployments'
-SEED_LEDGER_TABLE = 'seed_deployments'
-INSTALLATION_TABLE = 'extension_package_installations'
+# 表名/必填字段唯一真源：复用既有 owner，不在本模块复制第二份清单
+from meta.core.extension_package_contract import (
+    INSTALLATION_FIELDS,
+    INSTALLATION_TABLE,
+)
+from meta.core.master_data_seed_contract import (
+    SEED_LEDGER_REQUIRED_FIELDS,
+    SEED_LEDGER_TABLE,
+)
+from tools.lib.package_delivery_contract import (
+    PACKAGE_LEDGER_REQUIRED_FIELDS,
+    PACKAGE_LEDGER_TABLE,
+)
 
 #: 数据库级备份必须覆盖的交付账本表（恢复演练校验清单）
 BACKUP_COVERED_LEDGER_TABLES: Tuple[str, ...] = (
@@ -24,20 +34,11 @@ BACKUP_COVERED_LEDGER_TABLES: Tuple[str, ...] = (
     INSTALLATION_TABLE,
 )
 
-#: 账本表最小列覆盖（恢复后校验 plan_hash/幂等/状态可用）
+#: 账本表必填列覆盖（由各 owner 契约派生，恢复后校验 plan_hash/幂等/状态可用）
 REQUIRED_LEDGER_COLUMNS: Dict[str, Tuple[str, ...]] = {
-    PACKAGE_LEDGER_TABLE: (
-        'tenant_id', 'env', 'package_code', 'version', 'package_sha256',
-        'plan_hash', 'status',
-    ),
-    SEED_LEDGER_TABLE: (
-        'tenant_id', 'env', 'seed_code', 'version', 'seed_sha256',
-        'plan_hash', 'status',
-    ),
-    INSTALLATION_TABLE: (
-        'tenant_id', 'package_code', 'installed_version', 'status',
-        'source_deployment_id',
-    ),
+    PACKAGE_LEDGER_TABLE: tuple(PACKAGE_LEDGER_REQUIRED_FIELDS),
+    SEED_LEDGER_TABLE: tuple(SEED_LEDGER_REQUIRED_FIELDS),
+    INSTALLATION_TABLE: tuple(INSTALLATION_FIELDS),
 }
 
 #: 禁止出现在健康摘要/告警中的 payload 字段

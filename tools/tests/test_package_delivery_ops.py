@@ -263,19 +263,15 @@ def _make_drill_backup(tmp_path: Path, name: str, *, platform: bool) -> Path:
     conn = sqlite3.connect(str(source))
     if platform:
         conn.execute('CREATE TABLE schema_migrations (version TEXT)')
-        conn.execute(
-            'CREATE TABLE package_deployments (id INTEGER PRIMARY KEY, '
-            'tenant_id INTEGER, env TEXT, package_code TEXT, version TEXT, '
-            'package_sha256 TEXT, plan_hash TEXT, status TEXT)')
-        if name != 'missing_seed.bak':
-            conn.execute(
-                'CREATE TABLE seed_deployments (id INTEGER PRIMARY KEY, '
-                'tenant_id INTEGER, env TEXT, seed_code TEXT, version TEXT, '
-                'seed_sha256 TEXT, plan_hash TEXT, status TEXT)')
-        conn.execute(
-            'CREATE TABLE extension_package_installations ('
-            'id INTEGER PRIMARY KEY, tenant_id INTEGER, package_code TEXT, '
-            'installed_version TEXT, status TEXT, source_deployment_id INTEGER)')
+        # 列清单由 owner 契约派生，避免测试维护第二份字段清单
+        for table in ops.BACKUP_COVERED_LEDGER_TABLES:
+            if name == 'missing_seed.bak' and table == ops.SEED_LEDGER_TABLE:
+                continue
+            columns = ['id INTEGER PRIMARY KEY'] + [
+                '%s TEXT' % col
+                for col in ops.REQUIRED_LEDGER_COLUMNS[table]]
+            conn.execute('CREATE TABLE %s (%s)' % (
+                table, ', '.join(columns)))
     else:
         conn.execute('CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)')
     conn.commit()

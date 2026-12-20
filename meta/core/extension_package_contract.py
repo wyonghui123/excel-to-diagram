@@ -105,6 +105,9 @@ INSTALLATION_FIELDS: Tuple[str, ...] = (
     'installed_version', 'package_type', 'status', 'managed_json',
     'source_deployment_id', 'installed_at', 'updated_at',
 )
+#: 安装态业务唯一键维度（配合 tenancy 的 tenant_id 组成唯一键）
+INSTALLATION_KEY_FIELDS: Tuple[str, ...] = (
+    'publisher', 'namespace', 'package_code')
 
 EXTENSION_PACKAGE_INVALID = 'EXTENSION_PACKAGE_INVALID'
 EXTENSION_SCHEMA_MAJOR_UNSUPPORTED = 'EXTENSION_SCHEMA_MAJOR_UNSUPPORTED'
@@ -1274,6 +1277,7 @@ __all__ = [
     'INSTALLATION_TABLE',
     'INSTALLATION_STATUSES',
     'INSTALLATION_FIELDS',
+    'INSTALLATION_KEY_FIELDS',
     'ExtensionPackageError',
     'expected_artifact_sha256',
     'default_upgrade_mode',

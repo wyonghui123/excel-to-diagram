@@ -42,17 +42,14 @@ RELEASE_FEATURE_FLAGS: Dict[str, Dict[str, Any]] = {
     'ENABLE_EXTENSION_PACKAGE_INSTALL_RUNTIME': {
         'default': False,
         'description': '扩展包安装态/升级/回滚运行时开关（默认关闭）',
-        'min_core_version': '0.9.5',
     },
     'ENABLE_SEED_RUNTIME_TRACK': {
         'default': False,
         'description': '独立 L4 种子运行时开关（默认关闭）',
-        'min_core_version': '0.9.5',
     },
     'ENABLE_RELEASE_TRAIN_GATES': {
         'default': False,
         'description': '发布列车 expand/contract 门禁开关（默认关闭）',
-        'min_core_version': '0.9.5',
     },
 }
 

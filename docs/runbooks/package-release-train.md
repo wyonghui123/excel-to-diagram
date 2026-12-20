@@ -38,7 +38,7 @@ python -m lint_tests --changed --baseline meta\tests\lint_baseline.json --fail-o
 - 每个迁移声明必须有 `id` / `phase` / `release_version`；`contract` 必须 `depends_on` 前置 `expand`；
 - 单步声明 `phases` 只允许 1 个阶段（防止单 Migration 破坏 N-1）；
 - 同一条链（`chain_id`）阶段必须严格按 `expand → migrate → contract` 递增，且 `contract` 发布版本必须晚于 `expand`；
-- 人工审批点：执行含 `contract` 或移除类变更前，须在发布单登记 `APPROVED_MIGRATION`（变量名以 `release_gate.py` 为准）。
+- 人工审批点：执行含 `contract` 或移除类变更前，须在发布单登记 `migrate` 动作审批（环境变量名以 `release_gate.APPROVAL_ENV_VARS` 为准，本文不复制）。
 
 ## 3. 扩展包发布顺序（安装 / 升级 / 回滚）
 
@@ -51,7 +51,7 @@ python -m lint_tests --changed --baseline meta\tests\lint_baseline.json --fail-o
      - `preserve`：租户新增且基线未含，保留；
      - `manual_merge`：租户与基线都改过，需人工确认，不自动覆盖；
      - `update`：仅更新未被租户改动的基线行；
-   - 组件/基线行被移除时，包 manifest 必须声明 `upgrade` 模式 + `migration_plan`，并在 apply 时提供 `APPROVED_MIGRATION`；
+   - 组件/基线行被移除时，包 manifest 必须声明 `upgrade` 模式 + `migration_plan`，并在 apply 时提供 `migrate` 动作审批；
    - 审批环境变量按动作由 `release_gate.APPROVAL_ENV_VARS` 决定（install/upgrade 各自独立，不可复用）。
 3. **push 补丁**：
    - 仅当 manifest `push_allowed=true`、`upgrade_policy` 白名单允许且为纯配置补丁（不得携带 code_extension）；
@@ -59,7 +59,7 @@ python -m lint_tests --changed --baseline meta\tests\lint_baseline.json --fail-o
    - 需升级审批并写 `PUSH` 审计记录（`audit_logs` 可查）；超出白名单 fail-closed。
 4. **回滚**：
    - 只接受显式审批的 revert 处置：`revert_requests` 非空且全部包含于 `approved_reverts`；
-   - 需 `APPROVED_CONFIG_REVERT`；若涉及 `code_release_id`，另需 `APPROVED_ROLLBACK` 并在返回 `rollback_steps` 记录 `code_release_rollback`；
+   - 需 `config-revert` 动作审批；若涉及 `code_release_id`，另需 `prod-rollback` 动作审批并在返回 `rollback_steps` 记录 `code_release_rollback`；
    - 回滚后核验安装态与账本一致：`extension_package_installations.source_deployment_id == package_deployments.id`、版本恢复为 `previous_version`、账本 `status=reverted` 且 `rollback_ref` 已写；
    - 卸载走 `POST /api/v2/rules/packages/installations/<id>/uninstall`（需 config-revert 审批，账本同步 reverted，重复调用幂等）。
 5. **租户覆盖保留核验**（升级后必做）：
@@ -84,7 +84,7 @@ python -m lint_tests --changed --baseline meta\tests\lint_baseline.json --fail-o
 - 打开：`ReleaseFlagService.set_override(flag_name, 'on', updated_by=..., reason=...)` 或环境变量；
 - 关闭/回滚：`set_override(flag_name, 'off')` 或 `clear_override(flag_name)` 回到默认关闭；
 - fail-closed：未登记 flag / 非法状态 / 覆盖表不可读一律返回关闭，不存储/求值租户脚本或任意公式；
-- 审批点：flag 打开属于发布动作，按环境登记发布审批（见 `release_gate.py` 的 `APPROVED_DEPLOY`），发布单记录开关名与回滚值。
+- 审批点：flag 打开属于发布动作，按环境登记 `prod-deploy` 动作审批（环境变量名见 `release_gate.py`），发布单记录开关名与回滚值。
 
 ## 6. 备份 / 恢复演练联动（AI-L9r）
 

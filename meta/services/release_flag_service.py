@@ -68,8 +68,8 @@ class ReleaseFlagService:
                 'effective': feature_flags.resolve_release_flag(
                     name, overrides=overrides),
                 'description': str(definition.get('description') or ''),
-                'min_core_version': str(
-                    definition.get('min_core_version') or ''),
+                # 版本不在此复制字面量：读取平台版本唯一 owner
+                'min_core_version': rt.current_core_version(),
             })
         return items
 

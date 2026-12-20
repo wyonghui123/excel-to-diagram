@@ -1891,6 +1891,96 @@ def _audit_cd6c_metadata_guards(
             'METADATA_PACKAGE_LEDGER_OWNER_FAILED',
             'package_delivery_contract owner 校验失败: %s' % exc))
 
+    # 2b) AI-L6r/AI-L8 运行期表 owner ↔ schema 漂移守卫
+    try:
+        from meta.core import extension_package_contract as epc
+        from meta.core import release_train_contract as rtc
+        from meta.core import schema_generator as sg
+
+        runtime_schemas = (
+            {
+                'schema': epc.INSTALLATION_TABLE,
+                'fields': epc.INSTALLATION_FIELDS,
+                'states': epc.INSTALLATION_STATUSES,
+                'default_field': 'status',
+                'enum_guard_fields': ('status', 'package_type'),
+                'business_key': ('tenant_id',) + tuple(
+                    epc.INSTALLATION_KEY_FIELDS),
+                'owner': 'extension_package_contract',
+            },
+            {
+                'schema': rtc.FEATURE_FLAG_TABLE,
+                'fields': rtc.FEATURE_FLAG_FIELDS,
+                'states': rtc.FEATURE_FLAG_STATES,
+                'default_field': 'state',
+                'enum_guard_fields': ('state',),
+                'business_key': ('flag_name',),
+                'owner': 'release_train_contract',
+            },
+        )
+        for spec in runtime_schemas:
+            schema_name = spec['schema']
+            if not (sm.SCHEMA_DIR / (schema_name + '.yaml')).exists():
+                findings.append(_finding(
+                    'metadata_driven', 'error', 'METADATA_SCHEMA_MISSING',
+                    '运行期 schema 元数据缺失: %s' % schema_name,
+                    schema=schema_name))
+                continue
+            field_map = sm.schema_field_map(schema_name)
+            missing = [
+                field for field in spec['fields'] if field not in field_map]
+            if missing:
+                findings.append(_finding(
+                    'metadata_driven', 'error', 'METADATA_RUNTIME_TABLE_DRIFT',
+                    '%s 缺少 owner(%s) 声明字段: %s'
+                    % (schema_name, spec['owner'], ','.join(missing)),
+                    schema=schema_name))
+            for owner_field in spec['enum_guard_fields']:
+                if sm.schema_enum_values(schema_name, owner_field):
+                    findings.append(_finding(
+                        'metadata_driven', 'error', 'METADATA_OWNER_ENUM_DUPLICATED',
+                        '%s.%s 不得写 enum_values（词表 owner: %s）'
+                        % (schema_name, owner_field, spec['owner']),
+                        schema=schema_name, field=owner_field))
+            default_val = sm.schema_field_defaults(schema_name).get(
+                spec['default_field'])
+            if default_val is not None and str(default_val) not in spec['states']:
+                findings.append(_finding(
+                    'metadata_driven', 'error', 'METADATA_RUNTIME_TABLE_DRIFT',
+                    '%s.%s 默认值 %r 不在 owner(%s) 状态集合'
+                    % (schema_name, spec['default_field'], default_val,
+                       spec['owner']),
+                    schema=schema_name, field=spec['default_field']))
+            doc = sm.load_schema_document(schema_name)
+            business_key = set(
+                (doc.get('semantics') or {}).get('business_key') or ())
+            missing_key = [
+                key for key in spec['business_key'] if key not in business_key]
+            if missing_key:
+                findings.append(_finding(
+                    'metadata_driven', 'error', 'METADATA_RUNTIME_TABLE_DRIFT',
+                    '%s 业务键缺少维度 %s（owner: %s）'
+                    % (schema_name, ','.join(missing_key), spec['owner']),
+                    schema=schema_name))
+            if schema_name not in getattr(
+                    sg, 'RUNTIME_MANAGED_TABLES', frozenset()):
+                findings.append(_finding(
+                    'metadata_driven', 'error',
+                    'METADATA_RUNTIME_TABLE_UNREGISTERED',
+                    '%s 未登记 RUNTIME_MANAGED_TABLES' % schema_name,
+                    schema=schema_name))
+        for flag_name, definition in rtc.RELEASE_FEATURE_FLAGS.items():
+            if definition.get('default') is not False:
+                findings.append(_finding(
+                    'metadata_driven', 'error',
+                    'METADATA_RELEASE_FLAG_DEFAULT_NOT_CLOSED',
+                    'feature flag %s 默认值必须关闭（fail-closed）'
+                    % flag_name, flag=flag_name))
+    except Exception as exc:  # noqa: BLE001
+        findings.append(_finding(
+            'metadata_driven', 'error', 'METADATA_RUNTIME_TABLE_OWNER_FAILED',
+            '运行期表 owner 元数据守卫失败: %s' % exc))
+
     # 3) component kinds ↔ 运行时适配器方法/字段派生守卫
     try:
         from meta.core import customizing_package as cp

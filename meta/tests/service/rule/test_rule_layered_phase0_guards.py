@@ -215,6 +215,43 @@ def test_metadata_driven_detects_owner_enum_in_schema(monkeypatch):
     assert 'METADATA_OWNER_ENUM_DUPLICATED' in _codes(findings)
 
 
+def test_metadata_driven_detects_install_runtime_table_drift(monkeypatch):
+    from meta.core import extension_package_contract as epc
+
+    monkeypatch.setattr(
+        epc, 'INSTALLATION_FIELDS',
+        tuple(epc.INSTALLATION_FIELDS) + ('ghost_install_col',))
+    findings = audit.audit_metadata_driven()
+    assert 'METADATA_RUNTIME_TABLE_DRIFT' in _codes(findings)
+
+
+def test_metadata_driven_detects_feature_flag_schema_owner_enum(monkeypatch):
+    from meta.core import schema_metadata as sm
+
+    original = sm.schema_enum_values
+
+    def _fake_enum(schema_name, field_id):
+        if schema_name == 'feature_flag_overrides' and field_id == 'state':
+            return ('on', 'off')
+        return original(schema_name, field_id)
+
+    monkeypatch.setattr(sm, 'schema_enum_values', _fake_enum)
+    findings = audit.audit_metadata_driven()
+    assert 'METADATA_OWNER_ENUM_DUPLICATED' in _codes(findings)
+
+
+def test_metadata_driven_detects_release_flag_default_open(monkeypatch):
+    from meta.core import release_train_contract as rtc
+
+    name = 'ENABLE_RELEASE_TRAIN_GATES'
+    original = rtc.RELEASE_FEATURE_FLAGS[name]
+    monkeypatch.setitem(
+        rtc.RELEASE_FEATURE_FLAGS, name,
+        dict(original, default=True))
+    findings = audit.audit_metadata_driven()
+    assert 'METADATA_RELEASE_FLAG_DEFAULT_NOT_CLOSED' in _codes(findings)
+
+
 def test_metadata_driven_detects_package_ledger_contract_drift(monkeypatch):
     from tools.lib import package_delivery_contract as pdc
 
