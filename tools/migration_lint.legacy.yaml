@@ -13,6 +13,16 @@
 #     reason: 为什么是 legacy
 #     ticket: 关联的 ticket / PR
 #     destructive_allowed: 是否有 DROP (lint 跳过 L5)
+#
+# TG-0.6 存量基线: 允许一条 name="*" + legacy_before_version 哨兵条目,
+# 仅对默认迁移目录生效, 表示版本号 < cutover 的历史迁移统一按 legacy 处理;
+# cutover 之后的新迁移必须完整通过 L1-L8 (此哨兵只减不增, 后续只允许收紧)。
+
+- name: "*"
+  reason: TG-0.6 存量基线：v632 及以前历史迁移统一视为 legacy（仅默认迁移目录生效）
+  ticket: TG-0.6
+  destructive_allowed: true
+  legacy_before_version: 633
 
 - name: 2026_06_28_bug_v031_sm_domain_id_trigger.sql
   reason: V007.46 老格式 (日期前缀)

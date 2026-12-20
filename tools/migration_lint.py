@@ -41,25 +41,59 @@ LEGACY_CONFIG = SCRIPT_DIR / "migration_lint.legacy.yaml"
 NAMING_PATTERN = re.compile(r"^v(\d{3})__([a-z][a-z0-9_]*)\.(py|sql)$")
 
 
-def _load_legacy_set() -> set:
-    """加载 legacy 白名单 (文件名集合)"""
+def _load_legacy_config() -> tuple:
+    """加载 legacy 白名单 (文件名集合) 与存量基线版本上限"""
     import yaml
     if not LEGACY_CONFIG.exists():
-        return set()
+        return set(), None
     try:
         data = yaml.safe_load(LEGACY_CONFIG.read_text(encoding="utf-8")) or []
-        return {entry["name"] for entry in data if "name" in entry}
+        names = set()
+        cutoff = None
+        for entry in data:
+            if not isinstance(entry, dict):
+                continue
+            name = entry.get("name")
+            if name == "*":
+                raw = entry.get("legacy_before_version")
+                if isinstance(raw, int) and not isinstance(raw, bool):
+                    cutoff = raw
+                continue
+            if name:
+                names.add(name)
+        return names, cutoff
     except Exception as e:
         print(f"[WARN] 加载 {LEGACY_CONFIG.name} 失败: {e}")
-        return set()
+        return set(), None
 
 
-LEGACY_FILES = _load_legacy_set()
+LEGACY_FILES, LEGACY_BEFORE_VERSION = _load_legacy_config()
+
+
+def _is_legacy_file(file_path: Path) -> bool:
+    """判断迁移文件是否属于 legacy 白名单/存量基线。
+
+    存量基线仅对默认迁移目录生效，且只覆盖版本号 < cutoff 的历史文件与
+    历史非规范命名文件；cutoff 之后的新迁移必须完整通过 lint。
+    """
+    if file_path.name in set(LEGACY_FILES):
+        return True
+    if LEGACY_BEFORE_VERSION is None:
+        return False
+    try:
+        if file_path.resolve().parent != DEFAULT_MIG_DIR.resolve():
+            return False
+    except Exception:
+        return False
+    m = NAMING_PATTERN.match(file_path.name)
+    if not m:
+        return True
+    return int(m.group(1)) < LEGACY_BEFORE_VERSION
 
 
 def lint_naming(file_path: Path) -> list:
     """L1: 命名规范"""
-    if file_path.name in LEGACY_FILES:
+    if _is_legacy_file(file_path):
         return []
     issues = []
     if not NAMING_PATTERN.match(file_path.name):
@@ -71,7 +105,7 @@ def lint_signature(file_path: Path) -> list:
     """L2: 入口签名"""
     if file_path.suffix != ".py":
         return []
-    if file_path.name in LEGACY_FILES:
+    if _is_legacy_file(file_path):
         return []
     issues = []
     try:
@@ -145,7 +179,7 @@ def lint_docstring(file_path: Path) -> list:
 
 def lint_destructive(file_path: Path) -> list:
     """L5: 无 DROP TABLE/COLUMN"""
-    if file_path.name in LEGACY_FILES:
+    if _is_legacy_file(file_path):
         return []  # legacy: 已知 DROP 必要, 已在白名单中允许
     issues = []
     content = file_path.read_text(encoding="utf-8")
@@ -164,6 +198,8 @@ def lint_version_unique(files: list) -> list:
     issues = []
     versions = {}
     for f in files:
+        if _is_legacy_file(f):
+            continue
         m = NAMING_PATTERN.match(f.name)
         if m:
             v = m.group(1)

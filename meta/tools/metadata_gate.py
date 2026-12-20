@@ -6,7 +6,8 @@
   declaration_gate / schema_lint / sync_schema(sqlite/pg snapshot) /
   drift_check --strict / gen_capability_matrix --check --strict /
   migration_equivalence --check / rule_model_audit --strict /
-  migration_policy（版本号唯一性 + PG 覆盖口径，进程内调用）
+  migration_policy（版本号唯一性 + PG 覆盖口径，进程内调用）/
+  migration_lint（L1-L8 迁移质量 lint，存量走 tools/migration_lint.legacy.yaml 基线）
 
 用法::
 
@@ -59,6 +60,8 @@ GATE_STEPS: Tuple[GateStep, ...] = (
     GateStep('rule_model_audit',
              _py('-m', 'meta.tools.rule_model_audit', '--strict')),
     GateStep('migration_policy', (), internal='migration_policy'),
+    GateStep('migration_lint',
+             _py(str(PROJECT_ROOT / 'tools' / 'migration_lint.py'))),
 )
 
 

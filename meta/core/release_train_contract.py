@@ -51,6 +51,22 @@ RELEASE_FEATURE_FLAGS: Dict[str, Dict[str, Any]] = {
         'default': False,
         'description': '发布列车 expand/contract 门禁开关（默认关闭）',
     },
+    'ENABLE_CHANGE_CONTROL_PLANE': {
+        'default': False,
+        'description': '统一变更控制面开关（默认关闭）',
+    },
+    'ENABLE_FLEET_ROLLOUT': {
+        'default': False,
+        'description': '多租户舰队渐进发布开关（默认关闭）',
+    },
+    'ENABLE_PACKAGE_REGISTRY': {
+        'default': False,
+        'description': '制品仓库与供应链信任开关（默认关闭）',
+    },
+    'ENABLE_AGENT_GOVERNANCE': {
+        'default': False,
+        'description': 'AI Agent 治理平面开关（默认关闭）',
+    },
 }
 
 #: 弃用窗口必填字段与校验（日期采用 YYYY-MM-DD）

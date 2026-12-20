@@ -14,10 +14,12 @@ import pytest
 
 import staging_round as sr
 from lib.release_gate import (
+    APPROVAL_ENV_VARS,
     RECORD_FIELDS,
     ReleaseGateError,
     append_release_record,
     approval_record,
+    env_approval_granted,
     new_record,
     operator,
     remote_append_release_record,
@@ -44,6 +46,19 @@ def test_require_approval_fail_closed(env):
 def test_require_approval_passes_when_flag_is_1():
     assert require_approval('prod-rollback', 'APPROVED_ROLLBACK',
                             env={'APPROVED_ROLLBACK': '1'}) is True
+
+
+def test_env_approval_granted_only_checks_owner_env_token():
+    assert env_approval_granted('prod-deploy', env={}) is False
+    assert env_approval_granted(
+        'prod-deploy', env={'APPROVED_DEPLOY': '0'}) is False
+    assert env_approval_granted(
+        'prod-deploy', env={'APPROVED_DEPLOY': 'true'}) is False
+    assert env_approval_granted(
+        'prod-deploy', env={'APPROVED_DEPLOY': '1'}) is True
+    assert env_approval_granted('unknown-action', env={}) is False
+    for action, env_var in APPROVAL_ENV_VARS.items():
+        assert env_approval_granted(action, env={env_var: '1'}) is True
 
 
 def test_require_secrets_missing_fail_fast():

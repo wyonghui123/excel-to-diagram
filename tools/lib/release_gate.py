@@ -107,6 +107,22 @@ def require_approval(
     return True
 
 
+def env_approval_granted(
+    action: str,
+    env: Optional[Dict[str, str]] = None,
+) -> bool:
+    """纯检查动作对应的审批环境变量是否为 `1`（不抛异常、fail-closed）。
+
+    仅用于收敛层判断 break-glass / 旧 env 审批是否已授予；
+    不替代 `require_approval` 的 fail-closed 语义，未知 action 返回 False。
+    """
+    env_var = APPROVAL_ENV_VARS.get(action)
+    if not env_var:
+        return False
+    env = os.environ if env is None else env
+    return str(env.get(env_var, "")).strip() == "1"
+
+
 def require_secrets(
     names: Iterable[str],
     action: str = "",
