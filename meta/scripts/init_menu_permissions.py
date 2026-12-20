@@ -52,6 +52,10 @@ MIGRATION_OWNED_MENUS = (
     'procurement',
     # [v624 2026-12-19] SCM 销售主数据 P1：供应商物料信息（migration 建行，防 7.5/7.6 清理）
     'supplier-item-info-list',
+    # [v627 2026-12-20] 资产主数据 P1：设备维保合同 / 设备保修明细 / 资产类别管理（migration 建行）
+    'warranty_contract-list',
+    'warranty_coverage-list',
+    'asset_category-list',
     'goods-receipt-management',
     'transfer-order-management',
     'transfer-shipment-management',
@@ -85,6 +89,10 @@ MIGRATION_OWNED_MENUS = (
     'finance-resource-master',
     'pricing-center',
     'quality-management',
+    # [v632 2026-12-20] 质量检验菜单（migration v632 建行，防 stale 清理）
+    'quality-characteristics',
+    'quality-inspection-plans',
+    'quality-inspections',
     'org-permission',
     'platform-integration',
     # [v441 2026-12-03] 战略合同域 W0（父菜单 + 五个 object_list 入口）
@@ -3057,75 +3065,9 @@ def init_menu_permissions(db_path):
                 'message': '建议分配员工数据权限'
             })
         },
-        # [v434 2026-12-03] L5 质量管理：补齐 inspection 域入口（此前无菜单）
-        {
-            'menu_code': 'inspection-management',
-            'menu_name': '质量检验',
-            'menu_path': '/quality/inspection',
-            'icon': 'CircleCheck',
-            'color': '#f97316',
-            'sort_order': 110,
-            'parent_menu': 'quality-management',
-            'page_type': 'object_list',
-            'primary_object_type': 'inspection',
-            'object_types': json.dumps(['inspection']),
-            'bo_bindings': json.dumps([
-                {'bo_id': 'inspection', 'role': 'primary',
-                 'include_actions': ['create', 'read', 'update', 'delete', 'list']},
-            ]),
-            'required_permissions': json.dumps([
-                'inspection:create', 'inspection:read',
-                'inspection:update', 'inspection:delete',
-            ]),
-            'description': '检验单（来料 / 过程 / 出货检验）',
-            'show_in_sidebar': 0,
-        },
-        {
-            'menu_code': 'inspection-plan-management',
-            'menu_name': '检验计划',
-            'menu_path': '/quality/inspection-plan',
-            'icon': 'DocumentChecked',
-            'color': '#f97316',
-            'sort_order': 111,
-            'parent_menu': 'quality-management',
-            'page_type': 'object_list',
-            'primary_object_type': 'inspection_plan',
-            'object_types': json.dumps(['inspection_plan']),
-            'bo_bindings': json.dumps([
-                {'bo_id': 'inspection_plan', 'role': 'primary',
-                 'include_actions': ['create', 'read', 'update', 'delete', 'list']},
-            ]),
-            'required_permissions': json.dumps([
-                'inspection_plan:create', 'inspection_plan:read',
-                'inspection_plan:update', 'inspection_plan:delete',
-            ]),
-            'description': '检验计划与抽样规则',
-            'show_in_sidebar': 0,
-        },
-        {
-            'menu_code': 'inspection-characteristic-management',
-            'menu_name': '检验特性',
-            'menu_path': '/quality/inspection-characteristic',
-            'icon': 'List',
-            'color': '#f97316',
-            'sort_order': 112,
-            'parent_menu': 'quality-management',
-            'page_type': 'object_list',
-            'primary_object_type': 'inspection_characteristic',
-            'object_types': json.dumps(['inspection_characteristic']),
-            'bo_bindings': json.dumps([
-                {'bo_id': 'inspection_characteristic', 'role': 'primary',
-                 'include_actions': ['create', 'read', 'update', 'delete', 'list']},
-            ]),
-            'required_permissions': json.dumps([
-                'inspection_characteristic:create',
-                'inspection_characteristic:read',
-                'inspection_characteristic:update',
-                'inspection_characteristic:delete',
-            ]),
-            'description': '检验特性目录',
-            'show_in_sidebar': 0,
-        },
+        # [v632 2026-12-20] L5 质量检验菜单（quality-characteristics /
+        #   quality-inspection-plans / quality-inspections）由 migration v632 建行并登记
+        #   在 MIGRATION_OWNED_MENUS 保留名单，不再在本脚本重复定义旧 inspection* 菜单。
         {
             # [SIGNATURE-UI 2026-12-03] 电子签署请求列表 —— signature_request 为
             #   skip_generic_api 对象，通用 object_list 页不可用；本入口指向独立

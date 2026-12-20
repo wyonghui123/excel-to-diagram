@@ -68,8 +68,8 @@ LINE_COLUMNS = (
 
 PLAN_COLUMNS = (
     'id', 'plan_no', 'inspection_type', 'org_id', 'item_id', 'item_category_id',
-    'supplier_id', 'supplier_site_id', 'priority', 'version', 'status',
-    'approved_scope_key',
+    'equipment_id', 'supplier_id', 'supplier_site_id', 'priority', 'version',
+    'status', 'approved_scope_key',
 )
 
 
@@ -192,6 +192,7 @@ class QualityInspectionService:
             norm(plan.get('item_category_id')),
             norm(plan.get('supplier_id')),
             norm(plan.get('supplier_site_id')),
+            norm(plan.get('equipment_id')),
             norm(plan.get('inspection_type')),
         ))
 
@@ -201,23 +202,28 @@ class QualityInspectionService:
 
     def resolve_plan(self, *, org_id, item_id, item_category_id=None,
                      supplier_id=None, supplier_site_id=None,
+                     equipment_id=None,
                      inspection_type: str = 'receiving',
                      on_date: Optional[str] = None) -> Optional[dict]:
-        """按组织+物料/类别+供应商匹配已批准计划；返回最佳命中或 None。"""
+        """按组织+物料/类别+设备+供应商匹配已批准计划；返回最佳命中或 None。"""
         if on_date is None:
             on_date = today_str()
         rows = _rows(
             self.conn,
             'SELECT %s FROM inspection_plans '
             'WHERE status=\'approved\' AND org_id=? AND inspection_type=? '
-            'AND (item_id=? OR (item_id IS NULL AND item_category_id=?)) '
+            'AND (item_id=? OR (item_id IS NULL AND item_category_id=?) '
+            '     OR (item_id IS NULL AND item_category_id IS NULL '
+            '         AND equipment_id IS NOT NULL)) '
             'AND (supplier_id IS NULL OR supplier_id=?) '
-            "AND (supplier_site_id IS NULL OR supplier_site_id=?)"
+            "AND (supplier_site_id IS NULL OR supplier_site_id=?) "
+            "AND (equipment_id IS NULL OR equipment_id=?)"
             % ', '.join(PLAN_COLUMNS),
             (org_id, inspection_type, item_id,
              item_category_id if item_category_id not in (None, '') else -1,
              supplier_id if supplier_id not in (None, '') else -1,
-             supplier_site_id if supplier_site_id not in (None, '') else -1))
+             supplier_site_id if supplier_site_id not in (None, '') else -1,
+             equipment_id if equipment_id not in (None, '') else -1))
         if not rows:
             return None
 
@@ -240,16 +246,25 @@ class QualityInspectionService:
 
     @staticmethod
     def _specificity(plan: Mapping):
+        has_equipment = plan.get('equipment_id') not in (None, '')
         has_item = plan.get('item_id') not in (None, '')
         has_site = plan.get('supplier_site_id') not in (None, '')
         has_supplier = plan.get('supplier_id') not in (None, '')
+        if has_equipment:
+            if has_item and has_site:
+                return 1, 'equipment_item_supplier_site'
+            if has_item and has_supplier:
+                return 2, 'equipment_item_supplier'
+            if has_item:
+                return 3, 'equipment_item'
+            return 4, 'equipment'
         if has_item and has_site:
-            return 1, 'item_supplier_site'
+            return 5, 'item_supplier_site'
         if has_item and has_supplier:
-            return 2, 'item_supplier'
+            return 6, 'item_supplier'
         if has_item:
-            return 3, 'item'
-        return 4, 'item_category'
+            return 7, 'item'
+        return 8, 'item_category'
 
     def no_plan_policy(self, org_id=None) -> str:
         """读取控制参数 quality.inspection.no_plan_policy（组织级优先，默认 block）。"""
@@ -988,9 +1003,10 @@ class QualityInspectionService:
             raise QualityError('QUALITY_STATE_INVALID',
                                '当前状态 {0} 不可批准'.format(plan['status']))
         if plan.get('item_id') in (None, '') \
-                and plan.get('item_category_id') in (None, ''):
+                and plan.get('item_category_id') in (None, '') \
+                and plan.get('equipment_id') in (None, ''):
             raise QualityError('QUALITY_PLAN_INVALID',
-                               '计划必须指定物料或物料类别', 'item_id')
+                               '计划必须指定物料、物料类别或设备之一', 'item_id')
         if plan.get('supplier_site_id') not in (None, '') \
                 and plan.get('supplier_id') in (None, ''):
             raise QualityError('QUALITY_PLAN_INVALID',
@@ -1000,6 +1016,17 @@ class QualityInspectionService:
                           (plan_id,))[0]
         if not line_count:
             raise QualityError('QUALITY_PLAN_INVALID', '计划至少需要一行检验项', 'lines')
+        inactive_line = _row(
+            self.conn,
+            'SELECT l.characteristic_id FROM inspection_plan_lines l '
+            'LEFT JOIN inspection_characteristics c ON c.id = l.characteristic_id '
+            "WHERE l.plan_id=? AND (c.id IS NULL OR c.status<>'active') "
+            'ORDER BY l.line_no LIMIT 1', (plan_id,))
+        if inactive_line:
+            raise QualityError(
+                'QUALITY_PLAN_INVALID',
+                '计划行引用了不可用检验项: {0!r}'.format(inactive_line[0]),
+                'lines')
 
         scope_key = self.build_plan_scope_key(plan)
         version = int(plan.get('version') or 1)

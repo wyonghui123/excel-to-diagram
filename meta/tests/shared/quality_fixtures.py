@@ -48,12 +48,12 @@ INSERT INTO inspection_plans
   (id, plan_no, name, inspection_type, org_id, item_id, priority, version,
    status, approved_scope_key)
   VALUES (1, 'QPL-202611-000001', '收货计划', 'receiving', 1, 1, 100, 1,
-          'approved', '1|1|*|*|*|receiving');
+          'approved', '1|1|*|*|*|*|receiving');
 INSERT INTO inspection_plans
   (id, plan_no, name, inspection_type, org_id, item_id, priority, version,
    status, approved_scope_key)
   VALUES (2, 'QPL-202611-000002', '库存计划', 'inventory', 1, 1, 100, 1,
-          'approved', '1|1|*|*|*|inventory');
+          'approved', '1|1|*|*|*|*|inventory');
 
 INSERT INTO inspection_plan_lines
   (id, plan_id, line_no, characteristic_id, is_required)
@@ -222,11 +222,15 @@ def enable_item_inspection(conn: Any, item_id: int = 900, org_id: int = 1,
         'uom_id, target_value, lower_limit, upper_limit, precision, is_required, '
         "severity, status) VALUES (901, 'CH-900', '收货检验项', 'numeric', 3, "
         "'5', 4, 6, 3, TRUE, 'major', 'active')")
+    from meta.services.quality_inspection_service import QualityInspectionService
+    approved_scope_key = QualityInspectionService.build_plan_scope_key({
+        'org_id': org_id, 'item_id': item_id, 'inspection_type': 'receiving',
+    })
     conn.execute(
         'INSERT INTO inspection_plans (id, plan_no, name, inspection_type, org_id, '
         'item_id, priority, version, status, approved_scope_key) '
         "VALUES (901, 'QPL-202611-000901', '收货计划-900', 'receiving', ?, ?, "
-        '100, 1, \'approved\', NULL)', (org_id, item_id))
+        "100, 1, 'approved', ?)", (org_id, item_id, approved_scope_key))
     conn.execute(
         'INSERT INTO inspection_plan_lines (id, plan_id, line_no, '
         'characteristic_id, is_required) VALUES (901, 901, 10, 901, NULL)')

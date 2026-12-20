@@ -1,0 +1,510 @@
+# 质量模块 · 主数据启用与治理实施规格（实施规格 v1.2，2026-12-20）
+
+> 状态：**P0 已实施（v1.3 回填 §6 验收记录，2026-12-20；v1.2 MD 元数据模型驱动细化：MD-Q01~Q16、§10.4 T-Q5a~T-Q5g 实现方案与依赖顺序、T-Q9 断言 #8~#13、T-Q0 增加 MD 执行点实测、T-Q3 修正“未接线守卫”口径）**
+> 性质：把 [research-quality-master-data-2026-12-20.md](research-quality-master-data-2026-12-20.md) 的只读研究结论落为可实施规格。**P0 零 DDL、零新表、零 YAML 变更**：只做权限/菜单单源对齐（数据种子迁移）、可重复基线种子 S17、启用冒烟与元数据契约基线测试；P1 仅登记任务卡（YAML 元数据补全、权限码细分、缺陷代码目录、资质/校准联动），不重复设计。
+> 关联规格：[spec-quality-inspection-p0-2026-11-21.md](spec-quality-inspection-p0-2026-11-21.md)（质量检验 P0 v3.3）、[tasks-quality-inspection-p0-2026-11-22.md](tasks-quality-inspection-p0-2026-11-22.md)、[research-quality-post-inspection-2026-11-21.md](research-quality-post-inspection-2026-11-21.md)、[research-quality-flow-delivery-relations-2026-11-22.md](research-quality-flow-delivery-relations-2026-11-22.md)、[research-fusion-quality-2026-11-21.md](research-fusion-quality-2026-11-21.md)、[research-qms-products-benchmark-2026-11-21.md](research-qms-products-benchmark-2026-11-21.md)；格式参照 [spec-retail-b2c-omni-master-data-2026-12-20.md](spec-retail-b2c-omni-master-data-2026-12-20.md)（v1.2）。
+> 边界：不改 P0 状态机/判定/闸门/处置矩阵语义；不新建表/字段/YAML 结构；不改交易/库存/收货执行逻辑；不合并 SSC `service_quality_plans`；不建 `supplier_site` 独立对象；不引入合规型 QMS 主数据（文档/培训/审计）。
+
+---
+
+## 0. 实现契约摘要（执行期只读本节）
+
+- **现状一句话**：质量 P0 的 5 对象（检验项/检验计划/计划行/检验单/检验行）建模、服务、测试齐备，但运行态为空（实库 5 表全 0 行；`items` 51 条 `inspection_required` 全 0、`batches`/`serial_numbers` 0 行）；`v344`/`v344a`/`v615` 均 SUCCESS，枚举/控制参数/`QPL_STD`/`QIN_STD`/`QPL`/`QIN`/`case_type=QUALITY`/9 条 `quality_*` 权限都在库，但 **v344 的 3 条菜单被 `init_menu_permissions.py` 当 stale 清理**，库内只剩 3 条要求旧 `inspection*` 权限、`show_in_sidebar=0` 的旧菜单；默认权限集（查看者/编辑者）只持有 `quality_inspection:read`/`create`，其余 7 条 `quality_*` 仅系统管理员 `*` 通配覆盖 → 权限/菜单双轨、主数据未启用。
+- **裁决要点**：
+  - **D-Q01 范围** = 质量检验 P0 主数据（`inspection_characteristics` 全局主数据 + `inspection_plans/_lines` 组织级规则 + `items.inspection_required` 开关 + 共享引用 + 权限/菜单）运行态启用与治理；**P0 零 DDL、零新表、零 YAML 变更**。
+  - **D-Q02 迁移落库**：`v344`/`v344a`/`v615` 已 SUCCESS，本轮无待执行质量迁移；新增迁移只做数据种子（权限集/菜单），编号取当次最大 +1（当前最大 `v631` → 预计 `v632`），不手改 `menus`/`permission_set_permissions`、不改历史迁移。
+  - **D-Q03 权限单源**：`quality_*` 9 条为唯一权限真源（`v344 PERMISSIONS` 与 schema `authorization` 一致）；默认权限集补齐——**查看者**：`quality_inspection:read` + `quality_characteristic:manage` + `quality_plan:manage`（现状 YAML 读/列表绑定 `manage`，接受并登记 P1 拆分）；**编辑者**：上述 + `quality_inspection:create`/`record`/`complete`/`cancel` + `quality_plan:approve`；`quality_inspection:override_release` 不进默认编辑者（仅系统管理员 `*`/授权人）。旧 `inspection*` 20 条权限行**保留不删**，但从默认权限集移除授权、菜单不再引用。
+  - **D-Q04 菜单单源**：以 `v344` 的 3 条菜单为真源（`quality-characteristics` `/quality/characteristics`、`quality-inspection-plans` `/quality/inspection-plans`、`quality-inspections` `/quality/inspections`，`parent_menu='quality-management'`，`show_in_sidebar=1`，`required_permissions` 全 `quality_*`）；新迁移幂等 upsert 这 3 条并删除旧 3 条（`inspection-management` / `inspection-plan-management` / `inspection-characteristic-management`）；`init_menu_permissions.py` 移除旧 3 条定义并把新 3 个 menu_code 加入保留名单（防再次被 stale 清理）。
+  - **D-Q05 种子分层**：系统必备默认（枚举/控制参数/头类型/序列/`case_type`/权限/菜单）以迁移为唯一来源（v344 + 新迁移）；演示数据统一放 **S17** `meta/scripts/init_quality_master_seed.py`（`SCN-` 前缀、幂等、`--verify/--cleanup/--reset`）；**S17 默认拒绝对主库 `meta/architecture.db` 执行**，需 `--allow-main` 显式确认。
+  - **D-Q06 S17 对象范围**：4 个检验项（覆盖 numeric/text/boolean/date）、1 个 `SCN-` 供应商地点（`locations.location_type='supplier_site'` + 既有 vendor `party_id`）、1 个既有 `SCN-` 实物物料置 `inspection_required=1`、2 个已批准检验计划（物料级 + 类别/供应商地点级）；**不新建物料/供应商/计量单位/组织/物料组**；**不修改 `batch_tracked`/`serial_tracked`**（批次/序列闸门只在测试夹具临时库演示）。
+  - **D-Q07 计划批准路径**：S17 必须经 `QualityInspectionService.approve_plan`（或既有审批动作）完成批准，**禁止直写** `approved_scope_key` / `approved_at` / `approved_by` / `version` 等系统/派生列；草稿行可直写业务列或走通用 BO（按 S15 模式），并显式跑该 BO 已注册守卫；禁止写审计列。
+  - **D-Q08 唯一真源红线**：`items.inspection_required` = 物料检验开关唯一真源（`quality.inspection.mode` 仅组织级 `inherit/force_on/force_off` 覆盖；旧 `item_attribute_values` 属性位不参与）；物料质量状态唯一真源 = `batches.quality_status` / `serial_numbers.quality_status`；供应商地点唯一真源 = `locations(location_type='supplier_site')`；`inspection_plan.item_category_id` 按 `item_groups.id` 写入（YAML 绑定/value_help 列 P1）。
+  - **D-Q08a 二次 SS 审视补强（2026-12-20，详见 §9）**：① v632 增补 `case_types(QUALITY).number_sequence_id` 回填为 `number_sequences(code='CASE_NO')`（当前 NULL 仅靠兜底，拒收取号失败会静默跳过议题，SS-Q11）；② T-Q3 前置修正测试夹具 `quality_fixtures.open_quality_switch` 写 7 段 `approved_scope_key`（现状 NULL，SS-Q14）；③ 新增 P1 **T-Q10**：委外收货触发路径接入 `quality.inspection.mode` 三值解析（现状直读 `items.inspection_required`，SS-Q03）；④ P0 以测试锁定的单源红线——处置/议题动作集合（SS-Q09）、议题 severity 现状恒 `major`（SS-Q10）、`_next_no` 编号格式对齐 `QPL/QIN` pattern（SS-Q12）、`no_plan_policy` 值域/兜底（SS-Q13）、枚举预留值清单（SS-Q15）。
+  - **D-Q09 演示种子作用域**：默认只对测试/临时 DB；对共享/主库执行需 `--allow-main` 显式确认；`--cleanup` 按 FK 逆序只删 `SCN-` 关联对象，并把演示物料的 `inspection_required` 复位 0，不伤非 SCN 数据。
+  - **D-Q10 测试与门禁**：测试唯一入口 `python d:\filework\test.py --file <path>`（禁直接 pytest）；新增测试固定路径；不改业务执行逻辑；P0 不改 YAML/schema 派生，若实现中发现必须改 YAML 则移入 P1 T-Q5 并重生成 snapshot。
+  - **D-Q11 P1 登记**：T-Q5 元数据补全**拆分为 T-Q5a~T-Q5g**（详见 §10.4：a 值帮助/关系/UI 列；b 枚举与状态单源；c 跨字段校验规则与子表/头只读守卫；d read 权限码细分；e 派生列只读标注；f 编号/策略收口；g UI 动作/搜索/字段组补齐）；T-Q6 缺陷原因/UD 目录（`case_type=QUALITY` 的 `reason_enum_type_id`/`defect_enum_type_id`）与议题严重度接线（检验项/行 `severity` → 议题，SS-Q10）；T-Q7 供应商资质（`supplier_qualification`）/设备校准联动；T-Q8 抽样策略主数据（P1/P2 预留）；**T-Q10 触发口径统一**（委外收货接入 `quality.inspection.mode` 解析，SS-Q03）。
+  - **D-Q12 明确不做**：不新建质量主数据大域/表/列；不把 `inspections`/`inspection_lines` 当主数据；不在质量侧复制 `items`/`uoms`/`orgs`/`party`/`locations`；不建 `supplier_site` 对象；不合并 SSC `service_quality_plans` 与 `inspection_plans`；不引入合规型 QMS 主数据；不种运行事实（`inspections`/`cases` 等）。
+- **任务**：T-Q0 只读核验与菜单路由确认（运维/记录）→ T-Q1 权限/菜单单源收敛（新迁移 + `init_menu_permissions.py` 调整）→ T-Q2 S17 质量主数据基线种子 + 测试 → T-Q3 启用链路冒烟与权限矩阵测试 → T-Q4 文档/研究回填 → **T-Q9 元数据契约基线测试（metadata-only）**；P1 索引 T-Q5 / T-Q6 / T-Q7 / T-Q8 / T-Q10。
+- **验收速览**：P0 不留任何 DDL/schema 变更；迁移幂等（重复执行无变化）；`test.py` 新增/相关回归全绿；S17 第二次运行 `idempotent=True, created=0`；`--verify` 全 PASS；`--cleanup` 后 `--verify` 正确失败且非 SCN 数据不变；3 条质量菜单 `show_in_sidebar=1` 且 `required_permissions` 全为 `quality_*`；默认权限集授权断言通过；旧菜单不再存在；S17 不写派生/审计列。
+
+---
+
+## 1. 背景与目标
+
+### 1.1 背景
+
+- 质量 P0 已交付 5 对象：`inspection_characteristics`（检验项，全局主数据，`code` 唯一）、`inspection_plans` / `inspection_plan_lines`（检验计划与行，`draft → approved ⇄ on_hold → obsolete`，`approved_scope_key` 唯一生效范围）、`inspections` / `inspection_lines`（交易单据）；服务 `quality_inspection_service.py`（plan resolve/approve/hold/obsolete、from-receipt 建检、结果判定快照）、`quality_gate_service.py`、`quality_decision.py`、`quality_rollup.py`、`quality_case_executors.py`；API `quality_inspection_api.py`（8 路由，权限 `quality_inspection:*`）；测试 `meta/tests/service/quality/*`、`meta/tests/api/test_quality_inspection_api.py`、`meta/tests/e2e/test_quality_inspection_e2e.py`、`meta/tests/service/receipt/test_receipt_quality_hook.py`、`meta/tests/service/subcontract/test_subcontract_receipt_quality.py`。
+- 但实库（`meta/architecture.db`，只读，2026-12-20）5 张质量表**全 0 行**；`items` 51 条 `inspection_required` 全 0、`batch_tracked`/`serial_tracked` 全 0；`batches`/`serial_numbers` 0 行；`item_groups` 3、`equipment` 1、`locations` 5（无 `supplier_site`）、`party_relations` 16（vendor 6）、`uoms` 14、`orgs` 180、SCN 物料 48 —— **主数据未启用，质量链路未跑起来**。
+- `schema_migrations`：`v344__quality_inspection_seed.py` / `v344a__items_inspection_required.py` SUCCESS（2026-11-23 05:17:57），`v615__shared_service_quality_phase2b.py` SUCCESS（2026-12-20）；全库 SUCCESS 615 / FAILED 1（既有 v493）/ SUPERSEDED 6。但 v344 的 3 条菜单（`quality-characteristics` 等）不在库（被 `init_menu_permissions.py` stale 清理，code 未登记保留名单），库内 3 条旧菜单 `inspection-*` 引用旧权限且 `show_in_sidebar=0`；默认权限集只持有 `quality_inspection:read`/`create`。
+- 运行期冲突：菜单要求的旧 `inspection*` 权限与 API/schema 校验的 `quality_*` 权限不重合 → 按菜单授权点进去 403；`quality_plan:manage` / `quality_characteristic:manage` / `record` / `complete` / `cancel` / `override_release` 不在默认权限集。
+
+### 1.2 目标
+
+- **O-1 权限/菜单单源**：`quality_*` 9 条为唯一权限真源；3 条质量菜单（检验项/检验计划/检验单）可达（sidebar=1、`required_permissions` 全 `quality_*`），默认权限集（查看者/编辑者）按最小必要补齐，`override_release` 仅授权人/系统管理员；旧菜单退场、旧权限行保留但不再被引用；`init_menu_permissions.py` 不再清理新菜单。
+- **O-2 可重复基线种子 S17**：`SCN-` 前缀幂等种子覆盖 4 检验项 + 2 已批准计划（含行覆盖）+ 1 供应商地点 + 1 既有物料检验开关，可 `--verify` / `--cleanup` / `--reset`；默认不动主库。
+- **O-3 消费链路可验收**：检验项→计划→批准→匹配（优先级/具体度/供应商地点）→无计划策略→收货建检→质量状态闸门→`override_release` 授权路径在测试夹具临时库可验证；`items.inspection_required` 与 `quality.inspection.mode` 组合语义由测试锁定。
+- **O-4 单一事实护栏**：测试锁住权限/菜单仅引用 `quality_*`、质量服务不直写库存/状态真源、`approved_scope_key` 仅 `approve_plan` 写、种子不写派生/审计列、不修改物料追踪属性。
+- **O-5 元数据契约基线**：新增 MD 基线测试固化 5 个质量 schema 的 `ui_view_config`/权限派生/枚举与 value_help 现状（允许清单只减不增），为 P1 补全提供护栏。
+
+### 1.3 非目标
+
+- 不新建表/列/索引；不改 schema YAML（描述、value_help、枚举、权限映射一律 P1）；不新增权限码（9 条沿用）；不改检验状态机/判定/处置/闸门/收货钩子逻辑；不建抽样/AQL、缺陷代码目录、CAPA/8D、电子签名、合规 QMS 主数据；不建供应商资质与质量联动；不合并 SSC `service_quality_plans`；不把 `inspections`/`cases` 当主数据或种入运行事实。
+
+---
+
+## 2. 现状事实（2026-12-20 只读盘点）
+
+### 2.1 盘点表行数
+
+| 分组 | 对象（表） | 行数 | 说明 |
+|---|---|---:|---|
+| 质量自有主数据 | `inspection_characteristics` | 0 | 全局主数据；无基线目录 |
+| 质量自有配置型主数据 | `inspection_plans` / `inspection_plan_lines` | 0 / 0 | 无已批准计划 |
+| 质量交易单据（非主数据） | `inspections` / `inspection_lines` | 0 / 0 | 从未建单 |
+| 质量状态载体 | `batches` / `serial_numbers` | 0 / 0 | `quality_status` 无数据；`items.batch_tracked/serial_tracked` 全 0 |
+| 共享基础主数据 | `items` / `uoms` / `orgs` / `item_groups` / `equipment` | 51 / 14 / 180 / 3 / 1 | `items` 中 SCN 48 条、`inspection_required` 全 0；无批次/序列管理实物物料 |
+| 共享往来/地点 | `party_relations`（vendor 6 / customer 10） / `locations` | 16 / 5 | `locations`：warehouse 2 / site 1 / zone 1 / bin 1，**无 `supplier_site`** |
+| 配置/参考数据 | `case_types`（`QUALITY` active）、`enum_types`、`control_parameter_defs/values`、`type_definitions(QPL_STD/QIN_STD)`、`number_sequences(QPL/QIN)` | 15（含 QUALITY 1）/ 已有 / 2+2 / 已有 / 已有 | 均已落库（v344）；`QUALITY` 的 `reason_enum_type_id`/`defect_enum_type_id` 为 null，**`number_sequence_id` 亦为 null**（其余 8 个 case_type 绑 `CASE_NO`=25，靠 `case_service._sequence_config` 兜底） |
+| 他域（边界确认） | `supplier_qualification` / `qualification_*`（5 表） / `service_quality_plans` | 0 / 0 / 0 | 采购资质 / HCM 资质 / SSC 质检计划，均不与质量检验接线 |
+
+### 2.2 种子 / 权限 / 菜单 / 迁移
+
+| 项 | 事实 |
+|---|---|
+| 迁移记录 | `v344`/`v344a` SUCCESS（2026-11-23 05:17:57）；`v615` SUCCESS（2026-12-20 12:07:23）；全库最新 `v631__feature_flag_overrides.py`（id 664）；质量段无待执行迁移 |
+| 枚举/参数/编号 | `quality_inspection_mode`（inherit/force_on/force_off）、`quality_no_plan_policy`（block/warn/skip）；控制参数 `quality.inspection.mode`=`inherit`、`quality.inspection.no_plan_policy`=`block`；`QPL_STD`（序列 35）/`QIN_STD`（序列 36）；`QPL`/`QIN` |
+| 权限（新） | `quality_characteristic:manage`、`quality_plan:manage` / `approve`、`quality_inspection:read` / `create` / `record` / `complete` / `cancel` / `override_release` 共 9 条 |
+| 权限（旧） | `inspection:*`、`inspection_line:*`、`inspection_plan:*`、`inspection_plan_line:*`、`inspection_characteristic:*` 各 4 条（共 20 条），存在且被旧菜单/默认权限集引用 |
+| 权限集 | 「查看者」：旧 5 条 read + `quality_inspection:read`；「编辑者」：旧 15 条 CRUD + `quality_inspection:create/read`；7 条 `quality_*` 在默认权限集缺失；「系统管理员」持有 `*` 通配 |
+| 菜单 | 库内：`quality-management`（顶层，sidebar=1）+ `inspection-management`（`/quality/inspection`）+ `inspection-plan-management`（`/quality/inspection-plan`）+ `inspection-characteristic-management`（`/quality/inspection-characteristic`），后 3 条 sidebar=0、`required_permissions` 为旧 `inspection*`；**v344 的 3 条菜单不在库**（`init_menu_permissions.py` 保留名单 `#L82-L93` 未登记其 code，被 stale 清理） |
+| 种子脚本 | `meta/scripts` 无质量主数据种子脚本；S11 `init_item_master_seed.py`、S15 `init_asset_bom_seed.py` 可作模式参考（S17 沿用） |
+
+### 2.3 单一事实问题（研究 §4 摘要）
+
+1. **权限双轨**：schema `authorization` 与 `quality_inspection_api.py` 校验 `quality_*`；菜单（`init_menu_permissions.py#L3066-L3132`）与默认权限集绑定旧 `inspection*`；默认角色 7 条 `quality_*` 缺失。
+2. **菜单双轨**：v344 3 条（新路径/新权限/sidebar=1）与 `init_menu_permissions.py` 3 条（旧路径/旧权限/sidebar=0）并存，库内只剩旧的。
+3. **触发口径三处提及**：`items.inspection_required` 物理列（服务实际读取 `quality_inspection_service.py#L646`）vs `quality.inspection.mode`（组织级覆盖）vs `v344a` 注释提及的 `item_attribute_values.inspection_required`（旧属性位，实际不参与）。
+4. **类别引用漂移**：`inspection_plan.yaml#L198-L208` 写「平台暂无独立类别对象」，实际 `item_groups` 3 行存在且 `resolve_plan`（`quality_inspection_service.py#L215-L226`）已按 `item_category_id` 匹配；无 relation/value_help。
+5. **供应商地点逻辑引用**：`inspection_plan.supplier_site_id`（`inspection_plan.yaml#L265-L272`）无约束无 value_help；`vendor_account.yaml#L21/L39` 明确不建 supplier_site 对象，供应商地点用 `locations.location_type='supplier_site'` + `party_id`（`location.yaml#L170/L342-L347`）；库内暂无 `supplier_site` 地点。
+6. **`inspection_type` 枚举两处 YAML 重复**：`inspection_plan.yaml#L141-L150` 与 `inspection.yaml#L132-L141` 同值（receiving/inventory/production）各写一份，无 `enum_type_id`。
+7. **资质同名异域**：`supplier_qualification`（采购 v450）与 `qualification_*`（HCM）均 0 行，不与质量检验接线；易被误当质量主数据。
+8. **触发口径分叉消费**：采购收货走三值解析（`receipt/quality_mixin.py#L35-L65`：`quality.inspection.mode` 支持 org/doc_type/item_group 作用域），委外收货直读 `items.inspection_required`（`subcontract_service.py#L1276-L1279`）忽略 `mode`。
+9. **处置/动作多副本**：`quality_decision.DISPOSITIONS`（6）vs `inspection.yaml disposition` 枚举（6）；`FAIL_DISPOSITIONS`/`BLOCKING_DISPOSITIONS`（5）vs `quality_case_executors.QUALITY_ACTIONS`（5）vs `case_types(QUALITY).allowed_action_codes`（5）——靠同名同串约定衔接。
+10. **severity 声明未消费**：`inspection_characteristic.severity` 描述「用于议题分级」，但 `_open_quality_case` 写死 `'major'`（`quality_inspection_service.py#L893`），且 `case_types.default_severity='major'`、多处默认 `'major'`（L394/L532）。
+11. **议题编号绑定缺失**：`case_types(QUALITY).number_sequence_id IS NULL`（其余 8 类绑 `CASE_NO`=25），依赖 `case_service._sequence_config` 兜底 `CASE_NO`；API 取号失败只 warning（`quality_inspection_api.py#L201-L206`）→ `open_case` 因无 `case_no` 抛错被吞（`quality_inspection_service.py#L898-L906`），拒收议题会静默不建。
+12. **编号规则双份**：`number_sequences` 定义 `QPL`/`QIN`（`QPL-{DATE:yyyymm}-{SEQ:6}` / `QIN-...`，id 35/36，并由 `type_definitions` 绑定）但 `quality_inspection_service._next_no`（L162-L175）自行拼 `PREFIX-YYYYMM-%06d`，未走 `NumberSequenceEngine`。
+13. **策略/默认值双份**：`quality.inspection.no_plan_policy` 默认 `block`、允许集 `('block','warn','skip')` 硬编码在服务 L269-L276 与枚举 `quality_no_plan_policy`/控制参数 def 并存；`quality.inspection.mode` 默认 `inherit` 在 def 与 `receipt/quality_mixin.py#L49` 并存。
+14. **夹具不变量漂移**：`quality_fixtures.open_quality_switch`（L225-L232）直插 `status='approved'` 且 `approved_scope_key=NULL`，而 `approve_plan` 必写 7 段键（`quality_inspection_service.py#L186-L197/L1020-L1035`）。
+15. **枚举预留值 vs 实写值**：`source_doc_type`（5 值）P0 仅写 `receipt`/`manual`；`sampling_method` 含非 `full` 预留值但服务拒绝（L450-L452）；`result_state`（pass/fail）与 `quality_decision.RESULTS` 一致。
+
+### 2.4 通用 / 共享 / 领域专属 / 运行事实 分类
+
+> 判定口径：**通用主数据** = 跨域且已有数据/owner，只引用不造；**共享参考/配置** = 由迁移持有的平台默认（枚举/参数/权限/菜单），以迁移为唯一来源；**领域专属** = 质量自有主数据；**运行事实** = 交易/议题/状态，不种。
+
+| 分类 | 对象（表） | 实库行数 | 归属/说明 | S17 种子策略 |
+|---|---|---:|---|---|
+| 通用主数据（基础） | `items` / `uoms` / `orgs` / `item_groups` / `equipment` / `parties` / `locations` | 51 / 14 / 180 / 3 / 1 / — / 5 | 商品/计量/组织/物料组/设备/往来方/地点 | **不新建**；引用既有 SCN 实物物料（仅置 `inspection_required=1`）、既有物料组、既有 vendor party、既有 org；新建 1 个 `SCN-` `supplier_site` 地点（地点归属跨域，但为检验计划 supplier_site 锚点的演示最小新增） |
+| 共享参考/配置（迁移真源） | `enum_types`/`enum_values`、`control_parameter_defs/values`、`type_definitions`(QPL_STD/QIN_STD)、`number_sequences`(QPL/QIN)、`case_types`(QUALITY)、`permissions`、`permission_sets`/`permission_set_permissions`、`menus` | 已有 | 平台默认；由 v344 + 新迁移 v632 持有 | 不在 S17 重种默认；v632 只对齐权限集与菜单 |
+| 领域专属（质量自有主数据） | `inspection_characteristics` | 0 | 检验项主数据（global） | S17 种 4 条 `SCN-QC-CHAR-*` |
+| 领域专属（质量规则） | `inspection_plans` / `inspection_plan_lines` | 0 / 0 | 组织级检验计划与行 | S17 种 2 个已批准计划（各带行） |
+| 物料检验开关（共享主数据字段） | `items.inspection_required` | 51 条全 0 | 商品主数据字段；质量只读消费 | S17 对 1 个既有 SCN 实物物料置 1；cleanup 复位 0；不改 `batch_tracked`/`serial_tracked` |
+| 运行事实/交易 | `inspections` / `inspection_lines` / `cases` / `case_actions` / `batches` / `serial_numbers`（及其质量状态） | 0 | 交易/议题/状态，不是主数据 | **不种**（测试夹具按需构造，T-Q3 使用 `meta/tests/shared/quality_fixtures.py` 最小表子集） |
+| 他域对象（不纳入） | `supplier_qualification` / `qualification_*` / `service_quality_plans` | 0 | 采购资质 / HCM 资质 / SSC 服务质检计划 | **不种、不合并、不接线**（P1 T-Q7 评估） |
+
+---
+
+## 3. 决策与默认裁决
+
+> D-Q01~D-Q12 见 §0「裁决要点」（本节不重复全文）。执行期以 §0 为准，补充约束如下表。
+
+| 编号 | 补充约束 | 口径 / 理由 |
+|---|---|---|
+| **D-Q03a** | 新迁移对默认权限集的变更限定 3 个内置权限集（查看者/编辑者/系统管理员），按 `permission_sets.name` 定位（不用硬编码 id），并保持幂等（先查后插 `permission_set_permissions`）；不新建权限集 | 内置集 id 在不同库可能漂移；不新增角色避免治理扩散 |
+| **D-Q03b** | 旧 `inspection*` 授权从默认权限集**移除**（仅移除 `permission_set_permissions` 行，非删除 `permissions` 行）；`系统管理员` `*` 保持不变 | 消除双轨来源；保留权限码兼容历史引用/测试 |
+| **D-Q04a** | 新迁移删除旧 3 条菜单前先断言其 `menu_code` 精确匹配（`inspection-management` / `inspection-plan-management` / `inspection-characteristic-management`），不删 `quality-management` 父菜单；upsert 新 3 条时同步 `object_types`、`primary_object_type`、`bo_bindings`、`page_type='object_list'`、`icon`、`sort_order`、`description` | 防误删；与 v344 MENUS 定义逐字段一致 |
+| **D-Q04b** | `init_menu_permissions.py` 修改：删除旧 3 条菜单 dict 定义；把 `quality-characteristics` / `quality-inspection-plans` / `quality-inspections` 加入顶部保留名单并注释 `[v632]` | 防止下次同步再次当 stale 清理（研究 §0-3 根因） |
+| **D-Q05a** | S17 文件：`meta/scripts/init_quality_master_seed.py`；CLI：`--db-path`（默认临时库/当前库需显式）、`--verify`、`--cleanup`、`--reset`、`--allow-main`；输出摘要计数 `created / skipped / errors` | 与 S15/S16 脚本契约一致；主库保护 |
+| **D-Q06a** | S17 依赖解析规则：物料 = `items.code LIKE 'SCN-%' AND item_type='goods'` 最小 code（可用 `--item-code` 覆盖）；物料组 = `--item-group-code` 默认 `FEIG1`；供应商伙伴 = `party_relations.role='vendor'` 最小 id（可用 `--supplier-party-id` 覆盖）；组织 = `--org-id` 默认来自地点/物料可用组织；任一缺失明确报错并提示前置种子，**不静默新建** | 不在质量种子重复造主档 |
+| **D-Q06b** | S17 检验项规格（示例值，可按 YAML 约束微调但须覆盖 4 数据类型）：`SCN-QC-CHAR-DIM` numeric（target 100 / lower 98 / upper 102 / precision 2 / is_required 1 / severity major，`uom_id` 从 `uoms` 解析）、`SCN-QC-CHAR-PACK` text（target `完好`，minor）、`SCN-QC-CHAR-SEAL` boolean（target `true`，critical）、`SCN-QC-CHAR-DATE` date（target `2026-01-01`，minor）；status 均 `active` | 覆盖 `data_type` 四类（YAML numeric 必填 uom） |
+| **D-Q06c** | S17 计划：Plan A `name='SCN-QC-PLAN-ITEM'`（receiving、物料级、priority 100，行 DIM 覆盖 lower 99/upper 101 + PACK + SEAL）；Plan B `name='SCN-QC-PLAN-CAT-SITE'`（receiving、`item_category_id=item_groups.id` + `supplier_id=party_id` + `supplier_site_id=SCN-QC-SUP-SITE-001`、priority 200，行 DIM + DATE）；`inspection_type` 均 `receiving`，`plan_no` 必须符合 `^QPL-\d{6}-\d{6}$`（与 `number_sequences.code='QPL'` pattern / `document.numbering.date_field=created_at` 口径一致）；草稿写入后经 `approve_plan` 生成 `approved_scope_key` | 覆盖「物料级 vs 类别级」「供应商地点级」匹配与优先级/具体度；S17 `--verify` 断言 `plan_no` 正则 |
+| **D-Q06d** | S17 不写 `inspection_type='inventory'`/`production` 计划；不改控制参数值（沿用迁移默认 `inherit`/`block`） | 控制参数行为由 T-Q3 夹具验证，不在共享库改默认 |
+| **D-Q07a** | S17 批准后 `--verify` 断言 `status='approved'`、`approved_scope_key` 非空、`approved_at` 非空、`version >= 1`、行数符合（Plan A 3 行 / Plan B 2 行）且 `inspection_plan_lines.characteristic_id` 均指向 active 检验项 | 验收批准路径与守卫结果 |
+| **D-Q10a** | 新增测试固定路径：`meta/tests/architecture/test_quality_permission_menu_single_source.py`、`meta/tests/service/seeds/test_quality_master_seed.py`、`meta/tests/service/quality/test_quality_master_enablement.py`、`meta/tests/architecture/test_quality_master_metadata_md.py` | 与 §5 测试矩阵一一对应 |
+| **D-Q10b** | 新迁移名称 `v632__quality_master_data_alignment.py`（若期间最大编号变化则顺延并在 §6 记录）；迁移内只做权限集/菜单/`case_types(QUALITY).number_sequence_id` 数据行，**不建表、不改表、不改 CHECK** | 幂等可重复执行；`verify()` 断言 3 菜单/权限集/旧菜单删除/编号绑定 |
+
+### 3.1 开放问题默认裁决
+
+| 问题 | 默认裁决 |
+|---|---|
+| Q-Q1 前端质量路由以哪套路径为准？ | 以 v344 新路径（`/quality/characteristics`、`/quality/inspection-plans`、`/quality/inspections`）为准；质量菜单页为通用 `object_list`（无独立前端业务页，检索 `src/` 无质量路由冲突），路由以 `menus.menu_path` 为准；T-Q0 核对后若前端/菜单解析要求旧路径，则调整 v632 种子路径而非改前端业务页 |
+| Q-Q2 查看者授予 `manage` 是否可接受？ | 是（现状 `inspection_characteristic`/`inspection_plan` 的 read/list 绑定 `quality_characteristic:manage` / `quality_plan:manage`）；登记 P1 T-Q5 拆分 read 权限码 |
+| Q-Q3 编辑者是否可审批检验计划/放行？ | 计划审批（`quality_plan:approve`）归编辑者；`override_release` **不给**编辑者，仅系统管理员 `*`（P1 可评估独立「质量放行」权限集） |
+| Q-Q4 是否删除旧 `inspection*` 权限行？ | 否；仅从默认权限集移除授权、菜单不再引用；权限行清理列 P2 |
+| Q-Q5 S17 是否新建物料/供应商/供应商地点？ | 不新建物料/供应商；新建 1 个 `SCN-` `supplier_site` 地点（`location_type='supplier_site'` + 既有 vendor `party_id`） |
+| Q-Q6 是否为闸门演示修改物料 `batch_tracked`/`serial_tracked`？ | 否；闸门演示走测试夹具临时库（因实库 0 个批次/序列管理物料） |
+| Q-Q7 是否对主库执行 S17？ | 默认否；仅在测试/临时库演练；目标库执行需 `--allow-main` 显式确认 |
+| Q-Q8 S17 是否种 `inspections`/`cases` 演示单据？ | 否（运行事实）；T-Q3 夹具按需构造 |
+
+---
+
+## 4. 实现任务卡
+
+### 4.1 T-Q0 只读核验与菜单路由确认（运维/记录，无业务代码）
+
+- 步骤：
+  1. 只读复核：`python -c` 以外方式（临时脚本或 `sqlite3` 只读查询）确认 `schema_migrations` 中 `v344`/`v344a`/`v615` SUCCESS、当前最大迁移编号（2026-12-20 为 `v631`）、`menus` 质量相关 4 行现状、`permission_set_permissions` 质量相关授权现状（已知见 §2.2）。
+  2. 核清菜单路径解析：确认前端 `object_list` 菜单按 `menus.menu_path` 渲染（检索 `src/` 无 `/quality/*` 独立页面），记录 v344 新路径可用性结论。
+  3. 备份 `meta/architecture.db`（若计划对主库执行 v632）；否则在临时 DB 副本/测试库演练 v632 两次执行幂等（第二次无新增/无删除）。
+  4. **MD-Q13 执行点实测**：在测试/临时库用通用 BO 更新入口验证：① `inspection_plan.field_policies` 声明的只读字段（含 approved 头）是否被后端拒绝；② `inspection_plan_line`/`inspection_line` 经 `enableAutoCrud` 子表 CRUD 在父单 approved/终态后是否可写；③ `QualityInspectionService.assert_plan_editable` 是否有调用路径。记录结论供 T-Q3 断言口径与 P1 T-Q5c 落点（声明式 vs 服务 hook）使用，不在 P0 改行为。
+- 验收：核验结论与命令输出摘要写入 §6；无业务代码/无库变更（除备份文件）。
+
+### 4.2 T-Q1 权限/菜单单源收敛（P0，零 DDL，数据种子迁移）
+
+- 新增迁移 `meta/migrations/v632__quality_master_data_alignment.py`（编号取当次最大 +1；`prerequisites()`/`migrate(db_path, skip_backup=False)`/`verify(db_path)` 遵循现行迁移契约，参照 `v344__quality_inspection_seed.py`）：
+  1. **权限集补齐**（按 `permission_sets.name` 定位，幂等 upsert `permission_set_permissions`，`granted=1`）：
+     - 「查看者」：`quality_inspection:read`、`quality_characteristic:manage`、`quality_plan:manage`；
+     - 「编辑者」：上述 + `quality_inspection:create`/`record`/`complete`/`cancel`、`quality_plan:approve`；
+     - 「系统管理员」：保持 `*` 不动；`override_release` 不新增授权。
+  2. **移除旧授权**：从「查看者」「编辑者」删除指向 `inspection:*`、`inspection_line:*`、`inspection_plan:*`、`inspection_plan_line:*`、`inspection_characteristic:*` 的 `permission_set_permissions` 行（只删授权行，不删 `permissions` 行）。
+  3. **菜单 upsert**：按 v344 `MENUS` 定义补 `quality-characteristics` / `quality-inspection-plans` / `quality-inspections`（`page_type='object_list'`、`parent_menu='quality-management'`、`show_in_sidebar=1`、`is_active=1`、`auto_generated=0`、`required_permissions` 分别 `["quality_characteristic:manage"]` / `["quality_plan:manage","quality_plan:approve"]` / `["quality_inspection:read","quality_inspection:create","quality_inspection:record","quality_inspection:complete","quality_inspection:cancel"]`、`object_types`/`bo_bindings`/`primary_object_type`/`icon`/`sort_order`/`description` 与 v344 一致）；已存在则更新上述字段；不新建 `quality-management` 父菜单（须已存在，缺失则报错）。
+  4. **旧菜单退场**：删除 `menu_code IN ('inspection-management','inspection-plan-management','inspection-characteristic-management')` 的菜单行（精确匹配，不删其它）。
+  5. **议题编号绑定（SS-Q11）**：若 `case_types.code='QUALITY'` 的 `number_sequence_id IS NULL`，按 `number_sequences.code='CASE_NO' AND status='active'`（不硬编码 id）回填 `number_sequence_id`；已非空不覆盖（幂等）；找不到 `CASE_NO` 序列则明确报错。
+- 修改 `meta/scripts/init_menu_permissions.py`：
+  - 删除 3 条旧菜单 dict 定义（`# [v434] L5 质量管理` 段，`inspection-management` / `inspection-plan-management` / `inspection-characteristic-management`）；
+  - 在保留名单（`#L82-L93` 附近顶层分组清单处）加入 `quality-characteristics`、`quality-inspection-plans`、`quality-inspections` 并注释 `# [v632 2026-12-20] 质量检验菜单（防 stale 清理）`。
+- 测试：新增 `meta/tests/architecture/test_quality_permission_menu_single_source.py`（临时 DB 跑 v344 + v632 后断言）：
+  1. 9 条 `quality_*` 权限存在；查看者/编辑者持有集合 == D-Q03 定义；编辑者不含 `quality_inspection:override_release`；
+  2. 3 条质量菜单存在、`show_in_sidebar=1`、`parent_menu='quality-management'`、`required_permissions` 全为 `quality_*` 且 ⊆ 9 条集合；旧 3 条菜单不存在；
+  3. 默认权限集不再含任何 `inspection*` 授权（`permissions.code LIKE 'inspection%'`）；旧权限行仍存在（≥20 条）；
+  4. v632 重复执行（`migrate` 两次）幂等：行数/字段不变；
+  5. 静态断言：`meta/schemas/inspection*.yaml` 中 authorization 权限码 ⊆ 9 条 `quality_*`；`init_menu_permissions.py` 保留名单包含 3 个新 menu_code 且不再包含 3 个旧 menu_code 定义；`meta/api/quality_inspection_api.py` 权限常量全为 `quality_inspection:*`。
+  6. `case_types(code='QUALITY')` 的 `number_sequence_id` 指向 `number_sequences(code='CASE_NO')` 的 id（非 null）；v632 重复执行不变。
+- 验收：上述测试全绿；不回归 `test_quality_schema_contract.py`、`test_quality_inspection_service.py`、`test_quality_inspection_api.py`、`test_migration_v300s_all.py`。
+
+### 4.3 T-Q2 S17 质量主数据基线种子脚本（P0，零 DDL）
+
+- 文件：新增 `meta/scripts/init_quality_master_seed.py`（参考 `meta/scripts/init_asset_bom_seed.py` / `init_item_master_seed.py` 的 `SCN-` 前缀、幂等、`--verify/--cleanup/--reset` 与 stdout 摘要；参数见 D-Q05a/D-Q06a）。
+- 种子清单（幂等键：业务唯一键/自然键，先查后插，所有新增名称/编码带 `SCN-`）：
+
+| 顺序 | 对象 | 建议业务键 | 关键字段/依赖 |
+|---|---|---|---|
+| 1 | `locations`（供应商地点） | `code='SCN-QC-SUP-SITE-001'` | `location_type='supplier_site'` + `party_id`=既有 vendor 伙伴（守 `location.yaml` 必填项与供应商地点约束）；已存在则复用 |
+| 2 | `inspection_characteristics` ×4 | `code`：`SCN-QC-CHAR-DIM` / `-PACK` / `-SEAL` / `-DATE` | 规格见 D-Q06b；`status='active'`；`uom_id` 从 `uoms` 解析（numeric 必填） |
+| 3 | `inspection_plans` ×2（draft → approved） | `name='SCN-QC-PLAN-ITEM'` / `'SCN-QC-PLAN-CAT-SITE'` | 见 D-Q06c；`plan_no` 走 QPL 编号序列（或服务 `_next_no` 契约）；draft 写入后必须经 `QualityInspectionService.approve_plan`（D-Q07），禁止直写 `approved_*`/`version` |
+| 4 | `inspection_plan_lines` | `(plan_id, characteristic_id)` | Plan A：DIM（覆盖 lower 99/upper 101）、PACK、SEAL；Plan B：DIM、DATE；`line_no` 10 起步长 10；`is_required` 置 NULL 继承 |
+| 5 | `items.inspection_required` | 既有 SCN 实物物料（D-Q06a） | 仅置 `inspection_required=1`（原为 1 则 skip）；**不改** `batch_tracked`/`serial_tracked`/其它字段，不写审计列；`--cleanup` 复位 0 |
+
+- **写入路径与守卫（D-Q07）**：
+  - 检验项：无独立 service → 走通用 BO 写入口或直写业务列（按 S15 模式），写入前显式调用已注册守卫（如 `inspection_characteristic` 启停/状态守卫），并校验 `data_type`/`uom_id`/上下限关系；
+  - 检验计划：草稿行直写业务列或通用 BO；**批准必须调用 `QualityInspectionService.approve_plan(plan_id)`**，由服务写 `approved_scope_key`/`approved_at`/`approved_by`/`version`；
+  - **禁止写**：系统/审计列（`created_at`/`created_by`/`updated_at`/`updated_by`，测试夹具允许的除外不适用本脚本）、计划派生列（`approved_scope_key`/`approved_at`/`approved_by`）、检验项 `code` 外的只读派生字段、物料追踪属性。
+- CLI 契约：`--verify`（逐对象断言存在/字段/行数/批准状态，输出 PASS/FAIL）、`--cleanup`（只删 `SCN-` 关联对象，按 FK 逆序先删 `inspection_plan_lines`→`inspection_plans`→`inspection_characteristics`→`locations(SCN-QC-SUP-SITE-001)`，并复位演示物料 `inspection_required=0`）、`--reset`（cleanup + seed）、默认 seed；重复运行第二次输出 `idempotent=True, created=0`；默认拒绝写 `meta/architecture.db`（需 `--allow-main`）。
+- **不种清单**：不新建/不改 `items` 其它字段与其它物料、`uoms`、`orgs`、`item_groups`、`parties`/`party_relations`、`equipment`；不改控制参数/枚举/头类型/序列/`case_type`（v344 已种）；不种 `inspections`/`inspection_lines`/`cases`/`case_actions`/`batches`/`serial_numbers`；不种 SSC `service_quality_plans`；不种 `supplier_qualification`/`qualification_*`。
+- 测试：新增 `meta/tests/service/seeds/test_quality_master_seed.py`（使用 `meta/tests/shared/schema_subset.create_tables` 建最小表集：`orgs`、`uoms`、`items`、`item_groups`、`locations`、`parties`、`inspection_characteristics`、`inspection_plans`、`inspection_plan_lines`、`inspections`、`inspection_lines`、`control_parameter_defs`、`control_parameter_values`、`number_sequences`；参照 `test_asset_master_seed.py` 模式）：首次创建成功且字段/计数正确；二次 `idempotent=True, created=0`；`--verify` 全 PASS；`--cleanup` 后 `--verify` 正确失败且非 SCN 数据不变、演示物料开关复位；计划经服务批准（`approved_scope_key` 非空/`status='approved'`）；不写审计/派生列；缺前置（无 SCN 实物物料/物料组/vendor 伙伴）时明确报错不静默造数据；默认拒绝对主库执行（无 `--allow-main` 返回非零并提示）。
+- 验收：在临时 DB/测试库演练通过；默认不改共享/主库；不新增表/权限码/菜单（权限码由 v344 提供、菜单由 v632 提供）。
+
+### 4.4 T-Q3 启用链路冒烟与权限矩阵测试（P0，不改业务执行逻辑）
+
+新增 `meta/tests/service/quality/test_quality_master_enablement.py`（固定路径；复用 `meta/tests/shared/quality_fixtures.py` 最小表子集与 `QualityInspectionService`，独立临时 DB），只断言「主数据配置生效路径」：
+
+> 前置（测试辅助小改，非业务代码，SS-Q14）：修正 `quality_fixtures.open_quality_switch` —— 直插 approved 计划时写入与服务 `build_plan_scope_key` 一致的 7 段 `approved_scope_key`（如按入参 org/item 生成 `'1|1|*|*|*|*|receiving'`），不再写 NULL；批准与范围唯一性测试必须经 `approve_plan`（不得用夹具直插替代）。
+
+| # | 场景 | 断言 |
+|---|---|---|
+| 1 | 检验项→计划→审批 | draft 计划 2 行 → `approve_plan` 写 7 段 `approved_scope_key`/`approved_at`（`approved_at`/`approved_by` 由服务写），`version` 不变；同范围重复批准触发唯一冲突、`obsolete_plan` 存在未完结检验单被拒、再批准/挂起/恢复状态迁移按 `rules` 生效；缺行/引用 inactive 检验项时批准失败。**说明（MD-Q06/MD-Q13）**：`field_policies` 为声明式只读矩阵，后端是否强拦截取决于通用 BO 执行点（由 T-Q0/T-Q3 实测记录）；`equipment_id` 漏列与计划行无状态只读列为已知缺口（P1 T-Q5c），本场景不对「approved 计划行已被后端拒绝编辑」做断言，避免把未接线守卫写成事实 |
+| 2 | `resolve_plan` 优先级/具体度 | 同组织同物料：物料级（rank 7）胜类别级（rank 8）；供应商地点级（rank 5）胜物料级；`priority` 小时优先；无命中返回 None；`supplier_site_id` 不匹配不命中 |
+| 3 | 无计划策略 | 控制参数 `quality.inspection.no_plan_policy` = `block`/`warn`/`skip` 在夹具临时库分别生效（`create_from_receipt` 行为按 P0 契约）；缺省值 `block`；组织级值优先 |
+| 4 | 触发口径（采购路径三值解析） | 采购收货（`receipt/quality_mixin._resolve_inspection_required`）：`inherit` 读 `items.inspection_required=1` 建检、`=0` 不建检；`force_off`/`force_on` 经 `quality.inspection.mode` 覆盖（含 org / document_type / item_group 作用域优先级）；服务不读取 `item_attribute_values` 旧属性位（静态/行为断言）。**现状登记（SS-Q03）**：委外收货 `subcontract_service.py#L1276-L1279` 直读 `items.inspection_required` 且不读 `quality.inspection.mode` → P0 用测试锁定该现状（不因本次改动变化），P1 T-Q10 统一 |
+| 5 | 质量闸门与 `override_release` | `blocked` 批次领料/发货被拒；accepted 检验（`use_as_is`→`unrestricted`）后放行；`blocked → unrestricted` 经 `quality_inspection:override_release` 授权路径可放行并留痕（沿用 `test_inventory_adjustment_service.py` 授权模式）；无授权被拒 |
+| 6 | 权限矩阵（v632 后临时 DB） | 查看者/编辑者/系统管理员 的 `quality_*` 授权集合符合 D-Q03；3 菜单 `required_permissions` 可被编辑者满足；编辑者调用 `override_release` 被拒、系统管理员通过 |
+| 7 | 单一事实静态断言 | 质量服务无直写 `inventory_balances`/`inventory_transactions`/`items.batch_tracked`/`serial_tracked`；质量状态仅经 `batches/serial_numbers.quality_status` 变更；`approved_scope_key` 仅在 `approve_plan` 写（grep/AST 最小检查）；`quality_fixtures.open_quality_switch` 不再写 `approved_scope_key=NULL` |
+| 8 | SS 一致性锁定（锁现状，不改行为） | ① `quality_decision.DISPOSITIONS` == `inspection.yaml` `disposition` 枚举（6 值：accept/use_as_is/rework/scrap/return/pending_mrb）；② `FAIL_DISPOSITIONS` == `quality_case_executors.QUALITY_ACTIONS` code 集 == `case_types(QUALITY).allowed_action_codes`（5 值，不含 accept）；③ 拒收议题 `severity` 恒 `'major'`（检验项 `severity` 现状不参与，P1 T-Q6）；④ `_next_no` 输出符合 `number_sequences` 的 `QPL`/`QIN` pattern 口径（`PREFIX-YYYYMM-######`）；⑤ `no_plan_policy` 兜底为 `block`、值域 `('block','warn','skip')`；⑥ 批准后 `approved_scope_key` 为 7 段 `*`/id 串且与 `build_plan_scope_key` 一致 |
+
+- 验收：8 项全绿；不回归 `test_quality_gate.py`、`test_quality_decision.py`、`test_quality_inspection_service.py`、`test_receipt_quality_hook.py`、`test_subcontract_receipt_quality.py`。
+
+### 4.5 T-Q4 文档/规格回填（P0）
+
+- 回填 [research-quality-master-data-2026-12-20.md](research-quality-master-data-2026-12-20.md) 顶部「实现规格」链接与状态（已加）；实施完成后在 §6 填验收记录（迁移 v632 结果、S17 两次运行输出、测试结果、提交 hash）。
+- 同步 `docs/specs/INDEX.md`（通过既有 `scripts/gen_specs_index.py`/pre-commit 钩子，不手改索引条目）。
+
+### 4.6 T-Q9 元数据契约基线测试（P0，metadata-only / 零 DDL）
+
+- 文件：新增 `meta/tests/architecture/test_quality_master_metadata_md.py`（固定路径）。
+- 断言：
+  1. 5 个质量 schema（`inspection_characteristic` / `inspection_plan` / `inspection_plan_line` / `inspection` / `inspection_line`）均有 `ui_view_config`；
+  2. 权限声明：5 个对象 `authorization.permissions` 声明的授权码全部落在 9 条 `quality_*` 内，且与 v344 `PERMISSIONS` 集合一致；**平台自动派生 CRUD**（`derive_object_permissions`，`permission_sync_service.py#L64-L93`）固定产出 5 对象 × `{create,read,update,delete}` = 20 条 `{object_id}:*`（`inspection_characteristic:*` 等）——单独断言为平台约定，不视为授权来源、不进入菜单/默认权限集；
+  3. 逻辑引用缺口登记为**允许清单（只减不增）**：`inspection_plan.item_category_id`、`inspection_plan.supplier_site_id` 无 `value_help`/relation（对应 P1 T-Q5）；`inspection_type` 枚举在 `inspection_plan` 与 `inspection` 两处重复且无 `enum_type_id`（对应 P1 T-Q5）；
+  4. 枚举字段现状清单固化：`inspection_characteristic`（`data_type`/`severity`/`status`）、`inspection_plan`（`inspection_type`/`status`）、`inspection`（`inspection_type`/`source_doc_type`/`status`/`result`/`disposition` 等）、`inspection_line`（3 处）均为 YAML 本地 `enum_values`、无 `value_help.source.enum_type_id`；允许清单固定，新增 enum 字段须显式更新测试；
+  5. JSON 契约：5 个质量 schema 当前无 JSON 字段（无 `json_contract` 缺口）；
+  6. `case_types(QUALITY)` 行（经 v344 种子或临时 DB）断言 `status='active'`、`allowed_action_codes` 含 5 个 P0 动作；其 `reason_enum_type_id`/`defect_enum_type_id` 为 null 登记允许清单（对应 P1 T-Q6）；
+  7. 运行语义允许清单固化（SS-Q10/SS-Q11/SS-Q15，只减不增）：`case_types(QUALITY).default_severity='major'`；当前 `_open_quality_case` 固定写 `'major'` 不消费检验项 `severity`；`source_doc_type` 的 `delivery`/`inventory`/`production` 与 `sampling_method` 非 `full` 值在 P0 无写入路径；`case_types(QUALITY).number_sequence_id` 须在 v632 后指向 `CASE_NO`（若运行 v344-only 临时库则登记 NULL 为已知缺口并注明由 v632 修复）；
+  8. **YAML 内权限字面量**：收集 5 个 schema 的授权映射值、`ui_view_config.list.actions[].permission`、`category_config.*_permission`、`rules[].action_ref`（含 `:` 形式）、`transitions[].permission`、`ui_actions.*.permission`，全部 ⊆ 9 条 `quality_*`（不得出现旧 `inspection*`/`inspection_plan*` 等）；
+  9. **状态口径一致性（MD-Q10）**：每个含状态对象断言 `states[].code` == `status.enum_values[].value`；`transitions` 的 from/to ⊆ states；`rules`（`type: state_transition`）from_states/to_state ⊆ states；`ui_actions.*.visible_when` 中的 `status == '...'` 字面量 ⊆ states（plan/inspection/characteristic 三对象）；
+  10. **只读矩阵声明完整性（MD-Q06/MD-Q13 允许清单）**：`field_policies[].fields`、`ui_view_config` 中引用的字段名均存在于 `fields[].id` 或快照字段清单；已知缺口允许清单（只减不增）：`inspection_plan.field_policies` 的 approved/on_hold/obsolete 只读集漏 `equipment_id`；`inspection_plan_line` 与 `inspection_line` 无状态只读声明；`assert_plan_editable` 当前无调用方（P1 T-Q5c 修复）；
+  11. **UI 列/关系缺口允许清单（MD-Q11，只减不增）**：`inspection_plan.ui_view_config.list.columns` 缺 `item_category_id`/`equipment_id`/`supplier_site_id`；`inspection_plan.relations` 缺 `equipment_id`/`item_category_id`/`supplier_site_id` 三条引用（P1 T-Q5a 修复）；
+  12. **分工/校验缺口允许清单（MD-Q12/MD-Q14）**：`inspection_characteristic` 无跨字段校验规则（numeric 必 `uom_id`、`lower ≤ target ≤ upper`、非 numeric 不应填上下限）；`inspection_plan_line.ui_view_config.list.searchFields` 仅 `[note]`；`inspection` 的 `save_results` 无 `ui_actions` 元数据（记录结果经子表 CRUD）；P1 T-Q5c/T-Q5g 评估；
+  13. **字段级 UI 组缺失登记（MD-Q16）**：质量字段未声明 `ui.fieldGroup`/`fieldGroupPosition`（表单布局由 `ui_view_config.form.sections` 驱动），登记允许清单，P1 T-Q5g 评估统一。
+- 验收：该测试通过；不修改生成 DDL；`sync_schema --check --against snapshot --tracked-only` 零漂移。
+
+### 4.7 P1/P2 任务卡索引（后续排期，本 spec 不重复设计）
+
+| 编号 | 内容 | 真源/依据 | 前置/验收 |
+|---|---|---|---|
+| T-Q5 | **元数据补全（MD-Q），拆分为 7 个子任务**：T-Q5a 逻辑引用值帮助+关系+UI 列；T-Q5b 枚举与状态口径单源；T-Q5c 跨字段校验规则与只读守卫接线；T-Q5d read 权限码细分；T-Q5e 派生列只读标注；T-Q5f 编号/策略收口；T-Q5g UI 动作/搜索/字段组补齐。**实现方案、逐文件/字段改动与验收见 §10.4**；完成后清 T-Q9 允许清单 #3/#4/#8~#13 | 研究 §4/§5；`spec-quality-inspection-p0` §17.15；T-Q9 允许清单；§10.2 MD-Q01~Q16 | YAML 变更后重生成派生元数据，`sync_schema --check` 零漂移；补契约测试；P1 |
+| T-Q6 | 缺陷/原因代码目录（UD）：为 `case_type=QUALITY` 绑定 `reason_enum_type_id` / `defect_enum_type_id`，新增原因/缺陷枚举与种子（可复用 `case_types` 机制）；检验行可选缺陷码关联评估；**议题严重度接线（SS-Q10）**：`_open_quality_case` 取检验行/检验项 `severity`（缺省回落 `case_types.default_severity`），消除 `'major'` 硬编码 | P0 spec 明确 UD 目录为 P1；研究 §5；SS-Q09/SS-Q10 | 需业务确认代码目录与分级口径；P1 |
+| T-Q7 | 供应商资质（`supplier_qualification`，采购 v450）与设备校准（`equipment`/资产域）与质量计划联动评估（如资质到期提示、设备锚点校准到期）；不在质量侧建资质/校准表 | 研究 §4 SS-7；`vendor_account.yaml` 边界 | 属采购/资产域主数据，需跨域评审；P1 |
+| T-Q8 | 抽样策略共享主数据（`inspection_level`/AQL 主数据与服务端抽样计算；P0 已预留 `sampling_method`/`sample_size` 等字段） | P0 spec P-6 / §0-12；研究 §5 | P1/P2 预留，不建表；需业务确认 |
+| T-Q10 | **触发口径统一（SS-Q03）**：把委外收货建检（`subcontract_service.py#L1274-L1279`）接入 `receipt/quality_mixin._resolve_inspection_required` 同一三值解析器（`quality.inspection.mode` 支持 org/document_type/item_group 作用域），使 `force_on`/`force_off` 对采购/委外一致生效；同步补 `test_subcontract_receipt_quality.py` 与 T-Q3 #4 用例 | SS-Q03 证据；T-Q3 #4 现状锁定测试 | 行为变化需业务确认（组织设 `force_on` 后委外收货将批量建检/冻结）；P1 |
+
+---
+
+## 5. 测试矩阵（P0）
+
+| 编号 | 测试文件（固定路径） | 断言 |
+|---|---|---|
+| 1 | `meta/tests/architecture/test_quality_permission_menu_single_source.py` | 9 条 `quality_*` 存在；查看者/编辑者授权集合 == D-Q03；编辑者无 `override_release` |
+| 2 | 同上 | 3 条质量菜单存在且 sidebar=1、parent=`quality-management`、`required_permissions` ⊆ `quality_*`；旧 3 条菜单不存在 |
+| 3 | 同上 | 默认权限集无旧 `inspection*` 授权；旧权限行仍存在；v632 重复执行幂等；`case_types(QUALITY).number_sequence_id` 指向 `number_sequences(code='CASE_NO')` 的 id（非 null，SS-Q11） |
+| 4 | 同上 | 静态断言：`inspection*.yaml` 权限码全 `quality_*`；`init_menu_permissions.py` 保留名单含新 3 码且无旧 3 条定义；API 权限常量全 `quality_inspection:*` |
+| 5 | `meta/tests/service/seeds/test_quality_master_seed.py` | S17 首次创建成功：4 检验项（4 数据类型）、1 供应商地点、2 已批准计划（3+2 行）、演示物料开关=1 |
+| 6 | 同上 | 二次运行 `idempotent=True, created=0`；`--verify` 全 PASS |
+| 7 | 同上 | `--cleanup` 后 `--verify` 正确失败；非 SCN 数据不受影响；演示物料开关复位 0 |
+| 8 | 同上 | 计划经 `approve_plan` 批准（`approved_scope_key`/`approved_at` 由服务写）；不写审计/派生列；缺前置时报错不造数；无 `--allow-main` 拒绝写主库 |
+| 9 | `meta/tests/service/quality/test_quality_master_enablement.py` | 检验项→计划→批准（`approve_plan` 写 7 段 scope key/`approved_at`/去重冲突/obsolete 有未完结检验单拒绝/状态迁移按 `rules`）；`resolve_plan` 优先级/具体度/供应商地点匹配；不把未接线守卫（计划行只读、`equipment_id` 只读）当既有事实 |
+| 10 | 同上 | 无计划策略 block/warn/skip 与兜底；采购收货 `items.inspection_required` × `quality.inspection.mode` 四种组合（含作用域）；委外收货直读物料列的现状锁定（SS-Q03） |
+| 11 | 同上 | 质量闸门 blocked 拦截；accepted/override_release 放行路径；编辑者无 override_release 被拒 |
+| 12 | 同上 | 单一事实静态断言（无直写库存/物料追踪属性；状态仅经 `quality_status`；scope key 仅 `approve_plan` 写；夹具 approved 计划有 7 段 scope key）；SS 一致性锁定：处置枚举/动作集合相等、议题 severity 现状恒 `major`、`_next_no` 格式对齐 `QPL/QIN` pattern、`no_plan_policy` 值域/兜底 |
+| 13 | `meta/tests/architecture/test_quality_master_metadata_md.py` | T-Q9 #1~#13：5 schema 有 `ui_view_config`；声明授权码 ⊆ 9 条 `quality_*` + 自动派生 CRUD 20 条单列；YAML 权限字面量 ⊆ 9 条；状态口径（states/enum/transitions/rules/visible_when）一致；允许清单（value_help 缺口 / enum 无 enum_type_id / `inspection_type` 重复 / 预留枚举值 / QUALITY reason-defect 为 null / 检验项 severity 未消费 / plan `equipment_id` 漏只读 / 子表无状态只读 / plan UI 列与 relations 缺 3 项 / characteristic 无跨字段校验 / plan_line searchFields / save_results 无 ui_action / ui.fieldGroup 缺失）固化只减不增；无 JSON 契约缺口 |
+| 14 | 既有回归 | `test_quality_schema_contract.py`、`test_quality_inspection_service.py`、`test_quality_gate.py`、`test_quality_decision.py`、`test_quality_inspection_api.py`、`tests/e2e/test_quality_inspection_e2e.py`、`test_receipt_quality_hook.py`、`test_subcontract_receipt_quality.py`、`test_migration_v300s_all.py`、`test_tenant_cross_tenant_boundary.py` 全绿 |
+
+---
+
+## 6. 验收记录（2026-12-20 P0 已实施回填）
+
+> 环境：主工作树 `d:\filework\excel-to-diagram`；并发会话存在在途改动，未 stash/reset 他人文件，未做 git commit。
+> 约束遵守：P0 零 DDL / 零 YAML 变更（`meta/schemas/*` 未改、未重生成快照）；未手改 `menus` / `permission_set_permissions`（主库变更仅经 v632 迁移）；未改历史迁移。
+
+| 任务 | 状态 | 记录 |
+|---|---|---|
+| T-Q0 只读核验与路由确认 | ✅ 完成 | ① 迁移文件最大 `v631__feature_flag_overrides.py` → 新迁移编号 `v632`；主库 `schema_migrations` 最大 `v631`（全库 SUCCESS 622 / FAILED 1 既有 v493 / SUPERSEDED 34）。② 主库执行前备份：`meta/backups/architecture.db.backup-20261220-213855.bak`（223,842,304 bytes）。③ 菜单路由：`src/` 无 `/quality/*` 专用静态路由，`src/router/pageRegistry.js` + `dynamicRoutes.js` 按 `menu_path` 优先、`page_type=object_list` + `primary_object_type` 渲染 `GenericObjectList`，3 条质量菜单路径可达（无需新增前端路由）。④ MD-Q13 执行点实测：`FieldPolicyInterceptor.before_action` 仅对 `crud_create`/`crud_update` 校验（`meta/core/interceptors/field_policy_interceptor.py:21-52`，注册于 `app_builder.py:273` / `server.py:654`）；质量服务直写 SQL 绕过拦截器；`assert_plan_editable` 全仓仅 1 处定义、0 调用方；子表 `inspection_plan_line`/`inspection_line` 自身未声明 field_policies，即使走通用 BO 也不拦截（登记 P1 T-Q5c，不在 P0 改行为）。⑤ 主库默认权限集现状：查看者仅 `quality_inspection:read`；编辑者仅 `quality_inspection:create`+`read`；旧 `inspection*` 授权 20 条；库内 3 条旧菜单 `show_in_sidebar=0`、无 v344 新 3 菜单；`case_types(QUALITY).number_sequence_id=NULL`。 |
+| T-Q1 权限/菜单单源（v632 + `init_menu_permissions.py`） | ✅ 完成 | 新增 `meta/migrations/v632__quality_master_data_alignment.py`（幂等、含 `migrate/verify/rollback/migrate_pg` 契约）；`init_menu_permissions.py` 删除旧 3 条菜单定义并把 `quality-characteristics`/`quality-inspection-plans`/`quality-inspections` 加入 `MIGRATION_OWNED_MENUS`。临时库副本预演：migrate+verify 连续 2 次均 True/PASS（首次回填 `case_types` 编号，二次无变化）。主库执行：经 `MigrationRunner.run_migration('v632__quality_master_data_alignment.py')` success（`schema_migrations.id=665`, status=`SUCCESS`, checksum=`9cd57b61...`）；核验结果：查看者=`{quality_inspection:read, quality_characteristic:manage, quality_plan:manage}`、编辑者=查看者+`{create,record,complete,cancel}`+`quality_plan:approve`（8 条，无 `override_release`）、系统管理员 `['*']`；默认集旧 `inspection*` 授权 20→0（`permissions` 20 条旧行保留）；3 条新菜单 `parent_menu=quality-management`、`show_in_sidebar=1`、`required_permissions` 全 `quality_*`，旧 3 条已删；`case_types(QUALITY).number_sequence_id=25`（`CASE_NO`）。测试：`meta/tests/architecture/test_quality_permission_menu_single_source.py` 4 项全绿。 |
+| T-Q2 S17 种子脚本 + 测试 | ✅ 完成 | 新增 `meta/scripts/init_quality_master_seed.py`（`--db-path/--verify/--cleanup/--reset/--allow-main/--item-code/--item-group-code/--supplier-party-id/--org-id`；默认拒绝对主库写入返回 2）与 `meta/tests/service/seeds/test_quality_master_seed.py` 5 项全绿。临时库实测：首次 `created=8`（1 地点 + 4 检验项 + 2 计划 + 1 物料开关）、`idempotent=False`；二次 `idempotent=True, created=0, skipped=8`；`--verify` 全 PASS；`--cleanup` 删除 `plan_lines=5/plans=2/characteristics=4/locations=1` 且物料开关复位 0、保留地点不变，随后 `--verify` 返回 1(FALSE)；`--reset` 后 verify PASS。计划经 `approve_plan` 批准（`approved_scope_key` 7 段、`approved_at` 非空、`version=1`，不写审计列），`plan_no` 符合 `^QPL-\d{6}-\d{6}$`；未新建物料/供应商/组/组织，未改 `batch_tracked`/`serial_tracked`。注：未对主库运行 S17（仅临时/测试库）。 |
+| T-Q3 启用冒烟 + 权限矩阵测试 | ✅ 完成 | 修正 `meta/tests/shared/quality_fixtures.py`：`enable_item_inspection` 改为 `build_plan_scope_key` 写 7 段 key；fixture 计划 1/2 同步 7 段 key。新增 `meta/tests/service/quality/test_quality_master_enablement.py` 8 项全绿：场景1 计划审批（缺行/引用 inactive 项拒绝、7 段 scope key、唯一范围冲突、未完结检验单禁 obsolete、hold→恢复 version=2）；场景2 `resolve_plan`（同优先级 rank7>rank8、priority 50 胜 100、rank5 供应商地点胜 item、地点不匹配/无命中 None）；场景3 无计划策略 `block/warn/skip` + 组织级优先 + 缺省/非法值回落 block；场景4 触发口径（`_resolve_inspection_required` inherit/force_off/force_on 及 org>document_type>item_group 优先级、不读 `item_attribute_values`、采购建检端到端、委外 `_create_receipt_inspection` 直读 `items.inspection_required` 现状锁定）；场景5 闸门 blocked 拒 issue/ship、`use_as_is` 完成后放行、`override_release` 无权限拒绝/管理员与授权放行返回 `override`；场景6 v632 后临时库权限矩阵（查看者/编辑者授权精确匹配、编辑者满足 3 菜单 required_permissions、编辑者 override 拒绝、管理员通过）；场景7 单源静态断言（质量服务无 inventory_balances/transactions、无 items 写、仅 batches/serial_numbers.quality_status 更新、`approved_scope_key` 非空赋值仅在 `approve_plan`、夹具不写 NULL）；场景8 SS 一致性（`DISPOSITIONS`==YAML 6 值、`FAIL_DISPOSITIONS`==`QUALITY_ACTIONS`==case_type allowed 5 值、拒收议题 severity 恒 `major`、`_next_no` 对齐 QPL/QIN pattern、`no_plan_policy` 兜底 block、7 段 key==`build_plan_scope_key`）。**实现说明**：场景1 要求“引用 inactive 检验项时批准失败”，现状 `approve_plan` 未校验，故在 `quality_inspection_service.approve_plan` 增加最小校验（计划行引用不存在/非 active 检验项报 `QUALITY_PLAN_INVALID`）；回归服务/资产测试全绿。 |
+| T-Q4 文档回填 | ✅ 完成 | 本文件 §6 已回填；研究文档 [research-quality-master-data-2026-12-20.md](research-quality-master-data-2026-12-20.md) 头部已链接本规格 v1.2。`docs/specs/INDEX.md` 由 `scripts/gen_specs_index.py` 生成（请勿手改），本次未手工改动以避开并发文档改动；下次生成将自动收录本规格与研究。 |
+| T-Q9 元数据契约基线测试 | ✅ 完成 | 新增 `meta/tests/architecture/test_quality_master_metadata_md.py` 13 项全绿（断言 #1~#13）：ui_view_config 存在；声明权限==9 条 `quality_*`（v344 单源）+ 自动派生 20 条单列不入声明；value_help/relation 缺口允许清单（plan `item_category_id`/`supplier_site_id` 等）；枚举字段清单（5 schema 精确集合、无 value_help/enum_type_id）；无 json 字段；v344 临时库 `case_types(QUALITY)` 行（active、5 动作、severity=major、`reason_enum_type_id`/`defect_enum_type_id` 为 NULL、v632 前 `number_sequence_id=NULL`）；运行语义允许清单（议题 severity 硬编码 major、`source_doc_type` 预留 delivery/inventory/production 与 `sampling_method` 非 full 无写入路径）；YAML 权限字面量⊆9；状态口径（states==status 枚举、transitions/rules⊆states、visible_when 字面量⊆states）；只读矩阵/UI 引用字段存在（`updated_at` 为审计派生虚拟字段）且 `assert_plan_editable` 无调用方、equipment_id 缺口仅允许清单；plan 列表列/关系缺口允许清单；校验/动作缺口（特征无交叉校验、plan_line 搜索仅 note、inspection 无 `save_results` 动作）；无 fieldGroup 元数据。 |
+| 回归 | ✅ 完成 | `python d:\filework\test.py --file` 结果：`test_quality_schema_contract.py` PASS、`test_quality_inspection_service.py` PASS、`test_quality_gate.py` PASS、`test_quality_decision.py` PASS、`test_quality_inspection_api.py` PASS、`test_receipt_quality_hook.py` PASS、`test_subcontract_receipt_quality.py` PASS、`test_migration_v300s_all.py` PASS、`test_asset_master_services.py` PASS、`test_v627_asset_master_data.py` PASS、`test_migration_policy.py` PASS；`test_migrations_contracts.py` 36 passed / 1 failed，失败为既有并发 WIP 的 v608 编号重复（`v608__approval_condition_mode.py` 与 `v608__finance_expense_seed_sync.py`，与本次 v632 无关，未触碰）；新增 4 个测试文件全绿（T-Q1 4、T-Q9 13、T-Q2 5、T-Q3 8）。未做 git commit（并发工作树含他人改动，按约定不提交）。 |
+
+---
+
+## 7. 风险与注意事项
+
+1. **菜单清理误删**（v632）：只删除精确匹配的 3 个旧 `menu_code`；不删 `quality-management` 父菜单与其它质量相关菜单；执行前备份主库；先改 `init_menu_permissions.py`（去旧 3 条定义 + 加保留名单）再跑迁移，避免下次同步回潮。
+2. **权限集变更影响共享租户**：变更仅限 3 个内置权限集，按 `name` 定位；系统管理员 `*` 不动；旧 `permissions` 行保留；在 §6 记录变更前后授权行，便于回滚（反向 SQL 由同一迁移文档记录，不手改库）。
+3. **S17 对共享物料 `items.inspection_required` 有副作用**：默认拒绝对主库执行（`--allow-main` 门禁）；cleanup 复位 0；建议只在测试/临时库演练；若目标库确需演示数据，先备份并按 D-Q09 确认。
+4. **S17 依赖既有多主档**：SCN 实物物料（实库 48 条）、`item_groups`（`FEIG1` 等）、vendor 伙伴（`party_relations role='vendor'`，实库 6 条）、`orgs`（180 条）缺失时明确 FAIL 并提示前置种子，不静默新建。
+5. **检验计划批准幂等**：`approve_plan` 对 `approved` 状态重复批准、`on_hold` 恢复递增 `version`、`approved_scope_key` 唯一冲突等行为需在 S17 判重逻辑与 T-Q3 测试中覆盖；S17 已存在非 approved 同名计划时报错不覆盖。
+6. **夹具与真 schema 差异**：`meta/tests/shared/quality_fixtures.py` 使用最小表子集直插种子；S17 种子测试用 `schema_subset.create_tables` 建表；T-Q3 权限矩阵需在跑了 v344+v632 的临时 DB 验证，注意两者事务/连接方式与 `ALLOW_RAW_SQL` 守卫（测试文件不放原始 SQL，种子 DML 集中夹具/脚本）。
+7. **不写 YAML 的约束**：P0 保持 `sync_schema --check` 零漂移；若实现中发现必须改 YAML（描述/value_help/权限码），移入 T-Q5 并重生成 snapshot，不在 P0 混入。
+8. **夹具小改影响面（SS-Q14）**：`quality_fixtures.open_quality_switch` 补 7 段 `approved_scope_key` 只新增列值、不改行数/状态，但需回归所有引用该夹具的质量/收货/委外测试；若某既有断言依赖 NULL 则同步修订并在 §6 记录。
+9. **v632 回填 `case_types`（SS-Q11）**：仅当 `number_sequence_id IS NULL` 时更新并记录变更前值；`CASE_NO` 序列缺失时应使迁移失败（不静默跳过）；与 T-Q1 第 5 步/测试 #6 一致。
+10. **SS 现状锁定测试的维护**：T-Q3 #8 锁定的是「当前已知行为」（如委外直读、议题 severity 恒 `major`、`_next_no` 格式）；并行会话若改动这些点导致测试红，须先核清是否已实施 P1（T-Q5/T-Q6/T-Q10）并同步更新允许清单，不得直接删断言。
+11. **MD 元数据补全的 YAML/快照一致性（P1）**：T-Q5a/b/c/e/g 涉及 YAML 改动，必须同一批修改后统一重生成派生元数据并跑 `sync_schema --check --against snapshot --tracked-only`；T-Q5b/d 的枚举/权限种子合并为一个新迁移编号（避免迁移竞态，不改 v344）；`readonly_always` 与 `ui.editable` 先核对框架/前端实际消费键，避免双写漂移；T-Q5c 的子表守卫需确认 `enableAutoCrud` 与 API 直调路径均覆盖，不能只靠 UI 隐藏。
+
+---
+
+## 8. 依据与取证清单
+
+- 研究：[research-quality-master-data-2026-12-20.md](research-quality-master-data-2026-12-20.md)（只读盘点 2026-12-20）。
+- 数据库：`meta/architecture.db`（`mode=ro`）——表：`inspection_characteristics`、`inspection_plans`、`inspection_plan_lines`、`inspections`、`inspection_lines`、`items`、`item_groups`、`batches`、`serial_numbers`、`equipment`、`locations`、`party_relations`、`uoms`、`orgs`、`case_types`、`supplier_qualification`、`qualification_*`、`service_quality_plans`、`schema_migrations`、`enum_types`、`control_parameter_defs/values`、`permissions`、`permission_sets`、`permission_set_permissions`、`menus`、`number_sequences`、`type_definitions`。
+- 文件：`meta/schemas/inspection_characteristic.yaml`、`inspection_plan.yaml`、`inspection_plan_line.yaml`、`inspection.yaml`、`inspection_line.yaml`、`items.yaml`、`location.yaml`（`supplier_site`/`party_id`）、`vendor_account.yaml`；`meta/services/quality_inspection_service.py`、`quality_gate_service.py`、`quality_decision.py`、`quality_rollup.py`、`quality_case_executors.py`；`meta/api/quality_inspection_api.py`；`meta/migrations/v344__quality_inspection_seed.py`、`v344a__items_inspection_required.py`、`v615__shared_service_quality_phase2b.py`；`meta/scripts/init_menu_permissions.py`（L82-L93 保留名单、L3064-L3132 旧菜单）；`meta/tests/shared/quality_fixtures.py`；`meta/tests/service/asset/test_asset_master_seed.py`（种子测试模式）。
+- 取证工具：临时只读 SQLite 查询脚本（已清理），未写库；只读核对时间 2026-12-20。
+
+---
+
+## 9. 单一事实规范审视（SS Review）
+
+> 二次细化（2026-12-20）：在首版 SS-Q01~Q08 上新增 SS-Q09~Q15（处置/动作多副本、severity 声明未消费、议题编号绑定缺失、编号规则双份、策略默认双份、夹具不变量漂移、枚举预留值）。每条按「真源 → 副本/证据 → 风险 → P0 处置 → P1 收敛」判定。
+
+| 编号 | 事项 | 真源 / 副本证据 | 现状风险 | 本 spec 口径 / 守护 |
+|---|---|---|---|---|
+| SS-Q01 | 权限双轨 | `inspection_characteristic.yaml#L22-L29`、`inspection_plan.yaml#L39-L49`、`quality_inspection_api.py#L41-L45`、`init_menu_permissions.py#L3066-L3132`、库内权限集（查看者/编辑者仅 `quality_inspection:read/create`） | 菜单与 API 权限不重合；默认角色 7 条 `quality_*` 缺失 | D-Q03 + T-Q1：`quality_*` 9 条唯一真源；默认权限集补齐、旧授权移除（权限行保留）；测试矩阵 #1–#4 |
+| SS-Q02 | 菜单双轨 | `v344__quality_inspection_seed.py#L104-L142`；`init_menu_permissions.py#L3066-L3132`（保留名单 `#L82-L93` 无 quality code） | v344 菜单被 stale 清理，库内只剩旧菜单（sidebar=0、旧权限） | D-Q04 + T-Q1：v344 3 条为真源并进保留名单；旧 3 条删除；测试矩阵 #2–#4 |
+| SS-Q03 | 检验触发口径（多消费路径） | 真源 `items.inspection_required` + 覆盖参数 `quality.inspection.mode`（作用域 org/doc_type/item_group）；采购收货三值解析 `receipt/quality_mixin.py#L35-L65`；委外收货**直读**物料列 `subcontract_service.py#L1276-L1279`（不读 mode）；服务读取 `quality_inspection_service.py#L646/L669`；旧属性位 `item_attribute_values` 仅 `v344a` 注释 L1-L13 提及、实际不参与 | 同一主数据两条收货路径语义不一致（组织 `force_on/force_off` 对委外不生效）；文档/实现多处表述 | D-Q08 + T-Q3 #4 锁定两路径现状（委外直读为**已知分歧**）；T-Q9 记允许清单；P1 **T-Q10** 委外接入同一解析器 |
+| SS-Q04 | 物料类别引用 | `inspection_plan.yaml#L198-L208` 描述「暂无类别对象」；`quality_inspection_service.py#L215-L226` 已按 `item_category_id` 匹配；库内 `item_groups=3` | 描述漂移、无 value_help / 未绑定 `item_groups` | D-Q08：S17 按 `item_groups.id` 写；P1 T-Q5 补 value_help/修订描述/校验；T-Q9 记允许清单 |
+| SS-Q05 | 供应商地点引用 | `inspection_plan.yaml#L265-L272`；`vendor_account.yaml#L21/L39`（不建 supplier_site 对象）；`location.yaml#L170/L342-L347`（`location_type='supplier_site'`+`party_id`）；库内无 supplier_site 地点 | 计划匹配条件空转、运营选不到 | D-Q08：地点唯一真源=`locations`；S17 建 `SCN-QC-SUP-SITE-001` 并挂同一 vendor party；P1 T-Q5 补 value_help/一致性校验 |
+| SS-Q06 | 质量状态载体 | 真源 `batches.quality_status` / `serial_numbers.quality_status`（`batches.yaml#L329-L341`、`serial_number.yaml#L356-L365`，各 3 值且 DDL CHECK 一致）；`quality_gate_service.py#L28` `QUALITY_STATUSES`；放行映射 `quality_inspection_service.py#L805`；库内 0 批次/序列、0 批次管理物料 | 闸门在实库无法演示；若复制状态列将形成第二真源 | D-Q08/D-Q12：状态唯一真源不复制；S17 不改物料追踪属性；T-Q3 夹具验证；测试矩阵 #12 |
+| SS-Q07 | `inspection_type` 枚举重复 | `inspection_plan.yaml#L141-L150` vs `inspection.yaml#L132-L141`（同 3 值 receiving/inventory/production，均无 `enum_type_id`） | 两处 YAML 各改一处会静默漂移 | P0 不新增枚举治理；T-Q9 固化现状清单；P1 T-Q5 单源化/绑枚举 |
+| SS-Q08 | 资质同名异域 | `supplier_qualification`（采购 v450）与 `qualification_*`（HCM）库内 0 行，与 `inspection_plan` 无接线；`service_quality_plans`（SSC）亦同 | 易误判为质量主数据；范围膨胀 | D-Q12：不纳入、不种、不合并；P1 T-Q7 仅做联动评估 |
+| SS-Q09 | 处置 / 议题动作多副本 | 真源语义 `quality_decision.py#L27-L33`（`DISPOSITIONS` 6 值、`FAIL_DISPOSITIONS`/`BLOCKING_DISPOSITIONS` 5 值、`RELEASING_DISPOSITIONS`）；副本：`inspection.yaml#L628-L653` disposition 枚举（6）；`quality_case_executors.py#L24-L33` `QUALITY_ACTIONS`（5）；库 `case_types(QUALITY).allowed_action_codes`（5）——衔接靠「同名同串」约定（`use_as_is/rework/scrap/return/pending_mrb`） | 新增/改名处置需 4–5 处同步，漏一处即静默不一致（议题动作不可执行或枚举缺值） | P0 不改；T-Q3 #8 断言 `DISPOSITIONS==YAML 枚举`、`FAIL_DISPOSITIONS==QUALITY_ACTIONS==allowed_action_codes`、`accept∉动作集`；T-Q9 固化；P1 由 `quality_decision` 派生（并入 T-Q5/T-Q6） |
+| SS-Q10 | 检验项 `severity` 声明未消费 | 声明：`inspection_characteristic.yaml#L227-L234`「不合格时的严重度，用于议题分级」；快照：`inspection_line.yaml#L180-L186`；实际：`_open_quality_case` 写死 `'severity': 'major'`（`quality_inspection_service.py#L893`），快照/行默认值 `'major'` 出现在 L394/L532，库 `case_types.default_severity='major'`——默认值 5 处、声明口径未落地 | `critical` 检验项拒收后议题仍为 `major`，分级/时限（due_days）失真；默认值分散多处 | P0 不改判定/议题行为：T-Q3 #8 锁定「议题 severity 恒 major」现状、T-Q9 登记允许清单；P1 **T-Q6** 接线（取检验行/项 `severity`，缺省回落 `case_types.default_severity`） |
+| SS-Q11 | 议题编号序列缺失绑定 | 库：`case_types(QUALITY).number_sequence_id IS NULL`，其余 8 个类型均绑 `CASE_NO`（id 25，`CASE-{DATE:yyyymmdd}-{SEQ:4}`）；兜底 `case_service.py#L814-L829` 按 `code='CASE_NO'` 查；API 取号失败只 warning（`quality_inspection_api.py#L201-L206`）→ `case_no=None` 进入 `open_case` 抛错被吞（`quality_inspection_service.py#L898-L906`） | 依赖隐藏兜底；若 `CASE_NO` 改名/停用或取号异常，拒收议题静默不建（仅 warning 日志） | P0 **v632 回填绑定**（按 code 查 id、幂等、仅 null 时更新）+ T-Q1 测试 #6 断言；不硬编码 25 |
+| SS-Q12 | 编号规则双份 | 真源（配置）：`number_sequences` `QPL`(id 35)/`QIN`(id 36) pattern `QPL-{DATE:yyyymm}-{SEQ:6}` / `QIN-...`，由 `type_definitions(QPL_STD/QIN_STD)` 绑定；副本：`quality_inspection_service._next_no`（L162-L175）自拼 `PREFIX-YYYYMM-%06d`，未走 `NumberSequenceEngine` | 改 pattern/日期字段/复位策略不生效；并发取号与引擎语义可能不一致 | P0 不改逻辑：S17 沿用 `_next_no` 同格式（D-Q06c），T-Q3 #8 断言输出符合 `QPL/QIN` pattern；P1 T-Q5 ⑦ 切编号引擎 |
+| SS-Q13 | 策略值域 / 默认值双份 | 真源：枚举 `quality_no_plan_policy`（block/warn/skip）、`quality_inspection_mode`（inherit/force_on/force_off）+ 控制参数 def/值（`block`/`inherit`）；副本：`quality_inspection_service.py#L269-L276` 默认 `'block'` + 元组 `('block','warn','skip')` 硬编码（非法值静默落 block）；`receipt/quality_mixin.py#L49/L60` 默认 `'inherit'` | 改默认/加枚举值需同步代码；非法值静默归一掩盖配置错误 | P0 不改：T-Q3 #3/#4/#8 锁定默认与值域；T-Q9 固化；P1 T-Q5 ⑦ 从枚举/参数注册表读取 |
+| SS-Q14 | 夹具「已批准计划」不变量漂移 | 服务：`approve_plan` 必写 `approved_scope_key`（`quality_inspection_service.py#L1020-L1035`）且 `build_plan_scope_key` 恒 7 段（L186-L197）；夹具：`quality_fixtures.open_quality_switch`（L225-L232）直插 `status='approved'` 且 `approved_scope_key=NULL` | 测试可能把「approved 可无 scope key」当合法；范围唯一性/批准路径失真 | P0 测试辅助修正（T-Q3 前置）：夹具写 7 段 key；批准/唯一性测试必须经 `approve_plan`；T-Q3 #7 断言夹具不再写 NULL |
+| SS-Q15 | 枚举声明 vs 运行实写值（预留值） | `inspection.yaml#L151-L168` `source_doc_type` 5 值（receipt/delivery/inventory/manual/production），P0 仅写 `receipt`（`create_from_receipt` L706）/`manual`（`create_manual` L583）；`sampling_method` 枚举含非 `full` 预留值（L376-L400），服务拒绝非 full（L450-L452）；`inspection_line.yaml#L284-L297` `result_state`(pass/fail) 与 `quality_decision.RESULTS`（L26）一致 | 按枚举筛选出现恒空值；外部/前端误以为已支持；预留值缺业务校验 | P0 不改：T-Q9 允许清单固化（预留值=P1/P2）；T-Q3 #8 锁 `RESULTS` 与 `result_state` 一致；P1 T-Q5 标注预留/绑枚举 |
+
+**SS 审视结论（二次细化）**
+
+1. **P0 必须修复的两处单源缺陷**：SS-Q01/SS-Q02（权限/菜单双轨，T-Q1）、SS-Q11（`QUALITY` 议题编号绑定，T-Q1 第 5 步）——均为数据行问题、零 DDL、可幂等回滚。
+2. **P0 必须锁定的真源红线**：SS-Q03（触发口径，采购三值与委外直读的差异显式登记）、SS-Q06（质量状态唯一载体）、SS-Q09（处置/动作集合相等）、SS-Q10（severity 现状）、SS-Q12（编号格式）、SS-Q13（策略值域/兜底）、SS-Q14（夹具不变量）、SS-Q15（枚举预留值）——由 T-Q3 #4/#7/#8 与 T-Q9 允许清单双保险（行为测试 + 静态契约）。
+3. **P1 收敛路径**：SS-Q03 → T-Q10；SS-Q04/SS-Q05/SS-Q07/SS-Q12/SS-Q13 → T-Q5（含 ⑦ 编号/策略收口）；SS-Q09/SS-Q10 → T-Q6（动作单源派生 + 严重度接线）；SS-Q08 → T-Q7（仅联动评估）；SS-Q15 → T-Q5（标注预留/绑枚举）。
+4. **不做**：不为消单源而在质量侧复制共享主档（`items`/`uoms`/`orgs`/`party`/`locations`）、不新建 `supplier_site`、不把 `inspections`/`cases` 当主数据、不合并 SSC `service_quality_plans`；不引入合规型 QMS 主数据。
+
+---
+
+## 10. 元数据模型驱动审视（MD Review）
+
+### 10.1 元数据取证表（2026-12-20 只读；按元数据维度逐对象）
+
+> 口径：**显式授权**=`authorization.permissions` 声明（运行时用）；**自动 CRUD**=`derive_object_permissions`（`permission_sync_service.py#L64-L93`）对每个 BO 固定追加 `{object_id}:{create,read,update,delete}` —— 5 个质量对象因此固定派生 20 条 `inspection_characteristic:*` / `inspection_plan:*` / `inspection_plan_line:*` / `inspection:*` / `inspection_line:*`，即库内所谓「旧 20 条权限」；它们是框架生成码，删了会被同步重建，只能做到「不被菜单/默认权限集引用」。
+
+| Schema | 显式授权 / 自动 CRUD | 枚举与状态声明 | 只读 / 派生（`field_policies`） | `value_help` / `relations` | UI 配置（`ui_view_config`） | 校验 / 守卫 / 其他 |
+|---|---|---|---|---|---|---|
+| `inspection_characteristic.yaml` | 显式 L22-29：全 `quality_characteristic:manage`（读/列/增/改/删同码）；自动 CRUD 4 条 | `data_type`(4) / `severity`(3) / `status`(2) 本地枚举无 `enum_type_id`；`transitions` L310-316 2 条（activate/deactivate）；`rules` L318-344 2 条 state_transition；无 `states` 目录 | 无 `field_policies`（仅状态迁移） | `uom_id`：relation L300-307 + semantics.display + `ui.relation`；无 `value_help`（非逻辑引用）；无其它逻辑引用 | ✅ L346-427：list 8 列（data_type/severity/status filterable select）、actions create(`quality_characteristic:manage`)+export、searchFields `[code,name]`、form 3 段（基本信息/规格/说明）、detail 1 tab；`skip_auto_menu: true`（注释指 v344 菜单 `/quality/characteristics`） | 校验：仅 `precision` numeric_range 0..6（L206-209）；**无跨字段规则**（numeric 必 `uom_id`、`lower ≤ target ≤ upper`、非 numeric 禁上下限均未声明）；无独立 service；`deletion_policy: restrict`（计划行/检验行） |
+| `inspection_plan.yaml` | 显式 L39-49：`quality_plan:manage`（read/list/create/update/delete/obsolete）+ `quality_plan:approve`（approve/hold）；自动 CRUD 4 条 | `inspection_type`(3)/`status`(4) 本地枚举；`states` L500-504（draft/approved/on_hold/obsolete，注释「与 enum_values 同口径」）；`transitions` L394-406（`approve` 3 条 from→to + `manage` 1 条）；`rules` L408-460 4 条（action_ref `quality_plan:approve`/`manage`） | `field_policies` L376-392 4 条：draft 只锁 plan_no；approved 锁 11 字段；on_hold 锁 9 字段；obsolete 锁 13 字段 —— **三处只读集均漏 `equipment_id`**（v627 新增锚点）；`approved_scope_key` 仅 obsolete 列只读（design：hold 置空） | `equipment_id` 完整 value_help（bo `equipment`，strict，L227-239）；`item_category_id` L198-208 **无 value_help/relation/display/ui**，描述仍写「平台暂无独立类别对象」；`supplier_site_id` L265-272 **无 value_help/relation/display/ui**，仅文字约定「有值时 supplier_id 必填」；`relations` L476-498 仅 org/item/party（缺 equipment/item_category/supplier_site） | ✅ L506-603：list 10 列（**缺 item_category_id/equipment_id/supplier_site_id**）、filter inspection_type/status、actions create(`quality_plan:manage`)+export、form 4 段（含 3 字段）、detail 1 tab、`child_sections` inspection_plan_line（`enableAutoCrud: true`）、searchFields `[plan_no,name]`；`document` L27-37（number_field plan_no、version_field version、numbering id default、date_field created_at） | 校验：`priority` numeric_range 0..9999；无跨字段/锚点校验规则（三选一/地点-供应商一致由服务或缺失）；`assert_plan_editable` 仅允许 draft，但**全仓无调用方**；`skip_auto_menu: true` |
+| `inspection_plan_line.yaml` | 显式 L22-30（继承/行级权限）；自动 CRUD 4 条；`org_scope` 链式 via `plan_id` | 无枚举（`is_required` 布尔）；无 `states` | **无 `field_policies`/rules**（父计划 approved/on_hold/obsolete 后行仍可经通用 CRUD 编辑，仅靠未接线的 `assert_plan_editable` 设计意图） | `characteristic_id` relation L211-232；无 value_help | ✅ L234-282：list 8 列（characteristic_id association target_type/display_field）、searchFields `[note]`（**未含检验项检索**）、actions `[]`、form 3 段（检验项/覆盖值/其他）；`skip_auto_menu: true` | 无校验规则；仅 `deletion_policy`/层级 |
+| `inspection.yaml` | 显式 L42-54：`quality_inspection:read/create/record/complete/cancel/override_release`；自动 CRUD 4 条 | `inspection_type`(3)/`source_doc_type`(5)/`status`(5)/`result`(2)/`disposition`(6)/`sampling_method`/`serial_disposition_mode`/`scope_type` 等本地枚举；`states` L932-937（5）；`transitions` L777-793 4 条（带 permission）；`rules` L795-847 4 条 | `field_policies` L755-775 5 条（pending 锁建单快照；in_progress 追加计划快照/开始时间；accepted/rejected/cancelled 锁终态结果）；`ui_actions` L849-870 3 个（start/complete/cancel，`visible_when` 用 status 字面量） | `relations` L893-929 5 条（org/item/uom/sample_uom/plan）；`sample_uom` 为 uom 引用；无 `value_help` | ✅ L939-1057：list 10 列（filter status/inspection_type）、actions create(`quality_inspection:create`)+export、form 8 段、detail 1 tab（37 字段）、`child_sections` inspection_line（`enableAutoCrud: true`）、searchFields `[inspection_no, source_doc_no]`、`category_config` L1058-1062（record/cancel 权限）；`skip_auto_menu: true` | `save_results`（POST /results）**无 `ui_actions` 元数据**（结果经子表 CRUD 录入）；无跨字段校验规则 |
+| `inspection_line.yaml` | 显式 L24-32（行级权限）；自动 CRUD 4 条；`org_scope` 链式 via `inspection_id`；`import_export` L33-35 | `result_state`(pass/fail) 等 3 处本地枚举（无 `enum_type_id`）；无 `states` | **无 `field_policies`/rules**（终态检验单的子行只读未在元数据声明，通用 `enableAutoCrud` 可能放行） | `relations` L311-332 3 条（header/characteristic/uom）；无 `value_help` | ✅ L334-385：list 11 列（快照字段）、searchFields `[characteristic_code, characteristic_name, result_value]`、actions `[]`、form 3 段（检验项快照/规格快照/结果）；`skip_auto_menu: true`；无 `showChangeHistory`（子表） | 无校验规则；仅 `deletion_policy` |
+| **跨对象** | 5 对象自动 CRUD 20 条与显式 9 条并存；YAML 内权限字面量见上表（全部 `quality_*`） | `inspection_type` 在 plan/inspection 重复；状态口径三副本：`field.enum_values` / `states` / `transitions`+`rules`，另 `ui_actions.visible_when` 文字面量 | `field_policies` 为声明式只读矩阵，**前后端执行点需核验**（T-Q0/T-Q3）；派生列（scope key/approved_at/by/version/quality_status_before/plan_* 快照/检验行快照列）未统一标注 `readonly_always` | plan 三条关系/值帮助缺口；`item_group` 标准 value_help 样板见 `items.yaml#L438-L480` | 5 schema 均有 `ui_view_config`；`skip_auto_menu: true` 全覆盖（菜单只能由迁移/脚本种子提供） | 无 JSON 字段（无 `json_contract` 缺口）；`ui.fieldGroup`/`fieldGroupPosition` 全面未声明（布局由 `ui_view_config.form.sections` 驱动） |
+
+### 10.2 MD-Q 逐项评估与发现
+
+| 编号 | 维度 | 发现 | P0 处置 | P1 处置 |
+|---|---|---|---|---|
+| MD-Q01 | UI 配置存在性 | 5 个 schema 均有 `ui_view_config`（list/form/detail 基本齐全） | T-Q9 #1 断言固化 | — |
+| MD-Q02 | 权限元数据（显式 vs 自动 CRUD） | 显式授权 9 条 `quality_*` 与 v344 一致；但 (a) 读/列绑定 `manage`（粗粒度）；(b) `derive_object_permissions` 对每对象固定追加 4 条 `{object_id}:*` CRUD（共 20 条，即库内「旧 20 条」，删后会被重建）；(c) 菜单/权限集双轨（SS-Q01/02） | T-Q1 对齐权限集/菜单（仅引用 `quality_*`，20 条 CRUD 不授权）；T-Q9 #2 区分声明/派生、#8 断言 YAML 权限字面量 ⊆ 9 条 | T-Q5d 新增 read 权限码（9→11 条），权限集/菜单/测试同步；不改框架 CRUD 派生 |
+| MD-Q03 | 枚举元数据 | 全部 `enum_values` 为 YAML 本地枚举，无 `value_help.source.enum_type_id`；`inspection_type` 在 plan/inspection 重复（SS-Q07）；`source_doc_type`/`sampling_method` 含预留值（SS-Q15） | P0 不改 YAML；T-Q9 #3/#4/#7 允许清单只减不增 | T-Q5b 绑 `enum_type_id` + 新枚举种子迁移 + 预留值标注；T-Q9 清单收敛 |
+| MD-Q04 | 逻辑引用值帮助 | `inspection_plan.item_category_id` 无 `value_help`/relation/display/ui，描述仍称「暂无类别对象」（SS-Q04）；`supplier_site_id` 无 `value_help`/relation/display/ui，仅文字约定 supplier_id 必填（SS-Q05） | S17 按 `item_groups.id`/`locations(id)` 写合法值；T-Q9 #3/#11 允许清单 | T-Q5a 补 value_help（bo `item_group` / `location`）、relation、语义 display、ui select、修订描述 + 服务校验（地点须 `location_type='supplier_site'` 且 `party_id==supplier_id`） |
+| MD-Q05 | JSON 契约 | 5 个质量 schema 无 JSON 字段（`quality_status_before`/`plan_*` 为标量快照） | T-Q9 #5 断言无缺口 | — |
+| MD-Q06 | 派生列只读标注 | `approved_scope_key`/`approved_at`/`approved_by`/`version`（plan）、`quality_status_before`/`active_scope_key`/`plan_*`（inspection）、`characteristic_*`/规格快照（inspection_line）均未声明 `readonly_always`/`ui.editable:false`；仅部分在 `field_policies` 状态矩阵内 | 执行纪律：S17 禁止直写派生列（D-Q07）；T-Q0/T-Q3 核验 `field_policies` 实际执行点；T-Q9 #10 记声明完整性 | T-Q5e 统一标注派生列只读（`semantics.readonly_always`，参照框架既有用例） |
+| MD-Q07 | 权限集/菜单可达性 | v344 3 条菜单被 `init_menu_permissions.py` stale 清理；默认权限集缺 7 条 `quality_*`；`skip_auto_menu: true` 使 5 个 BO 不会自动生成菜单，菜单只能由种子/迁移持有 | T-Q1（v632 + init 脚本+保留名单）；T-Q3 #6 授权矩阵；T-Q9 #8 菜单权限字面量校验 | T-Q5d 后菜单 `required_permissions` 改 read 码并补迁移 |
+| MD-Q08 | 种子/守卫一致性 | 计划批准派生字段必须由服务写（`approve_plan`）；`create_from_receipt`/闸门依赖物料勾选（`items.inspection_required`）与批次状态；`document.numbering`（plan `id: default`、`date_field: created_at`）与服务 `_next_no` 硬编码两套（SS-Q12） | T-Q2 经 `approve_plan`、`--verify` 断言 `plan_no` 正则 `^QPL-\d{6}-\d{6}$`（D-Q06c）；T-Q3 #2/#3/#4 覆盖匹配/策略/闸门/#8 编号格式 | T-Q5f 切 `NumberSequenceEngine` 对齐 `QPL/QIN` |
+| MD-Q09 | 元数据声明 vs 运行语义 | 检验项 `severity` 声明「用于议题分级」但 `_open_quality_case` 硬编码 `'major'`（SS-Q10）；`case_types(QUALITY).number_sequence_id` 为 null（SS-Q11）；`source_doc_type`/`sampling_method` 预留值无写入路径（SS-Q15）；处置/动作四副本（SS-Q09）；策略默认/值域双份（SS-Q13） | v632 回填编号绑定；T-Q3 #8 锁定现状；T-Q9 #7 允许清单 | T-Q6 严重度接线与动作单源；T-Q5b/f 枚举/编号/策略收敛 |
+| MD-Q10 | 状态口径多副本 | 每个状态对象存在 3~5 份状态声明：`status.enum_values` / `states[]`（plan、inspection）/ `transitions`（plan 同 `approve` 多义 3 条）/ `rules.from_states|to_state` / `ui_actions.visible_when` 字面量（inspection） | T-Q9 #9 断言四者一致（枚举==states；transitions/rules ⊆ states；visible_when 字面量 ⊆ states） | T-Q5b 状态单源化：`states` 由枚举派生或 lint 校验，`visible_when` 规范化引用 |
+| MD-Q11 | 关系元数据与 UI 列表缺口 | plan `relations` 仅 org/item/party，缺 equipment/item_category/supplier_site；`ui_view_config.list.columns` 只有 item_id/supplier_id，**类别/设备/地点级计划在列表不可见**（也无 target_type/display_field） | P0 T-Q9 #11 允许清单；S17 仍可创建（DB 列存在） | T-Q5a 补 3 条 relation + 3 个 list 列 + value_help/display/ui |
+| MD-Q12 | 字段级校验规则缺失 | `inspection_characteristic` 仅 `precision` 有 numeric_range；缺 numeric→`uom_id` 必填、`lower_limit ≤ target_value ≤ upper_limit`、非 numeric 禁上下限、boolean/date 归一校验；无独立 service；`inspection_plan` 缺锚点三选一/地点-供应商一致校验规则（依赖服务） | P0 T-Q9 #12 允许清单；S17 种子自校验；T-Q3 锁定现有服务行为 | T-Q5c 增加 schema 校验规则或新增 `inspection_characteristic_service`（创建/更新/启停统一校验），补非法样例测试 |
+| MD-Q13 | 只读/守卫接线缺口（行为风险） | ① `inspection_plan.field_policies` approved/on_hold/obsolete 列表**漏 `equipment_id`**；② `inspection_plan_line` 与 `inspection_line` 无状态只读声明，父单 approved/终态后子行仍可经通用 CRUD 编辑（`enableAutoCrud: true`）；③ `assert_plan_editable` 仅允许 draft 但**无调用方**（死代码）；④ `field_policies` 声明式只读矩阵的后端执行点未核验 | P0 不修：T-Q0/T-Q3 实测记录通用 BO 是否强制 field_policies 及子表 CRUD 是否绕过；T-Q9 #10 允许清单；T-Q3 场景 1 不断言未接线守卫 | T-Q5c 补 `equipment_id`、为 plan_line/inspection_line 声明状态只读（或父状态守卫 hook）、接线 `assert_plan_editable`（计划行增删改入口）、终态检验行禁增删改；测试覆盖 approved 行不可改、终态行不可改、direct API 拒绝 |
+| MD-Q14 | UI 动作/搜索覆盖 | `inspection.save_results`（POST /results）无 `ui_actions` 元数据（结果靠子表 CRUD）；`inspection_plan_line.ui_view_config.list.searchFields` 仅 `[note]`，无法按检验项检索 | P0 T-Q9 #12 允许清单；不阻塞 P0 | T-Q5g 评估：为 inspection 增加 `record` 动作或显式声明由子表承担；plan_line 搜索字段调整（如按 `characteristic_id` 关联或移除无效 `note` 单列） |
+| MD-Q15 | 编号元数据 vs 实现 | plan `document.numbering`（`id: default`、`date_field: created_at`）+ `number_sequences(QPL/QIN)` pattern 为声明真源；`quality_inspection_service._next_no` 自行按月+6 位拼接（SS-Q12） | P0 不改；D-Q06c/S17 `plan_no` 正则断言；T-Q3 #8 格式断言 | T-Q5f 统一到 `NumberSequenceEngine`，保留月复位/事务外取号语义（参照 `case_service.next_case_no` 约束） |
+| MD-Q16 | 字段级 UI 分组元数据 | 质量字段仅声明 `ui.widget`/`ui.relation`，未声明 `ui.fieldGroup`/`fieldGroupPosition`（布局依赖 `ui_view_config.form.sections`） | P0 T-Q9 #13 允许清单；不影响当前 `ui_view_config` 驱动的页面 | T-Q5g 评估与通用表单/详情页渲染一致性后统一补齐（若框架对缺失字段组有回退则不强制） |
+
+### 10.3 MD 审视结论
+
+- **P0 不改 YAML/DDL**：以「v632 数据种子（权限集/菜单/`case_types` 编号绑定）+ S17 种子 + 测试」完成单源与运行态启用；所有元数据缺口以 **T-Q9 #3/#4/#7/#10/#11/#12/#13 允许清单**钉住（只减不增），不把缺口写成事实（如 T-Q3 不断言未接线守卫）。
+- **P1 补全按维度拆成 7 个子任务（T-Q5a~T-Q5g，见 §10.4）**，并明确依赖顺序：值帮助/关系/UI 列（a）与枚举/状态单源（b）→ 校验规则与只读守卫（c）→ read 权限细分（d，N={9}→11 权限码）→ 派生列标注（e）→ 编号/策略收口（f）→ UI 动作/搜索/字段组（g）；`T-Q5b/d` 的枚举与权限种子合并为一个新迁移（建议编号当次最大+1，如 `v633__quality_metadata_alignment.py`，**不改历史 v344**）。
+- **执行纪律**：`field_policies` 是声明式只读矩阵，**后端执行点以 T-Q0/T-Q3 实测为准**（`assert_plan_editable` 无调用方、子表 `enableAutoCrud` 可能绕过）；`derive_object_permissions` 自动 CRUD 20 条属平台契约，不做删除/不再授权。
+- **验收**：P0 结束时 `sync_schema --check --against snapshot --tracked-only` 零漂移、`gen_tenant_tables --check --tracked-only` 不回归；P1 每个子任务完成后清对应允许清单并跑 `test.py --file`（metadata 契约 + 服务/架构测试），涉及 YAML 的子任务需同批重生成派生元数据。
+
+### 10.4 P1 元数据补全实现方案（T-Q5a~T-Q5g 逐任务细化）
+
+> 本节为 **P1 实施蓝图**（当前只读研究/规格，不改文件）。YAML 改动一律：修改 `meta/schemas/<file>` → 重生成派生元数据/快照 → `sync_schema --check --against snapshot --tracked-only` 零漂移 → 更新 T-Q9 契约测试；涉及枚举/权限种子时新增迁移（幂等、不改 v344）。
+
+#### T-Q5a 计划逻辑引用值帮助 + 关系 + UI 列表列（设计依据 `items.yaml#L438-L480` 样板）
+
+- 改动文件：`meta/schemas/inspection_plan.yaml`（仅元数据）。
+- 字段级改动（逐字段）：
+  1. `item_category_id`（L198-208）：
+     - `description` → 「适用物料类别（引用 `item_groups.id`；空 = 不限类别）」；删除「平台暂无独立类别对象」过时表述；
+     - `semantics.display` → `{type: association, target_type: item_group, display_field: name}`；
+     - `value_help.source` → `{type: bo, target_bo: item_group, value_field: id, display_field: name, code_field: code, apply_target_permissions: true, hierarchy: {enabled: true, parent_field: parent_id}}`；`value_help.behavior` → `{multiple: false, validation: true, binding_strength: strict}`；`value_help.presentation` → `{result_type: dialog, display_mode: tree, display_format: "{name}", columns: [code, name]}`；
+     - `ui` → `{widget: select, relation: item_group, clearable: true}`。
+  2. `supplier_site_id`（L265-272）：
+     - `description` → 「适用供应商地点（引用 `locations` 中 `location_type='supplier_site'` 且 `party_id=supplier_id` 的地点；空 = 该供应商全部地点；有值时 `supplier_id` 必填）」；
+     - `semantics.display` → `{type: association, target_type: location, display_field: name}`；
+     - `value_help.source` → `{type: bo, target_bo: location, value_field: id, display_field: name, code_field: code, apply_target_permissions: true}`；`value_help.behavior` → `{multiple: false, validation: true, binding_strength: strict}`；
+     - `ui` → `{widget: select, relation: location, clearable: true}`；
+     - **约束落点**：若框架 `value_help.source` 不支持固定条件过滤（本仓未见 `filters:` 键），则固定过滤放服务层校验（下述），value_help 只负责选择/显示。
+  3. `relations` 增补 3 条（均 `type: reference`、`target_field: id`、`cardinality: N:1`）：
+     - `inspection_plan_to_equipment`：`target: equipment`、`source_field: equipment_id`（与 `equipment_id.value_help` 对齐，消除「有 value_help 无 relation」不一致）；
+     - `inspection_plan_to_item_category`：`target: item_group`、`source_field: item_category_id`；
+     - `inspection_plan_to_supplier_site`：`target: location`、`source_field: supplier_site_id`。
+  4. `ui_view_config.list.columns` 增补 3 列（位置：`item_id` 之后、`supplier_id` 附近）：`item_category_id`（`render_as: association`、`target_type: item_group`、`display_field: name`）、`equipment_id`（`render_as: association`、`target_type: equipment`、`display_field: equipment_no`）、`supplier_site_id`（`render_as: association`、`target_type: location`、`display_field: name`）。
+- 服务层校验（`meta/services/quality_inspection_service.py` 或 BO 保存钩子）：
+  - `supplier_site_id` 非空时：`supplier_id` 必填；地点存在且 `location_type='supplier_site'`；地点 `party_id == supplier_id`；否则报 `QUALITY_PLAN_SCOPE_INVALID`（沿用 `QualityError` 字段级错误）；
+  - `item_category_id` 非空时存在 `item_groups.id`；锚点（`item_id`/`item_category_id`/`equipment_id`）至少其一（若当前仅由服务隐含，则显式化并测试）。
+- 迁移/生成影响：无新表/列；YAML 描述与 value_help 变化需重生成派生元数据；S17 种子写入 `item_groups.id`（`FEIG1`）与地点 id 仍合法。
+- 测试/验收：metadata 契约断言 `value_help.source.target_bo`/`behavior.binding_strength`/`relations`/list columns；服务校验 4 个非法样例 + 2 个合法样例；回归 `test_asset_master_services.py`（equipment 锚点/scope key 7 段）、`test_quality_inspection_service.py`；清 T-Q9 #3/#11 允许清单。
+- 依赖/风险：无迁移；须与 `items.yaml` 样板字段键名保持一致，避免框架新增键解析失败（先跑 metadata validator/schema lint）。
+
+#### T-Q5b 枚举与状态口径单源化（MD-Q03/MD-Q10）
+
+- 改动文件：`meta/schemas/{inspection_plan,inspection,inspection_characteristic,inspection_line}.yaml` + 新迁移（枚举种子，建议并入 `v633`）。
+- 枚举绑定（最小集，按需扩展）：
+  1. 新建枚举类型 `quality_inspection_type`（`receiving`/`inventory`/`production`，`production` 标 P1 预留）→ `inspection_plan.inspection_type` 与 `inspection.inspection_type` 两处 `enum_values` 统一绑定 `value_help.source.enum_type_id: quality_inspection_type`（保留 label/color 或按 B2C 模式切换为 `value_help`）；
+  2. `quality_severity`（`critical/major/minor`）绑定 `inspection_characteristic.severity`、`inspection_line.severity`；
+  3. 其余按 T-Q9 #4 清单逐字段决定绑定或标注（`data_type`/`source_doc_type`/`sampling_method`/`disposition`/`result_state`/`status` 各对象本地）；预留值在 label/description 标注「P1 预留」。
+- 状态口径单源：
+  - `states[]` 与 `status.enum_values` 显式同源校验（或保留 `states` 但由 lint/测试强制一致，T-Q9 #9 已固化两者必须一致）；
+  - `ui_actions.*.visible_when` 中的 `status == '...'` 字面量走统一规范（T-Q9 #9 校验 ⊆ states；P1 可改为状态码引用）；
+  - `transitions` 与 `rules` 的 from/to 保持 ⊆ `states`（已有 T-Q9 #9；plan 的 `approve` 多义迁移建议在 P1 说明或保持由状态机解析，不改语义）。
+- 迁移/生成影响：新迁移种子 `enum_types`/`enum_values`（幂等 upsert；不改 v344）；YAML 快照重生成。
+- 测试/验收：T-Q9 #3/#4/#7 允许清单收敛；`value_help.source.enum_type_id` 指向的枚举存在于迁移种子（静态断言）；迁移幂等；不改变任何字段结构/DDL。
+- 依赖/风险：`enum_type_id` 值须小写 snake、与种子一致（参照 `test_target_master_metadata_md.py#L127-L130` 校验风格）。
+
+#### T-Q5c 字段校验规则 + 只读矩阵/子表守卫接线（MD-Q12/MD-Q13）
+
+- `inspection_characteristic` 校验（二选一，优先 schema 声明式）：
+  - schema `rules` 增补校验规则或新增轻量 `meta/services/inspection_characteristic_service.py`：`data_type='numeric'` 必填 `uom_id`；`lower_limit ≤ target_value ≤ upper_limit`（空值允许但存在即按序）；非 numeric 禁止上下限；`boolean` 仅 `true/false`（归一化与 `quality_decision.TRUE_TOKENS/FALSE_TOKENS` 同口径或复用）；`date` 格式 `yyyy-mm-dd`；`precision` 0..6；停用/启用与引用状态按既有 transitions。
+  - S17 种子与 T-Q3 覆盖非法样例（numeric 无 uom、lower>upper、boolean 非布尔词等）。
+- 只读矩阵与守卫接线：
+  1. `inspection_plan.field_policies`：approved/on_hold/obsolete 三条只读列表补 `equipment_id`（approved 与 on_hold 影响最大；obsolete 同步补全）；
+  2. `inspection_plan_line`：声明父状态只读（若框架支持 child `field_policies`/`when: {parent_state: ...}` 则声明；否则在计划行 BO 增删改 hook 调 `QualityInspectionService.assert_plan_editable(plan_id)`，把现有未接线方法接入；同时确认通用 `enableAutoCrud` 路径也经过 hook）；
+  3. `inspection_line`：终态（`accepted`/`rejected`/`cancelled`）禁止增删改（同法按父检验单状态守卫）；`pending`/`in_progress` 按 P0 规则允许录入结果；
+  4. T-Q0/T-Q3 先记录通用 BO 对 `field_policies` 的实际执行点与子表 CRUD 是否绕过，再决定声明式 vs 服务 hook 的实现落点（不重复造两套守卫）。
+- 迁移/生成影响：YAML 改动（field_policies/规则）需重生成快照；服务 hook 改动属 P1 行为变更（与 P0 spec「draft-only edits」对齐）。
+- 测试/验收：approved 计划头（含 `equipment_id`）与计划行经标准入口改被拒；终态检验行增删改被拒；draft/open 状态允许；清 T-Q9 #10/#12 对应项。
+- 依赖/风险：行为变更需回归 `test_quality_inspection_service.py`、`test_asset_master_services.py`、E2E；若 `enableAutoCrud` 子表走通用 BO，需同步确认 API 层无绕过路径。
+
+#### T-Q5d read 权限码细分（MD-Q02，SS-Q01 后续）
+
+- 改动：`inspection_characteristic.yaml` 的 `read/list` → 新 `quality_characteristic:read`（create/update/delete 仍 `quality_characteristic:manage`）；`inspection_plan.yaml` 的 `read/list` → 新 `quality_plan:read`（create/update/delete/obsolete 仍 `quality_plan:manage`，approve/hold 仍 `quality_plan:approve`）；`quality_inspection:read` 已存在不增。
+- 迁移（并入 `v633` 或独立编号，幂等）：新增 2 条 `permissions`（9→11）；查看者：`quality_characteristic:read` + `quality_plan:read` + `quality_inspection:read`（移出 manage）；编辑者：追加 read 码（保留 manage/approve/record/complete/cancel）；菜单 `required_permissions` 中查看入口改 `quality_*:read`（创建按钮 `permission` 仍 manage/create）；v344 9 条不动。
+- 测试/验收：permission/menu 测试更新（查看者集合、菜单可见与创建按钮权限分离）；T-Q9 #2/#8 权限集合更新为 11 条；菜单测试「查看者可见 3 菜单、创建按钮无权限」；`override_release` 仍仅系统管理员。
+- 依赖/风险：依赖 T-Q5b 同批迁移或独立迁移；旧权限行 20 条 CRUD 保持不动。
+
+#### T-Q5e 派生列只读标注（MD-Q06）
+
+- 对象字段：`inspection_plan`：`approved_scope_key`、`approved_at`、`approved_by`、`version`（及 `status` 之外的派生/系统列按需）；`inspection`：`quality_status_before`、`active_scope_key`、`plan_id`/`plan_version`/`plan_priority`/`plan_specificity_rank`/`matched_reason`/`policy_value`（建单快照，写入后不可改）、`status` 由动作迁移；`inspection_plan_line`/`inspection_line`：`characteristic_code`/`characteristic_name`/`data_type`/`severity`/`target_value`/`lower_limit`/`upper_limit`/`uom_id`/`is_required` 等快照列只读。
+- 落点：按框架既有字段语义声明 `semantics.readonly_always: true`（参照 `test_import_export_import_api.py` 对 `readonly_always` 的使用）或 `ui.editable: false`（先确认前端/导入导出消费哪个键，避免双写漂移）。
+- 生成/测试影响：YAML 快照重生成；导入导出不覆盖只读列测试；与 `field_policies` 状态矩阵不冲突（只读始终 + 状态矩阵分级）。
+- 依赖/风险：不改服务写路径（`approve_plan`/`complete` 仍由服务写）；先在 T-Q0 确认框架语义键与前端消费点。
+
+#### T-Q5f 编号/策略收口（SS-Q12/SS-Q13、MD-Q15）
+
+- 编号：`quality_inspection_service._next_no`（inspections `QIN`、plans `QPL`）改为走 `NumberSequenceEngine`（或共享封装），配置取 `number_sequences(code='QPL'|'QIN')` 的 `pattern/date_field/start_value/on_exhaust`；保持输出 `QPL-YYYYMM-######`/`QIN-YYYYMM-######` 兼容；遵守「取号在业务事务外」（参照 `case_service.next_case_no` 约束）；处理并发/月复位与唯一冲突（`uq_inspection_no`）。
+- 策略：`no_plan_policy` 允许值域/默认从枚举 `quality_no_plan_policy` 与控制参数 def 注册表读取（消除服务 L269-L276 元组/`'block'` 硬编码），非法值仍保守 `block` 但记录 warning；`quality.inspection.mode` 默认统一走 resolver（去掉 mixin L49 的隐式 `'inherit'` 兜底或保留为显式常量）。
+- 迁移/生成影响：仅代码（服务/mixin），无 YAML/DDL；S17/现有测试的编号格式断言保持。
+- 测试/验收：`_next_no` 格式/月复位/单调递增/并发唯一；无计划策略三值 + 非法值回落；T-Q3 #8 编号/策略断言更新为走引擎后口径。
+- 依赖/风险：需评估历史数据编号与引擎 `date_field`（plan `created_at` / inspection `inspection_date`）对齐；不改变既有编号格式，避免数据不兼容。
+
+#### T-Q5g UI 动作 / 搜索 / 字段组补齐（MD-Q14/MD-Q16）
+
+- `inspection_plan_line.ui_view_config.list.searchFields`：`[note]` 调整为可检索实际列（若框架仅支持本地字段，可移除无效单列或提供 `characteristic_id` 关联检索评估）。
+- `inspection.ui_actions`：评估新增 `record`（调用 `POST /results`）或在 `ui_view_config` 明确结果由子表 `inspection_line` CRUD 承担（二选一，避免双入口）；若新增，`permission: quality_inspection:record`、`visible_when: status in ('pending','in_progress')`（按既有规则语法）。
+- `ui.fieldGroup`/`fieldGroupPosition`：先核对通用表单/详情渲染是否依赖该键；若依赖或在迁移至通用页面时需要，按表单 section 统一补齐（characteristic 3 段 / plan 4 段 / plan_line 3 段 / inspection 8 段 / inspection_line 3 段）。
+- 生成/测试影响：YAML 快照重生成；前端相关 E2E（若存在）回归；不改业务逻辑。
+- 依赖/风险：低；与 T-Q5a UI 列/值帮助同批改动可一次重生成快照。
+
+#### 10.4.1 子任务依赖与执行顺序（建议）
+
+| 阶段 | 子任务 | 关键文件 | 迁移/生成 | 清 T-Q9 允许清单 |
+|---|---|---|---|---|
+| 1（YAML 元数据批） | T-Q5a + T-Q5e + T-Q5g | `inspection_plan.yaml`、5 个质量 schema | 重生成派生元数据（同批一次） | #3/#11（a）、#10（e）、#12/#13（g） |
+| 2（枚举/权限） | T-Q5b + T-Q5d | 4 个 schema + 新迁移 `v633`（枚举+权限种子） | 重生成派生元数据；新迁移幂等 verify | #3/#4/#7（b）、#2/#8（d） |
+| 3（校验/守卫） | T-Q5c | characteristic rules/新服务；plan/plan_line/inspection_line field_policies + hook | 重生成派生元数据；行为回归 | #10/#12 剩余项 |
+| 4（代码收口） | T-Q5f | `quality_inspection_service.py`、`receipt/quality_mixin.py`、`constants.py` | 无 YAML/DDL；格式兼容测试 | T-Q3 #8 更新 |
+| 5（议题联动） | T-Q6（含 severity 接线）+ T-Q10 | `quality_inspection_service.py`、`subcontract_service.py`、case 枚举种子 | 新枚举种子迁移（UD 目录）；行为回归 | SS-Q10/SS-Q03 |
+
+> 顺序理由：阶段 1 集中 YAML 改动一次重生成快照，降低 drift 冲突；阶段 2 的枚举/权限种子共用同一迁移编号避免迁移编号竞态；阶段 3 依赖阶段 1 的 `field_policies` 稳定；阶段 4/5 为纯代码/行为变更，各自独立提交并可单独回滚。
+
+### 10.5 P0 任务 ↔ MD 审视对应关系（执行期对照）
+
+| P0 任务 | MD 驱动输入 | 必须产出的证据 |
+|---|---|---|
+| T-Q0 只读核验 | MD-Q13（`field_policies` 执行点/子表 CRUD 是否绕过）、MD-Q15（`document.numbering` 与 `_next_no`）、MD-Q07（菜单清理链） | 核验记录：通用 BO 是否后端强制 `field_policies`；`enableAutoCrud` 子表是否绕过父状态；最大迁移号；备份 |
+| T-Q1 权限/菜单单源 | MD-Q02（显式 9 条 vs 自动 CRUD 20 条）、MD-Q07 | v632 幂等执行记录；权限集/菜单/编号绑定断言（T-Q1 #1~#6） |
+| T-Q2 S17 种子 | MD-Q04（类别/地点合法值）、MD-Q08（`approve_plan` 派生列+`plan_no` 正则） | 两次运行输出、`--verify`/`--cleanup` 输出（含 `plan_no` 正则断言） |
+| T-Q3 启用冒烟/SS 锁定 | MD-Q06/MD-Q13（只读现状）、MD-Q10（状态迁移）、MD-Q12（校验现状） | 8 项场景结果；对未接线守卫只做「现状记录」不做「已修复」断言 |
+| T-Q4 文档回填 | — | 研究文档链接、INDEX 钩子、§6 验收记录 |
+| T-Q9 元数据契约基线 | MD-Q01~Q16 全部 | `test_quality_master_metadata_md.py` #1~#13 全绿；允许清单清单化（只减不增） |
+
