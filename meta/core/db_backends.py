@@ -1748,6 +1748,14 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/test_import_export_export_api.py',
         'meta/tests/test_import_export_import_api.py',
         'meta/tests/service/transaction/test_transaction_consistency.py',
+        # P2 第五十七批 双绿纳入（7）
+        'meta/tests/declaration/test_warranty_hint_declaration.py',
+        'meta/tests/api/test_extension_package_install_api.py',
+        'meta/tests/api/test_equipment_warranty_api.py',
+        'meta/tests/service/asset/test_equipment_bom_service.py',
+        'meta/tests/service/equipment/test_equipment_warranty_service.py',
+        'meta/tests/service/rule/test_rule_m10c_where_used_rule_sets.py',
+        'meta/tests/service/sorting/test_sorting_object_relationship.py',
     ),
 
     BACKEND_SQLITE: (),

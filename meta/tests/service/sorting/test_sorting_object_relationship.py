@@ -29,12 +29,25 @@ sys.path.insert(0, _PROJECT_ROOT)
 from meta.tests.test_utils import get_test_db_path, get_data_source_for_test
 from meta.services.query_service import QueryService, SearchRequest
 
+
+def _sorting_data_source():
+    """非 SQLite 后端走会话绑定的 PG 数据源，SQLite 保持原路径。"""
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() != _db.BACKEND_SQLITE:
+        from meta.tests import pg_test_provider as _pgp
+        ds = getattr(_pgp, '_SESSION_DS', None) or getattr(_pgp, '_ACTIVE_PG_DS', None)
+        if ds is not None:
+            return ds
+        from meta.core.datasource import get_platform_data_source
+        return get_platform_data_source()
+    return get_data_source_for_test()
+
 pytestmark = pytest.mark.integration
 
 
 @pytest.fixture(scope='class')
 def sorting_query_service():
-    ds = get_data_source_for_test()
+    ds = _sorting_data_source()
     query_service = QueryService(ds)
     return ds, query_service
 
@@ -42,7 +55,7 @@ def sorting_query_service():
 @pytest.fixture(scope='class')
 def sorting_query_service_try():
     try:
-        ds = get_data_source_for_test()
+        ds = _sorting_data_source()
         query_service = QueryService(ds)
     except Exception:
         ds = None
@@ -531,3 +544,25 @@ class TestComputedSubqueriesMatrix:
 # 打的是已 410 的 /api/v1/users。
 # 其守护的「无 UPDATE 记录时 updated_at 排序回退 created_at」这一行为，
 # 已由上方 TestAuditDerivedFieldSorting（直连 QueryService，走真实 SQL 路径）覆盖。
+
+
+# --- P2 PG 兼容（批 57）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
+        yield
+        return
+    seed = request.getfixturevalue('platform_migrated_seed')
+    from meta.tests import test_db_support as _p2_tds
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()

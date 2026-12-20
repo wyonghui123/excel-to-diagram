@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1066** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1073** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -813,6 +813,28 @@
   - 合计 PG **99 passed / 8 skipped / 0 failed / 0 errors**，SQLite **104 passed / 3 skipped / 0 failed / 0 errors**。PG 额外 5 个 skipped 为业务对象/关系数据缺失触发的既有 `pytest.skip` 分支（PG 种子暂无该部分数据）。
 - **未纳入**：其余 133 个候选保持 HEAD 未改动；临时白名单注入已重建恢复为 HEAD + 3 个 winner；批量扫描临时脚本/输出已清理。
 
+### P2 第五十七批批次记录（2026-12-20，严格候选大批量试跑 + 排序测试平台数据源适配）
+
+- **候选扫描（严格过滤）**：对 git tracked 的非白名单 `meta/tests/**/test_*.py` 加严过滤（直连 sqlite3/SQLiteAdapter/require_sqlite_scaffold/迁移/禁用 helper、一跳 helper 源码、`get_data_source('sqlite')`、architecture.db、测试参数 `db/ds/platform_migrated_seed`），得 **53 个严格候选**（约 460 个用例）。
+- **PG 全量试跑（共享会话种子夹具 `P2_SESSION_SEED=1`，4 并发、22 分块）**：6 个文件直接 trusted 全绿（46 passed）；43 个 NEAR；3 个 timeout；1 个 untrusted（`test_sorting_object_relationship` 45 passed 但 teardown 命中 PG 禁用驱动守卫，因测试夹具仍走 `get_data_source_for_test()` 直连 `architecture.db`）。
+- **SQLite 基线对照（同 53 候选，`P2_DB=sqlite`）**：27 个 OK、24 个 NEAR、2 个 timeout。对照结果：
+  - PG 失败且 SQLite 也失败（19 个）为其他会话在途改动/既有基线漂移，直接排除；
+  - PG-only 失败（22 个）主因高度集中于 **PG 基线（`generated_schema_pg.sql`）与 SQLite 终态漂移**：缺 39 张历史迁移建的表（`org_functions`/`doc_flow_edges`/`role_permissions`/`user_permission_sets`/`permission_set_intents` 等）与视图（`v_audit_all`/`v_supplier_uninvoiced_line`）、缺列（`audit_logs.user_id`/`change_events.idempotency_key`）、旧 CHECK 约束（`inventory_transaction_types` 缺 v373 扩展值）、基线种子数据缺口（SQLite `architecture.db` 有 menus 167/permissions 1016/products 等，PG 模板仅 14/112/0）；另有少量生产代码直连 SQLite（`filter_variant_api`/`intent_resolver`）与列长截断（`holds.reason` varchar(200)）。该基线文件当前被其他会话改动中（dirty），本批未修改。
+  - 剩余 PG-only 失败中可测试侧修复的：`test_sorting_object_relationship.py` 的测试夹具改走会话绑定 PG 数据源。
+- **定向修复**：
+  - `meta/tests/service/sorting/test_sorting_object_relationship.py`：新增 `_sorting_data_source()`，非 SQLite 后端返回会话绑定的 PG 数据源（`pg_test_provider._SESSION_DS`/`_ACTIVE_PG_DS`），SQLite 保持 `get_data_source_for_test()`；两处 class 级夹具改用它，消除对 `architecture.db` 的禁用 sqlite3 驱动连接。
+  - 7 个 winner 均追加标准模块级会话夹具 `_p2_bind_pg_seed_session`，保证普通 `test.py --db pg --file` 独立运行通过（验收时 `P2_SESSION_SEED=0` 避免双重绑定）。
+- **结果**：**7 个文件 PG+SQLite 双绿**纳入白名单（**1066 → 1073**，路径零缺失/零重复；PG 7/7 trusted 独立运行）：
+  - `meta/tests/service/sorting/test_sorting_object_relationship.py`：PG 45 passed / SQLite 45 passed；
+  - `meta/tests/service/asset/test_equipment_bom_service.py`：PG 19 passed / SQLite 19 passed；
+  - `meta/tests/service/equipment/test_equipment_warranty_service.py`：PG 12 passed / SQLite 12 passed；
+  - `meta/tests/api/test_equipment_warranty_api.py`：PG 7 passed / SQLite 7 passed；
+  - `meta/tests/api/test_extension_package_install_api.py`：PG 4 passed / SQLite 4 passed；
+  - `meta/tests/declaration/test_warranty_hint_declaration.py`：PG 2 passed / SQLite 2 passed；
+  - `meta/tests/service/rule/test_rule_m10c_where_used_rule_sets.py`：PG 2 passed / SQLite 2 passed；
+  - 合计 PG **91 passed / 0 failed / 0 errors**，SQLite **91 passed**（各 7/7 trusted）。
+- **未纳入**：其余 46 个候选按 HEAD 还原（含 `test_permission_sync_audit_all` 试改 `dp.id→dp.user_id` 后仍因 PG 基线缺 `user_permission_sets` 失败，生产与测试改动均已回退）；PG 模板缺失的历史表/视图/列/约束/种子数据是后续大批量的主阻塞项，建议由 PG 基线生成侧统一补齐。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -876,3 +898,4 @@
 | 2026-12-20 | P2 第五十四批 | 大批量：strong 剩余 172 全量 PG 试跑（0 直接通过）+ 兼容层事务语句委托适配器真实事务（PG/SQLite）+ `PRAGMA ignore_check_constraints` 写路由 + 8 个单点自建库业务测试 PG 化（夹具 `new_compat_conn()`/双引号字面量/PG CHECK 分支/显式事务/`workflow_run_id VARCHAR(200)`/PG 唯一索引 `COALESCE(valid_from, '-infinity'::timestamp)`）；8 文件 PG+SQLite 双绿纳入白名单（1052 → 1060），PG 176 passed / 0 skipped、SQLite 176 passed / 0 skipped（各 8/8 trusted，总 176），163 个非 winner 文件按 HEAD 还原，见 §11 |
 | 2026-12-20 | P2 第五十五批 | 提速基础设施：PG 种子克隆改管理连接直连（70–190s → 13.6s，约 8x）+ conftest opt-in `P2_PER_FILE_JSONL` 逐用例归因；3 个静态守卫文件 PG+SQLite 双绿纳入白名单（1060 → 1063），PG 628 passed / SQLite 628 passed（各 3/3 trusted）；241 个非 winner 候选按 HEAD 还原，全量试探因 PG 每文件数据源初始化约 45s 顺延，见 §11 |
 | 2026-12-20 | P2 第五十六批 | 共享会话种子夹具 `P2_SESSION_SEED=1`（整轮进程只克隆一次，4 文件 55 用例 43.6s）+ 导入导出 helper `_first_existing_version_id` PG 化；3 个文件双绿纳入白名单（1063 → 1066），PG 99 passed / 8 skipped、SQLite 104 passed / 3 skipped（各 3/3 trusted）；其余 133 个严格候选 0 直接通过，见 §11 |
+| 2026-12-20 | P2 第五十七批 | 严格过滤 53 候选 PG 全量试跑 + 同候选 SQLite 基线对照（PG-only 22 个主因为 PG 基线缺历史表/视图/列/CHECK/种子数据）；排序测试夹具改走会话绑定 PG 数据源；7 个文件双绿纳入白名单（1066 → 1073），PG 91 passed、SQLite 91 passed（各 7/7 trusted），其余 46 个候选还原，见 §11 |
