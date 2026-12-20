@@ -149,14 +149,20 @@ def _profile_entries() -> Dict[str, Dict[str, Any]]:
             'commands': [
                 _test_command(
                     'meta/tests/service/rule/test_master_data_seed_contract.py'),
+                _test_command(
+                    'meta/tests/service/package/test_master_data_seed_service.py'),
+                _test_command(
+                    'meta/tests/api/test_master_data_seed_api.py'),
+                _test_command(
+                    'meta/tests/migrations/test_v629_seed_deployments.py'),
             ],
             'checklist': [
                 '种子模板经独立 manifest 引用（seed_code/version/hash/scope），不内嵌配置包',
                 '业务键幂等 upsert、行级错误、冲突策略，不覆盖真实主数据',
                 '独立账本/审批/审计，不参与配置包事务',
             ],
-            'note': ('独立 L4 seed 运行时导入作业/账本尚未建设（AI-L4 契约与'
-                     '零写入 dry-run 规划已落，运行时随 CD-4/AI-L8 门禁启用）。'),
+            'note': ('AI-L4 契约 + AI-L4r 独立 L4 种子运行时（seed_deployments 账本、'
+                     'plan/apply/审批/行级错误/API、v629 迁移）已落；首期不做独立 UI。'),
         },
         'L5': {
             'name': DELIVERY_LAYER_LABELS['L5'],

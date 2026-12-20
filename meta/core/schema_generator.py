@@ -141,7 +141,9 @@ def enum_check_values(field: MetaField) -> List[str]:
 # 并在末尾迁移重建到 YAML 终态，避免旧迁移的 ON CONFLICT(rule_id) 与租户覆盖键冲突。
 # [CD-4 2026-12-19] package_deployments 账本表同理：DDL 由 v624 迁移拥有（含索引），
 # 避免运行期账本表提前进入 schema 基线快照。
-RUNTIME_MANAGED_TABLES = frozenset({'doc_flow_rule', 'package_deployments'})
+RUNTIME_MANAGED_TABLES = frozenset({
+    'doc_flow_rule', 'package_deployments', 'seed_deployments',
+})
 
 CHECK_EXEMPT_COLUMNS = {
     ("users", "status"),

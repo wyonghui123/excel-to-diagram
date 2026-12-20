@@ -37,15 +37,27 @@ SEED_ROW_ACTIONS: Tuple[str, ...] = (
 SEED_COMPONENT_KINDS: Tuple[str, ...] = ('master_data_seed', 'seed_template')
 SEED_LEDGER_KIND = 'master_data_seed'
 
+#: 独立 L4 种子账本（与 package_deployments 分账本；DDL 由 v629 迁移拥有）
+SEED_LEDGER_TABLE = 'seed_deployments'
+SEED_LEDGER_STATUSES: Tuple[str, ...] = (
+    'applied', 'failed', 'partial', 'reverted',
+)
+SEED_LEDGER_REQUIRED_FIELDS: Tuple[str, ...] = (
+    'tenant_id', 'env', 'seed_code', 'version', 'seed_sha256',
+    'plan_hash', 'status', 'applied_by',
+)
+
 SEED_CONTRACT_INVALID = 'SEED_CONTRACT_INVALID'
 SEED_REF_INVALID = 'SEED_REF_INVALID'
 SEED_ROW_INVALID = 'SEED_ROW_INVALID'
 SEED_IN_CONFIG_PACKAGE = 'SEED_IN_CONFIG_PACKAGE'
+SEED_LEDGER_INVALID = 'SEED_LEDGER_INVALID'
 SEED_ERROR_CODES: Tuple[str, ...] = (
     SEED_CONTRACT_INVALID,
     SEED_REF_INVALID,
     SEED_ROW_INVALID,
     SEED_IN_CONFIG_PACKAGE,
+    SEED_LEDGER_INVALID,
 )
 
 
@@ -212,6 +224,34 @@ def validate_config_package_seed_isolation(
     return True
 
 
+def validate_seed_deployment_record(record: Mapping[str, Any]) -> Dict[str, Any]:
+    """校验独立 seed_deployments 账本记录契约（纯校验，不写库）。"""
+    if not isinstance(record, Mapping):
+        raise _fail(SEED_LEDGER_INVALID, '种子账本记录必须是对象')
+    missing = [
+        field for field in SEED_LEDGER_REQUIRED_FIELDS
+        if record.get(field) in (None, '')
+        and not (field == 'tenant_id' and record.get(field) == 0)
+    ]
+    if missing:
+        raise _fail(
+            SEED_LEDGER_INVALID,
+            '种子账本记录缺少必填字段: %s' % ','.join(missing))
+    for field in ('seed_sha256', 'plan_hash'):
+        value = str(record.get(field))
+        if not SEED_HASH_PATTERN.match(value):
+            raise _fail(
+                SEED_LEDGER_INVALID,
+                '%s 必须为 64 位小写 sha256: %r' % (field, value))
+    status = str(record.get('status'))
+    if status not in SEED_LEDGER_STATUSES:
+        raise _fail(
+            SEED_LEDGER_INVALID,
+            'status 非法: %r（合法: %s）'
+            % (status, '/'.join(SEED_LEDGER_STATUSES)))
+    return dict(record)
+
+
 def plan_seed_import(
         manifest: Mapping[str, Any],
         rows: Iterable[Mapping[str, Any]],
@@ -320,14 +360,19 @@ __all__ = [
     'SEED_ROW_ACTIONS',
     'SEED_COMPONENT_KINDS',
     'SEED_LEDGER_KIND',
+    'SEED_LEDGER_TABLE',
+    'SEED_LEDGER_STATUSES',
+    'SEED_LEDGER_REQUIRED_FIELDS',
     'SEED_ERROR_CODES',
     'SEED_CONTRACT_INVALID',
     'SEED_REF_INVALID',
     'SEED_ROW_INVALID',
     'SEED_IN_CONFIG_PACKAGE',
+    'SEED_LEDGER_INVALID',
     'SeedContractError',
     'validate_seed_manifest',
     'validate_seed_ref',
     'validate_config_package_seed_isolation',
+    'validate_seed_deployment_record',
     'plan_seed_import',
 ]

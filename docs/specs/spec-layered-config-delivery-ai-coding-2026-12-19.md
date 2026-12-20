@@ -627,6 +627,15 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
    迁移契约 v629；`rule_model_audit --strict`。
 5. **依赖**：`master_data_seed_contract.py`（已存在）、`release_gate`、schema YAML + sync 生成物；不阻塞 CD-4 其余能力。
 
+**状态**：已完成（2026-12-20）：`meta/schemas/seed_deployments.yaml`（runtime-managed，`RUNTIME_MANAGED_TABLES` 登记）+
+`v629__seed_deployments.py`（SQLite/PG 建表/索引/回滚 + 播种 `master_data:read|write` 权限码）+ 迁移探针 3 passed；
+`master_data_seed_contract.py` 补 `SEED_LEDGER_TABLE/STATUSES/REQUIRED_FIELDS/validate_seed_deployment_record`；
+`master_data_seed_service.py` 实现零写入 plan（schema 派生主数据表/列/必填、处置含 revert、行级错误、`plan_hash`）、
+apply（`seed-apply` 审批 fail-closed、显式 revert 双审批、业务键幂等 upsert、逐行事务/行级 failed/partial、账本幂等重放与
+`plan_hash` 冲突、审计）、独立账本查询；`rule_center_api.py` 新增 `/api/v2/rules/seeds/{plan,apply,deployments}` 路由
+（`master_data:read|write` 鉴权 + 错误码映射）；`rule_package_delivery_service.py` 补 payload 递归兜底拒绝内嵌种子字段；
+测试：service 8 passed、API 5 passed、v628/v629 迁移探针 3 passed、seed contract 8 passed；`rule_model_audit --strict` 0 error/0 warning。
+
 ### 14.5 AI-L6r：扩展包完整运行时（安装/升级/回滚/托管边界）
 
 **现状**：契约（`extension_package_contract.py`）、物理子包拆分、虚拟分发仿真、运行时 plan/seed_refs 识别与
@@ -683,7 +692,7 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 | CD-6b（已完成 2026-12-20） | P0 | scope/物料组模板稳定业务引用（schema 字段 + v628 回填 + 导出/plan/apply 解析 + 旧包兼容） | CD-6a 可并行 | v628 迁移探针/策略通过，跨实例双库 roundtrip、package 测试 16 passed，`rule_model_audit --strict` 0 error/warning |
 | CD-6c（已完成 2026-12-20） | P0 | SSOT/元数据守卫补强（`attribute_origin` ↔ 三表 provenance/业务键/无 enum_values；`package_delivery_contract` ↔ `package_deployments.yaml`；component kind ↔ 运行时适配器齐全；adapter 字段派生/硬编码字段清单检查；正负向守卫测试） | CD-6、AI-L11 | `rule_model_audit --strict` 与 phase0 守卫正负向测试全绿（细则 §14.10） |
 | CD-4u（已完成 2026-12-20） | P1 | 升级预览/冲突审阅 UI 最小补齐（只渲染 plan 响应、导出报告、部署详情） | CD-4 UI | ESLint 0 error + Vitest 12 passed/契约通过 |
-| AI-L4r | P1 | 主数据种子运行时（`seed_deployments` + plan/apply/审批/行级错误/API） | AI-L4 契约、release_gate | v628 迁移、seed 服务/API 测试、seed 不入包守卫 |
+| AI-L4r（已完成 2026-12-20） | P1 | 主数据种子运行时（`seed_deployments` + plan/apply/审批/行级错误/API） | AI-L4 契约、release_gate | v629 迁移 3 passed、seed 服务 8/API 5 passed、seed 不入包守卫、audit 0 error/0 warning |
 | AI-L6r | P2 | 扩展包安装态 + 完整安装/升级/回滚/托管属性/push 白名单运行时 | AI-L6 契约、CD-4、AI-L4r | 安装升级回滚/篡改 fail-closed/覆盖保留测试 |
 | AI-L8 | P2 | 发布列车契约/expand-contract/feature flag/N-1 兼容/runbook | AI-L0、CD-4、AI-L6r | 契约负向/runbook/doc_ssot 通过 |
 | AI-L9r | P2 | 包交付/种子健康探针、告警映射、备份覆盖与恢复演练校验 | AI-L9、AI-L4r | health/告警/备份测试 + 拓扑回归 |
@@ -700,7 +709,7 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 | 开发（本地/CI 验收工具） | `test.py` 唯一测试入口；`lint_tests` ratchet（CI Lint 阻断）；`rule_model_audit --strict`（CI schema-check 阻断，含 `layered_delivery`/`doc_ssot`/`metadata_driven`/`extension_governance`）；`metadata_gate migration_policy` + SQLite/PG snapshot 漂移检查（CI schema-check）；`layer_acceptance` 已补新运行时/API/CD-6 测试入口；CI 守卫已纳入 `tools/tests/test_package_delivery_contract.py`；pre-commit schema/tenant/uid/layering 守卫 | `layer_acceptance` 尚未作为 CI 强制 job（当前为本地/命令入口）；`tools/tests` 其余守卫需继续按需登记 CI；迁移契约测试中的在途命名问题由对应 owner 清理 |
 | 部署（发布/路径/审批） | `tools/config/deploy_topology.yaml` staging/prod 已声明 `packages_root`/`extensions_root` 且通过重叠校验；`release_manifest` canonical sha256；`release_gate.APPROVAL_ENV_VARS` 已登记 `package-install/package-upgrade/config-apply/config-revert/seed-apply`；`tools/lib/package_delivery_contract.py` 契约与测试已接 CI | 扩展包完整安装/升级/回滚的持久化安装态与发布列车/feature flag/回滚手册（AI-L6r/AI-L8）；package apply 目前走运行时 API/账本，不由 `staging_round`/`prod_deploy_orchestrator` 直接编排 |
 | 运维（健康/告警/备份） | `backup_ops`/`health_gate`/`alert_monitor`/监控目标生成等既有基础工具可用；`package_deployments` 随 `v624` 迁移落库并可由数据库级备份覆盖 | `package_deployments`/`seed_deployments` 健康摘要探针、失败/partial 告警映射、备份恢复后账本幂等/plan_hash 演练校验未接（AI-L9r）；规则模型/包交付健康检查未加入 topology `health_check.checks` |
-| 持续迭代（文档/待办） | spec/TODO 状态同步；§14 补齐任务分级与验收；`doc_ssot` 审计阻止重复清单；AI-L0/L1/L2/L5/L10/L11、CD-6a/CD-6b/CD-6c 已落 | AI-L4r（种子运行时）、CD-4u（升级预览 UI 增强）、AI-L6r、AI-L8、AI-L9r 按 §14.8 排期；M9c-1/2 仍受控未排期 |
+| 持续迭代（文档/待办） | spec/TODO 状态同步；§14 补齐任务分级与验收；`doc_ssot` 审计阻止重复清单；AI-L0/L1/L2/L5/L10/L11、CD-6a/CD-6b/CD-6c、CD-4u、AI-L4r 已落 | AI-L6r、AI-L8、AI-L9r 按 §14.8 排期；M9c-1/2 仍受控未排期 |
 
 ### 14.10 CD-6c：SSOT / 元数据守卫补强（2026-12-20 审查）
 

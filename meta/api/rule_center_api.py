@@ -51,6 +51,7 @@ from meta.services.decision_table_service import (
     get_decision_table_service,
 )
 from meta.services import rule_package_delivery_service as package_delivery
+from meta.services import master_data_seed_service as seed_import
 
 logger = logging.getLogger(__name__)
 
@@ -1283,3 +1284,143 @@ def get_package_deployment(deployment_id: int):
     except Exception as e:  # noqa: BLE001
         logger.exception('Failed to get package deployment: %s', e)
         return error_response('查询包部署账本详情失败', status=500)
+
+
+# ----------------------------------------------------------------------
+# AI-L4r 主数据种子导入：独立 L4 轨（plan/apply/账本）
+# ----------------------------------------------------------------------
+
+_SEED_ERROR_STATUS = {
+    'SEED_APPROVAL_REQUIRED': 403,
+    'SEED_REVERT_APPROVAL_REQUIRED': 403,
+    'SEED_SCOPE_DENIED': 403,
+    'SEED_LEDGER_NOT_FOUND': 404,
+    'SEED_LEDGER_REPLAY_CONFLICT': 409,
+    'SEED_HASH_MISMATCH': 409,
+}
+
+
+def _seed_error_response(exc):
+    status = _SEED_ERROR_STATUS.get(getattr(exc, 'code', ''), 400)
+    return error_response(
+        getattr(exc, 'message', str(exc)), status=status)
+
+
+def _strip_seed_internal(result: dict) -> dict:
+    out = dict(result)
+    out.pop('digest', None)
+    if isinstance(out.get('plan'), dict):
+        plan = dict(out['plan'])
+        plan.pop('digest', None)
+        out['plan'] = plan
+    return out
+
+
+@rule_center_bp.route('/seeds/plan', methods=['POST'])
+@login_required
+@require_permission('master_data:read')
+def plan_master_data_seed_import():
+    """种子导入零写入计划：返回 plan_hash、处置预测与行级错误。"""
+    payload = request.get_json(force=True, silent=True) or {}
+    manifest = payload.get('manifest')
+    rows = payload.get('rows')
+    tenant_id = payload.get('tenant_id')
+    if manifest is None or rows is None or tenant_id in (None, ''):
+        return error_response('manifest / rows / tenant_id 必填', status=400)
+    if not isinstance(rows, list):
+        return error_response('rows 必须为数组', status=400)
+    try:
+        result = seed_import.get_master_data_seed_service().plan_import(
+            manifest,
+            rows,
+            tenant_id=tenant_id,
+            env=str(payload.get('env') or 'default'),
+            existing_rows=payload.get('existing_rows'),
+            revert_requests=payload.get('revert_requests') or (),
+            approved_reverts=payload.get('approved_reverts') or (),
+        )
+        return ok(_strip_seed_internal(result))
+    except seed_import.MasterDataSeedError as e:
+        return _seed_error_response(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to plan seed import: %s', e)
+        return error_response('生成种子导入计划失败', status=500)
+
+
+@rule_center_bp.route('/seeds/apply', methods=['POST'])
+@login_required
+@require_permission('master_data:write')
+def apply_master_data_seed_import():
+    """执行种子导入 apply：审批闸门 → 行级 upsert → 独立种子账本。"""
+    payload = request.get_json(force=True, silent=True) or {}
+    manifest = payload.get('manifest')
+    rows = payload.get('rows')
+    tenant_id = payload.get('tenant_id')
+    if manifest is None or rows is None or tenant_id in (None, ''):
+        return error_response('manifest / rows / tenant_id 必填', status=400)
+    if not isinstance(rows, list):
+        return error_response('rows 必须为数组', status=400)
+    user = _current_user()
+    try:
+        result = seed_import.get_master_data_seed_service().apply_import(
+            manifest,
+            rows,
+            tenant_id=tenant_id,
+            env=str(payload.get('env') or 'default'),
+            operator=str(payload.get('operator')
+                         or user.get('username') or ''),
+            user_id=user.get('user_id'), user_name=user.get('username'),
+            existing_rows=payload.get('existing_rows'),
+            revert_requests=payload.get('revert_requests') or (),
+            approved_reverts=payload.get('approved_reverts') or (),
+            code_release_id=payload.get('code_release_id'),
+        )
+        return ok(_strip_seed_internal(result))
+    except seed_import.MasterDataSeedError as e:
+        return _seed_error_response(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to apply seed import: %s', e)
+        return error_response('执行种子导入失败', status=500)
+
+
+@rule_center_bp.route('/seeds/deployments', methods=['GET'])
+@login_required
+@require_permission('master_data:read')
+def list_master_data_seed_deployments():
+    """查询种子部署账本（显式 tenant_id/env/seed_code 过滤）。"""
+    args = request.args
+    limit = args.get('limit', 100, type=int) or 100
+    try:
+        items = seed_import.get_master_data_seed_service().list_deployments(
+            tenant_id=args.get('tenant_id', type=int),
+            env=args.get('env') or None,
+            seed_code=args.get('seed_code') or None,
+            limit=min(max(limit, 1), 500),
+        )
+        return ok({'items': items, 'total': len(items)})
+    except seed_import.MasterDataSeedError as e:
+        return _seed_error_response(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to list seed deployments: %s', e)
+        return error_response('查询种子部署账本失败', status=500)
+
+
+@rule_center_bp.route(
+    '/seeds/deployments/<int:deployment_id>', methods=['GET'])
+@login_required
+@require_permission('master_data:read')
+def get_master_data_seed_deployment(deployment_id: int):
+    """查询单条种子部署账本记录（含行级结果/错误）。"""
+    try:
+        record = seed_import.get_master_data_seed_service().get_deployment(
+            deployment_id)
+        if record is None:
+            return error_response(
+                '种子部署账本记录不存在', status=404,
+                error_code='NOT_FOUND')
+        return ok(record)
+    except seed_import.MasterDataSeedError as e:
+        return _seed_error_response(e)
+    except Exception as e:  # noqa: BLE001
+        logger.exception('Failed to get seed deployment: %s', e)
+        return error_response('查询种子部署账本详情失败', status=500)

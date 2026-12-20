@@ -86,6 +86,27 @@ def _meta_db():
     return get_data_source('sqlite', database=get_meta_db_path())
 
 
+_EMBEDDED_SEED_KEYS = frozenset({
+    'seed_rows', 'seed_template', 'seed_data', 'seed_deployments',
+})
+
+
+def _reject_embedded_seed_payload(value: Any, path: str = 'manifest') -> None:
+    """服务层兜底：配置包/扩展包 payload 不得内嵌种子行（种子走独立 L4 轨）。"""
+    if isinstance(value, Mapping):
+        for key, nested in value.items():
+            key_text = str(key)
+            if key_text in _EMBEDDED_SEED_KEYS:
+                raise PackageDeliveryError(
+                    cp.CUSTOMIZING_PACKAGE_SEED_FORBIDDEN,
+                    '配置包 payload 不得内嵌主数据种子字段: %s.%s'
+                    % (path, key_text))
+            _reject_embedded_seed_payload(nested, '%s.%s' % (path, key_text))
+    elif isinstance(value, (list, tuple)):
+        for index, nested in enumerate(value):
+            _reject_embedded_seed_payload(nested, '%s[%d]' % (path, index))
+
+
 class RulePackageDeliveryService:
     """包部署账本与包导入 apply（CD-4 运行时最小垂直切片）。"""
 
@@ -287,6 +308,7 @@ class RulePackageDeliveryService:
         if not isinstance(manifest, Mapping):
             raise PackageDeliveryError(
                 PACKAGE_MANIFEST_INVALID, 'manifest 必须为对象')
+        _reject_embedded_seed_payload(manifest)
         if 'package_type' in manifest:
             try:
                 normalized = extension.validate_extension_manifest(manifest)
