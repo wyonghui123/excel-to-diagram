@@ -1,0 +1,123 @@
+# 舰队发布步骤 rollout_steps（runtime-managed，DDL 归 v637）— PR-1.3 / spec §4.3.5
+id: rollout_steps
+name: 舰队发布步骤
+table_name: rollout_steps
+tenancy: exempt
+description: 发布计划内按环/租户/环境排序的执行步骤（每步独立事务与健康摘要）
+display_name_field: id
+
+semantics:
+  meaning: 舰队发布步骤
+  category: business_config
+  business_key: [rollout_plan_id, sequence]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    semantics: {meaning: 发布步骤主键, data_category: code, immutable: true}
+  - id: rollout_plan_id
+    name: 发布计划
+    type: integer
+    db_column: rollout_plan_id
+    required: true
+    semantics: {meaning: 发布计划主键, data_category: code}
+  - id: sequence
+    name: 执行序号
+    type: integer
+    db_column: sequence
+    required: true
+    semantics: {meaning: 同计划内执行顺序, data_category: code}
+  - id: ring_code
+    name: 环码
+    type: string
+    db_column: ring_code
+    required: true
+    max_length: 24
+    semantics: {meaning: 发布环码, data_category: code}
+  - id: tenant_id
+    name: 目标租户
+    type: integer
+    db_column: tenant_id
+    required: true
+    default: 0
+    semantics: {meaning: 目标租户, data_category: code}
+  - id: env
+    name: 目标环境
+    type: string
+    db_column: env
+    required: true
+    default: default
+    max_length: 16
+    semantics: {meaning: 目标环境, data_category: code}
+  - id: status
+    name: 步骤状态
+    type: string
+    db_column: status
+    required: true
+    default: pending
+    max_length: 20
+    semantics: {meaning: 步骤状态, data_category: code}
+  - id: change_target_id
+    name: 变更目标
+    type: integer
+    db_column: change_target_id
+    nullable: true
+    semantics: {meaning: 关联变更目标主键, data_category: code}
+  - id: attempt_count
+    name: 尝试次数
+    type: integer
+    db_column: attempt_count
+    required: true
+    default: 0
+    semantics: {meaning: 步骤执行尝试次数, data_category: code}
+  - id: last_error_code
+    name: 最近错误码
+    type: string
+    db_column: last_error_code
+    nullable: true
+    max_length: 48
+    semantics: {meaning: 最近失败错误码, data_category: code}
+  - id: health_json
+    name: 健康摘要
+    type: json
+    db_column: health_json
+    required: true
+    default: "{}"
+    description: 白名单摘要 {passed,attempts,checks:[{name,ok,status}]}
+    semantics:
+      meaning: 健康门控摘要
+      data_category: code
+      json_contract: {type: object}
+  - id: started_at
+    name: 开始时间
+    type: datetime
+    db_column: started_at
+    nullable: true
+    semantics: {meaning: 步骤开始时间, audit_field: true}
+  - id: finished_at
+    name: 结束时间
+    type: datetime
+    db_column: finished_at
+    nullable: true
+    semantics: {meaning: 步骤结束时间, audit_field: true}
+
+indexes:
+  - fields: [rollout_plan_id, sequence]
+    unique: true
+    name: uq_rollout_steps_plan_sequence
+  - fields: [rollout_plan_id, tenant_id, env]
+    unique: true
+    name: uq_rollout_steps_plan_target
+  - fields: [status, sequence]
+    name: idx_rollout_steps_status_sequence
+  - fields: [rollout_plan_id, status]
+    name: idx_rollout_steps_plan_status

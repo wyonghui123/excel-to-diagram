@@ -29,10 +29,12 @@ from meta.api._response_contract import error_response, ok
 from meta.api.decorators import require_permission
 from meta.core import approval_policy_contract as approval_policy
 from meta.core import change_control_contract as change_contract
+from meta.core import fleet_rollout_contract as rollout_contract
 from meta.core import governance_permissions_contract as gov_perm
 from meta.core import policy_decision_contract as policy
 from meta.core.approval_policy_contract import ApprovalPolicyError
 from meta.core.change_control_contract import ChangeControlError
+from meta.core.fleet_rollout_contract import FleetRolloutError
 from meta.core.policy_decision_contract import PolicyDecisionError
 from meta.services.approval_service import ApprovalService
 from meta.services.auth_middleware import login_required
@@ -40,6 +42,7 @@ from meta.services.change_control_service import (
     ChangeControlService,
     FLAG_NAME,
 )
+from meta.services.fleet_rollout_service import FleetRolloutService
 from meta.services.release_flag_service import ReleaseFlagService
 
 logger = logging.getLogger(__name__)
@@ -69,6 +72,10 @@ _HTTP_STATUS = {
     policy.POLICY_INPUT_INVALID: 400,
     policy.POLICY_INVALID_SUMMARY: 400,
     policy.POLICY_ENGINE_UNAVAILABLE: 503,
+    rollout_contract.ROLLOUT_INVALID: 400,
+    rollout_contract.ROLLOUT_INVALID_TRANSITION: 409,
+    rollout_contract.ROLLOUT_RING_INCOMPLETE: 400,
+    rollout_contract.ROLLOUT_HEALTH_GATE_FAILED: 409,
 }
 
 
@@ -237,14 +244,32 @@ def submit_change(code: str):
 def execute_change(code: str):
     if not _control_plane_enabled():
         return _disabled_response()
+    payload = request.get_json(silent=True) or {}
     try:
+        if payload.get('rings') is not None:
+            rollout = FleetRolloutService()
+            plan = rollout.create_plan(
+                code, payload.get('rings'),
+                strategy=payload.get('strategy') or 'all_at_once',
+                auto_rollback=bool(payload.get('auto_rollback', True)),
+                health_gate_ref=payload.get('health_gate_ref') or '',
+                actor=_actor())
+            return ok(rollout.start(
+                plan['id'], actor=_actor(),
+                reason=payload.get('reason') or ''))
         service = ChangeControlService()
+        existing = service.get_change(code, tenant_id=_tenant_arg())
+        if existing.get('rollout_plan_id'):
+            rollout = FleetRolloutService()
+            return ok(rollout.start(
+                existing['rollout_plan_id'], actor=_actor(),
+                reason=payload.get('reason') or ''))
         result = service.execute_change(
             code, idempotency_key=_idempotency_key(), actor=_actor(),
             tenant_id=_tenant_arg())
         return ok(result)
     except (ChangeControlError, ApprovalPolicyError,
-            PolicyDecisionError) as exc:
+            PolicyDecisionError, FleetRolloutError) as exc:
         return _error(exc)
     except Exception as exc:  # noqa: BLE001
         logger.exception('Failed to execute change: %s', exc)
@@ -362,6 +387,61 @@ def create_approval_decision(approval_id: int):
     except Exception as exc:  # noqa: BLE001
         logger.exception('Failed to create approval decision: %s', exc)
         return error_response('审批决策失败', status=500)
+
+
+# ----------------------------------------------------------------------
+# Rollouts（PR-1.3 / TG-1.2）
+# ----------------------------------------------------------------------
+def _rollout_action(plan_id: int, action: str):
+    if not _control_plane_enabled():
+        return _disabled_response()
+    payload = request.get_json(silent=True) or {}
+    try:
+        service = FleetRolloutService()
+        handler = getattr(service, action)
+        result = handler(
+            plan_id, actor=_actor(), reason=payload.get('reason') or '')
+        return ok(result)
+    except (FleetRolloutError, ChangeControlError) as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to %s rollout: %s', action, exc)
+        return error_response('rollout 操作失败', status=500)
+
+
+@governance_bp.route('/rollouts/<int:plan_id>/start', methods=['POST'])
+@login_required
+@require_permission(_PERMISSION_WRITE)
+def start_rollout(plan_id: int):
+    return _rollout_action(plan_id, 'start')
+
+
+@governance_bp.route('/rollouts/<int:plan_id>/pause', methods=['POST'])
+@login_required
+@require_permission(_PERMISSION_WRITE)
+def pause_rollout(plan_id: int):
+    return _rollout_action(plan_id, 'pause')
+
+
+@governance_bp.route('/rollouts/<int:plan_id>/resume', methods=['POST'])
+@login_required
+@require_permission(_PERMISSION_WRITE)
+def resume_rollout(plan_id: int):
+    return _rollout_action(plan_id, 'resume')
+
+
+@governance_bp.route('/rollouts/<int:plan_id>/cancel', methods=['POST'])
+@login_required
+@require_permission(_PERMISSION_WRITE)
+def cancel_rollout(plan_id: int):
+    return _rollout_action(plan_id, 'cancel')
+
+
+@governance_bp.route('/rollouts/<int:plan_id>/rollback', methods=['POST'])
+@login_required
+@require_permission(_PERMISSION_WRITE)
+def rollback_rollout(plan_id: int):
+    return _rollout_action(plan_id, 'rollback')
 
 
 __all__ = ['governance_bp']

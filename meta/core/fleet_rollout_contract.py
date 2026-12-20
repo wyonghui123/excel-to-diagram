@@ -41,7 +41,8 @@ STEP_ALLOWED_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
     'running': ('succeeded', 'failed', 'paused', 'rolled_back'),
     'paused': ('running', 'rolled_back', 'failed'),
     'failed': ('running', 'skipped', 'rolled_back'),
-    'succeeded': (),
+    # 自动/人工回退会把已成功步骤标记 rolled_back（spec §7.3）
+    'succeeded': ('rolled_back',),
     'skipped': (),
     'rolled_back': (),
 }

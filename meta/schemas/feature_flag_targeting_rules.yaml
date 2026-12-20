@@ -1,0 +1,107 @@
+# Feature flag 定向规则 feature_flag_targeting_rules（runtime-managed，DDL 归 v640）— PR-1.3 / spec §7.4（D-05）
+id: feature_flag_targeting_rules
+name: 特性开关定向规则
+table_name: feature_flag_targeting_rules
+tenancy: exempt
+description: feature flag 租户/环/百分比定向规则（无脚本求值，fail-closed）
+display_name_field: flag_name
+
+semantics:
+  meaning: 特性开关定向规则
+  category: business_config
+  business_key: [flag_name, priority]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    semantics: {meaning: 定向规则主键, data_category: code, immutable: true}
+  - id: flag_name
+    name: 开关名称
+    type: string
+    db_column: flag_name
+    required: true
+    max_length: 64
+    semantics: {meaning: 发布列车特性开关名称, data_category: code}
+  - id: priority
+    name: 优先级
+    type: integer
+    db_column: priority
+    required: true
+    default: 100
+    semantics: {meaning: 规则求值优先级(小优先), data_category: code}
+  - id: clauses_json
+    name: 匹配条件
+    type: json
+    db_column: clauses_json
+    required: true
+    default: "[]"
+    description: 白名单条件数组 [{field,op,values}]（op∈eq/ne/in），由代码 owner 校验
+    semantics:
+      meaning: 规则匹配条件白名单 JSON
+      data_category: code
+      json_contract: {type: array}
+  - id: segment_code
+    name: 分段码
+    type: string
+    db_column: segment_code
+    nullable: true
+    max_length: 64
+    semantics: {meaning: 分段标识（可空，引用分段词表）, data_category: code}
+  - id: variant
+    name: 变体
+    type: string
+    db_column: variant
+    nullable: true
+    max_length: 64
+    semantics: {meaning: 变体标识（可空）, data_category: code}
+  - id: rollout_percentage
+    name: 灰度百分比
+    type: integer
+    db_column: rollout_percentage
+    required: true
+    default: 0
+    description: 0–10000（万分比），确定性哈希分桶
+    semantics: {meaning: 规则灰度分桶阈值, data_category: code}
+  - id: enabled
+    name: 是否启用
+    type: integer
+    db_column: enabled
+    required: true
+    default: 1
+    semantics: {meaning: 规则启用标记, data_category: code}
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    required: true
+    default: ""
+    max_length: 64
+    semantics: {meaning: 规则创建人, data_category: code}
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    nullable: true
+    semantics: {meaning: 规则创建时间, audit_field: true}
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    semantics: {meaning: 规则更新时间, audit_field: true}
+
+indexes:
+  - fields: [flag_name, priority]
+    unique: true
+    name: uq_feature_flag_targeting_rules_flag_priority
+  - fields: [flag_name, enabled]
+    name: idx_feature_flag_targeting_rules_flag_enabled

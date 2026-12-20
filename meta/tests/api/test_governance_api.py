@@ -113,14 +113,43 @@ class _FakeApprovalService:
                 'approval_status': 'approved'}
 
 
+class _FakeRolloutService:
+    def __init__(self):
+        self.calls = []
+        self.error = None
+
+    def _record(self, action, plan_id, **kwargs):
+        self.calls.append((action, plan_id, kwargs))
+        if self.error is not None:
+            raise self.error
+        return {'id': plan_id, 'status': action}
+
+    def start(self, plan_id, **kwargs):
+        return self._record('start', plan_id, **kwargs)
+
+    def pause(self, plan_id, **kwargs):
+        return self._record('pause', plan_id, **kwargs)
+
+    def resume(self, plan_id, **kwargs):
+        return self._record('resume', plan_id, **kwargs)
+
+    def cancel(self, plan_id, **kwargs):
+        return self._record('cancel', plan_id, **kwargs)
+
+    def rollback(self, plan_id, **kwargs):
+        return self._record('rollback', plan_id, **kwargs)
+
+
 @pytest.fixture()
 def services(monkeypatch):
     change = _FakeChangeService()
     approval = _FakeApprovalService()
+    rollout = _FakeRolloutService()
     monkeypatch.setattr(api, 'ChangeControlService', lambda: change)
     monkeypatch.setattr(api, 'ApprovalService', lambda: approval)
+    monkeypatch.setattr(api, 'FleetRolloutService', lambda: rollout)
     monkeypatch.setattr(api, '_control_plane_enabled', lambda: True)
-    return change, approval
+    return change, approval, rollout
 
 
 def _client(monkeypatch, permissions=('*',)):
@@ -140,7 +169,8 @@ def test_flag_off_returns_404_for_all_paths(monkeypatch, services):
             ('post', '/api/v2/governance/changes/plan'),
             ('post', '/api/v2/governance/changes'),
             ('get', '/api/v2/governance/changes'),
-            ('post', '/api/v2/governance/approvals/7/decisions')):
+            ('post', '/api/v2/governance/approvals/7/decisions'),
+            ('post', '/api/v2/governance/rollouts/7/start')):
         resp = getattr(client, method)(path, headers=AUTH, json={})
         assert resp.status_code == 404
         assert resp.get_json()['code'] == 'not_found'
@@ -164,11 +194,12 @@ def test_permission_denied_returns_403(monkeypatch, services):
         'governance:approve')
     assert services[0].calls == []
     assert services[1].calls == []
+    assert services[2].calls == []
 
 
 def test_plan_and_create_forward_actor_and_idempotency(monkeypatch, services):
     client = _client(monkeypatch)
-    change, _ = services
+    change, _, _ = services
 
     plan = client.post(
         '/api/v2/governance/changes/plan', headers=AUTH,
@@ -194,7 +225,7 @@ def test_plan_and_create_forward_actor_and_idempotency(monkeypatch, services):
 
 def test_tenant_filter_and_detail_queries(monkeypatch, services):
     client = _client(monkeypatch)
-    change, approval = services
+    change, approval, _ = services
 
     listed = client.get(
         '/api/v2/governance/changes?tenant_id=101&env=prod', headers=AUTH)
@@ -223,7 +254,7 @@ def test_tenant_filter_and_detail_queries(monkeypatch, services):
 
 def test_error_code_to_http_status_mapping(monkeypatch, services):
     client = _client(monkeypatch)
-    change, approval = services
+    change, approval, _ = services
 
     cases = (
         (change, ChangeControlError(
@@ -257,7 +288,7 @@ def test_error_code_to_http_status_mapping(monkeypatch, services):
 
 def test_approval_decision_requires_governance_approve(monkeypatch, services):
     client = _client(monkeypatch, permissions=('governance:approve',))
-    _, approval = services
+    _, approval, _ = services
 
     resp = client.post(
         '/api/v2/governance/approvals/7/decisions', headers=AUTH,
@@ -271,3 +302,29 @@ def test_approval_decision_requires_governance_approve(monkeypatch, services):
     assert kwargs['decision'] == 'approve'
     assert kwargs['comment'] == 'ok'
     assert kwargs['principal_type'] == 'user'
+
+
+def test_rollout_control_routes_forward_actor_and_reason(monkeypatch, services):
+    from meta.core.fleet_rollout_contract import (
+        FleetRolloutError, ROLLOUT_INVALID_TRANSITION)
+
+    client = _client(monkeypatch)
+    _, _, rollout = services
+    for action in ('start', 'pause', 'resume', 'cancel', 'rollback'):
+        body = {'reason': 'r-%s' % action} if action != 'start' else {}
+        resp = client.post(
+            '/api/v2/governance/rollouts/7/%s' % action,
+            headers=AUTH, json=body)
+        assert resp.status_code == 200
+        assert resp.get_json()['data']['status'] == action
+    assert [c[0] for c in rollout.calls] == [
+        'start', 'pause', 'resume', 'cancel', 'rollback']
+    assert rollout.calls[1][2]['reason'] == 'r-pause'
+    assert rollout.calls[1][2]['actor']['id'] == '1'
+
+    rollout.error = FleetRolloutError(
+        ROLLOUT_INVALID_TRANSITION, 'bad transition')
+    failed = client.post(
+        '/api/v2/governance/rollouts/7/start', headers=AUTH, json={})
+    assert failed.status_code == 409
+    assert failed.get_json()['code'] == ROLLOUT_INVALID_TRANSITION
