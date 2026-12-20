@@ -73,6 +73,7 @@ jobs:
           tools/tests/test_release_manifest.py \
           tools/tests/test_release_gate.py \
           tools/tests/test_health_gate.py \
+          tools/tests/test_package_delivery_contract.py \
           -q --tb=short
 
     - name: Upload coverage

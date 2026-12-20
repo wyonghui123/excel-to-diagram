@@ -89,6 +89,7 @@ def _profile_entries() -> Dict[str, Dict[str, Any]]:
                     'meta/tests/service/rule/test_rule_m9_bundle_contracts.py,'
                     'meta/tests/service/package/test_extension_package_contract.py,'
                     'meta/tests/service/package/test_upgrade_preview_contract.py,'
+                    'meta/tests/service/package/test_rule_package_delivery_service.py,'
                     'meta/tests/service/doc_flow/test_doc_conversion_contract.py'),
                 _python_module_command(
                     'meta.tools.rule_model_audit', '--checks',
@@ -99,10 +100,10 @@ def _profile_entries() -> Dict[str, Dict[str, Any]]:
                 '依赖/环/版本/命名空间/签名校验与 fail-closed',
                 '升级默认保留租户覆盖与新增，不删除；显式 revert/delete 走审批',
                 '物理子包显式拆分（配置基线 / code_extension / seed 引用）',
-                '租户覆盖不回写扩展包；包/租户隔离（CD-4/AI-L6 触发后启用）',
+                '租户覆盖不回写扩展包；包/租户隔离（CD-4 运行时已启用）',
             ],
-            'note': ('L1 运行期能力受 CD-4/CD-5/CD-6/AI-L6 门禁约束；'
-                     'CD-3/AI-L6/AI-L7 契约与虚拟分发仿真已可验收。'),
+            'note': ('CD-4/CD-5/CD-6 运行时已落（账本/plan/apply/export/UI 最小页签）；'
+                     'AI-L6 契约与虚拟分发仿真已可验收，完整安装升级回滚运行时见 AI-L6r。'),
         },
         'L2': {
             'name': DELIVERY_LAYER_LABELS['L2'],
@@ -111,6 +112,9 @@ def _profile_entries() -> Dict[str, Dict[str, Any]]:
                     'meta/tests/service/rule/test_rule_m9b_custom_fields.py,'
                     'meta/tests/service/rule/test_rule_m10b0_field_policy_contract.py,'
                     'meta/tests/service/package/test_customizing_package_contract.py,'
+                    'meta/tests/service/package/test_rule_package_delivery_service.py,'
+                    'meta/tests/api/test_rule_package_delivery_api.py,'
+                    'meta/tests/service/attribute/test_attribute_layered_origin.py,'
                     'meta/tests/service/package/test_virtual_extension_distribution.py'),
                 _python_module_command(
                     'meta.tools.rule_model_audit', '--checks',
@@ -123,7 +127,8 @@ def _profile_entries() -> Dict[str, Dict[str, Any]]:
                 '跨租户隔离（tenant_id/scope）；不直接写租户 DB',
                 '公式/过滤走统一声明式表达式 owner，不存租户脚本',
             ],
-            'note': 'L2 走数据库级 apply，不伪装成环境发布。',
+            'note': ('L2 走数据库级 apply，不伪装成环境发布；CD-4 运行时/API/UI 最小页签与 '
+                     'CD-6 属性三层 provenance 已落（CD-4u 升级预览 UI、CD-6a/CD-6b 细化见 spec §14）。'),
         },
         'L3': {
             'name': DELIVERY_LAYER_LABELS['L3'],

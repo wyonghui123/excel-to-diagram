@@ -657,3 +657,12 @@ L2 Customizing / L1 配置基线 / L4 seed（独立轨）
 > 统一验收入口：`python d:\filework\test.py --file <path>`（禁止直接 pytest）；全量相关回归后再跑
 > `rule_model_audit --strict`、`lint_tests --changed --baseline meta\tests\lint_baseline.json --fail-on medium`、
 > 迁移契约与前端 ESLint/Vitest；所有新 schema 变更必须同步 YAML + 生成 SQL 快照（runtime-managed 表仅迁移拥有者除外）+ 审计。
+
+### 14.9 开发 / 部署 / 运维基础设施适配核对（2026-12-20）
+
+| 维度 | 已适配 | 尚未适配 / 待办 |
+|---|---|---|
+| 开发（本地/CI 验收工具） | `test.py` 唯一测试入口；`lint_tests` ratchet（CI Lint 阻断）；`rule_model_audit --strict`（CI schema-check 阻断，含 `layered_delivery`/`doc_ssot`/`metadata_driven`/`extension_governance`）；`metadata_gate migration_policy` + SQLite/PG snapshot 漂移检查（CI schema-check）；`layer_acceptance` 已补新运行时/API/CD-6 测试入口；CI 守卫已纳入 `tools/tests/test_package_delivery_contract.py`；pre-commit schema/tenant/uid/layering 守卫 | `layer_acceptance` 尚未作为 CI 强制 job（当前为本地/命令入口）；`tools/tests` 其余守卫需继续按需登记 CI；迁移契约测试中的在途命名问题由对应 owner 清理 |
+| 部署（发布/路径/审批） | `tools/config/deploy_topology.yaml` staging/prod 已声明 `packages_root`/`extensions_root` 且通过重叠校验；`release_manifest` canonical sha256；`release_gate.APPROVAL_ENV_VARS` 已登记 `package-install/package-upgrade/config-apply/config-revert/seed-apply`；`tools/lib/package_delivery_contract.py` 契约与测试已接 CI | 扩展包完整安装/升级/回滚的持久化安装态与发布列车/feature flag/回滚手册（AI-L6r/AI-L8）；package apply 目前走运行时 API/账本，不由 `staging_round`/`prod_deploy_orchestrator` 直接编排 |
+| 运维（健康/告警/备份） | `backup_ops`/`health_gate`/`alert_monitor`/监控目标生成等既有基础工具可用；`package_deployments` 随 `v624` 迁移落库并可由数据库级备份覆盖 | `package_deployments`/`seed_deployments` 健康摘要探针、失败/partial 告警映射、备份恢复后账本幂等/plan_hash 演练校验未接（AI-L9r）；规则模型/包交付健康检查未加入 topology `health_check.checks` |
+| 持续迭代（文档/待办） | spec/TODO 状态同步；§14 补齐任务分级与验收；`doc_ssot` 审计阻止重复清单；AI-L0/L1/L2/L5/L10/L11 已落 | AI-L4r（种子运行时）、CD-4u（升级预览 UI 增强）、CD-6a/CD-6b、AI-L6r、AI-L8、AI-L9r 按 §14.8 排期；M9c-1/2 仍受控未排期 |
