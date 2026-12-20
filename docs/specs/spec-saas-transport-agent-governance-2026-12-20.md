@@ -926,7 +926,7 @@ step running → 调执行面（单租户 apply/install/upgrade/seed/flag）
 > 优先级：P0 = 触发后首批；P1/P2 为后续阶段。任务默认状态 `未开始（受触发门禁）`；Phase 0 可在评审后先行。每项完成必须附验收命令输出/测试证据，且不弱化既有门禁。
 > **文件级实现蓝图、函数签名、迁移/API/测试接线与 PR 切片见 §17**（2026-12-20 基础设施复核后新增）。
 
-> 进度（2026-12-20）：评审已确认并落码——Phase 0（TG-0.1..0.6）已完成（`e9fe4fa5`、`bdb76a2b`）；Phase 1 TG-1.1 已完成（`7c3b7beb`，PR-1.1），PR-1.2 执行面审批收敛已完成（`446efa22`）；TG-1.2..1.6 待做（PR-1.3..1.7，迁移编号从 v637 起顺延）。
+> 进度（2026-12-20）：评审已确认并落码——Phase 0（TG-0.1..0.6）已完成（`e9fe4fa5`、`bdb76a2b`）；Phase 1 TG-1.1 已完成（`7c3b7beb`，PR-1.1），PR-1.2 执行面审批收敛已完成（`446efa22`），PR-1.3/TG-1.2 舰队发布+定向 flag 已完成（`ca887eb7`）；TG-1.3..1.6 待做（PR-1.4..1.7）。
 
 ### Phase 0：契约与守卫（无运行时表/API；可先启动）
 
@@ -1182,10 +1182,10 @@ npx eslint <changed files>; npx vitest run <changed spec files>
 |---|---|---|---|---|---|
 | `v633__change_control_tables.py` | `governance_change_requests`、`governance_change_request_targets` | 字段/索引以 §4.3.1–§4.3.2 为唯一契约：`change_code` 唯一；`(tenant_id, request_idempotency_key)`/`(tenant_id, execute_idempotency_key)` 唯一；`(tenant_id, env, status)` 索引；`governance_change_request_targets(change_request_id, tenant_id, env)` 唯一；`result_ref` 列 | `governance:approve`、`governance:admin`（D-04）+ 角色 `release_approver` 授权种子 | PR-1.1 | 已落（`7c3b7beb`） |
 | `v634__approval_policy_tables.py` | `governance_approval_requests`、`governance_approval_decisions`、`governance_policy_decisions` | 以 §4.3.3–§4.3.4 为唯一契约：`governance_approval_requests(change_request_id, action, status)` 索引（含 `plan_hash`/`quorum_rule`/`required_percent`）；`governance_approval_decisions(approval_request_id, approver_id)` 唯一；`governance_policy_decisions.decision_code` 唯一；`governance_approval_requests` 允许状态更新（带 `updated_at`/审计），后两表只追加 | — | PR-1.1 | 已落（`7c3b7beb`） |
-| `v637__fleet_rollout_tables.py` | `rollout_plans`、`rollout_steps` | 以 §4.3.5 为唯一契约：`rollout_plans.change_request_id` 唯一；`rollout_steps(rollout_plan_id, sequence)` 唯一；`rollout_steps(rollout_plan_id, tenant_id, env)` 唯一；`(rollout_plan_id, status)` 索引 | — | PR-1.3 | 待做 |
+| `v637__fleet_rollout_tables.py` | `rollout_plans`、`rollout_steps` | 以 §4.3.5 为唯一契约：`rollout_plans.change_request_id` 唯一；`rollout_steps(rollout_plan_id, sequence)` 唯一；`rollout_steps(rollout_plan_id, tenant_id, env)` 唯一；`(rollout_plan_id, status)` 索引 | — | PR-1.3 | 已落（`ca887eb7`） |
 | `v638__package_registry_tables.py` | `package_registry_artifacts` | 以 §4.3.6 为唯一契约：`(publisher, namespace, package_code, package_version)` 唯一；`(package_code, package_version, status)` 索引；`package_sha256` 索引/按 §4.3.6 可选唯一 | `registry:publish` | PR-1.4 | 待做 |
 | `v639__agent_governance_tables.py` | `agent_principals`、`agent_runs`、`agent_tool_invocations` | 以 §4.3.7 为唯一契约：`principal_code` 唯一；`agent_runs.run_code` 唯一、`(agent_principal_id, started_at)` 索引、`(tenant_id, env)` 索引；`agent_tool_invocations(agent_run_id)` 索引（append-only） | — | PR-1.5 | 待做 |
-| `v640__feature_flag_targeting_rules.py` | `feature_flag_targeting_rules` | 字段/分桶/求值顺序唯一见 §7.4（本节不复制字面量）；`(flag_name, priority)` 索引/唯一按 owner 建；不动 `feature_flag_overrides` 既有语义与唯一键 | — | PR-1.3（D-05） | 待做 |
+| `v640__feature_flag_targeting_rules.py` | `feature_flag_targeting_rules` | 字段/分桶/求值顺序唯一见 §7.4（本节不复制字面量）；`(flag_name, priority)` 索引/唯一按 owner 建；不动 `feature_flag_overrides` 既有语义与唯一键 | — | PR-1.3（D-05） | 已落（`ca887eb7`） |
 
 PG 要求：每个 `migrate` 对应 `migrate_pg(data_source)`（用 `meta.migrations._pg_migration_shim.PgMigrationConn`，`CREATE TABLE/INDEX IF NOT EXISTS`），索引名与 SQLite 一致；`rollback` 按索引→表顺序 DROP（仅用于测试/开发回滚，生产不执行 drop 数据，遵循 §14）。
 
@@ -1231,6 +1231,7 @@ PG 要求：每个 `migrate` 对应 `migrate_pg(data_source)`（用 `meta.migrat
 python d:\filework\test.py --file meta\tests\core\test_governance_contracts.py
 python d:\filework\test.py --file meta\tests\migrations\test_v633__change_control_tables.py
 python d:\filework\test.py --file meta\tests\service\governance\test_change_control_service.py,meta\tests\service\governance\test_governance_authorization.py
+python d:\filework\test.py --file meta\tests\service\governance\test_fleet_rollout_service.py,meta\tests\service\governance\test_feature_flag_targeting.py
 python d:\filework\test.py --file meta\tests\api\test_governance_api.py
 python d:\filework\test.py --file tools\tests\test_release_gate.py,tools\tests\test_package_delivery_ops.py
 python -m meta.tools.rule_model_audit --checks doc_ssot --strict
@@ -1250,7 +1251,7 @@ python d:\filework\test.py --file meta\tests\e2e\test_governance_live_e2e.py   #
 | **PR-0.3** | 只读投影 PoC（TG-0.3）+ 权限名/种子方案评审（TG-0.4）+ 文档 SSOT/INDEX（TG-0.5，git add 后 `gen_specs_index.py`） | PR-0.1 | 投影一致性单测；无写路径；文档检查通过 | ✅ `bdb76a2b` |
 | **PR-1.1** | `v633` + `v634` 迁移/YAML/`RUNTIME_MANAGED_TABLES`/权限种子 + `PolicyDecisionService`/`ApprovalService`/`ChangeControlService` + `/api/v2/governance` 首批路由（changes/approvals）+ `server.py` 注册 | PR-0.1/0.2/0.3 | TG-1.1 验收；服务/API 正负向；迁移探针；无 payload 泄露；旧测试全绿 | ✅ `7c3b7beb` |
 | **PR-1.2** | 执行面审批收敛（`governance_authorization.py` + 执行面可选上下文透传 + flag 灰度门禁） | PR-1.1 | flag off 回归不变；flag on 无审批拒绝/有审批放行；break-glass 审计告警 | ✅ `446efa22` |
-| **PR-1.3** | `v637` rollout + `FleetRolloutService` + 路由 + 定向 flag 规则表 `v640`（按 §7.4 D-05 定稿，不改 `feature_flag_overrides`） | PR-1.1、PR-1.2 | TG-1.2 验收；多租户隔离/健康门控/续跑；flag 解析 fail-closed | 待做 |
+| **PR-1.3** | `v637` rollout + `FleetRolloutService` + 路由 + 定向 flag 规则表 `v640`（按 §7.4 D-05 定稿，不改 `feature_flag_overrides`） | PR-1.1、PR-1.2 | TG-1.2 验收；多租户隔离/健康门控/续跑；flag 解析 fail-closed | ✅ `ca887eb7` |
 | **PR-1.4** | `v638` registry + `PackageRegistryService` + 路由 + EP `dependencies` 校验/安装态冻结 | PR-1.1 | TG-1.3 验收；验签 mock/不可变/依赖解析；旧 manifest 兼容 | 待做 |
 | **PR-1.5** | `v639` agent 三表 + `AgentGovernanceService` + 路由 + 与 change/policy 关联 | PR-1.1、PR-0.3 | TG-1.4 验收；负向优先；无 prompt/密钥入库 | 待做 |
 | **PR-1.6** | ops/可观测接线（`package_delivery_ops` 覆盖清单/事件映射/健康摘要，`recover_db` 演练校验，OTel 属性） | PR-1.1~1.5 | TG-1.5 验收；不新增阈值；拓扑/告警回归 | 待做 |
@@ -1268,7 +1269,7 @@ python d:\filework\test.py --file meta\tests\e2e\test_governance_live_e2e.py   #
 ### 17.9 复核后仍需评审/确认的检查点
 
 1. D-04 权限码最终命名与角色分配（建议 `governance:approve/governance:admin/registry:publish`，否则改名后需同步迁移种子与路由装饰器）。——2026-12-20 已确认并落迁移种子/权限契约（`7c3b7beb`）。
-2. D-05 定向 flag 数据表达（建议新建 `feature_flag_targeting_rules` 规则表，不改 `feature_flag_overrides` 唯一键；对标依据见 §17.10）。——已确认，随 PR-1.3（`v640`）落表。
+2. D-05 定向 flag 数据表达（建议新建 `feature_flag_targeting_rules` 规则表，不改 `feature_flag_overrides` 唯一键；对标依据见 §17.10）。——已确认并落表（PR-1.3 `ca887eb7`，`v640` + `resolve_release_flag_for`）。
 3. 迁移编号：2026-12-20 二次复核主干最大 `v636`（quality 权限/UD 枚举）；PR-1.1 已落 `v633`/`v634`，后续切片 `v637~v640`（rollout v637、registry v638、agent v639、定向规则 v640）；编码前仍须重新确认主干最大版本，禁止与未合并迁移撞号。
 4. `tools/migration_lint.py` 接入 `metadata_gate` 时先跑存量基线（`legacy.yaml` 白名单）确认 0 FAIL，避免阻断既有 CI。——已完成（PR-0.2 `e9fe4fa5`，新迁移 0 新增违规）。
 5. `approval_env` 注入路径必须只存在于服务端收敛函数（`governance_authorization.py`），不得透传客户端字段；负向测试须覆盖“客户端伪造 approval 字段被忽略/拒绝”。——已完成（PR-1.2 `446efa22`：API 边界拒绝 `approval_env`/`approval`/`approved_env` 字段并补负向测试）。

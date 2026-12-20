@@ -530,14 +530,15 @@
 ## L22: 多租户 SaaS Transport 控制面与 AI Agent 治理（2026-12-20 记录）
 
 > 来源：2026-12-20 头部产品对标研究（SAP BTP / Salesforce 2GP / ServiceNow / Power Platform / Argo CD & Rollouts / Sigstore / OPA / GitHub Copilot / Claude Code / MCP）。
-> 状态：2026-12-20 评审已确认并落码（D-01..D-14 与 5 个开放问题按 Spec 建议确认）：Phase 0 已完成（PR-0.1/0.2 `e9fe4fa5`、PR-0.3 `bdb76a2b`）；Phase 1 PR-1.1 已完成（`7c3b7beb`，TG-1.1 基座：迁移 v633/v634、5 张治理表、3 服务、11 路由、服务+API 正负向测试），PR-1.2 已完成（`446efa22`，执行面审批收敛 `governance_authorization.py` + break-glass 审计告警）。下一步 PR-1.3~1.5；主干迁移最大已至 v636（quality v635/v636），后续治理迁移从 v637 起顺延。
+> 状态：2026-12-20 评审已确认并落码（D-01..D-14 与 5 个开放问题按 Spec 建议确认）：Phase 0 已完成（PR-0.1/0.2 `e9fe4fa5`、PR-0.3 `bdb76a2b`）；Phase 1 PR-1.1 已完成（`7c3b7beb`），PR-1.2 已完成（`446efa22`，执行面审批收敛 + break-glass 审计告警），PR-1.3 已完成（`ca887eb7`，迁移 v637 rollout/v640 定向规则、FleetRolloutService、定向 flag 解析与 5 条 rollout 路由）。下一步 PR-1.4~1.7。
 > 文档 SSOT：[spec-saas-transport-agent-governance-2026-12-20.md](./specs/spec-saas-transport-agent-governance-2026-12-20.md)（对象模型/状态机/API/表契约/任务 TG-0..TG-3/验收/风险）。TODO 只做状态与链接。
 
 - [x] **22.1 Phase 0 契约与守卫**（TG-0.1..0.6）：控制面纯契约 owner、D6/边界评审与 flag 词表、只读投影 PoC、权限单源方案、文档/索引接线、迁移声明链与 `migration_lint` 接入 `metadata_gate`（PR-0.1/0.2 `e9fe4fa5`、PR-0.3 `bdb76a2b`）；无新表/API。
 - [ ] **22.2 Phase 1 P0**（TG-1.1..1.6）：Change/Approval/Policy 控制面、Fleet Rollout + 定向 flag、Registry/供应链验签与 semver 依赖、Agent 治理平面、运维/可观测接线、live E2E。
   - [x] TG-1.1 / PR-1.1（`7c3b7beb`）：`governance_change_{requests,request_targets}` / `governance_approval_{requests,decisions}` / `governance_policy_decisions` + YAML/`RUNTIME_MANAGED_TABLES`/权限种子 + 3 服务 + `/api/v2/governance` changes/approvals 11 路由 + 服务/API 正负向与迁移探针测试。
   - [x] PR-1.2 执行面审批收敛（`446efa22`）：`governance_authorization.resolve_execution_approval`（flag off 旧 env 行为不变；flag on 以控制面 approved 审批单或 break-glass 授权）+ 包/种子/回滚/卸载服务透传 + API 拒绝客户端伪造 `approval_env` + break-glass 审计/高优告警映射 + 测试 51 passed。
-  - [ ] PR-1.3 TG-1.2（迁移 v637 rollout + v640 定向规则）；PR-1.4 TG-1.3（v638 registry）；PR-1.5 TG-1.4（v639 agent）；PR-1.6 TG-1.5 ops；PR-1.7 TG-1.6 live E2E。
+  - [x] PR-1.3 TG-1.2（`ca887eb7`）：迁移 v637 `rollout_plans`/`rollout_steps` + v640 `feature_flag_targeting_rules` + YAML/运行时登记；`FleetRolloutService`（环顺序/租户隔离/健康门控 fail-closed/暂停续跑只跑 pending+failed/自动回退/取消）；`resolve_release_flag_for`（确定性万分比分桶/优先级/fail-closed）与 `ReleaseFlagService` 定向规则读写；`/rollouts/{id}/start|pause|resume|cancel|rollback` 路由与 `/changes/{code}/execute` rings 联动；迁移/服务/API 测试 11+7 passed。
+  - [ ] PR-1.4 TG-1.3（v638 registry）；PR-1.5 TG-1.4（v639 agent）；PR-1.6 TG-1.5 ops；PR-1.7 TG-1.6 live E2E。
 - [ ] **22.3 Phase 2 P1**（TG-2.1..2.6）：CP 回滚对称/租户升级预览、迁移续跑与依赖运行时、OTel/SLO/DLQ、WORM 审计与租户级恢复、环境差异/密钥引用治理、Schema 演进与迁移柔性强化（TG-2.6）。
 - [ ] **22.4 Phase 3 P2**（TG-3.1..3.3）：CLI/SDK/scaffold、租户模拟器、发布者门户/包目录/许可/Usage。
 
@@ -553,6 +554,6 @@
 - [ ] **新增长期**: L19 期初建模（19.1.1/19.1.2/19.1.3 已完成；19.2.x 等财务立项）
 - [x] **新增长期**: L20 租户级类型字典 / 转单规则（2026-12-20 更新；20.1/20.2/20.3/20.4/20.5/20.6 已完成；运行时包交付、AI-L4r/AI-L6r/AI-L8/AI-L9r 与 CD-6 属性三层 provenance 已落，遗留风险见 20.6）
 - [ ] **新增长期**: L21 规则模型收尾受控项（2026-12-19 记录；M9c-1/2、M10b-1+、where-used 索引、扩展启动清单均未排期）
-- [ ] **新增长期**: L22 多租户 SaaS Transport 控制面与 AI Agent 治理（2026-12-20 评审已确认；Phase 0 完成 `e9fe4fa5`/`bdb76a2b`，PR-1.1 完成 `7c3b7beb`，PR-1.2 完成 `446efa22`；待 PR-1.3~1.7）
+- [ ] **新增长期**: L22 多租户 SaaS Transport 控制面与 AI Agent 治理（2026-12-20 评审已确认；Phase 0 完成 `e9fe4fa5`/`bdb76a2b`，PR-1.1 完成 `7c3b7beb`，PR-1.2 完成 `446efa22`，PR-1.3 完成 `ca887eb7`；待 PR-1.4~1.7）
 
 ---
