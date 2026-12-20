@@ -318,6 +318,18 @@ def safe_connect_for_write(
     """
     _bump_counter('safe_connect_write_total')
 
+    # [P2 批 58] 与 safe_connect_for_read 对称：测试守卫注入的平台库重定向钩子
+    # （生产恒为 None，零影响；PG 测试命名空间下避免直连 sqlite 触发禁用驱动守卫）。
+    redirected = None
+    if _conn_redirect_hook is not None:
+        try:
+            redirected = _conn_redirect_hook(db_path)
+        except Exception:  # noqa: BLE001 - 钩子异常回落原路径
+            redirected = None
+    if redirected is not None:
+        yield redirected
+        return
+
     # Lazy config import
     from meta.core.sql_config import get_safe_connect_config
     cfg = get_safe_connect_config()
