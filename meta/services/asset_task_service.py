@@ -10,9 +10,14 @@
   · 确认必须留结果行（`task_events`，doc_ref=client_token），幂等锚即该行。
 """
 import json
+import logging
 from datetime import datetime
 from typing import Any, Dict, Optional
 
+from meta.services.equipment_warranty_service import (
+    EquipmentWarrantyService,
+    build_warranty_warning,
+)
 from meta.core.meta_repository import MetaRepository
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.repository_support import table_exists
@@ -27,6 +32,8 @@ EVENT_TABLE = MetadataResolver.table_name('task_event', 'task_events')
 EQUIPMENT_TABLE = MetadataResolver.table_name('equipment', 'equipment')
 FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
 CONFIRMABLE_STATUSES = ('ready', 'claimed', 'in_progress')
+
+logger = logging.getLogger(__name__)
 
 
 class AssetTaskService:
@@ -75,7 +82,8 @@ class AssetTaskService:
                                      {'task_id': task_id})
 
         if self._event_posted(task_id, client_token):
-            return self._summary(task_id, asset)
+            return self._with_warranty_warning(
+                self._summary(task_id, asset), asset)
 
         # EX-12：存在未处置异常的任务不得进入 done
         open_count = self._open_exception_count(task_id)
@@ -94,7 +102,8 @@ class AssetTaskService:
         self._apply_asset(asset, actor)
         self._set_task_done(task_id)
         self._write_event(task_id, prior_status, client_token, asset, actor)
-        return self._summary(task_id, asset)
+        return self._with_warranty_warning(
+            self._summary(task_id, asset), asset)
 
     # ------------------------------------------------------------------
     def _load_task(self, task_id: Any) -> Dict[str, Any]:
@@ -201,6 +210,23 @@ class AssetTaskService:
             'to_location_id': asset.get('to_location_id'),
             'inventory_transactions': 0,
         }
+
+    def _with_warranty_warning(self, summary: Dict[str, Any],
+                               asset: Dict[str, Any]) -> Dict[str, Any]:
+        """retire 作业确认后追加在保提示（只读、非阻断；查询失败不改摘要）。"""
+        if str(asset.get('asset_action') or '').strip() != 'retire':
+            return summary
+        try:
+            hit = EquipmentWarrantyService(self.ds).find_active_coverage(
+                asset.get('equipment_id'))
+            warning = build_warranty_warning(hit)
+        except Exception:  # noqa: BLE001 - 提示失败不影响确认
+            logger.warning('退役确认在保提示查询失败（不影响确认）：%s',
+                           asset.get('equipment_id'), exc_info=True)
+            return summary
+        if warning:
+            summary['warnings'] = [warning]
+        return summary
 
     def _open_exception_count(self, task_id: Any) -> int:
         if not self._table_exists('task_exceptions'):

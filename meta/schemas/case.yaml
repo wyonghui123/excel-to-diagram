@@ -999,6 +999,10 @@ ui_view_config:
         columns:
           - fields: [description, reason_text, remark]
   detail:
+    warranty_hint:
+      enabled: true
+      label: 在保信息
+      icon: info
     layout: tabs
     title: "{record.case_no} 详情"
     # [K10a 2026-11-20] 详情动作条：只声明「有哪些动作」；

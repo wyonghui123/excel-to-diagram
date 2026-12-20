@@ -1185,6 +1185,10 @@ ui_view_config:
           - fields: [retirement_date, retirement_reason]
           - fields: [note]
   detail:
+    warranty_hint:
+      enabled: true
+      label: 在保信息
+      icon: info
     layout: tabs
     title: "{record.name} 详情"
     tabs:

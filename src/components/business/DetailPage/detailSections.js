@@ -459,6 +459,20 @@ export function buildDetailSections({ entityMeta, effectiveMode, id, internalEdi
     })
   }
 
+  // [设备在保 P2-16 2026-12-20] 在保只读提示区：由 ui_view_config.detail.warranty_hint
+  //   声明驱动（仅 equipment / work_order / case 开启），前端不维护对象类型白名单。
+  const warrantyHint = detailConfig?.warranty_hint
+  if (warrantyHint?.enabled && !isAddMode) {
+    sections.push({
+      key: 'warranty_hint',
+      label: warrantyHint.label || '在保信息',
+      icon: warrantyHint.icon || 'info',
+      type: 'custom',
+      panelType: 'warranty_hint',
+      display: 'always'
+    })
+  }
+
   const childSections = entityMeta?.ui_view_config?.child_sections || []
   for (const cs of childSections) {
     if (cs.child_object === 'annotation') {

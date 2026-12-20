@@ -247,6 +247,9 @@ class UIDetailViewConfig:
     #   {enabled, label, relation_config: {related_cases: {...}}}
     #   独立于 tabs，避免为来源对象新增 tab 时丢失默认字段分区。
     related_cases: Dict[str, Any] = field(default_factory=dict)
+    # [设备在保 P2-16 2026-12-20] 在保信息只读提示声明（原样透传给 DetailPage）：
+    #   {enabled, label, icon}；未声明的 BO 不挂载。
+    warranty_hint: Dict[str, Any] = field(default_factory=dict)
     # [2026-11-12] 详情页业务动作声明（原样透传给前端 DetailPage）：
     #   [{id, label, icon, variant, permission, action, params, confirm_message,
     #     visible_when, input_fields}]；含 action 的项由前端派发 BO Action，

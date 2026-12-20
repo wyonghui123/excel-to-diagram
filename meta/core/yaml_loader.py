@@ -1648,6 +1648,8 @@ def parse_ui_detail_view_config(data: Dict[str, Any]) -> UIDetailViewConfig:
         approval_progress=data.get("approval_progress", {}) or {},
         # [K10e 2026-11-20] detail.related_cases：来源对象反向相关案例声明。
         related_cases=data.get("related_cases", {}) or {},
+        # [设备在保 P2-16 2026-12-20] detail.warranty_hint：在保只读提示声明。
+        warranty_hint=data.get("warranty_hint", {}) or {},
         # [2026-11-12] detail.actions：业务动作 / 声明式动作的原样声明。
         #   前端按 permission / visible_when 门控，含 action 的项派发 BO Action。
         actions=data.get("actions", []) or [],
@@ -4612,7 +4614,9 @@ def ensure_crud_actions(obj: 'MetaObject') -> 'MetaObject':
 #   v1 pickle 反序列化出的旧实例缺这两个属性 ⇒ asdict 抛 AttributeError。
 # v3 (2026-11-20): MetaObject 新增 field_sets（FieldSet v1）；旧进程写入的
 #   v2 pickle 反序列化实例缺该属性 ⇒ 访问时 AttributeError。
-_DIR_CACHE_VERSION = 3
+# v4 (2026-12-20): UIDetailViewConfig 新增 warranty_hint（P2-16）；
+#   v3 pickle 反序列化实例缺该属性。
+_DIR_CACHE_VERSION = 4
 
 
 def _dir_dependency_stamp() -> str:
@@ -4625,8 +4629,14 @@ def _dir_dependency_stamp() -> str:
         models_mtime = str((Path(__file__).parent / 'models.py').stat().st_mtime)
     except Exception:
         models_mtime = 'unknown'
-    return "py{0}.{1}|loader={2}|models={3}".format(
-        sys.version_info[0], sys.version_info[1], loader_mtime, models_mtime)
+    try:
+        ui_models_mtime = str(
+            (Path(__file__).parent / 'models_ui_config.py').stat().st_mtime)
+    except Exception:
+        ui_models_mtime = 'unknown'
+    return "py{0}.{1}|loader={2}|models={3}|ui_models={4}".format(
+        sys.version_info[0], sys.version_info[1], loader_mtime, models_mtime,
+        ui_models_mtime)
 
 
 def _dir_declaration_hash(dir_path: Path) -> str:

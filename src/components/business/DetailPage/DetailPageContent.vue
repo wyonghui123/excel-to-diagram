@@ -89,6 +89,12 @@
             v-else-if="section.panelType === 'kb_feedback' || section.type === 'kb_feedback' || section.key === 'feedback'"
             :article-id="objectId"
           />
+          <!-- P2-16 在保只读提示（YAML detail.warranty_hint 声明驱动） -->
+          <WarrantyHintBanner
+            v-else-if="section.key === 'warranty_hint'"
+            :object-type="objectType"
+            :object-id="objectId"
+          />
           <!-- 售后 T10 通用举证侧栏（元数据驱动：接口/枚举由 tab.props + BO 声明下发） -->
           <CaseEvidencePanel
             v-else-if="section.panelType === 'case_evidence' || section.type === 'case_evidence'"
@@ -129,6 +135,7 @@ import AttachmentSection from '@/components/business/ObjectPage/AttachmentSectio
 import DocFlowTracePanel from '@/components/business/DocFlow/DocFlowTracePanel.vue'
 import CaseMessageTimeline from '@/components/business/HelpCenter/CaseMessageTimeline.vue'
 import ArticleFeedbackPanel from '@/components/business/HelpCenter/ArticleFeedbackPanel.vue'
+import WarrantyHintBanner from '@/components/business/WarrantyHint/WarrantyHintBanner.vue'
 import CaseEvidencePanel from '@/components/business/HelpCenter/CaseEvidencePanel.vue'
 import CaseKnowledgePanel from '@/components/business/HelpCenter/CaseKnowledgePanel.vue'
 

@@ -32,6 +32,10 @@ from meta.core.asset_errors import AssetLifecycleError
 from meta.services.asset_lifecycle_service import (
     AssetLifecycleService,
 )
+from meta.services.equipment_warranty_service import (
+    EquipmentWarrantyService,
+    build_warranty_warning,
+)
 from meta.core.guard_support import is_blank as _blank
 
 logger = logging.getLogger(__name__)
@@ -222,6 +226,19 @@ def reverse_capitalization_handler(params: Dict[str, Any],
     return _ok(result, '资本化冲销完成')
 
 
+def _warranty_warning(service: AssetLifecycleService,
+                      equipment_id: Any) -> Any:
+    """退役后在保提示（只读、非阻断）：查询失败仅告警。"""
+    try:
+        hit = EquipmentWarrantyService(service.ds).find_active_coverage(
+            equipment_id)
+        return build_warranty_warning(hit)
+    except Exception:  # noqa: BLE001 - 提示失败不影响退役结果
+        logger.warning('退役在保提示查询失败（不影响退役）：%s', equipment_id,
+                       exc_info=True)
+        return None
+
+
 def retire_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
     """BO Action：`equipment.retire`（退役/报废）。"""
     inject_user_context()
@@ -230,7 +247,8 @@ def retire_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
         return _fail('缺少 equipment_id', 'INVALID_ARGUMENT')
 
     try:
-        result = _service().retire(
+        service = _service()
+        result = service.retire(
             equipment_id,
             retired_at=params.get('retired_at'),
             retirement_reason=params.get('retirement_reason'),
@@ -241,4 +259,8 @@ def retire_handler(params: Dict[str, Any], context=None) -> Dict[str, Any]:
         return _fail(str(error), error.code)
     message = '设备已处于退役状态（幂等命中）' if result.get('idempotent') \
         else '设备退役完成'
+    warning = _warranty_warning(service, equipment_id)
+    if warning:
+        result['warnings'] = [warning]
+        message = message + '；' + warning['message']
     return _ok(result, message)

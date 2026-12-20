@@ -1593,6 +1593,10 @@ ui_view_config:
           - fields: [resolved_at, closed_at]
           - fields: [reopen_count]
   detail:
+    warranty_hint:
+      enabled: true
+      label: 在保信息
+      icon: info
     showChangeHistory: true
     showRelations: true
     # [P2-g] 履约入口按钮：action 必须与 action_runtime.action_ref 完全一致，
