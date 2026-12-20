@@ -18,6 +18,55 @@ from meta.services.receipt.common import (
 
 logger = logging.getLogger('meta.services.receipt_service')
 
+INSPECTION_MODE_DEFAULT = 'inherit'
+INSPECTION_MODE_FORCE_ON = 'force_on'
+INSPECTION_MODE_FORCE_OFF = 'force_off'
+
+
+def resolve_inspection_required(ds: Any, item_id: Any,
+                                header: Dict[str, Any], *,
+                                query=None) -> bool:
+    """T-Q10/§17.11.5 三值解析（采购收货 / 委外收货共用）：
+    force_on / force_off / inherit→items.inspection_required。
+
+    query 为可选的作用域查询回调(table, sql, params)；未提供时走平台 scoped_query。
+    """
+    if query is None:
+        from meta.core.data_access import scoped_query
+
+        def query(table, sql, params):
+            return scoped_query(ds, table, sql, params)
+    try:
+        rows = query(
+            'items',
+            'SELECT inspection_required, item_group_id FROM items WHERE id = ?',
+            [item_id])
+    except Exception as exc:  # noqa: BLE001 - v344a 前无该列
+        logger.debug('[receipt] 读取物料检验开关失败: %s', exc)
+        return False
+    if not rows:
+        return False
+    item = rows[0]
+    mode = INSPECTION_MODE_DEFAULT
+    try:
+        from meta.services.control_parameter_service import (
+            ControlParameterResolver)
+        mode = ControlParameterResolver(ds).resolve(
+            INSPECTION_MODE_PARAM,
+            {'org_id': (header or {}).get('inventory_org_id')
+             or (header or {}).get('org_id'),
+             'document_type_id': (header or {}).get('document_type_id'),
+             'item_group_id': item.get('item_group_id')})
+    except Exception as exc:  # noqa: BLE001 - 参数表缺失时按物料默认值
+        logger.debug('[receipt] 读取检验模式失败，回落 inherit: %s', exc)
+    mode = str(mode or INSPECTION_MODE_DEFAULT).strip().lower()
+    if mode == INSPECTION_MODE_FORCE_ON:
+        return True
+    if mode == INSPECTION_MODE_FORCE_OFF:
+        return False
+    return bool(item.get('inspection_required'))
+
+
 class ReceiptQualityMixin:
     """ReceiptQualityMixin。"""
 
@@ -35,34 +84,9 @@ class ReceiptQualityMixin:
     def _resolve_inspection_required(self, item_id: Any,
                                      header: Dict[str, Any]) -> bool:
         """三值解析（§17.11.5）：force_on / force_off / inherit→items 列。"""
-        try:
-            rows = self._scoped_query(
-                'items',
-                'SELECT inspection_required, item_group_id FROM items WHERE id = ?',
-                [item_id])
-        except Exception as exc:  # noqa: BLE001 - v344a 前无该列
-            logger.debug('[receipt] 读取物料检验开关失败: %s', exc)
-            return False
-        if not rows:
-            return False
-        item = rows[0]
-        mode = 'inherit'
-        try:
-            from meta.services.control_parameter_service import (
-                ControlParameterResolver)
-            mode = ControlParameterResolver(self.ds).resolve(
-                INSPECTION_MODE_PARAM,
-                {'org_id': header.get('inventory_org_id') or header.get('org_id'),
-                 'document_type_id': header.get('document_type_id'),
-                 'item_group_id': item.get('item_group_id')})
-        except Exception as exc:  # noqa: BLE001 - 参数表缺失时按物料默认值
-            logger.debug('[receipt] 读取检验模式失败，回落 inherit: %s', exc)
-        mode = str(mode or 'inherit').strip().lower()
-        if mode == 'force_on':
-            return True
-        if mode == 'force_off':
-            return False
-        return bool(item.get('inspection_required'))
+        scoped = getattr(self, '_scoped_query', None)
+        return resolve_inspection_required(
+            self.ds, item_id, header, query=(scoped if callable(scoped) else None))
 
     def _create_quality_inspections(self, header: Dict[str, Any],
                                     checked: List[Dict[str, Any]]) -> None:

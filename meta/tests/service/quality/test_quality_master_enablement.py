@@ -341,14 +341,15 @@ def test_scenario4_receipt_trigger_mode_resolution(tmp_path):
     finally:
         connection.close()
 
-    # 委外现状（SS-Q03 锁定）：直读 items.inspection_required，不读 mode
+    # T-Q10（SS-Q03 收敛）：委外收货接入同一三值解析器，不再直读 items.inspection_required
     subcontract = open(os.path.join(
         REPO_ROOT, 'meta', 'services', 'subcontract_service.py'),
         encoding='utf-8').read()
     start = subcontract.index('    def _create_receipt_inspection(')
     end = subcontract.index('    def apply_quality_decision(', start)
     region = subcontract[start:end]
-    assert 'inspection_required' in region
+    assert 'resolve_inspection_required' in region
+    assert "item.get('inspection_required')" not in region
     assert 'quality.inspection.mode' not in region
 
     service_source = open(os.path.join(
@@ -913,3 +914,91 @@ def test_scenario11b_no_plan_policy_registry_sources(conn, caplog):
     with caplog.at_level('WARNING'):
         assert service.no_plan_policy(1) == 'block'
     assert any('非法 no_plan_policy' in record.message for record in caplog.records)
+
+
+def test_scenario13_case_severity_wiring_and_v636_enum_binding(conn, tmp_path):
+    """T-Q6：议题严重度取检验行最高严重度/回落 case_types 默认；UD 枚举迁移绑定。"""
+    service = QualityInspectionService(conn)
+    inspection_id = insert_inspection(
+        conn, inspection_no='QIN-202611-990101', status='rejected')
+    conn.executemany(
+        'INSERT INTO inspection_lines (inspection_id, line_no, sample_no, '
+        'characteristic_id, characteristic_code, characteristic_name, '
+        'data_type, severity, is_required) '
+        "VALUES (?, ?, 1, 1, 'CH-SEV', '尺寸', 'numeric', ?, 1)",
+        [(inspection_id, 10, 'minor'), (inspection_id, 20, 'critical')])
+    conn.commit()
+
+    class _StubCaseService:
+        def __init__(self):
+            self.payload = None
+
+        def open_case(self, payload, actor=None, commit=False):
+            self.payload = dict(payload)
+            return {'id': 7}
+
+    stub = _StubCaseService()
+    case_id = service._open_quality_case(
+        inspection_id, {'inspection_no': 'QIN-202611-990101'},
+        '判定拒收', 1, '2026-12-20 00:00:00', stub)
+    assert case_id == 7
+    assert stub.payload['severity'] == 'critical'
+    assert stub.payload['case_type_code'] == 'QUALITY'
+
+    # 无检验行 → 回落 case_types(QUALITY).default_severity
+    conn.executescript("""
+        CREATE TABLE case_types (
+            id INTEGER PRIMARY KEY, code TEXT, default_severity TEXT);
+        INSERT INTO case_types (code, default_severity) VALUES ('QUALITY', 'minor');
+    """)
+    conn.execute('DELETE FROM inspection_lines WHERE inspection_id=?',
+                 (inspection_id,))
+    conn.commit()
+    assert service._case_severity(inspection_id) == 'minor'
+
+    # v636 迁移：UD 原因/缺陷枚举种子 + case_types(QUALITY) 绑定
+    from meta.migrations import v636__quality_case_enum_binding as v636
+    path = tmp_path / 'v636.db'
+    edge = sqlite3.connect(str(path))
+    edge.executescript("""
+        CREATE TABLE enum_types (
+            id TEXT PRIMARY KEY, name TEXT, category TEXT, mutability TEXT,
+            dimension_schema TEXT, description TEXT, created_at TEXT);
+        CREATE TABLE enum_values (
+            id INTEGER PRIMARY KEY, enum_type_id TEXT, code TEXT, name TEXT,
+            name_en TEXT, sort_order INTEGER, is_active INTEGER,
+            is_system INTEGER, created_at TEXT);
+        CREATE TABLE case_types (
+            id INTEGER PRIMARY KEY, code TEXT, reason_enum_type_id TEXT,
+            defect_enum_type_id TEXT);
+        INSERT INTO case_types (id, code) VALUES (1, 'QUALITY');
+    """)
+    edge.commit()
+    edge.close()
+    assert v636.migrate(str(path)) is True
+    assert v636.verify(str(path)) is True
+    assert v636.migrate(str(path)) is True
+    assert v636.verify(str(path)) is True
+    edge = sqlite3.connect(str(path))
+    try:
+        row = edge.execute(
+            "SELECT reason_enum_type_id, defect_enum_type_id FROM case_types "
+            "WHERE code='QUALITY'").fetchone()
+        assert row == ('quality_nonconformance_reason', 'quality_defect_code')
+        codes = {r[0] for r in edge.execute(
+            "SELECT code FROM enum_values WHERE enum_type_id='quality_defect_code'")}
+        assert {'appearance', 'dimension', 'performance'} <= codes
+    finally:
+        edge.close()
+    assert v636.rollback(str(path)) is True
+    edge = sqlite3.connect(str(path))
+    try:
+        row = edge.execute(
+            "SELECT reason_enum_type_id, defect_enum_type_id FROM case_types "
+            "WHERE code='QUALITY'").fetchone()
+        assert row == (None, None)
+        assert edge.execute(
+            "SELECT COUNT(*) FROM enum_types WHERE id IN "
+            "('quality_nonconformance_reason','quality_defect_code')").fetchone()[0] == 0
+    finally:
+        edge.close()

@@ -341,10 +341,22 @@ def test_tq9_6_case_type_quality_row(tmp_path):
     actions = json.loads(allowed) if isinstance(allowed, str) else list(allowed or [])
     assert {'use_as_is', 'rework', 'scrap', 'return', 'pending_mrb'} <= set(actions)
     assert severity == 'major'
-    # P1 T-Q6 允许缺口：缺陷原因 / 缺陷代码目录未接线
+    # T-Q6：UD 原因/缺陷代码目录由 v636 绑定（v344-only 基线为 NULL）
     assert reason_enum is None and defect_enum is None
+    from meta.migrations import v636__quality_case_enum_binding as v636
+    assert v636.migrate(str(path)) is True
+    assert v636.verify(str(path)) is True
+    conn = sqlite3.connect(str(path))
+    try:
+        bound = conn.execute(
+            'SELECT reason_enum_type_id, defect_enum_type_id, number_sequence_id '
+            "FROM case_types WHERE code='QUALITY'").fetchone()
+    finally:
+        conn.close()
+    assert bound[0] == 'quality_nonconformance_reason'
+    assert bound[1] == 'quality_defect_code'
     # v344-only 临时库：议题编号未绑定，由 v632 回填（见 T-Q1 测试）
-    assert seq_id is None
+    assert bound[2] is None
     # v632 常量保证 QUALITY 编号绑定 CASE_NO 的修复存在
     assert any(menu['menu_code'] == 'quality-inspections'
                for menu in v632.QUALITY_MENUS)
@@ -359,7 +371,10 @@ def test_tq9_7_runtime_semantics_allowlist(tmp_path):
                       service, re.S)
     assert match, '未找到 _open_quality_case'
     body = match.group(0)
-    assert "'severity': 'major'" in body
+    # T-Q6 / SS-Q10 收敛：不再硬编码 major，改取检验行最高严重度并回落默认
+    assert "'severity': 'major'" not in body
+    assert "'severity': self._case_severity(inspection_id)" in body
+    assert 'def _case_severity' in service
     assert 'inspection_characteristics' not in body
 
     inspections = _load('inspection')

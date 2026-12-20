@@ -1274,8 +1274,15 @@ class SubcontractService:
         if inspect_qty <= _EPS:
             return []
         item_id = raw.get('item_id') or po_line.get('item_id')
-        item = self.ds.find_by_id('items', item_id) or {}
-        if not _int(item.get('inspection_required')):
+        header = self._load('deliveries', delivery_id,
+                            'OS_RECEIPT_NOT_FOUND', '收货单')
+        # T-Q10：与采购收货共用三值解析器（检验触发模式参数一致生效）
+        from meta.services.receipt.quality_mixin import resolve_inspection_required
+        org_id = header.get('org_id') or supplier_location.get('org_id')
+        if not resolve_inspection_required(
+                self.ds, item_id,
+                {'org_id': org_id, 'inventory_org_id': org_id,
+                 'document_type_id': header.get('document_type_id')}):
             return []
         batch_id = raw.get('batch_id')
         serial_id = raw.get('serial_id')
@@ -1285,8 +1292,6 @@ class SubcontractService:
                 '[subcontract] 收货行 %s 需检验但无批次/序列落点，按免检处理',
                 delivery_line_id)
             return []
-        header = self._load('deliveries', delivery_id,
-                            'OS_RECEIPT_NOT_FOUND', '收货单')
         row = {
             'line_id': delivery_line_id,
             'inspection_required': 1,

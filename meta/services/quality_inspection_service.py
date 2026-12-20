@@ -1073,6 +1073,30 @@ class QualityInspectionService:
         quality_contracts.apply_subcontract_quality_decision(
             self.conn, inspection['id'], code, defect_type=defect_type)
 
+    def _case_severity(self, inspection_id) -> str:
+        """[SS-Q10][T-Q6] 议题严重度：取检验行最高严重度，缺省回落 case_types 默认值。"""
+        rank = {'minor': 1, 'major': 2, 'critical': 3}
+        try:
+            rows = _rows(
+                self.conn,
+                'SELECT severity FROM inspection_lines WHERE inspection_id=? '
+                "AND severity IN ('minor','major','critical')",
+                (inspection_id,))
+            values = [str(row[0]) for row in rows if row and row[0]]
+            if values:
+                return max(values, key=lambda item: rank.get(item, 0))
+        except Exception as exc:  # noqa: BLE001 - 精简夹具缺表
+            logger.debug('[quality] 读取检验行严重度失败: %s', exc)
+        try:
+            row = _row(
+                self.conn,
+                "SELECT default_severity FROM case_types WHERE code='QUALITY'")
+            if row and row[0]:
+                return str(row[0])
+        except Exception as exc:  # noqa: BLE001 - 精简夹具缺表
+            logger.debug('[quality] 读取 case_types 默认严重度失败: %s', exc)
+        return 'major'
+
     def _open_quality_case(self, inspection_id, inspection, note, user_id,
                            now, case_service, case_no=None) -> Optional[Any]:
         """拒收自动建议题（§6.5，one-per-inspection，幂等）。
@@ -1097,7 +1121,7 @@ class QualityInspectionService:
             'case_no': case_no,
             'source_object_type': 'inspection',
             'source_object_id': str(inspection_id),
-            'severity': 'major',
+            'severity': self._case_severity(inspection_id),
             'title': '检验不合格 {0}'.format(inspection['inspection_no']),
             'description': note or '',
             'detected_at': now,

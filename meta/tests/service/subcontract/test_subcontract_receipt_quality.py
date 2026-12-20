@@ -195,6 +195,34 @@ def test_receipt_skips_inspection_when_item_not_required():
         conn.close()
 
 
+def test_mode_force_off_skips_inspection_for_required_item():
+    """T-Q10：org 级 force_off 覆盖 items.inspection_required=1（委外一致生效）。"""
+    conn, ds = _build(inspection_required_items={COMPONENT_ITEM_ID},
+                      inspection_mode='force_off')
+    try:
+        seed_batch(ds)
+        seed_inspection_plan(ds)
+        result = _receive(_service(ds), [
+            _line(item_id=COMPONENT_ITEM_ID, batch_id=BATCH_ID)])
+        assert result['lines'][0]['inspections'] == []
+        assert ds.query('SELECT COUNT(*) AS cnt FROM inspections')[0]['cnt'] == 0
+    finally:
+        conn.close()
+
+
+def test_mode_force_on_creates_inspection_for_not_required_item():
+    """T-Q10：org 级 force_on 覆盖 items.inspection_required=0（委外一致生效）。"""
+    conn, ds = _build(inspection_mode='force_on')
+    try:
+        seed_batch(ds)
+        seed_inspection_plan(ds)
+        result = _receive(_service(ds), [
+            _line(item_id=COMPONENT_ITEM_ID, batch_id=BATCH_ID)])
+        assert len(result['lines'][0]['inspections']) == 1
+    finally:
+        conn.close()
+
+
 # ----------------------------------------------------------------------
 # SS26 一行一档位
 # ----------------------------------------------------------------------

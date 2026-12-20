@@ -161,7 +161,7 @@ def _seed_sequences(conn):
 
 
 def _seed_parameters(conn, over_issue_tolerance_pct='0',
-                     receipt_tolerance_pct=None):
+                     receipt_tolerance_pct=None, inspection_mode=None):
     definitions = (
         ('inventory_posting_enabled', '库存过账开关', 'inventory', 'bool', '1'),
         ('inventory_allow_negative', '允许负库存', 'inventory', 'bool', '0'),
@@ -173,6 +173,8 @@ def _seed_parameters(conn, over_issue_tolerance_pct='0',
          'number', '0'),
         ('quality.inspection.no_plan_policy', '质检无计划策略', 'inventory',
          'enum', 'warn'),
+        ('quality.inspection.mode', '检验触发模式', 'inventory',
+         'enum', 'inherit'),
     )
     ids = {}
     for code, name, domain, value_type, default in definitions:
@@ -193,6 +195,11 @@ def _seed_parameters(conn, over_issue_tolerance_pct='0',
                 org_id=ORG_ID, document_type_id=DELIVERY_TYPE_ID,
                 specificity_rank=10, value=str(receipt_tolerance_pct),
                 status='active', tenant_id=1)
+    if inspection_mode is not None:
+        _insert(conn, 'control_parameter_values',
+                control_parameter_id=ids['quality.inspection.mode'],
+                org_id=ORG_ID, specificity_rank=10, value=str(inspection_mode),
+                status='active', tenant_id=1)
 
 
 def _seed_balance(conn, qty):
@@ -208,7 +215,7 @@ def build(subcontract_fee='5', seed_stock=100.0, over_issue_tolerance_pct='0',
           supplier_location_type='supplier_site', seed_po_line=True,
           inspection_required_items=(), receipt_tolerance_pct=None,
           component_qty_required=20, snapshot_source=False,
-          component_issue_unit_cost=None):
+          component_issue_unit_cost=None, inspection_mode=None):
     """返回 (conn, data_source)；调用方负责 conn.close()。"""
     from meta.tests import test_db_support as _tds
     conn = _tds.new_compat_conn()
@@ -219,7 +226,8 @@ def build(subcontract_fee='5', seed_stock=100.0, over_issue_tolerance_pct='0',
                  component_qty_required=component_qty_required,
                  snapshot_source=snapshot_source,
                  component_issue_unit_cost=component_issue_unit_cost)
-    _seed_parameters(conn, over_issue_tolerance_pct, receipt_tolerance_pct)
+    _seed_parameters(conn, over_issue_tolerance_pct, receipt_tolerance_pct,
+                     inspection_mode)
     _seed_sequences(conn)
     conn.execute(
         'CREATE UNIQUE INDEX IF NOT EXISTS uq_inv_balance_segment '
