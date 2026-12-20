@@ -2087,11 +2087,18 @@ def inspection_plan_scope_valid(ctx: GuardContext) -> GuardResult:
     """T-Q5a：检验计划适用范围校验（锚点/类别/供应商地点存在性与对齐）。"""
     from meta.services.quality_decision import QualityError
     from meta.services.quality_inspection_service import validate_plan_scope
+    from meta.services import quality_qualification_service as qualification
 
     try:
         validate_plan_scope(
             ctx.data_source, ctx.effective_data,
             query=(ctx.query if ctx.data_source is not None else None))
+        # P2-2（T-Q7a）：条件调用供应商资质门禁（开关/时点关闭时短路）
+        plan_data = dict(ctx.effective_data or {})
+        if qualification.should_check(ctx.data_source,
+                                      plan_data.get('org_id'), 'approve'):
+            qualification.validate_supplier_qualification(
+                ctx.data_source, plan_data)
     except QualityError as exc:
         return GuardResult.fail(str(exc), exc.field or '', exc.code)
     except Exception as exc:  # noqa: BLE001 - 夹具缺表/不可用：fail-open

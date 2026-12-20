@@ -327,6 +327,18 @@
 
 ---
 
+### 6.3 P2-2 实施验收记录（2026-12-21，T-Q7a：供应商资质校验门禁）
+
+> 环境：主工作树（并发会话在途改动未 stash/reset）；迁移编号取 `v641`（避让已提交 `v637`/`v640` 与并发迁移）。
+
+| 项 | 提交 | 产物与验收 |
+|---|---|---|
+| 迁移 v641 | 见本次提交 | `meta/migrations/v641__quality_supplier_qualification_gate.py`：新增权限码 `quality_plan:override_supplier_qualification`（显式质量权限 12 码），仅授予当前持有 `quality_plan:approve` 的权限集（编辑者集 id=2；系统管理员 `*` 通配天然覆盖），未持有 approve 的权限集不得授予；播种 4 个控制参数 defs/values：`require_supplier_qualification=false`、`scope_map={}`、`qualification_check_at=approve`、`qualification_block_mode=block`；幂等只补缺、含 `requires_tables/prerequisites/migrate/verify/rollback/migrate_pg/downgrade`。主库已备份 `meta/backups/architecture_before_v641_20261221_002144.db`（223,850,496 bytes）后执行成功，v641.verify PASS。 |
+| 服务 | 见本次提交 | 新增 `meta/services/quality_qualification_service.py`（唯一入口）：`should_check`（开关+时点 approve/receipt/both）、`resolve_qualification_scope`（scope_map 唯一消费点：supplier_id→vendor 往来关系唯一解析；物料组经 groups 映射；库存组织经 orgs 映射，缺失时仅公司/事业部类型可同 id；站点经 sites 映射；缺失/冲突/非法 JSON 均 `QUALITY_SUPPLIER_MAPPING_MISSING` fail-closed）、`evaluate_supplier_qualification`（实时查询 `supplier_qualification`，`valid_from` 左闭/`valid_to` 右开、`allow_open_valid_to=false` 时空 valid_to 失败、条件合格默认放行并标记 conditional、过期/终态/未生效 → `QUALITY_SUPPLIER_QUALIFICATION_EXPIRED`，无记录/不合格 → `QUALITY_SUPPLIER_NOT_QUALIFIED`）、`validate_supplier_qualification`、`has_override_permission`、`record_audit`（经 `domain_audit.write_domain_audit` 留痕：条件/复评日/作用域/映射版本/例外理由/失败码）。`quality_inspection_service.py`：`approve_plan(..., qualification_override_reason=)` 与 `create_from_receipt(..., qualification_override_reason=)` 接入门禁；无 override 权限 → 403 `..._OVERRIDE_FORBIDDEN`，有权限空理由 → 400 `..._OVERRIDE_REASON_REQUIRED`，有权限+理由放行并审计；收货 `block_mode=block` → 409 `QUALITY_SUPPLIER_QUALIFICATION_BLOCKED`，`warn` 仅告警并记 `qualification_warning`；`inspection_plan_scope_valid` 守卫条件调用（开关关闭短路）；`inspection_plan_line`/`resolve_inspection_required` 的“是否建检”语义未改。`quality_inspection_api.py` 收货入口透传 `qualification_override_reason`；`quality_decision.py` 增 6 个错误码 HTTP 映射。 |
+| 测试 | 见本次提交 | 新增 `meta/tests/service/quality/test_quality_supplier_qualification.py` 9 项全绿（开关短路零回归、scope_map 解析与全部缺失/非法 fail-closed、qualified/conditionally_qualified 审计留痕、not_qualified/expired/open valid_to/accept_conditional=false、无权限 403/空理由 400/有权限+理由放行/管理员通配、收货 check_at=approve 不阻断、receipt block/warn/override、inspection_required=0 不触发、BO 守卫条件调用）；更新 `test_quality_permission_menu_single_source.py` 6 项全绿（12 码、编辑者获例外放行/查看者不得、v641 幂等+回滚）。回归：`test_quality_inspection_service`(21)、`test_quality_inspection_api`(4)、`test_receipt_quality_hook`(3)、`test_subcontract_receipt_quality`(26)、`test_quality_master_enablement`(13) 全绿。 |
+
+---
+
 ## 7. 风险与注意事项
 
 1. **菜单清理误删**（v632）：只删除精确匹配的 3 个旧 `menu_code`；不删 `quality-management` 父菜单与其它质量相关菜单；执行前备份主库；先改 `init_menu_permissions.py`（去旧 3 条定义 + 加保留名单）再跑迁移，避免下次同步回潮。

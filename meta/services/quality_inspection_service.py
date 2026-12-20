@@ -26,6 +26,7 @@ from meta.core.contracts import quality as quality_contracts
 from meta.core.meta_repository import MetaRepository
 from meta.core.state_action import apply_state
 from meta.services import quality_decision as decision
+from meta.services import quality_qualification_service as qualification
 from meta.services import sampling_policy_service as sampling_policy
 from meta.services.quality_decision import QualityError
 from meta.services.quality_rollup import (
@@ -931,7 +932,8 @@ class QualityInspectionService:
 
     def create_from_receipt(self, receipt_id, user_id=None,
                             lines: Optional[Sequence[Mapping]] = None,
-                            source_key_prefix: str = 'receipt_line') -> dict:
+                            source_key_prefix: str = 'receipt_line',
+                            qualification_override_reason=None) -> dict:
         """收货单整体建检：按行构建幂等键，已存在即计 duplicates。
 
         `source_key_prefix` 用于区分单据类型（spec SS27）：委外收货传
@@ -977,6 +979,24 @@ class QualityInspectionService:
                             'policy_value': 'warn'}
             else:
                 snapshot['policy_value'] = policy
+            # P2-2（T-Q7a）：收货建检阶段供应商资质门禁（开关/时点关闭时短路）
+            plan_ctx = {
+                'id': snapshot.get('plan_id') if snapshot else None,
+                'org_id': row.get('org_id'),
+                'supplier_id': row.get('supplier_id'),
+                'supplier_site_id': row.get('supplier_site_id'),
+                'item_id': row.get('item_id'),
+                'item_category_id': None,
+            }
+            if snapshot and isinstance(snapshot.get('plan'), Mapping):
+                plan_ctx['item_category_id'] = snapshot['plan'].get('item_category_id')
+            gate = self._apply_qualification_gate(
+                plan_ctx, phase='receipt',
+                override_reason=qualification_override_reason,
+                actor=user_id, plan_id=plan_ctx.get('id'))
+            if gate.get('warn_only') and snapshot is not None:
+                snapshot = dict(snapshot)
+                snapshot['qualification_warning'] = gate.get('code')
             scope_type = 'serial_set' if row.get('serial_id') not in (None, '') else 'batch'
             result = self.insert_inspection(
                 source_doc_type='receipt', inspection_type='receiving',
@@ -1293,7 +1313,52 @@ class QualityInspectionService:
                 'QUALITY_STATE_INVALID', '状态已被并发修改，请刷新后重试',
                 'status'))
 
-    def approve_plan(self, plan_id, user_id=None) -> dict:
+    def _apply_qualification_gate(self, plan: Mapping, *, phase: str,
+                                  override_reason=None, actor=None,
+                                  plan_id=None, at_date=None) -> dict:
+        """P2-2（T-Q7a）供应商资质门禁：开关/时点短路；例外放行需权限+理由+审计。"""
+        if not qualification.should_check(self.conn, plan.get('org_id'), phase):
+            return {'required': False, 'passed': True}
+        result = qualification.evaluate_supplier_qualification(
+            self.conn, plan, at_date=at_date)
+        target_id = plan_id if plan_id is not None else plan.get('id')
+        if result.get('passed'):
+            if result.get('conditional'):
+                qualification.record_audit(
+                    self.conn, target_id, result, event='conditional_accept',
+                    actor=actor)
+            return result
+        if override_reason is not None:
+            if not qualification.has_override_permission():
+                raise QualityError(
+                    qualification.CODE_OVERRIDE_FORBIDDEN,
+                    '无供应商资质例外放行权限（{0}）'.format(
+                        qualification.OVERRIDE_PERMISSION), 'supplier_id')
+            reason = str(override_reason).strip()
+            if not reason:
+                raise QualityError(
+                    qualification.CODE_OVERRIDE_REASON_REQUIRED,
+                    '例外放行必须填写理由', 'qualification_override_reason')
+            qualification.record_audit(
+                self.conn, target_id, result, event='override',
+                actor=actor, override_reason=reason,
+                failure_code=result.get('code'))
+            logger.warning('[quality] 供应商资质例外放行 plan=%s code=%s reason=%s',
+                           target_id, result.get('code'), reason)
+            return dict(result, overridden=True, override_reason=reason)
+        if phase == 'receipt' \
+                and qualification.block_mode(self.conn, plan.get('org_id')) == 'warn':
+            logger.warning('[quality] 供应商资质校验未通过（warn 仅记录）: %s %s',
+                           result.get('code'), result.get('message'))
+            return dict(result, warn_only=True)
+        code = result.get('code')
+        if phase == 'receipt':
+            code = qualification.CODE_BLOCKED
+        raise QualityError(code, result.get('message') or '供应商资质校验未通过',
+                           result.get('field') or 'supplier_id')
+
+    def approve_plan(self, plan_id, user_id=None,
+                     qualification_override_reason=None) -> dict:
         plan = _dict(_row(self.conn,
                           'SELECT %s FROM inspection_plans WHERE id=?'
                           % ', '.join(PLAN_COLUMNS), (plan_id,)), PLAN_COLUMNS)
@@ -1338,6 +1403,10 @@ class QualityInspectionService:
         for line_row in line_rows:
             sampling_policy.validate_line_sampling(
                 _dict(line_row, SAMPLING_FIELDS), header=plan, conn=self.conn)
+        # P2-2（T-Q7a）：批准前供应商资质门禁（开关/时点关闭时短路）
+        self._apply_qualification_gate(
+            plan, phase='approve', override_reason=qualification_override_reason,
+            actor=user_id, plan_id=plan_id)
 
         scope_key = self.build_plan_scope_key(plan)
         version = int(plan.get('version') or 1)

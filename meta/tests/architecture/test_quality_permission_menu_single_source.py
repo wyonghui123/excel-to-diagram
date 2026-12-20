@@ -19,6 +19,7 @@ import pytest
 from meta.migrations import v344__quality_inspection_seed as v344
 from meta.migrations import v632__quality_master_data_alignment as v632
 from meta.migrations import v635__quality_metadata_alignment as v635
+from meta.migrations import v641__quality_supplier_qualification_gate as v641
 from meta.tests.shared.schema_subset import create_tables
 
 pytestmark = pytest.mark.unit
@@ -36,6 +37,7 @@ TABLES = (
 QUALITY_PERMISSIONS = {
     'quality_characteristic:read', 'quality_characteristic:manage',
     'quality_plan:read', 'quality_plan:manage', 'quality_plan:approve',
+    'quality_plan:override_supplier_qualification',
     'quality_inspection:read', 'quality_inspection:create',
     'quality_inspection:record', 'quality_inspection:complete',
     'quality_inspection:cancel', 'quality_inspection:override_release',
@@ -49,6 +51,8 @@ VIEWER_GRANTS = {
 EDITOR_GRANTS = VIEWER_GRANTS | {
     'quality_characteristic:manage', 'quality_plan:manage',
     'quality_plan:approve',
+    # P2-2（v641）：默认仅授予持有 quality_plan:approve 的权限集（编辑者）
+    'quality_plan:override_supplier_qualification',
     'quality_inspection:create', 'quality_inspection:record',
     'quality_inspection:complete', 'quality_inspection:cancel',
 }
@@ -123,6 +127,7 @@ def _make_db(tmp_path, apply_v635=True):
     assert v632.migrate(str(path)) is True
     if apply_v635:
         assert v635.migrate(str(path)) is True
+        assert v641.migrate(str(path)) is True
     return path
 
 
@@ -151,6 +156,10 @@ def test_permissions_and_default_set_grants(tmp_path):
         assert 'quality_characteristic:manage' not in viewer_grants
         assert 'quality_plan:manage' not in viewer_grants
         assert 'quality_plan:approve' not in viewer_grants
+        # P2-2：例外放行权限随 approve 授予编辑者，查看者不得持有
+        assert 'quality_plan:override_supplier_qualification' in _grants(
+            conn, '编辑者')
+        assert 'quality_plan:override_supplier_qualification' not in viewer_grants
         # 默认权限集不再含旧 inspection* 授权，旧权限行仍保留
         for name in ('查看者', '编辑者'):
             assert not {c for c in _grants(conn, name)
@@ -232,6 +241,8 @@ def test_v632_rerun_idempotent_and_case_no_bound(tmp_path):
 
 def test_v635_enum_seed_idempotent_and_rollback(tmp_path):
     path = _make_db(tmp_path)
+    # v641 在 v635 之后：先回滚 v641 隔离 v635 基线校验（v635.verify 精确校验编辑者授权集）
+    assert v641.rollback(str(path)) is True
     conn = sqlite3.connect(str(path))
     try:
         for type_id, codes in (
@@ -308,3 +319,43 @@ def test_static_yaml_script_api_single_source():
         'quality_inspection:record', 'quality_inspection:complete',
         'quality_inspection:cancel',
     }
+
+
+def test_v641_override_permission_and_params_seed(tmp_path):
+    """P2-2：例外放行权限（仅授予 approve 持有集）+ 4 个资质门禁参数种子。"""
+    path = _make_db(tmp_path)
+    assert v641.verify(str(path)) is True
+    assert v641.migrate(str(path)) is True
+    assert v641.verify(str(path)) is True
+
+    conn = sqlite3.connect(str(path))
+    try:
+        assert conn.execute(
+            'SELECT COUNT(*) FROM permissions WHERE code=?',
+            (v641.OVERRIDE_PERMISSION,)).fetchone()[0] == 1
+        assert _grants(conn, '编辑者') & {v641.OVERRIDE_PERMISSION} == {
+            v641.OVERRIDE_PERMISSION}
+        assert not (_grants(conn, '查看者') & {v641.OVERRIDE_PERMISSION})
+        defaults = dict(conn.execute(
+            'SELECT code, default_value FROM control_parameter_defs '
+            "WHERE code LIKE 'quality.qualification.%' "
+            "OR code LIKE 'quality.inspection.require_supplier_qualification' "
+            "OR code LIKE 'quality.inspection.qualification_%'").fetchall())
+        assert defaults == {
+            'quality.inspection.require_supplier_qualification': 'false',
+            'quality.qualification.scope_map': '{}',
+            'quality.inspection.qualification_check_at': 'approve',
+            'quality.inspection.qualification_block_mode': 'block',
+        }
+    finally:
+        conn.close()
+
+    assert v641.rollback(str(path)) is True
+    assert v641.verify(str(path)) is False
+    conn = sqlite3.connect(str(path))
+    try:
+        assert conn.execute(
+            'SELECT COUNT(*) FROM permissions WHERE code=?',
+            (v641.OVERRIDE_PERMISSION,)).fetchone()[0] == 0
+    finally:
+        conn.close()

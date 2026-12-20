@@ -146,7 +146,8 @@ def create_from_receipt():
         return error_response('receipt_id 必填', code='data_invalid', status=400)
     user = get_current_user() or {}
     return _call(lambda service: service.create_from_receipt(
-        receipt_id, user.get('id'), lines=payload.get('lines')))
+        receipt_id, user.get('id'), lines=payload.get('lines'),
+        qualification_override_reason=payload.get('qualification_override_reason')))
 
 
 @quality_inspection_bp.route('', methods=['POST'])
