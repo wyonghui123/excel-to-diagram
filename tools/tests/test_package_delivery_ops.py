@@ -95,6 +95,20 @@ def test_health_summary_empty_is_healthy(tmp_path):
     assert summary['installations']['total'] == 0
 
 
+def test_health_summary_missing_seed_ledger_is_unhealthy(tmp_path):
+    db_path = _build_ops_db(tmp_path, with_seed=False)
+    conn = sqlite3.connect(str(db_path))
+    try:
+        summary = ops.collect_package_delivery_health(_SqliteDs(conn))
+    finally:
+        conn.close()
+    assert summary['seed_deployments']['available'] is False
+    assert summary['healthy'] is False
+    events = [alert['event'] for alert in summary['alerts']]
+    assert 'package_delivery_store_unavailable' in events
+    assert '"secret"' not in json.dumps(summary)
+
+
 def test_health_summary_counts_alerts_and_no_payload_leak(tmp_path):
     db_path = _build_ops_db(tmp_path)
     conn = sqlite3.connect(str(db_path))

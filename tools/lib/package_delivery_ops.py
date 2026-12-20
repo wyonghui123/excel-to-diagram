@@ -74,6 +74,11 @@ EVENT_ALERT_MAP: Dict[str, Dict[str, str]] = {
         'severity': 'warning',
         'summary': '包账本重放冲突（同发布键不同 plan_hash 被拒）',
     },
+    'package_delivery_store_unavailable': {
+        'id': 'package_delivery_store_unavailable',
+        'severity': 'warning',
+        'summary': '包交付账本/安装态表不可用（无法确认交付状态，按不健康告警）',
+    },
 }
 
 
@@ -255,6 +260,18 @@ def evaluate_package_delivery_alerts(
     alerts: List[Dict[str, Any]] = []
     package = summary.get('package_deployments') or {}
     seed = summary.get('seed_deployments') or {}
+    installations = summary.get('installations') or {}
+    for label, section in (
+            ('package_deployments', package),
+            ('seed_deployments', seed),
+            ('installations', installations)):
+        if section.get('available') is False:
+            alerts.append(map_package_delivery_event({
+                'event': 'package_delivery_store_unavailable',
+                'tenant_id': summary.get('tenant_id'),
+                'env': summary.get('env'),
+                'detail': '%s 不可用（表缺失/查询失败）' % label,
+            }))
     if int(package.get('failed') or 0) > 0:
         failures = package.get('recent_failures') or []
         latest = failures[0] if failures else {}

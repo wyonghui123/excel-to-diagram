@@ -75,7 +75,7 @@ def test_metadata_schema_matches_runtime_columns():
         'extension_package_installations')
     fields = schema_metadata.schema_fields('extension_package_installations')
     declared = {str(item.get('db_column') or item.get('id')) for item in fields}
-    assert set(mig.REQUIRED_COLUMNS) <= declared
+    assert set(mig.REQUIRED_COLUMNS) == declared
     assert doc.get('table_name') == 'extension_package_installations'
     semantics = doc.get('semantics') or {}
     assert semantics.get('category') == 'business_config'

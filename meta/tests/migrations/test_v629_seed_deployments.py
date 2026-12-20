@@ -72,7 +72,7 @@ def test_metadata_schema_matches_runtime_columns():
     doc = schema_metadata.load_schema_document('seed_deployments')
     fields = schema_metadata.schema_fields('seed_deployments')
     declared = {str(item.get('db_column') or item.get('id')) for item in fields}
-    assert set(mig.REQUIRED_COLUMNS) <= declared
+    assert set(mig.REQUIRED_COLUMNS) == declared
     assert doc.get('table_name') == 'seed_deployments'
     semantics = doc.get('semantics') or {}
     assert semantics.get('category') == 'business_config'
