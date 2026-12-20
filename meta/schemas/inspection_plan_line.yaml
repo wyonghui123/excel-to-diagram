@@ -22,8 +22,8 @@ hierarchy:
 authorization:
   check: true
   permissions:
-    read: quality_plan:manage
-    list: quality_plan:manage
+    read: quality_plan:read
+    list: quality_plan:read
     create: quality_plan:manage
     update: quality_plan:manage
     delete: quality_plan:manage

@@ -19,6 +19,7 @@ import pytest
 from meta.core import yaml_compat as yaml
 from meta.migrations import v344__quality_inspection_seed as v344
 from meta.migrations import v632__quality_master_data_alignment as v632
+from meta.migrations import v635__quality_metadata_alignment as v635
 from meta.services import quality_decision as decision
 from meta.services import quality_gate_service as gate
 from meta.services.quality_case_executors import QUALITY_ACTIONS
@@ -429,10 +430,11 @@ def _make_perm_db(tmp_path):
     connection.close()
     assert v344.migrate(str(path)) is True
     assert v632.migrate(str(path)) is True
+    assert v635.migrate(str(path)) is True
     return path
 
 
-def test_scenario6_permission_matrix_after_v632(tmp_path):
+def test_scenario6_permission_matrix_after_v635(tmp_path):
     from meta.core.permission_gate import evaluate_code
     path = _make_perm_db(tmp_path)
     connection = sqlite3.connect(str(path))
@@ -449,23 +451,26 @@ def test_scenario6_permission_matrix_after_v632(tmp_path):
         editor = grants('编辑者')
         admin = grants('系统管理员')
         assert viewer == {
-            'quality_inspection:read', 'quality_characteristic:manage',
-            'quality_plan:manage'}
+            'quality_inspection:read', 'quality_characteristic:read',
+            'quality_plan:read'}
         assert editor == {
             'quality_inspection:read', 'quality_inspection:create',
             'quality_inspection:record', 'quality_inspection:complete',
-            'quality_inspection:cancel', 'quality_characteristic:manage',
+            'quality_inspection:cancel', 'quality_characteristic:read',
+            'quality_characteristic:manage', 'quality_plan:read',
             'quality_plan:manage', 'quality_plan:approve'}
         assert not {code for code in editor | viewer
                     if code.startswith('inspection')}
         menus = connection.execute(
-            'SELECT required_permissions FROM menus WHERE menu_code IN (?, ?, ?)',
+            'SELECT menu_code, required_permissions FROM menus '
+            'WHERE menu_code IN (?, ?, ?)',
             ('quality-characteristics', 'quality-inspection-plans',
              'quality-inspections')).fetchall()
         assert len(menus) == 3
-        for (raw,) in menus:
+        for _code, raw in menus:
             required = set(json.loads(raw))
-            assert required <= editor, required - editor
+            # T-Q5d：查看者可见 3 菜单（菜单仅要求 read 码）；创建/维护仍受 manage/create 控制
+            assert required <= viewer, required - viewer
             assert all(code.startswith('quality_') for code in required)
 
         assert evaluate_code({'permissions': sorted(editor)},

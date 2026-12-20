@@ -40,11 +40,18 @@ TABLE_NAMES = {
 }
 
 QUALITY_PERMISSIONS = {
-    'quality_characteristic:manage',
-    'quality_plan:manage', 'quality_plan:approve',
+    'quality_characteristic:read', 'quality_characteristic:manage',
+    'quality_plan:read', 'quality_plan:manage', 'quality_plan:approve',
     'quality_inspection:read', 'quality_inspection:create',
     'quality_inspection:record', 'quality_inspection:complete',
     'quality_inspection:cancel', 'quality_inspection:override_release',
+}
+#: T-Q5b：绑定全局枚举的字段 → enum_type_id
+ENUM_BINDINGS = {
+    ('inspection_plan', 'inspection_type'): 'quality_inspection_type',
+    ('inspection', 'inspection_type'): 'quality_inspection_type',
+    ('inspection_characteristic', 'severity'): 'quality_severity',
+    ('inspection_line', 'severity'): 'quality_severity',
 }
 CRUD_SUFFIXES = ('create', 'read', 'update', 'delete')
 #: 审计派生虚拟字段（meta/core/audit_derived_fields.py 全对象统一注入，非 DDL 列）
@@ -57,10 +64,7 @@ ALLOWED_VALUE_HELP_RELATION_GAPS = {
     ('inspection', 'batch_id'),
     ('inspection', 'serial_id'),
 }
-ALLOWED_DUPLICATE_LOCAL_ENUMS = {
-    ('inspection_plan', 'inspection_type'),
-    ('inspection', 'inspection_type'),
-}
+ALLOWED_DUPLICATE_LOCAL_ENUMS = set()
 ALLOWED_ENUM_FIELDS = {
     'inspection_characteristic': {'data_type', 'severity', 'status'},
     'inspection_plan': {'inspection_type', 'status'},
@@ -203,7 +207,11 @@ def test_tq9_1_ui_view_config_present():
 
 def test_tq9_2_permissions_match_v344_and_auto_crud():
     v344_codes = {code for code, _label in v344.PERMISSIONS}
-    assert v344_codes == QUALITY_PERMISSIONS
+    # T-Q5d：v344 的 9 条不动，新增 2 条 read 码由 v635 迁移补齐
+    assert v344_codes <= QUALITY_PERMISSIONS
+    assert QUALITY_PERMISSIONS - v344_codes == {
+        'quality_characteristic:read', 'quality_plan:read',
+    }
     declared = set()
     for name, data in _all_schemas().items():
         auth = ((data.get('authorization') or {}).get('permissions') or {})
@@ -251,8 +259,9 @@ def test_tq9_3_value_help_relation_gaps_allowlist():
     insp_type = [f for f in _all_schemas()['inspection']['fields']
                  if f.get('id') == 'inspection_type'][0]
     assert _enum_values(plan_type) == _enum_values(insp_type)
-    assert ('inspection_plan', 'inspection_type') in duplicate_local_enums
-    assert ('inspection', 'inspection_type') in duplicate_local_enums
+    # T-Q5b：inspection_type 已绑定 quality_inspection_type 枚举，不再属本地重复枚举
+    assert ('inspection_plan', 'inspection_type') not in duplicate_local_enums
+    assert ('inspection', 'inspection_type') not in duplicate_local_enums
     assert duplicate_local_enums <= (
         ALLOWED_DUPLICATE_LOCAL_ENUMS | {
             (name, fid) for name, fields in ALLOWED_ENUM_FIELDS.items()
@@ -261,6 +270,7 @@ def test_tq9_3_value_help_relation_gaps_allowlist():
 
 
 def test_tq9_4_enum_fields_inventory():
+    bound_seen = set()
     for name, data in _all_schemas().items():
         enum_fields = {
             f.get('id') for f in (data.get('fields') or [])
@@ -270,8 +280,47 @@ def test_tq9_4_enum_fields_inventory():
         for field in (data.get('fields') or []):
             if not _enum_values(field):
                 continue
-            assert not field.get('value_help'), (name, field.get('id'))
             assert len(_enum_values(field)) == len(set(_enum_values(field)))
+            key = (name, field.get('id'))
+            expected_enum = ENUM_BINDINGS.get(key)
+            if expected_enum is None:
+                assert not field.get('value_help'), key
+                continue
+            value_help = field.get('value_help') or {}
+            source = value_help.get('source') or {}
+            behavior = value_help.get('behavior') or {}
+            assert source.get('type') == 'enum', key
+            assert source.get('enum_type_id') == expected_enum, key
+            assert source.get('sort_by') == 'sort_order', key
+            assert behavior.get('multiple') is False, key
+            assert behavior.get('validation') is True, key
+            assert behavior.get('binding_strength') == 'strict', key
+            bound_seen.add(key)
+    assert bound_seen == set(ENUM_BINDINGS)
+
+
+def test_tq5b_enum_seed_and_reserved_value_annotations():
+    """T-Q5b：绑定枚举由迁移种子落库；预留值 label 显式标注「预留」。"""
+    from meta.migrations import v635__quality_metadata_alignment as v635
+
+    seed = {item['id']: {v[0] for v in item['values']} for item in v635.ENUM_TYPES}
+    schemas = _all_schemas()
+    for (name, fid), enum_type_id in ENUM_BINDINGS.items():
+        field = [f for f in schemas[name]['fields'] if f.get('id') == fid][0]
+        assert set(_enum_values(field)) == seed[enum_type_id], (name, fid)
+
+    reserved = {
+        ('inspection_plan', 'inspection_type'): {'production'},
+        ('inspection', 'inspection_type'): {'production'},
+        ('inspection', 'source_doc_type'): {'delivery', 'inventory', 'production'},
+        ('inspection', 'sampling_method'): {'fixed', 'percentage', 'aql'},
+    }
+    for (name, fid), codes in reserved.items():
+        field = [f for f in schemas[name]['fields'] if f.get('id') == fid][0]
+        labels = {item.get('value'): item.get('label') or ''
+                  for item in (field.get('enum_values') or [])}
+        for code in codes:
+            assert '预留' in labels[code], (name, fid, code, labels[code])
 
 
 def test_tq9_5_no_json_fields():

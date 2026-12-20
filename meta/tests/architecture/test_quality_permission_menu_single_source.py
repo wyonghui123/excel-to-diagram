@@ -18,6 +18,7 @@ import pytest
 
 from meta.migrations import v344__quality_inspection_seed as v344
 from meta.migrations import v632__quality_master_data_alignment as v632
+from meta.migrations import v635__quality_metadata_alignment as v635
 from meta.tests.shared.schema_subset import create_tables
 
 pytestmark = pytest.mark.unit
@@ -33,21 +34,28 @@ TABLES = (
 )
 
 QUALITY_PERMISSIONS = {
-    'quality_characteristic:manage',
-    'quality_plan:manage', 'quality_plan:approve',
+    'quality_characteristic:read', 'quality_characteristic:manage',
+    'quality_plan:read', 'quality_plan:manage', 'quality_plan:approve',
     'quality_inspection:read', 'quality_inspection:create',
     'quality_inspection:record', 'quality_inspection:complete',
     'quality_inspection:cancel', 'quality_inspection:override_release',
 }
 
+#: v635 后默认权限集（read 权限码细分：查看者仅 read，manage 仅编辑者）
 VIEWER_GRANTS = {
-    'quality_inspection:read', 'quality_characteristic:manage',
-    'quality_plan:manage',
+    'quality_inspection:read', 'quality_characteristic:read',
+    'quality_plan:read',
 }
 EDITOR_GRANTS = VIEWER_GRANTS | {
+    'quality_characteristic:manage', 'quality_plan:manage',
+    'quality_plan:approve',
     'quality_inspection:create', 'quality_inspection:record',
     'quality_inspection:complete', 'quality_inspection:cancel',
-    'quality_plan:approve',
+}
+MENU_REQUIRED = {
+    'quality-characteristics': ['quality_characteristic:read'],
+    'quality-inspection-plans': ['quality_plan:read'],
+    'quality-inspections': ['quality_inspection:read'],
 }
 
 OLD_MENU_CODES = (
@@ -104,7 +112,7 @@ def _seed_legacy(conn):
         "'CASE-{DATE:yyyymm}-{SEQ:4}', 'created_at', 1, 'error', 'active')")
 
 
-def _make_db(tmp_path):
+def _make_db(tmp_path, apply_v635=True):
     path = tmp_path / 'quality_single_source.db'
     conn = sqlite3.connect(str(path))
     create_tables(conn, list(TABLES))
@@ -113,6 +121,8 @@ def _make_db(tmp_path):
     conn.close()
     assert v344.migrate(str(path)) is True
     assert v632.migrate(str(path)) is True
+    if apply_v635:
+        assert v635.migrate(str(path)) is True
     return path
 
 
@@ -136,6 +146,11 @@ def test_permissions_and_default_set_grants(tmp_path):
         assert _grants(conn, '编辑者') & QUALITY_PERMISSIONS == EDITOR_GRANTS
         assert 'quality_inspection:override_release' not in _grants(conn, '编辑者')
         assert 'quality_inspection:override_release' not in _grants(conn, '查看者')
+        # T-Q5d：查看者不得持有 manage 授权
+        viewer_grants = _grants(conn, '查看者') & QUALITY_PERMISSIONS
+        assert 'quality_characteristic:manage' not in viewer_grants
+        assert 'quality_plan:manage' not in viewer_grants
+        assert 'quality_plan:approve' not in viewer_grants
         # 默认权限集不再含旧 inspection* 授权，旧权限行仍保留
         for name in ('查看者', '编辑者'):
             assert not {c for c in _grants(conn, name)
@@ -168,6 +183,8 @@ def test_quality_menus_upserted_and_old_menus_removed(tmp_path):
             assert required and all(code in QUALITY_PERMISSIONS
                                     for code in required)
             assert all(code.startswith('quality_') for code in required)
+            # T-Q5d：菜单仅要求对应 read 码（查看者可见、创建按钮仍受 manage/create 控制）
+            assert required == MENU_REQUIRED[row[0]], (row[0], required)
             object_types = json.loads(row[9])
             assert object_types
             assert row[10] in object_types
@@ -185,7 +202,7 @@ def test_quality_menus_upserted_and_old_menus_removed(tmp_path):
 
 
 def test_v632_rerun_idempotent_and_case_no_bound(tmp_path):
-    path = _make_db(tmp_path)
+    path = _make_db(tmp_path, apply_v635=False)
     conn = sqlite3.connect(str(path))
     try:
         seq_id = conn.execute(
@@ -211,6 +228,53 @@ def test_v632_rerun_idempotent_and_case_no_bound(tmp_path):
     finally:
         conn.close()
     assert after == before
+
+
+def test_v635_enum_seed_idempotent_and_rollback(tmp_path):
+    path = _make_db(tmp_path)
+    conn = sqlite3.connect(str(path))
+    try:
+        for type_id, codes in (
+                ('quality_inspection_type', {'receiving', 'inventory', 'production'}),
+                ('quality_severity', {'critical', 'major', 'minor'})):
+            assert conn.execute(
+                'SELECT COUNT(*) FROM enum_types WHERE id=?', (type_id,)).fetchone()[0] == 1
+            actual = {row[0] for row in conn.execute(
+                'SELECT code FROM enum_values WHERE enum_type_id=?', (type_id,))}
+            assert actual == codes, (type_id, actual)
+        snapshot_sql = (
+            'SELECT (SELECT COUNT(*) FROM permissions), '
+            '(SELECT COUNT(*) FROM permission_set_permissions), '
+            '(SELECT COUNT(*) FROM enum_types), '
+            '(SELECT COUNT(*) FROM enum_values), '
+            "(SELECT required_permissions FROM menus WHERE menu_code='quality-inspections')")
+        before = conn.execute(snapshot_sql).fetchone()
+    finally:
+        conn.close()
+
+    assert v635.verify(str(path)) is True
+    assert v635.migrate(str(path)) is True
+    assert v635.verify(str(path)) is True
+    conn = sqlite3.connect(str(path))
+    try:
+        after = conn.execute(snapshot_sql).fetchone()
+    finally:
+        conn.close()
+    assert after == before
+
+    assert v635.rollback(str(path)) is True
+    # 回滚后恢复 v632 基线：v632.verify 通过，新权限/枚举已移除
+    assert v632.verify(str(path)) is True
+    conn = sqlite3.connect(str(path))
+    try:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM permissions WHERE code IN "
+            "('quality_characteristic:read', 'quality_plan:read')").fetchone()[0] == 0
+        assert conn.execute(
+            "SELECT COUNT(*) FROM enum_types WHERE id IN "
+            "('quality_inspection_type', 'quality_severity')").fetchone()[0] == 0
+    finally:
+        conn.close()
 
 
 def test_static_yaml_script_api_single_source():

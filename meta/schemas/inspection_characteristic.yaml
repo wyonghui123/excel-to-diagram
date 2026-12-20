@@ -22,8 +22,8 @@ aspects: [audit_aspect]
 authorization:
   check: true
   permissions:
-    read: quality_characteristic:manage
-    list: quality_characteristic:manage
+    read: quality_characteristic:read
+    list: quality_characteristic:read
     create: quality_characteristic:manage
     update: quality_characteristic:manage
     delete: quality_characteristic:manage
@@ -242,6 +242,17 @@ fields:
       - value: minor
         label: 次要
         color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: quality_severity
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
     semantics:
       meaning: 检验项严重度
       filterable: true

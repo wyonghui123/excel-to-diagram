@@ -137,8 +137,19 @@ fields:
         label: 库存检验
         color: warning
       - value: production
-        label: 生产检验（P1）
+        label: 生产检验（P1 预留）
         color: muted
+    value_help:
+      source:
+        type: enum
+        enum_type_id: quality_inspection_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
     semantics:
       meaning: 检验类型
       filterable: true
@@ -159,13 +170,13 @@ fields:
       - value: receipt
         label: 收货
       - value: delivery
-        label: 交货
+        label: 交货（P1 预留）
       - value: inventory
-        label: 库存
+        label: 库存（P1 预留）
       - value: manual
         label: 手工
       - value: production
-        label: 生产（P1）
+        label: 生产（P1 预留）
     semantics:
       meaning: 来源单据类型
       filterable: true
@@ -388,13 +399,13 @@ fields:
         label: 全检
         color: success
       - value: fixed
-        label: 固定样本（P1）
+        label: 固定样本（P1 预留）
         color: muted
       - value: percentage
-        label: 百分比（P1）
+        label: 百分比（P1 预留）
         color: muted
       - value: aql
-        label: AQL（P1）
+        label: AQL（P1 预留）
         color: muted
     semantics:
       meaning: 抽样方式

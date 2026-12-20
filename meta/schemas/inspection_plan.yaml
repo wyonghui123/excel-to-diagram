@@ -39,8 +39,8 @@ document:
 authorization:
   check: true
   permissions:
-    read: quality_plan:manage
-    list: quality_plan:manage
+    read: quality_plan:read
+    list: quality_plan:read
     create: quality_plan:manage
     update: quality_plan:manage
     delete: quality_plan:manage
@@ -146,8 +146,19 @@ fields:
         label: 库存检验
         color: warning
       - value: production
-        label: 生产检验（P1）
+        label: 生产检验（P1 预留）
         color: muted
+    value_help:
+      source:
+        type: enum
+        enum_type_id: quality_inspection_type
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
     semantics:
       meaning: 检验类型
       filterable: true

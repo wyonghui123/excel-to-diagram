@@ -197,6 +197,17 @@ fields:
       - value: minor
         label: 次要
         color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: quality_severity
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
     semantics:
       meaning: 严重度快照
       immutable: true
