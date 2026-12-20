@@ -6,11 +6,13 @@
     plan_hash 防重放 + 状态查询；
   · 包导入 plan（零写入）与 apply：复用扩展包/配置包 owner 契约与预览，
     apply 前必须通过 release_gate 审批环境变量（fail-closed）；
-  · 组件写入只接已存在 owner 适配器（type_dictionary / doc_conversion），
-    未接适配器的组件 fail-closed；不重写领域发布事务；
+  · 组件写入只接已存在 owner 适配器（type_dictionary / numbering /
+    control_parameter / line_type_assignment / doc_conversion /
+    attribute_dictionary / rule_model），未接适配器的组件 fail-closed；
+    不重写领域发布事务；
   · code_extension 代码产物仍走环境发布（release_history / code_release_id），
     本服务不安装代码；种子只引用不写入（独立 L4 轨）；
-  · Export：指定租户配置行（type_dictionary / doc_conversion）→ 确定性
+  · Export：指定租户配置行（component 封闭集合，仅导出有行实体）→ 确定性
     CP manifest zip 与摘要（可回灌 plan/apply 做跨租户分发）。
 """
 from __future__ import annotations
