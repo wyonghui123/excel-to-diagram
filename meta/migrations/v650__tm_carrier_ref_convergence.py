@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库回退本迁移对象（生产不执行 down migration）。
 """v615：承运商身份收敛（carrier_id 列 + 按名称/party 精确回填 + 能力唯一键迁移）。
 
 依据：docs/specs/spec-tm-masterdata-followup-2026-12-18.md MD-T3
@@ -19,6 +20,7 @@ import yaml
 from meta.migrations._migration_schema import (
     has_table,
     has_view,
+    index_names,
     table_columns,
 )
 
@@ -201,6 +203,14 @@ def migrate_conn(conn: sqlite3.Connection) -> bool:
     return True
 
 
+def requires_tables() -> list:
+    return []
+
+
+def prerequisites() -> list:
+    return []
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
     path = Path(db_path)
     if not path.exists():
@@ -296,9 +306,7 @@ def verify_conn(conn: sqlite3.Connection) -> bool:
                             % (table, unresolved, id_column))
 
     if has_table(conn, 'carrier_capability'):
-        indexes = {row[0] for row in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='index' "
-            "AND tbl_name='carrier_capability'").fetchall()}
+        indexes = set(index_names(conn, 'carrier_capability'))
         if 'uq_carrier_capability_carrier' not in indexes:
             problems.append('缺少唯一索引 uq_carrier_capability_carrier')
 
@@ -377,6 +385,6 @@ def migrate_pg(data_source):
     return run_pg_migration_conn(data_source, migrate_conn)
 
 
-if __name__ == '__main__':  # pragma: no cover
+if __name__ == '__main__':  # coverage: no cover
     if len(sys.argv) >= 2:
         print(migrate(sys.argv[1]))

@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """[v623 2026-12-18] 组织域元数据枚举注册（OD-P0）。
 
 依据:
@@ -14,30 +14,37 @@
 """
 import json
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 from meta.core.org_domain_enums import ENUMS, ENUM_TYPE_IDS, ENUM_VALUE_METADATA
+from meta.migrations._migration_schema import has_table
+
+
+def _now() -> str:
+    return datetime.now().replace(microsecond=0).isoformat(' ')
 
 
 def _table_exists(conn, name):
-    row = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone()
-    return row is not None
+    checker = getattr(conn, 'schema_has_table', None)
+    if callable(checker):
+        return bool(checker(name))
+    return has_table(conn, name)
 
 
 def _do_enums(conn):
     if not _table_exists(conn, 'enum_types') or not _table_exists(conn, 'enum_values'):
         print('  - [SKIP] enum_types / enum_values 不存在')
         return
+    now = _now()
     for enum_type_id, enum_type_name, values in ENUMS:
         if not conn.execute(
                 'SELECT 1 FROM enum_types WHERE id=?', (enum_type_id,)).fetchone():
             conn.execute(
                 'INSERT INTO enum_types (id, name, category, mutability, '
                 'dimension_schema, description, created_at) '
-                "VALUES (?, ?, 'business', 'extensible', NULL, ?, datetime('now'))",
-                (enum_type_id, enum_type_name, enum_type_name))
+                "VALUES (?, ?, 'business', 'extensible', NULL, ?, ?)",
+                (enum_type_id, enum_type_name, enum_type_name, now))
             print('  + INSERT enum_type {0}'.format(enum_type_id))
         for sort_order, (code, name, name_en) in enumerate(values, start=1):
             if conn.execute(
@@ -49,8 +56,8 @@ def _do_enums(conn):
             conn.execute(
                 'INSERT INTO enum_values (enum_type_id, code, name, name_en, '
                 'sort_order, is_active, is_system, metadata, created_at) '
-                "VALUES (?, ?, ?, ?, ?, 1, 0, ?, datetime('now'))",
-                (enum_type_id, code, name, name_en, sort_order, meta_json))
+                'VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)',
+                (enum_type_id, code, name, name_en, sort_order, meta_json, now))
             print('    + INSERT enum_value {0}.{1}'.format(enum_type_id, code))
 
 
@@ -64,6 +71,19 @@ def _do_remove_enums(conn):
     conn.execute('DELETE FROM enum_types WHERE id IN ({0})'.format(
         placeholders), ENUM_TYPE_IDS)
     print('  - DELETE {0} 个枚举类型'.format(len(ENUM_TYPE_IDS)))
+
+
+def requires_tables() -> list:
+    return []
+
+
+def prerequisites() -> list:
+    return []
+
+
+def migrate_conn(conn):
+    _do_enums(conn)
+    return True
 
 
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
@@ -105,6 +125,11 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
 
 
 downgrade = rollback
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)
 
 
 def verify(db_path: Path) -> bool:

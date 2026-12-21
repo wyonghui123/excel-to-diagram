@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库回退本迁移对象（生产不执行 down migration）。
 """[v626 2026-12-18] 多用途组织层级：建表 + 回填初始层级 + 双读 parity（OD-P2）。
 
 依据: docs/specs/spec-org-domain-unification-2026-12-18.md §2.4 / §3 P2-1~P2-3 / §4
@@ -17,9 +18,19 @@
   删除 org_hierarchy_closures/nodes/versions/defs 与冲突表（旧表不变）。
 """
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 from meta.core import org_domain
+from meta.migrations._migration_schema import (
+    has_table,
+    migrate_ddl,
+    table_columns,
+)
+
+
+def _now() -> str:
+    return datetime.now().replace(microsecond=0).isoformat(' ')
 
 CONFLICT_TABLE = 'org_hierarchy_backfill_conflicts'
 DEFAULT_EFFECTIVE_FROM = '1970-01-01'
@@ -30,7 +41,7 @@ DDL = (
     '''CREATE TABLE IF NOT EXISTS org_hierarchy_defs (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     code VARCHAR(50) NOT NULL,
     name VARCHAR(100) NOT NULL,
     purpose VARCHAR(32) NOT NULL CHECK (purpose IN ('security', 'management', 'reporting', 'procurement', 'establishment')),
@@ -48,7 +59,7 @@ DDL = (
     '''CREATE TABLE IF NOT EXISTS org_hierarchy_versions (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     hierarchy_id INTEGER NOT NULL,
     version_no INTEGER NOT NULL,
     effective_from DATETIME NOT NULL,
@@ -66,7 +77,7 @@ DDL = (
     '''CREATE TABLE IF NOT EXISTS org_hierarchy_nodes (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     hierarchy_id INTEGER NOT NULL,
     version_id INTEGER NOT NULL,
     org_entity VARCHAR(16) NOT NULL CHECK (org_entity IN ('org', 'org_unit')),
@@ -83,7 +94,7 @@ DDL = (
     '''CREATE TABLE IF NOT EXISTS org_hierarchy_closures (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     hierarchy_id INTEGER NOT NULL,
     version_id INTEGER NOT NULL,
     ancestor_entity VARCHAR(16) NOT NULL CHECK (ancestor_entity IN ('org', 'org_unit')),
@@ -134,27 +145,33 @@ INDEXES = (
 
 
 def _table_exists(conn, name):
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    checker = getattr(conn, 'schema_has_table', None)
+    if callable(checker):
+        return bool(checker(name))
+    return has_table(conn, name)
 
 
 def _columns(conn, table):
     if not _table_exists(conn, table):
         return set()
-    return {row[1] for row in conn.execute('PRAGMA table_info({0})'.format(table))}
+    checker = getattr(conn, 'schema_table_columns', None)
+    if callable(checker):
+        return set(checker(table))
+    return set(table_columns(conn, table))
 
 
 def _ensure_conflict_table(conn):
-    conn.execute(
+    ddl = (
         'CREATE TABLE IF NOT EXISTS {0} ('
-        'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+        'id INTEGER PRIMARY KEY, '
         'hierarchy_code VARCHAR(50), '
         'org_entity VARCHAR(16), '
         'org_id INTEGER, '
         'reason TEXT, '
         'resolved INTEGER NOT NULL DEFAULT 0, '
-        "created_at DATETIME DEFAULT (datetime('now')))".format(CONFLICT_TABLE))
+        'created_at DATETIME DEFAULT CURRENT_TIMESTAMP)'
+    ).format(CONFLICT_TABLE)
+    conn.execute(migrate_ddl(conn, ddl))
 
 
 def _record_conflict(conn, hierarchy_code, org_entity, org_id, reason):
@@ -187,9 +204,8 @@ def _ensure_version(conn, hierarchy_id):
     cursor = conn.execute(
         'INSERT INTO org_hierarchy_versions '
         '(tenant_id, hierarchy_id, version_no, effective_from, status, '
-        'published_at, change_note) VALUES (1, ?, 1, ?, ?, '
-        "datetime('now'), ?)",
-        (hierarchy_id, DEFAULT_EFFECTIVE_FROM, 'published',
+        'published_at, change_note) VALUES (1, ?, 1, ?, ?, ?, ?)',
+        (hierarchy_id, DEFAULT_EFFECTIVE_FROM, 'published', _now(),
          'OD-P2 初始回填'))
     print('  + CREATE version hierarchy#{0} v1'.format(hierarchy_id))
     return cursor.lastrowid, True
@@ -253,8 +269,7 @@ def _org_rows(conn):
         has_kind = False
     rows = conn.execute(
         'SELECT {0} FROM orgs ORDER BY id'.format(', '.join(select_cols))).fetchall()
-    has_le_fn = _table_exists(conn, 'org_functions') and conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='org_functions'").fetchone()
+    has_le_fn = _table_exists(conn, 'org_functions')
     le_org_ids = set()
     if has_le_fn:
         le_org_ids = {
@@ -359,7 +374,7 @@ def _backfill(conn):
 
 def _apply(conn):
     for ddl in DDL:
-        conn.execute(ddl)
+        conn.execute(migrate_ddl(conn, ddl))
     for ddl in INDEXES:
         conn.execute(ddl)
     _backfill(conn)
@@ -368,6 +383,14 @@ def _apply(conn):
 def migrate_conn(conn):
     _apply(conn)
     return True
+
+
+def requires_tables() -> list:
+    return []
+
+
+def prerequisites() -> list:
+    return []
 
 
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
@@ -604,3 +627,8 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
 
 
 downgrade = rollback
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

@@ -1,4 +1,5 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库回退本迁移对象（生产不执行 down migration）。
 """[v624 2026-12-18] 组织分型字段 + 回填 + 冲突报告（OD-P1）。
 
 依据:
@@ -23,6 +24,12 @@ import sqlite3
 from pathlib import Path
 
 from meta.core import org_domain
+from meta.migrations._migration_schema import (
+    has_table,
+    index_names,
+    migrate_ddl,
+    table_columns,
+)
 
 ORG_TABLE = 'orgs'
 FUNCTION_TABLE = 'org_functions'
@@ -37,27 +44,32 @@ ORG_COLUMNS = (
 
 
 def _table_exists(conn, name):
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    checker = getattr(conn, 'schema_has_table', None)
+    if callable(checker):
+        return bool(checker(name))
+    return has_table(conn, name)
 
 
 def _columns(conn, table):
     if not _table_exists(conn, table):
         return set()
-    return {row[1] for row in conn.execute('PRAGMA table_info({0})'.format(table))}
+    checker = getattr(conn, 'schema_table_columns', None)
+    if callable(checker):
+        return set(checker(table))
+    return set(table_columns(conn, table))
 
 
 def _index_exists(conn, name):
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='index' AND name=?", (name,)
-    ).fetchone() is not None
+    try:
+        return name in set(index_names(conn, ORG_TABLE))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _ensure_conflict_table(conn):
-    conn.execute(
+    ddl = (
         'CREATE TABLE IF NOT EXISTS {0} ('
-        'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+        'id INTEGER PRIMARY KEY, '
         'org_id INTEGER NOT NULL, '
         'org_type VARCHAR(64), '
         'has_legal_entity_function INTEGER NOT NULL DEFAULT 0, '
@@ -65,7 +77,9 @@ def _ensure_conflict_table(conn):
         'resolved_subtype VARCHAR(32), '
         'reason TEXT, '
         'resolved INTEGER NOT NULL DEFAULT 0, '
-        "created_at DATETIME DEFAULT (datetime('now')))".format(CONFLICT_TABLE))
+        'created_at DATETIME DEFAULT CURRENT_TIMESTAMP)'
+    ).format(CONFLICT_TABLE)
+    conn.execute(migrate_ddl(conn, ddl))
 
 
 def _add_columns(conn):
@@ -170,6 +184,14 @@ def _apply(conn):
 def migrate_conn(conn):
     _apply(conn)
     return True
+
+
+def requires_tables() -> list:
+    return []
+
+
+def prerequisites() -> list:
+    return []
 
 
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
@@ -299,3 +321,8 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
 
 
 downgrade = rollback
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

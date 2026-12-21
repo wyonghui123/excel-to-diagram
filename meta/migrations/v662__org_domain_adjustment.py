@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库回退本迁移对象（生产不执行 down migration）。
 """[v627 2026-12-18] 组织生效版本与组织调整：建表 + 初始化 version 1（OD-P3）。
 
 依据: docs/specs/spec-org-domain-unification-2026-12-18.md §2.5 / §3 P3-1 / §4
@@ -23,6 +24,11 @@ from pathlib import Path
 
 from meta.core import org_domain
 from meta.migrations import _seed_helper
+from meta.migrations._migration_schema import (
+    has_table,
+    migrate_ddl,
+    table_columns,
+)
 
 INITIAL_EFFECTIVE_FROM = '1970-01-01'
 
@@ -46,7 +52,7 @@ DDL = (
     '''CREATE TABLE IF NOT EXISTS org_adjustments (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     adjustment_no VARCHAR(40) NOT NULL,
     title VARCHAR(200) NOT NULL,
     effective_date DATETIME NOT NULL,
@@ -73,7 +79,7 @@ DDL = (
     '''CREATE TABLE IF NOT EXISTS org_adjustment_items (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     adjustment_id INTEGER NOT NULL,
     item_type VARCHAR(32) NOT NULL CHECK (item_type IN ('create_org', 'update_org', 'deactivate_org', 'activate_org', 'move_parent', 'change_manager', 'change_subtype', 'publish_hierarchy')),
     target_entity VARCHAR(16) NOT NULL CHECK (target_entity IN ('org', 'org_unit')),
@@ -91,7 +97,7 @@ DDL = (
     '''CREATE TABLE IF NOT EXISTS org_entity_versions (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     org_entity VARCHAR(16) NOT NULL CHECK (org_entity IN ('org', 'org_unit')),
     org_id INTEGER NOT NULL,
     version_no INTEGER NOT NULL,
@@ -152,15 +158,19 @@ ALL_INDEXES = (
 
 
 def _table_exists(conn, name):
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    checker = getattr(conn, 'schema_has_table', None)
+    if callable(checker):
+        return bool(checker(name))
+    return has_table(conn, name)
 
 
 def _columns(conn, table):
     if not _table_exists(conn, table):
         return set()
-    return {row[1] for row in conn.execute('PRAGMA table_info({0})'.format(table))}
+    checker = getattr(conn, 'schema_table_columns', None)
+    if callable(checker):
+        return set(checker(table))
+    return set(table_columns(conn, table))
 
 
 def _org_unit_kind():
@@ -277,7 +287,7 @@ def _backfill(conn):
 
 def _apply(conn):
     for ddl in DDL:
-        conn.execute(ddl)
+        conn.execute(migrate_ddl(conn, ddl))
     for ddl in INDEXES:
         conn.execute(ddl)
     _seed_helper.ensure_permissions(conn, PERMISSION_SEEDS)
@@ -287,6 +297,14 @@ def _apply(conn):
 def migrate_conn(conn):
     _apply(conn)
     return True
+
+
+def requires_tables() -> list:
+    return []
+
+
+def prerequisites() -> list:
+    return []
 
 
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
@@ -470,3 +488,8 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
 
 
 downgrade = rollback
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

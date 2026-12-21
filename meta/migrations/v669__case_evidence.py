@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 通用举证表 DDL / 索引 / 触发器 + 业务字典与权限种子，按平台既有口径直写。
-"""v607 —— 通用举证 `case_evidence`（append-only，多态主体）。
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库删除本迁移新建的表/触发器/索引与种子（生产不执行 down migration）。
+"""v669 —— 通用举证 `case_evidence`（append-only，多态主体）。
 
 依据:
   docs/specs/spec-commerce-after-sales-customer-service-2026-12-17.md §2.3 / §2.4 / §8 T3
@@ -34,7 +35,7 @@ from meta.migrations._migration_schema import (
     trigger_exists as _ms_trigger_exists,
 )
 
-MIGRATION_NAME = 'v607__case_evidence'
+MIGRATION_NAME = 'v669__case_evidence'
 SEED_AT = '2026-12-17 00:00:00'
 
 ENUM_TYPE_TABLE = 'enum_types'
@@ -237,18 +238,26 @@ def migrate_conn(conn):
     return {'table': True}
 
 
+def requires_tables() -> list:
+    return []
+
+
+def prerequisites() -> list:
+    return []
+
+
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v607] DB 不存在: %s' % path)
+        print('[v669] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v607] 开始: 通用举证 case_evidence')
+        print('[v669] 开始: 通用举证 case_evidence')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        print('[v607] 迁移提交完成')
+        print('[v669] 迁移提交完成')
         return True
     except Exception:
         conn.rollback()
@@ -272,9 +281,9 @@ def verify_conn(conn):
                     (enum_type_id,)).fetchone():
                 problems.append('缺 enum_type: %s' % enum_type_id)
     if problems:
-        print('[v607 verify] FAIL: ' + '；'.join(problems))
+        print('[v669 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v607 verify] OK: case_evidence + 触发器 + 5 业务字典 + 3 权限')
+    print('[v669 verify] OK: case_evidence + 触发器 + 5 业务字典 + 3 权限')
     return True
 
 
@@ -292,7 +301,7 @@ def verify(db_path):
 def rollback(db_path):
     path = Path(db_path)
     if not path.exists():
-        print('[v607 rollback] DB 不存在: %s' % path)
+        print('[v669 rollback] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
@@ -315,7 +324,7 @@ def rollback(db_path):
                 conn.execute(
                     'DELETE FROM %s WHERE code=?' % PERMISSION_TABLE, (code,))
         conn.commit()
-        print('[v607 rollback] 已回滚 case_evidence')
+        print('[v669 rollback] 已回滚 case_evidence')
         return True
     except Exception:
         conn.rollback()

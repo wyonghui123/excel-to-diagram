@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 控制参数与业务字典（enum_types / enum_values）按平台既有口径直写。
-"""v606 —— 交易域售后 P0：6 条控制参数 + 3 组业务字典。
+"""v668 —— 交易域售后 P0：6 条控制参数 + 3 组业务字典。
 
 依据:
   docs/specs/spec-commerce-after-sales-customer-service-2026-12-17.md §2.4 / §4.4 / §8 T1
@@ -30,7 +30,7 @@ from meta.migrations._migration_schema import (
     table_columns as _ms_table_columns,
 )
 
-MIGRATION_NAME = 'v606__after_sale_p0_params'
+MIGRATION_NAME = 'v668__after_sale_p0_params'
 SEED_AT = '2026-12-17 00:00:00'
 
 TENANT_ID = 1
@@ -191,18 +191,26 @@ def migrate_conn(conn):
     return {'params': params, 'enum_values': enums}
 
 
+def requires_tables() -> list:
+    return []
+
+
+def prerequisites() -> list:
+    return []
+
+
 def migrate(db_path, skip_backup=False):
     path = Path(db_path)
     if not path.exists():
-        print('[v606] DB 不存在: %s' % path)
+        print('[v668] DB 不存在: %s' % path)
         return False
     conn = sqlite3.connect(str(path), timeout=60)
     try:
-        print('[v606] 开始: 交易域售后 P0 控制参数与业务字典')
+        print('[v668] 开始: 交易域售后 P0 控制参数与业务字典')
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        print('[v606] 迁移提交完成')
+        print('[v668] 迁移提交完成')
         return True
     except Exception:
         conn.rollback()
@@ -237,9 +245,9 @@ def verify_conn(conn):
                     (enum_type_id,)).fetchone():
                 problems.append('缺 enum_type: %s' % enum_type_id)
     if problems:
-        print('[v606 verify] FAIL: ' + '；'.join(problems))
+        print('[v668 verify] FAIL: ' + '；'.join(problems))
         return False
-    print('[v606 verify] OK: 6 参数 / 3 业务字典')
+    print('[v668 verify] OK: 6 参数 / 3 业务字典')
     return True
 
 
@@ -283,7 +291,7 @@ def rollback(db_path):
                     'DELETE FROM %s WHERE id=?' % ENUM_TYPE_TABLE,
                     (enum_type_id,))
         conn.commit()
-        print('[v606 rollback] 已回滚参数与业务字典')
+        print('[v668 rollback] 已回滚参数与业务字典')
         return True
     except Exception:
         conn.rollback()

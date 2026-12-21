@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库回退本迁移对象（生产不执行 down migration）。
 """[v628 2026-12-18] 岗位汇报线 + 组织角色分派：建表 + 回填 + verify/rollback（OD-P4-1）。
 
 依据: docs/specs/spec-org-domain-unification-2026-12-18.md §2.6 / §3 OD-P4-1 / §4
@@ -23,6 +24,11 @@ import sqlite3
 from pathlib import Path
 
 from meta.core import org_domain
+from meta.migrations._migration_schema import (
+    has_table,
+    migrate_ddl,
+    table_columns,
+)
 
 POSITION_TABLE = 'position'
 EDGE_TABLE = 'position_hierarchy_edges'
@@ -35,7 +41,7 @@ DDL = (
     '''CREATE TABLE IF NOT EXISTS position_hierarchy_edges (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     hierarchy_type_code VARCHAR(32) NOT NULL CHECK (hierarchy_type_code IN ('reports_to', 'matrix', 'project')),
     position_id INTEGER NOT NULL,
     reports_to_position_id INTEGER NOT NULL,
@@ -50,7 +56,7 @@ DDL = (
     '''CREATE TABLE IF NOT EXISTS org_role_assignments (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     org_entity VARCHAR(16) NOT NULL CHECK (org_entity IN ('org', 'org_unit')),
     org_id INTEGER NOT NULL,
     role_code VARCHAR(32) NOT NULL CHECK (role_code IN ('manager')),
@@ -106,15 +112,19 @@ ALL_INDEXES = (
 
 
 def _table_exists(conn, name):
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    checker = getattr(conn, 'schema_has_table', None)
+    if callable(checker):
+        return bool(checker(name))
+    return has_table(conn, name)
 
 
 def _columns(conn, table):
     if not _table_exists(conn, table):
         return set()
-    return {row[1] for row in conn.execute('PRAGMA table_info({0})'.format(table))}
+    checker = getattr(conn, 'schema_table_columns', None)
+    if callable(checker):
+        return set(checker(table))
+    return set(table_columns(conn, table))
 
 
 def _edge_tenant(conn):
@@ -201,7 +211,7 @@ def _backfill_roles(conn):
 
 def _apply(conn):
     for ddl in DDL:
-        conn.execute(ddl)
+        conn.execute(migrate_ddl(conn, ddl))
     for ddl in INDEXES:
         conn.execute(ddl)
     _backfill_edges(conn)
@@ -211,6 +221,14 @@ def _apply(conn):
 def migrate_conn(conn):
     _apply(conn)
     return True
+
+
+def requires_tables() -> list:
+    return []
+
+
+def prerequisites() -> list:
+    return []
 
 
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
@@ -429,3 +447,8 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
 
 
 downgrade = rollback
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

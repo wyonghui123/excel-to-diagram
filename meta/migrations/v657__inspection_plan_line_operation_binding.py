@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库回退本迁移对象（生产不执行 down migration）。
 """v622：inspection_plan_lines 工艺/工序适用范围字段（PE-M4）。
 
 依据：docs/specs/spec-mes-masterdata-followup-2026-12-18.md PE-M4
@@ -44,6 +45,14 @@ def migrate_conn(conn: sqlite3.Connection) -> bool:
     for statement in INDEXES:
         conn.execute(statement)
     return True
+
+
+def requires_tables() -> list:
+    return []
+
+
+def prerequisites() -> list:
+    return []
 
 
 def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
@@ -144,6 +153,6 @@ def migrate_pg(data_source):
     return run_pg_migration_conn(data_source, migrate_conn)
 
 
-if __name__ == '__main__':  # pragma: no cover
+if __name__ == '__main__':  # coverage: no cover
     if len(sys.argv) >= 2:
         print(migrate(sys.argv[1]))

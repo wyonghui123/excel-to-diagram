@@ -39,6 +39,15 @@ def sqlite_ddl_with_autoincrement(ddl):
     return ddl
 
 
+def migrate_ddl(conn, ddl):
+    """按连接方言返回建表 DDL：SQLite 还原自增主键，PG 用 SERIAL。"""
+    if _is_pg(conn):
+        if isinstance(ddl, str):
+            return ddl.replace('id INTEGER PRIMARY KEY', 'id SERIAL PRIMARY KEY')
+        return ddl
+    return sqlite_ddl_with_autoincrement(ddl)
+
+
 def has_table(conn, name: str) -> bool:
     if _is_pg(conn):
         return conn.schema_has_table(name)

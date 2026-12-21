@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库回退本迁移对象（生产不执行 down migration）。
 """[v625 2026-12-18] employees.org_id 主雇佣法人投影回填/校验（OD-P1）。
 
 依据: docs/specs/spec-org-domain-unification-2026-12-18.md §2.3 / §2.4 / §4
@@ -17,32 +18,44 @@
 import sqlite3
 from pathlib import Path
 
+from meta.migrations._migration_schema import (
+    has_table,
+    migrate_ddl,
+    table_columns,
+)
+
 CONFLICT_TABLE = 'employee_org_projection_conflicts'
 
 
 def _table_exists(conn, name):
-    return conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone() is not None
+    checker = getattr(conn, 'schema_has_table', None)
+    if callable(checker):
+        return bool(checker(name))
+    return has_table(conn, name)
 
 
 def _columns(conn, table):
     if not _table_exists(conn, table):
         return set()
-    return {row[1] for row in conn.execute('PRAGMA table_info({0})'.format(table))}
+    checker = getattr(conn, 'schema_table_columns', None)
+    if callable(checker):
+        return set(checker(table))
+    return set(table_columns(conn, table))
 
 
 def _ensure_conflict_table(conn):
-    conn.execute(
+    ddl = (
         'CREATE TABLE IF NOT EXISTS {0} ('
-        'id INTEGER PRIMARY KEY AUTOINCREMENT, '
+        'id INTEGER PRIMARY KEY, '
         'employee_id INTEGER NOT NULL, '
         'tenant_id INTEGER, '
         'old_org_id INTEGER, '
         'target_legal_entity_id INTEGER, '
         'reason TEXT, '
         'resolved INTEGER NOT NULL DEFAULT 0, '
-        "created_at DATETIME DEFAULT (datetime('now')))".format(CONFLICT_TABLE))
+        'created_at DATETIME DEFAULT CURRENT_TIMESTAMP)'
+    ).format(CONFLICT_TABLE)
+    conn.execute(migrate_ddl(conn, ddl))
 
 
 def _resolve_primary(conn, employee_id, tenant_id):
@@ -142,6 +155,14 @@ def migrate_conn(conn):
     return True
 
 
+def requires_tables() -> list:
+    return []
+
+
+def prerequisites() -> list:
+    return []
+
+
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
     if not db_path.exists():
         print('[v625] DB 不存在: {0}'.format(db_path))
@@ -227,3 +248,8 @@ def rollback(db_path: Path, skip_backup: bool = False) -> bool:
 
 
 downgrade = rollback
+
+
+def migrate_pg(data_source):
+    from meta.migrations._pg_migration_shim import run_pg_migration_conn
+    return run_pg_migration_conn(data_source, migrate_conn)

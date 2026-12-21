@@ -8,9 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from meta.migrations import v606__after_sale_p0_params as v606
-from meta.migrations import v607__case_evidence as v607
-from meta.migrations import v608__channel_after_sale_links as v608
+from meta.migrations import v668__after_sale_p0_params as v606
+from meta.migrations import v669__case_evidence as v607
+from meta.migrations import v670__channel_after_sale_links as v608
 from meta.migrations import v609__omni_task_kind_after_sale as v609
 from meta.services import case_evidence_service as evidence_svc
 from meta.services.omni_after_sale_service import OmniAfterSaleService

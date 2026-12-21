@@ -12,9 +12,16 @@
 """
 import sqlite3
 import sys
+from datetime import datetime
 from pathlib import Path
 
+from meta.migrations._migration_schema import has_table
+
 MIGRATION_NAME = 'v665__tm_masterdata_enum_bindings'
+
+
+def _now() -> str:
+    return datetime.now().replace(microsecond=0).isoformat(' ')
 
 ENUM_TYPES = (
     ('carrier_qualification_type', '承运商资质类型', (
@@ -50,24 +57,25 @@ ENUM_TYPE_IDS = tuple(item[0] for item in ENUM_TYPES)
 
 
 def _table_exists(conn, name):
-    row = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
-    ).fetchone()
-    return row is not None
+    checker = getattr(conn, 'schema_has_table', None)
+    if callable(checker):
+        return bool(checker(name))
+    return has_table(conn, name)
 
 
 def _do_enums(conn):
     if not _table_exists(conn, 'enum_types') or not _table_exists(conn, 'enum_values'):
         print('  - [SKIP] enum_types / enum_values 不存在')
         return
+    now = _now()
     for enum_type_id, enum_type_name, values in ENUM_TYPES:
         if not conn.execute(
                 'SELECT 1 FROM enum_types WHERE id=?', (enum_type_id,)).fetchone():
             conn.execute(
                 'INSERT INTO enum_types (id, name, category, mutability, '
                 'dimension_schema, description, created_at) '
-                "VALUES (?, ?, 'business', 'extensible', NULL, ?, datetime('now'))",
-                (enum_type_id, enum_type_name, enum_type_name))
+                "VALUES (?, ?, 'business', 'extensible', NULL, ?, ?)",
+                (enum_type_id, enum_type_name, enum_type_name, now))
             print('  + INSERT enum_type %s' % enum_type_id)
         for sort_order, (code, name, name_en) in enumerate(values, start=1):
             if conn.execute(
@@ -77,8 +85,8 @@ def _do_enums(conn):
             conn.execute(
                 'INSERT INTO enum_values (enum_type_id, code, name, name_en, '
                 'sort_order, is_active, is_system, metadata, created_at) '
-                "VALUES (?, ?, ?, ?, ?, 1, 0, NULL, datetime('now'))",
-                (enum_type_id, code, name, name_en, sort_order))
+                'VALUES (?, ?, ?, ?, ?, 1, 0, NULL, ?)',
+                (enum_type_id, code, name, name_en, sort_order, now))
             print('    + INSERT enum_value %s.%s' % (enum_type_id, code))
 
 
@@ -96,6 +104,14 @@ def _do_remove_enums(conn):
 def migrate_conn(conn):
     _do_enums(conn)
     return True
+
+
+def requires_tables() -> list:
+    return []
+
+
+def prerequisites() -> list:
+    return []
 
 
 def migrate(db_path, skip_backup=False):  # noqa: ARG001
@@ -187,6 +203,6 @@ def migrate_pg(data_source):
     return run_pg_migration_conn(data_source, migrate_conn)
 
 
-if __name__ == '__main__':  # pragma: no cover
+if __name__ == '__main__':  # coverage: no cover
     if len(sys.argv) >= 2:
         print(migrate(sys.argv[1]))

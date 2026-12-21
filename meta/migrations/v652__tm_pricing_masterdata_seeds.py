@@ -172,6 +172,14 @@ def migrate_conn(conn: sqlite3.Connection) -> bool:
     return True
 
 
+def requires_tables() -> list:
+    return []
+
+
+def prerequisites() -> list:
+    return []
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
     path = Path(db_path)
     if not path.exists():
@@ -351,6 +359,6 @@ def migrate_pg(data_source):
     return run_pg_migration_conn(data_source, migrate_conn)
 
 
-if __name__ == '__main__':  # pragma: no cover
+if __name__ == '__main__':  # coverage: no cover
     if len(sys.argv) >= 2:
         print(migrate(sys.argv[1]))
