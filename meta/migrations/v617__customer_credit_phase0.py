@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Sequence, Tuple
 from meta.migrations._migration_schema import (
     has_table as _ms_has_table,
     index_names as _ms_index_names,
+    sqlite_ddl_with_autoincrement as _ms_ddl,
     table_columns as _ms_table_columns,
 )
 
@@ -41,7 +42,7 @@ TABLE_DDL: Dict[str, str] = {
 CREATE TABLE IF NOT EXISTS customer_credit_profiles (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     customer_account_id INTEGER NOT NULL,
     sales_org_id INTEGER,
     scope_key VARCHAR(64) NOT NULL,
@@ -65,7 +66,7 @@ CREATE TABLE IF NOT EXISTS customer_credit_profiles (
 CREATE TABLE IF NOT EXISTS customer_credit_check_logs (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     check_no VARCHAR(64) NOT NULL,
     customer_account_id INTEGER NOT NULL,
     sales_org_id INTEGER,
@@ -104,7 +105,7 @@ CREATE TABLE IF NOT EXISTS customer_credit_check_logs (
 CREATE TABLE IF NOT EXISTS customer_credit_release_requests (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     request_no VARCHAR(64) NOT NULL,
     customer_account_id INTEGER NOT NULL,
     sales_org_id INTEGER,
@@ -449,6 +450,15 @@ def _do_seeds(conn) -> None:
     seed.ensure_control_params(conn, CONTROL_PARAM_SEEDS)
 
 
+def requires_tables() -> list:
+    return ['enum_types', 'enum_values', 'permissions',
+            'control_parameter_defs', 'control_parameter_values']
+
+
+def prerequisites() -> list:
+    return []
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -457,7 +467,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
     conn = _connect(db_path)
     try:
         for table in TABLES:
-            conn.execute(TABLE_DDL[table])
+            conn.execute(_ms_ddl(TABLE_DDL[table]))
         for sql in INDEX_SQLS:
             conn.execute(sql)
         _do_seeds(conn)

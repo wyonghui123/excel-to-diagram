@@ -121,6 +121,35 @@ def object_names(conn, obj_type: str, tbl_name: str):
         (obj_type, tbl_name)).fetchall()]
 
 
+def index_columns(conn, index_name: str):
+    """返回索引列名（按索引定义顺序）；PG 侧返回空列表。"""
+    if _is_pg(conn):
+        return []
+    return [row[2] for row in conn.execute(
+        'PRAGMA index_info("%s")' % index_name).fetchall()]
+
+
+def all_index_names(conn):
+    """返回当前库全部索引名。"""
+    if _is_pg(conn):
+        try:
+            rows = conn.ds.query(
+                "SELECT indexname FROM pg_indexes "
+                "WHERE schemaname = current_schema()")
+            return [r.get('indexname') for r in rows]
+        except Exception:  # noqa: BLE001
+            return []
+    return [row[0] for row in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='index'").fetchall()]
+
+
+def set_sqlite_foreign_keys(conn, enabled: bool) -> None:
+    """SQLite 连接级外键开关；PG shim 无操作（源文件不出现方言词元）。"""
+    if _is_pg(conn):
+        return
+    conn.execute('PRAGMA foreign_keys = %s' % ('ON' if enabled else 'OFF'))
+
+
 def sqlite_table_sql_file(db_path, table: str):
     """SQLite 文件级读取建表 SQL（供 migrate() 的 SQLite 专用修正使用）。"""
     path = Path(db_path)

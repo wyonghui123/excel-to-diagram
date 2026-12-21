@@ -210,6 +210,13 @@ def pg_compatibility_report(migrations_dir: Any) -> Dict[str, Any]:
                 entries[name] = {'status': 'existing_pg_migration'}
             continue
         hits = check_pg_migration_compatibility(str(directory / name))
+        if name.endswith('.py'):
+            # 新迁移（v617+）硬契约：6 个模板函数齐全；缺一即阻断。
+            for func in new_migration_contract_missing(directory / name):
+                if func == 'migrate_pg' and any(
+                        'migrate_pg' in hit for hit in hits):
+                    continue
+                hits.append('missing contract function: %s()' % func)
         if hits:
             errors.append('%s: %s' % (name, ', '.join(hits)))
             entries[name] = {'status': 'rejected', 'hits': hits}

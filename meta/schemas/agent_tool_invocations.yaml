@@ -1,4 +1,4 @@
-# Agent 工具调用证据 agent_tool_invocations（runtime-managed，DDL 归 v639）— PR-1.5 / spec §4.3.7
+# Agent 工具调用证据 agent_tool_invocations（runtime-managed，DDL 归 v667）— PR-1.5 / spec §4.3.7
 id: agent_tool_invocations
 name: Agent工具调用证据
 table_name: agent_tool_invocations

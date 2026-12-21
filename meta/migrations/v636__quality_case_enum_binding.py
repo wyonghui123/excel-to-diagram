@@ -64,17 +64,15 @@ def prerequisites() -> list:
 
 
 def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return datetime.now().replace(microsecond=0).isoformat(' ')
 
 
 def _table_exists(conn, table: str) -> bool:
     checker = getattr(conn, 'schema_has_table', None)
     if callable(checker):
         return bool(checker(table))
-    row = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-        (table,)).fetchone()
-    return row is not None
+    from meta.migrations._migration_schema import has_table
+    return has_table(conn, table)
 
 
 def _rows(conn, sql: str, params: Sequence[Any] = ()) -> List[tuple]:

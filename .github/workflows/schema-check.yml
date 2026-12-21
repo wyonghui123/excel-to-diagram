@@ -24,6 +24,12 @@ on:
       - 'config/monitoring/**'
       - 'meta/core/db_backends.py'
       - 'meta/core/pg_rls.py'
+      - 'meta/migrations/**'
+      - 'meta/core/migration_policy.py'
+      - 'meta/core/migration_runner.py'
+      - 'meta/tools/metadata_gate.py'
+      - 'tools/migration_lint.py'
+      - 'tools/migration_lint.legacy.yaml'
   push:
     branches: [ main ]
     paths:
@@ -45,6 +51,12 @@ on:
       - 'config/monitoring/**'
       - 'meta/core/db_backends.py'
       - 'meta/core/pg_rls.py'
+      - 'meta/migrations/**'
+      - 'meta/core/migration_policy.py'
+      - 'meta/core/migration_runner.py'
+      - 'meta/tools/metadata_gate.py'
+      - 'tools/migration_lint.py'
+      - 'tools/migration_lint.legacy.yaml'
   workflow_dispatch:
 
 jobs:
@@ -81,9 +93,9 @@ jobs:
       run: |
         python meta/tools/pg_readiness_report.py --check
 
-    - name: Check migration policy (version uniqueness / PG coverage)
+    - name: Check migration policy (version uniqueness / contract / migrate_pg / lint)
       run: |
-        python -m meta.tools.metadata_gate --steps migration_policy
+        python -m meta.tools.metadata_gate --steps migration_policy,migration_lint
 
     - name: Check rule model metadata audit (strict)
       run: |

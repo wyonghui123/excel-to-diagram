@@ -1,19 +1,19 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 迁移探针用例直接用 sqlite3 建临时库并查表/唯一键/索引。
-"""v639 迁移测试：agent_principals / agent_runs / agent_tool_invocations。"""
+"""v667 迁移测试：agent_principals / agent_runs / agent_tool_invocations。"""
 from __future__ import annotations
 
 import sqlite3
 
 import pytest
 
-from meta.migrations import v639__agent_governance_tables as mig
+from meta.migrations import v667__agent_governance_tables as mig
 
 pytestmark = pytest.mark.unit
 
 
 def _make_db(tmp_path):
-    db_path = tmp_path / 'v639.db'
+    db_path = tmp_path / 'v667.db'
     sqlite3.connect(str(db_path)).close()
     return db_path
 

@@ -6,11 +6,21 @@ import pytest
 
 from meta.core import migration_policy as policy
 from meta.core import migration_runner as mr
+from meta.tools import metadata_gate
 
 pytestmark = pytest.mark.unit
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / 'migrations'
 PG_SCHEMA = Path(__file__).resolve().parents[3] / 'schemas' / 'generated_schema_pg.sql'
+
+_FULL_CONTRACT = (
+    'def requires_tables():\n    return []\n\n'
+    'def prerequisites():\n    return []\n\n'
+    'def migrate(db_path):\n    return True\n\n'
+    'def verify(db_path):\n    return True\n\n'
+    'def rollback(db_path):\n    return True\n\n'
+    'def migrate_pg(data_source):\n    return True\n'
+)
 
 
 def test_migration_version_single_owner_reexported_by_runner():
@@ -77,7 +87,7 @@ def test_pg_compatibility_report_classifies_legacy_and_new(tmp_path):
     assert any('v617' in item for item in report['warnings'])
 
     (tmp_path / 'v617__new_missing_pg.py').write_text(
-        'def migrate_pg(data_source):\n    return True\n', encoding='utf-8')
+        _FULL_CONTRACT, encoding='utf-8')
     report = policy.pg_compatibility_report(tmp_path)
     assert report['ok'] is True
 
@@ -115,3 +125,42 @@ def test_new_migration_contract_template_complete(tmp_path):
         MIGRATIONS_DIR / 'v605__decision_table_tables.py')
     assert policy.new_migration_contract_missing(
         tmp_path / 'no_such_migration.py') == ['file_missing']
+
+
+def test_new_migration_missing_contract_functions_fails(tmp_path):
+    (tmp_path / 'v617__missing_contract.py').write_text(
+        'def migrate_pg(data_source):\n    return True\n', encoding='utf-8')
+    report = policy.pg_compatibility_report(tmp_path)
+    assert report['ok'] is False
+    joined = ' '.join(report['errors'])
+    for func in ('requires_tables', 'prerequisites', 'migrate', 'verify',
+                 'rollback'):
+        assert 'missing contract function: %s()' % func in joined
+
+
+def test_metadata_gate_migration_policy_blocks_duplicate_and_contract_gap(
+        tmp_path):
+    dup_dir = tmp_path / 'dup'
+    dup_dir.mkdir()
+    (dup_dir / 'v617__a.py').write_text(_FULL_CONTRACT, encoding='utf-8')
+    (dup_dir / 'v617__b.py').write_text(_FULL_CONTRACT, encoding='utf-8')
+    report = metadata_gate.run_gate(
+        ['migration_policy'], runner=lambda argv: {'returncode': 0},
+        migrations_dir=dup_dir)
+    assert report['ok'] is False
+    errors = report['steps'][0]['detail']['errors']
+    assert any('v617 重复版本号' in item for item in errors)
+
+    gap_dir = tmp_path / 'gap'
+    gap_dir.mkdir()
+    (gap_dir / 'v617__gap.py').write_text(
+        _FULL_CONTRACT.replace('def requires_tables():\n    return []\n\n', ''),
+        encoding='utf-8')
+    report = metadata_gate.run_gate(
+        ['migration_policy'], runner=lambda argv: {'returncode': 0},
+        migrations_dir=gap_dir)
+    assert report['ok'] is False
+    errors = report['steps'][0]['detail']['errors']
+    assert any('v617__gap.py' in item
+               and 'missing contract function: requires_tables()' in item
+               for item in errors)

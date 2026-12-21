@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Sequence, Tuple
 
 from meta.migrations._migration_schema import (
     has_table as _ms_has_table,
+    sqlite_ddl_with_autoincrement as _ms_ddl,
     table_columns as _ms_table_columns,
 )
 from meta.migrations._seed_helper import (
@@ -44,7 +45,7 @@ NEW_TABLES: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
 CREATE TABLE IF NOT EXISTS absence_eligibility_profiles (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     code VARCHAR(40) NOT NULL,
     name VARCHAR(128) NOT NULL,
     org_id INTEGER,
@@ -69,7 +70,7 @@ CREATE TABLE IF NOT EXISTS absence_eligibility_profiles (
 CREATE TABLE IF NOT EXISTS time_entry_codes (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     code VARCHAR(40) NOT NULL,
     name VARCHAR(128) NOT NULL,
     category VARCHAR(16) NOT NULL DEFAULT 'WORK' CHECK (category IN ('WORK', 'OVERTIME', 'ABSENCE', 'MANUAL')),
@@ -214,7 +215,7 @@ def _insert_row(conn, table: str, row: Dict[str, Any]) -> None:
 
 def _create_tables(conn: sqlite3.Connection) -> None:
     for table, ddl, indexes in NEW_TABLES:
-        conn.execute(ddl)
+        conn.execute(_ms_ddl(ddl))
         for sql in indexes:
             conn.execute(sql)
         print('  + TABLE %s' % table)
@@ -330,6 +331,17 @@ def migrate_conn(conn: sqlite3.Connection) -> bool:
     ensure_menu(conn, MENUS, group_code=GROUP_CODE)
     _do_grants(conn)
     return True
+
+
+def requires_tables() -> list:
+    return ['absence_plans', 'attendance_payroll_input_lines',
+            'enum_types', 'enum_values',
+            'permissions', 'permission_sets', 'permission_set_permissions',
+            'permission_set_menu_permissions', 'menus']
+
+
+def prerequisites() -> list:
+    return []
 
 
 def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001

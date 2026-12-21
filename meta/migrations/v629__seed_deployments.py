@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Tuple
 
 from meta.migrations import _seed_helper as seed_helper
+from meta.migrations._migration_schema import sqlite_ddl_with_autoincrement as _ms_ddl
 
 TABLE = 'seed_deployments'
 
@@ -44,7 +45,7 @@ PERMISSIONS: Tuple[Tuple[str, str], ...] = (
 
 _CREATE_TABLE_SQLITE = """
 CREATE TABLE IF NOT EXISTS seed_deployments (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    id              INTEGER PRIMARY KEY,
     tenant_id       INTEGER NOT NULL DEFAULT 0,
     env             TEXT NOT NULL DEFAULT 'default',
     seed_code       TEXT NOT NULL,
@@ -111,7 +112,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        conn.execute(_CREATE_TABLE_SQLITE)
+        conn.execute(_ms_ddl(_CREATE_TABLE_SQLITE))
         for index_sql in _INDEX_SQL:
             conn.execute(index_sql)
         seed_helper.ensure_permissions(conn, PERMISSIONS)

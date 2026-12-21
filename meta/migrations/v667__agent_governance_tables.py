@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 迁移拥有 agent_principals/agent_runs/agent_tool_invocations 的 DDL 与索引（runtime-managed）。
 # [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库删除本迁移新建的索引/表（生产不执行 down migration）。
-"""v639 — Agent 治理三表（PR-1.5 / TG-1.4，spec §4.3.7/§4.4.4/§9.2–§9.3）。
+"""v667 — Agent 治理三表（PR-1.5 / TG-1.4，spec §4.3.7/§4.4.4/§9.2–§9.3）。
 
 范围：
   1. agent_principals（主体：principal_code 唯一；无 token/凭证明文；credential_mode 固定 short_lived）；
@@ -211,7 +211,7 @@ def _connect(db_path):
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
-        print('[v639] FAIL: DB 不存在')
+        print('[v667] FAIL: DB 不存在')
         return False
     conn = _connect(db_path)
     try:
@@ -220,7 +220,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         for index_sql in _INDEX_SQL:
             conn.execute(index_sql)
         conn.commit()
-        print('[v639] 完成: Agent 治理三表就绪')
+        print('[v667] 完成: Agent 治理三表就绪')
         return True
     except Exception:
         conn.rollback()
@@ -232,7 +232,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
 def verify(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
-        print('[v639 verify] FAIL: DB 不存在')
+        print('[v667 verify] FAIL: DB 不存在')
         return False
     conn = _connect(db_path)
     try:
@@ -241,23 +241,23 @@ def verify(db_path) -> bool:
         )
         for table in TABLES:
             if not has_table(conn, table):
-                print('[v639 verify] FAIL: 缺表 {0}'.format(table))
+                print('[v667 verify] FAIL: 缺表 {0}'.format(table))
                 return False
             columns = set(table_columns(conn, table))
             missing = [c for c in REQUIRED_COLUMNS_BY_TABLE[table]
                        if c not in columns]
             if missing:
-                print('[v639 verify] FAIL: {0} 缺列 {1}'.format(
+                print('[v667 verify] FAIL: {0} 缺列 {1}'.format(
                     table, ', '.join(missing)))
                 return False
             indexes = set(index_names(conn, table))
             missing_idx = [idx for idx in EXPECTED_INDEXES_BY_TABLE[table]
                            if idx not in indexes]
             if missing_idx:
-                print('[v639 verify] FAIL: {0} 缺索引 {1}'.format(
+                print('[v667 verify] FAIL: {0} 缺索引 {1}'.format(
                     table, ', '.join(missing_idx)))
                 return False
-        print('[v639 verify] PASS')
+        print('[v667 verify] PASS')
         return True
     finally:
         conn.close()
@@ -274,7 +274,7 @@ def rollback(db_path) -> bool:
         for table in reversed(TABLES):
             conn.execute("DROP TABLE IF EXISTS {0}".format(table))
         conn.commit()
-        print('[v639 rollback] 完成（删除 Agent 治理三表）')
+        print('[v667 rollback] 完成（删除 Agent 治理三表）')
         return True
     finally:
         conn.close()

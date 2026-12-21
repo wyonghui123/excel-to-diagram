@@ -1,4 +1,4 @@
-# Agent 运行 agent_runs（runtime-managed，DDL 归 v639）— PR-1.5 / spec §4.3.7
+# Agent 运行 agent_runs（runtime-managed，DDL 归 v667）— PR-1.5 / spec §4.3.7
 id: agent_runs
 name: Agent运行记录
 table_name: agent_runs

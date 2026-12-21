@@ -1,19 +1,19 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 迁移探针用例直接用 sqlite3 建临时库并查表/唯一键/权限种子。
-"""v638 迁移测试：package_registry_artifacts + registry:publish 权限种子。"""
+"""v666 迁移测试：package_registry_artifacts + registry:publish 权限种子。"""
 from __future__ import annotations
 
 import sqlite3
 
 import pytest
 
-from meta.migrations import v638__package_registry_tables as mig
+from meta.migrations import v666__package_registry_tables as mig
 
 pytestmark = pytest.mark.unit
 
 
 def _make_db(tmp_path):
-    db_path = tmp_path / 'v638.db'
+    db_path = tmp_path / 'v666.db'
     conn = sqlite3.connect(str(db_path))
     conn.execute(
         'CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT UNIQUE, '

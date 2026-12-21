@@ -58,6 +58,16 @@ repos:
         files: ^meta/schemas/.*\.(yaml|yml|sql)$
         stages: [pre-commit]
 
+      # 5a. 迁移政策硬门禁：重复版本 / 新迁移 6 契约函数 / migrate_pg / lint
+      #     与 CI schema-check 同款，阻断在提交前。
+      - id: migration-policy-gate
+        name: Migration policy gate (duplicate / contract / migrate_pg / lint)
+        entry: python -m meta.tools.metadata_gate --steps migration_policy,migration_lint
+        language: system
+        pass_filenames: false
+        files: ^(meta/migrations/.*\.(py|sql)|meta/core/migration_(policy|runner)\.py|meta/tools/metadata_gate\.py|tools/migration_lint\.py|tools/migration_lint\.legacy\.yaml)$
+        stages: [pre-commit]
+
       # 5b. 租户表注册表漂移检查（与 CI schema-check 同款）
       #     漏跑 gen_tenant_tables.py 会让 is_tenant_scoped 反向默认失效（表被当共享表）
       - id: tenant-tables-drift

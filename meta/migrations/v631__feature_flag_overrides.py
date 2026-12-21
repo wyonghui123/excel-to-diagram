@@ -17,6 +17,8 @@ import sqlite3
 from pathlib import Path
 from typing import Tuple
 
+from meta.migrations._migration_schema import sqlite_ddl_with_autoincrement as _ms_ddl
+
 TABLE = 'feature_flag_overrides'
 
 REQUIRED_COLUMNS: Tuple[str, ...] = (
@@ -29,7 +31,7 @@ EXPECTED_INDEXES: Tuple[str, ...] = (
 
 _CREATE_TABLE_SQLITE = """
 CREATE TABLE IF NOT EXISTS feature_flag_overrides (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    id         INTEGER PRIMARY KEY,
     flag_name  TEXT NOT NULL,
     state      TEXT NOT NULL DEFAULT 'off',
     updated_by TEXT NOT NULL DEFAULT 'system',
@@ -74,7 +76,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        conn.execute(_CREATE_TABLE_SQLITE)
+        conn.execute(_ms_ddl(_CREATE_TABLE_SQLITE))
         for index_sql in _INDEX_SQL:
             conn.execute(index_sql)
         conn.commit()

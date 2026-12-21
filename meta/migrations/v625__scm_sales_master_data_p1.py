@@ -22,6 +22,8 @@ from typing import Any, Dict, List, Sequence, Tuple
 
 from meta.migrations._migration_schema import (
     has_table as _ms_has_table,
+    index_names as _ms_index_names,
+    sqlite_ddl_with_autoincrement as _ms_ddl,
     table_columns as _ms_table_columns,
 )
 from meta.migrations._seed_helper import (
@@ -41,7 +43,7 @@ NEW_TABLES: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
 CREATE TABLE IF NOT EXISTS supplier_item_infos (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY,
     code VARCHAR(64) NOT NULL,
     supplier_party_id INTEGER NOT NULL,
     supplier_account_id INTEGER,
@@ -158,7 +160,7 @@ def _insert_row(conn, table: str, row: Dict[str, Any]) -> None:
 
 def _create_tables(conn: sqlite3.Connection) -> None:
     for table, ddl, indexes in NEW_TABLES:
-        conn.execute(ddl)
+        conn.execute(_ms_ddl(ddl))
         for sql in indexes:
             conn.execute(sql)
         print('  + TABLE %s' % table)
@@ -288,6 +290,16 @@ def migrate_conn(conn: sqlite3.Connection) -> bool:
     return True
 
 
+def requires_tables() -> list:
+    return ['items', 'rate_tables', 'permissions', 'permission_sets',
+            'permission_set_permissions', 'permission_set_menu_permissions',
+            'menus']
+
+
+def prerequisites() -> list:
+    return []
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
     path = Path(db_path)
     if not path.exists():
@@ -324,10 +336,7 @@ def verify(db_path) -> bool:
             for name in _REQUIRED_TABLE_COLUMNS:
                 if name not in cols:
                     problems.append('缺列: %s.%s' % (table, name))
-            indexes = {
-                row[0] for row in conn.execute(
-                    "SELECT name FROM sqlite_master WHERE type='index' "
-                    "AND tbl_name = ?", (table,))}
+            indexes = set(_ms_index_names(conn, table))
             for index_name in _REQUIRED_INDEXES:
                 if index_name not in indexes:
                     problems.append('缺索引: %s' % index_name)

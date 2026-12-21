@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 迁移按 YAML 声明用 SchemaGenerator 建表、扩列并播种 AQL 基线方案（幂等）。
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库回退本迁移新建/扩列对象与种子（生产不执行 down migration）。
 """v647 — AQL 抽样方案主数据建表、选择器/快照扩列与基线种子（P2-5 / T-Q8 P2-B1）。
 
 依据: docs/specs/spec-quality-master-data-2026-12-20.md §11.3 P2-B1
@@ -192,7 +193,7 @@ SEED_ROWS = build_seed_rows()
 
 
 def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return datetime.now().replace(microsecond=0).isoformat(' ')
 
 
 def _bootstrap() -> None:
@@ -343,6 +344,15 @@ def migrate_conn(conn) -> bool:
     return True
 
 
+def requires_tables() -> list:
+    return ['enum_types', 'enum_values', 'inspection_plans',
+            'inspection_plan_lines', 'inspections']
+
+
+def prerequisites() -> list:
+    return ['v344__quality_inspection_seed.py']
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
@@ -351,11 +361,12 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
     conn = sqlite3.connect(str(db_path), timeout=60)
     try:
         print('[v647] 开始: AQL 抽样方案建表/扩列/枚举/基线种子')
-        conn.execute('PRAGMA foreign_keys = OFF')
+        from meta.migrations._migration_schema import set_sqlite_foreign_keys
+        set_sqlite_foreign_keys(conn, False)
         conn.execute('BEGIN IMMEDIATE')
         migrate_conn(conn)
         conn.commit()
-        conn.execute('PRAGMA foreign_keys = ON')
+        set_sqlite_foreign_keys(conn, True)
         print('[v647] 完成')
         return True
     except Exception as exc:  # noqa: BLE001
@@ -377,12 +388,10 @@ def _verify_rows(conn) -> bool:
         if missing:
             print('[v647 verify] FAIL: %s 缺列 %s' % (table, sorted(missing)))
             ok = False
+    from meta.migrations._migration_schema import index_names
+    existing_indexes = set(index_names(conn, 'sampling_plans'))
     for index_name in _REQUIRED_INDEXES:
-        row = _one(
-            conn,
-            "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
-            (index_name,))
-        if not row:
+        if index_name not in existing_indexes:
             print('[v647 verify] FAIL: 缺索引 %s' % index_name)
             ok = False
     if _table_exists(conn, 'enum_types') and _table_exists(conn, 'enum_values'):

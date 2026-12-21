@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 迁移追加质量抽样字段物理列（DDL 扩列，幂等）。
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库回退本迁移追加的列（生产不执行 down migration）。
 """v639 — 检验计划头/行抽样字段扩列（P2-1 / T-Q8 P2-A）。
 
 依据: docs/specs/spec-quality-master-data-2026-12-20.md §11.3 P2-A

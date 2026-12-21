@@ -19,6 +19,8 @@ import sqlite3
 from pathlib import Path
 from typing import Tuple
 
+from meta.migrations._migration_schema import sqlite_ddl_with_autoincrement as _ms_ddl
+
 TABLE = 'extension_package_installations'
 
 REQUIRED_COLUMNS: Tuple[str, ...] = (
@@ -35,7 +37,7 @@ EXPECTED_INDEXES: Tuple[str, ...] = (
 
 _CREATE_TABLE_SQLITE = """
 CREATE TABLE IF NOT EXISTS extension_package_installations (
-    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    id                   INTEGER PRIMARY KEY,
     tenant_id            INTEGER NOT NULL DEFAULT 0,
     publisher            TEXT NOT NULL,
     namespace            TEXT NOT NULL,
@@ -97,7 +99,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = _connect(db_path)
     try:
-        conn.execute(_CREATE_TABLE_SQLITE)
+        conn.execute(_ms_ddl(_CREATE_TABLE_SQLITE))
         for index_sql in _INDEX_SQL:
             conn.execute(index_sql)
         conn.commit()

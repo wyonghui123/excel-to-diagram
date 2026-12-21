@@ -456,6 +456,19 @@ def migrate_conn(conn: sqlite3.Connection) -> bool:
     return True
 
 
+def requires_tables() -> list:
+    return ['employees', 'orgs', 'calendars', 'locations',
+            'attendance_work_time_systems', 'attendance_punch_rules',
+            'attendance_groups', 'attendance_punch_records',
+            'absence_types', 'absence_reasons',
+            'permissions', 'permission_sets', 'permission_set_permissions',
+            'permission_set_menu_permissions', 'menus']
+
+
+def prerequisites() -> list:
+    return []
+
+
 def migrate(db_path, skip_backup: bool = False) -> bool:  # noqa: ARG001
     path = Path(db_path)
     if not path.exists():

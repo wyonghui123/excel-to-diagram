@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 迁移追加设备校准门禁字段物理列（DDL 扩列，幂等）。
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库回退本迁移追加的列/索引（生产不执行 down migration）。
 """v645 — 检验计划/检验单设备校准快照字段扩列（P2-4b / T-Q7b）。
 
 依据: docs/specs/spec-quality-master-data-2026-12-20.md §11.2 P2-4b
@@ -19,7 +20,7 @@ import sqlite3
 from pathlib import Path
 from typing import Dict, List, Sequence, Tuple
 
-from meta.migrations._migration_schema import has_table, table_columns
+from meta.migrations._migration_schema import has_table, index_names, table_columns
 
 #: 表 → ((列定义 SQL, 列名), ...)
 EXTEND_COLUMNS: Dict[str, Tuple[Tuple[str, str], ...]] = {
@@ -55,12 +56,9 @@ def _columns(conn, table: str) -> set:
         return set()
 
 
-def _has_index(conn, index_name: str) -> bool:
+def _has_index(conn, table: str, index_name: str) -> bool:
     try:
-        row = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
-            (index_name,)).fetchone()
-        return row is not None
+        return index_name in set(index_names(conn, table))
     except Exception:  # noqa: BLE001 - PG 分支由迁移 shim 处理
         return False
 
@@ -79,7 +77,7 @@ def _extend_columns(conn) -> List[str]:
             print('  + ALTER TABLE %s ADD COLUMN %s' % (table, name))
             added.append('%s.%s' % (table, name))
     for table, index_name, column in EXTEND_INDEXES:
-        if not has_table(conn, table) or _has_index(conn, index_name):
+        if not has_table(conn, table) or _has_index(conn, table, index_name):
             continue
         conn.execute('CREATE INDEX IF NOT EXISTS %s ON %s(%s)'
                      % (index_name, table, column))
@@ -129,8 +127,8 @@ def verify(db_path) -> bool:
             for _ddl, name in columns:
                 if name not in existing:
                     problems.append('缺列: %s.%s' % (table, name))
-        for _table, index_name, _column in EXTEND_INDEXES:
-            if not _has_index(conn, index_name):
+        for index_table, index_name, _column in EXTEND_INDEXES:
+            if not _has_index(conn, index_table, index_name):
                 problems.append('缺索引: %s' % index_name)
         if problems:
             print('[v645 verify] FAIL: %s' % '; '.join(problems))

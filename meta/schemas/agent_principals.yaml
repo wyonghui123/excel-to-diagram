@@ -1,4 +1,4 @@
-# Agent 主体 agent_principals（runtime-managed，DDL 归 v639）— PR-1.5 / spec §4.3.7
+# Agent 主体 agent_principals（runtime-managed，DDL 归 v667）— PR-1.5 / spec §4.3.7
 id: agent_principals
 name: Agent主体
 table_name: agent_principals

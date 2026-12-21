@@ -1,4 +1,4 @@
-# 制品仓库 package_registry_artifacts（runtime-managed，DDL 归 v638）— PR-1.4 / spec §4.3.6
+# 制品仓库 package_registry_artifacts（runtime-managed，DDL 归 v666）— PR-1.4 / spec §4.3.6
 id: package_registry_artifacts
 name: 制品仓库制品
 table_name: package_registry_artifacts

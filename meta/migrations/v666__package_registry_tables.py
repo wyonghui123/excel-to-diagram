@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 迁移拥有 package_registry_artifacts 的 DDL 与索引（runtime-managed，不进 schema 基线）。
 # [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库删除本迁移新建的索引/表与权限种子（生产不执行 down migration）。
-"""v638 — 制品仓库表 package_registry_artifacts 与 registry:publish 权限种子（PR-1.4 / TG-1.3）。
+"""v666 — 制品仓库表 package_registry_artifacts 与 registry:publish 权限种子（PR-1.4 / TG-1.3）。
 
 范围：
   1. 新建 package_registry_artifacts（不可变制品索引：元数据/sha256/签名/SBOM/依赖摘要/状态）；
@@ -132,7 +132,7 @@ def _connect(db_path):
 def migrate(db_path, skip_backup: bool = False) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
-        print('[v638] FAIL: DB 不存在')
+        print('[v666] FAIL: DB 不存在')
         return False
     conn = _connect(db_path)
     try:
@@ -141,7 +141,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
             conn.execute(index_sql)
         seed_helper.ensure_permissions(conn, PERMISSIONS)
         conn.commit()
-        print('[v638] 完成: package_registry_artifacts 与 registry:publish 就绪')
+        print('[v666] 完成: package_registry_artifacts 与 registry:publish 就绪')
         return True
     except Exception:
         conn.rollback()
@@ -153,7 +153,7 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
 def verify(db_path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():
-        print('[v638 verify] FAIL: DB 不存在')
+        print('[v666 verify] FAIL: DB 不存在')
         return False
     conn = _connect(db_path)
     try:
@@ -161,27 +161,27 @@ def verify(db_path) -> bool:
             has_table, index_names, table_columns,
         )
         if not has_table(conn, TABLE):
-            print('[v638 verify] FAIL: 缺表 {0}'.format(TABLE))
+            print('[v666 verify] FAIL: 缺表 {0}'.format(TABLE))
             return False
         columns = set(table_columns(conn, TABLE))
         missing = [col for col in REQUIRED_COLUMNS if col not in columns]
         if missing:
-            print('[v638 verify] FAIL: 缺列 {0}'.format(', '.join(missing)))
+            print('[v666 verify] FAIL: 缺列 {0}'.format(', '.join(missing)))
             return False
         indexes = set(index_names(conn, TABLE))
         missing_idx = [
             idx for idx in EXPECTED_INDEXES_BY_TABLE[TABLE]
             if idx not in indexes]
         if missing_idx:
-            print('[v638 verify] FAIL: 缺索引 {0}'.format(
+            print('[v666 verify] FAIL: 缺索引 {0}'.format(
                 ', '.join(missing_idx)))
             return False
         problems = seed_helper.verify_permissions(
             conn, [code for code, _ in PERMISSIONS])
         if problems:
-            print('[v638 verify] FAIL: {0}'.format('; '.join(problems)))
+            print('[v666 verify] FAIL: {0}'.format('; '.join(problems)))
             return False
-        print('[v638 verify] PASS')
+        print('[v666 verify] PASS')
         return True
     finally:
         conn.close()
@@ -198,7 +198,7 @@ def rollback(db_path) -> bool:
         conn.execute("DROP TABLE IF EXISTS {0}".format(TABLE))
         seed_helper.delete_permissions(conn, [code for code, _ in PERMISSIONS])
         conn.commit()
-        print('[v638 rollback] 完成（删除制品仓库表与 registry:publish）')
+        print('[v666 rollback] 完成（删除制品仓库表与 registry:publish）')
         return True
     finally:
         conn.close()

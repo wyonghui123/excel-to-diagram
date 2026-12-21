@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 迁移按 YAML 声明用 SchemaGenerator 建表并播种枚举/编号/头类型（幂等）。
+# [ALLOW_DESTRUCTIVE] rollback 仅用于测试/开发库删除本迁移新建的空表与种子（生产不执行 down migration）。
 """v643 — 设备校准主数据建表与字典/编号种子（P2-4a）。
 
 依据: docs/specs/spec-quality-master-data-2026-12-20.md §11.2
@@ -35,6 +36,10 @@ MIGRATION_NAME = 'v643__quality_calibration_tables'
 TABLES = (
     ('equipment_calibration_specs', 'equipment_calibration_spec'),
     ('equipment_calibrations', 'equipment_calibration'),
+)
+
+_REQUIRED_TABLES = (
+    'enum_types', 'enum_values', 'number_sequences', 'type_definitions',
 )
 
 ENUM_TYPES = (
@@ -115,8 +120,16 @@ _REQUIRED_INDEXES = (
 )
 
 
+def requires_tables() -> list:
+    return list(_REQUIRED_TABLES)
+
+
+def prerequisites() -> list:
+    return ['v344__quality_inspection_seed.py']
+
+
 def _now() -> str:
-    return datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    return datetime.now().replace(microsecond=0).isoformat(' ')
 
 
 def _bootstrap() -> None:
@@ -125,10 +138,10 @@ def _bootstrap() -> None:
         sys.path.insert(0, str(root))
 
 
-def _generator():
+def _generator(dialect: str = 'sqlite'):
     _bootstrap()
     from meta.core.schema_generator import SchemaGenerator
-    return SchemaGenerator('sqlite')
+    return SchemaGenerator(dialect)
 
 
 def _object_by_table(table: str):
@@ -140,20 +153,34 @@ def _object_by_table(table: str):
     raise RuntimeError('声明缺对象: %s' % table)
 
 
-def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
+def _table_exists(conn, name: str) -> bool:
     checker = getattr(conn, 'schema_has_table', None)
     if callable(checker):
         return bool(checker(name))
-    row = conn.execute(
-        "SELECT type FROM sqlite_master WHERE name = ?", (name,)).fetchone()
-    return bool(row) and row[0] == 'table'
+    _bootstrap()
+    from meta.migrations._migration_schema import has_table
+    return has_table(conn, name)
 
 
-def _existing_columns(conn: sqlite3.Connection, table: str):
+def _existing_columns(conn, table: str):
     checker = getattr(conn, 'schema_table_columns', None)
     if callable(checker):
         return list(checker(table))
-    return [row[1] for row in conn.execute('PRAGMA table_info(%s)' % table)]
+    _bootstrap()
+    from meta.migrations._migration_schema import table_columns
+    return list(table_columns(conn, table))
+
+
+def _has_index(conn, index_name: str) -> bool:
+    _bootstrap()
+    from meta.migrations._migration_schema import index_names
+    for table, _object_id in TABLES:
+        try:
+            if index_name in set(index_names(conn, table)):
+                return True
+        except Exception:  # noqa: BLE001
+            continue
+    return False
 
 
 def _one(conn, sql: str, params=()):
@@ -165,8 +192,8 @@ def _one(conn, sql: str, params=()):
 # 子步骤
 # ────────────────────────────────────────────
 
-def _do_tables(conn: sqlite3.Connection) -> None:
-    generator = _generator()
+def _do_tables(conn, dialect: str = 'sqlite') -> None:
+    generator = _generator(dialect)
     for table, _object_id in TABLES:
         if _table_exists(conn, table):
             print('  - [SKIP] 表 %s 已存在' % table)
@@ -267,14 +294,16 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
     conn = sqlite3.connect(str(db_path), timeout=60)
     try:
         print('[v643] 开始: 设备校准主数据建表与字典/编号种子')
-        conn.execute('PRAGMA foreign_keys = OFF')
+        _bootstrap()
+        from meta.migrations._migration_schema import set_sqlite_foreign_keys
+        set_sqlite_foreign_keys(conn, False)
         conn.execute('BEGIN IMMEDIATE')
         _do_tables(conn)
         _do_enums(conn)
         _do_numbering(conn)
         _do_header_types(conn)
         conn.commit()
-        conn.execute('PRAGMA foreign_keys = ON')
+        set_sqlite_foreign_keys(conn, True)
         print('[v643] 完成')
         return True
     except Exception as exc:  # noqa: BLE001
@@ -299,11 +328,7 @@ def _verify_rows(conn: sqlite3.Connection) -> bool:
             ok = False
 
     for index_name in _REQUIRED_INDEXES:
-        row = _one(
-            conn,
-            "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
-            (index_name,))
-        if not row:
+        if not _has_index(conn, index_name):
             print('[v643 verify] FAIL: 缺索引 %s' % index_name)
             ok = False
 
@@ -426,6 +451,20 @@ def rollback(db_path) -> bool:
         return False
     finally:
         conn.close()
+
+
+def migrate_pg(data_source) -> bool:
+    """PG 幂等迁移：按 YAML 声明建表/索引并补种枚举/编号/头类型。"""
+    from meta.migrations._pg_migration_shim import PgMigrationConn
+    conn = PgMigrationConn(data_source)
+    _do_tables(conn, dialect='postgresql')
+    _do_enums(conn)
+    _do_numbering(conn)
+    _do_header_types(conn)
+    return True
+
+
+downgrade = rollback
 
 
 if __name__ == '__main__':
