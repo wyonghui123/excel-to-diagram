@@ -184,20 +184,28 @@ def _rebuild_tasks(conn):
         return False
     indexes = _ms_index_sqls(conn, 'tasks')
     old = 'tasks_v602_old'
-    conn.execute('DROP TABLE IF EXISTS %s' % old)
-    conn.execute('ALTER TABLE tasks RENAME TO %s' % old)
-    conn.execute(TASK_DDL)
-    new_cols = set(_columns(conn, 'tasks'))
-    old_cols = _columns(conn, old)
-    common = [col for col in old_cols if col in new_cols]
-    if common:
-        cols_sql = ', '.join('"%s"' % col for col in common)
-        conn.execute(
-            'INSERT INTO tasks (%s) SELECT %s FROM %s'
-            % (cols_sql, cols_sql, old))
-    conn.execute('DROP TABLE %s' % old)
+    prev_legacy = conn.execute('PRAGMA legacy_alter_table').fetchone()[0]
+    conn.execute('PRAGMA legacy_alter_table = ON')
+    try:
+        conn.execute('DROP TABLE IF EXISTS %s' % old)
+        conn.execute('ALTER TABLE tasks RENAME TO %s' % old)
+        conn.execute(TASK_DDL)
+        new_cols = set(_columns(conn, 'tasks'))
+        old_cols = _columns(conn, old)
+        common = [col for col in old_cols if col in new_cols]
+        if common:
+            cols_sql = ', '.join('"%s"' % col for col in common)
+            conn.execute(
+                'INSERT INTO tasks (%s) SELECT %s FROM %s'
+                % (cols_sql, cols_sql, old))
+        conn.execute('DROP TABLE %s' % old)
+    finally:
+        conn.execute('PRAGMA legacy_alter_table = %d' % int(prev_legacy))
     for index_sql in indexes:
-        conn.execute(index_sql)
+        try:
+            conn.execute(index_sql)
+        except sqlite3.OperationalError:
+            continue
     for index_sql in TASK_INDEX_SQLS:
         conn.execute(index_sql)
     return True

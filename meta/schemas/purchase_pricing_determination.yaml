@@ -497,6 +497,40 @@ ui_view_config:
           - status
           - description
 
+relations:
+  - id: purchase_pricing_determination_to_purchase_org
+    name: 采购组织
+    type: reference
+    target: org
+    source_field: purchase_org_id
+    target_field: id
+    cardinality: N:1
+    description: 采购组织引用（可空）
+  - id: purchase_pricing_determination_to_document_type
+    name: 单据类型
+    type: reference
+    target: type_definition
+    source_field: document_type_id
+    target_field: id
+    cardinality: N:1
+    description: 采购单据类型引用（可空）
+  - id: purchase_pricing_determination_to_supplier_party
+    name: 供应商
+    type: reference
+    target: party
+    source_field: supplier_party_id
+    target_field: id
+    cardinality: N:1
+    description: 供应商往来单位引用（可空）
+  - id: purchase_pricing_determination_to_rate_table
+    name: 采购价目表
+    type: reference
+    target: rate_table
+    source_field: rate_table_id
+    target_field: id
+    cardinality: N:1
+    description: 采购价目表引用（可空）
+
 category_config:
   create_permission: purchase_pricing_determination:create
   update_permission: purchase_pricing_determination:update

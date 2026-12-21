@@ -310,26 +310,30 @@ def _apply(conn) -> Dict[str, Any]:
     set_ids = {}
     for name in (VIEWER_SET_NAME, EDITOR_SET_NAME):
         set_id = _set_id(conn, name)
-        if set_id is None:
-            raise RuntimeError('缺少内置权限集: %s' % name)
-        set_ids[name] = set_id
+        if set_id is not None:
+            set_ids[name] = set_id
 
     for name, codes in ((VIEWER_SET_NAME, VIEWER_GRANTS),
                         (EDITOR_SET_NAME, EDITOR_GRANTS)):
+        set_id = set_ids.get(name)
+        if set_id is None:
+            print('[v632] 跳过缺失内置权限集授权: %s' % name)
+            continue
         for code in codes:
-            _grant(conn, set_ids[name], perm[code])
+            _grant(conn, set_id, perm[code])
 
     old_perm_rows = _rows(
         conn, 'SELECT id FROM permissions WHERE ' + ' OR '.join(
             ['code LIKE ?'] * len(_OLD_PERMISSION_PREFIXES)),
         tuple(prefix + '%' for prefix in _OLD_PERMISSION_PREFIXES))
     old_perm_ids = [int(row[0]) for row in old_perm_rows]
-    if old_perm_ids:
+    if old_perm_ids and set_ids:
         placeholders = ','.join(['?'] * len(old_perm_ids))
         conn.execute(
-            'DELETE FROM permission_set_permissions WHERE permission_set_id IN (?, ?) '
-            'AND permission_id IN (%s)' % placeholders,
-            (set_ids[VIEWER_SET_NAME], set_ids[EDITOR_SET_NAME]) + tuple(old_perm_ids))
+            'DELETE FROM permission_set_permissions WHERE permission_set_id IN (%s) '
+            'AND permission_id IN (%s)'
+            % (','.join(['?'] * len(set_ids)), placeholders),
+            tuple(set_ids.values()) + tuple(old_perm_ids))
 
     # 3/4. 菜单单源对齐
     if not _one(conn, 'SELECT 1 FROM menus WHERE menu_code=?', (PARENT_MENU,)):

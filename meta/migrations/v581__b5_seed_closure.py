@@ -7,11 +7,31 @@
   3. 防空：编号序列 WORK_PLAN_NO / 其余 B3 序列由 v580 负责，此处不重复。
 """
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
 
 MIGRATION_NAME = 'v581__b5_seed_closure'
+
+_BASELINE_SEED_SETS = None
+
+
+def _baseline_seed_sets():
+    """基线 equiv-20261216 的种子闭包集合；v586+ 新声明由专用迁移播种。"""
+    global _BASELINE_SEED_SETS
+    if _BASELINE_SEED_SETS is not None:
+        return _BASELINE_SEED_SETS
+    manifest = (Path(__file__).resolve().parents[1] / 'config'
+                / 'seed_closure_baseline_20261216.json')
+    try:
+        data = json.loads(manifest.read_text(encoding='utf-8'))
+        perms = set(data.get('permissions') or ())
+        menus = set(data.get('menus') or ())
+    except (OSError, ValueError):
+        perms, menus = set(), set()
+    _BASELINE_SEED_SETS = (perms, menus)
+    return _BASELINE_SEED_SETS
 
 RETAIL_PERMISSIONS = (
     ('retail:create_return', '创建退货单', 'retail'),
@@ -99,8 +119,11 @@ def _seed_declared_permissions(conn):
         return
     columns = _columns(conn, 'permissions')
     inserted = 0
+    baseline_perms, _baseline_menus = _baseline_seed_sets()
     for declaration in declarations.values():
         for code in declaration.permissions or ():
+            if baseline_perms and code not in baseline_perms:
+                continue
             if conn.execute(
                     'SELECT 1 FROM permissions WHERE code=?', (code,)).fetchone():
                 continue

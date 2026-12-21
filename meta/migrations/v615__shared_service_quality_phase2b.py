@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS service_quality_plans (
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid VARCHAR(40),
+    uid TEXT(40),
     UNIQUE (tenant_id, code),
     FOREIGN KEY (catalog_item_id) REFERENCES service_catalog_items(id),
     FOREIGN KEY (provider_org_id) REFERENCES orgs(id)
@@ -127,16 +127,21 @@ def _rebuild_tasks(conn) -> bool:
         return False
     indexes = _ms_index_sqls(conn, 'tasks')
     old = 'tasks_v615_old'
-    conn.execute('DROP TABLE IF EXISTS %s' % old)
-    conn.execute('ALTER TABLE tasks RENAME TO %s' % old)
-    conn.execute(TASK_DDL)
-    new_cols = _columns(conn, 'tasks')
-    old_cols = [col for col in _ms_table_columns(conn, old) if col in new_cols]
-    if old_cols:
-        cols_sql = ', '.join('"%s"' % col for col in old_cols)
-        conn.execute('INSERT INTO tasks (%s) SELECT %s FROM %s'
-                     % (cols_sql, cols_sql, old))
-    conn.execute('DROP TABLE %s' % old)
+    prev_legacy = conn.execute('PRAGMA legacy_alter_table').fetchone()[0]
+    conn.execute('PRAGMA legacy_alter_table = ON')
+    try:
+        conn.execute('DROP TABLE IF EXISTS %s' % old)
+        conn.execute('ALTER TABLE tasks RENAME TO %s' % old)
+        conn.execute(TASK_DDL)
+        new_cols = _columns(conn, 'tasks')
+        old_cols = [col for col in _ms_table_columns(conn, old) if col in new_cols]
+        if old_cols:
+            cols_sql = ', '.join('"%s"' % col for col in old_cols)
+            conn.execute('INSERT INTO tasks (%s) SELECT %s FROM %s'
+                         % (cols_sql, cols_sql, old))
+        conn.execute('DROP TABLE %s' % old)
+    finally:
+        conn.execute('PRAGMA legacy_alter_table = %d' % int(prev_legacy))
     for index_sql in indexes:
         conn.execute(index_sql)
     return True

@@ -27,7 +27,10 @@ from meta.migrations import _seed_helper
 from meta.migrations._migration_schema import (
     has_table,
     migrate_ddl,
+    rebuild_sqlite_table,
     table_columns,
+    table_foreign_key_count,
+    table_info_dict,
 )
 
 INITIAL_EFFECTIVE_FROM = '1970-01-01'
@@ -285,13 +288,72 @@ def _backfill(conn):
     return inserted
 
 
+ORG_FUNCTIONS_DDL = """CREATE TABLE __TABLE__ (
+    id INTEGER PRIMARY KEY,
+    org_id INTEGER NOT NULL,
+    function_type VARCHAR(50) NOT NULL,
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    effective_from DATETIME,
+    effective_to DATETIME
+)"""
+
+ORG_FUNCTIONS_INDEXES = (
+    'CREATE UNIQUE INDEX IF NOT EXISTS ux_org_functions_org_type '
+    'ON org_functions(org_id, function_type)',
+    'CREATE INDEX IF NOT EXISTS idx_org_functions_org ON org_functions(org_id)',
+    'CREATE INDEX IF NOT EXISTS idx_org_functions_type '
+    'ON org_functions(function_type)',
+)
+
+
+def _normalize_org_functions(conn):
+    if not isinstance(conn, sqlite3.Connection):
+        return
+    if not has_table(conn, 'org_functions'):
+        return
+    info = table_info_dict(conn, 'org_functions')
+    expected = {
+        'function_type': ('VARCHAR(50)', 1),
+        'is_primary': ('INTEGER', 1),
+        'effective_from': ('DATETIME', 0),
+        'effective_to': ('DATETIME', 0),
+    }
+    actual = {k: (v['type'], v['notnull']) for k, v in info.items() if k in expected}
+    if table_foreign_key_count(conn, 'org_functions') or actual != expected:
+        if rebuild_sqlite_table(conn, 'org_functions', ORG_FUNCTIONS_DDL):
+            for sql in ORG_FUNCTIONS_INDEXES:
+                conn.execute(sql)
+            print('  - [REBUILD] org_functions 对齐 canonical DDL')
+
+
+def _recreate_yaml_view(conn, schema_file, view_name):
+    if not isinstance(conn, sqlite3.Connection):
+        return
+    import yaml
+    yaml_path = Path(__file__).resolve().parents[1] / 'schemas' / schema_file
+    if not yaml_path.exists():
+        return
+    data = yaml.safe_load(yaml_path.read_text(encoding='utf-8')) or {}
+    definition = str(data.get('view_definition') or '').strip()
+    if not definition:
+        return
+    try:
+        conn.execute('DROP VIEW IF EXISTS "%s"' % view_name)
+        conn.execute('CREATE VIEW "%s" AS %s' % (view_name, definition))
+    except Exception as exc:  # noqa: BLE001
+        print('  - [SKIP] 重建视图 %s 失败: %s' % (view_name, exc))
+
+
 def _apply(conn):
+    _normalize_org_functions(conn)
     for ddl in DDL:
         conn.execute(migrate_ddl(conn, ddl))
     for ddl in INDEXES:
         conn.execute(ddl)
     _seed_helper.ensure_permissions(conn, PERMISSION_SEEDS)
     _backfill(conn)
+    _recreate_yaml_view(conn, 'org_legal_entity.yaml', 'org_legal_entity')
+    _recreate_yaml_view(conn, 'party_internal.yaml', 'party_internal')
 
 
 def migrate_conn(conn):

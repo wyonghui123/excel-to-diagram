@@ -67,7 +67,7 @@ INDEXES = (
     'ON transport_lanes(transport_mode_id, valid_from, valid_to)',
 )
 
-LANE_COLUMNS = (('valid_from', 'DATE'), ('valid_to', 'DATE'))
+LANE_COLUMNS = (('valid_from', 'DATETIME'), ('valid_to', 'DATETIME'))
 
 
 def migrate_conn(conn: sqlite3.Connection) -> bool:

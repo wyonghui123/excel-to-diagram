@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-21 11:16:26.624226
+-- 生成时间: 2026-12-21 14:23:41.479207
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -3048,7 +3048,7 @@ CREATE TABLE IF NOT EXISTS control_parameter_defs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(60) NOT NULL,
     name VARCHAR(100) NOT NULL,
-    domain VARCHAR(200) NOT NULL DEFAULT 'sales' CHECK (domain IN ('sales', 'procurement', 'inventory', 'tolerance', 'platform', 'demand', 'billing', 'document', 'hcm')),
+    domain VARCHAR(200) NOT NULL DEFAULT 'sales' CHECK (domain IN ('sales', 'procurement', 'inventory', 'tolerance', 'platform', 'demand', 'billing', 'document', 'hcm', 'finance')),
     value_type VARCHAR(200) NOT NULL DEFAULT 'string' CHECK (value_type IN ('bool', 'enum', 'int', 'decimal', 'number', 'string', 'ref')),
     enum_type_id INTEGER,
     target_bo VARCHAR(60),
@@ -9785,7 +9785,11 @@ CREATE TABLE IF NOT EXISTS purchase_pricing_determinations (
     status VARCHAR(200) NOT NULL DEFAULT 'active',
     description TEXT,
     created_at DATETIME,
-    updated_at DATETIME
+    updated_at DATETIME,
+    FOREIGN KEY (purchase_org_id) REFERENCES orgs(id),
+    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
+    FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
+    FOREIGN KEY (rate_table_id) REFERENCES rate_tables(id)
 )
 
 -- 资质定义: 资质目录（定义层）：教育 / 执业许可 / 认证 / 安全 / 语言 / 技能证书
@@ -17788,6 +17792,7 @@ CREATE INDEX IF NOT EXISTS idx_po_schedule_location ON purchase_order_schedules(
 CREATE INDEX IF NOT EXISTS idx_purchase_order_schedules_tenant ON purchase_order_schedules(tenant_id)
 
 -- Indexes for 采购定价确定规则
+CREATE INDEX IF NOT EXISTS idx_purchase_pricing_determinations_rate_table_id ON purchase_pricing_determinations(rate_table_id)
 CREATE INDEX IF NOT EXISTS idx_purchase_pricing_determinations_name ON purchase_pricing_determinations(name)
 CREATE INDEX IF NOT EXISTS idx_purchase_pricing_determinations_seq ON purchase_pricing_determinations(seq)
 

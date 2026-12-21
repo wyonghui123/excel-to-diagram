@@ -748,6 +748,10 @@ def migrate(db_path, skip_backup=False):
     if not path.exists():
         print('[v593] DB 不存在: %s' % path)
         return False
+    from meta.core.schema_generator import rebuild_table_with_checks
+    rebuild_table_with_checks(str(path), 'menus', {'page_type': [
+        'object_list', 'object_detail', 'multi_object_hub', 'custom_page',
+        'dashboard', 'report', 'rule_center', 'worklist', '']})
     conn = sqlite3.connect(str(path), timeout=60)
     try:
         print('[v593] 开始: 全渠道 O4 会员元数据（7 表/枚举/权限/只追加触发器/种子）')

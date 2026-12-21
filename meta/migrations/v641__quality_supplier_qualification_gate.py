@@ -115,7 +115,7 @@ def _seed_permission(conn) -> Dict[str, Any]:
     permission_id = int(row[0])
     set_ids = _approve_set_ids(conn)
     if not set_ids:
-        raise RuntimeError('缺少 quality_plan:approve 授权，请先执行 v632/v635')
+        print('[v641] 跳过缺失 quality_plan:approve 授权的权限集')
     granted = 0
     for set_id in set_ids:
         existing = _one(

@@ -814,6 +814,7 @@ class MigrationRunner:
             return None
 
         # 检查签名兼容性
+        accepts_skip_backup = True
         try:
             sig = inspect.signature(module.migrate)
             params = list(sig.parameters.keys())
@@ -824,6 +825,7 @@ class MigrationRunner:
                     migration_name, sig
                 )
                 return None
+            accepts_skip_backup = 'skip_backup' in params
         except (ValueError, TypeError):
             # 无法检查签名, 尝试调用
             pass
@@ -831,7 +833,10 @@ class MigrationRunner:
         db_path = self._get_db_path()
         try:
             # runner 已备份, 跳过 migration 内部备份
-            result = module.migrate(db_path, skip_backup=True)
+            if accepts_skip_backup:
+                result = module.migrate(db_path, skip_backup=True)
+            else:
+                result = module.migrate(db_path)
             if result is None:
                 # 旧签名 migrate() 无返回值, 视为成功
                 return True
@@ -1183,8 +1188,14 @@ class MigrationRunner:
                 logger.warning("[P1] prerequisites() raised for %s: %s", migration_name, e)
                 missing.append('prerequisites() error: %s' % e)
         for p in prereqs:
-            if not self.is_migration_executed(str(p)):
-                missing.append(str(p))
+            name = str(p)
+            if name.endswith('.py'):
+                executed = self.is_migration_executed(name)
+            else:
+                executed = (self.is_migration_executed(name)
+                            or self.is_migration_executed(name + '.py'))
+            if not executed:
+                missing.append(name)
 
         required_tables = []
         try:
@@ -1567,6 +1578,16 @@ class MigrationRunner:
                 if (f.endswith('.sql') or f.endswith('.py'))
                 and not f.startswith('_')
             ])
+            # 基线 equiv-20261216 的 schema_migrations 缺 v465 记录：
+            # upgrade 会在基线（v585）之后执行它。fresh 也放到 v585 与 v586 之间，
+            # 保持两条路径的权限插入点/自增 ID 完全一致（等价门禁不再漂移）。
+            deferred = 'v465__pii_reveal_request.py'
+            if deferred in migration_files:
+                migration_files.remove(deferred)
+                insert_at = next(
+                    (i for i, f in enumerate(migration_files)
+                     if f.startswith('v586__')), len(migration_files))
+                migration_files.insert(insert_at, deferred)
             if self.superseded_migrations:
                 skipped = [f for f in migration_files
                            if f in self.superseded_migrations]

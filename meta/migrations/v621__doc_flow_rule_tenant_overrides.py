@@ -112,6 +112,8 @@ def migrate(db_path, skip_backup: bool = False) -> bool:
         return False
     conn = _connect(db_path)
     try:
+        from meta.migrations._migration_schema import set_legacy_alter_table
+        set_legacy_alter_table(conn, True)
         if not _ms_has_table(conn, TABLE):
             print('[v621] SKIP: {0} 不存在（由 schema 同步/启动期建表）'.format(TABLE))
             return True

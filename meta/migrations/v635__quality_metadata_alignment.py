@@ -222,19 +222,23 @@ def _apply(conn) -> Dict[str, Any]:
     set_ids: Dict[str, int] = {}
     for name in (VIEWER_SET_NAME, EDITOR_SET_NAME):
         set_id = _set_id(conn, name)
-        if set_id is None:
-            raise RuntimeError('缺少内置权限集: %s' % name)
-        set_ids[name] = set_id
+        if set_id is not None:
+            set_ids[name] = set_id
 
-    viewer_id = set_ids[VIEWER_SET_NAME]
-    for code in VIEWER_GRANTS:
-        _grant(conn, viewer_id, perm[code])
-    for code in VIEWER_REVOKED_GRANTS:
-        _revoke(conn, viewer_id, perm[code])
+    viewer_id = set_ids.get(VIEWER_SET_NAME)
+    if viewer_id is not None:
+        for code in VIEWER_GRANTS:
+            _grant(conn, viewer_id, perm[code])
+        for code in VIEWER_REVOKED_GRANTS:
+            _revoke(conn, viewer_id, perm[code])
 
-    editor_id = set_ids[EDITOR_SET_NAME]
-    for code in EDITOR_GRANTS:
-        _grant(conn, editor_id, perm[code])
+    editor_id = set_ids.get(EDITOR_SET_NAME)
+    if editor_id is not None:
+        for code in EDITOR_GRANTS:
+            _grant(conn, editor_id, perm[code])
+    if not set_ids:
+        print('[v635] 跳过缺失内置权限集授权: %s / %s'
+              % (VIEWER_SET_NAME, EDITOR_SET_NAME))
 
     for menu_code, required in MENU_REQUIRED.items():
         row = _one(conn, 'SELECT id FROM menus WHERE menu_code=?', (menu_code,))

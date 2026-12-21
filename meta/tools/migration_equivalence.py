@@ -100,7 +100,7 @@ def tracked_migration_files() -> List[Path]:
 
 
 #: 迁移脚本按 `Path(__file__).parents[2]` 定位仓库根并读取的只读资源目录
-_MIGRATION_RESOURCE_DIRS: Tuple[str, ...] = ('meta/schemas', 'meta/config')
+_MIGRATION_RESOURCE_DIRS: Tuple[str, ...] = ('meta/schemas', 'meta/config', 'meta/seeds')
 
 
 def prepare_tracked_migrations_dir(tmp_root: Path) -> Path:
@@ -738,21 +738,33 @@ def equivalence_workspace(use_cache: bool = True,
     from meta.core.migration_runner import run_all_migrations
 
     tmp_root = Path(tempfile.mkdtemp(prefix='mig_equiv_'))
+    fresh = tmp_root / 'fresh.db'
+    upgrade = tmp_root / 'upgrade.db'
     try:
+        from meta.core.schema_generator import sync_schema_from_meta
+
         mig_dir = prepare_tracked_migrations_dir(tmp_root)
-        fresh = tmp_root / 'fresh.db'
         _prepare_fresh_db(fresh, mig_dir, use_cache=use_cache, tracked_only=tracked_only)
 
-        upgrade = tmp_root / 'upgrade.db'
         load_snapshot(upgrade, snapshot_gz=snapshot_gz)
         ds = get_data_source('sqlite', database=str(upgrade))
         try:
             run_all_migrations(ds, migrations_dir=str(mig_dir))
+            # 与生产 create_app() 启动后的 guarded_sync_schema 对齐：升级路径同样会做一次
+            # 声明式 schema 同步（补齐 YAML 标准索引/缺失列，清理过时唯一索引）。
+            sync_schema_from_meta(ds, _meta_objects(tracked_only=tracked_only))
         finally:
             _disconnect_ds(ds)
             _evict_cached_datasource(upgrade)
         yield fresh, upgrade
     finally:
+        keep_dir = os.environ.get('MIGRATION_EQUIVALENCE_KEEP_DIR')
+        if keep_dir:
+            target = Path(keep_dir)
+            target.mkdir(parents=True, exist_ok=True)
+            for src in (fresh, upgrade):
+                if src.exists():
+                    shutil.copy2(str(src), str(target / src.name))
         shutil.rmtree(str(tmp_root), ignore_errors=True)
 
 

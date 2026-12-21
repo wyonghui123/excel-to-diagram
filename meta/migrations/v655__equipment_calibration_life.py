@@ -20,7 +20,8 @@ MARKER = 'migration:v620'
 
 COLUMNS = (
     ('calibration_due_at', 'DATETIME'),
-    ('calibration_status', 'VARCHAR(20)'),
+    ('calibration_status',
+     "VARCHAR(20) CHECK (calibration_status IN ('not_required', 'valid', 'due_soon', 'overdue'))"),
     ('life_limit', 'INTEGER'),
     ('life_uom_id', 'INTEGER'),
     ('life_warn_pct', 'REAL DEFAULT 80'),

@@ -16,7 +16,7 @@ from typing import Dict, Tuple
 TABLES: Tuple[str, ...] = ('decision_tables', 'decision_definitions')
 
 COLUMN_NAME = 'previous_ids'
-COLUMN_DDL = 'JSON'
+COLUMN_DDL = 'TEXT'
 
 
 def requires_tables() -> list:

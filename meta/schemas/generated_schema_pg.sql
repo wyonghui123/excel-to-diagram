@@ -1,5 +1,5 @@
 -- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）
--- 生成时间: 2026-12-21 11:16:29.693124
+-- 生成时间: 2026-12-21 14:23:45.807778
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -13770,6 +13770,10 @@ ALTER TABLE purchase_order_lines ADD FOREIGN KEY (work_order_operation_id) REFER
 ALTER TABLE purchase_order_schedules ADD FOREIGN KEY (order_id) REFERENCES purchase_orders(id);
 ALTER TABLE purchase_order_schedules ADD FOREIGN KEY (line_id) REFERENCES purchase_order_lines(id);
 ALTER TABLE purchase_order_schedules ADD FOREIGN KEY (deliver_to_location_id) REFERENCES locations(id);
+ALTER TABLE purchase_pricing_determinations ADD FOREIGN KEY (purchase_org_id) REFERENCES orgs(id);
+ALTER TABLE purchase_pricing_determinations ADD FOREIGN KEY (document_type_id) REFERENCES type_definitions(id);
+ALTER TABLE purchase_pricing_determinations ADD FOREIGN KEY (supplier_party_id) REFERENCES parties(id);
+ALTER TABLE purchase_pricing_determinations ADD FOREIGN KEY (rate_table_id) REFERENCES rate_tables(id);
 ALTER TABLE rate_tables ADD FOREIGN KEY (party_id) REFERENCES parties(id);
 ALTER TABLE rating_scale_levels ADD FOREIGN KEY (scale_id) REFERENCES rating_scales(id);
 ALTER TABLE rebate_accrual ADD FOREIGN KEY (contract_id) REFERENCES rebate_contract(id);
@@ -17044,6 +17048,7 @@ CREATE INDEX IF NOT EXISTS idx_po_schedule_location ON purchase_order_schedules(
 CREATE INDEX IF NOT EXISTS idx_purchase_order_schedules_tenant ON purchase_order_schedules(tenant_id);
 
 -- Indexes for 采购定价确定规则
+CREATE INDEX IF NOT EXISTS idx_purchase_pricing_determinations_rate_table_id ON purchase_pricing_determinations(rate_table_id);
 CREATE INDEX IF NOT EXISTS idx_purchase_pricing_determinations_name ON purchase_pricing_determinations(name);
 CREATE INDEX IF NOT EXISTS idx_purchase_pricing_determinations_seq ON purchase_pricing_determinations(seq);
 

@@ -58,6 +58,13 @@ def migrate(db_path: Path) -> bool:
     if not (has_control or has_menus):
         print('[v608] 无费控种子目标表，跳过')
         return False
+    if has_control:
+        from meta.core.schema_generator import rebuild_table_with_checks
+        rebuild_table_with_checks(
+            str(db_path), 'control_parameter_defs',
+            {'domain': ['sales', 'procurement', 'inventory', 'tolerance',
+                        'platform', 'demand', 'billing', 'document', 'hcm',
+                        'finance']})
     from meta.tools.sync_expense_seeds import sync_database
     sync_database(str(db_path))
     print('[v608] 费控 seeds（control_parameters/menus/approval/permissions）投影完成')
