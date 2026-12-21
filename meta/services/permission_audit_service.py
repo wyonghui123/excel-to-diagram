@@ -226,12 +226,12 @@ class PermissionAuditService:
             f" AND {clause}" for clause in (u_clause, dp_clause) if clause
         )
         cursor = self.ds.execute(f"""
-            SELECT u.id, u.username, u.display_name, COUNT(dp.id) as perm_count
+            SELECT u.id, u.username, u.display_name, COUNT(dp.user_id) as perm_count
             FROM users u
             LEFT JOIN data_permissions dp ON u.id = dp.user_id
             WHERE u.id NOT IN (SELECT user_id FROM user_permission_sets WHERE permission_set_id = 1){tenant_suffix}
             GROUP BY u.id
-            HAVING perm_count > 10
+            HAVING COUNT(dp.user_id) > 10
         """, u_params + dp_params)
         
         for row in cursor.fetchall():

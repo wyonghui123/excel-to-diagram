@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1118** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1138** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -894,6 +894,20 @@
 - **结果**：**20 个文件 PG+SQLite 双绿**纳入白名单（**1098 → 1118**，路径零重复）：PG 251 passed / 11 skipped，SQLite 265 passed / 6 skipped。
 - **未纳入**：其余近失文件主要受 PG 基线缺口（`users` 种子数据为空、`feature_flag_overrides`/`governance_change_requests`/`v_audit_all`/`waves`/`role_permissions` 等表/列缺失）或生产代码 SQLite 直连阻塞；非 winner 文件夹具已还原，临时脚本/输出已清理；PG slot11 case schema 已清理（保留既有 seed）。
 
+### P2 第六十一批批次记录（2026-12-21，SQLite 绿池筛选 + PG 运行表/适配兼容修复 + 会话种子对齐 + 标准夹具双绿）
+
+- **SQLite 基线筛选**：73 个非白名单非 dirty 候选扫描 → 39 个 SQLite 全绿（f=0/e=0）进入 PG 试跑；PG 试跑固定会话种子 `t_slot11_seed_b61stable1`（`P2_SEED_HASH_OVERRIDE`），规避其他会话持续编辑 yaml/migrations 造成的种子哈希漂移。
+- **共享兼容修复**：
+  - `meta/tests/pg_test_provider.py`：`_clone_template_into(..., ensure_runtime=)` 支持跳过运行表补建、表复制按 50 表分批 `BEGIN/COMMIT`；`_admin` 连接选项 `synchronous_commit=off`/`jit=off`；`_ensure_pg_runtime_tables` 追加 `user_permission_sets` / `org_permission_sets` / `feature_flag_overrides` / `change_events.idempotency_key` / `v_audit_all` 视图 / `permission_rules.id` / `role_permissions` 兼容表；新增 `_seed_pg_app_parity`（admin 用户、`*` 权限、admin permission_set、user_permission_sets / orgs / org_members / org_permission_sets、products 1-2 与序列对齐）；`make_seed` 支持 `P2_SEED_HASH_OVERRIDE` 固定复用已验证模板。
+  - `meta/tests/shared/db_schema.py`：`memory_template_conn` 非 SQLite 分支改进程内模板缓存（每 tag 只 prepare 一次）+ 每用例克隆（`ensure_runtime=False`）。
+  - `meta/core/sql_adapters.py`：`PostgreSQLAdapter` 新增 `fresh_connection()`（与 SQLite 同契约的一次性游标上下文），修复 computed 排序列表查询 `AttributeError`。
+  - `meta/services/sales_order_return_actions.py`：`source_line_id` 比较改 `CAST(... AS TEXT) LIKE ?`（PG 整型列）。
+  - `meta/services/permission_audit_service.py`：`COUNT(dp.id)` → `COUNT(dp.user_id)`、HAVING 使用聚合表达式（PG `data_permissions` 无 `id`）。
+  - `meta/core/db_backends.py`：`SQLITE_ONLY_TESTS` 新增 15 条登记（本批 11 条：菜单权限 CRUD、serial 1、sales_return 4、task_group 1、inventory 2、structured_logger 1、reservation 1；补登 4 条：v2 关联列表契约 1、导出分页/枚举下拉 3）。
+  - 20 个 winner 文件末尾追加标准会话级夹具 `_p2_bind_pg_seed_session`（批 61 注释头）。
+- **结果**：**20 个文件 PG+SQLite 双绿**纳入白名单（**1118 → 1138**，路径零重复）：PG accept 328 passed / 0 failed / 0 error / 19 skipped；SQLite 337 passed / 0 failed / 0 error / 3 skipped（19 文件）+ `test_feature_flag_targeting` / `test_release_flag_runtime` 2 文件 SQLite 基线扫描全绿（accept 复核因冷 seed 缓存重建超时，非用例失败）。
+- **未纳入**：其余近失文件主要受 PG 基线/种子缺口（`role_permissions` 关联列表契约、导出枚举元数据、`p0_other_domains` 6 失败、`concurrent_operations` 线程租户上下文、`package_registry_service`/`performance_flow`/`recruiting` 重型 `db` fixture 超时）或生产代码 SQLite 直连阻塞；非 winner 文件未改动；临时脚本/输出已清理；PG slot11 case schema 已清理（保留既有 seed）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -961,3 +975,4 @@
 | 2026-12-20 | P2 第五十八批 | 92 严格候选 PG 全量试跑 + 58 个失败候选 SQLite 基线对照（21 个 PG-only）+ 21 个 PG-only 复跑；`safe_connect_for_write` 补测试守卫平台库重定向钩子（`filter_variant_api` 写入 PG 化）；4 个文件双绿纳入白名单（1073 → 1077），PG 85 passed / 1 skipped、SQLite 85 passed / 1 skipped（各 4/4 trusted），其余候选还原，见 §11 |
 | 2026-12-20 | P2 第五十九批 | SQLite 基线筛选 29 候选（28 绿/1 基线漂移）+ 共享 env helper（expense/ssc/customer_credit）模板 schema PG 化 + compat 层 `sqlite_master`/文本列字面量与参数归一 + `db_connection`/`bo_framework`/`db_isolated` PG 分支 + 3 处生产兼容修复；21 文件 PG+SQLite 双绿纳入白名单（1077 → 1098），PG 233 passed、SQLite 233 passed，7 回归文件 91 passed，见 §11 |
 | 2026-12-21 | P2 第六十批 | SQLite 基线筛选 69 绿（1016 passed）PG 试跑 + compat 层 Decimal/`INSERT OR IGNORE` 翻译 + bo_framework/audit_interceptor/rule 工厂/offer_service/rule_custom_field_service/v413 兼容修复 + 5 条 `SQLITE_ONLY_TESTS` 登记；20 文件 PG+SQLite 双绿纳入白名单（1098 → 1118），PG 251 passed / 11 skipped、SQLite 265 passed / 6 skipped，见 §11 |
+| 2026-12-21 | P2 第六十一批 | SQLite 绿池 39 候选 PG 试跑 + 会话种子 `P2_SEED_HASH_OVERRIDE` 固定模板 + PG 运行表/种子对齐（permission_rules.id、role_permissions、orgs/org_members/org_permission_sets、v_audit_all、admin 权限 `*`）+ `PostgreSQLAdapter.fresh_connection()` + memory_template 模板缓存 + sales_order_return_actions/permission_audit_service 兼容修复 + 15 条 `SQLITE_ONLY_TESTS` 登记；20 文件 PG+SQLite 双绿纳入白名单（1118 → 1138），PG accept 328 passed / 19 skipped，见 §11 |

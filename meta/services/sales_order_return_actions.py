@@ -744,7 +744,7 @@ def _posted_by_disposition(ds, line_id: Any) -> Dict[str, Decimal]:
         'FROM inventory_transactions x '
         'LEFT JOIN inventory_transaction_types t '
         'ON t.id = x.transaction_type_id '
-        'WHERE x.source_doc_type = ? AND x.source_line_id LIKE ?',
+        'WHERE x.source_doc_type = ? AND CAST(x.source_line_id AS TEXT) LIKE ?',
         [RETURN_SOURCE_DOC_TYPE, '%s:%%' % int(line_id)],
         INVENTORY_TRANSACTIONS_TABLE, alias='x')
     by_id = {row.get('id'): row for row in rows}
