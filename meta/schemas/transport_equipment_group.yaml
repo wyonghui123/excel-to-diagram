@@ -1,0 +1,574 @@
+# 运输设备组 (transport_equipment_group) — TM 主数据 MD-T6
+# 依据: docs/specs/spec-tm-masterdata-followup-2026-12-18.md §MD-T6
+# 定位: 车厢/集装箱/冷藏等设备规格主数据（载重/容积/内尺寸/温控），供规划、运价、装载约束引用。
+
+id: transport_equipment_group
+name: 运输设备组
+table_name: transport_equipment_groups
+description: 运输设备组（设备规格与容量约束主数据）
+display_name_field: code
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 运输设备组
+  category: core_entity
+  business_key: [code]
+  aliases:
+    - 设备组
+    - 运输设备组
+    - Equipment Group
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: resources
+      foreign_key: transport_equipment_group_id
+      message: 设备组被资源引用，不能删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: transport_equipment_group_values_valid
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 设备组编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 40
+    description: 设备组编码（如 DRY_VAN_28FT）
+    semantics:
+      meaning: 设备组编码
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 120
+    description: 设备组名称
+    semantics:
+      meaning: 设备组名称
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: transport_mode_id
+    name: 适用运输方式
+    type: integer
+    db_column: transport_mode_id
+    nullable: true
+    description: 适用运输方式（空 = 通用）
+    semantics:
+      meaning: 运输方式引用
+      display:
+        type: association
+        target_type: transport_mode
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 运输方式
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: transport_mode
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: transport_mode
+      multiple: false
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 20
+    description: 启用状态
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: info
+        category: inactive
+    value_help:
+      source:
+        type: enum
+        enum_type_id: active_status
+    semantics:
+      meaning: 设备组状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: max_weight
+    name: 最大载重
+    type: number
+    db_column: max_weight
+    nullable: true
+    description: 最大载重（> 0；单位 weight_uom_id）
+    constraints:
+      - type: numeric_range
+        gt: 0
+    semantics:
+      meaning: 最大载重
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 容量
+      fieldGroupPosition: 10
+
+  - id: weight_uom_id
+    name: 载重单位
+    type: integer
+    db_column: weight_uom_id
+    nullable: true
+    description: 载重计量单位（容量非空时必填）
+    semantics:
+      meaning: 载重计量单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 载重单位
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+      clearable: true
+      fieldGroup: 容量
+      fieldGroupPosition: 20
+
+  - id: max_volume
+    name: 最大容积
+    type: number
+    db_column: max_volume
+    nullable: true
+    description: 最大容积（> 0；单位 volume_uom_id）
+    constraints:
+      - type: numeric_range
+        gt: 0
+    semantics:
+      meaning: 最大容积
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 容量
+      fieldGroupPosition: 30
+
+  - id: volume_uom_id
+    name: 容积单位
+    type: integer
+    db_column: volume_uom_id
+    nullable: true
+    description: 容积计量单位（容量非空时必填）
+    semantics:
+      meaning: 容积计量单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 容积单位
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+      clearable: true
+      fieldGroup: 容量
+      fieldGroupPosition: 40
+
+  - id: usable_length
+    name: 可用长度
+    type: number
+    db_column: usable_length
+    nullable: true
+    description: 可用内尺寸-长（> 0；单位 length_uom_id）
+    constraints:
+      - type: numeric_range
+        gt: 0
+    semantics:
+      meaning: 可用长度
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 容量
+      fieldGroupPosition: 50
+
+  - id: usable_width
+    name: 可用宽度
+    type: number
+    db_column: usable_width
+    nullable: true
+    description: 可用内尺寸-宽（> 0）
+    constraints:
+      - type: numeric_range
+        gt: 0
+    semantics:
+      meaning: 可用宽度
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 容量
+      fieldGroupPosition: 60
+
+  - id: usable_height
+    name: 可用高度
+    type: number
+    db_column: usable_height
+    nullable: true
+    description: 可用内尺寸-高（> 0）
+    constraints:
+      - type: numeric_range
+        gt: 0
+    semantics:
+      meaning: 可用高度
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 容量
+      fieldGroupPosition: 70
+
+  - id: length_uom_id
+    name: 长度单位
+    type: integer
+    db_column: length_uom_id
+    nullable: true
+    description: 尺寸计量单位（尺寸非空时必填）
+    semantics:
+      meaning: 长度计量单位
+      display:
+        type: association
+        target_type: uom
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 长度单位
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: uom
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: uom
+      multiple: false
+      clearable: true
+      fieldGroup: 容量
+      fieldGroupPosition: 80
+
+  - id: is_temp_controlled
+    name: 是否温控
+    type: boolean
+    db_column: is_temp_controlled
+    required: true
+    default: false
+    description: 是否温控设备（语义对齐 storage_conditions.is_temp_controlled）
+    semantics:
+      meaning: 温控设备标识
+      filterable: true
+      filter_type: enum
+      filter_label: 是否温控
+      filter_scope: local
+    ui:
+      widget: switch
+      fieldGroup: 温控
+      fieldGroupPosition: 10
+
+  - id: temp_min
+    name: 温控下限
+    type: number
+    db_column: temp_min
+    nullable: true
+    description: 温控下限（℃；语义对齐 storage_conditions.temp_min）
+    semantics:
+      meaning: 温控下限（摄氏度）
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 温控
+      fieldGroupPosition: 20
+
+  - id: temp_max
+    name: 温控上限
+    type: number
+    db_column: temp_max
+    nullable: true
+    description: 温控上限（℃；语义对齐 storage_conditions.temp_max）
+    semantics:
+      meaning: 温控上限（摄氏度）
+    ui:
+      widget: number
+      clearable: true
+      fieldGroup: 温控
+      fieldGroupPosition: 30
+
+  - id: description
+    name: 说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 补充说明
+    semantics:
+      meaning: 设备组说明
+      data_category: text
+    ui:
+      widget: textarea
+      rows: 2
+      fieldGroup: 说明
+      fieldGroupPosition: 10
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uq_te_group_code
+  - fields: [transport_mode_id, status]
+    name: idx_te_group_mode
+
+relations:
+  - id: transport_equipment_group_to_mode
+    name: 适用运输方式
+    type: reference
+    target: transport_mode
+    source_field: transport_mode_id
+    target_field: id
+    cardinality: N:1
+    description: 运输方式引用（可空）
+  - id: transport_equipment_group_to_weight_uom
+    name: 载重单位
+    type: reference
+    target: uom
+    source_field: weight_uom_id
+    target_field: id
+    cardinality: N:1
+    description: 载重计量单位引用（可空）
+  - id: transport_equipment_group_to_volume_uom
+    name: 容积单位
+    type: reference
+    target: uom
+    source_field: volume_uom_id
+    target_field: id
+    cardinality: N:1
+    description: 容积计量单位引用（可空）
+  - id: transport_equipment_group_to_length_uom
+    name: 长度单位
+    type: reference
+    target: uom
+    source_field: length_uom_id
+    target_field: id
+    cardinality: N:1
+    description: 长度计量单位引用（可空）
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 运输设备组
+    columns:
+      - field: code
+        width: 140
+        sortable: true
+      - field: name
+        width: 180
+      - field: transport_mode_id
+        width: 130
+        render_as: association
+        target_type: transport_mode
+        display_field: name
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: max_weight
+        width: 110
+      - field: max_volume
+        width: 110
+      - field: is_temp_controlled
+        width: 100
+    defaultSort:
+      field: code
+      order: asc
+    actions:
+      - id: create
+        label: 新建设备组
+        icon: plus
+        type: primary
+        permission: transport_equipment_group:create
+  form:
+    title: 运输设备组
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [transport_mode_id, status]
+      - title: 容量
+        columns:
+          - fields: [max_weight, weight_uom_id]
+          - fields: [max_volume, volume_uom_id]
+          - fields: [usable_length, usable_width, usable_height]
+          - fields: [length_uom_id]
+      - title: 温控
+        columns:
+          - fields: [is_temp_controlled, temp_min, temp_max]
+      - title: 说明
+        columns:
+          - fields: [description]
+  detail:
+    showChangeHistory: true
+    facets:
+      - title: 基本信息
+        id: te_group_basic
+        type: fieldGroup
+        fields: [code, name, transport_mode_id, status]
+      - title: 容量
+        id: te_group_capacity
+        type: fieldGroup
+        fields: [max_weight, weight_uom_id, max_volume, volume_uom_id,
+                 usable_length, usable_width, usable_height, length_uom_id]
+      - title: 温控
+        id: te_group_temp
+        type: fieldGroup
+        fields: [is_temp_controlled, temp_min, temp_max]
+      - title: 系统信息
+        id: te_group_system
+        type: fieldGroup
+        fields: [description, created_at, updated_at]
+
+category_config:
+  create_permission: transport_equipment_group:create
+  update_permission: transport_equipment_group:update
+  delete_permission: transport_equipment_group:delete
+  owner_auto_permission: false
+master_data_profile:
+  kind: business
+  domain: transport
+  owner: masterdata.transport
+  sharing: tenant

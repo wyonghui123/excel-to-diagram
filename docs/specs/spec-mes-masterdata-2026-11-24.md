@@ -1,5 +1,7 @@
 # MES 主数据实现规格（P1 / P2）
 
+> [EM-P1 边界注记 2026-12-18]（spec-masterdata-enterprise-followup-2026-12-18）：工序技能/设备要求真源为 `operation_resource_requirement`（`required_skill_id + min_level`）；HCM `skill_requirement` 仅服务岗位/人员资格，不含工序 scope；`calendar`/`calendar_shift`/`shift`/`resource_availability` 各自真源，不合并；原因码唯一全局字典为 `reason_code`。不改写下方历史结论。
+
 > v1.5 · 2026-11-25 · 性质：实现规格（本文为准）
 > 上游研究：[Fusion MES 主数据](file:///d:/filework/excel-to-diagram/docs/specs/research-fusion-mes-masterdata-2026-11-24.md) · [Siemens MES 主数据](file:///d:/filework/excel-to-diagram/docs/specs/research-mes-masterdata-2026-11-24.md) · [Fusion MES 事务](file:///d:/filework/excel-to-diagram/docs/specs/research-fusion-mes-2026-11-24.md) · [四家头部产品二次研究](file:///d:/filework/excel-to-diagram/docs/specs/research-mes-leaders-2026-11-24.md) · [跨行业：流程/换线/工装寿命/批次控制](file:///d:/filework/excel-to-diagram/docs/specs/research-mes-process-crossindustry-2026-11-24.md)
 > 范围：制造主数据（工艺/资源/设备/原因码/参数/批次控制），不含工单执行事务。
@@ -16,6 +18,8 @@
 > **v1.4 变更**：新增 §25 实现裁定 D-1–D-5——实测发现 4 组新增字段与既有字段同义（`effective_*`↔`valid_*`、`cost_share_pct`↔`cost_allocation_pct`、`operation_id`↔`operation_seq`、`lot/serial_control`↔`batch/serial_tracked`），按单一事实原则一律复用；本轮实际改动面收敛为 7 个 YAML + 1 个新建 + 1 个枚举迁移。
 >
 > **v1.5 变更**：对「工艺定义网络 / 项目计划网络 / 工单执行层 / 任务编排网络」四层做单一事实审计（T10–T15 未引入第二真源，缺口集中在跨层接缝）。新增 §26 裁定 D-6–D-9：工序状态投影唯一写入口、`seq`→`deps` 顺序物化、守卫默认值单一来源、baseline/种子/文档质量门；新增 MD-G22、XD-6/XD-7、LINT-8；§24 追加 T16–T20。
+>
+> **v1.6 变更（2026-12-18 MES 主数据 followup 校准，PE-M5）**：§8 `operation_parameter` 不再新建，**已被既有 `process_instruction(instruction_kind='parameter')` 取代**；字段映射见 `spec-mes-masterdata-followup-2026-12-18.md` PE-M5；任务表 T7 同步标记 superseded。
 
 ## 0. 结论与影响面
 
@@ -111,6 +115,7 @@
 
 - 既有 `setup_minutes` / `teardown_minutes` / `run_minutes` / `queue_minutes` / `move_minutes` / `travel_minutes` / `qty_per` 复用，不重复设计。
 - 约束：
+  - 2026-12-18 校准（PE-M3）：`min_queue_minutes` / `max_queue_minutes` 字段已存在，已补 MD-G12 守卫 `work_definition_operation_queue_window`、`work_order_operation` 快照与报工排队校验；
   - `is_referenced=true` → `source_standard_operation_id` 非空，且目标 `definition_kind=standard_operation`；
   - `is_referenced=false` 时保留 `source_standard_operation_id` 作为来源痕迹；
   - `is_count_point` 与 `is_auto_transact` 互斥；
@@ -180,6 +185,8 @@
 
 ## 8. `operation_parameter`（新建，P2）
 
+> **2026-12-18 校准（PE-M5）**：本对象**取消新建**，已被既有 `process_instruction`（`instruction_kind='parameter'`，字段 `parameter_code/parameter_name/data_type/direction/target_value/min_value/max_value/uom_id/is_required/seq`）接管为工序参数唯一真源；`is_critical` 本轮不新增字段。实测值仍只落 `measurement_record`。下方历史字段表仅作对照保留，不再建 `operation_parameters` 表/租户表。
+
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `id` | integer | 是 | PK |
@@ -200,6 +207,8 @@
 
 ## 9. `inspection_plan_line`（扩展，P2）
 
+> **2026-12-18 校准（PE-M4）**：本扩展已落地；字段名保持 `work_definition_id` / `operation_id`；为弱引用（association + value_help + 守卫 `inspection_plan_line_operation_same_definition`，不新增物理 FK）；配置了工序级行时仍要求 `operation_id` 非空时与 `work_definition_id` 同工艺；两字段都空仍表示通用计划行。
+
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `work_definition_id` | integer | 否 | 挂工艺 |
@@ -212,6 +221,8 @@
 ---
 
 ## 10. `equipment`（扩展，P2）
+
+> **2026-12-18 校准（PE-M2）**：校准 2 字段 + 寿命 4 字段及守卫 MD-G15/G19/G20 已落地（`equipment_calibration_consistency` / `equipment_life_consistency`，迁移 `v620`）；`calibration_status` 判定窗口 30 天，`due < as_of` 为 `overdue`，到期当天按 `due_soon`；`life_used` 仅由 `equipment_masterdata_service.record_life_usage` 累加；排产/派工实时调用 `equipment_masterdata_service` 计算，不依赖可能过期的存储投影。
 
 | 字段 | 类型 | 必填 | 默认 | 期 | 说明 |
 |---|---|---|---|---|---|
@@ -460,7 +471,7 @@
 | 期 | 内容 |
 |---|---|
 | P1 | `reason_code` 表 + 种子；`work_definition.effective_*`；`operation` 四个标记位；`item_requirement.operation_id` 等四字段；`resource_requirement` 用量；`resource_capacity` 三字段；`resource_group` 枚举补项；`items.lot_control/serial_control`；MD-G1–G6、G9–G11、G13–G14、G17–G18 |
-| P2 | `operation_parameter`；`cost_share_pct`；`inspection_plan_line` 挂接；`equipment` 校准两字段 + 寿命四字段；`min/max_queue_minutes`；MD-G7、G8、G12、G15、G16、G19–G20 |
+| P2 | `operation_parameter`（**2026-12-18 校准：已被 `process_instruction` 取代，不建表**）；`cost_share_pct`（已复用 `cost_allocation_pct`）；`inspection_plan_line` 挂接（PE-M4 已落地）；`equipment` 校准两字段 + 寿命四字段（PE-M2 已落地）；`min/max_queue_minutes` 守卫 MD-G12 + 工单快照/报工校验（PE-M3 已落地）；MD-G7、G8、G12、G15、G16、G19–G20 |
 | P3 | 外协工序（采购 + 发运）；换线矩阵与流程网络的触发评估（仅在承接对应行业时启用）；MD-G21 |
 
 落步骤：

@@ -811,3 +811,8 @@ category_config:
   update_permission: resource_group:update
   delete_permission: resource_group:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: core
+  domain: manufacturing
+  owner: masterdata.manufacturing
+  sharing: tenant

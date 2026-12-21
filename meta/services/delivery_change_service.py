@@ -16,6 +16,8 @@ T17 交付域变更窗口（spec §2.7.15.3 G6 / §2.7.21.8 D / U8）。
 from __future__ import annotations
 
 from datetime import datetime
+
+from meta.core.date_windows import is_within
 from typing import Any, Dict, Iterable, List, Optional
 from meta.core.coercion import now_str
 
@@ -237,35 +239,74 @@ class DeliveryChangeService:
                                     stage: str) -> Dict[str, Any]:
         """命中「承运商 × 服务等级 × 能力」的有效配置；缺配置即不可拦截。
 
-        `effective_from` / `effective_to` 为闭区间；`effective_to` 为空表示长期有效。
+        `effective_from` / `effective_to` 为闭区间（date_windows 统一实现）；
+        `effective_to` 为空表示长期有效。优先按 carrier_id 命中，未命中回退当前
+        carrier_name 且 carrier_id 为空的旧行（迁移前数据），再按名称解析。
         """
         capability = CAPABILITY_BY_REASON[reason]
         carrier_name = _text(header.get('carrier_name'))
-        if not carrier_name:
+        carrier_id = header.get('carrier_id')
+        if not carrier_name and not carrier_id:
             raise DeliveryChangeError(
                 'CARRIER_NOT_ASSIGNED',
                 '已交接承运商但交付单未登记承运商名称，无法执行 %s' % reason,
                 field_name='carrier_name', stage=stage)
         service_level = _text(header.get('service_level')) or 'standard'
-        try:
-            rows = self.ds.find(CARRIER_CAPABILITY_TABLE, {
-                'carrier_name': carrier_name,
-                'service_level': service_level,
-                'capability': capability,
-                'status': 'active',
-            }) or []
-        except Exception:  # noqa: BLE001 - 旧库无能力表时按缺配置处理
-            rows = []
+        if carrier_id in (None, ''):
+            try:
+                from meta.services.transport_masterdata_service import (
+                    TransportMasterdataService)
+                resolved = TransportMasterdataService(self.ds).resolve_carrier(
+                    carrier_name=carrier_name) if carrier_name else None
+                carrier_id = resolved.get('id') if resolved else None
+            except Exception:  # noqa: BLE001 - 旧库无 carriers 表时按未命中处理
+                carrier_id = None
+
+        rows: list = []
+        legacy_rows: list = []
+        if carrier_id not in (None, ''):
+            try:
+                rows = self.ds.find(CARRIER_CAPABILITY_TABLE, {
+                    'carrier_id': carrier_id,
+                    'service_level': service_level,
+                    'capability': capability,
+                    'status': 'active',
+                }) or []
+            except Exception:  # noqa: BLE001 - 旧库无 carrier_id 列时回退名称
+                rows = []
+            if carrier_name:
+                try:
+                    legacy_rows = [
+                        row for row in (self.ds.find(
+                            CARRIER_CAPABILITY_TABLE, {
+                                'carrier_name': carrier_name,
+                                'service_level': service_level,
+                                'capability': capability,
+                                'status': 'active',
+                            }) or [])
+                        if row.get('carrier_id') in (None, '')
+                    ]
+                except Exception:  # noqa: BLE001
+                    legacy_rows = []
+        elif carrier_name:
+            try:
+                rows = self.ds.find(CARRIER_CAPABILITY_TABLE, {
+                    'carrier_name': carrier_name,
+                    'service_level': service_level,
+                    'capability': capability,
+                    'status': 'active',
+                }) or []
+            except Exception:  # noqa: BLE001 - 旧库无能力表时按缺配置处理
+                rows = []
+
         today = datetime.now().strftime('%Y-%m-%d')
-        for row in rows:
-            effective_from = _text(row.get('effective_from'))
-            effective_to = _text(row.get('effective_to'))
-            if effective_from and effective_from > today:
-                continue
-            if effective_to and effective_to < today:
+        for row in list(rows) + list(legacy_rows):
+            if not is_within(today, row.get('effective_from'),
+                             row.get('effective_to'), end_inclusive=True):
                 continue
             return {
                 'id': row.get('id'),
+                'carrier_id': row.get('carrier_id') or carrier_id,
                 'carrier_name': carrier_name,
                 'service_level': service_level,
                 'capability': capability,
@@ -273,8 +314,9 @@ class DeliveryChangeService:
         raise DeliveryChangeError(
             'CARRIER_CAPABILITY_MISSING',
             '承运商 %s（服务等级 %s）未配置有效的 %s 能力，不能执行 %s' % (
-                carrier_name, service_level, capability, reason),
-            field_name='carrier_name', stage=stage)
+                carrier_name or carrier_id, service_level, capability, reason),
+            field_name='carrier_name' if carrier_name else 'carrier_id',
+            stage=stage)
 
     def validate_submission(self, cr_row: Dict[str, Any],
                             lines: Iterable[Dict[str, Any]]) -> Dict[str, Any]:

@@ -144,6 +144,7 @@ from meta.api.permission_set_api import permission_set_bp, init_permission_set_s
 from meta.api.data_permission_api import data_perm_bp, init_data_perm_services
 # from meta.api.role_data_permission_api import role_data_permission_bp  # 模块不存在，已废弃
 from meta.api.org_api import org_bp, init_org_services
+from meta.api.org_structure_api import org_structure_bp
 from meta.api.org_function_api import org_function_bp, init_org_function_services
 from meta.api.enum_api import enum_bp, init_enum_services
 from meta.api.meta_enum_api import meta_enum_bp
@@ -677,6 +678,18 @@ def create_app(db_path=None):
     if is_module_enabled('party'):
         from meta.api.wiring import register_org_party_mirror_interceptor
         register_org_party_mirror_interceptor(bo_framework)
+    # [OD-P1 2026-12-18] 组织分类字段直写守卫（与 app_builder 同位登记）
+    from meta.api.wiring import register_org_classification_guard
+    register_org_classification_guard(bo_framework)
+    # [OD-P3 2026-12-18] 组织版本化字段直写守卫（开关 ORG_ADJUSTMENT_ENFORCED）
+    from meta.api.wiring import register_org_adjustment_guard
+    register_org_adjustment_guard(bo_framework)
+    # [OD-P4 2026-12-18] 旧汇报线/负责人投影列直写守卫（开关 ORG_PROJECTION_ENFORCED）
+    from meta.api.wiring import register_org_projection_guard
+    register_org_projection_guard(bo_framework)
+    # [OD-P2/P4 2026-12-18] 层级定义/角色分派通用 CRUD 写守卫（与 app_builder 同位登记）
+    from meta.api.wiring import register_org_masterdata_guard
+    register_org_masterdata_guard(bo_framework)
     # [多产品平台 §6.14.2] 跨应用事件：业务写成功后在同一事务内写 outbox。
     # 无事件契约时 should_execute 直接短路 → legacy 零影响。
     from meta.core.interceptors.outbox_interceptor import OutboxInterceptor
@@ -1128,6 +1141,7 @@ def create_app(db_path=None):
     app.register_blueprint(ps_matrix_bp)  # /api/v1/permission-sets/<id>/resource-action-matrix (GET+PUT)
     app.register_blueprint(mgmt_meta_bp)  # /api/v1/meta/*
     app.register_blueprint(org_bp)
+    app.register_blueprint(org_structure_bp)
     app.register_blueprint(org_function_bp)
     app.register_blueprint(enum_bp)
     app.register_blueprint(meta_enum_bp)  # /api/v2/meta/*（B2-1 统一枚举/矩阵 schema）
@@ -1508,6 +1522,8 @@ def create_app(db_path=None):
         'signature_documents',  # /api/v1/signature_documents/<id>/content
         'signature_evidence',   # /api/v1/signature_evidence/<id>/download
         'signature_callbacks',  # /api/v1/signature_callbacks/<provider_code>
+        # [OM-UI-P0 2026-12-19] 组织管理多视图只读 facade（独立 Blueprint，非 v1 BO CRUD）
+        'org-structure',
     }
 
     # v1.4 P8 Sunset (2026-06-05): 应当 sunset 到 v2 的主表 CRUD 资源

@@ -179,6 +179,24 @@ describe('BOSearchHelpService', () => {
       expect(url).not.toContain('value_filter=')
     })
 
+    it('非空 depends_on 被 JSON.stringify 并作为 depends_on 参数', async () => {
+      await service.searchValueHelp('enum', 'org_subtype', {
+        depends_on: { parent_field: 'org_kind', resolver: 'demo:get', required: true }
+      })
+
+      const url = getCallUrl()
+      const match = url.match(/depends_on=([^&]*)/)
+      expect(match).toBeTruthy()
+      expect(JSON.parse(decodeURIComponent(match[1]))).toEqual({
+        parent_field: 'org_kind', resolver: 'demo:get', required: true
+      })
+    })
+
+    it('空 depends_on 对象不应产生 depends_on 参数', async () => {
+      await service.searchValueHelp('enum', 'org_subtype', { depends_on: {} })
+      expect(getCallUrl()).not.toContain('depends_on=')
+    })
+
     it('非空 hierarchy 被 JSON.stringify 并作为 hierarchy 参数', async () => {
       await service.searchValueHelp('bo', 'sub_domain', {
         hierarchy: { parent_field: 'domain_id' }

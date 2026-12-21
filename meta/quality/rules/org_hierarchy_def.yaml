@@ -1,0 +1,32 @@
+# 数据质量规则：组织层级定义（org_hierarchy_def）
+version: 1
+rules:
+  - id: org_hierarchy_def_code_required
+    object: org_hierarchy_def
+    severity: error
+    check: required
+    field: code
+
+  - id: org_hierarchy_def_name_required
+    object: org_hierarchy_def
+    severity: error
+    check: required
+    field: name
+
+  - id: org_hierarchy_def_code_unique
+    object: org_hierarchy_def
+    severity: error
+    check: unique
+    field: code
+
+  - id: org_hierarchy_def_purpose_required
+    object: org_hierarchy_def
+    severity: error
+    check: required
+    field: purpose
+
+  - id: org_hierarchy_def_scope_required
+    object: org_hierarchy_def
+    severity: error
+    check: required
+    field: scope_entity

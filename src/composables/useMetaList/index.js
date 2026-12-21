@@ -13,7 +13,7 @@
  * ```
  */
 
-import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick, shallowRef, unref, isRef } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick, shallowRef, unref, isRef, inject, getCurrentInstance } from 'vue'
 import { evaluateCondition } from '@/utils/safeExpression'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as ElementPlus from 'element-plus'
@@ -101,6 +101,10 @@ export function useMetaList(objectTypeOrRef, options = {}) {
   //   **无性能成本**。FR-018 惰性化不适用 (昨晚 spec 假设错误)。
   //   真正的前置应是 useFieldPolicy.autoLoad() 集成 (见下)。
   const { callPost } = useBoAction()
+
+  // [OM-UI-P0 2026-12-19] 视图上下文（MOMP 新视图模式注入；旧页面无 provider → null 零影响）
+  //   组件外（单测直接调用 composable）跳过 inject，避免 Vue 告警
+  const hubViewContext = getCurrentInstance() ? inject('hubViewContext', null) : null
 
   // ======== 配置项 ========
   const config = {
@@ -470,6 +474,7 @@ export function useMetaList(objectTypeOrRef, options = {}) {
     filterDisplayModeConfig, exportFilters,
     inlineEditConfig, inlineEditMode, draftValues, editingCell, hoveredCell, hasUnsavedChanges,
     navigableAssociations,
+    hubViewContext,
     config, objectType: objectTypeRef, runtime, options,
     boService, metaService, dateFormatService, authStore: _authStore, callPost,
     i18nT, ElMessage, ElMessageBox, ElNotification: _elNotification,

@@ -191,6 +191,33 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'mastered_by': ('meta.core.master_data.resolve_field_conflicts',),
     'mastered_by.item': ('meta.core.master_data.resolve_field_conflicts',),
 
+    # ── [EM-P0-1 2026-12-18] master_data_profile（治理画像）──────────
+    'master_data_profile': (
+        'meta.core.yaml_loader.parse_master_data_profile',
+        'meta.core.masterdata_registry.validate_registry',
+    ),
+    'master_data_profile.kind': (
+        'meta.core.yaml_loader.parse_master_data_profile',
+        'meta.core.masterdata_registry.collect_registry',
+    ),
+    'master_data_profile.domain': (
+        'meta.core.yaml_loader.parse_master_data_profile',
+        'meta.core.masterdata_registry.collect_registry',
+    ),
+    'master_data_profile.owner': (
+        'meta.core.yaml_loader.parse_master_data_profile',
+        'meta.core.masterdata_registry.collect_registry',
+    ),
+    'master_data_profile.sharing': (
+        'meta.core.yaml_loader.parse_master_data_profile',
+        'meta.core.masterdata_registry.collect_registry',
+    ),
+    'master_data_profile.change_fields': (
+        'meta.core.yaml_loader.parse_master_data_profile',
+        'meta.core.masterdata_registry.masterdata_change_fields',
+        'meta.services.master_data_change_service.MASTER_DATA_KEY_FIELDS',
+    ),
+
     # ── ui_view_config ──────────────────────────────────────────────
     'ui_view_config': (
         'meta.core.yaml_loader.parse_ui_view_config',

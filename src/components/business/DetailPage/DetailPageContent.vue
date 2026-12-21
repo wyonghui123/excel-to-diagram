@@ -25,6 +25,11 @@
         <AppIcon name="info" size="sm" />
         <span>{{ detailDescription }}</span>
       </div>
+      <!-- [OM-UI-P0 2026-12-19] 历史时点只读横幅：写动作已隐藏/拦截，此处显式提示 -->
+      <div v-if="viewReadonly" class="dp-readonly-note">
+        <AppIcon name="info" size="sm" />
+        <span>当前为历史时点只读视图，不可执行写操作</span>
+      </div>
       <slot name="default" :data="data" />
       <ObjectPage
         v-if="!$slots.default && metaLoaded"
@@ -162,7 +167,8 @@ defineProps({
   objectType: { type: String, required: true },
   objectId: { type: [String, Number], required: true },
   ruleTraceConfig: { type: Object, default: () => ({}) },
-  docFlowMatched: { type: Boolean, default: false }
+  docFlowMatched: { type: Boolean, default: false },
+  viewReadonly: { type: Boolean, default: false }
 })
 
 defineEmits([
@@ -226,6 +232,18 @@ defineExpose({ objectPageRef })
   span {
     min-width: 0;
   }
+}
+
+.dp-readonly-note {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin: 0 var(--spacing-md) var(--spacing-sm);
+  padding: var(--spacing-xs) var(--spacing-md);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--color-warning-light, #fdf6ec);
+  color: var(--color-warning, #b88230);
+  font-size: 13px;
 }
 
 .dp-content {

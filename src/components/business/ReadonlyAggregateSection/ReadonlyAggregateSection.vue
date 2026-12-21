@@ -25,6 +25,49 @@
       </template>
     </div>
 
+    <!-- [OM-UI-P2] 声明式口径/来源追溯/边界说明：traceSpec 未声明时不渲染，旧分区输出不变 -->
+    <div v-if="data && traceInfo" class="ras__trace" data-testid="ras-trace">
+      <div class="ras__trace-row">
+        <el-tag v-if="traceInfo.asOf" type="info" effect="plain" class="ras__trace-tag">
+          口径日期 {{ traceInfo.asOf }}
+        </el-tag>
+        <el-tag
+          v-if="traceInfo.modeLabel"
+          :type="traceInfo.modeWarn ? 'warning' : 'success'"
+          effect="plain"
+          class="ras__trace-tag"
+        >
+          来源模式 {{ traceInfo.modeLabel }}
+        </el-tag>
+      </div>
+      <div v-if="traceInfo.path.length" class="ras__trace-row">
+        <span class="ras__trace-label">{{ traceSpec.path_title || '来源路径' }}：</span>
+        <el-tag
+          v-for="(node, idx) in traceInfo.path"
+          :key="`${node.id}-${idx}`"
+          :type="node.relation === 'self' ? 'primary' : 'info'"
+          effect="plain"
+          class="ras__trace-tag"
+        >
+          {{ node.label }}<template v-if="node.relationLabel">（{{ node.relationLabel }}）</template>
+        </el-tag>
+      </div>
+      <el-alert
+        v-if="traceInfo.note"
+        :title="traceInfo.note"
+        type="warning"
+        :closable="false"
+        show-icon
+        class="ras__trace-note"
+      />
+      <div v-if="traceInfo.notes.length" class="ras__trace-notes">
+        <div class="ras__trace-label">{{ traceSpec.notes_title || '边界说明' }}</div>
+        <ul>
+          <li v-for="(note, idx) in traceInfo.notes" :key="idx">{{ note }}</li>
+        </ul>
+      </div>
+    </div>
+
     <!-- 加载 -->
     <div v-if="loading" class="ras__loading">
       <el-skeleton :rows="3" animated />
@@ -105,8 +148,9 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch, inject } from 'vue'
 import { apiV1 } from '@/utils/httpClient'
+import { buildParamsFromContext } from '@/utils/viewContextParams'
 // [UI-Downshift 批次二修复] 来源标签（auto/include/exclude）的中文文案由
 //   GET /meta/permission-matrix-schema 的 ui_labels.source 下发，且 getSourceLabel
 //   是同步读取（非响应式）。权限预览 tab 不经过 useMenuPermission.loadMenus，
@@ -132,8 +176,13 @@ import ConditionRuleDialog from '@/components/business/security/ConditionRuleDia
 const props = defineProps({
   endpoint: { type: String, default: '' },   // 由元数据 config 注入，如 /orgs/{id}/permission-config（id 已插值）
   fetchFn: { type: Function, default: null }, // 可注入的拉取函数（默认用 apiV1.get）
+  // [OM-UI-P0] 视图上下文参数映射（仅 as_of/include_history），未声明时请求逐字不变
+  paramsFromContext: { type: Object, default: null },
+  // [OM-UI-P2] 口径/来源追溯/边界说明展示声明（键名全部由 YAML trace_spec 注入）
+  traceSpec: { type: Object, default: null }
 })
 const emit = defineEmits(['loaded'])
+const viewContext = inject('hubViewContext', null)
 
 const data = ref(null)
 const menus = ref([])
@@ -176,6 +225,55 @@ const isOrg = computed(() => {
 })
 
 const fusedMatrix = computed(() => data.value?.role_resource_action_matrix || null)
+
+/** 按声明键名取数据（支持 a/b 点路径），缺省返回 null */
+function pickByKey(source, key) {
+  if (!source || !key) return null
+  const parts = String(key).split('.')
+  let cur = source
+  for (const part of parts) {
+    if (cur === null || cur === undefined) return null
+    cur = cur[part]
+  }
+  return cur === undefined ? null : cur
+}
+
+/** [OM-UI-P2] 声明驱动的口径/来源追溯视图模型；未声明 traceSpec 或无命中字段时返回 null */
+const traceInfo = computed(() => {
+  const spec = props.traceSpec
+  const d = data.value
+  if (!spec || !d) return null
+  const asOf = pickByKey(d, spec.as_of_key)
+  const trace = pickByKey(d, spec.trace_key) || {}
+  const mode = trace.mode || pickByKey(d, spec.source_mode_key) || ''
+  const modeLabels = spec.mode_labels || {}
+  const relationLabels = spec.relation_labels || {}
+  const rawPath = pickByKey(d, spec.path_key)
+  const path = Array.isArray(rawPath)
+    ? rawPath.map((node) => {
+      const relation = node?.[spec.relation_key || 'relation'] || ''
+      return {
+        id: node?.[spec.path_id_key || 'id'] ?? '',
+        label: node?.[spec.path_label_key || 'name'] || node?.[spec.path_code_key || 'code'] || '',
+        relation,
+        relationLabel: relationLabels[relation] || ''
+      }
+    }).filter((node) => node.label)
+    : []
+  const rawNotes = pickByKey(d, spec.notes_key)
+  const notes = Array.isArray(rawNotes) ? rawNotes.filter(Boolean) : []
+  const note = trace.note || ''
+  if (!asOf && !mode && !path.length && !notes.length && !note) return null
+  return {
+    asOf,
+    mode,
+    modeLabel: modeLabels[mode] || mode,
+    modeWarn: Array.isArray(spec.warn_modes) && spec.warn_modes.includes(mode),
+    path,
+    note,
+    notes
+  }
+})
 // supportedActions 已来自 usePermissionMeta（含 state_transition 合并），无需再算
 // （保留此注释以提醒：不要重复定义同名 computed）
 // [Spec 19 FR-014 2026-09-06] 类型层树形数据源；融合视图同 rt 拆行 → 组件内自动平铺回退
@@ -242,9 +340,10 @@ async function load() {
   try {
     let endpoint = props.endpoint
     if (endpoint.startsWith('/api/v1')) endpoint = endpoint.replace('/api/v1', '')
+    const contextParams = buildParamsFromContext(props.paramsFromContext, viewContext)
     const resp = props.fetchFn
-      ? await props.fetchFn(props.endpoint)
-      : await apiV1.get(endpoint)
+      ? await props.fetchFn(props.endpoint, contextParams)
+      : await apiV1.get(endpoint, { params: contextParams })
     if (resp.success && resp.data) {
       data.value = resp.data
       menus.value = resp.data.menus || []
@@ -271,6 +370,11 @@ function handleOpenConditionDialog(payload) {
 }
 
 onMounted(load)
+
+watch(
+  () => [props.endpoint, viewContext?.contextKey],
+  () => { load() }
+)
 </script>
 
 <style scoped lang="scss">
@@ -282,6 +386,38 @@ onMounted(load)
 }
 .ras__summary-tag {
   margin-right: 0;
+}
+.ras__trace {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--el-border-color-lighter, #ebeef5);
+  border-radius: 4px;
+  background: var(--el-fill-color-lighter, #fafafa);
+}
+.ras__trace-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ras__trace-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary, #909399);
+}
+.ras__trace-tag {
+  margin-right: 0;
+}
+.ras__trace-note {
+  margin: 0;
+}
+.ras__trace-notes ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--el-text-color-regular, #606266);
 }
 .ras__chain-tag {
   max-width: 420px;

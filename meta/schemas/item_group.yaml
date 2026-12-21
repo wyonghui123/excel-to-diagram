@@ -416,3 +416,8 @@ category_config:
   update_permission: item_group:update
   delete_permission: item_group:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: core
+  domain: item
+  owner: masterdata.item
+  sharing: tenant

@@ -541,6 +541,58 @@ fields:
       editable: false
       readonly: true
 
+  # PE-M3（2026-12-18）：工艺定义快照（只读；由 production_reporting_definition_snapshot 填充）
+  - id: work_definition_revision
+    name: 工艺修订号
+    type: integer
+    db_column: work_definition_revision
+    nullable: true
+    description: 创建时 work_definition.revision 快照（只读；不随工艺后续修订变化）
+    semantics:
+      meaning: 工艺修订号快照
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 工艺溯源
+      fieldGroupPosition: 30
+
+  - id: min_queue_minutes
+    name: 最小排队分钟
+    type: number
+    db_column: min_queue_minutes
+    nullable: true
+    description: 工序最小排队时间快照（分钟；只读；来自 work_definition_operation）
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 最小排队时间快照
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 工艺溯源
+      fieldGroupPosition: 40
+
+  - id: max_queue_minutes
+    name: 最大排队分钟
+    type: number
+    db_column: max_queue_minutes
+    nullable: true
+    description: 工序最大排队时间快照（分钟；只读；来自 work_definition_operation）
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 最大排队时间快照
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+      fieldGroup: 工艺溯源
+      fieldGroupPosition: 50
+
   - id: created_at
     name: 创建时间
     type: datetime
@@ -669,6 +721,7 @@ ui_view_config:
       - title: 工艺溯源
         columns:
           - fields: [work_definition_id, work_definition_operation_id]
+          - fields: [work_definition_revision, min_queue_minutes, max_queue_minutes]
   detail:
     facets:
       - title: 步骤信息
@@ -679,6 +732,9 @@ ui_view_config:
           - operation_name
           - work_definition_id
           - work_definition_operation_id
+          - work_definition_revision
+          - min_queue_minutes
+          - max_queue_minutes
           - resource_group_id
           - required_skill_id
           - required_skill

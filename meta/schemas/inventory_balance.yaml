@@ -44,7 +44,9 @@ actions:
 
 semantics:
   meaning: 库存余额
-  category: master_data
+  # [EM-P0-2 2026-12-18] 库存余额是库存事务的只读投影（事实表），不是主数据；
+  # bo_capabilities 将 fact 归为 transaction；读取层别名归一为 business_document。
+  category: fact
   aliases:
     - 库存余额
     - 在手库存

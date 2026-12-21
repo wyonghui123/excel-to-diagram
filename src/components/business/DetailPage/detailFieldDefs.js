@@ -1,4 +1,4 @@
-export function buildDetailFieldDefs({ entityMeta, effectiveMode, id }) {
+export function buildDetailFieldDefs({ entityMeta, effectiveMode, id, runtimeReadonly = {}, runtimeHints = {} }) {
   if (!entityMeta?.fields) return {}
   const defs = {}
   const isAddMode = effectiveMode === 'add' || id === 'new'
@@ -22,11 +22,18 @@ export function buildDetailFieldDefs({ entityMeta, effectiveMode, id }) {
     // 可编辑性求交：后端字段声明（editable/readonly/semantics）∩ 通用展示规则。
     // 注意：这里只做「字段级通用只读规则」，不承载字段级策略（如按角色/状态的
     // field_policies，由后端下发、useFieldPolicy 消费）；不要把业务策略加到这里。
+    // [OM-UI-P3 2026-12-19] 运行时开关绑定只读（hint 来自页面声明，缺省无影响）
+    const runtimeHint = runtimeReadonly && Object.prototype.hasOwnProperty.call(runtimeReadonly, f.id)
+      ? runtimeReadonly[f.id]
+      : undefined
+    const runtimeForcedReadonly = runtimeHint !== undefined && runtimeHint !== false
+
     const fieldEditable = uiEditable !== false 
       && f.id !== 'id' 
       && !backendNotEditable
       && !(isBusinessKey && !isAddMode)
       && !isComputed
+      && !runtimeForcedReadonly
     
     const fieldReadonly = isReadonlyAlways
       || backendReadonly
@@ -38,6 +45,7 @@ export function buildDetailFieldDefs({ entityMeta, effectiveMode, id }) {
       //   覆盖所有 BO: business_object / service_module / relationship
       || (f.semantics?.readonly_always === true)
       || (f.semantics?.derived_from)
+      || runtimeForcedReadonly
     
     let valueHelp = f.value_help
     if (!valueHelp && f.ui?.relation) {
@@ -73,6 +81,9 @@ export function buildDetailFieldDefs({ entityMeta, effectiveMode, id }) {
       required: f.required === true,
       editable: fieldEditable,
       readonly: fieldReadonly,
+      readonlyHint: typeof runtimeHint === 'string'
+        ? runtimeHint
+        : String((runtimeHints && runtimeHints[f.id]) || ''),
       immutable: isImmutable && !isAddMode,
       placeholder: f.ui?.placeholder || '',
       options: f.enum_values || f.options || undefined,

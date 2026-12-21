@@ -107,6 +107,97 @@ fields:
       meaning: 行号
       searchable: true
 
+  # PE-M4（2026-12-18）：检验计划适用范围（弱引用：association + value_help + 守卫，不建物理 FK）
+  - id: work_definition_id
+    name: 适用工艺
+    type: integer
+    db_column: work_definition_id
+    nullable: true
+    description: 适用工艺路线/作业定义（空 = 通用计划行）
+    semantics:
+      meaning: 适用工艺
+      display:
+        type: association
+        target_type: work_definition
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 适用工艺
+    value_help:
+      source:
+        type: bo
+        target_bo: work_definition
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} - {name}"
+        columns:
+          - field: code
+            label: 工艺编码
+            width: 140
+          - field: name
+            label: 工艺名称
+            width: 220
+    ui:
+      widget: select
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 10
+
+  - id: operation_id
+    name: 适用工序
+    type: integer
+    db_column: operation_id
+    nullable: true
+    description: 适用工序（工序级；非空时须与 work_definition_id 同属一条工艺）
+    semantics:
+      meaning: 适用工序
+      display:
+        type: association
+        target_type: work_definition_operation
+        display_field: operation_name
+      filterable: true
+      filter_type: relation
+      filter_label: 适用工序
+    value_help:
+      source:
+        type: bo
+        target_bo: work_definition_operation
+        value_field: id
+        display_field: operation_name
+        code_field: seq
+        apply_target_permissions: true
+        value_filter:
+          work_definition_id: $work_definition_id
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{seq} - {operation_name}"
+        columns:
+          - field: seq
+            label: 工序号
+            width: 90
+          - field: operation_name
+            label: 工序名称
+            width: 220
+    ui:
+      widget: select
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+
   - id: characteristic_id
     name: 检验项
     type: integer
@@ -390,6 +481,8 @@ indexes:
     name: uq_inspection_plan_line_characteristic
   - fields: [characteristic_id]
     name: idx_inspection_plan_line_characteristic
+  - fields: [work_definition_id, operation_id]
+    name: idx_inspection_plan_line_definition_op
 
 relations:
   - id: inspection_plan_line_to_header
@@ -414,6 +507,11 @@ relations:
     target_field: id
     cardinality: N:1
 
+guards:
+  # PE-M4 / MD-G16：工序与所属工艺必须一致
+  - name: inspection_plan_line_operation_same_definition
+    actions: [crud_create, crud_update]
+
 ui_view_config:
   skip_auto_menu: true
   list:
@@ -423,6 +521,16 @@ ui_view_config:
       - field: line_no
         width: 80
         sortable: true
+      - field: work_definition_id
+        width: 150
+        render_as: association
+        target_type: work_definition
+        display_field: name
+      - field: operation_id
+        width: 160
+        render_as: association
+        target_type: work_definition_operation
+        display_field: operation_name
       - field: characteristic_id
         width: 220
         render_as: association
@@ -471,6 +579,9 @@ ui_view_config:
       - title: 检验项
         columns:
           - fields: [line_no, characteristic_id]
+      - title: 适用范围（空 = 通用）
+        columns:
+          - fields: [work_definition_id, operation_id]
       - title: 覆盖值（空 = 继承检验项）
         columns:
           - fields: [target_value]
@@ -485,3 +596,8 @@ ui_view_config:
       - title: 其他
         columns:
           - fields: [note]
+master_data_profile:
+  kind: business
+  domain: quality
+  owner: masterdata.quality
+  sharing: tenant

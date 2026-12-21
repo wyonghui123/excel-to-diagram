@@ -284,3 +284,8 @@ category_config:
   update_permission: carrier:update
   delete_permission: carrier:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: core
+  domain: party
+  owner: masterdata.party
+  sharing: tenant

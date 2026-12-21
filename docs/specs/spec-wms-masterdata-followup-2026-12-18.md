@@ -1,5 +1,7 @@
 # WM 主数据待办细化 Spec（2026-12-18）
 
+> [EM-P1 边界注记 2026-12-18]（spec-masterdata-enterprise-followup-2026-12-18）：`lock_code` 为域内硬枚举，不并入全局 `reason_code`；`functional_location`/`replenishment_policy`/`inventory_locks.serial_id` 仍为 P2 backlog；`location_fulfillment_profile` 为履约策略真源，`store_profiles` 为零售经营属性真源，均引用 `location.location_id`。
+
 > 状态：已实施（2026-12-18，分支 `wm-masterdata-main`；实施校准见 §5 与 MD-F7）
 > 来源：
 > - [spec-wms-masterdata-foundation-impl-2026-11-23.md](spec-wms-masterdata-foundation-impl-2026-11-23.md) §9.4「本次不做（明确延后）」

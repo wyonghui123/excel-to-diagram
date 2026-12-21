@@ -51,12 +51,12 @@
 |---|---|---|---|
 | 1 | 交接差异容差可 P2 落地 | `transport_handovers` 只有 `discrepancy_code`，**无任何数量/差异量列** | 规则无法落地 → P3 + 建列 |
 | 2 | 签收差异容差可 P2 落地 | `shipment_delivery_line` 只有 `qty` / `billed_qty`，**无签收/实收数量列** | P3 + 建列 |
-| 3 | 组合不相容 / 温控匹配 P2 | `item`、`shipment*`、`resource` **均无危险品/温控字段**（全仓仅 `incoterm.insurance_cover`） | P3 + 主数据扩展 |
+| 3 | 组合不相容 / 温控匹配 P2 | `item`、`shipment*`、`resource` **均无危险品/温控字段**（全仓仅 `incoterm.insurance_cover`） | P3 + 主数据扩展（**2026-12-18 TM 主数据 followup 校准（MD-T7）**：既有 `dangerous_goods` + `items.storage_condition_id → storage_conditions`，不重复建列） |
 | 4 | 承运商保险过期 P2 | `carrier` 表**无保险/资质有效期字段** | P3 + 建列 |
 | 5 | `TM_APPOINTMENT_DUPLICATE` = 同单证+交接类型重复 | 现状 `APPOINTMENT_NO_DUPLICATE` 只校验 **`appointment_no` 唯一**（yaml 唯一索引 `uq_transport_appointments_no`） | 拆为两码：`_DUPLICATE`(P1，预约号) + `_DOC_DUPLICATED`(P2，同单证) |
 | 6 | 封条要求「非外协装车」 | 现状 `record_handover`：`carrier_ownership='external'` 且 `seal_no` 为空才拦截（外协更严） | 文案纠正为「外协装车必须封条」 |
 | 7 | 门容量用门资源容量 | `resources` 只有 `capacity_per_day` / `capacity_units`（UOM 计量，**不是时段预约数**） | P2 只做「同时段并行预约数上限」参数；日容量对账另立 P3 |
-| 8 | 最低收费无数据载体 | `rate_type` 已有 `lower_limit` / `upper_limit` / `mandatory` / `lookup_sequence_id`；`pricing_service` 已读取上下限 | G8 三码**数据就绪**，P3 接线（缺的只是运费单入口） |
+| 8 | 最低收费无数据载体 | `rate_type` 已有 `lower_limit` / `upper_limit` / `mandatory` / `lookup_sequence_id`；`pricing_service` 已读取上下限 | G8 三码**数据就绪**，P3 接线（缺的只是运费单入口）（**2026-12-18 TM 主数据 followup 校准（MD-T5）**：最低收费唯一真源为 `RT_MIN_FREIGHT` 记录；`lower_limit/upper_limit` 不作第二套最低收费） |
 | 9 | 组织维度「优先取单证 org_id」 | 仅 `transport_appointments.org_id` 存在；`shipment` / `transfer_shipment` / `transport_handovers` **均无 org_id** | 解析链按 §5 修正；`carrier` 维度也只有 `carrier_name` 文本，无 `carrier_party_id` |
 | 10 | G10「guard 入册 8 码」 | `GuardResult.fail(message, field_name, rule='')` 支持 `rule`，但 9 条 TM guard **全部用默认 `GUARD_VIOLATION`** | 改 `rule=` 属**错误响应行为变更** → 列为待决 D3，P2 且需前端文案映射 |
 | 11 | 迁移编号「当前最大 +1」 | 存在 `v398` 双号冲突 | 固定 `v400`，并在 P0-2 验收中加「编号唯一性」检查 |
@@ -212,7 +212,7 @@
 | 码 | 默认 | 触发条件 | 可用载体 |
 |---|---|---|---|
 | `TM_RATE_SEQUENCE_INVALID` | block | 百分比型附加费排在基价之前（`rate_class` + `lookup_sequence_id` 语义非法） | `rate_type.rate_class` / `lookup_sequence_id` |
-| `TM_MIN_CHARGE_VIOLATED` | warn | 计算金额低于 `rate_type.lower_limit` 且未按最低收费取值 | `rate_type.lower_limit`（`pricing_service` 已读取） |
+| `TM_MIN_CHARGE_VIOLATED` | warn | 计算金额低于 `rate_type.lower_limit` 且未按最低收费取值 | `rate_type.lower_limit`（`pricing_service` 已读取）（**2026-12-18 TM 主数据 followup 校准（MD-T5）**：最低收费真源改为 `RT_MIN_FREIGHT` 记录与 `TransportPricingService` 比对；`lower_limit/upper_limit` 不作第二套最低收费） |
 | `TM_RATE_MISSING` | block | 合同/线路/方式无适用 `rate_record` | `pricing_service` 查找结果为空 |
 
 ### 3.10 G9 单证合规类（P3）
@@ -379,9 +379,9 @@ meta/services/transport_dims.py
 |---|---|---|---|---|
 | 1 | `TM_HANDOVER_DISCREPANCY_TOLERANCE` | 交接差异数量列 | `transport_handovers` 增 `discrepancy_qty`（decimal, nullable） | P3 |
 | 2 | `TM_POD_QTY_DIFF_TOLERANCE` | 签收/实收数量列 | `shipment_delivery_line` 增 `received_qty`（或独立 POD 表） | P3 |
-| 3 | `TM_CARRIER_NOT_ELIGIBLE` / G5 | 承运商资质与保险有效期 | **新建 `carrier_qualification` 子表**（`carrier_id + qualification_type + cert_no + valid_from + valid_to + status`），仿 `resource_capability` | P3 |
+| 3 | `TM_CARRIER_NOT_ELIGIBLE` / G5 | 承运商资质与保险有效期 | **新建 `carrier_qualification` 子表**（`carrier_id + qualification_type + cert_no + valid_from + valid_to + status`），仿 `resource_capability`（**2026-12-18 TM 主数据 followup 校准（MD-T7）**：由 MD-T7 落地，字段以 followup spec MD-T7 为准） | P3 |
 | 4 | `TM_FREIGHT_AMOUNT_TOLERANCE` / G8 | 运费单与结算单 | 新建 `freight_order` / `freight_settlement` | P3 |
-| 5 | `TM_LOAD_INCOMPATIBLE` / `TM_TEMP_CONTROL_MISMATCH` | 货类危险品标识、载具温控能力 | `item` 增 hazard class；`resource` 增 temp capability（或扩展 resource 属性） | P3 |
+| 5 | `TM_LOAD_INCOMPATIBLE` / `TM_TEMP_CONTROL_MISMATCH` | 货类危险品标识、载具温控能力 | `item` 增 hazard class；`resource` 增 temp capability（或扩展 resource 属性）（**2026-12-18 TM 主数据 followup 校准（MD-T7）**：既有 `dangerous_goods` + `items.storage_condition_id → storage_conditions`，不重复建列） | P3 |
 | 6 | G2 日容量 | 预约数 vs `capacity_per_day`（UOM 计量）的折算规则 | 先定折算口径，再决定是否用现有列 | P3 |
 
 > 结论：**P1/P2 的 21 条规则全部落在既有列上，零 DDL**；P3 的 13 条里有 9 条依赖上表扩展，因此 P3 必须先立「TM 数据模型扩展」子 spec。
@@ -464,7 +464,7 @@ meta/services/transport_dims.py
 
 | 项 | 说明 | 处置 |
 |---|---|---|
-| 参数维度扩展 | `carrier/lane/mode` 需改 `control_parameter_defs/values` 模型，且 `shipment` 无 `carrier_party_id` | P2 独立评审，未通过前只读全局值 |
+| 参数维度扩展 | `carrier/lane/mode` 需改 `control_parameter_defs/values` 模型，且 `shipment` 无 `carrier_party_id` | P2 独立评审，未通过前只读全局值（**2026-12-18 TM 主数据 followup 校准（MD-T9）**：`carrier_id/lane_id` 不进入 `control_parameter_value` 规则维度；规则侧走 `TransportMasterdataService.get_carrier_eligibility`；本期不建 `carrier_lanes`） |
 | 软约束罚分 | `RULES` 无 `penalty_weight`、trace 无罚分列 | 列 P3 设计，不预登记参数 |
 | `decision` 枚举 | 已确认仅 4 值，新增 `approval` 需改 YAML+DDL | 不新增，用 override + 审批任务 |
 | 迁移编号 | 已存在 `v398` 双号 | 固定 `v400`；P0-2 验收加编号唯一性检查 |

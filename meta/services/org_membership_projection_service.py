@@ -211,7 +211,8 @@ def _desired_assignments(ds: Any, user_id: int, as_of: date,
 
 def _unmapped_org_units(ds: Any, user_id: int, as_of: date,
                         tenant: int) -> List[Tuple[int, Optional[str]]]:
-    """有效主职所在人事组织未映射安全组织的清单。"""
+    """有效主职所在人事组织未映射安全组织的清单（映射判定委托共享 helper）。"""
+    from meta.core.org_security_mapping import unmapped_org_units
     clause, clause_params = _tenant_scope_clauses(ds, tenant, [
         ('employees', 'e.'), ('employment', 'emp.'),
         ('assignment', 'a.'), ('org_unit', 'ou.'),
@@ -226,7 +227,6 @@ def _unmapped_org_units(ds: Any, user_id: int, as_of: date,
         "AND emp.status = 'active' "
         'AND a.is_primary = 1 '
         "AND a.status = 'active' "
-        'AND ou.security_org_id IS NULL '
         'AND date(a.effective_start_date) <= date(?) '
         'AND (a.effective_end_date IS NULL OR date(a.effective_end_date) >= date(?))'
         + clause +
@@ -234,7 +234,10 @@ def _unmapped_org_units(ds: Any, user_id: int, as_of: date,
     )
     params: List[Any] = [int(user_id), as_of.isoformat(), as_of.isoformat()]
     params.extend(clause_params)
-    return [(int(row[0]), row[1]) for row in ds.execute(sql, params).fetchall()]
+    rows = ds.execute(sql, params).fetchall()
+    ids = [int(row[0]) for row in rows]
+    missing = set(unmapped_org_units(ds, ids))
+    return [(int(row[0]), row[1]) for row in rows if int(row[0]) in missing]
 
 
 def _derived_rows(ds: Any, user_id: int, tenant: int) -> Dict[int, Tuple]:

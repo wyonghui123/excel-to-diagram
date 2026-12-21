@@ -7,6 +7,7 @@
 
 import { nextTick, unref, isRef } from 'vue'
 import { useListActionStore } from '@/stores/listActionStore'
+import { isActionBlockedInReadonly } from '@/utils/viewContextParams'
 
 // [T13-9 2026-11-13] 权限/条件/动作求值异常 fail-closed 的一次性上报标记（模块级，避免每次刷屏）
 let _permissionEvalErrorReported = false
@@ -60,6 +61,7 @@ export function createListActions(ctx) {
     hoveredCell,
     hasUnsavedChanges,
     navigableAssociations,
+    hubViewContext,
     config,
     runtime,
     boService,
@@ -106,6 +108,14 @@ export function createListActions(ctx) {
   const { autoLoad, policyIsEditable, isNewRowCheck } = fieldPolicy
   let _authStoreWarned = false
 
+  // [OM-UI-P0 2026-12-19] 历史时点只读态：仅放行查看/导出类动作，写动作拦截并提示
+  function _guardReadonlyAction(action) {
+    if (!hubViewContext?.readonly) return false
+    if (!isActionBlockedInReadonly(action)) return false
+    ElMessage.warning('当前为历史时点只读视图，不可执行写操作')
+    return true
+  }
+
 
   /**
    * 处理操作按钮点击
@@ -113,6 +123,7 @@ export function createListActions(ctx) {
    */
   async function handleAction(actionInfo) {
     const { action, row, rows } = actionInfo
+    if (_guardReadonlyAction(action)) return
     
     try {
       // 处理导入导出操作（通用逻辑）
@@ -155,6 +166,7 @@ export function createListActions(ctx) {
    * @param {Object} action - 操作配置
    */
   async function handleToolbarAction(action) {
+    if (_guardReadonlyAction(action)) return
     // 在 inline 编辑模式下，create 按钮应该触发内联新增行
     if (inlineEditMode.value && 
         (action.key === 'create' || action.key === '新建' || action.key === 'new')) {
@@ -171,6 +183,7 @@ export function createListActions(ctx) {
    * @param {Object} action - 操作配置
    */
   async function handleBatchAction(action) {
+    if (_guardReadonlyAction(action)) return
     if (selectedRows.value.length === 0) {
       ElMessage.warning(i18nT('metaList.selectRowsFirst', '请先选择要操作的数据'))
       return
@@ -195,6 +208,10 @@ export function createListActions(ctx) {
    *   4. 根据 two 段结果汇总 success / failure message
    */
   async function handleBatchDelete() {
+    if (hubViewContext?.readonly) {
+      ElMessage.warning('当前为历史时点只读视图，不可执行写操作')
+      return
+    }
     if (selectedIds.value.size === 0) {
       ElMessage.warning(i18nT('metaList.selectDeleteFirst', '请选择要删除的记录'))
       return

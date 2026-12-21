@@ -14,7 +14,7 @@ aspects: [audit_aspect]
 semantics:
   category: business_object
   meaning: 承运商能力配置
-  business_key: [carrier_name, service_level, capability, effective_from]
+  business_key: [carrier_id, service_level, capability, effective_from]
 
 fields:
   - id: id
@@ -28,17 +28,61 @@ fields:
       meaning: 自增主键
       primary_key: true
 
+  - id: carrier_id
+    name: 承运商主数据
+    type: integer
+    db_column: carrier_id
+    nullable: true
+    description: 承运商主键（业务键；旧行可空仅兼容）
+    semantics:
+      meaning: 承运商引用
+      display:
+        type: association
+        target_type: carrier
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 承运商
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: carrier
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: carrier
+      multiple: false
+      clearable: true
+      fieldGroup: 基本信息
+      fieldGroupPosition: 5
+
   - id: carrier_name
-    name: 承运商
+    name: 承运商名称快照
     type: string
     db_column: carrier_name
-    required: true
+    nullable: true
     max_length: 80
-    description: 承运商名称（与 deliveries.carrier_name 对齐）
+    description: 承运商名称快照（仅展示/兼容旧查询，禁止用于匹配业务键；由 carrier_id 派生）
     semantics:
-      meaning: 承运商名称
+      meaning: 承运商名称快照
+      derived: true
+      readonly: true
     ui:
       widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 15
 
   - id: service_level
     name: 服务等级
@@ -139,11 +183,32 @@ fields:
       audit_field: true
 
 indexes:
-  - fields: [carrier_name, service_level, capability, effective_from]
+  - fields: [carrier_id, service_level, capability, effective_from]
     unique: true
-    name: uq_carrier_capability
+    name: uq_carrier_capability_carrier
+  - fields: [carrier_name, service_level]
+    name: idx_carrier_capability_name
   - fields: [status, effective_from, effective_to]
     name: idx_carrier_capability_window
+
+relations:
+  - id: carrier_capability_to_carrier
+    name: 承运商
+    type: reference
+    target: carrier
+    source_field: carrier_id
+    target_field: id
+    cardinality: N:1
+    description: 承运商主数据引用（真外键，可空仅旧行兼容）
+
+guards:
+  - name: carrier_ref_consistent
+    actions: [crud_create, crud_update]
+    params:
+      carrier_field: carrier_id
+      name_field: carrier_name
+      require_on_create: true
+      require_active_on_create: true
 
 ui_view_config:
   skip_auto_menu: true
@@ -151,10 +216,13 @@ ui_view_config:
     detail_mode: drawer
     title: 承运商能力
     columns:
+      - field: carrier_id
+        width: 160
+        render_as: association
+        target_type: carrier
+        display_field: name
       - field: carrier_name
         width: 160
-        filterable: true
-        filter_type: text
       - field: service_level
         width: 130
       - field: capability
@@ -177,7 +245,7 @@ ui_view_config:
     sections:
       - title: 基本信息
         columns:
-          - fields: [carrier_name, service_level, capability]
+          - fields: [carrier_id, service_level, capability]
           - fields: [effective_from, effective_to, status]
   detail:
     showChangeHistory: true
@@ -187,6 +255,7 @@ ui_view_config:
         id: carrier_capability_basic
         type: fieldGroup
         fields:
+          - carrier_id
           - carrier_name
           - service_level
           - capability
@@ -206,3 +275,8 @@ deletion_policy:
   mode: restrict
   restrict_on: []
   cascade_delete: []
+master_data_profile:
+  kind: business
+  domain: transport
+  owner: masterdata.transport
+  sharing: tenant

@@ -636,6 +636,9 @@ guards:
   # MD-G4：报工点与自动过账互斥
   - name: work_definition_operation_count_point_exclusive
     actions: [crud_create, crud_update]
+  # PE-M3 / MD-G12：排队时间窗口约束
+  - name: work_definition_operation_queue_window
+    actions: [crud_create, crud_update]
 
 ui_view_config:
   # 菜单由迁移 v176 手工声明（挂 master-data），不让自动生成器产出孤儿行
@@ -732,3 +735,8 @@ category_config:
   update_permission: work_definition_operation:update
   delete_permission: work_definition_operation:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: business
+  domain: manufacturing
+  owner: masterdata.manufacturing
+  sharing: tenant

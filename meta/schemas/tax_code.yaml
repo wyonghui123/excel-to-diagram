@@ -577,3 +577,16 @@ category_config:
   update_permission: tax_code:update
   delete_permission: tax_code:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: reference
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant
+  change_fields:
+    - code
+    - name
+    - tax_type
+    - direction
+    - tax_treatment
+    - rounding
+    - status

@@ -49,7 +49,8 @@ class TestSecondment(unittest.TestCase):
         employee = self.conn.execute(
             'SELECT org_id FROM employees WHERE id = ?',
             (self.hire_result['employee_id'],)).fetchone()
-        self.assertEqual(employee[0], 10)
+        # [OD-P1] employees.org_id 跟随主雇佣法人雇主（seed legal_entity_id=1）
+        self.assertEqual(employee[0], 1)
 
         members = self.conn.execute(
             'SELECT org_id FROM org_members WHERE user_id = 9001').fetchall()

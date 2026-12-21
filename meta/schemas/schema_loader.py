@@ -136,6 +136,14 @@ class SchemaLoader:
                 result['audit_history_excluded_child_object_types'] = list(excluded)
             # [FIX BUG-V051.2 2026-07-10 dev agent] 暴露 audit.enabled
             result['audit_enabled'] = getattr(audit_config, 'enabled', True)
+        # [OM-UI-P1 修复] /meta/<object>/ui-config 出口补齐对象级 ui_actions → detail.actions 合并，
+        # 使显式 detail 对象（调整单/层级版本等）的业务动作按钮在前端可见。
+        try:
+            if result.get('ui_view_config') and getattr(meta, 'ui_actions', None):
+                from meta.core.ui_view_derivation import ensure_detail
+                result['ui_view_config'] = ensure_detail(result['ui_view_config'], meta)
+        except Exception:
+            pass
         return result
 
 

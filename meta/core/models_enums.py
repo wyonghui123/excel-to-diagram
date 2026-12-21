@@ -287,6 +287,8 @@ class ObjectSemanticsCategory(Enum):
 #: 保证归一后的取值不会残留 transactional / configuration。
 SEMANTICS_CATEGORY_ALIASES = {
     "transactional": ObjectSemanticsCategory.BUSINESS_DOCUMENT,
+    # [EM-P0-2 2026-12-18] 事实表/只读投影（bo_capabilities transaction 组）
+    "fact": ObjectSemanticsCategory.BUSINESS_DOCUMENT,
     "configuration": ObjectSemanticsCategory.BUSINESS_CONFIG,
     # [T1/T2 商品主数据] 物料组属性模板是「物料组 × 属性」的关联实体，
     # 与 relationship 同义；按 R25 在读取层归一，YAML 零改动。

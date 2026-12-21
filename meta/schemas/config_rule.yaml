@@ -300,3 +300,8 @@ ui_view_config:
       enableDetail: true
       enableAutoCrud: true
       rowMutability: fullEditable
+master_data_profile:
+  kind: configuration
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: tenant

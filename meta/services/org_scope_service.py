@@ -138,6 +138,15 @@ class OrgScopeService:
         if not roots:
             return set()
 
+        # [OD-P2 2026-12-18] security purpose 切换新层级后委托 OrgHierarchyService 闭包
+        from meta.core import org_hierarchy_scope
+        if org_hierarchy_scope.is_new_source('security'):
+            expanded: Set[int] = set()
+            for root in sorted(roots):
+                expanded.update(org_hierarchy_scope.security_descendants(
+                    self._ds, root, include_self=True))
+            return expanded
+
         ids = sorted(roots)
         placeholders = ','.join('?' * len(ids))
         from meta.core.tenant_sql_guard import tenant_condition

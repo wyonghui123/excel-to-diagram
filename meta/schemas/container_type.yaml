@@ -430,3 +430,8 @@ category_config:
   update_permission: container_type:update
   delete_permission: container_type:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: business
+  domain: location
+  owner: masterdata.location
+  sharing: tenant

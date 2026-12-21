@@ -8,6 +8,7 @@
   "properties": {
     "version": { "type": "integer", "enum": [1, 2] },
     "showChangeHistory": { "type": "boolean" },
+    "hub": { "$ref": "#/$defs/hub" },
     "list": { "$ref": "#/$defs/list" },
     "form": { "$ref": "#/$defs/form" },
     "detail": { "$ref": "#/$defs/detail" },
@@ -126,7 +127,243 @@
         "visible_when": {
           "type": "string",
           "description": "[D14-03] 详情动作显隐必须是 safeExpression 字符串；对象形态会被 evaluateCondition 判为恒真。"
+        },
+        "action": { "type": "string" },
+        "confirm_message": { "type": "string" },
+        "input_fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["field"],
+            "properties": {
+              "field": { "type": "string", "minLength": 1 },
+              "label": { "type": "string" },
+              "type": { "type": "string" },
+              "required": { "type": "boolean" },
+              "options": { "type": "array" },
+              "default": {},
+              "placeholder": { "type": "string" },
+              "rows": { "type": "integer" }
+            }
+          }
+        },
+        "params": {
+          "type": ["array", "object"],
+          "description": "兼容别名：派生时归一化为 input_fields；新声明应直接使用 input_fields。"
+        },
+        "dialog": { "type": "string" },
+        "http": { "type": "object" },
+        "available_when": { "type": ["string", "object"] }
+      }
+    },
+    "inputField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field"],
+      "properties": {
+        "field": { "type": "string", "minLength": 1 },
+        "label": { "type": "string" },
+        "type": {
+          "type": "string",
+          "enum": ["date", "text", "textarea", "number", "select", "datetime"]
+        },
+        "required": { "type": "boolean" },
+        "options": { "type": "array" },
+        "options_source": { "type": ["string", "object"] },
+        "enum_type": { "type": "string" },
+        "default": {},
+        "placeholder": { "type": "string" },
+        "rows": { "type": "integer" }
+      }
+    },
+    "hub": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "单页 hub 声明；旧 hub.scope 键保持宽松兼容，新增 view_context/tree_views/scope_resolve 收紧校验。",
+      "properties": {
+        "object_types": { "type": "array", "items": { "type": "string" } },
+        "default_tab": { "type": "string" },
+        "tabs": { "type": "object" },
+        "state_key": { "type": "string" },
+        "disable_version_context": { "type": "boolean" },
+        "scope": { "type": "object" },
+        "filters": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/hubFilterRule" }
+        },
+        "view_context": { "$ref": "#/$defs/hubViewContext" },
+        "tree_views": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/hubTreeView" }
+        },
+        "scope_resolve": { "$ref": "#/$defs/hubScopeResolve" }
+      }
+    },
+    "hubFilterRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "field": { "type": "string" },
+        "scope_field": { "type": "string" },
+        "target_field": { "type": "string" },
+        "mode": { "type": "string" },
+        "scope_resolve": { "type": "boolean" },
+        "resolver": { "type": "string" },
+        "entity_field": { "type": "string" },
+        "empty_sentinel": { "type": ["string", "integer"] },
+        "bridge": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "hubViewContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "default_perspective": { "type": "string" },
+        "default_as_of": { "type": "string" },
+        "allow_history": { "type": "boolean" },
+        "url_sync": { "type": "boolean" },
+        "perspectives": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/hubPerspective" }
+        },
+        "management": { "$ref": "#/$defs/hubManagement" },
+        "wizard": { "$ref": "#/$defs/hubWizard" },
+        "runtime_config": { "$ref": "#/$defs/hubRuntimeConfig" }
+      }
+    },
+    "hubRuntimeConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["endpoint"],
+      "properties": {
+        "endpoint": { "type": "string", "minLength": 1 },
+        "method": { "type": "string" },
+        "readonly_bindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["object", "field", "flag"],
+            "properties": {
+              "object": { "type": "string", "minLength": 1 },
+              "field": { "type": "string", "minLength": 1 },
+              "flag": { "type": "string", "minLength": 1 },
+              "hint": { "type": "string" },
+              "inactive_hint": { "type": "string" }
+            }
+          }
         }
+      }
+    },
+    "hubWizard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "action", "fields"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "label": { "type": "string", "minLength": 1 },
+        "permission": { "type": "string" },
+        "action": { "type": "string", "minLength": 1 },
+        "success_message": { "type": "string" },
+        "target_tab": { "type": "string" },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/inputField" }
+        },
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "label": { "type": "string" },
+            "add_label": { "type": "string" },
+            "min_items": { "type": "integer" },
+            "item_fields": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/inputField" }
+            }
+          }
+        }
+      }
+    },
+    "hubManagement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "object_types"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "label": { "type": "string", "minLength": 1 },
+        "permission": { "type": "string" },
+        "object_types": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "default_tab": { "type": "string" },
+        "tabs": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "state_key": { "type": "string" }
+      }
+    },
+    "hubPerspective": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "label", "tree_views"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "tree_views": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" }
+        },
+        "default_tree_view": { "type": "string" },
+        "tabs": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "hubTreeView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "kind", "tree_endpoint", "scope_key"],
+      "properties": {
+        "label": { "type": "string", "minLength": 1 },
+        "kind": {
+          "type": "string",
+          "enum": ["org_hierarchy", "position_hierarchy", "bo_tree"]
+        },
+        "purpose": { "type": "string" },
+        "hierarchy_type": { "type": "string" },
+        "object": { "type": "string" },
+        "parent_field": { "type": "string" },
+        "tree_endpoint": { "type": "string", "minLength": 1 },
+        "method": { "type": "string" },
+        "scope_key": { "type": "string", "minLength": 1 },
+        "hierarchy_id": { "type": "integer" },
+        "node_id_field": { "type": "string" },
+        "label_field": { "type": "string" },
+        "code_field": { "type": "string" },
+        "badge_fields": { "type": "array", "items": { "type": "string" } },
+        "empty_text": { "type": "string" },
+        "search_placeholder": { "type": "string" },
+        "search_param": { "type": "string" },
+        "root_param": { "type": "string" },
+        "query_params": { "type": "object" }
+      }
+    },
+    "hubScopeResolve": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["endpoint"],
+      "properties": {
+        "endpoint": { "type": "string", "minLength": 1 },
+        "method": { "type": "string" },
+        "include_descendants": { "type": "boolean" },
+        "empty_sentinel": { "type": ["string", "integer"] },
+        "params_from_context": { "type": "object" }
       }
     },
     "list": {
@@ -151,7 +388,16 @@
             "method": { "type": "string" },
             "items_path": { "type": "string" },
             "total_path": { "type": "string" },
-            "params_map": { "type": "object" }
+            "params_map": { "type": "object" },
+            "query": {
+              "type": "object",
+              "description": "固定查询参数（后端参数名→常量值），与 params_map/params_from_context 合并后下发。"
+            },
+            "params_from_context": {
+              "type": "object",
+              "description": "视图上下文参数注入映射：后端参数名 → 通用上下文字段（as_of/include_history）。",
+              "additionalProperties": { "type": "string" }
+            }
           }
         },
         "stats": { "$ref": "#/$defs/stats" },
@@ -213,7 +459,38 @@
               "label": { "type": "string" },
               "type": { "type": "string" },
               "fields": { "type": "array" },
-              "sections": { "type": "array" }
+              "sections": { "type": "array" },
+              "endpoint": { "type": "string" },
+              "query": { "type": "object" },
+              "params_from_context": {
+                "type": "object",
+                "additionalProperties": { "type": "string" }
+              },
+              "row_key": { "type": "string" },
+              "columns": { "type": "array", "items": { "type": "object" } },
+              "empty_text": { "type": "string" },
+              "trace_spec": {
+                "type": "object",
+                "description": "只读聚合分区口径/来源追溯展示声明（字段键名由 YAML 注入，通用组件不含领域字面量）。"
+              },
+              "method": { "type": "string" },
+              "node_id_field": { "type": "string" },
+              "label_field": { "type": "string" },
+              "code_field": { "type": "string" },
+              "parent_field": { "type": "string" },
+              "search_param": { "type": "string" },
+              "root_param": { "type": "string" },
+              "search_placeholder": { "type": "string" },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    { "type": "string" },
+                    { "$ref": "#/$defs/detailAction" }
+                  ]
+                }
+              },
+              "readonly": { "type": "boolean" }
             }
           }
         },

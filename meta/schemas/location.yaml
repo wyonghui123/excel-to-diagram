@@ -120,6 +120,7 @@ fields:
     pattern: "^[A-Za-z0-9][A-Za-z0-9_\\-]*$"
     description: 位置唯一编码（可走 key_template 自动编号）
     semantics:
+      cde: true
       meaning: 位置业务编码
       business_key: true
       immutable: true
@@ -135,6 +136,7 @@ fields:
     max_length: 100
     description: 位置显示名称
     semantics:
+      cde: true
       meaning: 位置显示名称
       display_name: true
       data_category: text
@@ -434,6 +436,7 @@ fields:
     nullable: true
     description: 仅 location_type='bin' 可填；引用 location_class（行为/容量模板）
     semantics:
+      cde: true
       meaning: 库位行为与容量分类
       display:
         type: association
@@ -1003,3 +1006,27 @@ action_runtime:
     permission: location:read
     governance: none
     idempotent: true
+master_data_profile:
+  kind: core
+  domain: location
+  owner: masterdata.location
+  sharing: tenant
+  change_fields:
+    - code
+    - name
+    - location_type
+    - status
+    - parent_id
+mastered_by:
+  - field: code
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: reject
+  - field: name
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: manual
+  - field: location_class_id
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: manual

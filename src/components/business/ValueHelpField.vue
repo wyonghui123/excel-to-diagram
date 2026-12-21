@@ -284,12 +284,20 @@ watch(() => {
     .filter(b => b.local_field)
     .map(b => `${b.local_field}=${props.formValues[b.local_field]}`)
     .join('|')
-}, (newKey, oldKey) => {
+}, async (newKey, oldKey) => {
   if (newKey !== oldKey) {
     optionsList.value = []
+    const bindings = props.valueHelpConfig?.behavior?.parameter_bindings || []
+    const hasRequiredBinding = bindings.some(b => b.required && b.local_field)
+    if (hasRequiredBinding && props.modelValue !== null && props.modelValue !== '' && props.modelValue !== undefined) {
+      // [OM-UI-P1] 父字段变化后旧子值可能不再合法：先清空，由新候选集重新选择
+      emit('update:modelValue', null)
+      emit('update:displayValue', '')
+      emit('change', null)
+    }
     if (bindingSatisfied.value) {
       const filters = getFilterParams(props.formValues)
-      loadOptions('', { filters })
+      await loadOptions('', { filters })
     }
   }
 })

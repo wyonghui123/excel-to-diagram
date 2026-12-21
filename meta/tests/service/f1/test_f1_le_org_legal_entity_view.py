@@ -135,10 +135,13 @@ def legal_entity_ds(tmp_path, view_objs):
     # ds.insert 会被拒。
     insert(ds, 'orgs', rows=[
         {'id': 1, 'code': 'dept_a', 'name': '部门甲',
+         'org_kind': 'operating_unit', 'org_subtype': 'department',
          'org_type': 'department', 'status': 'active'},
         {'id': 2, 'code': 'team_b', 'name': '团队乙',
+         'org_kind': 'team', 'org_subtype': 'team',
          'org_type': 'team', 'status': 'active'},
         {'id': 3, 'code': 'viewgroup', 'name': 'YonBIP应用架构',
+         'org_kind': 'legal_entity', 'org_subtype': 'company',
          'org_type': 'company', 'status': 'active'},
     ])
     insert(ds, 'org_functions', rows=[
@@ -188,11 +191,13 @@ class TestViewStructure:
     def test_is_view_type(self):
         assert _load_raw(_VIEW_ID).get('object_type') == 'view'
 
-    def test_predicate_reads_org_functions(self):
-        """谓词以 org_functions 为事实源（而非 org_type 枚举）"""
+    def test_predicate_reads_org_kind(self):
+        """[OD-P1] 法人判据唯一真源 = orgs.org_kind='legal_entity'（不再读职能表投影）"""
         vd = ' '.join((_load_raw(_VIEW_ID).get('view_definition') or '').split())
-        assert 'org_functions' in vd, \
-            '法人判据必须来自职能表，org_type=company 方案会与镜像服务口径分裂'
+        assert 'org_kind' in vd, \
+            '法人判据必须来自 orgs.org_kind（canonical），org_type 兼容投影不可作为判据'
+        assert 'org_functions' not in vd, \
+            '视图不得退回 org_functions 投影派生的双真源'
 
     def test_predicate_matches_legal_entity(self):
         vd = ' '.join((_load_raw(_VIEW_ID).get('view_definition') or '').split())
@@ -258,17 +263,19 @@ class TestViewContent:
 # ────────────────────────────────────────
 class TestMirrorParity:
     def test_view_set_equals_function_judgement(self, legal_entity_ds):
-        """视图集合 == org_functions 判据集合
+        """[OD-P1] 视图集合 == org_kind='legal_entity' 判据集合
 
-        这是本方案的核心价值：与 org_party_mirror_service 读同一张表、同一谓词，
-        结构上不可能口径分裂（org_type 方案会）。
+        canonical 为 org_kind；org_functions.legal_entity 仅为过渡期投影（需 parity）。
         """
         view_ids = [r['id'] for r in legal_entity_ds.query(
             'SELECT id FROM org_legal_entity ORDER BY id')]
+        kind_ids = [r['id'] for r in legal_entity_ds.query(
+            "SELECT id FROM orgs WHERE org_kind = 'legal_entity' ORDER BY id")]
         fn_ids = [r['org_id'] for r in legal_entity_ds.query(
             "SELECT org_id FROM org_functions "
             "WHERE function_type = 'legal_entity' ORDER BY org_id")]
-        assert view_ids == fn_ids
+        assert view_ids == kind_ids
+        assert kind_ids == fn_ids, 'legal_entity 投影行必须与 org_kind parity'
 
     def test_mirror_service_uses_same_function_type(self):
         """镜像服务的判据常量必须就是视图谓词里的那个字符串"""
@@ -419,6 +426,7 @@ class TestCandidateStatusFilter:
         ds = legal_entity_ds
         insert(ds, 'orgs', rows=[
             {'id': 4, 'code': 'old_le', 'name': '已停用法人',
+             'org_kind': 'legal_entity', 'org_subtype': 'company',
              'org_type': 'company', 'status': 'inactive'},
         ])
         insert(ds, 'org_functions',

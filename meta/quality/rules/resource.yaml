@@ -1,0 +1,21 @@
+# 数据质量规则：资源（resource）
+# 真源：spec-masterdata-enterprise-followup-2026-12-18 §2.5；闭集 check，只读扫描。
+version: 1
+rules:
+  - id: resource_code_required
+    object: resource
+    severity: error
+    check: required
+    field: code
+
+  - id: resource_name_required
+    object: resource
+    severity: error
+    check: required
+    field: name
+
+  - id: resource_code_unique
+    object: resource
+    severity: error
+    check: unique
+    field: code

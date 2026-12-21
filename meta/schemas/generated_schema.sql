@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-19 23:40:03.878520
+-- 生成时间: 2026-12-21 11:16:26.624226
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -1778,7 +1778,8 @@ CREATE TABLE IF NOT EXISTS carrier_capability (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    carrier_name VARCHAR(80) NOT NULL,
+    carrier_id INTEGER,
+    carrier_name VARCHAR(80),
     service_level VARCHAR(40) NOT NULL,
     capability VARCHAR(40) NOT NULL,
     effective_from DATETIME NOT NULL,
@@ -1787,7 +1788,8 @@ CREATE TABLE IF NOT EXISTS carrier_capability (
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
+    uid TEXT(40),
+    FOREIGN KEY (carrier_id) REFERENCES carriers(id)
 )
 
 -- 承运商外部编码: 承运商外部编码（SCAC / DOT / EDI / 其他）
@@ -1802,6 +1804,25 @@ CREATE TABLE IF NOT EXISTS carrier_external_codes (
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (carrier_id) REFERENCES carriers(id)
+)
+
+-- 承运商资质: 承运商资质与合规文件（有效期/状态）
+CREATE TABLE IF NOT EXISTS carrier_qualifications (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    carrier_id INTEGER NOT NULL,
+    qualification_type VARCHAR(30) NOT NULL CHECK (qualification_type IN ('insurance', 'business_license', 'hazmat', 'iso', 'gdp', 'other')),
+    cert_no VARCHAR(80),
+    valid_from DATETIME,
+    valid_to DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'revoked')),
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
     FOREIGN KEY (carrier_id) REFERENCES carriers(id)
 )
 
@@ -3800,6 +3821,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     to_party_id INTEGER,
     to_location_id INTEGER,
     to_address_text VARCHAR(200),
+    carrier_id INTEGER,
     carrier_name VARCHAR(80),
     tracking_no VARCHAR(80),
     waybill_no VARCHAR(40),
@@ -3848,7 +3870,8 @@ CREATE TABLE IF NOT EXISTS deliveries (
     version INTEGER NOT NULL DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    UNIQUE (tenant_id, delivery_no)
+    UNIQUE (tenant_id, delivery_no),
+    FOREIGN KEY (carrier_id) REFERENCES carriers(id)
 )
 
 -- 交付台账: 只读统一交付台账：出站交货 / 入站收货 / 内部调拨三方向行级投影
@@ -4614,6 +4637,12 @@ CREATE TABLE IF NOT EXISTS equipment (
     service_end DATETIME,
     retirement_date DATETIME,
     retirement_reason VARCHAR(200),
+    calibration_due_at DATETIME,
+    calibration_status VARCHAR(20) CHECK (calibration_status IN ('not_required', 'valid', 'due_soon', 'overdue')),
+    life_limit INTEGER,
+    life_uom_id INTEGER,
+    life_warn_pct REAL DEFAULT 80,
+    life_used INTEGER DEFAULT 0,
     note TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
@@ -4644,30 +4673,6 @@ CREATE TABLE IF NOT EXISTS equipment_bom_lines (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
--- 设备校准规格: 设备/仪器校准规格与周期主数据（校准对象、周期、标准与方法默认值）
-CREATE TABLE IF NOT EXISTS equipment_calibration_specs (
-    created_at DATETIME,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    spec_no VARCHAR(32) NOT NULL,
-    equipment_id INTEGER,
-    equipment_kind VARCHAR(64) CHECK (equipment_kind IN ('CONVEYOR', 'ASRS', 'SHUTTLE', 'SORTER', 'LIFT', 'AGV_AMR', 'AUTOSTORE', 'ROBOT', 'INSPECTION', 'PACKAGING', 'OTHER')),
-    cycle_value INTEGER NOT NULL,
-    cycle_unit VARCHAR(10) NOT NULL CHECK (cycle_unit IN ('day', 'week', 'month', 'year')),
-    first_due_days INTEGER,
-    standard_ref VARCHAR(120),
-    method VARCHAR(120),
-    tolerance VARCHAR(120),
-    is_required INTEGER NOT NULL DEFAULT 1,
-    status VARCHAR(10) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
-    note TEXT,
-    tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
-    UNIQUE (tenant_id, spec_no),
-    FOREIGN KEY (equipment_id) REFERENCES equipment(id)
-)
-
 -- 设备校准记录: 设备/仪器校准记录（校准结论、证书与下次到期日）
 CREATE TABLE IF NOT EXISTS equipment_calibrations (
     created_at DATETIME,
@@ -4694,6 +4699,30 @@ CREATE TABLE IF NOT EXISTS equipment_calibrations (
     UNIQUE (tenant_id, calibration_no),
     FOREIGN KEY (equipment_id) REFERENCES equipment(id),
     FOREIGN KEY (calibration_spec_id) REFERENCES equipment_calibration_specs(id)
+)
+
+-- 设备校准规格: 设备/仪器校准规格与周期主数据（校准对象、周期、标准与方法默认值）
+CREATE TABLE IF NOT EXISTS equipment_calibration_specs (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    spec_no VARCHAR(32) NOT NULL,
+    equipment_id INTEGER,
+    equipment_kind VARCHAR(64) CHECK (equipment_kind IN ('CONVEYOR', 'ASRS', 'SHUTTLE', 'SORTER', 'LIFT', 'AGV_AMR', 'AUTOSTORE', 'ROBOT', 'INSPECTION', 'PACKAGING', 'OTHER')),
+    cycle_value INTEGER NOT NULL,
+    cycle_unit VARCHAR(10) NOT NULL CHECK (cycle_unit IN ('day', 'week', 'month', 'year')),
+    first_due_days INTEGER,
+    standard_ref VARCHAR(120),
+    method VARCHAR(120),
+    tolerance VARCHAR(120),
+    is_required INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(10) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    note TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, spec_no),
+    FOREIGN KEY (equipment_id) REFERENCES equipment(id)
 )
 
 -- 设备停机: 设备停机台账——设备不可用区间（end_at 为空 = 进行中）
@@ -5367,6 +5396,7 @@ CREATE TABLE IF NOT EXISTS freight_orders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     freight_no VARCHAR(40) NOT NULL,
     org_id INTEGER,
+    carrier_id INTEGER,
     carrier_party_id INTEGER,
     carrier_name VARCHAR(120),
     delivery_id INTEGER,
@@ -5386,7 +5416,10 @@ CREATE TABLE IF NOT EXISTS freight_orders (
     uid TEXT(40),
     UNIQUE (tenant_id, freight_no),
     FOREIGN KEY (org_id) REFERENCES orgs(id),
-    FOREIGN KEY (delivery_id) REFERENCES deliveries(id)
+    FOREIGN KEY (delivery_id) REFERENCES deliveries(id),
+    FOREIGN KEY (carrier_id) REFERENCES carriers(id),
+    FOREIGN KEY (carrier_party_id) REFERENCES parties(id),
+    FOREIGN KEY (currency_id) REFERENCES currencies(id)
 )
 
 -- 运费结算行: 运费结算行（费率快照 + 发票匹配键）
@@ -5407,7 +5440,9 @@ CREATE TABLE IF NOT EXISTS freight_order_lines (
     matched_at DATETIME,
     created_at DATETIME,
     updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (freight_order_id) REFERENCES freight_orders(id),
+    FOREIGN KEY (rate_record_id) REFERENCES rate_records(id)
 )
 
 -- 履约单: 履约业务分组单据（按客户 / 站点 / 交付方式分组；执行由 workflow_run 驱动）
@@ -5973,6 +6008,7 @@ CREATE TABLE IF NOT EXISTS inspection_plans (
     org_id INTEGER NOT NULL,
     item_id INTEGER,
     item_category_id INTEGER,
+    equipment_id INTEGER,
     instrument_id INTEGER,
     supplier_id INTEGER,
     supplier_site_id INTEGER,
@@ -5998,7 +6034,10 @@ CREATE TABLE IF NOT EXISTS inspection_plans (
     FOREIGN KEY (org_id) REFERENCES orgs(id),
     FOREIGN KEY (item_id) REFERENCES items(id),
     FOREIGN KEY (supplier_id) REFERENCES parties(id),
-    FOREIGN KEY (instrument_id) REFERENCES equipment(id)
+    FOREIGN KEY (equipment_id) REFERENCES equipment(id),
+    FOREIGN KEY (instrument_id) REFERENCES equipment(id),
+    FOREIGN KEY (item_category_id) REFERENCES item_groups(id),
+    FOREIGN KEY (supplier_site_id) REFERENCES locations(id)
 )
 
 -- 检验计划行: 检验计划行（检验项 + 覆盖值）
@@ -6006,6 +6045,8 @@ CREATE TABLE IF NOT EXISTS inspection_plan_lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     plan_id INTEGER NOT NULL,
     line_no INTEGER NOT NULL,
+    work_definition_id INTEGER,
+    operation_id INTEGER,
     characteristic_id INTEGER NOT NULL,
     target_value VARCHAR(80),
     lower_limit REAL,
@@ -7717,6 +7758,8 @@ CREATE TABLE IF NOT EXISTS orgs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name VARCHAR(100) NOT NULL,
     code VARCHAR(50) NOT NULL,
+    org_kind VARCHAR(32) NOT NULL DEFAULT 'operating_unit' CHECK (org_kind IN ('legal_entity', 'operating_unit', 'team', 'hcm_org')),
+    org_subtype VARCHAR(32) NOT NULL DEFAULT 'department' CHECK (org_subtype IN ('company', 'division', 'department', 'business_unit', 'other', 'team')),
     org_type VARCHAR(200) NOT NULL DEFAULT 'department' CHECK (org_type IN ('department', 'team', 'division', 'company')),
     org_scope VARCHAR(200) DEFAULT 'internal',
     status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
@@ -7728,6 +7771,55 @@ CREATE TABLE IF NOT EXISTS orgs (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     UNIQUE (tenant_id, code),
     FOREIGN KEY (parent_id) REFERENCES orgs(id)
+)
+
+-- 组织调整单: 组织调整单头（生效版本与组织调整唯一入口）
+CREATE TABLE IF NOT EXISTS org_adjustments (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    adjustment_no VARCHAR(40) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    effective_date DATETIME NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'approved', 'published', 'cancelled')),
+    scope_entities VARCHAR(16) NOT NULL DEFAULT 'org' CHECK (scope_entities IN ('org', 'org_unit', 'mixed')),
+    reason TEXT,
+    compensates_adjustment_id INTEGER,
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    last_attempt_at DATETIME,
+    submitted_by INTEGER,
+    submitted_at DATETIME,
+    approved_by INTEGER,
+    approved_at DATETIME,
+    published_by INTEGER,
+    published_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, adjustment_no),
+    FOREIGN KEY (compensates_adjustment_id) REFERENCES org_adjustments(id)
+)
+
+-- 组织调整单明细: 组织调整单明细（调整项类型/目标/前后快照/应用结果）
+CREATE TABLE IF NOT EXISTS org_adjustment_items (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    adjustment_id INTEGER NOT NULL,
+    item_type VARCHAR(32) NOT NULL CHECK (item_type IN ('create_org', 'update_org', 'deactivate_org', 'activate_org', 'move_parent', 'change_manager', 'change_subtype', 'publish_hierarchy')),
+    target_entity VARCHAR(16) NOT NULL CHECK (target_entity IN ('org', 'org_unit')),
+    target_id INTEGER,
+    payload_json TEXT,
+    before_json TEXT,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'applied', 'failed', 'skipped')),
+    error_message TEXT,
+    applied_at DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (adjustment_id) REFERENCES org_adjustments(id)
 )
 
 -- 组织数据权限: 组织的数据访问权限
@@ -7742,6 +7834,43 @@ CREATE TABLE IF NOT EXISTS org_data_permissions (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
+-- 组织历史版本: 组织实体历史版本（append-only；生效区间半开且不重叠）
+CREATE TABLE IF NOT EXISTS org_entity_versions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_entity VARCHAR(16) NOT NULL CHECK (org_entity IN ('org', 'org_unit')),
+    org_id INTEGER NOT NULL,
+    version_no INTEGER NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    adjustment_id INTEGER,
+    adjustment_item_id INTEGER,
+    code VARCHAR(64),
+    name VARCHAR(200),
+    org_kind VARCHAR(32),
+    org_subtype VARCHAR(32),
+    parent_id INTEGER,
+    status VARCHAR(16),
+    manager_ref INTEGER,
+    attributes_json TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (adjustment_id) REFERENCES org_adjustments(id)
+)
+
+-- 组织职能: 组织职能映射（一个 org 可兼具多个职能；唯一写入方 org_function_service）
+CREATE TABLE IF NOT EXISTS org_functions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id INTEGER NOT NULL,
+    function_type VARCHAR(50) NOT NULL,
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    effective_from DATETIME,
+    effective_to DATETIME
+)
+
 -- 人事组织层级: 人事组织祖先-后代闭包关系，按生效日保留组织重组历史
 CREATE TABLE IF NOT EXISTS org_hierarchy (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -7754,14 +7883,88 @@ CREATE TABLE IF NOT EXISTS org_hierarchy (
     tenant_id INTEGER NOT NULL DEFAULT 1
 )
 
--- 法人主体: 法人主体面：恒取具备 legal_entity 职能的 org（候选集口径由视图 SQL 结构强制）
+-- 组织层级闭包: 组织层级祖先-后代闭包缓存（仅 OrgHierarchyService 发布事务重建）
+CREATE TABLE IF NOT EXISTS org_hierarchy_closures (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hierarchy_id INTEGER NOT NULL,
+    version_id INTEGER NOT NULL,
+    ancestor_entity VARCHAR(16) NOT NULL CHECK (ancestor_entity IN ('org', 'org_unit')),
+    ancestor_id INTEGER NOT NULL,
+    descendant_entity VARCHAR(16) NOT NULL CHECK (descendant_entity IN ('org', 'org_unit')),
+    descendant_id INTEGER NOT NULL,
+    depth INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (version_id) REFERENCES org_hierarchy_versions(id)
+)
+
+-- 组织层级定义: 组织层级定义（按 purpose 管理的层级树配置）
+CREATE TABLE IF NOT EXISTS org_hierarchy_defs (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(50) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    purpose VARCHAR(32) NOT NULL CHECK (purpose IN ('security', 'management', 'reporting', 'procurement', 'establishment')),
+    scope_entity VARCHAR(16) NOT NULL CHECK (scope_entity IN ('org', 'org_unit')),
+    is_default INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    description VARCHAR(500),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (created_by) REFERENCES users(id)
+)
+
+-- 组织层级节点: 组织层级版本节点（同版本单父、无环、depth<=10；仅 OrgHierarchyService 写）
+CREATE TABLE IF NOT EXISTS org_hierarchy_nodes (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hierarchy_id INTEGER NOT NULL,
+    version_id INTEGER NOT NULL,
+    org_entity VARCHAR(16) NOT NULL CHECK (org_entity IN ('org', 'org_unit')),
+    org_id INTEGER NOT NULL,
+    parent_org_id INTEGER,
+    tree_order INTEGER NOT NULL DEFAULT 0,
+    is_root INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (hierarchy_id) REFERENCES org_hierarchy_defs(id),
+    FOREIGN KEY (version_id) REFERENCES org_hierarchy_versions(id)
+)
+
+-- 组织层级版本: 组织层级版本（草稿/已发布/已归档；半开生效区间）
+CREATE TABLE IF NOT EXISTS org_hierarchy_versions (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hierarchy_id INTEGER NOT NULL,
+    version_no INTEGER NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'archived')),
+    published_at DATETIME,
+    published_by INTEGER,
+    change_note VARCHAR(500),
+    adjustment_id INTEGER,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (hierarchy_id) REFERENCES org_hierarchy_defs(id)
+)
+
+-- 法人主体: 法人主体面：恒取 org_kind='legal_entity' 的 org（候选集口径由视图 SQL 结构强制）
 CREATE VIEW IF NOT EXISTS org_legal_entity AS SELECT o.id, o.code, o.name, o.org_type, o.parent_id, o.manager_id, o.status,
        o.tenant_id AS tenant_id
 FROM orgs o
-WHERE EXISTS (
-  SELECT 1 FROM org_functions f
-  WHERE f.org_id = o.id AND f.function_type = 'legal_entity'
-)
+WHERE o.org_kind = 'legal_entity'
 
 
 -- 组织成员: 组织成员关系（原 user_group_member.yaml, Plan A 迁移）
@@ -7777,6 +7980,26 @@ CREATE TABLE IF NOT EXISTS org_members (
     is_manager INTEGER DEFAULT 0,
     joined_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1
+)
+
+-- 组织角色分派: 组织角色分派（组织负责人/管理角色；区间生效）
+CREATE TABLE IF NOT EXISTS org_role_assignments (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_entity VARCHAR(16) NOT NULL CHECK (org_entity IN ('org', 'org_unit')),
+    org_id INTEGER NOT NULL,
+    role_code VARCHAR(32) NOT NULL CHECK (role_code IN ('manager')),
+    assignee_type VARCHAR(16) NOT NULL CHECK (assignee_type IN ('employee', 'user')),
+    assignee_id INTEGER NOT NULL,
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 销售组织: 销售组织面：恒取具备 sales 职能的 org（候选集口径由视图 SQL 结构强制）
@@ -7963,9 +8186,17 @@ CREATE VIEW IF NOT EXISTS party_internal AS SELECT p.id, p.code, p.name, p.party
 FROM parties p
 WHERE p.source = 'org'
   AND EXISTS (
-    SELECT 1 FROM org_functions f
-    WHERE f.org_id = p.org_id
-      AND f.function_type IN ('legal_entity', 'management_unit')
+    SELECT 1 FROM orgs o
+    WHERE o.id = p.org_id
+      AND (
+        o.org_kind IN ('legal_entity')
+        OR o.org_subtype IN ('business_unit')
+        OR EXISTS (
+          SELECT 1 FROM org_functions f
+          WHERE f.org_id = p.org_id
+            AND f.function_type IN ('management_unit')
+        )
+      )
   )
 
 
@@ -8831,6 +9062,23 @@ CREATE TABLE IF NOT EXISTS position (
     status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40)
+)
+
+-- 岗位汇报线: 岗位汇报线边（直属/矩阵/项目；区间生效只追加与结束区间）
+CREATE TABLE IF NOT EXISTS position_hierarchy_edges (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hierarchy_type_code VARCHAR(32) NOT NULL CHECK (hierarchy_type_code IN ('reports_to', 'matrix', 'project')),
+    position_id INTEGER NOT NULL,
+    reports_to_position_id INTEGER NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (position_id) REFERENCES position(id),
+    FOREIGN KEY (reports_to_position_id) REFERENCES position(id)
 )
 
 -- 岗位权限集绑定: 岗位与权限集的多对多绑定（席位即权限来源）
@@ -10385,6 +10633,7 @@ CREATE TABLE IF NOT EXISTS resources (
     party_id INTEGER,
     external_worker_id INTEGER,
     person_ref INTEGER,
+    transport_equipment_group_id INTEGER,
     capacity_uom_id INTEGER,
     capacity_per_day REAL,
     capacity_units REAL NOT NULL DEFAULT 1,
@@ -10405,7 +10654,8 @@ CREATE TABLE IF NOT EXISTS resources (
     FOREIGN KEY (party_id) REFERENCES parties(id),
     FOREIGN KEY (person_ref) REFERENCES person_profiles(id),
     FOREIGN KEY (capacity_uom_id) REFERENCES uoms(id),
-    FOREIGN KEY (calendar_id) REFERENCES calendars(id)
+    FOREIGN KEY (calendar_id) REFERENCES calendars(id),
+    FOREIGN KEY (transport_equipment_group_id) REFERENCES transport_equipment_groups(id)
 )
 
 -- 资源分配: 作业步骤的资源分配（资源 + 计划时间窗 + 计划量 + 状态 + 来源）
@@ -11681,6 +11931,7 @@ CREATE VIEW IF NOT EXISTS shipments AS SELECT d.id,
        d.from_location_id AS ship_from_location_id,
        d.to_party_id AS ship_to_party_id,
        d.to_address_text AS ship_to_address_text,
+       d.carrier_id,
        d.carrier_name,
        d.tracking_no,
        d.waybill_no,
@@ -13361,6 +13612,7 @@ CREATE VIEW IF NOT EXISTS transfer_shipments AS SELECT id,
        delivery_no AS shipment_no,
        order_id AS transfer_order_id,
        COALESCE(shipped_at, planned_date) AS ship_date,
+       carrier_id,
        carrier_name,
        waybill_no,
        status,
@@ -13412,7 +13664,41 @@ CREATE TABLE IF NOT EXISTS transport_appointments (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    UNIQUE (tenant_id, appointment_no)
+    UNIQUE (tenant_id, appointment_no),
+    FOREIGN KEY (org_id) REFERENCES orgs(id),
+    FOREIGN KEY (dock_resource_id) REFERENCES resources(id)
+)
+
+-- 运输设备组: 运输设备组（设备规格与容量约束主数据）
+CREATE TABLE IF NOT EXISTS transport_equipment_groups (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    transport_mode_id INTEGER,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    max_weight REAL,
+    weight_uom_id INTEGER,
+    max_volume REAL,
+    volume_uom_id INTEGER,
+    usable_length REAL,
+    usable_width REAL,
+    usable_height REAL,
+    length_uom_id INTEGER,
+    is_temp_controlled INTEGER NOT NULL DEFAULT 0,
+    temp_min REAL,
+    temp_max REAL,
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code),
+    FOREIGN KEY (transport_mode_id) REFERENCES transport_modes(id),
+    FOREIGN KEY (weight_uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (volume_uom_id) REFERENCES uoms(id),
+    FOREIGN KEY (length_uom_id) REFERENCES uoms(id)
 )
 
 -- 月台交接: 装卸/回空的月台活动事实记录（不产账、不建任务）
@@ -13424,6 +13710,7 @@ CREATE TABLE IF NOT EXISTS transport_handovers (
     seq INTEGER NOT NULL,
     appointment_id INTEGER,
     actual_dock_resource_id INTEGER,
+    actual_carrier_id INTEGER,
     actual_carrier_party_id INTEGER,
     actual_vehicle_resource_id INTEGER,
     actual_trailer_resource_id INTEGER,
@@ -13440,7 +13727,14 @@ CREATE TABLE IF NOT EXISTS transport_handovers (
     note VARCHAR(255),
     created_at DATETIME NOT NULL,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40)
+    uid TEXT(40),
+    FOREIGN KEY (actual_carrier_id) REFERENCES carriers(id),
+    FOREIGN KEY (appointment_id) REFERENCES transport_appointments(id),
+    FOREIGN KEY (actual_dock_resource_id) REFERENCES resources(id),
+    FOREIGN KEY (actual_carrier_party_id) REFERENCES parties(id),
+    FOREIGN KEY (actual_vehicle_resource_id) REFERENCES resources(id),
+    FOREIGN KEY (actual_trailer_resource_id) REFERENCES resources(id),
+    FOREIGN KEY (actual_driver_resource_id) REFERENCES resources(id)
 )
 
 -- 运输线路: 运输线路（层级 + 编码端点，按运输方式区分）
@@ -13458,6 +13752,8 @@ CREATE TABLE IF NOT EXISTS transport_lanes (
     distance_source VARCHAR(200) CHECK (distance_source IN ('lookup', 'estimate', 'external', 'manual')),
     service_id INTEGER,
     status VARCHAR(200) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    valid_from DATETIME,
+    valid_to DATETIME,
     description VARCHAR(255),
     created_at DATETIME,
     updated_at DATETIME,
@@ -13507,6 +13803,39 @@ CREATE TABLE IF NOT EXISTS transport_services (
     FOREIGN KEY (transport_mode_id) REFERENCES transport_modes(id),
     FOREIGN KEY (carrier_id) REFERENCES carriers(id),
     FOREIGN KEY (calendar_id) REFERENCES calendars(id)
+)
+
+-- 运输区域: 运输区域（邮编簇/区域簇/库位簇/自定义，lane 端点 zone 编码来源）
+CREATE TABLE IF NOT EXISTS transport_zones (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    zone_type VARCHAR(20) NOT NULL DEFAULT 'custom' CHECK (zone_type IN ('postal_cluster', 'region_cluster', 'location_cluster', 'custom')),
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    description TEXT,
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    UNIQUE (tenant_id, code)
+)
+
+-- 运输区域成员: 运输区域成员（区域包含的端点层级 + 编码）
+CREATE TABLE IF NOT EXISTS transport_zone_members (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    zone_id INTEGER NOT NULL,
+    member_level VARCHAR(20) NOT NULL CHECK (member_level IN ('location', 'postal3', 'postal5', 'city', 'state', 'country')),
+    member_code VARCHAR(80) NOT NULL,
+    note VARCHAR(200),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (zone_id) REFERENCES transport_zones(id)
 )
 
 -- 类型字典: 类型字典（单据类型 / 行类型的统一载体，按 scope_bo + level 判别）
@@ -14323,6 +14652,9 @@ CREATE TABLE IF NOT EXISTS work_order_operations (
     qty_subcontracted REAL NOT NULL DEFAULT 0,
     qty_sent REAL NOT NULL DEFAULT 0,
     status VARCHAR(200) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'completed', 'cancelled')),
+    work_definition_revision INTEGER,
+    min_queue_minutes REAL,
+    max_queue_minutes REAL,
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
@@ -15130,7 +15462,9 @@ CREATE INDEX IF NOT EXISTS idx_carriers_tenant ON carriers(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_carriers_uid ON carriers(uid)
 
 -- Indexes for 承运商能力
-CREATE UNIQUE INDEX IF NOT EXISTS uq_carrier_capability ON carrier_capability(tenant_id, carrier_name, service_level, capability, effective_from)
+CREATE INDEX IF NOT EXISTS idx_carrier_capability_carrier_id ON carrier_capability(carrier_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_carrier_capability_carrier ON carrier_capability(tenant_id, carrier_id, service_level, capability, effective_from)
+CREATE INDEX IF NOT EXISTS idx_carrier_capability_name ON carrier_capability(carrier_name, service_level)
 CREATE INDEX IF NOT EXISTS idx_carrier_capability_window ON carrier_capability(status, effective_from, effective_to)
 CREATE INDEX IF NOT EXISTS idx_carrier_capability_tenant ON carrier_capability(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_carrier_capability_uid ON carrier_capability(uid)
@@ -15140,6 +15474,13 @@ CREATE INDEX IF NOT EXISTS idx_carrier_external_codes_carrier_id ON carrier_exte
 CREATE UNIQUE INDEX IF NOT EXISTS uq_carrier_external_code ON carrier_external_codes(tenant_id, carrier_id, code_type, code_value)
 CREATE INDEX IF NOT EXISTS idx_cec_code_value ON carrier_external_codes(code_value)
 CREATE INDEX IF NOT EXISTS idx_carrier_external_codes_tenant ON carrier_external_codes(tenant_id)
+
+-- Indexes for 承运商资质
+CREATE INDEX IF NOT EXISTS idx_cq_carrier ON carrier_qualifications(carrier_id)
+CREATE INDEX IF NOT EXISTS idx_cq_lookup ON carrier_qualifications(carrier_id, qualification_type, status, valid_to)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cq_cert ON carrier_qualifications(tenant_id, carrier_id, qualification_type, cert_no)
+CREATE INDEX IF NOT EXISTS idx_carrier_qualifications_tenant ON carrier_qualifications(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_carrier_qualifications_uid ON carrier_qualifications(uid)
 
 -- Indexes for 承运商运输方式
 CREATE INDEX IF NOT EXISTS idx_carrier_transport_modes_carrier_id ON carrier_transport_modes(carrier_id)
@@ -15681,6 +16022,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_deliveries_external_ref ON deliveries(tenan
 CREATE INDEX IF NOT EXISTS idx_delivery_type_status ON deliveries(doc_type, status)
 CREATE INDEX IF NOT EXISTS idx_delivery_order ON deliveries(order_id)
 CREATE INDEX IF NOT EXISTS idx_delivery_planned_date ON deliveries(planned_date)
+CREATE INDEX IF NOT EXISTS idx_delivery_carrier ON deliveries(carrier_id)
 CREATE INDEX IF NOT EXISTS idx_deliveries_tenant ON deliveries(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_deliveries_uid ON deliveries(uid)
 
@@ -15858,6 +16200,7 @@ CREATE INDEX IF NOT EXISTS ix_equipment_parent ON equipment(parent_equipment_id)
 CREATE INDEX IF NOT EXISTS ix_equipment_location ON equipment(location_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uk_equipment_receipt_card ON equipment(tenant_id, source_receipt_line_id, card_seq)
 CREATE UNIQUE INDEX IF NOT EXISTS uk_equipment_issue_card ON equipment(tenant_id, source_inventory_txn_id, card_seq)
+CREATE INDEX IF NOT EXISTS idx_equipment_calibration_due ON equipment(calibration_due_at)
 CREATE INDEX IF NOT EXISTS idx_equipment_name ON equipment(name)
 CREATE INDEX IF NOT EXISTS idx_equipment_tenant ON equipment(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_equipment_uid ON equipment(uid)
@@ -15868,14 +16211,6 @@ CREATE INDEX IF NOT EXISTS ix_bom_item ON equipment_bom_lines(item_id)
 CREATE INDEX IF NOT EXISTS ix_bom_serial ON equipment_bom_lines(serial_number_id)
 CREATE INDEX IF NOT EXISTS idx_equipment_bom_lines_tenant ON equipment_bom_lines(tenant_id)
 
--- Indexes for 设备校准规格
-CREATE INDEX IF NOT EXISTS idx_equipment_calibration_specs_equipment_id ON equipment_calibration_specs(equipment_id)
-CREATE UNIQUE INDEX IF NOT EXISTS uq_equipment_calibration_spec_no ON equipment_calibration_specs(tenant_id, spec_no)
-CREATE INDEX IF NOT EXISTS ix_equipment_calibration_spec_equipment_status ON equipment_calibration_specs(equipment_id, status)
-CREATE INDEX IF NOT EXISTS ix_equipment_calibration_spec_kind_status ON equipment_calibration_specs(equipment_kind, status)
-CREATE INDEX IF NOT EXISTS idx_equipment_calibration_specs_tenant ON equipment_calibration_specs(tenant_id)
-CREATE UNIQUE INDEX IF NOT EXISTS ux_equipment_calibration_specs_uid ON equipment_calibration_specs(uid)
-
 -- Indexes for 设备校准记录
 CREATE INDEX IF NOT EXISTS idx_equipment_calibrations_equipment_id ON equipment_calibrations(equipment_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_equipment_calibration_no ON equipment_calibrations(tenant_id, calibration_no)
@@ -15884,6 +16219,14 @@ CREATE INDEX IF NOT EXISTS ix_equipment_calibration_equip_status_due ON equipmen
 CREATE INDEX IF NOT EXISTS ix_equipment_calibration_spec ON equipment_calibrations(calibration_spec_id)
 CREATE INDEX IF NOT EXISTS idx_equipment_calibrations_tenant ON equipment_calibrations(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_equipment_calibrations_uid ON equipment_calibrations(uid)
+
+-- Indexes for 设备校准规格
+CREATE INDEX IF NOT EXISTS idx_equipment_calibration_specs_equipment_id ON equipment_calibration_specs(equipment_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_equipment_calibration_spec_no ON equipment_calibration_specs(tenant_id, spec_no)
+CREATE INDEX IF NOT EXISTS ix_equipment_calibration_spec_equipment_status ON equipment_calibration_specs(equipment_id, status)
+CREATE INDEX IF NOT EXISTS ix_equipment_calibration_spec_kind_status ON equipment_calibration_specs(equipment_kind, status)
+CREATE INDEX IF NOT EXISTS idx_equipment_calibration_specs_tenant ON equipment_calibration_specs(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_equipment_calibration_specs_uid ON equipment_calibration_specs(uid)
 
 -- Indexes for 设备停机
 CREATE UNIQUE INDEX IF NOT EXISTS uk_equipment_downtime_no ON equipment_downtimes(tenant_id, downtime_no)
@@ -16107,13 +16450,17 @@ CREATE INDEX IF NOT EXISTS idx_filter_variants_tenant ON filter_variants(tenant_
 
 -- Indexes for 运费结算单
 CREATE INDEX IF NOT EXISTS idx_freight_orders_org_id ON freight_orders(org_id)
+CREATE INDEX IF NOT EXISTS idx_freight_orders_currency_id ON freight_orders(currency_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_freight_order_no ON freight_orders(tenant_id, freight_no)
 CREATE INDEX IF NOT EXISTS idx_freight_order_org_status ON freight_orders(org_id, status)
 CREATE INDEX IF NOT EXISTS idx_freight_order_delivery ON freight_orders(delivery_id)
+CREATE INDEX IF NOT EXISTS idx_freight_order_carrier ON freight_orders(carrier_id)
 CREATE INDEX IF NOT EXISTS idx_freight_orders_tenant ON freight_orders(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_freight_orders_uid ON freight_orders(uid)
 
 -- Indexes for 运费结算行
+CREATE INDEX IF NOT EXISTS idx_freight_order_lines_freight_order_id ON freight_order_lines(freight_order_id)
+CREATE INDEX IF NOT EXISTS idx_freight_order_lines_rate_record_id ON freight_order_lines(rate_record_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_freight_order_line_no ON freight_order_lines(tenant_id, freight_order_id, line_no)
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_freight_order_line_match_key ON freight_order_lines(tenant_id, match_key)
 CREATE INDEX IF NOT EXISTS idx_freight_order_lines_tenant ON freight_order_lines(tenant_id)
@@ -16257,6 +16604,7 @@ CREATE INDEX IF NOT EXISTS idx_incoterms_name ON incoterms(name)
 -- Indexes for 检验单
 CREATE INDEX IF NOT EXISTS idx_inspections_org_id ON inspections(org_id)
 CREATE INDEX IF NOT EXISTS idx_inspections_uom_id ON inspections(uom_id)
+CREATE INDEX IF NOT EXISTS idx_inspections_equipment_id ON inspections(equipment_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_no ON inspections(tenant_id, inspection_no)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_source_key ON inspections(tenant_id, source_key)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_active_scope ON inspections(tenant_id, active_scope_key)
@@ -16291,15 +16639,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_plan_no ON inspection_plans(tena
 CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_plan_approved_scope ON inspection_plans(tenant_id, approved_scope_key)
 CREATE INDEX IF NOT EXISTS idx_inspection_plan_org_item_status ON inspection_plans(org_id, item_id, status)
 CREATE INDEX IF NOT EXISTS idx_inspection_plan_org_category_status ON inspection_plans(org_id, item_category_id, status)
+CREATE INDEX IF NOT EXISTS ix_inspection_plans_equipment ON inspection_plans(equipment_id)
+CREATE INDEX IF NOT EXISTS ix_inspection_plans_instrument ON inspection_plans(instrument_id)
 CREATE INDEX IF NOT EXISTS idx_inspection_plans_tenant ON inspection_plans(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_inspection_plans_uid ON inspection_plans(uid)
-CREATE INDEX IF NOT EXISTS ix_inspection_plans_instrument ON inspection_plans(instrument_id)
 
 -- Indexes for 检验计划行
 CREATE INDEX IF NOT EXISTS idx_inspection_plan_lines_uom_id ON inspection_plan_lines(uom_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_plan_line_no ON inspection_plan_lines(tenant_id, plan_id, line_no)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_inspection_plan_line_characteristic ON inspection_plan_lines(tenant_id, plan_id, characteristic_id)
 CREATE INDEX IF NOT EXISTS idx_inspection_plan_line_characteristic ON inspection_plan_lines(characteristic_id)
+CREATE INDEX IF NOT EXISTS idx_inspection_plan_line_definition_op ON inspection_plan_lines(work_definition_id, operation_id)
 CREATE INDEX IF NOT EXISTS idx_inspection_plan_lines_tenant ON inspection_plan_lines(tenant_id)
 
 -- Indexes for 集成连接
@@ -16351,6 +16701,7 @@ CREATE INDEX IF NOT EXISTS idx_inventory_adjustment_lines_tenant ON inventory_ad
 -- Indexes for 库存分配规则
 CREATE INDEX IF NOT EXISTS idx_inventory_allocation_rule_scope ON inventory_allocation_rules(channel, scope_level, scope_id)
 CREATE INDEX IF NOT EXISTS idx_inventory_allocation_rule_location_group ON inventory_allocation_rules(location_group_id) WHERE location_group_id IS NOT NULL
+CREATE INDEX IF NOT EXISTS idx_inventory_allocation_rules_priority ON inventory_allocation_rules(priority)
 CREATE INDEX IF NOT EXISTS idx_inventory_allocation_rules_tenant ON inventory_allocation_rules(tenant_id)
 
 -- Indexes for 库存余额
@@ -16824,14 +17175,39 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_order_processing_rules_uid ON order_process
 CREATE UNIQUE INDEX IF NOT EXISTS idx_org_code ON orgs(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_org_parent ON orgs(parent_id)
 CREATE INDEX IF NOT EXISTS idx_org_type ON orgs(org_type)
+CREATE INDEX IF NOT EXISTS idx_org_classification ON orgs(org_kind, org_subtype, status)
 CREATE INDEX IF NOT EXISTS idx_org_status ON orgs(status)
 CREATE INDEX IF NOT EXISTS idx_orgs_name ON orgs(name)
 CREATE INDEX IF NOT EXISTS idx_orgs_tenant ON orgs(tenant_id)
+
+-- Indexes for 组织调整单
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_adjustment_no ON org_adjustments(tenant_id, adjustment_no)
+CREATE INDEX IF NOT EXISTS idx_org_adjustment_due ON org_adjustments(status, effective_date)
+CREATE INDEX IF NOT EXISTS idx_org_adjustment_compensates ON org_adjustments(compensates_adjustment_id)
+CREATE INDEX IF NOT EXISTS idx_org_adjustments_tenant ON org_adjustments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_org_adjustments_uid ON org_adjustments(uid)
+
+-- Indexes for 组织调整单明细
+CREATE INDEX IF NOT EXISTS idx_org_adjustment_item_parent ON org_adjustment_items(adjustment_id)
+CREATE INDEX IF NOT EXISTS idx_org_adjustment_item_status ON org_adjustment_items(adjustment_id, status)
+CREATE INDEX IF NOT EXISTS idx_org_adjustment_items_tenant ON org_adjustment_items(tenant_id)
 
 -- Indexes for 组织数据权限
 CREATE UNIQUE INDEX IF NOT EXISTS idx_org_data_perm_unique ON org_data_permissions(tenant_id, org_id, resource_type, resource_id)
 CREATE INDEX IF NOT EXISTS idx_org_data_perm_org ON org_data_permissions(org_id)
 CREATE INDEX IF NOT EXISTS idx_org_data_permissions_tenant ON org_data_permissions(tenant_id)
+
+-- Indexes for 组织历史版本
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_entity_version_unique ON org_entity_versions(tenant_id, org_entity, org_id, version_no)
+CREATE INDEX IF NOT EXISTS idx_org_entity_version_effective ON org_entity_versions(org_entity, org_id, effective_from)
+CREATE INDEX IF NOT EXISTS idx_org_entity_version_adjustment ON org_entity_versions(adjustment_id)
+CREATE INDEX IF NOT EXISTS idx_org_entity_versions_tenant ON org_entity_versions(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_org_entity_versions_uid ON org_entity_versions(uid)
+
+-- Indexes for 组织职能
+CREATE UNIQUE INDEX IF NOT EXISTS ux_org_functions_org_type ON org_functions(org_id, function_type)
+CREATE INDEX IF NOT EXISTS idx_org_functions_org ON org_functions(org_id)
+CREATE INDEX IF NOT EXISTS idx_org_functions_type ON org_functions(function_type)
 
 -- Indexes for 人事组织层级
 CREATE UNIQUE INDEX IF NOT EXISTS idx_org_hierarchy_ancestor_descendant ON org_hierarchy(tenant_id, ancestor_id, descendant_id, effective_start_date)
@@ -16839,11 +17215,45 @@ CREATE INDEX IF NOT EXISTS idx_org_hierarchy_descendant_depth ON org_hierarchy(d
 CREATE INDEX IF NOT EXISTS idx_org_hierarchy_effective_end ON org_hierarchy(effective_end_date)
 CREATE INDEX IF NOT EXISTS idx_org_hierarchy_tenant ON org_hierarchy(tenant_id)
 
+-- Indexes for 组织层级闭包
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_hierarchy_closure_unique ON org_hierarchy_closures(tenant_id, version_id, ancestor_entity, ancestor_id, descendant_entity, descendant_id)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_closure_ancestor ON org_hierarchy_closures(version_id, ancestor_entity, ancestor_id, depth)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_closure_descendant ON org_hierarchy_closures(version_id, descendant_entity, descendant_id, depth)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_closures_tenant ON org_hierarchy_closures(tenant_id)
+
+-- Indexes for 组织层级定义
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_hierarchy_def_code ON org_hierarchy_defs(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_def_default ON org_hierarchy_defs(purpose, is_default, status)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_def_purpose ON org_hierarchy_defs(purpose, status)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_defs_name ON org_hierarchy_defs(name)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_defs_tenant ON org_hierarchy_defs(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_org_hierarchy_defs_uid ON org_hierarchy_defs(uid)
+
+-- Indexes for 组织层级节点
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_hierarchy_node_unique ON org_hierarchy_nodes(tenant_id, version_id, org_entity, org_id)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_node_parent ON org_hierarchy_nodes(version_id, parent_org_id)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_node_hierarchy ON org_hierarchy_nodes(hierarchy_id, version_id)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_nodes_tenant ON org_hierarchy_nodes(tenant_id)
+
+-- Indexes for 组织层级版本
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_hierarchy_version_no ON org_hierarchy_versions(tenant_id, hierarchy_id, version_no)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_hierarchy_version_from ON org_hierarchy_versions(tenant_id, hierarchy_id, effective_from)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_version_status ON org_hierarchy_versions(hierarchy_id, status)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_version_effective ON org_hierarchy_versions(status, effective_from, effective_to)
+CREATE INDEX IF NOT EXISTS idx_org_hierarchy_versions_tenant ON org_hierarchy_versions(tenant_id)
+
 -- Indexes for 组织成员
 CREATE UNIQUE INDEX IF NOT EXISTS idx_org_member_unique ON org_members(tenant_id, user_id, org_id, source)
 CREATE INDEX IF NOT EXISTS idx_org_member_org ON org_members(org_id)
 CREATE INDEX IF NOT EXISTS idx_org_member_user ON org_members(user_id)
 CREATE INDEX IF NOT EXISTS idx_org_members_tenant ON org_members(tenant_id)
+
+-- Indexes for 组织角色分派
+CREATE UNIQUE INDEX IF NOT EXISTS idx_org_role_assignment_unique ON org_role_assignments(tenant_id, org_entity, org_id, role_code, effective_from)
+CREATE INDEX IF NOT EXISTS idx_org_role_assignment_primary ON org_role_assignments(org_entity, org_id, role_code, is_primary, status)
+CREATE INDEX IF NOT EXISTS idx_org_role_assignment_assignee ON org_role_assignments(assignee_type, assignee_id)
+CREATE INDEX IF NOT EXISTS idx_org_role_assignments_tenant ON org_role_assignments(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_org_role_assignments_uid ON org_role_assignments(uid)
 
 -- Indexes for 人事组织
 CREATE UNIQUE INDEX IF NOT EXISTS idx_org_unit_code ON org_unit(tenant_id, code)
@@ -17168,6 +17578,13 @@ CREATE INDEX IF NOT EXISTS idx_position_reports_to ON position(reports_to_positi
 CREATE INDEX IF NOT EXISTS idx_position_status ON position(status)
 CREATE INDEX IF NOT EXISTS idx_position_tenant ON position(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_position_uid ON position(uid)
+
+-- Indexes for 岗位汇报线
+CREATE INDEX IF NOT EXISTS idx_position_hierarchy_edges_position_id ON position_hierarchy_edges(position_id)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_position_hierarchy_edge_unique ON position_hierarchy_edges(tenant_id, position_id, hierarchy_type_code, effective_from)
+CREATE INDEX IF NOT EXISTS idx_position_hierarchy_edge_parent ON position_hierarchy_edges(reports_to_position_id)
+CREATE INDEX IF NOT EXISTS idx_position_hierarchy_edge_type ON position_hierarchy_edges(hierarchy_type_code, effective_from)
+CREATE INDEX IF NOT EXISTS idx_position_hierarchy_edges_tenant ON position_hierarchy_edges(tenant_id)
 
 -- Indexes for 岗位权限集绑定
 CREATE UNIQUE INDEX IF NOT EXISTS idx_position_permission_set_unique ON position_permission_sets(tenant_id, position_id, permission_set_id)
@@ -17600,6 +18017,7 @@ CREATE INDEX IF NOT EXISTS idx_resource_location ON resources(location_id)
 CREATE INDEX IF NOT EXISTS idx_resource_party ON resources(party_id)
 CREATE INDEX IF NOT EXISTS idx_resource_person ON resources(person_ref)
 CREATE INDEX IF NOT EXISTS idx_resource_active ON resources(is_active)
+CREATE INDEX IF NOT EXISTS idx_resource_equipment_group ON resources(transport_equipment_group_id)
 CREATE INDEX IF NOT EXISTS idx_resources_name ON resources(name)
 CREATE INDEX IF NOT EXISTS idx_resources_tenant ON resources(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_resources_uid ON resources(uid)
@@ -18490,12 +18908,20 @@ CREATE INDEX IF NOT EXISTS idx_transfer_order_line_type ON transfer_order_lines(
 CREATE INDEX IF NOT EXISTS idx_transfer_order_lines_tenant ON transfer_order_lines(tenant_id)
 
 -- Indexes for 月台预约
+CREATE INDEX IF NOT EXISTS idx_transport_appointments_org_id ON transport_appointments(org_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_appointments_no ON transport_appointments(tenant_id, appointment_no)
 CREATE INDEX IF NOT EXISTS idx_appointments_doc ON transport_appointments(doc_ref_type, doc_ref_id)
 CREATE INDEX IF NOT EXISTS idx_appointments_dock_time ON transport_appointments(dock_resource_id, scheduled_start_at)
 CREATE INDEX IF NOT EXISTS idx_appointments_status_time ON transport_appointments(status, scheduled_start_at)
 CREATE INDEX IF NOT EXISTS idx_transport_appointments_tenant ON transport_appointments(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_appointments_uid ON transport_appointments(uid)
+
+-- Indexes for 运输设备组
+CREATE INDEX IF NOT EXISTS idx_transport_equipment_groups_transport_mode_id ON transport_equipment_groups(transport_mode_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_te_group_code ON transport_equipment_groups(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_te_group_mode ON transport_equipment_groups(transport_mode_id, status)
+CREATE INDEX IF NOT EXISTS idx_transport_equipment_groups_tenant ON transport_equipment_groups(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_equipment_groups_uid ON transport_equipment_groups(uid)
 
 -- Indexes for 月台交接
 CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_handovers_doc ON transport_handovers(tenant_id, doc_ref_type, doc_ref_id, handover_type, seq)
@@ -18511,6 +18937,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_lane_code ON transport_lanes(tena
 CREATE INDEX IF NOT EXISTS idx_lane_from ON transport_lanes(from_level, from_code)
 CREATE INDEX IF NOT EXISTS idx_lane_to ON transport_lanes(to_level, to_code)
 CREATE INDEX IF NOT EXISTS idx_lane_mode ON transport_lanes(transport_mode_id)
+CREATE INDEX IF NOT EXISTS idx_lane_validity ON transport_lanes(transport_mode_id, valid_from, valid_to)
 CREATE INDEX IF NOT EXISTS idx_transport_lanes_tenant ON transport_lanes(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_lanes_uid ON transport_lanes(uid)
 
@@ -18527,6 +18954,20 @@ CREATE INDEX IF NOT EXISTS idx_ts_mode ON transport_services(transport_mode_id)
 CREATE INDEX IF NOT EXISTS idx_ts_carrier ON transport_services(carrier_id)
 CREATE INDEX IF NOT EXISTS idx_transport_services_tenant ON transport_services(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_services_uid ON transport_services(uid)
+
+-- Indexes for 运输区域
+CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_zone_code ON transport_zones(tenant_id, code)
+CREATE INDEX IF NOT EXISTS idx_transport_zone_status ON transport_zones(status)
+CREATE INDEX IF NOT EXISTS idx_transport_zones_tenant ON transport_zones(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_zones_uid ON transport_zones(uid)
+
+-- Indexes for 运输区域成员
+CREATE UNIQUE INDEX IF NOT EXISTS uq_transport_zone_member ON transport_zone_members(tenant_id, zone_id, member_level, member_code)
+CREATE INDEX IF NOT EXISTS idx_transport_zone_member_lookup ON transport_zone_members(member_level, member_code)
+CREATE INDEX IF NOT EXISTS idx_transport_zone_member_zone ON transport_zone_members(zone_id)
+CREATE INDEX IF NOT EXISTS idx_transport_zone_members_id ON transport_zone_members(id)
+CREATE INDEX IF NOT EXISTS idx_transport_zone_members_tenant ON transport_zone_members(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_transport_zone_members_uid ON transport_zone_members(uid)
 
 -- Indexes for 类型字典
 CREATE INDEX IF NOT EXISTS idx_type_definitions_number_sequence_id ON type_definitions(number_sequence_id)

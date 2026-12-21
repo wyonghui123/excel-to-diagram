@@ -167,6 +167,7 @@ party(身份) 1──1 carriers ──1:N── carrier_external_codes（SCAC/DO
 - 唯一：`code`（非空唯一）；端点唯一由守卫 `transport_lane_no_duplicate` 保证。
 - 索引：`idx_lane_from(from_level, from_code)`、`idx_lane_to(to_level, to_code)`、`idx_lane_mode(transport_mode_id)`。
 - 守卫：端点编码非空且起止不相同；`level=location` 时编码必须在 `locations.code` 存在；`level=city/state/country` 时必须在 `regions.code` 存在（postal/zone 的字典校验 P2 开启）；service 方式一致；同端点 + 同方式不重复。
+  > **2026-12-18 TM 主数据 followup 校准（MD-T4）**：`postal3/postal5` 格式校验与 `zone` 编码存在性校验已由 MD-T4 补齐（`transport_zones/transport_zone_members` + `_check_endpoint_code`）；同端点重复判定按有效期闭区间重叠收紧。
 - **距离唯一口径**：`distance_source='external'` 时 `distance_km` 必须为空，P1 不缓存外部距离计算结果；`lookup/estimate/manual` 才允许落值。
 - 权限：`transport_lane:create|update|delete`。
 
@@ -194,6 +195,7 @@ party(身份) 1──1 carriers ──1:N── carrier_external_codes（SCAC/DO
 - **G2 最低收费**：`calc_procedure_executor` 无 `max(computed, min)` 算子；P1 只存档（用独立 `RT_MIN_FREIGHT` 记录 + `priority` 表达），P2 新增 `floor` 算子后再计算。
 - **G3 阶梯单位**：阶梯走 `rate_unit` + `rate_qty` + `scale`，单位取 `uoms`，不再有 `default_uom_id` 文案。
 - **G4 取价适配器**：P1 不建；P2 新增 `TransportPricingService`（照 `purchase_pricing_service` 模式），从 shipment / lane 上下文填 `slot_keys`。
+  > **2026-12-18 TM 主数据 followup 校准（MD-T5）**：G1 由 `transport_pricing_service.get_rate_table_effective_range`（有效期聚合 helper）落地；G2 校准为 `RT_MIN_FREIGHT` 记录 + `TransportPricingService` 比对（不扩 `calc_procedure_step` 算子）；G4 由 `TransportPricingService` 落地。
 - **G5 三方匹配**：线路端点仍是 `transport_lanes` 的层级 + 编码，不参与取价键；取价只用归一后的 `lane_id`。
 
 ### 2.8 `rate_tables` 扩展：party_id
@@ -233,7 +235,7 @@ party(身份) 1──1 carriers ──1:N── carrier_external_codes（SCAC/DO
 | 归属与隔离 | 9 张表均**不设 `org_id`**，与 `uoms` / `currencies` 同为全局主数据；未来若需组织隔离，统一加列，不在个别表试点 |
 | 删除语义 | 被引用主数据（carrier / transport_mode / transport_service / transport_lane）用 `restrict`；从属表（carrier_external_codes / carrier_transport_modes）用 `cascade`；运价复用 `rate_tables`，沿用引擎既有删除策略 |
 | 状态与时间 | `status` 只表达流程（draft/active/inactive）；时间有效性只由 `valid_from/valid_to` 表达；`expired` 一律读时派生 |
-| 配置种子 | `transport_modes` 与运费类 `rate_type` 的初始值走 `meta/seeds/pricing.yaml` 迁移种子，不写成代码枚举；业务新增只加数据 |
+| 配置种子 | `transport_modes` 与运费类 `rate_type` 的初始值走 `meta/seeds/pricing.yaml` 迁移种子，不写成代码枚举；业务新增只加数据<br>**2026-12-18 TM 主数据 followup 校准（MD-T1）**：`transport_modes` 初始值改由 `meta/seeds/tm_masterdata.yaml` + 迁移 `v649__tm_masterdata_seeds` 播种；`pricing.yaml` 仅保留 `rate_type`/`factor_catalog`/`key_schema`/`lookup_sequence` |
 | 展示名 | `carrier.name` 是可选业务简称，读取用 `COALESCE(carrier.name, party.name)`；party 改名立即反映到未覆盖的展示 |
 | 审计 | 全部 `aspects: [audit_aspect]`；从属表也保留 created_at / updated_at |
 
@@ -412,7 +414,7 @@ python d:\filework\test.py --file meta/tests/test_transport_rate.py
 | # | 问题 | 当前处理 |
 |---|---|---|
 | Q1 | 卖付侧（sell-side）报价 | P2，P1 只做买付 |
-| Q2 | postal / zone 字典与校验 | 字段已支持，字典与校验 P2 |
+| Q2 | postal / zone 字典与校验 | 字段已支持，字典与校验 P2（2026-12-18 TM 主数据 followup 校准：MD-T4 已补齐 zone/zone_member 主数据与端点校验） |
 | Q3 | 燃油附加费按指数联动 | P2，先用 `per_percent` 固定比例 |
 | Q4 | 承运商服务区域（哪些 lane 可用） | P2，`carrier_lanes` 或 routing guide |
 | Q5 | 设备组 / 车型容量 | P2，`transport_equipment_groups` |
@@ -460,10 +462,16 @@ python d:\filework\test.py --file meta/tests/test_transport_rate.py
 1. `shipment.carrier_name` 在 P2 前仍是第二来源——P1 不读写它，风险受控。
 2. `carrier.name` 是覆盖式简称，party 改名后旧简称会保留——属于业务预期，不是数据缺陷。
 3. `postal3/postal5/zone` 端点 P1 接受自由编码且不做字典校验——P2 补字典后再收紧。
+   > **2026-12-18 TM 主数据 followup 校准（MD-T4）**：P1 自由编码暂缓已结束：postal3/postal5 做格式校验，zone 查 active `transport_zones` 字典。
 
 ---
 
 ## 10. 附录 A（P2 预留）：`freight_order`（TO）关系设计
+
+> **2026-12-18 TM 主数据 followup 校准（MD-T2）**：本附录计划产物名统一改用 `transport_freight_*` 前缀并生效：
+> `freight_order` → `transport_freight_order`、`freight_order_stop` → `transport_freight_order_stop`、
+> `freight_unit` → `transport_freight_unit`、`freight_order_line` → `transport_freight_order_line`、
+> `freight_order_stop_id` → `transport_freight_order_stop_id`；与结算单 `freight_orders` / `freight_order_lines` 区分。旧名仅作历史对照。
 
 > 命名：口语的「TO / 运输订单」统一为 **`freight_order`（FO）**，与 §3.3 的 `freight_order_id` 一致，并避免与既有 `shipments`（交货单）冲突。
 > 定位：计划 / 调度结果的**唯一载体**。不是交货单、不是 WMS 任务、不写库存账。

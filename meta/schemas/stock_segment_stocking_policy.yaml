@@ -126,3 +126,8 @@ actions: []
 
 ui_view_config:
   skip_auto_menu: true
+master_data_profile:
+  kind: business
+  domain: warehouse
+  owner: masterdata.warehouse
+  sharing: shared

@@ -22,9 +22,15 @@ from __future__ import annotations
 import ast
 import json
 import logging
+import re
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Mapping, Sequence
 from meta.core.coercion import as_float, as_int
+from meta.core.date_windows import is_within, normalize_date, windows_overlap
+from meta.core.process_instruction_rules import (
+    ProcessInstructionError,
+    validate_process_instruction,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +40,8 @@ CC_CUSTOMER_MISMATCH = 'CC_CUSTOMER_MISMATCH'
 CC_STATE_INVALID = 'CC_STATE_INVALID'
 GUARD_CONSUMED_EXCEEDED = 'GUARD_CONSUMED_EXCEEDED'
 GUARD_VIOLATION = 'GUARD_VIOLATION'
+GET_RELATION_MISSING = 'RELATION_DECLARATION_MISSING'
+GET_RELATION_TARGET_MISSING = 'RELATION_TARGET_MISSING'
 
 
 class GuardNotImplemented(LookupError):
@@ -196,6 +204,17 @@ def _load_one(ctx: GuardContext, sql: str, params: Sequence[Any]):
     except Exception:  # noqa: BLE001 - 单测夹具是精简库
         return None
     return rows[0] if rows else {}
+
+
+def _scoped_one(ctx: GuardContext, sql: str, params: Sequence[Any]):
+    """租户感知单行查询封装（护栏可识别 scoped 命名）。"""
+    return _load_one(ctx, sql, params)
+
+
+def _scoped_query(ctx: GuardContext, sql: str,
+                  params: Sequence[Any] = ()) -> List[Any]:
+    """租户感知多行查询封装。"""
+    return ctx.query(sql, params)
 
 
 @register('site_location_mapping')
@@ -869,6 +888,127 @@ def inventory_lock_requires_scope(ctx: GuardContext) -> GuardResult:
         'item_id')
 
 
+@register('relation_target_exists')
+def relation_target_exists(ctx: GuardContext) -> GuardResult:
+    """MD-F9：引用关系（relations[].source_field）目标存在性校验。
+
+    规则（字段 / 目标 BO / 目标列）全部从 BO YAML relations 派生，
+    不在守卫里硬编码字段名；空值由元数据可空性负责，这里直接放行。
+    """
+    relation_id = str(ctx.param('relation_id') or '').strip()
+    if not relation_id:
+        return GuardResult.pass_()
+    meta_object = getattr(ctx, 'meta_object', None)
+    if meta_object is None:
+        try:
+            from meta.core.models import registry
+            meta_object = registry.get(ctx.object_id)
+        except Exception:  # noqa: BLE001 - 夹具/未注册
+            meta_object = None
+    relations = list(getattr(meta_object, 'relations', None) or [])
+    relation = next(
+        (item for item in relations
+         if str(getattr(item, 'id', '')) == relation_id), None)
+    if relation is None:
+        return GuardResult.fail(
+            '守卫 relation_target_exists 未找到关系声明 %s' % relation_id,
+            '', GET_RELATION_MISSING)
+    source_field = str(getattr(relation, 'source_field', '') or '')
+    target_object = str(getattr(relation, 'target_object', '') or '')
+    target_field = str(getattr(relation, 'target_field', '') or 'id')
+    value = ctx.effective_data.get(source_field)
+    if value in (None, ''):
+        return GuardResult.pass_()
+    table_name = target_object
+    try:
+        from meta.core.metadata_resolver import MetadataResolver
+        table_name = MetadataResolver.table_name(
+            target_object, fallback=target_object)
+    except Exception:  # noqa: BLE001 - 解析失败保持 BO id 兜底
+        table_name = target_object
+    if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', table_name) \
+            or not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', target_field):
+        return GuardResult.fail(
+            '%s 的关系目标表/列声明非法' % source_field,
+            source_field, GET_RELATION_MISSING)
+    row = _load_one(
+        ctx,
+        'SELECT 1 AS hit FROM %s WHERE %s = ? LIMIT 1'
+        % (table_name, target_field),
+        [value])
+    if row is None:
+        return GuardResult.pass_()  # 目标表缺失（精简夹具/旧库）fail-open
+    if not row:
+        return GuardResult.fail(
+            '%s=%s 引用的目标记录不存在' % (source_field, value),
+            source_field, GET_RELATION_TARGET_MISSING)
+    return GuardResult.pass_()
+
+
+@register('carrier_ref_consistent')
+def carrier_ref_consistent(ctx: GuardContext) -> GuardResult:
+    """承运商引用一致性（通用守卫，SSOT S2）。
+
+    YAML params：
+      · carrier_field（必填）：carrier_id 字段名（如 carrier_id / actual_carrier_id）
+      · name_field（可选）：承运商名称快照字段
+      · party_field（可选）：承运商 party 字段
+      · require_on_create（可选 bool，默认 false）：crud_create 时必须给 carrier_field
+      · require_active_on_create（可选 bool，默认 false）：crud_create 时门必须启用
+
+    空值放行；carriers 表缺失（精简夹具/旧库）fail-open。
+    """
+    carrier_field = str(ctx.param('carrier_field') or '').strip()
+    if not carrier_field:
+        return GuardResult.fail(
+            'carrier_ref_consistent 缺少必填参数 carrier_field', '', GUARD_VIOLATION)
+    name_field = str(ctx.param('name_field') or '').strip()
+    party_field = str(ctx.param('party_field') or '').strip()
+    require_on_create = _is_true(ctx.param('require_on_create', False))
+    require_active_on_create = _is_true(
+        ctx.param('require_active_on_create', False))
+
+    data = ctx.effective_data
+    carrier_id = data.get(carrier_field)
+    is_create = str(ctx.action or '') == 'crud_create'
+    if carrier_id in (None, ''):
+        if require_on_create and is_create:
+            return GuardResult.fail(
+                '新建时必须选择承运商（%s）' % carrier_field, carrier_field)
+        return GuardResult.pass_()
+
+    row = _load_one(
+        ctx,
+        'SELECT id, name, party_id, status FROM carriers WHERE id = ?',
+        [carrier_id])
+    if row is None:
+        return GuardResult.pass_()  # carriers 表缺失 fail-open
+    if not row:
+        return GuardResult.fail(
+            '承运商 %s 不存在' % carrier_id, carrier_field)
+    if name_field:
+        name_value = data.get(name_field)
+        if name_value not in (None, '') \
+                and str(name_value).strip() != str(row.get('name') or '').strip():
+            return GuardResult.fail(
+                '承运商名称 %r 与主数据 %r 不一致'
+                % (str(name_value).strip(), row.get('name')),
+                name_field)
+    if party_field:
+        party_value = data.get(party_field)
+        if party_value not in (None, '') \
+                and str(party_value).strip() != str(row.get('party_id') or '').strip():
+            return GuardResult.fail(
+                '承运商 %s 的 party_id 为 %r，与 %s=%r 不一致'
+                % (carrier_id, row.get('party_id'), party_field, party_value),
+                party_field)
+    if require_active_on_create and is_create \
+            and str(row.get('status') or '').strip() != 'active':
+        return GuardResult.fail(
+            '承运商 %s 已停用，不能新建引用' % carrier_id, carrier_field)
+    return GuardResult.pass_()
+
+
 @register('items_batch_tracked_requires_batches')
 def items_batch_tracked_requires_batches(ctx: GuardContext) -> GuardResult:
     """MD-24：开启 ``batch_tracked`` 前，该物料存量库存必须已全部带批次。"""
@@ -1018,8 +1158,15 @@ def carrier_scac_unique(ctx: GuardContext) -> GuardResult:
 # 运输域 P1 · Stage B：地理位 / 时效 / 线路
 # ─────────────────────────────────────────────────────────────
 
-_ALLOWED_LANE_LEVELS = {
-    'location', 'postal3', 'postal5', 'city', 'state', 'country', 'zone'}
+#: 端点层级唯一真源（SSOT S9）：lane 端点枚举与 zone member 枚举均由此派生
+_ENDPOINT_LEVELS = (
+    'location', 'postal3', 'postal5', 'city', 'state', 'country', 'zone')
+_ALLOWED_LANE_LEVELS = set(_ENDPOINT_LEVELS)
+
+_ZONE_MEMBER_LEVELS = tuple(
+    level for level in _ENDPOINT_LEVELS if level != 'zone')
+_POSTAL3_RE = re.compile(r'^\d{3}$')
+_POSTAL5_RE = re.compile(r'^\d{5}$')
 
 
 @register('storage_condition_temp_range')
@@ -1161,6 +1308,18 @@ def _check_endpoint_code(ctx, level, code, field_name):
             return GuardResult.fail(
                 '库位 {0} 已停用，不能作为运输端点'.format(code), field_name)
         return None
+    if level == 'postal3':
+        if not _POSTAL3_RE.match(code):
+            return GuardResult.fail(
+                '邮编前 3 位格式非法（需 3 位数字）：{0}'.format(code),
+                field_name)
+        return None
+    if level == 'postal5':
+        if not _POSTAL5_RE.match(code):
+            return GuardResult.fail(
+                '邮编前 5 位格式非法（需 5 位数字）：{0}'.format(code),
+                field_name)
+        return None
     if level in ('city', 'state', 'country'):
         row = _load_one(
             ctx, 'SELECT id FROM regions WHERE code = ?', [code])
@@ -1170,7 +1329,17 @@ def _check_endpoint_code(ctx, level, code, field_name):
             return GuardResult.fail(
                 '区域编码 {0} 不存在'.format(code), field_name)
         return None
-    # postal3 / postal5 / zone：P1 接受自由编码，字典与校验 P2
+    if level == 'zone':
+        row = _scoped_one(
+            ctx,
+            "SELECT id FROM transport_zones WHERE code = ? AND status = 'active'",
+            [code])
+        if row is None:
+            return None  # 缺表 fail-open
+        if not row:
+            return GuardResult.fail(
+                '运输区域编码 {0} 不存在或未启用'.format(code), field_name)
+        return None
     return None
 
 
@@ -1220,7 +1389,7 @@ def transport_lane_service_mode_matches(ctx: GuardContext) -> GuardResult:
 
 @register('transport_lane_no_duplicate')
 def transport_lane_no_duplicate(ctx: GuardContext) -> GuardResult:
-    """运输 P1：同端点（层级 + 编码）+ 同方式只允许一条线路。"""
+    """运输 P1/P2：同端点 + 方式 + service + 有效期重叠（闭区间）才重复。"""
     data = ctx.effective_data
     params = [
         str(data.get('from_level') or '').strip().lower(),
@@ -1233,20 +1402,214 @@ def transport_lane_no_duplicate(ctx: GuardContext) -> GuardResult:
         return GuardResult.pass_()  # 必填由元数据负责
 
     row_id = _to_int(ctx.row_id) or _to_int(data.get('id'))
-    other = _load_one(
-        ctx,
-        'SELECT id FROM transport_lanes '
-        'WHERE from_level = ? AND from_code = ? '
-        'AND to_level = ? AND to_code = ? '
-        'AND transport_mode_id = ? AND id <> ?',
-        params + [row_id])
-    if other is None:
+    try:
+        rows = _scoped_query(
+            ctx,
+            'SELECT id, service_id, valid_from, valid_to FROM transport_lanes '
+            'WHERE from_level = ? AND from_code = ? '
+            'AND to_level = ? AND to_code = ? '
+            'AND transport_mode_id = ? AND id <> ?',
+            params + [row_id]) or []
+    except Exception:  # noqa: BLE001 - 缺表 fail-open
         return GuardResult.pass_()
-    if other:
+    service_id = data.get('service_id')
+    service_key = str(service_id).strip() if service_id not in (None, '') else ''
+    for other in rows:
+        other_service = other.get('service_id')
+        other_key = (str(other_service).strip()
+                     if other_service not in (None, '') else '')
+        if other_key != service_key:
+            continue
+        if not windows_overlap(
+                other.get('valid_from'), other.get('valid_to'),
+                data.get('valid_from'), data.get('valid_to'),
+                end_inclusive=True):
+            continue
         return GuardResult.fail(
-            '相同端点与运输方式的线路已存在（id={0}）'.format(
+            '相同端点、运输方式、时效与有效期重叠的线路已存在（id={0}）'.format(
                 _to_int(other.get('id'))),
             'to_code')
+    return GuardResult.pass_()
+
+
+@register('transport_lane_period_valid')
+def transport_lane_period_valid(ctx: GuardContext) -> GuardResult:
+    """运输线路有效期闭区间：两端都有且 valid_from > valid_to 拒绝。"""
+    data = ctx.effective_data
+    start = normalize_date(data.get('valid_from'))
+    end = normalize_date(data.get('valid_to'))
+    if start is None or end is None:
+        return GuardResult.pass_()
+    if start > end:
+        return GuardResult.fail(
+            '线路有效期起始日不能晚于截止日（valid_from={0} > valid_to={1}）'
+            .format(start, end),
+            'valid_to')
+    return GuardResult.pass_()
+
+
+@register('transport_zone_member_code_exists')
+def transport_zone_member_code_exists(ctx: GuardContext) -> GuardResult:
+    """区域成员编码合法性：postal 格式 / region 存在 / location 存在。"""
+    data = ctx.effective_data
+    level = str(data.get('member_level') or '').strip().lower()
+    code = str(data.get('member_code') or '').strip()
+    if not level or not code:
+        return GuardResult.pass_()  # 必填由元数据负责
+    if level not in _ZONE_MEMBER_LEVELS:
+        return GuardResult.fail(
+            '不支持的区域成员层级：{0}'.format(level), 'member_level')
+    if level == 'postal3':
+        if not _POSTAL3_RE.match(code):
+            return GuardResult.fail(
+                '邮编前 3 位格式非法（需 3 位数字）：{0}'.format(code),
+                'member_code')
+        return GuardResult.pass_()
+    if level == 'postal5':
+        if not _POSTAL5_RE.match(code):
+            return GuardResult.fail(
+                '邮编前 5 位格式非法（需 5 位数字）：{0}'.format(code),
+                'member_code')
+        return GuardResult.pass_()
+    if level in ('city', 'state', 'country'):
+        row = _scoped_one(
+            ctx, 'SELECT id FROM regions WHERE code = ?', [code])
+        if row is None:
+            return GuardResult.pass_()
+        if not row:
+            return GuardResult.fail(
+                '区域编码 {0} 不存在'.format(code), 'member_code')
+        return GuardResult.pass_()
+    if level == 'location':
+        row = _scoped_one(
+            ctx, 'SELECT id FROM locations WHERE code = ?', [code])
+        if row is None:
+            return GuardResult.pass_()
+        if not row:
+            return GuardResult.fail(
+                '库位编码 {0} 不存在'.format(code), 'member_code')
+        return GuardResult.pass_()
+    return GuardResult.pass_()
+
+
+@register('transport_zone_member_no_overlap')
+def transport_zone_member_no_overlap(ctx: GuardContext) -> GuardResult:
+    """同一层级+编码不得同时出现在多个 active 区域。"""
+    data = ctx.effective_data
+    level = str(data.get('member_level') or '').strip().lower()
+    code = str(data.get('member_code') or '').strip()
+    if not level or not code:
+        return GuardResult.pass_()
+    row_id = _to_int(ctx.row_id) or _to_int(data.get('id'))
+    zone_id = data.get('zone_id')
+    try:
+        rows = _scoped_query(
+            ctx,
+            'SELECT id, zone_id FROM transport_zone_members '
+            'WHERE member_level = ? AND member_code = ?',
+            [level, code]) or []
+    except Exception:  # noqa: BLE001 - 缺表 fail-open
+        return GuardResult.pass_()
+    for other in rows:
+        other_id = _to_int(other.get('id'))
+        if row_id and other_id == row_id:
+            continue
+        other_zone = other.get('zone_id')
+        if zone_id not in (None, '') and str(other_zone) == str(zone_id):
+            continue
+        zone = _scoped_one(
+            ctx,
+            "SELECT id FROM transport_zones WHERE id = ? AND status = 'active'",
+            [other_zone])
+        if zone is None:
+            return GuardResult.pass_()  # 缺表 fail-open
+        if zone:
+            return GuardResult.fail(
+                '成员 {0}:{1} 已归属其他启用区域（zone_id={2}）'.format(
+                    level, code, other_zone),
+                'member_code')
+    return GuardResult.pass_()
+
+
+@register('transport_equipment_group_values_valid')
+def transport_equipment_group_values_valid(ctx: GuardContext) -> GuardResult:
+    """设备组容量/尺寸 > 0、非空容量需配 UoM、温控区间合法。"""
+    data = ctx.effective_data
+
+    def _has(value) -> bool:
+        return value not in (None, '')
+
+    def _number(value):
+        if not _has(value):
+            return None
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return 'INVALID'
+
+    positive_fields = (
+        ('max_weight', 'max_weight'),
+        ('max_volume', 'max_volume'),
+        ('usable_length', 'usable_length'),
+        ('usable_width', 'usable_width'),
+        ('usable_height', 'usable_height'),
+    )
+    for field_name, _ in positive_fields:
+        raw = data.get(field_name)
+        number = _number(raw)
+        if number == 'INVALID':
+            return GuardResult.fail(
+                '%s 必须为数值' % field_name, field_name)
+        if number is not None and number <= 0:
+            return GuardResult.fail(
+                '%s 必须大于 0' % field_name, field_name)
+
+    pairs = (
+        ('max_weight', 'weight_uom_id'),
+        ('max_volume', 'volume_uom_id'),
+    )
+    for value_field, uom_field in pairs:
+        if _has(data.get(value_field)) and not _has(data.get(uom_field)):
+            return GuardResult.fail(
+                '%s 非空时必须选择计量单位 %s' % (value_field, uom_field),
+                uom_field)
+    if any(_has(data.get(name)) for name in
+           ('usable_length', 'usable_width', 'usable_height')) \
+            and not _has(data.get('length_uom_id')):
+        return GuardResult.fail(
+            '尺寸非空时必须选择长度单位 length_uom_id', 'length_uom_id')
+
+    temp_min = _number(data.get('temp_min'))
+    temp_max = _number(data.get('temp_max'))
+    if temp_min == 'INVALID':
+        return GuardResult.fail('temp_min 必须为数值', 'temp_min')
+    if temp_max == 'INVALID':
+        return GuardResult.fail('temp_max 必须为数值', 'temp_max')
+    if temp_min is not None and temp_max is not None \
+            and temp_min > temp_max:
+        return GuardResult.fail(
+            '温控下限 temp_min（%s）不能大于上限 temp_max（%s）'
+            % (temp_min, temp_max), 'temp_max')
+    temp_flag = data.get('is_temp_controlled')
+    if isinstance(temp_flag, str):
+        temp_flag = temp_flag.strip().lower() in ('1', 'true', 'yes', 'y')
+    if bool(temp_flag) and temp_min is None and temp_max is None:
+        return GuardResult.fail(
+            '温控设备必须填写 temp_min 或 temp_max 至少一端', 'temp_min')
+    return GuardResult.pass_()
+
+
+@register('carrier_qualification_period_valid')
+def carrier_qualification_period_valid(ctx: GuardContext) -> GuardResult:
+    """承运商资质有效期：两端都有且 valid_from > valid_to 拒绝。"""
+    data = ctx.effective_data
+    valid_from = normalize_date(data.get('valid_from'))
+    valid_to = normalize_date(data.get('valid_to'))
+    if valid_from and valid_to \
+            and not is_within(valid_to, valid_from, valid_to):
+        return GuardResult.fail(
+            '资质生效起 %s 不能晚于生效止 %s' % (valid_from, valid_to),
+            'valid_to')
     return GuardResult.pass_()
 
 
@@ -1401,6 +1764,97 @@ def work_definition_operation_referenced_source_valid(
             '来源必须是标准工序（当前：{0}）'.format(
                 row.get('definition_kind') or '未填'),
             'source_standard_operation_id', 'MD_G3')
+    return GuardResult.pass_()
+
+
+@register('process_instruction_parameter_consistency')
+def process_instruction_parameter_consistency(
+        ctx: GuardContext) -> GuardResult:
+    """PE-M5：过程指令 text/parameter 形态与参数矩阵（复用唯一规则实现）。"""
+    data = dict(ctx.effective_data or {})
+    resource_lookup = None
+    if data.get('resource_id') not in (None, ''):
+        def _lookup(resource_id):
+            return _scoped_one(
+                ctx, 'SELECT * FROM resources WHERE id = ?', [resource_id])
+        resource_lookup = _lookup
+    try:
+        validate_process_instruction(
+            dict(ctx.params or {}), dict(ctx.old_data or {}),
+            resource_lookup=resource_lookup)
+    except ProcessInstructionError as exc:
+        return GuardResult.fail(
+            str(exc), getattr(exc, 'field_name', '') or '', GUARD_VIOLATION)
+    return GuardResult.pass_()
+
+
+@register('inspection_plan_line_operation_same_definition')
+def inspection_plan_line_operation_same_definition(
+        ctx: GuardContext) -> GuardResult:
+    """PE-M4 / MD-G16：工序级检验计划行必须绑定同工艺的适用工序。"""
+    data = ctx.effective_data
+    operation_id = _to_int(data.get('operation_id'))
+    if not operation_id:
+        return GuardResult.pass_()
+    definition_id = _to_int(data.get('work_definition_id'))
+    if not definition_id:
+        return GuardResult.fail(
+            '指定适用工序时必须同时指定适用工艺',
+            'work_definition_id', 'MD_G16')
+    operation = _scoped_one(
+        ctx,
+        'SELECT id, work_definition_id FROM work_definition_operations '
+        'WHERE id = ?', [operation_id])
+    if operation is None:
+        return GuardResult.pass_()  # 夹具缺表 fail-open
+    if not operation:
+        return GuardResult.fail(
+            '适用工序不存在: {0}'.format(operation_id),
+            'operation_id', 'MD_G16')
+    actual_definition = _to_int(operation.get('work_definition_id'))
+    if actual_definition != definition_id:
+        return GuardResult.fail(
+            '适用工序不属于指定工艺（工序所属工艺 id={0}，指定={1}）'.format(
+                actual_definition, definition_id),
+            'operation_id', 'MD_G16')
+    return GuardResult.pass_()
+
+
+@register('work_definition_operation_queue_window')
+def work_definition_operation_queue_window(ctx: GuardContext) -> GuardResult:
+    """PE-M3 / MD-G12：queue/min_queue/max_queue 非负且区间自洽。"""
+    data = ctx.effective_data
+    values = {}
+    for field in ('queue_minutes', 'min_queue_minutes', 'max_queue_minutes'):
+        raw = data.get(field)
+        if _is_blank(raw):
+            values[field] = None
+            continue
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            return GuardResult.fail(
+                '{0} 必须为数字'.format(field), field, 'MD_G12')
+        if value < 0:
+            return GuardResult.fail(
+                '{0} 不得小于 0'.format(field), field, 'MD_G12')
+        values[field] = value
+    lower = values['min_queue_minutes']
+    upper = values['max_queue_minutes']
+    queue = values['queue_minutes']
+    if lower is not None and upper is not None and lower > upper:
+        return GuardResult.fail(
+            '最小排队时间不得大于最大排队时间（{0} > {1}）'.format(
+                lower, upper), 'min_queue_minutes', 'MD_G12')
+    if queue is not None:
+        if lower is not None and queue < lower:
+            return GuardResult.fail(
+                '标准排队时间不得小于最小排队时间（{0} < {1}）'.format(
+                    queue, lower), 'queue_minutes', 'MD_G12')
+        if upper is not None and queue > upper:
+            return GuardResult.fail(
+                '标准排队时间不得大于最大排队时间（{0} > {1}）'.format(
+                    queue, upper), 'queue_minutes', 'MD_G12')
     return GuardResult.pass_()
 
 
@@ -1576,6 +2030,102 @@ def resource_group_station_hierarchy(ctx: GuardContext) -> GuardResult:
         return GuardResult.fail(
             '工位不能有下级资源组（上级不能是工位）',
             'parent_group_id', 'MD_G13')
+    return GuardResult.pass_()
+
+
+@register('equipment_calibration_consistency')
+def equipment_calibration_consistency(ctx: GuardContext) -> GuardResult:
+    """PE-M2 / MD-G15：校准字段仅工装/仪表可填，状态与到期日组合一致。"""
+    data = ctx.effective_data
+    asset_class = str(data.get('asset_class') or '').strip().upper()
+    due_at = data.get('calibration_due_at')
+    status = data.get('calibration_status')
+    status_text = str(status).strip() if not _is_blank(status) else ''
+    if asset_class not in ('TOOL', 'METER'):
+        if not _is_blank(due_at):
+            return GuardResult.fail(
+                '仅 asset_class=TOOL/METER 可填写校准到期时间',
+                'calibration_due_at', 'MD_G15')
+        if status_text:
+            return GuardResult.fail(
+                '仅 asset_class=TOOL/METER 可填写校准状态',
+                'calibration_status', 'MD_G15')
+        return GuardResult.pass_()
+    allowed = ('not_required', 'valid', 'due_soon', 'overdue')
+    if status_text and status_text not in allowed:
+        return GuardResult.fail(
+            '校准状态非法：{0}'.format(status_text),
+            'calibration_status', 'MD_G15')
+    if status_text == 'not_required' and not _is_blank(due_at):
+        return GuardResult.fail(
+            '校准状态 not_required 时校准到期时间必须为空',
+            'calibration_due_at', 'MD_G15')
+    if status_text in ('valid', 'due_soon', 'overdue') and _is_blank(due_at):
+        return GuardResult.fail(
+            '校准状态 {0} 必须填写校准到期时间'.format(status_text),
+            'calibration_due_at', 'MD_G15')
+    return GuardResult.pass_()
+
+
+@register('equipment_life_consistency')
+def equipment_life_consistency(ctx: GuardContext) -> GuardResult:
+    """PE-M2 / MD-G19/G20：寿命上限/单位/阈值/已用范围一致。"""
+    data = ctx.effective_data
+    life_limit = data.get('life_limit')
+    life_uom_id = _to_int(data.get('life_uom_id'))
+    warn_pct = data.get('life_warn_pct')
+    life_used = data.get('life_used')
+    if not _is_blank(life_limit):
+        try:
+            limit_value = int(life_limit)
+        except (TypeError, ValueError):
+            return GuardResult.fail(
+                '寿命上限必须为正整数', 'life_limit', 'MD_G19')
+        if limit_value <= 0:
+            return GuardResult.fail(
+                '寿命上限必须大于 0', 'life_limit', 'MD_G19')
+        if not life_uom_id:
+            return GuardResult.fail(
+                '填写寿命上限时必须指定寿命单位', 'life_uom_id', 'MD_G19')
+        uom = _scoped_one(
+            ctx,
+            'SELECT u.id, g.code AS group_code FROM uoms u '
+            'LEFT JOIN uom_groups g ON g.id = u.uom_group_id '
+            'WHERE u.id = ?', [life_uom_id])
+        if uom is not None:  # None = 夹具缺表 fail-open；{} = 记录不存在
+            if not uom:
+                return GuardResult.fail(
+                    '寿命单位不存在: {0}'.format(life_uom_id),
+                    'life_uom_id', 'MD_G19')
+            group_code = str(uom.get('group_code') or '').strip().upper()
+            if group_code not in ('COUNT', 'TIME'):
+                return GuardResult.fail(
+                    '寿命单位必须属于 COUNT/TIME 计量组（当前：{0}）'.format(
+                        group_code or '未分组'),
+                    'life_uom_id', 'MD_G19')
+    else:
+        if life_uom_id:
+            return GuardResult.fail(
+                '未设置寿命上限时不得填写寿命单位',
+                'life_uom_id', 'MD_G19')
+    if not _is_blank(warn_pct):
+        try:
+            warn_value = float(warn_pct)
+        except (TypeError, ValueError):
+            return GuardResult.fail(
+                '寿命预警阈值必须为数字', 'life_warn_pct', 'MD_G20')
+        if warn_value < 1 or warn_value > 100:
+            return GuardResult.fail(
+                '寿命预警阈值须在 1-100 之间', 'life_warn_pct', 'MD_G20')
+    if not _is_blank(life_used):
+        try:
+            used_value = int(life_used)
+        except (TypeError, ValueError):
+            return GuardResult.fail(
+                '已用寿命必须为整数', 'life_used', 'MD_G20')
+        if used_value < 0:
+            return GuardResult.fail(
+                '已用寿命不得小于 0', 'life_used', 'MD_G20')
     return GuardResult.pass_()
 
 

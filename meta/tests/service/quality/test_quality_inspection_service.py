@@ -68,7 +68,8 @@ def test_resolve_plan_hit(conn):
     plan = service.resolve_plan(org_id=1, item_id=1, inspection_type='receiving')
     assert plan['plan_id'] == 1
     assert plan['matched_reason'] == 'item'
-    assert plan['specificity_rank'] == 3
+    # [资产主数据 v627 T06] 排位因设备锚点插入整体后移：item=7
+    assert plan['specificity_rank'] == 7
 
 
 def test_resolve_plan_returns_none_for_other_item(conn):
@@ -81,9 +82,10 @@ def test_plan_hold_approve_obsolete_cycle(conn):
     """计划状态写入走 apply_state：approved → on_hold → approved → obsolete。"""
     service = QualityInspectionService(conn)
     assert service.hold_plan(1)['status'] == 'on_hold'
+    # [资产主数据 v627 T06] scope key 含 equipment_id 段（7 段）
     assert service.approve_plan(1, user_id=7) == {
         'status': 'approved', 'version': 2,
-        'approved_scope_key': '1|1|*|*|*|receiving'}
+        'approved_scope_key': '1|1|*|*|*|*|receiving'}
     assert service.obsolete_plan(1)['status'] == 'obsolete'
     row = conn.execute(
         'SELECT status, approved_scope_key FROM inspection_plans WHERE id=1'

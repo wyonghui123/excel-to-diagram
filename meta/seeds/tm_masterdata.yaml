@@ -1,0 +1,57 @@
+# TM 主数据基础种子（单一事实源）
+# 依据：docs/specs/spec-tm-masterdata-followup-2026-12-18.md MD-T1
+# 迁移 v649__tm_masterdata_seeds 与测试共用本清单；禁止在代码中另抄一份值。
+# 口径：tenant_id=1 模板租户；按 (tenant_id, code) 幂等插入，已存在不覆盖。
+domain: tm_masterdata
+tenant_id: 1
+
+records:
+  transport_mode:
+    - code: TL
+      name: 公路整车
+      mode_group: truck
+      status: active
+      sort_order: 10
+      description: 整车公路运输
+    - code: LTL
+      name: 公路零担
+      mode_group: truck
+      status: active
+      sort_order: 20
+      description: 零担公路运输
+    - code: PARCEL
+      name: 包裹快递
+      mode_group: parcel
+      status: active
+      sort_order: 30
+      description: 小件/快递
+    - code: RAIL
+      name: 铁路
+      mode_group: rail
+      status: active
+      sort_order: 40
+      description: 铁路运输
+    - code: AIR
+      name: 航空
+      mode_group: air
+      status: active
+      sort_order: 50
+      description: 航空货运
+    - code: OCEAN
+      name: 海运
+      mode_group: ocean
+      status: active
+      sort_order: 60
+      description: 海运整箱/拼箱
+    - code: DRAYAGE
+      name: 集卡短驳
+      mode_group: truck
+      status: active
+      sort_order: 70
+      description: 港到仓短驳
+    - code: INTERMODAL
+      name: 多式联运
+      mode_group: intermodal
+      status: active
+      sort_order: 80
+      description: 两种及以上方式联运

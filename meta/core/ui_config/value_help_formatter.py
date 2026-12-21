@@ -10,6 +10,7 @@ def value_help_to_dict(vh):
                 "enum_type_id": vh.source.enum_type_id,
                 "filter_by_dimension": vh.source.filter_by_dimension,
                 "value_filter": vh.source.value_filter,
+                "depends_on": getattr(vh.source, "depends_on", {}) or {},
                 "sort_by": vh.source.sort_by,
                 "i18n_join_fields": vh.source.i18n_join_fields,
                 "default_value_code": vh.source.default_value_code,

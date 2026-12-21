@@ -400,3 +400,8 @@ ui_view_config:
                  transaction_profile, stock_mode, allowed_doc_ref_types,
                  allowed_group_types, result_profile, is_offline_allowed,
                  offline_ttl_minutes, phase, is_enabled]
+master_data_profile:
+  kind: configuration
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: tenant

@@ -2546,7 +2546,7 @@ SELECT DISTINCT ol.order_id
 | `fulfillment_pickup_lines`（新） | `fulfillment_pickup_id` / `fulfillment_line_id` / `seq` / `qty_picked` / `picked_at` / `operator_id` / `idempotency_key` | 唯一 `(pickup_id, line_id, seq)` + `idempotency_key` | 只 INSERT；冲销走反向行，不改历史 | v471 |
 | `change_requests` | `external_ref_no` / `external_status`（均可空）；**不加 `cutoff_at`** | `requested → accepted → completed / rejected / expired`；`external_*` 只由回执写 | 无回执留空，不阻断主流程 | v471 |
 | `delivery_slots`（新） | location / window_start / window_end / capacity / reserved_qty / cutoff_at | `reserved_qty ≤ capacity`；reserve / release | 黑名单 = capacity 0 | v471 |
-| `carrier_capability`（新，配置） | carrier / service_level / capability / effective_from / effective_to / status | 业务只读引用 | 缺配置视为**不可拦截**（显式失败，不兜底） | v471 |
+| `carrier_capability`（新，配置） | carrier / service_level / capability / effective_from / effective_to / status | 业务只读引用 | 缺配置视为**不可拦截**（显式失败，不兜底） | v471（**2026-12-18 TM 主数据 followup 校准（MD-T3）**：增补 `carrier_id` 业务键，`carrier_name` 仅为名称快照；读取路径按 `carrier_id` 命中并保留 legacy 名称回退） |
 | `inventory_reservations` | `demand_object_type` 增 `stock_display` / `stock_safety` / `quality_hold` | 冻结预留不计可售 | 零新增列 | v471 |
 | `handling_units` / `handling_unit_items` | `delivery_id` / `tracking_no` / `carrier_name` / `delivery_line_id` | 同交付校验；`sealed/shipped` 禁合并 | 运单唯一写 `handling_units` | v471 |
 

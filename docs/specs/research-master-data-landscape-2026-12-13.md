@@ -1,5 +1,7 @@
 # 主数据全景研究（商品之外）：业务伙伴 · 地点 · 组织 · 计量 · 价格 · 税 · 币种
 
+> [EM-P1 边界注记 2026-12-18]（spec-masterdata-enterprise-followup-2026-12-18）：G-B 由 EM-P0-2 补登记 `meta/schemas/org_functions.yaml` 闭合（复用 v073 既有表，不改表/服务；`tenancy: exempt`、`skip_generic_api: true`、枚举真源 `meta/core/org_function.py`）。
+
 > 状态：**研究 v1.1（2026-12-13）**。v1.1：G-A 经深入分析**撤销**（供应商组织级条款由「合同头 → PO → 发票」逐级带出，不是规则引擎覆盖）；G-B 降为 P3 技术债；G-C 判为既定设计（归属随单据走）并关闭；新增 §3.4 取证链。
 > 承接：[spec-item-master-data-2026-12-13.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-item-master-data-2026-12-13.md)（商品域）。商品域已定「`items` 即 SKU、不建 SKU/SPU 对象」；本篇回答**商品之外还有哪些主数据域、头部怎么划、我们已有/半有/缺什么、要不要补**。
 > 取证方式（重要）：本轮**未重新抓取外部官方文档**。结论分两级依据——① 直接读 `meta/schemas/*.yaml`（置信度高）；② 复用仓内既有研究（Oracle 当事人模型、SAP BP、HCM 主数据、供应商组织），外部结论标「中/中高」，无法回查原文的一律进 §7「未验证缺口」。

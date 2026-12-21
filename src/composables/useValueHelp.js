@@ -51,6 +51,10 @@ export function useValueHelp(valueHelpConfig, options = {}) {
     if (src.value_filter && Object.keys(src.value_filter).length > 0) {
       params.value_filter = src.value_filter
     }
+    // [OM-UI-P1] 枚举依赖声明透传（后端按声明 resolver 求允许 code，不下发值域副本）
+    if (src.depends_on && Object.keys(src.depends_on).length > 0) {
+      params.depends_on = src.depends_on
+    }
     if (src.hierarchy && Object.keys(src.hierarchy).length > 0) {
       params.hierarchy = src.hierarchy
     }

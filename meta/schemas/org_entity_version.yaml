@@ -1,0 +1,275 @@
+# [OD-P3 2026-12-18] 组织历史版本（append-only 事实表：按生效区间保存组织快照）
+# 依据: docs/specs/spec-org-domain-unification-2026-12-18.md §2.5 / §2.11.3
+# 口径:
+#   · 无状态机/无 transitions；仅追加（禁止更新/删除，由 OrgAdjustmentService/OrgHierarchyService 写）；
+#   · 同组织版本区间半开 [effective_from, effective_to) 不重叠；
+#   · 当前表 orgs/org_unit 只保存当前生效快照；as_of 查询读取本表。
+id: org_entity_version
+name: 组织历史版本
+table_name: org_entity_versions
+tenancy: tenant
+description: 组织实体历史版本（append-only；生效区间半开且不重叠）
+display_name_field: id
+aspects: [audit_aspect]
+skip_generic_api: true
+
+semantics:
+  meaning: 组织历史版本
+  category: fact
+  business_key: [org_entity, org_id, version_no]
+  display_name_field: id
+  aliases:
+    - 组织版本
+    - OrgEntityVersion
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: org_entity_versions
+      foreign_key: org_entity
+      message: 历史版本仅追加，不开放删除/更新
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: false
+  delete:
+    enabled: false
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: org_entity
+    name: 实体类型
+    type: string
+    db_column: org_entity
+    required: true
+    max_length: 16
+    description: 实体类型 org/org_unit
+    enum_values:
+      - value: org
+        label: 组织(orgs)
+        color: primary
+      - value: org_unit
+        label: 人事组织(org_unit)
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: org_domain_entity
+    semantics:
+      meaning: 组织实体类型
+    ui:
+      widget: select
+      filterable: true
+
+  - id: org_id
+    name: 组织ID
+    type: integer
+    db_column: org_id
+    required: true
+    description: 组织实体 ID（orgs.id 或 org_unit.id）
+    semantics:
+      meaning: 组织实体引用
+    ui:
+      widget: number
+
+  - id: version_no
+    name: 版本号
+    type: integer
+    db_column: version_no
+    required: true
+    description: 同组织内版本序号（从 1 递增）
+    semantics:
+      meaning: 版本号
+
+  - id: effective_from
+    name: 生效开始日
+    type: date
+    db_column: effective_from
+    required: true
+    description: 生效开始日期（含）
+    semantics:
+      meaning: 生效起始日
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 生效结束日
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效结束日期（不含；NULL=当前生效）
+    semantics:
+      meaning: 生效终止日
+    ui:
+      widget: date
+
+  - id: adjustment_id
+    name: 调整单
+    type: integer
+    db_column: adjustment_id
+    nullable: true
+    description: 产生本版本的调整单（初始版本为空）
+    semantics:
+      meaning: 调整单引用
+    ui:
+      widget: number
+
+  - id: adjustment_item_id
+    name: 调整明细
+    type: integer
+    db_column: adjustment_item_id
+    nullable: true
+    description: 产生本版本的调整明细（初始版本为空）
+    semantics:
+      meaning: 调整明细引用
+    ui:
+      widget: number
+
+  - id: code
+    name: 编码
+    type: string
+    db_column: code
+    nullable: true
+    max_length: 64
+    description: 版本内组织编码快照
+    semantics:
+      meaning: 组织编码快照
+
+  - id: name
+    name: 名称
+    type: string
+    db_column: name
+    nullable: true
+    max_length: 200
+    description: 版本内组织名称快照
+    semantics:
+      meaning: 组织名称快照
+
+  - id: org_kind
+    name: 组织分类
+    type: string
+    db_column: org_kind
+    nullable: true
+    max_length: 32
+    description: 版本内组织分类快照
+    semantics:
+      meaning: 组织分类快照
+
+  - id: org_subtype
+    name: 组织子类型
+    type: string
+    db_column: org_subtype
+    nullable: true
+    max_length: 32
+    description: 版本内组织子类型快照
+    semantics:
+      meaning: 组织子类型快照
+
+  - id: parent_id
+    name: 上级组织ID
+    type: integer
+    db_column: parent_id
+    nullable: true
+    description: 版本内上级组织 ID 快照
+    semantics:
+      meaning: 上级组织快照
+
+  - id: status
+    name: 版本状态快照
+    type: string
+    db_column: status
+    nullable: true
+    max_length: 16
+    description: 版本内组织启用状态快照（active/inactive；非状态机）
+    semantics:
+      meaning: 组织启用状态快照
+
+  - id: manager_ref
+    name: 负责人快照
+    type: integer
+    db_column: manager_ref
+    nullable: true
+    description: 版本内负责人快照（orgs.manager_id / org_unit.manager_employee_id 投影源）
+    semantics:
+      meaning: 负责人快照
+
+  - id: attributes_json
+    name: 扩展属性快照
+    type: text
+    db_column: attributes_json
+    nullable: true
+    description: 版本内非版本化属性快照 JSON
+    semantics:
+      meaning: 扩展属性快照
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [org_entity, org_id, version_no]
+    unique: true
+    name: idx_org_entity_version_unique
+  - fields: [org_entity, org_id, effective_from]
+    name: idx_org_entity_version_effective
+  - fields: [adjustment_id]
+    name: idx_org_entity_version_adjustment
+
+relations:
+  - id: entity_version_to_adjustment
+    name: 来源调整单
+    type: reference
+    target: org_adjustment
+    source_field: adjustment_id
+    target_field: id
+    cardinality: N:1
+    description: 版本来源调整单（可空，初始版本为空）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 组织历史版本
+    columns:
+      - { field: org_entity, width: 100 }
+      - { field: org_id, width: 100 }
+      - { field: version_no, width: 90, sortable: true }
+      - { field: effective_from, width: 120 }
+      - { field: effective_to, width: 120 }
+      - { field: code, width: 140 }
+      - { field: name, width: 200 }
+      - { field: status, width: 90 }
+  detail:
+    layout: fields
+    title: 组织版本详情
+    fields: [org_entity, org_id, version_no, effective_from, effective_to,
+             adjustment_id, adjustment_item_id, code, name, org_kind, org_subtype,
+             parent_id, status, manager_ref]

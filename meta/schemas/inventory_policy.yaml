@@ -616,3 +616,8 @@ seeds:
     - inventory_policy:create
     - inventory_policy:update
     - inventory_policy:delete
+master_data_profile:
+  kind: business
+  domain: warehouse
+  owner: masterdata.warehouse
+  sharing: tenant

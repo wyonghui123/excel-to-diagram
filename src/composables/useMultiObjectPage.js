@@ -189,15 +189,22 @@ export function useMultiObjectPage(objectTypes, config = {}, coordinator = null)
   // ============================================================
   //  Scope 选区状态（元数据驱动：按输入的 objectTypes 动态生成）
   // ============================================================
+  // [OM-UI-P0 2026-12-19] scopeKeys：新视图模式的树视图 scopeKey 可能不等于任何 tab 对象类型，
+  //   动态并入 scopeIds 桶（未传 scopeKeys 时与旧对象类型集合完全一致）。
+  const extraScopeKeys = Array.isArray(config.scopeKeys)
+    ? config.scopeKeys.filter(k => typeof k === 'string' && k && !objectTypes.includes(k))
+    : []
+  const allScopeKeys = [...new Set([...objectTypes, ...extraScopeKeys])]
+
   const scopeIds = reactive({})
-  objectTypes.forEach(type => {
+  allScopeKeys.forEach(type => {
     scopeIds[type] = { selected: [], effective: [] }
   })
   scopeIds.globalFilters = {}
   scopeIds.relationExtra = { relationCodes: [], relationIds: [], categoryTypes: [], filterRelationCodes: [] }
 
   const hasScopeSelection = computed(() => {
-    return objectTypes.some(type => {
+    return allScopeKeys.some(type => {
       const ids = scopeIds[type]
       return ids && (ids.selected.length > 0 || ids.effective.length > 0)
     }) || scopeIds.relationExtra.relationCodes.length > 0
@@ -446,14 +453,17 @@ export function useMultiObjectPage(objectTypes, config = {}, coordinator = null)
    *   全局过滤: scope.annotationCategories → scopeIds.globalFilters.annotation_category
    *   关系过滤: scope.relationCodes/categoryTypes/filterRelationCodes → scopeIds.relationExtra
    */
-  function handleScopeChange(scope) {
+  function handleScopeChange(scope, eventCtx = {}) {
     // [MOMP 通用化 2026-08-30] scopeAdapter.handleScopeChange 覆盖默认处理：
     //   页面把「树 emit 的键」映射成 scopeIds 的 selected/effective（默认分支只认
     //   archdata 的 selected*Ids/effective*Ids 约定）。语义只进 adapter、不进本通用逻辑。
+    // [OM-UI-P0 2026-12-19] 第二参透传树视图上下文（如 activeScopeKey），旧调用零影响。
     if (config.scopeAdapter?.handleScopeChange) {
       return config.scopeAdapter.handleScopeChange(scope, {
         scopeIds,
         objectTypes,
+        scopeKeys: allScopeKeys,
+        activeScopeKey: eventCtx?.activeScopeKey,
         levels: levels.value,
         hierarchyService,
         scopeSource
@@ -514,10 +524,14 @@ export function useMultiObjectPage(objectTypes, config = {}, coordinator = null)
   }
 
   function clearScope() {
-    objectTypes.forEach(type => {
-      if (scopeIds[type]) {
-        scopeIds[type].selected = []
-        scopeIds[type].effective = []
+    // [OM-UI-P0 2026-12-19] 按桶清空全部 scope 键（含视图模式新增 scopeKey），
+    //   保留 globalFilters / relationExtra 两个特殊键的结构与解构约定。
+    Object.keys(scopeIds).forEach(key => {
+      if (key === 'globalFilters' || key === 'relationExtra') return
+      const bucket = scopeIds[key]
+      if (bucket && typeof bucket === 'object') {
+        bucket.selected = []
+        bucket.effective = []
       }
     })
     scopeIds.globalFilters = {}

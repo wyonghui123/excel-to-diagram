@@ -28,6 +28,7 @@ view_definition: |
          delivery_no AS shipment_no,
          order_id AS transfer_order_id,
          COALESCE(shipped_at, planned_date) AS ship_date,
+         carrier_id,
          carrier_name,
          waybill_no,
          status,
@@ -203,6 +204,44 @@ fields:
     ui:
       widget: date
 
+  - id: carrier_id
+    name: 承运商主数据
+    type: integer
+    db_column: carrier_id
+    nullable: true
+    description: 承运商主数据引用（可空；外部运单仅保留名称文本）
+    semantics:
+      meaning: 承运商引用
+      display:
+        type: association
+        target_type: carrier
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 承运商
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: carrier
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: carrier
+      multiple: false
+      clearable: true
+
   - id: carrier_name
     name: 承运商
     type: string
@@ -299,7 +338,7 @@ field_policies:
     when: {state: [draft]}
     effect: readonly
   - id: transfer_shipment_posted_readonly
-    fields: [shipment_no, transfer_order_id, ship_date, carrier_name, waybill_no, remark]
+    fields: [shipment_no, transfer_order_id, ship_date, carrier_id, carrier_name, waybill_no, remark]
     when: {state: [posted]}
     effect: readonly
   - id: transfer_shipment_cancelled_readonly
@@ -316,6 +355,22 @@ relations:
     target_field: id
     cardinality: N:1
     description: 所属调拨单引用（真外键）
+  - id: transfer_shipment_to_carrier
+    name: 承运商
+    type: reference
+    target: carrier
+    source_field: carrier_id
+    target_field: id
+    cardinality: N:1
+    description: 承运商主数据引用（可空）
+
+guards:
+  - name: carrier_ref_consistent
+    actions: [crud_create, crud_update]
+    params:
+      carrier_field: carrier_id
+      name_field: carrier_name
+      require_on_create: false
 
 ui_view_config:
   # 菜单由 v193 迁移手工声明（procurement / transfer-shipment-management）
@@ -335,6 +390,11 @@ ui_view_config:
         width: 120
         format: date
         sortable: true
+      - field: carrier_id
+        width: 160
+        render_as: association
+        target_type: carrier
+        display_field: name
       - field: carrier_name
         width: 160
       - field: waybill_no
@@ -372,7 +432,7 @@ ui_view_config:
           - fields: [transfer_order_id, ship_date]
       - title: 运输信息
         columns:
-          - fields: [carrier_name, waybill_no]
+          - fields: [carrier_id, carrier_name, waybill_no]
       - title: 其他
         columns:
           - fields: [remark]

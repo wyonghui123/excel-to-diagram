@@ -40,7 +40,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from meta.core import org_function
+from meta.core import org_domain, org_function
 from meta.core.tenant_context import current_tenant_id
 from meta.core.tenant_sql_guard import (
     apply_tenant_scope,
@@ -52,15 +52,10 @@ logger = logging.getLogger(__name__)
 
 LEGAL_ENTITY_FUNCTION = org_function.LEGAL_ENTITY
 
-# [2026-10-21 放宽] 可作为「我方主体」的职能集合（BU / LE）。
-#   依据模块头「蓝图口径为我方侧用 org（BU/LE 职能）表达」：
-#     - legal_entity  = 法人（能签约 / 开票 / 记账）
-#     - management_unit = 管理单元 / BU（法人下的业务主体，不能独立签约）
-#   把 BU 收进来，party1_id（我方侧）才能选到非法的内部组织，从而与
-#   le_org_id（法人域）真正分开；否则两者候选恒等，界面上看起来是重复字段。
-#   不放 sales / warehouse 等运营职能：它们在 SAP 里属条款/库存粒度（KNVV、库存地点），
-#   不是「往来关系的一方」。
-SUBJECT_FUNCTIONS = (LEGAL_ENTITY_FUNCTION, org_function.MANAGEMENT_UNIT)
+
+def _subject_function_codes():
+    """[OD-P0] 主体镜像判据由 org_domain.party_mirror_policy 派生，删除本地清单副本。"""
+    return org_domain.get_subject_function_codes()
 
 _PARTY_SCHEMA = Path(__file__).resolve().parents[1] / 'schemas' / 'party.yaml'
 _party_key_template_cache: Optional[Dict[str, Any]] = None
@@ -121,28 +116,40 @@ class OrgPartyMirrorService:
         """三张依赖表齐备才工作（多应用库路由下某库可能没有 org 表）。"""
         return all(self._table_exists(t) for t in ('orgs', 'org_functions', 'parties'))
 
-    def is_legal_entity(self, org_id: int) -> bool:
-        """是否具备法人（legal_entity）职能 —— 法人域（org_legal_entity）口径。"""
+    def _function_codes(self, org_id: int) -> List[str]:
         cursor = self._scoped_execute(
             'org_functions',
-            "SELECT 1 FROM org_functions WHERE org_id = ? AND function_type = ? LIMIT 1",
-            (org_id, LEGAL_ENTITY_FUNCTION),
+            "SELECT function_type FROM org_functions WHERE org_id = ?",
+            (org_id,),
         )
-        return cursor.fetchone() is not None
+        return [row[0] for row in cursor.fetchall()]
+
+    def _org_identity(self, org_id: int):
+        """读取 orgs.org_kind/org_subtype（列缺失时返回 (None, None) 兼容旧库）。"""
+        try:
+            cursor = self._scoped_execute(
+                'orgs',
+                "SELECT org_kind, org_subtype FROM orgs WHERE id = ?", (org_id,))
+            row = cursor.fetchone()
+            if row:
+                return row[0], row[1]
+        except Exception:  # noqa: BLE001 - 旧库/最小夹具尚未加列
+            pass
+        return None, None
+
+    def is_legal_entity(self, org_id: int) -> bool:
+        """是否法人（canonical=orgs.org_kind='legal_entity'；旧库回退 function 投影）。"""
+        kind, _subtype = self._org_identity(org_id)
+        if kind:
+            return kind == org_function.LEGAL_ENTITY
+        return org_function.LEGAL_ENTITY in self._function_codes(org_id)
 
     def is_subject_org(self, org_id: int) -> bool:
-        """是否可作为「我方主体」（BU / LE 任一职能） —— 我方侧（party_internal）口径。
-
-        与 party_internal 视图谓词 `function_type IN (...)` 同源，二者不可分裂。
-        """
-        placeholders = ', '.join('?' for _ in SUBJECT_FUNCTIONS)
-        cursor = self._scoped_execute(
-            'org_functions',
-            f"SELECT 1 FROM org_functions WHERE org_id = ? "  # noqa: S608
-            f"AND function_type IN ({placeholders}) LIMIT 1",
-            (org_id, *SUBJECT_FUNCTIONS),
-        )
-        return cursor.fetchone() is not None
+        """是否可作为「我方主体」—— 口径唯一来源 org_domain.party_mirror_policy。"""
+        kind, subtype = self._org_identity(org_id)
+        functions = self._function_codes(org_id)
+        return org_domain.should_mirror_org(
+            kind=kind, subtype=subtype, functions=functions)
 
     # ---------- 引用检测（2026-10-20） ----------
 
@@ -224,8 +231,8 @@ class OrgPartyMirrorService:
 
         if self.is_subject_org(org_id):
             logger.info(
-                f"[OrgPartyMirror] org#{org_id} 撤销了一个主体职能，但仍具备其它主体职能"
-                f"（{', '.join(SUBJECT_FUNCTIONS)}）⇒ party#{party_id} ({party_name!r}) "
+                f"[OrgPartyMirror] org#{org_id} 撤销了一个主体职能，但仍命中镜像策略"
+                f"（{', '.join(_subject_function_codes())}）⇒ party#{party_id} ({party_name!r}) "
                 f"继续出现在我方主体（party_internal）候选集中"
             )
             return party_id
@@ -375,22 +382,16 @@ class OrgPartyMirrorService:
             logger.warning('[OrgPartyMirror] 依赖表缺失，回填跳过')
             return 0
 
-        placeholders = ', '.join('?' for _ in SUBJECT_FUNCTIONS)
         o_cond, o_params = tenant_condition('orgs', self.ds, column_prefix='o.')
-        f_cond, f_params = tenant_condition(
-            'org_functions', self.ds, column_prefix='f.')
-        sql = "SELECT o.id FROM orgs o JOIN org_functions f ON f.org_id = o.id"
+        sql = "SELECT o.id FROM orgs o"
         params: List[Any] = []
         if o_cond:
-            sql += ' AND ' + o_cond
+            sql += ' WHERE ' + o_cond
             params.extend(o_params)
-        if f_cond:
-            sql += ' AND ' + f_cond
-            params.extend(f_params)
-        sql += (f" WHERE f.function_type IN ({placeholders}) ORDER BY o.id")  # noqa: S608
-        params.extend(SUBJECT_FUNCTIONS)
+        sql += ' ORDER BY o.id'
         cursor = self.ds.execute(sql, params)
-        org_ids = [row[0] for row in cursor.fetchall()]
+        org_ids = [row[0] for row in cursor.fetchall()
+                   if self.is_subject_org(row[0])]
 
         created = 0
         for org_id in org_ids:
@@ -401,5 +402,5 @@ class OrgPartyMirrorService:
             self.sync_party_for_org(org_id)
             if not before:
                 created += 1
-        logger.info(f"[OrgPartyMirror] 回填完成: LE org={len(org_ids)} 个, 新建 {created} 行")
+        logger.info(f"[OrgPartyMirror] 回填完成: 命中镜像策略 org={len(org_ids)} 个, 新建 {created} 行")
         return created

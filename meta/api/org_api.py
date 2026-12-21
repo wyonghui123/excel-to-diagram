@@ -364,10 +364,98 @@ def get_org_permission_preview(org_id):
 @login_required
 @require_permission('org:read')
 def get_org_permission_config(org_id):
-    """融合权限配置：org 下所有有效权限集合并为「完整的一份」（菜单+矩阵+数据范围）"""
+    """融合权限配置：org 下所有有效权限集合并为「完整的一份」（菜单+矩阵+数据范围）
+
+    [OM-UI-P0 2026-12-19] 只读扩展：as_of 透传（仅用于 security 层级来源追溯与角色分派求值，
+      权限事实来源仍唯一为现有 fused 配置）；返回 security_path/source_trace 不改变旧字段。
+    """
     try:
+        from meta.core import org_adjustment_scope, org_hierarchy_scope
+        from meta.services.org_hierarchy_service import OrgHierarchyService
+        from meta.services.org_role_service import OrgRoleService
+
+        as_of_raw = request.args.get('as_of')
+        point = (org_adjustment_scope.iso_date(as_of_raw, 'as_of')
+                 if as_of_raw else org_adjustment_scope.today().isoformat())
         service = _get_group_service()
-        return ok(service.get_fused_permission_config('org', org_id))
+        data = service.get_fused_permission_config('org', org_id)
+        payload = dict(data) if isinstance(data, dict) else {'config': data}
+
+        mode = org_hierarchy_scope.source_mode('security')
+        security_path = []
+        version_id = None
+        trace_mode = mode
+        if mode == 'new':
+            try:
+                ds = _data_source
+                h_service = OrgHierarchyService(ds)
+                definition = h_service.get_default_hierarchy('security')
+                version = org_hierarchy_scope.find_published_version(
+                    ds, definition['id'], point)
+                version_id = version.get('id')
+                ancestor_ids = h_service.ancestors(definition, org_id, as_of=point,
+                                                   include_self=True)
+                org_rows = {}
+                if ancestor_ids:
+                    from meta.core.tenant_sql_guard import apply_tenant_scope
+                    placeholders = ','.join('?' * len(ancestor_ids))
+                    org_sql, org_params = apply_tenant_scope(
+                        'SELECT id, code, name FROM orgs WHERE id IN (%s)' % placeholders,
+                        list(ancestor_ids), 'orgs', data_source=ds)
+                    cursor = ds.execute(org_sql, org_params)
+                    org_rows = {int(row[0]): {'code': row[1], 'name': row[2]}
+                                for row in cursor.fetchall()}
+                for ancestor_id in ancestor_ids:
+                    info = org_rows.get(int(ancestor_id), {})
+                    security_path.append({
+                        'org_entity': 'org',
+                        'org_id': int(ancestor_id),
+                        'code': info.get('code'),
+                        'name': info.get('name'),
+                        'relation': 'self' if int(ancestor_id) == int(org_id) else 'ancestor',
+                    })
+            except Exception:  # noqa: BLE001 - 无发布版本时保持空 path，不伪造
+                security_path = []
+        else:
+            trace_mode = 'legacy'
+
+        role_assignments = []
+        try:
+            role_service = OrgRoleService(_data_source)
+            rows = role_service.list_assignments('org', org_id, as_of=point) \
+                if hasattr(role_service, 'list_assignments') else []
+            for row in rows:
+                role_assignments.append({
+                    'id': row.get('id'),
+                    'role_code': row.get('role_code'),
+                    'assignee_type': row.get('assignee_type'),
+                    'assignee_id': row.get('assignee_id'),
+                    'is_primary': bool(row.get('is_primary')),
+                    'effective_from': row.get('effective_from'),
+                    'effective_to': row.get('effective_to'),
+                    'status': row.get('status'),
+                })
+        except Exception:  # noqa: BLE001
+            role_assignments = []
+
+        payload.update({
+            'as_of': point,
+            'source_mode': trace_mode,
+            'security_org_id': org_id,
+            'security_path': security_path,
+            'source_trace': {
+                'mode': trace_mode,
+                'as_of': point,
+                'version_id': version_id,
+                'note': ('当前为兼容投影来源，历史时点权限来源追溯不可用'
+                         if trace_mode == 'legacy' else ''),
+            },
+            'role_assignments': role_assignments,
+            'non_permission_notes': [
+                '角色分派（org_role_assignment）与岗位不直接授予权限，仅 security 层级参与权限继承'
+            ],
+        })
+        return ok(payload)
     except Exception as e:
         import traceback
         traceback.print_exc()

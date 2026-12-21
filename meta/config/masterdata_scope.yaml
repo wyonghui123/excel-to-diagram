@@ -1,0 +1,110 @@
+# 主数据治理范围/词表唯一声明（EM-P0-1 / §2.3）
+# 唯一机器真源：required_first_batch 只列 schema id（不含 domain/kind/owner/sharing）。
+# 对象级画像仍然只存于各自 meta/schemas/*.yaml 的 master_data_profile 块。
+version: 1
+
+kinds:
+  - core
+  - business
+  - reference
+  - configuration
+
+domains:
+  - party
+  - item
+  - location
+  - organization
+  - workforce
+  - finance
+  - manufacturing
+  - asset
+  - quality
+  - warehouse
+  - transport
+  - retail
+  - procurement
+  - contract
+  - platform_reference
+  - configuration
+
+sharings:
+  - tenant
+  - shared
+
+required_first_batch:
+  - calendar
+  - calendar_shift
+  - carrier
+  - carrier_capability
+  - carrier_qualification
+  - config_rule
+  - container_type
+  - control_parameter_def
+  - currency
+  - currency_rate
+  - customer_account
+  - delivery_restriction
+  - document_type
+  - employee
+  - equipment
+  - equipment_bom_line
+  - fulfillment_source_profile
+  - inspection_characteristic
+  - inspection_plan
+  - inspection_plan_line
+  - inventory_allocation_rule
+  - inventory_policy
+  - item
+  - item_barcode
+  - item_group
+  - item_listing
+  - item_uom_conversion
+  - job_family
+  - job_grade
+  - location
+  - location_class
+  - location_format
+  - location_fulfillment_profile
+  - lock_code
+  - measuring_point
+  - member_tier
+  - number_sequence
+  - operation_resource_requirement
+  - org
+  - org_functions
+  - org_hierarchy_def
+  - org_role_assignment
+  - org_unit
+  - pack_spec
+  - party
+  - payment_term
+  - position
+  - process_instruction
+  - promotion_rule
+  - rate_card
+  - rate_record
+  - rate_table
+  - rate_type
+  - reason_code
+  - resource
+  - resource_group
+  - shift
+  - skill
+  - skill_requirement
+  - stock_segment_stocking_policy
+  - store_calendar
+  - store_profile
+  - supplier_qualification
+  - task_kind_profile
+  - tax_code
+  - tax_rate
+  - transport_equipment_group
+  - transport_lane
+  - transport_mode
+  - transport_service
+  - transport_zone
+  - uom
+  - vendor_account
+  - work_definition
+  - work_definition_operation
+  - workflow

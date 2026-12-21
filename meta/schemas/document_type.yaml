@@ -467,3 +467,8 @@ audit:
   update:
     enabled: true
     fields: changed_only
+master_data_profile:
+  kind: reference
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: shared

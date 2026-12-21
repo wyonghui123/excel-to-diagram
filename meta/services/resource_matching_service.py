@@ -25,6 +25,9 @@ from typing import Any, Dict, List, Optional
 
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.work_calendar import WorkCalendarError, window_from_shift
+from meta.core.repository_support import table_exists
+from meta.core.exceptions import FieldPolicyViolationError
+from meta.core.interceptors.service_guard_interceptor import ServiceGuardInterceptor
 
 WEEKDAY_FIELDS = (
     'day_mask_mon', 'day_mask_tue', 'day_mask_wed', 'day_mask_thu',
@@ -718,22 +721,148 @@ def match_resources(conn, skill_id: Optional[int] = None,
 # 分配校验 (FR-008)
 # ============================================================================
 
+def _merge_intervals(intervals):
+    ordered = sorted(
+        (item[0], item[1]) for item in intervals if item[1] > item[0])
+    merged = []
+    for start, end in ordered:
+        if merged and start <= merged[-1][1]:
+            if end > merged[-1][1]:
+                merged[-1] = (merged[-1][0], end)
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _intervals_cover(intervals, start_dt, end_dt) -> bool:
+    merged = _merge_intervals(intervals)
+    cursor = start_dt
+    for start, end in merged:
+        if end <= cursor:
+            continue
+        if start > cursor:
+            return False
+        if end >= cursor:
+            cursor = end
+        if cursor >= end_dt:
+            return True
+    return cursor >= end_dt
+
+
+def _day_allowed_intervals(conn, resource_id: int, date_str: str):
+    windows = _resource_windows(conn, resource_id, date_str)
+    entries = _availability_entries(conn, resource_id, date_str)
+    intervals = [tuple(_window_bounds(date_str, window))
+                 for window in windows]
+    for entry in entries:
+        if entry['availability_type'] in ('available', 'overtime'):
+            intervals.append((entry['start'], entry['end']))
+    for entry in entries:
+        if entry['availability_type'] != 'unavailable':
+            continue
+        remaining = []
+        for start, end in intervals:
+            if entry['end'] <= start or entry['start'] >= end:
+                remaining.append((start, end))
+                continue
+            if start < entry['start']:
+                remaining.append((start, entry['start']))
+            if entry['end'] < end:
+                remaining.append((entry['end'], end))
+        intervals = remaining
+    return intervals, bool(windows or entries)
+
+
+def _assert_resource_availability(conn, resource_id: int,
+                                  start_text: str, end_text: str) -> None:
+    """PE-M7：班次/可用性覆盖约束（无日历且无例外 → 不限制）。"""
+    start_dt = _parse_availability_datetime(start_text, 'planned_start')
+    end_dt = _parse_availability_datetime(end_text, 'planned_end')
+    start_date = start_dt.date()
+    end_date = end_dt.date()
+    calendar_id = None
+    try:
+        calendar_id = resolve_resource_calendar(
+            conn, resource_id, None, as_of=start_date.isoformat())
+    except Exception:  # noqa: BLE001 - 精简夹具 fail-open
+        calendar_id = None
+    probe = start_date - timedelta(days=1)
+    last_probe = end_date
+    configured = calendar_id is not None
+    intervals = []
+    while probe <= last_probe:
+        try:
+            day_intervals, day_configured = _day_allowed_intervals(
+                conn, resource_id, probe.isoformat())
+        except Exception:  # noqa: BLE001 - 缺表/缺列 fail-open
+            day_intervals, day_configured = [], False
+        if day_configured:
+            configured = True
+        intervals.extend(day_intervals)
+        probe += timedelta(days=1)
+    if not configured:
+        return
+    if not _intervals_cover(intervals, start_dt, end_dt):
+        raise ResourceMatchingError(
+            '资源 {0} 在 {1} ~ {2} 不在可用班次/可用窗口内'.format(
+                resource_id, start_text, end_text),
+            'ASSIGNMENT_OUTSIDE_AVAILABILITY')
+
+
+def _assert_equipment_downtime(conn, resource_id: int,
+                               start_text: str, end_text: str) -> None:
+    """PE-M7：设备停机区间与计划窗口重叠阻断。"""
+    if (not table_exists(conn, 'equipment')
+            or not table_exists(conn, 'equipment_downtimes')):
+        return
+    _sql, _params = apply_tenant_scope(
+        'SELECT id FROM equipment WHERE resource_id = ?',
+        (resource_id,), 'equipment', data_source=conn)
+    equipment = _fetch_one(conn, _sql, _params)
+    if not equipment:
+        return
+    _sql, _params = apply_tenant_scope(
+        'SELECT id, start_at, end_at FROM equipment_downtimes '
+        'WHERE equipment_id = ? '
+        'AND substr(start_at, 1, 19) < ? '
+        'AND (end_at IS NULL OR end_at = \'\' OR substr(end_at, 1, 19) > ?) '
+        'LIMIT 1',
+        (equipment['id'], end_text, start_text),
+        'equipment_downtimes', data_source=conn)
+    try:
+        row = _fetch_one(conn, _sql, _params)
+    except Exception:  # noqa: BLE001 - 精简夹具缺表 fail-open
+        return
+    if row:
+        raise ResourceMatchingError(
+            '设备在 {0} ~ {1} 处于停机区间(downtime id={2})'.format(
+                start_text, end_text, row.get('id')),
+            'EQUIPMENT_DOWNTIME_CONFLICT')
+
+
 def validate_assignment(conn, work_order_operation_id: int, resource_id: int,
                         planned_start: Any, planned_end: Any,
                         planned_qty: Optional[float] = None,
                         max_qty: Optional[float] = None,
                         allow_overlap: bool = False,
                         exclude_assignment_id: Optional[int] = None,
+                        skill_policy: str = 'warn',
+                        enforce_equipment: bool = True,
+                        enforce_availability: bool = True,
                         ) -> Dict[str, Any]:
     """校验一次资源分配是否可落库。违规抛 ResourceMatchingError。
 
-    校验顺序: 工序存在 -> 资源存在且启用 -> 属工序指定组 -> 数量
-              -> 时间窗合法 -> 同资源时间窗不重叠。
+    校验顺序: 工序存在 -> 资源存在且启用 -> 时间窗合法 -> 数量
+              -> 属工序指定组 -> 同资源时间窗不重叠 -> 技能
+              -> 设备校准/寿命 -> 班次/可用性 -> 设备停机。
     工序本身无数字段(work_order_operations 无 qty), 故上限由调用方 max_qty 传入。
+    skill_policy: 'warn'（默认，兼容旧调用）| 'block'（生产写入入口阻断）。
     """
+    if skill_policy not in ('warn', 'block'):
+        raise ResourceMatchingError(
+            '未知的 skill_policy: %r' % (skill_policy,), 'INVALID_ARGUMENT')
     _sql, _params = apply_tenant_scope(
-        'SELECT id, resource_group_id, required_skill_id '
-        'FROM work_order_operations WHERE id = ?',
+        'SELECT * FROM work_order_operations WHERE id = ?',
         (work_order_operation_id,), 'work_order_operations', data_source=conn)
     operation = _fetch_one(conn, _sql, _params)
     if not operation:
@@ -815,20 +944,179 @@ def validate_assignment(conn, work_order_operation_id: int, resource_id: int,
                 'ASSIGNMENT_OVERLAP')
 
     warnings: List[str] = []
-    if operation['required_skill_id']:
+    skill_level = None
+    required_min_level = None
+    required_skill_id = operation.get('required_skill_id')
+    if required_skill_id:
         from meta.services.skill_holding_adapter import get_resource_skill_level
         level = get_resource_skill_level(
-            conn, resource_id, operation['required_skill_id'],
+            conn, resource_id, required_skill_id,
             as_of=start_text[:10])
+        skill_level = level
+        def_op_id = operation.get('work_definition_operation_id')
+        if def_op_id not in (None, '') and table_exists(
+                conn, 'operation_resource_requirements'):
+            try:
+                _sql, _params = apply_tenant_scope(
+                    'SELECT MAX(min_level) AS ml FROM '
+                    'operation_resource_requirements '
+                    'WHERE operation_id = ? AND required_skill_id = ?',
+                    (def_op_id, required_skill_id),
+                    'operation_resource_requirements', data_source=conn)
+                min_row = _fetch_one(conn, _sql, _params)
+                if min_row and min_row.get('ml') not in (None, ''):
+                    required_min_level = int(min_row.get('ml'))
+            except Exception:  # noqa: BLE001 - 精简夹具 fail-open
+                required_min_level = None
         if level is None:
             warnings.append('SKILL_NOT_VERIFIED')
+            if skill_policy == 'block':
+                raise ResourceMatchingError(
+                    '资源 {0} 缺少所需技能 {1} 的有效持有记录'.format(
+                        resource['code'], required_skill_id),
+                    'SKILL_NOT_VERIFIED')
+        elif required_min_level is not None:
+            try:
+                actual_level = int(float(level))
+            except (TypeError, ValueError):
+                actual_level = None
+            if actual_level is None or actual_level < required_min_level:
+                warnings.append('SKILL_BELOW_MIN_LEVEL')
+                if skill_policy == 'block':
+                    raise ResourceMatchingError(
+                        '资源 {0} 技能等级 {1} 低于要求等级 {2}'.format(
+                            resource['code'], level, required_min_level),
+                        'SKILL_BELOW_MIN_LEVEL')
+
+    if enforce_equipment:
+        from meta.core.equipment_state import get_equipment_dispatch_state
+        equipment_state = get_equipment_dispatch_state(
+            conn, resource_id, as_of=start_text[:10])
+        if equipment_state.get('calibration_block'):
+            raise ResourceMatchingError(
+                '资源 {0} 对应设备校准已过期，不能派工'.format(
+                    resource['code']),
+                'EQUIPMENT_CALIBRATION_OVERDUE')
+        if equipment_state.get('life_block'):
+            raise ResourceMatchingError(
+                '资源 {0} 对应设备寿命已超限，不能派工'.format(
+                    resource['code']),
+                'EQUIPMENT_LIFE_EXCEEDED')
+
+    if enforce_availability:
+        _assert_resource_availability(
+            conn, resource_id, start_text, end_text)
+    _assert_equipment_downtime(conn, resource_id, start_text, end_text)
 
     return {
         'ok': True,
-        'operation_id': operation['id'],
+        'operation_id': operation.get('id'),
         'resource_id': resource_id,
         'planned_start': start_text,
         'planned_end': end_text,
         'planned_qty': planned_qty,
         'warnings': warnings,
+        'skill_level': skill_level,
+        'required_min_level': required_min_level,
     }
+
+
+def create_validated_assignment(conn, work_order_operation_id: int,
+                                resource_id: int, planned_start: Any,
+                                planned_end: Any,
+                                planned_qty: Optional[float] = None,
+                                status: str = 'planned',
+                                source: str = 'manual',
+                                skill_policy: str = 'block',
+                                enforce_equipment: bool = True,
+                                enforce_availability: bool = True,
+                                ) -> Dict[str, Any]:
+    """PE-M6：生产派工写入薄包装 —— 先 validate_assignment 再写分配。
+
+    生产写入入口默认 skill_policy='block'（技能/设备不合规直接阻断）。
+    """
+    result = validate_assignment(
+        conn, work_order_operation_id, resource_id, planned_start,
+        planned_end, planned_qty=planned_qty, skill_policy=skill_policy,
+        enforce_equipment=enforce_equipment,
+        enforce_availability=enforce_availability)
+    sql = (
+        'INSERT INTO resource_assignments '
+        '(work_order_operation_id, resource_id, planned_start, planned_end, '
+        'planned_qty, status, source) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    params = (
+        work_order_operation_id, resource_id, result['planned_start'],
+        result['planned_end'], planned_qty, status, source)
+    scoped_sql, scoped_params = apply_tenant_scope(
+        sql, params, 'resource_assignments', data_source=conn)
+    cursor = conn.execute(scoped_sql, scoped_params)
+    if hasattr(conn, 'commit'):
+        conn.commit()
+    result = dict(result)
+    result['id'] = getattr(cursor, 'lastrowid', None)
+    return result
+
+
+# ── [EM-P1-2 2026-12-18] resource_assignment BO 写前守卫（只做参数映射） ─────
+
+_ASSIGNMENT_OBJECT = 'resource_assignment'
+_ASSIGNMENT_SCHEDULING_FIELDS = (
+    'work_order_operation_id', 'resource_id', 'planned_start', 'planned_end',
+    'planned_qty',
+)
+
+
+class ResourceAssignmentGuardViolation(FieldPolicyViolationError):
+    """BO 写路径守卫异常：保留 ResourceMatchingError.code 错误码。"""
+
+    status_code = 400
+
+    def __init__(self, message: str = '', code: str = 'RESOURCE_MATCHING_ERROR'):
+        super().__init__(message, code=code)
+
+
+class ResourceAssignmentGuardInterceptor(ServiceGuardInterceptor):
+    """resource_assignments 写前委托 validate_assignment（优先级 58）。
+
+    唯一校验实现仍是 ``validate_assignment``；本类只做参数映射/调度字段变更短路。
+    """
+
+    objects = (_ASSIGNMENT_OBJECT,)
+    guard_priority = 58
+    error_types = (ResourceMatchingError,)
+
+    def _validation_error(self, error):
+        return ResourceAssignmentGuardViolation(
+            str(error), code=getattr(error, 'code', 'RESOURCE_MATCHING_ERROR'))
+
+    def _guard(self, context, params, old):
+        merged = dict(old or {})
+        merged.update(params or {})
+        if old and context.action == 'crud_update':
+            changed = any(
+                (old.get(field) != merged.get(field))
+                for field in _ASSIGNMENT_SCHEDULING_FIELDS
+            )
+            if not changed:
+                return
+        required = ('work_order_operation_id', 'resource_id',
+                    'planned_start', 'planned_end')
+        if any(merged.get(field) in (None, '') for field in required):
+            return
+        exclude_id = None
+        if context.action == 'crud_update':
+            exclude_id = getattr(context, 'object_id', None)
+            if exclude_id in (None, ''):
+                exclude_id = (params or {}).get('id') or old.get('id')
+        validate_assignment(
+            context.data_source,
+            merged.get('work_order_operation_id'),
+            merged.get('resource_id'),
+            merged.get('planned_start'),
+            merged.get('planned_end'),
+            planned_qty=merged.get('planned_qty'),
+            exclude_assignment_id=exclude_id,
+            skill_policy='block',
+            enforce_equipment=True,
+            enforce_availability=True,
+        )

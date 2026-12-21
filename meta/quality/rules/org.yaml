@@ -1,0 +1,21 @@
+# 数据质量规则：组织（org）
+# 真源：spec-masterdata-enterprise-followup-2026-12-18 §2.5；闭集 check，只读扫描。
+version: 1
+rules:
+  - id: org_code_required
+    object: org
+    severity: error
+    check: required
+    field: code
+
+  - id: org_name_required
+    object: org
+    severity: error
+    check: required
+    field: name
+
+  - id: org_code_unique
+    object: org
+    severity: error
+    check: unique
+    field: code

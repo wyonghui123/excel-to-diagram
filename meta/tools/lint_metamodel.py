@@ -2064,6 +2064,30 @@ def lint_master_data(docs=None):
                         (label, "alternative_keys.%s" % key_id,
                          "声明 unique=false，但存在唯一索引"))
 
+    # [EM-P0 2026-12-18] 主数据治理画像与 MDM 首批声明（L1–L11）
+    from meta.core.masterdata_registry import (
+        MasterDataScopeError, load_scope_config, validate_registry,
+    )
+    labelled = [
+        (label, raw) for label, raw in _iter_raw_docs(docs)
+        if isinstance(raw, dict) and not raw.get("_error")
+    ]
+    try:
+        scope = load_scope_config()
+    except MasterDataScopeError as exc:
+        violations.append(("masterdata_scope.yaml", "config",
+                           "L10: %s" % exc))
+    else:
+        registry_docs = [
+            (label, raw) for label, raw in labelled
+            if raw.get("master_data_profile") is not None
+            or raw.get("mastered_by") is not None
+            or raw.get("tenancy") == "exempt"
+            or raw.get("skip_generic_api")
+            or raw.get("id") in set(scope.get("required_first_batch") or [])
+        ]
+        scanned += len(registry_docs)
+        violations.extend(validate_registry(registry_docs, rules=None, scope=scope))
     return violations, scanned
 
 
@@ -2241,10 +2265,12 @@ def main() -> int:
                         help="取号声明单源 lint（顶层与 document.numbering 重叠键）")
     parser.add_argument("--rule-ids", action="store_true",
                         help="B17 规则 ID 入 YAML lint（格式/唯一性/previous_ids/action_ref/快照）")
+    parser.add_argument("--org-domain", action="store_true",
+                        help="组织域策略/枚举/schema 引用门禁（OD-P0）")
     parser.add_argument("--all", action="store_true",
                         help="全部已实现 lint（relations + actions + permissions + "
                              "doc-flow + field-policies + capabilities + ui-config + "
-                             "keys + field-sets + master-data + numbering + rule-ids）")
+                             "keys + field-sets + master-data + numbering + rule-ids + org-domain）")
     args = parser.parse_args()
 
     # 无参数时默认执行全部已实现项，便于直接 `python meta/tools/lint_metamodel.py`
@@ -2252,9 +2278,18 @@ def main() -> int:
         args.relations or args.actions or args.permissions or args.doc_flow
         or args.field_policies or args.capabilities or args.ui_config or args.keys
         or args.field_sets or args.master_data or args.numbering or args.rule_ids
+        or args.org_domain
     )
 
     failed = False
+
+    if run_all or args.org_domain:
+        from meta.tools.org_domain import run_check as _org_domain_check
+        problems = _org_domain_check()
+        for problem in problems:
+            print("[org-domain] %s" % problem)
+        print("[org-domain] %d problem(s)" % len(problems))
+        failed = failed or bool(problems)
 
     if run_all or args.relations:
         violations, scanned = lint_relations()

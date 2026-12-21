@@ -486,3 +486,8 @@ ui_view_config:
         order: 10
         readonly: true
         fields: [qualification_no, relation_id, vendor_account_id, category_id, org_id, site_id, decision, score, status, valid_from, valid_to, next_review_at, source_process_id, revoked_by_process_id, evidence_ref, conditions]
+master_data_profile:
+  kind: core
+  domain: party
+  owner: masterdata.party
+  sharing: tenant

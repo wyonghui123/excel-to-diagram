@@ -161,13 +161,25 @@ class TestLoadRules:
 
         schemas = Path(PROJECT_ROOT) / 'meta' / 'schemas'
         metas = {}
-        for object_id in ('party', 'item_uom_conversion', 'sales_order_line',
-                          'purchase_order_line', 'item_xref',
-                          'person_contact', 'person_bank_account', 'dependent',
-                          'person_document', 'person_identification'):
+        for object_id, file_name in (
+                ('party', 'party'), ('item_uom_conversion', 'item_uom_conversion'),
+                ('sales_order_line', 'sales_order_line'),
+                ('purchase_order_line', 'purchase_order_line'),
+                ('item_xref', 'item_xref'),
+                ('person_contact', 'person_contact'),
+                ('person_bank_account', 'person_bank_account'),
+                ('dependent', 'dependent'),
+                ('person_document', 'person_document'),
+                ('person_identification', 'person_identification'),
+                # [EM-P0-3 2026-12-18] 首批 MDM 新增 DQ 规则（8 → 17）
+                ('item', 'items'), ('location', 'location'), ('org', 'org'),
+                ('org_unit', 'org_unit'), ('employee', 'employee'),
+                ('equipment', 'equipment'), ('resource', 'resource'),
+                ('work_definition', 'work_definition'),
+                ('reason_code', 'reason_code')):
             raw = yaml.safe_load(
-                (schemas / '{0}.yaml'.format(object_id)).read_text(encoding='utf-8'))
-            metas[object_id] = parse_meta_object(raw, object_id + '.yaml')
+                (schemas / '{0}.yaml'.format(file_name)).read_text(encoding='utf-8'))
+            metas[object_id] = parse_meta_object(raw, file_name + '.yaml')
 
         rules = load_rules(registry_get=metas.get)
         assert {

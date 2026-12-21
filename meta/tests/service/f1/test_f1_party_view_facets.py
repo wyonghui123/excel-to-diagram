@@ -151,9 +151,12 @@ def _facets_seed_db(tmp_path_factory, party_objs):
     sync_schema_from_meta(ds, list(party_objs))
     # [FK 2026-10-07] parties.org_id 新增真外键 → orgs.id；补最小父表 + 父行
     # （用例中内部行 org_id=1）
+    # [OD-P1] party_internal 谓词读取 orgs.org_kind/org_subtype（canonical）
     ds.execute("CREATE TABLE IF NOT EXISTS orgs "
-               "(id INTEGER PRIMARY KEY AUTOINCREMENT)")
-    ds.insert("orgs", {"id": 1})
+               "(id INTEGER PRIMARY KEY AUTOINCREMENT, "
+               "org_kind TEXT, org_subtype TEXT, status TEXT)")
+    ds.insert("orgs", {"id": 1, "org_kind": "legal_entity",
+                       "org_subtype": "company", "status": "active"})
     # [2026-10-20] party_internal 谓词补齐「org 具备 legal_entity 职能」（与
     # org_legal_entity 同源）⇒ 视图依赖 org_functions；该表由 v073 迁移建、
     # 不在任何 BO YAML 中，且 SQLite 的 CREATE VIEW 不校验引用表 ⇒ 不建它
@@ -291,15 +294,19 @@ class TestInternalPredicateHomology:
         assert "'legal_entity'" in vd
 
     def test_predicate_is_superset_of_legal_entity_view(self):
-        """内部台账面 = 主体职能集合；法人面仍只认 legal_entity（子集）"""
+        """[OD-P1] 内部台账面按 org_domain.party_mirror_policy 派生；法人面只认 org_kind"""
         internal = ' '.join(
             (_load_raw('party_internal')['view_definition'] or '').split())
         legal = ' '.join(
             (_load_raw('org_legal_entity')['view_definition'] or '').split())
-        assert "f.function_type = 'legal_entity'" in legal, \
-            '法人域面只认法人职能，不得放宽（条款只能挂法人）'
-        assert "f.function_type IN ('legal_entity', 'management_unit')" in internal, \
-            '内部台账面判据须为 BU/LE 主体职能集合'
+        assert "org_kind = 'legal_entity'" in legal, \
+            '法人域面只认 orgs.org_kind=legal_entity（canonical）'
+        assert "o.org_kind IN ('legal_entity')" in internal, \
+            '内部台账面须含 mirror_kinds 策略值'
+        assert "o.org_subtype IN ('business_unit')" in internal, \
+            '内部台账面须含 mirror_subtypes 策略值'
+        assert "f.function_type IN ('management_unit')" in internal, \
+            '内部台账面须保留 management_unit 策略值'
         assert "'sales'" not in internal and "'warehouse'" not in internal, \
             '运营职能属条款/库存粒度，不是关系的一方，不得混入我方主体'
 
@@ -319,10 +326,13 @@ class TestInternalPredicateHomology:
             "SELECT id FROM party_internal").fetchall()] == [3], \
             '前提：org 具备 legal_entity 职能 ⇒ 行可见'
 
+        # [OD-P1] 失去法人资格 = 分类降级（唯一写手同步移除投影行），而非裸删职能
+        ds.execute("UPDATE orgs SET org_kind = 'operating_unit', "
+                   "org_subtype = 'other' WHERE id = 1")
         delete(ds, 'org_functions', org_id=1)
 
         assert ds.execute("SELECT id FROM party_internal").fetchall() == [], \
-            '失去职能后行须退出候选面'
+            '失去法人资格后行须退出候选面'
         assert ds.execute(
             "SELECT id FROM parties WHERE id=3").fetchall() == [(3,)], \
             '物理行必须保留（历史关系可能引用，全库 FK 均 NO ACTION）'

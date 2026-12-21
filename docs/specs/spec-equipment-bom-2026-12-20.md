@@ -1,6 +1,6 @@
 # 设备装配 BOM（as-maintained）启用规格（实施规格 v1.0，2026-12-20）
 
-> 状态：**实施规格 v1.0（待确认）**
+> 状态：**已实施（实施规格 v1.0，2026-12-20 落地；2026-12-21 合入 main）**
 > 性质：将 [research-plm-asset-bom-2026-12-20.md](file:///d:/filework/excel-to-diagram/docs/specs/research-plm-asset-bom-2026-12-20.md) 的研究结论落为可实施规格。**零 DDL**：仅 YAML `action_runtime` / 只读声明 + 服务 / 守卫 / 动作 / 测试 / 种子。
 > 关联：[spec-item-bom-variant-master-data-2026-12-20.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-item-bom-variant-master-data-2026-12-20.md)（T09 表态、T10 只读、SS-02、T05 展开口径）、[spec-asset-master-data-2026-12-20.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-asset-master-data-2026-12-20.md)（已有对象、D3/D9）、[spec-plm-config-effectivity-mbom-recon-2026-12-06.md](file:///d:/filework/excel-to-diagram/docs/specs/spec-plm-config-effectivity-mbom-recon-2026-12-06.md)。
 > 范围：启用 `equipment_bom_lines`（设备实际装配行 / as-maintained BOM）：首次基线（从设计 BOM 初始化）、换件/偏差登记、拆除、当前/历史读取、与设计 BOM 差异对账（只读）。不新建资产 BOM/SBOM 主数据表，不纳入工程变更流程，不写库存账。

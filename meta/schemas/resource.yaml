@@ -103,6 +103,7 @@ fields:
     pattern: "^[A-Z][A-Z0-9_]*$"
     description: 资源编码（全局唯一）
     semantics:
+      cde: true
       meaning: 资源业务代码
       business_key: true
       pattern: "^[A-Z][A-Z0-9_]*$"
@@ -121,6 +122,7 @@ fields:
     max_length: 128
     description: 资源名称
     semantics:
+      cde: true
       meaning: 资源显示名称
       display_name: true
       data_category: text
@@ -172,6 +174,7 @@ fields:
       presentation:
         result_type: dropdown
     semantics:
+      cde: true
       meaning: 资源类型
       filterable: true
       filter_type: enum
@@ -404,6 +407,46 @@ fields:
       clearable: true
       fieldGroup: 身份
       fieldGroupPosition: 90
+
+  - id: transport_equipment_group_id
+    name: 运输设备组
+    type: integer
+    db_column: transport_equipment_group_id
+    nullable: true
+    description: 资源对应的运输设备组（可空；车辆/挂车等设备规格引用）
+    semantics:
+      meaning: 运输设备组引用
+      display:
+        type: association
+        target_type: transport_equipment_group
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 运输设备组
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: transport_equipment_group
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: transport_equipment_group
+      multiple: false
+      clearable: true
+      fieldGroup: 运输设备
+      fieldGroupPosition: 10
 
   - id: capacity_uom_id
     name: 产能单位
@@ -645,6 +688,8 @@ indexes:
     name: idx_resource_person
   - fields: [is_active]
     name: idx_resource_active
+  - fields: [transport_equipment_group_id]
+    name: idx_resource_equipment_group
 
 relations:
   - id: resource_to_org
@@ -695,6 +740,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 可用日历引用（可空；真外键）
+  - id: resource_to_transport_equipment_group
+    name: 运输设备组
+    type: reference
+    target: transport_equipment_group
+    source_field: transport_equipment_group_id
+    target_field: id
+    cardinality: N:1
+    description: 运输设备组引用（可空）
 
 ui_view_config:
   # 菜单由迁移 v175 手工声明（挂 master-data），不让自动生成器产出孤儿行
@@ -715,6 +768,11 @@ ui_view_config:
         filter_type: select
       - field: resource_role
         width: 120
+      - field: transport_equipment_group_id
+        width: 160
+        render_as: association
+        target_type: transport_equipment_group
+        display_field: name
       - field: org_id
         width: 160
         filterable: true
@@ -766,6 +824,9 @@ ui_view_config:
           - fields: [org_id, location_id]
           - fields: [cost_center_id, party_id]
           - fields: [person_ref]
+      - title: 运输设备
+        columns:
+          - fields: [transport_equipment_group_id]
       - title: 产能与可用性
         columns:
           - fields: [capacity_uom_id, capacity_per_day]
@@ -782,7 +843,8 @@ ui_view_config:
       - id: basic
         label: 基本信息
         type: fields
-        fields: [code, name, resource_kind, resource_role, org_id, location_id,
+        fields: [code, name, resource_kind, resource_role,
+                 transport_equipment_group_id, org_id, location_id,
                  cost_center_id, party_id, person_ref, capacity_uom_id,
                  capacity_per_day, capacity_units, utilization_pct, calendar_id,
                  timezone, is_active, valid_from, valid_to, description]
@@ -792,3 +854,21 @@ category_config:
   update_permission: resource:update
   delete_permission: resource:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: core
+  domain: manufacturing
+  owner: masterdata.manufacturing
+  sharing: tenant
+mastered_by:
+  - field: code
+    source: "*"
+    compose: [most_recent, tiebreaker_keep_local]
+    on_conflict: reject
+  - field: name
+    source: "*"
+    compose: [most_recent, tiebreaker_keep_local]
+    on_conflict: manual
+  - field: resource_kind
+    source: "*"
+    compose: [most_recent, tiebreaker_keep_local]
+    on_conflict: manual

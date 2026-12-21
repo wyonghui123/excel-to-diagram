@@ -1,0 +1,410 @@
+# [OD-P2 2026-12-18] 组织层级版本（business_config 发布流：draft → published → archived）
+# 依据: docs/specs/spec-org-domain-unification-2026-12-18.md §2.4 / §2.11.3
+# 口径:
+#   · 只有 published 且日期覆盖 as_of 的版本可被业务/授权读取；draft 不可见、archived 终态不删除；
+#   · 同层级 published 版本半开区间 [effective_from, effective_to) 不重叠、不悬空；
+#   · 发布/归档必须投递状态事件（effects:[event]）。
+id: org_hierarchy_version
+name: 组织层级版本
+table_name: org_hierarchy_versions
+tenancy: tenant
+description: 组织层级版本（草稿/已发布/已归档；半开生效区间）
+display_name_field: version_no
+aspects: [audit_aspect]
+skip_generic_api: true
+
+semantics:
+  meaning: 组织层级版本
+  category: business_config
+  business_key: [hierarchy_id, version_no]
+  display_name_field: version_no
+  aliases:
+    - 组织层级版本
+    - OrgHierarchyVersion
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+
+actions:
+  - id: org_hierarchy_version_list
+    name: 查询组织层级版本列表
+    type: crud
+    method: GET
+    path: "/api/v1/org_hierarchy_versions"
+    description: 查询层级版本列表（经 service/元数据只读暴露）
+    permission: org_hierarchy:read
+  - id: org_hierarchy_version_read
+    name: 查询组织层级版本
+    type: crud
+    method: GET
+    path: "/api/v1/org_hierarchy_versions/{id}"
+    description: 查询单条层级版本
+    permission: org_hierarchy:read
+  - id: org_hierarchy_version_create
+    name: 创建层级草稿版本
+    type: business
+    method: POST
+    path: "/api/v1/org_hierarchy_versions"
+    description: 创建 draft 版本（可复制既有版本节点）
+    permission: org_hierarchy:version_create
+  - id: org_hierarchy_version_validate
+    name: 校验层级草稿
+    type: business
+    method: POST
+    path: "/api/v1/org_hierarchy_versions/{id}/validate"
+    description: 校验草稿版本节点（单父/无环/深度/类型矩阵）
+    permission: org_hierarchy:validate
+  - id: org_hierarchy_version_publish
+    name: 发布层级版本
+    type: business
+    method: POST
+    path: "/api/v1/org_hierarchy_versions/{id}/publish"
+    description: draft → published（重建闭包并按需投影旧 parent_id）
+    permission: org_hierarchy:publish
+  - id: org_hierarchy_version_archive
+    name: 归档层级版本
+    type: business
+    method: POST
+    path: "/api/v1/org_hierarchy_versions/{id}/archive"
+    description: published → archived（终态不删除）
+    permission: org_hierarchy:archive
+
+action_runtime:
+  - action_ref: org_hierarchy_version.create
+    service: "meta.services.org_hierarchy_service:OrgHierarchyService"
+    method: create_draft_version
+    arg_map:
+      hierarchy_id: "{params.hierarchy_id}"
+      effective_from: "{params.effective_from}"
+      copy_from_version: "{params.copy_from_version}"
+      change_note: "{params.change_note}"
+      adjustment_id: "{params.adjustment_id}"
+    permission: org_hierarchy:version_create
+    description: 创建层级草稿版本
+    reason: 需校验日期唯一性、归属层级与可选复制来源节点
+    governance: audit
+    idempotent: false
+    error_map:
+      ORG_HIERARCHY_VERSION_INVALID: ORG_HIERARCHY_VERSION_INVALID
+      ORG_HIERARCHY_DEF_INVALID: ORG_HIERARCHY_DEF_INVALID
+      ORG_HIERARCHY_READ_ONLY: ORG_HIERARCHY_READ_ONLY
+  - action_ref: org_hierarchy_version.validate
+    service: "meta.services.org_hierarchy_service:OrgHierarchyService"
+    method: validate_draft
+    arg_map: {version_id: "{id}"}
+    permission: org_hierarchy:validate
+    description: 校验层级草稿
+    reason: 仅 draft 可校验，需按 purpose 节点矩阵与树规则校验
+    governance: none
+    idempotent: true
+    error_map:
+      ORG_HIERARCHY_VERSION_INVALID: ORG_HIERARCHY_VERSION_INVALID
+  - action_ref: org_hierarchy_version.publish
+    service: "meta.services.org_hierarchy_service:OrgHierarchyService"
+    method: publish_version
+    arg_map:
+      version_id: "{id}"
+      effective_from: "{params.effective_from}"
+      change_note: "{params.change_note}"
+      adjustment_id: "{params.adjustment_id}"
+      actor: "{actor}"
+    permission: org_hierarchy:publish
+    description: 发布层级版本
+    reason: 需区间衔接校验、闭包重建与旧 parent_id 投影
+    governance: audit
+    idempotent: false
+    error_map:
+      ORG_HIERARCHY_VERSION_INVALID: ORG_HIERARCHY_VERSION_INVALID
+      ORG_HIERARCHY_DEF_INVALID: ORG_HIERARCHY_DEF_INVALID
+      ORG_HIERARCHY_READ_ONLY: ORG_HIERARCHY_READ_ONLY
+  - action_ref: org_hierarchy_version.archive
+    service: "meta.services.org_hierarchy_service:OrgHierarchyService"
+    method: archive_version
+    arg_map: {version_id: "{id}"}
+    permission: org_hierarchy:archive
+    description: 归档层级版本
+    reason: 仅 published 可归档，终态不删除
+    governance: audit
+    idempotent: false
+    error_map:
+      ORG_HIERARCHY_VERSION_INVALID: ORG_HIERARCHY_VERSION_INVALID
+      ORG_HIERARCHY_READ_ONLY: ORG_HIERARCHY_READ_ONLY
+
+ui_actions:
+  validate:
+    label: 校验
+    icon: rule
+    type: secondary
+    permission: org_hierarchy:validate
+    action: org_hierarchy_version.validate
+    visible_when: "status == 'draft'"
+  publish:
+    label: 发布
+    icon: publish
+    type: primary
+    permission: org_hierarchy:publish
+    action: org_hierarchy_version.publish
+    visible_when: "status == 'draft'"
+    # [OM-UI-P0 2026-12-19] 复用既有 DetailPage input_fields 入参弹窗（不新增 params DSL）
+    confirm_message: 发布后将重建层级闭包，确认发布？
+    input_fields:
+      - field: effective_from
+        label: 生效日期
+        type: date
+        required: true
+      - field: change_note
+        label: 变更说明
+        type: text
+        required: false
+  archive:
+    label: 归档
+    icon: archive
+    type: default
+    permission: org_hierarchy:archive
+    action: org_hierarchy_version.archive
+    visible_when: "status == 'published'"
+    confirm_message: 归档后该版本不可再发布，确认归档？
+
+seeds:
+  permissions:
+    - org_hierarchy:read
+    - org_hierarchy:version_create
+    - org_hierarchy:validate
+    - org_hierarchy:publish
+    - org_hierarchy:archive
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: hierarchy_id
+    name: 层级定义
+    type: integer
+    db_column: hierarchy_id
+    required: true
+    description: 所属层级定义（org_hierarchy_defs.id）
+    semantics:
+      meaning: 层级定义引用
+    ui:
+      widget: select
+
+  - id: version_no
+    name: 版本号
+    type: integer
+    db_column: version_no
+    required: true
+    description: 同层级内版本序号（从 1 递增）
+    semantics:
+      meaning: 版本号
+
+  - id: effective_from
+    name: 生效开始日
+    type: date
+    db_column: effective_from
+    required: true
+    description: 生效开始日期（含）
+    semantics:
+      meaning: 生效起始日
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 生效结束日
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效结束日期（不含；NULL=长期）
+    semantics:
+      meaning: 生效终止日
+    ui:
+      widget: date
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 16
+    description: 版本状态 draft/published/archived
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        is_initial: true
+      - value: published
+        label: 已发布
+        color: success
+      - value: archived
+        label: 已归档
+        color: default
+    semantics:
+      meaning: 版本生命周期状态
+      enum_type_ref: org_hierarchy_version_status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: org_hierarchy_version_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      enum_type: org_hierarchy_version_status
+      filterable: true
+
+  - id: published_at
+    name: 发布时间
+    type: datetime
+    db_column: published_at
+    nullable: true
+    description: 发布时刻
+    semantics:
+      meaning: 版本发布时间
+
+  - id: published_by
+    name: 发布人
+    type: integer
+    db_column: published_by
+    nullable: true
+    description: 发布人 ID
+    semantics:
+      meaning: 发布人
+
+  - id: change_note
+    name: 变更说明
+    type: string
+    db_column: change_note
+    nullable: true
+    max_length: 500
+    description: 版本变更原因
+    semantics:
+      meaning: 变更说明
+    ui:
+      render_as: textarea
+
+  - id: adjustment_id
+    name: 关联调整单
+    type: integer
+    db_column: adjustment_id
+    nullable: true
+    description: 驱动本版本的调整单（P3 预留，可空）
+    semantics:
+      meaning: 调整单引用
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [hierarchy_id, version_no]
+    unique: true
+    name: idx_org_hierarchy_version_no
+  - fields: [hierarchy_id, effective_from]
+    unique: true
+    name: idx_org_hierarchy_version_from
+  - fields: [hierarchy_id, status]
+    name: idx_org_hierarchy_version_status
+  - fields: [status, effective_from, effective_to]
+    name: idx_org_hierarchy_version_effective
+
+relations:
+  - id: version_to_hierarchy
+    name: 所属层级定义
+    type: reference
+    target: org_hierarchy_def
+    source_field: hierarchy_id
+    target_field: id
+    cardinality: "N:1"
+    description: 层级版本归属定义
+
+transitions:
+  - action: publish
+    from: [draft]
+    to: published
+    effects: [event]
+  - action: archive
+    from: [published]
+    to: archived
+    effects: [event]
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 层级版本
+    # [OM-UI-P3] skip_generic_api 对象列表改走只读 facade（默认安全层级 purpose 可过滤）
+    data_source:
+      url: /api/v1/org-structure/hierarchy/versions
+      method: get
+      items_path: data.items
+      total_path: data.total
+      params_map:
+        purpose: purpose
+      query:
+        purpose: security
+    columns:
+      - { field: hierarchy_id, width: 140, filterable: true, filter_type: select }
+      - { field: version_no, width: 100, sortable: true }
+      - { field: effective_from, width: 130 }
+      - { field: effective_to, width: 130 }
+      - { field: status, width: 110, filterable: true, filter_type: select }
+      - { field: change_note, width: 260 }
+  detail:
+    layout: tabs
+    title: 层级版本详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [hierarchy_id, version_no, effective_from, effective_to, status, published_at, published_by, change_note, adjustment_id]
+      # [OM-UI-P3] 层级节点只读树 + 节点表（层级管理弹窗内查看版本结构）
+      - id: hierarchy_nodes
+        label: 层级节点
+        type: remote_table
+        endpoint: /api/v1/org-structure/hierarchy/nodes
+        query:
+          version_id: "{id}"
+        row_key: id
+        columns:
+          - { field: code, label: 编码, width: 140 }
+          - { field: name, label: 名称, width: 180 }
+          - { field: tree_order, label: 排序, width: 80 }
+          - { field: child_count, label: 子节点数, width: 90 }
+        empty_text: 该版本暂无层级节点
+      - id: hierarchy_node_tree
+        label: 层级节点树
+        icon: tree
+        type: remote_tree
+        endpoint: /api/v1/org-structure/hierarchy/nodes
+        query:
+          version_id: "{id}"
+        node_id_field: id
+        label_field: name
+        code_field: code
+        parent_field: parent_id
+        empty_text: 该版本暂无层级节点

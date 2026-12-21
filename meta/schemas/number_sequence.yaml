@@ -366,3 +366,8 @@ ui_view_config:
         type: fields
         fields: [code, name, pattern, scope_fields, date_field, start_value,
                  on_exhaust, preview, status, description]
+master_data_profile:
+  kind: configuration
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: tenant

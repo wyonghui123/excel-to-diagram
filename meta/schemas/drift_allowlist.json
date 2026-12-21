@@ -423,5 +423,13 @@
   "inventory_reservations.demand_object_type": "存量 CHECK 值域落后于 YAML（迁移链未补），重建表另立任务",
   "menus.page_type": "存量 CHECK 值域落后于 YAML（迁移链未补），重建表另立任务",
   "resource_groups.group_kind": "存量 CHECK 值域落后于 YAML（迁移链未补），重建表另立任务",
-  "type_definitions.document_category": "存量 CHECK 值域落后于 YAML（迁移链未补），重建表另立任务"
+  "type_definitions.document_category": "存量 CHECK 值域落后于 YAML（迁移链未补），重建表另立任务",
+  "carrier_qualifications.uid": "生成器为 tenant 主数据表合成的跨实例身份列 uid（v654 建列，与 YAML 生成基线一致）；build_expected_schema 期望字段集合不含合成列，与存量 uid 同口径豁免",
+  "transport_equipment_groups.uid": "生成器为 tenant 主数据表合成的跨实例身份列 uid（v653 建列，与 YAML 生成基线一致）；build_expected_schema 期望字段集合不含合成列，与存量 uid 同口径豁免",
+  "transport_zone_members.uid": "生成器为 tenant 主数据表合成的跨实例身份列 uid（v651 建列，与 YAML 生成基线一致）；build_expected_schema 期望字段集合不含合成列，与存量 uid 同口径豁免",
+  "transport_zones.uid": "生成器为 tenant 主数据表合成的跨实例身份列 uid（v651 建列，与 YAML 生成基线一致）；build_expected_schema 期望字段集合不含合成列，与存量 uid 同口径豁免",
+  "org_adjustments.uid": "生成器为 tenant 主数据表合成的跨实例身份列 uid（v662 建列，与 YAML 生成基线一致）；build_expected_schema 期望字段集合不含合成列，与存量 uid 同口径豁免",
+  "org_entity_versions.uid": "生成器为 tenant 主数据表合成的跨实例身份列 uid（v661 建列，与 YAML 生成基线一致）；build_expected_schema 期望字段集合不含合成列，与存量 uid 同口径豁免",
+  "org_hierarchy_defs.uid": "生成器为 tenant 主数据表合成的跨实例身份列 uid（v661 建列，与 YAML 生成基线一致）；build_expected_schema 期望字段集合不含合成列，与存量 uid 同口径豁免",
+  "org_role_assignments.uid": "生成器为 tenant 主数据表合成的跨实例身份列 uid（v663 建列，与 YAML 生成基线一致）；build_expected_schema 期望字段集合不含合成列，与存量 uid 同口径豁免"
 }

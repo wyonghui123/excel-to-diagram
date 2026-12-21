@@ -158,6 +158,74 @@ def _status_block(meta_obj: Any) -> Optional[Dict[str, Any]]:
     return {'field': str(state_field), 'options': options}
 
 
+#: 动作声明透传白名单：DetailPage 既有输入弹窗/确认/展示所需字段（additive，不改旧字段）
+ACTION_PASSTHROUGH_FIELDS = (
+    'input_fields', 'confirm_message', 'dialog', 'position', 'http',
+    'available_when',
+)
+
+#: 兼容别名 params → input_fields 的类型映射（仅归一化，不改变 canonical input_fields）
+_PARAM_TYPE_MAP = {
+    'string': 'text',
+    'str': 'text',
+    'integer': 'number',
+    'int': 'number',
+    'float': 'number',
+    'decimal': 'number',
+    'text': 'text',
+    'textarea': 'textarea',
+    'date': 'date',
+    'datetime': 'datetime',
+    'select': 'select',
+    'number': 'number',
+}
+
+
+def _normalize_input_field(raw: Mapping) -> Optional[Dict[str, Any]]:
+    field = str(raw.get('field') or raw.get('id') or '').strip()
+    if not field:
+        return None
+    item: Dict[str, Any] = {'field': field}
+    if raw.get('label') is not None:
+        item['label'] = str(raw.get('label'))
+    raw_type = str(raw.get('type') or 'text').strip().lower()
+    item['type'] = _PARAM_TYPE_MAP.get(raw_type, raw_type or 'text')
+    item['required'] = bool(raw.get('required', False))
+    if raw.get('options') is not None:
+        item['options'] = raw.get('options')
+    if raw.get('default') is not None:
+        item['default'] = raw.get('default')
+    if raw.get('placeholder') is not None:
+        item['placeholder'] = str(raw.get('placeholder'))
+    if raw.get('rows') is not None:
+        item['rows'] = raw.get('rows')
+    return item
+
+
+def _normalize_params_alias(params: Any) -> List[Dict[str, Any]]:
+    """params（早期草案写法）→ input_fields 兼容别名。"""
+    fields: List[Dict[str, Any]] = []
+    if isinstance(params, list):
+        for raw in params:
+            if isinstance(raw, Mapping):
+                item = _normalize_input_field(raw)
+                if item:
+                    fields.append(item)
+    elif isinstance(params, Mapping):
+        for key, value in params.items():
+            if isinstance(value, Mapping):
+                raw = dict(value)
+                raw.setdefault('field', key)
+                item = _normalize_input_field(raw)
+            elif isinstance(value, str):
+                item = _normalize_input_field({'field': key, 'label': value})
+            else:
+                item = _normalize_input_field({'field': key})
+            if item:
+                fields.append(item)
+    return fields
+
+
 def _action_item(action_id: str, config: Mapping) -> Optional[Dict[str, Any]]:
     action = str(config.get('action') or config.get('handler') or '').strip()
     endpoint = str(config.get('endpoint') or '').strip()
@@ -179,7 +247,50 @@ def _action_item(action_id: str, config: Mapping) -> Optional[Dict[str, Any]]:
         item['method'] = str(config['method'])
     if 'visible_when' in config:
         item['visible_when'] = config['visible_when']
+    for key in ACTION_PASSTHROUGH_FIELDS:
+        if key not in config or config[key] is None:
+            continue
+        if key == 'input_fields' and not isinstance(config[key], list):
+            continue
+        item[key] = config[key]
+    if 'input_fields' not in item and config.get('params') is not None:
+        alias = _normalize_params_alias(config.get('params'))
+        if alias:
+            item['input_fields'] = alias
     return item
+
+
+def _action_key(item: Mapping) -> str:
+    return str(item.get('action') or item.get('id') or '').strip()
+
+
+def _merge_ui_actions_into_detail(config: Dict[str, Any],
+                                  meta_obj: Any) -> Dict[str, Any]:
+    """显式 detail 增量合并对象级 ui_actions → detail.actions。
+
+    仅追加显式 detail.actions 中不存在的动作（按 action/id 去重），不覆盖显式声明；
+    没有任何追加时返回原 config 引用，保证旧对象输出逐字不变。
+    """
+    detail = config.get('detail')
+    if not isinstance(detail, Mapping):
+        return config
+    derived = _actions(meta_obj)
+    if not derived:
+        return config
+    explicit_actions = detail.get('actions')
+    if not isinstance(explicit_actions, list):
+        explicit_actions = list(explicit_actions or [])
+    existing = {_action_key(item) for item in explicit_actions
+                if isinstance(item, Mapping)}
+    existing.discard('')
+    additions = [item for item in derived if _action_key(item) not in existing]
+    if not additions:
+        return config
+    merged_config = dict(config)
+    merged_detail = dict(detail)
+    merged_detail['actions'] = list(explicit_actions) + additions
+    merged_config['detail'] = merged_detail
+    return merged_config
 
 
 def _actions(meta_obj: Any) -> List[Dict[str, Any]]:
@@ -255,11 +366,16 @@ def derive_detail(meta_obj: Any) -> Dict[str, Any]:
 
 
 def ensure_detail(config: Dict[str, Any], meta_obj: Any) -> Dict[str, Any]:
-    """显式 detail 优先；缺省时用派生结果补位。"""
-    config = dict(config or {})
+    """显式 detail 优先（含增量合并 ui_actions）；缺省时用派生结果补位。"""
+    if not config:
+        result: Dict[str, Any] = {}
+        result['detail'] = derive_detail(meta_obj)
+        return result
     detail = config.get('detail')
     if isinstance(detail, Mapping) and (detail.get('facets')
-                                        or detail.get('section_tabs')):
-        return config
-    config['detail'] = derive_detail(meta_obj)
-    return config
+                                        or detail.get('section_tabs')
+                                        or detail.get('tabs')):
+        return _merge_ui_actions_into_detail(config, meta_obj)
+    result = dict(config)
+    result['detail'] = derive_detail(meta_obj)
+    return result

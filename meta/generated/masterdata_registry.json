@@ -1,0 +1,1790 @@
+{
+  "version": 1,
+  "scope_version": 1,
+  "object_count": 76,
+  "objects": [
+    {
+      "id": "calendar",
+      "file_name": "calendar.yaml",
+      "table_name": "calendars",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "manufacturing",
+      "owner": "masterdata.manufacturing",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "calendar_shift",
+      "file_name": "calendar_shift.yaml",
+      "table_name": "calendar_shifts",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "manufacturing",
+      "owner": "masterdata.manufacturing",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "carrier",
+      "file_name": "carrier.yaml",
+      "table_name": "carriers",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "party",
+      "owner": "masterdata.party",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "carrier_capability",
+      "file_name": "carrier_capability.yaml",
+      "table_name": "carrier_capability",
+      "bo_category": "master_data",
+      "bo_type": "document_header",
+      "kind": "business",
+      "domain": "transport",
+      "owner": "masterdata.transport",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "carrier_qualification",
+      "file_name": "carrier_qualification.yaml",
+      "table_name": "carrier_qualifications",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "transport",
+      "owner": "masterdata.transport",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "config_rule",
+      "file_name": "config_rule.yaml",
+      "table_name": "config_rules",
+      "bo_category": "configuration",
+      "bo_type": "config",
+      "kind": "configuration",
+      "domain": "platform_reference",
+      "owner": "masterdata.platform",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "container_type",
+      "file_name": "container_type.yaml",
+      "table_name": "container_types",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "location",
+      "owner": "masterdata.location",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "control_parameter_def",
+      "file_name": "control_parameter_def.yaml",
+      "table_name": "control_parameter_defs",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "configuration",
+      "domain": "platform_reference",
+      "owner": "masterdata.platform",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "currency",
+      "file_name": "currency.yaml",
+      "table_name": "currencies",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "reference",
+      "domain": "finance",
+      "owner": "masterdata.finance",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [
+        "code",
+        "name",
+        "status"
+      ],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "currency_rate",
+      "file_name": "currency_rate.yaml",
+      "table_name": "currency_rates",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "configuration",
+      "domain": "finance",
+      "owner": "masterdata.finance",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "customer_account",
+      "file_name": "customer_account.yaml",
+      "table_name": "customer_accounts",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "party",
+      "owner": "masterdata.party",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [
+        "relation_id",
+        "name",
+        "tax_classification_id",
+        "default_payment_term_id",
+        "default_incoterm_code",
+        "default_rate_table_id"
+      ],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "delivery_restriction",
+      "file_name": "delivery_restriction.yaml",
+      "table_name": "delivery_restrictions",
+      "bo_category": "master_data",
+      "bo_type": "document_header",
+      "kind": "business",
+      "domain": "transport",
+      "owner": "masterdata.transport",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "document_type",
+      "file_name": "document_type.yaml",
+      "table_name": "document_types",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "reference",
+      "domain": "platform_reference",
+      "owner": "masterdata.platform",
+      "sharing": "shared",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "employee",
+      "file_name": "employee.yaml",
+      "table_name": "employees",
+      "bo_category": "master_data",
+      "bo_type": "document_header",
+      "kind": "core",
+      "domain": "workforce",
+      "owner": "masterdata.workforce",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [
+        "employee_no",
+        "name",
+        "org_id",
+        "position_id"
+      ],
+      "change_fields": [
+        "employee_no",
+        "name",
+        "org_id",
+        "position_id"
+      ],
+      "mastered_by": [
+        {
+          "field": "employee_no",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        },
+        {
+          "field": "name",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        },
+        {
+          "field": "org_id",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        },
+        {
+          "field": "position_id",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        }
+      ],
+      "dq_rules": [
+        "employee_name_required",
+        "employee_no_required",
+        "employee_no_unique"
+      ]
+    },
+    {
+      "id": "equipment",
+      "file_name": "equipment.yaml",
+      "table_name": "equipment",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "asset",
+      "owner": "masterdata.asset",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [
+        "equipment_no",
+        "name",
+        "resource_id"
+      ],
+      "change_fields": [
+        "equipment_no",
+        "name",
+        "resource_id"
+      ],
+      "mastered_by": [
+        {
+          "field": "equipment_no",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        },
+        {
+          "field": "name",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        },
+        {
+          "field": "resource_id",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        }
+      ],
+      "dq_rules": [
+        "equipment_name_required",
+        "equipment_no_required",
+        "equipment_no_unique"
+      ]
+    },
+    {
+      "id": "equipment_bom_line",
+      "file_name": "equipment_bom_line.yaml",
+      "table_name": "equipment_bom_lines",
+      "bo_category": "transactional",
+      "bo_type": "document_line",
+      "kind": "business",
+      "domain": "asset",
+      "owner": "masterdata.asset",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "fulfillment_source_profile",
+      "file_name": "fulfillment_source_profile.yaml",
+      "table_name": "fulfillment_source_profiles",
+      "bo_category": "configuration",
+      "bo_type": "config",
+      "kind": "business",
+      "domain": "warehouse",
+      "owner": "masterdata.warehouse",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "inspection_characteristic",
+      "file_name": "inspection_characteristic.yaml",
+      "table_name": "inspection_characteristics",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "quality",
+      "owner": "masterdata.quality",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "inspection_plan",
+      "file_name": "inspection_plan.yaml",
+      "table_name": "inspection_plans",
+      "bo_category": "transactional",
+      "bo_type": "document_header",
+      "kind": "business",
+      "domain": "quality",
+      "owner": "masterdata.quality",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "inspection_plan_line",
+      "file_name": "inspection_plan_line.yaml",
+      "table_name": "inspection_plan_lines",
+      "bo_category": "transactional",
+      "bo_type": "document_line",
+      "kind": "business",
+      "domain": "quality",
+      "owner": "masterdata.quality",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "inventory_allocation_rule",
+      "file_name": "inventory_allocation_rule.yaml",
+      "table_name": "inventory_allocation_rules",
+      "bo_category": "configuration",
+      "bo_type": "config",
+      "kind": "business",
+      "domain": "warehouse",
+      "owner": "masterdata.warehouse",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "inventory_policy",
+      "file_name": "inventory_policy.yaml",
+      "table_name": "inventory_policies",
+      "bo_category": "master_data",
+      "bo_type": "document_header",
+      "kind": "business",
+      "domain": "warehouse",
+      "owner": "masterdata.warehouse",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "item",
+      "file_name": "items.yaml",
+      "table_name": "items",
+      "bo_category": "master_data",
+      "bo_type": "document_header",
+      "kind": "core",
+      "domain": "item",
+      "owner": "masterdata.item",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [
+        "code",
+        "name",
+        "base_uom"
+      ],
+      "change_fields": [
+        "code",
+        "name",
+        "item_type",
+        "base_uom",
+        "item_group_id",
+        "status"
+      ],
+      "mastered_by": [
+        {
+          "field": "code",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        },
+        {
+          "field": "name",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        },
+        {
+          "field": "base_uom",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        }
+      ],
+      "dq_rules": [
+        "item_base_uom_required",
+        "item_code_required",
+        "item_code_unique",
+        "item_name_required"
+      ]
+    },
+    {
+      "id": "item_barcode",
+      "file_name": "item_barcodes.yaml",
+      "table_name": "item_barcodes",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "item",
+      "owner": "masterdata.item",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "item_group",
+      "file_name": "item_group.yaml",
+      "table_name": "item_groups",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "item",
+      "owner": "masterdata.item",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "item_listing",
+      "file_name": "item_listings.yaml",
+      "table_name": "item_listings",
+      "bo_category": "master_data",
+      "bo_type": "document_header",
+      "kind": "core",
+      "domain": "item",
+      "owner": "masterdata.item",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "item_uom_conversion",
+      "file_name": "item_uom_conversion.yaml",
+      "table_name": "item_uom_conversions",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "item",
+      "owner": "masterdata.item",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": [
+        "item_uom_factor_positive"
+      ]
+    },
+    {
+      "id": "job_family",
+      "file_name": "job_family.yaml",
+      "table_name": "job_family",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "organization",
+      "owner": "masterdata.organization",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "job_grade",
+      "file_name": "job_grade.yaml",
+      "table_name": "job_grade",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "organization",
+      "owner": "masterdata.organization",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "location",
+      "file_name": "location.yaml",
+      "table_name": "locations",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "location",
+      "owner": "masterdata.location",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [
+        "code",
+        "name",
+        "location_class_id"
+      ],
+      "change_fields": [
+        "code",
+        "name",
+        "location_type",
+        "status",
+        "parent_id"
+      ],
+      "mastered_by": [
+        {
+          "field": "code",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        },
+        {
+          "field": "name",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        },
+        {
+          "field": "location_class_id",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        }
+      ],
+      "dq_rules": [
+        "location_class_required",
+        "location_code_required",
+        "location_name_required"
+      ]
+    },
+    {
+      "id": "location_class",
+      "file_name": "location_class.yaml",
+      "table_name": "location_classes",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "location",
+      "owner": "masterdata.location",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "location_format",
+      "file_name": "location_format.yaml",
+      "table_name": "location_formats",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "location",
+      "owner": "masterdata.location",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "location_fulfillment_profile",
+      "file_name": "location_fulfillment_profile.yaml",
+      "table_name": "location_fulfillment_profiles",
+      "bo_category": "master_data",
+      "bo_type": "document_header",
+      "kind": "business",
+      "domain": "warehouse",
+      "owner": "masterdata.warehouse",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "lock_code",
+      "file_name": "lock_code.yaml",
+      "table_name": "lock_codes",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "location",
+      "owner": "masterdata.location",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "measuring_point",
+      "file_name": "measuring_point.yaml",
+      "table_name": "measuring_points",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "asset",
+      "owner": "masterdata.asset",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "member_tier",
+      "file_name": "member_tier.yaml",
+      "table_name": "member_tiers",
+      "bo_category": "master_data",
+      "bo_type": "document_header",
+      "kind": "business",
+      "domain": "retail",
+      "owner": "masterdata.retail",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "number_sequence",
+      "file_name": "number_sequence.yaml",
+      "table_name": "number_sequences",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "configuration",
+      "domain": "platform_reference",
+      "owner": "masterdata.platform",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "operation_resource_requirement",
+      "file_name": "operation_resource_requirement.yaml",
+      "table_name": "operation_resource_requirements",
+      "bo_category": "transactional",
+      "bo_type": "document_line",
+      "kind": "business",
+      "domain": "manufacturing",
+      "owner": "masterdata.manufacturing",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "org",
+      "file_name": "org.yaml",
+      "table_name": "orgs",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "organization",
+      "owner": "masterdata.organization",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [
+        "name",
+        "code"
+      ],
+      "change_fields": [
+        "name",
+        "code"
+      ],
+      "mastered_by": [
+        {
+          "field": "code",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        },
+        {
+          "field": "name",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        }
+      ],
+      "dq_rules": [
+        "org_code_required",
+        "org_code_unique",
+        "org_name_required"
+      ]
+    },
+    {
+      "id": "org_functions",
+      "file_name": "org_functions.yaml",
+      "table_name": "org_functions",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "organization",
+      "owner": "masterdata.organization",
+      "sharing": "tenant",
+      "tenancy": "exempt",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "org_hierarchy_def",
+      "file_name": "org_hierarchy_def.yaml",
+      "table_name": "org_hierarchy_defs",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "organization",
+      "owner": "masterdata.organization",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [
+        "code",
+        "name"
+      ],
+      "change_fields": [
+        "code",
+        "name",
+        "purpose",
+        "scope_entity",
+        "is_default",
+        "status"
+      ],
+      "mastered_by": [
+        {
+          "field": "code",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        },
+        {
+          "field": "name",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        }
+      ],
+      "dq_rules": [
+        "org_hierarchy_def_code_required",
+        "org_hierarchy_def_code_unique",
+        "org_hierarchy_def_name_required",
+        "org_hierarchy_def_purpose_required",
+        "org_hierarchy_def_scope_required"
+      ]
+    },
+    {
+      "id": "org_role_assignment",
+      "file_name": "org_role_assignment.yaml",
+      "table_name": "org_role_assignments",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "organization",
+      "owner": "masterdata.organization",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [
+        "org_id",
+        "role_code"
+      ],
+      "change_fields": [
+        "org_entity",
+        "org_id",
+        "role_code",
+        "assignee_type",
+        "assignee_id",
+        "is_primary",
+        "effective_from",
+        "effective_to",
+        "status"
+      ],
+      "mastered_by": [
+        {
+          "field": "org_id",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        },
+        {
+          "field": "role_code",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        }
+      ],
+      "dq_rules": [
+        "org_role_assignment_assignee_id_required",
+        "org_role_assignment_assignee_type_required",
+        "org_role_assignment_effective_from_required",
+        "org_role_assignment_org_id_required",
+        "org_role_assignment_org_required",
+        "org_role_assignment_role_required"
+      ]
+    },
+    {
+      "id": "org_unit",
+      "file_name": "org_unit.yaml",
+      "table_name": "org_unit",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "organization",
+      "owner": "masterdata.organization",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [
+        "code",
+        "name",
+        "security_org_id"
+      ],
+      "change_fields": [
+        "code",
+        "name",
+        "security_org_id"
+      ],
+      "mastered_by": [
+        {
+          "field": "code",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        },
+        {
+          "field": "name",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        },
+        {
+          "field": "security_org_id",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        }
+      ],
+      "dq_rules": [
+        "org_unit_code_required",
+        "org_unit_code_unique",
+        "org_unit_name_required",
+        "org_unit_security_org_required"
+      ]
+    },
+    {
+      "id": "pack_spec",
+      "file_name": "pack_spec.yaml",
+      "table_name": "pack_specs",
+      "bo_category": "configuration",
+      "bo_type": "config",
+      "kind": "business",
+      "domain": "location",
+      "owner": "masterdata.location",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "party",
+      "file_name": "party.yaml",
+      "table_name": "parties",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "party",
+      "owner": "masterdata.party",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [
+        "code",
+        "name"
+      ],
+      "change_fields": [
+        "code",
+        "name",
+        "party_type",
+        "status",
+        "org_id"
+      ],
+      "mastered_by": [
+        {
+          "field": "code",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        },
+        {
+          "field": "name",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        }
+      ],
+      "dq_rules": [
+        "party_code_required",
+        "party_code_unique",
+        "party_name_required"
+      ]
+    },
+    {
+      "id": "payment_term",
+      "file_name": "payment_term.yaml",
+      "table_name": "payment_terms",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "reference",
+      "domain": "finance",
+      "owner": "masterdata.finance",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "position",
+      "file_name": "position.yaml",
+      "table_name": "position",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "organization",
+      "owner": "masterdata.organization",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "process_instruction",
+      "file_name": "process_instruction.yaml",
+      "table_name": "process_instructions",
+      "bo_category": "transactional",
+      "bo_type": "document_line",
+      "kind": "business",
+      "domain": "manufacturing",
+      "owner": "masterdata.manufacturing",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "promotion_rule",
+      "file_name": "promotion_rules.yaml",
+      "table_name": "promotion_rules",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "retail",
+      "owner": "masterdata.retail",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "rate_card",
+      "file_name": "rate_card.yaml",
+      "table_name": "rate_cards",
+      "bo_category": "master_data",
+      "bo_type": "document_header",
+      "kind": "configuration",
+      "domain": "finance",
+      "owner": "masterdata.finance",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "rate_record",
+      "file_name": "rate_record.yaml",
+      "table_name": "rate_records",
+      "bo_category": "configuration",
+      "bo_type": "config",
+      "kind": "configuration",
+      "domain": "finance",
+      "owner": "masterdata.finance",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "rate_table",
+      "file_name": "rate_table.yaml",
+      "table_name": "rate_tables",
+      "bo_category": "configuration",
+      "bo_type": "config",
+      "kind": "configuration",
+      "domain": "finance",
+      "owner": "masterdata.finance",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "rate_type",
+      "file_name": "rate_type.yaml",
+      "table_name": "rate_types",
+      "bo_category": "configuration",
+      "bo_type": "config",
+      "kind": "reference",
+      "domain": "finance",
+      "owner": "masterdata.finance",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "reason_code",
+      "file_name": "reason_code.yaml",
+      "table_name": "reason_codes",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "reference",
+      "domain": "platform_reference",
+      "owner": "masterdata.platform",
+      "sharing": "shared",
+      "tenancy": "shared",
+      "ui_view_config": true,
+      "cde_fields": [
+        "scope",
+        "code",
+        "name"
+      ],
+      "change_fields": [
+        "scope",
+        "code",
+        "name"
+      ],
+      "mastered_by": [
+        {
+          "field": "scope",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        },
+        {
+          "field": "code",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        },
+        {
+          "field": "name",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        }
+      ],
+      "dq_rules": [
+        "reason_code_name_required",
+        "reason_code_scope_code_required",
+        "reason_code_scope_code_unique",
+        "reason_code_scope_required"
+      ]
+    },
+    {
+      "id": "resource",
+      "file_name": "resource.yaml",
+      "table_name": "resources",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "manufacturing",
+      "owner": "masterdata.manufacturing",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [
+        "code",
+        "name",
+        "resource_kind"
+      ],
+      "change_fields": [
+        "code",
+        "name",
+        "resource_kind"
+      ],
+      "mastered_by": [
+        {
+          "field": "code",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        },
+        {
+          "field": "name",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        },
+        {
+          "field": "resource_kind",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        }
+      ],
+      "dq_rules": [
+        "resource_code_required",
+        "resource_code_unique",
+        "resource_name_required"
+      ]
+    },
+    {
+      "id": "resource_group",
+      "file_name": "resource_group.yaml",
+      "table_name": "resource_groups",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "manufacturing",
+      "owner": "masterdata.manufacturing",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "shift",
+      "file_name": "shift.yaml",
+      "table_name": "shifts",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "manufacturing",
+      "owner": "masterdata.manufacturing",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "skill",
+      "file_name": "skill.yaml",
+      "table_name": "skills",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "manufacturing",
+      "owner": "masterdata.manufacturing",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "skill_requirement",
+      "file_name": "skill_requirement.yaml",
+      "table_name": "skill_requirements",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "manufacturing",
+      "owner": "masterdata.manufacturing",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "stock_segment_stocking_policy",
+      "file_name": "stock_segment_stocking_policy.yaml",
+      "table_name": "stock_segment_stocking_policies",
+      "bo_category": "configuration",
+      "bo_type": "config",
+      "kind": "business",
+      "domain": "warehouse",
+      "owner": "masterdata.warehouse",
+      "sharing": "shared",
+      "tenancy": "shared",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "store_calendar",
+      "file_name": "store_calendars.yaml",
+      "table_name": "store_calendars",
+      "bo_category": "master_data",
+      "bo_type": "document_header",
+      "kind": "business",
+      "domain": "retail",
+      "owner": "masterdata.retail",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "store_profile",
+      "file_name": "store_profiles.yaml",
+      "table_name": "store_profiles",
+      "bo_category": "master_data",
+      "bo_type": "document_header",
+      "kind": "business",
+      "domain": "retail",
+      "owner": "masterdata.retail",
+      "sharing": "tenant",
+      "tenancy": "tenant",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "supplier_qualification",
+      "file_name": "supplier_qualification.yaml",
+      "table_name": "supplier_qualification",
+      "bo_category": "master_data",
+      "bo_type": "document_header",
+      "kind": "core",
+      "domain": "party",
+      "owner": "masterdata.party",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "task_kind_profile",
+      "file_name": "task_kind_profile.yaml",
+      "table_name": "task_kind_profiles",
+      "bo_category": "configuration",
+      "bo_type": "config",
+      "kind": "configuration",
+      "domain": "platform_reference",
+      "owner": "masterdata.platform",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "tax_code",
+      "file_name": "tax_code.yaml",
+      "table_name": "tax_codes",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "reference",
+      "domain": "finance",
+      "owner": "masterdata.finance",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [
+        "code",
+        "name",
+        "tax_type",
+        "direction",
+        "tax_treatment",
+        "rounding",
+        "status"
+      ],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "tax_rate",
+      "file_name": "tax_rate.yaml",
+      "table_name": "tax_rates",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "configuration",
+      "domain": "finance",
+      "owner": "masterdata.finance",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "transport_equipment_group",
+      "file_name": "transport_equipment_group.yaml",
+      "table_name": "transport_equipment_groups",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "transport",
+      "owner": "masterdata.transport",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "transport_lane",
+      "file_name": "transport_lane.yaml",
+      "table_name": "transport_lanes",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "transport",
+      "owner": "masterdata.transport",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "transport_mode",
+      "file_name": "transport_mode.yaml",
+      "table_name": "transport_modes",
+      "bo_category": "configuration",
+      "bo_type": "config",
+      "kind": "business",
+      "domain": "transport",
+      "owner": "masterdata.transport",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "transport_service",
+      "file_name": "transport_service.yaml",
+      "table_name": "transport_services",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "transport",
+      "owner": "masterdata.transport",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "transport_zone",
+      "file_name": "transport_zone.yaml",
+      "table_name": "transport_zones",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "business",
+      "domain": "transport",
+      "owner": "masterdata.transport",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "uom",
+      "file_name": "uom.yaml",
+      "table_name": "uoms",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "reference",
+      "domain": "finance",
+      "owner": "masterdata.finance",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [
+        "code",
+        "name",
+        "status"
+      ],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "vendor_account",
+      "file_name": "vendor_account.yaml",
+      "table_name": "vendor_accounts",
+      "bo_category": "master_data",
+      "bo_type": "master_data",
+      "kind": "core",
+      "domain": "party",
+      "owner": "masterdata.party",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [
+        "relation_id",
+        "name",
+        "supplier_type",
+        "tax_classification_id",
+        "default_payment_term_id",
+        "default_outsourcing_location_id",
+        "invoice_match_mode"
+      ],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "work_definition",
+      "file_name": "work_definition.yaml",
+      "table_name": "work_definitions",
+      "bo_category": "master_data",
+      "bo_type": "document_header",
+      "kind": "core",
+      "domain": "manufacturing",
+      "owner": "masterdata.manufacturing",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [
+        "code",
+        "name",
+        "revision"
+      ],
+      "change_fields": [
+        "code",
+        "name",
+        "revision"
+      ],
+      "mastered_by": [
+        {
+          "field": "code",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        },
+        {
+          "field": "name",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        },
+        {
+          "field": "revision",
+          "source": "*",
+          "compose": [
+            "most_recent",
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        }
+      ],
+      "dq_rules": [
+        "work_definition_code_required",
+        "work_definition_name_required",
+        "work_definition_revision_required"
+      ]
+    },
+    {
+      "id": "work_definition_operation",
+      "file_name": "work_definition_operation.yaml",
+      "table_name": "work_definition_operations",
+      "bo_category": "transactional",
+      "bo_type": "document_line",
+      "kind": "business",
+      "domain": "manufacturing",
+      "owner": "masterdata.manufacturing",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "workflow",
+      "file_name": "workflow.yaml",
+      "table_name": "workflows",
+      "bo_category": "configuration",
+      "bo_type": "config",
+      "kind": "configuration",
+      "domain": "platform_reference",
+      "owner": "masterdata.platform",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    }
+  ]
+}

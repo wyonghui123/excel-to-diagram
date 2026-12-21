@@ -1365,6 +1365,10 @@ class MetaObject:
     # 每项：{field, source, compose[], on_conflict}；compose 强制显式，无默认值。
     mastered_by: List[Dict[str, Any]] = field(default_factory=list)
 
+    # [EM-P0-1 2026-12-18] 主数据治理画像（只读治理元数据，不改写 bo_category /
+    # is_master_data() 能力语义；范围/词表见 meta/config/masterdata_scope.yaml）。
+    master_data_profile: Dict[str, Any] = field(default_factory=dict)
+
     ui_view_config: UIViewConfig = field(default_factory=UIViewConfig)
     ui_view_configs: Dict[str, UIViewConfig] = field(default_factory=dict)
     authorization: Optional[Dict] = None
@@ -1457,6 +1461,8 @@ class MetaObject:
     # [租户 P1 2026-11-17] 租户归属声明：tenant / platform / exempt。
     # 空 = 由 `schema_generator.resolve_tenancy()` 按 tenancy.py 分类 + semantics.category 推断。
     tenancy: str = ''
+    # [EM-P0-2 2026-12-18] tenancy: exempt 的声明理由（只读元数据，L9 校验用）
+    tenancy_reason: str = ''
 
     # [G7 2026-11-02] YAML 显式声明「需要状态机」：优先于分类模板的
     # default_state_machine；供通用更新路径做 status 迁移守卫。
@@ -1492,6 +1498,9 @@ class MetaObject:
     # 不参与比较与打印，避免影响既有 dataclass 相等性 / 日志。
     raw_declaration: Dict[str, Any] = field(
         default_factory=dict, repr=False, compare=False)
+
+    # [EM-P0-1 2026-12-18] 来源 YAML 文件名（只读派生，用于登记清单 file_name）
+    source_file: str = field(default="", repr=False, compare=False)
 
     def __post_init__(self):
         """初始化时自动应用分类模板"""
@@ -1772,6 +1781,10 @@ class MetaObject:
     def is_master_data(self) -> bool:
         """判断是否为主数据型BO"""
         return self.bo_category == BusinessObjectCategory.MASTER_DATA
+
+    def is_masterdata_governed(self) -> bool:
+        """是否登记了主数据治理画像（与能力语义 ``is_master_data`` 正交）。"""
+        return bool(self.master_data_profile)
     
     def is_analytical(self) -> bool:
         """判断是否为分析型BO"""

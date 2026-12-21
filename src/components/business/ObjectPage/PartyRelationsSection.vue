@@ -186,7 +186,7 @@ const {
   metaService,
   boService,
   can,
-  authStore,
+  authStore: props.authStore,
   hasRealObjectId
 })
 

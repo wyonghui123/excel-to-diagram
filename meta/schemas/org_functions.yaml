@@ -1,0 +1,148 @@
+# [EM-P0-2 2026-12-18] 组织职能登记（复用 v073 org_functions 既有表，不新建表/不改结构）
+id: org_functions
+name: 组织职能
+table_name: org_functions
+tenancy: exempt
+tenancy_reason: 组织职能是 orgs 的附属映射表，orgs 已按租户隔离，本表不重复 tenant_id（v073 既定结构）。
+skip_generic_api: true
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+description: 组织职能映射（一个 org 可兼具多个职能；唯一写入方 org_function_service）
+display_name_field: function_type
+
+semantics:
+  category: master_data
+  meaning: 组织职能
+  business_key: [org_id, function_type]
+  aliases:
+    - 组织职能
+    - OrgFunction
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics: {primary_key: true, meaning: 自增主键}
+  - id: org_id
+    name: 组织
+    type: integer
+    db_column: org_id
+    required: true
+    description: 所属组织（orgs.id）
+    semantics:
+      meaning: 组织引用
+      display: {type: association, target_type: org, display_field: name}
+    value_help:
+      source: {type: bo, target_bo: org, value_field: id, display_field: name}
+    ui: {widget: select, relation: org}
+  - id: function_type
+    name: 职能类型
+    type: string
+    db_column: function_type
+    required: true
+    max_length: 50
+    description: 职能码（值域唯一真源 meta/core/org_function.py::ALL，与元数据枚举 org_function_type 双向 parity）
+    semantics:
+      meaning: 组织业务职能
+      enum_type_ref: org_function_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: org_function_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      enum_type: org_function_type
+  - id: is_primary
+    name: 是否主职能
+    type: boolean
+    db_column: is_primary
+    required: true
+    default: false
+    description: 同一组织最多一个主职能（服务层唯一校验，不在本表建部分唯一索引）
+    semantics: {meaning: 是否主职能}
+    ui: {widget: switch}
+  - id: effective_from
+    name: 生效开始
+    type: datetime
+    db_column: effective_from
+    description: 生效起始时间
+    semantics: {meaning: 生效起}
+    ui: {widget: datetime}
+  - id: effective_to
+    name: 生效结束
+    type: datetime
+    db_column: effective_to
+    description: 生效结束时间（含边界由服务口径决定）
+    semantics: {meaning: 生效止}
+    ui: {widget: datetime}
+
+indexes:
+  - name: ux_org_functions_org_type
+    fields: [org_id, function_type]
+    unique: true
+  - name: idx_org_functions_org
+    fields: [org_id]
+  - name: idx_org_functions_type
+    fields: [function_type]
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+
+ui_view_config:
+  version: 1
+  list:
+    columns:
+      - field: org_id
+        width: 140
+        filterable: true
+      - field: function_type
+        width: 160
+        filterable: true
+      - field: is_primary
+        width: 110
+      - field: effective_from
+        width: 160
+        format: datetime
+      - field: effective_to
+        width: 160
+        format: datetime
+    searchFields:
+      - function_type
+    defaultSort:
+      field: org_id
+      order: asc
+  detail:
+    layout: tabs
+    title: 组织职能详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - org_id
+          - function_type
+          - is_primary
+          - effective_from
+          - effective_to
+
+master_data_profile:
+  kind: core
+  domain: organization
+  owner: masterdata.organization
+  sharing: tenant

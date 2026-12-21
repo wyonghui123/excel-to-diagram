@@ -909,3 +909,8 @@ seeds:
     - location_fulfillment_profile:resume
     - location_fulfillment_profile:disable
     - location_fulfillment_profile:enable
+master_data_profile:
+  kind: business
+  domain: warehouse
+  owner: masterdata.warehouse
+  sharing: tenant

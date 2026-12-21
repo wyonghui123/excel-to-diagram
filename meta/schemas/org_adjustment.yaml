@@ -1,0 +1,672 @@
+# [OD-P3 2026-12-18] 组织调整单（生效日期驱动的组织版本变更单据头）
+# 依据: docs/specs/spec-org-domain-unification-2026-12-18.md §2.5 / §2.11.3
+# 口径:
+#   · 状态机 draft → submitted → approved → published；draft/submitted/approved → cancelled；
+#   · approve 不直接应用；publish/apply 仅在 effective_date <= as_of 时进行（否则 NOT_EFFECTIVE）；
+#   · status='published' 仅在全部明细应用成功后写入；失败整单回滚保持 approved + retry 字段；
+#   · 状态更新统一走共享状态引擎 apply_state，服务不手写 UPDATE status。
+id: org_adjustment
+name: 组织调整单
+table_name: org_adjustments
+tenancy: tenant
+description: 组织调整单头（生效版本与组织调整唯一入口）
+display_name_field: adjustment_no
+aspects: [audit_aspect]
+
+document:
+  number_field: adjustment_no
+  business_date_field: effective_date
+  state_field: status
+  numbering:
+    id: default
+    date_field: effective_date
+  line_object: org_adjustment_item
+  line_parent_field: adjustment_id
+
+authorization:
+  check: true
+  permissions:
+    read: org_adjustment:read
+    list: org_adjustment:read
+    create: org_adjustment:create
+    update: org_adjustment:update
+
+semantics:
+  meaning: 组织调整单
+  category: business_document
+  business_key: [adjustment_no]
+  display_name_field: adjustment_no
+  aliases:
+    - 组织调整单
+    - 组织变更单
+    - OrgAdjustment
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: org_adjustment_items
+      foreign_key: adjustment_id
+      message: 调整单明细随头保留；未生效可取消，已生效不删除
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: false
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true
+
+actions:
+  - id: org_adjustment_read
+    name: 查询组织调整单
+    type: crud
+    method: GET
+    path: "/api/v1/org_adjustments/{id}"
+    description: 查询单条组织调整单
+    permission: org_adjustment:read
+  - id: org_adjustment_list
+    name: 查询组织调整单列表
+    type: crud
+    method: GET
+    path: "/api/v1/org_adjustments"
+    description: 查询组织调整单列表
+    permission: org_adjustment:read
+  - id: org_adjustment_create
+    name: 新建组织调整单
+    type: crud
+    method: POST
+    path: "/api/v1/org_adjustments"
+    description: 新建组织调整单草稿
+    permission: org_adjustment:create
+  - id: org_adjustment_update
+    name: 更新组织调整单
+    type: crud
+    method: PUT
+    path: "/api/v1/org_adjustments/{id}"
+    description: 更新组织调整单草稿
+    permission: org_adjustment:update
+  - id: org_adjustment_submit
+    name: 提交组织调整单
+    type: business
+    method: POST
+    path: "/api/v1/org_adjustments/{id}/submit"
+    description: draft → submitted（锁定明细并执行同单校验）
+    permission: org_adjustment:submit
+  - id: org_adjustment_approve
+    name: 审批组织调整单
+    type: business
+    method: POST
+    path: "/api/v1/org_adjustments/{id}/approve"
+    description: submitted → approved（待生效，不直接应用）
+    permission: org_adjustment:approve
+  - id: org_adjustment_publish
+    name: 发布组织调整单
+    type: business
+    method: POST
+    path: "/api/v1/org_adjustments/{id}/publish"
+    description: approved → published（仅 effective_date <= as_of 时应用全部明细）
+    permission: org_adjustment:publish
+  - id: org_adjustment_cancel
+    name: 取消组织调整单
+    type: business
+    method: POST
+    path: "/api/v1/org_adjustments/{id}/cancel"
+    description: draft/submitted/approved → cancelled（终态）
+    permission: org_adjustment:cancel
+
+action_runtime:
+  # [OM-UI-P3 2026-12-19] 向导保存草稿：头 + 明细一次 action 调用（不新增写 facade）
+  - action_ref: org_adjustment.create
+    service: "meta.services.org_adjustment_service:OrgAdjustmentService"
+    method: create_draft_with_items
+    arg_map:
+      title: "{params.title}"
+      effective_date: "{params.effective_date}"
+      scope_entities: "{params.scope_entities}"
+      reason: "{params.reason}"
+      items: "{params.items}"
+      actor: "{actor}"
+    permission: org_adjustment:create
+    description: 创建组织调整单草稿（含明细）
+    reason: 向导一次保存头与明细，明细校验/归一复用 OrgAdjustmentService.add_item
+    governance: audit
+    idempotent: false
+    error_map:
+      ORG_ADJUSTMENT_ITEM_INVALID: ORG_ADJUSTMENT_ITEM_INVALID
+      ORG_ADJUSTMENT_DATA_CONFLICT: ORG_ADJUSTMENT_DATA_CONFLICT
+  - action_ref: org_adjustment.submit
+    service: "meta.services.org_adjustment_service:OrgAdjustmentService"
+    method: submit
+    arg_map: {adjustment_id: "{id}", actor: "{actor}"}
+    permission: org_adjustment:submit
+    description: 组织调整单提交
+    reason: 需在提交前执行同单互斥/树/分类校验并锁定明细
+    governance: audit
+    idempotent: false
+    error_map:
+      ORG_ADJUSTMENT_STATE_INVALID: ORG_ADJUSTMENT_STATE_INVALID
+      ORG_ADJUSTMENT_ITEM_INVALID: ORG_ADJUSTMENT_ITEM_INVALID
+  - action_ref: org_adjustment.approve
+    service: "meta.services.org_adjustment_service:OrgAdjustmentService"
+    method: approve
+    arg_map: {adjustment_id: "{id}", actor: "{actor}"}
+    permission: org_adjustment:approve
+    description: 组织调整单审批
+    reason: 需记录审批人/时间且不直接应用
+    governance: audit
+    idempotent: false
+    error_map:
+      ORG_ADJUSTMENT_STATE_INVALID: ORG_ADJUSTMENT_STATE_INVALID
+      ORG_ADJUSTMENT_ITEM_INVALID: ORG_ADJUSTMENT_ITEM_INVALID
+  - action_ref: org_adjustment.publish
+    service: "meta.services.org_adjustment_service:OrgAdjustmentService"
+    method: publish
+    arg_map: {adjustment_id: "{id}", actor: "{actor}"}
+    permission: org_adjustment:publish
+    description: 组织调整单发布/生效
+    reason: 需整单事务应用明细、写版本并回滚失败项
+    governance: audit
+    idempotent: true
+    error_map:
+      ORG_ADJUSTMENT_STATE_INVALID: ORG_ADJUSTMENT_STATE_INVALID
+      ORG_ADJUSTMENT_NOT_EFFECTIVE: ORG_ADJUSTMENT_NOT_EFFECTIVE
+      ORG_ADJUSTMENT_ITEM_INVALID: ORG_ADJUSTMENT_ITEM_INVALID
+      ORG_ADJUSTMENT_APPLY_FAILED: ORG_ADJUSTMENT_APPLY_FAILED
+  - action_ref: org_adjustment.cancel
+    service: "meta.services.org_adjustment_service:OrgAdjustmentService"
+    method: cancel
+    arg_map: {adjustment_id: "{id}", actor: "{actor}", reason: "{params.reason}"}
+    permission: org_adjustment:cancel
+    description: 组织调整单取消
+    reason: 仅未生效可取消并记录取消原因
+    governance: audit
+    idempotent: true
+    error_map:
+      ORG_ADJUSTMENT_STATE_INVALID: ORG_ADJUSTMENT_STATE_INVALID
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: adjustment_no
+    name: 调整单号
+    type: string
+    db_column: adjustment_no
+    required: true
+    unique: true
+    max_length: 40
+    description: 调整单业务编号（唯一，生成后不可修改）
+    semantics:
+      readonly_always: true
+      meaning: 组织调整单业务编号
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      editable: false
+
+  - id: title
+    name: 标题
+    type: string
+    db_column: title
+    required: true
+    max_length: 200
+    description: 调整单标题
+    semantics:
+      meaning: 调整单标题
+      searchable: true
+    ui:
+      widget: input
+
+  - id: effective_date
+    name: 生效日期
+    type: date
+    db_column: effective_date
+    required: true
+    description: 生效日期（半开区间起点；到期前保持 approved）
+    semantics:
+      meaning: 调整生效日期
+      filterable: true
+      filter_type: date
+      filter_label: 生效日期
+      filter_scope: local
+    ui:
+      widget: date
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 20
+    description: 调整单状态 draft/submitted/approved/published/cancelled
+    enum_values:
+      - value: draft
+        label: 草稿
+        color: info
+        category: draft
+        is_initial: true
+      - value: submitted
+        label: 已提交
+        color: primary
+        category: active
+      - value: approved
+        label: 已审批
+        color: warning
+        category: active
+      - value: published
+        label: 已发布
+        color: success
+        category: active
+      - value: cancelled
+        label: 已取消
+        color: danger
+        category: terminal
+    semantics:
+      meaning: 调整单生命周期状态
+      enum_type_ref: org_adjustment_status
+    value_help:
+      source:
+        type: enum
+        enum_type_id: org_adjustment_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      enum_type: org_adjustment_status
+      filterable: true
+
+  - id: scope_entities
+    name: 范围实体
+    type: string
+    db_column: scope_entities
+    required: true
+    default: org
+    max_length: 16
+    description: 调整范围实体类型 org/org_unit/mixed
+    enum_values:
+      - value: org
+        label: 组织(orgs)
+        color: primary
+        is_initial: true
+      - value: org_unit
+        label: 人事组织(org_unit)
+        color: info
+      - value: mixed
+        label: 混合
+        color: warning
+    value_help:
+      source:
+        type: enum
+        enum_type_id: org_adjustment_scope_entities
+    semantics:
+      meaning: 调整范围实体
+    ui:
+      widget: select
+      filterable: true
+
+  - id: reason
+    name: 调整原因
+    type: text
+    db_column: reason
+    nullable: true
+    description: 调整原因/补偿说明
+    semantics:
+      meaning: 调整原因
+      searchable: true
+    ui:
+      widget: textarea
+
+  - id: compensates_adjustment_id
+    name: 补偿原单
+    type: integer
+    db_column: compensates_adjustment_id
+    nullable: true
+    description: 补偿调整单指向的原调整单（回退不修改已发布历史）
+    semantics:
+      meaning: 被补偿调整单引用
+      display:
+        type: association
+        target_type: org_adjustment
+        display_field: adjustment_no
+    ui:
+      widget: select
+      relation: org_adjustment
+      clearable: true
+
+  - id: retry_count
+    name: 生效重试次数
+    type: integer
+    db_column: retry_count
+    required: true
+    default: 0
+    description: 生效作业失败重试次数
+    semantics:
+      readonly_always: true
+      meaning: 生效重试次数
+    ui:
+      widget: number
+      editable: false
+
+  - id: last_error
+    name: 最近失败原因
+    type: text
+    db_column: last_error
+    nullable: true
+    description: 最近一次生效失败的错误信息
+    semantics:
+      readonly_always: true
+      meaning: 最近失败原因
+    ui:
+      widget: textarea
+      editable: false
+
+  - id: last_attempt_at
+    name: 最近尝试时间
+    type: datetime
+    db_column: last_attempt_at
+    nullable: true
+    description: 最近一次生效作业尝试时间
+    semantics:
+      readonly_always: true
+      meaning: 最近尝试时间
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: submitted_by
+    name: 提交人
+    type: integer
+    db_column: submitted_by
+    nullable: true
+    description: 提交人 ID
+    semantics:
+      readonly_always: true
+      meaning: 提交人
+    ui:
+      widget: number
+      editable: false
+
+  - id: submitted_at
+    name: 提交时间
+    type: datetime
+    db_column: submitted_at
+    nullable: true
+    description: 提交时刻
+    semantics:
+      readonly_always: true
+      meaning: 提交时间
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: approved_by
+    name: 审批人
+    type: integer
+    db_column: approved_by
+    nullable: true
+    description: 审批人 ID
+    semantics:
+      readonly_always: true
+      meaning: 审批人
+    ui:
+      widget: number
+      editable: false
+
+  - id: approved_at
+    name: 审批时间
+    type: datetime
+    db_column: approved_at
+    nullable: true
+    description: 审批时刻
+    semantics:
+      readonly_always: true
+      meaning: 审批时间
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: published_by
+    name: 发布人
+    type: integer
+    db_column: published_by
+    nullable: true
+    description: 生效发布人 ID
+    semantics:
+      readonly_always: true
+      meaning: 发布人
+    ui:
+      widget: number
+      editable: false
+
+  - id: published_at
+    name: 发布时间
+    type: datetime
+    db_column: published_at
+    nullable: true
+    description: 生效发布时刻
+    semantics:
+      readonly_always: true
+      meaning: 发布时间
+    ui:
+      widget: datetime
+      editable: false
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+states:
+  - {code: draft, label: 草稿, category: initial, seq: 1}
+  - {code: submitted, label: 已提交, category: normal, seq: 2}
+  - {code: approved, label: 已审批, category: normal, seq: 3}
+  - {code: published, label: 已发布, category: terminal, seq: 4}
+  - {code: cancelled, label: 已取消, category: terminal, seq: 5}
+
+transitions:
+  - action: submit
+    from: [draft]
+    to: submitted
+  - action: approve
+    from: [submitted]
+    to: approved
+  - action: publish
+    from: [approved]
+    to: published
+  - action: cancel
+    from: [draft, submitted, approved]
+    to: cancelled
+
+field_policies:
+  - id: org_adjustment_draft_readonly
+    fields: [adjustment_no]
+    when: {state: [draft]}
+    effect: readonly
+  - id: org_adjustment_locked_readonly
+    fields: [adjustment_no, title, effective_date, scope_entities, reason, compensates_adjustment_id]
+    when: {state: [submitted]}
+    effect: readonly
+  - id: org_adjustment_approved_readonly
+    fields: [adjustment_no, title, effective_date, scope_entities, reason, compensates_adjustment_id]
+    when: {state: [approved]}
+    effect: readonly
+  - id: org_adjustment_published_readonly
+    fields: [adjustment_no, title, effective_date, scope_entities, reason, compensates_adjustment_id]
+    when: {state: [published]}
+    effect: readonly
+  - id: org_adjustment_cancelled_readonly
+    fields: [adjustment_no, title, effective_date, scope_entities, reason, compensates_adjustment_id]
+    when: {state: [cancelled]}
+    effect: readonly
+
+indexes:
+  - fields: [adjustment_no]
+    unique: true
+    name: idx_org_adjustment_no
+  - fields: [status, effective_date]
+    name: idx_org_adjustment_due
+  - fields: [compensates_adjustment_id]
+    name: idx_org_adjustment_compensates
+
+relations:
+  - id: adjustment_to_compensated
+    name: 补偿原单
+    type: reference
+    target: org_adjustment
+    source_field: compensates_adjustment_id
+    target_field: id
+    cardinality: N:1
+    description: 补偿调整单引用原调整单（可空）
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    title: 组织调整单
+    # [OM-UI-P0 2026-12-19] 调整单只读读模型（薄委托 org_structure_api；写动作走 action_runtime）
+    data_source:
+      url: /api/v1/org-structure/adjustments
+      method: get
+      items_path: data.items
+      total_path: data.total
+      params_map:
+        page: page
+        page_size: page_size
+        id__in: id__in
+        status: status
+        scope_entities: scope_entities
+        effective_from: effective_from
+        effective_to: effective_to
+        as_of: as_of
+        include_history: include_history
+      params_from_context:
+        as_of: as_of
+        include_history: include_history
+    columns:
+      - { field: adjustment_no, width: 170, sortable: true }
+      - { field: title, width: 220 }
+      - { field: effective_date, width: 120, sortable: true }
+      - { field: scope_entities, width: 100, filterable: true, filter_type: select }
+      - { field: status, width: 100, filterable: true, filter_type: select }
+      - { field: retry_count, width: 90 }
+    filters:
+      - { field: status, label: 状态, type: select }
+      - { field: scope_entities, label: 范围实体, type: select }
+    actions:
+      - id: create
+        label: 新建调整单
+        icon: plus
+        type: primary
+        permission: org_adjustment:create
+    defaultSort:
+      field: effective_date
+      order: desc
+  form:
+    title: 组织调整单
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [adjustment_no, title]
+          - fields: [effective_date, scope_entities]
+          - fields: [status, compensates_adjustment_id]
+          - fields: [reason]
+  detail:
+    layout: tabs
+    title: "组织调整单 {record.adjustment_no}"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [adjustment_no, title, effective_date, status, scope_entities, reason,
+                 compensates_adjustment_id, retry_count, last_error, last_attempt_at,
+                 submitted_by, submitted_at, approved_by, approved_at, published_by, published_at]
+      - id: items
+        label: 调整明细
+        type: child
+        child_object: org_adjustment_item
+        parent_field: adjustment_id
+
+ui_actions:
+  submit:
+    label: 提交
+    icon: send
+    type: primary
+    permission: org_adjustment:submit
+    action: org_adjustment.submit
+    visible_when: "status == 'draft'"
+  approve:
+    label: 审批
+    icon: check_circle
+    type: primary
+    permission: org_adjustment:approve
+    action: org_adjustment.approve
+    visible_when: "status == 'submitted'"
+  publish:
+    label: 立即生效
+    icon: play_circle
+    type: secondary
+    permission: org_adjustment:publish
+    action: org_adjustment.publish
+    visible_when: "status == 'approved'"
+    confirm_message: 确认立即生效该调整单？
+  cancel:
+    label: 取消
+    icon: close
+    type: danger
+    permission: org_adjustment:cancel
+    action: org_adjustment.cancel
+    visible_when: "status == 'draft' or status == 'submitted' or status == 'approved'"
+    confirm_message: 确认取消该调整单？
+    input_fields:
+      - field: reason
+        label: 取消原因
+        type: textarea
+        required: true
+        placeholder: 请输入取消原因
+
+seeds:
+  permissions:
+    - org_adjustment:read
+    - org_adjustment:create
+    - org_adjustment:update
+    - org_adjustment:submit
+    - org_adjustment:approve
+    - org_adjustment:publish
+    - org_adjustment:cancel

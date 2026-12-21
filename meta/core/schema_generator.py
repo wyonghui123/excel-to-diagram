@@ -850,6 +850,9 @@ class SchemaGenerator:
         #   source_field）。此前 source_field 被完全忽略，导致
         #   "adjustments.original_result_id → calc_result" 只能推出 calc_result_id 的错误列。
         fk_column = relation.source_field or "{0}_id".format(relation.target_object)
+        # code 型关系（target_field != id）不生成 DDL 外键，由运行时守卫校验
+        if getattr(relation, "target_field", None) not in (None, "", "id"):
+            return None
         target_obj = registry.get(relation.target_object)
         # SQLite 的 FK 父表必须是实表；指向视图会让任何 DML / foreign_key_check
         # 直接抛 "foreign key mismatch"（见 v426）。视图型目标仅保留逻辑关系。
@@ -1463,6 +1466,8 @@ class SchemaMigrator:
                 continue
             if relation.cardinality not in ('N:1', '1:1'):
                 continue
+            if getattr(relation, 'target_field', None) not in (None, '', 'id'):
+                continue  # code 型关系由运行时守卫校验，不建 DDL 外键
             fk_column = relation.source_field or '{0}_id'.format(
                 relation.target_object)
             if fk_column in actual:

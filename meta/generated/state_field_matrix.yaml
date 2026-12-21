@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: e16a1c82d000
+version: 3f18f4934f1c
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 106
-  covered: 106
+  total: 113
+  covered: 113
   uncovered: []
 objects:
   absence_certification:
@@ -1915,6 +1915,473 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  expense_advance:
+    schema: expense_advance.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      all:
+        readonly:
+        - approval_task_id
+        - outstanding_amount
+        - paid_at
+        - settled_amount
+        - status
+        - version
+        hidden: []
+        required: []
+        writable_fields: []
+      approved:
+        readonly:
+        - advance_no
+        - amount
+        - currency_id
+        - document_type_id
+        - employee_id
+        - org_id
+        - request_id
+        hidden: []
+        required: []
+        writable_fields: []
+      cancelled:
+        readonly:
+        - advance_no
+        - amount
+        - currency_id
+        - document_type_id
+        - employee_id
+        - org_id
+        - request_id
+        hidden: []
+        required: []
+        writable_fields: []
+      paid:
+        readonly:
+        - advance_no
+        - amount
+        - currency_id
+        - document_type_id
+        - employee_id
+        - org_id
+        - request_id
+        hidden: []
+        required: []
+        writable_fields: []
+      partially_settled:
+        readonly:
+        - advance_no
+        - amount
+        - currency_id
+        - document_type_id
+        - employee_id
+        - org_id
+        - request_id
+        hidden: []
+        required: []
+        writable_fields: []
+      pending_approval:
+        readonly:
+        - advance_no
+        - amount
+        - currency_id
+        - document_type_id
+        - employee_id
+        - org_id
+        - request_id
+        hidden: []
+        required: []
+        writable_fields: []
+      rejected:
+        readonly:
+        - advance_no
+        - amount
+        - currency_id
+        - document_type_id
+        - employee_id
+        - org_id
+        - request_id
+        hidden: []
+        required: []
+        writable_fields: []
+      settled:
+        readonly:
+        - advance_no
+        - amount
+        - currency_id
+        - document_type_id
+        - employee_id
+        - org_id
+        - request_id
+        hidden: []
+        required: []
+        writable_fields: []
+      submitted:
+        readonly:
+        - advance_no
+        - amount
+        - currency_id
+        - document_type_id
+        - employee_id
+        - org_id
+        - request_id
+        hidden: []
+        required: []
+        writable_fields: []
+  expense_budget:
+    schema: expense_budget.yaml
+    state_field: ''
+    posting_state: ''
+    source: declared
+    states:
+      all:
+        readonly:
+        - status
+        hidden: []
+        required: []
+        writable_fields: []
+  expense_claim:
+    schema: expense_claim.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      all:
+        readonly:
+        - advance_applied_amount
+        - approval_status
+        - approved_at
+        - audit_status
+        - card_issuer_payable_amount
+        - closed_at
+        - corporate_paid_amount
+        - employee_payable_amount
+        - net_payable_amount
+        - paid_at
+        - status
+        - submitted_at
+        - total_approved_amount
+        - total_claimed_amount
+        - total_paid_amount
+        - total_short_paid_amount
+        hidden: []
+        required: []
+        writable_fields: []
+      approved:
+        readonly:
+        - claim_no
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_id
+        - policy_snapshot
+        - request_id
+        - requester_employee_id
+        - source
+        hidden: []
+        required: []
+        writable_fields: []
+      audit_pending:
+        readonly:
+        - claim_no
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_id
+        - policy_snapshot
+        - request_id
+        - requester_employee_id
+        - source
+        hidden: []
+        required: []
+        writable_fields: []
+      closed:
+        readonly:
+        - claim_no
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_id
+        - policy_snapshot
+        - request_id
+        - requester_employee_id
+        - source
+        hidden: []
+        required: []
+        writable_fields: []
+      paid:
+        readonly:
+        - claim_no
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_id
+        - policy_snapshot
+        - request_id
+        - requester_employee_id
+        - source
+        hidden: []
+        required: []
+        writable_fields: []
+      pending_approval:
+        readonly:
+        - claim_no
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_id
+        - policy_snapshot
+        - request_id
+        - requester_employee_id
+        - source
+        hidden: []
+        required: []
+        writable_fields: []
+      ready_for_payment:
+        readonly:
+        - claim_no
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_id
+        - policy_snapshot
+        - request_id
+        - requester_employee_id
+        - source
+        hidden: []
+        required: []
+        writable_fields: []
+      rejected:
+        readonly:
+        - claim_no
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_id
+        - policy_snapshot
+        - request_id
+        - requester_employee_id
+        - source
+        hidden: []
+        required: []
+        writable_fields: []
+      submitted:
+        readonly:
+        - claim_no
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_id
+        - policy_snapshot
+        - request_id
+        - requester_employee_id
+        - source
+        hidden: []
+        required: []
+        writable_fields: []
+      withdrawn:
+        readonly:
+        - claim_no
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_id
+        - policy_snapshot
+        - request_id
+        - requester_employee_id
+        - source
+        hidden: []
+        required: []
+        writable_fields: []
+  expense_payment:
+    schema: expense_payment.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      cancelled:
+        readonly:
+        - advance_applied_amount
+        - card_issuer_party_id
+        - claim_id
+        - currency_id
+        - payee_employee_id
+        - payee_type
+        - payment_amount
+        - payment_no
+        hidden: []
+        required: []
+        writable_fields: []
+      exported:
+        readonly:
+        - advance_applied_amount
+        - card_issuer_party_id
+        - claim_id
+        - currency_id
+        - payee_employee_id
+        - payee_type
+        - payment_amount
+        - payment_no
+        hidden: []
+        required: []
+        writable_fields: []
+      failed:
+        readonly:
+        - advance_applied_amount
+        - card_issuer_party_id
+        - claim_id
+        - currency_id
+        - payee_employee_id
+        - payee_type
+        - payment_amount
+        - payment_no
+        hidden: []
+        required: []
+        writable_fields: []
+      paid:
+        readonly:
+        - advance_applied_amount
+        - card_issuer_party_id
+        - claim_id
+        - currency_id
+        - payee_employee_id
+        - payee_type
+        - payment_amount
+        - payment_no
+        hidden: []
+        required: []
+        writable_fields: []
+  expense_policy:
+    schema: expense_policy.yaml
+    state_field: ''
+    posting_state: ''
+    source: declared
+    states:
+      active:
+        readonly:
+        - code
+        - effective_from
+        - scope_id
+        - scope_type
+        hidden: []
+        required: []
+        writable_fields: []
+      retired:
+        readonly:
+        - code
+        - currency_id
+        - effective_from
+        - effective_to
+        - is_audit_required
+        - name
+        - org_id
+        - position_id
+        - receipt_threshold_amount
+        - scope_id
+        - scope_type
+        hidden: []
+        required: []
+        writable_fields: []
+  expense_request:
+    schema: expense_request.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      all:
+        readonly:
+        - approval_task_id
+        - approved_at
+        - status
+        - submitted_at
+        - version
+        hidden: []
+        required: []
+        writable_fields: []
+      approved:
+        readonly:
+        - check_result
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_snapshot
+        - request_no
+        - requester_employee_id
+        hidden: []
+        required: []
+        writable_fields: []
+      cancelled:
+        readonly:
+        - check_result
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_snapshot
+        - request_no
+        - requester_employee_id
+        hidden: []
+        required: []
+        writable_fields: []
+      closed:
+        readonly:
+        - check_result
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_snapshot
+        - request_no
+        - requester_employee_id
+        hidden: []
+        required: []
+        writable_fields: []
+      pending_approval:
+        readonly:
+        - check_result
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_snapshot
+        - request_no
+        - requester_employee_id
+        hidden: []
+        required: []
+        writable_fields: []
+      rejected:
+        readonly:
+        - check_result
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_snapshot
+        - request_no
+        - requester_employee_id
+        hidden: []
+        required: []
+        writable_fields: []
+      submitted:
+        readonly:
+        - check_result
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_snapshot
+        - request_no
+        - requester_employee_id
+        hidden: []
+        required: []
+        writable_fields: []
+      withdrawn:
+        readonly:
+        - check_result
+        - currency_id
+        - document_type_id
+        - org_id
+        - policy_snapshot
+        - request_no
+        - requester_employee_id
+        hidden: []
+        required: []
+        writable_fields: []
   freight_order:
     schema: freight_order.yaml
     state_field: status
@@ -1947,6 +2414,7 @@ objects:
         hidden: []
         required: []
         writable_fields:
+        - carrier_id
         - carrier_name
         - carrier_party_id
         - chargeable_weight
@@ -3430,6 +3898,80 @@ objects:
         - offer_no
         - org_unit_id
         - position_id
+        hidden: []
+        required: []
+        writable_fields: []
+  org_adjustment:
+    schema: org_adjustment.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      approved:
+        readonly:
+        - adjustment_no
+        - compensates_adjustment_id
+        - effective_date
+        - reason
+        - scope_entities
+        - title
+        hidden: []
+        required: []
+        writable_fields: []
+      cancelled:
+        readonly:
+        - adjustment_no
+        - compensates_adjustment_id
+        - effective_date
+        - reason
+        - scope_entities
+        - title
+        hidden: []
+        required: []
+        writable_fields: []
+      draft:
+        readonly:
+        - adjustment_no
+        hidden: []
+        required: []
+        writable_fields:
+        - approved_at
+        - approved_by
+        - compensates_adjustment_id
+        - created_at
+        - effective_date
+        - id
+        - last_attempt_at
+        - last_error
+        - published_at
+        - published_by
+        - reason
+        - retry_count
+        - scope_entities
+        - status
+        - submitted_at
+        - submitted_by
+        - title
+        - updated_at
+      published:
+        readonly:
+        - adjustment_no
+        - compensates_adjustment_id
+        - effective_date
+        - reason
+        - scope_entities
+        - title
+        hidden: []
+        required: []
+        writable_fields: []
+      submitted:
+        readonly:
+        - adjustment_no
+        - compensates_adjustment_id
+        - effective_date
+        - reason
+        - scope_entities
+        - title
         hidden: []
         required: []
         writable_fields: []
@@ -5122,6 +5664,7 @@ objects:
         writable_fields:
         - actual_arrival_date
         - actual_ship_date
+        - carrier_id
         - carrier_name
         - created_at
         - document_category
@@ -5915,6 +6458,7 @@ objects:
         hidden: []
         required: []
         writable_fields:
+        - carrier_id
         - carrier_name
         - created_at
         - id
@@ -5926,6 +6470,7 @@ objects:
         - waybill_no
       posted:
         readonly:
+        - carrier_id
         - carrier_name
         - remark
         - ship_date

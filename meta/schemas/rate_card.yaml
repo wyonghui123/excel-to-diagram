@@ -247,3 +247,65 @@ indexes:
     name: uq_rate_card_code
 
 relations: []
+master_data_profile:
+  kind: configuration
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant
+
+ui_view_config:
+  version: 1
+  list:
+    columns:
+      - field: rate_card_code
+        width: 160
+        filterable: true
+      - field: rate_card_name
+        width: 220
+      - field: supplier_party_id
+        width: 160
+      - field: currency_code
+        width: 100
+      - field: valid_from
+        width: 120
+      - field: valid_to
+        width: 120
+      - field: status
+        width: 100
+        filterable: true
+        filter_type: select
+    searchFields:
+      - rate_card_code
+      - rate_card_name
+    defaultSort:
+      field: rate_card_code
+      order: asc
+  form:
+    title: 费率卡信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [rate_card_code, rate_card_name]
+          - fields: [supplier_party_id, currency_code]
+          - fields: [valid_from, valid_to]
+          - fields: [status]
+      - title: 其他信息
+        columns:
+          - fields: [description]
+  detail:
+    layout: tabs
+    title: "{record.rate_card_name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - rate_card_code
+          - rate_card_name
+          - supplier_party_id
+          - currency_code
+          - valid_from
+          - valid_to
+          - status
+          - description

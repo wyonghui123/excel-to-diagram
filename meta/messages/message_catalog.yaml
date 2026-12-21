@@ -426,3 +426,27 @@ messages:
       zh-CN: "容量比对所需的单位换算缺失"
       en-US: "Unit conversion required for capacity comparison is missing"
     tokens: []
+
+  - code: RUL-0127
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: RATE_RECORD_PERIOD_OVERLAP
+    source: rule
+    persist: always
+    text:
+      zh-CN: "同价目表、同费率类型、同匹配键的运价记录有效期重叠"
+      en-US: "Rate record period overlaps with an existing record for the same rate table, rate type and keys"
+    tokens: []
+
+  - code: RUL-0128
+    type: E
+    kind: feedback
+    disposition: block
+    error_code: RATE_PARTY_MISMATCH
+    source: rule
+    persist: always
+    text:
+      zh-CN: "运价协议往来单位与运价键中的承运商不一致"
+      en-US: "Rate table party does not match the carrier in the rate keys"
+    tokens: []

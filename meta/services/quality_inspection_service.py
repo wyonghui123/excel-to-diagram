@@ -37,6 +37,10 @@ from meta.services.quality_rollup import (
 from meta.core.coercion import now_str, today_str
 from meta.core.parameter_reader import parameter_data_source, read_parameter
 from meta.core.tenant_sql_guard import tenant_condition
+from meta.services.work_definition_inspection_resolver import (
+    resolve_plan_lines_for_operation,
+    resolve_plan_lines_for_plan,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -387,12 +391,21 @@ class QualityInspectionService:
                      supplier_id=None, supplier_site_id=None,
                      equipment_id=None,
                      inspection_type: str = 'receiving',
-                     on_date: Optional[str] = None) -> Optional[dict]:
-        """按组织+物料/类别+设备+供应商匹配已批准计划；返回最佳命中或 None。"""
+                     on_date: Optional[str] = None,
+                     work_definition_operation_id=None) -> Optional[dict]:
+        """按组织+物料/类别+设备+供应商匹配已批准计划；返回最佳命中或 None。
+
+        传入 ``work_definition_operation_id`` 时优先绑定到该工序已批准的检验计划
+        （解析委托 ``work_definition_inspection_resolver``）；无绑定则回退既有口径。
+        """
         if on_date is None:
             on_date = today_str()
-        rows = _rows(
-            self.conn,
+        bound_plan_ids = []
+        if work_definition_operation_id not in (None, ''):
+            binding = resolve_plan_lines_for_operation(
+                self.conn, work_definition_operation_id)
+            bound_plan_ids = list(binding.get('plan_ids') or [])
+        sql = (
             'SELECT %s FROM inspection_plans '
             'WHERE status=\'approved\' AND org_id=? AND inspection_type=? '
             'AND (item_id=? OR (item_id IS NULL AND item_category_id=?) '
@@ -401,12 +414,18 @@ class QualityInspectionService:
             'AND (supplier_id IS NULL OR supplier_id=?) '
             "AND (supplier_site_id IS NULL OR supplier_site_id=?) "
             "AND (equipment_id IS NULL OR equipment_id=?)"
-            % ', '.join(PLAN_COLUMNS),
-            (org_id, inspection_type, item_id,
-             item_category_id if item_category_id not in (None, '') else -1,
-             supplier_id if supplier_id not in (None, '') else -1,
-             supplier_site_id if supplier_site_id not in (None, '') else -1,
-             equipment_id if equipment_id not in (None, '') else -1))
+            % ', '.join(PLAN_COLUMNS))
+        params = [
+            org_id, inspection_type, item_id,
+            item_category_id if item_category_id not in (None, '') else -1,
+            supplier_id if supplier_id not in (None, '') else -1,
+            supplier_site_id if supplier_site_id not in (None, '') else -1,
+            equipment_id if equipment_id not in (None, '') else -1,
+        ]
+        if bound_plan_ids:
+            sql += ' AND id IN (%s)' % ', '.join('?' for _ in bound_plan_ids)
+            params.extend(bound_plan_ids)
+        rows = _rows(self.conn, sql, tuple(params))
         if not rows:
             return None
 
@@ -647,37 +666,10 @@ class QualityInspectionService:
             })
         return lines
 
-    def _plan_lines(self, plan_id) -> list:
-        l_clause, l_extra = tenant_condition(
-            'inspection_plan_lines', self.conn, column_prefix='l.')
-        c_clause, c_extra = tenant_condition(
-            'inspection_characteristics', self.conn, column_prefix='c.')
-        sql = (
-            'SELECT l.line_no, l.characteristic_id, '
-            'l.target_value AS override_target, '
-            'l.lower_limit AS override_lower, l.upper_limit AS override_upper, '
-            'l.uom_id, l.is_required, '
-            'l.sampling_method, l.sample_size, l.sample_qty_per_unit, '
-            'l.sampling_percentage, l.sampling_standard_code, '
-            'l.sampling_standard_edition, l.inspection_level, l.aql, '
-            'c.code AS characteristic_code, c.name AS characteristic_name, '
-            'c.data_type, c.severity, c.target_value, c.lower_limit, '
-            'c.upper_limit, c.uom_id AS default_uom_id '
-            'FROM inspection_plan_lines l '
-            'JOIN inspection_characteristics c ON c.id = l.characteristic_id '
-            'WHERE l.plan_id=?'
-        )
-        params = [plan_id]
-        if l_clause:
-            sql += ' AND ' + l_clause
-            params += l_extra
-        if c_clause:
-            sql += ' AND ' + c_clause
-            params += c_extra
-        sql += ' ORDER BY l.line_no'
-        cursor = _exec(self.conn, sql, tuple(params))
-        columns = [desc[0] for desc in cursor.description]
-        return [dict(zip(columns, row)) for row in cursor.fetchall()]
+    def _plan_lines(self, plan_id, work_definition_operation_id=None) -> list:
+        """计划行投影：唯一实现委托 ``work_definition_inspection_resolver``。"""
+        return resolve_plan_lines_for_plan(
+            self.conn, plan_id, work_definition_operation_id)
 
     def insert_inspection(self, *, source_doc_type: str, inspection_type: str,
                           source_doc_id=None, source_line_id=None,
@@ -695,7 +687,8 @@ class QualityInspectionService:
                           inspection_level=None, aql=None,
                           inspection_date=None, user_id=None,
                           instrument_id=None, equipment_id=None,
-                          check_active: bool = True) -> dict:
+                          check_active: bool = True,
+                          work_definition_operation_id=None) -> dict:
         """插入检验单 + 行快照；返回 {inspection_id, inspection_no, quality_status_before}。
 
         P2-1：抽样快照唯一写入点——调用 sampling_policy_service.resolve_sampling
@@ -829,7 +822,9 @@ class QualityInspectionService:
         }, audit=audit_enabled)
 
         snapshot_rows = list(lines) if lines is not None else (
-            self._snapshot_lines(self._plan_lines(plan_id)) if plan_id else [])
+            self._snapshot_lines(
+                self._plan_lines(plan_id, work_definition_operation_id))
+            if plan_id else [])
         line_repo = MetaRepository(self.conn, 'inspection_line')
         for line in snapshot_rows:
             line_repo.insert({

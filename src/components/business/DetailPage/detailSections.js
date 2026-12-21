@@ -271,15 +271,89 @@ export function buildDetailSections({ entityMeta, effectiveMode, id, internalEdi
           }]
         })
       } else if (tab.type === 'readonly_aggregate') {
+        const rawProps = tab.props || {}
+        const paramsFromContext = tab.params_from_context || rawProps.params_from_context || null
+        // [OM-UI-P2] 口径/来源追溯展示声明（未声明时 traceSpec 不出现，旧分区输出不变）
+        const traceSpec = tab.trace_spec || rawProps.trace_spec || null
         sections.push({
           key: tab.id || 'permission_preview',
           label: tab.label || '权限预览',
           icon: tab.icon || 'lock',
           type: 'readonly_aggregate',
           props: {
-            endpoint: (tab.endpoint || tab.props?.endpoint || '').replace('{id}', String(id)),
-            ...(tab.props || {})
+            ...rawProps,
+            endpoint: (tab.endpoint || rawProps.endpoint || '').replace('{id}', String(id)),
+            ...(paramsFromContext ? { paramsFromContext } : {}),
+            ...(traceSpec ? { traceSpec } : {})
           }
+        })
+      } else if (tab.type === 'remote_tree') {
+        // [OM-UI-P2] 通用远程只读树分区（服务端树，按 as_of 等上下文只读展示；不可勾选）
+        const rawProps = tab.props || {}
+        const pick = (directKey, propKey) => (
+          tab[directKey] !== undefined ? tab[directKey] : rawProps[propKey]
+        )
+        const rawQuery = pick('query', 'query') || {}
+        const interpolatedQuery = {}
+        for (const [k, v] of Object.entries(rawQuery)) {
+          interpolatedQuery[k] = (typeof v === 'string' && v.includes('{id}'))
+            ? v.replace(/\{id\}/g, String(id))
+            : v
+        }
+        const source = {
+          treeEndpoint: tab.endpoint || rawProps.endpoint || '',
+          method: String(pick('method', 'method') || 'get').toLowerCase(),
+          queryParams: interpolatedQuery,
+          nodeIdField: pick('node_id_field', 'node_id_field') || 'id',
+          labelField: pick('label_field', 'label_field') || 'name',
+          codeField: pick('code_field', 'code_field') || 'code',
+          parentField: pick('parent_field', 'parent_field') || 'parent_id',
+          searchParam: pick('search_param', 'search_param') || '',
+          rootParam: pick('root_param', 'root_param') || '',
+          searchPlaceholder: pick('search_placeholder', 'search_placeholder') || '',
+          emptyText: pick('empty_text', 'empty_text') || '暂无数据'
+        }
+        const paramsFromContext = tab.params_from_context || rawProps.params_from_context || null
+        sections.push({
+          key: tab.id || 'remote_tree',
+          label: tab.label || tab.id || '树',
+          icon: tab.icon || 'tree',
+          type: 'remote_tree',
+          display: tab.display || 'always',
+          props: {
+            source,
+            scopeKey: tab.id || 'remote_tree',
+            readonly: true,
+            selectable: false,
+            ...(paramsFromContext ? { paramsFromContext } : {})
+          }
+        })
+      } else if (tab.type === 'remote_table') {
+        // [OM-UI-P0 2026-12-19] 通用远程只读表格分区：接口/参数/列全部声明在 YAML，
+        //   loader 把 query/params_from_context/row_key/columns/empty_text 收入 props（旧对象零新增 key）。
+        const rawProps = tab.props || {}
+        const pick = (directKey, propKey) => (
+          tab[directKey] !== undefined ? tab[directKey] : rawProps[propKey]
+        )
+        const remoteProps = {
+          ...rawProps,
+          endpoint: tab.endpoint || rawProps.endpoint || '',
+          query: pick('query', 'query') || {},
+          paramsFromContext: tab.params_from_context || rawProps.params_from_context || null,
+          rowKey: pick('row_key', 'row_key') || 'id',
+          columns: pick('columns', 'columns') || [],
+          emptyText: pick('empty_text', 'empty_text') || '暂无数据',
+          // [OM-UI-P2 2026-12-19] 行/区声明式动作（复用 input_fields/confirm_message）
+          actions: tab.actions || rawProps.actions || [],
+          readonly: !!(tab.readonly || rawProps.readonly)
+        }
+        sections.push({
+          key: tab.id || 'remote_table',
+          label: tab.label || tab.id || '列表',
+          icon: tab.icon || 'list',
+          type: 'remote_table',
+          display: tab.display || 'always',
+          props: remoteProps
         })
       } else if (tab.type === 'custom') {
         sections.push({

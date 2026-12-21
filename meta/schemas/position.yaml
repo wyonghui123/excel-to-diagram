@@ -149,6 +149,26 @@ actions: []
 
 ui_view_config:
   skip_auto_menu: true
+  # [OM-UI-P0 2026-12-19] 组织管理页「岗位」tab 只读读模型（薄委托 org_structure_api）
+  list:
+    data_source:
+      url: /api/v1/org-structure/positions
+      method: get
+      items_path: data.items
+      total_path: data.total
+      params_map:
+        page: page
+        page_size: page_size
+        id__in: id__in
+        org_unit_id__in: org_unit_id__in
+        security_org_id: security_org_id
+        status: status
+        hiring_status: hiring_status
+        as_of: as_of
+        include_history: include_history
+      params_from_context:
+        as_of: as_of
+        include_history: include_history
 
 # Q13 席位绑定：岗位与权限集的多对多（through 表由 position_permission_set.yaml 生成 DDL）
 associations:
@@ -174,3 +194,8 @@ associations:
         - id: name
           label: 权限集名称
           width: 180
+master_data_profile:
+  kind: core
+  domain: organization
+  owner: masterdata.organization
+  sharing: tenant

@@ -54,6 +54,8 @@ const pageRef = ref(null)
 const bridgeIds = reactive({})
 const bridges = ref([])
 let bridgeSeq = 0
+// [OM-UI-P0 2026-12-19] 新视图模式 scope-resolve 响应状态（hubOptions 过滤策略读取同一引用）
+const scopeResolveState = reactive({ status: 'idle', targets: {}, error: null })
 
 async function loadHubConfig() {
   if (!props.objectType) {
@@ -68,7 +70,14 @@ async function loadHubConfig() {
     const result = await metaService.getUIConfig(props.objectType)
     const hub = result?.success ? result.data?.ui_view_config?.hub : null
     if (hub && Object.keys(hub).length) {
-      const resolvedHub = resolveHubOptions(hub, { menuCode: props.menuCode, bridgeIds })
+      scopeResolveState.status = 'idle'
+      scopeResolveState.targets = {}
+      scopeResolveState.error = null
+      const resolvedHub = resolveHubOptions(hub, {
+        menuCode: props.menuCode,
+        bridgeIds,
+        scopeResolveState
+      })
       if (resolvedHub) {
         bridges.value = resolvedHub.bridges || []
         resolved.value = resolvedHub

@@ -86,6 +86,7 @@ fields:
     pattern: "^[A-Za-z0-9][A-Za-z0-9_\\-]*$"
     description: 身份主体唯一识别号（对外/跨系统唯一；key_template 自动编号 PATY-########）
     semantics:
+      cde: true
       meaning: 身份主体业务编码
       business_key: true
       immutable: true
@@ -101,6 +102,7 @@ fields:
     max_length: 200
     description: 身份显示名（组织名 / 人名）
     semantics:
+      cde: true
       meaning: 身份显示名称
       display_name: true
       searchable: true
@@ -368,3 +370,23 @@ action_runtime:
     idempotent: true
     input_schema: *merge_input
     output_schema: *merge_envelope
+master_data_profile:
+  kind: core
+  domain: party
+  owner: masterdata.party
+  sharing: tenant
+  change_fields:
+    - code
+    - name
+    - party_type
+    - status
+    - org_id
+mastered_by:
+  - field: code
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: reject
+  - field: name
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: manual

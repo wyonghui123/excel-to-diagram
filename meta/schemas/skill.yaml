@@ -546,3 +546,8 @@ category_config:
   update_permission: skill:update
   delete_permission: skill:delete
   owner_auto_permission: false
+master_data_profile:
+  kind: business
+  domain: manufacturing
+  owner: masterdata.manufacturing
+  sharing: tenant

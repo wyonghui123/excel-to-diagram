@@ -40,6 +40,12 @@ def search_value_help(source_type, source_id):
     if source_type == "enum":
         source.enum_type_id = source_id
         source.apply_target_permissions = False
+        depends_on_str = request.args.get("depends_on", "")
+        if depends_on_str:
+            try:
+                source.depends_on = json.loads(depends_on_str)
+            except (json.JSONDecodeError, ValueError):
+                source.depends_on = {}
     elif source_type == "bo":
         source.target_bo = source_id
         source.value_field = request.args.get("value_field", "id")

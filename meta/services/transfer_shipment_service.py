@@ -198,16 +198,37 @@ class TransferShipmentService:
                         field_name='qty', rule='TRS_SHIP_QTY_EXCEEDED')
 
             now = now_str()
-            cursor = tenant_scoped_execute(self.ds, 
-                'INSERT INTO %s (delivery_no, doc_type, direction, order_id, '
-                'order_no, from_location_id, to_location_id, planned_date, '
-                'carrier_name, waybill_no, status, remark, created_at, updated_at) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)' % HEADER_TABLE,
-                [number, DOC_TYPE, DIRECTION, order['id'],
-                 order.get('transfer_order_no'),
-                 order.get('from_location_id'), order.get('to_location_id'),
-                 date, carrier_name, waybill_no,
-                 STATUS_DRAFT, remark, now, now])
+            from meta.services.transport_masterdata_service import (
+                TransportMasterdataService)
+            carrier_fields = TransportMasterdataService(
+                self.ds).resolve_carrier_fields(carrier_name=carrier_name)
+            if carrier_fields.get('carrier_id') is not None:
+                carrier_name = carrier_fields.get('carrier_name')
+                cursor = tenant_scoped_execute(self.ds,
+                    'INSERT INTO %s (delivery_no, doc_type, direction, order_id, '
+                    'order_no, from_location_id, to_location_id, planned_date, '
+                    'carrier_id, carrier_name, waybill_no, status, remark, '
+                    'created_at, updated_at) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    % HEADER_TABLE,
+                    [number, DOC_TYPE, DIRECTION, order['id'],
+                     order.get('transfer_order_no'),
+                     order.get('from_location_id'), order.get('to_location_id'),
+                     date, carrier_fields['carrier_id'], carrier_name,
+                     waybill_no, STATUS_DRAFT, remark, now, now])
+            else:
+                cursor = tenant_scoped_execute(self.ds,
+                    'INSERT INTO %s (delivery_no, doc_type, direction, order_id, '
+                    'order_no, from_location_id, to_location_id, planned_date, '
+                    'carrier_name, waybill_no, status, remark, created_at, '
+                    'updated_at) '
+                    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    % HEADER_TABLE,
+                    [number, DOC_TYPE, DIRECTION, order['id'],
+                     order.get('transfer_order_no'),
+                     order.get('from_location_id'), order.get('to_location_id'),
+                     date, carrier_name, waybill_no,
+                     STATUS_DRAFT, remark, now, now])
             shipment_id = int(getattr(cursor, 'lastrowid', 0) or 0)
 
             # [T13a] 在途承载模式快照（内部调拨默认 memo，配好库位后可切 inventory）

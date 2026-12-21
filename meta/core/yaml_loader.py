@@ -552,6 +552,59 @@ def parse_import_export_config(data: Dict[str, Any]) -> ImportExportConfig:
     )
 
 
+_MASTER_DATA_PROFILE_KEYS = frozenset({
+    "kind", "domain", "owner", "sharing", "change_fields",
+})
+
+
+def parse_master_data_profile(raw: Any, obj_id: str = "",
+                              source_file: str = "") -> Dict[str, Any]:
+    """解析 ``master_data_profile`` 块（EM-P0-1）。
+
+    缺省 ``{}``；非映射 / 未知键 / 缺必填键 / 词表外取值在加载期直接报错。
+    """
+    if raw is None:
+        return {}
+    where = "{0} ({1})".format(obj_id or '?', source_file or '?')
+    if not isinstance(raw, dict):
+        raise ValueError(
+            "[master_data_profile] {0}: 必须是映射".format(where))
+    unknown = set(raw) - _MASTER_DATA_PROFILE_KEYS
+    if unknown:
+        raise ValueError(
+            "[master_data_profile] {0}: 未知键 {1}".format(
+                where, sorted(unknown)))
+    for key in ('kind', 'domain', 'owner', 'sharing'):
+        if key not in raw:
+            raise ValueError(
+                "[master_data_profile] {0}: 缺少必填键 {1}".format(where, key))
+        value = raw.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(
+                "[master_data_profile] {0}: {1} 必须是非空字符串".format(where, key))
+    from meta.core.masterdata_registry import load_scope_config
+    scope = load_scope_config()
+    for key, allowed_key in (('kind', 'kinds'), ('domain', 'domains'),
+                             ('sharing', 'sharings')):
+        if raw[key] not in scope[allowed_key]:
+            raise ValueError(
+                "[master_data_profile] {0}: {1}={2!r} 不在允许集合内".format(
+                    where, key, raw[key]))
+    if 'change_fields' in raw:
+        fields = raw.get('change_fields')
+        if (not isinstance(fields, list) or not fields
+                or any(not isinstance(item, str) or not item.strip()
+                       for item in fields)):
+            raise ValueError(
+                "[master_data_profile] {0}: change_fields 必须是非空字符串列表".format(
+                    where))
+        if len(set(fields)) != len(fields):
+            raise ValueError(
+                "[master_data_profile] {0}: change_fields 存在重复项".format(where))
+    return dict(raw)
+
+
+
 def parse_alternative_keys(raw: Any, fields: List[MetaField],
                            obj_id: str = "",
                            source_file: str = "") -> List[MetaAlternativeKey]:
@@ -816,6 +869,7 @@ def parse_value_help(data: Dict[str, Any]) -> Optional["ValueHelpConfig"]:
                 enum_type_id=sd.get("enum_type_id", ""),
                 filter_by_dimension=sd.get("filter_by_dimension", {}),
                 value_filter=sd.get("value_filter", {}),
+                depends_on=sd.get("depends_on", {}) or {},
                 sort_by=sd.get("sort_by", ""),
                 i18n_join_fields=sd.get("i18n_join_fields", []),
                 default_value_code=sd.get("default_value_code", ""),
@@ -1259,13 +1313,35 @@ def _parse_list_data_source(data: Any, where: str) -> Dict[str, Any]:
         if not isinstance(key, str) or not isinstance(value, str) or not key or not value:
             raise ValueError(f'{where}.params_map: 键与值都必须是非空字符串，实际为 {key!r}: {value!r}')
 
-    return {
+    # [OM-UI 2026-12-19] 视图上下文参数映射白名单（as_of/include_history），透传给前端
+    params_from_context_raw = data.get('params_from_context') or {}
+    if not isinstance(params_from_context_raw, dict):
+        raise ValueError(f'{where}.params_from_context: 必须是对象')
+    params_from_context: Dict[str, str] = {}
+    for key, value in params_from_context_raw.items():
+        if (not isinstance(key, str) or not key
+                or not isinstance(value, str) or value not in ('as_of', 'include_history')):
+            raise ValueError(
+                f'{where}.params_from_context: 键必须非空且值仅支持 as_of/include_history，'
+                f'实际为 {key!r}: {value!r}')
+        params_from_context[key] = value
+
+    result = {
         'url': url,
         'method': method,
         'items_path': items_path,
         'total_path': total_path,
         'params_map': dict(params_map),
     }
+    # [OM-UI-P3] 固定查询参数（只读 facade 需要默认 purpose/hierarchy_id 等时声明）
+    fixed_query = data.get('query') or {}
+    if not isinstance(fixed_query, dict):
+        raise ValueError(f'{where}.query: 必须是对象')
+    if fixed_query:
+        result['query'] = {str(k): v for k, v in fixed_query.items()}
+    if params_from_context:
+        result['params_from_context'] = params_from_context
+    return result
 
 
 def _parse_list_stats(data: Any, where: str) -> Dict[str, Any]:
@@ -1586,7 +1662,20 @@ def parse_ui_detail_tab(data: Dict[str, Any]) -> 'UIDetailTab':
             actions.append(a)
         else:
             actions.append(str(a))
-    
+
+    # [OM-UI-P0 2026-12-19] 通用 remote_table 分区声明字段（query/params_from_context/
+    #   row_key/columns/empty_text）：原样收进 props（既有透传字段，旧对象无新增 key），
+    #   前端 detailSections 由 props 兜底读取；不新增 dataclass 字段避免旧 ui-config 快照漂移。
+    props = dict(data.get("props") or {})
+    for extra_key in (
+        "query", "params_from_context", "row_key", "columns", "empty_text", "trace_spec",
+        # [OM-UI-P2] remote_tree 分区声明字段（服务端树只读展示）
+        "method", "node_id_field", "label_field", "code_field", "parent_field",
+        "search_param", "root_param", "search_placeholder",
+    ):
+        if extra_key in data and extra_key not in props:
+            props[extra_key] = data.get(extra_key)
+
     return UIDetailTab(
         id=data.get("id", ""),
         label=data.get("label", ""),
@@ -1597,7 +1686,7 @@ def parse_ui_detail_tab(data: Dict[str, Any]) -> 'UIDetailTab':
         actions=actions,
         endpoint=data.get("endpoint", ""),
         icon=data.get("icon", ""),
-        props=data.get("props", {}),
+        props=props,
         customFetcher=data.get("customFetcher", ""),
         readonly=data.get("readonly", False),
         pageSize=data.get("pageSize", 20),
@@ -3659,7 +3748,7 @@ def _parse_guard_items(raw: Any, object_id: str, source_file: str = "",
     from meta.core.guard_registry import validate_when
 
     items: List[Dict[str, Any]] = []
-    seen = set()
+    seen = {}
     for index, item in enumerate(raw):
         if isinstance(item, str):
             name = item.strip()
@@ -3702,11 +3791,18 @@ def _parse_guard_items(raw: Any, object_id: str, source_file: str = "",
             raise ValueError(
                 "[S3] {0}: {1}[{2}] 缺少 name{3}".format(
                     object_id, where, index, suffix))
-        if name in seen:
+        params = declaration.get('params') or {}
+        signature = (
+            declaration.get('when'),
+            tuple(declaration.get('actions') or ()),
+            tuple(sorted((str(key), repr(value))
+                         for key, value in params.items())),
+        )
+        if name in seen and signature in seen[name]:
             raise ValueError(
                 "[S3] {0}: {1} 重复声明守卫 {2!r}{3}".format(
                     object_id, where, name, suffix))
-        seen.add(name)
+        seen.setdefault(name, set()).add(signature)
         items.append(declaration)
     return items
 
@@ -4140,6 +4236,10 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         # [MDM 2026-11-22] 字段主控与合成顺序声明（master_data 消费）
         mastered_by=[dict(item) for item in (data.get("mastered_by") or [])
                      if isinstance(item, dict)],
+        # [EM-P0-1 2026-12-18] 主数据治理画像（只读治理元数据）
+        master_data_profile=parse_master_data_profile(
+            data.get("master_data_profile"), str(data.get("id", "") or ""),
+            source_file),
         ui_view_config=ui_view_config,
         ui_view_configs=ui_view_configs,
         # [C9 2026-11-21] 按钮声明（ui_detail_derivation 消费，派生 detail.actions）
@@ -4158,6 +4258,7 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         ),
         # [租户 P1 2026-11-17] 显式租户归属；空 = 生成器按 tenancy.py 分类推断
         tenancy=(data.get("tenancy") or ""),
+        tenancy_reason=(data.get("tenancy_reason") or ""),
         state_machine_required=data.get("requires_state_machine", False),
         # [Reversal Platform D1 2026-11-06] 逆向写面声明（规格 §7）
         doc_effect=data.get("doc_effect") or {},
@@ -4338,6 +4439,7 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
 
     # [P4-3 R3-4] 保存加载期声明快照，供 declaration_loader 的 registry 优先读取。
     obj.raw_declaration = data
+    obj.source_file = source_file
     return obj
 
 

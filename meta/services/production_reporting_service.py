@@ -32,6 +32,9 @@ from meta.core.asset_rule_codes import (
     PRODUCTION_OUTPUT_ALREADY_REPORTED,
     PRODUCTION_OVER_TOLERANCE,
     PRODUCTION_REWORK_BATCH_REQUIRED,
+    PRODUCTION_QUEUE_TIME_BELOW_MIN,
+    PRODUCTION_QUEUE_TIME_EXCEEDED,
+    PRODUCTION_SCRAP_REASON_INVALID,
     PRODUCTION_SCRAP_REASON_REQUIRED,
     PRODUCTION_UNDER_TOLERANCE,
     RULES,
@@ -58,6 +61,8 @@ import meta.services.status_reducers  # noqa: F401 - 触发状态投影注册
 from meta.core.status_projection import apply_projection
 from meta.services.work_order_dims import dims_for_work_order
 from meta.core.guard_support import is_blank as _blank
+from meta.core.reason_code_ref import check_reason_code
+from meta.services.production_reporting_definition_snapshot import queue_wait_minutes
 from meta.core.coercion import as_float
 
 logger = logging.getLogger(__name__)
@@ -252,6 +257,24 @@ class ProductionReportingService:
                       trace_id=trace_id, object_type=TRACE_OBJECT_TYPE,
                       object_id=task_id, inputs=inputs or None)
 
+    def _assert_scrap_reason_valid(self, reason: Any, task_id: Any,
+                                   trace_id: str, seq: Optional[int] = None) -> None:
+        """PE-M1：报废原因码必须是允许 scope 内且启用的字典 code。"""
+        result = check_reason_code(self.ds, reason)
+        if result.get('valid'):
+            return
+        extra: Dict[str, Any] = {
+            'scrap_reason_code': reason,
+            'status': result.get('status'),
+        }
+        if seq is not None:
+            extra['seq'] = seq
+        raise InventoryError(
+            PRODUCTION_SCRAP_REASON_INVALID,
+            '报废原因码不存在、已停用或不在生产允许范围',
+            _rule_details(PRODUCTION_SCRAP_REASON_INVALID, trace_id,
+                          task_id, **extra))
+
     def _report(self, task_id: Any, payload: Dict[str, Any],
                 actor: Optional[str], trace_id: str) -> Dict[str, Any]:
         client_token = str(payload.get('client_token') or '').strip()
@@ -274,6 +297,8 @@ class ProductionReportingService:
         operation = self._load_operation(header.get('operation_id'))
         # P1-3：报工同样校验前序工序（与建任务共用同一守卫）
         self._assert_sequence(operation, header, trace_id, task_id)
+        # PE-M3：首次报工校验排队时间窗口
+        self._assert_queue_time(operation, header, task, trace_id, task_id)
         lines = payload.get('lines') or []
         if not lines:
             raise InventoryError('TASK_LINE_REQUIRED', '报工至少需要一行',
@@ -308,6 +333,7 @@ class ProductionReportingService:
         self._assert_required_parameters(operation, measurements, task_id)
 
         output_ids: List[Any] = []
+        total_qty_good = 0.0
         for index, line in enumerate(lines, start=1):
             output_line_id = line.get('output_line_id')
             if _blank(output_line_id):
@@ -319,6 +345,7 @@ class ProductionReportingService:
             qty_good = _num(line.get('qty_good'))
             qty_rejected = _num(line.get('qty_rejected'))
             qty_scrapped = _num(line.get('qty_scrapped'))
+            total_qty_good += qty_good
             if min(qty_good, qty_rejected, qty_scrapped) < 0:
                 raise InventoryError('PRODUCTION_QTY_INVALID',
                                      '三量不能为负', {'seq': index})
@@ -333,6 +360,14 @@ class ProductionReportingService:
                     _rule_details(PRODUCTION_SCRAP_REASON_REQUIRED, trace_id,
                                   task_id, seq=index,
                                   qty_scrapped=qty_scrapped))
+            # PE-M1：任何非空报废原因码都必须是 reason_codes 允许 scope 的启用码
+            if not _blank(header_scrap_reason):
+                self._assert_scrap_reason_valid(
+                    header_scrap_reason, task_id, trace_id, seq=index)
+            if not _blank(line.get('scrap_reason_code')):
+                self._assert_scrap_reason_valid(
+                    line.get('scrap_reason_code'), task_id, trace_id,
+                    seq=index)
             # 有返工/拒收量必须先给处置决策（Opcenter 关闭前强制口径）
             if qty_rejected > 0 and _blank(disposition):
                 raise InventoryError(
@@ -409,8 +444,59 @@ class ProductionReportingService:
         if not _blank(operation_id):
             apply_projection(self.ds, 'work_order_operation_status', [operation_id])
         self._mark_equipment_running(task)
+        # [EM-P1-3 2026-12-18] 报工成功路径自动累计设备 COUNT 寿命
+        # tasks 表无 resource_id 列，任务的调度资源快照在 production_tasks 头。
+        life_context = dict(task)
+        if _blank(life_context.get('resource_id')):
+            life_context['resource_id'] = header.get('resource_id')
+        self._accumulate_equipment_life(life_context, total_qty_good)
         return self._summary(task_id, client_token, totals,
                              len(output_ids))
+
+    def _accumulate_equipment_life(self, task: Dict[str, Any],
+                                   qty_good: float) -> None:
+        """报工成功 ⇒ 按 task.resource_id 找设备，COUNT 计量累加寿命。
+
+        仅调用 ``equipment_masterdata_service.record_life_usage``（算法/错误码唯一
+        实现）；缺表/缺列 fail-open；TIME 计量跳过。
+        """
+        if not isinstance(task, dict):
+            return
+        resource_id = task.get('resource_id')
+        if _blank(resource_id):
+            return
+        delta = int(qty_good) if qty_good and qty_good > 0 else 0
+        if delta < 1:
+            return
+        if not self._table_exists('equipment'):
+            return
+        for column in ('resource_id', 'life_limit', 'life_used',
+                       'life_warn_pct', 'life_uom_id'):
+            if not self._column_exists('equipment', column):
+                return
+        if not self._table_exists('uoms') or not self._table_exists('uom_groups'):
+            return
+        if not self._column_exists('uoms', 'uom_group_id') \
+                or not self._column_exists('uom_groups', 'code'):
+            return
+        try:
+            rows = tenant_scoped_query(
+                self.ds,
+                'SELECT e.id FROM equipment e '
+                'JOIN uoms u ON u.id = e.life_uom_id '
+                'JOIN uom_groups g ON g.id = u.uom_group_id '
+                'WHERE e.resource_id = ? AND e.life_limit IS NOT NULL '
+                'AND e.life_uom_id IS NOT NULL '
+                "AND UPPER(TRIM(g.code)) = 'COUNT'",
+                [resource_id])
+        except Exception:  # noqa: BLE001 - 缺表/缺列 fail-open
+            logger.warning('报工累计设备寿命查询失败（fail-open）', exc_info=True)
+            return
+        if not rows:
+            return
+        from meta.services.equipment_masterdata_service import record_life_usage
+        for row in rows:
+            record_life_usage(self.ds, row.get('id'), delta)
 
     def _mark_equipment_running(self, task: Dict[str, Any]) -> None:
         """报工成功 ⇒ 反查设备（`equipment.resource_id` = 任务资源）置 RUNNING。
@@ -942,6 +1028,100 @@ class ProductionReportingService:
                 {'expected_qty': round(expected, 6),
                  'reported_qty': round(reported, 6),
                  'under_tolerance_pct': under_pct})
+
+    def _first_report(self, task_id: Any) -> bool:
+        if not self._table_exists(OUTPUT_TABLE):
+            return True
+        try:
+            rows = tenant_scoped_query(
+                self.ds,
+                'SELECT COUNT(*) AS n FROM %s WHERE task_id = ?' % OUTPUT_TABLE,
+                [task_id])
+        except Exception:  # noqa: BLE001 - 精简夹具 fail-open
+            return True
+        return not rows or int(rows[0].get('n') or 0) == 0
+
+    def _assert_queue_time(self, operation: Dict[str, Any],
+                           header: Dict[str, Any], task: Dict[str, Any],
+                           trace_id: str, task_id: Any) -> None:
+        """PE-M3：首次报工校验排队时间窗口（min/max_queue_minutes 快照）。"""
+        operation = operation or {}
+        header = header or {}
+        task = task or {}
+        min_raw = operation.get('min_queue_minutes')
+        max_raw = operation.get('max_queue_minutes')
+        if _blank(min_raw) and _blank(max_raw):
+            return
+        if not _blank(header.get('source_task_id')):
+            return  # 返工任务豁免
+        if not self._first_report(task_id):
+            return
+        work_order_id = operation.get('work_order_id')
+        current_seq = operation.get('seq')
+        if (_blank(work_order_id) or current_seq in (None, '')
+                or not self._table_exists(OPERATION_TABLE)
+                or not self._table_exists(HEADER_TABLE)):
+            return
+        try:
+            prev_rows = tenant_scoped_query(
+                self.ds,
+                "SELECT id, seq FROM %s "
+                "WHERE work_order_id = ? AND seq < ? "
+                "AND COALESCE(count_point, 0) = 1 "
+                "AND COALESCE(is_outside_processing, 0) = 0 "
+                "AND status = ? ORDER BY seq DESC, id DESC LIMIT 1"
+                % OPERATION_TABLE,
+                [work_order_id, current_seq, OPERATION_STATUS_COMPLETED])
+        except Exception:  # noqa: BLE001 - 缺列/精简夹具 fail-open
+            return
+        if not prev_rows:
+            return
+        prev_op_id = prev_rows[0].get('id')
+        prev_headers = tenant_scoped_query(
+            self.ds,
+            'SELECT task_id FROM %s WHERE operation_id = ?' % HEADER_TABLE,
+            [prev_op_id])
+        prev_task_ids = [row.get('task_id') for row in prev_headers
+                         if not _blank(row.get('task_id'))]
+        if not prev_task_ids:
+            return
+        placeholders = ','.join('?' for _ in prev_task_ids)
+        try:
+            finish_rows = tenant_scoped_query(
+                self.ds,
+                'SELECT MAX(finished_at) AS finished_at FROM tasks '
+                'WHERE id IN (%s) AND finished_at IS NOT NULL' % placeholders,
+                prev_task_ids)
+        except Exception:  # noqa: BLE001 - 缺列 fail-open
+            return
+        prev_finished = finish_rows[0].get('finished_at') if finish_rows else None
+        started_at = task.get('started_at') or MetaRepository.now()
+        wait_minutes = queue_wait_minutes(prev_finished, started_at)
+        if wait_minutes is None:
+            return
+        details = {
+            'operation_id': operation.get('id'),
+            'prev_operation_id': prev_op_id,
+            'wait_minutes': round(wait_minutes, 6),
+            'min_queue_minutes': min_raw if not _blank(min_raw) else None,
+            'max_queue_minutes': max_raw if not _blank(max_raw) else None,
+        }
+        if not _blank(min_raw):
+            min_value = float(min_raw)
+            if wait_minutes < min_value:
+                raise InventoryError(
+                    PRODUCTION_QUEUE_TIME_BELOW_MIN,
+                    RULES[PRODUCTION_QUEUE_TIME_BELOW_MIN]['message'],
+                    _rule_details(PRODUCTION_QUEUE_TIME_BELOW_MIN, trace_id,
+                                  task_id, **details))
+        if not _blank(max_raw):
+            max_value = float(max_raw)
+            if wait_minutes > max_value:
+                raise InventoryError(
+                    PRODUCTION_QUEUE_TIME_EXCEEDED,
+                    RULES[PRODUCTION_QUEUE_TIME_EXCEEDED]['message'],
+                    _rule_details(PRODUCTION_QUEUE_TIME_EXCEEDED, trace_id,
+                                  task_id, **details))
 
     def _assert_sequence(self, operation: Dict[str, Any],
                          header: Optional[Dict[str, Any]], trace_id: str,

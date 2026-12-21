@@ -148,6 +148,11 @@ def register_domain_interceptors(bo_framework=None) -> None:
     # [SKILLS 2026-12-17] 资源能力写入守卫（方案 A：人员/外部资源改走 person_skills）。
     from meta.services.resource_capability_guard import ResourceCapabilityGuardInterceptor
     bo_framework.register_interceptor(ResourceCapabilityGuardInterceptor())
+    # [EM-P1-2 2026-12-18] 派工分配写前守卫（委托 validate_assignment，优先级 58）。
+    from meta.services.resource_matching_service import (
+        ResourceAssignmentGuardInterceptor,
+    )
+    bo_framework.register_interceptor(ResourceAssignmentGuardInterceptor())
     # [WM 主数据 MD-F2 2026-12-18] location.check_digit 派生重算（优先级 46）。
     from meta.services.location_check_digit_interceptor import (
         LocationCheckDigitInterceptor,
@@ -237,6 +242,9 @@ def register_domain_interceptors(bo_framework=None) -> None:
     # [ROUTING P4b 2026-11-02] 过程指令守卫（P55）。
     from meta.services.process_instruction_guard_interceptor import ProcessInstructionGuardInterceptor
     bo_framework.register_interceptor(ProcessInstructionGuardInterceptor())
+    # [MES PE-M3 2026-12-18] 工单工序工艺快照（P56）。
+    from meta.services.production_reporting_definition_snapshot import ProductionSnapshotInterceptor
+    bo_framework.register_interceptor(ProductionSnapshotInterceptor())
     # [ROUTING P4c 2026-11-03] 批次守卫（P56）。
     from meta.services.batch_guard_interceptor import BatchGuardInterceptor
     bo_framework.register_interceptor(BatchGuardInterceptor())
@@ -351,6 +359,42 @@ def register_org_party_mirror_interceptor(bo_framework=None) -> None:
         return
     from meta.services.org_party_mirror_interceptor import OrgPartyMirrorInterceptor
     bo_framework.register_interceptor(OrgPartyMirrorInterceptor())
+
+
+def register_org_classification_guard(bo_framework=None) -> None:
+    """[OD-P1] 组织分类字段直写守卫（唯一写手 OrgClassificationService）。"""
+    bo_framework = _resolve_bo_framework(bo_framework)
+    from meta.services.org_classification_interceptor import (
+        OrgClassificationGuardInterceptor,
+    )
+    bo_framework.register_interceptor(OrgClassificationGuardInterceptor())
+
+
+def register_org_adjustment_guard(bo_framework=None) -> None:
+    """[OD-P3] 组织版本化字段直写守卫（开关 ORG_ADJUSTMENT_ENFORCED）。"""
+    bo_framework = _resolve_bo_framework(bo_framework)
+    from meta.services.org_adjustment_interceptor import (
+        OrgAdjustmentWriteGuardInterceptor,
+    )
+    bo_framework.register_interceptor(OrgAdjustmentWriteGuardInterceptor())
+
+
+def register_org_projection_guard(bo_framework=None) -> None:
+    """[OD-P4] 岗位汇报线/组织负责人旧投影列直写守卫（开关 ORG_PROJECTION_ENFORCED）。"""
+    bo_framework = _resolve_bo_framework(bo_framework)
+    from meta.services.org_projection_guard_interceptor import (
+        OrgProjectionGuardInterceptor,
+    )
+    bo_framework.register_interceptor(OrgProjectionGuardInterceptor())
+
+
+def register_org_masterdata_guard(bo_framework=None) -> None:
+    """[OD-P2/P4] 层级定义/角色分派通用 CRUD 写守卫（写入口仅 service）。"""
+    bo_framework = _resolve_bo_framework(bo_framework)
+    from meta.services.org_masterdata_write_guard_interceptor import (
+        OrgMasterDataWriteGuardInterceptor,
+    )
+    bo_framework.register_interceptor(OrgMasterDataWriteGuardInterceptor())
 
 
 def register_master_data_change_interceptor(bo_framework=None) -> None:

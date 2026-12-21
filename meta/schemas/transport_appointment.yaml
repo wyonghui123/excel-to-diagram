@@ -327,6 +327,34 @@ indexes:
     fields: [status, scheduled_start_at]
     description: 按状态与时段取预约
 
+relations:
+  - id: transport_appointment_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    description: 归属组织引用（可空）
+  - id: transport_appointment_to_dock_resource
+    name: 月台资源
+    type: reference
+    target: resource
+    source_field: dock_resource_id
+    target_field: id
+    cardinality: N:1
+    description: 月台/装卸门资源引用（可空）
+
+guards:
+  - name: relation_target_exists
+    actions: [crud_create, crud_update]
+    params:
+      relation_id: transport_appointment_to_org
+  - name: relation_target_exists
+    actions: [crud_create, crud_update]
+    params:
+      relation_id: transport_appointment_to_dock_resource
+
 ui_view_config:
   list:
     columns:

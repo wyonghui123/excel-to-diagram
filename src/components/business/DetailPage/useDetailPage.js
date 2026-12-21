@@ -1,4 +1,4 @@
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, inject, getCurrentInstance } from 'vue'
 import { useMessage } from '@/composables/useMessage'
 import { useCrudMessage } from '@/composables/useCrudMessage'
 import { useVersionContext } from '@/composables/useVersionContext'
@@ -17,6 +17,10 @@ export function useDetailPage(props, { emit, objectPageRef, authStore }) {
   const { selectedVersionId, selectedVersion } = useVersionContext()
   const message = useMessage()
   const crudMessage = useCrudMessage()
+
+  // [OM-UI-P0 2026-12-19] 视图上下文只读判定（as_of 非今天 → 只读历史态）
+  const hubViewContext = getCurrentInstance() ? inject('hubViewContext', null) : null
+  const isViewReadonly = computed(() => hubViewContext?.readonly === true)
 
   // [FR-005] 字段级错误：后端 errors[] 按 field_id 归集后，经 provide 下发给
   //   ObjectPageField（避免 ObjectPage → Content → FieldGroupSection 逐层透传）。
@@ -89,6 +93,9 @@ export function useDetailPage(props, { emit, objectPageRef, authStore }) {
   // [FR-005] 进入编辑态时清空上一轮字段错误，避免旧错误一直挂在输入框上。
   watch(internalEditing, (val) => {
     if (val) clearValidationErrors()
+  })
+  watch(isViewReadonly, (val) => {
+    if (val) internalEditing.value = false
   })
   const saving = ref(false)
 
@@ -389,6 +396,10 @@ export function useDetailPage(props, { emit, objectPageRef, authStore }) {
       console.debug('[DetailPage] Fetching fresh data (forceRefresh)')
       await fetchObjectData({ forceRefresh: true })
       console.debug('[DetailPage] after fetchData, dataStatus:', dataStatus.value)
+      // [OM-UI-P2 2026-12-19] 远程分区动作成功后联动刷新其他分区（主负责人/摘要等）
+      if (payload && payload.refreshSections && objectPageRef.value?.refreshAllSections) {
+        await objectPageRef.value.refreshAllSections()
+      }
     }
   }
 
@@ -454,6 +465,10 @@ export function useDetailPage(props, { emit, objectPageRef, authStore }) {
   }
 
   async function handleSave() {
+    if (isViewReadonly.value) {
+      message.warning('当前为历史时点只读视图，不可执行写操作')
+      return
+    }
     saving.value = true
     try {
       const isCreate = effectiveMode.value === 'add' || props.id === 'new'
@@ -569,6 +584,10 @@ export function useDetailPage(props, { emit, objectPageRef, authStore }) {
   }
 
   async function handleDelete() {
+    if (isViewReadonly.value) {
+      message.warning('当前为历史时点只读视图，不可执行写操作')
+      return
+    }
     try {
       const { ElMessageBox } = await import('element-plus')
       await ElMessageBox.confirm(
@@ -618,6 +637,7 @@ export function useDetailPage(props, { emit, objectPageRef, authStore }) {
     computedFieldDefs,
     detailDescription,
     canEditRecord,
+    isViewReadonly,
     computedSections,
     authStore,
     message,

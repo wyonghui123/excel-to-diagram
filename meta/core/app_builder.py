@@ -303,6 +303,18 @@ class ApplicationBuilder:
         if is_module_enabled('party'):
             from meta.api.wiring import register_org_party_mirror_interceptor
             register_org_party_mirror_interceptor(bo_framework)
+        # [OD-P1 2026-12-18] 组织分类字段直写守卫（与 server.py 同位登记）
+        from meta.api.wiring import register_org_classification_guard
+        register_org_classification_guard(bo_framework)
+        # [OD-P3 2026-12-18] 组织版本化字段直写守卫（开关 ORG_ADJUSTMENT_ENFORCED）
+        from meta.api.wiring import register_org_adjustment_guard
+        register_org_adjustment_guard(bo_framework)
+        # [OD-P4 2026-12-18] 旧汇报线/负责人投影列直写守卫（开关 ORG_PROJECTION_ENFORCED）
+        from meta.api.wiring import register_org_projection_guard
+        register_org_projection_guard(bo_framework)
+        # [OD-P2/P4 2026-12-18] 层级定义/角色分派通用 CRUD 写守卫（与 server.py 同位登记）
+        from meta.api.wiring import register_org_masterdata_guard
+        register_org_masterdata_guard(bo_framework)
         bo_framework.register_interceptor(SecurityLogInterceptor())
         bo_framework.register_interceptor(OwnerAutoPermissionInterceptor())
         # [消息平台 2026-11-14] 变更事件：CRUD 成功后写 change_events（fail-open）。
@@ -470,6 +482,8 @@ class ApplicationBuilder:
         from meta.api.public_verify_api import (
             public_verify_bp, init_public_verify_api,
         )
+        # [OM-UI-P0 2026-12-19] 组织管理页多视图只读查询 facade（/api/v1/org-structure/*）。
+        from meta.api.org_structure_api import org_structure_bp
         from meta.api.rule_center_api import rule_center_bp, rule_trace_bp
         from meta.api.approval_policy_api import approval_policy_bp
         from meta.api.amount_trace_api import amount_trace_bp
@@ -479,6 +493,7 @@ class ApplicationBuilder:
         from telemetry import telemetry_bp
 
         app.register_blueprint(query_bp)
+        app.register_blueprint(org_structure_bp)
         app.register_blueprint(manage_bp)
         app.register_blueprint(meta_bp)
         app.register_blueprint(agent_bp)
@@ -925,6 +940,7 @@ class ApplicationBuilder:
             'overlaps',     # /api/v1/roles/*/overlaps (FR-005)
             'telemetry',    # M14: /api/v1/telemetry/* (stats/traces/configure)
             # [Spec 16 2026-08-29] 见 meta/server.py 的 V1_SPECIAL_PREFIXES (本文件不被实际调用)
+            'org-structure',  # [OM-UI-P0 2026-12-19] 组织管理多视图 facade
         }
 
         @app.before_request

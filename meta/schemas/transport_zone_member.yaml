@@ -1,0 +1,257 @@
+# 运输区域成员 (transport_zone_member) — TM 主数据 MD-T4
+# 依据: docs/specs/spec-tm-masterdata-followup-2026-12-18.md §4-2
+# 定位: 区域 ↔ 端点层级+编码；member_level 取 _ENDPOINT_LEVELS - {'zone'}（SSOT S9）。
+
+id: transport_zone_member
+name: 运输区域成员
+table_name: transport_zone_members
+description: 运输区域成员（区域包含的端点层级 + 编码）
+display_name_field: member_code
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 运输区域成员
+  category: core_entity
+  business_key: [zone_id, member_level, member_code]
+  aliases:
+    - 区域成员
+    - 运输区域成员
+    - Zone Member
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: transport_zone_member_code_exists
+    actions: [crud_create, crud_update]
+  - name: transport_zone_member_no_overlap
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: zone_id
+    name: 所属区域
+    type: integer
+    db_column: zone_id
+    required: true
+    description: 所属运输区域（FK cascade delete）
+    semantics:
+      meaning: 区域引用
+      display:
+        type: association
+        target_type: transport_zone
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 所属区域
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: transport_zone
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: transport_zone
+      multiple: false
+      clearable: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: member_level
+    name: 成员层级
+    type: string
+    db_column: member_level
+    required: true
+    max_length: 20
+    description: 端点层级（不允许 zone 嵌套）
+    enum_values:
+      - value: location
+        label: 地点
+        color: primary
+        category: active
+      - value: postal3
+        label: 邮编前 3 位
+        color: info
+        category: active
+      - value: postal5
+        label: 邮编前 5 位
+        color: info
+        category: active
+      - value: city
+        label: 城市
+        color: success
+        category: active
+      - value: state
+        label: 省/州
+        color: success
+        category: active
+      - value: country
+        label: 国家
+        color: warning
+        category: active
+    value_help:
+      source:
+        type: enum
+        enum_type_id: transport_zone_member_level
+    semantics:
+      meaning: 成员层级
+      filterable: true
+      filter_type: enum
+      filter_label: 成员层级
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: member_code
+    name: 成员编码
+    type: string
+    db_column: member_code
+    required: true
+    max_length: 80
+    description: 层级对应编码（postal 3/5 位；city/state/country 为 region code；location 为 location code）
+    semantics:
+      meaning: 成员编码
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: note
+    name: 说明
+    type: string
+    db_column: note
+    nullable: true
+    max_length: 200
+    description: 补充说明
+    semantics:
+      meaning: 成员说明
+      data_category: text
+    ui:
+      widget: input
+      fieldGroup: 说明
+      fieldGroupPosition: 10
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [zone_id, member_level, member_code]
+    unique: true
+    name: uq_transport_zone_member
+  - fields: [member_level, member_code]
+    name: idx_transport_zone_member_lookup
+  - fields: [zone_id]
+    name: idx_transport_zone_member_zone
+
+relations:
+  - id: transport_zone_member_to_zone
+    name: 所属区域
+    type: reference
+    target: transport_zone
+    source_field: zone_id
+    target_field: id
+    cardinality: N:1
+    description: 所属运输区域（真外键，父表级联删除）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 运输区域成员
+    columns:
+      - field: zone_id
+        width: 160
+        render_as: association
+        target_type: transport_zone
+        display_field: name
+      - field: member_level
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: member_code
+        width: 160
+      - field: note
+        width: 200
+    defaultSort:
+      field: id
+      order: asc
+  form:
+    title: 运输区域成员
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [zone_id, member_level]
+          - fields: [member_code, note]
+  detail:
+    showChangeHistory: true
+    showRelations: false
+    facets:
+      - title: 基本信息
+        id: transport_zone_member_basic
+        type: fieldGroup
+        fields: [zone_id, member_level, member_code, note, created_at, updated_at]
+
+category_config:
+  create_permission: transport_zone_member:create
+  update_permission: transport_zone_member:update
+  delete_permission: transport_zone_member:delete
+  owner_auto_permission: false

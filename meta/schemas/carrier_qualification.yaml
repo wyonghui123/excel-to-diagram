@@ -1,0 +1,357 @@
+# 承运商资质/合规 (carrier_qualification) — TM 主数据 MD-T7
+# 依据: docs/specs/spec-tm-masterdata-followup-2026-12-18.md §MD-T7
+# 定位: 承运送力商资质（保险/营业执照/危化品/ISO/GDP 等）有效期与状态主数据。
+
+id: carrier_qualification
+name: 承运商资质
+table_name: carrier_qualifications
+description: 承运商资质与合规文件（有效期/状态）
+display_name_field: id
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 承运商资质
+  category: core_entity
+  business_key: [carrier_id, qualification_type, cert_no]
+  aliases:
+    - 承运商资质
+    - 承运商合规
+    - Carrier Qualification
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+guards:
+  - name: relation_target_exists
+    actions: [crud_create, crud_update]
+    params:
+      relation_id: carrier_qualification_to_carrier
+  - name: carrier_qualification_period_valid
+    actions: [crud_create, crud_update]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: carrier_id
+    name: 承运商
+    type: integer
+    db_column: carrier_id
+    required: true
+    description: 承运商引用（必填）
+    semantics:
+      meaning: 承运商引用
+      display:
+        type: association
+        target_type: carrier
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 承运商
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: carrier
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dropdown
+        display_format: "{code} {name}"
+    ui:
+      widget: select
+      relation: carrier
+      multiple: false
+      clearable: false
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: qualification_type
+    name: 资质类型
+    type: string
+    db_column: qualification_type
+    required: true
+    max_length: 30
+    description: 资质类型（新增类型需改枚举 + 迁移，不硬编码）
+    enum_values:
+      - value: insurance
+        label: 保险
+        color: primary
+        category: compliance
+        is_initial: true
+      - value: business_license
+        label: 营业执照
+        color: success
+        category: compliance
+      - value: hazmat
+        label: 危化品资质
+        color: warning
+        category: compliance
+      - value: iso
+        label: ISO 认证
+        color: info
+        category: compliance
+      - value: gdp
+        label: GDP 认证
+        color: info
+        category: compliance
+      - value: other
+        label: 其他
+        color: info
+        category: other
+    value_help:
+      source:
+        type: enum
+        enum_type_id: carrier_qualification_type
+    semantics:
+      meaning: 资质类型
+      filterable: true
+      filter_type: enum
+      filter_label: 资质类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: cert_no
+    name: 证书编号
+    type: string
+    db_column: cert_no
+    nullable: true
+    max_length: 80
+    description: 证书/保单号（可空）
+    semantics:
+      meaning: 证书或保单编号
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: valid_from
+    name: 生效起
+    type: date
+    db_column: valid_from
+    nullable: true
+    description: 生效起始日期（含；空 = 无起始限制）
+    semantics:
+      meaning: 有效期起（含当天）
+    ui:
+      widget: date
+      clearable: true
+      fieldGroup: 有效期
+      fieldGroupPosition: 10
+
+  - id: valid_to
+    name: 生效止
+    type: date
+    db_column: valid_to
+    nullable: true
+    description: 生效截止日期（含；空 = 长期有效）
+    semantics:
+      meaning: 有效期止（含当天）
+    ui:
+      widget: date
+      clearable: true
+      fieldGroup: 有效期
+      fieldGroupPosition: 20
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 20
+    description: 资质状态
+    enum_values:
+      - value: active
+        label: 有效
+        color: success
+        category: active
+        is_initial: true
+      - value: suspended
+        label: 暂停
+        color: warning
+        category: blocked
+      - value: revoked
+        label: 撤销
+        color: danger
+        category: blocked
+    value_help:
+      source:
+        type: enum
+        enum_type_id: carrier_qualification_status
+    semantics:
+      meaning: 资质状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: description
+    name: 说明
+    type: text
+    db_column: description
+    nullable: true
+    description: 补充说明
+    semantics:
+      meaning: 资质说明
+      data_category: text
+    ui:
+      widget: textarea
+      rows: 2
+      fieldGroup: 说明
+      fieldGroupPosition: 10
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [carrier_id]
+    name: idx_cq_carrier
+  - fields: [carrier_id, qualification_type, status, valid_to]
+    name: idx_cq_lookup
+  - fields: [carrier_id, qualification_type, cert_no]
+    unique: true
+    name: uq_cq_cert
+
+relations:
+  - id: carrier_qualification_to_carrier
+    name: 承运商
+    type: reference
+    target: carrier
+    source_field: carrier_id
+    target_field: id
+    cardinality: N:1
+    description: 承运商引用（必填）
+
+ui_view_config:
+  list:
+    detail_mode: drawer
+    title: 承运商资质
+    columns:
+      - field: carrier_id
+        width: 160
+        render_as: association
+        target_type: carrier
+        display_field: name
+      - field: qualification_type
+        width: 140
+        filterable: true
+        filter_type: select
+      - field: cert_no
+        width: 160
+      - field: valid_from
+        width: 120
+      - field: valid_to
+        width: 120
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+    defaultSort:
+      field: valid_to
+      order: desc
+    actions:
+      - id: create
+        label: 新建资质
+        icon: plus
+        type: primary
+        permission: carrier_qualification:create
+  form:
+    title: 承运商资质
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [carrier_id, qualification_type]
+          - fields: [cert_no, status]
+      - title: 有效期
+        columns:
+          - fields: [valid_from, valid_to]
+      - title: 说明
+        columns:
+          - fields: [description]
+  detail:
+    showChangeHistory: true
+    facets:
+      - title: 基本信息
+        id: cq_basic
+        type: fieldGroup
+        fields: [carrier_id, qualification_type, cert_no, status]
+      - title: 有效期
+        id: cq_period
+        type: fieldGroup
+        fields: [valid_from, valid_to]
+      - title: 说明
+        id: cq_desc
+        type: fieldGroup
+        fields: [description]
+      - title: 系统信息
+        id: cq_system
+        type: fieldGroup
+        fields: [created_at, updated_at]
+
+category_config:
+  create_permission: carrier_qualification:create
+  update_permission: carrier_qualification:update
+  delete_permission: carrier_qualification:delete
+  owner_auto_permission: false
+master_data_profile:
+  kind: business
+  domain: transport
+  owner: masterdata.transport
+  sharing: tenant

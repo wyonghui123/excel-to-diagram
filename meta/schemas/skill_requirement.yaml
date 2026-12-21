@@ -258,3 +258,66 @@ indexes:
     name: uk_skill_requirement_scope
 
 relations: []
+master_data_profile:
+  kind: business
+  domain: manufacturing
+  owner: masterdata.manufacturing
+  sharing: tenant
+
+ui_view_config:
+  version: 1
+  list:
+    columns:
+      - field: skill_id
+        width: 160
+        filterable: true
+      - field: scope_type
+        width: 130
+      - field: scope_id
+        width: 140
+      - field: min_level
+        width: 110
+      - field: is_mandatory
+        width: 110
+      - field: is_require_valid
+        width: 110
+      - field: is_critical
+        width: 100
+      - field: effective_start_date
+        width: 130
+      - field: effective_end_date
+        width: 130
+    searchFields:
+      - scope_type
+    defaultSort:
+      field: skill_id
+      order: asc
+  form:
+    title: 技能要求
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [skill_id, min_level]
+          - fields: [scope_type, scope_id]
+          - fields: [effective_start_date, effective_end_date]
+      - title: 约束
+        columns:
+          - fields: [is_mandatory, is_require_valid, is_critical]
+  detail:
+    layout: tabs
+    title: 技能要求详情
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields:
+          - skill_id
+          - scope_type
+          - scope_id
+          - min_level
+          - is_mandatory
+          - is_require_valid
+          - is_critical
+          - effective_start_date
+          - effective_end_date

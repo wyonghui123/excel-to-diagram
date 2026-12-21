@@ -1,0 +1,299 @@
+# [OD-P4 2026-12-18] 岗位汇报线边（reports_to / matrix / project）
+# 依据: docs/specs/spec-org-domain-unification-2026-12-18.md §2.6 / §2.11.3
+# 口径:
+#   · 生效状态由半开区间 [effective_from, effective_to) 派生，无 status 状态字段/无状态机/无 transitions；
+#   · 仅 PositionHierarchyService 写；position.reports_to_position_id 为其当前 reports_to 投影；
+#   · 矩阵/项目汇报线不得改写组织父树。
+id: position_hierarchy_edge
+name: 岗位汇报线
+table_name: position_hierarchy_edges
+tenancy: tenant
+description: 岗位汇报线边（直属/矩阵/项目；区间生效只追加与结束区间）
+display_name_field: id
+aspects: [audit_aspect]
+skip_generic_api: true
+
+semantics:
+  meaning: 岗位汇报线边
+  category: relationship
+  business_key: [position_id, hierarchy_type_code, effective_from]
+  display_name_field: id
+  aliases:
+    - 岗位汇报线
+    - PositionHierarchyEdge
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: position_hierarchy_edges
+      foreign_key: position_id
+      message: 汇报线只追加/结束区间，不开放删除
+
+actions:
+  - id: position_hierarchy_edge_read
+    name: 查询岗位汇报线
+    type: crud
+    method: GET
+    path: "/api/v1/position_hierarchy_edges/{id}"
+    description: 查询单条汇报线边
+    permission: position_hierarchy:read
+  - id: position_hierarchy_edge_list
+    name: 查询岗位汇报线列表
+    type: crud
+    method: GET
+    path: "/api/v1/position_hierarchy_edges"
+    description: 查询岗位汇报线边列表
+    permission: position_hierarchy:read
+  - id: position_hierarchy_edge_add
+    name: 新增岗位汇报线
+    type: business
+    method: POST
+    path: "/api/v1/position_hierarchy_edges"
+    description: 新增汇报线边（区间不重叠、无环）
+    permission: position_hierarchy:write
+  - id: position_hierarchy_edge_set_reports_to
+    name: 变更主汇报上级
+    type: business
+    method: POST
+    path: "/api/v1/position_hierarchy_edges/reports-to"
+    description: 设置/结束岗位主汇报线（同日合并，否则关旧开新）
+    permission: position_hierarchy:write
+  - id: position_hierarchy_edge_end
+    name: 结束岗位汇报线
+    type: business
+    method: POST
+    path: "/api/v1/position_hierarchy_edges/{id}/end"
+    description: 关闭汇报线有效区间（不删除）
+    permission: position_hierarchy:write
+  - id: position_hierarchy_edge_end_primary
+    name: 结束主汇报线
+    type: business
+    method: POST
+    path: "/api/v1/position_hierarchy_edges/end-primary"
+    description: 结束岗位当前开放的主汇报线边
+    permission: position_hierarchy:write
+
+action_runtime:
+  - action_ref: position_hierarchy_edge.add
+    service: "meta.services.position_hierarchy_service:PositionHierarchyService"
+    method: add_edge
+    arg_map:
+      position_id: "{params.position_id}"
+      reports_to_position_id: "{params.reports_to_position_id}"
+      hierarchy_type_code: "{params.hierarchy_type_code}"
+      effective_from: "{params.effective_from}"
+      effective_to: "{params.effective_to}"
+    permission: position_hierarchy:write
+    description: 新增岗位汇报线
+    reason: 需校验岗位存在、目标合法、同类型区间不重叠与无环
+    governance: audit
+    idempotent: false
+    error_map:
+      POSITION_HIERARCHY_TYPE_INVALID: POSITION_HIERARCHY_TYPE_INVALID
+      POSITION_HIERARCHY_CYCLE: POSITION_HIERARCHY_CYCLE
+  - action_ref: position_hierarchy_edge.set_reports_to
+    service: "meta.services.position_hierarchy_service:PositionHierarchyService"
+    method: set_reports_to
+    arg_map:
+      position_id: "{params.position_id}"
+      reports_to_position_id: "{params.reports_to_position_id}"
+      effective_from: "{params.effective_from}"
+    permission: position_hierarchy:write
+    description: 变更主汇报上级
+    reason: 需同日合并或关闭旧开放边并新增新边，同时刷新旧列投影
+    governance: audit
+    idempotent: false
+    error_map:
+      POSITION_HIERARCHY_TYPE_INVALID: POSITION_HIERARCHY_TYPE_INVALID
+      POSITION_HIERARCHY_CYCLE: POSITION_HIERARCHY_CYCLE
+  - action_ref: position_hierarchy_edge.end
+    service: "meta.services.position_hierarchy_service:PositionHierarchyService"
+    method: end_edge
+    arg_map: {edge_id: "{id}", effective_to: "{params.effective_to}"}
+    permission: position_hierarchy:write
+    description: 结束岗位汇报线
+    reason: 仅关闭区间不删除，并刷新旧列投影
+    governance: audit
+    idempotent: false
+    error_map:
+      POSITION_HIERARCHY_TYPE_INVALID: POSITION_HIERARCHY_TYPE_INVALID
+      NOT_FOUND: NOT_FOUND
+  - action_ref: position_hierarchy_edge.end_primary
+    service: "meta.services.position_hierarchy_service:PositionHierarchyService"
+    method: end_primary
+    arg_map:
+      position_id: "{params.position_id}"
+      effective_to: "{params.effective_to}"
+    permission: position_hierarchy:write
+    description: 结束岗位主汇报线
+    reason: 需定位当前开放主汇报边并刷新旧列投影
+    governance: audit
+    idempotent: false
+    error_map:
+      POSITION_HIERARCHY_TYPE_INVALID: POSITION_HIERARCHY_TYPE_INVALID
+
+seeds:
+  permissions:
+    - position_hierarchy:read
+    - position_hierarchy:write
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: hierarchy_type_code
+    name: 汇报线类型
+    type: string
+    db_column: hierarchy_type_code
+    required: true
+    max_length: 32
+    description: 汇报线类型（元数据枚举 position_hierarchy_type；主类型 reports_to）
+    enum_values:
+      - value: reports_to
+        label: 直接汇报
+        color: primary
+      - value: matrix
+        label: 矩阵汇报
+        color: info
+      - value: project
+        label: 项目汇报
+        color: warning
+    semantics:
+      meaning: 岗位汇报线类型
+      enum_type_ref: position_hierarchy_type
+    value_help:
+      source:
+        type: enum
+        enum_type_id: position_hierarchy_type
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+    ui:
+      widget: select
+      enum_type: position_hierarchy_type
+      filterable: true
+
+  - id: position_id
+    name: 岗位
+    type: integer
+    db_column: position_id
+    required: true
+    description: 下属岗位 ID
+    semantics:
+      meaning: 岗位引用
+      display:
+        type: association
+        target_type: position
+        display_field: code
+    ui:
+      widget: select
+      relation: position
+
+  - id: reports_to_position_id
+    name: 上级岗位
+    type: integer
+    db_column: reports_to_position_id
+    required: true
+    description: 汇报上级岗位 ID（同 type 无环/单父）
+    semantics:
+      meaning: 上级岗位引用
+      display:
+        type: association
+        target_type: position
+        display_field: code
+    ui:
+      widget: select
+      relation: position
+
+  - id: effective_from
+    name: 生效开始日
+    type: date
+    db_column: effective_from
+    required: true
+    description: 生效开始日期（含）
+    semantics:
+      meaning: 生效起始日
+    ui:
+      widget: date
+
+  - id: effective_to
+    name: 生效结束日
+    type: date
+    db_column: effective_to
+    nullable: true
+    description: 生效结束日期（不含；NULL=当前有效）
+    semantics:
+      meaning: 生效终止日
+    ui:
+      widget: date
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [position_id, hierarchy_type_code, effective_from]
+    unique: true
+    name: idx_position_hierarchy_edge_unique
+  - fields: [reports_to_position_id]
+    name: idx_position_hierarchy_edge_parent
+  - fields: [hierarchy_type_code, effective_from]
+    name: idx_position_hierarchy_edge_type
+
+relations:
+  - id: edge_to_position
+    name: 下属岗位
+    type: reference
+    target: position
+    source_field: position_id
+    target_field: id
+    cardinality: N:1
+    description: 汇报线所属岗位
+  - id: edge_to_parent_position
+    name: 上级岗位
+    type: reference
+    target: position
+    source_field: reports_to_position_id
+    target_field: id
+    cardinality: N:1
+    description: 汇报线上级岗位
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    title: 岗位汇报线
+    columns:
+      - { field: hierarchy_type_code, width: 130, filterable: true, filter_type: select }
+      - { field: position_id, width: 120 }
+      - { field: reports_to_position_id, width: 140 }
+      - { field: effective_from, width: 120, sortable: true }
+      - { field: effective_to, width: 120 }
+  detail:
+    layout: fields
+    title: 岗位汇报线详情
+    fields: [hierarchy_type_code, position_id, reports_to_position_id,
+             effective_from, effective_to]

@@ -1,5 +1,7 @@
 # Specification：主数据治理与集成融合契约（MDM-P0～P2）
 
+> [EM-P1 边界注记 2026-12-18]（spec-masterdata-enterprise-followup-2026-12-18）：MDM-P0/P1 能力由该 spec EM-P0 推动首批 schema 采用；主数据分类/归属真源为 schema 顶层 `master_data_profile`（范围/词表在 `meta/config/masterdata_scope.yaml`）；原 FR-006 `MASTER_DATA_KEY_FIELDS` 迁移为 `master_data_profile.change_fields`（事件类型 `masterdata.changed.v1` / 载荷五键 / 幂等键不变，旧 `tax` 键修正为 `tax_code`）。
+
 > 版本 v1.3（2026-11-22，D1–D4 拍板：回写 AC-MDM-22～26、§12 标记已决）。
 > 版本 v1.2（2026-11-22，补 §8.1 任务分解、§8.2 测试矩阵、§8.3 上线顺序、§8.4 兼容性）。
 > 版本 v1.1（2026-11-22，补 FR-8「业务对照与身份解析分层」、§4.9 单一事实审视与 `item_xref` 实现细化）。

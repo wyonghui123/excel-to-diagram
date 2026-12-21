@@ -515,9 +515,9 @@ indexes:
 
 ---
 
-## [x] T7（P2，跳过）
+## [x] T7（P2，跳过 / 2026-12-18 校准）
 
-`operation_parameter.yaml`、`equipment` 校准/寿命字段：本轮不实现。
+`operation_parameter.yaml` 取消新建（superseded：由既有 `process_instruction` 接管，见 `spec-mes-masterdata-followup-2026-12-18.md` PE-M5）；`equipment` 校准/寿命字段已由 PE-M2 在 followup 实现（v620 + 两个守卫）。
 
 ---
 
@@ -741,7 +741,7 @@ guards:
 | T13 测试 | 新建 `meta/tests/test_mes_masterdata.py`：27 passed（声明层 + 静态扫描 AC-8/9/12/14/16 + 11 条守卫正反例 + Lint 全绿 + reason_code 三态） |
 | T14 文档 | XD-1/XD-4 写入 `spec-wms-work-execution-impl-2026-11-23.md`；XD-4 库存口径写入 `spec-asset-p0-8b-inventory-issue-2026-11-23.md`；XD-5 边界写入 `spec-project-g15-eto-P2-tasks.md` |
 | T15 UI | `reason_code.yaml` 三态（list/form/detail + drawer + scope/category select 筛选）由 T13 `test_reason_code_ui_three_layers` 断言 |
-| 未实现（P2） | `operation_parameter`、`equipment` 校准/寿命、`min/max_queue_minutes` 守卫 MD-G12、`inspection_plan_line` 扩展 |
+| 未实现（P2，2026-12-18 校准） | `operation_parameter` → superseded（由 `process_instruction` 接管，不建表）；`equipment` 校准/寿命 → PE-M2 已落地；`min/max_queue_minutes` 守卫 MD-G12 + 快照/报工校验 → PE-M3 已落地；`inspection_plan_line` 扩展 → PE-M4 已落地 |
 | 提交状态 | 未提交：`meta/core/guard_registry.py` 含他人未提交的 work_area / carrier 守卫，需其作者先提交后再由 PM 授权提交本任务文件 |
 | M3 全量门禁 | `test.py --all --chunks 8` 8 批均 `no tests ran`（exit 5）。定位为**环境级 xdist 故障**：`pytest <任意项目测试文件> -n 1/-n 2` 在 Python 3.14.3 + pytest 9.0.3 + xdist 3.8.0 下 worker 启动即崩（未触碰的 `test_action_api.py` 同样失败），与本任务改动无关；同命令 `-n 0` 单进程正常。另：运行期间有其他 Agent 并发把 service 测试迁入 `meta/tests/service/` |
 | M3 替代验证 | `test.py --failed` → 2 passed（上轮 2 条失败已修复）；作用域回归 14 文件 → **249 passed**：test_mes_masterdata / employee schema+service / declarative_guard / resource_domain_schema / resource_domain_p2b / work_definition_sequence_schema / production_version_schema / transport_carrier / sync_schema_hash / sync_schema_drift_allowlist / yaml_single_source_of_truth / schema_single_source / platform_single_source |

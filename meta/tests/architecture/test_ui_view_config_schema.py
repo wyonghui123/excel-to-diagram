@@ -176,3 +176,219 @@ def test_column_renderer_enum():
     })
     result = validate_docs(docs=[("demo.yaml", bad)])
     assert result["schema"]
+
+
+# ---------------------------------------------------------------- [OM-UI-P0 2026-12-19]
+def _all_violations(result):
+    return (result.get("schema") or []) + (result.get("contract") or [])
+
+
+def _new_hub():
+    return {
+        "object_types": ["demo", "demo_unit"],
+        "default_tab": "demo",
+        "tabs": {"demo": "演示"},
+        "view_context": {
+            "enabled": True,
+            "default_perspective": "org",
+            "default_as_of": "today",
+            "allow_history": True,
+            "perspectives": [{
+                "key": "org",
+                "label": "组织视角",
+                "tree_views": ["security"],
+                "default_tree_view": "security",
+                "tabs": ["demo", "demo_unit"],
+            }],
+        },
+        "tree_views": {
+            "security": {
+                "label": "安全层级",
+                "kind": "org_hierarchy",
+                "purpose": "security",
+                "tree_endpoint": "/api/v1/demo/tree",
+                "scope_key": "security",
+                "label_field": "name",
+                "code_field": "code",
+                "badge_fields": ["status"],
+            },
+        },
+        "scope_resolve": {
+            "endpoint": "/api/v1/demo/scope-resolve",
+            "method": "POST",
+            "include_descendants": True,
+        },
+        "filters": {
+            "demo": {"scope_field": "id", "mode": "effective", "scope_resolve": True},
+        },
+    }
+
+
+def test_new_hub_contract_valid():
+    raw = _raw(ui_view_config={"hub": _new_hub()})
+    result = validate_docs(docs=[("demo.yaml", raw)])
+    assert _all_violations(result) == []
+
+
+def test_tree_views_label_required():
+    hub = _new_hub()
+    hub["tree_views"]["security"].pop("label")
+    result = validate_docs(docs=[("demo.yaml", _raw(ui_view_config={"hub": hub}))])
+    assert _all_violations(result)
+
+
+@pytest.mark.parametrize("key,value", [
+    ("legacy_fallback", True),
+    ("source", "legacy"),
+    ("scope_entity", "org"),
+    ("view_field", "security_org_id"),
+    ("badge_map", {"a": {"label": "甲"}}),
+])
+def test_tree_view_forbidden_keys_rejected(key, value):
+    hub = _new_hub()
+    hub["tree_views"]["security"][key] = value
+    result = validate_docs(docs=[("demo.yaml", _raw(ui_view_config={"hub": hub}))])
+    assert any(key in item[2] for item in _all_violations(result))
+
+
+def test_hub_filter_view_field_forbidden():
+    hub = _new_hub()
+    hub["filters"]["demo_unit"] = {"scope_field": "id", "view_field": "security_org_id"}
+    result = validate_docs(docs=[("demo.yaml", _raw(ui_view_config={"hub": hub}))])
+    assert any("view_field" in item[2] for item in _all_violations(result))
+
+
+def test_hub_filter_bridge_and_scope_resolve_conflict():
+    hub = _new_hub()
+    hub["filters"]["demo"] = {
+        "scope_resolve": True,
+        "field": "id",
+        "bridge": {"through": "x", "collect_field": "y"},
+    }
+    result = validate_docs(docs=[("demo.yaml", _raw(ui_view_config={"hub": hub}))])
+    assert any("bridge" in item[2] for item in result["contract"])
+
+
+def test_view_context_unknown_tree_view_rejected():
+    hub = _new_hub()
+    hub["view_context"]["perspectives"][0]["tree_views"] = ["missing_view"]
+    result = validate_docs(docs=[("demo.yaml", _raw(ui_view_config={"hub": hub}))])
+    assert any("missing_view" in item[2] for item in result["contract"])
+
+
+def test_params_from_context_unknown_key_rejected():
+    raw = _raw(ui_view_config={
+        "list": {"data_source": {
+            "url": "/api/v1/demo",
+            "params_map": {"page": "page"},
+            "params_from_context": {"as_of": "as_of", "bad": "nope"},
+        }},
+    })
+    result = validate_docs(docs=[("demo.yaml", raw)])
+    assert any("nope" in item[2] for item in result["contract"])
+
+
+def test_remote_table_requires_endpoint():
+    raw = _raw(ui_view_config={
+        "detail": {"tabs": [{"id": "roles", "label": "角色", "type": "remote_table"}]},
+    })
+    result = validate_docs(docs=[("demo.yaml", raw)])
+    assert any("endpoint" in item[2] for item in result["contract"])
+
+
+def test_remote_table_valid_declaration():
+    raw = _raw(ui_view_config={
+        "detail": {"tabs": [{
+            "id": "roles", "label": "角色", "type": "remote_table",
+            "endpoint": "/api/v1/demo/roles",
+            "query": {"demo_id": "{id}"},
+            "params_from_context": {"as_of": "as_of"},
+            "row_key": "id",
+            "columns": [{"field": "role_code", "label": "角色"}],
+            "empty_text": "暂无",
+        }]},
+    })
+    result = validate_docs(docs=[("demo.yaml", raw)])
+    assert _all_violations(result) == []
+
+
+def _ui_actions_raw(ui_actions, actions=None, action_runtime=None, seeds=None):
+    raw = _raw(
+        ui_view_config={"list": {}},
+        actions=actions if actions is not None else [
+            {"id": "demo_publish", "permission": "demo:publish"},
+        ],
+        action_runtime=action_runtime if action_runtime is not None else [
+            {"action_ref": "demo.publish", "permission": "demo:publish"},
+        ],
+        seeds=seeds if seeds is not None else {"permissions": ["demo:publish"]},
+    )
+    raw["ui_actions"] = ui_actions
+    return raw
+
+
+def test_ui_action_input_fields_valid():
+    raw = _ui_actions_raw({
+        "publish": {
+            "label": "发布", "action": "demo.publish", "permission": "demo:publish",
+            "confirm_message": "确认发布？",
+            "input_fields": [
+                {"field": "effective_from", "label": "生效日期",
+                 "type": "date", "required": True},
+            ],
+        },
+    })
+    result = validate_docs(docs=[("demo.yaml", raw)])
+    assert result["contract"] == []
+
+
+def test_ui_action_unknown_action_rejected():
+    raw = _ui_actions_raw({
+        "ghost": {"label": "幽灵", "action": "demo.ghost", "permission": "demo:publish"},
+    })
+    result = validate_docs(docs=[("demo.yaml", raw)])
+    assert any("demo.ghost" in item[2] for item in result["contract"])
+
+
+def test_ui_action_write_requires_permission():
+    raw = _ui_actions_raw({}, actions=[
+        {"id": "demo_publish", "permission": "demo:publish"}])
+    raw["ui_actions"] = {"publish": {"label": "发布", "action": "demo.publish"}}
+    result = validate_docs(docs=[("demo.yaml", raw)])
+    assert any("permission" in item[2] for item in result["contract"])
+
+
+def test_ui_action_select_options_requires_source():
+    raw = _ui_actions_raw({
+        "assign": {
+            "label": "分派", "action": "demo.publish", "permission": "demo:publish",
+            "input_fields": [{
+                "field": "role", "type": "select",
+                "options": [{"value": "a", "label": "甲"}],
+            }],
+        },
+    })
+    result = validate_docs(docs=[("demo.yaml", raw)])
+    assert any("options_source" in item[2] for item in result["contract"])
+    raw["ui_actions"]["assign"]["input_fields"][0]["enum_type"] = "demo_role"
+    result = validate_docs(docs=[("demo.yaml", raw)])
+    assert result["contract"] == []
+
+
+def test_old_hub_without_new_keys_has_no_new_errors():
+    hub = {
+        "object_types": ["demo"],
+        "default_tab": "demo",
+        "tabs": {"demo": "演示"},
+        "state_key": "demoState",
+        "disable_version_context": True,
+        "scope": {
+            "type": "hierarchy", "object": "demo", "scope_key": "demo",
+            "parent_field": "parent_id", "badge_field": "kind",
+            "badge_map": {"a": {"label": "甲", "type": "primary"}},
+        },
+        "filters": {"demo": {"field": "id"}},
+    }
+    result = validate_docs(docs=[("demo.yaml", _raw(ui_view_config={"hub": hub}))])
+    assert result["contract"] == []
+    assert result["schema"] == []
