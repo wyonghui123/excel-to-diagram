@@ -6,10 +6,13 @@
   E2E_DB_PATH=D:\\filework\\excel-to-diagram\\test_temp\\governance_e2e.db
 
 覆盖：
-  1. 控制面 API 可用（flag 开启）：changes/approvals 只读列表与创建/提交链路；
-  2. registry 验签失败零写入（负向参数返回 4xx 且不落库）；
-  3. Agent scope 越界/只读自治拒绝（403 + 错误码），合法只读调用记账；
-  4. rollout 计划列表/不存在计划 404（多租户 rollout 由服务测试覆盖健康门控）。
+  1. 控制面 API 可用（flag 开启）：production require_approval → 审批 →
+     执行（分派既有包服务并回填账本/安装态引用）；
+  2. 审批执行后回滚：execution 启动 rollout 后健康门控暂停（applying）→
+     `/changes/{code}/rollback` 显式回滚；
+  3. 多租户 rollout（2 租户）第二租户健康门控失败 → 自动回退 rolled_back；
+  4. registry 验签失败零写入（负向参数返回 4xx 且不落库）；
+  5. Agent scope 越界/只读自治拒绝（403 + 错误码）、合法只读记账、预算超限。
 缺失 E2E_BASE_URL/E2E_DB_PATH 时整个模块 skip，不污染主库。
 """
 from __future__ import annotations
@@ -78,6 +81,42 @@ def client():
     return c
 
 
+def _mark_unhealthy(tenant_id: int, env: str) -> None:
+    """在隔离库为目标租户/env 写入一条 failed 包部署，触发健康门控告警。"""
+    from meta.core.datasource import get_data_source
+    now = time.strftime('%Y-%m-%d %H:%M:%S')
+    tag = uuid.uuid4().hex[:8]
+    ds = get_data_source('sqlite', database=DB_PATH)
+    ds.insert('package_deployments', {
+        'tenant_id': int(tenant_id), 'env': str(env),
+        'package_code': 'acme.e2e.failed.%s' % tag,
+        'package_type': 'industry', 'version': '1.0.0',
+        'package_sha256': 'f' * 64, 'plan_hash': 'e' * 64,
+        'status': 'failed', 'created_at': now, 'updated_at': now,
+    })
+
+
+def _submit_and_approve(client: LiveClient, payload) -> str:
+    created = client.call('POST', '/api/v2/governance/changes', payload)
+    assert created[0] == 200, created[1]
+    code = created[1]['data']['change_code']
+    submitted = client.call(
+        'POST', '/api/v2/governance/changes/%s/submit' % code, {})
+    assert submitted[0] == 200, submitted[1]
+    data = submitted[1]['data']
+    assert data['status'] == 'submitted', data
+    approval = data.get('approval_request') or {}
+    assert approval.get('id'), data
+    decided = client.call(
+        'POST', '/api/v2/governance/approvals/%s/decisions' % approval['id'],
+        {'decision': 'approve', 'comment': 'e2e approval'})
+    assert decided[0] == 200, decided[1]
+    detail = client.call('GET', '/api/v2/governance/changes/%s' % code)
+    assert detail[0] == 200, detail[1]
+    assert detail[1]['data']['status'] == 'approved'
+    return code
+
+
 def test_governance_change_flow_live(client):
     status, body = client.call('GET', '/api/v2/governance/changes?limit=5')
     assert status == 200, body
@@ -104,28 +143,22 @@ def test_governance_change_flow_live(client):
         RulePackageDeliveryService)
     local_ds = get_data_source('sqlite', database=get_meta_db_path())
     local_plan = RulePackageDeliveryService(local_ds).plan_import(
-        manifest, tenant_id=_TENANT, env='staging')
+        manifest, tenant_id=_TENANT, env='production')
     payload = {
         'change_type': 'extension_package',
         'title': 'e2e-governance-%s' % tag,
         'publisher': 'acme', 'namespace': 'acme.industry',
         'package_code': package_code, 'package_version': '1.0.0',
         'artifact_sha256': sha, 'plan_hash': local_plan['plan_hash'],
-        'tenant_id': _TENANT, 'env': 'staging',
-        'requested_by': 'admin', 'requested_by_type': 'user',
-        'targets': [{'tenant_id': _TENANT, 'env': 'staging'}],
+        'tenant_id': _TENANT, 'env': 'production',
+        'requested_by': 'e2e-user', 'requested_by_type': 'user',
+        'targets': [{'tenant_id': _TENANT, 'env': 'production'}],
     }
     plan_status, plan_body = client.call(
         'POST', '/api/v2/governance/changes/plan', payload)
     assert plan_status == 200, plan_body
-    created_status, created_body = client.call(
-        'POST', '/api/v2/governance/changes', payload)
-    assert created_status == 200, created_body
-    code = created_body['data']['change_code']
-    submit_status, submit_body = client.call(
-        'POST', '/api/v2/governance/changes/%s/submit' % code, {})
-    assert submit_status == 200, submit_body
-    assert submit_body['data']['status'] == 'approved'
+    # 策略 require_approval：提交 → 审批人通过 → 执行
+    code = _submit_and_approve(client, payload)
 
     # registry 登记验签 + 变更执行分派到既有包服务并回填账本/安装态引用
     reg_status, reg_body = client.call(
@@ -162,6 +195,84 @@ def test_governance_change_flow_live(client):
         'GET', '/api/v2/governance/changes/%s' % code)
     assert detail_status == 200
     assert detail_body['data']['status'] == 'applied'
+
+
+def _rollout_payload(tag, env, tenants_rings):
+    return {
+        'change_type': 'extension_package',
+        'title': 'e2e-rollout-%s' % tag,
+        'publisher': 'acme', 'namespace': 'acme.industry',
+        'package_code': 'acme.industry.e2eroll%s' % tag,
+        'package_version': '1.0.0', 'artifact_sha256': 'a' * 64,
+        'plan_hash': 'b' * 64,
+        'tenant_id': tenants_rings[0][0], 'env': env,
+        'requested_by': 'e2e-user', 'requested_by_type': 'user',
+        'targets': [
+            {'tenant_id': tenant, 'env': env, 'ring_code': ring}
+            for tenant, ring in tenants_rings
+        ],
+    }
+
+
+def test_approval_execution_rollback_live(client):
+    tag = uuid.uuid4().hex[:6]
+    tenant_a = 9100000 + int(tag, 16) % 10000
+    tenant_b = tenant_a + 1
+    payload = _rollout_payload(
+        tag, 'production', [(tenant_a, 'canary'), (tenant_b, 'general')])
+    planned = client.call('POST', '/api/v2/governance/changes/plan', payload)
+    assert planned[0] == 200, planned[1]
+    code = _submit_and_approve(client, payload)
+    _mark_unhealthy(tenant_b, 'production')
+    executed = client.call(
+        'POST', '/api/v2/governance/changes/%s/execute' % code,
+        {'rings': ['canary', 'general'], 'strategy': 'rings',
+         'auto_rollback': False, 'reason': 'e2e pause for rollback'})
+    assert executed[0] == 200, executed[1]
+    plan = executed[1]['data']
+    assert plan['status'] == 'paused', plan
+    assert plan['paused_reason'] == 'ROLLOUT_HEALTH_GATE_FAILED', plan
+    states = {s['ring_code']: s['status'] for s in plan['steps']}
+    assert states == {'canary': 'succeeded', 'general': 'failed'}, states
+    detail = client.call('GET', '/api/v2/governance/changes/%s' % code)
+    assert detail[0] == 200, detail[1]
+    assert detail[1]['data']['status'] == 'applying', detail[1]
+    rolled = client.call(
+        'POST', '/api/v2/governance/changes/%s/rollback' % code,
+        {'reason': 'e2e rollback after approval execution'})
+    assert rolled[0] == 200, rolled[1]
+    assert rolled[1]['data']['status'] == 'rolled_back'
+    assert all(t['status'] == 'rolled_back'
+               for t in rolled[1]['data']['targets'])
+
+
+def test_multi_tenant_rollout_auto_rollback_live(client):
+    tag = uuid.uuid4().hex[:6]
+    tenant_a = 9200000 + int(tag, 16) % 10000
+    tenant_b = tenant_a + 1
+    payload = _rollout_payload(
+        tag, 'staging', [(tenant_a, 'canary'), (tenant_b, 'general')])
+    created = client.call('POST', '/api/v2/governance/changes', payload)
+    assert created[0] == 200, created[1]
+    code = created[1]['data']['change_code']
+    submitted = client.call(
+        'POST', '/api/v2/governance/changes/%s/submit' % code, {})
+    assert submitted[0] == 200, submitted[1]
+    assert submitted[1]['data']['status'] == 'approved', submitted[1]
+    _mark_unhealthy(tenant_b, 'staging')
+    executed = client.call(
+        'POST', '/api/v2/governance/changes/%s/execute' % code,
+        {'rings': ['canary', 'general'], 'strategy': 'rings',
+         'auto_rollback': True, 'reason': 'e2e auto rollback'})
+    assert executed[0] == 200, executed[1]
+    plan = executed[1]['data']
+    assert plan['status'] == 'rolled_back', plan
+    assert plan['paused_reason'] == 'ROLLOUT_HEALTH_GATE_FAILED', plan
+    assert [s['status'] for s in plan['steps']] == [
+        'rolled_back', 'rolled_back'], plan['steps']
+    detail = client.call('GET', '/api/v2/governance/changes/%s' % code)
+    assert detail[0] == 200, detail[1]
+    assert detail[1]['data']['status'] == 'rolled_back'
 
 
 def test_registry_verify_failure_zero_write_live(client):
