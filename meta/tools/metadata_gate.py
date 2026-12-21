@@ -7,7 +7,10 @@
   drift_check --strict / gen_capability_matrix --check --strict /
   migration_equivalence --check / rule_model_audit --strict /
   migration_policy（版本号唯一性 + PG 覆盖口径，进程内调用）/
-  migration_lint（L1-L8 迁移质量 lint，存量走 tools/migration_lint.legacy.yaml 基线）
+  migration_lint（L1-L8 迁移质量 lint，存量走 tools/migration_lint.legacy.yaml 基线）/
+  masterdata_meta_gate（MG-01..07 主数据元数据契约）/
+  masterdata_lint（MDL/领域主数据 lint）/
+  masterdata_confirmations（MG-08 待确认台账，唯一归属）
 
 用法::
 
@@ -62,6 +65,12 @@ GATE_STEPS: Tuple[GateStep, ...] = (
     GateStep('migration_policy', (), internal='migration_policy'),
     GateStep('migration_lint',
              _py(str(PROJECT_ROOT / 'tools' / 'migration_lint.py'))),
+    GateStep('masterdata_meta_gate',
+             _py('-m', 'meta.tools.masterdata_meta_gate', '--strict')),
+    GateStep('masterdata_lint',
+             _py('-m', 'meta.tools.masterdata_lint', '--strict')),
+    GateStep('masterdata_confirmations',
+             _py('-m', 'meta.tools.masterdata_confirmations', '--check')),
 )
 
 

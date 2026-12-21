@@ -1,0 +1,30 @@
+# 主数据服务列/快照契约注册表（MGI spec §4.4 / MG-05）
+# 权威边界：列/字段清单唯一权威仍是 schema YAML 与服务列常量；
+# 本文件只声明「哪个 schema 对应哪个服务/常量/写入点」，fields 仅作一致性断言。
+version: 1
+bindings:
+  - id: quality.inspection
+    schema: inspection
+    module: meta.services.quality_inspection_service
+    constants:
+      columns: INSPECTION_COLUMNS
+    snapshot:
+      schema: inspection
+      source_object: inspection_plan
+      fields:
+        - sampling_standard_code
+        - sampling_standard_edition
+        - aql
+        - sample_size_code
+        - accept_number
+        - reject_number
+        - sample_size
+        - sample_qty_per_unit
+        - sample_uom
+      write_point: "QualityInspectionService.insert_inspection"
+      readonly_always: true
+  - id: quality.inspection_plan
+    schema: inspection_plan
+    module: meta.services.quality_inspection_service
+    constants:
+      columns: PLAN_COLUMNS

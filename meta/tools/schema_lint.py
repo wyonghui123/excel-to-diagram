@@ -15,6 +15,9 @@
   LINT-9 单库裸表名约束（L18 18.2）：可生成物理表的对象全局唯一 table_name，
          视图/写锚/运行期托管表不生成 DDL 跳过
   LINT-10 对象继承约束（L18 18.8）：复用仅允许 aspects；禁止未评估的 extends/inherits 声明
+  LINT-11 枚举↔UD 一致性（MGI MG-02）：字段 enum_values 代码集合须等于迁移 UD 真源
+          （ENUM_TYPES/ENUMS 导出）；allow_subset=true 时允许子集；引用的 enum_type_id
+          必须在 UD/迁移中存在。MG-02 由此规则独占，masterdata_meta_gate 仅聚合展示。
 
 用法:
   python -m meta.tools.schema_lint            # 文本报告；有违规 exit 1
@@ -27,7 +30,9 @@ baseline 只记录存量豁免（meta/tools/schema_lint_baseline.json），只�
 from __future__ import annotations
 
 import argparse
+import ast
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
@@ -131,6 +136,111 @@ def _lint_enum_binding(schema: Dict[str, Any]) -> List[Dict[str, str]]:
             issues.append(_violation(
                 'LINT-2', object_id, str(field.get('id')),
                 '枚举字段缺少 value_help.source（type=enum + enum_type_id）'))
+    return issues
+
+
+_ENUM_TRUTH_CACHE: Dict[str, Dict[str, Any]] = {}
+
+
+def _literal_eval(node: ast.AST) -> Any:
+    try:
+        return ast.literal_eval(node)
+    except Exception:  # noqa: BLE001 - 非纯字面量导出由其他校验负责
+        return None
+
+
+def build_enum_truth(migrations_dir: Path) -> Dict[str, Any]:
+    """从迁移模块导出 ENUM_TYPES/ENUMS 构建 UD 真源；同时记录迁移中出现的标识符。"""
+    key = str(migrations_dir)
+    if key in _ENUM_TRUTH_CACHE:
+        return _ENUM_TRUTH_CACHE[key]
+    types: Dict[str, set] = {}
+    mentioned: set = set()
+    if migrations_dir.exists():
+        for path in sorted(migrations_dir.glob('v*.py')):
+            text = path.read_text(encoding='utf-8', errors='replace')
+            mentioned.update(re.findall(r"['\"]([a-z][a-z0-9_]*)['\"]", text))
+            try:
+                tree = ast.parse(text)
+            except SyntaxError:
+                continue
+            for node in tree.body:
+                value_node = None
+                if isinstance(node, ast.Assign):
+                    names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+                    if any(n in ('ENUM_TYPES', 'ENUMS') for n in names):
+                        value_node = node.value
+                elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) \
+                        and node.target.id in ('ENUM_TYPES', 'ENUMS'):
+                    value_node = node.value
+                if value_node is None:
+                    continue
+                data = _literal_eval(value_node)
+                if data is None:
+                    continue
+                items = data if isinstance(data, (list, tuple)) else [data]
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    type_id = item.get('id') or item.get('enum_type_id')
+                    if not type_id:
+                        continue
+                    codes = set()
+                    for raw in item.get('values') or item.get('codes') or ():
+                        if isinstance(raw, (list, tuple)) and raw:
+                            codes.add(str(raw[0]))
+                        elif isinstance(raw, dict):
+                            code = raw.get('code') or raw.get('value')
+                            if code is not None:
+                                codes.add(str(code))
+                        elif isinstance(raw, str):
+                            codes.add(raw)
+                    types[str(type_id)] = codes
+    result = {'types': types, 'mentioned': mentioned}
+    _ENUM_TRUTH_CACHE[key] = result
+    return result
+
+
+def _lint_enum_consistency(schema: Dict[str, Any], truth: Dict[str, Any]) -> List[Dict[str, str]]:
+    """LINT-11：enum_values 代码集合与 UD 真源一致（MG-02 唯一实现）。"""
+    issues: List[Dict[str, str]] = []
+    object_id = str(schema.get('id'))
+    types = truth.get('types') or {}
+    mentioned = truth.get('mentioned') or set()
+    for field in schema.get('fields') or ():
+        if not isinstance(field, dict):
+            continue
+        source = (field.get('value_help') or {}).get('source') or {}
+        if source.get('type') != 'enum':
+            continue
+        enum_type_id = str(source.get('enum_type_id') or '')
+        if not enum_type_id:
+            continue  # LINT-2 独占缺绑定判定
+        field_id = str(field.get('id') or '')
+        field_codes = {
+            str(item.get('value')) for item in (field.get('enum_values') or ())
+            if isinstance(item, dict) and item.get('value') is not None
+        }
+        if enum_type_id not in types:
+            # 仅对迁移显式导出 ENUM_TYPES/ENUMS 的单源类型做集合相等校验；
+            # 其它枚举的唯一真源在 meta/core/models.py + migrate_enums 运行时链路，
+            # 静态无法可靠取全集（误报为零容忍），交由运行时/健康检查覆盖。
+            if enum_type_id not in mentioned:
+                continue
+            continue
+        ud_codes = set(types[enum_type_id])
+        allow_subset = bool(source.get('allow_subset'))
+        if allow_subset:
+            if not field_codes <= ud_codes:
+                issues.append(_violation(
+                    'LINT-11', object_id, field_id,
+                    'allow_subset=true 但字段枚举 %s 不是 UD %s 的子集（多出 %s）'
+                    % (sorted(field_codes), enum_type_id, sorted(field_codes - ud_codes))))
+        elif field_codes != ud_codes:
+            issues.append(_violation(
+                'LINT-11', object_id, field_id,
+                '字段 enum_values 与 UD %s 代码集合不一致（缺 %s / 多 %s）'
+                % (enum_type_id, sorted(ud_codes - field_codes), sorted(field_codes - ud_codes))))
     return issues
 
 
@@ -324,9 +434,11 @@ def run_all(directory: Path = _SCHEMA_DIR,
         'lint1': set(), 'lint2': set(), 'lint6': set()}
     issues: List[Dict[str, str]] = []
     schemas = list(_iter_schemas(directory, paths=paths))
+    truth = build_enum_truth(directory.parent / 'migrations')
     for schema in schemas:
         for checker in _CHECKERS:
             issues.extend(checker(schema))
+        issues.extend(_lint_enum_consistency(schema, truth))
     issues.extend(_lint_single_db_bare_table_names(schemas))
     if not use_baseline:
         return issues

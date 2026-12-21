@@ -1,0 +1,120 @@
+# 主数据业务待确认台账（唯一真源，MGI spec §6 / MG-08）
+# 修改必须同步生成 open-confirmations.md：
+#   python -m meta.tools.masterdata_confirmations --generate
+# 未确认项关联开关必须保持默认关闭；需要开启时先由人类 approver 将 status 改为 confirmed 并填写 decision_ref。
+version: 1
+items:
+  - id: MDC-001
+    domain: quality
+    topic: AQL 基线表复核
+    related_spec: docs/specs/spec-quality-master-data-2026-12-20.md
+    question: "ANSI/ASQ Z1.4-2003 Level II、AQL 0.65~4.0 的 75 行基线是否采用为生产口径？"
+    options: ["按现基线确认", "换版本/水平/AQL 序列", "暂不启用 AQL"]
+    risk_if_wrong: "抽样数量/接收准则偏差导致误判；种子表需按确认版本重播种"
+    default_policy: "quality.sampling.enabled_methods 默认含 aql（2026-12-21 已确认启用 AQL 基线）"
+    owner: "质量体系负责人"
+    backup_owner: "质量运营备份"
+    approver: "质量总监 / PM"
+    engineering_contact: "质量域研发"
+    due_date: "2026-12-31"
+    blocking_gate: "开启 quality.sampling.enabled_methods 含 aql 之前"
+    linked_flag_or_param: "quality.sampling.enabled_methods"
+    recertify_on: "标准版本/检验水平/AQL 序列变更，或开关启用前"
+    status: confirmed
+    decision_ref: "2026-12-21 PM 确认质量 P2-5 AQL B1：采用 ANSI/ASQ Z1.4-2003 Level II 75 行基线"
+    last_reviewed: "2026-12-21"
+  - id: MDC-002
+    domain: quality
+    topic: 校准门禁口径（block_mode/gate_target/require_spec/instrument_kinds）
+    related_spec: docs/specs/spec-quality-master-data-2026-12-20.md
+    question: "校准门禁的 block/warn 口径、校验目标（instrument/equipment/both）与无规格 fail-closed 口径是否按现默认执行？"
+    options: ["按现默认", "调整为 warn 优先", "调整校验目标/无规格策略"]
+    risk_if_wrong: "建检被误阻断或带未校准设备放行；校准门禁目标与业务口径不一致"
+    default_policy: "quality.inspection.require_equipment_calibration 默认 false；门禁默认值仅在开关开启后生效"
+    owner: "质量体系负责人 + 设备主管"
+    backup_owner: "质量运营备份"
+    approver: "质量总监"
+    engineering_contact: "质量域研发 / 设备域研发"
+    due_date: "2027-01-15"
+    blocking_gate: "开启 quality.inspection.require_equipment_calibration=true 前"
+    linked_flag_or_param: "quality.inspection.require_equipment_calibration"
+    recertify_on: "校准门禁参数默认值/校验目标变更"
+    status: open
+    decision_ref: ""
+    last_reviewed: "2026-12-21"
+  - id: MDC-003
+    domain: quality_supply
+    topic: 供应商资质 category/site 投影与 scope_map
+    related_spec: docs/specs/spec-quality-master-data-2026-12-20.md
+    question: "供应商资质按 category/site 投影与 scope_map 的范围口径是否确认？"
+    options: ["按方案确认", "缩小投影范围", "暂不启用强校验"]
+    risk_if_wrong: "收货/采购被误阻断，或不合格供应商被放行"
+    default_policy: "默认关闭/不阻断收货"
+    owner: "采购质量 SQM + 供应链"
+    backup_owner: "供应链运营备份"
+    approver: "质量总监 / 供应链负责人"
+    engineering_contact: "供应链域研发 / 质量域研发"
+    due_date: "2027-01-15"
+    blocking_gate: "开启供应商资质校验门禁前"
+    linked_flag_or_param: ""
+    recertify_on: "供应商资质模型/校验门禁开启前"
+    status: open
+    decision_ref: ""
+    last_reviewed: "2026-12-21"
+  - id: MDC-004
+    domain: tm
+    topic: TM 运价/承运商资质口径与生效范围
+    related_spec: docs/specs/spec-tm-masterdata-2026-12-19.md
+    question: "TM 运价取价与承运商资质强校验的口径、生效范围（组织/区域/时间）是否确认？"
+    options: ["按现配置显式启用", "先只读展示", "缩小生效范围"]
+    risk_if_wrong: "运价取值口径偏差或承运商资质误阻断运输执行"
+    default_policy: "仅允许显式配置，缺省不阻断"
+    owner: "物流/运输采购负责人"
+    backup_owner: "TM 运营备份"
+    approver: "供应链负责人 / PM"
+    engineering_contact: "TM 域研发"
+    due_date: "2027-01-31"
+    blocking_gate: "启用运价取价/承运商资质强校验前"
+    linked_flag_or_param: ""
+    recertify_on: "运价模型/承运商资质口径变更"
+    status: open
+    decision_ref: ""
+    last_reviewed: "2026-12-21"
+  - id: MDC-005
+    domain: asset_production
+    topic: 设备 BOM 范围、来源与维护责任
+    related_spec: docs/specs/spec-masterdata-enterprise-followup-2026-12-18.md
+    question: "设备 BOM 的层级范围、数据来源与维护责任边界是否确认？"
+    options: ["按方案启用", "仅只读回退现有资产口径", "延后"]
+    risk_if_wrong: "设备 BOM 与实际产线结构不一致，影响维护与检修范围"
+    default_policy: "只读/回退现有资产口径"
+    owner: "设备资产负责人 + 生产负责人"
+    backup_owner: "资产运营备份"
+    approver: "生产负责人 / PM"
+    engineering_contact: "设备域研发 / 生产域研发"
+    due_date: "2027-01-31"
+    blocking_gate: "设备 BOM 维护/发布启用前"
+    linked_flag_or_param: ""
+    recertify_on: "设备 BOM 范围/来源变更"
+    status: open
+    decision_ref: ""
+    last_reviewed: "2026-12-21"
+  - id: MDC-006
+    domain: asset
+    topic: 资产保修边界与提示口径
+    related_spec: docs/specs/spec-masterdata-enterprise-followup-2026-12-18.md
+    question: "资产保修的起止边界、提示口径与财务口径是否确认？"
+    options: ["保修提示默认关闭", "仅信息展示", "正式上线"]
+    risk_if_wrong: "保修提示误报导致维修费用归属偏差"
+    default_policy: "保修提示默认关闭或仅信息展示"
+    owner: "资产负责人 + 财务负责人"
+    backup_owner: "资产运营备份"
+    approver: "财务负责人 / PM"
+    engineering_contact: "资产域研发"
+    due_date: "2027-02-15"
+    blocking_gate: "保修提示正式上线前"
+    linked_flag_or_param: ""
+    recertify_on: "保修口径/财务口径变更"
+    status: open
+    decision_ref: ""
+    last_reviewed: "2026-12-21"

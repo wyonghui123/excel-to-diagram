@@ -2,6 +2,8 @@ name: Schema Drift Check
 
 # 校验 meta/schemas/*.yaml (元模型真源) 与 meta/schemas/generated_schema.sql 快照一致。
 # 期望 DDL 由 YAML 推导；快照是已提交的生成物。任一漂移即失败，提示重新生成。
+# v1.5 (MGI spec §10)：唯一元数据门禁工作流；PR 增量 + main/nightly 全量；
+# 不新建第二个 workflow。
 
 on:
   pull_request:
@@ -28,6 +30,14 @@ on:
       - 'meta/core/migration_policy.py'
       - 'meta/core/migration_runner.py'
       - 'meta/tools/metadata_gate.py'
+      - 'meta/tools/masterdata_*.py'
+      - 'meta/tools/validate_ui_view_config.py'
+      - 'meta/masterdata/**'
+      - 'meta/config/**'
+      - 'meta/seeds/**'
+      - 'meta/services/**'
+      - 'docs/masterdata/**'
+      - 'scripts/masterdata_review_report.py'
       - 'tools/migration_lint.py'
       - 'tools/migration_lint.legacy.yaml'
   push:
@@ -55,8 +65,18 @@ on:
       - 'meta/core/migration_policy.py'
       - 'meta/core/migration_runner.py'
       - 'meta/tools/metadata_gate.py'
+      - 'meta/tools/masterdata_*.py'
+      - 'meta/tools/validate_ui_view_config.py'
+      - 'meta/masterdata/**'
+      - 'meta/config/**'
+      - 'meta/seeds/**'
+      - 'meta/services/**'
+      - 'docs/masterdata/**'
+      - 'scripts/masterdata_review_report.py'
       - 'tools/migration_lint.py'
       - 'tools/migration_lint.legacy.yaml'
+  schedule:
+    - cron: '0 18 * * *'
   workflow_dispatch:
 
 jobs:
@@ -127,3 +147,73 @@ jobs:
         echo "把 YAML 变更同步到快照后提交:"
         echo "  python -m meta.tools.sync_schema --generate"
         echo "  git add meta/schemas/generated_schema.sql"
+
+  masterdata-contracts:
+    name: 主数据元数据契约 (MG-01..08)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        cache: 'pip'
+        cache-dependency-path: requirements*.txt
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: 元数据契约门禁（PR 增量 / main+nightly 全量）
+      run: |
+        if [ "${{ github.event_name }}" = "pull_request" ]; then
+          python -m meta.tools.masterdata_meta_gate --changed-only --base "origin/${{ github.base_ref }}"
+        else
+          python -m meta.tools.masterdata_meta_gate
+        fi
+
+    - name: 主数据领域 lint（MDL-*/TM/WM 兼容）
+      run: |
+        python -m meta.tools.masterdata_lint --strict
+
+    - name: 待确认台账校验（MG-08，YAML↔md 视图）
+      run: |
+        python -m meta.tools.masterdata_confirmations --check
+
+    - name: 复审报告（只聚合，不重算）
+      if: always()
+      run: |
+        python scripts/masterdata_review_report.py --base "origin/main" --no-gates || true
+
+  masterdata-seed-gate:
+    name: 种子↔迁移门禁 (MG-03，main/nightly)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        cache: 'pip'
+        cache-dependency-path: requirements*.txt
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: 种子清单/字段/双源校验
+      run: |
+        python -m meta.tools.masterdata_seed_gate --strict

@@ -569,6 +569,44 @@ def validate_docs(docs=None, schema=None) -> dict:
     }
 
 
+def validate_readonly_forms(docs=None):
+    """MG-06：#3 只读字段不得作为可编辑表单入口（semantics.readonly_always）。"""
+    violations = []
+    for label, raw in _iter_raw_docs(docs):
+        if not isinstance(raw, dict):
+            continue
+        readonly = set()
+        for field in raw.get("fields") or ():
+            if not isinstance(field, dict):
+                continue
+            semantics = field.get("semantics") or {}
+            ui = field.get("ui") or {}
+            if semantics.get("readonly_always") is True or ui.get("editable") is False:
+                readonly.add(str(field.get("id") or ""))
+        cfg = raw.get("ui_view_config")
+        form = cfg.get("form") if isinstance(cfg, dict) else None
+        if not isinstance(form, dict):
+            continue
+        for s_index, section in enumerate(form.get("sections") or ()):
+            if not isinstance(section, dict):
+                continue
+            for c_index, col in enumerate(section.get("columns") or ()):
+                if isinstance(col, str):
+                    field_id, read_only = col, False
+                elif isinstance(col, dict):
+                    field_id = col.get("field") or col.get("id")
+                    read_only = bool(col.get("readonly") or col.get("disabled"))
+                else:
+                    continue
+                if isinstance(field_id, str) and field_id in readonly and not read_only:
+                    violations.append((
+                        label,
+                        "form.sections[%d].columns[%d]" % (s_index, c_index),
+                        "只读字段 %r 出现在可编辑表单列（缺 readonly=true）" % field_id,
+                    ))
+    return violations
+
+
 def main() -> int:
     result = validate_docs()
     total = (len(result["schema"]) + len(result["widget"])
