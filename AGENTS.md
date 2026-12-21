@@ -9,6 +9,9 @@
 |---|---|
 | 环境 / 端口 / worktree / service_manager 槽位 | [docs/agent/ENV_AND_PORTS.md](docs/agent/ENV_AND_PORTS.md) |
 | Tier-1 工具命令、测试证据、退出码 | [docs/agent/TOOLS.md](docs/agent/TOOLS.md) |
+| 任务 playbook（开发/迁移/flag/发布/变更/门禁/运维/交接） | [docs/playbooks/INDEX.md](docs/playbooks/INDEX.md) |
+| 知识准入与维护规则 | [docs/agent/KNOWLEDGE_POLICY.md](docs/agent/KNOWLEDGE_POLICY.md) |
+| 空白 Agent 入口演练记录 | [docs/agent/BLANK_AGENT_DRILL_2026-12-21.md](docs/agent/BLANK_AGENT_DRILL_2026-12-21.md) |
 | 按任务查规则 | [.trae/rules/AGENT_INDEX.md](.trae/rules/AGENT_INDEX.md) |
 | 文档总导航 | [docs/INDEX.md](docs/INDEX.md) |
 | 测试分层 / 夹具 / lint | [docs/testing/README.md](docs/testing/README.md) |

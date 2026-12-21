@@ -21,27 +21,43 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
+TIER1_PLAYBOOKS = (
+    'docs/playbooks/INDEX.md',
+    'docs/playbooks/dev-migration.md',
+    'docs/playbooks/testing-and-fix.md',
+    'docs/playbooks/flag-change.md',
+    'docs/playbooks/artifact-release.md',
+    'docs/playbooks/change-rollout-compensation.md',
+    'docs/playbooks/quality-gate-enable.md',
+    'docs/playbooks/backup-restore-ops.md',
+    'docs/playbooks/multi-agent-handoff.md',
+)
 ACTIVE_DOCS = (
     'AGENTS.md',
     'docs/agent/ENV_AND_PORTS.md',
     'docs/agent/TOOLS.md',
+    'docs/agent/KNOWLEDGE_POLICY.md',
+    'docs/agent/BLANK_AGENT_DRILL_2026-12-21.md',
+    'docs/playbooks/INDEX.md',
     'docs/INDEX.md',
     'docs/AGENT_INFRA.md',
     'docs/testing/README.md',
     '.trae/rules/AGENT_INDEX.md',
     'docs/runbooks/quality-gate-enablement.md',
     'docs/TODO_LONGTERM.md',
-)
+) + TIER1_PLAYBOOKS[1:]
 LINK_SCAN_DOCS = (
     'AGENTS.md',
     'docs/agent/ENV_AND_PORTS.md',
     'docs/agent/TOOLS.md',
+    'docs/agent/KNOWLEDGE_POLICY.md',
+    'docs/agent/BLANK_AGENT_DRILL_2026-12-21.md',
     'docs/INDEX.md',
     'docs/AGENT_INFRA.md',
     'docs/testing/README.md',
     '.trae/rules/AGENT_INDEX.md',
     'docs/runbooks/quality-gate-enablement.md',
-)
+) + TIER1_PLAYBOOKS
 LEGACY_MARKERS = {
     'QUICK_START.md': ('已废弃', '已迁移', '已收敛', '已归档', '历史'),
     'docs/AGENT_INFRA.md': ('已收敛', '历史'),
@@ -119,7 +135,11 @@ def _check_active_docs(root: Path, results: Dict[str, Any]) -> None:
     for rel in ACTIVE_DOCS:
         if not (root / rel).is_file():
             results['errors'].append('活跃入口缺失: %s' % rel)
-    for rel in ('docs/agent/ENV_AND_PORTS.md', 'docs/agent/TOOLS.md'):
+    metadata_docs = list(TIER1_PLAYBOOKS) + [
+        p.relative_to(root).as_posix()
+        for p in (root / 'docs/agent').glob('*.md')
+    ]
+    for rel in metadata_docs:
         meta = _front_matter(_read(root / rel))
         for key in ('owner', 'last_verified', 'source_of_truth'):
             if not meta.get(key):
@@ -175,6 +195,21 @@ def _check_tools(root: Path, results: Dict[str, Any]) -> None:
                         'TOOLS.md 命令指向缺失模块: %s' % module)
 
 
+def _check_playbooks_and_drill(root: Path, results: Dict[str, Any]) -> None:
+    index_text = _read(root / 'docs/playbooks/INDEX.md')
+    for rel in TIER1_PLAYBOOKS[1:]:
+        if not (root / rel).is_file():
+            results['errors'].append('Tier-1 Playbook 缺失: %s' % rel)
+        name = Path(rel).name
+        if (root / rel).is_file() and name not in index_text:
+            results['errors'].append(
+                'Playbook 未登记到 docs/playbooks/INDEX.md: %s' % name)
+    drill = _read(root / 'docs/agent/BLANK_AGENT_DRILL_2026-12-21.md')
+    if drill.count('| PASS |') < 5:
+        results['errors'].append(
+            '空白 Agent 演练记录不足 5 个 PASS 任务')
+
+
 def _check_spec_index(root: Path, results: Dict[str, Any]) -> None:
     generator = root / 'scripts/gen_specs_index.py'
     if not generator.is_file():
@@ -199,6 +234,7 @@ def run_check(root: Path) -> Dict[str, Any]:
         'ok': True, 'root': str(root), 'errors': [], 'warnings': []}
     _check_active_docs(root, results)
     _check_tools(root, results)
+    _check_playbooks_and_drill(root, results)
     _check_spec_index(root, results)
     results['ok'] = not results['errors']
     return results

@@ -111,6 +111,8 @@
 
 | 任务 | 入口 |
 |------|------|
+| **通用任务 Playbook 路由** | `docs/playbooks/INDEX.md` |
+| **知识准入/规则增长控制** | `docs/agent/KNOWLEDGE_POLICY.md` |
 | **工具目录（迁移/门禁/巡检/种子/审计）** | `docs/agent/TOOLS.md` |
 | **环境/端口/worktree 总表** | `docs/agent/ENV_AND_PORTS.md` |
 | **Migration / Schema 门禁** | `docs/MIGRATION_GUIDE.md` + `python -m meta.tools.metadata_gate` |
@@ -219,7 +221,9 @@ ENV_AND_PORTS + TOOLS               ← docs/agent/
   ↓
 AGENT_INDEX（按任务路由）           ← .trae/rules/AGENT_INDEX.md
   ↓
-docs/INDEX + 对应 spec/runbook/测试  → 开始任务
+docs/playbooks/INDEX（选任务卡）     ← docs/playbooks/INDEX.md
+  ↓
+对应 spec/runbook/测试 → 工具执行     → 开始任务
 ```
 
 ---

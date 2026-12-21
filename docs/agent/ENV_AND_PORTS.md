@@ -37,7 +37,11 @@ source_of_truth:
 - 查询：`python -m tools.lib.deploy_topology show production`（staging 同理）。
 - 运维操作：`docs/OPS_MANUAL.md`、`docs/DEPLOYMENT_STANDARDS.md`、`tools/validate_deploy_topology.py --scan-all`。
 
-## 5. 禁止事项
+## 5. 相关 Playbook
+
+- 多 Agent / worktree / 交接：[docs/playbooks/multi-agent-handoff.md](../playbooks/multi-agent-handoff.md)
+
+## 6. 禁止事项
 
 - 不得在规则/文档/代码中硬编码第二份端口或环境端点表；
 - 不得把 `AGENT_PORT`（3011–3019）与 `SM_SLOT` 私有槽位（3026/3031 起）混用；

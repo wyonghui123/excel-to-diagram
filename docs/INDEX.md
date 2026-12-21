@@ -18,6 +18,9 @@ source_of_truth:
 | [AGENTS.md](../AGENTS.md) | 项目行为指引（硬规则/搜索约定/任务入口） |
 | [docs/agent/ENV_AND_PORTS.md](agent/ENV_AND_PORTS.md) | 环境 / 端口 / worktree / service_manager 槽位总表 |
 | [docs/agent/TOOLS.md](agent/TOOLS.md) | Tier-1 工具目录与测试证据 |
+| [docs/playbooks/INDEX.md](playbooks/INDEX.md) | 任务型 Playbook 路由（第 2 跳） |
+| [docs/agent/KNOWLEDGE_POLICY.md](agent/KNOWLEDGE_POLICY.md) | 知识准入/落点/DoD/复审闭环 |
+| [docs/agent/BLANK_AGENT_DRILL_2026-12-21.md](agent/BLANK_AGENT_DRILL_2026-12-21.md) | 空白 Agent 入口演练记录 |
 | [.trae/rules/AGENT_INDEX.md](../.trae/rules/AGENT_INDEX.md) | 按“我要做什么”定位规则 |
 | [docs/testing/README.md](testing/README.md) | 测试分层、唯一入口、路由与夹具 |
 | [docs/AGENT_INFRA.md](AGENT_INFRA.md) | 多 Agent/部署旧入口的收口导航页 |

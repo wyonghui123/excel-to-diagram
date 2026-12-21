@@ -613,9 +613,9 @@
 
 - [x] **阶段 0 入口收敛**：项目 `AGENTS.md` 增知识路由；新增 `docs/agent/ENV_AND_PORTS.md`（端口/worktree/service 槽位统一解释）与 `docs/agent/TOOLS.md`（Tier-1 工具目录）；`docs/INDEX.md` 改为活跃门户；`QUICK_START.md`/`docs/AGENT_INFRA.md`/`docs/AGENT_INFRA_DETAILED.md`/`docs/README.md` 收敛为历史指针；删除根目录过期任务单 `spec.md`；`AGENT_INDEX.md` 路由与端口口径同步。
 - [x] **阶段 2 知识健康门禁**：新增 `scripts/check_agent_knowledge.py --strict`（活跃入口存在/front-matter、Markdown 死链、历史标记、Tier-1 工具登记、spec 索引一致性）与 `meta/tests/tools/test_agent_knowledge.py`；修正 `check_rules_consistency.py` 有警告时不再误报“全部通过”。
-- [ ] **阶段 1 Playbook/Skill**：按任务沉淀开发/迁移/flag/registry/change-rollout/质量门禁/备份恢复/多 Agent 交接 playbook，稳定后薄封装 Skill。
-- [ ] **阶段 3 知识准入**：新知识/踩坑强制选择测试、门禁、playbook、trigger gate 落点，控制规则文件增量。
-- [ ] **阶段 4 空白 Agent 演练**：仅凭主入口完成 5 类典型任务，验证 3 次工具调用内定位工具/playbook。
+- [x] **阶段 1 Playbook**：新增 `docs/playbooks/INDEX.md` + 8 张任务卡（dev-migration / testing-and-fix / flag-change / artifact-release / change-rollout-compensation / quality-gate-enable / backup-restore-ops / multi-agent-handoff），统一含触发、先决、步骤、验证、停止条件、真源；接入 `AGENTS.md`/`AGENT_INDEX.md`/`TOOLS.md`/`docs/INDEX.md`。Skill 薄封装按计划留待 playbook 观察稳定后，按 `SKILL_AUTHORING.md` 评估接入。
+- [x] **阶段 3 知识准入**：新增 `docs/agent/KNOWLEDGE_POLICY.md`（四问、落点矩阵、规则文件增长控制、功能/修复 DoD、复审/事故闭环）；`check_agent_knowledge.py --strict` 强制 `docs/agent/*` 与 `docs/playbooks/*` 元数据、Tier-1 Playbook 存在并被索引引用。
+- [x] **阶段 4 空白 Agent 入口演练**：新增 `docs/agent/BLANK_AGENT_DRILL_2026-12-21.md`，5 类典型任务（测试修复/迁移门禁/flag 回滚/质量门禁/运营恢复）均 2 跳定位 + 工具/证据可达并记录 PASS；`check_agent_knowledge.py` 自动校验 5 个 PASS 与路由目标存在；合并后可用全新会话复跑记录。
 
 ---
 

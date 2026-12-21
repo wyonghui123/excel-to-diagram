@@ -32,6 +32,9 @@ source_of_truth:
 ## 相关路由
 
 - 环境/端口/工作树：`docs/agent/ENV_AND_PORTS.md`
+- 任务 Playbook 路由：`docs/playbooks/INDEX.md`
+- 知识准入与维护：`docs/agent/KNOWLEDGE_POLICY.md`
+- 空白 Agent 演练：`docs/agent/BLANK_AGENT_DRILL_2026-12-21.md`
 - 文档门户：`docs/INDEX.md`
 - 规则任务路由：`.trae/rules/AGENT_INDEX.md`
 - 测试路由：`docs/testing/README.md`
