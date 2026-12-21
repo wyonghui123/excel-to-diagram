@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
-"""质量抽样策略服务（P2-1 / T-Q8 P2-A：全检 / 固定样本 / 百分比）。
+"""质量抽样策略服务（P2-1 / P2-5：全检 / 固定样本 / 百分比 / AQL B1）。
 
 依据: docs/specs/spec-quality-master-data-2026-12-20.md §11.3 / §11.6
 
 唯一入口（禁止在守卫 / 服务 / API 各写一份）:
   · effective_sampling_methods()  当前启用的抽样方式（控制参数 ∩ UD 枚举）
-  · resolve_sampling()            三级优先级解析 + 样本量计算
+  · resolve_sampling()            三级优先级解析 + 样本量计算（含 AQL 查表）
   · validate_line_sampling()      计划行抽样字段校验（守卫 / 审批共用）
   · validate_plan_sampling()      计划头抽样字段校验（守卫 / 审批共用）
+  · validate_sampling_plan()      AQL 抽样方案主数据校验（区间/唯一/数值）
 
 口径:
   · 优先级：显式入参 / 计划行覆盖 > 计划头默认 > 控制参数
@@ -15,7 +16,11 @@
   · full：sample_size = lot_qty、sample_qty_per_unit = 1；
   · fixed：sample_size 正整数，按 over_lot_policy 夹紧/拒绝；
   · percentage：sample_size = ceil(lot_qty * pct / 100) 夹紧 [1, lot_qty]；
-  · aql：P2-A 不在 enabled_methods 内，统一抛 QUALITY_SAMPLING_NOT_SUPPORTED；
+  · aql（P2-5 / B1）：仅做解析（不改判定逻辑、不建 accept_qty/reject_qty）——
+    按选择器（标准/版本/检验水平/AQL）查 sampling_plans 唯一 active 行，
+    无行抛 QUALITY_SAMPLING_PLAN_NOT_FOUND，多行抛 QUALITY_SAMPLING_PLAN_AMBIGUOUS；
+    sample_size >= lot_qty 时夹紧为 lot_qty 并保留 sample_size_code；
+    运行时代码不内置 AQL 数值表/回退（主数据唯一真源 = sampling_plans + v647 种子）。
   · sampling_quantity 由 inspection.yaml computation.formula 派生（虚拟列），
     本模块 / 服务不计算、不落库。
   · 参数默认值唯一真源 = control_parameter_defs（本模块只读注册表）；
@@ -34,6 +39,11 @@ logger = logging.getLogger(__name__)
 
 SAMPLING_METHOD_ENUM = 'quality_sampling_method'
 INSPECTION_TYPE_ENUM = 'quality_inspection_type'
+AQL_LEVEL_ENUM = 'quality_aql_inspection_level'
+AQL_PLAN_STATUS_ENUM = 'quality_sampling_plan_status'
+#: AQL 检验水平兜底值域（仅精简夹具缺 enum_values 时使用）
+AQL_INSPECTION_LEVELS: Tuple[str, ...] = ('I', 'II', 'III', 'S1', 'S2', 'S3', 'S4')
+AQL_PLAN_STATUSES: Tuple[str, ...] = ('active', 'inactive')
 
 PARAM_ENABLED_METHODS = 'quality.sampling.enabled_methods'
 PARAM_DEFAULT_METHOD = 'quality.sampling.default_method'
@@ -48,6 +58,12 @@ PARAM_DISALLOWED_TYPE_POLICY = 'quality.sampling.disallowed_type_policy'
 SAMPLING_FIELDS: Tuple[str, ...] = (
     'sampling_method', 'sample_size', 'sample_qty_per_unit', 'sampling_percentage',
 )
+#: P2-5 AQL 选择器字段（计划头 / 计划行可选；空 = 继承，sampling_method=aql 时必填）
+SELECTOR_FIELDS: Tuple[str, ...] = (
+    'sampling_standard_code', 'sampling_standard_edition',
+    'inspection_level', 'aql',
+)
+ALL_SAMPLING_FIELDS: Tuple[str, ...] = SAMPLING_FIELDS + SELECTOR_FIELDS
 
 _OVER_LOT_POLICIES = ('clamp', 'reject')
 _DISALLOWED_TYPE_POLICIES = ('force_full', 'reject')
@@ -68,6 +84,8 @@ _FALLBACK_METHODS: Tuple[str, ...] = ('full', 'fixed', 'percentage', 'aql')
 _INVALID = 'QUALITY_SAMPLING_INVALID'
 _NOT_SUPPORTED = 'QUALITY_SAMPLING_NOT_SUPPORTED'
 _NOT_ALLOWED_TYPE = 'QUALITY_SAMPLING_NOT_ALLOWED_FOR_TYPE'
+_PLAN_NOT_FOUND = 'QUALITY_SAMPLING_PLAN_NOT_FOUND'
+_PLAN_AMBIGUOUS = 'QUALITY_SAMPLING_PLAN_AMBIGUOUS'
 
 
 # ──────────────────────────────────────────────────────────────
@@ -183,6 +201,151 @@ def _decimal(value: Any, field: str) -> Decimal:
     return number
 
 
+def _level_values(conn: Any) -> Tuple[str, ...]:
+    codes = _enum_codes(conn, AQL_LEVEL_ENUM)
+    return tuple(codes) if codes else AQL_INSPECTION_LEVELS
+
+
+def _plan_status_values(conn: Any) -> Tuple[str, ...]:
+    codes = _enum_codes(conn, AQL_PLAN_STATUS_ENUM)
+    return tuple(codes) if codes else AQL_PLAN_STATUSES
+
+
+def _int_value(value: Any, field: str, *, minimum: int) -> int:
+    number = _decimal(value, field)
+    if number != number.to_integral_value() or number < minimum:
+        raise QualityError(
+            _INVALID, '{0} 必须为整数且 >= {1}: {2!r}'.format(field, minimum, value), field)
+    return int(number)
+
+
+_PLAN_COLUMNS = (
+    'id', 'standard_code', 'standard_edition', 'inspection_level', 'aql',
+    'lot_qty_min', 'lot_qty_max', 'sample_size_code', 'sample_size',
+    'accept_number', 'reject_number', 'status',
+)
+
+
+def _plan_dicts(conn: Any, sql: str, params: Sequence[Any]) -> List[dict]:
+    rows = _fetch_all(conn, sql, params)
+    return [{col: _cell(row, col, idx) for idx, col in enumerate(_PLAN_COLUMNS)}
+            for row in rows]
+
+
+def find_aql_plan(conn: Any, *, standard_code: Any, standard_edition: Any,
+                  inspection_level: Any, aql: Any, lot_qty: Any) -> dict:
+    """按选择器 + 批量查 sampling_plans 唯一 active 行（闭区间；末区间无上限）。
+
+    缺行抛 QUALITY_SAMPLING_PLAN_NOT_FOUND；多行抛 QUALITY_SAMPLING_PLAN_AMBIGUOUS。
+    运行时不内置任何数值表/回退。
+    """
+    code = str(standard_code).strip() if _present(standard_code) else ''
+    edition = str(standard_edition).strip() if _present(standard_edition) else ''
+    level = str(inspection_level).strip() if _present(inspection_level) else ''
+    if not code:
+        raise QualityError(_INVALID, 'AQL 抽样必须指定 sampling_standard_code',
+                           'sampling_standard_code')
+    if not edition:
+        raise QualityError(_INVALID, 'AQL 抽样必须指定 sampling_standard_edition',
+                           'sampling_standard_edition')
+    if not level:
+        raise QualityError(_INVALID, 'AQL 抽样必须指定 inspection_level', 'inspection_level')
+    if not _present(aql):
+        raise QualityError(_INVALID, 'AQL 抽样必须指定 aql', 'aql')
+    aql_number = _decimal(aql, 'aql')
+    if aql_number <= 0:
+        raise QualityError(_INVALID, 'aql 必须大于 0', 'aql')
+    lot_number = _decimal(lot_qty, 'lot_qty')
+    if lot_number <= 0:
+        raise QualityError(_INVALID, '抽样批量必须大于 0', 'lot_qty')
+    rows = _plan_dicts(
+        conn,
+        'SELECT %s FROM sampling_plans WHERE standard_code=? AND standard_edition=? '
+        "AND inspection_level=? AND aql=? AND status='active' "
+        'AND lot_qty_min<=? AND (lot_qty_max IS NULL OR lot_qty_max>=?)'
+        % ', '.join(_PLAN_COLUMNS),
+        (code, edition, level, float(aql_number), float(lot_number), float(lot_number)))
+    if not rows:
+        raise QualityError(
+            _PLAN_NOT_FOUND,
+            '未找到 AQL 抽样方案（%s/%s/%s/AQL=%s/批量=%s）' % (
+                code, edition, level, aql_number, lot_number),
+            'aql')
+    if len(rows) > 1:
+        raise QualityError(
+            _PLAN_AMBIGUOUS,
+            'AQL 抽样方案存在多条匹配（%s/%s/%s/AQL=%s/批量=%s，命中 %d 行）' % (
+                code, edition, level, aql_number, lot_number, len(rows)),
+            'aql')
+    return rows[0]
+
+
+def validate_sampling_plan(conn: Any, data: Mapping, *, current_id: Any = None) -> None:
+    """AQL 抽样方案主数据校验（CRUD 守卫唯一入口）。"""
+    row = dict(data or {})
+    code = str(row.get('standard_code') or '').strip()
+    edition = str(row.get('standard_edition') or '').strip()
+    if not code:
+        raise QualityError(_INVALID, 'standard_code 不能为空', 'standard_code')
+    if not edition:
+        raise QualityError(_INVALID, 'standard_edition 不能为空', 'standard_edition')
+    level = str(row.get('inspection_level') or '').strip()
+    if level not in _level_values(conn):
+        raise QualityError(
+            _INVALID, '非法检验水平: {0!r}'.format(row.get('inspection_level')),
+            'inspection_level')
+    aql = _decimal(row.get('aql'), 'aql')
+    if aql <= 0 or aql.as_tuple().exponent < -3:
+        raise QualityError(_INVALID, 'aql 必须大于 0 且最多 3 位小数', 'aql')
+    lot_min = _int_value(row.get('lot_qty_min'), 'lot_qty_min', minimum=1)
+    raw_max = row.get('lot_qty_max')
+    lot_max = None
+    if _present(raw_max):
+        lot_max = _int_value(raw_max, 'lot_qty_max', minimum=1)
+        if lot_max < lot_min:
+            raise QualityError(_INVALID, 'lot_qty_max 不得小于 lot_qty_min', 'lot_qty_max')
+    _int_value(row.get('sample_size'), 'sample_size', minimum=1)
+    accept = _int_value(row.get('accept_number'), 'accept_number', minimum=0)
+    reject = _int_value(row.get('reject_number'), 'reject_number', minimum=1)
+    if reject <= accept:
+        raise QualityError(_INVALID, 'reject_number 必须大于 accept_number', 'reject_number')
+    status = str(row.get('status') or '').strip().lower()
+    if status not in _plan_status_values(conn):
+        raise QualityError(
+            _INVALID, '非法状态: {0!r}'.format(row.get('status')), 'status')
+    if status != 'active':
+        return
+    try:
+        rows = _plan_dicts(
+            conn,
+            'SELECT %s FROM sampling_plans WHERE standard_code=? '
+            'AND standard_edition=? AND inspection_level=? AND aql=? '
+            "AND status='active' AND id<>?"
+            % ', '.join(_PLAN_COLUMNS),
+            (code, edition, level, float(aql), current_id if current_id is not None else -1))
+    except Exception as exc:  # noqa: BLE001 - 精简夹具缺表
+        logger.debug('[sampling] 方案重叠检查跳过: %s', exc)
+        return
+    for other in rows:
+        other_min = other.get('lot_qty_min')
+        other_max = other.get('lot_qty_max')
+        other_min = int(other_min) if _present(other_min) else None
+        other_max = int(other_max) if _present(other_max) else None
+        if other_min is None:
+            continue
+        # 闭区间重叠: new.min <= other.max 且 other.min <= new.max（None = 无穷）
+        low_ok = (lot_max is None) or (other_min <= lot_max)
+        high_ok = (other_max is None) or (lot_min <= other_max)
+        if low_ok and high_ok:
+            raise QualityError(
+                _PLAN_AMBIGUOUS,
+                '同一标准/版本/水平/AQL 的批量区间重叠（%s~%s 与 %s~%s，id=%s）' % (
+                    lot_min, lot_max if lot_max is not None else '∞',
+                    other_min, other_max if other_max is not None else '∞',
+                    other.get('id')),
+                'lot_qty_min')
+
+
 # ──────────────────────────────────────────────────────────────
 # 可用方法 / 类型白名单
 # ──────────────────────────────────────────────────────────────
@@ -244,6 +407,9 @@ def _disallowed_type_policy(conn: Any, org_id: Any = None) -> str:
 def resolve_sampling(conn: Any, *, lot_qty: Any,
                      method: Any = None, sample_size: Any = None,
                      sample_qty_per_unit: Any = None, percentage: Any = None,
+                     sampling_standard_code: Any = None,
+                     sampling_standard_edition: Any = None,
+                     inspection_level: Any = None, aql: Any = None,
                      org_id: Any = None, inspection_type: Any = None,
                      line: Optional[Mapping] = None,
                      header: Optional[Mapping] = None,
@@ -256,12 +422,25 @@ def resolve_sampling(conn: Any, *, lot_qty: Any,
           'sample_size': Decimal,
           'sample_qty_per_unit': Decimal,
           'sampling_percentage': Decimal | None,
+          'sampling_standard_code': str | None,
+          'sampling_standard_edition': str | None,
+          'inspection_level': str | None,
+          'aql': Decimal | None,
+          'sample_size_code': str | None,
+          'accept_number': int | None,
+          'reject_number': int | None,
           'source_level': 'line' | 'header' | 'parameter',
           'forced_full': bool,
         }
     """
     line = dict(line or {})
     header = dict(header or {})
+    explicit_selector = {
+        'sampling_standard_code': sampling_standard_code,
+        'sampling_standard_edition': sampling_standard_edition,
+        'inspection_level': inspection_level,
+        'aql': aql,
+    }
 
     def pick(field: str, explicit: Any) -> Tuple[Any, Optional[str]]:
         if _present(explicit):
@@ -376,12 +555,49 @@ def resolve_sampling(conn: Any, *, lot_qty: Any,
                 'sample_qty_per_unit': qpu,
                 'sampling_percentage': pct,
             }
-        else:  # aql 或其他未启用方法由上方 enabled 校验拦截
+        elif sampling_method == 'aql':
+            selectors = {}
+            for field in SELECTOR_FIELDS:
+                value, _sel_level = pick(field, explicit_selector.get(field))
+                selectors[field] = value
+            plan = find_aql_plan(
+                conn,
+                standard_code=selectors['sampling_standard_code'],
+                standard_edition=selectors['sampling_standard_edition'],
+                inspection_level=selectors['inspection_level'],
+                aql=selectors['aql'],
+                lot_qty=lot)
+            plan_sample = _decimal(plan.get('sample_size'), 'sample_size')
+            units = int(plan_sample)
+            # 行内 sample_size >= lot_qty：夹紧为 lot_qty 并保留 sample_size_code
+            if plan_sample >= lot:
+                units = max_units
+                logger.info('[sampling] AQL 样本量 %s 达到/超过批量 %s，夹紧为 %s（码字 %s 保留）',
+                            plan_sample, lot, units, plan.get('sample_size_code'))
+            result = {
+                'sampling_method': 'aql',
+                'sample_size': Decimal(units),
+                'sample_qty_per_unit': qpu,
+                'sampling_percentage': None,
+                'sampling_standard_code': str(plan.get('standard_code') or ''),
+                'sampling_standard_edition': str(plan.get('standard_edition') or ''),
+                'inspection_level': str(plan.get('inspection_level') or ''),
+                'aql': _decimal(plan.get('aql'), 'aql'),
+                'sample_size_code': plan.get('sample_size_code'),
+                'accept_number': int(plan.get('accept_number')),
+                'reject_number': int(plan.get('reject_number')),
+            }
+        else:  # 其他未启用方法由上方 enabled 校验拦截
             raise QualityError(
                 _NOT_SUPPORTED,
                 '抽样方式 {0!r} 当前未启用'.format(sampling_method),
                 'sampling_method')
 
+    for key, default in (
+            ('sampling_standard_code', None), ('sampling_standard_edition', None),
+            ('inspection_level', None), ('aql', None), ('sample_size_code', None),
+            ('accept_number', None), ('reject_number', None)):
+        result.setdefault(key, default)
     result['source_level'] = source_level or level or 'parameter'
     result['forced_full'] = forced_full
     return result
@@ -415,6 +631,17 @@ def _validate_types(conn: Any, row: Mapping) -> None:
                 'sampling_percentage 须满足 0 < pct <= 100: {0!r}'.format(
                     row.get('sampling_percentage')),
                 'sampling_percentage')
+    # P2-5 AQL 选择器类型
+    if _present(row.get('inspection_level')):
+        level = str(row.get('inspection_level')).strip()
+        if level not in _level_values(conn):
+            raise QualityError(
+                _INVALID, '非法检验水平: {0!r}'.format(row.get('inspection_level')),
+                'inspection_level')
+    if _present(row.get('aql')):
+        aql_value = _decimal(row.get('aql'), 'aql')
+        if aql_value <= 0 or aql_value.as_tuple().exponent < -3:
+            raise QualityError(_INVALID, 'aql 必须大于 0 且最多 3 位小数', 'aql')
 
 
 def _validate_fields(conn: Any, row: Mapping, *,
@@ -423,7 +650,7 @@ def _validate_fields(conn: Any, row: Mapping, *,
     header = dict(header or {})
     _validate_types(conn, row)
 
-    own_keys = [key for key in SAMPLING_FIELDS if _present(row.get(key))]
+    own_keys = [key for key in ALL_SAMPLING_FIELDS if _present(row.get(key))]
     if not own_keys:
         return
 
@@ -484,6 +711,27 @@ def _validate_fields(conn: Any, row: Mapping, *,
                 'sampling_percentage')
         return
 
+    if effective == 'aql':
+        if check_enabled:
+            enabled = effective_sampling_methods(conn)
+            if 'aql' not in enabled:
+                raise QualityError(
+                    _NOT_SUPPORTED,
+                    '抽样方式 aql 当前未启用（enabled_methods={0}）'.format(
+                        ','.join(enabled)),
+                    'sampling_method')
+        for key in ('sample_size', 'sampling_percentage'):
+            if _present(row.get(key)):
+                raise QualityError(
+                    _INVALID, 'AQL 抽样不使用 {0}（样本量由抽样方案决定）'.format(key), key)
+        for field in SELECTOR_FIELDS:
+            merged = (row.get(field) if _present(row.get(field))
+                      else header.get(field))
+            if not _present(merged):
+                raise QualityError(
+                    _INVALID, 'AQL 抽样必须填写 {0}'.format(field), field)
+        return
+
 
 def validate_plan_sampling(conn: Any, data: Mapping) -> None:
     """计划头抽样字段校验（CRUD 守卫 + approve_plan 共用）。"""
@@ -515,8 +763,14 @@ def validate_line_sampling(data: Mapping, *, header: Optional[Mapping] = None,
 
 __all__ = [
     'SAMPLING_FIELDS',
+    'SELECTOR_FIELDS',
+    'ALL_SAMPLING_FIELDS',
+    'AQL_INSPECTION_LEVELS',
+    'AQL_PLAN_STATUSES',
     'effective_sampling_methods',
     'resolve_sampling',
+    'find_aql_plan',
     'validate_plan_sampling',
     'validate_line_sampling',
+    'validate_sampling_plan',
 ]

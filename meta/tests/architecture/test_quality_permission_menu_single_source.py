@@ -21,6 +21,7 @@ from meta.migrations import v632__quality_master_data_alignment as v632
 from meta.migrations import v635__quality_metadata_alignment as v635
 from meta.migrations import v641__quality_supplier_qualification_gate as v641
 from meta.migrations import v644__quality_calibration_permissions as v644
+from meta.migrations import v648__quality_sampling_plan_permissions as v648
 from meta.tests.shared.schema_subset import create_tables
 
 pytestmark = pytest.mark.unit
@@ -45,6 +46,8 @@ QUALITY_PERMISSIONS = {
     # P2-4a（v644）：设备校准显式权限（4 码）
     'quality_calibration:read', 'quality_calibration:manage',
     'quality_calibration_spec:read', 'quality_calibration_spec:manage',
+    # P2-5（v648）：AQL 抽样方案显式权限（2 码）
+    'quality_sampling_plan:read', 'quality_sampling_plan:manage',
 }
 
 #: v635 后默认权限集（read 权限码细分：查看者仅 read，manage 仅编辑者）
@@ -53,6 +56,8 @@ VIEWER_GRANTS = {
     'quality_plan:read',
     # P2-4a（v644）：查看者 +2 read
     'quality_calibration:read', 'quality_calibration_spec:read',
+    # P2-5（v648）：查看者 +1 read
+    'quality_sampling_plan:read',
 }
 EDITOR_GRANTS = VIEWER_GRANTS | {
     'quality_characteristic:manage', 'quality_plan:manage',
@@ -61,6 +66,8 @@ EDITOR_GRANTS = VIEWER_GRANTS | {
     'quality_plan:override_supplier_qualification',
     # P2-4a（v644）：编辑者 +2 manage
     'quality_calibration:manage', 'quality_calibration_spec:manage',
+    # P2-5（v648）：编辑者 +1 manage
+    'quality_sampling_plan:manage',
     'quality_inspection:create', 'quality_inspection:record',
     'quality_inspection:complete', 'quality_inspection:cancel',
 }
@@ -70,6 +77,7 @@ MENU_REQUIRED = {
     'quality-inspections': ['quality_inspection:read'],
     'quality-equipment-calibrations': ['quality_calibration:read'],
     'quality-equipment-calibration-specs': ['quality_calibration_spec:read'],
+    'quality-aql-sampling-plans': ['quality_sampling_plan:read'],
 }
 
 OLD_MENU_CODES = (
@@ -79,6 +87,7 @@ OLD_MENU_CODES = (
 NEW_MENU_CODES = (
     'quality-characteristics', 'quality-inspection-plans', 'quality-inspections',
     'quality-equipment-calibrations', 'quality-equipment-calibration-specs',
+    'quality-aql-sampling-plans',
 )
 
 _OLD_PERMS = tuple(
@@ -140,6 +149,7 @@ def _make_db(tmp_path, apply_v635=True):
         assert v635.migrate(str(path)) is True
         assert v641.migrate(str(path)) is True
         assert v644.migrate(str(path)) is True
+        assert v648.migrate(str(path)) is True
     return path
 
 
@@ -253,7 +263,8 @@ def test_v632_rerun_idempotent_and_case_no_bound(tmp_path):
 
 def test_v635_enum_seed_idempotent_and_rollback(tmp_path):
     path = _make_db(tmp_path)
-    # v641/v644 在 v635 之后：逆序回滚隔离 v635 基线校验（v635.verify 精确校验编辑者授权集）
+    # v641/v644/v648 在 v635 之后：逆序回滚隔离 v635 基线校验（v635.verify 精确校验编辑者授权集）
+    assert v648.rollback(str(path)) is True
     assert v644.rollback(str(path)) is True
     assert v641.rollback(str(path)) is True
     conn = sqlite3.connect(str(path))
@@ -306,7 +317,7 @@ def test_static_yaml_script_api_single_source():
     for name in ('inspection_characteristic.yaml', 'inspection_plan.yaml',
                  'inspection_plan_line.yaml', 'inspection.yaml',
                  'inspection_line.yaml', 'equipment_calibration.yaml',
-                 'equipment_calibration_spec.yaml'):
+                 'equipment_calibration_spec.yaml', 'sampling_plan.yaml'):
         data = yaml.safe_load(open(os.path.join(SCHEMA_DIR, name),
                                    encoding='utf-8').read())
         auth = (data.get('authorization') or {}).get('permissions') or {}
@@ -371,6 +382,99 @@ def test_v644_calibration_permissions_and_menus(tmp_path):
             assert conn.execute(
                 'SELECT COUNT(*) FROM menus WHERE menu_code=?',
                 (menu['menu_code'],)).fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_v648_aql_sampling_plan_permissions_menu_param(tmp_path):
+    """P2-5：AQL 抽样方案 2 权限 + 菜单 + enabled_methods 追加 aql；幂等且可回滚。"""
+    path = _make_db(tmp_path)
+    assert v648.verify(str(path)) is True
+    rel = tmp_path / 'legacy_sampling.db'
+    conn = sqlite3.connect(str(rel))
+    create_tables(conn, list(TABLES))
+    _seed_legacy(conn)
+    conn.execute(
+        "INSERT INTO control_parameter_defs (code, name, domain, value_type, "
+        "default_value, status) VALUES ('quality.sampling.enabled_methods', "
+        "'启用的抽样方式', 'inventory', 'string', 'full,fixed,percentage', 'active')")
+    param_id = conn.execute(
+        "SELECT id FROM control_parameter_defs WHERE code="
+        "'quality.sampling.enabled_methods'").fetchone()[0]
+    conn.execute(
+        "INSERT INTO control_parameter_values (control_parameter_id, value, status) "
+        "VALUES (?, 'full,fixed,percentage', 'active')", (param_id,))
+    conn.commit()
+    conn.close()
+    assert v344.migrate(str(rel)) is True
+    assert v632.migrate(str(rel)) is True
+    assert v635.migrate(str(rel)) is True
+    assert v641.migrate(str(rel)) is True
+    assert v644.migrate(str(rel)) is True
+    assert v648.migrate(str(rel)) is True
+    assert v648.verify(str(rel)) is True
+    conn = sqlite3.connect(str(rel))
+    try:
+        assert conn.execute(
+            "SELECT default_value FROM control_parameter_defs WHERE id=?",
+            (param_id,)).fetchone()[0] == 'full,fixed,percentage,aql'
+        assert conn.execute(
+            "SELECT value FROM control_parameter_values WHERE control_parameter_id=?",
+            (param_id,)).fetchone()[0] == 'full,fixed,percentage,aql'
+    finally:
+        conn.close()
+    assert v648.migrate(str(rel)) is True
+    conn = sqlite3.connect(str(rel))
+    try:
+        assert conn.execute(
+            "SELECT default_value FROM control_parameter_defs WHERE id=?",
+            (param_id,)).fetchone()[0] == 'full,fixed,percentage,aql'
+        assert conn.execute(
+            'SELECT COUNT(*) FROM menus WHERE menu_code=?',
+            (v648.MENUS[0]['menu_code'],)).fetchone()[0] == 1
+    finally:
+        conn.close()
+
+    conn = sqlite3.connect(str(path))
+    try:
+        for code, _name in v648.PERMISSIONS:
+            assert conn.execute(
+                'SELECT COUNT(*) FROM permissions WHERE code=?', (code,)).fetchone()[0] == 1
+        assert _grants(conn, '查看者') & set(v648.VIEWER_GRANTS) == set(v648.VIEWER_GRANTS)
+        assert 'quality_sampling_plan:manage' not in _grants(conn, '查看者')
+        assert _grants(conn, '编辑者') & set(v648.EDITOR_GRANTS) == set(v648.EDITOR_GRANTS)
+        for menu in v648.MENUS:
+            row = conn.execute(
+                'SELECT parent_menu, show_in_sidebar, required_permissions, '
+                'primary_object_type FROM menus WHERE menu_code=?',
+                (menu['menu_code'],)).fetchone()
+            assert row and row[0] == 'quality-management' and row[1] == 1
+            assert json.loads(row[2]) == menu['required_permissions']
+            assert row[3] == 'sampling_plan'
+    finally:
+        conn.close()
+    assert v648.rollback(str(path)) is True
+    assert v648.verify(str(path)) is False
+    conn = sqlite3.connect(str(path))
+    try:
+        for code, _name in v648.PERMISSIONS:
+            assert conn.execute(
+                'SELECT COUNT(*) FROM permissions WHERE code=?', (code,)).fetchone()[0] == 0
+        for menu in v648.MENUS:
+            assert conn.execute(
+                'SELECT COUNT(*) FROM menus WHERE menu_code=?',
+                (menu['menu_code'],)).fetchone()[0] == 0
+    finally:
+        conn.close()
+    assert v648.rollback(str(rel)) is True
+    conn = sqlite3.connect(str(rel))
+    try:
+        assert conn.execute(
+            "SELECT default_value FROM control_parameter_defs WHERE id=?",
+            (param_id,)).fetchone()[0] == 'full,fixed,percentage'
+        assert conn.execute(
+            "SELECT value FROM control_parameter_values WHERE control_parameter_id=?",
+            (param_id,)).fetchone()[0] == 'full,fixed,percentage'
     finally:
         conn.close()
 

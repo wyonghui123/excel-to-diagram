@@ -495,8 +495,8 @@ fields:
         label: 百分比
         color: warning
       - value: aql
-        label: AQL（P2-B 预留）
-        color: muted
+        label: AQL 抽样
+        color: primary
     value_help:
       source:
         type: enum
@@ -562,6 +562,99 @@ fields:
     ui:
       widget: number
 
+  # P2-5（T-Q8 P2-B1）AQL 选择器：空 = 继承/未填；sampling_method=aql 时必填
+  - id: sampling_standard_code
+    name: AQL 标准代码
+    type: string
+    db_column: sampling_standard_code
+    nullable: true
+    max_length: 32
+    description: AQL 抽样标准代码（如 ANSI_Z1_4；空 = 未填；sampling_method=aql 时必填）
+    semantics:
+      meaning: AQL 抽样标准代码
+      searchable: true
+    ui:
+      widget: input
+      clearable: true
+
+  - id: sampling_standard_edition
+    name: AQL 标准版本
+    type: string
+    db_column: sampling_standard_edition
+    nullable: true
+    max_length: 32
+    description: AQL 抽样标准版本（如 2003；空 = 未填；sampling_method=aql 时必填）
+    semantics:
+      meaning: AQL 抽样标准版本
+    ui:
+      widget: input
+      clearable: true
+
+  - id: inspection_level
+    name: AQL 检验水平
+    type: string
+    db_column: inspection_level
+    nullable: true
+    max_length: 16
+    description: AQL 检验水平（I/II/III/S1~S4；空 = 未填；sampling_method=aql 时必填）
+    enum_values:
+      - value: I
+        label: 一般 I
+        color: info
+      - value: II
+        label: 一般 II
+        color: primary
+      - value: III
+        label: 一般 III
+        color: success
+      - value: S1
+        label: 特殊 S1
+        color: muted
+      - value: S2
+        label: 特殊 S2
+        color: muted
+      - value: S3
+        label: 特殊 S3
+        color: muted
+      - value: S4
+        label: 特殊 S4
+        color: muted
+    value_help:
+      source:
+        type: enum
+        enum_type_id: quality_aql_inspection_level
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: AQL 检验水平
+      filterable: true
+      filter_type: enum
+      filter_label: 检验水平
+    ui:
+      widget: select
+      clearable: true
+
+  - id: aql
+    name: AQL(%)
+    type: number
+    db_column: aql
+    nullable: true
+    description: AQL 值（>0，3 位小数；空 = 未填；sampling_method=aql 时必填）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 3
+    semantics:
+      meaning: AQL 值
+    ui:
+      widget: number
+      clearable: true
+
 # T-Q5a：适用范围校验（类别存在 / 供应商地点须为 supplier_site 且属于该供应商 / 锚点至少其一）
 # P2-1：抽样字段校验（方法可用性/互斥/范围/类型白名单）
 guards:
@@ -580,15 +673,15 @@ field_policies:
     when: {state: [draft]}
     effect: readonly
   - id: inspection_plan_approved_readonly
-    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, instrument_id, supplier_id, supplier_site_id, priority, approved_at, approved_by, sampling_method, sample_size, sample_qty_per_unit, sampling_percentage]
+    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, instrument_id, supplier_id, supplier_site_id, priority, approved_at, approved_by, sampling_method, sample_size, sample_qty_per_unit, sampling_percentage, sampling_standard_code, sampling_standard_edition, inspection_level, aql]
     when: {state: [approved]}
     effect: readonly
   - id: inspection_plan_on_hold_readonly
-    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, instrument_id, supplier_id, supplier_site_id, priority, sampling_method, sample_size, sample_qty_per_unit, sampling_percentage]
+    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, instrument_id, supplier_id, supplier_site_id, priority, sampling_method, sample_size, sample_qty_per_unit, sampling_percentage, sampling_standard_code, sampling_standard_edition, inspection_level, aql]
     when: {state: [on_hold]}
     effect: readonly
   - id: inspection_plan_obsolete_readonly
-    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, instrument_id, supplier_id, supplier_site_id, priority, approved_scope_key, approved_at, approved_by, note, sampling_method, sample_size, sample_qty_per_unit, sampling_percentage]
+    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, instrument_id, supplier_id, supplier_site_id, priority, approved_scope_key, approved_at, approved_by, note, sampling_method, sample_size, sample_qty_per_unit, sampling_percentage, sampling_standard_code, sampling_standard_edition, inspection_level, aql]
     when: {state: [obsolete]}
     effect: readonly
 
@@ -837,6 +930,10 @@ ui_view_config:
         columns:
           - fields: [sampling_method, sample_size]
           - fields: [sample_qty_per_unit, sampling_percentage]
+      - title: AQL 抽样选择器（sampling_method=aql 时必填）
+        columns:
+          - fields: [sampling_standard_code, sampling_standard_edition]
+          - fields: [inspection_level, aql]
       - title: 其他
         columns:
           - fields: [approved_at, approved_by]
@@ -851,6 +948,7 @@ ui_view_config:
         fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id,
                  equipment_id, instrument_id, supplier_id, supplier_site_id, priority,
                  sampling_method, sample_size, sample_qty_per_unit, sampling_percentage,
+                 sampling_standard_code, sampling_standard_edition, inspection_level, aql,
                  version, status,
                  approved_scope_key, approved_at, approved_by, note,
                  created_at, updated_at]

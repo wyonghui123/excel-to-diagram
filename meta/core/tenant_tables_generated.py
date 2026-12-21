@@ -448,6 +448,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'sales_quotations',
     'salesperson_territory_assignments',
     'salespersons',
+    'sampling_plans',
     'security_accesses',
     'security_member_exception',
     'self_service_request_payloads',

@@ -55,6 +55,10 @@ ENUM_BINDINGS = {
     ('inspection_plan', 'sampling_method'): 'quality_sampling_method',
     ('inspection_plan_line', 'sampling_method'): 'quality_sampling_method',
     ('inspection', 'sampling_method'): 'quality_sampling_method',
+    # P2-5（v647）：AQL 检验水平
+    ('inspection_plan', 'inspection_level'): 'quality_aql_inspection_level',
+    ('inspection_plan_line', 'inspection_level'): 'quality_aql_inspection_level',
+    ('inspection', 'inspection_level'): 'quality_aql_inspection_level',
 }
 CRUD_SUFFIXES = ('create', 'read', 'update', 'delete')
 #: 审计派生虚拟字段（meta/core/audit_derived_fields.py 全对象统一注入，非 DDL 列）
@@ -70,12 +74,14 @@ ALLOWED_VALUE_HELP_RELATION_GAPS = {
 ALLOWED_DUPLICATE_LOCAL_ENUMS = set()
 ALLOWED_ENUM_FIELDS = {
     'inspection_characteristic': {'data_type', 'severity', 'status'},
-    'inspection_plan': {'inspection_type', 'status', 'sampling_method'},
-    'inspection_plan_line': {'sampling_method'},
+    'inspection_plan': {'inspection_type', 'status', 'sampling_method',
+                        'inspection_level'},
+    'inspection_plan_line': {'sampling_method', 'inspection_level'},
     'inspection': {
         'inspection_type', 'source_doc_type', 'quality_status_before',
         'scope_type', 'sampling_method', 'serial_disposition_mode',
         'matched_reason', 'policy_value', 'status', 'result', 'disposition',
+        'inspection_level',
     },
     'inspection_line': {'data_type', 'severity', 'result_state'},
 }
@@ -300,10 +306,13 @@ def test_tq5b_enum_seed_and_reserved_value_annotations():
     """T-Q5b / P2-1：绑定枚举由迁移种子落库；预留值 label 显式标注「预留」。"""
     from meta.migrations import v635__quality_metadata_alignment as v635
     from meta.migrations import v638__quality_sampling_policy_seed as v638
+    from meta.migrations import v647__quality_aql_sampling_plans as v647
 
     seed = {item['id']: {v[0] for v in item['values']} for item in v635.ENUM_TYPES}
     seed.update({item['id']: {v[0] for v in item['values']}
                  for item in v638.ENUM_TYPES})
+    seed.update({item['id']: {v[0] for v in item['values']}
+                 for item in v647.ENUM_TYPES})
     schemas = _all_schemas()
     for (name, fid), enum_type_id in ENUM_BINDINGS.items():
         field = [f for f in schemas[name]['fields'] if f.get('id') == fid][0]
@@ -313,10 +322,7 @@ def test_tq5b_enum_seed_and_reserved_value_annotations():
         ('inspection_plan', 'inspection_type'): {'production'},
         ('inspection', 'inspection_type'): {'production'},
         ('inspection', 'source_doc_type'): {'delivery', 'inventory', 'production'},
-        # P2-A：fixed / percentage 转正；aql 仍为 P2-B 预留
-        ('inspection', 'sampling_method'): {'aql'},
-        ('inspection_plan', 'sampling_method'): {'aql'},
-        ('inspection_plan_line', 'sampling_method'): {'aql'},
+        # P2-A：fixed / percentage 转正；P2-5（v648）：aql 转正，无采样方式预留值
     }
     for (name, fid), codes in reserved.items():
         field = [f for f in schemas[name]['fields'] if f.get('id') == fid][0]

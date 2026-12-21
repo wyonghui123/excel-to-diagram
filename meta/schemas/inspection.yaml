@@ -393,7 +393,7 @@ fields:
     required: true
     default: full
     max_length: 20
-    description: 建检快照的抽样方式（P2-A 支持 full/fixed/percentage；aql 为 P2-B 预留；写入后不可改）
+    description: 建检快照的抽样方式（支持 full/fixed/percentage/aql；写入后不可改）
     enum_values:
       - value: full
         label: 全检
@@ -405,8 +405,8 @@ fields:
         label: 百分比
         color: warning
       - value: aql
-        label: AQL（P2-B 预留）
-        color: muted
+        label: AQL 抽样
+        color: primary
     value_help:
       source:
         type: enum
@@ -453,6 +453,148 @@ fields:
     semantics:
       meaning: 单位样本量
       readonly_always: true
+
+  # P2-5（T-Q8 P2-B1）AQL 建检快照：建检单点写入，写入后不回读主数据/计划
+  - id: sampling_standard_code
+    name: AQL 标准代码(快照)
+    type: string
+    db_column: sampling_standard_code
+    nullable: true
+    max_length: 32
+    description: 建检快照的 AQL 标准代码（非 aql 方式为空；只读）
+    semantics:
+      meaning: AQL 标准代码快照
+      data_category: code
+      readonly_always: true
+    ui:
+      widget: input
+      editable: false
+
+  - id: sampling_standard_edition
+    name: AQL 标准版本(快照)
+    type: string
+    db_column: sampling_standard_edition
+    nullable: true
+    max_length: 32
+    description: 建检快照的 AQL 标准版本（非 aql 方式为空；只读）
+    semantics:
+      meaning: AQL 标准版本快照
+      data_category: code
+      readonly_always: true
+    ui:
+      widget: input
+      editable: false
+
+  - id: inspection_level
+    name: AQL 检验水平(快照)
+    type: string
+    db_column: inspection_level
+    nullable: true
+    max_length: 16
+    description: 建检快照的 AQL 检验水平（I/II/III/S1~S4；非 aql 方式为空；只读）
+    enum_values:
+      - value: I
+        label: 一般 I
+        color: info
+      - value: II
+        label: 一般 II
+        color: primary
+      - value: III
+        label: 一般 III
+        color: success
+      - value: S1
+        label: 特殊 S1
+        color: muted
+      - value: S2
+        label: 特殊 S2
+        color: muted
+      - value: S3
+        label: 特殊 S3
+        color: muted
+      - value: S4
+        label: 特殊 S4
+        color: muted
+    value_help:
+      source:
+        type: enum
+        enum_type_id: quality_aql_inspection_level
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: AQL 检验水平快照
+      readonly_always: true
+    ui:
+      widget: select
+      editable: false
+
+  - id: aql
+    name: AQL(%)
+    type: number
+    db_column: aql
+    nullable: true
+    description: 建检快照的 AQL 值（>0，3 位小数；非 aql 方式为空；只读）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 3
+    semantics:
+      meaning: AQL 快照
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
+  - id: sample_size_code
+    name: 样本量码字(快照)
+    type: string
+    db_column: sample_size_code
+    nullable: true
+    max_length: 8
+    description: 建检快照的样本量码字（样本量被批量夹紧时仍保留原码字；只读）
+    semantics:
+      meaning: 样本量码字快照
+      data_category: code
+      readonly_always: true
+    ui:
+      widget: input
+      editable: false
+
+  - id: accept_number
+    name: 接收数 Ac(快照)
+    type: integer
+    db_column: accept_number
+    nullable: true
+    description: 建检快照的接收数 Ac（仅 B1 快照，不做自动判定；只读）
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 接收数 Ac 快照
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
+
+  - id: reject_number
+    name: 拒收数 Re(快照)
+    type: integer
+    db_column: reject_number
+    nullable: true
+    description: 建检快照的拒收数 Re（仅 B1 快照，不做自动判定；只读）
+    constraints:
+      - type: numeric_range
+        gte: 1
+    semantics:
+      meaning: 拒收数 Re 快照
+      readonly_always: true
+    ui:
+      widget: number
+      editable: false
 
   # 派生：不落库（spec C7 / T0-22 fallback 见 §17.1.2）
   - id: sampling_quantity
@@ -830,23 +972,23 @@ fields:
 # in_progress 追加计划快照与开始时间；判定终态锁判定结果；cancelled 锁快照与结束时间。
 field_policies:
   - id: inspection_pending_readonly
-    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date]
+    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sampling_standard_code, sampling_standard_edition, inspection_level, aql, sample_size_code, accept_number, reject_number, sample_uom, serial_disposition_mode, inspection_date]
     when: {state: [pending]}
     effect: readonly
   - id: inspection_in_progress_readonly
-    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, instrument_id, equipment_id]
+    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sampling_standard_code, sampling_standard_edition, inspection_level, aql, sample_size_code, accept_number, reject_number, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, instrument_id, equipment_id]
     when: {state: [in_progress]}
     effect: readonly
   - id: inspection_accepted_readonly
-    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, instrument_id, equipment_id, result, disposition, disposition_note, ended_at, accepted_qty, rejected_qty, note]
+    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sampling_standard_code, sampling_standard_edition, inspection_level, aql, sample_size_code, accept_number, reject_number, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, instrument_id, equipment_id, result, disposition, disposition_note, ended_at, accepted_qty, rejected_qty, note]
     when: {state: [accepted]}
     effect: readonly
   - id: inspection_rejected_readonly
-    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, instrument_id, equipment_id, result, disposition, disposition_note, ended_at, accepted_qty, rejected_qty, note]
+    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sampling_standard_code, sampling_standard_edition, inspection_level, aql, sample_size_code, accept_number, reject_number, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, instrument_id, equipment_id, result, disposition, disposition_note, ended_at, accepted_qty, rejected_qty, note]
     when: {state: [rejected]}
     effect: readonly
   - id: inspection_cancelled_readonly
-    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, instrument_id, equipment_id, ended_at, note]
+    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sampling_standard_code, sampling_standard_edition, inspection_level, aql, sample_size_code, accept_number, reject_number, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, instrument_id, equipment_id, ended_at, note]
     when: {state: [cancelled]}
     effect: readonly
 
@@ -1135,7 +1277,7 @@ ui_view_config:
                  source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty,
                  quality_status_before, scope_type, active_scope_key,
                  sampling_method, sample_size, sample_qty_per_unit,
-                 sampling_quantity, sample_uom, serial_disposition_mode,
+                 sampling_quantity, sampling_standard_code, sampling_standard_edition, inspection_level, aql, sample_size_code, accept_number, reject_number, sample_uom, serial_disposition_mode,
                  plan_id, plan_version, plan_priority, plan_specificity_rank,
                  matched_reason, policy_value, instrument_id, equipment_id,
                  status, result, disposition,

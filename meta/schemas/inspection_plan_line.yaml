@@ -219,8 +219,8 @@ fields:
         label: 百分比
         color: warning
       - value: aql
-        label: AQL（P2-B 预留）
-        color: muted
+        label: AQL 抽样
+        color: primary
     value_help:
       source:
         type: enum
@@ -285,6 +285,95 @@ fields:
       meaning: 百分比抽样比例覆盖
     ui:
       widget: number
+
+  # P2-5（T-Q8 P2-B1）AQL 选择器覆盖：空 = 继承计划头；sampling_method=aql 时必填
+  - id: sampling_standard_code
+    name: AQL 标准代码覆盖
+    type: string
+    db_column: sampling_standard_code
+    nullable: true
+    max_length: 32
+    description: AQL 标准代码覆盖（空 = 继承计划头；行 sampling_method=aql 时必填）
+    semantics:
+      meaning: AQL 标准代码覆盖
+    ui:
+      widget: input
+      clearable: true
+
+  - id: sampling_standard_edition
+    name: AQL 标准版本覆盖
+    type: string
+    db_column: sampling_standard_edition
+    nullable: true
+    max_length: 32
+    description: AQL 标准版本覆盖（空 = 继承计划头；行 sampling_method=aql 时必填）
+    semantics:
+      meaning: AQL 标准版本覆盖
+    ui:
+      widget: input
+      clearable: true
+
+  - id: inspection_level
+    name: AQL 检验水平覆盖
+    type: string
+    db_column: inspection_level
+    nullable: true
+    max_length: 16
+    description: AQL 检验水平覆盖（I/II/III/S1~S4；空 = 继承计划头；行 sampling_method=aql 时必填）
+    enum_values:
+      - value: I
+        label: 一般 I
+        color: info
+      - value: II
+        label: 一般 II
+        color: primary
+      - value: III
+        label: 一般 III
+        color: success
+      - value: S1
+        label: 特殊 S1
+        color: muted
+      - value: S2
+        label: 特殊 S2
+        color: muted
+      - value: S3
+        label: 特殊 S3
+        color: muted
+      - value: S4
+        label: 特殊 S4
+        color: muted
+    value_help:
+      source:
+        type: enum
+        enum_type_id: quality_aql_inspection_level
+        sort_by: sort_order
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: AQL 检验水平覆盖
+    ui:
+      widget: select
+      clearable: true
+
+  - id: aql
+    name: AQL(%)覆盖
+    type: number
+    db_column: aql
+    nullable: true
+    description: AQL 值覆盖（>0，3 位小数；空 = 继承计划头；行 sampling_method=aql 时必填）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 3
+    semantics:
+      meaning: AQL 值覆盖
+    ui:
+      widget: number
+      clearable: true
 
 guards:
   - name: inspection_plan_line_parent_draft
@@ -381,6 +470,8 @@ ui_view_config:
         columns:
           - fields: [sampling_method, sample_size]
           - fields: [sample_qty_per_unit, sampling_percentage]
+          - fields: [sampling_standard_code, sampling_standard_edition]
+          - fields: [inspection_level, aql]
       - title: 其他
         columns:
           - fields: [note]

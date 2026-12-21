@@ -5872,6 +5872,13 @@ CREATE TABLE IF NOT EXISTS inspections (
     sampling_method VARCHAR(20) NOT NULL DEFAULT 'full' CHECK (sampling_method IN ('full', 'fixed', 'percentage', 'aql')),
     sample_size REAL NOT NULL,
     sample_qty_per_unit REAL NOT NULL DEFAULT 1,
+    sampling_standard_code VARCHAR(32),
+    sampling_standard_edition VARCHAR(32),
+    inspection_level VARCHAR(16) CHECK (inspection_level IN ('I', 'II', 'III', 'S1', 'S2', 'S3', 'S4')),
+    aql REAL,
+    sample_size_code VARCHAR(8),
+    accept_number INTEGER,
+    reject_number INTEGER,
     sample_uom INTEGER,
     serial_disposition_mode VARCHAR(10) NOT NULL DEFAULT 'lot' CHECK (serial_disposition_mode IN ('lot', 'unit')),
     plan_id INTEGER,
@@ -5980,6 +5987,10 @@ CREATE TABLE IF NOT EXISTS inspection_plans (
     sample_size INTEGER,
     sample_qty_per_unit REAL,
     sampling_percentage REAL,
+    sampling_standard_code VARCHAR(32),
+    sampling_standard_edition VARCHAR(32),
+    inspection_level VARCHAR(16) CHECK (inspection_level IN ('I', 'II', 'III', 'S1', 'S2', 'S3', 'S4')),
+    aql REAL,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, plan_no),
@@ -6006,6 +6017,10 @@ CREATE TABLE IF NOT EXISTS inspection_plan_lines (
     sample_size INTEGER,
     sample_qty_per_unit REAL,
     sampling_percentage REAL,
+    sampling_standard_code VARCHAR(32),
+    sampling_standard_edition VARCHAR(32),
+    inspection_level VARCHAR(16) CHECK (inspection_level IN ('I', 'II', 'III', 'S1', 'S2', 'S3', 'S4')),
+    aql REAL,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (plan_id) REFERENCES inspection_plans(id),
     FOREIGN KEY (characteristic_id) REFERENCES inspection_characteristics(id),
@@ -11355,6 +11370,28 @@ CREATE TABLE IF NOT EXISTS sales_quotation_lines (
     FOREIGN KEY (tax_code_id) REFERENCES tax_codes(id),
     FOREIGN KEY (parent_line_id) REFERENCES sales_quotation_lines(id),
     FOREIGN KEY (source_equipment_id) REFERENCES equipment(id)
+)
+
+-- AQL 抽样方案: AQL 抽样标准表行（标准/版本/检验水平/AQL/批量区间 → 码字、样本量、Ac/Re）
+CREATE TABLE IF NOT EXISTS sampling_plans (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    standard_code VARCHAR(32) NOT NULL,
+    standard_edition VARCHAR(32) NOT NULL,
+    inspection_level VARCHAR(16) NOT NULL CHECK (inspection_level IN ('I', 'II', 'III', 'S1', 'S2', 'S3', 'S4')),
+    aql REAL NOT NULL,
+    lot_qty_min INTEGER NOT NULL,
+    lot_qty_max INTEGER,
+    sample_size_code VARCHAR(8),
+    sample_size INTEGER NOT NULL,
+    accept_number INTEGER NOT NULL,
+    reject_number INTEGER NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    note TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40)
 )
 
 -- 门禁与权限: 外部人员门禁 / 系统 / 网络权限的授予与回收记录
@@ -17852,6 +17889,12 @@ CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_configuration ON sales_quota
 CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_source_equipment ON sales_quotation_lines(source_equipment_id)
 CREATE INDEX IF NOT EXISTS idx_sales_quotation_line_type ON sales_quotation_lines(line_type_id)
 CREATE INDEX IF NOT EXISTS idx_sales_quotation_lines_tenant ON sales_quotation_lines(tenant_id)
+
+-- Indexes for AQL 抽样方案
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sampling_plan_interval ON sampling_plans(tenant_id, standard_code, standard_edition, inspection_level, aql, lot_qty_min)
+CREATE INDEX IF NOT EXISTS ix_sampling_plan_lookup ON sampling_plans(standard_code, standard_edition, inspection_level, aql, status)
+CREATE INDEX IF NOT EXISTS idx_sampling_plans_tenant ON sampling_plans(tenant_id)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_sampling_plans_uid ON sampling_plans(uid)
 
 -- Indexes for 门禁与权限
 CREATE UNIQUE INDEX IF NOT EXISTS uq_security_access_no ON security_accesses(tenant_id, access_no)

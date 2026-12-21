@@ -96,6 +96,8 @@ MIGRATION_OWNED_MENUS = (
     # [v644 2026-12-21] 设备校准主数据菜单（migration v644 建行，防 stale 清理）
     'quality-equipment-calibrations',
     'quality-equipment-calibration-specs',
+    # [v648 2026-12-21] AQL 抽样方案主数据菜单（migration v648 建行，防 stale 清理）
+    'quality-aql-sampling-plans',
     'org-permission',
     'platform-integration',
     # [v441 2026-12-03] 战略合同域 W0（父菜单 + 五个 object_list 入口）

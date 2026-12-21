@@ -58,7 +58,9 @@ INSPECTION_COLUMNS = (
     'source_line_id', 'source_doc_no', 'source_key', 'org_id', 'item_id',
     'batch_id', 'serial_id', 'uom_id', 'lot_qty', 'quality_status_before',
     'scope_type', 'active_scope_key', 'sampling_method', 'sample_size',
-    'sample_qty_per_unit', 'sample_uom', 'serial_disposition_mode',
+    'sample_qty_per_unit', 'sampling_standard_code', 'sampling_standard_edition',
+    'inspection_level', 'aql', 'sample_size_code', 'accept_number', 'reject_number',
+    'sample_uom', 'serial_disposition_mode',
     'plan_id', 'plan_version', 'plan_priority', 'plan_specificity_rank',
     'matched_reason', 'policy_value', 'instrument_id', 'equipment_id',
     'status', 'result', 'disposition',
@@ -78,10 +80,13 @@ PLAN_COLUMNS = (
     'priority', 'version',
     'status', 'approved_scope_key',
     'sampling_method', 'sample_size', 'sample_qty_per_unit', 'sampling_percentage',
+    'sampling_standard_code', 'sampling_standard_edition', 'inspection_level', 'aql',
 )
 
 #: P2-1：计划头/行抽样字段（空 = 继承）
 SAMPLING_FIELDS = sampling_policy.SAMPLING_FIELDS
+#: P2-5：抽样字段 + AQL 选择器字段（计划头/行透传与继承）
+ALL_SAMPLING_FIELDS = sampling_policy.ALL_SAMPLING_FIELDS
 
 
 def _exec(conn: Any, sql: str, params: Sequence = ()) -> Any:
@@ -413,7 +418,7 @@ class QualityInspectionService:
                                int(plan.get('id')), plan, reason))
         candidates.sort(key=lambda item: (item[0], item[1], item[2]))
         _, rank, _, plan, reason = candidates[0]
-        header_sampling = {key: plan.get(key) for key in SAMPLING_FIELDS
+        header_sampling = {key: plan.get(key) for key in ALL_SAMPLING_FIELDS
                            if plan.get(key) not in (None, '')}
         line_sampling = self._plan_line_sampling_override(plan['id'])
         merged_sampling = dict(header_sampling)
@@ -436,7 +441,7 @@ class QualityInspectionService:
     def _plan_line_sampling_override(self, plan_id) -> dict:
         """取首条声明了抽样覆盖的计划行（按 line_no 升序）；行内字段空 = 继承计划头。"""
         for line in self._plan_lines(plan_id):
-            override = {key: line.get(key) for key in SAMPLING_FIELDS
+            override = {key: line.get(key) for key in ALL_SAMPLING_FIELDS
                         if line.get(key) not in (None, '')}
             if override:
                 return override
@@ -653,7 +658,8 @@ class QualityInspectionService:
             'l.lower_limit AS override_lower, l.upper_limit AS override_upper, '
             'l.uom_id, l.is_required, '
             'l.sampling_method, l.sample_size, l.sample_qty_per_unit, '
-            'l.sampling_percentage, '
+            'l.sampling_percentage, l.sampling_standard_code, '
+            'l.sampling_standard_edition, l.inspection_level, l.aql, '
             'c.code AS characteristic_code, c.name AS characteristic_name, '
             'c.data_type, c.severity, c.target_value, c.lower_limit, '
             'c.upper_limit, c.uom_id AS default_uom_id '
@@ -684,6 +690,9 @@ class QualityInspectionService:
                           sample_uom=None, serial_disposition_mode: str = 'lot',
                           sampling_method=None, sample_size=None,
                           sample_qty_per_unit=None, sampling_percentage=None,
+                          sampling_standard_code=None,
+                          sampling_standard_edition=None,
+                          inspection_level=None, aql=None,
                           inspection_date=None, user_id=None,
                           instrument_id=None, equipment_id=None,
                           check_active: bool = True) -> dict:
@@ -705,10 +714,10 @@ class QualityInspectionService:
         header_sampling: dict = {}
         plan_row = plan.get('plan')
         if isinstance(plan_row, Mapping):
-            header_sampling = {key: plan_row.get(key) for key in SAMPLING_FIELDS
+            header_sampling = {key: plan_row.get(key) for key in ALL_SAMPLING_FIELDS
                                if plan_row.get(key) not in (None, '')}
-        elif any(plan.get(key) not in (None, '') for key in SAMPLING_FIELDS):
-            header_sampling = {key: plan.get(key) for key in SAMPLING_FIELDS
+        elif any(plan.get(key) not in (None, '') for key in ALL_SAMPLING_FIELDS):
+            header_sampling = {key: plan.get(key) for key in ALL_SAMPLING_FIELDS
                                if plan.get(key) not in (None, '')}
         line_sampling = dict(plan.get('line_sampling') or {})
         resolved = sampling_policy.resolve_sampling(
@@ -716,6 +725,9 @@ class QualityInspectionService:
             method=sampling_method, sample_size=sample_size,
             sample_qty_per_unit=sample_qty_per_unit,
             percentage=sampling_percentage,
+            sampling_standard_code=sampling_standard_code,
+            sampling_standard_edition=sampling_standard_edition,
+            inspection_level=inspection_level, aql=aql,
             org_id=org_id, inspection_type=inspection_type,
             line=line_sampling, header=header_sampling)
         logger.info(
@@ -793,6 +805,13 @@ class QualityInspectionService:
             'sampling_method': resolved['sampling_method'],
             'sample_size': float(resolved['sample_size']),
             'sample_qty_per_unit': float(resolved['sample_qty_per_unit']),
+            'sampling_standard_code': resolved.get('sampling_standard_code'),
+            'sampling_standard_edition': resolved.get('sampling_standard_edition'),
+            'inspection_level': resolved.get('inspection_level'),
+            'aql': (float(resolved['aql']) if resolved.get('aql') is not None else None),
+            'sample_size_code': resolved.get('sample_size_code'),
+            'accept_number': resolved.get('accept_number'),
+            'reject_number': resolved.get('reject_number'),
             'sample_uom': sample_uom,
             'serial_disposition_mode': serial_disposition_mode,
             'plan_id': plan_id,
@@ -885,6 +904,10 @@ class QualityInspectionService:
             sample_size=data.get('sample_size'),
             sample_qty_per_unit=data.get('sample_qty_per_unit'),
             sampling_percentage=data.get('sampling_percentage'),
+            sampling_standard_code=data.get('sampling_standard_code'),
+            sampling_standard_edition=data.get('sampling_standard_edition'),
+            inspection_level=data.get('inspection_level'),
+            aql=data.get('aql'),
             instrument_id=data.get('instrument_id'),
             equipment_id=data.get('equipment_id'),
             user_id=user_id)

@@ -3736,7 +3736,7 @@
       "table": "incoterms"
     },
     "inspection": {
-      "hash": "dbf1cc7ed2061aded0fb837e62b3780e",
+      "hash": "27c6818f25377dab1dd4a1bf85d4a97d",
       "fields": [
         "created_at",
         "updated_at",
@@ -3763,6 +3763,13 @@
         "sampling_method",
         "sample_size",
         "sample_qty_per_unit",
+        "sampling_standard_code",
+        "sampling_standard_edition",
+        "inspection_level",
+        "aql",
+        "sample_size_code",
+        "accept_number",
+        "reject_number",
         null,
         "sample_uom",
         "serial_disposition_mode",
@@ -3834,7 +3841,7 @@
       "table": "inspection_lines"
     },
     "inspection_plan": {
-      "hash": "11853813e63884297215ff6250973735",
+      "hash": "12bc5a68916ccff1370576d3d13b5058",
       "fields": [
         "created_at",
         "updated_at",
@@ -3862,12 +3869,16 @@
         "sampling_method",
         "sample_size",
         "sample_qty_per_unit",
-        "sampling_percentage"
+        "sampling_percentage",
+        "sampling_standard_code",
+        "sampling_standard_edition",
+        "inspection_level",
+        "aql"
       ],
       "table": "inspection_plans"
     },
     "inspection_plan_line": {
-      "hash": "0913dfc64f79b9716286a283b1087b09",
+      "hash": "6e06ddf2bdc4ff2c2d1dd8c5ebe1d95d",
       "fields": [
         "id",
         "plan_id",
@@ -3878,7 +3889,15 @@
         "upper_limit",
         "uom_id",
         "is_required",
-        "note"
+        "note",
+        "sampling_method",
+        "sample_size",
+        "sample_qty_per_unit",
+        "sampling_percentage",
+        "sampling_standard_code",
+        "sampling_standard_edition",
+        "inspection_level",
+        "aql"
       ],
       "table": "inspection_plan_lines"
     },
@@ -10775,7 +10794,30 @@
         "note"
       ],
       "table": "equipment_calibration_specs"
+    },
+    "sampling_plan": {
+      "hash": "a82a91fedb9b20919006466dc52b572a",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "standard_code",
+        "standard_edition",
+        "inspection_level",
+        "aql",
+        "lot_qty_min",
+        "lot_qty_max",
+        "sample_size_code",
+        "sample_size",
+        "accept_number",
+        "reject_number",
+        "status",
+        "note"
+      ],
+      "table": "sampling_plans"
     }
   },
-  "last_sync": "2026-12-18T09:08:49.013993"
+  "last_sync": "2026-12-21T09:30:31.698373"
 }

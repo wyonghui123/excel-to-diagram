@@ -1,0 +1,436 @@
+# AQL 抽样方案主数据（Sampling Plan）—— 质量抽样 P2-5 / T-Q8 P2-B1
+# 依据: docs/specs/spec-quality-master-data-2026-12-20.md §11.3 P2-B1
+#
+# 口径:
+#   ① 合并行表：一行 = (标准/版本/检验水平/AQL/批量区间) → 码字/样本量 n/Ac/Re；不拆码字表。
+#   ② 种子最小基线：ANSI/ASQ Z1.4-2003 一般检验水平 II、单次正常检验，AQL 0.65/1.0/1.5/2.5/4.0；
+#      版本与数值标注「待业务复核」，运行时代码不内置 AQL 数值表/回退表（缺行/歧义直接报错）。
+#   ③ 区间闭区间 [lot_qty_min, lot_qty_max]，lot_qty_max 为空 = 末区间无上限；
+#      同一 (standard_code, standard_edition, inspection_level, aql, status=active) 区间不得重叠。
+#   ④ 全局主数据（不设 org_scope；组织覆盖扩 P3）；status 停用不删除。
+#   ⑤ 无 document 编号要求（id 主键）。
+
+id: sampling_plan
+name: AQL 抽样方案
+table_name: sampling_plans
+description: AQL 抽样标准表行（标准/版本/检验水平/AQL/批量区间 → 码字、样本量、Ac/Re）
+display_name_field: standard_code
+aspects: [audit_aspect]
+
+authorization:
+  check: true
+  permissions:
+    read: quality_sampling_plan:read
+    list: quality_sampling_plan:read
+    create: quality_sampling_plan:manage
+    update: quality_sampling_plan:manage
+    delete: quality_sampling_plan:manage
+
+semantics:
+  meaning: AQL 抽样方案行
+  category: core_entity
+  business_key: [standard_code, standard_edition, inspection_level, aql, lot_qty_min]
+  display_name_field: standard_code
+  aliases:
+    - AQL 抽样表
+    - 抽样方案
+    - Sampling Plan
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: standard_code
+    name: 标准代码
+    type: string
+    db_column: standard_code
+    required: true
+    max_length: 32
+    description: 抽样标准代码（如 ANSI_Z1_4 / ISO_2859_1；计划选择器按此精确匹配）
+    semantics:
+      meaning: 抽样标准代码
+      business_key: true
+      data_category: code
+      searchable: true
+      filterable: true
+      filter_type: text
+      filter_label: 标准代码
+    ui:
+      widget: input
+      fieldGroup: 标准与水平
+      fieldGroupPosition: 10
+
+  - id: standard_edition
+    name: 标准版本
+    type: string
+    db_column: standard_edition
+    required: true
+    max_length: 32
+    description: 标准版本/版次（如 2003/2026；不同版本不可混查）
+    semantics:
+      meaning: 标准版本
+      business_key: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 标准与水平
+      fieldGroupPosition: 20
+
+  - id: inspection_level
+    name: 检验水平
+    type: string
+    db_column: inspection_level
+    required: true
+    max_length: 16
+    description: 检验水平（一般水平 I/II/III 或特殊水平 S1~S4）
+    enum_values:
+      - value: I
+        label: 一般 I
+        color: info
+      - value: II
+        label: 一般 II
+        color: primary
+      - value: III
+        label: 一般 III
+        color: success
+      - value: S1
+        label: 特殊 S1
+        color: muted
+      - value: S2
+        label: 特殊 S2
+        color: muted
+      - value: S3
+        label: 特殊 S3
+        color: muted
+      - value: S4
+        label: 特殊 S4
+        color: muted
+    value_help:
+      source:
+        type: enum
+        enum_type_id: quality_aql_inspection_level
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 检验水平
+      business_key: true
+      filterable: true
+      filter_type: enum
+      filter_label: 检验水平
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 标准与水平
+      fieldGroupPosition: 30
+
+  - id: aql
+    name: AQL(%)
+    type: number
+    db_column: aql
+    required: true
+    description: 接收质量限 AQL（百分比，>0，保留 3 位小数；精确匹配）
+    constraints:
+      - type: numeric_range
+        gt: 0
+        decimal_places: 3
+    semantics:
+      meaning: AQL 值
+      business_key: true
+      filterable: true
+      filter_type: number
+      filter_label: AQL
+    ui:
+      widget: number
+      fieldGroup: 标准与水平
+      fieldGroupPosition: 40
+
+  - id: lot_qty_min
+    name: 批量下界
+    type: integer
+    db_column: lot_qty_min
+    required: true
+    description: 批量区间下界（含）；与 lot_qty_max 构成闭区间
+    constraints:
+      - type: numeric_range
+        gte: 1
+    semantics:
+      meaning: 批量区间下界
+      business_key: true
+      filterable: true
+      filter_type: number
+      filter_label: 批量下界
+    ui:
+      widget: number
+      fieldGroup: 批量区间与方案
+      fieldGroupPosition: 10
+
+  - id: lot_qty_max
+    name: 批量上界
+    type: integer
+    db_column: lot_qty_max
+    nullable: true
+    description: 批量区间上界（含）；空 = 无上限（末区间）
+    constraints:
+      - type: numeric_range
+        gte: 1
+    semantics:
+      meaning: 批量区间上界
+    ui:
+      widget: number
+      fieldGroup: 批量区间与方案
+      fieldGroupPosition: 20
+
+  - id: sample_size_code
+    name: 样本量码字
+    type: string
+    db_column: sample_size_code
+    nullable: true
+    max_length: 8
+    description: 样本量码字（A/B/C…；箭头跳转后按实际执行码字存储）
+    semantics:
+      meaning: 样本量码字
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 批量区间与方案
+      fieldGroupPosition: 30
+
+  - id: sample_size
+    name: 样本量 n
+    type: integer
+    db_column: sample_size
+    required: true
+    description: 样本量 n（≥1；实际批量小于样本量时按批量夹紧并保留码字）
+    constraints:
+      - type: numeric_range
+        gte: 1
+    semantics:
+      meaning: 样本量
+    ui:
+      widget: number
+      fieldGroup: 批量区间与方案
+      fieldGroupPosition: 40
+
+  - id: accept_number
+    name: 接收数 Ac
+    type: integer
+    db_column: accept_number
+    required: true
+    description: 接收数 Ac（不合格品数 ≤ Ac 接收）
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 接收数 Ac
+    ui:
+      widget: number
+      fieldGroup: 批量区间与方案
+      fieldGroupPosition: 50
+
+  - id: reject_number
+    name: 拒收数 Re
+    type: integer
+    db_column: reject_number
+    required: true
+    description: 拒收数 Re（通常 Re = Ac + 1；须 Re > Ac）
+    constraints:
+      - type: numeric_range
+        gte: 1
+    semantics:
+      meaning: 拒收数 Re
+    ui:
+      widget: number
+      fieldGroup: 批量区间与方案
+      fieldGroupPosition: 60
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 16
+    description: 方案行状态（停用不删除）
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: muted
+        category: inactive
+    value_help:
+      source:
+        type: enum
+        enum_type_id: quality_sampling_plan_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 方案行状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+  - id: note
+    name: 备注
+    type: text
+    db_column: note
+    nullable: true
+    description: 来源/核对说明
+    semantics:
+      meaning: 备注
+      searchable: true
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 20
+
+indexes:
+  - fields: [standard_code, standard_edition, inspection_level, aql, lot_qty_min]
+    unique: true
+    name: uq_sampling_plan_interval
+    description: 同维度区间主键唯一
+  - fields: [standard_code, standard_edition, inspection_level, aql, status]
+    name: ix_sampling_plan_lookup
+    description: 选择器查表（标准/版本/水平/AQL/状态）
+
+guards:
+  - name: sampling_plan_interval_valid
+    actions: [crud_create, crud_update]
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: AQL 抽样方案
+    description: AQL 抽样标准表行（标准/版本/水平/AQL/批量区间 → 码字、样本量、Ac/Re）
+    columns:
+      - field: standard_code
+        width: 130
+        filterable: true
+        filter_type: select
+      - field: standard_edition
+        width: 100
+      - field: inspection_level
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: aql
+        width: 90
+        sortable: true
+      - field: lot_qty_min
+        width: 110
+        sortable: true
+      - field: lot_qty_max
+        width: 110
+      - field: sample_size_code
+        width: 100
+      - field: sample_size
+        width: 100
+      - field: accept_number
+        width: 90
+      - field: reject_number
+        width: 90
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [standard_code, note]
+    actions:
+      - id: create
+        label: 新建抽样方案
+        icon: plus
+        type: primary
+        permission: quality_sampling_plan:manage
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: standard_code
+      order: asc
+  form:
+    title: AQL 抽样方案
+    layout: vertical
+    sections:
+      - title: 标准与水平
+        columns:
+          - fields: [standard_code, standard_edition]
+          - fields: [inspection_level, aql]
+      - title: 批量区间与方案
+        columns:
+          - fields: [lot_qty_min, lot_qty_max]
+          - fields: [sample_size_code, sample_size]
+          - fields: [accept_number, reject_number]
+      - title: 其他
+        columns:
+          - fields: [status]
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "{record.standard_code} 抽样方案"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [standard_code, standard_edition, inspection_level, aql,
+                 lot_qty_min, lot_qty_max, sample_size_code, sample_size,
+                 accept_number, reject_number, status, note,
+                 created_at, updated_at]
+
+category_config:
+  create_permission: quality_sampling_plan:manage
+  update_permission: quality_sampling_plan:manage
+  delete_permission: quality_sampling_plan:manage
+  owner_auto_permission: false

@@ -2161,7 +2161,7 @@ def inspection_plan_line_sampling_valid(ctx: GuardContext) -> GuardResult:
     """P2-1（T-Q8 P2-A）：检验计划行抽样覆盖校验（继承计划头方式 + 字段互斥/范围）。"""
     from meta.services.quality_decision import QualityError
     from meta.services.sampling_policy_service import (
-        SAMPLING_FIELDS,
+        ALL_SAMPLING_FIELDS,
         validate_line_sampling,
     )
 
@@ -2172,16 +2172,16 @@ def inspection_plan_line_sampling_valid(ctx: GuardContext) -> GuardResult:
         try:
             rows = list(ctx.query(
                 'SELECT %s FROM inspection_plans WHERE id=?'
-                % ', '.join(SAMPLING_FIELDS), [plan_id]) or [])
+                % ', '.join(ALL_SAMPLING_FIELDS), [plan_id]) or [])
         except Exception as exc:  # noqa: BLE001 - 夹具缺表/列：不继承头
             logger.debug('[inspection_plan_line_sampling_valid] 计划头不可读: %s', exc)
             rows = []
         if rows:
             row = rows[0]
             if hasattr(row, 'keys'):
-                header = {key: row[key] for key in SAMPLING_FIELDS}
+                header = {key: row[key] for key in ALL_SAMPLING_FIELDS}
             else:
-                header = dict(zip(SAMPLING_FIELDS, row))
+                header = dict(zip(ALL_SAMPLING_FIELDS, row))
     try:
         validate_line_sampling(effective, header=header, conn=ctx.data_source)
     except QualityError as exc:
@@ -2251,6 +2251,23 @@ def equipment_calibration_dates_valid(ctx: GuardContext) -> GuardResult:
         return GuardResult.fail(str(exc), exc.field or '', exc.code)
     except Exception as exc:  # noqa: BLE001 - 夹具缺表/不可用：fail-open
         logger.debug('[equipment_calibration_dates_valid] skipped: %s', exc)
+    return GuardResult.pass_()
+
+
+@register('sampling_plan_interval_valid')
+def sampling_plan_interval_valid(ctx: GuardContext) -> GuardResult:
+    """P2-5（T-Q8 P2-B1）：AQL 抽样方案主数据区间/数值/同维度区间不重叠校验。"""
+    from meta.services.quality_decision import QualityError
+    from meta.services.sampling_policy_service import validate_sampling_plan
+
+    effective = dict(ctx.effective_data or {})
+    current_id = ctx.row_id if ctx.row_id not in (None, '') else effective.get('id')
+    try:
+        validate_sampling_plan(ctx.data_source, effective, current_id=current_id)
+    except QualityError as exc:
+        return GuardResult.fail(str(exc), exc.field or '', exc.code)
+    except Exception as exc:  # noqa: BLE001 - 夹具缺表/不可用：fail-open
+        logger.debug('[sampling_plan_interval_valid] skipped: %s', exc)
     return GuardResult.pass_()
 
 
