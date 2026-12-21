@@ -1,6 +1,6 @@
 # L23 B–F 治理变更执行协议与 Agent 原生能力细化规格（2026-12-21）
 
-> 状态：草案（待评审确认后按任务切片落码；不改变既有 L22/L23 A 已验收实现）
+> 状态：B–F 已按切片落码（2026-12-21，提交 `0387c541`/`f9183c5f`/`634864d2`/`fd7b01f1`/`995c88cb`/`c17b1e3e`；不改变既有 L22/L23 A 已验收实现）
 > 定位：把 `docs/TODO_LONGTERM.md` L23 的 B（23.4–23.7）、C（23.8–23.11）、D（23.12–23.14）、E（23.15–23.19）、F（23.20–23.22）从“功能补齐清单”细化为**通用执行协议 + 统一策略/证据平面 + Agent 可受控自主使用的能力面**；并基于同一原则复审既有基础设施。
 > 单一事实：已于 §12 完成 SSOT 复审；冲突项按 **代码 owner > schema/迁移 > ADR > 本 spec > TODO/派生摘要** 裁决并已回改本文。
 
@@ -507,3 +507,11 @@ class EffectAdapter(Protocol):
 6. 质量就绪声明/AQL 决策/运维检查器各只有唯一文件/入口/台账，MGI §5.3 所有权矩阵已登记；无第二 CI workflow/第二检查命令；
 7. `governance_otel_attributes` 只在 `package_delivery_ops.py` 维护，真实 exporter/指标/告警/恢复演练接线测试通过；
 8. 所有新 spec/文档入库后运行 `python scripts/gen_specs_index.py --check`；`rule_model_audit --strict`、`schema_lint`、`test.py` 单入口回归通过，不扩基线/白名单洗绿。
+
+### 12.6 B–F 落码记录（2026-12-21）
+
+- **B（S0/S1，`0387c541`/`f9183c5f`）**：`meta/core/effect_contract.py` + `EffectExecutionService`/`FleetRolloutService` 执行引用、每步真实执行与补偿/回滚闭环；`ENABLE_LEGACY_EXECUTION_PAYLOAD` 作为旧兼容开关并登记 owner 词表。
+- **D/E 契约（S2，`634864d2`）**：统一 `resolve_release_flag_decision_for` + flag 管理 API/统一视图；Registry promote/revoke/dependencies/impact 路由与 `components_json` 目标键 where-used；`flag_consumer_guard` 守卫。
+- **E 运营化（S3，`fd7b01f1`）**：`ApprovalService.run_expire_stale` + CLI + 告警形状、审批角色/目录校验与 `approval_progress`/`next_actions`；`governance_otel_attributes` 扩展 + `meta/core/governance_otel.py` 桥接既有 telemetry/可选真实 OTel；治理/质量新表纳入备份覆盖与恢复校验；`APPEND_ONLY_AUDIT_TABLES` 触发器 + 链式摘要 WORM 归档 CLI。
+- **C 质量运营（S4，`995c88cb`）**：唯一 `meta/config/gate_readiness.yaml` + `meta/tools/gate_readiness.py`（declaration/preflight、固定退出码、fix_hint/owner/spec_ref）纳入 `metadata_gate`；供应商 `scope_map` 校验唯一入口；校准规格校验复用既有 service；AQL 复核记录落唯一待确认台账 `MDC-001` 并声明 B2 自动判定不做；runbook `docs/runbooks/quality-gate-enablement.md`。说明：本分支 `spec-masterdata-governance-infra-2026-12-21.md` 尚未入库（主工作树未跟踪），已在 `gate_readiness.yaml/single_owner` 与质量 spec §12 登记单 owner，合入 MGI 分支时同步 §5.3 表行。
+- **F 触发门禁（S5，`c17b1e3e`）**：`meta/config/trigger_gates.yaml` + `meta/tools/trigger_gates.py`（`--json`/`--record`/`--fail-on-trigger`）机器可判定记录条件/查询/当前值/阈值/owner/spec_ref/最近评估/证据/决策记录；条件满足仅提示人类立项/规划，`auto_implement=false`，未触发保持登记。

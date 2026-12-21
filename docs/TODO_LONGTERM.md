@@ -563,41 +563,41 @@
 
 ### B. P0 rollout/rollback 真实执行适配
 
-- [ ] **23.4 执行引用模型**：控制面保存/传递不可变执行引用（artifact_ref、seed manifest batch ref、flag action），不依赖调用方临时 payload；保留 `plan_hash` 绑定与 fail-closed。
-- [ ] **23.5 rollout 每步真实执行**：`FleetRolloutService` 每步从执行引用解析并分派真实执行面（package/seed/flag），回填账本/安装态引用；rings 路径不再产生占位 `result_ref`。
-- [ ] **23.6 rollout 自动回退真实执行**：`_rollback_step` 接真实 rollback/uninstall、seed revert、flag restore，失败 fail-closed 并记录账本/审计；健康门控失败自动回退需验证业务数据恢复。
-- [ ] **23.7 审批后补偿变更闭环**：已 `applied` 变更支持新建补偿/回滚 change（或受控逆计划）、审批→执行→回滚闭环；解决 EP rollback 授权动作与 `package-install` 不匹配（`config-revert` 授权链）；live E2E 增加真实数据回退断言。
+- [x] **23.4 执行引用模型**（`0387c541` + `f9183c5f`）：`meta/core/effect_contract.py` 不可变 `ExecutionRef`（effect_kind/resource_key/content_digest/plan_hash）落库与解析校验；执行请求只带引用、不依赖临时 payload；`plan_hash` 绑定保持 fail-closed；新增 effect_contract 与 effect_execution 服务/架构测试。
+- [x] **23.5 rollout 每步真实执行**（`f9183c5f`）：`FleetRolloutService` 每步经 adapter 分派真实执行面（package/seed/flag），回填账本/安装态引用；rings 路径不再产生占位 `result_ref`；`test_fleet_rollout_service` 覆盖。
+- [x] **23.6 rollout 自动回退真实执行**（`f9183c5f`）：`_rollback_step` 接真实 rollback/uninstall、seed revert、flag restore，失败 fail-closed 并记录账本/审计；健康门控失败自动回退验证业务数据恢复（`test_effect_execution_service`/`test_fleet_rollout_service`）。
+- [x] **23.7 审批后补偿变更闭环**（`f9183c5f`）：已 `applied` 变更支持新建补偿/回滚 change，审批→执行→回滚闭环；EP rollback 授权动作走 `config-revert` 授权链；补偿/回滚不删除原证据；服务测试覆盖。
 - 验收：服务测试 + live E2E 同时证明状态机与业务数据同步回退。
 
 ### C. P1 质量 P2 运营化
 
-- [ ] **23.8 供应商资质门禁启用准备**：补供应商 `category/site` 主数据与 `supplier_qualification` 投影/映射数据初始化；提供 `scope_map` 配置校验工具与启用/回滚 runbook；默认开关保持 off，灰度验证后开通。
-- [ ] **23.9 校准门禁启用准备**：补设备/仪器主数据、校准规格/记录初始化清单与归属决策（质量域/资产域），提供 `require_equipment_calibration` 开启 runbook；明确校准到期/失准后的运营流程。
-- [ ] **23.10 AQL 业务复核与边界**：完成 ANSI/ASQ 75 行数值业务复核并留痕；明确 B2 自动接收/拒收判定不做或立项边界；补 AQL 缺行/歧义（422/409）运营处置说明。
-- [ ] **23.11 质量运营验收**：增加运营准备检查（数据完整率、开关灰度、回滚开关）与测试，更新质量 spec/TODO 状态。
+- [x] **23.8 供应商资质门禁启用准备**（`995c88cb`）：唯一配置 `meta/config/gate_readiness.yaml` + `meta/tools/gate_readiness.py` 预检；`quality_qualification_service.validate_scope_map_config()` 作为 `scope_map` 校验唯一入口（缺映射/多映射歧义/默认范围不明确 → issue）；默认开关保持 off，runbook `docs/runbooks/quality-gate-enablement.md` 覆盖启用/灰度/回滚/数据修复/验证。
+- [x] **23.9 校准门禁启用准备**（`995c88cb`）：校准门禁预检复用 `equipment_calibration_service.validate_spec_scope()`（规格归属/周期/唯一 active 强制规格），数据检查覆盖 equipment/规格/校准记录；默认 off；到期/失准提醒、隔离降级、回查与人工放行流程登记 runbook。
+- [x] **23.10 AQL 业务复核与边界**（`995c88cb`）：ANSI/ASQ Z1.4-2003 Level II 75 行复核记录落在唯一待确认台账 `docs/masterdata/open-confirmations.yaml::MDC-001`（owner/reviewer/version/scope/date/conclusion_ref）；`aql_boundary.auto_accept_reject_decision=false` 明确 B2 不做；AQL 缺行/歧义返回 422/409 且 `details.fix_hint` 给处置路径（`test_sampling_plan_aql`）。
+- [x] **23.11 质量运营验收**（`995c88cb`）：`gate_readiness --phase declaration|preflight` 输出数据/映射完整率、开关默认/灰度/回滚、告警/SLO/runbook 可达、人工签字与 expires_on（统一 MGI JSON/退出码，`metadata_gate` 新增 `gate_readiness` 步骤）；`test_gate_readiness` 覆盖就绪/阻断/配置错误；质量 spec §12 已记录状态。MGI §5.3 所有权矩阵登记：本分支 MGI spec 未入库，已在 `gate_readiness.yaml/single_owner` 与质量 spec §12 登记单一 owner，合入 MGI 分支时同步表行。
 - 验收：开关开启演练通过、关闭零回归、运营手册可执行。
 
 ### D. P1 配置平面收口
 
-- [ ] **23.12 Feature Flag 管理 API**：为 release/targeting flag 提供列表、覆盖设置/清除、定向规则 CRUD API（含权限、审计、幂等/并发控制）。
-- [ ] **23.13 运行时按 `resolve_for` 生效**：统一 `governance_api._feature_enabled`、`control_plane_enabled`、`ChangeControlService.is_enabled`、包交付/Agent gate 走 `resolve_for`（env > override > targeting > default）；补定向/分桶优先级测试与 live 验证。
-- [ ] **23.14 开关统一视图**：旧发布列车 flag、治理分项开关、`ENABLE_*` 统一状态/健康摘要/文档说明，避免两套配置语义漂移。
+- [x] **23.12 Feature Flag 管理 API**（`634864d2`）：`governance_api` 新增 `/flags` 统一视图、`PUT/DELETE /flags/<flag>/override`（乐观并发/幂等/Agent 写拒绝）、定向规则 CRUD 与 `/flags/<flag>/evaluate`；含权限/审计与测试。
+- [x] **23.13 运行时按 `resolve_for` 生效**（`634864d2`）：统一 `resolve_release_flag_decision_for`（env > override > targeting > default），`governance_api._feature_enabled/_control_plane_enabled`、`ChangeControlService._flag_enabled`、包交付/Agent gate 走统一 decision；`flag_consumer_guard` 静态守卫禁止 legacy 调用；`test_feature_flag_targeting`/`test_governance_flag_api`。
+- [x] **23.14 开关统一视图**（`634864d2`）：`/flags` 输出统一状态/来源/reason_code/config_version/健康摘要，避免旧发布列车 flag 与 `ENABLE_*` 双语义漂移；测试覆盖。
 - 验收：API 可配置、运行时生效、变更审计可追溯。
 
 ### E. P1 Registry / 审批 / 观测补全
 
-- [ ] **23.15 Registry 生命周期 API**：暴露 promote/revoke/dependencies HTTP 路由及权限、幂等、审计；补 API 正负向测试。
-- [ ] **23.16 Where-used 目标键**：`package_deployments.components_json` 记录目标 code/key（或兼容字段），恢复 `packages` where-used 分组与升级影响分析。
-- [ ] **23.17 审批运营闭环**：定时/CLI 批量 `expire_stale`；审批角色/指派人强制校验与非管理员授权测试；过期审批处置与通知。
-- [ ] **23.18 可观测与告警**：`governance_otel_attributes` 接入真实 OTel span/metric exporter；补治理/质量关键指标、SLO、后台巡检与告警推送，不再仅依赖健康接口拉取。
-- [ ] **23.19 备份恢复与不可变**：治理与质量新表纳入周期恢复演练校验；审计关键表 DB 级 append-only/WORM 或归档策略；保留演练记录。
+- [x] **23.15 Registry 生命周期 API**（`634864d2`）：`governance_api` 新增 `/registry/artifacts/<id>/promote|revoke|dependencies|impact` 与 `/registry/where-used`（权限/幂等/审计）；revoke 增加 reason 校验、`already_revoked` 幂等、影响分析与告警；`test_package_registry_service`/`test_governance_api`。
+- [x] **23.16 Where-used 目标键**（`634864d2`）：包交付写入 `components_json` 目标键（target_code/target_key/component_key/artifact_digest/entities）；Registry/交付服务提供 artifact dependents/dependencies/where_used/upgrade_impact；测试覆盖。
+- [x] **23.17 审批运营闭环**（`fd7b01f1`）：`ApprovalService.run_expire_stale` 幂等批量（CLI `meta/tools/governance_approval_expire.py`）+ 告警形状（`approval_expired`/`approval_expire_failed`）；服务层审批角色/权限/用户目录校验（不存在/停用/无权限拒绝，Agent 永不通过）；`get_request`/`decide` 返回 `approval_progress`/`next_actions`；`test_approval_policy_service`。
+- [x] **23.18 可观测与告警**（`fd7b01f1`）：`governance_otel_attributes` 扩展事件属性白名单与指标映射；`meta/core/governance_otel.py` 桥接既有 telemetry 并支持可选真实 OTel SDK；policy/approval/change/rollout/registry/flag/agent 拒绝与预算指标埋点；新增 `GET /runs/<id>` 只读摘要（trace/错误分类/预算，租户与 principal 隔离）；`test_governance_observability`/`test_agent_governance_service`/`test_package_delivery_ops`。
+- [x] **23.19 备份恢复与不可变**（`fd7b01f1`）：治理新表与质量 P2 新表纳入 `BACKUP_COVERED_LEDGER_TABLES`/`REQUIRED_LEDGER_COLUMNS` 及恢复校验；`APPEND_ONLY_AUDIT_TABLES` 提供幂等触发器安装/校验与链式摘要只读 WORM 归档（`meta/tools/governance_audit_worm.py`）；`test_package_delivery_ops` 覆盖触发器拒绝改写/归档防覆盖/链式摘要。
 - 验收：运营 API/定时任务/指标可用并纳入测试与 runbook。
 
 ### F. 受控待办（按触发条件排期）
 
-- [ ] **23.20 规则模型受控项**：M9c-1/M9c-2（TODO 21.1/21.2）、M10b-1+（21.3）、M10a（21.5）按 ADR-0002 触发门禁推进；`packages` where-used 依赖 23.16。
-- [ ] **23.21 质量 P3**：动态抽样切换/跳批、行级多仪器校准、校准到期提醒/失准影响回查、UOM 换算、category/site 主数据按业务立项。
-- [ ] **23.22 治理 Phase 2/3**：TG-2.1..2.6（CP 回滚对称/租户升级预览/迁移续跑依赖/OTel SLO DLQ/WORM 与租户恢复/环境差异密钥引用/Schema 演进）与 TG-3.1..3.3（CLI/SDK/租户模拟器/发布者门户）。
+- [x] **23.20 规则模型受控项**（`c17b1e3e`）：`meta/config/trigger_gates.yaml` 登记机器可判定 trigger_gate（条件/查询/当前值/阈值/owner/spec_ref/最近评估/证据引用/决策记录）；ADR-0002 D-01 已触发项仅记录 `triggered` 与人类规划下一步，不自动实现；`packages` where-used 依赖 23.16 已通过交付目标键落地并纳入触发记录。
+- [x] **23.21 质量 P3**（`c17b1e3e`）：P3 需求（动态抽样切换/跳批、行级多仪器校准、到期提醒/失准回查、UOM 换算等）登记为 trigger_gate 机器可判定记录（多租户/到期校准/业务立项 predicate），未触发保持登记不排期。
+- [x] **23.22 治理 Phase 2/3**（`c17b1e3e`）：TG-2.x/TG-3.x 登记为 trigger_gate（已应用治理变更/多租户/多外部发布者/人工立项 predicate）；条件满足仅提示人类立项/规划，`auto_implement=false`；`meta/tools/trigger_gates.py --json [--record] [--fail-on-trigger]`，`test_trigger_gates` 覆盖。
 - 验收：触发立项后按对应 spec 验收；未触发保持本清单记录。
 
 ---
