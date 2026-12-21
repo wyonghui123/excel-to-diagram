@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -192,6 +193,8 @@ class ChangeControlService:
     def is_enabled(self, env: Optional[Mapping[str, str]] = None) -> bool:
         """控制面总开关（发布列车 flag 通道；默认 off/fail-closed）。"""
         from meta.core import feature_flags
+        if env is None:
+            env = os.environ
         try:
             overrides = feature_flags.load_feature_flag_overrides(self.ds)
         except Exception:  # noqa: BLE001 - 表不可用按默认关闭
@@ -507,14 +510,113 @@ class ChangeControlService:
         target: Mapping[str, Any],
         *,
         actor: Mapping[str, Any],
+        execution_payload: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """执行面适配点（PR-1.2 在此分派既有 plan/apply/install/seed/flag）。
+        """执行面适配点（PR-1.2 分派既有 plan/apply/install/seed/flag）。
 
-        PR-1.1 基座不写业务数据，仅记录控制面结果引用以满足目标结果
-        可追溯（result_ref 非空），不复制执行逻辑。
+        控制面不存执行载荷；``execution_payload`` 由调用方在 execute 请求中
+        临时传入（不落控制面表），按 ``change_type`` 分派到既有服务，并回填
+        账本/安装态 id 作为可追溯引用。未提供执行载荷时保持仅记录引用。
         """
         result_ref = 'change:{0}:target:{1}'.format(
             change.get('change_code'), target.get('id'))
+        payload = (dict(execution_payload)
+                   if isinstance(execution_payload, Mapping) else {})
+        if not payload:
+            return {'status': 'applied', 'result_ref': result_ref[:256]}
+        change_type = str(change.get('change_type') or '')
+        tenant_id = int(target.get('tenant_id') or change.get('tenant_id') or 0)
+        env = str(target.get('env') or change.get('env') or 'default')
+        actor_id = str((actor or {}).get('id') or change.get('requested_by')
+                       or 'system')
+        change_code = change.get('change_code')
+        if change_type in ('config_package', 'extension_package',
+                           'config_apply'):
+            manifest = payload.get('manifest')
+            if not isinstance(manifest, Mapping):
+                raise ChangeControlError(
+                    cc.CHANGE_INVALID,
+                    '%s 执行需在 execution.manifest 提供服务端校验的包清单'
+                    % change_type)
+            from meta.services.rule_package_delivery_service import (
+                RulePackageDeliveryService)
+            result = RulePackageDeliveryService(self.ds).apply_import(
+                manifest, tenant_id=tenant_id, env=env,
+                operator=actor_id, user_id=actor_id, user_name=actor_id,
+                change_code=change_code,
+                artifact_ref=payload.get('artifact_ref'),
+                code_release_id=payload.get('code_release_id') or None)
+            ledger = result.get('ledger') or {}
+            installation = result.get('installation') or {}
+            ledger_status = str(ledger.get('status') or '')
+            outcome: Dict[str, Any] = {
+                'status': ('applied' if ledger_status == 'applied'
+                           else 'failed'),
+                'result_ref': ('package_deployment:%s' % ledger.get('id')
+                               if ledger.get('id') is not None
+                               else result_ref)[:256],
+            }
+            if ledger.get('id') is not None:
+                outcome['package_deployment_id'] = ledger.get('id')
+            if installation.get('id') is not None:
+                outcome['installation_id'] = installation.get('id')
+            if outcome['status'] == 'failed':
+                outcome['error_code'] = 'PACKAGE_DEPLOY_FAILED'
+                outcome['error_summary'] = (
+                    'package ledger status=%s' % (ledger_status or 'unknown'))
+            return outcome
+        if change_type == 'seed':
+            manifest = payload.get('manifest')
+            if not isinstance(manifest, Mapping):
+                raise ChangeControlError(
+                    cc.CHANGE_INVALID,
+                    'seed 执行需在 execution.manifest 提供服务端校验的种子清单')
+            from meta.services.master_data_seed_service import (
+                MasterDataSeedService)
+            rows = payload.get('rows') or []
+            result = MasterDataSeedService(self.ds).apply_import(
+                manifest, rows, tenant_id=tenant_id, env=env,
+                operator=actor_id, user_id=actor_id, user_name=actor_id,
+                change_code=change_code,
+                approval_ref=payload.get('approval_ref'))
+            ledger = result.get('ledger') or {}
+            ledger_status = str(ledger.get('status') or '')
+            outcome = {
+                'status': ('applied' if ledger_status == 'applied'
+                           else 'failed'),
+                'result_ref': ('seed_deployment:%s' % ledger.get('id')
+                               if ledger.get('id') is not None
+                               else result_ref)[:256],
+            }
+            if ledger.get('id') is not None:
+                outcome['seed_deployment_id'] = ledger.get('id')
+            if outcome['status'] == 'failed':
+                outcome['error_code'] = 'SEED_DEPLOY_FAILED'
+                outcome['error_summary'] = (
+                    'seed ledger status=%s' % (ledger_status or 'unknown'))
+            return outcome
+        if change_type == 'feature_flag':
+            from meta.services.release_flag_service import ReleaseFlagService
+            flag_name = payload.get('flag_name') or payload.get('flag')
+            if not flag_name:
+                raise ChangeControlError(
+                    cc.CHANGE_INVALID,
+                    'feature_flag 执行需提供 execution.flag_name')
+            state = payload.get('state')
+            service = ReleaseFlagService(self.ds)
+            if state in (None, '', 'clear'):
+                service.clear_override(flag_name)
+                state_label = 'clear'
+            else:
+                service.set_override(
+                    flag_name, state, updated_by=actor_id,
+                    reason=str(payload.get('reason') or ''))
+                state_label = str(state)
+            return {
+                'status': 'applied',
+                'result_ref': ('feature_flag:%s:%s'
+                               % (flag_name, state_label))[:256],
+            }
         return {'status': 'applied', 'result_ref': result_ref[:256]}
 
     def execute_change(
@@ -524,6 +626,7 @@ class ChangeControlService:
         idempotency_key: Optional[str] = None,
         actor: Any = None,
         tenant_id: Optional[int] = None,
+        execution_payload: Optional[Mapping[str, Any]] = None,
     ) -> Dict[str, Any]:
         """执行已批准的变更：校验审批/plan_hash/并发/策略后逐目标执行。"""
         row = self._load_change_row(code, tenant_id=tenant_id)
@@ -619,7 +722,8 @@ class ChangeControlService:
             outcome: Dict[str, Any]
             try:
                 outcome = self._apply_target(
-                    row, target, actor={'id': actor_id, 'type': actor_type})
+                    row, target, actor={'id': actor_id, 'type': actor_type},
+                    execution_payload=execution_payload)
             except Exception as exc:  # noqa: BLE001 - 单目标失败不阻断其他目标
                 outcome = {
                     'status': 'failed',

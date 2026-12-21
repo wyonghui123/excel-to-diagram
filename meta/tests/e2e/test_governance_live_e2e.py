@@ -25,6 +25,9 @@ import uuid
 
 import pytest
 
+from meta.core import customizing_package as cp
+from meta.core import extension_package_contract as extension
+
 BASE_URL = os.environ.get('E2E_BASE_URL', '').rstrip('/')
 DB_PATH = os.environ.get('E2E_DB_PATH', '')
 
@@ -32,7 +35,7 @@ pytestmark = pytest.mark.skipif(
     not BASE_URL or not DB_PATH,
     reason='需要 E2E_BASE_URL 与 E2E_DB_PATH（localhost 隔离后端 E2E）')
 
-_TENANT = 900000 + int(time.time()) % 10000
+_TENANT = 9000000 + int(time.time()) % 100000
 
 
 class LiveClient:
@@ -79,14 +82,37 @@ def test_governance_change_flow_live(client):
     status, body = client.call('GET', '/api/v2/governance/changes?limit=5')
     assert status == 200, body
     assert body['success'] is True
+    tag = uuid.uuid4().hex[:8]
+    package_code = 'acme.industry.gove2e%s' % tag
+    row = {
+        'code': 'GOV_E2E_%s' % tag.upper(), 'name': 'E2E 治理类型',
+        'scope_bo': 'sales_order', 'level': 'header', 'direction': 0,
+        'is_default': False, 'delivery_relevant': True, 'status': 'active',
+        'document_category': 'standard',
+    }
+    component = cp.seal_component(
+        'type_dictionary', 'types', {'type_definition': [row]})
+    manifest = extension.build_extension_manifest(
+        package_code=package_code, publisher='acme',
+        namespace='acme.industry', package_type='industry', version='1.0.0',
+        platform_compat='>=1.0.0 <2.0.0', scope='*',
+        components=[component])
+    sha = extension.extension_manifest_sha256(manifest)
+    from meta.core.datasource import get_data_source
+    from meta.core.db_path import get_meta_db_path
+    from meta.services.rule_package_delivery_service import (
+        RulePackageDeliveryService)
+    local_ds = get_data_source('sqlite', database=get_meta_db_path())
+    local_plan = RulePackageDeliveryService(local_ds).plan_import(
+        manifest, tenant_id=_TENANT, env='staging')
     payload = {
         'change_type': 'extension_package',
-        'title': 'e2e-governance-%s' % uuid.uuid4().hex[:8],
+        'title': 'e2e-governance-%s' % tag,
         'publisher': 'acme', 'namespace': 'acme.industry',
-        'package_code': 'acme.industry.erp', 'package_version': '1.2.0',
-        'artifact_sha256': 'a' * 64, 'plan_hash': 'b' * 64,
+        'package_code': package_code, 'package_version': '1.0.0',
+        'artifact_sha256': sha, 'plan_hash': local_plan['plan_hash'],
         'tenant_id': _TENANT, 'env': 'staging',
-        'requested_by': 'e2e-user', 'requested_by_type': 'user',
+        'requested_by': 'admin', 'requested_by_type': 'user',
         'targets': [{'tenant_id': _TENANT, 'env': 'staging'}],
     }
     plan_status, plan_body = client.call(
@@ -99,6 +125,43 @@ def test_governance_change_flow_live(client):
     submit_status, submit_body = client.call(
         'POST', '/api/v2/governance/changes/%s/submit' % code, {})
     assert submit_status == 200, submit_body
+    assert submit_body['data']['status'] == 'approved'
+
+    # registry 登记验签 + 变更执行分派到既有包服务并回填账本/安装态引用
+    reg_status, reg_body = client.call(
+        'POST', '/api/v2/governance/registry/artifacts', {
+            'publisher': 'acme', 'namespace': 'acme.industry',
+            'package_code': package_code, 'package_version': '1.0.0',
+            'package_type': 'industry', 'package_sha256': sha,
+            'signature_ref': 'cosign://acme/gov@sha256:e2e',
+            'metadata': {
+                'dependencies': [],
+                'component_kinds': ['type_dictionary'],
+                'counts': {'components': 1},
+            },
+        })
+    assert reg_status == 200, reg_body
+    artifact_id = reg_body['data']['id']
+    verify_status, verify_body = client.call(
+        'POST', '/api/v2/governance/registry/artifacts/%s/verify'
+        % artifact_id, {'env': 'production'})
+    assert verify_status == 200, verify_body
+    assert verify_body['data']['status'] == 'verified'
+    execute_status, execute_body = client.call(
+        'POST', '/api/v2/governance/changes/%s/execute' % code,
+        {'execution': {'manifest': manifest, 'artifact_ref': artifact_id}})
+    assert execute_status == 200, execute_body
+    executed = execute_body['data']
+    assert executed['status'] == 'applied'
+    target = executed['targets'][0]
+    assert target['status'] == 'applied'
+    assert target['package_deployment_id']
+    assert target['installation_id']
+    assert target['result_ref'].startswith('package_deployment:')
+    detail_status, detail_body = client.call(
+        'GET', '/api/v2/governance/changes/%s' % code)
+    assert detail_status == 200
+    assert detail_body['data']['status'] == 'applied'
 
 
 def test_registry_verify_failure_zero_write_live(client):
@@ -154,3 +217,8 @@ def test_agent_scope_and_readonly_deny_live(client):
             'duration_ms': 5},
          'action': 'read'})
     assert read_status == 200, read_body
+    budget_status, budget_body = client.call(
+        'POST', '/api/v2/governance/runs/%s/finish' % run_id,
+        {'status': 'succeeded', 'cost_usd': 2.0})
+    assert budget_status == 409, budget_body
+    assert budget_body['code'] == 'AGENT_BUDGET_EXCEEDED'

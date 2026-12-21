@@ -181,6 +181,18 @@ def test_flag_off_returns_404_for_all_paths(monkeypatch, services):
         assert resp.get_json()['code'] == 'not_found'
 
 
+def test_execute_rings_requires_fleet_rollout_flag(monkeypatch, services):
+    monkeypatch.setattr(
+        api, '_feature_enabled',
+        lambda flag_name=None: flag_name != 'ENABLE_FLEET_ROLLOUT')
+    client = _client(monkeypatch)
+    resp = client.post(
+        '/api/v2/governance/changes/CR-1/execute', headers=AUTH,
+        json={'rings': [{'tenant_id': 101, 'env': 'staging'}]})
+    assert resp.status_code == 404
+    assert resp.get_json()['code'] == 'not_found'
+
+
 def test_permission_denied_returns_403(monkeypatch, services):
     client = _client(monkeypatch, permissions=('rule_center:read',))
     resp = client.post(

@@ -135,3 +135,85 @@ def test_resolve_dependencies_highest_published_and_fail_closed(db):
         svc.resolve_dependencies(
             'acme.industry', 'missing.pkg', '1.0.0', publisher='acme')
     assert exc.value.code == REGISTRY_DEPENDENCY_UNRESOLVED
+
+
+def test_install_enforces_artifact_ref_and_freezes_resolved_dependencies(
+        db, monkeypatch):
+    from meta.core import customizing_package as cp
+    from meta.core import extension_package_contract as extension
+    from meta.services.rule_package_delivery_service import (
+        PACKAGE_APPROVAL_REQUIRED,
+        PackageDeliveryError,
+        RulePackageDeliveryService,
+    )
+
+    monkeypatch.setenv('ENABLE_PACKAGE_REGISTRY', 'on')
+    svc = PackageRegistryService(db.ds)
+    _published(svc, _meta(code='acme.industry.base', version='1.0.0',
+                          sha='d'))
+    row = {
+        'code': 'GOV_REG_TYPE', 'name': 'Registry 校验类型',
+        'scope_bo': 'sales_order', 'level': 'header', 'direction': 0,
+        'is_default': False, 'delivery_relevant': True, 'status': 'active',
+        'document_category': 'standard',
+    }
+    component = cp.seal_component(
+        'type_dictionary', 'types', {'type_definition': [row]})
+    manifest = extension.build_extension_manifest(
+        package_code='acme.industry.govtest', publisher='acme',
+        namespace='acme.industry', package_type='industry', version='1.0.0',
+        platform_compat='>=1.0.0 <2.0.0', scope='*',
+        components=[component],
+        dependencies=[{'package': 'acme.industry.base',
+                       'version_range': '^1.0.0', 'optional': False}])
+    delivery = RulePackageDeliveryService(db.ds)
+    plan = delivery.plan_import(manifest, tenant_id=991, env='staging')
+
+    base_meta = _meta(code='acme.industry.govtest', version='1.0.0')
+    base_meta['package_sha256'] = plan['package_sha256']
+    base_meta['package_type'] = plan['package_type']
+    base_meta['signature_ref'] = 'cosign://acme/govtest@sha256:ok'
+    art = svc.publish_artifact(base_meta, actor='alice')
+    svc.verify_artifact(art['id'], env='production', actor='alice')
+    approved = {'APPROVED_PACKAGE_INSTALL': '1'}
+
+    with pytest.raises(PackageDeliveryError) as exc:
+        delivery.apply_import(
+            manifest, tenant_id=991, env='staging', operator='tester',
+            approval_env=approved)
+    assert exc.value.code == REGISTRY_SIGNATURE_INVALID
+
+    revoked = svc.revoke_artifact(art['id'], reason='供应链撤回', actor='sec')
+    with pytest.raises(PackageDeliveryError) as exc:
+        delivery.apply_import(
+            manifest, tenant_id=991, env='staging', operator='tester',
+            approval_env=approved, artifact_ref=revoked['id'])
+    assert exc.value.code == REGISTRY_SIGNATURE_INVALID
+
+    # 新版本/同摘要重新登记验证通过后安装，依赖解析结果冻结入安装态
+    fresh_meta = dict(base_meta, signature_ref='cosign://acme/govtest@sha256:v2')
+    fresh_meta['package_version'] = '1.0.1'
+    manifest2 = extension.build_extension_manifest(
+        package_code='acme.industry.govtest', publisher='acme',
+        namespace='acme.industry', package_type='industry', version='1.0.1',
+        platform_compat='>=1.0.0 <2.0.0', scope='*',
+        components=[component],
+        dependencies=[{'package': 'acme.industry.base',
+                       'version_range': '^1.0.0', 'optional': False}])
+    plan2 = delivery.plan_import(manifest2, tenant_id=991, env='staging')
+    fresh_meta['package_sha256'] = plan2['package_sha256']
+    fresh_meta['package_type'] = plan2['package_type']
+    fresh = svc.publish_artifact(fresh_meta, actor='alice')
+    svc.verify_artifact(fresh['id'], env='production', actor='alice')
+    installed = delivery.apply_import(
+        manifest2, tenant_id=991, env='staging', operator='tester',
+        approval_env=approved, artifact_ref=fresh['id'])
+    assert installed['applied'] is True
+    managed = installed['installation']['managed']
+    assert managed['registry_artifact_id'] == fresh['id']
+    resolved = managed['resolved_dependencies']
+    assert len(resolved) == 1
+    assert resolved[0]['package'] == 'acme.industry.base'
+    assert [item['package_code'] for item in resolved[0]['resolved']] == [
+        'acme.industry.base']
+    assert resolved[0]['resolved'][0]['package_version'] == '1.0.0'

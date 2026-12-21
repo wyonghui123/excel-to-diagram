@@ -45,6 +45,8 @@ def _meta_db():
 def control_plane_enabled(data_source=None, env: Optional[Mapping[str, str]] = None) -> bool:
     """控制面总开关（与 ChangeControlService.is_enabled 同源规则；异常按关闭）。"""
     from meta.core import feature_flags
+    if env is None:
+        env = os.environ
     overrides: Dict[str, Any] = {}
     try:
         ds = data_source if data_source is not None else _meta_db()
@@ -147,6 +149,51 @@ def _validate_approval(
     if target_env not in (None, '') and str(row.get('env') or '') not in (
             '', str(target_env)):
         return False, 'APPROVAL_INVALID', '审批单环境与执行目标不一致'
+    return True, None, ''
+
+
+_AUTO_APPROVED_ACTIONS = {
+    'extension_package': ('package-install', 'package-upgrade'),
+    'config_package': ('config-apply', 'config-revert'),
+    'config_apply': ('config-apply', 'config-revert'),
+    'seed': ('seed-apply',),
+    'migration': ('migrate',),
+    'code_release': ('prod-deploy', 'prod-rollback'),
+}
+
+
+def _validate_auto_approved_change(
+    change: Mapping[str, Any],
+    *,
+    action: str,
+    plan_hash: Optional[str],
+    tenant_id: Any,
+    target_env: Optional[str],
+) -> Tuple[bool, Optional[str], str]:
+    """策略 allow 自动通过（无审批单）的变更也可被执行面消费。
+
+    仅接受 approved/scheduled/applying 且无 approval_request_id 的变更；
+    动作需在 change_type 对应白名单内，并校验 plan_hash/tenant/env。
+    """
+    if str(change.get('status') or '') not in (
+            'approved', 'scheduled', 'applying'):
+        return False, CHANGE_REQUIRED, '变更未批准'
+    if change.get('approval_request_id') not in (None, ''):
+        return False, CHANGE_REQUIRED, '变更存在审批单，需按审批单校验'
+    change_type = str(change.get('change_type') or '')
+    allowed = _AUTO_APPROVED_ACTIONS.get(change_type) or ()
+    if action not in allowed:
+        return False, 'APPROVAL_INVALID', (
+            '自动通过变更类型 %s 不允许动作 %s' % (change_type, action))
+    if plan_hash not in (None, '') and str(
+            change.get('plan_hash') or '') != str(plan_hash):
+        return False, 'CHANGE_PLAN_MISMATCH', '变更 plan_hash 与执行 plan_hash 不一致'
+    if tenant_id not in (None, '') and int(
+            change.get('tenant_id') or 0) != int(tenant_id):
+        return False, 'APPROVAL_INVALID', '变更租户与执行目标不一致'
+    if target_env not in (None, '') and str(
+            change.get('env') or '') not in ('', str(target_env)):
+        return False, 'APPROVAL_INVALID', '变更环境与执行目标不一致'
     return True, None, ''
 
 
@@ -334,6 +381,30 @@ def resolve_execution_approval(
             'approval_label': 'governance:%s' % ref_id,
             'break_glass_alert': None,
         }
+    # 2b) 策略 allow 自动通过（无审批单）的变更：按变更快照校验后放行
+    if row is None and change is not None:
+        auto_ok, _auto_code, _auto_reason = _validate_auto_approved_change(
+            change, action=action, plan_hash=plan_hash,
+            tenant_id=tenant_id, target_env=target_env)
+        if auto_ok:
+            resolved_change = str(change.get('change_code') or change_code or '')
+            return {
+                'action': action,
+                'env_var': env_var,
+                'source': 'governance_approval',
+                'approved': True,
+                'auto_approved': True,
+                'break_glass': False,
+                'approval_ref': None,
+                'approval_request_id': None,
+                'change_code': resolved_change or None,
+                'plan_hash': change.get('plan_hash') or plan_hash,
+                'tenant_id': change.get('tenant_id'),
+                'target_env': change.get('env'),
+                'approval_env': {env_var: '1'},
+                'approval_label': 'governance:auto:%s' % resolved_change,
+                'break_glass_alert': None,
+            }
 
     # 3) break-glass：仅合法 env=1（记录审计 + 高优告警映射）
     if release_gate.env_approval_granted(action, env=env):

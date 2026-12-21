@@ -22,6 +22,7 @@ import copy
 import hashlib
 import json
 import logging
+import os
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -1081,6 +1082,113 @@ class RulePackageDeliveryService:
     # 包导入 apply
     # ------------------------------------------------------------------
 
+    def _registry_flag_enabled(self) -> bool:
+        try:
+            from meta.services.release_flag_service import ReleaseFlagService
+            return bool(ReleaseFlagService(self.ds).effective(
+                'ENABLE_PACKAGE_REGISTRY', env=os.environ))
+        except Exception:  # noqa: BLE001 - fail-closed：无法判定按关闭
+            return False
+
+    def _validate_registry_artifact(
+            self, prepared: Mapping[str, Any], plan: Mapping[str, Any],
+            artifact_ref: Optional[Any]) -> Optional[Dict[str, Any]]:
+        """[PR-1.4 / TG-1.3] registry 开启时强制校验安装制品引用。"""
+        from meta.core import package_registry_contract as rc
+        from meta.services.package_registry_service import PackageRegistryService
+        if artifact_ref in (None, ''):
+            raise PackageDeliveryError(
+                rc.REGISTRY_SIGNATURE_INVALID,
+                'ENABLE_PACKAGE_REGISTRY 开启时安装/升级必须提供 artifact_ref')
+        try:
+            artifact = PackageRegistryService(self.ds).get_artifact(artifact_ref)
+        except Exception as exc:  # noqa: BLE001 - 制品不可读按验签失败 fail-closed
+            raise PackageDeliveryError(
+                rc.REGISTRY_SIGNATURE_INVALID,
+                'artifact_ref 不可读取: %s' % (getattr(exc, 'message', None) or exc)
+            ) from exc
+        manifest = prepared.get('manifest') or {}
+        if str(artifact.get('package_version') or '') != str(
+                plan.get('version') or ''):
+            raise PackageDeliveryError(
+                rc.REGISTRY_VERSION_IMMUTABLE,
+                '制品版本与计划版本不一致: registry=%s plan=%s'
+                % (artifact.get('package_version'), plan.get('version')))
+        mismatch = []
+        if str(artifact.get('package_code') or '') != str(
+                plan.get('package_code') or ''):
+            mismatch.append('package_code')
+        if str(artifact.get('package_sha256') or '') != str(
+                plan.get('package_sha256') or ''):
+            mismatch.append('package_sha256')
+        for field in ('publisher', 'namespace'):
+            expected = manifest.get(field)
+            if expected and str(artifact.get(field) or '') != str(expected):
+                mismatch.append(field)
+        if mismatch:
+            raise PackageDeliveryError(
+                rc.REGISTRY_SIGNATURE_INVALID,
+                'registry 制品与安装包不一致: %s' % ','.join(mismatch))
+        if str(artifact.get('status') or '') not in ('verified', 'published'):
+            raise PackageDeliveryError(
+                rc.REGISTRY_SIGNATURE_INVALID,
+                'registry 制品未验证或不可用: %s' % artifact.get('status'))
+        return artifact
+
+    def _resolve_manifest_dependencies(
+            self, manifest: Mapping[str, Any],
+            platform_version: Any = None) -> Dict[str, Any]:
+        """[PR-1.4 / TG-1.3] registry 开启时解析依赖图并在安装态冻结。"""
+        from meta.core import package_registry_contract as rc
+        from meta.services.package_registry_service import PackageRegistryService
+        deps = list(manifest.get('dependencies') or [])
+        if not deps:
+            return {'resolved_dependencies': [], 'optional_skipped': []}
+        registry = PackageRegistryService(self.ds)
+        manifest_ns = str(manifest.get('namespace') or '').strip()
+        manifest_pub = str(manifest.get('publisher') or '').strip()
+        resolved_entries: List[Dict[str, Any]] = []
+        optional_skipped: List[Dict[str, Any]] = []
+        for dep in deps:
+            pkg = str(dep.get('package') or dep.get('package_code') or '').strip()
+            if not pkg:
+                continue
+            ns = str(dep.get('namespace') or manifest_ns).strip()
+            pub = str(dep.get('publisher') or manifest_pub).strip() or None
+            code = pkg
+            constraint = str(dep.get('version_range') or '*').strip() or '*'
+            try:
+                result = registry.resolve_dependencies(
+                    ns, code, constraint, publisher=pub,
+                    platform_version=platform_version)
+            except Exception as exc:  # noqa: BLE001 - 未解析依赖 fail-closed
+                if bool(dep.get('optional')):
+                    optional_skipped.append({
+                        'package': pkg, 'version_range': constraint,
+                        'code': str(getattr(exc, 'code', None)
+                                    or rc.REGISTRY_DEPENDENCY_UNRESOLVED),
+                    })
+                    continue
+                code_text = str(getattr(exc, 'code', None)
+                                or rc.REGISTRY_DEPENDENCY_UNRESOLVED)
+                message = str(getattr(exc, 'message', None) or exc)
+                raise PackageDeliveryError(code_text, message) from exc
+            resolved_entries.append({
+                'package': pkg,
+                'version_range': constraint,
+                'optional': bool(dep.get('optional')),
+                'resolved': [{
+                    'publisher': item.get('publisher'),
+                    'namespace': item.get('namespace'),
+                    'package_code': item.get('package_code'),
+                    'package_version': item.get('package_version'),
+                    'package_sha256': item.get('package_sha256'),
+                } for item in result.get('resolved') or ()],
+                'install_order': list(result.get('install_order') or ()),
+            })
+        return {'resolved_dependencies': resolved_entries,
+                'optional_skipped': optional_skipped}
+
     def apply_import(self, manifest: Mapping[str, Any], *, tenant_id: Any,
                      env: str = 'default', operator: str = '',
                      user_id: Any = None, user_name: str = None,
@@ -1094,7 +1202,8 @@ class RulePackageDeliveryService:
                      change_code: Optional[str] = None,
                      code_release_id: Optional[str] = None,
                      lifecycle_state: str = 'published',
-                     platform_version: Any = None
+                     platform_version: Any = None,
+                     artifact_ref: Optional[Any] = None
                      ) -> Dict[str, Any]:
         """执行包导入：审批闸门 → 组件级事务写入 → 账本记录（幂等）。"""
         plan = self.plan_import(
@@ -1112,6 +1221,14 @@ class RulePackageDeliveryService:
         )
         prepared = self._prepare_manifest(
             manifest, platform_version=platform_version)
+        registry_artifact: Optional[Dict[str, Any]] = None
+        dependency_resolution: Dict[str, Any] = {
+            'resolved_dependencies': [], 'optional_skipped': []}
+        if self._registry_flag_enabled():
+            registry_artifact = self._validate_registry_artifact(
+                prepared, plan, artifact_ref)
+            dependency_resolution = self._resolve_manifest_dependencies(
+                prepared['manifest'], platform_version=platform_version)
         approval_dict = (
             dict(approval_env) if approval_env is not None else None)
         bound_release = str(code_release_id or '').strip()
@@ -1309,9 +1426,16 @@ class RulePackageDeliveryService:
                 'component_kinds': list(prepared['component_kinds']),
                 'artifacts': copy.deepcopy(
                     prepared['manifest'].get('artifacts') or []),
-                # [PR-1.4] 安装态冻结依赖声明（解析/固定由 PackageRegistryService）
+                # [PR-1.4] 安装态冻结依赖声明与解析结果（registry 开启时）
                 'dependencies': copy.deepcopy(
                     prepared['manifest'].get('dependencies') or []),
+                'resolved_dependencies': copy.deepcopy(
+                    dependency_resolution.get('resolved_dependencies') or []),
+                'optional_dependencies_skipped': copy.deepcopy(
+                    dependency_resolution.get('optional_skipped') or []),
+                'registry_artifact_id': (
+                    registry_artifact.get('id')
+                    if registry_artifact is not None else None),
                 'code_release_id': (
                     bound_release if prepared['code_extension'] else ''),
             }

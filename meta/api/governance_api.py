@@ -274,6 +274,8 @@ def execute_change(code: str):
     payload = request.get_json(silent=True) or {}
     try:
         if payload.get('rings') is not None:
+            if not _feature_enabled('ENABLE_FLEET_ROLLOUT'):
+                return _disabled_response()
             rollout = FleetRolloutService()
             plan = rollout.create_plan(
                 code, payload.get('rings'),
@@ -287,13 +289,18 @@ def execute_change(code: str):
         service = ChangeControlService()
         existing = service.get_change(code, tenant_id=_tenant_arg())
         if existing.get('rollout_plan_id'):
+            if not _feature_enabled('ENABLE_FLEET_ROLLOUT'):
+                return _disabled_response()
             rollout = FleetRolloutService()
             return ok(rollout.start(
                 existing['rollout_plan_id'], actor=_actor(),
                 reason=payload.get('reason') or ''))
+        execution_payload = payload.get('execution')
+        if not isinstance(execution_payload, dict):
+            execution_payload = payload or None
         result = service.execute_change(
             code, idempotency_key=_idempotency_key(), actor=_actor(),
-            tenant_id=_tenant_arg())
+            tenant_id=_tenant_arg(), execution_payload=execution_payload)
         return ok(result)
     except (ChangeControlError, ApprovalPolicyError,
             PolicyDecisionError, FleetRolloutError) as exc:

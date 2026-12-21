@@ -133,6 +133,9 @@ def get_rule_health():
                 delivery_ds = package_delivery.get_rule_package_delivery_service().ds
                 data['package_delivery'] = (
                     pkg_ops.collect_package_delivery_health(delivery_ds))
+                data['package_delivery']['otel_attributes'] = (
+                    pkg_ops.governance_otel_attributes(
+                        data['package_delivery']))
             except Exception as health_exc:  # noqa: BLE001
                 logger.warning(
                     'package_delivery health probe failed: %s', health_exc)
@@ -141,6 +144,9 @@ def get_rule_health():
                     'available': False,
                     'alerts': pkg_ops.evaluate_package_delivery_alerts(None),
                 }
+                data['package_delivery']['otel_attributes'] = (
+                    pkg_ops.governance_otel_attributes(
+                        data['package_delivery']))
         return ok(data)
     except Exception as e:  # noqa: BLE001
         logger.exception('Failed to load rule health: %s', e)
@@ -1254,6 +1260,7 @@ def apply_package_import():
             lifecycle_state=str(
                 payload.get('lifecycle_state') or 'published'),
             platform_version=payload.get('platform_version'),
+            artifact_ref=payload.get('artifact_ref'),
         )
         return ok(_strip_package_internal(result))
     except package_delivery.PackageDeliveryError as e:

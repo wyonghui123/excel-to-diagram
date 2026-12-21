@@ -342,3 +342,60 @@ def test_governance_api_routes_declare_login_and_permissions():
         gov_perm.PERMISSION_RULE_CENTER_WRITE,
         gov_perm.PERMISSION_GOVERNANCE_APPROVE,
     } <= seen
+
+
+def test_execute_change_dispatches_to_delivery_service_with_transient_payload(
+        db):
+    from meta.core import customizing_package as cp
+    from meta.core import extension_package_contract as extension
+
+    ReleaseFlagService(db.ds).set_override(
+        FLAG_NAME, 'on', updated_by='ops', reason='adapter 测试')
+    row = {
+        'code': 'GOV_ADAPTER_TYPE', 'name': '适配器校验类型',
+        'scope_bo': 'sales_order', 'level': 'header', 'direction': 0,
+        'is_default': False, 'delivery_relevant': True, 'status': 'active',
+        'document_category': 'standard',
+    }
+    component = cp.seal_component(
+        'type_dictionary', 'types', {'type_definition': [row]})
+    manifest = extension.build_extension_manifest(
+        package_code='acme.industry.adapter', publisher='acme',
+        namespace='acme.industry', package_type='industry', version='1.0.0',
+        platform_compat='>=1.0.0 <2.0.0', scope='*',
+        components=[component])
+    from meta.services.rule_package_delivery_service import (
+        RulePackageDeliveryService)
+    delivery = RulePackageDeliveryService(db.ds)
+    planned = delivery.plan_import(manifest, tenant_id=101, env='staging')
+    svc = ChangeControlService(db.ds)
+    payload = _payload(
+        title='adapter install', package_code='acme.industry.adapter',
+        package_version='1.0.0', env='staging',
+        plan_hash=planned['plan_hash'],
+        targets=[{'tenant_id': 101, 'env': 'staging'}])
+    created = svc.create_change(payload)
+    submitted = svc.submit_change(created['change_code'])
+    assert submitted['status'] == 'approved'
+    executed = svc.execute_change(
+        created['change_code'], execution_payload={'manifest': manifest})
+    assert executed['status'] == 'applied', executed['targets']
+    target = executed['targets'][0]
+    assert target['status'] == 'applied', target
+    assert target['package_deployment_id']
+    assert target['installation_id']
+    assert target['result_ref'].startswith('package_deployment:')
+    assert _count(db, 'extension_package_installations',
+                  'package_code = ?', ('acme.industry.adapter',)) == 1
+    # 缺少执行清单 fail-closed，目标 failed 且不写业务行
+    payload2 = _payload(
+        title='adapter missing manifest', package_code='acme.industry.adapter',
+        package_version='1.0.1', env='staging',
+        targets=[{'tenant_id': 101, 'env': 'staging'}])
+    created2 = svc.create_change(payload2)
+    svc.submit_change(created2['change_code'])
+    failed = svc.execute_change(
+        created2['change_code'], execution_payload={'artifact_ref': 1})
+    assert failed['status'] == 'failed'
+    assert failed['targets'][0]['status'] == 'failed'
+    assert failed['targets'][0]['error_code'] == cc.CHANGE_INVALID
