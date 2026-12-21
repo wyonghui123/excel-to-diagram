@@ -161,7 +161,14 @@
 
 ---
 
-## 5. 主要参考来源
+## 5. 执行记录（2026-12-21）
+
+- 已将 `project` 登记为业务主数据：`master_data_profile.kind=business`、`domain=project`、`owner=masterdata.project`、`sharing=tenant`，并声明 `change_fields`；
+- `masterdata_scope.yaml` 新增 domain `project` 与 `required_first_batch` 中的 `project`，并重新生成 `meta/generated/masterdata_registry.json`；
+- `project.yaml` / `project_task.yaml` 补齐顶层 `states` 与状态迁移对齐；`project_task` 增加 `parent_task_id` 自引用关系 `project_task_to_parent`（PostgreSQL 基线快照同步更新）；
+- `ps` health collector 已在前序提交提供项目类型未分类/孤儿/停用、组织/客户/经理未分类等指标。
+
+## 6. 主要参考来源
 
 - SAP PS Project Definition（知识库）：<https://sap.gugulii.com/docs/s4-ps/ps-a04-01/>
 - SAP Project System Features（Project Profile/WBS）：<http://media.techtarget.com/searchSAP/downloads/Proj_Sys_ch04.pdf>

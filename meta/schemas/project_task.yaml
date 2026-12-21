@@ -373,6 +373,13 @@ fields:
 # 状态流转（声明式；对象原则 7.3）
 # ────────────────────────────────────────────
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+states:
+  - {code: draft, label: "草稿", category: initial, seq: 1}
+  - {code: planned, label: "已计划", seq: 2}
+  - {code: in_progress, label: "执行中", seq: 3}
+  - {code: done, label: "已完成", category: terminal, seq: 4}
+  - {code: cancelled, label: "已取消", category: terminal, seq: 5}
+
 transitions:
   - action: plan
     from: [draft]
@@ -460,6 +467,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 所属项目引用（真外键；新表无存量漂移）
+  - id: project_task_to_parent
+    name: 父活动
+    type: reference
+    target: project_task
+    source_field: parent_task_id
+    target_field: id
+    cardinality: N:1
+    description: WBS 父节点自引用（跨项目父节点由服务层拒绝）
 
 ui_view_config:
   # 菜单由迁移 v179 手工声明（挂 sales 分组）

@@ -1,5 +1,5 @@
 -- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）
--- 生成时间: 2026-12-21 11:16:29.693124
+-- 生成时间: 2026-12-21 23:42:30.951952
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -13727,6 +13727,7 @@ ALTER TABLE projects ADD FOREIGN KEY (manager_user_id) REFERENCES users(id);
 ALTER TABLE project_structure_baselines ADD FOREIGN KEY (project_id) REFERENCES projects(id);
 ALTER TABLE project_structure_baselines ADD FOREIGN KEY (item_id) REFERENCES items(id);
 ALTER TABLE project_tasks ADD FOREIGN KEY (project_id) REFERENCES projects(id);
+ALTER TABLE project_tasks ADD FOREIGN KEY (parent_task_id) REFERENCES project_tasks(id);
 ALTER TABLE project_task_dependencies ADD FOREIGN KEY (predecessor_task_id) REFERENCES project_tasks(id);
 ALTER TABLE project_task_dependencies ADD FOREIGN KEY (successor_task_id) REFERENCES project_tasks(id);
 ALTER TABLE promotions ADD FOREIGN KEY (approval_request_id) REFERENCES process_instances(id);

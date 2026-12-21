@@ -10,6 +10,7 @@ os.environ.setdefault('ALLOW_RAW_SQL', '1')
 from pathlib import Path
 
 import pytest
+import yaml
 
 from meta.governance.health import DataSourceUnavailable
 from meta.masterdata.lint_rules import RULES, rules_for
@@ -121,6 +122,29 @@ INSERT INTO projects VALUES (4, 'P4', 2, NULL, NULL, NULL, 1);
         'project_customer_unclassified': 1,
         'project_manager_unclassified': 1,
     }
+
+
+def test_ps_project_business_masterdata_profile_and_states():
+    root = Path(__file__).resolve().parents[3]
+    project = yaml.safe_load((root / 'meta/schemas/project.yaml').read_text(encoding='utf-8'))
+    scope = yaml.safe_load((root / 'meta/config/masterdata_scope.yaml').read_text(encoding='utf-8'))
+    profile = project['master_data_profile']
+    assert profile['kind'] == 'business'
+    assert profile['domain'] == 'project'
+    assert profile['sharing'] == 'tenant'
+    assert 'project_no' in profile['change_fields']
+    assert 'project' in scope['domains']
+    assert 'project' in scope['required_first_batch']
+    state_codes = {s['code'] for s in project['states']}
+    for trans in project['transitions']:
+        assert set(trans['from']) <= state_codes
+        assert trans['to'] in state_codes
+    task = yaml.safe_load((root / 'meta/schemas/project_task.yaml').read_text(encoding='utf-8'))
+    task_states = {s['code'] for s in task['states']}
+    for trans in task['transitions']:
+        assert set(trans['from']) <= task_states
+        assert trans['to'] in task_states
+    assert any(r['id'] == 'project_task_to_parent' for r in task['relations'])
 
 
 def test_health_unknown_domain_is_unsupported_error(tmp_path):

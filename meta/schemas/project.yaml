@@ -52,6 +52,26 @@ semantics:
     - Project
     - 工程
 
+# 业务主数据画像：项目是商务层一等对象，同时被销售/履约/财务共享引用，
+# 按 PS 头部产品（SAP Project Definition / Oracle Project / Workday Project）
+# 口径显式登记为业务主数据（business）；WBS/依赖/基线不做主数据画像。
+master_data_profile:
+  kind: business
+  domain: project
+  owner: masterdata.project
+  sharing: tenant
+  change_fields: [project_no, name, project_type_id, org_id,
+                  customer_account_id, manager_user_id, start_date,
+                  end_date, budget_amount, currency_id, status]
+
+states:
+  - {code: draft, label: "草稿", category: initial, seq: 1}
+  - {code: active, label: "进行中", seq: 2}
+  - {code: inactive, label: "已停用", seq: 3}
+  - {code: pending_close, label: "待关闭", seq: 4}
+  - {code: closed, label: "已关闭", category: terminal, seq: 5}
+  - {code: cancelled, label: "已取消", category: terminal, seq: 6}
+
 deletion_policy:
   # 项目被单据引用后禁止删除（restrict 由平台外键校验）；草稿可删
   id: restrict

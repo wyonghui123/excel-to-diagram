@@ -1,7 +1,7 @@
 {
   "version": 1,
   "scope_version": 1,
-  "object_count": 76,
+  "object_count": 77,
   "objects": [
     {
       "id": "calendar",
@@ -1166,6 +1166,35 @@
       "ui_view_config": true,
       "cde_fields": [],
       "change_fields": [],
+      "mastered_by": [],
+      "dq_rules": []
+    },
+    {
+      "id": "project",
+      "file_name": "project.yaml",
+      "table_name": "projects",
+      "bo_category": "master_data",
+      "bo_type": "document_header",
+      "kind": "business",
+      "domain": "project",
+      "owner": "masterdata.project",
+      "sharing": "tenant",
+      "tenancy": "",
+      "ui_view_config": true,
+      "cde_fields": [],
+      "change_fields": [
+        "project_no",
+        "name",
+        "project_type_id",
+        "org_id",
+        "customer_account_id",
+        "manager_user_id",
+        "start_date",
+        "end_date",
+        "budget_amount",
+        "currency_id",
+        "status"
+      ],
       "mastered_by": [],
       "dq_rules": []
     },

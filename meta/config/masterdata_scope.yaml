@@ -23,6 +23,7 @@ domains:
   - transport
   - retail
   - procurement
+  - project
   - contract
   - platform_reference
   - configuration
@@ -80,6 +81,7 @@ required_first_batch:
   - payment_term
   - position
   - process_instruction
+  - project
   - promotion_rule
   - rate_card
   - rate_record
