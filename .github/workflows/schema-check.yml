@@ -34,10 +34,16 @@ on:
       - 'meta/tools/validate_ui_view_config.py'
       - 'meta/masterdata/**'
       - 'meta/config/**'
+      - 'meta/governance/**'
+      - 'meta/transaction/**'
+      - 'meta/tools/transaction_*.py'
       - 'meta/seeds/**'
       - 'meta/services/**'
       - 'docs/masterdata/**'
       - 'scripts/masterdata_review_report.py'
+      - 'scripts/transaction_review_report.py'
+      - 'scripts/transaction_core_flow_drill.py'
+      - 'scripts/transaction_baseline_review.py'
       - 'tools/migration_lint.py'
       - 'tools/migration_lint.legacy.yaml'
   push:
@@ -69,10 +75,16 @@ on:
       - 'meta/tools/validate_ui_view_config.py'
       - 'meta/masterdata/**'
       - 'meta/config/**'
+      - 'meta/governance/**'
+      - 'meta/transaction/**'
+      - 'meta/tools/transaction_*.py'
       - 'meta/seeds/**'
       - 'meta/services/**'
       - 'docs/masterdata/**'
       - 'scripts/masterdata_review_report.py'
+      - 'scripts/transaction_review_report.py'
+      - 'scripts/transaction_core_flow_drill.py'
+      - 'scripts/transaction_baseline_review.py'
       - 'tools/migration_lint.py'
       - 'tools/migration_lint.legacy.yaml'
   schedule:
@@ -191,6 +203,63 @@ jobs:
       if: always()
       run: |
         python scripts/masterdata_review_report.py --base "origin/main" --no-gates || true
+
+  transaction-contracts:
+    name: 交易元数据契约 (TBG-01..07)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        cache: 'pip'
+        cache-dependency-path: requirements*.txt
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: 交易契约门禁（PR 增量 / main+nightly 全量，fail-closed）
+      run: |
+        if [ "${{ github.event_name }}" = "pull_request" ]; then
+          python -m meta.tools.transaction_meta_gate --changed-only --base "origin/${{ github.base_ref }}" --strict
+        else
+          python -m meta.tools.transaction_meta_gate --strict
+        fi
+
+  transaction-health-smoke:
+    name: 交易运行态 health 隔离演练 (main/nightly)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        cache: 'pip'
+        cache-dependency-path: requirements*.txt
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+
+    - name: 隔离临时库核心链路演练 + health 证据（禁连共享/主库）
+      run: |
+        python scripts/transaction_core_flow_drill.py --json -
 
   masterdata-seed-gate:
     name: 种子↔迁移门禁 (MG-03，main/nightly)

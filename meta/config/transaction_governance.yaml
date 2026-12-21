@@ -1,0 +1,27 @@
+# 交易业务数据治理配置（TBG spec §4.3）
+# 范围按 schema semantics.category 推导；对象级例外只在 declarations / baselines 中声明。
+version: 1
+scope:
+  categories:
+    - business_document
+    - business_document_line
+    - transactional
+    - relationship
+    - fact
+  state_machine_categories: [business_document]
+  status_field_patterns: ["status", "state", "*_status"]
+declarations:
+  status_only_exemptions: []
+  audit_exemptions: []
+  immutable_ledgers: []
+  internal_only: []
+core_flows:
+  - id: procurement_to_pay
+    title: "采购到付款主链路"
+    objects: [purchase_order, receipt, inspection, inventory_transaction, vendor_invoice]
+  - id: order_to_cash
+    title: "订单到收款主链路"
+    objects: [sales_order, shipment, inventory_issue, customer_invoice]
+domain_lint:
+  # P1 试点（advisory/WARN）：TINV-01 库存冲正 / TQL-01 检验状态目录 / TFIN-01 发票冲销
+  enabled: [TINV-01, TQL-01, TFIN-01]

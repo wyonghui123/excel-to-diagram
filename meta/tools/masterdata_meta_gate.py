@@ -398,6 +398,7 @@ def run_meta_gate(
         runner: Optional[Callable[[Sequence[str]], Dict[str, Any]]] = None,
         changed_files: Optional[Sequence[str]] = None,
         strict: bool = False,
+        base: str = 'HEAD',
 ) -> Dict[str, Any]:
     root = Path(root or common.default_root())
     selected = list(checks) if checks else list(ALL_CHECKS)
@@ -474,14 +475,29 @@ def run_meta_gate(
             if issue.get('baseline_hit') and issue.get('baseline_key'):
                 matched_by_segment[segment].add(str(issue['baseline_key']))
     extra_issues = common.baseline_meta_issues(baselines)
+    growth_issues, growth_status = common.growth_issues(root, base, baselines)
+    extra_issues.extend(growth_issues)
     for segment in common.BASELINE_SEGMENTS:
         extra_issues.extend(common.stale_baseline_issues(
-            baselines.get(segment) or [], matched_by_segment[segment], segment=segment))
+            baselines.get(segment) or [], matched_by_segment[segment],
+            segment=segment, strict=strict))
 
-    return common.build_report(
+    evaluation_scope = {
+        'mode': 'changed_filter_only' if changed_only else 'full',
+        'changed_only': bool(changed_only),
+        'base': base,
+        'changed_files': sorted(str(x) for x in (changed or [])),
+        'base_check': growth_status.get('status'),
+    }
+    report = common.build_report(
         'masterdata_meta_gate', root, results, extra_issues=extra_issues,
-        changed_only=changed_only, strict=strict,
-        summary_extra={'changed_files': len(changed) if changed is not None else -1})
+        changed_only=changed_only, strict=strict, evaluation_scope=evaluation_scope,
+        summary_extra={
+            'changed_files': len(changed) if changed is not None else -1,
+            'base_check': growth_status.get('status'),
+        })
+    report['baseline_check'] = growth_status
+    return report
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -499,7 +515,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         changed = common.changed_files(root, args.base) if args.changed_only else None
         report = run_meta_gate(
             root, checks=checks, changed_only=args.changed_only,
-            changed_files=changed, strict=args.strict)
+            changed_files=changed, strict=args.strict, base=args.base)
     except Exception as exc:  # noqa: BLE001
         print('ERROR: masterdata_meta_gate 运行异常: %s' % exc, file=sys.stderr)
         return 2

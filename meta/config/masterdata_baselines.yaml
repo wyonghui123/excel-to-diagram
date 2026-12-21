@@ -1,5 +1,6 @@
 # 主数据工程门禁统一基线（MGI spec §4.1 / D-MGI-05 / §5.5）
-# 只记录存量豁免，只减不增；每条必须 key + owner + reason + expires_on(YYYY-MM-DD)。
+# 只记录存量豁免，只减不增；每条必须 key + owner + reason + expires_on(YYYY-MM-DD)
+# + approved_by + decision_ref（T-00 起人工审批字段为硬要求，占位值会被拒绝）。
 # 既有 meta/tools/schema_lint_baseline.json 由 schema_lint 独占，不在此重复登记。
 # 禁止改 layering_baseline.json / tenant_raw_sql_baseline.json 来“洗绿”。
 version: 1
@@ -9,103 +10,153 @@ gate:
     owner: platform-governance
     reason: "存量：pack_spec 权限种子缺失（MG-04 首次纳管发现的真实缺口）"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/schemas/pack_spec.yaml|pack_spec|list"
     owner: platform-governance
     reason: "存量：pack_spec 权限种子缺失（MG-04 首次纳管发现的真实缺口）"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/schemas/pack_spec.yaml|pack_spec|create"
     owner: platform-governance
     reason: "存量：pack_spec 权限种子缺失（MG-04 首次纳管发现的真实缺口）"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/schemas/pack_spec.yaml|pack_spec|update"
     owner: platform-governance
     reason: "存量：pack_spec 权限种子缺失（MG-04 首次纳管发现的真实缺口）"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/schemas/pack_spec.yaml|pack_spec|delete"
     owner: platform-governance
     reason: "存量：pack_spec 权限种子缺失（MG-04 首次纳管发现的真实缺口）"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   # MG-04 存量：历史迁移 MENUS 未登记 init_menu_permissions.py 保留名单（待盘点退休或补登）。
   - key: "MG-04|meta/migrations/v188__routing_p4a.py|production-version-list|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v196__batch_foundation.py|batch-management|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v199__routing_p5.py|batch-selection-policy-list|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v202__serial_number_model.py|serial-number-list|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v202__serial_number_model.py|serial-transaction-list|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v202__serial_number_model.py|document-serial-link-list|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v205__inventory_segment_reservation.py|inventory-reservation-list|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v205__inventory_segment_reservation.py|demand-trace-link-list|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v211__handling_unit.py|handling-unit-list|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v211__handling_unit.py|hu-transaction-list|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v221__hu_seal_workbench.py|handling-unit-docs|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v221__hu_seal_workbench.py|handling-unit-seal|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v316__platform_case_kernel.py|case-center|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v316__platform_case_kernel.py|case-types|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v339__supplier_negotiation_seed.py|supplier-sourcing|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v603__finance_expense_control_metadata.py|expense-my-claims|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v603__finance_expense_control_metadata.py|expense-claims|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v603__finance_expense_control_metadata.py|expense-policies|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v603__finance_expense_control_metadata.py|expense-payments|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
   - key: "MG-04|meta/migrations/v604__finance_expense_p1_metadata.py|expense-budgets|menu_code"
     owner: platform-governance
     reason: "存量：历史迁移菜单未入 init 保留名单，待盘点退休/补登"
     expires_on: "2027-03-31"
+    approved_by: "platform-governance"
+    decision_ref: "MGI-LEGACY-BASELINE-2026-12-21"
 hardcode: []
 lint: []
 seed: []

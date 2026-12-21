@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from meta.governance.health import DataSourceUnavailable
 from meta.tools import masterdata_common as common
 
 _SPEC = 'docs/specs/spec-masterdata-governance-infra-2026-12-21.md §5.4'
@@ -184,17 +185,14 @@ def collect_health(
         domain: str = 'all',
 ) -> Dict[str, Any]:
     db_path = Path(db_path or DEFAULT_DB)
+    if not db_path.exists():
+        raise DataSourceUnavailable('数据源不存在: %s' % db_path)
+    if not db_path.is_file():
+        raise DataSourceUnavailable('数据源不是文件: %s' % db_path)
     data_source = _SqliteDataSource(db_path)
     selected = list(DOMAINS) if domain in ('', 'all') else [domain]
     results: Dict[str, Dict[str, Any]] = {}
     for name in selected:
-        if not db_path.exists():
-            results[name] = {
-                'status': 'skipped',
-                'reason': '数据源不存在: %s' % db_path,
-                'spec_ref': _SPEC,
-            }
-            continue
         collector = COLLECTORS.get(name)
         if collector is None:
             results[name] = {
@@ -238,7 +236,8 @@ def collect_health(
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description='主数据健康汇总（只读）')
-    parser.add_argument('--db', default=str(DEFAULT_DB))
+    parser.add_argument('--db', required=True,
+                        help='只读数据库路径（必须显式指定，不得使用默认库跳过）')
     parser.add_argument('--tenant', type=int, default=1)
     parser.add_argument('--domain', default='all')
     parser.add_argument('--json', action='store_true')
@@ -246,6 +245,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     try:
         report = collect_health(Path(args.db), tenant=args.tenant, domain=args.domain)
+    except DataSourceUnavailable as exc:
+        print('ERROR: masterdata_health db_unavailable: %s' % exc, file=sys.stderr)
+        return 2
     except Exception as exc:  # noqa: BLE001
         print('ERROR: masterdata_health 运行异常: %s' % exc, file=sys.stderr)
         return 2

@@ -70,7 +70,10 @@ GATE_STEPS: Tuple[GateStep, ...] = (
     GateStep('masterdata_lint',
              _py('-m', 'meta.tools.masterdata_lint', '--strict')),
     GateStep('masterdata_confirmations',
-             _py('-m', 'meta.tools.masterdata_confirmations', '--check')),
+             _py('-m', 'meta.tools.masterdata_confirmations', '--check',
+                 '--strict-overdue')),
+    GateStep('transaction_meta_gate',
+             _py('-m', 'meta.tools.transaction_meta_gate', '--strict')),
 )
 
 
@@ -149,14 +152,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument('--steps', default='',
                         help='逗号分隔步骤名；省略=全部')
     parser.add_argument('--json', '--out', default='',
-                        help='JSON 报告输出路径')
+                        help="JSON 报告输出路径；'-' 输出到 stdout")
+    parser.add_argument('--strict', action='store_true', help='严格模式（步骤自身已带严格参数）')
     args = parser.parse_args(argv)
     steps = [item.strip() for item in args.steps.split(',') if item.strip()]
-    report = run_gate(steps or None)
+    try:
+        report = run_gate(steps or None)
+    except Exception as exc:  # noqa: BLE001 - 运行异常固定退出码 2
+        print('ERROR: metadata_gate 运行异常: %s' % exc, file=sys.stderr)
+        return 2
     if args.json:
-        Path(args.json).write_text(
-            json.dumps(report, ensure_ascii=False, indent=2) + '\n',
-            encoding='utf-8')
+        payload = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
+        if args.json == '-':
+            print(payload, end='')
+        else:
+            Path(args.json).write_text(payload, encoding='utf-8')
     for item in report.get('steps') or []:
         print('[%s] %s' % ('OK' if item['ok'] else 'FAIL', item['name']))
         if not item['ok']:

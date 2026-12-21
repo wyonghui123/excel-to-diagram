@@ -133,14 +133,11 @@ def _scan_service_file(path: Path, rel: str, enum_sets: Set[frozenset],
         if isinstance(node, ast.Constant) and isinstance(node.value, str) \
                 and node.value in _HARDCODED_DEFAULTS:
             line = getattr(node, 'lineno', 0)
-            source_line = lines[line - 1] if 0 < line <= len(lines) else ''
-            if 'fixture fallback' in source_line:
-                continue
             issues.append(common.make_issue(
                 'HD-02', '控制参数默认值字面量 %r 硬编码在服务中' % node.value,
                 check_id='MG-07', file=rel, line=line, object=path.stem,
-                fix_hint='改读 control_parameter_defs/parameter_reader；'
-                         'fixture fallback 需加注释 # fixture fallback 并登记基线',
+                fix_hint='改读 control_parameter_defs/parameter_reader；如确需 fixture fallback，'
+                         '须登记受审批基线（禁止注释式绕过）',
                 spec_ref=_SPEC, baseline_key='HD-02|%s|%s' % (rel, path.stem)))
     for match in _STRFTIME_RE.finditer(text):
         line = text.count('\n', 0, match.start()) + 1

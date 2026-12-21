@@ -49,6 +49,8 @@ def run_ops_check(
         phase: str = 'preflight',
         runner: Optional[Callable[[Sequence[str]], Dict[str, Any]]] = None,
         strict: bool = False,
+        db_path: Optional[Path] = None,
+        tenant: int = 1,
 ) -> Dict[str, Any]:
     root = Path(root or common.default_root())
     if runner is None:
@@ -90,19 +92,46 @@ def run_ops_check(
             checks.append({'id': 'OPS-POST-3', **{k: v for k, v in check.items()
                                                   if k != 'id'}})
         from meta.tools import masterdata_health
-        health = masterdata_health.collect_health()
-        health_ok = health.get('summary', {}).get('skipped', 0) == 0
-        if health_ok:
-            checks.append(common.pass_check('OPS-POST-4'))
+        if db_path is None:
+            checks.append(common.fail_check('OPS-POST-4', [common.make_issue(
+                'OPS-HEALTH-DB', 'postcheck 未提供 --db，无法实际运行健康检查',
+                check_id='OPS-POST-4', file='meta/tools/masterdata_ops_check.py',
+                fix_hint='传入 --db <只读数据库路径>，不得以 skipped 通过',
+                owner='masterdata-governance', spec_ref=_SPEC,
+                baseline_key='OPS-POST-4|db-missing|')]))
         else:
-            checks.append({
-                'id': 'OPS-POST-4', 'status': 'skipped', 'ok': True,
-                'reason': 'health 存在 skipped 域（%d）：%s' % (
-                    health.get('summary', {}).get('skipped', 0),
-                    ','.join(k for k, v in (health.get('domains') or {}).items()
-                             if v.get('status') == 'skipped')),
-                'issues': [],
-            })
+            from meta.governance.health import DataSourceUnavailable
+            try:
+                health = masterdata_health.collect_health(db_path, tenant=tenant)
+            except DataSourceUnavailable as exc:
+                checks.append(common.fail_check('OPS-POST-4', [common.make_issue(
+                    'OPS-HEALTH-DB', 'postcheck 健康检查数据库不可用：%s' % exc,
+                    check_id='OPS-POST-4', file='meta/tools/masterdata_health.py',
+                    fix_hint='传入存在且可读的只读 --db 路径；DB 不可用不得视为通过',
+                    owner='masterdata-governance', spec_ref=_SPEC,
+                    baseline_key='OPS-POST-4|db-unavailable|')]))
+                health = {}
+            skipped_domains = [k for k, v in (health.get('domains') or {}).items()
+                               if v.get('status') == 'skipped']
+            health_ok = health.get('summary', {}).get('skipped', 0) == 0
+            if not health:
+                pass
+            elif health_ok:
+                checks.append(common.pass_check('OPS-POST-4'))
+            else:
+                issues = [common.make_issue(
+                    'OPS-HEALTH-SKIP',
+                    'health 域 %s 未实际采集（skipped）：%s' % (
+                        k, (health.get('domains') or {}).get(k, {}).get('reason', '')),
+                    check_id='OPS-POST-4', file='meta/tools/masterdata_health.py',
+                    object=k,
+                    fix_hint='确认目标 DB/迁移版本与表存在；health 未实跑不得视为通过',
+                    owner='masterdata-governance', spec_ref=_SPEC,
+                    baseline_key='OPS-POST-4|skipped|%s' % k)
+                    for k in skipped_domains]
+                checks.append(common.fail_check(
+                    'OPS-POST-4', issues,
+                    reason='health 存在 skipped 域: %s' % ','.join(skipped_domains)))
     else:
         raise ValueError('unknown phase: %s' % phase)
     extra: List[Dict[str, Any]] = []
@@ -115,12 +144,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description='MG-5 运维/部署 preflight/postcheck')
     parser.add_argument('--phase', choices=('preflight', 'postcheck'), default='preflight')
     parser.add_argument('--root', default='')
+    parser.add_argument('--db', default='', help='postcheck 必传：只读数据库路径')
+    parser.add_argument('--tenant', type=int, default=1)
     parser.add_argument('--json', nargs='?', const='-', default='')
     parser.add_argument('--strict', action='store_true')
     args = parser.parse_args(argv)
     try:
         root = Path(args.root).resolve() if args.root else common.default_root()
-        report = run_ops_check(root, phase=args.phase, strict=args.strict)
+        report = run_ops_check(
+            root, phase=args.phase, strict=args.strict,
+            db_path=Path(args.db) if args.db else None, tenant=args.tenant)
     except Exception as exc:  # noqa: BLE001
         print('ERROR: masterdata_ops_check 运行异常: %s' % exc, file=sys.stderr)
         return 2

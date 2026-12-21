@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "tool": "transaction_core_flow_drill",
+  "ok": true,
+  "root": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\tx-core-flow-drill-xg73jma0\\root",
+  "changed_only": false,
+  "strict": false,
+  "summary": {
+    "error": 0,
+    "warn": 0,
+    "info": 0,
+    "baseline": 0,
+    "skipped": 0,
+    "steps": 10,
+    "health_error": 0,
+    "health_warn": 0,
+    "health_ok": true
+  },
+  "checks": [
+    {
+      "id": "TRT-01",
+      "status": "ok",
+      "ok": true,
+      "reason": "",
+      "issues": []
+    },
+    {
+      "id": "TRT-02",
+      "status": "ok",
+      "ok": true,
+      "reason": "",
+      "issues": []
+    },
+    {
+      "id": "TRT-03",
+      "status": "ok",
+      "ok": true,
+      "reason": "",
+      "issues": []
+    },
+    {
+      "id": "TRT-04",
+      "status": "ok",
+      "ok": true,
+      "reason": "",
+      "issues": []
+    },
+    {
+      "id": "TRT-05",
+      "status": "ok",
+      "ok": true,
+      "reason": "",
+      "issues": []
+    },
+    {
+      "id": "TRT-06",
+      "status": "ok",
+      "ok": true,
+      "reason": "",
+      "issues": []
+    }
+  ],
+  "issues": [],
+  "strict_blocked": false,
+  "skipped_checks": [],
+  "isolation": {
+    "shared_db_touched": false,
+    "db_kind": "temporary_isolated_sqlite",
+    "note": "演练库与临时 schema 仅存在于系统临时目录，退出自动清理；不连接主库/共享库"
+  },
+  "steps": [
+    {
+      "phase": "procurement",
+      "object": "purchase_order",
+      "title": "采购订单",
+      "rows_after": 1,
+      "status": "posted"
+    },
+    {
+      "phase": "receive",
+      "object": "receipt",
+      "title": "收货单",
+      "rows_after": 1,
+      "status": "posted"
+    },
+    {
+      "phase": "inspect",
+      "object": "inspection",
+      "title": "质量检验",
+      "rows_after": 1,
+      "status": "posted"
+    },
+    {
+      "phase": "stock_in",
+      "object": "inventory_transaction",
+      "title": "库存入库流水",
+      "rows_after": 1,
+      "status": "posted"
+    },
+    {
+      "phase": "ap_invoice",
+      "object": "vendor_invoice",
+      "title": "采购发票",
+      "rows_after": 1,
+      "status": "posted"
+    },
+    {
+      "phase": "sales",
+      "object": "sales_order",
+      "title": "销售订单",
+      "rows_after": 1,
+      "status": "posted"
+    },
+    {
+      "phase": "ship",
+      "object": "shipment",
+      "title": "发货单",
+      "rows_after": 1,
+      "status": "posted"
+    },
+    {
+      "phase": "stock_out",
+      "object": "inventory_issue",
+      "title": "库存出库单",
+      "rows_after": 1,
+      "status": "posted"
+    },
+    {
+      "phase": "ar_invoice",
+      "object": "customer_invoice",
+      "title": "销售发票",
+      "rows_after": 1,
+      "status": "posted"
+    },
+    {
+      "phase": "settlement",
+      "title": "开票后收付款结算核对",
+      "objects": [
+        {
+          "object": "vendor_invoice",
+          "posted_rows": 1
+        },
+        {
+          "object": "customer_invoice",
+          "posted_rows": 1
+        }
+      ],
+      "rows_after": 2,
+      "status": "checked"
+    }
+  ],
+  "evidence": {
+    "isolated": true,
+    "temp_dir_removed_on_exit": true,
+    "shared_db_touched": false,
+    "steps": [
+      {
+        "phase": "procurement",
+        "object": "purchase_order",
+        "title": "采购订单",
+        "rows_after": 1,
+        "status": "posted"
+      },
+      {
+        "phase": "receive",
+        "object": "receipt",
+        "title": "收货单",
+        "rows_after": 1,
+        "status": "posted"
+      },
+      {
+        "phase": "inspect",
+        "object": "inspection",
+        "title": "质量检验",
+        "rows_after": 1,
+        "status": "posted"
+      },
+      {
+        "phase": "stock_in",
+        "object": "inventory_transaction",
+        "title": "库存入库流水",
+        "rows_after": 1,
+        "status": "posted"
+      },
+      {
+        "phase": "ap_invoice",
+        "object": "vendor_invoice",
+        "title": "采购发票",
+        "rows_after": 1,
+        "status": "posted"
+      },
+      {
+        "phase": "sales",
+        "object": "sales_order",
+        "title": "销售订单",
+        "rows_after": 1,
+        "status": "posted"
+      },
+      {
+        "phase": "ship",
+        "object": "shipment",
+        "title": "发货单",
+        "rows_after": 1,
+        "status": "posted"
+      },
+      {
+        "phase": "stock_out",
+        "object": "inventory_issue",
+        "title": "库存出库单",
+        "rows_after": 1,
+        "status": "posted"
+      },
+      {
+        "phase": "ar_invoice",
+        "object": "customer_invoice",
+        "title": "销售发票",
+        "rows_after": 1,
+        "status": "posted"
+      },
+      {
+        "phase": "settlement",
+        "title": "开票后收付款结算核对",
+        "objects": [
+          {
+            "object": "vendor_invoice",
+            "posted_rows": 1
+          },
+          {
+            "object": "customer_invoice",
+            "posted_rows": 1
+          }
+        ],
+        "rows_after": 2,
+        "status": "checked"
+      }
+    ],
+    "objects": [
+      "purchase_order",
+      "receipt",
+      "inspection",
+      "inventory_transaction",
+      "vendor_invoice",
+      "sales_order",
+      "shipment",
+      "inventory_issue",
+      "customer_invoice"
+    ],
+    "health_db": {
+      "path": "C:/Users/ADMINI~1/AppData/Local/Temp/tx-core-flow-drill-xg73jma0/drill.db",
+      "engine": "sqlite",
+      "readonly": true,
+      "version": null,
+      "repo_version": 0,
+      "version_gap": null
+    },
+    "health_summary": {
+      "error": 0,
+      "warn": 0,
+      "info": 0,
+      "baseline": 0,
+      "skipped": 0,
+      "scope_objects": 9,
+      "migration_pending": 0,
+      "empty_flows": 0,
+      "orphan_count": 0,
+      "status_drift_count": 0,
+      "domain_collectors": 0
+    },
+    "collectors": [
+      {
+        "id": "TRT-01",
+        "status": "ok",
+        "reason": "",
+        "fix_hint": "",
+        "source_path": "meta/tools/transaction_health.py",
+        "issues": 0,
+        "migration_pending": 0
+      },
+      {
+        "id": "TRT-02",
+        "status": "ok",
+        "reason": "",
+        "fix_hint": "",
+        "source_path": "meta/tools/transaction_health.py",
+        "issues": 0
+      },
+      {
+        "id": "TRT-03",
+        "status": "ok",
+        "reason": "",
+        "fix_hint": "",
+        "source_path": "meta/tools/transaction_health.py",
+        "issues": 0,
+        "empty_flows": []
+      },
+      {
+        "id": "TRT-04",
+        "status": "ok",
+        "reason": "",
+        "fix_hint": "",
+        "source_path": "meta/tools/transaction_health.py",
+        "issues": 0,
+        "orphans": 0
+      },
+      {
+        "id": "TRT-05",
+        "status": "ok",
+        "reason": "",
+        "fix_hint": "",
+        "source_path": "meta/tools/transaction_health.py",
+        "issues": 0,
+        "status_drift": 0
+      },
+      {
+        "id": "TRT-06",
+        "status": "ok",
+        "reason": "",
+        "fix_hint": "",
+        "source_path": "meta/config/transaction_health_collectors.yaml",
+        "issues": 0,
+        "collectors": []
+      }
+    ],
+    "migration_pending": [],
+    "empty_flows": [],
+    "orphans": [],
+    "status_drift": []
+  },
+  "generated_at": "2026-12-21T22:06:47"
+}

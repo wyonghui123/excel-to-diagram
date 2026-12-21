@@ -128,6 +128,8 @@ def _run_gate(name: str, tool_args: Sequence[str], root: Path,
             'status': 'PASS' if data.get('ok') else 'FAIL',
             'reason': '',
             'summary': data.get('summary'),
+            'skipped': int((data.get('summary') or {}).get('skipped') or 0),
+            'skipped_checks': list(data.get('skipped_checks') or []),
             'errors': errors[:50],
         }
     finally:
@@ -144,6 +146,8 @@ def build_report(
         runner: Optional[Callable[[Sequence[str]], Dict[str, Any]]] = None,
         changed: Optional[Sequence[str]] = None,
         gates: bool = True,
+        db_path: Optional[Path] = None,
+        tenant: int = 1,
 ) -> Dict[str, Any]:
     root = Path(root or common.default_root())
     if runner is None:
@@ -169,14 +173,41 @@ def build_report(
         for name, item in gate_results.items()
         if item.get('status') in ('FAIL', 'NOT_RUN')
     ]
+    skipped_gates = [
+        {'tool': name, 'skipped': item.get('skipped', 0),
+         'skipped_checks': item.get('skipped_checks') or []}
+        for name, item in gate_results.items()
+        if item.get('skipped', 0) > 0
+    ]
+    health_info: Dict[str, Any]
+    if db_path is not None:
+        from meta.tools import masterdata_health
+        try:
+            collected = masterdata_health.collect_health(db_path, tenant=tenant)
+            health_info = {
+                'status': 'ok' if collected.get('ok') else 'degraded',
+                'db': collected.get('db'), 'summary': collected.get('summary'),
+                'skipped_domains': [
+                    k for k, v in (collected.get('domains') or {}).items()
+                    if v.get('status') == 'skipped'],
+            }
+        except Exception as exc:  # noqa: BLE001
+            health_info = {'status': 'error', 'reason': str(exc)}
+    else:
+        health_info = {
+            'status': 'not_run',
+            'reason': '未提供 --db，健康检查未实际运行（不得视为通过）',
+        }
     handoff = {
         'base': base,
         'changed_files': sorted(changed_list),
         'touched_objects': touched,
         'gate_results': {k: {'status': v.get('status'), 'summary': v.get('summary'),
-                             'reason': v.get('reason')}
+                             'skipped': v.get('skipped'), 'reason': v.get('reason')}
                          for k, v in gate_results.items()},
         'fail_or_not_run': fail_or_not_run,
+        'skipped_gates': skipped_gates,
+        'health': health_info,
         'open_confirmations': [
             {'id': it.get('id'), 'topic': it.get('topic'), 'domain': it.get('domain'),
              'due_date': it.get('due_date'), 'blocking_gate': it.get('blocking_gate')}
@@ -188,10 +219,14 @@ def build_report(
         ],
         'next_actions': [
             '新会话开工先运行 masterdata_meta_gate/masterdata_lint/masterdata_confirmations，'
-            '再读本 handoff；FAIL/NOT_RUN 项不允许视为通过',
+            '再读本 handoff；FAIL/NOT_RUN/skipped 项不允许视为通过',
         ],
     }
-    all_ok = all(v.get('status') == 'PASS' for v in gate_results.values()) if gates else True
+    gates_ok = all(
+        v.get('status') == 'PASS' and v.get('skipped', 0) == 0
+        for v in gate_results.values()) if gates else True
+    health_ok = health_info.get('status') in ('ok', 'not_run')
+    all_ok = gates_ok and health_ok
     return {
         'version': common.CONTRACT_VERSION,
         'tool': 'masterdata_review_report',
@@ -202,6 +237,8 @@ def build_report(
             'changed_files': len(changed_list),
             'gates': len(gate_results),
             'fail_or_not_run': len(fail_or_not_run),
+            'skipped_gates': len(skipped_gates),
+            'health_status': health_info.get('status'),
             'open_confirmations': len(open_items),
         },
         'changed_files': sorted(changed_list),
@@ -225,11 +262,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument('--base', default='HEAD')
     parser.add_argument('--json', nargs='?', const='-', default='')
     parser.add_argument('--handoff', default='', help='写出机器可读交接 JSON 路径')
+    parser.add_argument('--db', default='', help='可选：只读健康数据库路径（handoff 记录 health）')
+    parser.add_argument('--tenant', type=int, default=1)
     parser.add_argument('--no-gates', action='store_true', help='只做 diff 映射（调试/快速）')
     args = parser.parse_args(argv)
     try:
         root = Path(args.root).resolve() if args.root else common.default_root()
-        report = build_report(root, base=args.base, gates=not args.no_gates)
+        report = build_report(
+            root, base=args.base, gates=not args.no_gates,
+            db_path=Path(args.db) if args.db else None, tenant=args.tenant)
     except Exception as exc:  # noqa: BLE001
         print('ERROR: masterdata_review_report 运行异常: %s' % exc, file=sys.stderr)
         return 2
@@ -248,7 +289,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             print('  [%s] %s %s' % (item.get('status'), name, item.get('reason') or ''))
         for focus in report['review_focus']:
             print('  focus: %s' % focus)
-    return 0
+    return common.report_exit_code(report)
 
 
 if __name__ == '__main__':

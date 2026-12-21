@@ -296,14 +296,20 @@ hardcode:
     owner: t
     reason: legacy
     expires_on: "2099-01-01"
+    approved_by: "test-approver"
+    decision_ref: "DEC-TEST-001"
   - key: "HD-02|meta/services/bad_service.py|bad_service"
     owner: t
     reason: legacy
     expires_on: "2099-01-01"
+    approved_by: "test-approver"
+    decision_ref: "DEC-TEST-002"
   - key: "HD-04|meta/services/bad_service.py|bad_service"
     owner: t
     reason: legacy
     expires_on: "2099-01-01"
+    approved_by: "test-approver"
+    decision_ref: "DEC-TEST-003"
 lint: []
 seed: []
 ''')

@@ -9,6 +9,9 @@ os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 from pathlib import Path
 
+import pytest
+
+from meta.governance.health import DataSourceUnavailable
 from meta.masterdata.lint_rules import RULES, rules_for
 from meta.masterdata.lint_rules.domains import DOWNGRADED_CANDIDATES
 from meta.tools import masterdata_health as health
@@ -92,17 +95,25 @@ def test_lint_issue_contract_has_fix_hint(tmp_path):
         assert 'baseline_key' in issue
 
 
-def test_health_missing_db_is_skipped_not_fake_pass(tmp_path):
-    report = health.collect_health(tmp_path / 'missing.db', domain='all')
-    assert report['tool'] == 'masterdata_health'
-    assert report['ok'] is False
-    for domain in health.DOMAINS:
-        assert report['domains'][domain]['status'] == 'skipped'
-        assert report['domains'][domain]['reason']
+def test_health_missing_db_is_explicit_error_not_skipped_pass(tmp_path):
+    with pytest.raises(DataSourceUnavailable):
+        health.collect_health(tmp_path / 'missing.db', domain='all')
 
 
-def test_health_strict_cli_returns_nonzero_on_skipped(tmp_path):
+def test_health_cli_missing_db_exit2(tmp_path):
     rc = health.main(['--db', str(tmp_path / 'missing.db'), '--json', '--strict'])
+    assert rc == 2
+    with pytest.raises(SystemExit) as exc:
+        health.main(['--json'])
+    assert exc.value.code == 2
+
+
+def test_health_strict_cli_returns_nonzero_on_skipped(tmp_path, capsys):
+    # 有 DB 但缺表域仍标 skipped，strict 返回 1（不得伪装通过）
+    import sqlite3
+    db = tmp_path / 'empty.db'
+    sqlite3.connect(str(db)).close()
+    rc = health.main(['--db', str(db), '--json', '--strict'])
     assert rc == 1
 
 

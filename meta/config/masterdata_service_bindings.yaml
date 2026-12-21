@@ -58,3 +58,67 @@ bindings:
     module: meta.services.transport_masterdata_service
     constants:
       columns: SERVICE_FIELDS
+  # [T-8 2026-12-21] 交易高风险 readonly_always 快照绑定扩展：只增契约，不改业务语义
+  - id: tx.expense_claim
+    schema: expense_claim
+    module: meta.services.expense_service
+    snapshot:
+      schema: expense_claim
+      source_object: expense_policy
+      fields:
+        - claim_no
+        - policy_snapshot
+        - submitted_at
+      write_point: "submit_claim"
+      readonly_always: true
+  - id: tx.fulfillment_order_line
+    schema: fulfillment_order_line
+    module: meta.services.fulfillment_order_line_service
+    snapshot:
+      schema: fulfillment_order_line
+      source_object: sales_order_line
+      fields:
+        - fulfillment_line_no
+        - source_line_object_type
+        - source_line_id
+        - split_seq
+        - qty_allocated
+        - qty_shipped
+        - qty_fulfilled
+        - status
+      write_point: "FulfillmentOrderLineService.create_lines"
+      readonly_always: true
+  - id: tx.retail_transaction
+    schema: retail_transaction
+    module: meta.services.retail_transaction_service
+    snapshot:
+      schema: retail_transaction
+      fields:
+        - gross_amount
+        - discount_amount
+        - net_amount
+        - tax_amount
+        - rounding_amount
+        - paid_amount
+        - change_amount
+        - posting_state
+      write_point: "RetailTransactionService.submit"
+      readonly_always: true
+  - id: tx.inventory_issue
+    schema: inventory_issue
+    module: meta.services.inventory_issue_service
+    snapshot:
+      schema: inventory_issue
+      source_object: inventory_transaction
+      fields:
+        - issue_no
+        - issue_date
+        - org_id
+        - location_id
+        - issue_type
+        - source_doc_type
+        - source_doc_id
+        - status
+        - reversal_of_issue_id
+      write_point: "InventoryIssueService.issue"
+      readonly_always: true

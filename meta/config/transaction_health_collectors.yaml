@@ -1,0 +1,35 @@
+# 交易运行态领域 collector 插件 manifest（TBG spec §5.1 / §5.4，P1 advisory）
+# SQL 必须显式包含 {tenant_predicate}：health 在目标表存在 tenant_id 时注入
+# `tenant_id = ?` 并按 --tenant 绑定参数，禁止只对 TM 生效或全局扫描绕过租户隔离。
+version: 1
+collectors:
+  - id: TINV-H01
+    domain: inventory
+    title: 库存余额负结存
+    table: inventory_balances
+    object: inventory_balance
+    severity: WARN
+    owner: inventory-governance
+    columns: [qty_on_hand]
+    sql: "SELECT COUNT(*) AS violations FROM inventory_balances WHERE ({tenant_predicate}) AND qty_on_hand < 0"
+    fix_hint: "核对 inventory_balances.qty_on_hand 负结存来源；按业务审批流程调整，禁止自动修数"
+  - id: TQL-H01
+    domain: quality
+    title: 检验数量非负且已接收单数量完整
+    table: inspections
+    object: inspection
+    severity: WARN
+    owner: quality-governance
+    columns: [status, accepted_qty, rejected_qty]
+    sql: "SELECT COUNT(*) AS violations FROM inspections WHERE ({tenant_predicate}) AND (status = 'accepted' AND (accepted_qty IS NULL OR rejected_qty IS NULL OR accepted_qty < 0 OR rejected_qty < 0))"
+    fix_hint: "核验 inspection 已接收单的 accepted_qty/rejected_qty 快照；修复服务写入逻辑或按审批流程修数"
+  - id: TFIN-H01
+    domain: finance
+    title: 采购发票已过账缺过账日期
+    table: vendor_invoices
+    object: vendor_invoice
+    severity: WARN
+    owner: finance-governance
+    columns: [status, posting_date]
+    sql: "SELECT COUNT(*) AS violations FROM vendor_invoices WHERE ({tenant_predicate}) AND status = 'posted' AND (posting_date IS NULL OR posting_date = '')"
+    fix_hint: "核对 vendor_invoice 过账动作是否落 posting_date；走受控迁移/重放修复，禁止直接写库"

@@ -1,0 +1,2172 @@
+{
+  "version": 1,
+  "tool": "transaction_baseline_review",
+  "spec_ref": "docs/specs/spec-transaction-governance-2026-12-21.md",
+  "baseline_file": "meta/config/transaction_baselines.yaml",
+  "total": 63,
+  "counts_by_rule": {
+    "TBG-01": 21,
+    "TBG-02": 24,
+    "TBG-03": 6,
+    "TBG-05": 12
+  },
+  "all_pending_human_decision": true,
+  "baseline_unchanged": true,
+  "schema_unchanged": true,
+  "items": [
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/absence_certification.yaml",
+      "object": "absence_certification",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/absence_certification.yaml|absence_certification|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "absence_certifications",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 4,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "PENDING",
+          "SUBMITTED",
+          "OVERDUE",
+          "WAIVED"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/attendance_period_summary.yaml",
+      "object": "attendance_period_summary",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/attendance_period_summary.yaml|attendance_period_summary|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "attendance_period_summaries",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 3,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "OPEN",
+          "CLOSED",
+          "EXPORTED"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/attendance_schedule.yaml",
+      "object": "attendance_schedule",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/attendance_schedule.yaml|attendance_schedule|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "attendance_schedules",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 4,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "DRAFT",
+          "PUBLISHED",
+          "CANCELLED",
+          "COMPLETED"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/background_check.yaml",
+      "object": "background_check",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/background_check.yaml|background_check|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "background_checks",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 4,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "requested",
+          "in_progress",
+          "completed",
+          "cancelled"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/case.yaml",
+      "object": "case",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/case.yaml|case|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "cases",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 6,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "draft",
+          "open",
+          "in_progress",
+          "resolved",
+          "closed",
+          "cancelled"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/cash_drawer_sessions.yaml",
+      "object": "cash_drawer_session",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/cash_drawer_sessions.yaml|cash_drawer_session|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "cash_drawer_sessions",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 2,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "open",
+          "closed"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/customer_credit_release_request.yaml",
+      "object": "customer_credit_release_request",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/customer_credit_release_request.yaml|customer_credit_release_request|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "customer_credit_release_requests",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": []
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/fulfillment_order.yaml",
+      "object": "fulfillment_order",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/fulfillment_order.yaml|fulfillment_order|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "fulfillment_orders",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": []
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/global_assignment.yaml",
+      "object": "global_assignment",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/global_assignment.yaml|global_assignment|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "global_assignments",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 11,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": false,
+        "state_codes": [
+          "draft",
+          "pending_approval",
+          "approved",
+          "pending_start",
+          "active",
+          "pending_return",
+          "completed",
+          "rejected",
+          "cancelled",
+          "failed",
+          "extended"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/inventory_reservation.yaml",
+      "object": "inventory_reservation",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/inventory_reservation.yaml|inventory_reservation|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "inventory_reservations",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 6,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "open",
+          "partially_fulfilled",
+          "fulfilled",
+          "closed",
+          "cancelled",
+          "expired"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/kb_article.yaml",
+      "object": "kb_article",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/kb_article.yaml|kb_article|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "kb_articles",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": []
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/mobility_document.yaml",
+      "object": "mobility_document",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/mobility_document.yaml|mobility_document|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "mobility_documents",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 5,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "pending",
+          "valid",
+          "expiring",
+          "expired",
+          "rejected"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/person_document.yaml",
+      "object": "person_document",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/person_document.yaml|person_document|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "person_documents",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 4,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "draft",
+          "active",
+          "expired",
+          "revoked"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/person_identification.yaml",
+      "object": "person_identification",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/person_identification.yaml|person_identification|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "person_identifications",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 4,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "active",
+          "expired",
+          "revoked",
+          "lost"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/signature_request.yaml",
+      "object": "signature_request",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/signature_request.yaml|signature_request|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "signature_requests",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 8,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "draft",
+          "pending",
+          "in_progress",
+          "completed",
+          "declined",
+          "expired",
+          "cancelled",
+          "failed"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/store_receipt_notes.yaml",
+      "object": "store_receipt_note",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/store_receipt_notes.yaml|store_receipt_note|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "store_receipt_notes",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 3,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "draft",
+          "confirmed",
+          "disputed"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/store_shifts.yaml",
+      "object": "store_shift",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/store_shifts.yaml|store_shift|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "store_shifts",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 5,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "open",
+          "suspended",
+          "blind_closed",
+          "closed",
+          "voided"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/store_stock_clearances.yaml",
+      "object": "store_stock_clearance",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/store_stock_clearances.yaml|store_stock_clearance|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "store_stock_clearances",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 4,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "draft",
+          "approved",
+          "executed",
+          "cancelled"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/transfer_shipment.yaml",
+      "object": "transfer_shipment",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/transfer_shipment.yaml|transfer_shipment|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "transfer_shipments",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 3,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "draft",
+          "posted",
+          "cancelled"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/warehouse_task.yaml",
+      "object": "warehouse_task",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/warehouse_task.yaml|warehouse_task|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "warehouse_tasks",
+        "status_fields": [
+          "stock_status"
+        ],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": []
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-01",
+      "schema_file": "meta/schemas/work_plan_forecast.yaml",
+      "object": "work_plan_forecast",
+      "field": "status",
+      "key": "TBG-01|meta/schemas/work_plan_forecast.yaml|work_plan_forecast|status",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史单据头有 status 字段但未声明 transitions，待域 owner 核对或转显式声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-01",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "work_plan_forecasts",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 4,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true,
+        "state_codes": [
+          "PLANNED",
+          "CONVERTED",
+          "SKIPPED",
+          "CANCELLED"
+        ]
+      },
+      "candidate_actions": [
+        "核对业务文档/状态流转：补 transitions（候选修复）；若不需状态机则经域 owner 审批转 status_only_exemptions（含 owner/reason/expires_on/approved_by/decision_ref）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/asset_task.yaml",
+      "object": "asset_task",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/asset_task.yaml|asset_task|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "asset_tasks",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/assignment.yaml",
+      "object": "assignment",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/assignment.yaml|assignment|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "relationship",
+        "table_name": "assignment",
+        "status_fields": [
+          "probation_status",
+          "status"
+        ],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/employment.yaml",
+      "object": "employment",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/employment.yaml|employment|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "relationship",
+        "table_name": "employment",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/fulfillment_pickup.yaml",
+      "object": "fulfillment_pickup",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/fulfillment_pickup.yaml|fulfillment_pickup|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "fulfillment_pickups",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 0,
+        "transitions_count": 4,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/fulfillment_pickup_line.yaml",
+      "object": "fulfillment_pickup_line",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/fulfillment_pickup_line.yaml|fulfillment_pickup_line|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document_line",
+        "table_name": "fulfillment_pickup_lines",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/hu_transaction.yaml",
+      "object": "hu_transaction",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/hu_transaction.yaml|hu_transaction|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "hu_transactions",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/inventory_quota_ledger.yaml",
+      "object": "inventory_quota_ledger",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/inventory_quota_ledger.yaml|inventory_quota_ledger|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document_line",
+        "table_name": "inventory_quota_ledger",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": false
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/inventory_transaction.yaml",
+      "object": "inventory_transaction",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/inventory_transaction.yaml|inventory_transaction|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document_line",
+        "table_name": "inventory_transactions",
+        "status_fields": [
+          "stock_status"
+        ],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/kb_article.yaml",
+      "object": "kb_article",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/kb_article.yaml|kb_article|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "kb_articles",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/org_hierarchy.yaml",
+      "object": "org_hierarchy",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/org_hierarchy.yaml|org_hierarchy|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "relationship",
+        "table_name": "org_hierarchy",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": false,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/person_change_request_line.yaml",
+      "object": "person_change_request_line",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/person_change_request_line.yaml|person_change_request_line|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document_line",
+        "table_name": "person_change_request_lines",
+        "status_fields": [
+          "apply_status"
+        ],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/position_hierarchy_edge.yaml",
+      "object": "position_hierarchy_edge",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/position_hierarchy_edge.yaml|position_hierarchy_edge|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "relationship",
+        "table_name": "position_hierarchy_edges",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/probation.yaml",
+      "object": "probation",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/probation.yaml|probation|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "relationship",
+        "table_name": "probation",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": false,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/production_task.yaml",
+      "object": "production_task",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/production_task.yaml|production_task|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "production_tasks",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/production_task_output.yaml",
+      "object": "production_task_output",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/production_task_output.yaml|production_task_output|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document_line",
+        "table_name": "production_task_outputs",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/self_service_request_payload.yaml",
+      "object": "self_service_request_payload",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/self_service_request_payload.yaml|self_service_request_payload|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document_line",
+        "table_name": "self_service_request_payloads",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": false
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/serial_transaction.yaml",
+      "object": "serial_transaction",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/serial_transaction.yaml|serial_transaction|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document_line",
+        "table_name": "serial_transactions",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/supplier_lifecycle_process.yaml",
+      "object": "supplier_lifecycle_process",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/supplier_lifecycle_process.yaml|supplier_lifecycle_process|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "supplier_lifecycle_process",
+        "status_fields": [
+          "approval_status",
+          "status"
+        ],
+        "states_count": 10,
+        "transitions_count": 11,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/task_dependency.yaml",
+      "object": "task_dependency",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/task_dependency.yaml|task_dependency|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "relationship",
+        "table_name": "task_dependencies",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": false,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/task_exception.yaml",
+      "object": "task_exception",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/task_exception.yaml|task_exception|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "task_exceptions",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 4,
+        "transitions_count": 3,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/transport_appointment.yaml",
+      "object": "transport_appointment",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/transport_appointment.yaml|transport_appointment|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "transport_appointments",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 5,
+        "transitions_count": 4,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/transport_handover.yaml",
+      "object": "transport_handover",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/transport_handover.yaml|transport_handover|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "transport_handovers",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/warehouse_task.yaml",
+      "object": "warehouse_task",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/warehouse_task.yaml|warehouse_task|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "warehouse_tasks",
+        "status_fields": [
+          "stock_status"
+        ],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-02",
+      "schema_file": "meta/schemas/wave_line.yaml",
+      "object": "wave_line",
+      "field": "audit.enabled",
+      "key": "TBG-02|meta/schemas/wave_line.yaml|wave_line|audit.enabled",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史未开启 audit，待确认不可变台账豁免或补审计声明",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-02",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document_line",
+        "table_name": "wave_lines",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认是否需审计：需审计则补 audit.enabled=true；不可变台账/技术表则经域 owner 审批转 audit_exemptions（class=immutable_ledger|technical|derived）"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-03",
+      "schema_file": "meta/schemas/inventory_balance.yaml",
+      "object": "inventory_balance",
+      "field": "deletion_policy",
+      "key": "TBG-03|meta/schemas/inventory_balance.yaml|inventory_balance|deletion_policy",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史缺 deletion_policy，待补 restrict/账本语义",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-03",
+      "evidence": {
+        "schema_found": true,
+        "category": "fact",
+        "table_name": "inventory_balances",
+        "status_fields": [
+          "stock_status"
+        ],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": false,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认删除策略语义：补 deletion_policy（通常 restrict；账本需显式不可变策略），并同步确认 immutable_ledgers 声明"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-03",
+      "schema_file": "meta/schemas/item_xref.yaml",
+      "object": "item_xref",
+      "field": "deletion_policy",
+      "key": "TBG-03|meta/schemas/item_xref.yaml|item_xref|deletion_policy",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史缺 deletion_policy，待补 restrict/账本语义",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-03",
+      "evidence": {
+        "schema_found": true,
+        "category": "relationship",
+        "table_name": "item_xrefs",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": false,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认删除策略语义：补 deletion_policy（通常 restrict；账本需显式不可变策略），并同步确认 immutable_ledgers 声明"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-03",
+      "schema_file": "meta/schemas/org_hierarchy.yaml",
+      "object": "org_hierarchy",
+      "field": "deletion_policy",
+      "key": "TBG-03|meta/schemas/org_hierarchy.yaml|org_hierarchy|deletion_policy",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史缺 deletion_policy，待补 restrict/账本语义",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-03",
+      "evidence": {
+        "schema_found": true,
+        "category": "relationship",
+        "table_name": "org_hierarchy",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": false,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认删除策略语义：补 deletion_policy（通常 restrict；账本需显式不可变策略），并同步确认 immutable_ledgers 声明"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-03",
+      "schema_file": "meta/schemas/probation.yaml",
+      "object": "probation",
+      "field": "deletion_policy",
+      "key": "TBG-03|meta/schemas/probation.yaml|probation|deletion_policy",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史缺 deletion_policy，待补 restrict/账本语义",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-03",
+      "evidence": {
+        "schema_found": true,
+        "category": "relationship",
+        "table_name": "probation",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": false,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认删除策略语义：补 deletion_policy（通常 restrict；账本需显式不可变策略），并同步确认 immutable_ledgers 声明"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-03",
+      "schema_file": "meta/schemas/relationship.yaml",
+      "object": "relationship",
+      "field": "deletion_policy",
+      "key": "TBG-03|meta/schemas/relationship.yaml|relationship|deletion_policy",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史缺 deletion_policy，待补 restrict/账本语义",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-03",
+      "evidence": {
+        "schema_found": true,
+        "category": "relationship",
+        "table_name": "relationships",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": false,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认删除策略语义：补 deletion_policy（通常 restrict；账本需显式不可变策略），并同步确认 immutable_ledgers 声明"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-03",
+      "schema_file": "meta/schemas/task_dependency.yaml",
+      "object": "task_dependency",
+      "field": "deletion_policy",
+      "key": "TBG-03|meta/schemas/task_dependency.yaml|task_dependency|deletion_policy",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史缺 deletion_policy，待补 restrict/账本语义",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-03",
+      "evidence": {
+        "schema_found": true,
+        "category": "relationship",
+        "table_name": "task_dependencies",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": false,
+        "ui_view_config_declared": true
+      },
+      "candidate_actions": [
+        "确认删除策略语义：补 deletion_policy（通常 restrict；账本需显式不可变策略），并同步确认 immutable_ledgers 声明"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-05",
+      "schema_file": "meta/schemas/change_request.yaml",
+      "object": "change_request",
+      "field": "ui_view_config",
+      "key": "TBG-05|meta/schemas/change_request.yaml|change_request|ui_view_config",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史无 ui_view_config，待确认内部承载表或补 UI 配置",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-05",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "change_requests",
+        "status_fields": [
+          "external_status",
+          "status"
+        ],
+        "states_count": 8,
+        "transitions_count": 9,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": false
+      },
+      "candidate_actions": [
+        "确认是否内部承载表：无 UI 入口则经域 owner 审批转 internal_only 声明；需要界面则补 ui_view_config"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-05",
+      "schema_file": "meta/schemas/change_request_line.yaml",
+      "object": "change_request_line",
+      "field": "ui_view_config",
+      "key": "TBG-05|meta/schemas/change_request_line.yaml|change_request_line|ui_view_config",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史无 ui_view_config，待确认内部承载表或补 UI 配置",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-05",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document_line",
+        "table_name": "change_request_lines",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": false
+      },
+      "candidate_actions": [
+        "确认是否内部承载表：无 UI 入口则经域 owner 审批转 internal_only 声明；需要界面则补 ui_view_config"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-05",
+      "schema_file": "meta/schemas/classification_review.yaml",
+      "object": "classification_review",
+      "field": "ui_view_config",
+      "key": "TBG-05|meta/schemas/classification_review.yaml|classification_review|ui_view_config",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史无 ui_view_config，待确认内部承载表或补 UI 配置",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-05",
+      "evidence": {
+        "schema_found": true,
+        "category": "transactional",
+        "table_name": "classification_reviews",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": false
+      },
+      "candidate_actions": [
+        "确认是否内部承载表：无 UI 入口则经域 owner 审批转 internal_only 声明；需要界面则补 ui_view_config"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-05",
+      "schema_file": "meta/schemas/engagement.yaml",
+      "object": "engagement",
+      "field": "ui_view_config",
+      "key": "TBG-05|meta/schemas/engagement.yaml|engagement|ui_view_config",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史无 ui_view_config，待确认内部承载表或补 UI 配置",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-05",
+      "evidence": {
+        "schema_found": true,
+        "category": "transactional",
+        "table_name": "engagements",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 5,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": false
+      },
+      "candidate_actions": [
+        "确认是否内部承载表：无 UI 入口则经域 owner 审批转 internal_only 声明；需要界面则补 ui_view_config"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-05",
+      "schema_file": "meta/schemas/engineering_change_line.yaml",
+      "object": "engineering_change_line",
+      "field": "ui_view_config",
+      "key": "TBG-05|meta/schemas/engineering_change_line.yaml|engineering_change_line|ui_view_config",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史无 ui_view_config，待确认内部承载表或补 UI 配置",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-05",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document_line",
+        "table_name": "engineering_change_lines",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": false
+      },
+      "candidate_actions": [
+        "确认是否内部承载表：无 UI 入口则经域 owner 审批转 internal_only 声明；需要界面则补 ui_view_config"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-05",
+      "schema_file": "meta/schemas/freight_order_line.yaml",
+      "object": "freight_order_line",
+      "field": "ui_view_config",
+      "key": "TBG-05|meta/schemas/freight_order_line.yaml|freight_order_line|ui_view_config",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史无 ui_view_config，待确认内部承载表或补 UI 配置",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-05",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document_line",
+        "table_name": "freight_order_lines",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": false
+      },
+      "candidate_actions": [
+        "确认是否内部承载表：无 UI 入口则经域 owner 审批转 internal_only 声明；需要界面则补 ui_view_config"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-05",
+      "schema_file": "meta/schemas/global_assignment.yaml",
+      "object": "global_assignment",
+      "field": "ui_view_config",
+      "key": "TBG-05|meta/schemas/global_assignment.yaml|global_assignment|ui_view_config",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史无 ui_view_config，待确认内部承载表或补 UI 配置",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-05",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document",
+        "table_name": "global_assignments",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 11,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": false
+      },
+      "candidate_actions": [
+        "确认是否内部承载表：无 UI 入口则经域 owner 审批转 internal_only 声明；需要界面则补 ui_view_config"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-05",
+      "schema_file": "meta/schemas/inventory_quota_ledger.yaml",
+      "object": "inventory_quota_ledger",
+      "field": "ui_view_config",
+      "key": "TBG-05|meta/schemas/inventory_quota_ledger.yaml|inventory_quota_ledger|ui_view_config",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史无 ui_view_config，待确认内部承载表或补 UI 配置",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-05",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document_line",
+        "table_name": "inventory_quota_ledger",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": false
+      },
+      "candidate_actions": [
+        "确认是否内部承载表：无 UI 入口则经域 owner 审批转 internal_only 声明；需要界面则补 ui_view_config"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-05",
+      "schema_file": "meta/schemas/journey.yaml",
+      "object": "journey",
+      "field": "ui_view_config",
+      "key": "TBG-05|meta/schemas/journey.yaml|journey|ui_view_config",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史无 ui_view_config，待确认内部承载表或补 UI 配置",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-05",
+      "evidence": {
+        "schema_found": true,
+        "category": "transactional",
+        "table_name": "journeys",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 5,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": false
+      },
+      "candidate_actions": [
+        "确认是否内部承载表：无 UI 入口则经域 owner 审批转 internal_only 声明；需要界面则补 ui_view_config"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-05",
+      "schema_file": "meta/schemas/security_access.yaml",
+      "object": "security_access",
+      "field": "ui_view_config",
+      "key": "TBG-05|meta/schemas/security_access.yaml|security_access|ui_view_config",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史无 ui_view_config，待确认内部承载表或补 UI 配置",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-05",
+      "evidence": {
+        "schema_found": true,
+        "category": "transactional",
+        "table_name": "security_accesses",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 5,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": false
+      },
+      "candidate_actions": [
+        "确认是否内部承载表：无 UI 入口则经域 owner 审批转 internal_only 声明；需要界面则补 ui_view_config"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-05",
+      "schema_file": "meta/schemas/self_service_request_payload.yaml",
+      "object": "self_service_request_payload",
+      "field": "ui_view_config",
+      "key": "TBG-05|meta/schemas/self_service_request_payload.yaml|self_service_request_payload|ui_view_config",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史无 ui_view_config，待确认内部承载表或补 UI 配置",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-05",
+      "evidence": {
+        "schema_found": true,
+        "category": "business_document_line",
+        "table_name": "self_service_request_payloads",
+        "status_fields": [],
+        "states_count": 0,
+        "transitions_count": 0,
+        "audit_enabled": false,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": false
+      },
+      "candidate_actions": [
+        "确认是否内部承载表：无 UI 入口则经域 owner 审批转 internal_only 声明；需要界面则补 ui_view_config"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    },
+    {
+      "rule_id": "TBG-05",
+      "schema_file": "meta/schemas/timesheet.yaml",
+      "object": "timesheet",
+      "field": "ui_view_config",
+      "key": "TBG-05|meta/schemas/timesheet.yaml|timesheet|ui_view_config",
+      "baseline_owner": "platform-governance",
+      "baseline_reason": "历史无 ui_view_config，待确认内部承载表或补 UI 配置",
+      "expires_on": "2027-03-31",
+      "approved_by": "",
+      "decision_ref": "",
+      "segment": "TBG-05",
+      "evidence": {
+        "schema_found": true,
+        "category": "transactional",
+        "table_name": "timesheets",
+        "status_fields": [
+          "status"
+        ],
+        "states_count": 5,
+        "transitions_count": 0,
+        "audit_enabled": true,
+        "deletion_policy_declared": true,
+        "ui_view_config_declared": false
+      },
+      "candidate_actions": [
+        "确认是否内部承载表：无 UI 入口则经域 owner 审批转 internal_only 声明；需要界面则补 ui_view_config"
+      ],
+      "decision": "pending-domain-owner",
+      "decision_owner": "",
+      "baseline_reduction_after_fix": true,
+      "note": "本条目仅生成评审台账；未获域 owner 人工审批前不得改 schema/转声明/缩减基线"
+    }
+  ]
+}

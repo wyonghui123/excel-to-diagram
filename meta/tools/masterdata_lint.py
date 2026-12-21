@@ -97,13 +97,24 @@ def run_lint(
                 spec_ref=rule.spec_ref,
                 baseline_key='%s|exec|%s|' % (rule.rule_id, type(exc).__name__))]
         raw_issues.extend(found)
-    adapter_domain = domain if domain in ('', 'all', 'common', 'tm', 'wm') else ''
-    if not rule_id:
+    supported_domains = ('', 'all', 'common', 'tm', 'wm')
+    adapter_domain: Optional[str] = domain if domain in supported_domains else None
+    if adapter_domain is None:
+        # 未知/未注册 domain 显式报错，禁止回退到 TM/WM 误跑其他领域适配器
+        raw_issues.append(common.make_issue(
+            'LINT-DOMAIN', '不支持的 domain: %r（已注册: %s）' % (domain, ','.join(
+                d for d in supported_domains if d) or 'none'),
+            check_id='LINT-DOMAIN', file='meta/tools/masterdata_lint.py',
+            object=domain,
+            fix_hint='改用受支持 domain（common/tm/wm/all）或在 meta/masterdata/lint_rules 注册领域插件',
+            owner='masterdata-governance', spec_ref=_SPEC,
+            baseline_key='LINT-DOMAIN|%s|domain|' % domain))
+    elif not rule_id:
         raw_issues.extend(_adapter_issues(root, adapter_domain, changed))
     else:
-        # 指定规则时若命中适配器规则编号，仍运行适配器并过滤
+        # 指定规则时若命中适配器规则编号，仍运行该 domain 对应的适配器并过滤
         raw_issues.extend([
-            item for item in _adapter_issues(root, '', changed)
+            item for item in _adapter_issues(root, adapter_domain, changed)
             if item.get('rule_id') == rule_id])
     raw_issues = common.filter_changed(raw_issues, changed) if changed is not None else raw_issues
 
@@ -139,7 +150,7 @@ def run_lint(
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description='主数据领域静态 lint 统一入口')
     parser.add_argument('--root', default='')
-    parser.add_argument('--domain', default='', help='common|tm|wm|quality|asset|production|scm|all')
+    parser.add_argument('--domain', default='', help='common|tm|wm|all（未知 domain 显式报错）')
     parser.add_argument('--rule', default='', help='指定规则 ID（如 MDL-01/TM-1）')
     parser.add_argument('--changed-only', action='store_true')
     parser.add_argument('--base', default='HEAD')
