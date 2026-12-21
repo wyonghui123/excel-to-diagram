@@ -602,11 +602,12 @@
 
 ### L23 复审补充待办（2026-12-21 收尾复审）
 
-- [ ] **S1 live E2E 扩展**：现有 `meta/tests/e2e/test_governance_live_e2e.py` 仅覆盖 L22 Phase 1 五场景；补 L23 新增路径的隔离环境场景（23.6/23.7 补偿 change 真实数据回退与授权动作、23.13 flag API/evaluate、23.15 registry promote/revoke/impact、23.17 approval progress/expire、23.18 run summary）；需隔离服务环境实跑。
-- [ ] **S2 23.18 SLO/后台巡检/告警推送接线**：属性白名单/指标点/事件告警映射已就绪，尚需接入既有 ops 调度与告警推送路由（不在本模块新建阈值/推送通道）。
-- [ ] **S3 23.19 周期化**：在目标环境执行 `governance_audit_worm --ensure-triggers`，将 `--verify`/`--archive` 纳入既有备份调度并保留演练证据；当前仅在隔离测试验证触发器与归档，未生成生产定时任务。
-- [ ] **S4 23.8/23.9 初始化数据**：已补 runbook 初始化清单与就绪检查，但尚未生成/提交 category/site、设备/校准规格/记录的初始化种子或脚本（需业务主数据确认后补）。
-- [ ] **S5 MGI §5.3 所有权矩阵行**：本分支 MGI spec 未入库；合并后把 `meta/config/gate_readiness.yaml` / `meta/tools/gate_readiness.py` 行同步进 MGI §5.3。
+- [x] **S1 live E2E 扩展**：`meta/tests/e2e/test_governance_live_e2e.py` 补 L23 隔离环境场景：flag 统一视图/override 幂等/evaluate/清理、registry verify→promote→dependencies→impact→where-used→revoke 幂等、审批详情 progress/next_actions + expirable 批量、`GET /runs/<id>` 摘要（trace/错误分类/预算）；既有 L22 rollback live 覆盖真实回退与授权路径（23.6/23.7 补偿细节由服务测试覆盖）。无环境变量仍自动 skip。
+- [x] **S2 23.18 SLO/后台巡检/告警推送接线**：`collect_package_delivery_health` 增过期审批/失败变更/部分变更/补偿失败运营事件与 `approval_expired`/`change_apply_failed`/`change_partial`/`change_compensation_failed` 告警；新增只读巡检 CLI `meta/tools/governance_ops_inspect.py`（`--json/--fail-on-alert/--push`，复用 `tools.alert_monitor.send_im` 推送 owner 与既有告警映射）；`tools/ops_scheduler_v1.1.py` 增 `governance_ops_inspect`（30m）与 `governance_approval_expire`（10m）任务；测试 `test_package_delivery_ops`/`test_governance_ops_inspect`。
+- [x] **S3 23.19 周期化**：`scripts/backup-scheduler.sh` 新增每日 03:20 `governance_audit_worm --ensure-triggers --verify --archive --environment ${TOPOLOGY_ENV}` 定时任务（目标环境执行 `install` 后生效并写 `logs/governance-worm.log`）；`test_backup_ops_a9` 校验调度内容；`ops_scheduler_v1.1.py` 增 `governance_approval_expire`。
+- [x] **S4 23.8/23.9 初始化种子**：新增 `meta/tools/quality_gate_seed.py` + `meta/config/quality_gate_seed.template.yaml`：校验类别/地点/资质投影/vendor 关系/设备/校准规格/校准记录（复用 `equipment_calibration_service` 值域与二选一/唯一 active 强制规格规则），默认 dry-run 生成 NULL-safe 幂等 INSERT 计划，`--apply` 要求 `status: confirmed` 且目标表存在（category/site 跨域表缺失显式阻断）；`test_quality_gate_seed` 覆盖确认门禁/缺表阻断/幂等二次应用/非法日期与规格。真实业务数据仍需 owner 确认后填入模板执行。
+- [ ] **S5 MGI §5.3 所有权矩阵行（待 MGI spec 入库）**：本分支 MGI spec 未入库且主工作树禁止写入；已备好待追加行（合并 MGI 分支时粘贴到 §5.3）：
+  `| 质量门禁就绪/开关/人工签字检查 | meta.tools.gate_readiness + meta/config/gate_readiness.yaml（owner quality-platform） | metadata_gate 仅作为聚合步骤调用，不重写判定；质量域测试只验证行为 |`
 
 ---
 

@@ -8,6 +8,7 @@
 - **供应商资质（23.8）**：准备 `category`（物料组→资质类别映射）与 `site`（供应商地点→检验地点映射）主数据；由供应商域投影 `supplier_qualification` 有效记录；维护 `party_relations` 唯一 vendor 往来关系；在控制参数 `quality.qualification.scope_map` 写入 `version/groups/orgs/sites`（含采购组织映射与默认范围说明）。归属边界：质量域只读消费投影，不写供应商域真源。
 - **设备校准（23.9）**：准备设备/仪器主数据 `equipment`（含设备类型与校准目标范围）；维护 `equipment_calibration_specs`（active 且 is_required，归属 `equipment_id` 或 `equipment_kind` 二选一、周期单位合法、同目标唯一 active 强制规格）；准备 `equipment_calibrations`（active 记录、`next_due_at`）；归属决策：设备主数据归资产/设备域，校准规格与记录归质量域（见质量 spec §11.2）。
 - 上述初始化由业务/主数据 owner 准备；Agent 只可起草与跑 preflight，不得自主修改默认关闭的生产门禁或代替人工签字。
+- 初始化种子工具（L23 23.8/23.9）：模板 `meta/config/quality_gate_seed.template.yaml`，确认后 `python -m meta.tools.quality_gate_seed --input <seed.yaml> --db <meta.db> --json` 校验并输出幂等 SQL 计划，`--apply` 要求 `status: confirmed` 且目标表存在。
 
 ## 启用（Enable）
 

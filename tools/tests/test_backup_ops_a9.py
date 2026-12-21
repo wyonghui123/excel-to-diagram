@@ -325,3 +325,4 @@ def test_scripts_wired_to_topology_and_status():
     assert 'chmod 644 "$CRON_FILE"' in sched
     assert 'chown root:root "$CRON_FILE"' in sched
     assert 'recover_db.py --drill' in sched
+    assert 'governance_audit_worm --ensure-triggers --verify --archive' in sched

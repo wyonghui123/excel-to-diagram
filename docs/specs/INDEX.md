@@ -9,7 +9,7 @@
 - [Spec：多租户 SaaS Transport 控制面与 AI Agent 治理能力细化方案（2026-12-20）](spec-saas-transport-agent-governance-2026-12-20.md) · 1319 行 · 2026-12-21
 - [质量模块 · 主数据启用与治理实施规格（实施规格 v1.2，2026-12-20）](spec-quality-master-data-2026-12-20.md) · 963 行 · 2026-12-21
 - [Spec：多分层配置交付与 AI Coding 迭代细化方案（2026-12-19）](spec-layered-config-delivery-ai-coding-2026-12-19.md) · 856 行 · 2026-12-21
-- [L23 B–F 治理变更执行协议与 Agent 原生能力细化规格（2026-12-21）](spec-governance-agent-native-execution-2026-12-21.md) · 517 行 · 2026-12-21
+- [L23 B–F 治理变更执行协议与 Agent 原生能力细化规格（2026-12-21）](spec-governance-agent-native-execution-2026-12-21.md) · 518 行 · 2026-12-21
 - [供应链 · 销售相关主数据规格与实现方案（P0 真源回补 · P1 供应商物料信息记录与采购单位默认列）](spec-scm-sales-master-data-2026-12-19.md) · 735 行 · 2026-12-20
 - [Spec：规则模型演进（模型契约 · 条件 AST · 决策表 · 命名决策）](spec-rule-model-evolution-2026-12-18.md) · 2055 行 · 2026-12-20
 - [设备在保判定与提示（P2-16 细化方案）](spec-equipment-warranty-in-coverage-2026-12-20.md) · 482 行 · 2026-12-20

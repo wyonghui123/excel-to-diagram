@@ -404,6 +404,24 @@ def collect_package_delivery_health(
         "'GOV_BREAK_GLASS_USED'")
     break_glass_count = int(
         (break_glass_rows[0].get('cnt') or 0) if break_glass_rows else 0)
+    # 23.18 运营巡检：只按既有状态/过期事实派生，不新增第二套阈值
+    now_iso = datetime.now(timezone.utc).isoformat(timespec='seconds')
+    expired_rows = _rows(
+        ds,
+        "SELECT COUNT(*) AS cnt FROM governance_approval_requests "
+        "WHERE status = 'pending' AND expires_at IS NOT NULL "
+        "AND expires_at <= ?", (now_iso,))
+    expired_pending = int(
+        (expired_rows[0].get('cnt') or 0) if expired_rows else 0)
+    change_by = (gov_counts['changes'].get('by_status') or {})
+    approval_by = (gov_counts['approvals'].get('by_status') or {})
+    change_counts = {
+        'failed': int(change_by.get('failed') or 0),
+        'partial': int(change_by.get('partially_applied') or 0),
+        'compensation_failed': int(
+            change_by.get('compensation_failed') or 0)
+        + int(change_by.get('compensating_failed') or 0),
+    }
 
     pkg_by = package_counts.get('by_status', {})
     seed_by = seed_counts.get('by_status', {})
@@ -443,6 +461,11 @@ def collect_package_delivery_health(
             'agent_principals': gov_counts['agent_principals'],
             'agent_runs': gov_counts['agent_runs'],
             'break_glass_count': break_glass_count,
+            'expired_pending_approvals': expired_pending,
+            'failed_changes': change_counts['failed'],
+            'partial_changes': change_counts['partial'],
+            'compensation_failed_changes': change_counts['compensation_failed'],
+            'approvals_by_status': approval_by,
         },
     }
     alerts = evaluate_package_delivery_alerts(summary)
@@ -535,6 +558,36 @@ def evaluate_package_delivery_alerts(
                 'env': summary.get('env'),
                 'detail': 'failed_rollouts=%s' % failed_rollouts,
             }))
+        if int(gov.get('expired_pending_approvals') or 0) > 0:
+            alerts.append(map_package_delivery_event({
+                'event': 'approval_expired',
+                'tenant_id': summary.get('tenant_id'),
+                'env': summary.get('env'),
+                'detail': 'expired_pending_approvals=%s'
+                          % gov.get('expired_pending_approvals'),
+            }))
+        if int(gov.get('failed_changes') or 0) > 0:
+            alerts.append(map_package_delivery_event({
+                'event': 'change_apply_failed',
+                'tenant_id': summary.get('tenant_id'),
+                'env': summary.get('env'),
+                'detail': 'failed_changes=%s' % gov.get('failed_changes'),
+            }))
+        if int(gov.get('partial_changes') or 0) > 0:
+            alerts.append(map_package_delivery_event({
+                'event': 'change_partial',
+                'tenant_id': summary.get('tenant_id'),
+                'env': summary.get('env'),
+                'detail': 'partial_changes=%s' % gov.get('partial_changes'),
+            }))
+        if int(gov.get('compensation_failed_changes') or 0) > 0:
+            alerts.append(map_package_delivery_event({
+                'event': 'change_compensation_failed',
+                'tenant_id': summary.get('tenant_id'),
+                'env': summary.get('env'),
+                'detail': 'compensation_failed_changes=%s'
+                          % gov.get('compensation_failed_changes'),
+            }))
         if int(gov.get('break_glass_count') or 0) > 0:
             alerts.append(map_package_delivery_event({
                 'event': 'break_glass_used',
@@ -543,6 +596,58 @@ def evaluate_package_delivery_alerts(
                 'detail': 'break_glass_count=%s' % gov.get('break_glass_count'),
             }))
     return alerts
+
+
+def collect_governance_operations_report(
+        ds, *, tenant_id: Optional[int] = None,
+        env: Optional[str] = None) -> Dict[str, Any]:
+    """治理运营只读巡检报告：健康摘要 + SLO 状态 + 告警（复用既有告警映射）。"""
+    health = collect_package_delivery_health(
+        ds, tenant_id=tenant_id, env=env)
+    alerts = list(health.get('alerts') or [])
+    critical = sum(1 for a in alerts if a.get('severity') == 'critical')
+    warning = sum(1 for a in alerts if a.get('severity') == 'warning')
+    by_event: Dict[str, int] = {}
+    for alert in alerts:
+        key = str(alert.get('event') or alert.get('id') or 'unknown')
+        by_event[key] = by_event.get(key, 0) + 1
+    gov = health.get('governance_control_plane') or {}
+    status = 'unavailable' if gov.get('available') is False else (
+        'critical' if critical else ('degraded' if warning else 'healthy'))
+    slo = {
+        'status': status,
+        'healthy': not alerts,
+        'alerts_total': len(alerts),
+        'critical_alerts': critical,
+        'warning_alerts': warning,
+        'by_event': by_event,
+        'checks': {
+            'package_failed': int(
+                (health.get('package_deployments') or {}).get('failed') or 0),
+            'package_partial': int(
+                (health.get('package_deployments') or {}).get('partial') or 0),
+            'seed_failed': int(
+                (health.get('seed_deployments') or {}).get('failed') or 0),
+            'expired_pending_approvals': int(
+                gov.get('expired_pending_approvals') or 0),
+            'failed_changes': int(gov.get('failed_changes') or 0),
+            'failed_rollouts': int(
+                ((gov.get('rollouts') or {}).get('by_status') or {})
+                .get('failed') or 0),
+            'break_glass_count': int(gov.get('break_glass_count') or 0),
+        },
+    }
+    return {
+        'schema_version': '1.0',
+        'generated_at': datetime.now(timezone.utc).isoformat(
+            timespec='seconds'),
+        'tenant_id': tenant_id,
+        'env': env,
+        'ok': not alerts,
+        'slo': slo,
+        'alerts': alerts,
+        'health': health,
+    }
 
 
 def governance_otel_attributes(summary: Optional[Mapping[str, Any]]

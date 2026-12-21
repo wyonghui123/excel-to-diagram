@@ -77,6 +77,9 @@ install_cron_jobs() {
 
 # 每月1日 04:00 执行恢复演练并归档报告到 var/drills/ (A9)
 0 4 1 * * root cd ${APP_DIR} && if [ -f .env ]; then set -a; . ./.env; set +a; fi; DEPLOY_ENV=${TOPOLOGY_ENV} ${PYTHON_BIN} scripts/recover_db.py --drill --report var/drills/\$(date +\%Y-\%m-\%d)-restore-drill.json >> logs/restore-drill.log 2>&1
+
+# 每天 03:20 治理审计 append-only 触发器校验 + 链式 WORM 归档 (L23 23.19)
+20 3 * * * root cd ${APP_DIR} && if [ -f .env ]; then set -a; . ./.env; set +a; fi; ${PYTHON_BIN} -m meta.tools.governance_audit_worm --ensure-triggers --verify --archive --environment ${TOPOLOGY_ENV} --json >> logs/governance-worm.log 2>&1
 EOF
     mv "$tmp_file" "$CRON_FILE"
     chmod 644 "$CRON_FILE"
@@ -92,6 +95,7 @@ EOF
     echo "  - 每小时 数据库备份 (保留1天)"
     echo "  - 每周日 03:00 完整备份 (保留30天)"
     echo "  - 每月1日 04:00 恢复演练 (报告归档 var/drills/)"
+    echo "  - 每天 03:20 治理审计不可变触发器校验 + WORM 归档"
 
     # [A9] 安装生效校验（权限 0644/root、内容语法、full+db 任务）并记录状态
     if ! "$PYTHON_BIN" "$BACKUP_OPS" scheduler-record --env "$TOPOLOGY_ENV" \

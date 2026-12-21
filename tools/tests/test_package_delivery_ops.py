@@ -228,6 +228,41 @@ def test_governance_health_alerts_and_otel(tmp_path):
         conn.close()
 
 
+def test_governance_operations_alerts_for_expired_approval_and_failed_change(tmp_path):
+    db_path = _build_ops_db(tmp_path)
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute(
+            "INSERT INTO governance_approval_requests "
+            "(change_request_id, action, status, plan_hash, expires_at) "
+            "VALUES (1, 'approve', 'pending', 'h', '2000-01-01T00:00:00+00:00')")
+        conn.execute(
+            "INSERT INTO governance_change_requests "
+            "(change_code, change_type, status, plan_hash) "
+            "VALUES ('C1', 'extension_package', 'failed', 'h')")
+        conn.execute(
+            "INSERT INTO governance_change_requests "
+            "(change_code, change_type, status, plan_hash) "
+            "VALUES ('C2', 'extension_package', 'partially_applied', 'h')")
+        conn.commit()
+        ds = _SqliteDs(conn)
+        summary = ops.collect_package_delivery_health(ds)
+        alert_ids = {alert['id'] for alert in summary['alerts']}
+        assert {'approval_expired', 'change_apply_failed',
+                'change_partial'} <= alert_ids
+        gov = summary['governance_control_plane']
+        assert gov['expired_pending_approvals'] == 1
+        assert gov['failed_changes'] == 1
+        assert gov['partial_changes'] == 1
+        report = ops.collect_governance_operations_report(ds)
+        assert report['ok'] is False
+        assert report['slo']['status'] == 'critical'
+        assert report['slo']['critical_alerts'] >= 1
+        assert 'approval_expired' in report['slo']['by_event']
+    finally:
+        conn.close()
+
+
 def test_event_mapping_positive_and_negative():
     alert = ops.map_package_delivery_event({
         'event': 'package_deploy_failed',
