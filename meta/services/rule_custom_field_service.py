@@ -56,6 +56,12 @@ def _json_dumps(value: Any) -> str:
     return json.dumps(list(value or []), ensure_ascii=False)
 
 
+def _is_missing_table_error(exc: Exception) -> bool:
+    """旧库/测试库未建表（SQLite: no such table；PG: relation ... does not exist）。"""
+    msg = str(exc).lower()
+    return 'no such table' in msg or 'does not exist' in msg
+
+
 def _row_to_dict(row: Any) -> Dict[str, Any]:
     if isinstance(row, dict):
         data = dict(row)
@@ -143,7 +149,7 @@ class RuleCustomFieldService:
         try:
             rows = self._query(sql, tuple(params))
         except Exception as exc:  # noqa: BLE001 - 旧库/测试库未建表时按空处理
-            if 'no such table' in str(exc).lower():
+            if _is_missing_table_error(exc):
                 return []
             raise
         return [_row_to_dict(row) for row in rows]
@@ -470,7 +476,7 @@ class RuleCustomFieldService:
                 "WHERE object_id = ? AND status IN ('draft', 'active') "
                 "ORDER BY code, id", (str(object_id),))
         except Exception as exc:  # noqa: BLE001
-            if 'no such table' in str(exc).lower():
+            if _is_missing_table_error(exc):
                 return []
             raise
         refs: List[Dict[str, Any]] = []
@@ -481,7 +487,7 @@ class RuleCustomFieldService:
                     'SELECT condition_json, output_json FROM decision_table_entries '
                     'WHERE table_id = ? ORDER BY seq, id', (table.get('id'),))
             except Exception as exc:  # noqa: BLE001
-                if 'no such table' in str(exc).lower():
+                if _is_missing_table_error(exc):
                     break
                 raise
             used = set()
@@ -519,7 +525,7 @@ class RuleCustomFieldService:
                 "AND p.status IN ('draft', 'active') ORDER BY p.code" %
                 placeholders, tuple(sorted(names)))
         except Exception as exc:  # noqa: BLE001
-            if 'no such table' in str(exc).lower():
+            if _is_missing_table_error(exc):
                 policies = []
             else:
                 raise
@@ -576,7 +582,7 @@ def load_active_custom_fields_map(
     except RuleCustomFieldError:
         return {}
     except Exception as exc:  # noqa: BLE001
-        if 'no such table' in str(exc).lower():
+        if _is_missing_table_error(exc):
             return {}
         raise
     grouped: Dict[str, List[Dict[str, Any]]] = {}

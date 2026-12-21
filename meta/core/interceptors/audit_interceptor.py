@@ -183,11 +183,15 @@ class AuditInterceptor(Interceptor):
         table_name = context.meta_object.table_name
         object_id = context.object_id
         
-        cursor = context.data_source.execute(
-            f"SELECT * FROM {table_name} WHERE id = ?",
-            [object_id]
-        )
-        row = cursor.fetchone()
+        try:
+            cursor = context.data_source.execute(
+                f"SELECT * FROM {table_name} WHERE id = ?",
+                [object_id]
+            )
+            row = cursor.fetchone()
+        except Exception:
+            # 非法 id（如 PG 整型列收到 'invalid'）按"记录不存在"处理，与 SQLite 语义一致
+            return {}
         
         if row:
             if isinstance(row, dict):

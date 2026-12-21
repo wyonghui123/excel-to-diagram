@@ -74,7 +74,24 @@ CREATE TABLE IF NOT EXISTS approval_policy_conditions (
 """
 
 
+_PG_DS_CACHE = {}
+
+
+def _is_pg_backend():
+    from meta.core import db_backends as _db
+    return _db.resolve_test_backend() != _db.BACKEND_SQLITE
+
+
 def init_rule_ops_db(db_path: Path) -> sqlite3.Connection:
+    if _is_pg_backend():
+        from meta.tests import test_db_support as _tds
+        conn = _tds.new_compat_conn('rule_ops.db')
+        adapter = getattr(conn, '_adapter', conn)
+        v619.migrate_pg(adapter)
+        conn.executescript(_DDL)
+        conn.commit()
+        _PG_DS_CACHE[str(db_path)] = adapter
+        return conn
     db_path = Path(db_path)
     sqlite3.connect(str(db_path)).close()
     v619.migrate(db_path)
@@ -85,6 +102,12 @@ def init_rule_ops_db(db_path: Path) -> sqlite3.Connection:
 
 
 def make_sqlite_data_source(db_path: Path):
+    if _is_pg_backend():
+        adapter = _PG_DS_CACHE.get(str(db_path))
+        if adapter is None:
+            from meta.tests import test_db_support as _tds
+            adapter = _tds.make_ds(Path(db_path).parent, Path(db_path).name)
+        return adapter
     from meta.core.datasource import get_data_source
     return get_data_source('sqlite', database=str(db_path))
 

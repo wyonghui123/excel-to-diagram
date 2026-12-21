@@ -31,12 +31,14 @@ def _claim_ids(ds) -> List[int]:
     return [int(row[0]) for row in rows]
 
 
-def run(mode: str, db_path: str, claim_id: Any = None) -> Dict[str, Any]:
+def run(mode: str, db_path: str, claim_id: Any = None,
+        ds: Any = None) -> Dict[str, Any]:
     from meta.services.expense_projection_service import (
         rebuild_claim_projections,
         verify_claim_projections,
     )
-    ds = _adapter(db_path)
+    if ds is None:
+        ds = _adapter(db_path)
     ids = [int(claim_id)] if claim_id not in (None, '') else _claim_ids(ds)
     diffs: List[Dict[str, Any]] = []
     for cid in ids:

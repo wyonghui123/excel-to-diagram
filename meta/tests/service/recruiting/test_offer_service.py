@@ -117,7 +117,8 @@ def test_accept_offer_hires_candidate_and_is_idempotent(db, make_issued_offer):
 
     employee = db.ds.query(
         'SELECT * FROM employees WHERE id = ?', [result['employee_id']])[0]
-    assert employee['hire_date'] == '2026-03-01'
+    assert str(employee['hire_date']) == '2026-03-01' or str(
+        employee['hire_date']).startswith('2026-03-01 00:00:00')
 
     parties = db.ds.query('SELECT * FROM parties WHERE id = ?',
                           [result['person_id']])[0]
@@ -289,3 +290,23 @@ def test_duplicate_hire_for_same_candidate_rejected(db, recruiting_seed,
     second = db.ds.query('SELECT * FROM offers WHERE id = ?',
                          [offers[1]['offer_id']])[0]
     assert not second['hire_employee_id']
+
+# --- P2 PG 兼容（批 60）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    seed = request.getfixturevalue('platform_migrated_seed')
+    from meta.tests import test_db_support as _p2_tds
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()
