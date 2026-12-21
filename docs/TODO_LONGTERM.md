@@ -530,7 +530,7 @@
 ## L22: 多租户 SaaS Transport 控制面与 AI Agent 治理（2026-12-20 记录）
 
 > 来源：2026-12-20 头部产品对标研究（SAP BTP / Salesforce 2GP / ServiceNow / Power Platform / Argo CD & Rollouts / Sigstore / OPA / GitHub Copilot / Claude Code / MCP）。
-> 状态：2026-12-20 评审已确认并落码（D-01..D-14 与 5 个开放问题按 Spec 建议确认）：Phase 0 已完成（PR-0.1/0.2 `e9fe4fa5`、PR-0.3 `bdb76a2b`）；Phase 1 PR-1.1 已完成（`7c3b7beb`），PR-1.2 已完成（`446efa22`），PR-1.3 已完成（`ca887eb7`），PR-1.4/1.5 已完成（`763be488`，registry+Agent 治理），PR-1.6 已完成（`b3a51348`，ops 接线），PR-1.7 已完成（`6d565196`，live E2E 隔离环境用例，缺失 `E2E_BASE_URL`/`E2E_DB_PATH` 自动 skip）。Phase 1 代码/测试/文档齐备；live E2E 需在隔离环境配置后实跑。
+> 状态：2026-12-20 评审已确认并落码（D-01..D-14 与 5 个开放问题按 Spec 建议确认）：Phase 0 已完成（PR-0.1/0.2 `e9fe4fa5`、PR-0.3 `bdb76a2b`）；Phase 1 PR-1.1 已完成（`7c3b7beb`），PR-1.2 已完成（`446efa22`），PR-1.3 已完成（`ca887eb7`），PR-1.4/1.5 已完成（`763be488`，registry+Agent 治理），PR-1.6 已完成（`b3a51348`，ops 接线），PR-1.7 已完成（`6d565196`，live E2E 隔离环境用例，缺失 `E2E_BASE_URL`/`E2E_DB_PATH` 自动 skip）。Phase 1 代码/测试/文档齐备；live E2E 已于 2026-12-21 在隔离库+本地服务实跑 3 passed（隔离进程/目录已清理）。
 > 文档 SSOT：[spec-saas-transport-agent-governance-2026-12-20.md](./specs/spec-saas-transport-agent-governance-2026-12-20.md)（对象模型/状态机/API/表契约/任务 TG-0..TG-3/验收/风险）。TODO 只做状态与链接。
 
 - [x] **22.1 Phase 0 契约与守卫**（TG-0.1..0.6）：控制面纯契约 owner、D6/边界评审与 flag 词表、只读投影 PoC、权限单源方案、文档/索引接线、迁移声明链与 `migration_lint` 接入 `metadata_gate`（PR-0.1/0.2 `e9fe4fa5`、PR-0.3 `bdb76a2b`）；无新表/API。
@@ -540,7 +540,7 @@
   - [x] PR-1.3 TG-1.2（`ca887eb7`）：迁移 v637 `rollout_plans`/`rollout_steps` + v640 `feature_flag_targeting_rules` + YAML/运行时登记；`FleetRolloutService`（环顺序/租户隔离/健康门控 fail-closed/暂停续跑只跑 pending+failed/自动回退/取消）；`resolve_release_flag_for`（确定性万分比分桶/优先级/fail-closed）与 `ReleaseFlagService` 定向规则读写；`/rollouts/{id}/start|pause|resume|cancel|rollback` 路由与 `/changes/{code}/execute` rings 联动；迁移/服务/API 测试 11+7 passed。
   - [x] PR-1.4/PR-1.5 TG-1.3/TG-1.4（`763be488`）：迁移 v638 `package_registry_artifacts` + v639 `agent_principals/agent_runs/agent_tool_invocations` + YAML/`RUNTIME_MANAGED_TABLES`；`PackageRegistryService`（同版本不同 sha256 拒绝/同摘要幂等/验签策略/生命周期与撤销/semver 依赖 fail-closed）；`AgentGovernanceService`（主体/run/工具证据 append-only、默认 read_only、scope/自治/预算/有效变更绑定、无 token/prompt/密钥入库）；EP `dependencies` 校验与安装态冻结；registry 4 路由 + agent/runs 6 路由（分项 feature flag 控制）；迁移/服务/API 测试 3+4+5+8 passed。
   - [x] PR-1.6 TG-1.5（`b3a51348`）：`package_delivery_ops` 备份覆盖清单/恢复演练校验纳入治理控制面 11 表、健康摘要 `governance_control_plane`、事件映射（`governance_store_unavailable`/`governance_rollout_failed`/`break_glass_used`）、`governance_otel_attributes` 白名单属性；不新增阈值；`tools/tests/test_package_delivery_ops.py` 9 passed。
-  - [x] PR-1.7 TG-1.6（`6d565196`）：新增 `meta/tests/e2e/test_governance_live_e2e.py`（`E2E_BASE_URL`/`E2E_DB_PATH` 隔离库+本地 HTTP；缺失自动 skip，不污染主库）；`test.py --file` 3 skipped 通过；隔离环境执行步骤见 Spec §17.6/§17.8。
+  - [x] PR-1.7 TG-1.6（`6d565196`）：新增 `meta/tests/e2e/test_governance_live_e2e.py`（`E2E_BASE_URL`/`E2E_DB_PATH` 隔离库+本地 HTTP；缺失自动 skip，不污染主库）；`test.py --file` 3 skipped 通过；隔离环境执行步骤见 Spec §17.6/§17.8；2026-12-21 隔离库+本地服务实跑 3 passed，临时服务与隔离目录已清理。
 - [ ] **22.3 Phase 2 P1**（TG-2.1..2.6）：CP 回滚对称/租户升级预览、迁移续跑与依赖运行时、OTel/SLO/DLQ、WORM 审计与租户级恢复、环境差异/密钥引用治理、Schema 演进与迁移柔性强化（TG-2.6）。
 - [ ] **22.4 Phase 3 P2**（TG-3.1..3.3）：CLI/SDK/scaffold、租户模拟器、发布者门户/包目录/许可/Usage。
 

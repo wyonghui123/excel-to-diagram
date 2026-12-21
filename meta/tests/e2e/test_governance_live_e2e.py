@@ -139,12 +139,18 @@ def test_agent_scope_and_readonly_deny_live(client):
     run_id = run_body['data']['id']
     write_status, write_body = client.call(
         'POST', '/api/v2/governance/runs/%s/tool-calls' % run_id,
-        {'evidence': {'tool_name': 'write_tool', 'args_hash': 'a' * 64},
+        {'evidence': {
+            'tool_name': 'write_tool', 'args_hash': 'a' * 64,
+            'decision_effect': 'allow', 'status': 'succeeded',
+            'duration_ms': 5},
          'action': 'execute'})
     assert write_status == 403
     assert write_body['code'] == 'AGENT_AUTONOMY_EXCEEDED'
     read_status, read_body = client.call(
         'POST', '/api/v2/governance/runs/%s/tool-calls' % run_id,
-        {'evidence': {'tool_name': 'read_file', 'args_hash': 'b' * 64},
+        {'evidence': {
+            'tool_name': 'read_file', 'args_hash': 'b' * 64,
+            'decision_effect': 'allow', 'status': 'succeeded',
+            'duration_ms': 5},
          'action': 'read'})
     assert read_status == 200, read_body

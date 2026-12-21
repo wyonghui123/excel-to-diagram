@@ -926,7 +926,7 @@ step running → 调执行面（单租户 apply/install/upgrade/seed/flag）
 > 优先级：P0 = 触发后首批；P1/P2 为后续阶段。任务默认状态 `未开始（受触发门禁）`；Phase 0 可在评审后先行。每项完成必须附验收命令输出/测试证据，且不弱化既有门禁。
 > **文件级实现蓝图、函数签名、迁移/API/测试接线与 PR 切片见 §17**（2026-12-20 基础设施复核后新增）。
 
-> 进度（2026-12-20）：评审已确认并落码——Phase 0（TG-0.1..0.6）已完成（`e9fe4fa5`、`bdb76a2b`）；Phase 1 TG-1.1 已完成（`7c3b7beb`，PR-1.1），PR-1.2 执行面审批收敛已完成（`446efa22`），PR-1.3/TG-1.2 舰队发布+定向 flag 已完成（`ca887eb7`），PR-1.4/PR-1.5 TG-1.3/TG-1.4 registry+Agent 治理已完成（`763be488`），PR-1.6/TG-1.5 ops 接线已完成（`b3a51348`），PR-1.7/TG-1.6 live E2E 隔离环境用例已完成（`6d565196`；缺失隔离环境自动 skip，需配置 `E2E_BASE_URL`/`E2E_DB_PATH` 后实跑）。Phase 1 代码/测试/文档完成。
+> 进度（2026-12-20）：评审已确认并落码——Phase 0（TG-0.1..0.6）已完成（`e9fe4fa5`、`bdb76a2b`）；Phase 1 TG-1.1 已完成（`7c3b7beb`，PR-1.1），PR-1.2 执行面审批收敛已完成（`446efa22`），PR-1.3/TG-1.2 舰队发布+定向 flag 已完成（`ca887eb7`），PR-1.4/PR-1.5 TG-1.3/TG-1.4 registry+Agent 治理已完成（`763be488`），PR-1.6/TG-1.5 ops 接线已完成（`b3a51348`），PR-1.7/TG-1.6 live E2E 隔离环境用例已完成（`6d565196`；缺失隔离环境自动 skip；2026-12-21 在隔离库+本地 HTTP 服务实跑 3 passed，临时服务/目录已清理）。Phase 1 代码/测试/文档完成。
 
 ### Phase 0：契约与守卫（无运行时表/API；可先启动）
 
@@ -1255,7 +1255,7 @@ python d:\filework\test.py --file meta\tests\e2e\test_governance_live_e2e.py   #
 | **PR-1.4** | `v638` registry + `PackageRegistryService` + 路由 + EP `dependencies` 校验/安装态冻结 | PR-1.1 | TG-1.3 验收；验签 mock/不可变/依赖解析；旧 manifest 兼容 | ✅ `763be488` |
 | **PR-1.5** | `v639` agent 三表 + `AgentGovernanceService` + 路由 + 与 change/policy 关联 | PR-1.1、PR-0.3 | TG-1.4 验收；负向优先；无 prompt/密钥入库 | ✅ `763be488` |
 | **PR-1.6** | ops/可观测接线（`package_delivery_ops` 覆盖清单/事件映射/健康摘要，`recover_db` 演练校验，OTel 属性） | PR-1.1~1.5 | TG-1.5 验收；不新增阈值；拓扑/告警回归 | ✅ `b3a51348` |
-| **PR-1.7** | governance live E2E（独立隔离库/服务）+ runbook 增补 | PR-1.1~1.6 | TG-1.6 验收；`test.py --file` 可信通过；隔离库清理 | ✅ `6d565196`（缺失隔离环境自动 skip，需配 `E2E_BASE_URL`/`E2E_DB_PATH` 实跑） |
+| **PR-1.7** | governance live E2E（独立隔离库/服务）+ runbook 增补 | PR-1.1~1.6 | TG-1.6 验收；`test.py --file` 可信通过；隔离库清理 | ✅ `6d565196`（缺失隔离环境自动 skip；2026-12-21 隔离库实跑 3 passed，隔离环境已清理） |
 
 依赖原则：PR-0.x 全部无运行时表，可先合；PR-1.1 是数据/服务/API 基座；PR-1.2 可在 PR-1.1 合并后独立验证收敛；PR-1.3~1.5 彼此无硬依赖但共享 PR-1.1 基座，按 D-01 评审优先级顺序合入；每个 PR 合入时对应 flag 仍保持默认 off，按 §7/§14 灰度步骤单独开。
 
