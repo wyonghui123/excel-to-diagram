@@ -170,6 +170,7 @@
 
 | 日期 | 变更人 | 变更内容 |
 |------|--------|----------|
+| 2026-12-21 | AI Assistant | **L23 A（23.1–23.3）完成**（代码 `78a859e5` + `64d8ee23` + `d8676c72`）：治理迁移重编 v666/v667 + 合并主干售后迁移重编 v668–v670 消除重复版本；v643 补 `requires_tables/prerequisites/migrate_pg/downgrade`；v617–v665 清理 AUTOINCREMENT/PRAGMA/sqlite_master/strftime 并补 6 契约函数与 PG 兼容；CI `schema-check` 触发路径/步骤与 pre-commit 新增迁移硬门禁（重复版本/6 契约函数/migrate_pg/lint）+ 门禁自测；`migration_equivalence --check` 恢复 PASS（0 差异 / 0 failed，补齐迁移回放/种子闭包/schema 自愈）；`metadata_gate` 迁移与 schema 相关 9 步全绿；`test_migrations_contracts` 33 passed / 4 skipped |
 | 2026-12-20 | AI Assistant | **新增 L22 多租户 SaaS Transport 控制面与 AI Agent 治理**: 细化 spec `docs/specs/spec-saas-transport-agent-governance-2026-12-20.md`（薄控制面/审批策略/舰队渐进发布/制品供应链/Agent 治理/任务 TG-0..TG-3/验收矩阵）；Phase 0 可先启动，Phase 1+ 受 ADR-0002 D6 触发判定约束 |
 | 2026-12-20 | AI Assistant | **L18 18.1/18.2 完成**: `drift_check` 修复系统列误报/跳过视图与运行期表/尊重 `--local`/`--strict` 仅对基线外新增 drift 阻断；新增 `drift_check_baseline.json` 存量豁免与 CI `Schema drift guard`；刷新 `.drift_report.json`；`schema_lint` 增 LINT-9 单库裸表名唯一性守卫 + `test_drift_and_table_naming.py` |
 | 2026-12-20 | AI Assistant | **L18 18.3/18.4/18.5 完成**: 删除死字段 `MetaField.data_quality_rules`（`skip_auto_menu` 已实现）；`server.py` 明确自动菜单 INSERT OR IGNORE → 手工声明 UPSERT 覆盖的单一归属/顺序约定；复核 `allowed_platform_modules` 加载期强制（APP-002/FR-011）为既有实现 |
@@ -555,9 +556,9 @@
 
 ### A. P0 迁移去重与契约补齐
 
-- [ ] **23.1 迁移去重**：处理 v638/v639 重复版本（`package_registry_tables` vs `quality_sampling_policy_seed`；`agent_governance_tables` vs `quality_sampling_columns`），按合并顺序重编一方迁移号并同步测试/探针/文档/schema 基线；`migration_policy` 不再报重复版本。
-- [ ] **23.2 迁移契约与 PG 补齐**：补 `v643__quality_calibration_tables.py` 缺失的 `requires_tables/prerequisites/migrate_pg/downgrade`；清理 v617–v648 被 `migration_policy` 标记的 `AUTOINCREMENT`/`PRAGMA`/`sqlite_master`/`strftime()` 违规（逐项改 owner API 或登记合规基线）；`migration_equivalence` 恢复通过。
-- [ ] **23.3 CI 硬门禁**：把 duplicate-version、迁移契约函数完整性、`migrate_pg` 检查纳入提交前/CI 阻断；补门禁自测（重复版本/缺函数必须 FAIL）；`metadata_gate` 全绿。
+- [x] **23.1 迁移去重**（`78a859e5` + `64d8ee23` + `d8676c72`）：治理侧 `package_registry_tables`/`agent_governance_tables` 重编为 `v666__package_registry_tables.py`/`v667__agent_governance_tables.py`（质量侧 v638/v639 保持，不破坏 v641–v648 依赖顺序；同步测试/文档/schema 注释）；合并主干新增的售后重复迁移重编为 `v668__after_sale_p0_params.py`/`v669__case_evidence.py`/`v670__channel_after_sale_links.py` 并同步测试 import；`duplicate_version_report()` 0 违规；`test_migrations_contracts` 对齐 `KNOWN_DUPLICATE_VERSION_COUNTS`（v608 存量 2 文件为已知基线豁免，新增第三份仍阻断）。
+- [x] **23.2 迁移契约与 PG 补齐**（`78a859e5` + `64d8ee23` + `d8676c72`）：v643 补 `requires_tables/prerequisites/migrate_pg(data_source)/downgrade`（PG 走 `SchemaGenerator('postgresql')`+`PgMigrationConn`）；v617–v648 清理 `AUTOINCREMENT`（`_migration_schema.sqlite_ddl_with_autoincrement`）/`PRAGMA`/`sqlite_master`/`strftime()` 改 helper owner API；同步合并主干 v649–v665 补齐 6 契约函数与 PG 兼容（`_migration_schema.migrate_ddl` 处理 SQLite/PG 自增差异）；2026-12-21 收尾（`d8676c72`）`migration_equivalence --check` 恢复 PASS（0 差异 / 0 failed）：修复 v607/v608/v622/v623/v625/v626/v651/v655/v659/v650/v662 等回放/DDL/CHECK/视图/触发器/种子漂移；`SchemaMigrator` 补 YAML 索引对账、冗余行内 UNIQUE 清理与 FK 重建后触发器恢复；v581/v584 用 `meta/config/seed_closure_baseline_20261216.json` 冻结基线种子闭包，v465 执行点对齐基线之后与新迁移之前；`test_migrations_contracts` 33 passed / 4 skipped。
+- [x] **23.3 CI 硬门禁**（`78a859e5` + `d8676c72`）：`pg_compatibility_report` 对 v617+ 迁移强制 6 契约函数齐全（`requires_tables/prerequisites/migrate/verify/rollback/migrate_pg`），缺一即以 `missing contract function` 阻断；`schema-check.yml` 触发路径补 `meta/migrations/**` 与 policy/gate/lint 文件，步骤扩为 `migration_policy,migration_lint`；`.pre-commit-config.yaml` 新增 `migration-policy-gate`；补门禁自测（重复版本 FAIL、缺函数 FAIL）；`metadata_gate` 子进程超时放宽至 1800s 覆盖等价性冷缓存重建；干净验证工作树（`d8676c72`）`metadata_gate` 迁移/schema 相关步骤（`declaration_gate`/`schema_lint`/`sync_schema_sqlite`/`sync_schema_pg`/`capability_matrix`/`migration_equivalence`/`rule_model_audit`/`migration_policy`/`migration_lint`）全绿。
 - 验收：CI 不可绕过，近期迁移可在 SQLite 与 PostgreSQL 路径完整回放。
 
 ### B. P0 rollout/rollback 真实执行适配
