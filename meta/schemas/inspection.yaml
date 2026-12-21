@@ -603,6 +603,51 @@ fields:
     semantics:
       meaning: 无计划策略取值
 
+  # P2-4b（T-Q7b）：设备校准快照（建检时解析一次并写入，门禁与追溯只读快照，不回读计划）
+  - id: instrument_id
+    name: 检验仪器快照
+    type: integer
+    db_column: instrument_id
+    nullable: true
+    description: 检验用测量/试验设备快照（来源计划头 instrument_id / 建检入参；pending 可补录，in_progress 起锁定）
+    semantics:
+      meaning: 检验仪器快照
+      readonly_always: true
+      display:
+        type: association
+        target_type: equipment
+        display_field: equipment_no
+      filterable: true
+      filter_type: relation
+      filter_label: 检验仪器
+    ui:
+      widget: select
+      relation: equipment
+      clearable: true
+      editable: false
+
+  - id: equipment_id
+    name: 被检设备快照
+    type: integer
+    db_column: equipment_id
+    nullable: true
+    description: 被检/校准对象设备快照（来源计划头 equipment_id / 建检入参；pending 可补录，in_progress 起锁定）
+    semantics:
+      meaning: 被检设备快照
+      readonly_always: true
+      display:
+        type: association
+        target_type: equipment
+        display_field: equipment_no
+      filterable: true
+      filter_type: relation
+      filter_label: 被检设备
+    ui:
+      widget: select
+      relation: equipment
+      clearable: true
+      editable: false
+
   - id: status
     name: 状态
     type: string
@@ -789,19 +834,19 @@ field_policies:
     when: {state: [pending]}
     effect: readonly
   - id: inspection_in_progress_readonly
-    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value]
+    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, instrument_id, equipment_id]
     when: {state: [in_progress]}
     effect: readonly
   - id: inspection_accepted_readonly
-    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, result, disposition, disposition_note, ended_at, accepted_qty, rejected_qty, note]
+    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, instrument_id, equipment_id, result, disposition, disposition_note, ended_at, accepted_qty, rejected_qty, note]
     when: {state: [accepted]}
     effect: readonly
   - id: inspection_rejected_readonly
-    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, result, disposition, disposition_note, ended_at, accepted_qty, rejected_qty, note]
+    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, instrument_id, equipment_id, result, disposition, disposition_note, ended_at, accepted_qty, rejected_qty, note]
     when: {state: [rejected]}
     effect: readonly
   - id: inspection_cancelled_readonly
-    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, ended_at, note]
+    fields: [inspection_no, inspection_type, source_doc_type, source_doc_id, source_line_id, source_doc_no, source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty, quality_status_before, scope_type, active_scope_key, sampling_method, sample_size, sample_qty_per_unit, sampling_quantity, sample_uom, serial_disposition_mode, inspection_date, started_at, plan_id, plan_version, plan_priority, plan_specificity_rank, matched_reason, policy_value, instrument_id, equipment_id, ended_at, note]
     when: {state: [cancelled]}
     effect: readonly
 
@@ -961,6 +1006,20 @@ relations:
     source_field: plan_id
     target_field: id
     cardinality: N:1
+  - id: inspection_to_instrument
+    name: 检验仪器
+    type: reference
+    target: equipment
+    source_field: instrument_id
+    target_field: id
+    cardinality: N:1
+  - id: inspection_to_equipment
+    name: 被检设备
+    type: reference
+    target: equipment
+    source_field: equipment_id
+    target_field: id
+    cardinality: N:1
 
 # 状态目录（与 status 字段 enum_values 同口径）
 states:
@@ -1055,6 +1114,7 @@ ui_view_config:
           - fields: [plan_id, plan_version]
           - fields: [plan_priority, plan_specificity_rank]
           - fields: [matched_reason, policy_value]
+          - fields: [instrument_id, equipment_id]
       - title: 判定与处置
         columns:
           - fields: [result, disposition]
@@ -1077,7 +1137,8 @@ ui_view_config:
                  sampling_method, sample_size, sample_qty_per_unit,
                  sampling_quantity, sample_uom, serial_disposition_mode,
                  plan_id, plan_version, plan_priority, plan_specificity_rank,
-                 matched_reason, policy_value, status, result, disposition,
+                 matched_reason, policy_value, instrument_id, equipment_id,
+                 status, result, disposition,
                  disposition_note, accepted_qty, rejected_qty, inspection_date,
                  started_at, ended_at, note, created_at, updated_at]
   child_sections:

@@ -287,6 +287,41 @@ fields:
       relation: equipment
       clearable: true
 
+  # P2-4b（T-Q7b）：检验用测量/试验设备（量具/仪器）；与 equipment_id（被检对象）分列
+  - id: instrument_id
+    name: 检验仪器
+    type: integer
+    db_column: instrument_id
+    nullable: true
+    description: 检验用测量/试验设备（量具/仪器，区别于被检对象 equipment_id）；门禁目标由参数 quality.inspection.calibration_gate_target 控制；值帮助建议按 quality.calibration.instrument_kinds（默认 INSPECTION）筛选
+    semantics:
+      meaning: 检验仪器引用
+      filterable: true
+      filter_type: relation
+      filter_label: 检验仪器
+      display:
+        type: association
+        target_type: equipment
+        display_field: equipment_no
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: equipment
+        value_field: id
+        display_field: equipment_no
+        code_field: equipment_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+    ui:
+      widget: select
+      relation: equipment
+      clearable: true
+
   - id: supplier_id
     name: 供应商
     type: integer
@@ -545,15 +580,15 @@ field_policies:
     when: {state: [draft]}
     effect: readonly
   - id: inspection_plan_approved_readonly
-    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, supplier_id, supplier_site_id, priority, approved_at, approved_by, sampling_method, sample_size, sample_qty_per_unit, sampling_percentage]
+    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, instrument_id, supplier_id, supplier_site_id, priority, approved_at, approved_by, sampling_method, sample_size, sample_qty_per_unit, sampling_percentage]
     when: {state: [approved]}
     effect: readonly
   - id: inspection_plan_on_hold_readonly
-    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, supplier_id, supplier_site_id, priority, sampling_method, sample_size, sample_qty_per_unit, sampling_percentage]
+    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, instrument_id, supplier_id, supplier_site_id, priority, sampling_method, sample_size, sample_qty_per_unit, sampling_percentage]
     when: {state: [on_hold]}
     effect: readonly
   - id: inspection_plan_obsolete_readonly
-    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, supplier_id, supplier_site_id, priority, approved_scope_key, approved_at, approved_by, note, sampling_method, sample_size, sample_qty_per_unit, sampling_percentage]
+    fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id, equipment_id, instrument_id, supplier_id, supplier_site_id, priority, approved_scope_key, approved_at, approved_by, note, sampling_method, sample_size, sample_qty_per_unit, sampling_percentage]
     when: {state: [obsolete]}
     effect: readonly
 
@@ -638,6 +673,8 @@ indexes:
     name: idx_inspection_plan_org_category_status
   - fields: [equipment_id]
     name: ix_inspection_plans_equipment
+  - fields: [instrument_id]
+    name: ix_inspection_plans_instrument
 
 relations:
   - id: inspection_plan_to_org
@@ -666,6 +703,13 @@ relations:
     type: reference
     target: equipment
     source_field: equipment_id
+    target_field: id
+    cardinality: N:1
+  - id: inspection_plan_to_instrument
+    name: 检验仪器
+    type: reference
+    target: equipment
+    source_field: instrument_id
     target_field: id
     cardinality: N:1
   - id: inspection_plan_to_item_category
@@ -727,6 +771,11 @@ ui_view_config:
         render_as: association
         target_type: equipment
         display_field: equipment_no
+      - field: instrument_id
+        width: 150
+        render_as: association
+        target_type: equipment
+        display_field: equipment_no
       - field: supplier_id
         width: 160
         render_as: association
@@ -781,8 +830,9 @@ ui_view_config:
         columns:
           - fields: [org_id, item_id]
           - fields: [item_category_id, equipment_id]
-          - fields: [supplier_id, supplier_site_id]
-          - fields: [priority, version]
+          - fields: [instrument_id, supplier_id]
+          - fields: [supplier_site_id, priority]
+          - fields: [version]
       - title: 抽样策略（空 = 继承控制参数）
         columns:
           - fields: [sampling_method, sample_size]
@@ -799,7 +849,7 @@ ui_view_config:
         label: 基本信息
         type: fields
         fields: [plan_no, name, inspection_type, org_id, item_id, item_category_id,
-                 equipment_id, supplier_id, supplier_site_id, priority,
+                 equipment_id, instrument_id, supplier_id, supplier_site_id, priority,
                  sampling_method, sample_size, sample_qty_per_unit, sampling_percentage,
                  version, status,
                  approved_scope_key, approved_at, approved_by, note,

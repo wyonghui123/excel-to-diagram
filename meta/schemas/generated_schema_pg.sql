@@ -5136,6 +5136,8 @@ CREATE TABLE IF NOT EXISTS inspections (
     plan_specificity_rank INTEGER,
     matched_reason VARCHAR(40),
     policy_value VARCHAR(20),
+    instrument_id INTEGER,
+    equipment_id INTEGER,
     status VARCHAR(20) NOT NULL DEFAULT 'pending',
     result VARCHAR(10),
     disposition VARCHAR(20),
@@ -5209,6 +5211,7 @@ CREATE TABLE IF NOT EXISTS inspection_plans (
     org_id INTEGER NOT NULL,
     item_id INTEGER,
     item_category_id INTEGER,
+    instrument_id INTEGER,
     supplier_id INTEGER,
     supplier_site_id INTEGER,
     priority INTEGER NOT NULL DEFAULT 100,
@@ -15513,6 +15516,7 @@ CREATE INDEX IF NOT EXISTS idx_inspection_plan_org_item_status ON inspection_pla
 CREATE INDEX IF NOT EXISTS idx_inspection_plan_org_category_status ON inspection_plans(tenant_id, org_id, item_category_id, status);
 CREATE INDEX IF NOT EXISTS idx_inspection_plans_tenant ON inspection_plans(tenant_id);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_inspection_plans_uid ON inspection_plans(uid);
+CREATE INDEX IF NOT EXISTS ix_inspection_plans_instrument ON inspection_plans(tenant_id, instrument_id);
 
 -- Indexes for 检验计划行
 CREATE INDEX IF NOT EXISTS idx_inspection_plan_lines_uom_id ON inspection_plan_lines(tenant_id, uom_id);

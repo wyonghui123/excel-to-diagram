@@ -27,6 +27,7 @@ from meta.core.meta_repository import MetaRepository
 from meta.core.state_action import apply_state
 from meta.services import quality_decision as decision
 from meta.services import quality_qualification_service as qualification
+from meta.services import equipment_calibration_service as calibration
 from meta.services import sampling_policy_service as sampling_policy
 from meta.services.quality_decision import QualityError
 from meta.services.quality_rollup import (
@@ -59,7 +60,8 @@ INSPECTION_COLUMNS = (
     'scope_type', 'active_scope_key', 'sampling_method', 'sample_size',
     'sample_qty_per_unit', 'sample_uom', 'serial_disposition_mode',
     'plan_id', 'plan_version', 'plan_priority', 'plan_specificity_rank',
-    'matched_reason', 'policy_value', 'status', 'result', 'disposition',
+    'matched_reason', 'policy_value', 'instrument_id', 'equipment_id',
+    'status', 'result', 'disposition',
     'disposition_note', 'inspection_date', 'started_at', 'ended_at', 'note',
 )
 
@@ -72,7 +74,8 @@ LINE_COLUMNS = (
 
 PLAN_COLUMNS = (
     'id', 'plan_no', 'inspection_type', 'org_id', 'item_id', 'item_category_id',
-    'equipment_id', 'supplier_id', 'supplier_site_id', 'priority', 'version',
+    'equipment_id', 'instrument_id', 'supplier_id', 'supplier_site_id',
+    'priority', 'version',
     'status', 'approved_scope_key',
     'sampling_method', 'sample_size', 'sample_qty_per_unit', 'sampling_percentage',
 )
@@ -682,6 +685,7 @@ class QualityInspectionService:
                           sampling_method=None, sample_size=None,
                           sample_qty_per_unit=None, sampling_percentage=None,
                           inspection_date=None, user_id=None,
+                          instrument_id=None, equipment_id=None,
                           check_active: bool = True) -> dict:
         """插入检验单 + 行快照；返回 {inspection_id, inspection_no, quality_status_before}。
 
@@ -738,8 +742,22 @@ class QualityInspectionService:
             self.assert_no_active(org_id=org_id, item_id=item_id,
                                   batch_id=batch_id, serial_id=serial_id)
 
-        # T-Q5f：取号在业务写副作用之前（独立短事务，避免嵌入调用方事务）
+        # P2-4b（T-Q7b）：设备快照只解析一次（显式入参 > 计划头），门禁与追溯只读快照
+        snapshot_instrument = instrument_id if instrument_id not in (None, '') else (
+            plan_row.get('instrument_id') if isinstance(plan_row, Mapping)
+            else plan.get('instrument_id'))
+        snapshot_equipment = equipment_id if equipment_id not in (None, '') else (
+            plan_row.get('equipment_id') if isinstance(plan_row, Mapping)
+            else plan.get('equipment_id'))
         business_date = str(inspection_date or today_str())[:10]
+        # P2-4b：建检阶段校准门禁（开关/目标关闭时短路；block→409，warn→仅告警审计）
+        calibration.enforce_inspection_calibration_gate(
+            self.conn,
+            {'org_id': org_id, 'instrument_id': snapshot_instrument,
+             'equipment_id': snapshot_equipment},
+            at_date=business_date, actor=user_id)
+
+        # T-Q5f：取号在业务写副作用之前（独立短事务，避免嵌入调用方事务）
         inspection_no = self._next_no(self.conn, 'inspections', 'inspection_no',
                                       'QIN', business_date)
         before = self.freeze_material(batch_id=batch_id, serial_id=serial_id)
@@ -783,6 +801,8 @@ class QualityInspectionService:
             'plan_specificity_rank': plan.get('specificity_rank'),
             'matched_reason': plan.get('matched_reason'),
             'policy_value': plan.get('policy_value'),
+            'instrument_id': snapshot_instrument,
+            'equipment_id': snapshot_equipment,
             'status': 'pending',
             'inspection_date': business_date,
             'created_at': now,
@@ -865,6 +885,8 @@ class QualityInspectionService:
             sample_size=data.get('sample_size'),
             sample_qty_per_unit=data.get('sample_qty_per_unit'),
             sampling_percentage=data.get('sampling_percentage'),
+            instrument_id=data.get('instrument_id'),
+            equipment_id=data.get('equipment_id'),
             user_id=user_id)
         return result
 
@@ -1407,6 +1429,8 @@ class QualityInspectionService:
         self._apply_qualification_gate(
             plan, phase='approve', override_reason=qualification_override_reason,
             actor=user_id, plan_id=plan_id)
+        # P2-4b（T-Q7b）：批准前设备校准门禁（按 gate_target 取 instrument/equipment，today 校验）
+        calibration.validate_plan_calibration_gate(self.conn, plan)
 
         scope_key = self.build_plan_scope_key(plan)
         version = int(plan.get('version') or 1)

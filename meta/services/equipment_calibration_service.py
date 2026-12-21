@@ -21,8 +21,9 @@ from __future__ import annotations
 import calendar
 import logging
 from datetime import date, datetime, timedelta
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from meta.core.parameter_reader import parameter_data_source, read_parameter
 from meta.services.quality_decision import QualityError
 
 logger = logging.getLogger(__name__)
@@ -478,3 +479,230 @@ def validate_calibration_dates(conn: Any, data: Dict[str, Any], *,
     if rows:
         raise QualityError(CODE_DUPLICATE,
                            '同一设备同日已有校准记录', 'calibrated_at')
+
+
+# ──────────────────────────────────────────────────────────────
+# 门禁控制参数与接入（P2-4b / T-Q7b）
+# ──────────────────────────────────────────────────────────────
+
+PARAM_REQUIRE = 'quality.inspection.require_equipment_calibration'
+PARAM_BLOCK_MODE = 'quality.inspection.calibration_block_mode'
+PARAM_GATE_TARGET = 'quality.inspection.calibration_gate_target'
+PARAM_REQUIRE_SPEC = 'quality.inspection.calibration_require_spec'
+PARAM_INSTRUMENT_KINDS = 'quality.calibration.instrument_kinds'
+
+GATE_TARGETS = ('instrument', 'equipment', 'both', 'none')
+BLOCK_MODES = ('block', 'warn')
+
+#: 仅精简夹具（缺 control_parameter_defs 表）兜底；真实库一律读注册表。
+_FALLBACK_DEFS = {
+    PARAM_REQUIRE: 'false',
+    PARAM_BLOCK_MODE: 'block',
+    PARAM_GATE_TARGET: 'instrument',
+    PARAM_REQUIRE_SPEC: 'true',
+    PARAM_INSTRUMENT_KINDS: 'INSPECTION',
+}
+
+
+def _registry_default(conn: Any, code: str) -> str:
+    rows = []
+    try:
+        rows = _fetch_all(
+            conn,
+            "SELECT default_value FROM control_parameter_defs "
+            "WHERE code=? AND status='active'", (code,))
+    except Exception as exc:  # noqa: BLE001 - 精简夹具缺表
+        logger.debug('[calibration] 参数定义不可读 %s: %s', code, exc)
+    if rows:
+        value = _cell(rows[0], 'default_value', 0)
+        if _present(value):
+            return str(value).strip()
+    return str(_FALLBACK_DEFS.get(code, ''))
+
+
+def _param(conn: Any, code: str, org_id: Any = None) -> str:
+    default = _registry_default(conn, code)
+    try:
+        raw = read_parameter(
+            parameter_data_source(conn), code, default,
+            org_id=org_id, empty_as_default=True)
+    except Exception as exc:  # noqa: BLE001 - 参数不可读不打断业务
+        logger.debug('[calibration] 参数 %s 读取失败，回落默认 %r: %s',
+                     code, default, exc)
+        raw = default
+    value = default if raw is None or (isinstance(raw, str) and not raw.strip()) else raw
+    return str(value).strip()
+
+
+def is_calibration_required(conn: Any, org_id: Any = None) -> bool:
+    return _as_bool(_param(conn, PARAM_REQUIRE, org_id), False)
+
+
+def block_mode(conn: Any, org_id: Any = None) -> str:
+    mode = _param(conn, PARAM_BLOCK_MODE, org_id).lower()
+    if mode not in BLOCK_MODES:
+        logger.warning('[calibration] 非法 calibration_block_mode=%r，回落 block', mode)
+        return 'block'
+    return mode
+
+
+def gate_target(conn: Any, org_id: Any = None) -> str:
+    target = _param(conn, PARAM_GATE_TARGET, org_id).lower()
+    if target not in GATE_TARGETS:
+        logger.warning('[calibration] 非法 calibration_gate_target=%r，回落 instrument',
+                       target)
+        return 'instrument'
+    return target
+
+
+def require_spec(conn: Any, org_id: Any = None) -> bool:
+    return _as_bool(_param(conn, PARAM_REQUIRE_SPEC, org_id), True)
+
+
+def instrument_kinds(conn: Any, org_id: Any = None) -> List[str]:
+    raw = _param(conn, PARAM_INSTRUMENT_KINDS, org_id)
+    return [part.strip() for part in raw.split(',') if part.strip()]
+
+
+def _normalize_day(at_date: Any) -> str:
+    if at_date in (None, ''):
+        return date.today().isoformat()
+    if isinstance(at_date, datetime):
+        return at_date.date().isoformat()
+    if isinstance(at_date, date):
+        return at_date.isoformat()
+    return str(at_date).strip()[:10]
+
+
+def _target_pairs(data: Mapping, target: str) -> List[Tuple[str, Any]]:
+    pairs: List[Tuple[str, Any]] = []
+    if target in ('instrument', 'both') and _present(data.get('instrument_id')):
+        pairs.append(('instrument_id', data.get('instrument_id')))
+    if target in ('equipment', 'both') and _present(data.get('equipment_id')):
+        pairs.append(('equipment_id', data.get('equipment_id')))
+    return pairs
+
+
+def _latest_evidence(conn: Any, equipment_id: Any) -> Optional[Dict[str, Any]]:
+    return _row_dict(
+        conn,
+        "SELECT calibration_no, calibrated_at, next_due_at, result, status "
+        "FROM equipment_calibrations WHERE equipment_id=? AND status='active' "
+        "ORDER BY calibrated_at DESC, id DESC LIMIT 1",
+        (equipment_id,),
+        ('calibration_no', 'calibrated_at', 'next_due_at', 'result', 'status'))
+
+
+def _failure_message(code: str, due_date: Optional[str]) -> str:
+    if code == CODE_REQUIRED:
+        return '设备缺少有效校准记录（需先登记校准）'
+    if code == CODE_EXPIRED:
+        return '设备校准已过期（下次到期日 %s）' % (due_date or '')
+    if code == CODE_FAILED:
+        return '设备最新校准结论不合格/限用'
+    if code == CODE_SPEC_MISSING:
+        return '设备缺少生效校准规格且无有效校准记录'
+    return '设备校准校验未通过（%s）' % code
+
+
+def evaluate_calibration_gate(conn: Any, data: Mapping, *, at_date: Any = None,
+                              org_id: Any = None) -> Dict[str, Any]:
+    """评估校准门禁（只读，不抛业务错误）：按 gate_target 取目标并逐一校验。"""
+    target = gate_target(conn, org_id)
+    day = _normalize_day(at_date)
+    pairs = _target_pairs(data, target)
+    base = {'required': True, 'passed': True, 'target': target,
+            'at_date': day, 'checks': []}
+    if not pairs:
+        return base
+    need_spec = require_spec(conn, org_id)
+    for field, equipment_id in pairs:
+        ok, code, due = validate_equipment_calibration(
+            conn, equipment_id, day, require_spec=need_spec)
+        evidence = _latest_evidence(conn, equipment_id) or {}
+        check = {'field': field, 'equipment_id': equipment_id, 'ok': ok,
+                 'code': code, 'due_date': due, 'evidence': evidence}
+        base['checks'].append(check)
+        if not ok:
+            return dict(base, passed=False, code=code, field=field,
+                        message=_failure_message(code, due),
+                        equipment_id=equipment_id, evidence=evidence,
+                        due_date=due)
+    return base
+
+
+def record_calibration_audit(conn: Any, *, object_type: str, object_id: Any,
+                             action: str, actor: Any, result: Mapping,
+                             event: str, failure_code: Optional[str] = None) -> bool:
+    """门禁命中证据（calibration_no/next_due_at/失败码）写领域审计；失败不阻断业务。"""
+    payload = {
+        'event': event,
+        'target': result.get('target'),
+        'at_date': result.get('at_date'),
+        'passed': result.get('passed'),
+        'failure_code': failure_code or result.get('code'),
+        'checks': [
+            {'field': c.get('field'), 'equipment_id': c.get('equipment_id'),
+             'ok': c.get('ok'), 'code': c.get('code'),
+             'due_date': c.get('due_date'),
+             'evidence': c.get('evidence') or {}}
+            for c in (result.get('checks') or [])
+        ],
+    }
+    try:
+        from meta.core.domain_audit import write_domain_audit
+        return bool(write_domain_audit(
+            conn, object_type, object_id if object_id is not None else 0, action,
+            actor=actor, reason=None,
+            extra_data={'equipment_calibration_gate': payload},
+            source='quality'))
+    except Exception as exc:  # noqa: BLE001 - 裸夹具/审计不可用不阻断业务
+        logger.debug('[calibration] 审计写入跳过: %s', exc)
+        return False
+
+
+def validate_plan_calibration_gate(conn: Any, data: Mapping,
+                                   *, at_date: Any = None) -> Dict[str, Any]:
+    """计划保存/批准用校准门禁：开关关闭短路；失败抛 QualityError（400 校验）。"""
+    org_id = data.get('org_id')
+    if not is_calibration_required(conn, org_id):
+        return {'required': False, 'passed': True}
+    result = evaluate_calibration_gate(conn, data, at_date=at_date, org_id=org_id)
+    if result.get('passed'):
+        return result
+    logger.warning('[calibration] 计划校准门禁未通过 field=%s code=%s evidence=%s',
+                   result.get('field'), result.get('code'),
+                   result.get('evidence'))
+    raise QualityError(result.get('code') or CODE_REQUIRED,
+                       result.get('message') or '设备校准校验未通过',
+                       result.get('field') or 'instrument_id')
+
+
+def enforce_inspection_calibration_gate(conn: Any, data: Mapping, *,
+                                        at_date: Any = None, actor: Any = None,
+                                        inspection_id: Any = None) -> Dict[str, Any]:
+    """建检用校准门禁：block→409 阻断；warn→返回 warn_only 并写审计；关闭短路。"""
+    org_id = data.get('org_id')
+    if not is_calibration_required(conn, org_id):
+        return {'required': False, 'passed': True}
+    result = evaluate_calibration_gate(conn, data, at_date=at_date, org_id=org_id)
+    if result.get('passed'):
+        if result.get('checks'):
+            record_calibration_audit(
+                conn, object_type='inspection', object_id=inspection_id,
+                action='create', actor=actor, result=result, event='gate_pass')
+        return result
+    mode = block_mode(conn, org_id)
+    record_calibration_audit(
+        conn, object_type='inspection', object_id=inspection_id,
+        action='create', actor=actor, result=result, event='gate_fail',
+        failure_code=result.get('code'))
+    if mode == 'warn':
+        logger.warning('[calibration] 建检校准门禁未通过（warn 仅记录）: %s %s',
+                       result.get('code'), result.get('message'))
+        return dict(result, warn_only=True)
+    logger.warning('[calibration] 建检校准门禁阻断: %s %s',
+                   result.get('code'), result.get('message'))
+    raise QualityError(result.get('code') or CODE_REQUIRED,
+                       result.get('message') or '设备校准校验未通过',
+                       result.get('field') or 'instrument_id', status=409)

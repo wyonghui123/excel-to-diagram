@@ -2099,6 +2099,9 @@ def inspection_plan_scope_valid(ctx: GuardContext) -> GuardResult:
                                       plan_data.get('org_id'), 'approve'):
             qualification.validate_supplier_qualification(
                 ctx.data_source, plan_data)
+        # P2-4b（T-Q7b）：条件调用设备校准门禁（开关/gate_target 关闭时短路）
+        from meta.services import equipment_calibration_service as calibration
+        calibration.validate_plan_calibration_gate(ctx.data_source, plan_data)
     except QualityError as exc:
         return GuardResult.fail(str(exc), exc.field or '', exc.code)
     except Exception as exc:  # noqa: BLE001 - 夹具缺表/不可用：fail-open

@@ -5880,6 +5880,8 @@ CREATE TABLE IF NOT EXISTS inspections (
     plan_specificity_rank INTEGER,
     matched_reason VARCHAR(40) CHECK (matched_reason IN ('item_supplier_site', 'item_supplier', 'item', 'item_category', 'no_plan')),
     policy_value VARCHAR(20) CHECK (policy_value IN ('block', 'warn', 'skip')),
+    instrument_id INTEGER,
+    equipment_id INTEGER,
     status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'accepted', 'rejected', 'cancelled')),
     result VARCHAR(10) CHECK (result IN ('pass', 'fail')),
     disposition VARCHAR(20) CHECK (disposition IN ('accept', 'use_as_is', 'rework', 'scrap', 'return', 'pending_mrb')),
@@ -5897,7 +5899,9 @@ CREATE TABLE IF NOT EXISTS inspections (
     FOREIGN KEY (item_id) REFERENCES items(id),
     FOREIGN KEY (uom_id) REFERENCES uoms(id),
     FOREIGN KEY (sample_uom) REFERENCES uoms(id),
-    FOREIGN KEY (plan_id) REFERENCES inspection_plans(id)
+    FOREIGN KEY (plan_id) REFERENCES inspection_plans(id),
+    FOREIGN KEY (instrument_id) REFERENCES equipment(id),
+    FOREIGN KEY (equipment_id) REFERENCES equipment(id)
 )
 
 -- 检验项: 检验项主数据（数据类型 / 目标值 / 规格上下限 / 单位）
@@ -5962,6 +5966,7 @@ CREATE TABLE IF NOT EXISTS inspection_plans (
     org_id INTEGER NOT NULL,
     item_id INTEGER,
     item_category_id INTEGER,
+    instrument_id INTEGER,
     supplier_id INTEGER,
     supplier_site_id INTEGER,
     priority INTEGER NOT NULL DEFAULT 100,
@@ -5981,7 +5986,8 @@ CREATE TABLE IF NOT EXISTS inspection_plans (
     UNIQUE (tenant_id, approved_scope_key),
     FOREIGN KEY (org_id) REFERENCES orgs(id),
     FOREIGN KEY (item_id) REFERENCES items(id),
-    FOREIGN KEY (supplier_id) REFERENCES parties(id)
+    FOREIGN KEY (supplier_id) REFERENCES parties(id),
+    FOREIGN KEY (instrument_id) REFERENCES equipment(id)
 )
 
 -- 检验计划行: 检验计划行（检验项 + 覆盖值）
@@ -16250,6 +16256,7 @@ CREATE INDEX IF NOT EXISTS idx_inspection_plan_org_item_status ON inspection_pla
 CREATE INDEX IF NOT EXISTS idx_inspection_plan_org_category_status ON inspection_plans(org_id, item_category_id, status)
 CREATE INDEX IF NOT EXISTS idx_inspection_plans_tenant ON inspection_plans(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_inspection_plans_uid ON inspection_plans(uid)
+CREATE INDEX IF NOT EXISTS ix_inspection_plans_instrument ON inspection_plans(instrument_id)
 
 -- Indexes for 检验计划行
 CREATE INDEX IF NOT EXISTS idx_inspection_plan_lines_uom_id ON inspection_plan_lines(uom_id)

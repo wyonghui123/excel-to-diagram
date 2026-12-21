@@ -3736,7 +3736,7 @@
       "table": "incoterms"
     },
     "inspection": {
-      "hash": "eff4e081d6867b4208471334a4b479aa",
+      "hash": "dbf1cc7ed2061aded0fb837e62b3780e",
       "fields": [
         "created_at",
         "updated_at",
@@ -3772,6 +3772,8 @@
         "plan_specificity_rank",
         "matched_reason",
         "policy_value",
+        "instrument_id",
+        "equipment_id",
         "status",
         "result",
         "disposition",
@@ -3832,7 +3834,7 @@
       "table": "inspection_lines"
     },
     "inspection_plan": {
-      "hash": "a5a0fdce287a145ce0d27c069074ac67",
+      "hash": "11853813e63884297215ff6250973735",
       "fields": [
         "created_at",
         "updated_at",
@@ -3846,6 +3848,8 @@
         "org_id",
         "item_id",
         "item_category_id",
+        "equipment_id",
+        "instrument_id",
         "supplier_id",
         "supplier_site_id",
         "priority",
@@ -3854,7 +3858,11 @@
         "approved_scope_key",
         "approved_at",
         "approved_by",
-        "note"
+        "note",
+        "sampling_method",
+        "sample_size",
+        "sample_qty_per_unit",
+        "sampling_percentage"
       ],
       "table": "inspection_plans"
     },
