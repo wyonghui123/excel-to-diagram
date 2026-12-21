@@ -1259,6 +1259,8 @@ python d:\filework\test.py --file meta\tests\e2e\test_governance_live_e2e.py   #
 
 依赖原则：PR-0.x 全部无运行时表，可先合；PR-1.1 是数据/服务/API 基座；PR-1.2 可在 PR-1.1 合并后独立验证收敛；PR-1.3~1.5 彼此无硬依赖但共享 PR-1.1 基座，按 D-01 评审优先级顺序合入；每个 PR 合入时对应 flag 仍保持默认 off，按 §7/§14 灰度步骤单独开。
 
+Phase 1 补漏记录（2026-12-21，`f89affd9`）：① EP 安装在 `ENABLE_PACKAGE_REGISTRY` 开启时强制 `artifact_ref` 为 registry 中 verified/published 且非 revoked、版本/sha256/身份一致的制品，并将 semver 依赖解析结果冻结进 `managed_json.resolved_dependencies`；② `ChangeControlService._apply_target` 按 change_type 以调用方临时传入的 `execution_payload` 分派既有 RulePackageDeliveryService/MasterDataSeedService/ReleaseFlagService，回填 package_deployment_id/installation_id/seed_deployment_id 与 result_ref，缺清单 fail-closed 且不落控制面表；③ 策略 allow 自动通过、无审批单的 approved/scheduled/applying 变更可按 change_type 动作白名单 + plan_hash/tenant/env 校验后执行；④ 修复 `governance_authorization.control_plane_enabled` 与 `ChangeControlService.is_enabled` 未显式传 `env=os.environ` 导致 env-only 开启总开关时执行面仍走旧路径；⑤ `/changes/<code>/execute` 的 rings 与既有 rollout_plan_id 路径走 `ENABLE_FLEET_ROLLOUT` 分项门控；⑥ health 响应附加 `package_delivery.otel_attributes`；⑦ live E2E 扩展 change→执行→包账本/安装态关联与 Agent 预算超限场景，实测 3 passed。
+
 ### 17.8 灰度与回滚操作步骤（Phase 1）
 
 1. 部署含新迁移版本（迁移仅 additive，`schema_migrations` 记录 checksum；PG 走 `migrate_pg`）；迁移失败按既有 runner 回滚/排查，不动业务表。
