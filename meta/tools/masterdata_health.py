@@ -70,9 +70,110 @@ def _collect_wm(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
     }}
 
 
+def _table_exists(data_source: Any, name: str) -> bool:
+    return bool(data_source.query(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)))
+
+
+def _count(data_source: Any, sql: str) -> int:
+    return int(data_source.query(sql)[0]['c'])
+
+
+def _collect_tm_lanes(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
+    """TM 采集：TM health（可用时）+ transport_lanes/transport_modes 基础指标合并。"""
+    metrics: Dict[str, Any] = {}
+    try:
+        result = _collect_tm(data_source, tenant)
+        if result is not None and isinstance(result.get('metrics'), dict):
+            metrics.update(result['metrics'])
+    except Exception:  # noqa: BLE001 - TM health 依赖较多表，缺表时用最小指标
+        pass
+    if _table_exists(data_source, 'transport_lanes'):
+        metrics['transport_lane_total'] = _count(
+            data_source, 'SELECT COUNT(*) AS c FROM transport_lanes')
+        metrics['transport_mode_unclassified'] = _count(
+            data_source,
+            'SELECT COUNT(*) AS c FROM transport_lanes WHERE transport_mode_id IS NULL')
+        if _table_exists(data_source, 'transport_modes'):
+            metrics['transport_mode_total'] = _count(
+                data_source, 'SELECT COUNT(*) AS c FROM transport_modes')
+    if not metrics:
+        return None
+    return {'status': 'ok', 'metrics': metrics}
+
+
+def _collect_quality(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
+    if not _table_exists(data_source, 'inspection_plans'):
+        return None
+    total = _count(data_source, 'SELECT COUNT(*) AS c FROM inspection_plans')
+    unclassified = _count(
+        data_source,
+        "SELECT COUNT(*) AS c FROM inspection_plans "
+        "WHERE sampling_method IS NULL OR TRIM(sampling_method) = ''")
+    aql_missing = _count(
+        data_source,
+        "SELECT COUNT(*) AS c FROM inspection_plans WHERE LOWER(sampling_method) = 'aql' "
+        "AND (sampling_standard_code IS NULL OR TRIM(sampling_standard_code) = '')")
+    return {'status': 'ok', 'metrics': {
+        'inspection_plan_total': total,
+        'sampling_method_unclassified': unclassified,
+        'aql_missing_standard': aql_missing,
+    }}
+
+
+def _collect_asset(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
+    if not _table_exists(data_source, 'equipment'):
+        return None
+    total = _count(data_source, 'SELECT COUNT(*) AS c FROM equipment')
+    kind_missing = _count(
+        data_source,
+        "SELECT COUNT(*) AS c FROM equipment "
+        "WHERE equipment_kind IS NULL OR TRIM(equipment_kind) = ''")
+    calib_missing = _count(
+        data_source,
+        "SELECT COUNT(*) AS c FROM equipment "
+        "WHERE calibration_status IS NULL OR TRIM(calibration_status) = ''")
+    return {'status': 'ok', 'metrics': {
+        'equipment_total': total,
+        'equipment_kind_unclassified': kind_missing,
+        'calibration_status_unclassified': calib_missing,
+    }}
+
+
+def _collect_production(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
+    if not _table_exists(data_source, 'resource_groups'):
+        return None
+    total = _count(data_source, 'SELECT COUNT(*) AS c FROM resource_groups')
+    org_missing = _count(
+        data_source,
+        'SELECT COUNT(*) AS c FROM resource_groups WHERE org_id IS NULL')
+    return {'status': 'ok', 'metrics': {
+        'resource_group_total': total,
+        'resource_group_org_unclassified': org_missing,
+    }}
+
+
+def _collect_scm(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
+    if not _table_exists(data_source, 'supplier_qualification'):
+        return None
+    total = _count(data_source, 'SELECT COUNT(*) AS c FROM supplier_qualification')
+    expired = _count(
+        data_source,
+        "SELECT COUNT(*) AS c FROM supplier_qualification "
+        "WHERE valid_to IS NOT NULL AND TRIM(valid_to) <> '' AND DATE(valid_to) < DATE('now')")
+    return {'status': 'ok', 'metrics': {
+        'supplier_qualification_total': total,
+        'supplier_qualification_expired': expired,
+    }}
+
+
 COLLECTORS: Dict[str, Callable[[Any, int], Optional[Dict[str, Any]]]] = {
-    'tm': _collect_tm,
+    'tm': _collect_tm_lanes,
     'wm': _collect_wm,
+    'quality': _collect_quality,
+    'asset': _collect_asset,
+    'production': _collect_production,
+    'scm': _collect_scm,
 }
 
 

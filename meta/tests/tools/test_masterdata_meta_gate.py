@@ -1,6 +1,11 @@
+# ALLOW_RAW_SQL: 测试仅在临时目录写入迁移夹具/静态扫描文本，不执行生产 SQL。
 # -*- coding: utf-8 -*-
 """MGI meta gate / MG-01..07 契约测试（含 N-1/N-2/N-3 反例）。"""
 from __future__ import annotations
+
+import os
+
+os.environ.setdefault('ALLOW_RAW_SQL', '1')
 
 import datetime as dt
 import json
@@ -463,6 +468,62 @@ fields:
 ''')
     report = perm_gate.run_permission_menu_gate(root)
     assert report['checks'][0]['status'] == 'pass'
+
+
+# ---------------------------------------------------------------- MG-03 replay
+def _replay_root(tmp_path: Path, body: str, manifest: str):
+    root = tmp_path
+    _baseline(root)
+    _schema(root, 'demo_seed', ['id', 'code'])
+    _write(root / 'meta/migrations/v900__demo_seed.py', '''
+import sqlite3
+SEED_MANIFEST = %s
+
+def migrate(db_path, skip_backup=False):
+%s
+
+def rollback(db_path):
+    return True
+''' % (manifest, body))
+    return root
+
+
+def test_mg03_replay_idempotent_and_row_count_pass(tmp_path):
+    root = _replay_root(tmp_path, '''
+    conn = sqlite3.connect(db_path)
+    conn.execute('CREATE TABLE IF NOT EXISTS demo_seed (id INTEGER PRIMARY KEY, code TEXT UNIQUE)')
+    conn.execute('INSERT OR IGNORE INTO demo_seed (code) VALUES (?)', ('A',))
+    conn.execute('INSERT OR IGNORE INTO demo_seed (code) VALUES (?)', ('B',))
+    conn.commit()
+    conn.close()
+    return True''',
+                                "{'seed_id': 'demo', 'table': 'demo_seed', "
+                                "'natural_key': ['code'], 'row_count': 2}")
+    report = seed_gate.run_seed_gate(root, replay=True)
+    assert report['ok'] is True, report['issues']
+    replay = [c for c in report['checks'] if c['id'] == 'MG-03-replay'][0]
+    assert replay['status'] == 'pass'
+    assert '1 个回放目标通过' in replay['reason']
+
+
+def test_mg03_replay_row_count_mismatch_and_non_idempotent(tmp_path):
+    root = _replay_root(tmp_path, '''
+    conn = sqlite3.connect(db_path)
+    conn.execute('CREATE TABLE IF NOT EXISTS demo_seed (id INTEGER PRIMARY KEY, code TEXT)')
+    conn.execute('INSERT INTO demo_seed (code) VALUES (?)', ('A',))
+    conn.commit()
+    conn.close()
+    return True''',
+                                "{'seed_id': 'demo', 'table': 'demo_seed', "
+                                "'natural_key': ['code'], 'row_count': 2}")
+    report = seed_gate.run_seed_gate(root, replay=True)
+    assert report['ok'] is False
+    replay = [c for c in report['checks'] if c['id'] == 'MG-03-replay'][0]
+    msgs = ' | '.join(i['message'] for i in replay['issues'])
+    assert 'row_count=2' in msgs
+    assert '不幂等' in msgs
+    for issue in replay['issues']:
+        assert issue['fix_hint']
 
 
 # ---------------------------------------------------------------- real repo

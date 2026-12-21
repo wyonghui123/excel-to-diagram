@@ -90,12 +90,15 @@ def _field_key(object_id: str, field_id: str) -> str:
     return '{0}.{1}'.format(object_id, field_id)
 
 
+_BASELINE_KEYS = ('lint1', 'lint2', 'lint6', 'lint11')
+
+
 def _load_baseline(path: Path = _BASELINE_PATH) -> Dict[str, set]:
     if not path.exists():
-        return {'lint1': set(), 'lint2': set(), 'lint6': set()}
+        return {key: set() for key in _BASELINE_KEYS}
     with path.open('r', encoding='utf-8') as handle:
         raw = json.load(handle) or {}
-    return {key: set(raw.get(key) or ()) for key in ('lint1', 'lint2', 'lint6')}
+    return {key: set(raw.get(key) or ()) for key in _BASELINE_KEYS}
 
 
 def _violation(rule: str, object_id: str, field: str, message: str) -> Dict[str, str]:
@@ -149,64 +152,138 @@ def _literal_eval(node: ast.AST) -> Any:
         return None
 
 
+def _safe_ast_parse(text: str):
+    try:
+        return ast.parse(text.lstrip('\ufeff'))
+    except SyntaxError:
+        return None
+
+
+def _extract_enum_codes(raw_values) -> set:
+    codes = set()
+    for raw in raw_values or ():
+        if isinstance(raw, (list, tuple)) and raw:
+            codes.add(str(raw[0]))
+        elif isinstance(raw, dict):
+            code = raw.get('code') or raw.get('value')
+            if code is not None:
+                codes.add(str(code))
+        elif isinstance(raw, str):
+            codes.add(raw)
+    return codes
+
+
+def _snake_case(name: str) -> str:
+    step = re.sub(r'(.)([A-Z][a-z]+)', r'\1_\2', name)
+    return re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', step).lower()
+
+
 def build_enum_truth(migrations_dir: Path) -> Dict[str, Any]:
-    """从迁移模块导出 ENUM_TYPES/ENUMS 构建 UD 真源；同时记录迁移中出现的标识符。"""
+    """构建 UD 真源（MG-02②/③静态可判定部分）。
+
+    来源：
+      1) 迁移模块 ENUM* 字面量导出（ENUM_TYPES/ENUMS/ENUM_SEEDS/...）；
+      2) 迁移中 enum 相关赋值字符串常量与 enum 插入调用参数（只提供 id）；
+      3) meta/core 下枚举模块（*enum*.py / models_enums.py / enums/*.py）的
+         ENUMS 导出、类定义（camel→snake）与成员值。
+    """
     key = str(migrations_dir)
     if key in _ENUM_TRUTH_CACHE:
         return _ENUM_TRUTH_CACHE[key]
     types: Dict[str, set] = {}
+    ids: set = set()
     mentioned: set = set()
+    id_re = re.compile(r'^[a-z][a-z0-9_]*$')
+
+    files = []
     if migrations_dir.exists():
-        for path in sorted(migrations_dir.glob('v*.py')):
-            text = path.read_text(encoding='utf-8', errors='replace')
+        files.extend(sorted(migrations_dir.glob('v*.py')))
+    core = migrations_dir.parent / 'core'
+    if core.exists():
+        files.extend(sorted(core.glob('*enum*.py')))
+        if (core / 'models_enums.py').exists():
+            files.append(core / 'models_enums.py')
+        if (core / 'enums').exists():
+            files.extend(sorted((core / 'enums').glob('*.py')))
+
+    for path in files:
+        text = path.read_text(encoding='utf-8', errors='replace')
+        if path.parent == migrations_dir:
             mentioned.update(re.findall(r"['\"]([a-z][a-z0-9_]*)['\"]", text))
-            try:
-                tree = ast.parse(text)
-            except SyntaxError:
-                continue
-            for node in tree.body:
-                value_node = None
+        tree = _safe_ast_parse(text)
+        if tree is None:
+            continue
+        is_core = path.parent != migrations_dir
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Assign, ast.AnnAssign)):
                 if isinstance(node, ast.Assign):
                     names = [t.id for t in node.targets if isinstance(t, ast.Name)]
-                    if any(n in ('ENUM_TYPES', 'ENUMS') for n in names):
-                        value_node = node.value
-                elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) \
-                        and node.target.id in ('ENUM_TYPES', 'ENUMS'):
-                    value_node = node.value
-                if value_node is None:
+                else:
+                    names = [node.target.id] if isinstance(node.target, ast.Name) else []
+                if not any('ENUM' in name.upper() for name in names):
                     continue
-                data = _literal_eval(value_node)
+                data = _literal_eval(node.value)
+                if isinstance(data, str):
+                    if id_re.match(data):
+                        ids.add(data)
+                    continue
                 if data is None:
                     continue
                 items = data if isinstance(data, (list, tuple)) else [data]
                 for item in items:
-                    if not isinstance(item, dict):
-                        continue
-                    type_id = item.get('id') or item.get('enum_type_id')
-                    if not type_id:
-                        continue
+                    if isinstance(item, dict):
+                        type_id = item.get('id') or item.get('enum_type_id')
+                        if isinstance(type_id, str) and id_re.match(type_id):
+                            ids.add(type_id)
+                            codes = _extract_enum_codes(
+                                item.get('values') or item.get('codes') or ())
+                            if codes:
+                                types[type_id] = codes
+                    elif isinstance(item, (list, tuple)) and len(item) >= 2 \
+                            and isinstance(item[0], str) and id_re.match(item[0]):
+                        type_id = item[0]
+                        ids.add(type_id)
+                        values = None
+                        for candidate in item[1:]:
+                            if isinstance(candidate, (list, tuple)):
+                                values = candidate
+                                break
+                        codes = _extract_enum_codes(values or ())
+                        if codes:
+                            types[type_id] = codes
+            elif isinstance(node, ast.Call):
+                func = node.func
+                fname = func.attr if isinstance(func, ast.Attribute) else (
+                    func.id if isinstance(func, ast.Name) else '')
+                if 'enum' in fname.lower():
+                    for arg in node.args[:3]:
+                        if isinstance(arg, ast.Constant) and isinstance(arg.value, str) \
+                                and id_re.match(arg.value):
+                            ids.add(arg.value)
+            elif is_core and isinstance(node, ast.ClassDef):
+                type_id = _snake_case(node.name)
+                if id_re.match(type_id):
+                    ids.add(type_id)
                     codes = set()
-                    for raw in item.get('values') or item.get('codes') or ():
-                        if isinstance(raw, (list, tuple)) and raw:
-                            codes.add(str(raw[0]))
-                        elif isinstance(raw, dict):
-                            code = raw.get('code') or raw.get('value')
-                            if code is not None:
-                                codes.add(str(code))
-                        elif isinstance(raw, str):
-                            codes.add(raw)
-                    types[str(type_id)] = codes
-    result = {'types': types, 'mentioned': mentioned}
+                    for stmt in node.body:
+                        if isinstance(stmt, ast.Assign) and isinstance(
+                                stmt.value, ast.Constant) and isinstance(stmt.value.value, str):
+                            codes.add(stmt.value.value)
+                    if codes:
+                        types.setdefault(type_id, codes)
+    result = {'types': types, 'ids': ids, 'mentioned': mentioned}
     _ENUM_TRUTH_CACHE[key] = result
     return result
 
 
 def _lint_enum_consistency(schema: Dict[str, Any], truth: Dict[str, Any]) -> List[Dict[str, str]]:
-    """LINT-11：enum_values 代码集合与 UD 真源一致（MG-02 唯一实现）。"""
+    """LINT-11：enum_values 代码集合与 UD 真源一致 + 主数据 BO 枚举类型必须存在（MG-02）。"""
     issues: List[Dict[str, str]] = []
     object_id = str(schema.get('id'))
     types = truth.get('types') or {}
+    ids = truth.get('ids') or set()
     mentioned = truth.get('mentioned') or set()
+    is_masterdata = bool(schema.get('master_data_profile'))
     for field in schema.get('fields') or ():
         if not isinstance(field, dict):
             continue
@@ -217,16 +294,27 @@ def _lint_enum_consistency(schema: Dict[str, Any], truth: Dict[str, Any]) -> Lis
         if not enum_type_id:
             continue  # LINT-2 独占缺绑定判定
         field_id = str(field.get('id') or '')
-        field_codes = {
-            str(item.get('value')) for item in (field.get('enum_values') or ())
-            if isinstance(item, dict) and item.get('value') is not None
-        }
+        field_codes = set()
+        for item in field.get('enum_values') or ():
+            if isinstance(item, str):
+                field_codes.add(item)
+            elif isinstance(item, dict):
+                value = item.get('value')
+                if value is None:
+                    value = item.get('code')
+                if value is not None:
+                    field_codes.add(str(value))
+        if not field_codes:
+            # 字段未声明 enum_values（运行时由 UD 提供值域）→ 不做集合相等断言
+            continue
         if enum_type_id not in types:
-            # 仅对迁移显式导出 ENUM_TYPES/ENUMS 的单源类型做集合相等校验；
-            # 其它枚举的唯一真源在 meta/core/models.py + migrate_enums 运行时链路，
-            # 静态无法可靠取全集（误报为零容忍），交由运行时/健康检查覆盖。
-            if enum_type_id not in mentioned:
-                continue
+            # 主数据 BO 强制：引用的 enum_type_id 必须在 UD/迁移导出/枚举类中存在；
+            # 非主数据 BO 的存量缺失不在此强制（§1.4 首批边界，避免误报）。
+            if is_masterdata and enum_type_id not in ids and enum_type_id not in mentioned:
+                issues.append(_violation(
+                    'LINT-11', object_id, field_id,
+                    'value_help.source.enum_type_id=%s 不在 UD 真源（迁移导出/枚举类/枚举常量）中'
+                    % enum_type_id))
             continue
         ud_codes = set(types[enum_type_id])
         allow_subset = bool(source.get('allow_subset'))
@@ -431,7 +519,7 @@ def run_all(directory: Path = _SCHEMA_DIR,
             paths: Optional[Iterable[Path]] = None) -> List[Dict[str, str]]:
     """返回未豁免的违规列表；空列表表示全绿。paths 非空时只扫描显式文件。"""
     baseline = _load_baseline(baseline_path) if use_baseline else {
-        'lint1': set(), 'lint2': set(), 'lint6': set()}
+        key: set() for key in _BASELINE_KEYS}
     issues: List[Dict[str, str]] = []
     schemas = list(_iter_schemas(directory, paths=paths))
     truth = build_enum_truth(directory.parent / 'migrations')

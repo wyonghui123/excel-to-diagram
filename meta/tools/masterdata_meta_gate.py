@@ -427,6 +427,12 @@ def run_meta_gate(
             check = _check_mg01(root, runner)
         elif check_id == 'MG-02':
             check = _check_mg02(root, runner)
+            flagged, _matched = common.apply_baseline(check.get('issues') or [], gate_entries)
+            has_error = any(i.get('severity') == 'ERROR' and not i.get('baseline_hit')
+                            for i in flagged)
+            check = {'id': 'MG-02', 'status': 'fail' if has_error else 'pass',
+                     'ok': not has_error, 'reason': check.get('reason') or '',
+                     'issues': flagged}
         elif check_id == 'MG-03':
             check = _check_mg03(root)
         elif check_id == 'MG-04':

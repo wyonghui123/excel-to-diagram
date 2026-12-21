@@ -28,3 +28,33 @@ bindings:
     module: meta.services.quality_inspection_service
     constants:
       columns: PLAN_COLUMNS
+  - id: quality.inspection_line
+    schema: inspection_line
+    module: meta.services.quality_inspection_service
+    constants:
+      columns: LINE_COLUMNS
+  - id: asset.equipment_calibration
+    schema: equipment_calibration
+    module: meta.services.equipment_calibration_service
+    constants:
+      columns: _RECORD_COLUMNS
+  - id: asset.equipment_calibration_spec
+    schema: equipment_calibration_spec
+    module: meta.services.equipment_calibration_service
+    constants:
+      columns: _SPEC_COLUMNS
+  - id: tm.transport_lane
+    schema: transport_lane
+    module: meta.services.transport_masterdata_service
+    constants:
+      columns: LANE_FIELDS
+  - id: tm.transport_mode
+    schema: transport_mode
+    module: meta.services.transport_masterdata_service
+    constants:
+      columns: MODE_FIELDS
+  - id: tm.transport_service
+    schema: transport_service
+    module: meta.services.transport_masterdata_service
+    constants:
+      columns: SERVICE_FIELDS

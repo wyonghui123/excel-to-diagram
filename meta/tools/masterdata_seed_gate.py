@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -118,15 +119,137 @@ def _scan_yaml_seeds(root: Path) -> List[Dict[str, Any]]:
     return results
 
 
+def _replay_target(
+        root: Path,
+        target: Dict[str, Any],
+        issues: List[Dict[str, Any]],
+) -> None:
+    """在临时 SQLite 上执行迁移回放：核验表/行数/自然键/幂等/YAML 行集。"""
+    import hashlib
+    import importlib.util
+    import sqlite3
+    import tempfile
+    import uuid
+
+    seed_id = str(target.get('seed_id') or '')
+    table = str(target.get('table') or '')
+    natural_key = [str(k) for k in (target.get('natural_key') or [])]
+    migration = str(target.get('migration') or '')
+    mig_path = root / 'meta' / 'migrations' / migration
+    file_rel = 'meta/migrations/%s' % migration
+
+    def add(message: str, fix_hint: str) -> None:
+        issues.append(common.make_issue(
+            'MG-03-REPLAY', message, check_id='MG-03-replay', file=file_rel,
+            object=seed_id or table, field='replay', fix_hint=fix_hint,
+            spec_ref=_SPEC,
+            baseline_key='MG-03-REPLAY|%s|%s|replay' % (file_rel, seed_id or table)))
+
+    if not mig_path.exists():
+        add('回放目标 %s 的迁移文件不存在：%s' % (seed_id or table, migration),
+            '修正 migration 声明为 meta/migrations 下真实文件名')
+        return
+    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', table):
+        add('回放目标 %s 的 table=%r 非法标识符' % (seed_id or table, table),
+            '修正 table 为合法表名')
+        return
+    if not natural_key:
+        add('回放目标 %s 缺 natural_key，无法核验行集' % (seed_id or table),
+            '声明 natural_key 字段列表')
+        return
+    try:
+        spec = importlib.util.spec_from_file_location(
+            'mgi_replay_%s' % uuid.uuid4().hex, str(mig_path))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    except Exception as exc:  # noqa: BLE001
+        add('加载迁移模块失败：%s: %s' % (type(exc).__name__, exc),
+            '修正迁移模块导入错误后重试 --replay')
+        return
+    migrate = getattr(module, 'migrate', None)
+    if not callable(migrate):
+        add('迁移模块缺 migrate(db_path)，无法回放', '补 def migrate(db_path, skip_backup=False)')
+        return
+    with tempfile.TemporaryDirectory(prefix='mgi_seed_replay_') as tmp:
+        db_path = Path(tmp) / 'replay.sqlite'
+
+        def run_once() -> None:
+            if migrate(str(db_path), skip_backup=True) is False:
+                raise RuntimeError('migrate() 返回 False')
+
+        try:
+            run_once()
+        except Exception as exc:  # noqa: BLE001
+            add('首次回放失败：%s: %s' % (type(exc).__name__, exc),
+                '确保 migrate 可在空 SQLite 上幂等建表/播种（依赖表缺失时跳过）')
+            return
+
+        def snapshot():
+            conn = sqlite3.connect(str(db_path))
+            try:
+                exists = conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+                    (table,)).fetchone()
+                if exists is None:
+                    raise RuntimeError('回放后表 %s 不存在' % table)
+                count = conn.execute('SELECT COUNT(*) FROM "%s"' % table).fetchone()[0]
+                cols = ', '.join('"%s"' % k for k in natural_key)
+                keys = conn.execute('SELECT %s FROM "%s"' % (cols, table)).fetchall()
+            finally:
+                conn.close()
+            normalized = sorted(
+                tuple('' if value is None else str(value) for value in row) for row in keys)
+            dup = any(normalized[i] == normalized[i - 1] for i in range(1, len(normalized)))
+            digest = hashlib.sha256(repr(normalized).encode('utf-8')).hexdigest()
+            return int(count), normalized, dup, digest
+
+        try:
+            count1, keys1, dup1, digest1 = snapshot()
+        except Exception as exc:  # noqa: BLE001
+            add('回放结果核验失败：%s' % exc,
+                '确保 migrate 在空库创建表 %s 并写入 seed 行' % table)
+            return
+        if dup1:
+            add('自然键重复（natural_key=%s）' % ','.join(natural_key),
+                '为 natural_key 建唯一约束/播种前按自然键去重')
+        if target.get('kind') == 'manifest':
+            expected = target.get('row_count')
+            if isinstance(expected, int) and count1 != expected:
+                add('SEED_MANIFEST.row_count=%s 与回放后实际行数 %d 不一致'
+                    % (expected, count1),
+                    '更新 manifest.row_count 或修正播种行')
+        rows = target.get('rows')
+        if isinstance(rows, list):
+            expected_keys = sorted(
+                tuple('' if row.get(k) is None else str(row.get(k)) for k in natural_key)
+                for row in rows if isinstance(row, dict))
+            if expected_keys != keys1:
+                add('YAML 种子自然键集合与迁移回放结果不一致（YAML %d / DB %d）'
+                    % (len(expected_keys), len(keys1)),
+                    '对齐 YAML rows 与迁移播种，只保留一个行源（D-MGI-15）')
+        try:
+            run_once()
+            count2, _keys2, _dup2, digest2 = snapshot()
+        except Exception as exc:  # noqa: BLE001
+            add('二次回放失败（幂等性）：%s: %s' % (type(exc).__name__, exc),
+                '确保 migrate 可重复执行不报错')
+            return
+        if count2 != count1 or digest2 != digest1:
+            add('回放不幂等：首次 %d 行 / 二次 %d 行' % (count1, count2),
+                'migrate 需支持幂等重跑（不存在才插入/重复跳过）')
+
+
 def run_seed_gate(
         root: Optional[Path] = None,
         *,
         strict: bool = False,
+        replay: bool = False,
 ) -> Dict[str, Any]:
     root = Path(root or common.default_root())
     schemas = _schema_index(root)
     issues: List[Dict[str, Any]] = []
     entries = []
+    replay_targets: List[Dict[str, Any]] = []
 
     def rel_file(name: str) -> str:
         return 'meta/migrations/%s' % name
@@ -145,6 +268,18 @@ def run_seed_gate(
         if manifest is None:
             continue
         entries.append(item['file'])
+        if isinstance(manifest, dict) and not manifest.get('__unparsable__'):
+            _seed_id = str(manifest.get('seed_id') or '').strip()
+            _table = str(manifest.get('table') or '').strip()
+            _natural_key = manifest.get('natural_key')
+            if _seed_id and _table and isinstance(_natural_key, list) and _natural_key \
+                    and 'rows' not in manifest:
+                replay_targets.append({
+                    'kind': 'manifest', 'migration': item['file'],
+                    'seed_id': _seed_id, 'table': _table,
+                    'natural_key': _natural_key,
+                    'row_count': manifest.get('row_count'),
+                })
         if not isinstance(manifest, dict) or manifest.get('__unparsable__'):
             issues.append(common.make_issue(
                 _RULE, 'SEED_MANIFEST 必须是纯字面量 dict', check_id=_RULE,
@@ -244,6 +379,12 @@ def run_seed_gate(
         migration = str(data.get('migration') or '').strip()
         table = str(data.get('table') or '').strip()
         natural_key = data.get('natural_key')
+        if seed_id and migration and table and isinstance(natural_key, list) and natural_key:
+            replay_targets.append({
+                'kind': 'yaml', 'migration': migration, 'seed_id': seed_id,
+                'table': table, 'natural_key': natural_key,
+                'rows': data.get('rows') if isinstance(data.get('rows'), list) else None,
+            })
         if seed_id:
             if seed_id in seen_seed_ids:
                 issues.append(common.make_issue(
@@ -307,17 +448,34 @@ def run_seed_gate(
                                 fix_hint='修正字段名或删除 schema 中不存在的列',
                                 spec_ref=_SPEC))
 
+    replay_issues: List[Dict[str, Any]] = []
+    if replay:
+        for target in replay_targets:
+            _replay_target(root, target, replay_issues)
+
     baselines = common.load_baselines(root)
     entries_b = baselines.get('seed') or []
     flagged, matched = common.apply_baseline(issues, entries_b)
+    replay_flagged, replay_matched = common.apply_baseline(replay_issues, entries_b)
+    matched = set(matched) | set(replay_matched)
     meta_issues = common.baseline_meta_issues(baselines)
     meta_issues.extend(common.stale_baseline_issues(entries_b, matched, segment='seed'))
     checks = [common.fail_check(_RULE, flagged) if any(
         i.get('severity') == 'ERROR' and not i.get('baseline_hit') for i in flagged)
         else common.pass_check(_RULE, flagged)]
-    checks.append(common.skipped_check(
-        'MG-03-replay',
-        '临时 SQLite 迁移回放执行器尚未启用（MG-1.2 follow-up）；当前仅做声明/字段/双源校验'))
+    if not replay:
+        checks.append(common.skipped_check(
+            'MG-03-replay',
+            '未请求 --replay（nightly job 使用 --replay 在临时 SQLite 执行回放）'))
+    elif any(i.get('severity') == 'ERROR' and not i.get('baseline_hit')
+             for i in replay_flagged):
+        checks.append(common.fail_check('MG-03-replay', replay_flagged))
+    else:
+        checks.append({
+            'id': 'MG-03-replay', 'status': 'pass', 'ok': True,
+            'reason': '%d 个回放目标通过' % len(replay_targets),
+            'issues': replay_flagged,
+        })
     return common.build_report(
         'masterdata_seed_gate', root, checks,
         extra_issues=meta_issues, strict=strict)
@@ -330,10 +488,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help='JSON 输出（省略值=stdout；带路径=写文件）')
     parser.add_argument('--strict', action='store_true',
                         help='基线过期/死豁免按严格输出（ERROR 仍然阻断）')
+    parser.add_argument('--replay', action='store_true',
+                        help='在临时 SQLite 执行 seed 迁移回放（幂等/行数/自然键/YAML 行集）')
     args = parser.parse_args(argv)
     try:
         root = Path(args.root).resolve() if args.root else common.default_root()
-        report = run_seed_gate(root, strict=args.strict)
+        report = run_seed_gate(root, strict=args.strict, replay=args.replay)
     except Exception as exc:  # noqa: BLE001 - 配置/运行异常必须 exit 2
         print('ERROR: masterdata_seed_gate 运行异常: %s' % exc, file=sys.stderr)
         return 2

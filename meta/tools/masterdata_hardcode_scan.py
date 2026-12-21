@@ -53,8 +53,16 @@ def _schema_enum_sets(root: Path) -> Set[frozenset]:
         for field in data.get('fields') or ():
             if not isinstance(field, dict):
                 continue
-            codes = {str(item.get('value')) for item in (field.get('enum_values') or ())
-                     if isinstance(item, dict) and item.get('value') is not None}
+            codes = set()
+            for item in field.get('enum_values') or ():
+                if isinstance(item, str):
+                    codes.add(item)
+                elif isinstance(item, dict):
+                    value = item.get('value')
+                    if value is None:
+                        value = item.get('code')
+                    if value is not None:
+                        codes.add(str(value))
             if len(codes) >= 3:
                 result.add(frozenset(codes))
     return result

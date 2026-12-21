@@ -13,6 +13,7 @@ from meta.masterdata.lint_rules import RULES, rules_for
 from meta.masterdata.lint_rules.domains import DOWNGRADED_CANDIDATES
 from meta.tools import masterdata_health as health
 from meta.tools import masterdata_lint as lint
+from meta.tools import schema_lint
 
 REAL_ROOT = Path(__file__).resolve().parents[3]
 
@@ -103,6 +104,73 @@ def test_health_missing_db_is_skipped_not_fake_pass(tmp_path):
 def test_health_strict_cli_returns_nonzero_on_skipped(tmp_path):
     rc = health.main(['--db', str(tmp_path / 'missing.db'), '--json', '--strict'])
     assert rc == 1
+
+
+def test_lint11_enum_consistency_and_missing_type(tmp_path):
+    truth = {'types': {'demo_status': {'a', 'b'}}, 'ids': {'demo_status'}, 'mentioned': set()}
+    schema = {
+        'id': 'demo_md', 'master_data_profile': {'domain': 'demo'},
+        'fields': [
+            {'id': 'status', 'enum_values': ['a', 'b'],
+             'value_help': {'source': {'type': 'enum', 'enum_type_id': 'demo_status'}}},
+            {'id': 'bad', 'enum_values': ['a', 'c'],
+             'value_help': {'source': {'type': 'enum', 'enum_type_id': 'demo_status'}}},
+            {'id': 'missing', 'enum_values': ['a'],
+             'value_help': {'source': {'type': 'enum', 'enum_type_id': 'no_such_type'}}},
+        ],
+    }
+    issues = schema_lint._lint_enum_consistency(schema, truth)
+    fields = sorted(i['field'] for i in issues)
+    assert fields == ['bad', 'missing']
+    assert any('不在 UD 真源' in i['message'] for i in issues)
+
+    plain = {
+        'id': 'plain', 'fields': [
+            {'id': 'x', 'enum_values': ['a'],
+             'value_help': {'source': {'type': 'enum', 'enum_type_id': 'no_such_type'}}},
+        ],
+    }
+    assert schema_lint._lint_enum_consistency(plain, truth) == []
+
+
+def test_health_collectors_real_metrics(tmp_path):
+    import sqlite3
+    db = tmp_path / 'demo.db'
+    conn = sqlite3.connect(str(db))
+    conn.executescript('''
+CREATE TABLE inspection_plans (sampling_method TEXT, sampling_standard_code TEXT);
+INSERT INTO inspection_plans VALUES ('aql', 'ANSI'), ('aql', NULL), (NULL, NULL);
+CREATE TABLE equipment (equipment_kind TEXT, calibration_status TEXT);
+INSERT INTO equipment VALUES ('machine', 'ok'), (NULL, '');
+CREATE TABLE resource_groups (org_id INTEGER);
+INSERT INTO resource_groups VALUES (1), (NULL);
+CREATE TABLE supplier_qualification (valid_to TEXT);
+INSERT INTO supplier_qualification VALUES ('2020-01-01'), ('2099-01-01');
+CREATE TABLE transport_lanes (transport_mode_id INTEGER);
+INSERT INTO transport_lanes VALUES (1), (NULL);
+CREATE TABLE transport_modes (id INTEGER);
+INSERT INTO transport_modes VALUES (1);
+''')
+    conn.commit()
+    conn.close()
+    quality = health.collect_health(db, domain='quality')['domains']['quality']
+    assert quality['status'] == 'ok'
+    assert quality['metrics']['inspection_plan_total'] == 3
+    assert quality['metrics']['sampling_method_unclassified'] == 1
+    assert quality['metrics']['aql_missing_standard'] == 1
+
+    asset = health.collect_health(db, domain='asset')['domains']['asset']
+    assert asset['metrics'] == {
+        'equipment_total': 2, 'equipment_kind_unclassified': 1,
+        'calibration_status_unclassified': 1}
+
+    prod = health.collect_health(db, domain='production')['domains']['production']
+    assert prod['metrics']['resource_group_org_unclassified'] == 1
+    scm = health.collect_health(db, domain='scm')['domains']['scm']
+    assert scm['metrics']['supplier_qualification_expired'] == 1
+    tm = health.collect_health(db, domain='tm')['domains']['tm']
+    assert tm['status'] == 'ok'
+    assert tm['metrics']['transport_mode_unclassified'] == 1
 
 
 def test_real_repo_common_lint_passes():
