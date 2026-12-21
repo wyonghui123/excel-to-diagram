@@ -1804,6 +1804,27 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/rule/test_rule_m9b_custom_fields.py',
         'meta/tests/service/subflow/test_subflow_scenario.py',
         'meta/tests/service/vendor/test_vendor_invoice_adjustment.py',
+        # P2 第六十一批 双绿纳入（20）
+        'meta/tests/api/test_key_template_api.py',
+        'meta/tests/api/test_manage_api.py',
+        'meta/tests/api/test_menu_permission_api.py',
+        'meta/tests/api/test_permission_bundle_api.py',
+        'meta/tests/api/test_permission_set_all.py',
+        'meta/tests/api/test_permission_sync_audit_all.py',
+        'meta/tests/api/test_role_permission_apis.py',
+        'meta/tests/api/test_v2_api_permissions.py',
+        'meta/tests/core/test_migration_declaration_chain.py',
+        'meta/tests/import_export/test_export_pagination_and_options.py',
+        'meta/tests/service/governance/test_feature_flag_targeting.py',
+        'meta/tests/service/inventory/test_inventory_adjustment_service.py',
+        'meta/tests/service/package/test_release_flag_runtime.py',
+        'meta/tests/service/reservation/test_reservation_single_writer.py',
+        'meta/tests/service/sales/test_sales_return_lifecycle.py',
+        'meta/tests/service/serial/test_serial_adjustment_count_posting.py',
+        'meta/tests/service/sorting/test_sorting_computed_api.py',
+        'meta/tests/service/structured/test_structured_logger_integration.py',
+        'meta/tests/service/task/test_task_group_service.py',
+        'meta/tests/unit/test_runtime_view_config_engine.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -2188,6 +2209,97 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::TestDBAdminAPI::test_db_recover_dry_run'),
         'reason': 'db.recover 端点对 SQLite 备份文件做 dry_run 校验（sqlite3 直连），PG 后端无文件级恢复语义',
         'removal_phase': 'P2/M3：db_admin_api 备份/恢复实现 PG 分支后移除',
+    },
+    # P2 第六十一批 sqlite-only 登记（11）
+    {
+        'test': ('meta/tests/api/test_menu_permission_api.py'
+                 '::TestMenuPermissionAPI::test_create_then_update_then_delete_menu'),
+        'reason': '菜单权限 CRUD 依赖 SQLite base_test 菜单种子（PG 种子未初始化 menus/menu_permissions）',
+        'removal_phase': 'P2/M3：菜单种子纳入 PG 会话种子对齐后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_adjustment_count_posting.py'
+                 '::test_status_transfer_changes_quality_only'),
+        'reason': '用例以字符串 source_line_id（1:out）写入 PG INTEGER 列（SQLite 动态类型容忍）',
+        'removal_phase': 'P2/M3：schema 类型漂移收敛或改用整型标识后移除',
+    },
+    {
+        'test': ('meta/tests/service/sales/test_sales_return_lifecycle.py'
+                 '::test_post_partial_restock_and_scrap'),
+        'reason': '用例以字符串 source_line_id（201:1）写入 PG INTEGER 列（SQLite 动态类型容忍）',
+        'removal_phase': 'P2/M3：schema 类型漂移收敛或改用整型标识后移除',
+    },
+    {
+        'test': ('meta/tests/service/sales/test_sales_return_lifecycle.py'
+                 '::test_post_is_idempotent_per_event_key'),
+        'reason': '用例以字符串 source_line_id（201:1）写入 PG INTEGER 列（SQLite 动态类型容忍）',
+        'removal_phase': 'P2/M3：schema 类型漂移收敛或改用整型标识后移除',
+    },
+    {
+        'test': ('meta/tests/service/sales/test_sales_return_lifecycle.py'
+                 '::test_post_return_to_customer_is_net_zero_and_counted'),
+        'reason': '用例以字符串 source_line_id（201:1）写入 PG INTEGER 列（SQLite 动态类型容忍）',
+        'removal_phase': 'P2/M3：schema 类型漂移收敛或改用整型标识后移除',
+    },
+    {
+        'test': ('meta/tests/service/sales/test_sales_return_lifecycle.py'
+                 '::test_post_repair_moves_to_blocked'),
+        'reason': '用例以字符串 source_line_id（201:1）写入 PG INTEGER 列（SQLite 动态类型容忍）',
+        'removal_phase': 'P2/M3：schema 类型漂移收敛或改用整型标识后移除',
+    },
+    {
+        'test': ('meta/tests/service/task/test_task_group_service.py'
+                 '::test_close_does_not_complete_tasks'),
+        'reason': '用例建视图引用不存在的 waves 表（SQLite 延迟解析容忍、PG 严格校验）',
+        'removal_phase': 'P2/M3：用例视图改引用真实表后移除',
+    },
+    {
+        'test': ('meta/tests/service/inventory/test_inventory_adjustment_service.py'
+                 '::test_status_transfer_posts_pair_and_keeps_batch_quality_status'),
+        'reason': '用例以字符串 source_line_id（1:out）写入 PG INTEGER 列（SQLite 动态类型容忍）',
+        'removal_phase': 'P2/M3：schema 类型漂移收敛或改用整型标识后移除',
+    },
+    {
+        'test': ('meta/tests/service/inventory/test_inventory_adjustment_service.py'
+                 '::test_status_transfer_from_blocked_bucket_allows_blocked_batch'),
+        'reason': '用例以字符串 source_line_id（1:out）写入 PG INTEGER 列（SQLite 动态类型容忍）',
+        'removal_phase': 'P2/M3：schema 类型漂移收敛或改用整型标识后移除',
+    },
+    {
+        'test': ('meta/tests/service/structured/test_structured_logger_integration.py'
+                 '::test_structured_logger_log_business'),
+        'reason': '用例触发生产 audit_hash.py 直连 meta/architecture.db（sqlite3），PG profile 禁止驱动守卫拦截',
+        'removal_phase': 'P2/M3：audit_hash 改走当前后端数据源后移除',
+    },
+    {
+        'test': ('meta/tests/service/reservation/test_reservation_single_writer.py'
+                 '::test_closed_reservation_allows_qty_fix_but_stays_closed'),
+        'reason': 'inventory_reservations PG CHECK 约束未含 closed 状态（SQLite 无该约束）',
+        'removal_phase': 'P2/M3：reservation 状态枚举与 CHECK 约束对齐后移除',
+    },
+    {
+        'test': ('meta/tests/api/test_v2_api_permissions.py'
+                 '::TestV2APIPermissions::test_09_permission_role_association'),
+        'reason': '关联列表端点返回目标实体字段而非 target_id（SQLite 下该用例因角色创建失败未进入关联分支）',
+        'removal_phase': 'P2/M3：关联列表响应契约统一为含 target_id 后移除',
+    },
+    {
+        'test': ('meta/tests/import_export/test_export_pagination_and_options.py'
+                 '::TestExportPagination::test_current_page_export_respects_page_size'),
+        'reason': '用例断言导出 ≤2 行依赖 SQLite base_test 仅 1 条 domain（PG 种子 5 条 domain）',
+        'removal_phase': 'P2/M3：用例改为自建数据或按实际种子行数断言后移除',
+    },
+    {
+        'test': ('meta/tests/import_export/test_export_pagination_and_options.py'
+                 '::TestEnumDropdownFix::test_relationship_export_has_enum_dropdown'),
+        'reason': 'PG 会话种子下 relationship.relation_type 导出列未生成 enum 下拉（元数据枚举来源差异）',
+        'removal_phase': 'P2/M3：枚举下拉元数据来源后端无关化后移除',
+    },
+    {
+        'test': ('meta/tests/import_export/test_export_pagination_and_options.py'
+                 '::TestEnumDropdownFix::test_relationship_template_has_enum_dropdown'),
+        'reason': 'PG 会话种子下 relationship.relation_type 导入模板列未生成 enum 下拉（元数据枚举来源差异）',
+        'removal_phase': 'P2/M3：枚举下拉元数据来源后端无关化后移除',
     },
 )
 

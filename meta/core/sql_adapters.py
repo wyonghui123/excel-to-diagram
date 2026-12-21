@@ -3034,6 +3034,40 @@ class PostgreSQLAdapter(SQLDataSource):
             description = None
         return _PGBufferedCursor(description, rows, rowcount, lastrowid=last_id)
 
+    @contextmanager
+    def fresh_connection(self):
+        """[P2 批 61] PG 等价实现：提供一次性游标，绕过事务/连接复用。
+
+        与 SQLiteAdapter.fresh_connection 同契约（供 persistence_interceptor
+        的 computed 列表查询路径使用）：`with ds.fresh_connection() as conn:`
+        → `cur = conn.cursor()` → `cur.execute(sql, params)` → `cur.fetchall()`。
+        """
+        adapter = self
+
+        class _FreshCursor:
+            def __init__(self):
+                self._result = None
+
+            def execute(self, sql, params=None):
+                if params:
+                    self._result = adapter.execute(sql, tuple(params))
+                else:
+                    self._result = adapter.execute(sql)
+                return self._result
+
+            def fetchall(self):
+                return self._result.fetchall() if self._result is not None else []
+
+            @property
+            def description(self):
+                return self._result.description if self._result is not None else None
+
+        class _FreshConn:
+            def cursor(self):
+                return _FreshCursor()
+
+        yield _FreshConn()
+
     @property
     def in_transaction(self) -> bool:
         return self._in_transaction

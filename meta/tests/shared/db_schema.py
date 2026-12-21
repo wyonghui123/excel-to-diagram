@@ -252,6 +252,44 @@ def copy_sqlite_template(template, dest):
 
 
 _MEMORY_TEMPLATES = {}
+_PG_MEMORY_TEMPLATES = {}
+
+
+def _pg_memory_template_conn(tag, prepare):
+    """非 SQLite 后端：``prepare`` 进程内只跑一次建模板 schema，用例克隆复用。"""
+    import re
+    import uuid
+
+    from meta.tests import pg_test_provider as _pg
+    from meta.tests.test_db_support import _AdapterCompatConnection
+
+    tpl = _PG_MEMORY_TEMPLATES.get(tag)
+    if tpl is None or not _pg._schema_exists(tpl):
+        safe = re.sub(r'[^0-9a-zA-Z_]', '_', str(tag))[:24]
+        tpl = '%smem_%s_%s' % (_pg._schema_prefix(), safe, uuid.uuid4().hex[:8])
+        _pg._create_schema(tpl)
+        adapter = None
+        try:
+            adapter, _app = _pg._connect_adapter(tpl)
+            conn = _AdapterCompatConnection(adapter)
+            prepare(conn)
+            conn.commit()
+        except Exception:
+            if adapter is not None:
+                try:
+                    adapter.disconnect()
+                except Exception:  # noqa: BLE001
+                    pass
+            _pg._safe_drop_schema(tpl)
+            raise
+        else:
+            adapter.disconnect()
+        _PG_MEMORY_TEMPLATES[tag] = tpl
+    adapter, schema, _app_name = _pg._create_case_schema()
+    _pg._clone_template_into(adapter, tpl, schema, ensure_runtime=False)
+    conn = _AdapterCompatConnection(adapter)
+    conn.commit()
+    return conn
 
 
 def memory_template_conn(tag, prepare, autocommit=True):
@@ -263,13 +301,7 @@ def memory_template_conn(tag, prepare, autocommit=True):
     """
     from meta.core import db_backends as _db
     if _db.resolve_test_backend() != _db.BACKEND_SQLITE:
-        # 非 SQLite 后端：在隔离 schema 上执行同一 prepare，返回兼容连接
-        from meta.tests import pg_test_provider as _pg
-        from meta.tests.test_db_support import _AdapterCompatConnection
-        conn = _AdapterCompatConnection(_pg.make_ds(None, tag + '.db'))
-        prepare(conn)
-        conn.commit()
-        return conn
+        return _pg_memory_template_conn(tag, prepare)
     _require_sqlite_backend('memory_template_conn')
     import sqlite3
 
