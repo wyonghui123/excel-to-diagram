@@ -11,7 +11,7 @@ gates:
     title: 规则模型 M9c-1/M9c-2 受控项
     owner: platform-architecture
     spec_ref: docs/adr/ADR-0002-rule-package-alm-boundary.md
-    stage: registered
+    stage: triggered
     condition:
       match: all
       predicates:

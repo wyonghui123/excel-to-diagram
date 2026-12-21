@@ -56,7 +56,8 @@ def test_registered_only_vs_triggered_records(tmp_path):
     gates = {item['gate_id']: item for item in report['gates']}
     rule = gates['TG-23.20-rule-model-m9c']
     assert rule['triggered'] is True
-    assert rule['next_action'] == 'human_approval_required'
+    assert rule['stage'] == 'triggered'
+    assert rule['next_action'] == 'human_implementation_planning_required'
     assert rule['auto_implement'] is False
     assert rule['human_decision_required'] is True
     assert rule['decision_record']['decision_ref'] == 'D-01'

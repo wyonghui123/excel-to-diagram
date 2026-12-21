@@ -284,8 +284,15 @@ def _evaluate_gate(conn: sqlite3.Connection, gate: Mapping[str, Any],
     ) if satisfied_flags else False
     errors = [item for item in predicates if item.get('error')]
     decision_record = gate.get('decision_record')
-    next_action = (
-        'human_approval_required' if condition_met else 'register_only')
+    approved_decision = (
+        isinstance(decision_record, Mapping)
+        and str(decision_record.get('decision_status') or '') == 'approved')
+    if condition_met:
+        next_action = (
+            'human_implementation_planning_required' if approved_decision
+            else 'human_approval_required')
+    else:
+        next_action = 'register_only'
     return {
         'gate_id': str(gate.get('gate_id') or ''),
         'task_ref': str(gate.get('task_ref') or ''),
