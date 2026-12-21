@@ -706,7 +706,12 @@
           "^test_objects",
           "^test_table",
           "^version",
-          "^configuration"
+          "^configuration",
+          "^governance_",
+          "^agent_",
+          "^package_registry_",
+          "^rollout_",
+          "^feature_flag_targeting_rules$"
         ]
       },
       "P02": {
@@ -969,7 +974,8 @@
           "^usage_group",
           "^cumulative_usage",
           "^inspection",
-          "^quality"
+          "^quality",
+          "^sampling_plan$"
         ]
       }
     },
