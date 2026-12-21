@@ -548,6 +548,59 @@
 
 ---
 
+## L23: 近两天基础设施能力补齐任务清单（2026-12-21 全面审视）
+
+> 来源：2026-12-21 对分层配置交付、质量 P2、规则模型、治理控制面与测试/PG 基础设施的综合审视；`metadata_gate` 实测 `migration_policy` / `migration_lint` / `migration_equivalence` FAIL（v638/v639 撞号、v643 缺 `migrate_pg`、多个迁移策略违规）。
+> 执行顺序：A 迁移 → B rollout/rollback 真实执行 → C 质量运营化 → D 配置平面 → E Registry/审批/观测 → F 受控待办。完成一项勾选并附测试/门禁证据。
+
+### A. P0 迁移去重与契约补齐
+
+- [ ] **23.1 迁移去重**：处理 v638/v639 重复版本（`package_registry_tables` vs `quality_sampling_policy_seed`；`agent_governance_tables` vs `quality_sampling_columns`），按合并顺序重编一方迁移号并同步测试/探针/文档/schema 基线；`migration_policy` 不再报重复版本。
+- [ ] **23.2 迁移契约与 PG 补齐**：补 `v643__quality_calibration_tables.py` 缺失的 `requires_tables/prerequisites/migrate_pg/downgrade`；清理 v617–v648 被 `migration_policy` 标记的 `AUTOINCREMENT`/`PRAGMA`/`sqlite_master`/`strftime()` 违规（逐项改 owner API 或登记合规基线）；`migration_equivalence` 恢复通过。
+- [ ] **23.3 CI 硬门禁**：把 duplicate-version、迁移契约函数完整性、`migrate_pg` 检查纳入提交前/CI 阻断；补门禁自测（重复版本/缺函数必须 FAIL）；`metadata_gate` 全绿。
+- 验收：CI 不可绕过，近期迁移可在 SQLite 与 PostgreSQL 路径完整回放。
+
+### B. P0 rollout/rollback 真实执行适配
+
+- [ ] **23.4 执行引用模型**：控制面保存/传递不可变执行引用（artifact_ref、seed manifest batch ref、flag action），不依赖调用方临时 payload；保留 `plan_hash` 绑定与 fail-closed。
+- [ ] **23.5 rollout 每步真实执行**：`FleetRolloutService` 每步从执行引用解析并分派真实执行面（package/seed/flag），回填账本/安装态引用；rings 路径不再产生占位 `result_ref`。
+- [ ] **23.6 rollout 自动回退真实执行**：`_rollback_step` 接真实 rollback/uninstall、seed revert、flag restore，失败 fail-closed 并记录账本/审计；健康门控失败自动回退需验证业务数据恢复。
+- [ ] **23.7 审批后补偿变更闭环**：已 `applied` 变更支持新建补偿/回滚 change（或受控逆计划）、审批→执行→回滚闭环；解决 EP rollback 授权动作与 `package-install` 不匹配（`config-revert` 授权链）；live E2E 增加真实数据回退断言。
+- 验收：服务测试 + live E2E 同时证明状态机与业务数据同步回退。
+
+### C. P1 质量 P2 运营化
+
+- [ ] **23.8 供应商资质门禁启用准备**：补供应商 `category/site` 主数据与 `supplier_qualification` 投影/映射数据初始化；提供 `scope_map` 配置校验工具与启用/回滚 runbook；默认开关保持 off，灰度验证后开通。
+- [ ] **23.9 校准门禁启用准备**：补设备/仪器主数据、校准规格/记录初始化清单与归属决策（质量域/资产域），提供 `require_equipment_calibration` 开启 runbook；明确校准到期/失准后的运营流程。
+- [ ] **23.10 AQL 业务复核与边界**：完成 ANSI/ASQ 75 行数值业务复核并留痕；明确 B2 自动接收/拒收判定不做或立项边界；补 AQL 缺行/歧义（422/409）运营处置说明。
+- [ ] **23.11 质量运营验收**：增加运营准备检查（数据完整率、开关灰度、回滚开关）与测试，更新质量 spec/TODO 状态。
+- 验收：开关开启演练通过、关闭零回归、运营手册可执行。
+
+### D. P1 配置平面收口
+
+- [ ] **23.12 Feature Flag 管理 API**：为 release/targeting flag 提供列表、覆盖设置/清除、定向规则 CRUD API（含权限、审计、幂等/并发控制）。
+- [ ] **23.13 运行时按 `resolve_for` 生效**：统一 `governance_api._feature_enabled`、`control_plane_enabled`、`ChangeControlService.is_enabled`、包交付/Agent gate 走 `resolve_for`（env > override > targeting > default）；补定向/分桶优先级测试与 live 验证。
+- [ ] **23.14 开关统一视图**：旧发布列车 flag、治理分项开关、`ENABLE_*` 统一状态/健康摘要/文档说明，避免两套配置语义漂移。
+- 验收：API 可配置、运行时生效、变更审计可追溯。
+
+### E. P1 Registry / 审批 / 观测补全
+
+- [ ] **23.15 Registry 生命周期 API**：暴露 promote/revoke/dependencies HTTP 路由及权限、幂等、审计；补 API 正负向测试。
+- [ ] **23.16 Where-used 目标键**：`package_deployments.components_json` 记录目标 code/key（或兼容字段），恢复 `packages` where-used 分组与升级影响分析。
+- [ ] **23.17 审批运营闭环**：定时/CLI 批量 `expire_stale`；审批角色/指派人强制校验与非管理员授权测试；过期审批处置与通知。
+- [ ] **23.18 可观测与告警**：`governance_otel_attributes` 接入真实 OTel span/metric exporter；补治理/质量关键指标、SLO、后台巡检与告警推送，不再仅依赖健康接口拉取。
+- [ ] **23.19 备份恢复与不可变**：治理与质量新表纳入周期恢复演练校验；审计关键表 DB 级 append-only/WORM 或归档策略；保留演练记录。
+- 验收：运营 API/定时任务/指标可用并纳入测试与 runbook。
+
+### F. 受控待办（按触发条件排期）
+
+- [ ] **23.20 规则模型受控项**：M9c-1/M9c-2（TODO 21.1/21.2）、M10b-1+（21.3）、M10a（21.5）按 ADR-0002 触发门禁推进；`packages` where-used 依赖 23.16。
+- [ ] **23.21 质量 P3**：动态抽样切换/跳批、行级多仪器校准、校准到期提醒/失准影响回查、UOM 换算、category/site 主数据按业务立项。
+- [ ] **23.22 治理 Phase 2/3**：TG-2.1..2.6（CP 回滚对称/租户升级预览/迁移续跑依赖/OTel SLO DLQ/WORM 与租户恢复/环境差异密钥引用/Schema 演进）与 TG-3.1..3.3（CLI/SDK/租户模拟器/发布者门户）。
+- 验收：触发立项后按对应 spec 验收；未触发保持本清单记录。
+
+---
+
 ## 跟踪 / 提醒
 
 - [ ] 每月回顾进度 (推荐在月度 ops 会议)
@@ -559,5 +612,6 @@
 - [x] **新增长期**: L20 租户级类型字典 / 转单规则（2026-12-20 更新；20.1/20.2/20.3/20.4/20.5/20.6 已完成；运行时包交付、AI-L4r/AI-L6r/AI-L8/AI-L9r 与 CD-6 属性三层 provenance 已落，遗留风险见 20.6）
 - [ ] **新增长期**: L21 规则模型收尾受控项（2026-12-19 记录；M9c-1/2、M10b-1+、where-used 索引、扩展启动清单均未排期）
 - [ ] **新增长期**: L22 多租户 SaaS Transport 控制面与 AI Agent 治理（2026-12-20 评审已确认；Phase 0 完成 `e9fe4fa5`/`bdb76a2b`，Phase 1 完成 PR-1.1 `7c3b7beb`、PR-1.2 `446efa22`、PR-1.3 `ca887eb7`、PR-1.4/1.5 `763be488`、PR-1.6 `b3a51348`、PR-1.7 `6d565196`；Phase 2/3 待触发）
+- [ ] **新增长期**: L23 近两天基础设施补齐任务清单（2026-12-21 全面审视；A 迁移去重与契约 > B rollout/rollback 真实执行 > C 质量 P2 运营化 > D 配置平面 > E Registry/审批/观测；F 受控待办）
 
 ---
