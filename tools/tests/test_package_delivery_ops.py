@@ -417,3 +417,123 @@ def test_restored_ledger_replay_idempotent_and_plan_hash_conflict(tmp_path):
     assert exc_info.value.code == PACKAGE_LEDGER_REPLAY_CONFLICT
     assert ds.query(
         'SELECT COUNT(*) AS cnt FROM package_deployments')[0]['cnt'] == 1
+
+
+def test_backup_coverage_includes_quality_and_new_governance_tables(tmp_path):
+    db_path = _build_ops_db(tmp_path)
+    report = ops.inspect_restored_ledgers(str(db_path))
+    assert report['ok'] is True
+    for table in ('equipment_calibration_specs', 'equipment_calibrations',
+                  'sampling_plans', 'governance_execution_refs',
+                  'seed_manifest_batches', 'feature_flag_overrides',
+                  'feature_flag_targeting_rules'):
+        assert table in ops.BACKUP_COVERED_LEDGER_TABLES
+        assert table in ops.REQUIRED_LEDGER_COLUMNS
+    assert report['append_only_audit']['ok'] is False  # 尚未安装触发器
+
+
+def test_governance_event_attributes_and_metric_points():
+    event = {
+        'event': 'policy_decision', 'change_id': 'CHG-1', 'tenant_id': 101,
+        'env': 'production', 'agent_id': 'coder', 'outcome': 'deny',
+        'error_code': 'POLICY_DENIED', 'policy_version': 'v1',
+        'components_json': '{"secret": true}', 'secret': 'top-secret',
+        'prompt': 'do not leak', 'api_key': 'k-123',
+    }
+    attrs = ops.governance_event_attributes(event)
+    assert attrs['governance.event'] == 'policy_decision'
+    assert attrs['governance.change_id'] == 'CHG-1'
+    assert attrs['governance.tenant_id'] == 101
+    assert attrs['governance.agent_id'] == 'coder'
+    assert attrs['governance.error_code'] == 'POLICY_DENIED'
+    for key in attrs:
+        assert key in {
+            'governance.event', 'governance.change_id',
+            'governance.execution_ref', 'governance.step_ref',
+            'governance.artifact_digest', 'governance.tenant_id',
+            'governance.env', 'governance.agent_id',
+            'governance.approval_ref', 'governance.policy_version',
+            'governance.effect_kind', 'governance.outcome',
+            'governance.error_code', 'governance.trace_id'}
+    assert 'secret' not in json.dumps(attrs)
+    assert 'components_json' not in attrs
+
+    cases = [
+        ({'event': 'policy_decision', 'outcome': 'deny'},
+         {'governance.policy.decisions', 'governance.policy.denied'}),
+        ({'event': 'approval_decided', 'outcome': 'reject',
+          'duration_ms': 120.0},
+         {'governance.approval.decisions', 'governance.approval.rejected',
+          'governance.approval.duration_ms'}),
+        ({'event': 'approval_expired'},
+         {'governance.approval.expired'}),
+        ({'event': 'change_step', 'step_ref': '1'},
+         {'governance.step.executions'}),
+        ({'event': 'change_executed', 'outcome': 'applied'},
+         {'governance.change.executions'}),
+        ({'event': 'change_compensated', 'outcome': 'failed'},
+         {'governance.compensation.executions',
+          'governance.compensation.failed'}),
+        ({'event': 'rollout_health_gate_failed'},
+         {'governance.rollout.health_gate_failed'}),
+        ({'event': 'registry_verified', 'outcome': 'failed'},
+         {'governance.registry.verifications',
+          'governance.registry.verify_failed'}),
+        ({'event': 'registry_revoked'}, {'governance.registry.revoked'}),
+        ({'event': 'flag_evaluated', 'outcome': 'rejected',
+          'reason_code': 'FLAG_UNKNOWN'},
+         {'governance.flag.evaluations', 'governance.flag.rejected'}),
+        ({'event': 'agent_run_denied', 'error_code': 'AGENT_SCOPE_DENIED'},
+         {'governance.agent.scope_denied'}),
+        ({'event': 'agent_budget_exceeded'},
+         {'governance.agent.budget_exceeded'}),
+    ]
+    for event, expected in cases:
+        names = {point['name'] for point in ops.governance_metric_points(event)}
+        assert expected.issubset(names), (event, names)
+
+
+def test_append_only_triggers_and_worm_archive(tmp_path):
+    db_path = _build_ops_db(tmp_path)
+    before = ops.archive_append_only_ledgers(
+        str(db_path), archive_dir=tmp_path / 'archive')
+    assert before['ok'] is False
+    assert '触发器' in before['error']
+
+    report = ops.ensure_append_only_triggers(str(db_path))
+    assert report['ok'] is True
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        "INSERT INTO governance_approval_decisions "
+        "(approval_request_id, approver_id, decision, created_at) "
+        "VALUES (1, 'bob', 'approve', '2026-12-21T00:00:00+00:00')")
+    conn.commit()
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "UPDATE governance_approval_decisions SET decision = 'reject' "
+            "WHERE approver_id = 'bob'")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute('DELETE FROM governance_approval_decisions')
+    conn.rollback()
+    conn.close()
+
+    first = ops.archive_append_only_ledgers(
+        str(db_path), archive_dir=tmp_path / 'archive',
+        now='2026-12-21T00:00:00+00:00')
+    assert first['ok'] is True
+    assert Path(first['archive_path']).exists()
+    assert first['row_counts']['governance_approval_decisions'] == 1
+    second = ops.archive_append_only_ledgers(
+        str(db_path), archive_dir=tmp_path / 'archive',
+        now='2026-12-21T00:01:00+00:00')
+    assert second['ok'] is True
+    assert second['previous_digest'] == first['digest']
+    assert second['digest'] != first['digest']
+    index = json.loads(
+        Path(second['index_path']).read_text(encoding='utf-8'))
+    assert len(index['entries']) == 2
+    assert index['entries'][1]['previous_digest'] == first['digest']
+    duplicate = ops.archive_append_only_ledgers(
+        str(db_path), archive_dir=tmp_path / 'archive',
+        now='2026-12-21T00:01:00+00:00')
+    assert duplicate['ok'] is False

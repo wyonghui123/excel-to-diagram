@@ -877,6 +877,22 @@ def record_agent_tool_call(run_id: int):
         return error_response('记录工具调用失败', status=500)
 
 
+@governance_bp.route('/runs/<int:run_id>', methods=['GET'])
+@login_required
+@require_permission(_PERMISSION_READ)
+def get_agent_run_summary(run_id: int):
+    if not _feature_enabled('ENABLE_AGENT_GOVERNANCE'):
+        return _disabled_response()
+    try:
+        return ok(AgentGovernanceService().get_run_summary(
+            run_id, viewer=_actor(), tenant_id=_tenant_arg()))
+    except AgentGovernanceError as exc:
+        return _agent_error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to get agent run summary: %s', exc)
+        return error_response('查询 Agent run 摘要失败', status=500)
+
+
 # ----------------------------------------------------------------------
 # Feature Flags（L23 D 23.12 / 23.14；只包装 ReleaseFlagService）
 # ----------------------------------------------------------------------

@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -97,6 +98,28 @@ class PolicyDecisionService:
             self._ds = _meta_db()
         return self._ds
 
+    def _emit(self, result: Mapping[str, Any], started: float) -> None:
+        try:
+            from meta.core.governance_otel import record_governance_event
+            reasons = list(result.get('reason_codes') or ())
+            record_governance_event({
+                'event': 'policy_decision',
+                'change_id': result.get('change_request_id'),
+                'tenant_id': result.get('tenant_id'),
+                'env': result.get('env'),
+                'agent_id': (
+                    result.get('subject_id')
+                    if str(result.get('subject_type') or '') == 'agent'
+                    else None),
+                'outcome': result.get('effect'),
+                'error_code': (
+                    reasons[0] if result.get('effect') == 'deny'
+                    and reasons else None),
+                'policy_version': result.get('policy_version'),
+            }, duration_ms=(time.perf_counter() - started) * 1000)
+        except Exception:  # noqa: BLE001 - 观测失败不阻断策略决策
+            pass
+
     def evaluate(
         self,
         subject: Any,
@@ -113,6 +136,7 @@ class PolicyDecisionService:
         config_version: Optional[str] = None,
     ) -> Dict[str, Any]:
         """评估受治理动作并落库决策日志；返回含 decision_code/effect 的结果。"""
+        started = time.perf_counter()
         subject_fields = _subject_fields(subject)
         resource_fields = _resource_fields(resource)
         action_name = _action_name(action)
@@ -193,6 +217,7 @@ class PolicyDecisionService:
             'evaluated_at': now_iso,
         }
         if not persist:
+            self._emit(result, started)
             return result
         row: Dict[str, Any] = {
             'decision_code': decision_code,
@@ -223,6 +248,7 @@ class PolicyDecisionService:
                 '策略决策落库失败: %s' % exc) from exc
         result['id'] = decision_id
         self._audit(result)
+        self._emit(result, started)
         return result
 
     def _audit(self, result: Mapping[str, Any]) -> None:

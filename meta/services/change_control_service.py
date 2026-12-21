@@ -30,6 +30,14 @@ from meta.core.policy_decision_contract import PolicyDecisionError
 from meta.services.approval_service import ApprovalService
 from meta.services.policy_decision_service import PolicyDecisionService
 
+def _emit_governance_event(event: Mapping[str, Any], **kwargs: Any) -> None:
+    try:
+        from meta.core.governance_otel import record_governance_event
+        record_governance_event(event, **kwargs)
+    except Exception:  # noqa: BLE001 - 观测失败不阻断变更执行
+        pass
+
+
 OBJECT_TYPE = 'change_request'
 TABLE = 'governance_change_requests'
 TARGETS_TABLE = 'governance_change_request_targets'
@@ -1207,6 +1215,22 @@ class ChangeControlService:
                         'skipped': skipped,
                     })
         result = self.get_change(row['change_code'], tenant_id=tenant_id)
+        error_code = None
+        if final_status in ('failed', 'partially_applied'):
+            for target in result.get('targets') or ():
+                if target.get('error_code'):
+                    error_code = target.get('error_code')
+                    break
+        _emit_governance_event({
+            'event': ('change_compensated' if is_compensation
+                      else 'change_executed'),
+            'change_id': row.get('change_code'),
+            'tenant_id': row.get('tenant_id'),
+            'env': row.get('env'),
+            'effect_kind': row.get('effect_kind') or row.get('change_type'),
+            'outcome': final_status,
+            'error_code': error_code,
+        })
         result['policy_decision'] = decision
         return result
 

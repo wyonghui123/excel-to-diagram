@@ -25,6 +25,14 @@ logger = logging.getLogger(__name__)
 TABLE = 'package_registry_artifacts'
 
 
+def _emit_registry_event(event: Mapping[str, Any]) -> None:
+    try:
+        from meta.core.governance_otel import record_governance_event
+        record_governance_event(event)
+    except Exception:  # noqa: BLE001 - 观测失败不阻断 registry 业务
+        pass
+
+
 def _now() -> str:
     return datetime.now().isoformat(timespec='seconds')
 
@@ -248,6 +256,11 @@ class PackageRegistryService:
         result['verified'] = True
         result['policy'] = policy_info
         result['warnings'] = ([] if signature_ref else ['unsigned_allowed'])
+        _emit_registry_event({
+            'event': 'registry_verified',
+            'artifact_digest': artifact.get('package_sha256'),
+            'outcome': 'succeeded',
+        })
         return result
 
     def _mark_signature_failed(self, artifact: Mapping[str, Any], *,
@@ -258,6 +271,12 @@ class PackageRegistryService:
                 ('failed', int(artifact['id'])))
         self._audit('REGISTRY_SIGNATURE_FAILED', artifact['id'], actor=actor,
                     extra={'reason': str(reason or '')[:120]})
+        _emit_registry_event({
+            'event': 'registry_signature_failed',
+            'artifact_digest': artifact.get('package_sha256'),
+            'outcome': 'failed',
+            'error_code': rc.REGISTRY_SIGNATURE_INVALID,
+        })
 
     # ------------------------------------------------------------- 生命周期
     def promote_artifact(self, artifact_id: Any, next_status: Any, *,
@@ -315,6 +334,11 @@ class PackageRegistryService:
         except Exception:  # noqa: BLE001 - 告警映射失败不阻断吊销
             alert = None
         result['alert'] = alert
+        _emit_registry_event({
+            'event': 'registry_revoked',
+            'artifact_digest': artifact.get('package_sha256'),
+            'outcome': 'revoked',
+        })
         self._audit('REGISTRY_ARTIFACT_REVOKE_IMPACT', artifact_id,
                     actor=actor, extra={
                         'dependents_count': len(

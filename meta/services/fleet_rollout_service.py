@@ -534,6 +534,29 @@ class FleetRolloutService:
                         change_code=(change or {}).get('change_code'),
                         extra={'step_id': step['id'],
                                'reason': error_code})
+        try:
+            from meta.core.governance_otel import record_governance_event
+            record_governance_event({
+                'event': 'rollout_health_gate_failed',
+                'change_id': (change or {}).get('change_code'),
+                'step_ref': str(step.get('id')),
+                'tenant_id': step.get('tenant_id'),
+                'env': step.get('env'),
+                'outcome': 'failed',
+                'error_code': str(error_code)[:48],
+            })
+            if auto:
+                record_governance_event({
+                    'event': 'rollout_auto_rolled_back',
+                    'change_id': (change or {}).get('change_code'),
+                    'step_ref': str(step.get('id')),
+                    'tenant_id': step.get('tenant_id'),
+                    'env': step.get('env'),
+                    'outcome': 'rolled_back',
+                    'error_code': str(error_code)[:48],
+                })
+        except Exception:  # noqa: BLE001 - 观测失败不阻断发布控制面
+            pass
 
     @staticmethod
     def _step_meta_fields(outcome: Mapping[str, Any]) -> Dict[str, Any]:

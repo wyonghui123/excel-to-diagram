@@ -45,6 +45,29 @@ def _meta_db():
     return get_data_source('sqlite', database=get_meta_db_path())
 
 
+def _emit_governance_event(event: Mapping[str, Any], **kwargs: Any) -> None:
+    try:
+        from meta.core.governance_otel import record_governance_event
+        record_governance_event(event, **kwargs)
+    except Exception:  # noqa: BLE001 - 观测失败不阻断 Agent 治理业务
+        pass
+
+
+def _classify_agent_error(error_code: Any) -> str:
+    code = str(error_code or '').upper()
+    if not code:
+        return 'none'
+    if 'BUDGET' in code:
+        return 'budget'
+    if 'SCOPE' in code:
+        return 'scope'
+    if 'AUTONOMY' in code:
+        return 'autonomy'
+    if code.startswith('AGENT_'):
+        return 'policy'
+    return 'execution'
+
+
 class AgentGovernanceService:
     """Agent 主体/运行/工具调用证据与策略联动。"""
 
@@ -147,7 +170,18 @@ class AgentGovernanceService:
             if run.get('env') is not None:
                 row['env'] = str(run['env'])[:16]
             with self.ds.transaction():
-                return self.ds.insert(POLICY_TABLE, row)
+                decision_id = self.ds.insert(POLICY_TABLE, row)
+            _emit_governance_event({
+                'event': 'agent_run_denied',
+                'agent_id': principal.get('principal_code'),
+                'execution_ref': run.get('run_code'),
+                'tenant_id': run.get('tenant_id'),
+                'env': run.get('env'),
+                'outcome': 'denied',
+                'error_code': reason_code,
+                'policy_version': policy.BUILTIN_POLICY_SET_VERSION,
+            })
+            return decision_id
         except Exception:  # noqa: BLE001 - 决策日志失败不掩盖主错误
             return None
 
@@ -363,6 +397,16 @@ class AgentGovernanceService:
                            'status': status,
                            'effect': effect,
                            'autonomy_level': effective})
+        _emit_governance_event({
+            'event': 'agent_run_started',
+            'agent_id': code,
+            'execution_ref': run_code,
+            'tenant_id': tenant_id,
+            'env': env,
+            'outcome': status,
+            'error_code': error_code,
+            'policy_version': decision.get('policy_version'),
+        })
         return self._load_run_row(run_id)
 
     def finish_run(
@@ -408,6 +452,15 @@ class AgentGovernanceService:
                     tuple(fields.values()) + (int(run['id']),))
             self._audit('AGENT_BUDGET_EXCEEDED', run['run_code'], actor=actor,
                         extra={'cost_usd': new_cost})
+            _emit_governance_event({
+                'event': 'agent_budget_exceeded',
+                'agent_id': principal.get('principal_code'),
+                'execution_ref': run.get('run_code'),
+                'tenant_id': run.get('tenant_id'),
+                'env': run.get('env'),
+                'outcome': 'budget_exceeded',
+                'error_code': ac.AGENT_BUDGET_EXCEEDED,
+            })
             raise AgentGovernanceError(
                 ac.AGENT_BUDGET_EXCEEDED,
                 '成本 %.4f 超过主体预算上限 %.4f'
@@ -420,7 +473,106 @@ class AgentGovernanceService:
                 tuple(fields.values()) + (int(run['id']),))
         self._audit('AGENT_RUN_FINISHED', run['run_code'], actor=actor,
                     extra={'status': target, 'cost_usd': new_cost})
+        _emit_governance_event({
+            'event': 'agent_run_finished',
+            'agent_id': principal.get('principal_code'),
+            'execution_ref': run.get('run_code'),
+            'tenant_id': run.get('tenant_id'),
+            'env': run.get('env'),
+            'outcome': fields.get('status') or target,
+            'error_code': fields.get('error_code') or error_code,
+        })
         return self._load_run_row(run['id'])
+
+    def get_run_summary(
+        self, run_id: Any, *, viewer: Optional[Mapping[str, Any]] = None,
+        tenant_id: Any = None,
+    ) -> Dict[str, Any]:
+        """Agent/人类只读查询单个 run 的 trace/错误分类/预算摘要（租户隔离）。"""
+        run = self._load_run_row(run_id)
+        principal = self._load_principal_row_by_id(run['agent_principal_id'])
+        code = str(principal.get('principal_code') or '')
+        viewer = dict(viewer or {})
+        viewer_type = str(viewer.get('type') or 'user').lower()
+        viewer_id = str(viewer.get('id') or '').strip()
+        if viewer_type == 'agent':
+            allowed_ids = {code, 'agent:%s' % code, str(principal.get('id'))}
+            if viewer_id not in allowed_ids:
+                _emit_governance_event({
+                    'event': 'agent_run_denied',
+                    'agent_id': viewer_id,
+                    'execution_ref': run.get('run_code'),
+                    'tenant_id': run.get('tenant_id'),
+                    'env': run.get('env'),
+                    'outcome': 'denied',
+                    'error_code': ac.AGENT_SCOPE_DENIED,
+                })
+                raise AgentGovernanceError(
+                    ac.AGENT_SCOPE_DENIED,
+                    'Agent 不可查询其他主体的 run: %s' % viewer_id)
+        if tenant_id not in (None, '') and run.get('tenant_id') is not None:
+            if int(tenant_id) != int(run['tenant_id']):
+                _emit_governance_event({
+                    'event': 'agent_run_denied',
+                    'agent_id': viewer_id or None,
+                    'execution_ref': run.get('run_code'),
+                    'tenant_id': tenant_id,
+                    'env': run.get('env'),
+                    'outcome': 'denied',
+                    'error_code': ac.AGENT_SCOPE_DENIED,
+                })
+                raise AgentGovernanceError(
+                    ac.AGENT_SCOPE_DENIED,
+                    '跨租户 run 查询被拒绝（tenant mismatch）')
+        scope = json.loads(principal.get('scope_json') or '{}')
+        cost = float(run.get('cost_usd') or 0)
+        max_budget = scope.get('max_budget_usd')
+        max_budget_f = (
+            float(max_budget) if isinstance(
+                max_budget, (int, float)) and not isinstance(max_budget, bool)
+            else None)
+        remaining = (
+            max(0.0, max_budget_f - cost) if max_budget_f is not None
+            else None)
+        error_code = run.get('error_code')
+        from meta.core import governance_otel
+        trace = governance_otel.find_traces(
+            execution_ref=run.get('run_code'), agent_id=code)
+        return {
+            'run': {
+                'id': run.get('id'),
+                'run_code': run.get('run_code'),
+                'principal_code': code,
+                'task_ref': run.get('task_ref'),
+                'tenant_id': run.get('tenant_id'),
+                'env': run.get('env'),
+                'autonomy_level': run.get('autonomy_level'),
+                'status': run.get('status'),
+                'policy_decision_id': run.get('policy_decision_id'),
+                'change_request_id': run.get('change_request_id'),
+                'tool_call_count': int(run.get('tool_call_count') or 0),
+                'started_at': run.get('started_at'),
+                'finished_at': run.get('finished_at'),
+                'created_at': run.get('created_at'),
+            },
+            'error': {
+                'has_error': bool(error_code),
+                'error_code': error_code,
+                'category': _classify_agent_error(error_code),
+            },
+            'budget': {
+                'token_usage': int(run.get('token_usage') or 0),
+                'cost_usd': cost,
+                'tool_call_count': int(run.get('tool_call_count') or 0),
+                'max_budget_usd': max_budget_f,
+                'remaining_budget_usd': remaining,
+                'budget_exceeded': bool(
+                    max_budget_f is not None and cost > max_budget_f),
+                'within_budget': bool(
+                    max_budget_f is None or cost <= max_budget_f),
+            },
+            'trace': trace,
+        }
 
     def _load_principal_row_by_id(self, principal_id: Any) -> Dict[str, Any]:
         rows = self.ds.query(
@@ -536,6 +688,15 @@ class AgentGovernanceService:
         self._audit('AGENT_TOOL_CALL_RECORDED', run['run_code'], actor=actor,
                     extra={'tool_name': tool_name, 'status': normalized['status'],
                            'effect': effect})
+        _emit_governance_event({
+            'event': 'agent_tool_call',
+            'agent_id': principal.get('principal_code'),
+            'execution_ref': run.get('run_code'),
+            'tenant_id': run.get('tenant_id'),
+            'env': run.get('env'),
+            'outcome': normalized['status'],
+            'error_code': None,
+        })
         return invocation
 
     def _insert_invocation(

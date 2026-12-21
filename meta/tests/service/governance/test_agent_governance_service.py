@@ -167,3 +167,48 @@ def test_budget_exceeded_and_finish(db):
     assert done['token_usage'] == 100
     with pytest.raises(AgentGovernanceError):
         svc.finish_run(run2['id'], status='failed')
+
+
+def test_run_summary_isolation_and_observability(db):
+    from meta.core import governance_otel
+    governance_otel.reset_metrics()
+    svc = AgentGovernanceService(db.ds)
+    svc.create_principal('agent-obs', owner_user_id='alice', scope=_scope())
+    run = svc.start_run(
+        'agent-obs', task_ref='trace-me', tenant_id=101, env='staging')
+    svc.record_tool_call(
+        run['id'], _evidence('read_file', 'succeeded', cost_usd=0.2))
+    summary = svc.get_run_summary(
+        run['id'], viewer={'id': 'agent:agent-obs', 'type': 'agent'},
+        tenant_id=101)
+    assert summary['run']['run_code'] == run['run_code']
+    assert summary['run']['principal_code'] == 'agent-obs'
+    assert summary['budget']['cost_usd'] == pytest.approx(0.2)
+    assert summary['budget']['max_budget_usd'] == pytest.approx(1.0)
+    assert summary['budget']['within_budget'] is True
+    assert summary['error'] == {
+        'has_error': False, 'error_code': None, 'category': 'none'}
+    assert summary['trace']['available'] is True
+    assert summary['trace']['trace_id']
+    assert 'worktree' not in summary['run']
+    with pytest.raises(AgentGovernanceError) as exc:
+        svc.get_run_summary(
+            run['id'], viewer={'id': 'agent:other', 'type': 'agent'})
+    assert exc.value.code == ac.AGENT_SCOPE_DENIED
+    with pytest.raises(AgentGovernanceError) as exc:
+        svc.get_run_summary(
+            run['id'], viewer={'id': 'alice', 'type': 'user'}, tenant_id=999)
+    assert exc.value.code == ac.AGENT_SCOPE_DENIED
+    snap = governance_otel.get_metrics_snapshot()
+    assert snap['counters'].get('governance.agent.scope_denied', 0) >= 1
+
+    with pytest.raises(AgentGovernanceError) as exc:
+        svc.finish_run(run['id'], cost_usd=2.0)
+    assert exc.value.code == ac.AGENT_BUDGET_EXCEEDED
+    budget_summary = svc.get_run_summary(
+        run['id'], viewer={'id': 'alice', 'type': 'user'})
+    assert budget_summary['error']['category'] == 'budget'
+    assert budget_summary['error']['error_code'] == ac.AGENT_BUDGET_EXCEEDED
+    assert budget_summary['budget']['budget_exceeded'] is True
+    snap = governance_otel.get_metrics_snapshot()
+    assert snap['counters'].get('governance.agent.budget_exceeded', 0) >= 1

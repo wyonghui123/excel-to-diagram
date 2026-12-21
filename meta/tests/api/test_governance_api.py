@@ -465,6 +465,10 @@ def test_registry_and_agent_routes_forward_actor(monkeypatch, services):
             self.calls.append(('tool', run_id, evidence, kwargs))
             return {'id': 3, 'status': 'succeeded'}
 
+        def get_run_summary(self, run_id, **kwargs):
+            self.calls.append(('summary', run_id, kwargs))
+            return {'run': {'id': run_id}}
+
     registry, agents = _FakeRegistry(), _FakeAgents()
     monkeypatch.setattr(api, 'PackageRegistryService', lambda: registry)
     monkeypatch.setattr(api, 'AgentGovernanceService', lambda: agents)
@@ -499,6 +503,12 @@ def test_registry_and_agent_routes_forward_actor(monkeypatch, services):
     assert agents.calls[-1][2] == {
         'tool_name': 'read_file', 'args_hash': 'a' * 64}
     assert agents.calls[-1][3]['action_name'] == 'read'
+    summary = client.get(
+        '/api/v2/governance/runs/9?tenant_id=101', headers=AUTH)
+    assert summary.status_code == 200
+    assert agents.calls[-1][0] == 'summary'
+    assert agents.calls[-1][2]['tenant_id'] == 101
+    assert agents.calls[-1][2]['viewer']['id'] == '1'
 
     denied = _client(monkeypatch, permissions=('rule_center:read',))
     assert denied.post(

@@ -11,11 +11,14 @@
 from __future__ import annotations
 
 import json
+import logging
+import re
 import sqlite3
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from meta.core import approval_policy_contract as approval
+from meta.core import governance_permissions_contract as gov_perm
 from meta.core import policy_decision_contract as policy
 from meta.core.approval_policy_contract import ApprovalPolicyError
 from meta.core.change_control_contract import (
@@ -27,10 +30,38 @@ from meta.core.change_control_contract import (
 from meta.core.policy_decision_contract import PolicyDecisionError
 from meta.services.policy_decision_service import PolicyDecisionService
 
+logger = logging.getLogger(__name__)
+
 OBJECT_TYPE = 'approval_request'
 TABLE = 'governance_approval_requests'
 DECISIONS_TABLE = 'governance_approval_decisions'
 CHANGES_TABLE = 'governance_change_requests'
+
+#: 服务层审批资格标记（RBAC 装饰器不豁免；Agent 永不通过）
+_APPROVER_ROLE_MARKERS = (
+    '*',
+    gov_perm.PERMISSION_GOVERNANCE_APPROVE,
+    'release_approver',
+)
+
+
+def _normalize_roles(actor_roles: Any) -> Tuple[str, ...]:
+    if actor_roles in (None, ''):
+        return ()
+    if isinstance(actor_roles, (list, tuple, set, frozenset)):
+        raw = ','.join(str(item or '') for item in actor_roles)
+    else:
+        raw = str(actor_roles)
+    parts = [part.strip() for part in re.split(r'[,\s;]+', raw) if part.strip()]
+    return tuple(dict.fromkeys(parts))
+
+
+def _emit_governance_event(event: Mapping[str, Any], **kwargs: Any) -> None:
+    try:
+        from meta.core.governance_otel import record_governance_event
+        record_governance_event(event, **kwargs)
+    except Exception:  # noqa: BLE001 - 观测失败不阻断审批业务
+        logger.debug('approval governance event emit failed', exc_info=True)
 
 
 def _utc_now() -> str:
@@ -101,8 +132,159 @@ class ApprovalService:
                       include_decisions: bool = False) -> Dict[str, Any]:
         item = dict(row)
         if include_decisions:
-            item['decisions'] = self._decision_rows(item.get('id'))
+            decisions = self._decision_rows(item.get('id'))
+            item['decisions'] = decisions
+            progress = self._approval_progress(item, decisions)
+            item['approval_progress'] = progress
+            item['next_actions'] = list(progress.get('next_actions') or ())
         return item
+
+    def _approval_progress(
+        self, row: Mapping[str, Any],
+        decisions: Optional[List[Mapping[str, Any]]] = None,
+        *,
+        now: Any = None,
+    ) -> Dict[str, Any]:
+        """机器可读审批进度/下一步（待谁审批/缺几票/过期时间/补件要求）。"""
+        decisions = decisions or []
+        approve_count = sum(
+            1 for item in decisions if item.get('decision') == 'approve')
+        reject_count = sum(
+            1 for item in decisions if item.get('decision') == 'reject')
+        required = int(row.get('required_approvals') or 0)
+        remaining = max(required - approve_count, 0)
+        expires_at = row.get('expires_at')
+        expired = approval.is_expired(expires_at, now=now)
+        status = str(row.get('status') or '')
+        blocking: List[str] = []
+        supplementary: List[str] = []
+        next_actions: List[str] = []
+        if status == 'pending':
+            if expired:
+                blocking.append('approval_expired')
+                supplementary.append('resubmit_expired_approval')
+                next_actions.append('create_new_change')
+            elif remaining > 0:
+                blocking.append('quorum_not_met')
+                supplementary.append(
+                    'collect_%d_more_human_approval(s)' % remaining)
+                next_actions.append('obtain_approval')
+            else:
+                next_actions.append('await_approval_decision')
+            if not str(row.get('plan_hash') or '').strip():
+                supplementary.append('bind_plan_hash')
+                next_actions.append('bind_plan_hash')
+        elif status == 'approved':
+            next_actions.append('execute_change')
+        elif status == 'rejected':
+            blocking.append('approval_rejected')
+            next_actions.append('create_new_change')
+        elif status == 'expired':
+            blocking.append('approval_expired')
+            next_actions.append('create_new_change')
+        elif status == 'cancelled':
+            blocking.append('approval_cancelled')
+            next_actions.append('create_new_change')
+        pending_approver = {
+            'approver_type': 'human',
+            'eligible_role': 'release_approver',
+            'required_permission': gov_perm.PERMISSION_GOVERNANCE_APPROVE,
+            'excluded_principal': row.get('requested_by'),
+            'agent_forbidden': True,
+            'remaining_approvals': remaining,
+            'expires_at': expires_at,
+        }
+        return {
+            'approval_request_id': row.get('id'),
+            'approval_status': status,
+            'approve_count': approve_count,
+            'reject_count': reject_count,
+            'required_approvals': required,
+            'required_percent': row.get('required_percent'),
+            'remaining_approvals': remaining,
+            'quorum_rule': row.get('quorum_rule'),
+            'quorum_met': status == 'approved',
+            'expires_at': expires_at,
+            'expired': bool(expired),
+            'requested_by': row.get('requested_by'),
+            'pending_approver': pending_approver,
+            'supplementary_requirements': supplementary,
+            'blocking_reasons': blocking,
+            'next_actions': next_actions,
+        }
+
+    # -------------------------------------------------------------- 审批资格
+    def _directory_roles(self, approver_id: str) -> Tuple[str, ...]:
+        """从既有用户/权限表解析审批人角色与权限码（不存在/停用/无权限 fail-closed）。"""
+        identifier = str(approver_id or '').strip()
+        if not identifier:
+            raise ApprovalPolicyError(
+                approval.APPROVAL_INVALID, '审批人不能为空')
+        try:
+            if identifier.isdigit():
+                users = self.ds.query(
+                    'SELECT id, username, status FROM users WHERE id = ?',
+                    (int(identifier),))
+            else:
+                users = self.ds.query(
+                    'SELECT id, username, status FROM users WHERE username = ?',
+                    (identifier,))
+        except Exception as exc:  # noqa: BLE001 - 目录不可用 fail-closed
+            raise ApprovalPolicyError(
+                approval.APPROVAL_INVALID,
+                '审批人目录不可用，无法校验审批资格: %s' % exc) from exc
+        if not users:
+            raise ApprovalPolicyError(
+                approval.APPROVAL_INVALID,
+                '审批人不存在（需具备 governance:approve 权限的人类用户）: %s'
+                % identifier)
+        user = dict(users[0])
+        status = str(user.get('status') or '').strip().lower()
+        if status != 'active':
+            raise ApprovalPolicyError(
+                approval.APPROVAL_INVALID,
+                '审批人已停用/非 active，禁止审批: %s（status=%s）'
+                % (identifier, status or 'unknown'))
+        user_id = user.get('id')
+        codes: List[str] = []
+        try:
+            perm_rows = self.ds.query(
+                'SELECT DISTINCT p.code AS code FROM user_permission_sets ups '
+                'JOIN permission_set_permissions psp '
+                'ON psp.permission_set_id = ups.permission_set_id '
+                'AND COALESCE(psp.granted, 1) = 1 '
+                'JOIN permissions p ON p.id = psp.permission_id '
+                'WHERE ups.user_id = ?', (user_id,))
+            codes.extend(str(dict(row).get('code') or '') for row in perm_rows or ())
+            set_rows = self.ds.query(
+                'SELECT DISTINCT ps.code AS code FROM user_permission_sets ups '
+                'JOIN permission_sets ps ON ps.id = ups.permission_set_id '
+                'WHERE ups.user_id = ?', (user_id,))
+            codes.extend(str(dict(row).get('code') or '') for row in set_rows or ())
+        except Exception as exc:  # noqa: BLE001 - 权限表不可用 fail-closed
+            raise ApprovalPolicyError(
+                approval.APPROVAL_INVALID,
+                '审批人权限解析失败（fail-closed）: %s' % exc) from exc
+        roles = tuple(code for code in codes if code.strip())
+        if not any(marker in roles for marker in _APPROVER_ROLE_MARKERS):
+            raise ApprovalPolicyError(
+                approval.APPROVAL_INVALID,
+                '审批人无 governance:approve 权限/ release_approver 角色: %s'
+                % identifier)
+        return roles
+
+    def _validate_approver_authority(
+        self, approver: str, actor_roles: Any) -> Tuple[str, ...]:
+        """校验审批人资格：优先使用凭证角色/权限快照，否则回查用户目录。"""
+        roles = _normalize_roles(actor_roles)
+        if roles:
+            if not any(marker in roles for marker in _APPROVER_ROLE_MARKERS):
+                raise ApprovalPolicyError(
+                    approval.APPROVAL_INVALID,
+                    '审批人无 governance:approve 权限/ release_approver 角色: %s'
+                    % approver)
+            return roles
+        return self._directory_roles(approver)
 
     # ------------------------------------------------------------------ 创建
     def create_request(
@@ -309,28 +491,126 @@ class ApprovalService:
     # ------------------------------------------------------------------ 过期
     def _mark_expired(self, approval_id: Any, now_iso: str) -> bool:
         approval.validate_transition('pending', 'expired')
-        self.ds.execute(
+        cursor = self.ds.execute(
             'UPDATE {0} SET status = ?, updated_at = ? WHERE id = ? '
             "AND status = 'pending'".format(TABLE),
             ('expired', now_iso, approval_id))
+        changed = getattr(cursor, 'rowcount', 1)
+        if changed is not None and int(changed) == 0:
+            return False
         self._audit(approval_id, 'GOV_APPROVAL_EXPIRED', extra={
             'approval_request_id': approval_id,
             'status': 'expired',
         })
         return True
 
-    def expire_stale(self, *, now: Any = None) -> List[int]:
-        """把已过期的 pending 审批单转 expired；返回本次过期 id 列表。"""
+    def expire_stale(
+        self, *, now: Any = None, tenant_id: Optional[int] = None,
+        env: Optional[str] = None,
+    ) -> List[int]:
+        """把已过期的 pending 审批单转 expired（幂等）；返回本次过期 id 列表。"""
         now_iso = str(now or _utc_now())
+        clauses = ["status = 'pending'", 'expires_at IS NOT NULL']
+        params: List[Any] = []
+        if tenant_id is not None:
+            clauses.append('tenant_id = ?')
+            params.append(int(tenant_id))
+        if env not in (None, ''):
+            clauses.append('env = ?')
+            params.append(str(env))
         rows = self.ds.query(
-            'SELECT id, expires_at FROM {0} '
-            "WHERE status = 'pending' AND expires_at IS NOT NULL".format(TABLE))
+            'SELECT id, expires_at, tenant_id, env FROM {0} WHERE {1}'
+            .format(TABLE, ' AND '.join(clauses)), tuple(params))
         expired: List[int] = []
         for row in rows or ():
             if approval.is_expired(row.get('expires_at'), now=now_iso):
-                self._mark_expired(row['id'], now_iso)
-                expired.append(int(row['id']))
+                if self._mark_expired(row['id'], now_iso):
+                    expired.append(int(row['id']))
         return expired
+
+    def run_expire_stale(
+        self, *, now: Any = None, tenant_id: Optional[int] = None,
+        env: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """运营批量处置过期审批（幂等 + 告警形状 + 可观测 + 失败告警）。"""
+        now_iso = str(now or _utc_now())
+        alerts: List[Dict[str, Any]] = []
+        try:
+            expired = self.expire_stale(
+                now=now_iso, tenant_id=tenant_id, env=env)
+        except Exception as exc:  # noqa: BLE001 - 批处理失败必须告警且可观测
+            logger.warning('expire_stale batch failed: %s', exc, exc_info=True)
+            alert: Dict[str, Any] = {}
+            try:
+                from tools.lib.package_delivery_ops import (
+                    map_package_delivery_event)
+                alert = map_package_delivery_event({
+                    'event': 'approval_expire_failed',
+                    'tenant_id': tenant_id,
+                    'env': env,
+                    'detail': str(exc)[:200],
+                })
+                alerts.append(alert)
+            except Exception:  # noqa: BLE001
+                alert = {}
+            _emit_governance_event({
+                'event': 'approval_expire_failed',
+                'tenant_id': tenant_id,
+                'env': env,
+                'outcome': 'failed',
+                'error_code': 'APPROVAL_EXPIRE_FAILED',
+            })
+            return {
+                'ok': False,
+                'evaluated_at': now_iso,
+                'expired_ids': [],
+                'expired_count': 0,
+                'alerts': alerts,
+                'error': str(exc),
+            }
+        # 逐单生成告警形状（复用既有 ops 告警形状，不新造阈值）
+        rows_by_id: Dict[int, Dict[str, Any]] = {}
+        try:
+            from tools.lib.package_delivery_ops import map_package_delivery_event
+            for approval_id in expired:
+                try:
+                    row = self._load_request_row(approval_id)
+                except Exception:  # noqa: BLE001
+                    row = {'id': approval_id}
+                rows_by_id[int(approval_id)] = row
+                alerts.append(map_package_delivery_event({
+                    'event': 'approval_expired',
+                    'tenant_id': row.get('tenant_id'),
+                    'env': row.get('env'),
+                    'detail': 'approval_request_id=%s action=%s expires_at=%s'
+                              % (approval_id, row.get('action'),
+                                 row.get('expires_at')),
+                }))
+        except Exception:  # noqa: BLE001 - 告警映射失败不阻断处置
+            logger.debug('approval_expired alert mapping failed', exc_info=True)
+        if expired:
+            self._audit(expired[0], 'GOV_APPROVAL_EXPIRE_BATCH', extra={
+                'expired_ids': expired,
+                'expired_count': len(expired),
+                'evaluated_at': now_iso,
+                'tenant_id': tenant_id,
+                'env': env,
+            })
+            _emit_governance_event({
+                'event': 'approval_expired',
+                'tenant_id': tenant_id,
+                'env': env,
+                'approval_ref': ','.join(str(item) for item in expired)[:256],
+                'outcome': 'expired',
+            })
+        return {
+            'ok': True,
+            'evaluated_at': now_iso,
+            'expired_ids': [int(item) for item in expired],
+            'expired_count': len(expired),
+            'alerts': alerts,
+            'error': None,
+        }
 
     def cancel_pending_for_change(self, change_id: Any, *,
                                   now: Any = None) -> List[int]:
@@ -413,7 +693,11 @@ class ApprovalService:
             raise ChangeControlError(
                 CHANGE_PLAN_MISMATCH, '审批单 plan_hash 与变更不一致')
 
-        # 6) 审批动作本身的策略决定（主体/禁止类校验；deny 即拒绝）
+        # 6) 审批人资格（角色/权限/用户目录：不存在/停用/无权限 fail-closed）
+        resolved_roles = self._validate_approver_authority(
+            approver, actor_roles)
+
+        # 6b) 审批动作本身的策略决定（主体/禁止类校验；deny 即拒绝）
         policy_result = PolicyDecisionService(self.ds).evaluate(
             {'type': ptype, 'id': approver, 'status': 'active'},
             'approve',
@@ -430,10 +714,7 @@ class ApprovalService:
                 '策略拒绝该审批动作: %s'
                 % ','.join(policy_result.get('reason_codes') or ()))
 
-        roles_text = actor_roles
-        if isinstance(roles_text, (list, tuple, set)):
-            roles_text = ','.join(str(item) for item in roles_text)
-        roles_text = str(roles_text or '')[:200]
+        roles_text = ','.join(resolved_roles)[:200]
 
         approve_count = sum(
             1 for item in existing if item.get('decision') == 'approve')
@@ -524,6 +805,28 @@ class ApprovalService:
                     'approval_status': new_status,
                     'change_status': new_status,
                 })
+        duration_ms = None
+        try:
+            requested_at = str(row.get('requested_at') or '').strip()
+            if requested_at:
+                from meta.core.approval_policy_contract import _parse_now
+                duration_ms = max(
+                    0.0,
+                    (_parse_now(now_iso) - _parse_now(requested_at))
+                    .total_seconds() * 1000)
+        except Exception:  # noqa: BLE001 - 时延观测失败不影响审批结果
+            duration_ms = None
+        _emit_governance_event({
+            'event': 'approval_decided',
+            'approval_ref': str(approval_id),
+            'change_id': change.get('change_code'),
+            'tenant_id': row.get('tenant_id'),
+            'env': row.get('env'),
+            'outcome': decision_value,
+            'policy_version': policy_result.get('policy_version'),
+            'effect_kind': change.get('effect_kind') or change.get('change_type'),
+            'agent_id': approver if ptype == 'agent' else None,
+        }, duration_ms=duration_ms)
         return {
             'approval_request_id': int(approval_id),
             'change_request_id': int(change['id']),
@@ -534,6 +837,9 @@ class ApprovalService:
             'policy_decision': policy_result,
             'approval': self._request_dict(
                 self._load_request_row(approval_id), include_decisions=True),
+            'approval_progress': self._approval_progress(
+                self._load_request_row(approval_id),
+                self._decision_rows(approval_id), now=now_iso),
         }
 
 

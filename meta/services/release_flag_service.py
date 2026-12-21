@@ -362,10 +362,30 @@ class ReleaseFlagService:
             config_version: Optional[str] = None,
             now: Any = None) -> Dict[str, Any]:
         """单一 decision 入口（理想/环境/定向/默认，fail-closed）。"""
-        return feature_flags.resolve_release_flag_decision_for(
+        decision = feature_flags.resolve_release_flag_decision_for(
             str(flag_name or ''), tenant_id=tenant_id, ring_code=ring_code,
             context=context, subject_key=subject_key, env=env,
             data_source=self.ds, config_version=config_version, now=now)
+        reason = str(decision.get('reason_code') or '')
+        if reason in (
+                feature_flags.FLAG_REASON_UNKNOWN,
+                feature_flags.FLAG_REASON_ENV_INVALID,
+                feature_flags.FLAG_REASON_OVERRIDE_INVALID,
+                feature_flags.FLAG_REASON_TARGETING_INVALID,
+                feature_flags.FLAG_REASON_TARGETING_UNRESOLVED,
+                feature_flags.FLAG_REASON_EVALUATION_ERROR):
+            try:
+                from meta.core.governance_otel import record_governance_event
+                record_governance_event({
+                    'event': 'flag_evaluated',
+                    'tenant_id': tenant_id,
+                    'env': env.get('ENV') if isinstance(env, dict) else None,
+                    'outcome': 'rejected',
+                    'error_code': reason,
+                })
+            except Exception:  # noqa: BLE001 - 观测失败不阻断 flag 评估
+                pass
+        return decision
 
 
 def get_release_flag_service() -> ReleaseFlagService:
