@@ -539,8 +539,12 @@ def expire_offers(ds, *, today: Optional[str] = None,
 # ---------------------------------------------------------------------------
 
 def _data_source():
-    from meta.core.datasource import get_data_source
+    from meta.core.datasource import get_data_source, get_platform_data_source
     from meta.core.db_path import get_meta_db_path
+    platform_ds = get_platform_data_source()
+    if platform_ds is not None and str(
+            getattr(platform_ds, 'dialect', '') or '').lower().startswith('postgre'):
+        return platform_ds
     return get_data_source('sqlite', database=get_meta_db_path())
 
 

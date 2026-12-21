@@ -1783,6 +1783,27 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/shared_service/test_ssc_phase2a_payment.py',
         'meta/tests/service/shared_service/test_ssc_phase2b_quality.py',
         'meta/tests/service/vendor/test_vendor_invoice_schedule.py',
+        # P2 第六十批 双绿纳入（20）
+        'meta/tests/api/test_bo_api_granular.py',
+        'meta/tests/api/test_db_admin_api.py',
+        'meta/tests/api/test_expense_api.py',
+        'meta/tests/api/test_governance_api.py',
+        'meta/tests/api/test_master_data_seed_api.py',
+        'meta/tests/api/test_schema_api.py',
+        'meta/tests/core/test_governance_contracts.py',
+        'meta/tests/core/test_governance_projection.py',
+        'meta/tests/e2e/test_delete_validation_e2e_regression.py',
+        'meta/tests/service/expense/test_expense_ex04_finding_boundary.py',
+        'meta/tests/service/governance/test_approval_policy_service.py',
+        'meta/tests/service/governance/test_fleet_rollout_service.py',
+        'meta/tests/service/grir/test_grir_accrual_service.py',
+        'meta/tests/service/quality/test_quality_supplier_qualification.py',
+        'meta/tests/service/quality/test_sampling_policy.py',
+        'meta/tests/service/recruiting/test_offer_service.py',
+        'meta/tests/service/rule/test_rule_m9b_alias_runtime.py',
+        'meta/tests/service/rule/test_rule_m9b_custom_fields.py',
+        'meta/tests/service/subflow/test_subflow_scenario.py',
+        'meta/tests/service/vendor/test_vendor_invoice_adjustment.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -2137,6 +2158,36 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::test_v608_migration_adds_default_all_and_rolls_back'),
         'reason': '用例自建 SQLite 文件并调用 v608.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）',
         'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/quality/test_sampling_policy.py'
+                 '::test_v638_seed_idempotent_verify_rollback'),
+        'reason': '用例自建 SQLite 文件并调用 v638.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/quality/test_sampling_policy.py'
+                 '::test_v639_ddl_extend_idempotent_verify_rollback'),
+        'reason': '用例自建 SQLite 文件并调用 v639.migrate/verify/rollback(db_path)（SQLite 专有迁移入口）',
+        'removal_phase': 'P2/M3：迁移入口支持当前后端适配器后移除',
+    },
+    {
+        'test': ('meta/tests/service/subflow/test_subflow_scenario.py'
+                 '::test_template_store_lifecycle'),
+        'reason': '用例 monkeypatch _get_db_path 指向临时 SQLite 文件，SubflowTemplateStore 走 safe_connect sqlite3 直连',
+        'removal_phase': 'P2/M3：SubflowTemplateStore 改数据源注入后移除',
+    },
+    {
+        'test': ('meta/tests/api/test_db_admin_api.py'
+                 '::TestDBAdminAPI::test_db_backup_creates_file'),
+        'reason': 'db.backup 端点对 SQLite 数据文件执行文件级备份（sqlite3 直连），PG 后端无文件级备份语义',
+        'removal_phase': 'P2/M3：db_admin_api 备份/恢复实现 PG 分支后移除',
+    },
+    {
+        'test': ('meta/tests/api/test_db_admin_api.py'
+                 '::TestDBAdminAPI::test_db_recover_dry_run'),
+        'reason': 'db.recover 端点对 SQLite 备份文件做 dry_run 校验（sqlite3 直连），PG 后端无文件级恢复语义',
+        'removal_phase': 'P2/M3：db_admin_api 备份/恢复实现 PG 分支后移除',
     },
 )
 

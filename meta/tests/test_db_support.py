@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import datetime
+import decimal
 import importlib
 import json
 import logging
@@ -737,16 +738,32 @@ class _CompatRow:
 
 
 def _sqlite_style_value(value):
-    """把 PG 返回的日期/时间/JSON 对象归一为 sqlite3 风格字符串（测试兼容层）。"""
+    """把 PG 返回的日期/时间/JSON/数值对象归一为 sqlite3 风格值（测试兼容层）。"""
     if isinstance(value, datetime.datetime):
         if value.microsecond == 0 and value.second == 0 and value.minute == 0 and value.hour == 0:
             return value.date().isoformat()
         return value.strftime('%Y-%m-%d %H:%M:%S')
     if isinstance(value, datetime.date):
         return value.isoformat()
+    if isinstance(value, decimal.Decimal):
+        # SQLite NUMERIC 读出为 float；PG 为 Decimal，统一回落 float 口径
+        return float(value)
     if isinstance(value, (dict, list)):
         return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
     return value
+
+
+_INSERT_OR_IGNORE_RE = re.compile(r'^\s*INSERT\s+OR\s+IGNORE\s+INTO\b', re.I)
+
+
+def _rewrite_insert_or_ignore_for_pg(sql):
+    """把 ``INSERT OR IGNORE INTO ...`` 翻译为 PG ``ON CONFLICT DO NOTHING``。"""
+    if not sql or not _INSERT_OR_IGNORE_RE.match(sql):
+        return sql
+    out = _INSERT_OR_IGNORE_RE.sub('INSERT INTO', sql, count=1)
+    if re.search(r'\bON\s+CONFLICT\b', out, re.I):
+        return out
+    return out.rstrip().rstrip(';') + ' ON CONFLICT DO NOTHING'
 
 
 class _AdapterCursor:
@@ -1335,6 +1352,7 @@ class _AdapterCompatConnection:
                 sql = self._rewrite_pg_bool_insert_literals(sql)
                 sql = self._rewrite_pg_text_literals(sql)
             sql = _translate_sqlite_fns_for_pg(sql)
+            sql = _rewrite_insert_or_ignore_for_pg(sql)
         elif not params and re.match(r'^\s*CREATE\s+TABLE\b', sql or '', re.I):
             sql = _strip_fk_clauses(sql)
         try:

@@ -280,6 +280,15 @@ def migrate(db_path: Path, skip_backup: bool = False) -> bool:
         conn.close()
 
 
+def migrate_conn(conn) -> bool:
+    """兼容连接上的重放（PG 测试夹具）：建表 + 索引（权限/菜单表缺失自动跳过）。"""
+    _do_tables(conn)
+    _do_permissions(conn)
+    _do_grants(conn)
+    _upsert_menu(conn)
+    return True
+
+
 def verify(db_path: Path) -> bool:
     db_path = Path(db_path)
     if not db_path.exists():

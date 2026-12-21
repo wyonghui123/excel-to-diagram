@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1098** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1118** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -878,6 +878,22 @@
 - **结果**：**21 个文件 PG+SQLite 双绿**纳入白名单（**1077 → 1098**，路径零重复）：PG 233 passed / 0 failed / 0 skipped，SQLite 233 passed / 0 failed / 0 skipped；7 个关联回归文件（`test_expense_ex02_approval_flow`、`test_expense_api`、`test_expense_ex04_finding_boundary`、`test_metadata_contract`、`test_log_security_interceptor`、`test_log_interceptor_all`、`test_association_engine`）SQLite 91 passed / 0 failed。
 - **未纳入**：8 个 factory 样本文件（archive/attachment/billing/division/grir/pricing/sales/type）夹具注入已按 HEAD 还原；其余非 winner 文件未改动；临时脚本/输出已清理；PG 本批槽位（slot11–13）case/seed schema 已清理（保留 `t_seed_*` 与其他会话 `t_slot3_*`）。
 
+### P2 第六十批批次记录（2026-12-21，SQLite 基线筛选 69 绿 + 兼容层/夹具/生产兼容修复 + 会话种子夹具双绿）
+
+- **SQLite 基线筛选**：118 个候选扫描 → 83 文件 SQLite 全绿（其中 14 个仅 skip 排除），69 个真实绿（1016 passed）进入 PG 试跑；PG 试跑采用单槽位（slot11）+ 串行预热种子 + 高迁移锁超时，规避并发构建种子竞态。
+- **共享兼容修复**：
+  - `meta/tests/test_db_support.py`：`_sqlite_style_value` 增加 `Decimal → float` 归一；新增 `_rewrite_insert_or_ignore_for_pg`（`INSERT OR IGNORE` → `ON CONFLICT DO NOTHING`）。
+  - `meta/core/bo_framework.py`：`_ui_config_builder` 改 property（重绑数据源时同步 builder 的 `_data_source`）。
+  - `meta/core/interceptors/audit_interceptor.py`：`_get_record` 查询异常按记录不存在处理（PG 整型列收到非法 id 字符串）。
+  - `meta/tests/factories/rule_ops_factory.py`、`rule_custom_field_factory.py`：新增 PG 分支（`new_compat_conn` + `v619.migrate_pg`，缓存 adapter），`INSERT OR REPLACE` 改 `ON CONFLICT(id) DO UPDATE`。
+  - `meta/migrations/v413__grir_accrual_run.py`：新增 `migrate_conn(conn)`（适配器路径，权限/菜单表缺失自动跳过）；`test_grir_accrual_service.py` fixture 增加 PG 分支。
+  - `meta/tools/expense_projection_check.py`：`run(mode, db_path, claim_id=None, ds=None)` 支持注入数据源；`test_expense_ex04_finding_boundary.py` 传 `ds=adapter`。
+  - `meta/services/rule_custom_field_service.py`：缺表异常判断统一 `_is_missing_table_error`（兼容 PG `relation ... does not exist`）。
+  - `meta/services/offer_service.py`：`_data_source()` 在 PG 平台数据源可用时优先返回平台数据源；`test_offer_service.py` `hire_date` 断言兼容 PG 时间戳文本。
+  - `meta/core/db_backends.py`：`SQLITE_ONLY_TESTS` 新增 5 条登记（`test_sampling_policy` 2 条迁移 verify/rollback、`test_subflow_scenario::test_template_store_lifecycle`、`test_db_admin_api` 备份/恢复 2 条）。
+- **结果**：**20 个文件 PG+SQLite 双绿**纳入白名单（**1098 → 1118**，路径零重复）：PG 251 passed / 11 skipped，SQLite 265 passed / 6 skipped。
+- **未纳入**：其余近失文件主要受 PG 基线缺口（`users` 种子数据为空、`feature_flag_overrides`/`governance_change_requests`/`v_audit_all`/`waves`/`role_permissions` 等表/列缺失）或生产代码 SQLite 直连阻塞；非 winner 文件夹具已还原，临时脚本/输出已清理；PG slot11 case schema 已清理（保留既有 seed）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -944,3 +960,4 @@
 | 2026-12-20 | P2 第五十七批 | 严格过滤 53 候选 PG 全量试跑 + 同候选 SQLite 基线对照（PG-only 22 个主因为 PG 基线缺历史表/视图/列/CHECK/种子数据）；排序测试夹具改走会话绑定 PG 数据源；7 个文件双绿纳入白名单（1066 → 1073），PG 91 passed、SQLite 91 passed（各 7/7 trusted），其余 46 个候选还原，见 §11 |
 | 2026-12-20 | P2 第五十八批 | 92 严格候选 PG 全量试跑 + 58 个失败候选 SQLite 基线对照（21 个 PG-only）+ 21 个 PG-only 复跑；`safe_connect_for_write` 补测试守卫平台库重定向钩子（`filter_variant_api` 写入 PG 化）；4 个文件双绿纳入白名单（1073 → 1077），PG 85 passed / 1 skipped、SQLite 85 passed / 1 skipped（各 4/4 trusted），其余候选还原，见 §11 |
 | 2026-12-20 | P2 第五十九批 | SQLite 基线筛选 29 候选（28 绿/1 基线漂移）+ 共享 env helper（expense/ssc/customer_credit）模板 schema PG 化 + compat 层 `sqlite_master`/文本列字面量与参数归一 + `db_connection`/`bo_framework`/`db_isolated` PG 分支 + 3 处生产兼容修复；21 文件 PG+SQLite 双绿纳入白名单（1077 → 1098），PG 233 passed、SQLite 233 passed，7 回归文件 91 passed，见 §11 |
+| 2026-12-21 | P2 第六十批 | SQLite 基线筛选 69 绿（1016 passed）PG 试跑 + compat 层 Decimal/`INSERT OR IGNORE` 翻译 + bo_framework/audit_interceptor/rule 工厂/offer_service/rule_custom_field_service/v413 兼容修复 + 5 条 `SQLITE_ONLY_TESTS` 登记；20 文件 PG+SQLite 双绿纳入白名单（1098 → 1118），PG 251 passed / 11 skipped、SQLite 265 passed / 6 skipped，见 §11 |

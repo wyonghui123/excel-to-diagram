@@ -133,6 +133,18 @@ class BOFramework:
         self._async_audit_writer = None
 
     @property
+    def _ui_config_builder(self):
+        # [P2 PG 兼容] 平台数据源可能被 create_app() 重绑（PG/多库），
+        # 构建器持有的是装配期旧引用，读取时同步到当前数据源。
+        builder = self.__ui_config_builder
+        builder._data_source = self._data_source
+        return builder
+
+    @_ui_config_builder.setter
+    def _ui_config_builder(self, builder):
+        self.__ui_config_builder = builder
+
+    @property
     def interceptors(self) -> List[Interceptor]:
         return self._interceptors
 
