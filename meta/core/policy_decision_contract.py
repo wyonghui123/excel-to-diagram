@@ -79,6 +79,16 @@ POLICY_ERROR_CODES: Tuple[str, ...] = (
     POLICY_INVALID_SUMMARY,
 )
 
+#: 机器可读 next_actions 词表（统一评估结果，供 Agent 自动恢复）
+NEXT_ACTIONS: Tuple[str, ...] = (
+    'obtain_approval',
+    'comply_with_obligations',
+    'fix_reason',
+    'contact_admin',
+    'retry_after_reconcile',
+)
+DEFAULT_CONFIG_VERSION = 'unset'
+
 _READ_ONLY_TOKENS = (
     'read', 'query', 'plan', 'dry_run', 'list', 'get', 'report', 'inspect',
 )
@@ -117,6 +127,19 @@ def _text(value: Any) -> str:
     return str(value or '').strip()
 
 
+def _default_next_actions(effect: str, reason_codes: Iterable[str]
+                          ) -> Tuple[str, ...]:
+    if effect == 'allow':
+        return ()
+    if effect == 'require_approval':
+        return ('obtain_approval',)
+    if effect == 'allow_with_conditions':
+        return ('comply_with_obligations',)
+    if any(code == POLICY_ENGINE_UNAVAILABLE for code in reason_codes):
+        return ('contact_admin',)
+    return ('fix_reason',)
+
+
 def _decision(
     effect: str,
     reason_codes: Iterable[str],
@@ -124,18 +147,26 @@ def _decision(
     risk_level: str,
     obligations: Any = None,
     input_summary: Any = None,
+    config_version: Any = None,
+    next_actions: Iterable[str] = None,
 ) -> Dict[str, Any]:
     if effect not in EFFECTS:
         effect = 'deny'
         reason_codes = (POLICY_ENGINE_UNAVAILABLE,)
+    codes = tuple(reason_codes)
+    actions = tuple(next_actions) if next_actions is not None \
+        else _default_next_actions(effect, codes)
     return {
         'effect': effect,
-        'reason_codes': tuple(reason_codes),
+        'reason_codes': codes,
         'engine': 'builtin',
         'policy_set_version': BUILTIN_POLICY_SET_VERSION,
+        'policy_version': BUILTIN_POLICY_SET_VERSION,
+        'config_version': _text(config_version) or DEFAULT_CONFIG_VERSION,
         'risk_level': risk_level,
         'obligations': dict(obligations or {}),
         'input_summary': dict(input_summary or {}),
+        'next_actions': actions,
     }
 
 
@@ -246,15 +277,20 @@ def evaluate_builtin(
     env: Any,
     risk_level: Any = 'low',
     target_count: Any = 1,
+    config_version: Any = None,
 ) -> Dict[str, Any]:
     """确定性内置策略（§6.2 最小集；任何异常 fail-closed 返回 deny）。"""
     try:
-        return _evaluate_builtin_impl(
+        result = _evaluate_builtin_impl(
             subject, action, resource, env=env, risk_level=risk_level,
             target_count=target_count)
+        result['config_version'] = _text(config_version) \
+            or DEFAULT_CONFIG_VERSION
+        return result
     except Exception:  # noqa: BLE001 - fail-closed
         return _decision(
-            'deny', (POLICY_ENGINE_UNAVAILABLE,), risk_level='unknown')
+            'deny', (POLICY_ENGINE_UNAVAILABLE,), risk_level='unknown',
+            config_version=config_version)
 
 
 def _evaluate_builtin_impl(
@@ -392,7 +428,10 @@ def validate_summary_json(summary: Any) -> Dict[str, Any]:
     else:
         raise _fail(POLICY_INVALID_SUMMARY, '策略摘要必须为对象/数组')
     _assert_no_secret_keys(mapping, 'summary')
-    unknown = set(mapping) - {'reason_codes', 'obligations', 'input_summary'}
+    unknown = set(mapping) - {
+        'reason_codes', 'obligations', 'input_summary',
+        'policy_version', 'config_version', 'next_actions',
+    }
     if unknown:
         raise _fail(
             POLICY_INVALID_SUMMARY,
@@ -407,10 +446,34 @@ def validate_summary_json(summary: Any) -> Dict[str, Any]:
             raise _fail(
                 POLICY_INVALID_SUMMARY, '未知 reason_code: %r' % (item,))
         codes.append(code)
+    actions_raw = mapping.get('next_actions')
+    if actions_raw is None:
+        actions: List[str] = []
+    else:
+        if not isinstance(actions_raw, (list, tuple)):
+            raise _fail(POLICY_INVALID_SUMMARY, 'next_actions 必须为列表')
+        actions = []
+        for item in actions_raw:
+            action = _text(item)
+            if action not in NEXT_ACTIONS:
+                raise _fail(
+                    POLICY_INVALID_SUMMARY,
+                    '未知 next_action: %r' % (item,))
+            actions.append(action)
+    policy_version = _text(mapping.get('policy_version')) \
+        or BUILTIN_POLICY_SET_VERSION
+    config_version = _text(mapping.get('config_version')) \
+        or DEFAULT_CONFIG_VERSION
+    if len(policy_version) > 64 or len(config_version) > 64:
+        raise _fail(
+            POLICY_INVALID_SUMMARY, 'policy_version/config_version 超过 64 字符')
     return {
         'reason_codes': tuple(codes),
         'obligations': dict(mapping.get('obligations') or {}),
         'input_summary': dict(mapping.get('input_summary') or {}),
+        'policy_version': policy_version,
+        'config_version': config_version,
+        'next_actions': tuple(actions),
     }
 
 
@@ -431,6 +494,8 @@ __all__ = [
     'RISK_LEVELS',
     'CROSS_TENANT_BATCH_THRESHOLD',
     'REASON_CODES',
+    'NEXT_ACTIONS',
+    'DEFAULT_CONFIG_VERSION',
     'POLICY_ERROR_CODES',
     'PolicyDecisionError',
     'evaluate_builtin',

@@ -53,7 +53,18 @@ def test_policy_decision_append_only_and_persist_false(db):
         persist=False)
     assert preview['id'] is None
     assert preview['effect'] == 'require_approval'
+    assert preview['policy_version'] == policy.BUILTIN_POLICY_SET_VERSION
+    assert preview['config_version'] == policy.DEFAULT_CONFIG_VERSION
+    assert preview['next_actions'] == ['obtain_approval']
     assert _count(db, 'governance_policy_decisions') == 0
+
+    configured = svc.evaluate(
+        {'type': 'user', 'id': 'alice', 'status': 'active'},
+        'apply.extension_package', {'type': 'change_request'},
+        tenant_id=101, env='production', risk_level='medium', target_count=1,
+        persist=False, config_version='cfg-2026.12.21')
+    assert configured['config_version'] == 'cfg-2026.12.21'
+    assert configured['policy_version'] == policy.BUILTIN_POLICY_SET_VERSION
 
     first = svc.evaluate(
         {'type': 'user', 'id': 'alice', 'status': 'active'},
