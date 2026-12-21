@@ -10718,6 +10718,55 @@
         "updated_at"
       ],
       "table": "expense_requests"
+    },
+    "equipment_calibration": {
+      "hash": "91c05e82c7c74294aa356ffc80f3dbfb",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "calibration_no",
+        "equipment_id",
+        "calibration_spec_id",
+        "calibrated_at",
+        "next_due_at",
+        "result",
+        "certificate_no",
+        "agency",
+        "standard_ref",
+        "method",
+        "performed_by",
+        "environment",
+        "status",
+        "evidence_ref",
+        "note"
+      ],
+      "table": "equipment_calibrations"
+    },
+    "equipment_calibration_spec": {
+      "hash": "67742327719183af771c64cc73468f96",
+      "fields": [
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "id",
+        "spec_no",
+        "equipment_id",
+        "equipment_kind",
+        "cycle_value",
+        "cycle_unit",
+        "first_due_days",
+        "standard_ref",
+        "method",
+        "tolerance",
+        "is_required",
+        "status",
+        "note"
+      ],
+      "table": "equipment_calibration_specs"
     }
   },
   "last_sync": "2026-12-18T09:08:49.013993"

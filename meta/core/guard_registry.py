@@ -2215,6 +2215,42 @@ def inspection_line_parent_editable(ctx: GuardContext) -> GuardResult:
     return GuardResult.pass_()
 
 
+@register('equipment_calibration_spec_scope_valid')
+def equipment_calibration_spec_scope_valid(ctx: GuardContext) -> GuardResult:
+    """P2-4a：校准规格适用范围/周期/唯一 active 强制规格校验。"""
+    from meta.services.quality_decision import QualityError
+    from meta.services.equipment_calibration_service import validate_spec_scope
+
+    effective = dict(ctx.effective_data or {})
+    current_id = ctx.row_id if ctx.row_id not in (None, '') else effective.get('id')
+    try:
+        validate_spec_scope(ctx.data_source, effective, current_id=current_id)
+    except QualityError as exc:
+        return GuardResult.fail(str(exc), exc.field or '', exc.code)
+    except Exception as exc:  # noqa: BLE001 - 夹具缺表/不可用：fail-open
+        logger.debug('[equipment_calibration_spec_scope_valid] skipped: %s', exc)
+    return GuardResult.pass_()
+
+
+@register('equipment_calibration_dates_valid')
+def equipment_calibration_dates_valid(ctx: GuardContext) -> GuardResult:
+    """P2-4a：校准记录日期有效性/规格匹配/同日唯一校验。"""
+    from meta.services.quality_decision import QualityError
+    from meta.services.equipment_calibration_service import (
+        validate_calibration_dates,
+    )
+
+    effective = dict(ctx.effective_data or {})
+    current_id = ctx.row_id if ctx.row_id not in (None, '') else effective.get('id')
+    try:
+        validate_calibration_dates(ctx.data_source, effective, current_id=current_id)
+    except QualityError as exc:
+        return GuardResult.fail(str(exc), exc.field or '', exc.code)
+    except Exception as exc:  # noqa: BLE001 - 夹具缺表/不可用：fail-open
+        logger.debug('[equipment_calibration_dates_valid] skipped: %s', exc)
+    return GuardResult.pass_()
+
+
 # [R1.5 2026-12-14] 零售域守卫（D11）在独立模块实现，导入即注册。
 # 放在文件末尾：``retail_guards`` 反向导入本模块的 GUARDS / GuardResult，
 # 必须等本模块定义完成后才执行，否则循环导入拿不到符号。

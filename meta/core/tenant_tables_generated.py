@@ -182,6 +182,8 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'enum_values',
     'equipment',
     'equipment_bom_lines',
+    'equipment_calibration_specs',
+    'equipment_calibrations',
     'equipment_downtimes',
     'equipment_installations',
     'exclusion_groups',

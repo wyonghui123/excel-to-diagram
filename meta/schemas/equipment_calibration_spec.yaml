@@ -1,0 +1,510 @@
+# 设备校准规格（Equipment Calibration Spec）—— 质量校准主数据 P2-4a
+# 依据: docs/specs/spec-quality-master-data-2026-12-20.md §11.2
+#
+# 口径:
+#   ① 归属质量域（菜单挂 quality-management；预留迁移资产域选项）。
+#   ② equipment_id 与 equipment_kind 二选一必填（守卫 equipment_calibration_spec_scope_valid）。
+#   ③ 同一设备 / 同一设备类型仅允许 1 条 active 且 is_required=true 规格
+#      （错误码 EQUIPMENT_CALIBRATION_SPEC_CONFLICT）。
+#   ④ 周期单位/状态走 UD 枚举绑定；不写本地 enum_values 副本（YAML enum_values 仅 UI 列序）。
+#   ⑤ 不设 org_scope：组织随 equipment 归属继承（参照 equipment_downtime）。
+#   ⑥ 编号 EQP_CSPEC = CSP-{DATE:yyyymm}-{SEQ:4}（取号走 NumberSequenceEngine）。
+
+id: equipment_calibration_spec
+name: 设备校准规格
+table_name: equipment_calibration_specs
+description: 设备/仪器校准规格与周期主数据（校准对象、周期、标准与方法默认值）
+display_name_field: spec_no
+aspects: [audit_aspect]
+
+document:
+  number_field: spec_no
+  numbering:
+    id: default
+    date_field: created_at
+
+authorization:
+  check: true
+  permissions:
+    read: quality_calibration_spec:read
+    list: quality_calibration_spec:read
+    create: quality_calibration_spec:manage
+    update: quality_calibration_spec:manage
+    delete: quality_calibration_spec:manage
+
+semantics:
+  meaning: 设备校准规格
+  category: core_entity
+  business_key: [spec_no]
+  display_name_field: spec_no
+  aliases:
+    - 校准规格
+    - 校准周期
+    - Equipment Calibration Spec
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: equipment_calibrations
+      foreign_key: calibration_spec_id
+      message: 该规格已被校准记录引用，请停用而非删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: spec_no
+    name: 规格编号
+    type: string
+    db_column: spec_no
+    required: true
+    unique: true
+    max_length: 32
+    description: 校准规格编号（EQP_CSPEC 序列生成，创建后不可修改）
+    semantics:
+      meaning: 校准规格业务标识
+      business_key: true
+      immutable: true
+      readonly_always: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: equipment_id
+    name: 设备
+    type: integer
+    db_column: equipment_id
+    nullable: true
+    description: 单台设备专用规格；与 equipment_kind 二选一必填
+    semantics:
+      meaning: 设备引用
+      display:
+        type: association
+        target_type: equipment
+        display_field: equipment_no
+      filterable: true
+      filter_type: relation
+      filter_label: 设备
+    value_help:
+      source:
+        type: bo
+        target_bo: equipment
+        value_field: id
+        display_field: equipment_no
+        code_field: equipment_no
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{equipment_no} - {name}"
+        columns:
+          - field: equipment_no
+            label: 设备编号
+            width: 180
+          - field: name
+            label: 设备名称
+            width: 220
+    ui:
+      widget: select
+      relation: equipment
+      clearable: true
+      fieldGroup: 适用范围
+      fieldGroupPosition: 10
+
+  - id: equipment_kind
+    name: 设备类型
+    type: string
+    db_column: equipment_kind
+    nullable: true
+    max_length: 64
+    description: 按设备类型套用的通用规格；与 equipment_id 二选一必填；取值以设备域枚举 equipment_kind 为真源
+    enum_values:
+      - value: CONVEYOR
+        label: 输送线
+        color: primary
+      - value: ASRS
+        label: 立体库
+        color: primary
+      - value: SHUTTLE
+        label: 穿梭车
+        color: info
+      - value: SORTER
+        label: 分拣机
+        color: info
+      - value: LIFT
+        label: 提升机
+        color: warning
+      - value: AGV_AMR
+        label: AGV/AMR
+        color: warning
+      - value: AUTOSTORE
+        label: 自动货柜
+        color: primary
+      - value: ROBOT
+        label: 机器人
+        color: success
+      - value: INSPECTION
+        label: 检测设备
+        color: success
+      - value: PACKAGING
+        label: 包装设备
+        color: success
+      - value: OTHER
+        label: 其他
+        color: info
+    value_help:
+      source:
+        type: enum
+        enum_type_id: equipment_kind
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 适用设备类型
+      filterable: true
+      filter_type: enum
+      filter_label: 设备类型
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 适用范围
+      fieldGroupPosition: 20
+
+  - id: cycle_value
+    name: 校准周期
+    type: integer
+    db_column: cycle_value
+    required: true
+    description: 校准周期数值（正整数，配合 cycle_unit）
+    constraints:
+      - type: numeric_range
+        gte: 1
+    semantics:
+      meaning: 校准周期数值
+    ui:
+      widget: number
+      fieldGroup: 周期与默认值
+      fieldGroupPosition: 10
+
+  - id: cycle_unit
+    name: 周期单位
+    type: string
+    db_column: cycle_unit
+    required: true
+    max_length: 10
+    description: 校准周期单位（日/周/月/年；月/年按月末截断计算下次到期日）
+    enum_values:
+      - value: day
+        label: 日
+        color: info
+      - value: week
+        label: 周
+        color: info
+      - value: month
+        label: 月
+        color: primary
+      - value: year
+        label: 年
+        color: success
+    value_help:
+      source:
+        type: enum
+        enum_type_id: quality_calibration_cycle_unit
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 校准周期单位
+      filterable: true
+      filter_type: enum
+      filter_label: 周期单位
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 周期与默认值
+      fieldGroupPosition: 20
+
+  - id: first_due_days
+    name: 首次提醒提前天数
+    type: integer
+    db_column: first_due_days
+    nullable: true
+    description: 首次校准提前/宽限天数（≥0；仅用于首次启用/提醒，不改变记录值）
+    constraints:
+      - type: numeric_range
+        gte: 0
+    semantics:
+      meaning: 首次到期提醒天数
+    ui:
+      widget: number
+      fieldGroup: 周期与默认值
+      fieldGroupPosition: 30
+
+  - id: standard_ref
+    name: 溯源标准
+    type: string
+    db_column: standard_ref
+    nullable: true
+    max_length: 120
+    description: 溯源标准/标准器/依据（默认值，可被校准记录覆盖）
+    semantics:
+      meaning: 溯源标准默认值
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 周期与默认值
+      fieldGroupPosition: 40
+
+  - id: method
+    name: 校准方法
+    type: string
+    db_column: method
+    nullable: true
+    max_length: 120
+    description: 校准方法（默认值，可被校准记录覆盖）
+    semantics:
+      meaning: 校准方法默认值
+      data_category: text
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 周期与默认值
+      fieldGroupPosition: 50
+
+  - id: tolerance
+    name: 允差说明
+    type: string
+    db_column: tolerance
+    nullable: true
+    max_length: 120
+    description: 允差/判定规则说明（MVP 文本，结构化判定列入 P3）
+    semantics:
+      meaning: 允差说明
+    ui:
+      widget: input
+      fieldGroup: 周期与默认值
+      fieldGroupPosition: 60
+
+  - id: is_required
+    name: 强制校准
+    type: boolean
+    db_column: is_required
+    required: true
+    default: true
+    description: 是否强制校准/门禁必需；同一设备或设备类型仅允许 1 条 active 且强制的规格
+    semantics:
+      meaning: 强制校准标记
+    ui:
+      widget: switch
+      fieldGroup: 周期与默认值
+      fieldGroupPosition: 70
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 10
+    description: 规格状态（停用保留历史）
+    enum_values:
+      - value: active
+        label: 启用
+        color: success
+        category: active
+        is_initial: true
+      - value: inactive
+        label: 停用
+        color: info
+        category: inactive
+    value_help:
+      source:
+        type: enum
+        enum_type_id: quality_calibration_spec_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 校准规格启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: note
+    name: 备注
+    type: text
+    db_column: note
+    nullable: true
+    description: 备注
+    semantics:
+      meaning: 规格备注
+      searchable: true
+    ui:
+      widget: textarea
+      fieldGroup: 其他
+      fieldGroupPosition: 10
+
+indexes:
+  - fields: [spec_no]
+    unique: true
+    name: uq_equipment_calibration_spec_no
+  - fields: [equipment_id, status]
+    name: ix_equipment_calibration_spec_equipment_status
+  - fields: [equipment_kind, status]
+    name: ix_equipment_calibration_spec_kind_status
+
+relations:
+  - id: equipment_calibration_spec_to_equipment
+    name: 设备
+    type: reference
+    target: equipment
+    source_field: equipment_id
+    target_field: id
+    cardinality: N:1
+
+guards:
+  - name: equipment_calibration_spec_scope_valid
+    actions: [crud_create, crud_update]
+
+seeds:
+  numbering:
+    code: EQP_CSPEC
+    name: 设备校准规格编号
+    pattern: 'CSP-{DATE:yyyymm}-{SEQ:4}'
+    date_field: created_at
+    start_value: 1
+    on_exhaust: error
+
+ui_view_config:
+  skip_auto_menu: true
+  showChangeHistory: true
+  list:
+    detail_mode: drawer
+    title: 设备校准规格
+    description: 设备/仪器校准规格与周期主数据
+    columns:
+      - field: spec_no
+        width: 170
+        sortable: true
+      - field: equipment_id
+        width: 180
+        render_as: association
+        target_type: equipment
+        display_field: equipment_no
+      - field: equipment_kind
+        width: 120
+        filterable: true
+        filter_type: select
+      - field: cycle_value
+        width: 100
+      - field: cycle_unit
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: is_required
+        width: 100
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+    selection:
+      enabled: true
+      mode: multiple
+    searchFields: [spec_no, standard_ref, method]
+    actions:
+      - id: create
+        label: 新建校准规格
+        icon: plus
+        type: primary
+        permission: quality_calibration_spec:manage
+      - id: export
+        label: 导出
+        icon: download
+        type: default
+    defaultSort:
+      field: spec_no
+      order: desc
+  form:
+    title: 校准规格信息
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [spec_no, status]
+      - title: 适用范围（设备与设备类型二选一）
+        columns:
+          - fields: [equipment_id, equipment_kind]
+      - title: 周期与默认值
+        columns:
+          - fields: [cycle_value, cycle_unit]
+          - fields: [first_due_days, is_required]
+          - fields: [standard_ref, method]
+          - fields: [tolerance]
+      - title: 其他
+        columns:
+          - fields: [note]
+  detail:
+    layout: tabs
+    title: "{record.spec_no} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [spec_no, equipment_id, equipment_kind, cycle_value, cycle_unit,
+                 first_due_days, standard_ref, method, tolerance, is_required,
+                 status, note, created_at, updated_at]
+
+category_config:
+  create_permission: quality_calibration_spec:manage
+  update_permission: quality_calibration_spec:manage
+  delete_permission: quality_calibration_spec:manage
+  owner_auto_permission: false
