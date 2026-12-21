@@ -197,3 +197,64 @@ def test_preflight_ready_with_data_mapping_and_signoff(tmp_path):
     data = json.loads(out.read_text(encoding='utf-8'))
     assert data['ok'] is True
     assert data['aql_boundary']['auto_accept_reject_decision'] is False
+
+
+def test_enable_canary_business_verify_rollback_drill(tmp_path):
+    """23.11 演练：开启预检 → 灰度启用 → 业务校验 → 回滚关闭零回归。"""
+    from meta.services import equipment_calibration_service as eq
+    from meta.services import quality_qualification_service as qq
+
+    root = _ready_root(tmp_path)
+    db_path = tmp_path / 'drill.db'
+    _ready_db(db_path)
+    conn = sqlite3.connect(str(db_path))
+    # 统一租户 1 定义并重建取值表（含维度列，供控制参数解析命中）
+    conn.execute('UPDATE control_parameter_defs SET tenant_id = 1')
+    conn.executescript('''
+DROP TABLE control_parameter_values;
+CREATE TABLE control_parameter_values (
+    id INTEGER PRIMARY KEY, control_parameter_id INTEGER, value TEXT,
+    status TEXT DEFAULT 'active', tenant_id INTEGER DEFAULT 1,
+    specificity_rank INTEGER DEFAULT 100, org_id INTEGER,
+    document_type_id INTEGER, line_type_id INTEGER, item_group_id INTEGER);
+''')
+    conn.commit()
+
+    # 1) 开启前：预检就绪但门禁默认关闭（零回归基线）
+    preflight = gr.run_gate_readiness(
+        root, phase='preflight', db_path=str(db_path))
+    assert preflight['ok'] is True
+    assert qq.is_qualification_required(conn, 100) is False
+    assert qq.should_check(conn, 100, 'approve') is False
+    assert eq.is_calibration_required(conn, 100) is False
+
+    # 2) 灰度启用（仅 org=100）
+    conn.executescript('''
+INSERT INTO control_parameter_values
+    (control_parameter_id, value, tenant_id, specificity_rank, org_id)
+    VALUES (1, 'true', 1, 100, 100), (2, 'both', 1, 100, 100),
+           (3, 'block', 1, 100, 100), (5, 'true', 1, 100, 100),
+           (6, 'block', 1, 100, 100);
+''')
+    conn.commit()
+    assert qq.is_qualification_required(conn, 100) is True
+    assert qq.should_check(conn, 100, 'approve') is True
+    assert qq.should_check(conn, 100, 'receipt') is True
+    assert qq.should_check(conn, 999, 'approve') is False
+    assert qq.block_mode(conn, 100) == 'block'
+    assert eq.is_calibration_required(conn, 100) is True
+    assert eq.is_calibration_required(conn, 101) is False
+    assert eq.block_mode(conn, 100) == 'block'
+
+    # 3) 回滚关闭：恢复默认关闭且行为零回归
+    conn.execute('DELETE FROM control_parameter_values')
+    conn.commit()
+    assert qq.is_qualification_required(conn, 100) is False
+    assert qq.should_check(conn, 100, 'approve') is False
+    assert eq.is_calibration_required(conn, 100) is False
+    conn.close()
+    after = gr.run_gate_readiness(
+        root, phase='preflight', db_path=str(db_path))
+    assert after['ok'] is True
+    for gate in after['gates']:
+        assert gate['switch']['default_off'] is True

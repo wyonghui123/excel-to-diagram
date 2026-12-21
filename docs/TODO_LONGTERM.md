@@ -523,7 +523,7 @@
 - [ ] **21.1 M9c-1（Rule Package 运行时草稿层，瘦身基线）**：默认复用通用 CP 的 `rule_model` component + `package_deployments`/`extension_package_installations` 账本/依赖环/哈希/plan-apply，不直接建三张 `rule_package*` 表；优先补 `rule_sets` bundle manifest/版本/依赖校验与 CLI/组件校验；仅当外部发布者/多租户模板分发需要独立包身份时才升级薄三表（header/component/dependency，不复制 CP manifest 字段）；需真实多租户/模板分发触发。
 - [ ] **21.2 M9c-2（包激活/回滚/严格模式，瘦身基线）**：优先在 `RuleConfigPublishService` 新增多规则集原子 activate/rollback 事务编排入口，复用现有 validate/compile/publish 步骤，不做全局 `publish_in_tx` 重构；`RULE_PACKAGE_STRICT` 以现有 feature flag/control_parameter 表达，不建独立运行开关/健康子系统；API/UI 复用规则中心/包交付页签；仅升级薄三表时再补包归属只读/disable。
 - [ ] **21.3 M10b-1+（字段策略运行期，瘦身基线）**：先做只读字段策略投影（复用 `FieldPolicyEngine` 与现有权限过滤，按可见字段返回 policy），不先做 typed decision 注册与缓存失效/explain 框架；真实前端 metadata 消费需求评审后再评估缓存/fail-open explain；不得绕过现有 `FieldPolicyEngine` 硬守卫，不改变 TBD-2 决策表三类边界。
-- [x] **21.4 M10c where-used 剩余索引（已完成 2026-12-20）**：`rule_sets` 分组已补 BO YAML 规则集引用索引（`RuleOpsService._where_used_rule_sets`，仅扫描目标 BO 自身 `rules`，按 `target_fields` 或 condition/action 字段标识符匹配，不做运行期全表 grep；随 `custom_field` where-used 返回 `group='rule_sets'`，key 形如 `bo_yaml:<bo>.<rule_id>`）；`rule_key` 目标评审结论为保持既有三类决策目标、不新增 target_type。`packages` 分组**暂缓**：CP 账本 `package_deployments.components_json` 仅记录 component/result/rows，无目标 code/key 标识，无法精确反演；待账本组件结果记录目标键或确需包影响分析时再补（不依赖 M9c-1 三表）。
+- [x] **21.4 M10c where-used 剩余索引（已完成 2026-12-20）**：`rule_sets` 分组已补 BO YAML 规则集引用索引（`RuleOpsService._where_used_rule_sets`，仅扫描目标 BO 自身 `rules`，按 `target_fields` 或 condition/action 字段标识符匹配，不做运行期全表 grep；随 `custom_field` where-used 返回 `group='rule_sets'`，key 形如 `bo_yaml:<bo>.<rule_id>`）；`rule_key` 目标评审结论为保持既有三类决策目标、不新增 target_type。`packages` 分组**暂缓**：CP 账本 `package_deployments.components_json` 仅记录 component/result/rows，无目标 code/key 标识，无法精确反演；待账本组件结果记录目标键或确需包影响分析时再补（不依赖 M9c-1 三表）。（2026-12-21 补充：`packages` 分组已由 L23 23.16 `components_json` 目标键 + `where_used`/`upgrade_impact` 恢复，不再暂缓。）
 - [ ] **21.5 M10a 扩展内置清单与启动装配**：`bootstrap_extensions`/`health_summary` 已提供，但当前无内置扩展 manifest 源与 app 启动调用点；仅在引入内置受控扩展时补代码白名单 manifest 模块、启动 fail-fast/降级策略与健康页展示（轻量，无额外平台建设）。
 
 ---
@@ -600,6 +600,14 @@
 - [x] **23.22 治理 Phase 2/3**（`c17b1e3e`）：TG-2.x/TG-3.x 登记为 trigger_gate（已应用治理变更/多租户/多外部发布者/人工立项 predicate）；条件满足仅提示人类立项/规划，`auto_implement=false`；`meta/tools/trigger_gates.py --json [--record] [--fail-on-trigger]`，`test_trigger_gates` 覆盖。
 - 验收：触发立项后按对应 spec 验收；未触发保持本清单记录。
 
+### L23 复审补充待办（2026-12-21 收尾复审）
+
+- [ ] **S1 live E2E 扩展**：现有 `meta/tests/e2e/test_governance_live_e2e.py` 仅覆盖 L22 Phase 1 五场景；补 L23 新增路径的隔离环境场景（23.6/23.7 补偿 change 真实数据回退与授权动作、23.13 flag API/evaluate、23.15 registry promote/revoke/impact、23.17 approval progress/expire、23.18 run summary）；需隔离服务环境实跑。
+- [ ] **S2 23.18 SLO/后台巡检/告警推送接线**：属性白名单/指标点/事件告警映射已就绪，尚需接入既有 ops 调度与告警推送路由（不在本模块新建阈值/推送通道）。
+- [ ] **S3 23.19 周期化**：在目标环境执行 `governance_audit_worm --ensure-triggers`，将 `--verify`/`--archive` 纳入既有备份调度并保留演练证据；当前仅在隔离测试验证触发器与归档，未生成生产定时任务。
+- [ ] **S4 23.8/23.9 初始化数据**：已补 runbook 初始化清单与就绪检查，但尚未生成/提交 category/site、设备/校准规格/记录的初始化种子或脚本（需业务主数据确认后补）。
+- [ ] **S5 MGI §5.3 所有权矩阵行**：本分支 MGI spec 未入库；合并后把 `meta/config/gate_readiness.yaml` / `meta/tools/gate_readiness.py` 行同步进 MGI §5.3。
+
 ---
 
 ## 跟踪 / 提醒
@@ -613,6 +621,6 @@
 - [x] **新增长期**: L20 租户级类型字典 / 转单规则（2026-12-20 更新；20.1/20.2/20.3/20.4/20.5/20.6 已完成；运行时包交付、AI-L4r/AI-L6r/AI-L8/AI-L9r 与 CD-6 属性三层 provenance 已落，遗留风险见 20.6）
 - [ ] **新增长期**: L21 规则模型收尾受控项（2026-12-19 记录；M9c-1/2、M10b-1+、where-used 索引、扩展启动清单均未排期）
 - [ ] **新增长期**: L22 多租户 SaaS Transport 控制面与 AI Agent 治理（2026-12-20 评审已确认；Phase 0 完成 `e9fe4fa5`/`bdb76a2b`，Phase 1 完成 PR-1.1 `7c3b7beb`、PR-1.2 `446efa22`、PR-1.3 `ca887eb7`、PR-1.4/1.5 `763be488`、PR-1.6 `b3a51348`、PR-1.7 `6d565196`；Phase 2/3 待触发）
-- [ ] **新增长期**: L23 近两天基础设施补齐任务清单（2026-12-21 全面审视；A 迁移去重与契约 > B rollout/rollback 真实执行 > C 质量 P2 运营化 > D 配置平面 > E Registry/审批/观测；F 受控待办）
+- [x] **新增长期**: L23 近两天基础设施补齐任务清单（2026-12-21 全面审视；A 迁移去重与契约、B rollout/rollback 真实执行、C 质量 P2 运营化、D 配置平面、E Registry/审批/观测、F 受控待办均已完成；收尾复审登记的 live E2E/SLO 推送/周期 WORM/初始化种子/MGI 合并行见 L23 补充待办）
 
 ---
