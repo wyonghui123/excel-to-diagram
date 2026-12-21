@@ -8,7 +8,8 @@
   · resolve_sampling()            三级优先级解析 + 样本量计算（含 AQL 查表）
   · validate_line_sampling()      计划行抽样字段校验（守卫 / 审批共用）
   · validate_plan_sampling()      计划头抽样字段校验（守卫 / 审批共用）
-  · validate_sampling_plan()      AQL 抽样方案主数据校验（区间/唯一/数值）
+  · validate_sampling_plan()      AQL 抽样方案主数据守卫（区间上下界/Re>Ac/同维度区间不重叠；
+                                  字段类型/必填/枚举值域由元数据引擎与 UD 枚举负责，不在此重复声明）
 
 口径:
   · 优先级：显式入参 / 计划行覆盖 > 计划头默认 > 控制参数
@@ -41,9 +42,6 @@ SAMPLING_METHOD_ENUM = 'quality_sampling_method'
 INSPECTION_TYPE_ENUM = 'quality_inspection_type'
 AQL_LEVEL_ENUM = 'quality_aql_inspection_level'
 AQL_PLAN_STATUS_ENUM = 'quality_sampling_plan_status'
-#: AQL 检验水平兜底值域（仅精简夹具缺 enum_values 时使用）
-AQL_INSPECTION_LEVELS: Tuple[str, ...] = ('I', 'II', 'III', 'S1', 'S2', 'S3', 'S4')
-AQL_PLAN_STATUSES: Tuple[str, ...] = ('active', 'inactive')
 
 PARAM_ENABLED_METHODS = 'quality.sampling.enabled_methods'
 PARAM_DEFAULT_METHOD = 'quality.sampling.default_method'
@@ -70,7 +68,8 @@ _DISALLOWED_TYPE_POLICIES = ('force_full', 'reject')
 
 #: 仅精简夹具（缺 control_parameter_defs / enum_values 表）兜底；真实库一律读注册表。
 _FALLBACK_DEFS = {
-    PARAM_ENABLED_METHODS: 'full,fixed,percentage',
+    # enabled_methods 默认值唯一真源 = control_parameter_defs（v638 种子 + v648 追加 aql），
+    # 此处不再内置默认字符串；缺表夹具未启用任何方式时回落 default_method（full）。
     PARAM_DEFAULT_METHOD: 'full',
     PARAM_DEFAULT_SAMPLE_SIZE: '1',
     PARAM_DEFAULT_QTY_PER_UNIT: '1',
@@ -202,21 +201,23 @@ def _decimal(value: Any, field: str) -> Decimal:
 
 
 def _level_values(conn: Any) -> Tuple[str, ...]:
-    codes = _enum_codes(conn, AQL_LEVEL_ENUM)
-    return tuple(codes) if codes else AQL_INSPECTION_LEVELS
+    """检验水平值域：唯一来源 UD 枚举（v647 种子）；不可读返回空元组（不内置副本）。"""
+    return tuple(_enum_codes(conn, AQL_LEVEL_ENUM) or ())
 
 
-def _plan_status_values(conn: Any) -> Tuple[str, ...]:
-    codes = _enum_codes(conn, AQL_PLAN_STATUS_ENUM)
-    return tuple(codes) if codes else AQL_PLAN_STATUSES
-
-
-def _int_value(value: Any, field: str, *, minimum: int) -> int:
+def _int_value(value: Any, field: str, *, minimum: int = 0) -> int:
     number = _decimal(value, field)
     if number != number.to_integral_value() or number < minimum:
         raise QualityError(
             _INVALID, '{0} 必须为整数且 >= {1}: {2!r}'.format(field, minimum, value), field)
     return int(number)
+
+
+def _int_opt(value: Any, field: str) -> Optional[int]:
+    """可选整数解析（缺省/空返回 None）；仅用于跨字段比较，值域约束归元数据引擎。"""
+    if not _present(value):
+        return None
+    return _int_value(value, field)
 
 
 _PLAN_COLUMNS = (
@@ -280,41 +281,42 @@ def find_aql_plan(conn: Any, *, standard_code: Any, standard_edition: Any,
     return rows[0]
 
 
-def validate_sampling_plan(conn: Any, data: Mapping, *, current_id: Any = None) -> None:
-    """AQL 抽样方案主数据校验（CRUD 守卫唯一入口）。"""
+def validate_sampling_plan(conn: Any, data: Mapping, *, current_id: Any = None,
+                           default_status: Any = None) -> None:
+    """AQL 抽样方案主数据守卫（CRUD 唯一入口，仅做 YAML 表达不了的业务不变量）。
+
+    职责边界（元数据模型驱动）：
+      · 字段类型/必填/max_length/numeric_range/UD 枚举值域 → 元数据引擎（YAML + enum_values），此处不重复；
+      · 跨字段/跨行不变量 → 本函数：lot_qty_min <= lot_qty_max（可空）、
+        reject_number > accept_number、同 (标准/版本/水平/AQL/active) 区间不得重叠。
+      · 状态默认值由元数据字段 default（ctx.meta_object / default_status）提供，不在此硬编码。
+    """
     row = dict(data or {})
-    code = str(row.get('standard_code') or '').strip()
-    edition = str(row.get('standard_edition') or '').strip()
-    if not code:
-        raise QualityError(_INVALID, 'standard_code 不能为空', 'standard_code')
-    if not edition:
-        raise QualityError(_INVALID, 'standard_edition 不能为空', 'standard_edition')
-    level = str(row.get('inspection_level') or '').strip()
-    if level not in _level_values(conn):
-        raise QualityError(
-            _INVALID, '非法检验水平: {0!r}'.format(row.get('inspection_level')),
-            'inspection_level')
-    aql = _decimal(row.get('aql'), 'aql')
-    if aql <= 0 or aql.as_tuple().exponent < -3:
-        raise QualityError(_INVALID, 'aql 必须大于 0 且最多 3 位小数', 'aql')
-    lot_min = _int_value(row.get('lot_qty_min'), 'lot_qty_min', minimum=1)
+    lot_min = _int_opt(row.get('lot_qty_min'), 'lot_qty_min')
     raw_max = row.get('lot_qty_max')
-    lot_max = None
-    if _present(raw_max):
-        lot_max = _int_value(raw_max, 'lot_qty_max', minimum=1)
-        if lot_max < lot_min:
-            raise QualityError(_INVALID, 'lot_qty_max 不得小于 lot_qty_min', 'lot_qty_max')
-    _int_value(row.get('sample_size'), 'sample_size', minimum=1)
-    accept = _int_value(row.get('accept_number'), 'accept_number', minimum=0)
-    reject = _int_value(row.get('reject_number'), 'reject_number', minimum=1)
-    if reject <= accept:
+    lot_max = _int_opt(raw_max, 'lot_qty_max')
+    if lot_min is not None and lot_max is not None and lot_max < lot_min:
+        raise QualityError(_INVALID, 'lot_qty_max 不得小于 lot_qty_min', 'lot_qty_max')
+    accept = _int_opt(row.get('accept_number'), 'accept_number')
+    reject = _int_opt(row.get('reject_number'), 'reject_number')
+    if accept is not None and reject is not None and reject <= accept:
         raise QualityError(_INVALID, 'reject_number 必须大于 accept_number', 'reject_number')
-    status = str(row.get('status') or '').strip().lower()
-    if status not in _plan_status_values(conn):
-        raise QualityError(
-            _INVALID, '非法状态: {0!r}'.format(row.get('status')), 'status')
+
+    raw_status = row.get('status')
+    if not _present(raw_status):
+        raw_status = default_status
+    status = str(raw_status or '').strip().lower()
     if status != 'active':
         return
+
+    code = str(row.get('standard_code') or '').strip()
+    edition = str(row.get('standard_edition') or '').strip()
+    level = str(row.get('inspection_level') or '').strip()
+    raw_aql = row.get('aql')
+    if not (code and edition and level and _present(raw_aql)) or lot_min is None:
+        # 必填完整性由元数据引擎校验；缺维度时不执行跨行重叠查询
+        return
+    aql = _decimal(raw_aql, 'aql')
     try:
         rows = _plan_dicts(
             conn,
@@ -631,10 +633,11 @@ def _validate_types(conn: Any, row: Mapping) -> None:
                 'sampling_percentage 须满足 0 < pct <= 100: {0!r}'.format(
                     row.get('sampling_percentage')),
                 'sampling_percentage')
-    # P2-5 AQL 选择器类型
+    # P2-5 AQL 选择器类型（值域只读 UD 枚举，不内置副本；枚举不可读时由元数据绑定校验兜底）
     if _present(row.get('inspection_level')):
         level = str(row.get('inspection_level')).strip()
-        if level not in _level_values(conn):
+        allowed_levels = _level_values(conn)
+        if allowed_levels and level not in allowed_levels:
             raise QualityError(
                 _INVALID, '非法检验水平: {0!r}'.format(row.get('inspection_level')),
                 'inspection_level')
@@ -765,8 +768,6 @@ __all__ = [
     'SAMPLING_FIELDS',
     'SELECTOR_FIELDS',
     'ALL_SAMPLING_FIELDS',
-    'AQL_INSPECTION_LEVELS',
-    'AQL_PLAN_STATUSES',
     'effective_sampling_methods',
     'resolve_sampling',
     'find_aql_plan',

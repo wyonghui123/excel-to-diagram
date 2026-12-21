@@ -885,6 +885,17 @@ ui_view_config:
         width: 110
         filterable: true
         filter_type: select
+      - field: sampling_standard_code
+        width: 130
+      - field: sampling_standard_edition
+        width: 100
+      - field: inspection_level
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: aql
+        width: 90
+        sortable: true
       - field: version
         width: 80
       - field: status
@@ -897,7 +908,7 @@ ui_view_config:
     selection:
       enabled: true
       mode: multiple
-    searchFields: [plan_no, name]
+    searchFields: [plan_no, name, sampling_standard_code]
     actions:
       - id: create
         label: 新建检验计划

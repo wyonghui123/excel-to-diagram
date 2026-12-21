@@ -189,21 +189,19 @@ def _plan_row(**overrides):
 
 
 def test_validate_sampling_plan_and_guard(conn):
+    from types import SimpleNamespace
     sp.validate_sampling_plan(conn, _plan_row())
     # 相邻粘贴区间合法（[1,100] 与 [101,None]）
     sp.validate_sampling_plan(conn, _plan_row(aql=40.0, lot_qty_min=1,
                                               lot_qty_max=100))
     sp.validate_sampling_plan(conn, _plan_row(aql=40.0, lot_qty_min=101,
                                               lot_qty_max=None))
+    # 守卫职责边界：仅跨字段/跨行不变量；结构约束由元数据引擎（YAML constraints/enum）负责
     cases = [
-        ({'lot_qty_max': 0}, 'QUALITY_SAMPLING_INVALID', 'lot_qty_max'),
         ({'lot_qty_min': 50, 'lot_qty_max': 10}, 'QUALITY_SAMPLING_INVALID',
          'lot_qty_max'),
         ({'accept_number': 5, 'reject_number': 5}, 'QUALITY_SAMPLING_INVALID',
          'reject_number'),
-        ({'inspection_level': 'X'}, 'QUALITY_SAMPLING_INVALID', 'inspection_level'),
-        ({'aql': 0}, 'QUALITY_SAMPLING_INVALID', 'aql'),
-        ({'status': 'deleted'}, 'QUALITY_SAMPLING_INVALID', 'status'),
     ]
     for overrides, code, field in cases:
         with pytest.raises(QualityError) as exc:
@@ -214,7 +212,7 @@ def test_validate_sampling_plan_and_guard(conn):
         sp.validate_sampling_plan(conn, _plan_row(aql=1.0, lot_qty_min=2,
                                                   lot_qty_max=100))
     assert exc.value.code == 'QUALITY_SAMPLING_PLAN_AMBIGUOUS'
-    # 守卫注册并返回冲突码
+    # 守卫注册并返回冲突码；状态默认值来自元数据字段 default（meta_object）
     from meta.core.guard_registry import (
         GUARDS, GuardContext, sampling_plan_interval_valid)
     assert 'sampling_plan_interval_valid' in GUARDS
@@ -228,6 +226,41 @@ def test_validate_sampling_plan_and_guard(conn):
         object_id='sampling_plan', action='crud_create', params=_plan_row(),
         old_data={}, data_source=ds, meta_object=None))
     assert good.ok
+    # 新增未带 status：从元数据 default=active 取默认后仍执行重叠校验
+    meta_obj = SimpleNamespace(fields=[
+        SimpleNamespace(id='status', db_column='status', default='active')])
+    no_status = dict(_plan_row(aql=40.0, lot_qty_min=1, lot_qty_max=100))
+    no_status.pop('status')
+    first = sampling_plan_interval_valid(GuardContext(
+        object_id='sampling_plan', action='crud_create', params=no_status,
+        old_data={}, data_source=ds, meta_object=meta_obj))
+    assert first.ok  # 尚无同维度 active 区间
+    conn.execute(
+        'INSERT INTO sampling_plans (standard_code, standard_edition, '
+        'inspection_level, aql, lot_qty_min, lot_qty_max, sample_size_code, '
+        'sample_size, accept_number, reject_number) '
+        "VALUES ('ANSI_Z1_4', '2003', 'II', 40.0, 1, 100, 'H', 50, 1, 2)")
+    # 再写同维度重叠行（仍不带 status，靠元数据默认 active）→ 拒绝
+    conflict = sampling_plan_interval_valid(GuardContext(
+        object_id='sampling_plan', action='crud_create', params=dict(
+            no_status, lot_qty_min=50, lot_qty_max=200),
+        old_data={}, data_source=ds, meta_object=meta_obj))
+    assert not conflict.ok and conflict.rule == 'QUALITY_SAMPLING_PLAN_AMBIGUOUS'
+    # 静态源码守护：禁止在服务中硬编码 AQL 数值表 / 枚举值域副本
+    service_path = os.path.join(REPO_ROOT, 'meta', 'services',
+                                'sampling_policy_service.py')
+    source = open(service_path, encoding='utf-8').read()
+    assert 'AQL_INSPECTION_LEVELS' not in source
+    assert 'AQL_PLAN_STATUSES' not in source
+    assert "(S1, S2, S3, S4)" not in source
+    assert 'ANSI_Z1_4' not in source
+    # 元数据声明保留结构约束（元数据模型驱动）
+    data = _load_yaml('sampling_plan.yaml')
+    fields = {f['id']: f for f in data['fields']}
+    assert fields['reject_number']['constraints'][0]['gte'] == 1
+    assert fields['inspection_level']['value_help']['source']['enum_type_id'] == \
+        sp.AQL_LEVEL_ENUM
+    assert fields['status']['default'] == 'active'
 
 
 # ── resolve_sampling（aql） ──────────────────────────────────────────

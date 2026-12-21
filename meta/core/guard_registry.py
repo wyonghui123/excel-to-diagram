@@ -2262,8 +2262,17 @@ def sampling_plan_interval_valid(ctx: GuardContext) -> GuardResult:
 
     effective = dict(ctx.effective_data or {})
     current_id = ctx.row_id if ctx.row_id not in (None, '') else effective.get('id')
+    # 状态默认值来自元数据字段 default（YAML 唯一真源），不在守卫/服务内硬编码
+    default_status = None
+    meta_object = ctx.meta_object
+    for field_obj in (getattr(meta_object, 'fields', None) or []):
+        if getattr(field_obj, 'id', None) == 'status' or \
+                getattr(field_obj, 'db_column', None) == 'status':
+            default_status = getattr(field_obj, 'default', None)
+            break
     try:
-        validate_sampling_plan(ctx.data_source, effective, current_id=current_id)
+        validate_sampling_plan(ctx.data_source, effective, current_id=current_id,
+                               default_status=default_status)
     except QualityError as exc:
         return GuardResult.fail(str(exc), exc.field or '', exc.code)
     except Exception as exc:  # noqa: BLE001 - 夹具缺表/不可用：fail-open

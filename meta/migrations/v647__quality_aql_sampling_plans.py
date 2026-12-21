@@ -100,23 +100,28 @@ ENUM_TYPES = (
 )
 
 #: 表 → ((列定义 SQL, 列名), ...)
+_INSPECTION_LEVEL_DDL = (
+    "inspection_level VARCHAR(16) "
+    "CHECK (inspection_level IN ('I', 'II', 'III', 'S1', 'S2', 'S3', 'S4'))"
+)
+
 EXTEND_COLUMNS: Dict[str, Tuple[Tuple[str, str], ...]] = {
     'inspection_plans': (
         ('sampling_standard_code VARCHAR(32)', 'sampling_standard_code'),
         ('sampling_standard_edition VARCHAR(32)', 'sampling_standard_edition'),
-        ('inspection_level VARCHAR(16)', 'inspection_level'),
+        (_INSPECTION_LEVEL_DDL, 'inspection_level'),
         ('aql REAL', 'aql'),
     ),
     'inspection_plan_lines': (
         ('sampling_standard_code VARCHAR(32)', 'sampling_standard_code'),
         ('sampling_standard_edition VARCHAR(32)', 'sampling_standard_edition'),
-        ('inspection_level VARCHAR(16)', 'inspection_level'),
+        (_INSPECTION_LEVEL_DDL, 'inspection_level'),
         ('aql REAL', 'aql'),
     ),
     'inspections': (
         ('sampling_standard_code VARCHAR(32)', 'sampling_standard_code'),
         ('sampling_standard_edition VARCHAR(32)', 'sampling_standard_edition'),
-        ('inspection_level VARCHAR(16)', 'inspection_level'),
+        (_INSPECTION_LEVEL_DDL, 'inspection_level'),
         ('aql REAL', 'aql'),
         ('sample_size_code VARCHAR(8)', 'sample_size_code'),
         ('accept_number INTEGER', 'accept_number'),

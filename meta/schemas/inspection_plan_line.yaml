@@ -447,6 +447,16 @@ ui_view_config:
         filter_type: select
       - field: sample_size
         width: 100
+      - field: sampling_standard_code
+        width: 130
+      - field: sampling_standard_edition
+        width: 100
+      - field: inspection_level
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: aql
+        width: 90
       - field: note
         width: 180
     selection:

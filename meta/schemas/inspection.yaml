@@ -1204,6 +1204,12 @@ ui_view_config:
         width: 160
       - field: lot_qty
         width: 110
+      - field: sampling_method
+        width: 110
+        filterable: true
+        filter_type: select
+      - field: sample_size
+        width: 100
       - field: result
         width: 90
       - field: disposition
@@ -1215,7 +1221,7 @@ ui_view_config:
     selection:
       enabled: true
       mode: multiple
-    searchFields: [inspection_no, source_doc_no]
+    searchFields: [inspection_no, source_doc_no, sampling_standard_code]
     actions:
       - id: create
         label: 新建检验单
@@ -1250,6 +1256,9 @@ ui_view_config:
         columns:
           - fields: [sampling_method, sample_size]
           - fields: [sample_qty_per_unit, sampling_quantity]
+          - fields: [sampling_standard_code, sampling_standard_edition]
+          - fields: [inspection_level, aql, sample_size_code]
+          - fields: [accept_number, reject_number]
           - fields: [sample_uom, serial_disposition_mode]
       - title: 计划快照
         columns:
@@ -1277,7 +1286,9 @@ ui_view_config:
                  source_key, org_id, item_id, batch_id, serial_id, uom_id, lot_qty,
                  quality_status_before, scope_type, active_scope_key,
                  sampling_method, sample_size, sample_qty_per_unit,
-                 sampling_quantity, sampling_standard_code, sampling_standard_edition, inspection_level, aql, sample_size_code, accept_number, reject_number, sample_uom, serial_disposition_mode,
+                 sampling_quantity, sampling_standard_code, sampling_standard_edition,
+                 inspection_level, aql, sample_size_code, accept_number, reject_number,
+                 sample_uom, serial_disposition_mode,
                  plan_id, plan_version, plan_priority, plan_specificity_rank,
                  matched_reason, policy_value, instrument_id, equipment_id,
                  status, result, disposition,

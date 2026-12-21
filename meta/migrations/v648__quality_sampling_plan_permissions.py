@@ -232,10 +232,14 @@ def _disable_aql_param(conn) -> None:
                      (new_default, def_id))
     if not _table_exists(conn, 'control_parameter_values'):
         return
-    for val_row in _rows(
-            conn,
-            'SELECT id, value FROM control_parameter_values WHERE control_parameter_id=?',
-            (def_id,)):
+    # 与 _enable_aql_param 对称：只回滚全局值行，不改运维在该作用域上的显式覆写
+    val_row = _one(
+        conn,
+        'SELECT id, value FROM control_parameter_values WHERE control_parameter_id=? '
+        'AND org_id IS NULL AND document_type_id IS NULL '
+        'AND line_type_id IS NULL AND item_group_id IS NULL ORDER BY id LIMIT 1',
+        (def_id,))
+    if val_row is not None:
         new_value, changed_val = _remove_aql(val_row[1])
         if changed_val:
             conn.execute('UPDATE control_parameter_values SET value=? WHERE id=?',
