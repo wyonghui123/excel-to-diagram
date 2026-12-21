@@ -188,6 +188,53 @@ TARGETING_ALGORITHM_VERSION = 'sha256-mod-10000-v1'
 TARGETING_TABLE = 'feature_flag_targeting_rules'
 _TARGETING_OPS = ('eq', 'ne', 'in')
 
+#: flag 消费方元数据（统一视图/文档只读引用；不定义默认值/词表）
+FLAG_CONSUMERS = {
+    'ENABLE_CHANGE_CONTROL_PLANE': (
+        'meta/api/governance_api.py',
+        'meta/services/governance_authorization.py',
+        'meta/services/change_control_service.py',
+    ),
+    'ENABLE_FLEET_ROLLOUT': (
+        'meta/api/governance_api.py',
+        'meta/services/fleet_rollout_service.py',
+    ),
+    'ENABLE_PACKAGE_REGISTRY': (
+        'meta/api/governance_api.py',
+        'meta/services/rule_package_delivery_service.py',
+    ),
+    'ENABLE_AGENT_GOVERNANCE': (
+        'meta/api/governance_api.py',
+        'meta/services/agent_governance_service.py',
+    ),
+    'ENABLE_LEGACY_EXECUTION_PAYLOAD': (
+        'meta/services/change_control_service.py',
+    ),
+    'ENABLE_EXTENSION_PACKAGE_INSTALL_RUNTIME': (
+        'meta/services/effect_adapters.py',
+    ),
+    'ENABLE_SEED_RUNTIME_TRACK': (
+        'meta/services/effect_adapters.py',
+    ),
+    'ENABLE_RELEASE_TRAIN_GATES': (),
+    'ENABLE_WMS_WORK_EXECUTION': (
+        'meta/services/work_execution_service.py',
+    ),
+    'ENABLE_HU_SSOT_HARDENING': (
+        'meta/services/handling_unit_service.py',
+    ),
+    'ENABLE_BATCH_SERIAL_HU_ALIGNMENT': (
+        'meta/services/handling_unit_service.py',
+        'meta/services/batch_selection_service.py',
+    ),
+    'EXECUTION_KERNEL_V2': (
+        'meta/services/execution_kernel_service.py',
+    ),
+    'oms_split_billing': (
+        'meta/services/billing_plan_service.py',
+    ),
+}
+
 
 def targeting_bucket(flag_name: str, targeting_key, *,
                      salt: str = TARGETING_SALT) -> int:
@@ -235,7 +282,75 @@ def _targeting_rule_hit(rule, context: dict) -> bool:
     return True
 
 
-def resolve_release_flag_for(
+# ---------------------------------------------------------------------------
+# [L23 D 23.13 2026-12-21] 单一 decision 契约（owner = 本模块）
+#
+# 优先级沿用既有实现：env 合法 token > override(env 覆盖表)
+#   > targeting(priority 升序) > 词表默认；未知/非法/异常 fail-closed。
+# 返回字段：value/source/reason_code/config_version/bucket/evaluated_at。
+# API/服务/消费方只引用本决策，不另写优先级或分桶。
+# ---------------------------------------------------------------------------
+FLAG_DECISION_SOURCES = ('env', 'override', 'targeting', 'default')
+FLAG_DECISION_FIELDS = (
+    'flag_name', 'value', 'source', 'reason_code', 'config_version',
+    'bucket', 'evaluated_at', 'targeting_rule_priority',
+    'tenant_id', 'ring_code',
+)
+FLAG_REASON_DEFAULT = 'FLAG_DEFAULT'
+FLAG_REASON_ENV_OVERRIDE = 'FLAG_ENV_OVERRIDE'
+FLAG_REASON_ENV_INVALID = 'FLAG_ENV_INVALID'
+FLAG_REASON_OVERRIDE = 'FLAG_OVERRIDE'
+FLAG_REASON_OVERRIDE_INVALID = 'FLAG_OVERRIDE_INVALID'
+FLAG_REASON_TARGETING_MATCH = 'FLAG_TARGETING_MATCH'
+FLAG_REASON_TARGETING_INVALID = 'FLAG_TARGETING_INVALID'
+FLAG_REASON_TARGETING_UNRESOLVED = 'FLAG_TARGETING_UNRESOLVED'
+FLAG_REASON_UNKNOWN = 'FLAG_UNKNOWN'
+FLAG_REASON_EVALUATION_ERROR = 'FLAG_EVALUATION_ERROR'
+FLAG_REASON_CODES = (
+    FLAG_REASON_DEFAULT,
+    FLAG_REASON_ENV_OVERRIDE,
+    FLAG_REASON_ENV_INVALID,
+    FLAG_REASON_OVERRIDE,
+    FLAG_REASON_OVERRIDE_INVALID,
+    FLAG_REASON_TARGETING_MATCH,
+    FLAG_REASON_TARGETING_INVALID,
+    FLAG_REASON_TARGETING_UNRESOLVED,
+    FLAG_REASON_UNKNOWN,
+    FLAG_REASON_EVALUATION_ERROR,
+)
+
+
+def _decision_evaluated_at(now=None) -> str:
+    if now is not None:
+        if hasattr(now, 'isoformat'):
+            return now.isoformat(timespec='seconds')
+        return str(now)
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat(timespec='seconds')
+
+
+def flag_config_version(flag_name: str, definition, overrides=None,
+                        rules=None) -> str:
+    """flag 决策配置版本（词表定义 + 覆盖 + 定向规则摘要；确定性）。"""
+    import hashlib
+    import json
+    basis = {
+        'flag_name': str(flag_name or ''),
+        'definition': definition or {},
+        'overrides': overrides if isinstance(overrides, dict) else {},
+        'rules': [
+            {key: item.get(key) for key in (
+                'priority', 'clauses', 'rollout_percentage', 'enabled')}
+            for item in (rules or ()) if isinstance(item, dict)
+        ],
+    }
+    digest = hashlib.sha256(
+        json.dumps(basis, sort_keys=True, ensure_ascii=False,
+                   default=str).encode('utf-8')).hexdigest()[:16]
+    return 'fv1:%s' % digest
+
+
+def resolve_release_flag_decision_for(
     flag_name: str,
     *,
     tenant_id=None,
@@ -245,23 +360,48 @@ def resolve_release_flag_for(
     rules=None,
     env=None,
     data_source=None,
-) -> bool:
-    """按上下文解析 feature flag（默认关闭、fail-closed）。
+    subject_key=None,
+    config_version=None,
+    now=None,
+) -> dict:
+    """按上下文解析 feature flag 并返回机器可读 decision（fail-closed）。
 
     ``overrides``/``rules`` 可直接传入（纯函数测试）；否则从 data_source 严格读取，
-    读取异常/非法 JSON 一律返回 False（不退回默认开启）。
+    读取异常/非法 JSON 一律返回关闭决策与稳定 reason_code。
     """
+    name = str(flag_name or '').strip()
+    evaluated_at = _decision_evaluated_at(now)
+
+    def _make(value, source, reason, *, cfg=None, bucket=None,
+              priority=None) -> dict:
+        return {
+            'flag_name': name,
+            'value': bool(value),
+            'source': source,
+            'reason_code': reason,
+            'config_version': cfg,
+            'bucket': bucket,
+            'evaluated_at': evaluated_at,
+            'targeting_rule_priority': priority,
+            'tenant_id': tenant_id,
+            'ring_code': ring_code,
+        }
+
     try:
         from meta.core import release_train_contract as rt
         import json
-        name = str(flag_name or '').strip()
         definition = rt.RELEASE_FEATURE_FLAGS.get(name)
         if definition is None:
-            return False
+            return _make(False, 'default', FLAG_REASON_UNKNOWN,
+                         cfg=config_version)
         # 1) 环境变量合法 token 最优先；非法 token fail-closed false
         if env is not None and name in env:
             parsed = rt.env_flag_token(env.get(name))
-            return bool(parsed) if parsed is not None else False
+            if parsed is None:
+                return _make(False, 'env', FLAG_REASON_ENV_INVALID,
+                             cfg=config_version)
+            return _make(bool(parsed), 'env', FLAG_REASON_ENV_OVERRIDE,
+                         cfg=config_version)
         # 2) 环境级覆盖表
         if overrides is None and data_source is not None:
             rows = data_source.query(
@@ -274,12 +414,15 @@ def resolve_release_flag_for(
             }
         overrides = overrides if isinstance(overrides, dict) else {}
         if name in overrides:
+            cfg = config_version or flag_config_version(
+                name, definition, overrides, None)
             raw_state = str(overrides.get(name) or '').strip().lower()
             if raw_state in ('on', 'true', '1', 'yes'):
-                return True
+                return _make(True, 'override', FLAG_REASON_OVERRIDE, cfg=cfg)
             if raw_state in ('off', 'false', '0', 'no'):
-                return False
-            return False
+                return _make(False, 'override', FLAG_REASON_OVERRIDE, cfg=cfg)
+            return _make(False, 'override', FLAG_REASON_OVERRIDE_INVALID,
+                         cfg=cfg)
         # 3) 定向规则（priority 升序）——只支持白名单声明式条件，无脚本求值
         if rules is None and data_source is not None:
             rows = data_source.query(
@@ -303,7 +446,8 @@ def resolve_release_flag_for(
             normalized = []
             for item in rules:
                 if not isinstance(item, dict):
-                    return False
+                    return _make(False, 'default', FLAG_REASON_TARGETING_INVALID,
+                                 cfg=config_version)
                 if not int(item.get('enabled', 1) or 0):
                     continue
                 normalized.append(item)
@@ -313,33 +457,69 @@ def resolve_release_flag_for(
                                   int(item.get('id') or 0)))
         else:
             rules = []
+        cfg = config_version or flag_config_version(
+            name, definition, overrides, rules)
         ctx = dict(context or {})
         if tenant_id is not None:
             ctx.setdefault('tenant_id', tenant_id)
         if ring_code is not None:
             ctx.setdefault('ring_code', ring_code)
-        targeting_key = tenant_id if tenant_id is not None else ring_code
+        targeting_key = (subject_key if subject_key is not None else (
+            tenant_id if tenant_id is not None else ring_code))
         for rule in rules:
             try:
                 if not _targeting_rule_hit(rule, ctx):
                     continue
             except Exception:  # noqa: BLE001 - 非法规则/条件 fail-closed
-                return False
-            pct = int(rule.get('rollout_percentage') if
-                      rule.get('rollout_percentage') is not None else 10000)
+                return _make(False, 'targeting', FLAG_REASON_TARGETING_INVALID,
+                             cfg=cfg)
+            try:
+                pct = int(rule.get('rollout_percentage') if
+                          rule.get('rollout_percentage') is not None else 10000)
+                priority = int(rule.get('priority') or 0)
+            except (TypeError, ValueError):
+                return _make(False, 'targeting', FLAG_REASON_TARGETING_INVALID,
+                             cfg=cfg)
             if pct < 0 or pct > 10000:
-                return False
+                return _make(False, 'targeting', FLAG_REASON_TARGETING_INVALID,
+                             cfg=cfg)
             if pct >= 10000:
-                return True
+                return _make(True, 'targeting', FLAG_REASON_TARGETING_MATCH,
+                             cfg=cfg, priority=priority)
             if pct <= 0:
                 continue
             if targeting_key is None:
-                return False
-            if targeting_bucket(name, targeting_key) < pct:
-                return True
-        return bool(definition.get('default', False))
+                return _make(False, 'targeting',
+                             FLAG_REASON_TARGETING_UNRESOLVED,
+                             cfg=cfg, priority=priority)
+            bucket = targeting_bucket(name, targeting_key)
+            if bucket < pct:
+                return _make(True, 'targeting', FLAG_REASON_TARGETING_MATCH,
+                             cfg=cfg, bucket=bucket, priority=priority)
+        return _make(bool(definition.get('default', False)), 'default',
+                     FLAG_REASON_DEFAULT, cfg=cfg)
     except Exception:  # noqa: BLE001 - fail-closed
-        return False
+        return _make(False, 'default', FLAG_REASON_EVALUATION_ERROR,
+                     cfg=config_version)
+
+
+def resolve_release_flag_for(
+    flag_name: str,
+    *,
+    tenant_id=None,
+    ring_code=None,
+    context=None,
+    overrides=None,
+    rules=None,
+    env=None,
+    data_source=None,
+    subject_key=None,
+) -> bool:
+    """按上下文解析 feature flag（兼容包装；决策由单一 decision 实现）。"""
+    return bool(resolve_release_flag_decision_for(
+        flag_name, tenant_id=tenant_id, ring_code=ring_code,
+        context=context, overrides=overrides, rules=rules, env=env,
+        data_source=data_source, subject_key=subject_key)['value'])
 
 
 def load_feature_flag_overrides(data_source) -> dict:

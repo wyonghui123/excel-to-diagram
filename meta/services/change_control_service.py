@@ -278,15 +278,14 @@ class ChangeControlService:
     # ------------------------------------------------------------------ flag
     def _flag_enabled(self, flag_name: str,
                       env: Optional[Mapping[str, str]] = None) -> bool:
-        from meta.core import feature_flags
-        if env is None:
-            env = os.environ
+        """统一 flag 决策入口（L23 D 23.13；fail-closed）。"""
         try:
-            overrides = feature_flags.load_feature_flag_overrides(self.ds)
-        except Exception:  # noqa: BLE001 - 表不可用按默认关闭
-            overrides = {}
-        return bool(feature_flags.resolve_release_flag(
-            flag_name, overrides=overrides, env=env))
+            from meta.services.release_flag_service import ReleaseFlagService
+            decision = ReleaseFlagService(self.ds).resolve_for_decision(
+                flag_name, env=os.environ if env is None else env)
+            return bool(decision.get('value'))
+        except Exception:  # noqa: BLE001 - 表不可用/异常按默认关闭
+            return False
 
     def is_enabled(self, env: Optional[Mapping[str, str]] = None) -> bool:
         """控制面总开关（发布列车 flag 通道；默认 off/fail-closed）。"""

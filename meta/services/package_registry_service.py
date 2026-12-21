@@ -286,8 +286,122 @@ class PackageRegistryService:
 
     def revoke_artifact(self, artifact_id: Any, *, reason: str,
                         actor: Any = None) -> Dict[str, Any]:
-        return self.promote_artifact(
+        if not str(reason or '').strip():
+            raise PackageRegistryError(
+                rc.REGISTRY_INVALID, 'revoked 必须提供 reason')
+        artifact = self._load_row(artifact_id)
+        if str(artifact.get('status') or '') == 'revoked':
+            result = dict(artifact)
+            result['already_revoked'] = True
+            return result
+        impact = self.artifact_dependencies(artifact_id)
+        result = self.promote_artifact(
             artifact_id, 'revoked', actor=actor, reason=reason)
+        result['impact'] = {
+            'dependencies': impact.get('dependencies'),
+            'dependents': impact.get('dependents'),
+            'deployment_impact': impact.get('deployment_impact'),
+        }
+        alert = None
+        try:
+            from tools.lib.package_delivery_ops import map_package_delivery_event
+            alert = map_package_delivery_event({
+                'event': 'registry_artifact_revoked',
+                'package_code': artifact.get('package_code'),
+                'detail': 'artifact=%s version=%s reason=%s' % (
+                    artifact.get('id'), artifact.get('package_version'),
+                    str(reason or '')[:120]),
+            })
+        except Exception:  # noqa: BLE001 - 告警映射失败不阻断吊销
+            alert = None
+        result['alert'] = alert
+        self._audit('REGISTRY_ARTIFACT_REVOKE_IMPACT', artifact_id,
+                    actor=actor, extra={
+                        'dependents_count': len(
+                            impact.get('dependents') or []),
+                        'reason': str(reason or '')[:200],
+                    })
+        return result
+
+    def _all_decoded(self) -> List[Dict[str, Any]]:
+        rows = self.ds.query(
+            'SELECT * FROM {0} ORDER BY id ASC'.format(TABLE))
+        return [self._decode(row) for row in rows or ()]
+
+    def artifact_dependents(self, package_code: Any, *,
+                            exclude_ids: Any = ()) -> List[Dict[str, Any]]:
+        """查询依赖指定 package_code 的制品（where-used 上游，不存第二索引）。"""
+        code = str(package_code or '').strip()
+        if not code:
+            return []
+        excluded = {int(item) for item in (exclude_ids or ())}
+        dependents: List[Dict[str, Any]] = []
+        for item in self._all_decoded():
+            if int(item.get('id') or 0) in excluded:
+                continue
+            metadata = item.get('metadata') or {}
+            deps = metadata.get('dependencies') or []
+            matched = any(
+                str(dep.get('package') or dep.get('package_code') or '').strip()
+                == code
+                for dep in deps if isinstance(dep, Mapping))
+            if matched:
+                dependents.append({
+                    'id': item.get('id'),
+                    'publisher': item.get('publisher'),
+                    'namespace': item.get('namespace'),
+                    'package_code': item.get('package_code'),
+                    'package_version': item.get('package_version'),
+                    'status': item.get('status'),
+                })
+        return dependents
+
+    def artifact_dependencies(self, artifact_id: Any) -> Dict[str, Any]:
+        """制品依赖 + 下游制品 + 部署账本影响分析（只读投影）。"""
+        artifact = self._load_row(artifact_id)
+        metadata = artifact.get('metadata') or {}
+        deps = list(metadata.get('dependencies') or [])
+        dependents = self.artifact_dependents(
+            artifact.get('package_code'), exclude_ids=(artifact.get('id'),))
+        deployment_impact: Dict[str, Any] = {'available': False}
+        try:
+            from meta.services.rule_package_delivery_service import (
+                RulePackageDeliveryService)
+            deployment_impact = RulePackageDeliveryService(
+                self.ds).where_used_package(
+                    package_code=artifact.get('package_code'))
+        except Exception:  # noqa: BLE001 - 账本投影失败不阻断依赖查询
+            deployment_impact = {'available': False}
+        return {
+            'artifact_id': artifact.get('id'),
+            'package_code': artifact.get('package_code'),
+            'package_version': artifact.get('package_version'),
+            'status': artifact.get('status'),
+            'dependencies': deps,
+            'dependents': dependents,
+            'deployment_impact': deployment_impact,
+        }
+
+    def where_used(self, *, package_code: Any = None,
+                   component_key: Any = None,
+                   tenant_id: Any = None, env: Any = None
+                   ) -> Dict[str, Any]:
+        """按包/组件分组查询部署账本 where-used（委托账本 owner）。"""
+        from meta.services.rule_package_delivery_service import (
+            RulePackageDeliveryService)
+        return RulePackageDeliveryService(self.ds).where_used_package(
+            package_code=package_code, component_key=component_key,
+            tenant_id=tenant_id, env=env)
+
+    def upgrade_impact(self, package_code: Any, *,
+                       target_version: Any = None,
+                       tenant_id: Any = None, env: Any = None
+                       ) -> Dict[str, Any]:
+        from meta.services.rule_package_delivery_service import (
+            RulePackageDeliveryService)
+        return RulePackageDeliveryService(self.ds).upgrade_impact(
+            package_code, target_version=target_version,
+            tenant_id=tenant_id, env=env)
 
     # --------------------------------------------------------------- 依赖
     def resolve_dependencies(

@@ -141,6 +141,16 @@ EVENT_ALERT_MAP: Dict[str, Dict[str, str]] = {
         'severity': 'critical',
         'summary': '舰队发布存在 failed 计划（需要人工介入/回退）',
     },
+    'registry_artifact_revoked': {
+        'id': 'registry_artifact_revoked',
+        'severity': 'critical',
+        'summary': '制品仓库制品被撤销（下游引用/安装需按 fail-closed 处置）',
+    },
+    'registry_verification_failed': {
+        'id': 'registry_verification_failed',
+        'severity': 'warning',
+        'summary': '制品仓库验签失败（签名缺失/不匹配）',
+    },
 }
 
 

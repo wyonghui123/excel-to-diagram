@@ -42,20 +42,17 @@ def _meta_db():
     return get_data_source('sqlite', database=get_meta_db_path())
 
 
-def control_plane_enabled(data_source=None, env: Optional[Mapping[str, str]] = None) -> bool:
-    """控制面总开关（与 ChangeControlService.is_enabled 同源规则；异常按关闭）。"""
-    from meta.core import feature_flags
-    if env is None:
-        env = os.environ
-    overrides: Dict[str, Any] = {}
+def control_plane_enabled(data_source=None, env: Optional[Mapping[str, str]] = None, *,
+                          tenant_id: Any = None,
+                          ring_code: Optional[str] = None) -> bool:
+    """控制面总开关（L23 D 23.13：统一走 ReleaseFlagService decision；异常按关闭）。"""
     try:
+        from meta.services.release_flag_service import ReleaseFlagService
         ds = data_source if data_source is not None else _meta_db()
-        overrides = feature_flags.load_feature_flag_overrides(ds)
-    except Exception:  # noqa: BLE001 - 表不可用/无 DB 按默认关闭
-        overrides = {}
-    try:
-        return bool(feature_flags.resolve_release_flag(
-            FLAG_NAME, overrides=overrides, env=env))
+        decision = ReleaseFlagService(ds).resolve_for_decision(
+            FLAG_NAME, tenant_id=tenant_id, ring_code=ring_code,
+            env=os.environ if env is None else env)
+        return bool(decision.get('value'))
     except Exception:  # noqa: BLE001 - flag 解析异常按关闭（旧 env 门禁仍生效）
         return False
 

@@ -35,6 +35,7 @@ from meta.core import fleet_rollout_contract as rollout_contract
 from meta.core import governance_permissions_contract as gov_perm
 from meta.core import package_registry_contract as registry_contract
 from meta.core import policy_decision_contract as policy
+from meta.core import release_train_contract as release_contract
 from meta.core.agent_governance_contract import AgentGovernanceError
 from meta.core.approval_policy_contract import ApprovalPolicyError
 from meta.core.change_control_contract import ChangeControlError
@@ -51,7 +52,10 @@ from meta.services.change_control_service import (
 )
 from meta.services.fleet_rollout_service import FleetRolloutService
 from meta.services.package_registry_service import PackageRegistryService
-from meta.services.release_flag_service import ReleaseFlagService
+from meta.services.release_flag_service import (
+    ReleaseFlagError,
+    ReleaseFlagService,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -104,12 +108,44 @@ _HTTP_STATUS = {
     effect_contract.EFFECT_LEASE_CONFLICT: 409,
     effect_contract.EFFECT_COMPENSATION_UNAVAILABLE: 409,
     effect_contract.EFFECT_INVALID: 400,
+    release_contract.RELEASE_FEATURE_FLAG_UNKNOWN: 404,
+    release_contract.RELEASE_FEATURE_FLAG_STATE_INVALID: 400,
+    'FLAG_TARGETING_INVALID': 400,
+    'FLAG_CONCURRENCY_CONFLICT': 409,
 }
+
+
+def _flag_decision(flag_name: Optional[str] = None) -> Dict[str, Any]:
+    """统一 flag 决策入口（L23 D 23.13；唯一 resolver，异常 fail-closed）。"""
+    name = flag_name or FLAG_NAME
+    tenant_id = None
+    ring_code = None
+    try:
+        from flask import has_request_context
+        if has_request_context():
+            raw_tenant = request.args.get('tenant_id')
+            if raw_tenant not in (None, ''):
+                tenant_id = int(raw_tenant)
+            ring_code = (request.headers.get('X-Ring-Code')
+                         or request.args.get('ring_code') or None)
+    except Exception:  # noqa: BLE001 - 无请求上下文/非法参数按无上下文
+        tenant_id, ring_code = None, None
+    try:
+        return ReleaseFlagService().resolve_for_decision(
+            name, tenant_id=tenant_id, ring_code=ring_code, env=os.environ)
+    except Exception:  # noqa: BLE001 - flag 解析异常 fail-closed
+        return {
+            'flag_name': name, 'value': False, 'source': 'default',
+            'reason_code': 'FLAG_EVALUATION_ERROR', 'config_version': None,
+            'bucket': None, 'evaluated_at': None,
+            'targeting_rule_priority': None, 'tenant_id': tenant_id,
+            'ring_code': ring_code,
+        }
 
 
 def _control_plane_enabled() -> bool:
     try:
-        return ReleaseFlagService().effective(FLAG_NAME, env=os.environ)
+        return bool(_flag_decision(FLAG_NAME).get('value'))
     except Exception:  # noqa: BLE001 - flag 解析异常 fail-closed
         return False
 
@@ -121,7 +157,7 @@ def _feature_enabled(flag_name=None) -> bool:
     if not flag_name or flag_name == FLAG_NAME:
         return True
     try:
-        return bool(ReleaseFlagService().effective(flag_name, env=os.environ))
+        return bool(_flag_decision(flag_name).get('value'))
     except Exception:  # noqa: BLE001
         return False
 
@@ -593,6 +629,111 @@ def verify_registry_artifact(artifact_id: int):
         return error_response('校验制品失败', status=500)
 
 
+@governance_bp.route('/registry/artifacts/<int:artifact_id>/promote',
+                      methods=['POST'])
+@login_required
+@require_permission(gov_perm.PERMISSION_REGISTRY_PUBLISH)
+def promote_registry_artifact(artifact_id: int):
+    if not _feature_enabled('ENABLE_PACKAGE_REGISTRY'):
+        return _disabled_response()
+    payload = request.get_json(silent=True) or {}
+    next_status = payload.get('next_status') or payload.get('status')
+    try:
+        service = PackageRegistryService()
+        current = service.get_artifact(artifact_id)
+        if str(current.get('status') or '') == str(next_status or '').lower():
+            result = dict(current)
+            result['idempotent'] = True
+            return ok(result)
+        return ok(service.promote_artifact(
+            artifact_id, next_status, actor=_actor(),
+            reason=payload.get('reason') or ''))
+    except PackageRegistryError as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to promote registry artifact: %s', exc)
+        return error_response('推进制品状态失败', status=500)
+
+
+@governance_bp.route('/registry/artifacts/<int:artifact_id>/revoke',
+                      methods=['POST'])
+@login_required
+@require_permission(gov_perm.PERMISSION_REGISTRY_PUBLISH)
+def revoke_registry_artifact(artifact_id: int):
+    if not _feature_enabled('ENABLE_PACKAGE_REGISTRY'):
+        return _disabled_response()
+    payload = request.get_json(silent=True) or {}
+    try:
+        result = PackageRegistryService().revoke_artifact(
+            artifact_id, reason=payload.get('reason') or '', actor=_actor())
+        if _idempotency_key():
+            result = dict(result)
+            result['idempotency_key'] = _idempotency_key()
+        return ok(result)
+    except PackageRegistryError as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to revoke registry artifact: %s', exc)
+        return error_response('撤销制品失败', status=500)
+
+
+@governance_bp.route('/registry/artifacts/<int:artifact_id>/dependencies',
+                      methods=['GET'])
+@login_required
+@require_permission(_PERMISSION_READ)
+def get_registry_artifact_dependencies(artifact_id: int):
+    if not _feature_enabled('ENABLE_PACKAGE_REGISTRY'):
+        return _disabled_response()
+    try:
+        return ok(PackageRegistryService().artifact_dependencies(artifact_id))
+    except PackageRegistryError as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to get registry dependencies: %s', exc)
+        return error_response('查询制品依赖失败', status=500)
+
+
+@governance_bp.route('/registry/artifacts/<int:artifact_id>/impact',
+                      methods=['GET'])
+@login_required
+@require_permission(_PERMISSION_READ)
+def get_registry_artifact_impact(artifact_id: int):
+    if not _feature_enabled('ENABLE_PACKAGE_REGISTRY'):
+        return _disabled_response()
+    try:
+        service = PackageRegistryService()
+        artifact = service.get_artifact(artifact_id)
+        return ok(service.upgrade_impact(
+            artifact.get('package_code'),
+            target_version=request.args.get('target_version'),
+            tenant_id=_tenant_arg(),
+            env=request.args.get('env') or None))
+    except (PackageRegistryError, ChangeControlError) as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to get registry impact: %s', exc)
+        return error_response('查询升级影响失败', status=500)
+
+
+@governance_bp.route('/registry/where-used', methods=['GET'])
+@login_required
+@require_permission(_PERMISSION_READ)
+def get_registry_where_used():
+    if not _feature_enabled('ENABLE_PACKAGE_REGISTRY'):
+        return _disabled_response()
+    try:
+        return ok(PackageRegistryService().where_used(
+            package_code=request.args.get('package_code') or None,
+            component_key=request.args.get('component_key') or None,
+            tenant_id=_tenant_arg(),
+            env=request.args.get('env') or None))
+    except (PackageRegistryError, ChangeControlError) as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to query where-used: %s', exc)
+        return error_response('查询 where-used 失败', status=500)
+
+
 # ----------------------------------------------------------------------
 # Agent Governance（PR-1.5 / TG-1.4）
 # ----------------------------------------------------------------------
@@ -734,6 +875,217 @@ def record_agent_tool_call(run_id: int):
     except Exception as exc:  # noqa: BLE001
         logger.exception('Failed to record agent tool call: %s', exc)
         return error_response('记录工具调用失败', status=500)
+
+
+# ----------------------------------------------------------------------
+# Feature Flags（L23 D 23.12 / 23.14；只包装 ReleaseFlagService）
+# ----------------------------------------------------------------------
+def _flag_agent_write_block():
+    actor = _actor()
+    if str(actor.get('type') or '').lower() == 'agent':
+        return error_response(
+            'Agent 不可直接写 feature flag，需通过 change 审批路径',
+            error_code=agent_contract.AGENT_AUTONOMY_EXCEEDED, status=403)
+    return None
+
+
+def _flag_actor_id() -> str:
+    return str(_actor().get('id') or 'system')
+
+
+def _check_expected_override(payload, current):
+    if 'expected_state' in payload:
+        expected = payload.get('expected_state')
+        expected = str(expected or '').strip().lower() or None
+        actual = str((current or {}).get('state') or '').strip().lower() or None
+        if expected != actual:
+            raise ReleaseFlagError(
+                'FLAG_CONCURRENCY_CONFLICT',
+                'override 期望状态不匹配: 期望 %r 实际 %r'
+                % (expected, actual))
+    if 'expected_updated_at' in payload:
+        expected_at = payload.get('expected_updated_at')
+        actual_at = (current or {}).get('updated_at')
+        if str(expected_at or '') != str(actual_at or ''):
+            raise ReleaseFlagError(
+                'FLAG_CONCURRENCY_CONFLICT',
+                'override 版本冲突（updated_at 已变化），请刷新后重试')
+
+
+@governance_bp.route('/flags', methods=['GET'])
+@login_required
+@require_permission(_PERMISSION_READ)
+def list_feature_flags():
+    if not _control_plane_enabled():
+        return _disabled_response()
+    try:
+        return ok(ReleaseFlagService().unified_view(env=os.environ))
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to list feature flags: %s', exc)
+        return error_response('查询 feature flag 失败', status=500)
+
+
+@governance_bp.route('/flags/<flag_name>/override', methods=['PUT'])
+@login_required
+@require_permission(_PERMISSION_WRITE)
+def set_feature_flag_override(flag_name):
+    if not _control_plane_enabled():
+        return _disabled_response()
+    blocked = _flag_agent_write_block()
+    if blocked is not None:
+        return blocked
+    payload = request.get_json(silent=True) or {}
+    try:
+        service = ReleaseFlagService()
+        current = service.get_override(flag_name)
+        _check_expected_override(payload, current)
+        state = str(payload.get('state') or '').strip().lower()
+        if current is not None and str(
+                current.get('state') or '').strip().lower() == state:
+            result = {
+                'flag_name': flag_name, 'state': state, 'record': current,
+                'created': False, 'idempotent': True,
+            }
+            return ok(result)
+        result = service.set_override(
+            flag_name, payload.get('state'),
+            updated_by=_flag_actor_id(),
+            reason=payload.get('reason') or '',
+            idempotency_key=_idempotency_key())
+        return ok(result)
+    except (ReleaseFlagError, ChangeControlError,
+            release_contract.ReleaseTrainError) as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to set feature flag override: %s', exc)
+        return error_response('设置 feature flag 覆盖失败', status=500)
+
+
+@governance_bp.route('/flags/<flag_name>/override', methods=['DELETE'])
+@login_required
+@require_permission(_PERMISSION_WRITE)
+def clear_feature_flag_override(flag_name):
+    if not _control_plane_enabled():
+        return _disabled_response()
+    blocked = _flag_agent_write_block()
+    if blocked is not None:
+        return blocked
+    payload = request.get_json(silent=True) or {}
+    try:
+        service = ReleaseFlagService()
+        current = service.get_override(flag_name)
+        _check_expected_override(payload, current)
+        if current is None:
+            return ok({
+                'flag_name': flag_name, 'cleared': False,
+                'idempotent': True,
+                'effective': service.resolve_for_decision(
+                    flag_name, env=os.environ).get('value'),
+            })
+        return ok(service.clear_override(
+            flag_name, updated_by=_flag_actor_id(),
+            reason=payload.get('reason') or '',
+            idempotency_key=_idempotency_key()))
+    except (ReleaseFlagError, ChangeControlError,
+            release_contract.ReleaseTrainError) as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to clear feature flag override: %s', exc)
+        return error_response('清除 feature flag 覆盖失败', status=500)
+
+
+@governance_bp.route('/flags/<flag_name>/targeting-rules', methods=['GET'])
+@login_required
+@require_permission(_PERMISSION_READ)
+def list_feature_flag_targeting_rules(flag_name):
+    if not _control_plane_enabled():
+        return _disabled_response()
+    try:
+        items = ReleaseFlagService().list_targeting_rules(flag_name)
+        return ok({'flag_name': flag_name, 'items': items,
+                   'total': len(items)})
+    except (ReleaseFlagError, release_contract.ReleaseTrainError) as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to list targeting rules: %s', exc)
+        return error_response('查询定向规则失败', status=500)
+
+
+@governance_bp.route(
+    '/flags/<flag_name>/targeting-rules/<int:priority>', methods=['PUT'])
+@login_required
+@require_permission(_PERMISSION_WRITE)
+def set_feature_flag_targeting_rule(flag_name, priority):
+    if not _control_plane_enabled():
+        return _disabled_response()
+    blocked = _flag_agent_write_block()
+    if blocked is not None:
+        return blocked
+    payload = request.get_json(silent=True) or {}
+    try:
+        result = ReleaseFlagService().set_targeting_rule(
+            flag_name, int(priority),
+            clauses=payload.get('clauses'),
+            segment_code=payload.get('segment_code'),
+            variant=payload.get('variant'),
+            rollout_percentage=payload.get('rollout_percentage', 0),
+            enabled=bool(payload.get('enabled', True)),
+            created_by=_flag_actor_id(),
+            reason=payload.get('reason') or '',
+            idempotency_key=_idempotency_key())
+        return ok(result)
+    except (ReleaseFlagError, release_contract.ReleaseTrainError) as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to set targeting rule: %s', exc)
+        return error_response('设置定向规则失败', status=500)
+
+
+@governance_bp.route(
+    '/flags/<flag_name>/targeting-rules/<int:priority>', methods=['DELETE'])
+@login_required
+@require_permission(_PERMISSION_WRITE)
+def clear_feature_flag_targeting_rule(flag_name, priority):
+    if not _control_plane_enabled():
+        return _disabled_response()
+    blocked = _flag_agent_write_block()
+    if blocked is not None:
+        return blocked
+    payload = request.get_json(silent=True) or {}
+    try:
+        return ok(ReleaseFlagService().clear_targeting_rule(
+            flag_name, int(priority), updated_by=_flag_actor_id(),
+            reason=payload.get('reason') or '',
+            idempotency_key=_idempotency_key()))
+    except (ReleaseFlagError, release_contract.ReleaseTrainError) as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to clear targeting rule: %s', exc)
+        return error_response('清除定向规则失败', status=500)
+
+
+@governance_bp.route('/flags/<flag_name>/evaluate', methods=['POST'])
+@login_required
+@require_permission(_PERMISSION_READ)
+def evaluate_feature_flag(flag_name):
+    if not _control_plane_enabled():
+        return _disabled_response()
+    payload = request.get_json(silent=True) or {}
+    context = payload.get('context')
+    try:
+        decision = ReleaseFlagService().resolve_for_decision(
+            flag_name,
+            tenant_id=payload.get('tenant_id'),
+            ring_code=payload.get('ring_code'),
+            subject_key=payload.get('subject_key'),
+            context=dict(context) if isinstance(context, dict) else None,
+            env=os.environ)
+        return ok(decision)
+    except (ReleaseFlagError, release_contract.ReleaseTrainError) as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to evaluate feature flag: %s', exc)
+        return error_response('评估 feature flag 失败', status=500)
 
 
 __all__ = ['governance_bp']

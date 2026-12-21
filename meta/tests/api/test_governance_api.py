@@ -347,6 +347,77 @@ def test_rollout_control_routes_forward_actor_and_reason(monkeypatch, services):
     assert failed.get_json()['code'] == ROLLOUT_INVALID_TRANSITION
 
 
+def test_registry_lifecycle_dependency_and_where_used_routes(monkeypatch, services):
+    class _FakeRegistry:
+        def __init__(self):
+            self.calls = []
+            self.artifact = {'id': 5, 'status': 'published', 'package_code': 'pkg'}
+
+        def get_artifact(self, artifact_id):
+            return dict(self.artifact, id=artifact_id)
+
+        def promote_artifact(self, artifact_id, next_status, **kwargs):
+            self.calls.append(('promote', artifact_id, next_status, kwargs))
+            return dict(self.artifact, id=artifact_id, status=next_status)
+
+        def revoke_artifact(self, artifact_id, **kwargs):
+            self.calls.append(('revoke', artifact_id, kwargs))
+            return {'id': artifact_id, 'status': 'revoked',
+                    'impact': {'dependents': []}, 'alert': {'event': 'x'}}
+
+        def artifact_dependencies(self, artifact_id):
+            self.calls.append(('dependencies', artifact_id, {}))
+            return {'artifact_id': artifact_id, 'dependents': []}
+
+        def upgrade_impact(self, package_code, **kwargs):
+            self.calls.append(('impact', package_code, kwargs))
+            return {'package_code': package_code, 'total_deployments': 1}
+
+        def where_used(self, **kwargs):
+            self.calls.append(('where_used', kwargs))
+            return {'total': 1, 'groups': [], 'items': []}
+
+    registry = _FakeRegistry()
+    monkeypatch.setattr(api, 'PackageRegistryService', lambda: registry)
+    client = _client(monkeypatch)
+
+    resp = client.post(
+        '/api/v2/governance/registry/artifacts/5/promote', headers=AUTH,
+        json={'next_status': 'deprecated', 'reason': 'superseded'})
+    assert resp.status_code == 200
+    assert registry.calls[-1][2] == 'deprecated'
+    assert registry.calls[-1][3]['reason'] == 'superseded'
+
+    # 幂等：目标状态与当前一致不重复迁移
+    registry.artifact['status'] = 'deprecated'
+    resp = client.post(
+        '/api/v2/governance/registry/artifacts/5/promote', headers=AUTH,
+        json={'next_status': 'deprecated'})
+    assert resp.status_code == 200
+    assert resp.get_json()['data']['idempotent'] is True
+
+    resp = client.post(
+        '/api/v2/governance/registry/artifacts/5/revoke', headers=AUTH,
+        json={'reason': 'CVE'})
+    assert resp.status_code == 200
+    assert registry.calls[-1][0] == 'revoke'
+    assert registry.calls[-1][2]['reason'] == 'CVE'
+
+    resp = client.get(
+        '/api/v2/governance/registry/artifacts/5/dependencies', headers=AUTH)
+    assert resp.status_code == 200
+    resp = client.get(
+        '/api/v2/governance/registry/artifacts/5/impact?target_version=2.0.0',
+        headers=AUTH)
+    assert resp.status_code == 200
+    assert registry.calls[-1][2]['target_version'] == '2.0.0'
+    resp = client.get(
+        '/api/v2/governance/registry/where-used?package_code=pkg',
+        headers=AUTH)
+    assert resp.status_code == 200
+    assert registry.calls[-1][0] == 'where_used'
+
+
 def test_registry_and_agent_routes_forward_actor(monkeypatch, services):
     class _FakeRegistry:
         def __init__(self):
