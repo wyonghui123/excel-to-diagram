@@ -34,19 +34,35 @@ def api_client(shared_client):
 @pytest.fixture(scope='function')
 def setup_annotations_table():
     ds = get_data_source("sqlite", database=get_test_db_path())
-    ds.execute('''
-        CREATE TABLE IF NOT EXISTS annotations (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            target_type VARCHAR(200) NOT NULL,
-            target_id INTEGER NOT NULL,
-            category VARCHAR(200) NOT NULL,
-            content TEXT,
-            created_at DATETIME NOT NULL,
-            created_by VARCHAR(200),
-            updated_at DATETIME,
-            updated_by VARCHAR(200)
-        )
-    ''')
+    from meta.core import db_backends as _db_backends
+    if _db_backends.resolve_test_backend() == _db_backends.BACKEND_PG:
+        ds.execute('''
+            CREATE TABLE IF NOT EXISTS annotations (
+                id BIGSERIAL PRIMARY KEY,
+                target_type VARCHAR(200) NOT NULL,
+                target_id INTEGER NOT NULL,
+                category VARCHAR(200) NOT NULL,
+                content TEXT,
+                created_at TIMESTAMP NOT NULL,
+                created_by VARCHAR(200),
+                updated_at TIMESTAMP,
+                updated_by VARCHAR(200)
+            )
+        ''')
+    else:
+        ds.execute('''
+            CREATE TABLE IF NOT EXISTS annotations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                target_type VARCHAR(200) NOT NULL,
+                target_id INTEGER NOT NULL,
+                category VARCHAR(200) NOT NULL,
+                content TEXT,
+                created_at DATETIME NOT NULL,
+                created_by VARCHAR(200),
+                updated_at DATETIME,
+                updated_by VARCHAR(200)
+            )
+        ''')
     ds.execute('CREATE INDEX IF NOT EXISTS idx_annotation_target ON annotations(target_type, target_id)')
     ds.commit()
     # 测试用最小表无 tenant_id 列；sql_adapters.insert 按列探针自动补值，
@@ -446,3 +462,24 @@ class TestAnnotationMetadataDriven:
         )
         assert response.status_code in [200, 401, 404]
         print("[PASS] Cascade delete simulation works")
+
+
+# --- P2 PG 兼容（批 62）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    seed = request.getfixturevalue('platform_migrated_seed')
+    from meta.tests import test_db_support as _p2_tds
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()

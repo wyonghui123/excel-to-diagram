@@ -921,7 +921,7 @@ def get_user_menus(user_id):
         ugm_clause, ugm_params = tenant_condition('org_members', ds, column_prefix='ugm.')
         tenant_suffix = f" AND {ugm_clause}" if ugm_clause else ''
         cursor = ds.execute(f"""
-            SELECT DISTINCT mp.menu_code, mp.menu_name, mp.menu_path, mp.icon
+            SELECT DISTINCT mp.menu_code, mp.menu_name, mp.menu_path, mp.icon, mp.sort_order
             FROM menu_permissions mp
             JOIN permission_set_menu_permissions rmp ON mp.menu_code = rmp.menu_code
             JOIN org_permission_sets gr ON rmp.permission_set_id = gr.permission_set_id

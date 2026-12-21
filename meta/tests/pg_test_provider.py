@@ -647,6 +647,17 @@ def _ensure_pg_runtime_tables(adapter) -> None:
         adapter.execute(
             'ALTER TABLE change_events ADD COLUMN IF NOT EXISTS idempotency_key TEXT'
         )
+        # [P2 批 62] 固定种子模板早于若干 SQLite 迁移，补齐 audit_logs 运行列
+        for _col, _typ in (
+                ('retention_until', 'TEXT'),
+                ('created_at_epoch', 'INTEGER'),
+                ('action_kind', 'TEXT'),
+                ('outcome', 'TEXT'),
+                ('parent_action_id', 'INTEGER')):
+            adapter.execute(
+                'ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS %s %s'
+                % (_col, _typ)
+            )
         adapter.execute(
             'CREATE OR REPLACE VIEW v_audit_all AS SELECT * FROM audit_logs'
         )
@@ -660,8 +671,37 @@ def _ensure_pg_runtime_tables(adapter) -> None:
             'permission_id INTEGER NOT NULL, '
             'created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)'
         )
+        # [P2 批 62] v300 仅实现 sqlite3 直连路径，PG 迁移跳过该表；补齐以对齐 SQLite
+        adapter.execute(
+            'CREATE TABLE IF NOT EXISTS permission_set_intents ('
+            'id BIGSERIAL PRIMARY KEY, '
+            'permission_set_id INTEGER NOT NULL, '
+            'bo_id VARCHAR(100) NOT NULL, '
+            'action_name VARCHAR(100) NOT NULL, '
+            'parameters_hash VARCHAR(64), '
+            'granted INTEGER NOT NULL DEFAULT 1, '
+            "source VARCHAR(50) DEFAULT 'manual', "
+            'created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, '
+            'updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, '
+            'UNIQUE (permission_set_id, bo_id, action_name, parameters_hash))'
+        )
+        adapter.execute(
+            'CREATE INDEX IF NOT EXISTS idx_permission_set_intents_permission_set '
+            'ON permission_set_intents (permission_set_id)'
+        )
+        adapter.execute(
+            'CREATE INDEX IF NOT EXISTS idx_permission_set_intents_bo_action '
+            'ON permission_set_intents (bo_id, action_name)'
+        )
     except Exception as e:  # noqa: BLE001 - 补建失败不阻断克隆
         logger.warning('PG 运行表补建失败: %s', e)
+    try:
+        # [P2 批 62] SQLite 对 VARCHAR(200) 不截断，holds.reason 存 JSON 载荷会超长；
+        # PG 侧同步放宽为 TEXT 以对齐 SQLite 实际行为。
+        adapter.execute(
+            'ALTER TABLE IF EXISTS holds ALTER COLUMN reason TYPE TEXT')
+    except Exception as e:  # noqa: BLE001 - 可选列放宽失败不阻断克隆
+        logger.warning('PG holds.reason 放宽失败: %s', e)
 
 
 def _seed_pg_app_parity(adapter) -> None:
@@ -716,6 +756,8 @@ def _seed_pg_app_parity(adapter) -> None:
         "GREATEST(COALESCE((SELECT MAX(id) FROM users), 1), 1), true)",
         "SELECT setval(pg_get_serial_sequence('products', 'id'), "
         "GREATEST(COALESCE((SELECT MAX(id) FROM products), 1), 1), true)",
+        "SELECT setval(pg_get_serial_sequence('orgs', 'id'), "
+        "GREATEST(COALESCE((SELECT MAX(id) FROM orgs), 1), 1), true)",
     ]
     for sql in statements:
         try:
@@ -923,7 +965,9 @@ def wrap_platform_data_source(orig_fn, is_active):
     """用例窗口内 ``get_platform_data_source`` 返回当前用例 PG 数据源。"""
 
     def _pg_platform_data_source():
-        if is_active() and _ACTIVE_PG_DS is not None:
+        # [P2 批 62] 不依赖用例窗口 active 标记：类/模块级夹具在函数级 autouse 守卫激活前
+        # 就会取平台数据源，此时也应重定向到活动 PG 数据源，避免误建 SQLiteAdapter。
+        if _ACTIVE_PG_DS is not None:
             return _ACTIVE_PG_DS
         return orig_fn()
 

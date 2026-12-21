@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1138** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1158** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -908,6 +908,25 @@
 - **结果**：**20 个文件 PG+SQLite 双绿**纳入白名单（**1118 → 1138**，路径零重复）：PG accept 328 passed / 0 failed / 0 error / 19 skipped；SQLite 337 passed / 0 failed / 0 error / 3 skipped（19 文件）+ `test_feature_flag_targeting` / `test_release_flag_runtime` 2 文件 SQLite 基线扫描全绿（accept 复核因冷 seed 缓存重建超时，非用例失败）。
 - **未纳入**：其余近失文件主要受 PG 基线/种子缺口（`role_permissions` 关联列表契约、导出枚举元数据、`p0_other_domains` 6 失败、`concurrent_operations` 线程租户上下文、`package_registry_service`/`performance_flow`/`recruiting` 重型 `db` fixture 超时）或生产代码 SQLite 直连阻塞；非 winner 文件未改动；临时脚本/输出已清理；PG slot11 case schema 已清理（保留既有 seed）。
 
+### P2 第六十二批批次记录（2026-12-21，PG 兼容修复 + 会话种子对齐 + 标准夹具双绿）
+
+- **会话种子**：沿用批 61 已验证模板 `t_slot11_seed_b61stable1`（trial/accept 均固定 `P2_SEED_HASH_OVERRIDE=b61stable1`），规避其他会话持续编辑 yaml/migrations 造成的种子哈希漂移。
+- **共享兼容修复**：
+  - `meta/tests/pg_test_provider.py`：`_pg_platform_data_source` 不再要求 `is_active()` 直接返回 `_ACTIVE_PG_DS`（修 computed 排序）；`_seed_pg_app_parity` 末尾补 orgs 序列 setval（修 org_api_extended）；`_ensure_pg_runtime_tables` 补 `audit_logs` 列（`retention_until` / `created_at_epoch` / `action_kind` / `outcome` / `parent_action_id`）、独立 try `ALTER TABLE IF EXISTS holds ALTER COLUMN reason TYPE TEXT`、新增 `permission_set_intents` 表与两索引；`make_seed` 目标 schema 存在且有表则复用，空/损坏 drop 重建。
+  - `meta/core/schema_introspector.py`：`SchemaIntrospector.__init__` 优先 `get_platform_data_source()`，异常回落 `bo_framework._data_source`。
+  - `meta/api/user_api.py`：`get_user_menus` DISTINCT 补 `mp.sort_order`（PG 要求 ORDER BY 表达式在 SELECT 列表）。
+  - `meta/core/intent_resolver.py`：两处 `INSERT OR REPLACE INTO permission_set_intents` 改通用 `INSERT ... ON CONFLICT(...) DO UPDATE SET granted = excluded.granted, source = excluded.source, updated_at = CURRENT_TIMESTAMP`。
+  - `meta/migrations/v373__work_execution_non_move.py`：新增 `_ensure_status_category_pg(conn)`（PG 重建 `inventory_transaction_types_category_check` 允许 5 值含 `status`）。
+  - `meta/core/sql_adapters.py`：`PostgreSQLAdapter._pg_bool_column_names` 优先查 `information_schema.columns WHERE table_schema = current_schema()`（无 cursor 时借用池连接查询，仅池连接临时 autocommit 并恢复；查询失败才回落 `_load_schema_meta()`，空 schema 不缓存）；`_run_pg_statement` 的 `SAVEPOINT` 失败时补 `BEGIN` 重试。
+  - `meta/tests/test_db_support.py`：`_make_counting` 增加 `_redirect_platform_sqlite_connect`：PG 下 `target == get_meta_db_path()` 重定向为 `_AdapterCompatConnection(ds)` 且不计入 sqlite guard（直接取 `_ACTIVE_PG_DS or _SESSION_DS`）。
+  - `meta/tests/service/annotation/test_annotation_metadata_driven.py`：`setup_annotations_table` 增加 PG 分支 DDL（BIGSERIAL / TIMESTAMP）。
+  - `meta/tests/service/task/test_task_inbox_all.py`：`_build` 增加 PG 分支走 `test_db_support.new_compat_conn(name)`（复用批 59 同款会话夹具）。
+  - `meta/tests/service/membership/test_membership_projection.py`：`_FailOnSql` 增加 `__getattr__` 透传底层 `transaction` 上下文。
+  - 20 个 winner 文件末尾追加标准会话级夹具 `_p2_bind_pg_seed_session`（批 62 注释头；`task_inbox_all` 沿用批 59 同款夹具）。
+  - `meta/core/db_backends.py`：`TEST_READY_FILES['pg']` 追加本批 20 个路径（`# P2 第六十二批 双绿纳入（20）`）；`SQLITE_ONLY_TESTS` 新增 4 条用例级登记（`test_pricing_condition_guards::TestRateTypeLimitsMigration::test_migrate_is_idempotent_and_verifiable`、`test_quality_case_action_sync::test_v642_repairs_drift_and_is_idempotent`、`test_hcm_core_enums::test_migrate_seeds_idempotently` / `::test_rollback_removes_only_own_enums`，均为自建 SQLite 文件的迁移 DDL 用例）。
+- **结果**：**20 个文件 PG+SQLite 双绿**纳入白名单（**1138 → 1158**，路径零重复）：PG accept 326 passed / 0 failed / 0 error / 21 skipped；SQLite accept 335 passed / 0 failed / 0 error / 12 skipped（合计 347 用例）。
+- **未纳入**：`test_payslip_print` 仍 E=5（`print_bindings.is_active` 为 integer 列被布尔归一改写为 TRUE 查询，已放弃该文件，不影响 20 文件目标）；3 个试跑双绿但为其他会话未跟踪新文件（`architecture/test_channel_enum_single_source.py`、`architecture/test_target_master_metadata_md.py`、`service/seeds/test_retail_b2c_omni_master_seed.py`）已排除并撤销本批夹具注入，改用 3 个已跟踪文件（pricing/quality/hcm）补齐；临时脚本/输出已清理；PG slot11 case schema 已清理（保留 `t_slot11_seed_b61stable1` 与其他会话 schema）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -976,3 +995,4 @@
 | 2026-12-20 | P2 第五十九批 | SQLite 基线筛选 29 候选（28 绿/1 基线漂移）+ 共享 env helper（expense/ssc/customer_credit）模板 schema PG 化 + compat 层 `sqlite_master`/文本列字面量与参数归一 + `db_connection`/`bo_framework`/`db_isolated` PG 分支 + 3 处生产兼容修复；21 文件 PG+SQLite 双绿纳入白名单（1077 → 1098），PG 233 passed、SQLite 233 passed，7 回归文件 91 passed，见 §11 |
 | 2026-12-21 | P2 第六十批 | SQLite 基线筛选 69 绿（1016 passed）PG 试跑 + compat 层 Decimal/`INSERT OR IGNORE` 翻译 + bo_framework/audit_interceptor/rule 工厂/offer_service/rule_custom_field_service/v413 兼容修复 + 5 条 `SQLITE_ONLY_TESTS` 登记；20 文件 PG+SQLite 双绿纳入白名单（1098 → 1118），PG 251 passed / 11 skipped、SQLite 265 passed / 6 skipped，见 §11 |
 | 2026-12-21 | P2 第六十一批 | SQLite 绿池 39 候选 PG 试跑 + 会话种子 `P2_SEED_HASH_OVERRIDE` 固定模板 + PG 运行表/种子对齐（permission_rules.id、role_permissions、orgs/org_members/org_permission_sets、v_audit_all、admin 权限 `*`）+ `PostgreSQLAdapter.fresh_connection()` + memory_template 模板缓存 + sales_order_return_actions/permission_audit_service 兼容修复 + 15 条 `SQLITE_ONLY_TESTS` 登记；20 文件 PG+SQLite 双绿纳入白名单（1118 → 1138），PG accept 328 passed / 19 skipped，见 §11 |
+| 2026-12-21 | P2 第六十二批 | PG 兼容修复（`pg_test_provider` 运行表/种子对齐/模板复用、`SchemaIntrospector` 平台数据源、`user_api` DISTINCT 排序、`intent_resolver` ON CONFLICT、v373 CHECK 重建、`sql_adapters` 布尔列查询/SAVEPOINT 重试、`test_db_support` 平台库重定向）+ 会话种子 `b61stable1` 固定 + 标准夹具；20 文件 PG+SQLite 双绿纳入白名单（1138 → 1158），PG accept 326 passed / 21 skipped、SQLite accept 335 passed / 12 skipped，见 §11 |

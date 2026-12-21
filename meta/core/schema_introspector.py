@@ -43,8 +43,15 @@ class SchemaIntrospector:
     """扫描数据库 → 自动生成 BODefinition。"""
 
     def __init__(self, data_source=None):
-        from meta.core.bo_framework import bo_framework
-        self._ds = data_source or bo_framework._data_source
+        if data_source is not None:
+            self._ds = data_source
+            return
+        try:
+            from meta.core.datasource import get_platform_data_source
+            self._ds = get_platform_data_source()
+        except Exception:  # noqa: BLE001 - 循环导入/未初始化时回落框架实例
+            from meta.core.bo_framework import bo_framework
+            self._ds = bo_framework._data_source
 
     def list_tables(self) -> List[str]:
         """列出所有业务表。"""

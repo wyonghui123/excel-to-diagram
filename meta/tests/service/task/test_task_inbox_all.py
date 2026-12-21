@@ -84,11 +84,16 @@ def ds(tmp_path, _task_db_template):
 # ===========================================================================
 
 def _build(tmp_path, name, *, with_sla):
+    from meta.core import db_backends as _db
     from meta.core.datasource import get_data_source
     from meta.core.task_event_schema import ensure_task_event_tables
     from meta.core.task_schema import ensure_task_tables
 
-    source = get_data_source("sqlite", database=str(tmp_path / name))
+    if _db.resolve_test_backend() != _db.BACKEND_SQLITE:
+        from meta.tests import test_db_support as _tds
+        source = _tds.new_compat_conn(name)
+    else:
+        source = get_data_source("sqlite", database=str(tmp_path / name))
     with source.transaction():
         ensure_task_tables(source)
         ensure_task_event_tables(source)
@@ -965,3 +970,25 @@ class TestNotifyReadOnly:
             decide_with_participation(
                 ds, "T-1", decision="approve", actor="u2",
                 reviewer_permission=True, now=NOW)
+
+
+# --- P2 PG 兼容（批 59）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        # SQLite 后端保持基线行为（不预建种子、不切租户上下文）
+        yield
+        return
+    seed = request.getfixturevalue('platform_migrated_seed')
+    from meta.tests import test_db_support as _p2_tds
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()

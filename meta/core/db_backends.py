@@ -1825,6 +1825,27 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/structured/test_structured_logger_integration.py',
         'meta/tests/service/task/test_task_group_service.py',
         'meta/tests/unit/test_runtime_view_config_engine.py',
+        # P2 第六十二批 双绿纳入（20）
+        'meta/tests/service/computed/test_computed_field_robustness.py',
+        'meta/tests/service/field/test_field_controls.py',
+        'meta/tests/api/test_date_format_api.py',
+        'meta/tests/service/sorting/test_sorting_computed_fields.py',
+        'meta/tests/api/test_rule_ops_api.py',
+        'meta/tests/api/test_rule_custom_field_api.py',
+        'meta/tests/service/app/test_app_startup_contracts.py',
+        'meta/tests/service/permission/test_permission_set_v1_cleanup.py',
+        'meta/tests/service/role/test_role_v1_cleanup.py',
+        'meta/tests/api/test_user_management_all.py',
+        'meta/tests/unit/test_menu_auto_generator.py',
+        'meta/tests/service/annotation/test_annotation_metadata_driven.py',
+        'meta/tests/api/test_org_api_extended.py',
+        'meta/tests/api/test_intent_api.py',
+        'meta/tests/unit/test_data_permission_generator.py',
+        'meta/tests/service/membership/test_membership_projection.py',
+        'meta/tests/service/task/test_task_inbox_all.py',
+        'meta/tests/service/pricing/test_pricing_condition_guards.py',
+        'meta/tests/service/quality/test_quality_case_action_sync.py',
+        'meta/tests/service/hcm/test_hcm_core_enums.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -2300,6 +2321,30 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::TestEnumDropdownFix::test_relationship_template_has_enum_dropdown'),
         'reason': 'PG 会话种子下 relationship.relation_type 导入模板列未生成 enum 下拉（元数据枚举来源差异）',
         'removal_phase': 'P2/M3：枚举下拉元数据来源后端无关化后移除',
+    },
+    {
+        'test': ('meta/tests/service/pricing/test_pricing_condition_guards.py'
+                 '::TestRateTypeLimitsMigration::test_migrate_is_idempotent_and_verifiable'),
+        'reason': 'v303 迁移用例自建 SQLite 文件并调用 sqlite3.connect / PRAGMA（测试写法 SQLite 专有）',
+        'removal_phase': 'P2/M3：迁移用例改走后端无关适配器或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/quality/test_quality_case_action_sync.py'
+                 '::test_v642_repairs_drift_and_is_idempotent'),
+        'reason': 'v642 迁移用例以 sqlite3.connect 建临时 .db 文件验证（测试写法 SQLite 专有）',
+        'removal_phase': 'P2/M3：迁移用例改走后端无关适配器或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/hcm/test_hcm_core_enums.py'
+                 '::test_migrate_seeds_idempotently'),
+        'reason': 'v475 枚举迁移用例以 sqlite3.connect 建临时 .db 文件验证（测试写法 SQLite 专有）',
+        'removal_phase': 'P2/M3：迁移用例改走后端无关适配器或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/hcm/test_hcm_core_enums.py'
+                 '::test_rollback_removes_only_own_enums'),
+        'reason': 'v475 枚举迁移回滚用例以 sqlite3.connect 建临时 .db 文件验证（测试写法 SQLite 专有）',
+        'removal_phase': 'P2/M3：迁移用例改走后端无关适配器或拆入 sqlite-only 套件后移除',
     },
 )
 
