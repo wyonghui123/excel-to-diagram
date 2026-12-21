@@ -245,14 +245,18 @@ def find_aql_plan(conn: Any, *, standard_code: Any, standard_edition: Any,
     level = str(inspection_level).strip() if _present(inspection_level) else ''
     if not code:
         raise QualityError(_INVALID, 'AQL 抽样必须指定 sampling_standard_code',
-                           'sampling_standard_code')
+                           'sampling_standard_code',
+                           {'fix_hint': '补齐 sampling_standard_code（须与 sampling_plans 主数据一致，如 ANSI/ASQ Z1.4）'})
     if not edition:
         raise QualityError(_INVALID, 'AQL 抽样必须指定 sampling_standard_edition',
-                           'sampling_standard_edition')
+                           'sampling_standard_edition',
+                           {'fix_hint': '补齐 sampling_standard_edition（须与方案主数据版本一致，如 2003）'})
     if not level:
-        raise QualityError(_INVALID, 'AQL 抽样必须指定 inspection_level', 'inspection_level')
+        raise QualityError(_INVALID, 'AQL 抽样必须指定 inspection_level', 'inspection_level',
+                           {'fix_hint': '补齐 inspection_level（如 II；缺值将无法定位方案行）'})
     if not _present(aql):
-        raise QualityError(_INVALID, 'AQL 抽样必须指定 aql', 'aql')
+        raise QualityError(_INVALID, 'AQL 抽样必须指定 aql', 'aql',
+                           {'fix_hint': '补齐 aql（>0，最多 3 位小数）'})
     aql_number = _decimal(aql, 'aql')
     if aql_number <= 0:
         raise QualityError(_INVALID, 'aql 必须大于 0', 'aql')
@@ -271,13 +275,20 @@ def find_aql_plan(conn: Any, *, standard_code: Any, standard_edition: Any,
             _PLAN_NOT_FOUND,
             '未找到 AQL 抽样方案（%s/%s/%s/AQL=%s/批量=%s）' % (
                 code, edition, level, aql_number, lot_number),
-            'aql')
+            'aql', {
+                'fix_hint': '缺标准行或版本不匹配：核对 sampling_plans 是否覆盖该 '
+                            'standard_code/standard_edition/inspection_level/AQL 与批量区间，'
+                            '或改用其他已启用抽样方法',
+            })
     if len(rows) > 1:
         raise QualityError(
             _PLAN_AMBIGUOUS,
             'AQL 抽样方案存在多条匹配（%s/%s/%s/AQL=%s/批量=%s，命中 %d 行）' % (
                 code, edition, level, aql_number, lot_number, len(rows)),
-            'aql')
+            'aql', {
+                'fix_hint': '规则歧义：同维度存在多条 active 方案，'
+                            '停用/修正区间重叠行后重试',
+            })
     return rows[0]
 
 

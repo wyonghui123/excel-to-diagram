@@ -206,6 +206,115 @@ def _load_scope_map(conn: Any, org_id: Any) -> dict:
     return data
 
 
+def validate_scope_map_config(
+    conn: Any, *, org_id: Any = None,
+    sample_plan: Optional[Mapping] = None,
+) -> dict:
+    """scope_map 运维就绪校验唯一入口（缺映射/多映射/默认范围不明确 → issues）。"""
+    issues = []
+
+    def add(field: str, message: str, fix_hint: str, code: str = CODE_MAPPING_MISSING):
+        issues.append({
+            'code': code, 'field': field, 'message': message,
+            'fix_hint': fix_hint,
+        })
+
+    raw = _param(conn, PARAM_SCOPE_MAP, org_id)
+    try:
+        data = json.loads(raw) if raw else {}
+    except (ValueError, TypeError) as exc:
+        add('scope_map', 'scope_map 不是合法 JSON: %s' % exc,
+            '在参数质量域配置中写入合法 JSON 对象：'
+            '{"version":"v1","groups":{...},"orgs":{...},"sites":{...}}')
+        return {'ok': False, 'version': '', 'issues': issues,
+                'mapping_counts': {'groups': 0, 'orgs': 0, 'sites': 0}}
+    if not isinstance(data, dict):
+        add('scope_map', 'scope_map 必须为 JSON 对象',
+            '改为 JSON 对象（version/groups/orgs/sites）')
+        return {'ok': False, 'version': '', 'issues': issues,
+                'mapping_counts': {'groups': 0, 'orgs': 0, 'sites': 0}}
+    version = str(data.get('version') or '').strip()
+    if not version:
+        add('version', 'scope_map 缺少 version（默认范围/版本不可判定）',
+            '补充顶层 version（如 "v1"），并在变更映射时递增版本')
+    counts = {}
+    for section in ('groups', 'orgs', 'sites'):
+        mapping = data.get(section)
+        if mapping in (None, {}):
+            counts[section] = 0
+            if section == 'groups':
+                add(section, 'scope_map 缺少 groups 映射（物料组→资质类别）',
+                    '在 quality.qualification.scope_map.groups 配置 '
+                    '{"<item_category_id>": <qualification_category_id>}')
+            continue
+        if not isinstance(mapping, dict):
+            counts[section] = 0
+            add(section, 'scope_map.%s 必须为对象' % section,
+                '改为 {源ID: 目标ID} 的 JSON 对象')
+            continue
+        good = 0
+        for key, value in mapping.items():
+            if not str(key).strip() or value in (None, ''):
+                add(section, 'scope_map.%s 存在空映射: %r→%r' % (section, key, value),
+                    '补齐源/目标 ID 或移除该空映射')
+                continue
+            good += 1
+        counts[section] = good
+        if good == 0:
+            add(section, 'scope_map.%s 无有效映射' % section,
+                '至少配置一条非空映射')
+    # 默认范围不明确：orgs 行既未显式映射、又非 company/division 类型
+    try:
+        org_rows = _fetch_all(conn, 'SELECT id, org_type FROM orgs')
+    except Exception:  # noqa: BLE001 - 精简夹具缺表时仅显式映射校验
+        org_rows = []
+    orgs_map = data.get('orgs') if isinstance(data.get('orgs'), dict) else {}
+    for row in org_rows or ():
+        oid = _cell(row, 'id', 0)
+        otype = str(_cell(row, 'org_type', 1) or '')
+        if oid is None:
+            continue
+        if str(oid) not in orgs_map and otype not in _PURCHASE_ORG_TYPES:
+            add('orgs', '库存组织 %r（type=%s）缺采购组织映射且无法按默认范围推断'
+                % (oid, otype or 'unknown'),
+                '在 scope_map.orgs 显式配置 %r 的采购组织映射，或确认其为 '
+                'company/division 类型' % str(oid))
+    # 多映射/歧义：同一供应商存在多条 vendor 往来关系
+    try:
+        dup_rows = _fetch_all(
+            conn,
+            "SELECT party_id, COUNT(*) AS cnt FROM ("
+            "SELECT party1_id AS party_id FROM party_relations WHERE role='vendor' "
+            'UNION ALL SELECT party2_id AS party_id FROM party_relations '
+            "WHERE role='vendor') GROUP BY party_id HAVING COUNT(*) > 1")
+    except Exception:  # noqa: BLE001 - 精简夹具缺表
+        dup_rows = []
+    ambiguous = []
+    for row in dup_rows or ():
+        pid = _cell(row, 'party_id', 0)
+        cnt = _cell(row, 'cnt', 1)
+        if pid is not None:
+            ambiguous.append({'party_id': pid, 'relation_count': cnt})
+    if ambiguous:
+        add('supplier_id', '存在 %d 个供应商匹配多条 vendor 往来关系（多映射歧义）: %s'
+            % (len(ambiguous), ','.join(str(item['party_id']) for item in ambiguous[:5])),
+            '清理/停用重复 guest 往来关系，确保每个供应商仅一条有效 vendor relation')
+    if sample_plan:
+        try:
+            resolve_qualification_scope(conn, dict(sample_plan))
+        except QualityError as exc:
+            add(exc.field or 'scope_map', str(exc),
+                '按报错字段补齐 scope_map 映射或往来关系后重试（sample_plan=%r）'
+                % dict(sample_plan))
+    return {
+        'ok': not issues,
+        'version': version,
+        'mapping_counts': counts,
+        'ambiguous_relations': ambiguous,
+        'issues': issues,
+    }
+
+
 def _resolve_relation_id(conn: Any, supplier_id: Any) -> Any:
     rows = _fetch_all(
         conn,

@@ -572,3 +572,19 @@ def test_inspection_snapshot_schema_metadata_contract():
     allow = json.load(open(os.path.join(SCHEMA_DIR, 'drift_allowlist.json'),
                            encoding='utf-8'))
     assert 'sampling_plans.uid' in allow
+
+
+def test_aql_plan_errors_expose_fix_hint(conn):
+    with pytest.raises(QualityError) as exc_info:
+        sp.find_aql_plan(
+            conn, standard_code='NO-SUCH-STANDARD', standard_edition='2003',
+            inspection_level='II', aql=Decimal('0.65'), lot_qty=100)
+    exc = exc_info.value
+    assert exc.code == sp._PLAN_NOT_FOUND
+    assert exc.status == 422
+    assert exc.details.get('fix_hint')
+    with pytest.raises(QualityError) as exc_info:
+        sp.find_aql_plan(
+            conn, standard_code='', standard_edition='', inspection_level='',
+            aql=None, lot_qty=0)
+    assert exc_info.value.details.get('fix_hint')

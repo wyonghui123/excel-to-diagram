@@ -953,3 +953,11 @@
 
 > 备注：T-Q7/T-Q8 在 P1 均未实施（仅评估登记）；本节为 P2 排期输入，不改变 §6.1 的 P1 验收结论。实施任一里程碑前须重新盘点 `schema_migrations` 最大编号与并发未提交迁移，禁止复用 `v632`/`v635`/`v636`。对标依据见 `docs/research/head-products-quality-p2-2026-12-20.md`；SS 依据见 §9 SS-Q16~Q26。
 
+## 12. L23 C（23.8–23.11）实施状态（2026-12-21）
+
+- **唯一就绪入口**：`meta/config/gate_readiness.yaml`（单一 owner）+ `meta/tools/gate_readiness.py`（`--phase declaration|preflight`，统一 MGI JSON/退出码 0/1/2、`fix_hint`、owner/spec_ref）；`metadata_gate` 新增 `gate_readiness` 步骤（委托既有工具）。
+- **23.8 供应商资质**：`quality_qualification_service.validate_scope_map_config()` 作为 `scope_map` 校验唯一入口（缺映射/多映射歧义/默认范围不明确 → 结构化 issue）；默认开关保持 `false`；runbook 见 `docs/runbooks/quality-gate-enablement.md`。
+- **23.9 校准门禁**：预检复用 `equipment_calibration_service.validate_spec_scope()` 校验规格归属/周期/唯一 active 强制规格，数据检查覆盖 `equipment` / `equipment_calibration_specs` / `equipment_calibrations`；默认开关保持 `false`；运营流程（提醒/隔离降级/回查/人工放行）登记于 runbook。
+- **23.10 AQL 复核与边界**：业务复核记录落在唯一待确认台账 `docs/masterdata/open-confirmations.yaml` 的 `MDC-001`（owner/reviewer/reviewed_version/reviewed_scope/review_date/conclusion_ref）；B2 自动接收/拒收判定不做并由 `aql_boundary` 声明；缺行/歧义返回 422/409 且 `details.fix_hint` 给出修复路径。
+- **23.11 运营验收**：preflight 输出数据完整率、映射完整率、开关灰度/默认值、回滚开关、告警/runbook 可达与人工签字状态；测试见 `meta/tests/tools/test_gate_readiness.py`。
+

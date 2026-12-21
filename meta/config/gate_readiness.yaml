@@ -1,0 +1,86 @@
+# L23 C 23.8-23.11 质量门禁就绪唯一配置（单一 owner）
+# 唯一校验入口：meta/tools/gate_readiness.py（--phase declaration|preflight）
+# 门禁默认关闭；启用前必须通过 preflight + 人工签字（待确认台账）。
+version: 1
+owner: quality-platform
+spec_ref: docs/specs/spec-governance-agent-native-execution-2026-12-21.md
+single_owner: meta/config/gate_readiness.yaml
+aql_boundary:
+  auto_accept_reject_decision: false
+  decision_ref: MDC-001
+  note: "B2 自动接收/拒收判定不做；如未来需要，先立 ADR 并补充门禁配置"
+gates:
+  - gate_id: quality_supplier_qualification
+    title: 供应商资质校验门禁
+    owner: quality-platform
+    spec_ref: docs/specs/spec-quality-master-data-2026-12-20.md §11.1
+    enable_flag: quality.inspection.require_supplier_qualification
+    rollback_flag: quality.inspection.require_supplier_qualification
+    default_state: "off"
+    related_flags:
+      - quality.inspection.qualification_check_at
+      - quality.inspection.qualification_block_mode
+      - quality.qualification.scope_map
+    data_readiness:
+      - supplier_qualification_rows
+      - supplier_vendor_relations
+    mapping_readiness:
+      - supplier_scope_map
+    prerequisites:
+      - MDC-003
+    decision_ref: MDC-003
+    human_approver: 质量总监 / 供应链负责人
+    expires_on: "2027-03-31"
+    rollback_steps:
+      - 将 quality.inspection.require_supplier_qualification 设为 false
+      - 如需临时降级：经审批将 qualification_block_mode 切为 warn
+      - 记录回滚原因与影响单号
+    canary_plan:
+      - 单组织/最小范围开启并观察 1-2 个收货/审批周期
+      - 无新增阻断告警后扩大范围
+    alerts_ref:
+      file: tools/lib/package_delivery_ops.py
+      anchor: EVENT_ALERT_MAP
+    slo_ref:
+      file: tools/config/deploy_topology.yaml
+      anchor: "staging:"
+    runbook_ref: docs/runbooks/quality-gate-enablement.md
+    runbook_anchors: [启用, 灰度, 回滚, 数据修复, 验证]
+  - gate_id: quality_equipment_calibration
+    title: 设备校准门禁
+    owner: quality-platform
+    spec_ref: docs/specs/spec-quality-master-data-2026-12-20.md §11.2
+    enable_flag: quality.inspection.require_equipment_calibration
+    rollback_flag: quality.inspection.require_equipment_calibration
+    default_state: "off"
+    related_flags:
+      - quality.inspection.calibration_block_mode
+      - quality.inspection.calibration_gate_target
+      - quality.inspection.calibration_require_spec
+      - quality.calibration.instrument_kinds
+    data_readiness:
+      - equipment_rows
+      - calibration_specs_active
+      - calibration_records_active
+    mapping_readiness:
+      - calibration_spec_scope
+    prerequisites:
+      - MDC-002
+    decision_ref: MDC-002
+    human_approver: 质量总监 / 设备主管
+    expires_on: "2027-03-31"
+    rollback_steps:
+      - 将 quality.inspection.require_equipment_calibration 设为 false
+      - 如需临时降级：经审批将 calibration_block_mode 切为 warn
+      - 记录回滚原因与影响单号
+    canary_plan:
+      - 单产线/最小设备范围开启并观察 1-2 个检验周期
+      - 无新增阻断告警后扩大范围
+    alerts_ref:
+      file: tools/lib/package_delivery_ops.py
+      anchor: EVENT_ALERT_MAP
+    slo_ref:
+      file: tools/config/deploy_topology.yaml
+      anchor: "staging:"
+    runbook_ref: docs/runbooks/quality-gate-enablement.md
+    runbook_anchors: [启用, 灰度, 回滚, 数据修复, 验证]

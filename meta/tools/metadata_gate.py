@@ -59,6 +59,8 @@ GATE_STEPS: Tuple[GateStep, ...] = (
              _py('-m', 'meta.tools.migration_equivalence', '--check')),
     GateStep('rule_model_audit',
              _py('-m', 'meta.tools.rule_model_audit', '--strict')),
+    GateStep('gate_readiness',
+             _py('-m', 'meta.tools.gate_readiness', '--phase', 'declaration')),
     GateStep('migration_policy', (), internal='migration_policy'),
     GateStep('migration_lint',
              _py(str(PROJECT_ROOT / 'tools' / 'migration_lint.py'))),
