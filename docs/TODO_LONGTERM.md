@@ -609,6 +609,14 @@
 - [ ] **S5 MGI §5.3 所有权矩阵行（待 MGI spec 入库）**：本分支 MGI spec 未入库且主工作树禁止写入；已备好待追加行（合并 MGI 分支时粘贴到 §5.3）：
   `| 质量门禁就绪/开关/人工签字检查 | meta.tools.gate_readiness + meta/config/gate_readiness.yaml（owner quality-platform） | metadata_gate 仅作为聚合步骤调用，不重写判定；质量域测试只验证行为 |`
 
+### L24 智能体知识入口治理（阶段 0+2 已落，阶段 1/3/4 待排）
+
+- [x] **阶段 0 入口收敛**：项目 `AGENTS.md` 增知识路由；新增 `docs/agent/ENV_AND_PORTS.md`（端口/worktree/service 槽位统一解释）与 `docs/agent/TOOLS.md`（Tier-1 工具目录）；`docs/INDEX.md` 改为活跃门户；`QUICK_START.md`/`docs/AGENT_INFRA.md`/`docs/AGENT_INFRA_DETAILED.md`/`docs/README.md` 收敛为历史指针；删除根目录过期任务单 `spec.md`；`AGENT_INDEX.md` 路由与端口口径同步。
+- [x] **阶段 2 知识健康门禁**：新增 `scripts/check_agent_knowledge.py --strict`（活跃入口存在/front-matter、Markdown 死链、历史标记、Tier-1 工具登记、spec 索引一致性）与 `meta/tests/tools/test_agent_knowledge.py`；修正 `check_rules_consistency.py` 有警告时不再误报“全部通过”。
+- [ ] **阶段 1 Playbook/Skill**：按任务沉淀开发/迁移/flag/registry/change-rollout/质量门禁/备份恢复/多 Agent 交接 playbook，稳定后薄封装 Skill。
+- [ ] **阶段 3 知识准入**：新知识/踩坑强制选择测试、门禁、playbook、trigger gate 落点，控制规则文件增量。
+- [ ] **阶段 4 空白 Agent 演练**：仅凭主入口完成 5 类典型任务，验证 3 次工具调用内定位工具/playbook。
+
 ---
 
 ## 跟踪 / 提醒
