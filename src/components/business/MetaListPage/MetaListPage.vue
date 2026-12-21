@@ -69,7 +69,7 @@
       />
     </slot>
 
-    <!-- [B2 §5.3 ②③ 2026-12-14] Display As：仅 views.enabled.length > 1 时出现 -->
+    <!-- [B2 §5.3 ②③ 2026-12-14] Display As：仅 views.enabled.length 大于 1 时出现 -->
     <MetaListViewSwitcher
       v-if="listViewShowSwitcher"
       :modes="listViewModes"
