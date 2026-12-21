@@ -1,15 +1,16 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 624 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 625 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (489)
+## （根目录） (490)
 
 - [交易业务数据通用治理与智能体原生门禁实施规格（TBG-P0 / TBG-P1，2026-12-21）](spec-transaction-governance-2026-12-21.md) · 703 行 · 2026-12-21
 - [Spec：多租户 SaaS Transport 控制面与 AI Agent 治理能力细化方案（2026-12-20）](spec-saas-transport-agent-governance-2026-12-20.md) · 1319 行 · 2026-12-21
 - [质量模块 · 主数据启用与治理实施规格（实施规格 v1.2，2026-12-20）](spec-quality-master-data-2026-12-20.md) · 955 行 · 2026-12-21
 - [交易业务数据治理研究与缺口清单（v1.0，2026-12-21）](research-transaction-data-governance-2026-12-21.md) · 324 行 · 2026-12-21
+- [研究：项目管理（PS）主数据与治理 —— 头部产品对比](research-ps-masterdata-head-products-2026-12-21.md) · 179 行 · 2026-12-21
 - [供应链 · 销售相关主数据规格与实现方案（P0 真源回补 · P1 供应商物料信息记录与采购单位默认列）](spec-scm-sales-master-data-2026-12-19.md) · 735 行 · 2026-12-20
 - [Spec：规则模型演进（模型契约 · 条件 AST · 决策表 · 命名决策）](spec-rule-model-evolution-2026-12-18.md) · 2055 行 · 2026-12-20
 - [Spec：多分层配置交付与 AI Coding 迭代细化方案（2026-12-19）](spec-layered-config-delivery-ai-coding-2026-12-19.md) · 855 行 · 2026-12-20
