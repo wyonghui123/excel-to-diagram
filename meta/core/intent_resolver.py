@@ -84,9 +84,13 @@ class RoleIntentDAO:
         try:
             with self._get_conn() as conn:
                 conn.execute("""
-                    INSERT OR REPLACE INTO permission_set_intents
+                    INSERT INTO permission_set_intents
                     (permission_set_id, bo_id, action_name, parameters_hash, granted, source, updated_at)
                     VALUES (?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT(permission_set_id, bo_id, action_name, parameters_hash)
+                    DO UPDATE SET granted = excluded.granted,
+                                  source = excluded.source,
+                                  updated_at = CURRENT_TIMESTAMP
                 """, (permission_set_id, bo_id, action_name, params_hash, source))
                 conn.commit()
             return True
@@ -106,9 +110,13 @@ class RoleIntentDAO:
         try:
             with self._get_conn() as conn:
                 conn.execute("""
-                    INSERT OR REPLACE INTO permission_set_intents
+                    INSERT INTO permission_set_intents
                     (permission_set_id, bo_id, action_name, parameters_hash, granted, source, updated_at)
                     VALUES (?, ?, ?, ?, 0, 'manual', CURRENT_TIMESTAMP)
+                    ON CONFLICT(permission_set_id, bo_id, action_name, parameters_hash)
+                    DO UPDATE SET granted = excluded.granted,
+                                  source = excluded.source,
+                                  updated_at = CURRENT_TIMESTAMP
                 """, (permission_set_id, bo_id, action_name, params_hash))
                 conn.commit()
             return True

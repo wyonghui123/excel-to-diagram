@@ -2757,7 +2757,12 @@ class PostgreSQLAdapter(SQLDataSource):
                 self._sp_cursor = self._tx_conn.cursor()
             self._sp_seq += 1
             sp = 'pgsave_%d' % self._sp_seq
-            self._sp_cursor.execute('SAVEPOINT ' + sp)
+            try:
+                self._sp_cursor.execute('SAVEPOINT ' + sp)
+            except Exception:  # noqa: BLE001
+                # [P2 批 62] psycopg2 不会为 SAVEPOINT 自动发 BEGIN：首语句前显式开启
+                self._sp_cursor.execute('BEGIN')
+                self._sp_cursor.execute('SAVEPOINT ' + sp)
             try:
                 if args is not None:
                     self._cursor.execute(sql, args)
@@ -2810,20 +2815,63 @@ class PostgreSQLAdapter(SQLDataSource):
             return set()
         self._bool_meta_loading = True
         bools, others = set(), set()
+        queried = False
         try:
-            tables = self._load_schema_meta().get('columns') or {}
-            for cols in tables.values():
-                for cname, info in cols.items():
-                    if str((info or {}).get('type') or '').upper() in self._PG_BOOL_TYPES:
-                        bools.add(cname.lower())
-                    else:
-                        others.add(cname.lower())
+            # [P2 批 62] 以当前 PG schema 实际列类型为准（元数据可能把某表 is_active
+            # 误标 boolean，而实际列为 integer 时 = 1 改写 TRUE 会报 integer = boolean）。
+            raw_conn = getattr(self._cursor, 'connection', None)
+            pooled = False
+            prev_autocommit = None
+            if raw_conn is None:
+                self._ensure_pool()
+                raw_conn = self._pool.getconn()
+                pooled = True
+                prev_autocommit = getattr(raw_conn, 'autocommit', None)
+                if prev_autocommit is False:
+                    raw_conn.autocommit = True
+            if raw_conn is not None:
+                try:
+                    cur = raw_conn.cursor()
+                    try:
+                        cur.execute(
+                            'SELECT column_name, data_type FROM information_schema.columns '
+                            'WHERE table_schema = current_schema()')
+                        rows = cur.fetchall()
+                        queried = True
+                        for cname, dtype in rows:
+                            name = str(cname).lower()
+                            if str(dtype or '').lower() == 'boolean':
+                                bools.add(name)
+                            else:
+                                others.add(name)
+                    finally:
+                        cur.close()
+                finally:
+                    if pooled:
+                        if prev_autocommit is not None:
+                            try:
+                                raw_conn.autocommit = prev_autocommit
+                            except Exception:  # noqa: BLE001
+                                pass
+                        self._pool.putconn(raw_conn)
+            if not queried:
+                tables = self._load_schema_meta().get('columns') or {}
+                for cols in tables.values():
+                    for cname, info in cols.items():
+                        if str((info or {}).get('type') or '').upper() in self._PG_BOOL_TYPES:
+                            bools.add(cname.lower())
+                        else:
+                            others.add(cname.lower())
         except Exception:  # noqa: BLE001
             pass
         finally:
             self._bool_meta_loading = False
-        self._bool_col_names = bools - others
-        return self._bool_col_names
+        result = bools - others
+        if queried and not bools and not others:
+            # 空 schema（建连初期/兼容对象安装期）：不缓存，待表克隆后再探测
+            return result
+        self._bool_col_names = result
+        return result
 
     @classmethod
     def _coerce_pg_value(cls, value, dtype: str):
