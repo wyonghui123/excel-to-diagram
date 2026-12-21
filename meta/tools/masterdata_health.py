@@ -23,7 +23,7 @@ from meta.governance.health import DataSourceUnavailable, SqliteReadOnlyDataSour
 from meta.tools import masterdata_common as common
 
 _SPEC = 'docs/specs/spec-masterdata-governance-infra-2026-12-21.md §5.4'
-DOMAINS = ('tm', 'wm', 'quality', 'asset', 'production', 'scm')
+DOMAINS = ('tm', 'wm', 'quality', 'asset', 'production', 'scm', 'ps')
 DEFAULT_DB = Path(__file__).resolve().parents[2] / 'data' / 'app.db'
 _MANIFEST_REL = 'meta/config/masterdata_health_collectors.yaml'
 # 复用共享治理内核只读数据源（单连接 + 表/列缓存），不再维护本地 sqlite 连接实现

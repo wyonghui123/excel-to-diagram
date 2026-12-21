@@ -76,3 +76,28 @@ domains:
       - key: supplier_qualification_expired
         table: supplier_qualification
         sql: "SELECT COUNT(*) AS c FROM supplier_qualification WHERE ({tenant_predicate}) AND valid_to IS NOT NULL AND TRIM(valid_to) <> '' AND DATE(valid_to) < DATE('now')"
+  ps:
+    title: 项目管理项目主数据
+    required_tables: [projects, type_definitions]
+    metrics:
+      - key: project_total
+        table: projects
+        sql: "SELECT COUNT(*) AS c FROM projects WHERE ({tenant_predicate})"
+      - key: project_type_unclassified
+        table: projects
+        sql: "SELECT COUNT(*) AS c FROM projects WHERE ({tenant_predicate}) AND project_type_id IS NULL"
+      - key: project_type_orphan
+        table: projects
+        sql: "SELECT COUNT(*) AS c FROM projects p WHERE ({tenant_predicate}) AND p.project_type_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM type_definitions t WHERE t.id = p.project_type_id AND t.scope_bo = 'project')"
+      - key: project_type_inactive
+        table: projects
+        sql: "SELECT COUNT(*) AS c FROM projects p WHERE ({tenant_predicate}) AND p.project_type_id IS NOT NULL AND EXISTS (SELECT 1 FROM type_definitions t WHERE t.id = p.project_type_id AND t.scope_bo = 'project' AND COALESCE(t.status, 'active') <> 'active')"
+      - key: project_org_unclassified
+        table: projects
+        sql: "SELECT COUNT(*) AS c FROM projects WHERE ({tenant_predicate}) AND org_id IS NULL"
+      - key: project_customer_unclassified
+        table: projects
+        sql: "SELECT COUNT(*) AS c FROM projects WHERE ({tenant_predicate}) AND customer_account_id IS NULL"
+      - key: project_manager_unclassified
+        table: projects
+        sql: "SELECT COUNT(*) AS c FROM projects WHERE ({tenant_predicate}) AND manager_user_id IS NULL"

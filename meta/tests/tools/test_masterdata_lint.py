@@ -90,6 +90,39 @@ def test_changed_only_true_clipping(tmp_path):
     assert any(i['rule_id'] == 'MDL-01' for i in service['issues'])
 
 
+def test_health_ps_project_masterdata_metrics(tmp_path):
+    db = tmp_path / 'ps.db'
+    import sqlite3
+    conn = sqlite3.connect(str(db))
+    conn.executescript('''
+CREATE TABLE type_definitions (id INTEGER PRIMARY KEY, code TEXT, scope_bo TEXT,
+  level TEXT, status TEXT);
+CREATE TABLE projects (id INTEGER PRIMARY KEY, project_no TEXT, project_type_id INTEGER,
+  org_id INTEGER, customer_account_id INTEGER, manager_user_id INTEGER, tenant_id INTEGER);
+INSERT INTO type_definitions (id, code, scope_bo, level, status) VALUES
+  (1, 'P_INVEST', 'project', 'header', 'active'),
+  (2, 'P_OLD', 'project', 'header', 'inactive');
+INSERT INTO projects VALUES (1, 'P1', 1, 10, 20, 30, 1);
+INSERT INTO projects VALUES (2, 'P2', NULL, 10, 20, 30, 1);
+INSERT INTO projects VALUES (3, 'P3', 999, 10, 20, 30, 1);
+INSERT INTO projects VALUES (4, 'P4', 2, NULL, NULL, NULL, 1);
+''')
+    conn.commit()
+    conn.close()
+    report = health.collect_health(db, tenant=1, domain='ps')
+    assert report['ok'] is True
+    m = report['domains']['ps']['metrics']
+    assert m == {
+        'project_total': 4,
+        'project_type_unclassified': 1,
+        'project_type_orphan': 1,
+        'project_type_inactive': 1,
+        'project_org_unclassified': 1,
+        'project_customer_unclassified': 1,
+        'project_manager_unclassified': 1,
+    }
+
+
 def test_health_unknown_domain_is_unsupported_error(tmp_path):
     db = tmp_path / 'empty.db'
     import sqlite3
