@@ -85,33 +85,62 @@ def _count_rows(ds: ghealth.SqliteReadOnlyDataSource, table: str, tenant: int) -
     return ds.scalar('SELECT COUNT(*) FROM "%s"' % table)
 
 
-def _parent_link(rec: Dict[str, Any], index: SchemaIndex) -> Optional[Tuple[str, str, str]]:
-    """从 schema 的 parent_object/hierarchy/relations 推导 (parent_obj, source_col, target_col)。"""
+def _parent_links(rec: Dict[str, Any], index: SchemaIndex,
+                  scope_ids: Optional[set] = None) -> List[Tuple[str, str, str, str]]:
+    """从 parent_object/hierarchy/relations 推导孤儿检查链接 (父对象, 源列, 目标列, 来源)。"""
     raw = rec.get('raw') or {}
+    links: List[Tuple[str, str, str, str]] = []
+    seen = set()
+
+    def _add(parent_obj: str, source_col: str, target_col: str, label: str) -> None:
+        key = (parent_obj, source_col)
+        if not parent_obj or not source_col or key in seen:
+            return
+        seen.add(key)
+        links.append((parent_obj, source_col, target_col or 'id', label))
+
     parent = str(raw.get('parent_object') or '').strip()
-    if not parent:
-        return None
-    source_col = ''
-    hierarchy = raw.get('hierarchy')
-    if isinstance(hierarchy, dict):
-        source_col = str(hierarchy.get('parent_field') or '')
-    target_col = 'id'
-    if not source_col:
-        for rel in raw.get('relations') or []:
-            if not isinstance(rel, dict) or str(rel.get('target') or '') != parent:
-                continue
-            source_col = str(rel.get('source_field') or '')
-            target_col = str(rel.get('target_field') or 'id')
-            break
-    if not source_col:
-        fields = set(rec.get('fields') or ())
-        for cand in ('parent_id', '%s_id' % parent):
-            if cand in fields:
-                source_col = cand
+    if parent:
+        source_col = ''
+        hierarchy = raw.get('hierarchy')
+        if isinstance(hierarchy, dict):
+            source_col = str(hierarchy.get('parent_field') or '')
+        target_col = 'id'
+        if not source_col:
+            for rel in raw.get('relations') or []:
+                if not isinstance(rel, dict) or str(rel.get('target') or '') != parent:
+                    continue
+                source_col = str(rel.get('source_field') or '')
+                target_col = str(rel.get('target_field') or 'id')
                 break
-    if not source_col:
-        source_col = '%s_id' % parent
-    return parent, source_col, target_col
+        if not source_col:
+            fields = set(rec.get('fields') or ())
+            for cand in ('parent_id', '%s_id' % parent):
+                if cand in fields:
+                    source_col = cand
+                    break
+        if not source_col:
+            source_col = '%s_id' % parent
+        _add(parent, source_col, target_col, 'parent_object')
+
+    for rel in raw.get('relations') or []:
+        if not isinstance(rel, dict):
+            continue
+        rel_type = str(rel.get('type') or '').strip()
+        if rel_type and rel_type not in ('reference', 'parent_child', 'foreign_key'):
+            continue
+        target = str(rel.get('target') or '').strip()
+        source_col = str(rel.get('source_field') or '').strip()
+        target_col = str(rel.get('target_field') or 'id').strip() or 'id'
+        if not target or not source_col:
+            continue
+        if index.get(target) is None:
+            continue
+        # 仅对交易范围内目标做孤儿扫描（主数据父引用由主数据健康检查负责）
+        if scope_ids is not None and target not in scope_ids:
+            continue
+        _add(target, source_col, target_col, str(rel.get('id') or 'relation'))
+    return links
 
 
 def _orphan_count(ds: ghealth.SqliteReadOnlyDataSource, child_table: str,
@@ -216,44 +245,46 @@ def collect_health(
                 owner='platform-governance', spec_ref=_SPEC,
                 baseline_key='TRT-02|%s|%s|%s' % (rel, table, ','.join(missing_cols))))
 
-    # TRT-04 孤儿关系（P1）：仅对 schema 声明 parent_object 的子表检查父行缺失
+    # TRT-04 孤儿关系（P1）：parent_object/hierarchy + 交易范围内 reference relations
+    scope_ids = {rec['object_id'] for rec in scope_records}
     for rec in scope_records:
-        link = _parent_link(rec, index)
-        if link is None:
-            continue
-        parent_obj, child_col, parent_col = link
-        parent_rec = index.get(parent_obj)
-        if parent_rec is None:
-            continue
         child_table = rec.get('table_name') or rec['object_id']
-        parent_table = parent_rec.get('table_name') or parent_obj
-        if not ds.table_exists(child_table) or not ds.table_exists(parent_table):
+        if not ds.table_exists(child_table):
             continue
-        child_cols = set(ds.table_columns(child_table))
-        parent_cols = set(ds.table_columns(parent_table))
-        if child_col not in child_cols or parent_col not in parent_cols:
-            continue
-        try:
-            orphan_count = _orphan_count(
-                ds, child_table, child_col, parent_table, parent_col, tenant)
-        except ghealth.DataSourceUnavailable:
-            continue
-        if orphan_count > 0:
-            rel = 'meta/schemas/%s' % rec.get('filename')
-            orphan_summary.append({
-                'object': rec['object_id'], 'table': child_table,
-                'parent_object': parent_obj, 'parent_table': parent_table,
-                'parent_field': child_col, 'count': orphan_count,
-            })
-            trt04_issues.append(runtime.make_issue(
-                'TRT-04', '交易表 %s 存在 %d 条孤儿行（%s -> %s 父行缺失）' % (
-                    child_table, orphan_count, child_col, parent_table),
-                check_id='TRT-04', file=rel, object=rec['object_id'],
-                field=child_col,
-                fix_hint='核对子表 %s 的 %s 引用：补父单或按人工审批流程清理孤儿行，禁止自动修数' % (
-                    child_table, child_col),
-                owner='platform-governance', spec_ref=_SPEC,
-                baseline_key='TRT-04|%s|%s|%s' % (rel, child_table, child_col)))
+        for parent_obj, child_col, parent_col, link_source in _parent_links(
+                rec, index, scope_ids):
+            parent_rec = index.get(parent_obj)
+            if parent_rec is None:
+                continue
+            parent_table = parent_rec.get('table_name') or parent_obj
+            if not ds.table_exists(parent_table):
+                continue
+            child_cols = set(ds.table_columns(child_table))
+            parent_cols = set(ds.table_columns(parent_table))
+            if child_col not in child_cols or parent_col not in parent_cols:
+                continue
+            try:
+                orphan_count = _orphan_count(
+                    ds, child_table, child_col, parent_table, parent_col, tenant)
+            except ghealth.DataSourceUnavailable:
+                continue
+            if orphan_count > 0:
+                rel = 'meta/schemas/%s' % rec.get('filename')
+                orphan_summary.append({
+                    'object': rec['object_id'], 'table': child_table,
+                    'parent_object': parent_obj, 'parent_table': parent_table,
+                    'parent_field': child_col, 'count': orphan_count,
+                    'relation': link_source,
+                })
+                trt04_issues.append(runtime.make_issue(
+                    'TRT-04', '交易表 %s 存在 %d 条孤儿行（%s -> %s 父行缺失）' % (
+                        child_table, orphan_count, child_col, parent_table),
+                    check_id='TRT-04', file=rel, object=rec['object_id'],
+                    field=child_col,
+                    fix_hint='核对子表 %s 的 %s 引用：补父单或按人工审批流程清理孤儿行，禁止自动修数' % (
+                        child_table, child_col),
+                    owner='platform-governance', spec_ref=_SPEC,
+                    baseline_key='TRT-04|%s|%s|%s' % (rel, child_table, child_col)))
 
     # TRT-05 状态值域漂移（P1）：对存在表检查 status/state 等列与 schema enum_values
     for rec in scope_records:

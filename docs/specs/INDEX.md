@@ -6,7 +6,7 @@
 
 ## （根目录） (489)
 
-- [交易业务数据通用治理与智能体原生门禁实施规格（TBG-P0 / TBG-P1，2026-12-21）](spec-transaction-governance-2026-12-21.md) · 686 行 · 2026-12-21
+- [交易业务数据通用治理与智能体原生门禁实施规格（TBG-P0 / TBG-P1，2026-12-21）](spec-transaction-governance-2026-12-21.md) · 695 行 · 2026-12-21
 - [Spec：多租户 SaaS Transport 控制面与 AI Agent 治理能力细化方案（2026-12-20）](spec-saas-transport-agent-governance-2026-12-20.md) · 1319 行 · 2026-12-21
 - [质量模块 · 主数据启用与治理实施规格（实施规格 v1.2，2026-12-20）](spec-quality-master-data-2026-12-20.md) · 955 行 · 2026-12-21
 - [交易业务数据治理研究与缺口清单（v1.0，2026-12-21）](research-transaction-data-governance-2026-12-21.md) · 324 行 · 2026-12-21

@@ -14,34 +14,25 @@ from __future__ import annotations
 
 import argparse
 import json
-import sqlite3
 import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from meta.governance.health import DataSourceUnavailable
+from meta.governance.health import DataSourceUnavailable, SqliteReadOnlyDataSource
 from meta.tools import masterdata_common as common
 
 _SPEC = 'docs/specs/spec-masterdata-governance-infra-2026-12-21.md §5.4'
 DOMAINS = ('tm', 'wm', 'quality', 'asset', 'production', 'scm')
 DEFAULT_DB = Path(__file__).resolve().parents[2] / 'data' / 'app.db'
+# 复用共享治理内核只读数据源（单连接 + 表/列缓存），不再维护本地 sqlite 连接实现
+_SqliteDataSource = SqliteReadOnlyDataSource
 
 
-class _SqliteDataSource:
-    """最小只读数据源（兼容 tm_masterdata_health 的 query 契约）。"""
-
-    def __init__(self, db_path: Path):
-        self.db_path = Path(db_path)
-
-    def query(self, sql: str, params: tuple = ()):
-        if not self.db_path.exists():
-            raise FileNotFoundError(str(self.db_path))
-        conn = sqlite3.connect('file:%s?mode=ro' % self.db_path.as_posix(), uri=True)
-        conn.row_factory = sqlite3.Row
-        try:
-            return [dict(row) for row in conn.execute(sql, params).fetchall()]
-        finally:
-            conn.close()
+def _tenant_where(data_source: Any, table: str, tenant: int):
+    """表含 tenant_id 时下沉 tenant 过滤；否则显式 1=1（不静默漏隔离）。"""
+    if 'tenant_id' in set(data_source.table_columns(table)):
+        return 'tenant_id = ?', (tenant,)
+    return '1=1', ()
 
 
 def _collect_tm(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
@@ -53,18 +44,17 @@ def _collect_tm(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
 
 
 def _collect_wm(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
-    tables = {row['name'] for row in data_source.query(
-        "SELECT name FROM sqlite_master WHERE type='table'")}
-    if 'locations' not in tables or 'work_areas' not in tables:
+    if not data_source.table_exists('locations') or not data_source.table_exists('work_areas'):
         return None
-    cols = {row['name'] for row in data_source.query('PRAGMA table_info(locations)')}
-    if 'work_area_id' not in cols:
+    if 'work_area_id' not in set(data_source.table_columns('locations')):
         return None
+    tf, tp = _tenant_where(data_source, 'locations', tenant)
     total = data_source.query(
-        'SELECT COUNT(*) AS c FROM locations WHERE COALESCE(is_deleted, 0) = 0')[0]['c']
+        'SELECT COUNT(*) AS c FROM locations WHERE %s AND COALESCE(is_deleted, 0) = 0' % tf,
+        tp)[0]['c']
     missing = data_source.query(
-        'SELECT COUNT(*) AS c FROM locations WHERE COALESCE(is_deleted, 0) = 0 '
-        'AND work_area_id IS NULL')[0]['c']
+        'SELECT COUNT(*) AS c FROM locations WHERE %s AND COALESCE(is_deleted, 0) = 0 '
+        'AND work_area_id IS NULL' % tf, tp)[0]['c']
     return {'status': 'ok', 'metrics': {
         'location_total': int(total), 'work_area_unclassified': int(missing),
         'masterdata_backfill_unclassified': int(missing),
@@ -72,12 +62,11 @@ def _collect_wm(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
 
 
 def _table_exists(data_source: Any, name: str) -> bool:
-    return bool(data_source.query(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (name,)))
+    return data_source.table_exists(name)
 
 
-def _count(data_source: Any, sql: str) -> int:
-    return int(data_source.query(sql)[0]['c'])
+def _count(data_source: Any, sql: str, params: tuple = ()) -> int:
+    return int(data_source.query(sql, params)[0]['c'])
 
 
 def _collect_tm_lanes(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
@@ -90,14 +79,17 @@ def _collect_tm_lanes(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]
     except Exception:  # noqa: BLE001 - TM health 依赖较多表，缺表时用最小指标
         pass
     if _table_exists(data_source, 'transport_lanes'):
+        tf, tp = _tenant_where(data_source, 'transport_lanes', tenant)
         metrics['transport_lane_total'] = _count(
-            data_source, 'SELECT COUNT(*) AS c FROM transport_lanes')
+            data_source, 'SELECT COUNT(*) AS c FROM transport_lanes WHERE %s' % tf, tp)
         metrics['transport_mode_unclassified'] = _count(
             data_source,
-            'SELECT COUNT(*) AS c FROM transport_lanes WHERE transport_mode_id IS NULL')
+            'SELECT COUNT(*) AS c FROM transport_lanes WHERE %s AND transport_mode_id IS NULL' % tf,
+            tp)
         if _table_exists(data_source, 'transport_modes'):
+            tf2, tp2 = _tenant_where(data_source, 'transport_modes', tenant)
             metrics['transport_mode_total'] = _count(
-                data_source, 'SELECT COUNT(*) AS c FROM transport_modes')
+                data_source, 'SELECT COUNT(*) AS c FROM transport_modes WHERE %s' % tf2, tp2)
     if not metrics:
         return None
     return {'status': 'ok', 'metrics': metrics}
@@ -106,15 +98,17 @@ def _collect_tm_lanes(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]
 def _collect_quality(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
     if not _table_exists(data_source, 'inspection_plans'):
         return None
-    total = _count(data_source, 'SELECT COUNT(*) AS c FROM inspection_plans')
+    tf, tp = _tenant_where(data_source, 'inspection_plans', tenant)
+    total = _count(data_source, 'SELECT COUNT(*) AS c FROM inspection_plans WHERE %s' % tf, tp)
     unclassified = _count(
         data_source,
-        "SELECT COUNT(*) AS c FROM inspection_plans "
-        "WHERE sampling_method IS NULL OR TRIM(sampling_method) = ''")
+        "SELECT COUNT(*) AS c FROM inspection_plans WHERE %s "
+        "AND (sampling_method IS NULL OR TRIM(sampling_method) = '')" % tf, tp)
     aql_missing = _count(
         data_source,
-        "SELECT COUNT(*) AS c FROM inspection_plans WHERE LOWER(sampling_method) = 'aql' "
-        "AND (sampling_standard_code IS NULL OR TRIM(sampling_standard_code) = '')")
+        "SELECT COUNT(*) AS c FROM inspection_plans WHERE %s "
+        "AND LOWER(sampling_method) = 'aql' "
+        "AND (sampling_standard_code IS NULL OR TRIM(sampling_standard_code) = '')" % tf, tp)
     return {'status': 'ok', 'metrics': {
         'inspection_plan_total': total,
         'sampling_method_unclassified': unclassified,
@@ -125,15 +119,16 @@ def _collect_quality(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
 def _collect_asset(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
     if not _table_exists(data_source, 'equipment'):
         return None
-    total = _count(data_source, 'SELECT COUNT(*) AS c FROM equipment')
+    tf, tp = _tenant_where(data_source, 'equipment', tenant)
+    total = _count(data_source, 'SELECT COUNT(*) AS c FROM equipment WHERE %s' % tf, tp)
     kind_missing = _count(
         data_source,
-        "SELECT COUNT(*) AS c FROM equipment "
-        "WHERE equipment_kind IS NULL OR TRIM(equipment_kind) = ''")
+        "SELECT COUNT(*) AS c FROM equipment WHERE %s "
+        "AND (equipment_kind IS NULL OR TRIM(equipment_kind) = '')" % tf, tp)
     calib_missing = _count(
         data_source,
-        "SELECT COUNT(*) AS c FROM equipment "
-        "WHERE calibration_status IS NULL OR TRIM(calibration_status) = ''")
+        "SELECT COUNT(*) AS c FROM equipment WHERE %s "
+        "AND (calibration_status IS NULL OR TRIM(calibration_status) = '')" % tf, tp)
     return {'status': 'ok', 'metrics': {
         'equipment_total': total,
         'equipment_kind_unclassified': kind_missing,
@@ -144,10 +139,11 @@ def _collect_asset(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
 def _collect_production(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
     if not _table_exists(data_source, 'resource_groups'):
         return None
-    total = _count(data_source, 'SELECT COUNT(*) AS c FROM resource_groups')
+    tf, tp = _tenant_where(data_source, 'resource_groups', tenant)
+    total = _count(data_source, 'SELECT COUNT(*) AS c FROM resource_groups WHERE %s' % tf, tp)
     org_missing = _count(
         data_source,
-        'SELECT COUNT(*) AS c FROM resource_groups WHERE org_id IS NULL')
+        'SELECT COUNT(*) AS c FROM resource_groups WHERE %s AND org_id IS NULL' % tf, tp)
     return {'status': 'ok', 'metrics': {
         'resource_group_total': total,
         'resource_group_org_unclassified': org_missing,
@@ -157,11 +153,14 @@ def _collect_production(data_source: Any, tenant: int) -> Optional[Dict[str, Any
 def _collect_scm(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
     if not _table_exists(data_source, 'supplier_qualification'):
         return None
-    total = _count(data_source, 'SELECT COUNT(*) AS c FROM supplier_qualification')
+    tf, tp = _tenant_where(data_source, 'supplier_qualification', tenant)
+    total = _count(
+        data_source, 'SELECT COUNT(*) AS c FROM supplier_qualification WHERE %s' % tf, tp)
     expired = _count(
         data_source,
-        "SELECT COUNT(*) AS c FROM supplier_qualification "
-        "WHERE valid_to IS NOT NULL AND TRIM(valid_to) <> '' AND DATE(valid_to) < DATE('now')")
+        "SELECT COUNT(*) AS c FROM supplier_qualification WHERE %s "
+        "AND valid_to IS NOT NULL AND TRIM(valid_to) <> '' AND DATE(valid_to) < DATE('now')" % tf,
+        tp)
     return {'status': 'ok', 'metrics': {
         'supplier_qualification_total': total,
         'supplier_qualification_expired': expired,
@@ -190,6 +189,7 @@ def collect_health(
     if not db_path.is_file():
         raise DataSourceUnavailable('数据源不是文件: %s' % db_path)
     data_source = _SqliteDataSource(db_path)
+    data_source.ensure_available()
     selected = list(DOMAINS) if domain in ('', 'all') else [domain]
     results: Dict[str, Dict[str, Any]] = {}
     for name in selected:
@@ -223,12 +223,17 @@ def collect_health(
         'ok': sum(1 for r in results.values() if r.get('status') == 'ok'),
         'skipped': sum(1 for r in results.values() if r.get('status') == 'skipped'),
     }
+    data_source.close()
     return {
         'version': common.CONTRACT_VERSION,
         'tool': 'masterdata_health',
         'ok': summary['skipped'] == 0,
         'db': str(db_path),
         'tenant': tenant,
+        'evaluation_scope': {
+            'mode': 'full', 'domains': selected, 'tenant': tenant,
+            'db': str(db_path), 'readonly': True,
+        },
         'summary': summary,
         'domains': results,
     }

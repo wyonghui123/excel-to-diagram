@@ -207,6 +207,43 @@ INSERT INTO child_docs (id, parent_id, status) VALUES (1, 1, 'closed');
     assert clean['status_drift'] == []
 
 
+def _rel_schema() -> str:
+    return '''id: rel_child
+table_name: rel_children
+semantics: {category: business_document_line}
+fields:
+  - {id: id}
+  - {id: parent_ref_id}
+  - {id: status}
+relations:
+  - id: rel_child_to_parent
+    type: reference
+    target: parent_doc
+    source_field: parent_ref_id
+    target_field: id
+'''
+
+
+def test_trt04_reference_relations_in_scope(tmp_path):
+    _setup(tmp_path, {
+        'parent_doc': _parent_schema(),
+        'rel_child': _rel_schema(),
+    }, core_objects=('parent_doc',))
+    db = tmp_path / 'rel.db'
+    _db(db, '''
+CREATE TABLE parent_docs (id INTEGER, status TEXT);
+CREATE TABLE rel_children (id INTEGER, parent_ref_id INTEGER, status TEXT);
+INSERT INTO parent_docs (id, status) VALUES (1, 'open');
+INSERT INTO rel_children (id, parent_ref_id, status) VALUES (1, 999, 'open');
+''')
+    report = health.collect_health(tmp_path, db, tenant=1)
+    assert report['ok'] is False
+    trt04 = [i for i in report['issues'] if i['rule_id'] == 'TRT-04']
+    assert trt04 and any(i['object'] == 'rel_child' for i in trt04)
+    assert report['orphans'][0]['relation'] == 'rel_child_to_parent'
+    assert report['orphans'][0]['parent_object'] == 'parent_doc'
+
+
 def test_health_cli_exit_codes(tmp_path):
     _setup(tmp_path, {'doc_a': _schema('doc_a')})
     db = tmp_path / 'ok.db'

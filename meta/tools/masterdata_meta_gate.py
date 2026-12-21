@@ -77,15 +77,24 @@ def _check_mg01(root: Path, runner: Callable[[Sequence[str]], Dict[str, Any]]) -
                               '--against', 'snapshot', '--source', 'postgresql')),
     ):
         outcome = runner(argv)
-        if outcome.get('returncode', 2) != 0:
+        rc = int(outcome.get('returncode', 2))
+        if rc != 0:
             tail = ((outcome.get('stderr') or '') + (outcome.get('stdout') or '')).strip()
             tail = tail.splitlines()[-1] if tail else '无输出'
-            issues.append(common.make_issue(
-                'MG-01', '%s YAML↔DDL 快照漂移：%s' % (label, tail[:400]),
-                check_id='MG-01', file='meta/schemas',
-                fix_hint='python -m meta.tools.sync_schema --generate --write-version'
-                         '（PG 加 --source postgresql），或修正 schema/迁移使快照一致',
-                spec_ref=_SPEC, baseline_key='MG-01|snapshot|%s|drift' % label))
+            if rc == 1:
+                issues.append(common.make_issue(
+                    'MG-01', '%s YAML↔DDL 快照漂移：%s' % (label, tail[:400]),
+                    check_id='MG-01', file='meta/schemas',
+                    fix_hint='python -m meta.tools.sync_schema --generate --write-version'
+                             '（PG 加 --source postgresql），或修正 schema/迁移使快照一致',
+                    spec_ref=_SPEC, baseline_key='MG-01|snapshot|%s|drift' % label))
+            else:
+                issues.append(common.make_issue(
+                    'MG-01', '%s sync_schema 执行失败（rc=%s，非快照漂移）：%s' % (
+                        label, rc, tail[:400]),
+                    check_id='MG-01', file='meta/tools/sync_schema.py',
+                    fix_hint='检查 sync_schema 依赖/数据库环境后重跑，禁止用 --generate 掩盖执行异常',
+                    spec_ref=_SPEC, baseline_key='MG-01|snapshot|%s|exec' % label))
     return common.fail_check('MG-01', issues) if issues else common.pass_check('MG-01')
 
 

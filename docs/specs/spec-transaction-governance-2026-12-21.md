@@ -684,3 +684,12 @@ meta/governance/
 | MGI health 缺库仍 skipped | `masterdata_health` 缺库/非文件抛 `DataSourceUnavailable`，CLI `--db` 改为 required 且缺库 exit 2；`masterdata_ops_check` 捕获并输出 `OPS-HEALTH-DB` fail | `test_masterdata_lint.py` 10 passed、`test_masterdata_ops_check.py` 2 passed |
 | spec 示例漂移 | 同步 §0 验收命令、§4.3 `core_flows`/`immutable_ledgers`/`domain_lint.enabled` 示例、§4.4 实际 `key` 基线格式、§4.6 CI health 边界（隔离 smoke 与目标库显式 health 区分） | 人工核对文档 |
 | 本批未做（P1/P2 残留） | MGI health 全面迁移共享 kernel/manifest、MGI changed-only 真实裁剪、MG-07 AQL 领域插件迁出、MG-01 执行异常区分、MG-04 结构化权限来源、health PG 数据源、TRT-04 通用 FK/relations；均保留为后续项 | 不在本轮宣称完成 |
+
+### 14.3 继续收尾（第四轮，2026-12-21）
+
+| 项 | 变更 | 验证 |
+|---|---|---|
+| MGI health 共享只读数据源 + tenant 下发 | `masterdata_health._SqliteDataSource` 改为共享 `SqliteReadOnlyDataSource`（单连接/表列缓存，close 释放）；WM/TM lanes/quality/asset/production/scm 全部在表含 `tenant_id` 时注入 tenant 过滤（否则显式 `1=1`）；报告增加 `evaluation_scope` | `test_masterdata_lint.py` 10 passed；`test_masterdata_ops_check.py` 2 passed |
+| MG-01 执行异常 vs 漂移 | rc=1 才归为 YAML↔DDL 快照漂移并给 `--generate` fix_hint；rc≠1 归为执行失败，fix_hint 禁止用 `--generate` 掩盖 | `test_masterdata_meta_gate.py` 21 passed（新增固定断言） |
+| TRT-04 通用关系覆盖 | `_parent_links` 除 `parent_object/hierarchy` 外，纳入 schema `relations` 中交易范围内 `reference/parent_child/foreign_key` 关系并逐条检测孤儿（`orphans[].relation` 记录来源）；主数据父引用仍由主数据健康负责 | 新增 `test_trt04_reference_relations_in_scope`；真实主库只读复测 8.6s、孤儿 0 |
+| 仍未收尾（后续项） | MGI health 硬编码 6 collectors → manifest/registry 迁移、MGI changed-only 真实裁剪、MG-07 AQL 领域插件迁出、MG-04 结构化权限、health PG 只读数据源 | 明示残留，不冒充完成 |

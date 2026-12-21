@@ -97,6 +97,9 @@ def test_mg01_runner_exception_is_blocking():
     report = gate.run_meta_gate(REAL_ROOT, checks=['MG-01'], runner=runner)
     assert report['ok'] is False
     assert report['checks'][0]['status'] == 'fail'
+    issue = report['checks'][0]['issues'][0]
+    assert '执行失败' in issue['message']
+    assert '检查 sync_schema 依赖/数据库环境后重跑' in issue['fix_hint']
 
 
 # ---------------------------------------------------------------- MG-02
