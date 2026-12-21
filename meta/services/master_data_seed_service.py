@@ -14,9 +14,11 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
+import secrets
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
@@ -29,6 +31,7 @@ from tools.lib.release_manifest import canonical_json_sha256
 logger = logging.getLogger(__name__)
 
 TABLE = seed_contract.SEED_LEDGER_TABLE
+BATCH_TABLE = 'seed_manifest_batches'
 AUDIT_OBJECT_TYPE = 'seed_deployment'
 SEED_APPROVAL_ACTION = 'seed-apply'
 SEED_REVERT_APPROVAL_ACTION = 'config-revert'
@@ -51,6 +54,9 @@ SEED_LEDGER_REPLAY_CONFLICT = 'SEED_LEDGER_REPLAY_CONFLICT'
 SEED_LEDGER_STATUS_INVALID = 'SEED_LEDGER_STATUS_INVALID'
 SEED_ROW_APPLY_FAILED = 'SEED_ROW_APPLY_FAILED'
 SEED_IN_CONFIG_PACKAGE = seed_contract.SEED_IN_CONFIG_PACKAGE
+SEED_BATCH_INVALID = 'SEED_BATCH_INVALID'
+SEED_BATCH_NOT_FOUND = 'SEED_BATCH_NOT_FOUND'
+SEED_COMPENSATION_UNAVAILABLE = 'SEED_COMPENSATION_UNAVAILABLE'
 
 
 class MasterDataSeedError(RuntimeError):
@@ -409,6 +415,139 @@ class MasterDataSeedService:
         params.append(max(1, int(limit)))
         return [self._decode_row(row)
                 for row in self.ds.query(sql, tuple(params))]
+
+    # ------------------------------------------------------------------
+    # 不可变种子清单批次（ExecutionRef resolver_type=seed_manifest_batch）
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _content_digest(content: Mapping[str, Any]) -> str:
+        canonical = json.dumps(
+            content, sort_keys=True, ensure_ascii=False,
+            separators=(',', ':'), default=str)
+        return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
+
+    def create_manifest_batch(
+            self, manifest: Mapping[str, Any], rows: Iterable[Any], *,
+            tenant_id: Any, env: str = 'default', actor: str = ''
+            ) -> Dict[str, Any]:
+        """固化不可变种子批次（规范化校验 + 内容摘要），供执行引用解析。"""
+        raw_rows = [dict(row) if isinstance(row, Mapping) else row
+                    for row in (rows or ())]
+        normalized = self._normalize_seed_request(manifest, raw_rows, tenant_id)
+        raw_manifest = dict(normalized['raw_manifest'])
+        content = {'manifest': raw_manifest, 'rows': raw_rows}
+        digest = self._content_digest(content)
+        env_text = str(env or 'default').lower()
+        batch_code = 'sb-%s-%s' % (
+            datetime.now().strftime('%Y%m%d'), secrets.token_hex(4))
+        now = _now()
+        record = {
+            'batch_code': batch_code,
+            'tenant_id': int(normalized['tenant_id']),
+            'env': env_text,
+            'seed_code': str(normalized['manifest'].get('seed_code') or ''),
+            'version': str(normalized['manifest'].get('version') or ''),
+            'manifest_sha256': str(normalized['seed_sha256']),
+            'content_digest': digest,
+            'content_json': json.dumps(
+                content, ensure_ascii=False, sort_keys=True),
+            'created_at': now,
+        }
+        with self.ds.transaction():
+            self.ds.insert(BATCH_TABLE, record)
+        return {
+            'batch_code': batch_code,
+            'tenant_id': record['tenant_id'],
+            'env': env_text,
+            'seed_code': record['seed_code'],
+            'version': record['version'],
+            'manifest_sha256': record['manifest_sha256'],
+            'content_digest': digest,
+            'created_at': now,
+        }
+
+    def get_manifest_batch(self, batch_code: Any) -> Dict[str, Any]:
+        code = str(batch_code or '').strip()
+        if not code:
+            raise MasterDataSeedError(SEED_BATCH_INVALID, 'batch_code 不能为空')
+        rows = self.ds.query(
+            'SELECT * FROM {0} WHERE batch_code = ?'.format(BATCH_TABLE),
+            (code,))
+        if not rows:
+            raise MasterDataSeedError(
+                SEED_BATCH_NOT_FOUND, '种子批次不存在: %s' % code)
+        record = dict(rows[0])
+        try:
+            content = json.loads(record.get('content_json') or '{}')
+        except (TypeError, ValueError):
+            raise MasterDataSeedError(SEED_BATCH_INVALID, '种子批次内容损坏')
+        record['content'] = content
+        record['computed_digest'] = self._content_digest(content)
+        return record
+
+    def compensate_deployment(
+            self, deployment_id: Any, manifest: Mapping[str, Any], *,
+            tenant_id: Any, env: Optional[str] = None,
+            user_id: Any = None, user_name: str = None) -> Dict[str, Any]:
+        """补偿已生效种子导入：仅支持纯 insert 行删除；含 update/revert 需基线快照 fail-closed。"""
+        ledger = self.get_deployment(deployment_id)
+        if ledger is None:
+            raise MasterDataSeedError(
+                SEED_LEDGER_NOT_FOUND, '种子账本不存在: %r' % (deployment_id,))
+        if int(ledger.get('tenant_id') or 0) != int(tenant_id or 0):
+            raise MasterDataSeedError(
+                SEED_SCOPE_DENIED, '种子账本不属于租户 %r' % tenant_id)
+        current = str(ledger.get('status') or '')
+        if current == 'reverted':
+            return {'reverted': True, 'idempotent': True, 'ledger': ledger,
+                    'deleted_rows': 0}
+        if current not in ('applied', 'partial'):
+            raise MasterDataSeedError(
+                SEED_LEDGER_STATUS_INVALID,
+                '仅 applied/partial 账本可补偿: %r' % current)
+        normalized = self._normalize_seed_request(manifest, (), tenant_id)
+        target = normalized['target']
+        key_fields = tuple(
+            target['id_to_column'].get(field, field)
+            for field in normalized['manifest']['business_key_fields'])
+        items = list((ledger.get('result') or {}).get('items') or ())
+        unsupported = [
+            item for item in items
+            if item.get('result') == 'applied'
+            and item.get('action') != 'insert']
+        if unsupported:
+            raise MasterDataSeedError(
+                SEED_COMPENSATION_UNAVAILABLE,
+                '种子补偿仅支持纯新增行回退；存在 update/revert（需基线快照恢复）')
+        inserted = [
+            item for item in items
+            if item.get('result') == 'applied' and item.get('action') == 'insert']
+        table = target['table_name']
+        deleted = 0
+        with self.ds.transaction():
+            for item in inserted:
+                key = tuple(item.get('key') or ())
+                if len(key) != len(key_fields):
+                    continue
+                where = ' AND '.join('%s = ?' % field for field in key_fields)
+                self.ds.execute(
+                    'DELETE FROM %s WHERE tenant_id = ? AND %s'
+                    % (table, where),
+                    (int(tenant_id),) + key)
+                deleted += 1
+        updated = self.update_status(
+            ledger['id'], 'reverted',
+            result={
+                'items': items,
+                'compensation': {
+                    'mode': 'compensate',
+                    'deleted_rows': deleted,
+                    'key_fields': list(key_fields),
+                },
+            },
+            user_id=user_id, user_name=user_name)
+        return {'reverted': True, 'idempotent': False, 'ledger': updated,
+                'deleted_rows': deleted}
 
     def _audit(self, action: str, record: Mapping[str, Any], *,
                user_id: Any = None, user_name: str = None,

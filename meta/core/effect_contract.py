@@ -73,6 +73,8 @@ EFFECT_METADATA_KEYS: Tuple[str, ...] = (
     'entity_type',
     'ring_code',
     'rollout_plan_id',
+    # [L23 B 2026-12-21] 解析内容摘要（服务端 resolver 复核，不存内容）
+    'content_sha256',
 )
 
 #: ExecutionRef 字段白名单

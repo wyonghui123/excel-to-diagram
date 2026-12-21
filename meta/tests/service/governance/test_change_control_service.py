@@ -7,10 +7,13 @@ import pytest
 
 from meta.core import approval_policy_contract as approval
 from meta.core import change_control_contract as cc
+from meta.core import effect_contract as ec
 from meta.core import policy_decision_contract as policy
 from meta.core.approval_policy_contract import ApprovalPolicyError
 from meta.core.change_control_contract import ChangeControlError
+from meta.core.effect_contract import EffectContractError
 from meta.core.policy_decision_contract import PolicyDecisionError
+from meta.services.effect_execution_service import build_ref_for_content
 from meta.services.approval_service import ApprovalService
 from meta.services.change_control_service import (
     ChangeControlService,
@@ -46,6 +49,23 @@ def _count(db, table, where='', params=()):
     if where:
         sql += ' WHERE ' + where
     return int(db.ds.query(sql, tuple(params))[0]['c'])
+
+
+def _flag_execution_ref(flag_name='ENABLE_FLEET_ROLLOUT', state='on', *,
+                        tenant_id=101, env='production'):
+    """构建 feature_flag ExecutionRef 与对应 plan_hash（与 adapter 算法一致）。"""
+    content = {'flag_name': flag_name, 'state': state}
+    plan_hash = ec.compute_content_digest({
+        'effect_kind': 'feature_flag',
+        'flag_name': flag_name,
+        'state': state,
+    })
+    ref = build_ref_for_content(
+        'feature_flag', content, tenant_id=int(tenant_id), env=env,
+        resolver_type='flag_snapshot',
+        resolver_ref='%s=%s' % (flag_name, state),
+        snapshot_ref='flag_state:clear', plan_hash=plan_hash)
+    return plan_hash, ref
 
 
 def _set_status(db, code, status):
@@ -119,13 +139,16 @@ def test_create_idempotency_key_and_conflict(db):
 
 def test_production_submit_creates_approval_and_execute_requires_approval(db):
     svc = ChangeControlService(db.ds)
-    created = svc.create_change(_payload())
+    plan_hash, ref = _flag_execution_ref(env='production')
+    created = svc.create_change(_payload(
+        change_type='feature_flag', title='set fleet rollout flag',
+        plan_hash=plan_hash, execution_ref=ref))
     code = created['change_code']
     submitted = svc.submit_change(code, actor={'id': 'alice', 'type': 'user'})
     assert submitted['status'] == 'submitted'
     assert submitted['policy_decision']['effect'] == 'require_approval'
     assert submitted['approval_request']['status'] == 'pending'
-    assert submitted['approval_request']['plan_hash'] == 'b' * 64
+    assert submitted['approval_request']['plan_hash'] == plan_hash
     assert submitted['approval_request']['required_approvals'] == 1
 
     with pytest.raises(ChangeControlError) as exc_info:
@@ -136,7 +159,7 @@ def test_production_submit_creates_approval_and_execute_requires_approval(db):
     assert request['status'] == 'approved'
     assert svc.get_change(code)['status'] == 'approved'
     executed = svc.execute_change(code, idempotency_key='exec-1')
-    assert executed['status'] == 'applied'
+    assert executed['status'] == 'applied', executed['targets']
     assert all(t['status'] == 'applied' for t in executed['targets'])
     assert all(t['result_ref'] for t in executed['targets'])
     # 重复执行幂等返回同一结果
@@ -149,16 +172,18 @@ def test_production_submit_creates_approval_and_execute_requires_approval(db):
 
 def test_staging_low_risk_auto_approved_and_executed(db):
     svc = ChangeControlService(db.ds)
+    plan_hash, ref = _flag_execution_ref(env='staging')
     payload = _payload(
-        env='staging', title='staging install',
-        targets=[{'tenant_id': 101, 'env': 'staging'}])
+        change_type='feature_flag', title='staging install',
+        plan_hash=plan_hash, execution_ref=ref,
+        env='staging', targets=[{'tenant_id': 101, 'env': 'staging'}])
     created = svc.create_change(payload)
     assert created['risk_level'] == 'low'
     submitted = svc.submit_change(created['change_code'])
     assert submitted['policy_decision']['effect'] == 'allow'
     assert submitted['status'] == 'approved'
     executed = svc.execute_change(created['change_code'])
-    assert executed['status'] == 'applied'
+    assert executed['status'] == 'applied', executed['targets']
 
 
 def test_high_risk_quorum_two_and_self_agent_duplicate_rejected(db):
@@ -351,6 +376,9 @@ def test_execute_change_dispatches_to_delivery_service_with_transient_payload(
 
     ReleaseFlagService(db.ds).set_override(
         FLAG_NAME, 'on', updated_by='ops', reason='adapter 测试')
+    ReleaseFlagService(db.ds).set_override(
+        'ENABLE_LEGACY_EXECUTION_PAYLOAD', 'on', updated_by='ops',
+        reason='legacy payload 兼容测试')
     row = {
         'code': 'GOV_ADAPTER_TYPE', 'name': '适配器校验类型',
         'scope_bo': 'sales_order', 'level': 'header', 'direction': 0,

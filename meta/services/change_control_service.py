@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from meta.core import approval_policy_contract as approval_policy
 from meta.core import change_control_contract as cc
+from meta.core import effect_contract as ec
 from meta.core import policy_decision_contract as policy
 from meta.core.approval_policy_contract import ApprovalPolicyError
 from meta.core.change_control_contract import ChangeControlError
@@ -42,7 +43,8 @@ _PUBLIC_CHANGE_FIELDS = (
     'risk_level', 'status', 'tenant_id', 'env', 'requested_by',
     'requested_by_type', 'source_system', 'external_ref',
     'approval_request_id', 'rollout_plan_id', 'created_at', 'submitted_at',
-    'decided_at', 'finished_at', 'updated_at',
+    'decided_at', 'finished_at', 'updated_at', 'effect_kind',
+    'parent_change_id',
 )
 
 _TARGET_FIELDS = (
@@ -117,7 +119,8 @@ def _summary_to_jsonable(summary: Optional[Mapping[str, Any]]) -> Dict[str, Any]
 
 def _compute_plan_hash(normalized: Mapping[str, Any],
                        targets: Sequence[Mapping[str, Any]],
-                       summary_obj: Mapping[str, Any]) -> str:
+                       summary_obj: Mapping[str, Any],
+                       refs: Optional[Sequence[Mapping[str, Any]]] = None) -> str:
     basis = {
         'change_type': normalized.get('change_type'),
         'publisher': normalized.get('publisher'),
@@ -132,8 +135,73 @@ def _compute_plan_hash(normalized: Mapping[str, Any],
             for target in targets],
         'plan_summary': summary_obj,
     }
+    if refs:
+        basis['execution_refs'] = [
+            [ref.get('ref_code'), ref.get('content_digest')] for ref in refs]
+    if normalized.get('parent_change_id') is not None:
+        basis['parent_change_id'] = normalized.get('parent_change_id')
+    if normalized.get('compensation_plan') is not None:
+        basis['compensation_plan'] = normalized.get('compensation_plan')
     raw = json.dumps(basis, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(raw.encode('utf-8')).hexdigest()
+
+
+def _normalize_execution_refs(
+    normalized: Mapping[str, Any],
+    targets: Sequence[Mapping[str, Any]],
+) -> List[Dict[str, Any]]:
+    """校验并归一化 payload 中的 execution_ref/execution_refs（fail-closed）。"""
+    change_type = str(normalized.get('change_type') or '')
+    refs_payload = normalized.get('execution_refs')
+    raw_single = normalized.get('execution_ref')
+    refs: List[Any] = []
+    if refs_payload is not None:
+        if not isinstance(refs_payload, (list, tuple)) or not refs_payload:
+            raise ec.EffectContractError(
+                ec.EFFECT_INVALID, 'execution_refs 必须为非空列表')
+        refs = list(refs_payload)
+        if len(refs) != len(targets):
+            raise ec.EffectContractError(
+                ec.EFFECT_INVALID,
+                'execution_refs 数量(%d)必须与 targets 数量(%d)一致'
+                % (len(refs), len(targets)))
+    elif raw_single is not None:
+        if len(targets) != 1:
+            raise ec.EffectContractError(
+                ec.EFFECT_REF_TENANT_MISMATCH,
+                '多目标变更必须提供与 targets 对齐的 execution_refs')
+        refs = [raw_single]
+    if not refs:
+        return []
+    result: List[Dict[str, Any]] = []
+    plan_hashes = set()
+    for index, (raw_ref, target) in enumerate(zip(refs, targets)):
+        ref = ec.validate_execution_ref(
+            raw_ref,
+            expected_tenant_id=int(target.get('tenant_id') or 0),
+            expected_env=str(target.get('env') or ''))
+        if ref['effect_kind'] != change_type:
+            raise ec.EffectContractError(
+                ec.EFFECT_KIND_UNSUPPORTED,
+                'execution_refs[%d].effect_kind=%s 与 change_type=%s 不一致'
+                % (index, ref['effect_kind'], change_type))
+        if ref.get('plan_hash'):
+            plan_hashes.add(str(ref['plan_hash']))
+        result.append(ref)
+    if len(plan_hashes) > 1:
+        # 多目标 resolver 计划可按目标计算；变更级 plan_hash 绑定全部 ref 摘要
+        payload_plan_multi = str(normalized.get('plan_hash') or '')
+        if payload_plan_multi and payload_plan_multi not in plan_hashes:
+            raise ChangeControlError(
+                cc.CHANGE_PLAN_MISMATCH,
+                'execution_refs 的 plan_hash 与请求不一致')
+    payload_plan = str(normalized.get('plan_hash') or '')
+    if len(targets) == 1 and plan_hashes and payload_plan \
+            and list(plan_hashes)[0] != payload_plan:
+        raise ChangeControlError(
+            cc.CHANGE_PLAN_MISMATCH,
+            'execution_ref.plan_hash 与请求 plan_hash 不一致')
+    return result
 
 
 def _derive_risk_level(normalized: Mapping[str, Any],
@@ -166,6 +234,24 @@ def _approval_action(change_type: Any) -> str:
     return approval_policy.validate_action(key)
 
 
+def _approval_action_for(row: Mapping[str, Any]) -> str:
+    """补偿/回滚变更按 adapter capability 声明动作解析（23.7）。"""
+    if row.get('parent_change_id') is not None or row.get(
+            'compensation_plan_json'):
+        try:
+            from meta.services.effect_execution_service import (
+                ensure_default_adapters)
+            adapter = ensure_default_adapters().get(
+                str(row.get('change_type') or ''))
+            action = str(
+                adapter.capability().get('compensation_action') or '')
+            if action:
+                return approval_policy.validate_action(action)
+        except Exception:  # noqa: BLE001 - 声明缺失回落原动作（后续执行 fail-closed）
+            pass
+    return _approval_action(row.get('change_type'))
+
+
 def _json_loads(raw: Any, default: Any) -> Any:
     if raw in (None, ''):
         return default
@@ -190,8 +276,8 @@ class ChangeControlService:
         return self._ds
 
     # ------------------------------------------------------------------ flag
-    def is_enabled(self, env: Optional[Mapping[str, str]] = None) -> bool:
-        """控制面总开关（发布列车 flag 通道；默认 off/fail-closed）。"""
+    def _flag_enabled(self, flag_name: str,
+                      env: Optional[Mapping[str, str]] = None) -> bool:
         from meta.core import feature_flags
         if env is None:
             env = os.environ
@@ -200,7 +286,17 @@ class ChangeControlService:
         except Exception:  # noqa: BLE001 - 表不可用按默认关闭
             overrides = {}
         return bool(feature_flags.resolve_release_flag(
-            FLAG_NAME, overrides=overrides, env=env))
+            flag_name, overrides=overrides, env=env))
+
+    def is_enabled(self, env: Optional[Mapping[str, str]] = None) -> bool:
+        """控制面总开关（发布列车 flag 通道；默认 off/fail-closed）。"""
+        return self._flag_enabled(FLAG_NAME, env=env)
+
+    def is_legacy_execution_payload_enabled(
+            self, env: Optional[Mapping[str, str]] = None) -> bool:
+        """旧 execution_payload 兼容过渡开关（默认 off/fail-closed）。"""
+        return self._flag_enabled(
+            'ENABLE_LEGACY_EXECUTION_PAYLOAD', env=env)
 
     # ------------------------------------------------------------------ 内部
     def _audit(self, change_code: Any, action: str, *,
@@ -239,6 +335,10 @@ class ChangeControlService:
         item = {key: row.get(key) for key in _PUBLIC_CHANGE_FIELDS}
         item['plan_summary'] = _json_loads(
             row.get('plan_summary_json'), {'components': [], 'totals': {}})
+        raw_ref = row.get('execution_ref_json')
+        item['execution_ref'] = _json_loads(raw_ref, None)
+        item['compensation_plan'] = _json_loads(
+            row.get('compensation_plan_json'), None)
         return item
 
     def _target_dict(self, row: Mapping[str, Any]) -> Dict[str, Any]:
@@ -256,6 +356,7 @@ class ChangeControlService:
         normalized: Mapping[str, Any],
         plan_hash: Optional[str],
         targets: Sequence[Mapping[str, Any]],
+        refs: Optional[Sequence[Mapping[str, Any]]] = None,
     ) -> bool:
         for key in ('change_type', 'env', 'title', 'package_code',
                     'package_version', 'artifact_sha256'):
@@ -272,7 +373,22 @@ class ChangeControlService:
             (int(t.get('tenant_id') or 0), str(t.get('env') or ''),
              str(t.get('ring_code') or ''))
             for t in existing_targets)
-        return expected == actual
+        if expected != actual:
+            return False
+        if refs:
+            from meta.services.effect_execution_service import (
+                EffectExecutionService)
+            existing_refs = EffectExecutionService(self.ds).refs_for_change(
+                existing['id'])
+            expected_codes = sorted(
+                (ref.get('ref_code'), ref.get('content_digest'))
+                for ref in refs)
+            actual_codes = sorted(
+                (item.get('ref_code'), item.get('content_digest'))
+                for item in existing_refs)
+            if expected_codes != actual_codes:
+                return False
+        return True
 
     # ------------------------------------------------------------------ 预演
     def plan_change(self, payload: Any) -> Dict[str, Any]:
@@ -282,10 +398,16 @@ class ChangeControlService:
             {'tenant_id': normalized['tenant_id'],
              'env': normalized['env'], 'ring_code': None},
         )
+        refs = _normalize_execution_refs(normalized, targets)
         summary_obj = _summary_to_jsonable(normalized.get('plan_summary'))
         risk_level = _derive_risk_level(normalized, targets, summary_obj)
-        plan_hash = normalized.get('plan_hash') or _compute_plan_hash(
-            normalized, targets, summary_obj)
+        ref_plan_values = {
+            str(ref.get('plan_hash')) for ref in refs if ref.get('plan_hash')}
+        ref_plan = (next(iter(ref_plan_values))
+                    if len(ref_plan_values) == 1 else None)
+        plan_hash = (normalized.get('plan_hash') or ref_plan
+                     or _compute_plan_hash(normalized, targets, summary_obj,
+                                           refs))
         preview = policy.evaluate_builtin(
             {'type': normalized['requested_by_type'],
              'id': normalized['requested_by'], 'status': 'active'},
@@ -293,7 +415,7 @@ class ChangeControlService:
             {'type': 'change_request'},
             env=normalized['env'], risk_level=risk_level,
             target_count=len(targets))
-        return {
+        result = {
             'change_type': normalized['change_type'],
             'plan_hash': plan_hash,
             'plan_summary': summary_obj,
@@ -307,6 +429,11 @@ class ChangeControlService:
                 'policy_set_version': preview.get('policy_set_version'),
             },
         }
+        if refs:
+            result['execution_refs'] = refs
+            if len(refs) == 1:
+                result['execution_ref'] = refs[0]
+        return result
 
     # ------------------------------------------------------------------ 创建
     def create_change(
@@ -329,10 +456,16 @@ class ChangeControlService:
             {'tenant_id': normalized['tenant_id'],
              'env': normalized['env'], 'ring_code': None},
         )
+        refs = _normalize_execution_refs(normalized, targets)
         summary_obj = _summary_to_jsonable(normalized.get('plan_summary'))
         risk_level = _derive_risk_level(normalized, targets, summary_obj)
-        plan_hash = normalized.get('plan_hash') or _compute_plan_hash(
-            normalized, targets, summary_obj)
+        ref_plan_values = {
+            str(ref.get('plan_hash')) for ref in refs if ref.get('plan_hash')}
+        ref_plan = (next(iter(ref_plan_values))
+                    if len(ref_plan_values) == 1 else None)
+        plan_hash = (normalized.get('plan_hash') or ref_plan
+                     or _compute_plan_hash(normalized, targets, summary_obj,
+                                           refs))
         key = str(idempotency_key or '').strip() or None
         if key:
             existing_rows = self.ds.query(
@@ -342,7 +475,7 @@ class ChangeControlService:
             if existing_rows:
                 existing = dict(existing_rows[0])
                 if not self._idempotency_matches(
-                        existing, normalized, plan_hash, targets):
+                        existing, normalized, plan_hash, targets, refs):
                     raise ChangeControlError(
                         cc.CHANGE_IDEMPOTENCY_CONFLICT,
                         '相同 Idempotency-Key 对应不同请求体')
@@ -361,6 +494,32 @@ class ChangeControlService:
                 break
         if not change_code:
             raise ChangeControlError(cc.CHANGE_INVALID, '无法生成唯一 change_code')
+        primary_ref = None
+        if refs:
+            primary_ref = next(
+                (ref for ref in refs
+                 if ref.get('tenant_id') == int(normalized['tenant_id'])
+                 and ref.get('env') == normalized['env']),
+                refs[0])
+        parent_change_id = normalized.get('parent_change_id')
+        if parent_change_id is not None:
+            if isinstance(parent_change_id, bool) or not isinstance(
+                    parent_change_id, int) or parent_change_id <= 0:
+                raise ChangeControlError(
+                    cc.CHANGE_INVALID, 'parent_change_id 必须为正整数')
+        compensation_plan = None
+        if normalized.get('compensation_plan') is not None:
+            compensation_plan = ec.validate_compensation_plan(
+                normalized.get('compensation_plan'))
+            if parent_change_id is None:
+                raise ChangeControlError(
+                    cc.CHANGE_INVALID,
+                    'compensation_plan 必须同时提供 parent_change_id')
+            if str(compensation_plan.get('parent_change_id')) != str(
+                    parent_change_id):
+                raise ChangeControlError(
+                    cc.CHANGE_INVALID,
+                    'compensation_plan.parent_change_id 与 parent_change_id 不一致')
         change_row = {
             'change_code': change_code,
             'change_type': normalized['change_type'],
@@ -383,18 +542,42 @@ class ChangeControlService:
             'created_at': now,
             'updated_at': now,
             'request_idempotency_key': key,
+            'effect_kind': (primary_ref.get('effect_kind')
+                            if primary_ref else None),
+            'execution_ref_json': (
+                json.dumps(primary_ref, ensure_ascii=False, sort_keys=True)
+                if primary_ref else None),
+            'parent_change_id': parent_change_id,
+            'compensation_plan_json': (
+                json.dumps(compensation_plan, ensure_ascii=False, sort_keys=True)
+                if compensation_plan else None),
         }
+        from meta.services.effect_execution_service import (
+            EffectExecutionService)
+        effect_service = EffectExecutionService(self.ds)
         try:
             with self.ds.transaction():
                 change_id = self.ds.insert(TABLE, change_row)
+                target_ids: List[int] = []
                 for target in targets:
-                    self.ds.insert(TARGETS_TABLE, {
+                    target_ids.append(self.ds.insert(TARGETS_TABLE, {
                         'change_request_id': change_id,
                         'tenant_id': int(target['tenant_id']),
                         'env': target['env'],
                         'ring_code': target.get('ring_code'),
                         'status': 'pending',
-                    })
+                    }))
+                ref_rows: List[Dict[str, Any]] = []
+                for ref, target_id in zip(refs, target_ids):
+                    ref_row = effect_service.ref_row(
+                        ref, change_id=change_id, target_id=target_id, now=now)
+                    ref_rows.append(ref_row)
+                    self.ds.execute(
+                        'UPDATE {0} SET execution_ref_json = ? WHERE id = ?'
+                        .format(TARGETS_TABLE),
+                        (ref_row['execution_ref_json'], target_id))
+                if ref_rows:
+                    effect_service.insert_ref_rows(ref_rows)
         except Exception as exc:  # noqa: BLE001
             if key and (isinstance(exc, sqlite3.IntegrityError)
                         or 'unique' in str(exc).lower()):
@@ -405,7 +588,7 @@ class ChangeControlService:
                 if existing_rows:
                     existing = dict(existing_rows[0])
                     if not self._idempotency_matches(
-                            existing, normalized, plan_hash, targets):
+                            existing, normalized, plan_hash, targets, refs):
                         raise ChangeControlError(
                             cc.CHANGE_IDEMPOTENCY_CONFLICT,
                             '相同 Idempotency-Key 对应不同请求体') from exc
@@ -423,8 +606,116 @@ class ChangeControlService:
                         'env': normalized['env'],
                         'risk_level': risk_level,
                         'target_count': len(targets),
+                        'execution_ref_codes': [
+                            ref.get('ref_code') for ref in refs],
                     })
         return self.get_change(change_code, tenant_id=None)
+
+    # ------------------------------------------------------------ 补偿变更
+    def create_compensation_change(
+        self,
+        parent_code: Any,
+        *,
+        target_receipt_ref: Any = None,
+        baseline_snapshot_ref: Any = None,
+        mode: str = 'compensate',
+        irreversible_ack: bool = False,
+        actor: Any = None,
+    ) -> Dict[str, Any]:
+        """为 applied/partially_applied 原变更创建补偿/回滚变更（23.7）。
+
+        原变更只读保留；补偿计划需重新 submit→策略/审批→execute→verify。
+        """
+        parent = self._load_change_row(parent_code)
+        if str(parent.get('status')) not in ('applied', 'partially_applied'):
+            raise ChangeControlError(
+                cc.CHANGE_INVALID_TRANSITION,
+                '仅 applied/partially_applied 变更允许新建补偿变更，当前: %s'
+                % parent.get('status'))
+        if parent.get('parent_change_id') is not None:
+            raise ChangeControlError(
+                cc.CHANGE_INVALID, '补偿变更不可再创建补偿变更（保留证据链）')
+        existing = self.ds.query(
+            'SELECT change_code, status FROM {0} WHERE parent_change_id = ? '
+            "AND status NOT IN ('cancelled', 'rejected')".format(TABLE),
+            (int(parent['id']),))
+        if existing:
+            raise ec.EffectContractError(
+                ec.EFFECT_COMPENSATION_UNAVAILABLE,
+                '原变更已存在补偿变更: %s' % existing[0].get('change_code'))
+        from meta.services.effect_execution_service import EffectExecutionService
+        effect_service = EffectExecutionService(self.ds)
+        adapter = effect_service.registry().get(
+            str(parent.get('change_type') or ''))
+        capability = adapter.capability()
+        if not capability.get('compensatable') and not irreversible_ack:
+            raise ec.EffectContractError(
+                ec.EFFECT_IRREVERSIBLE_UNSUPPORTED,
+                'effect_kind=%s 不可逆，需 irreversible_ack 与人工批准'
+                % parent.get('change_type'))
+        parent_targets = self._targets_for(parent['id'])
+        if not parent_targets:
+            raise ChangeControlError(cc.CHANGE_INVALID, '原变更无目标')
+        ref_values: List[str] = []
+        for target in parent_targets:
+            if target.get('result_ref'):
+                ref_values.append(str(target['result_ref']))
+            else:
+                receipt = _json_loads(target.get('receipt_json'), None)
+                if isinstance(receipt, Mapping) and receipt.get('ledger_ref'):
+                    ref_values.append(str(receipt.get('ledger_ref')))
+        receipt_ref = (
+            str(target_receipt_ref).strip() if target_receipt_ref else
+            ','.join(dict.fromkeys(ref_values)))
+        if not receipt_ref:
+            raise ec.EffectContractError(
+                ec.EFFECT_REF_REQUIRED,
+                '原变更缺少可补偿账本/回执引用，拒绝创建补偿变更')
+        if capability.get('snapshot_required') and not baseline_snapshot_ref:
+            raise ec.EffectContractError(
+                ec.EFFECT_REF_REQUIRED,
+                'adapter 要求 baseline_snapshot_ref 才能补偿/恢复')
+        plan = ec.validate_compensation_plan({
+            'parent_change_id': int(parent['id']),
+            'target_receipt_ref': receipt_ref,
+            'baseline_snapshot_ref': baseline_snapshot_ref,
+            'mode': mode,
+            'preconditions': [],
+            'irreversible_ack': bool(irreversible_ack),
+        })
+        actor_id, actor_type = _actor_fields(
+            actor, default_id=parent.get('requested_by') or 'system')
+        payload: Dict[str, Any] = {
+            'change_type': parent.get('change_type'),
+            'title': ('compensate %s' % parent.get('change_code'))[:200],
+            'publisher': parent.get('publisher'),
+            'namespace': parent.get('namespace'),
+            'package_code': parent.get('package_code'),
+            'package_version': parent.get('package_version'),
+            'artifact_sha256': parent.get('artifact_sha256'),
+            'tenant_id': int(parent.get('tenant_id') or 0),
+            'env': parent.get('env'),
+            'requested_by': actor_id or parent.get('requested_by') or 'system',
+            'requested_by_type': actor_type or 'user',
+            'source_system': 'compensation',
+            'external_ref': parent.get('change_code'),
+            'targets': [
+                {'tenant_id': int(t.get('tenant_id') or 0),
+                 'env': t.get('env'),
+                 'ring_code': t.get('ring_code')}
+                for t in parent_targets],
+            'parent_change_id': int(parent['id']),
+            'compensation_plan': plan,
+        }
+        created = self.create_change(payload)
+        self._audit(created['change_code'], 'GOV_COMPENSATION_CREATED',
+                    actor_id=actor_id, extra={
+                        'parent_change_code': parent.get('change_code'),
+                        'mode': plan.get('mode'),
+                        'irreversible_ack': bool(irreversible_ack),
+                        'target_receipt_ref': receipt_ref[:200],
+                    })
+        return created
 
     # ------------------------------------------------------------------ 提交
     def submit_change(
@@ -475,7 +766,7 @@ class ChangeControlService:
         elif effect == 'require_approval':
             approval_request = ApprovalService(self.ds).create_request(
                 row['id'],
-                action=_approval_action(row.get('change_type')),
+                action=_approval_action_for(row),
                 requested_by=row.get('requested_by'),
                 plan_hash=row.get('plan_hash'),
                 policy_decision_id=decision.get('id'),
@@ -619,6 +910,71 @@ class ChangeControlService:
             }
         return {'status': 'applied', 'result_ref': result_ref[:256]}
 
+    def _compensate_target(
+        self,
+        change: Mapping[str, Any],
+        target: Mapping[str, Any],
+        *,
+        actor: Mapping[str, Any],
+    ) -> Dict[str, Any]:
+        """补偿变更逐目标执行：调用 adapter compensate（原变更只读保留）。"""
+        from meta.services.effect_execution_service import (
+            EffectExecutionService, parse_ref_json)
+        parent_rows = self.ds.query(
+            'SELECT * FROM {0} WHERE id = ?'.format(TABLE),
+            (int(change.get('parent_change_id') or 0),))
+        if not parent_rows:
+            return {'status': 'failed',
+                    'error_code': cc.CHANGE_INVALID,
+                    'error_summary': '原变更不存在'}
+        parent = dict(parent_rows[0])
+        parent_targets = self._targets_for(parent['id'])
+        match = next(
+            (item for item in parent_targets
+             if int(item.get('tenant_id') or 0) == int(
+                 target.get('tenant_id') or 0)
+             and str(item.get('env') or '') == str(target.get('env') or '')),
+            None)
+        if match is None:
+            return {'status': 'failed',
+                    'error_code': ec.EFFECT_REF_TENANT_MISMATCH,
+                    'error_summary': '原变更缺少对应租户/环境目标'}
+        receipt = _json_loads(match.get('receipt_json'), None)
+        if not isinstance(receipt, Mapping):
+            return {'status': 'failed',
+                    'error_code': ec.EFFECT_COMPENSATION_UNAVAILABLE,
+                    'error_summary': '原目标缺少执行回执，无法补偿'}
+        effect_service = EffectExecutionService(self.ds)
+        ref_row = effect_service.ref_for_target(parent['id'], match.get('id'))
+        ref = ((ref_row or {}).get('execution_ref')
+               or parse_ref_json(match.get('execution_ref_json'))
+               or parse_ref_json(parent.get('execution_ref_json')))
+        if not ref:
+            return {'status': 'failed',
+                    'error_code': ec.EFFECT_REF_UNRESOLVED,
+                    'error_summary': '原目标缺少 ExecutionRef，无法补偿'}
+        result = effect_service.compensate(
+            parent, match, ref, receipt, actor=actor,
+            extra={'compensation_change_code': change.get('change_code')})
+        outcome = dict(result.get('outcome') or {})
+        status = str(result.get('status') or 'compensation_failed')
+        receipt_out = result.get('receipt')
+        outcome['receipt'] = receipt_out
+        if status == 'compensated':
+            outcome['status'] = 'applied'
+            outcome.setdefault(
+                'result_ref',
+                (receipt_out or {}).get('ledger_ref')
+                or outcome.get('result_ref') or '')
+        else:
+            outcome['status'] = 'failed'
+            outcome.setdefault(
+                'error_code',
+                ec.EFFECT_COMPENSATION_UNAVAILABLE if status
+                == 'compensation_failed' else ec.EFFECT_IRREVERSIBLE_UNSUPPORTED)
+            outcome.setdefault('error_summary', '补偿结果: %s' % status)
+        return outcome
+
     def execute_change(
         self,
         code: Any,
@@ -676,6 +1032,9 @@ class ChangeControlService:
                     cc.CHANGE_PLAN_MISMATCH,
                     '执行 plan_hash 与审批快照不一致')
         targets = self._targets_for(row['id'])
+        is_compensation = bool(
+            row.get('parent_change_id') is not None
+            and row.get('compensation_plan_json'))
         now = _utc_now()
         actor_id, actor_type = _actor_fields(
             actor, default_id=row.get('requested_by') or '',
@@ -704,6 +1063,47 @@ class ChangeControlService:
                 raise ChangeControlError(
                     cc.CHANGE_CONCURRENT_APPLY,
                     '同 (tenant, env, package_code) 存在正在执行的变更')
+        from meta.services.effect_execution_service import (
+            EffectExecutionService, parse_ref_json)
+        effect_service = EffectExecutionService(self.ds)
+        persisted_refs: Dict[int, Dict[str, Any]] = {}
+        for item in effect_service.refs_for_change(row['id']):
+            if item.get('target_id') is not None:
+                persisted_refs[int(item['target_id'])] = (
+                    item.get('execution_ref') or {})
+        has_persisted_ref = bool(persisted_refs)
+        if not is_compensation and not has_persisted_ref:
+            # 兼容旧 execution_ref_json 列（单目标/变更级）
+            row_ref = parse_ref_json(row.get('execution_ref_json'))
+            for target in targets:
+                target_ref = parse_ref_json(target.get('execution_ref_json'))
+                if target_ref:
+                    persisted_refs[int(target['id'])] = target_ref
+                    has_persisted_ref = True
+                elif len(targets) == 1 and row_ref:
+                    persisted_refs[int(target['id'])] = row_ref
+                    has_persisted_ref = True
+        if not is_compensation and not has_persisted_ref:
+            if not execution_payload:
+                raise ec.EffectContractError(
+                    ec.EFFECT_REF_REQUIRED,
+                    '变更缺少已固化 ExecutionRef，拒绝无引用执行')
+            if not self.is_legacy_execution_payload_enabled():
+                raise ec.EffectContractError(
+                    ec.EFFECT_REF_REQUIRED,
+                    '旧 execution_payload 兼容路径已关闭，请提供 ExecutionRef')
+            self._audit(row['change_code'], 'GOV_LEGACY_EXECUTION_PAYLOAD_USED',
+                        actor_id=_actor_fields(actor)[0] or row.get('requested_by'),
+                        extra={'change_code': row['change_code'],
+                               'target_count': len(targets)})
+        if not is_compensation and len(targets) == 1:
+            single_ref = persisted_refs.get(int(targets[0]['id'])) or {}
+            ref_plan = str(single_ref.get('plan_hash') or '')
+            change_plan = str(row.get('plan_hash') or '')
+            if ref_plan and change_plan and ref_plan != change_plan:
+                raise ChangeControlError(
+                    cc.CHANGE_PLAN_MISMATCH,
+                    'execution_ref.plan_hash 与变更 plan_hash 不一致')
         cc.validate_transition(status, 'applying')
         with self.ds.transaction():
             self.ds.execute(
@@ -720,10 +1120,28 @@ class ChangeControlService:
         skipped = 0
         for target in targets:
             outcome: Dict[str, Any]
+            receipt_obj: Optional[Dict[str, Any]] = None
+            target_ref = persisted_refs.get(int(target['id']))
             try:
-                outcome = self._apply_target(
-                    row, target, actor={'id': actor_id, 'type': actor_type},
-                    execution_payload=execution_payload)
+                if is_compensation:
+                    outcome = self._compensate_target(
+                        row, target,
+                        actor={'id': actor_id, 'type': actor_type})
+                    receipt_obj = outcome.get('receipt')
+                elif target_ref:
+                    exec_result = effect_service.execute(
+                        row, target, target_ref,
+                        actor={'id': actor_id, 'type': actor_type})
+                    outcome = dict(exec_result.get('outcome') or {})
+                    outcome['status'] = str(
+                        exec_result.get('status') or outcome.get('status')
+                        or 'failed')
+                    receipt_obj = exec_result.get('receipt')
+                else:
+                    outcome = self._apply_target(
+                        row, target,
+                        actor={'id': actor_id, 'type': actor_type},
+                        execution_payload=execution_payload)
             except Exception as exc:  # noqa: BLE001 - 单目标失败不阻断其他目标
                 outcome = {
                     'status': 'failed',
@@ -746,6 +1164,15 @@ class ChangeControlService:
                           'installation_id', 'release_id'):
                 if field in outcome and outcome.get(field) is not None:
                     update[field] = outcome.get(field)
+            if receipt_obj:
+                try:
+                    update['receipt_json'] = json.dumps(
+                        ec.validate_receipt(receipt_obj),
+                        ensure_ascii=False, sort_keys=True)
+                except Exception:  # noqa: BLE001
+                    update['receipt_json'] = json.dumps(
+                        dict(receipt_obj), ensure_ascii=False, sort_keys=True,
+                        default=str)
             assignments = ', '.join('%s = ?' % key for key in update)
             try:
                 self.ds.execute(

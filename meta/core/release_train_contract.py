@@ -67,6 +67,10 @@ RELEASE_FEATURE_FLAGS: Dict[str, Dict[str, Any]] = {
         'default': False,
         'description': 'AI Agent 治理平面开关（默认关闭）',
     },
+    'ENABLE_LEGACY_EXECUTION_PAYLOAD': {
+        'default': False,
+        'description': '旧 execution_payload 兼容过渡开关（默认关闭，启用写审计）',
+    },
 }
 
 #: 弃用窗口必填字段与校验（日期采用 YYYY-MM-DD）

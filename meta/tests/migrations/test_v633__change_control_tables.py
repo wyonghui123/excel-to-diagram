@@ -149,7 +149,8 @@ def test_metadata_schema_matches_runtime_columns():
         doc = schema_metadata.load_schema_document(table)
         fields = schema_metadata.schema_fields(table)
         declared = {str(item.get('db_column') or item.get('id')) for item in fields}
-        assert set(mig.REQUIRED_COLUMNS_BY_TABLE[table]) == declared
+        # 后续 additive 迁移（如 v671）会在 YAML 追加列；本迁移列集合必须是子集
+        assert set(mig.REQUIRED_COLUMNS_BY_TABLE[table]) <= declared
         assert doc.get('table_name') == table
         for item in fields:
             assert not item.get('enum_values')

@@ -153,6 +153,8 @@ RUNTIME_MANAGED_TABLES = frozenset({
     'rollout_plans', 'rollout_steps', 'feature_flag_targeting_rules',
     'package_registry_artifacts',
     'agent_principals', 'agent_runs', 'agent_tool_invocations',
+    # [L23 B 2026-12-21] 执行引用索引表/种子批次内容源 DDL 归 v671（runtime-managed）
+    'governance_execution_refs', 'seed_manifest_batches',
 })
 
 CHECK_EXEMPT_COLUMNS = {

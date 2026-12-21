@@ -313,6 +313,57 @@ fields:
     ui:
       widget: number
 
+  - id: effect_kind
+    name: 效果类型
+    type: string
+    db_column: effect_kind
+    nullable: true
+    max_length: 32
+    description: 可空；词表 owner=change_control_contract.CHANGE_TYPES（L23 B）
+    semantics:
+      meaning: 效果类型
+      data_category: code
+    ui:
+      widget: select
+
+  - id: execution_ref_json
+    name: 执行引用
+    type: json
+    db_column: execution_ref_json
+    nullable: true
+    description: 可空；冻结 ExecutionRef 对象（只存引用/摘要，不存 payload）
+    semantics:
+      meaning: 主执行引用
+      data_category: code
+      json_contract: {type: object}
+    ui:
+      widget: textarea
+
+  - id: parent_change_id
+    name: 父变更
+    type: integer
+    db_column: parent_change_id
+    nullable: true
+    description: 可空；补偿/回滚变更关联的原变更 id（23.7）
+    semantics:
+      meaning: 父变更请求主键
+      data_category: code
+    ui:
+      widget: number
+
+  - id: compensation_plan_json
+    name: 补偿计划
+    type: json
+    db_column: compensation_plan_json
+    nullable: true
+    description: 可空；CompensationPlan 白名单 JSON（effect_contract 校验）
+    semantics:
+      meaning: 补偿/恢复计划
+      data_category: code
+      json_contract: {type: object}
+    ui:
+      widget: textarea
+
   - id: created_at
     name: 创建时间
     type: datetime

@@ -115,6 +115,17 @@ def _load_approval_candidate(
     return row, change
 
 
+def _declared_compensation_action(change_type: Any) -> str:
+    """L23 B / 23.7：统一由 adapter capability 声明补偿动作（失败返回空）。"""
+    try:
+        from meta.services.effect_execution_service import (
+            ensure_default_adapters)
+        adapter = ensure_default_adapters().get(str(change_type or ''))
+        return str(adapter.capability().get('compensation_action') or '')
+    except Exception:  # noqa: BLE001 - 声明缺失则不放行
+        return ''
+
+
 def _validate_approval(
     row: Optional[Dict[str, Any]],
     change: Optional[Dict[str, Any]],
@@ -139,9 +150,12 @@ def _validate_approval(
         return False, code, '审批单状态非 approved: %s' % status
     if approval_policy.is_expired(row.get('expires_at'), now=now_iso):
         return False, 'APPROVAL_EXPIRED', '审批单已过期'
+    declared_comp = _declared_compensation_action(change.get('change_type'))
     if str(row.get('action') or '') != action:
-        return False, 'APPROVAL_INVALID', (
-            '审批动作不匹配: 期望 %s，实际 %s' % (action, row.get('action')))
+        # 同一变更的补偿/回滚动作由 adapter 声明，复用原审批单
+        if not (declared_comp and action == declared_comp):
+            return False, 'APPROVAL_INVALID', (
+                '审批动作不匹配: 期望 %s，实际 %s' % (action, row.get('action')))
     if plan_hash not in (None, '') and str(row.get('plan_hash') or '') != str(plan_hash):
         return False, 'CHANGE_PLAN_MISMATCH', '审批 plan_hash 与执行 plan_hash 不一致'
     if tenant_id not in (None, '') and int(row.get('tenant_id') or 0) != int(tenant_id):
@@ -181,7 +195,10 @@ def _validate_auto_approved_change(
     if change.get('approval_request_id') not in (None, ''):
         return False, CHANGE_REQUIRED, '变更存在审批单，需按审批单校验'
     change_type = str(change.get('change_type') or '')
-    allowed = _AUTO_APPROVED_ACTIONS.get(change_type) or ()
+    allowed = tuple(_AUTO_APPROVED_ACTIONS.get(change_type) or ())
+    declared_comp = _declared_compensation_action(change_type)
+    if declared_comp and declared_comp not in allowed:
+        allowed = allowed + (declared_comp,)
     if action not in allowed:
         return False, 'APPROVAL_INVALID', (
             '自动通过变更类型 %s 不允许动作 %s' % (change_type, action))

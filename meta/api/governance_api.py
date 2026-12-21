@@ -30,6 +30,7 @@ from meta.api.decorators import require_permission
 from meta.core import approval_policy_contract as approval_policy
 from meta.core import agent_governance_contract as agent_contract
 from meta.core import change_control_contract as change_contract
+from meta.core import effect_contract as effect_contract
 from meta.core import fleet_rollout_contract as rollout_contract
 from meta.core import governance_permissions_contract as gov_perm
 from meta.core import package_registry_contract as registry_contract
@@ -37,6 +38,7 @@ from meta.core import policy_decision_contract as policy
 from meta.core.agent_governance_contract import AgentGovernanceError
 from meta.core.approval_policy_contract import ApprovalPolicyError
 from meta.core.change_control_contract import ChangeControlError
+from meta.core.effect_contract import EffectContractError
 from meta.core.fleet_rollout_contract import FleetRolloutError
 from meta.core.package_registry_contract import PackageRegistryError
 from meta.core.policy_decision_contract import PolicyDecisionError
@@ -91,6 +93,17 @@ _HTTP_STATUS = {
     agent_contract.AGENT_AUTONOMY_EXCEEDED: 403,
     agent_contract.AGENT_BUDGET_EXCEEDED: 409,
     agent_contract.AGENT_INVALID: 400,
+    effect_contract.EFFECT_KIND_UNSUPPORTED: 400,
+    effect_contract.EFFECT_REF_REQUIRED: 400,
+    effect_contract.EFFECT_REF_UNRESOLVED: 422,
+    effect_contract.EFFECT_REF_DIGEST_MISMATCH: 409,
+    effect_contract.EFFECT_REF_TENANT_MISMATCH: 403,
+    effect_contract.EFFECT_IRREVERSIBLE_UNSUPPORTED: 409,
+    effect_contract.EFFECT_STATUS_UNKNOWN: 409,
+    effect_contract.EFFECT_RECONCILE_REQUIRED: 409,
+    effect_contract.EFFECT_LEASE_CONFLICT: 409,
+    effect_contract.EFFECT_COMPENSATION_UNAVAILABLE: 409,
+    effect_contract.EFFECT_INVALID: 400,
 }
 
 
@@ -175,7 +188,7 @@ def plan_change():
     try:
         service = ChangeControlService()
         return ok(service.plan_change(payload))
-    except (ChangeControlError, ApprovalPolicyError,
+    except (ChangeControlError, ApprovalPolicyError, EffectContractError,
             PolicyDecisionError) as exc:
         return _error(exc)
     except Exception as exc:  # noqa: BLE001
@@ -195,7 +208,7 @@ def create_change():
         created = service.create_change(
             payload, actor=_actor(), idempotency_key=_idempotency_key())
         return ok(created)
-    except (ChangeControlError, ApprovalPolicyError,
+    except (ChangeControlError, ApprovalPolicyError, EffectContractError,
             PolicyDecisionError) as exc:
         return _error(exc)
     except Exception as exc:  # noqa: BLE001
@@ -219,7 +232,7 @@ def list_changes():
             limit=request.args.get('limit', 100, type=int),
             offset=request.args.get('offset', 0, type=int))
         return ok({'items': items, 'total': len(items)})
-    except (ChangeControlError, ApprovalPolicyError,
+    except (ChangeControlError, ApprovalPolicyError, EffectContractError,
             PolicyDecisionError) as exc:
         return _error(exc)
     except Exception as exc:  # noqa: BLE001
@@ -236,7 +249,7 @@ def get_change(code: str):
     try:
         service = ChangeControlService()
         return ok(service.get_change(code, tenant_id=_tenant_arg()))
-    except (ChangeControlError, ApprovalPolicyError,
+    except (ChangeControlError, ApprovalPolicyError, EffectContractError,
             PolicyDecisionError) as exc:
         return _error(exc)
     except Exception as exc:  # noqa: BLE001
@@ -257,7 +270,7 @@ def submit_change(code: str):
             code, actor=_actor(), comment=payload.get('comment'),
             tenant_id=_tenant_arg())
         return ok(result)
-    except (ChangeControlError, ApprovalPolicyError,
+    except (ChangeControlError, ApprovalPolicyError, EffectContractError,
             PolicyDecisionError) as exc:
         return _error(exc)
     except Exception as exc:  # noqa: BLE001
@@ -302,12 +315,38 @@ def execute_change(code: str):
             code, idempotency_key=_idempotency_key(), actor=_actor(),
             tenant_id=_tenant_arg(), execution_payload=execution_payload)
         return ok(result)
-    except (ChangeControlError, ApprovalPolicyError,
+    except (ChangeControlError, ApprovalPolicyError, EffectContractError,
             PolicyDecisionError, FleetRolloutError) as exc:
         return _error(exc)
     except Exception as exc:  # noqa: BLE001
         logger.exception('Failed to execute change: %s', exc)
         return error_response('执行变更失败', status=500)
+
+
+@governance_bp.route('/changes/<code>/compensations', methods=['POST'])
+@login_required
+@require_permission(_PERMISSION_WRITE)
+def create_compensation_change(code: str):
+    """为 applied/partially_applied 变更新建补偿/回滚变更（23.7）。"""
+    if not _control_plane_enabled():
+        return _disabled_response()
+    payload = request.get_json(silent=True) or {}
+    try:
+        service = ChangeControlService()
+        created = service.create_compensation_change(
+            code,
+            target_receipt_ref=payload.get('target_receipt_ref'),
+            baseline_snapshot_ref=payload.get('baseline_snapshot_ref'),
+            mode=payload.get('mode') or 'compensate',
+            irreversible_ack=bool(payload.get('irreversible_ack', False)),
+            actor=_actor())
+        return ok(created)
+    except (ChangeControlError, ApprovalPolicyError, EffectContractError,
+            PolicyDecisionError) as exc:
+        return _error(exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('Failed to create compensation change: %s', exc)
+        return error_response('创建补偿变更失败', status=500)
 
 
 @governance_bp.route('/changes/<code>/cancel', methods=['POST'])
@@ -323,7 +362,7 @@ def cancel_change(code: str):
             code, actor=_actor(), reason=payload.get('reason') or '',
             tenant_id=_tenant_arg())
         return ok(result)
-    except (ChangeControlError, ApprovalPolicyError,
+    except (ChangeControlError, ApprovalPolicyError, EffectContractError,
             PolicyDecisionError) as exc:
         return _error(exc)
     except Exception as exc:  # noqa: BLE001
@@ -344,7 +383,7 @@ def rollback_change(code: str):
             code, actor=_actor(), reason=payload.get('reason') or '',
             targets=payload.get('targets'), tenant_id=_tenant_arg())
         return ok(result)
-    except (ChangeControlError, ApprovalPolicyError,
+    except (ChangeControlError, ApprovalPolicyError, EffectContractError,
             PolicyDecisionError) as exc:
         return _error(exc)
     except Exception as exc:  # noqa: BLE001
@@ -371,7 +410,7 @@ def list_approvals():
             limit=request.args.get('limit', 100, type=int),
             offset=request.args.get('offset', 0, type=int))
         return ok({'items': items, 'total': len(items)})
-    except (ChangeControlError, ApprovalPolicyError,
+    except (ChangeControlError, ApprovalPolicyError, EffectContractError,
             PolicyDecisionError) as exc:
         return _error(exc)
     except Exception as exc:  # noqa: BLE001
@@ -389,7 +428,7 @@ def get_approval(approval_id: int):
         service = ApprovalService()
         return ok(service.get_request(
             approval_id, tenant_id=_tenant_arg()))
-    except (ChangeControlError, ApprovalPolicyError,
+    except (ChangeControlError, ApprovalPolicyError, EffectContractError,
             PolicyDecisionError) as exc:
         return _error(exc)
     except Exception as exc:  # noqa: BLE001
@@ -415,7 +454,7 @@ def create_approval_decision(approval_id: int):
             actor_roles=actor.get('roles'),
             principal_type=actor.get('type'))
         return ok(result)
-    except (ChangeControlError, ApprovalPolicyError,
+    except (ChangeControlError, ApprovalPolicyError, EffectContractError,
             PolicyDecisionError) as exc:
         return _error(exc)
     except Exception as exc:  # noqa: BLE001

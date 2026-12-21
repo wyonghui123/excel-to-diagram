@@ -1,0 +1,164 @@
+# 统一变更控制面：不可变执行引用（governance_execution_refs）元数据声明 — L23 B / 23.4
+#
+# 口径:
+#   ① 只存执行协议引用（ref_code/解析器引用/内容摘要/plan_hash/白名单标量 metadata），
+#      不存配置 payload/行内容/脚本/密钥；
+#   ② tenancy: exempt —— 控制面平台表，服务层通过父变更强制租户/环境绑定；
+#   ③ effect_kind/状态词表归 meta/core/change_control_contract.py / effect_contract.py；
+#   ④ 运行期表（schema_generator.RUNTIME_MANAGED_TABLES）：DDL 由 v671 迁移拥有，
+#      不进 generated_schema 基线；YAML 供元数据/字段契约派生。
+id: governance_execution_refs
+name: 执行引用
+table_name: governance_execution_refs
+tenancy: exempt
+description: 不可变 ExecutionRef 索引（解析器引用与内容摘要，不存 payload）
+display_name_field: ref_code
+
+semantics:
+  meaning: 不可变执行引用
+  category: business_config
+  business_key: [ref_code]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    semantics: {meaning: 执行引用主键, data_category: code, immutable: true}
+  - id: ref_code
+    name: 引用编号
+    type: string
+    db_column: ref_code
+    required: true
+    max_length: 64
+    description: 形如 ER-<env>-<16位摘要>；唯一且不可变
+    semantics: {meaning: 执行引用编号, data_category: code, immutable: true}
+  - id: change_request_id
+    name: 变更请求
+    type: integer
+    db_column: change_request_id
+    required: true
+    description: 关联 governance_change_requests.id
+    semantics: {meaning: 所属变更请求, data_category: code, immutable: true}
+  - id: target_id
+    name: 变更目标
+    type: integer
+    db_column: target_id
+    nullable: true
+    description: 可空；按目标区分引用时关联 governance_change_request_targets.id
+    semantics: {meaning: 关联变更目标, data_category: code}
+  - id: effect_kind
+    name: 效果类型
+    type: string
+    db_column: effect_kind
+    required: true
+    max_length: 32
+    description: 词表 owner=change_control_contract.CHANGE_TYPES
+    semantics: {meaning: 效果类型, data_category: code}
+  - id: tenant_id
+    name: 目标租户
+    type: integer
+    db_column: tenant_id
+    required: true
+    default: 0
+    semantics: {meaning: 目标租户, data_category: code}
+  - id: env
+    name: 目标环境
+    type: string
+    db_column: env
+    required: true
+    default: default
+    max_length: 16
+    semantics: {meaning: 目标环境, data_category: code}
+  - id: resolver_type
+    name: 解析器类型
+    type: string
+    db_column: resolver_type
+    required: true
+    max_length: 32
+    description: 词表 owner=effect_contract.RESOLVER_TYPES
+    semantics: {meaning: 内容解析器类型, data_category: code}
+  - id: resolver_ref
+    name: 解析器引用
+    type: string
+    db_column: resolver_ref
+    required: true
+    max_length: 256
+    description: 指向不可变内容源（不存 payload）
+    semantics: {meaning: 解析器引用, data_category: code}
+  - id: content_digest
+    name: 内容摘要
+    type: string
+    db_column: content_digest
+    required: true
+    max_length: 64
+    description: 规范化内容 sha256（执行前复核）
+    semantics: {meaning: 内容摘要, data_category: code, immutable: true}
+  - id: plan_hash
+    name: 计划哈希
+    type: string
+    db_column: plan_hash
+    nullable: true
+    max_length: 64
+    semantics: {meaning: 执行计划哈希, data_category: code}
+  - id: snapshot_ref
+    name: 基线快照引用
+    type: string
+    db_column: snapshot_ref
+    nullable: true
+    max_length: 256
+    description: 可空；补偿/恢复基线引用（不存快照内容）
+    semantics: {meaning: 基线快照引用, data_category: code}
+  - id: schema_version
+    name: 引用模式版本
+    type: string
+    db_column: schema_version
+    required: true
+    default: "1.0"
+    max_length: 16
+    semantics: {meaning: ExecutionRef 模式版本, data_category: code}
+  - id: metadata_json
+    name: 引用元数据
+    type: json
+    db_column: metadata_json
+    required: true
+    default: "{}"
+    description: 白名单标量摘要（effect_contract.EFFECT_METADATA_KEYS），禁止行/payload/密钥
+    semantics:
+      meaning: 执行引用白名单元数据
+      data_category: code
+      json_contract: {type: object}
+  - id: execution_ref_json
+    name: 引用对象
+    type: json
+    db_column: execution_ref_json
+    required: true
+    description: 规范化 ExecutionRef 对象（effect_contract 校验）
+    semantics:
+      meaning: ExecutionRef 冻结对象
+      data_category: code
+      json_contract: {type: object}
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    nullable: true
+    semantics: {meaning: 引用创建时间, audit_field: true}
+
+indexes:
+  - fields: [ref_code]
+    unique: true
+    name: uq_governance_execution_refs_ref_code
+  - fields: [change_request_id]
+    name: idx_governance_execution_refs_change
+  - fields: [target_id]
+    name: idx_governance_execution_refs_target
+  - fields: [effect_kind]
+    name: idx_governance_execution_refs_effect_kind
