@@ -50,12 +50,22 @@ def _module_file(root: Path, module_name: str) -> Path:
     return candidate.with_suffix('.py')
 
 
-def _check_mdl01(root: Path) -> List[Dict[str, Any]]:
+def _check_mdl01(root: Path, changed_files=None) -> List[Dict[str, Any]]:
     root = Path(root)
     issues: List[Dict[str, Any]] = []
     registry = root / 'meta' / 'config' / 'masterdata_service_bindings.yaml'
     if not registry.exists():
         return issues
+    changed_set = None
+    registry_changed = False
+    schema_changed = False
+    if changed_files is not None:
+        changed_set = {str(p).replace('\\', '/') for p in changed_files}
+        registry_changed = 'meta/config/masterdata_service_bindings.yaml' in changed_set
+        schema_changed = any(p.startswith('meta/schemas/') for p in changed_set)
+        if not registry_changed and not schema_changed and not any(
+                p.startswith(('meta/services/', 'meta/masterdata/')) for p in changed_set):
+            return issues
     try:
         data = common.load_yaml_file(registry)
     except Exception:  # noqa: BLE001
@@ -75,6 +85,9 @@ def _check_mdl01(root: Path) -> List[Dict[str, Any]]:
         if not path.exists():
             continue
         rel = path.relative_to(root).as_posix()
+        if changed_set is not None and not registry_changed and not schema_changed:
+            if rel not in changed_set:
+                continue
         text = path.read_text(encoding='utf-8', errors='replace')
         for match in _WRITE_RE.finditer(text):
             table = match.group(2)

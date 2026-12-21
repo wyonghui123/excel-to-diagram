@@ -1,0 +1,78 @@
+# 主数据运行态健康 collector manifest（MGI spec §5.4 / §18，P1）
+# SQL 必须包含 {tenant_predicate}：表含 tenant_id 时下沉 tenant_id = ?，否则 1=1。
+version: 1
+domains:
+  tm:
+    title: 运输主数据
+    metrics:
+      - key: transport_lane_total
+        table: transport_lanes
+        sql: "SELECT COUNT(*) AS c FROM transport_lanes WHERE ({tenant_predicate})"
+      - key: transport_mode_unclassified
+        table: transport_lanes
+        sql: "SELECT COUNT(*) AS c FROM transport_lanes WHERE ({tenant_predicate}) AND transport_mode_id IS NULL"
+      - key: transport_mode_total
+        table: transport_modes
+        optional_table: true
+        sql: "SELECT COUNT(*) AS c FROM transport_modes WHERE ({tenant_predicate})"
+  wm:
+    title: 仓储主数据
+    required_tables: [locations, work_areas]
+    required_columns:
+      locations: [work_area_id]
+    metrics:
+      - key: location_total
+        table: locations
+        sql: "SELECT COUNT(*) AS c FROM locations WHERE ({tenant_predicate}) AND COALESCE(is_deleted, 0) = 0"
+      - key: work_area_unclassified
+        table: locations
+        sql: "SELECT COUNT(*) AS c FROM locations WHERE ({tenant_predicate}) AND COALESCE(is_deleted, 0) = 0 AND work_area_id IS NULL"
+      - key: masterdata_backfill_unclassified
+        table: locations
+        sql: "SELECT COUNT(*) AS c FROM locations WHERE ({tenant_predicate}) AND COALESCE(is_deleted, 0) = 0 AND work_area_id IS NULL"
+  quality:
+    title: 质量主数据
+    required_tables: [inspection_plans]
+    metrics:
+      - key: inspection_plan_total
+        table: inspection_plans
+        sql: "SELECT COUNT(*) AS c FROM inspection_plans WHERE ({tenant_predicate})"
+      - key: sampling_method_unclassified
+        table: inspection_plans
+        sql: "SELECT COUNT(*) AS c FROM inspection_plans WHERE ({tenant_predicate}) AND (sampling_method IS NULL OR TRIM(sampling_method) = '')"
+      - key: aql_missing_standard
+        table: inspection_plans
+        sql: "SELECT COUNT(*) AS c FROM inspection_plans WHERE ({tenant_predicate}) AND LOWER(sampling_method) = 'aql' AND (sampling_standard_code IS NULL OR TRIM(sampling_standard_code) = '')"
+  asset:
+    title: 设备主数据
+    required_tables: [equipment]
+    metrics:
+      - key: equipment_total
+        table: equipment
+        sql: "SELECT COUNT(*) AS c FROM equipment WHERE ({tenant_predicate})"
+      - key: equipment_kind_unclassified
+        table: equipment
+        sql: "SELECT COUNT(*) AS c FROM equipment WHERE ({tenant_predicate}) AND (equipment_kind IS NULL OR TRIM(equipment_kind) = '')"
+      - key: calibration_status_unclassified
+        table: equipment
+        sql: "SELECT COUNT(*) AS c FROM equipment WHERE ({tenant_predicate}) AND (calibration_status IS NULL OR TRIM(calibration_status) = '')"
+  production:
+    title: 生产主数据
+    required_tables: [resource_groups]
+    metrics:
+      - key: resource_group_total
+        table: resource_groups
+        sql: "SELECT COUNT(*) AS c FROM resource_groups WHERE ({tenant_predicate})"
+      - key: resource_group_org_unclassified
+        table: resource_groups
+        sql: "SELECT COUNT(*) AS c FROM resource_groups WHERE ({tenant_predicate}) AND org_id IS NULL"
+  scm:
+    title: 供应链主数据
+    required_tables: [supplier_qualification]
+    metrics:
+      - key: supplier_qualification_total
+        table: supplier_qualification
+        sql: "SELECT COUNT(*) AS c FROM supplier_qualification WHERE ({tenant_predicate})"
+      - key: supplier_qualification_expired
+        table: supplier_qualification
+        sql: "SELECT COUNT(*) AS c FROM supplier_qualification WHERE ({tenant_predicate}) AND valid_to IS NOT NULL AND TRIM(valid_to) <> '' AND DATE(valid_to) < DATE('now')"

@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -86,9 +87,15 @@ def run_lint(
             else common.changed_files(root)
     selected_rules = rules_for(domain=domain, rule_id=rule_id)
     raw_issues: List[Dict[str, Any]] = []
+    rules_executed: List[str] = []
     for rule in selected_rules:
+        rules_executed.append(rule.rule_id)
         try:
-            found = rule.check(root) or []
+            params = inspect.signature(rule.check).parameters
+            if changed is not None and 'changed_files' in params:
+                found = rule.check(root, changed_files=changed) or []
+            else:
+                found = rule.check(root) or []
         except Exception as exc:  # noqa: BLE001
             found = [common.make_issue(
                 rule.rule_id, '规则 %s 执行异常：%s' % (rule.rule_id, exc),
@@ -99,6 +106,16 @@ def run_lint(
         raw_issues.extend(found)
     supported_domains = ('', 'all', 'common', 'tm', 'wm')
     adapter_domain: Optional[str] = domain if domain in supported_domains else None
+    adapters_skipped = False
+    changed_norm = ({str(p).replace('\\', '/') for p in changed}
+                    if changed is not None else None)
+    if changed_norm is not None:
+        relevant = any(
+            p.startswith(('meta/schemas/', 'meta/services/', 'meta/config/',
+                          'meta/masterdata/', 'meta/tools/'))
+            for p in changed_norm)
+        if not relevant:
+            adapters_skipped = True
     if adapter_domain is None:
         # 未知/未注册 domain 显式报错，禁止回退到 TM/WM 误跑其他领域适配器
         raw_issues.append(common.make_issue(
@@ -109,6 +126,8 @@ def run_lint(
             fix_hint='改用受支持 domain（common/tm/wm/all）或在 meta/masterdata/lint_rules 注册领域插件',
             owner='masterdata-governance', spec_ref=_SPEC,
             baseline_key='LINT-DOMAIN|%s|domain|' % domain))
+    elif adapters_skipped:
+        pass  # changed-only：变更文件不触及适配器输入，真实裁剪跳过适配器执行
     elif not rule_id:
         raw_issues.extend(_adapter_issues(root, adapter_domain, changed))
     else:
@@ -140,10 +159,19 @@ def run_lint(
                       if any(i.get('severity') == 'ERROR' and not i.get('baseline_hit')
                              for i in group)
                       else common.pass_check(rid, group))
+    evaluation_scope = {
+        'mode': 'changed_clipped' if changed is not None else 'full',
+        'changed_only': bool(changed_only),
+        'changed_files': sorted(changed_norm) if changed_norm is not None else [],
+        'rules_executed': rules_executed,
+        'adapters_skipped': adapters_skipped,
+    }
     return common.build_report(
         'masterdata_lint', root, checks, extra_issues=extra,
-        changed_only=changed_only, strict=strict,
+        changed_only=changed_only, strict=strict, evaluation_scope=evaluation_scope,
         summary_extra={'rules': len(checks),
+                       'rules_executed': len(rules_executed),
+                       'adapters_skipped': adapters_skipped,
                        'rule_ids': [r.rule_id for r in RULES]})
 
 

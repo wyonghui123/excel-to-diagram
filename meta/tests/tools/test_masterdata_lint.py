@@ -76,6 +76,30 @@ def test_mdl01_allow_write_tables_exemption(tmp_path):
     assert report['ok'] is True
 
 
+def test_changed_only_true_clipping(tmp_path):
+    root = _fixture_root(tmp_path, allow=False)
+    unrelated = lint.run_lint(root, domain='common', changed_only=True,
+                              changed_files=['README.md'])
+    assert unrelated['ok'] is True
+    assert unrelated['evaluation_scope']['mode'] == 'changed_clipped'
+    assert unrelated['evaluation_scope']['adapters_skipped'] is True
+    # 触达 service 文件时仍命中 MDL-01
+    service = lint.run_lint(root, domain='common', changed_only=True,
+                            changed_files=['meta/services/service_a.py'])
+    assert service['ok'] is False
+    assert any(i['rule_id'] == 'MDL-01' for i in service['issues'])
+
+
+def test_health_unknown_domain_is_unsupported_error(tmp_path):
+    db = tmp_path / 'empty.db'
+    import sqlite3
+    sqlite3.connect(str(db)).close()
+    report = health.collect_health(db, domain='alien_domain')
+    assert report['ok'] is False
+    assert any(i.get('reason') == 'unsupported_domain' for i in report['issues'])
+    assert health.main(['--db', str(db), '--domain', 'alien_domain']) == 1
+
+
 def test_rule_registry_admission():
     ids = {r.rule_id for r in RULES}
     assert 'MDL-01' in ids

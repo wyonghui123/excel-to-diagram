@@ -18,12 +18,14 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from meta.governance import collector_manifest
 from meta.governance.health import DataSourceUnavailable, SqliteReadOnlyDataSource
 from meta.tools import masterdata_common as common
 
 _SPEC = 'docs/specs/spec-masterdata-governance-infra-2026-12-21.md §5.4'
 DOMAINS = ('tm', 'wm', 'quality', 'asset', 'production', 'scm')
 DEFAULT_DB = Path(__file__).resolve().parents[2] / 'data' / 'app.db'
+_MANIFEST_REL = 'meta/config/masterdata_health_collectors.yaml'
 # 复用共享治理内核只读数据源（单连接 + 表/列缓存），不再维护本地 sqlite 连接实现
 _SqliteDataSource = SqliteReadOnlyDataSource
 
@@ -190,19 +192,40 @@ def collect_health(
         raise DataSourceUnavailable('数据源不是文件: %s' % db_path)
     data_source = _SqliteDataSource(db_path)
     data_source.ensure_available()
+    repo_root = Path(__file__).resolve().parents[2]
+    manifest_domains, issues = collector_manifest.load_domain_manifest(
+        repo_root, _MANIFEST_REL, DOMAINS, owner='masterdata-governance',
+        spec_ref=_SPEC)
+    if domain and domain not in ('all',) and domain not in DOMAINS:
+        issues.append(common.make_issue(
+            'HEALTH-COLLECTOR', 'unsupported_domain: %s（已注册：%s）' % (
+                domain, ','.join(DOMAINS)),
+            check_id='HEALTH-COLLECTOR', file=_MANIFEST_REL, object=domain,
+            field='domain', reason='unsupported_domain',
+            fix_hint='改用 tm/wm/quality/asset/production/scm/all，或在 %s 注册领域 collector' % _MANIFEST_REL,
+            owner='masterdata-governance', spec_ref=_SPEC,
+            baseline_key='HEALTH-COLLECTOR|%s|%s|unsupported' % (_MANIFEST_REL, domain)))
     selected = list(DOMAINS) if domain in ('', 'all') else [domain]
     results: Dict[str, Dict[str, Any]] = {}
     for name in selected:
-        collector = COLLECTORS.get(name)
-        if collector is None:
+        cfg = manifest_domains.get(name)
+        if cfg is None:
             results[name] = {
                 'status': 'skipped',
-                'reason': 'collector 未注册（§5.4 P1 follow-up；禁止用空指标伪造健康）',
+                'reason': 'collector 未注册（manifest 未声明该 domain；禁止用空指标伪造健康）',
                 'spec_ref': _SPEC,
             }
             continue
         try:
-            outcome = collector(data_source, tenant)
+            outcome = collector_manifest.run_domain(data_source, cfg, tenant)
+            if outcome is not None and name == 'tm':
+                # 保留 TM 既有 health 指标合并，不改变对外 metrics 口径
+                try:
+                    legacy = _collect_tm(data_source, tenant)
+                    if legacy and isinstance(legacy.get('metrics'), dict):
+                        outcome['metrics'].update(legacy['metrics'])
+                except Exception:  # noqa: BLE001
+                    pass
         except Exception as exc:  # noqa: BLE001
             results[name] = {
                 'status': 'skipped',
@@ -218,24 +241,28 @@ def collect_health(
                 'spec_ref': _SPEC,
             }
         else:
-            results[name] = outcome
+            results[name] = {'status': 'ok', 'metrics': outcome.get('metrics') or {}}
     summary = {
         'ok': sum(1 for r in results.values() if r.get('status') == 'ok'),
         'skipped': sum(1 for r in results.values() if r.get('status') == 'skipped'),
+        'error': len(issues),
     }
     data_source.close()
     return {
         'version': common.CONTRACT_VERSION,
         'tool': 'masterdata_health',
-        'ok': summary['skipped'] == 0,
+        'ok': summary['skipped'] == 0 and summary['error'] == 0,
         'db': str(db_path),
         'tenant': tenant,
         'evaluation_scope': {
-            'mode': 'full', 'domains': selected, 'tenant': tenant,
+            'mode': 'manifest',
+            'manifest': _MANIFEST_REL,
+            'domains': selected, 'tenant': tenant,
             'db': str(db_path), 'readonly': True,
         },
         'summary': summary,
         'domains': results,
+        'issues': issues,
     }
 
 
@@ -265,6 +292,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print('  [ok] %s %s' % (name, item.get('metrics')))
             else:
                 print('  [skipped] %s (%s)' % (name, item.get('reason')))
+    if report.get('summary', {}).get('error', 0) > 0:
+        return 1
     if args.strict and report.get('summary', {}).get('skipped', 0) > 0:
         return 1
     return 0

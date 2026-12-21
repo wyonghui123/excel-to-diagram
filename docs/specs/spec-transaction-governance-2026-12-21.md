@@ -693,3 +693,11 @@ meta/governance/
 | MG-01 执行异常 vs 漂移 | rc=1 才归为 YAML↔DDL 快照漂移并给 `--generate` fix_hint；rc≠1 归为执行失败，fix_hint 禁止用 `--generate` 掩盖 | `test_masterdata_meta_gate.py` 21 passed（新增固定断言） |
 | TRT-04 通用关系覆盖 | `_parent_links` 除 `parent_object/hierarchy` 外，纳入 schema `relations` 中交易范围内 `reference/parent_child/foreign_key` 关系并逐条检测孤儿（`orphans[].relation` 记录来源）；主数据父引用仍由主数据健康负责 | 新增 `test_trt04_reference_relations_in_scope`；真实主库只读复测 8.6s、孤儿 0 |
 | 仍未收尾（后续项） | MGI health 硬编码 6 collectors → manifest/registry 迁移、MGI changed-only 真实裁剪、MG-07 AQL 领域插件迁出、MG-04 结构化权限、health PG 只读数据源 | 明示残留，不冒充完成 |
+
+### 14.4 继续收尾（第五轮，2026-12-21）
+
+| 项 | 变更 | 验证 |
+|---|---|---|
+| MGI health collector manifest 化 | 新增共享中性内核 `meta/governance/collector_manifest.py` 与 `meta/config/masterdata_health_collectors.yaml`：tm/wm/quality/asset/production/scm 指标由 manifest SQL 声明，强制 `{tenant_predicate}` 下沉 tenant；未知 domain 显式 `unsupported_domain` ERROR 且 CLI exit 1；TM 既有 health 指标合并保留 | `test_masterdata_lint.py` 12 passed（新增未知 domain 用例） |
+| MGI changed-only 真实裁剪 | `_check_mdl01` 支持 `changed_files`：无关变更不扫描服务模块；仅运行变更 service 或注册表/schema 变更时按需扫描；`masterdata_lint` 对无关变更跳过适配器执行，输出 `evaluation_scope`（mode/changed_files/rules_executed/adapters_skipped） | 新增 `test_changed_only_true_clipping`（README 变更不误报、service 变更命中 MDL-01） |
+| 残留（仍待后续） | MG-07 AQL/HD-01 仍保留全局硬编码扫描（需与质量领域插件准入/基线测试一并迁移）、MG-04 结构化权限来源、health PostgreSQL 只读数据源 | 明示未完成；未破坏现有 MGI 准入门禁 |
