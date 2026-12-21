@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# ALLOW_RAW_SQL: 服务测试在内存库建最小表（复用 v548 批次/明细 DDL）并直接翻批次状态构造门禁场景。
+# ALLOW_RAW_SQL: 服务测试在内存库建最小表（复用 v548 迁移/明细 DDL）并直接翻批次状态构造门禁场景。
 """薪资结果承接服务（B6 / P1-T2 导入 + T3 对账 + T4 发布撤销）。
 
 依据: docs/specs/spec-hcm-payroll-result-payslip-2026-12-13.md §3.1 ~ §3.6

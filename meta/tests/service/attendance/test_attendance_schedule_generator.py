@@ -188,7 +188,7 @@ def test_day_index_cycle_boundary():
 def test_generates_on_workdays_only(conn):
     # 2026-12-07 到 2026-12-14 共 8 天
     # day_index 分布: 0 1 2 3 0 1 2 3
-    # is_workday:     ✓ ✓ ✗ ✗ ✓ ✓ ✗ ✗
+    # is_workday:     Y Y N N Y Y N N
     result = _run_gen(conn, '2026-12-07', '2026-12-14')
     assert len(result['inserted']) == 4  # 8 天里 4 个非 rest
     assert result['skipped_rest'] == 4

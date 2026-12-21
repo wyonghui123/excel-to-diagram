@@ -220,8 +220,8 @@ const outcomeTagType = computed(() => {
 
 const outcomeIcon = computed(() => {
   const o = props.log?.outcome
-  if (o === 'success') return '✓'
-  if (o === 'failure') return '✗'
+  if (o === 'success') return '√'
+  if (o === 'failure') return '×'
   if (o === 'denied') return '⊘'
   if (o === 'retry') return '↻'
   return '·'

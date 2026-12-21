@@ -25,7 +25,7 @@
       </template>
     </div>
 
-    <!-- [OM-UI-P2] 声明式口径/来源追溯/边界说明：traceSpec 未声明时不渲染，旧分区输出不变 -->
+    <!-- [OM-UI-P2] 声明式口径与来源追溯、边界说明：traceSpec 未声明时不渲染，旧分区输出不变 -->
     <div v-if="data && traceInfo" class="ras__trace" data-testid="ras-trace">
       <div class="ras__trace-row">
         <el-tag v-if="traceInfo.asOf" type="info" effect="plain" class="ras__trace-tag">

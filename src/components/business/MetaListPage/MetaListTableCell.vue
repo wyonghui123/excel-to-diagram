@@ -25,7 +25,7 @@
   />
 
   <template v-if="!inlineEditMode">
-    <!-- [N2] 声明 renderer 的列由注册表渲染；未声明/未命中回落原 v-if 链 -->
+    <!-- [N2] 声明 renderer 的列由注册表渲染；未声明或未命中回落原 v-if 链 -->
     <component
       v-if="getCellRenderer(column)"
       :is="getCellRenderer(column)"

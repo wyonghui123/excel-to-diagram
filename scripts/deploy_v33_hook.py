@@ -59,7 +59,7 @@ def main():
 
     # 2. 自动推进 v33_pipeline
     ok = transition(args.bug_id, 'DEPLOYED', actor=args.actor, note=args.note or f'{args.mode} 部署完成')
-    print(f'  {"✓" if ok else "✗"} {args.bug_id} -> DEPLOYED')
+    print(f'  {"OK" if ok else "NG"} {args.bug_id} -> DEPLOYED')
     print(f'  ⏭ last_deployed 已更新, HANDOVER STATUS 应改为 DEPLOYED')
     return 0 if ok else 1
 

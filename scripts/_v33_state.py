@@ -272,7 +272,7 @@ def main():
 
     if args.cmd == 'transition':
         ok = transition(args.bug_id, args.state, args.actor, args.note)
-        print(f'  {"✓" if ok else "✗"} {args.bug_id} -> {args.state}')
+        print(f'  {"OK" if ok else "NG"} {args.bug_id} -> {args.state}')
         # 立即 query 当前状态
         q = query(args.bug_id)
         print(f'  当前: {q}')

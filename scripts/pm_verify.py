@@ -63,7 +63,7 @@ def main():
     # 2. 推进状态机
     ok = transition(args.bug_id, 'PM_VERIFIED', actor='pm', note=args.note or 'PM 验证通过')
     if ok:
-        print(f'  ✓ {args.bug_id} -> PM_VERIFIED (PM 已签字, 进入 deploy_pending)')
+        print(f'  OK {args.bug_id} -> PM_VERIFIED (PM 已签字, 进入 deploy_pending)')
         print(f'  ⏭ 下一步: 协调智能体 trigger staging_deploy_orchestrator.py')
     return 0 if ok else 1
 

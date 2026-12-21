@@ -25,7 +25,7 @@
         <AppIcon name="info" size="sm" />
         <span>{{ detailDescription }}</span>
       </div>
-      <!-- [OM-UI-P0 2026-12-19] 历史时点只读横幅：写动作已隐藏/拦截，此处显式提示 -->
+      <!-- [OM-UI-P0 2026-12-19] 历史时点只读横幅：写动作已隐藏或拦截，此处显式提示 -->
       <div v-if="viewReadonly" class="dp-readonly-note">
         <AppIcon name="info" size="sm" />
         <span>当前为历史时点只读视图，不可执行写操作</span>
@@ -100,7 +100,7 @@
             :object-type="objectType"
             :object-id="objectId"
           />
-          <!-- 售后 T10 通用举证侧栏（元数据驱动：接口/枚举由 tab.props + BO 声明下发） -->
+          <!-- 售后 T10 通用举证侧栏（元数据驱动：接口与枚举由 tab.props + BO 声明下发） -->
           <CaseEvidencePanel
             v-else-if="section.panelType === 'case_evidence' || section.type === 'case_evidence'"
             :case-id="objectId"
