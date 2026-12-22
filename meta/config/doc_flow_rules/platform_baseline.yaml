@@ -140,3 +140,10 @@ rules:
     source_qty_field: qty
     target_qty_field: ''
     pool: inventory_issue
+  - rule_id: delivery_to_freight_order_line
+    source_bo: delivery
+    target_bo: freight_order_line
+    source_qty_field: chargeable_weight
+    target_qty_field: qty
+    pool: billing
+    map_hook: doc_flow.hook.delivery_freight_line_map

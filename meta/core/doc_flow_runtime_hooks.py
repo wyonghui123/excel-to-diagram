@@ -73,11 +73,46 @@ ERROR_PATCH_INVALID = 'DOC_FLOW_HOOK_PATCH_INVALID'
 ERROR_CHECK_REJECTED = 'DOC_FLOW_CHECK_REJECTED'
 ERROR_EXECUTION = 'DOC_FLOW_HOOK_ERROR'
 
+#: 发运估算 → 运费单行 映射 hook（L25 S6 销售履约试点注册代码扩展）
+HOOK_DELIVERY_FREIGHT_LINE_MAP = 'doc_flow.hook.delivery_freight_line_map'
+
+
+def _map_delivery_freight_line(ctx: Mapping[str, Any]) -> Dict[str, Any]:
+    """发运估算 → 运费单行：计费数量/单价/说明（与 FreightOrderService 旧公式等价）。"""
+    values = ((ctx.get('source') or {}).get('values') or {})
+
+    def _n(key: str) -> float:
+        raw = values.get(key)
+        if raw in (None, ''):
+            return 0.0
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return 0.0
+
+    weight = _n('chargeable_weight')
+    trips = _n('trip_count')
+    estimate = _n('estimated_freight_amount')
+    qty = (round(weight * trips + 0.0, 4)
+           if weight > 0 and trips > 0 else 1.0)
+    unit_price = round(estimate / qty + 0.0, 4) if estimate > 0 else 0.0
+    fields: Dict[str, Any] = {
+        'description': '发运 %s 运费（估算 %s）'
+                       % (values.get('delivery_no'), estimate or '未给'),
+        'qty': qty,
+        'unit_price': unit_price,
+    }
+    if values.get('rate_record_id') not in (None, ''):
+        fields['rate_record_id'] = values.get('rate_record_id')
+    return {'fields': fields, 'issues': []}
+
+
 #: 内置 hook 标识（空实现占位，保持旧规则兼容）
 BUILTIN_HOOK_IDS = (
     'doc_flow.hook.check',
     'doc_flow.hook.map',
     'doc_flow.hook.create',
+    HOOK_DELIVERY_FREIGHT_LINE_MAP,
 )
 
 BUILTIN_HOOK_SPECS = (
@@ -107,6 +142,16 @@ BUILTIN_HOOK_SPECS = (
         'capabilities': ('create',),
         'contract': {'hook': 'create', 'stage': 'post_create', 'builtin': True,
                      'purpose': '转单创建后置钩子（内置 no-op）'},
+    },
+    {
+        'extension_id': HOOK_DELIVERY_FREIGHT_LINE_MAP,
+        'kind': STAGE_KIND['map'],
+        'version': '1.0.0',
+        'owner': 'freight_order_service',
+        'capabilities': ('map',),
+        'contract': {'stage': 'map',
+                     'purpose': '发运估算→运费单行计费数量/单价/说明（S6 试点）',
+                     'callable': _map_delivery_freight_line},
     },
 )
 

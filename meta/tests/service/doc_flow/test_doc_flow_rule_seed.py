@@ -49,7 +49,7 @@ def _seed_result(rule_id, condition="qty > 0", tenant_id=0):
 def test_catalog_loads_complete_platform_baseline():
     rules = load_declared_rule_catalog()
     ids = [rule["rule_id"] for rule in rules]
-    assert len(ids) == len(set(ids)) == 23
+    assert len(ids) == len(set(ids)) == 24
     assert "shipment_line_to_issue_txn" in ids
     assert "issue_line_to_asset_card" in ids
     assert all(rule["source_bo"] and rule["target_bo"] for rule in rules)
@@ -77,12 +77,12 @@ def test_seed_check_apply_idempotent_and_sync_drift(tmp_path):
 
     checked = run_seed(db_path=db)
     assert checked["ok"] is False
-    assert checked["summary"]["declared"] == 23
-    assert checked["summary"]["missing"] == 23
+    assert checked["summary"]["declared"] == 24
+    assert checked["summary"]["missing"] == 24
 
     applied = run_seed(db_path=db, apply=True)
     assert applied["ok"] is True
-    assert applied["summary"]["applied"] == 23
+    assert applied["summary"]["applied"] == 24
     assert applied["summary"]["missing_after"] == 0
     assert applied["summary"]["drift_after"] == 0
 

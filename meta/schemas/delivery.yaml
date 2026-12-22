@@ -976,3 +976,8 @@ state_field_policies:
   cancelled:
     id: cancelled
     readonly: [delivery_no, planned_date, doc_type, direction, order_no, from_party_id, to_party_id]
+
+# [L25 S6] 销售履约试点：发运估算 → 运费单行（delivery_to_freight_order_line）
+doc_flow:
+  pools:
+    - pool: billing
