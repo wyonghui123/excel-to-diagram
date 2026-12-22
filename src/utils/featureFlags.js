@@ -26,7 +26,10 @@ const DEFAULTS = {
   perfProcessSvg: true,
   // [OM-UI-P1 2026-12-19] MOMP 多视图上下文/多树/多 tab 灰度 kill-switch：
   //   YAML view_context.enabled 是页面配置真源，本开关默认关（关闭即现行单树单 tab）
-  mompViewContext: false
+  mompViewContext: false,
+  // [S9-5 U2 2026-12-22] 单据流工作台灰度开关：
+  //   关闭 = 旧首规则面板（DocFlowDerivePanel/首规则查找）；开启 = 新 Launcher/Workbench
+  docFlowWorkbench: false
 }
 
 function parseBool(v) {

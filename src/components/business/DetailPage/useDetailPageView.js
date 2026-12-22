@@ -1,6 +1,7 @@
-import { computed, inject, onMounted, ref, unref } from 'vue'
+import { computed, inject, onMounted, ref, unref, watch } from 'vue'
 import { objectTypeService } from '@/services/meta/objectTypeService'
-import { listRules } from '@/services/domain/X1/docFlowService'
+import { fetchEffectiveRules } from '@/services/domain/X1/docFlowService'
+import { useTenantStore } from '@/stores/tenantStore'
 import { buildDetailSections } from './detailSections'
 import { buildDetailFieldDefs } from './detailFieldDefs'
 
@@ -33,16 +34,28 @@ export function useDetailPageView({
       || String(rule.target_bo || '').startsWith(`${t}_`)
   }))
 
+  // [S9-5 U2-04] 改用有效规则契约（租户覆盖优先），并在租户切换后重拉；
+  //   不再用 listRules 做「首规则」查找。
   async function loadDocFlowRules() {
     try {
-      const data = await listRules({})
-      docFlowRules.value = data.rules || []
+      const data = await fetchEffectiveRules({})
+      docFlowRules.value = data?.rules || []
     } catch (error) {
       docFlowRules.value = []
     }
   }
 
   onMounted(loadDocFlowRules)
+
+  try {
+    const tenantStore = useTenantStore()
+    watch(
+      () => [tenantStore.currentTenantId, tenantStore.bootstrapVersion],
+      () => { loadDocFlowRules() }
+    )
+  } catch (_) {
+    // 无 active Pinia 的独立单测忽略租户监听
+  }
 
   const hasAuditAspect = computed(() => {
     if (!entityMeta.value) return false

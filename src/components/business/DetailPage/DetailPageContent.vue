@@ -118,7 +118,23 @@
         </template>
       </ObjectPage>
       <div v-if="docFlowMatched" class="dp-doc-flow">
-        <h4 class="dp-doc-flow__title">单据流追溯</h4>
+        <div class="dp-doc-flow__header">
+          <h4 class="dp-doc-flow__title">单据流追溯</h4>
+          <!-- [S9-5 U2-03] append 入口：仅已保存单据可追加，目标头固定/只读，未保存禁用并说明原因 -->
+          <DocFlowDeriveLauncher
+            show-entry
+            direction="append"
+            :object-type="objectType"
+            :target-bo="objectType"
+            :target-id="objectId"
+            :target-data="data"
+            :target-saved="appendTargetSaved"
+            :target-dirty="editing"
+            :disabled-reason="viewReadonly ? '当前为历史时点只读视图，不可执行写操作' : ''"
+            label="追加/拉上游"
+            size="xs"
+          />
+        </div>
         <DocFlowTracePanel :object-type="objectType" :record-id="objectId" />
       </div>
       <div v-if="!$slots.default && !metaLoaded" class="dp-loading-inline">
@@ -130,7 +146,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { AppButton } from '@/components/ui/AppButton'
 import { AppIcon } from '@/components/ui/AppIcon'
 import { ObjectPage } from '@/components/business/ObjectPage'
@@ -138,6 +154,7 @@ import RuleTracePanel from '@/components/business/RuleTrace/RuleTracePanel.vue'
 import AmountBreakdownPanel from '@/components/business/AmountTrace/AmountBreakdownPanel.vue'
 import AttachmentSection from '@/components/business/ObjectPage/AttachmentSection.vue'
 import DocFlowTracePanel from '@/components/business/DocFlow/DocFlowTracePanel.vue'
+import DocFlowDeriveLauncher from '@/components/business/DocFlow/derive/DocFlowDeriveLauncher.vue'
 import CaseMessageTimeline from '@/components/business/HelpCenter/CaseMessageTimeline.vue'
 import ArticleFeedbackPanel from '@/components/business/HelpCenter/ArticleFeedbackPanel.vue'
 import WarrantyHintBanner from '@/components/business/WarrantyHint/WarrantyHintBanner.vue'
@@ -146,7 +163,7 @@ import CaseKnowledgePanel from '@/components/business/HelpCenter/CaseKnowledgePa
 
 // 共享内容体：drawer 与 standalone 两种外壳复用同一套状态分支 / 默认 slot /
 // ObjectPage / section-* 插槽覆盖 / 单据流追溯面板。
-defineProps({
+const props = defineProps({
   standalone: { type: Boolean, default: false },
   loading: { type: Boolean, default: false },
   error: { type: [String, Object], default: null },
@@ -186,6 +203,13 @@ defineEmits([
 // visibleActions / hasChildUnsavedChanges 等既有方法。
 const objectPageRef = ref(null)
 defineExpose({ objectPageRef })
+
+// [S9-5 U2-03] append 已保存判定：已落库（有对象 id / 数据）且非编辑态才允许追加
+const appendTargetSaved = computed(() => {
+  if (props.editing) return false
+  if (props.objectId === '' || props.objectId === null || props.objectId === undefined) return false
+  return !!props.data
+})
 </script>
 
 <style scoped lang="scss">
@@ -270,8 +294,17 @@ defineExpose({ objectPageRef })
   border-radius: var(--radius-sm, 6px);
 }
 
+.dp-doc-flow__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  flex-wrap: wrap;
+  margin-bottom: var(--spacing-sm);
+}
+
 .dp-doc-flow__title {
-  margin: 0 0 var(--spacing-sm);
+  margin: 0;
   font-size: 14px;
   font-weight: 600;
   color: var(--color-text-primary);
