@@ -1,6 +1,6 @@
 # 组织域统一模型实施规格（OD-P0 ~ OD-P4）
 
-> 状态：主体已实施（v1.5，2026-12-18 OD-P0~OD-P4 主体落地；P0/P1 提交 44ee7d1e、P2 提交 c58a61c4、P3 提交 c526b831、P4 提交 149a7553；2026-12-22 追加 §8 组织模型收敛细化 OMC-P0~OMC-P4：明确语义模型、元数据契约、统一读 facade、权威切换与 legacy 字段退场；切换开关目标改为切换后默认 new，当前代码默认仍为 legacy/关闭，由 OMC 任务逐项收口；OD-P4-5 仅评估不执行物理合表）
+> 状态：主体已实施（v1.6，2026-12-18 OD-P0~OD-P4 主体落地；P0/P1 提交 44ee7d1e、P2 提交 c58a61c4、P3 提交 c526b831、P4 提交 149a7553；2026-12-22 追加 §8 组织模型收敛细化 OMC-P0~OMC-P4：明确语义模型、元数据契约、统一读 facade、权威切换与 legacy 字段退场；切换开关目标改为切换后默认 new，当前代码默认仍为 legacy/关闭，由 OMC 任务逐项收口；2026-12-22 v1.6 追加 §9 对象模型视角的单一事实规范审视（S1~S10、语义命名、D-OD9~D-OD12、AC-OMC-7~11）；OD-P4-5 仅评估不执行物理合表）
 > 范围：组织域分型与元数据、多用途组织层级、组织生效版本与组织调整、岗位报告线、组织/权限边界与 Party 镜像策略
 > 非目标：不重写财务 ledger/税务/intercompany/多公司账务；不做 Fusion 式“单行多 classification”物理合表；不物理合并 `org` / `org_unit`（保留为 OD-P4-5 的可选评估）；不替换既有权限引擎框架
 > 上游依据：
@@ -638,6 +638,7 @@ compat_org_type_by_subtype:
 | 2026-12-18 | v1.2 | 权限回归专项：新增 §2.10 权限回归风险与兼容红线（8 类触点、强制全量权限快照 0 差异门禁、禁止改动清单）；补充 `test_org_domain_permission_regression.py`、AC-OD-18~20；明确 P1 视图/函数候选集、P2 security 切换、P4 成员/负责人/任务分派兼容要求 |
 | 2026-12-18 | v1.3 | 元数据模型驱动审视：`org_domain.yaml` 改为 policy-only，词表/标签迁 `enum_type` 元数据注册；新增 §2.11（Schema-first 交付顺序、能力类型/状态流转/动作/文档六件套约束、§2.11.3 对象元数据声明矩阵、字段/UI/关系/只读投影/aspect/租户/DQ 要求）；修正 `org_hierarchy_def` active‖inactive、`org_hierarchy_version` draft‖published‖archived+事件、`org_adjustment` document_header、item document_line、`position_hierarchy_edge` 去状态字段；新增 `test_org_domain_metadata.py` 与 AC-OD-21~22、OD-P0 枚举/元数据任务 |
 | 2026-12-18 | v1.4 | 实施落地记录：OD-P0~P2（枚举/分类/法人投影/组织层级 v626 + 只读回填/双读切换/权限读取）；OD-P3（`org_adjustment`/`org_adjustment_item`/`org_entity_version` v627、`OrgAdjustmentService` 状态机/整单事务/失败保持 approved+retry/幂等补偿/as_of、`ORG_ADJUSTMENT_ENFORCED` 守卫）；OD-P4（`position_hierarchy_edge`/`org_role_assignment` v628、`PositionHierarchyService`/`OrgRoleService`、`ORG_PROJECTION_ENFORCED` 守卫、`meta/core/org_security_mapping.py` 共享映射 helper 并接入成员投影缺映射判定）；切换开关默认关闭；OD-P4-5 合表评估仍为非目标 |
+| 2026-12-22 | v1.6 | 单一事实规范审视（对象模型视角）：新增 §9，从对象/关系本身（非元数据）识别 S1~S10（同名异指、负责人四概念混用、版本快照与角色区间双载体、旧闭包表缺对象级退场、多态引用无关系契约、org_unit/org_members 关系为空、hcm_org 子类型词表双源、任职三层重复与头衔三载体、access_mode 权限定位、party 单向镜像）；补语义命名与读口径、归属矩阵增量、OMC 任务增量、D-OD9~D-OD12 建议裁定、AC-OMC-7~11；不改变已落地 OD-P0~P4 与 v1.5 范围 |
 | 2026-12-22 | v1.5 | 组织模型收敛细化：前置确认身份/角色分层 spec v1.6 已收尾；新增 §8（现状缺口 G1~G7、目标语义与 `OrganizationRef` 读契约、单一事实归属、元数据契约 `projection_source`/`deprecated`/YAML guards、统一读 facade 与缓存代次、权威切换状态机与默认 new 目标、OMC-P0~P4 任务/DoD、D-OD1~D-OD8 建议裁定）；不改变已落地 OD-P0~P4 范围与权限语义，不执行物理合表 |
 
 ---
@@ -837,3 +838,76 @@ P1 不改行为；P2/P3 每步必须有 parity 快照与显式回滚。
 - 不做 `org`/`org_unit` 物理合表或统一主键；不删除当前 legacy 列；
 - 不做财务/税务/多公司账务；不重写审批引擎；
 - 不修改 `layering_baseline.json`/`tenant_raw_sql_baseline.json`；不手改 generated SQL；不直接 pytest。
+
+---
+
+## 9. 单一事实规范审视：对象模型与关系本身（v1.6，2026-12-22）
+
+> 范围：不重复 §8.3 的元数据驱动审视，也不重复 v1.1 §1.1 的词表/层级裁定；本节只看**对象模型与关系本身**：
+> 同一业务概念是否被多个字段/表承载、同名字段是否异指、关系是否可被约束与校验、投影与历史快照主从是否唯一。
+> 结论：分表 + 分型 + 多用途层级 + 角色/岗位分离的主体结构成立；对象模型层仍有 10 项多载体或悬空引用（S1~S10），
+> 全部并入 OMC 既有阶段，不新增表、不改权限来源、不做物理合表。
+
+### 9.1 审视发现与裁定（S1~S10）
+
+| # | 概念 | 对象模型现状（证据） | 单一事实裁定（v1.6） | 落地/防护 |
+|---|---|---|---|---|
+| S1 | “组织”同名异指 | `employee.org_id`→`orgs`（描述写“法人雇主”且 required）；`assignment.org_unit_id`→`org_unit`（描述写 所属组织/部门）；`employment.legal_entity_id`→`orgs`（法人）；`org_unit.security_org_id`→`orgs`（安全映射）。四个 `*_org*` 列指向两类实体、四种语义 | 语义名固定四类：**法人雇主**=`employment.legal_entity_id`；**任职组织**=`assignment.org_unit_id`；**安全组织**=`org_unit.security_org_id`；`employee.org_id` 降为“主雇佣法人雇主兼容投影”，描述修正，不再承载人事组织语义 | 归属矩阵（v1.1 §1.2）已定 canonical；OMC-P1-4 修正描述；OMC-P2-3 读 helper 按语义区分 |
+| S2 | “负责人/主管”四概念混用 | ①组织负责人：`org_role_assignments`（`org_entity∈{org,org_unit}`、`role_code=manager`）；`orgs.manager_id` 已 `deprecated: true`，但 `org_unit.manager_employee_id` 无 `deprecated`，且 `OrgRoleService._sync_projection` 仍回写 `orgs.manager_id`/`org_unit.manager_employee_id`；②岗位汇报：`position_hierarchy_edges`，`position.reports_to_position_id` 为投影；③人的直属主管：`assignment.manager_employee_id`（无岗位兼容快照）与 `employee.manager_employee_id`（员工级）并存；④历史快照：`org_entity_versions.manager_ref` | 四概念**命名与读口径分离**，互不互称：组织负责人=`org_role_assignment`（投影列只读）；岗位汇报=`position_hierarchy_edge`；直属主管=主任职 `assignment.manager_employee_id`（`employee.manager_employee_id` 仅当前投影）；历史=`org_entity_versions.manager_ref` 快照。`org_unit.manager_employee_id` 补齐 `deprecated` + `projection_source` 并只读 | OMC-P1-1/P1-5；OMC-P3-3 双向 parity（org_role ↔ manager 列；assignment ↔ employee 列） |
+| S3 | as_of 负责人双载体 | `org_role_assignments` 区间生效；`org_entity_versions.manager_ref` 也存负责人 | canonical 唯一 = `org_role_assignments` 区间；`manager_ref` 仅为版本时刻的**派生快照**（与版本行同一事务写入，不得独立修改/反推）。读当前或任意 as_of 走 facade，不直接读投影列；快照仅用于版本历史回放 | OMC-P2-1 facade 语义；OMC-P3-3 增加 `manager_ref` vs 角色区间 parity |
+| S4 | 旧层级/闭包与新表并存 | 旧 `org_hierarchy`（闭包）`relations: []` 仍存在；新 `org_hierarchy_def/version/node/closure` 并存；旧 `orgs.parent_id`/`org_unit.parent_id` 另存树与 `path/level` 派生列。旧表无对象级冻结声明，仅靠 env 开关 | 登记**对象级 legacy 注册**（`legacy_tables`，与 `legacy_fields` 同门禁）：旧 `org_hierarchy`、旧 parent 树、`path/level` 派生列。`source_mode=legacy` 时旧表唯一可写；切换 `new` 后旧表只读冻结、新 closure 唯一派生缓存；业务代码禁止直写 | OMC-P0-3 注册表；OMC-P1-2 守卫迁移 YAML；`org_model_lint` 校验无业务直写 |
+| S5 | 多态引用无关系契约 | `(org_entity, org_id)` 出现在 `org_role_assignments`、`org_entity_versions`、`org_hierarchy_nodes`、`org_adjustment_items`；`org_role_assignments` 另有 `(assignee_type, assignee_id)`；元数据无 relation/`target_constraint`，DB 无 FK；`orgs.deletion_policy.restrict_on` 仅覆盖 `org_members/org_permission_sets/org_data_permissions/orgs/sales_orders`，未覆盖新表 | 比照身份专项 `party_relations`：多态引用一律声明 `enforcement: application` + `target_constraint`（`org_entity ∈ {org, org_unit}`；`assignee_type` 按 `org`→`user`、`org_unit`→`employee` 约束）。多态列不造伪 FK，改为**应用层删除 restrict + 周期 orphan 检查**；`org_unit.security_org_id/legal_entity_id` 等单态引用纳入删除 restrict | OMC-P1-4 关系声明与删除策略补齐；`org_model_lint` 校验每个 `*_entity/*_type` 列必须有约束声明 |
+| S6 | 核心对象关系为空 | `org_unit.yaml` 的 `relations: []`；`org_members` 亦为空。`org_unit.security_org_id`、`legal_entity_id`、`manager_employee_id` 无关系声明，无法被 relation lint / merge registry / guard 覆盖，删除 org 时无引用保护 | 为 `org_unit` 补声明：`org_unit→orgs(security_org_id)`（security_org、只映射不授权）、`org_unit→orgs(legal_entity_id)`（target_constraint=active legal_entity）、`org_unit→employees(manager_employee_id)`（投影、application）；`org_members→orgs(org_id)`、`org_members→users(user_id)`、`org_members→assignments(source_assignment_id)`（application，派生态）。缺任一关系 `org_model_lint` 失败 | OMC-P1-4；对应 schema-true 夹具与删除拒绝测试（OMC-P1-3） |
+| S7 | hcm_org 子类型词表多源 | `org_unit.org_type` 通过 `enum_type_id: hcm_org_unit_type` 取词表（v475 seed）；`meta/config/org_domain.yaml` 的 `subtypes_by_kind.hcm_org` 又列一份 `[company, business_unit, division, department, team]`；`org_subtype` 枚举注册表另有一份同名值 | `hcm_org_unit_type` 为 hcm_org 子类型词表唯一真源；`org_domain.yaml` 只允许引用其值集（不得出现子集/超集）；`org_domain.py --check` 增加双向 parity：policy 值集 == `hcm_org_unit_type` 值集 == `org_unit.org_type` 声明的取值；漂移即 `ORG_DOMAIN_CONFIG_INVALID` | OMC-P1-4 扩展 `org_domain` 校验；测试覆盖删值/加值即失败 |
+| S8 | 任职事实三层重复与头衔三载体 | `employment`（法人雇佣）/ `employee.org_id`·`position_id`·`manager_employee_id`（员工级）/ `assignment.org_unit_id`·`position_id`·`manager_employee_id`（任职级）三层同时存在；岗位名三载体：`employee.position` 自由文本、`position.title`、`assignment.legacy_position_title` | canonical 唯一：法人=`employment.legal_entity_id`；组织/岗位/直属主管=`assignment` 主职行（`is_primary`）；头衔=`position.title`（无岗位时回退显示兼容文本，不参与判定）。`employee.*` 仅主任职只读投影，唯一写手 HCM 任职服务；`employee.position`、`assignment.legacy_position_title` 标 `deprecated`，禁止据此反推 `assignment`/`position` | OMC-P1-5 标 deprecated；OMC-P3-4 增加 employee.* ↔ assignment 主职 parity |
+| S9 | 成员访问模式与权限真源并存 | `org_members.access_mode(read|write)` 与 `is_manager` 并存；`is_manager` 已 `deprecated: true`；权限真源为 security 层级 + `org_data_permissions`/`org_permission_sets`。`access_mode` 由 `org_membership_projection_service` 维护，是否被权限解析消费未明 | 先审计后定性：若权限解析**消费** `access_mode`，在 parity 快照后移除消费再退场（fail-closed 评估）；若不消费，定位为成员展示/能力标记并按字段生命周期标 `deprecated`（不参与授权判定）。`is_manager` 保持 deprecated + 只读，不复活；`org_members` 派生态只允许 projection 服务写 | OMC-P0-2 读写矩阵标注；OMC-P3-4 parity 与消费审计；`org_model_lint` 防复活（`is_manager` 写守卫） |
+| S10 | Party 镜像与组织字段并行 | `OrgPartyMirrorService` 按 `party_mirror_policy` 生成 party；`party_internal` 视图、`org_functions.legal_entity` 为派生；存在“改 party 是否等于改 org”的歧义 | 镜像**单向**（org → party），party 侧不得回写 org 字段；`OrganizationRef` 不携带 party 属性；业务伙伴关系只读经 party 读模型 + `party_internal` 视图；镜像新增/停止遵循 policy 版本，不直接改 party 行 | OMC-P1-2 `org_party_mirror` YAML guard；OMC-P3-3 parity（镜像存在性 vs policy） |
+
+### 9.2 语义命名与读口径约束（新代码）
+
+1. **禁止裸 `org_id` 表达新语义**：新增字段/变量/JSON key 必须带语义前缀——`employer_legal_entity_id`、`home_org_unit_id`、`security_org_id`；legacy 列不改名，统一在 `legacy_fields` 注册表记录其语义映射。
+2. **四类“上级/负责人”在 UI、注释、动作名中必须区分**：组织负责人（`org_role_assignment`）、岗位汇报（`position_hierarchy_edge`）、直属主管（`assignment.manager_employee_id`）、历史快照（`org_entity_versions.manager_ref`）；禁止用“经理/上级”单一词汇混指。
+3. **as_of 读取只走读 facade**：当前状态与历史状态均由 `OrganizationRef` 读路径给出；禁止从投影列直接拼 as_of，禁止在页面/接口层二次重算主从关系。
+4. **投影列可读不可写**：投影与派生缓存（旧 `path/level`、旧闭包、`manager_*` 兼容列、`membership` 派生行）只允许唯一写手在同一事务同步；读侧不重算、不二次缓存（新 closure 缓存除外，走代次失效）。
+
+### 9.3 对象模型归属矩阵（§1.2 增量行）
+
+| 事实 | Canonical 真源 | 兼容/历史载体 | 唯一写手 | 读口径/守卫 |
+|---|---|---|---|---|
+| 人员主职归属与直属主管 | `assignment` 主职行（`is_primary`） | `employee.org_id/position_id/manager_employee_id`（只读投影） | HCM 任职服务 | `OrganizationRef` facade；parity 0 差异 |
+| 岗位头衔文本 | `position.title`（经 `assignment.position_id`） | `employee.position`、`assignment.legacy_position_title` | `PositionService` / HCM 任职服务 | deprecated，不参与判定 |
+| 任意 as_of 组织负责人 | `org_role_assignments` 有效区间 | `org_entity_versions.manager_ref`（版本时刻快照） | `OrgRoleService` + `OrgAdjustmentService` 同事务 | facade as_of；parity 告警 |
+| 组织间/组织内关系完整性 | YAML `relations` + `target_constraint` | 多态列（应用层校验） | schema 生成器 + 删除策略 | `org_model_lint`；删除 restrict + orphan 作业 |
+| 成员访问模式 | 权限：security 层级 + `org_data_permissions`/`org_permission_sets` | `org_members.access_mode`（展示/能力标记，待确认） | 成员投影服务 | 非授权来源；消费审计后可标 deprecated |
+
+### 9.4 OMC 任务与 D-OD 增量（并入 §8.5 / §8.6）
+
+| 增量任务 | 内容 | 验收 |
+|---|---|---|
+| OMC-P0-3 | 建立对象级 `legacy_tables` 注册表（旧 `org_hierarchy`、旧 parent 树、`path/level` 派生列），回写 S1~S10 与 D-OD9~D-OD12 决策日志 | 注册表无遗漏；决策 hash 可查；`org_model_lint` 读取该注册表 |
+| OMC-P1-4 | 补齐 `org_unit`/`org_members` 关系声明与多态 `target_constraint`；扩展 `orgs.deletion_policy` restrict 覆盖（含 security/legal/role/version/node/adjustment item）；hcm_org 子类型词表 parity；修正 `employee.org_id` 描述 | `org_model_lint` 抓漏（删任一 relation/约束即失败）；删除拒绝测试覆盖新表 |
+| OMC-P1-5 | `deprecated` + `projection_source` 补齐：`org_unit.manager_employee_id`、`employee.org_id/position_id/manager_employee_id`、`employee.position`、`assignment.legacy_position_title`；明确 `manager_ref` 为快照语义 | 字段清单测试；`declaration_gate`/UI 校验 0 错误；无行为变更 |
+| OMC-P2-3 | 读 helper 按语义收敛（employer / home org unit / manager / as_of manager），歧义 `org_id` 用例清零；grep 门禁基线 | 新代码无用例直接读投影列拼 as_of；grep 基线只降不升 |
+| OMC-P3-4 | parity 作业扩展：`manager_ref` ↔ 角色区间、`employee.*` ↔ 主职 `assignment`、镜像存在性 ↔ policy、`access_mode` 权限消费审计 | 报告生成；故障注入测试；消费审计结论落决策日志 |
+
+| ID | 建议裁定 | 理由/落地 |
+|---|---|---|
+| D-OD9 | 人员归属 canonical=`employment.legal_entity_id`（法人）+ `assignment` 主职行（组织/岗位/直属主管）；`employee.*` 为只读投影 | 消除三层重复写入口；投影唯一写手 |
+| D-OD10 | 负责人四概念分离；`org_unit.manager_employee_id` 标 deprecated；`org_entity_versions.manager_ref` 为版本快照、不得反推 | 防止双写与 as_of 口径漂移 |
+| D-OD11 | 多态引用采用 `application` enforcement + `target_constraint` + 应用层删除 restrict/orphan 作业；不生成伪 FK | 与身份专项一致；避免破坏 polymorphic 语义 |
+| D-OD12 | `org_members.access_mode` 不参与授权判定（定位为展示/能力标记）；若审计发现被权限消费，先快照后移除消费再退场 | 保证权限快照 0 差异；`is_manager` 不复活 |
+
+### 9.5 验收补充（AC-OMC-7 ~ AC-OMC-11）
+
+- AC-OMC-7：四类组织引用语义命名与 helper 明确，新代码无歧义裸 `org_id`（grep 基线只降不升）；
+- AC-OMC-8：组织负责人/岗位汇报/直属主管/历史快照四概念读口径分离；as_of 负责人仅来自角色区间；投影列无第二写入口；
+- AC-OMC-9：`org_unit`/`org_members` 关系声明与删除 restrict 覆盖完整，多态引用有 `target_constraint` 与 orphan 检查；删任一即 `org_model_lint` 失败；
+- AC-OMC-10：hcm_org 子类型词表 0 漂移；`employee.*` ↔ 主职 `assignment`、`manager_ref` ↔ 角色区间 parity 0 差异；
+- AC-OMC-11：`org_members.access_mode`/`is_manager` 授权消费审计完成并有测试/决策记录，明确其非授权真源定位。
+
+### 9.6 非目标（本节）
+
+- 不重命名/物理删除任何既有列（含 `employee.org_id`、`org_unit.org_type`、旧 `org_hierarchy`）；
+- 不新增权限来源、不改变权限解析语义、不新增物理 FK 触发器；
+- 不做 `org`/`org_unit` 物理合表、不做 `employee`/`assignment` 合表；
+- 不扩大 §8 的 OMC 阶段与开关目标（仍为先 management 后 security、切换后默认 new）。

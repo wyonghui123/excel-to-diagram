@@ -6,6 +6,7 @@
 
 ## （根目录） (493)
 
+- [组织域统一模型实施规格（OD-P0 ~ OD-P4）](spec-org-domain-unification-2026-12-18.md) · 913 行 · 2026-12-22
 - [主数据身份与角色模型单一事实规格（Identity & Role SSOT，2026-12-22）](spec-masterdata-identity-role-ssot-2026-12-22.md) · 729 行 · 2026-12-22
 - [企业级主数据治理与跨域边界实施规格（EM-P0 / EM-P1）](spec-masterdata-enterprise-followup-2026-12-18.md) · 696 行 · 2026-12-22
 - [主数据对象模型单一事实实施规格（Domain SSOT，2026-12-22）](spec-masterdata-domain-ssot-2026-12-22.md) · 378 行 · 2026-12-22
@@ -22,7 +23,6 @@
 - [设备装配 BOM（as-maintained）启用规格（实施规格 v1.0，2026-12-20）](spec-equipment-bom-2026-12-20.md) · 389 行 · 2026-12-20
 - [质量模块 · 主数据研究（研究 v1.0，2026-12-20）](research-quality-master-data-2026-12-20.md) · 161 行 · 2026-12-20
 - [组织管理页多类型 / 多架构 / 多视角升级实施规格（OM-UI-P0 ~ OM-UI-P4）](spec-org-management-multiview-2026-12-19.md) · 1307 行 · 2026-12-19
-- [组织域统一模型实施规格（OD-P0 ~ OD-P4）](spec-org-domain-unification-2026-12-18.md) · 839 行 · 2026-12-19
 - [HCM 劳动力主数据 P1 实现规格（T07 / T08）](spec-hcm-labor-p1-implementation-2026-12-19.md) · 133 行 · 2026-12-19
 - [HCM 劳动力主数据规格（盘点 · 对标差距 · 单一事实审视）](spec-hcm-labor-master-data-2026-12-19.md) · 648 行 · 2026-12-19
 - [供应链 · 销售相关主数据研究（研究 v1.0，2026-12-19）](research-scm-sales-master-data-2026-12-19.md) · 185 行 · 2026-12-19
