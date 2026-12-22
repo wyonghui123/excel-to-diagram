@@ -1,6 +1,6 @@
 # DocFlow 元数据驱动与平台能力补齐实施计划与任务拆解（2026-12-22）
 
-> 状态：实施中（S0–S7 已落码：S7-01/02/03/04/05/06/07/08 完成；S7-07 前端单测因 worktree 缺 node_modules 未运行；S8 待实施）
+> 状态：已完成（S0–S7 已落码：S7-01~08 完成；S7-07 前端单测因 worktree 缺 node_modules 未运行；S8 评估备忘与 4 项 trigger_gates 已登记，不落运行逻辑）
 > 对应规格：[spec-doc-flow-metadata-platform-2026-12-22.md](./spec-doc-flow-metadata-platform-2026-12-22.md)
 > 执行分支建议：独立 worktree（如 `docflow-plan-worktree`，分支 `agent/docflow-plan`），不写脏主工作树。
 > 单一事实：代码/配置/迁移/schema > ADR > 既有 owner spec > 规格/本计划 > TODO/派生摘要。任务只引用 owner 与证据，不复制实现口径。

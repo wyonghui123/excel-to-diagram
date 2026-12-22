@@ -116,6 +116,8 @@ def test_record_evidence_and_config_errors(tmp_path):
         '# quality\n', encoding='utf-8')
     (root / 'docs/specs/spec-saas-transport-agent-governance-2026-12-20.md'
      ).write_text('# saas\n', encoding='utf-8')
+    (root / 'docs/specs/spec-doc-flow-metadata-platform-2026-12-22.md'
+     ).write_text('# doc-flow\n', encoding='utf-8')
     config = (REPO_ROOT / 'meta/config/trigger_gates.yaml').read_text(
         encoding='utf-8')
     config_path = root / 'meta/config/trigger_gates.yaml'
@@ -146,3 +148,25 @@ def test_record_evidence_and_config_errors(tmp_path):
     missing = tmp_path / 'missing'
     missing.mkdir()
     assert tg.main(['--root', str(missing), '--json']) == 2
+
+
+def test_l25_s8_doc_flow_evaluation_gates_registered(tmp_path):
+    """[L25 S8] 四项评估门禁仅登记（manual pending），不自动实现。"""
+    db_path = tmp_path / 'empty.db'
+    _db(db_path)
+    report = tg.run_trigger_gates(REPO_ROOT, db_path=str(db_path))
+    assert report['ok'] is True, report['issues']
+    gates = {item['gate_id']: item for item in report['gates']}
+    for gate_id in (
+            'TG-L25-S8-01-tail-difference',
+            'TG-L25-S8-02-uom-translator',
+            'TG-L25-S8-03-org-scope',
+            'TG-L25-S8-04-lineage-visualization'):
+        gate = gates[gate_id]
+        assert gate['triggered'] is False, gate_id
+        assert gate['stage'] == 'registered'
+        assert gate['next_action'] == 'register_only'
+        assert gate['auto_implement'] is False
+        assert gate['decision_record'] is None
+    assert (REPO_ROOT
+            / 'docs/specs/research-doc-flow-s8-evaluation-2026-12-22.md').exists()
