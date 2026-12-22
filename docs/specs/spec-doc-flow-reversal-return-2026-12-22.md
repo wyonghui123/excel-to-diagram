@@ -71,6 +71,7 @@
 | 基线规则 | `platform_baseline.yaml` 已有 `customer_invoice_to_credit_memo`、`return_shipment_line_to_credit_memo` 等规则声明 | 无逆向/退货专项校验、simulate、守恒/可退量守卫与下游阻断验收 |
 | 退货对象 | 方案 A 已在 end-to-end spec 冻结（交付单 + `return` 类别） | 退货正向链路（退货交货→退货收货→检验/贷项）未纳入 DocFlow 规则验收与可退量守卫 |
 | 预检/试算 | `simulate` 仅覆盖正向派生（含聚合/表单服务） | 无红字/冲销 preview；无退货可退量/超退预览 |
+| 通用累计统计 | 底层有 `v_doc_flow_consumed_qty`（按租户/源行/池聚合 `Σ active normal − Σ active red`）；引擎 `DocFlowState` 计算 `source_qty/consumed_qty/open_qty`；`list_sources` 返回 `quantity/consumed_qty` 并按差值过滤未结 | 无通用“累计已xx”指标契约/API：未抽象 `returned/reversed/red/counter/reconciled` 等指标、无统一 `basis/used/remaining/breakdown` 返回、无按原单行维度（origin line）的通用累计查询 |
 | UI | 工作台覆盖规则/校验/试算/版本/基线 diff/XML | 无红字标识与策略、退货来源/可退量守卫展示、冲销影响预检与追溯联动 |
 
 ---
@@ -190,6 +191,82 @@
 
 写入审计（复用既有 `audit_logs` 结构，additive 字段或 details）至少包含：`actor`、`tenant_id`、`rule_id`、`rule_version`、`flow_kind`、`tier`、`original_edge_id`、`target_bo/id`、`origin_ref`、`qty`、`anchor`、`idempotent`、`before_hash/after_hash`。预检/模拟不写审计（或仅按访问日志策略记录只读）。
 
+### 5.5 通用累计已 xx 统计契约（Cumulative Metrics）
+
+**定位**：把“累计已耗/已退/已红字/已冲销/已对账……”统一为 DocFlow 边事实上的**只读指标查询能力**，避免 preview、派生引擎、列表页、追溯页各写一套 SQL/公式；本能力只读，不写边/单据，不引入第二套事实源。
+
+**既有基础（可复用）**
+
+- `v_doc_flow_consumed_qty`：当前唯一通用聚合视图，按 `(tenant_id, source_bo, source_id, source_item, pool)` 输出 `consumed_qty = Σ(active normal) − Σ(active red)`；`doc_flow_service.list_sources`/`query_sources` 用其与源行数量相减得到未结量；`doc_flow_derive_engine` 的 `DocFlowState` 使用同一口径做 Σ 校验。
+- 派生引擎/冲销原语已有局部累计守卫（如红字/对冲前缀、可退/可冲比较），但未抽象为公共指标层。
+
+**目标组件（建议 `meta/core/doc_flow_metrics.py` + 只读 API）**
+
+统一查询输入（`CumulativeQuery`）：
+
+| 参数 | 说明 |
+|---|---|
+| `tenant_id` | 必填，租户隔离；平台基线 `0` 与租户覆盖按既有规则 |
+| `metric` | 指标注册名：`consumed`（已耗）、`red`（累计红字）、`reversed`（累计已冲销/作废）、`counter`（累计反向调整）、`returned`（累计已退）、`reversible`（可冲量，派生指标）、`returnable`（可退量，派生指标）；后续可扩展 `invoiced/received/reconciled` 等域指标 |
+| `subject` / `basis` | 统计主体：`source_line`（`source_bo/id/item/pool`，默认边视图维度）或 `origin_line`（原单类型/ID/行 + 可选退货类别）；可带 `rule_id`/`flow_kind`/状态过滤 |
+| `base_qty`（可选） | 基准量；可由源行/原单行适配器解析（调用方未传时需提供可解析的原单引用字段映射） |
+| `filters` | `status`（默认仅 `active`，`reversed` 单独统计/排除）、`edge_kind`、`quantity_sign`、`date_from/to`（若历史能力就绪）；默认排除 `reversed` 边、不跨租户/跨池串扰 |
+
+统一输出（向后兼容 `list_sources` 的 `consumed_qty/open_qty`）：
+
+```json
+{
+  "metric": "returned",
+  "subject": {"bo": "delivery", "id": "123", "item": "10", "pool": "default"},
+  "basis": {"doc_type": "delivery", "doc_id": "123", "line_id": "10"},
+  "base_qty": 10.0,
+  "used": 4.0,
+  "remaining": 6.0,
+  "breakdowns": [
+    {"edge_kind": "normal", "quantity_sign": "normal", "status": "active", "qty": 4.0},
+    {"edge_kind": "normal", "quantity_sign": "red", "status": "active", "qty": 0.0}
+  ],
+  "excluded": {"reversed_qty": 0.0, "other_pool_qty": 0.0},
+  "warnings": [],
+  "as_of": "2026-12-22T12:00:00+08:00"
+}
+```
+
+**指标定义（目标注册表，引擎/校验/UI 共用）**
+
+| metric | 计算口径（只读聚合边事实） | 典型用途 |
+|---|---|---|
+| `consumed` | `Σ(active normal.qty) − Σ(active red.qty)`（按源行+池，等价既有视图） | 列表未结量、Σ 校验、重派判断 |
+| `red` | `Σ(active red.qty)`（按原边/原单口径） | 累计已红字、超红校验、追溯/列表 |
+| `reversed` | `Σ(status='reversed' 的原边数量)` 或反转历史明细（按原边/原单口径） | 累计已冲销/取消统计、审计展示 |
+| `counter` | `Σ(active counter 边数量)`（按原边/原单口径；若 B 档列为规则例外） | 部分冲销/调整累计 |
+| `returned` | 退货正向规则产生的 `normal` 边行数量，按 `origin_line`（原单/原行）汇总；不含 `reversed` | 累计已退、可退量守卫、超退提示 |
+| `reversible` | `consumed` 基线 − `red` − `counter`（同原边/同源行可冲量，口径与 Q-RR-02/04 冻结对齐） | 红字/冲销 preview、超量校验 |
+| `returnable` | `base_qty − returned`（可选按域扣减已红字/冲销，冻结后参数化） | 退货 preview、列表“可退”、超退校验 |
+
+**原单行维度（`origin_line`）绑定契约**
+
+- 边表不新增业务原单列（保持 append-only/边表结构不变）；`returned`/`returnable` 等按原单维度的累计通过规则声明的**来源绑定适配器**解析：规则新增 additive 映射（如 `origin_ref_fields: {origin_doc_type, origin_doc_id, origin_line_id}`，或复用目标/源表既有字段映射）把退货目标行关联到原单行，再由 `doc_flow_metrics` 聚合退货规则 normal 边；
+- 若某域无法无歧义 JOIN 原单行（跨表、按批次/合并），必须由规则显式声明口径并在 preview 返回 `basis_unresolved` warning/错误，禁止静默按单头或全局汇总；
+- 同源多池/多退货规则必须分别统计并在 `breakdowns` 分桶，不能把不同池、不同退货流程的已退量混加（除非规则配置显式合并维度）。
+
+**API 与消费方**
+
+- 只读接口（建议）：`POST /api/v2/doc-flow/metrics/query`（或详情 `GET .../metrics?metric=...`），权限 = 对 `subject/source` BO 读；支持批量 `subjects` 供列表/追溯页一次查询，返回统一 envelope；不写库、不取号、不写审计（按普通只读访问策略）。
+- 所有消费方必须复用同一能力，禁止复制公式：
+  - `list_sources/query_sources` 继续返回 `consumed_qty/open_qty`，并新增/可选返回 `used/remaining/breakdowns`；
+  - `simulate/preview` 展示 `returnable`/`reversible` 及各桶 breakdown；
+  - `DocFlowRuleWorkbench`/追溯页统一调用 metrics 查询展示“累计已退/已红字/已冲销/可退/可冲”；
+  - 运行期校验（`returnable_guard`/`reversible` 守恒）与展示使用同一口径，避免 UI 与落库判定不一致。
+- 性能：按 `(tenant_id, source_bo, source_id, source_item, pool)` 走既有索引/物化缓存实现；批量查询合并一次聚合，禁止 N+1 逐行 SQL；数量口径统一 Decimal/浮点 EPSILON（沿用现有 `_QTY_EPSILON`）。
+
+**错误/告警（目标）**
+
+- `DOC_FLOW_METRIC_UNKNOWN`：未注册指标名；
+- `DOC_FLOW_METRIC_BASIS_UNRESOLVED`：原单行/基准量无法解析（缺映射、跨表冲突、多义）；
+- `DOC_FLOW_METRIC_OVER_BASIS`：运行期写入校验 `used > base_qty`（数量守恒/超退/超红统一拦截）；
+- 只读展示场景可降级为 `warnings`（`basis_unresolved`），但写路径校验必须 fail-closed。
+
 ---
 
 ## 6. 实施切片（S9 候选，评审后启动）
@@ -197,7 +274,7 @@
 | 切片 | 范围 | 关键文件 | 退出条件 |
 |---|---|---|---|
 | **S9-0 冻结与守卫** | 评审冻结 Q-RR-01..06；定义字段契约、错误码、红字锚/守恒公式、退货来源引用/可退量口径；增加字段消费者/守卫登记 | 本 spec、`doc_flow_rule.yaml` 规划、`doc_flow_rule_fields.py` | 字段/错误码/场景矩阵评审通过；无运行代码改动 |
-| **S9-1 逆向预检与校验** | 规则校验 V-RR-01..08；只读 reversal preview + returnable preview + simulate 扩展（零写入）；权限 helper | `doc_flow_rule_validation.py`、`doc_flow_service.py`、`doc_flow_api.py`、`doc_flow_reversal.py` 只读封装 | 非法规则发布拒绝；preview 覆盖 A/B/C、可退量与下游阻断；simulate 零写入；单测/API/权限测试通过 |
+| **S9-1 逆向预检、校验与通用累计指标** | 规则校验 V-RR-01..08；只读 reversal preview + returnable preview + simulate 扩展（零写入）；新建只读累计指标查询（`consumed/red/reversed/counter/returned/reversible/returnable`，统一 envelope/批量）；权限 helper | `doc_flow_metrics.py`（新）、`doc_flow_rule_validation.py`、`doc_flow_service.py`、`doc_flow_api.py`、`doc_flow_reversal.py` 只读封装 | 非法规则发布拒绝；preview 覆盖 A/B/C、可退量与下游阻断；metrics 各指标/空值/跨池/批量/零写入一致；simulate 零写入；单测/API/权限测试通过 |
 | **S9-2 声明式红字/部分调整派生** | `flow_kind/reversal_*` 字段落 schema/store/normalize/hash/迁移（下一编号 additive，不动边表）；引擎 red_adjust 分支同事务创建目标并调用冲销原语；幂等/守恒/循环防护 | `doc_flow_rule.yaml`、`doc_flow_rule_store.py`、`doc_conversion_contract.py`、`doc_flow_derive_engine.py`、`doc_flow_batch_engine.py`、新迁移 | 同事务回滚测试；C(及登记例外 B) 边与锚正确；重放幂等；超量/超红/循环拒绝；旧 normal 规则零回归 |
 | **S9-3 退货独立正向与试点** | 方案 A 退货正向链路（销售退货交货→退货收货/检验等）规则化试点；`origin_ref_required/returnable_guard` 守卫与追溯；贷项红字从退货/发票触发；换货链路不自动互冲 | 试点域 `platform_baseline.yaml`、退货/下游 wrapper（如有 flag）、测试 | 退货只写 normal 正向边、不污染原池；超退/缺原单拒绝；下游不双扣；与既有服务行为等价；灰度回滚路径测试 |
 | **S9-4 UI 与收口** | 工作台字段控件、preview/可退量面板、追溯链接、错误码提示；文档/索引/验收证据 | `DocFlowRuleWorkbench.vue`、`docFlowService.js`、Vitest/API 测试、文档 | 前端/后端测试通过；AC-RR 证据齐全；知识入口检查通过 |
@@ -222,6 +299,7 @@
 | AC-RR-12 | 权限/租户/审计 | 缺源读/目标创建/冲销权限被拒 `DOC_FLOW_FORBIDDEN`；跨租户拒绝；写审计字段完整 |
 | AC-RR-13 | 试点等价与回滚 | 试点域新旧实现输出/边/金额/数量一致；flag/配置回退后旧路径不变 |
 | AC-RR-14 | 旧库兼容 | 既有 `doc_flow_reversal`/`doc_flow_edges`/API/规则/包/迁移测试全部通过；新迁移幂等可回滚 |
+| AC-RR-15 | 通用累计统计 | 同一 `CumulativeQuery` 可返回 `consumed/red/reversed/counter/returned/reversible/returnable` 的 `base_qty/used/remaining/breakdowns`；列表/preview/追溯/引擎校验口径一致；跨池/跨规则不串扰；批量查询无 N+1；只读 API 零写入；无原单映射时写路径失败关闭、展示给 warning |
 
 ---
 
@@ -235,6 +313,7 @@
 | Q-RR-04 | 退货可退基准口径：原交付/销售数量 − 累计已退；是否再扣已红字/已冲销？跨交付/分次退货如何累计？ | 默认按原单行：`可退 = 原量 − 已退`，红字/冲销作为独立口径联动展示（是否扣减按域冻结）；禁止只按单笔数量校验 |
 | Q-RR-05 | 部分退货/红字的金额/币种/尾差处理（与 S8-01 尾差决策联动） | 数量守恒/可退量优先；红字金额按比例或显式字段映射；尾差服从 S8-01 冻结口径 |
 | Q-RR-06 | 红字/冲销与退货追溯的审计存储：复用现有 `audit_logs` details 还是新增结构？是否需要记录原边/原单快照 hash？ | 优先复用 `audit_logs` + details JSON，避免新表；需要 before/after hash 与锚/原单引用 |
+| Q-RR-07 | 通用累计指标的注册/扩展边界：指标注册表放在 core Python（`doc_flow_metrics.py`）还是元数据 YAML（租户可配口径）？原单行绑定用规则 additive 映射字段还是平台视图适配器？ | 首期 core 注册表 + 规则字段映射（简单可测）；跨域如需配置化再迁移 YAML，但必须保持单一聚合实现与同一返回值 envelope |
 
 ---
 
