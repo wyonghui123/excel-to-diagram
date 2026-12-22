@@ -170,7 +170,7 @@
 - 2026-12-22 补充：`ps` health 增加 WBS 质量指标 `project_task_total`、`project_task_parent_orphan`、`project_task_parent_cross_project`、`project_task_project_orphan`（覆盖父节点孤儿、跨项目父节点、所属项目孤儿）；`document_type` 的 `master_data_profile.sharing` 由 `shared` 修正为 `tenant`（与其 `tenancy: tenant` 一致），`masterdata_registry --check` 现通过。
 - 2026-12-22 补充：v174 项目类型种子纳入 MG-03 回放（`SEED_MANIFEST`：`ps_project_type_v174` / `type_definitions` / 自然键 `scope_bo,level,code` / 4 行），`masterdata_seed_gate` 支持迁移声明 `REPLAY_SCHEMA_SQL` 作为空库回放前置建表，`--replay` 验证首次与二次播种幂等通过。
 - 2026-12-22 补充：类型字典删除引用保护纳入 `projects.project_type_id`（`document_type_guard_service` / `type_definition_guard_service` 与回归测试）；项目类型修改冻结由 schema `semantics.immutable` 与 `state_field_policies`（active/closed 只读）承担，停用引用观测由 `ps` health `project_type_inactive` 承担。
-- 仍待后续：项目模板/WBS 模板与编码掩码（新配置对象，需单独设计）。
+- 仍待后续：项目模板/WBS 模板与编码掩码（新配置对象，需单独设计），已登记 `docs/TODO_LONGTERM.md` L24.1。
 
 ## 6. 主要参考来源
 

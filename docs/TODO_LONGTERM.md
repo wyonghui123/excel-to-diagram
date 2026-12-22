@@ -170,6 +170,7 @@
 
 | 日期 | 变更人 | 变更内容 |
 |------|--------|----------|
+| 2026-12-22 | AI Assistant | **新增 L24 主数据治理全量盘点与 Backlog**: 记录 PS 项目/WBS 模板与编码掩码（24.1）、全量主数据候选纳管 22 项（24.2）、配置/参考边界 40 项（24.3）、分类冲突 6 项（24.4）、健康指标扩容（24.5）与存量门禁清理（24.6） |
 | 2026-12-20 | AI Assistant | **新增 L22 多租户 SaaS Transport 控制面与 AI Agent 治理**: 细化 spec `docs/specs/spec-saas-transport-agent-governance-2026-12-20.md`（薄控制面/审批策略/舰队渐进发布/制品供应链/Agent 治理/任务 TG-0..TG-3/验收矩阵）；Phase 0 可先启动，Phase 1+ 受 ADR-0002 D6 触发判定约束 |
 | 2026-12-20 | AI Assistant | **L18 18.1/18.2 完成**: `drift_check` 修复系统列误报/跳过视图与运行期表/尊重 `--local`/`--strict` 仅对基线外新增 drift 阻断；新增 `drift_check_baseline.json` 存量豁免与 CI `Schema drift guard`；刷新 `.drift_report.json`；`schema_lint` 增 LINT-9 单库裸表名唯一性守卫 + `test_drift_and_table_naming.py` |
 | 2026-12-20 | AI Assistant | **L18 18.3/18.4/18.5 完成**: 删除死字段 `MetaField.data_quality_rules`（`skip_auto_menu` 已实现）；`server.py` 明确自动菜单 INSERT OR IGNORE → 手工声明 UPSERT 覆盖的单一归属/顺序约定；复核 `allowed_platform_modules` 加载期强制（APP-002/FR-011）为既有实现 |
@@ -598,6 +599,30 @@
 - [ ] **23.21 质量 P3**：动态抽样切换/跳批、行级多仪器校准、校准到期提醒/失准影响回查、UOM 换算、category/site 主数据按业务立项。
 - [ ] **23.22 治理 Phase 2/3**：TG-2.1..2.6（CP 回滚对称/租户升级预览/迁移续跑依赖/OTel SLO DLQ/WORM 与租户恢复/环境差异密钥引用/Schema 演进）与 TG-3.1..3.3（CLI/SDK/租户模拟器/发布者门户）。
 - 验收：触发立项后按对应 spec 验收；未触发保持本清单记录。
+
+---
+
+## L24: 主数据治理全量盘点与 Backlog（2026-12-22 盘点）
+
+> 来源：对全部 schema 的主数据画像（77 个 `required_first_batch` 对象）以及运行态健康、种子与门禁的综合盘点；本轮只登记 backlog，不要求立即实施。
+> 关联：`docs/specs/research-ps-masterdata-head-products-2026-12-21.md`、`docs/specs/spec-masterdata-enterprise-followup-2026-12-18.md`（EM-P2-1）。
+
+### 当前基线（已具备，勿重复建设）
+
+- 77 个首批对象均具备 `master_data_profile` 与 `ui_view_config`；`masterdata_registry --check`、`lint_metamodel --master-data`、`masterdata_meta_gate --strict` 均通过。
+- 画像分布：kind `business 35 / core 25 / configuration 10 / reference 7`；sharing `tenant 75 / shared 2`（`reason_code`、`stock_segment_stocking_policy`，与共享表白名单/tenancy 一致；`org_functions` 的 tenancy exempt 属允许口径）。
+- 域覆盖：17 个声明域中 14 个有对象；`procurement`、`contract`、`configuration` 当前为 0。
+- MDM 采用：12 个对象具备 `cde_fields`/`mastered_by`，13 个具备 `dq_rules`；18 个对象显式 `change_fields`，其余默认按 CDE 生效。
+
+### Backlog（按需立项）
+
+- [ ] **24.1 PS 项目模板 / WBS 模板与编码掩码**：来自头部产品研究（SAP/Oracle/Workday）；WBS 模板、项目模板与项目/任务编码掩码需业务确认后单独设计（模板对象、版本化、类型绑定、实例化复制与编码生成复用 `number_sequence`/`document_type`），未立项前不新增 schema。
+- [ ] **24.2 全量主数据候选纳管（EM-P2-1）**：22 个 `semantics.category=master_data` 尚未声明 `master_data_profile`——`benefit_*` 10、`payroll_*` 2、`skill_*` 4、`rating_scale*` 2、`expense_budget`、`expense_corporate_card`、`asset_financial_link`、`contract_type`；逐域确认 kind/domain/owner/sharing 后纳入 scope 并形成覆盖率门禁。
+- [ ] **24.3 配置/参考候选边界评估**：40 个 `business_config`/`configuration` 未纳管对象（含 `task_template`、`wave_template`、`expense_policy`、`decision_*`、`customer_credit_profile`、`fulfillment_routing_rule`、`piece_rate_rule*`、agent/governance/release 配置等）；先裁定「配置主数据 vs 平台内部运行配置」，禁止把运行配置误登记为主数据。
+- [ ] **24.4 分类冲突待裁定**：6 个 `bo_category=master_data` 但 `semantics.category` 非 master_data 的对象（`rebate_accrual_calendar`、`rebate_condition`、`rebate_contract`、`rebate_contract_type`、`rebate_eligibility`、`rebate_settlement_calendar`），需业务确认是主数据、配置还是单据。
+- [ ] **24.5 健康指标扩容**：当前 7 个 collector 域、9 张业务表有运行态指标；`item` / `finance` / `organization` / `platform_reference` / `retail` / `warehouse` / `workforce` 无指标，`asset` / `party` / `production` / `quality` / `transport` 仅部分对象覆盖；按域补只读的未分类/孤儿/停用/到期指标。
+- [ ] **24.6 存量门禁清理**：MG-03 仍有 5 个历史 seed YAML 未声明 migration/table/natural_key（`pricing`、`reverse_policy`、`strategic_contract_clause_triggers`、`tm_masterdata`、`wms_masterdata`）；MG-04 基线仍有 `pack_spec` 权限种子与历史迁移菜单待盘点；MG-07 的 `equipment_status_service` 枚举副本为既有告警。
+- 验收：按项触发立项；未触发时保持 backlog，不改变现有 77 个首批对象与门禁结果。
 
 ---
 
