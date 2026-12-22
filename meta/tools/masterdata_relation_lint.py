@@ -40,6 +40,13 @@ RULES = (
     'IDR-REL-07', 'IDR-REL-08',
 )
 
+#: 规则元数据（MD-META-05：ssot_lint 统一输出 rules[]，新增规则必须同步登记）
+RULE_META: Dict[str, Dict[str, str]] = {
+    rule: {'severity': 'ERROR', 'owner': 'domain-identity',
+           'source': 'meta/tools/masterdata_relation_lint.py'}
+    for rule in RULES
+}
+
 IDENTITY_OBJECTS = (
     'party', 'party_relation', 'customer_account', 'vendor_account',
     'carrier', 'person_profile', 'employee', 'user', 'resource',

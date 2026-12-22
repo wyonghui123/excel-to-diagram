@@ -391,10 +391,10 @@ python -m meta.tools.agent_done --root . --tests <related tests> --json test_tem
 
 ### 8.4 细化实施（不改运行期业务语义）
 
-**P0（元数据治理报告，不改行为）**
-- 新增 `meta/config/artifact_registry.yaml`：登记 10 个生成物的输入、generator、check 命令、owner、`runtime_consumed`、`readonly`；补一条测试断言 `meta/generated/*` 与注册表一一对应、命令存在。
-- `ssot_lint --json` 增加 `artifacts` 摘要（未登记/漂移非 0）与各 pack `rules[]` 元数据（id/severity/owner/source）；不改变既有 `packs/checks/summary` 兼容字段。
-- 导出豁免台账（org 豁免 + org_scope + merge/relation 豁免）到报告，附 owner/到期；先记录现状，不阻断。
+**P0（元数据治理报告，不改行为；2026-12-23 已实施）**
+- [x] 新增 `meta/config/artifact_registry.yaml`：登记 10 个生成物的输入、generator、check 命令、owner、`runtime_consumed`、`readonly`、`precommit_hook`；`collect_artifact_report` 校验一一对应与命令可解析（`entry_count=10, generated_files=10, unwired=8`）。
+- [x] `ssot_lint --json` 增加 `artifacts` 摘要与各 pack `rules[]` 元数据（id/severity/owner/source/count；pack 模块必须声明 `RULE_META`，缺失 fail-closed）；保留既有 `packs/checks/summary` 兼容字段。
+- [x] 导出 `exemptions` 豁免台账（org 代码豁免 30 + `org_scope_exemptions.yaml` 38 = 68，附 owner/expiry 现状，`missing_owner=68` 待 P1 补齐）；测试 `test_ssot_lint.py` 18 passed。
 
 **P1（豁免迁移与漂移门禁统一）**
 - 将 `metadata_model_lint.py` 四个硬编码豁免字典迁移到声明载体：L-M8 走 `relation_exempt_reason`（与关系契约 P1 同步）；L-M4/L-M5 走对象/字段声明位或带 `owner/expiry` 的集中 registry（评审选定，禁止再新增第三套清单）。

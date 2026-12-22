@@ -42,6 +42,26 @@ from meta.core.yaml_loader import get_yaml_schema_dir  # noqa: E402
 
 RULES = ('L-M1', 'L-M2', 'L-M3', 'L-M4', 'L-M5', 'L-M6', 'L-M7', 'L-M8')
 
+#: 规则元数据（MD-META-05：ssot_lint 统一输出 rules[]，新增规则必须同步登记）
+RULE_META: Dict[str, Dict[str, str]] = {
+    'L-M1': {'severity': 'ERROR', 'owner': 'platform-metadata',
+             'source': 'meta/tools/metadata_model_lint.py'},
+    'L-M2': {'severity': 'ERROR', 'owner': 'platform-metadata',
+             'source': 'meta/tools/metadata_model_lint.py'},
+    'L-M3': {'severity': 'ERROR', 'owner': 'platform-metadata',
+             'source': 'meta/tools/metadata_model_lint.py'},
+    'L-M4': {'severity': 'ERROR', 'owner': 'platform-metadata',
+             'source': 'meta/tools/metadata_model_lint.py'},
+    'L-M5': {'severity': 'ERROR', 'owner': 'platform-metadata',
+             'source': 'meta/tools/metadata_model_lint.py'},
+    'L-M6': {'severity': 'ERROR', 'owner': 'platform-metadata',
+             'source': 'meta/tools/metadata_model_lint.py'},
+    'L-M7': {'severity': 'ERROR', 'owner': 'platform-metadata',
+             'source': 'meta/tools/metadata_model_lint.py'},
+    'L-M8': {'severity': 'ERROR', 'owner': 'platform-metadata',
+             'source': 'meta/tools/metadata_model_lint.py'},
+}
+
 #: 组织域 schema 文件标签（与 validate_ui_view_config 作用域一致）
 _DOMAIN_LABELS = ('employee.yaml',)
 #: 非对象声明文件（顶层无对象 id）

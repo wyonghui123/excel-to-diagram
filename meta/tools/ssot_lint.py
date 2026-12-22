@@ -19,6 +19,14 @@
 兼容旧 CLI 别名：``python -m meta.tools.org_model_lint`` 与
 ``python -m meta.tools.masterdata_relation_lint`` 保持原入口与输出。
 
+[MD-META P0 2026-12-23] 报告新增：
+
+- ``packs.<id>.rules[]``：规则元数据（id/severity/owner/source/count）；
+- ``artifacts``：``meta/config/artifact_registry.yaml`` 与 ``meta/generated/**``
+  一一对应校验摘要（missing/orphaned/unwired/errors）；
+- ``exemptions``：豁免台账（org 代码豁免 + org_scope_exemptions.yaml +
+  schema relation/merge 豁免，附 owner/expiry 现状）。
+
 用法::
 
     python -m meta.tools.ssot_lint
@@ -101,6 +109,233 @@ DOMAIN_PACKS: Dict[str, DomainPack] = {
 #: 平台必需域 pack（删除注册项即失败）
 REQUIRED_PACK_IDS: Tuple[str, ...] = ('org', 'identity')
 
+#: 规则元数据必填键（MD-META-05）
+RULE_META_REQUIRED: Tuple[str, ...] = ('severity', 'owner', 'source')
+
+#: 生成物注册表（MD-META-03）
+ARTIFACT_REGISTRY_REL = 'meta/config/artifact_registry.yaml'
+ARTIFACT_REQUIRED_KEYS: Tuple[str, ...] = (
+    'path', 'inputs', 'generator', 'check', 'owner',
+    'runtime_consumed', 'readonly', 'precommit_hook',
+)
+
+
+def _command_exists(command: str, root: Path) -> bool:
+    """校验注册表中的 generator/check 命令可解析（python -m 模块或脚本存在）。"""
+    tokens = str(command or '').split()
+    if not tokens:
+        return False
+    if len(tokens) >= 3 and tokens[0].lower() in ('python', 'python3', 'py') \
+            and tokens[1] == '-m':
+        rel = tokens[2].replace('.', '/')
+        return (root / (rel + '.py')).is_file() or (
+            root / rel / '__init__.py').is_file()
+    for token in tokens:
+        if token.endswith('.py'):
+            return (root / token).is_file()
+    return False
+
+
+def collect_artifact_report(root: Path) -> Dict[str, Any]:
+    """校验 artifact_registry.yaml 与 meta/generated/** 一一对应（MD-META-03）。"""
+    errors: List[str] = []
+    entries: List[Dict[str, Any]] = []
+    registered: Dict[str, Dict[str, Any]] = {}
+    registry_path = root / ARTIFACT_REGISTRY_REL
+    raw: Any = None
+    if not registry_path.is_file():
+        errors.append('artifact_registry 缺失: %s' % ARTIFACT_REGISTRY_REL)
+    else:
+        from meta.core import yaml_compat
+        try:
+            raw = yaml_compat.safe_load(registry_path.read_text(encoding='utf-8'))
+        except Exception as exc:  # noqa: BLE001
+            errors.append('artifact_registry YAML 解析失败: %s: %s' % (
+                type(exc).__name__, exc))
+    items = raw.get('artifacts') if isinstance(raw, dict) else None
+    if raw is not None and not isinstance(items, list):
+        errors.append('artifact_registry 缺少 artifacts 列表')
+    for index, item in enumerate(items or ()):
+        if not isinstance(item, dict):
+            errors.append('artifacts[%d] 必须为映射' % index)
+            continue
+        path = str(item.get('path') or '').strip()
+        parts = path.replace('\\', '/').split('/')
+        if not path or '..' in parts or parts[:2] != ['meta', 'generated'] \
+                or len(parts) < 3:
+            errors.append('artifacts[%d] path 非法: %r' % (index, path))
+            continue
+        if path in registered:
+            errors.append('artifact 重复登记: %s' % path)
+            continue
+        missing_keys = [key for key in ARTIFACT_REQUIRED_KEYS if key not in item]
+        if missing_keys:
+            errors.append('artifact %s 缺少字段: %s' % (
+                path, ','.join(missing_keys)))
+        inputs = item.get('inputs')
+        if not isinstance(inputs, list) or not inputs or any(
+                not isinstance(source, str) or not source.strip()
+                for source in inputs):
+            errors.append('artifact %s inputs 必须为非空字符串列表' % path)
+        owner = str(item.get('owner') or '').strip()
+        if not owner:
+            errors.append('artifact %s 缺少 owner' % path)
+        for flag in ('runtime_consumed', 'readonly'):
+            if flag in item and not isinstance(item.get(flag), bool):
+                errors.append('artifact %s %s 必须为布尔值' % (path, flag))
+        for key in ('generator', 'check'):
+            command = item.get(key)
+            if not isinstance(command, str) or not command.strip():
+                errors.append('artifact %s 缺少 %s 命令' % (path, key))
+            elif not _command_exists(command, root):
+                errors.append('artifact %s %s 命令不可解析: %s' % (
+                    path, key, command))
+        if not (root / path).is_file():
+            errors.append('artifact 登记文件不存在: %s' % path)
+        entry = {
+            'path': path,
+            'inputs': list(inputs) if isinstance(inputs, list) else [],
+            'generator': str(item.get('generator') or ''),
+            'check': str(item.get('check') or ''),
+            'owner': owner,
+            'runtime_consumed': bool(item.get('runtime_consumed')),
+            'readonly': bool(item.get('readonly')),
+            'precommit_hook': item.get('precommit_hook'),
+        }
+        registered[path] = entry
+        entries.append(entry)
+    generated_dir = root / 'meta' / 'generated'
+    disk_files = sorted(
+        'meta/generated/' + path.name for path in generated_dir.glob('*')
+        if path.is_file() and not path.name.startswith('.')) \
+        if generated_dir.is_dir() else []
+    missing = [path for path in disk_files if path not in registered]
+    orphaned = [path for path in registered if path not in disk_files]
+    if missing:
+        errors.append('未登记生成物: %s' % ','.join(missing))
+    unwired = [entry['path'] for entry in entries
+               if not entry.get('precommit_hook')]
+    runtime_consumed = [entry['path'] for entry in entries
+                        if entry.get('runtime_consumed')]
+    return {
+        'registry': ARTIFACT_REGISTRY_REL,
+        'ok': not errors,
+        'entry_count': len(entries),
+        'generated_files': len(disk_files),
+        'missing': missing,
+        'orphaned': orphaned,
+        'unwired': unwired,
+        'runtime_consumed': runtime_consumed,
+        'entries': entries,
+        'errors': errors,
+    }
+
+
+def _collect_exemption_ledger(root: Path,
+                              packs: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """导出豁免台账（MD-META-06，P0 仅记录现状不阻断）。"""
+    items: List[Dict[str, Any]] = []
+
+    def add(rule: str, obj: str, path: str, reason: Any, carrier: str,
+            owner: Any = None, expiry: Any = None) -> None:
+        items.append({
+            'rule': rule,
+            'object': obj,
+            'path': path,
+            'reason': str(reason or ''),
+            'carrier': carrier,
+            'owner': owner,
+            'expiry': expiry,
+        })
+
+    for item in (packs.get('org') or {}).get('exemptions') or ():
+        if not isinstance(item, dict):
+            continue
+        add(str(item.get('rule') or ''), str(item.get('object') or ''),
+            str(item.get('path') or ''), item.get('reason'),
+            'code:meta/tools/metadata_model_lint.py')
+    from meta.core import yaml_compat
+    org_scope_path = root / 'meta' / 'schemas' / 'org_scope_exemptions.yaml'
+    if org_scope_path.is_file():
+        try:
+            org_scope = yaml_compat.safe_load(
+                org_scope_path.read_text(encoding='utf-8')) or {}
+        except Exception:  # noqa: BLE001 - 语法错误由 schema lint 报告
+            org_scope = {}
+        for item in (org_scope.get('exemptions') or ()
+                     if isinstance(org_scope, dict) else ()):
+            if not isinstance(item, dict):
+                continue
+            add('ORG_SCOPE', str(item.get('object') or ''), '',
+                item.get('reason'), 'meta/schemas/org_scope_exemptions.yaml',
+                item.get('owner'), item.get('expiry'))
+    schema_dir = root / 'meta' / 'schemas'
+    for path in sorted(schema_dir.glob('*.yaml')):
+        if path.name.startswith('_') or path.name == 'org_scope_exemptions.yaml':
+            continue
+        try:
+            text = path.read_text(encoding='utf-8')
+        except OSError:
+            continue
+        if 'relation_exempt_reason' not in text and \
+                'merge_exempt_reason' not in text:
+            continue
+        try:
+            raw = yaml_compat.safe_load(text) or {}
+        except Exception:  # noqa: BLE001
+            continue
+        if not isinstance(raw, dict):
+            continue
+        oid = str(raw.get('id') or path.stem)
+        carrier = 'meta/schemas/%s' % path.name
+        for field in raw.get('fields') or ():
+            if isinstance(field, dict) and field.get('relation_exempt_reason'):
+                add('REL-C-10', oid, 'fields.%s' % field.get('id', ''),
+                    field.get('relation_exempt_reason'), carrier)
+        for relation in raw.get('relations') or ():
+            if isinstance(relation, dict) and relation.get('merge_exempt_reason'):
+                add('IDR-REL-05', oid, 'relations.%s' % relation.get('id', ''),
+                    relation.get('merge_exempt_reason'), carrier)
+    by_carrier: Dict[str, int] = {}
+    by_rule: Dict[str, int] = {}
+    for item in items:
+        by_carrier[item['carrier']] = by_carrier.get(item['carrier'], 0) + 1
+        by_rule[item['rule']] = by_rule.get(item['rule'], 0) + 1
+    return {
+        'total': len(items),
+        'by_carrier': by_carrier,
+        'by_rule': by_rule,
+        'missing_owner': sum(1 for item in items if not item.get('owner')),
+        'missing_expiry': sum(1 for item in items if not item.get('expiry')),
+        'items': items,
+    }
+
+
+def _pack_rule_entries(pack: DomainPack, result: Any) -> List[Dict[str, Any]]:
+    """按 pack 声明顺序输出 rules[]（id/severity/owner/source/count）。"""
+    try:
+        module = importlib.import_module(pack.module)
+        meta = getattr(module, 'RULE_META', {}) or {}
+    except Exception:  # noqa: BLE001
+        meta = {}
+    summary = result.get('summary') if isinstance(result, dict) else {}
+    by_rule = summary.get('by_rule') if isinstance(summary, dict) else {}
+    if not isinstance(by_rule, dict):
+        by_rule = {}
+    rules: List[Dict[str, Any]] = []
+    for rule in pack.rules:
+        rule_meta = meta.get(rule) if isinstance(meta, dict) else {}
+        if not isinstance(rule_meta, dict):
+            rule_meta = {}
+        rules.append({
+            'id': rule,
+            'severity': str(rule_meta.get('severity') or ''),
+            'owner': str(rule_meta.get('owner') or ''),
+            'source': str(rule_meta.get('source') or ''),
+            'count': int(by_rule.get(rule, 0) or 0),
+        })
+    return rules
+
 
 def _resolve_pack_runner(pack: DomainPack) -> Optional[Any]:
     if callable(pack.runner):
@@ -159,6 +394,23 @@ def _validate_pack(pack: DomainPack, result: Any) -> List[str]:
         if extra:
             errors.append('pack:%s 存在未声明规则引用: %s' % (
                 pack.id, ','.join(extra)))
+    rule_meta = getattr(module, 'RULE_META', None)
+    if not isinstance(rule_meta, dict) or not rule_meta:
+        errors.append('pack:%s 模块 %s 未声明 RULE_META' % (pack.id, pack.module))
+    else:
+        missing_meta = [rule for rule in pack.rules if rule not in rule_meta]
+        if missing_meta:
+            errors.append('pack:%s 规则缺少 RULE_META: %s' % (
+                pack.id, ','.join(missing_meta)))
+        for rule in pack.rules:
+            meta = rule_meta.get(rule)
+            if not isinstance(meta, dict):
+                continue
+            missing_fields = [key for key in RULE_META_REQUIRED
+                              if not str(meta.get(key) or '').strip()]
+            if missing_fields:
+                errors.append('pack:%s 规则 %s RULE_META 缺少: %s' % (
+                    pack.id, rule, ','.join(missing_fields)))
     if not isinstance(result, dict):
         errors.append('pack:%s 结果必须为映射' % pack.id)
         return errors
@@ -213,6 +465,7 @@ def _execute_pack(pack: DomainPack, root: Path,
     errors = _validate_pack(pack, result)
     entry = dict(result) if isinstance(result, dict) else {
         'ok': False, 'summary': {}, 'errors': []}
+    entry['rules'] = _pack_rule_entries(pack, result)
     if errors:
         entry['ok'] = False
         entry['errors'] = list(entry.get('errors') or ()) + errors
@@ -401,6 +654,10 @@ def run_report(root: Optional[Path] = None,
     if pack_errors and not any(name.startswith('pack:') or name == 'pack' for name in failed):
         failed.append('pack_registry')
     failed.extend(item['id'] for item in checks if not item.get('ok'))
+    artifact_report = collect_artifact_report(root)
+    if not artifact_report.get('ok'):
+        failed.append('artifacts')
+    exemption_ledger = _collect_exemption_ledger(root, packs)
     skipped_ids = list(skipped) + [
         item['id'] for item in checks if item.get('skipped')]
     org_violations = sum(
@@ -415,6 +672,8 @@ def run_report(root: Optional[Path] = None,
         'duration_ms': int((time.monotonic() - started) * 1000),
         'packs': packs,
         'checks': checks,
+        'artifacts': artifact_report,
+        'exemptions': exemption_ledger,
         'summary': {
             'packs': len(packs),
             'checks': len(checks),
@@ -425,6 +684,9 @@ def run_report(root: Optional[Path] = None,
             'check_errors': check_errors,
             'objects': (packs.get('org', {}).get('summary') or {}).get('objects', 0),
             'pack_errors': pack_errors,
+            'artifacts': artifact_report.get('entry_count', 0),
+            'artifact_errors': len(artifact_report.get('errors') or ()),
+            'exemptions': exemption_ledger.get('total', 0),
         },
     }
 

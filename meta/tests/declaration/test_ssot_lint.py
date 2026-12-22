@@ -179,6 +179,8 @@ def test_ac_omc_16_new_pack_only_declaration_and_registration(monkeypatch):
     import types
     fake = types.ModuleType("meta.tools._fake_domain_rules")
     fake.RULES = ("AUDIT-01",)
+    fake.RULE_META = {
+        "AUDIT-01": {"severity": "ERROR", "owner": "test", "source": "test"}}
     monkeypatch.setitem(sys.modules, "meta.tools._fake_domain_rules", fake)
     monkeypatch.setitem(
         ssot_lint.DOMAIN_PACKS,
@@ -199,3 +201,75 @@ def test_ac_omc_16_new_pack_only_declaration_and_registration(monkeypatch):
     assert report["ok"] is True, report["summary"]["pack_errors"]
     assert report["packs"]["audit_demo"]["ok"] is True
     assert report["summary"]["packs"] == 2
+
+
+def test_report_includes_artifacts_rules_and_exemptions():
+    report = ssot_lint.run_report(
+        fast=True, skip=("ui_view_config", "declaration_gate", "org_domain"))
+    assert report["ok"] is True, report["summary"]["failed"]
+    artifacts = report["artifacts"]
+    assert artifacts["entry_count"] == 10
+    assert artifacts["generated_files"] == 10
+    assert artifacts["missing"] == []
+    assert artifacts["orphaned"] == []
+    assert len(artifacts["unwired"]) == 8
+    assert "meta/generated/party_merge_registry.json" in artifacts["runtime_consumed"]
+    for pack_name in ("org", "identity"):
+        rules = report["packs"][pack_name]["rules"]
+        assert len(rules) == 8
+        for rule in rules:
+            assert rule["id"]
+            assert rule["severity"] == "ERROR"
+            assert rule["owner"] and rule["source"]
+    ledger = report["exemptions"]
+    assert ledger["total"] >= 30
+    assert "code:meta/tools/metadata_model_lint.py" in ledger["by_carrier"]
+    assert "meta/schemas/org_scope_exemptions.yaml" in ledger["by_carrier"]
+    assert ledger["missing_owner"] > 0
+
+
+def test_artifact_registry_detects_unregistered_and_bad_command(tmp_path):
+    (tmp_path / "meta" / "config").mkdir(parents=True)
+    (tmp_path / "meta" / "generated").mkdir(parents=True)
+    (tmp_path / "meta" / "generated" / "orphan.json").write_text(
+        "{}", encoding="utf-8")
+    (tmp_path / "meta" / "config" / "artifact_registry.yaml").write_text(
+        "artifacts:\n"
+        "  - path: meta/generated/ghost.json\n"
+        "    inputs: [meta/schemas/*.yaml]\n"
+        "    generator: python -m meta.tools.no_such_gen\n"
+        "    check: python -m meta.tools.no_such_check --check\n"
+        "    owner: test-owner\n"
+        "    runtime_consumed: false\n"
+        "    readonly: true\n"
+        "    precommit_hook: null\n",
+        encoding="utf-8")
+    result = ssot_lint.collect_artifact_report(tmp_path)
+    assert result["ok"] is False
+    assert result["missing"] == ["meta/generated/orphan.json"]
+    joined = " ".join(result["errors"])
+    assert "未登记生成物" in joined
+    assert "generator 命令不可解析" in joined
+    assert "登记文件不存在" in joined
+
+
+def test_pack_rule_meta_missing_fails(monkeypatch):
+    broken = dict(metadata_model_lint.RULE_META)
+    broken.pop("L-M1")
+    monkeypatch.setattr(metadata_model_lint, "RULE_META", broken)
+    report = ssot_lint.run_report(fast=True, skip=_SKIP_SLOW)
+    assert report["ok"] is False
+    assert report["packs"]["org"]["ok"] is False
+    assert any("L-M1" in err and "RULE_META" in err
+               for err in report["summary"]["pack_errors"])
+
+
+def test_artifact_registry_failure_marks_report_failed(monkeypatch):
+    monkeypatch.setattr(ssot_lint, "collect_artifact_report", lambda root: {
+        "ok": False, "entry_count": 1, "errors": ["injected"],
+        "missing": [], "orphaned": [], "unwired": [],
+        "runtime_consumed": [], "generated_files": 1,
+        "entries": [], "registry": ssot_lint.ARTIFACT_REGISTRY_REL})
+    report = ssot_lint.run_report(fast=True, skip=_SKIP_SLOW)
+    assert report["ok"] is False
+    assert "artifacts" in report["summary"]["failed"]
