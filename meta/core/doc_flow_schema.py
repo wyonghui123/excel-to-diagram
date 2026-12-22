@@ -109,6 +109,8 @@ _DEFAULT_POOLS_BY_SOURCE_BO = {
     "customer_invoice_line": (POOL_BILLING,),
     "sales_contract_line": (POOL_SALES_CONTRACT,),
     "purchase_contract_line": (POOL_PURCHASE_CONTRACT,),
+    # S6 销售履约试点：delivery → freight_order_line（delivery.yaml doc_flow.pools）
+    "delivery": (POOL_BILLING,),
 }
 
 

@@ -161,6 +161,7 @@ def service(metas, tmp_path, monkeypatch):
         return reg
 
     monkeypatch.setattr(uid_module, '_load_registry', _registry_with_test_tables)
+    monkeypatch.setenv('INSTANCE_CODE', 'SZ01')
 
     app_ds = _tds.new_compat_conn()
     platform_ds = _tds.new_compat_conn()

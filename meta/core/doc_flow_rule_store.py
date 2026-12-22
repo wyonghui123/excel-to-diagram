@@ -214,6 +214,9 @@ def upsert_rules(data_source, rules: List[Dict[str, Any]]) -> int:
         ensure_doc_flow_rule_table(data_source)
     else:
         _ensure_columns(data_source)
+        # 存量旧表可能只有 rule_id 主键（v215 时期）；补齐 (tenant_id, rule_id)
+        # 唯一索引，否则下方 ON CONFLICT 无法匹配唯一约束。
+        data_source.execute(RULE_TENANT_UNIQUE_INDEX_DDL)
     count = 0
     for rule in rules:
         rule_id = rule["rule_id"]
