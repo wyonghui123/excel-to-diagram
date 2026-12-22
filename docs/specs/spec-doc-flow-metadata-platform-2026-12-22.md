@@ -1,6 +1,6 @@
 # DocFlow 元数据驱动与平台能力补齐细化规格（2026-12-22）
 
-> 状态：草案（待评审）
+> 状态：草案（待评审；2026-12-22 增补头部产品对标与 S7/S8）
 > 定位：基于 DocFlow 现有能力（CD-1 共用转单助手、CD-3 `doc_flow_rule` YAML/租户覆盖、TP-08 消耗池声明、M4 映射钩子、Customizing `doc_conversion` 组件）与 2026-12-22 缺口复审，把缺口细化为可执行的目标契约、数据模型、接口、实施切片与验收矩阵。
 > 单一事实：代码/配置/迁移/schema > ADR > 本 spec > TODO/派生摘要；文中新增对象、字段、接口、错误码均为**目标契约**，落码前先更新对应 owner；不复制既有 owner 的第二份口径。
 
@@ -60,7 +60,9 @@
 6. **DDL 单一 owner**：`doc_flow_rule` / `doc_flow_rule_revision` / `doc_flow_lookup` 的字段与约束以 `meta/schemas/*.yaml` 为准；store 不再保留手写 `RULE_TABLE_DDL`/`_ADDED_COLUMNS` 作为长期双源，由 schema owner/迁移生成并加一致性守卫。
 7. **管理面与权限**：`/api/v2/doc-flow` 增加规则 validate/simulate/CRUD/publish/deprecate/rollback/revisions 与 lookup 管理接口；`/derive` 与 `/simulate` 强制校验源 BO 读 + 目标 BO 创建权限；前端提供 Copy Control 最小工作台（列表/编辑/校验试算/发布/版本查看/码表维护）。
 8. **收敛路径**：通用 `/derive` 是唯一规则解释运行面；专属 `create_from_*` 先盘点标注（声明式可迁 / 需代码 hook / 永久保留），按域灰度迁移并做行为等价回归，不做大爆炸重写。
-9. **切片顺序**：S0 守卫清债 → S1 规则真源/覆盖 → S2 校验与 simulate → S3 lookup 元数据化 → S4 生命周期/API/权限/UI → S5 hook 运行 → S6 CAP-10 盘点与试点收敛。
+9. **切片顺序**：S0 守卫清债 → S1 规则真源/覆盖 → S2 校验与 simulate → S3 lookup 元数据化 → S4 生命周期/API/权限/UI → S5 hook 运行 → S6 CAP-10 盘点与试点收敛 → S7 对标策略补齐 → S8 评估项（尾差/单位换算/组织作用域/全链路可视化，只出评估与触发门禁，不直接落码）。
+10. **字段消费者闭环**：`doc_flow_rule.yaml` 每个可配置字段必须登记消费者（声明/校验/引擎/API/UI 至少一处），守卫测试拦截“只存储不消费”；当前 `source_doc_type/target_doc_type/source_line_type/target_line_type`、`merge_key/merge_strategy` 等均需按 §4.9 实现或显式 reserved/拒绝，不再静默忽略。
+11. **对标补齐优先级**：P1 补文档类型/行类型映射、下推/选单/追加选单过滤、合并聚合与排序、字段类型兼容校验、有序表单服务串、扩展层/diff/XML 展示；P2 评估尾差、单位换算、集团/组织作用域与全链路可视化。
 
 ---
 
@@ -76,6 +78,28 @@
 | G6 | `doc_flow_rule_store.py` 保留手写 `RULE_TABLE_DDL`/`_ADDED_COLUMNS`；`v621` 另有一份 DDL；YAML schema 一份 | 新增字段需改多处，存在漂移风险 | §4.6 |
 | G7 | `/edges`、`/trace` 调 `_forbidden`；`/derive` 仅 `login_required` 后直接服务层写入 | 可能绕过源读/目标创建权限，读写接口边界不一致 | §4.5 |
 | G8 | 26 个服务文件仍含专属 `create_from_*`；CAP-10 一期只抽共用 helper；`TODO_LONGTERM.md` 20.4 备注字段映射声明式化列二期 | 新单据类型接入仍写专属 Python；规则元数据只覆盖通用 `/derive` | §4.7 |
+| G9 | `source_doc_type/target_doc_type/source_line_type/target_line_type` 仅在 schema/store/upsert 出现，服务/派生引擎/API 未消费（grep 无运行期读取） | 文档类型映射/过滤是 BOTP/用友/SAP 核心配置，本平台声明了但不生效；不能按单据类型/行类型筛选或映射目标类型 | §4.9.1 |
+| G10 | `merge_key` / `merge_strategy` 仅在 schema/store 出现；`doc_flow_batch_engine.py` 统一只使用 `split_key`，且分组后无聚合操作（sum/avg/count/min/max/join）、排序策略缺失 | 多单合并/分录合并无法按字段级聚合口径落地；规则出现“声明但不消费”的死字段 | §4.9.3 |
+| G11 | 规则只有单条 `condition`；无选单/追加选单过滤（filter/only-filter）、无排序策略、无有序表单服务策略、无尾差策略 | 头部产品把“选单条件、排序、表单服务、尾差”作为一等策略；当前只能靠专属 Python 或单表达式硬拼 | §4.9.2/§4.9.4/§4.9.6 |
+| G12 | `doc_conversion_contract` 校验字段存在性但不校验源/目标字段类型兼容性；无 translator/单位换算标准声明层；自定义字段/特征组映射无专门校验 | 参照→文本、数值→文本、单位换算、特征组等映射在发布期不可判定，运行期静默转空或报错 | §4.2/§4.9.1 |
+| G13 | 仅有平台基线 + 租户整条覆盖；无“平台/集团/组织”多级作用域、无规则扩展层（基线→扩展→override）与 XML/JSON 可迁移视图；UI 无继承/差异展示 | 对标产品支持多级作用域、扩展包/扩展编辑、XML 视图；当前租户只能整条复制，升级基线后难以维护差异 | §4.9.5 |
+
+### 2.1 头部产品对标（2026-12-22 调研）
+
+| 产品/能力 | 公开资料体现的关键模式 | 对本平台的启示 |
+|---|---|---|
+| **金蝶云 BOS / BOTP 单据转换规则**（最接近的标杆） | 转换路线设计器：关联主单据体/控制字段、单据类型映射、字段映射（自动/自定义公式/求和/平均/计数/最大/最小/逗号连接/过滤/仅过滤）、分组策略（1:1、N:1、按规则分组合并）、排序策略、选单条件策略、插件策略、表单服务策略（有序内置服务）、尾差策略；支持规则复制、启用、XML 查看、**扩展包**（不改原包）；运行时下推/选单/上查/下查/全流程跟踪 | 说明我们方向正确（规则+映射+钩子），但策略面比我们宽：必须补“消费型元数据”的策略字段与运行期能力；扩展层、XML/差异视图、有序表单服务值得纳入目标契约；尾差/单位换算先评估 |
+| **用友 YonBIP 单据转换规则/特征同步** | 动态建模平台配置来源单→目的单转换规则（全局/集团作用域）、字段映射与按类型映射、转换规则的数据类型兼容矩阵、特征/自定义项与值转换器、特征组映射 | 需补字段类型兼容校验、自定义字段/特征组映射与 translator 概念；作用域是否需要集团/组织层级需产品决策（不能只做 tenant_id 二元） |
+| **SAP S/4HANA Copy Control** | 头/行/计划行三层；复制需求 routine（gate）、数据传输 routine（mapper）、头/行 routine；与 Document Flow/Status 和 Customizing 传输治理结合；云端通过 Custom Fields/BAdI/Key-user extensibility 扩展 | “需求门禁 vs 字段映射”分离思想与我们的 `check_hook / field_map / map_hook` 一致；强项是传输/版本治理与运行状态/单据流的一体化；提醒我们 hook 必须真执行且发布可追溯 |
+| **Oracle Fusion Cloud Order Management** | Copy Order 可选择复制范围（头/行/附件/账单计划）；通过 Manage Order Management Extensions 定义校验/默认值逻辑；Extensible Flexfields/服务映射扩展 | 复制操作需要显式范围/选项和默认值/校验扩展层；我们已有 target_data/hooks，可补“复制范围/排除字段/默认值策略”的声明与预览 |
+| **Microsoft Dynamics 365 Business Central / SCM** | Copy Document 动作/报表/Codeunit，支持头/行选择；通过 AL 事件（如 `OnCopySalesDocOnBeforeCopyLines`）扩展复制前后逻辑；SCM 销售→采购有同步创建/更新选项 | 事件式 hook 是通用方向；我们 `check/map/create_hook` 的注册代码扩展模型合理；需要把“同步/重算/默认值选项”变成显式元数据而非散落代码 |
+| **NetSuite** | Transaction Lineage Map SuiteApp 展示上下游交易图；Advanced Order Management 用规则做履约/寻源；SuiteFlow/工作流扩展 | 单据流追溯可视化和“规则驱动履约”是平台增值点；我们已有 edges/trace，后续可补 lineage 展示；规则引擎应保持与业务流程解耦 |
+| **Odoo** | 销售→交货/发票/制造通过智能按钮与 procurement/stock 规则串联，代码/自动化规则扩展为主，非通用转换规则设计器 | 说明“单模块代码驱动”扩展成本高；我们的规则元数据方向优于 Odoo，但需补可配置策略与运行期解释 |
+
+**对标结论**：我们不是要复制金蝶 BOTP 的完整复杂度，而是确认三件事：
+1. 规则元数据必须做到“**每个字段有运行期消费者**”，当前 G9/G10 是硬缺口；
+2. 策略层（类型映射、选择过滤、分组聚合、排序、表单服务、扩展层）是可平台化自服务的关键，至少 P1 补齐最小闭环；
+3. 保持我们的差异化：租户级治理/审计/配置包/版本演练、边事实模型、补偿体系、只做代码 hook 的租户安全边界。
 
 ---
 
@@ -144,6 +168,9 @@ rules:
 | 码表 | `lookup_ref` 中每个 `lookup_code` 在有效租户码表集合中存在（租户覆盖或平台默认），且每个引用目标字段存在 | 同上 |
 | 冲突 | 同租户 active 规则中 `(rule_id)` 唯一；对 `(source_bo,target_bo,pool,direction)` 完全重复且条件等价给出 error；部分重叠给出 warning | 同上 / `conflicts[]` |
 | hook | 三类 hook 非空时必须在注册表对应 kind 下存在；未注册拒绝 | `DOC_FLOW_HOOK_UNAVAILABLE` |
+| 字段类型兼容 | 按统一类型兼容矩阵校验直拷/`field_map`/`transform` 输出到目标字段的兼容性（至少：文本→文本、数值→数值/文本、日期→日期、参照→参照/文本/任意字段需显式声明；单位换算/translator 使用声明式配置而非隐式转换）；未知类型拒绝或 warning（按规则登记） | `DOC_FLOW_RULE_INVALID` |
+| 单据/行类型 | `source_doc_type/target_doc_type/source_line_type/target_line_type` 非空时必须是可解析的 BO/单据类型编码或字典值；运行期消费（见 §4.9.1），不得继续只存储不消费 | `DOC_FLOW_RULE_INVALID` |
+| 聚合/排序声明 | `aggregation` op 仅允许 `sum/avg/count/min/max/join`；`source_field` 存在且目标字段存在；旧 `merge_key/merge_strategy` 非默认值必须迁移或按 §4.9.3 报错，不能静默忽略 | `DOC_FLOW_RULE_INVALID` |
 
 **试算/解释接口（纯只读）**：
 
@@ -285,21 +312,81 @@ published(revision) --rollback--> 新 version_no 复制旧 snapshot 并发布
   4. 旧 `doc_flow_rule_store.ensure_table` 兼容期保留调用但内部走统一 schema owner；
 - 旧 Customizing 包（只含 rules、无 lookup）仍可 plan/apply；新包 schema 版本 additive 增加 lookups 字段；plan/apply/rollback 账本兼容读取；与 `doc_conversion` 包的租户包合并时保持租户隔离。
 
+### 4.9 对标增补的声明式策略与元数据一致性（S7/S8）
+
+> 依据 §2.1 对标，以下能力进入目标契约；S7 实现 P1 最小闭环，S8 只做评估/触发门禁。所有新增字段必须是 `doc_flow_rule.yaml` additive 字段、发布校验覆盖、运行期真实消费、simulate 可解释。
+
+#### 4.9.1 文档类型 / 行类型映射（P1）
+
+- `source_doc_type/target_doc_type/source_line_type/target_line_type` 从“死字段”变为运行期一等过滤/默认映射：
+  - 非空时，派生只允许匹配的来源类型；目标类型作为目标单据默认类型/过滤条件；
+  - 选择列表接口按来源/目标类型映射过滤可选源单与目标类型（对应金蝶单据类型映射/选单过滤、SAP 单据类型/项目类别）；
+  - 空值表示“不限制/由目标 BO 默认值决定”；非法编码在 validate 阶段拒绝；运行期不匹配返回 `DOC_FLOW_RULE_NOT_ACTIVE`/`DOC_FLOW_RULE_INVALID` 的明确原因；
+  - 类型值来源优先取 BO 元数据字段/字典，不在代码中硬编码字符串清单。
+- 新增/扩展 `GET /api/v2/doc-flow/sources` 的过滤参数与响应：`source_doc_type/target_doc_type/source_line_type/target_line_type/rule_id` 均参与筛选；试算接口同样校验类型匹配。
+
+#### 4.9.2 下推 / 选单 / 追加选单过滤与排序（P1）
+
+- 规则新增 additive 字段 `selection_conditions`（JSON）：
+  - `select`：选单列表来源过滤表达式（对标 BOTP 选单条件策略）；
+  - `append`：追加选单时“仅过滤”表达式（已有目标单时追加选择）；
+  - 未配置时默认回落到现有 `condition`；
+  - 表达式复用安全表达式求值器，字段来自源 BO/头元数据，validate 静态校验。
+- 新增 `sort_by`（JSON 有序数组 `[{"field": "...", "direction": "asc|desc"}]`）：
+  - 校验源字段存在、方向合法；批量拆分/合并前按排序策略处理源行，保证分组/行号/映射顺序确定；
+  - `simulate` 返回排序后的行顺序。
+- 运行时操作语义明确：`derive` 对应下推；新增/扩展只读选择接口（如 `POST /api/v2/doc-flow/sources/query`）支持选单/追加选单模式过滤；追加选单不重复消耗已用数量（复用现有池/已耗量机制），不改变 edges append-only。
+
+#### 4.9.3 分组 / 合并聚合策略与弃用死字段（P1）
+
+- 保留既有裁定：`split_key` 是拆/合统一分组键；补充 `aggregation`（JSON）：
+  - 结构：`{ "<目标字段>": { "op": "sum|avg|count|min|max|join", "source_field": "<源字段>", "separator": "," } }`；
+  - `op=join` 时 `separator` 必填；`count` 可省略 `source_field`（按行计数）；
+  - 仅当多源/多行合并到同一目标头/行时生效；字段必须在源/目标 BO 元数据存在；类型兼容；未声明聚合的非键字段按确定规则取首行值并在 `simulate` warning；
+  - 分组后写入目标行金额/数量/文本汇总，校验总数量守恒（除非规则显式声明允许尾差，尾差属于 §4.9.6）。
+- `merge_key` / `merge_strategy` 处置：
+  - 兼容期可读取旧默认值（`merge_key=[]`、`merge_strategy='sum'`），不产生额外聚合；**非默认旧值不得静默忽略**，validate 给出 `DOC_FLOW_RULE_INVALID` 并给出迁移到 `aggregation` 的 `fix_hint`；
+  - S7 完成后在 schema 中标记 deprecated（UI/文档不再引导新规则填写），引擎与测试确保字段消费者守卫能区分“兼容读取”和“真实消费”。
+- 排序策略见 §4.9.2；多组织拆分字段若未来支持，按 `split_key` 保持确定性。
+
+#### 4.9.4 有序表单服务策略（P1）
+
+- 规则新增 additive 字段 `form_services`（有序数组）：`[{"service": "<registered_service_code>", "params": {...}, "enabled": true}]`。
+- 服务注册表：仅平台注册的内置代码服务（如字段赋值/常量、表达式计算、单位换算、税额/金额重算等；首批清单在 S7 评审冻结），每个服务声明 `code/params_schema/allowed_fields/order_constraints`；禁止租户上传脚本。
+- 执行顺序固定：声明式映射（直拷→field_map→transform→lookup_ref→target_data）→ `form_services` 按声明顺序 → `map_hook` → 目标创建/取号/写边 → `create_hook`；所有步骤在同一事务内；任一步校验失败整单回滚。
+- 校验：未知服务码/非法参数/目标字段不存在/顺序冲突拒绝发布；`simulate` 逐行返回各 service 前后字段变化/命中记录；不得依赖外部 IO 或跨租户访问。
+
+#### 4.9.5 扩展层、基线版本与差异视图（P1）
+
+- 租户覆盖记录 `base_version`/`base_hash`（来自平台基线或租户上一次发布版本）；当平台基线更新后，规则列表/详情标记“覆盖已过期”，提供 baseline vs override diff 与迁移提示，不自动覆盖租户配置。
+- 规则 JSON/XML 规范视图：`GET /rules/<rule_id>/revisions/<version_no>` 返回规范化快照；管理 UI 支持只读 XML/JSON 视图、复制规则为新 draft、启用/停用切换；导出/导入与 Customizing 包使用同一 snapshot schema，保证可移植。
+- 规则编辑支持“继承/覆盖/扩展”视图（对标 BOTP 扩展包）：基线字段灰色只读、租户覆盖字段高亮、扩展 hook 引用只在代码注册表可选项中出现；不新建独立扩展包表，继续复用 `doc_flow_rule_revision` + Customizing 包账本。
+- **作用域边界**：本期只支持平台（tenant_id=0）与租户（tenant_id>0）；是否需要“集团/组织”层级（用友 BIP/多组织 ERP 模式）列入 Q7 产品决策，未决定前不引入 `org_id` 维度、不伪造多级继承。
+
+#### 4.9.6 P2 评估项（不纳入 S7 承诺）
+
+- **尾差策略**：合并/换算的小数尾差调差（BOTP 尾差策略）需要业务部门给定分配/补偿口径与舍入规则；先登记 `trigger_gates`/决策项，不擅自实现。
+- **单位换算 / 翻译器**：跨 UOM 换算、值转换器表扩展；评估复用现有 UoM/参数能力还是新增声明式 translator；先补类型兼容矩阵与显式转换声明。
+- **集团/组织范围作用域**：见 §4.9.5 Q7。
+- **全链路可视化**：在既有 `edges/trace/node_groups` 之上提供上下游图形化 lineage（对标 NetSuite Lineage Map/金蝶全流程跟踪）；先做只读 API 契约评估，不阻塞 S0–S7。
+
 ---
 
 ## 5. 实施切片
 
 | 切片 | 范围 | 关键文件 | 退出条件 |
 |---|---|---|---|
-| **S0 守卫与清债** | 盘点规则/字段；加 schema↔store↔迁移一致性守卫；冻结新增手写 DDL；建立 `doc_flow_rule` 当前基线清单（只读） | `meta/tests/**/doc_flow*`、`meta/core/doc_flow_rule_store.py`、`meta/schemas/doc_flow_rule.yaml` | 新守卫测试通过；未改业务行为；报告现有规则来源清单 |
+| **S0 守卫与清债** | 盘点规则/字段；建立“字段消费者清单”（schema 字段 → 运行期消费者/显式 reserved）；加 schema↔store↔迁移一致性守卫；冻结新增手写 DDL；建立 `doc_flow_rule` 当前基线清单（只读） | `meta/tests/**/doc_flow*`、`meta/core/doc_flow_rule_store.py`、`meta/schemas/doc_flow_rule.yaml` | 新守卫测试通过；未改业务行为；报告现有规则来源清单与死字段清单（G9/G10 等） |
 | **S1 规则真源/覆盖** | 新增声明目录与 seed/check 工具；移除启动覆盖；租户覆盖解析与缓存失效；迁移期收口内联规则 | `meta/config/doc_flow_rules/*.yaml`、`meta/tools/doc_flow_rule_seed.py`、`meta/core/app_registry.py`、`meta/core/rule_provider.py`、`doc_conversion_contract.py` | seed 幂等/`--check` 有效；重启不覆盖；租户覆盖生效；单测覆盖 |
-| **S2 校验与 simulate** | contract 补全校验；冲突/依赖检查；dry-run simulate/explain 纯函数；错误码统一 | `meta/core/doc_conversion_contract.py`、`doc_flow_derive_engine.py`、`doc_flow_api.py`、`doc_flow_service.py`、相关单测 | 非法 pool/BO/表达式/lookup/重复规则全被拒；simulate 零写入；错误码/`fix_hint` 单测 |
+| **S2 校验与 simulate** | contract 补全校验（pool/BO/display/表达式/lookup/冲突/字段类型兼容/单据类型/聚合声明）；dry-run simulate/explain 纯函数；错误码统一 | `meta/core/doc_conversion_contract.py`、`doc_flow_derive_engine.py`、`doc_flow_api.py`、`doc_flow_service.py`、相关单测 | 非法 pool/BO/表达式/lookup/重复规则/类型不兼容全被拒；simulate 零写入；死字段非默认值被拒；错误码/`fix_hint` 单测 |
 | **S3 lookup 元数据化** | `doc_flow_lookup.yaml`、迁移 tenant_id+PK、resolver/loader/service、Customizing 组件/排序/校验 | `meta/schemas/doc_flow_lookup.yaml`、`doc_flow_lookup_store.py`、`customizing_package.py`、`rule_package_delivery_service.py`、新迁移 | 租户覆盖/屏蔽语义生效；包导出/应用/回滚往返测试；旧数据保留 |
 | **S4 生命周期/API/权限/UI** | revision 表/服务/审计；副作用 API；权限 helper；前端 Copy Control 工作台 | `meta/schemas/doc_flow_rule_revision.yaml`、`doc_flow_service.py`、`doc_flow_api.py`、新前端页面/组件、权限配置、测试 | 版本/回滚/并发冲突/权限拒绝/审计全部可验；旧 API 回归通过；UI 可完成基本配置-试算-发布-回滚 |
 | **S5 hook 运行** | hook 注册表 kind/协议；引擎三阶段调用与事务回滚；contract 校验；fixtures/测试 | `doc_flow_mapping_hooks.py` 或新 hook registry、`doc_flow_derive_engine.py`、`doc_flow_action.py`、测试 | check 拒绝不写库；map 覆盖字段白名单校验；create patch/异常回滚；未注册 hook fail-closed |
 | **S6 CAP-10 盘点与试点** | 全部 `create_from_*` 盘点分类；选 1 域做 A/B 等价迁移 + parity 测试 | `docs/` 盘点表、目标域 service、`doc_flow_rule` 配置、测试 | 盘点完成并审批；试点域新旧输出等价；旧 API 兼容；无回归测试失败 |
+| **S7 对标策略补齐（P1）** | 4.9.1 文档/行类型映射；4.9.2 选单/追加过滤+排序；4.9.3 合并聚合+旧字段处置；4.9.4 有序表单服务；4.9.5 扩展/base_version/diff/XML 视图 | `meta/schemas/doc_flow_rule.yaml`（additive 字段）、`doc_flow_conversion.py`、`doc_flow_batch_engine.py`、`doc_flow_derive_engine.py`、`doc_conversion_contract.py`、API/UI、新测试 | S7 各项验收 AC-15–AC-19 通过；新旧规则兼容；simulate 可解释；无静默降级 |
+| **S8 评估项（P2）** | 尾差、单位换算/translator、集团/组织作用域、全链路可视化 | 评估文档、`trigger_gates.yaml`、决策项 | 产出评估与触发条件，不直接改运行逻辑；经人类决策后再立项 |
 
-> S0–S3 可并行于测试基础设施，但 S4 的发布/回滚必须复用 S1/S2 的真源与校验；S5 的 hook 校验依赖 S2；S6 在 S1–S5 稳定后启动。
+> S0–S3 可并行于测试基础设施，但 S4 的发布/回滚必须复用 S1/S2 的真源与校验；S5 的 hook 校验依赖 S2；S6 在 S1–S5 稳定后启动；S7 依赖 S1/S2/S3 的真源与校验，可先于 S4 的完整 UI 做后端契约与 simulate；S8 不阻塞前序切片。
 
 ---
 
@@ -321,6 +408,11 @@ published(revision) --rollback--> 新 version_no 复制旧 snapshot 并发布
 | AC-12 | 旧路径回归 | 既有 `/derive`、`/edges`、`/trace`、单测、Customizing 旧包全部通过且响应形状兼容 | S0–S5 |
 | AC-13 | schema 漂移守卫 | YAML/store/迁移字段一致性守卫通过；新增手写 DDL 被守卫拦截 | S0/S3 |
 | AC-14 | CAP-10 试点 | 试点域新旧实现输出/边/金额/数量逐项一致；旧 API 兼容；无回归 | S6 |
+| AC-15 | 字段消费者守卫 | `doc_flow_rule.yaml` 每个字段都有消费者或显式 reserved；G9/G10 死字段在严格测试被标记/拦截；非默认 `merge_key/merge_strategy` 不再静默忽略 | S0/S2/S7 |
+| AC-16 | 文档/行类型映射 | 非空类型映射在选单/派生时正确过滤/设定目标类型；不匹配拒绝并给原因；空值兼容“不限制” | S7 |
+| AC-17 | 选单/追加过滤与排序 | `selection_conditions.select/append` 与 `sort_by` 在选单查询/批处理中生效；追加选单选单不重复消耗；非法表达式/字段发布拒绝 | S7 |
+| AC-18 | 合并聚合 | 多源/多行合并按 `aggregation` 输出 sum/avg/count/min/max/join；分组/行序确定；数量/金额守恒或明确 warning；simulate 展示聚合结果 | S7 |
+| AC-19 | 表单服务/扩展层 | `form_services` 按声明顺序执行且前后字段可解释；未知服务/非法参数拒绝；base_version 与基线 diff 正确显示、不自动覆盖租户覆盖；JSON/XML 快照往返一致 | S7 |
 
 **建议验证入口**（落码后）：
 
@@ -341,6 +433,10 @@ published(revision) --rollback--> 新 version_no 复制旧 snapshot 并发布
 | Q4 | `doc_flow_lookup` 租户覆盖粒度？ | 按 `source_value` 覆盖/补充 + `is_active=0` 屏蔽，保留平台底表 |
 | Q5 | S6 CAP-10 试点域选哪个？ | S6 前完成全量盘点后按“高频/低风险/可声明化”评分选 1 个 |
 | Q6 | 是否保留 `app.yaml` 内联 `doc_flow.rules`？ | 迁移期兼容读取但不写库；新配置只走声明目录/管理 API/租户包 |
+| Q7 | 是否需要平台/集团/组织多级规则作用域？ | 先做平台(0)+租户(>0)；集团/组织维度需产品明确多组织管理模型后再立项，不在 S0–S7 引入 |
+| Q8 | 首批内置表单服务清单与冻结边界？ | S7 评审冻结最小集（字段赋值/表达式/单位换算/税价重算等），只做平台内置代码服务，不做租户脚本 |
+| Q9 | 尾差、单位换算/translator 是否进入近期版本？ | 先做类型兼容矩阵与显式转换声明；尾差登记 `trigger_gates.yaml`，经业务确认舍入/调差口径后实施 |
+| Q10 | 租户覆盖是否允许“扩展层 patch”而非整条快照？ | 本期仍用整条快照 + `base_version`/diff/继承视图；若未来需要 patch 语义，单独评估与兼容策略 |
 
 ---
 
@@ -365,3 +461,18 @@ published(revision) --rollback--> 新 version_no 复制旧 snapshot 并发布
 - `docs/specs/plan-integration-p1p2-2026-11-16.md`
 - `docs/specs/spec-rule-model-evolution-2026-12-18.md`
 - `docs/specs/spec-layered-config-delivery-ai-coding-2026-12-19.md`
+
+**头部产品公开资料（对标调研）**：
+
+- 金蝶云 BOS 单据转换规则：<https://help.open.kingdee.com/dokuwiki/doku.php?id=%E5%8D%95%E6%8D%AE%E8%BD%AC%E6%8D%A2%E8%A7%84%E5%88%99>
+- 金蝶云 BOS 平台特性：<https://help.open.kingdee.com/dokuwiki/doku.php?id=bos%E5%B9%B3%E5%8F%B0>
+- 用友 YonBIP 单据特征同步/转换映射参考：<https://bip.yonyou.com/#/column-detail/Document-feature-synchronization>
+- 用友 YonBIP 转换规则字段类型说明（帮助中心）：`https://yonbip.diwork.com/iuap-hc-client/ucf-wh/client/index.html#/detail/XTLCZX0032`
+- SAP S/4HANA Copy Control / Document Flow（学习资料）：<https://open-exam-prep.com/study-guides/sap-s4hana-sd/sales-documents-orders/copying-control-document-flow>
+- SAP SD Copy Control 参数说明（VOFM requirements / data transfer routines）：<https://thesdvault.com/sap-sd-copy-control>
+- Oracle Fusion Cloud Order Management 官方帮助（Extensible Flexfields/Extensions）：<https://docs.oracle.com/en/cloud/saas/supply-chain-and-manufacturing/25d/faiom/guidelines-for-setting-up-extensible-flexfields-in-order.html>
+- Microsoft Dynamics 365 Business Central Copy Document：<https://learn.microsoft.com/en-us/dynamics365/business-central/sales-how-sell-products>
+- Microsoft Dynamics 365 Business Central Copy Document Mgt. 事件：<https://learn.microsoft.com/ja-jp/dynamics365/business-central/application/base-application/codeunit/microsoft.utilities.copy-document-mgt.>
+- Microsoft Dynamics 365 SCM 销售订单转采购订单同步选项：<https://learn.microsoft.com/en-gb/dynamics365/supply-chain/sales-marketing/tasks/create-purchase-order-sales-order>
+- NetSuite Order Management SuiteApps / Transaction Lineage Map：<https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_1508778720.html>
+- Odoo Invoicing processes（销售订单→交货/开票）：<https://www.odoo.com/documentation/master/applications/finance/accounting/customer_invoices/overview.html>
