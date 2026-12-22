@@ -857,6 +857,42 @@ def test_schema_and_same_stem_service_domain_aligned():
         'schema_domain）：{0}'.format(mismatches))
 
 
+def test_layering_domain_guard_changed_only_scope_and_fallback(monkeypatch):
+    """pre-commit 增量：只查 staged 触达对象；基线文件变更回退全量。"""
+    from meta.tools import layering_domain_guard as guard
+
+    baseline = _load_baseline()
+    assert guard.collect_changed_problems(
+        baseline, ['meta/schemas/project.yaml']) == []
+    bad = guard.collect_changed_problems(
+        baseline, ['meta/schemas/zz_new_object.yaml'])
+    assert any('zz_new_object' in item for item in bad)
+
+    calls = []
+    monkeypatch.setattr(
+        guard, 'collect_problems',
+        lambda b, s=None: calls.append(1) or ['full-scan'])
+    assert guard.collect_changed_problems(
+        baseline, ['meta/tests/layering_baseline.json']) == ['full-scan']
+    assert calls == [1]
+
+
+def test_layering_domain_guard_changed_only_cli(monkeypatch, capsys):
+    from meta.tools import layering_domain_guard as guard
+
+    monkeypatch.setattr(
+        guard, 'staged_changed_paths',
+        lambda repo_root=None: ['meta/schemas/project.yaml'])
+    assert guard.main(['--changed-only']) == 0
+    assert '增量检查' in capsys.readouterr().out
+
+    monkeypatch.setattr(
+        guard, 'staged_changed_paths',
+        lambda repo_root=None: ['meta/schemas/zz_new_object.yaml'])
+    assert guard.main(['--changed-only']) == 1
+    assert 'FAILED' in capsys.readouterr().out
+
+
 # ---------------------------------------------------------------------------
 # T15 SSOT 元一致性：注册表结构必须自洽，每条配负向样例
 # ---------------------------------------------------------------------------

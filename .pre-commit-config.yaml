@@ -89,12 +89,13 @@ repos:
         files: ^(meta/schemas/.*\.ya?ml|meta/core/uid_scope\.py|tools/gen_uid_type_codes\.py|meta/uid_type_codes\.yaml)$
         stages: [pre-commit]
 
-      # 5d. 分层域归属守卫
+      # 5d. 分层域归属守卫（pre-commit 增量模式：只校验本次 staged 变更；
+      #     全量扫描由 meta/tests/test_layering_contract.py / CI 负责）
       #     每个 schema 恰好命中一个域；同名 service 与 schema 域一致。
       #     防宽前缀（如 ^skill / ^inventory_）跨域抢匹配或新建服务归错域。
       - id: layering-domain-guard
         name: Layering domain guard (schema unique + service aligned)
-        entry: python -m meta.tools.layering_domain_guard
+        entry: python -m meta.tools.layering_domain_guard --changed-only
         language: system
         pass_filenames: false
         files: ^(meta/schemas/.*\.ya?ml|meta/tests/layering_baseline\.json|meta/services/.*\.py)$
