@@ -321,6 +321,33 @@ class TestManifestDocFlow:
 # 派生引擎（验收 2/3/4/5/8）
 # ---------------------------------------------------------------------------
 
+class TestServiceSimulate:
+
+    def test_service_simulate_no_writes(self, ready_env, monkeypatch):
+        app_ds, platform_ds = ready_env
+        _insert_source(app_ds, 5)
+        from meta.core import doc_conversion_contract as contract
+        monkeypatch.setattr(
+            contract, "validate_rule_definition",
+            lambda *args, **kwargs: [],
+        )
+        from meta.services.doc_flow_service import DocFlowService
+        service = DocFlowService(app_ds, platform_ds)
+        result = service.simulate({
+            "rule_id": RULE_ID,
+            "sources": [{"source_id": 1, "quantity": 2}],
+        })
+        assert result["writes"] == 0
+        assert result["rule_id"] == RULE_ID
+        assert result["previews"][0]["fields"]["item_name"] == "物料A"
+        assert result["previews"][0]["fields"]["quantity"] == 2
+        # 零写入：目标表/边表无新增行
+        assert app_ds.execute(
+            "SELECT COUNT(*) FROM df_test_deliveries").fetchone()[0] == 0
+        assert app_ds.execute(
+            "SELECT COUNT(*) FROM doc_flow_edges").fetchone()[0] == 0
+
+
 class TestDeriveEngine:
 
     def test_create_mode_derives(self, ready_env):

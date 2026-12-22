@@ -241,6 +241,140 @@ class DocFlowService:
         return {"items": items, "total": total,
                 "page": page, "page_size": page_size}
 
+    # ------------------------------------------------------------------ 校验/试算
+    def validate_rule_payload(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """只读校验规则（payload.rule 或 payload.rule_id），返回 valid/issues。"""
+        from meta.core.doc_conversion_contract import (
+            normalize_rule_declaration, validate_rule_definition,
+        )
+        payload = payload or {}
+        rule = payload.get('rule')
+        if isinstance(rule, dict):
+            normalized = normalize_rule_declaration(rule)
+        else:
+            rule_id = payload.get('rule_id') or ''
+            if not rule_id:
+                raise DocFlowServiceError(
+                    'DOC_FLOW_RULE_INVALID', '缺少 rule 或 rule_id', 400)
+            normalized = self._require_rule(rule_id)
+        issues = validate_rule_definition(
+            normalized, data_source=self.platform_ds, check_schema=True)
+        return {
+            'valid': not issues,
+            'rule_id': normalized.get('rule_id') or '',
+            'issues': issues,
+        }
+
+    def simulate(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """只读试算：不写目标/边/取号/审计，返回逐源行映射预览与告警。"""
+        from meta.core.doc_conversion_contract import validate_rule_definition
+        from meta.core.doc_flow_derive_engine import (
+            _read_source_fields, _resolve_target_qty_field,
+        )
+        from meta.core.doc_flow_mapping_hooks import DocFlowMappingHooks
+        payload = payload or {}
+        rule = self._require_rule(payload.get('rule_id'))
+        issues = validate_rule_definition(
+            rule, data_source=self.platform_ds, check_schema=True)
+        if issues:
+            raise DocFlowServiceError(
+                'DOC_FLOW_RULE_INVALID',
+                '规则校验失败: %s' % (issues[0].get('message') or ''),
+                400, details={'issues': issues})
+        source_obj = registry.get(rule.get('source_bo'))
+        target_bo_id = rule.get('target_line_bo') or rule.get('target_bo')
+        target_obj = registry.get(target_bo_id)
+        if source_obj is None or target_obj is None:
+            raise DocFlowServiceError(
+                'DOC_FLOW_RULE_INVALID', '源/目标 BO 未注册，无法试算', 409)
+
+        raw_sources = payload.get('sources') or []
+        if not isinstance(raw_sources, list) or not raw_sources:
+            raise DocFlowServiceError(
+                'DOC_FLOW_QTY_INVALID', 'sources 不能为空', 400)
+        target_data = {}
+        target_payload = payload.get('target')
+        if isinstance(target_payload, dict) and isinstance(target_payload.get('data'), dict):
+            target_data = dict(target_payload['data'])
+        target_qty_field = _resolve_target_qty_field(rule, target_obj)
+        qty_col = target_qty_field.id if target_qty_field else None
+        source_fields = tuple(f.id for f in source_obj.get_persistent_fields())
+        target_fields = set(f.id for f in target_obj.get_persistent_fields())
+        hooks = DocFlowMappingHooks(self.platform_ds)
+        hook_declared = bool(
+            str(rule.get('condition') or '').strip()
+            or rule.get('transform') or rule.get('lookup_ref'))
+        previews: List[Dict[str, Any]] = []
+        warnings: List[Dict[str, Any]] = []
+
+        for raw in raw_sources:
+            if not isinstance(raw, dict) or raw.get('source_id') in (None, ''):
+                raise DocFlowServiceError(
+                    'DOC_FLOW_SOURCE_NOT_FOUND', 'source_id 不能为空', 404)
+            source_id = raw.get('source_id')
+            source_item = raw.get('source_item') or ''
+            values = _read_source_fields(
+                self.app_ds, source_obj.table_name, source_id, source_fields, source_obj)
+            if not values:
+                raise DocFlowServiceError(
+                    'DOC_FLOW_SOURCE_NOT_FOUND',
+                    '源行不存在: %s.id=%s' % (source_obj.id, source_id), 404)
+            qty = raw.get('quantity')
+            if qty is None:
+                qty = values.get(rule.get('source_qty_field') or 'quantity')
+            qty = _num(qty)
+            if not math.isfinite(qty) or qty <= 0:
+                raise DocFlowServiceError(
+                    'DOC_FLOW_QTY_INVALID', 'quantity 必须是大于 0 的有限数', 400)
+            ctx = DocFlowMappingHooks.build_context(values, {}, 'simulate', '')
+            condition_ok = (hooks.eval_condition(rule.get('condition'), ctx)
+                            if hook_declared else True)
+            fields: Dict[str, Any] = {}
+            row_warnings: List[Dict[str, Any]] = []
+            for field_name in (rule.get('copied_fields') or []):
+                if field_name in target_fields and field_name in values:
+                    fields[field_name] = values[field_name]
+            for src_fid, tgt_fid in (rule.get('field_map') or {}).items():
+                if tgt_fid in target_fields and src_fid in values:
+                    fields[tgt_fid] = values[src_fid]
+            for tgt_fid, expression in (rule.get('transform') or {}).items():
+                value, err = hooks.eval_transform(tgt_fid, expression, ctx)
+                if err:
+                    row_warnings.append(dict(err, severity='warning'))
+                elif value is not None and tgt_fid in target_fields:
+                    fields[tgt_fid] = value
+            for tgt_fid, code in (rule.get('lookup_ref') or {}).items():
+                current = fields.get(tgt_fid, values.get(tgt_fid))
+                mapped, err = hooks.apply_lookup(tgt_fid, code, current)
+                if err:
+                    row_warnings.append(dict(err, severity='warning'))
+                elif tgt_fid in target_fields:
+                    fields[tgt_fid] = mapped
+            for fid, val in target_data.items():
+                if fid in target_fields:
+                    fields[fid] = val
+            if qty_col and qty_col not in fields:
+                fields[qty_col] = qty
+            previews.append({
+                'source_id': source_id,
+                'source_item': source_item,
+                'condition': condition_ok,
+                'quantity': qty,
+                'fields': fields,
+                'warnings': row_warnings,
+            })
+            warnings.extend(row_warnings)
+        return {
+            'rule_id': rule.get('rule_id'),
+            'source_bo': rule.get('source_bo'),
+            'target_bo': rule.get('target_bo'),
+            'target_line_bo': rule.get('target_line_bo') or '',
+            'two_level': bool(rule.get('target_line_bo')),
+            'previews': previews,
+            'warnings': warnings,
+            'writes': 0,
+        }
+
     # ------------------------------------------------------------------ 派生
     def derive(self, payload: Dict[str, Any],
                derived_by: str = "",

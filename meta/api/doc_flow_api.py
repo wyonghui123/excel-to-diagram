@@ -39,8 +39,9 @@ def _ok(data: Any, message: str = '') -> Tuple[Dict[str, Any], int]:
     return {'success': True, 'data': data, 'message': message}, 200
 
 
-def _fail(code: str, message: str, status: int = 400) -> Tuple[Dict[str, Any], int]:
-    return {'success': False, 'data': None,
+def _fail(code: str, message: str, status: int = 400,
+          data: Any = None) -> Tuple[Dict[str, Any], int]:
+    return {'success': False, 'data': data,
             'message': message, 'code': code}, status
 
 
@@ -117,6 +118,68 @@ def _derive_view() -> Any:
     return _ok(data, '已生成 {0} 条下游边'.format(data.get('total_edges', 0)))
 
 
+def _check_rule_permission(rule: Dict[str, Any], *,
+                           include_target: bool = True) -> Any:
+    denied = _forbidden(rule.get('source_bo'))
+    if denied is not None:
+        return denied
+    if include_target:
+        denied = _forbidden(rule.get('target_bo'))
+        if denied is not None:
+            return denied
+        denied = _forbidden(rule.get('target_line_bo'))
+        if denied is not None:
+            return denied
+    return None
+
+
+def _validate_rule_view() -> Any:
+    service = get_doc_flow_service()
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return _fail('DOC_FLOW_RULE_INVALID', '请求体必须是 JSON 对象', 400)
+    rule_for_perm = payload.get('rule')
+    if not isinstance(rule_for_perm, dict) and payload.get('rule_id'):
+        try:
+            rule_for_perm = service._require_rule(payload.get('rule_id'))
+        except DocFlowServiceError as error:
+            return _fail(error.code, error.message, error.status)
+    if isinstance(rule_for_perm, dict):
+        denied = _check_rule_permission(rule_for_perm, include_target=False)
+        if denied is not None:
+            return denied
+    try:
+        result = service.validate_rule_payload(payload)
+    except DocFlowServiceError as error:
+        return _fail(error.code, error.message, error.status, data=error.details)
+    if not result.get('valid'):
+        first = (result.get('issues') or [{}])[0]
+        return _fail('DOC_FLOW_RULE_INVALID',
+                     first.get('message') or '规则校验失败', 400, data=result)
+    return _ok(result)
+
+
+def _simulate_rule_view() -> Any:
+    service = get_doc_flow_service()
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return _fail('DOC_FLOW_QTY_INVALID', '请求体必须是 JSON 对象', 400)
+    if not payload.get('rule_id'):
+        return _fail('DOC_FLOW_QTY_INVALID', '缺少 rule_id', 400)
+    try:
+        rule = service._require_rule(payload.get('rule_id'))
+    except DocFlowServiceError as error:
+        return _fail(error.code, error.message, error.status)
+    denied = _check_rule_permission(rule)
+    if denied is not None:
+        return denied
+    try:
+        data = service.simulate(payload)
+    except DocFlowServiceError as error:
+        return _fail(error.code, error.message, error.status, data=error.details)
+    return _ok(data)
+
+
 def _edges_view() -> Any:
     service = get_doc_flow_service()
     kwargs = {key: request.args.get(key) for key in _EDGE_ARGS
@@ -166,6 +229,18 @@ def list_rules_route():
 @login_required
 def list_sources_route():
     return _sources_view()
+
+
+@doc_flow_bp.route('/rules/validate', methods=['POST'])
+@login_required
+def validate_rule_route():
+    return _validate_rule_view()
+
+
+@doc_flow_bp.route('/rules/simulate', methods=['POST'])
+@login_required
+def simulate_rule_route():
+    return _simulate_rule_view()
 
 
 @doc_flow_bp.route('/derive', methods=['POST'])

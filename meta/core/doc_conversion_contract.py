@@ -175,7 +175,10 @@ def validate_rule_definition(rule: Dict[str, Any], *,
             'code': code,
             'rule_id': str(rule.get('rule_id') or ''),
             'field': field,
+            'path': field,
             'message': message,
+            'severity': 'error',
+            'fix_hint': '请修正规则声明后重试',
         })
 
     rule_id = str(rule.get('rule_id') or '').strip()
@@ -319,6 +322,12 @@ def validate_rule_definition(rule: Dict[str, Any], *,
             add('DOC_CONVERSION_HOOK_UNKNOWN', hook_field,
                 '%s=%r 未解析到 rule_extensions 注册项（doc_flow_hook）'
                 % (hook_field, hook_id))
+
+    # L25 S2：高级校验（pool/BO 引用/类型兼容/lookup 存在/旧 merge 字段/重复规则）
+    from meta.core.doc_flow_rule_validation import validate_advanced_rule
+    errors.extend(validate_advanced_rule(
+        rule, data_source=data_source, tenant_id=tenant_id,
+        check_schema=check_schema))
 
     return errors
 

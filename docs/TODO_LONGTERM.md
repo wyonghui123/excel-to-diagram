@@ -623,7 +623,7 @@
 
 - [x] **S0 守卫与清债**：新增 `doc_flow_rule_fields.py`（29 字段消费者/known_dead 登记）+ `test_doc_flow_rule_metadata_guard.py`；schema/store/DDL 一致；迁移基线无死字段赋值。
 - [x] **S1 规则真源/覆盖**：新增 `meta/config/doc_flow_rules/platform_baseline.yaml`（23 条平台基线）+ `doc_flow_rule_seed.py`（check/apply/sync，默认不覆盖，租户覆盖保留）+ `app_registry._prepare_doc_flow` 不再 upsert；测试 `test_doc_flow_rule_seed.py` 5 passed、既有 doc_flow 29 passed、contract 14 passed。
-- [ ] **S2 校验与 simulate**：pool/BO/display/表达式/lookup/冲突/类型兼容/单据类型/聚合声明校验 + dry-run simulate/explain。
+- [ ] **S2 校验与 simulate（部分落码）**：已落高级校验（pool/BO 引用/display_fields/类型兼容矩阵/lookup 存在/非默认旧 merge 拒绝/重复规则）、validate+simulate 服务/API、simulate 零写入测试；待补：derive 与 simulate 共享纯映射抽取（S2-04）及新 API 专属测试（S2-06）。
 - [ ] **S3 lookup 元数据化**：`doc_flow_lookup.yaml` + tenant_id/PK 迁移 + 租户覆盖 + `doc_conversion` 打包顺序。
 - [ ] **S4 生命周期/API/权限/UI**：revision/版本/回滚/审计 API + `/derive` 权限 + Copy Control 最小工作台。
 - [ ] **S5 hook 运行**：`check_hook/map_hook/create_hook` 三阶段真执行 + 注册表 kind/兼容 + 事务回滚 + fail-closed。
