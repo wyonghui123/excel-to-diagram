@@ -98,6 +98,10 @@ beforeEach(() => {
       enums: {
         edge_kind: ['normal', 'red_ink', 'counter'],
         reversal_anchor: ['explicit', 'auto'],
+        flow_direction: ['forward', 'reverse'],
+        flow_direction_by_edge_kind: {
+          normal: 'forward', red_ink: 'reverse', counter: 'reverse', reversal: 'reverse',
+        },
       },
     }],
   })
@@ -252,6 +256,30 @@ describe('DocFlowRuleWorkbench', () => {
     await flushPromises()
     const parsed = JSON.parse(wrapper.find('[data-test="rule-json"]').element.value)
     expect(parsed.edge_kind).toBe('red_ink')
+    expect(parsed.idem_key_fields).toEqual(['qty'])
+  })
+
+  it('schema 字段按 widget 渲染并分组，JSON 非法即时提示并禁用保存/发布', async () => {
+    const wrapper = mountWithPermissions(['doc_flow_rule:manage'])
+    await flushPromises()
+    await wrapper.find('[data-test="btn-select"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="schema-group-json"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="schema-group-enum"]').exists()).toBe(true)
+    const idem = wrapper.find('[data-test="schema-field-idem_key_fields"]')
+    expect(idem.element.tagName).toBe('TEXTAREA')
+    await idem.setValue('["qty",')
+    await flushPromises()
+    expect(wrapper.find('[data-test="schema-field-error-idem_key_fields"]').text())
+      .toContain('JSON 解析失败')
+    expect(wrapper.find('[data-test="btn-save-draft"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-test="btn-publish"]').attributes('disabled')).toBeDefined()
+
+    await idem.setValue('["qty"]')
+    await flushPromises()
+    expect(wrapper.find('[data-test="schema-field-error-idem_key_fields"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="btn-save-draft"]').attributes('disabled')).toBeUndefined()
+    const parsed = JSON.parse(wrapper.find('[data-test="rule-json"]').element.value)
     expect(parsed.idem_key_fields).toEqual(['qty'])
   })
 

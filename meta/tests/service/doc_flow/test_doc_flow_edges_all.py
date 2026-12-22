@@ -147,6 +147,13 @@ class _DS(inv.MemDS):
 def _flow_tables(conn):
     conn.execute(v215.RULE_TABLE_DDL)
     conn.execute(v215.EDGE_TABLE_DDL)
+    # S9 结构化身份/租户列（与 doc_flow_schema 对齐；v215 历史 DDL 未含）
+    for ddl in (
+        "ALTER TABLE doc_flow_edges ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE doc_flow_edges ADD COLUMN biz_ref_type TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE doc_flow_edges ADD COLUMN biz_ref_id TEXT NOT NULL DEFAULT ''",
+    ):
+        conn.execute(ddl)
     for _, ddl in v215.EDGE_INDEXES:
         conn.execute(ddl)
     conn.execute(v215.CONSUMED_VIEW_DDL)
@@ -381,6 +388,18 @@ def _flow_enabled(conn):
     """
     ensure_doc_flow_rule_table(_TransferDS(conn))
     conn.execute(v231.EDGE_TABLE_DDL)
+    existing = {
+        row[1] for row in conn.execute("PRAGMA table_info('doc_flow_edges')")
+    }
+    for col, ddl in (
+        ("tenant_id", "ALTER TABLE doc_flow_edges ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1"),
+        ("edge_kind", "ALTER TABLE doc_flow_edges ADD COLUMN edge_kind TEXT NOT NULL DEFAULT 'normal'"),
+        ("reverses_edge_id", "ALTER TABLE doc_flow_edges ADD COLUMN reverses_edge_id TEXT NOT NULL DEFAULT ''"),
+        ("biz_ref_type", "ALTER TABLE doc_flow_edges ADD COLUMN biz_ref_type TEXT NOT NULL DEFAULT ''"),
+        ("biz_ref_id", "ALTER TABLE doc_flow_edges ADD COLUMN biz_ref_id TEXT NOT NULL DEFAULT ''"),
+    ):
+        if col not in existing:
+            conn.execute(ddl)
     for _name, ddl in v231.EDGE_INDEXES:
         conn.execute(ddl)
     conn.execute(v231.CONSUMED_VIEW_DDL)

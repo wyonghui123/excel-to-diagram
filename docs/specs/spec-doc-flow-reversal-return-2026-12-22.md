@@ -1,7 +1,7 @@
 # DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）
 
 > 日期：2026-12-22
-> 状态：v2.16（S9-0 决策冻结 + S9-1 只读基础 + 前置 A1–A3 + S9-2a/S9-2c/S9-2d/S9-3/S9-4/U4-02/U5-01 已落码：`doc_flow_identity.py`、`v677` 边表结构化身份列与索引、`v678` 规则 S9 字段、`append_reversal/append_counter/append_red_ink` 追加原语、`derive()` 红字/部分冲销与退货来源守卫写路径、`derive_batch` 拒绝逆向规则防绕过、`/adjust/preview|apply` 调整命令与 `audit_logs` details、`/metrics/snapshot` 指标只读快照、`list_sources` 租户谓词、规则工作台 schema 驱动字段 + `flow_direction` 只读展示、调整面板写开关、playbook §5/§6 AC-RR 证据；销售退货试点 flag `DOC_FLOW_PILOT_SALES_RETURN` 已登记待业务元数据冻结；§11 待办细化方案含 S9-5 通用派生/调整 UI、DetailPage 追加/列表多选拆分交互、头部 ERP 竞品对照、单一事实校准及元数据驱动审视/可执行实现任务；§12 新增 Trace 与单据流展示深入分析（T1–T6 切片、additive 契约与验收，规划稿未改码）；§12.7 完成单一事实 D1–D8/R-SF 与元数据模型驱动审视并回改 §12 正文（禁止字符串拆解身份、符号公式统一声明 owner、唯一 legacy 适配器、租户谓词、契约字段消费者闭环））
+> 状态：v2.17（S9-0 决策冻结 + S9-1 只读基础 + 前置 A1–A3 + S9-2a/S9-2c/S9-2d/S9-3/S9-4/U4-02/U5-01 已落码：`doc_flow_identity.py`、`v677` 边表结构化身份列与索引、`v678` 规则 S9 字段、`append_reversal/append_counter/append_red_ink` 追加原语、`derive()` 红字/部分冲销与退货来源守卫写路径、`derive_batch` 拒绝逆向规则防绕过、`/adjust/preview|apply` 调整命令与 `audit_logs` details、`/metrics/snapshot` 指标只读快照、`list_sources` 租户谓词、规则工作台 schema 驱动字段 + `flow_direction` 只读展示、调整面板写开关、playbook §5/§6 AC-RR 证据；销售退货试点 flag `DOC_FLOW_PILOT_SALES_RETURN` 已登记待业务元数据冻结；§11 待办细化方案含 S9-5 通用派生/调整 UI、DetailPage 追加/列表多选拆分交互、头部 ERP 竞品对照、单一事实校准及元数据驱动审视/可执行实现任务；§12 新增 Trace 与单据流展示深入分析（T1–T6 切片、additive 契约与验收，规划稿未改码）；§12.7 完成单一事实 D1–D8/R-SF 与元数据模型驱动审视并回改 §12 正文（禁止字符串拆解身份、符号公式统一声明 owner、唯一 legacy 适配器、租户谓词、契约字段消费者闭环）；§12.8 T1–T6 已落码并回归（trace v2 投影/声明式符号公式/唯一 legacy 适配器/edge expand/展示组件 S9 状态闭环））
 > 依据：[spec-doc-flow-metadata-platform-2026-12-22.md](./spec-doc-flow-metadata-platform-2026-12-22.md)、[spec-doc-flow-single-fact-model-2026-11-05.md](./spec-doc-flow-single-fact-model-2026-11-05.md)、[spec-doc-flow-end-to-end-2026-11-05.md](./spec-doc-flow-end-to-end-2026-11-05.md)、[spec-doc-flow-header-trace-2026-11-12.md](./spec-doc-flow-header-trace-2026-11-12.md)
 > **单一事实优先级（v2.3 修订）**：`spec-doc-flow-single-fact-model` 的 D1–D8 / R-SF-03/04/06/07/08/12（模型目标） > 本文目标契约 > 现有代码实现。现状 `doc_flow_reversal.py` 的 `status='reversed'` 原地翻转、级联红字子边、依赖 `derive_key` 字符串前缀等，属于**尚未完全迁移的 legacy 基线**；S9 新能力不得继续扩大对这些 legacy 行为的依赖，须在 S9-0 登记并对齐/给迁移前置条件。
 
@@ -963,3 +963,16 @@
 7. §12.5 T1/T2 验收新增：图关系归并及链断/环用例、禁止 split 静态守卫、视图/metrics/trace 同口径对比、旧公式引用清零扫描、跨租户隔离、DTO 快照/消费者守卫、未知值只读兜底；§12.6 Q-T5 更新为声明式 owner。
 
 **审视结论**：v2.16 修订后，§12 满足单一事实（边唯一事实、图关系而非字符串做归并、唯一符号公式、唯一 legacy 适配器、租户边界统一）与元数据驱动（枚举/流向/符号声明化且单 owner、字段声明+消费者闭环、读写 fail-closed、通用无 BO 特判）。仍未改码；T1 起按修订后的验收项执行。
+
+### 12.8 T1–T6 落码记录（v2.17，2026-12-23）
+
+| 切片 | 落码文件 | 验收结果 |
+|---|---|---|
+| T1 | `meta/config/doc_flow_metrics.yaml`（`sign_by_edge_kind`/`quantity_signs` 声明式 owner）；`meta/core/doc_flow_metrics.py`（配置生成唯一 SQL 表达式 + `signed_edge_qty(edge_kind,sign,qty)`；`SIGNED_ACTIVE_SUM_SQL`/`pool_consumed_sql`/measure 同口径）；`meta/core/doc_flow_legacy_adapter.py`（唯一只读 legacy 适配器）；`meta/core/doc_flow_projection.py`（`project_edge`/`aggregate_trace_edges` 图关系归并/facts/legend/unknown 兜底；列由 `_build_edge_meta` 派生）；`meta/migrations/v679__doc_flow_consumed_view_sign_v2.py`（视图重建+verify）；`meta/core/doc_conversion_contract.py`（删除重复流向映射） | `test_doc_flow_trace.py` 20 passed（新增 6：枚举闭合/符号公式/图归并/legacy+orphan/租户/edge API）；`test_doc_flow_metrics.py` 17 passed；`test_doc_flow_identity_append.py` 8 passed（新增 v679 升级/取号/verify/rollback）；`migration_lint` 0 FAIL |
+| T2 | `meta/services/doc_flow_service.py`（`list_edges` 增 `expand`/`edge_ids`/租户谓词/投影字段；`trace_records` 租户谓词+根边批量加载+schema_version/legend/scope_mode）；`meta/api/doc_flow_api.py`（`_EDGE_ARGS` 增 expand/edge_ids + scope 权限） | 同文件测试：头 BO expand 返回行边+`line_scope`；`edge_ids` 互斥/跨租户隔离；默认调用逐字段向后兼容；`test_doc_flow_service.py` 13 passed；API `test_doc_flow_api.py` passed |
+| T3 | `DocFlowTracePanel.vue`（S9 列/分项/类型/锚/legacy/已平衡/历史边/facts 展开不请求/错误兜底+fix_hint/空态/截断/切换清旧数据）；`DocFlowTracePanel.spec.js`（新增 3） | `DocFlowTracePanel.spec.js` 3 passed |
+| T4 | `DocFlowAdjustPanel.vue`（头→行 `expand:true` 单请求、调整规则选择与档位映射、payload 含 rule/tier/edge_kind、成功后刷新边/追溯/指标、legacy/无规则阻断说明、默认文案更新）；`DetailPageContent.vue`（`docFlowWriteEnabled/docFlowWriteDisabledReason` capability 透传、只读/历史视图强制只读）；`doc_flow_service.adjust_apply`（tier/edge_kind 与规则一致性校验） | `DocFlowAdjustPanel.spec.js` 9 passed；`test_doc_flow_s9_write_paths.py` 11 passed（含档位/kind 不一致 fail-closed）；`doc_flow_service.py adjust_apply` 回归 |
+| T5 | `DocFlowPreviewPanel.vue`（多目标逐个追溯/清旧 result+trace/issue 去重/消费 loading/结果行 S9 字段）；`DocFlowRuleWorkbench.vue`（widget 渲染含 textarea、元数据分组折叠、JSON 即时校验错误就显+禁用保存/发布、`flow_direction` 取 DTO 元数据）；`doc_flow_workbench_contract`（enums 增加 `flow_direction_by_edge_kind`） | `docFlowDeriveU3.spec.js`/`DocFlowRuleWorkbench.spec.js`/`docFlowDeriveWorkbench.spec.js` 全通过；`test_doc_flow_workbench_contract.py` 13 passed |
+| T6 | TracePanel/AdjustPanel/PreviewPanel 统一 CSS 变量、按钮 aria-expanded、错误/fix_hint/空态/loading 文案；关键操作可键盘触达 | 组件测试覆盖状态闭环；最小样式统一（未引入额外依赖） |
+
+**回归边界备注**：`test_doc_flow_edges_all.py` 测试夹具补 `tenant_id/biz_ref_type/biz_ref_id` 条件加列以对齐 S9 schema（23 passed）；`test_doc_flow_metrics.py` 的 returned/returnable 缺结构化引用用例在零边/有结构化边时保持 resolved、在仅有 legacy 无边引用时 fail-closed；未新增表/物化缓存/写路径。

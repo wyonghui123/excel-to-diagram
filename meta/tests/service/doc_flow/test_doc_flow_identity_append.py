@@ -331,3 +331,48 @@ def test_append_requires_identity_columns_fail_closed(tmp_path):
     assert exc.value.code == "DOC_FLOW_SINGLE_FACT_IDENTITY_UNSUPPORTED"
     data_source.disconnect()
     _clear_data_source_cache_for_testing()
+
+
+def test_v679_rebuilds_consumed_view_with_edge_kind_sign(tmp_path):
+    from meta.migrations import v677__doc_flow_edge_identity_and_indexes as v677
+    from meta.migrations import v679__doc_flow_consumed_view_sign_v2 as v679
+
+    db = tmp_path / "view_sign.db"
+    conn = sqlite3.connect(str(db))
+    conn.execute(_OLD_COLUMNS)
+    conn.execute(
+        "CREATE VIEW v_doc_flow_consumed_qty AS "
+        "SELECT tenant_id, source_bo, source_id, source_item, pool, "
+        "0 AS consumed_qty FROM doc_flow_edges GROUP BY tenant_id, "
+        "source_bo, source_id, source_item, pool")
+    conn.commit()
+    conn.close()
+
+    assert v677.migrate(str(db)) is True
+    assert v679.migrate(str(db)) is True
+    assert v679.verify(str(db)) is True
+    assert v679.migrate(str(db)) is True
+
+    conn = sqlite3.connect(str(db))
+    try:
+        for edge_id, kind, sign, qty in (
+            ("n1", "normal", "normal", 10.0),
+            ("c1", "counter", "normal", 2.0),
+            ("r1", "reversal", "normal", 1.0),
+        ):
+            conn.execute(
+                "INSERT INTO doc_flow_edges (id, source_bo, source_id,"
+                " source_item, target_bo, target_id, quantity, quantity_sign,"
+                " rule_id, status, pool, tenant_id, edge_kind)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (edge_id, _SRC, "S1", "10", _TGT, "T1", qty, sign,
+                 "r1", "active", "default", 1, kind))
+        conn.commit()
+        consumed = conn.execute(
+            "SELECT consumed_qty FROM v_doc_flow_consumed_qty"
+            " WHERE source_bo=? AND source_id=? AND source_item=? AND pool=?",
+            (_SRC, "S1", "10", "default")).fetchone()[0]
+        assert consumed == pytest.approx(10.0 - 2.0 + 1.0)
+    finally:
+        conn.close()
+    assert v679.rollback(str(db)) is True

@@ -398,6 +398,15 @@ def test_adjust_apply_decrease_and_increase_paths(env):
         })
     assert exc.value.code == "DOC_FLOW_ADJUST_ACTION_INVALID"
 
+    # [S9 T4] 档位/edge_kind 与所选规则不一致 → fail-closed
+    with pytest.raises(DocFlowServiceError) as tier_exc:
+        service.adjust_apply({
+            "rule_id": "s9w-red", "action": "decrease",
+            "original_edge_id": normal.edge_id, "quantity": 1,
+            "tier": "partial", "edge_kind": "counter",
+        })
+    assert tier_exc.value.code == "DOC_FLOW_ADJUST_ACTION_INVALID"
+
 
 def test_derive_batch_and_service_derive_reject_reversal_rules(env):
     from meta.core.doc_flow_batch_engine import derive_batch

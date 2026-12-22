@@ -532,6 +532,98 @@ describe('DocFlowPreviewPanel [S9-5 U3-03]', () => {
   })
 })
 
+describe('DocFlowPreviewPanel S9 T5 健壮性', () => {
+  it('多目标组逐个追溯全部目标单', async () => {
+    svc.deriveDocuments.mockResolvedValue({
+      target: { bo: 'outbound_order', ids: [701, 702] },
+      created: [
+        { source_id: 1, target_id: 701, target_item: '', quantity: 10, edge_id: 9001 },
+        { source_id: 2, target_id: 702, target_item: '', quantity: 7, edge_id: 9002 },
+      ],
+      replayed: [],
+      totals: { requested: 2, written: 2, replayed: 0 },
+    })
+    svc.traceDocuments.mockImplementation(async ({ id }) => ({
+      upstream: { items: id === 701 ? [{}] : [] },
+      downstream: { items: id === 702 ? [{}, {}] : [] },
+    }))
+    const payload = {
+      ...samplePayload(),
+      sources: [
+        { source_id: 1, quantity: 10 },
+        { source_id: 2, quantity: 7 },
+      ],
+    }
+    const sim = {
+      summary: { included_group_count: 1, included_row_count: 2, quantity_total: 17 },
+      groups: [{ group_key: 'G1', source_ids: [1, 2] }],
+      issues: [],
+      previews: [],
+    }
+    const wrapper = mountTracked(DocFlowPreviewPanel, {
+      props: { rule: makeRule(), payload, simulation: sim },
+    })
+    await wrapper.find('[data-test="preview-submit-btn"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="result-trace-btn"]').trigger('click')
+    await flushPromises()
+    expect(svc.traceDocuments).toHaveBeenCalledWith({ bo: 'outbound_order', id: 701 })
+    expect(svc.traceDocuments).toHaveBeenCalledWith({ bo: 'outbound_order', id: 702 })
+    const text = wrapper.find('[data-test="trace-result"]').text()
+    expect(text).toContain('目标 #701')
+    expect(text).toContain('目标 #702')
+  })
+
+  it('重新预览清空旧结果与追溯；blocking issues 去重；loading 消费', async () => {
+    svc.deriveDocuments.mockResolvedValue({
+      target: { bo: 'outbound_order', ids: [701] },
+      created: [
+        { source_id: 1, target_id: 701, target_item: '', quantity: 10, edge_id: 9001 },
+      ],
+      replayed: [],
+      totals: { requested: 1, written: 1, replayed: 0 },
+    })
+    svc.runSimulate.mockResolvedValue(simulationResponse())
+    svc.traceDocuments.mockResolvedValue({
+      upstream: { items: [{}] }, downstream: { items: [] },
+    })
+    const duplicateIssue = {
+      code: 'DOC_FLOW_QTY_INVALID', path: 'sources[0].quantity',
+      message: '库存不足', severity: 'error',
+    }
+    const sim = simulationResponse({
+      issues: [duplicateIssue],
+      previews: [
+        { source_id: 1, issues: [duplicateIssue] },
+        { source_id: 1, issues: [duplicateIssue] },
+      ],
+    })
+    const payload = { ...samplePayload(), sources: [{ source_id: 1, quantity: 10 }] }
+    const wrapper = mountTracked(DocFlowPreviewPanel, {
+      props: { rule: makeRule(), payload, simulation: sim },
+    })
+    expect(wrapper.findAll('[data-test="preview-issue"]')).toHaveLength(1)
+    await wrapper.setProps({ loading: true })
+    expect(wrapper.find('[data-test="preview-loading"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="preview-submit-btn"]').attributes('disabled')).toBeDefined()
+    await wrapper.setProps({ loading: false })
+    await wrapper.setProps({
+      simulation: simulationResponse({
+        groups: [{ group_key: 'G1', source_ids: [1] }],
+        summary: { included_group_count: 1, included_row_count: 1, quantity_total: 10 },
+        issues: [], previews: [],
+      }),
+    })
+    await wrapper.find('[data-test="preview-submit-btn"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="derive-result"]').exists()).toBe(true)
+    expect(svc.traceDocuments).not.toHaveBeenCalled()
+    await wrapper.find('[data-test="preview-refresh-btn"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="derive-result"]').exists()).toBe(false)
+  })
+})
+
 describe('DocFlowWorkbench 编辑/试算/预览/提交串联 [S9-5 U3-01..03]', () => {
   it('选行→编辑目标→试算→预览→提交，预览与提交 payload 同构', async () => {
     svc.fetchEffectiveRules.mockResolvedValue({ rules: [makeRule()], total: 1 })

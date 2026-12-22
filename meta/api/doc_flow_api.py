@@ -43,7 +43,10 @@ logger = logging.getLogger(__name__)
 
 doc_flow_bp = Blueprint('doc_flow', __name__, url_prefix='/api/v2/doc-flow')
 
-_EDGE_ARGS = ('source_bo', 'source_id', 'source_item', 'target_bo', 'target_id')
+_EDGE_ARGS = (
+    'source_bo', 'source_id', 'source_item', 'target_bo', 'target_id',
+    'expand', 'edge_ids',
+)
 
 
 def _ok(data: Any, message: str = '') -> Tuple[Dict[str, Any], int]:
@@ -372,6 +375,11 @@ def _edges_view() -> Any:
                      400)
     for key in ('source_bo', 'target_bo'):
         denied = _forbidden(kwargs.get(key))
+        if denied is not None:
+            return denied
+    if kwargs.get('expand'):
+        scope_bo = kwargs.get('source_bo') or kwargs.get('target_bo')
+        denied = _forbidden(scope_bo)
         if denied is not None:
             return denied
     try:

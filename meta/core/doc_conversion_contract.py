@@ -25,6 +25,16 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 #: 转单方向 owner 词表（下推/拉单）
 DIRECTIONS: Tuple[str, ...] = ('push', 'pull')
 
+#: [L25 S9-2a] 规则边类型 owner 词表（D7；不改既有 direction push/pull）
+EDGE_KINDS: Tuple[str, ...] = ('normal', 'red_ink', 'counter')
+
+#: [L25 S9-2a] 红字/部分冲销锚定策略 owner 词表
+REVERSAL_ANCHORS: Tuple[str, ...] = ('explicit', 'auto')
+
+#: edge_kind → 派生流向唯一 owner = meta/config/doc_flow_metrics.yaml
+#: （flow_direction_by_edge_kind；此处不再保留第二份字面量映射，读取统一走
+#: doc_flow_metrics.load_metric_config / doc_flow_projection）
+
 #: 合并数量聚合策略 owner 词表
 MERGE_STRATEGIES: Tuple[str, ...] = ('sum', 'first', 'last', 'max', 'min', 'count')
 
@@ -386,6 +396,11 @@ RULE_DECLARATION_DEFAULTS: Dict[str, Any] = {
     'form_services': [],
     'base_version': '',
     'base_hash': '',
+    'edge_kind': 'normal',
+    'reversal_anchor': 'auto',
+    'idem_key_fields': [],
+    'origin_ref_fields': {},
+    'return_base_field': '',
 }
 
 #: 规则声明字段（用于快照/哈希/seed 对比；不含 status/时间戳/tenant_id）
@@ -393,14 +408,15 @@ RULE_DECLARATION_FIELDS: Tuple[str, ...] = tuple(RULE_DECLARATION_DEFAULTS)
 
 _JSON_DICT_DECL_FIELDS = (
     'field_map', 'transform', 'lookup_ref', 'selection_conditions',
-    'aggregation',
+    'aggregation', 'origin_ref_fields',
 )
 _JSON_LIST_DECL_FIELDS = (
     'copied_fields', 'split_key', 'merge_key', 'display_fields', 'sort_by',
-    'form_services',
+    'form_services', 'idem_key_fields',
 )
 _NON_EMPTY_STRING_DEFAULTS = (
     'source_qty_field', 'pool', 'direction', 'merge_strategy',
+    'edge_kind', 'reversal_anchor',
 )
 
 DEFAULT_RULE_CATALOG_DIR = 'meta/config/doc_flow_rules'
