@@ -1,7 +1,7 @@
 # DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）
 
 > 日期：2026-12-22
-> 状态：v2.5（S9-0 决策冻结 + S9-1 只读基础落码；S9-2 写入路径按 §10 前置缺口阻断，未改规则 schema/边表列语义/迁移）
+> 状态：v2.6（S9-0 决策冻结 + S9-1 只读基础落码；§11 待办细化方案；S9-2 写入路径按 §10 前置缺口阻断，未改规则 schema/边表列语义/迁移）
 > 依据：[spec-doc-flow-metadata-platform-2026-12-22.md](./spec-doc-flow-metadata-platform-2026-12-22.md)、[spec-doc-flow-single-fact-model-2026-11-05.md](./spec-doc-flow-single-fact-model-2026-11-05.md)、[spec-doc-flow-end-to-end-2026-11-05.md](./spec-doc-flow-end-to-end-2026-11-05.md)、[spec-doc-flow-header-trace-2026-11-12.md](./spec-doc-flow-header-trace-2026-11-12.md)
 > **单一事实优先级（v2.3 修订）**：`spec-doc-flow-single-fact-model` 的 D1–D8 / R-SF-03/04/06/07/08/12（模型目标） > 本文目标契约 > 现有代码实现。现状 `doc_flow_reversal.py` 的 `status='reversed'` 原地翻转、级联红字子边、依赖 `derive_key` 字符串前缀等，属于**尚未完全迁移的 legacy 基线**；S9 新能力不得继续扩大对这些 legacy 行为的依赖，须在 S9-0 登记并对齐/给迁移前置条件。
 
@@ -444,3 +444,87 @@
 - `docs/specs/spec-doc-flow-header-trace-2026-11-12.md`（`Σ正数 − Σ红字` 口径）
 - `docs/specs/spec-doc-flow-metadata-platform-2026-12-22.md`（规则 schema/校验/试算/工作台）
 - `docs/specs/research-doc-flow-s8-evaluation-2026-12-22.md`（尾差/UoM/组织作用域/可视化门禁）
+
+---
+
+## 11. 待办细化方案（2026-12-22，规划稿；未落码）
+
+> 细化范围 = TODO L25 当前未完成项：S9-2 前置（单一事实结构化身份 + legacy A 档）、S9-2 规则字段与逆向写路径、S9-3 退货正向、S9-4 UI、S9-1 三个非阻断补充、S8 四个 manual 门禁。
+> 原则：迁移全 additive、幂等可回滚；先评审冻结再落码；写路径复用 `doc_flow_metrics` 严格模式；不新增 `status` 原地翻转/`derive_key` 前缀身份/BO 白名单。
+
+### 11.1 前置 P0：single-fact 结构化身份与 legacy A 档（阻断 S9-2）
+
+#### A1 评审包（只读产出，先评后改）
+
+评审材料 = 本 spec §10.2 + single-fact D3/D5 + 下表决策点，评审结论回写 single-fact 与本节：
+
+| 决策点 | 备选 | 推荐结论 |
+|---|---|---|
+| `biz_ref_type/biz_ref_id` 值与编码 | ① 两列自由文本；② 规范枚举 + 稳定编码 helper | ②：新增 `meta/core/doc_flow_identity.py` 作为唯一编码/解码入口；初版枚举建议 `doc_flow_edge`（值=原边 id）、`doc_line`（值=`<bo>:<id>[:<item>]`）、`document`（值=`<bo>:<id>`）；枚举评审冻结，禁止业务代码手拼 |
+| legacy A 档数据处置 | ① 永久只读兼容，不重写历史行；② 一次性迁移把 `status='reversed'` 转成追加 `reversal` | ① 作为 S9-2 默认：历史行不改，兼容 adapter 只读识别；② 仅在实际盘点确认必须清洗时单独立项（独立 gate，不进 S9-2） |
+| legacy `reverse_edge` 入口切换 | ① 立即全部改 append-only；② 新路径先切，旧入口保留并收口 | ②：新派生/新 API 只走追加 helper；旧入口打 deprecation 日志并加调用白名单测试，待用例迁移完再切 |
+| 身份写入唯一入口 | 规则引擎直写 vs 统一 helper | 唯一 helper（`doc_flow_reversal` 或新 `doc_flow_compensation.py`）写边；规则/hook 禁止 INSERT/UPDATE 边表 |
+
+#### A2 边表 additive 迁移 + 索引（建议 `v677__doc_flow_edge_identity_and_indexes.py`）
+
+- `ALTER TABLE doc_flow_edges ADD COLUMN biz_ref_type TEXT NOT NULL DEFAULT ''`（存量空串，走 legacy 兼容）
+- `ALTER TABLE doc_flow_edges ADD COLUMN biz_ref_id TEXT NOT NULL DEFAULT ''`
+- 索引（`CREATE INDEX IF NOT EXISTS`，全部 additive）：
+  - `idx_doc_flow_edges_biz_ref(tenant_id, biz_ref_type, biz_ref_id, status, edge_kind)`
+  - `idx_doc_flow_edges_reverses(tenant_id, reverses_edge_id, edge_kind, status)`
+  - S9-1 §5.6 覆盖索引 `idx_doc_flow_edge_metrics(tenant_id, source_bo, source_id, source_item, pool, status, quantity_sign)`；是否在末尾追加 `quantity` 形成 covering index，以 EXPLAIN 结果定（不改变前缀列顺序）
+- 迁移/校验：`doc_flow_schema.ensure_doc_flow_edge_tables` 同步 `_ensure_columns` 兜底；`downgrade` 只删索引不动列（SQLite 列删除不安全）；`verify()` 断言列/索引存在 + 存量行 `biz_ref_type=''` 未丢。
+- 测试：旧库升级幂等、二次执行终态一致、索引命中 EXPLAIN、迁移门禁 `metadata_gate migration_lint`。
+
+#### A3 legacy A 档切换与兼容 adapter
+
+- 读路径：`doc_flow_metrics.yaml` 的 `legacy_compat` 继续只读识别 `status='reversed'` 及旧 `derive_key` 前缀；不得写回。
+- 写路径：
+  1. 新增追加 helper：`append_reversal`（全额/部分反号）、`append_counter`（`edge_kind=counter`）、`append_red_ink`（`edge_kind=red_ink, quantity_sign=red`）；统一写 `biz_ref_type/biz_ref_id`、`reverses_edge_id`、结构化 `rule_id`（不拼 `#red:`）。
+  2. 幂等重放：先查 `(tenant_id, rule_id, source_bo, source_id, source_item, target_bo, target_id, target_item, reverses_edge_id, biz_ref_type, biz_ref_id)`；命中返回既有结果；重复键唯一性由 7 元组既有唯一索引 + 上述查询保证，是否加 partial unique index（`WHERE biz_ref_type<>''`）随 A2 EXPLAIN/评审定。
+  3. 新派生引擎与新 API 只走 helper；`reverse_edge`/旧 `red_ink_edge`/`counter_edge` 保留为 legacy adapter，新增调用断言（新代码调用即失败）。
+- 验收：AC-RR-02/14/17；旧 `test_doc_flow_reversal_all.py` 54 passed 不回归；新增测试断言“新路径写入后原边 `status` 仍为 active、无级联修改、无前缀身份”。
+
+### 11.2 S9-1 非阻断补充（可在 A2 之后并行）
+
+| 编号 | 事项 | 细化动作 | 退出条件 |
+|---|---|---|---|
+| B1 | 覆盖索引与性能 | A2 落 `idx_doc_flow_edge_metrics`；为 `metrics/query`（单/批量）、`list_sources`、`query_sources`、`reversal_preview` 增加 `EXPLAIN QUERY PLAN` 单测；新增合成 10 万边基准脚本（临时脚本/测试工具，不新增物化表）记录 p95；检查写事务内无跨原单全表聚合 | EXPLAIN 命中索引（理想 covering）；批量/列表 SQL 次数为常数（断言无 N+1）；基准记录附在验证证据，超过冻结预算给出分页/投影方案，不新增第二事实源 |
+| B2 | `list_sources` 租户对齐 | ① 先盘点 `SELECT tenant_id, COUNT(*) FROM doc_flow_edges GROUP BY tenant_id`；② `list_sources`/`query_sources` 的 view join 补 `c.tenant_id = :tenant`（与 metrics 同谓词）；③ 若存量存在 tenant_id=0 的历史边：默认部署用单独 additive 数据迁移回填（dry-run 报表 + 事务提交 + 回滚脚本，需评审）或过渡期只在 legacy 兼容分支 scan，禁止永久无谓词 join | 跨租户不串数测试；默认租户存量数据可见性回归；EXPLAIN 仍命中 tenant 前缀索引 |
+| B3 | 指标纳入 Customizing/base hash/diff | 初版按 Q-RR-07 仍“平台基线、不开放租户覆盖”：把 `doc_flow_metrics.yaml` 规范化快照与 `base_hash` 纳入 `doc_conversion` 包 manifest/package diff/XML 或只读快照导出；apply 前走 V-RR-10 校验（非法配置整包拒绝）；差异展示指标增删改；不写入租户脚本。租户覆盖另开评审（整条快照+校验+包+缓存失效），本切片不做 | 包往返/哈希变化/diff/非法指标拒绝测试；无租户覆盖入口；Q-RR-07 不变 |
+
+### 11.3 S9-2 声明式红字/部分调整派生（拆分 4 步，每步可独立验证提交）
+
+| 切片 | 范围与文件 | 关键交付 | 退出条件 |
+|---|---|---|---|
+| **S9-2a 规则字段全链路** | `doc_flow_rule.yaml`、`doc_flow_rule_store.py`、`doc_flow_rule_fields.py`、`doc_flow_rule_validation.py`、`doc_conversion_contract.py`、`doc_flow_rule_seed.py`、`platform_baseline.yaml`、Customizing 包/diff/XML、新迁移 `v678__doc_flow_rule_s9_fields.py` | additive 字段：`edge_kind`(normal/red_ink/counter)、`idem_key_fields`、`reversal_anchor`(explicit/auto)、`origin_ref_fields`、`return_base_field`；默认值保持既有 23 条规则全为 `normal/auto/[]/{}`；DDL/`_ADDED_COLUMNS`/`_UPSERT_DECL_FIELDS`/normalize/hash 全接入；V-RR-01..09 校验（含元数据闭环门禁）；seed/baseline/customizing/diff/XML 字段贯通 | schema/store/字段守卫一致；旧库升级幂等可回滚；现有 seed/admin/contract/package/XML 测试全通过；非法组合（normal 带逆向锚、红字目标缺 `doc_effect.reversal`、锚缺等）拒绝且 fix_hint 完整 |
+| **S9-2b 追加写入原语** | `doc_flow_identity.py`（新）、`doc_flow_reversal.py`（新增 append helper，legacy 保留）、`doc_flow_metrics.yaml`/`doc_flow_metrics.py`（仅公式映射与单测，无域分支） | reversal/counter/red_ink 结构化写边；`biz_ref_*` 编码；重放幂等；原边不变；指标签名覆盖 `edge_kind=reversal/red_ink/counter`（含对红字边再补偿）；下游阻断查询 | 单测覆盖三档 + 重放 + 对红字撤销 + 部分/累计守恒；无 status 翻转/前缀身份；legacy 54 用例不回归 |
+| **S9-2c 引擎/批量/入口** | `doc_flow_derive_engine.py`、`doc_flow_batch_engine.py`、`doc_flow_service.py`、`doc_flow_api.py` | `derive` 按 `rule.edge_kind` 分支：先只读预检/严格 metrics → 同事务创建目标（`doc_effect.reversal`/`type_definitions` 元数据）→ 追加补偿 → 守恒复验 → hooks（禁改身份/符号/池/状态）；A 档取消走独立写入口（无目标单，复用同一 helper）；批量按锚/源行分组全有或全无；`DeriveResult` 增 `reversal` 区块；审计写 `audit_logs` details（原边/新边/锚/qty/pool before-after/downstream/idempotent）；错误码映射 §4.3；可选写入开关默认关、回归通过后开放 | AC-RR-02/03/04/05/07/08/12/17 用例通过；任一步失败目标/边/取号零残留；无 BO 白名单；旧 normal 规则零回归 |
+| **S9-2d 场景回归与证据** | 测试与文档 | `docs/playbooks/doc-flow-rule-management.md` 补逆向规则/操作说明；TODO 勾选；AC-RR 证据汇总 | `python d:\filework\test.py --root D:/filework/gov-exec-worktree --file ...` 全部相关文件通过；`lint_tests --changed`、`metadata_gate`、`check_agent_knowledge --strict` 通过 |
+
+### 11.4 S9-3 退货独立正向与试点
+
+1. **规则与校验**：`origin_ref_fields`（`{doc_type, doc_id, line_id}` 字段映射，逐字段校验在源/目标 BO 存在且类型正确）、`return_base_field`（原单行基准量字段，验证存在/数值类型）；V-RR-03；类型/类别从 `type_definitions`/BO 元数据解析，不硬编码 `"return"`。
+2. **写路径守卫**：normal 派生遇到 `origin_ref_fields` 非空时：解析原单/原行 → 缺引用拒 `DOC_FLOW_RETURN_ORIGIN_REQUIRED`；从原单行取 `base_qty` → 严格模式查 `returnable` 指标（按 `biz_ref_*` 聚合已退）→ `used+requested <= base_qty`，超量拒 `DOC_FLOW_RETURN_QTY_EXCEEDED` 并整单回滚；退货边写 `edge_kind=normal`、`quantity_sign=normal`、`biz_ref_type/id`、新池/新边，不写原正向池/边；legacy 缺列仍 fail-closed。
+3. **试点域**：销售退货（方案 A：交货单类别 return）→ 退货收货/检验链路；在 kickoff 冻结试点规则 id、池名与 `platform_baseline` 声明，使用 feature flag 切换并保留旧路径回退；贷项红字由 S9-2 的 `red_ink` 规则从原发票/退货单触发，退货链不自动回指原池。
+4. **验收**：AC-RR-09/10/11/13/18；缺引用/超退/跨池/跨租户/循环拒绝；新旧服务输出/边/金额/数量 parity；flag 回退测试。
+
+### 11.5 S9-4 UI 与收口
+
+- `DocFlowRuleWorkbench.vue`：`edge_kind`/`reversal_anchor`/`idem_key_fields`/`origin_ref_fields`/`return_base_field` 控件与枚举选项由 schema/contract 元数据接口提供（禁止 Vue 与后端双份枚举）；`flow_direction` 只读派生展示；校验 `fix_hint`/错误码文案统一映射。
+- 只读面板：调用已有 `metrics/query`、`reversal/preview`、`returnable/preview`；展示可冲/可退/池前后/下游阻断/warning；追溯链接带原边/原单引用；无动画/图表也可先表格。
+- 测试：Vitest 覆盖字段渲染/提交/只读派生/错误提示；API 契约测试；`check_agent_knowledge --strict`。
+
+### 11.6 S8 四个 manual pending 门禁（不落运行逻辑）
+
+| 门禁 | 当前状态 | 决策前准备（只读材料） | 触发后动作（需重新评审立项） |
+|---|---|---|---|
+| `TG-L25-S8-01` 尾差/舍入 | pending（业务/财务/PM） | research 文档列明按比例/显式金额/舍入位数的选项矩阵与对数量守恒影响 | 若改金额公式，只改 metrics/映射层金额口径并补舍入测试；数量守恒优先不变 |
+| `TG-L25-S8-02` UoM 换算 | pending（业务/架构/PM） | 明确换算主数据 owner、换算发生点（映射前/后）、基准量与分配量单位 | 增元数据 owner 与换算助手，指标按统一单位口径；需迁移/校验设计 |
+| `TG-L25-S8-03` 组织作用域 | pending（架构/PM） | 评估边表/规则/池增 org 维度的 additive 方案与索引影响 | 若启用，边事实增组织列/租户内组织隔离谓词，先迁移评审后落码 |
+| `TG-L25-S8-04` 链路可视化 | pending（产品/PM） | 评估只读图投影/查询接口（禁止第二事实源/物化快照） | 只做实时只读投影与前端展示，不写边、不缓存跨请求 |
+
+### 11.7 依赖顺序与建议执行队列
+
+1. **A1 评审冻结**（单一事实身份枚举、legacy 只读策略、可选数据迁移是否立项）→ 2. **A2/A3**（`v677` 边表列+索引 + append helper + legacy adapter）→ 3. **S9-2a**（`v678` 规则字段全链路，可先于 A3 合入但发布校验需检测身份列）→ 4. **S9-2b/2c/2d**（逆向写路径与回归）→ 5. **S9-3**（退货正向试点）→ 6. **S9-4**（UI 收口）。B1/B2/B3 在 A2 后可并行，不阻断写路径；S8 四门禁仅等外部决策，不排入默认开发队列。
+2. 每个切片独立提交、独立证据；迁移编号按实际落码时最新编号顺延（当前最新为 `v676`），提交前重查避免编号冲突；所有新增字段遵守 V-RR-09 元数据闭环，不接受“只存不消费”。
