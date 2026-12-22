@@ -6,7 +6,7 @@
 
 ## （根目录） (494)
 
-- [DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）](spec-doc-flow-reversal-return-2026-12-22.md) · 965 行 · 2026-12-23
+- [DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）](spec-doc-flow-reversal-return-2026-12-22.md) · 978 行 · 2026-12-23
 - [规格：单据头 → 行追溯（方案 B）+ aggregate_root 聚合根派生](spec-doc-flow-header-trace-2026-11-12.md) — P0 · 391 行 · 2026-12-23
 - [单据流单一事实模型规格（DOC_FLOW Single-Fact Model）](spec-doc-flow-single-fact-model-2026-11-05.md) — 提案（待评审） · 415 行 · 2026-12-22
 - [DocFlow 元数据驱动与平台能力补齐细化规格（2026-12-22）](spec-doc-flow-metadata-platform-2026-12-22.md) · 498 行 · 2026-12-22

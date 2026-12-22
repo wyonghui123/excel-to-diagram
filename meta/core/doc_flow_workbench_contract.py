@@ -561,6 +561,7 @@ def build_effective_rule_dto(
             'edge_kind': list(EDGE_KINDS),
             'reversal_anchor': list(REVERSAL_ANCHORS),
             'flow_direction': sorted(set(direction_map.values())),
+            'flow_direction_by_edge_kind': dict(direction_map),
         },
         'target_fields': {'head': head_fields, 'line': line_fields},
         'rule_permissions': {

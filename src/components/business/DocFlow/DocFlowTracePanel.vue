@@ -1,40 +1,231 @@
 <template>
-  <div class="doc-flow-trace">
-    <p v-if="expanded" class="doc-flow-trace__hint">已按单据头展开 {{ lineCount }} 行</p>
-    <el-alert
-      v-if="truncated"
-      class="doc-flow-trace__alert"
-      type="warning"
-      :closable="false"
-      show-icon
-      title="行数过多，结果已截断"
-    />
+  <div class="doc-flow-trace" data-test="trace-panel">
+    <div v-if="loading" class="doc-flow-trace__loading" data-test="trace-loading">加载追溯数据...</div>
+    <div v-if="error" class="doc-flow-trace__error" data-test="trace-error">
+      <span data-test="trace-error-message">{{ errorMessage(error) }}</span>
+      <span v-if="errorFixHint(error)" data-test="trace-error-fix-hint">{{ errorFixHint(error) }}</span>
+    </div>
+    <template v-else>
+      <p v-if="expanded" class="doc-flow-trace__hint" data-test="trace-expanded">
+        已按单据头展开 {{ lineCount }} 行
+      </p>
+      <div v-if="truncated" class="doc-flow-trace__alert" data-test="trace-truncated">
+        行数/边数过多，结果已截断
+      </div>
 
-    <h4 class="doc-flow-trace__title">上游来源</h4>
-    <el-table v-loading="loading" :data="upstream" size="small" max-height="220">
-      <el-table-column label="源单据" prop="peer_bo" width="200" />
-      <el-table-column label="源单号" prop="peer_id" width="160" />
-      <el-table-column label="源行" prop="peer_item" width="120" />
-      <el-table-column label="数量" prop="quantity" width="110" />
-      <el-table-column label="规则" prop="rule_id" width="200" />
-      <el-table-column label="边数" prop="edge_count" width="90" />
-    </el-table>
+      <h4 class="doc-flow-trace__title">上游来源</h4>
+      <div v-if="!loading && !upstream.length" class="doc-flow-trace__empty" data-test="trace-upstream-empty">
+        暂无上游来源
+      </div>
+      <table v-if="upstream.length" class="doc-flow-trace__table" data-test="trace-upstream-table">
+        <thead>
+          <tr>
+            <th>源单据</th>
+            <th>源单号</th>
+            <th>源行</th>
+            <th>数量（净额）</th>
+            <th>分项</th>
+            <th>类型</th>
+            <th>规则</th>
+            <th>结构化锚</th>
+            <th>边数</th>
+            <th>明细</th>
+          </tr>
+        </thead>
+        <tbody>
+          <template v-for="item in upstream" :key="bucketKey('u', item)">
+            <tr
+              data-test="trace-upstream-row"
+              :class="{ 'is-legacy': item.legacy, 'is-balanced': item.balanced }"
+            >
+              <td>{{ item.peer_bo }}</td>
+              <td>{{ item.peer_id }}</td>
+              <td>{{ item.peer_item || '-' }}</td>
+              <td data-test="trace-qty">
+                {{ formatQty(item.quantity) }}
+                <span v-if="item.balanced" class="doc-flow-trace__badge" data-test="trace-balanced">已平衡</span>
+              </td>
+              <td data-test="trace-breakdown">{{ breakdownText(item) }}</td>
+              <td>
+                <span
+                  v-for="kind in (item.edge_kinds || [])"
+                  :key="kind"
+                  class="doc-flow-trace__badge"
+                  data-test="trace-edge-kind"
+                >{{ edgeKindLabel(kind) }}</span>
+              </td>
+              <td data-test="trace-rule">
+                {{ item.display_rule_id || item.rule_id || '-' }}
+                <span
+                  v-if="item.legacy"
+                  class="doc-flow-trace__badge is-warning"
+                  data-test="trace-legacy-badge"
+                >legacy 兼容数据（只读）</span>
+                <span
+                  v-if="item.orphan_compensation"
+                  class="doc-flow-trace__badge is-warning"
+                  data-test="trace-orphan-badge"
+                >链路不完整</span>
+                <span
+                  v-if="(item.raw_rule_ids || []).length > 1"
+                  class="doc-flow-trace__raw-rules"
+                  :title="(item.raw_rule_ids || []).join(', ')"
+                >{{ item.raw_rule_ids.length }} 个存储规则</span>
+              </td>
+              <td data-test="trace-biz-refs">{{ bizRefsText(item) }}</td>
+              <td data-test="trace-edge-count">
+                {{ item.edge_count }}/{{ item.raw_count }}
+                <span v-if="item.has_retired" class="doc-flow-trace__badge">含历史边</span>
+              </td>
+              <td>
+                <button
+                  v-if="(item.facts || []).length"
+                  type="button"
+                  class="doc-flow-trace__expand-btn"
+                  data-test="trace-facts-toggle"
+                  :aria-expanded="expandedKeys.has(bucketKey('u', item))"
+                  @click="toggleFacts(bucketKey('u', item))"
+                >{{ expandedKeys.has(bucketKey('u', item)) ? '收起' : '展开' }}</button>
+              </td>
+            </tr>
+            <tr
+              v-if="expandedKeys.has(bucketKey('u', item))"
+              class="doc-flow-trace__facts-row"
+              data-test="trace-facts"
+            >
+              <td colspan="10">
+                <div v-for="fact in (item.facts || [])" :key="fact.edge_id" data-test="trace-fact">
+                  <span>#{{ fact.edge_id }}</span>
+                  <span>{{ edgeKindLabel(fact.edge_kind) }}</span>
+                  <span>{{ fact.flow_direction || '-' }}</span>
+                  <span data-test="trace-fact-qty">{{ formatQty(fact.signed_qty ?? fact.quantity) }}</span>
+                  <span v-if="fact.biz_ref_type || fact.biz_ref_id">
+                    {{ fact.biz_ref_type }}:{{ fact.biz_ref_id }}
+                  </span>
+                  <span v-if="fact.reverses_edge_id">冲销 #{{ fact.reverses_edge_id }}</span>
+                  <span v-if="fact.legacy" class="doc-flow-trace__badge is-warning">legacy</span>
+                  <span v-if="fact.unknown_kind" class="doc-flow-trace__badge is-warning">未知类型</span>
+                  <span v-if="fact.status && fact.status !== 'active'">{{ fact.status }}</span>
+                </div>
+                <div v-if="item.facts_truncated" class="doc-flow-trace__hint" data-test="trace-facts-truncated">
+                  明细已截断，仅展示部分边
+                </div>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
 
-    <h4 class="doc-flow-trace__title">下游去向</h4>
-    <el-table v-loading="loading" :data="downstream" size="small" max-height="220">
-      <el-table-column label="目标单据" prop="peer_bo" width="200" />
-      <el-table-column label="目标单号" prop="peer_id" width="160" />
-      <el-table-column label="目标行" prop="peer_item" width="120" />
-      <el-table-column label="数量" prop="quantity" width="110" />
-      <el-table-column label="规则" prop="rule_id" width="200" />
-      <el-table-column label="边数" prop="edge_count" width="90" />
-    </el-table>
+      <h4 class="doc-flow-trace__title">下游去向</h4>
+      <div v-if="!loading && !downstream.length" class="doc-flow-trace__empty" data-test="trace-downstream-empty">
+        暂无下游去向
+      </div>
+      <table v-if="downstream.length" class="doc-flow-trace__table" data-test="trace-downstream-table">
+        <thead>
+          <tr>
+            <th>目标单据</th>
+            <th>目标单号</th>
+            <th>目标行</th>
+            <th>数量（净额）</th>
+            <th>分项</th>
+            <th>类型</th>
+            <th>规则</th>
+            <th>结构化锚</th>
+            <th>边数</th>
+            <th>明细</th>
+          </tr>
+        </thead>
+        <tbody>
+          <template v-for="item in downstream" :key="bucketKey('d', item)">
+            <tr
+              data-test="trace-downstream-row"
+              :class="{ 'is-legacy': item.legacy, 'is-balanced': item.balanced }"
+            >
+              <td>{{ item.peer_bo }}</td>
+              <td>{{ item.peer_id }}</td>
+              <td>{{ item.peer_item || '-' }}</td>
+              <td data-test="trace-qty">
+                {{ formatQty(item.quantity) }}
+                <span v-if="item.balanced" class="doc-flow-trace__badge" data-test="trace-balanced">已平衡</span>
+              </td>
+              <td data-test="trace-breakdown">{{ breakdownText(item) }}</td>
+              <td>
+                <span
+                  v-for="kind in (item.edge_kinds || [])"
+                  :key="kind"
+                  class="doc-flow-trace__badge"
+                  data-test="trace-edge-kind"
+                >{{ edgeKindLabel(kind) }}</span>
+              </td>
+              <td data-test="trace-rule">
+                {{ item.display_rule_id || item.rule_id || '-' }}
+                <span
+                  v-if="item.legacy"
+                  class="doc-flow-trace__badge is-warning"
+                  data-test="trace-legacy-badge"
+                >legacy 兼容数据（只读）</span>
+                <span
+                  v-if="item.orphan_compensation"
+                  class="doc-flow-trace__badge is-warning"
+                  data-test="trace-orphan-badge"
+                >链路不完整</span>
+                <span
+                  v-if="(item.raw_rule_ids || []).length > 1"
+                  class="doc-flow-trace__raw-rules"
+                  :title="(item.raw_rule_ids || []).join(', ')"
+                >{{ item.raw_rule_ids.length }} 个存储规则</span>
+              </td>
+              <td data-test="trace-biz-refs">{{ bizRefsText(item) }}</td>
+              <td data-test="trace-edge-count">
+                {{ item.edge_count }}/{{ item.raw_count }}
+                <span v-if="item.has_retired" class="doc-flow-trace__badge">含历史边</span>
+              </td>
+              <td>
+                <button
+                  v-if="(item.facts || []).length"
+                  type="button"
+                  class="doc-flow-trace__expand-btn"
+                  data-test="trace-facts-toggle"
+                  :aria-expanded="expandedKeys.has(bucketKey('d', item))"
+                  @click="toggleFacts(bucketKey('d', item))"
+                >{{ expandedKeys.has(bucketKey('d', item)) ? '收起' : '展开' }}</button>
+              </td>
+            </tr>
+            <tr
+              v-if="expandedKeys.has(bucketKey('d', item))"
+              class="doc-flow-trace__facts-row"
+              data-test="trace-facts"
+            >
+              <td colspan="10">
+                <div v-for="fact in (item.facts || [])" :key="fact.edge_id" data-test="trace-fact">
+                  <span>#{{ fact.edge_id }}</span>
+                  <span>{{ edgeKindLabel(fact.edge_kind) }}</span>
+                  <span>{{ fact.flow_direction || '-' }}</span>
+                  <span data-test="trace-fact-qty">{{ formatQty(fact.signed_qty ?? fact.quantity) }}</span>
+                  <span v-if="fact.biz_ref_type || fact.biz_ref_id">
+                    {{ fact.biz_ref_type }}:{{ fact.biz_ref_id }}
+                  </span>
+                  <span v-if="fact.reverses_edge_id">冲销 #{{ fact.reverses_edge_id }}</span>
+                  <span v-if="fact.legacy" class="doc-flow-trace__badge is-warning">legacy</span>
+                  <span v-if="fact.unknown_kind" class="doc-flow-trace__badge is-warning">未知类型</span>
+                  <span v-if="fact.status && fact.status !== 'active'">{{ fact.status }}</span>
+                </div>
+                <div v-if="item.facts_truncated" class="doc-flow-trace__hint" data-test="trace-facts-truncated">
+                  明细已截断，仅展示部分边
+                </div>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </template>
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { traceDocuments } from '@/services/domain/X1/docFlowService'
+import { errorFixHint, errorMessage } from './derive/deriveGuards'
 
 const props = defineProps({
   objectType: { type: String, required: true },
@@ -42,11 +233,61 @@ const props = defineProps({
 })
 
 const loading = ref(false)
+const error = ref(null)
 const upstream = ref([])
 const downstream = ref([])
 const expanded = ref(false)
 const lineCount = ref(0)
 const truncated = ref(false)
+const legend = ref({ edge_kinds: [], quantity_signs: [], flow_directions: {} })
+const expandedKeys = ref(new Set())
+let requestSeq = 0
+
+function edgeKindLabel(kind) {
+  // 枚举值只消费后端 legend/trace 投影，前端不维护第二份枚举映射
+  return kind || '-'
+}
+
+function formatQty(value) {
+  const num = Number(value)
+  return Number.isFinite(num) ? String(Math.round(num * 1e6) / 1e6) : (value ?? '-')
+}
+
+function breakdownText(item) {
+  const parts = []
+  if (Number(item?.gross_qty || 0)) parts.push(`正向 ${formatQty(item.gross_qty)}`)
+  if (Number(item?.red_qty || 0)) parts.push(`红字 ${formatQty(item.red_qty)}`)
+  if (Number(item?.counter_qty || 0)) parts.push(`冲销 ${formatQty(item.counter_qty)}`)
+  if (Number(item?.reversal_qty || 0)) parts.push(`补偿 ${formatQty(item.reversal_qty)}`)
+  return parts.length ? parts.join(' / ') : '-'
+}
+
+function bizRefsText(item) {
+  const refs = item?.biz_refs || []
+  if (!refs.length) return '-'
+  return refs
+    .slice(0, 2)
+    .map((ref) => `${ref.biz_ref_type || '-'}:${ref.biz_ref_id || '-'}`)
+    .join('；') + (refs.length > 2 ? ` 等 ${refs.length} 项` : '')
+}
+
+function bucketKey(prefix, item) {
+  return [
+    prefix,
+    item?.peer_bo || '',
+    item?.peer_id || '',
+    item?.peer_item || '',
+    item?.display_rule_id || item?.rule_id || '',
+    item?.pool || '',
+  ].join('|')
+}
+
+function toggleFacts(key) {
+  const next = new Set(expandedKeys.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  expandedKeys.value = next
+}
 
 function reset() {
   upstream.value = []
@@ -54,47 +295,130 @@ function reset() {
   expanded.value = false
   lineCount.value = 0
   truncated.value = false
+  expandedKeys.value = new Set()
 }
 
 async function reload() {
-  if (!props.recordId) {
+  const seq = ++requestSeq
+  if (!props.recordId && props.recordId !== 0) {
     reset()
+    error.value = null
     return
   }
   loading.value = true
+  error.value = null
+  reset()
   try {
-    // [2026-11-12] 单次调用：后端把头 id 解析为行 id 集合后再查边，
-    // 返回 {upstream:{items}, downstream:{items}, expanded, line_scope, truncated}
     const data = await traceDocuments({
       bo: props.objectType,
       id: props.recordId,
     })
+    if (seq !== requestSeq) return
     upstream.value = data?.upstream?.items || []
     downstream.value = data?.downstream?.items || []
     expanded.value = data?.expanded === true
     lineCount.value = data?.line_scope?.count || 0
     truncated.value = data?.truncated === true
+    legend.value = data?.legend || legend.value
+  } catch (err) {
+    if (seq !== requestSeq) return
+    error.value = err
+    reset()
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
 
-onMounted(reload)
-watch(() => [props.objectType, props.recordId], reload)
+watch(
+  () => [props.objectType, props.recordId],
+  reload,
+  { immediate: true }
+)
 </script>
 
 <style scoped>
+.doc-flow-trace {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
 .doc-flow-trace__title {
   margin: 12px 0 8px;
   font-size: 14px;
-  color: var(--el-text-color-primary);
+  color: var(--el-text-color-primary, #303133);
 }
 .doc-flow-trace__hint {
   margin: 8px 0 0;
   font-size: 12px;
-  color: var(--el-text-color-secondary);
+  color: var(--el-text-color-secondary, #909399);
+}
+.doc-flow-trace__alert,
+.doc-flow-trace__error {
+  margin-top: 8px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--color-danger-light, #fef0f0);
+  color: var(--color-danger, #d03050);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .doc-flow-trace__alert {
-  margin-top: 8px;
+  background: var(--color-warning-light, #fdf6ec);
+  color: var(--color-warning, #b88230);
+}
+.doc-flow-trace__loading,
+.doc-flow-trace__empty {
+  color: var(--color-text-tertiary, #909399);
+}
+.doc-flow-trace__table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.doc-flow-trace__table th,
+.doc-flow-trace__table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--color-border-light, #e5e7eb);
+  text-align: left;
+  vertical-align: middle;
+}
+.doc-flow-trace__table tr.is-legacy {
+  color: var(--color-text-tertiary, #909399);
+}
+.doc-flow-trace__table tr.is-balanced {
+  background: var(--color-bg-secondary, #f4f6f8);
+}
+.doc-flow-trace__badge {
+  display: inline-block;
+  margin: 0 4px 0 0;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--color-bg-secondary, #f4f6f8);
+  color: var(--color-text-secondary, #606266);
+}
+.doc-flow-trace__badge.is-warning {
+  background: var(--color-warning-light, #fdf6ec);
+  color: var(--color-warning, #b88230);
+}
+.doc-flow-trace__raw-rules {
+  margin-left: 4px;
+  color: var(--color-text-tertiary, #909399);
+}
+.doc-flow-trace__expand-btn {
+  border: 1px solid var(--color-border-light, #e5e7eb);
+  border-radius: 3px;
+  background: var(--color-bg-primary, #fff);
+  cursor: pointer;
+  padding: 1px 6px;
+}
+.doc-flow-trace__facts-row td {
+  background: var(--color-bg-secondary, #f4f6f8);
+}
+.doc-flow-trace__facts-row div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 2px 0;
 }
 </style>

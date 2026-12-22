@@ -1,6 +1,6 @@
 <template>
   <div class="doc-flow-preview-panel" data-test="preview-panel">
-    <div v-if="loading" class="doc-flow-preview-panel__loading" data-test="preview-loading">试算中...</div>
+    <div v-if="loading || previewing" class="doc-flow-preview-panel__loading" data-test="preview-loading">试算中...</div>
 
     <div v-if="blockingIssues.length" class="doc-flow-preview-panel__issues" data-test="preview-issues">
       <div
@@ -18,7 +18,7 @@
       <button
         type="button"
         data-test="preview-refresh-btn"
-        :disabled="!payload || previewing || submitting"
+        :disabled="!payload || loading || previewing || submitting"
         @click="refreshPreview"
       >{{ previewing ? '预览中...' : '重新预览' }}</button>
       <button
@@ -80,6 +80,9 @@
             <span v-if="entry.target_item !== undefined && entry.target_item !== ''">{{ entry.target_item }}</span>
             <span data-test="result-line-qty">数量 {{ entry.quantity }}</span>
             <span data-test="result-edge">edge #{{ entry.edge_id }}</span>
+            <span v-if="entry.edge_kind" data-test="result-edge-kind">{{ entry.edge_kind }}</span>
+            <span v-if="entry.flow_direction" data-test="result-flow-direction">{{ entry.flow_direction }}</span>
+            <span v-if="entry.quantity_sign" data-test="result-quantity-sign">{{ entry.quantity_sign }}</span>
             <span v-if="entry.replayed" class="doc-flow-preview-panel__replayed">重放</span>
           </div>
         </div>
@@ -89,12 +92,24 @@
           @click="traceGroup(group)"
         >追溯</button>
         <div v-if="traceByGroup[group.key]" class="doc-flow-preview-panel__trace" data-test="trace-result">
-          <template v-if="traceByGroup[group.key].error">
-            {{ errorMessage(traceByGroup[group.key].error) }}
-          </template>
+          <div v-if="traceByGroup[group.key].loading" data-test="trace-loading">追溯加载中...</div>
           <template v-else>
-            上游 {{ traceByGroup[group.key].data?.upstream?.items?.length ?? 0 }} 条 /
-            下游 {{ traceByGroup[group.key].data?.downstream?.items?.length ?? 0 }} 条
+            <div
+              v-for="item in (traceByGroup[group.key].items || [])"
+              :key="item.id"
+              data-test="trace-target"
+            >
+              <template v-if="item.error">
+                目标 #{{ item.id }}：{{ errorMessage(item.error) }}
+              </template>
+              <template v-else>
+                目标 #{{ item.id }}：上游 {{ item.data?.upstream?.items?.length ?? 0 }} 条 /
+                下游 {{ item.data?.downstream?.items?.length ?? 0 }} 条
+              </template>
+            </div>
+            <template v-if="!traceByGroup[group.key].items?.length && traceByGroup[group.key].error">
+              {{ errorMessage(traceByGroup[group.key].error) }}
+            </template>
           </template>
         </div>
       </section>
@@ -140,7 +155,18 @@ const blockingIssues = computed(() => {
     for (const issue of (preview?.issues || [])) list.push(issue)
   }
   for (const issue of (props.issues || [])) list.push(issue)
-  return list.filter((issue) => issue && issue.severity !== 'warning' && issue.severity !== 'info')
+  const seen = new Set()
+  const deduped = []
+  for (const issue of list) {
+    if (!issue || issue.severity === 'warning' || issue.severity === 'info') continue
+    const key = [
+      issue.code || '', issue.path || '', issue.message || ''
+    ].join('|')
+    if (seen.has(key)) continue
+    seen.add(key)
+    deduped.push(issue)
+  }
+  return deduped
 })
 
 const noIncludedGroup = computed(() => {
@@ -153,6 +179,7 @@ const hasSources = computed(() => (props.payload?.sources || []).length > 0)
 const submitDisabled = computed(() => {
   return submitting.value
     || previewing.value
+    || props.loading
     || !hasSources.value
     || !props.payload
     || !!props.disabledReason
@@ -189,6 +216,9 @@ async function refreshPreview() {
   if (!sent) return
   previewing.value = true
   error.value = null
+  failureLocation.value = null
+  result.value = null
+  for (const key of Object.keys(traceByGroup)) delete traceByGroup[key]
   try {
     const data = await runSimulate(sent)
     previewSimulation.value = data || null
@@ -196,6 +226,7 @@ async function refreshPreview() {
     emit('previewed', data)
   } catch (err) {
     previewSimulation.value = null
+    result.value = null
     error.value = err
   } finally {
     previewing.value = false
@@ -267,16 +298,37 @@ const resultGroups = computed(() => {
 
 async function traceGroup(group) {
   const key = group.key
-  const targetId = group.entries?.[0]?.target_id
-    ?? result.value?.target?.ids?.[0]
+  const entryIds = (group.entries || [])
+    .map((entry) => entry.target_id)
+    .filter((id) => id !== undefined && id !== null && id !== '')
+  const fallbackIds = result.value?.target?.ids || []
+  const rawTargetIds = entryIds.length ? entryIds : fallbackIds
+  const seen = new Set()
+  const targets = []
+  for (const id of rawTargetIds) {
+    const key = String(id)
+    if (seen.has(key)) continue
+    seen.add(key)
+    targets.push({ key, id })
+  }
   const bo = result.value?.target?.bo || props.rule?.target_bo
-  if (!targetId || typeof traceDocuments !== 'function') return
-  traceByGroup[key] = { loading: true, data: null, error: null }
-  try {
-    const data = await traceDocuments({ bo, id: targetId })
-    traceByGroup[key] = { loading: false, data: data || null, error: null }
-  } catch (err) {
-    traceByGroup[key] = { loading: false, data: null, error: err }
+  if (!targets.length || typeof traceDocuments !== 'function') return
+  traceByGroup[key] = { loading: true, data: null, items: [], error: null }
+  const items = await Promise.all(targets.map(async (target) => {
+    try {
+      const data = await traceDocuments({ bo, id: target.id })
+      return { id: target.key, data: data || null, error: null }
+    } catch (err) {
+      return { id: target.key, data: null, error: err }
+    }
+  }))
+  const firstError = items.find((item) => item.error)?.error || null
+  const allFailed = items.length > 0 && items.every((item) => item.error)
+  traceByGroup[key] = {
+    loading: false,
+    data: items.find((item) => item.data)?.data || null,
+    items,
+    error: allFailed ? firstError : null
   }
 }
 
