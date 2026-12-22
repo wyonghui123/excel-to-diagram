@@ -2976,3 +2976,6 @@ from meta.core import omni_guards  # noqa: E402,F401  (注册副作用)
 
 # [B2C P0 2026-12-15] 电商渠道域守卫（D13）导入即注册。
 from meta.core import channel_guards  # noqa: E402,F401  (注册副作用)
+
+# [OMC-M1 2026-12-22] 组织域声明式守卫（6 个，env 开关默认关）导入即注册。
+from meta.core import org_guards  # noqa: E402,F401  (注册副作用)

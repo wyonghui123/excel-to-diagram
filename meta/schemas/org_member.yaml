@@ -19,6 +19,20 @@ hierarchy:
 semantics:
   category: security_entity
 
+# [OMC-M1 2026-12-22] 删除策略补齐（restrict 模式，无级联）
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+# [OMC-M1 2026-12-22] 主数据治理画像补齐
+master_data_profile:
+  kind: core
+  domain: organization
+  owner: masterdata.organization
+  sharing: tenant
+
 fields:
   - id: id
     name: ID
@@ -156,6 +170,13 @@ fields:
     deprecated: true
     deprecated_since: 'v088'
     deprecated_message: '请改用资源矩阵 org 行级规则配置委托 (受托管理员=权限集绑定组织节点)'
+    # [OMC-M1 2026-12-22] 负责人投影：canonical = org_role_assignment
+    projection_source:
+      canonical_object: org_role_assignment
+      canonical_field: assignee_id
+      writer: OrgRoleService
+      mode: projection
+    semantic_role: manager_projection
 
   - id: joined_at
     name: 加入时间
@@ -174,7 +195,35 @@ indexes:
   - fields: [user_id]
     name: idx_org_member_user
 
-relations: []
+# [OMC-M1 2026-12-22] 引用声明补齐：全部 enforcement: application，不生成 DDL FK
+relations:
+  - id: org_member_to_user
+    name: 用户
+    type: reference
+    target: user
+    source_field: user_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 成员用户引用
+  - id: org_member_to_org
+    name: 组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 所属组织引用
+  - id: org_member_to_source_assignment
+    name: 来源任职
+    type: reference
+    target: assignment
+    source_field: source_assignment_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 派生来源任职引用（仅 source=derived 时非空）
 actions: []
 
 ui_view_config:

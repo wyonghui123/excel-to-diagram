@@ -146,3 +146,26 @@ master_data_profile:
   domain: organization
   owner: masterdata.organization
   sharing: tenant
+
+# [OMC-M1 2026-12-22] 引用声明补齐（enforcement: application 防 DDL FK）
+relations:
+  - id: org_functions_to_org
+    name: 组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 所属组织引用（orgs.id）
+
+# [OMC-M1 2026-12-22] 主控字段声明补齐
+mastered_by:
+  - field: org_id
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: manual
+  - field: function_type
+    source: "*"
+    compose: [tiebreaker_keep_local]
+    on_conflict: reject

@@ -83,18 +83,47 @@ fields:
     type: integer
     db_column: parent_id
     description: 上级人事组织 ID（顶层为空）
+    # [OMC-M1 2026-12-22] 层级投影
+    deprecated: true
+    deprecated_since: 'v1.8'
+    deprecated_message: '层级以 org_hierarchy_edge（purpose=management, scope=org_unit）为准；parent_id 仅作投影缓存'
+    projection_source:
+      canonical_object: org_hierarchy_edge
+      canonical_field: parent_id
+      writer: OrgHierarchyService
+      mode: projection
 
   - id: legal_entity_id
     name: 法人主体
     type: integer
     db_column: legal_entity_id
     description: 对应法人主体（org_legal_entity）ID
+    # [OMC-M1 2026-12-22] 法人引用投影（快照式）
+    deprecated: true
+    deprecated_since: 'v1.8'
+    deprecated_message: '法人主体以 org_legal_entity（orgs 视图）为真源；本列仅作兼容快照'
+    projection_source:
+      canonical_object: org_legal_entity
+      canonical_field: id
+      writer: OrgUnitService
+      mode: snapshot
+    semantic_role: employer_legal_entity
 
   - id: manager_employee_id
     name: 负责人
     type: integer
     db_column: manager_employee_id
     description: 组织负责人员工 ID（employees.id）；组织级负责人职责以 org_role_assignment 为准
+    # [OMC-M1 2026-12-22] 负责人投影
+    deprecated: true
+    deprecated_since: 'v1.8'
+    deprecated_message: '负责人以 org_role_assignment（role=manager）为准；manager_employee_id 为投影缓存'
+    projection_source:
+      canonical_object: org_role_assignment
+      canonical_field: assignee_id
+      writer: OrgRoleService
+      mode: projection
+    semantic_role: manager_projection
 
   - id: security_org_id
     semantics: {cde: true}
@@ -102,6 +131,16 @@ fields:
     type: integer
     db_column: security_org_id
     description: 该人事组织对应的安全组织（orgs.id）；只做换算，不复制权限
+    # [OMC-M1 2026-12-22] 安全组织换算投影
+    deprecated: true
+    deprecated_since: 'v1.8'
+    deprecated_message: '人事组织↔安全组织为换算映射（仅映射，不复制权限）；由 org_unit_security_org_backfill 维护'
+    projection_source:
+      canonical_object: org
+      canonical_field: id
+      writer: org_unit_security_org_backfill
+      mode: projection
+    semantic_role: security_org
 
   - id: status
     name: 状态
@@ -131,7 +170,76 @@ indexes:
   - fields: [status]
     name: idx_org_unit_status
 
-relations: []
+# [OMC-M1 2026-12-22] 状态机补齐
+states:
+  - {code: active, label: 启用, category: initial, seq: 1}
+  - {code: inactive, label: 停用, seq: 2}
+
+transitions:
+  - action: activate
+    from: [inactive]
+    to: active
+  - action: deactivate
+    from: [active]
+    to: inactive
+
+# [OMC-M1 2026-12-22] 引用声明补齐：全部 enforcement: application，不生成 DDL FK
+relations:
+  - id: org_unit_to_parent
+    name: 上级人事组织
+    type: reference
+    target: org_unit
+    source_field: parent_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 上级人事组织（自引用）
+  - id: org_unit_to_legal_entity
+    name: 法人主体
+    type: reference
+    target: org_legal_entity
+    source_field: legal_entity_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 对应法人主体引用
+  - id: org_unit_to_manager
+    name: 负责人
+    type: reference
+    target: employee
+    source_field: manager_employee_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 负责人员工引用（投影）
+  - id: org_unit_to_security_org
+    name: 对应安全组织
+    type: reference
+    target: org
+    source_field: security_org_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 对应安全组织引用（仅换算映射）
+
+# [OMC-M1 2026-12-22] 声明式 guards（env 默认关 → 告警放行）
+guards:
+  - name: org_projection_readonly
+    actions: [crud_create, crud_update]
+    params:
+      fields: [legal_entity_id, security_org_id]
+      writer: OrgUnitService
+  - name: org_manager_projection
+    actions: [crud_create, crud_update]
+    params:
+      fields: [manager_employee_id]
+  - name: org_hierarchy_projection
+    actions: [crud_create, crud_update]
+    params:
+      fields: [parent_id]
+  - name: org_versioned_field
+    actions: [crud_create, crud_update]
+
 actions: []
 
 ui_view_config:

@@ -19,6 +19,18 @@ semantics:
     - 人事组织层级
     - OrgHierarchy
 
+# [OMC-M1 2026-12-22] 对象级生命周期：旧闭包表冻结（仅回滚重建可写）
+lifecycle:
+  status: frozen
+  replacement: org_hierarchy_closure
+  removal_gate: 'OD-P2-4 新层级全量切换后下线（仅回滚重建脚本可写）'
+  owner: org
+
+# [OMC-M1 2026-12-22] 旧对象只读守卫（env 默认关 → 告警放行）
+guards:
+  - name: org_legacy_object_readonly
+    actions: [crud_create, crud_update, crud_delete]
+
 fields:
   - id: id
     name: ID

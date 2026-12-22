@@ -15,6 +15,7 @@ name: 组织
 table_name: orgs
 description: 组织（Org），用于组织用户和实现委托管理
 display_name_field: name
+tenancy: tenant
 aspects: [audit_aspect]
 
 semantics:
@@ -228,6 +229,16 @@ fields:
     required: true
     default: department
     description: 组织类型兼容投影（只读；由 org_kind/org_subtype 派生，唯一写手 OrgClassificationService）
+    # [OMC-M1 2026-12-22] 投影字段契约：deprecated + projection_source + semantic_role
+    deprecated: true
+    deprecated_since: 'v1.8'
+    deprecated_message: '兼容投影字段，禁止作为分类判定依据；请使用 org_kind / org_subtype'
+    projection_source:
+      canonical_object: org
+      canonical_field: org_kind
+      writer: OrgClassificationService
+      mode: projection
+    semantic_role: legacy_compat
     enum_values:
       - value: department
         label: 部门
@@ -268,6 +279,7 @@ fields:
     deprecated: true
     deprecated_since: 'v3.5'
     deprecated_message: 'org 不承载内外部档案分域；外部对手档案由 party 对外档案面承载'
+    semantic_role: legacy_compat
     semantics:
       meaning: 组织所属范围
     ui:
@@ -308,6 +320,15 @@ fields:
     db_column: parent_id
     nullable: true
     description: 上级组织ID，支持层级结构
+    # [OMC-M1 2026-12-22] 层级投影：唯一写手 OrgHierarchyService
+    deprecated: true
+    deprecated_since: 'v1.8'
+    deprecated_message: '层级已切换为 org_hierarchy_node + org_hierarchy_closure，parent_id 为投影，仅由 OrgHierarchyService 维护'
+    projection_source:
+      canonical_object: org_hierarchy_node
+      canonical_field: parent_id
+      writer: OrgHierarchyService
+      mode: projection
     semantics:
       meaning: 上级组织引用
       parent_key: true
@@ -370,6 +391,13 @@ fields:
     deprecated: true
     deprecated_since: 'v088'
     deprecated_message: '请改用资源矩阵 org 行级规则配置委托 (受托管理员=权限集绑定组织节点)'
+    # [OMC-M1 2026-12-22] 负责人投影：canonical = org_role_assignment
+    projection_source:
+      canonical_object: org_role_assignment
+      canonical_field: assignee_id
+      writer: OrgRoleService
+      mode: projection
+    semantic_role: manager_projection
     semantics:
       meaning: 组织管理员
       display:
@@ -531,6 +559,31 @@ relations:
 #   inactive --activate--> active
 #   active   --deactivate--> inactive
 #   仅两态两动作：不取 freeze/unfreeze（组织无"库存收发冻结"语义）
+# [OMC-M1 2026-12-22] 状态机补齐（status 枚举 category 对齐）
+states:
+  - {code: active, label: 启用, category: initial, seq: 1}
+  - {code: inactive, label: 停用, seq: 2}
+
+# [OMC-M1 2026-12-22] 组织域声明式守卫（env 开关默认关 → 告警放行；与既有拦截器并存）
+guards:
+  - name: org_projection_readonly
+    actions: [crud_create, crud_update]
+    params:
+      fields: [org_type, org_scope]
+      writer: OrgClassificationService
+  - name: org_manager_projection
+    actions: [crud_create, crud_update]
+    params:
+      fields: [manager_id]
+  - name: org_hierarchy_projection
+    actions: [crud_create, crud_update]
+    params:
+      fields: [parent_id]
+  - name: org_versioned_field
+    actions: [crud_create, crud_update]
+  - name: org_party_mirror
+    actions: [crud_create, crud_update]
+
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
 transitions:
   - action: activate

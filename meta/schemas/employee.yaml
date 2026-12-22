@@ -33,6 +33,7 @@ name: 员工
 table_name: employees
 description: 员工薄主数据——person_profile 之上的雇佣关系（组织/地点/岗位/在职区间）
 display_name_field: name
+tenancy: tenant
 aspects: [audit_aspect]
 
 semantics:
@@ -217,6 +218,7 @@ fields:
     db_column: org_id
     required: true
     description: 法人雇主（legal employer，Oracle work relationship 的 person↔法人 段）
+    semantic_role: employer_legal_entity
     semantics:
       cde: true
       meaning: 组织引用
@@ -320,6 +322,15 @@ fields:
     db_column: position_id
     nullable: true
     description: 岗位主数据引用（主职 assignment 投影刷新，只读维度来源）
+    # [OMC-M1 2026-12-22] 投影字段契约：canonical = 主职 assignment
+    deprecated: true
+    deprecated_since: 'v1.8'
+    deprecated_message: '岗位以主职 assignment 为真源；employee.position_id 仅为只读投影缓存'
+    projection_source:
+      canonical_object: assignment
+      canonical_field: position_id
+      writer: EmployeeService
+      mode: projection
     semantics:
       cde: true
       meaning: 岗位引用
@@ -521,6 +532,7 @@ fields:
     db_column: manager_employee_id
     nullable: true
     description: 直属主管（employees.id；岗位汇报线，非平台登录账号；不得成环）
+    semantic_role: manager_projection
     semantics:
       meaning: 直属主管引用
       display:
@@ -648,6 +660,25 @@ relations:
     cardinality: N:1
     merge_policy: redirect
     description: 派遣供应商引用（可空；employment_type=dispatched 时必填）
+  # [OMC-M1 2026-12-22] 补齐 position_id 引用声明；enforcement: application
+  #   避免 schema_generator 生成 DDL FK（不产生 schema drift）。
+  - id: employee_to_position
+    name: 岗位
+    type: reference
+    target: position
+    source_field: position_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 岗位引用（投影列，由主职 assignment 刷新）
+
+# [OMC-M1 2026-12-22] 声明式 guards（env 默认关 → 告警放行）
+guards:
+  - name: org_projection_readonly
+    actions: [crud_create, crud_update]
+    params:
+      fields: [position_id]
+      writer: EmployeeService
 
 ui_view_config:
   # 菜单由迁移 v185 手工声明（挂 master-data），不让自动生成器产出孤儿行
