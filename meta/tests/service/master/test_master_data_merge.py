@@ -38,7 +38,7 @@ from meta.tests.factories.master_data_merge_fixture import (
     seed_party_references,
     seed_person_references,
     seed_sales_order,
-    seed_target_identification,
+    seed_target_contact,
     seed_target_person_profile,
     set_party_status,
 )
@@ -74,159 +74,16 @@ class _DS:
 class MasterDataMergeTest(unittest.TestCase):
     def setUp(self):
         self.conn = _p2_mem_conn()
-        self.conn.executescript(
-            """
-            CREATE TABLE parties (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                uid VARCHAR(40),
-                name VARCHAR(200),
-                party_type VARCHAR(20),
-                merged_into_party_id INTEGER,
-                status VARCHAR(20) NOT NULL DEFAULT 'active'
-                    CHECK (status IN ('active', 'inactive')),
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE collab_identity_alias (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                alias_type VARCHAR(20) NOT NULL,
-                scope VARCHAR(64) NOT NULL DEFAULT 'local',
-                alias_value VARCHAR(200) NOT NULL,
-                alias_normalized VARCHAR(200) NOT NULL,
-                uid VARCHAR(40),
-                object_type VARCHAR(64),
-                status VARCHAR(20) NOT NULL DEFAULT 'active',
-                reason VARCHAR(200),
-                created_at DATETIME NOT NULL,
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE sales_orders (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                party_id INTEGER,
-                amount REAL
-            );
-            CREATE TABLE party_relations (
-                id INTEGER PRIMARY KEY,
-                party1_id INTEGER NOT NULL,
-                party2_id INTEGER NOT NULL,
-                role VARCHAR(20) NOT NULL,
-                le_org_id INTEGER,
-                status VARCHAR(20) DEFAULT 'active',
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE customer_accounts (
-                id INTEGER PRIMARY KEY,
-                relation_id INTEGER NOT NULL UNIQUE,
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE vendor_accounts (
-                id INTEGER PRIMARY KEY,
-                relation_id INTEGER NOT NULL UNIQUE,
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE party_addresses (
-                id INTEGER PRIMARY KEY,
-                party_id INTEGER NOT NULL,
-                address_id INTEGER,
-                role VARCHAR(20),
-                is_default INTEGER DEFAULT 0,
-                status VARCHAR(20) DEFAULT 'active',
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE party_tax_registrations (
-                id INTEGER PRIMARY KEY,
-                party_id INTEGER NOT NULL,
-                country_id VARCHAR(10),
-                tax_type VARCHAR(20),
-                registration_number VARCHAR(50),
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE person_profiles (
-                id INTEGER PRIMARY KEY,
-                party_id INTEGER NOT NULL UNIQUE,
-                email VARCHAR(200),
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE person_contacts (
-                id INTEGER PRIMARY KEY,
-                person_id INTEGER NOT NULL,
-                contact_type VARCHAR(20),
-                value VARCHAR(200),
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE person_identifications (
-                id INTEGER PRIMARY KEY,
-                person_id INTEGER NOT NULL,
-                id_type VARCHAR(20),
-                id_number_hash VARCHAR(200),
-                issuing_country VARCHAR(10),
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE person_bank_accounts (
-                id INTEGER PRIMARY KEY,
-                person_id INTEGER NOT NULL,
-                account_no_hash VARCHAR(200),
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE person_documents (
-                id INTEGER PRIMARY KEY,
-                person_id INTEGER NOT NULL,
-                document_type_code VARCHAR(50),
-                document_no VARCHAR(100),
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE dependents (
-                id INTEGER PRIMARY KEY,
-                person_id INTEGER NOT NULL,
-                dependent_person_id INTEGER,
-                full_name VARCHAR(200),
-                birth_date TEXT,
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE qualification_holdings (
-                id INTEGER PRIMARY KEY,
-                holder_party_id INTEGER NOT NULL,
-                qualification_code VARCHAR(50),
-                issue_date TEXT,
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE do_not_rehires (
-                id INTEGER PRIMARY KEY,
-                person_id INTEGER,
-                external_worker_id INTEGER,
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE external_workers (
-                id INTEGER PRIMARY KEY,
-                person_id INTEGER NOT NULL,
-                supplier_party_id INTEGER,
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE employees (
-                id INTEGER PRIMARY KEY,
-                person_profile_id INTEGER,
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE carriers (
-                id INTEGER PRIMARY KEY,
-                party_id INTEGER NOT NULL,
-                code VARCHAR(30),
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE users (
-                id INTEGER PRIMARY KEY,
-                party_id INTEGER NOT NULL,
-                primary_org_id INTEGER,
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE resources (
-                id INTEGER PRIMARY KEY,
-                resource_kind VARCHAR(30),
-                party_id INTEGER,
-                person_ref INTEGER,
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            """
-        )
+        from meta.tests.shared.schema_subset import create_tables
+        create_tables(self.conn, [
+            'parties', 'collab_identity_alias', 'sales_orders',
+            'party_relations', 'customer_accounts', 'vendor_accounts',
+            'party_addresses', 'party_tax_registrations', 'person_profiles',
+            'person_contacts', 'person_identifications', 'person_bank_accounts',
+            'person_documents', 'dependents', 'qualification_holdings',
+            'do_not_rehires', 'external_workers', 'employees', 'carriers',
+            'users', 'resources',
+        ])
         create_audit_logs(self.conn)
         self.ds = _DS(self.conn)
         self.meta = SimpleNamespace(table_name='parties', id='party')
@@ -582,18 +439,18 @@ class MasterDataMergeTest(unittest.TestCase):
             self.ds.query('SELECT person_profile_id FROM employees '
                           'WHERE id = 99')[0]['person_profile_id'], 52)
 
-    def test_merge_skips_duplicate_identification(self):
-        seed_target_identification(self.conn, 72, 2)
+    def test_merge_skips_duplicate_contact(self):
+        seed_target_contact(self.conn, 68, 2)
 
         result = execute_merge(self._plan(), actor='tester',
                                data_source=self.ds, meta_obj=self.meta)
 
         migration = result['person_reference_migration']
         self.assertEqual(
-            self.ds.query('SELECT person_id FROM person_identifications '
-                          'WHERE id = 71')[0]['person_id'], 1)
+            self.ds.query('SELECT person_id FROM person_contacts '
+                          'WHERE id = 61')[0]['person_id'], 1)
         reasons = [c['reason'] for c in migration['conflicts']]
-        self.assertIn('duplicate_identification', reasons)
+        self.assertIn('duplicate_contact', reasons)
 
     def test_direct_employee_merge_rejected(self):
         meta = SimpleNamespace(table_name='employees', id='employee')

@@ -1,6 +1,6 @@
 # 主数据身份与角色模型单一事实规格（Identity & Role SSOT，2026-12-22）
 
-> 状态：v1.4（2026-12-22 P0/P1 已实施：merge registry、全引用覆盖、声明式守卫、合并后写拦截与读路径解析、lint 门禁；P2 收口待实施，见 §7）
+> 状态：v1.5（2026-12-22 P0/P1 已实施并完成 schema-true 测试夹具迁移；P2 清理与全量基线收口待实施，见 §7）
 > 说明：本版在 v1.0 对象模型/合并设计基础上，从“元数据模型驱动”视角补充规则载体、生成器消费方、声明门禁与 schema-true 测试要求（见 §6）
 > 范围：`party`、`party_relation`、`customer_account`、`vendor_account`、`carrier`、`person_profile`、`employee`、`user`、`resource` 的身份/角色分层、主体约束与 party 合并解析
 > 非目标：不重做治理元数据（`master_data_profile`/scope/registry）；不物理合并 `org`/`org_unit`（遵循 OD 统一规格）；不在本规格直接实施数据库迁移
@@ -698,6 +698,18 @@ guards:
 - 回归：merge 25 passed（含 conflict_plan/审计断言）；account consistency 14 passed。
 
 仍未完成（P2）：
-- `test_master_data_merge.py` 等大夹具全量切换 `schema_subset.create_tables`（当前仍为
-  最小列 DDL，已对齐本轮新增关系/列契约）；
 - 历史重复字段/旧读取 helper 清理与全量回归基线收口。
+
+### 2026-12-22（P1 测试支持项收口：schema-true 合并夹具，已提交）
+
+已完成：
+- `test_master_data_merge.py` 的 21 张身份/角色/人员/单据表全部改用共享
+  `meta.tests.shared.schema_subset.create_tables`（SQLite 快照真 DDL），删除手写
+  `CREATE TABLE` 块，落实 IDR-08 / IDR-11。
+- `master_data_merge_fixture.py` 种子数据补齐快照真实 NOT NULL 列
+  （parties.code、party_relations.internal_mark、accounts.name、人员子表必填字段、
+  do_not_rehires.reason_code 合法枚举等）；schema-true DDL 拦截了原非法枚举值 `POLICY`。
+- 冲突用例改为 schema 可成立的 `duplicate_contact`（证件 `(tenant_id,id_number_hash)`
+  在真 schema 下全局唯一，不能跨 party 造重复），断言与语义保持一致。
+- 回归：merge 25 passed；account consistency 14 passed；`declaration_gate` /
+  `masterdata_relation_lint` / `party_merge_registry --check` 通过。

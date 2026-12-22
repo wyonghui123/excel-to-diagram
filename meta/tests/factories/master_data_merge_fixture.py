@@ -5,11 +5,11 @@
 def seed_parties(conn):
     """三条 active 人员 party：id=1/2/3 → uid-A/uid-B/uid-C。"""
     conn.executemany(
-        'INSERT INTO parties (uid, name, party_type, status, tenant_id) '
-        'VALUES (?, ?, ?, ?, 1)',
-        [('uid-A', 'A', 'person', 'active'),
-         ('uid-B', 'B', 'person', 'active'),
-         ('uid-C', 'C', 'person', 'active')])
+        'INSERT INTO parties (uid, code, name, party_type, status, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, 1)',
+        [('uid-A', 'P-1', 'A', 'person', 'active'),
+         ('uid-B', 'P-2', 'B', 'person', 'active'),
+         ('uid-C', 'P-3', 'C', 'person', 'active')])
     conn.commit()
 
 
@@ -20,8 +20,12 @@ def set_party_status(conn, party_id, status):
 
 
 def seed_sales_order(conn, party_id, amount=100.0):
-    conn.execute('INSERT INTO sales_orders (party_id, amount) VALUES (?, ?)',
-                 [party_id, amount])
+    conn.execute(
+        'INSERT INTO sales_orders '
+        '(order_no, document_type_id, order_date, customer_account_id, '
+        'org_id, sales_org_id, currency_id, ship_to_party_id, net_amount, '
+        'tenant_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
+        ['SO-1', 1, '2026-01-01', 101, 1, 1, 1, party_id, amount])
     conn.commit()
 
 
@@ -29,18 +33,18 @@ def seed_party_references(conn):
     """源 party(1) / 目标 party(2) 各一组客商关系 + 档案 + 地址 + 税号。"""
     conn.executemany(
         'INSERT INTO party_relations '
-        '(id, party1_id, party2_id, role, le_org_id, status, tenant_id) '
-        'VALUES (?, ?, ?, ?, ?, ?, 1)',
-        [(11, 100, 1, 'customer', 1, 'active'),
-         (21, 100, 2, 'customer', 1, 'active'),
-         (12, 100, 1, 'vendor', 1, 'active'),
-         (22, 100, 2, 'vendor', 1, 'active')])
+        '(id, party1_id, party2_id, role, le_org_id, internal_mark, status, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, 1)',
+        [(11, 100, 1, 'customer', 1, 'external', 'active'),
+         (21, 100, 2, 'customer', 1, 'external', 'active'),
+         (12, 100, 1, 'vendor', 1, 'external', 'active'),
+         (22, 100, 2, 'vendor', 1, 'external', 'active')])
     conn.execute(
-        'INSERT INTO customer_accounts (id, relation_id, tenant_id) '
-        'VALUES (101, 11, 1)')
+        'INSERT INTO customer_accounts (id, relation_id, name, tenant_id) '
+        "VALUES (101, 11, '客户A', 1)")
     conn.execute(
-        'INSERT INTO vendor_accounts (id, relation_id, tenant_id) '
-        'VALUES (102, 12, 1)')
+        'INSERT INTO vendor_accounts (id, relation_id, name, tenant_id) '
+        "VALUES (102, 12, '供应商A', 1)")
     conn.execute(
         'INSERT INTO party_addresses '
         '(id, party_id, address_id, role, is_default, status, tenant_id) '
@@ -55,8 +59,9 @@ def seed_party_references(conn):
 def seed_account_for_relation(conn, table, account_id, relation_id):
     """在 customer_accounts / vendor_accounts 预置一条档案（冲突用例）。"""
     conn.execute(
-        'INSERT INTO {0} (id, relation_id, tenant_id) VALUES (?, ?, 1)'.format(table),
-        [account_id, relation_id])
+        'INSERT INTO {0} (id, relation_id, name, tenant_id) '
+        'VALUES (?, ?, ?, 1)'.format(table),
+        [account_id, relation_id, '档案-%s' % account_id])
     conn.commit()
 
 
@@ -73,44 +78,53 @@ def seed_person_references(conn):
         'VALUES (?, ?, ?, 1)',
         [(51, 1, 'a@x.com')])
     conn.executemany(
-        'INSERT INTO person_contacts (id, person_id, contact_type, value, tenant_id) '
-        'VALUES (?, ?, ?, ?, 1)',
-        [(61, 1, 'mobile', '13800000001')])
+        'INSERT INTO person_contacts '
+        '(id, person_id, contact_type, value, effective_start_date, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, 1)',
+        [(61, 1, 'mobile', '13800000001', '2026-01-01')])
     conn.executemany(
         'INSERT INTO person_identifications '
-        '(id, person_id, id_type, id_number_hash, issuing_country, tenant_id) '
-        'VALUES (?, ?, ?, ?, ?, 1)',
-        [(71, 1, 'passport', 'HASH-A', 'CN')])
+        '(id, person_id, id_type, id_number_encrypted, id_number_hash, '
+        'issuing_country, issue_date, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, 1)',
+        [(71, 1, 'passport', 'ENC-A', 'HASH-A', 'CN', '2026-01-01')])
     conn.executemany(
-        'INSERT INTO person_bank_accounts (id, person_id, account_no_hash, tenant_id) '
-        'VALUES (?, ?, ?, 1)',
-        [(72, 1, 'ACCT-HASH-A')])
+        'INSERT INTO person_bank_accounts '
+        '(id, person_id, bank_country, bank_name, account_no_encrypted, '
+        'account_no_hash, currency_code, effective_start_date, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)',
+        [(72, 1, 'CN', '测试银行', 'ENC-ACCT', 'ACCT-HASH-A', 'CNY',
+          '2026-01-01')])
     conn.executemany(
         'INSERT INTO person_documents '
-        '(id, person_id, document_type_code, document_no, tenant_id) '
-        'VALUES (?, ?, ?, ?, 1)',
-        [(73, 1, 'work_permit', 'WP-0001')])
+        '(id, person_id, document_type_code, document_no, document_ref, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, 1)',
+        [(73, 1, 'work_permit', 'WP-0001', 'DOC-1')])
     conn.executemany(
         'INSERT INTO dependents (id, person_id, dependent_person_id, '
-        'full_name, birth_date, tenant_id) VALUES (?, ?, ?, ?, ?, 1)',
-        [(81, 1, None, '张小明', '2015-01-01')])
+        'full_name, birth_date, effective_start_date, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, ?, 1)',
+        [(81, 1, None, '张小明', '2015-01-01', '2026-01-01')])
     conn.executemany(
         'INSERT INTO qualification_holdings '
         '(id, holder_party_id, qualification_code, issue_date, tenant_id) '
         'VALUES (?, ?, ?, ?, 1)',
         [(91, 1, 'WELD', '2026-01-01')])
     conn.executemany(
-        'INSERT INTO do_not_rehires (id, person_id, external_worker_id, tenant_id) '
-        'VALUES (?, ?, ?, 1)',
-        [(95, 1, None)])
+        'INSERT INTO do_not_rehires '
+        '(id, person_id, external_worker_id, record_no, reason_code, review_date, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, ?, 1)',
+        [(95, 1, None, 'DNR-1', 'performance', '2026-06-01')])
     conn.executemany(
-        'INSERT INTO external_workers (id, person_id, supplier_party_id, tenant_id) '
-        'VALUES (?, ?, ?, 1)',
-        [(97, 1, 3)])
+        'INSERT INTO external_workers '
+        '(id, person_id, supplier_party_id, external_worker_no, start_date, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, 1)',
+        [(97, 1, 3, 'EW-1', '2026-01-01')])
     conn.executemany(
-        'INSERT INTO employees (id, person_profile_id, tenant_id) '
-        'VALUES (?, ?, 1)',
-        [(99, 51)])
+        'INSERT INTO employees '
+        '(id, person_profile_id, employee_no, name, org_id, hire_date, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, ?, 1)',
+        [(99, 51, 'E99', '员工99', 1, '2026-01-01')])
     conn.commit()
 
 
@@ -123,14 +137,18 @@ def seed_target_person_profile(conn, profile_id=52, party_id=2):
     conn.commit()
 
 
-def seed_target_identification(conn, identification_id, party_id,
-                               id_type='passport', id_number_hash='HASH-A'):
-    """目标 party 已有同一证件事实（合并时源证件行保留、按冲突记账）。"""
+def seed_target_contact(conn, contact_id, party_id,
+                        contact_type='mobile', value='13800000001'):
+    """目标 party 已有同一联系事实（合并时源联系行保留、按冲突记账）。
+
+    证件在全库按 (tenant_id, id_number_hash) 唯一，无法跨 party 造重复；
+    联系人无该全局唯一约束，用于验证「同事实冲突保留源行」。
+    """
     conn.execute(
-        'INSERT INTO person_identifications '
-        '(id, person_id, id_type, id_number_hash, issuing_country, tenant_id) '
+        'INSERT INTO person_contacts '
+        '(id, person_id, contact_type, value, effective_start_date, tenant_id) '
         'VALUES (?, ?, ?, ?, ?, 1)',
-        [identification_id, party_id, id_type, id_number_hash, 'CN'])
+        [contact_id, party_id, contact_type, value, '2026-01-01'])
     conn.commit()
 
 
@@ -140,9 +158,10 @@ def seed_identity_role_references(conn):
         "INSERT INTO carriers (id, party_id, code, tenant_id) "
         "VALUES (401, 1, 'C1', 1)")
     conn.execute(
-        "INSERT INTO users (id, party_id, primary_org_id, tenant_id) "
-        "VALUES (501, 1, 900, 1)")
+        "INSERT INTO users (id, username, email, display_name, party_id, "
+        "primary_org_id, tenant_id) "
+        "VALUES (501, 'u501', 'u501@x.com', '用户501', 1, 900, 1)")
     conn.execute(
-        "INSERT INTO resources (id, resource_kind, party_id, person_ref, tenant_id) "
-        "VALUES (601, 'person', 1, 51, 1)")
+        "INSERT INTO resources (id, code, name, resource_kind, party_id, person_ref, tenant_id) "
+        "VALUES (601, 'R-601', '资源601', 'person', 1, 51, 1)")
     conn.commit()
