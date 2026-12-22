@@ -45,7 +45,7 @@ def _isolate_registry():
 
 
 def test_declarations_equal_python_defaults():
-    """迁移后：12 个 source_bo 的 YAML 声明与默认表逐项相等。"""
+    """迁移后：13 个 source_bo 的 YAML 声明与默认表逐项相等。"""
     objects = load_yaml_directory(str(_SCHEMA_DIR))
     declared = reg.build(objects)
 

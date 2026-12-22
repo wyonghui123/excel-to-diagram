@@ -617,7 +617,7 @@
 - [x] **阶段 3 知识准入**：新增 `docs/agent/KNOWLEDGE_POLICY.md`（四问、落点矩阵、规则文件增长控制、功能/修复 DoD、复审/事故闭环）；`check_agent_knowledge.py --strict` 强制 `docs/agent/*` 与 `docs/playbooks/*` 元数据、Tier-1 Playbook 存在并被索引引用。
 - [x] **阶段 4 空白 Agent 入口演练**：新增 `docs/agent/BLANK_AGENT_DRILL_2026-12-21.md`，5 类典型任务（测试修复/迁移门禁/flag 回滚/质量门禁/运营恢复）均 2 跳定位 + 工具/证据可达并记录 PASS；`check_agent_knowledge.py` 自动校验 5 个 PASS 与路由目标存在；合并后可用全新会话复跑记录。
 
-### L25 DocFlow 元数据驱动与平台能力补齐（2026-12-22 已完成：S0–S7 已落码，S7-07 Vitest 5 passed；S8 评估备忘与 trigger_gates 已登记）
+### L25 DocFlow 元数据驱动与平台能力补齐（2026-12-22 已完成：S0–S7 已落码，S7-07 Vitest 5 passed；S8 评估备忘与 trigger_gates 已登记；S9-0/S9-1 只读基础已落码，S9-2 写入待前置评审）
 
 > 文档 SSOT：[spec-doc-flow-metadata-platform-2026-12-22.md](./specs/spec-doc-flow-metadata-platform-2026-12-22.md)（现状缺口 G1–G13、头部产品对标 §2.1、目标契约 §4.1–4.9、切片 S0–S8、验收 AC-01–AC-20、开放问题 Q1–Q10）；实施计划与任务拆解：[plan-doc-flow-metadata-platform-2026-12-22.md](./specs/plan-doc-flow-metadata-platform-2026-12-22.md)。TODO 只做状态与链接。
 
@@ -630,8 +630,16 @@
 - [x] **S6 CAP-10 盘点与试点**：盘点文档 `docs/specs/research-doc-flow-create-from-inventory-2026-12-22.md` 覆盖全部 18 个 `create_from_*` 服务（A 0 / B 11 / C 7）；用户选定销售领域，试点冻结为销售履约 `freight_order.create_from_delivery`（B）：新增规则 `delivery_to_freight_order_line`（platform_baseline + `delivery.yaml` pools + `v675` 幂等迁移）、内置注册 hook `doc_flow.hook.delivery_freight_line_map`（计费数量/单价/说明公式）、`FreightOrderService` 经统一规则运行（`build_mapping_plan`/`build_row_data` + `run_map_hook`）产出运费单行并由 feature flag `DOC_FLOW_PILOT_FREIGHT_FROM_DELIVERY`（默认 false）切换，规则/hook 缺失 fail-closed `FRT_RULE_UNAVAILABLE`；parity 测试 `test_doc_flow_pilot_freight_parity.py` 8 passed（默认/覆盖/零估算/错误/回滚/缺规则/v675 迁移）；客户发票三条链路归 C 待 S7 表单服务后再评估 B。
 - [x] **S7 对标策略补齐（P1）**：[x] S7-01 additive 字段（`selection_conditions/sort_by/aggregation/form_services/base_version/base_hash`，v676）；[x] S7-02 类型映射（`doc_flow_type_fields.py`，`/sources` 类型过滤、来源不匹配拒绝、目标默认、旧规则无物理字段兼容）；[x] S7-03 选单/追加过滤与排序（`/sources/query`、`query_sources`、安全表达式静态校验、批量稳定排序、simulate 过滤排序）；[x] S7-04 合并聚合（sum/avg/count/min/max/join、split_key 分组、首行 warning、数量守恒 fail-closed、旧 merge 字段拒绝并给 aggregation fix_hint、simulate 聚合结果）；[x] S7-05 有序表单服务（`set_value/set_expr/round_decimal`）；[x] S7-06 基线元数据/过期标记/复制草稿/XML 往返/基线 diff；[x] S7-07 工作台（高级字段、hook 注册表下拉、基线只读快照与 diff、XML、复制、废弃提示；Vitest 5 passed）；[x] S7-08 字段守卫 6 个 known_dead 清零，`test_doc_flow_strategies.py` 4 passed、admin 10 passed、API 19 passed、runtime hooks 9 passed、contract 14 passed、guard 4 passed。
 - [x] **S8 评估项（P2）**：输出 `research-doc-flow-s8-evaluation-2026-12-22.md`，在 `trigger_gates.yaml` 登记 `TG-L25-S8-01..04` 4 项 manual pending 门禁（仅登记，不改运行代码），`test_trigger_gates.py` 5 passed。
-- [ ] **S9 候选（待评审，不落码）**：逆向/红字与退货正向场景细化规格 [spec-doc-flow-reversal-return-2026-12-22.md](./specs/spec-doc-flow-reversal-return-2026-12-22.md) 已出草案 v2.4（已完成 single-fact + 元数据模型驱动审视：既有 `direction` push/pull 不改、逆向流向由 `edge_kind` 推导；规则字段对齐 D7 `edge_kind/idem_key_fields` + `reversal_anchor`/`origin_ref_fields/return_base_field`；`doc_effect.reversal/type_definitions` 元数据充分消费、无 BO/档位硬编码；指标定义元数据化+通用执行器；字段消费者/seed/包/diff/XML/UI 闭环；新增 §0.5 元数据审视表、V-RR-09/10、错误码 `DOC_FLOW_RULE_META_INCOMPLETE`/`DOC_FLOW_METRIC_INVALID`、AC-RR-18、Q-RR-09；保留 §0.4 单一事实审视、V-RR-08、AC-RR-17、Q-RR-08、§5.5 通用累计指标、§5.6 性能约束）；待评审冻结 Q-RR 后再决定是否立项实施。
-- 验收：按 spec §6 AC-01–AC-20；S7 需真实消费所有新增字段，不允许再出现“声明不消费”的伪元数据。
+- [x] **S9-0 决策冻结 + S9-1 只读基础**：逆向/红字与退货正向规格 [spec-doc-flow-reversal-return-2026-12-22.md](./specs/spec-doc-flow-reversal-return-2026-12-22.md) 更新至 v2.5，§10 冻结 Q-RR-01..09 并登记单一事实前置缺口；新增声明式指标 `meta/config/doc_flow_metrics.yaml`（7 指标：consumed/red/reversed/counter/returned/reversible/returnable）与通用校验/执行器 `meta/core/doc_flow_metrics.py`（无域硬编码分支、批量单 SQL、租户/池隔离、严格模式、legacy 兼容）；消费公式收敛到 `SIGNED_ACTIVE_SUM_SQL`/`signed_edge_qty`（视图/`pool_consumed`/对账/服务聚合）；新增只读预检 `meta/core/doc_flow_preview.py` 与 API `POST /api/v2/doc-flow/metrics/query`、`/reversal/preview`、`/returnable/preview`（零写入）；`returned/returnable` 缺 `biz_ref_*` 结构化列时 fail-closed 返回 `basis_unresolved`。测试 `test_doc_flow_metrics.py` + `test_doc_flow_metrics_api.py` 22 passed；doc_flow 回归 150 passed + 17 文件 176 passed，既有 3 文件失败已修复（`doc_flow_schema` 默认池表补 `delivery`、`doc_flow_rule_store.upsert_rules` 存量表补 `(tenant_id,rule_id)` 唯一索引、`test_doc_flow_trace` fixture 补 `INSTANCE_CODE`；复跑 registry/edges/trace 50 passed，seed/guard 9 passed）；`lint_tests --changed`、`check_agent_knowledge --strict` 通过。
+- [ ] **S9-2..S9-4 写入与场景（阻断待前置）**：先完成 single-fact 结构化身份 additive 迁移评审（`doc_flow_edges` 补 `biz_ref_type/biz_ref_id`；legacy A 档原地 `status='reversed'`/级联与 `derive_key` 前缀迁移方案），再落规则 D7 字段全链路（`edge_kind/idem_key_fields/reversal_anchor/origin_ref_fields/return_base_field` → schema/store/hash/seed/customizing/diff/XML/UI）；随后实现声明式红字/部分冲销派生写路径、退货正向来源守卫/可退量写入守卫与工作台预览；写路径复用 metrics 严格模式（超量/基准不可解析整单回滚）。**细化方案（A1 评审包/A2 v677 边表迁移/A3 legacy 切换、S9-2a..d、S9-3、S9-4）见 S9 规格 §11**。
+- [ ] **S9-1 补充待办（非阻断）**：§5.6 覆盖索引 `(tenant_id, source_bo, source_id, source_item, pool, status, quantity_sign)` 的 EXPLAIN/基准与 additive 迁移评估；`list_sources` join 补 `tenant_id` 对齐（需兼容存量默认租户数据）；指标声明纳入 Customizing 包/base hash/diff 与租户覆盖评估（Q-RR-07 初版仅平台基线）。**细化动作见 S9 规格 §11.2（B1/B2/B3）**。
+- [ ] **S9-5 通用推拉生单/编辑调整工作台 UI（新增细化）**：统一派生工作台覆盖 push/pull 入口、多规则选择、create/append、BO 元数据字段编辑与锁定、数量/合拆预览、simulate 零写入预检、生单后追加补偿式调整（依赖 S9-2/S9-3 写开关）；DetailPage 对已保存目标单提供 append 拉上游入口（服务端按前置条件/头上下文/未结量/已挂本单过滤候选，见 §11.6.5.1）；列表多选按服务端 `split_key` 分组卡片展示、`merge_key/aggregation` 合并预览、`group_overrides` 组头覆盖与整批事务提交（见 §11.6.5.2）；替换 `GenericObjectList` 首规则硬匹配与 `DocFlowDerivePanel` 固定 create；U1–U5 切片与契约见 S9 规格 §11.6，元数据模型驱动审视与可执行任务（M1–M9 校准、S9-5-U1-01..U5-01、门禁）见 §11.6.11。
+  - [ ] S9-5-U1 只读契约（可立即做）：`doc_flow_workbench_contract.py` 自动 DTO/校验器、`/rules/effective` 派生能力位、`/sources/query` target 上下文与统一候选过滤、`/rules/simulate` groups 草稿复算、错误码/fix_hint 注册、契约/守卫/零写入/租户测试。
+  - [ ] S9-5-U2 工作台骨架与入口：`docFlowService.js` 通用方法、derive/ 基础组件、`GenericObjectList` 灰度切换、`DetailPageContent` 已保存 append 入口、权限全量消费 DTO。
+  - [ ] S9-5-U3 编辑/数量/预览/提交：BO 元数据字段控件、双列数量与 `group_overrides`、预览/提交同构与失败定位、`/derive` 写侧复验/逐源行写边/幂等/审计、旧路径回归。
+  - [ ] S9-5-U4 生单后调整面板：只读 metrics/reversal 预览、补偿式调整命令（依赖 A1–A3/S9-2/S9-3）、逆向/退货入口。
+  - [ ] S9-5-U5 规则配置 UI 扩展：schema 驱动渲染 S9-2 新字段、校验 fix_hint、租户覆盖/基线 diff/包 roundtrip（依赖 S9-2a/S9-4）。
+- 验收：按 spec §6 AC-01–AC-20；S7 需真实消费所有新增字段，不允许再出现“声明不消费”的伪元数据；S9 按逆向/退货规格 AC-RR-01..18（S9-1 只读部分已覆盖，其余随 S9-2..S9-4 验收）。
 
 ---
 
@@ -648,6 +656,6 @@
 - [ ] **新增长期**: L22 多租户 SaaS Transport 控制面与 AI Agent 治理（2026-12-20 评审已确认；Phase 0 完成 `e9fe4fa5`/`bdb76a2b`，Phase 1 完成 PR-1.1 `7c3b7beb`、PR-1.2 `446efa22`、PR-1.3 `ca887eb7`、PR-1.4/1.5 `763be488`、PR-1.6 `b3a51348`、PR-1.7 `6d565196`；Phase 2/3 待触发）
 - [x] **新增长期**: L23 近两天基础设施补齐任务清单（2026-12-21 全面审视；A 迁移去重与契约、B rollout/rollback 真实执行、C 质量 P2 运营化、D 配置平面、E Registry/审批/观测、F 受控待办均已完成；收尾复审登记的 live E2E/SLO 推送/周期 WORM/初始化种子/MGI 合并行见 L23 补充待办）
 - [x] **新增长期**: L24 智能体知识入口治理（阶段 0–4 已落码；Skill 薄封装留待评估）
-- [x] **新增长期**: L25 DocFlow 元数据驱动与平台能力补齐（spec 2026-12-22；S0–S7 已落码，S7-01~08 完成，S7-07 Vitest 5 passed；S8 评估备忘 + 4 项 trigger_gates 已登记，运行逻辑未改）
+- [x] **新增长期**: L25 DocFlow 元数据驱动与平台能力补齐（spec 2026-12-22；S0–S7 已落码，S7-01~08 完成，S7-07 Vitest 5 passed；S8 评估备忘 + 4 项 trigger_gates 已登记，运行逻辑未改；S9-0/S9-1 只读基础已落码，S9-2 写入因结构化身份前置阻断待办）
 
 ---

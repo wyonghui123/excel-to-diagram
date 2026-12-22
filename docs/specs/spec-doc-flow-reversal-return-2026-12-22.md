@@ -1,7 +1,7 @@
-# DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，未落码）
+# DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）
 
 > 日期：2026-12-22
-> 状态：草案 v2.4（已做单一事实规范 + 元数据模型驱动审视；仅细化目标契约与验收口径，未进入实施、未改运行代码/规则 schema/迁移）
+> 状态：v2.11（S9-0 决策冻结 + S9-1 只读基础落码；§11 待办细化方案含 S9-5 通用派生/调整 UI、DetailPage 追加/列表多选拆分交互、头部 ERP 竞品对照、单一事实校准及元数据驱动审视/可执行实现任务；S9-2 写入路径按 §10 前置缺口阻断，未改规则 schema/边表列语义/迁移）
 > 依据：[spec-doc-flow-metadata-platform-2026-12-22.md](./spec-doc-flow-metadata-platform-2026-12-22.md)、[spec-doc-flow-single-fact-model-2026-11-05.md](./spec-doc-flow-single-fact-model-2026-11-05.md)、[spec-doc-flow-end-to-end-2026-11-05.md](./spec-doc-flow-end-to-end-2026-11-05.md)、[spec-doc-flow-header-trace-2026-11-12.md](./spec-doc-flow-header-trace-2026-11-12.md)
 > **单一事实优先级（v2.3 修订）**：`spec-doc-flow-single-fact-model` 的 D1–D8 / R-SF-03/04/06/07/08/12（模型目标） > 本文目标契约 > 现有代码实现。现状 `doc_flow_reversal.py` 的 `status='reversed'` 原地翻转、级联红字子边、依赖 `derive_key` 字符串前缀等，属于**尚未完全迁移的 legacy 基线**；S9 新能力不得继续扩大对这些 legacy 行为的依赖，须在 S9-0 登记并对齐/给迁移前置条件。
 
@@ -402,6 +402,36 @@
 
 ---
 
+## 10. S9-0 决策冻结与前置结论（2026-12-22，v2.5）
+
+### 10.1 Q-RR-01..09 冻结结论
+
+| 编号 | 冻结结论 |
+|---|---|
+| Q-RR-01 | **退货 = 独立正向 DocFlow**（正数量、`edge_kind=normal`、新池/新边）。物理退货默认不写 `counter`/`red`/`reversal` 边、不改原正向池/边；仅红字/财务调整走逆向档位。某域确需 B 档扣原池须单独登记例外（当前无登记）。 |
+| Q-RR-02 | 红字/部分冲销锚定默认 **`explicit` 优先**（payload 提供 `original_edge_id`）；`auto` 仅在按同源行+池可唯一匹配 active 原边时允许，多原边必须显式清单，禁止静默 FIFO/分摊。实现见指标 `reversible`（`reversal_anchor` 规则字段于 S9-2 落地）。 |
+| Q-RR-03 | 下游已消耗默认**阻断**并返回 active 阻断清单；不隐式级联/删除下游事实。强冲须显式 `force` + 独立权限 + 审计（S9-2 实现，本切片 preview 只读展示 `downstream_blockers`）。 |
+| Q-RR-04 | 可退基准按原单行：`可退 = 原量(base_qty) − 已退(returned)`；已红字/冲销作为独立指标（`red`/`reversed`）联动展示，不隐式混入 `returned`。禁止只按单笔数量校验。 |
+| Q-RR-05 | 数量守恒优先；红字金额按比例或显式映射，尾差服从 S8-01 冻结口径（当前 pending，不阻塞数量侧）。 |
+| Q-RR-06 | 审计复用既有 `audit_logs` + `details` JSON，不新增表；字段集合按 §5.4（写路径在 S9-2/S9-3 落地）。 |
+| Q-RR-07 | 指标声明**唯一真源 = `meta/config/doc_flow_metrics.yaml`**；`meta/core/doc_flow_metrics.py` 仅通用校验器/聚合执行器（无 `if metric == 'returned'` 域分支）；初版不开放租户覆盖/租户脚本，仅平台基线；后续如需租户覆盖走整条快照 + V-RR-10 校验 + Customizing 包。 |
+| Q-RR-08 | 单一事实未落码项按 §10.2 登记：**S9-1 只读（预检/指标/模拟）先行**；**S9-2 新写入阻断**直至结构化身份前提完成，禁止回退依赖 legacy `status='reversed'` 原地翻转/级联或新增 `derive_key` 前缀身份。 |
+| Q-RR-09 | `doc_flow_rule.yaml` 既有 `direction` 维持 push/pull 语义**不改**；流向统一由 `edge_kind` 推导为只读派生 `flow_direction`（`normal=forward`，`red_ink/counter/reversal=reverse`），不落库、不做第二字段。 |
+
+### 10.2 单一事实前置缺口清单（S9-0 核对结果）
+
+| 项 | single-fact 目标 | 现状（代码/Schema） | S9 衔接结论 |
+|---|---|---|---|
+| R-SF-03/04 追加补偿/不级联 | 原边保持 active，追加 `edge_kind='reversal'`+`reverses_edge_id`；不级联改红字子边 | `compensate_edge` 已追加补偿；但 `reverse_edge` A 档仍原地 `status='reversed'` 并级联红字子边 | legacy 仅兼容只读（metrics `reversed` 以声明式 `legacy_compat` 计入历史翻转，不写回）；S9-2 新路径禁止调用原地翻转/级联，不阻断 S9-1 只读 |
+| R-SF-06/08 结构化身份 | `edge_kind`/`reverses_edge_id`/`biz_ref_type`/`biz_ref_id` + 7 元组；`derive_key` 降级 | 边表已有 `edge_kind`/`reverses_edge_id`，**缺 `biz_ref_type/biz_ref_id` 列**；`red_ink_edge`/`counter_edge` 未写结构化 `edge_kind`/`reverses_edge_id`，仍用 `rule_id #red:`/`rule_id` 后缀、`derive_key` 前缀 | **S9-2 新写入阻断**（`DOC_FLOW_SINGLE_FACT_IDENTITY_UNSUPPORTED`）；本次不擅自 additive 改边表列（须 single-fact 评审迁移）；S9-1 `returned/returnable` 因缺结构化原单引用 fail-closed 返回 `basis_unresolved` warning，不硬编码映射、不静默返回 0 |
+| R-SF-07 公式单一实现 | 唯一 SQL/符号函数 | 视图 `v_doc_flow_consumed_qty`、`doc_flow_conversion._POOL_CONSUMED_SQL`、`doc_flow_reconcile._compare_view_sums` 三处复制 | S9-1 收敛：统一由 `meta/core/doc_flow_metrics.py` 的 `SIGNED_ACTIVE_SUM_SQL` 生成，schema 视图 / `pool_consumed` / 对账复算全部引用；`DocFlowState` 经 `pool_consumed` 间接同源 |
+| D7 `direction` 命名冲突 | 规则语义真源 `edge_kind`/`idem_key_fields` | `doc_flow_rule.yaml` 已有 `direction`=push/pull；新字段尚未落 schema | 维持 `direction` push/pull；`flow_direction` 仅派生只读；`edge_kind` 等字段按 S9-2 additive 全链路闭环后落码（本切片不改规则 schema） |
+| 指标元数据声明 | 声明式指标 + 通用执行器 | 新增 `meta/config/doc_flow_metrics.yaml` + `meta/core/doc_flow_metrics.py` | 7 个初版指标全部声明式；V-RR-10 校验（`DOC_FLOW_METRIC_INVALID`）覆盖唯一性/过滤器列白名单/度量/公式依赖/环检测；未知指标 `DOC_FLOW_METRIC_UNKNOWN` |
+
+> 结论：S9-1 交付只读 metrics 查询 + 预检（零写入）+ 公式收敛证据；S9-2 声明式红字/部分调整派生须先完成 `biz_ref_*`/结构化身份的 additive 迁移评审与 legacy A 档切换，再启动。
+
+---
+
 ## 9. 参考
 
 - `meta/core/doc_flow_reversal.py`（三档冲销原语；legacy `status='reversed'`/前缀行为按本文 v2.3 审视作为兼容基线，目标对齐 single-fact D3/D5）
@@ -414,3 +444,314 @@
 - `docs/specs/spec-doc-flow-header-trace-2026-11-12.md`（`Σ正数 − Σ红字` 口径）
 - `docs/specs/spec-doc-flow-metadata-platform-2026-12-22.md`（规则 schema/校验/试算/工作台）
 - `docs/specs/research-doc-flow-s8-evaluation-2026-12-22.md`（尾差/UoM/组织作用域/可视化门禁）
+
+---
+
+## 11. 待办细化方案（2026-12-22，规划稿；未落码）
+
+> 细化范围 = TODO L25 当前未完成项：S9-2 前置（单一事实结构化身份 + legacy A 档）、S9-2 规则字段与逆向写路径、S9-3 退货正向、S9-4 UI、S9-1 三个非阻断补充、S8 四个 manual 门禁。
+> 原则：迁移全 additive、幂等可回滚；先评审冻结再落码；写路径复用 `doc_flow_metrics` 严格模式；不新增 `status` 原地翻转/`derive_key` 前缀身份/BO 白名单。
+
+### 11.1 前置 P0：single-fact 结构化身份与 legacy A 档（阻断 S9-2）
+
+#### A1 评审包（只读产出，先评后改）
+
+评审材料 = 本 spec §10.2 + single-fact D3/D5 + 下表决策点，评审结论回写 single-fact 与本节：
+
+| 决策点 | 备选 | 推荐结论 |
+|---|---|---|
+| `biz_ref_type/biz_ref_id` 值与编码 | ① 两列自由文本；② 规范枚举 + 稳定编码 helper | ②：新增 `meta/core/doc_flow_identity.py` 作为唯一编码/解码入口；初版枚举建议 `doc_flow_edge`（值=原边 id）、`doc_line`（值=`<bo>:<id>[:<item>]`）、`document`（值=`<bo>:<id>`）；枚举评审冻结，禁止业务代码手拼 |
+| legacy A 档数据处置 | ① 永久只读兼容，不重写历史行；② 一次性迁移把 `status='reversed'` 转成追加 `reversal` | ① 作为 S9-2 默认：历史行不改，兼容 adapter 只读识别；② 仅在实际盘点确认必须清洗时单独立项（独立 gate，不进 S9-2） |
+| legacy `reverse_edge` 入口切换 | ① 立即全部改 append-only；② 新路径先切，旧入口保留并收口 | ②：新派生/新 API 只走追加 helper；旧入口打 deprecation 日志并加调用白名单测试，待用例迁移完再切 |
+| 身份写入唯一入口 | 规则引擎直写 vs 统一 helper | 唯一 helper（`doc_flow_reversal` 或新 `doc_flow_compensation.py`）写边；规则/hook 禁止 INSERT/UPDATE 边表 |
+
+#### A2 边表 additive 迁移 + 索引（建议 `v677__doc_flow_edge_identity_and_indexes.py`）
+
+- `ALTER TABLE doc_flow_edges ADD COLUMN biz_ref_type TEXT NOT NULL DEFAULT ''`（存量空串，走 legacy 兼容）
+- `ALTER TABLE doc_flow_edges ADD COLUMN biz_ref_id TEXT NOT NULL DEFAULT ''`
+- 索引（`CREATE INDEX IF NOT EXISTS`，全部 additive）：
+  - `idx_doc_flow_edges_biz_ref(tenant_id, biz_ref_type, biz_ref_id, status, edge_kind)`
+  - `idx_doc_flow_edges_reverses(tenant_id, reverses_edge_id, edge_kind, status)`
+  - S9-1 §5.6 覆盖索引 `idx_doc_flow_edge_metrics(tenant_id, source_bo, source_id, source_item, pool, status, quantity_sign)`；是否在末尾追加 `quantity` 形成 covering index，以 EXPLAIN 结果定（不改变前缀列顺序）
+- 迁移/校验：`doc_flow_schema.ensure_doc_flow_edge_tables` 同步 `_ensure_columns` 兜底；`downgrade` 只删索引不动列（SQLite 列删除不安全）；`verify()` 断言列/索引存在 + 存量行 `biz_ref_type=''` 未丢。
+- 测试：旧库升级幂等、二次执行终态一致、索引命中 EXPLAIN、迁移门禁 `metadata_gate migration_lint`。
+
+#### A3 legacy A 档切换与兼容 adapter
+
+- 读路径：`doc_flow_metrics.yaml` 的 `legacy_compat` 继续只读识别 `status='reversed'` 及旧 `derive_key` 前缀；不得写回。
+- 写路径：
+  1. 新增追加 helper：`append_reversal`（全额/部分反号）、`append_counter`（`edge_kind=counter`）、`append_red_ink`（`edge_kind=red_ink, quantity_sign=red`）；统一写 `biz_ref_type/biz_ref_id`、`reverses_edge_id`、结构化 `rule_id`（不拼 `#red:`）。
+  2. 幂等重放：先查 `(tenant_id, rule_id, source_bo, source_id, source_item, target_bo, target_id, target_item, reverses_edge_id, biz_ref_type, biz_ref_id)`；命中返回既有结果；重复键唯一性由 7 元组既有唯一索引 + 上述查询保证，是否加 partial unique index（`WHERE biz_ref_type<>''`）随 A2 EXPLAIN/评审定。
+  3. 新派生引擎与新 API 只走 helper；`reverse_edge`/旧 `red_ink_edge`/`counter_edge` 保留为 legacy adapter，新增调用断言（新代码调用即失败）。
+- 验收：AC-RR-02/14/17；旧 `test_doc_flow_reversal_all.py` 54 passed 不回归；新增测试断言“新路径写入后原边 `status` 仍为 active、无级联修改、无前缀身份”。
+
+### 11.2 S9-1 非阻断补充（可在 A2 之后并行）
+
+| 编号 | 事项 | 细化动作 | 退出条件 |
+|---|---|---|---|
+| B1 | 覆盖索引与性能 | A2 落 `idx_doc_flow_edge_metrics`；为 `metrics/query`（单/批量）、`list_sources`、`query_sources`、`reversal_preview` 增加 `EXPLAIN QUERY PLAN` 单测；新增合成 10 万边基准脚本（临时脚本/测试工具，不新增物化表）记录 p95；检查写事务内无跨原单全表聚合 | EXPLAIN 命中索引（理想 covering）；批量/列表 SQL 次数为常数（断言无 N+1）；基准记录附在验证证据，超过冻结预算给出分页/投影方案，不新增第二事实源 |
+| B2 | `list_sources` 租户对齐 | ① 先盘点 `SELECT tenant_id, COUNT(*) FROM doc_flow_edges GROUP BY tenant_id`；② `list_sources`/`query_sources` 的 view join 补 `c.tenant_id = :tenant`（与 metrics 同谓词）；③ 若存量存在 tenant_id=0 的历史边：默认部署用单独 additive 数据迁移回填（dry-run 报表 + 事务提交 + 回滚脚本，需评审）或过渡期只在 legacy 兼容分支 scan，禁止永久无谓词 join | 跨租户不串数测试；默认租户存量数据可见性回归；EXPLAIN 仍命中 tenant 前缀索引 |
+| B3 | 指标纳入 Customizing/base hash/diff | 初版按 Q-RR-07 仍“平台基线、不开放租户覆盖”：把 `doc_flow_metrics.yaml` 规范化快照与 `base_hash` 纳入 `doc_conversion` 包 manifest/package diff/XML 或只读快照导出；apply 前走 V-RR-10 校验（非法配置整包拒绝）；差异展示指标增删改；不写入租户脚本。租户覆盖另开评审（整条快照+校验+包+缓存失效），本切片不做 | 包往返/哈希变化/diff/非法指标拒绝测试；无租户覆盖入口；Q-RR-07 不变 |
+
+### 11.3 S9-2 声明式红字/部分调整派生（拆分 4 步，每步可独立验证提交）
+
+| 切片 | 范围与文件 | 关键交付 | 退出条件 |
+|---|---|---|---|
+| **S9-2a 规则字段全链路** | `doc_flow_rule.yaml`、`doc_flow_rule_store.py`、`doc_flow_rule_fields.py`、`doc_flow_rule_validation.py`、`doc_conversion_contract.py`、`doc_flow_rule_seed.py`、`platform_baseline.yaml`、Customizing 包/diff/XML、新迁移 `v678__doc_flow_rule_s9_fields.py` | additive 字段：`edge_kind`(normal/red_ink/counter)、`idem_key_fields`、`reversal_anchor`(explicit/auto)、`origin_ref_fields`、`return_base_field`；默认值保持既有 23 条规则全为 `normal/auto/[]/{}`；DDL/`_ADDED_COLUMNS`/`_UPSERT_DECL_FIELDS`/normalize/hash 全接入；V-RR-01..09 校验（含元数据闭环门禁）；seed/baseline/customizing/diff/XML 字段贯通 | schema/store/字段守卫一致；旧库升级幂等可回滚；现有 seed/admin/contract/package/XML 测试全通过；非法组合（normal 带逆向锚、红字目标缺 `doc_effect.reversal`、锚缺等）拒绝且 fix_hint 完整 |
+| **S9-2b 追加写入原语** | `doc_flow_identity.py`（新）、`doc_flow_reversal.py`（新增 append helper，legacy 保留）、`doc_flow_metrics.yaml`/`doc_flow_metrics.py`（仅公式映射与单测，无域分支） | reversal/counter/red_ink 结构化写边；`biz_ref_*` 编码；重放幂等；原边不变；指标签名覆盖 `edge_kind=reversal/red_ink/counter`（含对红字边再补偿）；下游阻断查询 | 单测覆盖三档 + 重放 + 对红字撤销 + 部分/累计守恒；无 status 翻转/前缀身份；legacy 54 用例不回归 |
+| **S9-2c 引擎/批量/入口** | `doc_flow_derive_engine.py`、`doc_flow_batch_engine.py`、`doc_flow_service.py`、`doc_flow_api.py` | `derive` 按 `rule.edge_kind` 分支：先只读预检/严格 metrics → 同事务创建目标（`doc_effect.reversal`/`type_definitions` 元数据）→ 追加补偿 → 守恒复验 → hooks（禁改身份/符号/池/状态）；A 档取消走独立写入口（无目标单，复用同一 helper）；批量按锚/源行分组全有或全无；`DeriveResult` 增 `reversal` 区块；审计写 `audit_logs` details（原边/新边/锚/qty/pool before-after/downstream/idempotent）；错误码映射 §4.3；可选写入开关默认关、回归通过后开放 | AC-RR-02/03/04/05/07/08/12/17 用例通过；任一步失败目标/边/取号零残留；无 BO 白名单；旧 normal 规则零回归 |
+| **S9-2d 场景回归与证据** | 测试与文档 | `docs/playbooks/doc-flow-rule-management.md` 补逆向规则/操作说明；TODO 勾选；AC-RR 证据汇总 | `python d:\filework\test.py --root D:/filework/gov-exec-worktree --file ...` 全部相关文件通过；`lint_tests --changed`、`metadata_gate`、`check_agent_knowledge --strict` 通过 |
+
+### 11.4 S9-3 退货独立正向与试点
+
+1. **规则与校验**：`origin_ref_fields`（`{doc_type, doc_id, line_id}` 字段映射，逐字段校验在源/目标 BO 存在且类型正确）、`return_base_field`（原单行基准量字段，验证存在/数值类型）；V-RR-03；类型/类别从 `type_definitions`/BO 元数据解析，不硬编码 `"return"`。
+2. **写路径守卫**：normal 派生遇到 `origin_ref_fields` 非空时：解析原单/原行 → 缺引用拒 `DOC_FLOW_RETURN_ORIGIN_REQUIRED`；从原单行取 `base_qty` → 严格模式查 `returnable` 指标（按 `biz_ref_*` 聚合已退）→ `used+requested <= base_qty`，超量拒 `DOC_FLOW_RETURN_QTY_EXCEEDED` 并整单回滚；退货边写 `edge_kind=normal`、`quantity_sign=normal`、`biz_ref_type/id`、新池/新边，不写原正向池/边；legacy 缺列仍 fail-closed。
+3. **试点域**：销售退货（方案 A：交货单类别 return）→ 退货收货/检验链路；在 kickoff 冻结试点规则 id、池名与 `platform_baseline` 声明，使用 feature flag 切换并保留旧路径回退；贷项红字由 S9-2 的 `red_ink` 规则从原发票/退货单触发，退货链不自动回指原池。
+4. **验收**：AC-RR-09/10/11/13/18；缺引用/超退/跨池/跨租户/循环拒绝；新旧服务输出/边/金额/数量 parity；flag 回退测试。
+
+### 11.5 S9-4 规则配置 UI 与逆向/退货面板收口
+
+- `DocFlowRuleWorkbench.vue`：`edge_kind`/`reversal_anchor`/`idem_key_fields`/`origin_ref_fields`/`return_base_field` 控件与枚举选项由 schema/contract 元数据接口提供（禁止 Vue 与后端双份枚举）；`flow_direction` 只读派生展示；校验 `fix_hint`/错误码文案统一映射。
+- 只读面板：调用已有 `metrics/query`、`reversal/preview`、`returnable/preview`；展示可冲/可退/池前后/下游阻断/warning；追溯链接带原边/原单引用；无动画/图表也可先表格。配置工作台仅做规则配置，不承担业务生单/调整；业务侧的通用派生与调整见 §11.6（S9-5），两者共享只读预览组件与文案映射。
+- 测试：Vitest 覆盖字段渲染/提交/只读派生/错误提示；API 契约测试；`check_agent_knowledge --strict`。
+
+### 11.6 S9-5 通用推拉生单与编辑调整工作台 UI（新增细化）
+
+#### 11.6.1 目标与边界
+
+- 一个**规则驱动 + BO 元数据驱动**的通用业务工作台，覆盖：下推（push）、拉单（pull）、追加来源（append）、生单时目标字段/数量编辑、生单前零写入预览、生单后追加补偿式调整、以及逆向/退货预检入口；不按 BO 写死页面。
+- **回写原则不变**：所有数量/来源/调整事实只追加到 `doc_flow_edges`；已生成目标行的普通业务字段编辑仍走各 BO 自身表单；影响边事实的修改（改量、删行、取消、红字、退货）必须通过调整命令追加 `normal/reversal/red_ink/counter` 边，禁止前端或接口直接 `UPDATE/DELETE doc_flow_edges`、禁止原地 `status='reversed'`。
+- 与规则配置 UI 分离：`DocFlowRuleWorkbench.vue` 继续负责规则编辑/发布/回滚/diff/XML；本工作台只消费已发布规则与元数据。
+
+#### 11.6.2 现状差距（据当前代码）
+
+- `GenericObjectList.vue` 用 `rules.find(r => r.source_bo === objectType)` 只取**第一条**规则触发下推；不区分 `direction`，无法选择多规则/目标对象。
+- `DocFlowDerivePanel.vue` 固定 `target.mode='create'`，只支持选源 + 改本次数量；不调用 `/rules/simulate` 预览，不编辑目标字段，不支持 `append`、不支持目标头行头字段。
+- `DocFlowSourcePicker.vue` 只在已加载列表上本地过滤；未接 `/sources` 服务端筛选/分页；未接 `/sources/query` 的 `push/select/append` 选单条件。
+- 无拉单入口（从目标 BO 反查上游候选）、无追加入口、无生单后调整面板、无逆向/退货业务操作入口。
+- 后端已有可复用能力：`GET /rules`（可过滤 `source_bo/target_bo`）、`GET /sources`（服务端分页/未结量）、`POST /sources/query`（`push/select/append` 只读选单/条件/排序）、`POST /rules/simulate`（零写入预测）、`POST /derive`（`target.mode=create/append`、`target.data`、单表与头行模式、7 元组幂等）。
+- 需补的契约见 11.6.6（主要是 `rules` 视图缺方向/目标字段元数据/可编辑锁定态/权限，`derive` 未按选单 mode 复验条件，拉单新建带头单据的原子创建需确认或补齐）。
+
+#### 11.6.3 入口矩阵与权限
+
+| 入口 | 承载页面 | 规则筛选 | 行为 | 依赖 |
+|---|---|---|---|---|
+| 下推生成 | 源单列表/详情（当前 BO 命中规则 `source_bo`） | 所有 active、方向 push、有权限规则 | 打开工作台，默认带入当前选中源行；选目标/数量/字段 → 预览 → 派生 | U1–U3 |
+| 拉单生成 | 目标单列表/详情（当前 BO 命中 `target_bo/target_line_bo`） | 所有 active、方向 pull 规则 | 从上游候选列表拉源行；填目标字段；创建或挂接头行 → 预览 → 派生 | U1–U3 |
+| 追加来源 | 已存在的目标单详情（头行模式，单表模式仅当规则显式含 append） | 目标匹配 + `allow_append` + 规则 `target_modes` 含 append + `edge_kind=normal` | `target.mode=append` + `target.id`；目标头固定当前单；候选由服务端按前置条件过滤（未结量、已耗池、条件、单据头上下文、已挂本单排除，详见 §11.6.5.1） | U1–U3 |
+| 生单时编辑 | 工作台第 3 步 | 同入口 | 仅编辑后端标记可编辑字段 + 本次数量；锁定字段只读并显示原因 | U1、U3 |
+| 生单后调整 | 目标/源单详情追溯或调整入口 | 有既有边/已生成 | 追加补偿预览 → 确认写入；未启用写路径时只读展示并说明原因 | U4（依赖 S9-2/S9-3） |
+| 逆向/退货预检 | 详情页操作区 | 对应规则/权限 | 调 `reversal/preview`、`returnable/preview`；写入口仅在 S9-2/S9-3 开关开放后启用 | U4 |
+
+权限：入口可见性按规则读取 + 源/目标 BO 读写 + `check_rule_derive_permissions` 判定；无权限按钮禁用并展示原因，后端仍强制校验（403 映射统一文案）；隐藏/禁用不得替代后端校验。
+
+#### 11.6.4 组件拆分与复用
+
+新增目录 `src/components/business/DocFlow/derive/`：
+
+- `DocFlowDeriveLauncher.vue`：统一入口组件，按 `objectType` + 入口类型（source-push/target-pull/append/adjust）向后端取可执行规则，**取代** `GenericObjectList.vue` 的首条 `find` 逻辑；无规则时不渲染按钮。
+- `DocFlowDeriveWorkbench.vue`：容器与五步状态机（规则 → 源 → 目标/数量 → 预览 → 结果），关闭/取消不落任何写请求。
+- `DocFlowRulePicker.vue`：多规则卡片（源→目标、pool、`edge_kind/flow_direction` 只读展示、create/append 能力、权限/阻断原因）。
+- `DocFlowSourceTable.vue`：服务端分页/筛选/多选；列来自 `rule.source_columns`；显示源数量、已耗、未结、池；条件/排序选单调用 `/sources/query`（只读），跨页保留选中 key=`source_id+source_item`。
+- `DocFlowTargetEditor.vue`：`create` 填目标头/行字段；`append` 固定当前目标头，只允许填写**本次新增目标行**的字段（既有目标头/既有行字段修改走目标单自身表单，不经 append 修改）；字段控件由 BO 元数据（类型/必填/只读/ui）生成；不提交整实体 JSON，只提交 `target.data` 中本次可编辑的字段覆盖项。
+- `DocFlowQtyPlan.vue`：逐行本次数量（默认=未结，软校验 ≤ 未结/target 基准，后端硬校验）、合计、按 `split_key/merge_key/aggregation` 的分组预览（多选拆分时渲染组卡片：组键/组内行/合并后目标行/组头批量填充与 `group_overrides`/整组排除/零数量行排除）、单位/池/租户只读提示；分组结构完全来自服务端 `simulate.groups`，不自行实现第二套分组或数量公式。
+- `DocFlowPreviewPanel.vue`：调用 `/rules/simulate` 与 S9-1预览，展示将创建/追加的目标行、边数量、警告/错误、幂等重放预计；**零写入**；错误阻断提交并可定位回字段/行。
+- `DocFlowAdjustPanel.vue`：展示既有边/追溯与调整计划（改量/取消/红字/退货），先预览后确认；写路径未开放时只读并提供禁用原因。
+- `docFlowService.js` 增加：`getDeriveOptions(objectType, entry)`、`querySources(ruleId, payload)`、`simulateDerive(payload)`、`previewAdjust/applyAdjust`（后者仅在后端存在时暴露）；复用 `listRules/listSources/deriveDocuments`。现有 `DocFlowDerivePanel.vue`/`DocFlowSourcePicker.vue` 收口为兼容包装或删除，不再保留两套选源逻辑。
+- 入口挂载：`GenericObjectList.vue` 批量/工具栏按 `DeriveLauncher` 提供下推与拉单；`DetailPageContent.vue` 现有追溯旁增加“追加来源 / 调整 / 逆向退货”入口（按能力与权限渲染）。
+
+#### 11.6.5 五步交互约定
+
+1. **规则**：展示全部匹配规则，含方向、pool、create/append 能力与禁用原因；不得再默认取第一条。
+2. **源**：服务端分页/筛选；选单条件与排序由后端执行，页面只展示 `filtered/expression/type_mapping` 结果；未结量 ≤ 0 默认不显示（可与后端 `include_zero_open` 对齐）。
+3. **目标与数量**：默认预填 `simulate` 映射结果中可编辑字段；锁定字段（id/状态/审计/映射/transform/form_service/hook 产出）只读并显示来源；数量默认未结量，软提示上限；改目标/改量即时按需重新预览；合拆组只提示不越权写库。
+4. **预览**：调用零写入接口；展示目标行、边数、警告/阻断错误、幂等重放；**存在阻断错误时提交按钮禁用**；预览与提交使用同一 payload 构造器，避免参数漂移。
+5. **结果**：展示 created/replayed、目标单/行 ID、edge_id、可点击追溯；失败展示后端错误码 + `fix_hint`；刷新列表/追溯但不假设未返回的写入成功。
+
+##### 11.6.5.1 DetailPage 拉上游 / 追加来源（append）
+
+**结论：支持，但仅面向“已保存、有 id 的目标单”，复用同一工作台的 append 模式，不另写一套选源逻辑。**
+
+- **入口与前置**：目标单详情操作区渲染“追加来源”（单表模式仅在规则 `target_modes` 显式含 `append` 时显示）。未保存/新建态不显示或禁用并提示“请先保存单据”（append 必须有 `target.id` 挂接既有单头/行）；无权限（源读 + 目标更新/创建 + `check_rule_derive_permissions`）按钮禁用并显示原因。
+- **规则筛选**：`rules/effective?bo=<当前目标BO>&target_id=<id>&entry=append` 返回规则须同时满足：`active`、`target_bo`（或单表 `target_line_bo`）等于当前 BO、`allow_append=true`、`target_modes` 含 `append`、`edge_kind=normal`、当前用户有权；拉取上游候选沿用规则方向 `push/pull` 不区分（append 只看 `selection_conditions.append`，规则无 append 条件时回退 `condition`）；红字/红冲/退货不走 append，归 `DocFlowAdjustPanel`。
+- **服务端候选过滤（必须后端执行，前端只展示 `eligible/blocked_reason`）**：
+  1. 租户/池隔离：`tenant_id` 一致、`pool` 命中规则池，未结量 `remaining > 0`（默认隐藏 0 未结，可显式勾选查看但不可选）；`remaining/used` 必须由唯一 `doc_flow_metrics` 实时计算，禁止候选查询或前端另写 `qty − consumed` 公式；legacy `status='reversed'` 等旧状态仅由兼容适配器/metrics 解释，候选判定不得直接读旧状态列；
+  2. 条件匹配：`selection_conditions.append`（缺省回退 `condition`）与类型映射 `source_doc_type/target_doc_type/source_line_type/target_line_type` 由后端执行并返回 `filtered/expression/type_mapping`；`/sources/query` 需新增 `target_bo/target_id/head_context` 入参；
+  3. 目标头上下文约束：头行模式按当前单头的分单键/关键头字段（`split_key`、往来方、组织等规则声明字段）校验，不匹配返回 `blocked_reason`（如“目标单头字段与源行分组键不一致”）；
+  4. **已挂本单排除**：已有 edge 指向当前 `target.id` 的源行（`already_linked=true`）标灰不可选并提示“已在本单，如需改量请使用调整”（判定按有效边事实/metrics 语义，不按 legacy status 列；头行模式同源行追加到同一单头且数量不同会触发 `HEAD_LINE_MULTI_NOT_SUPPORTED`，同量仅命中 7 元组幂等重放，没有业务意义）；
+  5. 已耗/部分未结：允许追加剩余未结量，数量默认 = `remaining`，软上限 ≤ `remaining`，超量前端预警 + 后端硬校验。
+- **写路径**：提交 `POST /derive`，`rule_id` + `mode=append` + `target.mode=append` + `target.id=<当前单>` + `sources/target.data`（仅新增行字段）；服务端必须在写事务内按同一过滤逻辑与 `doc_flow_metrics` 重新复验（条件/头上下文/已挂/未结量/权限），不信任前端候选结果或过期 `remaining`；新事实身份以 7 元组 + `edge_kind=normal` + 结构化引用（`biz_ref_type/biz_ref_id`，缺列按 A2/S9-2 前置阻断）为准，**不得依赖 `derive_key` 前缀**；命中幂等时返回既有结果、不新增边；失败整批回滚并保留工作台状态；`tenant/actor/derived_by/trace_id` 由服务端会话注入，不接受前端伪造。
+- **保存后刷新**：成功后刷新目标单行/追溯与未结量（重新查询 metrics 投影，不在前端本地扣减）；追加只新增目标行与 `normal` 边（每条新边对应一个源行分配量），原边与既有目标头/目标行不原地改；目标行上的普通备注/日期等不涉边字段仍走目标单自身表单；若追加涉及向既有目标单新增行，新增行与边在同一事务提交（判据 5 边界原子）。
+- **与调整的边界**：DetailPage 上“追加来源”只增加/接入新的上游来源行；对已有边改量、删行、取消、红字、退货，入口是“调整”面板（§11.6.7），两者在 UI 上分开、禁止用 append 绕过数量校验改写既有行。
+- **覆盖式选单仅限未保存态**（竞品校准 C1）：已保存目标单只允许 append，不提供清空重选；未保存新建态可选“重新选单”清空**仅前端未保存草稿**并二次确认，不调用任何删除边/删除已保存目标行的接口；对应金蝶“覆盖式选单保存后禁止”与“追加过滤”做法，避免保存后静默覆盖既有分录。
+
+##### 11.6.5.2 列表多选与拆分分组（`split_key` / `merge_key` / `aggregation`）
+
+列表页多选 N 行后点击“生成下游/拉单”，**是否拆分、拆成几张单、哪些行合并，一律由后端 `simulate` 按已发布规则计算**，前端不重算分组键、不允许把源行跨组拖拽；工作台只负责把服务端返回的分组呈现为可编辑、可排除、可一次提交的“组卡片”。
+
+- **结构**：`POST /rules/simulate` 接收全部选中 `items`（源行+数量）+ `head_context` + 可选的 `group_overrides` 草稿，返回 `summary`（`source_count / group_count / target_line_count / excluded_count`）与 `groups[]`：每组含 `group_key`（`split_key` 取值元组）、`split_values`（展示用源字段值）、源行清单（含 `source_id/source_item/qty_remaining/qty_this/open_after`）、聚合后的目标行预览（`merge_key` + `aggregation` 的 `sum/avg/count/min/max/join` 结果）、目标头字段初值（`head_overrides` 候选）、`editable_fields/locked_fields`、`issues/warnings`。`summary/groups/qty_remaining/open_after` 均为**当次请求的只读投影**：不落库、不跨请求缓存、不作为事实身份；`group_key` 仅当次请求内定位用，真正写入事实的身份仍是 7 元组 + `edge_kind`/`biz_ref_*`。
+- **顶部摘要 + 组导航**：顶部固定摘要条“已选 12 行 → 预计生成 3 张目标单 / 合并后 9 行（排除 2 行，剩余 1 项未结量不足）”，支持按组折叠/展开与快速跳转；组数较多（建议阈值 >10 组，UI 常量可配）默认折叠、仅展开有 `issues` 的组。
+- **组卡片编辑**：
+  - 组头展示 `split_values`（如“往来方=华东 / 币别=CNY”），组内行可整体“排除本组”（排除后该组源行不提交、未结量保留，不写任何边）；
+  - 目标头字段：共享字段可在顶部“批量填充”到所有包含组（`common_head_fields`），差异字段在组卡片内单独编辑，最终按 `group_overrides[{group_key, head: {...}}]` 提交；锁定字段只读并显示来源；
+  - 逐行数量：固定双列展示“本次数量 / 未结量”，默认 = 未结量，可改为 `0`（该行本组排除，不消耗）；改后前端按服务端返回的 `aggregation` 结果即时重算展示聚合预览（只做展示换算，提交仍由后端复算）；单行本次数量 ≤ 未结量、合计与聚合结果以后端为准；**部分派生显式确认（竞品校准 C4）**：本次数量 < 未结量时摘要与提交确认明确“剩余 X 留作未结量，可后续再派生”，不静默丢弃也不自动关闭；“关闭剩余未结”归调整/关闭命令，不在派生工作台内实现；
+  - 同组内 `split_key` 相同的源行按规则 `merge_key/aggregation` 合并为一条或多条目标行；不同组之间不合并、不互相拖拽；**合并只合并目标业务行/非数量聚合字段，不得把多源行合并成单条边**——每个源行仍各写一条边保存其分配量，且 `Σ组内边分配量 = 合并目标行业务量`（`sum`；`avg/count/min/max/join` 只影响非数量展示/派生字段，不改变分配量守恒）；合并预览/提交用同一后端聚合函数，前端只展示；
+  - **单个源行的拆分限制**：当前批量引擎一项只进一个分组，不能在一次提交里把同一源行拆到多张目标单；部分数量派生后剩余未结量保留，需要再拆时二次派生（UI 在数量 < 未结时提示“剩余 X 将留作未结量”）。若组内任意行出现 `HEAD_LINE_MULTI_NOT_SUPPORTED` 等引擎不支持组合，`simulate` 阶段给出阻断 `issues` 并定位到组+行，禁止提交。
+- **选单/规则与多选行的关系**：多选行先按规则归属预检；若多选行命中多条规则，`RulePicker` 展示各规则覆盖的行数，按规则分批次分别提交（`/derive` 单调用只接收一个 `rule_id`，不混合规则）；不属于当前入口规则的行默认不选并显示 `blocked_reason`。
+- **预览与提交**：
+  - 第 4 步预览仍走零写入接口，展示每组的最终目标头、目标行（合并后）、边数/幂等重放预计与阻断错误；有阻断的组禁用提交，可单独排除该组后提交其余组。
+  - 提交为**一次批量请求**：`POST /derive` 带 `items` + `groups/group_overrides`，服务端按规则复算分组并按 `doc_flow_metrics` 在事务内重验未结量；沿用 `derive_batch` 整批一个事务全成/全败（避免部分成功导致源行归属混乱；每张目标单+目标行+其边同一事务，判据 5）；主按钮文案“生成 N 张单据（共 M 行）”，并明确“任一失败将整批回滚”；幂等重放以 7 元组 + 结构化身份判定，命中返回既有结果，不新增边。
+  - 失败回滚后不丢失工作台状态：按后端错误 `group_key + row + field` 定位并展开该组卡片、标红对应字段；修正后重试沿用幂等键，重放不新增边；若因并发导致未结量不足/条件失效（`DOC_FLOW_QTY_EXCEEDED`/条件冲突），提示重新预览并重拉 metrics，不在前端本地改数绕过。
+  - 结果页按组展示目标单号/目标行/edge_id/追溯入口及 `skipped_replays`；若有未结量剩余一并提示，可再发起派生的入口。
+- **降级场景**：规则无 `split_key`（头行模式每行一组或单表逐项独立）时退化为 N 组简单列表/原单列表格视图；只有 1 组时直接展示单目标编辑表单，不额外显示组导航。
+
+#### 11.6.6 后端/API 契约补齐（U1 先做，全部零写入优先）
+
+| 契约 | 需补内容 | 说明 |
+|---|---|---|
+| `GET /api/v2/doc-flow/rules` 或新增 `/rules/effective?bo=&entry=&target_id=` | 规则视图补 `direction`、`flow_direction`（由 edge_kind 派生只读）、`edge_kind`、`source_columns`、`target_fields`（id/name/type/required/readonly/ui）、`target_modes`、`selection_modes`、`rule_permissions`、`blocked_reason`；入口按 `source_bo` 或 `target_bo/target_line_bo` 过滤；`entry=append` 叠加入 `allow_append`、`target_modes` 含 append、`edge_kind=normal`、当前用户权限与未保存态判定（返回 `append_available/blocked_reason`） | 前端不复制枚举/方向逻辑；目标字段元数据由后端基于 BO 元数据与规则产出 |
+| `GET /sources`、`POST /sources/query` | 确认分页 token/过滤/排序/条件由后端执行；返回 `remaining/used/open/expression/filtered/type_mapping`，其中 `remaining/used` 必须来自唯一 `doc_flow_metrics`（不另写公式）；`append` 模式必须排除已耗池；补充目标侧拉单查询（按 `target_bo` 找规则即可，复用 source 查询）；**追加场景需支持 `target_bo/target_id/head_context` 入参**，服务端按 `selection_conditions.append`（缺省 `condition`）、目标头上下文（split_key/关键头字段）、池/租户、`remaining>0` 过滤，逐行返回 `eligible` 与 `blocked_reason`（含 `already_linked` 已挂本单，按有效边事实/metrics 判定，不按 legacy status） | 保持只读；`sources/query` 不写表、不写序列表/幂等登记表；过滤与未结量逻辑与 `/derive` 复用同一服务端函数 |
+| `POST /rules/simulate` | 与 `/derive` 共用 payload 校验器；返回 `writes:0`、`previews`（目标行/边/字段值）、`editable_fields/locked_fields`、`warnings/issues`、重放预计；**批量多选时新增 `summary` 与 `groups[]`**（`group_key/split_values/items/merged_target_lines/aggregation_previews/head_defaults/editable_fields/locked_fields/issues`），支持传入草稿 `group_overrides` 复算，供列表多选拆分预览与逐组编辑；`groups` 为当次只读投影，不得持久化/缓存/写入事实表 | 预览与提交同构并复用同一聚合/校验函数；分组键/聚合结果只由后端计算；重放预计用只读存在性查询；测试断言零写入（含不消耗取号/不写幂等表） |
+| `POST /derive` | 统一接收 `mode=push|select|append`（与 `sources/query` 对齐）并在写事务内复验对应 `selection_conditions`/`condition`、类型映射、metrics 未结量、append 的目标头上下文/已挂本单；**批量拆分场景新增 `group_overrides[{group_key, head, exclude}]`**（或与 `items` 合并传递，最终由服务端按规则复算分组，不接受前端自造分组）；确认拉单新建带头目标单时的原子创建能力（头+行+边同事务），若现有仅支持既有头则工作台拉单只提供“创建单表目标”或先建头再追加并明确提示；写入身份/幂等走 7 元组 + `edge_kind` + `biz_ref_*`，`tenant/actor/derived_by/trace_id` 由会话注入 | 选单条件不能只在前端过滤；写路径仍走引擎/hook/审计；合并目标行时仍按源行逐条写边（Σ分配量=目标行量）；整批仍沿用 `derive_batch` 全成/全败事务，响应按组返回目标单/行/edge 以便失败定位 |
+| 调整接口（S9-2c 定名，建议 `/adjust/preview` + `/adjust/apply`） | 输入原边/原单行 + 期望变更；返回计划追加的补偿边/新边、池前后、阻断；apply 同事务写边；支持 `idempotency_key` | 由 S9-2b helper 与 S9-2c 引擎提供；禁止直接 UPDATE 原边或目标行数量绕行；S9-2/S9-3 开关关闭时返回明确不可用错误，UI 禁用 |
+
+#### 11.6.7 生单后“编辑调整”语义
+
+- **普通字段编辑**：目标单的备注、日期等不影响边事实的字段继续走业务单表单；工作台不重复造表单。
+- **数量/行变更**：调增 → 追加新 `normal` 边（`doc_flow_metrics` 校验不超源行未结量）；调减 → 追加 `counter`/`reversal`（按其当前 `edge_kind` 与政策，由后端决定，前端只展示计划）；删除目标行不物理删边，等价于取消整行并阻断下游（目标行业务状态由 BO 状态机更新，边事实只追加补偿，二者同事务）；取消/红字/退货分别走 S9-2/S9-3 命令。所有操作先预览后确认，原边保持不变（不改原边 status/数量），累计量由 `doc_flow_metrics` 实时重算；**禁止**直接 UPDATE 目标行数量/边的分配量并用 `+=/-=` 增量维护（对齐 D4/R-SF-05，业务量由分配量投影/同事务重算）；所有补偿边经唯一 append helper 写入并带 `reverses_edge_id`/`biz_ref_type/biz_ref_id`，旧 `reverse_edge` 仅 legacy 适配。
+- **legacy 存量**：识别到 `status='reversed'`/旧 `derive_key` 前缀的边时，调整面板只读并提示“legacy 兼容数据”，不提供原地改状态按钮；新写入不得产生此类 legacy 形态。
+- **并发**：提交时携带 `as_of`/幂等键；后端在事务内按严格 metrics 重新校验，超量/基准不可解析整单拒绝；`as_of` 只作乐观前置条件（不落库为边字段/状态列），冲突返回明确错误并提示重新预览；前端过期预览只作提示，不作为最终依据。
+
+#### 11.6.8 切片与退出条件
+
+| 切片 | 内容 | 依赖 | 退出条件 |
+|---|---|---|---|
+| **U1 契约补齐（只读）** | rules/effective 视图（含 append 能力与 blocked_reason）、simulate 同构输出（含 `summary/groups[]/group_overrides` 草稿复算，统一 metrics/聚合函数）、sources 查询确认（含 `target_bo/target_id/head_context` 与 `eligible/blocked_reason/already_linked`、remaining 来自 metrics）、derive mode 复验与 `group_overrides` 设计、字段可编辑/锁定元数据 | 无（可立即做） | API 契约测试；模拟请求零写入（含不写取号/幂等表）；§11.6.10 验收断言 1–2；前端不再需要 `find` 首规则与本地枚举；append 候选过滤与分组结果均由服务端返回 |
+| **U2 工作台骨架与入口** | Launcher + Workbench + RulePicker + SourceTable 服务端分页；GenericObjectList 接 push/pull；DetailPage 接 append 入口（已保存判定、头固定、已挂本单标灰、覆盖重选仅新建草稿） | U1 | 多规则选择、push/pull/append 入口出现条件与权限测试；未保存禁用 append；取消零写入 |
+| **U3 编辑/数量/预览/提交** | TargetEditor/QtyPlan（含多选分组卡片/组头覆盖/排除组/聚合预览）/PreviewPanel；create/append 正常派生（沿用现有 normal 写路径）；多选一次批量提交与失败按组定位 | U1、U2 | 字段编辑/锁定、未结量校验、列表多选按 `split_key` 分组预览与 `merge_key/aggregation` 合并（逐源行写边且 Σ 守恒）、排除组/零数量行、simulate 零写入、整批回滚定位、幂等重放（7 元组+结构化身份）、并发冲突零写入、旧下推场景零回归；§11.6.10 验收断言 3–6 |
+| **U4 调整与逆向/退货入口** | AdjustPanel + 调整 preview/apply + reversal/returnable 预检入口 | U3、S9-2c、S9-3 开关 | 原边不变/追加补偿/池前后/阻断/legacy 只读/开关关闭不可用测试；未开放前无写按钮 |
+| **U5 测试与文档** | Vitest + MSW 组件测试、API 契约测试、必要 E2E（push/pull/append）、playbook 更新 | U2–U4 对应切片 | 前端测试通过；`lint_tests`/knowledge 门禁通过；playbook 含操作步骤与禁止直改边说明 |
+
+- 通用性验收：不得出现按具体 BO 名写死的判断（测试/静态检查）；用任意注册 BO + 规则即可渲染工作台；目标字段、方向、能力、锁定态均来自后端元数据。
+- 预览零写入验收：调用 simulate/preview 后断言 `doc_flow_edges` 与目标表行数不变；提交失败回滚无残留；重放不新增边。
+
+#### 11.6.9 头部 ERP 竞品对照与设计校准（2026-12-22）
+
+> 完整调研见 [research-doc-flow-push-pull-ux-2026-12-22.md](./research-doc-flow-push-pull-ux-2026-12-22.md)（金蝶云星空 BOTP、用友 YonBIP、SAP SD Copying Control、NetSuite、Odoo、D365 SCM）。
+
+| 竞品共性做法 | 来源 | 本规格落点/校准 |
+|---|---|---|
+| 覆盖式选单与追加以参数显式区分，已保存单据禁止覆盖式选单；再次选单用“追加过滤”感知已选上下文 | 金蝶 BOTP/选单 | §11.6.5.1：已保存只允许 append；覆盖重选仅未保存态；`already_linked/head_context` 必须服务端过滤；C1/C2 |
+| 生成前统一“参数选择”（规则/单据类型/组织），分单与合并由规则声明（1:1/N:1/按分组合并/汇总字段） | 金蝶、用友 | 步骤 1 RulePicker；多选跨规则按规则分批，不做“首行决定类型”隐式逻辑；分组只由后端 `split_key` 决定；C3/C7 |
+| 数量/剩余量双列展示，部分生成让用户显式确认剩余（backorder/剩余数量），关闭剩余是独立决策 | NetSuite、Odoo、D365 | 源行双列“本次数量/未结量”；部分派生确认“剩余 X 留作未结”；“关闭剩余”归调整/关闭命令；C4/C5 |
+| 后序单据累计参照量驱动完成状态，回写仅用于数量控制，不手改历史流转 | SAP Document Flow、用友回写 | 完成度/剩余量只读来自 `doc_flow_edges` + `doc_flow_metrics` 投影；不新增“回写源单”写路径；C6 |
+
+#### 11.6.10 单一事实规范审视与校准（S9-5 交互/契约）
+
+> 对照 `spec-doc-flow-single-fact-model-2026-11-05.md` D1–D8、R-SF-03/04/05/06/07/08/12 与附录 B 五判据。
+
+| 审视项 | 单一事实要求 | 原 §11.6 风险点 | 已落校准（本文对应处） |
+|---|---|---|---|
+| 事实不可变/修正=追加（D3/R-SF-03/04，判据 3） | 原边不能改；改量/删行/取消/红字只追加补偿边 | 调整面板“改量/删行”可能被实现为原地改目标行数量或删边 | §11.6.7：补偿边经唯一 append helper 写入（`reverses_edge_id`/`biz_ref_*`），与目标行 BO 状态同事务；禁止 UPDATE 分配量、禁止 `+=/-=` 增量；legacy 只读 |
+| 唯一写入口（判据 1） | 每类事实一个写路径，hook/接口只做映射 | append/调整/取消可能各自写边或直接写目标表 | §11.6.5.1/§11.6.7/§11.6.6：写路径统一 `/derive` + 引擎 + 冲销原语/append helper；append 只新增目标行+normal 边，不改既有头/行字段 |
+| 结构化身份与 7 元组幂等（D5/R-SF-06/08，判据 2） | `edge_kind`/`reverses_edge_id`/`biz_ref_*` + 7 元组；`derive_key` 前缀仅 legacy 读取 | “幂等重放/已挂本单”可能按 `derive_key` 前缀或旧 status 判断；`group_key` 可能被当持久身份 | §11.6.5.1/§11.6.5.2/§11.6.6：幂等按 7 元组+结构化身份；`already_linked` 按有效边/metrics；`group_key` 仅请求内定位，不落库 |
+| 唯一数量实现（D4/R-SF-05/07，判据 4） | 边存分配量，单据行存业务量；公式唯一 `doc_flow_metrics`；禁止增量算术/第五份公式 | 候选 `remaining`、分组预览、前端聚合展示可能各自算一套；合并可能把多源行压成一条边 | §11.6.5.1/§11.6.5.2/§11.6.6：`remaining/used` 必须来自 `doc_flow_metrics`，写事务内重验；合并只合并业务行/非数量字段，逐源行写边且 Σ分配量=目标行量；前端只展示不重算；**现有派生引擎 `_consumed_in_pool` 等重复消耗计算收敛列为 S9-2c/U1 前置（不得复制到新接口）** |
+| 无快照/投影只读（§7.4.3） | `/trace` 与预览实时只读，无物化视图/跨请求缓存 | simulate `groups/summary/open_after` 可能被缓存或落表；预检可能消耗取号/写幂等表 | §11.6.5.2/§11.6.6：`groups/summary` 当次请求只读投影，不落库不缓存；simulate/preview/sources 不写事实表/序列表/幂等表；重放预计用只读查询 |
+| 边界原子（判据 5） | 目标单/行/边同事务；整批全成全败 | 多组批量可能出现部分目标单成功、部分失败留半成品 | §11.6.5.1/§11.6.5.2：单组目标单+行+边同事务；整批沿用 `derive_batch` 全成/全败；失败按组+行+字段定位并回滚 |
+| 审计与会话归属（§0.4/§1.11） | 审计含 actor/tenant/规则版本/锚/新旧单/数量/档位；由服务端注入 | 前端可能传 `derived_by/tenant/actor`；调整缺审计字段 | §11.6.5.1/§11.6.6：`tenant/actor/derived_by/trace_id` 由会话注入；调整/追加审计原子落库并带原边/新边/结构化锚 |
+| 权限与对象边界 | 源读+目标创建/更新+规则权限，越权 403 | append 要求目标更新权限，原入口表只写目标创建 | §11.6.3/§11.6.6：append 校验当前用户对目标 BO 的更新权限与服务端 `check_rule_derive_permissions`；无权限按钮禁用并返回原因 |
+
+**新增/修订的验收断言（并入 U1/U3）**：
+1. 任意 simulate/sources 请求后，`doc_flow_edges`、目标单/行表、取号序列、幂等登记表均无变化（`writes:0` 覆盖非事实写入）。
+2. 反复提交同一 append/派生 payload，命中幂等返回既有 edge_id，边数不增，且不依赖 `derive_key` 前缀匹配。
+3. 合并派生场景：N 个源行合并到 1 个目标行时产生 N 条边、各带源行锚，`Σ边分配量 = 目标行业务量`；后续调减/取消按边逐条追加补偿，原边不变。
+4. 调整/删除目标行后原边仍为有效事实，补偿边带 `reverses_edge_id`/`biz_ref_*`，metrics 取号归零；legacy `status='reversed'` 未被新写入产生。
+5. 并发下候选未结量与提交时不一致时，事务内校验拒绝且零写入；前端重新预览后可用新剩余量重试成功。
+6. 审计记录含服务端注入的 actor/tenant/trace_id、规则版本、原边/新单/新边与数量，不接受客户端覆盖字段。
+
+#### 11.6.11 元数据模型驱动审视与实现任务细化（S9-5）
+
+> 对照 `spec-doc-flow-metadata-platform-2026-12-22.md` §3 六原则（元数据是契约/平台默认+租户覆盖/代码扩展只做代码/先只读试算/来源可追溯/小步收敛）、§4.9 声明式策略与 `meta/core/doc_flow_rule_fields.py` 字段消费者守卫。
+
+**A. 审视结论与校准**
+
+| # | 元数据原则 | 现状/风险 | 校准（实现约束） |
+|---|---|---|---|
+| M1 | 字段必须是 schema 真源，不得出现“幽灵规则字段” | `allow_append` 在 `doc_flow_service.py` 由 `target_line_bo` 推导（`two_level`），并非 `doc_flow_rule.yaml` 字段；`target_modes/selection_modes/rule_permissions` 目前也不是 schema 字段 | `/rules/effective` 明确区分 `configurable_fields` 与 `derived_capabilities`；`allow_append/target_modes/selection_modes` 由 `target_line_bo` 与规则元数据派生，`rule_permissions` 来自权限网关/BO 权限，**不伪装成规则可配字段**（本 spec §11.6 既有的 `allow_append=true` 一律按此派生语义理解）；若 S9-2a 需新增“可配置追加开关”，必须走 `doc_flow_rule.yaml` additive 字段 + 消费者登记 + 迁移 + 包/基线 hash，否则不给前端配置入口 |
+| M2 | 每个可配字段必须有消费者且受守卫测试约束 | S9-2 新字段（`edge_kind/idem_key_fields/reversal_anchor/origin_ref_fields/return_base_field`）尚无 schema/消费者；`aggregation` 消费者仅 `contract/store/batch`，预览若由 service/前端另写聚合将与批量引擎漂移 | 新字段落 `doc_flow_rule.yaml` 后在 `doc_flow_rule_fields.py` 登记 `contract/store/validation/engine/service/batch/api` 等真实消费者，新增 `ui_contract` owner 指向 `meta/core/doc_flow_workbench_contract.py`；守卫测试必须绿；`aggregation/sort_by/selection_conditions` 的 simulate 预览必须直接复用 `doc_flow_batch_engine` 同一实现（不得在 service/Vue 另写聚合或分组公式）；仅当 service 直接消费该字段时才将其加入 `aggregation` 消费者登记 |
+| M3 | 派生值只读、单一来源 | `flow_direction` 来自 `meta/config/doc_flow_metrics.yaml::flow_direction_by_edge_kind`；`edge_kind` 枚举属规则 schema；前端若自建映射将与后端漂移 | `/rules/effective` 返回 `flow_direction` 派生值与 `enums.edge_kind`（取自 schema/metrics config）；前端只渲染 DTO，不复制映射表；`enums/labels/options` 全部随 DTO 下发 |
+| M4 | 字段控件/选项/锁定由元数据生成，不硬编码 BO/字段 | 规则只声明 `display_fields/field_map/field_target/aggregation` 等，目标字段 required/readonly/editable 未出现在现有规则返回中；VO 可能内嵌字段清单 | 工作台 DTO 统一由新模块 `meta/core/doc_flow_workbench_contract.py` 生成：目标头/行字段元数据合并 BO 元数据（类型/必填/默认值/引用）+ `field_policy_engine` 字段权限 + 规则可编辑白名单；append 仅暴露新增行字段；`type_definitions` 选项由后端返回，代码/Vue 不硬编码枚举 |
+| M5 | fail-closed，校验/试算/发布共享同一函数 | 新请求参数（`group_overrides/target_id/head_context/mode`）若无统一校验器会出现前端通过、后端忽略的伪参数 | 新增 `validate_workbench_payload(payload, rule, mode)` 纯校验器（服务层/API/simulate/derive 共用）：未知 `mode`、未知 `group_key`、`group_overrides.head` 非目标可编辑字段、非法 `selection_conditions` 键、未知错误码均拒绝；issues 统一 `{path, code, message, severity, fix_hint}`；新增错误码注册进 `error_codes.py` + `error_fix_hints.py` |
+| M6 | 租户覆盖与配置包一致 | 新字段/新策略若只改平台默认或只改代码，租户覆盖与 `doc_conversion` 包、`base_hash`/diff 会漂移；`/rules/effective` 可能绕过租户覆盖 | 新规则字段纳入 seed、`doc_conversion` 导出/应用/version diff、`base_hash`、平台基线；effective 查询固定“租户 active 覆盖 → 平台 active 基线”；测试覆盖租户覆盖后 append 条件/可编辑字段生效、跨租户不可见、包 roundtrip 无丢字段 |
+| M7 | 只读试算先于写、writes:0 可验证 | simulate/sources 可能意外写审计/序列/幂等登记表，或为新接口新建快照表 | `sources/query`、`rules/simulate`、`rules/effective` 仅读取；不得新增快照/物化表；测试断言事实表/目标表/序列/幂等表均零变化；`group_overrides` 只是请求草稿，不落库 |
+| M8 | 代码扩展只做代码，租户包不带代码 | 容易把 `group_overrides` 里的字段计算或 `aggregation` 表达式扩展成前端可配置脚本 | 工作台不引入新公式/脚本：`aggregation`/`selection_conditions`/`form_services` 语义沿用既有后端实现；hook 仍只走平台注册表；租户配置只含声明与 hook 引用 ID |
+| M9 | 小步收敛、行为等价替代 | 现有 `GenericObjectList` 只取首规则、`DocFlowDerivePanel` 固定 create，直接大改风险高 | U1/U2 先只读 DTO + 入口灰度（旧路径保留到 U3 验证通过）；每一步有独立测试与回滚开关（前后端契约版本字段），不一次性替换全部入口 |
+
+**B. 可执行任务分解（任务 ID 可直接映射 issue/提交）**
+
+> 文件归属：后端 `meta/core/doc_flow_workbench_contract.py`（新增，契约 DTO/校验，不写库）、`meta/services/doc_flow_service.py`、`meta/api/doc_flow_api.py`、`meta/core/doc_flow_rule_fields.py`、`meta/core/error_codes.py`、`error_fix_hints.py`；前端 `src/services/domain/X1/docFlowService.js`、`src/components/business/DocFlow/derive/`、`GenericObjectList.vue`、`DetailPageContent.vue`。测试统一入口 `python D:/filework/test.py --root D:/filework/gov-exec-worktree --file <path>`。
+
+**U1 只读契约（可立即开始，无写路径依赖）**
+
+| 任务 ID | 交付物 | 验收 |
+|---|---|---|
+| S9-5-U1-01 | 新增 `meta/core/doc_flow_workbench_contract.py`：effective rule DTO（`configurable_fields/derived_capabilities/flow_direction/enums/target_fields/rule_permissions/blocked_reason` 来源标注）、工作台请求参数校验器、issues `{path,code,message,severity,fix_hint}` 拼装；纯函数无 IO | 单测证明 DTO 字段均标注来源（schema/BO 元数据/权限/派生）；无硬编码 BO/字段名；未知参数 fail-closed |
+| S9-5-U1-02 | `/rules/effective`（或扩展 `GET /rules`）接入 DTO；effective 解析租户覆盖→平台基线；`allow_append/target_modes` 由 `target_line_bo` 派生并返回 `append_available/blocked_reason`；`flow_direction` 从 `doc_flow_metrics.yaml` 读取 | API 契约测试；租户覆盖优先级/隔离测试；只读零写入；Vue 无需再 `find` 首规则或自建枚举 |
+| S9-5-U1-03 | `POST /sources/query` 支持 `target_bo/target_id/head_context`：复用与 `/derive` 同一候选过滤函数（`selection_conditions.append` 缺省回退 `condition`、类型映射、头上下文、metrics `remaining>0`、`already_linked` 按有效边/metrics）；返回 `eligible/blocked_reason/columns` 元数据 | 过滤函数唯一性单测（同一断言 p进 derive/simulate/sources）；零写入；legacy status 不被当作有效判据；已挂本单不可选 |
+| S9-5-U1-04 | `POST /rules/simulate` 批量分组契约：`summary/groups[]/group_overrides` 草稿复算，`aggregation`/`sort_by`/`selection_conditions` 直接复用 `doc_flow_batch_engine` 同一实现（不复制公式）；`groups` 当次只读投影不落库；重放预计用只读查询 | 零写入断言含 `doc_flow_edges`/目标表/序列表/幂等表；同入参 simulate 与 derive 的分组/字段/数量一致；`group_key` 不出现在任何持久化行；多租户/多规则隔离；评测确认无服务层/前端聚合副本 |
+| S9-5-U1-05 | 错误码/fix_hint 注册：至少 `DOC_FLOW_TARGET_NOT_SAVED`、`DOC_FLOW_APPEND_UNSUPPORTED`、`DOC_FLOW_SOURCE_ALREADY_LINKED`、`DOC_FLOW_GROUP_OVERRIDE_INVALID`、`DOC_FLOW_HEAD_CONTEXT_MISMATCH`、`DOC_FLOW_QTY_EXCEEDED`（可复用已有则复用），同步 `error_codes.py`/`error_fix_hints.py`；API/issue 引用同名常量 | 注册表测试；错误响应含 `code/message/fix_hint/details{group_key,row,field}`；前端不硬编码中文报错文案 |
+| S9-5-U1-06 | 契约/守卫测试：`doc_flow_rule_fields.py` 消费者登记校验（新 owner `ui_contract`、`aggregation` 补 `service`）；DTO JSON schema 快照；字段来源元测试 | 运行 `test.py --file` 对应文件全绿；新增消费者 owner 文件存在性断言通过；未改业务行为 |
+
+**U2 工作台骨架与入口（依赖 U1）**
+
+| 任务 ID | 交付物 | 验收 |
+|---|---|---|
+| S9-5-U2-01 | `docFlowService.js` 增加通用方法（`fetchEffectiveRules/fetchSources/runSimulate`），仅类型/字段透传，无业务枚举与分组算法；MSW mock 按契约 | Vitest：组件不调用已废弃首规则接口；请求参数与 DTO 契约测试；无重复公式/枚举 |
+| S9-5-U2-02 | `DocFlowDeriveLauncher/Workbench/RulePicker/SourceTable`：服务端分页/过滤；入口由 DTO `rule_permissions/blocked_reason` 控制；多规则选择/多选跨规则提示按规则分批 | 组件测试：多规则/无权限/未保存/拉单场景；取消/切换零请求写入（mock 断言无 derive 调用） |
+| S9-5-U2-03 | `GenericObjectList.vue` 接入 Launcher（push/pull），旧首规则面板由开关灰度/最终移除；`DetailPageContent.vue` 接入 append 入口（已保存判定、目标头固定、头字段只读、已挂标灰、覆盖重选仅新建草稿） | 回归：旧下推场景表单/提交结果等价；append 未保存禁用并有原因；权限拒绝 403 展示 `fix_hint` |
+| S9-5-U2-04 | 权限/租户：前端不再按规则字段自判权限，全部消费 `rule_permissions`；租户切换后重新拉 effective 规则；`blocked_reason` 直接展示 | 测试：无权限按钮禁用且不可绕过调用；租户 A 看不到租户 B 规则/候选 |
+
+**U3 编辑/数量/预览/提交（依赖 U1/U2；normal 写路径可先接通，逆向类留 U4）**
+
+| 任务 ID | 交付物 | 验收 |
+|---|---|---|
+| S9-5-U3-01 | `DocFlowTargetEditor`：按 DTO `target_fields`（BO 元数据 + field_policy + 规则白名单）渲染控件；创建填头/行，append 仅新增行字段；只提交可编辑覆盖项 | 组件测试：必填/只读/锁定/append 既有字段不可改；非法值前端仅提示、后端仍拒绝；无硬编码字段清单 |
+| S9-5-U3-02 | `DocFlowQtyPlan`：双列“本次/未结”、组卡片/组头批量填充与 `group_overrides`、排除组/零数量、部分派生显式确认；聚合展示只读 DTO，不在前端算分组/聚合 | 组件测试：分组结构来自 simulate mock；改数量只触发 simulate 复算；`group_overrides` 仅目标可编辑字段；无本地聚合公式 |
+| S9-5-U3-03 | `DocFlowPreviewPanel` + 提交：预览/提交同构 payload；主按钮文案按组统计；提交前阻断 issues；结果按组展示单号/行/edge/追溯；失败按 `group_key+row+field` 定位、保留状态、重试幂等 | 前端集成测试（MSW）：部分剩余提示、幂等重放不重复、整批失败回滚定位、并发冲突重新预览 |
+| S9-5-U3-04 | 后端 `/derive` 写侧补齐：`validate_workbench_payload` 复验；按服务端分组应用 `group_overrides`（仅目标可编辑字段）；合并目标行逐源行写边且 Σ=目标行量；7 元组+结构化身份幂等、事务全成全败、审计服务端注入 | 单测/API：`group_overrides` 越权字段拒绝；非法 `group_key` 拒绝；并发/超量零写入；原边不变；审计字段齐全；重放不新增边 |
+| S9-5-U3-05 | 旧路径回归：`DocFlowDerivePanel`/首规则下推在灰度开关下保持等价；切流开关默认保守；移除旧代码前确认调用方清空 | 旧用例在开关两侧通过；无引用后可删旧面板（按最小必要，不提前删） |
+
+**U4 生单后调整面板（依赖 A1–A3、S9-2b/S9-2c、S9-3 写开关）**
+
+| 任务 ID | 交付物 | 验收 |
+|---|---|---|
+| S9-5-U4-01 | `DocFlowAdjustPanel` 只读预览：复用 S9-1 `/metrics/query`、`/reversal/preview`、`/trace`；展示受影响原边/下游/池余额、legacy 只读标记 | 预览零写入；legacy 行禁用编辑并说明原因；无新公式 |
+| S9-5-U4-02 | 调整命令：调增经 derive normal 边、调减经唯一 append helper 写 `counter/reversal`（带 `reverses_edge_id/biz_ref_*`），与目标行状态同事务；禁止 UPDATE 分配量/`+=/-=`；旧 `reverse_edge` 仅兼容适配 | 原边不变、补偿边结构化锚/审计断言；超量/基准不可解析整单回滚；重放幂等；legacy 不被新写产生 |
+| S9-5-U4-03 | 逆向/退货入口：取消/红字/退货走 S9-2/S9-3 命令与 S9-1 预检；UI 仅按 `flow_direction/edge_kind` 元数据展示并引导对应面板 | 权限/档位测试；不出现规则/前端直写逆向边；预检到提交数量一致 |
+
+**U5 规则配置 UI 扩展（依赖 S9-2a 新字段 + S9-4 规则工作台）**
+
+| 任务 ID | 交付物 | 验收 |
+|---|---|---|
+| S9-5-U5-01 | 规则工作台动态渲染 S9-2 新字段（schema 驱动，`display_fields/form_services/selection_conditions/aggregation/sort_by` 与 `edge_kind/idem_key_fields/reversal_anchor/origin_ref_fields/return_base_field`）；校验 issues/fix_hint 原样展示；租户覆盖/基线 diff | 新增字段无消费者或校验失败时发布按钮禁用；UI 无硬编码字段/枚举；租户包 roundtrip/base_hash/diff 测试通过 |
+
+**C. 实施顺序与门禁**
+
+1. U1 六项可并行（U1-01 先行），全部为只读契约/校验，不触发新迁移；完成后即可独立合入并供前端并行开发（MSW 契约）。
+2. U2 → U3 依次推进；U3-04 需在 `S9-2` 写路径解禁后接真实写库测试（解禁前以 mock/契约测试 + 只读 simulate 验收，不得绕过 A1–A3 前置）。
+3. U4 必须等 S9-2b/S9-2c/S9-3 完成；U5 跟随 S9-2a schema 字段与 S9-4 规则工作台。
+4. 每个任务单独提交、附测试；元数据守卫（字段消费者、无硬编码枚举/BO、零写入、租户隔离、包 roundtrip）作为合入门禁。
+
+### 11.7 S8 四个 manual pending 门禁（不落运行逻辑）
+
+| 门禁 | 当前状态 | 决策前准备（只读材料） | 触发后动作（需重新评审立项） |
+|---|---|---|---|
+| `TG-L25-S8-01` 尾差/舍入 | pending（业务/财务/PM） | research 文档列明按比例/显式金额/舍入位数的选项矩阵与对数量守恒影响 | 若改金额公式，只改 metrics/映射层金额口径并补舍入测试；数量守恒优先不变 |
+| `TG-L25-S8-02` UoM 换算 | pending（业务/架构/PM） | 明确换算主数据 owner、换算发生点（映射前/后）、基准量与分配量单位 | 增元数据 owner 与换算助手，指标按统一单位口径；需迁移/校验设计 |
+| `TG-L25-S8-03` 组织作用域 | pending（架构/PM） | 评估边表/规则/池增 org 维度的 additive 方案与索引影响 | 若启用，边事实增组织列/租户内组织隔离谓词，先迁移评审后落码 |
+| `TG-L25-S8-04` 链路可视化 | pending（产品/PM） | 评估只读图投影/查询接口（禁止第二事实源/物化快照） | 只做实时只读投影与前端展示，不写边、不缓存跨请求 |
+
+### 11.8 依赖顺序与建议执行队列
+
+1. **A1 评审冻结**（单一事实身份枚举、legacy 只读策略、可选数据迁移是否立项）→ 2. **A2/A3**（`v677` 边表列+索引 + append helper + legacy adapter）→ 3. **S9-2a**（`v678` 规则字段全链路，可先于 A3 合入但发布校验需检测身份列）→ 4. **S9-2b/2c/2d**（逆向写路径与回归）→ 5. **S9-3**（退货正向试点）→ 6. **S9-4**（规则配置 UI 收口）→ 7. **U4/U5**（通用工作台调整与收口）。**U1/U2/U3** 可自即日起与 A/S9-2 并行（只读契约与既有 normal 派生写路径），但 U4 调整/逆向/退货写入口必须等 S9-2c/S9-3 开关开放。B1/B2/B3 在 A2 后可并行，不阻断写路径；S8 四门禁仅等外部决策，不排入默认开发队列。
+2. 每个切片独立提交、独立证据；迁移编号按实际落码时最新编号顺延（当前最新为 `v676`），提交前重查避免编号冲突；所有新增字段遵守 V-RR-09 元数据闭环，不接受“只存不消费”。

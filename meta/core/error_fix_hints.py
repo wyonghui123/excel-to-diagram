@@ -128,6 +128,54 @@ FIX_HINTS = {
             'docs/specs/spec-permission-derivation-parent-read-2026-06-08-v1.0.md#fr-003b2',
         ],
     },
+
+    # 单据流工作台只读契约（spec-doc-flow-reversal-return §11.6.11 U1-05）
+    'DOC_FLOW_WORKBENCH_PARAM_UNKNOWN': {
+        'fix_hint': '请求包含契约未声明的参数；刷新 /rules/effective 后仅提交声明字段。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py'],
+    },
+    'DOC_FLOW_TARGET_NOT_SAVED': {
+        'fix_hint': '追加模式需先保存目标单据；请提供已保存的 target.id 后重试。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py',
+                     'meta/api/doc_flow_api.py'],
+    },
+    'DOC_FLOW_APPEND_UNSUPPORTED': {
+        'fix_hint': '当前规则未声明 target_line_bo，仅支持创建模式；请改用 create 或调整规则。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py'],
+    },
+    'DOC_FLOW_SOURCE_ALREADY_LINKED': {
+        'fix_hint': '该上游行已挂到当前目标单据；请选择其他行或先解除已有挂载。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py',
+                     'meta/services/doc_flow_service.py'],
+    },
+    'DOC_FLOW_GROUP_OVERRIDE_INVALID': {
+        'fix_hint': '分组覆盖非法：仅允许 group_overrides[{group_key, head, exclude}] 且 head 字段必须可编辑。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py'],
+    },
+    'DOC_FLOW_HEAD_CONTEXT_MISMATCH': {
+        'fix_hint': '目标头上下文的目标/来源类型与规则声明不一致；请核对规则类型映射。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py'],
+    },
+    'DOC_FLOW_QTY_EXCEEDED': {
+        'fix_hint': '本次数量超过上游未结量；调低数量或释放其他占用后重试。',
+        'see_also': ['meta/core/doc_flow_conversion.py'],
+    },
+    'DOC_FLOW_SELECTION_INVALID': {
+        'fix_hint': '选单模式仅允许 push/select/append，且 selection_conditions 仅允许 select/append 键。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py'],
+    },
+    'DOC_FLOW_TARGET_BO_MISMATCH': {
+        'fix_hint': '请求的目标对象与规则 target_bo 不一致；请使用规则声明的目标对象。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py'],
+    },
+    'DOC_FLOW_TARGET_MODE_INVALID': {
+        'fix_hint': '目标模式仅允许 create/append；请使用 /rules/effective 下发的 target_modes。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py'],
+    },
+    'DOC_FLOW_FORBIDDEN': {
+        'fix_hint': '当前用户缺少对象读/写权限；请授予源读、目标创建/更新权限后重试。',
+        'see_also': ['meta/api/doc_flow_api.py'],
+    },
 }
 
 
