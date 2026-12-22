@@ -3,6 +3,7 @@
 """MGI masterdata_lint / 规则准入 / health 契约测试。"""
 from __future__ import annotations
 
+import json
 import os
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
@@ -300,6 +301,30 @@ def test_health_registered_domains_derive_from_manifest(tmp_path):
     assert health.registered_domains(tmp_path) == ['custom_demo']
 
 
+def test_health_manifest_profile_domains_mapping():
+    from meta.governance import collector_manifest
+
+    root = Path(__file__).resolve().parents[3]
+    scope = yaml.safe_load(
+        (root / 'meta/config/masterdata_scope.yaml').read_text(encoding='utf-8'))
+    manifest = yaml.safe_load(
+        (root / 'meta/config/masterdata_health_collectors.yaml').read_text(encoding='utf-8'))
+    scope_domains = set(scope.get('domains') or [])
+    seen_targets = set()
+    for dom, cfg in manifest['domains'].items():
+        targets = cfg.get('profile_domains') or []
+        assert targets, '%s 缺少 profile_domains 映射' % dom
+        for target in targets:
+            assert target in scope_domains, '%s 映射了未知主数据域 %s' % (dom, target)
+            assert target not in seen_targets, '主数据域 %s 被多个 collector 重复映射' % target
+            seen_targets.add(target)
+    loaded, issues = collector_manifest.load_domain_manifest(
+        root, 'meta/config/masterdata_health_collectors.yaml',
+        health.registered_domains(root), owner='test', spec_ref='test')
+    assert not issues
+    assert loaded['ps']['profile_domains'] == ['project']
+
+
 def test_health_collectors_expanded_domains(tmp_path):
     import sqlite3
     db = tmp_path / 'expanded.db'
@@ -341,6 +366,10 @@ def test_classification_ledger_matches_schema_profiles():
     root = Path(__file__).resolve().parents[3]
     ledger = yaml.safe_load(
         (root / 'meta/config/masterdata_classification.yaml').read_text(encoding='utf-8'))
+    registry = json.loads(
+        (root / 'meta/generated/masterdata_registry.json').read_text(encoding='utf-8'))
+    profile_ids = {item['id'] for item in registry['objects']}
+    profile_by_id = {item['id']: item for item in registry['objects']}
     seen = set()
     for entry in ledger['decisions']:
         targets = entry.get('objects') or [entry.get('object')]
@@ -348,13 +377,11 @@ def test_classification_ledger_matches_schema_profiles():
         for oid in targets:
             assert oid not in seen, '重复账本条目: %s' % oid
             seen.add(oid)
-            schema = yaml.safe_load(
-                (root / 'meta/schemas' / ('%s.yaml' % oid)).read_text(encoding='utf-8'))
-            mp = schema['master_data_profile']
+            profile = profile_by_id[oid]
             for key in ('kind', 'domain', 'owner', 'sharing'):
-                assert mp[key] == entry[key], '%s 的 %s 与账本不一致' % (oid, key)
+                assert profile[key] == entry[key], '%s 的 %s 与账本不一致' % (oid, key)
             assert entry.get('reason')
-    assert len(seen) >= 28
+    assert seen == profile_ids, '决策账本未覆盖全部主数据画像: %s' % sorted(profile_ids - seen)
 
 
 def test_real_repo_common_lint_passes():

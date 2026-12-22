@@ -2,8 +2,9 @@
 """主数据健康汇总（MGI spec §5.4）。
 
 - 只读：不执行业务写操作、不自动修数据。
-- 聚合 TM/WM 既有 health、并预留 quality/asset/production/scm 采集器；
-  采集器无法运行（表缺失/未注册）时返回 None 并在报告标记 skipped（不静默 PASS）。
+- 指标定义唯一真源为 meta/config/masterdata_health_collectors.yaml（manifest）；
+  domain 清单与执行均从 manifest 推导，代码不再保留 legacy 采集器副本。
+- 采集器无法运行（表缺失/未注册）时返回 None 并在报告标记 skipped（不静默 PASS）。
 
 用法：
   python -m meta.tools.masterdata_health [--db path] [--tenant 1]
@@ -16,7 +17,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from meta.governance import collector_manifest
 from meta.governance.health import DataSourceUnavailable, SqliteReadOnlyDataSource
@@ -45,153 +46,12 @@ def registered_domains(repo_root: Optional[Path] = None) -> List[str]:
 _SqliteDataSource = SqliteReadOnlyDataSource
 
 
-def _tenant_where(data_source: Any, table: str, tenant: int):
-    """表含 tenant_id 时下沉 tenant 过滤；否则显式 1=1（不静默漏隔离）。"""
-    if 'tenant_id' in set(data_source.table_columns(table)):
-        return 'tenant_id = ?', (tenant,)
-    return '1=1', ()
-
-
 def _collect_tm(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
     from meta.tools import tm_masterdata_health
     result = tm_masterdata_health.collect(data_source, tenant=tenant)
     if not isinstance(result, dict):
         return None
     return {'status': 'ok', 'metrics': result}
-
-
-def _collect_wm(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
-    if not data_source.table_exists('locations') or not data_source.table_exists('work_areas'):
-        return None
-    if 'work_area_id' not in set(data_source.table_columns('locations')):
-        return None
-    tf, tp = _tenant_where(data_source, 'locations', tenant)
-    total = data_source.query(
-        'SELECT COUNT(*) AS c FROM locations WHERE %s AND COALESCE(is_deleted, 0) = 0' % tf,
-        tp)[0]['c']
-    missing = data_source.query(
-        'SELECT COUNT(*) AS c FROM locations WHERE %s AND COALESCE(is_deleted, 0) = 0 '
-        'AND work_area_id IS NULL' % tf, tp)[0]['c']
-    return {'status': 'ok', 'metrics': {
-        'location_total': int(total), 'work_area_unclassified': int(missing),
-        'masterdata_backfill_unclassified': int(missing),
-    }}
-
-
-def _table_exists(data_source: Any, name: str) -> bool:
-    return data_source.table_exists(name)
-
-
-def _count(data_source: Any, sql: str, params: tuple = ()) -> int:
-    return int(data_source.query(sql, params)[0]['c'])
-
-
-def _collect_tm_lanes(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
-    """TM 采集：TM health（可用时）+ transport_lanes/transport_modes 基础指标合并。"""
-    metrics: Dict[str, Any] = {}
-    try:
-        result = _collect_tm(data_source, tenant)
-        if result is not None and isinstance(result.get('metrics'), dict):
-            metrics.update(result['metrics'])
-    except Exception:  # noqa: BLE001 - TM health 依赖较多表，缺表时用最小指标
-        pass
-    if _table_exists(data_source, 'transport_lanes'):
-        tf, tp = _tenant_where(data_source, 'transport_lanes', tenant)
-        metrics['transport_lane_total'] = _count(
-            data_source, 'SELECT COUNT(*) AS c FROM transport_lanes WHERE %s' % tf, tp)
-        metrics['transport_mode_unclassified'] = _count(
-            data_source,
-            'SELECT COUNT(*) AS c FROM transport_lanes WHERE %s AND transport_mode_id IS NULL' % tf,
-            tp)
-        if _table_exists(data_source, 'transport_modes'):
-            tf2, tp2 = _tenant_where(data_source, 'transport_modes', tenant)
-            metrics['transport_mode_total'] = _count(
-                data_source, 'SELECT COUNT(*) AS c FROM transport_modes WHERE %s' % tf2, tp2)
-    if not metrics:
-        return None
-    return {'status': 'ok', 'metrics': metrics}
-
-
-def _collect_quality(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
-    if not _table_exists(data_source, 'inspection_plans'):
-        return None
-    tf, tp = _tenant_where(data_source, 'inspection_plans', tenant)
-    total = _count(data_source, 'SELECT COUNT(*) AS c FROM inspection_plans WHERE %s' % tf, tp)
-    unclassified = _count(
-        data_source,
-        "SELECT COUNT(*) AS c FROM inspection_plans WHERE %s "
-        "AND (sampling_method IS NULL OR TRIM(sampling_method) = '')" % tf, tp)
-    aql_missing = _count(
-        data_source,
-        "SELECT COUNT(*) AS c FROM inspection_plans WHERE %s "
-        "AND LOWER(sampling_method) = 'aql' "
-        "AND (sampling_standard_code IS NULL OR TRIM(sampling_standard_code) = '')" % tf, tp)
-    return {'status': 'ok', 'metrics': {
-        'inspection_plan_total': total,
-        'sampling_method_unclassified': unclassified,
-        'aql_missing_standard': aql_missing,
-    }}
-
-
-def _collect_asset(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
-    if not _table_exists(data_source, 'equipment'):
-        return None
-    tf, tp = _tenant_where(data_source, 'equipment', tenant)
-    total = _count(data_source, 'SELECT COUNT(*) AS c FROM equipment WHERE %s' % tf, tp)
-    kind_missing = _count(
-        data_source,
-        "SELECT COUNT(*) AS c FROM equipment WHERE %s "
-        "AND (equipment_kind IS NULL OR TRIM(equipment_kind) = '')" % tf, tp)
-    calib_missing = _count(
-        data_source,
-        "SELECT COUNT(*) AS c FROM equipment WHERE %s "
-        "AND (calibration_status IS NULL OR TRIM(calibration_status) = '')" % tf, tp)
-    return {'status': 'ok', 'metrics': {
-        'equipment_total': total,
-        'equipment_kind_unclassified': kind_missing,
-        'calibration_status_unclassified': calib_missing,
-    }}
-
-
-def _collect_production(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
-    if not _table_exists(data_source, 'resource_groups'):
-        return None
-    tf, tp = _tenant_where(data_source, 'resource_groups', tenant)
-    total = _count(data_source, 'SELECT COUNT(*) AS c FROM resource_groups WHERE %s' % tf, tp)
-    org_missing = _count(
-        data_source,
-        'SELECT COUNT(*) AS c FROM resource_groups WHERE %s AND org_id IS NULL' % tf, tp)
-    return {'status': 'ok', 'metrics': {
-        'resource_group_total': total,
-        'resource_group_org_unclassified': org_missing,
-    }}
-
-
-def _collect_scm(data_source: Any, tenant: int) -> Optional[Dict[str, Any]]:
-    if not _table_exists(data_source, 'supplier_qualification'):
-        return None
-    tf, tp = _tenant_where(data_source, 'supplier_qualification', tenant)
-    total = _count(
-        data_source, 'SELECT COUNT(*) AS c FROM supplier_qualification WHERE %s' % tf, tp)
-    expired = _count(
-        data_source,
-        "SELECT COUNT(*) AS c FROM supplier_qualification WHERE %s "
-        "AND valid_to IS NOT NULL AND TRIM(valid_to) <> '' AND DATE(valid_to) < DATE('now')" % tf,
-        tp)
-    return {'status': 'ok', 'metrics': {
-        'supplier_qualification_total': total,
-        'supplier_qualification_expired': expired,
-    }}
-
-
-COLLECTORS: Dict[str, Callable[[Any, int], Optional[Dict[str, Any]]]] = {
-    'tm': _collect_tm_lanes,
-    'wm': _collect_wm,
-    'quality': _collect_quality,
-    'asset': _collect_asset,
-    'production': _collect_production,
-    'scm': _collect_scm,
-}
 
 
 def collect_health(

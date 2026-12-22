@@ -4,6 +4,7 @@ version: 1
 domains:
   tm:
     title: 运输主数据
+    profile_domains: [transport]
     metrics:
       - key: transport_lane_total
         table: transport_lanes
@@ -17,6 +18,7 @@ domains:
         sql: "SELECT COUNT(*) AS c FROM transport_modes WHERE ({tenant_predicate})"
   wm:
     title: 仓储主数据
+    profile_domains: [location]
     required_tables: [locations, work_areas]
     required_columns:
       locations: [work_area_id]
@@ -32,6 +34,7 @@ domains:
         sql: "SELECT COUNT(*) AS c FROM locations WHERE ({tenant_predicate}) AND COALESCE(is_deleted, 0) = 0 AND work_area_id IS NULL"
   quality:
     title: 质量主数据
+    profile_domains: [quality]
     required_tables: [inspection_plans]
     metrics:
       - key: inspection_plan_total
@@ -45,6 +48,7 @@ domains:
         sql: "SELECT COUNT(*) AS c FROM inspection_plans WHERE ({tenant_predicate}) AND LOWER(sampling_method) = 'aql' AND (sampling_standard_code IS NULL OR TRIM(sampling_standard_code) = '')"
   asset:
     title: 设备主数据
+    profile_domains: [asset]
     required_tables: [equipment]
     metrics:
       - key: equipment_total
@@ -58,6 +62,7 @@ domains:
         sql: "SELECT COUNT(*) AS c FROM equipment WHERE ({tenant_predicate}) AND (calibration_status IS NULL OR TRIM(calibration_status) = '')"
   production:
     title: 生产主数据
+    profile_domains: [manufacturing]
     required_tables: [resource_groups]
     metrics:
       - key: resource_group_total
@@ -68,6 +73,7 @@ domains:
         sql: "SELECT COUNT(*) AS c FROM resource_groups WHERE ({tenant_predicate}) AND org_id IS NULL"
   scm:
     title: 供应链主数据
+    profile_domains: [party]
     required_tables: [supplier_qualification]
     metrics:
       - key: supplier_qualification_total
@@ -78,6 +84,7 @@ domains:
         sql: "SELECT COUNT(*) AS c FROM supplier_qualification WHERE ({tenant_predicate}) AND valid_to IS NOT NULL AND TRIM(valid_to) <> '' AND DATE(valid_to) < DATE('now')"
   ps:
     title: 项目管理项目主数据
+    profile_domains: [project]
     required_tables: [projects, type_definitions, project_tasks]
     metrics:
       - key: project_total
@@ -115,6 +122,7 @@ domains:
         sql: "SELECT COUNT(*) AS c FROM project_tasks t WHERE ({tenant_predicate}) AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id)"
   item:
     title: 物料主数据
+    profile_domains: [item]
     required_tables: [items, item_groups]
     metrics:
       - key: item_total
@@ -134,6 +142,7 @@ domains:
         sql: "SELECT COUNT(*) AS c FROM item_groups WHERE ({tenant_predicate})"
   finance:
     title: 财务主数据
+    profile_domains: [finance]
     required_tables: [currencies, tax_codes, payment_terms]
     metrics:
       - key: currency_total
@@ -153,6 +162,7 @@ domains:
         sql: "SELECT COUNT(*) AS c FROM rate_tables WHERE ({tenant_predicate})"
   organization:
     title: 组织主数据
+    profile_domains: [organization]
     required_tables: [orgs, org_unit]
     metrics:
       - key: org_total
@@ -175,6 +185,7 @@ domains:
         sql: "SELECT COUNT(*) AS c FROM position WHERE ({tenant_predicate}) AND org_unit_id IS NULL"
   workforce:
     title: 劳动力主数据
+    profile_domains: [workforce]
     required_tables: [employees]
     metrics:
       - key: employee_total
@@ -191,6 +202,7 @@ domains:
         sql: "SELECT COUNT(*) AS c FROM employees WHERE ({tenant_predicate}) AND manager_employee_id IS NULL"
   retail:
     title: 零售主数据
+    profile_domains: [retail]
     required_tables: [store_profiles, member_tiers, promotion_rules]
     metrics:
       - key: store_profile_total
@@ -207,6 +219,7 @@ domains:
         sql: "SELECT COUNT(*) AS c FROM promotion_rules WHERE ({tenant_predicate})"
   warehouse:
     title: 仓储策略主数据
+    profile_domains: [warehouse]
     required_tables: [inventory_policies, location_fulfillment_profiles]
     metrics:
       - key: inventory_policy_total
@@ -226,6 +239,7 @@ domains:
         sql: "SELECT COUNT(*) AS c FROM inventory_allocation_rules WHERE ({tenant_predicate})"
   platform_reference:
     title: 平台参考主数据
+    profile_domains: [platform_reference]
     required_tables: [document_types, number_sequences, reason_codes]
     metrics:
       - key: document_type_total

@@ -37,7 +37,7 @@
 - [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 4123 行 · 2026-12-18
 - [生产执行（MES）主数据待办实施规格（PE-M1～PE-M8）](spec-mes-masterdata-followup-2026-12-18.md) · 785 行 · 2026-12-18
 - [MES 主数据实现规格（P1 / P2）](spec-mes-masterdata-2026-11-24.md) · 789 行 · 2026-12-18
-- [企业级主数据治理与跨域边界实施规格（EM-P0 / EM-P1）](spec-masterdata-enterprise-followup-2026-12-18.md) · 695 行 · 2026-12-18
+- [企业级主数据治理与跨域边界实施规格（EM-P0 / EM-P1）](spec-masterdata-enterprise-followup-2026-12-18.md) · 696 行 · 2026-12-18
 - [商品主数据（零售口径）Spec — 变体 · 条码 · 包装换算 · 称重 · 可售范围](spec-item-master-data-2026-12-13.md) · 615 行 · 2026-12-18
 - [HCM 基础主数据与入转调离：实施规格](spec-hcm-core-master-data-hire-transfer-exit-2026-12-08.md) · 648 行 · 2026-12-18
 - [财务费控与差旅费用管理（Expense Control / T&E）实施规格](spec-finance-expense-control-2026-12-18.md) · 1861 行 · 2026-12-18

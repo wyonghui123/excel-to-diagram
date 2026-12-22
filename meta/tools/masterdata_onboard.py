@@ -4,12 +4,14 @@
 做三件事（默认）：
   1. 为 schema 追加 master_data_profile 声明（不改已有画像，已存在则报错）；
   2. 将对象加入 meta/config/masterdata_scope.yaml 的 required_first_batch（按字母排序）；
-  3. 重新生成并按 --check 校验 meta/generated/masterdata_registry.json。
+  3. 将分类依据写入 meta/config/masterdata_classification.yaml 决策账本（--reason 必填）；
+  4. 重新生成并按 --check 校验 meta/generated/masterdata_registry.json。
 
 用法：
   python -m meta.tools.masterdata_onboard <object> [<object> ...] \\
       --kind configuration --domain workforce --owner masterdata.workforce \\
-      [--sharing tenant] [--root .] [--dry-run] [--no-regenerate]
+      --reason "分类依据" [--decision-ref ...] [--sharing tenant] \\
+      [--root .] [--dry-run] [--no-regenerate]
 
 退出码：0 成功；1 纳管/校验错误；2 参数或运行异常。
 """
@@ -171,6 +173,10 @@ def apply_onboarding(
             'sharing 必须是 %s，收到 %r' % ('/'.join(ALLOWED_SHARING), sharing))
     if not owner:
         raise OnboardingError('owner 不能为空')
+    reason = str(reason or '').strip()
+    if not reason:
+        raise OnboardingError(
+            'reason 不能为空：必须记录分类依据（--reason）并写入分类决策账本')
 
     scope_path, scope_data = _load_scope(root)
     domains = {str(x) for x in (scope_data.get('domains') or [])}
@@ -196,11 +202,10 @@ def apply_onboarding(
     scope_text = scope_path.read_text(encoding='utf-8')
     new_lines = _add_required_first_batch(scope_text.splitlines(), object_ids)
     planned[scope_path] = '\n'.join(new_lines) + '\n'
-    if reason:
-        ledger_path, ledger_text = _compose_ledger(
-            root, object_ids, kind=kind, domain=domain, owner=owner,
-            sharing=sharing, reason=reason, decision_ref=decision_ref)
-        planned[ledger_path] = ledger_text
+    ledger_path, ledger_text = _compose_ledger(
+        root, object_ids, kind=kind, domain=domain, owner=owner,
+        sharing=sharing, reason=reason, decision_ref=decision_ref)
+    planned[ledger_path] = ledger_text
 
     changed = sorted(str(p.relative_to(root)).replace('\\', '/') for p in planned)
     if dry_run:
@@ -234,8 +239,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument('--domain', required=True)
     parser.add_argument('--owner', required=True)
     parser.add_argument('--sharing', default='tenant', choices=ALLOWED_SHARING)
-    parser.add_argument('--reason', help='分类依据；提供后写入分类决策账本')
-    parser.add_argument('--decision-ref', help='决策记录引用（配合 --reason）')
+    parser.add_argument('--reason', required=True,
+                        help='分类依据（必填，写入分类决策账本）')
+    parser.add_argument('--decision-ref', help='决策记录引用')
     parser.add_argument('--root', default=str(Path(__file__).resolve().parents[2]))
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--no-regenerate', action='store_true')

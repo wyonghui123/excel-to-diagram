@@ -1,88 +1,314 @@
-# 主数据分类决策账本：记录非默认/批次决策。
-# 新增主数据请优先用 `python -m meta.tools.masterdata_onboard ... --reason ...`，
-# 工具会追加单对象条目（object 字段）；分组条目用 objects 列表。
+# 主数据分类决策账本：仅作审计解释，运行时唯一真源是 schema master_data_profile。
+# 新增主数据请用 `python -m meta.tools.masterdata_onboard ... --reason ...`，
+# 工具会追加单对象条目（object 字段）并同步 profile/scope/registry；分组条目用 objects 列表。
 version: 1
 decisions:
-  - objects:
-      - benefit_coverage_rule
-      - benefit_eligibility_criterion
-      - benefit_eligibility_profile
-      - benefit_group
-      - benefit_option
-      - benefit_plan
-      - benefit_plan_option
-      - benefit_plan_year
-      - benefit_program
-      - benefit_rate
-      - payroll_export_profile
-      - payroll_item
-      - rating_scale
-      - rating_scale_level
-      - skill_proficiency_level
-    kind: configuration
-    domain: workforce
-    owner: masterdata.workforce
-    sharing: tenant
-    reason: HCM 福利/薪资/评级/技能等级为配置类主数据，归 workforce 域
-    decision_ref: MGI-L24-2026-12-22
-  - objects: [skill_alias, skill_external_mapping]
-    kind: reference
-    domain: workforce
-    owner: masterdata.workforce
-    sharing: tenant
-    reason: 技能别名与外部映射为参考数据，归 workforce 域
-    decision_ref: MGI-L24-2026-12-22
-  - object: skill_relation
-    kind: business
-    domain: workforce
-    owner: masterdata.workforce
-    sharing: tenant
-    reason: 技能关系为业务主数据，归 workforce 域
-    decision_ref: MGI-L24-2026-12-22
-  - object: expense_budget
-    kind: configuration
-    domain: finance
-    owner: masterdata.finance
-    sharing: tenant
-    reason: 费用预算为费控配置对象（费控 spec 配置口径）
-    decision_ref: MGI-L24-2026-12-22
-  - object: expense_corporate_card
-    kind: business
-    domain: finance
-    owner: masterdata.finance
-    sharing: tenant
-    reason: 公司卡为公司卡主数据，归 finance 域
-    decision_ref: MGI-L24-2026-12-22
-  - object: asset_financial_link
-    kind: reference
-    domain: asset
-    owner: masterdata.asset
-    sharing: tenant
-    reason: 资产-财务映射为参考数据，归 asset 域
-    decision_ref: MGI-L24-2026-12-22
-  - object: contract_type
-    kind: configuration
-    domain: contract
-    owner: masterdata.contract
-    sharing: tenant
-    reason: 合同类型为合同域配置主数据
-    decision_ref: MGI-L24-2026-12-22
-  - object: rebate_contract
-    kind: business
-    domain: contract
-    owner: masterdata.contract
-    sharing: tenant
-    reason: 返利合同按合同域业务主数据纳管（返利 spec 定位为 master_data）
-    decision_ref: MGI-L24-2026-12-22
-  - objects:
-      - rebate_contract_type
-      - rebate_condition
-      - rebate_eligibility
-      - rebate_accrual_calendar
-      - rebate_settlement_calendar
-    kind: configuration
-    domain: contract
-    owner: masterdata.contract
-    sharing: tenant
-    reason: 返利类型/条件/资格/计提与结算日历为返利合同配置主数据，归 contract 域
-    decision_ref: MGI-L24-2026-12-22
+- objects:
+  - benefit_coverage_rule
+  - benefit_eligibility_criterion
+  - benefit_eligibility_profile
+  - benefit_group
+  - benefit_option
+  - benefit_plan
+  - benefit_plan_option
+  - benefit_plan_year
+  - benefit_program
+  - benefit_rate
+  - payroll_export_profile
+  - payroll_item
+  - rating_scale
+  - rating_scale_level
+  - skill_proficiency_level
+  kind: configuration
+  domain: workforce
+  owner: masterdata.workforce
+  sharing: tenant
+  reason: HCM 福利/薪资/评级/技能等级为配置类主数据，归 workforce 域
+  decision_ref: MGI-L24-2026-12-22
+- objects:
+  - skill_alias
+  - skill_external_mapping
+  kind: reference
+  domain: workforce
+  owner: masterdata.workforce
+  sharing: tenant
+  reason: 技能别名与外部映射为参考数据，归 workforce 域
+  decision_ref: MGI-L24-2026-12-22
+- object: skill_relation
+  kind: business
+  domain: workforce
+  owner: masterdata.workforce
+  sharing: tenant
+  reason: 技能关系为业务主数据，归 workforce 域
+  decision_ref: MGI-L24-2026-12-22
+- object: expense_budget
+  kind: configuration
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant
+  reason: 费用预算为费控配置对象（费控 spec 配置口径）
+  decision_ref: MGI-L24-2026-12-22
+- object: expense_corporate_card
+  kind: business
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant
+  reason: 公司卡为公司卡主数据，归 finance 域
+  decision_ref: MGI-L24-2026-12-22
+- object: asset_financial_link
+  kind: reference
+  domain: asset
+  owner: masterdata.asset
+  sharing: tenant
+  reason: 资产-财务映射为参考数据，归 asset 域
+  decision_ref: MGI-L24-2026-12-22
+- object: contract_type
+  kind: configuration
+  domain: contract
+  owner: masterdata.contract
+  sharing: tenant
+  reason: 合同类型为合同域配置主数据
+  decision_ref: MGI-L24-2026-12-22
+- object: rebate_contract
+  kind: business
+  domain: contract
+  owner: masterdata.contract
+  sharing: tenant
+  reason: 返利合同按合同域业务主数据纳管（返利 spec 定位为 master_data）
+  decision_ref: MGI-L24-2026-12-22
+- objects:
+  - rebate_contract_type
+  - rebate_condition
+  - rebate_eligibility
+  - rebate_accrual_calendar
+  - rebate_settlement_calendar
+  kind: configuration
+  domain: contract
+  owner: masterdata.contract
+  sharing: tenant
+  reason: 返利类型/条件/资格/计提与结算日历为返利合同配置主数据，归 contract 域
+  decision_ref: MGI-L24-2026-12-22
+- objects:
+  - calendar
+  - calendar_shift
+  - operation_resource_requirement
+  - process_instruction
+  - shift
+  - skill
+  - skill_requirement
+  - work_definition_operation
+  kind: business
+  domain: manufacturing
+  owner: masterdata.manufacturing
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - carrier
+  - customer_account
+  - party
+  - supplier_qualification
+  - vendor_account
+  kind: core
+  domain: party
+  owner: masterdata.party
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - carrier_capability
+  - carrier_qualification
+  - delivery_restriction
+  - transport_equipment_group
+  - transport_lane
+  - transport_mode
+  - transport_service
+  - transport_zone
+  kind: business
+  domain: transport
+  owner: masterdata.transport
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - config_rule
+  - control_parameter_def
+  - number_sequence
+  - task_kind_profile
+  - workflow
+  kind: configuration
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - container_type
+  - location_class
+  - location_format
+  - lock_code
+  - pack_spec
+  kind: business
+  domain: location
+  owner: masterdata.location
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - currency
+  - payment_term
+  - rate_type
+  - tax_code
+  - uom
+  kind: reference
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - currency_rate
+  - rate_card
+  - rate_record
+  - rate_table
+  - tax_rate
+  kind: configuration
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - document_type
+  kind: reference
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - employee
+  kind: core
+  domain: workforce
+  owner: masterdata.workforce
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - equipment
+  - measuring_point
+  kind: core
+  domain: asset
+  owner: masterdata.asset
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - equipment_bom_line
+  kind: business
+  domain: asset
+  owner: masterdata.asset
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - fulfillment_source_profile
+  - inventory_allocation_rule
+  - inventory_policy
+  - location_fulfillment_profile
+  kind: business
+  domain: warehouse
+  owner: masterdata.warehouse
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - inspection_characteristic
+  - inspection_plan
+  - inspection_plan_line
+  kind: business
+  domain: quality
+  owner: masterdata.quality
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - item
+  - item_barcode
+  - item_group
+  - item_listing
+  - item_uom_conversion
+  kind: core
+  domain: item
+  owner: masterdata.item
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - job_family
+  - job_grade
+  - org
+  - org_functions
+  - org_hierarchy_def
+  - org_role_assignment
+  - org_unit
+  - position
+  kind: core
+  domain: organization
+  owner: masterdata.organization
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - location
+  kind: core
+  domain: location
+  owner: masterdata.location
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - member_tier
+  - promotion_rule
+  - store_calendar
+  - store_profile
+  kind: business
+  domain: retail
+  owner: masterdata.retail
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - project
+  kind: business
+  domain: project
+  owner: masterdata.project
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - reason_code
+  kind: reference
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: shared
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - resource
+  - resource_group
+  - work_definition
+  kind: core
+  domain: manufacturing
+  owner: masterdata.manufacturing
+  sharing: tenant
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18
+- objects:
+  - stock_segment_stocking_policy
+  kind: business
+  domain: warehouse
+  owner: masterdata.warehouse
+  sharing: shared
+  reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
+  decision_ref: MGI-BATCH1-2026-12-18

@@ -116,6 +116,8 @@ def load_domain_manifest(
             continue
         domains[dname] = {
             'title': str(cfg.get('title') or dname),
+            'profile_domains': [
+                str(x) for x in (cfg.get('profile_domains') or [])],
             'required_tables': [str(t) for t in (cfg.get('required_tables') or [])],
             'required_columns': {
                 str(t): [str(c) for c in cols]

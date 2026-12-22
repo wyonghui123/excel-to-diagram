@@ -28,11 +28,12 @@
        owner: <稳定 owner key，如 masterdata.party>
        sharing: tenant | shared
        change_fields: [<可选：触发 masterdata.changed.v1 的字段；缺省=CDE 字段>]
-3. 首批登记对象约 76 个（清单见 §2.4，以 schema id 为准，不以文件名为准）；
+3. 首批登记对象以 `meta/config/masterdata_scope.yaml` 的 `required_first_batch` 为准
+   （2026-12-18 评审时为约 76 个，2026-12-22 已扩至 105 个；§2.4 为历史快照）；
    所有 master_data_profile 对象必须有 ui_view_config（无占位符）。
-4. 治理画像是 schema 顶层 master_data_profile，与 bo_capabilities/bo_category 正交；
+4. 治理画像是 schema 顶层 master_data_profile（运行时唯一真源），与 bo_capabilities/bo_category 正交；
    首批范围/词表在 meta/config/masterdata_scope.yaml（只列 schema id）；
-   domain/kind/owner/sharing 只在 YAML；registry manifest 由工具生成并可 --check。
+   domain/kind/owner/sharing 只在 schema YAML；registry manifest 由工具生成并可 --check。
 5. 首批 MDM 采用 10 个对象：party、item（文件 items.yaml）、location、org、org_unit、
    employee、equipment、resource、work_definition、reason_code。
    - 每对象至少声明 1 条 mastered_by（字段必须 semantics.cde: true）；
