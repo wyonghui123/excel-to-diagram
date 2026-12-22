@@ -53,8 +53,29 @@ def _ok(data: Any, message: str = '') -> Tuple[Dict[str, Any], int]:
 
 def _fail(code: str, message: str, status: int = 400,
           data: Any = None) -> Tuple[Dict[str, Any], int]:
+    fix_hint = ''
+    try:
+        from meta.core.error_fix_hints import get_fix_hint
+        hint = get_fix_hint(code)
+        if isinstance(hint, dict):
+            fix_hint = str(hint.get('fix_hint') or '')
+        elif hint:
+            fix_hint = str(hint)
+    except Exception:  # noqa: BLE001 - 错误码无登记时仍返回响应
+        fix_hint = ''
+    if not fix_hint:
+        from meta.core.doc_flow_workbench_contract import WORKBENCH_ERRORS
+        fix_hint = str((WORKBENCH_ERRORS.get(code) or {}).get('fix_hint') or '')
+    details: Dict[str, Any] = {}
+    if isinstance(data, dict):
+        details = dict(data)
+        if details.get('fix_hint'):
+            fix_hint = str(details.get('fix_hint'))
+    elif data is not None:
+        details = {'data': data}
     return {'success': False, 'data': data,
-            'message': message, 'code': code}, status
+            'message': message, 'code': code,
+            'fix_hint': fix_hint, 'details': details}, status
 
 
 def _as_int(value: Any, default: int) -> int:
@@ -143,6 +164,46 @@ def _rules_view() -> Tuple[Dict[str, Any], int]:
     data = service.list_rules(
         source_bo=request.args.get('source_bo') or None,
         target_bo=request.args.get('target_bo') or None)
+    return _ok(data)
+
+
+def _rule_permissions_for(rule: Dict[str, Any]) -> Dict[str, Any]:
+    """[S9-5-U1-02] 规则级只读权限投影（无用户上下文交给 login_required）。"""
+    perms = {
+        'source_read': False,
+        'target_create': False,
+        'target_update': False,
+        'append': False,
+    }
+    source_bo = str(rule.get('source_bo') or '').strip()
+    if source_bo:
+        perms['source_read'] = check_generic_read_permission(source_bo) is None
+    target_bo = str(rule.get('target_bo') or '').strip()
+    user = current_user_info()
+    for key, action in (('target_create', 'crud_create'),
+                        ('target_update', 'crud_update')):
+        if not target_bo:
+            perms[key] = False
+        elif user is None:
+            perms[key] = True
+        else:
+            perms[key] = bool(evaluate(user, target_bo, action).allowed)
+    two_level = bool(rule.get('target_line_bo'))
+    perms['append'] = bool(
+        two_level and perms['target_create'] and perms['target_update'])
+    return perms
+
+
+def _rules_effective_view() -> Any:
+    """[S9-5-U1-02] 工作台有效规则 DTO（租户覆盖优先 + 派生能力/枚举/权限）。"""
+    service = get_doc_flow_service()
+    try:
+        data = service.list_effective_rules(
+            source_bo=request.args.get('source_bo') or None,
+            target_bo=request.args.get('target_bo') or None,
+            permissions_for=_rule_permissions_for)
+    except DocFlowServiceError as error:
+        return _error_response(error)
     return _ok(data)
 
 
@@ -732,6 +793,12 @@ def list_sources_route():
 @login_required
 def query_sources_route():
     return _sources_query_view()
+
+
+@doc_flow_bp.route('/rules/effective', methods=['GET'])
+@login_required
+def effective_rules_route():
+    return _rules_effective_view()
 
 
 @doc_flow_bp.route('/rules/validate', methods=['POST'])
