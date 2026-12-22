@@ -373,3 +373,19 @@ SELECT <_EDGE_COLUMNS>
 | 权限加固误伤既有页面 | 先单独提交权限校验，用 AC-10 回归；有权限用户行为不变 |
 | 前端改造影响其他用 `/edges` 的页面 | `/edges` 契约完全不动，仅 `DocFlowTracePanel` 切换数据源 |
 | 回滚 | 前端回退到两次 `listEdges` 即可（后端新增端点保持存在、无副作用）；后端回退只需删除 `/trace` 路由与新增函数，未改表故无数据回滚 |
+
+---
+
+## 11. S9 补充：Trace 与单据流展示 v2（2026-12-23，规划稿；未改码）
+
+> 本节只登记与 S9 逆向/红字/退货事实展示的接口口径补充，主体细化和展示组件契约见 [spec-doc-flow-reversal-return-2026-12-22.md §12](./spec-doc-flow-reversal-return-2026-12-22.md#12-trace-与单据流展示深入分析v2152026-12-23规划稿未改码)。
+
+| 项 | 本文原口径（§4.3） | S9 补充口径（以 reversal-return §12.2 为准） |
+|---|---|---|
+| 聚合键 | `(对端 bo, 对端 id, 对端 item, rule_id)` | `(peer_bo, peer_id, peer_item, base_rule_id, pool)`；`base_rule_id` 去结构化 `#ref_type:ref_id` / legacy `#red:` 后缀，`raw_rule_ids` 保留真实值 |
+| 数量符号 | `Σnormal − Σred`（仅看 `quantity_sign`） | 唯一公式 `signed_edge_qty(edge_kind, quantity_sign, quantity)`：`red_ink`/`counter` 扣减、`reversal` 按原边反号；由 `doc_flow_projection` 与 metrics 共用 |
+| 输出字段 | 基础聚合字段 | additive：`schema_version/legend/scope_mode`、`gross_qty/red_qty/counter_qty/reversal_qty`、`edge_kinds/biz_refs/reverses_edge_ids/facts`、`legacy/has_retired` |
+| `/edges` | 契约不变（§4.6） | additive 可选 `expand=true`（复用 `_resolve_scope`）与 `edge_ids` 过滤、响应增 `biz_ref_*/flow_direction/legacy/signed_qty`；默认行为逐字段不变 |
+| 前端 | 单次 `/trace` 渲染两张表 | `DocFlowTracePanel` S9 列/明细/legacy/错误空态；`DocFlowAdjustPanel` 头→行边、规则/tier 映射、写开关能力驱动；`DocFlowPreviewPanel` 多目标追溯/状态清理 |
+
+**兼容与回滚**：全部为 additive 响应字段，旧消费者可忽略；`signed_edge_qty` 对 `counter` 的统一扣减属于目标口径修正，需在 T1 同步更新既有断言并记录变更；无迁移、无物化快照。

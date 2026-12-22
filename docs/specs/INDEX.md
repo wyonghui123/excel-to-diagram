@@ -6,7 +6,7 @@
 
 ## （根目录） (494)
 
-- [DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）](spec-doc-flow-reversal-return-2026-12-22.md) · 757 行 · 2026-12-23
+- [DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）](spec-doc-flow-reversal-return-2026-12-22.md) · 922 行 · 2026-12-23
 - [单据流单一事实模型规格（DOC_FLOW Single-Fact Model）](spec-doc-flow-single-fact-model-2026-11-05.md) — 提案（待评审） · 415 行 · 2026-12-22
 - [DocFlow 元数据驱动与平台能力补齐细化规格（2026-12-22）](spec-doc-flow-metadata-platform-2026-12-22.md) · 498 行 · 2026-12-22
 - [DocFlow S8 评估备忘：尾差 / 单位换算与 translator / 集团组织作用域 / 全链路可视化](research-doc-flow-s8-evaluation-2026-12-22.md) · 98 行 · 2026-12-22
@@ -357,7 +357,7 @@
 - [平台级附件对象 Spec（Platform-level Attachment）](spec-platform-attachment-2026-11-13.md) · 2209 行 · 2026-11-14
 - [Spec：统一错误 / 告警 / 可观测体系（Error & Warning Framework）](spec-error-warning-framework-2026-11-14.md) · 656 行 · 2026-11-14
 - [Spec: UI 层业务逻辑下沉 — 2026-11 通盘审查增量实施计划](spec-ui-logic-sinkdown-plan-2026-11-13.md) · 1130 行 · 2026-11-13
-- [规格：单据头 → 行追溯（方案 B）+ aggregate_root 聚合根派生](spec-doc-flow-header-trace-2026-11-12.md) — P0 · 375 行 · 2026-11-12
+- [规格：单据头 → 行追溯（方案 B）+ aggregate_root 聚合根派生](spec-doc-flow-header-trace-2026-11-12.md) — P0 · 391 行 · 2026-11-12
 - [Spec：业务对象关系元模型（单一事实规范）](spec-bo-relation-metamodel-single-fact-2026-11-12.md) · 533 行 · 2026-11-12
 - [元数据驱动后端服务架构研究 — 对标七大产品 + AI Coding 场景](spec-metadata-driven-backend-research.md) · 607 行 · 2026-11-11
 - [规格：端到端转单统一接入 DOC_FLOW（Copy Control）](spec-doc-flow-end-to-end-2026-11-05.md) — 阶段 · 696 行 · 2026-11-11
