@@ -1,15 +1,16 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 628 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 629 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (493)
+## （根目录） (494)
 
 - [单据流单一事实模型规格（DOC_FLOW Single-Fact Model）](spec-doc-flow-single-fact-model-2026-11-05.md) — 提案（待评审） · 415 行 · 2026-12-22
-- [DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）](spec-doc-flow-reversal-return-2026-12-22.md) · 446 行 · 2026-12-22
+- [DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）](spec-doc-flow-reversal-return-2026-12-22.md) · 757 行 · 2026-12-22
 - [DocFlow 元数据驱动与平台能力补齐细化规格（2026-12-22）](spec-doc-flow-metadata-platform-2026-12-22.md) · 498 行 · 2026-12-22
 - [DocFlow S8 评估备忘：尾差 / 单位换算与 translator / 集团组织作用域 / 全链路可视化](research-doc-flow-s8-evaluation-2026-12-22.md) · 98 行 · 2026-12-22
+- [头部 ERP 推拉生单 / 追加来源 / 拆单分组交互研究（2026-12-22）](research-doc-flow-push-pull-ux-2026-12-22.md) · 93 行 · 2026-12-22
 - [DocFlow `create_from_*` 盘点与 CAP-10 试点（L25 S6）](research-doc-flow-create-from-inventory-2026-12-22.md) · 76 行 · 2026-12-22
 - [DocFlow 元数据驱动与平台能力补齐实施计划与任务拆解（2026-12-22）](plan-doc-flow-metadata-platform-2026-12-22.md) · 275 行 · 2026-12-22
 - [Spec：多租户 SaaS Transport 控制面与 AI Agent 治理能力细化方案（2026-12-20）](spec-saas-transport-agent-governance-2026-12-20.md) · 1319 行 · 2026-12-21
