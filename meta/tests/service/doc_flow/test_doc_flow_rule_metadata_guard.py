@@ -80,3 +80,23 @@ def test_existing_rule_migrations_do_not_seed_known_dead_fields():
         if pattern.search(text):
             hits.append(str(path.relative_to(_ROOT)))
     assert hits == [], "存量迁移出现死字段赋值，需纳入 S5/S7 迁移清单: %s" % hits
+
+# --- P2 PG 兼容（批 71）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.tests import test_db_support as _p2_tds
+    seed = request.getfixturevalue('platform_migrated_seed')
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()
