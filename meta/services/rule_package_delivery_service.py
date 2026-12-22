@@ -859,6 +859,16 @@ class RulePackageDeliveryService:
                 'SELECT * FROM doc_flow_rule WHERE tenant_id = ?',
                 (int(tenant_id),))
             return [dict(row) for row in rows]
+        if entity == 'doc_flow_lookup':
+            try:
+                rows = self.ds.query(
+                    'SELECT * FROM doc_flow_lookup WHERE tenant_id = ? '
+                    'ORDER BY lookup_code, source_value',
+                    (int(tenant_id),))
+            except Exception as exc:  # noqa: BLE001 - 旧库未迁移该表时按无行处理
+                logger.debug('[package-delivery] doc_flow_lookup 读取跳过: %s', exc)
+                return []
+            return [dict(row) for row in rows]
         if entity == 'number_sequence':
             rows = self.ds.query(
                 'SELECT * FROM number_sequences WHERE tenant_id = ?',
@@ -1024,6 +1034,54 @@ class RulePackageDeliveryService:
             result[kind] = kind_out
         return result
 
+    def _validate_doc_conversion_lookup_refs(
+            self, baseline: Mapping[str, Any], tenant_key: int) -> None:
+        """S3-05：规则引用 lookup_code 必须在合并后码表集合中存在（零写入校验）。"""
+        doc_components = [
+            component for component in baseline.get('components') or ()
+            if component.get('kind') == 'doc_conversion'
+        ]
+        if not doc_components:
+            return
+        incoming_codes: set = set()
+        rule_rows: List[Mapping[str, Any]] = []
+        for component in doc_components:
+            payload = component.get('payload') or {}
+            for row in payload.get('doc_flow_lookup') or ():
+                code = str(row.get('lookup_code') or '').strip()
+                if code:
+                    incoming_codes.add(code)
+            rule_rows.extend(payload.get('doc_flow_rule') or ())
+        if not rule_rows:
+            return
+        existing_codes: set = set()
+        try:
+            from meta.core.doc_flow_lookup_store import list_lookup_codes
+            existing_codes = set(list_lookup_codes(self.ds, int(tenant_key)))
+        except Exception as exc:  # noqa: BLE001 - 旧库未迁移该表
+            logger.debug('[package-delivery] doc_flow_lookup 编码读取跳过: %s', exc)
+        known_codes = existing_codes | incoming_codes
+        for row in rule_rows:
+            ref = row.get('lookup_ref') or {}
+            if isinstance(ref, str):
+                text = ref.strip()
+                try:
+                    ref = json.loads(text) if text else {}
+                except ValueError:
+                    ref = {}
+            if not isinstance(ref, Mapping):
+                continue
+            for target_field, code in ref.items():
+                code_text = str(code or '').strip()
+                if not code_text:
+                    continue
+                if code_text not in known_codes:
+                    raise PackageDeliveryError(
+                        PACKAGE_COMPONENT_VALIDATION_FAILED,
+                        'doc_conversion 规则 %s 的 lookup_ref[%s] 引用码表 %r '
+                        '不在合并后码表中（包内未携带且当前租户/平台无该码表）'
+                        % (row.get('rule_id') or '', target_field, code_text))
+
     def plan_import(self, manifest: Mapping[str, Any], *, tenant_id: Any,
                     env: str = 'default',
                     existing_rows: Optional[Mapping[str, Any]] = None,
@@ -1039,6 +1097,7 @@ class RulePackageDeliveryService:
             manifest, platform_version=platform_version)
         baseline = prepared['baseline_manifest']
         tenant_key = int(tenant_id or 0)
+        self._validate_doc_conversion_lookup_refs(baseline, tenant_key)
         warnings: List[str] = []
         push_whitelist: List[str] = []
         removed_components: List[str] = []
@@ -2263,6 +2322,19 @@ class RulePackageDeliveryService:
                                   row: Mapping[str, Any], *,
                                   user_id: Any = None,
                                   user_name: Optional[str] = None) -> int:
+        if entity == 'doc_flow_lookup':
+            from meta.core.doc_flow_lookup_store import upsert_lookup_values
+            lookup_row = dict(row)
+            # 租户归属以本次导入目标租户为准，禁止包内 payload 跨租户传播
+            lookup_row['tenant_id'] = int(tenant_id)
+            try:
+                upsert_lookup_values(self.ds, [lookup_row],
+                                     tenant_id=int(tenant_id))
+            except Exception as exc:  # noqa: BLE001
+                raise PackageDeliveryError(
+                    PACKAGE_COMPONENT_VALIDATION_FAILED,
+                    'doc_flow_lookup 写入失败: %s' % exc) from exc
+            return 1
         if entity != 'doc_flow_rule':
             raise PackageDeliveryError(
                 PACKAGE_COMPONENT_ADAPTER_MISSING,

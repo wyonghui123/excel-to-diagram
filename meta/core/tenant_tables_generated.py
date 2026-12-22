@@ -598,6 +598,7 @@ SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
     'attribute_definitions',
     'attribute_scopes',
     'batch_attribute_values',
+    'doc_flow_lookup',
     'doc_flow_rule',
     'extension_package_installations',
     'feature_flag_overrides',
@@ -606,6 +607,7 @@ SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
     'governance_approval_requests',
     'governance_change_request_targets',
     'governance_change_requests',
+    'governance_execution_refs',
     'governance_policy_decisions',
     'item_attribute_values',
     'org_functions',
@@ -615,6 +617,7 @@ SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
     'rollout_plans',
     'rollout_steps',
     'seed_deployments',
+    'seed_manifest_batches',
     'supplier_form_answer',
     'supplier_form_template_version',
 })

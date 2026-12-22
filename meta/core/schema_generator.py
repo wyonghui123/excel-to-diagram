@@ -142,7 +142,11 @@ def enum_check_values(field: MetaField) -> List[str]:
 # [CD-4 2026-12-19] package_deployments 账本表同理：DDL 由 v624 迁移拥有（含索引），
 # 避免运行期账本表提前进入 schema 基线快照。
 RUNTIME_MANAGED_TABLES = frozenset({
-    'doc_flow_rule', 'package_deployments', 'seed_deployments',
+    'doc_flow_rule',
+    # [L25 S3 2026-12-22] doc_flow_lookup 含复合主键 (tenant_id, lookup_code,
+    # source_value)，DDL 由 v672 迁移 + doc_flow_lookup_store 兜底拥有
+    'doc_flow_lookup',
+    'package_deployments', 'seed_deployments',
     'extension_package_installations', 'feature_flag_overrides',
     # [治理控制面 PR-1.1 2026-12-20] 变更/审批/策略决策表 DDL 归 v633/v634 迁移拥有
     # （物理表名加 governance_ 前缀，避免与既有变更申请表 change_requests 冲突）

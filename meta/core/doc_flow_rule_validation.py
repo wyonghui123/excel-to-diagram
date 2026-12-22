@@ -80,14 +80,16 @@ def _field_type_index(fields: Optional[Dict[str, Dict[str, Any]]]) -> Dict[str, 
     return out
 
 
-def _lookup_code_exists(data_source: Any, code: str) -> Optional[bool]:
-    """码表编码是否存在；表缺失/桩数据源返回 None（表示无法判定，不阻断）。"""
+def _lookup_code_exists(data_source: Any, code: str,
+                        tenant_id: int = 0) -> Optional[bool]:
+    """码表编码是否存在（平台或租户）；表缺失/桩数据源返回 None（不阻断）。"""
     if data_source is None:
         return None
     try:
         rows = data_source.execute(
-            "SELECT 1 FROM doc_flow_lookup WHERE lookup_code = ? LIMIT 1",
-            (str(code),),
+            "SELECT 1 FROM doc_flow_lookup WHERE lookup_code = ? "
+            "AND tenant_id IN (0, ?) LIMIT 1",
+            (str(code), int(tenant_id)),
         ).fetchall()
         return bool(rows)
     except Exception:  # noqa: BLE001 - 表缺失/测试桩
@@ -197,7 +199,8 @@ def _check_type_compatibility(
     return issues
 
 
-def _check_lookup_refs(rule: Dict[str, Any], data_source: Any) -> List[Dict[str, Any]]:
+def _check_lookup_refs(rule: Dict[str, Any], data_source: Any,
+                       tenant_id: int = 0) -> List[Dict[str, Any]]:
     issues: List[Dict[str, Any]] = []
     if data_source is None:
         return issues
@@ -208,7 +211,7 @@ def _check_lookup_refs(rule: Dict[str, Any], data_source: Any) -> List[Dict[str,
         code = str(lookup_code or '').strip()
         if not code:
             continue
-        exists = _lookup_code_exists(data_source, code)
+        exists = _lookup_code_exists(data_source, code, tenant_id=tenant_id)
         if exists is False:
             issues.append(_issue(
                 rule, 'lookup_ref', 'DOC_FLOW_LOOKUP_CODE_MISSING',
@@ -308,11 +311,11 @@ def validate_advanced_rule(
         issues.extend(_check_bo_references(rule, source_meta, target_meta))
         issues.extend(_check_type_compatibility(
             rule, _field_type_index(source_meta), _field_type_index(target_meta)))
-    issues.extend(_check_lookup_refs(rule, data_source))
-    issues.extend(_check_legacy_merge_fields(rule))
     try:
         eff_tenant = 0 if tenant_id is None else int(tenant_id)
     except (TypeError, ValueError):
         eff_tenant = 0
+    issues.extend(_check_lookup_refs(rule, data_source, tenant_id=eff_tenant))
+    issues.extend(_check_legacy_merge_fields(rule))
     issues.extend(_check_duplicate_rule(rule, data_source, eff_tenant))
     return issues

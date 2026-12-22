@@ -150,13 +150,15 @@ def test_lookup_map_is_loaded_once_and_applied(monkeypatch):
 
 def test_lookup_miss_returns_field_level_error():
     hooks = DocFlowMappingHooks()
-    hooks._lookup_cache['unit_map'] = {'kg': 'KG'}
+    hooks._lookup_cache[(0, 'unit_map')] = {'kg': 'KG'}
 
     value, error = hooks.apply_lookup('unit', 'unit_map', 'lb')
 
     assert value is None
     assert error['field'] == 'unit'
-    assert error['code'] == ERROR_LOOKUP_NOT_FOUND
+    assert error['code'] == ERROR_LOOKUP_NOT_FOUND == 'DOC_FLOW_LOOKUP_MISSING'
+    assert error['details'] == {
+        'lookup_code': 'unit_map', 'source_value': 'lb'}
     assert "'lb'" in error['message']
 
 

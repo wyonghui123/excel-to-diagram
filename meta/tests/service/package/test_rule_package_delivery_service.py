@@ -1411,6 +1411,120 @@ def test_rule_model_variant_adapter_publishes_after_targets(db):
         "AND code = 'cd4_variant_org' AND status = 'active'") == 1
 
 
+def _doc_lookup_row(code='doc_type_map', source='SO', target='PUSH',
+                    **overrides):
+    row = {
+        'lookup_code': code,
+        'source_value': source,
+        'target_value': target,
+        'description': '',
+        'is_active': 1,
+    }
+    row.update(overrides)
+    return row
+
+
+def test_doc_lookup_rule_component_applies_lookup_before_rule_and_round_trips(db):
+    svc = RulePackageDeliveryService(db.ds)
+    manifest = cp.build_package_manifest(
+        package_code='acme.cd4.lookup', publisher='acme', version='1.0.0',
+        scope='*', components=[
+            cp.seal_component(
+                'type_dictionary', 'types', {'type_definition': [_type_row()]}),
+            cp.seal_component(
+                'doc_conversion', 'docs', {
+                    'doc_flow_lookup': [
+                        _doc_lookup_row(),
+                        _doc_lookup_row(source='BOX', target='', is_active=0),
+                    ],
+                    'doc_flow_rule': [_doc_rule(
+                        lookup_ref={'source_doc_type': 'doc_type_map'})],
+                }),
+        ])
+    plan = svc.plan_import(manifest, tenant_id=101)
+    items = plan['config_plan']['preview']['items']
+    # preview 按 (component, entity, key) 稳定排序；doc_conversion 内 lookup 先于 rule
+    assert [item['entity'] for item in items] == [
+        'doc_flow_lookup', 'doc_flow_lookup', 'doc_flow_rule',
+        'type_definition']
+    assert plan['disposition_counts'] == {'insert': 4}
+
+    applied = svc.apply_import(
+        manifest, tenant_id=101,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert applied['applied'] is True
+    # lookup 先于 rule 写入，rule 的 lookup_ref 校验能命中同事务新码表
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM doc_flow_lookup WHERE tenant_id = 101 "
+        "AND lookup_code = 'doc_type_map' AND source_value = 'SO' "
+        "AND target_value = 'PUSH'") == 1
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM doc_flow_rule WHERE tenant_id = 101 "
+        "AND rule_id = 'cd4_shipment_to_issue'") == 1
+    # 不会跨租户传播：其他租户无该码表行
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM doc_flow_lookup WHERE tenant_id = 102") == 0
+
+    exported = svc.export_package(
+        package_code='acme.cd4.lookup.export', publisher='acme',
+        version='1.0.0', scope='*', tenant_id=101)
+    assert {
+        (item['entity'], item['rows']) for item in exported['components']
+    } == {('type_definition', 1), ('doc_flow_lookup', 2),
+          ('doc_flow_rule', 1)}
+    verified = cp.verify_package_zip(base64.b64decode(exported['zip_base64']))
+    by_kind = {component['kind']: component
+               for component in verified['components']}
+    payload = by_kind['doc_conversion']['payload']
+    assert list(payload.keys()) == ['doc_flow_lookup', 'doc_flow_rule']
+    assert payload['doc_flow_lookup'][0]['lookup_code'] == 'doc_type_map'
+
+    replayed = svc.apply_import(
+        verified, tenant_id=104,
+        approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+    assert replayed['applied'] is True
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM doc_flow_lookup WHERE tenant_id = 104 "
+        "AND lookup_code = 'doc_type_map' AND target_value = 'PUSH'") == 1
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM doc_flow_rule WHERE tenant_id = 104 "
+        "AND rule_id = 'cd4_shipment_to_issue'") == 1
+    # 租户屏蔽行（is_active=0）随包往返保留
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM doc_flow_lookup WHERE tenant_id = 104 "
+        "AND lookup_code = 'doc_type_map' AND source_value = 'BOX' "
+        "AND is_active = 0") == 1
+
+
+def test_doc_rule_referencing_missing_lookup_rejected_at_plan(db):
+    svc = RulePackageDeliveryService(db.ds)
+    manifest = cp.build_package_manifest(
+        package_code='acme.cd4.lookup.bad', publisher='acme', version='1.0.0',
+        scope='*', components=[
+            cp.seal_component(
+                'type_dictionary', 'types', {'type_definition': [_type_row()]}),
+            cp.seal_component(
+                'doc_conversion', 'docs', {
+                    'doc_flow_rule': [_doc_rule(
+                        lookup_ref={'source_doc_type': 'missing_map'})],
+                }),
+        ])
+    with pytest.raises(PackageDeliveryError) as exc_info:
+        svc.plan_import(manifest, tenant_id=101)
+    assert exc_info.value.code == PACKAGE_COMPONENT_VALIDATION_FAILED
+    assert 'missing_map' in exc_info.value.message
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM doc_flow_rule WHERE tenant_id = 101") == 0
+    assert _count(db, 'SELECT COUNT(*) FROM package_deployments') == 0
+
+
 # --- P2 PG 兼容（批 52）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest
 

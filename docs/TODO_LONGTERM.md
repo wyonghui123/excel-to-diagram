@@ -624,7 +624,7 @@
 - [x] **S0 守卫与清债**：新增 `doc_flow_rule_fields.py`（29 字段消费者/known_dead 登记）+ `test_doc_flow_rule_metadata_guard.py`；schema/store/DDL 一致；迁移基线无死字段赋值。
 - [x] **S1 规则真源/覆盖**：新增 `meta/config/doc_flow_rules/platform_baseline.yaml`（23 条平台基线）+ `doc_flow_rule_seed.py`（check/apply/sync，默认不覆盖，租户覆盖保留）+ `app_registry._prepare_doc_flow` 不再 upsert；测试 `test_doc_flow_rule_seed.py` 5 passed、既有 doc_flow 29 passed、contract 14 passed。
 - [x] **S2 校验与 simulate**：已落高级校验（pool/BO 引用/display_fields/类型兼容矩阵/lookup 存在/非默认旧 merge 拒绝/重复规则）、validate+simulate 服务/API、derive 与 simulate 共用 `build_mapping_plan/build_row_data` 纯映射、simulate 零写入测试、validate/simulate API 正负向/权限测试（`test_doc_flow_api.py` 12 passed、`test_doc_flow.py` 30 passed、`test_doc_flow_rule_validation.py` 6 passed）。
-- [ ] **S3 lookup 元数据化**：`doc_flow_lookup.yaml` + tenant_id/PK 迁移 + 租户覆盖 + `doc_conversion` 打包顺序。
+- [x] **S3 lookup 元数据化**：新增 `meta/schemas/doc_flow_lookup.yaml`（runtime-managed，复合 PK）、`v672__doc_flow_lookup_tenant_overrides`（tenant_id 回填/重建 PK/索引/回滚保留平台行）、`doc_flow_lookup_store` 租户覆盖/屏蔽与 `get_lookup_map`/`replace_lookup_code`/`list_lookup_codes`、`doc_flow_mapping_hooks` 租户缓存与 `DOC_FLOW_LOOKUP_MISSING`（details 带 lookup_code/source_value）、Customizing `doc_conversion` 纳入 lookup（lookup 先于 rule 应用、租户隔离写入、合并后 lookup_ref 校验、旧包兼容）；测试 `test_doc_flow_lookup_metadata.py` 6 passed、`test_doc_flow_mapping_hooks.py` 13 passed、相关 doc_flow/package 72+18 passed，metadata_gate（schema_lint/migration_policy/migration_lint）OK。
 - [ ] **S4 生命周期/API/权限/UI**：revision/版本/回滚/审计 API + `/derive` 权限 + Copy Control 最小工作台。
 - [ ] **S5 hook 运行**：`check_hook/map_hook/create_hook` 三阶段真执行 + 注册表 kind/兼容 + 事务回滚 + fail-closed。
 - [ ] **S6 CAP-10 盘点与试点**：18 个 `create_from_*` 服务盘点分类 + 1 个试点域等价迁移 + parity 测试。
@@ -647,6 +647,6 @@
 - [ ] **新增长期**: L22 多租户 SaaS Transport 控制面与 AI Agent 治理（2026-12-20 评审已确认；Phase 0 完成 `e9fe4fa5`/`bdb76a2b`，Phase 1 完成 PR-1.1 `7c3b7beb`、PR-1.2 `446efa22`、PR-1.3 `ca887eb7`、PR-1.4/1.5 `763be488`、PR-1.6 `b3a51348`、PR-1.7 `6d565196`；Phase 2/3 待触发）
 - [x] **新增长期**: L23 近两天基础设施补齐任务清单（2026-12-21 全面审视；A 迁移去重与契约、B rollout/rollback 真实执行、C 质量 P2 运营化、D 配置平面、E Registry/审批/观测、F 受控待办均已完成；收尾复审登记的 live E2E/SLO 推送/周期 WORM/初始化种子/MGI 合并行见 L23 补充待办）
 - [x] **新增长期**: L24 智能体知识入口治理（阶段 0–4 已落码；Skill 薄封装留待评估）
-- [ ] **新增长期**: L25 DocFlow 元数据驱动与平台能力补齐（spec 2026-12-22 草案；S0–S8 未实施）
+- [ ] **新增长期**: L25 DocFlow 元数据驱动与平台能力补齐（spec 2026-12-22；S0–S3 已落码；S4–S8 待实施）
 
 ---
