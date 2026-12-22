@@ -1,6 +1,6 @@
 # 组织域统一模型实施规格（OD-P0 ~ OD-P4）
 
-> 状态：主体已实施（v1.7，2026-12-18 OD-P0~OD-P4 主体落地；P0/P1 提交 44ee7d1e、P2 提交 c58a61c4、P3 提交 c526b831、P4 提交 149a7553；2026-12-22 追加 §8 组织模型收敛细化 OMC-P0~OMC-P4：明确语义模型、元数据契约、统一读 facade、权威切换与 legacy 字段退场；切换开关目标改为切换后默认 new，当前代码默认仍为 legacy/关闭，由 OMC 任务逐项收口；2026-12-22 v1.6 追加 §9 对象模型视角的单一事实规范审视（S1~S10、语义命名、D-OD9~D-OD12、AC-OMC-7~11）；v1.7 追加 §10 头部产品基准（Workday/SuccessFactors/Oracle HCM/Dynamics 365/北森/飞书）与 §11 通用化防重模式（SSOT-P1~P8、S11~S12、D-OD13~D-OD14、AC-OMC-12~17）；OD-P4-5 仅评估不执行物理合表）
+> 状态：主体已实施（v1.8，2026-12-18 OD-P0~OD-P4 主体落地；P0/P1 提交 44ee7d1e、P2 提交 c58a61c4、P3 提交 c526b831、P4 提交 149a7553；2026-12-22 追加 §8 组织模型收敛细化 OMC-P0~OMC-P4：明确语义模型、元数据契约、统一读 facade、权威切换与 legacy 字段退场；切换开关目标改为切换后默认 new，当前代码默认仍为 legacy/关闭，由 OMC 任务逐项收口；2026-12-22 v1.6 追加 §9 对象模型视角的单一事实规范审视（S1~S10、语义命名、D-OD9~D-OD12、AC-OMC-7~11）；v1.7 追加 §10 头部产品基准（Workday/SuccessFactors/Oracle HCM/Dynamics 365/北森/飞书）与 §11 通用化防重模式（SSOT-P1~P8、S11~S12、D-OD13~D-OD14、AC-OMC-12~17）；v1.8 追加 §12 元数据模型规范审视（M1~M10、元数据键契约、L-M1~L-M9 lint 规则、OMC-M 任务与 AC-OMC-18~20）；OD-P4-5 仅评估不执行物理合表）
 > 范围：组织域分型与元数据、多用途组织层级、组织生效版本与组织调整、岗位报告线、组织/权限边界与 Party 镜像策略
 > 非目标：不重写财务 ledger/税务/intercompany/多公司账务；不做 Fusion 式“单行多 classification”物理合表；不物理合并 `org` / `org_unit`（保留为 OD-P4-5 的可选评估）；不替换既有权限引擎框架
 > 上游依据：
@@ -638,6 +638,7 @@ compat_org_type_by_subtype:
 | 2026-12-18 | v1.2 | 权限回归专项：新增 §2.10 权限回归风险与兼容红线（8 类触点、强制全量权限快照 0 差异门禁、禁止改动清单）；补充 `test_org_domain_permission_regression.py`、AC-OD-18~20；明确 P1 视图/函数候选集、P2 security 切换、P4 成员/负责人/任务分派兼容要求 |
 | 2026-12-18 | v1.3 | 元数据模型驱动审视：`org_domain.yaml` 改为 policy-only，词表/标签迁 `enum_type` 元数据注册；新增 §2.11（Schema-first 交付顺序、能力类型/状态流转/动作/文档六件套约束、§2.11.3 对象元数据声明矩阵、字段/UI/关系/只读投影/aspect/租户/DQ 要求）；修正 `org_hierarchy_def` active‖inactive、`org_hierarchy_version` draft‖published‖archived+事件、`org_adjustment` document_header、item document_line、`position_hierarchy_edge` 去状态字段；新增 `test_org_domain_metadata.py` 与 AC-OD-21~22、OD-P0 枚举/元数据任务 |
 | 2026-12-18 | v1.4 | 实施落地记录：OD-P0~P2（枚举/分类/法人投影/组织层级 v626 + 只读回填/双读切换/权限读取）；OD-P3（`org_adjustment`/`org_adjustment_item`/`org_entity_version` v627、`OrgAdjustmentService` 状态机/整单事务/失败保持 approved+retry/幂等补偿/as_of、`ORG_ADJUSTMENT_ENFORCED` 守卫）；OD-P4（`position_hierarchy_edge`/`org_role_assignment` v628、`PositionHierarchyService`/`OrgRoleService`、`ORG_PROJECTION_ENFORCED` 守卫、`meta/core/org_security_mapping.py` 共享映射 helper 并接入成员投影缺映射判定）；切换开关默认关闭；OD-P4-5 合表评估仍为非目标 |
+| 2026-12-22 | v1.8 | 元数据模型规范审视：新增 §12（元数据链路体检、发现 M1~M10：field 级 `deprecated` 未建模/僵尸键、`projection_source`/`semantic_role` 未落地、对象级 lifecycle 缺失、`org`/`employee` 缺 `tenancy`、`org_unit`/`org_members`/`org_functions` 治理与关系声明缺项、enum 多源、UI 校验不看生命周期、生成物与元数据同源检查；新增元数据键契约、L-M1~L-M9 lint 规则、OMC-M 任务与 AC-OMC-18~20）；不改变已落地行为 |
 | 2026-12-22 | v1.7 | 头部产品基准 + 通用化：新增 §10（Workday、SAP SuccessFactors EC、Oracle HCM Fusion、Dynamics 365 HR、北森、飞书 People 的组织/汇报/生效日期对象模型对比与借鉴边界，新增 S11 人员汇报关系缺区间化关系表、S12 多雇佣主职唯一标志缺失，D-OD13~D-OD14）与 §11（把 S1~S10 抽象为平台级可复用防重模式 SSOT-P1~P8：语义引用目录、投影/快照生命周期、多态引用契约、对象级 legacy 注册、统一 ssot_lint、parity 作业框架、单一写手边界、读 facade/as_of；通用任务 SSOT-G0~G2 与 AC-OMC-12~17）；组织域作为首个接入域，不改已落地行为 |
 | 2026-12-22 | v1.6 | 单一事实规范审视（对象模型视角）：新增 §9，从对象/关系本身（非元数据）识别 S1~S10（同名异指、负责人四概念混用、版本快照与角色区间双载体、旧闭包表缺对象级退场、多态引用无关系契约、org_unit/org_members 关系为空、hcm_org 子类型词表双源、任职三层重复与头衔三载体、access_mode 权限定位、party 单向镜像）；补语义命名与读口径、归属矩阵增量、OMC 任务增量、D-OD9~D-OD12 建议裁定、AC-OMC-7~11；不改变已落地 OD-P0~P4 与 v1.5 范围 |
 | 2026-12-22 | v1.5 | 组织模型收敛细化：前置确认身份/角色分层 spec v1.6 已收尾；新增 §8（现状缺口 G1~G7、目标语义与 `OrganizationRef` 读契约、单一事实归属、元数据契约 `projection_source`/`deprecated`/YAML guards、统一读 facade 与缓存代次、权威切换状态机与默认 new 目标、OMC-P0~P4 任务/DoD、D-OD1~D-OD8 建议裁定）；不改变已落地 OD-P0~P4 范围与权限语义，不执行物理合表 |
@@ -1028,3 +1029,80 @@ P1 不改行为；P2/P3 每步必须有 parity 快照与显式回滚。
 - 不重写身份/角色域已交付机制，不改变其行为；不把组织域专有规则（如 `org_kind` 分类）下沉到通用层；
 - 不在本轮通用化中改权限解析、不改交易域表结构；交易域仅预留接入声明，不纳入本轮实现；
 - 通用设施不新增运行时依赖、不引入新框架，复用现有 lint/guard/生成器管线。
+
+---
+
+## 12. 元数据模型规范审视（Metadata-driven SSOT，v1.8，2026-12-22）
+
+> 视角：不看业务代码，只看“单一事实是否由元数据声明、被解析器建模、被校验器拦截、被真实消费者执行、由生成器同源产出”。
+> 结论：问题不在“有没有 YAML”（组织域 17 个对象均有 schema），而在**声明被静默丢弃 / 无消费者 / 跨对象不一致 / 校验面缺口**；
+> 核心原则：**无消费者不声明、未建模键 fail-closed、声明即校验、校验即门禁**。发现 M1~M10，全部并入 OMC / SSOT-G 任务。
+
+### 12.1 元数据链路体检（声明 → 解析 → 校验 → 消费 → 生成）
+
+| 层 | 机制 | 现状（证据） | 缺口 |
+|---|---|---|---|
+| 声明 | `meta/schemas/*.yaml` | `org.yaml` 有 `fields/relations/ui_view_config/master_data_profile/mastered_by/deletion_policy/audit` 等；`org_unit.yaml` 有 `tenancy/deletion_policy/master_data_profile` 但 `relations: []` | `org`/`employee` 无 `tenancy`；`org.yaml` 无 `guards`；`org_unit` 无 `states/transitions`/`aspects`/`audit`；`org_functions` 无 `relations` 键；`org_members` 无 `deletion_policy`/`master_data_profile` |
+| 解析 | `yaml_loader` → `MetaField`/`MetaRelation`/`MetaObject` | `MetaField` 有 `snapshot_source`，**无 `deprecated`、无 `projection_source`、无语义标签**；`yaml_loader` 仅 `MetaFieldSet` 解析 `deprecated`（`org.yaml` 字段级 `deprecated: true` 如 `manager_id`、`org_members.is_manager` 被解析层丢弃）；`MetaObject` 无对象级生命周期字段 | M1 僵尸键；M2 缺失键；M3 无对象级 lifecycle |
+| 校验 | `declaration_gate`（`KNOWN_KEYS` + `declaration_consumers`）、`masterdata_relation_lint`、`validate_ui_view_config`、`org_domain --check` | `known_keys` 已登记 `relation_item`/`field_snapshot` 新键且未知键 fail-closed；但字段级 `deprecated` 不在解析/消费者登记内；`org_domain --check` 仅校验配置结构 + `org_function` 枚举 parity | M1/M2/M4/M6/M7 |
+| 消费 | `guards`/拦截器、UI、generator | 组织域写守卫仍在 env/命令式（`ORG_ADJUSTMENT_ENFORCED`/`ORG_PROJECTION_ENFORCED`），未声明为 YAML `guards`；`deprecated` 字段无 UI/API 消费 | M1/M7/M9 |
+| 生成 | `generated_schema*.sql`、能力矩阵、UI 配置 | DDL 中 `orgs` 的 CHECK 来自字段 inline `enum_values`（如 `org_subtype` IN (...)），而词表还存在于 `org_domain_enums`/migration seed/`hcm_org_unit_type`/`org_domain.yaml` | M6 枚举单一来源断裂 |
+
+### 12.2 发现与裁定（M1~M10）
+
+| # | 发现 | 证据 | 裁定（v1.8） | 落地 |
+|---|---|---|---|---|
+| M1 | 字段级 `deprecated` 是僵尸键：YAML 声明了但解析层未建模、无消费者 | `MetaField` 无 `deprecated` 属性；`yaml_loader` 仅 `MetaFieldSet` 解析 `deprecated`；`orgs.manager_id` 标 `deprecated: true` 却无任何读写/UI 拦截 | 字段级 `deprecated` 必须进入 `MetaField` + `parse_field` + `KNOWN_KEYS`/`declaration_consumers` + UI/API 消费；未建模的声明键**一律 fail-closed**（不得静默丢弃） | SSOT-G1 / OMC-M0 |
+| M2 | `projection_source`/`semantic_role` 未落地，投影字段只能靠注释约定 | `meta/core` 无 `projection_source`/`semantic_role` 定义；§8.3/§11 仅计划 | 定义并落地：`MetaField.projection_source = {canonical_object, canonical_field, writer, mode: projection|snapshot, as_of}`；`MetaField.semantic_role`（枚举：employer_legal_entity / home_org_unit / security_org / manager_projection / assignee / legacy_compat / none）；统一登记消费者 | OMC-M0 / OMC-P1-1 |
+| M3 | 对象级生命周期声明缺失：旧对象无法声明退场 | `MetaObject`/`_BO_KEYS` 无 `deprecated`/`lifecycle`/`legacy`；旧 `org_hierarchy` 只能靠注释；`skip_generic_api` 不足以表达“只读冻结/待退场” | 新增 `MetaObject.lifecycle = {status: active|dual_read|legacy_readonly|frozen|retired, replacement, removal_gate, owner}`；对象级 guard 按 status 拦截写、UI/menu/generic API 按 status 收敛 | OMC-M0 / SSOT-G1 |
+| M4 | 同域治理元数据不一致：核心对象缺 `tenancy`/`master_data_profile`/`mastered_by`/`deletion_policy` | `org.yaml`、`employee.yaml` 无 `tenancy`（同域其它 15 个对象均 `tenancy: tenant`，且 `orgs` 在 `tenant_tables_generated` 中）；`org_members` 无 `deletion_policy`/`master_data_profile`；`org_functions` 无 `mastered_by` | `tenancy` 必须显式声明且与租户注册表一致；每个组织域对象必须显式声明 `master_data_profile` **或**内部对象豁免条目；`deletion_policy` 与 `mastered_by` 按同域同类对象对齐 | OMC-M1 / L-M3/L-M4 |
+| M5 | 核心对象状态流转未元数据化 | `org.yaml`/`org_unit.yaml` 有 `status` 枚举字段，但无 `states`/`transitions`；`org_role_assignment`/`org_hierarchy_def`/`org_adjustment` 已有 `states`/`transitions` | 有状态核心对象须声明 `states`/`transitions`（或显式豁免条目）；`org`/`org_unit` 状态变更由合并后的 OrgService/OrgAdjustmentService 单写手承接 | OMC-M1 / L-M5 |
+| M6 | 枚举/策略词表多源，生成器取的是 inline `enum_values` | `orgs.org_subtype` 的 DDL CHECK 来自字段 inline 值；词表另在 `org_domain_enums`（seed）、`hcm_org_unit_type`（v475）、`org_domain.yaml`；`org_domain --check` 仅校验 `org_function` parity | 字段声明 `enum_type_id` 时禁止手写 inline `enum_values`（生成器从 enum 注册表取值），或 lint 强制双向 parity；`org_domain_enums` ↔ migration seed ↔ 配置三方 parity 纳入 `--check` | OMC-M2 / L-M6 / S7 |
+| M7 | UI 与生命周期/只读脱节 | `validate_ui_view_config` 校验引用字段存在，但不校验 `deprecated` 字段是否出现在新增/编辑表单、`projection_source` 字段是否只读；`org_type` 兼容投影仍可被表单/筛选误用 | 扩展 `validate_ui_view_config`：`deprecated` 禁止出现在 create/edit 可写区域（只读展示需标注）；`projection_source` 字段必须只读；兼容投影字段不得作为分类筛选主维度 | OMC-M2 / L-M7 |
+| M8 | 关系声明缺口在元数据层无法发现 | `org_unit`/`org_members` `relations: []`；`org_functions` 无 `relations` 键；`org_unit.security_org_id/legal_entity_id/manager_employee_id` 无 relation | `ssot_lint` 增加 L-M8：每个引用列必须在某条 relation 的 `source_field` 或豁免表内；核心关系对象禁止空 `relations`（豁免须登记理由）；对象/关系键缺失即失败 | OMC-M1 / OMC-P1-4 |
+| M9 | 生成物与元数据同源检查分散 | `sync_schema --check`、`gen_capability_matrix --check`、`org_domain --check`、`declaration_gate`、`validate_ui_view_config` 各自运行，无统一“元数据审计报告” | 统一 `ssot_lint` 汇总域 pack + 声明/枚举/UI/生成物一致性，输出单份 JSON 报告并接入 pre-commit/`agent_done`；旧 CLI 保留别名 | SSOT-G0 / OMC-M3 |
+| M10 | 元数据消费没有回归保护：声明变更可静默失效 | 无“拨掉消费者即失败”的测试；`declaration_consumers` 仅登记存在性，不校验运行时被调用 | 增加元数据契约测试：对每类键（relation/field_snapshot/projection/deprecated/lifecycle/guards）做“删声明 / 改错值 / 去掉消费者”故障注入，必须被校验或测试捕获 | OMC-M3 / AC-OMC-20 |
+
+### 12.3 元数据键契约增补（统一登记 `declaration_schema` + `declaration_consumers`）
+
+| 键 | 挂载 | 形状 | 消费者 |
+|---|---|---|---|
+| `deprecated` | 字段/对象 | `bool` | `parse_field`/`parse_meta_object` → `MetaField.deprecated`/`MetaObject.lifecycle`；UI 只读；generic API 写拒绝；lint |
+| `projection_source` | 字段 | `{canonical_object, canonical_field, writer, mode: projection|snapshot, as_of}` | `projection_readonly` guard；relation/ssot lint；UI 只读；parity 作业 |
+| `semantic_role` | 字段/关系 | 枚举：`employer_legal_entity`/`home_org_unit`/`security_org`/`manager_projection`/`assignee`/`legacy_compat`/`none` | 语义引用目录（SSOT-P1）；ssot_lint 歧义检测 |
+| `lifecycle` | 对象 | `{status, replacement, removal_gate, owner}` | 对象级 guard（legacy_readonly/frozen 禁写）；UI/menu/generic API；lint |
+| `guards`（组织域首批） | 对象 | YAML `guards` 列表（兼容既有 `guard_item` 形状） | `org_projection_readonly` / `org_versioned_field` / `org_manager_projection` / `org_hierarchy_projection` / `org_party_mirror` / `org_legacy_object_readonly` |
+
+> 说明：`snapshot_source`（已落地）与 `projection_source` 分工：前者=展示快照来源（如角色对象复制身份名称），后者=运行期派生结构（如 `orgs.parent_id`/`path`/`manager_id`/`org_unit.manager_employee_id`）。
+> 所有新键必须同批次进入 `KNOWN_KEYS`、`declaration_consumers`、`MetaField/MetaObject` 与解析器；缺任一项 `declaration_gate` 失败。
+
+### 12.4 一致性 lint 规则（L-M1 ~ L-M9，纳入 `ssot_lint`/`org_model_lint`）
+
+- **L-M1 未建模键 fail-closed**：schema 中出现的字段/对象/关系键若未被解析器建模，直接报错（修复 M1 类静默丢弃）。
+- **L-M2 孤儿声明**：`deprecated`/`projection_source`/`snapshot_source`/`semantic_role`/`lifecycle`/`guards` 声明必须有消费者登记且被至少一个运行时或 lint 读取。
+- **L-M3 tenancy 一致性**：同域对象显式声明 `tenancy`，且与 `tenant_tables_generated.py`/生成 DDL 一致（修复 `org`/`employee`）。
+- **L-M4 治理元数据齐备**：组织域对象必须在“`master_data_profile` 或内部对象豁免”二选一；`deletion_policy`/`mastered_by` 按同类对象对齐。
+- **L-M5 状态机声明**：含 `status` 的核心对象须有 `states`/`transitions` 或豁免；状态变更写手与 `write_owners` 一致。
+- **L-M6 枚举单一来源**：声明 `enum_type_id` 的字段禁止 inline `enum_values`（或强制双向 parity）；enum 注册表 ↔ migration seed ↔ `org_domain.yaml` 三方 0 漂移（含 `hcm_org_unit_type`）。
+- **L-M7 UI 与生命周期一致**：`deprecated` 字段不得出现在 create/edit 可写区域；`projection_source`/`lifecycle=legacy_readonly|frozen` 对象字段必须只读；兼容投影不做筛选主维度。
+- **L-M8 引用列全覆盖**：每个 `*_id`/多态列必须在 relation 的 `source_field` 或显式豁免表内；`org_unit`/`org_members`/`org_functions` 不得为空 `relations`。
+- **L-M9 元数据审计报告单一出口**：`ssot_lint` 汇总域 pack 与所有生成物 `--check` 结果，输出统一 JSON（对象/字段/关系/枚举/UI/生成物），pre-commit 与 `agent_done` 共用。
+
+### 12.5 元数据任务与验收（OMC-M0 ~ OMC-M3 / AC-OMC-18 ~ 20）
+
+| 任务 | 内容 | 验收 |
+|---|---|---|
+| OMC-M0 | 元数据键契约落地：`MetaField.deprecated/projection_source/semantic_role`、`MetaObject.lifecycle`；`parse_field`/`parse_meta_object` 解析；`KNOWN_KEYS`/`declaration_consumers` 登记；未建模键 fail-closed | 字段/对象契约单测；未知键在声明门禁失败；无僵尸键 |
+| OMC-M1 | 组织域 schema 元数据补齐：`org`/`employee` `tenancy`；`org`/`org_unit` `guards`/`states`/`transitions`；`org_unit`/`org_members`/`org_functions` `relations`；`org_members` `deletion_policy`/`master_data_profile`；旧对象 `lifecycle`；投影字段 `deprecated`+`projection_source` | `declaration_gate`/`validate_ui_view_config`/`sync_schema --check` 0 错误；`org_model_lint` 全绿 |
+| OMC-M2 | L-M1~L-M8 规则实现 + `validate_ui_view_config` 生命周期校验 + 枚举单源校验（`org_domain_enums` ↔ seed ↔ `hcm_org_unit_type` ↔ `org_domain.yaml`） | 每条规则有正反用例；删除任一 relation/tenancy/枚举值/UI 只读声明即失败 |
+| OMC-M3 | L-M9 元数据审计报告与故障注入：单出口 JSON、接入 pre-commit/`agent_done`；对每类键做声明删除/改错/去消费者注入 | 报告可审计；4 类注入全部被捕获；门禁耗时在基线内 |
+
+- AC-OMC-18：字段/对象级 `deprecated`/`projection_source`/`semantic_role`/`lifecycle` 均被解析、登记消费者并产生实际拦截（写拒绝/只读/校验）；
+- AC-OMC-19：组织域元数据跨对象一致：`tenancy`、治理元数据、状态机、关系、枚举、UI 生命周期六类 0 缺口（或显式豁免）；
+- AC-OMC-20：元数据契约故障注入测试覆盖 4 类键；声明静默失效会被 CI 捕获，且 `ssot_lint` 作为单一审计出口。
+
+### 12.6 非目标（元数据审视）
+
+- 不改变运行时业务语义与权限解析；不动已落地 OD-P0~P4 的对象/接口；
+- 不为“补齐元数据”新增业务表；`lifecycle`/`projection_source`/`semantic_role` 仅描述现有/新增字段，不触发生成 DDL 变更（除显式豁免的 DDL 修复）；
+- 不在本轮引入新的元数据框架或替代现有 `declaration_gate`；不扩大 §8~§11 的 OMC/SSOT-G 范围与开关目标。
