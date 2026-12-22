@@ -112,7 +112,21 @@ _BO_KEYS = frozenset({
     "shared_service",
     # [EM-P0-1 2026-12-18] 主数据治理画像（只读治理元数据，不改写能力语义）
     "master_data_profile",
+    # [OMC-M0 2026-12-22] 对象级生命周期 / 废弃声明（元数据规范 §12）
+    "lifecycle", "deprecated", "deprecated_since", "deprecated_message",
 })
+
+#: [OMC-M0 2026-12-22] 字段/关系语义角色枚举（SSOT-P1 语义引用目录）
+SEMANTIC_ROLES = frozenset({
+    "employer_legal_entity", "home_org_unit", "security_org",
+    "manager_projection", "assignee", "legacy_compat", "none",
+})
+#: [OMC-M0 2026-12-22] 对象生命周期状态枚举
+LIFECYCLE_STATUSES = frozenset({
+    "active", "dual_read", "legacy_readonly", "frozen", "retired",
+})
+#: [OMC-M0 2026-12-22] 字段派生来源模式
+PROJECTION_MODES = frozenset({"projection", "snapshot"})
 
 #: 各声明块允许的键。kind 命名与 parse_* 函数一一对应。
 KNOWN_KEYS: Dict[str, frozenset] = {
@@ -195,6 +209,14 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     'relation_constraint': frozenset({"field", "value", "values"}),
     # [MD-IDR 2026-12-22] 字段只读快照来源声明
     'field_snapshot': frozenset({"object", "field", "via", "sync"}),
+    # [OMC-M0 2026-12-22] 字段运行期派生投影来源声明
+    'field_projection': frozenset({
+        "canonical_object", "canonical_field", "writer", "mode", "as_of",
+    }),
+    # [OMC-M0 2026-12-22] 对象级生命周期声明
+    'object_lifecycle': frozenset({
+        "status", "replacement", "removal_gate", "owner",
+    }),
     # seed_declaration.load_declarations + seed_generator
     'seeds': frozenset({
         "bo", "types", "numbering", "permissions", "control_parameters",
@@ -735,6 +757,61 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
         issues.extend(validate_keys(
             'field_snapshot', snapshot, source=source,
             prefix='fields[{0}].snapshot_source'.format(field.get('id') or index)))
+
+    # [OMC-M0 2026-12-22] 字段级 deprecated/projection_source/semantic_role 与对象 lifecycle
+    for index, field in enumerate(_as_list(data.get('fields'))):
+        if not isinstance(field, Mapping):
+            continue
+        fid = field.get('id') or index
+        if 'deprecated' in field and not isinstance(field.get('deprecated'), bool):
+            issues.append(DeclarationIssue(
+                level=ERROR, path='fields[{0}].deprecated'.format(fid),
+                message='deprecated 必须是布尔值',
+                key='deprecated', source=source))
+        role = field.get('semantic_role')
+        if role is not None and role not in SEMANTIC_ROLES:
+            issues.append(DeclarationIssue(
+                level=ERROR, path='fields[{0}].semantic_role'.format(fid),
+                message='semantic_role 非法: {0!r}'.format(role),
+                key='semantic_role', source=source))
+        if 'projection_source' not in field:
+            continue
+        projection = field.get('projection_source')
+        if not isinstance(projection, Mapping):
+            issues.append(DeclarationIssue(
+                level=ERROR, path='fields[{0}].projection_source'.format(fid),
+                message='projection_source 必须是映射',
+                key='projection_source', source=source))
+            continue
+        issues.extend(validate_keys(
+            'field_projection', projection, source=source,
+            prefix='fields[{0}].projection_source'.format(fid)))
+        mode = projection.get('mode')
+        if mode is not None and mode not in PROJECTION_MODES:
+            issues.append(DeclarationIssue(
+                level=ERROR, path='fields[{0}].projection_source.mode'.format(fid),
+                message='projection_source.mode 非法: {0!r}'.format(mode),
+                key='mode', source=source))
+
+    lifecycle = data.get('lifecycle')
+    if lifecycle is not None:
+        if not isinstance(lifecycle, Mapping):
+            issues.append(DeclarationIssue(
+                level=ERROR, path='lifecycle', message='lifecycle 必须是映射',
+                key='lifecycle', source=source))
+        else:
+            issues.extend(validate_keys(
+                'object_lifecycle', lifecycle, source=source, prefix='lifecycle'))
+            status = lifecycle.get('status')
+            if status is not None and status not in LIFECYCLE_STATUSES:
+                issues.append(DeclarationIssue(
+                    level=ERROR, path='lifecycle.status',
+                    message='lifecycle.status 非法: {0!r}'.format(status),
+                    key='status', source=source))
+    if 'deprecated' in data and not isinstance(data.get('deprecated'), bool):
+        issues.append(DeclarationIssue(
+            level=ERROR, path='deprecated', message='deprecated 必须是布尔值',
+            key='deprecated', source=source))
 
     seeds = data.get('seeds')
     issues.extend(validate_keys('seeds', seeds, source=source, prefix='seeds'))

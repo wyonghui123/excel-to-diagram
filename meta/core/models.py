@@ -614,6 +614,14 @@ class MetaField:
     # [MD-IDR 2026-12-22] 身份/角色快照字段声明（只读展示投影的来源说明）：
     # {object, field, via, sync}；由 relation lint 消费，禁止角色对象复制身份字段却无声明。
     snapshot_source: Dict[str, Any] = field(default_factory=dict)
+    # [OMC-M0 2026-12-22] 字段生命周期与派生契约（元数据规范 §12）：
+    # deprecated 字段由 UI/API 只读或拒绝写入；projection_source 描述运行期派生投影；
+    # semantic_role 标记引用语义（SSOT-P1 语义引用目录）。
+    deprecated: bool = False
+    deprecated_since: str = ""
+    deprecated_message: str = ""
+    projection_source: Dict[str, Any] = field(default_factory=dict)
+    semantic_role: str = ""
 
 
 @dataclass
@@ -1378,6 +1386,12 @@ class MetaObject:
     # [EM-P0-1 2026-12-18] 主数据治理画像（只读治理元数据，不改写 bo_category /
     # is_master_data() 能力语义；范围/词表见 meta/config/masterdata_scope.yaml）。
     master_data_profile: Dict[str, Any] = field(default_factory=dict)
+
+    # [OMC-M0 2026-12-22] 对象级生命周期声明（元数据规范 §12 M3）：
+    # {status: active|dual_read|legacy_readonly|frozen|retired, replacement, removal_gate, owner}
+    lifecycle: Dict[str, Any] = field(default_factory=dict)
+    # [OMC-M0 2026-12-22] 对象级废弃标记（等价 lifecycle.status=legacy_readonly 简写）
+    deprecated: bool = False
 
     ui_view_config: UIViewConfig = field(default_factory=UIViewConfig)
     ui_view_configs: Dict[str, UIViewConfig] = field(default_factory=dict)

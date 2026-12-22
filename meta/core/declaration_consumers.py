@@ -152,6 +152,29 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.yaml_loader.parse_field',
         'meta.tools.masterdata_relation_lint.lint_identity_contracts',
     ),
+    # [OMC-M0 2026-12-22] 字段派生投影来源 + 对象生命周期 / 废弃声明
+    'field_projection': (
+        'meta.core.yaml_loader.parse_field',
+        'meta.core.declaration_schema.validate_declaration',
+    ),
+    'object_lifecycle': (
+        'meta.core.yaml_loader.parse_meta_object',
+        'meta.core.declaration_schema.validate_declaration',
+    ),
+    'bo.lifecycle': (
+        'meta.core.yaml_loader.parse_meta_object',
+        'meta.core.declaration_schema.validate_declaration',
+    ),
+    'bo.deprecated': (
+        'meta.core.yaml_loader.parse_meta_object',
+        'meta.core.declaration_schema.validate_declaration',
+    ),
+    'bo.deprecated_since': (
+        'meta.core.yaml_loader.parse_meta_object',
+    ),
+    'bo.deprecated_message': (
+        'meta.core.yaml_loader.parse_meta_object',
+    ),
 
     # ── seeds（种子声明）─────────────────────────────────────────────
     'seeds': ('meta.core.seed_declaration.load_declarations',),

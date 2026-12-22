@@ -2766,6 +2766,14 @@ def parse_field(data: Dict[str, Any], included_from: str = "") -> MetaField:
         max_length=_max_length,
         pattern=_pattern or "",
         snapshot_source=data.get("snapshot_source") or {},
+        # [OMC-M0 2026-12-22] 字段生命周期与派生契约（不再静默丢弃）
+        deprecated=bool(data.get("deprecated", False)),
+        deprecated_since=str(data.get("deprecated_since") or ""),
+        deprecated_message=str(data.get("deprecated_message") or ""),
+        projection_source=(data.get("projection_source")
+                           if isinstance(data.get("projection_source"), dict)
+                           else {}),
+        semantic_role=str(data.get("semantic_role") or ""),
     )
 
 
@@ -4339,6 +4347,12 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         )
     # [C5 2026-11-21] 对象级守卫声明（declarative_guard_interceptor 读取）。
     obj.guards = _parse_guard_items(data.get("guards"), obj.id, source_file)
+    # [OMC-M0 2026-12-22] 对象级生命周期声明（legacy 对象只读/冻结/退场）
+    _raw_lifecycle = data.get("lifecycle")
+    obj.lifecycle = dict(_raw_lifecycle) if isinstance(_raw_lifecycle, dict) else {}
+    obj.deprecated = bool(data.get("deprecated", False))
+    if obj.deprecated and not obj.lifecycle.get("status"):
+        obj.lifecycle["status"] = "legacy_readonly"
     # [T3 2026-11-19] 交付里程碑链 + 迁移表（delivery.yaml；lifecycle 消费）
     obj.milestones = [
         MetaMilestone(
