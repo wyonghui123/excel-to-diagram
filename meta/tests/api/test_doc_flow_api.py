@@ -29,6 +29,34 @@ class FakeDocFlowService:
         return {'created': [{'target_id': 'T1'}], 'replayed': [],
                 'total_edges': 1}
 
+    def _require_rule(self, rule_id):
+        if rule_id == 'boom':
+            raise DocFlowServiceError('DOC_FLOW_RULE_NOT_FOUND', '规则不存在', 404)
+        return {'rule_id': rule_id or 'r1',
+                'source_bo': 'shipment_line',
+                'target_bo': 'inventory_transaction'}
+
+    def validate_rule_payload(self, payload):
+        self.calls.append(('validate_rule_payload', payload))
+        rule = payload.get('rule') or {}
+        if rule.get('rule_id') == 'bad':
+            return {'valid': False, 'rule_id': 'bad',
+                    'issues': [{'code': 'DOC_FLOW_POOL_UNKNOWN',
+                                'message': 'pool 未登记', 'field': 'pool',
+                                'path': 'pool', 'severity': 'error',
+                                'fix_hint': '登记池'}]}
+        return {'valid': True, 'rule_id': rule.get('rule_id') or payload.get('rule_id') or 'r1',
+                'issues': []}
+
+    def simulate(self, payload):
+        self.calls.append(('simulate', payload))
+        if payload.get('rule_id') == 'boom':
+            raise DocFlowServiceError('DOC_FLOW_RULE_NOT_FOUND', '规则不存在', 404)
+        return {'rule_id': payload.get('rule_id'), 'writes': 0,
+                'previews': [{'source_id': '1', 'condition': True,
+                              'fields': {'item_name': 'A'}, 'warnings': []}],
+                'warnings': []}
+
     def list_edges(self, **kwargs):
         return {'edges': [{'id': 'e1', 'quantity': 10.0}], 'total': 1}
 
@@ -58,6 +86,8 @@ def test_routes_registered(api_app):
     assert '/api/v2/doc-flow/derive' in rules
     assert '/api/v2/doc-flow/edges' in rules
     assert '/api/v2/doc-flow/trace' in rules
+    assert '/api/v2/doc-flow/rules/validate' in rules
+    assert '/api/v2/doc-flow/rules/simulate' in rules
 
 
 def test_rules_requires_login(api_app):
@@ -128,3 +158,52 @@ def test_trace_view_passes_args(api_app):
     assert body['success'] is True
     assert body['data']['root_id'] == 'VI-1'
     assert body['data']['expanded'] is False
+
+
+def test_validate_rule_view_ok_and_invalid(api_app, monkeypatch):
+    from meta.api import doc_flow_api as api
+    monkeypatch.setattr(api, '_forbidden', lambda *a, **kw: None)
+    with api_app.test_request_context(
+            '/api/v2/doc-flow/rules/validate', method='POST',
+            json={'rule': {'rule_id': 'r1', 'source_bo': 'shipment_line'}}):
+        body, status = api._validate_rule_view()
+    assert status == 200 and body['data']['valid'] is True
+
+    with api_app.test_request_context(
+            '/api/v2/doc-flow/rules/validate', method='POST',
+            json={'rule': {'rule_id': 'bad', 'source_bo': 'shipment_line'}}):
+        body, status = api._validate_rule_view()
+    assert status == 400
+    assert body['code'] == 'DOC_FLOW_RULE_INVALID'
+    assert body['data']['issues'][0]['code'] == 'DOC_FLOW_POOL_UNKNOWN'
+
+
+def test_validate_rule_view_forbidden(api_app, monkeypatch):
+    from meta.api import doc_flow_api as api
+    monkeypatch.setattr(
+        api, '_forbidden',
+        lambda bo: api._fail('DOC_FLOW_FORBIDDEN', 'forbidden', 403),
+    )
+    with api_app.test_request_context(
+            '/api/v2/doc-flow/rules/validate', method='POST',
+            json={'rule': {'rule_id': 'r1', 'source_bo': 'shipment_line'}}):
+        body, status = api._validate_rule_view()
+    assert status == 403 and body['code'] == 'DOC_FLOW_FORBIDDEN'
+
+
+def test_simulate_rule_view_zero_write_and_errors(api_app, monkeypatch):
+    from meta.api import doc_flow_api as api
+    monkeypatch.setattr(api, '_forbidden', lambda *a, **kw: None)
+    with api_app.test_request_context(
+            '/api/v2/doc-flow/rules/simulate', method='POST',
+            json={'rule_id': 'r1', 'sources': [{'source_id': '1'}]}):
+        body, status = api._simulate_rule_view()
+    assert status == 200
+    assert body['data']['writes'] == 0
+    assert body['data']['previews'][0]['fields']['item_name'] == 'A'
+
+    with api_app.test_request_context(
+            '/api/v2/doc-flow/rules/simulate', method='POST',
+            json={'rule_id': 'boom', 'sources': []}):
+        body, status = api._simulate_rule_view()
+    assert status == 404 and body['code'] == 'DOC_FLOW_RULE_NOT_FOUND'
