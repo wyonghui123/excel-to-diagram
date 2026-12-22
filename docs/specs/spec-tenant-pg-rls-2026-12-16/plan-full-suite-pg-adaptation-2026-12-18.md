@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1190** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1209** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -945,6 +945,14 @@
 - **结果**：**18 个文件 PG+SQLite 双绿**纳入白名单（**1172 → 1190**）：PG accept 200 total / 60 passed / 0 failed / 0 error / 140 skipped（exit 0 trusted）；SQLite accept 200 total / 190 passed / 0 failed / 0 error / 10 skipped（exit 0 trusted）。其中 9 个文件有真实 PG 用例通过（共 60 passed），9 个文件全部用例为 sqlite 直连夹具经用例级登记在 PG 下显式 skip（SQLite 侧正常执行）。
 - **未纳入**：SQLite 基线不绿（`server_app_integration`、`permission_services`、`supplier_negotiation_all`、`party_group_wiring`、`merged_two_apps_menu`、`pricing_chain_seed`）；PG 真实失败（`contract_clause_rule_service`、`non_move_execution`、`detail_and_batch`、`quality_master_seed`、`audit_log_3bugs_fix`）；夹具 `TypeError`（`freight_order_p2b`）；其余候选为 sqlite 直连夹具或基线漂移。
 
+### P2 第六十五批批次记录（2026-12-22，独立 worktree + 小批量试跑 + sqlite-only 用例级登记）
+
+- **环境隔离**：沿用独立 worktree `d:/filework/p2b65-worktree`（分支 `p2b65-main`）、`TEST_PROJECT_ROOT` 指向 worktree、`AGENT_SLOT=11`、PG 服务 `pg17-meta`、slot11 种子 `t_slot11_seed_b61stable1`。
+- **试跑**：候选池 534 个（已跟踪+clean+未在白名单，按行数升序）；按 12 文件/组先跑 SQLite 基线（绿才进 PG），PG 侧 `P2_SESSION_SEED=1` 会话种子；单文件失败即排除。
+- **改动**：`TEST_READY_FILES['pg']` 追加本批 19 个路径（`# P2 第六十五批 双绿纳入（19）`）；`SQLITE_ONLY_TESTS` 新增 28 条用例级登记（2 条 `sqlite3.IntegrityError` 异常语义 + 26 条自建 sqlite3/SQLiteAdapter 夹具用例）；19 个 winner 文件末尾追加标准会话夹具 `_p2_bind_pg_seed_session`（批 65 注释头）。
+- **结果**：**19 个文件 PG+SQLite 双绿**纳入白名单（**1190 → 1209**）：PG accept 91 total / 63 passed / 0 failed / 0 error / 28 skipped（exit 0 trusted）；SQLite accept 91 passed / 0 failed / 0 error / 0 skipped（exit 0 trusted）。其中 14 个文件有真实 PG 用例通过（共 63 passed），5 个文件全部用例为 sqlite 直连夹具经用例级登记在 PG 下显式 skip（SQLite 侧正常执行）。
+- **未纳入**：SQLite 基线不绿（`test_action_registration_ratchet` 行数超基线、`test_error_mapping` 未登记错误码、`test_service_transition_parity`、`test_status_derivation`、`test_numbering_boundary`、`test_expense_ex05_metadata_bindings`、`test_expense_ssot_contract`、`test_guard_support_single_source`、`test_menu_platform_ops_jobs`、`test_recruiting_chain_e2e`、`test_masterdata_enterprise_gates`、`test_customer_consignment_rule_center`、`test_state_action_audit`、`test_type_seed_fields`）；PG 真实失败（`test_omni_cancel_rules` 值超 `varchar(200)`、`test_database_api` PG 下 500、`test_ecommerce_p1_gate` 2 失败、`test_expense_ex02_approval_flow` TypeError、`test_performance_competency_gap` sqlite 语法）；临时脚本/输出已清理；PG slot11 case schema 已清理（保留 `t_slot11_seed_b61stable1`）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1016,3 +1024,4 @@
 | 2026-12-21 | P2 第六十二批 | PG 兼容修复（`pg_test_provider` 运行表/种子对齐/模板复用、`SchemaIntrospector` 平台数据源、`user_api` DISTINCT 排序、`intent_resolver` ON CONFLICT、v373 CHECK 重建、`sql_adapters` 布尔列查询/SAVEPOINT 重试、`test_db_support` 平台库重定向）+ 会话种子 `b61stable1` 固定 + 标准夹具；20 文件 PG+SQLite 双绿纳入白名单（1138 → 1158），PG accept 326 passed / 21 skipped、SQLite accept 335 passed / 12 skipped，见 §11 |
 | 2026-12-21 | P2 第六十三批 | 新规则候选扫描（严格无 sqlite 标记 43 个 0 可纳入 → 放宽后 76 个 ≤220 行 sqlite 夹具小文件分组试跑）+ 37 条 `SQLITE_ONLY_TESTS` 用例级登记 + 标准夹具；14 文件 PG+SQLite 双绿纳入白名单（1158 → 1172），PG accept 72 passed / 36 skipped、SQLite accept 108 passed，见 §11 |
 | 2026-12-22 | P2 第六十四批 | 独立 worktree 隔离 + PG 注册 Windows 服务 + 小批量 6 文件/组试跑；修复 PG 视图生成 `datetime(<列>)` 改写并重生成基线；30 候选 → 18 文件 PG+SQLite 双绿纳入白名单（1172 → 1190），131 条 `SQLITE_ONLY_TESTS` 登记 + 标准夹具，PG accept 60 passed / 140 skipped、SQLite accept 190 passed / 10 skipped，见 §11 |
+| 2026-12-22 | P2 第六十五批 | 独立 worktree 小批量试跑（候选池 534，12 文件/组先 SQLite 后 PG）；19 文件 PG+SQLite 双绿纳入白名单（1190 → 1209），28 条 `SQLITE_ONLY_TESTS` 登记 + 标准夹具，PG accept 63 passed / 28 skipped、SQLite accept 91 passed，见 §11 |
