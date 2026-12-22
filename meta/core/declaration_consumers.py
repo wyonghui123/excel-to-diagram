@@ -219,6 +219,11 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.declaration_schema.validate_declaration',
         'meta.tools.validate_ui_view_config.validate_org_ui_semantics',
     ),
+    # [REL-C 2026-12-23] 字段级引用豁免理由（唯一校验/覆盖分析入口）
+    'field.relation_exempt_reason': (
+        'meta.core.relation_contract.validate_relation_local',
+        'meta.core.relation_contract.analyze_reference_coverage',
+    ),
 
     # ── seeds（种子声明）─────────────────────────────────────────────
     'seeds': ('meta.core.seed_declaration.load_declarations',),

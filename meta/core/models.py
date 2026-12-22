@@ -622,6 +622,8 @@ class MetaField:
     deprecated_message: str = ""
     projection_source: Dict[str, Any] = field(default_factory=dict)
     semantic_role: str = ""
+    # [REL-C 2026-12-23] 字段级引用豁免理由（替代代码内硬编码豁免表）
+    relation_exempt_reason: str = ""
 
 
 @dataclass
@@ -812,6 +814,9 @@ class MetaRelation:
     target_constraint: Optional[Dict[str, Any]] = None
     merge_policy: str = ""
     merge_exempt_reason: str = ""
+    # [REL-C 2026-12-23] 删除行为规范值（set_null/restrict/cascade）
+    on_delete: str = ""
+    on_delete_message: str = ""
 
 
 @dataclass

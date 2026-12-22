@@ -72,6 +72,8 @@ FIELD_MODEL_KEYS = frozenset({
     'id', 'name', 'type', 'db_column', 'required', 'unique', 'nullable',
     'default', 'description', 'max_length', 'pattern', 'enum_values',
     'semantics', 'ui', 'value_help',
+    # [REL-C 2026-12-23] 字段级引用豁免理由
+    'relation_exempt_reason',
     # OMC-M0 元数据键
     'deprecated', 'deprecated_since', 'deprecated_message',
     'projection_source', 'semantic_role', 'snapshot_source',

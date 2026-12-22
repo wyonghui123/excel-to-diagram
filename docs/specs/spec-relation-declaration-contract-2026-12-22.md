@@ -1,6 +1,6 @@
 # 关系声明可校验契约（Relation Declaration Contract）独立细化规格
 
-> **状态**：规划中（待实施，独立于父规格落地）
+> **状态**：实施中（P0 内核与基线已实施 2026-12-23；P1/P2 待完成）
 > **日期**：2026-12-22
 > **父规格**：[spec-masterdata-domain-ssot-2026-12-22.md](./spec-masterdata-domain-ssot-2026-12-22.md) §2.6（MD-REL-01~09）
 > **相关规格**：[spec-masterdata-identity-role-ssot-2026-12-22.md](./spec-masterdata-identity-role-ssot-2026-12-22.md)、[spec-org-domain-unification-2026-12-18.md](./spec-org-domain-unification-2026-12-18.md)
@@ -370,9 +370,9 @@ meta/core/relation_contract.py  ──────────────┐
 
 ## 7. 分阶段实施
 
-### P0：契约内核与基线（不改运行时、不触 DDL）
+### P0：契约内核与基线（不改运行时、不触 DDL）—— 2026-12-23 已实施
 
-- 新增 `meta/core/relation_contract.py`：键/枚举常量、`validate_relation_local`、`validate_relation_graph`、`build_relation_index`、`analyze_reference_coverage`、规则目录与 issue 构造。
+- [x] 新增 `meta/core/relation_contract.py`：键/枚举常量、`validate_relation_local`、`validate_relation_graph`、`build_relation_index`、`analyze_reference_coverage`、规则目录与 issue 构造；单测 `meta/tests/declaration/test_relation_contract.py` 13 passed。
 - 同步枚举载体：`MetaRelation` / `declaration_schema` / `yaml_loader` 登记 `enforcement: virtual`、`on_delete` 规范值与 `N:N→N:M` 别名归一；仅扩展可接受值/归一，不改变默认运行时行为。
 - 完成 `relation_exempt_reason` 的 schema 元数据键登记（`declaration_schema` / `MetaField` / consumer），暂不要求生产 schema 立即使用。
 - 建立规则单测与故障注入夹具（每规则至少 1 个 fail + 1 个 pass 用例），输出基线报告（稳定排序）。

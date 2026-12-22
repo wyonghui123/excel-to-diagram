@@ -2774,14 +2774,25 @@ def parse_field(data: Dict[str, Any], included_from: str = "") -> MetaField:
                            if isinstance(data.get("projection_source"), dict)
                            else {}),
         semantic_role=str(data.get("semantic_role") or ""),
+        relation_exempt_reason=str(data.get("relation_exempt_reason") or ""),
     )
 
 
 def parse_relation(data: Dict[str, Any]) -> MetaRelation:
     """解析关联关系"""
+    from meta.core.relation_contract import (
+        normalize_cardinality,
+        normalize_on_delete,
+    )
+
     rel_type_str = data.get("type", "reference").lower()
     rel_type = RELATION_TYPE_MAP.get(rel_type_str, RelationType.REFERENCE)
-    
+    raw_cardinality = data.get("cardinality", "1:N")
+    cardinality = normalize_cardinality(raw_cardinality)
+    if not isinstance(cardinality, str):
+        # 保留原始类型交由 relation_contract 门禁报告，不再静默修正为默认值
+        cardinality = raw_cardinality
+
     return MetaRelation(
         id=data.get("id", ""),
         name=data.get("name", ""),
@@ -2789,17 +2800,21 @@ def parse_relation(data: Dict[str, Any]) -> MetaRelation:
         target_object=data.get("target", data.get("target_object", "")),
         source_field=data.get("source_field", ""),
         target_field=data.get("target_field", "id"),
-        cardinality=data.get("cardinality", "1:N"),
+        cardinality=cardinality,
         description=data.get("description", ""),
         semantics=parse_semantics(data.get("semantics", {})),
         cascade_delete=data.get("cascade_delete", False),
         ownership=data.get("ownership", False),
         display_format=data.get("display_format"),
-        enforcement=str(data.get("enforcement") or "database"),
+        enforcement=str(data.get("enforcement") or "").strip() or (
+            "application" if data.get("role_constraint") or data.get("target_constraint")
+            else "database"),
         role_constraint=data.get("role_constraint"),
         target_constraint=data.get("target_constraint"),
         merge_policy=str(data.get("merge_policy") or ""),
         merge_exempt_reason=str(data.get("merge_exempt_reason") or ""),
+        on_delete=str(normalize_on_delete(data.get("on_delete")) or ""),
+        on_delete_message=str(data.get("on_delete_message") or ""),
     )
 
 
