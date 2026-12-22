@@ -37,9 +37,27 @@ import subprocess
 from pathlib import Path
 from datetime import datetime
 
-# 路径常量 (硬编码, 不依赖 __file__ 因为本文件可能被复制到其他位置)
-# worktree 内测试时用 --root 或 TEST_PROJECT_ROOT 指向该工作树
-PROJECT_ROOT = Path(os.environ.get('TEST_PROJECT_ROOT', 'd:/filework/excel-to-diagram'))
+def _detect_project_root() -> Path:
+    """默认按 cwd 所属 git worktree 推导项目根；非仓库目录回退主工作树。"""
+    env_root = os.environ.get('TEST_PROJECT_ROOT')
+    if env_root:
+        return Path(env_root)
+    try:
+        proc = subprocess.run(
+            ['git', 'rev-parse', '--show-toplevel'],
+            cwd=str(Path.cwd()), capture_output=True, text=True, timeout=5)
+    except Exception:
+        proc = None
+    if proc is not None and proc.returncode == 0:
+        lines = [x for x in (proc.stdout or '').strip().splitlines() if x.strip()]
+        candidate = Path(lines[0]) if lines else None
+        if candidate is not None and (candidate / 'meta' / 'tests').is_dir():
+            return candidate
+    return Path('d:/filework/excel-to-diagram')
+
+
+# 路径常量 (非仓库 cwd 回退主工作树；--root / TEST_PROJECT_ROOT 可显式覆盖)
+PROJECT_ROOT = _detect_project_root()
 TEST_DIR = PROJECT_ROOT / 'meta' / 'tests'
 PERF_DIR = TEST_DIR / 'performance'
 RESULTS_DIR = PROJECT_ROOT / 'test_temp'
@@ -105,7 +123,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--json', metavar='PATH', help='JSON 输出到文件')
     parser.add_argument('--status', action='store_true', help='查询最近一次状态')
     parser.add_argument('--root', metavar='DIR',
-                        help='测试项目根目录 (默认主工作树; worktree 用此项指向)')
+                        help='测试项目根目录 (默认按 cwd 所属 git worktree 推导; 非仓库回退主工作树)')
     parser.add_argument('--force', action='store_true', help='强制重跑 (忽略缓存)')
     parser.add_argument('--timeout', type=int, default=0, help='整轮墙钟超时秒数 (默认 0=不限制; 卡死由 TEST_STALL_TIMEOUT 心跳看门狗兜底)')
     parser.add_argument('--chunks', nargs='?', type=int, const=8, default=0, metavar='N',

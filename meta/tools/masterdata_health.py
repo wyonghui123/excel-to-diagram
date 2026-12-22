@@ -7,7 +7,7 @@
 
 用法：
   python -m meta.tools.masterdata_health [--db path] [--tenant 1]
-      [--domain tm|wm|all] [--json] [--strict]
+      [--domain <registered>|all] [--json] [--strict]
 退出码：0 运行完成（strict 时存在 skipped/failed → 1）；2 运行异常。
 """
 from __future__ import annotations
@@ -23,13 +23,24 @@ from meta.governance.health import DataSourceUnavailable, SqliteReadOnlyDataSour
 from meta.tools import masterdata_common as common
 
 _SPEC = 'docs/specs/spec-masterdata-governance-infra-2026-12-21.md §5.4'
-DOMAINS = (
-    'tm', 'wm', 'quality', 'asset', 'production', 'scm', 'ps',
-    'item', 'finance', 'organization', 'workforce', 'retail', 'warehouse',
-    'platform_reference',
-)
 DEFAULT_DB = Path(__file__).resolve().parents[2] / 'data' / 'app.db'
 _MANIFEST_REL = 'meta/config/masterdata_health_collectors.yaml'
+
+
+def registered_domains(repo_root: Optional[Path] = None) -> List[str]:
+    """从 collector manifest 推导已注册 domain（单一真源，禁止代码内硬编码清单）。"""
+    root = Path(repo_root or Path(__file__).resolve().parents[2])
+    path = root / _MANIFEST_REL
+    if not path.is_file():
+        return []
+    try:
+        data = common.load_yaml_file(path)
+    except Exception:  # noqa: BLE001 - 解析失败由 load_domain_manifest 报出
+        return []
+    raw = data.get('domains') if isinstance(data, dict) else None
+    if not isinstance(raw, dict):
+        return []
+    return [str(name) for name in raw.keys()]
 # 复用共享治理内核只读数据源（单连接 + 表/列缓存），不再维护本地 sqlite 连接实现
 _SqliteDataSource = SqliteReadOnlyDataSource
 
@@ -197,20 +208,29 @@ def collect_health(
     data_source = _SqliteDataSource(db_path)
     data_source.ensure_available()
     repo_root = Path(__file__).resolve().parents[2]
+    domains = registered_domains(repo_root)
     manifest_domains, issues = collector_manifest.load_domain_manifest(
-        repo_root, _MANIFEST_REL, DOMAINS, owner='masterdata-governance',
+        repo_root, _MANIFEST_REL, domains, owner='masterdata-governance',
         spec_ref=_SPEC)
-    if domain and domain not in ('all',) and domain not in DOMAINS:
+    if not domains:
+        issues.append(common.make_issue(
+            'HEALTH-COLLECTOR', 'collector manifest 未声明任何 domain：%s' % _MANIFEST_REL,
+            check_id='HEALTH-COLLECTOR', file=_MANIFEST_REL, object='manifest',
+            field='domains', reason='manifest_empty',
+            fix_hint='在 %s 的 domains 下登记至少一个领域 collector' % _MANIFEST_REL,
+            owner='masterdata-governance', spec_ref=_SPEC,
+            baseline_key='HEALTH-COLLECTOR|%s|manifest|empty' % _MANIFEST_REL))
+    if domain and domain not in ('all',) and domain not in domains:
         issues.append(common.make_issue(
             'HEALTH-COLLECTOR', 'unsupported_domain: %s（已注册：%s）' % (
-                domain, ','.join(DOMAINS)),
+                domain, ','.join(domains)),
             check_id='HEALTH-COLLECTOR', file=_MANIFEST_REL, object=domain,
             field='domain', reason='unsupported_domain',
             fix_hint='改用已注册 domain（%s）或 all，或在 %s 注册领域 collector'
-            % ('/'.join(DOMAINS), _MANIFEST_REL),
+            % ('/'.join(domains), _MANIFEST_REL),
             owner='masterdata-governance', spec_ref=_SPEC,
             baseline_key='HEALTH-COLLECTOR|%s|%s|unsupported' % (_MANIFEST_REL, domain)))
-    selected = list(DOMAINS) if domain in ('', 'all') else [domain]
+    selected = list(domains) if domain in ('', 'all') else [domain]
     results: Dict[str, Dict[str, Any]] = {}
     for name in selected:
         cfg = manifest_domains.get(name)

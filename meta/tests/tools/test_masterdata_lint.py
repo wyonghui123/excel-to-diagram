@@ -286,6 +286,20 @@ INSERT INTO transport_modes VALUES (1);
     assert tm['metrics']['transport_mode_unclassified'] == 1
 
 
+def test_health_registered_domains_derive_from_manifest(tmp_path):
+    assert 'item' in health.registered_domains()
+    cfg_dir = tmp_path / 'meta' / 'config'
+    cfg_dir.mkdir(parents=True)
+    (cfg_dir / 'masterdata_health_collectors.yaml').write_text(
+        'version: 1\ndomains:\n'
+        '  custom_demo:\n'
+        '    title: Demo\n'
+        '    metrics:\n'
+        '      - {key: k, table: t, sql: "SELECT COUNT(*) AS c FROM t WHERE ({tenant_predicate})"}\n',
+        encoding='utf-8')
+    assert health.registered_domains(tmp_path) == ['custom_demo']
+
+
 def test_health_collectors_expanded_domains(tmp_path):
     import sqlite3
     db = tmp_path / 'expanded.db'
