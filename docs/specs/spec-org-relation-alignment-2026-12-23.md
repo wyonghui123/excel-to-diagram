@@ -44,6 +44,9 @@
 9. 头部产品校准：禁止新业务引用新增通用 (entity,id) 多态（D-ORA-09）；人员主管解析模式
    必须显式声明、禁止部门负责人/岗位/任职模式隐式混用（D-ORA-10）；组织默认法人与
    雇佣法人可不同，差异走 parity 报告而非硬约束（D-ORA-11）。
+10. 单一事实/元数据驱动：语义角色→目标/约束 profile、负责人映射、legacy canonical、
+    projection_filter、parity 规则全部由 schema/config 元数据单一真源驱动；lint/guard/
+    parity 不写死对象/字段清单；view 只能做读/候选面，禁止持久化关系目标（见 §4.6/§10）。
 ```
 
 ---
@@ -144,6 +147,7 @@ OD S5 列出的 `(org_entity, org_id)` / `(assignee_type, assignee_id)` 载体�
 | D-ORA-09 | 禁止新业务引用新增通用 `(entity, id)` 多态字段；新业务引用必须使用具体语义字段并指向具体目标。通用多态仅保留给基础设施/横切角色表（`org_role_assignment`、`org_hierarchy_node`、`org_adjustment_item`、`org_entity_version`）并配 discriminator | 头部产品业务字段以强类型引用为主；通用多态只用于角色/范围等横切关系（见对标研究 §3.2） |
 | D-ORA-10 | 人员主管解析模式必须显式声明/选择，禁止把部门负责人、岗位汇报、任职主管、指定人员模式隐式混用；投影/读侧由 facade 按声明模式解析；`assignment_supervisor` 方向沿用 OD S11 | 飞书 `report_mode_type` 明确四种模式；Oracle/Workday 以 Assignment/Position 为事实；避免隐式解析导致口径不可审计 |
 | D-ORA-11 | 不强制 `org_unit.legal_entity_id == employment.legal_entity_id`：前者是组织默认法人属性，后者是雇佣法人事实；允许 global/secondment 差异，用 parity 报告/业务规则校验而非混写或硬约束 | SF 强一致约束不适用于我方多雇佣/全球派遣场景（对标研究 §1.3/§3.2） |
+| D-ORA-12 | 单一事实与元数据驱动：组织引用 profile、负责人映射、legacy canonical、projection filter、parity 规则、结构多态白名单必须由 schema/config 元数据单一真源声明；lint/guard/parity 从元数据派生，禁止在 Python 中维护对象/字段/规则常量清单；`org_domain.yaml` 与 schema 声明块不得出现互相矛盾的真源 | MD-META P2“无匿名业务清单/豁免”与 SSOT-G1 元数据键（`legacy_registry/parity_registry/write_owners/projection_source/snapshot_source`）的延续；避免新规则成为第三套事实源 |
 
 ---
 
@@ -274,6 +278,68 @@ relations:
 - `org_legal_entity` 视图字段只读；任何新 relation 不得以它为 target。
 - `ORG-REL-01..05` 规则纳入 `ssot_lint` 的 `org` pack，`RULE_META` 提供 `severity/owner/source`，并在 `--fast` 与 full 均执行（新增规则不新增 pack）。
 
+### 4.6 单一事实与元数据驱动契约（D-ORA-12 细化）
+
+**4.6.1 组织引用 profile 单一真源**
+
+在既有 `meta/config/org_domain.yaml` 增加 `relation_alignment` 段（不新建第三套配置文件），作为语义角色→目标/约束/处理器映射的唯一真源：
+
+```yaml
+relation_alignment:
+  reference_profiles:
+    legal_entity_scope:      {target: org, constraint: {field: org_kind, value: legal_entity}}
+    employer_legal_entity:   {target: org, constraint: {field: org_kind, value: legal_entity}}
+    org_scope:               {target: org}
+    home_org_unit:           {target: org_unit}
+    security_org:            {target: org}
+    manager_projection:      {projection: true}
+    position_reporting_projection: {projection: true}
+  polymorphic_structural_objects:   # 仅这些对象的通用多态是结构设计；新增需 owner/expiry 评审
+    - org_role_assignment
+    - org_hierarchy_node
+    - org_adjustment_item
+    - org_entity_version
+  manager_assignee_type_by_org_entity:  # 与 OrgRoleService、守卫、lint 同源
+    org: user
+    org_unit: employee
+```
+
+- `declaration_schema.SEMANTIC_ROLES` 与 `org_domain.yaml` profile keys 双向校验（新增/删除角色必须同步，禁止 `declaration_schema` 与 `org_domain.yaml` 各写一套映射）。
+- 所有法人字段必须先声明语义角色（`legal_entity_scope`/`employer_legal_entity`），`ORG-REL-01` 从 profile 推导 target/constraint，不再用字段名正则作为主判据（正则仅作漏标检测辅助）。
+- 负责人映射（`manager` 的 `org→user`、`org_unit→employee`）从 `manager_assignee_type_by_org_entity` 读取；`OrgRoleService._validate_assignee`、声明式守卫、`ORG-REL-03` 和测试共用该策略，不得在 Python 中另写一份字典。
+
+**4.6.2 元数据键/派生契约的机器可校验扩展**
+
+| 元数据键 | 现状/缺口 | 细化要求 |
+|---|---|---|
+| `projection_source` | 已有 `canonical_object/canonical_field/writer/mode/as_of`；**缺过滤条件**（如 manager 投影需限定 `role_code=manager`、`org_entity`、`assignee_type`） | 在 `field_projection` 允许键增加可选 `canonical_filter`（结构化键值，值支持 `$self.<field>` 与 `$policy.<path>`）；`ORG-REL-05` 校验 filter 字段存在于 canonical 对象、枚举值合法、`$policy` 路径来自 `org_domain.yaml`；parity 查询由该 filter 派生或校验一致性 |
+| `snapshot_source` | 已有 `object/field/via/sync` | 保持现有键；`snapshot_source` 必须有 `via` 与 `sync`；快照字段同时挂精确 `relation_exempt_reason/owner/expiry`；`ORG-REL-05` 校验 via 字段存在 |
+| `semantic_role` | 角色集合在 `declaration_schema`；目标映射无 profile | 由 `org_domain.yaml.relation_alignment.reference_profiles` 提供目标/约束；`SEMANTIC_ROLES` 双向校验；角色与关系 target/constraint 不一致报 `ORG-REL-02` |
+| `write_owners` | 对象已有元数据块（org/org_unit/org_member） | 所有被投影/派生的 canonical 对象必须声明 `write_owners.entrypoints`；`ORG-REL-05` 校验 `projection_source.writer` 必须出现在 canonical 对象 `write_owners` 中 |
+| `legacy_registry` / `org_domain.yaml legacy_fields` | 存在两份载体（schema 声明块 + `legacy_fields`）且内容互相矛盾（见 §10） | 单一真源收敛为 `org_domain.yaml legacy_fields`（生成 `legacy_registry.json`）；schema 块若保留必须由生成器/校验器保证逐条一致；修正把 `org_legal_entity`（视图）当 canonical 的错误条目 |
+| `parity_registry` | 仅 `org.yaml` 有 1 条，且无统一执行器消费 | P2-4 使用现有 `bo.parity_registry` 元数据（`kind/query/owner/threshold/severity`）在各对象声明 parity；`meta/core/org_relation_contract.py` 从 schema 元数据读取并执行/报告（不写死查询清单） |
+| 关系目标约束 | `target_constraint` 只校验结构，未校验值是否属于目标字段枚举 | 关系契约通用校验：`field` 存在于目标对象、`value/values` 属于目标字段 enum/策略枚举；`object_type: view` 的目标禁止作为关系 target（通用规则，不写死对象名） |
+| 候选/展示 target_bo | `party_relation.le_org_id` 等 UI 使用 `org_legal_entity` 视图收窄候选 | 明确区分**持久化关系目标**与**只读候选面**：关系 target 必须为 `org`；`value_help` 可指向只读视图，但 `ORG-REL-01` 校验该视图定义引用的基表/谓词与 profile 一致；禁止写/外键经视图 |
+| 读取入口 | 多个服务可能自行拼组织查询 | 统一走现有读取 facade（优先扩展 `org_context_resolver`/Org read service）；读侧按声明模式解析（D-ORA-10），不得在服务内隐式混用部门负责人/岗位/任职模式 |
+
+**4.6.3 语义角色与目标一致性矩阵（profile 驱动）**
+
+| 字段语义角色 | 目标 | 关系约束 | 允许投影/快照 | 禁止 |
+|---|---|---|---|---|
+| `legal_entity_scope` | `org` | `org_kind=legal_entity` | 允许 view 候选面，不允许 view target | target=view/org_unit/无约束 org |
+| `employer_legal_entity` | `org` | `org_kind=legal_entity` | projection（employee.org_id）、snapshot 不适用 | 写入人事组织 org_unit |
+| `org_scope` | `org` | 无 kind 约束（可按业务 profile 加） | 可作为历史名实不符字段语义 | target=org_unit / 描述写部门 |
+| `home_org_unit` | `org_unit` | 无 | 允许派生（assignment） | target=org |
+| `security_org` | `org` | 无（org_unit→org 映射） | projection 说明 + restrict | 复制权限 |
+| `manager_projection` | 由 canonical 推导 | — | 必须 `projection_source` + 只读守卫 | 直写/多写手 |
+| `position_reporting_projection` | `position` | — | 必须 `projection_source` + 只读守卫 | 与岗位边互写 |
+
+**4.6.4 规则实现约束（单一入口、无硬编码清单）**
+
+- `ORG-REL-01..05` 必须基于 schema 元数据（`semantic_role`、`relations`、`projection_source`、`snapshot_source`、`parity_registry`、`write_owners`、`legacy_registry`、`org_domain.yaml` 策略）扫描，不得在 lint 源码中硬编码对象/字段清单；`polymorphic_structural_objects` 与历史名实不符映射唯一位于集中配置并允许带 `owner/expiry` 审计。
+- 故障注入/守卫自动绑定由 `relation_contract`/`guard_registry` 从关系声明 + `discriminator` 派生；不得为每个对象手写一套 guard 映射。
+- `ORG-REL-*` 规则遵循 MD-META 统一报告契约：`ssot_lint --json` 的 org pack `rules[]` 暴露规则元数据，`checks` 中输出机器可读 issues（`code/object/field/relation/path`），`--fast`（pre-commit）与 full 均运行、无跳过盲区；parity 结果作为独立 check 或规则子项输出，字段稳定。
+
 ---
 
 ## 5. 实施任务
@@ -284,8 +350,10 @@ relations:
 |---|---|---|
 | ORG-ALIGN-P0-1 | 关系契约支持 `discriminator`：扩展 `models/yaml_loader/declaration_schema(consumers)/relation_contract/declarative_guard_interceptor/guard_registry/schema_generator`；`REL-C-06` 识别 discriminator 互斥多态；新增校验（discriminator 字段存在、值在源枚举内、同 source_field 目标覆盖完整） | 单测：同 id 双目标仅按 discriminator 命中；缺 discriminator 报结构错；生成 DDL 不变；既有 REL-C 测试全绿 |
 | ORG-ALIGN-P0-2 | `SEMANTIC_ROLES` 新增 `org_scope` 并登记消费者/校验；更新 `meta/tests/declaration/test_metadata_lifecycle_contract.py` 等期望 | `declaration_gate` 0 错；`home_org_unit`/`org_scope` 语义测试通过 |
-| ORG-ALIGN-P0-3 | 新增 `meta/core/org_relation_contract.py`（ORG-REL-01..05 纯校验）并接入 `ssot_lint` 的 `org` pack / `org_model_lint` 别名 / `RULE_META`；不新增 pack | `ssot_lint --fast/full --json` 输出新规则且 violations=0；pre-commit 与 full 同 schema |
-| ORG-ALIGN-P0-4 | 组织引用豁免守卫：新增规则禁止组织 masterdata 引用使用通用基线理由；豁免必须精确分类 + owner + expiry；为 P1 字段清单建立迁移豁免台账（可集中 registry 或字段 companion keys，不新增第三套清单） | 缺 owner/expiry/通用理由失败测试；`ssot_lint` 失败注入 |
+| ORG-ALIGN-P0-3 | 新增 `meta/core/org_relation_contract.py`（ORG-REL-01..05 纯校验）与 `org_domain.yaml.relation_alignment` profile 读取；**从 schema/config 元数据通用扫描**，不得硬编码对象/字段清单；接入 `ssot_lint` org pack / `org_model_lint` / `RULE_META`；不新增 pack | `ssot_lint --fast/full --json` 输出新规则且 violations=0；pre-commit 与 full 同 schema；新增未列入代码的对象/字段也会自动被规则检出 |
+| ORG-ALIGN-P0-4 | 组织引用豁免守卫：禁止组织 masterdata 引用使用通用基线理由；豁免必须精确分类 + owner/expiry；字段级引用用 `relation_exempt_*`，对象/规则级例外复用统一 `org_scope_exemptions.yaml`（不新增第三套清单）；结构多态白名单放 `org_domain.yaml` 并带 owner/expiry | 缺 owner/expiry/通用理由失败测试；`ssot_lint` 失败注入 |
+| ORG-ALIGN-P0-5 | 单一事实元数据收口：修正 `org_domain.yaml legacy_fields` 将 `org_legal_entity`（视图）作为 canonical 的错误条目、`legacy_tables` 对应 canonical、`org_role_policy` 增加 `manager_assignee_type_by_org_entity`；`declaration_schema.SEMANTIC_ROLES` 与 profile keys 双向校验；关系契约通用校验 `target_constraint/role_constraint` 的 field/取值属于目标枚举及 `object_type: view` 禁止作关系 target；`field_projection` 支持 `canonical_filter` 并登记消费者；schema 对象 `legacy_registry` 与 `legacy_fields` 一致性校验/生成 | legacy 矛盾项修正且漂移检查通过；view 作为 relation target 通用失败；非法约束枚举值失败；projection filter 字段/策略路径校验失败；`declaration_gate` 0 错 |
+| ORG-ALIGN-P0-6 | parity 元数据执行器：`org_relation_contract` 从各对象 `bo.parity_registry` 读取声明（kind/query/owner/threshold/severity）并执行/输出，禁止 Python 内置查询清单；将结果接入 `ssot_lint --json` 稳定字段/检查；同时纳入 `value_help` 视图候选面与 profile 谓词一致性校验 | 新增/修改 schema 的 parity 条目自动被发现执行；SQL 阈值越界注入使 `ssot_lint` 失败；`--fast/full` 字段契约一致 |
 
 ### P1：Schema 关系与元数据对齐（不改变运行期业务逻辑）
 
@@ -293,9 +361,9 @@ relations:
 |---|---|---|---|
 | ORG-ALIGN-P1-1 | `org_unit`、`asset_financial_link`、`benefit_group`、`benefit_plan_year`、`benefit_program`、`party_relation`、`transfer_order`、`employee`、`employment`、`offer`、`global_assignment`、`expense_budget`、`expense_corporate_card`、`purchase_order`、`purchase_contract` | 按 §2.1/§4.1 完成法人引用 target/constraint/显式 enforcement；`party_relation` 描述改 `org_kind` 谓词；快照字段补 `snapshot_source` + 精确豁免；移除 `expense_*` 通用豁免；`employee.org_id` 补投影来源说明 | 无 `target: org_legal_entity` 关系；所有 live 法人引用带 `org_kind=legal_entity`；`sync_schema --check --against snapshot --tracked-only` 零漂移；生成物 `--check` 全绿 |
 | ORG-ALIGN-P1-2 | `assignment`、`position`、`resource_group`、招聘四表、`resource`、`user`、`org_unit`、`org_member` | 按 §2.2/§4.2：assignment/position 补 `org_unit` 等 application 关系并删通用豁免；招聘/resource_group 保留 org 目标并加 `org_scope` + 描述；resource_group 关系 id 更名；resource/user 迁 `org_scope`；核对 org_member/org_unit 关系完整 | ORG-REL-02 0 违规；`resource_group` UI/value_help 与 FK 仍指 orgs；不产生 DDL 差异 |
-| ORG-ALIGN-P1-3 | `org_role_assignment`、`org`、`org_unit`、`position`、`assignment`、`employee`、`org_entity_version` | 按 §2.3/§4.3：`org_role_assignment` 补 4 条多态关系 + 守卫；`org.manager_id` 补 application→user；`org_unit.manager_employee_id` 保持；`position`/`employee`/`assignment` 补投影/快照声明与缺失关系；`org_entity_version.manager_ref` 标 snapshot_source 与精确豁免；扩展 `org_manager_projection` 覆盖投影列直写拒绝 | ORG-REL-03 0 违规；四概念互写故障注入被拒；投影字段只读测试通过；`org_role_assignment` 多态关系与 `assignee_type` 映射校验通过 |
+| ORG-ALIGN-P1-3 | `org_role_assignment`、`org`、`org_unit`、`position`、`assignment`、`employee`、`org_entity_version` | 按 §2.3/§4.3/§4.6：`org_role_assignment` 补 4 条多态关系 + 守卫；`org.manager_id` 补 application→user + `projection_source`（含 `canonical_filter`: role_code=manager/org_entity=org/assignee_type=user/org_id=$self.id）；`org_unit.manager_employee_id` 补/校验 `projection_source` filter；`position`/`employee`/`assignment` 补投影/快照声明（`canonical_filter` 引用 `position_hierarchy_policy.primary_code` 等策略）与缺失关系；`org_entity_version.manager_ref` 标 `snapshot_source` 与精确豁免；扩展 `org_manager_projection` 从 profile+discriminator 元数据绑定覆盖投影列直写拒绝 | ORG-REL-03/05 0 违规；四概念互写故障注入被拒；投影 filter 与 canonical 校验通过；字段只读测试通过；`org_role_assignment` 多态关系与 `assignee_type` 映射从 `org_domain.yaml` 单源读取校验通过 |
 | ORG-ALIGN-P1-4 | `org_role_assignment`、`org_hierarchy_node`、`org_adjustment_item`、`org_entity_version`、`org_data_permission` | 按 §2.4/§4.4：为前四类多态字段补双目标关系 + discriminator + 守卫；`org_data_permission.org_id` 保持权限域但升级精确豁免说明；扩展 `orgs.deletion_policy.restrict_on` 覆盖角色/版本/层级节点/调整项/安全映射；复核/扩展 orphan 校验 | ORG-REL-04 0 违规；错 discriminator/错目标/两表同 id 场景守卫只命中正确目标；删除组织被 restrict；orphan 报告 0 意外项 |
-| ORG-ALIGN-P1-5 | `org_domain.yaml legacy_fields`、相关 schema 描述、生成物 | 登记历史名实不符字段语义映射（org_unit_id→orgs 作用域）与负责人投影/快照说明；更新 `org_legal_entity` 视图只读说明；重新生成受影响生成物并过 hook | `legacy_registry --check`、`metadata_model_lint`、`masterdata_registry --check` 等全绿；文档与字段 description 一致 |
+| ORG-ALIGN-P1-5 | `org_domain.yaml legacy_fields/legacy_tables/write_owners`、相关 schema 描述、生成物 | 登记历史名实不符字段语义映射（org_unit_id→orgs 作用域）与负责人投影/快照说明；修正 `org_unit.legal_entity_id` canonical 为 `org(org_kind=legal_entity)`、`org_unit.security_org_id` 映射语义说明；更新 `org_legal_entity.yaml` 头部陈旧注释（org_functions 谓词→org_kind）与 `party_relation.le_org_id` 描述；为 touched 对象补 `write_owners`/`parity_registry`/schema 块同步；重新生成受影响生成物并过 hook | `legacy_registry --check`、`metadata_model_lint`、`masterdata_registry --check` 等全绿；doc/字段/legacy canonical 单一一致；无生成物手改 |
 
 ### P2：回归、故障注入与文档收口
 
@@ -304,7 +372,8 @@ relations:
 | ORG-ALIGN-P2-1 | 新增/更新测试：`test_org_relation_alignment.py`（规则 ORG-REL-01..05 正反例）、relation contract discriminator 测试、guard 故障注入（直写投影、错多态目标、删除 restrict、orphan）、schema 元数据断言（target/constraint/enforcement/semantic_role） | 测试全绿；故意破坏任一 target/constraint/discriminator/豁免即失败 |
 | ORG-ALIGN-P2-2 | 全量门禁回归：`ssot_lint --json`、`declaration_gate --json`、`metadata_model_lint`、`masterdata_relation_lint`、`sync_schema --check --against snapshot --tracked-only`、全部生成物 `--check`、`test.py` 相关套件 | 全绿且 `checks` 不减少；报告字段契约不变 |
 | ORG-ALIGN-P2-3 | 更新父规格 §P1-1 勾选与实施记录、OD 关联任务注记（OMC-P1-4/P1-5 已合并范围）、索引重生 | 文档状态与代码一致 |
-| ORG-ALIGN-P2-4 | parity 报告/测试：`org.manager_id` ↔ `org_role_assignment` 有效 manager、`org_unit.manager_employee_id` ↔ `org_role_assignment`、`position.reports_to_position_id` ↔ `position_hierarchy_edge`、`employee.manager_employee_id` ↔ 主职 `assignment`/未来 `assignment_supervisor`；`org_unit.legal_entity_id` 与 `employment.legal_entity_id` 差异作为显式报告（global/secondment 例外）；新增业务多态检测（D-ORA-09）与主管解析模式一致性检查（D-ORA-10） | parity 报告 0 意外差异；差异用例可复现；SF 式双口径漂移可被测试捕获 |
+| ORG-ALIGN-P2-4 | 在 org/org_unit/position/employee/assignment/employment 的 **schema `parity_registry` 元数据**声明并执行 parity：`org.manager_id` ↔ `org_role_assignment` 有效 manager、`org_unit.manager_employee_id` ↔ `org_role_assignment`、`position.reports_to_position_id` ↔ `position_hierarchy_edge`、`employee.manager_employee_id` ↔ 主职 `assignment`/未来 `assignment_supervisor`；`org_unit.legal_entity_id` 与 `employment.legal_entity_id` 差异作为显式报告（global/secondment 例外）；新增业务多态检测（D-ORA-09）与主管解析模式一致性检查（D-ORA-10） | parity 元数据逐条由执行器发现、报告 0 意外差异；差异用例可复现；SF 式双口径漂移可被测试捕获；无 Python 硬编码 parity 清单 |
+| ORG-ALIGN-P2-5 | SSOT/元数据漂移守卫测试：`org_domain.yaml legacy_fields` ↔ schema `legacy_registry` / `legacy_registry.json` 一致；`org_role_policy` ↔ OrgRoleService/守卫/规则行为一致；`SEMANTIC_ROLES` ↔ profile keys 双向一致；`field_projection` 全部 keys 在 consumers/parser/lint 登记；view 目标禁止、非法约束枚举、value_help 视图谓词一致性各故障注入；lint 源码无对象/字段硬编码审计 | 任一配置/ schema/服务映射不一致或新增硬编码清单时失败；`declaration_gate`、`ssot_lint`、相关单测全绿 |
 
 ---
 
@@ -354,6 +423,12 @@ python d:\filework\test.py --root d:\filework\mgi-impl-worktree --file meta/test
 | 新业务单据新增通用 `(entity,id)` 多态组织引用而非具体语义字段 | ORG-REL-04 / D-ORA-09 ERROR（仅基础设施/角色表白名单） |
 | 主管解析模式未显式声明，或部门负责人/岗位/任职/指定人员模式隐式混用 | ORG-REL-03 / D-ORA-10 ERROR |
 | `org_unit.legal_entity_id` 与 `employment.legal_entity_id` 不一致（非 global/secondment 例外） | parity 报告告警 + 业务规则校验；不得通过硬约束/自动改写混写 |
+| `target_constraint/role_constraint` 的 field 不存在于目标对象，或 value 不在目标枚举/策略值域 | 关系契约通用 ERROR（不依赖 org 特判） |
+| `projection_source` 缺 `canonical_filter`、filter 字段不存在于 canonical、writer 不在 canonical `write_owners` | ORG-REL-03/05 ERROR |
+| `legacy_fields` 把 `org_legal_entity` 视图写成 canonical，或 schema `legacy_registry` 与 `legacy_fields` 不一致 | SSOT 漂移守卫 / `legacy_registry --check` ERROR |
+| `org_role_policy` 的 manager 映射与 `OrgRoleService`/守卫/规则出现分叉 | SSOT 单源测试失败（须同读 `org_domain.yaml`） |
+| `value_help.target_bo` 指向与 profile 谓词不一致的视图，或持久化 relation 以 view 为 target | ORG-REL-01 ERROR（区分读候选面 vs 写目标） |
+| 在 `meta/core/org_relation_contract.py` 内硬编码对象/字段/parity 查询清单 | 源码守卫测试失败；新增 schema 对象/字段必须被通用规则自动扫描 |
 
 ---
 
@@ -388,3 +463,33 @@ python d:\filework\test.py --root d:\filework\mgi-impl-worktree --file meta/test
 2. **D-ORA-10**：主管解析模式显式化；现有投影只作为 canonical 的只读视图，未来 `assignment_supervisor` 为人员汇报主模型，不在本规格另造第二张汇报表。
 3. **D-ORA-11 + ORG-ALIGN-P2-4**：`org_unit.legal_entity_id` 与 `employment.legal_entity_id` 语义不同，允许 global/secondment 差异；通过 parity 报告与业务规则校验，不做混写/硬约束。
 4. **投影 parity 必须落地**：四类负责人/汇报投影与 canonical 的 parity 测试/作业（P2-4）与声明门禁同等重要，避免 SF 式双口径漂移。
+
+---
+
+## 10. 单一事实与元数据模型驱动审视（2026-12-23）
+
+> 审视对象：组织关系对齐规格、OD 元数据声明、`meta/config/org_domain.yaml`、`meta/core/declaration_schema.py`、`meta/tools/metadata_model_lint.py` 与既有 `legacy_registry/parity_registry/write_owners/projection_source/snapshot_source` 元数据键。目标：确认“事实只有一个真源、规则由元数据驱动、派生视图/投影/候选面不反客为主”。
+
+### 10.1 发现的单一事实冲突/缺口（需在实现前修正）
+
+| # | 冲突/缺口 | 证据 | 处置（已写入任务） |
+|---|---|---|---|
+| S1 | **legacy canonical 与法人真源冲突**：`org_domain.yaml legacy_fields` 把 `org_unit.legal_entity_id` 的 canonical 写成 `org_legal_entity.id`（视图），removal_gate 要求“法人主体引用全部切到 org_legal_entity”；`legacy_tables` 同样含 `org_legal_entity` | `meta/config/org_domain.yaml` L134-139/L178-183；`org_unit.yaml legacy_registry` 同 | 修正为 `org(org_kind=legal_entity)`；`org_legal_entity` 仅读模型/候选面；视图 `object_type: view` 禁止 relation target；更新 `legacy_registry.json` 与 schema 块 |
+| S2 | **`org_role_policy` 与运行时映射不一致**：配置声明 `assignee_types_by_role: {manager: [employee, user]}` 未区分 `org_entity`；`OrgRoleService._validate_assignee` 实际按 `org→user, org_unit→employee` 校验；守卫/新规则若各自实现会形成三份规则 | `org_domain.yaml` L67-70；`org_role_service.py` L142-148；本规格 §2.3 | P0-5 在 `org_role_policy` 增加 `manager_assignee_type_by_org_entity`，服务/守卫/lint/测试统一从该元数据读取 |
+| S3 | **投影来源不可判定**：`projection_source` 只有 `canonical_object/canonical_field/writer/mode/as_of`，无法表达“manager role_code + org_entity + assignee_type”这一关键过滤；parity 只能靠人写 SQL | `org.yaml` L274-278/L365-369/L436-440；`org_unit.yaml` L121/136/152/169；`declaration_schema.py` L225-228 | P0-5 扩展 `field_projection.canonical_filter`（结构化、可引用 `$self.<field>`/`$policy.<path>`），lint、守卫、parity 共用同一过滤语义 |
+| S4 | **`parity_registry` 有元数据无执行器**：仅 `org.yaml` 1 条 parity 查询；`ssot_lint`/tools 无消费执行入口（SSOT-G1 仅解析/声明校验） | `org.yaml` L46-52；`grep parity_registry` 仅 declaration/yaml_loader/models/ssot schema | P0-6 从 schema `bo.parity_registry` 元数据通用执行并在 `ssot_lint --json` 稳定输出；P2-4 补齐组织 parity 条目，禁止 Python 写死查询 |
+| S5 | **旧注释/描述仍描述旧判据**：`org_legal_entity.yaml` 头部说明写“判据取 org_functions 职能而非 org_kind”；实际 `view_definition` 已是 `WHERE o.org_kind='legal_entity'`；`party_relation.le_org_id` 描述仍写 `org_functions(function_type='legal_entity')` | `org_legal_entity.yaml` L6-14/L37-41；本规格 §2.1 | P1-5 统一改为 `orgs.org_kind='legal_entity'`；文档/元数据/视图 SQL 单一判据；`ORG-REL-01` 以 `semantic_role` + profile 为主判据 |
+| S6 | **`SEMANTIC_ROLES` 与引用 profile 无单一映射**：角色集合在 `declaration_schema.py`，目标/约束仅存在于零散关系与规格文字；`org_scope` 加入后容易出现多处映射 | `declaration_schema.py` L122-130；本规格 P0-2 | P0-3/P0-5：`org_domain.yaml.relation_alignment.reference_profiles` 为映射真源，`SEMANTIC_ROLES`/lint/guard/UI 推导均对其双向校验 |
+| S7 | **legacy 双载体漂移风险**：`org_domain.yaml legacy_fields` 与 schema 对象级 `legacy_registry` 重复登记（org/org_unit/org_member 三处内容互相拷贝），无强制一致性校验 | `org.yaml` L21-45、`org_unit.yaml` L16-40、`org_member.yaml` L33-39 vs `org_domain.yaml` L103-157 | 单一真源收敛为 `org_domain.yaml`；若保留 schema 镜像声明，必须由生成/校验测试逐条比对（P0-5/P2-5） |
+| S8 | **规则若按 P1 清单逐对象编写会形成新匿名清单**：当前草稿 P1/P2 以对象/字段清单描述目标，若实现时照抄成 Python 列表会违反 MD-META P2 | 本规格 §2/§5；MD-META P2“无匿名业务清单/豁免” | P0-3/P2-5：规则按 `semantic_role`/relations/meta 块通用扫描；唯一白名单（结构多态、历史名实不符映射）放 `org_domain.yaml` 并带 owner/expiry；源码审计测试 |
+| S9 | **视图候选面与持久化目标被混为一谈**：`org_legal_entity` 是 `party_relation.le_org_id` 等的 value_help 候选收窄视图（只读、不写），但规格早期措辞容易被理解为视图全部禁用/或继续作为关系 target | `org_legal_entity.yaml` L5-23/L31-45（`object_type: view`、`auto_crud: false`）；`org_domain`/F1 注释 | 明确分层：relation target 必须 canonical `org`；value_help 允许只读 view 候选面，但 `ORG-REL-01` 校验 view 定义谓词与 profile 一致；禁止通过 view 写/FK |
+| S10 | **`org_unit.security_org_id` legacy 语义含混**：legacy_fields 的 canonical 写 `org.id`/mode read_only_projection/removal_gate 停用 backfill 改实时映射，与“org_unit→org 映射字段保持”表述冲突 | `org_domain.yaml` L146-151/L178-183；`org_unit.yaml` L35-40 | P1-5 将映射语义写清：映射来源=`org_unit_security_org_mapping`/`org_unit_security_org_backfill`，目标=`org`，读写归属与 removal_gate 与 schema/parity 一致，不混写为 org.id 真源 |
+
+### 10.2 元数据驱动落地原则（已并入 §4.6 / P0 / P2-5）
+
+1. **单源策略表**：所有组织语义角色→目标/约束、manager 类型映射、结构多态白名单、legacy canonical 只放 `meta/config/org_domain.yaml`；Python 仅消费，不复制映射。
+2. **schema 元数据即契约**：`semantic_role/projection_source/snapshot_source/write_owners/legacy_registry/parity_registry` 均走 `declaration_schema -> yaml_loader/model -> consumers -> lint/generator -> runtime guard/parity` 全链路；任何新键同步登记 consumers，否则 `declaration_gate`/`L-M2` 失败。
+3. **规则纯元数据扫描**：`ORG-REL-01..05` 不引用对象/字段硬编码清单；对象新增或改名后规则自动覆盖；故障注入测试需证明“新增一个未列入规则源码的非法字段仍被检出”。
+4. **视图/候选面边界**：`object_type: view` 通用禁止为关系 target；value_help 视图只读且谓词需与 canonical profile 一致；不允许把只读视图当作事实源写回归。
+5. **报告单一出口**：`ssot_lint --json` 的 org pack `rules[]` + checks 输出 ORG-REL 与 parity 结果；pre-commit `--fast` 运行同一规则集；不新增第二套报告/清单。
+6. **DDL/生成物零漂移**：所有元数据变更后由生成器重生 `legacy_registry.json`、`masterdata_registry.json`、规则/字段矩阵等并过全部 hook；不得手改生成物；`sync_schema --check --against snapshot --tracked-only` 必须零漂移。
