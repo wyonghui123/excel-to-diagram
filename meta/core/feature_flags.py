@@ -80,6 +80,10 @@ DEFAULT_FLAGS = {
     # [L25 S6] 销售履约试点：发运估算 → 运费单行 走声明式规则 + map_hook（统一规则运行）。
     # 默认 false：走 FreightOrderService 旧字段构造（回滚即置 false）。
     'DOC_FLOW_PILOT_FREIGHT_FROM_DELIVERY': False,
+    # [L25 S9-3] 销售退货正向试点（方案 A：交货单类别 return → 退货收货/检验链路）。
+    # 默认 false：启用前须先冻结试点规则 id/池名并补齐域 BO 的 origin_ref_fields/
+    # return_base_field 元数据；关闭即回退旧路径，不写逆向边/不改原正向池。
+    'DOC_FLOW_PILOT_SALES_RETURN': False,
 }
 
 

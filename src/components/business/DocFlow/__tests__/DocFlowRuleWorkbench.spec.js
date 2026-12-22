@@ -246,6 +246,8 @@ describe('DocFlowRuleWorkbench', () => {
     expect(anchor.findAll('option').map((o) => o.element.value))
       .toEqual(expect.arrayContaining(['explicit', 'auto']))
     await edgeKind.setValue('red_ink')
+    await flushPromises()
+    expect(wrapper.find('[data-test="flow-direction"]').text()).toContain('reverse')
     await wrapper.find('[data-test="schema-field-idem_key_fields"]').setValue('["qty"]')
     await flushPromises()
     const parsed = JSON.parse(wrapper.find('[data-test="rule-json"]').element.value)

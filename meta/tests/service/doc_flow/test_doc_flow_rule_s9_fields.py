@@ -103,6 +103,23 @@ def test_store_roundtrip_new_fields_and_normalize_defaults():
     assert legacy['origin_ref_fields'] == {}
 
 
+def test_s9_fields_normalize_roundtrip_and_hash_sensitivity():
+    base = normalize_rule_declaration(_base_rule(rule_id="s9-hash"))
+    assert normalize_rule_declaration(base) == base
+    hash0 = rule_content_hash(base)
+    variants = {
+        "edge_kind": "red_ink",
+        "reversal_anchor": "explicit",
+        "idem_key_fields": ["qty"],
+        "origin_ref_fields": {"doc_type": "status", "doc_id": "lot_no"},
+        "return_base_field": "qty",
+    }
+    for field, value in variants.items():
+        changed = dict(base)
+        changed[field] = value
+        assert rule_content_hash(changed) != hash0, field
+
+
 def test_v678_migration_upgrade_idempotent_and_rollback(tmp_path):
     from meta.migrations import v678__doc_flow_rule_s9_fields as v678
 

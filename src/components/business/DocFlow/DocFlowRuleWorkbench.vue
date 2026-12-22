@@ -95,6 +95,7 @@
           data-test="schema-fields"
         >
           <span>规则字段（schema 元数据驱动，含 S9 edge_kind/reversal_anchor/idem_key_fields/origin_ref_fields/return_base_field）：</span>
+          <span data-test="flow-direction">流向（只读派生）：{{ flowDirection }}</span>
           <label v-for="field in metaFields" :key="field.field">
             <span>{{ field.label || field.field }}</span>
             <select
@@ -445,6 +446,17 @@ async function selectRule(ruleId) {
     error.value = errMessage(e)
   }
 }
+
+// [L25 S9-4] flow_direction 只读派生（不落库；normal=forward，其余=reverse）
+const flowDirection = computed(() => {
+  try {
+    const parsed = JSON.parse(ruleJson.value || '{}')
+    const kind = String(parsed?.edge_kind || 'normal')
+    return kind === 'normal' ? 'forward' : 'reverse'
+  } catch (e) {
+    return 'forward'
+  }
+})
 
 function parseRuleJson() {
   try {
