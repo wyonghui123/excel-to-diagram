@@ -71,15 +71,15 @@
 | 编号 | 现状（证据） | 缺口 | 目标归属 |
 |---|---|---|---|
 | G1 | `check_hook/map_hook/create_hook` 存在于 `doc_flow_rule` schema/DDL/contract，但 `doc_flow_derive_engine.py` 只执行 `condition/transform/lookup_ref`；`app_loader.py` 标注 Phase 1 留空列位 | 声明合法但运行期不生效，管理层/使用方被误导 | §4.3 |
-| G2 | 平台默认规则内容主要散落在迁移 `v214/v215/v231/v363` 等；`app_registry.py` 启动时对 app.yaml `doc_flow.rules` 做 `upsert_rules`，覆盖声明字段；`plan-integration-p1p2-2026-11-16.md` §3.4 已记录重启覆盖阻塞 | 无单一版本化规则基线；直接修正会被启动冲掉 | §4.1 |
-| G3 | `doc_flow_api.py` 仅 `GET /rules`、`GET /sources`、`POST /derive`、`GET /edges`、`GET /trace`；前端仅 `DocFlowDerivePanel.vue` | 无规则保存/校验/试算/状态/回滚 API 与管理台；`publish_rule` 直接 upsert，无版本/审计 | §4.2、§4.5 |
+| G2 | 平台默认规则内容目前主要散落在迁移（如 `v279/v289/v363`；仓库内未发现 `app.yaml` 声明 `doc_flow`）；但 `app_registry._prepare_doc_flow` 保留“应用声明 `doc_flow.enabled` 时 upsert 规则”的启动路径，会覆盖声明字段（不改 `status`）；`plan-integration-p1p2-2026-11-16.md` §3.4 已记录重启覆盖阻塞 | 无单一版本化规则基线；只要应用声明规则，直接修正就会被启动冲掉 | §4.1 |
+| G3 | `doc_flow_api.py` 仅 `GET /rules`、`GET /sources`、`POST /derive`、`GET /edges`、`GET /trace`；前端仅有 `DocFlowDerivePanel.vue`、`DocFlowSourcePicker.vue`、`DocFlowTracePanel.vue`（`src/services/domain/X1/docFlowService.js`） | 无规则保存/校验/试算/状态/回滚 API 与 Copy Control 规则工作台；`publish_rule` 直接 upsert，无版本/审计 | §4.2、§4.5 |
 | G4 | `doc_flow_lookup_store.py` 手写 `CREATE TABLE`；无 schema YAML、无 `tenant_id`；`customizing_package.py` 的 `doc_conversion` 仅覆盖 `doc_flow_rule` | 码表不可租户覆盖、不可打包、漂移；`lookup_ref` 只校验非空码表名 | §4.4 |
 | G5 | `doc_conversion_contract.py` 未校验 `pool`、`target_line_bo`、`head_fk_field`、`display_fields`；表达式只做语法检查；无规则冲突检测与试算 | 错配置可发布，运行期才暴露；无法安全自服务配置 | §4.2 |
 | G6 | `doc_flow_rule_store.py` 保留手写 `RULE_TABLE_DDL`/`_ADDED_COLUMNS`；`v621` 另有一份 DDL；YAML schema 一份 | 新增字段需改多处，存在漂移风险 | §4.6 |
 | G7 | `/edges`、`/trace` 调 `_forbidden`；`/derive` 仅 `login_required` 后直接服务层写入 | 可能绕过源读/目标创建权限，读写接口边界不一致 | §4.5 |
-| G8 | 26 个服务文件仍含专属 `create_from_*`；CAP-10 一期只抽共用 helper；`TODO_LONGTERM.md` 20.4 备注字段映射声明式化列二期 | 新单据类型接入仍写专属 Python；规则元数据只覆盖通用 `/derive` | §4.7 |
-| G9 | `source_doc_type/target_doc_type/source_line_type/target_line_type` 仅在 schema/store/upsert 出现，服务/派生引擎/API 未消费（grep 无运行期读取） | 文档类型映射/过滤是 BOTP/用友/SAP 核心配置，本平台声明了但不生效；不能按单据类型/行类型筛选或映射目标类型 | §4.9.1 |
-| G10 | `merge_key` / `merge_strategy` 仅在 schema/store 出现；`doc_flow_batch_engine.py` 统一只使用 `split_key`，且分组后无聚合操作（sum/avg/count/min/max/join）、排序策略缺失 | 多单合并/分录合并无法按字段级聚合口径落地；规则出现“声明但不消费”的死字段 | §4.9.3 |
+| G8 | 18 个服务文件仍含专属 `create_from_*`（`grep -rl 'def create_from_' meta/services`）；CAP-10 一期只抽共用 helper；`TODO_LONGTERM.md` 20.4 备注字段映射声明式化列二期 | 新单据类型接入仍写专属 Python；规则元数据只覆盖通用 `/derive` | §4.7 |
+| G9 | `source_doc_type/target_doc_type/source_line_type/target_line_type` 在 contract 仅校验租户 `type_definitions` 存在性（`doc_conversion_contract.py` L297-312），但 `doc_flow_service.py`/派生引擎/API 无运行期消费 | 只校验字典存在、不参与运行期过滤或目标类型映射；BOTP/用友/SAP 核心配置在本平台不生效 | §4.9.1 |
+| G10 | `merge_key/merge_strategy` 在 contract 仅校验结构/枚举（`doc_conversion_contract.py` L196-199、L288-295），`doc_flow_batch_engine.py` 实际只消费 `split_key`，分组后无字段级聚合、无排序、无字段消费者守卫 | 多单/多行合并无法按声明聚合口径落地；声明值可发布但运行期被忽略（伪元数据） | §4.9.3 |
 | G11 | 规则只有单条 `condition`；无选单/追加选单过滤（filter/only-filter）、无排序策略、无有序表单服务策略、无尾差策略 | 头部产品把“选单条件、排序、表单服务、尾差”作为一等策略；当前只能靠专属 Python 或单表达式硬拼 | §4.9.2/§4.9.4/§4.9.6 |
 | G12 | `doc_conversion_contract` 校验字段存在性但不校验源/目标字段类型兼容性；无 translator/单位换算标准声明层；自定义字段/特征组映射无专门校验 | 参照→文本、数值→文本、单位换算、特征组等映射在发布期不可判定，运行期静默转空或报错 | §4.2/§4.9.1 |
 | G13 | 仅有平台基线 + 租户整条覆盖；无“平台/集团/组织”多级作用域、无规则扩展层（基线→扩展→override）与 XML/JSON 可迁移视图；UI 无继承/差异展示 | 对标产品支持多级作用域、扩展包/扩展编辑、XML 视图；当前租户只能整条复制，升级基线后难以维护差异 | §4.9.5 |
@@ -172,6 +172,8 @@ rules:
 | 单据/行类型 | `source_doc_type/target_doc_type/source_line_type/target_line_type` 非空时必须是可解析的 BO/单据类型编码或字典值；运行期消费（见 §4.9.1），不得继续只存储不消费 | `DOC_FLOW_RULE_INVALID` |
 | 聚合/排序声明 | `aggregation` op 仅允许 `sum/avg/count/min/max/join`；`source_field` 存在且目标字段存在；旧 `merge_key/merge_strategy` 非默认值必须迁移或按 §4.9.3 报错，不能静默忽略 | `DOC_FLOW_RULE_INVALID` |
 
+> 基线已有校验（SSOT 引用 `doc_conversion_contract.py`）：`rule_id/source_bo/target_bo` 必填、`direction/merge_strategy` 枚举、源/目标 BO 存在、`source_qty_field/target_qty_field/field_map/copied_fields/transform/lookup_ref/split_key/merge_key` 字段存在、表达式语法、`source_doc_type` 等四类单据/行类型在 `type_definitions` 存在、hook 在 `rule_extensions` 注册。上表只列需补强或改变运行期语义的检查项，避免把目标当现状。
+
 **试算/解释接口（纯只读）**：
 
 - `POST /api/v2/doc-flow/rules/validate`：入参 `{rule}`，返回 `{ok, issues, normalized_rule, rule_hash, dependencies, conflicts}`，不写库。
@@ -184,15 +186,17 @@ rules:
 
 1. 规则解析/权限/幂等检查；
 2. 源行读取、数量与必要字段校验；
-3. 声明式映射：直拷 → `field_map` → `transform` / `lookup_ref` → `target_data`；
-4. `map_hook`（若声明）：入参含 source/head/target 候选/规则/租户上下文；返回 `{fields: dict, issues?: []}`；只能写目标 BO 元数据声明字段，结果再次按目标字段类型/只读/必填校验，失败拒绝该行/整单回滚；
-5. 目标头/行创建、取号、写边（既有 `doc_flow_conversion` 助手）；
-6. `create_hook`（若声明）：事务内、目标行存在后调用；可返回 `{patches: [{target:'header'|'line', id, fields}], issues?: []}`，仅允许目标字段白名单 patch；禁止 commit/外部 IO/跨租户访问；抛错或校验失败触发事务回滚（边/目标/取号回滚由既有事务保证）；
-7. 统一提交。
+3. `check_hook`（若声明）：纯只读校验，入参含源/头/规则/租户上下文，返回 `{allowed: bool, issues[]}`；`allowed=false` 时拒绝派生，不写任何业务数据（未注册/加载失败直接 fail-closed）；
+4. 声明式映射：直拷 → `field_map` → `transform` / `lookup_ref` → `target_data`；
+5. 有序 `form_services`（§4.9.4，若声明）；与声明式映射同事务、仅做行级字段变换；
+6. `map_hook`（若声明）：入参含 source/head/target 候选/规则/租户上下文；返回 `{fields: dict, issues?: []}`；只能写目标 BO 元数据声明字段，结果再次按目标字段类型/只读/必填校验，失败拒绝该行/整单回滚；
+7. 目标头/行创建、取号、写边（既有 `doc_flow_conversion` 助手）；
+8. `create_hook`（若声明）：事务内、目标行存在后调用；可返回 `{patches: [{target:'header'|'line', id, fields}], issues?: []}`，仅允许目标字段白名单 patch；禁止 commit/外部 IO/跨租户访问；抛错或校验失败触发事务回滚（边/目标/取号回滚由既有事务保证）；
+9. 统一提交。
 
-`check_hook` 在第 2 步与第 4 步之间执行（纯只读，入参同源/规则上下文，返回 `{allowed: bool, issues[]}`；`allowed=false` 时拒绝派生，不写任何业务数据）。若担心旧规则误用，先在候选实现中将 `check_hook` 作为创建前校验，与 `map_hook` 一并接入 S5。
+> 顺序为唯一真源：`check_hook` 在映射前；`form_services` 在声明式映射后、`map_hook` 前；`create_hook` 在目标创建后、提交前。§4.9.4 的管线顺序引用本节，不另立第二份。
 
-**注册表**：复用 `rule_extensions` / 现有 hook 注册机制，新增明确 kind：`doc_flow_check_hook`、`doc_flow_map_hook`、`doc_flow_create_hook`；每项实现固定 callable 协议；注册表声明 owner/版本/说明；未注册或加载失败运行期 fail-closed（`DOC_FLOW_HOOK_UNAVAILABLE`）。不允许通过租户包注册/上传代码。
+**注册表**：当前 contract 通过 `rule_extensions` 的 `doc_flow_hook` 单项注册校验 hook 引用；S5 细分为三个明确 kind：`doc_flow_check_hook`、`doc_flow_map_hook`、`doc_flow_create_hook`（兼容读取旧 kind，避免破坏已注册扩展）；每项实现固定 callable 协议；注册表声明 owner/版本/说明；未注册或加载失败运行期 fail-closed（`DOC_FLOW_HOOK_UNAVAILABLE`）。不允许通过租户包注册/上传代码。
 
 **兼容**：已有内置空值/缺省 hook 如无需执行可不注册；旧规则无 hook 字段保持原行为。
 
@@ -268,7 +272,7 @@ published(revision) --rollback--> 新 version_no 复制旧 snapshot 并发布
 | `POST /derive`（既有） | 现有行为不变；新增权限检查 | 源 BO 读 + 目标 BO 创建 |
 | `GET /edges` / `GET /trace`（既有） | 保持现有权限与形状 | 现规则 |
 
-- **错误码**（沿用现有 API error 结构，错误响应含 `error_code + fix_hint`）：`DOC_FLOW_RULE_INVALID`、`DOC_FLOW_RULE_NOT_FOUND`、`DOC_FLOW_RULE_VERSION_CONFLICT`、`DOC_FLOW_RULE_NOT_ACTIVE`、`DOC_FLOW_LOOKUP_MISSING`、`DOC_FLOW_HOOK_UNAVAILABLE`、`DOC_FLOW_FORBIDDEN`、`DOC_FLOW_SIMULATION_FAILED`；`details.issues` 使用 `{path, code, message, severity}`。
+- **错误码**：沿用既有 `DOC_FLOW_*` 错误结构与 `DOC_FLOW_FORBIDDEN` 等既有码（错误响应含 `error_code + fix_hint`）；生命周期/校验补充的稳定码至少包括 `DOC_FLOW_RULE_INVALID`、`DOC_FLOW_RULE_NOT_FOUND`、`DOC_FLOW_RULE_VERSION_CONFLICT`、`DOC_FLOW_RULE_NOT_ACTIVE`、`DOC_FLOW_LOOKUP_MISSING`、`DOC_FLOW_HOOK_UNAVAILABLE`、`DOC_FLOW_SIMULATION_FAILED`；`details.issues` 使用 `{path, code, message, severity}`。
 - **权限落地**：规则/码表管理复用现有权限体系新增资源权限（具体权限码在权限 owner 处登记；建议 `doc_flow_rule:manage`、`doc_flow_lookup:manage`）；`/derive`/`/simulate` 必须用与 `/edges`/`/trace` 相同的 `_forbidden`/权限 helper 做源读、目标创建断言，服务层再加次级断言（防绕过）。
 - **UI（P1 交付最小工作台）**：在现有业务菜单/扩展点增加 Copy Control 页面：
   - 规则列表（筛选 source/target/pool/status/覆盖层）+ 详情抽屉（元数据字段编辑、JSON 高级字段）；
@@ -353,7 +357,7 @@ published(revision) --rollback--> 新 version_no 复制旧 snapshot 并发布
 
 - 规则新增 additive 字段 `form_services`（有序数组）：`[{"service": "<registered_service_code>", "params": {...}, "enabled": true}]`。
 - 服务注册表：仅平台注册的内置代码服务（如字段赋值/常量、表达式计算、单位换算、税额/金额重算等；首批清单在 S7 评审冻结），每个服务声明 `code/params_schema/allowed_fields/order_constraints`；禁止租户上传脚本。
-- 执行顺序固定：声明式映射（直拷→field_map→transform→lookup_ref→target_data）→ `form_services` 按声明顺序 → `map_hook` → 目标创建/取号/写边 → `create_hook`；所有步骤在同一事务内；任一步校验失败整单回滚。
+- 执行顺序引用 §4.3 唯一管线：`check_hook` → 声明式映射（直拷→field_map→transform→lookup_ref→target_data）→ `form_services` 按声明顺序 → `map_hook` → 目标创建/取号/写边 → `create_hook`；所有步骤在同一事务内；任一步校验失败整单回滚。
 - 校验：未知服务码/非法参数/目标字段不存在/顺序冲突拒绝发布；`simulate` 逐行返回各 service 前后字段变化/命中记录；不得依赖外部 IO 或跨租户访问。
 
 #### 4.9.5 扩展层、基线版本与差异视图（P1）
@@ -413,6 +417,7 @@ published(revision) --rollback--> 新 version_no 复制旧 snapshot 并发布
 | AC-17 | 选单/追加过滤与排序 | `selection_conditions.select/append` 与 `sort_by` 在选单查询/批处理中生效；追加选单选单不重复消耗；非法表达式/字段发布拒绝 | S7 |
 | AC-18 | 合并聚合 | 多源/多行合并按 `aggregation` 输出 sum/avg/count/min/max/join；分组/行序确定；数量/金额守恒或明确 warning；simulate 展示聚合结果 | S7 |
 | AC-19 | 表单服务/扩展层 | `form_services` 按声明顺序执行且前后字段可解释；未知服务/非法参数拒绝；base_version 与基线 diff 正确显示、不自动覆盖租户覆盖；JSON/XML 快照往返一致 | S7 |
+| AC-20 | 字段类型兼容与自定义字段映射 | 源/目标字段类型按兼容矩阵校验；不兼容或缺少显式 translator/单位换算声明时发布拒绝；自定义字段/特征组字段能按元数据解析并参与映射校验 | S2/S7 |
 
 **建议验证入口**（落码后）：
 
@@ -455,7 +460,7 @@ published(revision) --rollback--> 新 version_no 复制旧 snapshot 并发布
 - `meta/services/doc_flow_service.py`
 - `meta/core/customizing_package.py`
 - `meta/services/rule_package_delivery_service.py`
-- `src/components/business/DocFlow/DocFlowDerivePanel.vue`、`src/api/docFlowService.js`
+- `src/components/business/DocFlow/DocFlowDerivePanel.vue`、`DocFlowSourcePicker.vue`、`DocFlowTracePanel.vue`、`src/services/domain/X1/docFlowService.js`
 - `docs/adr/ADR-0003-customizing-transport-and-doc-conversion-boundary.md`
 - `docs/specs/spec-integration-module-2026-11-15.md`
 - `docs/specs/plan-integration-p1p2-2026-11-16.md`
