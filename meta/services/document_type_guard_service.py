@@ -29,7 +29,12 @@ STATUS_ACTIVE = 'active'
 STATUS_DRAFT = 'draft'
 
 #: 引用类型字典的列名（用于删除保护扫描）
-_TYPE_REFERENCE_FIELDS = (DOCUMENT_TYPE_FIELD, LINE_TYPE_FIELD, DEFAULT_TYPE_FIELD)
+_TYPE_REFERENCE_FIELDS = (
+    DOCUMENT_TYPE_FIELD,
+    LINE_TYPE_FIELD,
+    DEFAULT_TYPE_FIELD,
+    'project_type_id',
+)
 
 #: 业务单据头的语义类别；单据类型维度表（控制参数取值 / 行类型分配）不属此类
 BUSINESS_DOCUMENT_CATEGORY = 'business_document'

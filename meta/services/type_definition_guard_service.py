@@ -44,6 +44,7 @@ _REFERENCE_TABLES = (
     ('sales_order_lines', 'line_type_id', '销售订单行'),
     ('requisitions', 'document_type_id', '采购申请'),
     ('type_definitions', 'default_type_id', '其他类型的默认行类型'),
+    ('projects', 'project_type_id', '项目'),
 )
 
 

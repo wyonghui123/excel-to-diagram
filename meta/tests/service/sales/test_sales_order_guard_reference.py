@@ -461,6 +461,13 @@ class TestTypeDefinitionDeleteGuard:
         with pytest.raises(TypeDefinitionGuardError):
             TypeDefinitionGuardService(ds).validate_delete(101)
 
+    def test_reject_when_referenced_by_projects(self):
+        ds = _ds(refs={'projects': {1: 2}})
+        with pytest.raises(TypeDefinitionGuardError) as e:
+            TypeDefinitionGuardService(ds).validate_delete(1)
+        assert e.value.rule == 'referenced_in_use'
+        assert '2 条' in str(e.value)
+
     def test_allow_when_unreferenced(self):
         assert TypeDefinitionGuardService(_ds()).validate_delete(999) is None
 
