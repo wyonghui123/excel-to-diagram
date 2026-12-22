@@ -1,11 +1,12 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 627 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 628 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (492)
+## （根目录） (493)
 
+- [主数据身份与角色模型单一事实规格（Identity & Role SSOT，2026-12-22）](spec-masterdata-identity-role-ssot-2026-12-22.md) · 387 行 · 2026-12-22
 - [企业级主数据治理与跨域边界实施规格（EM-P0 / EM-P1）](spec-masterdata-enterprise-followup-2026-12-18.md) · 696 行 · 2026-12-22
 - [主数据对象模型单一事实实施规格（Domain SSOT，2026-12-22）](spec-masterdata-domain-ssot-2026-12-22.md) · 378 行 · 2026-12-22
 - [研究：项目管理（PS）主数据与治理 —— 头部产品对比](research-ps-masterdata-head-products-2026-12-21.md) · 190 行 · 2026-12-22
