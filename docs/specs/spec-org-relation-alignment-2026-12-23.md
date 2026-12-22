@@ -5,6 +5,7 @@
 > 上游依据：
 > - [spec-org-domain-unification-2026-12-18.md](spec-org-domain-unification-2026-12-18.md) v1.8 §1.2、§2.3/§2.6/§2.8、§8（OMC）、§9（S1~S10 / D-OD9~D-OD12）、§12（元数据键）
 > - [spec-relation-declaration-contract-2026-12-22.md](spec-relation-declaration-contract-2026-12-22.md)（REL-C-01..14 / `target_constraint` / 覆盖与豁免）
+> - [research-org-relation-alignment-head-products-2026-12-23.md](research-org-relation-alignment-head-products-2026-12-23.md)（头部产品组织关系对齐对标，2026-12-23）
 > - 本轮全量 `meta/schemas/*.yaml`、`meta/schemas/generated_schema.sql`、`meta/services/org_*`、`meta/services/recruiting_service.py` 扫描
 > 范围：组织/组织单元/法人实体引用对齐、组织负责人与汇报线关系归属、多态组织引用契约、组织相关豁免与门禁加固
 > 非目标：不物理合并 `org` / `org_unit`；不新增组织表；不改权限判定来源；不重写业务服务与数据迁移；不改变业务单据的既有组织作用域语义
@@ -40,6 +41,9 @@
 8. 门禁：新增 ORG-REL-01..05 规则进入 ssot_lint 的 org pack（不新增 pack），
    full/fast 与 pre-commit 一致；故障注入覆盖 target=view、错 target、未声明 discriminator、
    投影直写、通用豁免复活；验收要求 DDL snapshot 零漂移、生成物 --check 全绿。
+9. 头部产品校准：禁止新业务引用新增通用 (entity,id) 多态（D-ORA-09）；人员主管解析模式
+   必须显式声明、禁止部门负责人/岗位/任职模式隐式混用（D-ORA-10）；组织默认法人与
+   雇佣法人可不同，差异走 parity 报告而非硬约束（D-ORA-11）。
 ```
 
 ---
@@ -137,6 +141,9 @@ OD S5 列出的 `(org_entity, org_id)` / `(assignee_type, assignee_id)` 载体�
 | D-ORA-06 | 多态引用使用“同一 source_field 的多条关系 + `discriminator: {field, value}`”表达目标选择，配套声明式守卫；不生成 FK；删除用 restrict + 周期 orphan 检查 | 补齐现有 `role_constraint/target_constraint` 无法表达源行 discriminator 的能力缺口；符合 D-OD11 |
 | D-ORA-07 | 历史快照/兼容投影不新增实时关系（`org_entity_version.manager_ref`、`purchase_*_legal_entity_id` 等），但必须显式 `snapshot_source`/`projection_source` 与具体豁免/说明；禁止通用基线豁免覆盖组织引用 | 快照与实时引用职责不同；同时满足 MD-META 豁免 owner/expiry 治理 |
 | D-ORA-08 | 组织关系规则以 `ORG-REL-01..05` 进入 `ssot_lint` 的 `org` pack（不新增 pack），并纳入 pre-commit/full 统一报告 | 复用 MD-META P2 单报告出口与 fail-closed 门禁，避免另起 lint 孤岛 |
+| D-ORA-09 | 禁止新业务引用新增通用 `(entity, id)` 多态字段；新业务引用必须使用具体语义字段并指向具体目标。通用多态仅保留给基础设施/横切角色表（`org_role_assignment`、`org_hierarchy_node`、`org_adjustment_item`、`org_entity_version`）并配 discriminator | 头部产品业务字段以强类型引用为主；通用多态只用于角色/范围等横切关系（见对标研究 §3.2） |
+| D-ORA-10 | 人员主管解析模式必须显式声明/选择，禁止把部门负责人、岗位汇报、任职主管、指定人员模式隐式混用；投影/读侧由 facade 按声明模式解析；`assignment_supervisor` 方向沿用 OD S11 | 飞书 `report_mode_type` 明确四种模式；Oracle/Workday 以 Assignment/Position 为事实；避免隐式解析导致口径不可审计 |
+| D-ORA-11 | 不强制 `org_unit.legal_entity_id == employment.legal_entity_id`：前者是组织默认法人属性，后者是雇佣法人事实；允许 global/secondment 差异，用 parity 报告/业务规则校验而非混写或硬约束 | SF 强一致约束不适用于我方多雇佣/全球派遣场景（对标研究 §1.3/§3.2） |
 
 ---
 
@@ -297,6 +304,7 @@ relations:
 | ORG-ALIGN-P2-1 | 新增/更新测试：`test_org_relation_alignment.py`（规则 ORG-REL-01..05 正反例）、relation contract discriminator 测试、guard 故障注入（直写投影、错多态目标、删除 restrict、orphan）、schema 元数据断言（target/constraint/enforcement/semantic_role） | 测试全绿；故意破坏任一 target/constraint/discriminator/豁免即失败 |
 | ORG-ALIGN-P2-2 | 全量门禁回归：`ssot_lint --json`、`declaration_gate --json`、`metadata_model_lint`、`masterdata_relation_lint`、`sync_schema --check --against snapshot --tracked-only`、全部生成物 `--check`、`test.py` 相关套件 | 全绿且 `checks` 不减少；报告字段契约不变 |
 | ORG-ALIGN-P2-3 | 更新父规格 §P1-1 勾选与实施记录、OD 关联任务注记（OMC-P1-4/P1-5 已合并范围）、索引重生 | 文档状态与代码一致 |
+| ORG-ALIGN-P2-4 | parity 报告/测试：`org.manager_id` ↔ `org_role_assignment` 有效 manager、`org_unit.manager_employee_id` ↔ `org_role_assignment`、`position.reports_to_position_id` ↔ `position_hierarchy_edge`、`employee.manager_employee_id` ↔ 主职 `assignment`/未来 `assignment_supervisor`；`org_unit.legal_entity_id` 与 `employment.legal_entity_id` 差异作为显式报告（global/secondment 例外）；新增业务多态检测（D-ORA-09）与主管解析模式一致性检查（D-ORA-10） | parity 报告 0 意外差异；差异用例可复现；SF 式双口径漂移可被测试捕获 |
 
 ---
 
@@ -343,6 +351,9 @@ python d:\filework\test.py --root d:\filework\mgi-impl-worktree --file meta/test
 | 删除被角色/版本/层级节点/调整行引用的组织 | 删除 restrict 拒绝 |
 | `purchase_legal_entity_id` 等快照缺 `snapshot_source` 或豁免缺 owner/expiry；使用通用“存量主数据引用字段未建模关系”豁免 | ORG-REL-05 / ssot_lint 豁免台账 ERROR |
 | 新增 `(org_entity, org_id)` 多态字段但无关系/守卫 | ORG-REL-04 ERROR |
+| 新业务单据新增通用 `(entity,id)` 多态组织引用而非具体语义字段 | ORG-REL-04 / D-ORA-09 ERROR（仅基础设施/角色表白名单） |
+| 主管解析模式未显式声明，或部门负责人/岗位/任职/指定人员模式隐式混用 | ORG-REL-03 / D-ORA-10 ERROR |
+| `org_unit.legal_entity_id` 与 `employment.legal_entity_id` 不一致（非 global/secondment 例外） | parity 报告告警 + 业务规则校验；不得通过硬约束/自动改写混写 |
 
 ---
 
@@ -353,3 +364,27 @@ python d:\filework\test.py --root d:\filework\mgi-impl-worktree --file meta/test
 - 不改变权限解析来源与 `org_data_permissions` 权限模型；只升级其豁免说明。
 - 不重写 `org_role_assignment`/`org_unit.manager_employee_id` 的服务写入逻辑；仅使其声明、投影来源与守卫一致。
 - 与 OMC-P1-4/P1-5 范围重叠项（删除 restrict、`projection_source` 补齐、schema-true 夹具）按本规格验收标准合并执行，避免重复改动同一字段。
+
+---
+
+## 9. 头部产品对标结论（2026-12-23）
+
+> 完整分产品研究、来源与矩阵见 [research-org-relation-alignment-head-products-2026-12-23.md](research-org-relation-alignment-head-products-2026-12-23.md)。
+
+**对标摘要**
+
+| 产品 | 关键做法 | 对我方规格的校准 |
+|---|---|---|
+| Workday | Supervisory Org 承载 Position/任用；组织由经理 Position 管理；Role Assignment 支持 Manager/HR Partner 等组织角色；Company/Cost Center 等独立组织类型 | 支持 `org`/`org_unit` 分表、`org_role_assignment` canonical、投影只读；Position 归属/汇报必须显式关系 |
+| Oracle HCM | Legal Entity 独立法律主体；HCM Tree 分层 Legal Employer/BU/Department；Assignment 为核心事实并承载主管关系 | 支持 `employment.legal_entity_id` + `assignment.org_unit_id` 双源与 OD S11 `assignment_supervisor` 方向；法人引用须约束 |
+| SAP SuccessFactors | Legal Entity 最高 Foundation Object 且 1:1 company code；Position 的 Legal Entity 需与 Job Info 一致；Job Info 与 Position/Matrix 存在双口径漂移风险 | 不盲抄“Position 法人必须等于雇佣法人”（我方支持多雇佣/全球派遣，D-ORA-11）；但必须做 parity（ORG-ALIGN-P2-4） |
+| Dynamics 365 | Position 属于 Department、Reports-to Position；Position hierarchy types 表达多层级/矩阵 | 支持 `position_hierarchy_edge` canonical + `position.reports_to_position_id` 投影；`position.org_unit_id` 必须建关系 |
+| 北森 | 多维组织并行；任职记录承载任职部门/任职机构/直线/虚线经理/是否部门负责人；区间化 | 支持组织/法人分离、投影/快照只读与区间化；组织负责人不落组织表可写列 |
+| 飞书 People | 部门/公司/地点/成本中心/自定义组织；`manager_type` 实线/虚线/第二实线；`report_mode_type` 按部门负责人/职务/岗位/指定人员解析 | 新增 D-ORA-10：严禁隐式混用解析模式；读侧走 facade；角色/负责人投影派生 |
+
+**由对标新增/强化的要求**
+
+1. **D-ORA-09**：仅基础设施/角色表允许通用多态；业务字段必须具体语义化并指向具体实体，加入 ORG-REL-04 校验与测试。
+2. **D-ORA-10**：主管解析模式显式化；现有投影只作为 canonical 的只读视图，未来 `assignment_supervisor` 为人员汇报主模型，不在本规格另造第二张汇报表。
+3. **D-ORA-11 + ORG-ALIGN-P2-4**：`org_unit.legal_entity_id` 与 `employment.legal_entity_id` 语义不同，允许 global/secondment 差异；通过 parity 报告与业务规则校验，不做混写/硬约束。
+4. **投影 parity 必须落地**：四类负责人/汇报投影与 canonical 的 parity 测试/作业（P2-4）与声明门禁同等重要，避免 SF 式双口径漂移。
