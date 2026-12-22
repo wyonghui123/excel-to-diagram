@@ -125,7 +125,7 @@ repos:
         entry: python -m meta.tools.declaration_gate
         language: system
         pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/core/declaration_(schema|consumers)\.py)$
+        files: ^(meta/schemas/.*\.ya?ml|meta/core/declaration_(schema|consumers)\.py|meta/core/relation_contract\.py)$
         stages: [pre-commit]
 
       # 8a. Party 合并引用注册表漂移检查（schema relations[].merge_policy -> generated）
@@ -165,7 +165,7 @@ repos:
         entry: python -m meta.tools.ssot_lint --fast
         language: system
         pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/config/(org|identity)_domain\.yaml|meta/core/(org_domain|org_guards|guard_registry|transition_engine|yaml_loader|declaration_(schema|consumers)|legacy_registry)\.py|meta/tools/(ssot_lint|metadata_model_lint|org_model_lint|validate_ui_view_config|declaration_gate|org_domain|masterdata_relation_lint|legacy_registry)\.py|meta/migrations/v\d+__.*(enums|employee_master).*\.py)$
+        files: ^(meta/schemas/.*\.ya?ml|meta/config/(org|identity)_domain\.yaml|meta/config/artifact_registry\.yaml|meta/generated/.*|meta/core/(org_domain|org_guards|guard_registry|transition_engine|yaml_loader|declaration_(schema|consumers)|legacy_registry|relation_contract|schema_generator)\.py|meta/core/interceptors/declarative_guard_interceptor\.py|meta/tools/(ssot_lint|metadata_model_lint|org_model_lint|validate_ui_view_config|declaration_gate|org_domain|masterdata_relation_lint|legacy_registry)\.py|meta/migrations/v\d+__.*(enums|employee_master).*\.py)$
         stages: [pre-commit]
 
       # 9. docs/specs 索引重生（438 篇；只在 specs 变更时跑，约 0.3s）

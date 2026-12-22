@@ -58,12 +58,16 @@ IDENTITY_SNAPSHOT_FIELDS = {
     'employee': ('name',),
     'user': ('display_name',),
 }
-VALID_CARDINALITIES = frozenset({'N:1', '1:N', '1:1', 'N:M'})
-VALID_ENFORCEMENTS = frozenset({'database', 'application', 'virtual'})
-VALID_MERGE_POLICIES = frozenset({
-    'redirect', 'account_relation', 'relation_dedupe', 'person_extension',
-    'role_via_subject', 'preserve_history', 'exempt',
-})
+from meta.core.relation_contract import (
+    CARDINALITY_VALUES,
+    ENFORCEMENT_VALUES,
+    MERGE_POLICIES,
+)
+
+#: 兼容导出：枚举常量唯一来源 meta.core.relation_contract（MD-META-07）
+VALID_CARDINALITIES = frozenset(CARDINALITY_VALUES)
+VALID_ENFORCEMENTS = frozenset(ENFORCEMENT_VALUES)
+VALID_MERGE_POLICIES = frozenset(MERGE_POLICIES)
 PARTY_TARGETS = frozenset({'party', 'party_relation', 'person_profile'})
 # [SSOT-G2 2026-12-22] 身份域同名歧义引用字段 -> 必须声明 semantic_role
 IDENTITY_SEMANTIC_ROLE_FIELDS = {

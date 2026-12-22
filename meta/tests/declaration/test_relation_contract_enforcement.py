@@ -65,7 +65,8 @@ def test_relation_guard_enforces_role_and_target_constraints():
                 return ([{'hit': 1}]
                         if params and params[0] == 11
                         and 'scope_status' in text
-                        and 'active' in params else [])
+                        and 'active' in params
+                        and 'person' not in params else [])
             return []
 
     relation = types.SimpleNamespace(
@@ -86,6 +87,17 @@ def test_relation_guard_enforces_role_and_target_constraints():
     rejected = guard_registry.relation_target_exists(ctx(12))
     assert rejected.ok is False
     assert rejected.rule == guard_registry.GET_RELATION_TARGET_MISSING
+
+    # AND 语义：role_constraint + target_constraint 同时满足才通过
+    relation.role_constraint = {'field': 'party_type', 'value': 'organization'}
+    context = guard_registry.GuardContext(
+        object_id='child', action='crud_create',
+        params={'party_id': 11}, old_data={}, data_source=_DS(),
+        meta_object=meta_object,
+        declaration={'params': {'relation_id': 'child_to_party'}})
+    assert guard_registry.relation_target_exists(context).ok is True
+    relation.role_constraint = {'field': 'party_type', 'value': 'person'}
+    assert guard_registry.relation_target_exists(context).ok is False
 
 
 def test_declarative_guard_auto_binds_and_dedups_application_relations():

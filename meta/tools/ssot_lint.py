@@ -251,6 +251,10 @@ def _collect_exemption_ledger(root: Path,
     for item in (packs.get('org') or {}).get('exemptions') or ():
         if not isinstance(item, dict):
             continue
+        # L-M8 豁免已迁移为字段级 relation_exempt_reason，由下方 schema 扫描
+        # 统一按声明载体计数，避免同一事实重复入账。
+        if str(item.get('rule') or '') == 'L-M8':
+            continue
         add(str(item.get('rule') or ''), str(item.get('object') or ''),
             str(item.get('path') or ''), item.get('reason'),
             'code:meta/tools/metadata_model_lint.py')
