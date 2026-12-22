@@ -1,7 +1,7 @@
 # DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）
 
 > 日期：2026-12-22
-> 状态：v2.6（S9-0 决策冻结 + S9-1 只读基础落码；§11 待办细化方案；S9-2 写入路径按 §10 前置缺口阻断，未改规则 schema/边表列语义/迁移）
+> 状态：v2.7（S9-0 决策冻结 + S9-1 只读基础落码；§11 待办细化方案含 S9-5 通用派生/调整 UI；S9-2 写入路径按 §10 前置缺口阻断，未改规则 schema/边表列语义/迁移）
 > 依据：[spec-doc-flow-metadata-platform-2026-12-22.md](./spec-doc-flow-metadata-platform-2026-12-22.md)、[spec-doc-flow-single-fact-model-2026-11-05.md](./spec-doc-flow-single-fact-model-2026-11-05.md)、[spec-doc-flow-end-to-end-2026-11-05.md](./spec-doc-flow-end-to-end-2026-11-05.md)、[spec-doc-flow-header-trace-2026-11-12.md](./spec-doc-flow-header-trace-2026-11-12.md)
 > **单一事实优先级（v2.3 修订）**：`spec-doc-flow-single-fact-model` 的 D1–D8 / R-SF-03/04/06/07/08/12（模型目标） > 本文目标契约 > 现有代码实现。现状 `doc_flow_reversal.py` 的 `status='reversed'` 原地翻转、级联红字子边、依赖 `derive_key` 字符串前缀等，属于**尚未完全迁移的 legacy 基线**；S9 新能力不得继续扩大对这些 legacy 行为的依赖，须在 S9-0 登记并对齐/给迁移前置条件。
 
@@ -509,13 +509,96 @@
 3. **试点域**：销售退货（方案 A：交货单类别 return）→ 退货收货/检验链路；在 kickoff 冻结试点规则 id、池名与 `platform_baseline` 声明，使用 feature flag 切换并保留旧路径回退；贷项红字由 S9-2 的 `red_ink` 规则从原发票/退货单触发，退货链不自动回指原池。
 4. **验收**：AC-RR-09/10/11/13/18；缺引用/超退/跨池/跨租户/循环拒绝；新旧服务输出/边/金额/数量 parity；flag 回退测试。
 
-### 11.5 S9-4 UI 与收口
+### 11.5 S9-4 规则配置 UI 与逆向/退货面板收口
 
 - `DocFlowRuleWorkbench.vue`：`edge_kind`/`reversal_anchor`/`idem_key_fields`/`origin_ref_fields`/`return_base_field` 控件与枚举选项由 schema/contract 元数据接口提供（禁止 Vue 与后端双份枚举）；`flow_direction` 只读派生展示；校验 `fix_hint`/错误码文案统一映射。
-- 只读面板：调用已有 `metrics/query`、`reversal/preview`、`returnable/preview`；展示可冲/可退/池前后/下游阻断/warning；追溯链接带原边/原单引用；无动画/图表也可先表格。
+- 只读面板：调用已有 `metrics/query`、`reversal/preview`、`returnable/preview`；展示可冲/可退/池前后/下游阻断/warning；追溯链接带原边/原单引用；无动画/图表也可先表格。配置工作台仅做规则配置，不承担业务生单/调整；业务侧的通用派生与调整见 §11.6（S9-5），两者共享只读预览组件与文案映射。
 - 测试：Vitest 覆盖字段渲染/提交/只读派生/错误提示；API 契约测试；`check_agent_knowledge --strict`。
 
-### 11.6 S8 四个 manual pending 门禁（不落运行逻辑）
+### 11.6 S9-5 通用推拉生单与编辑调整工作台 UI（新增细化）
+
+#### 11.6.1 目标与边界
+
+- 一个**规则驱动 + BO 元数据驱动**的通用业务工作台，覆盖：下推（push）、拉单（pull）、追加来源（append）、生单时目标字段/数量编辑、生单前零写入预览、生单后追加补偿式调整、以及逆向/退货预检入口；不按 BO 写死页面。
+- **回写原则不变**：所有数量/来源/调整事实只追加到 `doc_flow_edges`；已生成目标行的普通业务字段编辑仍走各 BO 自身表单；影响边事实的修改（改量、删行、取消、红字、退货）必须通过调整命令追加 `normal/reversal/red_ink/counter` 边，禁止前端或接口直接 `UPDATE/DELETE doc_flow_edges`、禁止原地 `status='reversed'`。
+- 与规则配置 UI 分离：`DocFlowRuleWorkbench.vue` 继续负责规则编辑/发布/回滚/diff/XML；本工作台只消费已发布规则与元数据。
+
+#### 11.6.2 现状差距（据当前代码）
+
+- `GenericObjectList.vue` 用 `rules.find(r => r.source_bo === objectType)` 只取**第一条**规则触发下推；不区分 `direction`，无法选择多规则/目标对象。
+- `DocFlowDerivePanel.vue` 固定 `target.mode='create'`，只支持选源 + 改本次数量；不调用 `/rules/simulate` 预览，不编辑目标字段，不支持 `append`、不支持目标头行头字段。
+- `DocFlowSourcePicker.vue` 只在已加载列表上本地过滤；未接 `/sources` 服务端筛选/分页；未接 `/sources/query` 的 `push/select/append` 选单条件。
+- 无拉单入口（从目标 BO 反查上游候选）、无追加入口、无生单后调整面板、无逆向/退货业务操作入口。
+- 后端已有可复用能力：`GET /rules`（可过滤 `source_bo/target_bo`）、`GET /sources`（服务端分页/未结量）、`POST /sources/query`（`push/select/append` 只读选单/条件/排序）、`POST /rules/simulate`（零写入预测）、`POST /derive`（`target.mode=create/append`、`target.data`、单表与头行模式、7 元组幂等）。
+- 需补的契约见 11.6.6（主要是 `rules` 视图缺方向/目标字段元数据/可编辑锁定态/权限，`derive` 未按选单 mode 复验条件，拉单新建带头单据的原子创建需确认或补齐）。
+
+#### 11.6.3 入口矩阵与权限
+
+| 入口 | 承载页面 | 规则筛选 | 行为 | 依赖 |
+|---|---|---|---|---|
+| 下推生成 | 源单列表/详情（当前 BO 命中规则 `source_bo`） | 所有 active、方向 push、有权限规则 | 打开工作台，默认带入当前选中源行；选目标/数量/字段 → 预览 → 派生 | U1–U3 |
+| 拉单生成 | 目标单列表/详情（当前 BO 命中 `target_bo/target_line_bo`） | 所有 active、方向 pull 规则 | 从上游候选列表拉源行；填目标字段；创建或挂接头行 → 预览 → 派生 | U1–U3 |
+| 追加来源 | 已存在的目标单详情（头行模式） | 目标匹配且 `allow_append` | `target.mode=append` + `target.id`；候选只显示未结量（已耗池前置排除） | U1–U3 |
+| 生单时编辑 | 工作台第 3 步 | 同入口 | 仅编辑后端标记可编辑字段 + 本次数量；锁定字段只读并显示原因 | U1、U3 |
+| 生单后调整 | 目标/源单详情追溯或调整入口 | 有既有边/已生成 | 追加补偿预览 → 确认写入；未启用写路径时只读展示并说明原因 | U4（依赖 S9-2/S9-3） |
+| 逆向/退货预检 | 详情页操作区 | 对应规则/权限 | 调 `reversal/preview`、`returnable/preview`；写入口仅在 S9-2/S9-3 开关开放后启用 | U4 |
+
+权限：入口可见性按规则读取 + 源/目标 BO 读写 + `check_rule_derive_permissions` 判定；无权限按钮禁用并展示原因，后端仍强制校验（403 映射统一文案）；隐藏/禁用不得替代后端校验。
+
+#### 11.6.4 组件拆分与复用
+
+新增目录 `src/components/business/DocFlow/derive/`：
+
+- `DocFlowDeriveLauncher.vue`：统一入口组件，按 `objectType` + 入口类型（source-push/target-pull/append/adjust）向后端取可执行规则，**取代** `GenericObjectList.vue` 的首条 `find` 逻辑；无规则时不渲染按钮。
+- `DocFlowDeriveWorkbench.vue`：容器与五步状态机（规则 → 源 → 目标/数量 → 预览 → 结果），关闭/取消不落任何写请求。
+- `DocFlowRulePicker.vue`：多规则卡片（源→目标、pool、`edge_kind/flow_direction` 只读展示、create/append 能力、权限/阻断原因）。
+- `DocFlowSourceTable.vue`：服务端分页/筛选/多选；列来自 `rule.source_columns`；显示源数量、已耗、未结、池；条件/排序选单调用 `/sources/query`（只读），跨页保留选中 key=`source_id+source_item`。
+- `DocFlowTargetEditor.vue`：`create` 填目标头/行字段，`append` 固定当前目标头并可编辑允许字段；字段控件由 BO 元数据（类型/必填/只读/ui）生成；不提交整实体 JSON，只提交 `target.data` 可编辑覆盖项。
+- `DocFlowQtyPlan.vue`：逐行本次数量（默认=未结，软校验 ≤ 未结/target 基准，后端硬校验）、合计、按 `split_key/merge_key/aggregation` 的分组预览、单位/池/租户只读提示；不自行实现第二套数量公式。
+- `DocFlowPreviewPanel.vue`：调用 `/rules/simulate` 与 S9-1预览，展示将创建/追加的目标行、边数量、警告/错误、幂等重放预计；**零写入**；错误阻断提交并可定位回字段/行。
+- `DocFlowAdjustPanel.vue`：展示既有边/追溯与调整计划（改量/取消/红字/退货），先预览后确认；写路径未开放时只读并提供禁用原因。
+- `docFlowService.js` 增加：`getDeriveOptions(objectType, entry)`、`querySources(ruleId, payload)`、`simulateDerive(payload)`、`previewAdjust/applyAdjust`（后者仅在后端存在时暴露）；复用 `listRules/listSources/deriveDocuments`。现有 `DocFlowDerivePanel.vue`/`DocFlowSourcePicker.vue` 收口为兼容包装或删除，不再保留两套选源逻辑。
+- 入口挂载：`GenericObjectList.vue` 批量/工具栏按 `DeriveLauncher` 提供下推与拉单；`DetailPageContent.vue` 现有追溯旁增加“追加来源 / 调整 / 逆向退货”入口（按能力与权限渲染）。
+
+#### 11.6.5 五步交互约定
+
+1. **规则**：展示全部匹配规则，含方向、pool、create/append 能力与禁用原因；不得再默认取第一条。
+2. **源**：服务端分页/筛选；选单条件与排序由后端执行，页面只展示 `filtered/expression/type_mapping` 结果；未结量 ≤ 0 默认不显示（可与后端 `include_zero_open` 对齐）。
+3. **目标与数量**：默认预填 `simulate` 映射结果中可编辑字段；锁定字段（id/状态/审计/映射/transform/form_service/hook 产出）只读并显示来源；数量默认未结量，软提示上限；改目标/改量即时按需重新预览；合拆组只提示不越权写库。
+4. **预览**：调用零写入接口；展示目标行、边数、警告/阻断错误、幂等重放；**存在阻断错误时提交按钮禁用**；预览与提交使用同一 payload 构造器，避免参数漂移。
+5. **结果**：展示 created/replayed、目标单/行 ID、edge_id、可点击追溯；失败展示后端错误码 + `fix_hint`；刷新列表/追溯但不假设未返回的写入成功。
+
+#### 11.6.6 后端/API 契约补齐（U1 先做，全部零写入优先）
+
+| 契约 | 需补内容 | 说明 |
+|---|---|---|
+| `GET /api/v2/doc-flow/rules` 或新增 `/rules/effective?bo=&entry=` | 规则视图补 `direction`、`flow_direction`（由 edge_kind 派生只读）、`edge_kind`、`source_columns`、`target_fields`（id/name/type/required/readonly/ui）、`target_modes`、`selection_modes`、`rule_permissions`、`blocked_reason`；入口按 `source_bo` 或 `target_bo/target_line_bo` 过滤 | 前端不复制枚举/方向逻辑；目标字段元数据由后端基于 BO 元数据与规则产出 |
+| `GET /sources`、`POST /sources/query` | 确认分页 token/过滤/排序/条件由后端执行；返回 `remaining/used/open/expression/filtered/type_mapping`；`append` 模式必须排除已耗池；补充目标侧拉单查询（按 `target_bo` 找规则即可，复用 source 查询） | 保持只读；`sources/query` 不写表 |
+| `POST /rules/simulate` | 与 `/derive` 共用 payload 校验器；返回 `writes:0`、`previews`（目标行/边/字段值）、`editable_fields/locked_fields`、`warnings/issues`、重放预计 | 预览与提交同构；测试断言零写入 |
+| `POST /derive` | 统一接收 `mode=push|select|append`（与 `sources/query` 对齐）并在服务端复验对应 `selection_conditions`/`condition`、类型映射、未结量；确认拉单新建带头目标单时的原子创建能力（头+行+边同事务），若现有仅支持既有头则工作台拉单只提供“创建单表目标”或先建头再追加并明确提示 | 选单条件不能只在前端过滤；写路径仍走引擎/hook/审计 |
+| 调整接口（S9-2c 定名，建议 `/adjust/preview` + `/adjust/apply`） | 输入原边/原单行 + 期望变更；返回计划追加的补偿边/新边、池前后、阻断；apply 同事务写边；支持 `idempotency_key` | 由 S9-2b helper 与 S9-2c 引擎提供；禁止直接 UPDATE 原边或目标行数量绕行；S9-2/S9-3 开关关闭时返回明确不可用错误，UI 禁用 |
+
+#### 11.6.7 生单后“编辑调整”语义
+
+- **普通字段编辑**：目标单的备注、日期等不影响边事实的字段继续走业务单表单；工作台不重复造表单。
+- **数量/行变更**：调增 → 追加新 `normal` 边或按规则追加；调减 → 追加 `counter`/`reversal`（按其当前 `edge_kind` 与政策，由后端决定，前端只展示计划）；删除目标行不物理删边，等价于取消整行并阻断下游；取消/红字/退货分别走 S9-2/S9-3 命令。所有操作先预览后确认，原边保持不变，累计量由 metrics 实时变化。
+- **legacy 存量**：识别到 `status='reversed'`/旧 `derive_key` 前缀的边时，调整面板只读并提示“legacy 兼容数据”，不提供原地改状态按钮。
+- **并发**：提交时携带 `as_of`/幂等键；后端在事务内按严格 metrics 重新校验，超量/基准不可解析整单拒绝；前端过期预览只作提示，不作为最终依据。
+
+#### 11.6.8 切片与退出条件
+
+| 切片 | 内容 | 依赖 | 退出条件 |
+|---|---|---|---|
+| **U1 契约补齐（只读）** | rules/effective 视图、simulate 同构输出、sources 查询确认、derive mode 复验设计、字段可编辑/锁定元数据 | 无（可立即做） | API 契约测试；模拟请求零写入；前端不再需要 `find` 首规则与本地枚举 |
+| **U2 工作台骨架与入口** | Launcher + Workbench + RulePicker + SourceTable 服务端分页；GenericObjectList 接 push/pull；DetailPage 接 append 入口 | U1 | 多规则选择、push/pull/append 入口出现条件与权限测试；取消零写入 |
+| **U3 编辑/数量/预览/提交** | TargetEditor/QtyPlan/PreviewPanel；create/append 正常派生（沿用现有 normal 写路径） | U1、U2 | 字段编辑/锁定、未结量校验、合拆预览、simulate 零写入、幂等重放、错误定位测试通过；旧下推场景零回归 |
+| **U4 调整与逆向/退货入口** | AdjustPanel + 调整 preview/apply + reversal/returnable 预检入口 | U3、S9-2c、S9-3 开关 | 原边不变/追加补偿/池前后/阻断/legacy 只读/开关关闭不可用测试；未开放前无写按钮 |
+| **U5 测试与文档** | Vitest + MSW 组件测试、API 契约测试、必要 E2E（push/pull/append）、playbook 更新 | U2–U4 对应切片 | 前端测试通过；`lint_tests`/knowledge 门禁通过；playbook 含操作步骤与禁止直改边说明 |
+
+- 通用性验收：不得出现按具体 BO 名写死的判断（测试/静态检查）；用任意注册 BO + 规则即可渲染工作台；目标字段、方向、能力、锁定态均来自后端元数据。
+- 预览零写入验收：调用 simulate/preview 后断言 `doc_flow_edges` 与目标表行数不变；提交失败回滚无残留；重放不新增边。
+
+### 11.7 S8 四个 manual pending 门禁（不落运行逻辑）
 
 | 门禁 | 当前状态 | 决策前准备（只读材料） | 触发后动作（需重新评审立项） |
 |---|---|---|---|
@@ -524,7 +607,7 @@
 | `TG-L25-S8-03` 组织作用域 | pending（架构/PM） | 评估边表/规则/池增 org 维度的 additive 方案与索引影响 | 若启用，边事实增组织列/租户内组织隔离谓词，先迁移评审后落码 |
 | `TG-L25-S8-04` 链路可视化 | pending（产品/PM） | 评估只读图投影/查询接口（禁止第二事实源/物化快照） | 只做实时只读投影与前端展示，不写边、不缓存跨请求 |
 
-### 11.7 依赖顺序与建议执行队列
+### 11.8 依赖顺序与建议执行队列
 
-1. **A1 评审冻结**（单一事实身份枚举、legacy 只读策略、可选数据迁移是否立项）→ 2. **A2/A3**（`v677` 边表列+索引 + append helper + legacy adapter）→ 3. **S9-2a**（`v678` 规则字段全链路，可先于 A3 合入但发布校验需检测身份列）→ 4. **S9-2b/2c/2d**（逆向写路径与回归）→ 5. **S9-3**（退货正向试点）→ 6. **S9-4**（UI 收口）。B1/B2/B3 在 A2 后可并行，不阻断写路径；S8 四门禁仅等外部决策，不排入默认开发队列。
+1. **A1 评审冻结**（单一事实身份枚举、legacy 只读策略、可选数据迁移是否立项）→ 2. **A2/A3**（`v677` 边表列+索引 + append helper + legacy adapter）→ 3. **S9-2a**（`v678` 规则字段全链路，可先于 A3 合入但发布校验需检测身份列）→ 4. **S9-2b/2c/2d**（逆向写路径与回归）→ 5. **S9-3**（退货正向试点）→ 6. **S9-4**（规则配置 UI 收口）→ 7. **U4/U5**（通用工作台调整与收口）。**U1/U2/U3** 可自即日起与 A/S9-2 并行（只读契约与既有 normal 派生写路径），但 U4 调整/逆向/退货写入口必须等 S9-2c/S9-3 开关开放。B1/B2/B3 在 A2 后可并行，不阻断写路径；S8 四门禁仅等外部决策，不排入默认开发队列。
 2. 每个切片独立提交、独立证据；迁移编号按实际落码时最新编号顺延（当前最新为 `v676`），提交前重查避免编号冲突；所有新增字段遵守 V-RR-09 元数据闭环，不接受“只存不消费”。
