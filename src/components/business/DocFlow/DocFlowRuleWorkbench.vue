@@ -96,30 +96,54 @@
         >
           <span>规则字段（schema 元数据驱动，含 S9 edge_kind/reversal_anchor/idem_key_fields/origin_ref_fields/return_base_field）：</span>
           <span data-test="flow-direction">流向（只读派生）：{{ flowDirection }}</span>
-          <label v-for="field in metaFields" :key="field.field">
-            <span>{{ field.label || field.field }}</span>
-            <select
-              v-if="fieldOptions(field).length"
-              :data-test="`schema-field-${field.field}`"
-              :value="schemaValue(field.field)"
-              :disabled="!canManageRule"
-              @change="applySchemaChoice(field, $event.target.value)"
-            >
-              <option value="">（默认）</option>
-              <option
-                v-for="opt in fieldOptions(field)"
-                :key="opt"
-                :value="opt"
-              >{{ opt }}</option>
-            </select>
-            <input
-              v-else
-              :data-test="`schema-field-${field.field}`"
-              :value="schemaValue(field.field)"
-              :disabled="!canManageRule"
-              @change="applySchemaChoice(field, $event.target.value)"
-            >
-          </label>
+          <details
+            v-for="group in fieldGroups"
+            :key="group.key"
+            class="dfw-schema-group"
+            :data-test="`schema-group-${group.key}`"
+            open
+          >
+            <summary>{{ group.label }}（{{ group.fields.length }}）</summary>
+            <div class="dfw-schema-grid">
+              <label v-for="field in group.fields" :key="field.field">
+                <span :title="field.description || ''">{{ field.label || field.field }}</span>
+                <select
+                  v-if="schemaWidget(field) === 'select'"
+                  :data-test="`schema-field-${field.field}`"
+                  :value="schemaValue(field.field)"
+                  :disabled="!canManageRule"
+                  @change="applySchemaChoice(field, $event.target.value)"
+                >
+                  <option value="">（默认）</option>
+                  <option
+                    v-for="opt in fieldOptions(field)"
+                    :key="opt"
+                    :value="opt"
+                  >{{ opt }}</option>
+                </select>
+                <textarea
+                  v-else-if="schemaWidget(field) === 'textarea'"
+                  :data-test="`schema-field-${field.field}`"
+                  :value="schemaValue(field.field)"
+                  :readonly="!canManageRule"
+                  rows="2"
+                  @input="applySchemaInput(field, $event.target.value)"
+                />
+                <input
+                  v-else
+                  :data-test="`schema-field-${field.field}`"
+                  :value="schemaValue(field.field)"
+                  :disabled="!canManageRule"
+                  @change="applySchemaChoice(field, $event.target.value)"
+                >
+                <span
+                  v-if="fieldErrors[field.field]"
+                  class="dfw-error"
+                  :data-test="`schema-field-error-${field.field}`"
+                >{{ fieldErrors[field.field] }}</span>
+              </label>
+            </div>
+          </details>
         </div>
         <div class="dfw-meta" data-test="hook-options">
           <span>注册 hook 选择（仅注册表可选项）：</span>
@@ -144,6 +168,7 @@
           <button
             v-if="canManageRule"
             data-test="btn-save-draft"
+            :disabled="hasSchemaErrors"
             @click="saveDraft"
           >保存草稿</button>
           <button data-test="btn-validate" @click="validateCurrent">校验</button>
@@ -151,7 +176,7 @@
           <button
             v-if="canManageRule"
             data-test="btn-publish"
-            :disabled="validationIssues.length > 0"
+            :disabled="validationIssues.length > 0 || hasSchemaErrors"
             @click="publishCurrent"
           >发布</button>
           <button
@@ -257,7 +282,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useAuthStore } from '@/stores/authStore'
 import {
   copyRuleDraft,
@@ -312,6 +337,45 @@ const hookStages = ['check', 'map', 'create']
 // [L25 S9-5-U5-01] schema 驱动字段（来源 effective DTO.configurable_fields/enums）
 const metaFields = ref([])
 const metaEnums = ref({})
+const rawFieldValues = reactive({})
+const fieldErrors = reactive({})
+
+const hasSchemaErrors = computed(() => Object.keys(fieldErrors).length > 0)
+
+function schemaWidget(field) {
+  if (field?.widget) return String(field.widget)
+  if (field?.type === 'json') return 'textarea'
+  if (fieldOptions(field).length) return 'select'
+  return 'input'
+}
+
+function fieldGroupMeta(field) {
+  const widget = schemaWidget(field)
+  if (widget === 'textarea') {
+    return { key: 'json', label: '结构化字段（JSON/多行）' }
+  }
+  if (widget === 'select') {
+    return { key: 'enum', label: '选项字段' }
+  }
+  return { key: 'basic', label: '基础字段' }
+}
+
+const fieldGroups = computed(() => {
+  const groups = new Map()
+  for (const field of metaFields.value || []) {
+    const meta = fieldGroupMeta(field)
+    if (!groups.has(meta.key)) {
+      groups.set(meta.key, { key: meta.key, label: meta.label, fields: [] })
+    }
+    groups.get(meta.key).fields.push(field)
+  }
+  return [...groups.values()]
+})
+
+function resetSchemaFieldState() {
+  for (const key of Object.keys(rawFieldValues)) delete rawFieldValues[key]
+  for (const key of Object.keys(fieldErrors)) delete fieldErrors[key]
+}
 
 async function loadSchemaFields() {
   try {
@@ -333,6 +397,9 @@ function fieldOptions(field) {
 }
 
 function schemaValue(fieldName) {
+  if (Object.prototype.hasOwnProperty.call(rawFieldValues, fieldName)) {
+    return rawFieldValues[fieldName]
+  }
   let rule = {}
   try {
     rule = JSON.parse(ruleJson.value || '{}')
@@ -343,6 +410,41 @@ function schemaValue(fieldName) {
   if (value === null || value === undefined) return ''
   if (typeof value === 'object') return JSON.stringify(value)
   return String(value)
+}
+
+function applySchemaInput(field, rawValue) {
+  rawFieldValues[field.field] = rawValue
+  const rule = parseRuleJson()
+  if (!rule) {
+    fieldErrors[field.field] = '规则 JSON 非法'
+    return
+  }
+  let value = rawValue
+  if (field?.type === 'json') {
+    if (String(rawValue).trim() === '') {
+      try {
+        value = field?.default ? JSON.parse(field.default) : null
+      } catch (e) {
+        value = null
+      }
+    } else {
+      try {
+        value = JSON.parse(rawValue)
+      } catch (e) {
+        fieldErrors[field.field] = `JSON 解析失败：${e?.message || e}`
+        return
+      }
+    }
+  } else if (field?.type === 'integer' || field?.type === 'number') {
+    if (rawValue !== '' && !Number.isFinite(Number(rawValue))) {
+      fieldErrors[field.field] = '必须是数值'
+      return
+    }
+    value = rawValue === '' ? '' : Number(rawValue)
+  }
+  delete fieldErrors[field.field]
+  rule[field.field] = value
+  ruleJson.value = JSON.stringify(rule, null, 2)
 }
 
 function applySchemaChoice(field, rawValue) {
@@ -356,10 +458,13 @@ function applySchemaChoice(field, rawValue) {
       try {
         value = JSON.parse(rawValue)
       } catch (e) {
+        fieldErrors[field.field] = `JSON 解析失败：${e?.message || e}`
         error.value = `字段 ${field.field} JSON 解析失败: ${e?.message || e}`
         return
       }
     }
+    delete fieldErrors[field.field]
+    delete rawFieldValues[field.field]
   } else if (field?.type === 'integer' || field?.type === 'number') {
     if (rawValue === '') {
       value = ''
@@ -433,6 +538,7 @@ async function selectRule(ruleId) {
   xmlText.value = ''
   diffText.value = ''
   copyTargetRuleId.value = ''
+  resetSchemaFieldState()
   try {
     const [ruleDetail, revData] = await Promise.all([
       getRule(ruleId),
@@ -447,14 +553,15 @@ async function selectRule(ruleId) {
   }
 }
 
-// [L25 S9-4] flow_direction 只读派生（不落库；normal=forward，其余=reverse）
+// [S9 T5] flow_direction 只读派生，枚举映射来自后端 effective DTO 元数据
 const flowDirection = computed(() => {
   try {
     const parsed = JSON.parse(ruleJson.value || '{}')
     const kind = String(parsed?.edge_kind || 'normal')
-    return kind === 'normal' ? 'forward' : 'reverse'
+    const mapping = metaEnums.value?.flow_direction_by_edge_kind || {}
+    return mapping[kind] || ''
   } catch (e) {
-    return 'forward'
+    return ''
   }
 })
 
@@ -477,6 +584,7 @@ function startNew() {
   detail.value = null
   revisions.value = []
   validationIssues.value = []
+  resetSchemaFieldState()
   ruleJson.value = JSON.stringify({
     rule_id: '',
     source_bo: '',

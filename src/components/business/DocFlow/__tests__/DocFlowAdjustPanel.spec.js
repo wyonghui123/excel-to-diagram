@@ -125,8 +125,17 @@ beforeEach(() => {
   tenantState.currentTenantId = 'tenant-a'
   tenantState.bootstrapVersion = 0
   svc.listEdges.mockImplementation(async (params) => {
-    if (params?.target_bo) {
-      return { items: [legacyEdge(), normalEdge()], total: 2 }
+    if (params?.expand || params?.target_bo) {
+      return {
+        items: [
+          { ...legacyEdge(), legacy: true },
+          { ...normalEdge(), legacy: false, flow_direction: 'forward', signed_qty: 10 },
+        ],
+        total: 2,
+        expanded: true,
+        line_scope: { object: 'outbound_order_line', count: 2, ids: ['L1', 'L2'] },
+        scope_mode: 'head_expanded',
+      }
     }
     return { items: [], total: 0 }
   })
@@ -156,7 +165,13 @@ beforeEach(() => {
     status: 'allowed',
     ...{},
   })
-  svc.fetchEffectiveRules.mockResolvedValue({ rules: [], total: 0 })
+  svc.fetchEffectiveRules.mockResolvedValue({
+    rules: [
+      { rule_id: 'r-red', edge_kind: 'red_ink', status: 'active' },
+      { rule_id: 'r-cnt', edge_kind: 'counter', status: 'active' },
+    ],
+    total: 2,
+  })
 })
 
 describe('DocFlowAdjustPanel 只读预览 [S9-5 U4-01]', () => {
@@ -174,7 +189,7 @@ describe('DocFlowAdjustPanel 只读预览 [S9-5 U4-01]', () => {
     expect(wrapper.find('[data-test="adjust-qty"]').attributes('disabled')).toBeDefined()
     expect(wrapper.find('[data-test="adjust-preview-btn"]').attributes('disabled')).toBeDefined()
     expect(svc.reversalPreview).not.toHaveBeenCalled()
-    expect(wrapper.find('[data-test="write-disabled-reason"]').text()).toContain('尚未开放')
+    expect(wrapper.find('[data-test="write-disabled-reason"]').text()).toContain('未开启')
   })
 
   it('选择正常边后只读预检：展示原边/计划边/池余额/下游阻断，零写入且无写按钮', async () => {
@@ -227,7 +242,7 @@ describe('DocFlowAdjustPanel 只读预览 [S9-5 U4-01]', () => {
       original_edge_id: '1',
       tier: 'red',
       quantity: 4,
-      rule_id: 'r1',
+      rule_id: 'r-red',
     })
   })
 
@@ -274,7 +289,7 @@ describe('DocFlowAdjustPanel 退货预检 [S9-5 U4-03]', () => {
     expect(wrapper.find('[data-test="returnable-writes"]').text()).toContain('writes=0')
     expect(wrapper.find('[data-test="returnable-base"]').text()).toContain('10')
     expect(wrapper.find('[data-test="returnable-available"]').text()).toContain('8')
-    expect(wrapper.find('[data-test="write-disabled-reason"]').text()).toContain('尚未开放')
+    expect(wrapper.find('[data-test="write-disabled-reason"]').text()).toContain('未开启')
     expect(wrapper.find('[data-test="returnable-apply-btn"]').exists()).toBe(false)
     expect(svc.reversalPreview).not.toHaveBeenCalled()
   })
@@ -317,8 +332,8 @@ describe('DocFlowAdjustPanel 退货预检 [S9-5 U4-03]', () => {
   })
 })
 
-describe('DocFlowAdjustPanel 写路径开关 [S9-5 U4-02]', () => {
-  it('默认只读；writeEnabled 时可提交调整命令并展示结果/错误 fix_hint', async () => {
+describe('DocFlowAdjustPanel 写路径开关 [S9-5 U4-02 → T4]', () => {
+  it('默认只读；writeEnabled 时按档位映射调整规则并提交/刷新/展示 fix_hint', async () => {
     svc.adjustApply.mockResolvedValue({
       adjust: { edge_kind: 'red_ink', new_edge_id: 'e-new', replay: false },
       writes: 1,
@@ -327,22 +342,49 @@ describe('DocFlowAdjustPanel 写路径开关 [S9-5 U4-02]', () => {
       props: { objectType: 'outbound_order', objectId: 1, writeEnabled: true },
     })
     await flushPromises()
+    expect(svc.listEdges).toHaveBeenCalledWith({
+      source_bo: 'outbound_order',
+      source_id: 1,
+      expand: true,
+    })
+    expect(wrapper.find('[data-test="edges-expanded-hint"]').text()).toContain('2 行')
     await wrapper.find('[data-test="adjust-edge-row"][data-edge-id="1"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="adjust-apply-btn"]').exists()).toBe(true)
+    // 默认档位 cancel 不属于调整写命令 → 阻断并说明原因
+    expect(wrapper.find('[data-test="adjust-rule-blocked"]').text()).toContain('取消/全额冲销')
+    await wrapper.find('[data-test="adjust-tier"]').setValue('red')
+    await flushPromises()
+    expect(wrapper.find('[data-test="adjust-rule"]').element.value).toBe('r-red')
+    expect(wrapper.find('[data-test="adjust-apply-btn"]').attributes('disabled')).toBeDefined()
+    await wrapper.find('[data-test="adjust-preview-btn"]').trigger('click')
+    await flushPromises()
+    expect(svc.reversalPreview).toHaveBeenLastCalledWith({
+      original_edge_id: '1',
+      tier: 'red',
+      quantity: 10,
+      rule_id: 'r-red',
+    })
+    const listCallsBefore = svc.listEdges.mock.calls.length
+    const traceCallsBefore = svc.traceDocuments.mock.calls.length
     await wrapper.find('[data-test="adjust-force"]').setValue(true)
     await wrapper.find('[data-test="adjust-reason"]').setValue('客户确认')
     await wrapper.find('[data-test="adjust-apply-btn"]').trigger('click')
     await flushPromises()
     expect(svc.adjustApply).toHaveBeenCalledWith({
-      rule_id: 'r1',
+      rule_id: 'r-red',
       action: 'decrease',
       original_edge_id: '1',
       quantity: 10,
+      tier: 'red',
+      edge_kind: 'red_ink',
       force: true,
       reason: '客户确认',
     })
     expect(wrapper.find('[data-test="apply-result"]').text()).toContain('e-new')
+    // 成功后刷新边与追溯
+    expect(svc.listEdges.mock.calls.length).toBeGreaterThan(listCallsBefore)
+    expect(svc.traceDocuments.mock.calls.length).toBeGreaterThan(traceCallsBefore)
 
     svc.adjustApply.mockRejectedValueOnce({
       code: 'DOC_FLOW_ADJUST_REASON_REQUIRED',
@@ -353,6 +395,19 @@ describe('DocFlowAdjustPanel 写路径开关 [S9-5 U4-02]', () => {
     await flushPromises()
     expect(wrapper.find('[data-test="apply-error-message"]').text()).toContain('强冲必须填写 reason')
     expect(wrapper.find('[data-test="apply-error"] [data-test="fix-hint"]').text()).toBe('填写强冲原因')
+  })
+
+  it('无可用调整规则时禁用提交并提示原因', async () => {
+    svc.fetchEffectiveRules.mockResolvedValueOnce({ rules: [], total: 0 })
+    const wrapper = mountTracked(DocFlowAdjustPanel, {
+      props: { objectType: 'outbound_order', objectId: 1, writeEnabled: true },
+    })
+    await flushPromises()
+    await wrapper.find('[data-test="adjust-edge-row"][data-edge-id="1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="adjust-rule-blocked"]').text())
+      .toContain('未找到可用的红字/部分冲销调整规则')
+    expect(wrapper.find('[data-test="adjust-apply-btn"]').attributes('disabled')).toBeDefined()
   })
 })
 
@@ -391,9 +446,45 @@ describe('DetailPageContent 调整/逆向退货入口 [S9-5 U4-03]', () => {
     await flushPromises()
     expect(wrapper.find('[data-test="adjust-panel"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="preview-readonly-note"]').text()).toContain('只读预览')
-    expect(wrapper.find('[data-test="write-disabled-reason"]').text()).toContain('尚未开放')
+    expect(wrapper.find('[data-test="write-disabled-reason"]').text()).toContain('未开启')
     expect(wrapper.find('[data-test="doc-flow-adjust-toggle"]').text()).toContain('收起')
     expect(svc.reversalPreview).not.toHaveBeenCalled()
     expect(svc.deriveDocuments).not.toHaveBeenCalled()
+  })
+
+  it('写能力由上层传入：docFlowWriteEnabled=true 才展示调整规则与提交区', async () => {
+    const wrapper = mountTracked(DetailPageContent, {
+      props: {
+        objectType: 'outbound_order',
+        objectId: 1,
+        data: { code: 'OUT-1' },
+        metaLoaded: false,
+        cascade: {},
+        docFlowMatched: true,
+        docFlowWriteEnabled: true,
+      },
+      global: {
+        stubs: {
+          teleport: true,
+          ObjectPage: { name: 'ObjectPage', template: '<div data-test="object-page" />' },
+          DocFlowTracePanel: { name: 'DocFlowTracePanel', template: '<div data-test="doc-flow-trace" />' },
+          RuleTracePanel: true,
+          AmountBreakdownPanel: true,
+          AttachmentSection: true,
+          CaseMessageTimeline: true,
+          ArticleFeedbackPanel: true,
+          WarrantyHintBanner: true,
+          CaseEvidencePanel: true,
+          CaseKnowledgePanel: true,
+        },
+      },
+    })
+    await flushPromises()
+    await wrapper.find('[data-test="doc-flow-adjust-toggle"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="adjust-edge-row"][data-edge-id="1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="write-disabled-reason"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="adjust-rule"]').exists()).toBe(true)
   })
 })

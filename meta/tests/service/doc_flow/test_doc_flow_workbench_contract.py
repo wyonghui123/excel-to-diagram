@@ -205,7 +205,7 @@ def test_effective_rule_dto_sources_and_snapshot(env):
         'metric_config:flow_direction_by_edge_kind')
     assert set(dto['enums']) == {
         'direction', 'target_modes', 'selection_modes', 'edge_kind',
-        'reversal_anchor', 'flow_direction',
+        'reversal_anchor', 'flow_direction', 'flow_direction_by_edge_kind',
     }
     assert set(dto['target_fields']) == {'head', 'line'}
     assert dto['target_fields']['head']

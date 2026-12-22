@@ -136,13 +136,24 @@ def _candidate_reject_reason(rule: Dict[str, Any], source_obj: Any,
     return ""
 
 
-_EDGE_COLUMNS = (
-    "id", "source_bo", "source_id", "source_item",
-    "target_bo", "target_id", "target_item",
-    "quantity", "quantity_sign", "rule_id", "status", "pool",
-    "edge_kind", "reverses_edge_id", "unit",
-    "derived_at", "derived_by",
+#: 列清单由 doc_flow_schema 元数据派生（唯一 owner；禁止在本模块复制列定义）
+from meta.core.doc_flow_projection import (
+    aggregate_trace_edges as _projection_aggregate_trace_edges,
+    config_context as _projection_config_context,
+    edge_columns as _projection_edge_columns,
+    edge_select_sql as _projection_edge_select_sql,
+    project_edge as _project_flow_edge,
+    row_to_edge as _projection_row_to_edge,
+    trace_legend as _projection_trace_legend,
 )
+
+_EDGE_COLUMNS = _projection_edge_columns()
+
+
+def _parse_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 class DocFlowServiceError(Exception):
@@ -1464,28 +1475,123 @@ class DocFlowService:
                    source_id: Any = None,
                    source_item: Optional[str] = None,
                    target_bo: Optional[str] = None,
-                   target_id: Any = None) -> Dict[str, Any]:
-        if source_bo and source_id not in (None, ""):
-            where = ["source_bo = ?", "source_id = ?"]
-            params: List[Any] = [source_bo, str(source_id)]
-            if source_item is not None:
-                where.append("source_item = ?")
-                params.append(source_item)
-        elif target_bo and target_id not in (None, ""):
-            where = ["target_bo = ?", "target_id = ?"]
-            params = [target_bo, str(target_id)]
-        else:
+                   target_id: Any = None,
+                   expand: Any = False,
+                   edge_ids: Any = None) -> Dict[str, Any]:
+        ctx = _projection_config_context()
+        tenant_id = _current_tenant_id() or 1
+        has_source = bool(source_bo and source_id not in (None, ""))
+        has_target = bool(target_bo and target_id not in (None, ""))
+
+        # [S9 T2] edge_ids 精确下钻（互斥 scope 过滤；上限 200）
+        if edge_ids not in (None, ""):
+            if has_source or has_target:
+                raise DocFlowServiceError(
+                    "DOC_FLOW_EDGE_IDS_INVALID",
+                    "edge_ids 与 source/target 过滤互斥", 400)
+            if isinstance(edge_ids, str):
+                raw_ids = edge_ids.split(",")
+            elif isinstance(edge_ids, (list, tuple)):
+                raw_ids = list(edge_ids)
+            else:
+                raw_ids = []
+            parsed = []
+            for item in raw_ids:
+                text = str(item or "").strip()
+                if text and text not in parsed:
+                    parsed.append(text)
+            if not parsed:
+                raise DocFlowServiceError(
+                    "DOC_FLOW_EDGE_IDS_INVALID",
+                    "edge_ids 不能为空", 400)
+            if len(parsed) > 200:
+                raise DocFlowServiceError(
+                    "DOC_FLOW_EDGE_IDS_INVALID",
+                    "edge_ids 最多 200 个", 400)
+            placeholders = ", ".join("?" * len(parsed))
+            rows = self.app_ds.execute(
+                "SELECT " + _projection_edge_select_sql() +
+                " FROM doc_flow_edges WHERE tenant_id = ? AND id IN (" +
+                placeholders + ") ORDER BY derived_at, id",
+                tuple([tenant_id] + parsed),
+            ).fetchall()
+            items = [_project_flow_edge(_projection_row_to_edge(row),
+                                        context=ctx) for row in rows]
+            return {"items": items, "total": len(items)}
+
+        if not has_source and not has_target:
             raise DocFlowServiceError(
                 "DOC_FLOW_EDGE_FILTER_REQUIRED",
                 "必须提供 source_bo+source_id 或 target_bo+target_id", 400)
 
+        # [S9 T2] expand=true：复用 trace 的 scope 解析，返回头→行关联边
+        if _parse_bool(expand):
+            scope_bo = source_bo if has_source else target_bo
+            scope_id = source_id if has_source else target_id
+            scope = self._resolve_scope(scope_bo, scope_id)
+            clauses: List[str] = []
+            params: List[Any] = [tenant_id]
+            for pair_bo, pair_ids in scope["pairs"]:
+                if not pair_ids:
+                    continue
+                placeholders = ", ".join("?" * len(pair_ids))
+                clauses.append(
+                    "((source_bo = ? AND source_id IN ({0})) OR "
+                    "(target_bo = ? AND target_id IN ({0})))".format(
+                        placeholders))
+                params.append(pair_bo)
+                params.extend(pair_ids)
+                params.append(pair_bo)
+                params.extend(pair_ids)
+            if clauses:
+                rows = self.app_ds.execute(
+                    "SELECT " + _projection_edge_select_sql() +
+                    " FROM doc_flow_edges WHERE tenant_id = ? AND (" +
+                    " OR ".join(clauses) + ") ORDER BY derived_at, id",
+                    tuple(params),
+                ).fetchall()
+            else:
+                rows = []
+            items = [_project_flow_edge(_projection_row_to_edge(row),
+                                        context=ctx) for row in rows]
+            if scope["expanded"]:
+                scope_mode = "head_expanded"
+            elif (scope["root_object"]
+                  and scope["object"] != scope["root_object"]):
+                scope_mode = "line_to_head"
+            else:
+                scope_mode = "direct"
+            return {
+                "items": items, "total": len(items),
+                "expanded": scope["expanded"],
+                "line_scope": {
+                    "object": scope["line_object"],
+                    "count": len(scope["line_ids"]),
+                    "ids": scope["line_ids"],
+                },
+                "truncated": scope["truncated"],
+                "scope_mode": scope_mode,
+            }
+
+        where = ["tenant_id = ?"]
+        params: List[Any] = [tenant_id]
+        if has_source:
+            where.extend(["source_bo = ?", "source_id = ?"])
+            params.extend([source_bo, str(source_id)])
+            if source_item is not None:
+                where.append("source_item = ?")
+                params.append(source_item)
+        else:
+            where.extend(["target_bo = ?", "target_id = ?"])
+            params.extend([target_bo, str(target_id)])
         rows = self.app_ds.execute(
-            "SELECT " + ", ".join(_EDGE_COLUMNS) + " FROM doc_flow_edges"
+            "SELECT " + _projection_edge_select_sql() + " FROM doc_flow_edges"
             " WHERE " + " AND ".join(where) +
             " ORDER BY derived_at, id",
             tuple(params),
         ).fetchall()
-        items = [dict(zip(_EDGE_COLUMNS, row)) for row in rows]
+        items = [_project_flow_edge(_projection_row_to_edge(row),
+                                    context=ctx) for row in rows]
         return {"items": items, "total": len(items)}
 
     # -------------------------------------------------------------- 头→行追溯
@@ -1495,13 +1601,29 @@ class DocFlowService:
     # 不读 doc_flow_rule.target_line_bo——规则层声明只是 P1 一致性 lint 的对象。
 
     def trace_records(self, bo: str, record_id: Any) -> Dict[str, Any]:
-        """返回聚合后的上下游 + 展开信息（spec-doc-flow-header-trace-2026-11-12 §4）。"""
+        """返回聚合后的上下游 + 展开信息（trace spec + S9 T1 trace v2 additive）。"""
+        from meta.core.doc_flow_projection import TRACE_SCHEMA_VERSION
+        ctx = _projection_config_context()
+        tenant_id = _current_tenant_id() or 1
         scope = self._resolve_scope(bo, record_id)
+        up_rows = self._query_trace_edges(scope["pairs"], "target", tenant_id)
+        down_rows = self._query_trace_edges(scope["pairs"], "source", tenant_id)
+        rows_by_id = self._load_trace_root_rows(up_rows + down_rows, tenant_id)
         upstream = self._aggregate_edges(
-            self._query_trace_edges(scope["pairs"], "target"), "source")
+            up_rows, "source", context=ctx, rows_by_id=rows_by_id)
         downstream = self._aggregate_edges(
-            self._query_trace_edges(scope["pairs"], "source"), "target")
+            down_rows, "target", context=ctx, rows_by_id=rows_by_id)
+        if scope["expanded"]:
+            scope_mode = "head_expanded"
+        elif (scope["root_object"]
+              and scope["object"] != scope["root_object"]):
+            scope_mode = "line_to_head"
+        else:
+            scope_mode = "direct"
         return {
+            "schema_version": TRACE_SCHEMA_VERSION,
+            "legend": _projection_trace_legend(ctx),
+            "scope_mode": scope_mode,
             "object": scope["object"],
             "root_object": scope["root_object"],
             "root_id": scope["root_id"],
@@ -1629,10 +1751,11 @@ class DocFlowService:
         return str(rows[0][0])
 
     def _query_trace_edges(self, pairs: List[Tuple[str, List[str]]],
-                           side: str) -> List[Dict[str, Any]]:
-        """按 (对象, id 列表) 批量取边；side 取 'source' 或 'target'。"""
+                           side: str, tenant_id: int = 1
+                           ) -> List[Dict[str, Any]]:
+        """按 (对象, id 列表) 批量取边；side 取 'source' 或 'target'（RESERVED 注释保留）。"""
         groups: List[str] = []
-        params: List[Any] = []
+        params: List[Any] = [tenant_id]
         for pair_bo, pair_ids in pairs:
             if not pair_ids:
                 continue
@@ -1644,62 +1767,50 @@ class DocFlowService:
         if not groups:
             return []
         rows = self.app_ds.execute(
-            "SELECT " + ", ".join(_EDGE_COLUMNS) + " FROM doc_flow_edges"
-            " WHERE " + " OR ".join(groups) +
+            "SELECT " + _projection_edge_select_sql() + " FROM doc_flow_edges"
+            " WHERE tenant_id = ? AND (" + " OR ".join(groups) + ")"
             " ORDER BY derived_at, id LIMIT ?",
             tuple(params + [_MAX_TRACE_EDGES]),
         ).fetchall()
-        return [dict(zip(_EDGE_COLUMNS, row)) for row in rows]
+        return [_projection_row_to_edge(row) for row in rows]
+
+    def _load_trace_root_rows(self, rows: List[Dict[str, Any]],
+                              tenant_id: int) -> Dict[str, Dict[str, Any]]:
+        """批量加载 reverses_edge_id 根边（供展示归并；单次查询，非 N+1）。"""
+        id_map: Dict[str, Dict[str, Any]] = {}
+        for row in rows:
+            edge_id = str(row.get("id") or "")
+            if edge_id:
+                id_map[edge_id] = row
+        needed = sorted({
+            str(row.get("reverses_edge_id") or "").strip()
+            for row in rows
+            if str(row.get("reverses_edge_id") or "").strip()
+        } - set(id_map))
+        if not needed:
+            return id_map
+        missing = needed[:_MAX_TRACE_EDGES]
+        placeholders = ", ".join("?" * len(missing))
+        result = self.app_ds.execute(
+            "SELECT " + _projection_edge_select_sql() + " FROM doc_flow_edges"
+            " WHERE tenant_id = ? AND id IN (" + placeholders + ")",
+            tuple([tenant_id] + missing),
+        ).fetchall()
+        for row in result:
+            item = _projection_row_to_edge(row)
+            edge_id = str(item.get("id") or "")
+            if edge_id:
+                id_map.setdefault(edge_id, item)
+        return id_map
 
     def _aggregate_edges(self, rows: List[Dict[str, Any]],
-                         peer_prefix: str) -> Dict[str, Any]:
-        """按 (对端 bo, 对端 id, 对端 item, rule_id) 聚合；数量 = Σnormal − Σred。"""
-        buckets: Dict[Tuple[Any, ...], Dict[str, Any]] = {}
-        order: List[Tuple[Any, ...]] = []
-        for row in rows:
-            key = (
-                row.get("{0}_bo".format(peer_prefix)),
-                str(row.get("{0}_id".format(peer_prefix))),
-                row.get("{0}_item".format(peer_prefix)) or "",
-                row.get("rule_id") or "",
-            )
-            bucket = buckets.get(key)
-            if bucket is None:
-                bucket = {
-                    "peer_bo": key[0], "peer_id": key[1],
-                    "peer_item": key[2], "rule_id": key[3],
-                    "quantity": 0.0, "unit": "",
-                    "edge_ids": [], "edge_count": 0, "raw_count": 0,
-                    "first_derived_at": None, "last_derived_at": None,
-                }
-                buckets[key] = bucket
-                order.append(key)
-            bucket["raw_count"] += 1
-            bucket["edge_ids"].append(row.get("id"))
-            if row.get("unit"):
-                bucket["unit"] = row["unit"]
-            derived_at = row.get("derived_at")
-            if derived_at:
-                first = bucket["first_derived_at"]
-                last = bucket["last_derived_at"]
-                if first is None or str(derived_at) < str(first):
-                    bucket["first_derived_at"] = derived_at
-                if last is None or str(derived_at) > str(last):
-                    bucket["last_derived_at"] = derived_at
-            if (row.get("status") or "active") != "active":
-                continue
-            bucket["edge_count"] += 1
-            from meta.core.doc_flow_metrics import signed_edge_qty
-            bucket["quantity"] += signed_edge_qty(
-                row.get("quantity"), row.get("quantity_sign"))
-
-        items: List[Dict[str, Any]] = []
-        for key in order:
-            bucket = buckets[key]
-            bucket["quantity"] = round(bucket["quantity"], 6)
-            bucket["balanced"] = abs(bucket["quantity"]) < _QTY_EPSILON
-            items.append(bucket)
-        return {"items": items, "total": len(items)}
+                         peer_prefix: str, *,
+                         context: Optional[Dict[str, Any]] = None,
+                         rows_by_id: Optional[Dict[str, Dict[str, Any]]] = None
+                         ) -> Dict[str, Any]:
+        ctx = context if context is not None else _projection_config_context()
+        return _projection_aggregate_trace_edges(
+            rows, peer_prefix, rows_by_id=rows_by_id, context=ctx)
 
 
     # ------------------------------------------------------------------ S9 只读
@@ -1808,7 +1919,7 @@ class DocFlowService:
                     "调增仅适用于 edge_kind=normal 规则", 400)
             forward = dict(payload)
             for key in ("action", "reason", "force", "original_edge_id",
-                        "edge_id"):
+                        "edge_id", "tier", "edge_kind"):
                 forward.pop(key, None)
             raw_t = forward.get("target")
             if isinstance(raw_t, dict):
@@ -1837,6 +1948,21 @@ class DocFlowService:
                 "DOC_FLOW_ADJUST_ACTION_INVALID",
                 "调减需使用 edge_kind=red_ink/counter 的规则，当前=%s"
                 % edge_kind, 400)
+        requested_kind = str(payload.get("edge_kind") or "").strip()
+        if requested_kind and requested_kind != edge_kind:
+            raise DocFlowServiceError(
+                "DOC_FLOW_ADJUST_ACTION_INVALID",
+                "所选规则 edge_kind=%s 与请求 edge_kind=%s 不一致"
+                % (edge_kind, requested_kind), 400)
+        requested_tier = str(payload.get("tier") or "").strip().lower()
+        if requested_tier:
+            from meta.core.doc_flow_preview import _TIER_KINDS
+            tier_spec = _TIER_KINDS.get(requested_tier)
+            if tier_spec is None or tier_spec[1] != edge_kind:
+                raise DocFlowServiceError(
+                    "DOC_FLOW_ADJUST_ACTION_INVALID",
+                    "档位 %s 与规则 edge_kind=%s 不匹配"
+                    % (requested_tier, edge_kind), 400)
 
         raw_target = payload.get("target")
         target = raw_target if isinstance(raw_target, dict) else {}

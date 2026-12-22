@@ -135,7 +135,7 @@
               label="追加/拉上游"
               size="xs"
             />
-            <!-- [S9-5 U4-01/U4-03] 调整/逆向/退货只读预检入口（写路径未开放，无写按钮） -->
+            <!-- [S9 T4] 调整/逆向/退货入口：写能力由上层 capability/权限驱动，默认只读 -->
             <AppButton
               data-test="doc-flow-adjust-toggle"
               variant="secondary"
@@ -149,6 +149,8 @@
           v-if="adjustVisible"
           :object-type="objectType"
           :object-id="objectId"
+          :write-enabled="effectiveDocFlowWriteEnabled"
+          :write-disabled-reason="effectiveDocFlowWriteDisabledReason"
         />
       </div>
       <div v-if="!$slots.default && !metaLoaded" class="dp-loading-inline">
@@ -200,6 +202,11 @@ const props = defineProps({
   objectId: { type: [String, Number], required: true },
   ruleTraceConfig: { type: Object, default: () => ({}) },
   docFlowMatched: { type: Boolean, default: false },
+  docFlowWriteEnabled: { type: Boolean, default: false },
+  docFlowWriteDisabledReason: {
+    type: String,
+    default: '当前环境未开启单据流调整写操作（由后端能力/权限控制），仅提供只读预览。'
+  },
   viewReadonly: { type: Boolean, default: false }
 })
 
@@ -220,6 +227,13 @@ const objectPageRef = ref(null)
 defineExpose({ objectPageRef })
 
 const adjustVisible = ref(false)
+const effectiveDocFlowWriteEnabled = computed(() => (
+  props.docFlowWriteEnabled === true && props.viewReadonly !== true
+))
+const effectiveDocFlowWriteDisabledReason = computed(() => {
+  if (props.viewReadonly) return '当前为历史时点只读视图，不可执行写操作'
+  return props.docFlowWriteDisabledReason
+})
 
 // [S9-5 U2-03] append 已保存判定：已落库（有对象 id / 数据）且非编辑态才允许追加
 const appendTargetSaved = computed(() => {

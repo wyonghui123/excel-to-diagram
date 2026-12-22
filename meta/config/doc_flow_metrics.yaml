@@ -8,12 +8,21 @@ flow_direction_by_edge_kind:
   red_ink: reverse
   counter: reverse
   reversal: reverse
+# [S9 T1] 事实取号语义唯一声明 owner（SQL/Python 共用，禁止代码复制公式）：
+#   follow_sign = 按 quantity_sign 取号（normal 正 / red 负）
+#   negative    = 恒扣减（red_ink / counter）
+sign_by_edge_kind:
+  normal: follow_sign
+  red_ink: negative
+  counter: negative
+  reversal: follow_sign
+quantity_signs: [normal, red]
 metrics:
   - metric_code: consumed
     display_name: 已消耗量
     description: >-
-      按源行+池汇总的有效边净额（active 边按 quantity_sign 取号：normal 正、red 负；
-      追加的 reversal 补偿边通过反号 quantity_sign 抵减，不依赖 legacy status 翻转）。
+      按源行+池汇总的有效边净额（active 边按声明式 sign_by_edge_kind 取号：
+      normal/reversal 跟随 quantity_sign；red_ink/counter 恒扣减，不依赖 legacy status 翻转）。
     kind: edge_sum
     basis: source_line
     value_role: used

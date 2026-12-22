@@ -28,21 +28,61 @@ from meta.core.doc_flow_schema import DOC_FLOW_EDGE_TABLE
 
 DEFAULT_METRIC_CONFIG_REL = "meta/config/doc_flow_metrics.yaml"
 
+_SIGN_SEMANTICS = {"follow_sign", "negative"}
+
+
+def _yaml_sign_rules(path: Any = None) -> Dict[str, str]:
+    """读取声明式 sign_by_edge_kind owner（仅原始 YAML，不触发校验/循环导入）。"""
+    import yaml
+    config_path = (Path(path) if path else
+                   Path(__file__).resolve().parents[2] / DEFAULT_METRIC_CONFIG_REL)
+    data = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    raw = data.get("sign_by_edge_kind")
+    if not isinstance(raw, dict) or not raw:
+        raise ValueError("sign_by_edge_kind 缺失或非法")
+    return {str(k): str(v) for k, v in raw.items()}
+
+
+def _sql_literal(value: Any) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def signed_quantity_sql(sign_rules: Dict[str, str]) -> str:
+    """由声明式 sign 规则生成唯一取号 SQL 表达式（active 由调用方包裹）。"""
+    negative = sorted(str(k) for k, v in sign_rules.items()
+                      if str(v) == "negative")
+    if negative:
+        neg_cond = "COALESCE(edge_kind,'normal') IN ({0})".format(
+            ", ".join(_sql_literal(kind) for kind in negative))
+    else:
+        neg_cond = "1 = 0"
+    return (
+        "CASE WHEN {neg} THEN -ABS(quantity) "
+        "WHEN COALESCE(quantity_sign,'normal')='red' THEN -ABS(quantity) "
+        "ELSE ABS(quantity) END"
+    ).format(neg=neg_cond)
+
+
+def active_signed_sum_sql(sign_rules: Dict[str, str]) -> str:
+    """消耗/视图/对账统一聚合表达式（按 sign 声明 owner 生成）。"""
+    return "SUM(CASE WHEN status='active' THEN {0} ELSE 0 END)".format(
+        signed_quantity_sql(sign_rules))
+
+
 #: 数量符号唯一实现（消耗/视图/对账/引擎 Σ 共用；不得在别处复制公式）
-SIGNED_ACTIVE_SUM_SQL = (
-    "SUM(CASE WHEN status='active' AND quantity_sign='normal' "
-    "         THEN quantity ELSE 0 END) "
-    "- SUM(CASE WHEN status='active' AND quantity_sign='red' "
-    "         THEN quantity ELSE 0 END)"
-)
+SIGNED_ACTIVE_SUM_SQL = active_signed_sum_sql(_yaml_sign_rules())
 
 _MEASURE_SQL: Dict[str, str] = {
     "quantity": "quantity",
     "abs_quantity": "ABS(quantity)",
-    "signed_quantity": (
-        "CASE WHEN quantity_sign='red' THEN -quantity ELSE quantity END"
-    ),
+    "signed_quantity": "signed_quantity",  # 占位：实际由 signed_quantity_sql 动态生成
 }
+
+
+def _measure_expr(measure: str, signed_expr: str) -> str:
+    if measure == "signed_quantity":
+        return signed_expr
+    return _MEASURE_SQL[measure]
 
 _ALLOWED_BASIS = {"source_line", "origin_line"}
 _ALLOWED_VALUE_ROLE = {"used", "remaining"}
@@ -83,30 +123,40 @@ def _round(value: Optional[float]) -> Optional[float]:
     return round(float(value), 9)
 
 
-def signed_edge_qty(quantity: Any, quantity_sign: Any = "normal") -> float:
-    """单条 active 边的取号数量（与 ``SIGNED_ACTIVE_SUM_SQL`` 同口径）。"""
+def signed_edge_qty(edge_kind: Any, quantity_sign: Any = "normal",
+                    quantity: Any = 0.0, *,
+                    sign_rules: Optional[Dict[str, str]] = None) -> float:
+    """单条 active 边的取号数量（与声明式 SQL 表达式同口径，唯一实现）。"""
+    rules = sign_rules if sign_rules is not None else _yaml_sign_rules()
+    kind = str(edge_kind or "normal")
+    rule = rules.get(kind)
+    if rule not in _SIGN_SEMANTICS:
+        rule = "follow_sign"
     value = abs(_num(quantity))
+    if rule == "negative":
+        return -value
     if str(quantity_sign or "normal") == "red":
         return -value
     return value
 
 
-def signed_active_sum_sql() -> str:
+def signed_active_sum_sql(config: Any = None) -> str:
     """返回消耗净额聚合表达式（唯一符号实现的别名入口）。"""
-    return SIGNED_ACTIVE_SUM_SQL
+    if config is None:
+        return SIGNED_ACTIVE_SUM_SQL
+    return active_signed_sum_sql(config["sign_by_edge_kind"])
 
 
-def pool_consumed_sql() -> str:
+def pool_consumed_sql(config: Any = None) -> str:
     """单池源行已消耗量 SQL（参数: source_bo, source_id, source_item, pool）。"""
+    expr = signed_quantity_sql(
+        config["sign_by_edge_kind"] if config is not None else _yaml_sign_rules())
     return (
         "SELECT "
-        "COALESCE(SUM(CASE WHEN status='active' AND quantity_sign='normal' "
-        "              THEN quantity ELSE 0 END), 0) "
-        "- COALESCE(SUM(CASE WHEN status='active' AND quantity_sign='red' "
-        "              THEN quantity ELSE 0 END), 0) "
-        "FROM {0} "
+        "COALESCE(SUM(CASE WHEN status='active' THEN {0} ELSE 0 END), 0) "
+        "FROM {1} "
         "WHERE source_bo=? AND source_id=? AND source_item=? AND pool=?"
-    ).format(DOC_FLOW_EDGE_TABLE)
+    ).format(expr, DOC_FLOW_EDGE_TABLE)
 
 
 def _edge_columns() -> List[str]:
@@ -256,6 +306,30 @@ def validate_metric_config(config: Any) -> List[Dict[str, Any]]:
             issues.append(_issue(
                 "flow_direction_by_edge_kind.%s" % kind, "DIRECTION_INVALID",
                 "flow_direction 必须是 forward/reverse，实际: %r" % direction))
+
+    sign_map = config.get("sign_by_edge_kind")
+    if not isinstance(sign_map, dict) or not sign_map:
+        issues.append(_issue(
+            "sign_by_edge_kind", "SIGN_MAP_INVALID",
+            "sign_by_edge_kind 必须是非空映射（follow_sign/negative）"))
+        sign_map = {}
+    else:
+        if set(sign_map) != set(direction_map):
+            issues.append(_issue(
+                "sign_by_edge_kind", "SIGN_MAP_KEYS_MISMATCH",
+                "sign_by_edge_kind 键必须与 flow_direction_by_edge_kind 完全一致"))
+        for kind, rule in sign_map.items():
+            if rule not in _SIGN_SEMANTICS:
+                issues.append(_issue(
+                    "sign_by_edge_kind.%s" % kind, "SIGN_RULE_INVALID",
+                    "sign 规则必须是 follow_sign/negative，实际: %r" % rule))
+    signs = config.get("quantity_signs")
+    if (not isinstance(signs, list) or not signs
+            or any(not isinstance(s, str) or not s.strip() for s in signs)
+            or len(set(signs)) != len(signs)):
+        issues.append(_issue(
+            "quantity_signs", "QUANTITY_SIGNS_INVALID",
+            "quantity_signs 必须是非空且不重复的字符串列表"))
 
     metrics = config.get("metrics")
     if not isinstance(metrics, list) or not metrics:
@@ -559,6 +633,8 @@ def _parse_request(payload: Any, config: Dict[str, Any]) -> Dict[str, Any]:
         "base_qty": base_qty,
         "filters": filters,
         "direction_map": config["flow_direction_by_edge_kind"],
+        "sign_rules": config["sign_by_edge_kind"],
+        "signed_expr": signed_quantity_sql(config["sign_by_edge_kind"]),
         "strict": strict,
     }
 
@@ -779,7 +855,8 @@ def _subject_clause(basis: str, subjects: Sequence[Dict[str, Any]],
 
 
 def _select_and_group(basis: str,
-                      components: Sequence[Dict[str, Any]]
+                      components: Sequence[Dict[str, Any]],
+                      signed_expr: str
                       ) -> Tuple[str, str, List[Any]]:
     if basis == "source_line":
         dim_exprs = [
@@ -797,12 +874,11 @@ def _select_and_group(basis: str,
         ]
     select_parts = list(dim_exprs)
     select_parts.append("SUM(quantity)")
-    select_parts.append(
-        "SUM(CASE WHEN quantity_sign='red' THEN -quantity ELSE quantity END)")
+    select_parts.append("SUM({0})".format(signed_expr))
     comp_params: List[Any] = []
     for comp in components:
         cond = _filter_sql(comp["filters"], comp_params)
-        measure = _MEASURE_SQL[comp["measure"]]
+        measure = _measure_expr(comp["measure"], signed_expr)
         select_parts.append(
             "SUM(CASE WHEN {0} THEN {1} ELSE 0 END)".format(cond, measure))
     select_sql = "SELECT " + ", ".join(select_parts)
@@ -814,7 +890,8 @@ def _fetch_rows(app_ds: Any, request: Dict[str, Any],
                 compiled: Dict[str, Any]) -> List[Tuple]:
     basis = compiled["basis"]
     components = compiled["components"]
-    select_sql, group_sql, comp_params = _select_and_group(basis, components)
+    select_sql, group_sql, comp_params = _select_and_group(
+        basis, components, request["signed_expr"])
     where_params: List[Any] = [request["tenant_id"]]
     subject_sql = _subject_clause(basis, request["subjects"], where_params)
     filter_sql = _request_filter_sql(
@@ -910,6 +987,8 @@ def _evaluate_subject(subject: Dict[str, Any], rows: List[Tuple],
                    if col not in table_columns]
         if missing:
             unresolved_reason = "missing_columns:%s" % ",".join(missing)
+        elif request.get("origin_refs_present") is False:
+            unresolved_reason = "missing_origin_ref:biz_ref_type,biz_ref_id"
     if unresolved_reason:
         return _unresolved_entry(metric_code, spec, subject,
                                  unresolved_reason, base_qty)
@@ -1002,9 +1081,10 @@ def _evaluate_subject(subject: Dict[str, Any], rows: List[Tuple],
             "signed_qty": _round(bucket["signed_qty"]),
         })
 
+    from meta.core.doc_flow_legacy_adapter import is_legacy_reversed
     legacy_reversed_qty = sum(
         _num(row[7]) for row in matching
-        if str(row[6] or "") == "reversed"
+        if is_legacy_reversed(row[6])
         and _row_in_subject_pool(row, subject))
     other_pool_qty = 0.0
     if subject.get("pool") is not None:
@@ -1071,6 +1151,20 @@ def query_metrics(app_ds: Any, payload: Dict[str, Any], *,
             col not in table_columns for col in ("biz_ref_type", "biz_ref_id"))
     if not missing_required:
         rows = _fetch_rows(app_ds, request, compiled)
+    if compiled["basis"] == "origin_line" and not missing_required:
+        try:
+            probe = app_ds.execute(
+                "SELECT COUNT(*), "
+                "SUM(CASE WHEN COALESCE(biz_ref_type,'')<>'' AND "
+                "COALESCE(biz_ref_id,'')<>'' THEN 1 ELSE 0 END) "
+                "FROM {0} WHERE tenant_id=?".format(DOC_FLOW_EDGE_TABLE),
+                (request["tenant_id"],)
+            ).fetchall()
+            total = int(probe[0][0] or 0) if probe else 0
+            structured = int(probe[0][1] or 0) if probe else 0
+            request["origin_refs_present"] = (total == 0) or (structured > 0)
+        except Exception:  # noqa: BLE001 - 无结构化引用列时保持 fail-closed 由上面分支处理
+            request["origin_refs_present"] = False
 
     envelopes: List[Dict[str, Any]] = []
     for subject in request["subjects"]:

@@ -18,7 +18,7 @@
     <div class="doc-flow-adjust__readonly-note" data-test="preview-readonly-note">
       只读预览：所有预检接口零写入，不修改边/单据/池。
     </div>
-    <div v-if="writeDisabledReason" class="doc-flow-adjust__disabled" data-test="write-disabled-reason">
+    <div v-if="!writeEnabled && writeDisabledReason" class="doc-flow-adjust__disabled" data-test="write-disabled-reason">
       {{ writeDisabledReason }}
     </div>
 
@@ -35,6 +35,9 @@
 
       <div v-if="edges.length" class="doc-flow-adjust__edges" data-test="adjust-edges">
         <div class="doc-flow-adjust__section-title">已有边（选择原边）</div>
+        <div v-if="edgesExpanded" class="doc-flow-adjust__hint" data-test="edges-expanded-hint">
+          已按单据头展开 {{ edgesLineCount }} 行后查询关联边
+        </div>
         <table class="doc-flow-adjust__table">
           <thead>
             <tr>
@@ -72,15 +75,24 @@
                 →
                 {{ edge.target_bo }} #{{ edge.target_id }}{{ edge.target_item ? '/' + edge.target_item : '' }}
               </td>
-              <td data-test="edge-qty">{{ edge.quantity }}</td>
+              <td data-test="edge-qty">
+                {{ edge.quantity }}
+                <span v-if="edge.quantity_sign" data-test="edge-sign">({{ edge.quantity_sign }})</span>
+              </td>
               <td data-test="edge-status">{{ edge.status }}</td>
               <td data-test="edge-kind">
                 {{ edge.edge_kind || 'normal' }}
+                <span v-if="edge.flow_direction" data-test="edge-flow-direction">{{ edge.flow_direction }}</span>
                 <span v-if="isLegacyEdge(edge)" class="doc-flow-adjust__legacy-flag" data-test="legacy-edge-flag">
                   legacy 兼容数据
                 </span>
               </td>
-              <td>{{ edge.rule_id || '-' }} / {{ edge.pool || '-' }}</td>
+              <td>
+                {{ edge.rule_id || '-' }} / {{ edge.pool || '-' }}
+                <span v-if="edge.biz_ref_type || edge.biz_ref_id" data-test="edge-biz-ref">
+                  {{ edge.biz_ref_type }}:{{ edge.biz_ref_id }}
+                </span>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -121,6 +133,17 @@
         >{{ previewLoading ? '预检中...' : '只读预检' }}</button>
         <template v-if="writeEnabled && !selectedEdgeLegacy">
           <label>
+            <span>调整规则</span>
+            <select v-model="selectedAdjustRuleId" data-test="adjust-rule">
+              <option value="">请选择调整规则</option>
+              <option
+                v-for="rule in eligibleAdjustRules"
+                :key="rule.rule_id"
+                :value="rule.rule_id"
+              >{{ rule.rule_id }}（{{ rule.edge_kind }}）</option>
+            </select>
+          </label>
+          <label>
             <span>强冲</span>
             <input v-model="force" type="checkbox" data-test="adjust-force">
           </label>
@@ -131,9 +154,14 @@
           <button
             type="button"
             data-test="adjust-apply-btn"
-            :disabled="!reversalResult || previewLoading || applyLoading"
+            :disabled="!canSubmitAdjust || previewLoading || applyLoading"
             @click="applyAdjust"
           >{{ applyLoading ? '提交中...' : '确认调整' }}</button>
+          <span
+            v-if="adjustRuleBlockedReason"
+            class="doc-flow-adjust__disabled"
+            data-test="adjust-rule-blocked"
+          >{{ adjustRuleBlockedReason }}</span>
         </template>
       </div>
 
@@ -283,8 +311,8 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import {
-  adjustApply as applyAdjustRequest, listEdges, queryMetrics,
-  returnablePreview, reversalPreview, traceDocuments
+  adjustApply as applyAdjustRequest, fetchEffectiveRules, listEdges,
+  queryMetrics, returnablePreview, reversalPreview, traceDocuments
 } from '@/services/domain/X1/docFlowService'
 import { errorFixHint, errorMessage } from './derive/deriveGuards'
 
@@ -294,7 +322,7 @@ const props = defineProps({
   originalEdgeId: { type: [String, Number], default: '' },
   writeDisabledReason: {
     type: String,
-    default: '写路径尚未开放（需 S9-2c/S9-3 能力开关），当前仅提供只读预览。'
+    default: '当前环境未开启单据流调整写操作（由后端能力/权限控制），仅提供只读预览。'
   },
   // [S9-5 U4-02] 写路径由调用方按后端能力开关显式开启；默认保守只读
   writeEnabled: { type: Boolean, default: false }
@@ -304,7 +332,13 @@ const mode = ref('reversal')
 const edges = ref([])
 const edgesLoading = ref(false)
 const edgesError = ref(null)
+const edgesExpanded = ref(false)
+const edgesLineCount = ref(0)
 const traceSummary = ref(null)
+const adjustRules = ref([])
+const adjustRulesLoading = ref(false)
+const selectedAdjustRuleId = ref('')
+const TIER_EDGE_KIND = { cancel: 'reversal', partial: 'counter', red: 'red_ink' }
 
 const selectedEdgeId = ref(
   props.originalEdgeId === '' || props.originalEdgeId === null
@@ -340,7 +374,9 @@ const returnableError = ref(null)
 const reversalResult = computed(() => preview.value)
 
 function isLegacyEdge(edge) {
-  return String(edge?.status || '') === 'reversed'
+  if (!edge) return false
+  if (typeof edge.legacy === 'boolean') return edge.legacy
+  return String(edge.status || '') === 'reversed'
 }
 
 const selectedEdge = computed(() => {
@@ -354,11 +390,76 @@ const selectedEdgeLegacy = computed(() => {
   return false
 })
 
+const eligibleAdjustRules = computed(() => {
+  return adjustRules.value.filter((rule) => (
+    rule && ['red_ink', 'counter'].includes(String(rule.edge_kind || ''))
+  ))
+})
+
+const selectedAdjustRule = computed(() => {
+  if (!selectedAdjustRuleId.value) return null
+  return eligibleAdjustRules.value.find(
+    (rule) => String(rule.rule_id) === String(selectedAdjustRuleId.value)) || null
+})
+
+const adjustRuleBlockedReason = computed(() => {
+  if (!props.writeEnabled || selectedEdgeLegacy.value) return ''
+  if (adjustRulesLoading.value) return '加载可用调整规则中...'
+  if (!eligibleAdjustRules.value.length) {
+    return '未找到可用的红字/部分冲销调整规则，无法提交调整'
+  }
+  const expectKind = TIER_EDGE_KIND[tier.value]
+  if (!expectKind || expectKind === 'reversal') {
+    return '取消/全额冲销不走调整写命令，请通过追加/冲销入口处理'
+  }
+  if (!selectedAdjustRule.value) {
+    return `请选择 ${expectKind} 类型的调整规则`
+  }
+  if (selectedAdjustRule.value.edge_kind !== expectKind) {
+    return `当前档位需要 ${expectKind} 规则，所选规则为 ${selectedAdjustRule.value.edge_kind}`
+  }
+  return ''
+})
+
+const canSubmitAdjust = computed(() => (
+  !!selectedEdgeId.value
+  && !selectedEdgeLegacy.value
+  && !!reversalResult.value
+  && !!selectedAdjustRule.value
+  && !adjustRuleBlockedReason.value
+))
+
+function syncAdjustRuleForTier() {
+  const expectKind = TIER_EDGE_KIND[tier.value]
+  const current = selectedAdjustRule.value
+  if (current && current.edge_kind === expectKind) return
+  const matched = eligibleAdjustRules.value.find(
+    (rule) => rule.edge_kind === expectKind)
+  selectedAdjustRuleId.value = matched ? matched.rule_id : ''
+}
+
+async function loadAdjustRules() {
+  adjustRulesLoading.value = true
+  try {
+    const data = await fetchEffectiveRules({})
+    const rules = Array.isArray(data?.rules) ? data.rules : []
+    adjustRules.value = rules
+    syncAdjustRuleForTier()
+  } catch (err) {
+    adjustRules.value = []
+    selectedAdjustRuleId.value = ''
+  } finally {
+    adjustRulesLoading.value = false
+  }
+}
+
 function selectEdge(edge) {
   selectedEdgeId.value = String(edge.id)
   quantity.value = edge.quantity ?? ''
   preview.value = null
   previewError.value = null
+  applyResult.value = null
+  applyError.value = null
   metricsResult.value = null
   metricsError.value = null
   if (!isLegacyEdge(edge)) loadReversalPreview()
@@ -368,24 +469,15 @@ async function loadEdges() {
   edgesLoading.value = true
   edgesError.value = null
   try {
-    const [targetRes, sourceRes] = await Promise.allSettled([
-      listEdges({ target_bo: props.objectType, target_id: props.objectId }),
-      listEdges({ source_bo: props.objectType, source_id: props.objectId })
-    ])
-    const failed = [targetRes, sourceRes].find((item) => item.status === 'rejected')
-    if (failed && targetRes.status === 'rejected' && sourceRes.status === 'rejected') {
-      throw failed.reason
-    }
-    const merged = []
-    const seen = new Set()
-    for (const res of [targetRes, sourceRes]) {
-      if (res.status !== 'fulfilled') continue
-      for (const item of (res.value?.items || [])) {
-        if (seen.has(String(item.id))) continue
-        seen.add(String(item.id))
-        merged.push(item)
-      }
-    }
+    // [S9 T4] 头→行展开后的关联边（复用 trace scope 解析，不再两次 listEdges 拼）
+    const res = await listEdges({
+      source_bo: props.objectType,
+      source_id: props.objectId,
+      expand: true
+    })
+    const merged = res?.items || []
+    edgesExpanded.value = res?.expanded === true
+    edgesLineCount.value = res?.line_scope?.count || 0
     edges.value = merged
     if (!selectedEdgeId.value && merged.length) {
       selectEdge(merged[0])
@@ -397,6 +489,8 @@ async function loadEdges() {
   } catch (err) {
     edgesError.value = err
     edges.value = []
+    edgesExpanded.value = false
+    edgesLineCount.value = 0
   } finally {
     edgesLoading.value = false
   }
@@ -450,8 +544,8 @@ async function loadReversalPreview() {
       tier: tier.value,
       quantity: qty
     }
-    const ruleId = selectedEdge.value?.rule_id
-    if (ruleId) payload.rule_id = ruleId
+    payload.rule_id = selectedAdjustRule.value?.rule_id || selectedEdge.value?.rule_id
+    if (!payload.rule_id) delete payload.rule_id
     const data = await reversalPreview(payload)
     preview.value = data || null
     if (data) {
@@ -472,9 +566,13 @@ async function submitAdjust() {
     applyError.value = new Error('quantity 必须是大于 0 的有限数')
     return
   }
-  const ruleId = selectedEdge.value?.rule_id
-  if (!ruleId) {
-    applyError.value = new Error('缺少 rule_id，无法提交调整')
+  const rule = selectedAdjustRule.value
+  if (!rule) {
+    applyError.value = new Error(adjustRuleBlockedReason.value || '请选择调整规则')
+    return
+  }
+  if (adjustRuleBlockedReason.value) {
+    applyError.value = new Error(adjustRuleBlockedReason.value)
     return
   }
   applyLoading.value = true
@@ -482,16 +580,23 @@ async function submitAdjust() {
   applyResult.value = null
   try {
     const payload = {
-      rule_id: ruleId,
+      rule_id: rule.rule_id,
       action: 'decrease',
       original_edge_id: selectedEdgeId.value,
-      quantity: qty
+      quantity: qty,
+      tier: tier.value,
+      edge_kind: rule.edge_kind
     }
     if (force.value) {
       payload.force = true
       payload.reason = String(reason.value || '').trim()
     }
     applyResult.value = await applyAdjustRequest(payload)
+    // [S9 T4] 成功后刷新边与追溯（保持当前对象上下文）
+    await Promise.allSettled([loadEdges(), loadTrace()])
+    if (reversalResult.value?.subject) {
+      await loadMetrics(reversalResult.value.subject, reversalResult.value.base_qty)
+    }
   } catch (err) {
     applyError.value = err
   } finally {
@@ -552,13 +657,30 @@ watch(
     metricsResult.value = null
     metricsError.value = null
     traceSummary.value = null
+    applyResult.value = null
+    applyError.value = null
+    edgesExpanded.value = false
+    edgesLineCount.value = 0
+    selectedAdjustRuleId.value = ''
     returnable.bo = props.objectType
     returnable.id = String(props.objectId ?? '')
-    await loadEdges()
-    await loadTrace()
+    await Promise.allSettled([loadAdjustRules(), loadEdges(), loadTrace()])
   },
   { immediate: true }
 )
+
+watch(tier, () => {
+  syncAdjustRuleForTier()
+  preview.value = null
+  previewError.value = null
+  applyResult.value = null
+  applyError.value = null
+})
+
+watch(quantity, () => {
+  preview.value = null
+  applyResult.value = null
+})
 
 defineExpose({
   edges, selectedEdgeId, selectedEdgeLegacy, reversalResult, returnableResult,
