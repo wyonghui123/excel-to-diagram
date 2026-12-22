@@ -219,6 +219,8 @@
 
 **关系 YAML 写法约束**：所有 `cardinality` 值必须加引号；建议在 schema lint 解析前先做类型校验，错误信息给出对象/关系 id。
 
+> 细化独立规格：[spec-relation-declaration-contract-2026-12-22.md](spec-relation-declaration-contract-2026-12-22.md)（`REL-C-01..14`、共享校验内核 `meta/core/relation_contract.py`、P0/P1/P2 分期与验收）。本节 MD-REL-01..09 在独立规格 §10 中映射到具体规则。
+
 ---
 
 ## 3. 自动化门禁设计
