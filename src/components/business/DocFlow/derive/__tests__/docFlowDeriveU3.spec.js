@@ -313,6 +313,34 @@ describe('DocFlowQtyPlan [S9-5 U3-02]', () => {
     expect(wrapper.findAll('[data-test="qty-group"]')[0].classes()).toContain('is-excluded')
   })
 
+  it('共享头字段批量填充到所有包含组，split 差异字段与排除组不参与', async () => {
+    svc.runSimulate.mockImplementation(applyOverridesMock())
+    const wrapper = mountPlan()
+    await flushPromises()
+
+    // warehouse 是 split_key 差异字段，不进入顶部批量填充；doc_no 为共享可编辑头字段
+    expect(wrapper.find('[data-test="group-bulk-head"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="bulk-head-doc_no"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="bulk-head-warehouse"]').exists()).toBe(false)
+
+    // 排除第二组后再批量填充：仅包含组收到覆盖
+    await wrapper.findAll('[data-test="qty-group"]')[1]
+      .find('[data-test="group-exclude"]').setValue(true)
+    await flushPromises()
+    await wrapper.find('[data-test="bulk-head-doc_no"]').setValue('BULK-9')
+    await wrapper.find('[data-test="bulk-head-apply"]').trigger('click')
+    await flushPromises()
+
+    const lastPayload = svc.runSimulate.mock.calls.at(-1)[0]
+    expect(lastPayload.group_overrides).toHaveLength(2)
+    expect(lastPayload.group_overrides).toEqual(expect.arrayContaining([
+      { group_key: GK1, head: { doc_no: 'BULK-9' } },
+      { group_key: GK2, exclude: true },
+    ]))
+    const firstGroup = wrapper.findAll('[data-test="qty-group"]')[0]
+    expect(firstGroup.find('[data-test="group-head-doc_no"]').element.value).toBe('BULK-9')
+  })
+
   it('append 模式不渲染组头覆盖输入', async () => {
     const wrapper = mountPlan(
       [{ source_id: 1, remaining: 10 }],

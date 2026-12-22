@@ -9,7 +9,7 @@ source_of_truth:
 
 # DocFlow 规则管理与策略变更 Playbook
 
-> 适用：单据流规则发布/回滚/覆盖、类型映射、选单过滤/排序、合并聚合、表单服务、基线 diff/XML、试点域、S8 触发门禁与 S9-1 只读指标/预检。
+> 适用：单据流规则发布/回滚/覆盖、类型映射、选单过滤/排序、合并聚合、表单服务、基线 diff/XML、试点域、S8 触发门禁、S9-1 只读指标/预检与 S9-5 通用推拉生单/调整入口。
 > 真源：规则 schema `meta/schemas/doc_flow_rule.yaml`；平台基线声明 `meta/config/doc_flow_rules/*.yaml`；生命周期管理 `meta/services/doc_flow_rule_admin_service.py`；工作台 `src/components/business/DocFlow/DocFlowRuleWorkbench.vue`。
 
 ## 1. 操作顺序
@@ -34,6 +34,12 @@ source_of_truth:
    - 逆向预检：`POST /api/v2/doc-flow/reversal/preview`（`tier=A|B|C`、`quantity`、`original_edge_id` 或唯一 `subject`；返回可冲量、拟写边、池前后、下游阻断；默认阻断不隐式级联）。
    - 退货可退量预检：`POST /api/v2/doc-flow/returnable/preview`；缺 `biz_ref_type/biz_ref_id` 结构化原单引用时 fail-closed 返回 `basis_unresolved`（不静默按 0 处理）。
    - 租户由上下文注入/显式 `tenant_id` 必须一致，跨租户 `DOC_FLOW_FORBIDDEN`；S9-2 写入路径在单一事实结构化身份迁移评审前保持阻断（见规格 §10）。
+8. S9-5 通用推拉生单 / 编辑调整工作台（灰度开关 `docFlowWorkbench`，默认关闭，关闭回退旧首规则面板）：
+   - 列表页：按入口（push/pull）调 `GET /api/v2/doc-flow/rules/effective` 取规则 DTO（`rule_permissions/blocked_reason/target_fields/target_modes`），禁止前端按规则字段自判权限或取首条规则。
+   - 详情页：已保存单据可“追加/拉上游”（append 仅新增目标行字段，目标头只读；未保存/编辑态禁用并说明原因）；历史只读视图禁用写入口。
+   - 工作台五步：规则 → 源行（服务端 `POST /sources/query` 分页/过滤）→ 目标/数量（`DocFlowTargetEditor` 按 DTO 渲染；`DocFlowQtyPlan` 双列本次/未结、组卡片/组头批量填充/`group_overrides`/排除组/零数量/部分派生显式确认，分组与合计只读来自 `POST /rules/simulate`）→ 预览/提交（预览与提交同构 payload；issues 阻断；失败按 `group_key+row+field` 定位并保留状态重试；并发冲突重新预览）→ 结果（按组展示单号/行/edge/追溯）。
+   - 调整/逆向/退货只读预检：详情页“调整/逆向退货”入口展开 `DocFlowAdjustPanel`，仅调用 `GET /edges`、`GET /trace`、`POST /metrics/query`、`POST /reversal/preview`、`POST /returnable/preview`（全部零写入）；legacy 边（`status='reversed'` 等）只读并说明原因；写路径未开放（S9-2c/S9-3 开关前）不渲染写按钮。
+   - **禁止直改边**：任何入口不得 `UPDATE/DELETE doc_flow_edges`、不得原地改 `status='reversed'`、不得用 `+=/-=` 增量维护目标行/分配量，也不得让前端或规则脚本直写逆向边；数量/来源修正只能经既有 normal 派生或后续 S9-2 append helper 追加补偿边（`reverses_edge_id`/`biz_ref_*`）。`group_key` 仅为当次 simulate 投影定位键，不落库。
 
 ## 2. 策略字段速查（发布校验 + 运行期消费）
 
@@ -60,3 +66,5 @@ source_of_truth:
 - 字段守卫：`test_doc_flow_rule_metadata_guard.py` 保证 YAML/store/DDL/消费者闭环。
 - 元数据/迁移门禁：`python -m meta.tools.metadata_gate --steps schema_lint,sync_schema_sqlite,sync_schema_pg,migration_policy,migration_lint,rule_model_audit`。
 - 前端工作台（依赖 `node_modules`）：`npx vitest run src/components/business/DocFlow/__tests__/DocFlowRuleWorkbench.spec.js`。
+- S9-5 工作台/调整只读前端（依赖 `node_modules`）：`npx vitest run src/components/business/DocFlow/derive/__tests__/docFlowDeriveWorkbench.spec.js src/components/business/DocFlow/derive/__tests__/docFlowEntryIntegration.spec.js src/components/business/DocFlow/derive/__tests__/docFlowDeriveU3.spec.js src/components/business/DocFlow/__tests__/DocFlowAdjustPanel.spec.js`。
+- 知识入口门禁：`python scripts/check_agent_knowledge.py --strict`。
