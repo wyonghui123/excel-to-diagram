@@ -47,6 +47,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 from meta.core.coercion import now_iso
+from meta.core.doc_flow_identity import encode_doc_line, encode_document
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +97,10 @@ class DeriveResult:
     hooks: List[Dict[str, Any]] = field(default_factory=list)
     #: [L25 S7-05] 有序表单服务逐步骤前后变化
     forms: List[Dict[str, Any]] = field(default_factory=list)
+    #: [L25 S9-2c] 红字/部分冲销结构化事实（含原边/档位/业务锚/阻断与否）
+    reversal: Optional[Dict[str, Any]] = None
+    #: [L25 S9-3] 退货正向来源守卫结果（原单行/基准/可退余量）
+    return_guard: Optional[Dict[str, Any]] = None
 
 
 def _hook_tenant_id(rule: Dict[str, Any]) -> int:
@@ -378,7 +383,12 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
                  exact_idem: bool = True,
                  derive_key: str = "",
                  platform_ds=None,
-                 force_target_id: Any = None) -> DeriveResult:
+                 force_target_id: Any = None,
+                 structured_fact: Optional[Dict[str, Any]] = None,
+                 biz_ref_type: str = "",
+                 biz_ref_id: str = "",
+                 return_guard: Optional[Dict[str, Any]] = None
+                 ) -> DeriveResult:
     """事务内单行派生核心（**不含事务装饰**——调用方负责事务边界）。
 
     两种模式（同一份映射/边/Σ 逻辑，差异只在"目标身份从哪来"）：
@@ -475,15 +485,36 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
                     "TARGET_ROW_NOT_FOUND",
                     f"目标行不存在: {target_bo_id}.id={attach_target_id}",
                 )
-            existing = _find_edge_by_key(
-                app_ds, (source_bo_id, source_id, source_item,
-                         target_bo_id, attach_target_id, target_item, rule["rule_id"])
-            )
-            if existing:
-                return _replay_result(app_ds, rule, source_bo_id, source_id,
-                                      source_item, source_qty, existing,
-                                      attach_target_id,
-                                      quantity=qty, target_item=target_item)
+            # structured_fact 的幂等分支在下方按结构化锚查询
+            if structured_fact:
+                # [S9-2c] 结构化锚重放：同目标单+同原边+同档位 → 返回既有事实
+                if rule.get("target_line_bo"):
+                    doc_bo, doc_id = str(rule["target_bo"]), edge_target_id
+                else:
+                    doc_bo, doc_id = str(rule["target_bo"]), attach_target_id
+                bref_type, bref_id = "document", encode_document(
+                    doc_bo, doc_id)
+                existing = _find_structured_replay(
+                    app_ds, str(structured_fact["orig_edge_id"]),
+                    str(structured_fact["edge_kind"]), bref_type, bref_id)
+                if existing:
+                    return _replay_result(
+                        app_ds, rule, source_bo_id, source_id,
+                        source_item, source_qty, existing,
+                        attach_target_id, quantity=qty,
+                        target_item=target_item)
+            else:
+                existing = _find_edge_by_key(
+                    app_ds, (source_bo_id, source_id, source_item,
+                             target_bo_id, attach_target_id, target_item,
+                             rule["rule_id"])
+                )
+                if existing:
+                    return _replay_result(app_ds, rule, source_bo_id,
+                                          source_id, source_item, source_qty,
+                                          existing, attach_target_id,
+                                          quantity=qty,
+                                          target_item=target_item)
     else:
         if edge_target_id is None:
             raise DocFlowDeriveError(
@@ -643,50 +674,104 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
 
     # ── 4. 写边（append-only 事实流水，status=active）────────────────────
     edge_id = uuid.uuid4().hex
-    try:
-        app_ds.insert(DOC_FLOW_EDGES_TABLE, {
-            "id": edge_id,
-            "source_bo": source_bo_id,
-            "source_id": str(source_id),
-            "source_item": source_item,
-            "target_bo": ed_bo,
-            "target_id": str(ed_id),
-            "target_item": ed_item,
-            "quantity": qty,
-            "amount": _num(target_data.get("amount")),
-            "currency": str(target_data.get("currency") or ""),
-            "unit": str(target_data.get("unit")
-                        or source_vals.get("unit") or ""),
-            "quantity_sign": "normal",
-            "rule_id": rule["rule_id"],
-            "derived_at": now,
-            "derived_by": derived_by,
-            "status": "active",
-            "pool": rule["pool"],
-            "edge_kind": "normal",
-            "reverses_edge_id": "",
-            "source_instance_id": "",
-            "target_instance_id": "",
-            "derive_key": derive_key,
-        })
-    except Exception as e:  # noqa: BLE001 - 唯一索引冲突 → 幂等重放兜底
-        existing = _find_edge_by_key(
-            app_ds, (source_bo_id, source_id, source_item,
-                     ed_bo, ed_id, ed_item, rule["rule_id"])
-        )
-        if existing:
-            logger.warning("[DocFlow] 7 元组冲突但命中既有边（并发重放）: %s", e)
-            return _replay_result(app_ds, rule, source_bo_id, source_id,
-                                  source_item, source_qty, existing, target_id,
-                                  quantity=qty, target_item=ed_item)
-        raise
+    structured_reversal: Optional[Dict[str, Any]] = None
+    if structured_fact:
+        # [S9-2c] 逆向档位：经统一追加原语写 red_ink/counter（结构化锚，原边不改）
+        if rule.get("target_line_bo") and edge_target_id is not None:
+            doc_bo, doc_id = str(rule["target_bo"]), edge_target_id
+        else:
+            doc_bo, doc_id = str(rule["target_bo"]), target_id
+        bref_type = "document"
+        try:
+            bref_id = encode_document(doc_bo, doc_id)
+            from meta.core.doc_flow_reversal import (
+                append_counter, append_red_ink,
+            )
+            if str(structured_fact["edge_kind"]) == "red_ink":
+                append_result = append_red_ink(
+                    app_ds, str(structured_fact["orig_edge_id"]),
+                    biz_ref_type=bref_type, biz_ref_id=bref_id,
+                    quantity=qty, derived_by=derived_by)
+            else:
+                append_result = append_counter(
+                    app_ds, str(structured_fact["orig_edge_id"]),
+                    biz_ref_type=bref_type, biz_ref_id=bref_id,
+                    quantity=qty, derived_by=derived_by)
+        except Exception as exc:  # noqa: BLE001 - 结构化身份/守恒错误映射保留
+            if isinstance(exc, DocFlowDeriveError):
+                raise
+            code = getattr(exc, "code", "") or "DOC_FLOW_REVERSAL_WRITE_FAILED"
+            raise DocFlowDeriveError(code, str(exc)) from exc
+        edge_id = append_result.edge_id
+        structured_reversal = {
+            "edge_kind": str(structured_fact["edge_kind"]),
+            "original_edge_id": str(structured_fact["orig_edge_id"]),
+            "edge_id": edge_id,
+            "biz_ref_type": bref_type,
+            "biz_ref_id": bref_id,
+            "replay": bool(append_result.replay),
+            "forced": bool(structured_fact.get("forced")),
+            "downstream_blockers": list(
+                structured_fact.get("downstream_blockers") or []),
+            "reversible_before": structured_fact.get("reversible_before"),
+        }
+        if append_result.replay:
+            return DeriveResult(
+                edge_id=edge_id, target_id=target_id, replay=True,
+                source_qty=source_qty, consumed_qty=0.0,
+                open_qty=source_qty, source_id=source_id,
+                source_item=source_item, target_item=ed_item,
+                quantity=qty, reversal=structured_reversal,
+            )
+    else:
+        try:
+            app_ds.insert(DOC_FLOW_EDGES_TABLE, {
+                "id": edge_id,
+                "source_bo": source_bo_id,
+                "source_id": str(source_id),
+                "source_item": source_item,
+                "target_bo": ed_bo,
+                "target_id": str(ed_id),
+                "target_item": ed_item,
+                "quantity": qty,
+                "amount": _num(target_data.get("amount")),
+                "currency": str(target_data.get("currency") or ""),
+                "unit": str(target_data.get("unit")
+                            or source_vals.get("unit") or ""),
+                "quantity_sign": "normal",
+                "rule_id": rule["rule_id"],
+                "derived_at": now,
+                "derived_by": derived_by,
+                "status": "active",
+                "pool": rule["pool"],
+                "tenant_id": hook_tenant_id or 1,
+                "edge_kind": "normal",
+                "reverses_edge_id": "",
+                "biz_ref_type": str(biz_ref_type or ""),
+                "biz_ref_id": str(biz_ref_id or ""),
+                "source_instance_id": "",
+                "target_instance_id": "",
+                "derive_key": derive_key,
+            })
+        except Exception as e:  # noqa: BLE001 - 唯一索引冲突 → 幂等重放兜底
+            existing = _find_edge_by_key(
+                app_ds, (source_bo_id, source_id, source_item,
+                         ed_bo, ed_id, ed_item, rule["rule_id"])
+            )
+            if existing:
+                logger.warning("[DocFlow] 7 元组冲突但命中既有边（并发重放）: %s", e)
+                return _replay_result(app_ds, rule, source_bo_id, source_id,
+                                      source_item, source_qty, existing, target_id,
+                                      quantity=qty, target_item=ed_item)
+            raise
 
     # ── 5. Σ 校验（权威判定；违反 → 异常上抛 → 事务整体回滚）─────────────
     from meta.core.doc_flow_conversion import open_quantity
     state = open_quantity(
         app_ds, source_bo=source_bo_id, source_id=source_id,
         source_item=source_item, source_qty=source_qty, pool=rule["pool"])
-    if state.consumed_qty > state.source_qty + _QTY_EPSILON:
+    if structured_fact is None and \
+            state.consumed_qty > state.source_qty + _QTY_EPSILON:
         raise DocFlowDeriveError(
             "OVER_DERIVE",
             "超额派生被拒（事务已回滚）: 源行 {0}.id={1} 数量={2}, "
@@ -767,7 +852,271 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
         errors=hook_errors,
         hooks=hook_trace,
         forms=form_trace,
+        reversal=structured_reversal,
+        return_guard=return_guard,
     )
+
+
+def _find_structured_replay(app_ds, orig_edge_id: str, edge_kind: str,
+                            biz_ref_type: str, biz_ref_id: str
+                            ) -> Optional[str]:
+    """结构化锚重放查询（reverses_edge_id + edge_kind + biz_ref_*）。"""
+    rows = app_ds.execute(
+        "SELECT id FROM doc_flow_edges WHERE reverses_edge_id=? "
+        "AND edge_kind=? AND biz_ref_type=? AND biz_ref_id=? "
+        "AND status='active' LIMIT 1",
+        (str(orig_edge_id), str(edge_kind), str(biz_ref_type),
+         str(biz_ref_id)),
+    ).fetchall()
+    return rows[0][0] if rows else None
+
+
+def _read_source_ref_values(app_ds, source_obj, source_id: Any,
+                            field_names) -> Dict[str, Any]:
+    """按字段名读源行值（退货来源引用字段；显式列名，无 SELECT *）。"""
+    id_field = source_obj.get_field("id")
+    id_col = id_field.db_column if id_field else "id"
+    cols: List[str] = []
+    keys: List[str] = []
+    for name in field_names:
+        if not name:
+            continue
+        field = source_obj.get_field(str(name))
+        if field is not None:
+            cols.append(field.db_column)
+            keys.append(str(name))
+    if not cols:
+        return {}
+    sql = "SELECT {0} FROM {1} WHERE {2} = ?".format(
+        ", ".join(cols), source_obj.table_name, id_col)
+    rows = app_ds.execute(sql, (source_id,)).fetchall()
+    if not rows:
+        return {}
+    return dict(zip(keys, rows[0]))
+
+
+def _resolve_origin_base_qty(app_ds, doc_type: str, doc_id: Any,
+                             line_id: Any, base_field: str) -> Optional[float]:
+    """从原单行元数据解析可退基准量（缺失/非数值 → None fail-closed）。"""
+    from meta.core.models import registry
+    candidates = [str(doc_type)]
+    if str(doc_type) + "_line" not in candidates:
+        candidates.append(str(doc_type) + "_line")
+    for bo_id in candidates:
+        bo = registry.get(bo_id)
+        if bo is None:
+            continue
+        field = bo.get_field(base_field)
+        if field is None:
+            continue
+        id_field = bo.get_field("id")
+        id_col = id_field.db_column if id_field else "id"
+        row_id = line_id if line_id not in (None, "") else doc_id
+        try:
+            rows = app_ds.execute(
+                "SELECT {0} FROM {1} WHERE {2} = ?".format(
+                    field.db_column, bo.table_name, id_col),
+                (row_id,),
+            ).fetchall()
+        except Exception:  # noqa: BLE001 - 表缺失/查询失败 → fail-closed
+            continue
+        if not rows or rows[0][0] is None:
+            continue
+        try:
+            return float(rows[0][0])
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _precheck_return_guard(app_ds, rule: Dict[str, Any], source_obj,
+                           source_id: Any, source_item: str,
+                           qty: float) -> Dict[str, Any]:
+    """[S9-3] 退货正向来源引用 + 可退量守卫（严格消费 metrics returnable）。"""
+    from meta.core.doc_flow_metrics import (
+        DocFlowMetricsError, query_metrics,
+    )
+    mapping = rule.get("origin_ref_fields") or {}
+    if not isinstance(mapping, dict) or not mapping:
+        raise DocFlowDeriveError(
+            "DOC_FLOW_RETURN_SOURCE_INVALID",
+            "origin_ref_fields 声明非法（需 dict）")
+    ref_fields = [str(mapping.get(key) or "").strip()
+                  for key in ("doc_type", "doc_id", "line_id")]
+    values = _read_source_ref_values(
+        app_ds, source_obj, source_id, ref_fields)
+    doc_type = str(values.get(ref_fields[0]) or "").strip()
+    doc_id = str(values.get(ref_fields[1]) or "").strip()
+    line_id = str(values.get(ref_fields[2]) or "").strip() \
+        if ref_fields[2] else ""
+    if not doc_type or not doc_id:
+        raise DocFlowDeriveError(
+            "DOC_FLOW_RETURN_ORIGIN_REQUIRED",
+            "退货正向派生缺少原单引用: doc_type=%r doc_id=%r" % (
+                doc_type, doc_id))
+    base_field = str(rule.get("return_base_field") or "").strip()
+    if not base_field:
+        raise DocFlowDeriveError(
+            "DOC_FLOW_RETURN_SOURCE_INVALID",
+            "退货规则缺少 return_base_field，无法解析可退基准")
+    base_qty = _resolve_origin_base_qty(
+        app_ds, doc_type, doc_id, line_id, base_field)
+    if base_qty is None:
+        raise DocFlowDeriveError(
+            "DOC_FLOW_RETURN_SOURCE_INVALID",
+            "原单行可退基准不可解析: %s.%s=%s/%s" % (
+                doc_type, base_field, doc_id, line_id))
+    biz_ref_id = encode_doc_line(doc_type, doc_id, line_id)
+    tenant_id = _hook_tenant_id(rule) or 1
+    try:
+        envelope = query_metrics(app_ds, {
+            "tenant_id": tenant_id,
+            "metric": "returnable",
+            "subject": {
+                "bo": "doc_line", "id": biz_ref_id,
+                "base_qty": base_qty,
+            },
+        })
+    except DocFlowMetricsError as exc:
+        raise DocFlowDeriveError(
+            "DOC_FLOW_RETURN_SOURCE_INVALID",
+            "可退量指标不可解析: %s" % exc.message,
+        ) from exc
+    if envelope.get("status") != "resolved" \
+            or envelope.get("remaining") is None:
+        raise DocFlowDeriveError(
+            "DOC_FLOW_RETURN_SOURCE_INVALID",
+            "可退量基准不可解析（fail-closed）: %s" % (
+                envelope.get("reason") or envelope.get("status")),
+        )
+    returnable = float(envelope["remaining"])
+    if qty > returnable + _QTY_EPSILON:
+        raise DocFlowDeriveError(
+            "DOC_FLOW_RETURN_QTY_EXCEEDED",
+            "退货数量超过可退量: 基准=%s 已退=%s 本次=%s 可退=%s" % (
+                base_qty, envelope.get("used"),
+                qty, returnable),
+        )
+    return {
+        "origin": {
+            "doc_type": doc_type, "doc_id": doc_id, "line_id": line_id,
+        },
+        "biz_ref_type": "doc_line",
+        "biz_ref_id": biz_ref_id,
+        "base_qty": base_qty,
+        "returned_qty": float(envelope.get("used") or 0.0),
+        "returnable_qty": returnable,
+        "source_item": source_item,
+    }
+
+
+def _precheck_reversal_write(app_ds, rule: Dict[str, Any], source_id: Any,
+                             source_item: str, target_data: Dict[str, Any]
+                             ) -> Dict[str, Any]:
+    """[S9-2c] 红字/部分冲销写前解析原边、下游阻断与可冲量预检（零写入）。"""
+    from meta.core.doc_flow_identity import require_identity_columns
+    from meta.core.doc_flow_metrics import (
+        DocFlowMetricsError, query_metrics,
+    )
+    require_identity_columns(app_ds)
+    edge_kind = str(rule.get("edge_kind") or "")
+    explicit_id = str(
+        target_data.get("original_edge_id")
+        or target_data.get("reverses_edge_id") or "").strip()
+    if explicit_id:
+        rows = app_ds.execute(
+            "SELECT id, source_bo, source_id, source_item, target_bo, "
+            "target_id, target_item, pool, status, quantity, quantity_sign, "
+            "edge_kind, tenant_id FROM doc_flow_edges WHERE id = ?",
+            (explicit_id,),
+        ).fetchall()
+        if not rows:
+            raise DocFlowDeriveError(
+                "EDGE_NOT_FOUND", "原边不存在: %s" % explicit_id)
+        orig = rows[0]
+    else:
+        rows = app_ds.execute(
+            "SELECT id, source_bo, source_id, source_item, target_bo, "
+            "target_id, target_item, pool, status, quantity, quantity_sign, "
+            "edge_kind, tenant_id FROM doc_flow_edges WHERE status='active' "
+            "AND COALESCE(edge_kind,'normal')='normal' AND source_bo=? "
+            "AND source_id=? AND COALESCE(source_item,'')=? AND pool=? "
+            "ORDER BY id",
+            (str(rule.get("source_bo") or ""), str(source_id),
+             str(source_item or ""), str(rule.get("pool") or "default")),
+        ).fetchall()
+        if not rows:
+            raise DocFlowDeriveError(
+                "DOC_FLOW_REVERSAL_ANCHOR_MISSING",
+                "无法定位原边（同源行+池无 active normal 边）: %s.%s/%s pool=%s"
+                % (rule.get("source_bo"), source_id, source_item,
+                   rule.get("pool")))
+        if len(rows) > 1:
+            raise DocFlowDeriveError(
+                "DOC_FLOW_REVERSAL_ANCHOR_MISSING",
+                "原边锚不唯一（候选 %d 条），请使用 reversal_anchor=explicit 提供 "
+                "original_edge_id" % len(rows))
+        orig = rows[0]
+    orig_id = str(orig[0])
+    if str(orig[8]) != "active":
+        raise DocFlowDeriveError(
+            "DOC_FLOW_REVERSAL_EDGE_REVERSED",
+            "原边非 active: %s status=%s" % (orig_id, orig[8]))
+    rule_tenant = _hook_tenant_id(rule) or 1
+    orig_tenant = int(orig[12] or 0)
+    if rule_tenant > 0 and orig_tenant > 0 and rule_tenant != orig_tenant:
+        raise DocFlowDeriveError(
+            "DOC_FLOW_FORBIDDEN", "跨租户冲销被拒")
+    # 下游已消耗预检（默认阻断；显式 force 需记录审计）
+    blocker_rows = app_ds.execute(
+        "SELECT id FROM doc_flow_edges WHERE status='active' "
+        "AND COALESCE(edge_kind,'normal')='normal' AND id <> ? "
+        "AND source_bo=? AND source_id=? AND COALESCE(source_item,'')=? "
+        "ORDER BY id LIMIT 20",
+        (orig_id, str(orig[4]), str(orig[5]), str(orig[6] or "")),
+    ).fetchall()
+    blockers = [str(row[0]) for row in blocker_rows]
+    forced = bool(target_data.get("force") is True)
+    if blockers and not forced:
+        raise DocFlowDeriveError(
+            "DOC_FLOW_REVERSAL_DOWNSTREAM_BLOCKED",
+            "原边目标已存在下游 active 边，默认阻断冲销: orig=%s blockers=%s"
+            % (orig_id, blockers))
+    try:
+        env = query_metrics(app_ds, {
+            "tenant_id": rule_tenant,
+            "metric": "reversible",
+            "subject": {
+                "bo": str(orig[1]), "id": str(orig[2]),
+                "item": str(orig[3] or ""), "pool": str(orig[7] or ""),
+                "base_qty": float(orig[9] or 0.0),
+            },
+        })
+    except DocFlowMetricsError as exc:
+        raise DocFlowDeriveError(
+            "DOC_FLOW_METRIC_BASIS_UNRESOLVED",
+            "可冲量指标不可解析: %s" % exc.message,
+        ) from exc
+    reversible = env.get("remaining")
+    if env.get("status") != "resolved" or reversible is None:
+        raise DocFlowDeriveError(
+            "DOC_FLOW_METRIC_BASIS_UNRESOLVED",
+            "可冲量基准不可解析（fail-closed）: %s" % (
+                env.get("reason") or env.get("status")),
+        )
+    return {
+        "edge_kind": edge_kind,
+        "orig_edge_id": orig_id,
+        "downstream_blockers": blockers,
+        "forced": forced,
+        "reversible_before": float(reversible),
+        "orig": {
+            "id": orig_id, "source_bo": orig[1], "source_id": orig[2],
+            "source_item": orig[3], "target_bo": orig[4],
+            "target_id": orig[5], "target_item": orig[6],
+            "pool": orig[7], "quantity": float(orig[9] or 0.0),
+        },
+    }
 
 
 def derive(app_ds, platform_ds, rule_id: str, source_id: Any,
@@ -832,9 +1181,37 @@ def derive(app_ds, platform_ds, rule_id: str, source_id: Any,
     now = now_iso()
 
     with app_ds.transaction():
+        edge_kind = str(rule.get("edge_kind") or "normal").strip() or "normal"
+        qty_value = _num(quantity)
+        structured_fact: Optional[Dict[str, Any]] = None
+        return_guard: Optional[Dict[str, Any]] = None
+        biz_ref_type = ""
+        biz_ref_id = ""
+        if edge_kind in ("red_ink", "counter"):
+            if qty_value <= 0:
+                raise DocFlowDeriveError(
+                    "INVALID_QUANTITY",
+                    "红字/部分冲销数量必须 > 0，实际: {0}".format(quantity))
+            structured_fact = _precheck_reversal_write(
+                app_ds, rule, source_id, source_item, target_data)
+        elif edge_kind == "normal" and (
+                rule.get("origin_ref_fields")
+                or str(rule.get("return_base_field") or "").strip()):
+            if qty_value <= 0:
+                raise DocFlowDeriveError(
+                    "INVALID_QUANTITY",
+                    "退货正向派生数量必须 > 0，实际: {0}".format(quantity))
+            return_guard = _precheck_return_guard(
+                app_ds, rule, source_obj, source_id, source_item, qty_value)
+            biz_ref_type = return_guard["biz_ref_type"]
+            biz_ref_id = return_guard["biz_ref_id"]
         return _derive_core(
             app_ds, rule, source_obj, target_obj, source_id, source_item,
-            _num(quantity), target_data, derived_by, now, exact_idem=True,
+            qty_value, target_data, derived_by, now, exact_idem=True,
             derive_key=derive_key,
             platform_ds=platform_ds,
+            structured_fact=structured_fact,
+            biz_ref_type=biz_ref_type,
+            biz_ref_id=biz_ref_id,
+            return_guard=return_guard,
         )

@@ -119,6 +119,31 @@
           :disabled="selectedEdgeLegacy || previewLoading"
           @click="loadReversalPreview"
         >{{ previewLoading ? '预检中...' : '只读预检' }}</button>
+        <template v-if="writeEnabled && !selectedEdgeLegacy">
+          <label>
+            <span>强冲</span>
+            <input v-model="force" type="checkbox" data-test="adjust-force">
+          </label>
+          <label v-if="force">
+            <span>强冲原因</span>
+            <input v-model="reason" type="text" data-test="adjust-reason">
+          </label>
+          <button
+            type="button"
+            data-test="adjust-apply-btn"
+            :disabled="!reversalResult || previewLoading || applyLoading"
+            @click="applyAdjust"
+          >{{ applyLoading ? '提交中...' : '确认调整' }}</button>
+        </template>
+      </div>
+
+      <div v-if="applyError" class="doc-flow-adjust__error" data-test="apply-error">
+        <span data-test="apply-error-message">{{ errorMessage(applyError) }}</span>
+        <span v-if="errorFixHint(applyError)" data-test="fix-hint">{{ errorFixHint(applyError) }}</span>
+      </div>
+      <div v-if="applyResult" class="doc-flow-adjust__preview" data-test="apply-result">
+        调整结果：{{ applyResult.adjust?.edge_kind }} / edge #{{ applyResult.adjust?.new_edge_id }}
+        / writes={{ applyResult.writes }}
       </div>
 
       <div v-if="previewError" class="doc-flow-adjust__error" data-test="preview-error">
@@ -258,7 +283,8 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import {
-  listEdges, queryMetrics, returnablePreview, reversalPreview, traceDocuments
+  adjustApply as applyAdjustRequest, listEdges, queryMetrics,
+  returnablePreview, reversalPreview, traceDocuments
 } from '@/services/domain/X1/docFlowService'
 import { errorFixHint, errorMessage } from './derive/deriveGuards'
 
@@ -269,7 +295,9 @@ const props = defineProps({
   writeDisabledReason: {
     type: String,
     default: '写路径尚未开放（需 S9-2c/S9-3 能力开关），当前仅提供只读预览。'
-  }
+  },
+  // [S9-5 U4-02] 写路径由调用方按后端能力开关显式开启；默认保守只读
+  writeEnabled: { type: Boolean, default: false }
 })
 
 const mode = ref('reversal')
@@ -288,6 +316,11 @@ const quantity = ref('')
 const preview = ref(null)
 const previewLoading = ref(false)
 const previewError = ref(null)
+const force = ref(false)
+const reason = ref('')
+const applyLoading = ref(false)
+const applyError = ref(null)
+const applyResult = ref(null)
 
 const metricsResult = ref(null)
 const metricsError = ref(null)
@@ -432,6 +465,42 @@ async function loadReversalPreview() {
   }
 }
 
+async function submitAdjust() {
+  if (!selectedEdgeId.value || selectedEdgeLegacy.value) return
+  const qty = Number(quantity.value)
+  if (!Number.isFinite(qty) || qty <= 0) {
+    applyError.value = new Error('quantity 必须是大于 0 的有限数')
+    return
+  }
+  const ruleId = selectedEdge.value?.rule_id
+  if (!ruleId) {
+    applyError.value = new Error('缺少 rule_id，无法提交调整')
+    return
+  }
+  applyLoading.value = true
+  applyError.value = null
+  applyResult.value = null
+  try {
+    const payload = {
+      rule_id: ruleId,
+      action: 'decrease',
+      original_edge_id: selectedEdgeId.value,
+      quantity: qty
+    }
+    if (force.value) {
+      payload.force = true
+      payload.reason = String(reason.value || '').trim()
+    }
+    applyResult.value = await applyAdjustRequest(payload)
+  } catch (err) {
+    applyError.value = err
+  } finally {
+    applyLoading.value = false
+  }
+}
+
+const applyAdjust = submitAdjust
+
 async function loadReturnablePreview() {
   const qty = Number(returnable.quantity)
   if (!returnable.bo || !returnable.id) {
@@ -493,7 +562,8 @@ watch(
 
 defineExpose({
   edges, selectedEdgeId, selectedEdgeLegacy, reversalResult, returnableResult,
-  loadReversalPreview, loadReturnablePreview, selectEdge
+  applyResult, loadReversalPreview, loadReturnablePreview, applyAdjust,
+  selectEdge
 })
 </script>
 

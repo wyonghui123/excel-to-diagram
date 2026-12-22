@@ -1,7 +1,7 @@
 # DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）
 
 > 日期：2026-12-22
-> 状态：v2.12（S9-0 决策冻结 + S9-1 只读基础落码 + S9 前置 A1–A3 已落码：`doc_flow_identity.py`、`v677` 边表 `biz_ref_type/biz_ref_id` 与逆向/指标索引、`append_reversal/append_counter/append_red_ink` 结构化追加原语；S9-2 规则字段 D7 全链路与写路径推进中；§11 待办细化方案含 S9-5 通用派生/调整 UI、DetailPage 追加/列表多选拆分交互、头部 ERP 竞品对照、单一事实校准及元数据驱动审视/可执行实现任务）
+> 状态：v2.13（S9-0 决策冻结 + S9-1 只读基础 + 前置 A1–A3 + S9-2a/S9-2c/S9-3/S9-4/U4-02/U5-01 已落码：`doc_flow_identity.py`、`v677` 边表结构化身份列与索引、`v678` 规则 S9 字段、`append_reversal/append_counter/append_red_ink` 追加原语、`derive()` 红字/部分冲销与退货来源守卫写路径、`/adjust/preview|apply` 调整命令、规则工作台 schema 驱动字段与调整面板写开关；§11 待办细化方案含 S9-5 通用派生/调整 UI、DetailPage 追加/列表多选拆分交互、头部 ERP 竞品对照、单一事实校准及元数据驱动审视/可执行实现任务）
 > 依据：[spec-doc-flow-metadata-platform-2026-12-22.md](./spec-doc-flow-metadata-platform-2026-12-22.md)、[spec-doc-flow-single-fact-model-2026-11-05.md](./spec-doc-flow-single-fact-model-2026-11-05.md)、[spec-doc-flow-end-to-end-2026-11-05.md](./spec-doc-flow-end-to-end-2026-11-05.md)、[spec-doc-flow-header-trace-2026-11-12.md](./spec-doc-flow-header-trace-2026-11-12.md)
 > **单一事实优先级（v2.3 修订）**：`spec-doc-flow-single-fact-model` 的 D1–D8 / R-SF-03/04/06/07/08/12（模型目标） > 本文目标契约 > 现有代码实现。现状 `doc_flow_reversal.py` 的 `status='reversed'` 原地翻转、级联红字子边、依赖 `derive_key` 字符串前缀等，属于**尚未完全迁移的 legacy 基线**；S9 新能力不得继续扩大对这些 legacy 行为的依赖，须在 S9-0 登记并对齐/给迁移前置条件。
 
