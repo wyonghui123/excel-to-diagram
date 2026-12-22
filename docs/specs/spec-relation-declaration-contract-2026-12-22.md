@@ -342,6 +342,7 @@ meta/core/relation_contract.py  ──────────────┐
 - 本地校验与图校验必须共享键/枚举常量和 issue 构造函数，避免两处各写一份。
 - `declaration_schema` 需登记字段键 `relation_exempt_reason`（含 `MetaField` 与 `declaration_consumers` / 字段校验），防止被当未知元数据丢弃。
 - `MetaRelation` / `declaration_schema` / `yaml_loader` 同步登记 `enforcement: virtual`、canonical cardinality（`N:N→N:M` 别名归一）与 `on_delete` 规范值，统一引用 `relation_contract.py` 常量，禁止各处字面量分叉。
+- 派生生成物（`party_merge_registry.json` 等）按父规格 §8 `MD-META-03/04` 登记 `meta/config/artifact_registry.yaml` 并经统一 `artifact_drift` 校验；关系契约检查接入后 `ssot_lint` 预期 `checks=9, packs=2`。
 - 旧入口兼容优先级：保留既有 CLI 名称、现有 JSON 字段与错误码，再通过委托切换实现；不保留两份规则逻辑。
 
 ---
