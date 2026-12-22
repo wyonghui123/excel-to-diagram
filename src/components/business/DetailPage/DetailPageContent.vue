@@ -120,22 +120,36 @@
       <div v-if="docFlowMatched" class="dp-doc-flow">
         <div class="dp-doc-flow__header">
           <h4 class="dp-doc-flow__title">单据流追溯</h4>
-          <!-- [S9-5 U2-03] append 入口：仅已保存单据可追加，目标头固定/只读，未保存禁用并说明原因 -->
-          <DocFlowDeriveLauncher
-            show-entry
-            direction="append"
-            :object-type="objectType"
-            :target-bo="objectType"
-            :target-id="objectId"
-            :target-data="data"
-            :target-saved="appendTargetSaved"
-            :target-dirty="editing"
-            :disabled-reason="viewReadonly ? '当前为历史时点只读视图，不可执行写操作' : ''"
-            label="追加/拉上游"
-            size="xs"
-          />
+          <div class="dp-doc-flow__actions">
+            <!-- [S9-5 U2-03] append 入口：仅已保存单据可追加，目标头固定/只读，未保存禁用并说明原因 -->
+            <DocFlowDeriveLauncher
+              show-entry
+              direction="append"
+              :object-type="objectType"
+              :target-bo="objectType"
+              :target-id="objectId"
+              :target-data="data"
+              :target-saved="appendTargetSaved"
+              :target-dirty="editing"
+              :disabled-reason="viewReadonly ? '当前为历史时点只读视图，不可执行写操作' : ''"
+              label="追加/拉上游"
+              size="xs"
+            />
+            <!-- [S9-5 U4-01/U4-03] 调整/逆向/退货只读预检入口（写路径未开放，无写按钮） -->
+            <AppButton
+              data-test="doc-flow-adjust-toggle"
+              variant="secondary"
+              size="xs"
+              @click="adjustVisible = !adjustVisible"
+            >{{ adjustVisible ? '收起调整预检' : '调整/逆向退货' }}</AppButton>
+          </div>
         </div>
         <DocFlowTracePanel :object-type="objectType" :record-id="objectId" />
+        <DocFlowAdjustPanel
+          v-if="adjustVisible"
+          :object-type="objectType"
+          :object-id="objectId"
+        />
       </div>
       <div v-if="!$slots.default && !metaLoaded" class="dp-loading-inline">
         <AppIcon name="refresh" size="16" class="spin" />
@@ -154,6 +168,7 @@ import RuleTracePanel from '@/components/business/RuleTrace/RuleTracePanel.vue'
 import AmountBreakdownPanel from '@/components/business/AmountTrace/AmountBreakdownPanel.vue'
 import AttachmentSection from '@/components/business/ObjectPage/AttachmentSection.vue'
 import DocFlowTracePanel from '@/components/business/DocFlow/DocFlowTracePanel.vue'
+import DocFlowAdjustPanel from '@/components/business/DocFlow/DocFlowAdjustPanel.vue'
 import DocFlowDeriveLauncher from '@/components/business/DocFlow/derive/DocFlowDeriveLauncher.vue'
 import CaseMessageTimeline from '@/components/business/HelpCenter/CaseMessageTimeline.vue'
 import ArticleFeedbackPanel from '@/components/business/HelpCenter/ArticleFeedbackPanel.vue'
@@ -203,6 +218,8 @@ defineEmits([
 // visibleActions / hasChildUnsavedChanges 等既有方法。
 const objectPageRef = ref(null)
 defineExpose({ objectPageRef })
+
+const adjustVisible = ref(false)
 
 // [S9-5 U2-03] append 已保存判定：已落库（有对象 id / 数据）且非编辑态才允许追加
 const appendTargetSaved = computed(() => {
@@ -308,6 +325,13 @@ const appendTargetSaved = computed(() => {
   font-size: 14px;
   font-weight: 600;
   color: var(--color-text-primary);
+}
+
+.dp-doc-flow__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs, 6px);
+  flex-wrap: wrap;
 }
 
 .spin {
