@@ -258,7 +258,31 @@
   - `simulate/preview` 展示 `returnable`/`reversible` 及各桶 breakdown；
   - `DocFlowRuleWorkbench`/追溯页统一调用 metrics 查询展示“累计已退/已红字/已冲销/可退/可冲”；
   - 运行期校验（`returnable_guard`/`reversible` 守恒）与展示使用同一口径，避免 UI 与落库判定不一致。
-- 性能：按 `(tenant_id, source_bo, source_id, source_item, pool)` 走既有索引/物化缓存实现；批量查询合并一次聚合，禁止 N+1 逐行 SQL；数量口径统一 Decimal/浮点 EPSILON（沿用现有 `_QTY_EPSILON`）。
+- 性能：按 §5.6 执行（覆盖索引、批量聚合、禁止 N+1、查询计划/压测门禁）；数量口径统一 Decimal/浮点 EPSILON（沿用现有 `_QTY_EPSILON`）。
+
+---
+
+### 5.6 性能风险与约束（强制评估）
+
+**结论：有性能风险，且主要来自“边表全表聚合 + 原单维度 JOIN + 批量 N+1”，必须在 S9-1 用 EXPLAIN/压测验收，不得等上线后补。**
+
+| 风险 | 现状/原因 | 影响 | 约束与缓解 |
+|---|---|---|---|
+| 视图全表聚合 | `v_doc_flow_consumed_qty` 对 `doc_flow_edges` 按 `tenant_id/source_bo/source_id/source_item/pool` 聚合；现有索引 `idx_doc_flow_source(source_bo, source_id, status)`、`idx_doc_flow_edges_src(source_bo, source_id, source_item, status)` 均未覆盖 `pool/quantity_sign/quantity/tenant_id`，聚合需回表/扫描 | 边表增长后 `list_sources`/metrics 查询线性变慢，列表 COUNT + 分页双重聚合 | 新增覆盖索引 `(tenant_id, source_bo, source_id, source_item, pool, status, quantity_sign)`（或按 EXPLAIN 调整列序）；`list_sources/query_sources` 的 JOIN 必须带 `tenant_id` 谓词（现有 JOIN 缺 `c.tenant_id`，存在跨租户串数据与聚合无法裁剪风险）；发布前对典型 SQL 跑 `EXPLAIN QUERY PLAN` 断言命中索引 |
+| 未结量过滤无法走索引 | `list_sources` 使用 `LEFT JOIN 视图 + (s.qty - COALESCE(c.consumed,0)) > 0`，筛选取决于聚合结果 | 源表大时需扫描大量源行再聚合/过滤，分页前代价高 | 首期加覆盖索引并压测；若仍超预算，改为“源表筛选/分页后按页批量查消耗”或维护受事务保护的消耗汇总表（禁止脱离写路径缓存导致漂移）；`COUNT(*)` 与分页分开优化 |
+| 冲销/红字/退货前缀查询 | 冲销原语常用 `derive_key` 前缀（`counter:`/`red:`）与 `edge_kind/status/quantity_sign` 查询；现有索引无 `derive_key`、无 `edge_kind/quantity_sign` 组合 | `reversible/returnable` 逐原边聚合可能全表扫描 | 评估新增索引 `(derive_key)`（SQLite 前缀 LIKE 支持）、`(reverses_edge_id, edge_kind, status)`、`(rule_id, tenant_id, status)`；迁移 additive `CREATE INDEX IF NOT EXISTS`；按实际 SQL 验证是否命中 |
+| 按原单行维度 JOIN | `returned/returnable` 需从退货规则/目标表解析 `origin_ref_fields` 后再聚合，目标表异构、原单引用字段通常无索引 | 大表 JOIN 全扫、每行查询成 N+1 | 规则发布校验要求 origin 引用字段存在；批次查询用一次 IN/临时维度集合聚合，禁止逐行 SQL；必要时为目标表 origin 字段 additive 索引（由域迁移评审）；无法解析时 fail-closed 不静默全表兜底 |
+| 批量/列表 N+1 与参数上限 | 列表/追溯/试算逐 subject 逐行查询会放大 IO；SQLite 变量上限约 999 | 页 50 行 × 多次聚合、导出/批量场景严重变慢 | `metrics/query` 必须批量聚合一次 SQL（或分块 ≤500 IN），接口层禁止循环调用单行查询；全表批量/导出走异步或分页 |
+| 写事务与大查询争锁 | SQLite 单写者；派生事务内执行复杂指标聚合/视图 JOIN 会延长写锁 | 并发派生成串行等待/超时，重试放大 | 写路径优先用行级/索引范围 Σ（已有 `DocFlowState` 思路），避免事务内全表/跨原单大 JOIN；先只读预检聚合再短事务写入；慢查询日志/压测纳入 S9-1/S9-3 门禁 |
+| 数据无限增长（append-only） | 边表只增不删；未来历史 `as_of` 查询会引入时间范围扫描 | 视图/指标随时间线性劣化 | 首期 metrics 仅当前状态快照（不承诺历史 as_of）；建立容量/行数基线（如 10 万/50 万边）并压测 p95；超阈值再评估归档/汇总表/按日期分区（SQLite 优先汇总表，需写路径同事务维护） |
+
+**通用约束（S9 所有切片）**
+
+1. `metrics/query`、`list_sources`、`query_sources`、preview 的聚合 SQL 必须有 EXPLAIN 断言与压测记录（边表小样本 + 合成大规模），不新增明显全表扫描的常规路径。
+2. 禁止 N+1；批量 subject 一次查询聚合，IN 分块 ≤500；返回 `breakdowns` 不重复展开全表。
+3. 跨租户/跨池隔离必须在 SQL 谓词中显式存在（`tenant_id` + `pool`），既防串数也助索引裁剪。
+4. 索引/迁移只能 additive（`CREATE INDEX IF NOT EXISTS`），不得改边表列语义；新索引纳入 migration_lint/metadata_gate 与性能用例。
+5. 若汇总表/缓存方案入选，只能由写路径同事务维护（或可重建派生表），且必须提供重建命令与一致性校验；禁止长期未校验的缓存成为“第二事实源”。
 
 **错误/告警（目标）**
 
@@ -299,7 +323,8 @@
 | AC-RR-12 | 权限/租户/审计 | 缺源读/目标创建/冲销权限被拒 `DOC_FLOW_FORBIDDEN`；跨租户拒绝；写审计字段完整 |
 | AC-RR-13 | 试点等价与回滚 | 试点域新旧实现输出/边/金额/数量一致；flag/配置回退后旧路径不变 |
 | AC-RR-14 | 旧库兼容 | 既有 `doc_flow_reversal`/`doc_flow_edges`/API/规则/包/迁移测试全部通过；新迁移幂等可回滚 |
-| AC-RR-15 | 通用累计统计 | 同一 `CumulativeQuery` 可返回 `consumed/red/reversed/counter/returned/reversible/returnable` 的 `base_qty/used/remaining/breakdowns`；列表/preview/追溯/引擎校验口径一致；跨池/跨规则不串扰；批量查询无 N+1；只读 API 零写入；无原单映射时写路径失败关闭、展示给 warning |
+| AC-RR-15 | 通用累计统计 | 同一 `CumulativeQuery` 可返回 `consumed/red/reversed/counter/returned/reversible/returnable` 的 `base_qty/used/remaining/breakdowns`；列表/preview/追溯/引擎校验口径一致；跨池/跨规则/跨租户不串扰；批量查询无 N+1；只读 API 零写入；无原单映射时写路径失败关闭、展示给 warning |
+| AC-RR-16 | 性能门禁 | `list_sources/query_sources/metrics/preview` 关键 SQL 有 `EXPLAIN QUERY PLAN` 命中覆盖索引证据；批量/列表查询为常数次 SQL（非 N+1）；合成大规模边表（≥10 万级）下 p95 达到冻结预算或给出汇总表/分页优化方案；写事务内无跨原单全表聚合 |
 
 ---
 
