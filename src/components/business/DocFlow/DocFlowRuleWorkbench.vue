@@ -71,6 +71,14 @@
           <span>来源：{{ detail?.source || '-' }}</span>
           <span>当前版本：{{ detail?.version_no ?? '-' }}</span>
           <span>状态：{{ detail?.status || '-' }}</span>
+          <span v-if="detail?.base?.base_version">基线版本：v{{ detail.base.base_version }}</span>
+        </div>
+        <div v-if="detail?.base?.stale" class="dfw-error" data-test="base-stale">
+          {{ detail.base.reason || '平台基线已更新，租户覆盖需复核' }}
+          （平台 v{{ detail.base.platform_version }}）
+        </div>
+        <div v-if="detail?.status === 'deprecated'" class="dfw-error" data-test="deprecated-tip">
+          该规则已停用（deprecated），停用规则不再参与运行期派生。
         </div>
         <label class="dfw-field">
           <span>规则 JSON</span>
@@ -99,7 +107,26 @@
             data-test="btn-deprecate"
             @click="deprecateCurrent"
           >停用</button>
+          <button data-test="btn-xml" @click="loadXmlView">XML 只读视图</button>
+          <button
+            v-if="canManageRule"
+            data-test="btn-copy-draft"
+            @click="copyCurrentDraft"
+          >复制为草稿</button>
+          <button
+            v-if="revisions.length > 1"
+            data-test="btn-diff-prev"
+            @click="diffPreviousVersion"
+          >对比上一版本</button>
         </div>
+        <div class="dfw-meta">
+          <span>高级字段（JSON 内声明）：selection_conditions / sort_by / aggregation / form_services / base_version / base_hash</span>
+        </div>
+        <div v-if="canManageRule && selectedRuleId" class="dfw-actions">
+          <input v-model="copyTargetRuleId" data-test="copy-target-rule-id" placeholder="新规则标识（留空则复制同规则草稿）" />
+        </div>
+        <pre v-if="diffText" class="dfw-preview" data-test="diff-view">{{ diffText }}</pre>
+        <pre v-if="xmlText" class="dfw-preview" data-test="xml-view">{{ xmlText }}</pre>
         <div v-if="validationIssues.length" class="dfw-issues" data-test="issues">
           <div v-for="(issue, idx) in validationIssues" :key="idx">
             {{ issue.path || issue.field }}: {{ issue.message }}（{{ issue.code }}）
@@ -170,9 +197,12 @@
 import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from '@/stores/authStore'
 import {
+  copyRuleDraft,
   createRule,
   deleteLookup,
   deprecateRule,
+  diffRuleVersions,
+  getRuleXml,
   listLookups,
   listRuleRevisions,
   listRules,
@@ -204,6 +234,9 @@ const ruleJson = ref('')
 const revisions = ref([])
 const validationIssues = ref([])
 const simulationResult = ref(null)
+const xmlText = ref('')
+const diffText = ref('')
+const copyTargetRuleId = ref('')
 const message = ref('')
 const error = ref('')
 
@@ -243,6 +276,9 @@ async function selectRule(ruleId) {
   selectedRuleId.value = ruleId
   validationIssues.value = []
   simulationResult.value = null
+  xmlText.value = ''
+  diffText.value = ''
+  copyTargetRuleId.value = ''
   try {
     const [ruleDetail, revData] = await Promise.all([
       getRule(ruleId),
@@ -383,6 +419,55 @@ async function deprecateCurrent() {
     message.value = '规则已停用'
     await reloadAll()
     await selectRule(selectedRuleId.value)
+  } catch (e) {
+    error.value = errMessage(e)
+  }
+}
+
+async function loadXmlView() {
+  resetFeedback()
+  if (!selectedRuleId.value) return
+  try {
+    xmlText.value = await getRuleXml(
+      selectedRuleId.value, detail.value?.version_no)
+    message.value = 'XML 视图已加载（只读）'
+  } catch (e) {
+    error.value = errMessage(e)
+  }
+}
+
+async function copyCurrentDraft() {
+  resetFeedback()
+  if (!selectedRuleId.value) return
+  try {
+    const targetId = copyTargetRuleId.value.trim()
+    const result = await copyRuleDraft(selectedRuleId.value, {
+      new_rule_id: targetId || undefined,
+    })
+    message.value = `已复制为草稿（v${result?.version_no ?? '-'}）`
+    await reloadAll()
+    if (targetId) await selectRule(targetId)
+  } catch (e) {
+    error.value = errMessage(e)
+  }
+}
+
+async function diffPreviousVersion() {
+  resetFeedback()
+  if (!selectedRuleId.value) return
+  const versions = revisions.value
+    .map((r) => Number(r.version_no))
+    .filter((n) => Number.isFinite(n))
+    .sort((a, b) => a - b)
+  if (versions.length < 2) {
+    message.value = '版本不足以对比'
+    return
+  }
+  try {
+    const data = await diffRuleVersions(
+      selectedRuleId.value, versions[versions.length - 2], versions[versions.length - 1])
+    diffText.value = JSON.stringify(data, null, 2)
+    message.value = `已对比 v${versions[versions.length - 2]} → v${versions[versions.length - 1]}`
   } catch (e) {
     error.value = errMessage(e)
   }

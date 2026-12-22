@@ -125,6 +125,34 @@ export async function diffRuleVersions(ruleId, fromVersion, toVersion) {
   return resp.data
 }
 
+/** [L25 S7-06] 规则快照 XML 只读视图 */
+export async function getRuleXml(ruleId, versionNo) {
+  const params = versionNo ? { version: versionNo } : {}
+  const resp = await apiV2.get(
+    `/doc-flow/rules/${encodeURIComponent(ruleId)}/xml`,
+    { params, responseType: 'text', transformResponse: [(d) => d] })
+  return typeof resp.data === 'string' ? resp.data : resp.data?.data || ''
+}
+
+/** [L25 S7-06] 复制规则/版本为新草稿 */
+export async function copyRuleDraft(ruleId, options = {}) {
+  const resp = await apiV2.post(
+    `/doc-flow/rules/${encodeURIComponent(ruleId)}/copy`, {
+      new_rule_id: options.new_rule_id,
+      source_version_no: options.source_version_no,
+      change_summary: options.change_summary || '',
+    })
+  return resp.data
+}
+
+/** [L25 S7-03] 选单/追加选单只读查询（支持过滤、排序、类型筛选） */
+export async function querySources(ruleId, payload = {}) {
+  const resp = await apiV2.post('/doc-flow/sources/query', {
+    rule_id: ruleId, ...payload,
+  })
+  return resp.data
+}
+
 /** 规则校验（纯只读，不写库） */
 export async function validateRule(rule) {
   const resp = await apiV2.post('/doc-flow/rules/validate', { rule })
