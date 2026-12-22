@@ -166,3 +166,9 @@ ui_view_config:
         id: skill_proficiency_basic
         type: fieldGroup
         fields: [skill_id, level, label, description, behavior_indicators, created_at, updated_at]
+
+master_data_profile:
+  kind: configuration
+  domain: workforce
+  owner: masterdata.workforce
+  sharing: tenant

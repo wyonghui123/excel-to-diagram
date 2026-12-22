@@ -113,3 +113,133 @@ domains:
       - key: project_task_project_orphan
         table: project_tasks
         sql: "SELECT COUNT(*) AS c FROM project_tasks t WHERE ({tenant_predicate}) AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id)"
+  item:
+    title: 物料主数据
+    required_tables: [items, item_groups]
+    metrics:
+      - key: item_total
+        table: items
+        sql: "SELECT COUNT(*) AS c FROM items WHERE ({tenant_predicate})"
+      - key: item_group_unclassified
+        table: items
+        sql: "SELECT COUNT(*) AS c FROM items WHERE ({tenant_predicate}) AND item_group_id IS NULL"
+      - key: item_type_unclassified
+        table: items
+        sql: "SELECT COUNT(*) AS c FROM items WHERE ({tenant_predicate}) AND (item_type IS NULL OR TRIM(item_type) = '')"
+      - key: item_group_orphan
+        table: items
+        sql: "SELECT COUNT(*) AS c FROM items i WHERE ({tenant_predicate}) AND i.item_group_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM item_groups g WHERE g.id = i.item_group_id)"
+      - key: item_group_total
+        table: item_groups
+        sql: "SELECT COUNT(*) AS c FROM item_groups WHERE ({tenant_predicate})"
+  finance:
+    title: 财务主数据
+    required_tables: [currencies, tax_codes, payment_terms]
+    metrics:
+      - key: currency_total
+        table: currencies
+        sql: "SELECT COUNT(*) AS c FROM currencies WHERE ({tenant_predicate})"
+      - key: tax_code_total
+        table: tax_codes
+        sql: "SELECT COUNT(*) AS c FROM tax_codes WHERE ({tenant_predicate})"
+      - key: tax_code_tax_type_unclassified
+        table: tax_codes
+        sql: "SELECT COUNT(*) AS c FROM tax_codes WHERE ({tenant_predicate}) AND (tax_type IS NULL OR TRIM(tax_type) = '')"
+      - key: payment_term_total
+        table: payment_terms
+        sql: "SELECT COUNT(*) AS c FROM payment_terms WHERE ({tenant_predicate})"
+      - key: rate_table_total
+        table: rate_tables
+        sql: "SELECT COUNT(*) AS c FROM rate_tables WHERE ({tenant_predicate})"
+  organization:
+    title: 组织主数据
+    required_tables: [orgs, org_unit]
+    metrics:
+      - key: org_total
+        table: orgs
+        sql: "SELECT COUNT(*) AS c FROM orgs WHERE ({tenant_predicate})"
+      - key: org_parent_orphan
+        table: orgs
+        sql: "SELECT COUNT(*) AS c FROM orgs o WHERE ({tenant_predicate}) AND o.parent_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM orgs p WHERE p.id = o.parent_id)"
+      - key: org_manager_unclassified
+        table: orgs
+        sql: "SELECT COUNT(*) AS c FROM orgs WHERE ({tenant_predicate}) AND manager_id IS NULL"
+      - key: org_unit_total
+        table: org_unit
+        sql: "SELECT COUNT(*) AS c FROM org_unit WHERE ({tenant_predicate})"
+      - key: org_unit_parent_orphan
+        table: org_unit
+        sql: "SELECT COUNT(*) AS c FROM org_unit u WHERE ({tenant_predicate}) AND u.parent_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM org_unit p WHERE p.id = u.parent_id)"
+      - key: position_org_unit_unclassified
+        table: position
+        sql: "SELECT COUNT(*) AS c FROM position WHERE ({tenant_predicate}) AND org_unit_id IS NULL"
+  workforce:
+    title: 劳动力主数据
+    required_tables: [employees]
+    metrics:
+      - key: employee_total
+        table: employees
+        sql: "SELECT COUNT(*) AS c FROM employees WHERE ({tenant_predicate})"
+      - key: employee_org_unclassified
+        table: employees
+        sql: "SELECT COUNT(*) AS c FROM employees WHERE ({tenant_predicate}) AND org_id IS NULL"
+      - key: employee_position_unclassified
+        table: employees
+        sql: "SELECT COUNT(*) AS c FROM employees WHERE ({tenant_predicate}) AND position_id IS NULL"
+      - key: employee_manager_unclassified
+        table: employees
+        sql: "SELECT COUNT(*) AS c FROM employees WHERE ({tenant_predicate}) AND manager_employee_id IS NULL"
+  retail:
+    title: 零售主数据
+    required_tables: [store_profiles, member_tiers, promotion_rules]
+    metrics:
+      - key: store_profile_total
+        table: store_profiles
+        sql: "SELECT COUNT(*) AS c FROM store_profiles WHERE ({tenant_predicate})"
+      - key: store_profile_location_unclassified
+        table: store_profiles
+        sql: "SELECT COUNT(*) AS c FROM store_profiles WHERE ({tenant_predicate}) AND location_id IS NULL"
+      - key: member_tier_total
+        table: member_tiers
+        sql: "SELECT COUNT(*) AS c FROM member_tiers WHERE ({tenant_predicate})"
+      - key: promotion_rule_total
+        table: promotion_rules
+        sql: "SELECT COUNT(*) AS c FROM promotion_rules WHERE ({tenant_predicate})"
+  warehouse:
+    title: 仓储策略主数据
+    required_tables: [inventory_policies, location_fulfillment_profiles]
+    metrics:
+      - key: inventory_policy_total
+        table: inventory_policies
+        sql: "SELECT COUNT(*) AS c FROM inventory_policies WHERE ({tenant_predicate})"
+      - key: inventory_policy_inactive
+        table: inventory_policies
+        sql: "SELECT COUNT(*) AS c FROM inventory_policies WHERE ({tenant_predicate}) AND COALESCE(is_enabled, 1) = 0"
+      - key: fulfillment_profile_total
+        table: location_fulfillment_profiles
+        sql: "SELECT COUNT(*) AS c FROM location_fulfillment_profiles WHERE ({tenant_predicate})"
+      - key: fulfillment_profile_org_unclassified
+        table: location_fulfillment_profiles
+        sql: "SELECT COUNT(*) AS c FROM location_fulfillment_profiles WHERE ({tenant_predicate}) AND org_id IS NULL"
+      - key: allocation_rule_total
+        table: inventory_allocation_rules
+        sql: "SELECT COUNT(*) AS c FROM inventory_allocation_rules WHERE ({tenant_predicate})"
+  platform_reference:
+    title: 平台参考主数据
+    required_tables: [document_types, number_sequences, reason_codes]
+    metrics:
+      - key: document_type_total
+        table: document_types
+        sql: "SELECT COUNT(*) AS c FROM document_types WHERE ({tenant_predicate})"
+      - key: number_sequence_total
+        table: number_sequences
+        sql: "SELECT COUNT(*) AS c FROM number_sequences WHERE ({tenant_predicate})"
+      - key: reason_code_total
+        table: reason_codes
+        sql: "SELECT COUNT(*) AS c FROM reason_codes WHERE ({tenant_predicate})"
+      - key: reason_code_inactive
+        table: reason_codes
+        sql: "SELECT COUNT(*) AS c FROM reason_codes WHERE ({tenant_predicate}) AND COALESCE(is_active, 1) = 0"
+      - key: workflow_total
+        table: workflows
+        sql: "SELECT COUNT(*) AS c FROM workflows WHERE ({tenant_predicate})"

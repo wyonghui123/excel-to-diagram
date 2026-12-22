@@ -295,3 +295,9 @@ ui_view_config:
 category_config:
   category: master_data
   auto_menu: false
+
+master_data_profile:
+  kind: configuration
+  domain: workforce
+  owner: masterdata.workforce
+  sharing: tenant

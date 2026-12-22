@@ -602,27 +602,28 @@
 
 ---
 
-## L24: 主数据治理全量盘点与 Backlog（2026-12-22 盘点）
+## L24: 主数据治理全量盘点与 Backlog（2026-12-22 盘点 + 首轮执行）
 
-> 来源：对全部 schema 的主数据画像（77 个 `required_first_batch` 对象）以及运行态健康、种子与门禁的综合盘点；本轮只登记 backlog，不要求立即实施。
+> 来源：对全部 schema 的主数据画像以及运行态健康、种子与门禁的综合盘点；2026-12-22 已执行 24.2/24.4/24.5，其余保持 backlog。
 > 关联：`docs/specs/research-ps-masterdata-head-products-2026-12-21.md`、`docs/specs/spec-masterdata-enterprise-followup-2026-12-18.md`（EM-P2-1）。
 
 ### 当前基线（已具备，勿重复建设）
 
-- 77 个首批对象均具备 `master_data_profile` 与 `ui_view_config`；`masterdata_registry --check`、`lint_metamodel --master-data`、`masterdata_meta_gate --strict` 均通过。
-- 画像分布：kind `business 35 / core 25 / configuration 10 / reference 7`；sharing `tenant 75 / shared 2`（`reason_code`、`stock_segment_stocking_policy`，与共享表白名单/tenancy 一致；`org_functions` 的 tenancy exempt 属允许口径）。
-- 域覆盖：17 个声明域中 14 个有对象；`procurement`、`contract`、`configuration` 当前为 0。
+- 105 个 `required_first_batch` 对象均具备 `master_data_profile` 与 `ui_view_config`；`masterdata_registry --check`、`lint_metamodel --master-data`、`masterdata_meta_gate --strict` 均通过。
+- 画像分布：kind `business 38 / core 25 / configuration 32 / reference 10`；sharing `tenant 103 / shared 2`（`reason_code`、`stock_segment_stocking_policy`，与共享表白名单/tenancy 一致；`org_functions` 的 tenancy exempt 属允许口径）。
+- 域覆盖：17 个声明域中 15 个有对象；`procurement`、`configuration` 当前为 0；`contract` 首批 7 个（合同类型 + 返利协议配置）。
 - MDM 采用：12 个对象具备 `cde_fields`/`mastered_by`，13 个具备 `dq_rules`；18 个对象显式 `change_fields`，其余默认按 CDE 生效。
+- 健康指标：14 个 collector 域、29 张业务表有运行态指标（新增 item/finance/organization/workforce/retail/warehouse/platform_reference 7 个域）。
 
 ### Backlog（按需立项）
 
 - [ ] **24.1 PS 项目模板 / WBS 模板与编码掩码**：来自头部产品研究（SAP/Oracle/Workday）；WBS 模板、项目模板与项目/任务编码掩码需业务确认后单独设计（模板对象、版本化、类型绑定、实例化复制与编码生成复用 `number_sequence`/`document_type`），未立项前不新增 schema。
-- [ ] **24.2 全量主数据候选纳管（EM-P2-1）**：22 个 `semantics.category=master_data` 尚未声明 `master_data_profile`——`benefit_*` 10、`payroll_*` 2、`skill_*` 4、`rating_scale*` 2、`expense_budget`、`expense_corporate_card`、`asset_financial_link`、`contract_type`；逐域确认 kind/domain/owner/sharing 后纳入 scope 并形成覆盖率门禁。
+- [x] **24.2 全量主数据候选纳管（EM-P2-1）**：22 个 `semantics.category=master_data` 已补齐 `master_data_profile` 并纳入 `required_first_batch`（benefit_* 10、payroll_* 2、skill_* 4、rating_scale* 2、expense_budget、expense_corporate_card、asset_financial_link、contract_type；域归属 workforce/finance/asset/contract）。
 - [ ] **24.3 配置/参考候选边界评估**：40 个 `business_config`/`configuration` 未纳管对象（含 `task_template`、`wave_template`、`expense_policy`、`decision_*`、`customer_credit_profile`、`fulfillment_routing_rule`、`piece_rate_rule*`、agent/governance/release 配置等）；先裁定「配置主数据 vs 平台内部运行配置」，禁止把运行配置误登记为主数据。
-- [ ] **24.4 分类冲突待裁定**：6 个 `bo_category=master_data` 但 `semantics.category` 非 master_data 的对象（`rebate_accrual_calendar`、`rebate_condition`、`rebate_contract`、`rebate_contract_type`、`rebate_eligibility`、`rebate_settlement_calendar`），需业务确认是主数据、配置还是单据。
-- [ ] **24.5 健康指标扩容**：当前 7 个 collector 域、9 张业务表有运行态指标；`item` / `finance` / `organization` / `platform_reference` / `retail` / `warehouse` / `workforce` 无指标，`asset` / `party` / `production` / `quality` / `transport` 仅部分对象覆盖；按域补只读的未分类/孤儿/停用/到期指标。
-- [ ] **24.6 存量门禁清理**：MG-03 仍有 5 个历史 seed YAML 未声明 migration/table/natural_key（`pricing`、`reverse_policy`、`strategic_contract_clause_triggers`、`tm_masterdata`、`wms_masterdata`）；MG-04 基线仍有 `pack_spec` 权限种子与历史迁移菜单待盘点；MG-07 的 `equipment_status_service` 枚举副本为既有告警。
-- 验收：按项触发立项；未触发时保持 backlog，不改变现有 77 个首批对象与门禁结果。
+- [x] **24.4 分类冲突处理**：6 个 `bo_category=master_data` 的返利对象已纳入 `contract` 域画像（`rebate_contract` business，其余 `rebate_contract_type`/条件/资格/日历为 configuration）；语义分类冲突如后续要调整 `semantics.category` 再按业务口径单独处理。
+- [x] **24.5 健康指标扩容**：新增 item/finance/organization/workforce/retail/warehouse/platform_reference 7 个 collector 域，覆盖 `item_group`/`item_type`/`org_parent_orphan`/`employee_*`/`store_profile_location`/`inventory_policy`/`reason_code`/`document_type` 等只读指标；`party`/`production`/`asset`/`quality`/`transport` 等仍按域逐步细化。
+- [ ] **24.6 存量门禁清理**：MG-04 的 `expense_budget`/`expense_corporate_card` 权限种子已改为显式字面量声明并通过 MG-04；仍余 MG-03 5 个历史 seed YAML 未声明 migration/table/natural_key（`pricing`、`reverse_policy`、`strategic_contract_clause_triggers`、`tm_masterdata`、`wms_masterdata`）、MG-04 基线中的 `pack_spec` 权限种子与历史迁移菜单、MG-07 的 `equipment_status_service` 枚举副本告警。
+- 验收：按项触发立项；未触发时保持 backlog，不改变当前 105 个首批对象与门禁结果。
 
 ---
 

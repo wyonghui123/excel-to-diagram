@@ -316,3 +316,9 @@ ui_view_config:
       - title: 有效期
         columns:
           - fields: [valid_from, valid_to]
+
+master_data_profile:
+  kind: configuration
+  domain: contract
+  owner: masterdata.contract
+  sharing: tenant

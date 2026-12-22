@@ -355,3 +355,9 @@ ui_view_config:
           - fields: [amount_basis, date_basis_override]
           - fields: [uom, uom_factor]
           - fields: [status]
+
+master_data_profile:
+  kind: configuration
+  domain: contract
+  owner: masterdata.contract
+  sharing: tenant

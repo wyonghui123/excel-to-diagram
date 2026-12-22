@@ -912,3 +912,9 @@ ui_view_config:
           - fields: [approved_at, released_at]
           - fields: [parent_version_id, closed_at]
           - fields: [remark]
+
+master_data_profile:
+  kind: business
+  domain: contract
+  owner: masterdata.contract
+  sharing: tenant

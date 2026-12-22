@@ -414,3 +414,9 @@ ui_view_config:
         columns:
           - fields: [reference_date_type, reference_date]
           - fields: [remark]
+
+master_data_profile:
+  kind: configuration
+  domain: contract
+  owner: masterdata.contract
+  sharing: tenant

@@ -423,3 +423,9 @@ category_config:
   update_permission: payroll_export_profile:update
   delete_permission: payroll_export_profile:delete
   owner_auto_permission: false
+
+master_data_profile:
+  kind: configuration
+  domain: workforce
+  owner: masterdata.workforce
+  sharing: tenant

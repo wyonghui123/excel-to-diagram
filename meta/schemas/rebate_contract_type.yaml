@@ -541,3 +541,9 @@ state_field_policies:
   inactive:
     id: inactive
     readonly: [code]
+
+master_data_profile:
+  kind: configuration
+  domain: contract
+  owner: masterdata.contract
+  sharing: tenant

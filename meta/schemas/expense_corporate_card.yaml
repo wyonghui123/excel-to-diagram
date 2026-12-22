@@ -312,3 +312,9 @@ ui_view_config:
         label: 基本信息
         type: fields
         fields: [card_ref, card_last4, cardholder_employee_id, legal_entity_id, provider, currency_id, credit_limit, status, note]
+
+master_data_profile:
+  kind: business
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant

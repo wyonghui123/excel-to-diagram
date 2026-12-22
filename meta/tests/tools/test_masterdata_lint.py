@@ -286,6 +286,43 @@ INSERT INTO transport_modes VALUES (1);
     assert tm['metrics']['transport_mode_unclassified'] == 1
 
 
+def test_health_collectors_expanded_domains(tmp_path):
+    import sqlite3
+    db = tmp_path / 'expanded.db'
+    conn = sqlite3.connect(str(db))
+    conn.executescript('''
+CREATE TABLE items (item_group_id INTEGER, item_type TEXT, tenant_id INTEGER);
+INSERT INTO items VALUES (1, 'STOCK', 1), (NULL, '', 1), (999, 'STOCK', 1);
+CREATE TABLE item_groups (id INTEGER, tenant_id INTEGER);
+INSERT INTO item_groups VALUES (1, 1);
+CREATE TABLE employees (org_id INTEGER, position_id INTEGER,
+  manager_employee_id INTEGER, tenant_id INTEGER);
+INSERT INTO employees VALUES (1, 1, 1, 1), (NULL, NULL, NULL, 1);
+''')
+    conn.commit()
+    conn.close()
+    item = health.collect_health(db, domain='item')['domains']['item']
+    assert item['status'] == 'ok'
+    assert item['metrics'] == {
+        'item_total': 3,
+        'item_group_unclassified': 1,
+        'item_type_unclassified': 1,
+        'item_group_orphan': 1,
+        'item_group_total': 1,
+    }
+    workforce = health.collect_health(db, domain='workforce')['domains']['workforce']
+    assert workforce['status'] == 'ok'
+    assert workforce['metrics'] == {
+        'employee_total': 2,
+        'employee_org_unclassified': 1,
+        'employee_position_unclassified': 1,
+        'employee_manager_unclassified': 1,
+    }
+    assert {'item', 'finance', 'organization', 'workforce', 'retail',
+            'warehouse', 'platform_reference'}.issubset(
+        set(health.collect_health(db, domain='all')['domains']))
+
+
 def test_real_repo_common_lint_passes():
     report = lint.run_lint(REAL_ROOT, domain='common')
     errors = [i for i in report['issues']

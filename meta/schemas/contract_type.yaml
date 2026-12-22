@@ -349,3 +349,9 @@ rules:
     to_state: active
     triggers: [before_update]
     action_ref: "contract_type:activate"
+
+master_data_profile:
+  kind: configuration
+  domain: contract
+  owner: masterdata.contract
+  sharing: tenant

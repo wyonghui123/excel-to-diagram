@@ -33,6 +33,17 @@ sharings:
   - shared
 
 required_first_batch:
+  - asset_financial_link
+  - benefit_coverage_rule
+  - benefit_eligibility_criterion
+  - benefit_eligibility_profile
+  - benefit_group
+  - benefit_option
+  - benefit_plan
+  - benefit_plan_option
+  - benefit_plan_year
+  - benefit_program
+  - benefit_rate
   - calendar
   - calendar_shift
   - carrier
@@ -40,6 +51,7 @@ required_first_batch:
   - carrier_qualification
   - config_rule
   - container_type
+  - contract_type
   - control_parameter_def
   - currency
   - currency_rate
@@ -49,6 +61,8 @@ required_first_batch:
   - employee
   - equipment
   - equipment_bom_line
+  - expense_budget
+  - expense_corporate_card
   - fulfillment_source_profile
   - inspection_characteristic
   - inspection_plan
@@ -79,6 +93,8 @@ required_first_batch:
   - pack_spec
   - party
   - payment_term
+  - payroll_export_profile
+  - payroll_item
   - position
   - process_instruction
   - project
@@ -87,11 +103,23 @@ required_first_batch:
   - rate_record
   - rate_table
   - rate_type
+  - rating_scale
+  - rating_scale_level
   - reason_code
+  - rebate_accrual_calendar
+  - rebate_condition
+  - rebate_contract
+  - rebate_contract_type
+  - rebate_eligibility
+  - rebate_settlement_calendar
   - resource
   - resource_group
   - shift
   - skill
+  - skill_alias
+  - skill_external_mapping
+  - skill_proficiency_level
+  - skill_relation
   - skill_requirement
   - stock_segment_stocking_policy
   - store_calendar

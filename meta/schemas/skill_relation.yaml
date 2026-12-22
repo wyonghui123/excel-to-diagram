@@ -186,3 +186,9 @@ ui_view_config:
         id: skill_relation_basic
         type: fieldGroup
         fields: [from_skill_id, to_skill_id, relation_type, strength, description, created_at, updated_at]
+
+master_data_profile:
+  kind: business
+  domain: workforce
+  owner: masterdata.workforce
+  sharing: tenant

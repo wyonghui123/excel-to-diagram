@@ -524,3 +524,9 @@ ui_view_config:
         label: 基本信息
         type: fields
         fields: [budget_code, name, budget_type, legal_entity_id, org_id, project_id, category_id, period_start, period_end, currency_id, budget_amount, warning_threshold_pct, status, description]
+
+master_data_profile:
+  kind: configuration
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant

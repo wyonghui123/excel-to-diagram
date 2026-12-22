@@ -23,7 +23,11 @@ from meta.governance.health import DataSourceUnavailable, SqliteReadOnlyDataSour
 from meta.tools import masterdata_common as common
 
 _SPEC = 'docs/specs/spec-masterdata-governance-infra-2026-12-21.md §5.4'
-DOMAINS = ('tm', 'wm', 'quality', 'asset', 'production', 'scm', 'ps')
+DOMAINS = (
+    'tm', 'wm', 'quality', 'asset', 'production', 'scm', 'ps',
+    'item', 'finance', 'organization', 'workforce', 'retail', 'warehouse',
+    'platform_reference',
+)
 DEFAULT_DB = Path(__file__).resolve().parents[2] / 'data' / 'app.db'
 _MANIFEST_REL = 'meta/config/masterdata_health_collectors.yaml'
 # 复用共享治理内核只读数据源（单连接 + 表/列缓存），不再维护本地 sqlite 连接实现
@@ -202,7 +206,8 @@ def collect_health(
                 domain, ','.join(DOMAINS)),
             check_id='HEALTH-COLLECTOR', file=_MANIFEST_REL, object=domain,
             field='domain', reason='unsupported_domain',
-            fix_hint='改用 tm/wm/quality/asset/production/scm/all，或在 %s 注册领域 collector' % _MANIFEST_REL,
+            fix_hint='改用已注册 domain（%s）或 all，或在 %s 注册领域 collector'
+            % ('/'.join(DOMAINS), _MANIFEST_REL),
             owner='masterdata-governance', spec_ref=_SPEC,
             baseline_key='HEALTH-COLLECTOR|%s|%s|unsupported' % (_MANIFEST_REL, domain)))
     selected = list(DOMAINS) if domain in ('', 'all') else [domain]

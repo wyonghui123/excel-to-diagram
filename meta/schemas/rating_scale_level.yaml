@@ -226,3 +226,9 @@ ui_view_config:
         id: rating_scale_level_system
         type: fieldGroup
         fields: [created_at, updated_at]
+
+master_data_profile:
+  kind: configuration
+  domain: workforce
+  owner: masterdata.workforce
+  sharing: tenant

@@ -198,3 +198,9 @@ ui_view_config:
         id: skill_external_mapping_basic
         type: fieldGroup
         fields: [skill_id, taxonomy, external_code, external_name, confidence, mapped_at, created_at, updated_at]
+
+master_data_profile:
+  kind: reference
+  domain: workforce
+  owner: masterdata.workforce
+  sharing: tenant

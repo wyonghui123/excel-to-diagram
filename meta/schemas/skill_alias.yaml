@@ -191,3 +191,9 @@ ui_view_config:
         id: skill_alias_basic
         type: fieldGroup
         fields: [skill_id, alias, normalized_alias, locale, source, created_at, updated_at]
+
+master_data_profile:
+  kind: reference
+  domain: workforce
+  owner: masterdata.workforce
+  sharing: tenant

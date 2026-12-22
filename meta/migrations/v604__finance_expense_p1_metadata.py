@@ -332,29 +332,43 @@ NEW_ENUMS: List[Tuple[str, str, List[Tuple[str, str, str]]]] = [
     ]),
 ]
 
-_PERMISSION_SOURCES: Tuple[Tuple[str, str, Tuple[Tuple[str, str], ...]], ...] = (
-    ('expense_request', '事前申请', (
-        ('create', '新建'), ('read', '查看'), ('update', '修改'), ('delete', '删除'),
-        ('submit', '提交'), ('withdraw', '撤回'), ('approve', '批准'), ('reject', '拒绝'))),
-    ('expense_advance', '现金预支', (
-        ('create', '新建'), ('read', '查看'), ('update', '修改'), ('delete', '删除'),
-        ('submit', '提交'), ('approve', '批准'), ('reject', '拒绝'), ('pay', '支付'))),
-    ('expense_advance_application', '预支核销', (
-        ('create', '新建'), ('read', '查看'), ('delete', '删除'))),
-    ('expense_corporate_card', '公司卡', (
-        ('create', '新建'), ('read', '查看'), ('update', '修改'), ('delete', '删除'))),
-    ('expense_card_transaction', '公司卡流水', (
-        ('create', '新建'), ('read', '查看'), ('update', '修改'), ('delete', '删除'))),
-    ('expense_budget', '费用预算', (
-        ('create', '新建'), ('read', '查看'), ('update', '修改'), ('delete', '删除'))),
-    ('expense_document_verification', '票据查验记录', (
-        ('create', '新建'), ('read', '查看'), ('update', '修改'), ('delete', '删除'))),
-)
-
+#: 权限码显式字面量声明（MG-04 静态扫描要求；与各 YAML authorization.permissions 一致）
 PERMISSION_SEED: List[Tuple[str, str]] = [
-    ('%s:%s' % (bo, action), '%s-%s' % (bo_name, action_name))
-    for bo, bo_name, actions in _PERMISSION_SOURCES
-    for action, action_name in actions
+    ('expense_request:create', '事前申请-新建'),
+    ('expense_request:read', '事前申请-查看'),
+    ('expense_request:update', '事前申请-修改'),
+    ('expense_request:delete', '事前申请-删除'),
+    ('expense_request:submit', '事前申请-提交'),
+    ('expense_request:withdraw', '事前申请-撤回'),
+    ('expense_request:approve', '事前申请-批准'),
+    ('expense_request:reject', '事前申请-拒绝'),
+    ('expense_advance:create', '现金预支-新建'),
+    ('expense_advance:read', '现金预支-查看'),
+    ('expense_advance:update', '现金预支-修改'),
+    ('expense_advance:delete', '现金预支-删除'),
+    ('expense_advance:submit', '现金预支-提交'),
+    ('expense_advance:approve', '现金预支-批准'),
+    ('expense_advance:reject', '现金预支-拒绝'),
+    ('expense_advance:pay', '现金预支-支付'),
+    ('expense_advance_application:create', '预支核销-新建'),
+    ('expense_advance_application:read', '预支核销-查看'),
+    ('expense_advance_application:delete', '预支核销-删除'),
+    ('expense_corporate_card:create', '公司卡-新建'),
+    ('expense_corporate_card:read', '公司卡-查看'),
+    ('expense_corporate_card:update', '公司卡-修改'),
+    ('expense_corporate_card:delete', '公司卡-删除'),
+    ('expense_card_transaction:create', '公司卡流水-新建'),
+    ('expense_card_transaction:read', '公司卡流水-查看'),
+    ('expense_card_transaction:update', '公司卡流水-修改'),
+    ('expense_card_transaction:delete', '公司卡流水-删除'),
+    ('expense_budget:create', '费用预算-新建'),
+    ('expense_budget:read', '费用预算-查看'),
+    ('expense_budget:update', '费用预算-修改'),
+    ('expense_budget:delete', '费用预算-删除'),
+    ('expense_document_verification:create', '票据查验记录-新建'),
+    ('expense_document_verification:read', '票据查验记录-查看'),
+    ('expense_document_verification:update', '票据查验记录-修改'),
+    ('expense_document_verification:delete', '票据查验记录-删除'),
 ]
 PERMISSION_CODES: Tuple[str, ...] = tuple(code for code, _name in PERMISSION_SEED)
 
