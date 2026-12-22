@@ -202,6 +202,13 @@ def test_type_mapping_filter_default_and_reject(env):
     assert '来源单据类型不匹配' in exc.value.message
     assert len(_rows(app_ds, LINE_BO)) == 1
 
+    # /sources 列表也按规则声明的源类型过滤（仅 sales 行可见）
+    from meta.services.doc_flow_service import DocFlowService
+    listed = DocFlowService(app_ds, platform_ds).list_sources(
+        's7-type', include_zero_open=True, page_size=50)
+    assert [item['source_id'] for item in listed['items']] == [1]
+    assert listed['type_mapping']['source_doc_type'] == 'sales'
+
     # 空声明：不限制、不设默认（兼容旧规则）
     _rule(platform_ds, 's7-type-empty')
     _insert_source(app_ds, 3, order_no='SO-3', doc_type='purchase')
@@ -265,7 +272,7 @@ def test_sort_by_stable_order_in_derive_and_query(env, monkeypatch):
 
 # ── 合并聚合 ─────────────────────────────────────────────────────────────────
 
-def test_aggregation_ops_and_conservation(env):
+def test_aggregation_ops_and_conservation(env, monkeypatch):
     app_ds, platform_ds = env
     aggregation = {
         'qty': {'op': 'sum', 'source_field': 'quantity'},
@@ -301,6 +308,29 @@ def test_aggregation_ops_and_conservation(env):
     assert line['unit'] == 'PCS'  # 非聚合/非键字段取首行
     assert any(w['code'] == 'DOC_FLOW_AGGREGATE_FIRST_ROW'
                and 'unit' in w['fields'] for w in batch.warnings)
+
+    # simulate 展示聚合结果（与运行期共用聚合求值，零写入）
+    monkeypatch.setattr(
+        'meta.core.doc_conversion_contract.validate_rule_definition',
+        lambda *a, **kw: [])
+    from meta.services.doc_flow_service import DocFlowService
+    service = DocFlowService(app_ds, platform_ds)
+    sim = service.simulate({
+        'rule_id': 's7-agg',
+        'sources': [{'source_id': 1, 'quantity': 4},
+                    {'source_id': 2, 'quantity': 6}],
+    })
+    assert sim['writes'] == 0
+    assert len(sim['aggregation_previews']) == 1
+    agg_preview = sim['aggregation_previews'][0]
+    assert agg_preview['split_key_values'] == {'order_no': 'SO-M'}
+    assert sorted(agg_preview['source_ids']) == [1, 2]
+    assert agg_preview['target_fields']['qty'] == pytest.approx(10.0)
+    assert agg_preview['target_fields']['amount'] == pytest.approx(100.0)
+    assert agg_preview['target_fields']['line_count'] == 2
+    assert agg_preview['target_fields']['item_name'] == 'A,B'
+    assert any(w['code'] == 'DOC_FLOW_AGGREGATE_FIRST_ROW'
+               and 'unit' in w['fields'] for w in sim['warnings'])
 
     # 数量不守恒：只聚合金额未聚合数量 → fail-closed 回滚
     _rule(platform_ds, 's7-agg-bad', copied_fields=['item_name'],

@@ -89,6 +89,25 @@
             :readonly="!canManageRule"
           />
         </label>
+        <div class="dfw-meta" data-test="hook-options">
+          <span>注册 hook 选择（仅注册表可选项）：</span>
+          <label v-for="stage in hookStages" :key="stage">
+            {{ stage }}
+            <select
+              :data-test="`hook-select-${stage}`"
+              :value="currentRuleField(`${stage}_hook`)"
+              :disabled="!canManageRule"
+              @change="applyHookChoice(stage, $event.target.value)"
+            >
+              <option value="">不使用</option>
+              <option
+                v-for="item in (detail?.available_hooks?.[stage] || [])"
+                :key="item.hook_id"
+                :value="item.hook_id"
+              >{{ item.hook_id }}（{{ item.version }}）</option>
+            </select>
+          </label>
+        </div>
         <div class="dfw-actions">
           <button
             v-if="canManageRule"
@@ -118,9 +137,20 @@
             data-test="btn-diff-prev"
             @click="diffPreviousVersion"
           >对比上一版本</button>
+          <button
+            data-test="btn-baseline-diff"
+            @click="loadBaselineDiff"
+          >基线 vs 覆盖 diff</button>
         </div>
+        <details v-if="detail?.baseline_rule" data-test="baseline-rule">
+          <summary>平台基线快照（只读，租户覆盖不自动覆盖基线）</summary>
+          <pre class="dfw-preview">{{ baselineRuleText }}</pre>
+        </details>
         <div class="dfw-meta">
-          <span>高级字段（JSON 内声明）：selection_conditions / sort_by / aggregation / form_services / base_version / base_hash</span>
+          <span>高级字段（JSON 内声明）：selection_conditions / sort_by / aggregation / form_services / base_version / base_hash；check_hook / map_hook / create_hook 仅可填平台已注册 hook ID（校验会返回可用性）</span>
+        </div>
+        <div class="dfw-meta" data-test="deprecated-fields-hint">
+          <span>废弃字段只读提示：merge_key / merge_strategy 已弃用且发布校验会给出 fix_hint，请改用 split_key + aggregation；类型字段按 BO 元数据解析。</span>
         </div>
         <div v-if="canManageRule && selectedRuleId" class="dfw-actions">
           <input v-model="copyTargetRuleId" data-test="copy-target-rule-id" placeholder="新规则标识（留空则复制同规则草稿）" />
@@ -201,6 +231,7 @@ import {
   createRule,
   deleteLookup,
   deprecateRule,
+  diffRuleBaseline,
   diffRuleVersions,
   getRuleXml,
   listLookups,
@@ -242,6 +273,30 @@ const error = ref('')
 
 const lookupCode = ref('')
 const lookupJson = ref('[]')
+const hookStages = ['check', 'map', 'create']
+
+function currentRuleField(field) {
+  try {
+    return JSON.parse(ruleJson.value || '{}')[field] || ''
+  } catch (e) {
+    return ''
+  }
+}
+
+function applyHookChoice(stage, hookId) {
+  const rule = parseRuleJson()
+  if (!rule) return
+  rule[`${stage}_hook`] = hookId || ''
+  ruleJson.value = JSON.stringify(rule, null, 2)
+}
+
+const baselineRuleText = computed(() => {
+  try {
+    return JSON.stringify(detail.value?.baseline_rule || {}, null, 2)
+  } catch (e) {
+    return String(detail.value?.baseline_rule || '')
+  }
+})
 
 const simulationText = computed(() => {
   if (!simulationResult.value) return ''
@@ -447,6 +502,20 @@ async function copyCurrentDraft() {
     message.value = `已复制为草稿（v${result?.version_no ?? '-'}）`
     await reloadAll()
     if (targetId) await selectRule(targetId)
+  } catch (e) {
+    error.value = errMessage(e)
+  }
+}
+
+async function loadBaselineDiff() {
+  resetFeedback()
+  if (!selectedRuleId.value) return
+  try {
+    const data = await diffRuleBaseline(selectedRuleId.value)
+    diffText.value = JSON.stringify(data, null, 2)
+    message.value = data?.stale
+      ? '平台基线已更新，请查看基线 vs 覆盖差异'
+      : '基线 vs 覆盖 diff 已加载'
   } catch (e) {
     error.value = errMessage(e)
   }

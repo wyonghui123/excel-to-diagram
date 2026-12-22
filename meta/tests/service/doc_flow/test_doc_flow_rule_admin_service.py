@@ -318,6 +318,27 @@ def test_v674_permission_seed_and_verify(tmp_path):
     assert v674.rollback(str(db)) is True
 
 
+def _parse_xml_value(el):
+    kind = el.get('type')
+    if kind == 'dict':
+        return {child.tag: _parse_xml_value(child) for child in el}
+    if kind == 'list':
+        return [_parse_xml_value(child) for child in el]
+    if kind == 'null':
+        return None
+    if kind == 'bool':
+        return (el.text or '') == 'true'
+    if kind == 'number':
+        text = el.text or '0'
+        try:
+            return int(text)
+        except ValueError:
+            return float(text)
+    if len(list(el)):
+        return {child.tag: _parse_xml_value(child) for child in el}
+    return el.text or ''
+
+
 def test_s7_base_metadata_copy_draft_xml_and_stale(conn):
     """[S7-06] 基线版本/哈希记录、过期标记、复制草稿、XML 只读视图。"""
     admin = DocFlowRuleAdminService(conn)
@@ -341,6 +362,21 @@ def test_s7_base_metadata_copy_draft_xml_and_stale(conn):
     assert detail_t1['base']['stale'] is True
     assert detail_t1['base']['platform_version'] == 2
     assert '基线' in detail_t1['base']['reason']
+    assert detail_t1['baseline_rule']['split_key'] == ['item_id']
+    hook_options = detail_t1['available_hooks']
+    assert set(hook_options) == {'check', 'map', 'create'}
+    map_ids = [item['hook_id'] for item in hook_options['map']]
+    assert 'doc_flow.hook.delivery_freight_line_map' in map_ids
+    baseline_diff = admin.diff_baseline('base_rule', tenant_id=1)
+    assert baseline_diff['source'] == 'tenant_override'
+    assert baseline_diff['stale'] is True
+    assert any(c['field'] == 'split_key' for c in baseline_diff['changes'])
+    # 服务层规则列表同样标记过期（UI 列表可显示）
+    from meta.services.doc_flow_service import DocFlowService
+    listed = DocFlowService(conn, conn).list_rules()
+    listed_rules = {r['rule_id']: r for r in listed['rules']}
+    assert listed_rules['base_rule']['stale'] is True
+    assert listed_rules['base_rule']['base']['stale'] is True
 
     # 复制为草稿（另起 rule_id，不影响原规则生效）
     copied = admin.copy_draft('base_rule', new_rule_id='copied_rule',
@@ -356,6 +392,21 @@ def test_s7_base_metadata_copy_draft_xml_and_stale(conn):
     assert '<docFlowRule' in xml_text and 'ruleId="base_rule"' in xml_text
     assert '<pool>inventory_issue</pool>' in xml_text
     assert 'version="1"' in xml_text
+
+    # JSON 快照 ↔ XML 视图往返一致（嵌套 list/dict/number/bool/null 类型保真）
+    admin.publish_definition(
+        _rule('base_rule', split_key=['item_id'],
+              selection_conditions={'select': 'source.qty > 0'},
+              sort_by=[{'field': 'qty', 'direction': 'desc'}],
+              priority=5),
+        tenant_id=0, actor='tester')
+    snapshot = admin.snapshot('base_rule', version_no=3)
+    xml_v3 = admin.export_rule_xml('base_rule', version_no=3)
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(xml_v3)
+    assert root.tag == 'docFlowRule'
+    parsed = {child.tag: _parse_xml_value(child) for child in root}
+    assert parsed == snapshot['snapshot']
 
     # diff 视图存在且能给出字段差异（S7 新字段可比对）
     diff = admin.diff('base_rule', 1, 2)

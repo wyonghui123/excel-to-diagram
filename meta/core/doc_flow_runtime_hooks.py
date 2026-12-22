@@ -319,6 +319,36 @@ def _spec_stage(spec: ExtensionSpec) -> str:
     return ''
 
 
+def list_hook_options(*, tenant_id: Optional[int] = None,
+                      registry: Optional[ExtensionRegistry] = None
+                      ) -> Dict[str, List[Dict[str, Any]]]:
+    """[S7-07] 返回各阶段可选 hook 注册项（仅 ID/版本/用途，不暴露 callable）。"""
+    if registry is None:
+        ensure_builtin_hooks()
+    target = registry if registry is not None else DEFAULT_EXTENSION_REGISTRY
+    options: Dict[str, List[Dict[str, Any]]] = {
+        stage: [] for stage in STAGE_KIND}
+    for manifest in target.manifests():
+        kind = str(manifest.get('kind') or '')
+        stage = KIND_STAGE.get(kind)
+        if not stage:
+            continue
+        spec = target.get(str(manifest.get('extension_id') or ''))
+        if spec is None or not spec.enabled:
+            continue
+        if tenant_id is not None and not target.is_tenant_allowed(
+                spec, tenant_id):
+            continue
+        options[stage].append({
+            'hook_id': spec.extension_id,
+            'version': spec.version,
+            'purpose': str(spec.contract.get('purpose') or ''),
+        })
+    for stage in options:
+        options[stage].sort(key=lambda item: item['hook_id'])
+    return options
+
+
 def hook_kind_matches_stage(spec: ExtensionSpec, stage: str) -> bool:
     """注册项 kind/contract 是否与阶段匹配（不检查可用性）。"""
     return bool(stage) and _spec_stage(spec) == stage

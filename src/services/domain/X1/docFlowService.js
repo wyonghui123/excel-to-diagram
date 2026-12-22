@@ -125,6 +125,13 @@ export async function diffRuleVersions(ruleId, fromVersion, toVersion) {
   return resp.data
 }
 
+/** [L25 S7-06] 平台基线 vs 当前租户覆盖 diff（只读） */
+export async function diffRuleBaseline(ruleId) {
+  const resp = await apiV2.get(
+    `/doc-flow/rules/${encodeURIComponent(ruleId)}/baseline-diff`)
+  return resp.data
+}
+
 /** [L25 S7-06] 规则快照 XML 只读视图 */
 export async function getRuleXml(ruleId, versionNo) {
   const params = versionNo ? { version: versionNo } : {}

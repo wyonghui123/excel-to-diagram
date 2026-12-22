@@ -525,6 +525,7 @@ class DocFlowRuleAdminService:
         published = revision_store.latest_revision(
             self.platform_ds, rid, scope_tenant, status='published')
         version_no = (published or latest or {}).get('version_no')
+        platform_rule = rule_store.get_scope_rule(self.platform_ds, rid, 0)
         return {
             'rule': rule,
             'source': source,
@@ -534,6 +535,61 @@ class DocFlowRuleAdminService:
             'updated_at': rule.get('updated_at'),
             'snapshot_hash': rule_content_hash(rule),
             'base': self.base_metadata(tenant, rule),
+            # [S7-06] 租户覆盖时附带平台基线只读快照（继承/覆盖视图数据源）
+            'baseline_rule': (
+                normalize_rule_declaration(platform_rule)
+                if source == 'tenant_override' and platform_rule else None),
+            'available_hooks': self._available_hooks(tenant),
+        }
+
+    @staticmethod
+    def _available_hooks(tenant_id: int) -> Dict[str, List[Dict[str, Any]]]:
+        """[S7-07] 扩展 hook 仅返回代码注册表可选项（供 UI 选择）。"""
+        try:
+            from meta.core.doc_flow_runtime_hooks import list_hook_options
+            return list_hook_options(tenant_id=tenant_id)
+        except Exception:  # noqa: BLE001 - 注册表不可用时 UI 降级为空列表
+            return {'check': [], 'map': [], 'create': []}
+
+    def diff_baseline(self, rule_id: str, *,
+                      tenant_id: Optional[int] = None) -> Dict[str, Any]:
+        """[S7-06] 平台基线 vs 当前租户覆盖只读 diff（不自动覆盖）。"""
+        check_service_any_permission(
+            [RULE_MANAGE_PERMISSION, RULE_READ_PERMISSION])
+        tenant = _as_tenant(tenant_id)
+        rid = str(rule_id or '').strip()
+        platform_rule = rule_store.get_scope_rule(self.platform_ds, rid, 0)
+        override_rule = (
+            rule_store.get_scope_rule(self.platform_ds, rid, tenant)
+            if tenant > 0 else None)
+        effective_rule = override_rule or platform_rule
+        left_snap = (normalize_rule_declaration(platform_rule)
+                     if platform_rule else {})
+        right_snap = (normalize_rule_declaration(effective_rule)
+                      if effective_rule else {})
+        changes = []
+        for field in RULE_DECLARATION_FIELDS:
+            before = left_snap.get(field)
+            after = right_snap.get(field)
+            if before != after:
+                changes.append({
+                    'field': field, 'before': before, 'after': after})
+        base = self.base_metadata(tenant, effective_rule or platform_rule or {})
+        return {
+            'rule_id': rid,
+            'tenant_id': tenant,
+            'source': ('tenant_override' if override_rule is not None
+                       else ('platform' if platform_rule else 'missing')),
+            'from_version': base.get('base_version'),
+            'platform_version': base.get('platform_version'),
+            'to_version': base.get('platform_version')
+                          if override_rule is None else None,
+            'from_hash': rule_content_hash(left_snap),
+            'to_hash': rule_content_hash(right_snap),
+            'stale': base.get('stale'),
+            'reason': base.get('reason'),
+            'changes': changes,
+            'total': len(changes),
         }
 
     def base_metadata(self, tenant_id: int,
@@ -607,7 +663,7 @@ class DocFlowRuleAdminService:
 
         def _emit(parent, tag, value):
             if isinstance(value, dict):
-                child = ET.SubElement(parent, tag)
+                child = ET.SubElement(parent, tag, {'type': 'dict'})
                 for k in sorted(value.keys()):
                     _emit(child, str(k), value[k])
             elif isinstance(value, (list, tuple)):
@@ -619,6 +675,8 @@ class DocFlowRuleAdminService:
             elif isinstance(value, bool):
                 ET.SubElement(parent, tag, {'type': 'bool'}).text = (
                     'true' if value else 'false')
+            elif isinstance(value, (int, float)):
+                ET.SubElement(parent, tag, {'type': 'number'}).text = str(value)
             else:
                 ET.SubElement(parent, tag).text = str(value)
 

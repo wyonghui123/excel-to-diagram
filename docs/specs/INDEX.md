@@ -1,12 +1,14 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 625 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 627 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (490)
+## （根目录） (492)
 
 - [DocFlow 元数据驱动与平台能力补齐细化规格（2026-12-22）](spec-doc-flow-metadata-platform-2026-12-22.md) · 493 行 · 2026-12-22
+- [DocFlow S8 评估备忘：尾差 / 单位换算与 translator / 集团组织作用域 / 全链路可视化](research-doc-flow-s8-evaluation-2026-12-22.md) · 98 行 · 2026-12-22
+- [DocFlow `create_from_*` 盘点与 CAP-10 试点（L25 S6）](research-doc-flow-create-from-inventory-2026-12-22.md) · 76 行 · 2026-12-22
 - [DocFlow 元数据驱动与平台能力补齐实施计划与任务拆解（2026-12-22）](plan-doc-flow-metadata-platform-2026-12-22.md) · 274 行 · 2026-12-22
 - [Spec：多租户 SaaS Transport 控制面与 AI Agent 治理能力细化方案（2026-12-20）](spec-saas-transport-agent-governance-2026-12-20.md) · 1319 行 · 2026-12-21
 - [质量模块 · 主数据启用与治理实施规格（实施规格 v1.2，2026-12-20）](spec-quality-master-data-2026-12-20.md) · 963 行 · 2026-12-21

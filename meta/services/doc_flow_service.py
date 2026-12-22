@@ -111,6 +111,37 @@ class DocFlowService:
         if target_bo:
             rules = [r for r in rules if r.get("target_bo") == target_bo]
         items = [self._rule_view(r) for r in rules]
+        # [S7-06] 列表同样标记租户覆盖相对平台基线的过期状态
+        from meta.core.doc_conversion_contract import (
+            normalize_rule_declaration, rule_content_hash)
+        from meta.core.doc_flow_rule_store import get_scope_rule
+        for raw, item in zip(rules, items):
+            rid = item.get("rule_id") or ""
+            tenant_id = int(raw.get("tenant_id") or 0)
+            base_version = raw.get("base_version")
+            base_hash = str(raw.get("base_hash") or "")
+            platform_rule = (
+                get_scope_rule(self.platform_ds, rid, 0)
+                if tenant_id > 0 and base_hash else None)
+            platform_hash = (
+                rule_content_hash(normalize_rule_declaration(platform_rule))
+                if platform_rule else "")
+            stale = bool(tenant_id > 0 and base_hash and platform_hash
+                         and base_hash != platform_hash)
+            base = {
+                "base_version": base_version,
+                "base_hash": base_hash,
+                "platform_hash": platform_hash,
+                "stale": stale,
+                "reason": "平台基线已更新，租户覆盖需复核" if stale else "",
+            }
+            item.update({
+                "tenant_id": tenant_id,
+                "base_version": base_version,
+                "base_hash": base_hash,
+                "stale": stale,
+                "base": base,
+            })
         return {"rules": items, "total": len(items)}
 
     def _rule_view(self, rule: Dict[str, Any]) -> Dict[str, Any]:
@@ -223,12 +254,17 @@ class DocFlowService:
                 "(s.{0} - COALESCE(c.consumed_qty, 0)) > ?".format(
                     qty_field.db_column))
             params.append(_QTY_EPSILON)
-        # [S7-02] 类型筛选：rule 未声明的源类型参数按源 BO 类型字段等值过滤
+        # [S7-02] 类型筛选：规则声明的源类型或显式筛选参数均按源类型字段过滤；
+        # BO 未声明物理类型字段时保持旧规则兼容（不阻断、不过滤）。
         from meta.core.doc_flow_type_fields import resolve_type_field
         for filter_key, kind in (("source_doc_type", "doc"),
                                  ("source_line_type", "line")):
-            wanted = type_filters.get(filter_key)
-            if not wanted or type_mapping.get(filter_key):
+            declared = type_mapping.get(filter_key)
+            requested = type_filters.get(filter_key)
+            if declared and requested and declared != requested:
+                continue  # 上方已返回 type_mismatch 空结果
+            wanted = requested or declared
+            if not wanted:
                 continue
             field = resolve_type_field(obj, kind)
             if field is not None:
@@ -465,10 +501,13 @@ class DocFlowService:
         if mode == 'push':
             selection_expr = ''
         elif mode == 'select':
-            selection_expr = str(selection.get('select') or '')
+            # 未配置 select 时回落到现有 condition（§4.9.2）
+            selection_expr = str(selection.get('select')
+                                 or rule.get('condition') or '')
         else:
             selection_expr = str(selection.get('append')
-                                 or selection.get('select') or '')
+                                 or selection.get('select')
+                                 or rule.get('condition') or '')
         sort_by = [s for s in (rule.get('sort_by') or [])
                    if isinstance(s, dict)]
         if sort_by:
@@ -512,6 +551,22 @@ class DocFlowService:
         }
         previews: List[Dict[str, Any]] = []
         warnings: List[Dict[str, Any]] = []
+        sim_entries: List[Dict[str, Any]] = []
+        # simulate 额外读取 split_key 与聚合源字段（展示聚合结果口径与运行期一致）
+        aggregation_decl = rule.get('aggregation') or {}
+        read_ids = list(plan['read_field_ids'])
+        for key in rule.get('split_key') or []:
+            split_field = source_obj.get_field(str(key))
+            if split_field is not None and split_field.id not in read_ids:
+                read_ids.append(split_field.id)
+        if isinstance(aggregation_decl, dict):
+            for agg_spec in aggregation_decl.values():
+                if not isinstance(agg_spec, dict):
+                    continue
+                src = str(agg_spec.get('source_field') or '').strip()
+                src_field = source_obj.get_field(src) if src else None
+                if src_field is not None and src_field.id not in read_ids:
+                    read_ids.append(src_field.id)
 
         for raw in raw_sources:
             if not isinstance(raw, dict) or raw.get('source_id') in (None, ''):
@@ -521,7 +576,7 @@ class DocFlowService:
             source_item = raw.get('source_item') or ''
             values = _read_source_fields(
                 self.app_ds, source_obj.table_name, source_id,
-                plan['read_field_ids'], source_obj)
+                tuple(read_ids), source_obj)
             if not values:
                 raise DocFlowServiceError(
                     'DOC_FLOW_SOURCE_NOT_FOUND',
@@ -682,7 +737,75 @@ class DocFlowService:
                 'issues': row_issues,
                 'warnings': row_warnings,
             })
+            sim_entries.append({
+                'source_id': source_id,
+                'allowed': allowed,
+                'condition': condition_ok,
+                'quantity': qty,
+                'values': values,
+            })
             warnings.extend(row_warnings)
+        # [S7-04] simulate 输出聚合结果（与运行期共用 _aggregate_values，零写入）
+        aggregation_previews: List[Dict[str, Any]] = []
+        if isinstance(aggregation_decl, dict) and aggregation_decl:
+            from meta.core.doc_flow_batch_engine import _aggregate_values
+            split_key = [str(k) for k in (rule.get('split_key') or [])]
+            groups: Dict[Any, Dict[str, Any]] = {}
+            for entry in sim_entries:
+                if not entry['allowed'] or not entry['condition']:
+                    continue
+                key_vals = {}
+                key_parts = []
+                for key in split_key:
+                    field_obj = source_obj.get_field(key)
+                    val = ((entry['values'] or {}).get(field_obj.id)
+                           if field_obj is not None else None)
+                    key_vals[key] = val
+                    key_parts.append((key, val if not isinstance(val, (dict, list))
+                                      else str(val)))
+                try:
+                    group_key = tuple(key_parts)
+                    hash(group_key)
+                except TypeError:
+                    group_key = str(key_parts)
+                bucket = groups.setdefault(group_key, {
+                    'split': key_vals, 'rows': [], 'ids': [],
+                    'quantity_total': 0.0,
+                })
+                bucket['rows'].append(((), None, 0, 0, entry['values'] or {}))
+                bucket['ids'].append(entry['source_id'])
+                bucket['quantity_total'] += _num(entry.get('quantity'))
+                bucket.setdefault('fields', set())
+                for preview in previews:
+                    if preview.get('source_id') == entry['source_id']:
+                        bucket['fields'].update((preview.get('fields') or {}).keys())
+            agg_targets = set(aggregation_decl)
+            split_set = set(split_key)
+            for bucket in groups.values():
+                target_fields = _aggregate_values(
+                    bucket['rows'], source_obj, aggregation_decl)
+                non_agg = sorted(
+                    fid for fid in (bucket.get('fields') or set())
+                    if fid not in agg_targets and fid not in split_set)
+                entry_preview = {
+                    'split_key_values': bucket['split'],
+                    'source_ids': bucket['ids'],
+                    'row_count': len(bucket['rows']),
+                    'quantity_total': round(bucket['quantity_total'], 6),
+                    'target_fields': target_fields,
+                }
+                if len(bucket['rows']) > 1 and non_agg:
+                    warn = {
+                        'code': 'DOC_FLOW_AGGREGATE_FIRST_ROW',
+                        'fields': non_agg,
+                        'group': bucket['split'],
+                        'message': '合并分组中非聚合/非键字段取首行值: %s'
+                                   % ','.join(non_agg),
+                        'severity': 'warning',
+                    }
+                    entry_preview['warnings'] = [warn]
+                    warnings.append(warn)
+                aggregation_previews.append(entry_preview)
         return {
             'ok': True,
             'rule_id': rule.get('rule_id'),
@@ -692,7 +815,8 @@ class DocFlowService:
             'two_level': bool(rule.get('target_line_bo')),
             'mode': mode,
             'sort_by': sort_by,
-            'aggregation': rule.get('aggregation') or {},
+            'aggregation': aggregation_decl,
+            'aggregation_previews': aggregation_previews,
             'selection_conditions': selection,
             'hooks': hook_availability_map,
             'previews': previews,

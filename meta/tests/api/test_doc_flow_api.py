@@ -22,6 +22,12 @@ class FakeDocFlowService:
         return {'rows': [{'source_id': '1', 'open_qty': 40}], 'total': 1,
                 'page': page, 'page_size': page_size}
 
+    def query_sources(self, rule_id, payload=None):
+        self.calls.append(('query_sources', rule_id, payload))
+        return {'rule_id': rule_id, 'mode': (payload or {}).get('mode', 'select'),
+                'items': [{'source_id': '1', 'open_qty': 40}], 'total': 1,
+                'type_mapping': {'source_doc_type': 'sales'}}
+
     def derive(self, payload, derived_by='', trace_id=''):
         self.calls.append(('derive', payload, derived_by))
         if payload.get('rule_id') == 'boom':
@@ -88,6 +94,9 @@ def test_routes_registered(api_app):
     assert '/api/v2/doc-flow/trace' in rules
     assert '/api/v2/doc-flow/rules/validate' in rules
     assert '/api/v2/doc-flow/rules/simulate' in rules
+    assert '/api/v2/doc-flow/sources/query' in rules
+    assert '/api/v2/doc-flow/rules/<rule_id>/xml' in rules
+    assert '/api/v2/doc-flow/rules/<rule_id>/copy' in rules
 
 
 def test_rules_requires_login(api_app):
@@ -255,6 +264,23 @@ class FakeAdminService:
                          'target_bo': 'inventory_transaction'},
                 'source': 'platform', 'version_no': 1, 'status': 'active'}
 
+    def export_rule_xml(self, rule_id, version_no=None, **kwargs):
+        self.calls.append(('export_rule_xml', rule_id, version_no))
+        return ('<docFlowRule ruleId="%s" version="1">'
+                '<pool>inventory_issue</pool></docFlowRule>' % rule_id)
+
+    def diff_baseline(self, rule_id, **kwargs):
+        self.calls.append(('diff_baseline', rule_id, kwargs))
+        return {'rule_id': rule_id, 'stale': True,
+                'changes': [{'field': 'split_key', 'before': [], 'after': ['x']}],
+                'total': 1}
+
+    def copy_draft(self, rule_id, **kwargs):
+        self.calls.append(('copy_draft', rule_id, kwargs))
+        return {'rule_id': kwargs.get('new_rule_id') or rule_id,
+                'version_no': 1, 'status': 'draft',
+                'copied_from': rule_id}
+
     def list_lookups(self, **kwargs):
         return {'items': [{'lookup_code': 'unit'}], 'total': 1}
 
@@ -289,6 +315,9 @@ def test_s4_routes_registered(api_app):
     assert ('/api/v2/doc-flow/rules/<rule_id>/deprecate', ('POST',)) in rules
     assert ('/api/v2/doc-flow/rules/<rule_id>/rollback', ('POST',)) in rules
     assert ('/api/v2/doc-flow/rules/<rule_id>/revisions', ('GET',)) in rules
+    assert ('/api/v2/doc-flow/rules/<rule_id>/xml', ('GET',)) in rules
+    assert ('/api/v2/doc-flow/rules/<rule_id>/copy', ('POST',)) in rules
+    assert ('/api/v2/doc-flow/rules/<rule_id>/baseline-diff', ('GET',)) in rules
     assert ('/api/v2/doc-flow/lookups', ('GET',)) in rules
     assert ('/api/v2/doc-flow/lookups/<lookup_code>', ('PUT',)) in rules
     assert ('/api/v2/doc-flow/lookups/<lookup_code>', ('DELETE',)) in rules
@@ -336,6 +365,52 @@ def test_s4_create_update_publish_rollback_views(admin_api, monkeypatch):
             '/api/v2/doc-flow/rules/r1/deprecate', method='POST', json={}):
         body, status = api._deprecate_rule_view('r1')
     assert status == 200 and body['data']['status'] == 'deprecated'
+
+
+def test_s7_sources_query_view_and_forbidden(api_app, monkeypatch):
+    from meta.api import doc_flow_api as api
+    monkeypatch.setattr(api, '_forbidden', lambda *a, **kw: None)
+    with api_app.test_request_context(
+            '/api/v2/doc-flow/sources/query', method='POST',
+            json={'rule_id': 'r1', 'mode': 'append',
+                  'filters': {'source_doc_type': 'sales'}}):
+        body, status = api._sources_query_view()
+    assert status == 200
+    assert body['data']['mode'] == 'append'
+    assert body['data']['items'][0]['source_id'] == '1'
+    monkeypatch.setattr(
+        api, '_forbidden',
+        lambda bo: api._fail('DOC_FLOW_FORBIDDEN', 'forbidden', 403))
+    with api_app.test_request_context(
+            '/api/v2/doc-flow/sources/query', method='POST',
+            json={'rule_id': 'r1', 'mode': 'select'}):
+        body, status = api._sources_query_view()
+    assert status == 403 and body['code'] == 'DOC_FLOW_FORBIDDEN'
+
+
+def test_s7_rule_xml_and_copy_views(admin_api):
+    app, api, fake = admin_api
+    with app.test_request_context('/api/v2/doc-flow/rules/r1/xml?version=2'):
+        response = api._rule_xml_view('r1')
+    assert response.status_code == 200
+    assert 'application/xml' in response.headers['Content-Type']
+    assert 'docFlowRule' in response.get_data(as_text=True)
+    assert fake.calls[-1] == ('export_rule_xml', 'r1', 2)
+
+    with app.test_request_context(
+            '/api/v2/doc-flow/rules/r1/copy', method='POST',
+            json={'new_rule_id': 'r1_copy', 'source_version_no': 1}):
+        body, status = api._rule_copy_view('r1')
+    assert status == 200
+    assert body['data']['rule_id'] == 'r1_copy'
+    assert body['data']['status'] == 'draft'
+    assert fake.calls[-1][2]['new_rule_id'] == 'r1_copy'
+    assert fake.calls[-1][2]['source_version_no'] == 1
+
+    with app.test_request_context('/api/v2/doc-flow/rules/r1/baseline-diff'):
+        body, status = api._rule_baseline_diff_view('r1')
+    assert status == 200 and body['data']['stale'] is True
+    assert fake.calls[-1][0] == 'diff_baseline'
 
 
 def test_s4_detail_revisions_and_lookup_views(admin_api):

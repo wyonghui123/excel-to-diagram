@@ -525,6 +525,18 @@ def _rule_diff_view(rule_id: str) -> Any:
     return _ok(data)
 
 
+def _rule_baseline_diff_view(rule_id: str) -> Any:
+    """[S7-06] 平台基线 vs 租户覆盖 diff（只读，不自动覆盖）。"""
+    denied = _require_any_permission([RULE_MANAGE_PERMISSION, RULE_READ_PERMISSION])
+    if denied is not None:
+        return denied
+    try:
+        data = _admin_service().diff_baseline(rule_id)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data)
+
+
 def _rule_xml_view(rule_id: str) -> Any:
     """[S7-06] 规则快照 XML 只读视图。"""
     denied = _require_any_permission([RULE_MANAGE_PERMISSION, RULE_READ_PERMISSION])
@@ -749,6 +761,12 @@ def get_rule_revision_route(rule_id, version_no):
 @login_required
 def diff_rule_route(rule_id):
     return _rule_diff_view(rule_id)
+
+
+@doc_flow_bp.route('/rules/<rule_id>/baseline-diff', methods=['GET'])
+@login_required
+def baseline_diff_rule_route(rule_id):
+    return _rule_baseline_diff_view(rule_id)
 
 
 @doc_flow_bp.route('/rules/<rule_id>/xml', methods=['GET'])

@@ -14,6 +14,10 @@ vi.mock('@/services/domain/X1/docFlowService', () => ({
   rollbackRule: vi.fn(),
   validateRule: vi.fn(),
   simulateRule: vi.fn(),
+  getRuleXml: vi.fn(),
+  copyRuleDraft: vi.fn(),
+  diffRuleVersions: vi.fn(),
+  diffRuleBaseline: vi.fn(),
   listLookups: vi.fn(),
   replaceLookup: vi.fn(),
   deleteLookup: vi.fn(),
@@ -66,6 +70,20 @@ beforeEach(() => {
   svc.rollbackRule.mockResolvedValue({ version_no: 3, status: 'active' })
   svc.replaceLookup.mockResolvedValue({ written: 1 })
   svc.deleteLookup.mockResolvedValue({ deleted: 2, effective: {} })
+  svc.getRuleXml.mockResolvedValue(
+    '<docFlowRule ruleId="shipment_line_to_issue_txn" version="2"><pool>inventory_issue</pool></docFlowRule>')
+  svc.copyRuleDraft.mockResolvedValue({
+    rule_id: 'copied_rule', version_no: 1, status: 'draft',
+  })
+  svc.diffRuleVersions.mockResolvedValue({
+    from_version: 1, to_version: 2,
+    changes: [{ field: 'split_key', before: [], after: ['item_id'] }],
+    total: 1,
+  })
+  svc.diffRuleBaseline.mockResolvedValue({
+    stale: true, total: 1,
+    changes: [{ field: 'split_key', before: ['item_id'], after: [] }],
+  })
 })
 
 afterEach(() => {
@@ -117,6 +135,69 @@ describe('DocFlowRuleWorkbench', () => {
     await flushPromises()
     expect(svc.rollbackRule).toHaveBeenCalledWith(
       'shipment_line_to_issue_txn', 1, { expected_version: 2 })
+  })
+
+  it('S7 基线过期提示、diff、XML 只读视图与复制草稿', async () => {
+    svc.getRule.mockResolvedValue({
+      source: 'tenant_override',
+      version_no: 2,
+      status: 'active',
+      base: {
+        base_version: 1,
+        stale: true,
+        platform_version: 3,
+        reason: '平台基线已更新，租户覆盖需复核',
+      },
+      baseline_rule: {
+        rule_id: 'shipment_line_to_issue_txn',
+        pool: 'inventory_issue',
+      },
+      available_hooks: {
+        check: [{ hook_id: 'doc_flow.hook.check', version: '1.0.0' }],
+        map: [{ hook_id: 'doc_flow.hook.map', version: '1.0.0' }],
+        create: [],
+      },
+      rule: {
+        rule_id: 'shipment_line_to_issue_txn',
+        source_bo: 'shipment_line',
+        target_bo: 'inventory_transaction',
+        pool: 'inventory_issue',
+      },
+    })
+    const wrapper = mountWithPermissions(['doc_flow_rule:manage'])
+    await flushPromises()
+    await wrapper.find('[data-test="btn-select"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="base-stale"]').text()).toContain('平台基线已更新')
+    expect(wrapper.find('[data-test="deprecated-fields-hint"]').text())
+      .toContain('merge_key')
+    expect(wrapper.find('[data-test="baseline-rule"]').text())
+      .toContain('inventory_issue')
+    await wrapper.find('[data-test="hook-select-check"]').setValue('doc_flow.hook.check')
+    expect(wrapper.find('[data-test="rule-json"]').element.value)
+      .toContain('doc_flow.hook.check')
+
+    await wrapper.find('[data-test="btn-baseline-diff"]').trigger('click')
+    await flushPromises()
+    expect(svc.diffRuleBaseline).toHaveBeenCalledWith('shipment_line_to_issue_txn')
+    expect(wrapper.find('[data-test="diff-view"]').text()).toContain('split_key')
+
+    await wrapper.find('[data-test="btn-xml"]').trigger('click')
+    await flushPromises()
+    expect(svc.getRuleXml).toHaveBeenCalledWith('shipment_line_to_issue_txn', 2)
+    expect(wrapper.find('[data-test="xml-view"]').text()).toContain('docFlowRule')
+
+    await wrapper.find('[data-test="btn-diff-prev"]').trigger('click')
+    await flushPromises()
+    expect(svc.diffRuleVersions).toHaveBeenCalledWith(
+      'shipment_line_to_issue_txn', 1, 2)
+    expect(wrapper.find('[data-test="diff-view"]').text()).toContain('split_key')
+
+    await wrapper.find('[data-test="copy-target-rule-id"]').setValue('copied_rule')
+    await wrapper.find('[data-test="btn-copy-draft"]').trigger('click')
+    await flushPromises()
+    expect(svc.copyRuleDraft).toHaveBeenCalledWith(
+      'shipment_line_to_issue_txn', { new_rule_id: 'copied_rule' })
   })
 
   it('校验失败展示 issue 列表', async () => {
