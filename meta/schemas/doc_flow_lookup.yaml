@@ -1,0 +1,146 @@
+# 单据流映射码表（doc_flow_lookup）— lookup_ref 钩子数据源
+#
+# 口径:
+#   ① tenant_id=0 为平台默认码表，tenant_id>0 为租户覆盖/屏蔽行；
+#      唯一键 = (tenant_id, lookup_code, source_value)；
+#      租户解析：同 source_value 租户行优先；is_active=0 租户行屏蔽平台值。
+#   ② tenancy: exempt —— 0=平台默认 / N=租户覆盖，读路径由
+#      doc_flow_lookup_store 显式做租户覆盖解析。
+#   ③ 码表是配置对象，不是事实流水；不进 RULE_ACTION_TARGETS/DECISION_TYPES。
+id: doc_flow_lookup
+name: 单据流映射码表
+table_name: doc_flow_lookup
+tenancy: exempt
+description: DocFlow lookup_ref 码表（平台默认 + 租户覆盖/屏蔽）
+display_name_field: lookup_code
+
+semantics:
+  meaning: 单据流映射码表
+  category: business_config
+  business_key: [tenant_id, lookup_code, source_value]
+  aliases:
+    - 单据流码表
+    - doc flow lookup
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: tenant_id
+    name: 租户
+    type: integer
+    db_column: tenant_id
+    required: true
+    default: 0
+    description: 0=平台默认码表；非 0=租户覆盖/屏蔽行
+    semantics:
+      meaning: 码表归属租户（0 为平台默认）
+      immutable: true
+      data_category: code
+    ui:
+      widget: number
+      readonly: true
+
+  - id: lookup_code
+    name: 码表编码
+    type: string
+    db_column: lookup_code
+    required: true
+    max_length: 64
+    description: 码表唯一编码（规则 lookup_ref 引用）
+    semantics:
+      meaning: 码表编码
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: source_value
+    name: 来源值
+    type: string
+    db_column: source_value
+    required: true
+    max_length: 128
+    description: 源值（按字符串精确匹配）
+    semantics:
+      meaning: 来源值
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: target_value
+    name: 目标值
+    type: string
+    db_column: target_value
+    nullable: true
+    default: ''
+    max_length: 255
+    description: 映射目标值
+    semantics:
+      meaning: 目标值
+      data_category: business
+    ui:
+      widget: input
+
+  - id: description
+    name: 说明
+    type: string
+    db_column: description
+    required: true
+    default: ''
+    max_length: 255
+    description: 码表行说明
+    semantics:
+      meaning: 码表行说明
+      data_category: business
+    ui:
+      widget: input
+
+  - id: is_active
+    name: 是否启用
+    type: integer
+    db_column: is_active
+    required: true
+    default: 1
+    description: 1=启用；0=停用/屏蔽
+    semantics:
+      meaning: 码表行启用状态
+      data_category: code
+    ui:
+      widget: switch
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    nullable: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    nullable: true
+    description: 更新时间
+    semantics:
+      meaning: 更新时间
+      audit_field: true
+
+indexes:
+  - fields: [tenant_id, lookup_code, source_value]
+    unique: true
+    name: uq_doc_flow_lookup_tenant_code_source
+  - fields: [tenant_id, lookup_code]
+    name: idx_doc_flow_lookup_tenant_code
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

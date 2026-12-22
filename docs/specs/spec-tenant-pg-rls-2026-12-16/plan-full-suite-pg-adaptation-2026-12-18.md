@@ -989,7 +989,7 @@
 
 - **环境隔离**：worktree `d:/filework/p2b70-worktree`（分支 `p2b70-main`，基于 `p2b69-main` 234b48b9）、`TEST_PROJECT_ROOT` 指向 worktree、`AGENT_SLOT=11`、PG 服务 `pg17-meta`、slot11 种子 `t_slot11_seed_b61stable1`。
 - **试跑**：候选池 247 个（前置跳过批 69 已评估未纳入的失败文件，从第 130 位起试跑）；按 12 文件/组先跑 SQLite 基线（绿才进 PG），PG 侧 `P2_SESSION_SEED=1` 会话种子；单文件失败即排除；collection 阶段报错文件自动屏蔽；候选生成阶段即排除 lint `class-not-test` 超基线文件。
-- **改动**：`TEST_READY_FILES['pg']` 追加本批 30 个路径（`# P2 第七十批 双绿纳入（30）`）；`SQLITE_ONLY_TESTS` 新增 393 条用例级登记（854 → 1247，均为迁移/服务用例自建 sqlite3 连接/SQLiteAdapter 的 setup/teardown 守卫失败用例）；30 个 winner 文件末尾追加标准会话夹具 `_p2_bind_pg_seed_session`（批 70 注释头）。
+- **改动**：`TEST_READY_FILES['pg']` 追加本批 30 个路径（`# P2 第七十批 双绿纳入（30）`）；`SQLITE_ONLY_TESTS` 新增 393 条用例级登记（854 → 1247，均为迁移/服务用例自建 sqlite3 连接/SQLiteAdapter 的 setup/teardown 守卫失败用例）；30 个 winner 文件末尾追加标准会话夹具 `_p2_bind_pg_seed_session`（批 70 注释头）。合并 `main` 时（冲突文件 `test_trigger_gates.py` 保留 main 新增用例 + 批 69 夹具），为 main 新增用例 `meta/tests/tools/test_trigger_gates.py::test_l25_s8_doc_flow_evaluation_gates_registered` 追加 1 条登记（→ 1248）；合并后复验重叠文件 `test_trigger_gates.py` + `test_doc_conversion_contract.py`：SQLite 19 passed，PG 10 passed / 9 skipped / 0 failed / 0 error（trusted）。
 - **结果**：**30 个文件 PG+SQLite 双绿**纳入白名单（**1362 → 1392**）：PG accept 671 total / 278 passed / 0 failed / 0 error / 393 skipped（exit 0 trusted）；SQLite accept 671 passed / 0 failed / 0 error / 0 skipped（exit 0 trusted）。其中 21 个文件有真实 PG 用例通过（共 278 passed），9 个文件全部用例为 sqlite 直连夹具经用例级登记在 PG 下显式 skip（SQLite 侧正常执行）。
 - **未纳入**：候选池 247 个（前置跳过批 69 已评估未纳入的失败文件，从第 130 位起试跑），本批评估 49 个，30 个纳入，19 个未纳入：SQLite 基线失败、PG 真实失败或非守卫错误（copy_sqlite_file / StringDataRightTruncation / 断言失败等）；其余候选未处理；临时脚本/输出已清理；PG slot11 case schema 已清理（保留 `t_slot11_seed_b61stable1`）。
 

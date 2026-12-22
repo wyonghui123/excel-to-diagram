@@ -378,6 +378,81 @@ fields:
     ui:
       widget: input
 
+  # [L25 S7] 对标策略 additive 字段
+  - id: selection_conditions
+    name: 选单过滤条件
+    type: json
+    db_column: selection_conditions
+    required: true
+    default: "{}"
+    description: 选单/追加选单过滤表达式 {select, append}
+    semantics:
+      meaning: 选单过滤策略
+    ui:
+      widget: textarea
+
+  - id: sort_by
+    name: 排序策略
+    type: json
+    db_column: sort_by
+    required: true
+    default: "[]"
+    description: 批处理/选单排序数组 [{field, direction}]
+    semantics:
+      meaning: 排序策略
+    ui:
+      widget: textarea
+
+  - id: aggregation
+    name: 合并聚合策略
+    type: json
+    db_column: aggregation
+    required: true
+    default: "{}"
+    description: '分组聚合 {目标字段: {op, source_field, separator}}'
+    semantics:
+      meaning: 合并聚合策略
+    ui:
+      widget: textarea
+
+  - id: form_services
+    name: 有序表单服务
+    type: json
+    db_column: form_services
+    required: true
+    default: "[]"
+    description: 平台内置表单服务有序数组 [{service, params, enabled}]
+    semantics:
+      meaning: 有序表单服务
+    ui:
+      widget: textarea
+
+  - id: base_version
+    name: 基线版本
+    type: string
+    db_column: base_version
+    nullable: true
+    max_length: 64
+    description: 租户覆盖发布时记录的平台基线版本标识
+    semantics:
+      meaning: 基线版本
+      data_category: code
+    ui:
+      widget: input
+
+  - id: base_hash
+    name: 基线哈希
+    type: string
+    db_column: base_hash
+    nullable: true
+    max_length: 128
+    description: 租户覆盖发布时记录的平台基线内容哈希
+    semantics:
+      meaning: 基线哈希
+      data_category: code
+    ui:
+      widget: input
+
   - id: status
     name: 状态
     type: string

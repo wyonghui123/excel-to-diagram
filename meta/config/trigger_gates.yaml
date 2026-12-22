@@ -118,3 +118,71 @@ gates:
           decided_at: ""
           expression: "治理 Phase 3 立项确认"
     decision_record: null
+  - gate_id: TG-L25-S8-01-tail-difference
+    task_ref: "L25-S8-01"
+    title: DocFlow 尾差策略（合并/分摊舍入与调差口径）
+    owner: doc-flow-platform
+    spec_ref: docs/specs/spec-doc-flow-metadata-platform-2026-12-22.md
+    stage: registered
+    condition:
+      match: all
+      predicates:
+        - id: tail_difference_decision
+          type: manual_decision
+          decision_ref: "D-L25-01"
+          decision_status: pending
+          decision_owner: "业务 / 财务 / PM"
+          decided_at: ""
+          expression: "尾差舍入与归集口径经业务确认（评估见 research-doc-flow-s8-evaluation-2026-12-22.md）"
+    decision_record: null
+  - gate_id: TG-L25-S8-02-uom-translator
+    task_ref: "L25-S8-02"
+    title: DocFlow 单位换算 / translator 是否立项
+    owner: doc-flow-platform
+    spec_ref: docs/specs/spec-doc-flow-metadata-platform-2026-12-22.md
+    stage: registered
+    condition:
+      match: all
+      predicates:
+        - id: uom_translator_decision
+          type: manual_decision
+          decision_ref: "D-L25-02"
+          decision_status: pending
+          decision_owner: "业务 / 架构 / PM"
+          decided_at: ""
+          expression: "跨 UoM/值翻译需求确认并决定是否立项声明式 translator"
+    decision_record: null
+  - gate_id: TG-L25-S8-03-org-scope
+    task_ref: "L25-S8-03"
+    title: DocFlow 集团 / 组织作用域（org_id）是否立项
+    owner: doc-flow-platform
+    spec_ref: docs/specs/spec-doc-flow-metadata-platform-2026-12-22.md
+    stage: registered
+    condition:
+      match: all
+      predicates:
+        - id: org_scope_decision
+          type: manual_decision
+          decision_ref: "D-L25-03"
+          decision_status: pending
+          decision_owner: "架构 / PM"
+          decided_at: ""
+          expression: "出现集团多组织差异化规则需求并确认是否扩展 org 作用域"
+    decision_record: null
+  - gate_id: TG-L25-S8-04-lineage-visualization
+    task_ref: "L25-S8-04"
+    title: DocFlow 全链路图形化 lineage 可视化是否立项
+    owner: doc-flow-platform
+    spec_ref: docs/specs/spec-doc-flow-metadata-platform-2026-12-22.md
+    stage: registered
+    condition:
+      match: all
+      predicates:
+        - id: lineage_visualization_decision
+          type: manual_decision
+          decision_ref: "D-L25-04"
+          decision_status: pending
+          decision_owner: "产品 / PM"
+          decided_at: ""
+          expression: "全链路图形化追溯需求确认并另立只读 lineage API/UI spec"
+    decision_record: null

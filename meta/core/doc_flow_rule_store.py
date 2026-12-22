@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS doc_flow_rule (
     target_line_bo  TEXT NOT NULL DEFAULT '',
     head_fk_field   TEXT NOT NULL DEFAULT '',
     display_fields  TEXT NOT NULL DEFAULT '[]',
+    selection_conditions TEXT NOT NULL DEFAULT '{}',
+    sort_by         TEXT NOT NULL DEFAULT '[]',
+    aggregation     TEXT NOT NULL DEFAULT '{}',
+    form_services   TEXT NOT NULL DEFAULT '[]',
+    base_version    TEXT NOT NULL DEFAULT '',
+    base_hash       TEXT NOT NULL DEFAULT '',
     created_at      TEXT,
     updated_at      TEXT,
     PRIMARY KEY (tenant_id, rule_id)
@@ -86,6 +92,12 @@ _ADDED_COLUMNS = (
     ("target_line_bo", "TEXT NOT NULL DEFAULT ''"),
     ("head_fk_field", "TEXT NOT NULL DEFAULT ''"),
     ("display_fields", "TEXT NOT NULL DEFAULT '[]'"),
+    ("selection_conditions", "TEXT NOT NULL DEFAULT '{}'"),
+    ("sort_by", "TEXT NOT NULL DEFAULT '[]'"),
+    ("aggregation", "TEXT NOT NULL DEFAULT '{}'"),
+    ("form_services", "TEXT NOT NULL DEFAULT '[]'"),
+    ("base_version", "TEXT NOT NULL DEFAULT ''"),
+    ("base_hash", "TEXT NOT NULL DEFAULT ''"),
 )
 
 # upsert 覆盖的"声明字段"（status 是运行态，tenant_id 是归属键，均不在更新列）
@@ -97,14 +109,22 @@ _UPSERT_DECL_FIELDS = (
     "field_map", "copied_fields", "condition", "transform", "lookup_ref",
     "split_key", "merge_key", "merge_strategy", "target_line_bo",
     "head_fk_field", "display_fields",
+    "selection_conditions", "sort_by", "aggregation", "form_services",
+    "base_version", "base_hash",
 )
 
 RULE_COLUMNS = ("tenant_id", "rule_id") + _UPSERT_DECL_FIELDS + (
     "status", "created_at", "updated_at",
 )
 
-_JSON_LIST_COLUMNS = ("copied_fields", "split_key", "merge_key", "display_fields")
-_JSON_DICT_COLUMNS = ("field_map", "transform", "lookup_ref")
+_JSON_LIST_COLUMNS = (
+    "copied_fields", "split_key", "merge_key", "display_fields", "sort_by",
+    "form_services",
+)
+_JSON_DICT_COLUMNS = (
+    "field_map", "transform", "lookup_ref", "selection_conditions",
+    "aggregation",
+)
 
 _PLATFORM_TENANT_ID = 0
 
@@ -115,6 +135,8 @@ def _parse_rule_row(row) -> Dict[str, Any]:
         rule[col] = _loads(rule.get(col), {})
     for col in _JSON_LIST_COLUMNS:
         rule[col] = _loads(rule.get(col), [])
+    for col in ("base_version", "base_hash"):
+        rule[col] = rule.get(col) or ""
     return rule
 
 
@@ -163,6 +185,11 @@ def ensure_doc_flow_rule_table(data_source) -> None:
     # [M4 2026-11-16] 映射码表（lookup_ref 钩子的数据源）同库同入口幂等建表
     from meta.core.doc_flow_lookup_store import ensure_doc_flow_lookup_table
     ensure_doc_flow_lookup_table(data_source)
+    # [L25 S4 2026-12-22] 规则版本表由 v673 迁移 DDL 拥有，此处幂等兜底
+    from meta.migrations.v673__doc_flow_rule_revision import (
+        ensure_table as ensure_revision_table,
+    )
+    ensure_revision_table(data_source)
 
 
 def upsert_rules(data_source, rules: List[Dict[str, Any]]) -> int:
@@ -202,9 +229,11 @@ def upsert_rules(data_source, rules: List[Dict[str, Any]]) -> int:
                 check_hook, map_hook, create_hook,
                 field_map, copied_fields, condition, transform, lookup_ref,
                 split_key, merge_key, merge_strategy, target_line_bo,
-                head_fk_field, display_fields, status, created_at, updated_at)
+                head_fk_field, display_fields,
+                selection_conditions, sort_by, aggregation, form_services,
+                base_version, base_hash, status, created_at, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                       'active', ?, ?)
+                       ?, ?, ?, ?, ?, ?, 'active', ?, ?)
                ON CONFLICT(tenant_id, rule_id) DO UPDATE SET
                  source_bo = excluded.source_bo,
                  target_bo = excluded.target_bo,
@@ -230,6 +259,12 @@ def upsert_rules(data_source, rules: List[Dict[str, Any]]) -> int:
                  target_line_bo = excluded.target_line_bo,
                  head_fk_field = excluded.head_fk_field,
                  display_fields = excluded.display_fields,
+                 selection_conditions = excluded.selection_conditions,
+                 sort_by = excluded.sort_by,
+                 aggregation = excluded.aggregation,
+                 form_services = excluded.form_services,
+                 base_version = excluded.base_version,
+                 base_hash = excluded.base_hash,
                  updated_at = excluded.updated_at""",
             (
                 tenant_id,
@@ -258,6 +293,12 @@ def upsert_rules(data_source, rules: List[Dict[str, Any]]) -> int:
                 rule.get("target_line_bo") or "",
                 rule.get("head_fk_field") or "",
                 _as_json_text(rule.get("display_fields"), "[]"),
+                _as_json_text(rule.get("selection_conditions"), "{}"),
+                _as_json_text(rule.get("sort_by"), "[]"),
+                _as_json_text(rule.get("aggregation"), "{}"),
+                _as_json_text(rule.get("form_services"), "[]"),
+                str(rule.get("base_version") or ""),
+                str(rule.get("base_hash") or ""),
                 now, now,
             ),
         )
@@ -323,6 +364,17 @@ def list_rules(data_source, status: Optional[str] = None,
             continue
         rules.append(rule)
     return rules
+
+
+def get_scope_rule(data_source, rule_id: str,
+                   tenant_id: int = 0) -> Optional[Dict[str, Any]]:
+    """按精确租户作用域读规则行（tenant_id=0 平台 / >0 租户覆盖，不做回落）。"""
+    rows = data_source.execute(
+        "SELECT {0} FROM doc_flow_rule WHERE rule_id = ? AND tenant_id = ? "
+        "LIMIT 1".format(", ".join(RULE_COLUMNS)),
+        (str(rule_id), int(tenant_id)),
+    ).fetchall()
+    return _parse_rule_row(rows[0]) if rows else None
 
 
 def set_rule_status(data_source, rule_id: str, status: str,

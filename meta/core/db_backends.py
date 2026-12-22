@@ -9752,6 +9752,11 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
+    {
+        'test': 'meta/tests/tools/test_trigger_gates.py::test_l25_s8_doc_flow_evaluation_gates_registered',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
 
 )
 

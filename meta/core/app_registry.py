@@ -881,8 +881,10 @@ def _prepare_doc_flow(platform_data_source, manifests: List[AppManifest],
     1. 边表建在**该应用业务表所在的库**（`_resolve_app_table_target` 同款裁定：
        routing off → 平台库 / routing on → 应用库）—— derive 必须"同库同事务"，
        边表与源/目标 BO 异库则事务不可达（F5 铁律，spec §2 关键边界）。
-    2. 规则 upsert 到**平台库** doc_flow_rule（规则是跨应用管辖的元数据，§9.5）；
-       upsert 只管声明字段、不覆盖 status 运行态（doc_flow_rule_store 模块注释）。
+    2. 规则不再在启动期写库（L25 S1）：平台默认规则真源为
+       `meta/config/doc_flow_rules/*.yaml`，由 `doc_flow_rule_seed` / 管理 API 显式维护；
+       应用 `doc_flow.rules` 内联声明仅保留校验/兼容读取并告警，**不再 upsert 覆盖** DB
+       （历史上启动 upsert 会冲掉直接修正/租户治理结果）。
 
     启动期校验（快速失败）：
     - 规则的 source_bo / target_bo 必须是**本应用声明的 BO** —— 跨应用派生
@@ -900,9 +902,7 @@ def _prepare_doc_flow(platform_data_source, manifests: List[AppManifest],
     if not doc_flow_apps or platform_data_source is None:
         return 0
 
-    from meta.core.doc_flow_rule_store import (
-        ensure_doc_flow_rule_table, upsert_rules,
-    )
+    from meta.core.doc_flow_rule_store import ensure_doc_flow_rule_table
     from meta.core.doc_flow_schema import (
         ensure_doc_flow_edge_tables, validate_pool_registry,
     )
@@ -934,12 +934,14 @@ def _prepare_doc_flow(platform_data_source, manifests: List[AppManifest],
         validate_pool_registry(
             [rule.to_store_dict() for rule in manifest.doc_flow_rules])
         ensure_doc_flow_edge_tables(edge_ds)
-        upsert_rules(
-            platform_data_source,
-            [r.to_store_dict() for r in manifest.doc_flow_rules],
-        )
+        if manifest.doc_flow_rules:
+            logger.warning(
+                "[AppRegistry] app '%s': doc_flow.rules 内联声明 %s 条仅做校验/告警，"
+                "不再写库覆盖；平台默认规则请通过声明目录 seed 或管理 API 维护",
+                manifest.app_id, len(manifest.doc_flow_rules),
+            )
         logger.info(
-            "[AppRegistry] app '%s': doc_flow 就绪（边表目标 = %s, 规则 %s 条）",
+            "[AppRegistry] app '%s': doc_flow 就绪（边表目标 = %s, 内联声明 %s 条不写库）",
             manifest.app_id, getattr(edge_ds, "_db_path", "<platform>"),
             len(manifest.doc_flow_rules),
         )

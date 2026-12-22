@@ -167,9 +167,9 @@ class DocFlowRuleDecl:
     source_qty_field: str = "quantity"   # Σ 校验读源行数量的字段名
     target_qty_field: str = ""           # 目标行数量字段；空 = 自动解析
     pool: str = "default"                # 消耗池（§6.5，Phase 1 单池够用）
-    check_hook: str = ""                 # Phase 1 留空列位（Phase 2 三段式）
-    map_hook: str = ""                   # Phase 1 留空：空 = 默认映射
-    create_hook: str = ""                # Phase 1 留空列位
+    check_hook: str = ""                 # [L25 S5] 前置校验 hook ID（空 = 不启用）
+    map_hook: str = ""                   # [L25 S5] 映射后 hook ID（空 = 默认映射）
+    create_hook: str = ""                # [L25 S5] 目标创建后补丁 hook ID（空 = 不启用）
     field_map: Dict[str, str] = field(default_factory=dict)   # 源字段 → 目标字段
     copied_fields: List[str] = field(default_factory=list)    # 显式直拷白名单
     #: [M4 2026-11-16] 规则级前置判定表达式（空 = 恒成立）

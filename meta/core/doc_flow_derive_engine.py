@@ -6,15 +6,18 @@
     derive(app_ds, platform_ds, rule_id, source_id, source_item=...,
            quantity=..., target_data={...}, derived_by=...)
 
-单事务五步（F5：app_ds 单库，绝不跨库）::
+单事务管线（F5：app_ds 单库，绝不跨库；[L25 S5] 顺序为 spec §4.3 唯一真源）::
 
     BEGIN
       1. check   源行存在 + 数量充足性（Σ 校验兜底，见下）
-      2. map     字段映射：引用类 *_id + 规则声明字段（copied_fields）直拷
-                 + target_data 覆盖 + 目标数量字段写派生量
-      3. create  写目标单行（直写 INSERT——不复用 _do_create，见"实现裁定"）
-      4. edge    写边（7 元组 + quantity + rule_id + derived_at/by，status=active）
-      5. Σ 校验  active 正向 − active 红字 ≤ 源行数量，违反 → 整体回滚
+      2. hook    check_hook（若声明，只读校验；拒绝 → 零写入）
+      3. map     字段映射：引用类 *_id + copied_fields 直拷 + field_map
+                 + transform/lookup_ref + target_data + 数量派生
+      4. hook    form_services（S7 预留顺序位）→ map_hook（白名单复验覆盖）
+      5. create  写目标单行（直写 INSERT——不复用 _do_create，见"实现裁定"）
+      6. edge    写边（7 元组 + quantity + rule_id + derived_at/by，status=active）
+      7. Σ 校验  active 正向 − active 红字 ≤ 源行数量，违反 → 整体回滚
+      8. hook    create_hook（目标行存在后事务内 patch；失败 → 整体回滚）
     COMMIT
 
 实现裁定（对 spec §6.2/§6.3 的落地细化，已记入 spec v1.1）:
@@ -89,6 +92,35 @@ class DeriveResult:
     applied: bool = True
     #: [M4 2026-11-16] 字段级钩子错误（transform / lookup），不阻断整行
     errors: List[Dict[str, Any]] = field(default_factory=list)
+    #: [L25 S5] 本次派生执行的 code hook 追踪（check/map/create）
+    hooks: List[Dict[str, Any]] = field(default_factory=list)
+    #: [L25 S7-05] 有序表单服务逐步骤前后变化
+    forms: List[Dict[str, Any]] = field(default_factory=list)
+
+
+def _hook_tenant_id(rule: Dict[str, Any]) -> int:
+    """hook 租户上下文：优先当前租户上下文，缺失回退规则租户（默认 0）。"""
+    try:
+        from meta.core.tenant_context import current_tenant_id
+        current = current_tenant_id()
+    except Exception:  # noqa: BLE001 - 无租户上下文
+        current = None
+    for candidate in (current, rule.get("tenant_id")):
+        if candidate in (None, ""):
+            continue
+        try:
+            return int(candidate)
+        except (TypeError, ValueError):
+            continue
+    return 0
+
+
+def _hook_derive_error(exc: Exception) -> "DocFlowDeriveError":
+    """把 hook 稳定错误码转引擎错误（不丢失 code/message）。"""
+    return DocFlowDeriveError(
+        getattr(exc, "code", "DOC_FLOW_HOOK_ERROR") or "DOC_FLOW_HOOK_ERROR",
+        getattr(exc, "message", None) or str(exc),
+    )
 
 
 def _num(value: Any) -> float:
@@ -228,6 +260,112 @@ def _read_source_fields(app_ds, table: str, source_id: Any,
     return dict(zip(wanted, rows[0][1:]))
 
 
+def build_mapping_plan(rule, source_obj, target_obj):
+    """构建单行映射计划（纯计算、无 IO；derive 与 simulate 共用）。"""
+    target_qty_field = _resolve_target_qty_field(rule, target_obj)
+    target_field_ids = tuple(
+        f.id for f in target_obj.get_persistent_fields() if f.id != "id"
+    )
+    declared_copies = tuple(rule.get("copied_fields") or [])
+    for fid in declared_copies:
+        if target_obj.get_field(fid) is None or source_obj.get_field(fid) is None:
+            raise DocFlowDeriveError(
+                "COPY_FIELD_MISSING",
+                f"copied_fields 声明 {fid!r} 须同时存在于源 {source_obj.id} "
+                f"与目标 {target_obj.id}",
+            )
+    copy_field_ids = tuple(
+        fid for fid in target_field_ids
+        if fid != (target_qty_field.id if target_qty_field else None)
+        and fid not in _COPY_NEVER
+        and (fid.endswith("_id")
+             or fid in declared_copies
+             or fid in _COPY_AUDIT)
+        and source_obj.get_field(fid) is not None
+    )
+    rename_pairs = []
+    for src_fid, tgt_fid in (rule.get("field_map") or {}).items():
+        if target_qty_field is not None and tgt_fid == target_qty_field.id:
+            continue
+        if (source_obj.get_field(src_fid) is not None
+                and target_obj.get_field(tgt_fid) is not None):
+            rename_pairs.append((src_fid, tgt_fid))
+    hook_targets: Dict[str, List[str]] = {"transform": [], "lookup_ref": []}
+    for hook_name in ("transform", "lookup_ref"):
+        for tgt_fid in sorted((rule.get(hook_name) or {}).keys()):
+            if target_qty_field is not None and tgt_fid == target_qty_field.id:
+                continue
+            if target_obj.get_field(tgt_fid) is None:
+                raise DocFlowDeriveError(
+                    "HOOK_FIELD_MISSING",
+                    "%s 声明的目标字段 %r 不存在于目标 %s"
+                    % (hook_name, tgt_fid, target_obj.id),
+                )
+            if tgt_fid in _COPY_NEVER:
+                continue
+            hook_targets[hook_name].append(tgt_fid)
+    hooks_declared = bool(str(rule.get("condition") or "").strip()) or any(
+        hook_targets.values())
+    read_field_ids = tuple(
+        set(copy_field_ids) | {rule["source_qty_field"]}
+        | {src for src, _ in rename_pairs}
+        | ({f.id for f in source_obj.get_persistent_fields()}
+           if hooks_declared else set())
+    )
+    return {
+        "target_qty_field": target_qty_field,
+        "target_field_ids": target_field_ids,
+        "copy_field_ids": copy_field_ids,
+        "rename_pairs": rename_pairs,
+        "hook_targets": hook_targets,
+        "hooks_declared": hooks_declared,
+        "read_field_ids": read_field_ids,
+    }
+
+
+def build_row_data(rule, plan, source_vals, target_obj, qty, target_data,
+                   hooks, hook_ctx, hook_errors):
+    """按优先级链生成目标行数据（db_column 键；无持久化；derive/simulate 共用）。"""
+    target_qty_field = plan["target_qty_field"]
+    qty_col = target_qty_field.db_column if target_qty_field else None
+    target_field_ids = plan["target_field_ids"]
+    copy_field_ids = plan["copy_field_ids"]
+    rename_pairs = plan["rename_pairs"]
+    hook_targets = plan["hook_targets"]
+
+    row_data: Dict[str, Any] = {}
+    for fid in copy_field_ids:
+        if fid in source_vals:
+            row_data[target_obj.get_field(fid).db_column] = source_vals[fid]
+    for src_fid, tgt_fid in rename_pairs:
+        if src_fid in source_vals:
+            row_data[target_obj.get_field(tgt_fid).db_column] = source_vals[src_fid]
+    for tgt_fid in hook_targets["transform"]:
+        value, err = hooks.eval_transform(
+            tgt_fid, (rule.get("transform") or {}).get(tgt_fid), hook_ctx)
+        if err:
+            hook_errors.append(err)
+        elif value is not None:
+            row_data[target_obj.get_field(tgt_fid).db_column] = value
+    for tgt_fid in hook_targets["lookup_ref"]:
+        col = target_obj.get_field(tgt_fid).db_column
+        current = row_data.get(col, source_vals.get(tgt_fid))
+        mapped, err = hooks.apply_lookup(
+            tgt_fid, (rule.get("lookup_ref") or {}).get(tgt_fid), current)
+        if err:
+            hook_errors.append(err)
+            if col not in row_data and current is not None:
+                row_data[col] = current
+        else:
+            row_data[col] = mapped
+    for fid in target_field_ids:
+        if fid in target_data:
+            row_data[target_obj.get_field(fid).db_column] = target_data[fid]
+    if qty_col is not None and qty_col not in row_data:
+        row_data[qty_col] = qty
+    return row_data
+
+
 def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
                  qty, target_data, derived_by, now, *,
                  fk_column: Optional[str] = None, fk_value: Any = None,
@@ -235,7 +373,8 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
                  edge_target_id: Any = None,
                  exact_idem: bool = True,
                  derive_key: str = "",
-                 platform_ds=None) -> DeriveResult:
+                 platform_ds=None,
+                 force_target_id: Any = None) -> DeriveResult:
     """事务内单行派生核心（**不含事务装饰**——调用方负责事务边界）。
 
     两种模式（同一份映射/边/Σ 逻辑，差异只在"目标身份从哪来"）：
@@ -257,76 +396,35 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
     target_table = target_obj.table_name
     source_bo_id, target_bo_id = source_obj.id, target_obj.id
 
-    target_qty_field = _resolve_target_qty_field(rule, target_obj)
+    plan = build_mapping_plan(rule, source_obj, target_obj)
+    target_qty_field = plan["target_qty_field"]
     qty_col = target_qty_field.db_column if target_qty_field else None
-    target_field_ids = tuple(
-        f.id for f in target_obj.get_persistent_fields() if f.id != "id"
-    )
-    # 直拷白名单（spec §5.1 修订）：引用类 *_id + 规则显式 copied_fields
-    # + created_at/updated_at（统一审计字段，D4 保持原状）。
-    # 未声明的业务字段不再隐式拷贝——「拷贝必须显式」。
-    declared_copies = tuple(rule.get("copied_fields") or [])
-    for fid in declared_copies:
-        if target_obj.get_field(fid) is None or source_obj.get_field(fid) is None:
-            raise DocFlowDeriveError(
-                "COPY_FIELD_MISSING",
-                f"copied_fields 声明 {fid!r} 须同时存在于源 {source_bo_id} "
-                f"与目标 {target_bo_id}",
-            )
-    copy_field_ids = tuple(
-        fid for fid in target_field_ids
-        if fid != (target_qty_field.id if target_qty_field else None)
-        and fid not in _COPY_NEVER
-        and (fid.endswith("_id")
-             or fid in declared_copies
-             or fid in _COPY_AUDIT)
-        and source_obj.get_field(fid) is not None
-    )
-    # field_map 改名对（§5.1 优先级链第 2 环）；两端字段须都存在，数量字段除外
-    rename_pairs = []
-    for src_fid, tgt_fid in (rule.get("field_map") or {}).items():
-        if target_qty_field is not None and tgt_fid == target_qty_field.id:
-            continue
-        if (source_obj.get_field(src_fid) is not None
-                and target_obj.get_field(tgt_fid) is not None):
-            rename_pairs.append((src_fid, tgt_fid))
+    target_field_ids = plan["target_field_ids"]
+    hook_targets = plan["hook_targets"]
+    hooks_declared = plan["hooks_declared"]
+    read_field_ids = plan["read_field_ids"]
 
-    # transform / lookup_ref 目标字段（§5.2 第 3、4 环）：同一目标字段只允许
-    # 声明一种钩子，且须存在于目标 BO；数量字段由第 6 环权威派生，跳过。
-    hook_targets: Dict[str, List[str]] = {"transform": [], "lookup_ref": []}
-    for hook_name in ("transform", "lookup_ref"):
-        for tgt_fid in sorted((rule.get(hook_name) or {}).keys()):
-            if target_qty_field is not None and tgt_fid == target_qty_field.id:
-                continue
-            if target_obj.get_field(tgt_fid) is None:
-                raise DocFlowDeriveError(
-                    "HOOK_FIELD_MISSING",
-                    "%s 声明的目标字段 %r 不存在于目标 %s"
-                    % (hook_name, tgt_fid, target_bo_id),
-                )
-            if tgt_fid in _COPY_NEVER:
-                continue          # status/line_no/remark/source_line_id 永不写入
-            hook_targets[hook_name].append(tgt_fid)
-    hooks_declared = bool(str(rule.get("condition") or "").strip()) or any(
-        hook_targets.values())
-
-    read_field_ids = tuple(
-        set(copy_field_ids) | {rule["source_qty_field"]}
-        | {src for src, _ in rename_pairs}
-        # 钩子表达式按 `source.<字段>` 求值 ⇒ 整行可读（单行读取，成本不变）
-        | ({f.id for f in source_obj.get_persistent_fields()}
-           if hooks_declared else set())
+    # ── 1. check：源行存在 + 读数量/映射源 + [S7-02] 来源类型匹配 ─────────
+    from meta.core.doc_flow_type_fields import (
+        apply_target_type_defaults, resolve_type_field, source_type_error,
     )
-
-    # ── 1. check：源行存在 + 读数量/映射源 ───────────────────────────────
+    _extra_type_ids = []
+    for _kind in ("doc", "line"):
+        _tf = resolve_type_field(source_obj, _kind)
+        if _tf is not None and _tf.id not in read_field_ids:
+            _extra_type_ids.append(_tf.id)
     source_vals = _read_source_fields(
-        app_ds, source_table, source_id, read_field_ids, source_obj,
+        app_ds, source_table, source_id,
+        tuple(read_field_ids) + tuple(_extra_type_ids), source_obj,
     )
     if not source_vals and not _row_exists(app_ds, source_table, source_id):
         raise DocFlowDeriveError(
             "SOURCE_ROW_NOT_FOUND",
             f"源行不存在: {source_bo_id}.id={source_id}",
         )
+    _type_err = source_type_error(rule, source_obj, source_vals)
+    if _type_err:
+        raise DocFlowDeriveError("DOC_FLOW_RULE_INVALID", _type_err)
     source_qty = _num(source_vals.get(rule["source_qty_field"]))
 
     # 数量 > 0（红字/负数是 Phase 3 冲销专用入口；精确充足性由 Σ 校验权威判定）
@@ -409,40 +507,104 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
                                   existing_edge_id, existing_item,
                                   quantity=qty, target_item=existing_item)
 
-    # ── 3. map + create：直拷 → 改名 → 静态覆盖 → 数量默认 ───────────────
-    if exact_idem and attach_target_id is not None:
+    # ── 2.5 [L25 S5] check_hook：创建前只读校验（可拒绝，零写入）──────────
+    hook_tenant_id = _hook_tenant_id(rule)
+    hook_source = {
+        "bo": source_bo_id, "id": source_id,
+        "item": source_item, "values": dict(source_vals),
+    }
+    hook_head = (
+        {"bo": edge_target_bo, "id": edge_target_id}
+        if edge_target_bo is not None else {}
+    )
+    hook_trace: List[Dict[str, Any]] = []
+    check_hook_id = str(rule.get("check_hook") or "").strip()
+    if check_hook_id:
+        from meta.core.doc_flow_runtime_hooks import (
+            DocFlowHookError, HookContext, run_check_hook,
+        )
+        try:
+            check_result = run_check_hook(
+                check_hook_id,
+                HookContext(
+                    stage="check", rule=rule, tenant_id=hook_tenant_id,
+                    source=hook_source, head=hook_head,
+                    target={"bo": target_bo_id,
+                            "line_bo": rule.get("target_line_bo") or ""},
+                    derived_by=derived_by, now=now),
+                tenant_id=hook_tenant_id,
+            )
+        except DocFlowHookError as exc:
+            raise _hook_derive_error(exc) from exc
+        if check_result is not None:
+            hook_trace.append(check_result)
+            if not check_result.get("allowed"):
+                issues = check_result.get("issues") or []
+                first = issues[0] if issues else {}
+                raise DocFlowDeriveError(
+                    "DOC_FLOW_CHECK_REJECTED",
+                    "check_hook %s 拒绝派生: %s"
+                    % (check_hook_id, first.get("message")
+                       or first.get("code") or "allowed=false"),
+                )
+
+    # ── 3. map + create：直拷 → 改名 → 声明式变换 → 表单服务 → map_hook ──
+    form_trace: List[Dict[str, Any]] = []
+    if force_target_id is not None:
+        # [S7-04] 合并聚合：同组后续源行共享已有目标行，仅写边/Σ
+        target_id = force_target_id
+    elif exact_idem and attach_target_id is not None:
         target_id = attach_target_id
     else:
-        row_data: Dict[str, Any] = {}
-        for fid in copy_field_ids:                       # ① 同名字段直拷
-            if fid in source_vals:
-                row_data[target_obj.get_field(fid).db_column] = source_vals[fid]
-        for src_fid, tgt_fid in rename_pairs:            # ② field_map 改名
-            if src_fid in source_vals:
-                row_data[target_obj.get_field(tgt_fid).db_column] = source_vals[src_fid]
-        for tgt_fid in hook_targets["transform"]:         # ③ transform 表达式
-            value, err = hooks.eval_transform(
-                tgt_fid, (rule.get("transform") or {}).get(tgt_fid), hook_ctx)
-            if err:
-                hook_errors.append(err)
-            elif value is not None:
-                row_data[target_obj.get_field(tgt_fid).db_column] = value
-        for tgt_fid in hook_targets["lookup_ref"]:        # ④ lookup_ref 码表
-            col = target_obj.get_field(tgt_fid).db_column
-            current = row_data.get(col, source_vals.get(tgt_fid))
-            mapped, err = hooks.apply_lookup(
-                tgt_fid, (rule.get("lookup_ref") or {}).get(tgt_fid), current)
-            if err:
-                hook_errors.append(err)
-                if col not in row_data and current is not None:
-                    row_data[col] = current   # 未命中保留原值，错误留给调用方
-            else:
-                row_data[col] = mapped
-        for fid in target_field_ids:                     # ⑤ target_data 覆盖
-            if fid in target_data:
-                row_data[target_obj.get_field(fid).db_column] = target_data[fid]
-        if qty_col is not None and qty_col not in row_data:
-            row_data[qty_col] = qty                      # 数量默认 = 本次派生量
+        row_data = build_row_data(
+            rule, plan, source_vals, target_obj, qty, target_data,
+            hooks, hook_ctx, hook_errors,
+        )
+        # ── 3.5 [L25 S7-05] form_services：按声明顺序执行（失败整单回滚）──
+        if rule.get("form_services"):
+            from meta.core.doc_flow_form_services import (
+                FormServiceError, run_form_services,
+            )
+            try:
+                row_data, form_trace = run_form_services(
+                    rule, row_data, target_obj=target_obj,
+                    source_vals=source_vals, user=derived_by, now=now)
+            except FormServiceError as exc:
+                raise _hook_derive_error(exc) from exc
+        # ── 3.6 [L25 S5] map_hook：声明式映射后覆盖/补充（字段白名单复验）──
+        map_hook_id = str(rule.get("map_hook") or "").strip()
+        if map_hook_id:
+            from meta.core.doc_flow_runtime_hooks import (
+                DocFlowHookError, HookContext, run_map_hook,
+            )
+            field_by_col = {
+                f.db_column: f.id for f in target_obj.get_persistent_fields()
+            }
+            candidate_fields = {
+                field_by_col.get(col, col): value
+                for col, value in row_data.items()
+            }
+            try:
+                map_result = run_map_hook(
+                    map_hook_id,
+                    HookContext(
+                        stage="map", rule=rule, tenant_id=hook_tenant_id,
+                        source=hook_source, head=hook_head,
+                        target={"bo": target_bo_id,
+                                "line_bo": rule.get("target_line_bo") or "",
+                                "fields": candidate_fields},
+                        derived_by=derived_by, now=now),
+                    target_obj, tenant_id=hook_tenant_id,
+                )
+            except DocFlowHookError as exc:
+                raise _hook_derive_error(exc) from exc
+            if map_result is not None:
+                hook_trace.append({
+                    k: v for k, v in map_result.items() if k != "db_values"
+                })
+                row_data.update(map_result.get("db_values") or {})
+        # [S7-02] 目标类型默认值（不覆盖已映射的非空值）
+        apply_target_type_defaults(rule, target_obj, row_data)
         if fk_column is not None:                        # 头行模式：归属外键
             row_data[fk_column] = fk_value
             line_field = target_obj.get_field("line_no")
@@ -454,6 +616,15 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
             f = target_obj.get_field(audit_col)
             if f is not None and f.db_column not in row_data:
                 row_data[f.db_column] = now
+        if map_hook_id:
+            from meta.core.doc_flow_runtime_hooks import (
+                DocFlowHookError, check_required_fields,
+            )
+            try:
+                check_required_fields(
+                    target_obj, row_data, stage="map", hook_id=map_hook_id)
+            except DocFlowHookError as exc:
+                raise _hook_derive_error(exc) from exc
         target_id = app_ds.insert(target_table, row_data)
         if target_id is None:
             raise DocFlowDeriveError(
@@ -520,6 +691,65 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
             ),
         )
 
+    # ── 6. [L25 S5] create_hook：目标行存在后事务内 patch（失败整单回滚）──
+    create_hook_id = str(rule.get("create_hook") or "").strip()
+    if create_hook_id:
+        from meta.core.doc_flow_runtime_hooks import (
+            DocFlowHookError, HookContext, run_create_hook,
+        )
+        if edge_target_bo is None:
+            header_obj, header_id = target_obj, target_id
+            line_obj, line_id = None, None
+        else:
+            from meta.core.models import registry
+            header_obj = registry.get(rule["target_bo"])
+            header_id = edge_target_id
+            line_obj, line_id = target_obj, target_id
+        try:
+            create_result = run_create_hook(
+                create_hook_id,
+                HookContext(
+                    stage="create", rule=rule, tenant_id=hook_tenant_id,
+                    source=hook_source, head=hook_head,
+                    target={
+                        "bo": rule["target_bo"],
+                        "line_bo": rule.get("target_line_bo") or "",
+                        "row_bo": target_obj.id,
+                        "row_id": target_id,
+                        "header_id": header_id,
+                        "line_id": line_id,
+                        "edge_id": edge_id,
+                    },
+                    derived_by=derived_by, now=now),
+                header_obj=header_obj, header_id=header_id,
+                line_obj=line_obj, line_id=line_id,
+                tenant_id=hook_tenant_id,
+            )
+        except DocFlowHookError as exc:
+            raise _hook_derive_error(exc) from exc
+        if create_result is not None:
+            hook_trace.append({
+                k: v for k, v in create_result.items() if k != "patches"
+            })
+            for patch in create_result.get("patches") or []:
+                db_values = patch.get("db_values") or {}
+                if not db_values:
+                    continue
+                try:
+                    updated = app_ds.update(
+                        patch["table"], patch["id"], db_values)
+                except Exception as exc:  # noqa: BLE001 - patch 失败回滚整单
+                    raise DocFlowDeriveError(
+                        "DOC_FLOW_HOOK_PATCH_INVALID",
+                        "create_hook %s patch 写入失败: %s"
+                        % (create_hook_id, exc)) from exc
+                if updated is False:
+                    raise DocFlowDeriveError(
+                        "DOC_FLOW_HOOK_PATCH_INVALID",
+                        "create_hook %s patch 目标行不存在: %s.%s"
+                        % (create_hook_id, patch.get("table"),
+                           patch.get("id")))
+
     return DeriveResult(
         edge_id=edge_id, target_id=target_id, replay=False,
         source_qty=state.source_qty, consumed_qty=state.consumed_qty,
@@ -529,6 +759,8 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
         target_item=ed_item,
         quantity=qty,
         errors=hook_errors,
+        hooks=hook_trace,
+        forms=form_trace,
     )
 
 

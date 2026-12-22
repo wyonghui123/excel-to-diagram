@@ -152,7 +152,11 @@ class TestContractValidation:
         bad = _base_rule(check_hook='shipment_line_check',
                          map_hook='os.system("x")')
         codes = _codes(validate_rule_definition(bad))
-        assert 'DOC_CONVERSION_HOOK_UNKNOWN' in codes
+        assert 'DOC_FLOW_HOOK_UNAVAILABLE' in codes
+        # [L25 S5] stage 不匹配（check_hook 指向 map 内置 hook）也拒绝
+        wrong_stage = _base_rule(check_hook='doc_flow.hook.map')
+        assert 'DOC_FLOW_HOOK_UNAVAILABLE' in _codes(
+            validate_rule_definition(wrong_stage))
 
     def test_hook_extension_kind_registered(self):
         from meta.core import rule_extensions as rex

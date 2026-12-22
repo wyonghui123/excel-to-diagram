@@ -21,6 +21,7 @@ source_of_truth:
 | 质量门禁启用 / 初始化 | 质量门禁、供应商资质、设备校准、就绪检查 | [quality-gate-enable.md](quality-gate-enable.md) | `python -m meta.tools.gate_readiness --json` | `meta/tests/tools/test_gate_readiness.py`、`test_quality_gate_seed.py` |
 | 备份 / 恢复 / 巡检 / WORM | 备份、恢复演练、告警、过期审批、审计归档 | [backup-restore-ops.md](backup-restore-ops.md) | `python -m meta.tools.governance_ops_inspect --json` | `tools/tests/test_package_delivery_ops.py`、`meta/tests/tools/test_governance_ops_inspect.py` |
 | 多 Agent / Worktree / 交接 | worktree、多 Agent、端口隔离、合并、清理 | [multi-agent-handoff.md](multi-agent-handoff.md) | `python scripts/service_manager.py doctor` | `meta/tests/tools/test_agent_knowledge.py` |
+| DocFlow 规则管理 / 策略变更 | 单据流、doc_flow、规则发布、类型映射、选单、聚合、表单服务、基线 diff | [doc-flow-rule-management.md](doc-flow-rule-management.md) | `python -m meta.tools.doc_flow_rule_seed --check --json` | `meta/tests/service/doc_flow/test_doc_flow_strategies.py`、`test_doc_flow_rule_metadata_guard.py` |
 
 ## 通用约束
 

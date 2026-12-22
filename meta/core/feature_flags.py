@@ -77,6 +77,9 @@ DEFAULT_FLAGS = {
     # 打开后：billing_plan_service / 发票服务 / 守卫改读 sales_order_billing_plans；
     # 关闭即回到旧表（v478 只复制不删旧行，可安全回退）。
     'oms_split_billing': False,
+    # [L25 S6] 销售履约试点：发运估算 → 运费单行 走声明式规则 + map_hook（统一规则运行）。
+    # 默认 false：走 FreightOrderService 旧字段构造（回滚即置 false）。
+    'DOC_FLOW_PILOT_FREIGHT_FROM_DELIVERY': False,
 }
 
 

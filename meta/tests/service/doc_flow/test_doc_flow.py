@@ -321,6 +321,33 @@ class TestManifestDocFlow:
 # 派生引擎（验收 2/3/4/5/8）
 # ---------------------------------------------------------------------------
 
+class TestServiceSimulate:
+
+    def test_service_simulate_no_writes(self, ready_env, monkeypatch):
+        app_ds, platform_ds = ready_env
+        _insert_source(app_ds, 5)
+        from meta.core import doc_conversion_contract as contract
+        monkeypatch.setattr(
+            contract, "validate_rule_definition",
+            lambda *args, **kwargs: [],
+        )
+        from meta.services.doc_flow_service import DocFlowService
+        service = DocFlowService(app_ds, platform_ds)
+        result = service.simulate({
+            "rule_id": RULE_ID,
+            "sources": [{"source_id": 1, "quantity": 2}],
+        })
+        assert result["writes"] == 0
+        assert result["rule_id"] == RULE_ID
+        assert result["previews"][0]["fields"]["item_name"] == "物料A"
+        assert result["previews"][0]["fields"]["quantity"] == 2
+        # 零写入：目标表/边表无新增行
+        assert app_ds.execute(
+            "SELECT COUNT(*) FROM df_test_deliveries").fetchone()[0] == 0
+        assert app_ds.execute(
+            "SELECT COUNT(*) FROM doc_flow_edges").fetchone()[0] == 0
+
+
 class TestDeriveEngine:
 
     def test_create_mode_derives(self, ready_env):
@@ -593,8 +620,8 @@ class TestPrepareDocFlowWiring:
                       apps_root=apps_root, data_source=platform_ds)
 
         assert edge_table_exists(platform_ds) is True
-        rule = get_rule(platform_ds, "demo-sales-to-delivery-v1")
-        assert rule is not None and rule["source_bo"] == "demo_sales_order"
+        # L25 S1：启动期只建表/校验，不再把内联规则 upsert 写库
+        assert get_rule(platform_ds, "demo-sales-to-delivery-v1") is None
 
     def test_routing_on_edge_table_in_app_db(
             self, tmp_path, dbs, monkeypatch, wired_menu_helpers):
@@ -613,7 +640,30 @@ class TestPrepareDocFlowWiring:
         from meta.core.datasource import open_app_data_source
         app_edge_ds = open_app_data_source("demoapp")
         assert edge_table_exists(app_edge_ds) is True
-        assert get_rule(platform_ds, "demo-sales-to-delivery-v1") is not None
+        assert get_rule(platform_ds, "demo-sales-to-delivery-v1") is None
+
+    def test_startup_does_not_overwrite_rule_changes(self, tmp_path, dbs):
+        """L25 S1：启动期只建表/校验，不再 upsert 覆盖 DB 中已治理的规则。"""
+        _, platform_ds = dbs
+        apps_root = tmp_path / "apps"
+        _write_manifest(apps_root / "demoapp", DOC_FLOW_NODE)
+        from meta.core.app_loader import load_apps
+        from meta.core.app_registry import _prepare_doc_flow
+        manifest = load_apps(["demoapp"], apps_root)[0]
+        declared = {"demoapp": ["demo_sales_order", "demo_delivery"]}
+
+        _prepare_doc_flow(platform_ds, [manifest], declared)
+        upsert_rules(platform_ds, [{
+            "rule_id": "demo-sales-to-delivery-v1",
+            "source_bo": "demo_sales_order",
+            "target_bo": "demo_delivery",
+            "condition": "qty > 0",
+        }])
+        _prepare_doc_flow(platform_ds, [manifest], declared)
+
+        rule = get_rule(platform_ds, "demo-sales-to-delivery-v1")
+        assert rule is not None
+        assert rule["condition"] == "qty > 0"
 
     def test_legacy_app_zero_ddl(self, tmp_path, dbs, wired_menu_helpers):
         """验收 6: 未声明 doc_flow 的应用 → 连 doc_flow_rule 表都不建。"""
