@@ -580,6 +580,12 @@ relations:
     merge_policy: account_relation
     description: FR-005 应用层强制；目标须为 party_relation(role='vendor')，由 guard/孤儿巡检校验
 
+guards:
+  - name: relation_target_exists
+    actions: [crud_create, crud_update]
+    params:
+      relation_id: vendor_account_to_party_relation
+
 # ============================================
 # [分区落点 2026-10-22] 与customer_account 严格对称：同样不作独立菜单，
 #   进party_relation 详情页的关联分区（customFetcher = relation_accounts）。

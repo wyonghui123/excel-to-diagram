@@ -1115,6 +1115,7 @@ relations:
     target: party
     source_field: customer_account_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 售达方往来单位引用
   - id: customer_invoice_to_currency

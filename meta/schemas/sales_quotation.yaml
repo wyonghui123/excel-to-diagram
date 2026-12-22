@@ -1497,6 +1497,7 @@ relations:
     target: party
     source_field: contact_party_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 联系人引用（可空）
   - id: sales_quotation_to_salesperson

@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
-"""客商档案关系守卫拦截器 —— customer_account / vendor_account 写入前的存在性校验。
+"""客商档案关系守卫拦截器（兼容薄适配；正式规则已声明化）。
 
-FR-005：``relation_id`` 无 DB 外键，写入前在应用层校验目标 party_relation
-存在且角色匹配（customer_account → customer，vendor_account → vendor）。
-
-优先级 44（在 PartyRelationGuardInterceptor 43 之后）；仅这两个对象生效，
-其余对象 / 动作零开销短路。
+[MD-IDR 2026-12-22] 正式写入守卫由 customer_account.yaml / vendor_account.yaml
+的 ``guards``（relation_target_exists + role_constraint）声明，经
+DeclarativeGuardInterceptor 统一执行；本类仅保留为服务层薄适配/兼容旧调用，
+不再在 meta/api/wiring.py 注册，避免与声明式守卫重复执行。
 """
 
 import logging

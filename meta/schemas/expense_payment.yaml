@@ -518,6 +518,7 @@ relations:
     target: party
     source_field: card_issuer_party_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 发卡行往来方引用（可空）
   - id: expense_payment_to_currency

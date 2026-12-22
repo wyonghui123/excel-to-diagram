@@ -195,6 +195,7 @@ relations:
     target: party
     source_field: party_id
     target_field: id
+    merge_policy: redirect
     cardinality: N:1
     description: 参与方主体
   - id: supplier_process_participant_to_user

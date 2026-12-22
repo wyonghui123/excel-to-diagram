@@ -1278,6 +1278,7 @@ relations:
     target: party
     source_field: supplier_party_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 供应商主体引用
   - id: vendor_invoice_to_currency

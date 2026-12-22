@@ -336,6 +336,7 @@ relations:
     target: party
     source_field: party_id
     target_field: id
+    merge_policy: redirect
     cardinality: N:1
     description: 所属业务伙伴引用（真实外键指向 parties）
   - id: ptr_to_region

@@ -445,6 +445,7 @@ relations:
     target: party
     source_field: party_id
     target_field: id
+    merge_policy: redirect
     cardinality: N:1
     description: 协议对方（客户 / 供应商 / 承运商），真外键（可空）
 

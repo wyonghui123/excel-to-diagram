@@ -2058,6 +2058,7 @@ relations:
     target: party
     source_field: ship_to_party_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 送达方往来单位引用（可空）
   - id: sales_order_to_ship_to_address

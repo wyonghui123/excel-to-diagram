@@ -483,7 +483,17 @@ indexes:
     unique: true
     name: uidx_person_document_source_request
 
-relations: []
+relations:
+  - id: person_document_to_party
+    name: 所属自然人
+    type: reference
+    target: party
+    source_field: person_id
+    target_field: id
+    cardinality: "N:1"
+    enforcement: application
+    merge_policy: person_extension
+    description: 文书归属 party(person)；应用层强制，party 合并时随人员迁移
 
 ui_view_config:
   skip_auto_menu: true

@@ -128,6 +128,15 @@ repos:
         files: ^(meta/schemas/.*\.ya?ml|meta/core/declaration_(schema|consumers)\.py)$
         stages: [pre-commit]
 
+      # 8a. Party 合并引用注册表漂移检查（schema relations[].merge_policy -> generated）
+      - id: party-merge-registry
+        name: Party merge registry drift
+        entry: python -m meta.tools.party_merge_registry --check
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|meta/generated/party_merge_registry\.json|meta/tools/party_merge_registry\.py|meta/core/party_merge_registry\.py)$
+        stages: [pre-commit]
+
       # 8b. UI 视图配置校验（F4）：结构 / widget 词表 / 字段引用
       - id: ui-view-config
         name: UI view config (validate)

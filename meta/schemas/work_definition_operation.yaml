@@ -626,6 +626,7 @@ relations:
     target: party
     source_field: default_subcontractor_party_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 默认委外供应商引用（可空；仅外协工序）
 

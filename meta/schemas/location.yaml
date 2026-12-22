@@ -829,6 +829,7 @@ relations:
     target: party
     source_field: party_id
     target_field: id
+    merge_policy: redirect
     cardinality: N:1
     description: 供应商地点归属伙伴（仅 supplier_site 使用；展示面走 party_archive）
 

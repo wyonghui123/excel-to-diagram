@@ -1,6 +1,6 @@
 # 主数据身份与角色模型单一事实规格（Identity & Role SSOT，2026-12-22）
 
-> 状态：v1.2（2026-12-22 P0 核心部分已实施并验证；P1/P2 待实施，见 §7 实施记录）
+> 状态：v1.3（2026-12-22 P0 完成；P1 主链路已实施：merge registry / 全引用覆盖 / 声明式账户守卫 / lint 门禁；P1 尾项与 P2 待实施，见 §7）
 > 说明：本版在 v1.0 对象模型/合并设计基础上，从“元数据模型驱动”视角补充规则载体、生成器消费方、声明门禁与 schema-true 测试要求（见 §6）
 > 范围：`party`、`party_relation`、`customer_account`、`vendor_account`、`carrier`、`person_profile`、`employee`、`user`、`resource` 的身份/角色分层、主体约束与 party 合并解析
 > 非目标：不重做治理元数据（`master_data_profile`/scope/registry）；不物理合并 `org`/`org_unit`（遵循 OD 统一规格）；不在本规格直接实施数据库迁移
@@ -639,3 +639,34 @@ guards:
 - `resource` 主体矩阵的 employee/equipment/vendor_account 等关系补齐（当前按现存枚举与字段声明）。
 - 既有基线失败：`meta/tests/service/resource/test_resource_domain_schema.py`
   （`transport_equipment_group_id` FK 期望集未含基线快照已有 FK），非本轮引入。
+
+### 2026-12-22（P1 主链路，已提交）
+
+已完成：
+- 新增 party merge 引用注册表生成器：`meta/core/party_merge_registry.py`、
+  `meta/tools/party_merge_registry.py`、`meta/generated/party_merge_registry.json`（52 条引用）；
+  接入 pre-commit（`party-merge-registry`）与 `agent_done`；schema 变更未重生成则阻断。
+- 全量关系策略分类：所有 target=party/party_relation/person_profile 的 relations 声明
+  `merge_policy`（redirect/account_relation/relation_dedupe/person_extension/role_via_subject/
+  preserve_history）；为 person 子表补 application 关系声明（不改变 DB DDL）。
+- `master_data_merge.py` 移除硬编码 `PARTY_REFERENCE_TABLES` / `PERSON_REFERENCE_TABLES` /
+  `ACCOUNT_TABLE_ROLES`，改为消费 merge registry；覆盖 carriers/users/resources/
+  employees.supplier_party_id/party_relations 等；目标 party_relation 缺失时自动创建；
+  party_relations 关系去重并停用重复源关系；合并后新增 `reference_clean` /
+  `relation_deduped` 一致性校验。
+- 账户写入守卫声明化：customer_account/vendor_account YAML 增加 `guards`
+  （`relation_target_exists` + `role_constraint`），移除 `wiring.py` 中
+  `PartyAccountGuardInterceptor` 注册；保留类为兼容薄适配。
+- `masterdata_relation_lint` 对全部 party 目标关系强制 merge_policy；
+  校验账户声明式守卫存在。
+- 回归测试：merge 22→24 例（新增自动创建目标关系、carrier/user/resource 迁移、
+  关系去重/引用清零断言）；relation lint + agent_done + account consistency 共 49 passed。
+- 门禁：`declaration_gate`、`masterdata_relation_lint`、`party_merge_registry --check`、
+  `sync_schema --check`（SQLite/PG）全部通过。
+
+未完成（P1 尾项 / P2）：
+- 源 party 合并后写拦截（`party_reference_active` / merged read-only guard 声明与落地）；
+- 人员链收敛：`employee.name` 投影化、`user.party_id` 绑定强化、manager 语义分流；
+- 共享 schema-true 生成 fixture helper 与剩余身份/角色测试 fixture 全面迁移；
+- 双账户冲突的显式计划/审计字段强化与写拒绝回归；
+- P2：历史重复字段/读取 helper 统一与全量回归基线收口。

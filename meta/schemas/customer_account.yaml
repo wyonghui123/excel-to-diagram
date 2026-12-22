@@ -527,6 +527,12 @@ relations:
     merge_policy: account_relation
     description: FR-005 应用层强制；目标须为 party_relation(role='customer')，由 guard/孤儿巡检校验
 
+guards:
+  - name: relation_target_exists
+    actions: [crud_create, crud_update]
+    params:
+      relation_id: customer_account_to_party_relation
+
 # ============================================
 # [分区落点 2026-10-22] 档案不再作独立菜单，进party_relation 详情页的关联分区
 #   理由：customer_account 挂在 party_relation(role='customer') 之上 1:1，是「关系侧

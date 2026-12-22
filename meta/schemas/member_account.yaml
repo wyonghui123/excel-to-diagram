@@ -374,6 +374,7 @@ relations:
     target: party
     source_field: party_id
     target_field: id
+    merge_policy: redirect
     cardinality: N:1
     description: 个人身份底座引用（真外键）
   - id: member_account_merged_into

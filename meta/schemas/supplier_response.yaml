@@ -307,6 +307,7 @@ relations:
     target: party
     source_field: supplier_party_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 报价供应商引用
   - id: supplier_response_to_currency

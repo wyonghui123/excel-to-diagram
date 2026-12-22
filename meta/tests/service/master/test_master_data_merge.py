@@ -31,6 +31,7 @@ from meta.services.master_data_merge_actions import (
 from meta.tests.factories.master_data_merge_fixture import (
     delete_party_relation,
     seed_account_for_relation,
+    seed_identity_role_references,
     seed_parties,
     seed_party_references,
     seed_person_references,
@@ -201,6 +202,25 @@ class MasterDataMergeTest(unittest.TestCase):
             CREATE TABLE employees (
                 id INTEGER PRIMARY KEY,
                 person_profile_id INTEGER,
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE carriers (
+                id INTEGER PRIMARY KEY,
+                party_id INTEGER NOT NULL,
+                code VARCHAR(30),
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE users (
+                id INTEGER PRIMARY KEY,
+                party_id INTEGER NOT NULL,
+                primary_org_id INTEGER,
+                tenant_id INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE resources (
+                id INTEGER PRIMARY KEY,
+                resource_kind VARCHAR(30),
+                party_id INTEGER,
+                person_ref INTEGER,
                 tenant_id INTEGER NOT NULL DEFAULT 1
             );
             """
@@ -395,6 +415,14 @@ class MasterDataMergeTest(unittest.TestCase):
         self.assertTrue(consistency['ok'])
         self.assertTrue(consistency['checks']['relation_unique']['ok'])
         self.assertTrue(consistency['checks']['audit_trail']['ok'])
+        self.assertTrue(consistency['checks']['reference_clean']['ok'])
+        self.assertTrue(consistency['checks']['relation_deduped']['ok'])
+        dedupe = result['relation_dedupe_migration']
+        self.assertEqual(
+            dedupe['tables']['party_relations']['deduped'], 2)
+        statuses = self.ds.query(
+            'SELECT status FROM party_relations WHERE id IN (11, 12)')
+        self.assertTrue(all(row['status'] == 'inactive' for row in statuses))
 
     def test_merge_keeps_account_when_target_relation_taken(self):
         seed_account_for_relation(self.conn, 'customer_accounts', 909, 21)
@@ -412,15 +440,52 @@ class MasterDataMergeTest(unittest.TestCase):
         # 源记录仍按合并语义退休
         self.assertEqual(self._row('uid-A')['status'], 'inactive')
 
-    def test_preview_reports_missing_target_relation(self):
+    def test_preview_reports_missing_target_relation_auto_create(self):
         delete_party_relation(self.conn, 22)  # 目标 party 无 vendor 关系
 
         result = preview_merge('party', 1, 2, data_source=self.ds,
                                meta_obj=self.meta)
         plan = result['references']['party_reference_migration']
-        conflicts = {(c['table'], c['reason']) for c in plan['conflicts']}
-        self.assertIn(('vendor_accounts', 'target_relation_missing'),
-                      conflicts)
+        auto = {(item['role'], item['le_org_id'])
+                for item in plan['auto_create_relations']}
+        self.assertIn(('vendor', 1), auto)
+        self.assertNotIn(
+            'target_relation_missing',
+            {c['reason'] for c in plan['conflicts']})
+
+    def test_merge_auto_creates_target_relation(self):
+        delete_party_relation(self.conn, 22)
+
+        result = execute_merge(self._plan(), actor='tester',
+                               data_source=self.ds, meta_obj=self.meta)
+
+        migration = result['reference_migration']
+        self.assertTrue(any(item['role'] == 'vendor'
+                            for item in migration['auto_create_relations']))
+        row = self.ds.query(
+            'SELECT r.party2_id, r.role, r.le_org_id '
+            'FROM vendor_accounts a JOIN party_relations r '
+            'ON r.id = a.relation_id WHERE a.id = 102')[0]
+        self.assertEqual(row['party2_id'], 2)
+        self.assertEqual(row['role'], 'vendor')
+        self.assertEqual(row['le_org_id'], 1)
+        self.assertTrue(result['consistency']['checks']
+                        ['reference_clean']['ok'])
+
+    def test_merge_migrates_carrier_user_resource_references(self):
+        seed_identity_role_references(self.conn)
+
+        result = execute_merge(self._plan(), actor='tester',
+                               data_source=self.ds, meta_obj=self.meta)
+
+        migration = result['reference_migration']
+        for table in ('carriers', 'users', 'resources'):
+            self.assertEqual(
+                self.ds.query('SELECT party_id FROM {0}'.format(table))[0]
+                ['party_id'], 2, table)
+            self.assertEqual(migration['tables'][table]['migrated'], 1, table)
+        self.assertTrue(result['consistency']['checks']
+                        ['reference_clean']['ok'])
 
     # ── MergePerson：人员域引用迁移（spec §15.5） ───────────────────────
     def test_preview_reports_person_reference_migration(self):

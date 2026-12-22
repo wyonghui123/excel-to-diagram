@@ -790,6 +790,7 @@ relations:
     target: party
     source_field: supplier_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
   - id: inspection_plan_to_equipment
     name: 设备

@@ -224,7 +224,17 @@ indexes:
   - fields: [person_id, contact_type]
     name: idx_person_contact_type
 
-relations: []
+relations:
+  - id: person_contact_to_party
+    name: 所属自然人
+    type: reference
+    target: party
+    source_field: person_id
+    target_field: id
+    cardinality: "N:1"
+    enforcement: application
+    merge_policy: person_extension
+    description: 联系人归属 party(person)；应用层强制，party 合并时随人员迁移
 
 ui_view_config:
   skip_auto_menu: true

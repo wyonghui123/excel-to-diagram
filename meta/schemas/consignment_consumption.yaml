@@ -365,6 +365,7 @@ relations:
     target: party
     source_field: supplier_party_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 寄售所有权方（供应商伙伴）引用
 

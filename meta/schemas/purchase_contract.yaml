@@ -1100,6 +1100,7 @@ relations:
     target: party
     source_field: supplier_party_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 供应商引用（真外键）
   - id: purchase_contract_to_previous_contract

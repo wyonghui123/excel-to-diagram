@@ -297,6 +297,7 @@ relations:
     target: party
     source_field: party_id
     target_field: id
+    merge_policy: redirect
     cardinality: N:1
     description: 业务伙伴引用（可空；真外键）
   - id: salesperson_to_user

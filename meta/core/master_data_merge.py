@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Mapping, Optional
 
 from meta.core.collab_identity import (
     IdentityAliasConflict,
@@ -40,38 +40,13 @@ MERGED_STATUS = 'inactive'
 EFFECTIVE_RETIRED = 'retired'
 SOURCE_REQUIRED_STATUS = 'active'
 
-#: 合并 party 时必须迁移的角色档案引用（表缺失时自动跳过）。
-#: 历史单据行仍不改写 —— 这里只迁「主数据子集」（地址 / 税号 / 客商档案）。
-PARTY_REFERENCE_TABLES = (
-    ('party_addresses', 'party_id'),
-    ('party_tax_registrations', 'party_id'),
-    ('customer_accounts', 'relation_id'),
-    ('vendor_accounts', 'relation_id'),
-)
-
-#: relation_id 型表要求的 party_relation.role
-ACCOUNT_TABLE_ROLES = {
-    'customer_accounts': 'customer',
-    'vendor_accounts': 'vendor',
-}
+#: 合并引用表清单唯一真源 = meta/generated/party_merge_registry.json
+#: （由 schema relations[].merge_policy 生成；不得在 Python 中另维护常量表）。
+PARTY_MERGE_POLICIES = ('redirect', 'account_relation', 'role_via_subject')
 
 #: 人员合并（MergePerson）只允许 party 级；类型记录不得直接合并。
 #: spec §15.5：禁止 employee-to-employee；external_worker 同理（历史记录只改挂）。
 PERSON_DIRECT_MERGE_FORBIDDEN_TABLES = frozenset({'employees', 'external_workers'})
-
-#: 人员合并时必须改挂目标 party 的 HCM 子表（表缺失时自动跳过）。
-#: person_profiles 由 1:1 唯一键决定是否搬迁；employees 随 person_profile_id 改挂。
-PERSON_REFERENCE_TABLES = (
-    ('person_contacts', 'person_id'),
-    ('person_identifications', 'person_id'),
-    ('person_bank_accounts', 'person_id'),
-    ('person_documents', 'person_id'),
-    ('dependents', 'person_id'),
-    ('dependents', 'dependent_person_id'),
-    ('qualification_holdings', 'holder_party_id'),
-    ('do_not_rehires', 'person_id'),
-    ('external_workers', 'person_id'),
-)
 
 #: 子表自然键：目标 party 已存在相同事实时保留源行（不物理删除、不制造重复真源）。
 PERSON_CONFLICT_KEYS = {
@@ -194,6 +169,9 @@ def preview_merge(object_type: str, source_id: Any, target_id: Any, *,
     person_migration = (_plan_person_references(ds, plan)
                         if table_is_person_scope(plan)
                         else _empty_reference_plan())
+    relation_migration = (_plan_relation_dedupe(ds, plan)
+                          if plan.get('object_type') == 'party'
+                          else _empty_reference_plan())
     return {
         'plan': plan,
         'references': {
@@ -202,10 +180,12 @@ def preview_merge(object_type: str, source_id: Any, target_id: Any, *,
             'rewritten_references': 0,
             'resolved_after_merge': plan['target_uid'],
             'note': 'historical rows keep original id/snapshot; reverse lookup via uid_alias',
-            # 主数据子集（地址 / 税号 / 客商档案）需要迁移到主记录（可解释的差异来源）。
+            # 主数据子集（地址 / 税号 / 客商档案等，由 merge registry 派生）迁移到主记录。
             'party_reference_migration': migration,
             # 人员域：联系 / 证件 / 家属 / 资质 / 不再录用 / 外部用工记录改挂主记录。
             'person_reference_migration': person_migration,
+            # party_relations 关系行去重 / 改挂目标 party。
+            'relation_dedupe_migration': relation_migration,
         },
     }
 
@@ -255,6 +235,9 @@ def execute_merge(plan: Dict[str, Any], actor: str = '',
     person_migration = (_migrate_person_references(ds, fresh)
                         if table_is_person_scope(fresh)
                         else _empty_reference_plan())
+    relation_migration = (_migrate_relation_dedupe(ds, fresh)
+                          if fresh.get('object_type') == 'party'
+                          else _empty_reference_plan())
     merged_into_recorded = (_record_merged_into(ds, fresh)
                             if fresh.get('object_type') == 'party'
                             else False)
@@ -271,7 +254,8 @@ def execute_merge(plan: Dict[str, Any], actor: str = '',
         if table_is_person_scope(fresh) else False)
 
     consistency = _verify_merge_consistency(ds, fresh, migration,
-                                            person_migration)
+                                            person_migration,
+                                            relation_migration)
 
     return {
         'new_status': EFFECTIVE_RETIRED,
@@ -286,6 +270,7 @@ def execute_merge(plan: Dict[str, Any], actor: str = '',
         'person_merged_event': person_merged_event,
         'reference_migration': migration,
         'person_reference_migration': person_migration,
+        'relation_dedupe_migration': relation_migration,
         'consistency': consistency,
     }
 
@@ -366,7 +351,8 @@ def record_rejection(plan: Dict[str, Any], actor: str = '',
 
 def _empty_reference_plan() -> Dict[str, Any]:
     return {'tables': {}, 'total_rows': 0, 'migrated_rows': 0,
-            'skipped_rows': 0, 'conflicts': [], 'target_id': None}
+            'skipped_rows': 0, 'conflicts': [], 'target_id': None,
+            'auto_create_relations': []}
 
 
 def table_is_person_scope(plan: Dict[str, Any]) -> bool:
@@ -393,28 +379,118 @@ def _null_safe(col: str, value: Any):
     return '{0} = ?'.format(col), [value]
 
 
-def _target_relation_id(ds, source_relation: Dict[str, Any], target_id: Any):
-    """同角色 + 同法人域（le_org_id）的目标 party_relation id；不存在则 None。"""
+def _registry_entries():
+    from meta.core.party_merge_registry import get_entries
+    return [e for e in get_entries() if e.get('table')]
+
+
+def _entries_for_policies(policies):
+    wanted = set(policies)
+    return [e for e in _registry_entries()
+            if (e.get('policy') or '') in wanted]
+
+
+def _person_entries():
+    return _entries_for_policies(('person_extension',))
+
+
+def _relation_dedupe_entries():
+    return _entries_for_policies(('relation_dedupe',))
+
+
+def _is_relation_entry(entry: Dict[str, Any]) -> bool:
+    return (entry.get('target') == 'party_relation'
+            or entry.get('source_field') == 'relation_id')
+
+
+def _relation_role(entry: Dict[str, Any]):
+    constraint = entry.get('role_constraint') or {}
+    if isinstance(constraint, Mapping):
+        return constraint.get('value')
+    return None
+
+
+def _insert_party_relation(ds, source_relation: Dict[str, Any],
+                           target_id: Any):
+    """自动创建目标 party_relation（只填 schema 允许的最小必填列）。"""
+    table = 'party_relations'
+    party1_id = source_relation.get('party1_id')
+    role = source_relation.get('role')
+    le_org_id = source_relation.get('le_org_id')
+    columns = ['party1_id', 'party2_id', 'role']
+    values = [party1_id, target_id, role]
+    if _column_present(ds, table, 'le_org_id'):
+        columns.append('le_org_id')
+        values.append(le_org_id)
+    if _column_present(ds, table, 'status'):
+        columns.append('status')
+        values.append('active')
+    if _column_present(ds, table, 'internal_mark'):
+        mark = 'external'
+        party_rows = _try_query(
+            ds, 'SELECT source FROM parties WHERE id = ? LIMIT 1', [target_id])
+        if party_rows and str(party_rows[0].get('source') or '') == 'org':
+            mark = 'internal'
+        columns.append('internal_mark')
+        values.append(mark)
+    tenant_id = source_relation.get('tenant_id')
+    if tenant_id is not None and _column_present(ds, table, 'tenant_id'):
+        columns.append('tenant_id')
+        values.append(tenant_id)
+    sql = 'INSERT INTO {0} ({1}) VALUES ({2})'.format(
+        table, ', '.join(columns), ', '.join('?' for _ in columns))
+    ds.execute(sql, values)
+    org_cond, org_params = _null_safe('le_org_id', le_org_id)
+    rows = _try_query(
+        ds,
+        'SELECT id FROM party_relations WHERE party1_id = ? AND party2_id = ? '
+        'AND role = ? AND ' + org_cond + ' ORDER BY id DESC',
+        [party1_id, target_id, role] + org_params)
+    return rows[0]['id'] if rows else None
+
+
+def _target_relation_id(ds, source_relation: Dict[str, Any], target_id: Any,
+                        create: bool = False,
+                        created: Optional[list] = None):
+    """同角色 + 同法人域（le_org_id）的目标 party_relation id。
+
+    找不到时默认返回 None；``create=True`` 时按源关系最小字段自动创建并记账。
+    """
     org_cond, org_params = _null_safe('le_org_id', source_relation.get('le_org_id'))
     rows = _try_query(
         ds,
         'SELECT id FROM party_relations WHERE party2_id = ? AND role = ? '
         'AND ' + org_cond,
         [target_id, source_relation.get('role')] + org_params)
-    return rows[0]['id'] if rows else None
+    if rows:
+        return rows[0]['id']
+    if not create:
+        return None
+    new_id = _insert_party_relation(ds, source_relation, target_id)
+    if new_id is not None and created is not None:
+        created.append({
+            'role': source_relation.get('role'),
+            'le_org_id': source_relation.get('le_org_id'),
+            'source_relation_id': (source_relation.get('ref_id')
+                                   or source_relation.get('id')),
+            'target_relation_id': new_id,
+        })
+    return new_id
 
 
 def _detect_reference_conflict(ds, table: str, column: str, row: Dict[str, Any],
                                source_id: Any, target_id: Any) -> str:
-    """返回冲突原因；空串表示可迁移。"""
+    """返回冲突原因；空串表示可迁移（目标关系缺失由自动创建策略处理）。"""
     if column == 'relation_id':
         target_rel = _target_relation_id(ds, row, target_id)
         if target_rel is None:
-            return 'target_relation_missing'
+            return ''  # 合并时自动创建目标 party_relation
         hit = _try_query(
             ds, 'SELECT id FROM {0} WHERE relation_id = ?'.format(table),
             [target_rel])
-        return 'target_account_exists' if hit else ''
+        if hit and table in ('customer_accounts', 'vendor_accounts'):
+            return 'target_account_exists'
+        return ''
 
     if table == 'party_addresses':
         a_cond, a_params = _null_safe('address_id', row.get('address_id'))
@@ -453,6 +529,80 @@ def _detect_reference_conflict(ds, table: str, column: str, row: Dict[str, Any],
     return ''
 
 
+def _entry_rows(ds, entry: Dict[str, Any], source_id: Any, target_id: Any,
+                *, tenant_aware: bool = False):
+    table = entry['table']
+    column = entry['source_field']
+    if _is_relation_entry(entry):
+        role = _relation_role(entry)
+        extra = ''
+        a_params, r_params = [], []
+        if tenant_aware:
+            from meta.core.tenant_sql_guard import tenant_condition
+            a_clause, a_params = tenant_condition(
+                table, ds, column_prefix='a.')
+            r_clause, r_params = tenant_condition(
+                'party_relations', ds, column_prefix='r.')
+            if a_clause:
+                extra += ' AND ' + a_clause
+            if r_clause:
+                extra += ' AND ' + r_clause
+        role_sql = ''
+        params = [source_id]
+        if role:
+            role_sql = ' AND r.role = ?'
+            params.append(role)
+        params.extend(a_params)
+        params.extend(r_params)
+        return _try_query(
+            ds,
+            'SELECT a.id, a.{0} AS ref_value, r.id AS ref_id, '
+            'r.party1_id, r.role, r.le_org_id, r.tenant_id '
+            'FROM {1} a JOIN party_relations r ON r.id = a.{0} '
+            'WHERE r.party2_id = ?{2}'.format(column, table, role_sql) + extra,
+            params)
+    return _try_query(
+        ds, 'SELECT * FROM {0} WHERE {1} = ?'.format(table, column),
+        [source_id])
+
+
+def _profile_target_rows(ds, entry: Dict[str, Any], source_id: Any,
+                         target_id: Any):
+    """party 合并时 person_profile 目标的引用行（仅目标已有档案时需改挂）。"""
+    source_profiles = _profile_rows(ds, source_id)
+    target_profiles = _profile_rows(ds, target_id)
+    if source_profiles is None:
+        return None, 'not_present'
+    if not source_profiles:
+        return [], 'none'
+    if not target_profiles:
+        return [], 'profile_moves'
+    source_profile_id = source_profiles[0].get('id')
+    target_profile_id = target_profiles[0].get('id')
+    if source_profile_id == target_profile_id:
+        return [], 'move_profile'
+    rows = _try_query(
+        ds,
+        'SELECT * FROM {0} WHERE {1} = ?'.format(
+            entry['table'], entry['source_field']),
+        [source_profile_id])
+    if rows is None:
+        return None, 'not_present'
+    return rows, 'migrate_to_target'
+
+
+def _record_auto_relation(result: Dict[str, Any], row: Dict[str, Any]) -> None:
+    key = (row.get('role'), row.get('le_org_id'))
+    items = result.setdefault('auto_create_relations', [])
+    if not any((item.get('role'), item.get('le_org_id')) == key
+               for item in items):
+        items.append({
+            'role': row.get('role'),
+            'le_org_id': row.get('le_org_id'),
+            'source_relation_id': row.get('ref_id'),
+        })
+
+
 def _plan_party_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
     """只读计算迁移行数与冲突（preview 与 approve 差异可解释）。"""
     result = _empty_reference_plan()
@@ -460,38 +610,44 @@ def _plan_party_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
     source_id = plan.get('source_id')
     target_id = plan.get('target_id')
 
-    from meta.core.tenant_sql_guard import tenant_condition
-    for table, column in PARTY_REFERENCE_TABLES:
-        if column == 'party_id':
-            rows = _try_query(
-                ds, 'SELECT * FROM {0} WHERE party_id = ?'.format(table),
-                [source_id])
-        else:
-            role = ACCOUNT_TABLE_ROLES[table]
-            a_clause, a_params = tenant_condition(
-                table, ds, column_prefix='a.')
-            r_clause, r_params = tenant_condition(
-                'party_relations', ds, column_prefix='r.')
-            extra = ''
-            if a_clause:
-                extra += ' AND ' + a_clause
-            if r_clause:
-                extra += ' AND ' + r_clause
-            rows = _try_query(
-                ds,
-                'SELECT a.id, a.relation_id, r.role, r.le_org_id '
-                'FROM {0} a JOIN party_relations r ON r.id = a.relation_id '
-                'WHERE r.party2_id = ? AND r.role = ?'.format(table) + extra,
-                [source_id, role] + a_params + r_params)
-        if rows is None:
-            result['tables'][table] = {'count': 0, 'disposition': 'not_present'}
+    for entry in _entries_for_policies(PARTY_MERGE_POLICIES):
+        table = entry['table']
+        column = entry['source_field']
+        if entry.get('target') == 'person_profile':
+            rows, disposition = _profile_target_rows(
+                ds, entry, source_id, target_id)
+            if rows is None:
+                result['tables'].setdefault(
+                    table, {'count': 0, 'disposition': 'not_present'})
+                continue
+            target_entry = result['tables'].setdefault(
+                table, {'count': 0, 'columns': [], 'disposition': disposition})
+            if rows:
+                target_entry['count'] += len(rows)
+                target_entry['columns'].append(column)
+                target_entry['disposition'] = 'migrate_to_target'
+                result['total_rows'] += len(rows)
             continue
 
-        result['tables'][table] = {'count': len(rows),
-                                   'column': column,
-                                   'disposition': 'migrate_to_target'}
+        rows = _entry_rows(ds, entry, source_id, target_id,
+                           tenant_aware=True)
+        if rows is None:
+            result['tables'].setdefault(
+                table, {'count': 0, 'disposition': 'not_present'})
+            continue
+        target_entry = result['tables'].setdefault(
+            table, {'count': 0, 'columns': [],
+                    'disposition': 'migrate_to_target'})
+        target_entry['count'] += len(rows)
+        target_entry['columns'].append(column)
+        target_entry['column'] = column
+        target_entry['disposition'] = 'migrate_to_target'
         result['total_rows'] += len(rows)
         for row in rows:
+            if _is_relation_entry(entry):
+                if _target_relation_id(ds, row, target_id) is None:
+                    _record_auto_relation(result, row)
+                    continue
             reason = _detect_reference_conflict(
                 ds, table, column, row, source_id, target_id)
             if reason:
@@ -506,40 +662,67 @@ def _migrate_party_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
     result['target_id'] = plan.get('target_id')
     source_id = plan.get('source_id')
     target_id = plan.get('target_id')
+    created: list = []
 
-    for table, column in PARTY_REFERENCE_TABLES:
-        if column == 'party_id':
-            rows = _try_query(
-                ds, 'SELECT * FROM {0} WHERE party_id = ?'.format(table),
-                [source_id])
-        else:
-            role = ACCOUNT_TABLE_ROLES[table]
-            rows = _try_query(
-                ds,
-                'SELECT a.id, a.relation_id, r.role, r.le_org_id '
-                'FROM {0} a JOIN party_relations r ON r.id = a.relation_id '
-                'WHERE r.party2_id = ? AND r.role = ?'.format(table),
-                [source_id, role])
-        if rows is None:
+    for entry in _entries_for_policies(PARTY_MERGE_POLICIES):
+        table = entry['table']
+        column = entry['source_field']
+        if entry.get('target') == 'person_profile':
+            rows, disposition = _profile_target_rows(
+                ds, entry, source_id, target_id)
+            if rows is None:
+                continue
+            target_entry = result['tables'].setdefault(
+                table, {'migrated': 0, 'skipped': 0,
+                        'disposition': disposition})
+            if not rows:
+                continue
+            target_profiles = _profile_rows(ds, target_id) or []
+            if not target_profiles:
+                continue
+            target_profile_id = target_profiles[0].get('id')
+            target_entry['disposition'] = 'migrate_to_target'
+            for row in rows:
+                sql, params = _tenant_scoped(
+                    'UPDATE {0} SET {1} = ? WHERE id = ?'.format(table, column),
+                    [target_profile_id, row.get('id')], table, ds)
+                try:
+                    ds.execute(sql, params)
+                except Exception as e:  # noqa: BLE001 - 单行失败不阻断合并
+                    target_entry['skipped'] += 1
+                    result['skipped_rows'] += 1
+                    result['conflicts'].append(
+                        {'table': table, 'id': row.get('id'),
+                         'reason': 'update_failed: %s' % e})
+                    continue
+                target_entry['migrated'] += 1
+                result['migrated_rows'] += 1
             continue
 
-        result['tables'][table] = {'migrated': 0, 'skipped': 0,
-                                   'disposition': 'migrate_to_target'}
+        rows = _entry_rows(ds, entry, source_id, target_id)
+        if rows is None:
+            continue
+        target_entry = result['tables'].setdefault(
+            table, {'migrated': 0, 'skipped': 0,
+                    'disposition': 'migrate_to_target'})
+        target_entry['disposition'] = 'migrate_to_target'
         for row in rows:
-            reason = _detect_reference_conflict(
-                ds, table, column, row, source_id, target_id)
-            if not reason:
-                new_ref = (target_id if column == 'party_id'
-                           else _target_relation_id(ds, row, target_id))
-                if new_ref is None:
-                    reason = 'target_relation_missing'
+            new_ref = target_id
+            if _is_relation_entry(entry):
+                new_ref = _target_relation_id(
+                    ds, row, target_id, create=True, created=created)
+            reason = ''
+            if new_ref is None:
+                reason = 'target_relation_create_failed'
+            else:
+                reason = _detect_reference_conflict(
+                    ds, table, column, row, source_id, target_id)
             if reason:
                 result['skipped_rows'] += 1
-                result['tables'][table]['skipped'] += 1
+                target_entry['skipped'] += 1
                 result['conflicts'].append(
                     {'table': table, 'id': row.get('id'), 'reason': reason})
                 continue
-
             sql, params = _tenant_scoped(
                 'UPDATE {0} SET {1} = ? WHERE id = ?'.format(table, column),
                 [new_ref, row.get('id')], table, ds)
@@ -547,13 +730,14 @@ def _migrate_party_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
                 ds.execute(sql, params)
             except Exception as e:  # noqa: BLE001 - 单行失败不阻断整体合并
                 result['skipped_rows'] += 1
-                result['tables'][table]['skipped'] += 1
+                target_entry['skipped'] += 1
                 result['conflicts'].append(
                     {'table': table, 'id': row.get('id'),
                      'reason': 'update_failed: %s' % e})
                 continue
             result['migrated_rows'] += 1
-            result['tables'][table]['migrated'] += 1
+            target_entry['migrated'] += 1
+    result['auto_create_relations'] = created
     return result
 
 
@@ -588,6 +772,17 @@ def _profile_rows(ds, party_id: Any):
     return _try_query(ds, sql, params)
 
 
+def _person_party_entries():
+    return [e for e in _person_entries()
+            if e.get('target') == 'party'
+            and e.get('table') != 'person_profiles']
+
+
+def _person_profile_entries():
+    return [e for e in _person_entries()
+            if e.get('target') == 'person_profile']
+
+
 def _plan_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
     """只读计算人员域迁移行数与冲突；表缺失时按 not_present 记账。"""
     result = _empty_reference_plan()
@@ -604,12 +799,17 @@ def _plan_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
         result['tables']['person_profiles'] = {'count': 0,
                                               'disposition': 'none'}
     elif target_profiles:
-        # 目标已有 1:1 档案：源档案保留（历史），employee 改挂目标档案。
-        emp_sql, emp_params = _tenant_scoped(
-            'SELECT id FROM employees WHERE person_profile_id = ?',
-            [profiles[0].get('id')], 'employees', ds)
-        employees = _try_query(ds, emp_sql, emp_params)
-        repointed = len(employees) if employees is not None else 0
+        # 目标已有 1:1 档案：源档案保留（历史），person_profile 引用改挂目标档案。
+        repointed = 0
+        source_profile_id = profiles[0].get('id')
+        for entry in _person_profile_entries():
+            rows = _try_query(
+                ds,
+                'SELECT id FROM {0} WHERE {1} = ?'.format(
+                    entry['table'], entry['source_field']),
+                [source_profile_id])
+            if rows:
+                repointed += len(rows)
         result['tables']['person_profiles'] = {
             'count': len(profiles), 'disposition': 'target_profile_exists',
             'employees_repointed': repointed}
@@ -619,7 +819,9 @@ def _plan_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
             'count': len(profiles), 'disposition': 'move_profile'}
         result['total_rows'] += len(profiles)
 
-    for table, column in PERSON_REFERENCE_TABLES:
+    for entry in _person_party_entries():
+        table = entry['table']
+        column = entry['source_field']
         rows = _try_query(
             ds, 'SELECT * FROM {0} WHERE {1} = ?'.format(table, column),
             [source_id])
@@ -627,12 +829,12 @@ def _plan_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
             result['tables'].setdefault(table, {'count': 0,
                                                 'disposition': 'not_present'})
             continue
-        entry = result['tables'].setdefault(
+        table_entry = result['tables'].setdefault(
             table, {'count': 0, 'columns': [],
                     'disposition': 'migrate_to_target'})
-        entry['count'] += len(rows)
-        entry['columns'].append(column)
-        entry['disposition'] = 'migrate_to_target'
+        table_entry['count'] += len(rows)
+        table_entry['columns'].append(column)
+        table_entry['disposition'] = 'migrate_to_target'
         result['total_rows'] += len(rows)
         for row in rows:
             reason = _detect_person_conflict(
@@ -658,28 +860,31 @@ def _migrate_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
             'disposition': 'not_present' if profiles is None else 'none'}
     elif target_profiles:
         source_profile_id = profiles[0].get('id')
+        target_profile_id = target_profiles[0].get('id')
         kept = {'migrated': 0, 'skipped': 0,
                 'disposition': 'target_profile_exists',
                 'employees_repointed': 0}
-        emp_sql, emp_params = _tenant_scoped(
-            'SELECT id FROM employees WHERE person_profile_id = ?',
-            [source_profile_id], 'employees', ds)
-        employees = _try_query(ds, emp_sql, emp_params)
-        for employee in employees or []:
-            sql, params = _tenant_scoped(
-                'UPDATE employees SET person_profile_id = ? WHERE id = ?',
-                [target_profiles[0].get('id'), employee.get('id')],
-                'employees', ds)
-            try:
-                ds.execute(sql, params)
-                kept['employees_repointed'] += 1
-                result['migrated_rows'] += 1
-            except Exception as e:  # noqa: BLE001 - 单行失败不阻断合并
-                kept['skipped'] += 1
-                result['skipped_rows'] += 1
-                result['conflicts'].append(
-                    {'table': 'employees', 'id': employee.get('id'),
-                     'reason': 'update_failed: %s' % e})
+        for entry in _person_profile_entries():
+            rows = _try_query(
+                ds,
+                'SELECT id FROM {0} WHERE {1} = ?'.format(
+                    entry['table'], entry['source_field']),
+                [source_profile_id])
+            for row in rows or []:
+                sql, params = _tenant_scoped(
+                    'UPDATE {0} SET {1} = ? WHERE id = ?'.format(
+                        entry['table'], entry['source_field']),
+                    [target_profile_id, row.get('id')], entry['table'], ds)
+                try:
+                    ds.execute(sql, params)
+                    kept['employees_repointed'] += 1
+                    result['migrated_rows'] += 1
+                except Exception as e:  # noqa: BLE001 - 单行失败不阻断合并
+                    kept['skipped'] += 1
+                    result['skipped_rows'] += 1
+                    result['conflicts'].append(
+                        {'table': entry['table'], 'id': row.get('id'),
+                         'reason': 'update_failed: %s' % e})
         result['tables']['person_profiles'] = kept
     else:
         moved = {'migrated': 0, 'skipped': 0, 'disposition': 'move_profile'}
@@ -699,13 +904,15 @@ def _migrate_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
                      'reason': 'update_failed: %s' % e})
         result['tables']['person_profiles'] = moved
 
-    for table, column in PERSON_REFERENCE_TABLES:
+    for entry in _person_party_entries():
+        table = entry['table']
+        column = entry['source_field']
         rows = _try_query(
             ds, 'SELECT * FROM {0} WHERE {1} = ?'.format(table, column),
             [source_id])
         if rows is None:
             continue
-        entry = result['tables'].setdefault(
+        table_entry = result['tables'].setdefault(
             table, {'migrated': 0, 'skipped': 0,
                     'disposition': 'migrate_to_target'})
         for row in rows:
@@ -713,7 +920,7 @@ def _migrate_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
                 ds, table, column, row, target_id)
             if reason:
                 result['skipped_rows'] += 1
-                entry['skipped'] += 1
+                table_entry['skipped'] += 1
                 result['conflicts'].append(
                     {'table': table, 'id': row.get('id'), 'reason': reason})
                 continue
@@ -724,13 +931,125 @@ def _migrate_person_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
                 ds.execute(sql, params)
             except Exception as e:  # noqa: BLE001 - 单行失败不阻断整体合并
                 result['skipped_rows'] += 1
-                entry['skipped'] += 1
+                table_entry['skipped'] += 1
                 result['conflicts'].append(
                     {'table': table, 'id': row.get('id'),
                      'reason': 'update_failed: %s' % e})
                 continue
             result['migrated_rows'] += 1
-            entry['migrated'] += 1
+            table_entry['migrated'] += 1
+    return result
+
+
+def _relation_duplicate_row(ds, table: str, column: str,
+                            row: Dict[str, Any], target_id: Any):
+    """party_relations 去重：目标 party 已存在同 role/le_org 关系时返回其 id。"""
+    if column == 'party2_id':
+        condition = 'party1_id = ? AND party2_id = ?'
+        params = [row.get('party1_id'), target_id]
+    else:
+        condition = 'party1_id = ? AND party2_id = ?'
+        params = [target_id, row.get('party2_id')]
+    role_cond, role_params = _null_safe('role', row.get('role'))
+    org_cond, org_params = _null_safe('le_org_id', row.get('le_org_id'))
+    hit = _try_query(
+        ds,
+        'SELECT id FROM {0} WHERE {1} AND {2} AND {3} AND id != ?'.format(
+            table, condition, role_cond, org_cond),
+        params + role_params + org_params + [row.get('id')])
+    return hit[0]['id'] if hit else None
+
+
+def _plan_relation_dedupe(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
+    """只读规划 party_relations 关系行改挂 / 去重。"""
+    result = _empty_reference_plan()
+    result['target_id'] = plan.get('target_id')
+    source_id = plan.get('source_id')
+    target_id = plan.get('target_id')
+    for entry in _relation_dedupe_entries():
+        table = entry['table']
+        column = entry['source_field']
+        rows = _try_query(
+            ds, 'SELECT * FROM {0} WHERE {1} = ?'.format(table, column),
+            [source_id])
+        if rows is None:
+            result['tables'].setdefault(
+                table, {'count': 0, 'disposition': 'not_present'})
+            continue
+        table_entry = result['tables'].setdefault(
+            table, {'count': 0, 'columns': [],
+                    'disposition': 'dedupe_relations'})
+        table_entry['count'] += len(rows)
+        table_entry['columns'].append(column)
+        result['total_rows'] += len(rows)
+        for row in rows:
+            duplicate = _relation_duplicate_row(
+                ds, table, column, row, target_id)
+            if duplicate is not None:
+                result['conflicts'].append({
+                    'table': table, 'id': row.get('id'),
+                    'reason': 'duplicate_relation',
+                    'duplicate_of': duplicate,
+                })
+    return result
+
+
+def _migrate_relation_dedupe(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
+    """执行 party_relations 改挂 / 去重：重复关系源行停用，其余改挂目标 party。"""
+    result = _empty_reference_plan()
+    result['target_id'] = plan.get('target_id')
+    source_id = plan.get('source_id')
+    target_id = plan.get('target_id')
+    for entry in _relation_dedupe_entries():
+        table = entry['table']
+        column = entry['source_field']
+        rows = _try_query(
+            ds, 'SELECT * FROM {0} WHERE {1} = ?'.format(table, column),
+            [source_id])
+        if rows is None:
+            continue
+        table_entry = result['tables'].setdefault(
+            table, {'migrated': 0, 'skipped': 0, 'deduped': 0,
+                    'disposition': 'dedupe_relations'})
+        for row in rows:
+            duplicate = _relation_duplicate_row(
+                ds, table, column, row, target_id)
+            if duplicate is not None:
+                if _column_present(ds, table, 'status'):
+                    sql, params = _tenant_scoped(
+                        'UPDATE {0} SET status = ? WHERE id = ?'.format(table),
+                        ['inactive', row.get('id')], table, ds)
+                    try:
+                        ds.execute(sql, params)
+                    except Exception as e:  # noqa: BLE001 - 单行失败不阻断合并
+                        table_entry['skipped'] += 1
+                        result['skipped_rows'] += 1
+                        result['conflicts'].append({
+                            'table': table, 'id': row.get('id'),
+                            'reason': 'update_failed: %s' % e})
+                        continue
+                table_entry['deduped'] += 1
+                result['skipped_rows'] += 1
+                result['conflicts'].append({
+                    'table': table, 'id': row.get('id'),
+                    'reason': 'duplicate_relation',
+                    'duplicate_of': duplicate,
+                })
+                continue
+            sql, params = _tenant_scoped(
+                'UPDATE {0} SET {1} = ? WHERE id = ?'.format(table, column),
+                [target_id, row.get('id')], table, ds)
+            try:
+                ds.execute(sql, params)
+            except Exception as e:  # noqa: BLE001 - 单行失败不阻断整体合并
+                table_entry['skipped'] += 1
+                result['skipped_rows'] += 1
+                result['conflicts'].append({
+                    'table': table, 'id': row.get('id'),
+                    'reason': 'update_failed: %s' % e})
+                continue
+            result['migrated_rows'] += 1
+            table_entry['migrated'] += 1
     return result
 
 
@@ -753,8 +1072,9 @@ def _record_merged_into(ds, plan: Dict[str, Any]) -> bool:
 
 def _verify_merge_consistency(ds, plan: Dict[str, Any],
                               migration: Dict[str, Any],
-                              person_migration: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """合并后校验：关系唯一键 / 租户列 / 审计留痕。"""
+                              person_migration: Optional[Dict[str, Any]] = None,
+                              relation_migration: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """合并后校验：关系唯一键 / 租户列 / 引用清零 / 审计留痕。"""
     checks: Dict[str, Any] = {}
     issues = []
 
@@ -778,15 +1098,26 @@ def _verify_merge_consistency(ds, plan: Dict[str, Any],
     target = (_load_row(ds, plan.get('table'), plan.get('target_id'))
               if plan.get('table') else None)
     tenant_id = (target or {}).get('tenant_id')
+    source_id = plan.get('source_id')
+    target_id = plan.get('target_id')
     tenant_mismatch = 0
     tenant_available = False
+    seen_tenant_checks = set()
     if tenant_id is not None:
-        for table, column in PARTY_REFERENCE_TABLES:
-            if column == 'party_id':
-                cond = 'party_id = ?'
+        for entry in _entries_for_policies(PARTY_MERGE_POLICIES):
+            table = entry['table']
+            column = entry['source_field']
+            if entry.get('target') == 'person_profile':
+                continue
+            key = (table, column)
+            if key in seen_tenant_checks:
+                continue
+            seen_tenant_checks.add(key)
+            if _is_relation_entry(entry):
+                cond = ('{0} IN (SELECT id FROM party_relations '
+                        'WHERE party2_id = ?)'.format(column))
             else:
-                cond = ('relation_id IN (SELECT id FROM party_relations '
-                        'WHERE party2_id = ?)')
+                cond = '{0} = ?'.format(column)
             if _try_query(ds, 'SELECT tenant_id FROM {0} LIMIT 1'.format(table)) is None:
                 continue  # 表缺失或没有 tenant_id 列
             tenant_available = True
@@ -794,7 +1125,7 @@ def _verify_merge_consistency(ds, plan: Dict[str, Any],
                 ds,
                 'SELECT COUNT(*) AS cnt FROM {0} WHERE {1} '
                 'AND tenant_id != ?'.format(table, cond),
-                [plan.get('target_id'), tenant_id])
+                [target_id, tenant_id])
             if rows:
                 tenant_mismatch += int(rows[0].get('cnt') or 0)
     checks['tenant_consistent'] = {'ok': tenant_mismatch == 0,
@@ -802,6 +1133,48 @@ def _verify_merge_consistency(ds, plan: Dict[str, Any],
                                    'available': tenant_available}
     if tenant_mismatch:
         issues.append('迁移后跨租户引用 %d 行' % tenant_mismatch)
+
+    # 注册表引用清零：合并后主数据引用不应仍指向源 party。
+    remaining = 0
+    clean_available = False
+    clean_tables = []
+    seen_clean = set()
+    for entry in _entries_for_policies(PARTY_MERGE_POLICIES):
+        table = entry['table']
+        column = entry['source_field']
+        if entry.get('target') == 'person_profile':
+            continue
+        key = (table, column)
+        if key in seen_clean:
+            continue
+        seen_clean.add(key)
+        if _try_query(
+                ds, 'SELECT {0} FROM {1} LIMIT 1'.format(column, table)) is None:
+            continue
+        clean_available = True
+        if _is_relation_entry(entry):
+            rows = _try_query(
+                ds,
+                'SELECT COUNT(*) AS cnt FROM {0} a JOIN party_relations r '
+                'ON r.id = a.{1} WHERE r.party2_id = ?'.format(table, column),
+                [source_id])
+        else:
+            rows = _try_query(
+                ds,
+                'SELECT COUNT(*) AS cnt FROM {0} WHERE {1} = ?'.format(
+                    table, column),
+                [source_id])
+        count = int((rows or [{}])[0].get('cnt') or 0)
+        if count:
+            remaining += count
+            clean_tables.append(
+                {'table': table, 'column': column, 'count': count})
+    checks['reference_clean'] = {'ok': remaining == 0,
+                                 'remaining': remaining,
+                                 'available': clean_available,
+                                 'tables': clean_tables}
+    if remaining:
+        issues.append('合并后仍引用源 party 的注册表引用 %d 行' % remaining)
 
     audit_sql, audit_params = _tenant_scoped(
         "SELECT COUNT(*) AS cnt FROM audit_logs WHERE action = 'MERGE' "
@@ -817,6 +1190,7 @@ def _verify_merge_consistency(ds, plan: Dict[str, Any],
             issues.append('缺少合并审计记录')
 
     person_migration = person_migration or _empty_reference_plan()
+    relation_migration = relation_migration or _empty_reference_plan()
     profile_dups = _try_query(
         ds,
         'SELECT party_id, COUNT(*) AS cnt FROM person_profiles '
@@ -829,6 +1203,29 @@ def _verify_merge_consistency(ds, plan: Dict[str, Any],
     if profile_dups:
         issues.append('person_profiles 1:1 唯一键冲突 %d 组' % len(profile_dups))
 
+    # party_relations 去重后不应有 active 行仍指向源 party。
+    active_remaining = 0
+    dedupe_available = False
+    for entry in _relation_dedupe_entries():
+        table = entry['table']
+        column = entry['source_field']
+        if _try_query(
+                ds, 'SELECT status FROM {0} LIMIT 1'.format(table)) is None:
+            continue
+        dedupe_available = True
+        rows = _try_query(
+            ds,
+            "SELECT COUNT(*) AS cnt FROM {0} WHERE {1} = ? "
+            "AND status = 'active'".format(table, column),
+            [source_id])
+        active_remaining += int((rows or [{}])[0].get('cnt') or 0)
+    checks['relation_deduped'] = {'ok': active_remaining == 0,
+                                  'active_remaining': active_remaining,
+                                  'available': dedupe_available}
+    if active_remaining:
+        issues.append('合并后仍有 active party_relation 指向源 party: %d 行'
+                      % active_remaining)
+
     ok = all((not c.get('available', True)) or c.get('ok')
              for c in checks.values())
     return {'ok': ok, 'checks': checks, 'issues': issues,
@@ -836,7 +1233,10 @@ def _verify_merge_consistency(ds, plan: Dict[str, Any],
             'migrated_rows': migration.get('migrated_rows', 0),
             'skipped_rows': migration.get('skipped_rows', 0),
             'person_migrated_rows': person_migration.get('migrated_rows', 0),
-            'person_skipped_rows': person_migration.get('skipped_rows', 0)}
+            'person_skipped_rows': person_migration.get('skipped_rows', 0),
+            'relation_deduped_rows': sum(
+                int(v.get('deduped') or 0)
+                for v in (relation_migration.get('tables') or {}).values())}
 
 
 def _load_row(ds, table: str, row_id: Any) -> Optional[Dict[str, Any]]:

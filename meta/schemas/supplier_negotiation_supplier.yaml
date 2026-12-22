@@ -239,6 +239,7 @@ relations:
     target: party
     source_field: supplier_party_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 受邀供应商主体引用
   - id: supplier_negotiation_supplier_to_vendor_account

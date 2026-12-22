@@ -315,6 +315,7 @@ relations:
     target: party
     source_field: supplier_party_id
     target_field: id
+    merge_policy: redirect
     cardinality: N:1
     description: 供应商（须存在 role='vendor' 的业务伙伴关系）
 

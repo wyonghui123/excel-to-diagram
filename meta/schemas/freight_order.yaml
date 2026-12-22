@@ -209,6 +209,7 @@ relations:
     target: party
     source_field: carrier_party_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 承运商交易主体引用（可空）
   - id: freight_order_to_currency

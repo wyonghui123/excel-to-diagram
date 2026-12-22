@@ -523,6 +523,7 @@ relations:
     target: party
     source_field: requester_party_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 请求人引用（可空；FK 指向真表 parties，展示走 party_internal 视图）
 

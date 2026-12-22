@@ -941,6 +941,7 @@ relations:
     target: party
     source_field: supplier_party_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 供应商往来单位引用（可空）
   - id: receipt_to_org

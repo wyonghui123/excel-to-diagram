@@ -625,6 +625,7 @@ relations:
     target: party
     source_field: actual_carrier_party_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 实际承运商交易主体（可空）
   - id: transport_handover_to_vehicle_resource

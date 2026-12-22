@@ -185,8 +185,7 @@ def lint_relations(root: Optional[Path] = None) -> List[Dict[str, str]]:
                 issues.append(_issue(
                     'IDR-REL-05', object_id, relation_id,
                     'merge_policy 非法: %s' % policy))
-            if (object_id in IDENTITY_OBJECTS and target in PARTY_TARGETS
-                    and not policy and not exempt):
+            if target in PARTY_TARGETS and not policy and not exempt:
                 issues.append(_issue(
                     'IDR-REL-05', object_id, relation_id,
                     '指向 %s 的关系必须声明 merge_policy 或 merge_exempt_reason'
@@ -255,6 +254,15 @@ def lint_identity_contracts(root: Optional[Path] = None) -> List[Dict[str, str]]
             issues.append(_issue('IDR-REL-06', object_id,
                                  str(relation.get('id')),
                                  'merge_policy 必须为 %s' % policy))
+        guards = [g for g in (schemas.get(object_id, {}).get('guards') or [])
+                  if isinstance(g, dict)
+                  and g.get('name') == 'relation_target_exists'
+                  and (g.get('params') or {}).get('relation_id')
+                  == str(relation.get('id'))]
+        if not guards:
+            issues.append(_issue(
+                'IDR-REL-06', object_id, str(relation.get('id')),
+                '必须声明 relation_target_exists guard（声明式守卫）'))
 
     carrier = find_rel('carrier', 'party_id', 'party')
     if carrier is None:

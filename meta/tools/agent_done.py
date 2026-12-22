@@ -33,6 +33,8 @@ CHECKS: Sequence[tuple] = (
       '--source', 'postgresql']),
     ('masterdata_relation_lint',
      ['-m', 'meta.tools.masterdata_relation_lint']),
+    ('party_merge_registry',
+     ['-m', 'meta.tools.party_merge_registry', '--check']),
 )
 
 

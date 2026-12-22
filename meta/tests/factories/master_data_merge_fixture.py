@@ -132,3 +132,17 @@ def seed_target_identification(conn, identification_id, party_id,
         'VALUES (?, ?, ?, ?, ?, 1)',
         [identification_id, party_id, id_type, id_number_hash, 'CN'])
     conn.commit()
+
+
+def seed_identity_role_references(conn):
+    """源 party(1) 的角色表引用：承运商 / 用户 / 资源主体。"""
+    conn.execute(
+        "INSERT INTO carriers (id, party_id, code, tenant_id) "
+        "VALUES (401, 1, 'C1', 1)")
+    conn.execute(
+        "INSERT INTO users (id, party_id, primary_org_id, tenant_id) "
+        "VALUES (501, 1, 900, 1)")
+    conn.execute(
+        "INSERT INTO resources (id, resource_kind, party_id, person_ref, tenant_id) "
+        "VALUES (601, 'person', 1, 51, 1)")
+    conn.commit()

@@ -178,3 +178,38 @@ def test_application_enforcement_skips_db_fk():
     assert 'ALTER TABLE customer_accounts ADD FOREIGN KEY (relation_id)' not in pg
     assert 'ALTER TABLE vendor_accounts ADD FOREIGN KEY (relation_id)' not in pg
     assert 'ALTER TABLE carriers ADD FOREIGN KEY (party_id) REFERENCES parties(id);' in pg
+
+
+def test_party_merge_registry_generated_and_consistent():
+    from meta.core import party_merge_registry as registry
+
+    assert registry.check_registry(ROOT) == []
+    entries = registry.get_entries()
+    by_key = {(item['table'], item['source_field']): item for item in entries}
+    assert by_key[('customer_accounts', 'relation_id')]['policy'] == 'account_relation'
+    assert by_key[('vendor_accounts', 'relation_id')]['policy'] == 'account_relation'
+    assert by_key[('carriers', 'party_id')]['policy'] == 'redirect'
+    assert by_key[('users', 'party_id')]['policy'] == 'redirect'
+    assert by_key[('resources', 'party_id')]['policy'] == 'role_via_subject'
+    assert by_key[('party_relations', 'party2_id')]['policy'] == 'relation_dedupe'
+    assert by_key[('person_contacts', 'person_id')]['policy'] == 'person_extension'
+    assert by_key[('sales_orders', 'ship_to_party_id')]['policy'] == 'preserve_history'
+
+
+def test_account_guards_declared_and_not_hardcoded_wiring():
+    from meta.core.party_merge_registry import load_schemas
+
+    schemas = load_schemas(ROOT)
+    expected = {
+        'customer_account': 'customer_account_to_party_relation',
+        'vendor_account': 'vendor_account_to_party_relation',
+    }
+    for object_id, relation_id in expected.items():
+        guards = schemas[object_id].get('guards') or []
+        assert any(
+            isinstance(guard, dict)
+            and guard.get('name') == 'relation_target_exists'
+            and (guard.get('params') or {}).get('relation_id') == relation_id
+            for guard in guards), object_id
+    wiring = (ROOT / 'meta' / 'api' / 'wiring.py').read_text(encoding='utf-8')
+    assert 'register_interceptor(PartyAccountGuardInterceptor())' not in wiring

@@ -662,6 +662,7 @@ relations:
     target: party
     source_field: planned_subcontractor_party_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 计划委外供应商引用（可空）
 

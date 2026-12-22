@@ -1559,6 +1559,7 @@ relations:
     target: party
     source_field: supplier_party_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 供应商往来单位引用（真外键）
   - id: purchase_order_to_supplier_account

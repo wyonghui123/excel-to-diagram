@@ -284,6 +284,7 @@ relations:
     target: party
     source_field: party_id
     target_field: id
+    merge_policy: redirect
     cardinality: N:1
     description: 所属业务伙伴引用（真外键）
   - id: party_address_to_address

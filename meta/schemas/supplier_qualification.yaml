@@ -380,6 +380,7 @@ relations:
     target: party_relation
     source_field: relation_id
     target_field: id
+    merge_policy: account_relation
     cardinality: N:1
     description: 供应商法人级关系
   - id: supplier_qualification_to_vendor_account

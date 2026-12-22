@@ -346,4 +346,14 @@ indexes:
   - fields: [review_date]
     name: idx_do_not_rehire_review_date
 
-relations: []
+relations:
+  - id: do_not_rehire_to_party
+    name: 所属自然人
+    type: reference
+    target: party
+    source_field: person_id
+    target_field: id
+    cardinality: "N:1"
+    enforcement: application
+    merge_policy: person_extension
+    description: 不再录用记录归属 party(person)；应用层强制，party 合并时随人员迁移

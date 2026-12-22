@@ -366,7 +366,17 @@ indexes:
   - fields: [person_id]
     name: idx_person_bank_account_person
 
-relations: []
+relations:
+  - id: person_bank_account_to_party
+    name: 所属自然人
+    type: reference
+    target: party
+    source_field: person_id
+    target_field: id
+    cardinality: "N:1"
+    enforcement: application
+    merge_policy: person_extension
+    description: 银行账户归属 party(person)；应用层强制，party 合并时随人员迁移
 
 ui_view_config:
   skip_auto_menu: true

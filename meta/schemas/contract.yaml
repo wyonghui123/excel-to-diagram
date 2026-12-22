@@ -417,6 +417,7 @@ relations:
     target: party
     source_field: customer_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 合同 → 客户
   - id: contract_to_supplier
@@ -425,6 +426,7 @@ relations:
     target: party
     source_field: supplier_id
     target_field: id
+    merge_policy: preserve_history
     cardinality: N:1
     description: 合同 → 供应商
   - id: contract_to_org
