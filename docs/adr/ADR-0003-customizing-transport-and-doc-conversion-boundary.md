@@ -8,7 +8,7 @@
 
 1. 已确认 `type_definitions` 应改为租户级配置字典，而不是平台共享字典；但不应塞进 M9c `rule_package`。
 2. 头部产品（SAP CTS/TMS、Oracle FSM Configuration Packages、Salesforce Metadata/Unlocked Packages、Dynamics Solutions、ServiceNow Update Sets、NetSuite SuiteBundler）均有通用配置/元数据包机制，但不同内容域的部署策略不同。
-3. 进一步确认：`doc_type copy control` 是 Document Flow 转单链路的配置侧语义，不应另建平行转单规则引擎；`doc_flow_rule` 目前平台全局无 `tenant_id`，`doc_flow_edges` 已有租户。
+3. 进一步确认：`doc_type copy control` 是 Document Flow 转单链路的配置侧语义，不应另建平行转单规则引擎；`doc_flow_rule` 当时平台全局无 `tenant_id`，`doc_flow_edges` 已有租户。**现状注（CD-3 后）**：`doc_flow_rule` 已迁入 `meta/schemas/doc_flow_rule.yaml` 并经 `v621__doc_flow_rule_tenant_overrides.py` 支持平台默认(0)+租户覆盖(>0)，以代码/schema 为准；后续能力规划见 `docs/specs/spec-doc-flow-metadata-platform-2026-12-22.md`。
 4. **术语校准（2026-12-19 深入研究 Fusion 后）**：ADR 文件名沿用 `customizing-transport`，但实际决策是**轻量 Customizing / Config Package（Export/Import）**；**不建 SAP CTS 式 Transport Request/传输层/TMS landscape/传输锁/路由**。Oracle FSM 也是 Configuration Package `.zip` 导出/导入 + scope 过滤 + 对比报告 + 结果日志，而非 CTS 式 transport。
 
 ### 术语约定

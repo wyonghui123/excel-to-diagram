@@ -609,13 +609,28 @@
 - [ ] **S5 MGI §5.3 所有权矩阵行（待 MGI spec 入库）**：本分支 MGI spec 未入库且主工作树禁止写入；已备好待追加行（合并 MGI 分支时粘贴到 §5.3）：
   `| 质量门禁就绪/开关/人工签字检查 | meta.tools.gate_readiness + meta/config/gate_readiness.yaml（owner quality-platform） | metadata_gate 仅作为聚合步骤调用，不重写判定；质量域测试只验证行为 |`
 
-### L24 智能体知识入口治理（阶段 0+2 已落，阶段 1/3/4 待排）
+### L24 智能体知识入口治理（阶段 0–4 已落码；Skill 薄封装留待观察后评估）
 
 - [x] **阶段 0 入口收敛**：项目 `AGENTS.md` 增知识路由；新增 `docs/agent/ENV_AND_PORTS.md`（端口/worktree/service 槽位统一解释）与 `docs/agent/TOOLS.md`（Tier-1 工具目录）；`docs/INDEX.md` 改为活跃门户；`QUICK_START.md`/`docs/AGENT_INFRA.md`/`docs/AGENT_INFRA_DETAILED.md`/`docs/README.md` 收敛为历史指针；删除根目录过期任务单 `spec.md`；`AGENT_INDEX.md` 路由与端口口径同步。
 - [x] **阶段 2 知识健康门禁**：新增 `scripts/check_agent_knowledge.py --strict`（活跃入口存在/front-matter、Markdown 死链、历史标记、Tier-1 工具登记、spec 索引一致性）与 `meta/tests/tools/test_agent_knowledge.py`；修正 `check_rules_consistency.py` 有警告时不再误报“全部通过”。
 - [x] **阶段 1 Playbook**：新增 `docs/playbooks/INDEX.md` + 8 张任务卡（dev-migration / testing-and-fix / flag-change / artifact-release / change-rollout-compensation / quality-gate-enable / backup-restore-ops / multi-agent-handoff），统一含触发、先决、步骤、验证、停止条件、真源；接入 `AGENTS.md`/`AGENT_INDEX.md`/`TOOLS.md`/`docs/INDEX.md`。Skill 薄封装按计划留待 playbook 观察稳定后，按 `SKILL_AUTHORING.md` 评估接入。
 - [x] **阶段 3 知识准入**：新增 `docs/agent/KNOWLEDGE_POLICY.md`（四问、落点矩阵、规则文件增长控制、功能/修复 DoD、复审/事故闭环）；`check_agent_knowledge.py --strict` 强制 `docs/agent/*` 与 `docs/playbooks/*` 元数据、Tier-1 Playbook 存在并被索引引用。
 - [x] **阶段 4 空白 Agent 入口演练**：新增 `docs/agent/BLANK_AGENT_DRILL_2026-12-21.md`，5 类典型任务（测试修复/迁移门禁/flag 回滚/质量门禁/运营恢复）均 2 跳定位 + 工具/证据可达并记录 PASS；`check_agent_knowledge.py` 自动校验 5 个 PASS 与路由目标存在；合并后可用全新会话复跑记录。
+
+### L25 DocFlow 元数据驱动与平台能力补齐（2026-12-22 规格草案，未实施）
+
+> 文档 SSOT：[spec-doc-flow-metadata-platform-2026-12-22.md](./specs/spec-doc-flow-metadata-platform-2026-12-22.md)（现状缺口 G1–G13、头部产品对标 §2.1、目标契约 §4.1–4.9、切片 S0–S8、验收 AC-01–AC-20、开放问题 Q1–Q10）。TODO 只做状态与链接。
+
+- [ ] **S0 守卫与清债**：字段消费者清单 + schema/store/迁移一致性守卫 + 死字段清单（G9/G10）。
+- [ ] **S1 规则真源/覆盖**：声明目录 `meta/config/doc_flow_rules/*.yaml` + seed 工具（复用既有种子契约）+ 移除启动覆盖 + 租户覆盖解析。
+- [ ] **S2 校验与 simulate**：pool/BO/display/表达式/lookup/冲突/类型兼容/单据类型/聚合声明校验 + dry-run simulate/explain。
+- [ ] **S3 lookup 元数据化**：`doc_flow_lookup.yaml` + tenant_id/PK 迁移 + 租户覆盖 + `doc_conversion` 打包顺序。
+- [ ] **S4 生命周期/API/权限/UI**：revision/版本/回滚/审计 API + `/derive` 权限 + Copy Control 最小工作台。
+- [ ] **S5 hook 运行**：`check_hook/map_hook/create_hook` 三阶段真执行 + 注册表 kind/兼容 + 事务回滚 + fail-closed。
+- [ ] **S6 CAP-10 盘点与试点**：18 个 `create_from_*` 服务盘点分类 + 1 个试点域等价迁移 + parity 测试。
+- [ ] **S7 对标策略补齐（P1）**：文档/行类型映射、选单/追加过滤+排序、合并聚合+旧字段处置、有序表单服务、扩展/base_version/diff/XML。
+- [ ] **S8 评估项（P2）**：尾差、单位换算/translator、集团/组织作用域、全链路可视化（仅评估/触发门禁，不直接实施）。
+- 验收：按 spec §6 AC-01–AC-20；S7 需真实消费所有新增字段，不允许再出现“声明不消费”的伪元数据。
 
 ---
 
@@ -628,8 +643,10 @@
 - [ ] **新增长期**: L18 来自元模型驱动架构评估（P0 优先 18.1/18.2）
 - [ ] **新增长期**: L19 期初建模（19.1.1/19.1.2/19.1.3 已完成；19.2.x 等财务立项）
 - [x] **新增长期**: L20 租户级类型字典 / 转单规则（2026-12-20 更新；20.1/20.2/20.3/20.4/20.5/20.6 已完成；运行时包交付、AI-L4r/AI-L6r/AI-L8/AI-L9r 与 CD-6 属性三层 provenance 已落，遗留风险见 20.6）
-- [ ] **新增长期**: L21 规则模型收尾受控项（2026-12-19 记录；M9c-1/2、M10b-1+、where-used 索引、扩展启动清单均未排期）
+- [ ] **新增长期**: L21 规则模型收尾受控项（2026-12-19 记录；M9c-1/2、M10b-1+、扩展启动清单未排期；21.4 where-used 索引已完成，`packages` 分组已由 23.16 恢复）
 - [ ] **新增长期**: L22 多租户 SaaS Transport 控制面与 AI Agent 治理（2026-12-20 评审已确认；Phase 0 完成 `e9fe4fa5`/`bdb76a2b`，Phase 1 完成 PR-1.1 `7c3b7beb`、PR-1.2 `446efa22`、PR-1.3 `ca887eb7`、PR-1.4/1.5 `763be488`、PR-1.6 `b3a51348`、PR-1.7 `6d565196`；Phase 2/3 待触发）
 - [x] **新增长期**: L23 近两天基础设施补齐任务清单（2026-12-21 全面审视；A 迁移去重与契约、B rollout/rollback 真实执行、C 质量 P2 运营化、D 配置平面、E Registry/审批/观测、F 受控待办均已完成；收尾复审登记的 live E2E/SLO 推送/周期 WORM/初始化种子/MGI 合并行见 L23 补充待办）
+- [x] **新增长期**: L24 智能体知识入口治理（阶段 0–4 已落码；Skill 薄封装留待评估）
+- [ ] **新增长期**: L25 DocFlow 元数据驱动与平台能力补齐（spec 2026-12-22 草案；S0–S8 未实施）
 
 ---

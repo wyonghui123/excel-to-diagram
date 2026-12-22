@@ -2,7 +2,7 @@
 
 > 状态：草案（待评审；2026-12-22 增补头部产品对标与 S7/S8）
 > 定位：基于 DocFlow 现有能力（CD-1 共用转单助手、CD-3 `doc_flow_rule` YAML/租户覆盖、TP-08 消耗池声明、M4 映射钩子、Customizing `doc_conversion` 组件）与 2026-12-22 缺口复审，把缺口细化为可执行的目标契约、数据模型、接口、实施切片与验收矩阵。
-> 单一事实：代码/配置/迁移/schema > ADR > 本 spec > TODO/派生摘要；文中新增对象、字段、接口、错误码均为**目标契约**，落码前先更新对应 owner；不复制既有 owner 的第二份口径。
+> 单一事实：代码/配置/迁移/schema > ADR > 既有 owner spec > 本 spec > TODO/派生摘要；文中新增对象、字段、接口、错误码均为**目标契约**，落码前先更新对应 owner；不复制既有 owner 的第二份口径。
 
 ---
 
@@ -24,18 +24,22 @@
 |---|---|---|
 | 单据流边事实模型、未结量、冲销/补偿边 | `meta/core/doc_flow_schema.py`、`doc_flow_reversal.py`、`doc_flow_conversion.py` | 只读继承，不改边模型与冲销语义 |
 | 规则模型 typed decision / 扩展包通用 ALM | `docs/adr/ADR-0002-rule-package-alm-boundary.md`、`ADR-0004` | 不把 `doc_conversion` 塞进 typed decision；复用包账本 |
-| 自定义传输与 Doc Conversion 边界 | `docs/adr/ADR-0003-customizing-transport-and-doc-conversion-boundary.md` | 遵守“不建 `doc_type_copy_control` 平行表/引擎” |
-| 分层配置交付/包/种子/发布列车 | `docs/specs/spec-layered-config-delivery-ai-coding-2026-12-19.md` | 复用 `customizing_package` / 账本 / 计划应用机制 |
+| 自定义传输与 Doc Conversion 边界 | `docs/adr/ADR-0003-customizing-transport-and-doc-conversion-boundary.md` | 遵守“不建 `doc_type_copy_control` 平行表/引擎”；ADR 第 11 行“`doc_flow_rule` 无 tenant_id”为 CD-3 前历史现状，代码/ schema 已由 v621 更新 |
+| 分层配置交付/包/种子/发布列车 | `docs/specs/spec-layered-config-delivery-ai-coding-2026-12-19.md` §3/§7/§9/§14 | 复用 `customizing_package` / 账本 / 计划应用/种子 preserve 语义；`doc_conversion` 组件与依赖顺序以该 spec 为准，本文只做 DocFlow 域演进 |
+| Document Conversion / Copy Control 归一与 CAP-10 | `docs/specs/spec-rule-model-evolution-2026-12-18.md` §15.15 | 继承“`doc_flow_rule` = Document Conversion/Copy Control 配置侧，不建平行引擎”；其 §M3 中“doc_flow 只读”是规则模型 trace 场景边界，本文不改该边界，只补 DocFlow 自身配置能力 |
+| DocFlow 现有运行时与 M4 映射链边界 | `docs/specs/spec-integration-module-2026-11-15.md` §4.4/§5.2、`meta/core/doc_flow_mapping_hooks.py` | 保留同应用/同库/同事务前提，**不把 DocFlow 上升为异步集成平台或独立平台模块**；本文“平台能力”仅指跨租户配置治理；M4 `condition/transform/lookup_ref` 语义不变，仅将 `check_hook/map_hook/create_hook` 三列定义为代码扩展 hook 并在 S5 激活 |
+| DocFlow 规则/码表/运行 owner | `meta/schemas/doc_flow_rule.yaml`、`meta/core/doc_conversion_contract.py`、`doc_flow_rule_store.py`、`doc_flow_derive_engine.py`、`doc_flow_lookup_store.py` | 只引用其现有契约；目标改造落回对应 owner，本文不复制实现细节/DDL 列清单 |
 | BO 元数据/自定义字段/校验器/权限 | `meta/schemas/*.yaml`、`meta/core/schema_generator.py`、平台权限/租户守卫 | 只使用既有 BO 元数据与权限能力 |
 | Migration 契约/门禁 | `meta/core/migration_policy.py`、`metadata_gate.py`、`tools/migration_lint.py` | 新表/改表按既有 6 契约函数与门禁 |
-| 当前 DocFlow 基础能力冻结 | `docs/specs/spec-integration-module-2026-11-15.md`、`docs/specs/plan-integration-p1p2-2026-11-16.md` | 本文在其上补齐，不推翻既有形态 |
+| 当前 DocFlow 基础能力与阻塞记录 | `docs/specs/plan-integration-p1p2-2026-11-16.md` §3.4、`docs/specs/spec-integration-module-2026-11-15.md` | 本文在其上补齐，不推翻既有形态；启动覆盖阻塞按该计划记录为目标整改点 |
 
 **明确非目标**：
 
 - 不新建 `doc_type_copy_control` 平行表/第二套转换引擎；
-- 不允许租户上传任意 Python/JS 脚本；hook 只能是平台注册表内的代码扩展；
+- 不改变 `spec-integration-module-2026-11-15.md` 的运行边界：DocFlow 仍是同应用/同库/同事务的业务域能力，**不升级为异步集成平台/独立平台模块**；本文“平台能力”仅指跨租户配置治理；
+- 不允许租户上传任意 Python/JS 脚本；hook 只能是平台注册表内的代码扩展，且 Customizing 包只携带 hook 引用 ID、不携带代码；
 - `doc_flow_edges` 仍是 append-only 运行事实，不进配置包；
-- 不把 `doc_conversion` 改造成通用 BPM/公式平台；不重写冲销/补偿/未结量；
+- 不把 `doc_conversion` 改造成通用 BPM/公式平台；不重写冲销/补偿/未结量；不改变 M4 的 `condition/transform/lookup_ref` 语义；
 - 不一次性重写全部 `create_from_*` 专属服务。
 
 ### 0.3 不变式
@@ -47,6 +51,7 @@
 5. **租户隔离**：规则、码表、版本、审计按 `tenant_id` 隔离；租户覆盖不得读取/改写其他租户数据。
 6. **边事实不变**：新增规则能力只改变“如何计算/创建目标单据”，不改变 `doc_flow_edges` 的 append-only 事实模型、冲销边与未结量语义。
 7. **兼容旧路径**：既有 `/derive`、`/rules`、`/edges`、`/trace` 与 Customizing `doc_conversion` 旧包继续可用；新字段/接口 additive。
+8. **既有边界/owner 继承**：CD-3 的 `doc_flow_rule` schema/v621/contract/package component 基线不回退；本文新增 seed/版本/码表/策略能力复用既有种子、包账本与业务域边界，不造第二套；包级审计仍归 Customizing/包交付 owner，本文补规则级版本/审计/回滚。
 
 ---
 
@@ -72,7 +77,7 @@
 |---|---|---|---|
 | G1 | `check_hook/map_hook/create_hook` 存在于 `doc_flow_rule` schema/DDL/contract，但 `doc_flow_derive_engine.py` 只执行 `condition/transform/lookup_ref`；`app_loader.py` 标注 Phase 1 留空列位 | 声明合法但运行期不生效，管理层/使用方被误导 | §4.3 |
 | G2 | 平台默认规则内容目前主要散落在迁移（如 `v279/v289/v363`；仓库内未发现 `app.yaml` 声明 `doc_flow`）；但 `app_registry._prepare_doc_flow` 保留“应用声明 `doc_flow.enabled` 时 upsert 规则”的启动路径，会覆盖声明字段（不改 `status`）；`plan-integration-p1p2-2026-11-16.md` §3.4 已记录重启覆盖阻塞 | 无单一版本化规则基线；只要应用声明规则，直接修正就会被启动冲掉 | §4.1 |
-| G3 | `doc_flow_api.py` 仅 `GET /rules`、`GET /sources`、`POST /derive`、`GET /edges`、`GET /trace`；前端仅有 `DocFlowDerivePanel.vue`、`DocFlowSourcePicker.vue`、`DocFlowTracePanel.vue`（`src/services/domain/X1/docFlowService.js`） | 无规则保存/校验/试算/状态/回滚 API 与 Copy Control 规则工作台；`publish_rule` 直接 upsert，无版本/审计 | §4.2、§4.5 |
+| G3 | `doc_flow_api.py` 仅 `GET /rules`、`GET /sources`、`POST /derive`、`GET /edges`、`GET /trace`；前端仅有 `DocFlowDerivePanel.vue`、`DocFlowSourcePicker.vue`、`DocFlowTracePanel.vue`（`src/services/domain/X1/docFlowService.js`） | 无规则保存/校验/试算/状态/回滚 API 与 Copy Control 规则工作台；直接 `publish_rule`/`set_rule_status` 无规则级 draft/版本/回滚/审计（包级账本只覆盖包 apply） | §4.2、§4.5 |
 | G4 | `doc_flow_lookup_store.py` 手写 `CREATE TABLE`；无 schema YAML、无 `tenant_id`；`customizing_package.py` 的 `doc_conversion` 仅覆盖 `doc_flow_rule` | 码表不可租户覆盖、不可打包、漂移；`lookup_ref` 只校验非空码表名 | §4.4 |
 | G5 | `doc_conversion_contract.py` 未校验 `pool`、`target_line_bo`、`head_fk_field`、`display_fields`；表达式只做语法检查；无规则冲突检测与试算 | 错配置可发布，运行期才暴露；无法安全自服务配置 | §4.2 |
 | G6 | `doc_flow_rule_store.py` 保留手写 `RULE_TABLE_DDL`/`_ADDED_COLUMNS`；`v621` 另有一份 DDL；YAML schema 一份 | 新增字段需改多处，存在漂移风险 | §4.6 |
@@ -144,6 +149,7 @@ rules:
 - 工具：`python -m meta.tools.doc_flow_rule_seed --check|--apply [--sync] [--json]`
   - `--check`：只读比对声明目录与 DB 平台基线，缺失/字段漂移返回 1 并输出机器可读差异；
   - `--apply`：仅插入不存在规则（幂等）；`--sync` 显式把声明目录同步到平台基线（记录 revision/审计）；未给 `--sync` 不覆盖运行态既有规则；
+  - 复用 `spec-layered-config-delivery-ai-coding-2026-12-19.md` 既有种子契约：dry-run/幂等/默认 preserve-skip、显式 replace/delete 才可覆盖并需审批审计；不新造第二套种子发布语义；
   - 该工具不自动在应用启动执行；发布流程显式调用。
 - **启动行为**：`app_registry._prepare_doc_flow` 不再对已存在规则 `upsert_rules` 覆盖声明字段；只保留能力/pool 校验与缺省检查（若发现 app.yaml 内联规则且与基线冲突，输出告警并拒绝覆盖；迁移期一次性转换内联规则到声明目录）。
 - **解析语义**：租户覆盖为整条规则快照，不做逐字段隐式合并；发布租户覆盖时必须通过完整校验；删除/弃用租户覆盖后回落到平台基线。
@@ -200,6 +206,8 @@ rules:
 
 **兼容**：已有内置空值/缺省 hook 如无需执行可不注册；旧规则无 hook 字段保持原行为。
 
+**包与既有边界**：Customizing `doc_conversion` 包只携带规则配置与 hook 引用 ID，不携带 hook 实现/脚本；接收端缺少对应注册项时 apply/validate fail-closed。M4 三钩子（`condition/transform/lookup_ref`）仍由 `meta/core/doc_flow_mapping_hooks.py` 执行，本文仅激活三个列级 code hook，不新建第二套 mapping 引擎；DocFlow 保持同应用/同库/同事务边界（见 §0.2）。
+
 ### 4.4 码表 `doc_flow_lookup` 元数据化（D3）
 
 **目标 schema**（新增 `meta/schemas/doc_flow_lookup.yaml`，字段以 YAML 为 owner）：
@@ -218,7 +226,7 @@ rules:
 - **解析语义**：读取某 `lookup_code` 时，平台行（tenant_id=0）为底，租户行按 `(source_value)` 覆盖/补充；`is_active=0` 的租户行显式屏蔽该键（返回缺失）；码表整体缺失/引用键缺失按规则错误处理（错误码 `DOC_FLOW_LOOKUP_MISSING`，details 带 code/source_value）；
 - **迁移**：新迁移按 6 契约函数实现 SQLite/PG；旧表 `tenant_id` 补 0 并重建主键；回滚/verify 覆盖数据保留；
 - **CRUD/接口**：服务层 `list_lookup_codes(tenant)`、`get_lookup_map(code, tenant)`、`replace_lookup_code(code, rows, tenant)`、`upsert_lookup_values(rows, tenant)`；对外 API 见 §4.5；
-- **Customizing 包**：`customizing_package.py` 的 `doc_conversion` component 增加 `doc_flow_lookup` schema/entity；导出包含码表行；应用顺序固定 **lookup → rule**，回滚逆序；包校验需检查引用的 lookup_code 在合并后存在；旧包没有 lookup 数据保持兼容。
+- **Customizing 包**：`customizing_package.py` 的 `doc_conversion` component 增加 `doc_flow_lookup` schema/entity；导出包含码表行；component 内应用顺序固定 **lookup → rule**，回滚逆序；包校验需检查引用的 lookup_code 在合并后存在；旧包没有 lookup 数据保持兼容。组件间仍遵守 `spec-layered-config-delivery-ai-coding-2026-12-19.md` 既有依赖顺序（`type_dictionary → attribute_dictionary → numbering/control_parameter → line_type_assignment/doc_conversion → rule_model`），不新造第二套拓扑。
 
 ### 4.5 生命周期、管理 API、权限与 UI（D4/D6）
 
@@ -250,6 +258,7 @@ published(revision) --rollback--> 新 version_no 复制旧 snapshot 并发布
 - 不允许直接改 `doc_flow_rule` 生效行绕过 revision（平台 seed 除外，须写 revision/审计；测试可用 helper）；
 - 发布必须经过完整 `validate_rule_definition`；并发发布用 `expected_version`/唯一键冲突返回 `409 DOC_FLOW_RULE_VERSION_CONFLICT`；
 - 每次 publish/deprecate/rollback/lookup 变更写既有 `audit_log`（如可用）或统一审计事件：actor、tenant、resource_type=`doc_flow_rule`/`doc_flow_lookup`、resource_id、action、before_hash/after_hash、revision/version、package_ref（若有）。
+- **与包级账本分工**：Customizing 包 apply/rollback 的 `package_deployments` 账本与审计由 `rule_package_delivery_service`/`customizing_package` owner 负责，本文不复制；本文新增的是**规则级**修订/审计/回滚，事件可带 `package_ref` 关联包账本；包适配器字段仍从 schema owner 派生，不复制 DDL 列清单。
 
 **API（`/api/v2/doc-flow`，目标契约）**：
 
