@@ -1,11 +1,13 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 625 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 626 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (490)
+## （根目录） (491)
 
+- [企业级主数据治理与跨域边界实施规格（EM-P0 / EM-P1）](spec-masterdata-enterprise-followup-2026-12-18.md) · 696 行 · 2026-12-22
+- [主数据对象模型单一事实实施规格（Domain SSOT，2026-12-22）](spec-masterdata-domain-ssot-2026-12-22.md) · 378 行 · 2026-12-22
 - [研究：项目管理（PS）主数据与治理 —— 头部产品对比](research-ps-masterdata-head-products-2026-12-21.md) · 190 行 · 2026-12-22
 - [交易业务数据通用治理与智能体原生门禁实施规格（TBG-P0 / TBG-P1，2026-12-21）](spec-transaction-governance-2026-12-21.md) · 703 行 · 2026-12-21
 - [Spec：多租户 SaaS Transport 控制面与 AI Agent 治理能力细化方案（2026-12-20）](spec-saas-transport-agent-governance-2026-12-20.md) · 1319 行 · 2026-12-21
@@ -37,7 +39,6 @@
 - [全渠道供应链对象统一架构（OMS / 零售 / 电商）](spec-oms-supply-chain-unified-architecture-2026-12-06.md) · 4123 行 · 2026-12-18
 - [生产执行（MES）主数据待办实施规格（PE-M1～PE-M8）](spec-mes-masterdata-followup-2026-12-18.md) · 785 行 · 2026-12-18
 - [MES 主数据实现规格（P1 / P2）](spec-mes-masterdata-2026-11-24.md) · 789 行 · 2026-12-18
-- [企业级主数据治理与跨域边界实施规格（EM-P0 / EM-P1）](spec-masterdata-enterprise-followup-2026-12-18.md) · 696 行 · 2026-12-18
 - [商品主数据（零售口径）Spec — 变体 · 条码 · 包装换算 · 称重 · 可售范围](spec-item-master-data-2026-12-13.md) · 615 行 · 2026-12-18
 - [HCM 基础主数据与入转调离：实施规格](spec-hcm-core-master-data-hire-transfer-exit-2026-12-08.md) · 648 行 · 2026-12-18
 - [财务费控与差旅费用管理（Expense Control / T&E）实施规格](spec-finance-expense-control-2026-12-18.md) · 1861 行 · 2026-12-18

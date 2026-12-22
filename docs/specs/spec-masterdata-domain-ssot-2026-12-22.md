@@ -1,0 +1,378 @@
+# 主数据对象模型单一事实实施规格（Domain SSOT，2026-12-22）
+
+> 状态：规格细化（待评审；P0/P1 尚未实施，2026-12-22）
+> 范围：主数据对象身份与角色模型、跨对象关系/FK 契约、被引用目标治理边界、主数据与交易对象依赖方向
+> 非目标：不重做 `master_data_profile`、`masterdata_scope`、registry 等治理元数据（另见上游主数据治理规范）；不物理合并 `org` / `org_unit`（遵循 `spec-org-domain-unification-2026-12-18.md` 与 OD-P4-5 评估结论）；不重写既有业务服务与数据库迁移
+> 上游依据：
+> - `docs/specs/spec-masterdata-enterprise-followup-2026-12-18.md`
+> - `docs/specs/spec-org-domain-unification-2026-12-18.md`
+> - `docs/specs/research-org-unit-consolidation-assessment-2026-12-19.md`
+> - 当前 schema 关系基线（632 schemas / 105 个主数据对象 / 165 条声明关系）
+> 基线提交：`496c8119`（本规格为设计文档，不改运行时代码）
+
+---
+
+## 0. 实现契约摘要（≤50 行）
+
+```text
+1. 本规格约束的是对象模型与关系本身，不是 profile/scope/registry 等治理元数据。
+   目标：每个业务实体只有一个 canonical 对象；其他对象只能通过明确关系引用它，
+   不得复制可漂移的身份字段，不得用同义对象并行承载同一主数据。
+2. 身份与角色分层：
+   - 外部主体 canonical = party（自然人/法人/组织）；
+   - customer_account / vendor_account / carrier / employee / resource 等为角色或账户，
+     必须有且只有一个明确的主体引用；
+   - 角色对象不得再以 name/code 作为主体真源；确需展示快照必须标注 snapshot 语义；
+   - party.merged_into_party_id 合并重定向必须能被所有角色引用解析。
+3. 人/账号链固定为：party -> person_profile -> employee（任职角色），
+   user 是系统账号并绑定 party；禁止 employee.name / user.display_name 成为独立身份源。
+4. 组织模型遵循 OD 规格：org（安全/运营）与 org_unit（HCM 人事）分表并存、不合并；
+   法人 canonical = orgs.org_kind='legal_entity'（org_legal_entity 为派生视图）；
+   关系名必须与目标类型一致，禁止 org_unit 命名却指向 org。
+5. 所有主数据关系必须满足关系契约：
+   - cardinality 为合法字符串枚举 N:1 / 1:N / 1:1 / N:N（禁止 YAML 未加引号导致 1:1 -> 61）；
+   - target 必须存在；source_field / target_field 必须存在；
+   - 多态目标（如 location）必须声明 target_constraint（字段+允许值）；
+   - 每个 *_id 外键字段必须有 relations 声明，或字段级 relation_exempt_reason。
+6. 主数据只能指向 master / reference / config 主数据；默认方向是交易 -> 主数据。
+   主数据反向引用交易对象必须消除，或登记为 reference_kind=evidence_snapshot 的只读例外。
+7. 被主数据引用的核心对象（tax_classification、region、storage_condition、
+   type_definition、line_type、uom_group、person_profile、address、party_relation、
+   expense_category 等）必须明确治理归属：纳入主数据/参考数据目录，或显式豁免并指定 owner。
+   悬空关系（category、site）必须补齐目标对象或删除/改名关系。
+8. 新增自动化门禁 MD-REL-01..09 / MD-DEP-01 / MD-ID-01，优先接入 schema_lint 或
+   masterdata_relation_lint，并由 masterdata_meta_gate 聚合；pre-commit 只阻断本次新增违规，
+   存量违规进入带 owner/到期日的基线并清零。
+9. 分批实施：P0 先修关系契约缺陷与 equipment 等缺失关系、身份角色收敛；
+   P1 再处理组织关系对齐、多态 location、product/item 边界与引用目标治理；
+   P2 收敛反向交易依赖和历史重复字段。
+10. 验收：relation lint 0 新增违规；21 个无关系 FK 对象清零（补齐关系或显式豁免）；
+    悬空关系清零；主数据 -> 交易例外仅剩白名单；相关回归测试与 masterdata_meta_gate 全绿。
+```
+
+---
+
+## 1. 背景与单一事实定义
+
+### 1.1 为什么要从对象模型而不是元数据层面约束
+
+`master_data_profile`、`masterdata_scope`、registry 已解决“哪些对象被纳管、谁负责、如何变更审计”。但即使对象都登记为主数据，如果对象模型本身存在以下问题，仍然会出现事实不一致：
+
+1. 同一实体在两个对象中各有 `name/code`，两边可独立修改；
+2. 一个对象通过字段命名暗示关系，但没有声明关系；
+3. 主数据引用不存在的对象或未治理对象；
+4. 主数据配置反向依赖交易单据，生命周期互相耦合；
+5. 关系声明本身基数、目标、字段错误，校验被静默绕过。
+
+### 1.2 术语
+
+| 术语 | 定义 |
+|---|---|
+| Canonical object | 某业务概念的权威对象，其他对象只能引用，不得平行复制其身份字段 |
+| Identity | “是谁”：party、org/org_unit、item、equipment、location 等 |
+| Role / Account | “以什么身份参与业务”：customer_account、vendor_account、carrier、employee、resource 等 |
+| Reference data | 被主数据引用的字典/分类/参考实体，如 tax_classification、region、storage_condition |
+| Relation contract | 关系声明必须满足的结构与语义约束：目标、字段、基数、目标类型、依赖类别 |
+| Polymorphic target | 同一张表承载多个角色/类型（典型：location） |
+| Evidence snapshot | 主数据为保留来源凭证而保存的交易实例引用；只读、不可反向驱动主数据生命周期 |
+
+### 1.3 现状审计基线（2026-12-22）
+
+- 主数据对象 105 个，共声明关系 165 条：N:1 160、1:N 3、1:1 1、异常 1。
+- 22 个关系目标不是主数据画像对象；其中 `category`、`site` 无对应 schema 对象。
+- 21 个主数据对象存在 `*_id` 字段但没有任何 `relations` 声明。
+- 至少 6 条主数据对象指向交易/单据对象的反向关系。
+- 关系定义缺陷 3 类：
+  - `carrier_to_party.cardinality` 为整数 `61`；
+  - `supplier_qualification` 的 `category` / `site` 目标不存在；
+  - `org_hierarchy_def_to_creator.source_field=created_by` 不在字段列表；
+  - `resource_group_to_org_unit` 名为 org_unit 但 `target: org`。
+
+---
+
+## 2. 规范规则
+
+### 2.1 身份与角色分层（MD-ID）
+
+**MD-ID-01（MUST）**：外部主体身份唯一真源为 `party`；`customer_account`、`vendor_account`、`carrier` 等主体角色必须声明到 `party`（或 `party_relation` 并最终解析到 party）的显式关系。
+
+**MD-ID-02（MUST）**：角色对象不得把主体 `name/code` 作为独立可变真源。
+- 若 API 需要展示，使用关联查询或派生 DTO；
+- 若为性能/审计保留快照，字段必须标注快照语义（如字段描述或 `snapshot_source: party.name`），并且不得反向写回主体；
+- lint 对“有主体关系的角色对象同时定义未标注的 `name/code`”告警。
+
+**MD-ID-03（MUST）**：自然人身份链固定为 `party -> person_profile -> employee`：
+- `person_profile.party_id` 唯一指向 party；
+- `employee.person_profile_id` 必须存在并由 person_profile 解析 party；
+- `employee` 不再以自身 `name` 作为外部展示/对账真源；
+- `user.party_id` 作为系统账号绑定；`employee.user_id` 为可选的账号关联；
+- `project.manager_user_id` 明确为“系统负责人账号”；如需业务负责人，单独使用 employee/组织角色关系。
+
+**MD-ID-04（MUST）**：`resource` 必须声明唯一的主体判别与引用约束：
+- 使用 `resource_kind`（employee / equipment / party / contractor_group 等）表达语义；
+- 每种 kind 只允许指向对应目标，互斥关系由字段约束或服务校验保证；
+- 禁止同时填写多个主体引用而无约束（当前存在 `party_id` / `person_ref` / `external_worker_id` / `transport_equipment_group_id` 并存）。
+
+**MD-ID-05（MUST）**：Party 合并（`party.merged_into_party_id`）必须定义统一解析规则：
+- 新引用禁止指向已合并 party；
+- 角色对象在合并后通过统一 helper 解析到存活 party；
+- 合并不得静默删除角色历史，必须保留可追溯性。
+
+### 2.2 组织模型对齐（MD-ORG）
+
+**MD-ORG-01（MUST）**：遵循 `spec-org-domain-unification-2026-12-18.md`，保留 `org`（安全/运营组织）与 `org_unit`（HCM 人事组织）分表、分型并存，本规格不做物理合并。
+
+**MD-ORG-02（MUST）**：法人 canonical 为 `orgs.org_kind='legal_entity'`；`org_legal_entity` 是派生视图，不得作为可写主数据对象。其他对象引用法人时须明确目标为：
+- `org` + `target_constraint: {field: org_kind, values: [legal_entity]}`，或
+- 通过带语义说明的机构角色字段引用，禁止依赖未声明视图字段。
+
+**MD-ORG-03（MUST）**：关系名称必须与目标类型一致。`resource_group_to_org_unit` 的 source 为 `org_unit_id`，必须指向 `org_unit` 或按 `org` 语义改名；禁止名实不符。
+
+**MD-ORG-04（MUST）**：管理者引用区分语义，禁止互写：
+- 组织负责人：`org_role_assignment` 为业务真源，`org.manager_id` / `org_unit.manager_employee_id` 遵循 OD 规格投影规则；
+- 岗位汇报线：`position` / `position_hierarchy_edge`；
+- 角色对象中的 `manager_employee_id`（如 store_profile）必须显式指向 employee 并遵守员工生命周期。
+
+### 2.3 物品、产品与位置（MD-ITEM / MD-LOC）
+
+**MD-ITEM-01（MUST）**：`item` 为物品主数据 canonical。必须明确 `product` 的领域定位：
+- 方案 A（推荐）：`product` 为销售目录/展示层，必须通过 `item_id` 引用 item，只保留展示属性，不得把 `name/code` 当独立物品主数据；
+- 方案 B：若 `product` 为独立业务对象，补跨界关系与清晰边界，禁止与 item 互相复制可编辑字段；
+- 在决策落定前，任何新模块不得同时以 `product` 与 `item` 建立并行物品引用。
+
+**MD-LOC-01（MUST）**：`location` 作为多态主数据，每个引用它的角色关系必须声明目标类型约束（或由显式角色表约束），例如：
+
+```yaml
+- id: item_listing_to_location
+  type: reference
+  target: location
+  source_field: location_id
+  target_field: id
+  cardinality: N:1
+  target_constraint:
+    field: location_type
+    values: [warehouse, store]
+```
+
+**MD-LOC-02（MUST）**：地址模型统一：`address` 为共享地址实体，`party_address` 为 party 地址角色；`location.address_id` 等直连地址必须明确场景（站点/仓库地址），不得再新建第三套地址主数据。
+
+### 2.4 被引用目标的治理边界（MD-TARGET）
+
+**MD-TARGET-01（MUST）**：被主数据引用的核心/参考对象必须落入以下三类之一：
+1. 正式主数据/参考数据对象（纳入 `master_data_profile` 与治理 scope）；
+2. 系统对象（如 `org_legal_entity` 视图、`key_schema`），必须显式声明不可写/派生属性；
+3. 明确豁免对象（登记 owner、原因、到期复核日）。
+
+**MD-TARGET-02（MUST）**：关系目标必须存在。当前两个悬空关系必须在 P0 解决：
+- `supplier_qualification_to_category` → `category`
+- `supplier_qualification_to_site` → `site`
+处理方式只能是：补齐目标 schema、改指向真实对象、或删除/改名关系，不允许保留悬空 target。
+
+**MD-TARGET-03（MUST）**：当前待裁定的被引用核心对象清单：
+
+| 目标对象 | 当前来源数 | 建议处置 |
+|---|---:|---|
+| `tax_classification` | 4 | 纳入参考/主数据目录（财务/税务域） |
+| `region` | 2 | 纳入参考数据（平台/区域） |
+| `storage_condition` | 1 | 纳入参考数据（仓储域） |
+| `type_definition` | 1 | 纳入配置主数据（文档/类型域） |
+| `line_type` | 1 | 纳入配置主数据 |
+| `uom_group` | 1 | 纳入参考数据（财务/uom 侧） |
+| `person_profile` | 2 | 纳入核心身份对象（与 party 链绑定） |
+| `address`、`party_address` | 2+ | 明确地址唯一入口与角色 |
+| `party_relation` | 1 | 纳入 party 关系治理 |
+| `expense_category` | 1 | 纳入费控配置主数据 |
+| `org_legal_entity` | 4 | 按 MD-ORG-02 作为派生视图，引用指向 org + 类型约束 |
+
+### 2.5 主数据与交易依赖方向（MD-DEP）
+
+**MD-DEP-01（MUST）**：默认依赖方向为 `transaction -> master data`；主数据只允许引用 master / reference / configuration 对象。
+
+**MD-DEP-02（MUST）**：主数据不得直接引用交易实例（`business_document`、`business_object` 交易等）。当前须处理的反向边：
+
+| 源对象（主数据/配置） | 目标对象 | 当前语义 | 目标处置 |
+|---|---|---|---|
+| `promotion_rule` | `promotion` | 促销规则引用促销单据 | 改为 promotion 引用 rule，rule 不持有 promotion_id |
+| `rebate_accrual_calendar` | `rebate_accrual` | 返利计提日历引用计提实例 | 计提引用日历/合同，日历去掉 accrual_id |
+| `rebate_settlement_calendar` | `rebate_settlement` | 结算日历引用结算单据 | 结算引用日历/合同，日历去掉 settlement_id |
+| `supplier_qualification` | `supplier_lifecycle_process` | 资格记录保存来源/撤销流程 | 改为流程引用资格，或降级为带标注的 evidence snapshot |
+| `config_rule` | `item_structure` | 配置规则引用结构业务对象 | 确认结构是否为配置对象；若为业务对象则反转引用 |
+| `rebate_eligibility` | `key_schema` | 资格引用键定义 | `key_schema` 声明为系统/配置参考对象并纳入目标清单 |
+
+**MD-DEP-03（SHOULD）**：若业务确需从主数据追溯来源单据，使用 `reference_kind: evidence_snapshot` 显式标注，字段只读、不参与业务校验、不因来源单据删除而级联删除；并登记到白名单。
+
+### 2.6 关系契约（MD-REL）
+
+每条 `relations` 声明必须满足：
+
+| 规则 | 要求 | 当前违规示例 |
+|---|---|---|
+| MD-REL-01 | `cardinality` 必须是合法字符串枚举（`N:1`/`1:N`/`1:1`/`N:N`），禁止数字/布尔/空 | `carrier_to_party` 为 `61` |
+| MD-REL-02 | `target` 必须存在于 schema 对象 | `supplier_qualification -> category/site` |
+| MD-REL-03 | `source_field` 必须存在于源对象字段；`target_field` 必须存在于目标对象字段 | `org_hierarchy_def_to_creator.created_by` 不存在 |
+| MD-REL-04 | 多态目标必须提供 `target_constraint`（字段+允许值），由服务/DB 校验 | location 全部角色关系目前无约束 |
+| MD-REL-05 | 主数据对象的每个 `*_id` 外键字段必须有 `relations` 声明，或字段级 `relation_exempt_reason` | 21 个对象存在未声明 FK 字段 |
+| MD-REL-06 | 关系名/语义必须与目标一致；同一 source_field 不得声明冲突目标 | `resource_group_to_org_unit -> org` |
+| MD-REL-07 | 角色对象的主体关系必须唯一、显式、可解析 | `customer_account/vendor_account` 未声明 party/party_relation 关系 |
+| MD-REL-08 | 关系 id 在全局或对象内唯一，禁止重复声明 | 建立自动校验，当前未发现重复 |
+| MD-REL-09 | 关系目标必须可分类为 master/reference/config/system/document/transaction，供依赖检查使用 | 需要目标对象分类清单/覆盖表 |
+
+**关系 YAML 写法约束**：所有 `cardinality` 值必须加引号；建议在 schema lint 解析前先做类型校验，错误信息给出对象/关系 id。
+
+---
+
+## 3. 自动化门禁设计
+
+### 3.1 新增检查项
+
+建议新增 `meta/tools/masterdata_relation_lint.py`（或在 `schema_lint.py` 扩展关系规则），统一检查：
+
+| 规则 ID | 检查内容 | 级别 |
+|---|---|---|
+| `MD-REL-01` | 基数枚举/类型 | ERROR |
+| `MD-REL-02` | target 存在 | ERROR |
+| `MD-REL-03` | source/target 字段存在 | ERROR |
+| `MD-REL-04` | target_constraint 合法且目标字段存在 | ERROR |
+| `MD-REL-05` | profile 对象 FK 字段有 relation 或 exempt reason | WARN→P0 后 ERROR |
+| `MD-REL-06` | 关系名/目标一致性（org_unit 等显式规则） | ERROR |
+| `MD-REL-07` | 角色对象主体关系与 name/code 复制检查 | WARN（P0 后 ERROR） |
+| `MD-REL-08` | 重复 relation id/source_field 冲突 | ERROR |
+| `MD-REL-09` | 目标对象治理分类可解析 | ERROR |
+| `MD-DEP-01` | 主数据 → 交易反向边（白名单除外） | ERROR |
+| `MD-ID-01` | party 合并/身份链解析检查（服务级单测 + schema 约束） | ERROR |
+
+### 3.2 聚合与基线
+
+- 输出格式与 `schema_lint` 一致；新增检查由 `masterdata_meta_gate` 聚合展示（作为新增 gate 或并入现有 schema lint 段）。
+- pre-commit 只校验本次 staged 变更涉及的 schema/service（复用 `--changed-only` 模式）；全量扫描由 `agent_done`/CI 执行。
+- 存量问题优先修复，不以冻结基线为长期方案；若短期需基线，每条必须含 `rule_id|object|relation|owner|reason|expire_date`，到期后自动变为 ERROR。
+- `agent_done --tests ...` 要求作为交付证据；禁止跳过 hook 或使用 `--no-verify`。
+
+---
+
+## 4. 分阶段实施计划
+
+### P0：关系契约修复 + 身份角色收敛（先止血）
+
+**P0-1 修复关系定义缺陷**
+- 给 `carrier_to_party.cardinality` 改正为 `"1:1"`（若语义为单 partner）或 `"N:1"`，并添加 schema_lint 类型测试。
+- 修复 `org_hierarchy_def_to_creator.source_field`（补 `created_by` 字段或改为实际字段）。
+- `resource_group_to_org_unit` 明确 `target: org_unit` 或改名 `..._to_org`。
+- `supplier_qualification` 的 `category` / `site`：确认业务目标，补 schema 或改关系/删关系。
+- 补齐 `equipment` 及另外 20 个对象的关系声明（见附录 A.2），每个对象至少有 relation 或 `relation_exempt_reason`。
+- 给所有 `cardinality` 引号化/枚举校验，先跑全量清零。
+
+**P0-2 身份与角色关系收敛（先增关系，不破坏兼容）**
+- `customer_account` / `vendor_account`：按开放决策 CO-1 落定 `party_id` 或 `party_relation_id` 权威关系；补关系声明和回填脚本入口；`name` 标为展示快照/后续移除，不新增独立写入入口。
+- `carrier`：保留角色属性，`code/name` 标 `snapshot_source` 或改由 party 投影；补基数修复后的关系声明。
+- `employee/person_profile/user`：补 `employee -> person_profile -> party`、`employee -> user`、`user -> party` 关系和删除/禁写非法旁路；测试身份链解析。
+- `resource`：确定 `resource_kind` + typed subject constraint；补关系约束测试。
+- 记录 Party 合并解析行为并补服务单测。
+
+**P0 出口标准**
+- `masterdata_relation_lint` 0 ERROR；
+- `equipment` 等 21 个对象：有 FK 必有 relation 或 exempt_reason（基线 0）；
+- 悬空关系 0；`carrier` 基数异常 0；
+- 相关 schema/迁移/服务测试通过，`masterdata_meta_gate --strict` 通过。
+
+### P1：组织关系对齐、多态位置、同义对象与引用目标治理
+
+**P1-1 组织关系对齐（不违反 OD 分表决策）**
+- 依据 OD 规格补齐 `org` / `org_unit` / `org_legal_entity` 引用约束和文档；
+- `party_relation.le_org_id`、`asset_financial_link`、`benefit_*` 等法人引用统一使用 MD-ORG-02 规则；
+- 组织负责人/岗位汇报线/员工 manager 引用分别按 OD 语义归属，不互写。
+
+**P1-2 物品/产品边界与多态 location**
+- 完成 CO-4 `product` vs `item` 决策并落关系/清理路径；
+- 为所有指向 location 的角色关系补 `target_constraint`（附录 A.1 之外的全量清单由 lint 输出）；
+- 统一 address / party_address 路径，禁止新增第三套地址主数据。
+
+**P1-3 引用目标治理**
+- 对附录 A.3 的 10 类 master-like 目标逐项落定：纳入主数据/参考目录（使用 `master_data_onboard --reason ...`）或登记豁免；
+- 为 `org_legal_entity` 类型视图、`key_schema` 等系统对象补只读/不可写声明；
+- 完成 `category` / `site` 语义对象的最终处置。
+
+### P2：反向交易依赖清理与历史字段收口
+
+- 按 MD-DEP-02 逐项反转或降级 6 条主数据→交易关系；涉及 API/DB 变更需走兼容双读/双写窗口与迁移校验。
+- 清除角色对象复制身份字段的写入入口，改为服务投影；如保留快照，补 snapshot 规范与失效逻辑。
+- 清理历史 `relation_id` 歧义、未使用的外部 worker/序列号引用等，建立长期回归测试。
+
+---
+
+## 5. 迁移与兼容性要求
+
+1. **组织不做物理合表**：严格遵循 `spec-org-domain-unification-2026-12-18.md`；本规格只补关系/类型约束和投影一致性，不改变权限语义。
+2. **先加约束后收口**：所有新 FK/关系先以可空列或显式关系声明落地，回填校验通过后再升级为必填/强约束；禁止直接删列造成历史数据不可解释。
+3. **双写窗口**：身份角色字段（name/code/customer_account.relation_id）与反向交易引用在过渡期允许读旧/写新校验，窗口结束前必须有 parity 报告与回滚开关。
+4. **合并/归档**：party 合并、角色停用、主数据归档时，所有入向关系必须按统一解析策略处理；禁止留下悬挂引用。
+5. **禁止跳过门禁**：任何存量修复必须通过增量/全量 relation lint 与回归测试；不得以 `--no-verify` 绕过。
+
+---
+
+## 6. 验收标准与测试
+
+### 6.1 自动验收命令（预期）
+
+```text
+python -m meta.tools.masterdata_relation_lint --strict
+python -m meta.tools.schema_lint --json
+python -m meta.tools.masterdata_meta_gate --strict
+python d:\filework\test.py --root d:\filework\mgi-impl-worktree --file <related tests>
+python -m meta.tools.agent_done --root . --tests <related tests> --json test_temp/agent_done.json
+```
+
+### 6.2 验收指标
+
+- `MD-REL-01..09` 0 ERROR；
+- 主数据对象 `*_id` 外键字段 relation 覆盖率 100%（豁免需 reason + owner）；
+- 悬空 target 0；`category` / `site` 有明确 schema 或关系移除；
+- 主数据 → 交易反向边 0（白名单除外，且白名单有到期日）；
+- 角色对象 name/code 复制违规 0（快照字段必须标注）；
+- 身份链解析测试：party 合并、employee/person_profile/user 关联、resource subject 约束通过；
+- 组织相关测试遵循 OD 规格且不回归权限语义；
+- 所有既有主数据治理门禁（registry/gate/health）保持通过。
+
+---
+
+## 7. 开放决策（需评审确认）
+
+| 编号 | 决策问题 | 备选 | 建议 |
+|---|---|---|---|
+| CO-1 | `customer_account` / `vendor_account` 主体关系模型 | A: 直接 `party_id` + 可选 `party_relation_id`；B: 仅 `party_relation.role` | 推荐 A：角色账户直接绑定 party，relation 存跨主体关系上下文 |
+| CO-2 | 人/账号身份链 | A: party→person_profile→employee，user→party；B: employee 直接 party | 推荐 A；employee 直连 party 仅作兼容投影 |
+| CO-3 | `resource` 主体模型 | A: resource_kind + 单主体约束；B: 保留多字段由服务保证 | 推荐 A，先把互斥规则做成可校验约束 |
+| CO-4 | `product` 与 `item` 边界 | A: product 为展示/目录引用 item；B: product 为独立业务对象；C: 废弃 product | 推荐 A；先禁止新并行引用 |
+| CO-5 | 法人引用目标 | A: target `org` + `org_kind=legal_entity` 约束；B: target `org_legal_entity` 视图 | 遵循 OD：推荐 A，视图只用于查询/DTO |
+| CO-6 | `supplier_qualification` 的 `category` / `site` | 补 schema / 改指已有对象 / 删除关系 | 先查业务消费者后定，禁止继续悬空 |
+| CO-7 | 主数据→交易 evidence 引用 | A: 全部反转交易侧引用；B: 白名单 + evidence_snapshot | 推荐 A 为主；确实需要审计快照的登记 B |
+
+---
+
+## 附录 A：现状审计明细（基线 496c8119）
+
+### A.1 关系定义缺陷
+
+| 对象 | 关系 | 问题 |
+|---|---|---|
+| `carrier` | `carrier_to_party` | `cardinality` 为整数 `61`（YAML `1:1` 未引号） |
+| `supplier_qualification` | `supplier_qualification_to_category` | `target: category` 无 schema |
+| `supplier_qualification` | `supplier_qualification_to_site` | `target: site` 无 schema |
+| `org_hierarchy_def` | `hierarchy_def_to_creator` | `source_field: created_by` 不在字段 |
+| `resource_group` | `resource_group_to_org_unit` | 名称/source 指向 org_unit，但 target 为 `org` |
+
+### A.2 有 FK 字段但无任何 relations 声明的 21 个主数据对象
+
+`container_type`、`contract_type`、`equipment`、`equipment_bom_line`、`inventory_allocation_rule`、`location_class`、`measuring_point`、`org_functions`、`org_role_assignment`、`org_unit`、`pack_spec`、`position`、`rate_card`、`rate_record`、`rate_type`、`rebate_contract_type`、`skill_alias`、`skill_external_mapping`、`skill_proficiency_level`、`skill_relation`、`skill_requirement`（其中 `equipment` 最高优先：`org_id/location_id/parent_equipment_id/item_id/serial_number_id/source_receipt_line_id/source_inventory_txn_id/supplier_party_id/resource_id/life_uom_id` 全部无关系声明）。
+
+> 注：以上为脚本扫描结果；实施时逐字段确认哪些是真 FK、哪些是外部引用/快照，并为后者补 `relation_exempt_reason`。
+
+### A.3 关系目标不是主数据画像对象的清单
+
+- **master-like 待治理**：`address`、`tax_classification`、`region`、`storage_condition`、`type_definition`、`line_type`、`uom_group`、`person_profile`、`party_relation`、`expense_category`、`org_legal_entity`（视图）。
+- **交易/单据/系统目标**：`promotion`、`rebate_accrual`、`rebate_settlement`、`supplier_lifecycle_process`、`item_structure`、`work_definition_sequence`、`key_schema`、`enum_type`、`rebate_...` 等；按依赖方向规则逐项反转或登记证据快照。
+- **不存在目标**：`category`、`site`（P0 必修）。
+
+### A.4 当前反向交易依赖（MD-DEP-02 明细）
+
+`promotion_rule -> promotion`；`rebate_accrual_calendar -> rebate_accrual`；`rebate_settlement_calendar -> rebate_settlement`；`supplier_qualification -> supplier_lifecycle_process`；`config_rule -> item_structure`；`rebate_eligibility -> key_schema`。
