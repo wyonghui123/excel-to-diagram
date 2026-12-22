@@ -268,15 +268,13 @@ def _build_consumed_view_meta() -> MetaObject:
     红字分支（quantity_sign='red'）公式一次写对，Phase 2 激活——Phase 1
     恒 normal，等价于 Σ(quantity WHERE active)。
     """
+    from meta.core.doc_flow_metrics import signed_active_sum_sql
     sql = (
         "SELECT tenant_id, source_bo, source_id, source_item, pool, "
-        "SUM(CASE WHEN status='active' AND quantity_sign='normal' "
-        "         THEN quantity ELSE 0 END) "
-        "- SUM(CASE WHEN status='active' AND quantity_sign='red' "
-        "         THEN quantity ELSE 0 END) AS consumed_qty "
+        "{0} AS consumed_qty "
         "FROM doc_flow_edges "
         "GROUP BY tenant_id, source_bo, source_id, source_item, pool"
-    )
+    ).format(signed_active_sum_sql())
     return MetaObject(
         id="doc_flow_consumed_view",
         name="单据流已消耗量视图",

@@ -654,6 +654,63 @@ def _lookup_delete_view(lookup_code: str) -> Any:
     return _ok(data, '码表已删除')
 
 
+def _metrics_query_view() -> Any:
+    """[S9-1] 通用累计指标只读查询（批量/单条统一 envelope，零写入）。"""
+    payload = _json_payload()
+    if not isinstance(payload, dict):
+        return _fail('DOC_FLOW_METRIC_INVALID', '请求体必须是 JSON 对象', 400)
+    subjects = payload.get('subjects')
+    if not isinstance(subjects, list):
+        subjects = [payload.get('subject')]
+    for subject in subjects:
+        if isinstance(subject, dict):
+            denied = _forbidden(subject.get('bo'))
+            if denied is not None:
+                return denied
+    service = get_doc_flow_service()
+    try:
+        data = service.query_metrics(payload)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data)
+
+
+def _reversal_preview_view() -> Any:
+    """[S9-1] 逆向预检（零写入）。"""
+    payload = _json_payload()
+    if not isinstance(payload, dict):
+        return _fail('DOC_FLOW_METRIC_INVALID', '请求体必须是 JSON 对象', 400)
+    subject = payload.get('subject')
+    if isinstance(subject, dict):
+        denied = _forbidden(subject.get('bo'))
+        if denied is not None:
+            return denied
+    service = get_doc_flow_service()
+    try:
+        data = service.reversal_preview(payload)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data)
+
+
+def _returnable_preview_view() -> Any:
+    """[S9-1] 退货正向可退量预检（零写入）。"""
+    payload = _json_payload()
+    if not isinstance(payload, dict):
+        return _fail('DOC_FLOW_METRIC_INVALID', '请求体必须是 JSON 对象', 400)
+    subject = payload.get('subject')
+    if isinstance(subject, dict):
+        denied = _forbidden(subject.get('bo'))
+        if denied is not None:
+            return denied
+    service = get_doc_flow_service()
+    try:
+        data = service.returnable_preview(payload)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data)
+
+
 # ----------------------------------------------------------------------
 # 路由壳
 # ----------------------------------------------------------------------
@@ -703,6 +760,24 @@ def list_edges_route():
 @login_required
 def trace_route():
     return _trace_view()
+
+
+@doc_flow_bp.route('/metrics/query', methods=['POST'])
+@login_required
+def metrics_query_route():
+    return _metrics_query_view()
+
+
+@doc_flow_bp.route('/reversal/preview', methods=['POST'])
+@login_required
+def reversal_preview_route():
+    return _reversal_preview_view()
+
+
+@doc_flow_bp.route('/returnable/preview', methods=['POST'])
+@login_required
+def returnable_preview_route():
+    return _returnable_preview_view()
 
 
 # ----------------------------------------------------------------------

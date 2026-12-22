@@ -19,13 +19,9 @@ from typing import Any, Dict, Optional
 QTY_EPSILON = 1e-9
 DEFAULT_POOL = 'default'
 
-_POOL_CONSUMED_SQL = """SELECT
-     COALESCE(SUM(CASE WHEN status='active' AND quantity_sign='normal'
-                       THEN quantity ELSE 0 END), 0)
-   - COALESCE(SUM(CASE WHEN status='active' AND quantity_sign='red'
-                       THEN quantity ELSE 0 END), 0)
-   FROM doc_flow_edges
-   WHERE source_bo=? AND source_id=? AND source_item=? AND pool=?"""
+from meta.core.doc_flow_metrics import pool_consumed_sql as _metrics_pool_consumed_sql
+
+_POOL_CONSUMED_SQL = _metrics_pool_consumed_sql()
 
 
 def _num(value: Any) -> float:

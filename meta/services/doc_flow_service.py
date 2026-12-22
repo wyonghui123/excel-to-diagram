@@ -1223,11 +1223,9 @@ class DocFlowService:
             if (row.get("status") or "active") != "active":
                 continue
             bucket["edge_count"] += 1
-            quantity = abs(_num(row.get("quantity")))
-            if (row.get("quantity_sign") or "normal") == "red":
-                bucket["quantity"] -= quantity
-            else:
-                bucket["quantity"] += quantity
+            from meta.core.doc_flow_metrics import signed_edge_qty
+            bucket["quantity"] += signed_edge_qty(
+                row.get("quantity"), row.get("quantity_sign"))
 
         items: List[Dict[str, Any]] = []
         for key in order:
@@ -1236,6 +1234,76 @@ class DocFlowService:
             bucket["balanced"] = abs(bucket["quantity"]) < _QTY_EPSILON
             items.append(bucket)
         return {"items": items, "total": len(items)}
+
+
+    # ------------------------------------------------------------------ S9 只读
+    def _authorize_metrics_payload(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """租户上下文校验：缺省注入当前租户；显式跨租户拒绝。"""
+        if not isinstance(payload, dict):
+            raise DocFlowServiceError(
+                "DOC_FLOW_METRIC_INVALID", "请求体必须是 JSON 对象", 400)
+        data = dict(payload)
+        current = _current_tenant_id()
+        raw = data.get("tenant_id")
+        if raw in (None, ""):
+            data["tenant_id"] = current
+            return data
+        try:
+            tenant_id = int(raw)
+        except (TypeError, ValueError):
+            raise DocFlowServiceError(
+                "DOC_FLOW_METRIC_INVALID", "tenant_id 必须是整数", 400)
+        if tenant_id != current:
+            raise DocFlowServiceError(
+                "DOC_FLOW_FORBIDDEN", "跨租户访问被拒", 403,
+                details={"tenant_id": tenant_id})
+        return data
+
+    def query_metrics(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """[S9-1] 通用累计指标只读查询（声明式元数据驱动，零写入）。"""
+        from meta.core.doc_flow_metrics import DocFlowMetricsError, query_metrics
+        data = self._authorize_metrics_payload(payload)
+        try:
+            return query_metrics(self.app_ds, data)
+        except DocFlowMetricsError as error:
+            raise DocFlowServiceError(
+                error.code, error.message, error.status, error.details)
+
+    def reversal_preview(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """[S9-1] 逆向预检（只读，零写入）。"""
+        from meta.core.doc_flow_metrics import DocFlowMetricsError
+        from meta.core.doc_flow_preview import reversal_preview
+        from meta.services.doc_flow_permissions import (
+            check_rule_derive_permissions,
+        )
+        data = self._authorize_metrics_payload(payload)
+        rule_id = str(data.get("rule_id") or "").strip()
+        if rule_id:
+            rule = self._require_rule(rule_id)
+            check_rule_derive_permissions(rule)
+        try:
+            return reversal_preview(self.app_ds, data)
+        except DocFlowMetricsError as error:
+            raise DocFlowServiceError(
+                error.code, error.message, error.status, error.details)
+
+    def returnable_preview(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """[S9-1] 退货正向可退量预检（只读，零写入）。"""
+        from meta.core.doc_flow_metrics import DocFlowMetricsError
+        from meta.core.doc_flow_preview import returnable_preview
+        from meta.services.doc_flow_permissions import (
+            check_rule_derive_permissions,
+        )
+        data = self._authorize_metrics_payload(payload)
+        rule_id = str(data.get("rule_id") or "").strip()
+        if rule_id:
+            rule = self._require_rule(rule_id)
+            check_rule_derive_permissions(rule)
+        try:
+            return returnable_preview(self.app_ds, data)
+        except DocFlowMetricsError as error:
+            raise DocFlowServiceError(
+                error.code, error.message, error.status, error.details)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
