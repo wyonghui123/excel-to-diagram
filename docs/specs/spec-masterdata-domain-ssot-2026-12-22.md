@@ -201,20 +201,22 @@
 
 **MD-DEP-03（SHOULD）**：若业务确需从主数据追溯来源单据，使用 `reference_kind: evidence_snapshot` 显式标注，字段只读、不参与业务校验、不因来源单据删除而级联删除；并登记到白名单。
 
-### 2.6 关系契约（MD-REL）
+### 2.6 关系契约（MD-REL，需求摘要，细则以独立规格为准）
+
+> 本节只保留需求索引；规则细则、错误码、门禁实现与验收以独立规格 [spec-relation-declaration-contract-2026-12-22.md](spec-relation-declaration-contract-2026-12-22.md) §4（`REL-C-01..14`）为准，冲突时以独立规格 §4 为准。
 
 每条 `relations` 声明必须满足：
 
 | 规则 | 要求 | 当前违规示例 |
 |---|---|---|
-| MD-REL-01 | `cardinality` 必须是合法字符串枚举（`N:1`/`1:N`/`1:1`/`N:N`），禁止数字/布尔/空 | `carrier_to_party` 为 `61` |
+| MD-REL-01 | `cardinality` 必须是合法字符串枚举（canonical `N:1`/`1:N`/`1:1`/`N:M`；`N:N` 仅旧别名归一），禁止数字/布尔/空 | `carrier_to_party` 为 `61` |
 | MD-REL-02 | `target` 必须存在于 schema 对象 | `supplier_qualification -> category/site` |
 | MD-REL-03 | `source_field` 必须存在于源对象字段；`target_field` 必须存在于目标对象字段 | `org_hierarchy_def_to_creator.created_by` 不存在 |
 | MD-REL-04 | 多态目标必须提供 `target_constraint`（字段+允许值），由服务/DB 校验 | location 全部角色关系目前无约束 |
 | MD-REL-05 | 主数据对象的每个 `*_id` 外键字段必须有 `relations` 声明，或字段级 `relation_exempt_reason` | 21 个对象存在未声明 FK 字段 |
 | MD-REL-06 | 关系名/语义必须与目标一致；同一 source_field 不得声明冲突目标 | `resource_group_to_org_unit -> org` |
 | MD-REL-07 | 角色对象的主体关系必须唯一、显式、可解析 | `customer_account/vendor_account` 未声明 party/party_relation 关系 |
-| MD-REL-08 | 关系 id 在全局或对象内唯一，禁止重复声明 | 建立自动校验，当前未发现重复 |
+| MD-REL-08 | 关系 id 在对象内唯一、禁止重复声明；跨对象引用统一使用 `<object_id>.<relation_id>` | 建立自动校验，当前未发现重复 |
 | MD-REL-09 | 关系目标必须可分类为 master/reference/config/system/document/transaction，供依赖检查使用 | 需要目标对象分类清单/覆盖表 |
 
 **关系 YAML 写法约束**：所有 `cardinality` 值必须加引号；建议在 schema lint 解析前先做类型校验，错误信息给出对象/关系 id。
@@ -227,21 +229,14 @@
 
 ### 3.1 新增检查项
 
-建议新增 `meta/tools/masterdata_relation_lint.py`（或在 `schema_lint.py` 扩展关系规则），统一检查：
+`MD-REL-01..09` 的检查规则与门禁实现统一由独立规格 `REL-C-01..14` 承载（单一共享校验器 `meta/core/relation_contract.py`），本节不再重复定义关系检查项；独立规格未覆盖的领域规则如下：
 
 | 规则 ID | 检查内容 | 级别 |
 |---|---|---|
-| `MD-REL-01` | 基数枚举/类型 | ERROR |
-| `MD-REL-02` | target 存在 | ERROR |
-| `MD-REL-03` | source/target 字段存在 | ERROR |
-| `MD-REL-04` | target_constraint 合法且目标字段存在 | ERROR |
-| `MD-REL-05` | profile 对象 FK 字段有 relation 或 exempt reason | WARN→P0 后 ERROR |
-| `MD-REL-06` | 关系名/目标一致性（org_unit 等显式规则） | ERROR |
-| `MD-REL-07` | 角色对象主体关系与 name/code 复制检查 | WARN（P0 后 ERROR） |
-| `MD-REL-08` | 重复 relation id/source_field 冲突 | ERROR |
-| `MD-REL-09` | 目标对象治理分类可解析 | ERROR |
 | `MD-DEP-01` | 主数据 → 交易反向边（白名单除外） | ERROR |
 | `MD-ID-01` | party 合并/身份链解析检查（服务级单测 + schema 约束） | ERROR |
+
+> 关系声明自身的结构/图/覆盖/执行检查（原 `MD-REL-01..09`）见 [spec-relation-declaration-contract-2026-12-22.md](spec-relation-declaration-contract-2026-12-22.md) §4；`metadata_model_lint` / `masterdata_relation_lint` / `ssot_lint` 均委托该唯一实现，避免两套规则口径。
 
 ### 3.2 聚合与基线
 

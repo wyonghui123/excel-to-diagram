@@ -2,7 +2,7 @@
 
 > **状态**：规划中（待实施，独立于父规格落地）
 > **日期**：2026-12-22
-> **父规格**：[spec-masterdata-domain-ssot-2026-12-22.md](./spec-masterdata-domain-ssot-2026-12-22.md) §2.6（MD-REL-01~05）
+> **父规格**：[spec-masterdata-domain-ssot-2026-12-22.md](./spec-masterdata-domain-ssot-2026-12-22.md) §2.6（MD-REL-01~09）
 > **相关规格**：[spec-masterdata-identity-role-ssot-2026-12-22.md](./spec-masterdata-identity-role-ssot-2026-12-22.md)、[spec-org-domain-unification-2026-12-18.md](./spec-org-domain-unification-2026-12-18.md)
 > **定位**：把“关系声明必须成为可校验契约”从原则细化为可实施、可验收的独立规格；不替代父规格的领域治理规则，只定义关系声明自身的契约。
 
@@ -41,7 +41,7 @@
 
 ## 1. 背景与问题
 
-父规格 MD-REL-01~05 已指出关系声明需要校验，但目前实现仍是“局部、分域、可绕过”的：
+父规格 MD-REL-01~09 已指出关系声明需要校验，但目前实现仍是“局部、分域、可绕过”的：
 
 1. **语法未 fail-closed**：`meta/core/declaration_schema.py` 只做键白名单/结构形状检查，不校验 `cardinality` 的 YAML 类型与枚举；`yaml_loader` 缺 `cardinality` 时默认 `1:N`，非法值原样透传。
 2. **YAML 类型陷阱**：PyYAML 按 YAML 1.1 解析，未加引号的 `1:1` 会变成整数 `61`。`schema_generator._generate_foreign_key` 只识别字符串 `N:1`/`1:1`，于是这类声明既不报错、也不生成 FK，契约静默失效。
@@ -90,12 +90,20 @@
 | 豁免理由 | 字段级 `relation_exempt_reason`，用于说明该引用字段为何不建 relation |
 | 有效关系 | 排除 `_*.yaml` 模板与 `enforcement: virtual` 后的关系声明 |
 
-真源顺序：
+真源顺序与优先级：
 
 1. **声明真源**：`meta/schemas/*.yaml` 的 `relations[]` 与字段 `relation_exempt_reason`。
-2. **规则真源**：`meta/core/relation_contract.py`（规则目录 + 纯函数校验器）。
-3. **派生消费者**：`schema_generator`（DDL FK）、`guard_registry`（运行时校验）、`party_merge_registry`（合并引用注册表）、各 lint CLI。
+2. **规范真源**：本规格 §4 的 `REL-C-*` 规则目录（规范文本，冲突时以此为准）；`meta/core/relation_contract.py` 只承载与其一致的可执行常量表（键/枚举/错误码/规则目录）与纯函数校验器，是唯一实现，不得自行演化规则；父规格 §2.6/§3.1 只保留需求索引，不再复述规则细则。
+3. **派生消费者**：`schema_generator`（DDL FK）、`guard_registry`（运行时校验）、`party_merge_registry`（合并引用注册表）、各 lint CLI；派生生成物可重建、不作判定源。
 4. 禁止任何 Python 常量白名单、生成物手工补丁、或在单测夹具之外的解释性豁免。
+
+### 3.1 边界与术语消歧（单一事实约束）
+
+- **与关联聚合的边界**：[spec-bo-relation-metamodel-single-fact-2026-11-12.md](./spec-bo-relation-metamodel-single-fact-2026-11-12.md) 定义 BO 级“关联聚合”（`relationship.yaml` / `relationships` 表 / `$associations` / `semantics.kind`）；本规格只约束对象模型 `meta/schemas/*.yaml` 的持久化引用声明 `relations[]`，不新增表、不新增端点、不修改关联聚合运行时行为。
+- **三层各管一段（R28 同能力只挂一层）**：`type` 表达声明性语义（`reference` / `parent_child` / `composition`）；`enforcement` 表达执行方式（`database` / `application` / `virtual`）；关联聚合 `relationship.semantics.kind` 表达 BO 导航语义。三者不得互相替代或重复推导同一判定。
+- **豁免载体边界**：`relation_exempt_reason` 仅用于字段级引用覆盖豁免；`meta/schemas/org_scope_exemptions.yaml` 仅用于 org_scope 声明规则豁免；`merge_exempt_reason` 仅用于 party 合并策略。三者互不替代、禁止同一事实双写；引用豁免不再另建集中清单。
+- **稳定标识**：对象内关系 `id` 唯一；跨对象引用（守卫、报告、测试）统一使用全限定键 `<object_id>.<relation_id>`。
+- **枚举单点**：`cardinality` / `enforcement` / `merge_policy` / 约束键的合法值只在 `meta/core/relation_contract.py` 定义；`MetaRelation`、`declaration_schema`、`yaml_loader`、`schema_generator` 必须引用同一常量/归一函数，禁止各写一份字面量。
 
 ---
 
@@ -132,7 +140,7 @@
 
 | 键 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `id` | string | 是 | 对象内唯一，稳定标识（守护/测试引用） |
+| `id` | string | 是 | 对象内唯一；跨对象引用统一写作 `<object_id>.<relation_id>` |
 | `name` | string | 否 | 展示名 |
 | `type` | string enum | 是 | 关系语义类型（见 REL-C-02） |
 | `target` | string | 是 | 目标对象 ID；新声明必须使用 `target` |
@@ -154,10 +162,11 @@
 
 #### REL-C-02 枚举与 YAML 原始类型
 
-- `cardinality` 必须是 `str` 且属于 `{"1:1","1:N","N:1","N:N","N:M"}`；出现 `int`（尤其 `61`）、`float`、`bool`、`None` 一律 `REL-C_ENUM`，错误消息必须提示“请给 cardinality 加引号”。
+- `cardinality` 必须是 `str` 且属于 canonical 枚举 `{"1:1","1:N","N:1","N:M"}`（与 `MetaRelation` 一致）；`N:N` 仅为历史别名，装载层归一为 `N:M` 并在报告中标记 deprecated，禁止新声明使用。出现 `int`（尤其 `61`）、`float`、`bool`、`None` 或枚举外字符串一律 `REL-C_ENUM`，错误消息必须提示“请给 cardinality 加引号”。
 - `type` 必须是 `models_enums.RelationType` 合法值；当前生产仅用 `reference` / `parent_child` / `composition`，`many_to_many` 如无中间对象承载键不得使用。
 - `enforcement` 仅允许 `database` / `application` / `virtual`，缺省归一化规则见 REL-C-05。
 - `merge_policy` 仅允许 `party_merge_registry.KNOWN_POLICIES` 中的值（`redirect` / `account_relation` / `relation_dedupe` / `person_extension` / `role_via_subject` / `preserve_history` / `exempt`）。
+- `on_delete` 若声明，规范值为 `set_null` / `restrict` / `cascade`（大小写不敏感；`CASCADE`/`RESTRICT` 等旧写法在装载层归一为小写并在报告中标记 deprecated）；`cascade_delete` 仅作旧声明兼容，新声明统一使用 `on_delete`；两者同时声明且语义冲突（如 `cascade_delete: true` 与 `on_delete: restrict`）报 `REL_C_ENUM`。
 - 本地校验同时覆盖原始 YAML 文本/原始装载类型，不能只校验“归一化后的默认值”，否则 `1:1 -> 61` 会被静默修复掩盖。
 
 #### REL-C-03 目标与字段存在性
@@ -197,6 +206,7 @@ target_constraint:
 | `virtual` | 显式（新增）；模板或纯导航关系 | 禁止填写 | 不生成 DDL FK、不注册运行时守卫；必须写明 `description` |
 
 - 视图目标（`object_type=VIEW`/`VIRTUAL`）禁止 `enforcement: database`。
+- 非主键目标（`target_field` 非 `id`）禁止 `enforcement: database`，只允许 `application`，且目标字段必须具备唯一性声明/唯一索引，否则报 `REL-C_ENFORCEMENT`（对标 Salesforce `referenceTargetField` 要求 `externalId + unique`）。
 - 缺失 `source_field` 且非 `virtual` 一律报错；迁移期不得再依赖 `schema_generator` 的 `{target_object}_id` 猜测。
 - 缺省归一化只服务于 P0/P1 兼容，P2 生效前必须把每条关系的执行方式显式化或由规则确定性归一（可审计），禁止隐式默认改变行为。
 
@@ -331,6 +341,7 @@ meta/core/relation_contract.py  ──────────────┐
 - `ssot_lint` 不新增领域 pack（`packs=2` 保持组织/身份分域），关系契约作为**跨域检查项**执行，避免把跨域规则塞进某个 domain pack。
 - 本地校验与图校验必须共享键/枚举常量和 issue 构造函数，避免两处各写一份。
 - `declaration_schema` 需登记字段键 `relation_exempt_reason`（含 `MetaField` 与 `declaration_consumers` / 字段校验），防止被当未知元数据丢弃。
+- `MetaRelation` / `declaration_schema` / `yaml_loader` 同步登记 `enforcement: virtual`、canonical cardinality（`N:N→N:M` 别名归一）与 `on_delete` 规范值，统一引用 `relation_contract.py` 常量，禁止各处字面量分叉。
 - 旧入口兼容优先级：保留既有 CLI 名称、现有 JSON 字段与错误码，再通过委托切换实现；不保留两份规则逻辑。
 
 ---
@@ -361,6 +372,7 @@ meta/core/relation_contract.py  ──────────────┐
 ### P0：契约内核与基线（不改运行时、不触 DDL）
 
 - 新增 `meta/core/relation_contract.py`：键/枚举常量、`validate_relation_local`、`validate_relation_graph`、`build_relation_index`、`analyze_reference_coverage`、规则目录与 issue 构造。
+- 同步枚举载体：`MetaRelation` / `declaration_schema` / `yaml_loader` 登记 `enforcement: virtual`、`on_delete` 规范值与 `N:N→N:M` 别名归一；仅扩展可接受值/归一，不改变默认运行时行为。
 - 完成 `relation_exempt_reason` 的 schema 元数据键登记（`declaration_schema` / `MetaField` / consumer），暂不要求生产 schema 立即使用。
 - 建立规则单测与故障注入夹具（每规则至少 1 个 fail + 1 个 pass 用例），输出基线报告（稳定排序）。
 - 不改 loader/generator/guard 行为；不新增 gate 阻断，避免基线未清时误伤主干。
@@ -368,6 +380,7 @@ meta/core/relation_contract.py  ──────────────┐
 ### P1：声明面修复与兼容归一
 
 - 修复 3 条 `1:1` 未引号 → `"1:1"`；确认 `yaml_loader` 对非法 cardinality 不再默认为 `1:N`。
+- 将现有 `on_delete: CASCADE/RESTRICT` 旧写法按归一规则处理（或改为小写 canonical），并确认无 `cascade_delete` 与 `on_delete` 冲突声明。
 - 修复 6 条失效 target（改指真实对象/字段，或删除无效声明）；修复 9 条不存在字段（补字段声明或纠正关系字段）。
 - 将 16 条缺 `source_field` 的导航关系逐条归类为 `enforcement: virtual`（补 `description`），或补真实 `source_field`；模板关系排除。
 - 将 `metadata_model_lint` L-M8 硬编码豁免迁移为字段级 `relation_exempt_reason` 或补齐关系；核对所有 `*_id` 引用字段。
@@ -451,12 +464,43 @@ python -m meta.tools.sync_schema --check --against snapshot --source sqlite
 
 ## 10. 与父规格规则映射
 
-| 父规格（MD-REL） | 本规格细化落地 |
+| 父规格（MD-REL，§2.6 实际定义） | 本规格细化落地 |
 |---|---|
-| MD-REL-01 target 必须存在 | REL-C-03（target/字段存在、模板排除）+ REL-C-05（可落库目标限制） |
-| MD-REL-02 `*_id` 字段覆盖或豁免 | REL-C-10（覆盖候选与判定）+ REL-C-11（豁免约束与可审计） |
-| MD-REL-03 cardinality/来源字段真源一致 | REL-C-01/02（结构与 YAML 原始类型）+ REL-C-07（方向与基数） |
-| MD-REL-04 `target_constraint` 必须可执行 | REL-C-04（约束结构）+ REL-C-08/13（守卫绑定与运行兑现） |
-| MD-REL-05 输出统一、禁止分域各写一套 | REL-C-14（单一共享校验器 + 所有门禁/旧入口委托） |
+| MD-REL-01 `cardinality` 合法字符串枚举、禁止数字/空 | REL-C-01（条目结构/必填）+ REL-C-02（YAML 原始类型/canonical 枚举/别名归一）+ REL-C-07（方向与基数语义） |
+| MD-REL-02 `target` 必须存在于 schema 对象 | REL-C-03（target/字段存在、模板排除）+ REL-C-05（可落库目标限制） |
+| MD-REL-03 `source_field`/`target_field` 必须存在 | REL-C-03（字段存在）+ REL-C-01（键白名单/类型） |
+| MD-REL-04 多态目标必须提供 `target_constraint` 并由服务/DB 校验 | REL-C-04（约束结构）+ REL-C-08（守卫绑定）+ REL-C-13（运行时兑现） |
+| MD-REL-05 每个 `*_id` 外键有 relation 或 `relation_exempt_reason` | REL-C-10（覆盖判定）+ REL-C-11（豁免约束与可审计） |
+| MD-REL-06 关系名/语义与目标一致；同一 source_field 不得冲突目标 | REL-C-06（source_field 冲突判定）+ REL-C-07（方向/基数/双向一致）+ REL-C-03（目标存在）；命名语义类领域检查保留在领域规格/身份域 pack |
+| MD-REL-07 角色对象主体关系唯一、显式、可解析 | 身份域领域规则（`IDR-REL-06/07/08` 等保留在身份域 pack）；本规格提供结构/图校验底座 |
+| MD-REL-08 关系 id 唯一、禁止重复声明 | REL-C-06（对象内 id 唯一；跨对象使用 `<object_id>.<relation_id>` 全限定键） |
+| MD-REL-09 目标对象可治理分类（master/reference/config/system/document/transaction） | 由父规格依赖检查（MD-DEP）与目标分类清单承载；本规格只要求 target 存在且非模板（REL-C-03），不重复维护分类表 |
 
-> 本规格新增的跨域能力（REL-C-05/06/09/12）均是对父规格“可校验契约”的展开，不改变父规格的领域治理与非目标约束。
+> 本规格细化“关系声明自身可校验”的跨域部分（REL-C-01..14）；领域治理判定（MD-REL-06 命名语义、MD-REL-07 身份主体关系、MD-REL-09 目标治理分类）由父规格/身份域 pack/分类清单承载，不在此重复定义。
+
+---
+
+## 11. 头部产品对标（2026-12-22，外部文档证据）
+
+| 产品 | 关系/引用声明方式 | 校验与执行要点 | 对本契约的启示 |
+|---|---|---|---|
+| Salesforce | 字段即关系声明：Lookup / Master-Detail；Metadata API `CustomField.referenceTo`，间接引用用 `referenceTargetField`（目标字段须 `externalId + unique`） | `deleteConstraint` 受控枚举 `SetNull`（默认）/ `Restrict` / `Cascade`；Master-Detail 级联删除并控制 Owner；元数据 API 装载期校验字段类型与关系 | 关系声明在源侧、反向关系由平台派生；删除策略应为受控枚举而非自由文本 |
+| Microsoft Dataverse | 关系元数据（`OneToManyRelationshipMetadata` 等）+ Lookup 列；多态查找 = 同一列定义多条 1:N 关系 | `CascadeConfiguration`（Cascade Active/All/None、Remove Link、Restrict、Cascade User Owned）；Lookup 必填级别由元数据驱动 | 多态外键落地为“多条 N:1 + 约束值域互斥”，与 REL-C-06 例外 2 一致 |
+| SAP CDS / CSN Interop | `cds.Association` / `cds.Composition` 定义在源实体；`target` 必填；cardinality 为 `{min,max}` 对象（缺省 0..1）；`on` 条件必填（等值 + AND） | 双向关系可两端都声明，也可由消费方从单向派生逆关系；CSN 可导出 ER 元数据扩展 | 允许单向声明、不强制补反向；但任意表达式 `on` 条件过重，不引入我方契约 |
+| Odoo ORM | `Many2one(comodel_name, ondelete, domain, required)`：目标模型必填，ORM 生成 DB FK | `ondelete` 受控枚举 `set null` / `restrict` / `cascade`；`domain` 偏前端候选过滤；`_inherits` 提供隐式字段委派 | 删除语义统一枚举；不抄 `_inherits` 的隐式委派（破坏显式声明真源） |
+| ServiceNow | `sys_dictionary` 字典表统一定义所有表/字段：类型、reference 目标表、mandatory、read-only、choice 等 | 平台所有消费方读取同一字典；引用字段存目标 `sys_id`；改字典即生效（运行期可变） | 元数据单点消费思路一致；但不抄“运行期改字典即生效”，我方坚持版本化 YAML + 迁移评审 |
+
+**采纳到本契约的结论**
+
+1. 反向关系可选、由单向声明派生（Salesforce / SAP）→ 维持 REL-C-07 “允许省略反向导航”。
+2. 删除行为用受控枚举（Salesforce `deleteConstraint` / Dataverse Cascade / Odoo `ondelete`）→ REL-C-02 增加 `on_delete` 规范值与旧写法归一，`cascade_delete` 仅作兼容。
+3. 多态引用 = 多条 N:1 关系共享同一列且值域互斥（Dataverse 多态 Lookup）→ 维持 REL-C-06 例外 2。
+4. 非主键引用要求目标字段唯一（Salesforce `referenceTargetField`）→ `database` 仅允许 `target_field=id`，非主键引用只能 `application` 且要求目标字段唯一性声明。
+5. 声明必须由统一元数据校验与运行时消费（Salesforce 元数据 API / ServiceNow 字典）→ REL-C-12/13/14 维持单一校验内核 + 生成器/守卫兑现。
+
+**明确不采纳**
+
+- 任意表达式 `on` 条件（SAP CSN `on`）：`target_constraint` 坚持 `field + value/values`，避免演进为第二规则引擎。
+- 隐式字段委派（Odoo `_inherits`）：与“显式声明即真源”冲突。
+- 仅靠 UI filter/domain 当约束执行：契约要求服务端/DB 可验证（REL-C-08/13）。
+- 运行期直接改数据字典当元数据真源（ServiceNow）：我方以 schema YAML 为唯一声明真源，生成物只读派生。
