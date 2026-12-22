@@ -6,7 +6,7 @@
 
 ## （根目录） (490)
 
-- [研究：项目管理（PS）主数据与治理 —— 头部产品对比](research-ps-masterdata-head-products-2026-12-21.md) · 188 行 · 2026-12-22
+- [研究：项目管理（PS）主数据与治理 —— 头部产品对比](research-ps-masterdata-head-products-2026-12-21.md) · 189 行 · 2026-12-22
 - [交易业务数据通用治理与智能体原生门禁实施规格（TBG-P0 / TBG-P1，2026-12-21）](spec-transaction-governance-2026-12-21.md) · 703 行 · 2026-12-21
 - [Spec：多租户 SaaS Transport 控制面与 AI Agent 治理能力细化方案（2026-12-20）](spec-saas-transport-agent-governance-2026-12-20.md) · 1319 行 · 2026-12-21
 - [质量模块 · 主数据启用与治理实施规格（实施规格 v1.2，2026-12-20）](spec-quality-master-data-2026-12-20.md) · 955 行 · 2026-12-21

@@ -515,6 +515,35 @@ def test_mg03_replay_idempotent_and_row_count_pass(tmp_path):
     assert '1 个回放目标通过' in replay['reason']
 
 
+def test_mg03_replay_uses_declared_prereq_schema(tmp_path):
+    root = tmp_path
+    _baseline(root)
+    _schema(root, 'demo_seed', ['id', 'code'])
+    _write(root / 'meta/migrations/v901__demo_prereq_seed.py', '''
+import sqlite3
+SEED_MANIFEST = {'seed_id': 'demo_prereq', 'table': 'demo_seed',
+                 'natural_key': ['code'], 'row_count': 1}
+REPLAY_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS demo_seed (id INTEGER PRIMARY KEY, code TEXT UNIQUE)
+"""
+
+def migrate(db_path, skip_backup=False):
+    conn = sqlite3.connect(db_path)
+    conn.execute('INSERT OR IGNORE INTO demo_seed (code) VALUES (?)', ('A',))
+    conn.commit()
+    conn.close()
+    return True
+
+def rollback(db_path):
+    return True
+''')
+    report = seed_gate.run_seed_gate(root, replay=True)
+    assert report['ok'] is True, report['issues']
+    replay = [c for c in report['checks'] if c['id'] == 'MG-03-replay'][0]
+    assert replay['status'] == 'pass'
+    assert '1 个回放目标通过' in replay['reason']
+
+
 def test_mg03_replay_row_count_mismatch_and_non_idempotent(tmp_path):
     root = _replay_root(tmp_path, '''
     conn = sqlite3.connect(db_path)

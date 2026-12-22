@@ -28,6 +28,28 @@ from pathlib import Path
 SCOPE_BO = 'project'
 LEVEL = 'header'
 
+#: 种子清单声明（MG-03 门禁：行数据仍只保留本迁移一处真源）
+SEED_MANIFEST = {
+    'seed_id': 'ps_project_type_v174',
+    'table': 'type_definitions',
+    'natural_key': ['scope_bo', 'level', 'code'],
+    'row_count': 4,
+}
+
+#: 空库回放前置建表（仅 masterdata_seed_gate --replay 使用，不影响生产迁移）
+REPLAY_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS type_definitions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code VARCHAR(200) NOT NULL,
+    name VARCHAR(200) NOT NULL,
+    scope_bo VARCHAR(40) NOT NULL,
+    level VARCHAR(20) NOT NULL,
+    status VARCHAR(200) NOT NULL DEFAULT 'active',
+    description TEXT,
+    created_at DATETIME
+)
+"""
+
 PROJECT_TYPES = (
     ('P_INVEST', '投资项目',
      '资本性支出项目（SAP PS 类型 01）：预算来自投资计划，通常跨年度'),
@@ -54,6 +76,7 @@ def _type_row(conn, code):
 
 
 def migrate(db_path: Path, skip_backup: bool = False) -> bool:
+    db_path = Path(db_path)
     if not db_path.exists():
         print('[v174] DB 不存在: %s' % db_path)
         return False

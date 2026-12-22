@@ -170,8 +170,21 @@ def _replay_target(
     if not callable(migrate):
         add('迁移模块缺 migrate(db_path)，无法回放', '补 def migrate(db_path, skip_backup=False)')
         return
+    replay_schema = getattr(module, 'REPLAY_SCHEMA_SQL', None)
     with tempfile.TemporaryDirectory(prefix='mgi_seed_replay_') as tmp:
         db_path = Path(tmp) / 'replay.sqlite'
+        if isinstance(replay_schema, str) and replay_schema.strip():
+            try:
+                conn = sqlite3.connect(str(db_path))
+                try:
+                    conn.executescript(replay_schema)
+                    conn.commit()
+                finally:
+                    conn.close()
+            except Exception as exc:  # noqa: BLE001
+                add('回放前置建表失败：%s: %s' % (type(exc).__name__, exc),
+                    '确保 REPLAY_SCHEMA_SQL 可在空 SQLite 幂等建表')
+                return
 
         def run_once() -> None:
             if migrate(str(db_path), skip_backup=True) is False:
