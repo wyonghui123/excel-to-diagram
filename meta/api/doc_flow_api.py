@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """单据流服务 HTTP API（/api/v2/doc-flow）。
 
-五个只做「参数翻译 + 错误映射」的端点：
+主要端点（只做参数翻译 + 错误映射）：
   GET  /rules    规则清单（含 display_fields / 目标模式）
   GET  /sources  上游实例 + 已生成 + 未结量（分页）
   POST /derive   按上游行生成本次下游数量（批量）
   GET  /edges    边追溯（源侧或目标侧二选一）
   GET  /trace    头→行展开后的上下游追溯（id 可传单据头或行）
+  规则管理/校验/试算/选单/码表/预览等端点见各 `_xxx_view`（S4/S7 管理面 + S9-1 只读预检）：
+  POST /metrics/query、/reversal/preview、/returnable/preview（零写入）
 
 视图体与装饰器分离：`_xxx_view()` 是纯函数（测试直接调用），
 `xxx()` 只负责套 `@login_required`。
