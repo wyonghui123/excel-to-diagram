@@ -373,7 +373,8 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
                  edge_target_id: Any = None,
                  exact_idem: bool = True,
                  derive_key: str = "",
-                 platform_ds=None) -> DeriveResult:
+                 platform_ds=None,
+                 force_target_id: Any = None) -> DeriveResult:
     """事务内单行派生核心（**不含事务装饰**——调用方负责事务边界）。
 
     两种模式（同一份映射/边/Σ 逻辑，差异只在"目标身份从哪来"）：
@@ -403,15 +404,27 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
     hooks_declared = plan["hooks_declared"]
     read_field_ids = plan["read_field_ids"]
 
-    # ── 1. check：源行存在 + 读数量/映射源 ───────────────────────────────
+    # ── 1. check：源行存在 + 读数量/映射源 + [S7-02] 来源类型匹配 ─────────
+    from meta.core.doc_flow_type_fields import (
+        apply_target_type_defaults, resolve_type_field, source_type_error,
+    )
+    _extra_type_ids = []
+    for _kind in ("doc", "line"):
+        _tf = resolve_type_field(source_obj, _kind)
+        if _tf is not None and _tf.id not in read_field_ids:
+            _extra_type_ids.append(_tf.id)
     source_vals = _read_source_fields(
-        app_ds, source_table, source_id, read_field_ids, source_obj,
+        app_ds, source_table, source_id,
+        tuple(read_field_ids) + tuple(_extra_type_ids), source_obj,
     )
     if not source_vals and not _row_exists(app_ds, source_table, source_id):
         raise DocFlowDeriveError(
             "SOURCE_ROW_NOT_FOUND",
             f"源行不存在: {source_bo_id}.id={source_id}",
         )
+    _type_err = source_type_error(rule, source_obj, source_vals)
+    if _type_err:
+        raise DocFlowDeriveError("DOC_FLOW_RULE_INVALID", _type_err)
     source_qty = _num(source_vals.get(rule["source_qty_field"]))
 
     # 数量 > 0（红字/负数是 Phase 3 冲销专用入口；精确充足性由 Σ 校验权威判定）
@@ -537,7 +550,10 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
 
     # ── 3. map + create：直拷 → 改名 → 声明式变换 → 表单服务 → map_hook ──
     form_trace: List[Dict[str, Any]] = []
-    if exact_idem and attach_target_id is not None:
+    if force_target_id is not None:
+        # [S7-04] 合并聚合：同组后续源行共享已有目标行，仅写边/Σ
+        target_id = force_target_id
+    elif exact_idem and attach_target_id is not None:
         target_id = attach_target_id
     else:
         row_data = build_row_data(
@@ -587,6 +603,8 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
                     k: v for k, v in map_result.items() if k != "db_values"
                 })
                 row_data.update(map_result.get("db_values") or {})
+        # [S7-02] 目标类型默认值（不覆盖已映射的非空值）
+        apply_target_type_defaults(rule, target_obj, row_data)
         if fk_column is not None:                        # 头行模式：归属外键
             row_data[fk_column] = fk_value
             line_field = target_obj.get_field("line_no")

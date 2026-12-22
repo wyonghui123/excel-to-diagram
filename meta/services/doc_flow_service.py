@@ -61,6 +61,10 @@ _ENGINE_ERROR_MAP = {
     "DOC_FLOW_FORM_SERVICE_PARAMS": ("DOC_FLOW_FORM_SERVICE_PARAMS", 400),
     "DOC_FLOW_FORM_SERVICE_FIELD": ("DOC_FLOW_FORM_SERVICE_FIELD", 400),
     "DOC_FLOW_FORM_SERVICE_ERROR": ("DOC_FLOW_FORM_SERVICE_ERROR", 409),
+    # [L25 S7] 类型/聚合/守恒错误
+    "DOC_FLOW_RULE_INVALID": ("DOC_FLOW_RULE_INVALID", 409),
+    "DOC_FLOW_QTY_CONSERVATION_VIOLATION": (
+        "DOC_FLOW_QTY_CONSERVATION_VIOLATION", 409),
 }
 
 
@@ -169,6 +173,22 @@ class DocFlowService:
         obj, id_field, qty_field = self._source_meta(rule)
         page = max(1, int(page or 1))
         page_size = min(_MAX_PAGE_SIZE, max(1, int(page_size or _DEFAULT_PAGE_SIZE)))
+        # [S7-02] 文档/行类型映射：rule 声明作为筛选约束；空值不限制
+        type_keys = ("source_doc_type", "target_doc_type",
+                     "source_line_type", "target_line_type")
+        type_mapping = {k: str(rule.get(k) or "").strip() for k in type_keys}
+        type_filters = {
+            k: str((filters or {}).get(k) or "").strip() for k in type_keys
+        }
+        if any(type_filters[k] and type_mapping[k]
+               and type_filters[k] != type_mapping[k] for k in type_keys):
+            return {"items": [], "total": 0, "page": page,
+                    "page_size": page_size, "type_mapping": type_mapping,
+                    "type_mismatch": True}
+        rules_rule_id = str((filters or {}).get("rule_id") or "").strip()
+        if rules_rule_id and rules_rule_id != str(rule.get("rule_id")):
+            return {"items": [], "total": 0, "page": page,
+                    "page_size": page_size, "type_mapping": type_mapping}
 
         used = {"source_id", "quantity", "consumed_qty"}
         display_fields: List[str] = []
@@ -203,8 +223,19 @@ class DocFlowService:
                 "(s.{0} - COALESCE(c.consumed_qty, 0)) > ?".format(
                     qty_field.db_column))
             params.append(_QTY_EPSILON)
+        # [S7-02] 类型筛选：rule 未声明的源类型参数按源 BO 类型字段等值过滤
+        from meta.core.doc_flow_type_fields import resolve_type_field
+        for filter_key, kind in (("source_doc_type", "doc"),
+                                 ("source_line_type", "line")):
+            wanted = type_filters.get(filter_key)
+            if not wanted or type_mapping.get(filter_key):
+                continue
+            field = resolve_type_field(obj, kind)
+            if field is not None:
+                where.append("CAST(s.{0} AS TEXT) = ?".format(field.db_column))
+                params.append(wanted)
         for key, value in (filters or {}).items():
-            if value in (None, ""):
+            if value in (None, "") or key in type_keys or key == "rule_id":
                 continue
             field = obj.get_field(key)
             if field is None:
@@ -259,7 +290,91 @@ class DocFlowService:
                 "split_key_values": split_values,
             })
         return {"items": items, "total": total,
-                "page": page, "page_size": page_size}
+                "page": page, "page_size": page_size,
+                "type_mapping": type_mapping}
+
+    def query_sources(self, rule_id: str,
+                      payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """[S7-03] 只读选单/追加选单查询：过滤表达式 + 类型映射 + 稳定排序。
+
+        不写任何表；追加模式仅返回未结量（已耗池数量前置排除，不重复消耗）。
+        """
+        from meta.core.coercion import now_iso
+        from meta.core.doc_flow_derive_engine import _read_source_fields
+        from meta.core.doc_flow_mapping_hooks import DocFlowMappingHooks
+        from meta.core.doc_flow_type_fields import source_type_error
+        payload = payload or {}
+        rule = self._require_rule(rule_id)
+        obj, _id_field, _qty_field = self._source_meta(rule)
+        mode = str(payload.get("mode") or "select").strip().lower()
+        if mode not in ("push", "select", "append"):
+            raise DocFlowServiceError(
+                "DOC_FLOW_SELECTION_INVALID",
+                "mode 仅支持 push/select/append，实际: %r" % mode, 400)
+        selection = rule.get("selection_conditions") or {}
+        if not isinstance(selection, dict):
+            selection = {}
+        if mode == "push":
+            expression = str(rule.get("condition") or "")
+        elif mode == "select":
+            expression = str(selection.get("select")
+                             or rule.get("condition") or "")
+        else:
+            expression = str(selection.get("append")
+                             or selection.get("select")
+                             or rule.get("condition") or "")
+        limit = int(payload.get("limit") or 200)
+        listed = self.list_sources(
+            rule_id, filters=payload.get("filters"),
+            include_zero_open=False, page=1, page_size=min(200, max(1, limit)),
+            source_item=payload.get("source_item") or "")
+        if listed.get("type_mismatch"):
+            return {"rule_id": rule_id, "mode": mode, "items": [],
+                    "total": 0, "type_mapping": listed.get("type_mapping"),
+                    "expression": expression}
+        all_field_ids = [f.id for f in obj.get_persistent_fields()]
+        hooks = DocFlowMappingHooks(self.platform_ds)
+        entries: List[Dict[str, Any]] = []
+        filtered = 0
+        for row in listed.get("items") or []:
+            source_id = row.get("source_id")
+            values = _read_source_fields(
+                self.app_ds, obj.table_name, source_id, all_field_ids, obj)
+            if source_type_error(rule, obj, values):
+                filtered += 1
+                continue
+            ctx = DocFlowMappingHooks.build_context(
+                values, {}, "select", now_iso())
+            if expression and not hooks.eval_condition(expression, ctx):
+                filtered += 1
+                continue
+            entries.append({"row": row, "values": values})
+
+        for spec in reversed([s for s in (rule.get("sort_by") or [])
+                              if isinstance(s, dict)]):
+            field = obj.get_field(str(spec.get("field") or ""))
+            if field is None:
+                continue
+            reverse = str(spec.get("direction") or "asc").lower() == "desc"
+
+            def _sort_key(entry, _fid=field.id):
+                value = (entry["values"] or {}).get(_fid)
+                return (value is None or value == "", value if value is not None else "")
+
+            entries.sort(key=_sort_key, reverse=reverse)
+
+        items = [entry["row"] for entry in entries]
+        return {
+            "rule_id": rule_id,
+            "mode": mode,
+            "items": items,
+            "total": len(items),
+            "filtered": filtered,
+            "expression": expression,
+            "sort_by": rule.get("sort_by") or [],
+            "type_mapping": listed.get("type_mapping") or {},
+            "append_mode": mode == "append",
+        }
 
     # ------------------------------------------------------------------ 校验/试算
     def validate_rule_payload(self, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -338,6 +453,53 @@ class DocFlowService:
             DocFlowHookError, HookContext, check_required_fields,
             hook_availability, run_check_hook, run_map_hook,
         )
+        # [S7-03] 选单/追加过滤 + 排序（simulate 展示过滤/排序结果）
+        mode = str(payload.get('mode') or 'push').strip().lower()
+        if mode not in ('push', 'select', 'append'):
+            raise DocFlowServiceError(
+                'DOC_FLOW_SELECTION_INVALID',
+                'mode 仅支持 push/select/append，实际: %r' % mode, 400)
+        selection = rule.get('selection_conditions') or {}
+        if not isinstance(selection, dict):
+            selection = {}
+        if mode == 'push':
+            selection_expr = ''
+        elif mode == 'select':
+            selection_expr = str(selection.get('select') or '')
+        else:
+            selection_expr = str(selection.get('append')
+                                 or selection.get('select') or '')
+        sort_by = [s for s in (rule.get('sort_by') or [])
+                   if isinstance(s, dict)]
+        if sort_by:
+            sort_ids = []
+            for spec in sort_by:
+                field = source_obj.get_field(str(spec.get('field') or ''))
+                if field is not None and field.id not in sort_ids:
+                    sort_ids.append(field.id)
+            decorated = []
+            for raw in raw_sources:
+                if not isinstance(raw, dict) or raw.get('source_id') in (None, ''):
+                    raise DocFlowServiceError(
+                        'DOC_FLOW_SOURCE_NOT_FOUND', 'source_id 不能为空', 404)
+                vals = _read_source_fields(
+                    self.app_ds, source_obj.table_name, raw.get('source_id'),
+                    tuple(sort_ids), source_obj)
+                decorated.append((raw, vals))
+            for spec in reversed(sort_by):
+                field = source_obj.get_field(str(spec.get('field') or ''))
+                if field is None:
+                    continue
+                reverse = str(spec.get('direction') or 'asc').lower() == 'desc'
+
+                def _pkey(pair, _fid=field.id):
+                    value = (pair[1] or {}).get(_fid)
+                    return (value is None or value == '',
+                            value if value is not None else '')
+
+                decorated.sort(key=_pkey, reverse=reverse)
+            raw_sources = [pair[0] for pair in decorated]
+        filtered_warnings: List[Dict[str, Any]] = []
         hook_tenant_id = _current_tenant_id()
         hook_availability_map = {
             stage: hook_availability(
@@ -372,6 +534,18 @@ class DocFlowService:
                 raise DocFlowServiceError(
                     'DOC_FLOW_QTY_INVALID', 'quantity 必须是大于 0 的有限数', 400)
             ctx = DocFlowMappingHooks.build_context(values, {}, 'simulate', '')
+            if selection_expr:
+                sel_ctx = DocFlowMappingHooks.build_context(
+                    values, {}, 'simulate', now_iso())
+                if not hooks.eval_condition(selection_expr, sel_ctx):
+                    filtered_warnings.append({
+                        'code': 'DOC_FLOW_SOURCE_FILTERED',
+                        'source_id': source_id,
+                        'mode': mode,
+                        'message': '不满足选单过滤表达式，已从试算结果排除',
+                        'severity': 'info',
+                    })
+                    continue
             condition_ok = (hooks.eval_condition(rule.get('condition'), ctx)
                             if hook_declared else True)
             row_warnings: List[Dict[str, Any]] = []
@@ -516,10 +690,14 @@ class DocFlowService:
             'target_bo': rule.get('target_bo'),
             'target_line_bo': rule.get('target_line_bo') or '',
             'two_level': bool(rule.get('target_line_bo')),
+            'mode': mode,
+            'sort_by': sort_by,
+            'aggregation': rule.get('aggregation') or {},
+            'selection_conditions': selection,
             'hooks': hook_availability_map,
             'previews': previews,
             'issues': [],
-            'warnings': warnings,
+            'warnings': filtered_warnings + warnings,
             'writes': 0,
         }
 

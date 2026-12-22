@@ -149,10 +149,16 @@ def _sources_view() -> Any:
     rule_id = request.args.get('rule_id') or ''
     if not rule_id:
         return _fail('DOC_FLOW_RULE_INVALID', '缺少 rule_id', 400)
+    filters = _filters_from_args()
+    for key in ('source_doc_type', 'target_doc_type',
+                'source_line_type', 'target_line_type'):
+        value = request.args.get(key)
+        if value:
+            filters[key] = value
     try:
         data = service.list_sources(
             rule_id,
-            filters=_filters_from_args(),
+            filters=filters,
             include_zero_open=(request.args.get('include_zero_open') or '')
             .lower() in ('1', 'true', 'yes'),
             page=_as_int(request.args.get('page'), 1),
@@ -160,6 +166,29 @@ def _sources_view() -> Any:
             source_item=request.args.get('source_item') or '')
     except DocFlowServiceError as error:
         return _fail(error.code, error.message, error.status)
+    return _ok(data)
+
+
+def _sources_query_view() -> Any:
+    """[S7-03] 只读选单/追加选单查询（push/select/append + 类型/过滤/排序）。"""
+    service = get_doc_flow_service()
+    payload = _json_payload()
+    if not isinstance(payload, dict):
+        return _fail('DOC_FLOW_SELECTION_INVALID', '请求体必须是 JSON 对象', 400)
+    rule_id = payload.get('rule_id') or request.args.get('rule_id') or ''
+    if not rule_id:
+        return _fail('DOC_FLOW_RULE_INVALID', '缺少 rule_id', 400)
+    try:
+        rule = service._require_rule(rule_id)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    denied = _forbidden(rule.get('source_bo'))
+    if denied is not None:
+        return denied
+    try:
+        data = service.query_sources(rule_id, payload)
+    except DocFlowServiceError as error:
+        return _error_response(error)
     return _ok(data)
 
 
@@ -582,6 +611,12 @@ def list_rules_route():
 @login_required
 def list_sources_route():
     return _sources_view()
+
+
+@doc_flow_bp.route('/sources/query', methods=['POST'])
+@login_required
+def query_sources_route():
+    return _sources_query_view()
 
 
 @doc_flow_bp.route('/rules/validate', methods=['POST'])

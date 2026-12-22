@@ -226,14 +226,217 @@ def _check_legacy_merge_fields(rule: Dict[str, Any]) -> List[Dict[str, Any]]:
     if isinstance(merge_key, (list, tuple)) and len(merge_key) > 0:
         issues.append(_issue(
             rule, 'merge_key', 'DOC_FLOW_MERGE_LEGACY_UNSUPPORTED',
-            'merge_key 当前运行期未消费（只使用 split_key）；非空声明会静默失效',
-            fix_hint='改用 split_key；字段级聚合待 S7 的 aggregation 策略'))
+            'merge_key 已弃用（运行期不消费，仅保留旧默认空值兼容）',
+            fix_hint='删除 merge_key，改用 split_key 分组 + aggregation 声明字段聚合'))
     merge_strategy = str(rule.get('merge_strategy') or 'sum').strip().lower()
     if merge_strategy not in ('sum',):
         issues.append(_issue(
             rule, 'merge_strategy', 'DOC_FLOW_MERGE_LEGACY_UNSUPPORTED',
-            'merge_strategy=%r 当前运行期未消费，非默认值不允许发布' % merge_strategy,
-            fix_hint='使用默认 sum（无额外聚合）或等待 S7 aggregation 策略'))
+            'merge_strategy=%r 已弃用（运行期不消费，非默认值不允许发布）'
+            % merge_strategy,
+            fix_hint='使用默认 sum（兼容读取）并改用 aggregation 声明 sum/avg/count/min/max/join'))
+    return issues
+
+
+def _meta_names(fields: Optional[Dict[str, Any]]) -> set:
+    names = set()
+    for fid, raw in (fields or {}).items():
+        names.add(str(fid))
+        if isinstance(raw, dict) and raw.get('db_column'):
+            names.add(str(raw['db_column']))
+    return names
+
+
+_SELECTION_EXPR_KEYWORDS = {
+    'source', 'head', 'target', 'row', 'now', 'user', 'true', 'false',
+    'none', 'null', 'and', 'or', 'not', 'in', 'is', 'if', 'else', 'for',
+    'like', 'startswith', 'endswith', 'len', 'str', 'int', 'float', 'abs',
+    'round', 'min', 'max', 'sum', 'math',
+}
+
+
+def _check_selection_expr(rule: Dict[str, Any], field: str, expr: Any,
+                          source_fields: Optional[Dict[str, Any]]
+                          ) -> List[Dict[str, Any]]:
+    import re
+    issues: List[Dict[str, Any]] = []
+    if expr in (None, ''):
+        return issues
+    if not isinstance(expr, str):
+        return [_issue(rule, field, 'DOC_FLOW_EXPRESSION_INVALID',
+                       '%s 必须为字符串表达式' % field)]
+    try:
+        from meta.core.safe_expr_evaluator import validate_expression
+        invalid = validate_expression(expr)
+    except Exception as exc:  # noqa: BLE001
+        invalid = str(exc)
+    if invalid:
+        return [_issue(rule, field, 'DOC_FLOW_EXPRESSION_INVALID',
+                       '%s 表达式非法: %s' % (field, invalid),
+                       fix_hint='改用安全表达式语法（字段/常量/比较/逻辑）')]
+    cleaned = re.sub(r"'[^']*'|\"[^\"]*\"", " ", expr)
+    source_names = _meta_names(source_fields)
+    unknown = []
+    previous = ''
+    for match in re.finditer(r'[A-Za-z_]\w*', cleaned):
+        token = match.group(0)
+        start = match.start()
+        after = cleaned[match.end():].lstrip()
+        before = cleaned[:start].rstrip()
+        if after.startswith('('):
+            previous = token
+            continue
+        if before.endswith('.'):
+            root = previous
+            if root in ('source', 'head') and source_names \
+                    and token not in source_names and token not in unknown:
+                unknown.append(token)
+            previous = token
+            continue
+        previous = token
+        if token in _SELECTION_EXPR_KEYWORDS:
+            continue
+        if source_names and token not in source_names and token not in unknown:
+            unknown.append(token)
+    if unknown:
+        issues.append(_issue(
+            rule, field, 'DOC_FLOW_EXPRESSION_FIELD_UNKNOWN',
+            '%s 引用了源 BO 未声明字段: %r' % (field, unknown),
+            fix_hint='改用源 BO 已声明字段或 remove 该过滤表达式'))
+    return issues
+
+
+def _check_strategy_fields(rule: Dict[str, Any],
+                           source_fields: Optional[Dict[str, Any]],
+                           target_fields: Optional[Dict[str, Any]],
+                           line_fields: Optional[Dict[str, Any]]
+                           ) -> List[Dict[str, Any]]:
+    """[S7-02/03/04] 文档类型映射/选单过滤/排序/聚合/表单策略静态校验。"""
+    issues: List[Dict[str, Any]] = []
+    source_names = _meta_names(source_fields)
+    target_names = _meta_names(target_fields)
+    line_names = _meta_names(line_fields) if line_fields is not None else target_names
+
+    # 1) 文档/行类型映射：声明值必须为字符串且 BO 存在类型字段
+    from meta.core.doc_flow_type_fields import resolve_type_field_by_meta
+    for key, kind, meta in (
+            ('source_doc_type', 'doc', source_fields),
+            ('source_line_type', 'line', source_fields),
+            ('target_doc_type', 'doc', target_fields),
+            ('target_line_type', 'line', target_fields)):
+        value = rule.get(key)
+        if value in (None, ''):
+            continue
+        if not isinstance(value, str):
+            issues.append(_issue(rule, key, 'DOC_FLOW_TYPE_INVALID',
+                                 '%s 必须为字符串类型编码' % key))
+            continue
+        if meta is not None and resolve_type_field_by_meta(meta, kind) is None:
+            bo = rule.get('source_bo') if key.startswith('source_') else rule.get('target_bo')
+            issues.append(_issue(
+                rule, key, 'DOC_FLOW_TYPE_FIELD_MISSING',
+                '%s=%r 但 BO %s 未声明文档/行类型字段' % (key, value, bo),
+                fix_hint='在 BO YAML 声明类型字段或清空该类型映射'))
+
+    # 2) selection_conditions（select/append 表达式）
+    selection = _coerce_json_value(rule.get('selection_conditions') or {}, dict)
+    if not isinstance(selection, dict):
+        selection = {}
+    for mode in selection:
+        if mode not in ('select', 'append'):
+            issues.append(_issue(
+                rule, 'selection_conditions', 'DOC_FLOW_SELECTION_INVALID',
+                'selection_conditions 仅支持 select/append，实际: %r' % mode,
+                fix_hint='移除未知键或改用 select/append'))
+    for mode in ('select', 'append'):
+        if mode in selection:
+            issues.extend(_check_selection_expr(
+                rule, 'selection_conditions.%s' % mode,
+                selection.get(mode), source_fields))
+
+    # 3) sort_by
+    sort_by = _coerce_json_value(rule.get('sort_by') or [], list)
+    if not isinstance(sort_by, (list, tuple)):
+        sort_by = []
+    for index, spec in enumerate(sort_by):
+        path = 'sort_by[%d]' % index
+        if not isinstance(spec, dict):
+            issues.append(_issue(rule, path, 'DOC_FLOW_SORT_INVALID',
+                                 'sort_by 项必须为 {field, direction} 对象'))
+            continue
+        field_name = str(spec.get('field') or '').strip()
+        direction = str(spec.get('direction') or 'asc').strip().lower()
+        if not field_name or (source_names and field_name not in source_names):
+            issues.append(_issue(
+                rule, path + '.field', 'DOC_FLOW_SORT_FIELD_MISSING',
+                'sort_by 字段 %r 不在源 BO 元数据' % field_name,
+                fix_hint='改用源 BO 已声明字段'))
+        if direction not in ('asc', 'desc'):
+            issues.append(_issue(
+                rule, path + '.direction', 'DOC_FLOW_SORT_INVALID',
+                'sort_by direction=%r 非法（仅 asc/desc）' % direction))
+
+    # 4) aggregation
+    aggregation = _coerce_json_value(rule.get('aggregation') or {}, dict)
+    if not isinstance(aggregation, dict):
+        aggregation = {}
+    if aggregation:
+        split_key = _coerce_json_value(rule.get('split_key') or [], list)
+        if not isinstance(split_key, (list, tuple)) or not split_key:
+            issues.append(_issue(
+                rule, 'aggregation', 'DOC_FLOW_AGGREGATION_NEEDS_SPLIT_KEY',
+                '声明 aggregation 必须同时声明 split_key 分组键',
+                fix_hint='先声明 split_key，再按分组键配置 aggregation'))
+        source_types = _field_type_index(source_fields)
+        target_types = _field_type_index(
+            line_fields if line_fields is not None else target_fields)
+        for target_fid, spec in aggregation.items():
+            path = 'aggregation.%s' % target_fid
+            if not isinstance(spec, dict):
+                issues.append(_issue(rule, path, 'DOC_FLOW_AGGREGATION_INVALID',
+                                     '聚合项必须为对象 {op, source_field, separator}'))
+                continue
+            op = str(spec.get('op') or '').strip().lower()
+            if op not in ('sum', 'avg', 'count', 'min', 'max', 'join'):
+                issues.append(_issue(
+                    rule, path + '.op', 'DOC_FLOW_AGGREGATION_INVALID',
+                    '聚合 op=%r 非法（仅 sum/avg/count/min/max/join）' % op,
+                    fix_hint='改用受支持的聚合 op'))
+                continue
+            if line_names and target_fid not in line_names:
+                issues.append(_issue(
+                    rule, path, 'DOC_FLOW_AGGREGATION_TARGET_MISSING',
+                    '聚合目标字段 %r 不在目标 BO 元数据' % target_fid,
+                    fix_hint='改用目标 BO 已声明字段'))
+            source_field = str(spec.get('source_field') or '').strip()
+            if op != 'count' and not source_field:
+                issues.append(_issue(
+                    rule, path + '.source_field', 'DOC_FLOW_AGGREGATION_INVALID',
+                    '聚合 op=%s 必须声明 source_field' % op))
+            if source_field and source_names and source_field not in source_names:
+                issues.append(_issue(
+                    rule, path + '.source_field', 'DOC_FLOW_AGGREGATION_SOURCE_MISSING',
+                    '聚合源字段 %r 不在源 BO 元数据' % source_field,
+                    fix_hint='改用源 BO 已声明字段'))
+            if op == 'join' and not str(spec.get('separator') or ''):
+                issues.append(_issue(
+                    rule, path + '.separator', 'DOC_FLOW_AGGREGATION_INVALID',
+                    'join 聚合必须声明 separator',
+                    fix_hint='补充 separator（如 ","）'))
+            src_family = source_types.get(source_field) if source_field else None
+            dst_family = target_types.get(str(target_fid))
+            if op in ('sum', 'avg') and src_family and src_family != 'number':
+                issues.append(_issue(
+                    rule, path + '.source_field', 'DOC_FLOW_FIELD_TYPE_INCOMPATIBLE',
+                    '聚合 %s 需要数值源字段，实际 %r(%s)' % (op, source_field, src_family)))
+            if op in ('sum', 'avg') and dst_family and dst_family != 'number':
+                issues.append(_issue(
+                    rule, path, 'DOC_FLOW_FIELD_TYPE_INCOMPATIBLE',
+                    '聚合 %s 需要数值目标字段，实际 %r(%s)' % (op, target_fid, dst_family)))
+            if op == 'join' and dst_family and dst_family != 'text':
+                issues.append(_issue(
+                    rule, path, 'DOC_FLOW_FIELD_TYPE_INCOMPATIBLE',
+                    'join 目标字段必须为文本，实际 %r(%s)' % (target_fid, dst_family)))
     return issues
 
 
@@ -317,5 +520,9 @@ def validate_advanced_rule(
         eff_tenant = 0
     issues.extend(_check_lookup_refs(rule, data_source, tenant_id=eff_tenant))
     issues.extend(_check_legacy_merge_fields(rule))
+    line_meta = None
+    if check_schema and rule.get('target_line_bo'):
+        line_meta = _schema_field_meta(str(rule.get('target_line_bo') or ''))
+    issues.extend(_check_strategy_fields(rule, source_meta, target_meta, line_meta))
     issues.extend(_check_duplicate_rule(rule, data_source, eff_tenant))
     return issues
