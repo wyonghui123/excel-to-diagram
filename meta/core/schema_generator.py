@@ -653,9 +653,11 @@ class SchemaGenerator:
         return sql
 
     def _pg_rewrite_view_sql(self, meta_object: MetaObject, sql: str) -> str:
-        """PG 视图 SQL 适配：布尔 COALESCE 字面量 + SQLite datetime('now')。"""
+        """PG 视图 SQL 适配：布尔 COALESCE 字面量 + SQLite datetime() 调用。"""
         sql = re.sub(
             r"\bdatetime\s*\(\s*'now'\s*\)", "CURRENT_TIMESTAMP", sql, flags=re.I)
+        sql = re.sub(
+            r"\bdatetime\s*\(\s*([A-Za-z_][\w.]*)\s*\)", r"\1", sql, flags=re.I)
         bool_columns = {
             f.db_column for f in meta_object.fields
             if getattr(f, "field_type", None) == FieldType.BOOLEAN and f.db_column

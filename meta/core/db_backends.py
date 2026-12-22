@@ -1861,6 +1861,59 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/work_order/test_work_order_operation_trace.py',
         'meta/tests/unit/test_l18_meta_policy.py',
         'meta/tests/service/signature/test_signature_model.py',
+        # P2 第六十四批 双绿纳入（18）
+        'meta/tests/_consolidated/test_p1_custom_domains.py',
+        'meta/tests/service/dimension/test_dimension_aware_filtering.py',
+        'meta/tests/service/serial/test_serial_write_ssot.py',
+        'meta/tests/service/work/test_work_definition_sequence_schema.py',
+        'meta/tests/service/assignment/test_assignment_permission_grant.py',
+        'meta/tests/service/inventory/test_inventory_segment_migration.py',
+        'meta/tests/api/test_skill_api.py',
+        'meta/tests/service/signature/test_signature_target_writeback.py',
+        'meta/tests/service/signature/test_signature_create_entry.py',
+        'meta/tests/service/interceptor/test_interceptor_phase2_hook.py',
+        'meta/tests/core/test_fulfillment_source_profile.py',
+        'meta/tests/service/archive/test_archive_change_events.py',
+        'meta/tests/service/audit/test_audit_platform_routing.py',
+        'meta/tests/service/item/test_item_barcode_service.py',
+        'meta/tests/service/real/test_real_data_scenario.py',
+        'meta/tests/service/fulfillment/test_shipment_advice.py',
+        'meta/tests/service/fulfillment/test_orchestration_ssot_guards.py',
+        'meta/tests/service/fulfillment/test_step_hold_dispatch.py',
+        # P2 第六十五批 双绿纳入（19）
+        'meta/tests/architecture/test_flag_consumer_guard.py',
+        'meta/tests/tools/test_agent_knowledge.py',
+        'meta/tests/core/test_effect_adapter_registry.py',
+        'meta/tests/core/test_evidence_contract.py',
+        'meta/tests/test_org_domain_ssot_guards.py',
+        'meta/tests/unit/test_governance_observability.py',
+        'meta/tests/service/employment/test_employment_assignment_model.py',
+        'meta/tests/test_masterdata_enterprise_mdm.py',
+        'meta/tests/test_org_domain_adjustment_metadata.py',
+        'meta/tests/test_org_domain_metadata.py',
+        'meta/tests/test_org_domain_role_position_metadata.py',
+        'meta/tests/tools/test_masterdata_confirmations.py',
+        'meta/tests/service/org/test_org_domain_permission_regression.py',
+        'meta/tests/service/self/test_self_service_document_registry.py',
+        'meta/tests/service/signature/test_signature_api_list.py',
+        'meta/tests/service/signature/test_signature_events_api.py',
+        'meta/tests/test_org_domain_permissions.py',
+        'meta/tests/tools/test_governance_ops_inspect.py',
+        'meta/tests/service/fulfillment/test_fulfillment_routing_start_run.py',
+        # P2 第六十六批 双绿纳入（13）
+        'meta/tests/api/test_governance_flag_api.py',
+        'meta/tests/tools/test_masterdata_ops_check.py',
+        'meta/tests/test_masterdata_enterprise_boundaries.py',
+        'meta/tests/api/test_meta_api.py',
+        'meta/tests/core/test_effect_contract.py',
+        'meta/tests/api/test_supplier_compare_api.py',
+        'meta/tests/api/test_rf_telemetry_api.py',
+        'meta/tests/omni/test_omni_task_kind_extension.py',
+        'meta/tests/service/menu/test_menu_seed_fields.py',
+        'meta/tests/service/self/test_self_service_seed.py',
+        'meta/tests/service/signature/test_signature_expiry_job.py',
+        'meta/tests/test_masterdata_enterprise_validation.py',
+        'meta/tests/tools/test_quality_gate_seed.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -2577,6 +2630,1118 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::test_migration_is_idempotent'),
         'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
         'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/inventory/test_inventory_segment_migration.py'
+                 '::test_migration_applies'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/inventory/test_inventory_segment_migration.py'
+                 '::test_backfill_owned_and_zero_sentinels'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/inventory/test_inventory_segment_migration.py'
+                 '::test_segment_schema_seeds'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/inventory/test_inventory_segment_migration.py'
+                 '::test_migration_is_idempotent'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/inventory/test_inventory_segment_migration.py'
+                 '::test_verify_passes'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/inventory/test_inventory_segment_migration.py'
+                 '::test_rollback_refuses_non_owned'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/inventory/test_inventory_segment_migration.py'
+                 '::test_rollback_cleans_when_all_owned'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/_consolidated/test_p1_custom_domains.py'
+                 '::TestValueHelpValidation::test_value_help_validation_pass_valid_value'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/_consolidated/test_p1_custom_domains.py'
+                 '::TestOpsServer::test_ops_health_endpoint'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/_consolidated/test_p1_custom_domains.py'
+                 '::TestOpsServer::test_ops_db_status'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    # P2 第六十四批 sqlite-only 用例级登记（131）
+    {
+        'test': ('meta/tests/_consolidated/test_p1_custom_domains.py'
+                 '::TestOpsServer::test_ops_audit_logs'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/_consolidated/test_p1_custom_domains.py'
+                 '::TestOpsServer::test_ops_security_dashboard'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/signature/test_signature_target_writeback.py'
+                 '::test_completed_writes_signed_attachment'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/signature/test_signature_target_writeback.py'
+                 '::test_writeback_is_idempotent'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/signature/test_signature_target_writeback.py'
+                 '::test_not_supported_skips_without_fake_attachment'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/signature/test_signature_target_writeback.py'
+                 '::test_original_attachment_bytes_unchanged'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/api/test_skill_api.py'
+                 '::test_self_declare_evidence_submit_and_admin_verify'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/api/test_skill_api.py'
+                 '::test_admin_adjust_level_and_reject_flow'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/api/test_skill_api.py'
+                 '::test_permission_denied_without_verify_permission'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/api/test_skill_api.py'
+                 '::test_self_skill_withdraw_and_duplicate_error'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/interceptor/test_interceptor_phase2_hook.py'
+                 '::TestInterceptorFeatureFlagHook::test_flag_off_uses_legacy_path'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/interceptor/test_interceptor_phase2_hook.py'
+                 '::TestInterceptorFeatureFlagHook::test_flag_on_calls_hook'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/interceptor/test_interceptor_phase2_hook.py'
+                 '::TestInterceptorFeatureFlagHook::test_hook_returns_true_skips_legacy'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/interceptor/test_interceptor_phase2_hook.py'
+                 '::TestInterceptorFeatureFlagHook::test_hook_returns_false_falls_back_to_legacy'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/interceptor/test_interceptor_phase2_hook.py'
+                 '::TestInterceptorFeatureFlagHook::test_hook_with_intent_injects_condition'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/interceptor/test_interceptor_phase2_hook.py'
+                 '::TestInterceptorFeatureFlagHook::test_hook_with_no_intent_allows_all'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/interceptor/test_interceptor_phase2_hook.py'
+                 '::TestInterceptorFeatureFlagHook::test_hook_exception_falls_back_safely'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/interceptor/test_interceptor_phase2_hook.py'
+                 '::TestInterceptorFeatureFlagHook::test_admin_skips_hook'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestResolveProfile::test_ambiguous_profiles'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestResolveProfile::test_channel_not_allowed'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestResolveProfile::test_csv_channels_fallback'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestResolveProfile::test_disabled_profile_rejected'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestResolveProfile::test_invalid_channel_rejected'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestResolveProfile::test_missing_profile_is_fail_closed'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestResolveProfile::test_resolve_by_explicit_key'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestResolveProfile::test_resolve_by_type_and_channel'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestSelfCheck::test_bad_basis_flagged'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestSelfCheck::test_clean_rows_pass'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestSelfCheck::test_inbound_with_ship_flagged'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestSelfCheck::test_missing_table'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestSeedMigration::test_migrate_is_idempotent'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestSeedMigration::test_rollback_removes_seeds'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestSeedMigration::test_seed_and_verify'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestEnumMigration::test_migrate_is_idempotent'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestEnumMigration::test_register_and_verify'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/core/test_fulfillment_source_profile.py'
+                 '::TestEnumMigration::test_rollback_removes_enums'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_write_ssot.py'
+                 '::test_create_or_get_is_idempotent_and_normalizes'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_write_ssot.py'
+                 '::test_create_or_get_conflict_returns_existing'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_write_ssot.py'
+                 '::test_create_or_get_skips_create_event_for_production_path'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_write_ssot.py'
+                 '::test_restore_to_stores_is_idempotent'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_write_ssot.py'
+                 '::test_rebuild_projection_repairs_tampered_projection'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_write_ssot.py'
+                 '::test_verify_projection_reports_diff'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_write_ssot.py'
+                 '::test_insert_txn_same_anchor_is_idempotent'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_write_ssot.py'
+                 '::test_v419_migration_dedups_and_rolls_back'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/work/test_work_definition_sequence_schema.py'
+                 '::TestTable::test_dangling_definition_rejected'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/work/test_work_definition_sequence_schema.py'
+                 '::TestTable::test_operation_without_sequence_allowed'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/assignment/test_assignment_permission_grant.py'
+                 '::test_migration_seeds_permission_codes'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/assignment/test_assignment_permission_grant.py'
+                 '::test_migration_rollback_removes_codes'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/signature/test_signature_create_entry.py'
+                 '::test_scenes_expose_business_object_and_defaults'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/signature/test_signature_create_entry.py'
+                 '::test_list_requests_filters_by_business_object_id'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/signature/test_signature_create_entry.py'
+                 '::test_documents_must_be_linked_to_business_object'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/signature/test_signature_create_entry.py'
+                 '::test_signed_availability_and_variant_download'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/archive/test_archive_change_events.py'
+                 '::TestArchiveChangeEvents::test_archives_only_expired'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/archive/test_archive_change_events.py'
+                 '::TestArchiveChangeEvents::test_dry_run_does_not_modify'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/archive/test_archive_change_events.py'
+                 '::TestArchiveChangeEvents::test_copy_failure_keeps_source_rows'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/archive/test_archive_change_events.py'
+                 '::TestArchiveChangeEvents::test_legacy_archive_table_gets_missing_columns'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/archive/test_archive_change_events.py'
+                 '::TestArchiveChangeEvents::test_batch_over_500_archives_all'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/archive/test_archive_change_events.py'
+                 '::TestArchiveChangeEvents::test_archives_also_cleans_inbox_and_deliveries'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/archive/test_archive_change_events.py'
+                 '::TestArchiveChangeEvents::test_archive_action_logged_to_audit'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/real/test_real_data_scenario.py'
+                 '::TestRealDataScenario::test_select_parent_plus_leaf_domain'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/real/test_real_data_scenario.py'
+                 '::TestRealDataScenario::test_only_leaf_domain_selected'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/real/test_real_data_scenario.py'
+                 '::TestRealDataScenario::test_all_domains_including_leaves'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_create_syncs_derived_column_and_audits'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_primary_barcode_wins_over_earlier_global_code'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_store_barcode_resolves_only_in_its_store'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_conflicting_store_and_global_codes_are_rejected'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_plu_resolves_with_quantity_left_to_pos'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_unknown_barcode_returns_none'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_duplicate_global_barcode_rejected'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_second_primary_barcode_rejected'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_uom_must_exist_in_item_conversions'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_location_must_be_store'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_plu_rejected_for_service_item'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_derived_column_payload_is_stripped'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_deactivate_primary_clears_derived_column'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_delete_recomputes_derived_column'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_update_barcode_value_resyncs_derived'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_update_primary_flag_resyncs_derived'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_update_status_inactive_resyncs_and_stops_resolving'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_store_plu_resolves_in_store_only'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_global_plu_resolves_in_any_store'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_other_store_code_is_not_visible'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_resolve_prefers_barcode_uom'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_resolve_falls_back_to_sales_uom'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/item/test_item_barcode_service.py'
+                 '::test_derived_column_matches_global_resolution'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/audit/test_audit_platform_routing.py'
+                 '::TestResolveAuditDataSource::test_routing_off_returns_business_ds'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/audit/test_audit_platform_routing.py'
+                 '::TestResolveAuditDataSource::test_routing_on_returns_platform_ds'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/audit/test_audit_platform_routing.py'
+                 '::TestResolveAuditDataSource::test_get_platform_data_source_ignores_binding'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/audit/test_audit_platform_routing.py'
+                 '::TestResolveAuditDataSource::test_platform_ds_falls_back_to_meta_db_path'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/audit/test_audit_platform_routing.py'
+                 '::TestAuditConsumerWiring::test_audit_logger_uses_business_ds_when_routing_off'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/audit/test_audit_platform_routing.py'
+                 '::TestAuditConsumerWiring::test_audit_logger_uses_platform_ds_when_routing_on'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/audit/test_audit_platform_routing.py'
+                 '::TestAuditConsumerWiring::test_explicit_audit_data_source_wins'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/audit/test_audit_platform_routing.py'
+                 '::TestAuditConsumerWiring::test_manage_service_audit_ds_follows_platform'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/audit/test_audit_platform_routing.py'
+                 '::TestAuditWriteEndToEnd::test_audit_write_lands_in_platform_not_app'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/audit/test_audit_platform_routing.py'
+                 '::TestAuditWriteEndToEnd::test_routing_off_writes_into_business_db'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/audit/test_audit_platform_routing.py'
+                 '::TestAuditDerivedReadRouting::test_routing_on_reads_platform_db'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/audit/test_audit_platform_routing.py'
+                 '::TestAuditDerivedReadRouting::test_routing_off_reads_business_db'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/audit/test_audit_platform_routing.py'
+                 '::TestAuditDerivedReadRouting::test_routing_on_without_audit_tables_falls_back_to_created_at'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/audit/test_audit_platform_routing.py'
+                 '::TestAssociationAuditRouting::test_association_engine_audit_uses_platform_ds'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/audit/test_audit_platform_routing.py'
+                 '::TestAssociationAuditRouting::test_query_audit_logs_reads_platform_ds'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_shipment_advice.py'
+                 '::test_advice_writes_event_only'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_shipment_advice.py'
+                 '::test_advice_rejected_before_ship'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_shipment_advice.py'
+                 '::test_advice_requires_at_least_one_field'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_shipment_advice.py'
+                 '::test_advice_idempotent_by_advice_no'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_shipment_advice.py'
+                 '::test_advice_without_advice_no_is_new_fact'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_shipment_advice.py'
+                 '::test_advice_expected_at_uses_declared_hours'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_shipment_advice.py'
+                 '::test_steps_without_declaration_have_no_advice_fields'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_shipment_advice.py'
+                 '::test_advice_received_closes_overdue'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_shipment_advice.py'
+                 '::test_advice_overdue_does_not_feed_jeopardy'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_orchestration_ssot_guards.py'
+                 '::test_generic_hold_endpoint_defaults_to_record'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_orchestration_ssot_guards.py'
+                 '::test_orchestration_hold_lands_stop_mode_and_yaml_change_is_inert'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_orchestration_ssot_guards.py'
+                 '::test_apply_change_reads_snapshot_not_task_meta'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_orchestration_ssot_guards.py'
+                 '::test_replan_supersedes_old_run_without_touching_snapshot'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_orchestration_ssot_guards.py'
+                 '::test_publish_gate_uses_yaml_action_set'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_step_hold_dispatch.py'
+                 '::test_pending_task_not_promoted_until_release'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_step_hold_dispatch.py'
+                 '::test_ready_task_rejects_claim'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_step_hold_dispatch.py'
+                 '::test_in_progress_task_suspended_and_released_back'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_step_hold_dispatch.py'
+                 '::test_terminal_task_only_records_event'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_step_hold_dispatch.py'
+                 '::test_compensating_task_rejects_hold'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_step_hold_dispatch.py'
+                 '::test_unknown_hold_code_rejected'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': ('meta/tests/service/fulfillment/test_step_hold_dispatch.py'
+                 '::test_progress_exposes_holds_detail'),
+        'reason': '用例自建 SQLite 文件/连接（sqlite3 直连或 SQLiteAdapter）验证迁移/夹具，PG profile 驱动守卫拦截；SQLite 下正常执行',
+        'removal_phase': 'P2/M3：用例夹具改走后端无关数据源或拆入 sqlite-only 套件后移除',
+    },
+    {
+        'test': 'meta/tests/service/employment/test_employment_assignment_model.py::test_assignment_type_enum_and_secondary_coexistence',
+        'reason': '用例断言 sqlite3.IntegrityError 异常语义（PG 抛 psycopg2 异常类型，测试写法 SQLite 专有）',
+        'removal_phase': 'P2/M3：异常断言改为后端无关（捕获适配器异常基类）后移除',
+    },
+    {
+        'test': 'meta/tests/service/employment/test_employment_assignment_model.py::test_probation_extension_creates_new_effective_version',
+        'reason': '用例断言 sqlite3.IntegrityError 异常语义（PG 抛 psycopg2 异常类型，测试写法 SQLite 专有）',
+        'removal_phase': 'P2/M3：异常断言改为后端无关（捕获适配器异常基类）后移除',
+    },
+    {
+        'test': 'meta/tests/service/fulfillment/test_fulfillment_routing_start_run.py::test_fallback_uses_mixed_template',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/fulfillment/test_fulfillment_routing_start_run.py::test_service_route_hits_service_template',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/fulfillment/test_fulfillment_routing_start_run.py::test_start_run_is_idempotent_for_definition_versions',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/fulfillment/test_fulfillment_routing_start_run.py::test_stock_route_starts_run_with_line_refs',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/org/test_org_domain_permission_regression.py::OrgDomainPermissionRegressionTest::test_security_cutover_permission_scope_snapshot_zero_diff',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/self/test_self_service_document_registry.py::test_configure_person_document_registry_wires_real_adapter',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/self/test_self_service_document_registry.py::test_cross_tenant_lookup_by_verify_code',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/self/test_self_service_document_registry.py::test_expired_and_revoked_status_mapping',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/self/test_self_service_document_registry.py::test_unknown_code_returns_not_found',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/self/test_self_service_document_registry.py::test_valid_code_returns_whitelist_from_person_documents',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_api_list.py::test_business_object_type_filter',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_api_list.py::test_multi_status',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_api_list.py::test_pagination_and_total',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_api_list.py::test_q_combined_with_status',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_api_list.py::test_q_matches_subject_or_request_no',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_api_list.py::test_scene_and_origin',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_api_list.py::test_single_status',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_api_list.py::test_tenant_isolation',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_events_api.py::test_events_ordered_with_payload',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_events_api.py::test_events_request_not_found',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_events_api.py::test_events_tenant_isolation',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/test_org_domain_permissions.py::OrgDomainPermissionBoundaryTest::test_only_security_purpose_can_grant',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/test_org_domain_permissions.py::OrgDomainPermissionBoundaryTest::test_scope_delegates_to_new_hierarchy_when_security_new',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/test_org_domain_permissions.py::OrgDomainPermissionBoundaryTest::test_security_switch_fail_closed_when_hierarchy_missing',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/tools/test_governance_ops_inspect.py::test_cli_healthy_and_alert_exit_codes',
+        'reason': '用例自建 sqlite3 连接/SQLiteAdapter 夹具（测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/tools/test_governance_ops_inspect.py::test_push_alerts_reuses_alert_monitor_and_skips_no_config',
+        'reason': '用例自建 sqlite3 连接/SQLiteAdapter 夹具（测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_supplier_compare_api.py::test_blind_mode_masks_supplier_name_after_due',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_supplier_compare_api.py::test_comparison_converts_currency_and_marks_best',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_supplier_compare_api.py::test_comparison_converts_uom_to_negotiation_unit',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_supplier_compare_api.py::test_comparison_missing_fx_rate_returns_422',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_supplier_compare_api.py::test_comparison_uom_conversion_missing_returns_422',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_supplier_compare_api.py::test_effective_responses_exclude_old_revision',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_supplier_compare_api.py::test_expired_response_excluded_from_comparison',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_supplier_compare_api.py::test_open_mode_returns_comparison_matrix',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_supplier_compare_api.py::test_sealed_before_due_returns_403',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_rf_telemetry_api.py::test_duplicate_event_id_is_idempotent',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_rf_telemetry_api.py::test_oversized_body_rejected',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_rf_telemetry_api.py::test_requires_login',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_rf_telemetry_api.py::test_sensitive_props_are_stripped',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_rf_telemetry_api.py::test_unknown_event_type_rejected',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/omni/test_omni_task_kind_extension.py::test_v590_rebuilds_task_kind_check_and_keeps_data',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/menu/test_menu_seed_fields.py::test_menu_fields_written_and_idempotent',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/menu/test_menu_seed_fields.py::test_missing_required_permission_reports_error',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/menu/test_menu_seed_fields.py::test_required_any_permission_list_is_dumped',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/self/test_self_service_seed.py::test_manual_edit_is_not_overwritten',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/self/test_self_service_seed.py::test_migrate_requires_catalog_table',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/self/test_self_service_seed.py::test_qualification_renewal_is_inactive',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/self/test_self_service_seed.py::test_seed_is_idempotent',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/self/test_self_service_seed.py::test_seed_scoped_by_tenant',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/self/test_self_service_seed.py::test_seed_writes_three_catalog_items',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/self/test_self_service_seed.py::test_verify_and_rollback',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_expiry_job.py::test_expiry_handler_reports_success_and_failed_tenants',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_expiry_job.py::test_run_expire_converges_all_tenants_and_is_idempotent',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_expiry_job.py::test_run_expire_isolates_tenant_failure',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_expiry_job.py::test_run_expire_skips_not_due_and_terminal',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/signature/test_signature_expiry_job.py::test_status_poll_handler_no_longer_expires',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/test_masterdata_enterprise_validation.py::MasterDataValidationTest::test_check_duplicates_blocks_strong_and_advisory_warn_weak',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/test_masterdata_enterprise_validation.py::MasterDataValidationTest::test_hard_key_duplicate_is_rejected_by_shared_validator',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/test_masterdata_enterprise_validation.py::MasterDataValidationTest::test_import_path_routes_through_same_manage_service',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/test_masterdata_enterprise_validation.py::MasterDataValidationTest::test_inventory_balance_is_fact_not_master_data',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/test_masterdata_enterprise_validation.py::MasterDataValidationTest::test_valid_row_passes',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/tools/test_quality_gate_seed.py::test_confirmed_apply_missing_tables_then_idempotent',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/tools/test_quality_gate_seed.py::test_template_dry_run_valid_and_apply_requires_confirmed',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
 )
 

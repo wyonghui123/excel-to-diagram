@@ -1,5 +1,5 @@
 -- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）
--- 生成时间: 2026-12-21 14:23:45.807778
+-- 生成时间: 2026-12-22 09:35:04.014750
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -18571,26 +18571,26 @@ CREATE OR REPLACE VIEW cs_case_view WITH (security_invoker = true) AS SELECT
   CASE WHEN b.first_response_due_at IS NOT NULL
         AND b.first_responded_at IS NULL
         AND b.status NOT IN ('resolved', 'closed', 'cancelled')
-        AND datetime(b.first_response_due_at) < CURRENT_TIMESTAMP
+        AND b.first_response_due_at < CURRENT_TIMESTAMP
        THEN 1 ELSE 0 END AS first_response_breached,
   b.due_at AS due_at,
   CASE WHEN b.due_at IS NOT NULL
         AND b.status NOT IN ('resolved', 'closed', 'cancelled')
-        AND datetime(b.due_at) < CURRENT_TIMESTAMP
+        AND b.due_at < CURRENT_TIMESTAMP
        THEN 1 ELSE 0 END AS due_breached,
   b.platform_deadline_at AS platform_deadline_at,
   CASE WHEN b.platform_deadline_at IS NOT NULL
         AND b.status NOT IN ('resolved', 'closed', 'cancelled')
-        AND datetime(b.platform_deadline_at) < CURRENT_TIMESTAMP
+        AND b.platform_deadline_at < CURRENT_TIMESTAMP
        THEN 1 ELSE 0 END AS platform_deadline_breached,
   CASE WHEN (
         (b.first_response_due_at IS NOT NULL
          AND b.first_responded_at IS NULL
-         AND datetime(b.first_response_due_at) < CURRENT_TIMESTAMP)
+         AND b.first_response_due_at < CURRENT_TIMESTAMP)
         OR (b.due_at IS NOT NULL
-            AND datetime(b.due_at) < CURRENT_TIMESTAMP)
+            AND b.due_at < CURRENT_TIMESTAMP)
         OR (b.platform_deadline_at IS NOT NULL
-            AND datetime(b.platform_deadline_at) < CURRENT_TIMESTAMP)
+            AND b.platform_deadline_at < CURRENT_TIMESTAMP)
        )
        AND b.status NOT IN ('resolved', 'closed', 'cancelled')
        THEN 1 ELSE 0 END AS sla_breached,
