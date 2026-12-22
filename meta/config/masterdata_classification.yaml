@@ -1,0 +1,88 @@
+# 主数据分类决策账本：记录非默认/批次决策。
+# 新增主数据请优先用 `python -m meta.tools.masterdata_onboard ... --reason ...`，
+# 工具会追加单对象条目（object 字段）；分组条目用 objects 列表。
+version: 1
+decisions:
+  - objects:
+      - benefit_coverage_rule
+      - benefit_eligibility_criterion
+      - benefit_eligibility_profile
+      - benefit_group
+      - benefit_option
+      - benefit_plan
+      - benefit_plan_option
+      - benefit_plan_year
+      - benefit_program
+      - benefit_rate
+      - payroll_export_profile
+      - payroll_item
+      - rating_scale
+      - rating_scale_level
+      - skill_proficiency_level
+    kind: configuration
+    domain: workforce
+    owner: masterdata.workforce
+    sharing: tenant
+    reason: HCM 福利/薪资/评级/技能等级为配置类主数据，归 workforce 域
+    decision_ref: MGI-L24-2026-12-22
+  - objects: [skill_alias, skill_external_mapping]
+    kind: reference
+    domain: workforce
+    owner: masterdata.workforce
+    sharing: tenant
+    reason: 技能别名与外部映射为参考数据，归 workforce 域
+    decision_ref: MGI-L24-2026-12-22
+  - object: skill_relation
+    kind: business
+    domain: workforce
+    owner: masterdata.workforce
+    sharing: tenant
+    reason: 技能关系为业务主数据，归 workforce 域
+    decision_ref: MGI-L24-2026-12-22
+  - object: expense_budget
+    kind: configuration
+    domain: finance
+    owner: masterdata.finance
+    sharing: tenant
+    reason: 费用预算为费控配置对象（费控 spec 配置口径）
+    decision_ref: MGI-L24-2026-12-22
+  - object: expense_corporate_card
+    kind: business
+    domain: finance
+    owner: masterdata.finance
+    sharing: tenant
+    reason: 公司卡为公司卡主数据，归 finance 域
+    decision_ref: MGI-L24-2026-12-22
+  - object: asset_financial_link
+    kind: reference
+    domain: asset
+    owner: masterdata.asset
+    sharing: tenant
+    reason: 资产-财务映射为参考数据，归 asset 域
+    decision_ref: MGI-L24-2026-12-22
+  - object: contract_type
+    kind: configuration
+    domain: contract
+    owner: masterdata.contract
+    sharing: tenant
+    reason: 合同类型为合同域配置主数据
+    decision_ref: MGI-L24-2026-12-22
+  - object: rebate_contract
+    kind: business
+    domain: contract
+    owner: masterdata.contract
+    sharing: tenant
+    reason: 返利合同按合同域业务主数据纳管（返利 spec 定位为 master_data）
+    decision_ref: MGI-L24-2026-12-22
+  - objects:
+      - rebate_contract_type
+      - rebate_condition
+      - rebate_eligibility
+      - rebate_accrual_calendar
+      - rebate_settlement_calendar
+    kind: configuration
+    domain: contract
+    owner: masterdata.contract
+    sharing: tenant
+    reason: 返利类型/条件/资格/计提与结算日历为返利合同配置主数据，归 contract 域
+    decision_ref: MGI-L24-2026-12-22

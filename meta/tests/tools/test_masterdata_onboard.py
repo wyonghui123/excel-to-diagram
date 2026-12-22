@@ -68,6 +68,22 @@ def test_onboard_rejects_unknown_domain_and_duplicate_profile(tmp_path):
             owner='masterdata.item', regenerate=False)
 
 
+def test_onboard_appends_classification_decision(tmp_path):
+    root = _fixture(tmp_path)
+    result = onboard.apply_onboarding(
+        root, ['demo_widget'], kind='configuration', domain='workforce',
+        owner='masterdata.workforce', reason='示例分类依据',
+        decision_ref='DEMO-1', regenerate=False)
+    assert 'meta/config/masterdata_classification.yaml' in result['files']
+    ledger = yaml.safe_load(
+        (root / 'meta/config/masterdata_classification.yaml').read_text(encoding='utf-8'))
+    assert ledger['decisions'] == [{
+        'object': 'demo_widget', 'kind': 'configuration', 'domain': 'workforce',
+        'owner': 'masterdata.workforce', 'sharing': 'tenant',
+        'reason': '示例分类依据', 'decision_ref': 'DEMO-1',
+    }]
+
+
 def test_onboard_cli_dry_run(tmp_path, capsys):
     root = _fixture(tmp_path)
     rc = onboard.main([

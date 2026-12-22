@@ -29,6 +29,7 @@ ALLOWED_KINDS = ('core', 'business', 'reference', 'configuration')
 ALLOWED_SHARING = ('tenant', 'shared')
 _SCOPE_REL = 'meta/config/masterdata_scope.yaml'
 _SCHEMAS_REL = 'meta/schemas'
+_LEDGER_REL = 'meta/config/masterdata_classification.yaml'
 
 
 class OnboardingError(ValueError):
@@ -95,6 +96,52 @@ def _add_required_first_batch(lines: List[str], object_ids: Sequence[str]) -> Li
     return lines[:start + 1] + replacement + lines[end:]
 
 
+def _compose_ledger(
+        root: Path,
+        objects: Sequence[str],
+        *,
+        kind: str,
+        domain: str,
+        owner: str,
+        sharing: str,
+        reason: str,
+        decision_ref: Optional[str],
+) -> Tuple[Path, str]:
+    path = root / _LEDGER_REL
+    if path.is_file():
+        try:
+            data = common.load_yaml_file(path)
+        except Exception as exc:  # noqa: BLE001
+            raise OnboardingError('%s 解析失败: %s' % (_LEDGER_REL, exc))
+        if not isinstance(data, dict):
+            raise OnboardingError('%s 根节点必须是 mapping' % _LEDGER_REL)
+    else:
+        data = {'version': 1, 'decisions': []}
+    entries = data.setdefault('decisions', [])
+    if not isinstance(entries, list):
+        raise OnboardingError('%s.decisions 必须是列表' % _LEDGER_REL)
+    existing = {
+        str(item.get('object')) for item in entries
+        if isinstance(item, dict) and item.get('object')
+    }
+    for object_id in objects:
+        if object_id in existing:
+            continue
+        entry = {
+            'object': object_id, 'kind': kind, 'domain': domain,
+            'owner': owner, 'sharing': sharing, 'reason': reason,
+        }
+        if decision_ref:
+            entry['decision_ref'] = decision_ref
+        entries.append(entry)
+    header = (
+        '# 主数据分类决策账本：记录非默认/批次决策（由 masterdata_onboard --reason 追加）\n'
+    )
+    text = header + yaml.safe_dump(
+        data, allow_unicode=True, sort_keys=False).rstrip('\n') + '\n'
+    return path, text
+
+
 def apply_onboarding(
         root: Path,
         objects: Sequence[str],
@@ -103,6 +150,8 @@ def apply_onboarding(
         domain: str,
         owner: str,
         sharing: str = 'tenant',
+        reason: Optional[str] = None,
+        decision_ref: Optional[str] = None,
         dry_run: bool = False,
         regenerate: bool = True,
 ) -> Dict[str, object]:
@@ -147,6 +196,11 @@ def apply_onboarding(
     scope_text = scope_path.read_text(encoding='utf-8')
     new_lines = _add_required_first_batch(scope_text.splitlines(), object_ids)
     planned[scope_path] = '\n'.join(new_lines) + '\n'
+    if reason:
+        ledger_path, ledger_text = _compose_ledger(
+            root, object_ids, kind=kind, domain=domain, owner=owner,
+            sharing=sharing, reason=reason, decision_ref=decision_ref)
+        planned[ledger_path] = ledger_text
 
     changed = sorted(str(p.relative_to(root)).replace('\\', '/') for p in planned)
     if dry_run:
@@ -180,6 +234,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument('--domain', required=True)
     parser.add_argument('--owner', required=True)
     parser.add_argument('--sharing', default='tenant', choices=ALLOWED_SHARING)
+    parser.add_argument('--reason', help='分类依据；提供后写入分类决策账本')
+    parser.add_argument('--decision-ref', help='决策记录引用（配合 --reason）')
     parser.add_argument('--root', default=str(Path(__file__).resolve().parents[2]))
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--no-regenerate', action='store_true')
@@ -187,7 +243,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         result = apply_onboarding(
             Path(args.root), args.objects, kind=args.kind, domain=args.domain,
-            owner=args.owner, sharing=args.sharing, dry_run=args.dry_run,
+            owner=args.owner, sharing=args.sharing, reason=args.reason,
+            decision_ref=args.decision_ref, dry_run=args.dry_run,
             regenerate=not args.no_regenerate)
     except OnboardingError as exc:
         print('ERROR: %s' % exc, file=sys.stderr)

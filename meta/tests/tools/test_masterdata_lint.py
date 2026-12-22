@@ -337,6 +337,26 @@ INSERT INTO employees VALUES (1, 1, 1, 1), (NULL, NULL, NULL, 1);
         set(health.collect_health(db, domain='all')['domains']))
 
 
+def test_classification_ledger_matches_schema_profiles():
+    root = Path(__file__).resolve().parents[3]
+    ledger = yaml.safe_load(
+        (root / 'meta/config/masterdata_classification.yaml').read_text(encoding='utf-8'))
+    seen = set()
+    for entry in ledger['decisions']:
+        targets = entry.get('objects') or [entry.get('object')]
+        assert all(targets)
+        for oid in targets:
+            assert oid not in seen, '重复账本条目: %s' % oid
+            seen.add(oid)
+            schema = yaml.safe_load(
+                (root / 'meta/schemas' / ('%s.yaml' % oid)).read_text(encoding='utf-8'))
+            mp = schema['master_data_profile']
+            for key in ('kind', 'domain', 'owner', 'sharing'):
+                assert mp[key] == entry[key], '%s 的 %s 与账本不一致' % (oid, key)
+            assert entry.get('reason')
+    assert len(seen) >= 28
+
+
 def test_real_repo_common_lint_passes():
     report = lint.run_lint(REAL_ROOT, domain='common')
     errors = [i for i in report['issues']
