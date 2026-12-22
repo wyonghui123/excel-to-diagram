@@ -78,7 +78,7 @@ domains:
         sql: "SELECT COUNT(*) AS c FROM supplier_qualification WHERE ({tenant_predicate}) AND valid_to IS NOT NULL AND TRIM(valid_to) <> '' AND DATE(valid_to) < DATE('now')"
   ps:
     title: 项目管理项目主数据
-    required_tables: [projects, type_definitions]
+    required_tables: [projects, type_definitions, project_tasks]
     metrics:
       - key: project_total
         table: projects
@@ -101,3 +101,15 @@ domains:
       - key: project_manager_unclassified
         table: projects
         sql: "SELECT COUNT(*) AS c FROM projects WHERE ({tenant_predicate}) AND manager_user_id IS NULL"
+      - key: project_task_total
+        table: project_tasks
+        sql: "SELECT COUNT(*) AS c FROM project_tasks WHERE ({tenant_predicate})"
+      - key: project_task_parent_orphan
+        table: project_tasks
+        sql: "SELECT COUNT(*) AS c FROM project_tasks t WHERE ({tenant_predicate}) AND t.parent_task_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM project_tasks p WHERE p.id = t.parent_task_id)"
+      - key: project_task_parent_cross_project
+        table: project_tasks
+        sql: "SELECT COUNT(*) AS c FROM project_tasks t WHERE ({tenant_predicate}) AND t.parent_task_id IS NOT NULL AND EXISTS (SELECT 1 FROM project_tasks p WHERE p.id = t.parent_task_id AND p.project_id <> t.project_id)"
+      - key: project_task_project_orphan
+        table: project_tasks
+        sql: "SELECT COUNT(*) AS c FROM project_tasks t WHERE ({tenant_predicate}) AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = t.project_id)"

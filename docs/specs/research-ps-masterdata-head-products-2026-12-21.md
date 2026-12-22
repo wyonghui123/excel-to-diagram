@@ -167,6 +167,8 @@
 - `masterdata_scope.yaml` 新增 domain `project` 与 `required_first_batch` 中的 `project`，并重新生成 `meta/generated/masterdata_registry.json`；
 - `project.yaml` / `project_task.yaml` 补齐顶层 `states` 与状态迁移对齐；`project_task` 增加 `parent_task_id` 自引用关系 `project_task_to_parent`（PostgreSQL 基线快照同步更新）；
 - `ps` health collector 已在前序提交提供项目类型未分类/孤儿/停用、组织/客户/经理未分类等指标。
+- 2026-12-22 补充：`ps` health 增加 WBS 质量指标 `project_task_total`、`project_task_parent_orphan`、`project_task_parent_cross_project`、`project_task_project_orphan`（覆盖父节点孤儿、跨项目父节点、所属项目孤儿）；`document_type` 的 `master_data_profile.sharing` 由 `shared` 修正为 `tenant`（与其 `tenancy: tenant` 一致），`masterdata_registry --check` 现通过。
+- 仍待后续：项目模板/WBS 模板与编码掩码（新配置对象，需单独设计）、v174 项目类型 seed manifest 纳入回放（当前迁移依赖既有 `type_definitions`，需处理空库回放基线）、项目类型停用/引用变更的写前拦截。
 
 ## 6. 主要参考来源
 

@@ -227,7 +227,7 @@
       "kind": "reference",
       "domain": "platform_reference",
       "owner": "masterdata.platform",
-      "sharing": "shared",
+      "sharing": "tenant",
       "tenancy": "tenant",
       "ui_view_config": true,
       "cde_fields": [],

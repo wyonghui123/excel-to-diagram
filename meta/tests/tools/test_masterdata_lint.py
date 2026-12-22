@@ -100,6 +100,8 @@ CREATE TABLE type_definitions (id INTEGER PRIMARY KEY, code TEXT, scope_bo TEXT,
   level TEXT, status TEXT);
 CREATE TABLE projects (id INTEGER PRIMARY KEY, project_no TEXT, project_type_id INTEGER,
   org_id INTEGER, customer_account_id INTEGER, manager_user_id INTEGER, tenant_id INTEGER);
+CREATE TABLE project_tasks (id INTEGER PRIMARY KEY, project_id INTEGER,
+  parent_task_id INTEGER, tenant_id INTEGER);
 INSERT INTO type_definitions (id, code, scope_bo, level, status) VALUES
   (1, 'P_INVEST', 'project', 'header', 'active'),
   (2, 'P_OLD', 'project', 'header', 'inactive');
@@ -107,6 +109,13 @@ INSERT INTO projects VALUES (1, 'P1', 1, 10, 20, 30, 1);
 INSERT INTO projects VALUES (2, 'P2', NULL, 10, 20, 30, 1);
 INSERT INTO projects VALUES (3, 'P3', 999, 10, 20, 30, 1);
 INSERT INTO projects VALUES (4, 'P4', 2, NULL, NULL, NULL, 1);
+INSERT INTO project_tasks VALUES
+  (1, 1, NULL, 1),
+  (2, 1, 1, 1),
+  (3, 1, 999, 1),
+  (4, 1, NULL, 1),
+  (5, 2, 4, 1),
+  (6, 999, NULL, 1);
 ''')
     conn.commit()
     conn.close()
@@ -121,6 +130,10 @@ INSERT INTO projects VALUES (4, 'P4', 2, NULL, NULL, NULL, 1);
         'project_org_unclassified': 1,
         'project_customer_unclassified': 1,
         'project_manager_unclassified': 1,
+        'project_task_total': 6,
+        'project_task_parent_orphan': 1,
+        'project_task_parent_cross_project': 1,
+        'project_task_project_orphan': 1,
     }
 
 
@@ -145,6 +158,14 @@ def test_ps_project_business_masterdata_profile_and_states():
         assert set(trans['from']) <= task_states
         assert trans['to'] in task_states
     assert any(r['id'] == 'project_task_to_parent' for r in task['relations'])
+
+
+def test_document_type_profile_sharing_matches_tenancy():
+    root = Path(__file__).resolve().parents[3]
+    schema = yaml.safe_load(
+        (root / 'meta/schemas/document_type.yaml').read_text(encoding='utf-8'))
+    assert schema['tenancy'] == 'tenant'
+    assert schema['master_data_profile']['sharing'] == 'tenant'
 
 
 def test_health_unknown_domain_is_unsupported_error(tmp_path):
