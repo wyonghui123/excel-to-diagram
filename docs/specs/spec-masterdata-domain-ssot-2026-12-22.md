@@ -277,9 +277,11 @@
 ### P1：组织关系对齐、多态位置、同义对象与引用目标治理
 
 **P1-1 组织关系对齐（不违反 OD 分表决策）**
-- 依据 OD 规格补齐 `org` / `org_unit` / `org_legal_entity` 引用约束和文档；
-- `party_relation.le_org_id`、`asset_financial_link`、`benefit_*` 等法人引用统一使用 MD-ORG-02 规则；
-- 组织负责人/岗位汇报线/员工 manager 引用分别按 OD 语义归属，不互写。
+> 细化独立规格（研究完成 / 待实施）：[spec-org-relation-alignment-2026-12-23.md](spec-org-relation-alignment-2026-12-23.md)
+> 规则 ORG-REL-01..05（并入 `ssot_lint` org pack）；任务 ORG-ALIGN-P0/P1/P2；决策 D-ORA-01..08。
+- [ ] 依据 OD 规格补齐 `org` / `org_unit` / `org_legal_entity` 引用约束和文档：法人引用统一 `target: org` + `target_constraint(org_kind=legal_entity)`，禁止以 `org_legal_entity` 视图为关系目标；已有 DB FK 显式保留 `enforcement: database` 保证 DDL 零漂移。
+- [ ] 补齐真实 `org_unit` 引用（assignment/position）并登记历史名实不符字段（resource_group/招聘四字段等保留 org 目标 + `semantic_role: org_scope` + 修正描述）；新增 `org_scope` 语义角色并迁移 resource/user 的 `home_org_unit` 错标。
+- [ ] 组织负责人/岗位汇报线/员工 manager 引用分别按 OD 语义归属，不互写；补齐 `org_role_assignment` 多态关系、投影/快照元数据与守卫；多态引用引入 `discriminator` 关系契约与双目标关系（详见独立规格 §4.3/§4.4）。
 
 **P1-2 物品/产品边界与多态 location**
 - 完成 CO-4 `product` vs `item` 决策并落关系/清理路径；
