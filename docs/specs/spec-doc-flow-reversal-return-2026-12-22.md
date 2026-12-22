@@ -1,7 +1,7 @@
 # DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）
 
 > 日期：2026-12-22
-> 状态：v2.7（S9-0 决策冻结 + S9-1 只读基础落码；§11 待办细化方案含 S9-5 通用派生/调整 UI；S9-2 写入路径按 §10 前置缺口阻断，未改规则 schema/边表列语义/迁移）
+> 状态：v2.8（S9-0 决策冻结 + S9-1 只读基础落码；§11 待办细化方案含 S9-5 通用派生/调整 UI 及 DetailPage 追加/列表多选拆分交互；S9-2 写入路径按 §10 前置缺口阻断，未改规则 schema/边表列语义/迁移）
 > 依据：[spec-doc-flow-metadata-platform-2026-12-22.md](./spec-doc-flow-metadata-platform-2026-12-22.md)、[spec-doc-flow-single-fact-model-2026-11-05.md](./spec-doc-flow-single-fact-model-2026-11-05.md)、[spec-doc-flow-end-to-end-2026-11-05.md](./spec-doc-flow-end-to-end-2026-11-05.md)、[spec-doc-flow-header-trace-2026-11-12.md](./spec-doc-flow-header-trace-2026-11-12.md)
 > **单一事实优先级（v2.3 修订）**：`spec-doc-flow-single-fact-model` 的 D1–D8 / R-SF-03/04/06/07/08/12（模型目标） > 本文目标契约 > 现有代码实现。现状 `doc_flow_reversal.py` 的 `status='reversed'` 原地翻转、级联红字子边、依赖 `derive_key` 字符串前缀等，属于**尚未完全迁移的 legacy 基线**；S9 新能力不得继续扩大对这些 legacy 行为的依赖，须在 S9-0 登记并对齐/给迁移前置条件。
 
@@ -538,7 +538,7 @@
 |---|---|---|---|---|
 | 下推生成 | 源单列表/详情（当前 BO 命中规则 `source_bo`） | 所有 active、方向 push、有权限规则 | 打开工作台，默认带入当前选中源行；选目标/数量/字段 → 预览 → 派生 | U1–U3 |
 | 拉单生成 | 目标单列表/详情（当前 BO 命中 `target_bo/target_line_bo`） | 所有 active、方向 pull 规则 | 从上游候选列表拉源行；填目标字段；创建或挂接头行 → 预览 → 派生 | U1–U3 |
-| 追加来源 | 已存在的目标单详情（头行模式） | 目标匹配且 `allow_append` | `target.mode=append` + `target.id`；候选只显示未结量（已耗池前置排除） | U1–U3 |
+| 追加来源 | 已存在的目标单详情（头行模式，单表模式仅当规则显式含 append） | 目标匹配 + `allow_append` + 规则 `target_modes` 含 append + `edge_kind=normal` | `target.mode=append` + `target.id`；目标头固定当前单；候选由服务端按前置条件过滤（未结量、已耗池、条件、单据头上下文、已挂本单排除，详见 §11.6.5.1） | U1–U3 |
 | 生单时编辑 | 工作台第 3 步 | 同入口 | 仅编辑后端标记可编辑字段 + 本次数量；锁定字段只读并显示原因 | U1、U3 |
 | 生单后调整 | 目标/源单详情追溯或调整入口 | 有既有边/已生成 | 追加补偿预览 → 确认写入；未启用写路径时只读展示并说明原因 | U4（依赖 S9-2/S9-3） |
 | 逆向/退货预检 | 详情页操作区 | 对应规则/权限 | 调 `reversal/preview`、`returnable/preview`；写入口仅在 S9-2/S9-3 开关开放后启用 | U4 |
@@ -554,7 +554,7 @@
 - `DocFlowRulePicker.vue`：多规则卡片（源→目标、pool、`edge_kind/flow_direction` 只读展示、create/append 能力、权限/阻断原因）。
 - `DocFlowSourceTable.vue`：服务端分页/筛选/多选；列来自 `rule.source_columns`；显示源数量、已耗、未结、池；条件/排序选单调用 `/sources/query`（只读），跨页保留选中 key=`source_id+source_item`。
 - `DocFlowTargetEditor.vue`：`create` 填目标头/行字段，`append` 固定当前目标头并可编辑允许字段；字段控件由 BO 元数据（类型/必填/只读/ui）生成；不提交整实体 JSON，只提交 `target.data` 可编辑覆盖项。
-- `DocFlowQtyPlan.vue`：逐行本次数量（默认=未结，软校验 ≤ 未结/target 基准，后端硬校验）、合计、按 `split_key/merge_key/aggregation` 的分组预览、单位/池/租户只读提示；不自行实现第二套数量公式。
+- `DocFlowQtyPlan.vue`：逐行本次数量（默认=未结，软校验 ≤ 未结/target 基准，后端硬校验）、合计、按 `split_key/merge_key/aggregation` 的分组预览（多选拆分时渲染组卡片：组键/组内行/合并后目标行/组头批量填充与 `group_overrides`/整组排除/零数量行排除）、单位/池/租户只读提示；分组结构完全来自服务端 `simulate.groups`，不自行实现第二套分组或数量公式。
 - `DocFlowPreviewPanel.vue`：调用 `/rules/simulate` 与 S9-1预览，展示将创建/追加的目标行、边数量、警告/错误、幂等重放预计；**零写入**；错误阻断提交并可定位回字段/行。
 - `DocFlowAdjustPanel.vue`：展示既有边/追溯与调整计划（改量/取消/红字/退货），先预览后确认；写路径未开放时只读并提供禁用原因。
 - `docFlowService.js` 增加：`getDeriveOptions(objectType, entry)`、`querySources(ruleId, payload)`、`simulateDerive(payload)`、`previewAdjust/applyAdjust`（后者仅在后端存在时暴露）；复用 `listRules/listSources/deriveDocuments`。现有 `DocFlowDerivePanel.vue`/`DocFlowSourcePicker.vue` 收口为兼容包装或删除，不再保留两套选源逻辑。
@@ -568,14 +568,50 @@
 4. **预览**：调用零写入接口；展示目标行、边数、警告/阻断错误、幂等重放；**存在阻断错误时提交按钮禁用**；预览与提交使用同一 payload 构造器，避免参数漂移。
 5. **结果**：展示 created/replayed、目标单/行 ID、edge_id、可点击追溯；失败展示后端错误码 + `fix_hint`；刷新列表/追溯但不假设未返回的写入成功。
 
+##### 11.6.5.1 DetailPage 拉上游 / 追加来源（append）
+
+**结论：支持，但仅面向“已保存、有 id 的目标单”，复用同一工作台的 append 模式，不另写一套选源逻辑。**
+
+- **入口与前置**：目标单详情操作区渲染“追加来源”（单表模式仅在规则 `target_modes` 显式含 `append` 时显示）。未保存/新建态不显示或禁用并提示“请先保存单据”（append 必须有 `target.id` 挂接既有单头/行）；无权限（源读 + 目标更新/创建 + `check_rule_derive_permissions`）按钮禁用并显示原因。
+- **规则筛选**：`rules/effective?bo=<当前目标BO>&target_id=<id>&entry=append` 返回规则须同时满足：`active`、`target_bo`（或单表 `target_line_bo`）等于当前 BO、`allow_append=true`、`target_modes` 含 `append`、`edge_kind=normal`、当前用户有权；拉取上游候选沿用规则方向 `push/pull` 不区分（append 只看 `selection_conditions.append`，规则无 append 条件时回退 `condition`）；红字/红冲/退货不走 append，归 `DocFlowAdjustPanel`。
+- **服务端候选过滤（必须后端执行，前端只展示 `eligible/blocked_reason`）**：
+  1. 租户/池隔离：`tenant_id` 一致、`pool` 命中规则池，未结量 `remaining > 0`（默认隐藏 0 未结，可显式勾选查看但不可选）；
+  2. 条件匹配：`selection_conditions.append`（缺省回退 `condition`）与类型映射 `source_doc_type/target_doc_type/source_line_type/target_line_type` 由后端执行并返回 `filtered/expression/type_mapping`；`/sources/query` 需新增 `target_bo/target_id/head_context` 入参；
+  3. 目标头上下文约束：头行模式按当前单头的分单键/关键头字段（`split_key`、往来方、组织等规则声明字段）校验，不匹配返回 `blocked_reason`（如“目标单头字段与源行分组键不一致”）；
+  4. **已挂本单排除**：已有边指向当前 `target.id` 的源行（`already_linked=true`）标灰不可选并提示“已在本单，如需改量请使用调整”（头行模式同源行追加到同一单头且数量不同会触发 `HEAD_LINE_MULTI_NOT_SUPPORTED`，同量仅幂等重放，没有业务意义）；
+  5. 已耗/部分未结：允许追加剩余未结量，数量默认 = `remaining`，软上限 ≤ `remaining`，超量前端预警 + 后端硬校验。
+- **写路径**：提交 `POST /derive`，`rule_id` + `mode=append` + `target.mode=append` + `target.id=<当前单>` + `sources/target.data`；服务端必须按同一过滤逻辑重新复验（条件/头上下文/已挂/未结量/权限），不信任前端候选结果；沿用 7 元组幂等，重放返回既有结果；失败整批回滚并保留工作台状态。
+- **保存后刷新**：成功后刷新目标单行/追溯与未结量；追加写的是新 `normal` 边，原边与既有目标行不原地改；目标行上的普通备注/日期等不涉边字段仍走目标单自身表单。
+- **与调整的边界**：DetailPage 上“追加来源”只增加/接入新的上游来源行；对已有边改量、删行、取消、红字、退货，入口是“调整”面板（§11.6.7），两者在 UI 上分开、禁止用 append 绕过数量校验改写既有行。
+
+##### 11.6.5.2 列表多选与拆分分组（`split_key` / `merge_key` / `aggregation`）
+
+列表页多选 N 行后点击“生成下游/拉单”，**是否拆分、拆成几张单、哪些行合并，一律由后端 `simulate` 按已发布规则计算**，前端不重算分组键、不允许把源行跨组拖拽；工作台只负责把服务端返回的分组呈现为可编辑、可排除、可一次提交的“组卡片”。
+
+- **结构**：`POST /rules/simulate` 接收全部选中 `items`（源行+数量）+ `head_context` + 可选的 `group_overrides` 草稿，返回 `summary`（`source_count / group_count / target_line_count / excluded_count`）与 `groups[]`：每组含 `group_key`（`split_key` 取值元组）、`split_values`（展示用源字段值）、源行清单（含 `source_id/source_item/qty_remaining/qty_this/open_after`）、聚合后的目标行预览（`merge_key` + `aggregation` 的 `sum/avg/count/min/max/join` 结果）、目标头字段初值（`head_overrides` 候选）、`editable_fields/locked_fields`、`issues/warnings`。
+- **顶部摘要 + 组导航**：顶部固定摘要条“已选 12 行 → 预计生成 3 张目标单 / 合并后 9 行（排除 2 行，剩余 1 项未结量不足）”，支持按组折叠/展开与快速跳转；组数较多（建议阈值 >10 组，UI 常量可配）默认折叠、仅展开有 `issues` 的组。
+- **组卡片编辑**：
+  - 组头展示 `split_values`（如“往来方=华东 / 币别=CNY”），组内行可整体“排除本组”（排除后该组源行不提交、未结量保留，不写任何边）；
+  - 目标头字段：共享字段可在顶部“批量填充”到所有包含组（`common_head_fields`），差异字段在组卡片内单独编辑，最终按 `group_overrides[{group_key, head: {...}}]` 提交；锁定字段只读并显示来源；
+  - 逐行数量：默认 = 未结量，可改为 `0`（该行本组排除，不消耗）；改后前端按服务端返回的 `aggregation` 结果即时重算展示聚合预览（只做展示换算，提交仍由后端复算）；单行本次数量 ≤ 未结量、合计与聚合结果以后端为准；
+  - 同组内 `split_key` 相同的源行按规则 `merge_key/aggregation` 合并为一条或多条目标行；不同组之间不合并、不互相拖拽；
+  - **单个源行的拆分限制**：当前批量引擎一项只进一个分组，不能在一次提交里把同一源行拆到多张目标单；部分数量派生后剩余未结量保留，需要再拆时二次派生（UI 在数量 < 未结时提示“剩余 X 将留作未结量”）。若组内任意行出现 `HEAD_LINE_MULTI_NOT_SUPPORTED` 等引擎不支持组合，`simulate` 阶段给出阻断 `issues` 并定位到组+行，禁止提交。
+- **选单/规则与多选行的关系**：多选行先按规则归属预检；若多选行命中多条规则，`RulePicker` 展示各规则覆盖的行数，按规则分批次分别提交（`/derive` 单调用只接收一个 `rule_id`，不混合规则）；不属于当前入口规则的行默认不选并显示 `blocked_reason`。
+- **预览与提交**：
+  - 第 4 步预览仍走零写入接口，展示每组的最终目标头、目标行（合并后）、边数/幂等重放预计与阻断错误；有阻断的组禁用提交，可单独排除该组后提交其余组。
+  - 提交为**一次批量请求**：`POST /derive` 带 `items` + `groups/group_overrides`，沿用 `derive_batch` 整批一个事务全成/全败（避免部分成功导致源行归属混乱）；主按钮文案“生成 N 张单据（共 M 行）”，并明确“任一失败将整批回滚”。
+  - 失败回滚后不丢失工作台状态：按后端错误 `group_key + row + field` 定位并展开该组卡片、标红对应字段；修正后重试沿用幂等键，重放不新增边。
+  - 结果页按组展示目标单号/目标行/edge_id/追溯入口及 `skipped_replays`；若有未结量剩余一并提示，可再发起派生的入口。
+- **降级场景**：规则无 `split_key`（头行模式每行一组或单表逐项独立）时退化为 N 组简单列表/原单列表格视图；只有 1 组时直接展示单目标编辑表单，不额外显示组导航。
+
 #### 11.6.6 后端/API 契约补齐（U1 先做，全部零写入优先）
 
 | 契约 | 需补内容 | 说明 |
 |---|---|---|
-| `GET /api/v2/doc-flow/rules` 或新增 `/rules/effective?bo=&entry=` | 规则视图补 `direction`、`flow_direction`（由 edge_kind 派生只读）、`edge_kind`、`source_columns`、`target_fields`（id/name/type/required/readonly/ui）、`target_modes`、`selection_modes`、`rule_permissions`、`blocked_reason`；入口按 `source_bo` 或 `target_bo/target_line_bo` 过滤 | 前端不复制枚举/方向逻辑；目标字段元数据由后端基于 BO 元数据与规则产出 |
-| `GET /sources`、`POST /sources/query` | 确认分页 token/过滤/排序/条件由后端执行；返回 `remaining/used/open/expression/filtered/type_mapping`；`append` 模式必须排除已耗池；补充目标侧拉单查询（按 `target_bo` 找规则即可，复用 source 查询） | 保持只读；`sources/query` 不写表 |
-| `POST /rules/simulate` | 与 `/derive` 共用 payload 校验器；返回 `writes:0`、`previews`（目标行/边/字段值）、`editable_fields/locked_fields`、`warnings/issues`、重放预计 | 预览与提交同构；测试断言零写入 |
-| `POST /derive` | 统一接收 `mode=push|select|append`（与 `sources/query` 对齐）并在服务端复验对应 `selection_conditions`/`condition`、类型映射、未结量；确认拉单新建带头目标单时的原子创建能力（头+行+边同事务），若现有仅支持既有头则工作台拉单只提供“创建单表目标”或先建头再追加并明确提示 | 选单条件不能只在前端过滤；写路径仍走引擎/hook/审计 |
+| `GET /api/v2/doc-flow/rules` 或新增 `/rules/effective?bo=&entry=&target_id=` | 规则视图补 `direction`、`flow_direction`（由 edge_kind 派生只读）、`edge_kind`、`source_columns`、`target_fields`（id/name/type/required/readonly/ui）、`target_modes`、`selection_modes`、`rule_permissions`、`blocked_reason`；入口按 `source_bo` 或 `target_bo/target_line_bo` 过滤；`entry=append` 叠加入 `allow_append`、`target_modes` 含 append、`edge_kind=normal`、当前用户权限与未保存态判定（返回 `append_available/blocked_reason`） | 前端不复制枚举/方向逻辑；目标字段元数据由后端基于 BO 元数据与规则产出 |
+| `GET /sources`、`POST /sources/query` | 确认分页 token/过滤/排序/条件由后端执行；返回 `remaining/used/open/expression/filtered/type_mapping`；`append` 模式必须排除已耗池；补充目标侧拉单查询（按 `target_bo` 找规则即可，复用 source 查询）；**追加场景需支持 `target_bo/target_id/head_context` 入参**，服务端按 `selection_conditions.append`（缺省 `condition`）、目标头上下文（split_key/关键头字段）、池/租户、`remaining>0` 过滤，逐行返回 `eligible` 与 `blocked_reason`（含 `already_linked` 已挂本单） | 保持只读；`sources/query` 不写表；过滤逻辑与 `/derive` 复用同一服务端函数 |
+| `POST /rules/simulate` | 与 `/derive` 共用 payload 校验器；返回 `writes:0`、`previews`（目标行/边/字段值）、`editable_fields/locked_fields`、`warnings/issues`、重放预计；**批量多选时新增 `summary` 与 `groups[]`**（`group_key/split_values/items/merged_target_lines/aggregation_previews/head_defaults/editable_fields/locked_fields/issues`），支持传入草稿 `group_overrides` 复算，供列表多选拆分预览与逐组编辑 | 预览与提交同构；分组键/聚合结果只由后端计算；测试断言零写入 |
+| `POST /derive` | 统一接收 `mode=push|select|append`（与 `sources/query` 对齐）并在服务端复验对应 `selection_conditions`/`condition`、类型映射、未结量、append 的目标头上下文/已挂本单；**批量拆分场景新增 `group_overrides[{group_key, head, exclude}]`**（或与 `items` 合并传递，最终由服务端按规则复算分组，不接受前端自造分组）；确认拉单新建带头目标单时的原子创建能力（头+行+边同事务），若现有仅支持既有头则工作台拉单只提供“创建单表目标”或先建头再追加并明确提示 | 选单条件不能只在前端过滤；写路径仍走引擎/hook/审计；整批仍沿用 `derive_batch` 全成/全败事务，响应按组返回目标单/行/edge 以便失败定位 |
 | 调整接口（S9-2c 定名，建议 `/adjust/preview` + `/adjust/apply`） | 输入原边/原单行 + 期望变更；返回计划追加的补偿边/新边、池前后、阻断；apply 同事务写边；支持 `idempotency_key` | 由 S9-2b helper 与 S9-2c 引擎提供；禁止直接 UPDATE 原边或目标行数量绕行；S9-2/S9-3 开关关闭时返回明确不可用错误，UI 禁用 |
 
 #### 11.6.7 生单后“编辑调整”语义
@@ -589,9 +625,9 @@
 
 | 切片 | 内容 | 依赖 | 退出条件 |
 |---|---|---|---|
-| **U1 契约补齐（只读）** | rules/effective 视图、simulate 同构输出、sources 查询确认、derive mode 复验设计、字段可编辑/锁定元数据 | 无（可立即做） | API 契约测试；模拟请求零写入；前端不再需要 `find` 首规则与本地枚举 |
-| **U2 工作台骨架与入口** | Launcher + Workbench + RulePicker + SourceTable 服务端分页；GenericObjectList 接 push/pull；DetailPage 接 append 入口 | U1 | 多规则选择、push/pull/append 入口出现条件与权限测试；取消零写入 |
-| **U3 编辑/数量/预览/提交** | TargetEditor/QtyPlan/PreviewPanel；create/append 正常派生（沿用现有 normal 写路径） | U1、U2 | 字段编辑/锁定、未结量校验、合拆预览、simulate 零写入、幂等重放、错误定位测试通过；旧下推场景零回归 |
+| **U1 契约补齐（只读）** | rules/effective 视图（含 append 能力与 blocked_reason）、simulate 同构输出（含 `summary/groups[]/group_overrides` 草稿复算）、sources 查询确认（含 `target_bo/target_id/head_context` 与 `eligible/blocked_reason/already_linked`）、derive mode 复验与 `group_overrides` 设计、字段可编辑/锁定元数据 | 无（可立即做） | API 契约测试；模拟请求零写入；前端不再需要 `find` 首规则与本地枚举；append 候选过滤与分组结果均由服务端返回 |
+| **U2 工作台骨架与入口** | Launcher + Workbench + RulePicker + SourceTable 服务端分页；GenericObjectList 接 push/pull；DetailPage 接 append 入口（已保存判定、头固定、已挂本单标灰） | U1 | 多规则选择、push/pull/append 入口出现条件与权限测试；未保存禁用 append；取消零写入 |
+| **U3 编辑/数量/预览/提交** | TargetEditor/QtyPlan（含多选分组卡片/组头覆盖/排除组/聚合预览）/PreviewPanel；create/append 正常派生（沿用现有 normal 写路径）；多选一次批量提交与失败按组定位 | U1、U2 | 字段编辑/锁定、未结量校验、列表多选按 `split_key` 分组预览与 `merge_key/aggregation` 合并、排除组/零数量行、simulate 零写入、整批回滚定位、幂等重放测试通过；旧下推场景零回归 |
 | **U4 调整与逆向/退货入口** | AdjustPanel + 调整 preview/apply + reversal/returnable 预检入口 | U3、S9-2c、S9-3 开关 | 原边不变/追加补偿/池前后/阻断/legacy 只读/开关关闭不可用测试；未开放前无写按钮 |
 | **U5 测试与文档** | Vitest + MSW 组件测试、API 契约测试、必要 E2E（push/pull/append）、playbook 更新 | U2–U4 对应切片 | 前端测试通过；`lint_tests`/knowledge 门禁通过；playbook 含操作步骤与禁止直改边说明 |
 
