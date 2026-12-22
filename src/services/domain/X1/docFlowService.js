@@ -197,6 +197,24 @@ export async function runSimulate(payload = {}) {
   return unwrapContractResponse(resp)
 }
 
+/** [S9-1/S9-5 U4] 通用累计指标只读查询（零写入） */
+export async function queryMetrics(payload = {}) {
+  const resp = await apiV2.post('/doc-flow/metrics/query', payload)
+  return unwrapContractResponse(resp)
+}
+
+/** [S9-1/S9-5 U4] 逆向调整预检（零写入） */
+export async function reversalPreview(payload = {}) {
+  const resp = await apiV2.post('/doc-flow/reversal/preview', payload)
+  return unwrapContractResponse(resp)
+}
+
+/** [S9-1/S9-5 U4] 退货正向可退量预检（零写入） */
+export async function returnablePreview(payload = {}) {
+  const resp = await apiV2.post('/doc-flow/returnable/preview', payload)
+  return unwrapContractResponse(resp)
+}
+
 /** 规则校验（纯只读，不写库） */
 export async function validateRule(rule) {
   const resp = await apiV2.post('/doc-flow/rules/validate', { rule })
