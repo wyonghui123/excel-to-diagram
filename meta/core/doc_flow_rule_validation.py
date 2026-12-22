@@ -317,26 +317,17 @@ def _check_strategy_fields(rule: Dict[str, Any],
     target_names = _meta_names(target_fields)
     line_names = _meta_names(line_fields) if line_fields is not None else target_names
 
-    # 1) 文档/行类型映射：声明值必须为字符串且 BO 存在类型字段
-    from meta.core.doc_flow_type_fields import resolve_type_field_by_meta
-    for key, kind, meta in (
-            ('source_doc_type', 'doc', source_fields),
-            ('source_line_type', 'line', source_fields),
-            ('target_doc_type', 'doc', target_fields),
-            ('target_line_type', 'line', target_fields)):
+    # 1) 文档/行类型映射：声明值必须为字符串类型编码
+    #    兼容旧规则：BO 未声明物理类型字段时保留 type_definitions 语义，不阻断发布；
+    #    运行期仅在 BO 存在类型字段时执行过滤/目标默认，缺字段不静默改写值。
+    for key in ('source_doc_type', 'source_line_type',
+                'target_doc_type', 'target_line_type'):
         value = rule.get(key)
         if value in (None, ''):
             continue
         if not isinstance(value, str):
             issues.append(_issue(rule, key, 'DOC_FLOW_TYPE_INVALID',
                                  '%s 必须为字符串类型编码' % key))
-            continue
-        if meta is not None and resolve_type_field_by_meta(meta, kind) is None:
-            bo = rule.get('source_bo') if key.startswith('source_') else rule.get('target_bo')
-            issues.append(_issue(
-                rule, key, 'DOC_FLOW_TYPE_FIELD_MISSING',
-                '%s=%r 但 BO %s 未声明文档/行类型字段' % (key, value, bo),
-                fix_hint='在 BO YAML 声明类型字段或清空该类型映射'))
 
     # 2) selection_conditions（select/append 表达式）
     selection = _coerce_json_value(rule.get('selection_conditions') or {}, dict)

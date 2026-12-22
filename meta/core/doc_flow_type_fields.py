@@ -87,8 +87,8 @@ def source_type_error(rule: Dict[str, Any], source_obj: Any,
             continue
         field_obj = resolve_type_field(source_obj, kind)
         if field_obj is None:
-            return ('规则声明 %s=%r，但源 BO %s 未声明类型字段'
-                    % (rule_key, expected, getattr(source_obj, 'id', '')))
+            # 兼容旧规则：BO 无物理类型字段时仅保留 type_definitions 声明语义
+            continue
         actual = source_vals.get(field_obj.id)
         if str(actual if actual is not None else '').strip() != expected:
             return ('%s不匹配: 规则 %s=%r，源行实际=%r'
