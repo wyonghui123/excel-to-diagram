@@ -94,6 +94,8 @@ class DeriveResult:
     errors: List[Dict[str, Any]] = field(default_factory=list)
     #: [L25 S5] 本次派生执行的 code hook 追踪（check/map/create）
     hooks: List[Dict[str, Any]] = field(default_factory=list)
+    #: [L25 S7-05] 有序表单服务逐步骤前后变化
+    forms: List[Dict[str, Any]] = field(default_factory=list)
 
 
 def _hook_tenant_id(rule: Dict[str, Any]) -> int:
@@ -533,7 +535,8 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
                        or first.get("code") or "allowed=false"),
                 )
 
-    # ── 3. map + create：直拷 → 改名 → 声明式变换 → map_hook → 数量默认 ──
+    # ── 3. map + create：直拷 → 改名 → 声明式变换 → 表单服务 → map_hook ──
+    form_trace: List[Dict[str, Any]] = []
     if exact_idem and attach_target_id is not None:
         target_id = attach_target_id
     else:
@@ -541,7 +544,17 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
             rule, plan, source_vals, target_obj, qty, target_data,
             hooks, hook_ctx, hook_errors,
         )
-        # ── 3.5 form_services（spec §4.9.4，S7 落地；此处预留唯一顺序位）──
+        # ── 3.5 [L25 S7-05] form_services：按声明顺序执行（失败整单回滚）──
+        if rule.get("form_services"):
+            from meta.core.doc_flow_form_services import (
+                FormServiceError, run_form_services,
+            )
+            try:
+                row_data, form_trace = run_form_services(
+                    rule, row_data, target_obj=target_obj,
+                    source_vals=source_vals, user=derived_by, now=now)
+            except FormServiceError as exc:
+                raise _hook_derive_error(exc) from exc
         # ── 3.6 [L25 S5] map_hook：声明式映射后覆盖/补充（字段白名单复验）──
         map_hook_id = str(rule.get("map_hook") or "").strip()
         if map_hook_id:
@@ -729,6 +742,7 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
         quantity=qty,
         errors=hook_errors,
         hooks=hook_trace,
+        forms=form_trace,
     )
 
 

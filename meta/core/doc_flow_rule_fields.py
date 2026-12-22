@@ -26,6 +26,8 @@ CONSUMER_OWNERS: Dict[str, str] = {
     'lookup': 'meta/core/doc_flow_mapping_hooks.py',
     'registry': 'meta/core/doc_flow_schema.py',
     'hooks': 'meta/core/doc_flow_runtime_hooks.py',
+    'forms': 'meta/core/doc_flow_form_services.py',
+    'admin': 'meta/services/doc_flow_rule_admin_service.py',
 }
 
 #: 字段 -> 消费者 owner id 列表（均需在 CONSUMER_OWNERS 中声明）
@@ -50,6 +52,12 @@ FIELD_CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'check_hook': ('contract', 'store', 'engine', 'service', 'hooks'),
     'map_hook': ('contract', 'store', 'engine', 'service', 'hooks'),
     'create_hook': ('contract', 'store', 'engine', 'hooks'),
+    'selection_conditions': ('contract', 'store', 'service', 'batch'),
+    'sort_by': ('contract', 'store', 'service', 'batch'),
+    'aggregation': ('contract', 'store', 'batch'),
+    'form_services': ('contract', 'store', 'engine', 'service', 'forms'),
+    'base_version': ('store', 'admin', 'service', 'api'),
+    'base_hash': ('store', 'admin', 'service', 'api'),
     'status': ('contract', 'store', 'service', 'api'),
     'created_at': ('store',),
     'updated_at': ('store',),

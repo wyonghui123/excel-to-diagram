@@ -289,6 +289,17 @@ def validate_rule_definition(rule: Dict[str, Any], *,
         rule, data_source=data_source, tenant_id=tenant_id,
         check_schema=check_schema))
 
+    # [L25 S7-05] 有序表单服务静态校验（未知服务/坏参数/越权字段/顺序/表达式）
+    from meta.core.doc_flow_form_services import validate_form_services
+    target_meta = None
+    if check_schema:
+        try:
+            from meta.core.schema_metadata import schema_field_map
+            target_meta = schema_field_map(target_bo)
+        except Exception:  # noqa: BLE001 - BO 未声明由基础校验报错
+            target_meta = None
+    errors.extend(validate_form_services(rule, target_fields=target_meta))
+
     return errors
 
 
@@ -369,13 +380,25 @@ RULE_DECLARATION_DEFAULTS: Dict[str, Any] = {
     'target_line_bo': '',
     'head_fk_field': '',
     'display_fields': [],
+    'selection_conditions': {},
+    'sort_by': [],
+    'aggregation': {},
+    'form_services': [],
+    'base_version': '',
+    'base_hash': '',
 }
 
 #: 规则声明字段（用于快照/哈希/seed 对比；不含 status/时间戳/tenant_id）
 RULE_DECLARATION_FIELDS: Tuple[str, ...] = tuple(RULE_DECLARATION_DEFAULTS)
 
-_JSON_DICT_DECL_FIELDS = ('field_map', 'transform', 'lookup_ref')
-_JSON_LIST_DECL_FIELDS = ('copied_fields', 'split_key', 'merge_key', 'display_fields')
+_JSON_DICT_DECL_FIELDS = (
+    'field_map', 'transform', 'lookup_ref', 'selection_conditions',
+    'aggregation',
+)
+_JSON_LIST_DECL_FIELDS = (
+    'copied_fields', 'split_key', 'merge_key', 'display_fields', 'sort_by',
+    'form_services',
+)
 _NON_EMPTY_STRING_DEFAULTS = (
     'source_qty_field', 'pool', 'direction', 'merge_strategy',
 )

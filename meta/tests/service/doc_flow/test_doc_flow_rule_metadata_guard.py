@@ -26,7 +26,7 @@ def test_every_schema_field_has_consumer_or_reserved():
     names = _schema_fields()
     issues = fields.validate_field_registry(names, repo_root=_ROOT)
     assert issues == []
-    assert len(names) == len(set(names)) == 29
+    assert len(names) == len(set(names)) == 35
 
 
 def test_known_dead_fields_are_explicit_with_target_slice():

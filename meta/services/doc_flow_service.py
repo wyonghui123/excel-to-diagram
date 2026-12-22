@@ -56,6 +56,11 @@ _ENGINE_ERROR_MAP = {
     "DOC_FLOW_HOOK_FIELD_INVALID": ("DOC_FLOW_HOOK_FIELD_INVALID", 400),
     "DOC_FLOW_HOOK_PATCH_INVALID": ("DOC_FLOW_HOOK_PATCH_INVALID", 400),
     "DOC_FLOW_HOOK_ERROR": ("DOC_FLOW_HOOK_ERROR", 409),
+    # [L25 S7-05] 有序表单服务错误码
+    "DOC_FLOW_FORM_SERVICE_UNKNOWN": ("DOC_FLOW_FORM_SERVICE_UNKNOWN", 409),
+    "DOC_FLOW_FORM_SERVICE_PARAMS": ("DOC_FLOW_FORM_SERVICE_PARAMS", 400),
+    "DOC_FLOW_FORM_SERVICE_FIELD": ("DOC_FLOW_FORM_SERVICE_FIELD", 400),
+    "DOC_FLOW_FORM_SERVICE_ERROR": ("DOC_FLOW_FORM_SERVICE_ERROR", 409),
 }
 
 
@@ -410,6 +415,21 @@ class DocFlowService:
                         rule, plan, values, target_obj, qty, target_data,
                         hooks, ctx, hook_errors,
                     )
+                    row_forms: List[Dict[str, Any]] = []
+                    if rule.get('form_services'):
+                        from meta.core.doc_flow_form_services import (
+                            FormServiceError, run_form_services,
+                        )
+                        try:
+                            row_data, row_forms = run_form_services(
+                                rule, row_data, target_obj=target_obj,
+                                source_vals=values, user='simulate',
+                                now=now_iso())
+                        except FormServiceError as exc:
+                            raise DocFlowServiceError(
+                                exc.code, exc.message, 409,
+                                details=exc.details) from exc
+                    row_hooks['forms'] = row_forms
                     map_hook_id = str(rule.get('map_hook') or '').strip()
                     if map_hook_id:
                         candidate = {
@@ -484,6 +504,7 @@ class DocFlowService:
                 'quantity': qty,
                 'fields': fields,
                 'hooks': row_hooks,
+                'forms': row_hooks.get('forms', []),
                 'issues': row_issues,
                 'warnings': row_warnings,
             })
