@@ -1,0 +1,150 @@
+# -*- coding: utf-8 -*-
+"""L25 S1：DocFlow 声明规则目录 loader / seed CLI / 租户覆盖保护测试。"""
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+import yaml
+
+from meta.core.doc_conversion_contract import (
+    DocConversionConfigError,
+    load_declared_rule_catalog,
+    normalize_rule_declaration,
+    rule_content_hash,
+)
+from meta.core.doc_flow_rule_store import (
+    ensure_doc_flow_rule_table,
+    get_rule,
+    upsert_rules,
+)
+from meta.tools.doc_flow_rule_seed import main as seed_main
+from meta.tools.doc_flow_rule_seed import run_seed
+
+pytestmark = pytest.mark.unit
+
+
+def _create_empty_db(tmp_path):
+    db = tmp_path / "doc_flow_seed.db"
+    conn = sqlite3.connect(str(db))
+    ensure_doc_flow_rule_table(conn)
+    conn.commit()
+    conn.close()
+    return str(db)
+
+
+def _seed_result(rule_id, condition="qty > 0", tenant_id=0):
+    return {
+        "rule_id": rule_id,
+        "source_bo": "shipment_line",
+        "target_bo": "inventory_transaction",
+        "source_qty_field": "qty",
+        "target_qty_field": "qty",
+        "pool": "inventory_issue",
+        "condition": condition,
+        "tenant_id": tenant_id,
+    }
+
+
+def test_catalog_loads_complete_platform_baseline():
+    rules = load_declared_rule_catalog()
+    ids = [rule["rule_id"] for rule in rules]
+    assert len(ids) == len(set(ids)) == 23
+    assert "shipment_line_to_issue_txn" in ids
+    assert "issue_line_to_asset_card" in ids
+    assert all(rule["source_bo"] and rule["target_bo"] for rule in rules)
+    hashes = {rule["rule_id"]: rule_content_hash(rule) for rule in rules}
+    assert len(set(hashes.values())) == len(hashes)
+
+
+def test_catalog_loader_rejects_duplicate_rule_id(tmp_path):
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(yaml.safe_dump({
+        "version": 1,
+        "rules": [
+            {"rule_id": "dup", "source_bo": "shipment_line",
+             "target_bo": "inventory_transaction"},
+            {"rule_id": "dup", "source_bo": "shipment_line",
+             "target_bo": "inventory_transaction"},
+        ],
+    }), encoding="utf-8")
+    with pytest.raises(DocConversionConfigError, match="DOC_FLOW_CATALOG_DUPLICATE_RULE"):
+        load_declared_rule_catalog(str(bad))
+
+
+def test_seed_check_apply_idempotent_and_sync_drift(tmp_path):
+    db = _create_empty_db(tmp_path)
+
+    checked = run_seed(db_path=db)
+    assert checked["ok"] is False
+    assert checked["summary"]["declared"] == 23
+    assert checked["summary"]["missing"] == 23
+
+    applied = run_seed(db_path=db, apply=True)
+    assert applied["ok"] is True
+    assert applied["summary"]["applied"] == 23
+    assert applied["summary"]["missing_after"] == 0
+    assert applied["summary"]["drift_after"] == 0
+
+    again = run_seed(db_path=db, apply=True)
+    assert again["ok"] is True
+    assert again["summary"]["applied"] == 0
+
+    # 漂移：直接改平台基线字段 + 写租户覆盖
+    conn = sqlite3.connect(db)
+    upsert_rules(conn, [_seed_result("shipment_line_to_issue_txn", condition="qty > 1")])
+    upsert_rules(conn, [_seed_result("shipment_line_to_issue_txn",
+                                     condition="qty > 99", tenant_id=7)])
+    conn.commit()
+    conn.close()
+
+    drift = run_seed(db_path=db)
+    assert drift["ok"] is False
+    assert drift["summary"]["drift"] == 1
+    issue = [i for i in drift["issues"] if i["code"] == "DOC_FLOW_RULE_DRIFT"][0]
+    assert issue["rule_id"] == "shipment_line_to_issue_txn"
+    assert "condition" in issue["message"]
+
+    # 默认 apply 不覆盖 drift；显式 sync 才收敛，并保留租户覆盖
+    apply_only = run_seed(db_path=db, apply=True)
+    assert apply_only["ok"] is False
+    assert apply_only["summary"]["applied"] == 0
+    assert apply_only["summary"]["drift"] == 1
+
+    synced = run_seed(db_path=db, apply=True, sync=True)
+    assert synced["ok"] is True
+    assert synced["summary"]["synced"] == 1
+    assert synced["summary"]["drift_after"] == 0
+
+    conn = sqlite3.connect(db)
+    platform_rule = get_rule(conn, "shipment_line_to_issue_txn", tenant_id=0)
+    tenant_rule = get_rule(conn, "shipment_line_to_issue_txn", tenant_id=7)
+    conn.close()
+    assert platform_rule["condition"] == ""
+    assert tenant_rule["condition"] == "qty > 99"
+
+
+def test_seed_cli_json_exit_codes(tmp_path, capsys):
+    db = _create_empty_db(tmp_path)
+    code = seed_main(["--db", db, "--check", "--json"])
+    assert code == 1
+    out = yaml.safe_load(capsys.readouterr().out)
+    assert out["ok"] is False and out["mode"] == "check"
+
+    code = seed_main(["--db", db, "--apply", "--json"])
+    assert code == 0
+    code = seed_main(["--db", db, "--apply", "--sync", "--json"])
+    assert code == 0
+
+
+def test_normalize_rule_declaration_defaults():
+    normalized = normalize_rule_declaration({
+        "rule_id": "r1", "source_bo": "a", "target_bo": "b",
+        "field_map": '{"a": "b"}',
+    })
+    assert normalized["direction"] == "push"
+    assert normalized["merge_strategy"] == "sum"
+    assert normalized["pool"] == "default"
+    assert normalized["field_map"] == {"a": "b"}
+    assert normalized["copied_fields"] == []
+    assert normalized["source_qty_field"] == "quantity"

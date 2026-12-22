@@ -1,0 +1,76 @@
+# -*- coding: utf-8 -*-
+"""S0：doc_flow_rule 字段消费者登记 / DDL 一致性 / 旧迁移死字段基线守卫。"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+
+from meta.core import doc_flow_rule_fields as fields
+from meta.core import doc_flow_rule_store as store
+
+pytestmark = pytest.mark.unit
+
+_ROOT = Path(__file__).resolve().parents[4]
+_SCHEMA_PATH = _ROOT / "meta" / "schemas" / "doc_flow_rule.yaml"
+
+
+def _schema_fields():
+    schema = yaml.safe_load(_SCHEMA_PATH.read_text(encoding="utf-8"))
+    return [str(item["id"]) for item in schema["fields"]]
+
+
+def test_every_schema_field_has_consumer_or_reserved():
+    names = _schema_fields()
+    issues = fields.validate_field_registry(names, repo_root=_ROOT)
+    assert issues == []
+    assert len(names) == len(set(names)) == 29
+
+
+def test_known_dead_fields_are_explicit_with_target_slice():
+    dead = fields.known_dead_inventory()
+    assert set(dead) == {
+        "source_doc_type", "target_doc_type", "source_line_type",
+        "target_line_type", "merge_key", "merge_strategy",
+        "check_hook", "map_hook", "create_hook",
+    }
+    assert all(meta["target_slice"] in {"S5", "S7"} for meta in dead.values())
+    assert "merge_strategy" in dead and dead["merge_strategy"]["target_slice"] == "S7"
+    assert "map_hook" in dead and dead["map_hook"]["target_slice"] == "S5"
+
+
+def test_schema_store_columns_and_ddl_are_aligned():
+    schema_names = set(_schema_fields())
+    store_columns = list(store.RULE_COLUMNS)
+    assert len(store_columns) == len(set(store_columns))
+    assert set(store_columns) == schema_names
+
+    ddl_columns = set(re.findall(
+        r"^\s*([a-z_]+)\s+(?:INTEGER|TEXT)", store.RULE_TABLE_DDL, re.MULTILINE))
+    assert ddl_columns == schema_names
+
+    added = {name for name, _ddl in store._ADDED_COLUMNS}
+    assert added <= set(store.RULE_COLUMNS)
+    assert all(col in ddl_columns for col in added)
+
+    upsert_fields = set(store._UPSERT_DECL_FIELDS)
+    assert upsert_fields == schema_names - {
+        "tenant_id", "rule_id", "status", "created_at", "updated_at"}
+    assert "uq_doc_flow_rule_tenant_rule" in store.RULE_TENANT_UNIQUE_INDEX_DDL
+
+
+def test_existing_rule_migrations_do_not_seed_known_dead_fields():
+    """S0 基线盘点：存量 doc_flow 迁移未写入非默认死字段/旧 hook。"""
+    dead = set(fields.KNOWN_DEAD_FIELDS)
+    pattern = re.compile(
+        r"['\"](%s)['\"]\s*:" % "|".join(sorted(dead)))
+    hits = []
+    for path in sorted((_ROOT / "meta" / "migrations").glob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        if "doc_flow_rule" not in text:
+            continue
+        if pattern.search(text):
+            hits.append(str(path.relative_to(_ROOT)))
+    assert hits == [], "存量迁移出现死字段赋值，需纳入 S5/S7 迁移清单: %s" % hits

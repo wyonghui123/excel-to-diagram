@@ -621,8 +621,8 @@
 
 > 文档 SSOT：[spec-doc-flow-metadata-platform-2026-12-22.md](./specs/spec-doc-flow-metadata-platform-2026-12-22.md)（现状缺口 G1–G13、头部产品对标 §2.1、目标契约 §4.1–4.9、切片 S0–S8、验收 AC-01–AC-20、开放问题 Q1–Q10）；实施计划与任务拆解：[plan-doc-flow-metadata-platform-2026-12-22.md](./specs/plan-doc-flow-metadata-platform-2026-12-22.md)。TODO 只做状态与链接。
 
-- [ ] **S0 守卫与清债**：字段消费者清单 + schema/store/迁移一致性守卫 + 死字段清单（G9/G10）。
-- [ ] **S1 规则真源/覆盖**：声明目录 `meta/config/doc_flow_rules/*.yaml` + seed 工具（复用既有种子契约）+ 移除启动覆盖 + 租户覆盖解析。
+- [x] **S0 守卫与清债**：新增 `doc_flow_rule_fields.py`（29 字段消费者/known_dead 登记）+ `test_doc_flow_rule_metadata_guard.py`；schema/store/DDL 一致；迁移基线无死字段赋值。
+- [x] **S1 规则真源/覆盖**：新增 `meta/config/doc_flow_rules/platform_baseline.yaml`（23 条平台基线）+ `doc_flow_rule_seed.py`（check/apply/sync，默认不覆盖，租户覆盖保留）+ `app_registry._prepare_doc_flow` 不再 upsert；测试 `test_doc_flow_rule_seed.py` 5 passed、既有 doc_flow 29 passed、contract 14 passed。
 - [ ] **S2 校验与 simulate**：pool/BO/display/表达式/lookup/冲突/类型兼容/单据类型/聚合声明校验 + dry-run simulate/explain。
 - [ ] **S3 lookup 元数据化**：`doc_flow_lookup.yaml` + tenant_id/PK 迁移 + 租户覆盖 + `doc_conversion` 打包顺序。
 - [ ] **S4 生命周期/API/权限/UI**：revision/版本/回滚/审计 API + `/derive` 权限 + Copy Control 最小工作台。

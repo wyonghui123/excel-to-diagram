@@ -593,8 +593,8 @@ class TestPrepareDocFlowWiring:
                       apps_root=apps_root, data_source=platform_ds)
 
         assert edge_table_exists(platform_ds) is True
-        rule = get_rule(platform_ds, "demo-sales-to-delivery-v1")
-        assert rule is not None and rule["source_bo"] == "demo_sales_order"
+        # L25 S1：启动期只建表/校验，不再把内联规则 upsert 写库
+        assert get_rule(platform_ds, "demo-sales-to-delivery-v1") is None
 
     def test_routing_on_edge_table_in_app_db(
             self, tmp_path, dbs, monkeypatch, wired_menu_helpers):
@@ -613,7 +613,30 @@ class TestPrepareDocFlowWiring:
         from meta.core.datasource import open_app_data_source
         app_edge_ds = open_app_data_source("demoapp")
         assert edge_table_exists(app_edge_ds) is True
-        assert get_rule(platform_ds, "demo-sales-to-delivery-v1") is not None
+        assert get_rule(platform_ds, "demo-sales-to-delivery-v1") is None
+
+    def test_startup_does_not_overwrite_rule_changes(self, tmp_path, dbs):
+        """L25 S1：启动期只建表/校验，不再 upsert 覆盖 DB 中已治理的规则。"""
+        _, platform_ds = dbs
+        apps_root = tmp_path / "apps"
+        _write_manifest(apps_root / "demoapp", DOC_FLOW_NODE)
+        from meta.core.app_loader import load_apps
+        from meta.core.app_registry import _prepare_doc_flow
+        manifest = load_apps(["demoapp"], apps_root)[0]
+        declared = {"demoapp": ["demo_sales_order", "demo_delivery"]}
+
+        _prepare_doc_flow(platform_ds, [manifest], declared)
+        upsert_rules(platform_ds, [{
+            "rule_id": "demo-sales-to-delivery-v1",
+            "source_bo": "demo_sales_order",
+            "target_bo": "demo_delivery",
+            "condition": "qty > 0",
+        }])
+        _prepare_doc_flow(platform_ds, [manifest], declared)
+
+        rule = get_rule(platform_ds, "demo-sales-to-delivery-v1")
+        assert rule is not None
+        assert rule["condition"] == "qty > 0"
 
     def test_legacy_app_zero_ddl(self, tmp_path, dbs, wired_menu_helpers):
         """验收 6: 未声明 doc_flow 的应用 → 连 doc_flow_rule 表都不建。"""

@@ -367,3 +367,166 @@ def list_effective_rules(data_source, status: Optional[str] = None,
     """列出某租户生效规则（平台默认 + 租户覆盖去重）。"""
     from meta.core import doc_flow_rule_store as store
     return store.list_rules(data_source, status=status, tenant_id=tenant_id)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 声明目录 / 快照规范化（L25 S1；单一真源来自 meta/config/doc_flow_rules/*.yaml）
+# ─────────────────────────────────────────────────────────────────────────────
+
+#: 规则声明字段默认值（与 doc_flow_rule_store 的 upsert 默认口径一致）
+RULE_DECLARATION_DEFAULTS: Dict[str, Any] = {
+    'rule_id': '',
+    'source_bo': '',
+    'target_bo': '',
+    'source_qty_field': 'quantity',
+    'target_qty_field': '',
+    'pool': 'default',
+    'direction': 'push',
+    'source_doc_type': '',
+    'target_doc_type': '',
+    'source_line_type': '',
+    'target_line_type': '',
+    'check_hook': '',
+    'map_hook': '',
+    'create_hook': '',
+    'field_map': {},
+    'copied_fields': [],
+    'condition': '',
+    'transform': {},
+    'lookup_ref': {},
+    'split_key': [],
+    'merge_key': [],
+    'merge_strategy': 'sum',
+    'target_line_bo': '',
+    'head_fk_field': '',
+    'display_fields': [],
+}
+
+#: 规则声明字段（用于快照/哈希/seed 对比；不含 status/时间戳/tenant_id）
+RULE_DECLARATION_FIELDS: Tuple[str, ...] = tuple(RULE_DECLARATION_DEFAULTS)
+
+_JSON_DICT_DECL_FIELDS = ('field_map', 'transform', 'lookup_ref')
+_JSON_LIST_DECL_FIELDS = ('copied_fields', 'split_key', 'merge_key', 'display_fields')
+_NON_EMPTY_STRING_DEFAULTS = (
+    'source_qty_field', 'pool', 'direction', 'merge_strategy',
+)
+
+DEFAULT_RULE_CATALOG_DIR = 'meta/config/doc_flow_rules'
+
+
+def normalize_rule_declaration(rule: Dict[str, Any]) -> Dict[str, Any]:
+    """把规则声明归一化为完整字段字典（默认值/JSON 形状与 store 对齐）。"""
+    normalized: Dict[str, Any] = {}
+    for field, default in RULE_DECLARATION_DEFAULTS.items():
+        value = rule.get(field)
+        if field in _JSON_DICT_DECL_FIELDS:
+            if value is None or value == '':
+                value = {}
+            value = _coerce_json_value(value, dict)
+            normalized[field] = value if isinstance(value, dict) else value
+            continue
+        if field in _JSON_LIST_DECL_FIELDS:
+            if value is None or value == '':
+                value = []
+            value = _coerce_json_value(value, list)
+            normalized[field] = list(value) if isinstance(value, (list, tuple)) else value
+            continue
+        if field in _NON_EMPTY_STRING_DEFAULTS:
+            text = str(value or '').strip()
+            normalized[field] = text or default
+            continue
+        if value is None:
+            value = '' if default == '' else default
+        normalized[field] = value
+    return normalized
+
+
+def rule_content_hash(rule: Dict[str, Any]) -> str:
+    """规范化规则声明的内容哈希（含 rule_id；不含运行态 status/时间戳）。"""
+    import hashlib
+
+    normalized = normalize_rule_declaration(rule)
+    text = json.dumps(normalized, ensure_ascii=False, sort_keys=True,
+                      separators=(',', ':'))
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+def _catalog_root() -> Any:
+    from pathlib import Path
+    return Path(__file__).resolve().parents[2] / DEFAULT_RULE_CATALOG_DIR
+
+
+def load_declared_rule_catalog(catalog_path: Any = None) -> List[Dict[str, Any]]:
+    """加载声明式规则目录（目录下 *.yaml 或单文件）并做契约校验。
+
+    - 返回规范化规则列表（rule_id 唯一，顺序稳定按文件名/列表顺序）；
+    - 目录缺失/空、字段非法、重复 rule_id 均抛 DocConversionConfigError。
+    """
+    import yaml
+    from pathlib import Path
+
+    root = Path(catalog_path) if catalog_path else _catalog_root()
+    if root.is_dir():
+        files = sorted(
+            p for p in root.glob('*.yaml')
+            if p.is_file() and not p.name.startswith('_')
+        )
+        if not files:
+            raise DocConversionConfigError(
+                'DOC_FLOW_CATALOG_EMPTY',
+                '规则声明目录为空: %s' % root)
+    elif root.is_file():
+        files = [root]
+    else:
+        raise DocConversionConfigError(
+            'DOC_FLOW_CATALOG_MISSING', '规则声明路径不存在: %s' % root)
+
+    parsed: List[Tuple[Path, Dict[str, Any]]] = []
+    seen_ids = set()
+    for file_path in files:
+        try:
+            raw = yaml.safe_load(file_path.read_text(encoding='utf-8'))
+        except Exception as exc:  # noqa: BLE001 - 统一转配置错误
+            raise DocConversionConfigError(
+                'DOC_FLOW_CATALOG_INVALID',
+                '%s 解析失败: %s' % (file_path, exc))
+        if not isinstance(raw, dict):
+            raise DocConversionConfigError(
+                'DOC_FLOW_CATALOG_INVALID',
+                '%s 顶层必须是对象（含 version/rules）' % file_path)
+        version = raw.get('version', 1)
+        if version != 1:
+            raise DocConversionConfigError(
+                'DOC_FLOW_CATALOG_INVALID',
+                '%s version 必须为 1（实际 %r）' % (file_path, version))
+        file_rules = raw.get('rules')
+        if not isinstance(file_rules, list):
+            raise DocConversionConfigError(
+                'DOC_FLOW_CATALOG_INVALID',
+                '%s rules 必须是列表' % file_path)
+        for index, item in enumerate(file_rules):
+            if not isinstance(item, dict):
+                raise DocConversionConfigError(
+                    'DOC_FLOW_CATALOG_INVALID',
+                    '%s rules[%d] 必须是对象' % (file_path, index))
+            normalized = normalize_rule_declaration(item)
+            rule_id = str(normalized.get('rule_id') or '')
+            if rule_id in seen_ids:
+                raise DocConversionConfigError(
+                    'DOC_FLOW_CATALOG_DUPLICATE_RULE',
+                    '规则声明重复 rule_id=%r（%s）' % (rule_id, file_path),
+                    rule_id=rule_id)
+            seen_ids.add(rule_id)
+            parsed.append((file_path, normalized))
+
+    rules: List[Dict[str, Any]] = []
+    for file_path, normalized in parsed:
+        rule_id = str(normalized.get('rule_id') or '')
+        errors = validate_rule_definition(normalized, check_schema=True)
+        if errors:
+            first = errors[0]
+            raise DocConversionConfigError(
+                first['code'], '%s: %s' % (file_path, first['message']),
+                rule_id=rule_id, field=first.get('field'))
+        rules.append(normalized)
+    return rules

@@ -1,0 +1,142 @@
+version: 1
+name: platform_baseline
+description: DocFlow 平台默认规则声明目录（真源；由迁移/存量基线导入，禁止应用启动覆盖）
+rules:
+  - rule_id: shipment_line_to_issue_txn
+    source_bo: shipment_line
+    target_bo: inventory_transaction
+    source_qty_field: qty
+    target_qty_field: qty
+    pool: inventory_issue
+  - rule_id: requisition_line_to_po_line
+    source_bo: requisition_line
+    target_bo: purchase_order_line
+    source_qty_field: qty
+    target_qty_field: qty
+    pool: purchasing
+    copied_fields: [description]
+  - rule_id: po_schedule_to_receipt_line
+    source_bo: purchase_order_schedule
+    target_bo: receipt_line
+    source_qty_field: promised_qty
+    target_qty_field: qty_received
+    pool: purchasing
+  - rule_id: receipt_line_to_inventory_txn
+    source_bo: receipt_line
+    target_bo: inventory_transaction
+    source_qty_field: qty_received
+    target_qty_field: qty
+    pool: inventory_receipt
+  - rule_id: so_schedule_to_shipment_line
+    source_bo: sales_order_schedule
+    target_bo: shipment_line
+    source_qty_field: promised_qty
+    target_qty_field: qty
+    pool: sales_delivery
+  - rule_id: allocation_to_transfer_line
+    source_bo: demand_allocation
+    target_bo: transfer_order_line
+    source_qty_field: qty
+    target_qty_field: qty
+    pool: transfer
+  - rule_id: transfer_order_line_to_issue_txn
+    source_bo: transfer_order_line
+    target_bo: inventory_transaction
+    source_qty_field: qty
+    target_qty_field: qty
+    pool: transfer_move
+  - rule_id: shipment_line_to_return_in_txn
+    source_bo: shipment_line
+    target_bo: inventory_transaction
+    source_qty_field: qty
+    target_qty_field: qty
+    pool: inventory_return
+  - rule_id: receipt_line_to_return_out_txn
+    source_bo: receipt_line
+    target_bo: inventory_transaction
+    source_qty_field: qty_received
+    target_qty_field: qty
+    pool: inventory_return_out
+  - rule_id: transfer_order_line_to_transfer_shipment_line
+    source_bo: transfer_order_line
+    target_bo: transfer_shipment_line
+    source_qty_field: qty
+    target_qty_field: qty
+    pool: transfer_shipment
+  - rule_id: transfer_order_line_to_receipt_line
+    source_bo: transfer_order_line
+    target_bo: receipt_line
+    source_qty_field: qty
+    target_qty_field: qty_received
+    pool: transfer_receipt
+  - rule_id: shipment_to_customer_invoice
+    source_bo: shipment_line
+    target_bo: customer_invoice_line
+    source_qty_field: qty
+    pool: billing
+  - rule_id: customer_invoice_to_credit_memo
+    source_bo: customer_invoice_line
+    target_bo: customer_invoice_line
+    source_qty_field: qty
+    pool: billing
+  - rule_id: billing_schedule_to_customer_invoice
+    source_bo: sales_order_schedule
+    target_bo: customer_invoice_line
+    source_qty_field: billing_percent
+    pool: billing
+  - rule_id: return_shipment_line_to_credit_memo
+    source_bo: shipment_line
+    target_bo: customer_invoice_line
+    source_qty_field: qty
+    pool: billing
+  - rule_id: service_confirmation_to_invoice_line
+    source_bo: sales_order_schedule
+    target_bo: customer_invoice_line
+    source_qty_field: promised_qty
+    pool: billing
+  - rule_id: po_schedule_to_vendor_invoice_line
+    source_bo: purchase_order_schedule
+    target_bo: vendor_invoice_line
+    source_qty_field: promised_qty
+    target_qty_field: qty
+    pool: billing
+  - rule_id: receipt_line_to_vendor_invoice_line
+    source_bo: receipt_line
+    target_bo: vendor_invoice_line
+    source_qty_field: qty_received
+    target_qty_field: qty
+    pool: ap_match
+  - rule_id: contract_line_release
+    source_bo: sales_contract_line
+    target_bo: sales_order_line
+    source_qty_field: contract_qty
+    target_qty_field: qty
+    pool: sales_contract
+    head_fk_field: order_id
+    display_fields: [line_no]
+  - rule_id: purchase_contract_line_release
+    source_bo: purchase_contract_line
+    target_bo: purchase_order_line
+    source_qty_field: contract_qty
+    target_qty_field: qty
+    pool: purchase_contract
+    head_fk_field: order_id
+    display_fields: [line_no]
+  - rule_id: allocation_to_issue_line
+    source_bo: demand_allocation
+    target_bo: inventory_issue_line
+    source_qty_field: qty
+    target_qty_field: qty
+    pool: inventory_issue
+  - rule_id: issue_line_to_inventory_txn
+    source_bo: inventory_issue_line
+    target_bo: inventory_transaction
+    source_qty_field: qty
+    target_qty_field: qty
+    pool: inventory_issue
+  - rule_id: issue_line_to_asset_card
+    source_bo: inventory_issue_line
+    target_bo: equipment
+    source_qty_field: qty
+    target_qty_field: ''
+    pool: inventory_issue
