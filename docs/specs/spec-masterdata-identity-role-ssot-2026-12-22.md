@@ -1,6 +1,7 @@
 # 主数据身份与角色模型单一事实规格（Identity & Role SSOT，2026-12-22）
 
-> 状态：规格细化（待评审；P0/P1 尚未实施，2026-12-22）
+> 状态：规格细化 v1.1（待评审；P0/P1 尚未实施，2026-12-22 增补元数据模型驱动设计）
+> 说明：本版在 v1.0 对象模型/合并设计基础上，从“元数据模型驱动”视角补充规则载体、生成器消费方、声明门禁与 schema-true 测试要求（见 §6）
 > 范围：`party`、`party_relation`、`customer_account`、`vendor_account`、`carrier`、`person_profile`、`employee`、`user`、`resource` 的身份/角色分层、主体约束与 party 合并解析
 > 非目标：不重做治理元数据（`master_data_profile`/scope/registry）；不物理合并 `org`/`org_unit`（遵循 OD 统一规格）；不在本规格直接实施数据库迁移
 > 上游依据：
@@ -56,11 +57,16 @@
    - 新增 relation 声明检查（role->party、party_relation->party1/party2、person_profile->party、
      user->party、resource subject 互斥）。
 8. 分批实施：
-   - P0：修 party_relations.party_id 漂移 + 补 schema-true 测试 + merge 查询修复；
+   - P0：补元数据模型关系契约（enforcement/role_constraint/target_constraint/merge_policy/
+     snapshot_source/subject_policy）与声明门禁，再修 party_relations.party_id 漂移；
    - P0：角色主体关系声明、name/code 快照标注、resource 主体约束；
-   - P1：merge redirect 注册表全量覆盖 + 验证/写拦截/冲突处理；
+   - P1：merge redirect 注册表由元数据生成并全量覆盖 + 验证/写拦截/冲突处理；
    - P1：person/employee/user 链收敛与 party merge 仿真回归；
    - P2：历史字段/重复关系清理与查询统一。
+9. 元数据模型驱动红线：
+   - 引用/迁移表清单、角色约束、资源主体矩阵、快照字段、合并策略不得在 Python 中另写一套；
+   - 统一由 schema YAML / meta/config 声明，经 declaration 门禁校验，由 sync_schema/guard_registry/
+     merge registry 生成器/UI/测试 fixture 共同消费；新增元数据键必须注册 consumers 与测试。
 ```
 
 ---
@@ -176,6 +182,28 @@
    未定义“自动创建目标关系 vs 阻断合并”的产品规则；
 4. 合并后历史表/未迁移表仍可能通过数字 ID 指向源 party，依赖 alias/uid 的解析不统一；
 5. 合并校验未覆盖“所有注册表是否仍引用源 party”、写拦截是否生效、源记录状态是否不可写。
+
+### 1.4 元数据模型驱动视角审视
+
+现有元数据体系已经具备一部分可复用能力，但身份/角色规则大量仍停留在 Python 或测试私有 schema 中：
+
+| 元数据能力 | 现状 | 身份/角色场景缺口 |
+|---|---|---|
+| `relations` | 存在 target/source_field/target_field/cardinality；`sync_schema` 按 reference 生成 DB FK | 只能表达 DB 强制关系；无法表达 `enforcement: application`、`role_constraint`、`target_constraint`、`merge_policy` |
+| `guards` + `guard_registry` | 支持对象 YAML 声明 guards 与参数；已有 `relation_target_exists`、`carrier_party_is_organization` 等通用 guard | 客户/供应商账户 role 校验仍靠 `PartyAccountGuardInterceptor` 代码绑定（wiring.py P44），未由 YAML guard 声明驱动；resource 主体互斥无声明式 guard |
+| `value_help` / UI 元数据 | 账户 `relation_id` 已有 value_help，可限制候选 | value_help 只影响 UI 候选，不构成服务端/DB 约束；角色、合并状态仍需服务端 guard |
+| `masterdata_service_bindings` | 能声明服务列/快照契约（MG-05 消费） | 身份/角色快照字段（account.name、carrier.name/code、employee.name、user.display_name、resource.name）尚未纳入；SQL 查询列无 schema 契约检查 |
+| 声明提取与门禁 | `declaration_consumers`/`declaration_refs` 可校验声明引用 | 尚未登记 `enforcement`、`role_constraint`、`target_constraint`、`merge_policy`、`snapshot_source`、`subject_policy` 等新键 |
+| 合并引用表 | `PARTY_REFERENCE_TABLES` 在 `master_data_merge.py` 中硬编码为 4 张表 | 非元数据驱动，无法随 schema 自动推导/校验；已导致 carriers/users/resources/employees.supplier_party_id/party_relations 漏迁 |
+| 测试 fixture | 身份/角色单测手写 `party_relations(party_id ...)` | 测试不是以 schema 为 oracle，掩盖真实列漂移；缺少 schema-true fixture 生成机制 |
+| `schema_lint` | 现有规则主要覆盖字段/value_help/编号等 | 缺通用关系契约校验（target 存在、字段存在、基数枚举、app 引用配套约束、merge 策略完整性） |
+
+**结论**：身份/角色单一事实不仅要在 schema 字段上声明，还必须成为**元数据模型的一等契约**：
+
+1. 关系契约扩展为可声明“强制方式、角色约束、目标类型约束、合并策略”；
+2. 跨字段/矩阵规则（resource 主体矩阵）用声明式 `subject_policy` + 通用 guard，而不是对象专属代码；
+3. 合并引用注册表、SQL 校验、UI 只读快照、测试 fixture 都由同一份元数据推导；
+4. 新增元数据键必须注册 `declaration_consumers` 并由 declaration gate 校验，避免“写了但无人消费”的假元数据。
 
 ---
 
@@ -322,6 +350,9 @@ user (安全账号, party_id 必填) ← employee.user_id 可选关联
 | `IDR-06` | `resource_kind` 主体矩阵：每行唯一主体字段，目标存在且类型匹配 | relation lint + 服务单测 |
 | `IDR-07` | 所有指向 party/party_relation/person_profile 的表必须出现在 merge reference registry 或显式豁免 | merge coverage lint |
 | `IDR-08` | 测试 fixture 禁止自造与 schema 不一致的身份/角色表列；用 schema-true DDL 或生成 DDL | test lint / review checklist |
+| `IDR-09` | schema YAML 使用的 `relations` 新键（enforcement/role_constraint/target_constraint/merge_policy）、`snapshot_source`、`subject_policy` 必须在 `declaration_consumers` 注册且被消费 | declaration gate（fail-closed） |
+| `IDR-10` | 关系契约通用 lint：target 存在、source/target 字段存在、cardinality 合法字符串、app 引用必须有 guard/孤儿巡检、所有 party/party_relation/person_profile 关系必须有 `merge_policy` 或豁免 | schema_lint / relation lint |
+| `IDR-11` | 生成物漂移检查：party merge registry 与 schema 推导一致；identity/role 测试 DDL 与 schema 真列一致；不存在硬编码的 Party 引用表列表 | generator check + 测试契约 |
 
 ### 3.2 必测用例
 
@@ -345,7 +376,15 @@ user (安全账号, party_id 必填) ← employee.user_id 可选关联
 
 ## 4. 分阶段实施计划
 
-### P0：修复致命漂移与对象关系声明
+### P0：元数据契约先行 + 修复致命漂移与对象关系声明
+
+0. **元数据模型扩展（先于服务修复，详见 §6）**：
+   - 扩展 relation 契约：`enforcement`、`role_constraint`、`target_constraint`、`merge_policy`；
+   - 扩展字段/对象元数据：`snapshot_source`、`subject_policy`；
+   - 注册到 `declaration_consumers`/`declaration_schema`，确保未知键 fail-closed；
+   - `schema_lint` 增加通用关系契约规则，`sync_schema` 按 enforcement 决定是否生成 FK；
+   - 增加 guard 通用实现（role_constraint、resource_subject_consistency、party_active）；
+   - 改造测试 fixture 工具为 schema-true 生成 DDL（不再手写身份表列）。
 
 1. **修复 `party_relations.party_id` 查询漂移**：
    - `party_account_service.py`：`SELECT id, role, party2_id AS party_id ...`（或显式返回 counterparty_party_id，
@@ -384,4 +423,187 @@ user (安全账号, party_id 必填) ← employee.user_id 可选关联
 - 所有指向 party/party_relation/person_profile 的表均在 merge 注册表或显式豁免；
 - party 合并仿真覆盖全角色表，无静默跳过；源 party 写拒绝、alias 解析、审计完整；
 - 角色对象无未标注的 name/code 双源；resource 主体矩阵单填约束通过测试；
+- 元数据声明门禁通过：新增元数据键均已注册 consumers，relation/guard 声明被实际生成器/门禁消费；
+- merge 引用注册表由 schema 关系/schema 真源生成（或与 schema 推导校验一致），不再存在 Python 硬编码引用表清单；
+- identity/role 测试使用 schema-true DDL，不再出现自造列；
 - `masterdata_meta_gate --strict`、相关测试与 `agent_done` 通过；不跳过 hook。
+
+---
+
+## 6. 元数据模型驱动设计（v1.1 细化）
+
+### 6.1 驱动原则
+
+1. **声明一次，多端消费**：对象/关系/字段规则只在 schema YAML（或受控 meta/config）声明一次；
+   - DDL 生成器（SQLite/PG）消费约束；
+   - guard_registry/declarative_guard_interceptor 消费运行时校验；
+   - merge registry 消费合并重定向；
+   - UI 元数据消费只读/候选/过滤；
+   - 测试 fixture 消费 schema 真列；
+   - schema_lint/declaration gate 消费契约完整性。
+2. **代码只实现通用引擎，不写对象专属常量映射**：禁止新增类似 `PARTY_REFERENCE_TABLES = (...)`、
+   手写 SQL 列与 schema 不一致的旁路；通用 helper 从元数据读取配置。
+3. **声明不可“写了没人用”**：新增元数据键必须同时更新 `declaration_consumers`/`declaration_schema`
+   与至少一个消费者（生成器/guard/lint/UI/测试）；否则 declaration gate 报错。
+4. **默认 fail-closed**：未知关系键、无效 cardinality、无法解析的 target、未登记 merge policy 均阻断，
+   不静默降级（当前 `find_orphans`/`_try_query` 吞异常的 fail-open 行为需收敛为显式结果或告警）。
+
+### 6.2 元数据契约扩展（Schema YAML）
+
+#### 6.2.1 `relations[]` 扩展
+
+```yaml
+relations:
+  - id: customer_account_to_party_relation
+    name: 客户关系账户
+    type: reference
+    target: party_relation
+    source_field: relation_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application       # database(默认) | application；application 不生成 DB FK
+    role_constraint:               # 可选：目标行角色/类型约束
+      field: role
+      value: customer
+    target_constraint:             # 可选：目标类型值域（多态对象）
+      field: location_type
+      values: [warehouse, store]
+    merge_policy: account_relation # 见 6.2.3，用于生成 party merge registry
+    merge_exempt_reason: null
+```
+
+**约束语义**
+
+| 键 | 必填 | 说明 | 消费者 |
+|---|---|---|---|
+| `enforcement` | 否（默认 `database`） | `database` 生成 FK；`application` 不生成 FK，但必须有 guard 或孤儿巡检声明 | sync_schema、schema_lint、relation lint、merge registry |
+| `role_constraint` | 否 | 目标行需满足某字段值；如账户 relation 必须 role=customer | relation_target_exists guard 扩展、relation lint、测试 |
+| `target_constraint` | 否 | 多态目标值域；如 location 需满足 location_type 属于角色范围 | guard/服务校验、UI value_help、测试 |
+| `merge_policy` | 否（含 party 引用的关系必填或显式豁免） | 合并时的重定向策略，见 6.2.3 | merge registry 生成器、master_data_merge、lint |
+| `merge_exempt_reason` | 条件 | 明确不参与合并的原因/owner/到期复核 | lint、merge 影响报告 |
+
+**兼容性**：现有 `relations` 若未写 `enforcement` 默认等同 `database`，不破坏现有生成器；
+但新增/修改的身份角色关系必须使用显式 `enforcement`；`role_constraint`/`target_constraint` 需先扩展
+`schema_lint` 与 `sync_schema` 的校验（字段存在、值类型合法、与目标字段兼容）。
+
+#### 6.2.2 字段快照元数据 `snapshot_source`
+
+用于替代“角色对象复制 name/code 但无声明”：
+
+```yaml
+fields:
+  - id: name
+    name: 客户账户名称
+    type: string
+    db_column: name
+    readonly_always: true
+    snapshot_source:
+      object: party
+      field: name
+      via: relation_id          # 通过本对象 relation_id -> party_relation -> party2_id 派生
+      sync: derived             # derived(不落库/投影) | materialized(事件/同事务同步)
+```
+
+规则：
+- 有主体关系的角色对象，`name`/`code` 若存在必须带 `snapshot_source`，否则 lint 告警/阻断；
+- `readonly_always` 与 `masterdata_service_bindings`/UI 只读契约联动，禁止普通 update 写入；
+- 若 `sync: materialized`，必须声明刷新触发器/服务（party 改名事件或同事务同步），并纳入回归测试；
+- 推荐默认 `derived`（DTO/投影）消除存储双源。
+
+#### 6.2.3 `merge_policy` 枚举与生成规则
+
+建议定义在受控元数据注册表（由 lint 校验行级 schema）：
+
+| merge_policy | 适用对象/关系 | 合并动作 |
+|---|---|---|
+| `redirect` | 普通 party 外键（carrier.party_id、users.party_id、locations.party_id 等） | 引用改为 target party，检查唯一键冲突 |
+| `account_relation` | customer_account/vendor_account（经 relation_id） | 查找/创建目标 party_relation，迁移 relation_id；双账户冲突返回冲突计划 |
+| `relation_dedupe` | party_relation.party1_id / party2_id | 合并/去重关系行，保留审计 |
+| `person_extension` | person_profile.party_id | person_profile 唯一迁移/冲突校验 |
+| `role_via_subject` | resource.party_id/person_ref 等角色主体字段 | 按 resource_kind 找到对应主体后重定向/标记冲突 |
+| `preserve_history` | 交易/历史快照表 | 不改写历史行，读路径通过 resolve/alias 解析（需域 owner 确认） |
+| `exempt` | 明确无关/视图/派生对象（如 party_internal 视图） | 不迁移；必须写 `merge_exempt_reason` + owner |
+
+**生成产物**：
+- `meta/generated/party_merge_registry.json`（或等价 config）：由 schema 扫描所有含
+  `target: party|party_relation|person_profile` 的关系生成，记录源表、字段、策略、目标 relation 参数；
+- `master_data_merge.py` 读取生成注册表，不再维护 `PARTY_REFERENCE_TABLES`/`PERSON_REFERENCE_TABLES` 常量；
+- 新增 `sync/check` 门禁：schema 变更后 registry 未重新生成 → 失败；
+- 任何未声明 `merge_policy` 且未 `merge_exempt_reason` 的 party 关系 → lint ERROR。
+
+#### 6.2.4 资源主体矩阵 `subject_policy`
+
+```yaml
+subject_policy:
+  kind_field: resource_kind
+  mutually_exclusive: true
+  matrix:
+    employee: employee_id
+    external_worker: external_worker_id
+    equipment: equipment_id
+    vendor: vendor_account_id
+    location: location_id
+    transport_group: transport_equipment_group_id
+  legacy_aliases:
+    person: [employee, external_worker]
+    external: [external_worker, vendor]
+  legacy_fields: [party_id, person_ref]
+```
+
+消费方：
+- `sync_schema` 在数据清理完成后可生成 DB CHECK（Phase 2）；
+- 运行时 `resource_subject_consistency` 通用 guard（Phase 0 即可启用，声明于 `resource.yaml` 的 `guards`）；
+- UI 元数据：按 `resource_kind` 显示/必填对应主体字段；
+- lint/测试：校验矩阵字段存在、目标关系一致、禁止双填。
+
+#### 6.2.5 `guards` 声明化（替换对象专属 wiring）
+
+目标：账户角色校验、主体约束等由 YAML 声明，通用 guard 引擎执行：
+
+```yaml
+guards:
+  - name: relation_target_exists
+    actions: [crud_create, crud_update]
+    params:
+      relation_id: customer_account_to_party_relation
+      # role_constraint 可自动从 relations[] 读取；也可显式覆盖
+  - name: party_reference_active
+    actions: [crud_create, crud_update]
+    params:
+      fields: [relation_id]
+      resolve: account_relation
+```
+
+- 扩展 `relation_target_exists`：支持 `enforcement: application` 关系、`role_constraint` 参数、
+  目标字段取自 relation 元数据；消除 `PartyAccountGuardInterceptor` 的专属代码 wiring（P44），
+  保留服务层薄适配即可；
+- 新增通用 `party_reference_active`：写操作前解析 relation/party，拒绝指向 merged/inactive source；
+- `resource.yaml` 声明 `resource_subject_consistency`（参数来自 `subject_policy`）；
+- `declaration_refs.validate_guard_references` 与 `yaml_loader` 需能解析这些 guard/params，
+  未知 guard 名称或缺失参数 fail-closed。
+
+### 6.3 测试与生成物契约
+
+1. **schema-true fixture 生成器**（P0）：
+   - 提供共享 helper（如 `meta/tests/shared/schema_fixture.py`），从 schema YAML/生成 DDL 构建
+     SQLite 表（列名、类型、唯一键与 schema 完全一致）；
+   - 身份/角色测试改用该 helper；删除 `party_relations(party_id ...)` 等伪 DDL；
+   - 约束：测试只需 seed 业务行，不得手写 identity/role 表列。
+2. **SQL 列契约检查**（P0）：
+   - 对 `party_account_service`、`master_data_merge` 等关键模块，使用 schema-true SQLite 执行真实 SQL；
+   - 断言不存在“查询 schema 未声明列”的路径；异常不得被 `except` 静默当作空结果，
+     至少记录显式 skip 原因（部署缺失 vs schema 漂移）。
+3. **生成物漂移门禁**（P1）：
+   - `party_merge_registry` 重新生成检查；
+   - declaration gate 检查新元数据键已在 consumers 注册；
+   - relation lint 检查 role_constraint/target_constraint 合法且引用字段存在。
+
+### 6.4 元数据驱动的完成定义（DoD）
+
+- [ ] `relations[]` 新键（enforcement/role_constraint/target_constraint/merge_policy）列入 declaration schema/consumers；
+- [ ] `schema_lint` 实现通用关系校验并接入 `masterdata_meta_gate` / `agent_done`；
+- [ ] `sync_schema` 对 `enforcement: application` 不生成 FK，对 `subject_policy` 形成文档/后续 CHECK 生成计划；
+- [ ] `party_merge_registry` 由 schema 生成，`master_data_merge` 移除硬编码 `PARTY_REFERENCE_TABLES`；
+- [ ] 账户/承运商/员工/用户/资源规则以 YAML `guards` 声明，移除或降级对象专属 interceptor wiring；
+- [ ] 身份/角色测试使用 schema-true fixture，覆盖 party_relations.party2_id、合并计划、资源矩阵；
+- [ ] 所有新增元数据项有消费者与测试，不出现“声明了但未生效”的字段。
