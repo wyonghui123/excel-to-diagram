@@ -107,6 +107,8 @@ fields:
 
   - id: org_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 库存组织
     type: integer
     db_column: org_id
@@ -329,6 +331,8 @@ fields:
 
   - id: max_qty_uom_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 件数单位
     type: integer
     db_column: max_qty_uom_id
@@ -356,6 +360,8 @@ fields:
 
   - id: weight_uom_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 承重单位
     type: integer
     db_column: weight_uom_id
@@ -368,6 +374,8 @@ fields:
 
   - id: storage_uom_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 容量计量单位
     type: integer
     db_column: storage_uom_id
@@ -540,6 +548,8 @@ fields:
   # W10 / SOT-29：库位分类声明「能提供」的温区（不挂具体库位）
   - id: storage_condition_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 存储条件
     type: integer
     db_column: storage_condition_id

@@ -63,6 +63,8 @@ fields:
 
   - id: equipment_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 设备
     type: integer
     db_column: equipment_id
@@ -121,6 +123,8 @@ fields:
 
   - id: item_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 组件物料
     type: integer
     db_column: item_id
@@ -179,6 +183,8 @@ fields:
 
   - id: uom_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 单位
     type: integer
     db_column: uom_id
@@ -223,6 +229,8 @@ fields:
 
   - id: serial_number_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 组件序列号
     type: integer
     db_column: serial_number_id
@@ -326,6 +334,8 @@ fields:
 
   - id: source_structure_line_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 设计 BOM 行
     type: integer
     db_column: source_structure_line_id

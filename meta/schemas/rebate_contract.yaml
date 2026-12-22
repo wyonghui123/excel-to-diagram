@@ -405,6 +405,8 @@ fields:
 
   - id: tax_code_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 默认税码
     type: integer
     db_column: tax_code_id
@@ -463,6 +465,8 @@ fields:
 
   - id: parent_version_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 上版本
     type: integer
     db_column: parent_version_id

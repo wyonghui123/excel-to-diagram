@@ -20,16 +20,71 @@ from typing import Any, Dict, List, Optional, Tuple
 # [TEST-EFF 2026-12-11] C 实现 libyaml：本闸门每次全量解析 meta/schemas/*.yaml。
 from meta.core import yaml_compat as yaml
 
-from meta.core.declaration_consumers import PLANNED, unconsumed_keys
-from meta.core.declaration_schema import ERROR, validate_declaration
+from meta.core.declaration_consumers import (
+    CONSUMERS,
+    PLANNED,
+    unconsumed_keys,
+)
+from meta.core.declaration_schema import (
+    ERROR,
+    load_baseline,
+    validate_declaration,
+)
 from meta.core.yaml_loader import get_yaml_schema_dir
+
+#: [MD-META-02 2026-12-23] 消费方符号导入校验缓存（成功/失败均缓存，进程内稳定）
+_CONSUMER_IMPORT_CACHE: Dict[str, Optional[str]] = {}
+
+
+def _consumer_symbol_error(symbol: str) -> Optional[str]:
+    """校验 `module.attr` 消费方符号真实可导入（不存在/导入异常均返回错误）。"""
+    if symbol in _CONSUMER_IMPORT_CACHE:
+        return _CONSUMER_IMPORT_CACHE[symbol]
+    import importlib
+    parts = str(symbol).split('.')
+    error: Optional[str] = None
+    resolved = False
+    for cut in range(len(parts), 0, -1):
+        module_name = '.'.join(parts[:cut])
+        try:
+            module = importlib.import_module(module_name)
+        except ImportError:
+            continue
+        except Exception as exc:  # noqa: BLE001 - 导入期异常按失败上报
+            error = '消费方模块导入异常: {0} ({1}: {2})'.format(
+                symbol, type(exc).__name__, exc)
+            break
+        target = module
+        missing = None
+        for attr in parts[cut:]:
+            if not hasattr(target, attr):
+                missing = attr
+                break
+            target = getattr(target, attr)
+        if missing:
+            error = '消费方符号不存在: {0}（缺少属性 {1}）'.format(symbol, missing)
+        resolved = True
+        break
+    if not resolved and error is None:
+        error = '消费方模块无法导入: {0}'.format(symbol)
+    _CONSUMER_IMPORT_CACHE[symbol] = error
+    return error
 
 
 def collect_consumer_errors() -> List[str]:
-    """[DP-01C] 白名单键必须有消费者；`PLANNED` 显式挂账的除外。"""
-    return ['{0} | {1}'.format(path, reason)
-            for path, reason in sorted(unconsumed_keys().items())
-            if path not in PLANNED]
+    """[DP-01C + MD-META-02] 白名单键必须有真实可导入的消费者。"""
+    errors = ['{0} | {1}'.format(path, reason)
+              for path, reason in sorted(unconsumed_keys().items())
+              if path not in PLANNED]
+    symbols = sorted({
+        str(symbol)
+        for registered in CONSUMERS.values() for symbol in registered
+    })
+    for symbol in symbols:
+        problem = _consumer_symbol_error(symbol)
+        if problem:
+            errors.append('consumer_import | {0}'.format(problem))
+    return errors
 
 
 #: [P1-4 2026-11-22] 疑似密钥键名（不含 *_ref / ref 后缀）
@@ -155,6 +210,8 @@ def scan_approval_block(data: Dict[str, Any], source: str = '',
 
 
 _ERROR_CACHE: Dict[Tuple[str, int, int], List[Tuple[str, str, str]]] = {}
+#: [MD-META-02] 基线清理提示（按 schema 目录签名缓存）
+_BASELINE_STALE_CACHE: Dict[Tuple[str, int, int], List[str]] = {}
 
 
 def _schema_stamp(directory: Path) -> Optional[Tuple[str, int, int]]:
@@ -193,12 +250,26 @@ def collect_errors(schema_dir: Optional[str] = None) -> List[Tuple[str, str, str
         data.get('id') for _, data in docs
         if isinstance(data, dict) and data.get('id')
     }
+    # [MD-META-02 2026-12-23] 基线只允许缩小：命中基线降级；新未知键 ERROR；
+    # 基线中已不存在的指纹输出清理提示（stale）。
+    baseline = set(load_baseline())
+    seen_fingerprints = set()
     for path, data in docs:
         for item in validate_declaration(data, source=path.name):
+            fingerprint = item.fingerprint()
             if item.level == ERROR:
-                errors.append((path.name, item.path, item.message))
+                seen_fingerprints.add(fingerprint)
+                if fingerprint in baseline:
+                    continue  # 存量问题降级（不计 ERROR）
+                message = item.message
+                if '未知声明键' in message:
+                    message = 'DECLARATION_UNKNOWN_KEY: ' + message
+                errors.append((path.name, item.path, message))
         errors.extend(scan_plaintext_secrets(data, source=path.name))
         errors.extend(scan_approval_block(data, path.name, known_object_ids))
+    stale_baseline = sorted(baseline - seen_fingerprints)
+    if stamp is not None:
+        _BASELINE_STALE_CACHE[stamp] = stale_baseline
     # [B17 2026-12-16] 规则 ID 单源校验（格式/唯一性/别名/悬空 action_ref/快照）
     from meta.core.rule_ids import SCHEMA_DIR as RULE_ID_SCHEMA_DIR
     from meta.core.rule_ids import lint_rule_ids as _lint_rule_ids
@@ -219,9 +290,28 @@ def collect_errors(schema_dir: Optional[str] = None) -> List[Tuple[str, str, str
                 errors.append(('org_domain', '<org_domain>', problem))
     except Exception as exc:  # noqa: BLE001 - 门禁自身异常按错误上报
         errors.append(('org_domain', '<org_domain>', '检查异常: %s' % exc))
+    # [MD-META-06] 统一豁免载体 owner/expiry 校验（默认 schema 目录）
+    try:
+        if directory.resolve() == (Path(__file__).resolve().parents[1] / 'schemas').resolve():
+            from meta.core import exemption_registry
+            for problem in exemption_registry.validate_registry():
+                errors.append(('exemption_registry', '<registry>', problem))
+    except Exception as exc:  # noqa: BLE001
+        errors.append(('exemption_registry', '<registry>', '检查异常: %s' % exc))
     if stamp is not None:
         _ERROR_CACHE[stamp] = list(errors)
     return errors
+
+
+def baseline_stale(schema_dir: Optional[str] = None) -> List[str]:
+    """返回基线中已不存在的指纹（提示清理；不影响退出码）。"""
+    directory = Path(schema_dir) if schema_dir else Path(get_yaml_schema_dir())
+    stamp = _schema_stamp(directory)
+    if stamp is None:
+        return []
+    if stamp not in _BASELINE_STALE_CACHE:
+        collect_errors(schema_dir)
+    return list(_BASELINE_STALE_CACHE.get(stamp) or ())
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -232,19 +322,23 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     errors = collect_errors(args.schema_dir)
     consumer_errors = collect_consumer_errors()
+    stale = baseline_stale(args.schema_dir)
     if args.json:
         print(json.dumps(
             {'yaml': [{'file': name, 'path': path, 'message': message}
                       for name, path, message in errors],
-             'consumers': consumer_errors},
+             'consumers': consumer_errors,
+             'baseline_stale': stale},
             ensure_ascii=False, indent=2))
     else:
         for name, path, message in errors:
             print('ERROR {0} {1} | {2}'.format(name, path, message))
         for item in consumer_errors:
             print('ERROR consumer {0}'.format(item))
-        print('YAML 声明错误: {0}；未登记消费者的键: {1}'.format(
-            len(errors), len(consumer_errors)))
+        for item in stale:
+            print('WARN baseline_stale {0}（基线问题已不存在，请清理 .declaration_baseline.json）'.format(item))
+        print('YAML 声明错误: {0}；未登记消费者的键: {1}；基线待清理: {2}'.format(
+            len(errors), len(consumer_errors), len(stale)))
     return 1 if (errors or consumer_errors) else 0
 
 

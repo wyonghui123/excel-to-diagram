@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 3f18f4934f1c
+version: c13524ad4a08
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 113
-  covered: 113
+  total: 114
+  covered: 114
   uncovered: []
 objects:
   absence_certification:
@@ -1915,6 +1915,31 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  equipment_calibration:
+    schema: equipment_calibration.yaml
+    state_field: status
+    posting_state: ''
+    source: declared
+    states:
+      void:
+        readonly:
+        - agency
+        - calibrated_at
+        - calibration_no
+        - calibration_spec_id
+        - certificate_no
+        - environment
+        - equipment_id
+        - evidence_ref
+        - method
+        - next_due_at
+        - note
+        - performed_by
+        - result
+        - standard_ref
+        hidden: []
+        required: []
+        writable_fields: []
   expense_advance:
     schema: expense_advance.yaml
     state_field: status
@@ -2928,15 +2953,20 @@ objects:
     states:
       accepted:
         readonly:
+        - accept_number
         - accepted_qty
         - active_scope_key
+        - aql
         - batch_id
         - disposition
         - disposition_note
         - ended_at
+        - equipment_id
         - inspection_date
+        - inspection_level
         - inspection_no
         - inspection_type
+        - instrument_id
         - item_id
         - lot_qty
         - matched_reason
@@ -2948,13 +2978,17 @@ objects:
         - plan_version
         - policy_value
         - quality_status_before
+        - reject_number
         - rejected_qty
         - result
         - sample_qty_per_unit
         - sample_size
+        - sample_size_code
         - sample_uom
         - sampling_method
         - sampling_quantity
+        - sampling_standard_code
+        - sampling_standard_edition
         - scope_type
         - serial_disposition_mode
         - serial_id
@@ -2970,12 +3004,17 @@ objects:
         writable_fields: []
       cancelled:
         readonly:
+        - accept_number
         - active_scope_key
+        - aql
         - batch_id
         - ended_at
+        - equipment_id
         - inspection_date
+        - inspection_level
         - inspection_no
         - inspection_type
+        - instrument_id
         - item_id
         - lot_qty
         - matched_reason
@@ -2987,11 +3026,15 @@ objects:
         - plan_version
         - policy_value
         - quality_status_before
+        - reject_number
         - sample_qty_per_unit
         - sample_size
+        - sample_size_code
         - sample_uom
         - sampling_method
         - sampling_quantity
+        - sampling_standard_code
+        - sampling_standard_edition
         - scope_type
         - serial_disposition_mode
         - serial_id
@@ -3007,11 +3050,16 @@ objects:
         writable_fields: []
       in_progress:
         readonly:
+        - accept_number
         - active_scope_key
+        - aql
         - batch_id
+        - equipment_id
         - inspection_date
+        - inspection_level
         - inspection_no
         - inspection_type
+        - instrument_id
         - item_id
         - lot_qty
         - matched_reason
@@ -3022,11 +3070,15 @@ objects:
         - plan_version
         - policy_value
         - quality_status_before
+        - reject_number
         - sample_qty_per_unit
         - sample_size
+        - sample_size_code
         - sample_uom
         - sampling_method
         - sampling_quantity
+        - sampling_standard_code
+        - sampling_standard_edition
         - scope_type
         - serial_disposition_mode
         - serial_id
@@ -3042,20 +3094,27 @@ objects:
         writable_fields: []
       pending:
         readonly:
+        - accept_number
         - active_scope_key
+        - aql
         - batch_id
         - inspection_date
+        - inspection_level
         - inspection_no
         - inspection_type
         - item_id
         - lot_qty
         - org_id
         - quality_status_before
+        - reject_number
         - sample_qty_per_unit
         - sample_size
+        - sample_size_code
         - sample_uom
         - sampling_method
         - sampling_quantity
+        - sampling_standard_code
+        - sampling_standard_edition
         - scope_type
         - serial_disposition_mode
         - serial_id
@@ -3072,7 +3131,9 @@ objects:
         - disposition
         - disposition_note
         - ended_at
+        - equipment_id
         - id
+        - instrument_id
         - matched_reason
         - note
         - plan_id
@@ -3086,15 +3147,20 @@ objects:
         - status
       rejected:
         readonly:
+        - accept_number
         - accepted_qty
         - active_scope_key
+        - aql
         - batch_id
         - disposition
         - disposition_note
         - ended_at
+        - equipment_id
         - inspection_date
+        - inspection_level
         - inspection_no
         - inspection_type
+        - instrument_id
         - item_id
         - lot_qty
         - matched_reason
@@ -3106,13 +3172,17 @@ objects:
         - plan_version
         - policy_value
         - quality_status_before
+        - reject_number
         - rejected_qty
         - result
         - sample_qty_per_unit
         - sample_size
+        - sample_size_code
         - sample_uom
         - sampling_method
         - sampling_quantity
+        - sampling_standard_code
+        - sampling_standard_edition
         - scope_type
         - serial_disposition_mode
         - serial_id
@@ -3136,13 +3206,23 @@ objects:
         readonly:
         - approved_at
         - approved_by
+        - aql
+        - equipment_id
+        - inspection_level
         - inspection_type
+        - instrument_id
         - item_category_id
         - item_id
         - name
         - org_id
         - plan_no
         - priority
+        - sample_qty_per_unit
+        - sample_size
+        - sampling_method
+        - sampling_percentage
+        - sampling_standard_code
+        - sampling_standard_edition
         - supplier_id
         - supplier_site_id
         hidden: []
@@ -3157,14 +3237,24 @@ objects:
         - approved_at
         - approved_by
         - approved_scope_key
+        - aql
+        - equipment_id
         - id
+        - inspection_level
         - inspection_type
+        - instrument_id
         - item_category_id
         - item_id
         - name
         - note
         - org_id
         - priority
+        - sample_qty_per_unit
+        - sample_size
+        - sampling_method
+        - sampling_percentage
+        - sampling_standard_code
+        - sampling_standard_edition
         - status
         - supplier_id
         - supplier_site_id
@@ -3174,7 +3264,11 @@ objects:
         - approved_at
         - approved_by
         - approved_scope_key
+        - aql
+        - equipment_id
+        - inspection_level
         - inspection_type
+        - instrument_id
         - item_category_id
         - item_id
         - name
@@ -3182,6 +3276,12 @@ objects:
         - org_id
         - plan_no
         - priority
+        - sample_qty_per_unit
+        - sample_size
+        - sampling_method
+        - sampling_percentage
+        - sampling_standard_code
+        - sampling_standard_edition
         - supplier_id
         - supplier_site_id
         hidden: []
@@ -3189,13 +3289,23 @@ objects:
         writable_fields: []
       on_hold:
         readonly:
+        - aql
+        - equipment_id
+        - inspection_level
         - inspection_type
+        - instrument_id
         - item_category_id
         - item_id
         - name
         - org_id
         - plan_no
         - priority
+        - sample_qty_per_unit
+        - sample_size
+        - sampling_method
+        - sampling_percentage
+        - sampling_standard_code
+        - sampling_standard_edition
         - supplier_id
         - supplier_site_id
         hidden: []

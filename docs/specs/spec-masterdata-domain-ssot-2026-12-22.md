@@ -1,6 +1,6 @@
 # 主数据对象模型单一事实实施规格（Domain SSOT，2026-12-22）
 
-> 状态：实施中（元数据驱动模型 SSOT：MD-META P0 已完成、P1/P2 待实施；关系契约独立规格 REL-C P0/P1/P2 已完成，2026-12-23）
+> 状态：已完成（元数据驱动模型 SSOT：MD-META P0/P1/P2 已实施；关系契约独立规格 REL-C P0/P1/P2 已完成，2026-12-23）
 > 范围：主数据对象身份与角色模型、跨对象关系/FK 契约、被引用目标治理边界、主数据与交易对象依赖方向、元数据驱动模型 SSOT 治理（§8 MD-META）
 > 非目标：不重做 `master_data_profile`、`masterdata_scope`、registry 等治理元数据（另见上游主数据治理规范）；不物理合并 `org` / `org_unit`（遵循 `spec-org-domain-unification-2026-12-18.md` 与 OD-P4-5 评估结论）；不重写既有业务服务与数据库迁移
 > 上游依据：
@@ -367,7 +367,7 @@ python -m meta.tools.agent_done --root . --tests <related tests> --json test_tem
 
 ### 8.2 规则目录（MD-META-01..08）
 
-| 规则 | 要求 | 级别 | 当前违规/缺口 |
+| 规则 | 要求 | 级别 | 初始缺口（2026-12-22，P1/P2 已收口，见 §8.3） |
 |---|---|---|---|
 | MD-META-01 | **声明单点**：可配置事实（能力开关、口径、关系、豁免）只在声明文件；禁止代码内硬编码业务清单/豁免表 | ERROR | `metadata_model_lint.py` L68-111 四个硬编码字典（`MDM_INTERNAL_EXEMPT` 8、`MDM_MASTERED_BY_EXEMPT` 1、`STATE_MACHINE_EXEMPT` 3、`FOREIGN_KEY_EXEMPT` 18）共 30 条豁免无 owner/到期审计 |
 | MD-META-02 | **键→消费者可验证**：`KNOWN_KEYS` 每个键必须有 consumer 且 consumer 引用可解析为可导入符号；`PLANNED` 必须为空；`DOCUMENTATION_ONLY` 显式登记；未知键基线只缩不增并带 owner/expiry | ERROR | `declaration_consumers` 目前只存符号字符串，门禁仅校验非空，未校验符号可导入（可能静默腐化）；`PLANNED={}` 通过；`DOCUMENTATION_ONLY=1`（`doc_effect.reversal_waiver`） |
@@ -397,6 +397,16 @@ python -m meta.tools.agent_done --root . --tests <related tests> --json test_tem
 - `masterdata_relation_lint` IDR-REL-01..05 已委托共享内核；枚举常量改为引用 `relation_contract`（MD-META-07 关系部分收口）。
 - pre-commit `declaration-gate` / `ssot-lint` 触发范围已覆盖 `relation_contract.py`、`schema_generator.py`、`declarative_guard_interceptor.py`、`artifact_registry.yaml`、`meta/generated/**`。
 
+**2026-12-23 完成（MD-META P1/P2）**
+
+- 统一豁免载体：`meta/core/exemption_registry.py` 校验 `meta/schemas/org_scope_exemptions.yaml`（`exemptions[]` 38 条 ORG_SCOPE + `metadata_exemptions[]` 12 条 L-M4/L-M5），每条强制 `reason/owner/expiry`（未过期 ISO 日期）；字段级 97 条豁免补齐 `relation_exempt_owner/relation_exempt_expiry`，`relation_contract` 对缺治理字段或过期报 `REL-C-11`。
+- `metadata_model_lint.py` 3 个硬编码字典已删除；L-M4=9 / L-M5=3 / L-M8=18 豁免全部来自 registry 或字段声明，报告每条均含 owner/expiry。
+- `declaration_gate`：consumer 符号逐级导入校验（发现并移除失效 `meta.services.action_executor._enters_posting_state`）；未知键基线命中降级、新未知键报 `DECLARATION_UNKNOWN_KEY`、基线多余指纹输出 `baseline_stale` 提示；接入 registry 校验。当前 `yaml=0, consumers=0, stale=0`。
+- 生成物与漂移：10 个生成物均在 `artifact_registry.yaml` 填有 `precommit_hook`（新增 8 个 hook）；8 个 `--check` 命令全部绿（含 `rule_execution_matrix --write/--check`，规则 1699 条；`rule_catalog --check` 同步 `.rule_ids_snapshot.json`）。`ssot_lint` 新增全量 `artifact_drift` 并行检查。
+- 单报告出口：`ssot_lint --json` 增加 `schema_version=1/tool=ssot_lint`；全量 `ok=true, packs=2, checks=10`（新增 `artifact_drift`），fast 跳过项与 `.pre-commit-config.yaml` hook 一一对应（`FAST_DELEGATE_HOOKS`），无盲区；`agent_done` 改跑全量 `ssot_lint`。
+- 豁免台账当前 147 条 = `org_scope_exemptions.yaml` 50（38+12）+ schema 字段 97；`missing_owner=0, missing_expiry=0, errors=[]`；缺 owner/expiry 时 `ssot_lint` fail-closed。
+- 枚举常量：关系枚举/merge policies 单点在 `relation_contract.py`（引用 `party_merge_registry.KNOWN_POLICIES`），`SEMANTIC_ROLES` 单点在 `declaration_schema.py` 并被 identity/org lint 共用；`metadata_model_lint.py` 源码级守卫测试禁止匿名 `*EXEMPT*` 常量。
+
 ### 8.4 细化实施（不改运行期业务语义）
 
 **P0（元数据治理报告，不改行为；2026-12-23 已实施）**
@@ -404,18 +414,48 @@ python -m meta.tools.agent_done --root . --tests <related tests> --json test_tem
 - [x] `ssot_lint --json` 增加 `artifacts` 摘要与各 pack `rules[]` 元数据（id/severity/owner/source/count；pack 模块必须声明 `RULE_META`，缺失 fail-closed）；保留既有 `packs/checks/summary` 兼容字段。
 - [x] 导出 `exemptions` 豁免台账（P0 初始 68 条；L-M8 迁移后更新为 147 条，按声明载体去重：代码 12 + org_scope 38 + schema `relation_exempt_reason` 97，`missing_owner=147` 待 P1 补齐）；测试 `test_ssot_lint.py` 通过。
 
-**P1（豁免迁移与漂移门禁统一）**
+**P1（豁免迁移与漂移门禁统一；2026-12-23 已实施）**
 - [x] L-M8 硬编码豁免迁移到字段级 `relation_exempt_reason`（与关系契约 P1 同步完成；18 条）。
-- [ ] 将 `metadata_model_lint.py` 剩余 3 个硬编码字典（`MDM_INTERNAL_EXEMPT` 8 / `MDM_MASTERED_BY_EXEMPT` 1 / `STATE_MACHINE_EXEMPT` 3，共 12 条）迁移到对象/字段声明位或带 `owner/expiry` 的集中 registry（评审选定，禁止再新增第三套清单）。
-- [ ] 豁免台账补 `owner/expiry`（当前 147 条均为空，仅记录现状）；`org_scope_exemptions.yaml` 增加 owner/到期字段校验。
-- `declaration_gate` 增加 consumer 符号可导入校验（module+attr 解析失败即 ERROR）；未知键基线增加只缩不增校验。
-- `ssot_lint` 新增 `artifact_drift` 检查（调用注册表 check 命令），pre-commit `--fast` 依赖专属 hook 的项目必须全部有等价 hook，其余进 `artifact_drift`；补故障注入测试。
-- 枚举/契约常量收口：关系枚举按关系契约规格落 `relation_contract.py`；`SEMANTIC_ROLES` 等共享常量避免多处字面量。
+- [x] 将 `metadata_model_lint.py` 剩余 3 个硬编码字典（`MDM_INTERNAL_EXEMPT` 8 / `MDM_MASTERED_BY_EXEMPT` 1 / `STATE_MACHINE_EXEMPT` 3，共 12 条）迁移到统一载体 `org_scope_exemptions.yaml` 的 `metadata_exemptions[]`（带 `rule/object/field/reason/owner/expiry`）；共 12 条 = L-M4 9（8 条内部对象 + `org_member.master_data_profile`，因 `security_entity` 禁止主数据画像；`org_member.mastered_by` 不再适用）+ L-M5 3；禁止再新增第三套清单。
+- [x] 豁免台账补 `owner/expiry`（147 条：`org_scope_exemptions.yaml` 50 条 + 字段 97 条全部带 owner/expiry；missing_owner=0/missing_expiry=0）；`org_scope_exemptions.yaml` 由 `exemption_registry.validate_registry` 校验 owner/到期/重复/过期，`ssot_lint` 与 `declaration_gate` 接入 fail-closed。
+- [x] `declaration_gate` 增加 consumer 符号可导入校验（module+attr 解析失败即 ERROR）；未知键基线只缩不增（新未知键 `DECLARATION_UNKNOWN_KEY` ERROR、命中基线降级、基线多余项 `baseline_stale` WARN）。
+- [x] `ssot_lint` 新增 `artifact_drift` 检查（并行调用注册表 check 命令）；全部 10 个生成物接入等价 pre-commit hook（新增 `capability-matrix-drift`、`expense-ui-config-drift`、`masterdata-registry-drift`、`rule-catalog-drift`、`rule-data-config-matrix-drift`、`rule-execution-matrix-drift`、`rule-test-matrix-drift`、`state-field-matrix-drift`），`--fast` 跳过项均映射到等价 hook；补故障注入测试（artifact drift/未接 hook/consumer 符号/基线只缩/registry 缺 owner/expiry/ledger fail-closed）。
+- [x] 枚举/契约常量收口：关系枚举按关系契约规格落 `relation_contract.py`；`SEMANTIC_ROLES` 单点在 `declaration_schema.py`，identity/org lint 引用同一来源，无重复枚举字面量。
 
-**P2（fail-closed 与单报告出口）**
-- `ssot_lint`（full/`--fast`）成为唯一元数据聚合报告：包含 `summary/packs/checks/artifacts/exemptions`；pre-commit/CI/`agent_done` 只消费该 JSON，退出码 0=零 ERROR。
-- 代码内不再存在匿名业务清单/豁免常量；`PLANNED` 为空、`DOCUMENTATION_ONLY` 仅保留显式说明键；运行期读取生成物均有漂移门禁保护。
-- 全量回归：`test_ssot_lint`、`test_metadata_model_lint`、declaration/relation 套件 + 新增故障注入全绿。
+**P2（fail-closed 与单报告出口；2026-12-23 已实施）**
+- [x] `ssot_lint`（full/`--fast`）成为唯一元数据聚合报告：`schema_version/tool/summary/packs/checks/artifacts/exemptions/rules`；pre-commit 用 `--fast`、CI/`agent_done` 用全量（`agent_done` 已改全量 `ssot_lint`），退出码 0=零 ERROR；全量 `checks=10, packs=2, violations=0`。
+- [x] 代码内不再存在匿名业务清单/豁免常量（3 个字典删除 + 源码守卫测试）；`PLANNED` 为空、`DOCUMENTATION_ONLY` 仅保留显式说明键；运行期读取生成物（`party_merge_registry.json`）有专属 hook + `artifact_drift` 双层漂移保护。
+- [x] 全量回归：`test_ssot_lint`、`test_metadata_model_lint`、`test_relation_contract_enforcement`、`test_relation_contract`、`test_agent_done` 及 declaration/relation 套件 + 新增故障注入全绿。
+
+### 8.5 验收与故障注入（补充）
+
+```powershell
+python -m meta.tools.ssot_lint --json
+python -m meta.tools.declaration_gate --json
+python -m meta.tools.metadata_model_lint --json
+python d:\filework\test.py --root d:\filework\mgi-impl-worktree --file meta/tests/declaration/test_ssot_lint.py,meta/tests/declaration/test_metadata_model_lint.py
+```
+
+| 注入 | 期望 |
+|---|---|
+| `meta/generated/` 新增文件但未登记 `artifact_registry.yaml` | `ssot_lint` artifacts ERROR，非 0 |
+| 生成物与声明源不一致（不跑 generator 直接改生成物） | `artifact_drift`/对应 `--check` 非 0，命令输出指出文件与 generator |
+| `declaration_consumers` 指向不存在的 module/函数 | `declaration_gate` ERROR |
+| `KNOWN_KEYS` 新增键无 consumer 或只有匿名豁免 | `declaration_gate` ERROR |
+| 未知键基线被扩大或仍未登记 | 新未知键报 `DECLARATION_UNKNOWN_KEY`，基线多余项输出 `baseline_stale` WARN |
+| 豁免缺 `owner` / `expiry` 或已过期 | `exemption_registry` / `metadata_model_lint`（L-M4/L-M5 不再豁免）/ `relation_contract` REL-C-11 / `ssot_lint` 豁免台账 ERROR |
+| 代码中再次出现硬编码豁免字典/对象名单 | 源码守卫测试失败（禁止匿名 `*EXEMPT*` 常量/3 个旧字典名） |
+| 新增域 pack 未注册规则清单或规则未在 `rules[]` 暴露 | `ssot_lint` fail-closed ERROR |
+| `--fast` 跳过的检查没有等价 pre-commit hook | `artifact_registry` 缺 `precommit_hook` → `ssot_lint` artifacts ERROR；`FAST_DELEGATE_HOOKS` 与 `.pre-commit-config.yaml` 对齐测试失败 |
+
+### 8.6 完成定义（DoD）
+
+- [x] `artifact_registry.yaml` 覆盖 `meta/generated/**` 100%，每条有 generator/check/owner/`runtime_consumed` 声明，`ssot_lint --json` 输出 `artifacts` 且全绿。
+- [x] `declaration_gate --json` 校验 consumer 符号可导入，0 error；未知键基线只缩不增。
+- [x] `metadata_model_lint.py` 无硬编码豁免字典；org 豁免迁移到声明位/registry 且台账可审计（owner + 到期）。
+- [x] `ssot_lint` 两 pack 输出统一 `rules[]` 元数据；新增 `relation_contract` 检查后 `checks=10, packs=2`、0 violation（含新增 `artifact_drift`）。
+- [x] pre-commit 与 CI 使用同一 `ssot_lint` 报告 schema，`--fast` 跳过项均有等价 hook 覆盖，无盲区。
+- [x] 上述故障注入全部有测试断言，相关回归套件通过。
 
 ### 8.5 验收与故障注入（补充）
 

@@ -144,6 +144,8 @@ fields:
 
   - id: target_id
     relation_exempt_reason: '多态目标 ID，由 target_entity 判别（org/org_unit）'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 目标ID
     type: integer
     db_column: target_id

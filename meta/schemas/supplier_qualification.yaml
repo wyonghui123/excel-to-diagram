@@ -104,6 +104,8 @@ fields:
 
   - id: category_id
     relation_exempt_reason: '资格范围品类目标对象未建模，暂以外部引用保存'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 品类
     type: integer
     db_column: category_id
@@ -141,6 +143,8 @@ fields:
 
   - id: site_id
     relation_exempt_reason: '资格范围站点目标对象未建模，暂以外部引用保存'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 站点
     type: integer
     db_column: site_id
@@ -329,6 +333,8 @@ fields:
 
   - id: superseded_by_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 被替代为
     type: integer
     db_column: superseded_by_id

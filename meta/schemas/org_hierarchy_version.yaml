@@ -296,6 +296,8 @@ fields:
 
   - id: adjustment_id
     relation_exempt_reason: '来源调整单弱引用列，无 FK 约束'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 关联调整单
     type: integer
     db_column: adjustment_id

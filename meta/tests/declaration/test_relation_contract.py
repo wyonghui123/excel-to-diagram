@@ -274,25 +274,37 @@ def test_coverage_and_exemption_constraints():
         'child', fields=[{'id': 'customer_id', 'type': 'integer'}])}
     assert 'REL-C-10' in _codes(rc.validate_all(uncovered))
 
-    exempted = {'child': _obj(
-        'child', fields=[{
-            'id': 'customer_id', 'type': 'integer',
-            'relation_exempt_reason': '外部历史弱引用，无数据库外键约束'}])}
+    exempt_fields = {
+        'id': 'customer_id', 'type': 'integer',
+        'relation_exempt_reason': '外部历史弱引用，无数据库外键约束',
+        'relation_exempt_owner': 'domain-owner',
+        'relation_exempt_expiry': '2027-06-30'}
+    exempted = {'child': _obj('child', fields=[dict(exempt_fields)])}
     assert _codes(rc.validate_all(exempted)) == set()
 
     short_reason = {'child': _obj(
         'child', fields=[{
             'id': 'customer_id', 'type': 'integer',
-            'relation_exempt_reason': 'n/a'}])}
+            'relation_exempt_reason': 'n/a',
+            'relation_exempt_owner': 'domain-owner',
+            'relation_exempt_expiry': '2027-06-30'}])}
     codes = _codes(rc.validate_all(short_reason))
     assert 'REL-C-11' in codes and 'REL-C-10' in codes
+
+    missing_governance = {'child': _obj(
+        'child', fields=[{
+            'id': 'customer_id', 'type': 'integer',
+            'relation_exempt_reason': '缺少责任人与到期日的豁免'}])}
+    assert 'REL-C-11' in _codes(rc.validate_all(missing_governance))
 
     conflict = {
         'parent': _obj('parent'),
         'child': _obj(
             'child', fields=[{
                 'id': 'parent_id', 'type': 'integer',
-                'relation_exempt_reason': '已有关系却仍声明豁免理由'}],
+                'relation_exempt_reason': '已有关系却仍声明豁免理由',
+                'relation_exempt_owner': 'domain-owner',
+                'relation_exempt_expiry': '2027-06-30'}],
             relations=[{
                 'id': 'child_to_parent', 'type': 'reference', 'target': 'parent',
                 'source_field': 'parent_id', 'cardinality': 'N:1'}]),

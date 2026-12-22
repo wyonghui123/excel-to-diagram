@@ -338,6 +338,8 @@ fields:
 
   - id: org_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 运维组织
     type: integer
     db_column: org_id
@@ -384,6 +386,8 @@ fields:
   # 投影字段：只由安装服务在同一事务回写，表单只读
   - id: location_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 当前安装位置
     type: integer
     db_column: location_id
@@ -433,6 +437,8 @@ fields:
 
   - id: parent_equipment_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 父设备
     type: integer
     db_column: parent_equipment_id
@@ -483,6 +489,8 @@ fields:
 
   - id: item_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 型号物料
     type: integer
     db_column: item_id
@@ -528,6 +536,8 @@ fields:
 
   - id: serial_number_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 序列号
     type: integer
     db_column: serial_number_id
@@ -605,6 +615,8 @@ fields:
 
   - id: source_receipt_line_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 来源收货行
     type: integer
     db_column: source_receipt_line_id
@@ -629,6 +641,8 @@ fields:
 
   - id: source_inventory_txn_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 来源库存事务
     type: integer
     db_column: source_inventory_txn_id
@@ -653,6 +667,8 @@ fields:
 
   - id: supplier_party_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 供应商
     type: integer
     db_column: supplier_party_id
@@ -888,6 +904,8 @@ fields:
 
   - id: resource_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 调度资源
     type: integer
     db_column: resource_id
@@ -1172,6 +1190,8 @@ fields:
 
   - id: life_uom_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 寿命单位
     type: integer
     db_column: life_uom_id

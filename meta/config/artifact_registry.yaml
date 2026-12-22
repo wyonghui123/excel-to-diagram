@@ -4,7 +4,8 @@
 #   1. meta/generated/** 每个文件必须在此登记，未登记 → ssot_lint artifacts 报错；
 #   2. generator / check 命令必须可解析（python -m <module> 模块存在）；
 #   3. 生成物只读派生、不作判定源；运行期若直接读取，必须由漂移门禁保证与声明同步；
-#   4. precommit_hook 填写拦截该漂移的 pre-commit hook id；null 表示尚未接入，由后续 artifact_drift 统一校验。
+#   4. precommit_hook 必填：每个生成物必须有等价 pre-commit hook，--fast 跳过项无盲区；
+#      全量 `artifact_drift` 检查会并行调用各 check 命令做最终兜底。
 schema_version: 1
 artifacts:
   - path: meta/generated/bo_capability_matrix.yaml
@@ -16,7 +17,7 @@ artifacts:
     owner: platform-metadata
     runtime_consumed: false
     readonly: true
-    precommit_hook: null
+    precommit_hook: capability-matrix-drift
 
   - path: meta/generated/expense_menus.json
     inputs:
@@ -26,7 +27,7 @@ artifacts:
     owner: domain-expense
     runtime_consumed: false
     readonly: true
-    precommit_hook: null
+    precommit_hook: expense-ui-config-drift
 
   - path: meta/generated/legacy_registry.json
     inputs:
@@ -49,7 +50,7 @@ artifacts:
     owner: platform-metadata
     runtime_consumed: false
     readonly: true
-    precommit_hook: null
+    precommit_hook: masterdata-registry-drift
 
   - path: meta/generated/party_merge_registry.json
     inputs:
@@ -70,7 +71,7 @@ artifacts:
     owner: platform-rules
     runtime_consumed: false
     readonly: true
-    precommit_hook: null
+    precommit_hook: rule-catalog-drift
 
   - path: meta/generated/rule_data_config_matrix.json
     inputs:
@@ -81,7 +82,7 @@ artifacts:
     owner: platform-rules
     runtime_consumed: false
     readonly: true
-    precommit_hook: null
+    precommit_hook: rule-data-config-matrix-drift
 
   - path: meta/generated/rule_execution_matrix.json
     inputs:
@@ -92,7 +93,7 @@ artifacts:
     owner: platform-rules
     runtime_consumed: false
     readonly: true
-    precommit_hook: null
+    precommit_hook: rule-execution-matrix-drift
 
   - path: meta/generated/rule_test_matrix.json
     inputs:
@@ -103,7 +104,7 @@ artifacts:
     owner: platform-rules
     runtime_consumed: false
     readonly: true
-    precommit_hook: null
+    precommit_hook: rule-test-matrix-drift
 
   - path: meta/generated/state_field_matrix.yaml
     inputs:
@@ -113,4 +114,4 @@ artifacts:
     owner: platform-metadata
     runtime_consumed: false
     readonly: true
-    precommit_hook: null
+    precommit_hook: state-field-matrix-drift

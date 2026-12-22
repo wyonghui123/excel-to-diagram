@@ -76,6 +76,8 @@ fields:
 
   - id: org_id
     relation_exempt_reason: '树结构存储列（org 节点），由层级构建/校验维护'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 组织ID
     type: integer
     db_column: org_id
@@ -86,6 +88,8 @@ fields:
 
   - id: parent_org_id
     relation_exempt_reason: '树结构存储列（父节点），由层级构建/校验维护'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 上级组织ID
     type: integer
     db_column: parent_org_id

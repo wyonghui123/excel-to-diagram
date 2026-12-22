@@ -78,6 +78,8 @@ fields:
 
   - id: org_id
     relation_exempt_reason: '历史版本快照列（记录调整时 org 值），无 FK 约束'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 组织ID
     type: integer
     db_column: org_id
@@ -132,6 +134,8 @@ fields:
 
   - id: adjustment_item_id
     relation_exempt_reason: '历史版本来源调整单行引用（弱引用），无 FK 约束'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 调整明细
     type: integer
     db_column: adjustment_item_id
@@ -184,6 +188,8 @@ fields:
 
   - id: parent_id
     relation_exempt_reason: '历史版本快照列（记录调整时 parent 值），无 FK 约束'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 上级组织ID
     type: integer
     db_column: parent_id

@@ -1,6 +1,6 @@
 # 关系声明可校验契约（Relation Declaration Contract）独立细化规格
 
-> **状态**：已完成（P0/P1/P2 已实施 2026-12-23；`ssot_lint --json` 9 checks / 2 packs 全绿）
+> **状态**：已完成（P0/P1/P2 已实施 2026-12-23；`ssot_lint --json` 10 checks（含 `artifact_drift`）/ 2 packs 全绿）
 > **日期**：2026-12-22
 > **父规格**：[spec-masterdata-domain-ssot-2026-12-22.md](./spec-masterdata-domain-ssot-2026-12-22.md) §2.6（MD-REL-01~09）
 > **相关规格**：[spec-masterdata-identity-role-ssot-2026-12-22.md](./spec-masterdata-identity-role-ssot-2026-12-22.md)、[spec-org-domain-unification-2026-12-18.md](./spec-org-domain-unification-2026-12-18.md)
@@ -12,7 +12,7 @@
 
 ```text
 目标：schema YAML relations[] 不再只是说明性元数据，而是可静态校验、可门禁、可运行时兑现的契约。
-真源：meta/schemas/*.yaml 的 relations[] + fields[].relation_exempt_reason；单一校验实现放 meta/core/relation_contract.py。
+真源：meta/schemas/*.yaml 的 relations[] + fields[].relation_exempt_reason（治理 companion keys：`relation_exempt_owner` / `relation_exempt_expiry`）；单一校验实现放 meta/core/relation_contract.py。
 分层：
   1) 声明面（local）：条目键白名单、必填、枚举、YAML 原始类型（防 1:1 -> 61）、约束结构；
   2) 引用面（graph）：target 存在、source/target 字段存在、方向/基数一致、重复 source_field 判定、模板排除；
@@ -101,7 +101,7 @@
 
 - **与关联聚合的边界**：[spec-bo-relation-metamodel-single-fact-2026-11-12.md](./spec-bo-relation-metamodel-single-fact-2026-11-12.md) 定义 BO 级“关联聚合”（`relationship.yaml` / `relationships` 表 / `$associations` / `semantics.kind`）；本规格只约束对象模型 `meta/schemas/*.yaml` 的持久化引用声明 `relations[]`，不新增表、不新增端点、不修改关联聚合运行时行为。
 - **三层各管一段（R28 同能力只挂一层）**：`type` 表达声明性语义（`reference` / `parent_child` / `composition`）；`enforcement` 表达执行方式（`database` / `application` / `virtual`）；关联聚合 `relationship.semantics.kind` 表达 BO 导航语义。三者不得互相替代或重复推导同一判定。
-- **豁免载体边界**：`relation_exempt_reason` 仅用于字段级引用覆盖豁免；`meta/schemas/org_scope_exemptions.yaml` 仅用于 org_scope 声明规则豁免；`merge_exempt_reason` 仅用于 party 合并策略。三者互不替代、禁止同一事实双写；引用豁免不再另建集中清单。
+- **豁免载体边界**：`relation_exempt_reason`（+ owner/expiry）仅用于字段级引用覆盖豁免；`meta/schemas/org_scope_exemptions.yaml` 是统一豁免 registry，承载 `exemptions[]`（ORG_SCOPE 声明规则豁免）与 `metadata_exemptions[]`（L-M4/L-M5 等对象级元数据规则豁免，带 rule/object/field/reason/owner/expiry）；`merge_exempt_reason` 仅用于 party 合并策略。三者互不替代、禁止同一事实双写；引用豁免不再另建集中清单。
 - **稳定标识**：对象内关系 `id` 唯一；跨对象引用（守卫、报告、测试）统一使用全限定键 `<object_id>.<relation_id>`。
 - **枚举单点**：`cardinality` / `enforcement` / `merge_policy` / 约束键的合法值只在 `meta/core/relation_contract.py` 定义；`MetaRelation`、`declaration_schema`、`yaml_loader`、`schema_generator` 必须引用同一常量/归一函数，禁止各写一份字面量。
 
@@ -123,7 +123,7 @@
 | REL-C-08 | 约束有运行绑定；application 关系有有效守卫；无装饰性声明 | ERROR | graph + runtime | `REL_C_GUARD` |
 | REL-C-09 | party 目标关系具备合法 merge_policy 或 merge_exempt_reason；注册表同步 | ERROR | graph + artifact | `REL_C_MERGE` |
 | REL-C-10 | 引用字段必须被关系覆盖或有显式豁免理由 | ERROR | graph | `REL_C_COVERAGE` |
-| REL-C-11 | 豁免理由非空、类型正确、与关系不冲突；禁止算法/通配豁免 | ERROR | local + graph | `REL_C_EXEMPT` |
+| REL-C-11 | 豁免三键齐全（reason/owner/expiry 且 expiry 未过期）、类型正确、与关系不冲突；禁止算法/通配豁免 | ERROR | local + graph | `REL_C_EXEMPT` |
 | REL-C-12 | database 关系必须被生成器落为 FK；与 snapshot/schema 无漂移 | ERROR | artifact | `REL_C_DDL_PARITY` |
 | REL-C-13 | 运行时实际执行声明约束（存在性 + role/target_constraint） | ERROR | graph + runtime | `REL_C_RUNTIME` |
 | REL-C-14 | 门禁/报告统一：单一实现、统一输出、旧入口委托且兼容 | ERROR | CLI / gates | `REL_C_REPORT` |
@@ -256,16 +256,17 @@ target_constraint:
   - 排除视图/虚拟对象与派生字段（`projection_source` / `computed` / `source: virtual` 等；具体属性以 `MetaField` 真源为准）。
 - 覆盖判定（任一满足）：
   1. 存在 `N:1` 或 `1:1` 关系且 `source_field == field.id`（反向 `1:N` 的 `source_field: id` 不算覆盖该字段）；
-  2. 字段声明非空字符串 `relation_exempt_reason`，且未同时被关系覆盖（同时存在时报 `REL_C_EXEMPT` 要求二选一）。
+  2. 字段声明合法豁免三键 `relation_exempt_reason` + `relation_exempt_owner` + `relation_exempt_expiry`（reason 可读且 expiry 未过期），且未同时被关系覆盖（同时存在时报 `REL_C_EXEMPT` 要求二选一）。
 - 覆盖检查必须输出完整清单：`covered_fields`、`exempted_fields`（含理由）、`uncovered_fields`；`uncovered_fields` 非空即 `REL_C_COVERAGE`。
 - 禁止用命名通配（`*_id` 全排除）、算法推断或硬编码对象名单替代豁免；基线中的历史 L-M8 硬编码豁免必须迁移为字段级 `relation_exempt_reason` 或补齐关系。
 
 #### REL-C-11 豁免约束
 
 - `relation_exempt_reason` 仅允许出现在字段级；必须是非空字符串（去首尾空白后 ≥ 8 个字符，或至少为可读理由而非 `-`/`n/a`）。
+- 字段级豁免必须同时声明 `relation_exempt_owner`（非空责任域）与 `relation_exempt_expiry`（YYYY-MM-DD 且未过期）；缺任一项或已过期报 `REL-C-11`（`REL_C_EXEMPT`），且覆盖分析不视为已豁免。
 - 同一字段同时存在关系与豁免理由 → `REL_C_EXEMPT`。
 - 豁免只免除“必须有关系”的覆盖要求，不免除字段存在性、目标存在性等其它规则；豁免字段若存在关系声明，该关系仍须通过全部规则。
-- 豁免记录必须随报告导出，供 review 审计；新增豁免应在 PR/spec 说明理由。
+- 豁免记录必须随报告导出（含 owner/expiry），供 review 审计；`ssot_lint` 对台账缺 owner/expiry fail-closed；新增豁免应在 PR/spec 说明理由。
 
 #### REL-C-12 生成器与 DDL 一致性
 
@@ -340,9 +341,9 @@ meta/core/relation_contract.py  ──────────────┐
 
 - `ssot_lint` 不新增领域 pack（`packs=2` 保持组织/身份分域），关系契约作为**跨域检查项**执行，避免把跨域规则塞进某个 domain pack。
 - 本地校验与图校验必须共享键/枚举常量和 issue 构造函数，避免两处各写一份。
-- `declaration_schema` 需登记字段键 `relation_exempt_reason`（含 `MetaField` 与 `declaration_consumers` / 字段校验），防止被当未知元数据丢弃。
+- `declaration_schema` 需登记字段键 `relation_exempt_reason` / `relation_exempt_owner` / `relation_exempt_expiry`（含 `MetaField` 与 `declaration_consumers` / 字段校验），防止被当未知元数据丢弃。
 - `MetaRelation` / `declaration_schema` / `yaml_loader` 同步登记 `enforcement: virtual`、canonical cardinality（`N:N→N:M` 别名归一）与 `on_delete` 规范值，统一引用 `relation_contract.py` 常量，禁止各处字面量分叉。
-- 派生生成物（`party_merge_registry.json` 等）按父规格 §8 `MD-META-03/04` 登记 `meta/config/artifact_registry.yaml` 并经统一 `artifact_drift` 校验；关系契约检查接入后 `ssot_lint` 预期 `checks=9, packs=2`。
+- 派生生成物（`party_merge_registry.json` 等）按父规格 §8 `MD-META-03/04` 登记 `meta/config/artifact_registry.yaml` 并经统一 `artifact_drift` 校验；关系契约检查接入后 `ssot_lint` 预期 `checks=10, packs=2`（含 `artifact_drift`）。
 - 旧入口兼容优先级：保留既有 CLI 名称、现有 JSON 字段与错误码，再通过委托切换实现；不保留两份规则逻辑。
 
 ---
@@ -384,13 +385,14 @@ meta/core/relation_contract.py  ──────────────┐
 - [x] 修复 6 条失效 target/字段：`dangerous_goods`/`rebate_settlement_line` 改指真实 `item`；`inventory_transaction`/`supplier_form_template`/`supplier_qualification` 删除未建模目标关系并同时给字段补 `relation_exempt_reason`；`document_type_id` 等 8 条为 `aspects` 注入字段（内核按 loader 语义合并 aspects 字段，非缺失）；`org_hierarchy_def.created_by` 同理由 `audit_aspect` 提供。
 - [x] 18 条缺 `source_field` 导航关系统一标记 `enforcement: virtual`（均带 `description`）；模板 `_*.yaml` 排除。
 - [x] `metadata_model_lint` L-M8 的 18 条硬编码豁免迁移为字段级 `relation_exempt_reason`（schema 落盘）；`FOREIGN_KEY_EXEMPT` 常量删除；主数据存量引用字段显式补 75 条字段豁免（合计 97 条 relation_exempt_reason，均带可读理由）。
+- [x] [MD-META P1 2026-12-23] 97 条字段豁免补齐治理 companion keys `relation_exempt_owner` / `relation_exempt_expiry`；`relation_contract` 校验三键齐全且 expiry 未过期（缺/过期报 `REL-C-11`，覆盖分析不视为已豁免）；`ssot_lint` 豁免台账导出 owner/expiry 且缺项 fail-closed（147 条全部合规）。
 - [x] 14 条视图目标 database 关系与 1 条 code 目标关系改为 `enforcement: application`；application 关系由声明式拦截器自动绑定 `relation_target_exists`（显式守卫去重）。
 - [x] `target_constraint` 生产仍 0 声明（保持结构/执行器/测试夹具可验证）；`sync_schema --check --against snapshot --tracked-only` 零漂移。
 
 ### P2：fail-closed 门禁与运行兑现 —— 2026-12-23 已实施
 
 - [x] `declaration_schema` 接入 `relation_contract.validate_relation_local`，规范化错误映射 `DeclarationIssue` 并阻断非法声明。
-- [x] `ssot_lint` 接入跨域 `relation_contract` 检查（`--fast` 与全量均执行，输出统一 issue JSON/规则元数据）；全量 `checks=9, packs=2, violations=0`，`test_ssot_lint` 同步期望。
+- [x] `ssot_lint` 接入跨域 `relation_contract` 检查（`--fast` 与全量均执行，输出统一 issue JSON/规则元数据）；全量 `checks=10, packs=2, violations=0`（MD-META P1 新增 `artifact_drift`），`test_ssot_lint` 同步期望。
 - [x] `metadata_model_lint` L-M8 委托 `relation_contract`（结构 + 覆盖 + 字段理由豁免）；`masterdata_relation_lint` IDR-REL-01..05 委托共享校验器并保留旧规则 ID 映射，IDR-REL-06..08 保留。
 - [x] `schema_generator._generate_foreign_key` 与 FK 索引补全路径移除 `{target_object}_id` 静默回退，仅认显式 `source_field` + `database` + 可落库目标（virtual/application 一律不产 FK）。
 - [x] `guard_registry.relation_target_exists` 共用执行器支持 `role_constraint + target_constraint`（AND 语义）；声明式拦截器为 application/约束关系自动绑定并去重，保留 `GET_RELATION_MISSING` / `GET_RELATION_TARGET_MISSING`。

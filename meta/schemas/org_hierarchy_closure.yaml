@@ -37,6 +37,8 @@ fields:
 
   - id: hierarchy_id
     relation_exempt_reason: '闭包物化派生列（层级），由构建器维护'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 层级定义
     type: integer
     db_column: hierarchy_id
@@ -77,6 +79,8 @@ fields:
 
   - id: ancestor_id
     relation_exempt_reason: '闭包物化派生列（祖先节点），由构建器维护'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 祖先ID
     type: integer
     db_column: ancestor_id
@@ -108,6 +112,8 @@ fields:
 
   - id: descendant_id
     relation_exempt_reason: '闭包物化派生列（后代节点），由构建器维护'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 后代ID
     type: integer
     db_column: descendant_id

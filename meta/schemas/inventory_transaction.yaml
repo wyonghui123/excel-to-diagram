@@ -84,6 +84,8 @@ fields:
 
   - id: transaction_type_id
     relation_exempt_reason: '库存移动类型为内联业务枚举，无独立目标对象，待建移动类型主数据后补关系'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 移动类型
     type: integer
     db_column: transaction_type_id

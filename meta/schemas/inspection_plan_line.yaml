@@ -110,6 +110,8 @@ fields:
   # PE-M4（2026-12-18）：检验计划适用范围（弱引用：association + value_help + 守卫，不建物理 FK）
   - id: work_definition_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 适用工艺
     type: integer
     db_column: work_definition_id
@@ -155,6 +157,8 @@ fields:
 
   - id: operation_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 适用工序
     type: integer
     db_column: operation_id

@@ -146,6 +146,72 @@ repos:
         files: ^(meta/config/(org|identity)_domain\.yaml|meta/generated/legacy_registry\.json|meta/tools/legacy_registry\.py|meta/core/legacy_registry\.py)$
         stages: [pre-commit]
 
+      # 8a-3. [MD-META P1] 其余生成物漂移 hook（与 artifact_registry.yaml 一一对应；
+      #       ssot_lint --fast 跳过 artifact_drift 时无盲区）
+      - id: capability-matrix-drift
+        name: Capability matrix drift
+        entry: python -m meta.tools.gen_capability_matrix --check
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|meta/config/bo_capability_baseline\.yaml|meta/generated/bo_capability_matrix\.yaml|meta/tools/gen_capability_matrix\.py)$
+        stages: [pre-commit]
+
+      - id: expense-ui-config-drift
+        name: Expense UI config drift
+        entry: python -m meta.tools.gen_expense_ui_config --check
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/expense_.*\.ya?ml|meta/generated/expense_menus\.json|src/generated/expense.*|meta/tools/gen_expense_ui_config\.py)$
+        stages: [pre-commit]
+
+      - id: masterdata-registry-drift
+        name: Masterdata registry drift
+        entry: python -m meta.tools.masterdata_registry --check
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|meta/config/masterdata_.*\.ya?ml|meta/quality/rules/.*\.ya?ml|meta/generated/masterdata_registry\.json|meta/tools/masterdata_registry\.py|meta/core/masterdata_registry\.py)$
+        stages: [pre-commit]
+
+      - id: rule-catalog-drift
+        name: Rule catalog drift
+        entry: python -m meta.tools.rule_catalog --check
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|meta/schemas/\.rule_ids_snapshot\.json|meta/config/.*\.ya?ml|meta/generated/(rule_catalog|rule_execution_matrix)\.json|meta/tools/(rule_catalog|rule_execution_matrix)\.py|meta/core/rule_ids\.py)$
+        stages: [pre-commit]
+
+      - id: rule-data-config-matrix-drift
+        name: Rule data config matrix drift
+        entry: python -m meta.tools.rule_data_config_matrix --check
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|meta/config/.*\.ya?ml|meta/generated/rule_data_config_matrix\.json|meta/tools/rule_data_config_matrix\.py)$
+        stages: [pre-commit]
+
+      - id: rule-execution-matrix-drift
+        name: Rule execution matrix drift
+        entry: python -m meta.tools.rule_execution_matrix --check
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|meta/generated/rule_execution_matrix\.json|meta/config/rule_execution_exemptions\.json|meta/tools/rule_execution_matrix\.py|meta/core/rule_ids\.py|meta/services/.*\.py)$
+        stages: [pre-commit]
+
+      - id: rule-test-matrix-drift
+        name: Rule test matrix drift
+        entry: python -m meta.tools.rule_test_matrix --check
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|meta/generated/rule_test_matrix\.json|meta/tests/generated/.*|meta/tools/rule_test_matrix\.py)$
+        stages: [pre-commit]
+
+      - id: state-field-matrix-drift
+        name: State field matrix drift
+        entry: python -m meta.tools.gen_state_field_matrix --check
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|meta/generated/state_field_matrix\.yaml|meta/tools/gen_state_field_matrix\.py)$
+        stages: [pre-commit]
+
       # 8b. UI 视图配置校验（F4）：结构 / widget 词表 / 字段引用
       - id: ui-view-config
         name: UI view config (validate)

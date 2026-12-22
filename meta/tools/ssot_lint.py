@@ -24,8 +24,11 @@
 - ``packs.<id>.rules[]``：规则元数据（id/severity/owner/source/count）；
 - ``artifacts``：``meta/config/artifact_registry.yaml`` 与 ``meta/generated/**``
   一一对应校验摘要（missing/orphaned/unwired/errors）；
-- ``exemptions``：豁免台账（org 代码豁免 + org_scope_exemptions.yaml +
-  schema relation/merge 豁免，附 owner/expiry 现状）。
+- ``exemptions``：豁免台账（org_scope_exemptions.yaml 的 ORG_SCOPE +
+  metadata_exemptions，以及 schema relation/merge 豁免；均带 owner/expiry，
+  缺治理字段或 registry 校验失败 fail-closed）。
+- ``checks[].id == 'artifact_drift'``：全量并行调用生成物注册表 check 命令；
+  ``--fast`` 下跳过但要求每个跳过项都有等价 pre-commit hook（无盲区）。
 
 用法::
 
@@ -114,6 +117,17 @@ RULE_META_REQUIRED: Tuple[str, ...] = ('severity', 'owner', 'source')
 
 #: 生成物注册表（MD-META-03）
 ARTIFACT_REGISTRY_REL = 'meta/config/artifact_registry.yaml'
+
+#: fast 模式跳过项 → 等价 pre-commit hook id（必须与 .pre-commit-config.yaml 对齐）
+FAST_DELEGATE_HOOKS = {
+    'ui_view_config': 'ui-view-config',
+    'declaration_gate': 'declaration-gate',
+    'sync_schema': 'schema-drift',
+    'tenant_tables': 'tenant-tables-drift',
+    'uid_type_codes': 'uid-type-codes-drift',
+    'party_merge_registry': 'party-merge-registry',
+    'legacy_registry': 'legacy-registry',
+}
 ARTIFACT_REQUIRED_KEYS: Tuple[str, ...] = (
     'path', 'inputs', 'generator', 'check', 'owner',
     'runtime_consumed', 'readonly', 'precommit_hook',
@@ -180,6 +194,11 @@ def collect_artifact_report(root: Path) -> Dict[str, Any]:
         owner = str(item.get('owner') or '').strip()
         if not owner:
             errors.append('artifact %s 缺少 owner' % path)
+        hook = item.get('precommit_hook')
+        hook_id = str(hook or '').strip()
+        if not hook_id:
+            errors.append(
+                'artifact %s 未接入等价 pre-commit hook（precommit_hook 必填）' % path)
         for flag in ('runtime_consumed', 'readonly'):
             if flag in item and not isinstance(item.get(flag), bool):
                 errors.append('artifact %s %s 必须为布尔值' % (path, flag))
@@ -200,7 +219,7 @@ def collect_artifact_report(root: Path) -> Dict[str, Any]:
             'owner': owner,
             'runtime_consumed': bool(item.get('runtime_consumed')),
             'readonly': bool(item.get('readonly')),
-            'precommit_hook': item.get('precommit_hook'),
+            'precommit_hook': hook_id or None,
         }
         registered[path] = entry
         entries.append(entry)
@@ -231,9 +250,64 @@ def collect_artifact_report(root: Path) -> Dict[str, Any]:
     }
 
 
+def artifact_drift_check(root: Path) -> Dict[str, Any]:
+    """全量生成物漂移检查（MD-META-04）：并行调用注册表 check 命令。"""
+    import subprocess
+    started = time.monotonic()
+    report = collect_artifact_report(root)
+    entries = list(report.get('entries') or ())
+
+    def run_one(entry: Dict[str, Any]) -> Dict[str, Any]:
+        check_started = time.monotonic()
+        command = str(entry.get('check') or '')
+        tokens = command.split()
+        if tokens and tokens[0].lower() in ('python', 'python3', 'py'):
+            tokens[0] = sys.executable
+        try:
+            proc = subprocess.run(
+                tokens, cwd=str(root), capture_output=True, text=True,
+                timeout=240)
+            output = ((proc.stdout or '') + '\n' + (proc.stderr or '')).strip()
+            tail = output.splitlines()[-8:]
+            return {
+                'path': entry.get('path'),
+                'check': command,
+                'ok': proc.returncode == 0,
+                'returncode': proc.returncode,
+                'duration_ms': int((time.monotonic() - check_started) * 1000),
+                'tail': tail,
+            }
+        except Exception as exc:  # noqa: BLE001
+            return {
+                'path': entry.get('path'),
+                'check': command,
+                'ok': False,
+                'returncode': -1,
+                'duration_ms': int((time.monotonic() - check_started) * 1000),
+                'tail': ['%s: %s' % (type(exc).__name__, exc)],
+            }
+
+    results: List[Dict[str, Any]] = []
+    if entries:
+        with ThreadPoolExecutor(max_workers=min(6, len(entries))) as pool:
+            results = list(pool.map(run_one, entries))
+    errors = list(report.get('errors') or ())
+    for item in results:
+        if not item.get('ok'):
+            errors.append('artifact_drift %s 失败: %s' % (
+                item.get('path'), ' | '.join(item.get('tail') or [])[:500]))
+    return {
+        'id': 'artifact_drift',
+        'ok': not errors,
+        'duration_ms': int((time.monotonic() - started) * 1000),
+        'errors': errors,
+        'artifacts': results,
+    }
+
+
 def _collect_exemption_ledger(root: Path,
                               packs: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
-    """导出豁免台账（MD-META-06，P0 仅记录现状不阻断）。"""
+    """导出豁免台账（MD-META-06：统一载体；缺 owner/expiry 或校验失败即 fail-closed）。"""
     items: List[Dict[str, Any]] = []
 
     def add(rule: str, obj: str, path: str, reason: Any, carrier: str,
@@ -248,31 +322,19 @@ def _collect_exemption_ledger(root: Path,
             'expiry': expiry,
         })
 
-    for item in (packs.get('org') or {}).get('exemptions') or ():
-        if not isinstance(item, dict):
-            continue
-        # L-M8 豁免已迁移为字段级 relation_exempt_reason，由下方 schema 扫描
-        # 统一按声明载体计数，避免同一事实重复入账。
-        if str(item.get('rule') or '') == 'L-M8':
-            continue
-        add(str(item.get('rule') or ''), str(item.get('object') or ''),
-            str(item.get('path') or ''), item.get('reason'),
-            'code:meta/tools/metadata_model_lint.py')
-    from meta.core import yaml_compat
-    org_scope_path = root / 'meta' / 'schemas' / 'org_scope_exemptions.yaml'
-    if org_scope_path.is_file():
-        try:
-            org_scope = yaml_compat.safe_load(
-                org_scope_path.read_text(encoding='utf-8')) or {}
-        except Exception:  # noqa: BLE001 - 语法错误由 schema lint 报告
-            org_scope = {}
-        for item in (org_scope.get('exemptions') or ()
-                     if isinstance(org_scope, dict) else ()):
-            if not isinstance(item, dict):
-                continue
-            add('ORG_SCOPE', str(item.get('object') or ''), '',
-                item.get('reason'), 'meta/schemas/org_scope_exemptions.yaml',
-                item.get('owner'), item.get('expiry'))
+    # [MD-META-06] org pack 的 L-M4/L-M5/L-M8 豁免已全部迁移到声明载体，
+    # 不再从代码豁免列表入账（避免同一事实双载体）。
+    from meta.core import exemption_registry, yaml_compat
+    registry_carrier = exemption_registry.REGISTRY_REL
+    for item in exemption_registry.org_scope_exemptions(root):
+        add('ORG_SCOPE', str(item.get('object') or ''), '',
+            item.get('reason'), registry_carrier,
+            item.get('owner'), item.get('expiry'))
+    for (rule, obj, field), item in sorted(
+            exemption_registry.metadata_exemptions(root).items()):
+        add(rule, obj, 'fields.%s' % field if field else '',
+            item.get('reason'), registry_carrier,
+            item.get('owner'), item.get('expiry'))
     schema_dir = root / 'meta' / 'schemas'
     for path in sorted(schema_dir.glob('*.yaml')):
         if path.name.startswith('_') or path.name == 'org_scope_exemptions.yaml':
@@ -293,9 +355,14 @@ def _collect_exemption_ledger(root: Path,
         oid = str(raw.get('id') or path.stem)
         carrier = 'meta/schemas/%s' % path.name
         for field in raw.get('fields') or ():
-            if isinstance(field, dict) and field.get('relation_exempt_reason'):
+            if isinstance(field, dict) and any(
+                    key in field for key in (
+                        'relation_exempt_reason', 'relation_exempt_owner',
+                        'relation_exempt_expiry')):
                 add('REL-C-10', oid, 'fields.%s' % field.get('id', ''),
-                    field.get('relation_exempt_reason'), carrier)
+                    field.get('relation_exempt_reason'), carrier,
+                    field.get('relation_exempt_owner'),
+                    field.get('relation_exempt_expiry'))
         for relation in raw.get('relations') or ():
             if isinstance(relation, dict) and relation.get('merge_exempt_reason'):
                 add('IDR-REL-05', oid, 'relations.%s' % relation.get('id', ''),
@@ -305,12 +372,21 @@ def _collect_exemption_ledger(root: Path,
     for item in items:
         by_carrier[item['carrier']] = by_carrier.get(item['carrier'], 0) + 1
         by_rule[item['rule']] = by_rule.get(item['rule'], 0) + 1
+    errors = exemption_registry.validate_registry(root)
+    for item in items:
+        label = '%s@%s:%s' % (
+            item.get('rule'), item.get('object'), item.get('path') or '-')
+        if not str(item.get('owner') or '').strip():
+            errors.append('豁免缺少 owner: %s' % label)
+        if not str(item.get('expiry') or '').strip():
+            errors.append('豁免缺少 expiry: %s' % label)
     return {
         'total': len(items),
         'by_carrier': by_carrier,
         'by_rule': by_rule,
         'missing_owner': sum(1 for item in items if not item.get('owner')),
         'missing_expiry': sum(1 for item in items if not item.get('expiry')),
+        'errors': errors,
         'items': items,
     }
 
@@ -646,8 +722,8 @@ def run_report(root: Optional[Path] = None,
     )
     # fast 模式下由专属 pre-commit hook 拦截的检查（报告仍显式标记 skipped）
     fast_delegate_hooks = {
-        'ui_view_config': 'pre-commit hook ui-view-config',
-        'declaration_gate': 'pre-commit hook declaration-gate',
+        check_id: 'pre-commit hook %s' % hook_id
+        for check_id, hook_id in FAST_DELEGATE_HOOKS.items()
     }
 
     def run_artifact(check_id: str, argv: Tuple[str, ...]) -> Dict[str, Any]:
@@ -666,6 +742,13 @@ def run_report(root: Optional[Path] = None,
     if 'relation_contract' not in skipped:
         task_fns.append(('relation_contract',
                          lambda: relation_contract_check(root)))
+    artifact_drift_in_fast = False
+    if 'artifact_drift' not in skipped:
+        if fast:
+            artifact_drift_in_fast = True
+        else:
+            task_fns.append(('artifact_drift',
+                             lambda: artifact_drift_check(root)))
     for check_id, argv in ARTIFACT_CHECKS:
         if check_id in skipped:
             continue
@@ -698,7 +781,18 @@ def run_report(root: Optional[Path] = None,
                 'skipped': True,
                 'duration_ms': 0,
                 'errors': [],
-                'note': 'fast 模式跳过：由专属门禁（pre-commit hook / agent_done 检查）拦截',
+                'note': 'fast 模式跳过：由 %s 拦截' % (
+                    fast_delegate_hooks.get(check_id)
+                    or '专属门禁（pre-commit hook / agent_done 检查）'),
+            })
+        if artifact_drift_in_fast:
+            checks.append({
+                'id': 'artifact_drift',
+                'ok': True,
+                'skipped': True,
+                'duration_ms': 0,
+                'errors': [],
+                'note': 'fast 模式跳过：10 个生成物均已接入等价 pre-commit hook（artifact_registry.precommit_hook）',
             })
 
     failed = [name for name, pack in packs.items() if not pack.get('ok')]
@@ -709,6 +803,8 @@ def run_report(root: Optional[Path] = None,
     if not artifact_report.get('ok'):
         failed.append('artifacts')
     exemption_ledger = _collect_exemption_ledger(root, packs)
+    if exemption_ledger.get('errors'):
+        failed.append('exemption_registry')
     skipped_ids = list(skipped) + [
         item['id'] for item in checks if item.get('skipped')]
     org_violations = sum(
@@ -716,6 +812,8 @@ def run_report(root: Optional[Path] = None,
     ) + sum(len(pack.get('issues') or ()) for pack in packs.values())
     check_errors = sum(len(item.get('errors') or ()) for item in checks)
     return {
+        'schema_version': 1,
+        'tool': 'ssot_lint',
         'ok': not failed,
         'root': str(root),
         'generated_at': datetime.datetime.now(
@@ -738,6 +836,9 @@ def run_report(root: Optional[Path] = None,
             'artifacts': artifact_report.get('entry_count', 0),
             'artifact_errors': len(artifact_report.get('errors') or ()),
             'exemptions': exemption_ledger.get('total', 0),
+            'exemption_errors': len(exemption_ledger.get('errors') or ()),
+            'missing_exemption_owner': exemption_ledger.get('missing_owner', 0),
+            'missing_exemption_expiry': exemption_ledger.get('missing_expiry', 0),
         },
     }
 

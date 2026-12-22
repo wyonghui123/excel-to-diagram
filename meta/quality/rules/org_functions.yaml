@@ -1,0 +1,15 @@
+# 数据质量规则：组织职能（org_functions）
+# [MD-META P1 2026-12-23] 补齐 CDE 对象 org_functions 的观测规则（闭集 check，只读扫描）。
+version: 1
+rules:
+  - id: org_functions_org_required
+    object: org_functions
+    severity: error
+    check: required
+    field: org_id
+
+  - id: org_functions_function_type_required
+    object: org_functions
+    severity: error
+    check: required
+    field: function_type

@@ -2775,6 +2775,8 @@ def parse_field(data: Dict[str, Any], included_from: str = "") -> MetaField:
                            else {}),
         semantic_role=str(data.get("semantic_role") or ""),
         relation_exempt_reason=str(data.get("relation_exempt_reason") or ""),
+        relation_exempt_owner=str(data.get("relation_exempt_owner") or ""),
+        relation_exempt_expiry=str(data.get("relation_exempt_expiry") or ""),
     )
 
 

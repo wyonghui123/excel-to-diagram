@@ -7,6 +7,7 @@ masterdata_relation_lint / schema_generator / guard_registry）只调用本模�
 """
 from __future__ import annotations
 
+import datetime
 import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
@@ -323,6 +324,27 @@ def is_valid_exempt_reason(value: Any) -> bool:
     return _valid_exempt_reason(value)
 
 
+def is_valid_exempt_expiry(value: Any) -> bool:
+    """字段级 relation_exempt_expiry 是否合法（YYYY-MM-DD 且未过期）。"""
+    if not isinstance(value, str) or not value.strip():
+        return False
+    try:
+        expiry = datetime.date.fromisoformat(value.strip())
+    except ValueError:
+        return False
+    return expiry >= datetime.date.today()
+
+
+def field_exemption_valid(field: Mapping) -> bool:
+    return (is_valid_exempt_reason(field.get('relation_exempt_reason'))
+            and bool(str(field.get('relation_exempt_owner') or '').strip())
+            and is_valid_exempt_expiry(field.get('relation_exempt_expiry')))
+
+
+def _field_exemption_valid(field: Mapping) -> bool:
+    return field_exemption_valid(field)
+
+
 def _validate_constraint_shape(constraint: Any, object_id: str,
                                relation_id: Optional[str], name: str,
                                target: str) -> List[Dict[str, Any]]:
@@ -595,7 +617,11 @@ def validate_relation_local(schema: Any, object_id: str = ''
         and normalize_cardinality(rel.get('cardinality')) in ('N:1', '1:1')
     }
     for field in schema.get('fields') or ():
-        if not isinstance(field, Mapping) or 'relation_exempt_reason' not in field:
+        if not isinstance(field, Mapping):
+            continue
+        exempt_keys = ('relation_exempt_reason', 'relation_exempt_owner',
+                       'relation_exempt_expiry')
+        if not any(key in field for key in exempt_keys):
             continue
         fid = str(field.get('id') or '')
         reason = field.get('relation_exempt_reason')
@@ -604,6 +630,18 @@ def validate_relation_local(schema: Any, object_id: str = ''
                 'REL-C-11', object=oid, field=fid,
                 message='relation_exempt_reason 必须是非空可读理由（去空白≥%d字符，禁止占位符）' % _EXEMPT_MIN_LEN,
                 hint='写明为何该引用字段不建 relation（≥8 字符理由）'))
+        owner = field.get('relation_exempt_owner')
+        if not isinstance(owner, str) or not owner.strip():
+            issues.append(issue(
+                'REL-C-11', object=oid, field=fid,
+                message='字段豁免必须声明 owner（relation_exempt_owner）',
+                hint='登记责任域/负责人，如 domain-owner'))
+        expiry = field.get('relation_exempt_expiry')
+        if not is_valid_exempt_expiry(expiry):
+            issues.append(issue(
+                'REL-C-11', object=oid, field=fid,
+                message='字段豁免 expiry 非法或已过期: %r（需 YYYY-MM-DD）' % (expiry,),
+                hint='设置未到期的复审日期（YYYY-MM-DD）'))
         if fid in covered_fields:
             issues.append(issue(
                 'REL-C-11', object=oid, field=fid, relation=None,
@@ -976,17 +1014,24 @@ def analyze_reference_coverage(schemas: Mapping[str, Mapping], *,
             if fid in cover_map:
                 covered.append({'object': object_id, 'field': fid,
                                 'relation': cover_map[fid]})
-                if 'relation_exempt_reason' in field:
+                if any(key in field for key in (
+                        'relation_exempt_reason', 'relation_exempt_owner',
+                        'relation_exempt_expiry')):
                     exempt_conflicts.append({
                         'object': object_id, 'field': fid,
                         'relation': cover_map[fid]})
                 continue
-            reason = field.get('relation_exempt_reason')
-            if _valid_exempt_reason(reason):
-                exempted.append({'object': object_id, 'field': fid,
-                                 'reason': str(reason)})
-            elif 'relation_exempt_reason' in field:
-                # 理由非法由 local 校验报 REL-C-11，覆盖视为未覆盖
+            if _field_exemption_valid(field):
+                exempted.append({
+                    'object': object_id, 'field': fid,
+                    'reason': str(field.get('relation_exempt_reason')),
+                    'owner': str(field.get('relation_exempt_owner')),
+                    'expiry': str(field.get('relation_exempt_expiry')),
+                })
+            elif any(key in field for key in (
+                    'relation_exempt_reason', 'relation_exempt_owner',
+                    'relation_exempt_expiry')):
+                # 豁免缺 owner/expiry 或理由非法：local 报 REL-C-11，覆盖视为未覆盖
                 uncovered.append({'object': object_id, 'field': fid})
             else:
                 uncovered.append({'object': object_id, 'field': fid})

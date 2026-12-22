@@ -22,6 +22,8 @@ fields:
 
   - id: org_id
     relation_exempt_reason: '权限映射表存量列，无数据库 FK 约束'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 组织ID
     type: integer
     db_column: org_id
@@ -37,6 +39,8 @@ fields:
 
   - id: resource_id
     relation_exempt_reason: '权限资源多态引用（资源域），无数据库 FK 约束'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 资源ID
     type: integer
     db_column: resource_id

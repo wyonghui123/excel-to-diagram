@@ -415,6 +415,8 @@ fields:
   # 唯一键 = (variant_of_item_id, variant_config_hash)，部分唯一索引由 v167 落库。
   - id: variant_of_item_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 变式来源物料
     type: integer
     db_column: variant_of_item_id
@@ -618,6 +620,8 @@ fields:
   #   不加 freeze_on_issue（与 min_order_qty / order_multiple 同口径）。
   - id: purchase_uom_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 采购单位
     type: integer
     db_column: purchase_uom_id

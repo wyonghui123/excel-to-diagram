@@ -37,6 +37,7 @@ fields:
     description: 所属组织（orgs.id）
     semantics:
       meaning: 组织引用
+      cde: true
       display: {type: association, target_type: org, display_field: name}
     value_help:
       source: {type: bo, target_bo: org, value_field: id, display_field: name}
@@ -51,6 +52,7 @@ fields:
     semantics:
       meaning: 组织业务职能
       enum_type_ref: org_function_type
+      cde: true
     value_help:
       source:
         type: enum

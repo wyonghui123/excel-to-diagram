@@ -56,14 +56,13 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'document.state_field': (
         'meta.core.action_executor._document_posting_entry',
         'meta.core.ui_view_derivation._status_block',
-    ),
+    ),  # [MD-META-02] 清理失效符号 meta.services.action_executor._enters_posting_state
     # 仅存量工具（过账锁定字段矩阵）读取；运行期尚无类型派生实现（A5 缺口留档）。
     'document.document_type_field': (
         'meta.tools.gen_state_field_matrix',
     ),
     'document': ('meta.core.yaml_loader.parse_document_profile',),
     'document.posting_state': (
-        'meta.services.action_executor._enters_posting_state',
         'meta.services.document_invariants.readonly_fields',
     ),
     'document.snapshot_fields': ('meta.services.document_invariants.readonly_fields',),
@@ -219,10 +218,18 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.declaration_schema.validate_declaration',
         'meta.tools.validate_ui_view_config.validate_org_ui_semantics',
     ),
-    # [REL-C 2026-12-23] 字段级引用豁免理由（唯一校验/覆盖分析入口）
+    # [REL-C 2026-12-23] 字段级引用豁免理由及治理元数据（唯一校验/台账入口）
     'field.relation_exempt_reason': (
         'meta.core.relation_contract.validate_relation_local',
         'meta.core.relation_contract.analyze_reference_coverage',
+    ),
+    'field.relation_exempt_owner': (
+        'meta.core.relation_contract.validate_relation_local',
+        'meta.core.exemption_registry.validate_registry',
+    ),
+    'field.relation_exempt_expiry': (
+        'meta.core.relation_contract.validate_relation_local',
+        'meta.core.exemption_registry.validate_registry',
     ),
 
     # ── seeds（种子声明）─────────────────────────────────────────────

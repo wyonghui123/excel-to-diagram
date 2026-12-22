@@ -26,12 +26,8 @@ deletion_policy:
   restrict_on: []
   cascade_delete: []
 
-# [OMC-M1 2026-12-22] 主数据治理画像补齐
-master_data_profile:
-  kind: core
-  domain: organization
-  owner: masterdata.organization
-  sharing: tenant
+# [MD-META P1 2026-12-23] 移除 master_data_profile：security_entity 能力类型禁止
+# 声明主数据画像（统一豁免见 org_scope_exemptions.yaml metadata_exemptions）。
 
 # [SSOT-G1 2026-12-22] 通用元数据键：退场登记 / 写手归属
 legacy_registry:

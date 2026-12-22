@@ -42,6 +42,8 @@ fields:
 
   - id: ancestor_id
     relation_exempt_reason: '旧层级祖先节点列（frozen 对象，无 FK 约束）'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 祖先组织
     type: integer
     db_column: ancestor_id
@@ -50,6 +52,8 @@ fields:
 
   - id: descendant_id
     relation_exempt_reason: '旧层级后代节点列（frozen 对象，无 FK 约束）'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 后代组织
     type: integer
     db_column: descendant_id

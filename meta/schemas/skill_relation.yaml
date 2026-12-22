@@ -48,6 +48,8 @@ fields:
 
   - id: from_skill_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 源技能
     type: integer
     db_column: from_skill_id
@@ -61,6 +63,8 @@ fields:
 
   - id: to_skill_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 目标技能
     type: integer
     db_column: to_skill_id

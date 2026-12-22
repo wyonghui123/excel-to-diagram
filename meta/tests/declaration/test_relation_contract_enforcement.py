@@ -6,11 +6,12 @@ import types
 from pathlib import Path
 
 from meta.core import declaration_schema, guard_registry, relation_contract as rc
-from meta.core import schema_generator
+from meta.core import exemption_registry, schema_generator
+from meta.core.declaration_schema import ERROR, validate_declaration
 from meta.core.interceptors.declarative_guard_interceptor import (
     DeclarativeGuardInterceptor,
 )
-from meta.tools import metadata_model_lint, ssot_lint
+from meta.tools import declaration_gate, metadata_model_lint, ssot_lint
 
 
 def test_declaration_schema_fails_closed_on_bad_relation():
@@ -154,8 +155,165 @@ def test_ssot_relation_check_reports_unified_issues(monkeypatch):
 
 def test_org_l8_exemptions_migrated_to_field_reasons():
     assert not hasattr(metadata_model_lint, 'FOREIGN_KEY_EXEMPT')
+    assert not hasattr(metadata_model_lint, 'MDM_INTERNAL_EXEMPT')
+    assert not hasattr(metadata_model_lint, 'MDM_MASTERED_BY_EXEMPT')
+    assert not hasattr(metadata_model_lint, 'STATE_MACHINE_EXEMPT')
     result = metadata_model_lint.run_lint()
     assert result['ok'] is True
     assert result['summary']['exemptions'].get('L-M8') == 18
+    assert result['summary']['exemptions'].get('L-M4') == 9
+    assert result['summary']['exemptions'].get('L-M5') == 3
     assert all(str(item.get('reason') or '').strip()
                for item in result['exemptions'])
+    assert all(str(item.get('owner') or '').strip()
+               and str(item.get('expiry') or '').strip()
+               for item in result['exemptions'])
+
+
+def test_metadata_exemptions_fail_closed_when_registry_entry_invalid(monkeypatch):
+    monkeypatch.setattr(exemption_registry, 'metadata_exemptions',
+                        lambda root=None: {})
+    result = metadata_model_lint.run_lint()
+    assert result['ok'] is False
+    assert any('master_data_profile' in str(item.get('message') or '')
+               for item in result['violations'])
+
+
+def test_exemption_registry_requires_owner_expiry_and_valid_rule(tmp_path):
+    path = tmp_path / 'meta' / 'schemas' / 'org_scope_exemptions.yaml'
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        'exemptions:\n'
+        '  - object: demo_obj\n'
+        '    reason: 历史边界\n'
+        'metadata_exemptions:\n'
+        '  - rule: L-M4\n'
+        '    object: demo_obj\n'
+        '    field: master_data_profile\n'
+        '    reason: 演示\n'
+        '  - rule: L-M5\n'
+        '    object: demo_obj\n'
+        '    field: states\n'
+        '    reason: 过期项\n'
+        '    owner: x\n'
+        '    expiry: "2020-01-01"\n',
+        encoding='utf-8')
+    errors = exemption_registry.validate_registry(tmp_path)
+    joined = ' '.join(errors)
+    assert '缺少 owner' in joined
+    assert '缺少 expiry' in joined
+    assert '豁免已过期' in joined
+    assert exemption_registry.metadata_exemptions(tmp_path) == {}
+    assert exemption_registry.validate_registry() == []
+
+
+def test_declaration_gate_consumer_symbol_import_validation(monkeypatch):
+    monkeypatch.setattr(
+        declaration_gate, 'CONSUMERS',
+        {'demo': ['meta.services.no_such_module_xyz.symbol']})
+    errors = declaration_gate.collect_consumer_errors()
+    assert any('consumer_import' in item
+               and ('不存在' in item or '无法导入' in item)
+               for item in errors)
+
+
+def test_declaration_gate_baseline_only_shrinks(monkeypatch, tmp_path):
+    schema_file = tmp_path / 'demo.yaml'
+    schema_file.write_text(
+        'id: demo\nname: 演示\nfields: []\nallow_reserve: true\n',
+        encoding='utf-8')
+    data = {'id': 'demo', 'name': '演示', 'fields': [], 'allow_reserve': True}
+    issue = next(item for item in validate_declaration(data, source='demo.yaml')
+                 if item.level == ERROR)
+    fingerprint = issue.fingerprint()
+
+    declaration_gate._ERROR_CACHE.clear()
+    declaration_gate._BASELINE_STALE_CACHE.clear()
+    monkeypatch.setattr(declaration_gate, 'load_baseline', lambda: [])
+    errors = declaration_gate.collect_errors(str(tmp_path))
+    assert any('DECLARATION_UNKNOWN_KEY' in message
+               for _file, _path, message in errors)
+
+    declaration_gate._ERROR_CACHE.clear()
+    declaration_gate._BASELINE_STALE_CACHE.clear()
+    monkeypatch.setattr(declaration_gate, 'load_baseline',
+                        lambda: [fingerprint])
+    assert declaration_gate.collect_errors(str(tmp_path)) == []
+    assert declaration_gate.baseline_stale(str(tmp_path)) == []
+
+    # 基线里多出的历史指纹只能提示清理，不能阻止新未知键失败
+    declaration_gate._ERROR_CACHE.clear()
+    declaration_gate._BASELINE_STALE_CACHE.clear()
+    monkeypatch.setattr(declaration_gate, 'load_baseline',
+                        lambda: [fingerprint, 'gone.yaml|x|x'])
+    schema_file.write_text(
+        'id: demo\nname: 演示\nfields: []\nallow_direct: true\n',
+        encoding='utf-8')
+    declaration_gate._ERROR_CACHE.clear()
+    declaration_gate._BASELINE_STALE_CACHE.clear()
+    errors = declaration_gate.collect_errors(str(tmp_path))
+    assert any('DECLARATION_UNKNOWN_KEY' in message
+               for _file, _path, message in errors)
+    assert 'gone.yaml|x|x' in declaration_gate.baseline_stale(str(tmp_path))
+
+
+def test_artifact_registry_hooks_wired_for_all_generated_files():
+    root = Path(__file__).resolve().parents[3]
+    result = ssot_lint.collect_artifact_report(root)
+    assert result['ok'] is True, result['errors']
+    assert result.get('unwired') == []
+    assert len(result['entries']) == 10
+    config = (root / '.pre-commit-config.yaml').read_text(encoding='utf-8')
+    for entry in result['entries']:
+        hook = entry.get('precommit_hook')
+        assert hook
+        assert ('id: %s' % hook) in config
+
+
+def test_metadata_lint_source_has_no_anonymous_exemption_constants():
+    import re
+    source = Path(metadata_model_lint.__file__).read_text(encoding='utf-8')
+    assert not re.search(
+        r'(?m)^\s*[A-Z][A-Z0-9_]*EXEMPT[A-Z0-9_]*\s*=', source)
+    for token in ('MDM_INTERNAL_EXEMPT', 'MDM_MASTERED_BY_EXEMPT',
+                  'STATE_MACHINE_EXEMPT', 'FOREIGN_KEY_EXEMPT'):
+        assert token not in source
+
+
+def test_fast_delegate_hooks_all_exist_in_precommit_config():
+    root = Path(__file__).resolve().parents[3]
+    config = (root / '.pre-commit-config.yaml').read_text(encoding='utf-8')
+    assert ssot_lint.FAST_DELEGATE_HOOKS
+    for check_id, hook in ssot_lint.FAST_DELEGATE_HOOKS.items():
+        assert hook, check_id
+        assert ('id: %s' % hook) in config, (check_id, hook)
+
+
+def test_exemption_ledger_fails_closed_without_owner_or_expiry(tmp_path):
+    schema_dir = tmp_path / 'meta' / 'schemas'
+    schema_dir.mkdir(parents=True)
+    (schema_dir / 'demo.yaml').write_text(
+        'id: demo\nname: 演示\nfields:\n'
+        '  - id: parent_id\n'
+        '    relation_exempt_reason: 历史外部引用暂不建模关系\n',
+        encoding='utf-8')
+    ledger = ssot_lint._collect_exemption_ledger(tmp_path, {})
+    assert ledger['missing_owner'] == 1
+    assert ledger['missing_expiry'] == 1
+    joined = ' '.join(ledger['errors'])
+    assert '豁免缺少 owner' in joined
+    assert '豁免缺少 expiry' in joined
+
+
+def test_artifact_drift_check_fails_closed(monkeypatch):
+    monkeypatch.setattr(
+        ssot_lint, 'collect_artifact_report',
+        lambda root: {'ok': True, 'errors': [], 'entries': [{
+            'path': 'meta/generated/fake.json',
+            'check': 'python -m meta.no_such_module_xyz --check',
+        }]})
+    result = ssot_lint.artifact_drift_check(Path('.'))
+    assert result['ok'] is False
+    assert result['artifacts'][0]['returncode'] != 0
+    assert any('artifact_drift meta/generated/fake.json 失败' in item
+               for item in result['errors'])

@@ -178,6 +178,10 @@ KIND_CONSUMERS: Dict[str, Dict[str, Any]] = {
 SEQUENCE_EXECUTION_FILES = frozenset({
     "meta/services/document_number_service.py",
     "meta/core/number_sequence_engine.py",
+    # [MD-META P1 2026-12-23] 包投递适配器安装/同步 numbering 规则配置行：
+    # 先经 NumberSequenceEngine.validate_pattern 校验 pattern，再落配置行；
+    # 不属于运行期取号链路（取号仍统一走 document_number_service）。
+    "meta/services/rule_package_delivery_service.py",
 })
 
 RE_STATUS_UPDATE = re.compile(

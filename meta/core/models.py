@@ -622,8 +622,10 @@ class MetaField:
     deprecated_message: str = ""
     projection_source: Dict[str, Any] = field(default_factory=dict)
     semantic_role: str = ""
-    # [REL-C 2026-12-23] 字段级引用豁免理由（替代代码内硬编码豁免表）
+    # [REL-C 2026-12-23] 字段级引用豁免理由 + 治理元数据（替代代码内硬编码豁免表）
     relation_exempt_reason: str = ""
+    relation_exempt_owner: str = ""
+    relation_exempt_expiry: str = ""
 
 
 @dataclass

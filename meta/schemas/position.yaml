@@ -56,6 +56,8 @@ fields:
 
   - id: org_unit_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 所属人事组织
     type: integer
     db_column: org_unit_id
@@ -64,6 +66,8 @@ fields:
 
   - id: reports_to_position_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 汇报岗位
     type: integer
     db_column: reports_to_position_id
@@ -85,6 +89,8 @@ fields:
 
   - id: location_id
     relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 工作地点
     type: integer
     db_column: location_id

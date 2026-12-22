@@ -37,12 +37,14 @@ def test_fast_report_structure_and_skipped_artifacts():
     assert report["packs"]["org"]["ok"] is True
     assert report["packs"]["identity"]["ok"] is True
     assert report["summary"]["packs"] == 2
-    assert report["summary"]["checks"] == 6
+    assert report["summary"]["checks"] == 7
     assert report["summary"]["profile"] == "fast"
     assert {"sync_schema", "tenant_tables", "uid_type_codes",
-            "party_merge_registry", "legacy_registry"} <= set(report["summary"]["skipped"])
+            "party_merge_registry", "legacy_registry",
+            "artifact_drift"} <= set(report["summary"]["skipped"])
     by_id = {item["id"]: item for item in report["checks"]}
     assert by_id["relation_contract"]["ok"] is True
+    assert by_id["artifact_drift"].get("skipped") is True
     assert all(item.get("skipped") is True
                for item in report["checks"]
                if item["id"] != "relation_contract")
@@ -217,8 +219,10 @@ def test_report_includes_artifacts_rules_and_exemptions():
     assert artifacts["generated_files"] == 10
     assert artifacts["missing"] == []
     assert artifacts["orphaned"] == []
-    assert len(artifacts["unwired"]) == 8
+    assert artifacts["unwired"] == []
     assert "meta/generated/party_merge_registry.json" in artifacts["runtime_consumed"]
+    assert report.get("schema_version") == 1
+    assert report.get("tool") == "ssot_lint"
     for pack_name in ("org", "identity"):
         rules = report["packs"][pack_name]["rules"]
         assert len(rules) == 8
@@ -227,10 +231,11 @@ def test_report_includes_artifacts_rules_and_exemptions():
             assert rule["severity"] == "ERROR"
             assert rule["owner"] and rule["source"]
     ledger = report["exemptions"]
-    assert ledger["total"] >= 30
-    assert "code:meta/tools/metadata_model_lint.py" in ledger["by_carrier"]
-    assert "meta/schemas/org_scope_exemptions.yaml" in ledger["by_carrier"]
-    assert ledger["missing_owner"] > 0
+    assert ledger["total"] == 147
+    assert ledger["by_carrier"]["meta/schemas/org_scope_exemptions.yaml"] == 50
+    assert ledger["errors"] == []
+    assert ledger["missing_owner"] == 0
+    assert ledger["missing_expiry"] == 0
 
 
 def test_artifact_registry_detects_unregistered_and_bad_command(tmp_path):
@@ -256,6 +261,7 @@ def test_artifact_registry_detects_unregistered_and_bad_command(tmp_path):
     assert "未登记生成物" in joined
     assert "generator 命令不可解析" in joined
     assert "登记文件不存在" in joined
+    assert "pre-commit hook" in joined
 
 
 def test_pack_rule_meta_missing_fails(monkeypatch):

@@ -449,7 +449,7 @@
       "domain": "workforce",
       "owner": "masterdata.workforce",
       "sharing": "tenant",
-      "tenancy": "",
+      "tenancy": "tenant",
       "ui_view_config": true,
       "cde_fields": [
         "employee_no",
@@ -1078,7 +1078,7 @@
       "domain": "organization",
       "owner": "masterdata.organization",
       "sharing": "tenant",
-      "tenancy": "",
+      "tenancy": "tenant",
       "ui_view_config": true,
       "cde_fields": [
         "name",
@@ -1124,10 +1124,36 @@
       "sharing": "tenant",
       "tenancy": "exempt",
       "ui_view_config": true,
-      "cde_fields": [],
-      "change_fields": [],
-      "mastered_by": [],
-      "dq_rules": []
+      "cde_fields": [
+        "org_id",
+        "function_type"
+      ],
+      "change_fields": [
+        "org_id",
+        "function_type"
+      ],
+      "mastered_by": [
+        {
+          "field": "org_id",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "manual"
+        },
+        {
+          "field": "function_type",
+          "source": "*",
+          "compose": [
+            "tiebreaker_keep_local"
+          ],
+          "on_conflict": "reject"
+        }
+      ],
+      "dq_rules": [
+        "org_functions_function_type_required",
+        "org_functions_org_required"
+      ]
     },
     {
       "id": "org_hierarchy_def",

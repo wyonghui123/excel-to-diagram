@@ -221,6 +221,8 @@ fields:
 
   - id: org_id
     relation_exempt_reason: '角色分配多态主体列（org/org_unit），无 FK 约束'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 组织ID
     type: integer
     db_column: org_id
@@ -292,6 +294,8 @@ fields:
 
   - id: assignee_id
     relation_exempt_reason: '角色分配多态主体列（assignee_type 判别 employee/user）'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
     name: 承担者ID
     type: integer
     db_column: assignee_id

@@ -496,6 +496,7 @@
             "width": 100
           },
           {
+            "computed": true,
             "field": "used_amount",
             "format": "money",
             "label": "已用",
@@ -504,6 +505,7 @@
             "width": 110
           },
           {
+            "computed": true,
             "field": "reserved_amount",
             "format": "money",
             "label": "占用",
@@ -511,6 +513,7 @@
             "width": 110
           },
           {
+            "computed": true,
             "field": "available_amount",
             "format": "money",
             "label": "可用",
@@ -947,6 +950,7 @@
       "audit_status": "审计状态",
       "business_purpose": "出差/业务事由",
       "card_issuer_payable_amount": "发卡行应付",
+      "catalog_item_id": "服务目录项",
       "claim_no": "报销单号",
       "closed_at": "关闭时间",
       "corporate_paid_amount": "企业直付金额",
@@ -960,6 +964,7 @@
       "paid_at": "付款完成时间",
       "policy_id": "命中政策",
       "policy_snapshot": "政策快照",
+      "provider_org_id": "服务方组织",
       "request_id": "关联事前申请",
       "requester_employee_id": "报销人",
       "source": "单据来源",
@@ -2223,6 +2228,7 @@
       "advance_applied_amount": "预支核销金额",
       "bank_account_snapshot": "收款账户快照",
       "card_issuer_party_id": "发卡行往来方",
+      "catalog_item_id": "服务目录项",
       "claim_id": "报销单",
       "created_at": "创建时间",
       "currency_id": "币种",
@@ -2235,6 +2241,7 @@
       "payment_amount": "付款金额",
       "payment_no": "付款单号",
       "payment_reference": "付款回执流水",
+      "provider_org_id": "服务方组织",
       "status": "状态",
       "updated_at": "更新时间"
     },

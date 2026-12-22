@@ -72,8 +72,8 @@ FIELD_MODEL_KEYS = frozenset({
     'id', 'name', 'type', 'db_column', 'required', 'unique', 'nullable',
     'default', 'description', 'max_length', 'pattern', 'enum_values',
     'semantics', 'ui', 'value_help',
-    # [REL-C 2026-12-23] 字段级引用豁免理由
-    'relation_exempt_reason',
+    # [REL-C 2026-12-23] 字段级引用豁免理由 + 治理元数据
+    'relation_exempt_reason', 'relation_exempt_owner', 'relation_exempt_expiry',
     # OMC-M0 元数据键
     'deprecated', 'deprecated_since', 'deprecated_message',
     'projection_source', 'semantic_role', 'snapshot_source',
@@ -86,29 +86,9 @@ FIELD_MODEL_KEYS = frozenset({
 
 VALID_TENANCY = frozenset({'tenant', 'shared', 'exempt'})
 
-#: L-M4 内部/派生/交易对象：不要求 master_data_profile（显式豁免）
-MDM_INTERNAL_EXEMPT: Dict[str, str] = {
-    'org_adjustment': '组织调整单据：交易性对象，非主数据',
-    'org_adjustment_item': '组织调整单行项目：附属单据行，非主数据',
-    'org_data_permission': '权限映射表：附属权限域关系表，非主数据',
-    'org_entity_version': '实体历史版本：审计快照表，非主数据',
-    'org_hierarchy': '旧层级定义：lifecycle=frozen 退场中，非主数据',
-    'org_hierarchy_closure': '层级闭包物化表：派生数据，非主数据',
-    'org_hierarchy_node': '层级节点表：派生数据，非主数据',
-    'org_hierarchy_version': '层级版本表：派生历史数据，非主数据',
-}
-
-#: L-M4 主数据对象 mastered_by 豁免（显式豁免）
-MDM_MASTERED_BY_EXEMPT: Dict[str, str] = {
-    'org_member': '成员关系由派生同步写入，无多主控字段冲突，mastered_by 暂不适用',
-}
-
-#: L-M5 状态机豁免（显式豁免）
-STATE_MACHINE_EXEMPT: Dict[str, str] = {
-    'employee': '员工状态由 HR 任职生命周期（EmployeeService）治理，不走元状态机',
-    'org_adjustment_item': '行结果状态跟随调整单发布流程，非独立状态机',
-    'org_entity_version': '历史版本快照状态，只读记录无迁移动作',
-}
+#: [MD-META-06 2026-12-23] L-M4 / L-M5 豁免已迁移至统一豁免载体
+#: `meta/schemas/org_scope_exemptions.yaml` 的 `metadata_exemptions[]`
+#: （带 rule/object/field/reason/owner/expiry，由 exemption_registry 校验）。
 
 #: [REL-C 2026-12-23] L-M8 旧硬编码豁免已迁移至字段 relation_exempt_reason
 #: （18 条 org 字段豁免带理由落盘 schema，由共享 relation_contract 校验）。
@@ -299,12 +279,15 @@ class _Collector:
             'message': message,
         })
 
-    def exempt(self, rule: str, obj: str, reason: str, path: str = '') -> None:
+    def exempt(self, rule: str, obj: str, reason: str, path: str = '',
+               owner: str = '', expiry: str = '') -> None:
         self.exemptions.append({
             'rule': rule,
             'object': obj,
             'path': path,
             'reason': reason,
+            'owner': owner,
+            'expiry': expiry,
         })
 
 
@@ -634,14 +617,19 @@ def _check_l3(label: str, raw: Dict[str, Any], oid: str, col: _Collector) -> Non
                     tenancy, table_name, expected))
 
 
-def _check_l4(label: str, raw: Dict[str, Any], oid: str, col: _Collector) -> None:
+def _check_l4(label: str, raw: Dict[str, Any], oid: str, col: _Collector,
+              exemptions: Optional[Dict[Any, Dict[str, Any]]] = None) -> None:
     """L-M4 主数据对象治理对齐（mdp/deletion_policy/mastered_by）。"""
     if _is_view(raw):
         return
+    exemptions = exemptions or {}
     mdp = raw.get('master_data_profile')
     if mdp is None:
-        if oid in MDM_INTERNAL_EXEMPT:
-            col.exempt('L-M4', oid, MDM_INTERNAL_EXEMPT[oid], 'master_data_profile')
+        entry = exemptions.get(('L-M4', oid, 'master_data_profile'))
+        if entry:
+            col.exempt('L-M4', oid, str(entry['reason']), 'master_data_profile',
+                       str(entry.get('owner') or ''),
+                       str(entry.get('expiry') or ''))
         else:
             col.add('L-M4', label, oid, 'master_data_profile',
                     '非视图对象缺 master_data_profile 且未登记内部对象豁免')
@@ -654,17 +642,22 @@ def _check_l4(label: str, raw: Dict[str, Any], oid: str, col: _Collector) -> Non
         col.add('L-M4', label, oid, 'deletion_policy',
                 '声明 master_data_profile 的主数据对象必须声明 deletion_policy')
     if not raw.get('mastered_by'):
-        if oid in MDM_MASTERED_BY_EXEMPT:
-            col.exempt('L-M4', oid, MDM_MASTERED_BY_EXEMPT[oid], 'mastered_by')
+        entry = exemptions.get(('L-M4', oid, 'mastered_by'))
+        if entry:
+            col.exempt('L-M4', oid, str(entry['reason']), 'mastered_by',
+                       str(entry.get('owner') or ''),
+                       str(entry.get('expiry') or ''))
         else:
             col.add('L-M4', label, oid, 'mastered_by',
                     '主数据对象缺 mastered_by 且未登记显式豁免')
 
 
-def _check_l5(label: str, raw: Dict[str, Any], oid: str, col: _Collector) -> None:
+def _check_l5(label: str, raw: Dict[str, Any], oid: str, col: _Collector,
+              exemptions: Optional[Dict[Any, Dict[str, Any]]] = None) -> None:
     """L-M5 状态机完整性（states/transitions 引用合法）。"""
     if _is_view(raw):
         return
+    exemptions = exemptions or {}
     status_field = None
     for field in _iter_fields(raw):
         if _field_id(field) == 'status' or field.get('db_column') == 'status':
@@ -675,8 +668,11 @@ def _check_l5(label: str, raw: Dict[str, Any], oid: str, col: _Collector) -> Non
     states = raw.get('states') or ()
     transitions = raw.get('transitions') or ()
     if not states and not transitions:
-        if oid in STATE_MACHINE_EXEMPT:
-            col.exempt('L-M5', oid, STATE_MACHINE_EXEMPT[oid], 'states/transitions')
+        entry = exemptions.get(('L-M5', oid, 'states/transitions'))
+        if entry:
+            col.exempt('L-M5', oid, str(entry['reason']), 'states/transitions',
+                       str(entry.get('owner') or ''),
+                       str(entry.get('expiry') or ''))
         else:
             col.add('L-M5', label, oid, 'states',
                     '含 status 字段的对象必须声明 states/transitions 或显式豁免')
@@ -938,8 +934,10 @@ def _check_l8(label: str, raw: Dict[str, Any], oid: str, col: _Collector,
         if not fid.endswith('_id') or fid in covered:
             continue
         reason = field.get('relation_exempt_reason')
-        if relation_contract.is_valid_exempt_reason(reason):
-            col.exempt('L-M8', oid, str(reason).strip(), 'fields.%s' % fid)
+        if relation_contract.field_exemption_valid(field):
+            col.exempt('L-M8', oid, str(reason).strip(), 'fields.%s' % fid,
+                       str(field.get('relation_exempt_owner') or '').strip(),
+                       str(field.get('relation_exempt_expiry') or '').strip())
             continue
         col.add('L-M8', label, oid, 'fields.%s' % fid,
                 '外键列 %r 未被任何 relation.source_field 覆盖且未登记豁免' % fid)
@@ -948,8 +946,15 @@ def _check_l8(label: str, raw: Dict[str, Any], oid: str, col: _Collector,
 def run_lint(docs=None, schema_dir: Optional[str] = None) -> Dict[str, Any]:
     """执行 L-M1~L-M8，返回结构化审计结果。"""
     items = _iter_docs(docs, schema_dir)
-    from meta.core import relation_contract
+    from meta.core import exemption_registry, relation_contract
     aspects = relation_contract.load_aspects()
+    registry_root = None
+    if schema_dir is not None:
+        try:
+            registry_root = Path(schema_dir).resolve().parents[1]
+        except IndexError:
+            registry_root = None
+    metadata_exemptions = exemption_registry.metadata_exemptions(registry_root)
     col = _Collector()
     for label, raw in items:
         if not isinstance(raw, dict):
@@ -965,8 +970,8 @@ def run_lint(docs=None, schema_dir: Optional[str] = None) -> Dict[str, Any]:
             continue
         _check_l2(label, raw, oid, col)
         _check_l3(label, raw, oid, col)
-        _check_l4(label, raw, oid, col)
-        _check_l5(label, raw, oid, col)
+        _check_l4(label, raw, oid, col, metadata_exemptions)
+        _check_l5(label, raw, oid, col, metadata_exemptions)
         _check_l8(label, raw, oid, col, aspects)
     _check_l6(items, col)
     _check_l7(items, col)

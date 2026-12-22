@@ -10,12 +10,12 @@
     ]
   },
   "summary": {
-    "total": 1503,
+    "total": 1699,
     "status": {
-      "enforced": 1409,
+      "enforced": 1592,
       "declared_only": 7,
       "untested": 0,
-      "bypassable": 87
+      "bypassable": 100
     },
     "exempt": 7,
     "main_domains": [
@@ -213,18 +213,18 @@
   },
   "by_kind": {
     "action": {
-      "total": 242,
+      "total": 280,
       "status": {
-        "enforced": 242,
+        "enforced": 280,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 0
       }
     },
     "approval": {
-      "total": 26,
+      "total": 31,
       "status": {
-        "enforced": 26,
+        "enforced": 31,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 0
@@ -249,12 +249,12 @@
       }
     },
     "deletion": {
-      "total": 403,
+      "total": 509,
       "status": {
-        "enforced": 392,
+        "enforced": 485,
         "declared_only": 0,
         "untested": 0,
-        "bypassable": 11
+        "bypassable": 24
       }
     },
     "doc_effect": {
@@ -267,9 +267,9 @@
       }
     },
     "numbering": {
-      "total": 41,
+      "total": 56,
       "status": {
-        "enforced": 41,
+        "enforced": 56,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 0
@@ -285,9 +285,9 @@
       }
     },
     "state_transition": {
-      "total": 468,
+      "total": 487,
       "status": {
-        "enforced": 415,
+        "enforced": 434,
         "declared_only": 7,
         "untested": 0,
         "bypassable": 46
@@ -303,9 +303,9 @@
       }
     },
     "validations": {
-      "total": 2,
+      "total": 15,
       "status": {
-        "enforced": 2,
+        "enforced": 15,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 0
@@ -488,7 +488,7 @@
         "deletion"
       ],
       "file": "meta/services/attendance_payroll_export_service.py",
-      "line": 460,
+      "line": 487,
       "snippet": "DELETE FROM attendance_payroll_input_lines WHERE tenant_id = ? AND batch_id = ?"
     },
     {
@@ -501,7 +501,7 @@
         "deletion"
       ],
       "file": "meta/services/case_service.py",
-      "line": 911,
+      "line": 923,
       "snippet": "DELETE FROM case_links WHERE id = ? AND tenant_id = ?"
     },
     {
@@ -538,7 +538,7 @@
         "deletion"
       ],
       "file": "meta/services/confirmation_token_service.py",
-      "line": 208,
+      "line": 207,
       "snippet": "DELETE FROM action_confirmations WHERE expires_at < ?"
     },
     {
@@ -621,6 +621,45 @@
     },
     {
       "type": "delete_from",
+      "table": "expense_claim_allocations",
+      "object_ids": [
+        "expense_claim_allocation"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/expense_service.py",
+      "line": 634,
+      "snippet": "DELETE FROM expense_claim_allocations WHERE line_id = ? AND tenant_id = ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "expense_claim_allocations",
+      "object_ids": [
+        "expense_claim_allocation"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/expense_service.py",
+      "line": 727,
+      "snippet": "DELETE FROM expense_claim_allocations WHERE line_id = ? AND tenant_id = ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "expense_claim_allocations",
+      "object_ids": [
+        "expense_claim_allocation"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/expense_service.py",
+      "line": 761,
+      "snippet": "DELETE FROM expense_claim_allocations WHERE line_id = ? AND tenant_id = ?"
+    },
+    {
+      "type": "delete_from",
       "table": "users",
       "object_ids": [
         "user"
@@ -660,14 +699,107 @@
     },
     {
       "type": "delete_from",
+      "table": "case_actions",
+      "object_ids": [
+        "case_action"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/omni_cs_action_service.py",
+      "line": 519,
+      "snippet": "DELETE FROM case_actions WHERE id = ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "order_processing_rules",
+      "object_ids": [
+        "order_processing_rule"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/omni_policy_service.py",
+      "line": 568,
+      "snippet": "DELETE FROM order_processing_rules WHERE id = ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "org_adjustment_items",
+      "object_ids": [
+        "org_adjustment_item"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/org_adjustment_service.py",
+      "line": 376,
+      "snippet": "DELETE FROM org_adjustment_items WHERE id = ?"
+    },
+    {
+      "type": "delete_from",
       "table": "org_functions",
-      "object_ids": [],
+      "object_ids": [
+        "org_functions"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/org_classification_service.py",
+      "line": 150,
+      "snippet": "DELETE FROM org_functions WHERE org_id = ? AND function_type = ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "org_functions",
+      "object_ids": [
+        "org_functions"
+      ],
       "affected_kinds": [
         "deletion"
       ],
       "file": "meta/services/org_function_service.py",
-      "line": 120,
+      "line": 161,
       "snippet": "DELETE FROM org_functions WHERE org_id = ? AND function_type = ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "org_hierarchy_nodes",
+      "object_ids": [
+        "org_hierarchy_node"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/org_hierarchy_service.py",
+      "line": 330,
+      "snippet": "DELETE FROM org_hierarchy_nodes WHERE version_id = ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "org_hierarchy_closures",
+      "object_ids": [
+        "org_hierarchy_closure"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/org_hierarchy_service.py",
+      "line": 593,
+      "snippet": "DELETE FROM org_hierarchy_closures WHERE version_id = ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "org_hierarchy",
+      "object_ids": [
+        "org_hierarchy"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/org_hierarchy_service.py",
+      "line": 796,
+      "snippet": "DELETE FROM org_hierarchy WHERE effective_end_date IS NULL OR effective_start_date = ?"
     },
     {
       "type": "delete_from",
@@ -679,7 +811,7 @@
         "deletion"
       ],
       "file": "meta/services/org_service.py",
-      "line": 196,
+      "line": 208,
       "snippet": "DELETE FROM org_members WHERE org_id = ? AND user_id = ?"
     },
     {
@@ -690,7 +822,7 @@
         "deletion"
       ],
       "file": "meta/services/org_service.py",
-      "line": 385,
+      "line": 397,
       "snippet": "DELETE FROM org_permission_sets WHERE org_id = ? AND permission_set_id = ?"
     },
     {
@@ -701,7 +833,7 @@
         "deletion"
       ],
       "file": "meta/services/org_service.py",
-      "line": 395,
+      "line": 407,
       "snippet": "DELETE FROM org_permission_sets WHERE org_id = ?"
     },
     {
@@ -860,7 +992,7 @@
         "deletion"
       ],
       "file": "meta/services/piece_rate_service.py",
-      "line": 1337,
+      "line": 1345,
       "snippet": "DELETE FROM piece_rate_warnings WHERE tenant_id = ? AND batch_id = ?"
     },
     {
@@ -876,6 +1008,123 @@
     },
     {
       "type": "delete_from",
+      "table": "person_skills",
+      "object_ids": [
+        "person_skill"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/skill_evidence_service.py",
+      "line": 583,
+      "snippet": "DELETE FROM person_skills WHERE id = ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "skill_aliases",
+      "object_ids": [
+        "skill_alias"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/skill_governance_service.py",
+      "line": 128,
+      "snippet": "DELETE FROM skill_aliases WHERE id = ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "skill_relations",
+      "object_ids": [
+        "skill_relation"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/skill_governance_service.py",
+      "line": 235,
+      "snippet": "DELETE FROM skill_relations WHERE id = ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "skill_requirements",
+      "object_ids": [
+        "skill_requirement"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/skill_governance_service.py",
+      "line": 449,
+      "snippet": "DELETE FROM skill_requirements WHERE id = ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "skill_relations",
+      "object_ids": [
+        "skill_relation"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/skill_governance_service.py",
+      "line": 470,
+      "snippet": "DELETE FROM skill_relations WHERE from_skill_id = to_skill_id"
+    },
+    {
+      "type": "delete_from",
+      "table": "skill_relations",
+      "object_ids": [
+        "skill_relation"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/skill_governance_service.py",
+      "line": 480,
+      "snippet": "DELETE FROM skill_relations WHERE from_skill_id = ? AND to_skill_id = ? AND relation_type = ? AND id != ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "skill_aliases",
+      "object_ids": [
+        "skill_alias"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/skill_governance_service.py",
+      "line": 502,
+      "snippet": "DELETE FROM skill_aliases WHERE id = ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "skill_proficiency_levels",
+      "object_ids": [
+        "skill_proficiency_level"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/skill_governance_service.py",
+      "line": 533,
+      "snippet": "DELETE FROM skill_proficiency_levels WHERE id = ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "skill_external_mappings",
+      "object_ids": [
+        "skill_external_mapping"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/skill_governance_service.py",
+      "line": 650,
+      "snippet": "DELETE FROM skill_external_mappings WHERE id = ?"
+    },
+    {
+      "type": "delete_from",
       "table": "skill_requirements",
       "object_ids": [
         "skill_requirement"
@@ -884,7 +1133,7 @@
         "deletion"
       ],
       "file": "meta/services/skill_service.py",
-      "line": 624,
+      "line": 768,
       "snippet": "DELETE FROM skill_requirements WHERE id = ?"
     },
     {
@@ -910,7 +1159,7 @@
         "deletion"
       ],
       "file": "meta/services/store_day_close_service.py",
-      "line": 753,
+      "line": 741,
       "snippet": "DELETE FROM store_day_close_lines WHERE id = ? AND tenant_id = ?"
     },
     {
@@ -984,7 +1233,18 @@
         "deletion"
       ],
       "file": "meta/services/token_blacklist_service.py",
-      "line": 59,
+      "line": 90,
+      "snippet": "DELETE FROM token_blacklist WHERE expires_at < ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "token_blacklist",
+      "object_ids": [],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/token_blacklist_service.py",
+      "line": 95,
       "snippet": "DELETE FROM token_blacklist WHERE expires_at < ?"
     },
     {
@@ -1012,7 +1272,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/attendance_payroll_export_service.py",
-      "line": 666,
+      "line": 696,
       "snippet": "UPDATE attendance_payroll_inputs SET status = ?, exported_at = ?, exported_by = ?, updated_at = ? WHERE tenant_id = ? AN"
     },
     {
@@ -1026,7 +1286,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/attendance_payroll_export_service.py",
-      "line": 672,
+      "line": 702,
       "snippet": "UPDATE attendance_period_summaries SET status = ?, updated_at = ? WHERE tenant_id = ? AND period_start = ? AND period_en"
     },
     {
@@ -1096,7 +1356,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/case_service.py",
-      "line": 1242,
+      "line": 1254,
       "snippet": "UPDATE case_actions SET status = 'executing', updated_by = ? WHERE id = ? AND status = 'approved'"
     },
     {
@@ -1143,6 +1403,20 @@
     },
     {
       "type": "status_update",
+      "table": "tasks",
+      "object_ids": [
+        "task"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/customer_credit/release_service.py",
+      "line": 376,
+      "snippet": "UPDATE tasks SET status = 'cancelled', updated_at = ? WHERE id = ? AND status IN ('pending', 'claimed', 'in_progress')%s"
+    },
+    {
+      "type": "status_update",
       "table": "employees",
       "object_ids": [
         "employee"
@@ -1152,7 +1426,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/employee_lifecycle_service.py",
-      "line": 629,
+      "line": 633,
       "snippet": "UPDATE employees SET status = ?, termination_date = ? WHERE id = ?"
     },
     {
@@ -1166,7 +1440,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/employee_lifecycle_service.py",
-      "line": 681,
+      "line": 685,
       "snippet": "UPDATE assignment SET status = 'ended' WHERE status = 'active' AND effective_end_date IS NOT NULL AND date(effective_end"
     },
     {
@@ -1339,6 +1613,216 @@
     },
     {
       "type": "status_update",
+      "table": "case_actions",
+      "object_ids": [
+        "case_action"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/omni_cs_action_service.py",
+      "line": 422,
+      "snippet": "UPDATE case_actions SET status = 'executing', updated_by = ? WHERE id = ?"
+    },
+    {
+      "type": "status_update",
+      "table": "case_actions",
+      "object_ids": [
+        "case_action"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/omni_cs_action_service.py",
+      "line": 432,
+      "snippet": "UPDATE case_actions SET status = 'failed', result = ?, updated_by = ? WHERE id = ?"
+    },
+    {
+      "type": "status_update",
+      "table": "case_actions",
+      "object_ids": [
+        "case_action"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/omni_cs_action_service.py",
+      "line": 440,
+      "snippet": "UPDATE case_actions SET status = 'executed', executed_by = ?, executed_at = ?, external_ref = ?, result = ?, updated_by "
+    },
+    {
+      "type": "status_update",
+      "table": "case_actions",
+      "object_ids": [
+        "case_action"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/omni_cs_action_service.py",
+      "line": 568,
+      "snippet": "UPDATE case_actions SET status = ?, decided_by = ?, decided_at = ?, remark = ?, updated_by = ? WHERE id = ?"
+    },
+    {
+      "type": "status_update",
+      "table": "org_adjustment_items",
+      "object_ids": [
+        "org_adjustment_item"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/org_adjustment_service.py",
+      "line": 1126,
+      "snippet": "UPDATE org_adjustment_items SET status = 'pending', error_message = NULL, applied_at = NULL, updated_at = ? WHERE adjust"
+    },
+    {
+      "type": "status_update",
+      "table": "org_adjustment_items",
+      "object_ids": [
+        "org_adjustment_item"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/org_adjustment_service.py",
+      "line": 1137,
+      "snippet": "UPDATE org_adjustment_items SET target_id = COALESCE(?, target_id), before_json = ?, status = 'applied', error_message ="
+    },
+    {
+      "type": "status_update",
+      "table": "org_adjustment_items",
+      "object_ids": [
+        "org_adjustment_item"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/org_adjustment_service.py",
+      "line": 1180,
+      "snippet": "UPDATE org_adjustment_items SET status = 'pending', error_message = NULL, applied_at = NULL, updated_at = ? WHERE adjust"
+    },
+    {
+      "type": "status_update",
+      "table": "org_adjustment_items",
+      "object_ids": [
+        "org_adjustment_item"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/org_adjustment_service.py",
+      "line": 1185,
+      "snippet": "UPDATE org_adjustment_items SET status = 'pending', error_message = NULL, applied_at = NULL WHERE adjustment_id = ?"
+    },
+    {
+      "type": "status_update",
+      "table": "org_adjustment_items",
+      "object_ids": [
+        "org_adjustment_item"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/org_adjustment_service.py",
+      "line": 1190,
+      "snippet": "UPDATE org_adjustment_items SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?"
+    },
+    {
+      "type": "status_update",
+      "table": "org_adjustment_items",
+      "object_ids": [
+        "org_adjustment_item"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/org_adjustment_service.py",
+      "line": 1195,
+      "snippet": "UPDATE org_adjustment_items SET status = 'failed', error_message = ? WHERE id = ?"
+    },
+    {
+      "type": "status_update",
+      "table": "org_entity_versions",
+      "object_ids": [
+        "org_entity_version"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/org_adjustment_service.py",
+      "line": 1414,
+      "snippet": "UPDATE org_entity_versions SET code = ?, name = ?, org_kind = ?, org_subtype = ?, parent_id = ?, status = ?, manager_ref"
+    },
+    {
+      "type": "status_update",
+      "table": "org_hierarchy_defs",
+      "object_ids": [
+        "org_hierarchy_def"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/org_hierarchy_service.py",
+      "line": 211,
+      "snippet": "UPDATE org_hierarchy_defs SET status = 'active', updated_at = ? WHERE id = ?"
+    },
+    {
+      "type": "status_update",
+      "table": "org_hierarchy_defs",
+      "object_ids": [
+        "org_hierarchy_def"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/org_hierarchy_service.py",
+      "line": 223,
+      "snippet": "UPDATE org_hierarchy_defs SET status = 'inactive', updated_at = ? WHERE id = ?"
+    },
+    {
+      "type": "status_update",
+      "table": "org_hierarchy_versions",
+      "object_ids": [
+        "org_hierarchy_version"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/org_hierarchy_service.py",
+      "line": 562,
+      "snippet": "UPDATE org_hierarchy_versions SET effective_from = ?, effective_to = NULL, status = 'published', published_at = ?, publi"
+    },
+    {
+      "type": "status_update",
+      "table": "org_hierarchy_versions",
+      "object_ids": [
+        "org_hierarchy_version"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/org_hierarchy_service.py",
+      "line": 584,
+      "snippet": "UPDATE org_hierarchy_versions SET status = 'archived', updated_at = ? WHERE id = ?"
+    },
+    {
+      "type": "status_update",
       "table": "parties",
       "object_ids": [
         "party"
@@ -1348,7 +1832,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/org_party_mirror_service.py",
-      "line": 345,
+      "line": 352,
       "snippet": "UPDATE parties SET name = ?, status = ? WHERE id = ?"
     },
     {
@@ -1432,7 +1916,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/sales_order_return_actions.py",
-      "line": 1165,
+      "line": 1203,
       "snippet": "UPDATE sales_order_lines SET qty_authorized = 0, status = 'closed' WHERE id = ?"
     },
     {
@@ -1451,6 +1935,104 @@
     },
     {
       "type": "status_update",
+      "table": "person_skill_evidences",
+      "object_ids": [
+        "person_skill_evidence"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/skill_evidence_service.py",
+      "line": 237,
+      "snippet": "UPDATE person_skill_evidences SET status = ?, verified_by = ?, verified_at = ?, updated_at = ? WHERE id = ?"
+    },
+    {
+      "type": "status_update",
+      "table": "person_skill_evidences",
+      "object_ids": [
+        "person_skill_evidence"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/skill_evidence_service.py",
+      "line": 275,
+      "snippet": "UPDATE person_skill_evidences SET status = ?, reject_reason = ?, updated_at = ? WHERE id = ?"
+    },
+    {
+      "type": "status_update",
+      "table": "person_skill_evidences",
+      "object_ids": [
+        "person_skill_evidence"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/skill_evidence_service.py",
+      "line": 305,
+      "snippet": "UPDATE person_skill_evidences SET status = 'expired', updated_at = ? WHERE id = ?"
+    },
+    {
+      "type": "status_update",
+      "table": "person_skills",
+      "object_ids": [
+        "person_skill"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/skill_evidence_service.py",
+      "line": 463,
+      "snippet": "UPDATE person_skills SET verification_status = ?, verification_source = ?, verified_at = ?, verified_by = ?, status = ?,"
+    },
+    {
+      "type": "status_update",
+      "table": "person_skills",
+      "object_ids": [
+        "person_skill"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/skill_governance_service.py",
+      "line": 389,
+      "snippet": "UPDATE person_skills SET status = ?, updated_at = ? WHERE id = ?"
+    },
+    {
+      "type": "status_update",
+      "table": "person_skills",
+      "object_ids": [
+        "person_skill"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/skill_governance_service.py",
+      "line": 408,
+      "snippet": "UPDATE person_skills SET status = ?, updated_at = ? WHERE id = ?"
+    },
+    {
+      "type": "status_update",
+      "table": "skills",
+      "object_ids": [
+        "skill"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/skill_governance_service.py",
+      "line": 593,
+      "snippet": "UPDATE skills SET status = 'inactive', deprecated_at = ?, updated_at = ? WHERE id = ?"
+    },
+    {
+      "type": "status_update",
       "table": "skills",
       "object_ids": [
         "skill"
@@ -1460,7 +2042,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/skill_service.py",
-      "line": 353,
+      "line": 448,
       "snippet": "UPDATE skills SET status = ?, updated_at = ? WHERE id = ?"
     },
     {
@@ -1474,7 +2056,21 @@
         "state_field_policy"
       ],
       "file": "meta/services/skill_service.py",
-      "line": 480,
+      "line": 620,
+      "snippet": "UPDATE person_skills SET status = ?, updated_at = ? WHERE id = ?"
+    },
+    {
+      "type": "status_update",
+      "table": "person_skills",
+      "object_ids": [
+        "person_skill"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/skill_service.py",
+      "line": 925,
       "snippet": "UPDATE person_skills SET status = ?, updated_at = ? WHERE id = ?"
     },
     {
@@ -1581,6 +2177,42 @@
       "status": "enforced"
     },
     {
+      "id": "absence_eligibility_profile:deletion:restrict",
+      "object_id": "absence_eligibility_profile",
+      "kind": "deletion",
+      "schema": "absence_eligibility_profile.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "absence_eligibility_profile:validations:effective_range_order",
+      "object_id": "absence_eligibility_profile",
+      "kind": "validations",
+      "schema": "absence_eligibility_profile.yaml",
+      "path": "validations[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "absence_eligibility_profile:validations:service_days_range_order",
+      "object_id": "absence_eligibility_profile",
+      "kind": "validations",
+      "schema": "absence_eligibility_profile.yaml",
+      "path": "validations[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "absence_eligibility_profile:validations:weekly_hours_range_order",
+      "object_id": "absence_eligibility_profile",
+      "kind": "validations",
+      "schema": "absence_eligibility_profile.yaml",
+      "path": "validations[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "absence_ledger:deletion:restrict",
       "object_id": "absence_ledger",
       "kind": "deletion",
@@ -1599,11 +2231,29 @@
       "status": "enforced"
     },
     {
+      "id": "absence_plan:validations:eligibility_profile_exists",
+      "object_id": "absence_plan",
+      "kind": "validations",
+      "schema": "absence_plan.yaml",
+      "path": "validations[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "absence_reason:deletion:restrict",
       "object_id": "absence_reason",
       "kind": "deletion",
       "schema": "absence_reason.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "absence_reason:validations:effective_range_order",
+      "object_id": "absence_reason",
+      "kind": "validations",
+      "schema": "absence_reason.yaml",
+      "path": "validations[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -1716,6 +2366,15 @@
       "status": "enforced"
     },
     {
+      "id": "absence_type:validations:effective_range_order",
+      "object_id": "absence_type",
+      "kind": "validations",
+      "schema": "absence_type.yaml",
+      "path": "validations[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "address:deletion:restrict",
       "object_id": "address",
       "kind": "deletion",
@@ -1747,6 +2406,33 @@
       "object_id": "adjustment",
       "kind": "deletion",
       "schema": "adjustment.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "agent_principals:deletion:restrict",
+      "object_id": "agent_principals",
+      "kind": "deletion",
+      "schema": "agent_principals.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "agent_runs:deletion:restrict",
+      "object_id": "agent_runs",
+      "kind": "deletion",
+      "schema": "agent_runs.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "agent_tool_invocations:deletion:restrict",
+      "object_id": "agent_tool_invocations",
+      "kind": "deletion",
+      "schema": "agent_tool_invocations.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
@@ -1846,6 +2532,15 @@
       "object_id": "assignment",
       "kind": "deletion",
       "schema": "assignment.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "assignment_group:deletion:restrict",
+      "object_id": "assignment_group",
+      "kind": "deletion",
+      "schema": "assignment_group.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
@@ -2130,6 +2825,15 @@
       "status": "enforced"
     },
     {
+      "id": "attendance_group:validations:approval_policy_exists",
+      "object_id": "attendance_group",
+      "kind": "validations",
+      "schema": "attendance_group.yaml",
+      "path": "validations[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "attendance_group_member:deletion:restrict",
       "object_id": "attendance_group_member",
       "kind": "deletion",
@@ -2246,7 +2950,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/attendance_payroll_export_service.py:666"
+        "status_update@meta/services/attendance_payroll_export_service.py:696"
       ]
     },
     {
@@ -2258,7 +2962,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/attendance_payroll_export_service.py:666"
+        "status_update@meta/services/attendance_payroll_export_service.py:696"
       ]
     },
     {
@@ -2270,7 +2974,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/attendance_payroll_export_service.py:666"
+        "status_update@meta/services/attendance_payroll_export_service.py:696"
       ]
     },
     {
@@ -2282,7 +2986,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/attendance_payroll_export_service.py:666"
+        "status_update@meta/services/attendance_payroll_export_service.py:696"
       ]
     },
     {
@@ -2294,7 +2998,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/attendance_payroll_export_service.py:666"
+        "status_update@meta/services/attendance_payroll_export_service.py:696"
       ]
     },
     {
@@ -2306,7 +3010,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "delete_from@meta/services/attendance_payroll_export_service.py:460"
+        "delete_from@meta/services/attendance_payroll_export_service.py:487"
       ]
     },
     {
@@ -2327,7 +3031,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/attendance_payroll_export_service.py:672",
+        "status_update@meta/services/attendance_payroll_export_service.py:702",
         "status_update@meta/services/attendance_period_summary_service.py:226"
       ]
     },
@@ -2340,7 +3044,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/attendance_payroll_export_service.py:672",
+        "status_update@meta/services/attendance_payroll_export_service.py:702",
         "status_update@meta/services/attendance_period_summary_service.py:226"
       ]
     },
@@ -2359,6 +3063,15 @@
       "kind": "deletion",
       "schema": "attendance_punch_rule.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "attendance_punch_rule:validations:effective_range_order",
+      "object_id": "attendance_punch_rule",
+      "kind": "validations",
+      "schema": "attendance_punch_rule.yaml",
+      "path": "validations[0]",
       "enabled": true,
       "status": "enforced"
     },
@@ -3329,6 +4042,33 @@
       "status": "enforced"
     },
     {
+      "id": "calibration_placement:deletion:restrict",
+      "object_id": "calibration_placement",
+      "kind": "deletion",
+      "schema": "calibration_placement.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "calibration_session:deletion:restrict",
+      "object_id": "calibration_session",
+      "kind": "deletion",
+      "schema": "calibration_session.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "calibration_session:numbering:cal",
+      "object_id": "calibration_session",
+      "kind": "numbering",
+      "schema": "calibration_session.yaml",
+      "path": "numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "candidate:deletion:restrict",
       "object_id": "candidate",
       "kind": "deletion",
@@ -3369,6 +4109,15 @@
       "object_id": "carrier_external_code",
       "kind": "deletion",
       "schema": "carrier_external_code.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "carrier_qualification:deletion:restrict",
+      "object_id": "carrier_qualification",
+      "kind": "deletion",
+      "schema": "carrier_qualification.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
@@ -3470,6 +4219,18 @@
       "schema": "case_action.yaml",
       "path": "deletion_policy",
       "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "delete_from@meta/services/omni_cs_action_service.py:519"
+      ]
+    },
+    {
+      "id": "case_evidence:deletion:restrict",
+      "object_id": "case_evidence",
+      "kind": "deletion",
+      "schema": "case_evidence.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
       "status": "enforced"
     },
     {
@@ -3490,7 +4251,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "delete_from@meta/services/case_service.py:911"
+        "delete_from@meta/services/case_service.py:923"
       ]
     },
     {
@@ -3782,11 +4543,137 @@
       "status": "enforced"
     },
     {
+      "id": "channel_after_sale:deletion:restrict",
+      "object_id": "channel_after_sale",
+      "kind": "deletion",
+      "schema": "channel_after_sale.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_inbound_event:deletion:restrict",
+      "object_id": "channel_inbound_event",
+      "kind": "deletion",
+      "schema": "channel_inbound_event.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_listing:deletion:restrict",
+      "object_id": "channel_listing",
+      "kind": "deletion",
+      "schema": "channel_listing.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_order_ext:deletion:restrict",
+      "object_id": "channel_order_ext",
+      "kind": "deletion",
+      "schema": "channel_order_ext.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_order_raw:deletion:restrict",
+      "object_id": "channel_order_raw",
+      "kind": "deletion",
+      "schema": "channel_order_raw.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_settlement_bill:deletion:restrict",
+      "object_id": "channel_settlement_bill",
+      "kind": "deletion",
+      "schema": "channel_settlement_bill.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_settlement_bill:state_transition:csb_confirm_transition",
+      "object_id": "channel_settlement_bill",
+      "kind": "state_transition",
+      "schema": "channel_settlement_bill.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_settlement_line:deletion:restrict",
+      "object_id": "channel_settlement_line",
+      "kind": "deletion",
+      "schema": "channel_settlement_line.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_shop:deletion:restrict",
+      "object_id": "channel_shop",
+      "kind": "deletion",
+      "schema": "channel_shop.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_shop:state_transition:cs_activate_transition",
+      "object_id": "channel_shop",
+      "kind": "state_transition",
+      "schema": "channel_shop.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_shop:state_transition:cs_auth_expire_transition",
+      "object_id": "channel_shop",
+      "kind": "state_transition",
+      "schema": "channel_shop.yaml",
+      "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_shop:state_transition:cs_ren_authorize_transition",
+      "object_id": "channel_shop",
+      "kind": "state_transition",
+      "schema": "channel_shop.yaml",
+      "path": "rules[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "channel_shop:state_transition:cs_disable_transition",
+      "object_id": "channel_shop",
+      "kind": "state_transition",
+      "schema": "channel_shop.yaml",
+      "path": "rules[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "classification_review:deletion:restrict",
       "object_id": "classification_review",
       "kind": "deletion",
       "schema": "classification_review.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "classification_review:numbering:cr",
+      "object_id": "classification_review",
+      "kind": "numbering",
+      "schema": "classification_review.yaml",
+      "path": "numbering",
       "enabled": true,
       "status": "enforced"
     },
@@ -4769,6 +5656,15 @@
       ]
     },
     {
+      "id": "cs_case_view:deletion:restrict",
+      "object_id": "cs_case_view",
+      "kind": "deletion",
+      "schema": "cs_case_view.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "cumulative_usage:deletion:restrict",
       "object_id": "cumulative_usage",
       "kind": "deletion",
@@ -4922,6 +5818,42 @@
       "status": "enforced"
     },
     {
+      "id": "customer_credit_check_log:deletion:restrict",
+      "object_id": "customer_credit_check_log",
+      "kind": "deletion",
+      "schema": "customer_credit_check_log.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "customer_credit_profile:deletion:restrict",
+      "object_id": "customer_credit_profile",
+      "kind": "deletion",
+      "schema": "customer_credit_profile.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "customer_credit_release_request:approval:approve",
+      "object_id": "customer_credit_release_request",
+      "kind": "approval",
+      "schema": "customer_credit_release_request.yaml",
+      "path": "approval",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "customer_credit_release_request:deletion:restrict",
+      "object_id": "customer_credit_release_request",
+      "kind": "deletion",
+      "schema": "customer_credit_release_request.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "customer_invoice:deletion:restrict",
       "object_id": "customer_invoice",
       "kind": "deletion",
@@ -5025,6 +5957,51 @@
       "object_id": "dangerous_goods",
       "kind": "deletion",
       "schema": "dangerous_goods.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "decision_definition:deletion:restrict",
+      "object_id": "decision_definition",
+      "kind": "deletion",
+      "schema": "decision_definition.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "decision_dependency:deletion:cascade",
+      "object_id": "decision_dependency",
+      "kind": "deletion",
+      "schema": "decision_dependency.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "decision_table:deletion:cascade",
+      "object_id": "decision_table",
+      "kind": "deletion",
+      "schema": "decision_table.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "decision_table_entry:deletion:cascade",
+      "object_id": "decision_table_entry",
+      "kind": "deletion",
+      "schema": "decision_table_entry.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "decision_variant:deletion:restrict",
+      "object_id": "decision_variant",
+      "kind": "deletion",
+      "schema": "decision_variant.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
@@ -5201,6 +6178,24 @@
       "status": "enforced"
     },
     {
+      "id": "delivery_restriction:deletion:restrict",
+      "object_id": "delivery_restriction",
+      "kind": "deletion",
+      "schema": "delivery_restriction.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "delivery_restriction:state_transition:dr_cancel_transition",
+      "object_id": "delivery_restriction",
+      "kind": "state_transition",
+      "schema": "delivery_restriction.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "delivery_slot:deletion:restrict",
       "object_id": "delivery_slot",
       "kind": "deletion",
@@ -5328,6 +6323,15 @@
       "object_id": "do_not_rehire",
       "kind": "deletion",
       "schema": "do_not_rehire.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "doc_flow_rule:deletion:restrict",
+      "object_id": "doc_flow_rule",
+      "kind": "deletion",
+      "schema": "doc_flow_rule.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
@@ -5669,6 +6673,42 @@
       "status": "enforced"
     },
     {
+      "id": "equipment_calibration:deletion:restrict",
+      "object_id": "equipment_calibration",
+      "kind": "deletion",
+      "schema": "equipment_calibration.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "equipment_calibration:numbering:default",
+      "object_id": "equipment_calibration",
+      "kind": "numbering",
+      "schema": "equipment_calibration.yaml",
+      "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "equipment_calibration_spec:deletion:restrict",
+      "object_id": "equipment_calibration_spec",
+      "kind": "deletion",
+      "schema": "equipment_calibration_spec.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "equipment_calibration_spec:numbering:default",
+      "object_id": "equipment_calibration_spec",
+      "kind": "numbering",
+      "schema": "equipment_calibration_spec.yaml",
+      "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "equipment_downtime:deletion:restrict",
       "object_id": "equipment_downtime",
       "kind": "deletion",
@@ -5696,6 +6736,218 @@
       "status": "enforced"
     },
     {
+      "id": "expense_advance:approval:approve",
+      "object_id": "expense_advance",
+      "kind": "approval",
+      "schema": "expense_advance.yaml",
+      "path": "approval",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_advance:deletion:restrict",
+      "object_id": "expense_advance",
+      "kind": "deletion",
+      "schema": "expense_advance.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_advance:numbering:ADV_STD",
+      "object_id": "expense_advance",
+      "kind": "numbering",
+      "schema": "expense_advance.yaml",
+      "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_advance_application:deletion:restrict",
+      "object_id": "expense_advance_application",
+      "kind": "deletion",
+      "schema": "expense_advance_application.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_budget:deletion:restrict",
+      "object_id": "expense_budget",
+      "kind": "deletion",
+      "schema": "expense_budget.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_card_transaction:deletion:restrict",
+      "object_id": "expense_card_transaction",
+      "kind": "deletion",
+      "schema": "expense_card_transaction.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_category:deletion:restrict",
+      "object_id": "expense_category",
+      "kind": "deletion",
+      "schema": "expense_category.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_claim:approval:approve",
+      "object_id": "expense_claim",
+      "kind": "approval",
+      "schema": "expense_claim.yaml",
+      "path": "approval",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_claim:deletion:restrict",
+      "object_id": "expense_claim",
+      "kind": "deletion",
+      "schema": "expense_claim.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_claim:numbering:EXP_STD",
+      "object_id": "expense_claim",
+      "kind": "numbering",
+      "schema": "expense_claim.yaml",
+      "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_claim_allocation:deletion:restrict",
+      "object_id": "expense_claim_allocation",
+      "kind": "deletion",
+      "schema": "expense_claim_allocation.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "delete_from@meta/services/expense_service.py:634",
+        "delete_from@meta/services/expense_service.py:727",
+        "delete_from@meta/services/expense_service.py:761"
+      ]
+    },
+    {
+      "id": "expense_claim_line:deletion:restrict",
+      "object_id": "expense_claim_line",
+      "kind": "deletion",
+      "schema": "expense_claim_line.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_compliance_finding:deletion:restrict",
+      "object_id": "expense_compliance_finding",
+      "kind": "deletion",
+      "schema": "expense_compliance_finding.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_corporate_card:deletion:restrict",
+      "object_id": "expense_corporate_card",
+      "kind": "deletion",
+      "schema": "expense_corporate_card.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_document_verification:deletion:restrict",
+      "object_id": "expense_document_verification",
+      "kind": "deletion",
+      "schema": "expense_document_verification.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_payment:deletion:restrict",
+      "object_id": "expense_payment",
+      "kind": "deletion",
+      "schema": "expense_payment.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_payment:numbering:PAY_STD",
+      "object_id": "expense_payment",
+      "kind": "numbering",
+      "schema": "expense_payment.yaml",
+      "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_policy:deletion:restrict",
+      "object_id": "expense_policy",
+      "kind": "deletion",
+      "schema": "expense_policy.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_policy_rule:deletion:restrict",
+      "object_id": "expense_policy_rule",
+      "kind": "deletion",
+      "schema": "expense_policy_rule.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_request:approval:approve",
+      "object_id": "expense_request",
+      "kind": "approval",
+      "schema": "expense_request.yaml",
+      "path": "approval",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_request:deletion:restrict",
+      "object_id": "expense_request",
+      "kind": "deletion",
+      "schema": "expense_request.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "expense_request:numbering:REQ_STD",
+      "object_id": "expense_request",
+      "kind": "numbering",
+      "schema": "expense_request.yaml",
+      "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "extension_package_installations:deletion:restrict",
+      "object_id": "extension_package_installations",
+      "kind": "deletion",
+      "schema": "extension_package_installations.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "external_rate_source:deletion:restrict",
       "object_id": "external_rate_source",
       "kind": "deletion",
@@ -5710,6 +6962,15 @@
       "kind": "deletion",
       "schema": "external_work_order.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "external_work_order:numbering:ewo",
+      "object_id": "external_work_order",
+      "kind": "numbering",
+      "schema": "external_work_order.yaml",
+      "path": "numbering",
       "enabled": true,
       "status": "enforced"
     },
@@ -5732,6 +6993,15 @@
       "status": "enforced"
     },
     {
+      "id": "external_worker_asset:numbering:ewa",
+      "object_id": "external_worker_asset",
+      "kind": "numbering",
+      "schema": "external_worker_asset.yaml",
+      "path": "numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "external_worker_invoice:deletion:restrict",
       "object_id": "external_worker_invoice",
       "kind": "deletion",
@@ -5745,6 +7015,24 @@
       "object_id": "factor_catalog",
       "kind": "deletion",
       "schema": "factor_catalog.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "feature_flag_overrides:deletion:restrict",
+      "object_id": "feature_flag_overrides",
+      "kind": "deletion",
+      "schema": "feature_flag_overrides.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "feature_flag_targeting_rules:deletion:restrict",
+      "object_id": "feature_flag_targeting_rules",
+      "kind": "deletion",
+      "schema": "feature_flag_targeting_rules.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
@@ -6148,6 +7436,69 @@
         "status_update@meta/services/employee_mobility_service.py:138",
         "status_update@meta/services/employee_mobility_service.py:223"
       ]
+    },
+    {
+      "id": "goal:deletion:restrict",
+      "object_id": "goal",
+      "kind": "deletion",
+      "schema": "goal.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "goal:numbering:goal",
+      "object_id": "goal",
+      "kind": "numbering",
+      "schema": "goal.yaml",
+      "path": "numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "governance_approval_decisions:deletion:restrict",
+      "object_id": "governance_approval_decisions",
+      "kind": "deletion",
+      "schema": "governance_approval_decisions.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "governance_approval_requests:deletion:restrict",
+      "object_id": "governance_approval_requests",
+      "kind": "deletion",
+      "schema": "governance_approval_requests.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "governance_change_request_targets:deletion:restrict",
+      "object_id": "governance_change_request_targets",
+      "kind": "deletion",
+      "schema": "governance_change_request_targets.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "governance_change_requests:deletion:restrict",
+      "object_id": "governance_change_requests",
+      "kind": "deletion",
+      "schema": "governance_change_requests.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "governance_policy_decisions:deletion:restrict",
+      "object_id": "governance_policy_decisions",
+      "kind": "deletion",
+      "schema": "governance_policy_decisions.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
     },
     {
       "id": "grir_accrual_line:deletion:cascade",
@@ -7095,6 +8446,15 @@
       "status": "enforced"
     },
     {
+      "id": "inventory_policy:deletion:restrict",
+      "object_id": "inventory_policy",
+      "kind": "deletion",
+      "schema": "inventory_policy.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "inventory_quota_ledger:deletion:restrict",
       "object_id": "inventory_quota_ledger",
       "kind": "deletion",
@@ -7509,6 +8869,24 @@
       "status": "enforced"
     },
     {
+      "id": "location:action:location_generate_code",
+      "object_id": "location",
+      "kind": "action",
+      "schema": "location.yaml",
+      "path": "actions[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "location:action:location_validate_scan",
+      "object_id": "location",
+      "kind": "action",
+      "schema": "location.yaml",
+      "path": "actions[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "location:deletion:restrict",
       "object_id": "location",
       "kind": "deletion",
@@ -7572,6 +8950,15 @@
       "status": "enforced"
     },
     {
+      "id": "location_format:action:location_format_preview_generate",
+      "object_id": "location_format",
+      "kind": "action",
+      "schema": "location_format.yaml",
+      "path": "actions[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "location_format:deletion:cascade",
       "object_id": "location_format",
       "kind": "deletion",
@@ -7604,6 +8991,87 @@
       "kind": "deletion",
       "schema": "location_format_segment.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "location_fulfillment_profile:action:location_fulfillment_profile_pause",
+      "object_id": "location_fulfillment_profile",
+      "kind": "action",
+      "schema": "location_fulfillment_profile.yaml",
+      "path": "actions[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "location_fulfillment_profile:action:location_fulfillment_profile_resume",
+      "object_id": "location_fulfillment_profile",
+      "kind": "action",
+      "schema": "location_fulfillment_profile.yaml",
+      "path": "actions[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "location_fulfillment_profile:action:location_fulfillment_profile_disable",
+      "object_id": "location_fulfillment_profile",
+      "kind": "action",
+      "schema": "location_fulfillment_profile.yaml",
+      "path": "actions[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "location_fulfillment_profile:action:location_fulfillment_profile_enable",
+      "object_id": "location_fulfillment_profile",
+      "kind": "action",
+      "schema": "location_fulfillment_profile.yaml",
+      "path": "actions[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "location_fulfillment_profile:deletion:restrict",
+      "object_id": "location_fulfillment_profile",
+      "kind": "deletion",
+      "schema": "location_fulfillment_profile.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "location_fulfillment_profile:state_transition:lfp_pause_transition",
+      "object_id": "location_fulfillment_profile",
+      "kind": "state_transition",
+      "schema": "location_fulfillment_profile.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "location_fulfillment_profile:state_transition:lfp_resume_transition",
+      "object_id": "location_fulfillment_profile",
+      "kind": "state_transition",
+      "schema": "location_fulfillment_profile.yaml",
+      "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "location_fulfillment_profile:state_transition:lfp_disable_transition",
+      "object_id": "location_fulfillment_profile",
+      "kind": "state_transition",
+      "schema": "location_fulfillment_profile.yaml",
+      "path": "rules[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "location_fulfillment_profile:state_transition:lfp_enable_transition",
+      "object_id": "location_fulfillment_profile",
+      "kind": "state_transition",
+      "schema": "location_fulfillment_profile.yaml",
+      "path": "rules[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -7657,6 +9125,159 @@
       "object_id": "measuring_point",
       "kind": "deletion",
       "schema": "measuring_point.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_account:deletion:restrict",
+      "object_id": "member_account",
+      "kind": "deletion",
+      "schema": "member_account.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_account:state_transition:ma_merge_into_transition",
+      "object_id": "member_account",
+      "kind": "state_transition",
+      "schema": "member_account.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_account:state_transition:ma_unmerge_transition",
+      "object_id": "member_account",
+      "kind": "state_transition",
+      "schema": "member_account.yaml",
+      "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_account:state_transition:ma_freeze_transition",
+      "object_id": "member_account",
+      "kind": "state_transition",
+      "schema": "member_account.yaml",
+      "path": "rules[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_account:state_transition:ma_unfreeze_transition",
+      "object_id": "member_account",
+      "kind": "state_transition",
+      "schema": "member_account.yaml",
+      "path": "rules[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_account:state_transition:ma_close_transition",
+      "object_id": "member_account",
+      "kind": "state_transition",
+      "schema": "member_account.yaml",
+      "path": "rules[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_attribution:deletion:restrict",
+      "object_id": "member_attribution",
+      "kind": "deletion",
+      "schema": "member_attribution.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_channel_capability:deletion:restrict",
+      "object_id": "member_channel_capability",
+      "kind": "deletion",
+      "schema": "member_channel_capability.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_consent:deletion:restrict",
+      "object_id": "member_consent",
+      "kind": "deletion",
+      "schema": "member_consent.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_consent:state_transition:mc_revoke_transition",
+      "object_id": "member_consent",
+      "kind": "state_transition",
+      "schema": "member_consent.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_consent:state_transition:mc_grant_transition",
+      "object_id": "member_consent",
+      "kind": "state_transition",
+      "schema": "member_consent.yaml",
+      "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_growth_ledger:deletion:restrict",
+      "object_id": "member_growth_ledger",
+      "kind": "deletion",
+      "schema": "member_growth_ledger.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_identity:deletion:restrict",
+      "object_id": "member_identity",
+      "kind": "deletion",
+      "schema": "member_identity.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_identity:state_transition:mi_unbind_transition",
+      "object_id": "member_identity",
+      "kind": "state_transition",
+      "schema": "member_identity.yaml",
+      "path": "rules[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_identity:state_transition:mi_replace_transition",
+      "object_id": "member_identity",
+      "kind": "state_transition",
+      "schema": "member_identity.yaml",
+      "path": "rules[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_merge_log:deletion:restrict",
+      "object_id": "member_merge_log",
+      "kind": "deletion",
+      "schema": "member_merge_log.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "member_tier:deletion:restrict",
+      "object_id": "member_tier",
+      "kind": "deletion",
+      "schema": "member_tier.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
@@ -7968,6 +9589,18 @@
       "status": "enforced"
     },
     {
+      "id": "order_processing_rule:deletion:restrict",
+      "object_id": "order_processing_rule",
+      "kind": "deletion",
+      "schema": "order_processing_rule.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "delete_from@meta/services/omni_policy_service.py:568"
+      ]
+    },
+    {
       "id": "org:deletion:restrict",
       "object_id": "org",
       "kind": "deletion",
@@ -7995,6 +9628,271 @@
       "status": "enforced"
     },
     {
+      "id": "org_adjustment:action:org_adjustment_read",
+      "object_id": "org_adjustment",
+      "kind": "action",
+      "schema": "org_adjustment.yaml",
+      "path": "actions[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_adjustment:action:org_adjustment_list",
+      "object_id": "org_adjustment",
+      "kind": "action",
+      "schema": "org_adjustment.yaml",
+      "path": "actions[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_adjustment:action:org_adjustment_create",
+      "object_id": "org_adjustment",
+      "kind": "action",
+      "schema": "org_adjustment.yaml",
+      "path": "actions[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_adjustment:action:org_adjustment_update",
+      "object_id": "org_adjustment",
+      "kind": "action",
+      "schema": "org_adjustment.yaml",
+      "path": "actions[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_adjustment:action:org_adjustment_submit",
+      "object_id": "org_adjustment",
+      "kind": "action",
+      "schema": "org_adjustment.yaml",
+      "path": "actions[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_adjustment:action:org_adjustment_approve",
+      "object_id": "org_adjustment",
+      "kind": "action",
+      "schema": "org_adjustment.yaml",
+      "path": "actions[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_adjustment:action:org_adjustment_publish",
+      "object_id": "org_adjustment",
+      "kind": "action",
+      "schema": "org_adjustment.yaml",
+      "path": "actions[6]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_adjustment:action:org_adjustment_cancel",
+      "object_id": "org_adjustment",
+      "kind": "action",
+      "schema": "org_adjustment.yaml",
+      "path": "actions[7]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_adjustment:deletion:restrict",
+      "object_id": "org_adjustment",
+      "kind": "deletion",
+      "schema": "org_adjustment.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_adjustment:numbering:default",
+      "object_id": "org_adjustment",
+      "kind": "numbering",
+      "schema": "org_adjustment.yaml",
+      "path": "document.numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_adjustment_item:deletion:cascade",
+      "object_id": "org_adjustment_item",
+      "kind": "deletion",
+      "schema": "org_adjustment_item.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "delete_from@meta/services/org_adjustment_service.py:376"
+      ]
+    },
+    {
+      "id": "org_entity_version:deletion:restrict",
+      "object_id": "org_entity_version",
+      "kind": "deletion",
+      "schema": "org_entity_version.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_functions:deletion:restrict",
+      "object_id": "org_functions",
+      "kind": "deletion",
+      "schema": "org_functions.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "delete_from@meta/services/org_classification_service.py:150",
+        "delete_from@meta/services/org_function_service.py:161"
+      ]
+    },
+    {
+      "id": "org_hierarchy_closure:deletion:restrict",
+      "object_id": "org_hierarchy_closure",
+      "kind": "deletion",
+      "schema": "org_hierarchy_closure.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "delete_from@meta/services/org_hierarchy_service.py:593"
+      ]
+    },
+    {
+      "id": "org_hierarchy_def:action:org_hierarchy_def_read",
+      "object_id": "org_hierarchy_def",
+      "kind": "action",
+      "schema": "org_hierarchy_def.yaml",
+      "path": "actions[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_hierarchy_def:action:org_hierarchy_def_list",
+      "object_id": "org_hierarchy_def",
+      "kind": "action",
+      "schema": "org_hierarchy_def.yaml",
+      "path": "actions[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_hierarchy_def:action:org_hierarchy_def_create",
+      "object_id": "org_hierarchy_def",
+      "kind": "action",
+      "schema": "org_hierarchy_def.yaml",
+      "path": "actions[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_hierarchy_def:action:org_hierarchy_def_activate",
+      "object_id": "org_hierarchy_def",
+      "kind": "action",
+      "schema": "org_hierarchy_def.yaml",
+      "path": "actions[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_hierarchy_def:action:org_hierarchy_def_deactivate",
+      "object_id": "org_hierarchy_def",
+      "kind": "action",
+      "schema": "org_hierarchy_def.yaml",
+      "path": "actions[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_hierarchy_def:deletion:restrict",
+      "object_id": "org_hierarchy_def",
+      "kind": "deletion",
+      "schema": "org_hierarchy_def.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_hierarchy_node:deletion:restrict",
+      "object_id": "org_hierarchy_node",
+      "kind": "deletion",
+      "schema": "org_hierarchy_node.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "delete_from@meta/services/org_hierarchy_service.py:330"
+      ]
+    },
+    {
+      "id": "org_hierarchy_version:action:org_hierarchy_version_list",
+      "object_id": "org_hierarchy_version",
+      "kind": "action",
+      "schema": "org_hierarchy_version.yaml",
+      "path": "actions[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_hierarchy_version:action:org_hierarchy_version_read",
+      "object_id": "org_hierarchy_version",
+      "kind": "action",
+      "schema": "org_hierarchy_version.yaml",
+      "path": "actions[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_hierarchy_version:action:org_hierarchy_version_create",
+      "object_id": "org_hierarchy_version",
+      "kind": "action",
+      "schema": "org_hierarchy_version.yaml",
+      "path": "actions[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_hierarchy_version:action:org_hierarchy_version_validate",
+      "object_id": "org_hierarchy_version",
+      "kind": "action",
+      "schema": "org_hierarchy_version.yaml",
+      "path": "actions[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_hierarchy_version:action:org_hierarchy_version_publish",
+      "object_id": "org_hierarchy_version",
+      "kind": "action",
+      "schema": "org_hierarchy_version.yaml",
+      "path": "actions[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_hierarchy_version:action:org_hierarchy_version_archive",
+      "object_id": "org_hierarchy_version",
+      "kind": "action",
+      "schema": "org_hierarchy_version.yaml",
+      "path": "actions[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_hierarchy_version:deletion:restrict",
+      "object_id": "org_hierarchy_version",
+      "kind": "deletion",
+      "schema": "org_hierarchy_version.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "org_legal_entity:action:org_legal_entity_read",
       "object_id": "org_legal_entity",
       "kind": "action",
@@ -8009,6 +9907,81 @@
       "kind": "action",
       "schema": "org_legal_entity.yaml",
       "path": "actions[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_member:deletion:restrict",
+      "object_id": "org_member",
+      "kind": "deletion",
+      "schema": "org_member.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "delete_from@meta/services/org_service.py:208"
+      ]
+    },
+    {
+      "id": "org_role_assignment:action:org_role_assignment_read",
+      "object_id": "org_role_assignment",
+      "kind": "action",
+      "schema": "org_role_assignment.yaml",
+      "path": "actions[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_role_assignment:action:org_role_assignment_list",
+      "object_id": "org_role_assignment",
+      "kind": "action",
+      "schema": "org_role_assignment.yaml",
+      "path": "actions[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_role_assignment:action:org_role_assignment_assign",
+      "object_id": "org_role_assignment",
+      "kind": "action",
+      "schema": "org_role_assignment.yaml",
+      "path": "actions[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_role_assignment:action:org_role_assignment_end",
+      "object_id": "org_role_assignment",
+      "kind": "action",
+      "schema": "org_role_assignment.yaml",
+      "path": "actions[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_role_assignment:action:org_role_assignment_activate",
+      "object_id": "org_role_assignment",
+      "kind": "action",
+      "schema": "org_role_assignment.yaml",
+      "path": "actions[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_role_assignment:action:org_role_assignment_deactivate",
+      "object_id": "org_role_assignment",
+      "kind": "action",
+      "schema": "org_role_assignment.yaml",
+      "path": "actions[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "org_role_assignment:deletion:restrict",
+      "object_id": "org_role_assignment",
+      "kind": "deletion",
+      "schema": "org_role_assignment.yaml",
+      "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
     },
@@ -8139,6 +10112,24 @@
       "status": "enforced"
     },
     {
+      "id": "package_deployments:deletion:restrict",
+      "object_id": "package_deployments",
+      "kind": "deletion",
+      "schema": "package_deployments.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "package_registry_artifacts:deletion:restrict",
+      "object_id": "package_registry_artifacts",
+      "kind": "deletion",
+      "schema": "package_registry_artifacts.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "party:action:party_create",
       "object_id": "party",
       "kind": "action",
@@ -8174,7 +10165,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/org_party_mirror_service.py:345"
+        "status_update@meta/services/org_party_mirror_service.py:352"
       ]
     },
     {
@@ -8186,7 +10177,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/org_party_mirror_service.py:345"
+        "status_update@meta/services/org_party_mirror_service.py:352"
       ]
     },
     {
@@ -8586,6 +10577,96 @@
       "status": "enforced"
     },
     {
+      "id": "performance_cycle:deletion:restrict",
+      "object_id": "performance_cycle",
+      "kind": "deletion",
+      "schema": "performance_cycle.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "performance_feedback:deletion:restrict",
+      "object_id": "performance_feedback",
+      "kind": "deletion",
+      "schema": "performance_feedback.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "performance_review:approval:approve",
+      "object_id": "performance_review",
+      "kind": "approval",
+      "schema": "performance_review.yaml",
+      "path": "approval",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "performance_review:deletion:restrict",
+      "object_id": "performance_review",
+      "kind": "deletion",
+      "schema": "performance_review.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "performance_review:numbering:pr",
+      "object_id": "performance_review",
+      "kind": "numbering",
+      "schema": "performance_review.yaml",
+      "path": "numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "performance_review_item:deletion:restrict",
+      "object_id": "performance_review_item",
+      "kind": "deletion",
+      "schema": "performance_review_item.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "performance_review_participant:deletion:restrict",
+      "object_id": "performance_review_participant",
+      "kind": "deletion",
+      "schema": "performance_review_participant.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "performance_review_rating:deletion:restrict",
+      "object_id": "performance_review_rating",
+      "kind": "deletion",
+      "schema": "performance_review_rating.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "performance_template:deletion:restrict",
+      "object_id": "performance_template",
+      "kind": "deletion",
+      "schema": "performance_template.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "performance_template_section:deletion:restrict",
+      "object_id": "performance_template_section",
+      "kind": "deletion",
+      "schema": "performance_template_section.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "permission_set:action:permission_set_create",
       "object_id": "permission_set",
       "kind": "action",
@@ -8838,6 +10919,18 @@
       "schema": "person_skill.yaml",
       "path": "deletion_policy",
       "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "delete_from@meta/services/skill_evidence_service.py:583"
+      ]
+    },
+    {
+      "id": "person_skill_evidence:deletion:restrict",
+      "object_id": "person_skill_evidence",
+      "kind": "deletion",
+      "schema": "person_skill_evidence.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
       "status": "enforced"
     },
     {
@@ -8912,7 +11005,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "delete_from@meta/services/piece_rate_service.py:1337"
+        "delete_from@meta/services/piece_rate_service.py:1345"
       ]
     },
     {
@@ -8920,6 +11013,69 @@
       "object_id": "position",
       "kind": "deletion",
       "schema": "position.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "position_hierarchy_edge:action:position_hierarchy_edge_read",
+      "object_id": "position_hierarchy_edge",
+      "kind": "action",
+      "schema": "position_hierarchy_edge.yaml",
+      "path": "actions[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "position_hierarchy_edge:action:position_hierarchy_edge_list",
+      "object_id": "position_hierarchy_edge",
+      "kind": "action",
+      "schema": "position_hierarchy_edge.yaml",
+      "path": "actions[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "position_hierarchy_edge:action:position_hierarchy_edge_add",
+      "object_id": "position_hierarchy_edge",
+      "kind": "action",
+      "schema": "position_hierarchy_edge.yaml",
+      "path": "actions[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "position_hierarchy_edge:action:position_hierarchy_edge_set_reports_to",
+      "object_id": "position_hierarchy_edge",
+      "kind": "action",
+      "schema": "position_hierarchy_edge.yaml",
+      "path": "actions[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "position_hierarchy_edge:action:position_hierarchy_edge_end",
+      "object_id": "position_hierarchy_edge",
+      "kind": "action",
+      "schema": "position_hierarchy_edge.yaml",
+      "path": "actions[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "position_hierarchy_edge:action:position_hierarchy_edge_end_primary",
+      "object_id": "position_hierarchy_edge",
+      "kind": "action",
+      "schema": "position_hierarchy_edge.yaml",
+      "path": "actions[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "position_hierarchy_edge:deletion:restrict",
+      "object_id": "position_hierarchy_edge",
+      "kind": "deletion",
+      "schema": "position_hierarchy_edge.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
@@ -9903,6 +12059,24 @@
       "status": "enforced"
     },
     {
+      "id": "purchase_pricing_determination:deletion:restrict",
+      "object_id": "purchase_pricing_determination",
+      "kind": "deletion",
+      "schema": "purchase_pricing_determination.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_pricing_determination:validations:base_date_range_order",
+      "object_id": "purchase_pricing_determination",
+      "kind": "validations",
+      "schema": "purchase_pricing_determination.yaml",
+      "path": "validations[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "qualification_def:deletion:restrict",
       "object_id": "qualification_def",
       "kind": "deletion",
@@ -9980,6 +12154,15 @@
       ]
     },
     {
+      "id": "rate_record:validations:qty_range_order",
+      "object_id": "rate_record",
+      "kind": "validations",
+      "schema": "rate_record.yaml",
+      "path": "validations[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "rate_table:deletion:restrict",
       "object_id": "rate_table",
       "kind": "deletion",
@@ -10010,10 +12193,37 @@
       "status": "enforced"
     },
     {
+      "id": "rate_table:validations:supplier_required_for_purchase",
+      "object_id": "rate_table",
+      "kind": "validations",
+      "schema": "rate_table.yaml",
+      "path": "validations[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "rate_type:deletion:restrict",
       "object_id": "rate_type",
       "kind": "deletion",
       "schema": "rate_type.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "rating_scale:deletion:restrict",
+      "object_id": "rating_scale",
+      "kind": "deletion",
+      "schema": "rating_scale.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "rating_scale_level:deletion:restrict",
+      "object_id": "rating_scale_level",
+      "kind": "deletion",
+      "schema": "rating_scale_level.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
@@ -11234,6 +13444,42 @@
       "status": "enforced"
     },
     {
+      "id": "rollout_plans:deletion:restrict",
+      "object_id": "rollout_plans",
+      "kind": "deletion",
+      "schema": "rollout_plans.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "rollout_steps:deletion:restrict",
+      "object_id": "rollout_steps",
+      "kind": "deletion",
+      "schema": "rollout_steps.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "rule_custom_field:deletion:restrict",
+      "object_id": "rule_custom_field",
+      "kind": "deletion",
+      "schema": "rule_custom_field.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "rule_hit_log:deletion:restrict",
+      "object_id": "rule_hit_log",
+      "kind": "deletion",
+      "schema": "rule_hit_log.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "safety_permit:deletion:restrict",
       "object_id": "safety_permit",
       "kind": "deletion",
@@ -11657,10 +13903,37 @@
       "status": "enforced"
     },
     {
+      "id": "sampling_plan:deletion:restrict",
+      "object_id": "sampling_plan",
+      "kind": "deletion",
+      "schema": "sampling_plan.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "security_access:deletion:restrict",
       "object_id": "security_access",
       "kind": "deletion",
       "schema": "security_access.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "security_access:numbering:acc",
+      "object_id": "security_access",
+      "kind": "numbering",
+      "schema": "security_access.yaml",
+      "path": "numbering",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "seed_deployments:deletion:restrict",
+      "object_id": "seed_deployments",
+      "kind": "deletion",
+      "schema": "seed_deployments.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
@@ -11922,6 +14195,15 @@
       "kind": "action",
       "schema": "service_module.yaml",
       "path": "actions[6]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "service_quality_plan:deletion:restrict",
+      "object_id": "service_quality_plan",
+      "kind": "deletion",
+      "schema": "service_quality_plan.yaml",
+      "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
     },
@@ -12412,6 +14694,57 @@
       "status": "enforced"
     },
     {
+      "id": "skill_alias:deletion:restrict",
+      "object_id": "skill_alias",
+      "kind": "deletion",
+      "schema": "skill_alias.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "delete_from@meta/services/skill_governance_service.py:128",
+        "delete_from@meta/services/skill_governance_service.py:502"
+      ]
+    },
+    {
+      "id": "skill_external_mapping:deletion:restrict",
+      "object_id": "skill_external_mapping",
+      "kind": "deletion",
+      "schema": "skill_external_mapping.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "delete_from@meta/services/skill_governance_service.py:650"
+      ]
+    },
+    {
+      "id": "skill_proficiency_level:deletion:restrict",
+      "object_id": "skill_proficiency_level",
+      "kind": "deletion",
+      "schema": "skill_proficiency_level.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "delete_from@meta/services/skill_governance_service.py:533"
+      ]
+    },
+    {
+      "id": "skill_relation:deletion:restrict",
+      "object_id": "skill_relation",
+      "kind": "deletion",
+      "schema": "skill_relation.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "delete_from@meta/services/skill_governance_service.py:235",
+        "delete_from@meta/services/skill_governance_service.py:470",
+        "delete_from@meta/services/skill_governance_service.py:480"
+      ]
+    },
+    {
       "id": "skill_requirement:deletion:restrict",
       "object_id": "skill_requirement",
       "kind": "deletion",
@@ -12420,7 +14753,8 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "delete_from@meta/services/skill_service.py:624"
+        "delete_from@meta/services/skill_governance_service.py:449",
+        "delete_from@meta/services/skill_service.py:768"
       ]
     },
     {
@@ -13117,6 +15451,24 @@
       "status": "enforced"
     },
     {
+      "id": "supplier_item_info:deletion:restrict",
+      "object_id": "supplier_item_info",
+      "kind": "deletion",
+      "schema": "supplier_item_info.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "supplier_item_info:validations:valid_range_order",
+      "object_id": "supplier_item_info",
+      "kind": "validations",
+      "schema": "supplier_item_info.yaml",
+      "path": "validations[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "supplier_lifecycle_process:approval:approve",
       "object_id": "supplier_lifecycle_process",
       "kind": "approval",
@@ -13578,6 +15930,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13592,6 +15945,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13606,6 +15960,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13620,6 +15975,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13634,6 +15990,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13648,6 +16005,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13662,6 +16020,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13676,6 +16035,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13690,6 +16050,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13704,6 +16065,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13718,6 +16080,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13732,6 +16095,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13746,6 +16110,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13760,6 +16125,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13774,6 +16140,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13788,6 +16155,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13802,6 +16170,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13816,6 +16185,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13830,6 +16200,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13844,6 +16215,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13858,6 +16230,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -13872,6 +16245,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
         "status_update@meta/services/transfer_order_service.py:313"
@@ -14157,11 +16531,38 @@
       "status": "enforced"
     },
     {
+      "id": "time_entry_code:deletion:restrict",
+      "object_id": "time_entry_code",
+      "kind": "deletion",
+      "schema": "time_entry_code.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "time_entry_code:validations:effective_range_order",
+      "object_id": "time_entry_code",
+      "kind": "validations",
+      "schema": "time_entry_code.yaml",
+      "path": "validations[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "timesheet:deletion:restrict",
       "object_id": "timesheet",
       "kind": "deletion",
       "schema": "timesheet.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "timesheet:numbering:ts",
+      "object_id": "timesheet",
+      "kind": "numbering",
+      "schema": "timesheet.yaml",
+      "path": "numbering",
       "enabled": true,
       "status": "enforced"
     },
@@ -14373,6 +16774,15 @@
       "status": "enforced"
     },
     {
+      "id": "transport_equipment_group:deletion:restrict",
+      "object_id": "transport_equipment_group",
+      "kind": "deletion",
+      "schema": "transport_equipment_group.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "transport_handover:deletion:restrict",
       "object_id": "transport_handover",
       "kind": "deletion",
@@ -14404,6 +16814,24 @@
       "object_id": "transport_service",
       "kind": "deletion",
       "schema": "transport_service.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "transport_zone:deletion:cascade",
+      "object_id": "transport_zone",
+      "kind": "deletion",
+      "schema": "transport_zone.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "transport_zone_member:deletion:restrict",
+      "object_id": "transport_zone_member",
+      "kind": "deletion",
+      "schema": "transport_zone_member.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
