@@ -1,6 +1,6 @@
 # 规格：单据头 → 行追溯（方案 B）+ aggregate_root 聚合根派生
 
-- 文档版本：v1.0（已实施 P0）
+- 文档版本：v1.1（已实施 P0；2026-12-23 追加 §11 S9 补充引用）
 - 日期：2026-11-12
 - 状态：**P0 已实现并自测通过**（P1/P2/P3 未开始）
 - 上游依据：
@@ -382,10 +382,10 @@ SELECT <_EDGE_COLUMNS>
 
 | 项 | 本文原口径（§4.3） | S9 补充口径（以 reversal-return §12.2 为准） |
 |---|---|---|
-| 聚合键 | `(对端 bo, 对端 id, 对端 item, rule_id)` | `(peer_bo, peer_id, peer_item, base_rule_id, pool)`；`base_rule_id` 去结构化 `#ref_type:ref_id` / legacy `#red:` 后缀，`raw_rule_ids` 保留真实值 |
-| 数量符号 | `Σnormal − Σred`（仅看 `quantity_sign`） | 唯一公式 `signed_edge_qty(edge_kind, quantity_sign, quantity)`：`red_ink`/`counter` 扣减、`reversal` 按原边反号；由 `doc_flow_projection` 与 metrics 共用 |
+| 聚合键 | `(对端 bo, 对端 id, 对端 item, rule_id)` | `(peer_bo, peer_id, peer_item, display_rule_id, pool)`；`display_rule_id` **按 `reverses_edge_id` 图关系上溯根原边派生**（禁止 `split('#')` 字符串拆解；环/断链标 `orphan_compensation`），`raw_rule_ids` 保留真实存储值；legacy 后缀映射仅由唯一 legacy 适配器处理 |
+| 数量符号 | `Σnormal − Σred`（仅看 `quantity_sign`） | 唯一公式由声明式 owner `doc_flow_metrics.yaml:sign_by_edge_kind` 生成（SQL/Python 同源）：`red_ink`/`counter` 扣减、`reversal` 按原边反号；metrics/trace/preview/消耗视图/对账共用，禁止保留旧副本 |
 | 输出字段 | 基础聚合字段 | additive：`schema_version/legend/scope_mode`、`gross_qty/red_qty/counter_qty/reversal_qty`、`edge_kinds/biz_refs/reverses_edge_ids/facts`、`legacy/has_retired` |
 | `/edges` | 契约不变（§4.6） | additive 可选 `expand=true`（复用 `_resolve_scope`）与 `edge_ids` 过滤、响应增 `biz_ref_*/flow_direction/legacy/signed_qty`；默认行为逐字段不变 |
 | 前端 | 单次 `/trace` 渲染两张表 | `DocFlowTracePanel` S9 列/明细/legacy/错误空态；`DocFlowAdjustPanel` 头→行边、规则/tier 映射、写开关能力驱动；`DocFlowPreviewPanel` 多目标追溯/状态清理 |
 
-**兼容与回滚**：全部为 additive 响应字段，旧消费者可忽略；`signed_edge_qty` 对 `counter` 的统一扣减属于目标口径修正，需在 T1 同步更新既有断言并记录变更；无迁移、无物化快照。
+**兼容与回滚**：全部为 additive 响应字段，旧消费者可忽略；`signed_edge_qty` 对 `counter` 的统一扣减属于目标口径修正，需在 T1 同步更新既有断言并记录变更；无物化快照。**v2.16 审视补充**：`/edges`、`/trace` 统一补租户谓词（缺省 1）；`legend` 取声明式元数据 owner（事实枚举 4 值 / 规则枚举 3 值分工，消除 yaml 与 contract 双写）；`doc_conversion_contract` 重复常量改为派生/校验。详细审视结论见 reversal-return §12.7。

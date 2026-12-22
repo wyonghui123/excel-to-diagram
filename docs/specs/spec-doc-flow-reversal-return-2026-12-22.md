@@ -1,7 +1,7 @@
 # DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）
 
 > 日期：2026-12-22
-> 状态：v2.15（S9-0 决策冻结 + S9-1 只读基础 + 前置 A1–A3 + S9-2a/S9-2c/S9-2d/S9-3/S9-4/U4-02/U5-01 已落码：`doc_flow_identity.py`、`v677` 边表结构化身份列与索引、`v678` 规则 S9 字段、`append_reversal/append_counter/append_red_ink` 追加原语、`derive()` 红字/部分冲销与退货来源守卫写路径、`derive_batch` 拒绝逆向规则防绕过、`/adjust/preview|apply` 调整命令与 `audit_logs` details、`/metrics/snapshot` 指标只读快照、`list_sources` 租户谓词、规则工作台 schema 驱动字段 + `flow_direction` 只读展示、调整面板写开关、playbook §5/§6 AC-RR 证据；销售退货试点 flag `DOC_FLOW_PILOT_SALES_RETURN` 已登记待业务元数据冻结；§11 待办细化方案含 S9-5 通用派生/调整 UI、DetailPage 追加/列表多选拆分交互、头部 ERP 竞品对照、单一事实校准及元数据驱动审视/可执行实现任务；§12 新增 Trace 与单据流展示深入分析（T1–T6 切片、additive 契约与验收，规划稿未改码））
+> 状态：v2.16（S9-0 决策冻结 + S9-1 只读基础 + 前置 A1–A3 + S9-2a/S9-2c/S9-2d/S9-3/S9-4/U4-02/U5-01 已落码：`doc_flow_identity.py`、`v677` 边表结构化身份列与索引、`v678` 规则 S9 字段、`append_reversal/append_counter/append_red_ink` 追加原语、`derive()` 红字/部分冲销与退货来源守卫写路径、`derive_batch` 拒绝逆向规则防绕过、`/adjust/preview|apply` 调整命令与 `audit_logs` details、`/metrics/snapshot` 指标只读快照、`list_sources` 租户谓词、规则工作台 schema 驱动字段 + `flow_direction` 只读展示、调整面板写开关、playbook §5/§6 AC-RR 证据；销售退货试点 flag `DOC_FLOW_PILOT_SALES_RETURN` 已登记待业务元数据冻结；§11 待办细化方案含 S9-5 通用派生/调整 UI、DetailPage 追加/列表多选拆分交互、头部 ERP 竞品对照、单一事实校准及元数据驱动审视/可执行实现任务；§12 新增 Trace 与单据流展示深入分析（T1–T6 切片、additive 契约与验收，规划稿未改码）；§12.7 完成单一事实 D1–D8/R-SF 与元数据模型驱动审视并回改 §12 正文（禁止字符串拆解身份、符号公式统一声明 owner、唯一 legacy 适配器、租户谓词、契约字段消费者闭环））
 > 依据：[spec-doc-flow-metadata-platform-2026-12-22.md](./spec-doc-flow-metadata-platform-2026-12-22.md)、[spec-doc-flow-single-fact-model-2026-11-05.md](./spec-doc-flow-single-fact-model-2026-11-05.md)、[spec-doc-flow-end-to-end-2026-11-05.md](./spec-doc-flow-end-to-end-2026-11-05.md)、[spec-doc-flow-header-trace-2026-11-12.md](./spec-doc-flow-header-trace-2026-11-12.md)
 > **单一事实优先级（v2.3 修订）**：`spec-doc-flow-single-fact-model` 的 D1–D8 / R-SF-03/04/06/07/08/12（模型目标） > 本文目标契约 > 现有代码实现。现状 `doc_flow_reversal.py` 的 `status='reversed'` 原地翻转、级联红字子边、依赖 `derive_key` 字符串前缀等，属于**尚未完全迁移的 legacy 基线**；S9 新能力不得继续扩大对这些 legacy 行为的依赖，须在 S9-0 登记并对齐/给迁移前置条件。
 
@@ -795,15 +795,16 @@
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `schema_version` | str | 固定 `"doc-flow-trace-v2"`，供前端判定字段可用性；旧消费者忽略 |
-| `legend` | object | 只读图例元数据：`edge_kinds` / `quantity_signs` / `flow_directions`（由后端 owner `doc_conversion_contract`/投影层输出，前端不硬编码枚举） |
+| `legend` | object | 只读图例元数据：`edge_kinds` / `quantity_signs` / `flow_directions`，必须从声明式元数据 owner（`doc_flow_metrics.yaml` 事实枚举/流向 + `doc_flow_schema` 字段枚举）读取并校验一致，投影层不得新写 literal 枚举；前端不硬编码枚举 |
 | `scope_mode` | str | `head_expanded` / `direct` / `line_to_head`，说明本次 scope 解析路径，便于调试与展示提示 |
 
 #### 12.2.2 聚合与分组（目标口径，覆盖 header-trace spec §4.3 在 S9 场景下的口径）
 
-- 聚合键：`(peer_bo, peer_id, peer_item, base_rule_id, pool)`。
-  - `base_rule_id = stored_rule_id.split('#', 1)[0]`（展示分组用派生值，不落库；`rule_id` 字段仍返回基名，另返回 `raw_rule_ids` 列表保留真实存储值，禁止用后缀做业务识别）。
-  - 含 `pool` 防止同对端跨池被错误合并（S9 多池场景）。
-- 数量符号**唯一公式**（迁入 `doc_flow_metrics.signed_edge_qty(edge_kind, quantity_sign, quantity)`，trace/metrics/preview/视图共用，禁止第五份副本）：
+- 聚合键：`(peer_bo, peer_id, peer_item, display_rule_id, pool)`。
+  - `display_rule_id` **只能由图关系派生**（§12.7.1 审视修订，禁止 `rule_id.split('#')` 字符串拆解）：沿 `reverses_edge_id` 上溯到根原边，取其 `rule_id`（链深上限 8，环/缺失兜底为自身 `rule_id` 并置 `orphan_compensation=true`）；legacy `#red:`/`#count:`/`#rev:` 后缀映射**仅由唯一 legacy 适配器**在读取期处理，不得成为通用身份规则。
+  - `rule_id` 仍返回存储原值，另返回 `raw_rule_ids`（实际存储 rule_id 去重集合）与 `originating_rule_id`（根原边规则，缺失时为空）。
+  - 含 `pool` 防止同对端跨池被错误合并（S9 多池场景）；`display_rule_id` 仅本次响应派生，不落库、不作幂等键/联表键。
+- 数量符号**唯一公式**（由声明式 owner `doc_flow_metrics.yaml` 的 sign 规则生成 SQL/Python 实现，入口 `doc_flow_metrics.signed_edge_qty(edge_kind, quantity_sign, quantity)`；trace/metrics/preview/消耗视图/对账全部消费同一实现，禁止第五份副本；详见 §12.7.2 修订，不得只改 trace 而留下 `SIGNED_ACTIVE_SUM_SQL`/`_MEASURE_SQL`/视图旧公式）：
 
 | `edge_kind` | `quantity_sign` | 净额符号 | 说明 |
 |---|---|---|---|
@@ -821,14 +822,15 @@
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `base_rule_id` / `raw_rule_ids` | str / list[str] | 展示基规则名 + 真实存储 rule_id 集合 |
+| `display_rule_id` / `originating_rule_id` / `raw_rule_ids` | str / str / list[str] | 图关系派生的展示分组规则名、根原边规则、真实存储 rule_id 集合 |
+| `originating_edge_id` / `orphan_compensation` | str / bool | 沿 `reverses_edge_id` 上溯到的根原边；链断/环/超深时为 `true`（只读兜底，不主导归并） |
 | `pool` | str | 所属池 |
 | `quantity` | float | 统一符号净额（公式见上表），`round(...,6)` |
 | `gross_qty` / `red_qty` / `counter_qty` / `reversal_qty` | float | 分项量（正向量、红字量、反向量、补偿量绝对值；供展示拆解，不参与守恒判定） |
 | `quantity_sign`（聚合） | 省略 | 聚合混合符号，不输出单一 sign；由分项字段解释 |
 | `edge_kinds` | list[str] | 出现的边类型（`normal/red_ink/counter/reversal`） |
 | `balanced` | bool | `abs(quantity) < ε`，保留不隐藏 |
-| `legacy` | bool | 任一边为 legacy 兼容数据（`status='reversed'` / `derive_key` 前缀 `red:/count:/rev:` / `rule_id` 含 `#red:` 且无 `biz_ref_*`） |
+| `legacy` | bool | 任一边被唯一 legacy 适配器判定为 legacy 兼容数据（判定逻辑见 `doc_flow_legacy_adapter`，投影层不得自建字符串前缀检测） |
 | `has_retired` | bool | 是否含非 active 历史边 |
 | `biz_refs` | list[object] | `{biz_ref_type, biz_ref_id, edge_kind, quantity, direction}` 去重（上限 50，超出置 `facts_truncated`） |
 | `reverses_edge_ids` | list[str] | 被补偿边 ID 列表（去重，上限 50） |
@@ -839,22 +841,24 @@
 
 #### 12.2.3 legacy 只读分类（唯一入口）
 
-后端新增只读投影模块（建议 `meta/core/doc_flow_projection.py`，纯函数、无状态/无缓存）：
+后端新增只读投影模块（建议 `meta/core/doc_flow_projection.py`，纯函数、无状态/无缓存）；legacy 判定抽到唯一只读适配器（建议 `meta/core/doc_flow_legacy_adapter.py`，§12.7.1 审视修订）：
 
-- `edge_flow_direction(edge_kind) -> 'forward'|'reverse'`
-- `edge_signed_qty(edge_kind, quantity_sign, quantity) -> float`（内部调用 `doc_flow_metrics.signed_edge_qty`，禁止复制公式）
-- `is_legacy_edge(row) -> bool`：仅 `status='reversed'`、无 `biz_ref_*` 且命中 legacy 前缀/后缀规则；S9 新写（有 `biz_ref_*`/`edge_kind`/`reverses_edge_id`）恒为 `false`
-- `project_edge(row)`：返回前端展示所需字段（不含 tenant 敏感列）
-- `project_trace_item(...)`：聚合项 + `facts/biz_refs/legacy/...`
+- `edge_flow_direction(edge_kind) -> 'forward'|'reverse'`：读取声明式 owner（`doc_flow_metrics.yaml` `flow_direction_by_edge_kind`），不得与 `doc_conversion_contract` 常量双写。
+- `edge_signed_qty(edge_kind, quantity_sign, quantity) -> float`：调用 `doc_flow_metrics.signed_edge_qty`（配置驱动唯一公式），禁止复制公式。
+- `legacy_adapter.classify_edge(row)` → `{legacy, kind, base_rule_id?}`：**唯一**识别 legacy `status='reversed'` / `derive_key` 前缀 / `#red:` 旧后缀的地方；`doc_flow_metrics`、`doc_flow_reversal` 守恒守卫、`doc_flow_projection` 均复用它，禁止新增第二套前缀判断。S9 新写（有 `biz_ref_*`/`edge_kind`/`reverses_edge_id`）恒为非 legacy。
+- `project_edge(row)`：字段列表由 `doc_flow_schema._build_edge_meta()` 派生（不得在投影/new API 中维护第二份列清单），输出展示字段（含 `signed_qty/flow_direction/legacy/unknown_kind`，不含 `tenant_id`）。
+- `project_trace_item(...)`：聚合项 + `facts/biz_refs/legacy/...`；`facts` 与 `/edges` 必须调用同一 `project_edge`（契约快照测试比对）。
+- 未知 `edge_kind`/`quantity_sign` 值：读取期不崩溃，按 sign fail-safe 计号并标 `unknown_kind=true`；写入/发布期仍 fail-closed（不得借读取容错绕过校验）。
 
-`/edges`、`/trace`、`/reversal/preview` 全部通过该模块输出 `flow_direction/legacy`，前端不得自行重算符号/legacy/流向。
+`/edges`、`/trace`、`/reversal/preview` 全部通过该模块输出 `flow_direction/legacy/signed_qty`，前端不得自行重算符号/legacy/流向；响应 DTO 字段须登记进契约快照/消费者守卫（T1 交付）。**租户隔离**：`/edges` 与 `/trace` 查询必须补 `tenant_id = 当前租户（缺省 1）` 谓词（与 metrics/`list_sources` 一致），跨租户不可见，补隔离测试。
 
 ### 12.3 `/edges` additive 扩展（支撑调整面板 scope 与下钻）
 
 - 请求保持既有 `source_bo+source_id|source_item` / `target_bo+target_id` 两种方式；新增可选：
   - `expand=true|false`（默认 `false`，保持旧契约逐字段不变）：为 `true` 时复用 `trace_records` 的 `_resolve_scope()`，接受头 BO+头 ID/行 BO+行 ID，返回同名 `expanded/line_scope/truncated/scope_mode` 字段。
   - `edge_ids=<id,id,...>`（可选，上限 200）：按精确边 ID 查询（用于 `trace.facts`/`edge_ids` 下钻）；与 scope 参数互斥，权限校验同 `/trace`。
-- 响应 `items[]` 在原有列基础上新增 `biz_ref_type/biz_ref_id/flow_direction/legacy/signed_qty`；`_EDGE_COLUMNS` 增列 `biz_ref_type/biz_ref_id`（SELECT 只读，不改表、不返回 `tenant_id`）。
+- 响应 `items[]` 在原有列基础上新增 `biz_ref_type/biz_ref_id/flow_direction/legacy/signed_qty/unknown_kind`；列清单由 `doc_flow_schema._build_edge_meta()` 派生（避免第二份 `_EDGE_COLUMNS` 漂移），`SELECT` 只读、不返回 `tenant_id`、查询补 `tenant_id` 谓词。
+- `edge_ids` 与 `expand` 共用同一租户/权限过滤；`expand` scope 解析复用 `_resolve_scope`，不复制头→行逻辑。
 - 错误码：缺过滤参数沿用 `DOC_FLOW_EDGE_FILTER_REQUIRED`；`edge_ids` 格式非法新增或复用 `DOC_FLOW_TRACE_ARGS_REQUIRED`（评审冻结）；无读权限 `DOC_FLOW_FORBIDDEN`。
 
 ### 12.4 前端展示组件契约
@@ -902,8 +906,8 @@
 
 | 切片 | 交付物 | 验收 |
 |---|---|---|
-| T1（后端投影与 trace v2） | `doc_flow_projection.py` 只读投影；`signed_edge_qty(edge_kind, sign, qty)` 统一公式（metrics/trace/preview 共用）；trace 聚合键/字段/legacy/facts；`_EDGE_COLUMNS` 增 `biz_ref_*` | 单测：counter 净额扣减、reversal 撤销红字加回、结构化 rule_id 归并到 `base_rule_id`、legacy 徽标、`facts/biz_refs` 截断、无 S9 旧库字段默认兼容、零新增写入；`test_doc_flow_metrics.py`/`test_doc_flow_trace.py` 回归通过 |
-| T2（/edges additive） | `expand=true`（复用 `_resolve_scope`）+ `edge_ids` 过滤 + 响应新增字段；权限与兼容 | 单测：头 BO+头 ID 返回行级边与 `expanded/line_scope`；旧 4 种调用逐字段不变；无权限 403；超限截断 |
+| T1（后端投影与 trace v2） | `doc_flow_projection.py` 只读投影 + `doc_flow_legacy_adapter.py` 唯一 legacy 适配器；声明式 sign 规则生成的唯一公式（metrics/trace/preview/消耗视图/Σ 共用，含视图重建/迁移方案）；trace 聚合键/字段/legacy/facts；列清单从 `_build_edge_meta()` 派生；DTO 字段消费者守卫 | 单测：counter 净额扣减、reversal 撤销红字加回、`display_rule_id` 按 `reverses_edge_id` 归并（含链断/环 `orphan_compensation`）、**禁止 split('#') 的静态守卫**、legacy 徽标仅经适配器、`facts/biz_refs` 截断、无 S9 旧库字段默认兼容、跨租户不可见、零新增写入；视图/metrics/trace 同口径对比；旧公式引用清零扫描；`test_doc_flow_metrics.py`/`test_doc_flow_trace.py` 回归通过 |
+| T2（/edges additive） | `expand=true`（复用 `_resolve_scope`）+ `edge_ids` 过滤 + 响应新增字段；租户谓词/权限/兼容；与 trace.facts 共用 `project_edge` | 单测：头 BO+头 ID 返回行级边与 `expanded/line_scope`；旧 4 种调用逐字段不变；facts 与 `/edges` 字段快照一致；跨租户隔离；无权限 403；超限截断 |
 | T3（TracePanel） | S9 列/徽标/分项/legacy/平衡行/`facts` 下钻/错误空态/去重请求 | Vitest：加载/错误含 fix_hint/空态/结构化红字净额/legacy 只读/展开明细不请求 `/edges`；旧 trace 字段回归 |
 | T4（AdjustPanel + DetailPage） | 头→行边列表、调整规则选择与 tier 映射、payload 预览提交同构、成功刷新、`writeEnabled` 能力驱动与真实 disabled 文案、退货引导 | Vitest：头级详情页能选行边；无 red/counter 规则时禁用并给原因；提交 payload 含正确规则与档位；成功后重新拉取/显示结果；legacy 不可选；写开关关闭只读原因正确 |
 | T5（PreviewPanel + RuleWorkbench） | 多目标追溯、旧结果清理、issues 去重、loading；schema widget/分组/JSON 就校 | Vitest：多目标逐个追溯；重新预览清空旧结果；JSON 非法即时禁用；textarea 渲染；无硬编码枚举 |
@@ -919,4 +923,43 @@
 | Q-T2 | `counter` 净额是否统一按扣减展示（影响 trace 旧断言）？ | 统一扣减（S-RR-02/§5.5 目标口径），在 T1 更新断言并记录变更 |
 | Q-T3 | 调整写入口的 `writeEnabled` 能力来源：effective rule `rule_permissions` + 写开关，还是独立 `/capabilities`？ | 优先复用 effective DTO 权限/开关字段；没有则新增只读 capabilities 端点，禁止前端硬编码 |
 | Q-T4 | 多目标组追溯展示是逐目标请求 `/trace` 还是后端 `/trace` 支持批量 `ids`？ | 首期前端逐目标调用（数量小、零后端改动）；后续如多目标常见再评估批量 |
-| Q-T5 | `legend` 是否由后端投影层常量输出，还是复用 schema/contract 元数据？ | 由后端投影层引用 owner 常量输出，前端只消费，不复制枚举 |
+| Q-T5 | `legend` 是否由后端投影层常量输出，还是复用 schema/contract 元数据？ | **v2.16 审视修订：必须引用声明式 owner**（`doc_flow_metrics.yaml` 事实枚举/流向 + `doc_flow_schema`/`doc_flow_rule.yaml` 字段枚举），并加枚举三方一致性守卫；禁止投影层自写 literal 或 contract/yaml 双 owner；前端只消费 |
+
+### 12.7 单一事实与元数据模型驱动审视结论（v2.16，2026-12-23，只读审视；已回改 §12 正文）
+
+> 审视基准：`spec-doc-flow-single-fact-model-2026-11-05.md` D1–D8 / R-SF-03/04/06/07/08/12，`spec-doc-flow-metadata-platform-2026-12-22.md` 四原则（声明可执行、字段有消费者、读写 fail-closed、代码扩展只做代码）。§12 v2.15 原稿有 6 处违反/滑向“第二公式、第二身份、第二适配器/第二 owner”，逐条修订如下。
+
+#### 12.7.1 单一事实审视（D1–D8）
+
+| 判据 | 原稿表现 | 结论 | 修订落点 |
+|---|---|---|---|
+| D1/D3/R-SF-03/04 边为不可变事实、冲销追加 | trace 计划只读投影，无写入/无原地改状态 | 符合；补充：**不可把 `display_rule_id/originating_rule_id` 落库或作为幂等/唯一键**，仅响应内派生 | §12.2.2 |
+| D4 每数量单一权威（边存分配量） | trace 用边数量汇总而非读目标单/计划行 | 符合；补充前端不得二次计算净额，只展示后端 `signed_qty` | §12.4.1 |
+| D5/R-SF-06/08 身份结构化，不靠字符串前缀 | **违反**：原稿 `base_rule_id = stored_rule_id.split('#',1)[0]` 属于新展示层字符串拆身份，且 legacy `#red:` 与结构化 `#ref:` 混用同一套解析 | 改为图关系派生：沿 `reverses_edge_id` 上溯根原边取 `rule_id`；环/链断/超深 fail-safe 标 `orphan_compensation`；legacy 后缀映射只允许出现在唯一适配器 | §12.2.2、§12.2.3、T1 静态守卫 |
+| D7 规则语义元数据化、`flow_direction` 派生只读 | 原稿仅说投影层输出，但现状已有 `doc_flow_metrics.yaml:flow_direction_by_edge_kind` 与 `doc_conversion_contract.FLOW_DIRECTION_BY_EDGE_KIND` **双 owner**；再加投影层会成第三份 | 冻结声明式 yaml 为 owner；contract 常量改为由 yaml 派生/校验或删除；投影/前端仅消费 | §12.2.1、§12.2.3、§12.7.2 |
+| R-SF-07/G5 消耗量公式单一实现 | **违反**：原稿只改 `signed_edge_qty` 签名，未列现状多处旧公式：`SIGNED_ACTIVE_SUM_SQL`、`pool_consumed_sql`、`_MEASURE_SQL['signed_quantity']`、`_build_consumed_view_meta()` 视图定义、preview 仅查 `quantity_sign='normal'` 原边；只改 trace 会留 4+ 份副本，且 `counter` 在 consumed/view 仍计正 | 符号语义声明化：`doc_flow_metrics.yaml` 声明 `sign_by_edge_kind`（normal:+、red_ink:−、counter:−、reversal:按 sign 反号），由唯一 SQL 表达式生成器与 Python 求值器共享；调用点清单进 T1 验收；消耗视图定义变更需同步/迁移重建（新增迁移编号顺延，不改边数据） | §12.2.2、T1、§12.7.2 |
+| R-SF-12 追溯按图遍历、不加固定视图 | `/trace` 既有多跳 scope；新聚合以图关系归并比字符串拆更符合图遍历 | 符合；补充 `display_rule_id` 解析批量取根边（禁止 N+1），缺失原边不报错只标记 | §12.2.2 |
+| 唯一 legacy 适配器（§0.4 / 元数据平台） | **滑向第二适配器**：现状 legacy 识别散落 `doc_flow_metrics`（legacy_reversed/filters）、`doc_flow_reversal._legacy_red_sum`、`doc_flow_preview`（normal-only 假定）；原稿再加 `projection.is_legacy_edge` 会成为第 4 处 | 新增唯一 `doc_flow_legacy_adapter.py`（只读），现有 legacy 判定逐步迁入并复用；投影/展示不得自建前缀判断；legacy 只读不参与新写/归并身份 | §12.2.3、T1、§12.7.2 |
+| 单一租户事实边界 | **缺口**：现状 `/edges`、`/trace` 查询均无 `tenant_id` 谓词（此前仅修了 `list_sources` join），跨租户边可能被展示；与 metrics 的租户过滤不一致 | 只读查询统一补当前租户谓词（缺省 1），`expand/edge_ids/facts` 同路径生效；补跨租户隔离测试；不改边表 | §12.2.3、§12.3、T1/T2 |
+| 不落第二事实源/无物化缓存 | `facts` 为同次 SQL 的内存投影；`legend/display_rule_id` 响应派生 | 符合；T1 约束不得新增表/物化视图/跨请求缓存，`facts` 超限只截断+下钻，不落库 | §12.2.2、§12.5 合并门禁 |
+
+#### 12.7.2 元数据模型驱动审视（四原则）
+
+| 原则 | 现状/原稿问题 | 审视结论与修订 |
+|---|---|---|
+| 声明可执行（枚举/公式/语义来自元数据，代码只做通用执行） | 1) 事实 `edge_kind` 有 4 值（含 `reversal`）而规则 `edge_kind` 有 3 值（normal/red_ink/counter），现状散布于 `doc_conversion_contract.EDGE_KINDS`、`doc_flow_rule.yaml:enum_values`、`doc_flow_metrics.yaml` filters、本次新增 `legend`；2) `flow_direction_by_edge_kind` 在 yaml 与 contract 双写；3) 符号公式 SQL/Python 多处手写 | **冻结 owner 分工**：事实枚举+流向+sign 规则 owner = `doc_flow_metrics.yaml`（可执行声明）；规则字段枚举 owner = `doc_flow_rule.yaml`（3 值，须为事实枚举子集）；`doc_conversion_contract` 常量改为从 owner 读取/校验或删除重复；`doc_flow_projection.legend` 只能投影上述元数据；新增守卫测试断言 规则枚举⊆事实枚举、流向映射键==事实枚举、schema/config/legend 一致；符号公式由配置生成唯一 SQL 表达式+Python 求值器 |
+| 字段有消费者（新增字段必须声明+有下游消费） | 原稿新增 `schema_version/legend/scope_mode/display_rule_id/*_qty/edge_kinds/biz_refs/reverses_edge_ids/facts/orphan_*` 等字段，但未登记契约快照/消费者矩阵；`facts` 与 `/edges` 有双投影风险；`_EDGE_COLUMNS` 手写清单与 schema 字段清单并存 | T1 需提交 trace/edge DTO 契约快照（字段/类型/默认值/上限）与消费者对照（TracePanel/AdjustPanel/PreviewPanel/测试）；前端必须消费 `signed_qty/legend/legacy` 等派生字段；`_EDGE_COLUMNS` 改由 `doc_flow_schema._build_edge_meta()` 派生；`facts` 与 `/edges` 共用 `project_edge` 并以快照测试比对；未登记/无消费者的字段不得进响应 |
+| 读写 fail-closed | 未知 `edge_kind/sign` 若静默按正数会误导净额；`display_rule_id` 链断/环可能错归并；删除/升级旧视图公式存在漂移风险 | 写入/发布期枚举与元数据闭环保持 fail-closed；读取期未知值按 sign fail-safe 并标 `unknown_kind=true`/告警字段（不崩、不伪装已知）；`display_rule_id` 环/超深/缺根边标 `orphan_compensation=true` 且不跨组错误合并；视图重建/迁移须有 verify（断言新公式生效、旧库可升级、不改边数据） |
+| 代码扩展只做代码（新增 BO/字段/规则不改投影/视图 SQL） | 原聚合若用字符串拆 `rule_id` 或按 BO 特判即破坏通用性；`facts` 若对特定 BO 加分支同样违规 | `doc_flow_projection` 必须 BO 无关、无域分支；`display_rule_id` 走通用 `reverses_edge_id` 图关系；新增 BO/规则只需元数据即可被 trace 投影展示（T1 验收加 1 个通用性用例或复用 R-SF-12 AC-SF-11） |
+
+#### 12.7.3 对 §12 正文的修订清单（已回改）
+
+1. §12.2.2 聚合键由 `base_rule_id`（字符串 split）改为 `display_rule_id`（`reverses_edge_id` 图关系派生），新增 `originating_rule_id/originating_edge_id/orphan_compensation`，`raw_rule_ids` 保留真实存储值；禁止 `split('#')` 作为身份/分组逻辑（仅 legacy 适配器内部可做映射）。
+2. §12.2.2 符号公式改为声明式 owner `doc_flow_metrics.yaml:sign_by_edge_kind` 生成唯一 SQL/Python 实现；补充调用点清单（`SIGNED_ACTIVE_SUM_SQL`、`pool_consumed_sql`、`_MEASURE_SQL.signed_quantity`、消耗视图定义、metrics/trace/preview），视图定义变更纳入迁移+verify；不随之切换的话 T1 不通过。
+3. §12.2.1 `legend` 改由声明式 owner 读取；明确事实枚举（4 值）与规则枚举（3 值）owner 分工，消除 yaml/contract 双写，新增枚举一致性守卫。
+4. §12.2.3 新增唯一 `doc_flow_legacy_adapter.py`；投影层/展示层不再自建 legacy 前缀检测；现有散落 legacy 判定迁入复用。
+5. §12.2.3/§12.3 `/edges` 与 `/trace` 统一补租户谓词（缺省 1），`expand/edge_ids/facts` 同路径生效；列清单从 `doc_flow_schema` 派生；`facts` 与 `/edges` 共用 `project_edge`，补 DTO 契约快照与消费者守卫。
+6. §12.4 前端枚举/状态只消费 `legend`/schema/contract，不得在 Vue 维护第二份枚举/符号映射；展示直接使用后端 `signed_qty/flow_direction/legacy`。
+7. §12.5 T1/T2 验收新增：图关系归并及链断/环用例、禁止 split 静态守卫、视图/metrics/trace 同口径对比、旧公式引用清零扫描、跨租户隔离、DTO 快照/消费者守卫、未知值只读兜底；§12.6 Q-T5 更新为声明式 owner。
+
+**审视结论**：v2.16 修订后，§12 满足单一事实（边唯一事实、图关系而非字符串做归并、唯一符号公式、唯一 legacy 适配器、租户边界统一）与元数据驱动（枚举/流向/符号声明化且单 owner、字段声明+消费者闭环、读写 fail-closed、通用无 BO 特判）。仍未改码；T1 起按修订后的验收项执行。
