@@ -1082,6 +1082,37 @@ class RulePackageDeliveryService:
                         '不在合并后码表中（包内未携带且当前租户/平台无该码表）'
                         % (row.get('rule_id') or '', target_field, code_text))
 
+    def _validate_doc_conversion_hooks(self, baseline: Mapping[str, Any]) -> None:
+        """S5-03：规则 hook 引用必须命中对应 kind 注册项；包仅携带 ID、不携带代码。"""
+        from meta.core.doc_flow_runtime_hooks import (
+            DocFlowHookError, FIELD_STAGE, STAGE_KIND,
+            assert_no_script_payload, ensure_builtin_hooks,
+            is_registered_hook,
+        )
+        ensure_builtin_hooks()
+        for component in baseline.get('components') or ():
+            if component.get('kind') != 'doc_conversion':
+                continue
+            payload = component.get('payload') or {}
+            for row in payload.get('doc_flow_rule') or ():
+                rule_id = str(row.get('rule_id') or '')
+                try:
+                    assert_no_script_payload(row)
+                except DocFlowHookError as exc:
+                    raise PackageDeliveryError(
+                        PACKAGE_COMPONENT_VALIDATION_FAILED,
+                        'doc_conversion 规则 %s 禁止携带可执行代码载荷: %s'
+                        % (rule_id, exc.message)) from exc
+                for field, stage in FIELD_STAGE.items():
+                    hook_id = str(row.get(field) or '').strip()
+                    if hook_id and not is_registered_hook(
+                            hook_id, stage=stage):
+                        raise PackageDeliveryError(
+                            PACKAGE_COMPONENT_VALIDATION_FAILED,
+                            'doc_conversion 规则 %s 的 %s=%r 未在注册表以 '
+                            'kind=%s 注册（包仅携带 hook ID，不携带代码）'
+                            % (rule_id, field, hook_id, STAGE_KIND[stage]))
+
     def plan_import(self, manifest: Mapping[str, Any], *, tenant_id: Any,
                     env: str = 'default',
                     existing_rows: Optional[Mapping[str, Any]] = None,
@@ -1098,6 +1129,7 @@ class RulePackageDeliveryService:
         baseline = prepared['baseline_manifest']
         tenant_key = int(tenant_id or 0)
         self._validate_doc_conversion_lookup_refs(baseline, tenant_key)
+        self._validate_doc_conversion_hooks(baseline)
         warnings: List[str] = []
         push_whitelist: List[str] = []
         removed_components: List[str] = []

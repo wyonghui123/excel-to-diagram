@@ -6,7 +6,8 @@
   · 源/目标 BO、单据类型/行类型约束（校验 type_definitions 当前租户有效行）、
     字段映射/公式/分拆/合并/过滤条件的声明期校验（复用既有表达式 owner
     ``safe_expr_evaluator.validate_expression`` 与 ``rule_predicate``，禁止第二套 AST/脚本）；
-  · hook 引用解析到 ``rule_extensions`` 注册项（kind=doc_flow_hook），拒绝任意字符串；
+  · hook 引用解析到 ``rule_extensions`` 对应 kind 注册项（doc_flow_check_hook /
+    doc_flow_map_hook / doc_flow_create_hook，兼容旧 doc_flow_hook），拒绝任意字符串；
   · 发布/租户覆盖：平台默认（tenant_id=0）+ 租户覆盖（tenant_id>0），
     经 store 幂等 upsert；租户覆盖发布前必须通过校验（无效配置阶段拒绝）。
 
@@ -20,7 +21,6 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from meta.core.rule_extensions import DEFAULT_EXTENSION_REGISTRY, RuleExtensionError
 
 #: 转单方向 owner 词表（下推/拉单）
 DIRECTIONS: Tuple[str, ...] = ('push', 'pull')
@@ -31,41 +31,13 @@ MERGE_STRATEGIES: Tuple[str, ...] = ('sum', 'first', 'last', 'max', 'min', 'coun
 #: 平台默认规则租户（平台默认 = 0，租户覆盖 > 0）
 PLATFORM_RULE_TENANT_ID = 0
 
-#: 单据流 hook 注册项（kind=doc_flow_hook）；规则 hook 列只能引用这些已注册 ID
-DOC_FLOW_HOOK_IDS: Tuple[str, ...] = (
-    'doc_flow.hook.check',
-    'doc_flow.hook.map',
-    'doc_flow.hook.create',
-)
-
-_BUILTIN_HOOK_SPECS: Tuple[Dict[str, Any], ...] = (
-    {
-        'extension_id': 'doc_flow.hook.check',
-        'kind': 'doc_flow_hook',
-        'version': '1.0.0',
-        'owner': 'doc_flow_mapping_hooks',
-        'capabilities': ('check',),
-        'contract': {'hook': 'check', 'stage': 'pre_derive',
-                     'purpose': '转单派生前置校验钩子'},
-    },
-    {
-        'extension_id': 'doc_flow.hook.map',
-        'kind': 'doc_flow_hook',
-        'version': '1.0.0',
-        'owner': 'doc_flow_mapping_hooks',
-        'capabilities': ('map',),
-        'contract': {'hook': 'map', 'stage': 'mapping',
-                     'purpose': '转单字段映射钩子'},
-    },
-    {
-        'extension_id': 'doc_flow.hook.create',
-        'kind': 'doc_flow_hook',
-        'version': '1.0.0',
-        'owner': 'doc_flow_mapping_hooks',
-        'capabilities': ('create',),
-        'contract': {'hook': 'create', 'stage': 'post_create',
-                     'purpose': '转单创建后置钩子'},
-    },
+#: 单据流 hook 注册与执行 owner（L25 S5）；本契约只做发布期校验接线
+from meta.core.doc_flow_runtime_hooks import (  # noqa: E402
+    BUILTIN_HOOK_IDS as DOC_FLOW_HOOK_IDS,
+    FIELD_STAGE as _HOOK_FIELD_STAGE,
+    STAGE_KIND as _HOOK_STAGE_KIND,
+    ensure_builtin_hooks,
+    is_registered_hook,
 )
 
 #: 规则的可选约束字段（空 = 不限）
@@ -84,23 +56,6 @@ class DocConversionConfigError(ValueError):
         self.rule_id = rule_id or ''
         self.field = field or ''
         super().__init__('[%s] %s: %s' % (code, self.rule_id or '-', message))
-
-
-def ensure_builtin_hooks() -> None:
-    """幂等注册内置单据流 hook 到 rule_extensions（启动/校验前调用）。"""
-    for raw in _BUILTIN_HOOK_SPECS:
-        if DEFAULT_EXTENSION_REGISTRY.get(raw['extension_id']) is None:
-            DEFAULT_EXTENSION_REGISTRY.register(raw)
-
-
-def is_registered_hook(hook_id: Any) -> bool:
-    """hook 标识是否解析到 rule_extensions 已启用的 doc_flow_hook 注册项。"""
-    ensure_builtin_hooks()
-    text = str(hook_id or '').strip()
-    if not text:
-        return True  # 空 = 未使用 hook
-    spec = DEFAULT_EXTENSION_REGISTRY.get(text)
-    return bool(spec is not None and spec.kind == 'doc_flow_hook' and spec.enabled)
 
 
 def _coerce_json_value(value: Any, expected_type: type) -> Any:
@@ -166,7 +121,9 @@ def validate_rule_definition(rule: Dict[str, Any], *,
       6. split_key / merge_key 字段存在；split 与 merge 字段为列表；
       7. 类型约束（source_doc_type/target_doc_type/source_line_type/target_line_type）
          在 type_definitions 当前租户有效（提供 data_source 时校验）；
-      8. check_hook/map_hook/create_hook 须解析到 rule_extensions 注册项。
+      8. check_hook/map_hook/create_hook 须解析到 rule_extensions 对应 kind
+         注册项（doc_flow_check_hook / doc_flow_map_hook / doc_flow_create_hook，
+         兼容旧 kind doc_flow_hook），否则 DOC_FLOW_HOOK_UNAVAILABLE。
     """
     errors: List[Dict[str, Any]] = []
 
@@ -314,14 +271,17 @@ def validate_rule_definition(rule: Dict[str, Any], *,
                 '%s=%r 不在租户 %d 的 type_definitions(%s/%s) 有效行'
                 % (field_name, code, eff_tenant, scope_bo, level))
 
-    # hook 引用必须解析到 rule_extensions 注册项（拒绝任意字符串）
+    # [L25 S5] hook 引用必须解析到 rule_extensions 对应 kind 的注册项（fail-closed）
     ensure_builtin_hooks()
     for hook_field in ('check_hook', 'map_hook', 'create_hook'):
         hook_id = str(rule.get(hook_field) or '').strip()
-        if hook_id and not is_registered_hook(hook_id):
-            add('DOC_CONVERSION_HOOK_UNKNOWN', hook_field,
-                '%s=%r 未解析到 rule_extensions 注册项（doc_flow_hook）'
-                % (hook_field, hook_id))
+        if not hook_id:
+            continue
+        stage = _HOOK_FIELD_STAGE[hook_field]
+        if not is_registered_hook(hook_id, stage=stage):
+            add('DOC_FLOW_HOOK_UNAVAILABLE', hook_field,
+                '%s=%r 未在 rule_extensions 以 kind=%s 注册（或已禁用/与阶段不匹配）'
+                % (hook_field, hook_id, _HOOK_STAGE_KIND[stage]))
 
     # L25 S2：高级校验（pool/BO 引用/类型兼容/lookup 存在/旧 merge 字段/重复规则）
     from meta.core.doc_flow_rule_validation import validate_advanced_rule

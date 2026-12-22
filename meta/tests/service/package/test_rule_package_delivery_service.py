@@ -1525,6 +1525,65 @@ def test_doc_rule_referencing_missing_lookup_rejected_at_plan(db):
     assert _count(db, 'SELECT COUNT(*) FROM package_deployments') == 0
 
 
+def test_doc_rule_hook_reference_fail_closed_and_registered_ok(db):
+    """[L25 S5-03] 包只携带 hook ID：缺注册项 plan fail-closed；已注册可 apply。"""
+    from meta.core.doc_flow_runtime_hooks import (
+        register_runtime_hook, unregister_runtime_hook,
+    )
+
+    svc = RulePackageDeliveryService(db.ds)
+    missing_manifest = cp.build_package_manifest(
+        package_code='acme.cd4.hook.bad', publisher='acme', version='1.0.0',
+        scope='*', components=[
+            cp.seal_component(
+                'type_dictionary', 'types', {'type_definition': [_type_row()]}),
+            cp.seal_component(
+                'doc_conversion', 'docs', {
+                    'doc_flow_rule': [_doc_rule(
+                        rule_id='cd4_hook_missing',
+                        check_hook='s5.pkg.missing.hook')],
+                }),
+        ])
+    with pytest.raises(PackageDeliveryError) as exc_info:
+        svc.plan_import(missing_manifest, tenant_id=101)
+    assert exc_info.value.code == PACKAGE_COMPONENT_VALIDATION_FAILED
+    assert 's5.pkg.missing.hook' in exc_info.value.message
+    assert _count(
+        db,
+        "SELECT COUNT(*) FROM doc_flow_rule WHERE tenant_id = 101") == 0
+    assert _count(db, 'SELECT COUNT(*) FROM package_deployments') == 0
+
+    ext_id = 's5.pkg.check.ok'
+    register_runtime_hook(
+        ext_id, stage='check',
+        fn=lambda ctx: {'allowed': True, 'issues': []})
+    try:
+        ok_manifest = cp.build_package_manifest(
+            package_code='acme.cd4.hook.ok', publisher='acme', version='1.0.0',
+            scope='*', components=[
+                cp.seal_component(
+                    'type_dictionary', 'types',
+                    {'type_definition': [_type_row()]}),
+                cp.seal_component(
+                    'doc_conversion', 'docs', {
+                        'doc_flow_rule': [_doc_rule(
+                            rule_id='cd4_hook_ok', check_hook=ext_id)],
+                    }),
+            ])
+        plan = svc.plan_import(ok_manifest, tenant_id=101)
+        assert plan['disposition_counts'] == {'insert': 2}
+        applied = svc.apply_import(
+            ok_manifest, tenant_id=101,
+            approval_env={'APPROVED_PACKAGE_INSTALL': '1'})
+        assert applied['applied'] is True
+        assert _count(
+            db,
+            "SELECT COUNT(*) FROM doc_flow_rule WHERE tenant_id = 101 "
+            "AND rule_id = 'cd4_hook_ok' AND check_hook = '%s'" % ext_id) == 1
+    finally:
+        unregister_runtime_hook(ext_id)
+
+
 # --- P2 PG 兼容（批 52）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest
 

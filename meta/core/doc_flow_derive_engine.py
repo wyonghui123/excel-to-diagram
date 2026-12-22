@@ -6,15 +6,18 @@
     derive(app_ds, platform_ds, rule_id, source_id, source_item=...,
            quantity=..., target_data={...}, derived_by=...)
 
-单事务五步（F5：app_ds 单库，绝不跨库）::
+单事务管线（F5：app_ds 单库，绝不跨库；[L25 S5] 顺序为 spec §4.3 唯一真源）::
 
     BEGIN
       1. check   源行存在 + 数量充足性（Σ 校验兜底，见下）
-      2. map     字段映射：引用类 *_id + 规则声明字段（copied_fields）直拷
-                 + target_data 覆盖 + 目标数量字段写派生量
-      3. create  写目标单行（直写 INSERT——不复用 _do_create，见"实现裁定"）
-      4. edge    写边（7 元组 + quantity + rule_id + derived_at/by，status=active）
-      5. Σ 校验  active 正向 − active 红字 ≤ 源行数量，违反 → 整体回滚
+      2. hook    check_hook（若声明，只读校验；拒绝 → 零写入）
+      3. map     字段映射：引用类 *_id + copied_fields 直拷 + field_map
+                 + transform/lookup_ref + target_data + 数量派生
+      4. hook    form_services（S7 预留顺序位）→ map_hook（白名单复验覆盖）
+      5. create  写目标单行（直写 INSERT——不复用 _do_create，见"实现裁定"）
+      6. edge    写边（7 元组 + quantity + rule_id + derived_at/by，status=active）
+      7. Σ 校验  active 正向 − active 红字 ≤ 源行数量，违反 → 整体回滚
+      8. hook    create_hook（目标行存在后事务内 patch；失败 → 整体回滚）
     COMMIT
 
 实现裁定（对 spec §6.2/§6.3 的落地细化，已记入 spec v1.1）:
@@ -89,6 +92,33 @@ class DeriveResult:
     applied: bool = True
     #: [M4 2026-11-16] 字段级钩子错误（transform / lookup），不阻断整行
     errors: List[Dict[str, Any]] = field(default_factory=list)
+    #: [L25 S5] 本次派生执行的 code hook 追踪（check/map/create）
+    hooks: List[Dict[str, Any]] = field(default_factory=list)
+
+
+def _hook_tenant_id(rule: Dict[str, Any]) -> int:
+    """hook 租户上下文：优先当前租户上下文，缺失回退规则租户（默认 0）。"""
+    try:
+        from meta.core.tenant_context import current_tenant_id
+        current = current_tenant_id()
+    except Exception:  # noqa: BLE001 - 无租户上下文
+        current = None
+    for candidate in (current, rule.get("tenant_id")):
+        if candidate in (None, ""):
+            continue
+        try:
+            return int(candidate)
+        except (TypeError, ValueError):
+            continue
+    return 0
+
+
+def _hook_derive_error(exc: Exception) -> "DocFlowDeriveError":
+    """把 hook 稳定错误码转引擎错误（不丢失 code/message）。"""
+    return DocFlowDeriveError(
+        getattr(exc, "code", "DOC_FLOW_HOOK_ERROR") or "DOC_FLOW_HOOK_ERROR",
+        getattr(exc, "message", None) or str(exc),
+    )
 
 
 def _num(value: Any) -> float:
@@ -462,7 +492,48 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
                                   existing_edge_id, existing_item,
                                   quantity=qty, target_item=existing_item)
 
-    # ── 3. map + create：直拷 → 改名 → 静态覆盖 → 数量默认 ───────────────
+    # ── 2.5 [L25 S5] check_hook：创建前只读校验（可拒绝，零写入）──────────
+    hook_tenant_id = _hook_tenant_id(rule)
+    hook_source = {
+        "bo": source_bo_id, "id": source_id,
+        "item": source_item, "values": dict(source_vals),
+    }
+    hook_head = (
+        {"bo": edge_target_bo, "id": edge_target_id}
+        if edge_target_bo is not None else {}
+    )
+    hook_trace: List[Dict[str, Any]] = []
+    check_hook_id = str(rule.get("check_hook") or "").strip()
+    if check_hook_id:
+        from meta.core.doc_flow_runtime_hooks import (
+            DocFlowHookError, HookContext, run_check_hook,
+        )
+        try:
+            check_result = run_check_hook(
+                check_hook_id,
+                HookContext(
+                    stage="check", rule=rule, tenant_id=hook_tenant_id,
+                    source=hook_source, head=hook_head,
+                    target={"bo": target_bo_id,
+                            "line_bo": rule.get("target_line_bo") or ""},
+                    derived_by=derived_by, now=now),
+                tenant_id=hook_tenant_id,
+            )
+        except DocFlowHookError as exc:
+            raise _hook_derive_error(exc) from exc
+        if check_result is not None:
+            hook_trace.append(check_result)
+            if not check_result.get("allowed"):
+                issues = check_result.get("issues") or []
+                first = issues[0] if issues else {}
+                raise DocFlowDeriveError(
+                    "DOC_FLOW_CHECK_REJECTED",
+                    "check_hook %s 拒绝派生: %s"
+                    % (check_hook_id, first.get("message")
+                       or first.get("code") or "allowed=false"),
+                )
+
+    # ── 3. map + create：直拷 → 改名 → 声明式变换 → map_hook → 数量默认 ──
     if exact_idem and attach_target_id is not None:
         target_id = attach_target_id
     else:
@@ -470,6 +541,39 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
             rule, plan, source_vals, target_obj, qty, target_data,
             hooks, hook_ctx, hook_errors,
         )
+        # ── 3.5 form_services（spec §4.9.4，S7 落地；此处预留唯一顺序位）──
+        # ── 3.6 [L25 S5] map_hook：声明式映射后覆盖/补充（字段白名单复验）──
+        map_hook_id = str(rule.get("map_hook") or "").strip()
+        if map_hook_id:
+            from meta.core.doc_flow_runtime_hooks import (
+                DocFlowHookError, HookContext, run_map_hook,
+            )
+            field_by_col = {
+                f.db_column: f.id for f in target_obj.get_persistent_fields()
+            }
+            candidate_fields = {
+                field_by_col.get(col, col): value
+                for col, value in row_data.items()
+            }
+            try:
+                map_result = run_map_hook(
+                    map_hook_id,
+                    HookContext(
+                        stage="map", rule=rule, tenant_id=hook_tenant_id,
+                        source=hook_source, head=hook_head,
+                        target={"bo": target_bo_id,
+                                "line_bo": rule.get("target_line_bo") or "",
+                                "fields": candidate_fields},
+                        derived_by=derived_by, now=now),
+                    target_obj, tenant_id=hook_tenant_id,
+                )
+            except DocFlowHookError as exc:
+                raise _hook_derive_error(exc) from exc
+            if map_result is not None:
+                hook_trace.append({
+                    k: v for k, v in map_result.items() if k != "db_values"
+                })
+                row_data.update(map_result.get("db_values") or {})
         if fk_column is not None:                        # 头行模式：归属外键
             row_data[fk_column] = fk_value
             line_field = target_obj.get_field("line_no")
@@ -481,6 +585,15 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
             f = target_obj.get_field(audit_col)
             if f is not None and f.db_column not in row_data:
                 row_data[f.db_column] = now
+        if map_hook_id:
+            from meta.core.doc_flow_runtime_hooks import (
+                DocFlowHookError, check_required_fields,
+            )
+            try:
+                check_required_fields(
+                    target_obj, row_data, stage="map", hook_id=map_hook_id)
+            except DocFlowHookError as exc:
+                raise _hook_derive_error(exc) from exc
         target_id = app_ds.insert(target_table, row_data)
         if target_id is None:
             raise DocFlowDeriveError(
@@ -547,6 +660,65 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
             ),
         )
 
+    # ── 6. [L25 S5] create_hook：目标行存在后事务内 patch（失败整单回滚）──
+    create_hook_id = str(rule.get("create_hook") or "").strip()
+    if create_hook_id:
+        from meta.core.doc_flow_runtime_hooks import (
+            DocFlowHookError, HookContext, run_create_hook,
+        )
+        if edge_target_bo is None:
+            header_obj, header_id = target_obj, target_id
+            line_obj, line_id = None, None
+        else:
+            from meta.core.models import registry
+            header_obj = registry.get(rule["target_bo"])
+            header_id = edge_target_id
+            line_obj, line_id = target_obj, target_id
+        try:
+            create_result = run_create_hook(
+                create_hook_id,
+                HookContext(
+                    stage="create", rule=rule, tenant_id=hook_tenant_id,
+                    source=hook_source, head=hook_head,
+                    target={
+                        "bo": rule["target_bo"],
+                        "line_bo": rule.get("target_line_bo") or "",
+                        "row_bo": target_obj.id,
+                        "row_id": target_id,
+                        "header_id": header_id,
+                        "line_id": line_id,
+                        "edge_id": edge_id,
+                    },
+                    derived_by=derived_by, now=now),
+                header_obj=header_obj, header_id=header_id,
+                line_obj=line_obj, line_id=line_id,
+                tenant_id=hook_tenant_id,
+            )
+        except DocFlowHookError as exc:
+            raise _hook_derive_error(exc) from exc
+        if create_result is not None:
+            hook_trace.append({
+                k: v for k, v in create_result.items() if k != "patches"
+            })
+            for patch in create_result.get("patches") or []:
+                db_values = patch.get("db_values") or {}
+                if not db_values:
+                    continue
+                try:
+                    updated = app_ds.update(
+                        patch["table"], patch["id"], db_values)
+                except Exception as exc:  # noqa: BLE001 - patch 失败回滚整单
+                    raise DocFlowDeriveError(
+                        "DOC_FLOW_HOOK_PATCH_INVALID",
+                        "create_hook %s patch 写入失败: %s"
+                        % (create_hook_id, exc)) from exc
+                if updated is False:
+                    raise DocFlowDeriveError(
+                        "DOC_FLOW_HOOK_PATCH_INVALID",
+                        "create_hook %s patch 目标行不存在: %s.%s"
+                        % (create_hook_id, patch.get("table"),
+                           patch.get("id")))
+
     return DeriveResult(
         edge_id=edge_id, target_id=target_id, replay=False,
         source_qty=state.source_qty, consumed_qty=state.consumed_qty,
@@ -556,6 +728,7 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
         target_item=ed_item,
         quantity=qty,
         errors=hook_errors,
+        hooks=hook_trace,
     )
 
 

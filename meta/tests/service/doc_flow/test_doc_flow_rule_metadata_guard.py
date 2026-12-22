@@ -34,11 +34,14 @@ def test_known_dead_fields_are_explicit_with_target_slice():
     assert set(dead) == {
         "source_doc_type", "target_doc_type", "source_line_type",
         "target_line_type", "merge_key", "merge_strategy",
-        "check_hook", "map_hook", "create_hook",
     }
-    assert all(meta["target_slice"] in {"S5", "S7"} for meta in dead.values())
+    assert all(meta["target_slice"] == "S7" for meta in dead.values())
     assert "merge_strategy" in dead and dead["merge_strategy"]["target_slice"] == "S7"
-    assert "map_hook" in dead and dead["map_hook"]["target_slice"] == "S5"
+    # [L25 S5] 三类 code hook 已接入引擎/服务，不再是死字段
+    for hook_field in ("check_hook", "map_hook", "create_hook"):
+        info = fields.classify_field(hook_field)
+        assert info["status"] == "consumed"
+        assert "engine" in info["consumers"] and "hooks" in info["consumers"]
 
 
 def test_schema_store_columns_and_ddl_are_aligned():

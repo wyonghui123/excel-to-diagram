@@ -25,6 +25,7 @@ CONSUMER_OWNERS: Dict[str, str] = {
     'api': 'meta/api/doc_flow_api.py',
     'lookup': 'meta/core/doc_flow_mapping_hooks.py',
     'registry': 'meta/core/doc_flow_schema.py',
+    'hooks': 'meta/core/doc_flow_runtime_hooks.py',
 }
 
 #: 字段 -> 消费者 owner id 列表（均需在 CONSUMER_OWNERS 中声明）
@@ -46,6 +47,9 @@ FIELD_CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'target_line_bo': ('store', 'batch', 'engine'),
     'head_fk_field': ('store', 'batch', 'engine'),
     'display_fields': ('store', 'service', 'api'),
+    'check_hook': ('contract', 'store', 'engine', 'service', 'hooks'),
+    'map_hook': ('contract', 'store', 'engine', 'service', 'hooks'),
+    'create_hook': ('contract', 'store', 'engine', 'hooks'),
     'status': ('contract', 'store', 'service', 'api'),
     'created_at': ('store',),
     'updated_at': ('store',),
@@ -76,18 +80,6 @@ KNOWN_DEAD_FIELDS: Dict[str, Dict[str, str]] = {
     'merge_strategy': {
         'target_slice': 'S7',
         'reason': 'contract L196-199 仅校验枚举；batch engine 未消费，无聚合策略',
-    },
-    'check_hook': {
-        'target_slice': 'S5',
-        'reason': 'contract L314-321 仅校验注册项；derive engine 未执行',
-    },
-    'map_hook': {
-        'target_slice': 'S5',
-        'reason': 'contract L314-321 仅校验注册项；derive engine 未执行',
-    },
-    'create_hook': {
-        'target_slice': 'S5',
-        'reason': 'contract L314-321 仅校验注册项；derive engine 未执行',
     },
 }
 

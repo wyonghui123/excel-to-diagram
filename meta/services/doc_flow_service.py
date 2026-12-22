@@ -49,7 +49,22 @@ _ENGINE_ERROR_MAP = {
     "INVALID_QUANTITY": ("DOC_FLOW_QTY_INVALID", 400),
     "OVER_DERIVE": ("DOC_FLOW_QTY_EXCEEDED", 409),
     "HEAD_LINE_MULTI_NOT_SUPPORTED": ("HEAD_LINE_MULTI_NOT_SUPPORTED", 409),
+    # [L25 S5] code hook 运行期错误码（fail-closed）
+    "DOC_FLOW_HOOK_UNAVAILABLE": ("DOC_FLOW_HOOK_UNAVAILABLE", 409),
+    "DOC_FLOW_CHECK_REJECTED": ("DOC_FLOW_CHECK_REJECTED", 400),
+    "DOC_FLOW_HOOK_RESULT_INVALID": ("DOC_FLOW_HOOK_RESULT_INVALID", 409),
+    "DOC_FLOW_HOOK_FIELD_INVALID": ("DOC_FLOW_HOOK_FIELD_INVALID", 400),
+    "DOC_FLOW_HOOK_PATCH_INVALID": ("DOC_FLOW_HOOK_PATCH_INVALID", 400),
+    "DOC_FLOW_HOOK_ERROR": ("DOC_FLOW_HOOK_ERROR", 409),
 }
+
+
+def _current_tenant_id() -> int:
+    try:
+        from meta.core.tenant_context import current_tenant_id
+        return int(current_tenant_id() or 0)
+    except Exception:  # noqa: BLE001 - 无租户上下文默认平台基線
+        return 0
 
 
 _EDGE_COLUMNS = (
@@ -259,10 +274,22 @@ class DocFlowService:
             normalized = self._require_rule(rule_id)
         issues = validate_rule_definition(
             normalized, data_source=self.platform_ds, check_schema=True)
+        from meta.core.doc_flow_runtime_hooks import (
+            STAGE_FIELD, hook_availability,
+        )
+        tenant_id = _current_tenant_id()
+        hooks = {
+            stage: hook_availability(
+                stage, normalized.get(STAGE_FIELD[stage]),
+                tenant_id=tenant_id)
+            for stage in ('check', 'map', 'create')
+        }
         return {
             'valid': not issues,
+            'ok': not issues,
             'rule_id': normalized.get('rule_id') or '',
             'issues': issues,
+            'hooks': hooks,
         }
 
     def simulate(self, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -301,6 +328,18 @@ class DocFlowService:
         plan = build_mapping_plan(rule, source_obj, target_obj)
         hooks = DocFlowMappingHooks(self.platform_ds)
         hook_declared = plan['hooks_declared']
+        from meta.core.coercion import now_iso
+        from meta.core.doc_flow_runtime_hooks import (
+            DocFlowHookError, HookContext, check_required_fields,
+            hook_availability, run_check_hook, run_map_hook,
+        )
+        hook_tenant_id = _current_tenant_id()
+        hook_availability_map = {
+            stage: hook_availability(
+                stage, rule.get('%s_hook' % stage),
+                tenant_id=hook_tenant_id)
+            for stage in ('check', 'map', 'create')
+        }
         field_by_col = {
             f.db_column: f.id for f in target_obj.get_persistent_fields()
         }
@@ -331,36 +370,134 @@ class DocFlowService:
             condition_ok = (hooks.eval_condition(rule.get('condition'), ctx)
                             if hook_declared else True)
             row_warnings: List[Dict[str, Any]] = []
+            row_issues: List[Dict[str, Any]] = []
+            row_hooks: Dict[str, Any] = {}
             fields: Dict[str, Any] = {}
+            allowed = True
             if condition_ok:
-                hook_errors: List[Dict[str, Any]] = []
-                row_data = build_row_data(
-                    rule, plan, values, target_obj, qty, target_data,
-                    hooks, ctx, hook_errors,
-                )
-                row_warnings = [
-                    dict(err, severity='warning') for err in hook_errors
-                ]
-                fields = {
-                    field_by_col.get(col, col): value
-                    for col, value in row_data.items()
+                hook_source = {
+                    'bo': source_obj.id, 'id': source_id,
+                    'item': source_item, 'values': dict(values),
                 }
+                hook_head: Dict[str, Any] = {}
+                check_hook_id = str(rule.get('check_hook') or '').strip()
+                if check_hook_id:
+                    try:
+                        check_out = run_check_hook(
+                            check_hook_id,
+                            HookContext(
+                                stage='check', rule=rule,
+                                tenant_id=hook_tenant_id,
+                                source=hook_source, head=hook_head,
+                                target={
+                                    'bo': rule.get('target_bo'),
+                                    'line_bo': rule.get('target_line_bo') or '',
+                                },
+                                derived_by='simulate', now=now_iso()),
+                            tenant_id=hook_tenant_id)
+                    except DocFlowHookError as exc:
+                        raise DocFlowServiceError(
+                            exc.code, exc.message, 409,
+                            details=exc.details) from exc
+                    if check_out is not None:
+                        row_hooks['check'] = check_out
+                        if not check_out.get('allowed'):
+                            allowed = False
+                            row_issues.extend(check_out.get('issues') or [])
+                if allowed:
+                    hook_errors: List[Dict[str, Any]] = []
+                    row_data = build_row_data(
+                        rule, plan, values, target_obj, qty, target_data,
+                        hooks, ctx, hook_errors,
+                    )
+                    map_hook_id = str(rule.get('map_hook') or '').strip()
+                    if map_hook_id:
+                        candidate = {
+                            field_by_col.get(col, col): value
+                            for col, value in row_data.items()
+                        }
+                        try:
+                            map_out = run_map_hook(
+                                map_hook_id,
+                                HookContext(
+                                    stage='map', rule=rule,
+                                    tenant_id=hook_tenant_id,
+                                    source=hook_source, head=hook_head,
+                                    target={
+                                        'bo': rule.get('target_bo'),
+                                        'line_bo': rule.get('target_line_bo') or '',
+                                        'fields': candidate,
+                                    },
+                                    derived_by='simulate', now=now_iso()),
+                                target_obj, tenant_id=hook_tenant_id)
+                        except DocFlowHookError as exc:
+                            raise DocFlowServiceError(
+                                exc.code, exc.message, 409,
+                                details=exc.details) from exc
+                        if map_out is not None:
+                            row_hooks['map'] = {
+                                k: v for k, v in map_out.items()
+                                if k != 'db_values'
+                            }
+                            row_data.update(map_out.get('db_values') or {})
+                        try:
+                            check_required_fields(
+                                target_obj, row_data, stage='map',
+                                hook_id=map_hook_id)
+                        except DocFlowHookError as exc:
+                            raise DocFlowServiceError(
+                                exc.code, exc.message, 400,
+                                details=exc.details) from exc
+                    row_warnings = [
+                        dict(err, severity='warning') for err in hook_errors
+                    ]
+                    fields = {
+                        field_by_col.get(col, col): value
+                        for col, value in row_data.items()
+                    }
+                else:
+                    row_warnings = [
+                        dict(issue,
+                             severity=issue.get('severity') or 'error')
+                        for issue in row_issues
+                    ]
+                create_hook_id = str(rule.get('create_hook') or '').strip()
+                if create_hook_id:
+                    row_hooks['create'] = {
+                        'hook_id': create_hook_id,
+                        'stage': 'create',
+                        'skipped': True,
+                        'reason': 'create_hook 依赖持久化目标行，simulate 不创建目标',
+                    }
+                    row_warnings.append({
+                        'code': 'DOC_FLOW_HOOK_SKIPPED',
+                        'stage': 'create',
+                        'hook_id': create_hook_id,
+                        'message': 'create_hook 在 simulate 中跳过（不伪造持久化目标）',
+                        'severity': 'warning',
+                    })
             previews.append({
                 'source_id': source_id,
                 'source_item': source_item,
                 'condition': condition_ok,
+                'allowed': allowed,
                 'quantity': qty,
                 'fields': fields,
+                'hooks': row_hooks,
+                'issues': row_issues,
                 'warnings': row_warnings,
             })
             warnings.extend(row_warnings)
         return {
+            'ok': True,
             'rule_id': rule.get('rule_id'),
             'source_bo': rule.get('source_bo'),
             'target_bo': rule.get('target_bo'),
             'target_line_bo': rule.get('target_line_bo') or '',
             'two_level': bool(rule.get('target_line_bo')),
+            'hooks': hook_availability_map,
             'previews': previews,
+            'issues': [],
             'warnings': warnings,
             'writes': 0,
         }
