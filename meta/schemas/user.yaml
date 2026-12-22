@@ -458,6 +458,12 @@ fields:
       hidden_in_list: true
       hidden_in_form: true
 
+guards:
+  - name: party_reference_active
+    actions: [crud_create, crud_update]
+    params:
+      fields: [party_id]
+
 indexes:
   - fields: [username]
     unique: true

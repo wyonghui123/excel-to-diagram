@@ -998,6 +998,89 @@ def resource_subject_consistency(ctx: GuardContext) -> GuardResult:
     return GuardResult.pass_()
 
 
+def _party_merged(row: Any) -> bool:
+    """目标 party 行是否已合并（merged_into_party_id 非空）。"""
+    if not isinstance(row, Mapping):
+        return False
+    return not _is_blank(row.get('merged_into_party_id'))
+
+
+@register('party_reference_active')
+def party_reference_active(ctx: GuardContext) -> GuardResult:
+    """[MD-IDR 2026-12-22] 引用目标 party 不得是已合并的源记录。
+
+    params:
+      · fields：本对象上直接指向 parties.id 的字段
+      · relation_fields：本对象上指向 party_relations.id 的字段
+      · profile_fields：本对象上指向 person_profiles.id 的字段
+    空值放行；表/列缺失遵循守卫 fail-open 约定（交由 DB FK / 其他守卫处理）。
+    """
+    data = ctx.effective_data or {}
+    fields = ctx.param('fields') or []
+    relation_fields = ctx.param('relation_fields') or []
+    profile_fields = ctx.param('profile_fields') or []
+    for field_name in fields:
+        value = data.get(field_name)
+        if _is_blank(value):
+            continue
+        row = _load_one(
+            ctx,
+            'SELECT status, merged_into_party_id FROM parties '
+            'WHERE id = ? LIMIT 1', [value])
+        if _party_merged(row):
+            return GuardResult.fail(
+                '%s=%s 指向已合并的源 party，请改指向目标 party' % (field_name, value),
+                str(field_name), GET_RELATION_TARGET_MISSING)
+    for field_name in relation_fields:
+        value = data.get(field_name)
+        if _is_blank(value):
+            continue
+        row = _load_one(
+            ctx,
+            'SELECT r.party2_id, p.status, p.merged_into_party_id '
+            'FROM party_relations r LEFT JOIN parties p '
+            'ON p.id = r.party2_id WHERE r.id = ? LIMIT 1', [value])
+        if _party_merged(row):
+            return GuardResult.fail(
+                '%s=%s 关联的关系指向已合并的源 party' % (field_name, value),
+                str(field_name), GET_RELATION_TARGET_MISSING)
+    for field_name in profile_fields:
+        value = data.get(field_name)
+        if _is_blank(value):
+            continue
+        row = _load_one(
+            ctx,
+            'SELECT p.status, p.merged_into_party_id '
+            'FROM person_profiles pp JOIN parties p ON p.id = pp.party_id '
+            'WHERE pp.id = ? LIMIT 1', [value])
+        if _party_merged(row):
+            return GuardResult.fail(
+                '%s=%s 关联的人员档案指向已合并的源 party' % (field_name, value),
+                str(field_name), GET_RELATION_TARGET_MISSING)
+    return GuardResult.pass_()
+
+
+@register('merged_source_readonly')
+def merged_source_readonly(ctx: GuardContext) -> GuardResult:
+    """[MD-IDR 2026-12-22] 已合并的源 party 禁止修改/删除（拆分后解除）。"""
+    data = ctx.effective_data or {}
+    row_id = ctx.row_id
+    if _is_blank(row_id):
+        row_id = data.get('id')
+    if _is_blank(row_id):
+        row_id = (getattr(ctx, 'old_data', None) or {}).get('id')
+    if _is_blank(row_id):
+        return GuardResult.pass_()
+    row = _load_one(
+        ctx,
+        'SELECT merged_into_party_id FROM parties WHERE id = ? LIMIT 1',
+        [row_id])
+    if _party_merged(row):
+        return GuardResult.fail(
+            '已合并的源 party 不允许修改或删除，请操作目标 party', 'status')
+    return GuardResult.pass_()
+
+
 @register('carrier_ref_consistent')
 def carrier_ref_consistent(ctx: GuardContext) -> GuardResult:
     """承运商引用一致性（通用守卫，SSOT S2）。

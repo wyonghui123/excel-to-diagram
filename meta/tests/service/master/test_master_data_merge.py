@@ -22,6 +22,7 @@ from meta.core.master_data_merge import (
     execute_unmerge,
     preview_merge,
     record_rejection,
+    resolve_party_id,
     validate_merge,
 )
 from meta.services.master_data_merge_actions import (
@@ -343,6 +344,8 @@ class MasterDataMergeTest(unittest.TestCase):
                                  data_source=self.ds, meta_obj=self.meta)
         self.assertEqual(result['new_status'], 'active')
         self.assertEqual(self._row('uid-A')['status'], 'active')
+        self.assertIsNone(self._row('uid-A')['merged_into_party_id'])
+        self.assertEqual(resolve_party_id(self.ds, 1), 1)
         self.assertIsNone(ci.resolve_uid_alias(self.ds, 'uid-A'))
         alias = self.ds.query(
             "SELECT * FROM collab_identity_alias "
@@ -527,9 +530,10 @@ class MasterDataMergeTest(unittest.TestCase):
         self.assertEqual(
             self.ds.query('SELECT person_profile_id FROM employees '
                           'WHERE id = 99')[0]['person_profile_id'], 51)
-        # merged_into_party_id 列存在时写归并映射
+        # merged_into_party_id 列存在时写归并映射，读路径可统一解析
         self.assertTrue(result['merged_into_recorded'])
         self.assertEqual(self._row('uid-A')['merged_into_party_id'], 2)
+        self.assertEqual(resolve_party_id(self.ds, 1), 2)
         self.assertTrue(result['consistency']['checks']
                         ['person_profile_unique']['ok'])
 

@@ -213,3 +213,73 @@ def test_account_guards_declared_and_not_hardcoded_wiring():
             for guard in guards), object_id
     wiring = (ROOT / 'meta' / 'api' / 'wiring.py').read_text(encoding='utf-8')
     assert 'register_interceptor(PartyAccountGuardInterceptor())' not in wiring
+
+
+def test_party_reference_active_and_merged_readonly_guard():
+    from meta.core.guard_registry import (
+        GuardContext, merged_source_readonly, party_reference_active,
+    )
+
+    class _MergedDataSource:
+        dialect = 'sqlite'
+
+        def query(self, sql, params=()):
+            text = str(sql)
+            values = list(params or [])
+            first = values[0] if values else None
+            if 'FROM party_relations' in text:
+                if first == 11:
+                    return [{'party2_id': 1, 'status': 'inactive',
+                             'merged_into_party_id': 2}]
+                if first == 12:
+                    return [{'party2_id': 2, 'status': 'active',
+                             'merged_into_party_id': None}]
+            if 'FROM person_profiles' in text:
+                if first == 51:
+                    return [{'status': 'inactive',
+                             'merged_into_party_id': 2}]
+                return [{'status': 'active', 'merged_into_party_id': None}]
+            if 'FROM parties' in text:
+                if first == 1:
+                    return [{'status': 'inactive',
+                             'merged_into_party_id': 2}]
+                if first == 2:
+                    return [{'status': 'active',
+                             'merged_into_party_id': None}]
+            return []
+
+    ds = _MergedDataSource()
+    declaration = {'params': {
+        'fields': ['party_id'],
+        'relation_fields': ['relation_id'],
+        'profile_fields': ['person_ref'],
+    }}
+
+    def ctx(data, row_id=None):
+        return GuardContext(object_id='carrier', action='crud_update',
+                            params=data, data_source=ds, row_id=row_id,
+                            declaration=declaration)
+
+    assert party_reference_active(ctx({'party_id': 1})).ok is False
+    assert party_reference_active(ctx({'party_id': 2})).ok is True
+    assert party_reference_active(ctx({'relation_id': 11})).ok is False
+    assert party_reference_active(ctx({'relation_id': 12})).ok is True
+    assert party_reference_active(ctx({'person_ref': 51})).ok is False
+    assert merged_source_readonly(ctx({}, row_id=1)).ok is False
+    assert merged_source_readonly(ctx({}, row_id=2)).ok is True
+
+
+def test_party_reference_guards_declared_on_role_schemas():
+    from meta.core.party_merge_registry import load_schemas
+
+    schemas = load_schemas(ROOT)
+    for object_id in ('customer_account', 'vendor_account', 'carrier',
+                      'user', 'resource'):
+        guards = schemas[object_id].get('guards') or []
+        assert any(isinstance(guard, dict)
+                   and guard.get('name') == 'party_reference_active'
+                   for guard in guards), object_id
+    party_guards = schemas['party'].get('guards') or []
+    assert any(isinstance(guard, dict)
+               and guard.get('name') == 'merged_source_readonly'
+               for guard in party_guards)

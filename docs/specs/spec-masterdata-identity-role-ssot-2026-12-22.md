@@ -1,6 +1,6 @@
 # 主数据身份与角色模型单一事实规格（Identity & Role SSOT，2026-12-22）
 
-> 状态：v1.3（2026-12-22 P0 完成；P1 主链路已实施：merge registry / 全引用覆盖 / 声明式账户守卫 / lint 门禁；P1 尾项与 P2 待实施，见 §7）
+> 状态：v1.4（2026-12-22 P0/P1 已实施：merge registry、全引用覆盖、声明式守卫、合并后写拦截与读路径解析、lint 门禁；P2 收口待实施，见 §7）
 > 说明：本版在 v1.0 对象模型/合并设计基础上，从“元数据模型驱动”视角补充规则载体、生成器消费方、声明门禁与 schema-true 测试要求（见 §6）
 > 范围：`party`、`party_relation`、`customer_account`、`vendor_account`、`carrier`、`person_profile`、`employee`、`user`、`resource` 的身份/角色分层、主体约束与 party 合并解析
 > 非目标：不重做治理元数据（`master_data_profile`/scope/registry）；不物理合并 `org`/`org_unit`（遵循 OD 统一规格）；不在本规格直接实施数据库迁移
@@ -665,8 +665,21 @@ guards:
   `sync_schema --check`（SQLite/PG）全部通过。
 
 未完成（P1 尾项 / P2）：
-- 源 party 合并后写拦截（`party_reference_active` / merged read-only guard 声明与落地）；
-- 人员链收敛：`employee.name` 投影化、`user.party_id` 绑定强化、manager 语义分流；
-- 共享 schema-true 生成 fixture helper 与剩余身份/角色测试 fixture 全面迁移；
+- 人员链收敛：`employee.name` / `user.display_name` 快照与 `user.party_id` 关系已声明，
+  `project.manager_user_id` 已明确为平台用户语义；剩余 manager 语义分流与读路径统一收口；
+- 共享 schema-true 生成 fixture helper 与剩余身份/角色测试 fixture 全面迁移
+  （当前关键夹具已对齐真列，未全量切换 `schema_subset.create_tables`）；
 - 双账户冲突的显式计划/审计字段强化与写拒绝回归；
 - P2：历史重复字段/读取 helper 统一与全量回归基线收口。
+
+### 2026-12-22（P1 尾项：写拦截 / 读路径解析，已提交）
+
+已完成：
+- 新增声明式守卫：`party_reference_active`（拒绝引用已合并源 party，支持直接 party 字段 /
+  `party_relations` 关系字段 / `person_profiles` 字段）与 `merged_source_readonly`
+  （已合并源 party 禁止修改/删除）；声明在 carrier / user / resource /
+  customer_account / vendor_account / party YAML。
+- `master_data_merge` 新增 `resolve_party_id` 读路径解析（沿 `merged_into_party_id` 回溯）；
+  拆分合并后清除 `merged_into_party_id`，读写状态一致。
+- 回归：merge + relation lint 35 passed；party 账户/状态/门禁 161 passed；
+  `declaration_gate`、relation lint、registry check、SQLite/PG schema check 全部通过。

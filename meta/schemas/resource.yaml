@@ -41,6 +41,11 @@ guards:
         facility: []
         site: []
         external: [party_id, external_worker_id]
+  - name: party_reference_active
+    actions: [crud_create, crud_update]
+    params:
+      fields: [party_id]
+      profile_fields: [person_ref]
 
 deletion_policy:
   id: restrict

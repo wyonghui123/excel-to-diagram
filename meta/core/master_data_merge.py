@@ -304,6 +304,8 @@ def execute_unmerge(object_type: str, source_id: Any, target_id: Any, *,
 
     _update_status(ds, table, source_id, SOURCE_REQUIRED_STATUS)
     retire_uid_alias(ds, source_uid, target_uid)
+    if table == 'parties':
+        _clear_merged_into(ds, table, source_id)
 
     _write_audit_merge(ds, object_type, source_id, actor,
                        old_status=EFFECTIVE_RETIRED,
@@ -1051,6 +1053,41 @@ def _migrate_relation_dedupe(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
             result['migrated_rows'] += 1
             table_entry['migrated'] += 1
     return result
+
+
+def _clear_merged_into(ds, table: str, row_id: Any) -> None:
+    if table != 'parties' or not _column_present(
+            ds, table, 'merged_into_party_id'):
+        return
+    sql, params = _tenant_scoped(
+        'UPDATE parties SET merged_into_party_id = NULL WHERE id = ?',
+        [row_id], 'parties', ds)
+    ds.execute(sql, params)
+
+
+def resolve_party_id(ds, party_id: Any, max_hops: int = 5):
+    """读路径统一：沿 merged_into_party_id 解析到当前目标 party id。"""
+    if party_id in (None, ''):
+        return None
+    current = party_id
+    seen = set()
+    for _ in range(max_hops):
+        if current in seen:
+            break
+        seen.add(current)
+        if not _column_present(ds, 'parties', 'merged_into_party_id'):
+            break
+        rows = _try_query(
+            ds,
+            'SELECT merged_into_party_id FROM parties WHERE id = ? LIMIT 1',
+            [current])
+        if not rows:
+            break
+        next_id = rows[0].get('merged_into_party_id')
+        if next_id in (None, ''):
+            break
+        current = next_id
+    return current
 
 
 def _record_merged_into(ds, plan: Dict[str, Any]) -> bool:

@@ -532,6 +532,10 @@ guards:
     actions: [crud_create, crud_update]
     params:
       relation_id: customer_account_to_party_relation
+  - name: party_reference_active
+    actions: [crud_create, crud_update]
+    params:
+      relation_fields: [relation_id]
 
 # ============================================
 # [分区落点 2026-10-22] 档案不再作独立菜单，进party_relation 详情页的关联分区

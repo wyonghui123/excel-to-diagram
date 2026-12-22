@@ -251,6 +251,10 @@ relations:
 #   仅两态两动作：不取 freeze/unfreeze（身份主体无"库存收发冻结"语义）
 #                   不取 lock/unlock（那是 user 专属"限制登录"，D9 已判）
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+guards:
+  - name: merged_source_readonly
+    actions: [crud_update, crud_delete]
+
 transitions:
   - action: activate
     from: [inactive]

@@ -43,6 +43,10 @@ guards:
   # 承运商必须挂在 organization 类型的 party 上，且一个 party 只能有一条承运商档案
   - name: carrier_party_is_organization
     actions: [crud_create, crud_update]
+  - name: party_reference_active
+    actions: [crud_create, crud_update]
+    params:
+      fields: [party_id]
 
 fields:
   - id: id
