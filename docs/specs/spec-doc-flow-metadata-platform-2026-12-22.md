@@ -384,6 +384,10 @@ published(revision) --rollback--> 新 version_no 复制旧 snapshot 并发布
 - **集团/组织范围作用域**：见 §4.9.5 Q7。
 - **全链路可视化**：在既有 `edges/trace/node_groups` 之上提供上下游图形化 lineage（对标 NetSuite Lineage Map/金蝶全流程跟踪）；先做只读 API 契约评估，不阻塞 S0–S7。
 
+### 4.10 逆向/退货/红字场景（S9 候选，未落码）
+
+本文 S0–S8 保持冲销引擎只读继承；逆向/退货/红字的规则化契约（`flow_kind/reversal_tier/reversal_anchor`、预检/校验/守恒/幂等/循环防护、场景矩阵与 AC-RR）单独细化为 [spec-doc-flow-reversal-return-2026-12-22.md](./spec-doc-flow-reversal-return-2026-12-22.md)，待评审立项后实施。默认 `flow_kind=normal` 规则仍拒绝 `qty <= 0` 且不写 `red_ink/counter` 边。
+
 ---
 
 ## 5. 实施切片
@@ -476,6 +480,7 @@ published(revision) --rollback--> 新 version_no 复制旧 snapshot 并发布
 - `docs/specs/plan-integration-p1p2-2026-11-16.md`
 - `docs/specs/spec-rule-model-evolution-2026-12-18.md`
 - `docs/specs/spec-layered-config-delivery-ai-coding-2026-12-19.md`
+- `docs/specs/spec-doc-flow-reversal-return-2026-12-22.md`（S9 候选：逆向/退货/红字细化规格）
 
 **头部产品公开资料（对标调研）**：
 

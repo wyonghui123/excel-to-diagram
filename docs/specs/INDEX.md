@@ -6,7 +6,7 @@
 
 ## （根目录） (492)
 
-- [DocFlow 元数据驱动与平台能力补齐细化规格（2026-12-22）](spec-doc-flow-metadata-platform-2026-12-22.md) · 493 行 · 2026-12-22
+- [DocFlow 元数据驱动与平台能力补齐细化规格（2026-12-22）](spec-doc-flow-metadata-platform-2026-12-22.md) · 498 行 · 2026-12-22
 - [DocFlow S8 评估备忘：尾差 / 单位换算与 translator / 集团组织作用域 / 全链路可视化](research-doc-flow-s8-evaluation-2026-12-22.md) · 98 行 · 2026-12-22
 - [DocFlow `create_from_*` 盘点与 CAP-10 试点（L25 S6）](research-doc-flow-create-from-inventory-2026-12-22.md) · 76 行 · 2026-12-22
 - [DocFlow 元数据驱动与平台能力补齐实施计划与任务拆解（2026-12-22）](plan-doc-flow-metadata-platform-2026-12-22.md) · 274 行 · 2026-12-22
