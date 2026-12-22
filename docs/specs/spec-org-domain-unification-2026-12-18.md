@@ -1,6 +1,6 @@
 # 组织域统一模型实施规格（OD-P0 ~ OD-P4）
 
-> 状态：主体已实施（v1.6，2026-12-18 OD-P0~OD-P4 主体落地；P0/P1 提交 44ee7d1e、P2 提交 c58a61c4、P3 提交 c526b831、P4 提交 149a7553；2026-12-22 追加 §8 组织模型收敛细化 OMC-P0~OMC-P4：明确语义模型、元数据契约、统一读 facade、权威切换与 legacy 字段退场；切换开关目标改为切换后默认 new，当前代码默认仍为 legacy/关闭，由 OMC 任务逐项收口；2026-12-22 v1.6 追加 §9 对象模型视角的单一事实规范审视（S1~S10、语义命名、D-OD9~D-OD12、AC-OMC-7~11）；OD-P4-5 仅评估不执行物理合表）
+> 状态：主体已实施（v1.7，2026-12-18 OD-P0~OD-P4 主体落地；P0/P1 提交 44ee7d1e、P2 提交 c58a61c4、P3 提交 c526b831、P4 提交 149a7553；2026-12-22 追加 §8 组织模型收敛细化 OMC-P0~OMC-P4：明确语义模型、元数据契约、统一读 facade、权威切换与 legacy 字段退场；切换开关目标改为切换后默认 new，当前代码默认仍为 legacy/关闭，由 OMC 任务逐项收口；2026-12-22 v1.6 追加 §9 对象模型视角的单一事实规范审视（S1~S10、语义命名、D-OD9~D-OD12、AC-OMC-7~11）；v1.7 追加 §10 头部产品基准（Workday/SuccessFactors/Oracle HCM/Dynamics 365/北森/飞书）与 §11 通用化防重模式（SSOT-P1~P8、S11~S12、D-OD13~D-OD14、AC-OMC-12~17）；OD-P4-5 仅评估不执行物理合表）
 > 范围：组织域分型与元数据、多用途组织层级、组织生效版本与组织调整、岗位报告线、组织/权限边界与 Party 镜像策略
 > 非目标：不重写财务 ledger/税务/intercompany/多公司账务；不做 Fusion 式“单行多 classification”物理合表；不物理合并 `org` / `org_unit`（保留为 OD-P4-5 的可选评估）；不替换既有权限引擎框架
 > 上游依据：
@@ -638,6 +638,7 @@ compat_org_type_by_subtype:
 | 2026-12-18 | v1.2 | 权限回归专项：新增 §2.10 权限回归风险与兼容红线（8 类触点、强制全量权限快照 0 差异门禁、禁止改动清单）；补充 `test_org_domain_permission_regression.py`、AC-OD-18~20；明确 P1 视图/函数候选集、P2 security 切换、P4 成员/负责人/任务分派兼容要求 |
 | 2026-12-18 | v1.3 | 元数据模型驱动审视：`org_domain.yaml` 改为 policy-only，词表/标签迁 `enum_type` 元数据注册；新增 §2.11（Schema-first 交付顺序、能力类型/状态流转/动作/文档六件套约束、§2.11.3 对象元数据声明矩阵、字段/UI/关系/只读投影/aspect/租户/DQ 要求）；修正 `org_hierarchy_def` active‖inactive、`org_hierarchy_version` draft‖published‖archived+事件、`org_adjustment` document_header、item document_line、`position_hierarchy_edge` 去状态字段；新增 `test_org_domain_metadata.py` 与 AC-OD-21~22、OD-P0 枚举/元数据任务 |
 | 2026-12-18 | v1.4 | 实施落地记录：OD-P0~P2（枚举/分类/法人投影/组织层级 v626 + 只读回填/双读切换/权限读取）；OD-P3（`org_adjustment`/`org_adjustment_item`/`org_entity_version` v627、`OrgAdjustmentService` 状态机/整单事务/失败保持 approved+retry/幂等补偿/as_of、`ORG_ADJUSTMENT_ENFORCED` 守卫）；OD-P4（`position_hierarchy_edge`/`org_role_assignment` v628、`PositionHierarchyService`/`OrgRoleService`、`ORG_PROJECTION_ENFORCED` 守卫、`meta/core/org_security_mapping.py` 共享映射 helper 并接入成员投影缺映射判定）；切换开关默认关闭；OD-P4-5 合表评估仍为非目标 |
+| 2026-12-22 | v1.7 | 头部产品基准 + 通用化：新增 §10（Workday、SAP SuccessFactors EC、Oracle HCM Fusion、Dynamics 365 HR、北森、飞书 People 的组织/汇报/生效日期对象模型对比与借鉴边界，新增 S11 人员汇报关系缺区间化关系表、S12 多雇佣主职唯一标志缺失，D-OD13~D-OD14）与 §11（把 S1~S10 抽象为平台级可复用防重模式 SSOT-P1~P8：语义引用目录、投影/快照生命周期、多态引用契约、对象级 legacy 注册、统一 ssot_lint、parity 作业框架、单一写手边界、读 facade/as_of；通用任务 SSOT-G0~G2 与 AC-OMC-12~17）；组织域作为首个接入域，不改已落地行为 |
 | 2026-12-22 | v1.6 | 单一事实规范审视（对象模型视角）：新增 §9，从对象/关系本身（非元数据）识别 S1~S10（同名异指、负责人四概念混用、版本快照与角色区间双载体、旧闭包表缺对象级退场、多态引用无关系契约、org_unit/org_members 关系为空、hcm_org 子类型词表双源、任职三层重复与头衔三载体、access_mode 权限定位、party 单向镜像）；补语义命名与读口径、归属矩阵增量、OMC 任务增量、D-OD9~D-OD12 建议裁定、AC-OMC-7~11；不改变已落地 OD-P0~P4 与 v1.5 范围 |
 | 2026-12-22 | v1.5 | 组织模型收敛细化：前置确认身份/角色分层 spec v1.6 已收尾；新增 §8（现状缺口 G1~G7、目标语义与 `OrganizationRef` 读契约、单一事实归属、元数据契约 `projection_source`/`deprecated`/YAML guards、统一读 facade 与缓存代次、权威切换状态机与默认 new 目标、OMC-P0~P4 任务/DoD、D-OD1~D-OD8 建议裁定）；不改变已落地 OD-P0~P4 范围与权限语义，不执行物理合表 |
 
@@ -911,3 +912,119 @@ P1 不改行为；P2/P3 每步必须有 parity 快照与显式回滚。
 - 不新增权限来源、不改变权限解析语义、不新增物理 FK 触发器；
 - 不做 `org`/`org_unit` 物理合表、不做 `employee`/`assignment` 合表；
 - 不扩大 §8 的 OMC 阶段与开关目标（仍为先 management 后 security、切换后默认 new）。
+
+---
+
+## 10. 头部产品基准：组织/汇报关系对象模型（2026-12-22）
+
+> 目的：从“对象模型单一事实”角度复核 S1~S10，并识别仍缺的标准能力（S11~S12）。
+> 样本：Workday、SAP SuccessFactors Employee Central、Oracle HCM Cloud（Fusion）、Microsoft Dynamics 365 HR、北森、飞书 People。
+> 证据来自公开产品文档/学习指南，逐条见 §10.4 来源；第三方内容已标注待官方确认。
+
+### 10.1 产品实践对比
+
+| 产品 | 组织/法人建模 | 负责人/汇报关系存放 | 生效日期与主职 | 对本平台启示 |
+|---|---|---|---|---|
+| Workday | Supervisory / Matrix / Company（法人）/ Cost Center / Region / Location / Pay Group 分对象；员工必属一个 supervisory org，可另属 company/cost center | Manager 是 supervisory org 上的角色（可多经理，Single Assignment 指定主经理）；matrix 由 Matrix org 的 matrix manager 表达；重组走 Reorganization Event | 主职 primary job + additional jobs，切换主职带生效日期；每个 supervisory org 可选 position management 或 job management | 组织按目的分对象、多层级；但“Manager 挂组织”会与任职双轨，我们不照搬其唯一真源位置 |
+| SAP SuccessFactors EC | Legal Entity / Business Unit / Division / Department / Location / Cost Center 独立基础对象，层级用 Association 定义 | 员工组织归属与 Manager 都记在生效日期化的 Job Information；字段值可从基础对象向下传播作默认 | Job Information 区间化；Position 为可选 MDF，可不入组织树，有 Matrix Relationships 并同步 Job Relationships | 组织归属与经理绑在“任职记录”上正确；风险是 Job Info 与 position hierarchy 两套汇报可漂移（我们已有 parity 门禁） |
+| Oracle HCM Fusion | Legal Employer / BU / Department / Location / Job / Position / Assignment 独立；事实核心是 Assignment | `PER_ASSIGNMENT_SUPERVISORS_F`：assignment → manager assignment/person，`PRIMARY_FLAG` 标主经理、`MANAGER_TYPE` 区分职能/项目经理，带 effective_start/end | 每个工作关系必须有 primary assignment；跨工作关系另有 overall primary assignment；逻辑记录 + 多条区间物理行（结束旧行插新行） | 汇报关系是**区间化关系表**而非单列；主经理用 primary 标志、多类型用 type 区分；经理层次表为派生读模型 |
+| Dynamics 365 HR | Legal entity / Operating unit / Department / Job / Position 分层；Position 是 Job 的实例，归属 Department；一个 position 同时至多一人，一人可多 position | Reports-to 挂在 Position↔Position；可建多套 Position hierarchy type 表达矩阵/自定义层级 | Job/Position/分配/职位期限/职位层级均生效日期化 | 岗位汇报线独立成边与层次类型（对应我们 `position_hierarchy_edge`）符合主流 |
+| 北森 | 多维组织并行（行政、业务、成本中心、项目团队、虚拟组织）；行政维度上级必填 | 任职记录含任职部门、任职机构（法人/子公司）、直线经理、虚线经理、是否部门负责人；另有预留维度映射 | 组织单元时间轴（设立/生效日期，可查历史与未来，仅当前生效可改） | 直线/虚线经理需区分且随任职记录区间化；“是否部门负责人”属任职属性，不应回写组织表 |
+| 飞书 People | 部门、公司、地点、成本中心、自定义组织、组织调整；岗职含职务/职级/序列/职等/岗位 | 汇报关系枚举 `manager_type`：实线、虚线、第二实线；通讯录部门负责人为派生字段 | 个人信息 + 雇佣信息（最新）+ 任职信息（历史任职记录） | 多类型汇报关系是标准枚举；组织负责人是派生，不另立可写字段 |
+
+### 10.2 跨产品共性结论
+
+1. **实体分层**：法人/公司实体、组织单元/部门、岗位、地点、成本中心分对象建模，不合并成组织宽表。
+2. **层级是带类型的边**：可多套（supervisory、matrix、position hierarchy type、行政/业务/项目），但不是“同一关系在多表各写一份”。
+3. **负责人/经理是关系**：挂在任职或岗位上，不挂在组织字段；组织的“负责人”多为派生展示。
+4. **主与类型分离**：主经理用 primary 标志，矩阵/虚线用类型枚举（实线/虚线/第二实线/职能/项目），不塞进同一字段。
+5. **区间化而非快照**：生效关系用 `[effective_from, effective_to)` 多行表达；组织重组用事件聚合生效。
+6. **归属绑任职**：组织归属与直属主管绑定 assignment，不绑定 person；多任职用 primary 标志选唯一主职。
+7. **事实粒度二选一**：position management 与 job management 可按组织开关；job 模式下事实粒度退到“任职”。
+8. **派生读模型不回写**：经理层次/汇报树/闭包为派生读模型，供权限与报表；产品普遍承认双写会漂移（如 SF Job Info 与 position hierarchy 不一致），需显式 parity。
+
+### 10.3 借鉴边界与本平台映射
+
+- **借鉴**：汇报关系建为 `assignment → manager assignment` 区间表 + `primary_flag` + `manager_type`（Oracle/飞书/北森）；组织归属绑任职 + primary（我们已有 `assignment.is_primary`）；组织调整事件化（已有 `org_adjustment`/`org_entity_version`）；经理层次/闭包派生不回写（已有新 `org_hierarchy_closure`）。
+- **不照搬**：不把 Manager 角色作为组织表唯一真源（Workday 式组织角色 + 任职双轨历史复杂；我们保持 `org_role_assignment` canonical、投影列只读）；不引入“可选 Position 不入组织树”导致两套汇报（SF 风险）；不为同一关系建多套 hierarchy 物理表；不改变权限来源去照搬产品角色继承模型。
+- **新发现差距**（补入 §9）：
+
+| # | 概念 | 对象模型现状（证据） | 基准做法 | 裁定（v1.7） | 落地 |
+|---|---|---|---|---|---|
+| S11 | 人员汇报关系缺区间化关系模型 | `employee.yaml` 头部注释明示“不建 `employee_org_assignment`、不加矩阵汇报虚线字段（TBD-11 关闭，P4 再评估）”；现状仅 `assignment.manager_employee_id`、`employee.manager_employee_id` 单列，无 manager_type、无生效区间、无多经理/虚线 | Oracle assignment supervisors（primary_flag + manager_type + date effectivity）；飞书 manager_type 实线/虚线/第二实线；北森直线/虚线经理 | 重开 TBD-11：新增 `assignment_supervisor`（`assignment_id`→`manager_assignment_id`/`manager_employee_id`、`manager_type`：solid/dotted/second_solid/matrix、`is_primary`、`effective_from/to`、`source`）为人员汇报关系 canonical；`assignment.manager_employee_id`/`employee.manager_employee_id` 降为 solid-primary 投影；`position_hierarchy_edge` 仍是岗位汇报线，两者 parity 但不互写；权限不消费该表 | OMC-P2-4 立项（先补 spec/迁移/投影/parity，不改权限）；D-OD13 |
+| S12 | 多雇佣主职唯一标志缺失 | `assignment.is_primary` 仅“同一雇佣关系至多一条有效主岗”；`employment` 无 `is_primary`（字段仅 `person_id/employee_id/legal_entity_id/employment_type/service_* /status`）；`employee.org_id/position_id/manager_employee_id` 投影需“主雇佣”唯一规则但无字段支撑 | Oracle 每个工作关系必有 primary assignment，跨工作关系另有 overall primary assignment；Workday primary job + additional jobs | 补 `employment.is_primary`（跨雇佣主职唯一标志，复用同唯一约束模式）或等价唯一规则；`employee.*` 投影只从“主雇佣的 primary assignment”生成；无主职/多主职阻断并报 DQ，不得任选取一 | OMC-P1-6 字段补全/校验 + 投影生成规则测试；D-OD14 |
+
+### 10.4 参考来源
+
+- Workday：[Organizations and Hierarchies](https://doc.workday.com/workday-education/en-us/course-manuals/hcm-core-for-administrators/organizations-and-hierarchies.html) · [Staffing Models](https://doc.workday.com/workday-education/en-us/course-manuals/hcm-core-for-administrators/staffing-models.html) · [Switch Primary Job](https://doc.workday.com/admin-guide/en-us/human-capital-management/staffing/multiple-jobs/dan1370797459431.html)
+- SAP SuccessFactors：[The SuccessFactors Employee Central Organization Structure](http://www.sapnoob.com/knowledge-base/the-successfactors-employee-central-organization-structure/) · [Foundation Object records & structures](https://open-exam-prep.com/study-guides/sap-sf-employee-central/foundation-objects-data-models/foundation-object-records-structures) · [Incumbents / position hierarchy](https://open-exam-prep.com/study-guides/sap-sf-employee-central/position-management-lifecycle/incumbents-transfers-reclassification-right-to-return)
+- Oracle HCM：[Using Common Features for HCM 24C（Date Effectivity）](https://docs.oracle.com/en/cloud/saas/human-resources/24c/faucf/using-common-features-for-hcm.pdf) · [PER_ASSIGNMENT_SUPERVISORS_F](http://docs.oracle.com/en/cloud/saas/human-resources/23a/oedmh/perassignmentsupervisorsf-16905.html) · [分配（主要分配）](http://docs.oracle.com/zh-cn/cloud/saas/human-resources/24c/fawhr/assignments.html) · [经理层次结构：维护方式](https://docs.oracle.com/zh-cn/cloud/saas/human-resources/24c/fawhr/the-manager-hierarchy-how-it-s-maintained.html)
+- Dynamics 365：[使用部门、工作和职位组织您的员工](https://learn.microsoft.com/zh-cn/dynamics365/human-resources/hr-personnel-departments-jobs-positions) · [Create an organizational hierarchy](https://learn.microsoft.com/en-us/training/modules/manage-organization/2-hierarchy)
+- 北森：[人事云解决方案（多维组织/岗职）](https://www.beisen.com/special/240.html) · [新增组织单元 API](https://italent.apifox.cn/api-6342660) · [新建在职员工 API（任职记录字段）](https://apifox.com/apidoc/docs-site/436023/api-6342617)
+- 飞书：[飞书人事概述](https://open.feishu.cn/document/corehr-v1/overview?lang=zh-CN) · [汇报关系枚举 manager_type](https://open.feishu.cn/document/server-docs/corehr-v1/feishu-people-enum-constant?lang=zh-CN)
+
+### 10.5 基准新增裁定与验收
+
+| ID | 建议裁定 | 理由 |
+|---|---|---|
+| D-OD13 | 重开 TBD-11，新增人员汇报关系表（solid/dotted/second_solid/matrix + primary + 区间）；组织负责人仍为 `org_role_assignment`，岗位汇报仍为 `position_hierarchy_edge`，三者不互写 | 对齐 Oracle/飞书/北森标准能力；消除“单列主管快照无历史/无虚线”缺口 |
+| D-OD14 | 增加主雇佣唯一标志（`employment.is_primary` 或等价约束）；员工级投影只取主雇佣的主岗；无主/多主阻断报 DQ | 对齐 Oracle overall primary assignment；避免投影任取其一 |
+
+- AC-OMC-12：人员汇报关系（`assignment_supervisor`）立项通过后，主汇报= solid-primary 与旧 `manager_employee_id` 投影 parity 0 差异；虚线/矩阵不影响权限；
+- AC-OMC-13：多雇佣主职唯一标志落地，`employee.*` 投影生成规则有测试且 DQ 可阻断；
+- AC-OMC-14：position management 与 job management 两种事实粒度下，岗位汇报线、人员汇报关系、组织负责人三者口径与投影一致（不出现 SF 式两套汇报漂移）。
+
+---
+
+## 11. 通用化：单一事实防重模式（平台级，跨域复用）
+
+> 用户追问：§9/§10 的“重复/多载体”问题是否通用。结论：**是**。不按组织域写一次性脚本，
+> 把 S1~S12 抽象为平台级可复用的元数据契约 + 声明式守卫 + lint + parity 框架，
+> 组织域是首个接入域，身份/角色域（`spec-masterdata-identity-role-ssot-2026-12-22.md`）已建机制直接复用；
+> 后续新域（主数据对象、交易单据关系）只做“接入声明”，不重写规则。
+
+### 11.1 模式清单（SSOT-P1 ~ SSOT-P8）
+
+| 模式 | 通用规则 | 平台机制（复用既有 / 新增） | 覆盖发现 | 接入方式 |
+|---|---|---|---|---|
+| SSOT-P1 语义引用目录 | 每个引用字段必须声明“引用语义 + canonical 目标”；同名不同概念必须用不同语义名，禁止裸 `*_id` 悬空语义 | 复用 `relations`（target/enforcement/`target_constraint`/`merge_policy`）；新增字段/关系语义标签 `semantic_role`（employer_legal_entity / home_org_unit / security_org / manager / assignee / …）与引用目录；`declaration_consumers` 登记 | S1、S2、S9 | 在 schema relations/field 上声明语义；未声明由 lint 报错 |
+| SSOT-P2 投影/快照生命周期 | 派生投影与历史快照必须声明 `projection_source`/`snapshot_source` + `deprecated`，只读；不得独立写、不得反推 canonical | 复用身份专项已落地的 `MetaField.snapshot_source` / `deprecated` / `projection_source`（OMC-P1-1 补齐）+ guard `projection_readonly` | S2、S3、S8 | 投影字段逐项登记；写守卫按声明生成 |
+| SSOT-P3 多态引用契约 | 多态引用（`(entity,id)`、`(type,id)`）必须声明允许目标对 + `enforcement: application`；不造伪 FK，改用应用层删除 restrict + orphan 作业 | 复用 `MetaRelation.target_constraint` + `enforcement=application`（身份专项已建）；删除策略生成/校验 | S5、S10 | 每个多态对声明允许表；lint 校验无声明即失败 |
+| SSOT-P4 对象级 legacy 注册 | 字段级与对象级退场统一注册：对象/字段、canonical 替代、mode（legacy_only/dual_read/new_default）、`removal_gate`、owner；未过门禁不删不改语义 | 统一 `legacy_registry`（字段 `legacy_fields` + 对象 `legacy_tables` 合并输出 `meta/generated/legacy_registry.json`）；guard `legacy_readonly` | S4、S8 | 域提交注册条目；lint 校验覆盖与 gate |
+| SSOT-P5 统一 SSOT lint | 一次检查：①引用列必须有 relation 或显式豁免；②多态对必须有 target_constraint；③deprecated 必须有 projection_source/snapshot_source/merge_exempt_reason；④子表必须被父表 `deletion_policy` 覆盖或豁免；⑤policy 值集与 enum 注册表双向 parity；⑥legacy 注册完整 | 将既有 `meta/tools/masterdata_relation_lint.py` 与计划中的 `org_model_lint` 收敛为平台 `ssot_lint`（域 pack 插件化，org/identity 为 pack；保留各自 CLI 别名） | S1~S12 | 新域新增 pack（声明文件 + 少量域规则），不复制检查逻辑 |
+| SSOT-P6 parity 作业框架 | canonical ↔ 投影、enum ↔ policy、快照 ↔ 区间、镜像 ↔ policy、成员派生 ↔ assignment 的周期/CI 校验，同一注册表驱动 CI 与运行期作业；失败阻断发布 | 新增 `parity_registry`（名称、SQL/查询、owner、阈值、严重级别）+ 报告输出；接入 pre-commit/`agent_done` 与定时任务 | S3、S7、S8、S9、S10、S11 | 域注册检查项；报告落文件可审计 |
+| SSOT-P7 单一写手边界 | 每张表/字段组声明唯一写手服务与允许写入入口；generic API/CRUD/UI 表单不得写投影/版本化/派生字段 | 复用 YAML `guards` + `generic_api_mode` / `skip_generic_api` + 写手注册（`write_owners`） | S2、S4、S9 | 在 schema 声明写手与只读；lint 校验所有写入口声明 |
+| SSOT-P8 读 facade 与 as_of | 语义读取与 as_of 只走域读 facade/DTO（`OrganizationRef` 为模板），禁止从投影列直接拼当前/历史；读侧不重算 | `meta/core/org_reference.py` 作为模板；通用 `ReferenceRef` 约定（entity/id/kind/code/name/status/as_of/source_mode） | S1~S3、S11、S12 | 每域一个 reference facade；grep 门禁防新增直读 |
+
+> 注：SSOT-P2/P3 的元数据键已由身份专项 P0/P1 落地（`MetaRelation.enforcement/role_constraint/target_constraint/merge_policy`、`MetaField.snapshot_source/deprecated`），
+> 本轮仅把 `projection_source`、`semantic_role`、`legacy_registry`、`parity_registry`、`write_owners` 作为通用键补齐并登记 `declaration_gate` 消费者；
+> 不为组织域新建第二套机制，也不把组织域规则硬编码进通用层（遵循 `spec-org-management-multiview-2026-12-19.md` §12 MOMP 分层）。
+
+### 11.2 通用接入清单（新域/新对象 DoD）
+
+1. 引用字段全部有 relation 声明或显式豁免（含语义标签）；
+2. 多态引用有 `target_constraint`，父表删除策略覆盖所有引用表（或应用层 restrict 注册）；
+3. 投影/快照字段有 `projection_source`/`snapshot_source`/`deprecated` 且被写守卫覆盖；
+4. 对象/字段退场有 `legacy_registry` 条目与 `removal_gate`；
+5. 至少一条 canonical↔投影 parity 检查已注册并在 CI/`agent_done` 执行；
+6. 表/字段组声明唯一写手，generic API 与 UI 表单不可直写；
+7. 读路径走域 facade；as_of 不从投影列拼接；
+8. 域 pack 的 `ssot_lint` 通过，且无新增重复递归 SQL / 无新增硬编码词表。
+
+### 11.3 通用化落地任务与验收（SSOT-G0 ~ SSOT-G2）
+
+| 任务 | 内容 | 验收 |
+|---|---|---|
+| SSOT-G0 | 合并 `masterdata_relation_lint` 与 `org_model_lint` 为平台 `ssot_lint`（域 pack 插件化），保留旧 CLI 别名与现有全部检查 | 旧入口输出一致；identity/org 两 pack 全绿；无规则逻辑重复 |
+| SSOT-G1 | 通用元数据键补齐：`projection_source`、`semantic_role`、`legacy_registry`、`parity_registry`、`write_owners`；登记 `declaration_gate` 消费者；`legacy_fields`/`legacy_tables` 合并输出 | `declaration_gate` 0 错误；未知键 fail-closed；注册文件生成且 `--check` 通过 |
+| SSOT-G2 | 跨域回放验证：把 S1~S12 通用规则在身份/角色域回放一遍，输出“已满足/待补”对照并补缺口（不扩大身份域范围） | 对照表落 spec；身份域无回归；证明规则非 org 特例 |
+
+- AC-OMC-15：`ssot_lint` 平台化后，组织域/身份域共用规则库；删除任一域 pack 校验项或新增未声明引用均能失败；
+- AC-OMC-16：新增域对象接入不修改通用层代码（仅声明 + pack 注册）；
+- AC-OMC-17：通用元数据键全部有消费者/XSD/声明校验，未登记键被 `declaration_gate` 拒绝。
+
+### 11.4 非目标（通用化）
+
+- 不重写身份/角色域已交付机制，不改变其行为；不把组织域专有规则（如 `org_kind` 分类）下沉到通用层；
+- 不在本轮通用化中改权限解析、不改交易域表结构；交易域仅预留接入声明，不纳入本轮实现；
+- 通用设施不新增运行时依赖、不引入新框架，复用现有 lint/guard/生成器管线。
