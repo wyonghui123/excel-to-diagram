@@ -119,6 +119,39 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.guard_registry',
         'meta.core.interceptors.declarative_guard_interceptor',
     ),
+    'relation_item': (
+        'meta.core.yaml_loader.parse_relation',
+        'meta.core.schema_generator.SchemaGenerator._generate_foreign_key',
+        'meta.tools.masterdata_relation_lint.lint_relations',
+    ),
+    'relation_item.enforcement': (
+        'meta.core.yaml_loader.parse_relation',
+        'meta.core.schema_generator.SchemaGenerator._generate_foreign_key',
+        'meta.core.guard_registry.relation_target_exists',
+        'meta.tools.masterdata_relation_lint.lint_relations',
+    ),
+    'relation_item.role_constraint': (
+        'meta.core.guard_registry.relation_target_exists',
+        'meta.tools.masterdata_relation_lint.lint_relations',
+    ),
+    'relation_item.target_constraint': (
+        'meta.tools.masterdata_relation_lint.lint_relations',
+    ),
+    'relation_item.merge_policy': (
+        'meta.core.yaml_loader.parse_relation',
+        'meta.tools.masterdata_relation_lint.lint_relations',
+    ),
+    'relation_item.merge_exempt_reason': (
+        'meta.tools.masterdata_relation_lint.lint_relations',
+    ),
+    'relation_constraint': (
+        'meta.tools.masterdata_relation_lint.lint_relations',
+        'meta.core.guard_registry.relation_target_exists',
+    ),
+    'field_snapshot': (
+        'meta.core.yaml_loader.parse_field',
+        'meta.tools.masterdata_relation_lint.lint_identity_contracts',
+    ),
 
     # ── seeds（种子声明）─────────────────────────────────────────────
     'seeds': ('meta.core.seed_declaration.load_declarations',),

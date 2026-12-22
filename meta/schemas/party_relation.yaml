@@ -416,6 +416,7 @@ relations:
     source_field: party1_id
     target_field: id
     cardinality: N:1
+    merge_policy: relation_dedupe
     description: 我方组织身份引用（[FK 2026-10-07] 由展示语义升级为真外键；展示面走 party_internal 视图，物理列存 parties.id，故 FK 指向真表 parties）
   - id: party_relation_to_party2
     name: 对手侧
@@ -424,6 +425,7 @@ relations:
     source_field: party2_id
     target_field: id
     cardinality: N:1
+    merge_policy: relation_dedupe
     description: 对手侧身份引用（[FK 2026-10-07] 由展示语义升级为真外键；展示面走 party_archive 视图，物理列存 parties.id，故 FK 指向真表 parties）
   - id: party_relation_to_le_org
     name: 归属法人

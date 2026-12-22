@@ -2765,6 +2765,7 @@ def parse_field(data: Dict[str, Any], included_from: str = "") -> MetaField:
         value_help=field_value_help,
         max_length=_max_length,
         pattern=_pattern or "",
+        snapshot_source=data.get("snapshot_source") or {},
     )
 
 
@@ -2786,6 +2787,11 @@ def parse_relation(data: Dict[str, Any]) -> MetaRelation:
         cascade_delete=data.get("cascade_delete", False),
         ownership=data.get("ownership", False),
         display_format=data.get("display_format"),
+        enforcement=str(data.get("enforcement") or "database"),
+        role_constraint=data.get("role_constraint"),
+        target_constraint=data.get("target_constraint"),
+        merge_policy=str(data.get("merge_policy") or ""),
+        merge_exempt_reason=str(data.get("merge_exempt_reason") or ""),
     )
 
 

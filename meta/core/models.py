@@ -611,6 +611,9 @@ class MetaField:
     # [TBD-12 2026-10-06] 字段格式正则（YAML 顶层 pattern 声明此前被静默丢弃）
     # 消费端 _check_pattern 读 semantics.pattern 优先、本字段兜底（两派写法都支持）。
     pattern: str = ""
+    # [MD-IDR 2026-12-22] 身份/角色快照字段声明（只读展示投影的来源说明）：
+    # {object, field, via, sync}；由 relation lint 消费，禁止角色对象复制身份字段却无声明。
+    snapshot_source: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -794,6 +797,13 @@ class MetaRelation:
     ownership: bool = False
     # Phase 13: 关联对象的组合显示格式，如 "{code} - {name}"
     display_format: Optional[str] = None
+    # [MD-IDR 2026-12-22] 关系契约元数据（身份/角色 SSOT v1.1）：
+    # enforcement: database(默认，生成 FK) | application(应用层 guard/巡检，不生成 FK)
+    enforcement: str = "database"
+    role_constraint: Optional[Dict[str, Any]] = None
+    target_constraint: Optional[Dict[str, Any]] = None
+    merge_policy: str = ""
+    merge_exempt_reason: str = ""
 
 
 @dataclass

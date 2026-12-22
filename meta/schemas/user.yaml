@@ -165,6 +165,11 @@ fields:
     db_column: display_name
     required: true
     description: 用户显示名称 (创建时必填, BMRD 2026-06-14)
+    snapshot_source:
+      object: party
+      field: name
+      via: party_id
+      sync: materialized
     semantics:
       meaning: 用户在界面上的显示名称
       display_name: true
@@ -467,7 +472,26 @@ indexes:
   - fields: [primary_org_id]
     name: idx_users_primary_org
 
-relations: []
+relations:
+  - id: user_to_party
+    name: 关联身份主体
+    type: reference
+    target: party
+    source_field: party_id
+    target_field: id
+    cardinality: "N:1"
+    enforcement: application
+    merge_policy: redirect
+    description: 系统账号关联 party（可空：admin/service 账号）；跨库演进期应用层引用
+  - id: user_to_org
+    name: 用户主组织
+    type: reference
+    target: org
+    source_field: primary_org_id
+    target_field: id
+    cardinality: "N:1"
+    enforcement: application
+    description: 用户默认业务上下文组织（不参与授权判定）
 
 associations:
   - name: groups

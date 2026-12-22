@@ -842,6 +842,8 @@ class SchemaGenerator:
     
     def _generate_foreign_key(self, relation: MetaRelation) -> Optional[str]:
         """生成外键约束"""
+        if getattr(relation, "enforcement", "database") == "application":
+            return None  # 应用层引用（guard/孤儿巡检）不生成 DB FK
         if relation.cardinality not in ["N:1", "1:1"]:
             return None
         
@@ -1464,6 +1466,8 @@ class SchemaMigrator:
             if (relation.relation_type == RelationType.REFERENCE
                     and not relation.source_field):
                 continue
+            if getattr(relation, 'enforcement', 'database') == 'application':
+                continue  # 应用层引用不补 DB FK
             if relation.cardinality not in ('N:1', '1:1'):
                 continue
             if getattr(relation, 'target_field', None) not in (None, '', 'id'):

@@ -1,6 +1,6 @@
 # 主数据身份与角色模型单一事实规格（Identity & Role SSOT，2026-12-22）
 
-> 状态：规格细化 v1.1（待评审；P0/P1 尚未实施，2026-12-22 增补元数据模型驱动设计）
+> 状态：v1.2（2026-12-22 P0 核心部分已实施并验证；P1/P2 待实施，见 §7 实施记录）
 > 说明：本版在 v1.0 对象模型/合并设计基础上，从“元数据模型驱动”视角补充规则载体、生成器消费方、声明门禁与 schema-true 测试要求（见 §6）
 > 范围：`party`、`party_relation`、`customer_account`、`vendor_account`、`carrier`、`person_profile`、`employee`、`user`、`resource` 的身份/角色分层、主体约束与 party 合并解析
 > 非目标：不重做治理元数据（`master_data_profile`/scope/registry）；不物理合并 `org`/`org_unit`（遵循 OD 统一规格）；不在本规格直接实施数据库迁移
@@ -607,3 +607,35 @@ guards:
 - [ ] 账户/承运商/员工/用户/资源规则以 YAML `guards` 声明，移除或降级对象专属 interceptor wiring；
 - [ ] 身份/角色测试使用 schema-true fixture，覆盖 party_relations.party2_id、合并计划、资源矩阵；
 - [ ] 所有新增元数据项有消费者与测试，不出现“声明了但未生效”的字段。
+
+---
+
+## 7. 实施记录
+
+### 2026-12-22（P0 核心，已提交）
+
+已完成：
+- 修复 `party_relations.party_id` 漂移：`party_account_service.py`、`master_data_merge.py` 全部改用 `party2_id`；
+  fixture/DDL 改为 `party1_id/party2_id` 真列。
+- 元数据契约扩展：`models.py` / `yaml_loader.py` 支持 `enforcement`、`role_constraint`、`target_constraint`、
+  `merge_policy`、`merge_exempt_reason`、`snapshot_source`；`declaration_schema` / `declaration_consumers` 已登记。
+- `schema_generator`：`enforcement=application` 不生成/不补 DB FK（SQLite + PG）。
+- `guard_registry`：`relation_target_exists` 支持 `role_constraint`；新增 `resource_subject_consistency`。
+- 身份/角色声明：customer/vendor account 关系（application + role_constraint + merge_policy + name 快照）、
+  carrier（基数修正 + 快照 + merge_policy）、person_profile→party、employee 快照与 merge_policy、
+  user→party/org、resource guards/merge_policy/external_worker 关系、party_relation merge_policy。
+- 新增 `meta/tools/masterdata_relation_lint.py`（身份/角色关系契约检查）并接入 `agent_done`；
+  新增 `meta/tests/tools/test_masterdata_relation_lint.py`。
+- 重新生成 SQLite/PG schema 快照并通过 `sync_schema --check --against snapshot`
+  （SQLite + PostgreSQL）、`declaration_gate`、`masterdata_meta_gate --strict`、`agent_done`。
+
+尚未完成（P1/P2）：
+- `party_merge_registry` 由元数据生成并替换 `PARTY_REFERENCE_TABLES`/`PERSON_REFERENCE_TABLES`；
+- merge 引用全量覆盖（carriers/users/resources/employees.supplier_party_id/party_relations 等）、
+  目标 relation 自动创建/双账户冲突显式计划、写拦截与验证；
+- `PartyAccountGuardInterceptor` 硬编码 wiring 迁移为 YAML guards；
+- 全部 identity/role 测试 fixture 迁移到共享 schema-true 生成 helper；
+- generic relation lint 接入 pre-commit / meta_gate（当前已接入 `agent_done`）；
+- `resource` 主体矩阵的 employee/equipment/vendor_account 等关系补齐（当前按现存枚举与字段声明）。
+- 既有基线失败：`meta/tests/service/resource/test_resource_domain_schema.py`
+  （`transport_equipment_group_id` FK 期望集未含基线快照已有 FK），非本轮引入。

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-21 11:16:26.624226
+-- 生成时间: 2026-12-22 15:01:24.368503
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -1770,6 +1770,7 @@ CREATE TABLE IF NOT EXISTS carriers (
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, code),
+    FOREIGN KEY (party_id) REFERENCES parties(id),
     FOREIGN KEY (default_currency_id) REFERENCES currencies(id)
 )
 
@@ -9414,7 +9415,8 @@ CREATE TABLE IF NOT EXISTS project_tasks (
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    FOREIGN KEY (project_id) REFERENCES projects(id)
+    FOREIGN KEY (project_id) REFERENCES projects(id),
+    FOREIGN KEY (parent_task_id) REFERENCES project_tasks(id)
 )
 
 -- 项目活动依赖: 项目活动依赖边（FS / SS / FF / SF + lag）
@@ -18010,6 +18012,7 @@ CREATE INDEX IF NOT EXISTS idx_requisition_lines_tenant ON requisition_lines(ten
 
 -- Indexes for 资源
 CREATE INDEX IF NOT EXISTS idx_resources_calendar_id ON resources(calendar_id)
+CREATE INDEX IF NOT EXISTS idx_resources_external_worker_id ON resources(external_worker_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_resource_code ON resources(tenant_id, code)
 CREATE INDEX IF NOT EXISTS idx_resource_kind ON resources(resource_kind)
 CREATE INDEX IF NOT EXISTS idx_resource_org ON resources(org_id)

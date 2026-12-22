@@ -1,5 +1,5 @@
 -- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）
--- 生成时间: 2026-12-21 23:42:30.951952
+-- 生成时间: 2026-12-22 15:01:26.572071
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -13235,6 +13235,7 @@ ALTER TABLE calibration_placements ADD FOREIGN KEY (review_id) REFERENCES perfor
 ALTER TABLE calibration_sessions ADD FOREIGN KEY (cycle_id) REFERENCES performance_cycles(id);
 ALTER TABLE candidates ADD FOREIGN KEY (referrer_user_id) REFERENCES users(id);
 ALTER TABLE candidates ADD FOREIGN KEY (duplicate_of_candidate_id) REFERENCES candidates(id);
+ALTER TABLE carriers ADD FOREIGN KEY (party_id) REFERENCES parties(id);
 ALTER TABLE carriers ADD FOREIGN KEY (default_currency_id) REFERENCES currencies(id);
 ALTER TABLE carrier_capability ADD FOREIGN KEY (carrier_id) REFERENCES carriers(id);
 ALTER TABLE carrier_external_codes ADD FOREIGN KEY (carrier_id) REFERENCES carriers(id);
@@ -17267,6 +17268,7 @@ CREATE INDEX IF NOT EXISTS idx_requisition_lines_tenant ON requisition_lines(ten
 
 -- Indexes for 资源
 CREATE INDEX IF NOT EXISTS idx_resources_calendar_id ON resources(tenant_id, calendar_id);
+CREATE INDEX IF NOT EXISTS idx_resources_external_worker_id ON resources(tenant_id, external_worker_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_resource_code ON resources(tenant_id, code);
 CREATE INDEX IF NOT EXISTS idx_resource_kind ON resources(tenant_id, resource_kind);
 CREATE INDEX IF NOT EXISTS idx_resource_org ON resources(tenant_id, org_id);

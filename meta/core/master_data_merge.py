@@ -398,7 +398,7 @@ def _target_relation_id(ds, source_relation: Dict[str, Any], target_id: Any):
     org_cond, org_params = _null_safe('le_org_id', source_relation.get('le_org_id'))
     rows = _try_query(
         ds,
-        'SELECT id FROM party_relations WHERE party_id = ? AND role = ? '
+        'SELECT id FROM party_relations WHERE party2_id = ? AND role = ? '
         'AND ' + org_cond,
         [target_id, source_relation.get('role')] + org_params)
     return rows[0]['id'] if rows else None
@@ -481,7 +481,7 @@ def _plan_party_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
                 ds,
                 'SELECT a.id, a.relation_id, r.role, r.le_org_id '
                 'FROM {0} a JOIN party_relations r ON r.id = a.relation_id '
-                'WHERE r.party_id = ? AND r.role = ?'.format(table) + extra,
+                'WHERE r.party2_id = ? AND r.role = ?'.format(table) + extra,
                 [source_id, role] + a_params + r_params)
         if rows is None:
             result['tables'][table] = {'count': 0, 'disposition': 'not_present'}
@@ -518,7 +518,7 @@ def _migrate_party_references(ds, plan: Dict[str, Any]) -> Dict[str, Any]:
                 ds,
                 'SELECT a.id, a.relation_id, r.role, r.le_org_id '
                 'FROM {0} a JOIN party_relations r ON r.id = a.relation_id '
-                'WHERE r.party_id = ? AND r.role = ?'.format(table),
+                'WHERE r.party2_id = ? AND r.role = ?'.format(table),
                 [source_id, role])
         if rows is None:
             continue
@@ -786,7 +786,7 @@ def _verify_merge_consistency(ds, plan: Dict[str, Any],
                 cond = 'party_id = ?'
             else:
                 cond = ('relation_id IN (SELECT id FROM party_relations '
-                        'WHERE party_id = ?)')
+                        'WHERE party2_id = ?)')
             if _try_query(ds, 'SELECT tenant_id FROM {0} LIMIT 1'.format(table)) is None:
                 continue  # 表缺失或没有 tenant_id 列
             tenant_available = True

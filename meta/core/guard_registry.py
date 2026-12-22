@@ -931,17 +931,70 @@ def relation_target_exists(ctx: GuardContext) -> GuardResult:
         return GuardResult.fail(
             '%s 的关系目标表/列声明非法' % source_field,
             source_field, GET_RELATION_MISSING)
+    # [MD-IDR 2026-12-22] 关系契约 role_constraint：目标行需满足角色/类型值。
+    where = '%s = ?' % target_field
+    params: List[Any] = [value]
+    constraint = getattr(relation, 'role_constraint', None)
+    if isinstance(constraint, Mapping):
+        c_field = str(constraint.get('field') or '').strip()
+        if c_field:
+            if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', c_field):
+                return GuardResult.fail(
+                    '%s 的 role_constraint 字段声明非法' % source_field,
+                    source_field, GET_RELATION_MISSING)
+            values = constraint.get('values')
+            if values is None and constraint.get('value') is not None:
+                values = [constraint.get('value')]
+            if isinstance(values, (list, tuple)) and values:
+                where += ' AND %s IN (%s)' % (
+                    c_field, ', '.join('?' for _ in values))
+                params.extend(values)
+            elif constraint.get('value') is not None:
+                where += ' AND %s = ?' % c_field
+                params.append(constraint.get('value'))
     row = _load_one(
         ctx,
-        'SELECT 1 AS hit FROM %s WHERE %s = ? LIMIT 1'
-        % (table_name, target_field),
-        [value])
+        'SELECT 1 AS hit FROM %s WHERE %s LIMIT 1'
+        % (table_name, where),
+        params)
     if row is None:
         return GuardResult.pass_()  # 目标表缺失（精简夹具/旧库）fail-open
     if not row:
         return GuardResult.fail(
-            '%s=%s 引用的目标记录不存在' % (source_field, value),
+            '%s=%s 引用的目标记录不存在或角色不匹配' % (source_field, value),
             source_field, GET_RELATION_TARGET_MISSING)
+    return GuardResult.pass_()
+
+
+@register('resource_subject_consistency')
+def resource_subject_consistency(ctx: GuardContext) -> GuardResult:
+    """[MD-IDR 2026-12-22] 资源主体字段与 resource_kind 的一致性守卫。
+
+    参数（YAML guards[].params）：
+      · kind_field：资源类型字段（默认 resource_kind）
+      · allowed_fields：{kind: [允许的主体字段...]}
+    仅拦截与类型冲突/不允许的主体字段，空值放行，避免破坏存量数据。
+    """
+    kind_field = str(ctx.param('kind_field') or 'resource_kind')
+    allowed_map = ctx.param('allowed_fields')
+    if not isinstance(allowed_map, Mapping):
+        return GuardResult.pass_()
+    data = ctx.effective_data or {}
+    kind = str(data.get(kind_field) or 'person').strip().lower()
+    if kind not in allowed_map:
+        return GuardResult.pass_()
+    allowed = {str(item) for item in (allowed_map.get(kind) or [])}
+    all_fields = set()
+    for fields in allowed_map.values():
+        for field_name in (fields or []):
+            all_fields.add(str(field_name))
+    for field_name in sorted(all_fields):
+        if field_name in allowed:
+            continue
+        if not _is_blank(data.get(field_name)):
+            return GuardResult.fail(
+                '资源类型 %s 不允许填写主体字段 %s' % (kind, field_name),
+                field_name)
     return GuardResult.pass_()
 
 

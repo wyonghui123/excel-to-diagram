@@ -6,11 +6,11 @@ def seed_party_accounts(conn):
     """party 1/2 的关系行 + 客商档案（合法基线）。"""
     conn.executemany(
         'INSERT INTO party_relations '
-        '(id, party_id, role, le_org_id, status, tenant_id) '
-        'VALUES (?, ?, ?, ?, ?, 1)',
-        [(11, 1, 'customer', 1, 'active'),
-         (12, 1, 'vendor', 1, 'active'),
-         (21, 2, 'customer', 1, 'active')])
+        '(id, party1_id, party2_id, role, le_org_id, status, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, ?, 1)',
+        [(11, 100, 1, 'customer', 1, 'active'),
+         (12, 100, 1, 'vendor', 1, 'active'),
+         (21, 100, 2, 'customer', 1, 'active')])
     conn.execute(
         'INSERT INTO customer_accounts (id, relation_id, tenant_id) '
         'VALUES (101, 11, 1)')

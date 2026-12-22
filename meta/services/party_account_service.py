@@ -39,8 +39,11 @@ class PartyAccountService:
         """校验 relation_id 存在且角色匹配；返回关系行。"""
         if relation_id in (None, ''):
             raise RelationReferenceError('relation_id 必填')
+        # party_relations 为双主体模型：party1_id=我方组织，party2_id=对方 party；
+        # 真源 schema 无 party_id 列，禁止再查询不存在的列。
         rows = self.ds.query(
-            'SELECT id, role, party_id FROM party_relations WHERE id = ?',
+            'SELECT id, role, party1_id, party2_id, le_org_id '
+            'FROM party_relations WHERE id = ?',
             [relation_id])
         if not rows:
             raise RelationReferenceError('relation_id=%s 不存在' % relation_id)

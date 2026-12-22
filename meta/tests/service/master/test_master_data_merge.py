@@ -103,7 +103,8 @@ class MasterDataMergeTest(unittest.TestCase):
             );
             CREATE TABLE party_relations (
                 id INTEGER PRIMARY KEY,
-                party_id INTEGER NOT NULL,
+                party1_id INTEGER NOT NULL,
+                party2_id INTEGER NOT NULL,
                 role VARCHAR(20) NOT NULL,
                 le_org_id INTEGER,
                 status VARCHAR(20) DEFAULT 'active',

@@ -196,6 +196,11 @@ fields:
     required: true
     max_length: 200
     description: 客户档案名称（业务上通常沿用 party 名称，此处为档案的显示名）
+    snapshot_source:
+      object: party
+      field: name
+      via: relation_id
+      sync: materialized
     semantics:
       meaning: 客户档案显示名称
       display_name: true
@@ -507,6 +512,20 @@ relations:
     target_field: id
     cardinality: N:1
     description: 账户级默认价目表引用（可空；订单取价的优选来源）
+
+  - id: customer_account_to_party_relation
+    name: 关联客户关系
+    type: reference
+    target: party_relation
+    source_field: relation_id
+    target_field: id
+    cardinality: "N:1"
+    enforcement: application
+    role_constraint:
+      field: role
+      value: customer
+    merge_policy: account_relation
+    description: FR-005 应用层强制；目标须为 party_relation(role='customer')，由 guard/孤儿巡检校验
 
 # ============================================
 # [分区落点 2026-10-22] 档案不再作独立菜单，进party_relation 详情页的关联分区

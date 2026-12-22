@@ -115,6 +115,11 @@ fields:
     required: true
     max_length: 200
     description: 姓名（缓存列，真源 person_profile 对应 party 名称；改名走服务同步）
+    snapshot_source:
+      object: party
+      field: name
+      via: person_profile_id
+      sync: materialized
     semantics:
       cde: true
       meaning: 员工姓名
@@ -600,6 +605,7 @@ relations:
     source_field: person_profile_id
     target_field: id
     cardinality: N:1
+    merge_policy: person_extension
     description: 自然人档案引用（必填；真外键 restrict）
   - id: employee_to_user
     name: 登录账号
@@ -640,6 +646,7 @@ relations:
     source_field: supplier_party_id
     target_field: id
     cardinality: N:1
+    merge_policy: redirect
     description: 派遣供应商引用（可空；employment_type=dispatched 时必填）
 
 ui_view_config:

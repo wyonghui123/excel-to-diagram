@@ -80,6 +80,11 @@ fields:
     unique: true
     max_length: 30
     description: 承运商业务编码（全局唯一）
+    snapshot_source:
+      object: party
+      field: code
+      via: party_id
+      sync: materialized
     semantics:
       meaning: 承运商编码
       data_category: code
@@ -94,6 +99,11 @@ fields:
     nullable: true
     max_length: 60
     description: 可选业务简称；为空时展示 party.name
+    snapshot_source:
+      object: party
+      field: name
+      via: party_id
+      sync: materialized
     semantics:
       meaning: 承运商业务简称
       searchable: true
@@ -216,7 +226,8 @@ relations:
     target: party
     source_field: party_id
     target_field: id
-    cardinality: 1:1
+    cardinality: "1:1"
+    merge_policy: redirect
     description: 承运商身份（真外键）
   - id: carrier_to_currency
     name: 默认币种

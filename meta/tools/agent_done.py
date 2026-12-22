@@ -31,6 +31,8 @@ CHECKS: Sequence[tuple] = (
     ('schema_snapshot_pg',
      ['-m', 'meta.tools.sync_schema', '--check', '--against', 'snapshot',
       '--source', 'postgresql']),
+    ('masterdata_relation_lint',
+     ['-m', 'meta.tools.masterdata_relation_lint']),
 )
 
 

@@ -62,7 +62,8 @@ class PartyAccountConsistencyTest(unittest.TestCase):
             """
             CREATE TABLE party_relations (
                 id INTEGER PRIMARY KEY,
-                party_id INTEGER NOT NULL,
+                party1_id INTEGER NOT NULL,
+                party2_id INTEGER NOT NULL,
                 role VARCHAR(20) NOT NULL,
                 le_org_id INTEGER,
                 status VARCHAR(20) DEFAULT 'active',
@@ -90,7 +91,7 @@ class PartyAccountConsistencyTest(unittest.TestCase):
     def test_assert_relation_role_ok(self):
         row = PartyAccountService(self.ds).assert_relation_role(11, 'customer')
         self.assertEqual(row['role'], 'customer')
-        self.assertEqual(row['party_id'], 1)
+        self.assertEqual(row['party2_id'], 1)
 
     def test_assert_relation_role_rejects_missing_value(self):
         with self.assertRaises(RelationReferenceError):

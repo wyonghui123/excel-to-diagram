@@ -521,6 +521,7 @@ class TestCustomerNoSiteUseFields:
             'customer_account_to_tax_classification',
             'customer_account_to_payment_term',
             'customer_account_to_rate_table',
+            'customer_account_to_party_relation',
         }
         for bad in ('site_use', 'bill_to', 'ship_to', 'sold_to'):
             assert not any(bad in r['id'] for r in rels), bad
@@ -834,11 +835,15 @@ class TestNoSiteLevelFields:
         assert [r['id'] for r in rels] == [
             'vendor_account_to_tax_classification',
             'vendor_account_to_default_outsourcing_location',
+            'vendor_account_to_party_relation',
         ]
         assert rels[0]['target'] == 'tax_classification'
         assert rels[0]['source_field'] == 'tax_classification_id'
         assert rels[1]['target'] == 'location'
         assert rels[1]['source_field'] == 'default_outsourcing_location_id'
+        assert rels[2]['target'] == 'party_relation'
+        assert rels[2]['source_field'] == 'relation_id'
+        assert rels[2]['enforcement'] == 'application'
 
     def test_no_le_org_id_field(self):
         """法人粒度由 party_relation.le_org_id 承载，不重复落列"""

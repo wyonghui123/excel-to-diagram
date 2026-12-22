@@ -181,6 +181,11 @@ fields:
     required: true
     max_length: 200
     description: 供应商档案名称（业务上通常沿用 party 名称，此处为档案的显示名）
+    snapshot_source:
+      object: party
+      field: name
+      via: relation_id
+      sync: materialized
     semantics:
       meaning: 供应商档案显示名称
       display_name: true
@@ -560,6 +565,20 @@ relations:
     target_field: id
     cardinality: N:1
     description: 默认委外收货地点引用（可空；须为 supplier_site）
+
+  - id: vendor_account_to_party_relation
+    name: 关联供应商关系
+    type: reference
+    target: party_relation
+    source_field: relation_id
+    target_field: id
+    cardinality: "N:1"
+    enforcement: application
+    role_constraint:
+      field: role
+      value: vendor
+    merge_policy: account_relation
+    description: FR-005 应用层强制；目标须为 party_relation(role='vendor')，由 guard/孤儿巡检校验
 
 # ============================================
 # [分区落点 2026-10-22] 与customer_account 严格对称：同样不作独立菜单，

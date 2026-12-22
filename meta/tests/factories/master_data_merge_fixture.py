@@ -29,12 +29,12 @@ def seed_party_references(conn):
     """源 party(1) / 目标 party(2) 各一组客商关系 + 档案 + 地址 + 税号。"""
     conn.executemany(
         'INSERT INTO party_relations '
-        '(id, party_id, role, le_org_id, status, tenant_id) '
-        'VALUES (?, ?, ?, ?, ?, 1)',
-        [(11, 1, 'customer', 1, 'active'),
-         (21, 2, 'customer', 1, 'active'),
-         (12, 1, 'vendor', 1, 'active'),
-         (22, 2, 'vendor', 1, 'active')])
+        '(id, party1_id, party2_id, role, le_org_id, status, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, ?, 1)',
+        [(11, 100, 1, 'customer', 1, 'active'),
+         (21, 100, 2, 'customer', 1, 'active'),
+         (12, 100, 1, 'vendor', 1, 'active'),
+         (22, 100, 2, 'vendor', 1, 'active')])
     conn.execute(
         'INSERT INTO customer_accounts (id, relation_id, tenant_id) '
         'VALUES (101, 11, 1)')

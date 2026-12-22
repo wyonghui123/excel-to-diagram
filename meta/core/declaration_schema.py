@@ -183,6 +183,18 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     }),
     # [C5 2026-11-21] 守卫项：name 必填；when/actions 选作用域；params 透传实现
     'guard_item': frozenset({"name", "when", "params", "actions"}),
+    # [MD-IDR 2026-12-22] 关系契约元数据（身份/角色 SSOT v1.1）
+    'relation_item': frozenset({
+        "id", "name", "type", "target", "target_object", "source_field",
+        "target_field", "cardinality", "description", "semantics",
+        "cascade_delete", "ownership", "display_format", "note",
+        "ui_hints", "on_delete", "on_delete_message",
+        "enforcement", "role_constraint", "target_constraint",
+        "merge_policy", "merge_exempt_reason",
+    }),
+    'relation_constraint': frozenset({"field", "value", "values"}),
+    # [MD-IDR 2026-12-22] 字段只读快照来源声明
+    'field_snapshot': frozenset({"object", "field", "via", "sync"}),
     # seed_declaration.load_declarations + seed_generator
     'seeds': frozenset({
         "bo", "types", "numbering", "permissions", "control_parameters",
@@ -688,6 +700,41 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
     for index, item in enumerate(_as_list(data.get('guards'))):
         issues.extend(validate_keys(
             'guard_item', item, source=source, prefix='guards[{0}]'.format(index)))
+
+    # [MD-IDR 2026-12-22] 关系契约元数据（enforcement/role_constraint/target_constraint/merge_policy）
+    for index, item in enumerate(_as_list(data.get('relations'))):
+        issues.extend(validate_keys(
+            'relation_item', item, source=source,
+            prefix='relations[{0}]'.format(index)))
+        if isinstance(item, Mapping):
+            for nested in ('role_constraint', 'target_constraint'):
+                raw = item.get(nested)
+                if raw is not None and not isinstance(raw, Mapping):
+                    issues.append(DeclarationIssue(
+                        level=ERROR,
+                        path='relations[{0}].{1}'.format(index, nested),
+                        message='{0} 必须是映射'.format(nested),
+                        key=nested, source=source))
+                else:
+                    issues.extend(validate_keys(
+                        'relation_constraint', raw, source=source,
+                        prefix='relations[{0}].{1}'.format(index, nested)))
+
+    # [MD-IDR 2026-12-22] 字段只读快照来源声明
+    for index, field in enumerate(_as_list(data.get('fields'))):
+        if not isinstance(field, Mapping) or 'snapshot_source' not in field:
+            continue
+        snapshot = field.get('snapshot_source')
+        if not isinstance(snapshot, Mapping):
+            issues.append(DeclarationIssue(
+                level=ERROR,
+                path='fields[{0}].snapshot_source'.format(field.get('id') or index),
+                message='snapshot_source 必须是映射',
+                key='snapshot_source', source=source))
+            continue
+        issues.extend(validate_keys(
+            'field_snapshot', snapshot, source=source,
+            prefix='fields[{0}].snapshot_source'.format(field.get('id') or index)))
 
     seeds = data.get('seeds')
     issues.extend(validate_keys('seeds', seeds, source=source, prefix='seeds'))

@@ -28,6 +28,20 @@ semantics:
     - 可调度对象
     - resource
 
+guards:
+  - name: resource_subject_consistency
+    actions: [crud_create, crud_update]
+    params:
+      kind_field: resource_kind
+      allowed_fields:
+        person: [person_ref, party_id]
+        machine: []
+        vehicle: []
+        tool: []
+        facility: []
+        site: []
+        external: [party_id, external_worker_id]
+
 deletion_policy:
   id: restrict
   mode: restrict
@@ -359,6 +373,14 @@ fields:
         type: association
         target_type: external_worker
         display_field: external_worker_no
+    value_help:
+      source:
+        type: bo
+        target_bo: external_worker
+        value_field: id
+        display_field: external_worker_no
+        code_field: external_worker_no
+        apply_target_permissions: true
     ui:
       widget: select
       relation: external_worker
@@ -715,6 +737,7 @@ relations:
     source_field: party_id
     target_field: id
     cardinality: N:1
+    merge_policy: role_via_subject
     description: 交易主体引用（可空；真外键）
   - id: resource_to_person_profile
     name: 人员档案
@@ -723,6 +746,7 @@ relations:
     source_field: person_ref
     target_field: id
     cardinality: N:1
+    merge_policy: role_via_subject
     description: 人员档案引用（可空；真外键）
   - id: resource_to_uom
     name: 产能单位
@@ -748,6 +772,16 @@ relations:
     target_field: id
     cardinality: N:1
     description: 运输设备组引用（可空）
+
+  - id: resource_to_external_worker
+    name: 外协人员弱引用
+    type: reference
+    target: external_worker
+    source_field: external_worker_id
+    target_field: id
+    cardinality: "N:1"
+    enforcement: application
+    description: resource_kind=external 时的外协人员弱引用（应用层校验）
 
 ui_view_config:
   # 菜单由迁移 v175 手工声明（挂 master-data），不让自动生成器产出孤儿行
@@ -823,7 +857,7 @@ ui_view_config:
         columns:
           - fields: [org_id, location_id]
           - fields: [cost_center_id, party_id]
-          - fields: [person_ref]
+          - fields: [person_ref, external_worker_id]
       - title: 运输设备
         columns:
           - fields: [transport_equipment_group_id]
@@ -845,7 +879,7 @@ ui_view_config:
         type: fields
         fields: [code, name, resource_kind, resource_role,
                  transport_equipment_group_id, org_id, location_id,
-                 cost_center_id, party_id, person_ref, capacity_uom_id,
+                 cost_center_id, party_id, person_ref, external_worker_id, capacity_uom_id,
                  capacity_per_day, capacity_units, utilization_pct, calendar_id,
                  timezone, is_active, valid_from, valid_to, description]
 
