@@ -175,6 +175,23 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'bo.deprecated_message': (
         'meta.core.yaml_loader.parse_meta_object',
     ),
+    # [OMC-M2 2026-12-22] 字段级废弃/语义标签：解析 + 声明校验 + UI 语义拦截
+    'field.deprecated': (
+        'meta.core.yaml_loader.parse_field',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.tools.validate_ui_view_config.validate_org_ui_semantics',
+    ),
+    'field.deprecated_since': (
+        'meta.core.yaml_loader.parse_field',
+    ),
+    'field.deprecated_message': (
+        'meta.core.yaml_loader.parse_field',
+    ),
+    'field.semantic_role': (
+        'meta.core.yaml_loader.parse_field',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.tools.validate_ui_view_config.validate_org_ui_semantics',
+    ),
 
     # ── seeds（种子声明）─────────────────────────────────────────────
     'seeds': ('meta.core.seed_declaration.load_declarations',),

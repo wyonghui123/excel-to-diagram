@@ -26,9 +26,9 @@ import json
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-import yaml
+from meta.core import yaml_compat
 
-_YAML_LOADER = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
+load_yaml = yaml_compat.safe_load
 
 IDENTITY_OBJECTS = (
     'party', 'party_relation', 'customer_account', 'vendor_account',
@@ -67,8 +67,7 @@ def load_schemas(root: Path) -> Dict[str, Dict[str, Any]]:
         if path.name.startswith('_'):
             continue
         try:
-            data = yaml.load(path.read_text(encoding='utf-8'),
-                             Loader=_YAML_LOADER) or {}
+            data = load_yaml(path.read_text(encoding='utf-8')) or {}
         except Exception:  # noqa: BLE001 - 由 schema_lint/sync_schema 报告语法错误
             continue
         if isinstance(data, dict):
@@ -120,9 +119,12 @@ def _check_constraint(
                              '%s 需要 value 或非空 values' % name, field))
 
 
-def lint_relations(root: Optional[Path] = None) -> List[Dict[str, str]]:
+def lint_relations(root: Optional[Path] = None,
+                   schemas: Optional[Dict[str, Dict[str, Any]]] = None
+                   ) -> List[Dict[str, str]]:
     root = Path(root or Path(__file__).resolve().parents[2])
-    schemas = load_schemas(root)
+    if schemas is None:
+        schemas = load_schemas(root)
     issues: List[Dict[str, str]] = []
     for object_id, schema in sorted(schemas.items()):
         fields = _fields(schema)
@@ -193,9 +195,12 @@ def lint_relations(root: Optional[Path] = None) -> List[Dict[str, str]]:
     return issues
 
 
-def lint_identity_contracts(root: Optional[Path] = None) -> List[Dict[str, str]]:
+def lint_identity_contracts(root: Optional[Path] = None,
+                            schemas: Optional[Dict[str, Dict[str, Any]]] = None
+                            ) -> List[Dict[str, str]]:
     root = Path(root or Path(__file__).resolve().parents[2])
-    schemas = load_schemas(root)
+    if schemas is None:
+        schemas = load_schemas(root)
     issues: List[Dict[str, str]] = []
 
     def rels(object_id: str) -> List[Dict[str, Any]]:
@@ -338,8 +343,14 @@ def lint_identity_contracts(root: Optional[Path] = None) -> List[Dict[str, str]]
     return issues
 
 
-def collect_issues(root: Optional[Path] = None) -> List[Dict[str, str]]:
-    return lint_relations(root) + lint_identity_contracts(root)
+def collect_issues(root: Optional[Path] = None,
+                   schemas: Optional[Dict[str, Dict[str, Any]]] = None
+                   ) -> List[Dict[str, str]]:
+    # 只解析一次全部 schema，供两条规则复用（避免全量 YAML 解析两遍）
+    if schemas is None:
+        schemas = load_schemas(Path(root or Path(__file__).resolve().parents[2]))
+    return (lint_relations(root, schemas=schemas)
+            + lint_identity_contracts(root, schemas=schemas))
 
 
 def main(argv: Optional[List[str]] = None) -> int:

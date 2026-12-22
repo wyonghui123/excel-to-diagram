@@ -146,6 +146,19 @@ repos:
         files: ^(meta/schemas/.*\.ya?ml|meta/tools/ui_view_config\.schema\.json)$
         stages: [pre-commit]
 
+      # 8c. 元数据审计单一出口（OMC-M2/M3）：组织域元数据模型 lint L-M1~L-M8 +
+      #     身份域 pack + UI 生命周期语义 + 声明/枚举/org_domain 汇总（单份 JSON 报告）。
+      #     --fast 跳过生成物子进程检查（schema-drift / tenant-tables / uid /
+      #     party-merge 已有专属 hook 拦截），把耗时控制在门禁预算内；
+      #     全量审计用 `python -m meta.tools.ssot_lint --json`。
+      - id: ssot-lint
+        name: SSOT metadata audit (ssot_lint)
+        entry: python -m meta.tools.ssot_lint --fast
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/(org.*|employee)\.ya?ml|meta/core/(org_domain|org_guards|guard_registry|transition_engine|yaml_loader|declaration_(schema|consumers))\.py|meta/tools/(ssot_lint|metadata_model_lint|org_model_lint|validate_ui_view_config|declaration_gate|org_domain|masterdata_relation_lint)\.py|meta/migrations/v\d+__.*(enums|employee_master).*\.py)$
+        stages: [pre-commit]
+
       # 9. docs/specs 索引重生（438 篇；只在 specs 变更时跑，约 0.3s）
       #    命中后会自动改写 docs/specs/INDEX.md，需 git add 后重新提交
       - id: specs-index

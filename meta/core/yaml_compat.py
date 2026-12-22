@@ -11,6 +11,8 @@ create_app() 启动阶段会多次全量解析 schema（register_from_directory 
 import yaml
 
 Loader = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
+# 兼容 `from meta.core import yaml_compat as yaml; yaml.load(...)` 的调用形态
+load = yaml.load
 
 
 def safe_load(stream):

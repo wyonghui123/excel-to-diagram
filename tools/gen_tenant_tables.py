@@ -22,9 +22,11 @@ import argparse
 import sys
 from pathlib import Path
 
-import yaml
-
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from meta.core import yaml_compat as yaml  # noqa: E402
 SCHEMA_DIR = ROOT / 'meta' / 'schemas'
 TARGET = ROOT / 'meta' / 'core' / 'tenant_tables_generated.py'
 

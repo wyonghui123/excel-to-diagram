@@ -513,8 +513,9 @@ def validate_docs(docs=None, schema=None) -> dict:
     field_violations = []
     contract_violations = []
     scanned = 0
+    raw_docs = list(_iter_raw_docs(docs))
 
-    for label, raw in _iter_raw_docs(docs):
+    for label, raw in raw_docs:
         if not isinstance(raw, dict):
             continue
 
@@ -560,6 +561,9 @@ def validate_docs(docs=None, schema=None) -> dict:
         ):
             contract_violations.append((label, where, message))
 
+    # [OMC-M2 2026-12-22] 组织域生命周期/废弃/兼容投影 UI 语义校验
+    contract_violations.extend(validate_org_ui_semantics(raw_docs))
+
     return {
         "schema": schema_violations,
         "widget": widget_violations,
@@ -604,6 +608,160 @@ def validate_readonly_forms(docs=None):
                         "form.sections[%d].columns[%d]" % (s_index, c_index),
                         "只读字段 %r 出现在可编辑表单列（缺 readonly=true）" % field_id,
                     ))
+    return violations
+
+
+#: [OMC-M2 2026-12-22] 组织域生命周期对象只读状态
+FROZEN_LIFECYCLES = frozenset({"legacy_readonly", "frozen", "retired"})
+#: 组织域 schema 文件标签（与 metadata_model_lint 作用域一致）
+_ORG_DOMAIN_LABELS = ("employee.yaml",)
+
+
+def _is_org_domain_label(label) -> bool:
+    name = Path(str(label or "")).name
+    return name.startswith("org") or name in _ORG_DOMAIN_LABELS
+
+
+def _iter_form_columns(cfg: dict):
+    """展开 form.columns（支持 field/id 与 fields 列表两种形态）。"""
+    form = cfg.get("form")
+    if not isinstance(form, dict):
+        return
+    for s_index, section in enumerate(form.get("sections") or ()):
+        if not isinstance(section, dict):
+            continue
+        for c_index, col in enumerate(section.get("columns") or ()):
+            where = "form.sections[%d].columns[%d]" % (s_index, c_index)
+            items = []
+            if isinstance(col, str):
+                items.append((col, False))
+            elif isinstance(col, dict):
+                col_readonly = bool(col.get("readonly") or col.get("disabled"))
+                field_id = col.get("field") or col.get("id")
+                if isinstance(field_id, str):
+                    items.append((field_id, col_readonly))
+                if isinstance(col.get("fields"), list):
+                    for item in col["fields"]:
+                        if isinstance(item, str):
+                            items.append((item, col_readonly))
+                        elif isinstance(item, dict):
+                            sub_id = item.get("field") or item.get("id")
+                            if isinstance(sub_id, str):
+                                items.append((sub_id, col_readonly or bool(
+                                    item.get("readonly") or item.get("disabled"))))
+            yield where, items
+
+
+def _collect_readonly_bindings(node) -> set:
+    """递归收集条件只读绑定（runtime_config.readonly_bindings[*].field）。"""
+    found = set()
+    if isinstance(node, dict):
+        bindings = node.get("readonly_bindings")
+        if isinstance(bindings, list):
+            for item in bindings:
+                if isinstance(item, dict):
+                    field_id = item.get("field") or item.get("id") or item.get("target")
+                    if isinstance(field_id, str) and field_id:
+                        found.add(field_id)
+                elif isinstance(item, str) and item:
+                    found.add(item)
+        for value in node.values():
+            found |= _collect_readonly_bindings(value)
+    elif isinstance(node, list):
+        for value in node:
+            found |= _collect_readonly_bindings(value)
+    return found
+
+
+def validate_org_ui_semantics(docs=None):
+    """[OMC-M2 2026-12-22] L-M7：生命周期/废弃/兼容投影的 UI 语义。
+
+    仅作用于组织域 schema（``org*.yaml`` / ``employee.yaml``）：
+    - deprecated 字段 / projection_source 字段不得出现在可编辑表单列
+      （允许列级 readonly/disabled 或 ``readonly_bindings`` 条件只读绑定）；
+    - lifecycle 为 legacy_readonly/frozen/retired 的对象字段只读；
+    - semantic_role=legacy_compat 的兼容投影不得作为 list 筛选/检索/排序主维度。
+    """
+    violations = []
+    for label, raw in _iter_raw_docs(docs):
+        if not isinstance(raw, dict) or not _is_org_domain_label(label):
+            continue
+        fields = {}
+        for field in raw.get("fields") or ():
+            if isinstance(field, dict) and field.get("id"):
+                fields[str(field["id"])] = field
+        lifecycle = raw.get("lifecycle")
+        lifecycle_status = ""
+        if isinstance(lifecycle, dict):
+            lifecycle_status = str(lifecycle.get("status") or "")
+        object_frozen = lifecycle_status in FROZEN_LIFECYCLES
+        cfg = raw.get("ui_view_config")
+        cfg = cfg if isinstance(cfg, dict) else {}
+        conditional = _collect_readonly_bindings(cfg)
+
+        def _locked_reason(field_id: str):
+            if object_frozen:
+                return "对象 lifecycle=%s，字段 %r 只读，不得出现在可编辑表单列" % (
+                    lifecycle_status, field_id)
+            field = fields.get(field_id)
+            if not field:
+                return None
+            if field.get("deprecated") is True or field.get("projection_source"):
+                if field_id in conditional:
+                    return None
+                return "废弃/投影字段 %r 不得出现在可编辑表单列" % field_id
+            return None
+
+        for where, items in _iter_form_columns(cfg):
+            for field_id, col_readonly in items:
+                if col_readonly or not isinstance(field_id, str):
+                    continue
+                reason = _locked_reason(field_id)
+                if reason:
+                    violations.append((
+                        label, where,
+                        reason + "（需 readonly=true 或条件只读绑定）"))
+
+        lst = cfg.get("list") if isinstance(cfg.get("list"), dict) else {}
+        compat = {
+            field_id for field_id, field in fields.items()
+            if field.get("semantic_role") == "legacy_compat"
+        }
+        if not compat or not lst:
+            continue
+
+        def _check_ref(where: str, field_id):
+            if isinstance(field_id, str) and field_id in compat:
+                violations.append((
+                    label, where,
+                    "兼容投影字段 %r 不得作为筛选/检索/排序主维度" % field_id))
+
+        for item in lst.get("filters") or ():
+            if isinstance(item, str):
+                _check_ref("list.filters", item)
+            elif isinstance(item, dict):
+                _check_ref("list.filters", item.get("field") or item.get("id"))
+                for sub in item.get("fields") or ():
+                    if isinstance(sub, str):
+                        _check_ref("list.filters", sub)
+                    elif isinstance(sub, dict):
+                        _check_ref("list.filters", sub.get("field") or sub.get("id"))
+        for field_id in lst.get("searchFields") or ():
+            if isinstance(field_id, str):
+                _check_ref("list.searchFields", field_id)
+        sort_cfg = lst.get("defaultSort")
+        if isinstance(sort_cfg, dict):
+            _check_ref("list.defaultSort", sort_cfg.get("field"))
+        elif isinstance(sort_cfg, str):
+            _check_ref("list.defaultSort", sort_cfg)
+        data_source = lst.get("data_source")
+        if isinstance(data_source, dict) and isinstance(data_source.get("params_map"), dict):
+            for key, value in data_source["params_map"].items():
+                _check_ref("list.data_source.params_map", key)
+                _check_ref("list.data_source.params_map", value)
+        for col in lst.get("columns") or ():
+            if isinstance(col, dict) and col.get("filterable") is True:
+                _check_ref("list.columns", col.get("field"))
     return violations
 
 

@@ -6,7 +6,8 @@
       [--skip check_id,...] [--json out.json]
 
 默认检查：masterdata_registry --check、masterdata_meta_gate --strict、
-lint_metamodel --master-data、sync_schema sqlite/pg snapshot。
+lint_metamodel --master-data、sync_schema sqlite/pg snapshot、
+ssot_lint --fast（统一元数据审计出口，替代旧 masterdata_relation_lint）。
 退出码：0 全通过；1 存在失败；2 运行异常。
 """
 from __future__ import annotations
@@ -31,8 +32,8 @@ CHECKS: Sequence[tuple] = (
     ('schema_snapshot_pg',
      ['-m', 'meta.tools.sync_schema', '--check', '--against', 'snapshot',
       '--source', 'postgresql']),
-    ('masterdata_relation_lint',
-     ['-m', 'meta.tools.masterdata_relation_lint']),
+    ('ssot_lint',
+     ['-m', 'meta.tools.ssot_lint', '--fast']),
     ('party_merge_registry',
      ['-m', 'meta.tools.party_merge_registry', '--check']),
 )
