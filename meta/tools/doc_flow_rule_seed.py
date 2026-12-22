@@ -130,7 +130,24 @@ def run_seed(catalog_path: Optional[str] = None, *,
                 to_write = [declared_by_id[rid] for rid in missing_before]
             if to_write:
                 applied_ids = [rule['rule_id'] for rule in to_write]
-                upsert_rules(conn, to_write)
+                # [L25 S4-07] 种子写入走 admin service：产生 revision/审计（有 audit_logs 时）
+                from meta.services.doc_flow_rule_admin_service import (
+                    DocFlowRuleAdminService,
+                )
+                from meta.services.doc_flow_service import DocFlowServiceError
+                admin = DocFlowRuleAdminService(conn)
+                for item in to_write:
+                    try:
+                        admin.publish_definition(
+                            item, tenant_id=0, actor='doc_flow_rule_seed',
+                            change_summary='seed catalog apply/sync (%s)' % (
+                                'sync' if sync else 'apply'),
+                            package_ref='seed:doc_flow_rule_catalog',
+                            activate=False, allow_duplicate=True)
+                    except DocFlowServiceError as exc:
+                        raise DocConversionConfigError(
+                            exc.code, exc.message,
+                            rule_id=item.get('rule_id'))
                 conn.commit()
             # 应用后重新读取，给出收敛后的真实状态
             existing_after = _load_platform_rules(conn)

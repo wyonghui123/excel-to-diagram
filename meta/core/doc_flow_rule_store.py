@@ -163,6 +163,11 @@ def ensure_doc_flow_rule_table(data_source) -> None:
     # [M4 2026-11-16] 映射码表（lookup_ref 钩子的数据源）同库同入口幂等建表
     from meta.core.doc_flow_lookup_store import ensure_doc_flow_lookup_table
     ensure_doc_flow_lookup_table(data_source)
+    # [L25 S4 2026-12-22] 规则版本表由 v673 迁移 DDL 拥有，此处幂等兜底
+    from meta.migrations.v673__doc_flow_rule_revision import (
+        ensure_table as ensure_revision_table,
+    )
+    ensure_revision_table(data_source)
 
 
 def upsert_rules(data_source, rules: List[Dict[str, Any]]) -> int:
@@ -323,6 +328,17 @@ def list_rules(data_source, status: Optional[str] = None,
             continue
         rules.append(rule)
     return rules
+
+
+def get_scope_rule(data_source, rule_id: str,
+                   tenant_id: int = 0) -> Optional[Dict[str, Any]]:
+    """按精确租户作用域读规则行（tenant_id=0 平台 / >0 租户覆盖，不做回落）。"""
+    rows = data_source.execute(
+        "SELECT {0} FROM doc_flow_rule WHERE rule_id = ? AND tenant_id = ? "
+        "LIMIT 1".format(", ".join(RULE_COLUMNS)),
+        (str(rule_id), int(tenant_id)),
+    ).fetchall()
+    return _parse_rule_row(rows[0]) if rows else None
 
 
 def set_rule_status(data_source, rule_id: str, status: str,

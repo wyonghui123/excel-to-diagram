@@ -1,0 +1,160 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { setActivePinia, createPinia } from 'pinia'
+import { useAuthStore } from '@/stores/authStore'
+
+vi.mock('@/services/domain/X1/docFlowService', () => ({
+  listRules: vi.fn(),
+  getRule: vi.fn(),
+  listRuleRevisions: vi.fn(),
+  createRule: vi.fn(),
+  updateRule: vi.fn(),
+  publishRule: vi.fn(),
+  deprecateRule: vi.fn(),
+  rollbackRule: vi.fn(),
+  validateRule: vi.fn(),
+  simulateRule: vi.fn(),
+  listLookups: vi.fn(),
+  replaceLookup: vi.fn(),
+  deleteLookup: vi.fn(),
+}))
+
+import * as svc from '@/services/domain/X1/docFlowService'
+import DocFlowRuleWorkbench from '../DocFlowRuleWorkbench.vue'
+
+function mountWithPermissions(permissions) {
+  setActivePinia(createPinia())
+  const auth = useAuthStore()
+  auth.user = { user_id: 1, username: 'tester', permissions }
+  return mount(DocFlowRuleWorkbench)
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  svc.listRules.mockResolvedValue({
+    rules: [{
+      rule_id: 'shipment_line_to_issue_txn',
+      source_bo: 'shipment_line',
+      target_bo: 'inventory_transaction',
+      pool: 'inventory_issue',
+      status: 'active',
+      version_no: 2,
+    }],
+  })
+  svc.getRule.mockResolvedValue({
+    source: 'platform',
+    version_no: 2,
+    status: 'active',
+    rule: {
+      rule_id: 'shipment_line_to_issue_txn',
+      source_bo: 'shipment_line',
+      target_bo: 'inventory_transaction',
+      pool: 'inventory_issue',
+    },
+  })
+  svc.listRuleRevisions.mockResolvedValue({
+    revisions: [
+      { version_no: 2, status: 'published', change_summary: 'v2', published_by: 'u' },
+      { version_no: 1, status: 'archived', change_summary: 'v1', published_by: 'u' },
+    ],
+  })
+  svc.validateRule.mockResolvedValue({ issues: [] })
+  svc.simulateRule.mockResolvedValue({ writes: 0, previews: [] })
+  svc.createRule.mockResolvedValue({ version_no: 1, status: 'draft' })
+  svc.updateRule.mockResolvedValue({ version_no: 2, status: 'draft' })
+  svc.publishRule.mockResolvedValue({ version_no: 2, status: 'active' })
+  svc.rollbackRule.mockResolvedValue({ version_no: 3, status: 'active' })
+  svc.replaceLookup.mockResolvedValue({ written: 1 })
+  svc.deleteLookup.mockResolvedValue({ deleted: 2, effective: {} })
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('DocFlowRuleWorkbench', () => {
+  it('无权限时隐藏操作并提示无查看权限', async () => {
+    const wrapper = mountWithPermissions([])
+    await flushPromises()
+    expect(wrapper.find('[data-test="no-permission"]').exists()).toBe(true)
+    expect(svc.listRules).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test="btn-new"]').exists()).toBe(false)
+  })
+
+  it('列出规则、编辑草稿、校验、试算、发布与回滚', async () => {
+    const wrapper = mountWithPermissions(['doc_flow_rule:manage'])
+    await flushPromises()
+    expect(svc.listRules).toHaveBeenCalled()
+    expect(wrapper.find('[data-rule="shipment_line_to_issue_txn"]').exists()).toBe(true)
+
+    await wrapper.find('[data-test="btn-select"]').trigger('click')
+    await flushPromises()
+    expect(svc.getRule).toHaveBeenCalledWith('shipment_line_to_issue_txn')
+    expect(wrapper.find('[data-test="revisions"]').text()).toContain('v2')
+
+    await wrapper.find('[data-test="btn-validate"]').trigger('click')
+    await flushPromises()
+    expect(svc.validateRule).toHaveBeenCalled()
+    expect(wrapper.find('[data-test="message"]').text()).toContain('校验通过')
+
+    await wrapper.find('[data-test="btn-simulate"]').trigger('click')
+    await flushPromises()
+    expect(svc.simulateRule).toHaveBeenCalled()
+    expect(wrapper.find('[data-test="simulation"]').exists()).toBe(true)
+
+    await wrapper.find('[data-test="btn-save-draft"]').trigger('click')
+    await flushPromises()
+    expect(svc.updateRule).toHaveBeenCalled()
+
+    await wrapper.find('[data-test="btn-publish"]').trigger('click')
+    await flushPromises()
+    expect(svc.publishRule).toHaveBeenCalledWith(
+      'shipment_line_to_issue_txn', { expected_version: 2 })
+
+    const rollbackButtons = wrapper.findAll('[data-test="btn-rollback"]')
+    expect(rollbackButtons.length).toBe(1)
+    await rollbackButtons[0].trigger('click')
+    await flushPromises()
+    expect(svc.rollbackRule).toHaveBeenCalledWith(
+      'shipment_line_to_issue_txn', 1, { expected_version: 2 })
+  })
+
+  it('校验失败展示 issue 列表', async () => {
+    svc.validateRule.mockResolvedValue({
+      issues: [{ path: 'pool', code: 'DOC_FLOW_POOL_UNKNOWN', message: '未知池' }],
+    })
+    const wrapper = mountWithPermissions(['doc_flow_rule:manage'])
+    await flushPromises()
+    await wrapper.find('[data-test="btn-select"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-test="btn-validate"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="issues"]').text()).toContain('未知池')
+  })
+
+  it('码表维护：加载、保存、删除租户覆盖', async () => {
+    svc.listLookups.mockResolvedValue({
+      items: [{ lookup_code: 'unit', values: { kg: 'KG' } }],
+    })
+    const wrapper = mountWithPermissions(['doc_flow_lookup:manage'])
+    await flushPromises()
+    const codeInput = wrapper.find('[data-test="lookup-code"]')
+    await codeInput.setValue('unit')
+    await wrapper.find('[data-test="btn-load-lookup"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="lookup-json"]').element.value)
+      .toContain('kg')
+
+    await wrapper.find('[data-test="lookup-json"]').setValue(
+      JSON.stringify([{ source_value: 'kg', target_value: 'KILOGRAM' }]))
+    await wrapper.find('[data-test="btn-save-lookup"]').trigger('click')
+    await flushPromises()
+    expect(svc.replaceLookup).toHaveBeenCalledWith(
+      'unit', [{ source_value: 'kg', target_value: 'KILOGRAM' }])
+
+    await wrapper.find('[data-test="btn-delete-lookup"]').trigger('click')
+    await flushPromises()
+    expect(svc.deleteLookup).toHaveBeenCalledWith('unit')
+    expect(wrapper.find('[data-test="message"]').text()).toContain('已删除租户覆盖')
+  })
+})

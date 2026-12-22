@@ -146,6 +146,8 @@ RUNTIME_MANAGED_TABLES = frozenset({
     # [L25 S3 2026-12-22] doc_flow_lookup 含复合主键 (tenant_id, lookup_code,
     # source_value)，DDL 由 v672 迁移 + doc_flow_lookup_store 兜底拥有
     'doc_flow_lookup',
+    # [L25 S4 2026-12-22] doc_flow_rule_revision 版本表 DDL 归 v673 迁移拥有
+    'doc_flow_rule_revision',
     'package_deployments', 'seed_deployments',
     'extension_package_installations', 'feature_flag_overrides',
     # [治理控制面 PR-1.1 2026-12-20] 变更/审批/策略决策表 DDL 归 v633/v634 迁移拥有

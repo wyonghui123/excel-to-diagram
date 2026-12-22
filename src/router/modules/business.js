@@ -145,5 +145,12 @@ export default [
     meta: { title: '团队技能盘点', requiresAuth: true }
   },
   // [财务费控 EX-05 2026-12-18] 费控路由由 YAML seeds.menus + ui_view_config.route 生成
-  ...expenseRoutes.filter((route) => String(route.path).startsWith('/finance/'))
+  ...expenseRoutes.filter((route) => String(route.path).startsWith('/finance/')),
+  // [L25 S4 2026-12-22] 单据流规则工作台（Copy Control 最小工作台）
+  {
+    path: '/doc-flow/rules',
+    name: 'doc-flow-rule-workbench',
+    component: () => import('@/components/business/DocFlow/DocFlowRuleWorkbench.vue'),
+    meta: { title: '单据流规则工作台', requiresAuth: true }
+  }
 ]

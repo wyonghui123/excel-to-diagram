@@ -1565,6 +1565,13 @@ class RulePackageDeliveryService:
                                 'package_code': plan['package_code'],
                                 'package_version': plan['version'],
                             }
+                        elif kind == 'doc_conversion':
+                            row_context = {
+                                'package_code': plan['package_code'],
+                                'package_version': plan['version'],
+                                'package_ref': '%s@%s' % (
+                                    plan['package_code'], plan['version']),
+                            }
                         else:
                             row_context = None
                         applied_rows += self._apply_component_row(
@@ -2321,7 +2328,9 @@ class RulePackageDeliveryService:
     def _apply_doc_conversion_row(self, tenant_id: int, entity: str,
                                   row: Mapping[str, Any], *,
                                   user_id: Any = None,
-                                  user_name: Optional[str] = None) -> int:
+                                  user_name: Optional[str] = None,
+                                  context: Optional[Mapping[str, Any]] = None
+                                  ) -> int:
         if entity == 'doc_flow_lookup':
             from meta.core.doc_flow_lookup_store import upsert_lookup_values
             lookup_row = dict(row)
@@ -2358,9 +2367,26 @@ class RulePackageDeliveryService:
                 rule[field] = json.loads(text) if text else empty
             except ValueError:
                 pass
+        # [L25 S4-07] 包 apply 走 admin service：写 revision/effective 并带 package_ref
+        from meta.services.doc_flow_rule_admin_service import (
+            DocFlowRuleAdminService,
+        )
+        from meta.services.doc_flow_service import DocFlowServiceError
+        package_ref = None
+        if isinstance(context, Mapping):
+            package_ref = context.get('package_ref')
         try:
-            doc_conversion.publish_rule(
-                self.ds, rule, tenant_id=int(tenant_id))
+            DocFlowRuleAdminService(self.ds).publish_definition(
+                rule, tenant_id=int(tenant_id),
+                actor=user_name or user_id or 'package_apply',
+                package_ref=package_ref,
+                change_summary='package apply: %s' % (package_ref or ''),
+                activate=True)
+        except DocFlowServiceError as exc:
+            raise PackageDeliveryError(
+                PACKAGE_COMPONENT_VALIDATION_FAILED,
+                'doc_conversion 校验失败(%s): %s'
+                % (exc.code, exc.message)) from exc
         except doc_conversion.DocConversionConfigError as exc:
             raise PackageDeliveryError(
                 PACKAGE_COMPONENT_VALIDATION_FAILED,

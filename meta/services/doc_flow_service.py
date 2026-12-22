@@ -274,6 +274,8 @@ class DocFlowService:
         from meta.core.doc_flow_mapping_hooks import DocFlowMappingHooks
         payload = payload or {}
         rule = self._require_rule(payload.get('rule_id'))
+        from meta.services.doc_flow_permissions import check_rule_derive_permissions
+        check_rule_derive_permissions(rule)
         issues = validate_rule_definition(
             rule, data_source=self.platform_ds, check_schema=True)
         if issues:
@@ -369,6 +371,8 @@ class DocFlowService:
                trace_id: str = "") -> Dict[str, Any]:
         payload = payload or {}
         rule = self._require_rule(payload.get("rule_id"))
+        from meta.services.doc_flow_permissions import check_rule_derive_permissions
+        check_rule_derive_permissions(rule)
         target = payload.get("target") or {}
         mode = target.get("mode") or "create"
         two_level = bool(rule.get("target_line_bo"))

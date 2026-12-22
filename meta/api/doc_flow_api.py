@@ -17,10 +17,20 @@ from typing import Any, Dict, Tuple
 
 from flask import Blueprint, request
 
+from meta.core.permission_gate import evaluate
 from meta.services.auth_middleware import (
     check_generic_read_permission,
     login_required,
 )
+from meta.services.doc_flow_permissions import (
+    LOOKUP_MANAGE_PERMISSION,
+    LOOKUP_READ_PERMISSION,
+    RULE_MANAGE_PERMISSION,
+    RULE_READ_PERMISSION,
+    current_user_info,
+    user_has_permission,
+)
+from meta.services.doc_flow_rule_admin_service import DocFlowRuleAdminService
 from meta.services.doc_flow_service import (
     DocFlowServiceError,
     get_doc_flow_service,
@@ -73,6 +83,56 @@ def _forbidden(bo: Any) -> Any:
                  '无权访问对象: {0}'.format(object_id), 403)
 
 
+def _forbidden_action(bo: Any, action: str) -> Any:
+    """对象 CRUD 动作权限判定（如 crud_create）：无用户上下文交给 login_required。"""
+    object_id = (bo or '').strip() if isinstance(bo, str) else ''
+    if not object_id:
+        return None
+    user = current_user_info()
+    if user is None:
+        return None
+    decision = evaluate(user, object_id, action)
+    if decision.allowed:
+        return None
+    return _fail(
+        'DOC_FLOW_FORBIDDEN',
+        '无权对对象 {0} 执行操作 {1}'.format(object_id, action), 403,
+        data={'object_type': object_id, 'action': action,
+              'required_permission': decision.required})
+
+
+def _require_any_permission(codes) -> Any:
+    user = current_user_info()
+    if user is None:
+        return None  # 未登录由 login_required 统一 401
+    if any(user_has_permission(user, code) for code in codes):
+        return None
+    return _fail(
+        'DOC_FLOW_FORBIDDEN',
+        '无权执行该操作: 需要权限之一 {0}'.format(list(codes)), 403,
+        data={'required_permission_any': list(codes)})
+
+
+def _admin_service() -> DocFlowRuleAdminService:
+    service = get_doc_flow_service()
+    platform_ds = getattr(service, 'platform_ds', None)
+    if platform_ds is None:
+        raise DocFlowServiceError(
+            'DOC_FLOW_SERVICE_UNAVAILABLE', '单据流平台数据源未初始化', 500)
+    return DocFlowRuleAdminService(platform_ds)
+
+
+def _error_response(error: DocFlowServiceError):
+    return _fail(error.code, error.message, error.status, data=error.details)
+
+
+def _json_payload() -> Any:
+    payload = request.get_json(silent=True)
+    if payload is None:
+        payload = {}
+    return payload
+
+
 # ----------------------------------------------------------------------
 # 视图体（无装饰器，便于单元测试）
 # ----------------------------------------------------------------------
@@ -111,6 +171,17 @@ def _derive_view() -> Any:
     if not payload.get('rule_id'):
         return _fail('DOC_FLOW_QTY_INVALID', '缺少 rule_id', 400)
     try:
+        rule = service._require_rule(payload.get('rule_id'))
+    except DocFlowServiceError as error:
+        return _fail(error.code, error.message, error.status)
+    denied = _forbidden(rule.get('source_bo'))
+    if denied is not None:
+        return denied
+    for target_key in ('target_bo', 'target_line_bo'):
+        denied = _forbidden_action(rule.get(target_key), 'crud_create')
+        if denied is not None:
+            return denied
+    try:
         data = service.derive(payload, derived_by='doc_flow_api',
                               trace_id=get_trace_id() or '')
     except DocFlowServiceError as error:
@@ -138,6 +209,10 @@ def _validate_rule_view() -> Any:
     payload = request.get_json(silent=True) or {}
     if not isinstance(payload, dict):
         return _fail('DOC_FLOW_RULE_INVALID', '请求体必须是 JSON 对象', 400)
+    denied = _require_any_permission(
+        [RULE_MANAGE_PERMISSION, RULE_READ_PERMISSION])
+    if denied is not None:
+        return denied
     rule_for_perm = payload.get('rule')
     if not isinstance(rule_for_perm, dict) and payload.get('rule_id'):
         try:
@@ -170,9 +245,13 @@ def _simulate_rule_view() -> Any:
         rule = service._require_rule(payload.get('rule_id'))
     except DocFlowServiceError as error:
         return _fail(error.code, error.message, error.status)
-    denied = _check_rule_permission(rule)
+    denied = _forbidden(rule.get('source_bo'))
     if denied is not None:
         return denied
+    for target_key in ('target_bo', 'target_line_bo'):
+        denied = _forbidden_action(rule.get(target_key), 'crud_create')
+        if denied is not None:
+            return denied
     try:
         data = service.simulate(payload)
     except DocFlowServiceError as error:
@@ -214,6 +293,280 @@ def _trace_view() -> Any:
     except DocFlowServiceError as error:
         return _fail(error.code, error.message, error.status)
     return _ok(data)
+
+
+# ----------------------------------------------------------------------
+# L25 S4 管理 API 视图
+# ----------------------------------------------------------------------
+def _expected_version_from_request(payload: Dict[str, Any]) -> Any:
+    if payload.get('expected_version') is not None:
+        return payload.get('expected_version')
+    for header in ('If-Match', 'X-Expected-Version'):
+        raw = request.headers.get(header)
+        if raw not in (None, ''):
+            return str(raw).strip('"')
+    return None
+
+
+def _payload_rule(payload: Any) -> Any:
+    if isinstance(payload, dict) and isinstance(payload.get('rule'), dict):
+        return dict(payload['rule'])
+    return payload
+
+
+def _rule_detail_permission(rule: Dict[str, Any]) -> Any:
+    user = current_user_info()
+    if user is None:
+        return None
+    if any(user_has_permission(user, code) for code in (
+            RULE_MANAGE_PERMISSION, RULE_READ_PERMISSION)):
+        return None
+    for key in ('source_bo', 'target_bo'):
+        bo_id = str(rule.get(key) or '').strip()
+        if bo_id and evaluate(user, bo_id, 'crud_read').allowed:
+            return None
+    return _fail('DOC_FLOW_FORBIDDEN', '无权访问规则', 403)
+
+
+def _rule_detail_view(rule_id: str) -> Any:
+    denied = _require_any_permission(
+        [RULE_MANAGE_PERMISSION, RULE_READ_PERMISSION])
+    if denied is not None:
+        return denied
+    try:
+        detail = _admin_service().get_detail(rule_id)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    denied = _rule_detail_permission(detail.get('rule') or {})
+    if denied is not None:
+        return denied
+    return _ok(detail)
+
+
+def _create_rule_view() -> Any:
+    denied = _require_any_permission([RULE_MANAGE_PERMISSION])
+    if denied is not None:
+        return denied
+    payload = _json_payload()
+    if not isinstance(payload, dict):
+        return _fail('DOC_FLOW_RULE_INVALID', '请求体必须是 JSON 对象', 400)
+    rule = _payload_rule(payload)
+    if not isinstance(rule, dict):
+        return _fail('DOC_FLOW_RULE_INVALID', 'rule 必须是对象', 400)
+    try:
+        data = _admin_service().save_draft(
+            rule,
+            expected_version=_expected_version_from_request(payload),
+            change_summary=str(payload.get('change_summary') or ''),
+            based_on_version=payload.get('based_on_version'),
+            actor=payload.get('actor'))
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data, '草稿已保存')
+
+
+def _update_rule_view(rule_id: str) -> Any:
+    denied = _require_any_permission([RULE_MANAGE_PERMISSION])
+    if denied is not None:
+        return denied
+    payload = _json_payload()
+    if not isinstance(payload, dict):
+        return _fail('DOC_FLOW_RULE_INVALID', '请求体必须是 JSON 对象', 400)
+    rule = _payload_rule(payload)
+    if not isinstance(rule, dict):
+        return _fail('DOC_FLOW_RULE_INVALID', 'rule 必须是对象', 400)
+    try:
+        data = _admin_service().update_draft(
+            rule_id, rule,
+            expected_version=_expected_version_from_request(payload),
+            change_summary=str(payload.get('change_summary') or ''),
+            based_on_version=payload.get('based_on_version'),
+            actor=payload.get('actor'))
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data, '草稿已更新')
+
+
+def _publish_rule_view(rule_id: str) -> Any:
+    denied = _require_any_permission([RULE_MANAGE_PERMISSION])
+    if denied is not None:
+        return denied
+    payload = _json_payload()
+    if not isinstance(payload, dict):
+        payload = {}
+    try:
+        data = _admin_service().publish(
+            rule_id,
+            version_no=payload.get('version_no'),
+            expected_version=_expected_version_from_request(payload),
+            change_summary=str(payload.get('change_summary') or ''),
+            package_ref=payload.get('package_ref'),
+            actor=payload.get('actor'))
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data, '规则已发布')
+
+
+def _deprecate_rule_view(rule_id: str) -> Any:
+    denied = _require_any_permission([RULE_MANAGE_PERMISSION])
+    if denied is not None:
+        return denied
+    payload = _json_payload()
+    if not isinstance(payload, dict):
+        payload = {}
+    try:
+        data = _admin_service().deprecate(
+            rule_id,
+            expected_version=_expected_version_from_request(payload),
+            change_summary=str(payload.get('change_summary') or ''),
+            package_ref=payload.get('package_ref'),
+            actor=payload.get('actor'))
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data, '规则已停用')
+
+
+def _rollback_rule_view(rule_id: str) -> Any:
+    denied = _require_any_permission([RULE_MANAGE_PERMISSION])
+    if denied is not None:
+        return denied
+    payload = _json_payload()
+    if not isinstance(payload, dict):
+        return _fail('DOC_FLOW_RULE_INVALID', '请求体必须是 JSON 对象', 400)
+    version_no = payload.get('version_no')
+    if version_no in (None, ''):
+        version_no = payload.get('to_version')
+    try:
+        version_no = int(version_no)
+    except (TypeError, ValueError):
+        return _fail('DOC_FLOW_RULE_INVALID', '缺少有效的 version_no', 400)
+    try:
+        data = _admin_service().rollback(
+            rule_id, version_no,
+            expected_version=_expected_version_from_request(payload),
+            change_summary=str(payload.get('change_summary') or ''),
+            package_ref=payload.get('package_ref'),
+            actor=payload.get('actor'))
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data, '规则已回滚')
+
+
+def _rule_revisions_view(rule_id: str) -> Any:
+    denied = _require_any_permission([RULE_MANAGE_PERMISSION])
+    if denied is not None:
+        return denied
+    include_snapshot = (request.args.get('include_snapshot') or '') \
+        .lower() in ('1', 'true', 'yes')
+    try:
+        data = _admin_service().list_revisions(
+            rule_id, include_snapshot=include_snapshot)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data)
+
+
+def _rule_revision_detail_view(rule_id: str, version_no: int) -> Any:
+    denied = _require_any_permission([RULE_MANAGE_PERMISSION])
+    if denied is not None:
+        return denied
+    try:
+        data = _admin_service().get_revision(rule_id, version_no)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data)
+
+
+def _rule_diff_view(rule_id: str) -> Any:
+    denied = _require_any_permission([RULE_MANAGE_PERMISSION])
+    if denied is not None:
+        return denied
+    raw_from = request.args.get('from') or request.args.get('from_version')
+    raw_to = request.args.get('to') or request.args.get('to_version')
+    try:
+        from_version = int(raw_from)
+        to_version = int(raw_to)
+    except (TypeError, ValueError):
+        return _fail('DOC_FLOW_RULE_INVALID',
+                     '需要有效的 from/to 版本号', 400)
+    try:
+        data = _admin_service().diff(rule_id, from_version, to_version)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data)
+
+
+def _lookups_view() -> Any:
+    denied = _require_any_permission([
+        LOOKUP_MANAGE_PERMISSION, RULE_MANAGE_PERMISSION,
+        LOOKUP_READ_PERMISSION, RULE_READ_PERMISSION])
+    if denied is not None:
+        return denied
+    effective = (request.args.get('effective') or '') \
+        .lower() in ('1', 'true', 'yes')
+    try:
+        data = _admin_service().list_lookups(effective=effective)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data)
+
+
+def _lookup_detail_view(lookup_code: str) -> Any:
+    denied = _require_any_permission([
+        LOOKUP_MANAGE_PERMISSION, RULE_MANAGE_PERMISSION,
+        LOOKUP_READ_PERMISSION, RULE_READ_PERMISSION])
+    if denied is not None:
+        return denied
+    effective = (request.args.get('effective') or '')
+    effective = effective.lower() in ('1', 'true', 'yes') if effective else True
+    try:
+        data = _admin_service().get_lookup(lookup_code, effective=effective)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data)
+
+
+def _lookup_replace_view(lookup_code: str) -> Any:
+    denied = _require_any_permission([LOOKUP_MANAGE_PERMISSION])
+    if denied is not None:
+        return denied
+    payload = _json_payload()
+    if isinstance(payload, list):
+        rows = payload
+        tenant_id = None
+        actor = None
+    elif isinstance(payload, dict):
+        rows = payload.get('rows')
+        if rows is None:
+            rows = payload.get('items')
+        tenant_id = payload.get('tenant_id')
+        actor = payload.get('actor')
+    else:
+        return _fail('DOC_FLOW_RULE_INVALID', '请求体必须是 JSON 对象或数组', 400)
+    try:
+        data = _admin_service().replace_lookup(
+            lookup_code, rows, tenant_id=tenant_id, actor=actor)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data, '码表已保存')
+
+
+def _lookup_delete_view(lookup_code: str) -> Any:
+    denied = _require_any_permission([LOOKUP_MANAGE_PERMISSION])
+    if denied is not None:
+        return denied
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        payload = {}
+    tenant_id = payload.get('tenant_id')
+    if tenant_id is None:
+        tenant_id = request.args.get('tenant_id')
+    try:
+        data = _admin_service().delete_lookup(
+            lookup_code, tenant_id=tenant_id, actor=payload.get('actor'))
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data, '码表已删除')
 
 
 # ----------------------------------------------------------------------
@@ -259,3 +612,85 @@ def list_edges_route():
 @login_required
 def trace_route():
     return _trace_view()
+
+
+# ----------------------------------------------------------------------
+# L25 S4 管理路由（规则生命周期 / 版本 / 码表）
+# ----------------------------------------------------------------------
+@doc_flow_bp.route('/rules', methods=['POST'])
+@login_required
+def create_rule_route():
+    return _create_rule_view()
+
+
+@doc_flow_bp.route('/rules/<rule_id>', methods=['GET'])
+@login_required
+def get_rule_route(rule_id):
+    return _rule_detail_view(rule_id)
+
+
+@doc_flow_bp.route('/rules/<rule_id>', methods=['PUT'])
+@login_required
+def update_rule_route(rule_id):
+    return _update_rule_view(rule_id)
+
+
+@doc_flow_bp.route('/rules/<rule_id>/publish', methods=['POST'])
+@login_required
+def publish_rule_route(rule_id):
+    return _publish_rule_view(rule_id)
+
+
+@doc_flow_bp.route('/rules/<rule_id>/deprecate', methods=['POST'])
+@login_required
+def deprecate_rule_route(rule_id):
+    return _deprecate_rule_view(rule_id)
+
+
+@doc_flow_bp.route('/rules/<rule_id>/rollback', methods=['POST'])
+@login_required
+def rollback_rule_route(rule_id):
+    return _rollback_rule_view(rule_id)
+
+
+@doc_flow_bp.route('/rules/<rule_id>/revisions', methods=['GET'])
+@login_required
+def list_rule_revisions_route(rule_id):
+    return _rule_revisions_view(rule_id)
+
+
+@doc_flow_bp.route('/rules/<rule_id>/revisions/<int:version_no>',
+                   methods=['GET'])
+@login_required
+def get_rule_revision_route(rule_id, version_no):
+    return _rule_revision_detail_view(rule_id, version_no)
+
+
+@doc_flow_bp.route('/rules/<rule_id>/diff', methods=['GET'])
+@login_required
+def diff_rule_route(rule_id):
+    return _rule_diff_view(rule_id)
+
+
+@doc_flow_bp.route('/lookups', methods=['GET'])
+@login_required
+def list_lookups_route():
+    return _lookups_view()
+
+
+@doc_flow_bp.route('/lookups/<lookup_code>', methods=['GET'])
+@login_required
+def get_lookup_route(lookup_code):
+    return _lookup_detail_view(lookup_code)
+
+
+@doc_flow_bp.route('/lookups/<lookup_code>', methods=['PUT'])
+@login_required
+def replace_lookup_route(lookup_code):
+    return _lookup_replace_view(lookup_code)
+
+
+@doc_flow_bp.route('/lookups/<lookup_code>', methods=['DELETE'])
+@login_required
+def delete_lookup_route(lookup_code):
+    return _lookup_delete_view(lookup_code)

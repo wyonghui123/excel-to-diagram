@@ -600,6 +600,7 @@ SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
     'batch_attribute_values',
     'doc_flow_lookup',
     'doc_flow_rule',
+    'doc_flow_rule_revision',
     'extension_package_installations',
     'feature_flag_overrides',
     'feature_flag_targeting_rules',
