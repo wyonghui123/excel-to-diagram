@@ -400,6 +400,34 @@ def validate_metric_config(config: Any) -> List[Dict[str, Any]]:
     return issues
 
 
+def metrics_declaration_snapshot(config: Any = None,
+                                 path: Any = None) -> Dict[str, Any]:
+    """[L25 B3] 指标声明只读规范化快照 + base_hash（供 Customizing/diff 对照）。
+
+    仅平台基线、不开放租户覆盖（Q-RR-07）；快照前执行 V-RR-10 校验，
+    非法配置 fail-closed 抛 DOC_FLOW_METRIC_INVALID。
+    """
+    import hashlib
+    import json
+    cfg = load_metric_config(config=config, path=path)
+    canonical = json.dumps(
+        cfg, sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+        default=str)
+    metrics = cfg.get("metrics") if isinstance(cfg, dict) else []
+    return {
+        "source": DEFAULT_METRIC_CONFIG_REL,
+        "version": cfg.get("version") if isinstance(cfg, dict) else None,
+        "base_hash": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        "metric_codes": [
+            str(item.get("metric_code") or "")
+            for item in (metrics or []) if isinstance(item, dict)
+        ],
+        "metrics": metrics or [],
+        "tenant_override_allowed": False,
+        "validated": True,
+    }
+
+
 def load_metric_config(config: Any = None, path: Any = None) -> Dict[str, Any]:
     """加载并校验指标声明元数据；非法抛 DOC_FLOW_METRIC_INVALID。"""
     if config is None:

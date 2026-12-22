@@ -14,7 +14,9 @@ from functools import lru_cache
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
 from meta.core import schema_metadata
-from meta.core.doc_conversion_contract import DIRECTIONS
+from meta.core.doc_conversion_contract import (
+    DIRECTIONS, EDGE_KINDS, REVERSAL_ANCHORS,
+)
 
 RULE_SCHEMA_NAME = 'doc_flow_rule'
 
@@ -261,6 +263,7 @@ def validate_workbench_payload(
     context: str = 'query',
     group_keys: Optional[Iterable[Any]] = None,
     allowed_head_fields: Optional[Iterable[str]] = None,
+    allowed_target_fields: Optional[Iterable[str]] = None,
 ) -> List[Dict[str, Any]]:
     """工作台请求参数统一校验（simulate/derive/sources 共用，fail-closed）。
 
@@ -351,13 +354,18 @@ def validate_workbench_payload(
         issues.append(make_issue(
             'target.data', 'DOC_FLOW_TARGET_MODE_INVALID',
             'target.data 必须是对象'))
-    elif _is_dict(target_data) and allowed_head_fields is not None:
-        allowed = {str(item) for item in allowed_head_fields}
-        unknown = set(target_data.keys()) - allowed
-        if unknown:
-            issues.append(make_issue(
-                'target.data', 'DOC_FLOW_TARGET_MODE_INVALID',
-                '目标数据包含不可编辑字段: %s' % ','.join(sorted(unknown))))
+    elif _is_dict(target_data):
+        target_allowed = (allowed_target_fields
+                          if allowed_target_fields is not None
+                          else allowed_head_fields)
+        if target_allowed is not None:
+            allowed = {str(item) for item in target_allowed}
+            unknown = set(target_data.keys()) - allowed
+            if unknown:
+                issues.append(make_issue(
+                    'target.data', 'DOC_FLOW_TARGET_MODE_INVALID',
+                    '目标数据包含不可编辑字段: %s'
+                    % ','.join(sorted(unknown))))
     return issues
 
 
@@ -420,6 +428,17 @@ def configurable_rule_fields() -> List[Dict[str, Any]]:
             item['max_length'] = raw.get('max_length')
         if 'enum' in raw:
             item['enum'] = list(raw.get('enum') or [])
+        elif 'enum_values' in raw:
+            values = []
+            for entry in raw.get('enum_values') or []:
+                value = entry.get('value') if isinstance(entry, dict) else entry
+                if value is not None:
+                    values.append(str(value))
+            item['enum'] = values
+        if 'description' in raw:
+            item['description'] = str(raw.get('description') or '')
+        if isinstance(raw.get('ui'), dict):
+            item['widget'] = str(raw['ui'].get('widget') or '')
         items.append(item)
     return items
 
@@ -539,7 +558,8 @@ def build_effective_rule_dto(
             'direction': list(DIRECTIONS),
             'target_modes': ['create', 'append'] if two_level else ['create'],
             'selection_modes': ['push', 'select'] + (['append'] if two_level else []),
-            'edge_kind': sorted(direction_map.keys()),
+            'edge_kind': list(EDGE_KINDS),
+            'reversal_anchor': list(REVERSAL_ANCHORS),
             'flow_direction': sorted(set(direction_map.values())),
         },
         'target_fields': {'head': head_fields, 'line': line_fields},

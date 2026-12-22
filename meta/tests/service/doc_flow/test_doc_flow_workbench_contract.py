@@ -179,11 +179,17 @@ def test_effective_rule_dto_sources_and_snapshot(env):
 
     # 可配字段仅来自规则 schema（无幽灵字段）
     configurable = dto['configurable_fields']
-    assert len(configurable) == 35
+    assert len(configurable) == 40
     assert all(item['source'] == 'schema:doc_flow_rule' for item in configurable)
     names = {item['field'] for item in configurable}
-    assert not ({'allow_append', 'target_modes', 'selection_modes',
-                 'edge_kind'} & names)
+    assert not ({'allow_append', 'target_modes', 'selection_modes'} & names)
+    # S9-2a 新字段均由 schema 驱动（含枚举选项）
+    assert {'edge_kind', 'reversal_anchor', 'idem_key_fields',
+            'origin_ref_fields', 'return_base_field'} <= names
+    by_name = {item['field']: item for item in configurable}
+    assert by_name['edge_kind']['enum'] == ['normal', 'red_ink', 'counter']
+    assert by_name['reversal_anchor']['enum'] == ['explicit', 'auto']
+    assert by_name['edge_kind']['widget'] == 'select'
 
     # 派生能力 / 枚举 / 权限 / 字段元数据
     assert set(dto['derived_capabilities']) == {
@@ -199,7 +205,7 @@ def test_effective_rule_dto_sources_and_snapshot(env):
         'metric_config:flow_direction_by_edge_kind')
     assert set(dto['enums']) == {
         'direction', 'target_modes', 'selection_modes', 'edge_kind',
-        'flow_direction',
+        'reversal_anchor', 'flow_direction',
     }
     assert set(dto['target_fields']) == {'head', 'line'}
     assert dto['target_fields']['head']
@@ -569,6 +575,235 @@ def test_field_registry_ui_contract_consumer_owner_exists():
     assert 'ui_contract' in fields.FIELD_CONSUMERS['aggregation']
     assert 'service' in fields.FIELD_CONSUMERS['aggregation']
 
+
+# ── U3-04 derive 写侧：覆写/排除/幂等/审计/全成全败 ───────────────────────────
+
+def test_derive_u3_group_overrides_exclude_and_audit(env, monkeypatch):
+    from meta.services.doc_flow_service import DocFlowServiceError
+
+    app_ds, platform_ds = env
+    _agg_rule(platform_ds)
+    _insert_source(app_ds, 1, order_no='SO-M', qty=4, amount=40, item_name='A')
+    _insert_source(app_ds, 2, order_no='SO-M', qty=6, amount=60, item_name='B')
+    _insert_source(app_ds, 3, order_no='SO-N', qty=5, amount=50, item_name='C')
+    _patch_rule_validation(monkeypatch)
+    service = _service(app_ds, platform_ds)
+    sources = [{'source_id': 1, 'quantity': 4},
+               {'source_id': 2, 'quantity': 6},
+               {'source_id': 3, 'quantity': 5}]
+    sim = service.simulate({'rule_id': 'ui-agg', 'sources': sources})
+    groups = {g['split_key_values']['order_no']: g for g in sim['groups']}
+    gm = groups['SO-M']['group_key']
+    gn = groups['SO-N']['group_key']
+
+    result = service.derive({
+        'rule_id': 'ui-agg',
+        'sources': sources,
+        'target': {'mode': 'create', 'data': {'delivery_no': 'DH-BASE'}},
+        'group_overrides': [
+            {'group_key': gm, 'head': {'delivery_no': 'OV-M'}},
+            {'group_key': gn, 'exclude': True},
+        ],
+    }, derived_by='alice')
+    assert result['totals'] == {
+        'requested': 2, 'written': 2, 'replayed': 0}
+    assert len(result['target']['ids']) == 1
+    heads = app_ds.execute(
+        'SELECT id, delivery_no FROM ui_deliveries').fetchall()
+    assert len(heads) == 1
+    assert str(heads[0][1]) == 'OV-M'
+    lines = app_ds.execute(
+        'SELECT qty, line_count, amount FROM ui_delivery_lines').fetchall()
+    assert len(lines) == 1
+    assert float(lines[0][0]) == pytest.approx(10.0)
+    assert int(lines[0][1]) == 2
+    assert float(lines[0][2]) == pytest.approx(100.0)
+    edges = app_ds.execute(
+        'SELECT source_id, edge_kind, reverses_edge_id, derived_by, status '
+        'FROM doc_flow_edges ORDER BY source_id').fetchall()
+    assert [(str(e[0]), e[1], e[2], e[3], e[4]) for e in edges] == [
+        ('1', 'normal', '', 'alice', 'active'),
+        ('2', 'normal', '', 'alice', 'active'),
+    ]
+
+    # 越权/未知分组/非法字段 → fail-closed 零写入
+    before = _snapshot(app_ds)
+    with pytest.raises(DocFlowServiceError) as exc:
+        service.derive({
+            'rule_id': 'ui-agg', 'sources': sources,
+            'group_overrides': [{'group_key': 'no-such-group',
+                                 'exclude': True}]})
+    assert exc.value.code == 'DOC_FLOW_GROUP_OVERRIDE_INVALID'
+    assert exc.value.details['group_key'] == 'no-such-group'
+    assert exc.value.details['row'] == 0
+    assert exc.value.details['field'] == 'group_key'
+    assert _snapshot(app_ds) == before
+
+    with pytest.raises(DocFlowServiceError) as exc:
+        service.derive({
+            'rule_id': 'ui-agg', 'sources': sources,
+            'group_overrides': [{'group_key': gm,
+                                 'head': {'no_such_field': 1}}]})
+    assert exc.value.code == 'DOC_FLOW_GROUP_OVERRIDE_INVALID'
+    assert exc.value.details['field'] == 'no_such_field'
+    assert _snapshot(app_ds) == before
+
+    # 行字段用于组头覆盖 → 越权拒绝
+    with pytest.raises(DocFlowServiceError) as exc:
+        service.derive({
+            'rule_id': 'ui-agg', 'sources': sources,
+            'group_overrides': [{'group_key': gm, 'head': {'qty': 1}}]})
+    assert exc.value.code == 'DOC_FLOW_GROUP_OVERRIDE_INVALID'
+    assert exc.value.details['field'] == 'qty'
+    assert _snapshot(app_ds) == before
+
+    # target.data 未知字段 → 拒绝
+    with pytest.raises(DocFlowServiceError) as exc:
+        service.derive({
+            'rule_id': 'ui-agg', 'sources': sources,
+            'target': {'mode': 'create', 'data': {'no_such_field': 1}}})
+    assert exc.value.code == 'DOC_FLOW_TARGET_MODE_INVALID'
+    assert _snapshot(app_ds) == before
+
+    # 全部组被排除 → 无可派生项，零写入
+    exclusions = [{'group_key': g['group_key'], 'exclude': True}
+                  for g in sim['groups']]
+    with pytest.raises(DocFlowServiceError) as exc:
+        service.derive({'rule_id': 'ui-agg', 'sources': sources,
+                        'group_overrides': exclusions})
+    assert exc.value.code == 'DOC_FLOW_QTY_INVALID'
+    assert _snapshot(app_ds) == before
+
+    # 任一源行超量 → 整批回滚，已有合法组也不落库
+    with pytest.raises(DocFlowServiceError) as exc:
+        service.derive({
+            'rule_id': 'ui-agg',
+            'sources': [{'source_id': 2, 'quantity': 6},
+                        {'source_id': 3, 'quantity': 99}]})
+    assert exc.value.code == 'DOC_FLOW_QTY_EXCEEDED'
+    assert _snapshot(app_ds) == before
+
+
+def test_derive_u3_append_line_overrides_and_replay_idempotent(
+        env, monkeypatch):
+    from meta.services.doc_flow_service import DocFlowServiceError
+
+    app_ds, platform_ds = env
+    _rule(platform_ds, 'ui-line', copied_fields=['item_name', 'unit'])
+    _insert_source(app_ds, 1, order_no='SO-A', qty=100, item_name='A')
+    _patch_rule_validation(monkeypatch)
+    service = _service(app_ds, platform_ds)
+    app_ds.insert('ui_deliveries', {'id': 900, 'delivery_no': 'KEEP'})
+
+    payload = {
+        'rule_id': 'ui-line',
+        'sources': [{'source_id': 1, 'quantity': 5}],
+        'target': {'mode': 'append', 'id': 900,
+                   'data': {'item_name': 'OVR'}},
+    }
+    result = service.derive(payload, derived_by='bob')
+    assert result['totals'] == {'requested': 1, 'written': 1, 'replayed': 0}
+    assert result['target']['ids'] == [900]
+    lines = app_ds.execute(
+        'SELECT delivery_id, item_name, qty FROM ui_delivery_lines'
+    ).fetchall()
+    assert len(lines) == 1
+    assert int(lines[0][0]) == 900
+    assert str(lines[0][1]) == 'OVR'
+    assert float(lines[0][2]) == pytest.approx(5.0)
+    head = app_ds.execute(
+        'SELECT delivery_no FROM ui_deliveries WHERE id = 900').fetchone()
+    assert str(head[0]) == 'KEEP'
+    edge = app_ds.execute(
+        'SELECT id, quantity, derived_by, edge_kind, reverses_edge_id '
+        'FROM doc_flow_edges').fetchone()
+    assert float(edge[1]) == pytest.approx(5.0)
+    assert str(edge[2]) == 'bob'
+    assert (edge[3], edge[4]) == ('normal', '')
+
+    # 同 7 元组重放：不新增边/行，原边不被修改
+    replay = service.derive({
+        'rule_id': 'ui-line',
+        'sources': [{'source_id': 1, 'quantity': 5}],
+        'target': {'mode': 'append', 'id': 900,
+                   'data': {'item_name': 'OVR'}},
+    }, derived_by='carol')
+    assert replay['totals'] == {
+        'requested': 1, 'written': 0, 'replayed': 1}
+    edges = app_ds.execute(
+        'SELECT id, quantity, derived_by FROM doc_flow_edges').fetchall()
+    assert len(edges) == 1
+    assert float(edges[0][1]) == pytest.approx(5.0)
+    assert str(edges[0][2]) == 'bob'
+    assert app_ds.execute(
+        'SELECT COUNT(*) FROM ui_delivery_lines').fetchone()[0] == 1
+
+    # 头行模式同源行同单头不同数量：拒绝且零写入（既有边不变）
+    before_mismatch = _snapshot(app_ds)
+    with pytest.raises(DocFlowServiceError) as exc:
+        service.derive({
+            'rule_id': 'ui-line',
+            'sources': [{'source_id': 1, 'quantity': 3}],
+            'target': {'mode': 'append', 'id': 900},
+        }, derived_by='carol')
+    assert exc.value.code == 'HEAD_LINE_MULTI_NOT_SUPPORTED'
+    assert _snapshot(app_ds) == before_mismatch
+
+    # append 仅允许行字段覆盖：头字段/组头覆盖被拒且零写入
+    before = _snapshot(app_ds)
+    gk = service.simulate({
+        'rule_id': 'ui-line',
+        'sources': [{'source_id': 1, 'quantity': 1}],
+    })['groups'][0]['group_key']
+    with pytest.raises(DocFlowServiceError) as exc:
+        service.derive({
+            'rule_id': 'ui-line',
+            'sources': [{'source_id': 1, 'quantity': 1}],
+            'target': {'mode': 'append', 'id': 900,
+                       'data': {'delivery_no': 'HACK'}}})
+    assert exc.value.code == 'DOC_FLOW_TARGET_MODE_INVALID'
+    with pytest.raises(DocFlowServiceError) as exc:
+        service.derive({
+            'rule_id': 'ui-line',
+            'sources': [{'source_id': 1, 'quantity': 1}],
+            'target': {'mode': 'append', 'id': 900},
+            'group_overrides': [{'group_key': gk,
+                                 'head': {'delivery_no': 'HACK'}}]})
+    assert exc.value.code == 'DOC_FLOW_GROUP_OVERRIDE_INVALID'
+    assert exc.value.details['field'] == 'delivery_no'
+    assert _snapshot(app_ds) == before
+
+
+def test_derive_u3_structured_identity_ignores_reversed_edges(env, monkeypatch):
+    app_ds, platform_ds = env
+    _rule(platform_ds, 'ui-line', copied_fields=['item_name', 'unit'])
+    _insert_source(app_ds, 1, order_no='SO-A', qty=100, item_name='A')
+    _patch_rule_validation(monkeypatch)
+    service = _service(app_ds, platform_ds)
+    app_ds.insert('ui_deliveries', {'id': 900, 'delivery_no': 'KEEP'})
+    # 历史冲销边（同 7 元组但结构化身份非 normal）不构成幂等命中
+    app_ds.insert('doc_flow_edges', {
+        'id': 'rev-edge-1', 'source_bo': SOURCE_BO, 'source_id': '1',
+        'source_item': '', 'target_bo': HEAD_BO,
+        'target_id': '900', 'target_item': '', 'quantity': 5.0,
+        'amount': 0.0, 'currency': '', 'unit': 'PCS',
+        'quantity_sign': 'normal', 'rule_id': 'ui-line',
+        'derived_at': '2026-12-22T00:00:00', 'derived_by': 'legacy',
+        'status': 'active', 'pool': 'ui_pool', 'tenant_id': 1,
+        'edge_kind': 'reversal', 'reverses_edge_id': '',
+    })
+    result = service.derive({
+        'rule_id': 'ui-line',
+        'sources': [{'source_id': 1, 'quantity': 5}],
+        'target': {'mode': 'append', 'id': 900},
+    }, derived_by='bob')
+    assert result['totals']['written'] == 1
+    assert result['totals']['replayed'] == 0
+    active_normal = app_ds.execute(
+        "SELECT COUNT(*) FROM doc_flow_edges WHERE rule_id='ui-line' "
+        "AND edge_kind='normal' AND COALESCE(reverses_edge_id,'')='' "
+        "AND status='active'").fetchone()[0]
+    assert active_normal == 1
 
 # --- P2 PG 兼容（批 72）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest

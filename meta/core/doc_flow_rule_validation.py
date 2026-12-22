@@ -448,6 +448,8 @@ def _rule_signature(rule: Dict[str, Any]) -> Tuple[Any, ...]:
         'field_map', 'copied_fields', 'transform', 'lookup_ref',
         'split_key', 'merge_key', 'merge_strategy',
         'target_line_bo', 'head_fk_field', 'display_fields',
+        'edge_kind', 'reversal_anchor', 'idem_key_fields',
+        'origin_ref_fields', 'return_base_field',
     )
     return tuple(
         json.dumps(_normalize_sig_value(rule.get(key)), ensure_ascii=False,
@@ -465,18 +467,21 @@ def _check_duplicate_rule(rule: Dict[str, Any], data_source: Any,
         rows = data_source.execute(
             "SELECT rule_id, source_bo, target_bo, pool, direction, condition, "
             "field_map, copied_fields, transform, lookup_ref, split_key, merge_key, "
-            "merge_strategy, target_line_bo, head_fk_field, display_fields "
+            "merge_strategy, target_line_bo, head_fk_field, display_fields, "
+            "edge_kind, reversal_anchor, idem_key_fields, origin_ref_fields, "
+            "return_base_field "
             "FROM doc_flow_rule WHERE status = 'active' AND rule_id != ? "
             "AND tenant_id IN (0, ?)",
             (rule_id, int(tenant_id)),
         ).fetchall()
-    except Exception:  # noqa: BLE001 - 表缺失/桩数据源
+    except Exception:  # noqa: BLE001 - 表缺失/桩数据源（旧库缺列）
         return []
     columns = (
         'rule_id', 'source_bo', 'target_bo', 'pool', 'direction', 'condition',
         'field_map', 'copied_fields', 'transform', 'lookup_ref', 'split_key',
         'merge_key', 'merge_strategy', 'target_line_bo', 'head_fk_field',
-        'display_fields',
+        'display_fields', 'edge_kind', 'reversal_anchor', 'idem_key_fields',
+        'origin_ref_fields', 'return_base_field',
     )
     target_sig = _rule_signature(rule)
     for raw in rows:
@@ -488,6 +493,299 @@ def _check_duplicate_rule(rule: Dict[str, Any], data_source: Any,
                 % row.get('rule_id'),
                 fix_hint='删除重复规则，或调整条件/池/映射使其可区分')]
     return []
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# [L25 S9-2a] 逆向/红字/退货声明校验（V-RR-01..09）
+# ─────────────────────────────────────────────────────────────────────────────
+
+_S9_FIELDS = (
+    'edge_kind', 'reversal_anchor', 'idem_key_fields',
+    'origin_ref_fields', 'return_base_field',
+)
+_ORIGIN_REF_KEYS = ('doc_type', 'doc_id', 'line_id')
+_REVERSAL_REQUIRED_KEYS = ('to_state', 'from_states')
+
+
+def _schema_document(bo_id: str) -> Optional[Dict[str, Any]]:
+    if not bo_id:
+        return None
+    try:
+        from meta.core.schema_metadata import load_schema_document
+        return load_schema_document(bo_id)
+    except Exception:  # noqa: BLE001 - BO 未声明
+        return None
+
+
+def _check_reversal_target_metadata(rule: Dict[str, Any], edge_kind: str,
+                                    target_bo: str,
+                                    target_fields: Optional[Dict[str, Dict[str, Any]]],
+                                    data_source: Any,
+                                    tenant_id: int) -> List[Dict[str, Any]]:
+    """V-RR-02/04：消费目标 BO doc_effect.reversal/type_definitions 元数据。"""
+    issues: List[Dict[str, Any]] = []
+    doc = _schema_document(target_bo)
+    if doc is None:
+        return [_issue(
+            rule, 'target_bo', 'DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED',
+            '目标 BO %s 未声明，无法解析 doc_effect.reversal 元数据' % target_bo,
+            fix_hint='校验 target_bo 存在且已在 BO YAML 声明 doc_effect.reversal')]
+    effect = doc.get('doc_effect')
+    effect = effect if isinstance(effect, dict) else {}
+    reversal = effect.get('reversal')
+    if not isinstance(reversal, dict) or not reversal:
+        return [_issue(
+            rule, 'edge_kind', 'DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED',
+            '目标 BO %s 的 doc_effect.reversal 未声明或为 false，不支持 %s 规则'
+            % (target_bo, edge_kind),
+            fix_hint='在目标 BO YAML 声明 doc_effect.reversal（to_state/from_states/faces 或 create_document）')]
+    missing = [key for key in _REVERSAL_REQUIRED_KEYS
+               if not reversal.get(key)]
+    if missing:
+        issues.append(_issue(
+            rule, 'edge_kind', 'DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED',
+            '目标 BO %s 的 doc_effect.reversal 缺少声明: %s'
+            % (target_bo, ','.join(missing)),
+            fix_hint='在目标 BO YAML 补齐 doc_effect.reversal.to_state/from_states'))
+    faces = effect.get('faces') or []
+    primitives = [
+        str(face.get('primitive')) for face in faces
+        if isinstance(face, dict) and face.get('primitive')
+    ]
+    if isinstance(effect.get('primitives'), (list, tuple)):
+        primitives.extend(str(item) for item in effect['primitives'] if item)
+    create_doc = reversal.get('create_document')
+    ref_field = str(reversal.get('ref_field') or effect.get('ref_field')
+                    or '').strip()
+    if ref_field and target_fields is not None \
+            and ref_field not in _meta_names(target_fields):
+        issues.append(_issue(
+            rule, 'edge_kind', 'DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED',
+            'doc_effect.reversal.ref_field=%r 不在目标 BO %s 元数据'
+            % (ref_field, target_bo),
+            fix_hint='修正目标 BO 的 ref_field 或改用目标 BO 已声明字段'))
+    if edge_kind == 'counter' and not primitives and not create_doc:
+        issues.append(_issue(
+            rule, 'edge_kind', 'DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED',
+            '目标 BO %s 未声明可执行 faces/primitives 或 create_document，无法支持 counter'
+            % target_bo,
+            fix_hint='在目标 BO doc_effect 声明 faces 原语或 reversal.create_document'))
+    if edge_kind == 'red_ink':
+        has_red_type = False
+        if data_source is not None:
+            try:
+                rows = data_source.execute(
+                    "SELECT 1 FROM type_definitions WHERE scope_bo = ? "
+                    "AND status = 'active' AND reversal_type_id IS NOT NULL "
+                    "AND tenant_id IN (0, ?) LIMIT 1",
+                    (target_bo, int(tenant_id)),
+                ).fetchall()
+                has_red_type = bool(rows)
+            except Exception:  # noqa: BLE001 - 表缺失/桩数据源
+                has_red_type = False
+        if not (create_doc or ref_field or has_red_type):
+            issues.append(_issue(
+                rule, 'edge_kind', 'DOC_FLOW_RED_DOC_REQUIRED',
+                '目标 BO %s 缺少红字/贷项语义（doc_effect.reversal.create_document / '
+                'ref_field / type_definitions.reversal_type_id）' % target_bo,
+                fix_hint='为目标 BO 声明 doc_effect.reversal.create_document 或 type_definitions.reversal_type_id'))
+    return issues
+
+
+def _check_conflicting_rule(rule: Dict[str, Any], edge_kind: str,
+                            data_source: Any, tenant_id: int
+                            ) -> List[Dict[str, Any]]:
+    """V-RR-06：同 source/target/pool 不得同时存在冲突语义的 normal 与 red_ink/counter。"""
+    if data_source is None or not edge_kind:
+        return []
+    conflict_class = 'normal' if edge_kind == 'normal' else 'reverse'
+    try:
+        rows = data_source.execute(
+            "SELECT rule_id, COALESCE(edge_kind,'normal') FROM doc_flow_rule "
+            "WHERE status = 'active' AND rule_id != ? AND tenant_id IN (0, ?) "
+            "AND source_bo = ? AND target_bo = ? AND COALESCE(pool,'default') = ?",
+            (str(rule.get('rule_id') or ''),
+             int(tenant_id),
+             str(rule.get('source_bo') or ''),
+             str(rule.get('target_bo') or ''),
+             str(rule.get('pool') or 'default')),
+        ).fetchall()
+    except Exception:  # noqa: BLE001 - 表缺失/旧库缺列
+        return []
+    for row in rows:
+        other_id = str(row[0] or '')
+        other_kind = str(row[1] or 'normal')
+        other_class = 'normal' if other_kind == 'normal' else 'reverse'
+        if other_class != conflict_class:
+            return [_issue(
+                rule, 'edge_kind', 'DOC_FLOW_RULE_CONFLICT',
+                '规则 %r(%s) 与已生效规则 %r(%s) 在相同 source/target/pool 语义冲突'
+                % (rule.get('rule_id'), edge_kind, other_id, other_kind),
+                fix_hint='改用不同 pool 或登记显式组合例外后再发布')]
+    return []
+
+
+def _check_s9_rule_fields(rule: Dict[str, Any], *,
+                          source_fields: Optional[Dict[str, Dict[str, Any]]],
+                          target_fields: Optional[Dict[str, Dict[str, Any]]],
+                          data_source: Any,
+                          tenant_id: int,
+                          check_schema: bool) -> List[Dict[str, Any]]:
+    """S9-2a：edge_kind/reversal_anchor/idem_key_fields/origin_ref_fields/
+    return_base_field（V-RR-01..09）。"""
+    issues: List[Dict[str, Any]] = []
+    edge_kind = str(rule.get('edge_kind') or 'normal').strip().lower() or 'normal'
+    anchor = str(rule.get('reversal_anchor') or 'auto').strip().lower() or 'auto'
+    if edge_kind not in ('normal', 'red_ink', 'counter'):
+        issues.append(_issue(
+            rule, 'edge_kind', 'DOC_FLOW_RULE_INVALID',
+            'edge_kind=%r 非法（仅 normal/red_ink/counter）' % rule.get('edge_kind'),
+            fix_hint='改用 normal/red_ink/counter（方向仍由 direction push/pull 表达）'))
+        edge_kind = 'normal'
+    if anchor not in ('explicit', 'auto'):
+        issues.append(_issue(
+            rule, 'reversal_anchor', 'DOC_FLOW_RULE_INVALID',
+            'reversal_anchor=%r 非法（仅 explicit/auto）' % rule.get('reversal_anchor'),
+            fix_hint='改用 explicit（payload 提供原边）或 auto（同源行+池唯一匹配）'))
+        anchor = 'auto'
+
+    # V-RR-09 元数据闭环门禁：字段必须被登记为已消费且 schema 声明存在
+    try:
+        from meta.core.doc_flow_rule_fields import classify_field
+        from meta.core.schema_metadata import schema_field_names
+        schema_names = set(schema_field_names('doc_flow_rule'))
+    except Exception:  # noqa: BLE001
+        classify_field = None
+        schema_names = set(_S9_FIELDS)
+    for field_name in _S9_FIELDS:
+        if field_name not in schema_names:
+            issues.append(_issue(
+                rule, field_name, 'DOC_FLOW_RULE_META_INCOMPLETE',
+                '规则字段 %s 未在 doc_flow_rule.yaml 声明' % field_name,
+                fix_hint='补齐 schema/存储/校验/消费者/UI 元数据闭环后再发布'))
+        elif classify_field is not None \
+                and classify_field(field_name).get('status') != 'consumed':
+            issues.append(_issue(
+                rule, field_name, 'DOC_FLOW_RULE_META_INCOMPLETE',
+                '规则字段 %s 未登记运行期消费者（V-RR-09）' % field_name,
+                fix_hint='在 doc_flow_rule_fields.FIELD_CONSUMERS 登记消费者'))
+
+    # V-RR-08 单一事实结构化身份静态闭环
+    try:
+        from meta.core.doc_flow_schema import _build_edge_meta
+        edge_cols = {str(f.db_column or f.id) for f in _build_edge_meta().fields}
+    except Exception:  # noqa: BLE001
+        edge_cols = set()
+    if not {'edge_kind', 'reverses_edge_id', 'biz_ref_type',
+            'biz_ref_id'}.issubset(edge_cols):
+        issues.append(_issue(
+            rule, 'edge_kind', 'DOC_FLOW_SINGLE_FACT_IDENTITY_UNSUPPORTED',
+            '边表缺少结构化身份列（edge_kind/reverses_edge_id/biz_ref_*）',
+            fix_hint='先执行 A2 迁移（v677）补齐边表结构化身份列'))
+
+    origin_ref = _coerce_json_value(rule.get('origin_ref_fields') or {}, dict)
+    if not isinstance(origin_ref, dict):
+        origin_ref = {}
+    return_base = str(rule.get('return_base_field') or '').strip()
+    idem_fields = _coerce_json_value(rule.get('idem_key_fields') or [], list)
+    if not isinstance(idem_fields, (list, tuple)):
+        idem_fields = []
+
+    # V-RR-01 normal 不得带逆向锚/逆向目标声明
+    if edge_kind == 'normal':
+        if anchor != 'auto':
+            issues.append(_issue(
+                rule, 'reversal_anchor', 'DOC_FLOW_RULE_INVALID',
+                'edge_kind=normal 不允许声明 reversal_anchor=%r' % anchor,
+                fix_hint='normal 规则保持 reversal_anchor=auto'))
+    else:
+        # V-RR-02/04 目标 BO doc_effect.reversal / type_definitions 元数据
+        if check_schema:
+            issues.extend(_check_reversal_target_metadata(
+                rule, edge_kind, str(rule.get('target_bo') or ''),
+                target_fields, data_source, tenant_id))
+        if origin_ref or return_base:
+            issues.append(_issue(
+                rule, 'edge_kind', 'DOC_FLOW_RULE_INVALID',
+                'edge_kind=%s 不允许声明 origin_ref_fields/return_base_field' % edge_kind,
+                fix_hint='退货正向来源守卫仅适用于 edge_kind=normal 规则'))
+
+    # V-RR-05 锚定：idem_key_fields 必须存在于源/目标 BO 元数据
+    source_names = _meta_names(source_fields)
+    target_names = _meta_names(target_fields)
+    valid_names = source_names | target_names
+    for field_name in idem_fields:
+        text = str(field_name or '').strip()
+        if not text:
+            issues.append(_issue(
+                rule, 'idem_key_fields', 'DOC_FLOW_REVERSAL_ANCHOR_MISSING',
+                'idem_key_fields 不允许空项',
+                fix_hint='填写源/目标 BO 已声明的字段名'))
+        elif check_schema and valid_names and text not in valid_names:
+            issues.append(_issue(
+                rule, 'idem_key_fields', 'DOC_FLOW_REVERSAL_ANCHOR_MISSING',
+                'idem_key_fields=%r 不在源/目标 BO 元数据' % text,
+                fix_hint='改用源/目标 BO 已声明的字段'))
+    if edge_kind != 'normal' and not str(rule.get('source_bo') or '').strip():
+        issues.append(_issue(
+            rule, 'reversal_anchor', 'DOC_FLOW_REVERSAL_ANCHOR_MISSING',
+            '逆向规则缺少 source_bo，无法定位原边', fix_hint='声明 source_bo/pool 或 payload 提供 original_edge_id'))
+
+    # V-RR-03 退货正向来源引用/可退基准元数据
+    if edge_kind == 'normal' and (origin_ref or return_base):
+        if not isinstance(origin_ref, dict) or not origin_ref:
+            issues.append(_issue(
+                rule, 'origin_ref_fields', 'DOC_FLOW_RETURN_SOURCE_INVALID',
+                'return_base_field 需与 origin_ref_fields 搭配声明',
+                fix_hint='声明 origin_ref_fields={doc_type, doc_id, line_id} 字段映射'))
+        else:
+            unknown = sorted(set(origin_ref) - set(_ORIGIN_REF_KEYS))
+            if unknown:
+                issues.append(_issue(
+                    rule, 'origin_ref_fields', 'DOC_FLOW_RETURN_SOURCE_INVALID',
+                    'origin_ref_fields 仅支持 doc_type/doc_id/line_id，实际多出 %r' % unknown,
+                    fix_hint='移除未知键或改用 doc_type/doc_id/line_id'))
+            for key in ('doc_type', 'doc_id'):
+                if not str(origin_ref.get(key) or '').strip():
+                    issues.append(_issue(
+                        rule, 'origin_ref_fields.%s' % key, 'DOC_FLOW_RETURN_SOURCE_INVALID',
+                        'origin_ref_fields 缺少必填映射 %s' % key,
+                        fix_hint='补齐原单引用字段映射'))
+            for key, field_name in origin_ref.items():
+                name = str(field_name or '').strip()
+                if not name:
+                    issues.append(_issue(
+                        rule, 'origin_ref_fields.%s' % key, 'DOC_FLOW_RETURN_SOURCE_INVALID',
+                        'origin_ref_fields.%s 字段名为空' % key))
+                elif check_schema and source_names and name not in source_names:
+                    issues.append(_issue(
+                        rule, 'origin_ref_fields.%s' % key, 'DOC_FLOW_RETURN_SOURCE_INVALID',
+                        'origin_ref_fields.%s=%r 不在源 BO %s 元数据'
+                        % (key, name, rule.get('source_bo')),
+                        fix_hint='改用源 BO 已声明字段（来源引用保存在退货源单据上）'))
+        if not return_base:
+            issues.append(_issue(
+                rule, 'return_base_field', 'DOC_FLOW_RETURN_SOURCE_INVALID',
+                '声明 origin_ref_fields 时必须声明 return_base_field',
+                fix_hint='声明原单行可退基准数量字段名'))
+        elif check_schema and valid_names and return_base not in valid_names:
+            issues.append(_issue(
+                rule, 'return_base_field', 'DOC_FLOW_RETURN_SOURCE_INVALID',
+                'return_base_field=%r 不在源/目标 BO 元数据' % return_base,
+                fix_hint='改用源/目标 BO 已声明的数量字段'))
+        elif check_schema:
+            family = _field_type_index(source_fields).get(return_base) \
+                or _field_type_index(target_fields).get(return_base)
+            if family and family != 'number':
+                issues.append(_issue(
+                    rule, 'return_base_field', 'DOC_FLOW_RETURN_SOURCE_INVALID',
+                    'return_base_field=%r 必须为数量类型，实际 %s' % (return_base, family),
+                    fix_hint='改用数量类型字段'))
+
+    # V-RR-06 规则冲突
+    if edge_kind in ('normal', 'red_ink', 'counter'):
+        issues.extend(_check_conflicting_rule(rule, edge_kind, data_source, tenant_id))
+    return issues
 
 
 def validate_advanced_rule(
@@ -515,5 +813,8 @@ def validate_advanced_rule(
     if check_schema and rule.get('target_line_bo'):
         line_meta = _schema_field_meta(str(rule.get('target_line_bo') or ''))
     issues.extend(_check_strategy_fields(rule, source_meta, target_meta, line_meta))
+    issues.extend(_check_s9_rule_fields(
+        rule, source_fields=source_meta, target_fields=target_meta,
+        data_source=data_source, tenant_id=eff_tenant, check_schema=check_schema))
     issues.extend(_check_duplicate_rule(rule, data_source, eff_tenant))
     return issues

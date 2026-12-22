@@ -65,6 +65,35 @@ _ENGINE_ERROR_MAP = {
     "DOC_FLOW_RULE_INVALID": ("DOC_FLOW_RULE_INVALID", 409),
     "DOC_FLOW_QTY_CONSERVATION_VIOLATION": (
         "DOC_FLOW_QTY_CONSERVATION_VIOLATION", 409),
+    # [L25 S9-2/S9-3/U4-02] 逆向/红字/退货/调整错误码（保留稳定码）
+    "EDGE_NOT_FOUND": ("DOC_FLOW_REVERSAL_ANCHOR_MISSING", 409),
+    "DOC_FLOW_REVERSAL_OVER_QTY": ("DOC_FLOW_REVERSAL_OVER_QTY", 409),
+    "DOC_FLOW_REVERSAL_ANCHOR_MISSING": (
+        "DOC_FLOW_REVERSAL_ANCHOR_MISSING", 409),
+    "DOC_FLOW_REVERSAL_DOWNSTREAM_BLOCKED": (
+        "DOC_FLOW_REVERSAL_DOWNSTREAM_BLOCKED", 409),
+    "DOC_FLOW_REVERSAL_EDGE_REVERSED": (
+        "DOC_FLOW_REVERSAL_EDGE_REVERSED", 409),
+    "DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED": (
+        "DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED", 409),
+    "DOC_FLOW_RED_DOC_REQUIRED": ("DOC_FLOW_RED_DOC_REQUIRED", 409),
+    "DOC_FLOW_RETURN_ORIGIN_REQUIRED": (
+        "DOC_FLOW_RETURN_ORIGIN_REQUIRED", 409),
+    "DOC_FLOW_RETURN_SOURCE_INVALID": (
+        "DOC_FLOW_RETURN_SOURCE_INVALID", 409),
+    "DOC_FLOW_RETURN_QTY_EXCEEDED": ("DOC_FLOW_RETURN_QTY_EXCEEDED", 409),
+    "DOC_FLOW_SINGLE_FACT_IDENTITY_UNSUPPORTED": (
+        "DOC_FLOW_SINGLE_FACT_IDENTITY_UNSUPPORTED", 409),
+    "DOC_FLOW_METRIC_BASIS_UNRESOLVED": (
+        "DOC_FLOW_METRIC_BASIS_UNRESOLVED", 409),
+    "DOC_FLOW_METRIC_OVER_BASIS": ("DOC_FLOW_METRIC_OVER_BASIS", 409),
+    "DOC_FLOW_REVERSAL_WRITE_FAILED": (
+        "DOC_FLOW_REVERSAL_WRITE_FAILED", 409),
+    "DOC_FLOW_FORBIDDEN": ("DOC_FLOW_FORBIDDEN", 403),
+    "RED_ORIG_NOT_ACTIVE_NORMAL": (
+        "DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED", 409),
+    "DOC_FLOW_REVERSAL_BATCH_UNSUPPORTED": (
+        "DOC_FLOW_REVERSAL_BATCH_UNSUPPORTED", 409),
 }
 
 
@@ -309,9 +338,12 @@ class DocFlowService:
             "COALESCE(c.consumed_qty, 0) AS consumed_qty",
         ] + ["s.{0} AS {0}".format(col) for col in display_cols]
 
+        # [L25 B2] 消耗视图 join 与 metrics 同租户谓词（防跨租户串数）
+        view_tenant_id = _current_tenant_id() or 1
         from_sql = (
             " FROM {table} s LEFT JOIN {view} c"
             " ON c.source_bo = ? AND c.source_item = ? AND c.pool = ?"
+            " AND c.tenant_id = ?"
             " AND c.source_id = CAST(s.{id_col} AS TEXT)"
         ).format(table=obj.table_name, view=DOC_FLOW_CONSUMED_VIEW,
                  id_col=id_field.db_column)
@@ -319,7 +351,7 @@ class DocFlowService:
         where = ["1 = 1"]
         params: List[Any] = [
             rule.get("source_bo"), source_item or "",
-            rule.get("pool") or "default",
+            rule.get("pool") or "default", view_tenant_id,
         ]
         if not include_zero_open:
             where.append(
@@ -439,11 +471,13 @@ class DocFlowService:
         limit = int(payload.get("limit") or 200)
         listed = self.list_sources(
             rule_id, filters=payload.get("filters"),
-            include_zero_open=False, page=1, page_size=min(200, max(1, limit)),
+            include_zero_open=False, page=1, page_size=200,
             source_item=payload.get("source_item") or "")
         if listed.get("type_mismatch"):
             return {"rule_id": rule_id, "mode": mode, "items": [],
-                    "total": 0, "type_mapping": listed.get("type_mapping"),
+                    "total": 0, "page": 1,
+                    "page_size": min(200, max(1, limit)),
+                    "type_mapping": listed.get("type_mapping"),
                     "expression": expression, "columns": columns,
                     "target_bo": target_bo,
                     "target_id": "" if target_id in (None, "") else str(target_id),
@@ -489,11 +523,27 @@ class DocFlowService:
             item["blocked_reason"] = (
                 "DOC_FLOW_SOURCE_ALREADY_LINKED" if linked else "")
             items.append(item)
+        # [S9-5 U2] 服务端分页：显式 page/page_size 时按分页切片（total 为过滤后总数）；
+        #   未传时保持 legacy limit 截断语义。
+        total_items = len(items)
+        page_raw = payload.get("page")
+        size_raw = payload.get("page_size")
+        if page_raw not in (None, "") or size_raw not in (None, ""):
+            page_num = max(1, int(page_raw or 1))
+            page_size = max(1, min(200, int(size_raw or 50)))
+            start = (page_num - 1) * page_size
+            items = items[start:start + page_size]
+        else:
+            page_num = 1
+            page_size = min(200, max(1, limit))
+            items = items[:page_size]
         return {
             "rule_id": rule_id,
             "mode": mode,
             "items": items,
-            "total": len(items),
+            "total": total_items,
+            "page": page_num,
+            "page_size": page_size,
             "filtered": filtered,
             "expression": expression,
             "sort_by": rule.get("sort_by") or [],
@@ -1081,8 +1131,13 @@ class DocFlowService:
         rule = self._require_rule(payload.get("rule_id"))
         from meta.services.doc_flow_permissions import check_rule_derive_permissions
         check_rule_derive_permissions(rule)
-        target = payload.get("target") or {}
-        mode = target.get("mode") or "create"
+        raw_target = payload.get("target")
+        if raw_target is not None and not isinstance(raw_target, dict):
+            raise DocFlowServiceError(
+                "DOC_FLOW_TARGET_MODE_INVALID",
+                "target 必须是对象", 400)
+        target = raw_target or {}
+        mode = str(target.get("mode") or payload.get("mode") or "create").strip()
         two_level = bool(rule.get("target_line_bo"))
 
         if mode not in ("create", "append"):
@@ -1097,6 +1152,14 @@ class DocFlowService:
             raise DocFlowServiceError(
                 "DOC_FLOW_TARGET_MODE_INVALID",
                 "append 模式必须提供目标单据 ID", 400)
+
+        from meta.core.doc_flow_workbench_contract import (
+            build_target_fields, canonical_group_key, validate_workbench_payload,
+        )
+        from meta.core.doc_flow_derive_engine import _read_source_fields
+        contract_issues = validate_workbench_payload(payload, rule, context="derive")
+        if contract_issues:
+            self._raise_workbench_issues(contract_issues)
 
         raw_sources = payload.get("sources") or []
         if not isinstance(raw_sources, list) or not raw_sources:
@@ -1131,24 +1194,179 @@ class DocFlowService:
                                "source_item": source_item,
                                "quantity": quantity})
 
-        head_overrides = None
+        source_obj = registry.get(rule.get("source_bo"))
+        target_obj = registry.get(rule.get("target_bo"))
+        if source_obj is None or target_obj is None:
+            raise DocFlowServiceError(
+                "DOC_FLOW_RULE_INVALID", "源/目标 BO 未注册，无法派生", 409)
+
+        # [S9-5-U3-04] 服务端分组（与 simulate 同口径），校验 group_overrides /
+        # target.data 可编辑字段，校验先于写事务 → 失败零写入。
+        split_key_fields = [str(k) for k in (rule.get("split_key") or [])]
+        grouped = bool(two_level and split_key_fields)
+        read_ids: List[str] = []
+        for key in split_key_fields:
+            field_obj = source_obj.get_field(key)
+            if field_obj is not None and field_obj.id not in read_ids:
+                read_ids.append(field_obj.id)
+        source_group_keys: List[str] = []
+        group_order: List[str] = []
+        for item in normalized:
+            if grouped:
+                vals = _read_source_fields(
+                    self.app_ds, source_obj.table_name, item["source_id"],
+                    tuple(read_ids), source_obj)
+                split_vals = {}
+                for key in split_key_fields:
+                    field_obj = source_obj.get_field(key)
+                    split_vals[key] = (
+                        (vals or {}).get(field_obj.id)
+                        if field_obj is not None else None)
+                group_key = canonical_group_key(split_vals)
+            else:
+                group_key = "row:%s" % item["source_id"]
+            source_group_keys.append(group_key)
+            if group_key not in group_order:
+                group_order.append(group_key)
+
+        head_editable = sorted({
+            f["field"] for f in build_target_fields(
+                rule.get("target_bo"), scope="head") if f.get("editable")
+        })
+        line_editable = (
+            sorted({
+                f["field"] for f in build_target_fields(
+                    rule.get("target_line_bo"), scope="line")
+                if f.get("editable")
+            }) if two_level else list(head_editable))
+        allowed_head = [] if mode == "append" else list(head_editable)
+        if two_level:
+            allowed_target = sorted(
+                set(allowed_head) | set(line_editable))
+        else:
+            allowed_target = list(head_editable)
+        override_issues = validate_workbench_payload(
+            payload, rule, context="derive", group_keys=group_order,
+            allowed_head_fields=allowed_head,
+            allowed_target_fields=allowed_target)
+        if override_issues:
+            self._raise_workbench_issues(override_issues)
+
+        target_data = (dict(target.get("data"))
+                       if isinstance(target.get("data"), dict) else {})
+        head_data: Dict[str, Any] = {}
+        line_data: Dict[str, Any] = {}
+        if two_level and mode != "append":
+            for fid, value in target_data.items():
+                if (fid in allowed_head
+                        and target_obj.get_field(fid) is not None):
+                    head_data[fid] = value
+                else:
+                    line_data[fid] = value
+        else:
+            line_data = dict(target_data)
+
+        override_map: Dict[str, Dict[str, Any]] = {}
+        for entry in payload.get("group_overrides") or []:
+            if isinstance(entry, dict):
+                override_map[str(entry.get("group_key"))] = entry
+        excluded_keys = {
+            gk for gk, entry in override_map.items()
+            if entry.get("exclude") is True
+        }
+
+        kept: List[Dict[str, Any]] = []
+        line_overrides: Dict[Any, Dict[str, Any]] = {}
+        for item, group_key in zip(normalized, source_group_keys):
+            if group_key in excluded_keys:
+                continue
+            kept.append(item)
+            if line_data:
+                line_overrides[str(item["source_id"])] = dict(line_data)
+        if not kept:
+            raise DocFlowServiceError(
+                "DOC_FLOW_QTY_INVALID", "排除分组后没有可派生的源行", 400)
+
+        group_head_overrides: Dict[str, Dict[str, Any]] = {}
+        for group_key, entry in override_map.items():
+            if group_key in excluded_keys:
+                continue
+            head_override = entry.get("head")
+            if not isinstance(head_override, dict) or not head_override:
+                continue
+            if two_level and mode != "append":
+                group_head_overrides[group_key] = dict(head_override)
+            elif not two_level and group_key.startswith("row:"):
+                sid = group_key[len("row:"):]
+                merged = dict(line_overrides.get(sid) or line_data)
+                merged.update(head_override)
+                line_overrides[sid] = merged
+
+        head_overrides: Optional[Dict[str, Any]] = None
         if mode == "append":
             head_overrides = {"id": target.get("id")}
-            if isinstance(target.get("data"), dict):
-                head_overrides.update(target["data"])
+        elif head_data:
+            head_overrides = dict(head_data)
 
         with self.app_ds.transaction():
-            self._assert_open_qty(rule, normalized)
+            self._assert_open_qty(rule, kept)
             try:
                 batch = derive_batch(
                     self.app_ds, self.platform_ds, rule["rule_id"],
-                    normalized, head_overrides=head_overrides,
-                    derived_by=derived_by)
+                    kept, head_overrides=head_overrides,
+                    derived_by=derived_by,
+                    line_overrides=line_overrides or None,
+                    group_head_overrides=group_head_overrides or None)
             except Exception as exc:
                 self._raise_mapped(exc)
         view = self._derive_view(rule, batch)
+        if rule.get("origin_ref_fields") or str(
+                rule.get("return_base_field") or "").strip():
+            self._audit_doc_flow(
+                "doc_flow.derive", rule, derived_by=derived_by,
+                trace_id=trace_id,
+                details={
+                    "action": "return_forward",
+                    "edge_kind": "normal",
+                    "origin_ref_fields": rule.get("origin_ref_fields") or {},
+                    "return_base_field": rule.get("return_base_field") or "",
+                    "target_ids": list((view.get("target") or {}).get("ids") or []),
+                    "writes": int((view.get("totals") or {}).get("written") or 0),
+                    "idempotent": False,
+                })
         self._emit_created_event(rule, view, trace_id, derived_by)
         return view
+
+    def _audit_doc_flow(self, action: str, rule: Dict[str, Any], *,
+                        derived_by: str, trace_id: str,
+                        details: Dict[str, Any]) -> None:
+        """[L25 U4-02/S9-2c] 审计复用 audit_logs：原边/新边/档位/锚/qty/pool/
+        下游阻断/idempotent；审计失败只记日志，不阻断已提交业务。"""
+        try:
+            rows = self.platform_ds.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' "
+                "AND name='audit_logs' LIMIT 1").fetchall()
+            if not rows:
+                return
+            from meta.core.audit_service import write_business_audit
+            extra = {
+                "actor": derived_by or "",
+                "tenant_id": _current_tenant_id() or 1,
+                "rule_id": rule.get("rule_id"),
+                "source_bo": rule.get("source_bo"),
+                "target_bo": rule.get("target_bo"),
+                "pool": rule.get("pool") or "default",
+                "trace_id": trace_id or "",
+            }
+            extra.update(details or {})
+            resource_id = str(
+                extra.get("new_edge_id") or extra.get("target_id") or
+                extra.get("rule_id") or "")
+            write_business_audit(
+                self.platform_ds, "doc_flow_edge", resource_id, action,
+                user_id=derived_by or "", extra=extra)
+        except Exception as exc:  # noqa: BLE001 - 审计不阻断业务
+            logger.warning("[DocFlow] 审计写入失败（不阻断）: %s", exc)
 
     def _emit_created_event(self, rule: Dict[str, Any], view: Dict[str, Any],
                             trace_id: str, derived_by: str) -> None:
@@ -1552,6 +1770,195 @@ class DocFlowService:
         except DocFlowMetricsError as error:
             raise DocFlowServiceError(
                 error.code, error.message, error.status, error.details)
+
+    # ------------------------------------------------------------------ 调整
+    def adjust_preview(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """[L25 U4-02] 生单后调整预检（零写入）：退货/可退量走 returnable，
+        其余走逆向预检。写路径未开放时 UI 仅展示本结果。"""
+        payload = payload or {}
+        action = str(payload.get("action") or "").strip().lower()
+        if action in ("return", "returnable"):
+            return self.returnable_preview(payload)
+        return self.reversal_preview(payload)
+
+    def adjust_apply(self, payload: Dict[str, Any], *,
+                     derived_by: str = "",
+                     trace_id: str = "") -> Dict[str, Any]:
+        """[L25 U4-02] 调整命令：调增走 normal 派生，调减经结构化追加原语
+        （red_ink/counter）与原边同事务；禁止 UPDATE 分配量。"""
+        payload = dict(payload or {})
+        rule_id = str(payload.get("rule_id") or "").strip()
+        if not rule_id:
+            raise DocFlowServiceError(
+                "DOC_FLOW_RULE_NOT_FOUND", "缺少 rule_id", 404)
+        rule = self._require_rule(rule_id)
+        from meta.services.doc_flow_permissions import (
+            check_rule_derive_permissions,
+        )
+        check_rule_derive_permissions(rule)
+        edge_kind = str(rule.get("edge_kind") or "normal").strip() or "normal"
+        action = str(payload.get("action") or "").strip().lower()
+        if not action:
+            action = "increase" if edge_kind == "normal" else "decrease"
+
+        if action == "increase":
+            if edge_kind != "normal":
+                raise DocFlowServiceError(
+                    "DOC_FLOW_ADJUST_ACTION_INVALID",
+                    "调增仅适用于 edge_kind=normal 规则", 400)
+            forward = dict(payload)
+            for key in ("action", "reason", "force", "original_edge_id",
+                        "edge_id"):
+                forward.pop(key, None)
+            raw_t = forward.get("target")
+            if isinstance(raw_t, dict):
+                forward["target"] = {
+                    k: v for k, v in raw_t.items() if k != "force"}
+            view = self.derive(forward, derived_by=derived_by,
+                               trace_id=trace_id)
+            self._audit_doc_flow(
+                "doc_flow.adjust_apply", rule, derived_by=derived_by,
+                trace_id=trace_id,
+                details={
+                    "action": "increase",
+                    "edge_kind": "normal",
+                    "target_ids": list((view.get("target") or {}).get("ids") or []),
+                    "writes": int((view.get("totals") or {}).get("written") or 0),
+                    "idempotent": False,
+                })
+            return view
+
+        if action not in ("decrease", "red_ink", "counter"):
+            raise DocFlowServiceError(
+                "DOC_FLOW_ADJUST_ACTION_INVALID",
+                "调整动作非法: %r（仅 increase/decrease）" % action, 400)
+        if edge_kind not in ("red_ink", "counter"):
+            raise DocFlowServiceError(
+                "DOC_FLOW_ADJUST_ACTION_INVALID",
+                "调减需使用 edge_kind=red_ink/counter 的规则，当前=%s"
+                % edge_kind, 400)
+
+        raw_target = payload.get("target")
+        target = raw_target if isinstance(raw_target, dict) else {}
+        force = bool(payload.get("force") is True or target.get("force") is True)
+        reason = str(payload.get("reason") or "").strip()
+        if force and not reason:
+            raise DocFlowServiceError(
+                "DOC_FLOW_ADJUST_REASON_REQUIRED",
+                "强冲（force=true）必须填写 reason", 400)
+
+        orig_edge_id = str(
+            payload.get("original_edge_id") or payload.get("edge_id")
+            or "").strip()
+        sources = payload.get("sources")
+        if not isinstance(sources, list):
+            sources = []
+        if orig_edge_id:
+            rows = self.app_ds.execute(
+                "SELECT source_id, source_item, quantity FROM doc_flow_edges "
+                "WHERE id = ?", (orig_edge_id,)).fetchall()
+            if not rows:
+                raise DocFlowServiceError(
+                    "DOC_FLOW_REVERSAL_ANCHOR_MISSING",
+                    "原边不存在: %s" % orig_edge_id, 409)
+            if not sources:
+                qty = payload.get("quantity")
+                if qty is None:
+                    qty = rows[0][2]
+                sources = [{
+                    "source_id": rows[0][0],
+                    "source_item": rows[0][1] or "",
+                    "quantity": _num(qty),
+                }]
+        if not sources:
+            raise DocFlowServiceError(
+                "DOC_FLOW_REVERSAL_ANCHOR_MISSING",
+                "调整命令必须提供 original_edge_id 或 sources", 409)
+        if len(sources) != 1:
+            raise DocFlowServiceError(
+                "DOC_FLOW_GROUP_OVERRIDE_INVALID",
+                "单次调整仅支持一条原边/一个源行", 400)
+        src = sources[0] if isinstance(sources[0], dict) else {}
+        source_id = src.get("source_id")
+        if source_id in (None, ""):
+            raise DocFlowServiceError(
+                "DOC_FLOW_SOURCE_NOT_FOUND", "source_id 不能为空", 404)
+        qty = _num(src.get("quantity") if src.get("quantity") is not None
+                   else payload.get("quantity"))
+        if not math.isfinite(qty) or qty <= 0:
+            raise DocFlowServiceError(
+                "DOC_FLOW_QTY_INVALID", "quantity 必须是大于 0 的有限数", 400)
+
+        target_data: Dict[str, Any] = {}
+        if isinstance(target.get("data"), dict):
+            target_data.update(target["data"])
+        if str(target.get("mode") or "").strip() == "append" \
+                and target.get("id") not in (None, ""):
+            target_data["id"] = target.get("id")
+        elif target.get("id") not in (None, ""):
+            target_data["id"] = target.get("id")
+        if orig_edge_id:
+            target_data["original_edge_id"] = orig_edge_id
+        if force:
+            target_data["force"] = True
+
+        from meta.core.doc_flow_derive_engine import derive as engine_derive
+        try:
+            with self.app_ds.transaction():
+                result = engine_derive(
+                    self.app_ds, self.platform_ds, rule_id,
+                    source_id, str(src.get("source_item") or ""), qty,
+                    target_data=target_data,
+                    derived_by=derived_by or "adjust")
+        except Exception as exc:  # noqa: BLE001 - 错误码映射保留
+            self._raise_mapped(exc)
+            raise
+        reversal = result.reversal or {}
+        view = {
+            "adjust": {
+                "action": action,
+                "rule_id": rule_id,
+                "original_edge_id": (reversal.get("original_edge_id")
+                                     or orig_edge_id),
+                "edge_kind": reversal.get("edge_kind") or edge_kind,
+                "new_edge_id": result.edge_id,
+                "target_id": result.target_id,
+                "replay": bool(result.replay),
+                "biz_ref_type": reversal.get("biz_ref_type") or "",
+                "biz_ref_id": reversal.get("biz_ref_id") or "",
+                "forced": bool(reversal.get("forced")),
+                "reason": reason if force else "",
+                "downstream_blockers": reversal.get(
+                    "downstream_blockers") or [],
+                "quantity": qty,
+            },
+            "writes": 0 if result.replay else 1,
+        }
+        self._audit_doc_flow(
+            "doc_flow.adjust_apply", rule, derived_by=derived_by,
+            trace_id=trace_id,
+            details={
+                "action": action,
+                "edge_kind": view["adjust"]["edge_kind"],
+                "original_edge_id": view["adjust"]["original_edge_id"],
+                "new_edge_id": view["adjust"]["new_edge_id"],
+                "target_id": view["adjust"]["target_id"],
+                "biz_ref_type": view["adjust"]["biz_ref_type"],
+                "biz_ref_id": view["adjust"]["biz_ref_id"],
+                "quantity": qty,
+                "downstream_blockers": view["adjust"]["downstream_blockers"],
+                "forced": view["adjust"]["forced"],
+                "reason": view["adjust"]["reason"],
+                "idempotent": bool(result.replay),
+            })
+        if not result.replay and result.target_id is not None:
+            self._emit_created_event(
+                rule,
+                {"created": [{"source_id": source_id,
+                              "target_id": result.target_id}],
+                 "target": {"ids": [result.target_id]}},
+                trace_id, derived_by)
+        return view
 
 
 # ─────────────────────────────────────────────────────────────────────────────

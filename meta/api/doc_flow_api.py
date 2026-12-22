@@ -255,6 +255,17 @@ def _sources_query_view() -> Any:
     return _ok(data)
 
 
+def _derive_actor() -> str:
+    """[S9-5-U3] 派生审计执行者仅由服务端认证上下文注入，忽略客户端字段。"""
+    user = current_user_info()
+    if isinstance(user, dict):
+        name = (user.get('username') or user.get('user_name')
+                or user.get('user_id'))
+        if name not in (None, ''):
+            return str(name)
+    return 'doc_flow_api'
+
+
 def _derive_view() -> Any:
     service = get_doc_flow_service()
     payload = request.get_json(silent=True) or {}
@@ -265,7 +276,7 @@ def _derive_view() -> Any:
     try:
         rule = service._require_rule(payload.get('rule_id'))
     except DocFlowServiceError as error:
-        return _fail(error.code, error.message, error.status)
+        return _error_response(error)
     denied = _forbidden(rule.get('source_bo'))
     if denied is not None:
         return denied
@@ -274,10 +285,10 @@ def _derive_view() -> Any:
         if denied is not None:
             return denied
     try:
-        data = service.derive(payload, derived_by='doc_flow_api',
+        data = service.derive(payload, derived_by=_derive_actor(),
                               trace_id=get_trace_id() or '')
     except DocFlowServiceError as error:
-        return _fail(error.code, error.message, error.status)
+        return _error_response(error)
     return _ok(data, '已生成 {0} 条下游边'.format(data.get('total_edges', 0)))
 
 
@@ -774,6 +785,52 @@ def _returnable_preview_view() -> Any:
     return _ok(data)
 
 
+def _adjust_preview_view() -> Any:
+    """[L25 U4-02] 调整预检（零写入，复用 S9-1 预览）。"""
+    payload = _json_payload()
+    if not isinstance(payload, dict):
+        return _fail('DOC_FLOW_METRIC_INVALID', '请求体必须是 JSON 对象', 400)
+    subject = payload.get('subject')
+    if isinstance(subject, dict):
+        denied = _forbidden(subject.get('bo'))
+        if denied is not None:
+            return denied
+    service = get_doc_flow_service()
+    try:
+        data = service.adjust_preview(payload)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data)
+
+
+def _adjust_apply_view() -> Any:
+    """[L25 U4-02] 调整命令（写路径：normal 派生 / 结构化追加原语同事务）。"""
+    service = get_doc_flow_service()
+    payload = _json_payload()
+    if not isinstance(payload, dict):
+        return _fail('DOC_FLOW_QTY_INVALID', '请求体必须是 JSON 对象', 400)
+    if not payload.get('rule_id'):
+        return _fail('DOC_FLOW_RULE_NOT_FOUND', '缺少 rule_id', 404)
+    try:
+        rule = service._require_rule(payload.get('rule_id'))
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    denied = _forbidden(rule.get('source_bo'))
+    if denied is not None:
+        return denied
+    for target_key in ('target_bo', 'target_line_bo'):
+        denied = _forbidden_action(rule.get(target_key), 'crud_create')
+        if denied is not None:
+            return denied
+    try:
+        data = service.adjust_apply(
+            payload, derived_by=_derive_actor(),
+            trace_id=get_trace_id() or '')
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data, '调整已提交')
+
+
 # ----------------------------------------------------------------------
 # 路由壳
 # ----------------------------------------------------------------------
@@ -831,6 +888,20 @@ def trace_route():
     return _trace_view()
 
 
+@doc_flow_bp.route('/metrics/snapshot', methods=['GET'])
+@login_required
+def metrics_snapshot_route():
+    """[L25 B3] 指标声明只读规范化快照 + base_hash（无租户覆盖）。"""
+    from meta.core.doc_flow_metrics import (
+        DocFlowMetricsError, metrics_declaration_snapshot,
+    )
+    try:
+        data = metrics_declaration_snapshot()
+    except DocFlowMetricsError as error:
+        return _fail(error.code, error.message, error.status)
+    return _ok(data)
+
+
 @doc_flow_bp.route('/metrics/query', methods=['POST'])
 @login_required
 def metrics_query_route():
@@ -847,6 +918,18 @@ def reversal_preview_route():
 @login_required
 def returnable_preview_route():
     return _returnable_preview_view()
+
+
+@doc_flow_bp.route('/adjust/preview', methods=['POST'])
+@login_required
+def adjust_preview_route():
+    return _adjust_preview_view()
+
+
+@doc_flow_bp.route('/adjust/apply', methods=['POST'])
+@login_required
+def adjust_apply_route():
+    return _adjust_apply_view()
 
 
 # ----------------------------------------------------------------------

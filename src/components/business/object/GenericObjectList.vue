@@ -18,8 +18,28 @@
       </template>
     </MetaListPage>
 
+    <!-- [S9-5 U2] 灰度开关：开启走新 Launcher/Workbench；关闭保留旧首规则面板 -->
+    <template v-if="workbenchEnabled">
+      <DocFlowDeriveLauncher
+        v-model="deriveVisible"
+        direction="push"
+        :object-type="objectType"
+        :source-bo="objectType"
+        :selected-ids="derivePreselected"
+        @rules-change="onRulesChange('push', $event)"
+        @done="refreshList"
+      />
+      <DocFlowDeriveLauncher
+        v-model="pullVisible"
+        direction="pull"
+        :object-type="objectType"
+        :target-bo="objectType"
+        @rules-change="onRulesChange('pull', $event)"
+        @done="refreshList"
+      />
+    </template>
     <DocFlowDerivePanel
-      v-if="docFlowRule"
+      v-else-if="docFlowRule"
       v-model="deriveVisible"
       :rule-id="deriveRuleId"
       :rule-label="deriveRuleLabel"
@@ -33,7 +53,10 @@
 import { ref, computed, onMounted } from 'vue'
 import { MetaListPage } from '@/components/business/MetaListPage'
 import DocFlowDerivePanel from '@/components/business/DocFlow/DocFlowDerivePanel.vue'
+import DocFlowDeriveLauncher from '@/components/business/DocFlow/derive/DocFlowDeriveLauncher.vue'
+import { resolveBlockedReason } from '@/components/business/DocFlow/derive/deriveGuards'
 import { listRules } from '@/services/domain/X1/docFlowService'
+import { isFeatureEnabled } from '@/utils/featureFlags'
 
 defineOptions({ name: 'GenericObjectList' })
 
@@ -101,11 +124,39 @@ const docFlowRule = computed(
   () => docFlowRules.value.find((rule) => rule.source_bo === props.objectType) || null,
 )
 
-const extraBatchActions = computed(() => (
-  docFlowRule.value
+// [S9-5 U2] 工作台开关（默认关 = 旧路径）；开启后入口由 effective DTO 权限/阻断控制
+const workbenchEnabled = isFeatureEnabled('docFlowWorkbench')
+const pullVisible = ref(false)
+const pushRules = ref([])
+const pullRules = ref([])
+
+const hasPushDocFlow = computed(
+  () => pushRules.value.some((rule) => !resolveBlockedReason(rule, 'push')),
+)
+const hasPullDocFlow = computed(
+  () => pullRules.value.some((rule) => !resolveBlockedReason(rule, 'pull')),
+)
+
+const extraBatchActions = computed(() => {
+  if (workbenchEnabled) {
+    const actions = []
+    if (hasPushDocFlow.value) {
+      actions.push({ key: 'doc_flow_derive', label: '生成下游单据', variant: 'primary' })
+    }
+    if (hasPullDocFlow.value) {
+      actions.push({ key: 'doc_flow_pull', label: '从上游拉单' })
+    }
+    return actions
+  }
+  return docFlowRule.value
     ? [{ key: 'doc_flow_derive', label: '生成下游单据', variant: 'primary' }]
     : []
-))
+})
+
+function onRulesChange(direction, rules) {
+  if (direction === 'push') pushRules.value = rules || []
+  else pullRules.value = rules || []
+}
 
 async function loadDocFlowRules() {
   try {
@@ -125,8 +176,18 @@ function openDerivePanel(ids) {
 }
 
 function handleBatchAction(payload) {
-  if (payload?.action?.key === 'doc_flow_derive') {
-    openDerivePanel(payload.selectedIds || [])
+  const key = payload?.action?.key
+  if (key === 'doc_flow_derive') {
+    if (workbenchEnabled) {
+      derivePreselected.value = payload.selectedIds || []
+      deriveVisible.value = true
+    } else {
+      openDerivePanel(payload.selectedIds || [])
+    }
+    return
+  }
+  if (workbenchEnabled && key === 'doc_flow_pull') {
+    pullVisible.value = true
   }
 }
 
@@ -134,7 +195,9 @@ function refreshList() {
   metaListRef.value?.refresh?.()
 }
 
-onMounted(loadDocFlowRules)
+onMounted(() => {
+  if (!workbenchEnabled) loadDocFlowRules()
+})
 
 defineExpose({
   metaListRef

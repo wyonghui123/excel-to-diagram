@@ -52,6 +52,21 @@ class FakeWorkbenchService:
         return {'rule_id': payload.get('rule_id'), 'writes': 0,
                 'groups': [], 'summary': {'writes': 0}}
 
+    def derive(self, payload, derived_by='', trace_id=''):
+        self.calls.append(('derive', payload, derived_by))
+        if payload.get('rule_id') == 'bad-derive':
+            raise DocFlowServiceError(
+                'DOC_FLOW_GROUP_OVERRIDE_INVALID', '分组覆盖参数非法', 400,
+                details={
+                    'group_key': '{"order_no":"SO-1"}', 'row': 0,
+                    'field': 'qty',
+                    'issues': [{'path': 'group_overrides[0].head.qty',
+                                'code': 'DOC_FLOW_GROUP_OVERRIDE_INVALID'}],
+                })
+        return {'target': {'bo': 't1', 'ids': [1]},
+                'created': [], 'replayed': [],
+                'totals': {'requested': 1, 'written': 1, 'replayed': 0}}
+
 
 @pytest.fixture()
 def api_app():
@@ -168,6 +183,45 @@ def test_error_response_includes_fix_hint_and_details(api_app, monkeypatch):
         'DOC_FLOW_APPEND_UNSUPPORTED']['fix_hint']
     assert body2['details'] == {}
 
+
+def test_derive_view_injects_server_actor_and_preserves_details(
+        api_app, monkeypatch):
+    from meta.api import doc_flow_api as api
+    service = api.get_doc_flow_service()
+    monkeypatch.setattr(api, '_forbidden', lambda *a, **kw: None)
+    monkeypatch.setattr(api, '_forbidden_action', lambda *a, **kw: None)
+    monkeypatch.setattr(api, 'get_trace_id', lambda: 'trace-1')
+    monkeypatch.setattr(api, 'current_user_info',
+                        lambda: {'username': 'alice', 'id': 7})
+    with api_app.test_request_context(
+            '/api/v2/doc-flow/derive', method='POST',
+            json={'rule_id': 'r1',
+                  'sources': [{'source_id': 1, 'quantity': 1}]}):
+        body, status = api._derive_view()
+    assert status == 200
+    assert body['success'] is True
+    sent = service.calls[-1]
+    assert sent[0] == 'derive' and sent[2] == 'alice'
+
+    # 无认证用户信息 → 服务端固定兜底执行者
+    monkeypatch.setattr(api, 'current_user_info', lambda: None)
+    with api_app.test_request_context(
+            '/api/v2/doc-flow/derive', method='POST',
+            json={'rule_id': 'r1', 'sources': []}):
+        body2, status2 = api._derive_view()
+    assert status2 == 200
+    assert service.calls[-1][2] == 'doc_flow_api'
+
+    # 错误 details 保留 group_key / row / field（供前端定位失败项）
+    with api_app.test_request_context(
+            '/api/v2/doc-flow/derive', method='POST',
+            json={'rule_id': 'bad-derive', 'sources': []}):
+        body3, status3 = api._derive_view()
+    assert status3 == 400
+    assert body3['code'] == 'DOC_FLOW_GROUP_OVERRIDE_INVALID'
+    assert body3['details']['group_key'] == '{"order_no":"SO-1"}'
+    assert body3['details']['row'] == 0
+    assert body3['details']['field'] == 'qty'
 
 # --- P2 PG 兼容（批 72）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest

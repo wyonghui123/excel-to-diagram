@@ -232,9 +232,24 @@ def _create_head(app_ds, head_obj, rule, key, head_overrides, now) -> Any:
 # 对外入口
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _line_override_for(line_overrides: Optional[Dict[Any, Any]], source_id: Any,
+                       source_item: str) -> Dict[str, Any]:
+    """取源行级目标字段覆盖（键支持 ``(source_id, source_item)`` / ``source_id``）。"""
+    if not line_overrides:
+        return {}
+    for key in ((str(source_id), source_item), str(source_id)):
+        value = line_overrides.get(key)
+        if isinstance(value, dict):
+            return dict(value)
+    return {}
+
+
 def derive_batch(app_ds, platform_ds, rule_id: str, items: List[Dict[str, Any]],
                  head_overrides: Optional[Dict[str, Any]] = None,
-                 derived_by: str = "") -> BatchDeriveResult:
+                 derived_by: str = "",
+                 line_overrides: Optional[Dict[Any, Any]] = None,
+                 group_head_overrides: Optional[Dict[str, Any]] = None,
+                 ) -> BatchDeriveResult:
     """批量派生（拆/合统一入口；整批一个事务，全成/全败）。
 
     Args:
@@ -246,6 +261,9 @@ def derive_batch(app_ds, platform_ds, rule_id: str, items: List[Dict[str, Any]],
         head_overrides: 单头静态覆盖（字段 ID → 值）；
             含 ``id`` = attach 既有单头（幂等重放），不含 = 每组建新单头
         derived_by: 派生执行者（写边 derived_by）
+        line_overrides: 行级目标字段覆盖（字段 ID → 值），按源行键匹配
+        group_head_overrides: 按服务端分组键（``canonical_group_key`` / ``row:<id>``）
+            追加的单头覆盖（仅头行模式生效，优先级高于 ``head_overrides``）
 
     Returns:
         BatchDeriveResult
@@ -259,11 +277,14 @@ def derive_batch(app_ds, platform_ds, rule_id: str, items: List[Dict[str, Any]],
     """
     from meta.core.rule_provider import get_doc_flow_rule as get_rule
     from meta.core.models import registry
+    from meta.core.doc_flow_workbench_contract import canonical_group_key
 
     if not items:
         raise DocFlowDeriveError("BATCH_EMPTY", "批量派生的 items 为空")
 
     head_overrides = dict(head_overrides or {})
+    line_overrides = dict(line_overrides or {})
+    group_head_overrides = dict(group_head_overrides or {})
 
     # ── 事务外：规则 + BO 元数据 + 声明校验（F5：规则读绝不纳入数据事务）──
     rule = get_rule(platform_ds, rule_id)
@@ -273,6 +294,15 @@ def derive_batch(app_ds, platform_ds, rule_id: str, items: List[Dict[str, Any]],
         raise DocFlowDeriveError(
             "RULE_DEPRECATED",
             f"规则 '{rule_id}' 已停用（deprecated 停新不禁旧，历史边不受影响）",
+        )
+    # [L25 S9-2c 收口] 逆向规则不走正向批量派生（防绕过结构化追加原语写 normal 边）
+    edge_kind = str(rule.get("edge_kind") or "normal").strip() or "normal"
+    if edge_kind != "normal":
+        raise DocFlowDeriveError(
+            "DOC_FLOW_REVERSAL_BATCH_UNSUPPORTED",
+            "规则 '%s' 的 edge_kind=%s 不支持批量派生/正向 /derive；"
+            "红字/部分冲销须经 /api/v2/doc-flow/adjust/apply 按原边逐条追加"
+            % (rule_id, edge_kind),
         )
 
     source_obj = registry.get(rule["source_bo"])
@@ -397,8 +427,18 @@ def derive_batch(app_ds, platform_ds, rule_id: str, items: List[Dict[str, Any]],
                             f"单头不存在: {head_obj.id}.id={head_id}",
                         )
                 else:
+                    group_head = dict(head_overrides)
+                    if split_key:
+                        override_key = canonical_group_key({
+                            fid: key[idx] for idx, fid in enumerate(split_key)
+                        })
+                    else:
+                        override_key = "row:%s" % group[0][0].get("source_id")
+                    override_head = group_head_overrides.get(override_key)
+                    if isinstance(override_head, dict):
+                        group_head.update(override_head)
                     head_id = _create_head(
-                        app_ds, head_obj, rule, key, head_overrides, now
+                        app_ds, head_obj, rule, key, group_head, now
                     )
                 if head_id not in heads:
                     heads.append(head_id)
@@ -409,10 +449,19 @@ def derive_batch(app_ds, platform_ds, rule_id: str, items: List[Dict[str, Any]],
 
             group_line_id = None
             for item, _key, _sq, qty, _vals in group:
+                item_source_id = item.get("source_id")
+                item_source_item = item.get("source_item", "") or ""
+                if two_level:
+                    row_target_data = _line_override_for(
+                        line_overrides, item_source_id, item_source_item)
+                else:
+                    row_target_data = dict(line_target_data)
+                    row_target_data.update(_line_override_for(
+                        line_overrides, item_source_id, item_source_item))
                 res = _derive_core(
                     app_ds, rule, source_obj, line_obj,
-                    item.get("source_id"), item.get("source_item", "") or "",
-                    qty, line_target_data, derived_by, now,
+                    item_source_id, item_source_item,
+                    qty, row_target_data, derived_by, now,
                     fk_column=fk_column,
                     fk_value=head_id,
                     edge_target_bo=head_obj.id if two_level else None,

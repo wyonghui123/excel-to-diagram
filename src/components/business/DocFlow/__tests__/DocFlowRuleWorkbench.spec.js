@@ -18,6 +18,7 @@ vi.mock('@/services/domain/X1/docFlowService', () => ({
   copyRuleDraft: vi.fn(),
   diffRuleVersions: vi.fn(),
   diffRuleBaseline: vi.fn(),
+  fetchEffectiveRules: vi.fn(),
   listLookups: vi.fn(),
   replaceLookup: vi.fn(),
   deleteLookup: vi.fn(),
@@ -83,6 +84,22 @@ beforeEach(() => {
   svc.diffRuleBaseline.mockResolvedValue({
     stale: true, total: 1,
     changes: [{ field: 'split_key', before: ['item_id'], after: [] }],
+  })
+  svc.fetchEffectiveRules.mockResolvedValue({
+    rules: [{
+      rule_id: 'shipment_line_to_issue_txn',
+      configurable_fields: [
+        { field: 'edge_kind', label: '边类型', type: 'string', enum: ['normal', 'red_ink', 'counter'], widget: 'select' },
+        { field: 'reversal_anchor', label: '冲销锚定策略', type: 'string', widget: 'select' },
+        { field: 'idem_key_fields', label: '结构化幂等键字段', type: 'json', widget: 'textarea' },
+        { field: 'origin_ref_fields', label: '退货来源引用字段映射', type: 'json', widget: 'textarea' },
+        { field: 'return_base_field', label: '可退基准字段', type: 'string', widget: 'input' },
+      ],
+      enums: {
+        edge_kind: ['normal', 'red_ink', 'counter'],
+        reversal_anchor: ['explicit', 'auto'],
+      },
+    }],
   })
 })
 
@@ -211,6 +228,31 @@ describe('DocFlowRuleWorkbench', () => {
     await wrapper.find('[data-test="btn-validate"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="issues"]').text()).toContain('未知池')
+    expect(wrapper.find('[data-test="btn-publish"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('规则工作台按 schema 元数据动态渲染 S9 字段并回写规则 JSON', async () => {
+    const wrapper = mountWithPermissions(['doc_flow_rule:manage'])
+    await flushPromises()
+    await wrapper.find('[data-test="btn-select"]').trigger('click')
+    await flushPromises()
+    expect(svc.fetchEffectiveRules).toHaveBeenCalled()
+    expect(wrapper.find('[data-test="schema-fields"]').exists()).toBe(true)
+    const edgeKind = wrapper.find('[data-test="schema-field-edge_kind"]')
+    expect(edgeKind.exists()).toBe(true)
+    expect(edgeKind.findAll('option').map((o) => o.element.value))
+      .toEqual(expect.arrayContaining(['normal', 'red_ink', 'counter']))
+    const anchor = wrapper.find('[data-test="schema-field-reversal_anchor"]')
+    expect(anchor.findAll('option').map((o) => o.element.value))
+      .toEqual(expect.arrayContaining(['explicit', 'auto']))
+    await edgeKind.setValue('red_ink')
+    await flushPromises()
+    expect(wrapper.find('[data-test="flow-direction"]').text()).toContain('reverse')
+    await wrapper.find('[data-test="schema-field-idem_key_fields"]').setValue('["qty"]')
+    await flushPromises()
+    const parsed = JSON.parse(wrapper.find('[data-test="rule-json"]').element.value)
+    expect(parsed.edge_kind).toBe('red_ink')
+    expect(parsed.idem_key_fields).toEqual(['qty'])
   })
 
   it('码表维护：加载、保存、删除租户覆盖', async () => {

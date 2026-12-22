@@ -36,6 +36,10 @@ from meta.core.doc_flow_derive_engine import (
     _num, derive,
 )
 from meta.core.coercion import now_iso
+from meta.core.doc_flow_identity import (
+    DocFlowIdentityError, normalize_biz_ref, require_identity_columns,
+    structured_rule_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -473,3 +477,231 @@ def compensate_edge(app_ds, orig_edge_id: str, *,
             raise
         return ReversalResult(edge_id=edge_id, kind="compensation",
                               replay=False)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# [S9 A3] 结构化追加写入原语（唯一新写入入口；原边不改/不级联/无前缀身份）
+# ─────────────────────────────────────────────────────────────────────────────
+
+_APPEND_KINDS = ("reversal", "red_ink", "counter")
+
+
+def _ensure_identity_schema(app_ds) -> None:
+    try:
+        require_identity_columns(app_ds)
+    except DocFlowIdentityError as err:
+        raise DocFlowDeriveError(err.code, err.message)
+
+
+def _read_orig_for_append(app_ds, edge_id: str) -> Dict[str, Any]:
+    cols = ("id", "source_bo", "source_id", "source_item",
+            "target_bo", "target_id", "target_item", "quantity",
+            "amount", "quantity_sign", "rule_id", "status", "pool", "unit",
+            "currency", "tenant_id", "edge_kind")
+    rows = app_ds.execute(
+        "SELECT {0} FROM doc_flow_edges WHERE id=?".format(", ".join(cols)),
+        (edge_id,),
+    ).fetchall()
+    if not rows:
+        raise DocFlowDeriveError(
+            "EDGE_NOT_FOUND", "边不存在: {0}".format(edge_id))
+    return dict(zip(cols, rows[0]))
+
+
+def _find_structured_edge(app_ds, orig: Dict[str, Any], rule_id: str,
+                          edge_kind: str, ref_type: str,
+                          ref_id: str) -> Optional[str]:
+    rows = app_ds.execute(
+        "SELECT id FROM doc_flow_edges WHERE tenant_id=?"
+        " AND rule_id=? AND source_bo=? AND source_id=?"
+        " AND COALESCE(source_item,'')=? AND target_bo=? AND target_id=?"
+        " AND COALESCE(target_item,'')=? AND reverses_edge_id=?"
+        " AND biz_ref_type=? AND biz_ref_id=? AND edge_kind=? LIMIT 1",
+        (int(orig.get("tenant_id") or 0), rule_id,
+         orig["source_bo"], str(orig["source_id"]),
+         str(orig["source_item"] or ""), orig["target_bo"],
+         str(orig["target_id"]), str(orig["target_item"] or ""),
+         str(orig["id"]), ref_type, ref_id, edge_kind),
+    ).fetchall()
+    return rows[0][0] if rows else None
+
+
+def _linked_active_sum(app_ds, orig_id: str, edge_kind: str) -> float:
+    rows = app_ds.execute(
+        "SELECT COALESCE(SUM(quantity),0) FROM doc_flow_edges"
+        " WHERE status='active' AND edge_kind=? AND reverses_edge_id=?",
+        (edge_kind, orig_id),
+    ).fetchall()
+    return _num(rows[0][0]) if rows else 0.0
+
+
+def _legacy_red_sum(app_ds, orig_id: str) -> float:
+    """legacy 兼容：红字子边（quantity_sign='red'，旧 red:{id}: 前缀）计入守恒基数。"""
+    prefix = _red_prefix(orig_id)
+    rows = app_ds.execute(
+        "SELECT COALESCE(SUM(quantity),0) FROM doc_flow_edges"
+        " WHERE status='active' AND quantity_sign='red'"
+        " AND COALESCE(edge_kind,'normal')='normal'"
+        " AND substr(derive_key,1,?)=?",
+        (len(prefix), prefix),
+    ).fetchall()
+    return _num(rows[0][0]) if rows else 0.0
+
+
+def _append_fact(app_ds, orig_edge_id: str, *, edge_kind: str,
+                 quantity: Optional[float], ref_type: str, ref_id: str,
+                 derived_by: str = "") -> ReversalResult:
+    if edge_kind not in _APPEND_KINDS:
+        raise DocFlowDeriveError(
+            "INVALID_EDGE_KIND",
+            "追加事实类型非法: {0}".format(edge_kind))
+
+    _ensure_identity_schema(app_ds)
+    try:
+        ref_type, ref_id = normalize_biz_ref(ref_type, ref_id)
+    except DocFlowIdentityError as err:
+        raise DocFlowDeriveError(err.code, err.message)
+
+    with app_ds.transaction():
+        orig = _read_orig_for_append(app_ds, orig_edge_id)
+        try:
+            rule_id = structured_rule_id(orig["rule_id"], ref_type, ref_id)
+        except DocFlowIdentityError as err:
+            raise DocFlowDeriveError(err.code, err.message)
+
+        # 幂等重放：同结构化锚命中既有事实（零新增）
+        existing = _find_structured_edge(
+            app_ds, orig, rule_id, edge_kind, ref_type, ref_id)
+        if existing:
+            return ReversalResult(
+                edge_id=existing, kind=edge_kind, replay=True)
+
+        if orig["status"] != "active":
+            raise DocFlowDeriveError(
+                "DOC_FLOW_REVERSAL_EDGE_REVERSED",
+                "对非 active 边执行冲销: {0} status={1}".format(
+                    orig_edge_id, orig["status"]),
+            )
+
+        orig_qty = _num(orig["quantity"])
+        if quantity is None:
+            if edge_kind != "reversal":
+                raise DocFlowDeriveError(
+                    "INVALID_QUANTITY",
+                    "{0} 必须提供 quantity".format(edge_kind))
+            qty = orig_qty
+        else:
+            qty = _num(quantity)
+        if qty <= 0:
+            raise DocFlowDeriveError(
+                "INVALID_QUANTITY",
+                "追加事实数量必须 > 0，实际: {0}".format(quantity))
+
+        if edge_kind == "red_ink":
+            if orig["quantity_sign"] != "normal":
+                raise DocFlowDeriveError(
+                    "RED_ORIG_NOT_ACTIVE_NORMAL",
+                    "红字仅可挂 active 正向边: {0} sign={1}".format(
+                        orig_edge_id, orig["quantity_sign"]),
+                )
+            used = _linked_active_sum(app_ds, orig_edge_id, "red_ink") \
+                + _legacy_red_sum(app_ds, orig_edge_id)
+            sign = "red"
+            amount = 0.0
+        elif edge_kind == "counter":
+            if orig["quantity_sign"] != "normal":
+                raise DocFlowDeriveError(
+                    "COUNTER_ORIG_NOT_ACTIVE",
+                    "反向边仅可挂 active 正向边: {0} sign={1}".format(
+                        orig_edge_id, orig["quantity_sign"]),
+                )
+            used = _linked_active_sum(app_ds, orig_edge_id, "counter")
+            sign = "normal"
+            amount = 0.0
+        else:
+            used = _linked_active_sum(app_ds, orig_edge_id, "reversal")
+            sign = "red" if orig["quantity_sign"] == "normal" else "normal"
+            orig_amount = _num(orig.get("amount"))
+            amount = (orig_amount * qty / orig_qty) if orig_qty > 0 else 0.0
+
+        reversible = max(orig_qty - used, 0.0)
+        if used + qty > orig_qty + _QTY_EPSILON:
+            raise DocFlowDeriveError(
+                "DOC_FLOW_REVERSAL_OVER_QTY",
+                "冲销数量超过可冲量: 原边={0}, 已占用={1}, 本次={2}".format(
+                    orig_qty, used, qty),
+            )
+
+        edge_id = uuid.uuid4().hex
+        row = {
+            "id": edge_id,
+            "source_bo": orig["source_bo"],
+            "source_id": str(orig["source_id"]),
+            "source_item": orig["source_item"],
+            "target_bo": orig["target_bo"],
+            "target_id": str(orig["target_id"]),
+            "target_item": orig["target_item"],
+            "quantity": qty,
+            "amount": amount,
+            "currency": str(orig["currency"] or ""),
+            "unit": str(orig["unit"] or ""),
+            "quantity_sign": sign,
+            "rule_id": rule_id,
+            "derived_at": now_iso(),
+            "derived_by": derived_by,
+            "status": "active",
+            "pool": orig["pool"],
+            "tenant_id": int(orig.get("tenant_id") or 0),
+            "source_instance_id": "",
+            "target_instance_id": "",
+            "derive_key": "",
+            "edge_kind": edge_kind,
+            "reverses_edge_id": str(orig_edge_id),
+            "biz_ref_type": ref_type,
+            "biz_ref_id": ref_id,
+        }
+        try:
+            app_ds.insert(DOC_FLOW_EDGES_TABLE, row)
+        except Exception as error:  # noqa: BLE001 - 唯一索引冲突 → 幂等重放兜底
+            existing = _find_structured_edge(
+                app_ds, orig, rule_id, edge_kind, ref_type, ref_id)
+            if existing:
+                logger.warning(
+                    "[DocFlow] 结构化追加边冲突但命中既有边（并发重放）: %s",
+                    error)
+                return ReversalResult(
+                    edge_id=existing, kind=edge_kind, replay=True)
+            raise
+        logger.info(
+            "[DocFlow] 追加 %s 边 %s：原边=%s qty=%s rule_id=%s ref=%s:%s"
+            "（可冲 before=%s after=%s）",
+            edge_kind, edge_id, orig_edge_id, qty, rule_id,
+            ref_type, ref_id, reversible, reversible - qty)
+        return ReversalResult(edge_id=edge_id, kind=edge_kind, replay=False)
+
+
+def append_reversal(app_ds, orig_edge_id: str, *, biz_ref_type: str,
+                    biz_ref_id: str, quantity: Optional[float] = None,
+                    derived_by: str = "") -> ReversalResult:
+    """A 档全额/部分反号追加补偿（原边保持 active，不级联改红字子边）。"""
+    return _append_fact(
+        app_ds, orig_edge_id, edge_kind="reversal", quantity=quantity,
+        ref_type=biz_ref_type, ref_id=biz_ref_id, derived_by=derived_by)
+
+
+def append_red_ink(app_ds, orig_edge_id: str, *, biz_ref_type: str,
+                   biz_ref_id: str, quantity: float,
+                   derived_by: str = "") -> ReversalResult:
+    """C 档红字调整：追加 edge_kind=red_ink / quantity_sign=red 事实。"""
+    return _append_fact(
+        app_ds, orig_edge_id, edge_kind="red_ink", quantity=quantity,
+        ref_type=biz_ref_type, ref_id=biz_ref_id, derived_by=derived_by)
+
+
+def append_counter(app_ds, orig_edge_id: str, *, biz_ref_type: str,
+                   biz_ref_id: str, quantity: float,
+                   derived_by: str = "") -> ReversalResult:
+    """B 档部分冲销/财务反向调整（需显式登记例外）：追加 edge_kind=counter。"""
+    return _append_fact(
+        app_ds, orig_edge_id, edge_kind="counter", quantity=quantity,
+        ref_type=biz_ref_type, ref_id=biz_ref_id, derived_by=derived_by)
