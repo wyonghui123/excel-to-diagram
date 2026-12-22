@@ -76,6 +76,37 @@ def _current_tenant_id() -> int:
         return 0
 
 
+def _selection_expression(rule: Dict[str, Any], mode: str, *,
+                          query: bool = False) -> str:
+    """选单/追加候选过滤表达式（query_sources 与 simulate 共用）。"""
+    selection = rule.get("selection_conditions") or {}
+    if not isinstance(selection, dict):
+        selection = {}
+    if mode == "push":
+        return str(rule.get("condition") or "") if query else ""
+    if mode == "select":
+        return str(selection.get("select") or rule.get("condition") or "")
+    return str(selection.get("append") or selection.get("select")
+               or rule.get("condition") or "")
+
+
+def _candidate_reject_reason(rule: Dict[str, Any], source_obj: Any,
+                             values: Dict[str, Any], *, mode: str,
+                             expression: str, hooks: Any, now: str,
+                             check_type: bool = True) -> str:
+    """统一候选过滤：返回空串=通过，否则返回拒绝原因（只读）。"""
+    if check_type:
+        from meta.core.doc_flow_type_fields import source_type_error
+        if source_type_error(rule, source_obj, values):
+            return "type_mismatch"
+    if expression:
+        from meta.core.doc_flow_mapping_hooks import DocFlowMappingHooks
+        ctx = DocFlowMappingHooks.build_context(values, {}, mode, now)
+        if not hooks.eval_condition(expression, ctx):
+            return "expression"
+    return ""
+
+
 _EDGE_COLUMNS = (
     "id", "source_bo", "source_id", "source_item",
     "target_bo", "target_id", "target_item",
@@ -112,37 +143,78 @@ class DocFlowService:
             rules = [r for r in rules if r.get("target_bo") == target_bo]
         items = [self._rule_view(r) for r in rules]
         # [S7-06] 列表同样标记租户覆盖相对平台基线的过期状态
+        for raw, item in zip(rules, items):
+            item.update(self._scope_info(raw))
+        return {"rules": items, "total": len(items)}
+
+    def _scope_info(self, rule: Dict[str, Any]) -> Dict[str, Any]:
+        """租户覆盖相对平台基线的来源/过期标记（只读）。"""
         from meta.core.doc_conversion_contract import (
             normalize_rule_declaration, rule_content_hash)
         from meta.core.doc_flow_rule_store import get_scope_rule
+        rid = rule.get("rule_id") or ""
+        tenant_id = int(rule.get("tenant_id") or 0)
+        base_version = rule.get("base_version")
+        base_hash = str(rule.get("base_hash") or "")
+        platform_rule = (
+            get_scope_rule(self.platform_ds, rid, 0)
+            if tenant_id > 0 and base_hash else None)
+        platform_hash = (
+            rule_content_hash(normalize_rule_declaration(platform_rule))
+            if platform_rule else "")
+        stale = bool(tenant_id > 0 and base_hash and platform_hash
+                     and base_hash != platform_hash)
+        base = {
+            "base_version": base_version,
+            "base_hash": base_hash,
+            "platform_hash": platform_hash,
+            "stale": stale,
+            "reason": "平台基线已更新，租户覆盖需复核" if stale else "",
+        }
+        return {
+            "tenant_id": tenant_id,
+            "base_version": base_version,
+            "base_hash": base_hash,
+            "stale": stale,
+            "base": base,
+        }
+
+    def list_effective_rules(self, source_bo: Optional[str] = None,
+                             target_bo: Optional[str] = None, *,
+                             permissions_for: Any = None,
+                             roles: Any = ()) -> Dict[str, Any]:
+        """[S9-5-U1-02] 工作台只读有效规则 DTO（租户覆盖优先于平台基线）。"""
+        from meta.core.doc_flow_workbench_contract import build_effective_rules
+        rules = list_doc_flow_rules(self.platform_ds, status="active")
+        if source_bo:
+            rules = [r for r in rules if r.get("source_bo") == source_bo]
+        if target_bo:
+            rules = [r for r in rules if r.get("target_bo") == target_bo]
+        items = build_effective_rules(
+            rules, permissions_for=permissions_for, roles=roles)
         for raw, item in zip(rules, items):
-            rid = item.get("rule_id") or ""
-            tenant_id = int(raw.get("tenant_id") or 0)
-            base_version = raw.get("base_version")
-            base_hash = str(raw.get("base_hash") or "")
-            platform_rule = (
-                get_scope_rule(self.platform_ds, rid, 0)
-                if tenant_id > 0 and base_hash else None)
-            platform_hash = (
-                rule_content_hash(normalize_rule_declaration(platform_rule))
-                if platform_rule else "")
-            stale = bool(tenant_id > 0 and base_hash and platform_hash
-                         and base_hash != platform_hash)
-            base = {
-                "base_version": base_version,
-                "base_hash": base_hash,
-                "platform_hash": platform_hash,
-                "stale": stale,
-                "reason": "平台基线已更新，租户覆盖需复核" if stale else "",
-            }
-            item.update({
-                "tenant_id": tenant_id,
-                "base_version": base_version,
-                "base_hash": base_hash,
-                "stale": stale,
-                "base": base,
-            })
+            item.update(self._scope_info(raw))
         return {"rules": items, "total": len(items)}
+
+    def _raise_workbench_issues(self, issues: List[Dict[str, Any]]) -> None:
+        from meta.core.doc_flow_workbench_contract import WORKBENCH_ERRORS
+        from meta.core.error_codes import ERROR_HTTP_STATUS
+        first = issues[0] if issues else {}
+        code = str(first.get("code") or "DOC_FLOW_WORKBENCH_PARAM_UNKNOWN")
+        defaults = WORKBENCH_ERRORS.get(code) or {}
+        message = str(first.get("message") or defaults.get("message") or code)
+        details: Dict[str, Any] = {
+            "issues": issues,
+            "path": first.get("path") or "",
+            "fix_hint": first.get("fix_hint") or defaults.get("fix_hint", ""),
+        }
+        ctx = first.get("context")
+        if isinstance(ctx, dict):
+            for key in ("group_key", "row", "field"):
+                if key in ctx:
+                    details[key] = ctx[key]
+        status = int(ERROR_HTTP_STATUS.get(code, 400))
+        raise DocFlowServiceError(code, message, status, details=details)
 
     def _rule_view(self, rule: Dict[str, Any]) -> Dict[str, Any]:
         source_obj = registry.get(rule.get("source_bo"))
@@ -338,9 +410,14 @@ class DocFlowService:
         from meta.core.coercion import now_iso
         from meta.core.doc_flow_derive_engine import _read_source_fields
         from meta.core.doc_flow_mapping_hooks import DocFlowMappingHooks
-        from meta.core.doc_flow_type_fields import source_type_error
+        from meta.core.doc_flow_workbench_contract import (
+            build_source_columns, validate_workbench_payload,
+        )
         payload = payload or {}
         rule = self._require_rule(rule_id)
+        issues = validate_workbench_payload(payload, rule, context="query")
+        if issues:
+            self._raise_workbench_issues(issues)
         obj, _id_field, _qty_field = self._source_meta(rule)
         mode = str(payload.get("mode") or "select").strip().lower()
         if mode not in ("push", "select", "append"):
@@ -350,15 +427,15 @@ class DocFlowService:
         selection = rule.get("selection_conditions") or {}
         if not isinstance(selection, dict):
             selection = {}
-        if mode == "push":
-            expression = str(rule.get("condition") or "")
-        elif mode == "select":
-            expression = str(selection.get("select")
-                             or rule.get("condition") or "")
-        else:
-            expression = str(selection.get("append")
-                             or selection.get("select")
-                             or rule.get("condition") or "")
+        expression = _selection_expression(rule, mode, query=True)
+        head_ctx = payload.get("head_context")
+        head_ctx = head_ctx if isinstance(head_ctx, dict) else {}
+        target_bo = str(payload.get("target_bo") or head_ctx.get("target_bo") or "")
+        target_id = payload.get("target_id")
+        if target_id in (None, ""):
+            target_id = head_ctx.get("target_id") or head_ctx.get("id")
+        linked_ids = self._linked_source_ids(rule, target_id)
+        columns = build_source_columns(rule)
         limit = int(payload.get("limit") or 200)
         listed = self.list_sources(
             rule_id, filters=payload.get("filters"),
@@ -367,7 +444,11 @@ class DocFlowService:
         if listed.get("type_mismatch"):
             return {"rule_id": rule_id, "mode": mode, "items": [],
                     "total": 0, "type_mapping": listed.get("type_mapping"),
-                    "expression": expression}
+                    "expression": expression, "columns": columns,
+                    "target_bo": target_bo,
+                    "target_id": "" if target_id in (None, "") else str(target_id),
+                    "already_linked_checked": target_id not in (None, ""),
+                    "append_mode": mode == "append"}
         all_field_ids = [f.id for f in obj.get_persistent_fields()]
         hooks = DocFlowMappingHooks(self.platform_ds)
         entries: List[Dict[str, Any]] = []
@@ -376,12 +457,10 @@ class DocFlowService:
             source_id = row.get("source_id")
             values = _read_source_fields(
                 self.app_ds, obj.table_name, source_id, all_field_ids, obj)
-            if source_type_error(rule, obj, values):
-                filtered += 1
-                continue
-            ctx = DocFlowMappingHooks.build_context(
-                values, {}, "select", now_iso())
-            if expression and not hooks.eval_condition(expression, ctx):
+            reason = _candidate_reject_reason(
+                rule, obj, values, mode="select", expression=expression,
+                hooks=hooks, now=now_iso(), check_type=True)
+            if reason:
                 filtered += 1
                 continue
             entries.append({"row": row, "values": values})
@@ -399,7 +478,17 @@ class DocFlowService:
 
             entries.sort(key=_sort_key, reverse=reverse)
 
-        items = [entry["row"] for entry in entries]
+        items: List[Dict[str, Any]] = []
+        for entry in entries:
+            item = dict(entry["row"])
+            source_id = item.get("source_id")
+            linked = str(source_id) in linked_ids
+            item["remaining"] = item.get("open_qty")
+            item["already_linked"] = linked
+            item["eligible"] = not linked
+            item["blocked_reason"] = (
+                "DOC_FLOW_SOURCE_ALREADY_LINKED" if linked else "")
+            items.append(item)
         return {
             "rule_id": rule_id,
             "mode": mode,
@@ -410,7 +499,34 @@ class DocFlowService:
             "sort_by": rule.get("sort_by") or [],
             "type_mapping": listed.get("type_mapping") or {},
             "append_mode": mode == "append",
+            "columns": columns,
+            "target_bo": target_bo,
+            "target_id": "" if target_id in (None, "") else str(target_id),
+            "already_linked_checked": target_id not in (None, ""),
         }
+
+    def _linked_source_ids(self, rule: Dict[str, Any],
+                           target_id: Any) -> set:
+        """当前目标单据已挂载的上游 source_id（仅 active 有效边，只读）。"""
+        if target_id in (None, ""):
+            return set()
+        from meta.core.doc_flow_schema import DOC_FLOW_EDGE_TABLE
+        sql = (
+            "SELECT DISTINCT source_id FROM %s "
+            "WHERE source_bo = ? AND target_bo = ? AND target_id = ? "
+            "AND rule_id = ? AND status = 'active'" % DOC_FLOW_EDGE_TABLE)
+        rows = self.app_ds.execute(sql, (
+            str(rule.get("source_bo") or ""),
+            str(rule.get("target_bo") or ""),
+            str(target_id),
+            str(rule.get("rule_id") or ""),
+        )).fetchall()
+        linked = set()
+        for row in rows or []:
+            value = row[0] if not isinstance(row, dict) else row.get("source_id")
+            if value is not None:
+                linked.add(str(value))
+        return linked
 
     # ------------------------------------------------------------------ 校验/试算
     def validate_rule_payload(self, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -459,6 +575,11 @@ class DocFlowService:
         rule = self._require_rule(payload.get('rule_id'))
         from meta.services.doc_flow_permissions import check_rule_derive_permissions
         check_rule_derive_permissions(rule)
+        from meta.core.doc_flow_workbench_contract import validate_workbench_payload
+        contract_issues = validate_workbench_payload(
+            payload, rule, context='simulate')
+        if contract_issues:
+            self._raise_workbench_issues(contract_issues)
         issues = validate_rule_definition(
             rule, data_source=self.platform_ds, check_schema=True)
         if issues:
@@ -498,16 +619,8 @@ class DocFlowService:
         selection = rule.get('selection_conditions') or {}
         if not isinstance(selection, dict):
             selection = {}
-        if mode == 'push':
-            selection_expr = ''
-        elif mode == 'select':
-            # 未配置 select 时回落到现有 condition（§4.9.2）
-            selection_expr = str(selection.get('select')
-                                 or rule.get('condition') or '')
-        else:
-            selection_expr = str(selection.get('append')
-                                 or selection.get('select')
-                                 or rule.get('condition') or '')
+        # 未配置 select/append 时回落到现有 condition（§4.9.2）
+        selection_expr = _selection_expression(rule, mode, query=False)
         sort_by = [s for s in (rule.get('sort_by') or [])
                    if isinstance(s, dict)]
         if sort_by:
@@ -559,6 +672,13 @@ class DocFlowService:
             split_field = source_obj.get_field(str(key))
             if split_field is not None and split_field.id not in read_ids:
                 read_ids.append(split_field.id)
+        from meta.core.doc_flow_type_fields import resolve_type_field
+        for rule_key, kind in (('source_doc_type', 'doc'),
+                               ('source_line_type', 'line')):
+            if str(rule.get(rule_key) or '').strip():
+                type_field = resolve_type_field(source_obj, kind)
+                if type_field is not None and type_field.id not in read_ids:
+                    read_ids.append(type_field.id)
         if isinstance(aggregation_decl, dict):
             for agg_spec in aggregation_decl.values():
                 if not isinstance(agg_spec, dict):
@@ -589,18 +709,23 @@ class DocFlowService:
                 raise DocFlowServiceError(
                     'DOC_FLOW_QTY_INVALID', 'quantity 必须是大于 0 的有限数', 400)
             ctx = DocFlowMappingHooks.build_context(values, {}, 'simulate', '')
-            if selection_expr:
-                sel_ctx = DocFlowMappingHooks.build_context(
-                    values, {}, 'simulate', now_iso())
-                if not hooks.eval_condition(selection_expr, sel_ctx):
-                    filtered_warnings.append({
-                        'code': 'DOC_FLOW_SOURCE_FILTERED',
-                        'source_id': source_id,
-                        'mode': mode,
-                        'message': '不满足选单过滤表达式，已从试算结果排除',
-                        'severity': 'info',
-                    })
-                    continue
+            reject_reason = _candidate_reject_reason(
+                rule, source_obj, values, mode='simulate',
+                expression=selection_expr, hooks=hooks, now=now_iso(),
+                check_type=True)
+            if reject_reason:
+                filtered_warnings.append({
+                    'code': 'DOC_FLOW_SOURCE_FILTERED',
+                    'source_id': source_id,
+                    'mode': mode,
+                    'reason': reject_reason,
+                    'message': (
+                        '源类型与规则类型映射不一致，已从试算结果排除'
+                        if reject_reason == 'type_mismatch'
+                        else '不满足选单过滤表达式，已从试算结果排除'),
+                    'severity': 'info',
+                })
+                continue
             condition_ok = (hooks.eval_condition(rule.get('condition'), ctx)
                             if hook_declared else True)
             row_warnings: List[Dict[str, Any]] = []
@@ -806,17 +931,140 @@ class DocFlowService:
                     entry_preview['warnings'] = [warn]
                     warnings.append(warn)
                 aggregation_previews.append(entry_preview)
+        # [S9-5-U1-04] 分组草稿 + summary + group_overrides 复算（零写入）
+        from meta.core.doc_flow_workbench_contract import (
+            build_target_fields, canonical_group_key,
+        )
+        two_level = bool(rule.get('target_line_bo'))
+        split_key_fields = [str(k) for k in (rule.get('split_key') or [])]
+        grouped = bool(two_level and split_key_fields)
+        agg_by_key = {
+            canonical_group_key(p.get('split_key_values') or {}): p
+            for p in aggregation_previews
+        } if grouped else {}
+        group_buckets: Dict[str, Dict[str, Any]] = {}
+        group_order: List[str] = []
+        for entry in sim_entries:
+            if not entry['allowed'] or not entry['condition']:
+                continue
+            if grouped:
+                split_vals = {}
+                for key in split_key_fields:
+                    field_obj = source_obj.get_field(key)
+                    split_vals[key] = (
+                        (entry['values'] or {}).get(field_obj.id)
+                        if field_obj is not None else None)
+                group_key = canonical_group_key(split_vals)
+            else:
+                split_vals = {}
+                group_key = 'row:%s' % entry['source_id']
+            bucket = group_buckets.get(group_key)
+            if bucket is None:
+                bucket = {
+                    'group_key': group_key,
+                    'split_key_values': split_vals,
+                    'source_ids': [],
+                    'quantity_total': 0.0,
+                    'fields': {},
+                }
+                group_buckets[group_key] = bucket
+                group_order.append(group_key)
+            bucket['source_ids'].append(entry['source_id'])
+            bucket['quantity_total'] += _num(entry.get('quantity'))
+            for preview in previews:
+                if preview.get('source_id') == entry['source_id']:
+                    for fid, value in (preview.get('fields') or {}).items():
+                        bucket['fields'].setdefault(fid, value)
+        head_fields_meta = (
+            build_target_fields(rule.get('target_bo'), scope='head')
+            if registry.get(rule.get('target_bo')) is not None else [])
+        allowed_head_fields = sorted({
+            f['field'] for f in head_fields_meta if f.get('editable')
+        })
+        override_issues = validate_workbench_payload(
+            payload, rule, context='simulate', group_keys=group_order,
+            allowed_head_fields=allowed_head_fields)
+        if override_issues:
+            self._raise_workbench_issues(override_issues)
+        base_head = dict(target_data or {})
+        overrides = {
+            str(o.get('group_key')): o
+            for o in (payload.get('group_overrides') or [])
+            if isinstance(o, dict)
+        }
+        groups_out: List[Dict[str, Any]] = []
+        for gk in group_order:
+            bucket = group_buckets[gk]
+            agg_match = agg_by_key.get(gk)
+            target_fields = (
+                dict(agg_match.get('target_fields') or {})
+                if agg_match is not None else dict(bucket['fields']))
+            group = {
+                'group_key': gk,
+                'split_key_values': bucket['split_key_values'],
+                'source_ids': list(bucket['source_ids']),
+                'row_count': len(bucket['source_ids']),
+                'quantity_total': round(bucket['quantity_total'], 6),
+                'target_fields': target_fields,
+                'head': dict(base_head),
+                'head_overrides': {},
+                'excluded': False,
+                'warnings': list(agg_match.get('warnings') or [])
+                            if agg_match is not None else [],
+            }
+            override = overrides.get(gk)
+            if override:
+                head_override = override.get('head')
+                if isinstance(head_override, dict) and head_override:
+                    group['head'].update(head_override)
+                    group['head_overrides'] = dict(head_override)
+                if override.get('exclude') is True:
+                    group['excluded'] = True
+            groups_out.append(group)
+        groups_by_key = {g['group_key']: g for g in groups_out}
+        for gk, agg_preview in agg_by_key.items():
+            agg_preview['group_key'] = gk
+            agg_preview['excluded'] = bool(
+                groups_by_key.get(gk, {}).get('excluded'))
+        excluded_ids = {
+            sid for g in groups_out if g['excluded'] for sid in g['source_ids']
+        }
+        if excluded_ids:
+            for preview in previews:
+                if preview.get('source_id') in excluded_ids:
+                    preview['excluded'] = True
+        included_groups = [g for g in groups_out if not g['excluded']]
+        excluded_groups = [g for g in groups_out if g['excluded']]
+        summary = {
+            'group_count': len(groups_out),
+            'included_group_count': len(included_groups),
+            'excluded_group_count': len(excluded_groups),
+            'row_count': sum(g['row_count'] for g in groups_out),
+            'included_row_count': sum(g['row_count'] for g in included_groups),
+            'excluded_row_count': sum(g['row_count'] for g in excluded_groups),
+            'group_quantity_total': round(
+                sum(g['quantity_total'] for g in groups_out), 6),
+            'quantity_total': round(
+                sum(g['quantity_total'] for g in included_groups), 6),
+            'excluded_quantity_total': round(
+                sum(g['quantity_total'] for g in excluded_groups), 6),
+            'preview_count': len(previews),
+            'warning_count': len(filtered_warnings) + len(warnings),
+            'writes': 0,
+        }
         return {
             'ok': True,
             'rule_id': rule.get('rule_id'),
             'source_bo': rule.get('source_bo'),
             'target_bo': rule.get('target_bo'),
             'target_line_bo': rule.get('target_line_bo') or '',
-            'two_level': bool(rule.get('target_line_bo')),
+            'two_level': two_level,
             'mode': mode,
             'sort_by': sort_by,
             'aggregation': aggregation_decl,
             'aggregation_previews': aggregation_previews,
+            'groups': groups_out,
+            'summary': summary,
             'selection_conditions': selection,
             'hooks': hook_availability_map,
             'previews': previews,

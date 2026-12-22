@@ -1,0 +1,169 @@
+# -*- coding: utf-8 -*-
+"""[S9-5 U1] 工作台只读契约 API 测试（effective 路由 / 错误体 / 权限投影）。"""
+from __future__ import annotations
+
+import pytest
+from flask import Flask
+
+from meta.api.doc_flow_api import doc_flow_bp
+from meta.services.doc_flow_service import DocFlowServiceError, init_doc_flow_service
+
+
+class FakeWorkbenchService:
+    def __init__(self):
+        self.calls = []
+
+    def list_effective_rules(self, source_bo=None, target_bo=None,
+                             *, permissions_for=None):
+        self.calls.append(('list_effective_rules', source_bo, target_bo))
+        rule = {'rule_id': 'r1', 'source_bo': source_bo or 's1',
+                'target_bo': target_bo or 't1', 'target_line_bo': 'tl1'}
+        perms = permissions_for(rule) if callable(permissions_for) else None
+        return {'rules': [{
+            'rule_id': 'r1', 'effective_source': 'derived',
+            'derived_capabilities': {'append_supported': True},
+            'rule_permissions': perms or {},
+        }], 'total': 1}
+
+    def _require_rule(self, rule_id):
+        self.calls.append(('_require_rule', rule_id))
+        return {'rule_id': rule_id, 'source_bo': 's1', 'target_bo': 't1'}
+
+    def query_sources(self, rule_id, payload=None):
+        self.calls.append(('query_sources', rule_id, payload))
+        return {'rule_id': rule_id, 'mode': (payload or {}).get('mode'),
+                'items': [{'source_id': '1', 'eligible': True,
+                           'blocked_reason': '', 'already_linked': False,
+                           'remaining': 40}],
+                'columns': [{'field': 'item_name', 'label': '物料A'}],
+                'total': 1}
+
+    def simulate(self, payload):
+        self.calls.append(('simulate', payload))
+        if payload.get('rule_id') == 'bad-override':
+            raise DocFlowServiceError(
+                'DOC_FLOW_GROUP_OVERRIDE_INVALID', '分组覆盖参数非法', 400,
+                details={
+                    'group_key': '{"order_no":"SO-1"}', 'row': 0,
+                    'field': 'delivery_no',
+                    'issues': [{'path': 'group_overrides[0].head.delivery_no',
+                                'code': 'DOC_FLOW_GROUP_OVERRIDE_INVALID'}],
+                })
+        return {'rule_id': payload.get('rule_id'), 'writes': 0,
+                'groups': [], 'summary': {'writes': 0}}
+
+
+@pytest.fixture()
+def api_app():
+    app = Flask(__name__)
+    app.config['TESTING'] = True
+    app.register_blueprint(doc_flow_bp)
+    init_doc_flow_service(FakeWorkbenchService())
+    return app
+
+
+def test_workbench_routes_registered(api_app):
+    rules = {r.rule for r in api_app.url_map.iter_rules()}
+    assert '/api/v2/doc-flow/rules/effective' in rules
+
+
+def test_effective_rules_requires_login(api_app):
+    assert api_app.test_client().get(
+        '/api/v2/doc-flow/rules/effective').status_code == 401
+
+
+def test_effective_rules_view_filters_and_permissions(api_app):
+    from meta.api import doc_flow_api as api
+    service = api.get_doc_flow_service()
+    with api_app.test_request_context(
+            '/api/v2/doc-flow/rules/effective?source_bo=s1&target_bo=t1'):
+        body, status = api._rules_effective_view()
+    assert status == 200
+    assert service.calls[-1] == ('list_effective_rules', 's1', 't1')
+    rule = body['data']['rules'][0]
+    assert rule['effective_source'] == 'derived'
+    assert set(rule['rule_permissions']) == {
+        'source_read', 'target_create', 'target_update', 'append',
+    }
+    assert rule['rule_permissions']['source_read'] is True
+
+
+def test_rule_permissions_projection(api_app, monkeypatch):
+    from meta.api import doc_flow_api as api
+
+    class _Decision:
+        def __init__(self, allowed):
+            self.allowed = allowed
+
+    monkeypatch.setattr(api, 'check_generic_read_permission', lambda bo: None)
+    monkeypatch.setattr(api, 'current_user_info', lambda: {'id': 1})
+    decisions = {'crud_create': True, 'crud_update': False}
+    monkeypatch.setattr(
+        api, 'evaluate',
+        lambda user, bo, action: _Decision(decisions[action]))
+    perms = api._rule_permissions_for({
+        'source_bo': 's1', 'target_bo': 't1', 'target_line_bo': 'tl1'})
+    assert perms == {
+        'source_read': True, 'target_create': True,
+        'target_update': False, 'append': False,
+    }
+    single = api._rule_permissions_for({
+        'source_bo': '', 'target_bo': 't1', 'target_line_bo': ''})
+    assert single['source_read'] is False
+    assert single['append'] is False
+
+
+def test_query_sources_view_passes_target_context(api_app, monkeypatch):
+    from meta.api import doc_flow_api as api
+    service = api.get_doc_flow_service()
+    payload = {'rule_id': 'r1', 'mode': 'append', 'target_bo': 't1',
+               'target_id': '9',
+               'head_context': {'target_doc_type': 'delivery'}}
+    monkeypatch.setattr(api, '_forbidden', lambda *a, **kw: None)
+    with api_app.test_request_context(
+            '/api/v2/doc-flow/sources/query', method='POST', json=payload):
+        body, status = api._sources_query_view()
+    assert status == 200
+    sent = service.calls[-1]
+    assert sent[0] == 'query_sources' and sent[1] == 'r1'
+    assert sent[2]['target_id'] == '9'
+    assert sent[2]['head_context']['target_doc_type'] == 'delivery'
+    assert body['data']['columns'] == [
+        {'field': 'item_name', 'label': '物料A'}]
+    assert body['data']['items'][0]['eligible'] is True
+
+
+def test_error_response_includes_fix_hint_and_details(api_app, monkeypatch):
+    from meta.api import doc_flow_api as api
+    from meta.core.error_fix_hints import FIX_HINTS
+    monkeypatch.setattr(api, '_forbidden', lambda *a, **kw: None)
+    monkeypatch.setattr(api, '_forbidden_action', lambda *a, **kw: None)
+    with api_app.test_request_context(
+            '/api/v2/doc-flow/rules/simulate', method='POST',
+            json={'rule_id': 'bad-override',
+                  'group_overrides': [{'group_key': 'g', 'head': {}}]}):
+        body, status = api._simulate_rule_view()
+    assert status == 400
+    assert body['success'] is False
+    assert body['code'] == 'DOC_FLOW_GROUP_OVERRIDE_INVALID'
+    assert body['message'] == '分组覆盖参数非法'
+    assert body['fix_hint'] == FIX_HINTS[
+        'DOC_FLOW_GROUP_OVERRIDE_INVALID']['fix_hint']
+    assert body['details']['group_key'] == '{"order_no":"SO-1"}'
+    assert body['details']['row'] == 0
+    assert body['details']['field'] == 'delivery_no'
+    assert body['details']['issues']
+
+    # 未在 details 中显式给 fix_hint 的普通错误也自动补齐
+    deny = DocFlowServiceError(
+        'DOC_FLOW_APPEND_UNSUPPORTED', '当前规则不支持追加模式', 409)
+    monkeypatch.setattr(api.get_doc_flow_service(), 'simulate',
+                        lambda payload: (_ for _ in ()).throw(deny))
+    with api_app.test_request_context(
+            '/api/v2/doc-flow/rules/simulate', method='POST',
+            json={'rule_id': 'r1'}):
+        body2, status2 = api._simulate_rule_view()
+    assert status2 == 409
+    assert body2['fix_hint'] == FIX_HINTS[
+        'DOC_FLOW_APPEND_UNSUPPORTED']['fix_hint']
+    assert body2['details'] == {}
