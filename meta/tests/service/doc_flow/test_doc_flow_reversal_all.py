@@ -770,6 +770,9 @@ def _isolate(monkeypatch, tmp_path, schema_text, aspects_text=None):
 def test_document_requires_state_field(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path, (
         'id: demo\n'
+        'states:\n'
+        '  - code: draft\n'
+        '  - code: confirmed\n'
         'fields:\n'
         '  - id: demo_no\n'
         'document:\n'
