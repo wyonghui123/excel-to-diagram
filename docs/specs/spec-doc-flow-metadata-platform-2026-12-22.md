@@ -3,6 +3,7 @@
 > 状态：草案（待评审；2026-12-22 增补头部产品对标与 S7/S8）
 > 定位：基于 DocFlow 现有能力（CD-1 共用转单助手、CD-3 `doc_flow_rule` YAML/租户覆盖、TP-08 消耗池声明、M4 映射钩子、Customizing `doc_conversion` 组件）与 2026-12-22 缺口复审，把缺口细化为可执行的目标契约、数据模型、接口、实施切片与验收矩阵。
 > 单一事实：代码/配置/迁移/schema > ADR > 既有 owner spec > 本 spec > TODO/派生摘要；文中新增对象、字段、接口、错误码均为**目标契约**，落码前先更新对应 owner；不复制既有 owner 的第二份口径。
+> 实施计划与任务拆解：[plan-doc-flow-metadata-platform-2026-12-22.md](./plan-doc-flow-metadata-platform-2026-12-22.md)（S0–S8 任务 ID、文件、验证与里程碑；本 spec 只定义目标契约，不重复展开 WBS）。
 
 ---
 
@@ -184,7 +185,7 @@ rules:
 
 - `POST /api/v2/doc-flow/rules/validate`：入参 `{rule}`，返回 `{ok, issues, normalized_rule, rule_hash, dependencies, conflicts}`，不写库。
 - `POST /api/v2/doc-flow/rules/simulate`：入参 `{rule_id}` 或 `{rule: {...}}` + `source_ids`/`sample_rows`；以 dry-run 方式按派生引擎计算目标行映射、条件命中、hook 结果、预计边数量与 warning；**不得写目标行、边表、取号、审计之外的副作用**；返回 `{ok, rows[], issues[], warnings[]}`，受源读/目标创建权限校验。
-- 试算与正式派生共享同一校验/映射函数，避免“预览通过、正式失败”两套逻辑。
+- 试算与正式派生共享同一校验/映射函数，避免“预览通过、正式失败”两套逻辑；simulate 可在 dry-run 下执行 `check_hook/map_hook` 及声明式表单服务，`create_hook` 因依赖持久化目标行在 simulate 中标记 `skipped` + warning，不伪造创建。
 
 ### 4.3 Hook 运行期契约（D2）
 

@@ -619,7 +619,7 @@
 
 ### L25 DocFlow 元数据驱动与平台能力补齐（2026-12-22 规格草案，未实施）
 
-> 文档 SSOT：[spec-doc-flow-metadata-platform-2026-12-22.md](./specs/spec-doc-flow-metadata-platform-2026-12-22.md)（现状缺口 G1–G13、头部产品对标 §2.1、目标契约 §4.1–4.9、切片 S0–S8、验收 AC-01–AC-20、开放问题 Q1–Q10）。TODO 只做状态与链接。
+> 文档 SSOT：[spec-doc-flow-metadata-platform-2026-12-22.md](./specs/spec-doc-flow-metadata-platform-2026-12-22.md)（现状缺口 G1–G13、头部产品对标 §2.1、目标契约 §4.1–4.9、切片 S0–S8、验收 AC-01–AC-20、开放问题 Q1–Q10）；实施计划与任务拆解：[plan-doc-flow-metadata-platform-2026-12-22.md](./specs/plan-doc-flow-metadata-platform-2026-12-22.md)。TODO 只做状态与链接。
 
 - [ ] **S0 守卫与清债**：字段消费者清单 + schema/store/迁移一致性守卫 + 死字段清单（G9/G10）。
 - [ ] **S1 规则真源/覆盖**：声明目录 `meta/config/doc_flow_rules/*.yaml` + seed 工具（复用既有种子契约）+ 移除启动覆盖 + 租户覆盖解析。
