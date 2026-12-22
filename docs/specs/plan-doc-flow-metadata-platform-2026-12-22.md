@@ -1,6 +1,6 @@
 # DocFlow 元数据驱动与平台能力补齐实施计划与任务拆解（2026-12-22）
 
-> 状态：已完成（S0–S7 已落码：S7-01~08 完成；S7-07 Vitest 5 passed；S8 评估备忘与 4 项 trigger_gates 已登记，不落运行逻辑）
+> 状态：已完成（S0–S7 已落码：S7-01~08 完成；S7-07 Vitest 5 passed；S8 评估备忘与 4 项 trigger_gates 已登记，不落运行逻辑；S9 逆向/红字与退货为独立规格，S9-0 决策冻结 + S9-1 只读基础已落码，S9-2 写入因结构化身份前置阻断）
 > 对应规格：[spec-doc-flow-metadata-platform-2026-12-22.md](./spec-doc-flow-metadata-platform-2026-12-22.md)
 > 执行分支建议：独立 worktree（如 `docflow-plan-worktree`，分支 `agent/docflow-plan`），不写脏主工作树。
 > 单一事实：代码/配置/迁移/schema > ADR > 既有 owner spec > 规格/本计划 > TODO/派生摘要。任务只引用 owner 与证据，不复制实现口径。
@@ -44,6 +44,7 @@
 | S6 CAP-10 收敛 | 18 个 `create_from_*` 盘点分类 + 1 试点域等价迁移 | S1–S5 稳定 + 人类评审选域 | 盘点获批；试点域新旧输出等价；旧 API 兼容 |
 | S7 对标策略补齐 | 文档/行类型映射、选单/追加过滤+排序、合并聚合、有序表单服务、扩展/base_version/diff/XML | S1、S2、S3 | AC-15–AC-20 通过；无静默忽略字段 |
 | S8 评估项 | 尾差、单位换算/translator、集团/组织作用域、全链路可视化评估与触发门禁 | 无（不阻塞前序） | 产出评估与 `trigger_gates` 登记，不落运行逻辑 |
+| S9 逆向/红字与退货（独立规格） | S9-0 决策冻结 + S9-1 声明式指标/通用执行器/只读预检；S9-2..S9-4 写入与场景 | 独立规格 [spec-doc-flow-reversal-return-2026-12-22.md](./spec-doc-flow-reversal-return-2026-12-22.md) §10 | S9-1 只读通过（22 passed + 回归）；S9-2 写入阻断待 single-fact 结构化身份迁移评审 |
 
 ### 1.2 建议执行轨道
 

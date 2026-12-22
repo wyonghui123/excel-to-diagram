@@ -151,7 +151,7 @@ DOC_FLOW 已具备边表、规则注册、派生引擎、冲销引擎、追溯�
 | **D4** | 每个数量只允许一个权威：**边存分配量**；单据行存业务量；计划行 `delivered_qty` 仅同事务重算 | 对齐 SAP；消除 `+=`/`-=` 双算术 |
 | **D5** | 边身份结构化：新增 `edge_kind`、`reverses_edge_id`、`biz_ref_type`、`biz_ref_id`、`stufe` | 对齐 SAP `RUUID/STUFE`、NetSuite `linktype` |
 | **D6** | 保持软引用 + 对账，不新增强制 FK | Oracle/Dynamics 同为软引用；SQLite 跨库不可行 |
-| **D7** | 规则语义元数据化（`edge_kind`/`direction`/`idem_key_fields`），hook 仅做映射 | 可静态校验与可视化 |
+| **D7** | 规则语义元数据化（`edge_kind`/`idem_key_fields` + 派生只读 `flow_direction`），hook 仅做映射；规则既有 `direction` 保持 push/pull 语义不改，不得表达逆向 | 可静态校验与可视化；避免同名字段双语义（S9-0 冻结，见 spec-doc-flow-reversal-return §10） |
 | **D8** | 状态枚举单点：YAML 为真源，服务常量由生成/校验保证一致 | 消除三处真源 |
 
 ---

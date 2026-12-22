@@ -6,11 +6,12 @@
 
 ## （根目录） (493)
 
-- [DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，未落码）](spec-doc-flow-reversal-return-2026-12-22.md) · 416 行 · 2026-12-22
+- [单据流单一事实模型规格（DOC_FLOW Single-Fact Model）](spec-doc-flow-single-fact-model-2026-11-05.md) — 提案（待评审） · 415 行 · 2026-12-22
+- [DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）](spec-doc-flow-reversal-return-2026-12-22.md) · 446 行 · 2026-12-22
 - [DocFlow 元数据驱动与平台能力补齐细化规格（2026-12-22）](spec-doc-flow-metadata-platform-2026-12-22.md) · 498 行 · 2026-12-22
 - [DocFlow S8 评估备忘：尾差 / 单位换算与 translator / 集团组织作用域 / 全链路可视化](research-doc-flow-s8-evaluation-2026-12-22.md) · 98 行 · 2026-12-22
 - [DocFlow `create_from_*` 盘点与 CAP-10 试点（L25 S6）](research-doc-flow-create-from-inventory-2026-12-22.md) · 76 行 · 2026-12-22
-- [DocFlow 元数据驱动与平台能力补齐实施计划与任务拆解（2026-12-22）](plan-doc-flow-metadata-platform-2026-12-22.md) · 274 行 · 2026-12-22
+- [DocFlow 元数据驱动与平台能力补齐实施计划与任务拆解（2026-12-22）](plan-doc-flow-metadata-platform-2026-12-22.md) · 275 行 · 2026-12-22
 - [Spec：多租户 SaaS Transport 控制面与 AI Agent 治理能力细化方案（2026-12-20）](spec-saas-transport-agent-governance-2026-12-20.md) · 1319 行 · 2026-12-21
 - [质量模块 · 主数据启用与治理实施规格（实施规格 v1.2，2026-12-20）](spec-quality-master-data-2026-12-20.md) · 963 行 · 2026-12-21
 - [Spec：多分层配置交付与 AI Coding 迭代细化方案（2026-12-19）](spec-layered-config-delivery-ai-coding-2026-12-19.md) · 856 行 · 2026-12-21
@@ -367,7 +368,6 @@
 - [Wave C 决策项外部 ERP 对标研究](research-wave-c-decisions-2026-11-10.md) · 238 行 · 2026-11-10
 - [销售开票对象模型细化（Sales Order Billing）](spec-sales-order-billing-object-model-2026-11-07.md) · 4227 行 · 2026-11-09
 - [逆向能力平台化规格（Reversal Platform）](spec-reversal-platform-2026-11-06.md) — 提案（待评审） · 1036 行 · 2026-11-09
-- [单据流单一事实模型规格（DOC_FLOW Single-Fact Model）](spec-doc-flow-single-fact-model-2026-11-05.md) — 提案（待评审） · 415 行 · 2026-11-09
 - [研究：SAP S/4HANA 库存物料分类账（Material Ledger）](research-sap-s4-material-ledger-2026-11-06.md) · 170 行 · 2026-11-09
 - [研究：Oracle Fusion Cloud 库存与成本模型（Inventory / Cost Management）](research-oracle-fusion-inventory-costing-2026-11-06.md) · 162 行 · 2026-11-09
 - [Oracle Fusion 开票与更正深度研究（2026-11-09）](research-fusion-billing-deep-dive-2026-11-09.md) — Pending · 230 行 · 2026-11-09

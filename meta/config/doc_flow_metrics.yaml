@@ -1,0 +1,119 @@
+version: 1
+name: platform_baseline
+description: >-
+  DocFlow 通用累计指标声明目录（S9-1）。指标定义/公式/过滤均为声明式元数据，
+  meta/core/doc_flow_metrics.py 只做通用校验与聚合执行；禁止在代码中硬编码域指标分支。
+flow_direction_by_edge_kind:
+  normal: forward
+  red_ink: reverse
+  counter: reverse
+  reversal: reverse
+metrics:
+  - metric_code: consumed
+    display_name: 已消耗量
+    description: >-
+      按源行+池汇总的有效边净额（active 边按 quantity_sign 取号：normal 正、red 负；
+      追加的 reversal 补偿边通过反号 quantity_sign 抵减，不依赖 legacy status 翻转）。
+    kind: edge_sum
+    basis: source_line
+    value_role: used
+    measure: signed_quantity
+    filters:
+      - {column: status, value: active}
+
+  - metric_code: red
+    display_name: 已红字量
+    description: >-
+      active 红字边数量合计；filters 同时兼容 legacy 红字（edge_kind 默认 normal +
+      quantity_sign=red）与目标 red_ink 边，排除 reversal 补偿边（其 edge_kind=reversal）。
+    kind: edge_sum
+    basis: source_line
+    value_role: used
+    measure: abs_quantity
+    filters:
+      - {column: status, value: active}
+      - {column: quantity_sign, value: red}
+      - {column: edge_kind, in: [normal, red_ink]}
+
+  - metric_code: reversed
+    display_name: 已冲销量
+    description: >-
+      目标口径：active 的 edge_kind=reversal 补偿事实合计；legacy_compat 声明式计入
+      legacy status=reversed 的历史翻转（只读兼容，不写回、不作为新写入依据）。
+    kind: derived
+    basis: source_line
+    value_role: used
+    formula: "current + legacy"
+    used_formula: "current + legacy"
+    inputs:
+      current:
+        kind: edge_sum
+        filters:
+          - {column: status, value: active}
+          - {column: edge_kind, value: reversal}
+        measure: quantity
+      legacy:
+        kind: edge_sum
+        legacy_compat: true
+        filters:
+          - {column: status, value: reversed}
+          - {column: quantity_sign, value: normal}
+        measure: quantity
+
+  - metric_code: counter
+    display_name: 已部分冲销量
+    description: >-
+      active 的 edge_kind=counter 事实合计（B 档部分冲销调整；目标写入路径在 S9-2 阻断，
+      当前仅对已结构化 edge_kind=counter 的边生效）。
+    kind: edge_sum
+    basis: source_line
+    value_role: used
+    measure: quantity
+    filters:
+      - {column: status, value: active}
+      - {column: edge_kind, value: counter}
+
+  - metric_code: returned
+    display_name: 已退货量
+    description: >-
+      退货正向规则产生的 normal 边分配量，按原单行（origin_line）汇总；
+      依赖 D5 结构化身份列 biz_ref_type/biz_ref_id；列缺失时 fail-closed 返回 basis_unresolved。
+    kind: edge_sum
+    basis: origin_line
+    value_role: used
+    measure: quantity
+    requires_columns: [biz_ref_type, biz_ref_id]
+    filters:
+      - {column: status, value: active}
+      - {column: edge_kind, value: normal}
+
+  - metric_code: reversible
+    display_name: 可冲量
+    description: >-
+      可冲量 = 基线 − red − counter；基线优先取 subject.base_qty/payload.base_qty，
+      未提供时按声明 basis_fallback=gross（同源行+池 active normal 分配量）取号。
+    kind: derived
+    basis: source_line
+    value_role: remaining
+    formula: "basis - red - counter"
+    used_formula: "red + counter"
+    basis_fallback: gross
+    inputs:
+      gross:
+        kind: edge_sum
+        filters:
+          - {column: status, value: active}
+          - {column: quantity_sign, value: normal}
+          - {column: edge_kind, in: [normal, red_ink]}
+        measure: quantity
+
+  - metric_code: returnable
+    display_name: 可退量
+    description: >-
+      可退量 = base_qty − returned（原单行维度；base_qty 来自业务单据行或显式传入，
+      returned 依赖原单结构化引用）。任一前提不可解析时 fail-closed 返回 basis_unresolved。
+    kind: derived
+    basis: origin_line
+    value_role: remaining
+    formula: "base_qty - returned"
+    used_formula: "returned"

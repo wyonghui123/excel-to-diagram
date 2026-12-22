@@ -1,7 +1,7 @@
-# DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，未落码）
+# DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）
 
 > 日期：2026-12-22
-> 状态：草案 v2.4（已做单一事实规范 + 元数据模型驱动审视；仅细化目标契约与验收口径，未进入实施、未改运行代码/规则 schema/迁移）
+> 状态：v2.5（S9-0 决策冻结 + S9-1 只读基础落码；S9-2 写入路径按 §10 前置缺口阻断，未改规则 schema/边表列语义/迁移）
 > 依据：[spec-doc-flow-metadata-platform-2026-12-22.md](./spec-doc-flow-metadata-platform-2026-12-22.md)、[spec-doc-flow-single-fact-model-2026-11-05.md](./spec-doc-flow-single-fact-model-2026-11-05.md)、[spec-doc-flow-end-to-end-2026-11-05.md](./spec-doc-flow-end-to-end-2026-11-05.md)、[spec-doc-flow-header-trace-2026-11-12.md](./spec-doc-flow-header-trace-2026-11-12.md)
 > **单一事实优先级（v2.3 修订）**：`spec-doc-flow-single-fact-model` 的 D1–D8 / R-SF-03/04/06/07/08/12（模型目标） > 本文目标契约 > 现有代码实现。现状 `doc_flow_reversal.py` 的 `status='reversed'` 原地翻转、级联红字子边、依赖 `derive_key` 字符串前缀等，属于**尚未完全迁移的 legacy 基线**；S9 新能力不得继续扩大对这些 legacy 行为的依赖，须在 S9-0 登记并对齐/给迁移前置条件。
 
@@ -399,6 +399,36 @@
 | Q-RR-07 | 通用累计指标的注册/扩展边界：指标定义放 `meta/config/doc_flow_metrics.yaml` 还是 `doc_flow_metric` schema/seed？是否允许租户覆盖？ | 按元数据驱动原则：指标定义必须声明式（YAML/schema+seed，校验+打包+版本 diff），`doc_flow_metrics.py` 仅通用执行器；初版可平台基线文件+只读 API，是否租户覆盖按业务需求再开（若开则整条快照+校验+包）；禁止在 Python 硬编码业务指标公式/名称 |
 | Q-RR-08 | 单一事实模型未落码项如何衔接：R-SF-03/04（reversal 追加补偿/不级联）、R-SF-06/08（结构化 edge_kind/biz_ref_*、derive_key 降级）、R-SF-07（公式单一实现）未完成时，S9 是“先补齐再落码”还是允许 legacy adapter 过渡？ | 推荐 S9-0 先明确缺口清单：以“新写入必须结构化/target 模型，legacy 只读适配”为底线；若 `biz_ref_*`/reversal 迁移无法在 S9-2 前完成则阻断 S9-2 写入，只落 S9-1 只读预览/metrics，禁止继续扩大 legacy 技术债 |
 | Q-RR-09 | D7 `direction` 命名冲突如何冻结：`doc_flow_rule.yaml` 已有 `direction`=push/pull，新增逆向方向语义如何表达？ | 推荐：既有 `direction` 保持 push/pull 不动，逆向流向由 `edge_kind` 推导（API/UI 派生 `flow_direction` 不落库）；同步在 single-fact D7 注释中澄清或改名，避免“同一字段两种语义”；如确需显式落库字段应命名 `edge_direction` 且由 contract 强校验与 `edge_kind` 一致（不推荐双字段） |
+
+---
+
+## 10. S9-0 决策冻结与前置结论（2026-12-22，v2.5）
+
+### 10.1 Q-RR-01..09 冻结结论
+
+| 编号 | 冻结结论 |
+|---|---|
+| Q-RR-01 | **退货 = 独立正向 DocFlow**（正数量、`edge_kind=normal`、新池/新边）。物理退货默认不写 `counter`/`red`/`reversal` 边、不改原正向池/边；仅红字/财务调整走逆向档位。某域确需 B 档扣原池须单独登记例外（当前无登记）。 |
+| Q-RR-02 | 红字/部分冲销锚定默认 **`explicit` 优先**（payload 提供 `original_edge_id`）；`auto` 仅在按同源行+池可唯一匹配 active 原边时允许，多原边必须显式清单，禁止静默 FIFO/分摊。实现见指标 `reversible`（`reversal_anchor` 规则字段于 S9-2 落地）。 |
+| Q-RR-03 | 下游已消耗默认**阻断**并返回 active 阻断清单；不隐式级联/删除下游事实。强冲须显式 `force` + 独立权限 + 审计（S9-2 实现，本切片 preview 只读展示 `downstream_blockers`）。 |
+| Q-RR-04 | 可退基准按原单行：`可退 = 原量(base_qty) − 已退(returned)`；已红字/冲销作为独立指标（`red`/`reversed`）联动展示，不隐式混入 `returned`。禁止只按单笔数量校验。 |
+| Q-RR-05 | 数量守恒优先；红字金额按比例或显式映射，尾差服从 S8-01 冻结口径（当前 pending，不阻塞数量侧）。 |
+| Q-RR-06 | 审计复用既有 `audit_logs` + `details` JSON，不新增表；字段集合按 §5.4（写路径在 S9-2/S9-3 落地）。 |
+| Q-RR-07 | 指标声明**唯一真源 = `meta/config/doc_flow_metrics.yaml`**；`meta/core/doc_flow_metrics.py` 仅通用校验器/聚合执行器（无 `if metric == 'returned'` 域分支）；初版不开放租户覆盖/租户脚本，仅平台基线；后续如需租户覆盖走整条快照 + V-RR-10 校验 + Customizing 包。 |
+| Q-RR-08 | 单一事实未落码项按 §10.2 登记：**S9-1 只读（预检/指标/模拟）先行**；**S9-2 新写入阻断**直至结构化身份前提完成，禁止回退依赖 legacy `status='reversed'` 原地翻转/级联或新增 `derive_key` 前缀身份。 |
+| Q-RR-09 | `doc_flow_rule.yaml` 既有 `direction` 维持 push/pull 语义**不改**；流向统一由 `edge_kind` 推导为只读派生 `flow_direction`（`normal=forward`，`red_ink/counter/reversal=reverse`），不落库、不做第二字段。 |
+
+### 10.2 单一事实前置缺口清单（S9-0 核对结果）
+
+| 项 | single-fact 目标 | 现状（代码/Schema） | S9 衔接结论 |
+|---|---|---|---|
+| R-SF-03/04 追加补偿/不级联 | 原边保持 active，追加 `edge_kind='reversal'`+`reverses_edge_id`；不级联改红字子边 | `compensate_edge` 已追加补偿；但 `reverse_edge` A 档仍原地 `status='reversed'` 并级联红字子边 | legacy 仅兼容只读（metrics `reversed` 以声明式 `legacy_compat` 计入历史翻转，不写回）；S9-2 新路径禁止调用原地翻转/级联，不阻断 S9-1 只读 |
+| R-SF-06/08 结构化身份 | `edge_kind`/`reverses_edge_id`/`biz_ref_type`/`biz_ref_id` + 7 元组；`derive_key` 降级 | 边表已有 `edge_kind`/`reverses_edge_id`，**缺 `biz_ref_type/biz_ref_id` 列**；`red_ink_edge`/`counter_edge` 未写结构化 `edge_kind`/`reverses_edge_id`，仍用 `rule_id #red:`/`rule_id` 后缀、`derive_key` 前缀 | **S9-2 新写入阻断**（`DOC_FLOW_SINGLE_FACT_IDENTITY_UNSUPPORTED`）；本次不擅自 additive 改边表列（须 single-fact 评审迁移）；S9-1 `returned/returnable` 因缺结构化原单引用 fail-closed 返回 `basis_unresolved` warning，不硬编码映射、不静默返回 0 |
+| R-SF-07 公式单一实现 | 唯一 SQL/符号函数 | 视图 `v_doc_flow_consumed_qty`、`doc_flow_conversion._POOL_CONSUMED_SQL`、`doc_flow_reconcile._compare_view_sums` 三处复制 | S9-1 收敛：统一由 `meta/core/doc_flow_metrics.py` 的 `SIGNED_ACTIVE_SUM_SQL` 生成，schema 视图 / `pool_consumed` / 对账复算全部引用；`DocFlowState` 经 `pool_consumed` 间接同源 |
+| D7 `direction` 命名冲突 | 规则语义真源 `edge_kind`/`idem_key_fields` | `doc_flow_rule.yaml` 已有 `direction`=push/pull；新字段尚未落 schema | 维持 `direction` push/pull；`flow_direction` 仅派生只读；`edge_kind` 等字段按 S9-2 additive 全链路闭环后落码（本切片不改规则 schema） |
+| 指标元数据声明 | 声明式指标 + 通用执行器 | 新增 `meta/config/doc_flow_metrics.yaml` + `meta/core/doc_flow_metrics.py` | 7 个初版指标全部声明式；V-RR-10 校验（`DOC_FLOW_METRIC_INVALID`）覆盖唯一性/过滤器列白名单/度量/公式依赖/环检测；未知指标 `DOC_FLOW_METRIC_UNKNOWN` |
+
+> 结论：S9-1 交付只读 metrics 查询 + 预检（零写入）+ 公式收敛证据；S9-2 声明式红字/部分调整派生须先完成 `biz_ref_*`/结构化身份的 additive 迁移评审与 legacy A 档切换，再启动。
 
 ---
 

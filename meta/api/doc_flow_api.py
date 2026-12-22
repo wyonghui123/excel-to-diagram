@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """单据流服务 HTTP API（/api/v2/doc-flow）。
 
-五个只做「参数翻译 + 错误映射」的端点：
+主要端点（只做参数翻译 + 错误映射）：
   GET  /rules    规则清单（含 display_fields / 目标模式）
   GET  /sources  上游实例 + 已生成 + 未结量（分页）
   POST /derive   按上游行生成本次下游数量（批量）
   GET  /edges    边追溯（源侧或目标侧二选一）
   GET  /trace    头→行展开后的上下游追溯（id 可传单据头或行）
+  规则管理/校验/试算/选单/码表/预览等端点见各 `_xxx_view`（S4/S7 管理面 + S9-1 只读预检）：
+  POST /metrics/query、/reversal/preview、/returnable/preview（零写入）
 
 视图体与装饰器分离：`_xxx_view()` 是纯函数（测试直接调用），
 `xxx()` 只负责套 `@login_required`。
@@ -654,6 +656,63 @@ def _lookup_delete_view(lookup_code: str) -> Any:
     return _ok(data, '码表已删除')
 
 
+def _metrics_query_view() -> Any:
+    """[S9-1] 通用累计指标只读查询（批量/单条统一 envelope，零写入）。"""
+    payload = _json_payload()
+    if not isinstance(payload, dict):
+        return _fail('DOC_FLOW_METRIC_INVALID', '请求体必须是 JSON 对象', 400)
+    subjects = payload.get('subjects')
+    if not isinstance(subjects, list):
+        subjects = [payload.get('subject')]
+    for subject in subjects:
+        if isinstance(subject, dict):
+            denied = _forbidden(subject.get('bo'))
+            if denied is not None:
+                return denied
+    service = get_doc_flow_service()
+    try:
+        data = service.query_metrics(payload)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data)
+
+
+def _reversal_preview_view() -> Any:
+    """[S9-1] 逆向预检（零写入）。"""
+    payload = _json_payload()
+    if not isinstance(payload, dict):
+        return _fail('DOC_FLOW_METRIC_INVALID', '请求体必须是 JSON 对象', 400)
+    subject = payload.get('subject')
+    if isinstance(subject, dict):
+        denied = _forbidden(subject.get('bo'))
+        if denied is not None:
+            return denied
+    service = get_doc_flow_service()
+    try:
+        data = service.reversal_preview(payload)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data)
+
+
+def _returnable_preview_view() -> Any:
+    """[S9-1] 退货正向可退量预检（零写入）。"""
+    payload = _json_payload()
+    if not isinstance(payload, dict):
+        return _fail('DOC_FLOW_METRIC_INVALID', '请求体必须是 JSON 对象', 400)
+    subject = payload.get('subject')
+    if isinstance(subject, dict):
+        denied = _forbidden(subject.get('bo'))
+        if denied is not None:
+            return denied
+    service = get_doc_flow_service()
+    try:
+        data = service.returnable_preview(payload)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data)
+
+
 # ----------------------------------------------------------------------
 # 路由壳
 # ----------------------------------------------------------------------
@@ -703,6 +762,24 @@ def list_edges_route():
 @login_required
 def trace_route():
     return _trace_view()
+
+
+@doc_flow_bp.route('/metrics/query', methods=['POST'])
+@login_required
+def metrics_query_route():
+    return _metrics_query_view()
+
+
+@doc_flow_bp.route('/reversal/preview', methods=['POST'])
+@login_required
+def reversal_preview_route():
+    return _reversal_preview_view()
+
+
+@doc_flow_bp.route('/returnable/preview', methods=['POST'])
+@login_required
+def returnable_preview_route():
+    return _returnable_preview_view()
 
 
 # ----------------------------------------------------------------------
