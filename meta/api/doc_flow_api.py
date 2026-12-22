@@ -255,6 +255,17 @@ def _sources_query_view() -> Any:
     return _ok(data)
 
 
+def _derive_actor() -> str:
+    """[S9-5-U3] 派生审计执行者仅由服务端认证上下文注入，忽略客户端字段。"""
+    user = current_user_info()
+    if isinstance(user, dict):
+        name = (user.get('username') or user.get('user_name')
+                or user.get('user_id'))
+        if name not in (None, ''):
+            return str(name)
+    return 'doc_flow_api'
+
+
 def _derive_view() -> Any:
     service = get_doc_flow_service()
     payload = request.get_json(silent=True) or {}
@@ -265,7 +276,7 @@ def _derive_view() -> Any:
     try:
         rule = service._require_rule(payload.get('rule_id'))
     except DocFlowServiceError as error:
-        return _fail(error.code, error.message, error.status)
+        return _error_response(error)
     denied = _forbidden(rule.get('source_bo'))
     if denied is not None:
         return denied
@@ -274,10 +285,10 @@ def _derive_view() -> Any:
         if denied is not None:
             return denied
     try:
-        data = service.derive(payload, derived_by='doc_flow_api',
+        data = service.derive(payload, derived_by=_derive_actor(),
                               trace_id=get_trace_id() or '')
     except DocFlowServiceError as error:
-        return _fail(error.code, error.message, error.status)
+        return _error_response(error)
     return _ok(data, '已生成 {0} 条下游边'.format(data.get('total_edges', 0)))
 
 

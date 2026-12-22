@@ -177,7 +177,9 @@ def _find_edge_by_key(app_ds, key: Tuple) -> Optional[str]:
         """SELECT id FROM doc_flow_edges
            WHERE source_bo=? AND source_id=? AND source_item=?
              AND target_bo=? AND target_id=? AND target_item=? AND rule_id=?
-             AND status='active'""",
+             AND status='active'
+             AND COALESCE(edge_kind,'normal')='normal'
+             AND COALESCE(reverses_edge_id,'')=''""",
         (source_bo, str(source_id), source_item,
          target_bo, str(target_id), target_item, rule_id),
     ).fetchall()
@@ -201,6 +203,8 @@ def _find_edge_loose(app_ds, source_bo: str, source_id: Any, source_item: str,
            WHERE source_bo=? AND source_id=? AND source_item=?
              AND target_bo=? AND target_id=? AND rule_id=?
              AND status='active'
+             AND COALESCE(edge_kind,'normal')='normal'
+             AND COALESCE(reverses_edge_id,'')=''
            ORDER BY derived_at LIMIT 1""",
         (source_bo, str(source_id), source_item,
          target_bo, str(target_id), rule_id),
@@ -659,6 +663,8 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
             "derived_by": derived_by,
             "status": "active",
             "pool": rule["pool"],
+            "edge_kind": "normal",
+            "reverses_edge_id": "",
             "source_instance_id": "",
             "target_instance_id": "",
             "derive_key": derive_key,

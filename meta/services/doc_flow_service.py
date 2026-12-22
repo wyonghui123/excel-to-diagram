@@ -1099,8 +1099,13 @@ class DocFlowService:
         rule = self._require_rule(payload.get("rule_id"))
         from meta.services.doc_flow_permissions import check_rule_derive_permissions
         check_rule_derive_permissions(rule)
-        target = payload.get("target") or {}
-        mode = target.get("mode") or "create"
+        raw_target = payload.get("target")
+        if raw_target is not None and not isinstance(raw_target, dict):
+            raise DocFlowServiceError(
+                "DOC_FLOW_TARGET_MODE_INVALID",
+                "target 必须是对象", 400)
+        target = raw_target or {}
+        mode = str(target.get("mode") or payload.get("mode") or "create").strip()
         two_level = bool(rule.get("target_line_bo"))
 
         if mode not in ("create", "append"):
@@ -1115,6 +1120,14 @@ class DocFlowService:
             raise DocFlowServiceError(
                 "DOC_FLOW_TARGET_MODE_INVALID",
                 "append 模式必须提供目标单据 ID", 400)
+
+        from meta.core.doc_flow_workbench_contract import (
+            build_target_fields, canonical_group_key, validate_workbench_payload,
+        )
+        from meta.core.doc_flow_derive_engine import _read_source_fields
+        contract_issues = validate_workbench_payload(payload, rule, context="derive")
+        if contract_issues:
+            self._raise_workbench_issues(contract_issues)
 
         raw_sources = payload.get("sources") or []
         if not isinstance(raw_sources, list) or not raw_sources:
@@ -1149,19 +1162,129 @@ class DocFlowService:
                                "source_item": source_item,
                                "quantity": quantity})
 
-        head_overrides = None
+        source_obj = registry.get(rule.get("source_bo"))
+        target_obj = registry.get(rule.get("target_bo"))
+        if source_obj is None or target_obj is None:
+            raise DocFlowServiceError(
+                "DOC_FLOW_RULE_INVALID", "源/目标 BO 未注册，无法派生", 409)
+
+        # [S9-5-U3-04] 服务端分组（与 simulate 同口径），校验 group_overrides /
+        # target.data 可编辑字段，校验先于写事务 → 失败零写入。
+        split_key_fields = [str(k) for k in (rule.get("split_key") or [])]
+        grouped = bool(two_level and split_key_fields)
+        read_ids: List[str] = []
+        for key in split_key_fields:
+            field_obj = source_obj.get_field(key)
+            if field_obj is not None and field_obj.id not in read_ids:
+                read_ids.append(field_obj.id)
+        source_group_keys: List[str] = []
+        group_order: List[str] = []
+        for item in normalized:
+            if grouped:
+                vals = _read_source_fields(
+                    self.app_ds, source_obj.table_name, item["source_id"],
+                    tuple(read_ids), source_obj)
+                split_vals = {}
+                for key in split_key_fields:
+                    field_obj = source_obj.get_field(key)
+                    split_vals[key] = (
+                        (vals or {}).get(field_obj.id)
+                        if field_obj is not None else None)
+                group_key = canonical_group_key(split_vals)
+            else:
+                group_key = "row:%s" % item["source_id"]
+            source_group_keys.append(group_key)
+            if group_key not in group_order:
+                group_order.append(group_key)
+
+        head_editable = sorted({
+            f["field"] for f in build_target_fields(
+                rule.get("target_bo"), scope="head") if f.get("editable")
+        })
+        line_editable = (
+            sorted({
+                f["field"] for f in build_target_fields(
+                    rule.get("target_line_bo"), scope="line")
+                if f.get("editable")
+            }) if two_level else list(head_editable))
+        allowed_head = [] if mode == "append" else list(head_editable)
+        if two_level:
+            allowed_target = sorted(
+                set(allowed_head) | set(line_editable))
+        else:
+            allowed_target = list(head_editable)
+        override_issues = validate_workbench_payload(
+            payload, rule, context="derive", group_keys=group_order,
+            allowed_head_fields=allowed_head,
+            allowed_target_fields=allowed_target)
+        if override_issues:
+            self._raise_workbench_issues(override_issues)
+
+        target_data = (dict(target.get("data"))
+                       if isinstance(target.get("data"), dict) else {})
+        head_data: Dict[str, Any] = {}
+        line_data: Dict[str, Any] = {}
+        if two_level and mode != "append":
+            for fid, value in target_data.items():
+                if (fid in allowed_head
+                        and target_obj.get_field(fid) is not None):
+                    head_data[fid] = value
+                else:
+                    line_data[fid] = value
+        else:
+            line_data = dict(target_data)
+
+        override_map: Dict[str, Dict[str, Any]] = {}
+        for entry in payload.get("group_overrides") or []:
+            if isinstance(entry, dict):
+                override_map[str(entry.get("group_key"))] = entry
+        excluded_keys = {
+            gk for gk, entry in override_map.items()
+            if entry.get("exclude") is True
+        }
+
+        kept: List[Dict[str, Any]] = []
+        line_overrides: Dict[Any, Dict[str, Any]] = {}
+        for item, group_key in zip(normalized, source_group_keys):
+            if group_key in excluded_keys:
+                continue
+            kept.append(item)
+            if line_data:
+                line_overrides[str(item["source_id"])] = dict(line_data)
+        if not kept:
+            raise DocFlowServiceError(
+                "DOC_FLOW_QTY_INVALID", "排除分组后没有可派生的源行", 400)
+
+        group_head_overrides: Dict[str, Dict[str, Any]] = {}
+        for group_key, entry in override_map.items():
+            if group_key in excluded_keys:
+                continue
+            head_override = entry.get("head")
+            if not isinstance(head_override, dict) or not head_override:
+                continue
+            if two_level and mode != "append":
+                group_head_overrides[group_key] = dict(head_override)
+            elif not two_level and group_key.startswith("row:"):
+                sid = group_key[len("row:"):]
+                merged = dict(line_overrides.get(sid) or line_data)
+                merged.update(head_override)
+                line_overrides[sid] = merged
+
+        head_overrides: Optional[Dict[str, Any]] = None
         if mode == "append":
             head_overrides = {"id": target.get("id")}
-            if isinstance(target.get("data"), dict):
-                head_overrides.update(target["data"])
+        elif head_data:
+            head_overrides = dict(head_data)
 
         with self.app_ds.transaction():
-            self._assert_open_qty(rule, normalized)
+            self._assert_open_qty(rule, kept)
             try:
                 batch = derive_batch(
                     self.app_ds, self.platform_ds, rule["rule_id"],
-                    normalized, head_overrides=head_overrides,
-                    derived_by=derived_by)
+                    kept, head_overrides=head_overrides,
+                    derived_by=derived_by,
+                    line_overrides=line_overrides or None,
+                    group_head_overrides=group_head_overrides or None)
             except Exception as exc:
                 self._raise_mapped(exc)
         view = self._derive_view(rule, batch)

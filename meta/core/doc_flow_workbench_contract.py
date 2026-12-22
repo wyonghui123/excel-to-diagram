@@ -261,6 +261,7 @@ def validate_workbench_payload(
     context: str = 'query',
     group_keys: Optional[Iterable[Any]] = None,
     allowed_head_fields: Optional[Iterable[str]] = None,
+    allowed_target_fields: Optional[Iterable[str]] = None,
 ) -> List[Dict[str, Any]]:
     """工作台请求参数统一校验（simulate/derive/sources 共用，fail-closed）。
 
@@ -351,13 +352,18 @@ def validate_workbench_payload(
         issues.append(make_issue(
             'target.data', 'DOC_FLOW_TARGET_MODE_INVALID',
             'target.data 必须是对象'))
-    elif _is_dict(target_data) and allowed_head_fields is not None:
-        allowed = {str(item) for item in allowed_head_fields}
-        unknown = set(target_data.keys()) - allowed
-        if unknown:
-            issues.append(make_issue(
-                'target.data', 'DOC_FLOW_TARGET_MODE_INVALID',
-                '目标数据包含不可编辑字段: %s' % ','.join(sorted(unknown))))
+    elif _is_dict(target_data):
+        target_allowed = (allowed_target_fields
+                          if allowed_target_fields is not None
+                          else allowed_head_fields)
+        if target_allowed is not None:
+            allowed = {str(item) for item in target_allowed}
+            unknown = set(target_data.keys()) - allowed
+            if unknown:
+                issues.append(make_issue(
+                    'target.data', 'DOC_FLOW_TARGET_MODE_INVALID',
+                    '目标数据包含不可编辑字段: %s'
+                    % ','.join(sorted(unknown))))
     return issues
 
 

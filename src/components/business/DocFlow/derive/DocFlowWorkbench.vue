@@ -52,17 +52,14 @@
             <span v-if="rule.source_bo || rule.target_bo">{{ rule.source_bo }} → {{ rule.target_bo }}</span>
           </h5>
 
-          <div v-if="direction === 'append'" class="doc-flow-workbench__head" data-test="append-head-fields">
-            <label v-for="field in headFieldsOf(rule)" :key="field.field" :data-field="field.field">
-              <span>{{ field.label || field.field }}</span>
-              <input
-                type="text"
-                :value="headValue(field)"
-                readonly
-                :data-test="`head-field-${field.field}`"
-              >
-            </label>
-          </div>
+          <DocFlowTargetEditor
+            :rule="rule"
+            :mode="modeForRule(rule)"
+            :target-id="targetId"
+            :target-data="targetData"
+            :model-value="editableByRule[rule.rule_id] || {}"
+            @update:model-value="(val) => setEditable(rule.rule_id, val)"
+          />
 
           <DocFlowSourceTable
             :rule="rule"
@@ -71,6 +68,26 @@
             :target-id="targetId"
             :preselected-ids="preselectedFor(rule)"
             @selection-change="(rows) => onSelectionChange(rule.rule_id, rows)"
+          />
+
+          <DocFlowQtyPlan
+            :rule="rule"
+            :rows="selectionsByRule[rule.rule_id] || []"
+            :mode="modeForRule(rule)"
+            :target="targetByRule[rule.rule_id] || { mode: modeForRule(rule) }"
+            :failure-location="failureByRule[rule.rule_id] || null"
+            @payload-change="(state) => onPlanChange(rule.rule_id, state)"
+          />
+
+          <DocFlowPreviewPanel
+            :rule="rule"
+            :payload="planByRule[rule.rule_id]?.payload || null"
+            :simulation="planByRule[rule.rule_id]?.simulation || null"
+            :issues="[]"
+            :loading="planByRule[rule.rule_id]?.loading === true"
+            :disabled-reason="submitBlockReason(rule.rule_id)"
+            @failure="(info) => onPlanFailure(rule.rule_id, info)"
+            @done="onPlanDone"
           />
         </section>
       </template>
@@ -82,6 +99,9 @@
 import { computed, ref, watch } from 'vue'
 import DocFlowRulePicker from './DocFlowRulePicker.vue'
 import DocFlowSourceTable from './DocFlowSourceTable.vue'
+import DocFlowTargetEditor from './DocFlowTargetEditor.vue'
+import DocFlowQtyPlan from './DocFlowQtyPlan.vue'
+import DocFlowPreviewPanel from './DocFlowPreviewPanel.vue'
 import {
   errorFixHint, errorMessage, resolveBlockedReason, supportsDirection
 } from './deriveGuards'
@@ -98,10 +118,13 @@ const props = defineProps({
   error: { type: Object, default: null }
 })
 
-const emit = defineEmits(['selection-change'])
+const emit = defineEmits(['selection-change', 'done'])
 
 const selectedRuleIds = ref([])
 const selectionsByRule = ref({})
+const editableByRule = ref({})
+const planByRule = ref({})
+const failureByRule = ref({})
 
 const eligibleRules = computed(() => (props.rules || [])
   .filter((rule) => supportsDirection(rule, props.direction)))
@@ -146,18 +169,59 @@ function onSelectionChange(ruleId, rows) {
   emit('selection-change', { rule_id: ruleId, rows: rows || [] })
 }
 
-function headFieldsOf(rule) {
-  return rule?.target_fields?.head || []
+function modeForRule() {
+  return props.direction === 'append' ? 'append' : 'create'
 }
 
-function headValue(field) {
-  const key = field?.field
-  if (!key || !props.targetData) return ''
-  const value = props.targetData[key]
-  return value === undefined || value === null ? '' : String(value)
+function setEditable(ruleId, value) {
+  editableByRule.value = { ...editableByRule.value, [ruleId]: value || {} }
 }
 
-defineExpose({ selectionsByRule, selectedRules })
+const targetByRule = computed(() => {
+  const out = {}
+  for (const rule of selectedRules.value) {
+    const ruleId = rule.rule_id
+    const mode = modeForRule(rule)
+    const data = editableByRule.value[ruleId] || {}
+    const target = { mode }
+    if (mode === 'append' && props.targetId !== '' && props.targetId != null) {
+      target.id = props.targetId
+    }
+    if (Object.keys(data).length) target.data = data
+    out[ruleId] = target
+  }
+  return out
+})
+
+function onPlanChange(ruleId, state) {
+  planByRule.value = { ...planByRule.value, [ruleId]: state || {} }
+}
+
+function submitBlockReason(ruleId) {
+  const state = planByRule.value[ruleId]
+  if (!state) return ''
+  if (state.needPartialConfirm) return '请先确认部分派生'
+  if (state.loading) return '试算中...'
+  if (!state.payload || !(state.payload.sources || []).length) return '请选择上游行并填写数量'
+  return ''
+}
+
+function onPlanFailure(ruleId, info) {
+  failureByRule.value = {
+    ...failureByRule.value,
+    [ruleId]: info?.location || null
+  }
+}
+
+function onPlanDone(info) {
+  const ruleId = info?.rule_id
+  if (ruleId) {
+    failureByRule.value = { ...failureByRule.value, [ruleId]: null }
+  }
+  emit('done', info)
+}
+
+defineExpose({ selectionsByRule, selectedRules, planByRule, editableByRule })
 </script>
 
 <style scoped lang="scss">
