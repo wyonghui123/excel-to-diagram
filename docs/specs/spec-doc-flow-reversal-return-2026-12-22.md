@@ -1,20 +1,22 @@
 # DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，未落码）
 
 > 日期：2026-12-22
-> 状态：草案 v2（仅细化目标契约与验收口径，未进入实施、未改运行代码/规则 schema/迁移）
+> 状态：草案 v2.3（已做单一事实规范审视；仅细化目标契约与验收口径，未进入实施、未改运行代码/规则 schema/迁移）
 > 依据：[spec-doc-flow-metadata-platform-2026-12-22.md](./spec-doc-flow-metadata-platform-2026-12-22.md)、[spec-doc-flow-single-fact-model-2026-11-05.md](./spec-doc-flow-single-fact-model-2026-11-05.md)、[spec-doc-flow-end-to-end-2026-11-05.md](./spec-doc-flow-end-to-end-2026-11-05.md)、[spec-doc-flow-header-trace-2026-11-12.md](./spec-doc-flow-header-trace-2026-11-12.md)
-> 单一事实：既有冲销引擎/边模型 > 本文目标契约 > 实施计划；本文不重写 `doc_flow_reversal.py` 三档语义，不修改 `doc_flow_edges` 事实模型。
+> **单一事实优先级（v2.3 修订）**：`spec-doc-flow-single-fact-model` 的 D1–D8 / R-SF-03/04/06/07/08/12（模型目标） > 本文目标契约 > 现有代码实现。现状 `doc_flow_reversal.py` 的 `status='reversed'` 原地翻转、级联红字子边、依赖 `derive_key` 字符串前缀等，属于**尚未完全迁移的 legacy 基线**；S9 新能力不得继续扩大对这些 legacy 行为的依赖，须在 S9-0 登记并对齐/给迁移前置条件。
 
 ---
 
 ## 0. 文档定位与边界
 
-### 0.1 核心口径（v2 修订）
+### 0.1 核心口径（v2.3 修订）
 
-1. **逆向 = 取消/全额冲销 + 红字/部分冲销调整**：取消/全额冲销走 A 档 `reverse_edge`（原边变 `reversed`，不产生正向新单）；红字调整走 C 档 `red_ink`（同向红字边，`quantity_sign='red'`）；部分冲销/财务反向调整可用 B 档 `counter_edge`。
-2. **退货 = 独立正向 DocFlow**：退货申请/退货交货/退货收货/检验等是正数量、独立状态机、独立池与下游规则的正向单据流，不写原正向池的 `counter/red` 边、不把原正向边改成 `reversed`。
-3. **退货与原单的关联是“来源控制 + 追溯”，不是逆向边**：退货单据必须引用原单/原行（`origin_doc_type/origin_doc_id/origin_line_id` 等），按“可退量 = 原交付/销售数量 − 累计已退数量（− 已红字/已冲销数量，按口径冻结）”做守卫；原单↔退货单通过追溯视图关联。
-4. 红字/贷项通常由退货单或原发票触发，但**红字发票/贷项单属于红字调整**，可由 `flow_kind=red_adjust` 规则在事务内创建目标并调既有冲销原语写 `red_ink/counter` 边；退货自身不走 `reversal_tier`。
+1. **逆向 = 取消/全额冲销 + 红字/部分冲销调整**：取消/全额冲销走 A 档；红字调整走 C 档 `red_ink`（`quantity_sign='red'`）；部分冲销/财务反向调整可用 B 档 `counter`。**边事实按单一事实规范表达**：修正以追加事实表达（`edge_kind='reversal'` + `reverses_edge_id`，原边保持 `active`；聚合按 edge_kind/sign 取号归零），不原地改写历史边、不级联抹除红字子边；legacy `status='reversed'` 仅由兼容适配器在迁移期只读识别（对齐 D3/R-SF-03/04）。
+2. **退货 = 独立正向 DocFlow**：退货申请/退货交货/退货收货/检验等是正数量、独立状态机、独立池与下游规则的正向单据流，不写原正向池的 `counter/red/reversal` 边、不修改原正向边。
+3. **退货与原单的关联是“来源控制 + 追溯”，不是逆向边**：退货单据必须引用原单/原行（`origin_doc_type/origin_doc_id/origin_line_id` 等），按“可退量 = 原交付/销售数量 − 累计已退数量（− 已红字/已冲销数量，按口径冻结）”做守卫；原单↔退货单通过 `/trace` 只读投影关联，不新增快照/物化表。
+4. 红字/贷项通常由退货单或原发票触发，但**红字发票/贷项单属于红字调整**，可由规则（D7 语义 `edge_kind`/`direction`，见 §4.1）在事务内创建目标并调既有冲销原语写补偿/红字事实；退货自身不走红字档位。
+5. **单一身份（对齐 D5/R-SF-08）**：新事实身份必须使用结构化字段（`edge_kind`、`reverses_edge_id`、`biz_ref_type/biz_ref_id`）与 7 元组幂等键；`derive_key` 的 `red:`/`counter:`/`count:` 前缀只作为 legacy 兼容别名，禁止作为 S9 新事实的主身份/唯一幂等键。
+6. **单一数量实现（对齐 D4/R-SF-07）**：边存分配量，单据行存业务量；所有消耗/冲销/可退/可冲公式由唯一 `doc_flow_metrics` 实现（同一 SQL/符号函数），视图、引擎 Σ、对账、追溯、preview/simulate 全部引用它，禁止再新增第五份公式副本。
 
 ### 0.2 本文负责
 
@@ -28,36 +30,49 @@
 
 | 主题 | 唯一真源 | 本文关系 |
 |---|---|---|
-| 边模型、`edge_kind`、`quantity_sign`、`reverses_edge_id`、append-only | `meta/core/doc_flow_schema.py`、`meta/core/doc_flow_reversal.py` | 只读继承，不新增/修改边表列 |
-| 冲销 A/B/C 三档写入算法与业务过账 | `doc_flow_reversal.py`、`doc_flow_reversal_all.py` | 不重写；规则层通过既有入口/原语编排 |
-| 数量池与未结量口径 | `doc_flow_schema.py`、`doc_flow_conversion.py`、`spec-doc-flow-header-trace-2026-11-12.md` | 沿用 `Σ active normal − Σ active red`、`reversed` 不计 |
-| 退货对象形态 | `spec-doc-flow-end-to-end-2026-11-05.md` 方案 A（复用交货单 + 单据类别 `return` 反向入库，不新建独立退货单） | 沿用对象方案；**流转定位为独立正向 DocFlow**，不再把物理退货写成原正向池的 counter 边 |
-| 平台规则真源/租户覆盖/校验/生命周期 | `spec-doc-flow-metadata-platform-2026-12-22.md` §4.1/§4.2/§4.9 | 新字段走 additive 字段、发布校验、租户隔离、版本/审计与守门 |
+| 边模型、`edge_kind`、`quantity_sign`、`reverses_edge_id`、append-only、单一事实五判据 | `spec-doc-flow-single-fact-model-2026-11-05.md`、`meta/core/doc_flow_schema.py` | 本文服从 D1–D8；只读模型，不新增/修改事实表语义 |
+| 冲销 A/B/C 写入算法与业务过账 | `doc_flow_reversal.py`、`doc_flow_reversal_all.py` | 现状作为 legacy 基线；目标按 D3/R-SF-03/04 迁移为追加补偿，不重写三档算法本身 |
+| 数量池与未结量口径 | `spec-doc-flow-single-fact-model` §7.2 R-SF-07、`doc_flow_schema.py`、`doc_flow_conversion.py` | 由唯一 `doc_flow_metrics` 实现并统一取号，不新增公式副本 |
+| 退货对象形态 | `spec-doc-flow-end-to-end-2026-11-05.md` 方案 A（复用交货单 + 单据类别 `return` 反向入库，不新建独立退货单） | 沿用对象方案；**流转定位为独立正向 DocFlow**，不写原正向池逆/补偿边 |
+| 平台规则真源/租户覆盖/校验/生命周期 | `spec-doc-flow-metadata-platform-2026-12-22.md` §4.1/§4.2/§4.9 | 新字段走 additive 字段、发布校验、租户隔离、版本/审计与守门；规则语义对齐 D7 |
 | 尾差/金额舍入、UoM 换算、组织作用域 | `research-doc-flow-s8-evaluation-2026-12-22.md`、`trigger_gates.yaml` | 仍为 pending 决策；本文只标依赖，不擅自实现 |
 
 **明确非目标**
 
-- 不允许普通 `flow_kind=normal` 规则用负数量或红字字段绕过冲销引擎直写 `red_ink/counter` 边；
-- 不改造 `doc_flow_edges` 表结构、不改变 A 档原边 `status=reversed` 与级联语义；
+- 不允许普通正向规则用负数量或红字字段绕过冲销原语直写 `red_ink/counter/reversal` 边；
+- 不修改 `doc_flow_edges` 既有列语义；如需补齐 D5 结构化身份列（如 `biz_ref_*`）走 additive 迁移并由 single-fact spec 评审，不在本文私加列；
 - 不新建独立退货单/退货收货单对象（沿用方案 A）；不实现退货检验/维修/报废分支（ARM）；
-- 不把物理退货归入逆向边（不改原正向池/不写 counter_edge），除非某领域评审明确作为“部分冲销”例外登记；
-- 不在本 spec 决定尾差/UoM/组织作用域实现方式（只登记依赖）。
+- 不把物理退货归入逆向边（不改原正向池/不写逆/补偿边），除非某领域评审明确作为“部分冲销”例外登记；
+- 不在本 spec 决定尾差/UoM/组织作用域实现方式（只登记依赖）；
+- **禁止**为性能/追溯新增物化快照/跨请求缓存成为第二事实源（对齐 single-fact §7.4.3；仅允许同一引擎生成的可重建投影）。
+
+### 0.4 单一事实规范审视结论（v2.3）
+
+| 审视项 | single-fact 要求 | S9 草案原状态 | v2.3 修正/前置 |
+|---|---|---|---|
+| 事实不可变/修正=追加（D3/R-SF-03/04） | 原边不改；追加 `edge_kind='reversal'` + `reverses_edge_id`；不级联改红字子边 | 草案沿用 A 档 `status='reversed'` + 级联红字子边 | 本文目标改为追加补偿；legacy `status='reversed'` 仅兼容只读；S9-0 登记 R-SF-03/04 未落码前置，S9-2 不得新增对原地翻转/级联的依赖 |
+| 结构化身份（D5/R-SF-06/08） | `edge_kind`/`reverses_edge_id`/`biz_ref_*` + 7 元组，`derive_key` 降级兼容 | 草案复用 `red:`/`counter:` 字符串前缀作为身份/幂等锚 | 新事实必须写结构化身份；前缀仅 legacy 读取映射；S9-0 核对 `biz_ref_*` 是否需 additive 迁移，缺身份字段则阻断 S9-2 新写入 |
+| 单一数量权威/公式（D4/R-SF-07/G5） | 边存分配量、单据行存业务量；消耗公式唯一实现 | 草案多处分别写公式（虽声明共用 metrics，但未强制删除旧副本） | `doc_flow_metrics` 为唯一公式/SQL；`v_doc_flow_consumed_qty`、引擎 Σ、对账、追溯、preview 全部引用；S9-1 验收删除/收敛重复公式 |
+| 规则语义元数据化（D7/R-SF-10） | 规则声明 `edge_kind`/`direction`/`idem_key_fields`，hook 仅映射 | 草案自造 `flow_kind/reversal_tier` 两套字段名 | 以 D7 字段为规范真源（`edge_kind`/`direction`/`idem_key_fields`）；如保留 `flow_kind` 仅作 UI/兼容别名不落第二列（详见 §4.1） |
+| 投影不落库/无快照（§7.4.3） | `/trace` 只读、无物化视图/快照/跨请求缓存；性能优化只能同引擎可重建投影 | §5.6 曾提“汇总表/缓存”未加限制 | 明确 trace 实时只读；metrics 若需汇总表只能由同一引擎重建且不得成为写入依据/第二事实源 |
+| 唯一写入口（判据 1） | 每类事实一个写路径；hook 只做映射 | 草案 hook 限制只改目标行，边界正确 | 保留并强化：规则/hook 禁止写边/身份/符号/状态；所有逆向边只能经冲销原语/统一 helper |
 
 ---
 
 ## 1. 实现契约摘要
 
-1. **逆向与退货分离**：逆向面（取消/全额冲销、红字/部分冲销）只由冲销引擎三档写入；退货面是普通正向 DocFlow（正数量、`flow_kind=normal`、新单据/新边），二者仅通过来源引用与追溯连接。
-2. **三档冲销仍是唯一逆向写入面**：A 全冲销 `reverse_edge`；B 部分/财务调整 `counter_edge`；C 红字调整 `red_ink_edge`；任何规则创建都不直接写负数量普通边。取消/全额冲销不建新正向单，走既有取消/冲销入口；红字/部分调整目标单可由 `flow_kind=red_adjust` 规则在同事务创建。
-3. **正向/红字入口分离**：`flow_kind=normal`（含退货正向）仍只接受 `qty > 0`、写 `edge_kind=normal`；`flow_kind=red_adjust` 声明红字/贷项目标，由引擎在同事务创建/attach 目标后调用既有冲销原语写 `red_ink/counter` 边并带原边锚。
-4. **锚与幂等**：红字/部分冲销边身份由“原边/原单 + 红字/调整单 ID + 规则”确定；同单重放返回既有边与结果；锚格式复用既有 `red:` / `counter:` 约定，不新增第二套幂等键。
-5. **逆向数量守恒**：单笔与累计红字/部分冲销量不得超过可冲数量；候选可冲量 = 对同原边/同源行口径的 `Σ(active normal) − Σ(active red) − Σ(active counter)`；超量 fail-closed 整单回滚。
-6. **退货正向契约**：退货源/目标为正数量独立单据；必须带原单引用并满足可退量守卫（`Σ已退 ≤ 原交付/可退基准 − 已红字/冲销量`）；退货下游规则只消耗退货源自身数量和自身池，不回写原正向池；追溯展示“原单→退货链→红字/贷项链”。
-7. **有下游已消耗时逆向先预检**：preview 必须展示受影响原边、下游 active 边/单据、池前后余额与策略（阻断或显式强冲），默认不隐式级联删除下游事实；写路径失败必须回滚，不留半成品目标单。
-8. **无负价/负量输入歧义**：退货/红字数量字段始终取正数量，符号/边型由 `flow_kind/reversal_tier` 与冲销原语决定；普通派生仍拒绝 `qty <= 0`。
-9. **校验 fail-closed**：目标 BO 未声明 `doc_effect.reversal` / 源单类别不匹配 / 缺少原边或原单引用 / 超量超退 / 非法 `flow_kind` / 规则冲突时，发布或运行期拒绝并给稳定错误码与 `fix_hint`。
-10. **simulate/preview 零写入**：展示拟写边（kind/sign/quantity/锚）、原边状态变化（A）、目标单据草稿字段、池前后值、下游影响、可退量/守恒结果与 warning；不插目标/边/取号。
-11. **权限、审计、UI 与兼容**：沿用源读+目标创建+冲销权限，审计含 actor/tenant/规则版本/原边/新单/数量/档位/锚；工作台支持红字策略/退货来源守卫配置与预览追溯；既有规则默认 `flow_kind=normal` 行为不变，边表列不变，迁移可回滚。
+1. **逆向与退货分离**：逆向面（取消/全额冲销、红字/部分冲销）只由冲销原语按单一事实模型写入；退货面是普通正向 DocFlow（正数量、`edge_kind=normal`、新单据/新边），二者仅通过来源引用与追溯连接。
+2. **三档冲销是唯一逆向写入语义**：A 取消/全额冲销、B 部分/财务调整、C 红字调整；按 single-fact 目标模型，A/B/C 均以追加 `edge_kind='reversal'`/`red_ink`/`counter` 事实表达，原边不改、不级联改红字子边；任何规则创建都不直接写负数量或逆向边。取消/全额冲销不建新正向单；红字/部分调整目标单可由规则在同事务创建后调用冲销原语。
+3. **正向/红字入口分离**：`edge_kind=normal`（含退货正向）只接受 `qty > 0`、写 normal 事实；`edge_kind=red_ink|counter`（+ `direction=reverse`）声明红字/贷项目标，由引擎在同事务创建/attach 目标后调用冲销原语写对应事实并带原边结构化锚。
+4. **结构化身份与幂等（对齐 D5/R-SF-08）**：新事实身份由 `edge_kind`、`reverses_edge_id`、`biz_ref_type/biz_ref_id`（如尚未落码则 S9-0 先补齐/阻断）+ 7 元组幂等键确定；同单重放返回既有结果；`derive_key` 的 `#red:`/`red:`/`counter:` 仅作 legacy 兼容读取，不得新增前缀约定或作为映射表 join 依据。
+5. **逆向数量守恒**：单笔与累计红字/部分冲销量不得超过可冲数量；可冲量由唯一 `doc_flow_metrics` 按边事实取号计算（normal 正、red_ink 负、reversal 反号等等价口径，见 §5.5）；超量 fail-closed 整单回滚。
+6. **退货正向契约**：退货源/目标为正数量独立单据；必须带原单引用并满足可退量守卫（`Σ已退 ≤ 原交付/可退基准 − 已红字/冲销量`）；退货下游规则只消耗退货源自身数量和自身池，不回写原正向池；追溯通过 `/trace` 实时投影展示“原单→退货链→红字/贷项链”。
+7. **有下游已消耗时逆向先预检**：preview 必须展示受影响原边、下游 active 边/单据、池前后余额与策略（阻断或显式强冲），默认不隐式级联/删除下游事实；写路径失败必须回滚，不留半成品目标单。
+8. **无负价/负量输入歧义**：退货/红字数量字段始终取正数量，符号/边型由规则 D7 语义（`edge_kind`/`direction`）与冲销原语决定；普通派生仍拒绝 `qty <= 0`。
+9. **校验 fail-closed**：目标 BO 未声明 `doc_effect.reversal` / 源单类别不匹配 / 缺少原边或原单引用 / 超量超退 / 非法 `edge_kind/direction` / 结构化身份缺失 / 规则冲突时，发布或运行期拒绝并给稳定错误码与 `fix_hint`。
+10. **simulate/preview 零写入**：展示拟写边（kind/sign/quantity/结构化锚）、原边净额变化（追加补偿、不原地改）、目标单据草稿字段、池前后值、下游影响、可退量/守恒结果与 warning；不插目标/边/取号。
+11. **权限、审计、UI 与兼容**：沿用源读+目标创建+冲销权限，审计含 actor/tenant/规则版本/原边/新单/数量/档位/结构化锚；工作台支持红字策略/退货来源守卫配置与预览追溯；既有规则默认 normal 行为不变，边表既有列语义不变，迁移可回滚。
+12. **单一公式与投影边界（对齐 G5/R-SF-07/§7.4.3）**：`doc_flow_metrics` 是唯一数量/累计公式实现；视图/引擎/对账/追溯/preview 全部引用；`/trace` 实时只读不落物化快照，性能优化仅允许同引擎可重建投影。
 
 ---
 
@@ -65,9 +80,9 @@
 
 | 事实 | 现状（代码/测试） | 缺口 |
 |---|---|---|
-| 冲销三档 | `doc_flow_reversal.py` 实现 A/B/C；`test_doc_flow_reversal_all.py` 54 passed | 无规则层声明；红字/部分调整需要业务服务手工编排 |
-| 正向派生 | `doc_flow_derive_engine.py` / `doc_flow_batch_engine.py` 拒绝 `qty <= 0`，注释指向 Phase 2 冲销入口 | 无 `red_adjust` 分支；退货正向规则缺少统一来源引用/可退量守卫契约 |
-| 规则字段 | `doc_flow_rule.yaml` 有类型映射、selection/sort/aggregation/form_services/hook 等 S7 能力 | 无红字档位/锚策略字段、无退货来源/可退量守卫字段 |
+| 冲销三档 | `doc_flow_reversal.py` 实现 A/B/C；`test_doc_flow_reversal_all.py` 54 passed | 无规则层声明；A 档现状仍原地 `status='reversed'` 并级联红字子边（违背 R-SF-03/04）；红/反向边仍靠 `red:`/`counter:` 前缀，未写结构化 `edge_kind`/`biz_ref_*`（违背 G3/R-SF-06/08），S9-0 须登记为先决缺口 |
+| 正向派生 | `doc_flow_derive_engine.py` / `doc_flow_batch_engine.py` 拒绝 `qty <= 0`，注释指向 Phase 2 冲销入口 | 无 `red_adjust/red_ink/counter` 分支；退货正向规则缺少统一来源引用/可退量守卫契约 |
+| 规则字段 | `doc_flow_rule.yaml` 有类型映射、selection/sort/aggregation/form_services/hook 等 S7 能力 | 无 D7 的 `edge_kind/direction/idem_key_fields`；无红字档位/锚策略、无退货来源/可退量守卫字段 |
 | 基线规则 | `platform_baseline.yaml` 已有 `customer_invoice_to_credit_memo`、`return_shipment_line_to_credit_memo` 等规则声明 | 无逆向/退货专项校验、simulate、守恒/可退量守卫与下游阻断验收 |
 | 退货对象 | 方案 A 已在 end-to-end spec 冻结（交付单 + `return` 类别） | 退货正向链路（退货交货→退货收货→检验/贷项）未纳入 DocFlow 规则验收与可退量守卫 |
 | 预检/试算 | `simulate` 仅覆盖正向派生（含聚合/表单服务） | 无红字/冲销 preview；无退货可退量/超退预览 |
@@ -82,33 +97,36 @@
 
 | 场景 | 规则/入口形态 | 目标单据 | 边事实 | 源池/开票口径 | 关键校验 |
 |---|---|---|---|---|---|
-| **S-RR-01 取消/全额冲销（A 档）** | 既有取消/冲销入口 `reverse_edge`；规则层仅 preflight/追溯 | 无（原目标保留，按业务取消态/原边 reversed） | 原边 `active→reversed`；按既有语义级联反转 `red:` 子边；边不删 | 原边不再计入池；源行未结量恢复；重新派生可建新 normal 边 | 仅 active 边可冲；已 reversed 幂等/拒绝；下游 active 影响预检必须展示 |
-| **S-RR-02 部分冲销/财务反向调整（B 档）** | 既有 `counter_edge`；作为部分冲销/财务调整例外，不作为物理退货默认路径 | 调整/退货红字类目标单（评审按域确认） | 新建 `counter` 反向边，数量=本次调整量，带原边/新单锚；原边保留 | 累计 counter ≤ 原边可冲量；原池按反向边扣减 | 原边 active；累计超量拒绝；同单重放幂等；领域需显式登记才用 B 档 |
-| **S-RR-03 红字调整（C 档）** | 既有 `red_ink_edge`；`flow_kind=red_adjust` 规则可同事务创建红字/贷项目标单后调用 | 红字发票/贷项单等目标单据 | 同向 `red_ink` 新边，`quantity_sign='red'`，数量为正的调整量；`rule_id/derive_key` 带 `red:` 锚 | 聚合 = `SUM(active normal) − SUM(active red)`（同 AR 场景 header-trace 口径） | 可冲量 = normal − red − counter；超红拒绝；同红字单重放幂等；红字边不可当 normal 重复派生 |
-| **S-RR-04 撤销误红字** | 对红字边调用 `reverse_edge`（既有能力：任何 active 边可反转） | 无 | 红字边 `active→reversed`；不再计入负向聚合 | 被调整数量恢复 | 仅撤销红字边自身，不误反转原 normal 边；重放幂等；审计记录反向原因 |
-| **S-RR-05 冲销后重派/取消后重开** | S-RR-01/02/03 + normal 规则重跑 | 新目标单据（如允许） | 仅统计 active normal/red/counter；旧 reversed 边不参与 | 源未结量恢复后按 Σ 重新分配；不得超源数量 | 重派 normal 规则必须新建边（不复活旧边）；旧目标同幂等键拒绝/返回；取消态是否允许重派由域状态机决定 |
-| **S-RR-06 退货独立正向开单** | `flow_kind=normal` 规则（退货交货/退货申请等），来源引用原单 | 退货交货/退货单（方案 A 类别 `return`）或域内退货正向单 | 正常 `normal` 正向边（退货源→退货目标），**不写 counter/red 边、不改原正向边** | 退货单自身池；KPI/追溯按原单引用关联；不恢复/不扣减原正向池（除可退量守卫累计） | 必须带原单/原行引用（`origin_ref_required`）；累计已退 ≤ 可退量（`returnable_guard`）；同源超退拒绝；同退货单幂等 |
-| **S-RR-07 退货下游链路与贷项** | 退货单作为新源：`flow_kind=normal` 规则（退货收货→检验等）；贷项/红字用 `flow_kind=red_adjust` 从原发票/退货单触发 | 退货收货/检验单/贷项红字单 | 退货链 normal 边连接退货源与下游；红字链按 C 档写 red_ink 边连接原发票/原边 | 退货链只消耗退货源自身数量；红字边只抵原正向/可冲口径；不双扣原正向池 | 退货源类别/数量必须符合；红字目标必须声明红字语义；追溯显示“原单→退货链→红字链”；禁止自动循环回指原池 |
+| **S-RR-01 取消/全额冲销（A 档）** | 取消/冲销入口（只经冲销原语/统一 helper）；规则层仅 preflight/追溯 | 无（原目标保留，按业务取消态；边历史不改） | **目标模型**：追加 `edge_kind='reversal'` + `reverses_edge_id` 事实反号归零，原边保持 active，不级联改红字子边（D3/R-SF-03/04）；legacy `status='reversed'` 仅兼容适配器只读 | 原边仍 active 但净额归零；源行未结量恢复；重新派生可建新 normal 边 | 仅 active 且未被全额补偿的原边可冲；重复冲销幂等；下游 active 影响预检必须展示；legacy/目标双口径验收对照 |
+| **S-RR-02 部分冲销/财务反向调整（B 档）** | 冲销原语 `counter` 语义；作为部分冲销/财务调整例外，不作为物理退货默认路径 | 调整/红字类目标单（评审按域确认） | 追加 `edge_kind='counter'`（`direction=reverse`）事实，数量=本次调整量，带 `reverses_edge_id`/结构化 `biz_ref_*` 锚；原边保留；不依赖 `counter:` 前缀识别 | 累计 counter ≤ 原边可冲量；净额按统一 sign 函数扣减 | 原边 active；累计超量拒绝；同单重放幂等；领域需显式登记才用 B 档 |
+| **S-RR-03 红字调整（C 档）** | 冲销原语 `red_ink`；规则 `edge_kind=red_ink,direction=reverse` 可同事务创建红字/贷项目标单后调用 | 红字发票/贷项单等目标单据 | 追加 `edge_kind='red_ink'`、`quantity_sign='red'` 事实，数量为正调整量；带 `reverses_edge_id`/结构化 `biz_ref_*` 锚；`derive_key` 仅兼容别名 | 净额 = 统一 sign 函数聚合（现口径等价 `Σ active normal − Σ active red`，含 reversal 取反） | 可冲量 = metrics 按边事实计算；超红拒绝；同红字单重放幂等；红字边不可当 normal 重复派生 |
+| **S-RR-04 撤销误红字** | 对红字事实追加补偿（目标 `reversal` 反号；legacy 兼容读取红字边 reversed） | 无 | 追加 `reversal` 指向红字边、按 sign 取反归零；不改原红字边 | 被调整数量恢复 | 仅撤销红字事实自身，不误冲原 normal 边；重放幂等；审计记录反向原因 |
+| **S-RR-05 冲销后重派/取消后重开** | S-RR-01/02/03 + normal 规则重跑 | 新目标单据（如允许） | 仅统计未补偿净额/有效事实（`reversal` 反号）；legacy reversed 由兼容 adapter 排除 | 源未结量恢复后按统一 metrics Σ 重新分配；不得超源数量 | 重派 normal 规则必须新建边（不复活旧边）；旧目标同幂等键拒绝/返回；取消态是否允许重派由域状态机决定 |
+| **S-RR-06 退货独立正向开单** | `edge_kind=normal,direction=forward` 规则（退货交货/退货申请等），来源引用原单 | 退货交货/退货单（方案 A 类别 `return`）或域内退货正向单 | 正常 `normal` 正向边（退货源→退货目标），带结构化来源引用；**不写逆向/补偿边、不改原正向边** | 退货单自身池；KPI/追溯按原单引用关联；不恢复/不扣减原正向池（除可退量守卫累计） | 必须带原单/原行引用（`origin_ref_required`）；累计已退 ≤ 可退量（`returnable_guard`）；同源超退拒绝；同退货单结构化幂等 |
+| **S-RR-07 退货下游链路与贷项** | 退货单作为新源：`normal/forward` 规则（退货收货→检验等）；贷项/红字用 `edge_kind=red_ink,direction=reverse` 从原发票/退货单触发 | 退货收货/检验单/贷项红字单 | 退货链 normal 边连接退货源与下游；红字链按 C 档追加 red_ink 补偿事实连接原发票/原边（结构化锚） | 退货链只消耗退货源自身数量；红字边只抵原正向/可冲口径；不双扣原正向池 | 退货源类别/数量必须符合；红字目标必须声明红字语义；追溯显示“原单→退货链→红字链”；禁止自动循环回指原池 |
 | **S-RR-08 换货/重发** | 退货正向链路 + 新正向发运/发票链路 | 新发运/发票 | 新旧链独立边集；不自动相互冲抵 | 换货新单消耗新池/订单剩余量；不得自动冲销原单的其他下游边 | 禁止规则自动循环触发（A→B→A）；由业务显式发起新单；预览/追溯展示关联链 |
-| **S-RR-09 下游已消耗时红字/冲销** | preflight 必检；写路径默认策略见 Q-RR-03 | 无/按策略 | 默认阻断；显式策略下按既有级联/补偿能力执行并记录 warning | 阻断时不改任何边/池；允许时同事务全有或全无 | 返回阻断清单（下游单据/边/数量），不允许静默降级 |
+| **S-RR-09 下游已消耗时红字/冲销** | preflight 必检；写路径默认策略见 Q-RR-03 | 无/按策略 | 默认阻断；显式策略下只能追加补偿事实（不得原地改/级联删既有事实）并记录 warning | 阻断时不改任何边/池；允许时同事务全有或全无 | 返回阻断清单（下游单据/边/数量），不允许静默降级 |
 
 ### 3.2 关键行为细则
 
-1. **事务边界**：`flow_kind=red_adjust` 的派生必须在单事务内完成：源校验 → 目标单据创建/attach → 取号 → 调既有冲销原语写 `red_ink/counter` 边（及原边状态变化如适用）→ Σ/守恒校验 → create_hook；任一步失败整单回滚（目标单、边、取号状态均不残留）。A 档取消/冲销沿用既有冲销事务。
-2. **who writes what**：目标单据字段与头行创建继续复用派生引擎/`target_data`/form_services/map_hook；边写入只能经 `doc_flow_reversal` 原语或统一冲销 helper，规则/hook 不得直接 INSERT/UPDATE 边表；`create_hook` patch 禁止改 `quantity_sign`、`edge_kind`、`reverses_edge_id`、`status`、池字段。
-3. **锚与幂等**：
-   - 红字：`rule_id` 使用既有 `#red:{红字单id}` 锚定后缀，`derive_key` 使用 `red:` 前缀（由冲销原语生成），同单重放命中既有边；
-   - counter 部分调整：`derive_key` 使用 `counter:` 前缀 + 新单 ID；
+1. **事务边界**：`edge_kind=red_ink|counter`（`direction=reverse`）的派生必须在单事务内完成：源校验 → 目标单据创建/attach → 取号 → 调冲销原语追加补偿/红字/反向事实（结构化身份/锚）→ 统一 metrics Σ/守恒校验 → create_hook；任一步失败整单回滚（目标单、边、取号状态均不残留）。A 档取消/全额冲销沿用冲销入口（目标模型追加 reversal；legacy 仍经兼容 adapter）。
+2. **who writes what**：目标单据字段与头行创建继续复用派生引擎/`target_data`/form_services/map_hook；事实边写入只能经 `doc_flow_reversal` 原语或统一 helper（唯一写入口），规则/hook 不得直接 INSERT/UPDATE 边表；`create_hook` patch 禁止改 `quantity_sign`、`edge_kind`、`reverses_edge_id`、`biz_ref_type/biz_ref_id`、`status`、池字段。
+3. **结构化身份、锚与幂等（对齐 D5/R-SF-08）**：
+   - 目标模型：新事实写 `edge_kind` + `reverses_edge_id`（补偿/红字/反向指向原边）+ `biz_ref_type/biz_ref_id`（业务权威锚，如红字/调整单）+ 规则/7 元组幂等键；同一业务锚重放命中既有结果；
+   - `rule_id` 不允许再承载 `#red:` 语义后缀、`derive_key` 的 `red:`/`counter:` 前缀仅作为 legacy 兼容读取映射，禁止新增前缀或作为聚合 join 键（违反 G3/R-SF-08）；
+   - 若 `biz_ref_*` 列尚未在边表落地，S9-0 必须先决定并走 additive 迁移补齐或明确阻断 S9-2 新写入；不得以“继续用前缀”作为临时默认方案；
    - 同一新单对同一原边重复提交返回既有结果；不同新单允许产生多笔（各自受累计守恒限制）。
-4. **逆向守恒公式**：默认候选口径为对同原边（或同源行+同池）计算：
-   - `reversible_qty = Σ(active normal.qty) − Σ(active red.qty) − Σ(active counter.qty)`；
-   - 任一笔 `qty <= 0`、`> reversible_qty` 或精度越界拒绝（错误码见 §4.3）；口径与锚分摊见 Q-RR-02。
+4. **逆向守恒公式（单一实现）**：由 `doc_flow_metrics` 唯一计算，默认候选口径为对同原边（或同源行+同池）：
+   - 统一签名的有效净额：`net = Σ signed_qty(e)`，其中 `signed_qty` 按 edge_kind/quantity_sign/reversal 规则一次定义（normal 正、red_ink 负、reversal 取反、legacy status reversed 仅在兼容 adapter 排除）；`reversible_qty` 由该净额基线减去已红字/已反向占用（具体公式注册于 metrics，视图/引擎/对账/追溯均引用同一实现）；
+   - 任一笔 `qty <= 0`、`> reversible_qty` 或精度越界拒绝（错误码见 §4.3）；口径与锚分摊见 Q-RR-02；
+   - 禁止在 preview/engine/view 中再复制公式（G5/R-SF-07）。
 5. **退货可退量守卫**：
-   - 退货正向源/目标必须携带原单引用（`origin_doc_type/id/line_id` 或映射字段），缺失拒绝；
-   - 累计已退量（按原行汇总 active 退货正向单行数量）不得超过可退基准；可退基准默认 = 原交付/销售数量 − 已红字/已冲销量（若业务规定以原交付量为基准，红字不再二次扣减，由 Q-RR-04 冻结）；
-   - 退货单不改变原正向池；原池的未结量、反向/红字口径不受物理退货影响。
+   - 退货正向源/目标必须携带原单引用（`origin_doc_type/id/line_id` 或 D5 结构化引用），缺失拒绝；业务原单引用与边身份二选一作为规则权威，不得双写冲突；
+   - 累计已退量由 `doc_flow_metrics` 按退货正向规则 normal 事实（排除补偿/撤销）汇总；`used` 只能来自边事实（D4：边存分配量），业务基准 `base_qty` 来自原单行，不得用目标行数量代替分配量；
+   - 可退基准默认 = 原交付/销售数量 − 已红字/已冲销量（若业务规定以原交付量为基准，红字不再二次扣减，由 Q-RR-04 冻结）；
+   - 退货单不改变原正向池；原池的未结量、逆向/红字口径不受物理退货影响。
 6. **已耗尽/恢复**：A/C/B 冲销后重新计算未结量，必须由边/视图聚合得到，禁止在源行做增量扣减；重派规则按 `doc_flow_derive_engine` 现有 Σ 校验重新判断。
-7. **不产生负库存/负数量**：所有规则输入数量取正；`quantity_sign='red'` 仅由 C 档原语写入；普通派生（含退货正向）始终写 `quantity_sign='normal'`、`edge_kind='normal'`。
+7. **不产生负库存/负数量**：所有规则输入数量取正；`edge_kind='red_ink'|'counter'|'reversal'` 与 `quantity_sign='red'` 仅由冲销原语写入，规则/普通派生（含退货正向）始终写 `quantity_sign='normal'`、`edge_kind='normal'`，且不得用 `status` 表达补偿。
 8. **回环防护**：同事务维护已访问 `(rule_id, source_bo, source_id)` 链；若退货下游规则/红字规则再次指回原正向池/原规则造成自动循环，预检给 `DOC_FLOW_REVERSAL_LOOP`/`DOC_FLOW_RETURN_LOOP` 风险，写路径默认拒绝（除非显式白名单规则，白名单评审后另定）；业务显式新建单不受循环限制。
 9. **币种/金额**：数量守恒/可退量守卫优先；红字金额反向沿用原边金额/币种，部分红字按比例或显式金额字段映射（口径与尾差见 Q-RR-05 / S8-01）；金额不一致必须给出 warning 或守恒违规，不静默取整。
 
@@ -118,29 +136,33 @@
 
 > 字段名与默认值为目标契约；落码时同步 `meta/schemas/doc_flow_rule.yaml`、store/normalize/hash、migration、字段守卫与 `platform_baseline`/seed/customizing 兼容。
 
-### 4.1 建议字段
+### 4.1 建议字段（对齐 D7 单一规则语义）
+
+> **口径冻结**：以 single-fact D7/R-SF-10 的 `edge_kind`/`direction`/`idem_key_fields` 为规则语义真源，**不新造平行的 `flow_kind/reversal_tier` 两套落库字段**。如工作台需要 `flow_kind` 仅作 `edge_kind+direction` 的派生显示别名（不落库/不参与校验唯一事实）。
 
 | 字段 | 类型/默认 | 语义与约束 |
 |---|---|---|
-| `flow_kind` | enum：`normal`（默认）/`red_adjust` | `normal` 覆盖正向派生与退货正向；`red_adjust` 创建红字/贷项目标并调冲销原语写 `red_ink`(默认)/`counter` 边；取消/全额冲销不建目标，不走该字段 |
-| `reversal_tier` | enum：`red_ink`（默认）/`counter`，可空 | 仅 `flow_kind=red_adjust` 有效；`normal` 必须为空；`counter` 需域评审登记为部分冲销/财务调整例外，不作为物理退货默认 |
-| `reversal_anchor` | enum：`explicit`/`auto`，默认 `auto` | 仅 `flow_kind=red_adjust` 有效；`explicit` 由 payload 提供 `original_edge_id/original_doc_id`；`auto` 按 Q-RR-02 在同源行/池匹配 active 原边；不得混用未冻结语义 |
+| `edge_kind` | enum：`normal`（默认）/`red_ink`/`counter` | `normal` 覆盖正向派生与退货正向；`red_ink`/`counter` 创建红字/调整目标并调冲销原语写对应事实；取消/全额冲销不建目标，不走规则 `edge_kind` 创建；对齐 D7 |
+| `direction` | enum：`forward`（默认）/`reverse` | `edge_kind=normal` 必须 `forward`；`red_ink/counter` 必须 `reverse`；仅 `reverse` 可按 §4.2 写逆向事实；对齐 D7 |
+| `reversal_anchor` | enum：`explicit`/`auto`，默认 `auto` | 仅 `direction=reverse` 有效；`explicit` 由 payload 提供 `original_edge_id/original_doc_id`；`auto` 按 Q-RR-02 在同源行/池匹配有效原边；不得混用未冻结语义 |
+| `idem_key_fields` | list（D7 既有规划） | 规则声明的结构化幂等键字段；与 `biz_ref_type/biz_ref_id`/7 元组配合，不依赖 `derive_key` 前缀；S9-0 核对落码 |
 | `origin_ref_required` | bool，默认 false | `normal` 退货正向规则置 true：目标/源必须带原单/原行引用；消费者为校验/派生/追溯 |
 | `returnable_guard` | bool，默认 false | 仅退货正向规则置 true：派生时校验累计已退量 ≤ 可退基准；需与 `origin_ref_required` 搭配 |
 
-> 说明：A 档全额冲销/取消仍走既有 `reverse_edge`/取消入口，不通过 `flow_kind` 规则创建；规则层仅提供 preflight/追溯。红字目标单的创建与冲销写边由引擎同事务编排。
+> 说明：A 档全额冲销/取消仍走冲销入口（目标追加 reversal 补偿，legacy 兼容），不通过规则创建；规则层仅提供 preflight/追溯。红字目标单创建与冲销写边由引擎同事务编排，规则/hook 不写边。
 
 ### 4.2 发布校验（`doc_conversion_contract` / `doc_flow_rule_validation` 增补）
 
 | 编号 | 校验 | 拒绝错误码（目标） |
 |---|---|---|
-| V-RR-01 | `flow_kind` / `reversal_tier` / `reversal_anchor` 取值合法且互相匹配（`normal` 不得带红字字段） | `DOC_FLOW_RULE_INVALID` |
-| V-RR-02 | `flow_kind=red_adjust` 时目标 BO 有 `doc_effect.reversal` 声明（或登记兼容 profile），且 tier 对应模式受支持 | `DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED` |
+| V-RR-01 | `edge_kind` / `direction` / `reversal_anchor` 取值合法且互相匹配（`normal` 必须 forward 且不得带逆向字段） | `DOC_FLOW_RULE_INVALID` |
+| V-RR-02 | `edge_kind=red_ink|counter` 时目标 BO 有 `doc_effect.reversal` 声明（或登记兼容 profile），且档位模式受支持 | `DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED` |
 | V-RR-03 | 退货正向规则 `origin_ref_required/returnable_guard` 组合合法，源/目标单据类别符合方案 A（如 `return` 类别），类型映射可解析原单引用与可退量基准字段 | `DOC_FLOW_RETURN_SOURCE_INVALID` |
-| V-RR-04 | `flow_kind=red_adjust` 时目标单据具备红字/贷项语义并声明红字锚能力 | `DOC_FLOW_RED_DOC_REQUIRED` |
+| V-RR-04 | `edge_kind=red_ink` 时目标单据具备红字/贷项语义并声明红字锚能力 | `DOC_FLOW_RED_DOC_REQUIRED` |
 | V-RR-05 | `reversal_anchor=explicit` 时 payload 契约/字段映射可解析原边引用；`auto` 时源 BO 可定位原边（源行/池键） | `DOC_FLOW_REVERSAL_ANCHOR_MISSING` |
-| V-RR-06 | 同一 `source_bo/target_bo/pool` 不得同时存在语义冲突的 normal 与 red_adjust 规则（需显式允许组合时登记）；`counter` tier 需登记例外 | `DOC_FLOW_RULE_CONFLICT` |
+| V-RR-06 | 同一 `source_bo/target_bo/pool` 不得同时存在语义冲突的 normal 与 reverse 规则（需显式允许组合时登记）；`counter` 需登记例外 | `DOC_FLOW_RULE_CONFLICT` |
 | V-RR-07 | 引用未知/禁用 hook、坏 form_services、坏 aggregation 等沿用 S2/S5/S7 现有校验 | 现有 `DOC_FLOW_*` 错误码 |
+| V-RR-08 | S9 新写入路径不得依赖 legacy `status` 翻转/`derive_key` 前缀身份；若结构化身份列（`edge_kind/reverses_edge_id/biz_ref_*`）不可用则拒绝发布/阻断立项（单一事实合规门禁） | `DOC_FLOW_SINGLE_FACT_IDENTITY_UNSUPPORTED` |
 
 ### 4.3 运行期错误码（目标）
 
@@ -158,6 +180,7 @@
 | `DOC_FLOW_REVERSAL_LOOP` | 红字/调整链路回指原正向池形成循环 | 零写入拒绝，details 带路径 |
 | `DOC_FLOW_RETURN_LOOP` | 退货下游规则自动回指原正向池/原规则形成循环 | 零写入拒绝，details 带路径 |
 | `DOC_FLOW_REVERSAL_IDEMPOTENT_REPLAY` | 同锚重放命中既有结果 | 返回既有结果，不重复写 |
+| `DOC_FLOW_SINGLE_FACT_IDENTITY_UNSUPPORTED` | 结构化身份列（`edge_kind/reverses_edge_id/biz_ref_*`）或统一 metrics 不可用，无法按单一事实写新事实 | 零写入拒绝/阻断立项（禁止回退到 `derive_key` 前缀或 `status` 翻转） |
 
 > 错误码需映射到 API 可信响应（沿用 `_ENGINE_ERROR_MAP`/`DocFlowServiceError`），禁止泄露内部 SQL/堆栈。
 
@@ -167,29 +190,29 @@
 
 ### 5.1 引擎
 
-- `doc_flow_derive_engine`：按 `flow_kind` 分支；`red_adjust` 调用共享冲销 helper 完成目标创建/attach + 原语写 `red_ink/counter` 边 + 守恒校验；`normal` 退货规则校验原单引用与可退量后按普通正向写 normal 边；`DeriveResult` 增加 `reversal`/`return` 区块（tier、original_edge_id、new_edge_id、idempotent、pool_before/after、downstream_blockers、returnable_before/after、warnings）。
-- `doc_flow_batch_engine`：支持批量红字调整（按原边/源行分组，累计守恒与幂等逐项校验，任一失败整批回滚）与退货正向批量（按原单累计可退量守卫）；保留 S7 `sort_by/aggregation/form_services` 的顺序语义（filter→sort→group→map→edge）。
-- 取消/全额冲销：沿用既有 `doc_flow_reversal.reverse_edge` 服务/事务，不新增规则创建分支；preflight/追溯读取其预览能力。
-- 事务：复用现有单事务回滚；取号失败/冲销原语异常/hook 异常均整体回滚。
+- `doc_flow_derive_engine`：按规则 D7 `edge_kind/direction` 分支；逆向规则调用共享冲销 helper 完成目标创建/attach + 原语追加 `red_ink/counter`（及 reversal）事实 + 统一 metrics 守恒校验；`normal` 退货规则校验原单引用与可退量后按普通正向写 normal 边；`DeriveResult` 增加 `reversal`/`return` 区块（edge_kind、original_edge_id、new_edge_id、structured_ref、idempotent、pool_before/after、downstream_blockers、returnable_before/after、warnings）。
+- `doc_flow_batch_engine`：支持批量红字调整（按原边/源行分组，累计守恒与幂等逐项校验，任一失败整批回滚）与退货正向批量（按原单累计可退量守卫）；保留 S7 `sort_by/aggregation/form_services` 的顺序语义（filter→sort→group→map→edge）；写入身份/符号/状态一律通过统一原语+metrics，不直接拼 `derive_key`。
+- 取消/全额冲销：只经冲销入口/统一 helper；目标模型追加 `reversal` 补偿事实（原边不改、不级联），legacy `status='reversed'` 仅兼容 adapter 只读；preflight/追溯读取其预览能力。
+- 事务：复用现有单事务回滚；取号失败/冲销原语异常/统一 metrics 校验异常/hook 异常均整体回滚；hook 禁止改事实身份/符号/状态/池字段。
 
 ### 5.2 只读预检与 simulate
 
 - 新增/扩展只读接口（建议）：
   - `POST /api/v2/doc-flow/reversal/preview`：输入 `rule_id`、候选原边/源行、数量、`tier`/`anchor`；返回可冲量、原边将变化、拟写边（kind/sign/qty/anchor）、目标字段草稿、池前后余额、下游阻断清单、warnings；
   - `POST /api/v2/doc-flow/returnable/preview`：输入退货规则/原单/原行/数量；返回可退基准、累计已退、本次可退/超退阻断、引用校验结果、warnings；
-  - 现有 `POST /api/v2/doc-flow/rules/simulate`：`flow_kind=red_adjust` 展示红字/反向边计划与守恒结果；退货正向展示 normal 边计划与可退量校验结果；**零写入**（不写目标、不写边、不取号）。
+  - 现有 `POST /api/v2/doc-flow/rules/simulate`：`edge_kind=red_ink|counter`（`direction=reverse`）展示红字/逆向边计划与守恒结果；退货正向展示 normal 边计划与可退量校验结果；**零写入**（不写目标、不写边、不取号）。
 - 权限：需源 BO 读 + 目标 BO 创建 + 红字/冲销操作权限（按服务层与 API 双重校验）；跨租户返回拒绝。
 
 ### 5.3 管理/工作台
 
-- 规则编辑：增加 `flow_kind/reversal_tier/reversal_anchor` 与 `origin_ref_required/returnable_guard` 控件与说明；非 normal 规则显示“红字调整”标识，退货规则显示“退货正向/可退量守卫”标识；
+- 规则编辑：增加 `edge_kind/direction/reversal_anchor/idem_key_fields` 与 `origin_ref_required/returnable_guard` 控件与说明（`flow_kind` 仅显示别名不落字段）；非 normal 规则显示“红字/逆向调整”标识，退货规则显示“退货正向/可退量守卫”标识；
 - 试算面板：展示红字档位、原边、可冲量/本次/剩余、池前后、下游阻断、幂等预判；退货场景展示原单引用、可退量/本次/剩余；
 - 追溯页：原单→退货正向链（normal 边）与红字/反向边链接均可见，聚合口径显示 `Σ normal − Σ red` 及 `counter` 标识；支持从原边跳转冲销/红字单；
 - 校验提示：所有 V-RR 错误给出面向业务的可执行 `fix_hint`。
 
 ### 5.4 审计
 
-写入审计（复用既有 `audit_logs` 结构，additive 字段或 details）至少包含：`actor`、`tenant_id`、`rule_id`、`rule_version`、`flow_kind`、`tier`、`original_edge_id`、`target_bo/id`、`origin_ref`、`qty`、`anchor`、`idempotent`、`before_hash/after_hash`。预检/模拟不写审计（或仅按访问日志策略记录只读）。
+写入审计（复用既有 `audit_logs` 结构，additive 字段或 details）至少包含：`actor`、`tenant_id`、`rule_id`、`rule_version`、`edge_kind`、`direction`、`original_edge_id`、`target_bo/id`、`structured_ref`、`origin_ref`、`qty`、`idempotent`、`before_hash/after_hash`。预检/模拟不写审计（或仅按访问日志策略记录只读）。
 
 ### 5.5 通用累计已 xx 统计契约（Cumulative Metrics）
 
@@ -208,9 +231,9 @@
 |---|---|
 | `tenant_id` | 必填，租户隔离；平台基线 `0` 与租户覆盖按既有规则 |
 | `metric` | 指标注册名：`consumed`（已耗）、`red`（累计红字）、`reversed`（累计已冲销/作废）、`counter`（累计反向调整）、`returned`（累计已退）、`reversible`（可冲量，派生指标）、`returnable`（可退量，派生指标）；后续可扩展 `invoiced/received/reconciled` 等域指标 |
-| `subject` / `basis` | 统计主体：`source_line`（`source_bo/id/item/pool`，默认边视图维度）或 `origin_line`（原单类型/ID/行 + 可选退货类别）；可带 `rule_id`/`flow_kind`/状态过滤 |
-| `base_qty`（可选） | 基准量；可由源行/原单行适配器解析（调用方未传时需提供可解析的原单引用字段映射） |
-| `filters` | `status`（默认仅 `active`，`reversed` 单独统计/排除）、`edge_kind`、`quantity_sign`、`date_from/to`（若历史能力就绪）；默认排除 `reversed` 边、不跨租户/跨池串扰 |
+| `subject` / `basis` | 统计主体：`source_line`（`source_bo/id/item/pool`，默认边视图维度）或 `origin_line`（原单类型/ID/行 + 可选退货类别）；可带 `rule_id`/`edge_kind`/`direction`/状态过滤 |
+| `base_qty`（可选） | 基准量；可由源行/原单行适配器解析（调用方未传时需提供可解析的原单引用字段映射）；`base_qty` 来自业务单据行，`used` 只能来自边分配量（D4） |
+| `filters` | 默认统计“有效事实”（按 `edge_kind/quantity_sign/reversal` 签名聚合，不复用 `status` 语义）；legacy `status='reversed'` 仅兼容 adapter 排除；支持 `edge_kind`、`direction`、`quantity_sign`、`date_from/to`（若历史能力就绪）；不跨租户/跨池串扰 |
 
 统一输出（向后兼容 `list_sources` 的 `consumed_qty/open_qty`）：
 
@@ -223,41 +246,46 @@
   "used": 4.0,
   "remaining": 6.0,
   "breakdowns": [
-    {"edge_kind": "normal", "quantity_sign": "normal", "status": "active", "qty": 4.0},
-    {"edge_kind": "normal", "quantity_sign": "red", "status": "active", "qty": 0.0}
+    {"edge_kind": "normal", "direction": "forward", "quantity_sign": "normal", "qty": 4.0},
+    {"edge_kind": "red_ink", "direction": "reverse", "quantity_sign": "red", "qty": 0.0},
+    {"edge_kind": "reversal", "direction": "reverse", "quantity_sign": "normal", "qty": 0.0}
   ],
-  "excluded": {"reversed_qty": 0.0, "other_pool_qty": 0.0},
+  "excluded": {"legacy_reversed_qty": 0.0, "other_pool_qty": 0.0},
   "warnings": [],
   "as_of": "2026-12-22T12:00:00+08:00"
 }
 ```
 
-**指标定义（目标注册表，引擎/校验/UI 共用）**
+**指标定义（目标注册表，引擎/校验/UI 共用；唯一实现对齐 R-SF-07）**
+
+> 下方全部基于同一个 `signed_qty(edge)` 投影函数：按 `edge_kind`/`quantity_sign`/`reversal` 一次定义符号（normal +、red_ink −、counter/reversal 按规则取反；legacy `status='reversed'` 仅在兼容 adapter 中排除）。`v_doc_flow_consumed_qty`、派生引擎 Σ、对账、`/trace`、preview/simulate 必须引用此实现或由其重写/替代，禁止各自保留公式副本（消除 G5 的 4 处复制）。
 
 | metric | 计算口径（只读聚合边事实） | 典型用途 |
 |---|---|---|
-| `consumed` | `Σ(active normal.qty) − Σ(active red.qty)`（按源行+池，等价既有视图） | 列表未结量、Σ 校验、重派判断 |
-| `red` | `Σ(active red.qty)`（按原边/原单口径） | 累计已红字、超红校验、追溯/列表 |
-| `reversed` | `Σ(status='reversed' 的原边数量)` 或反转历史明细（按原边/原单口径） | 累计已冲销/取消统计、审计展示 |
-| `counter` | `Σ(active counter 边数量)`（按原边/原单口径；若 B 档列为规则例外） | 部分冲销/调整累计 |
-| `returned` | 退货正向规则产生的 `normal` 边行数量，按 `origin_line`（原单/原行）汇总；不含 `reversed` | 累计已退、可退量守卫、超退提示 |
-| `reversible` | `consumed` 基线 − `red` − `counter`（同原边/同源行可冲量，口径与 Q-RR-02/04 冻结对齐） | 红字/冲销 preview、超量校验 |
-| `returnable` | `base_qty − returned`（可选按域扣减已红字/冲销，冻结后参数化） | 退货 preview、列表“可退”、超退校验 |
+| `consumed` | `Σ signed_qty(e)` 按源行+池（对有效事实；现口径在无 reversal/counter 时等价 `Σ active normal − Σ active red`） | 列表未结量、Σ 校验、重派判断 |
+| `red` | `Σ(edge_kind='red_ink' 的 signed abs qty)`（按原边/原单口径；以 `reverses_edge_id`/结构化 biz_ref 关联） | 累计已红字、超红校验、追溯/列表 |
+| `reversed` | 追加补偿事实口径：`Σ(edge_kind='reversal' 且 reverses_edge_id=原边 的补偿量)`；legacy adapter 额外识别 `status='reversed'` 仅作历史兼容统计 | 累计已冲销/取消统计、审计展示 |
+| `counter` | `Σ(edge_kind='counter' 的数量)`（按原边/原单口径；B 档规则例外） | 部分冲销/调整累计 |
+| `returned` | 退货正向规则产生的 `edge_kind='normal'` 事实分配量，按 `origin_line`（结构化 biz_ref 或规则声明映射）汇总；排除 reversal 补偿/撤销 | 累计已退、可退量守卫、超退提示 |
+| `reversible` | 由同一边投影基线 − `red` − `counter`（同原边/同源行可冲量，口径与 Q-RR-02/04 冻结对齐） | 红字/冲销 preview、超量校验 |
+| `returnable` | `base_qty − returned`（`base_qty` 来自业务单据行，可选按域扣减已红字/冲销，冻结后参数化） | 退货 preview、列表“可退”、超退校验 |
 
 **原单行维度（`origin_line`）绑定契约**
 
-- 边表不新增业务原单列（保持 append-only/边表结构不变）；`returned`/`returnable` 等按原单维度的累计通过规则声明的**来源绑定适配器**解析：规则新增 additive 映射（如 `origin_ref_fields: {origin_doc_type, origin_doc_id, origin_line_id}`，或复用目标/源表既有字段映射）把退货目标行关联到原单行，再由 `doc_flow_metrics` 聚合退货规则 normal 边；
-- 若某域无法无歧义 JOIN 原单行（跨表、按批次/合并），必须由规则显式声明口径并在 preview 返回 `basis_unresolved` warning/错误，禁止静默按单头或全局汇总；
+- **优先使用 D5 结构化身份**：若边表按 single-fact 补齐 `biz_ref_type/biz_ref_id`（S9-0 核对/迁移），退货正向事实在写边时即携带来源原单行引用，`returned` 直接按结构化引用聚合，不依赖目标表 JOIN，也不新增影子引用表（对齐 D5/G3/R-SF-08）；
+- 若 `biz_ref_*` 暂未落码且 S9-0 未批准 additive 迁移：不得以 `derive_key` 前缀或目标行重复引用充当第二身份；只能由规则声明唯一权威的 `origin_ref_fields` 业务映射并明确标为临时兼容（带下线条件），且业务原单行仍是来源控制真源；
+- 若某域无法无歧义解析原单行（跨表、按批次/合并），必须由规则显式声明口径并在 preview 返回 `basis_unresolved` warning/错误，禁止静默按单头或全局汇总；
 - 同源多池/多退货规则必须分别统计并在 `breakdowns` 分桶，不能把不同池、不同退货流程的已退量混加（除非规则配置显式合并维度）。
 
 **API 与消费方**
 
 - 只读接口（建议）：`POST /api/v2/doc-flow/metrics/query`（或详情 `GET .../metrics?metric=...`），权限 = 对 `subject/source` BO 读；支持批量 `subjects` 供列表/追溯页一次查询，返回统一 envelope；不写库、不取号、不写审计（按普通只读访问策略）。
-- 所有消费方必须复用同一能力，禁止复制公式：
-  - `list_sources/query_sources` 继续返回 `consumed_qty/open_qty`，并新增/可选返回 `used/remaining/breakdowns`；
+- 所有消费方必须复用同一能力，禁止复制公式（R-SF-07）：
+  - `list_sources/query_sources` 继续返回 `consumed_qty/open_qty`，并新增/可选返回 `used/remaining/breakdowns`（数据由 metrics 单一实现提供）；
   - `simulate/preview` 展示 `returnable`/`reversible` 及各桶 breakdown；
-  - `DocFlowRuleWorkbench`/追溯页统一调用 metrics 查询展示“累计已退/已红字/已冲销/可退/可冲”；
-  - 运行期校验（`returnable_guard`/`reversible` 守恒）与展示使用同一口径，避免 UI 与落库判定不一致。
+  - `DocFlowRuleWorkbench`/追溯页统一调用 metrics 查询展示“累计已退/已红字/已冲销/可退/可冲”；`/trace` 实时只读，不落快照、不建跨请求缓存（§7.4.3）；
+  - 运行期校验（`returnable_guard`/`reversible` 守恒）与展示使用同一口径，避免 UI 与落库判定不一致；
+  - `v_doc_flow_consumed_qty` / 派生引擎 `DocFlowState` / 对账 / 追溯视图在 S9 中必须收敛到 metrics 同一 SQL/符号函数（允许薄 wrapper 兼容旧字段），并在 S9-1 提交收敛证据。
 - 性能：按 §5.6 执行（覆盖索引、批量聚合、禁止 N+1、查询计划/压测门禁）；数量口径统一 Decimal/浮点 EPSILON（沿用现有 `_QTY_EPSILON`）。
 
 ---
@@ -270,8 +298,8 @@
 |---|---|---|---|
 | 视图全表聚合 | `v_doc_flow_consumed_qty` 对 `doc_flow_edges` 按 `tenant_id/source_bo/source_id/source_item/pool` 聚合；现有索引 `idx_doc_flow_source(source_bo, source_id, status)`、`idx_doc_flow_edges_src(source_bo, source_id, source_item, status)` 均未覆盖 `pool/quantity_sign/quantity/tenant_id`，聚合需回表/扫描 | 边表增长后 `list_sources`/metrics 查询线性变慢，列表 COUNT + 分页双重聚合 | 新增覆盖索引 `(tenant_id, source_bo, source_id, source_item, pool, status, quantity_sign)`（或按 EXPLAIN 调整列序）；`list_sources/query_sources` 的 JOIN 必须带 `tenant_id` 谓词（现有 JOIN 缺 `c.tenant_id`，存在跨租户串数据与聚合无法裁剪风险）；发布前对典型 SQL 跑 `EXPLAIN QUERY PLAN` 断言命中索引 |
 | 未结量过滤无法走索引 | `list_sources` 使用 `LEFT JOIN 视图 + (s.qty - COALESCE(c.consumed,0)) > 0`，筛选取决于聚合结果 | 源表大时需扫描大量源行再聚合/过滤，分页前代价高 | 首期加覆盖索引并压测；若仍超预算，改为“源表筛选/分页后按页批量查消耗”或维护受事务保护的消耗汇总表（禁止脱离写路径缓存导致漂移）；`COUNT(*)` 与分页分开优化 |
-| 冲销/红字/退货前缀查询 | 冲销原语常用 `derive_key` 前缀（`counter:`/`red:`）与 `edge_kind/status/quantity_sign` 查询；现有索引无 `derive_key`、无 `edge_kind/quantity_sign` 组合 | `reversible/returnable` 逐原边聚合可能全表扫描 | 评估新增索引 `(derive_key)`（SQLite 前缀 LIKE 支持）、`(reverses_edge_id, edge_kind, status)`、`(rule_id, tenant_id, status)`；迁移 additive `CREATE INDEX IF NOT EXISTS`；按实际 SQL 验证是否命中 |
-| 按原单行维度 JOIN | `returned/returnable` 需从退货规则/目标表解析 `origin_ref_fields` 后再聚合，目标表异构、原单引用字段通常无索引 | 大表 JOIN 全扫、每行查询成 N+1 | 规则发布校验要求 origin 引用字段存在；批次查询用一次 IN/临时维度集合聚合，禁止逐行 SQL；必要时为目标表 origin 字段 additive 索引（由域迁移评审）；无法解析时 fail-closed 不静默全表兜底 |
+| 逆向/红字身份索引 | 现状冲销原语用 `derive_key` 前缀（`counter:`/`red:`）查询；按单一事实目标应改用结构化 `(reverses_edge_id, edge_kind, biz_ref_type, biz_ref_id)`；现有索引无这些列（也无 `derive_key` 索引） | `reversible/returnable/red/reversed` 逐原边聚合全表扫描 | 目标索引按 D5 结构化列建（`reverses_edge_id/edge_kind/biz_ref_*` + tenant/pool/status 组合），迁移 additive `CREATE INDEX IF NOT EXISTS`；legacy 前缀仅兼容查询并带下线计划，不新增前缀约定；按实际 SQL 验证 EXPLAIN 命中 |
+| 按原单行维度 JOIN | 优先走 D5 结构化 `biz_ref_*` 直接聚合退货 normal 事实；若暂用规则 `origin_ref_fields` 映射，目标表异构、原单引用字段通常无索引 | 大表 JOIN 全扫、每行查询成 N+1 | S9-0 优先评估结构化引用落码；若必须临时用目标表映射，规则发布校验要求 origin 字段存在/索引可由域迁移提供，批次一次 IN 聚合禁止逐行 SQL；无法解析时 fail-closed 不静默全表兜底 |
 | 批量/列表 N+1 与参数上限 | 列表/追溯/试算逐 subject 逐行查询会放大 IO；SQLite 变量上限约 999 | 页 50 行 × 多次聚合、导出/批量场景严重变慢 | `metrics/query` 必须批量聚合一次 SQL（或分块 ≤500 IN），接口层禁止循环调用单行查询；全表批量/导出走异步或分页 |
 | 写事务与大查询争锁 | SQLite 单写者；派生事务内执行复杂指标聚合/视图 JOIN 会延长写锁 | 并发派生成串行等待/超时，重试放大 | 写路径优先用行级/索引范围 Σ（已有 `DocFlowState` 思路），避免事务内全表/跨原单大 JOIN；先只读预检聚合再短事务写入；慢查询日志/压测纳入 S9-1/S9-3 门禁 |
 | 数据无限增长（append-only） | 边表只增不删；未来历史 `as_of` 查询会引入时间范围扫描 | 视图/指标随时间线性劣化 | 首期 metrics 仅当前状态快照（不承诺历史 as_of）；建立容量/行数基线（如 10 万/50 万边）并压测 p95；超阈值再评估归档/汇总表/按日期分区（SQLite 优先汇总表，需写路径同事务维护） |
@@ -282,7 +310,7 @@
 2. 禁止 N+1；批量 subject 一次查询聚合，IN 分块 ≤500；返回 `breakdowns` 不重复展开全表。
 3. 跨租户/跨池隔离必须在 SQL 谓词中显式存在（`tenant_id` + `pool`），既防串数也助索引裁剪。
 4. 索引/迁移只能 additive（`CREATE INDEX IF NOT EXISTS`），不得改边表列语义；新索引纳入 migration_lint/metadata_gate 与性能用例。
-5. 若汇总表/缓存方案入选，只能由写路径同事务维护（或可重建派生表），且必须提供重建命令与一致性校验；禁止长期未校验的缓存成为“第二事实源”。
+5. 若汇总表方案入选，只能作为同一 `doc_flow_metrics` 引擎生成的**可重建投影**（对齐 single-fact §7.4.3），不得作为写入校验的唯一依据/第二事实源；必须提供重建命令与一致性校验；`/trace` 必须保持实时只读，禁止物化快照/跨请求缓存，禁止在 trace 路径引用未校验缓存。
 
 **错误/告警（目标）**
 
@@ -297,9 +325,9 @@
 
 | 切片 | 范围 | 关键文件 | 退出条件 |
 |---|---|---|---|
-| **S9-0 冻结与守卫** | 评审冻结 Q-RR-01..06；定义字段契约、错误码、红字锚/守恒公式、退货来源引用/可退量口径；增加字段消费者/守卫登记 | 本 spec、`doc_flow_rule.yaml` 规划、`doc_flow_rule_fields.py` | 字段/错误码/场景矩阵评审通过；无运行代码改动 |
-| **S9-1 逆向预检、校验与通用累计指标** | 规则校验 V-RR-01..08；只读 reversal preview + returnable preview + simulate 扩展（零写入）；新建只读累计指标查询（`consumed/red/reversed/counter/returned/reversible/returnable`，统一 envelope/批量）；权限 helper | `doc_flow_metrics.py`（新）、`doc_flow_rule_validation.py`、`doc_flow_service.py`、`doc_flow_api.py`、`doc_flow_reversal.py` 只读封装 | 非法规则发布拒绝；preview 覆盖 A/B/C、可退量与下游阻断；metrics 各指标/空值/跨池/批量/零写入一致；simulate 零写入；单测/API/权限测试通过 |
-| **S9-2 声明式红字/部分调整派生** | `flow_kind/reversal_*` 字段落 schema/store/normalize/hash/迁移（下一编号 additive，不动边表）；引擎 red_adjust 分支同事务创建目标并调用冲销原语；幂等/守恒/循环防护 | `doc_flow_rule.yaml`、`doc_flow_rule_store.py`、`doc_conversion_contract.py`、`doc_flow_derive_engine.py`、`doc_flow_batch_engine.py`、新迁移 | 同事务回滚测试；C(及登记例外 B) 边与锚正确；重放幂等；超量/超红/循环拒绝；旧 normal 规则零回归 |
+| **S9-0 冻结与守卫（含单一事实先决评估）** | 评审冻结 Q-RR-01..08；定义 D7 字段映射、结构化身份/锚、统一 metrics 公式、退货来源引用/可退量口径；拉齐 single-fact R-SF-03/04/06/07/08 落码状态并明确前置/阻断（结构化身份列、reversal 补偿替代 status 翻转）；增加字段消费者/守卫登记 | 本 spec、single-fact spec 对照清单、`doc_flow_rule.yaml` 规划、`doc_flow_rule_fields.py` | 字段/错误码/场景矩阵评审通过；单一事实缺口清单与迁移/阻断结论明确（V-RR-08/AC-RR-17）；跨请求快照计划无违规；无运行代码改动 |
+| **S9-1 逆向预检、校验与通用累计指标** | 规则校验 V-RR-01..08；只读 reversal preview + returnable preview + simulate 扩展（零写入）；新建唯一 `doc_flow_metrics`（`consumed/red/reversed/counter/returned/reversible/returnable`，统一签名/envelope/批量）；收敛 `v_doc_flow_consumed_qty`/引擎 Σ/对账/追溯公式副本；权限 helper | `doc_flow_metrics.py`（新）、`doc_flow_rule_validation.py`、`doc_flow_service.py`、`doc_flow_api.py`、`doc_flow_reversal.py` 只读封装、相关 view/engine/reconcile 收敛点 | 非法规则发布拒绝；preview 覆盖 A/B/C、可退量与下游阻断；metrics 各指标/空值/跨池/批量/零写入一致；公式副本消除证据；`/trace` 无快照/缓存；simulate 零写入；单测/API/权限测试通过 |
+| **S9-2 声明式红字/部分调整派生** | D7 `edge_kind/direction/idem_key_fields` 字段落 schema/store/normalize/hash/迁移（下一编号 additive，不动边表原有列；若需 D5 `biz_ref_*` additive 先决在 S9-0 决策）；引擎逆向分支同事务创建目标并调用冲销原语追加事实；幂等/守恒/循环防护；禁止依赖 legacy status 翻转/前缀身份 | `doc_flow_rule.yaml`、`doc_flow_rule_store.py`、`doc_conversion_contract.py`、`doc_flow_derive_engine.py`、`doc_flow_batch_engine.py`、新迁移 | 同事务回滚测试；C(及登记例外 B) 结构化 identity/锚正确；重放幂等；超量/超红/循环拒绝；无 status 翻转/无新前缀依赖；旧 normal 规则零回归 |
 | **S9-3 退货独立正向与试点** | 方案 A 退货正向链路（销售退货交货→退货收货/检验等）规则化试点；`origin_ref_required/returnable_guard` 守卫与追溯；贷项红字从退货/发票触发；换货链路不自动互冲 | 试点域 `platform_baseline.yaml`、退货/下游 wrapper（如有 flag）、测试 | 退货只写 normal 正向边、不污染原池；超退/缺原单拒绝；下游不双扣；与既有服务行为等价；灰度回滚路径测试 |
 | **S9-4 UI 与收口** | 工作台字段控件、preview/可退量面板、追溯链接、错误码提示；文档/索引/验收证据 | `DocFlowRuleWorkbench.vue`、`docFlowService.js`、Vitest/API 测试、文档 | 前端/后端测试通过；AC-RR 证据齐全；知识入口检查通过 |
 
@@ -310,13 +338,13 @@
 | 编号 | 场景 | 预期 |
 |---|---|---|
 | AC-RR-01 | 普通 normal 规则（含退货正向） | 仍拒绝 `qty <= 0`、不写 red/counter 边；既有正向/聚合/表单服务回归全通过 |
-| AC-RR-02 | A 档取消/全额冲销 | 原边 `reversed` 且不再计池；级联语义符合既有测试；未结量/可重派正确；预检零写入 |
+| AC-RR-02 | A 档取消/全额冲销 | 目标模型：原边保持 active，追加 `reversal` 事实且净额归零，不级联改红字子边；legacy 适配器兼容读取既有 `status='reversed'` 行为但新增路径不依赖；未结量/可重派正确；预检零写入 |
 | AC-RR-03 | 部分冲销（B 档例外） | `counter` 边带原边/新单锚；累计可冲量正确；同单重放幂等；超量拒绝并回滚目标单；物理退货不走此路径 |
 | AC-RR-04 | 红字调整（C 档） | `red_ink` 边 `quantity_sign='red'`；Σ 口径正确；超红拒绝；同红字单重放幂等；红字边撤销正确 |
 | AC-RR-05 | 事务原子性 | 目标创建后冲销原语/守恒/create_hook 任一步失败，目标单/边/取号全部回滚，无残留 |
-| AC-RR-06 | 发布校验 | 非法 `flow_kind`/tier/anchor、目标不支持红字冲销、退货类别不匹配、锚/原单引用缺失、规则冲突均拒绝并给 fix_hint |
+| AC-RR-06 | 发布校验 | 非法 `edge_kind/direction/anchor/idem_key_fields`、目标不支持红字冲销、退货类别不匹配、锚/原单引用缺失、规则冲突、结构化身份不可用均拒绝并给 fix_hint |
 | AC-RR-07 | 下游阻断 | 下游 active 事实存在时 default 阻断并返回清单；不产生部分写入 |
-| AC-RR-08 | 冲销后重派 | reversed/red/counter 均不重复计为 normal；重派不超源数量；旧幂等键不复活旧边 |
+| AC-RR-08 | 冲销后重派 | reversal/red_ink/counter 均按统一 sign 投影抵减，不重复计为正常消耗；重派不超源数量；旧结构化幂等键不复活旧边 |
 | AC-RR-09 | 退货独立正向 | 退货单/边为正数量 normal 边；不写 counter/red、不改原正向边/池；必须带原单引用；累计超退拒绝并回滚 |
 | AC-RR-10 | 退货下游与追溯 | 退货源下游 normal 规则只消耗退货自身数量，不双扣原正向池；追溯可见“原单→退货链→红字/贷项链”；无自动循环 |
 | AC-RR-11 | simulate/preview | 预览红字边计划/可退量/池前后/下游影响/warning；DB 行数/边/取号/审计写零变化 |
@@ -324,7 +352,8 @@
 | AC-RR-13 | 试点等价与回滚 | 试点域新旧实现输出/边/金额/数量一致；flag/配置回退后旧路径不变 |
 | AC-RR-14 | 旧库兼容 | 既有 `doc_flow_reversal`/`doc_flow_edges`/API/规则/包/迁移测试全部通过；新迁移幂等可回滚 |
 | AC-RR-15 | 通用累计统计 | 同一 `CumulativeQuery` 可返回 `consumed/red/reversed/counter/returned/reversible/returnable` 的 `base_qty/used/remaining/breakdowns`；列表/preview/追溯/引擎校验口径一致；跨池/跨规则/跨租户不串扰；批量查询无 N+1；只读 API 零写入；无原单映射时写路径失败关闭、展示给 warning |
-| AC-RR-16 | 性能门禁 | `list_sources/query_sources/metrics/preview` 关键 SQL 有 `EXPLAIN QUERY PLAN` 命中覆盖索引证据；批量/列表查询为常数次 SQL（非 N+1）；合成大规模边表（≥10 万级）下 p95 达到冻结预算或给出汇总表/分页优化方案；写事务内无跨原单全表聚合 |
+| AC-RR-16 | 性能门禁 | `list_sources/query_sources/metrics/preview` 关键 SQL 有 `EXPLAIN QUERY PLAN` 命中覆盖索引证据；批量/列表查询为常数次 SQL（非 N+1）；合成大规模边表（≥10 万级）下 p95 达到冻结预算或给出可重建投影/分页优化方案；写事务内无跨原单全表聚合；`/trace` 无物化快照/跨请求缓存 |
+| AC-RR-17 | 单一事实合规 | 新写入无 `status='reversed'` 原地翻转依赖、无级联修改红字子边、无新增 `derive_key` 前缀身份（legacy 仅适配器只读）；规则字段为 D7 `edge_kind/direction/idem_key_fields` 单一真源；公式仅 `doc_flow_metrics` 一处实现（旧副本已收敛）；`/trace` 实时只读无快照；hook 无法写边/身份/符号/池 |
 
 ---
 
@@ -338,13 +367,14 @@
 | Q-RR-04 | 退货可退基准口径：原交付/销售数量 − 累计已退；是否再扣已红字/已冲销？跨交付/分次退货如何累计？ | 默认按原单行：`可退 = 原量 − 已退`，红字/冲销作为独立口径联动展示（是否扣减按域冻结）；禁止只按单笔数量校验 |
 | Q-RR-05 | 部分退货/红字的金额/币种/尾差处理（与 S8-01 尾差决策联动） | 数量守恒/可退量优先；红字金额按比例或显式字段映射；尾差服从 S8-01 冻结口径 |
 | Q-RR-06 | 红字/冲销与退货追溯的审计存储：复用现有 `audit_logs` details 还是新增结构？是否需要记录原边/原单快照 hash？ | 优先复用 `audit_logs` + details JSON，避免新表；需要 before/after hash 与锚/原单引用 |
-| Q-RR-07 | 通用累计指标的注册/扩展边界：指标注册表放在 core Python（`doc_flow_metrics.py`）还是元数据 YAML（租户可配口径）？原单行绑定用规则 additive 映射字段还是平台视图适配器？ | 首期 core 注册表 + 规则字段映射（简单可测）；跨域如需配置化再迁移 YAML，但必须保持单一聚合实现与同一返回值 envelope |
+| Q-RR-07 | 通用累计指标的注册/扩展边界：指标注册表放在 core Python（`doc_flow_metrics.py`）还是元数据 YAML（租户可配口径）？原单行绑定用规则 additive 映射字段还是平台视图适配器？ | 首期 core 注册表 + 规则字段映射（简单可测）；跨域如需配置化再迁移 YAML，但必须保持单一聚合实现与同一返回值 envelope；优先 D5 `biz_ref_*` 结构化引用 |
+| Q-RR-08 | 单一事实模型未落码项如何衔接：R-SF-03/04（reversal 追加补偿/不级联）、R-SF-06/08（结构化 edge_kind/biz_ref_*、derive_key 降级）、R-SF-07（公式单一实现）未完成时，S9 是“先补齐再落码”还是允许 legacy adapter 过渡？ | 推荐 S9-0 先明确缺口清单：以“新写入必须结构化/target 模型，legacy 只读适配”为底线；若 `biz_ref_*`/reversal 迁移无法在 S9-2 前完成则阻断 S9-2 写入，只落 S9-1 只读预览/metrics，禁止继续扩大 legacy 技术债 |
 
 ---
 
 ## 9. 参考
 
-- `meta/core/doc_flow_reversal.py`（三档冲销原语、锚前缀）
+- `meta/core/doc_flow_reversal.py`（三档冲销原语；legacy `status='reversed'`/前缀行为按本文 v2.3 审视作为兼容基线，目标对齐 single-fact D3/D5）
 - `meta/core/doc_flow_derive_engine.py`、`meta/core/doc_flow_batch_engine.py`（正向派生、数量守恒、拒绝负数量）
 - `meta/tests/service/doc_flow/test_doc_flow_reversal_all.py`（冲销 54 passed 基线）
 - `docs/specs/spec-doc-flow-single-fact-model-2026-11-05.md`（边事实/红字/退货回环原则）
