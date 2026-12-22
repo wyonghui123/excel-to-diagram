@@ -326,6 +326,7 @@ fields:
     type: integer
     db_column: party_id
     nullable: true
+    deprecated: true
     description: 外协/个人关联的交易主体；resource_kind=external 时必填
     semantics:
       meaning: 交易主体引用
@@ -398,6 +399,7 @@ fields:
     type: integer
     db_column: person_ref
     nullable: true
+    deprecated: true
     description: 人员资源指向 person_profile（与 user 解耦）
     semantics:
       meaning: 人员档案引用

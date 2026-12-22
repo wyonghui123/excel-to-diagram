@@ -1,6 +1,6 @@
 # 主数据身份与角色模型单一事实规格（Identity & Role SSOT，2026-12-22）
 
-> 状态：v1.5（2026-12-22 P0/P1 已实施并完成 schema-true 测试夹具迁移；P2 清理与全量基线收口待实施，见 §7）
+> 状态：v1.6（2026-12-22 P0/P1/P2 已实施：legacy 字段 deprecated 标记、读路径 helper 统一、schema-true 夹具与性能基线收口，见 §7）
 > 说明：本版在 v1.0 对象模型/合并设计基础上，从“元数据模型驱动”视角补充规则载体、生成器消费方、声明门禁与 schema-true 测试要求（见 §6）
 > 范围：`party`、`party_relation`、`customer_account`、`vendor_account`、`carrier`、`person_profile`、`employee`、`user`、`resource` 的身份/角色分层、主体约束与 party 合并解析
 > 非目标：不重做治理元数据（`master_data_profile`/scope/registry）；不物理合并 `org`/`org_unit`（遵循 OD 统一规格）；不在本规格直接实施数据库迁移
@@ -713,3 +713,17 @@ guards:
   在真 schema 下全局唯一，不能跨 party 造重复），断言与语义保持一致。
 - 回归：merge 25 passed；account consistency 14 passed；`declaration_gate` /
   `masterdata_relation_lint` / `party_merge_registry --check` 通过。
+
+### 2026-12-22（P2 清理与收口，已提交）
+
+已完成：
+- Legacy 并行字段：`resource.party_id` / `resource.person_ref` 标记 `deprecated: true`
+  （保留列与读取兼容窗口，不物理删除；新写由 `resource_subject_consistency` 约束，
+  `external_worker_id` 保留为 external 主体身份桥）。删除列需后续独立迁移，不在本轮破坏性执行。
+- 读路径 helper 统一：`resolve_party_id` 收敛到 `meta/core/collab_identity.py`
+  （与 `resolve_uid_alias` 同一身份解析模块），`master_data_merge` 直接复用；
+  不引入 party 映射缓存，每次读取 DB 真源，合并/拆分后立即可见。
+- 性能 / 回归基线收口：按最新实测更新 `meta/tests/duration_baseline.json`
+  （记录 merge 与 relation lint schema-true 建表耗时，消除 perf-gate 未登记基线告警）。
+- 回归：merge 25 + account consistency 14 + relation lint 11 = 50 passed；
+  `declaration_gate`、`masterdata_relation_lint`、`party_merge_registry --check` 通过。

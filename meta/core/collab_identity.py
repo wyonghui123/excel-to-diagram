@@ -128,6 +128,40 @@ def resolve_uid_alias(data_source, uid: str,
     return canonical
 
 
+def resolve_party_id(data_source, party_id: Any,
+                     max_hops: int = 5):
+    """读路径统一：沿 ``parties.merged_into_party_id`` 解析到当前目标 party。
+
+    - 无合并映射 / 列或表缺失时返回原 id / None；
+    - 每次读取 schema 真源，不缓存映射，合并/拆分后立即生效；
+    - 环路用 seen 截断，最多 max_hops 跳。
+    """
+    if party_id in (None, ''):
+        return None
+    ds = data_source or _default_data_source()
+    if ds is None:
+        return party_id
+    current = party_id
+    seen = set()
+    for _ in range(max_hops):
+        if current in seen:
+            break
+        seen.add(current)
+        try:
+            rows = ds.query(
+                'SELECT merged_into_party_id FROM parties WHERE id = ? LIMIT 1',
+                [current])
+        except Exception:  # noqa: BLE001 - schema 缺列/表时保持原 id
+            break
+        if not rows:
+            break
+        next_id = rows[0].get('merged_into_party_id')
+        if next_id in (None, ''):
+            break
+        current = next_id
+    return current
+
+
 def get_active_or_latest(data_source, alias_type: str, scope: str,
                          normalized: str) -> Optional[Dict[str, Any]]:
     ds = data_source or _default_data_source()

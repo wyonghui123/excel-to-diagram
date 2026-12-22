@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-14T11:46:07",
+  "generated_at": "2026-12-22T19:36:30",
   "source": "scripts/update_duration_baseline.py 合并 test_temp\\test_durations.json（并集，保留未覆盖旧值）",
   "threshold_seconds": 20.0,
   "top_n": 0,
-  "profiled_files": 1261,
+  "profiled_files": 1262,
   "files": {
     "meta/tests/_consolidated/test_p0_other_domains.py": 10.86,
     "meta/tests/_consolidated/test_p1_api_domains.py": 14.52,
@@ -707,7 +707,7 @@
     "meta/tests/service/master/test_master_data.py": 0.14,
     "meta/tests/service/master/test_master_data_change_events.py": 0.07,
     "meta/tests/service/master/test_master_data_contracts.py": 1.02,
-    "meta/tests/service/master/test_master_data_merge.py": 0.39,
+    "meta/tests/service/master/test_master_data_merge.py": 24.93,
     "meta/tests/service/match/test_match_mode_resolution.py": 4.09,
     "meta/tests/service/measurement/test_measurement_reverse.py": 1.83,
     "meta/tests/service/membership/test_membership_projection.py": 0.11,
@@ -784,7 +784,7 @@
     "meta/tests/service/pack/test_pack_spec_execution.py": 5.64,
     "meta/tests/service/parametrized/test_parametrized_crud.py": 9.86,
     "meta/tests/service/party/test_party_account.py": 7.94,
-    "meta/tests/service/party/test_party_account_consistency.py": 0.12,
+    "meta/tests/service/party/test_party_account_consistency.py": 2.56,
     "meta/tests/service/party/test_party_address.py": 0.21,
     "meta/tests/service/party/test_party_address_migration.py": 0.08,
     "meta/tests/service/party/test_party_group_wiring.py": 5.42,
@@ -1265,6 +1265,7 @@
     "meta/tests/unit/test_workflow_engine.py": 12.52,
     "meta/tests/api/test_permission_set_menu_audit.py": 21.02,
     "meta/tests/api/test_audit_api_contract.py": 83.86,
-    "meta/tests/service/fulfillment/test_fulfillment_orchestration_wiring.py": 27.14
+    "meta/tests/service/fulfillment/test_fulfillment_orchestration_wiring.py": 27.14,
+    "meta/tests/tools/test_masterdata_relation_lint.py": 29.03
   }
 }

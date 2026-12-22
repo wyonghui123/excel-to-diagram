@@ -22,6 +22,7 @@ from typing import Any, Dict, Mapping, Optional
 from meta.core.collab_identity import (
     IdentityAliasConflict,
     LOCAL_SCOPE,
+    resolve_party_id,
     resolve_uid_alias,
     retire_uid_alias,
     write_uid_alias,
@@ -1071,31 +1072,6 @@ def _clear_merged_into(ds, table: str, row_id: Any) -> None:
         'UPDATE parties SET merged_into_party_id = NULL WHERE id = ?',
         [row_id], 'parties', ds)
     ds.execute(sql, params)
-
-
-def resolve_party_id(ds, party_id: Any, max_hops: int = 5):
-    """读路径统一：沿 merged_into_party_id 解析到当前目标 party id。"""
-    if party_id in (None, ''):
-        return None
-    current = party_id
-    seen = set()
-    for _ in range(max_hops):
-        if current in seen:
-            break
-        seen.add(current)
-        if not _column_present(ds, 'parties', 'merged_into_party_id'):
-            break
-        rows = _try_query(
-            ds,
-            'SELECT merged_into_party_id FROM parties WHERE id = ? LIMIT 1',
-            [current])
-        if not rows:
-            break
-        next_id = rows[0].get('merged_into_party_id')
-        if next_id in (None, ''):
-            break
-        current = next_id
-    return current
 
 
 def _record_merged_into(ds, plan: Dict[str, Any]) -> bool:
