@@ -49,6 +49,21 @@
       <span v-if="errorFixHint(simulateError)" data-test="fix-hint">{{ errorFixHint(simulateError) }}</span>
     </div>
 
+    <div v-if="bulkEditableHeadFields.length && groups.length" class="doc-flow-qty-plan__bulk" data-test="group-bulk-head">
+      <label v-for="field in bulkEditableHeadFields" :key="field.field">
+        <span>批量填充 {{ field.label || field.field }}</span>
+        <input
+          :type="inputType(field)"
+          :value="bulkHead[field.field] ?? ''"
+          :data-test="`bulk-head-${field.field}`"
+          @input="onBulkHeadInput(field, $event)"
+        >
+      </label>
+      <button type="button" data-test="bulk-head-apply" @click="applyBulkHead">
+        应用到所有包含组
+      </button>
+    </div>
+
     <div v-if="groups.length" class="doc-flow-qty-plan__groups" data-test="qty-groups">
       <section
         v-for="group in groups"
@@ -130,6 +145,7 @@ const emit = defineEmits(['payload-change', 'state-change'])
 
 const entries = ref([])
 const groupOverrides = reactive({})
+const bulkHead = reactive({})
 const partialConfirmed = ref(false)
 const simulation = ref(null)
 const loading = ref(false)
@@ -212,6 +228,36 @@ function editableHeadFieldsComputed() {
 
 const editableHeadFields = computed(editableHeadFieldsComputed)
 const canOverrideHead = computed(() => editableHeadFieldsComputed().length > 0)
+
+const splitFieldNames = computed(() => {
+  const keys = new Set()
+  for (const group of (simulation.value?.groups || [])) {
+    for (const field of Object.keys(group.split_key_values || {})) keys.add(field)
+  }
+  return keys
+})
+
+// 共享头字段（非 split 分组差异字段）可顶部批量填充到所有包含组
+const bulkEditableHeadFields = computed(() => editableHeadFields.value
+  .filter((field) => !splitFieldNames.value.has(field.field)))
+
+function onBulkHeadInput(field, event) {
+  bulkHead[field.field] = event.target.value
+}
+
+function applyBulkHead() {
+  const patch = {}
+  for (const field of bulkEditableHeadFields.value) {
+    const value = bulkHead[field.field]
+    if (value === undefined || value === null || String(value).trim() === '') continue
+    patch[field.field] = value
+  }
+  if (!Object.keys(patch).length) return
+  for (const group of groups.value) {
+    if (group.excluded) continue
+    setOverride(group.group_key, { head: { ...patch } })
+  }
+}
 
 function inputType(field) {
   const t = String(field?.type || '').toLowerCase()
@@ -403,6 +449,26 @@ defineExpose({ recompute, payload, groupOverrides })
     display: flex;
     align-items: center;
     gap: 4px;
+  }
+}
+
+.doc-flow-qty-plan__bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--color-bg-secondary, #f5f5f5);
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  input {
+    width: 120px;
   }
 }
 
