@@ -295,6 +295,15 @@ def derive_batch(app_ds, platform_ds, rule_id: str, items: List[Dict[str, Any]],
             "RULE_DEPRECATED",
             f"规则 '{rule_id}' 已停用（deprecated 停新不禁旧，历史边不受影响）",
         )
+    # [L25 S9-2c 收口] 逆向规则不走正向批量派生（防绕过结构化追加原语写 normal 边）
+    edge_kind = str(rule.get("edge_kind") or "normal").strip() or "normal"
+    if edge_kind != "normal":
+        raise DocFlowDeriveError(
+            "DOC_FLOW_REVERSAL_BATCH_UNSUPPORTED",
+            "规则 '%s' 的 edge_kind=%s 不支持批量派生/正向 /derive；"
+            "红字/部分冲销须经 /api/v2/doc-flow/adjust/apply 按原边逐条追加"
+            % (rule_id, edge_kind),
+        )
 
     source_obj = registry.get(rule["source_bo"])
     head_obj = registry.get(rule["target_bo"])

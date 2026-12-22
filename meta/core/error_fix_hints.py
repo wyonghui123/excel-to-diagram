@@ -237,6 +237,10 @@ FIX_HINTS = {
         'fix_hint': '逆向事实追加失败且事务已回滚；请检查原边状态/身份列/数量守恒后重试。',
         'see_also': ['meta/core/doc_flow_reversal.py'],
     },
+    'DOC_FLOW_REVERSAL_BATCH_UNSUPPORTED': {
+        'fix_hint': '红字/部分冲销规则不支持批量 /derive；请使用 /api/v2/doc-flow/adjust/apply 按原边逐条追加。',
+        'see_also': ['meta/core/doc_flow_batch_engine.py'],
+    },
     'DOC_FLOW_ADJUST_ACTION_INVALID': {
         'fix_hint': '调整动作仅支持 increase（normal 规则）或 decrease（red_ink/counter 规则）；请核对规则 edge_kind。',
         'see_also': ['meta/services/doc_flow_service.py'],

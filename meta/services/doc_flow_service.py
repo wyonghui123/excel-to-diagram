@@ -92,6 +92,8 @@ _ENGINE_ERROR_MAP = {
     "DOC_FLOW_FORBIDDEN": ("DOC_FLOW_FORBIDDEN", 403),
     "RED_ORIG_NOT_ACTIVE_NORMAL": (
         "DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED", 409),
+    "DOC_FLOW_REVERSAL_BATCH_UNSUPPORTED": (
+        "DOC_FLOW_REVERSAL_BATCH_UNSUPPORTED", 409),
 }
 
 
@@ -336,9 +338,12 @@ class DocFlowService:
             "COALESCE(c.consumed_qty, 0) AS consumed_qty",
         ] + ["s.{0} AS {0}".format(col) for col in display_cols]
 
+        # [L25 B2] 消耗视图 join 与 metrics 同租户谓词（防跨租户串数）
+        view_tenant_id = _current_tenant_id() or 1
         from_sql = (
             " FROM {table} s LEFT JOIN {view} c"
             " ON c.source_bo = ? AND c.source_item = ? AND c.pool = ?"
+            " AND c.tenant_id = ?"
             " AND c.source_id = CAST(s.{id_col} AS TEXT)"
         ).format(table=obj.table_name, view=DOC_FLOW_CONSUMED_VIEW,
                  id_col=id_field.db_column)
@@ -346,7 +351,7 @@ class DocFlowService:
         where = ["1 = 1"]
         params: List[Any] = [
             rule.get("source_bo"), source_item or "",
-            rule.get("pool") or "default",
+            rule.get("pool") or "default", view_tenant_id,
         ]
         if not include_zero_open:
             where.append(
@@ -1315,8 +1320,53 @@ class DocFlowService:
             except Exception as exc:
                 self._raise_mapped(exc)
         view = self._derive_view(rule, batch)
+        if rule.get("origin_ref_fields") or str(
+                rule.get("return_base_field") or "").strip():
+            self._audit_doc_flow(
+                "doc_flow.derive", rule, derived_by=derived_by,
+                trace_id=trace_id,
+                details={
+                    "action": "return_forward",
+                    "edge_kind": "normal",
+                    "origin_ref_fields": rule.get("origin_ref_fields") or {},
+                    "return_base_field": rule.get("return_base_field") or "",
+                    "target_ids": list((view.get("target") or {}).get("ids") or []),
+                    "writes": int((view.get("totals") or {}).get("written") or 0),
+                    "idempotent": False,
+                })
         self._emit_created_event(rule, view, trace_id, derived_by)
         return view
+
+    def _audit_doc_flow(self, action: str, rule: Dict[str, Any], *,
+                        derived_by: str, trace_id: str,
+                        details: Dict[str, Any]) -> None:
+        """[L25 U4-02/S9-2c] 审计复用 audit_logs：原边/新边/档位/锚/qty/pool/
+        下游阻断/idempotent；审计失败只记日志，不阻断已提交业务。"""
+        try:
+            rows = self.platform_ds.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' "
+                "AND name='audit_logs' LIMIT 1").fetchall()
+            if not rows:
+                return
+            from meta.core.audit_service import write_business_audit
+            extra = {
+                "actor": derived_by or "",
+                "tenant_id": _current_tenant_id() or 1,
+                "rule_id": rule.get("rule_id"),
+                "source_bo": rule.get("source_bo"),
+                "target_bo": rule.get("target_bo"),
+                "pool": rule.get("pool") or "default",
+                "trace_id": trace_id or "",
+            }
+            extra.update(details or {})
+            resource_id = str(
+                extra.get("new_edge_id") or extra.get("target_id") or
+                extra.get("rule_id") or "")
+            write_business_audit(
+                self.platform_ds, "doc_flow_edge", resource_id, action,
+                user_id=derived_by or "", extra=extra)
+        except Exception as exc:  # noqa: BLE001 - 审计不阻断业务
+            logger.warning("[DocFlow] 审计写入失败（不阻断）: %s", exc)
 
     def _emit_created_event(self, rule: Dict[str, Any], view: Dict[str, Any],
                             trace_id: str, derived_by: str) -> None:
@@ -1764,8 +1814,19 @@ class DocFlowService:
             if isinstance(raw_t, dict):
                 forward["target"] = {
                     k: v for k, v in raw_t.items() if k != "force"}
-            return self.derive(forward, derived_by=derived_by,
+            view = self.derive(forward, derived_by=derived_by,
                                trace_id=trace_id)
+            self._audit_doc_flow(
+                "doc_flow.adjust_apply", rule, derived_by=derived_by,
+                trace_id=trace_id,
+                details={
+                    "action": "increase",
+                    "edge_kind": "normal",
+                    "target_ids": list((view.get("target") or {}).get("ids") or []),
+                    "writes": int((view.get("totals") or {}).get("written") or 0),
+                    "idempotent": False,
+                })
+            return view
 
         if action not in ("decrease", "red_ink", "counter"):
             raise DocFlowServiceError(
@@ -1873,6 +1934,23 @@ class DocFlowService:
             },
             "writes": 0 if result.replay else 1,
         }
+        self._audit_doc_flow(
+            "doc_flow.adjust_apply", rule, derived_by=derived_by,
+            trace_id=trace_id,
+            details={
+                "action": action,
+                "edge_kind": view["adjust"]["edge_kind"],
+                "original_edge_id": view["adjust"]["original_edge_id"],
+                "new_edge_id": view["adjust"]["new_edge_id"],
+                "target_id": view["adjust"]["target_id"],
+                "biz_ref_type": view["adjust"]["biz_ref_type"],
+                "biz_ref_id": view["adjust"]["biz_ref_id"],
+                "quantity": qty,
+                "downstream_blockers": view["adjust"]["downstream_blockers"],
+                "forced": view["adjust"]["forced"],
+                "reason": view["adjust"]["reason"],
+                "idempotent": bool(result.replay),
+            })
         if not result.replay and result.target_id is not None:
             self._emit_created_event(
                 rule,

@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# ALLOW_RAW_SQL: 审计用例需构造最小 audit_logs 表以验证审计 details 写入。
 """[S9-2c/S9-3] 红字/部分冲销派生写路径 + 退货正向来源守卫验收。"""
 from __future__ import annotations
 
@@ -396,6 +397,104 @@ def test_adjust_apply_decrease_and_increase_paths(env):
             "sources": [{"source_id": 2, "quantity": 1}],
         })
     assert exc.value.code == "DOC_FLOW_ADJUST_ACTION_INVALID"
+
+
+def test_derive_batch_and_service_derive_reject_reversal_rules(env):
+    from meta.core.doc_flow_batch_engine import derive_batch
+    from meta.services.doc_flow_service import (
+        DocFlowService, DocFlowServiceError,
+    )
+    app_ds, platform_ds = env
+    _rule(platform_ds, "s9w-red", edge_kind="red_ink")
+    app_ds.insert("s9w_order_lines", {"id": 1, "qty": 10, "code": "A"})
+    with pytest.raises(DocFlowDeriveError) as exc:
+        derive_batch(app_ds, platform_ds, "s9w-red",
+                     [{"source_id": 1, "quantity": 1}])
+    assert exc.value.code == "DOC_FLOW_REVERSAL_BATCH_UNSUPPORTED"
+
+    service = DocFlowService(app_ds, platform_ds)
+    with pytest.raises(DocFlowServiceError) as exc:
+        service.derive({
+            "rule_id": "s9w-red",
+            "sources": [{"source_id": 1, "quantity": 1}],
+            "target": {"mode": "create"},
+        }, derived_by="tester")
+    assert exc.value.code == "DOC_FLOW_REVERSAL_BATCH_UNSUPPORTED"
+    assert _count(app_ds, "doc_flow_edges") == 0
+
+
+def _edge_payload(edge_id, tenant_id, quantity):
+    return {
+        "id": edge_id, "source_bo": SRC, "source_id": "1",
+        "source_item": "", "target_bo": HEAD,
+        "target_id": "T-{0}".format(tenant_id), "target_item": "",
+        "quantity": quantity, "quantity_sign": "normal",
+        "rule_id": "r-{0}".format(tenant_id),
+        "derived_at": "2026-12-22T10:00:00+08:00",
+        "derived_by": "test", "status": "active", "pool": "default",
+        "tenant_id": tenant_id, "edge_kind": "normal",
+        "reverses_edge_id": "", "biz_ref_type": "", "biz_ref_id": "",
+        "derive_key": "", "amount": 0, "currency": "", "unit": "",
+        "source_instance_id": "", "target_instance_id": "",
+    }
+
+
+def test_list_sources_tenant_predicate_isolates_consumed(env):
+    from meta.core.tenant_context import tenant_scope
+    from meta.services.doc_flow_service import DocFlowService
+    app_ds, platform_ds = env
+    _rule(platform_ds, "s9w-normal")
+    app_ds.insert("s9w_order_lines", {"id": 1, "qty": 100, "code": "A"})
+    app_ds.insert("doc_flow_edges", _edge_payload("e-t1", 1, 4))
+    app_ds.insert("doc_flow_edges", _edge_payload("e-t2", 2, 7))
+    service = DocFlowService(app_ds, platform_ds)
+    listed = service.list_sources("s9w-normal")
+    assert listed["items"][0]["consumed_qty"] == pytest.approx(4.0)
+    assert listed["items"][0]["open_qty"] == pytest.approx(96.0)
+    with tenant_scope(2):
+        listed2 = service.list_sources("s9w-normal")
+    assert listed2["items"][0]["consumed_qty"] == pytest.approx(7.0)
+
+
+def test_adjust_apply_writes_audit_details(env, monkeypatch):
+    from meta.services.doc_flow_service import DocFlowService
+    app_ds, platform_ds = env
+    platform_ds.execute("CREATE TABLE audit_logs (id INTEGER PRIMARY KEY)")
+    captured = []
+
+    def fake_write(data_source, object_type, object_id, action, **kwargs):
+        captured.append((object_type, object_id, action, kwargs))
+        return True
+
+    monkeypatch.setattr(
+        "meta.core.audit_service.write_business_audit", fake_write)
+    _rule(platform_ds, "s9w-normal")
+    app_ds.insert("s9w_order_lines", {"id": 1, "qty": 100, "code": "A"})
+    normal = derive(app_ds, platform_ds, "s9w-normal", 1, quantity=60)
+    _rule(platform_ds, "s9w-red", edge_kind="red_ink")
+    red_doc = app_ds.insert("s9w_deliveries", {"code": "RED-AUDIT"})
+    service = DocFlowService(app_ds, platform_ds)
+    service.adjust_apply({
+        "rule_id": "s9w-red", "action": "decrease",
+        "original_edge_id": normal.edge_id, "quantity": 5,
+        "target": {"mode": "append", "id": red_doc},
+    }, derived_by="auditor", trace_id="tr-1")
+    assert captured, "审计未写入"
+    object_type, object_id, action, kwargs = captured[-1]
+    assert object_type == "doc_flow_edge"
+    assert action == "doc_flow.adjust_apply"
+    extra = kwargs["extra"]
+    assert extra["rule_id"] == "s9w-red"
+    assert extra["original_edge_id"] == normal.edge_id
+    assert extra["edge_kind"] == "red_ink"
+    assert extra["biz_ref_type"] == "document"
+    assert extra["biz_ref_id"] == "s9w_delivery:{0}".format(red_doc)
+    assert extra["quantity"] == pytest.approx(5.0)
+    assert extra["pool"] == "default"
+    assert extra["downstream_blockers"] == []
+    assert extra["idempotent"] is False
+    assert extra["trace_id"] == "tr-1"
+    assert extra["actor"] == "auditor"
 
 
 def test_adjust_apply_force_requires_reason_and_blocks_downstream(env):

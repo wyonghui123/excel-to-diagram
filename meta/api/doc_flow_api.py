@@ -888,6 +888,20 @@ def trace_route():
     return _trace_view()
 
 
+@doc_flow_bp.route('/metrics/snapshot', methods=['GET'])
+@login_required
+def metrics_snapshot_route():
+    """[L25 B3] 指标声明只读规范化快照 + base_hash（无租户覆盖）。"""
+    from meta.core.doc_flow_metrics import (
+        DocFlowMetricsError, metrics_declaration_snapshot,
+    )
+    try:
+        data = metrics_declaration_snapshot()
+    except DocFlowMetricsError as error:
+        return _fail(error.code, error.message, error.status)
+    return _ok(data)
+
+
 @doc_flow_bp.route('/metrics/query', methods=['POST'])
 @login_required
 def metrics_query_route():
