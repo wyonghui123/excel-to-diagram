@@ -51,6 +51,11 @@ approval:
     approve: performance_review.approve
     reject: performance_review.reject
 
+org_scope:
+  mode: direct
+  field: org_id
+  write_check: true
+
 fields:
   - id: id
     name: ID

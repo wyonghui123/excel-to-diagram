@@ -33,7 +33,7 @@ def test_rebate_contract_service_matches_yaml():
 
 
 def test_rebate_contract_rules_subset_of_transitions():
-    """rules 是 state_machine_loader 的真源；expire 为系统动作，只声明在 transitions。"""
+    """rules 是 state_machine_loader 的真源；每条 transition（含 expire 系统动作）均有对应规则。"""
     data = load_declaration('rebate_contract') or {}
     declared = _yaml_transitions('rebate_contract')
     actions = set()
@@ -45,7 +45,8 @@ def test_rebate_contract_rules_subset_of_transitions():
         assert action in declared, action
         assert frozenset(rule.get('from_states') or ()) == declared[action][0], action
         assert str(rule.get('to_state')) == declared[action][1], action
-    assert 'expire' in declared and 'expire' not in actions
+    assert 'expire' in declared and 'expire' in actions
+    assert actions == set(declared)
 
 
 def test_task_group_service_matches_yaml():

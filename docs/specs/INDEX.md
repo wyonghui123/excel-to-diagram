@@ -6,7 +6,7 @@
 
 ## （根目录） (493)
 
-- [组织域统一模型实施规格（OD-P0 ~ OD-P4）](spec-org-domain-unification-2026-12-18.md) · 1143 行 · 2026-12-22
+- [组织域统一模型实施规格（OD-P0 ~ OD-P4）](spec-org-domain-unification-2026-12-18.md) · 1144 行 · 2026-12-22
 - [主数据身份与角色模型单一事实规格（Identity & Role SSOT，2026-12-22）](spec-masterdata-identity-role-ssot-2026-12-22.md) · 729 行 · 2026-12-22
 - [企业级主数据治理与跨域边界实施规格（EM-P0 / EM-P1）](spec-masterdata-enterprise-followup-2026-12-18.md) · 696 行 · 2026-12-22
 - [主数据对象模型单一事实实施规格（Domain SSOT，2026-12-22）](spec-masterdata-domain-ssot-2026-12-22.md) · 378 行 · 2026-12-22

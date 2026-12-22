@@ -50,6 +50,11 @@ audit:
   dissociate:
     enabled: true
 
+org_scope:
+  mode: direct
+  field: provider_org_id
+  write_check: true
+
 fields:
   - id: id
     name: ID

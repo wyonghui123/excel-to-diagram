@@ -143,7 +143,7 @@ repos:
         entry: python -m meta.tools.legacy_registry --check
         language: system
         pass_filenames: false
-        files: ^(meta/config/org_domain\.yaml|meta/generated/legacy_registry\.json|meta/tools/legacy_registry\.py|meta/core/legacy_registry\.py)$
+        files: ^(meta/config/(org|identity)_domain\.yaml|meta/generated/legacy_registry\.json|meta/tools/legacy_registry\.py|meta/core/legacy_registry\.py)$
         stages: [pre-commit]
 
       # 8b. UI 视图配置校验（F4）：结构 / widget 词表 / 字段引用
@@ -165,7 +165,7 @@ repos:
         entry: python -m meta.tools.ssot_lint --fast
         language: system
         pass_filenames: false
-        files: ^(meta/schemas/(org.*|employee)\.ya?ml|meta/core/(org_domain|org_guards|guard_registry|transition_engine|yaml_loader|declaration_(schema|consumers))\.py|meta/tools/(ssot_lint|metadata_model_lint|org_model_lint|validate_ui_view_config|declaration_gate|org_domain|masterdata_relation_lint)\.py|meta/migrations/v\d+__.*(enums|employee_master).*\.py)$
+        files: ^(meta/schemas/.*\.ya?ml|meta/config/(org|identity)_domain\.yaml|meta/core/(org_domain|org_guards|guard_registry|transition_engine|yaml_loader|declaration_(schema|consumers)|legacy_registry)\.py|meta/tools/(ssot_lint|metadata_model_lint|org_model_lint|validate_ui_view_config|declaration_gate|org_domain|masterdata_relation_lint|legacy_registry)\.py|meta/migrations/v\d+__.*(enums|employee_master).*\.py)$
         stages: [pre-commit]
 
       # 9. docs/specs 索引重生（438 篇；只在 specs 变更时跑，约 0.3s）

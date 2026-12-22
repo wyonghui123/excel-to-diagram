@@ -67,3 +67,37 @@ exemptions:
     reason: 统一交付头承载出站/入站/调拨三向，org_id 库存组织、purchase_org_id 采购组织、inventory_org_id 收货组织、transit_org_id 在途组织均为参与方，行归属由单据链（订单/收货）派生
   - object: purchase_receipt_delivery
     reason: 采购收货-交付写锚关联表，org_id / purchase_org_id / inventory_org_id 均为写锚参与方组织，行归属随 delivery 与收货链派生
+
+  # ── 组织域自身配置/历史/层级（非业务行归属） ──
+  - object: org_entity_version
+    reason: 组织实体历史版本表，org_id 为被记录的组织实体 ID，属于组织域自身主数据历史，不参与业务行级组织边界
+  - object: org_functions
+    reason: 组织职能登记表，org_id 为被登记职能的组织，属于组织域自身配置，不参与业务行级组织边界
+  - object: org_hierarchy_node
+    reason: 组织层级节点表，org_id / parent_org_id 为层级结构引用，属于组织域辅助结构，不参与业务行级组织边界
+  - object: org_role_assignment
+    reason: 组织角色分配表，org_id 为被授权组织实体，属于组织域自身配置，不参与业务行级组织边界
+
+  # ── HCM 适用范围配置 ──
+  - object: calibration_session
+    reason: 校准场次，scope_org_id 为参与校准的评审组织范围（空=全周期），属于场次适用范围配置而非行归属组织
+  - object: performance_cycle
+    reason: 绩效周期，org_id 为适用组织范围（空=全公司），属于周期配置而非行归属组织
+
+  # ── 费控配置/支付 ──
+  - object: expense_budget
+    reason: 预算定义配置，org_id 仅在 budget_type=org 时填写，属于预算配置而非业务行归属
+  - object: expense_policy
+    reason: 报销政策配置，org_id 为便捷组织引用，实际适用范围由 scope_type/scope_id 决定，属于配置数据
+  - object: expense_payment
+    reason: 共享服务付款指令，provider_org_id 为承接组织快照（空=目录项默认），claim_id 对纯预支付款用 0 占位，按规格不做强制 org_scope
+
+  # ── 信用/决策配置与查询维度 ──
+  - object: customer_credit_profile
+    reason: 客户信用档案，sales_org_id 为销售组织维度（空=全局档案），属于主数据维度而非行级数据归属
+  - object: customer_credit_check_log
+    reason: 信用检查决策快照，sales_org_id 为查询维度，属于不可变审计日志而非行归属组织
+  - object: customer_credit_release_request
+    reason: 信用释放审批请求，sales_org_id 为可空查询维度，属于审批缓存数据而非行归属组织
+  - object: decision_variant
+    reason: 决策变体配置，scope_org_id 为作用域定制轴（空=通配），属于配置数据而非行归属组织
