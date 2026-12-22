@@ -222,6 +222,7 @@ relations:
     target_field: id
     cardinality: N:1
     description: 所属调拨发货单引用（真外键）
+    enforcement: application
   - id: transfer_shipment_line_to_order_line
     name: 调拨行
     type: reference

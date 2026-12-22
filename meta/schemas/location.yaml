@@ -285,6 +285,7 @@ fields:
   # SAP Storage Location 挂 Plant 的口径）。空值 = 共享 / 未归属，
   # 调拨与收货的库位归属校验据此放行（见 transfer_order_guard / receipt_service）。
   - id: org_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 所属组织
     type: integer
     db_column: org_id

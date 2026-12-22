@@ -443,6 +443,7 @@ relations:
     description: 一个枚举类型包含多个枚举值
     semantics:
       meaning: 枚举类型与枚举值的关系
+    enforcement: virtual
 
 # ============================================
 # 9 模式 UI 测试配置 (auto-completed by enrich_schemas.py)

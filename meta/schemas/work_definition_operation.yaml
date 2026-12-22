@@ -361,6 +361,7 @@ fields:
       fieldGroupPosition: 110
 
   - id: source_standard_operation_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 来源标准工序
     type: integer
     db_column: source_standard_operation_id

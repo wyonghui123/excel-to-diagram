@@ -7,10 +7,10 @@
   - 任意声明了关系契约扩展键（enforcement / role_constraint / target_constraint /
     merge_policy / merge_exempt_reason）的关系。
 
-规则：
+规则（IDR-REL-01..05 结构判定已委托 relation_contract，仅保留旧规则 ID 兼容）：
   IDR-REL-01 关系 target 必须存在；source/target 字段必须存在
-  IDR-REL-02 cardinality 必须为合法字符串枚举（N:1 / 1:N / 1:1 / N:N）
-  IDR-REL-03 enforcement 仅允许 database / application
+  IDR-REL-02 cardinality 必须为合法字符串枚举（canonical N:1 / 1:N / 1:1 / N:M）
+  IDR-REL-03 enforcement 仅允许 database / application / virtual（virtual 禁 source_field）
   IDR-REL-04 role_constraint / target_constraint 结构合法且目标字段存在
   IDR-REL-05 merge_policy 合法（或显式 merge_exempt_reason）
   IDR-REL-06 身份对象必备关系声明 / 快照字段来源 / resource 主体 guard
@@ -58,8 +58,8 @@ IDENTITY_SNAPSHOT_FIELDS = {
     'employee': ('name',),
     'user': ('display_name',),
 }
-VALID_CARDINALITIES = frozenset({'N:1', '1:N', '1:1', 'N:N'})
-VALID_ENFORCEMENTS = frozenset({'database', 'application'})
+VALID_CARDINALITIES = frozenset({'N:1', '1:N', '1:1', 'N:M'})
+VALID_ENFORCEMENTS = frozenset({'database', 'application', 'virtual'})
 VALID_MERGE_POLICIES = frozenset({
     'redirect', 'account_relation', 'relation_dedupe', 'person_extension',
     'role_via_subject', 'preserve_history', 'exempt',
@@ -149,79 +149,67 @@ def _check_constraint(
                              '%s 需要 value 或非空 values' % name, field))
 
 
+def _legacy_rule_for(item: Dict[str, Any]) -> str:
+    """REL-C 规则 → 旧 IDR-REL 规则 ID 兼容映射（IDR-REL-06/07/08 保留）。"""
+    code = str(item.get('code') or '')
+    message = str(item.get('message') or '')
+    if code == 'REL-C-02':
+        return 'IDR-REL-03' if 'enforcement' in message else 'IDR-REL-02'
+    if code == 'REL-C-04':
+        return 'IDR-REL-04'
+    if code in ('REL-C-05', 'REL-C-08', 'REL-C-12', 'REL-C-13'):
+        return 'IDR-REL-03'
+    if code == 'REL-C-09':
+        return 'IDR-REL-05'
+    return 'IDR-REL-01'
+
+
 def lint_relations(root: Optional[Path] = None,
                    schemas: Optional[Dict[str, Dict[str, Any]]] = None
                    ) -> List[Dict[str, str]]:
+    """结构规则委托共享 relation_contract，输出旧 IDR-REL-01..05 兼容 ID。"""
+    from meta.core import relation_contract as relation_contract
     root = Path(root or Path(__file__).resolve().parents[2])
     if schemas is None:
-        schemas = load_schemas(root)
+        schemas = relation_contract.load_schema_documents(root)
+    else:
+        aspects = relation_contract.load_aspects(root)
+        schemas = {
+            str(object_id): relation_contract.merge_aspect_fields(
+                schema, aspects)
+            for object_id, schema in schemas.items()
+            if isinstance(schema, dict)}
+    scope_objects = set(IDENTITY_OBJECTS)
+    for object_id, schema in schemas.items():
+        for relation in schema.get('relations') or ():
+            if isinstance(relation, dict) and set(relation) & EXTENDED_RELATION_KEYS:
+                scope_objects.add(object_id)
+                break
+    raw_issues: List[Dict[str, Any]] = []
+    for object_id in sorted(scope_objects & set(schemas)):
+        raw_issues.extend(relation_contract.validate_relation_local(
+            schemas[object_id], object_id))
+    raw_issues.extend(relation_contract.validate_relation_graph(schemas))
     issues: List[Dict[str, str]] = []
-    for object_id, schema in sorted(schemas.items()):
-        fields = _fields(schema)
-        seen_ids: set = set()
-        for index, relation in enumerate(schema.get('relations') or []):
-            if not isinstance(relation, dict):
-                continue
-            relation_id = str(relation.get('id') or 'relations[%d]' % index)
-            extended = bool(set(relation) & EXTENDED_RELATION_KEYS)
-            if object_id not in IDENTITY_OBJECTS and not extended:
-                continue
-            if relation_id in seen_ids:
-                issues.append(_issue('IDR-REL-01', object_id, relation_id,
-                                     '关系 id 重复'))
-            seen_ids.add(relation_id)
-
-            target = str(relation.get('target') or relation.get('target_object') or '')
-            target_schema = schemas.get(target)
-            if not target:
-                issues.append(_issue('IDR-REL-01', object_id, relation_id,
-                                     '缺少 target'))
-            elif target_schema is None:
-                issues.append(_issue('IDR-REL-01', object_id, relation_id,
-                                     'target 对象不存在: %s' % target))
-            target_field = str(relation.get('target_field') or 'id')
-            if target_schema is not None and target_field not in _fields(target_schema):
-                issues.append(_issue(
-                    'IDR-REL-01', object_id, relation_id,
-                    'target_field=%s 不存在于目标对象 %s' % (target_field, target),
-                    target_field))
-            source_field = str(relation.get('source_field') or '')
-            if source_field and source_field not in fields:
-                issues.append(_issue(
-                    'IDR-REL-01', object_id, relation_id,
-                    'source_field=%s 不存在于源对象' % source_field, source_field))
-
-            cardinality = relation.get('cardinality')
-            if not isinstance(cardinality, str) \
-                    or cardinality not in VALID_CARDINALITIES:
-                issues.append(_issue(
-                    'IDR-REL-02', object_id, relation_id,
-                    'cardinality 必须为合法字符串枚举（实际 %r）' % (cardinality,)))
-
-            enforcement = relation.get('enforcement', 'database')
-            if enforcement not in VALID_ENFORCEMENTS:
-                issues.append(_issue(
-                    'IDR-REL-03', object_id, relation_id,
-                    'enforcement 非法: %r' % (enforcement,)))
-
-            _check_constraint('IDR-REL-04', object_id, relation_id,
-                              'role_constraint', relation.get('role_constraint'),
-                              target_schema, issues)
-            _check_constraint('IDR-REL-04', object_id, relation_id,
-                              'target_constraint', relation.get('target_constraint'),
-                              target_schema, issues)
-
-            policy = str(relation.get('merge_policy') or '')
-            exempt = str(relation.get('merge_exempt_reason') or '')
-            if policy and policy not in VALID_MERGE_POLICIES:
-                issues.append(_issue(
-                    'IDR-REL-05', object_id, relation_id,
-                    'merge_policy 非法: %s' % policy))
-            if target in PARTY_TARGETS and not policy and not exempt:
-                issues.append(_issue(
-                    'IDR-REL-05', object_id, relation_id,
-                    '指向 %s 的关系必须声明 merge_policy 或 merge_exempt_reason'
-                    % target))
+    seen = set()
+    for item in raw_issues:
+        if str(item.get('severity') or 'error').lower() != 'error':
+            continue
+        object_id = str(item.get('object') or '')
+        if object_id not in scope_objects:
+            continue
+        code = str(item.get('code') or '')
+        if code in ('REL-C-10', 'REL-C-11', 'REL-C-14'):
+            continue
+        relation_id = str(item.get('relation') or '')
+        message = '[%s] %s' % (code, item.get('message') or '')
+        field = str(item.get('field') or '')
+        key = (object_id, relation_id, field, message)
+        if key in seen:
+            continue
+        seen.add(key)
+        issues.append(_issue(_legacy_rule_for(item), object_id,
+                             relation_id, message, field))
     return issues
 
 

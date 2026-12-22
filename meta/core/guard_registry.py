@@ -931,27 +931,30 @@ def relation_target_exists(ctx: GuardContext) -> GuardResult:
         return GuardResult.fail(
             '%s 的关系目标表/列声明非法' % source_field,
             source_field, GET_RELATION_MISSING)
-    # [MD-IDR 2026-12-22] 关系契约 role_constraint：目标行需满足角色/类型值。
+    # [REL-C-13 2026-12-23] 关系契约约束：role_constraint + target_constraint 共用执行器
     where = '%s = ?' % target_field
     params: List[Any] = [value]
-    constraint = getattr(relation, 'role_constraint', None)
-    if isinstance(constraint, Mapping):
+    for constraint_name in ('role_constraint', 'target_constraint'):
+        constraint = getattr(relation, constraint_name, None)
+        if not isinstance(constraint, Mapping):
+            continue
         c_field = str(constraint.get('field') or '').strip()
-        if c_field:
-            if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', c_field):
-                return GuardResult.fail(
-                    '%s 的 role_constraint 字段声明非法' % source_field,
-                    source_field, GET_RELATION_MISSING)
-            values = constraint.get('values')
-            if values is None and constraint.get('value') is not None:
-                values = [constraint.get('value')]
-            if isinstance(values, (list, tuple)) and values:
-                where += ' AND %s IN (%s)' % (
-                    c_field, ', '.join('?' for _ in values))
-                params.extend(values)
-            elif constraint.get('value') is not None:
-                where += ' AND %s = ?' % c_field
-                params.append(constraint.get('value'))
+        if not c_field:
+            continue
+        if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', c_field):
+            return GuardResult.fail(
+                '%s 的 %s 字段声明非法' % (source_field, constraint_name),
+                source_field, GET_RELATION_MISSING)
+        values = constraint.get('values')
+        if values is None and constraint.get('value') is not None:
+            values = [constraint.get('value')]
+        if isinstance(values, (list, tuple)) and values:
+            where += ' AND %s IN (%s)' % (
+                c_field, ', '.join('?' for _ in values))
+            params.extend(values)
+        elif constraint.get('value') is not None:
+            where += ' AND %s = ?' % c_field
+            params.append(constraint.get('value'))
     row = _load_one(
         ctx,
         'SELECT 1 AS hit FROM %s WHERE %s LIMIT 1'

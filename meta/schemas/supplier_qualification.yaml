@@ -103,6 +103,7 @@ fields:
     ui: { widget: select, relation: vendor_account, clearable: true }
 
   - id: category_id
+    relation_exempt_reason: '资格范围品类目标对象未建模，暂以外部引用保存'
     name: 品类
     type: integer
     db_column: category_id
@@ -139,6 +140,7 @@ fields:
     ui: { widget: select, relation: org }
 
   - id: site_id
+    relation_exempt_reason: '资格范围站点目标对象未建模，暂以外部引用保存'
     name: 站点
     type: integer
     db_column: site_id
@@ -326,6 +328,7 @@ fields:
     ui: { widget: textarea, editable: false }
 
   - id: superseded_by_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 被替代为
     type: integer
     db_column: superseded_by_id
@@ -391,14 +394,6 @@ relations:
     target_field: id
     cardinality: N:1
     description: 供应商商务档案（可空）
-  - id: supplier_qualification_to_category
-    name: 品类
-    type: reference
-    target: category
-    source_field: category_id
-    target_field: id
-    cardinality: N:1
-    description: 资格 scope 品类
   - id: supplier_qualification_to_org
     name: 采购组织
     type: reference
@@ -407,14 +402,6 @@ relations:
     target_field: id
     cardinality: N:1
     description: 资格 scope 采购组织
-  - id: supplier_qualification_to_site
-    name: 站点
-    type: reference
-    target: site
-    source_field: site_id
-    target_field: id
-    cardinality: N:1
-    description: 资格 scope 站点（可空）
   - id: supplier_qualification_to_source_process
     name: 来源流程
     type: reference

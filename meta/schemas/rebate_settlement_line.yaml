@@ -363,7 +363,7 @@ relations:
   - id: rebate_settlement_line_to_item
     name: 商品
     type: reference
-    target: items
+    target: item
     source_field: item_id
     target_field: id
     cardinality: N:1

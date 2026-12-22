@@ -143,6 +143,7 @@ fields:
       widget: select
 
   - id: target_id
+    relation_exempt_reason: '多态目标 ID，由 target_entity 判别（org/org_unit）'
     name: 目标ID
     type: integer
     db_column: target_id

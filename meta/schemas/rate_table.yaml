@@ -182,6 +182,7 @@ fields:
   #   （候选集口径走 org_sales_org 视图，与订单守卫同源）。
   #   deletion_policy 保持不变。
   - id: owner_org_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 归属组织
     type: integer
     db_column: owner_org_id
@@ -294,6 +295,7 @@ fields:
   # [SCM P0 2026-12-19] 采购价目表供应商 party（v325 建列）；仅 scope_bo=purchase_order 使用。
   #   客户专属价仍由 rate_record.keys.customer_account_id 表达。
   - id: supplier_party_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 供应商
     type: integer
     db_column: supplier_party_id
@@ -340,6 +342,7 @@ fields:
 
   # [SCM P0 2026-12-19] 溯源列（v325 建列，D13）：仅寻源授标服务写入，通用 BO 不得直写。
   - id: source_negotiation_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 溯源谈判
     type: integer
     db_column: source_negotiation_id

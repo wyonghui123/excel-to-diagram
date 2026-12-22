@@ -884,6 +884,7 @@ relations:
     target_field: id
     cardinality: N:1
     description: 收货行 trace（可空）
+    enforcement: application
   - id: vendor_invoice_line_to_invoice_line
     name: 原发票行
     type: reference

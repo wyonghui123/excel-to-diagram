@@ -41,6 +41,7 @@ fields:
     description: 技术主键
 
   - id: ancestor_id
+    relation_exempt_reason: '旧层级祖先节点列（frozen 对象，无 FK 约束）'
     name: 祖先组织
     type: integer
     db_column: ancestor_id
@@ -48,6 +49,7 @@ fields:
     description: 祖先人事组织 ID（org_units.id）
 
   - id: descendant_id
+    relation_exempt_reason: '旧层级后代节点列（frozen 对象，无 FK 约束）'
     name: 后代组织
     type: integer
     db_column: descendant_id

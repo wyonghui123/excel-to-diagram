@@ -93,6 +93,33 @@ class DeclarativeGuardInterceptor(Interceptor):
             if isinstance(item, Mapping) and action_matches(item, action)
         ]
         items.extend(self._state_guard_items(obj, context, action))
+        # [REL-C-13 2026-12-23] application/约束关系自动绑定关系目标守卫；
+        # 若已有针对同一 relation_id 的显式声明则去重，不重复执行。
+        if action in ('crud_create', 'crud_update'):
+            explicit = {
+                str((item.get('params') or {}).get('relation_id') or '')
+                for item in items
+                if item.get('name') == 'relation_target_exists'
+                and isinstance(item.get('params'), Mapping)
+            }
+            for relation in getattr(obj, 'relations', None) or ():
+                if str(getattr(relation, 'enforcement', '') or 'database') \
+                        == 'virtual':
+                    continue
+                needs_guard = (
+                    str(getattr(relation, 'enforcement', '') or 'database')
+                    == 'application'
+                    or getattr(relation, 'role_constraint', None)
+                    or getattr(relation, 'target_constraint', None))
+                relation_id = str(getattr(relation, 'id', '') or '')
+                if not needs_guard or not relation_id or relation_id in explicit:
+                    continue
+                items.append({
+                    'name': 'relation_target_exists',
+                    'params': {'relation_id': relation_id},
+                    'actions': ['crud_create', 'crud_update'],
+                })
+                explicit.add(relation_id)
         return items
 
     @staticmethod

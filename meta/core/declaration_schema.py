@@ -768,6 +768,18 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
                         'relation_constraint', raw, source=source,
                         prefix='relations[{0}].{1}'.format(index, nested)))
 
+    # [REL-C 2026-12-23] 关系声明 local 校验（单一实现 relation_contract）
+    from meta.core import relation_contract as _relation_contract
+    for item in _relation_contract.validate_relation_local(
+            data, str(data.get('id') or '')):
+        if str(item.get('severity') or 'error').lower() != 'error':
+            continue
+        issues.append(DeclarationIssue(
+            level=ERROR,
+            path='relations[{0}]'.format(item.get('relation') or ''),
+            message='[{0}] {1}'.format(item.get('code'), item.get('message')),
+            key='relations', source=source))
+
     # [MD-IDR 2026-12-22] 字段只读快照来源声明
     for index, field in enumerate(_as_list(data.get('fields'))):
         if not isinstance(field, Mapping) or 'snapshot_source' not in field:

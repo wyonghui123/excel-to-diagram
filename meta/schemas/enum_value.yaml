@@ -453,6 +453,7 @@ relations:
     description: 枚举值归属的枚举类型
     semantics:
       meaning: 枚举值与枚举类型的关系
+    enforcement: virtual
 
 indexes:
   - name: uidx_enum_values_type_code

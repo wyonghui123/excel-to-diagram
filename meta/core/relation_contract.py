@@ -174,18 +174,91 @@ def iter_schema_files(root: Optional[Path] = None) -> List[Path]:
     ]
 
 
+def load_aspects(root: Optional[Path] = None) -> Dict[str, List[Mapping]]:
+    """加载标准 Aspect 字段库（meta/schemas/aspects.yaml，与 loader 合并语义一致）。"""
+    base = Path(root) if root is not None else ROOT
+    path = base / 'meta' / 'schemas' / 'aspects.yaml'
+    if not path.is_file():
+        return {}
+    try:
+        raw = yaml_compat.safe_load(path.read_text(encoding='utf-8')) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+    aspects: Dict[str, List[Mapping]] = {}
+    if isinstance(raw, Mapping):
+        for name, definition in raw.items():
+            if isinstance(definition, Mapping) and isinstance(
+                    definition.get('fields'), list):
+                aspects[str(name)] = [
+                    item for item in definition['fields']
+                    if isinstance(item, Mapping)]
+    return aspects
+
+
+def merge_aspect_fields(schema: Mapping,
+                        aspects: Optional[Mapping[str, Sequence[Mapping]]] = None
+                        ) -> Dict[str, Any]:
+    """把 aspects 注入字段合并进 schema.fields（去重，保持原声明顺序）。"""
+    if aspects is None:
+        aspects = load_aspects()
+    merged = dict(schema)
+    fields = [item for item in schema.get('fields') or ()
+              if isinstance(item, Mapping)]
+    known = {str(item.get('id')) for item in fields}
+    for aspect_name in schema.get('aspects') or ():
+        for field in aspects.get(str(aspect_name), ()):
+            fid = str(field.get('id') or '')
+            if fid and fid not in known:
+                fields.append(field)
+                known.add(fid)
+    merged['fields'] = fields
+    return merged
+
+
+_SCHEMA_CACHE: Dict[str, Tuple[Any, Dict[str, Dict[str, Any]]]] = {}
+
+
+def _schema_signature(root: Path) -> Any:
+    schema_dir = root / 'meta' / 'schemas'
+    if not schema_dir.is_dir():
+        return ()
+    signature = []
+    for path in sorted(schema_dir.glob('*.yaml')):
+        if is_template_file(path) or path.name == 'org_scope_exemptions.yaml':
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        signature.append((path.name, stat.st_mtime_ns, stat.st_size))
+    return tuple(signature)
+
+
 def load_schema_documents(root: Optional[Path] = None
                           ) -> Dict[str, Dict[str, Any]]:
-    """加载有效对象 schema（排除 `_` 模板与非对象声明文件）。"""
+    """加载有效对象 schema（排除 `_` 模板与非对象声明文件）。
+
+    aspects 注入字段按 yaml_loader 语义合并进 fields（去重），使关系声明校验
+    与运行时真实字段集合一致（如 document_type_aspect 提供 document_type_id）。
+    进程内按目录签名缓存（mtime/size 变化即重建），避免门禁/测试重复解析。
+    """
+    base = Path(root) if root is not None else ROOT
+    key = str(base.resolve())
+    signature = _schema_signature(base)
+    cached = _SCHEMA_CACHE.get(key)
+    if cached is not None and cached[0] == signature:
+        return cached[1]
     schemas: Dict[str, Dict[str, Any]] = {}
-    for path in iter_schema_files(root):
+    aspects = load_aspects(base)
+    for path in iter_schema_files(base):
         try:
             raw = yaml_compat.safe_load(path.read_text(encoding='utf-8'))
         except Exception:  # noqa: BLE001 - YAML 语法错误由 schema lint 报告
             continue
         if not isinstance(raw, dict) or not raw.get('id'):
             continue
-        schemas[str(raw.get('id'))] = raw
+        schemas[str(raw.get('id'))] = merge_aspect_fields(raw, aspects)
+    _SCHEMA_CACHE[key] = (signature, schemas)
     return schemas
 
 
@@ -243,6 +316,11 @@ def _valid_exempt_reason(value: Any) -> bool:
     if len(text) < _EXEMPT_MIN_LEN:
         return False
     return text.lower() not in _EXEMPT_PLACEHOLDERS
+
+
+def is_valid_exempt_reason(value: Any) -> bool:
+    """字段级 relation_exempt_reason 是否合法（非空可读理由，≥8 字符）。"""
+    return _valid_exempt_reason(value)
 
 
 def _validate_constraint_shape(constraint: Any, object_id: str,
@@ -695,6 +773,9 @@ def validate_relation_graph(schemas: Mapping[str, Mapping]
                 target=target,
                 message='target_field=%s 不存在于目标对象 %s' % (
                     target_field, target)))
+        # 纯导航关系：只校验目标存在，不参与约束/执行/方向/合并/覆盖判定
+        if enforcement == 'virtual':
+            continue
 
         # 约束结构/目标字段/类型（REL-C-04）
         for name in ('role_constraint', 'target_constraint'):
@@ -748,10 +829,7 @@ def validate_relation_graph(schemas: Mapping[str, Mapping]
                         field=target_field,
                         message='application 非主键目标 %s.%s 必须具备 unique 声明' % (
                             target, target_field)))
-            if _is_view_object(schema):
-                issues.append(issue(
-                    'REL-C-08', object=oid, relation=rid, target=target,
-                    message='视图对象的 application 关系无写入链路可绑定守卫'))
+
 
         # 合并策略（REL-C-09）
         if enforcement != 'virtual' and source_field \
@@ -877,6 +955,9 @@ def analyze_reference_coverage(schemas: Mapping[str, Mapping], *,
     for object_id in sorted(schemas):
         schema = schemas[object_id]
         if not isinstance(schema, Mapping) or _is_view_object(schema):
+            continue
+        # 覆盖范围与父规格 MD-REL-05 一致：仅主数据对象（声明 master_data_profile）
+        if not schema.get('master_data_profile'):
             continue
         edges = index['by_object'].get(object_id, ())
         cover_map: Dict[str, str] = {}

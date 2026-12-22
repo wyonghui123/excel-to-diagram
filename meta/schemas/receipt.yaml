@@ -976,6 +976,7 @@ relations:
     target_field: id
     cardinality: N:1
     description: 红字单 → 原单自引用（可空）
+    enforcement: application
 
 ui_view_config:
   # 菜单由 v186 / v187 迁移手工声明（procurement / goods-receipt-management）

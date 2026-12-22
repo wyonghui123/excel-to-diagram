@@ -747,6 +747,7 @@ relations:
   description: 服务模块归属的版本
   semantics:
     meaning: 服务模块与版本的层级关系
+  enforcement: virtual
 - id: sm_to_subdomain
   name: 归属子领域
   type: parent_child
@@ -755,6 +756,7 @@ relations:
   description: 服务模块归属的子领域
   semantics:
     meaning: 服务模块与子领域的层级关系
+  enforcement: virtual
 - id: sm_to_business_objects
   name: 包含业务对象
   type: parent_child
@@ -763,6 +765,7 @@ relations:
   description: 一个服务模块包含多个业务对象
   semantics:
     meaning: 服务模块与业务对象的层级关系
+  enforcement: virtual
 indexes:
 - name: uidx_service_modules_version_code
   fields:

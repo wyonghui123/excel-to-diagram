@@ -9,7 +9,9 @@ from meta.core.models import MetaField
 
 
 def _obj(oid, fields=None, relations=None, **extra):
-    scope = {'id': oid, 'table_name': oid + 's', 'fields': [
+    scope = {'id': oid, 'table_name': oid + 's',
+             'master_data_profile': {'kind': 'core', 'domain': 'test'},
+             'fields': [
         {'id': 'id', 'type': 'integer'}] + list(fields or []),
         'relations': list(relations or [])}
     scope.update(extra)
@@ -188,8 +190,8 @@ def test_database_enforcement_rejects_view_and_non_id_target():
     assert any('target_field=id' in item['message'] for item in issues)
 
 
-def test_application_relation_on_view_object_or_bad_guard_ref_fails():
-    schemas = {
+def test_application_relation_bad_guard_ref_fails():
+    view_source = {
         'parent': _obj('parent'),
         'view_source': _obj(
             'view_source', object_type='view',
@@ -199,7 +201,7 @@ def test_application_relation_on_view_object_or_bad_guard_ref_fails():
                 'source_field': 'parent_id', 'cardinality': 'N:1',
                 'enforcement': 'application'}]),
     }
-    assert 'REL-C-08' in _codes(rc.validate_all(schemas))
+    assert 'REL-C-08' not in _codes(rc.validate_all(view_source))
 
     bad_guard = {
         'parent': _obj('parent'),

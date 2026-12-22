@@ -770,6 +770,15 @@ indexes:
     name: ix_inspection_plans_instrument
 
 relations:
+  - id: inspection_plan_to_document_type
+    name: 单据类型
+    type: reference
+    target: type_definition
+    source_field: document_type_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 单据类型引用（document_type_aspect 注入字段，应用层校验）
   - id: inspection_plan_to_org
     name: 库存组织
     type: reference

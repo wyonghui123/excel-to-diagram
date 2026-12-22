@@ -531,6 +531,50 @@ def _run_org_pack(docs: Optional[Sequence[Tuple[str, Any]]],
     }
 
 
+def relation_contract_check(root: Path) -> Dict[str, Any]:
+    """REL-C-01..14 跨域关系契约检查（单一实现 meta.core.relation_contract）。"""
+    started = time.monotonic()
+    try:
+        from meta.core import relation_contract as rc
+        schemas = rc.load_schema_documents(root)
+        issues = rc.validate_all(schemas)
+        errors = [item for item in issues
+                  if str(item.get('severity') or 'error').lower() == 'error']
+        warnings = [item for item in issues if item not in errors]
+        summary = rc.summarize(issues)
+        error_messages = [
+            '{0}({1}) {2}.{3}.{4}: {5}'.format(
+                item.get('code') or '', item.get('error_code') or '',
+                item.get('object') or '',
+                item.get('relation') or '-', item.get('field') or '-',
+                item.get('message') or '')
+            for item in errors]
+        return {
+            'id': 'relation_contract',
+            'ok': not errors,
+            'duration_ms': int((time.monotonic() - started) * 1000),
+            'errors': error_messages,
+            'issues': errors,
+            'warnings': warnings,
+            'summary': summary,
+            'by_rule': summary.get('by_rule') or {},
+            'rules': [
+                dict(rule_id=rule_id, **rc.RULE_META.get(rule_id, {}),
+                     count=int((summary.get('by_rule') or {}).get(rule_id, 0)))
+                for rule_id in rc.RULES
+            ],
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {
+            'id': 'relation_contract',
+            'ok': False,
+            'duration_ms': int((time.monotonic() - started) * 1000),
+            'errors': ['%s: %s' % (type(exc).__name__, exc)],
+            'issues': [], 'warnings': [], 'summary': {}, 'by_rule': {},
+            'rules': [],
+        }
+
+
 def _run_identity_pack(root: Path) -> Dict[str, Any]:
     from meta.tools import masterdata_relation_lint
     issues = masterdata_relation_lint.collect_issues(root)
@@ -615,6 +659,9 @@ def run_report(root: Optional[Path] = None,
         if fast and check_id in fast_delegate_hooks:
             continue
         task_fns.append((check_id, lambda runner=runner, cid=check_id: run_in_process(cid, runner)))
+    if 'relation_contract' not in skipped:
+        task_fns.append(('relation_contract',
+                         lambda: relation_contract_check(root)))
     for check_id, argv in ARTIFACT_CHECKS:
         if check_id in skipped:
             continue

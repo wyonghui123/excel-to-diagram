@@ -373,7 +373,7 @@ relations:
     target: fulfillment_order
     source_field: fulfillment_order_id
     target_field: id
-    cardinality: 1:1
+    cardinality: "1:1"
     description: 履约单 1:1 提货头
   - id: fulfillment_pickup_to_location
     name: 提货点

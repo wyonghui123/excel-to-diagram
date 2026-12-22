@@ -841,17 +841,15 @@ class SchemaGenerator:
         return " ".join(parts)
     
     def _generate_foreign_key(self, relation: MetaRelation) -> Optional[str]:
-        """生成外键约束"""
-        if getattr(relation, "enforcement", "database") == "application":
-            return None  # 应用层引用（guard/孤儿巡检）不生成 DB FK
+        """生成外键约束（REL-C-12：只读声明真源，禁止写死语义/回退命名）。"""
+        if getattr(relation, "enforcement", "database") != "database":
+            return None  # application / virtual 关系不生成 DB FK
         if relation.cardinality not in ["N:1", "1:1"]:
             return None
-        
-        # 【2026-10-06】优先用显式 source_field 作 FK 列名；未声明时回退
-        #   {target_object}_id（保持既有 PARENT_CHILD 关系行为不变 —— 它们均未声明
-        #   source_field）。此前 source_field 被完全忽略，导致
-        #   "adjustments.original_result_id → calc_result" 只能推出 calc_result_id 的错误列。
-        fk_column = relation.source_field or "{0}_id".format(relation.target_object)
+        # [REL-C 2026-12-23] 禁止静默回退 {target_object}_id：必须显式声明 source_field
+        fk_column = getattr(relation, "source_field", "") or ""
+        if not fk_column:
+            return None
         # code 型关系（target_field != id）不生成 DDL 外键，由运行时守卫校验
         if getattr(relation, "target_field", None) not in (None, "", "id"):
             return None
@@ -1466,14 +1464,15 @@ class SchemaMigrator:
             if (relation.relation_type == RelationType.REFERENCE
                     and not relation.source_field):
                 continue
-            if getattr(relation, 'enforcement', 'database') == 'application':
-                continue  # 应用层引用不补 DB FK
+            if getattr(relation, 'enforcement', 'database') != 'database':
+                continue  # application / virtual 不补 DB FK
             if relation.cardinality not in ('N:1', '1:1'):
                 continue
             if getattr(relation, 'target_field', None) not in (None, '', 'id'):
                 continue  # code 型关系由运行时守卫校验，不建 DDL 外键
-            fk_column = relation.source_field or '{0}_id'.format(
-                relation.target_object)
+            fk_column = getattr(relation, 'source_field', '') or ''
+            if not fk_column:
+                continue  # [REL-C-12] 禁止静默回退 {target_object}_id
             if fk_column in actual:
                 continue
             target_obj = registry.get(relation.target_object)

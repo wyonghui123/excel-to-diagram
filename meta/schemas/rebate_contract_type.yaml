@@ -139,6 +139,7 @@ fields:
       widget: number
 
   - id: default_tax_code_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 默认税码
     type: integer
     db_column: default_tax_code_id
@@ -344,6 +345,7 @@ fields:
       widget: number
 
   - id: number_sequence_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 编号序列
     type: integer
     db_column: number_sequence_id

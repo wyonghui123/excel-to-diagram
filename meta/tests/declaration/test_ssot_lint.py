@@ -37,11 +37,15 @@ def test_fast_report_structure_and_skipped_artifacts():
     assert report["packs"]["org"]["ok"] is True
     assert report["packs"]["identity"]["ok"] is True
     assert report["summary"]["packs"] == 2
-    assert report["summary"]["checks"] == 5
+    assert report["summary"]["checks"] == 6
     assert report["summary"]["profile"] == "fast"
     assert {"sync_schema", "tenant_tables", "uid_type_codes",
             "party_merge_registry", "legacy_registry"} <= set(report["summary"]["skipped"])
-    assert all(item.get("skipped") is True for item in report["checks"])
+    by_id = {item["id"]: item for item in report["checks"]}
+    assert by_id["relation_contract"]["ok"] is True
+    assert all(item.get("skipped") is True
+               for item in report["checks"]
+               if item["id"] != "relation_contract")
     # 单一出口报告可完整 JSON 序列化（审计落盘）
     dumped = json.dumps(report, ensure_ascii=False)
     assert '"packs"' in dumped and '"checks"' in dumped
@@ -56,6 +60,7 @@ def test_fast_report_runs_metadata_checks_in_process(monkeypatch):
     report = ssot_lint.run_report(fast=True)
     assert report["ok"] is True, report["summary"]["failed"]
     checks = {item["id"]: item for item in report["checks"]}
+    assert checks["relation_contract"]["ok"] is True
     for check_id in ("ui_view_config", "declaration_gate", "org_domain"):
         assert checks[check_id]["ok"] is True
         assert checks[check_id]["errors"] == []

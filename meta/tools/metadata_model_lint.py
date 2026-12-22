@@ -110,27 +110,8 @@ STATE_MACHINE_EXEMPT: Dict[str, str] = {
     'org_entity_version': '历史版本快照状态，只读记录无迁移动作',
 }
 
-#: L-M8 外键列显式豁免（非视图对象，无 relation 声明且无 DDL FK 约束）
-FOREIGN_KEY_EXEMPT: Dict[Tuple[str, str], str] = {
-    ('org', 'manager_id'): '废弃兼容投影，由 org_role_assignment 单一写手派生',
-    ('org', 'default_inventory_location_id'): '库存域弱引用列（location 非组织域对象），无 FK 约束',
-    ('org_adjustment_item', 'target_id'): '多态目标 ID，由 target_entity 判别（org/org_unit）',
-    ('org_data_permission', 'org_id'): '权限映射表存量列，无数据库 FK 约束',
-    ('org_data_permission', 'resource_id'): '权限资源多态引用（资源域），无数据库 FK 约束',
-    ('org_entity_version', 'org_id'): '历史版本快照列（记录调整时 org 值），无 FK 约束',
-    ('org_entity_version', 'adjustment_item_id'): '历史版本来源调整单行引用（弱引用），无 FK 约束',
-    ('org_entity_version', 'parent_id'): '历史版本快照列（记录调整时 parent 值），无 FK 约束',
-    ('org_hierarchy', 'ancestor_id'): '旧层级祖先节点列（frozen 对象，无 FK 约束）',
-    ('org_hierarchy', 'descendant_id'): '旧层级后代节点列（frozen 对象，无 FK 约束）',
-    ('org_hierarchy_closure', 'hierarchy_id'): '闭包物化派生列（层级），由构建器维护',
-    ('org_hierarchy_closure', 'ancestor_id'): '闭包物化派生列（祖先节点），由构建器维护',
-    ('org_hierarchy_closure', 'descendant_id'): '闭包物化派生列（后代节点），由构建器维护',
-    ('org_hierarchy_node', 'org_id'): '树结构存储列（org 节点），由层级构建/校验维护',
-    ('org_hierarchy_node', 'parent_org_id'): '树结构存储列（父节点），由层级构建/校验维护',
-    ('org_hierarchy_version', 'adjustment_id'): '来源调整单弱引用列，无 FK 约束',
-    ('org_role_assignment', 'org_id'): '角色分配多态主体列（org/org_unit），无 FK 约束',
-    ('org_role_assignment', 'assignee_id'): '角色分配多态主体列（assignee_type 判别 employee/user）',
-}
+#: [REL-C 2026-12-23] L-M8 旧硬编码豁免已迁移至字段 relation_exempt_reason
+#: （18 条 org 字段豁免带理由落盘 schema，由共享 relation_contract 校验）。
 
 #: L-M8 必须声明非空 relations 的核心关系对象
 CORE_RELATION_OBJECTS = frozenset({'org_unit', 'org_member', 'org_functions'})
@@ -919,39 +900,46 @@ def _check_l7(docs: Sequence[Tuple[str, Dict[str, Any]]], col: _Collector) -> No
         col.add('L-M7', str(label), by_label.get(str(label), ''), where, message)
 
 
-def _check_l8(label: str, raw: Dict[str, Any], oid: str, col: _Collector) -> None:
-    """L-M8 外键列覆盖（relation source_field 或显式豁免）。"""
+def _check_l8(label: str, raw: Dict[str, Any], oid: str, col: _Collector,
+              aspects: Optional[Dict[str, Any]] = None) -> None:
+    """L-M8 外键列覆盖：结构校验委托 relation_contract，豁免取字段声明理由。"""
     if _is_view(raw):
         return
-    field_ids = _field_keys(raw)
-    relations = [r for r in raw.get('relations') or () if isinstance(r, dict)]
+    from meta.core import relation_contract as relation_contract
+    merged = relation_contract.merge_aspect_fields(raw, aspects or {}) \
+        if raw.get('aspects') else raw
+    for item in relation_contract.validate_relation_local(merged, oid):
+        if item.get('severity') == 'warning':
+            continue
+        field = str(item.get('field') or '')
+        if item.get('code') == 'REL-C-03' and field in _AUDIT_LINK_COLUMNS:
+            continue
+        col.add('L-M8', label, oid,
+                'relations.%s' % (item.get('relation') or ''),
+                '[%s] %s' % (item.get('code'), item.get('message')))
+    relations = [r for r in merged.get('relations') or () if isinstance(r, dict)]
     if oid in CORE_RELATION_OBJECTS and not relations:
         col.add('L-M8', label, oid, 'relations',
                 '核心关系对象 %s 不得删除 relations 声明' % oid)
+    field_ids = _field_keys(merged)
     covered: Set[str] = set()
     for index, relation in enumerate(relations):
-        where = 'relations[%d]' % index
         source_field = relation.get('source_field')
         if not isinstance(source_field, str) or not source_field:
-            col.add('L-M8', label, oid, where + '.source_field',
-                    'relation 缺 source_field')
-            continue
-        if source_field not in field_ids:
-            if source_field in _AUDIT_LINK_COLUMNS:
-                continue
-            col.add('L-M8', label, oid, where + '.source_field',
-                    'relation source_field %r 不存在于字段声明' % source_field)
             continue
         covered.add(source_field)
-        if not relation.get('target'):
-            col.add('L-M8', label, oid, where + '.target', 'relation 缺 target')
-    for field in _iter_fields(raw):
+        if source_field not in field_ids \
+                and source_field not in _AUDIT_LINK_COLUMNS:
+            col.add('L-M8', label, oid,
+                    'relations[%d].source_field' % index,
+                    'relation source_field %r 不存在于字段声明' % source_field)
+    for field in _iter_fields(merged):
         fid = _field_id(field)
         if not fid.endswith('_id') or fid in covered:
             continue
-        reason = FOREIGN_KEY_EXEMPT.get((oid, fid))
-        if reason:
-            col.exempt('L-M8', oid, reason, 'fields.%s' % fid)
+        reason = field.get('relation_exempt_reason')
+        if relation_contract.is_valid_exempt_reason(reason):
+            col.exempt('L-M8', oid, str(reason).strip(), 'fields.%s' % fid)
             continue
         col.add('L-M8', label, oid, 'fields.%s' % fid,
                 '外键列 %r 未被任何 relation.source_field 覆盖且未登记豁免' % fid)
@@ -960,6 +948,8 @@ def _check_l8(label: str, raw: Dict[str, Any], oid: str, col: _Collector) -> Non
 def run_lint(docs=None, schema_dir: Optional[str] = None) -> Dict[str, Any]:
     """执行 L-M1~L-M8，返回结构化审计结果。"""
     items = _iter_docs(docs, schema_dir)
+    from meta.core import relation_contract
+    aspects = relation_contract.load_aspects()
     col = _Collector()
     for label, raw in items:
         if not isinstance(raw, dict):
@@ -977,7 +967,7 @@ def run_lint(docs=None, schema_dir: Optional[str] = None) -> Dict[str, Any]:
         _check_l3(label, raw, oid, col)
         _check_l4(label, raw, oid, col)
         _check_l5(label, raw, oid, col)
-        _check_l8(label, raw, oid, col)
+        _check_l8(label, raw, oid, col, aspects)
     _check_l6(items, col)
     _check_l7(items, col)
 

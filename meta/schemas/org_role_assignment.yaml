@@ -220,6 +220,7 @@ fields:
       filterable: true
 
   - id: org_id
+    relation_exempt_reason: '角色分配多态主体列（org/org_unit），无 FK 约束'
     name: 组织ID
     type: integer
     db_column: org_id
@@ -290,6 +291,7 @@ fields:
       filterable: true
 
   - id: assignee_id
+    relation_exempt_reason: '角色分配多态主体列（assignee_type 判别 employee/user）'
     name: 承担者ID
     type: integer
     db_column: assignee_id

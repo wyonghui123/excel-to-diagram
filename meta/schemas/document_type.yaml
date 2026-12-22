@@ -369,6 +369,7 @@ relations:
     target_field: id
     cardinality: N:1
     description: 单据默认行类型引用（可空）
+    enforcement: application
   - id: document_type_to_number_sequence
     name: 编号序列
     type: reference

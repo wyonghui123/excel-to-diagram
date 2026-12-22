@@ -397,6 +397,7 @@ relations:
     target_field: id
     cardinality: N:1
     description: 所属交货单引用（真外键）
+    enforcement: application
   - id: shipment_line_to_schedule
     name: 计划行
     type: reference

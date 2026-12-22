@@ -155,10 +155,10 @@ relations:
   - id: dangerous_goods_to_item
     name: 物料
     type: reference
-    target: items
+    target: item
     source_field: item_id
     target_field: id
-    cardinality: 1:1
+    cardinality: "1:1"
     description: 危险品信息所属物料（1:1 扩展）
 
 ui_view_config:

@@ -310,6 +310,7 @@ fields:
 
   # 成本归集：平台暂无 cost_center 主数据（TBD-8），保留纯整数引用
   - id: cost_center_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 成本中心
     type: integer
     db_column: cost_center_id

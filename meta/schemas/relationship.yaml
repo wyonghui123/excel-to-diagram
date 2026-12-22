@@ -1611,6 +1611,7 @@ relations:
   description: 关系归属的版本
   semantics:
     meaning: 关系与版本的层级关系
+  enforcement: virtual
 - id: rel_to_source_bo
   name: 源业务对象
   type: reference

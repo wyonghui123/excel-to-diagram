@@ -378,6 +378,7 @@ relations:
     target_field: id
     cardinality: N:1
     description: 法人主体引用（可空；空 = 全法人通用）
+    enforcement: application
 
 ui_view_config:
   # 不设独立菜单：福利组是配置主数据，入口在福利配置页签。

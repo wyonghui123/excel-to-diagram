@@ -679,6 +679,7 @@ relations:
   description: 子领域归属的版本
   semantics:
     meaning: 子领域与版本的层级关系
+  enforcement: virtual
 - id: subdomain_to_domain
   name: 归属领域
   type: parent_child
@@ -687,6 +688,7 @@ relations:
   description: 子领域归属的领域
   semantics:
     meaning: 子领域与领域的层级关系
+  enforcement: virtual
 - id: subdomain_to_service_modules
   name: 包含服务模块
   type: parent_child
@@ -695,6 +697,7 @@ relations:
   description: 一个子领域包含多个服务模块
   semantics:
     meaning: 子领域与服务模块的层级关系
+  enforcement: virtual
 indexes:
 - name: uidx_sub_domains_version_code
   fields:

@@ -795,6 +795,7 @@ relations:
     target_field: id
     cardinality: N:1
     description: 来源发货行引用（可空）
+    enforcement: application
   - id: customer_invoice_line_to_schedule
     name: 开票计划行
     type: reference

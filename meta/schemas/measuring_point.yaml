@@ -93,6 +93,7 @@ fields:
       fieldGroupPosition: 10
 
   - id: object_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 对象 ID
     type: integer
     db_column: object_id
@@ -165,6 +166,7 @@ fields:
       fieldGroupPosition: 30
 
   - id: characteristic_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 检验特性
     type: integer
     db_column: characteristic_id
@@ -209,6 +211,7 @@ fields:
       fieldGroupPosition: 40
 
   - id: unit_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 计量单位
     type: integer
     db_column: unit_id

@@ -83,6 +83,7 @@ fields:
       searchable: true
 
   - id: transaction_type_id
+    relation_exempt_reason: '库存移动类型为内联业务枚举，无独立目标对象，待建移动类型主数据后补关系'
     name: 移动类型
     type: integer
     db_column: transaction_type_id
@@ -469,13 +470,6 @@ indexes:
     name: idx_inv_tx_location
 
 relations:
-  - id: inventory_transaction_to_type
-    name: 移动类型
-    type: reference
-    target: inventory_transaction_type
-    source_field: transaction_type_id
-    target_field: id
-    cardinality: N:1
   - id: inventory_transaction_to_org
     name: 库存组织
     type: reference

@@ -430,6 +430,7 @@ fields:
       widget: select
 
   - id: currency_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 预算币种
     type: integer
     db_column: currency_id

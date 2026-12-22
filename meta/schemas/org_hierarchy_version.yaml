@@ -295,6 +295,7 @@ fields:
       render_as: textarea
 
   - id: adjustment_id
+    relation_exempt_reason: '来源调整单弱引用列，无 FK 约束'
     name: 关联调整单
     type: integer
     db_column: adjustment_id

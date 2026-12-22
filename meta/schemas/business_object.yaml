@@ -916,6 +916,7 @@ relations:
   description: 业务对象归属的版本
   semantics:
     meaning: 业务对象与版本的层级关系
+  enforcement: virtual
 - id: bo_to_service_module
   name: 归属服务模块
   type: parent_child
@@ -924,6 +925,7 @@ relations:
   description: 业务对象归属的服务模块
   semantics:
     meaning: 业务对象与服务模块的层级关系
+  enforcement: virtual
 - id: bo_to_source_relationships
   name: 作为源的关系
   type: reference
@@ -932,6 +934,7 @@ relations:
   description: 业务对象作为源的关系
   semantics:
     meaning: 业务对象作为源的关系列表
+  enforcement: virtual
 - id: bo_to_target_relationships
   name: 作为目标的关系
   type: reference
@@ -940,6 +943,7 @@ relations:
   description: 业务对象作为目标的关系
   semantics:
     meaning: 业务对象作为目标的关系列表
+  enforcement: virtual
 associations:
 - name: relationships
   label: 对象关系

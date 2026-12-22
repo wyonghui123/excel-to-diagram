@@ -21,6 +21,7 @@ fields:
     description: 技术主键
 
   - id: org_id
+    relation_exempt_reason: '权限映射表存量列，无数据库 FK 约束'
     name: 组织ID
     type: integer
     db_column: org_id
@@ -35,6 +36,7 @@ fields:
     description: 资源类型 domain/sub_domain/service_module/business_object
 
   - id: resource_id
+    relation_exempt_reason: '权限资源多态引用（资源域），无数据库 FK 约束'
     name: 资源ID
     type: integer
     db_column: resource_id

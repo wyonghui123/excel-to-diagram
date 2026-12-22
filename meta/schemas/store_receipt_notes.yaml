@@ -337,6 +337,7 @@ relations:
     target_field: id
     cardinality: N:1
     description: 收货单引用（删除 restrict）
+    enforcement: application
   - id: store_receipt_note_to_location
     name: 门店
     type: reference

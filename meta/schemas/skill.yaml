@@ -336,6 +336,7 @@ fields:
       fieldGroupPosition: 35
 
   - id: steward_party_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 技能负责人
     type: integer
     db_column: steward_party_id
@@ -388,6 +389,7 @@ fields:
       fieldGroupPosition: 83
 
   - id: merged_into_skill_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 合并目标技能
     type: integer
     db_column: merged_into_skill_id

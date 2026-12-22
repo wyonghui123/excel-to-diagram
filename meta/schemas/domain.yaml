@@ -550,6 +550,7 @@ relations:
   description: 领域归属的版本
   semantics:
     meaning: 领域与版本的层级关系
+  enforcement: virtual
 - id: domain_to_subdomains
   name: 包含子领域
   type: composition
@@ -560,6 +561,7 @@ relations:
   description: 一个领域包含多个子领域
   semantics:
     meaning: 领域与子领域的层级关系
+  enforcement: virtual
 indexes:
 - name: uidx_domains_version_code
   fields:

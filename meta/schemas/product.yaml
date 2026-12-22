@@ -577,6 +577,7 @@ relations:
     description: 一个产品线包含多个版本
     semantics:
       meaning: 产品线与版本的层级关系
+    enforcement: virtual
 
 # ────────────────────────────────────────────
 # 操作定义

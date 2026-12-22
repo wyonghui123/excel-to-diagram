@@ -830,6 +830,7 @@ relations:
     target_field: id
     cardinality: N:1
     description: 所属收货单引用（真外键）
+    enforcement: application
   - id: receipt_line_to_schedule
     name: 计划行
     type: reference
@@ -886,6 +887,7 @@ relations:
     target_field: id
     cardinality: N:1
     description: 红字行 → 原行自引用（可空）
+    enforcement: application
 
 ui_view_config:
   # 作为收货单详情页的子表，不单独成菜单

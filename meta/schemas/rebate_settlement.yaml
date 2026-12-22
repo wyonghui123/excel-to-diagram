@@ -852,7 +852,7 @@ relations:
     target: rebate_volume_snapshot
     source_field: snapshot_id
     target_field: id
-    cardinality: 1:1
+    cardinality: "1:1"
     cascade_delete: true
     ownership: true
     description: 结算单冻结一份业务量快照

@@ -287,6 +287,7 @@ relations:
     target_field: code
     cardinality: N:1
     description: 承运服务码引用（可空；按 code 关联）
+    enforcement: application
 
 indexes:
   - name: idx_dr_region

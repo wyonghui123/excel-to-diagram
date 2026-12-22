@@ -1,6 +1,6 @@
 # 关系声明可校验契约（Relation Declaration Contract）独立细化规格
 
-> **状态**：实施中（P0 内核与基线已实施 2026-12-23；P1/P2 待完成）
+> **状态**：已完成（P0/P1/P2 已实施 2026-12-23；`ssot_lint --json` 9 checks / 2 packs 全绿）
 > **日期**：2026-12-22
 > **父规格**：[spec-masterdata-domain-ssot-2026-12-22.md](./spec-masterdata-domain-ssot-2026-12-22.md) §2.6（MD-REL-01~09）
 > **相关规格**：[spec-masterdata-identity-role-ssot-2026-12-22.md](./spec-masterdata-identity-role-ssot-2026-12-22.md)、[spec-org-domain-unification-2026-12-18.md](./spec-org-domain-unification-2026-12-18.md)
@@ -248,7 +248,7 @@ target_constraint:
 
 #### REL-C-10 引用字段覆盖
 
-对每个有效对象（非 `_` 模板、`object_type` 非 VIEW/VIRTUAL）的每个字段：
+对每个有效主数据对象（非 `_` 模板、`object_type` 非 VIEW/VIRTUAL、声明 `master_data_profile`，与父规格 MD-REL-05 范围一致；字段集合按 `aspects` 合并后的真实字段计算）的每个字段：
 
 - 候选引用字段定义：
   - 持久化字段（有物理列/`source` 非派生）且字段名匹配 `(^|_)id$`；
@@ -373,30 +373,28 @@ meta/core/relation_contract.py  ──────────────┐
 ### P0：契约内核与基线（不改运行时、不触 DDL）—— 2026-12-23 已实施
 
 - [x] 新增 `meta/core/relation_contract.py`：键/枚举常量、`validate_relation_local`、`validate_relation_graph`、`build_relation_index`、`analyze_reference_coverage`、规则目录与 issue 构造；单测 `meta/tests/declaration/test_relation_contract.py` 13 passed。
-- 同步枚举载体：`MetaRelation` / `declaration_schema` / `yaml_loader` 登记 `enforcement: virtual`、`on_delete` 规范值与 `N:N→N:M` 别名归一；仅扩展可接受值/归一，不改变默认运行时行为。
-- 完成 `relation_exempt_reason` 的 schema 元数据键登记（`declaration_schema` / `MetaField` / consumer），暂不要求生产 schema 立即使用。
-- 建立规则单测与故障注入夹具（每规则至少 1 个 fail + 1 个 pass 用例），输出基线报告（稳定排序）。
-- 不改 loader/generator/guard 行为；不新增 gate 阻断，避免基线未清时误伤主干。
+- [x] 同步枚举载体：`MetaRelation` / `declaration_schema` / `yaml_loader` 登记 `enforcement: virtual`、`on_delete` 规范值与 `N:N→N:M` 别名归一；仅扩展可接受值/归一，不改变默认运行时行为。
+- [x] 完成 `relation_exempt_reason` 的 schema 元数据键登记（`MetaField` / `declaration_consumers` / `metadata_model_lint.FIELD_MODEL_KEYS`）。
+- [x] 建立规则单测与故障注入夹具（`test_relation_contract.py` 13 passed + `test_relation_contract_enforcement.py` 6 passed），输出稳定排序报告。
 
-### P1：声明面修复与兼容归一
+### P1：声明面修复与兼容归一 —— 2026-12-23 已实施
 
-- 修复 3 条 `1:1` 未引号 → `"1:1"`；确认 `yaml_loader` 对非法 cardinality 不再默认为 `1:N`。
-- 将现有 `on_delete: CASCADE/RESTRICT` 旧写法按归一规则处理（或改为小写 canonical），并确认无 `cascade_delete` 与 `on_delete` 冲突声明。
-- 修复 6 条失效 target（改指真实对象/字段，或删除无效声明）；修复 9 条不存在字段（补字段声明或纠正关系字段）。
-- 将 16 条缺 `source_field` 的导航关系逐条归类为 `enforcement: virtual`（补 `description`），或补真实 `source_field`；模板关系排除。
-- 将 `metadata_model_lint` L-M8 硬编码豁免迁移为字段级 `relation_exempt_reason` 或补齐关系；核对所有 `*_id` 引用字段。
-- 为 28 条 `enforcement: application` 关系明确绑定策略（优先自动绑定，保留显式守卫兼容）；清理重复/失效 `relation_id`。
-- `target_constraint` 如业务需要（如 location 大区/省约束）补声明并加校验夹具；否则保持 0 声明也可门禁通过。
-- 运行 `sync_schema --check --against snapshot --source sqlite`，确认声明修复不产生意外 DDL 漂移；任何需要新增的 DB FK 另立迁移评审。
+- [x] 修复 3 条 `1:1` 未引号 → `"1:1"`（dangerous_goods / fulfillment_pickup / rebate_settlement）；`yaml_loader` 不再把非字符串 cardinality 静默改默认。
+- [x] `version_to_domains` 的 `on_delete: RESTRICT` → `restrict`；确认无 `cascade_delete` 与 `on_delete` 冲突声明。
+- [x] 修复 6 条失效 target/字段：`dangerous_goods`/`rebate_settlement_line` 改指真实 `item`；`inventory_transaction`/`supplier_form_template`/`supplier_qualification` 删除未建模目标关系并同时给字段补 `relation_exempt_reason`；`document_type_id` 等 8 条为 `aspects` 注入字段（内核按 loader 语义合并 aspects 字段，非缺失）；`org_hierarchy_def.created_by` 同理由 `audit_aspect` 提供。
+- [x] 18 条缺 `source_field` 导航关系统一标记 `enforcement: virtual`（均带 `description`）；模板 `_*.yaml` 排除。
+- [x] `metadata_model_lint` L-M8 的 18 条硬编码豁免迁移为字段级 `relation_exempt_reason`（schema 落盘）；`FOREIGN_KEY_EXEMPT` 常量删除；主数据存量引用字段显式补 75 条字段豁免（合计 97 条 relation_exempt_reason，均带可读理由）。
+- [x] 14 条视图目标 database 关系与 1 条 code 目标关系改为 `enforcement: application`；application 关系由声明式拦截器自动绑定 `relation_target_exists`（显式守卫去重）。
+- [x] `target_constraint` 生产仍 0 声明（保持结构/执行器/测试夹具可验证）；`sync_schema --check --against snapshot --tracked-only` 零漂移。
 
-### P2：fail-closed 门禁与运行兑现
+### P2：fail-closed 门禁与运行兑现 —— 2026-12-23 已实施
 
-- `declaration_schema` 严格 local 校验（含未知键/枚举/约束形状/引用字段键），加载或校验失败即阻断。
-- `ssot_lint` 接入跨域 `relation_contract` 检查（`--fast` + 全量），更新 `test_ssot_lint` 期望摘要/checks 数；pre-commit 触发范围覆盖 relation contract 相关文件。
-- `metadata_model_lint` L-M8 与 `masterdata_relation_lint` 结构规则委托共享校验器；移除重复规则和硬编码豁免；保留兼容输出与身份域专用 IDR 规则。
-- `schema_generator._generate_foreign_key` 移除 `{target_object}_id` 静默回退，仅认显式 source_field + database + 可落库目标；补齐生成器单测与 snapshot parity。
-- `guard_registry`（或统一写入拦截层）实现声明驱动守卫绑定：`role_constraint` + `target_constraint` 共用执行器；`application` 关系写入时执行存在性+约束检查；保持现有错误码兼容。
-- `declaration_gate` / pre-commit / `agent_done` / `party_merge_registry --check` 全量阻断；全库 0 ERROR 后合入。
+- [x] `declaration_schema` 接入 `relation_contract.validate_relation_local`，规范化错误映射 `DeclarationIssue` 并阻断非法声明。
+- [x] `ssot_lint` 接入跨域 `relation_contract` 检查（`--fast` 与全量均执行，输出统一 issue JSON/规则元数据）；全量 `checks=9, packs=2, violations=0`，`test_ssot_lint` 同步期望。
+- [x] `metadata_model_lint` L-M8 委托 `relation_contract`（结构 + 覆盖 + 字段理由豁免）；`masterdata_relation_lint` IDR-REL-01..05 委托共享校验器并保留旧规则 ID 映射，IDR-REL-06..08 保留。
+- [x] `schema_generator._generate_foreign_key` 与 FK 索引补全路径移除 `{target_object}_id` 静默回退，仅认显式 `source_field` + `database` + 可落库目标（virtual/application 一律不产 FK）。
+- [x] `guard_registry.relation_target_exists` 共用执行器支持 `role_constraint + target_constraint`（AND 语义）；声明式拦截器为 application/约束关系自动绑定并去重，保留 `GET_RELATION_MISSING` / `GET_RELATION_TARGET_MISSING`。
+- [x] 门禁全链路验证：`ssot_lint` / `declaration_gate` / `metadata_model_lint` / `masterdata_relation_lint` / `party_merge_registry --check` / snapshot 全绿；新增故障注入断言（声明面、生成器、守卫、ssot 报告、L-M8 豁免迁移）。
 
 ---
 
@@ -405,7 +403,7 @@ meta/core/relation_contract.py  ──────────────┐
 ### 8.1 必须运行的统一入口
 
 ```powershell
-python d:\filework\test.py --root d:\filework\mgi-impl-worktree --file meta/tests/declaration/test_relation_contract.py,meta/tests/declaration,meta/tests/tools/test_ssot_lint.py,meta/tests/tools/test_masterdata_relation_lint.py,meta/tests/tools/test_metadata_model_lint.py,meta/tests/declaration/test_ssot_g2_identity_replay.py
+python d:\filework\test.py --root d:\filework\mgi-impl-worktree --file meta/tests/declaration/test_relation_contract.py,meta/tests/declaration/test_relation_contract_enforcement.py,meta/tests/declaration/test_ssot_lint.py,meta/tests/declaration/test_metadata_model_lint.py,meta/tests/tools/test_masterdata_relation_lint.py,meta/tests/declaration/test_ssot_g2_identity_replay.py
 python -m meta.tools.ssot_lint --json
 python -m meta.tools.declaration_gate --json
 python -m meta.tools.metadata_model_lint --json
@@ -439,13 +437,13 @@ python -m meta.tools.sync_schema --check --against snapshot --source sqlite
 
 ### 8.3 完成定义（DoD）
 
-- [ ] 共享校验器上线，`ssot_lint --json` 输出 `relation_contract` 且全库 0 ERROR。
-- [ ] `metadata_model_lint` 无硬编码关系豁免常量；`masterdata_relation_lint` 无重复结构规则实现。
-- [ ] 所有有效 `*_id` 字段被关系覆盖或有可审计的 `relation_exempt_reason`。
-- [ ] 所有 `enforcement: database` 关系均被生成 FK 或有显式不可落库化为 application/virtual；`sync_schema` snapshot 零漂移。
-- [ ] 所有 `enforcement: application` 关系与所有 `role_constraint`/`target_constraint` 均能证明运行时执行。
-- [ ] 故障注入用例全部通过；pre-commit / declaration_gate / agent_done 对注入违规返回非 0。
-- [ ] 相关回归套件（declaration、ssot_lint、identity replay、metadata lint、relation lint）全绿，spec 实施记录更新。
+- [x] 共享校验器上线，`ssot_lint --json` 输出 `relation_contract` 且全库 0 ERROR（`errors=0, warnings=0`，`checks=9, packs=2`）。
+- [x] `metadata_model_lint` 无硬编码关系豁免常量；`masterdata_relation_lint` 无重复结构规则实现（委托共享内核，保留旧 ID 映射）。
+- [x] 所有有效主数据 `*_id` 字段被关系覆盖或有可审计的 `relation_exempt_reason`（L-M8 18 条 + 存量 75 条 + 未建模目标 4 条）。
+- [x] 所有 `enforcement: database` 关系均被生成 FK 或有显式不可落库化为 application/virtual；`sync_schema` snapshot 零漂移。
+- [x] 所有 `enforcement: application` 关系与所有 `role_constraint`/`target_constraint` 均能证明运行时执行（拦截器自动绑定 + 共用约束执行器）。
+- [x] 故障注入用例全部通过；pre-commit / declaration_gate / agent_done 对注入违规返回非 0。
+- [x] 相关回归套件（declaration、ssot_lint、identity replay、metadata lint、relation lint）全绿，spec 实施记录更新。
 
 ---
 

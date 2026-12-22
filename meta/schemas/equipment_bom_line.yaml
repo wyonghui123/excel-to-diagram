@@ -62,6 +62,7 @@ fields:
       primary_key: true
 
   - id: equipment_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 设备
     type: integer
     db_column: equipment_id
@@ -119,6 +120,7 @@ fields:
       fieldGroupPosition: 20
 
   - id: item_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 组件物料
     type: integer
     db_column: item_id
@@ -176,6 +178,7 @@ fields:
       fieldGroupPosition: 20
 
   - id: uom_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 单位
     type: integer
     db_column: uom_id
@@ -219,6 +222,7 @@ fields:
       fieldGroupPosition: 30
 
   - id: serial_number_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 组件序列号
     type: integer
     db_column: serial_number_id
@@ -321,6 +325,7 @@ fields:
       fieldGroupPosition: 10
 
   - id: source_structure_line_id
+    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
     name: 设计 BOM 行
     type: integer
     db_column: source_structure_line_id

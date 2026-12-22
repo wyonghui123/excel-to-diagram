@@ -417,6 +417,7 @@ fields:
       clearable: true
 
   - id: manager_id
+    relation_exempt_reason: '废弃兼容投影，由 org_role_assignment 单一写手派生'
     name: 管理员
     type: integer
     db_column: manager_id
@@ -491,6 +492,7 @@ fields:
       render_as: textarea
 
   - id: default_inventory_location_id
+    relation_exempt_reason: '库存域弱引用列（location 非组织域对象），无 FK 约束'
     name: 默认库存库位
     type: integer
     db_column: default_inventory_location_id

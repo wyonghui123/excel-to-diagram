@@ -114,6 +114,7 @@ fields:
     ui: { widget: textarea }
 
   - id: category_id
+    relation_exempt_reason: '适用品类目标对象未建模，暂以外部引用保存'
     name: 适用品类
     type: integer
     db_column: category_id
@@ -196,15 +197,7 @@ indexes:
   - fields: [category_id]
     name: idx_supplier_form_template_category
 
-relations:
-  - id: supplier_form_template_to_category
-    name: 适用品类
-    type: reference
-    target: category
-    source_field: category_id
-    target_field: id
-    cardinality: N:1
-    description: 适用品类（可空）
+relations: []
 
 ui_view_config:
   list:

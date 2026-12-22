@@ -956,6 +956,7 @@ relations:
     target_field: id
     cardinality: N:1
     description: 发运单引用（可空；shipment 为只读视图）
+    enforcement: application
   - id: fulfillment_order_line_to_packing_unit
     name: 包装单元
     type: reference
