@@ -28,6 +28,7 @@ CONSUMER_OWNERS: Dict[str, str] = {
     'hooks': 'meta/core/doc_flow_runtime_hooks.py',
     'forms': 'meta/core/doc_flow_form_services.py',
     'admin': 'meta/services/doc_flow_rule_admin_service.py',
+    'validation': 'meta/core/doc_flow_rule_validation.py',
 }
 
 #: 字段 -> 消费者 owner id 列表（均需在 CONSUMER_OWNERS 中声明）
@@ -52,6 +53,12 @@ FIELD_CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'check_hook': ('contract', 'store', 'engine', 'service', 'hooks'),
     'map_hook': ('contract', 'store', 'engine', 'service', 'hooks'),
     'create_hook': ('contract', 'store', 'engine', 'hooks'),
+    'source_doc_type': ('contract', 'store', 'validation', 'engine', 'service'),
+    'target_doc_type': ('contract', 'store', 'validation', 'engine', 'service'),
+    'source_line_type': ('contract', 'store', 'validation', 'engine', 'service'),
+    'target_line_type': ('contract', 'store', 'validation', 'engine', 'service'),
+    'merge_key': ('contract', 'store', 'validation'),
+    'merge_strategy': ('contract', 'store', 'validation'),
     'selection_conditions': ('contract', 'store', 'service', 'batch'),
     'sort_by': ('contract', 'store', 'service', 'batch'),
     'aggregation': ('contract', 'store', 'batch'),
@@ -64,32 +71,9 @@ FIELD_CONSUMERS: Dict[str, Tuple[str, ...]] = {
 }
 
 #: 只声明/静态校验、运行期未消费的字段（目标切片消除，不允许静默永久保留）
-KNOWN_DEAD_FIELDS: Dict[str, Dict[str, str]] = {
-    'source_doc_type': {
-        'target_slice': 'S7',
-        'reason': 'contract L297-312 仅校验 type_definitions 存在；运行期未过滤/映射',
-    },
-    'target_doc_type': {
-        'target_slice': 'S7',
-        'reason': 'contract L297-312 仅校验 type_definitions 存在；运行期未设目标默认类型',
-    },
-    'source_line_type': {
-        'target_slice': 'S7',
-        'reason': 'contract L297-312 仅校验 type_definitions 存在；运行期未过滤',
-    },
-    'target_line_type': {
-        'target_slice': 'S7',
-        'reason': 'contract L297-312 仅校验 type_definitions 存在；运行期未设目标行类型',
-    },
-    'merge_key': {
-        'target_slice': 'S7',
-        'reason': 'contract L288-295 仅校验字段存在；batch engine 只消费 split_key',
-    },
-    'merge_strategy': {
-        'target_slice': 'S7',
-        'reason': 'contract L196-199 仅校验枚举；batch engine 未消费，无聚合策略',
-    },
-}
+#: [L25 S7-08] G9/G10 已消除：四类类型字段由 validation/engine/service 消费；
+#: merge_key/merge_strategy 由 validation 拒绝非默认值（fix_hint 指向 aggregation）。
+KNOWN_DEAD_FIELDS: Dict[str, Dict[str, str]] = {}
 
 #: 显式保留字段（当前无）
 RESERVED_FIELDS: Dict[str, str] = {}

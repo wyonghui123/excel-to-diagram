@@ -31,12 +31,13 @@ def test_every_schema_field_has_consumer_or_reserved():
 
 def test_known_dead_fields_are_explicit_with_target_slice():
     dead = fields.known_dead_inventory()
-    assert set(dead) == {
-        "source_doc_type", "target_doc_type", "source_line_type",
-        "target_line_type", "merge_key", "merge_strategy",
-    }
-    assert all(meta["target_slice"] == "S7" for meta in dead.values())
-    assert "merge_strategy" in dead and dead["merge_strategy"]["target_slice"] == "S7"
+    # [L25 S7-08] G9/G10 已消除：6 个字段全部转为 consumed
+    assert dead == {}
+    for name in ("source_doc_type", "target_doc_type", "source_line_type",
+                 "target_line_type", "merge_key", "merge_strategy"):
+        info = fields.classify_field(name)
+        assert info["status"] == "consumed", name
+        assert "validation" in info["consumers"], name
     # [L25 S5] 三类 code hook 已接入引擎/服务，不再是死字段
     for hook_field in ("check_hook", "map_hook", "create_hook"):
         info = fields.classify_field(hook_field)
@@ -67,6 +68,8 @@ def test_schema_store_columns_and_ddl_are_aligned():
 def test_existing_rule_migrations_do_not_seed_known_dead_fields():
     """S0 基线盘点：存量 doc_flow 迁移未写入非默认死字段/旧 hook。"""
     dead = set(fields.KNOWN_DEAD_FIELDS)
+    if not dead:
+        return
     pattern = re.compile(
         r"['\"](%s)['\"]\s*:" % "|".join(sorted(dead)))
     hits = []
