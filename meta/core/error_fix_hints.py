@@ -176,6 +176,75 @@ FIX_HINTS = {
         'fix_hint': '当前用户缺少对象读/写权限；请授予源读、目标创建/更新权限后重试。',
         'see_also': ['meta/api/doc_flow_api.py'],
     },
+    # [L25 S9-2/S9-3] 逆向/红字/退货/调整
+    'DOC_FLOW_REVERSAL_OVER_QTY': {
+        'fix_hint': '本次冲销数量超过原边可冲量；请调低数量或核对已红字/已冲销量。',
+        'see_also': ['meta/core/doc_flow_reversal.py'],
+    },
+    'DOC_FLOW_REVERSAL_ANCHOR_MISSING': {
+        'fix_hint': '无法唯一解析原边或冲销锚非法；请使用 reversal_anchor=explicit 提供原边 ID。',
+        'see_also': ['meta/core/doc_flow_derive_engine.py'],
+    },
+    'DOC_FLOW_REVERSAL_DOWNSTREAM_BLOCKED': {
+        'fix_hint': '原边目标已有下游 active 边；请先处理下游，或显式填写强冲原因（force+reason）。',
+        'see_also': ['meta/core/doc_flow_derive_engine.py'],
+    },
+    'DOC_FLOW_REVERSAL_EDGE_REVERSED': {
+        'fix_hint': '原边已非 active；请刷新追溯并选择仍生效的原边。',
+        'see_also': ['meta/core/doc_flow_reversal.py'],
+    },
+    'DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED': {
+        'fix_hint': '目标 BO 未声明 doc_effect.reversal 元数据（to_state/from_states/faces 或 create_document）；请先补齐 BO 元数据。',
+        'see_also': ['meta/core/doc_flow_rule_validation.py'],
+    },
+    'DOC_FLOW_RED_DOC_REQUIRED': {
+        'fix_hint': '目标 BO 缺少红字/贷项语义；请在 doc_effect.reversal 声明 create_document/ref_field 或维护 type_definitions.reversal_type_id。',
+        'see_also': ['meta/core/doc_flow_rule_validation.py'],
+    },
+    'DOC_FLOW_RETURN_ORIGIN_REQUIRED': {
+        'fix_hint': '退货正向派生必须填写原单/原行引用（origin_doc_type/origin_doc_id/origin_line_id）。',
+        'see_also': ['meta/core/doc_flow_derive_engine.py'],
+    },
+    'DOC_FLOW_RETURN_SOURCE_INVALID': {
+        'fix_hint': '退货来源引用或可退基准不可解析；请检查原单行是否存在及 return_base_field 声明。',
+        'see_also': ['meta/core/doc_flow_derive_engine.py'],
+    },
+    'DOC_FLOW_RETURN_QTY_EXCEEDED': {
+        'fix_hint': '本次退货数量超过可退量（原单基准 − 已退）；请调低数量或核对已退明细。',
+        'see_also': ['meta/core/doc_flow_derive_engine.py'],
+    },
+    'DOC_FLOW_RULE_META_INCOMPLETE': {
+        'fix_hint': '规则字段未完成 schema/存储/校验/消费者/UI 元数据闭环；请补齐后发布。',
+        'see_also': ['meta/core/doc_flow_rule_fields.py'],
+    },
+    'DOC_FLOW_RULE_CONFLICT': {
+        'fix_hint': '相同 source/target/pool 已存在语义冲突规则；请更换 pool 或登记显式组合例外。',
+        'see_also': ['meta/core/doc_flow_rule_validation.py'],
+    },
+    'DOC_FLOW_SINGLE_FACT_IDENTITY_UNSUPPORTED': {
+        'fix_hint': '边表缺少结构化身份列（biz_ref_type/biz_ref_id 等）；请先执行 v677 迁移。',
+        'see_also': ['meta/core/doc_flow_identity.py'],
+    },
+    'DOC_FLOW_METRIC_BASIS_UNRESOLVED': {
+        'fix_hint': '指标基准/原单引用不可解析（fail-closed）；请补齐原单行引用与基准量后重试。',
+        'see_also': ['meta/core/doc_flow_metrics.py'],
+    },
+    'DOC_FLOW_METRIC_OVER_BASIS': {
+        'fix_hint': '用量超过基准量；请检查已消耗/已退数量，勿超基准提交。',
+        'see_also': ['meta/core/doc_flow_metrics.py'],
+    },
+    'DOC_FLOW_REVERSAL_WRITE_FAILED': {
+        'fix_hint': '逆向事实追加失败且事务已回滚；请检查原边状态/身份列/数量守恒后重试。',
+        'see_also': ['meta/core/doc_flow_reversal.py'],
+    },
+    'DOC_FLOW_ADJUST_ACTION_INVALID': {
+        'fix_hint': '调整动作仅支持 increase（normal 规则）或 decrease（red_ink/counter 规则）；请核对规则 edge_kind。',
+        'see_also': ['meta/services/doc_flow_service.py'],
+    },
+    'DOC_FLOW_ADJUST_REASON_REQUIRED': {
+        'fix_hint': '强冲（force=true）必须填写 reason 说明，并记录审计。',
+        'see_also': ['meta/services/doc_flow_service.py'],
+    },
 }
 
 

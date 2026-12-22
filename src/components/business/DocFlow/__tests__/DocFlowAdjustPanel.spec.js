@@ -9,6 +9,8 @@ vi.mock('@/services/domain/X1/docFlowService', () => ({
   queryMetrics: vi.fn(),
   reversalPreview: vi.fn(),
   returnablePreview: vi.fn(),
+  adjustPreview: vi.fn(),
+  adjustApply: vi.fn(),
   listRules: vi.fn(),
   listSources: vi.fn(),
   deriveDocuments: vi.fn(),
@@ -312,6 +314,45 @@ describe('DocFlowAdjustPanel 退货预检 [S9-5 U4-03]', () => {
     expect(wrapper.find('[data-test="returnable-error-message"]').text()).toContain('缺少 subject 对象')
     expect(wrapper.find('[data-test="returnable-error"] [data-test="fix-hint"]').text())
       .toBe('请补充原单 bo/id')
+  })
+})
+
+describe('DocFlowAdjustPanel 写路径开关 [S9-5 U4-02]', () => {
+  it('默认只读；writeEnabled 时可提交调整命令并展示结果/错误 fix_hint', async () => {
+    svc.adjustApply.mockResolvedValue({
+      adjust: { edge_kind: 'red_ink', new_edge_id: 'e-new', replay: false },
+      writes: 1,
+    })
+    const wrapper = mountTracked(DocFlowAdjustPanel, {
+      props: { objectType: 'outbound_order', objectId: 1, writeEnabled: true },
+    })
+    await flushPromises()
+    await wrapper.find('[data-test="adjust-edge-row"][data-edge-id="1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="adjust-apply-btn"]').exists()).toBe(true)
+    await wrapper.find('[data-test="adjust-force"]').setValue(true)
+    await wrapper.find('[data-test="adjust-reason"]').setValue('客户确认')
+    await wrapper.find('[data-test="adjust-apply-btn"]').trigger('click')
+    await flushPromises()
+    expect(svc.adjustApply).toHaveBeenCalledWith({
+      rule_id: 'r1',
+      action: 'decrease',
+      original_edge_id: '1',
+      quantity: 10,
+      force: true,
+      reason: '客户确认',
+    })
+    expect(wrapper.find('[data-test="apply-result"]').text()).toContain('e-new')
+
+    svc.adjustApply.mockRejectedValueOnce({
+      code: 'DOC_FLOW_ADJUST_REASON_REQUIRED',
+      message: '强冲必须填写 reason',
+      fixHint: '填写强冲原因',
+    })
+    await wrapper.find('[data-test="adjust-apply-btn"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="apply-error-message"]').text()).toContain('强冲必须填写 reason')
+    expect(wrapper.find('[data-test="apply-error"] [data-test="fix-hint"]').text()).toBe('填写强冲原因')
   })
 })
 

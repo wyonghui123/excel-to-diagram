@@ -65,6 +65,33 @@ _ENGINE_ERROR_MAP = {
     "DOC_FLOW_RULE_INVALID": ("DOC_FLOW_RULE_INVALID", 409),
     "DOC_FLOW_QTY_CONSERVATION_VIOLATION": (
         "DOC_FLOW_QTY_CONSERVATION_VIOLATION", 409),
+    # [L25 S9-2/S9-3/U4-02] 逆向/红字/退货/调整错误码（保留稳定码）
+    "EDGE_NOT_FOUND": ("DOC_FLOW_REVERSAL_ANCHOR_MISSING", 409),
+    "DOC_FLOW_REVERSAL_OVER_QTY": ("DOC_FLOW_REVERSAL_OVER_QTY", 409),
+    "DOC_FLOW_REVERSAL_ANCHOR_MISSING": (
+        "DOC_FLOW_REVERSAL_ANCHOR_MISSING", 409),
+    "DOC_FLOW_REVERSAL_DOWNSTREAM_BLOCKED": (
+        "DOC_FLOW_REVERSAL_DOWNSTREAM_BLOCKED", 409),
+    "DOC_FLOW_REVERSAL_EDGE_REVERSED": (
+        "DOC_FLOW_REVERSAL_EDGE_REVERSED", 409),
+    "DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED": (
+        "DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED", 409),
+    "DOC_FLOW_RED_DOC_REQUIRED": ("DOC_FLOW_RED_DOC_REQUIRED", 409),
+    "DOC_FLOW_RETURN_ORIGIN_REQUIRED": (
+        "DOC_FLOW_RETURN_ORIGIN_REQUIRED", 409),
+    "DOC_FLOW_RETURN_SOURCE_INVALID": (
+        "DOC_FLOW_RETURN_SOURCE_INVALID", 409),
+    "DOC_FLOW_RETURN_QTY_EXCEEDED": ("DOC_FLOW_RETURN_QTY_EXCEEDED", 409),
+    "DOC_FLOW_SINGLE_FACT_IDENTITY_UNSUPPORTED": (
+        "DOC_FLOW_SINGLE_FACT_IDENTITY_UNSUPPORTED", 409),
+    "DOC_FLOW_METRIC_BASIS_UNRESOLVED": (
+        "DOC_FLOW_METRIC_BASIS_UNRESOLVED", 409),
+    "DOC_FLOW_METRIC_OVER_BASIS": ("DOC_FLOW_METRIC_OVER_BASIS", 409),
+    "DOC_FLOW_REVERSAL_WRITE_FAILED": (
+        "DOC_FLOW_REVERSAL_WRITE_FAILED", 409),
+    "DOC_FLOW_FORBIDDEN": ("DOC_FLOW_FORBIDDEN", 403),
+    "RED_ORIG_NOT_ACTIVE_NORMAL": (
+        "DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED", 409),
 }
 
 
@@ -1693,6 +1720,167 @@ class DocFlowService:
         except DocFlowMetricsError as error:
             raise DocFlowServiceError(
                 error.code, error.message, error.status, error.details)
+
+    # ------------------------------------------------------------------ 调整
+    def adjust_preview(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """[L25 U4-02] 生单后调整预检（零写入）：退货/可退量走 returnable，
+        其余走逆向预检。写路径未开放时 UI 仅展示本结果。"""
+        payload = payload or {}
+        action = str(payload.get("action") or "").strip().lower()
+        if action in ("return", "returnable"):
+            return self.returnable_preview(payload)
+        return self.reversal_preview(payload)
+
+    def adjust_apply(self, payload: Dict[str, Any], *,
+                     derived_by: str = "",
+                     trace_id: str = "") -> Dict[str, Any]:
+        """[L25 U4-02] 调整命令：调增走 normal 派生，调减经结构化追加原语
+        （red_ink/counter）与原边同事务；禁止 UPDATE 分配量。"""
+        payload = dict(payload or {})
+        rule_id = str(payload.get("rule_id") or "").strip()
+        if not rule_id:
+            raise DocFlowServiceError(
+                "DOC_FLOW_RULE_NOT_FOUND", "缺少 rule_id", 404)
+        rule = self._require_rule(rule_id)
+        from meta.services.doc_flow_permissions import (
+            check_rule_derive_permissions,
+        )
+        check_rule_derive_permissions(rule)
+        edge_kind = str(rule.get("edge_kind") or "normal").strip() or "normal"
+        action = str(payload.get("action") or "").strip().lower()
+        if not action:
+            action = "increase" if edge_kind == "normal" else "decrease"
+
+        if action == "increase":
+            if edge_kind != "normal":
+                raise DocFlowServiceError(
+                    "DOC_FLOW_ADJUST_ACTION_INVALID",
+                    "调增仅适用于 edge_kind=normal 规则", 400)
+            forward = dict(payload)
+            for key in ("action", "reason", "force", "original_edge_id",
+                        "edge_id"):
+                forward.pop(key, None)
+            raw_t = forward.get("target")
+            if isinstance(raw_t, dict):
+                forward["target"] = {
+                    k: v for k, v in raw_t.items() if k != "force"}
+            return self.derive(forward, derived_by=derived_by,
+                               trace_id=trace_id)
+
+        if action not in ("decrease", "red_ink", "counter"):
+            raise DocFlowServiceError(
+                "DOC_FLOW_ADJUST_ACTION_INVALID",
+                "调整动作非法: %r（仅 increase/decrease）" % action, 400)
+        if edge_kind not in ("red_ink", "counter"):
+            raise DocFlowServiceError(
+                "DOC_FLOW_ADJUST_ACTION_INVALID",
+                "调减需使用 edge_kind=red_ink/counter 的规则，当前=%s"
+                % edge_kind, 400)
+
+        raw_target = payload.get("target")
+        target = raw_target if isinstance(raw_target, dict) else {}
+        force = bool(payload.get("force") is True or target.get("force") is True)
+        reason = str(payload.get("reason") or "").strip()
+        if force and not reason:
+            raise DocFlowServiceError(
+                "DOC_FLOW_ADJUST_REASON_REQUIRED",
+                "强冲（force=true）必须填写 reason", 400)
+
+        orig_edge_id = str(
+            payload.get("original_edge_id") or payload.get("edge_id")
+            or "").strip()
+        sources = payload.get("sources")
+        if not isinstance(sources, list):
+            sources = []
+        if orig_edge_id:
+            rows = self.app_ds.execute(
+                "SELECT source_id, source_item, quantity FROM doc_flow_edges "
+                "WHERE id = ?", (orig_edge_id,)).fetchall()
+            if not rows:
+                raise DocFlowServiceError(
+                    "DOC_FLOW_REVERSAL_ANCHOR_MISSING",
+                    "原边不存在: %s" % orig_edge_id, 409)
+            if not sources:
+                qty = payload.get("quantity")
+                if qty is None:
+                    qty = rows[0][2]
+                sources = [{
+                    "source_id": rows[0][0],
+                    "source_item": rows[0][1] or "",
+                    "quantity": _num(qty),
+                }]
+        if not sources:
+            raise DocFlowServiceError(
+                "DOC_FLOW_REVERSAL_ANCHOR_MISSING",
+                "调整命令必须提供 original_edge_id 或 sources", 409)
+        if len(sources) != 1:
+            raise DocFlowServiceError(
+                "DOC_FLOW_GROUP_OVERRIDE_INVALID",
+                "单次调整仅支持一条原边/一个源行", 400)
+        src = sources[0] if isinstance(sources[0], dict) else {}
+        source_id = src.get("source_id")
+        if source_id in (None, ""):
+            raise DocFlowServiceError(
+                "DOC_FLOW_SOURCE_NOT_FOUND", "source_id 不能为空", 404)
+        qty = _num(src.get("quantity") if src.get("quantity") is not None
+                   else payload.get("quantity"))
+        if not math.isfinite(qty) or qty <= 0:
+            raise DocFlowServiceError(
+                "DOC_FLOW_QTY_INVALID", "quantity 必须是大于 0 的有限数", 400)
+
+        target_data: Dict[str, Any] = {}
+        if isinstance(target.get("data"), dict):
+            target_data.update(target["data"])
+        if str(target.get("mode") or "").strip() == "append" \
+                and target.get("id") not in (None, ""):
+            target_data["id"] = target.get("id")
+        elif target.get("id") not in (None, ""):
+            target_data["id"] = target.get("id")
+        if orig_edge_id:
+            target_data["original_edge_id"] = orig_edge_id
+        if force:
+            target_data["force"] = True
+
+        from meta.core.doc_flow_derive_engine import derive as engine_derive
+        try:
+            with self.app_ds.transaction():
+                result = engine_derive(
+                    self.app_ds, self.platform_ds, rule_id,
+                    source_id, str(src.get("source_item") or ""), qty,
+                    target_data=target_data,
+                    derived_by=derived_by or "adjust")
+        except Exception as exc:  # noqa: BLE001 - 错误码映射保留
+            self._raise_mapped(exc)
+            raise
+        reversal = result.reversal or {}
+        view = {
+            "adjust": {
+                "action": action,
+                "rule_id": rule_id,
+                "original_edge_id": (reversal.get("original_edge_id")
+                                     or orig_edge_id),
+                "edge_kind": reversal.get("edge_kind") or edge_kind,
+                "new_edge_id": result.edge_id,
+                "target_id": result.target_id,
+                "replay": bool(result.replay),
+                "biz_ref_type": reversal.get("biz_ref_type") or "",
+                "biz_ref_id": reversal.get("biz_ref_id") or "",
+                "forced": bool(reversal.get("forced")),
+                "reason": reason if force else "",
+                "downstream_blockers": reversal.get(
+                    "downstream_blockers") or [],
+                "quantity": qty,
+            },
+            "writes": 0 if result.replay else 1,
+        }
+        if not result.replay and result.target_id is not None:
+            self._emit_created_event(
+                rule,
+                {"created": [{"source_id": source_id,
+                              "target_id": result.target_id}],
+                 "target": {"ids": [result.target_id]}},
+                trace_id, derived_by)
+        return view
 
 
 # ─────────────────────────────────────────────────────────────────────────────

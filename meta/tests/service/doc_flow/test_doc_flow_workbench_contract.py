@@ -179,11 +179,17 @@ def test_effective_rule_dto_sources_and_snapshot(env):
 
     # 可配字段仅来自规则 schema（无幽灵字段）
     configurable = dto['configurable_fields']
-    assert len(configurable) == 35
+    assert len(configurable) == 40
     assert all(item['source'] == 'schema:doc_flow_rule' for item in configurable)
     names = {item['field'] for item in configurable}
-    assert not ({'allow_append', 'target_modes', 'selection_modes',
-                 'edge_kind'} & names)
+    assert not ({'allow_append', 'target_modes', 'selection_modes'} & names)
+    # S9-2a 新字段均由 schema 驱动（含枚举选项）
+    assert {'edge_kind', 'reversal_anchor', 'idem_key_fields',
+            'origin_ref_fields', 'return_base_field'} <= names
+    by_name = {item['field']: item for item in configurable}
+    assert by_name['edge_kind']['enum'] == ['normal', 'red_ink', 'counter']
+    assert by_name['reversal_anchor']['enum'] == ['explicit', 'auto']
+    assert by_name['edge_kind']['widget'] == 'select'
 
     # 派生能力 / 枚举 / 权限 / 字段元数据
     assert set(dto['derived_capabilities']) == {
@@ -199,7 +205,7 @@ def test_effective_rule_dto_sources_and_snapshot(env):
         'metric_config:flow_direction_by_edge_kind')
     assert set(dto['enums']) == {
         'direction', 'target_modes', 'selection_modes', 'edge_kind',
-        'flow_direction',
+        'reversal_anchor', 'flow_direction',
     }
     assert set(dto['target_fields']) == {'head', 'line'}
     assert dto['target_fields']['head']

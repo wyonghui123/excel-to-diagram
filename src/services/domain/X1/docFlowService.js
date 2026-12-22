@@ -215,6 +215,18 @@ export async function returnablePreview(payload = {}) {
   return unwrapContractResponse(resp)
 }
 
+/** [S9-5 U4-02] 调整预检（零写入；复用 S9-1 逆向/退货预检） */
+export async function adjustPreview(payload = {}) {
+  const resp = await apiV2.post('/doc-flow/adjust/preview', payload)
+  return unwrapContractResponse(resp)
+}
+
+/** [S9-5 U4-02] 调整命令（normal 派生 / 结构化追加原语同事务） */
+export async function adjustApply(payload = {}) {
+  const resp = await apiV2.post('/doc-flow/adjust/apply', payload)
+  return unwrapContractResponse(resp)
+}
+
 /** 规则校验（纯只读，不写库） */
 export async function validateRule(rule) {
   const resp = await apiV2.post('/doc-flow/rules/validate', { rule })

@@ -14,7 +14,9 @@ from functools import lru_cache
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
 from meta.core import schema_metadata
-from meta.core.doc_conversion_contract import DIRECTIONS
+from meta.core.doc_conversion_contract import (
+    DIRECTIONS, EDGE_KINDS, REVERSAL_ANCHORS,
+)
 
 RULE_SCHEMA_NAME = 'doc_flow_rule'
 
@@ -426,6 +428,17 @@ def configurable_rule_fields() -> List[Dict[str, Any]]:
             item['max_length'] = raw.get('max_length')
         if 'enum' in raw:
             item['enum'] = list(raw.get('enum') or [])
+        elif 'enum_values' in raw:
+            values = []
+            for entry in raw.get('enum_values') or []:
+                value = entry.get('value') if isinstance(entry, dict) else entry
+                if value is not None:
+                    values.append(str(value))
+            item['enum'] = values
+        if 'description' in raw:
+            item['description'] = str(raw.get('description') or '')
+        if isinstance(raw.get('ui'), dict):
+            item['widget'] = str(raw['ui'].get('widget') or '')
         items.append(item)
     return items
 
@@ -545,7 +558,8 @@ def build_effective_rule_dto(
             'direction': list(DIRECTIONS),
             'target_modes': ['create', 'append'] if two_level else ['create'],
             'selection_modes': ['push', 'select'] + (['append'] if two_level else []),
-            'edge_kind': sorted(direction_map.keys()),
+            'edge_kind': list(EDGE_KINDS),
+            'reversal_anchor': list(REVERSAL_ANCHORS),
             'flow_direction': sorted(set(direction_map.values())),
         },
         'target_fields': {'head': head_fields, 'line': line_fields},

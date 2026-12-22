@@ -60,6 +60,11 @@ CREATE TABLE IF NOT EXISTS doc_flow_rule (
     form_services   TEXT NOT NULL DEFAULT '[]',
     base_version    TEXT NOT NULL DEFAULT '',
     base_hash       TEXT NOT NULL DEFAULT '',
+    edge_kind       TEXT NOT NULL DEFAULT 'normal',
+    reversal_anchor TEXT NOT NULL DEFAULT 'auto',
+    idem_key_fields TEXT NOT NULL DEFAULT '[]',
+    origin_ref_fields TEXT NOT NULL DEFAULT '{}',
+    return_base_field TEXT NOT NULL DEFAULT '',
     created_at      TEXT,
     updated_at      TEXT,
     PRIMARY KEY (tenant_id, rule_id)
@@ -98,6 +103,11 @@ _ADDED_COLUMNS = (
     ("form_services", "TEXT NOT NULL DEFAULT '[]'"),
     ("base_version", "TEXT NOT NULL DEFAULT ''"),
     ("base_hash", "TEXT NOT NULL DEFAULT ''"),
+    ("edge_kind", "TEXT NOT NULL DEFAULT 'normal'"),
+    ("reversal_anchor", "TEXT NOT NULL DEFAULT 'auto'"),
+    ("idem_key_fields", "TEXT NOT NULL DEFAULT '[]'"),
+    ("origin_ref_fields", "TEXT NOT NULL DEFAULT '{}'"),
+    ("return_base_field", "TEXT NOT NULL DEFAULT ''"),
 )
 
 # upsert 覆盖的"声明字段"（status 是运行态，tenant_id 是归属键，均不在更新列）
@@ -111,6 +121,8 @@ _UPSERT_DECL_FIELDS = (
     "head_fk_field", "display_fields",
     "selection_conditions", "sort_by", "aggregation", "form_services",
     "base_version", "base_hash",
+    "edge_kind", "reversal_anchor", "idem_key_fields", "origin_ref_fields",
+    "return_base_field",
 )
 
 RULE_COLUMNS = ("tenant_id", "rule_id") + _UPSERT_DECL_FIELDS + (
@@ -119,11 +131,11 @@ RULE_COLUMNS = ("tenant_id", "rule_id") + _UPSERT_DECL_FIELDS + (
 
 _JSON_LIST_COLUMNS = (
     "copied_fields", "split_key", "merge_key", "display_fields", "sort_by",
-    "form_services",
+    "form_services", "idem_key_fields",
 )
 _JSON_DICT_COLUMNS = (
     "field_map", "transform", "lookup_ref", "selection_conditions",
-    "aggregation",
+    "aggregation", "origin_ref_fields",
 )
 
 _PLATFORM_TENANT_ID = 0
@@ -135,8 +147,10 @@ def _parse_rule_row(row) -> Dict[str, Any]:
         rule[col] = _loads(rule.get(col), {})
     for col in _JSON_LIST_COLUMNS:
         rule[col] = _loads(rule.get(col), [])
-    for col in ("base_version", "base_hash"):
+    for col in ("base_version", "base_hash", "return_base_field"):
         rule[col] = rule.get(col) or ""
+    rule["edge_kind"] = rule.get("edge_kind") or "normal"
+    rule["reversal_anchor"] = rule.get("reversal_anchor") or "auto"
     return rule
 
 
@@ -234,9 +248,11 @@ def upsert_rules(data_source, rules: List[Dict[str, Any]]) -> int:
                 split_key, merge_key, merge_strategy, target_line_bo,
                 head_fk_field, display_fields,
                 selection_conditions, sort_by, aggregation, form_services,
-                base_version, base_hash, status, created_at, updated_at)
+                base_version, base_hash,
+                edge_kind, reversal_anchor, idem_key_fields, origin_ref_fields,
+                return_base_field, status, created_at, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                       ?, ?, ?, ?, ?, ?, 'active', ?, ?)
+                       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
                ON CONFLICT(tenant_id, rule_id) DO UPDATE SET
                  source_bo = excluded.source_bo,
                  target_bo = excluded.target_bo,
@@ -268,6 +284,11 @@ def upsert_rules(data_source, rules: List[Dict[str, Any]]) -> int:
                  form_services = excluded.form_services,
                  base_version = excluded.base_version,
                  base_hash = excluded.base_hash,
+                 edge_kind = excluded.edge_kind,
+                 reversal_anchor = excluded.reversal_anchor,
+                 idem_key_fields = excluded.idem_key_fields,
+                 origin_ref_fields = excluded.origin_ref_fields,
+                 return_base_field = excluded.return_base_field,
                  updated_at = excluded.updated_at""",
             (
                 tenant_id,
@@ -302,6 +323,11 @@ def upsert_rules(data_source, rules: List[Dict[str, Any]]) -> int:
                 _as_json_text(rule.get("form_services"), "[]"),
                 str(rule.get("base_version") or ""),
                 str(rule.get("base_hash") or ""),
+                rule.get("edge_kind") or "normal",
+                rule.get("reversal_anchor") or "auto",
+                _as_json_text(rule.get("idem_key_fields"), "[]"),
+                _as_json_text(rule.get("origin_ref_fields"), "{}"),
+                str(rule.get("return_base_field") or ""),
                 now, now,
             ),
         )

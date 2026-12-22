@@ -89,6 +89,37 @@
             :readonly="!canManageRule"
           />
         </label>
+        <div
+          v-if="metaFields.length"
+          class="dfw-meta"
+          data-test="schema-fields"
+        >
+          <span>规则字段（schema 元数据驱动，含 S9 edge_kind/reversal_anchor/idem_key_fields/origin_ref_fields/return_base_field）：</span>
+          <label v-for="field in metaFields" :key="field.field">
+            <span>{{ field.label || field.field }}</span>
+            <select
+              v-if="fieldOptions(field).length"
+              :data-test="`schema-field-${field.field}`"
+              :value="schemaValue(field.field)"
+              :disabled="!canManageRule"
+              @change="applySchemaChoice(field, $event.target.value)"
+            >
+              <option value="">（默认）</option>
+              <option
+                v-for="opt in fieldOptions(field)"
+                :key="opt"
+                :value="opt"
+              >{{ opt }}</option>
+            </select>
+            <input
+              v-else
+              :data-test="`schema-field-${field.field}`"
+              :value="schemaValue(field.field)"
+              :disabled="!canManageRule"
+              @change="applySchemaChoice(field, $event.target.value)"
+            >
+          </label>
+        </div>
         <div class="dfw-meta" data-test="hook-options">
           <span>注册 hook 选择（仅注册表可选项）：</span>
           <label v-for="stage in hookStages" :key="stage">
@@ -119,6 +150,7 @@
           <button
             v-if="canManageRule"
             data-test="btn-publish"
+            :disabled="validationIssues.length > 0"
             @click="publishCurrent"
           >发布</button>
           <button
@@ -233,6 +265,7 @@ import {
   deprecateRule,
   diffRuleBaseline,
   diffRuleVersions,
+  fetchEffectiveRules,
   getRuleXml,
   listLookups,
   listRuleRevisions,
@@ -274,6 +307,71 @@ const error = ref('')
 const lookupCode = ref('')
 const lookupJson = ref('[]')
 const hookStages = ['check', 'map', 'create']
+
+// [L25 S9-5-U5-01] schema 驱动字段（来源 effective DTO.configurable_fields/enums）
+const metaFields = ref([])
+const metaEnums = ref({})
+
+async function loadSchemaFields() {
+  try {
+    const data = await fetchEffectiveRules({})
+    const rules = Array.isArray(data?.rules) ? data.rules : []
+    const first = rules.find((item) => Array.isArray(item?.configurable_fields))
+    metaFields.value = first ? first.configurable_fields : []
+    metaEnums.value = (first && first.enums) || {}
+  } catch (e) {
+    metaFields.value = []
+    metaEnums.value = {}
+  }
+}
+
+function fieldOptions(field) {
+  if (Array.isArray(field?.enum) && field.enum.length) return field.enum
+  const values = metaEnums.value?.[field?.field]
+  return Array.isArray(values) ? values : []
+}
+
+function schemaValue(fieldName) {
+  let rule = {}
+  try {
+    rule = JSON.parse(ruleJson.value || '{}')
+  } catch (e) {
+    return ''
+  }
+  const value = rule[fieldName]
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
+function applySchemaChoice(field, rawValue) {
+  const rule = parseRuleJson()
+  if (!rule) return
+  let value = rawValue
+  if (field?.type === 'json') {
+    if (rawValue === '') {
+      value = field?.default ? JSON.parse(field.default) : null
+    } else {
+      try {
+        value = JSON.parse(rawValue)
+      } catch (e) {
+        error.value = `字段 ${field.field} JSON 解析失败: ${e?.message || e}`
+        return
+      }
+    }
+  } else if (field?.type === 'integer' || field?.type === 'number') {
+    if (rawValue === '') {
+      value = ''
+    } else if (Number.isFinite(Number(rawValue))) {
+      value = Number(rawValue)
+    } else {
+      error.value = `字段 ${field.field} 必须是数值`
+      return
+    }
+  }
+  rule[field.field] = value
+  ruleJson.value = JSON.stringify(rule, null, 2)
+}
 
 function currentRuleField(field) {
   try {
@@ -629,6 +727,7 @@ async function removeLookup() {
 onMounted(() => {
   if (canRead.value) {
     reloadAll()
+    loadSchemaFields()
   }
 })
 </script>
