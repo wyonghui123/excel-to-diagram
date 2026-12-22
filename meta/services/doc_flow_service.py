@@ -269,7 +269,7 @@ class DocFlowService:
         """只读试算：不写目标/边/取号/审计，返回逐源行映射预览与告警。"""
         from meta.core.doc_conversion_contract import validate_rule_definition
         from meta.core.doc_flow_derive_engine import (
-            _read_source_fields, _resolve_target_qty_field,
+            _read_source_fields, build_mapping_plan, build_row_data,
         )
         from meta.core.doc_flow_mapping_hooks import DocFlowMappingHooks
         payload = payload or {}
@@ -296,14 +296,12 @@ class DocFlowService:
         target_payload = payload.get('target')
         if isinstance(target_payload, dict) and isinstance(target_payload.get('data'), dict):
             target_data = dict(target_payload['data'])
-        target_qty_field = _resolve_target_qty_field(rule, target_obj)
-        qty_col = target_qty_field.id if target_qty_field else None
-        source_fields = tuple(f.id for f in source_obj.get_persistent_fields())
-        target_fields = set(f.id for f in target_obj.get_persistent_fields())
+        plan = build_mapping_plan(rule, source_obj, target_obj)
         hooks = DocFlowMappingHooks(self.platform_ds)
-        hook_declared = bool(
-            str(rule.get('condition') or '').strip()
-            or rule.get('transform') or rule.get('lookup_ref'))
+        hook_declared = plan['hooks_declared']
+        field_by_col = {
+            f.db_column: f.id for f in target_obj.get_persistent_fields()
+        }
         previews: List[Dict[str, Any]] = []
         warnings: List[Dict[str, Any]] = []
 
@@ -314,7 +312,8 @@ class DocFlowService:
             source_id = raw.get('source_id')
             source_item = raw.get('source_item') or ''
             values = _read_source_fields(
-                self.app_ds, source_obj.table_name, source_id, source_fields, source_obj)
+                self.app_ds, source_obj.table_name, source_id,
+                plan['read_field_ids'], source_obj)
             if not values:
                 raise DocFlowServiceError(
                     'DOC_FLOW_SOURCE_NOT_FOUND',
@@ -329,32 +328,21 @@ class DocFlowService:
             ctx = DocFlowMappingHooks.build_context(values, {}, 'simulate', '')
             condition_ok = (hooks.eval_condition(rule.get('condition'), ctx)
                             if hook_declared else True)
-            fields: Dict[str, Any] = {}
             row_warnings: List[Dict[str, Any]] = []
-            for field_name in (rule.get('copied_fields') or []):
-                if field_name in target_fields and field_name in values:
-                    fields[field_name] = values[field_name]
-            for src_fid, tgt_fid in (rule.get('field_map') or {}).items():
-                if tgt_fid in target_fields and src_fid in values:
-                    fields[tgt_fid] = values[src_fid]
-            for tgt_fid, expression in (rule.get('transform') or {}).items():
-                value, err = hooks.eval_transform(tgt_fid, expression, ctx)
-                if err:
-                    row_warnings.append(dict(err, severity='warning'))
-                elif value is not None and tgt_fid in target_fields:
-                    fields[tgt_fid] = value
-            for tgt_fid, code in (rule.get('lookup_ref') or {}).items():
-                current = fields.get(tgt_fid, values.get(tgt_fid))
-                mapped, err = hooks.apply_lookup(tgt_fid, code, current)
-                if err:
-                    row_warnings.append(dict(err, severity='warning'))
-                elif tgt_fid in target_fields:
-                    fields[tgt_fid] = mapped
-            for fid, val in target_data.items():
-                if fid in target_fields:
-                    fields[fid] = val
-            if qty_col and qty_col not in fields:
-                fields[qty_col] = qty
+            fields: Dict[str, Any] = {}
+            if condition_ok:
+                hook_errors: List[Dict[str, Any]] = []
+                row_data = build_row_data(
+                    rule, plan, values, target_obj, qty, target_data,
+                    hooks, ctx, hook_errors,
+                )
+                row_warnings = [
+                    dict(err, severity='warning') for err in hook_errors
+                ]
+                fields = {
+                    field_by_col.get(col, col): value
+                    for col, value in row_data.items()
+                }
             previews.append({
                 'source_id': source_id,
                 'source_item': source_item,

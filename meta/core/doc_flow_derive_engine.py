@@ -228,6 +228,112 @@ def _read_source_fields(app_ds, table: str, source_id: Any,
     return dict(zip(wanted, rows[0][1:]))
 
 
+def build_mapping_plan(rule, source_obj, target_obj):
+    """构建单行映射计划（纯计算、无 IO；derive 与 simulate 共用）。"""
+    target_qty_field = _resolve_target_qty_field(rule, target_obj)
+    target_field_ids = tuple(
+        f.id for f in target_obj.get_persistent_fields() if f.id != "id"
+    )
+    declared_copies = tuple(rule.get("copied_fields") or [])
+    for fid in declared_copies:
+        if target_obj.get_field(fid) is None or source_obj.get_field(fid) is None:
+            raise DocFlowDeriveError(
+                "COPY_FIELD_MISSING",
+                f"copied_fields 声明 {fid!r} 须同时存在于源 {source_obj.id} "
+                f"与目标 {target_obj.id}",
+            )
+    copy_field_ids = tuple(
+        fid for fid in target_field_ids
+        if fid != (target_qty_field.id if target_qty_field else None)
+        and fid not in _COPY_NEVER
+        and (fid.endswith("_id")
+             or fid in declared_copies
+             or fid in _COPY_AUDIT)
+        and source_obj.get_field(fid) is not None
+    )
+    rename_pairs = []
+    for src_fid, tgt_fid in (rule.get("field_map") or {}).items():
+        if target_qty_field is not None and tgt_fid == target_qty_field.id:
+            continue
+        if (source_obj.get_field(src_fid) is not None
+                and target_obj.get_field(tgt_fid) is not None):
+            rename_pairs.append((src_fid, tgt_fid))
+    hook_targets: Dict[str, List[str]] = {"transform": [], "lookup_ref": []}
+    for hook_name in ("transform", "lookup_ref"):
+        for tgt_fid in sorted((rule.get(hook_name) or {}).keys()):
+            if target_qty_field is not None and tgt_fid == target_qty_field.id:
+                continue
+            if target_obj.get_field(tgt_fid) is None:
+                raise DocFlowDeriveError(
+                    "HOOK_FIELD_MISSING",
+                    "%s 声明的目标字段 %r 不存在于目标 %s"
+                    % (hook_name, tgt_fid, target_obj.id),
+                )
+            if tgt_fid in _COPY_NEVER:
+                continue
+            hook_targets[hook_name].append(tgt_fid)
+    hooks_declared = bool(str(rule.get("condition") or "").strip()) or any(
+        hook_targets.values())
+    read_field_ids = tuple(
+        set(copy_field_ids) | {rule["source_qty_field"]}
+        | {src for src, _ in rename_pairs}
+        | ({f.id for f in source_obj.get_persistent_fields()}
+           if hooks_declared else set())
+    )
+    return {
+        "target_qty_field": target_qty_field,
+        "target_field_ids": target_field_ids,
+        "copy_field_ids": copy_field_ids,
+        "rename_pairs": rename_pairs,
+        "hook_targets": hook_targets,
+        "hooks_declared": hooks_declared,
+        "read_field_ids": read_field_ids,
+    }
+
+
+def build_row_data(rule, plan, source_vals, target_obj, qty, target_data,
+                   hooks, hook_ctx, hook_errors):
+    """按优先级链生成目标行数据（db_column 键；无持久化；derive/simulate 共用）。"""
+    target_qty_field = plan["target_qty_field"]
+    qty_col = target_qty_field.db_column if target_qty_field else None
+    target_field_ids = plan["target_field_ids"]
+    copy_field_ids = plan["copy_field_ids"]
+    rename_pairs = plan["rename_pairs"]
+    hook_targets = plan["hook_targets"]
+
+    row_data: Dict[str, Any] = {}
+    for fid in copy_field_ids:
+        if fid in source_vals:
+            row_data[target_obj.get_field(fid).db_column] = source_vals[fid]
+    for src_fid, tgt_fid in rename_pairs:
+        if src_fid in source_vals:
+            row_data[target_obj.get_field(tgt_fid).db_column] = source_vals[src_fid]
+    for tgt_fid in hook_targets["transform"]:
+        value, err = hooks.eval_transform(
+            tgt_fid, (rule.get("transform") or {}).get(tgt_fid), hook_ctx)
+        if err:
+            hook_errors.append(err)
+        elif value is not None:
+            row_data[target_obj.get_field(tgt_fid).db_column] = value
+    for tgt_fid in hook_targets["lookup_ref"]:
+        col = target_obj.get_field(tgt_fid).db_column
+        current = row_data.get(col, source_vals.get(tgt_fid))
+        mapped, err = hooks.apply_lookup(
+            tgt_fid, (rule.get("lookup_ref") or {}).get(tgt_fid), current)
+        if err:
+            hook_errors.append(err)
+            if col not in row_data and current is not None:
+                row_data[col] = current
+        else:
+            row_data[col] = mapped
+    for fid in target_field_ids:
+        if fid in target_data:
+            row_data[target_obj.get_field(fid).db_column] = target_data[fid]
+    if qty_col is not None and qty_col not in row_data:
+        row_data[qty_col] = qty
+    return row_data
+
+
 def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
                  qty, target_data, derived_by, now, *,
                  fk_column: Optional[str] = None, fk_value: Any = None,
@@ -257,66 +363,13 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
     target_table = target_obj.table_name
     source_bo_id, target_bo_id = source_obj.id, target_obj.id
 
-    target_qty_field = _resolve_target_qty_field(rule, target_obj)
+    plan = build_mapping_plan(rule, source_obj, target_obj)
+    target_qty_field = plan["target_qty_field"]
     qty_col = target_qty_field.db_column if target_qty_field else None
-    target_field_ids = tuple(
-        f.id for f in target_obj.get_persistent_fields() if f.id != "id"
-    )
-    # 直拷白名单（spec §5.1 修订）：引用类 *_id + 规则显式 copied_fields
-    # + created_at/updated_at（统一审计字段，D4 保持原状）。
-    # 未声明的业务字段不再隐式拷贝——「拷贝必须显式」。
-    declared_copies = tuple(rule.get("copied_fields") or [])
-    for fid in declared_copies:
-        if target_obj.get_field(fid) is None or source_obj.get_field(fid) is None:
-            raise DocFlowDeriveError(
-                "COPY_FIELD_MISSING",
-                f"copied_fields 声明 {fid!r} 须同时存在于源 {source_bo_id} "
-                f"与目标 {target_bo_id}",
-            )
-    copy_field_ids = tuple(
-        fid for fid in target_field_ids
-        if fid != (target_qty_field.id if target_qty_field else None)
-        and fid not in _COPY_NEVER
-        and (fid.endswith("_id")
-             or fid in declared_copies
-             or fid in _COPY_AUDIT)
-        and source_obj.get_field(fid) is not None
-    )
-    # field_map 改名对（§5.1 优先级链第 2 环）；两端字段须都存在，数量字段除外
-    rename_pairs = []
-    for src_fid, tgt_fid in (rule.get("field_map") or {}).items():
-        if target_qty_field is not None and tgt_fid == target_qty_field.id:
-            continue
-        if (source_obj.get_field(src_fid) is not None
-                and target_obj.get_field(tgt_fid) is not None):
-            rename_pairs.append((src_fid, tgt_fid))
-
-    # transform / lookup_ref 目标字段（§5.2 第 3、4 环）：同一目标字段只允许
-    # 声明一种钩子，且须存在于目标 BO；数量字段由第 6 环权威派生，跳过。
-    hook_targets: Dict[str, List[str]] = {"transform": [], "lookup_ref": []}
-    for hook_name in ("transform", "lookup_ref"):
-        for tgt_fid in sorted((rule.get(hook_name) or {}).keys()):
-            if target_qty_field is not None and tgt_fid == target_qty_field.id:
-                continue
-            if target_obj.get_field(tgt_fid) is None:
-                raise DocFlowDeriveError(
-                    "HOOK_FIELD_MISSING",
-                    "%s 声明的目标字段 %r 不存在于目标 %s"
-                    % (hook_name, tgt_fid, target_bo_id),
-                )
-            if tgt_fid in _COPY_NEVER:
-                continue          # status/line_no/remark/source_line_id 永不写入
-            hook_targets[hook_name].append(tgt_fid)
-    hooks_declared = bool(str(rule.get("condition") or "").strip()) or any(
-        hook_targets.values())
-
-    read_field_ids = tuple(
-        set(copy_field_ids) | {rule["source_qty_field"]}
-        | {src for src, _ in rename_pairs}
-        # 钩子表达式按 `source.<字段>` 求值 ⇒ 整行可读（单行读取，成本不变）
-        | ({f.id for f in source_obj.get_persistent_fields()}
-           if hooks_declared else set())
-    )
+    target_field_ids = plan["target_field_ids"]
+    hook_targets = plan["hook_targets"]
+    hooks_declared = plan["hooks_declared"]
+    read_field_ids = plan["read_field_ids"]
 
     # ── 1. check：源行存在 + 读数量/映射源 ───────────────────────────────
     source_vals = _read_source_fields(
@@ -413,36 +466,10 @@ def _derive_core(app_ds, rule, source_obj, target_obj, source_id, source_item,
     if exact_idem and attach_target_id is not None:
         target_id = attach_target_id
     else:
-        row_data: Dict[str, Any] = {}
-        for fid in copy_field_ids:                       # ① 同名字段直拷
-            if fid in source_vals:
-                row_data[target_obj.get_field(fid).db_column] = source_vals[fid]
-        for src_fid, tgt_fid in rename_pairs:            # ② field_map 改名
-            if src_fid in source_vals:
-                row_data[target_obj.get_field(tgt_fid).db_column] = source_vals[src_fid]
-        for tgt_fid in hook_targets["transform"]:         # ③ transform 表达式
-            value, err = hooks.eval_transform(
-                tgt_fid, (rule.get("transform") or {}).get(tgt_fid), hook_ctx)
-            if err:
-                hook_errors.append(err)
-            elif value is not None:
-                row_data[target_obj.get_field(tgt_fid).db_column] = value
-        for tgt_fid in hook_targets["lookup_ref"]:        # ④ lookup_ref 码表
-            col = target_obj.get_field(tgt_fid).db_column
-            current = row_data.get(col, source_vals.get(tgt_fid))
-            mapped, err = hooks.apply_lookup(
-                tgt_fid, (rule.get("lookup_ref") or {}).get(tgt_fid), current)
-            if err:
-                hook_errors.append(err)
-                if col not in row_data and current is not None:
-                    row_data[col] = current   # 未命中保留原值，错误留给调用方
-            else:
-                row_data[col] = mapped
-        for fid in target_field_ids:                     # ⑤ target_data 覆盖
-            if fid in target_data:
-                row_data[target_obj.get_field(fid).db_column] = target_data[fid]
-        if qty_col is not None and qty_col not in row_data:
-            row_data[qty_col] = qty                      # 数量默认 = 本次派生量
+        row_data = build_row_data(
+            rule, plan, source_vals, target_obj, qty, target_data,
+            hooks, hook_ctx, hook_errors,
+        )
         if fk_column is not None:                        # 头行模式：归属外键
             row_data[fk_column] = fk_value
             line_field = target_obj.get_field("line_no")

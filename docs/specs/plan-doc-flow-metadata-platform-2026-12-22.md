@@ -1,6 +1,6 @@
 # DocFlow 元数据驱动与平台能力补齐实施计划与任务拆解（2026-12-22）
 
-> 状态：实施中（S0/S1 已落码；S2 核心校验/试算已落，纯映射共享与 API 专属测试待补；其余待实施）
+> 状态：实施中（S0/S1/S2 已落码；S3–S8 待实施）
 > 对应规格：[spec-doc-flow-metadata-platform-2026-12-22.md](./spec-doc-flow-metadata-platform-2026-12-22.md)
 > 执行分支建议：独立 worktree（如 `docflow-plan-worktree`，分支 `agent/docflow-plan`），不写脏主工作树。
 > 单一事实：代码/配置/迁移/schema > ADR > 既有 owner spec > 规格/本计划 > TODO/派生摘要。任务只引用 owner 与证据，不复制实现口径。
