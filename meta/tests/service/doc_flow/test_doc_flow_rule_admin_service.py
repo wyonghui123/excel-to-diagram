@@ -316,3 +316,49 @@ def test_v674_permission_seed_and_verify(tmp_path):
     assert 'doc_flow_rule:manage' in granted['编辑者']
     c.close()
     assert v674.rollback(str(db)) is True
+
+
+def test_s7_base_metadata_copy_draft_xml_and_stale(conn):
+    """[S7-06] 基线版本/哈希记录、过期标记、复制草稿、XML 只读视图。"""
+    admin = DocFlowRuleAdminService(conn)
+    admin.publish_definition(_rule('base_rule'), tenant_id=0, actor='tester')
+    base_detail = admin.get_detail('base_rule', tenant_id=0)
+    platform_hash = base_detail['snapshot_hash']
+
+    published_t1 = admin.publish_definition(
+        _rule('base_rule'), tenant_id=1, actor='tester')
+    assert published_t1['base_version'] == 1
+    assert published_t1['base_hash'] == platform_hash
+    detail_t1 = admin.get_detail('base_rule', tenant_id=1)
+    assert detail_t1['source'] == 'tenant_override'
+    assert detail_t1['base']['stale'] is False
+    assert str(detail_t1['base']['base_version']) == '1'
+
+    # 平台基线发布新版本 → 租户覆盖标记过期
+    admin.publish_definition(
+        _rule('base_rule', split_key=['item_id']), tenant_id=0, actor='tester')
+    detail_t1 = admin.get_detail('base_rule', tenant_id=1)
+    assert detail_t1['base']['stale'] is True
+    assert detail_t1['base']['platform_version'] == 2
+    assert '基线' in detail_t1['base']['reason']
+
+    # 复制为草稿（另起 rule_id，不影响原规则生效）
+    copied = admin.copy_draft('base_rule', new_rule_id='copied_rule',
+                              source_version_no=1, actor='tester')
+    assert copied['rule_id'] == 'copied_rule'
+    assert copied['status'] == 'draft'
+    assert copied['copied_from'] == 'base_rule'
+    revs = admin.list_revisions('copied_rule')['revisions']
+    assert len(revs) == 1 and revs[0]['status'] == 'draft'
+
+    # XML 只读导出
+    xml_text = admin.export_rule_xml('base_rule', version_no=1)
+    assert '<docFlowRule' in xml_text and 'ruleId="base_rule"' in xml_text
+    assert '<pool>inventory_issue</pool>' in xml_text
+    assert 'version="1"' in xml_text
+
+    # diff 视图存在且能给出字段差异（S7 新字段可比对）
+    diff = admin.diff('base_rule', 1, 2)
+    assert diff['from_hash'] == platform_hash
+    assert diff['total'] >= 1
+    assert any(c['field'] == 'split_key' for c in diff['changes'])

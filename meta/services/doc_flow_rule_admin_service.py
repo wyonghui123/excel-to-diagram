@@ -306,6 +306,20 @@ class DocFlowRuleAdminService:
                         activate: bool = True,
                         allow_duplicate: bool = False) -> Dict[str, Any]:
         self._validate(snapshot, tenant_id, allow_duplicate=allow_duplicate)
+        snapshot = dict(snapshot)
+        # [L25 S7-06] 租户覆盖发布时记录平台基线版本/哈希（未显式提供才自动填）
+        if int(tenant_id) > 0:
+            platform_rule = rule_store.get_scope_rule(
+                self.platform_ds, rule_id, 0)
+            platform_head = revision_store.max_version_no(
+                self.platform_ds, rule_id, 0) or 0
+            platform_hash = (
+                rule_content_hash(normalize_rule_declaration(platform_rule))
+                if platform_rule else '')
+            if not snapshot.get('base_version'):
+                snapshot['base_version'] = platform_head
+            if not snapshot.get('base_hash'):
+                snapshot['base_hash'] = platform_hash
         before_hash = self._effective_hash(tenant_id, rule_id)
         after_hash = rule_content_hash(snapshot)
         actor_name = _actor_name(actor)
@@ -519,7 +533,98 @@ class DocFlowRuleAdminService:
             'status': rule.get('status'),
             'updated_at': rule.get('updated_at'),
             'snapshot_hash': rule_content_hash(rule),
+            'base': self.base_metadata(tenant, rule),
         }
+
+    def base_metadata(self, tenant_id: int,
+                      rule: Dict[str, Any]) -> Dict[str, Any]:
+        """[S7-06] 基线版本/哈希与过期判定（平台基线变更后租户覆盖标记 stale）。"""
+        rid = str(rule.get('rule_id') or '')
+        base_version = rule.get('base_version')
+        base_hash = str(rule.get('base_hash') or '')
+        platform_rule = rule_store.get_scope_rule(self.platform_ds, rid, 0)
+        current_version = revision_store.max_version_no(
+            self.platform_ds, rid, 0) or 0
+        current_hash = (
+            rule_content_hash(normalize_rule_declaration(platform_rule))
+            if platform_rule else '')
+        stale = bool(int(tenant_id) > 0 and base_hash and current_hash
+                     and base_hash != current_hash)
+        return {
+            'base_version': base_version,
+            'base_hash': base_hash,
+            'platform_version': current_version,
+            'platform_hash': current_hash,
+            'stale': stale,
+            'reason': ('平台基线已更新，租户覆盖需复核' if stale else ''),
+        }
+
+    def copy_draft(self, rule_id: str, *, new_rule_id: Optional[str] = None,
+                   source_version_no: Optional[int] = None,
+                   tenant_id: Optional[int] = None, actor: Any = None,
+                   change_summary: str = '') -> Dict[str, Any]:
+        """[S7-06] 复制指定版本/当前生效版本为新草稿（可另起 rule_id）。"""
+        check_service_permission(RULE_MANAGE_PERMISSION)
+        tenant = _as_tenant(tenant_id)
+        rid = str(rule_id or '').strip()
+        if source_version_no is not None:
+            revision = self._require_revision(
+                tenant, rid, version_no=int(source_version_no))
+            snapshot = normalize_rule_declaration(revision.get('snapshot') or {})
+            based_on = int(source_version_no)
+        else:
+            rule = rule_store.get_scope_rule(self.platform_ds, rid, tenant)
+            if rule is None:
+                raise DocFlowServiceError(
+                    'DOC_FLOW_RULE_NOT_FOUND', '规则不存在: %s' % rid, 404)
+            snapshot = normalize_rule_declaration(rule)
+            based_on = revision_store.max_version_no(
+                self.platform_ds, rid, tenant) or None
+        target_id = str(new_rule_id or rid).strip()
+        snapshot['rule_id'] = target_id
+        result = self.save_draft(
+            snapshot, rule_id=target_id, tenant_id=tenant, actor=actor,
+            change_summary=change_summary or ('copy from %s' % rid),
+            based_on_version=based_on)
+        result['copied_from'] = rid
+        result['source_version_no'] = based_on
+        return result
+
+    def export_rule_xml(self, rule_id: str,
+                        version_no: Optional[int] = None, *,
+                        tenant_id: Optional[int] = None) -> str:
+        """[S7-06] 规则快照 XML 视图（只读导出/交换）。"""
+        snapshot = self.snapshot(rule_id, version_no=version_no,
+                                 tenant_id=tenant_id)
+        import xml.etree.ElementTree as ET
+        root = ET.Element('docFlowRule', {
+            'ruleId': str(snapshot.get('rule_id') or ''),
+            'tenantId': str(snapshot.get('tenant_id') or 0),
+            'version': str(snapshot.get('version_no') or ''),
+            'status': str(snapshot.get('status') or ''),
+            'snapshotHash': str(snapshot.get('snapshot_hash') or ''),
+        })
+
+        def _emit(parent, tag, value):
+            if isinstance(value, dict):
+                child = ET.SubElement(parent, tag)
+                for k in sorted(value.keys()):
+                    _emit(child, str(k), value[k])
+            elif isinstance(value, (list, tuple)):
+                child = ET.SubElement(parent, tag, {'type': 'list'})
+                for item in value:
+                    _emit(child, 'item', item)
+            elif value is None:
+                ET.SubElement(parent, tag, {'type': 'null'})
+            elif isinstance(value, bool):
+                ET.SubElement(parent, tag, {'type': 'bool'}).text = (
+                    'true' if value else 'false')
+            else:
+                ET.SubElement(parent, tag).text = str(value)
+
+        for key in sorted((snapshot.get('snapshot') or {}).keys()):
+            _emit(root, str(key), (snapshot.get('snapshot') or {})[key])
+        return ET.tostring(root, encoding='unicode')
 
     def list_revisions(self, rule_id: str, *,
                        tenant_id: Optional[int] = None,
@@ -543,6 +648,8 @@ class DocFlowRuleAdminService:
                 'published_at': item.get('published_at'),
                 'based_on_version': item.get('based_on_version'),
                 'snapshot_hash': rule_content_hash(item.get('snapshot') or {}),
+                'base_version': (item.get('snapshot') or {}).get('base_version'),
+                'base_hash': (item.get('snapshot') or {}).get('base_hash'),
             }
             if include_snapshot:
                 entry['snapshot'] = item.get('snapshot') or {}

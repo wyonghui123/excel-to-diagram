@@ -525,6 +525,50 @@ def _rule_diff_view(rule_id: str) -> Any:
     return _ok(data)
 
 
+def _rule_xml_view(rule_id: str) -> Any:
+    """[S7-06] 规则快照 XML 只读视图。"""
+    denied = _require_any_permission([RULE_MANAGE_PERMISSION, RULE_READ_PERMISSION])
+    if denied is not None:
+        return denied
+    raw_version = request.args.get('version') or request.args.get('version_no')
+    try:
+        version_no = int(raw_version) if raw_version not in (None, '') else None
+    except (TypeError, ValueError):
+        return _fail('DOC_FLOW_RULE_INVALID', '版本号非法', 400)
+    try:
+        xml_text = _admin_service().export_rule_xml(rule_id, version_no)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    from flask import make_response
+    response = make_response(xml_text, 200)
+    response.headers['Content-Type'] = 'application/xml; charset=utf-8'
+    return response
+
+
+def _rule_copy_view(rule_id: str) -> Any:
+    """[S7-06] 复制规则/版本为新草稿。"""
+    denied = _require_any_permission([RULE_MANAGE_PERMISSION])
+    if denied is not None:
+        return denied
+    payload = _json_payload()
+    if not isinstance(payload, dict):
+        return _fail('DOC_FLOW_RULE_INVALID', '请求体必须是 JSON 对象', 400)
+    raw_version = payload.get('source_version_no')
+    try:
+        source_version_no = (
+            int(raw_version) if raw_version not in (None, '') else None)
+    except (TypeError, ValueError):
+        return _fail('DOC_FLOW_RULE_INVALID', 'source_version_no 非法', 400)
+    try:
+        data = _admin_service().copy_draft(
+            rule_id, new_rule_id=payload.get('new_rule_id') or None,
+            source_version_no=source_version_no,
+            change_summary=payload.get('change_summary') or '')
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    return _ok(data, '已复制为草稿')
+
+
 def _lookups_view() -> Any:
     denied = _require_any_permission([
         LOOKUP_MANAGE_PERMISSION, RULE_MANAGE_PERMISSION,
@@ -705,6 +749,18 @@ def get_rule_revision_route(rule_id, version_no):
 @login_required
 def diff_rule_route(rule_id):
     return _rule_diff_view(rule_id)
+
+
+@doc_flow_bp.route('/rules/<rule_id>/xml', methods=['GET'])
+@login_required
+def xml_rule_route(rule_id):
+    return _rule_xml_view(rule_id)
+
+
+@doc_flow_bp.route('/rules/<rule_id>/copy', methods=['POST'])
+@login_required
+def copy_rule_route(rule_id):
+    return _rule_copy_view(rule_id)
 
 
 @doc_flow_bp.route('/lookups', methods=['GET'])
