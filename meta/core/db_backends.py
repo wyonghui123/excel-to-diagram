@@ -2121,7 +2121,6 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/datasource/test_datasource_cache.py',
         # P2 第七十二批 双绿纳入（30）
         'meta/tests/service/billing/test_billing_due_list.py',
-        'meta/tests/api/test_doc_flow_metrics_api.py',
         'meta/tests/api/test_doc_flow_workbench_api.py',
         'meta/tests/service/ac008/test_ac008_cartesion.py',
         'meta/tests/service/doc_flow/test_doc_flow_lookup_metadata.py',
@@ -2137,19 +2136,20 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/api/test_audit_api.py',
         'meta/tests/service/migration/test_migration_framework_all.py',
         'meta/tests/service/foreign/test_foreign_key_resolution.py',
-        'meta/tests/service/doc_flow/test_doc_flow_strategies.py',
         'meta/tests/service/menu/test_menu_reverse_derivation.py',
         'meta/tests/bo/test_hierarchy_bo.py',
         'meta/tests/service/object/test_object_adaptation_role.py',
-        'meta/tests/service/doc_flow/test_doc_flow_metrics.py',
         'meta/tests/service/notification/test_notification_rule_all.py',
         'meta/tests/service/phase2/test_phase2_integration.py',
         'meta/tests/service/type/test_type_definition_tenant.py',
         'meta/tests/service/governance/test_change_control_service.py',
         'meta/tests/service/org/test_org_hierarchy_service.py',
-        'meta/tests/service/doc_flow/test_doc_flow_runtime_hooks.py',
-        'meta/tests/service/doc_flow/test_doc_flow_workbench_contract.py',
         'meta/tests/service/batch/test_batch_selection_policy.py',
+        'meta/tests/service/queryservice/test_queryservice_dataperm.py',
+        'meta/tests/service/derivation/test_derivation_pipeline.py',
+        'meta/tests/service/wave1/test_wave1_master_data_schema.py',
+        'meta/tests/service/serial/test_serial_number_all.py',
+        'meta/tests/service/collab/test_collab_receiver.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -11233,7 +11233,7 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
-    # P2 第七十二批 sqlite-only 用例级登记（178）
+    # P2 第七十二批 sqlite-only 用例级登记（254）
     {
         'test': ('meta/tests/service/ac008/test_ac008_cartesion.py'
                  '::TestCartesionAC008::test_ac008_1_domain_all_sub_domain_specific_keeps_explicit'),
@@ -11970,60 +11970,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
     {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_metric_envelopes_and_legacy_compat'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_metric_pool_and_tenant_isolation'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_metrics_batch_single_sql_and_zero_writes'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_metrics_returned_returnable_basis_unresolved'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_metrics_strict_over_basis_and_request_errors'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_service_tenant_authorization_and_cross_tenant_reject'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_reversal_preview_tiers_zero_write_and_downstream_block'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_reversal_preview_rejects_ambiguous_anchor'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
-                 '::test_returnable_preview_zero_write_basis_unresolved'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
         'test': ('meta/tests/service/notification/test_notification_rule_all.py'
                  '::test_v283_is_idempotent'),
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
@@ -12288,6 +12234,509 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': ('meta/tests/service/batch/test_batch_selection_policy.py'
                  '::test_mrsl_ignored_when_flag_off'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
+                 '::test_query_service_data_perm_admin_bypass'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
+                 '::test_query_service_data_perm_no_permission_empty'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
+                 '::test_query_service_data_perm_partial_ids'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
+                 '::test_query_service_data_perm_single_id_format'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
+                 '::test_query_service_data_perm_none_config_no_filter'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
+                 '::test_query_service_data_perm_with_hierarchy_filter'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
+                 '::test_query_service_data_perm_export_path'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
+                 '::test_query_service_data_perm_exception_safety'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
+                 '::test_query_service_data_perm_multi_type_independent'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
+                 '::test_query_service_data_perm_no_current_user'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
+                 '::test_query_service_data_perm_keyword_with_perm'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
+                 '::test_query_service_data_perm_pagination_with_perm'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestPermissionDerivationPipeline::test_simple_rule_derives_intents'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestPermissionDerivationPipeline::test_write_level_includes_create_update'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestPermissionDerivationPipeline::test_admin_level_includes_delete'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestPermissionDerivationPipeline::test_exclude_conditions_become_data_scope_exclude'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestPermissionDerivationPipeline::test_data_scope_include_from_conditions'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestPermissionDerivationPipeline::test_empty_include_means_all'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestPermissionDerivationPipeline::test_derivation_result_returns_summary'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestPermissionDerivationPipeline::test_multiple_rules_same_bo_merges'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestPermissionDerivationPipeline::test_stale_marking_after_derive'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestPermissionDerivationPipeline::test_no_rules_produces_no_intents'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestCartesianProductInPipeline::test_cartesion_preserved_in_pipeline'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestDataMigrationToV2::test_migration_runs_without_error'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestDataMigrationToV2::test_dim_scope_include_converted'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestDataMigrationToV2::test_dim_scope_all_converted_to_empty_include'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestDataMigrationToV2::test_dim_scope_exclude_converted_to_exclude_conditions'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestDataMigrationToV2::test_perm_rule_include_converted'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestDataMigrationToV2::test_perm_rule_denied_converted_to_exclude'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestDataMigrationToV2::test_perm_rule_with_and_combination'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
+                 '::TestDataMigrationToV2::test_migration_idempotent'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/wave1/test_wave1_master_data_schema.py'
+                 '::test_dangling_fk_rejected[customer_sales_orgs-payload0]'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/wave1/test_wave1_master_data_schema.py'
+                 '::test_dangling_fk_rejected[party_addresses-payload1]'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/wave1/test_wave1_master_data_schema.py'
+                 '::test_dangling_fk_rejected[salespersons-payload2]'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/wave1/test_wave1_master_data_schema.py'
+                 '::test_dangling_fk_rejected[customer_salesperson_assignments-payload3]'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/wave1/test_wave1_master_data_schema.py'
+                 '::test_dangling_fk_rejected[territories-payload4]'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/wave1/test_wave1_master_data_schema.py'
+                 '::test_dangling_fk_rejected[territories-payload5]'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/wave1/test_wave1_master_data_schema.py'
+                 '::test_dangling_fk_rejected[salesperson_territory_assignments-payload6]'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_migrate_creates_model_enums_permissions_and_menus'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_migrate_backfills_only_single_qty_and_skips_duplicates'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/serial/test_serial_number_all.py::test_migrate_is_idempotent',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_rollback_removes_model_and_keep_item_columns_zeroed'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_create_serial_writes_create_event'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_create_serial_rejects_duplicate_key'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_create_serial_rejects_untracked_item'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_validate_line_serials_requires_exact_count'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_validate_line_serials_rejects_duplicates_in_line'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_validate_line_serials_out_requires_in_store'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_validate_line_serials_untracked_item_must_be_empty'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_change_status_follows_whitelist'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_change_status_rejects_illegal_jump'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/serial/test_serial_number_all.py::test_scrapped_is_terminal',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_reverse_serial_event_rolls_back_status_without_deleting_link'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_trace_serial_returns_timeline_and_documents_across_orgs'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_change_quality_status_only_touches_quality_axis'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_change_quality_status_rejects_unknown_value_and_scrapped'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_change_quality_status_release_requires_override'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_change_quality_status_override_requires_reason'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_change_quality_status_release_with_accepted_inspection'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_return_serial_moves_issued_to_returned_then_in_stores'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/serial/test_serial_number_all.py'
+                 '::test_issue_created_shipment_creates_serials_on_register'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_created_upserts_by_uid_with_connection_tenant'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_replay_is_idempotent_and_writes_nothing'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_update_skips_immutable_fields'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/collab/test_collab_receiver.py::test_unknown_field_is_rejected',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/collab/test_collab_receiver.py::test_child_collection_is_rejected',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_state_changed_action_is_rejected'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_uid_type_code_must_match_object'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/collab/test_collab_receiver.py::test_missing_tenant_is_rejected',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_inbound_create_writes_doc_version'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_stale_version_is_disputed_and_not_written'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_same_version_with_changes_is_conflict'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_local_update_bumps_version_once'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_newer_version_is_accepted_and_persisted'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_create_syncs_lines_with_local_parent_id'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/collab/test_collab_receiver.py::test_replay_lines_is_idempotent',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_updated_line_is_matched_by_line_no'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_line_without_key_is_rejected_before_header_write'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_duplicate_line_key_is_disputed'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_build_document_includes_ordered_lines'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/collab/test_collab_receiver.py::test_policy_reject_writes_nothing',
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_policy_overwrite_false_disputes_existing'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_policy_lines_require_rejects_missing'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_policy_lines_forbid_rejects_present'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/collab/test_collab_receiver.py'
+                 '::test_exception_event_written_once_per_key'),
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
