@@ -326,6 +326,7 @@ fields:
     deprecated: true
     deprecated_since: 'v1.8'
     deprecated_message: '岗位以主职 assignment 为真源；employee.position_id 仅为只读投影缓存'
+    semantic_role: legacy_compat
     projection_source:
       canonical_object: assignment
       canonical_field: position_id
@@ -407,6 +408,7 @@ fields:
     db_column: supplier_party_id
     nullable: true
     description: 派遣供应商往来单位（party.id）；employment_type=dispatched 时必填
+    semantic_role: party_anchor
     semantics:
       meaning: 派遣供应商
       display:

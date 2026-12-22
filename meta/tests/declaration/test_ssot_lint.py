@@ -37,10 +37,10 @@ def test_fast_report_structure_and_skipped_artifacts():
     assert report["packs"]["org"]["ok"] is True
     assert report["packs"]["identity"]["ok"] is True
     assert report["summary"]["packs"] == 2
-    assert report["summary"]["checks"] == 4
+    assert report["summary"]["checks"] == 5
     assert report["summary"]["profile"] == "fast"
     assert {"sync_schema", "tenant_tables", "uid_type_codes",
-            "party_merge_registry"} <= set(report["summary"]["skipped"])
+            "party_merge_registry", "legacy_registry"} <= set(report["summary"]["skipped"])
     assert all(item.get("skipped") is True for item in report["checks"])
     # 单一出口报告可完整 JSON 序列化（审计落盘）
     dumped = json.dumps(report, ensure_ascii=False)
@@ -144,3 +144,58 @@ def test_legacy_cli_aliases_preserved():
     assert callable(org_model_lint.main)
     assert callable(masterdata_relation_lint.main)
     assert callable(masterdata_relation_lint.collect_issues)
+
+
+def test_ac_omc_15_deleted_pack_rule_fails(monkeypatch):
+    monkeypatch.setattr(
+        metadata_model_lint, "RULES",
+        tuple(r for r in metadata_model_lint.RULES if r != "L-M8"))
+    report = ssot_lint.run_report(fast=True, skip=_SKIP_SLOW)
+    assert report["ok"] is False
+    assert report["packs"]["org"]["ok"] is False
+    assert any("L-M8" in err for err in report["summary"]["pack_errors"])
+
+
+def test_ac_omc_15_undeclared_rule_reference_fails(monkeypatch):
+    monkeypatch.setattr(
+        metadata_model_lint, "RULES",
+        tuple(metadata_model_lint.RULES) + ("L-M9",))
+    report = ssot_lint.run_report(fast=True, skip=_SKIP_SLOW)
+    assert report["ok"] is False
+    assert any("L-M9" in err and "未声明" in err
+               for err in report["summary"]["pack_errors"])
+
+
+def test_ac_omc_15_required_pack_removal_fails(monkeypatch):
+    monkeypatch.delitem(ssot_lint.DOMAIN_PACKS, "identity")
+    report = ssot_lint.run_report(fast=True, skip=_SKIP_SLOW)
+    assert report["ok"] is False
+    assert any("identity" in err for err in report["summary"]["pack_errors"])
+    assert "pack_registry" in report["summary"]["failed"]
+
+
+def test_ac_omc_16_new_pack_only_declaration_and_registration(monkeypatch):
+    import sys
+    import types
+    fake = types.ModuleType("meta.tools._fake_domain_rules")
+    fake.RULES = ("AUDIT-01",)
+    monkeypatch.setitem(sys.modules, "meta.tools._fake_domain_rules", fake)
+    monkeypatch.setitem(
+        ssot_lint.DOMAIN_PACKS,
+        "audit_demo",
+        ssot_lint.DomainPack(
+            id="audit_demo",
+            module="meta.tools._fake_domain_rules",
+            rules=("AUDIT-01",),
+            runner=lambda root: {
+                "ok": True,
+                "summary": {"by_rule": {"AUDIT-01": 0}},
+                "issues": [],
+            },
+            inputs="root",
+        ),
+    )
+    report = ssot_lint.run_report(fast=True, skip=_SKIP_SLOW)
+    assert report["ok"] is True, report["summary"]["pack_errors"]
+    assert report["packs"]["audit_demo"]["ok"] is True
+    assert report["summary"]["packs"] == 2

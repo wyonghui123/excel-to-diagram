@@ -4353,6 +4353,19 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
     obj.deprecated = bool(data.get("deprecated", False))
     if obj.deprecated and not obj.lifecycle.get("status"):
         obj.lifecycle["status"] = "legacy_readonly"
+    # [SSOT-G1 2026-12-22] 通用元数据键：退场登记 / parity / 写手归属
+    obj.legacy_registry = [
+        dict(item) for item in (data.get("legacy_registry") or [])
+        if isinstance(item, dict)
+    ]
+    obj.parity_registry = [
+        dict(item) for item in (data.get("parity_registry") or [])
+        if isinstance(item, dict)
+    ]
+    obj.write_owners = [
+        dict(item) for item in (data.get("write_owners") or [])
+        if isinstance(item, dict)
+    ]
     # [T3 2026-11-19] 交付里程碑链 + 迁移表（delivery.yaml；lifecycle 消费）
     obj.milestones = [
         MetaMilestone(

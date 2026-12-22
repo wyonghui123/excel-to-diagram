@@ -98,6 +98,7 @@ fields:
     required: true
     # [B′] 我方 org 的 organization 面，恒为内部组织表示（party_internal 视图，BU/LE 职能）。
     description: 我方以哪个组织身份与对方建立关系（法人，或法人下的管理单元/业务单元）
+    semantic_role: party_relation_party1
     semantics:
       meaning: 关系我方侧身份（party 引用）
       display:
@@ -147,6 +148,7 @@ fields:
     db_column: party2_id
     required: true
     description: 对手侧的 party 引用（对外伙伴走 party_archive；内部交易对手由 intra_trade 受控路径，F1 §6）
+    semantic_role: party_relation_party2
     semantics:
       meaning: 关系对手侧身份（party 引用）
       display:
@@ -266,6 +268,7 @@ fields:
     nullable: true
     # [F2 §10 D5] 商务条款 / 角色数据生效层；粒度 = 法人（I4-A）；非空参与四元组唯一键。
     description: 这份关系的商务条款归属哪个法人——同一对手在不同法人下各是一条独立关系（各自启停、各自档案）
+    semantic_role: legal_entity_scope
     semantics:
       meaning: 商务条款 / 角色数据生效的域（法人粒度）
       display:

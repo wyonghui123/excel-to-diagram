@@ -94,6 +94,7 @@ fields:
     db_column: party_id
     nullable: true
     description: 关联的身份主体（party）；系统账号可空；同一 party 可多账号
+    semantic_role: party_anchor
     semantics:
       meaning: 关联的业务身份（party）；仅作当前指向，不得用于唯一性 / 判定逻辑
     ui:
@@ -108,6 +109,7 @@ fields:
     db_column: primary_org_id
     nullable: true
     description: 用户主组织（默认业务上下文；不参与授权，授权仅来自权限集组织范围）
+    semantic_role: home_org_unit
     semantics:
       meaning: 用户默认业务组织，仅用于新建单据默认值等上下文
       display:
@@ -273,6 +275,7 @@ fields:
     type: string
     db_column: sso_user_id
     description: SSO系统中的用户唯一标识
+    semantic_role: sso_principal
     semantics:
       meaning: SSO系统中的用户标识，预留SSO集成
     ui:

@@ -130,6 +130,9 @@ _OBJECT_CONSUMERS = (
     ('deprecated_since', 'bo', 'deprecated_since'),
     ('deprecated_message', 'bo', 'deprecated_message'),
     ('lifecycle', 'bo', 'lifecycle'),
+    ('legacy_registry', 'bo', 'legacy_registry'),
+    ('parity_registry', 'bo', 'parity_registry'),
+    ('write_owners', 'bo', 'write_owners'),
 )
 
 _RESOLVED_CACHE: Dict[str, bool] = {}
@@ -336,6 +339,25 @@ def _check_l1(label: str, raw: Dict[str, Any], oid: str, col: _Collector) -> Non
             if key not in lifecycle_keys:
                 col.add('L-M1', label, oid, 'lifecycle.%s' % key,
                         '未建模的 object_lifecycle 键: %s' % key)
+    for block_key in ('legacy_registry', 'parity_registry', 'write_owners'):
+        if block_key not in raw:
+            continue
+        block = raw.get(block_key)
+        if not isinstance(block, list):
+            col.add('L-M1', label, oid, block_key,
+                    '%s 必须是列表' % block_key)
+            continue
+        allowed = declaration_schema.KNOWN_KEYS[block_key]
+        for index, item in enumerate(block):
+            if not isinstance(item, dict):
+                col.add('L-M1', label, oid, '%s[%d]' % (block_key, index),
+                        '%s 项必须是映射' % block_key)
+                continue
+            for key in item:
+                if key not in allowed:
+                    col.add('L-M1', label, oid,
+                            '%s[%d].%s' % (block_key, index, key),
+                            '未建模的 %s 键: %s' % (block_key, key))
 
     mdp_keys = declaration_schema.KNOWN_KEYS['master_data_profile']
     mdp = raw.get('master_data_profile')
@@ -474,6 +496,33 @@ def _check_l2(label: str, raw: Dict[str, Any], oid: str, col: _Collector) -> Non
     if 'semantic_role' in raw and raw.get('semantic_role') not in declaration_schema.SEMANTIC_ROLES:
         col.add('L-M2', label, oid, 'semantic_role',
                 '非法对象 semantic_role: %r' % (raw.get('semantic_role'),))
+    for block_key in ('legacy_registry', 'parity_registry', 'write_owners'):
+        block = raw.get(block_key)
+        if block is None:
+            continue
+        if not isinstance(block, list):
+            col.add('L-M2', label, oid, block_key,
+                    '%s 必须是列表' % block_key)
+            continue
+        for index, item in enumerate(block):
+            if not isinstance(item, dict):
+                continue
+            where = '%s[%d]' % (block_key, index)
+            if block_key == 'legacy_registry':
+                mode = item.get('mode')
+                if mode is not None and mode not in declaration_schema.LEGACY_MODES:
+                    col.add('L-M2', label, oid, where + '.mode',
+                            '非法 legacy_registry.mode: %r' % (mode,))
+            elif block_key == 'parity_registry':
+                severity = item.get('severity')
+                if severity is not None and severity not in declaration_schema.PARITY_SEVERITIES:
+                    col.add('L-M2', label, oid, where + '.severity',
+                            '非法 parity_registry.severity: %r' % (severity,))
+            else:
+                readonly = item.get('readonly')
+                if readonly is not None and not isinstance(readonly, bool):
+                    col.add('L-M2', label, oid, where + '.readonly',
+                            'write_owners.readonly 必须是布尔值')
 
     guard_names: Optional[Set[str]] = None
     try:

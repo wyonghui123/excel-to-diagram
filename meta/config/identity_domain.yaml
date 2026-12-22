@@ -1,0 +1,23 @@
+# [SSOT-G2 2026-12-22] 身份/角色域退场字段注册表（与 org_domain.yaml 共同生成 legacy_registry.json）
+# 仅登记已存在的 deprecated 兼容字段；不新增表/列，不改变运行时读写语义。
+version: 1
+
+legacy_fields:
+  - object: employee
+    field: position_id
+    canonical: assignment.position_id
+    mode: read_only_projection
+    removal_gate: 岗位读写全部切到主职 assignment 且 employee.position_id 消费方归零
+    owner: EmployeeService
+  - object: resource
+    field: party_id
+    canonical: party.id
+    mode: legacy_only
+    removal_gate: 主体矩阵 Phase 2 完成且 resolve_party_id 消费方归零
+  - object: resource
+    field: person_ref
+    canonical: person_profile.id
+    mode: legacy_only
+    removal_gate: 主体矩阵 Phase 2 完成且 person_ref 消费方归零
+
+legacy_tables: []

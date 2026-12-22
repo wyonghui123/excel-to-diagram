@@ -33,6 +33,20 @@ master_data_profile:
   owner: masterdata.organization
   sharing: tenant
 
+# [SSOT-G1 2026-12-22] 通用元数据键：退场登记 / 写手归属
+legacy_registry:
+  - object: org_member
+    field: is_manager
+    canonical: org_role_assignment.assignee_id
+    mode: legacy_only
+    removal_gate: 成员负责人判定全部切到 org_role_assignment 且 v09x 硬删窗口到达
+    owner: OrgRoleService
+write_owners:
+  - table: org_members
+    owner: OrgMemberService
+    entrypoints: [OrgMemberService, OrgRoleService]
+    readonly: false
+
 fields:
   - id: id
     name: ID

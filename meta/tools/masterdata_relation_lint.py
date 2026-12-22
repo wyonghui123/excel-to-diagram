@@ -14,6 +14,8 @@
   IDR-REL-04 role_constraint / target_constraint 结构合法且目标字段存在
   IDR-REL-05 merge_policy 合法（或显式 merge_exempt_reason）
   IDR-REL-06 身份对象必备关系声明 / 快照字段来源 / resource 主体 guard
+  IDR-REL-07 身份对象 deprecated 字段必须登记通用 legacy_registry（退场闸门）
+  IDR-REL-08 身份对象同名歧义引用字段必须声明合法 semantic_role
 
 用法：
   python -m meta.tools.masterdata_relation_lint [--root .] [--json]
@@ -27,8 +29,16 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 from meta.core import yaml_compat
+from meta.core import legacy_registry
+from meta.core.declaration_schema import SEMANTIC_ROLES
 
 load_yaml = yaml_compat.safe_load
+
+RULES = (
+    'IDR-REL-01', 'IDR-REL-02', 'IDR-REL-03',
+    'IDR-REL-04', 'IDR-REL-05', 'IDR-REL-06',
+    'IDR-REL-07', 'IDR-REL-08',
+)
 
 IDENTITY_OBJECTS = (
     'party', 'party_relation', 'customer_account', 'vendor_account',
@@ -48,6 +58,19 @@ VALID_MERGE_POLICIES = frozenset({
     'role_via_subject', 'preserve_history', 'exempt',
 })
 PARTY_TARGETS = frozenset({'party', 'party_relation', 'person_profile'})
+# [SSOT-G2 2026-12-22] 身份域同名歧义引用字段 -> 必须声明 semantic_role
+IDENTITY_SEMANTIC_ROLE_FIELDS = {
+    'party': ('org_id', 'merged_into_party_id'),
+    'party_relation': ('party1_id', 'party2_id', 'le_org_id'),
+    'customer_account': ('relation_id',),
+    'vendor_account': ('relation_id',),
+    'carrier': ('party_id',),
+    'person_profile': ('party_id',),
+    'employee': ('org_id', 'manager_employee_id', 'supplier_party_id', 'position_id'),
+    'user': ('party_id', 'primary_org_id', 'sso_user_id'),
+    'resource': ('org_id', 'cost_center_id', 'party_id',
+                 'external_worker_id', 'person_ref'),
+}
 EXTENDED_RELATION_KEYS = frozenset({
     'enforcement', 'role_constraint', 'target_constraint',
     'merge_policy', 'merge_exempt_reason',
@@ -269,6 +292,14 @@ def lint_identity_contracts(root: Optional[Path] = None,
                 'IDR-REL-06', object_id, str(relation.get('id')),
                 '必须声明 relation_target_exists guard（声明式守卫）'))
 
+    for object_id in ('customer_account', 'vendor_account'):
+        if object_id not in schemas:
+            continue
+        if find_rel(object_id, 'default_payment_term_id', 'payment_term') is None:
+            issues.append(_issue(
+                'IDR-REL-06', object_id, '',
+                '缺少 %s.default_payment_term_id -> payment_term 关系' % object_id))
+
     carrier = find_rel('carrier', 'party_id', 'party')
     if carrier is None:
         issues.append(_issue('IDR-REL-06', 'carrier', '',
@@ -340,6 +371,48 @@ def lint_identity_contracts(root: Optional[Path] = None,
                                 'IDR-REL-06', 'resource', '',
                                 'resource guard 引用不存在字段: %s(%s)' % (name, kind),
                                 str(name)))
+
+    # IDR-REL-07: deprecated 字段必须登记通用退场注册表（配置存在时强制）
+    has_config = any((root / rel).exists() for rel in legacy_registry.CONFIG_RELS)
+    if has_config:
+        registry_fields = {
+            (str(item.get('object')), str(item.get('field')))
+            for item in (legacy_registry.build_registry(root).get('legacy_fields') or ())
+            if isinstance(item, dict)
+        }
+        for object_id in IDENTITY_OBJECTS:
+            schema = schemas.get(object_id)
+            if not schema:
+                continue
+            for field_name, field_def in _fields(schema).items():
+                if field_def.get('deprecated') is not True:
+                    continue
+                if (object_id, field_name) not in registry_fields:
+                    issues.append(_issue(
+                        'IDR-REL-07', object_id, '',
+                        'deprecated 字段未登记 legacy_registry: %s.%s'
+                        % (object_id, field_name), field_name))
+
+    # IDR-REL-08: 同名歧义引用字段必须声明合法 semantic_role
+    for object_id, field_names in IDENTITY_SEMANTIC_ROLE_FIELDS.items():
+        schema = schemas.get(object_id)
+        if not schema:
+            continue
+        fields = _fields(schema)
+        for field_name in field_names:
+            field_def = fields.get(field_name)
+            if field_def is None:
+                issues.append(_issue(
+                    'IDR-REL-08', object_id, '',
+                    '语义角色校验引用了不存在字段: %s.%s' % (object_id, field_name),
+                    field_name))
+                continue
+            role = field_def.get('semantic_role')
+            if role not in SEMANTIC_ROLES:
+                issues.append(_issue(
+                    'IDR-REL-08', object_id, '',
+                    '字段 %s.%s 缺少合法 semantic_role（实际=%r）'
+                    % (object_id, field_name, role), field_name))
     return issues
 
 

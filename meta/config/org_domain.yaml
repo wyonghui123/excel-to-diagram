@@ -97,3 +97,87 @@ compat_org_type_by_subtype:
   hcm_org/division: division
   hcm_org/department: department
   hcm_org/team: team
+
+# [SSOT-G1 2026-12-22] 退场字段注册表（唯一真源；生成 meta/generated/legacy_registry.json）
+# 每个条目声明：对象/字段 -> 真源字段、模式、退场闸门（removal_gate）。
+legacy_fields:
+  - object: org
+    field: org_type
+    canonical: org.org_kind
+    mode: read_only_projection
+    removal_gate: orgs.org_type 写路径全部切到 OrgClassificationService 且前端/报表不再读取
+    owner: OrgClassificationService
+  - object: org
+    field: parent_id
+    canonical: org_hierarchy_node.parent_id
+    mode: read_only_projection
+    removal_gate: 层级读写全部切到 org_hierarchy_node + org_hierarchy_closure 且消费方归零
+    owner: OrgHierarchyService
+  - object: org
+    field: manager_id
+    canonical: org_role_assignment.assignee_id
+    mode: read_only_projection
+    removal_gate: 负责人读写全部切到 org_role_assignment 且 v09x 硬删窗口到达
+    owner: OrgRoleService
+  - object: org
+    field: org_scope
+    canonical: party（对外档案由 party 承载）
+    mode: legacy_only
+    removal_gate: 全库确认无消费方且 v095 硬删迁移执行
+    owner: OrgService
+  - object: org_unit
+    field: parent_id
+    canonical: org_hierarchy_edge.parent_id
+    mode: read_only_projection
+    removal_gate: 人事组织层级读写全部切到 org_hierarchy_edge 且消费方归零
+    owner: OrgHierarchyService
+  - object: org_unit
+    field: legal_entity_id
+    canonical: org_legal_entity.id
+    mode: read_only_projection
+    removal_gate: 法人主体引用全部切到 org_legal_entity 且消费方归零
+    owner: OrgUnitService
+  - object: org_unit
+    field: manager_employee_id
+    canonical: org_role_assignment.assignee_id
+    mode: read_only_projection
+    removal_gate: 负责人读写全部切到 org_role_assignment（role=manager）且消费方归零
+    owner: OrgRoleService
+  - object: org_unit
+    field: security_org_id
+    canonical: org.id
+    mode: read_only_projection
+    removal_gate: 安全组织换算改走实时映射查询且 org_unit_security_org_backfill 停用
+    owner: org_unit_security_org_backfill
+  - object: org_member
+    field: is_manager
+    canonical: org_role_assignment.assignee_id
+    mode: legacy_only
+    removal_gate: 成员负责人判定全部切到 org_role_assignment 且 v09x 硬删窗口到达
+    owner: OrgRoleService
+
+# [SSOT-G1 2026-12-22] 退场表/列组注册表（旧 org_hierarchy、旧 parent 树、path/level 派生列）
+legacy_tables:
+  - table: org_hierarchy
+    canonical: org_hierarchy_node + org_hierarchy_closure
+    mode: legacy_only
+    removal_gate: 旧表 0 行引用且 v09x 硬删迁移执行
+    owner: OrgHierarchyService
+  - table: orgs
+    fields: parent_id
+    canonical: org_hierarchy_node.parent_id
+    mode: read_only_projection
+    removal_gate: 层级读写全部切到 org_hierarchy_node + org_hierarchy_closure
+    owner: OrgHierarchyService
+  - table: orgs
+    fields: path, level
+    canonical: org_hierarchy_closure
+    mode: legacy_only
+    removal_gate: path/level 派生列消费方归零且 v09x 硬删迁移执行
+    owner: OrgHierarchyService
+  - table: org_unit
+    fields: parent_id, legal_entity_id, manager_employee_id, security_org_id
+    canonical: org_hierarchy_edge + org_legal_entity + org_role_assignment
+    mode: read_only_projection
+    removal_gate: 投影消费方归零且 v09x 硬删迁移执行
+    owner: OrgUnitService

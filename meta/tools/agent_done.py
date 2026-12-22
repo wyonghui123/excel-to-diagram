@@ -36,6 +36,8 @@ CHECKS: Sequence[tuple] = (
      ['-m', 'meta.tools.ssot_lint', '--fast']),
     ('party_merge_registry',
      ['-m', 'meta.tools.party_merge_registry', '--check']),
+    ('legacy_registry',
+     ['-m', 'meta.tools.legacy_registry', '--check']),
 )
 
 

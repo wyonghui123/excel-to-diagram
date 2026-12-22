@@ -1392,6 +1392,10 @@ class MetaObject:
     lifecycle: Dict[str, Any] = field(default_factory=dict)
     # [OMC-M0 2026-12-22] 对象级废弃标记（等价 lifecycle.status=legacy_readonly 简写）
     deprecated: bool = False
+    # [SSOT-G1 2026-12-22] 通用元数据键：退场登记 / parity 检查 / 写手归属
+    legacy_registry: List[Dict[str, Any]] = field(default_factory=list)
+    parity_registry: List[Dict[str, Any]] = field(default_factory=list)
+    write_owners: List[Dict[str, Any]] = field(default_factory=list)
 
     ui_view_config: UIViewConfig = field(default_factory=UIViewConfig)
     ui_view_configs: Dict[str, UIViewConfig] = field(default_factory=dict)

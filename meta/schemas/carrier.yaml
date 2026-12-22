@@ -66,6 +66,7 @@ fields:
     db_column: party_id
     required: true
     description: 关联的业务主体（必须是 organization）
+    semantic_role: party_anchor
     semantics:
       meaning: 承运商身份主体
       display:

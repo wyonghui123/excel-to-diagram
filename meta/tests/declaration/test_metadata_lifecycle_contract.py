@@ -131,4 +131,8 @@ def test_constants_cover_spec_vocabulary():
     assert {'projection', 'snapshot'} == set(PROJECTION_MODES)
     assert {'active', 'dual_read', 'legacy_readonly', 'frozen', 'retired'} == set(LIFECYCLE_STATUSES)
     assert {'employer_legal_entity', 'home_org_unit', 'security_org',
-            'manager_projection', 'assignee', 'legacy_compat', 'none'} == set(SEMANTIC_ROLES)
+            'manager_projection', 'assignee', 'legacy_compat', 'none',
+            'org_mirror', 'legal_entity_scope', 'party_anchor',
+            'party_relation_party1', 'party_relation_party2', 'account_relation',
+            'merge_redirect', 'sso_principal', 'cost_center_ref',
+            'external_worker_ref'} == set(SEMANTIC_ROLES)

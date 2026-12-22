@@ -225,6 +225,7 @@ fields:
     db_column: org_id
     nullable: true
     description: 归属组织；空表示共享资源
+    semantic_role: home_org_unit
     semantics:
       meaning: 归属组织引用
       display:
@@ -314,6 +315,7 @@ fields:
     db_column: cost_center_id
     nullable: true
     description: 成本中心ID（平台暂无 cost_center 主数据，暂为纯整数引用）
+    semantic_role: cost_center_ref
     semantics:
       meaning: 成本归集中心
     ui:
@@ -327,6 +329,9 @@ fields:
     db_column: party_id
     nullable: true
     deprecated: true
+    deprecated_since: '2026-12-22'
+    deprecated_message: '主体矩阵 Phase 2 前保留读取兼容窗口；读取统一经 resolve_party_id'
+    semantic_role: legacy_compat
     description: 外协/个人关联的交易主体；resource_kind=external 时必填
     semantics:
       meaning: 交易主体引用
@@ -373,6 +378,7 @@ fields:
     db_column: external_worker_id
     nullable: true
     description: resource_kind=external 时指向 external_worker 的弱引用（身份桥）
+    semantic_role: external_worker_ref
     semantics:
       meaning: 外部用工档案引用
       display:
@@ -400,6 +406,9 @@ fields:
     db_column: person_ref
     nullable: true
     deprecated: true
+    deprecated_since: '2026-12-22'
+    deprecated_message: '主体矩阵 Phase 2 前保留读取兼容窗口；人员引用以 person_profile 为准'
+    semantic_role: legacy_compat
     description: 人员资源指向 person_profile（与 user 解耦）
     semantics:
       meaning: 人员档案引用

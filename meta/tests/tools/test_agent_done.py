@@ -21,7 +21,7 @@ def test_run_all_reports_pass_and_failure(monkeypatch, tmp_path):
     assert [item['id'] for item in report['checks']] == [
         'masterdata_registry', 'masterdata_meta_gate',
         'lint_metamodel_master_data', 'schema_snapshot_sqlite',
-        'ssot_lint', 'party_merge_registry']
+        'ssot_lint', 'party_merge_registry', 'legacy_registry']
     assert report['dirty_files'] == [' M a.py']
     assert all('fail' not in ' '.join(c) for c in calls)
 

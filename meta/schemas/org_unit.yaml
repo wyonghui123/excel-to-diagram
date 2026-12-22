@@ -12,6 +12,37 @@ table_name: org_unit
 tenancy: tenant
 description: 人事组织（HCM 主数据），通过 security_org_id 映射到安全组织 orgs
 display_name_field: name
+# [SSOT-G1 2026-12-22] 通用元数据键：退场登记 / 写手归属
+legacy_registry:
+  - object: org_unit
+    field: parent_id
+    canonical: org_hierarchy_edge.parent_id
+    mode: read_only_projection
+    removal_gate: 人事组织层级读写全部切到 org_hierarchy_edge 且消费方归零
+    owner: OrgHierarchyService
+  - object: org_unit
+    field: legal_entity_id
+    canonical: org_legal_entity.id
+    mode: read_only_projection
+    removal_gate: 法人主体引用全部切到 org_legal_entity 且消费方归零
+    owner: OrgUnitService
+  - object: org_unit
+    field: manager_employee_id
+    canonical: org_role_assignment.assignee_id
+    mode: read_only_projection
+    removal_gate: 负责人读写全部切到 org_role_assignment（role=manager）且消费方归零
+    owner: OrgRoleService
+  - object: org_unit
+    field: security_org_id
+    canonical: org.id
+    mode: read_only_projection
+    removal_gate: 安全组织换算改走实时映射查询且 org_unit_security_org_backfill 停用
+    owner: org_unit_security_org_backfill
+write_owners:
+  - table: org_unit
+    owner: OrgUnitService
+    entrypoints: [OrgUnitService, OrgHierarchyService, OrgClassificationService, org_unit_security_org_backfill]
+    readonly: false
 
 semantics:
   category: core_entity

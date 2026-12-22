@@ -127,6 +127,7 @@ fields:
     required: true
     unique: true
     description: 关联的供应商关系实例（party_relation 中 role='vendor' 的行）
+    semantic_role: account_relation
     semantics:
       meaning: 关联的供应商关系实例（party_relation，role='vendor'）；1:1，仅作当前指向
       data_category: code
@@ -556,6 +557,16 @@ relations:
     target_field: id
     cardinality: N:1
     description: 供应商默认税务分类引用（可空；用于推导默认税码）
+
+  # [SSOT-G2 2026-12-22] 与 customer_account_to_payment_term 对称补齐
+  - id: vendor_account_to_payment_term
+    name: 默认付款条件
+    type: reference
+    target: payment_term
+    source_field: default_payment_term_id
+    target_field: id
+    cardinality: N:1
+    description: 供应商档案级默认账期引用（可空；采购单据带出）
   # 真外键（§16.3 A 类）：被引用为默认地点的 supplier_site 不可删
   - id: vendor_account_to_default_outsourcing_location
     name: 默认委外地点

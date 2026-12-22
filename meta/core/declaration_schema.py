@@ -114,12 +114,19 @@ _BO_KEYS = frozenset({
     "master_data_profile",
     # [OMC-M0 2026-12-22] 对象级生命周期 / 废弃声明（元数据规范 §12）
     "lifecycle", "deprecated", "deprecated_since", "deprecated_message",
+    # [SSOT-G1 2026-12-22] 通用元数据键：退场登记 / parity / 写手归属
+    "legacy_registry", "parity_registry", "write_owners",
 })
 
 #: [OMC-M0 2026-12-22] 字段/关系语义角色枚举（SSOT-P1 语义引用目录）
 SEMANTIC_ROLES = frozenset({
     "employer_legal_entity", "home_org_unit", "security_org",
     "manager_projection", "assignee", "legacy_compat", "none",
+    # [SSOT-G2 2026-12-22] 身份/角色域通用语义标签（同一键在不同语义轴复用）
+    "org_mirror", "legal_entity_scope", "party_anchor",
+    "party_relation_party1", "party_relation_party2", "account_relation",
+    "merge_redirect", "sso_principal", "cost_center_ref",
+    "external_worker_ref",
 })
 #: [OMC-M0 2026-12-22] 对象生命周期状态枚举
 LIFECYCLE_STATUSES = frozenset({
@@ -127,6 +134,12 @@ LIFECYCLE_STATUSES = frozenset({
 })
 #: [OMC-M0 2026-12-22] 字段派生来源模式
 PROJECTION_MODES = frozenset({"projection", "snapshot"})
+#: [SSOT-G1 2026-12-22] 退场登记模式（legacy_registry / legacy_fields / legacy_tables）
+LEGACY_MODES = frozenset({
+    "legacy_only", "dual_read", "new_default", "read_only_projection",
+})
+#: [SSOT-G1 2026-12-22] parity 检查严重级别
+PARITY_SEVERITIES = frozenset({"error", "warn"})
 
 #: 各声明块允许的键。kind 命名与 parse_* 函数一一对应。
 KNOWN_KEYS: Dict[str, frozenset] = {
@@ -216,6 +229,19 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     # [OMC-M0 2026-12-22] 对象级生命周期声明
     'object_lifecycle': frozenset({
         "status", "replacement", "removal_gate", "owner",
+    }),
+    # [SSOT-G1 2026-12-22] 对象级通用元数据键：退场登记 / parity / 写手归属
+    'legacy_registry': frozenset({
+        "object", "field", "table", "column", "fields", "canonical", "mode",
+        "removal_gate", "owner", "note",
+    }),
+    'parity_registry': frozenset({
+        "name", "kind", "query", "sql", "owner", "threshold",
+        "severity", "description",
+    }),
+    'write_owners': frozenset({
+        "table", "fields", "group", "owner", "entrypoints",
+        "allowed_entrypoints", "readonly", "reason",
     }),
     # seed_declaration.load_declarations + seed_generator
     'seeds': frozenset({
@@ -812,6 +838,53 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
         issues.append(DeclarationIssue(
             level=ERROR, path='deprecated', message='deprecated 必须是布尔值',
             key='deprecated', source=source))
+
+    # [SSOT-G1 2026-12-22] 对象级通用元数据键：legacy_registry / parity_registry / write_owners
+    for block_key, kind, label in (
+        ('legacy_registry', 'legacy_registry', '退场登记'),
+        ('parity_registry', 'parity_registry', 'parity 检查'),
+        ('write_owners', 'write_owners', '写手归属'),
+    ):
+        if block_key not in data:
+            continue
+        block = data.get(block_key)
+        if not isinstance(block, list):
+            issues.append(DeclarationIssue(
+                level=ERROR, path=block_key,
+                message='{0} 必须是列表'.format(block_key),
+                key=block_key, source=source))
+            continue
+        for index, item in enumerate(block):
+            path = '{0}[{1}]'.format(block_key, index)
+            if not isinstance(item, Mapping):
+                issues.append(DeclarationIssue(
+                    level=ERROR, path=path,
+                    message='{0}{1} 必须是映射'.format(block_key, label),
+                    key=block_key, source=source))
+                continue
+            issues.extend(validate_keys(
+                kind, item, source=source, prefix=path))
+            if block_key == 'legacy_registry':
+                mode = item.get('mode')
+                if mode is not None and mode not in LEGACY_MODES:
+                    issues.append(DeclarationIssue(
+                        level=ERROR, path=path + '.mode',
+                        message='legacy_registry.mode 非法: {0!r}'.format(mode),
+                        key='mode', source=source))
+            elif block_key == 'parity_registry':
+                severity = item.get('severity')
+                if severity is not None and severity not in PARITY_SEVERITIES:
+                    issues.append(DeclarationIssue(
+                        level=ERROR, path=path + '.severity',
+                        message='parity_registry.severity 非法: {0!r}'.format(severity),
+                        key='severity', source=source))
+            else:
+                readonly = item.get('readonly')
+                if readonly is not None and not isinstance(readonly, bool):
+                    issues.append(DeclarationIssue(
+                        level=ERROR, path=path + '.readonly',
+                        message='write_owners.readonly 必须是布尔值',
+                        key='readonly', source=source))
 
     seeds = data.get('seeds')
     issues.extend(validate_keys('seeds', seeds, source=source, prefix='seeds'))

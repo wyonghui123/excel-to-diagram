@@ -122,6 +122,7 @@ fields:
     required: true
     unique: true
     description: 1:1 锚 → parties.id（仅 party_type='person'；类型守卫为应用层校验，本期未实现）
+    semantic_role: party_anchor
     semantics:
       meaning: 对应身份主体（party），1:1
 

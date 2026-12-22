@@ -175,6 +175,33 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'bo.deprecated_message': (
         'meta.core.yaml_loader.parse_meta_object',
     ),
+    # [SSOT-G1 2026-12-22] 通用元数据键：退场登记 / parity / 写手归属
+    'bo.legacy_registry': (
+        'meta.core.yaml_loader.parse_meta_object',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.tools.legacy_registry.collect_registry',
+    ),
+    'bo.parity_registry': (
+        'meta.core.yaml_loader.parse_meta_object',
+        'meta.core.declaration_schema.validate_declaration',
+    ),
+    'bo.write_owners': (
+        'meta.core.yaml_loader.parse_meta_object',
+        'meta.core.declaration_schema.validate_declaration',
+    ),
+    'legacy_registry': (
+        'meta.core.yaml_loader.parse_meta_object',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.tools.legacy_registry.collect_registry',
+    ),
+    'parity_registry': (
+        'meta.core.yaml_loader.parse_meta_object',
+        'meta.core.declaration_schema.validate_declaration',
+    ),
+    'write_owners': (
+        'meta.core.yaml_loader.parse_meta_object',
+        'meta.core.declaration_schema.validate_declaration',
+    ),
     # [OMC-M2 2026-12-22] 字段级废弃/语义标签：解析 + 声明校验 + UI 语义拦截
     'field.deprecated': (
         'meta.core.yaml_loader.parse_field',

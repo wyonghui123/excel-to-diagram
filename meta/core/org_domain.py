@@ -34,6 +34,8 @@ ALLOWED_TOP_LEVEL = frozenset({
     'org_role_policy', 'party_mirror_policy',
     'legacy_org_type_map', 'compat_org_type_by_subtype',
     'versioned_fields',
+    # [SSOT-G1 2026-12-22] 退场字段/表注册表（生成 meta/generated/legacy_registry.json）
+    'legacy_fields', 'legacy_tables',
 })
 
 #: 组织版本化字段闭集（spec §2.5；变更唯一入口 OrgAdjustmentService）
@@ -316,6 +318,53 @@ def _validate_versioned_fields(cfg: Mapping[str, Any]) -> None:
             sorted(set(fields) - set(VERSIONED_FIELD_CODES))))
 
 
+def _validate_legacy_registry(cfg: Mapping[str, Any]) -> None:
+    """[SSOT-G1] legacy_fields / legacy_tables 注册表结构与键闭集校验。"""
+    from meta.core.declaration_schema import KNOWN_KEYS, LEGACY_MODES
+    allowed = set(KNOWN_KEYS['legacy_registry'])
+    fields = cfg.get('legacy_fields')
+    if not isinstance(fields, list) or not fields:
+        _invalid('legacy_fields 必须是非空列表')
+    seen_fields = set()
+    for index, item in enumerate(fields):
+        where = 'legacy_fields[%d]' % index
+        if not isinstance(item, dict):
+            _invalid('%s 必须是映射' % where)
+        extra = set(item) - allowed
+        if extra:
+            _invalid('%s 未知键: %s' % (where, sorted(extra)))
+        for key in ('object', 'field', 'canonical', 'mode', 'removal_gate'):
+            if not isinstance(item.get(key), str) or not item[key].strip():
+                _invalid('%s 缺少非空字符串 %s' % (where, key))
+        if item['mode'] not in LEGACY_MODES:
+            _invalid('%s.mode 非法: %r' % (where, item['mode']))
+        pair = (item['object'], item['field'])
+        if pair in seen_fields:
+            _invalid('legacy_fields 重复条目: %s.%s' % pair)
+        seen_fields.add(pair)
+
+    tables = cfg.get('legacy_tables')
+    if not isinstance(tables, list) or not tables:
+        _invalid('legacy_tables 必须是非空列表')
+    seen_tables = set()
+    for index, item in enumerate(tables):
+        where = 'legacy_tables[%d]' % index
+        if not isinstance(item, dict):
+            _invalid('%s 必须是映射' % where)
+        extra = set(item) - allowed
+        if extra:
+            _invalid('%s 未知键: %s' % (where, sorted(extra)))
+        for key in ('table', 'mode', 'removal_gate'):
+            if not isinstance(item.get(key), str) or not item[key].strip():
+                _invalid('%s 缺少非空字符串 %s' % (where, key))
+        if item['mode'] not in LEGACY_MODES:
+            _invalid('%s.mode 非法: %r' % (where, item['mode']))
+        fingerprint = (item['table'], str(item.get('fields') or item.get('column') or ''))
+        if fingerprint in seen_tables:
+            _invalid('legacy_tables 重复条目: %s(%s)' % fingerprint)
+        seen_tables.add(fingerprint)
+
+
 def validate_config(config: Mapping[str, Any],
                     enum_map: Optional[Mapping[str, Sequence[str]]] = None,
                     legacy_org_types: Optional[Sequence[str]] = None) -> Dict[str, Any]:
@@ -340,6 +389,7 @@ def validate_config(config: Mapping[str, Any],
     _validate_mirror_policy(config, enum_map)
     _validate_legacy_maps(config, enum_map, legacy_org_types)
     _validate_versioned_fields(config)
+    _validate_legacy_registry(config)
     assert_org_function_enum_parity(enum_map)
     return dict(config)
 

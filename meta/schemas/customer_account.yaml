@@ -137,6 +137,7 @@ fields:
     required: true
     unique: true
     description: 关联的客户关系实例（party_relation 中 role='customer' 的行）
+    semantic_role: account_relation
     semantics:
       meaning: 关联的客户关系实例（party_relation，role='customer'）；1:1，仅作当前指向
       data_category: code

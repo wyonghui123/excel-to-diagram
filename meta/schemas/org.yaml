@@ -17,6 +17,44 @@ description: 组织（Org），用于组织用户和实现委托管理
 display_name_field: name
 tenancy: tenant
 aspects: [audit_aspect]
+# [SSOT-G1 2026-12-22] 通用元数据键：退场登记 / parity / 写手归属
+legacy_registry:
+  - object: org
+    field: org_type
+    canonical: org.org_kind
+    mode: read_only_projection
+    removal_gate: orgs.org_type 写路径全部切到 OrgClassificationService 且前端/报表不再读取
+    owner: OrgClassificationService
+  - object: org
+    field: parent_id
+    canonical: org_hierarchy_node.parent_id
+    mode: read_only_projection
+    removal_gate: 层级读写全部切到 org_hierarchy_node + org_hierarchy_closure 且消费方归零
+    owner: OrgHierarchyService
+  - object: org
+    field: manager_id
+    canonical: org_role_assignment.assignee_id
+    mode: read_only_projection
+    removal_gate: 负责人读写全部切到 org_role_assignment 且 v09x 硬删窗口到达
+    owner: OrgRoleService
+  - object: org
+    field: org_scope
+    canonical: party
+    mode: legacy_only
+    removal_gate: 全库确认无消费方且 v095 硬删迁移执行
+    owner: OrgService
+parity_registry:
+  - name: org_legacy_projection_consistency
+    kind: sql
+    query: SELECT COUNT(*) FROM orgs WHERE org_type IS NOT NULL AND org_kind IS NULL
+    owner: OrgClassificationService
+    threshold: 0
+    severity: error
+write_owners:
+  - table: orgs
+    owner: OrgService
+    entrypoints: [OrgService, OrgAdjustmentService, OrgClassificationService, OrgHierarchyService, OrgRoleService]
+    readonly: false
 
 semantics:
   meaning: 组织

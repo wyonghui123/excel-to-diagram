@@ -1024,6 +1024,26 @@ P1 不改行为；P2/P3 每步必须有 parity 快照与显式回滚。
 - AC-OMC-16：新增域对象接入不修改通用层代码（仅声明 + pack 注册）；
 - AC-OMC-17：通用元数据键全部有消费者/XSD/声明校验，未登记键被 `declaration_gate` 拒绝。
 
+### 11.3.1 SSOT-G2 跨域回放对照（S1~S12 × 身份/角色域，2026-12-22）
+
+> 回放对象：`meta/schemas/{party,party_relation,customer_account,vendor_account,carrier,person_profile,employee,user,resource}.yaml`。
+> 结论：通用规则与键在身份域可直接复用（非 org 特例）；本轮补齐 4 类缺口后身份域 0 违规。
+
+| # | 通用规则（§9/§10/§11） | 身份/角色域状态 | 证据 / 补缺口动作 |
+|---|---|---|---|
+| S1 | 语义引用目录：同名异指必须语义标签唯一 | ✅ 已满足（补标签） | `semantic_role` 枚举扩展 10 个身份角色；给 19 个歧义引用字段补标签（连同既有 `employee.org_id`/`manager_employee_id` 共 21 个纳入 `IDR-REL-08`）（`org_mirror` / `party_anchor` / `account_relation` / `party_relation_party1\|2` / `legal_entity_scope` / `merge_redirect` / `sso_principal` / `cost_center_ref` / `external_worker_ref` / `legacy_compat`）；`IDR-REL-08` fail-closed；`resource.cost_center_id`/`user.sso_user_id` 无主数据表，以语义标签显式豁免，不造伪 FK |
+| S2 | 投影/快照字段声明 `projection_source`/`snapshot_source` + 只读 | ✅ 已满足 | 沿用身份专项：`employee.position_id` 已有 `projection_source(assignment.position_id)`、`employee.org_id`=`employer_legal_entity`、`employee.manager_employee_id`=`manager_projection`；`resource.party_id`/`person_ref` 补 `deprecated_since`/`deprecated_message`/`legacy_compat` |
+| S3 | as_of 唯一走 facade，禁止双载体 | — 不适用 | 身份域无负责人/版本区间 as_of 双载体；本轮不改权限与读路径 |
+| S4 | 对象/字段退场统一 `legacy_registry` + `removal_gate` | ✅ 已补缺口 | `legacy_registry` 改多域配置合并（`CONFIG_RELS`）；新增 `meta/config/identity_domain.yaml` 登记 3 个 deprecated 字段（`employee.position_id`=`read_only_projection`、`resource.party_id`/`resource.person_ref`=`legacy_only`）；重新生成 16 条（org 13 + identity 3） |
+| S5 | 多态引用 `target_constraint` + application + 删除 restrict | ✅ 已满足 | 沿用身份专项既有 `party_relation` 约束、`resource_subject_consistency`（`resource_kind` 枚举字段覆盖）、账户 relation guard；无新增多态列 |
+| S6 | 核心对象关系非空、引用可校验 | ✅ 已补缺口 | 补 `vendor_account.default_payment_term_id -> payment_term`（与 `customer_account` 对称）；`IDR-REL-06` 增加双向账户账期关系校验；其余身份引用关系经 `collect_issues` 全绿 |
+| S7 | 枚举/policy 词表多源 parity | ✅ 已满足 | 沿用身份专项枚举注册与 UI 校验；本轮未新增业务词表；`ssot_lint --fast` `org_domain`/`ui_view_config` 0 错 |
+| S8 | 三层重复只保留 canonical，其余 deprecated 投影/注册 | ✅ 已补缺口 | `employee.position_id` 登记 `read_only_projection`；`resource.party_id`/`person_ref` 登记 `legacy_only` 且保留读取兼容窗口（主体矩阵 Phase 2 才退场）；`IDR-REL-07` 强制 deprecated 字段必须登记注册表 |
+| S9 | 成员/权限真源与派生字段分离、防复活 | — 不适用 | 身份域本轮不触权限解析/成员派生；沿用既有 security 真源与权限回归红线 |
+| S10 | Party 镜像单向、不双写 | ✅ 已满足 | 沿用主体矩阵：`resource.party_id` 读经 `resolve_party_id` 收敛，标 `legacy_compat`；不新增写入口；`employee.supplier_party_id`/`user.party_id`/`carrier.party_id` 以 `party_anchor` 明示语义 |
+| S11 | 未来域 scope（交易/历史 as_of 扩展） | ⏳ 待补（范围外） | 本轮不扩大身份域范围；后续新域按 §11.2 接入清单声明 + pack 注册，无需改通用层 |
+| S12 | 未来域 scope（跨域 parity 作业扩展） | ⏳ 待补（范围外） | 同上；身份域已有专项 parity 机制不改写，通用 `parity_registry` 键已可用 |
+
 ### 11.4 非目标（通用化）
 
 - 不重写身份/角色域已交付机制，不改变其行为；不把组织域专有规则（如 `org_kind` 分类）下沉到通用层；
@@ -1114,7 +1134,10 @@ P1 不改行为；P2/P3 每步必须有 parity 快照与显式回滚。
 | OMC-M0 | ✅ 已提交 `6ba9b6fa` | `declaration_schema.py` / `yaml_loader.py` / `declaration_consumers.py`：`MetaField.deprecated/deprecated_since/deprecated_message/projection_source/semantic_role`、`MetaObject.lifecycle/deprecated`；`KNOWN_KEYS` 白名单 + 消费者登记；unknown key fail-closed |
 | OMC-M1 | ✅ 已提交 `4afaf8f0` | 组织域 schema 补齐：`tenancy`（含 exempt 理由）、`guards`、`states`/`transitions`、`relations`、`lifecycle`、投影/快照/弃用声明、`master_data_profile`/`mastered_by`/`deletion_policy` |
 | OMC-M2 | ✅ 已完成（本批提交） | `meta/tools/metadata_model_lint.py`（L-M1~L-M8，17 对象 0 违规，豁免 30 项：L-M4=9 / L-M5=3 / L-M8=18）、`meta/tools/org_model_lint.py`（别名入口）、`validate_ui_view_config.validate_org_ui_semantics`（L-M7 生命周期/只读/兼容投影筛选）、L-M6 枚举三源 + 配置 parity、`declaration_consumers` 字段级键登记；`test_metadata_model_lint.py` 23 passed |
-| OMC-M3 | ✅ 已完成（本批提交） | `meta/tools/ssot_lint.py`（L-M9 单一审计出口）：`packs={org,identity}` + `checks={ui_view_config,declaration_gate,org_domain,sync_schema,tenant_tables,uid_type_codes,party_merge_registry}`，`--json/--out` 落盘可审计；`--fast` 跳过专属 hook 已覆盖项（报告标记 `skipped` + 拦截方），fast 4.8s / 全量 27.8s；接入 `.pre-commit-config.yaml`（`ssot-lint` hook）与 `agent_done.py`（`ssot_lint --fast` 替换 `masterdata_relation_lint`）；`gen_tenant_tables.py`/`gen_uid_type_codes.py`/`masterdata_relation_lint.py` 统一 `yaml_compat`（CSafeLoader）并去重复解析；`test_ssot_lint.py` 10 项（含 4 类键故障注入：删声明 L-M3、改错值 L-M2、去消费者 L-M2、删关系 L-M8、枚举漂移 L-M6）+ `test_agent_done.py` 全绿 |
+| OMC-M3 | ✅ 已完成（本批提交） | `meta/tools/ssot_lint.py`（L-M9 单一审计出口）：`packs={org,identity}` + `checks={ui_view_config,declaration_gate,org_domain,sync_schema,tenant_tables,uid_type_codes,party_merge_registry,legacy_registry}`，`--json/--out` 落盘可审计；`--fast` 跳过专属 hook 已覆盖项（报告标记 `skipped` + 拦截方）；接入 `.pre-commit-config.yaml`（`ssot-lint` hook）与 `agent_done.py`（`ssot_lint --fast` 替换 `masterdata_relation_lint`）；`gen_tenant_tables.py`/`gen_uid_type_codes.py`/`masterdata_relation_lint.py` 统一 `yaml_compat`（CSafeLoader）并去重复解析；`test_ssot_lint.py` 10 项（含 4 类键故障注入：删声明 L-M3、改错值 L-M2、去消费者 L-M2、删关系 L-M8、枚举漂移 L-M6）+ `test_agent_done.py` 全绿 |
+| SSOT-G0 | ✅ 已完成（本批提交） | `ssot_lint` 域 pack 注册表 `DomainPack/DOMAIN_PACKS` + 规则清单 fail-closed 校验（`module.RULES ↔ pack.rules ↔ summary.by_rule/violations/issues`）；identity pack 声明 `IDR-REL-01~08`；保留旧 monkeypatch；`test_ssot_lint.py` 新增 AC-OMC-15/16 覆盖（fake pack 证明新域接入不改通用层） |
+| SSOT-G1 | ✅ 已完成（本批提交） | 通用元数据键 `legacy_registry`/`parity_registry`/`write_owners` 接入 `declaration_schema.KNOWN_KEYS`/`validate_declaration`/`declaration_consumers`/`yaml_loader`/`MetaObject`；`legacy_registry.py` 多域配置合并生成 `meta/generated/legacy_registry.json`；`metadata_model_lint` L-M1/L-M2 fail-closed；新增 pre-commit `legacy-registry` hook 与 `agent_done` 检查；`test_ssot_g1_metadata_keys.py` 覆盖未知键/非法枚举/消费者/生成物漂移 |
+| SSOT-G2 | ✅ 已完成（本批提交） | §11.3.1 回放对照表落 spec；身份域补缺口：`vendor_account_to_payment_term` 对称关系、`identity_domain.yaml` 3 条 legacy 注册、10 个 `semantic_role` 枚举值与 19 个新增标签（21 字段纳入 `IDR-REL-08`）；`masterdata_relation_lint` 新增 `IDR-REL-07/08` + 账户账期关系校验；`test_ssot_g2_identity_replay.py` 5 项（含删注册/错语义角色故障注入）；`ssot_lint --json` 全量 `ok=true, packs=2, checks=8, violations=0, check_errors=0, objects=17` |
 
-- 验收覆盖：`python -m meta.tools.ssot_lint --json --out ...` → `ok=true, packs=2, checks=7, failed=[], violations=0, check_errors=0, objects=17`；`python d:\filework\test.py --root d:\filework\mgi-impl-worktree --file meta/tests/declaration/test_metadata_model_lint.py,meta/tests/declaration/test_ssot_lint.py,meta/tests/tools/test_agent_done.py` 35 passed；`test_masterdata_relation_lint.py` 11 passed。
+- 验收覆盖：`python -m meta.tools.ssot_lint --json --out ...` → `ok=true, packs=2, checks=8, failed=[], violations=0, check_errors=0, objects=17`（identity `by_rule` 8 条全 0）；`--fast` → `ok=true, checks=8, skipped=7, violations=0`；`legacy_registry --check` 一致（16 条）；`declaration_gate --json` → `{"yaml": [], "consumers": []}`；`metadata_model_lint --json` → `ok=true, 17 objects, 0 violations`；`test.py --file`：`test_ssot_lint.py` / `test_ssot_g1_metadata_keys.py` / `test_ssot_g2_identity_replay.py` / `test_metadata_lifecycle_contract.py` / `test_metadata_model_lint.py` / `test_masterdata_relation_lint.py` / `test_declaration_consumers.py` 全绿。
 - 非目标遵守：未新增业务表 / 未触发 DDL 变更；未修改运行时业务语义与权限解析；未重命名或物理删除既有列。
