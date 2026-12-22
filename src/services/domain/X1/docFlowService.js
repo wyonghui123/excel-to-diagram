@@ -160,6 +160,43 @@ export async function querySources(ruleId, payload = {}) {
   return resp.data
 }
 
+/**
+ * S9-5 U2-01 工作台通用契约方法（仅透传参数与后端 DTO，不复制业务枚举/分组公式）：
+ * 失败时抛出带 code/status/fixHint/details 的错误，供 UI 原样展示后端 fix_hint。
+ */
+function unwrapContractResponse(resp) {
+  if (resp && resp.success === false) {
+    const error = new Error(resp.message || resp.code || 'DOC_FLOW_REQUEST_FAILED')
+    error.code = resp.code || resp.businessCode || ''
+    error.status = resp.httpStatus || 0
+    error.fixHint = resp.fix_hint || resp.data?.fix_hint || resp.details?.fix_hint || ''
+    error.details = resp.details || resp.data?.details || null
+    error.responseData = resp.data || null
+    throw error
+  }
+  return resp ? resp.data : null
+}
+
+/** 有效规则 DTO（租户覆盖优先 + target_fields/rule_permissions/blocked_reason） */
+export async function fetchEffectiveRules(params = {}) {
+  const resp = await apiV2.get('/doc-flow/rules/effective', { params })
+  return unwrapContractResponse(resp)
+}
+
+/** 选单候选查询 DTO（服务端分页/过滤 + columns/eligible/already_linked） */
+export async function fetchSources(ruleId, payload = {}) {
+  const resp = await apiV2.post('/doc-flow/sources/query', {
+    rule_id: ruleId, ...payload,
+  })
+  return unwrapContractResponse(resp)
+}
+
+/** 试算 DTO（只读零写入，返回 groups/summary） */
+export async function runSimulate(payload = {}) {
+  const resp = await apiV2.post('/doc-flow/rules/simulate', payload)
+  return unwrapContractResponse(resp)
+}
+
 /** 规则校验（纯只读，不写库） */
 export async function validateRule(rule) {
   const resp = await apiV2.post('/doc-flow/rules/validate', { rule })

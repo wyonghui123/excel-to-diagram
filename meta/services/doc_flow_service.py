@@ -439,11 +439,13 @@ class DocFlowService:
         limit = int(payload.get("limit") or 200)
         listed = self.list_sources(
             rule_id, filters=payload.get("filters"),
-            include_zero_open=False, page=1, page_size=min(200, max(1, limit)),
+            include_zero_open=False, page=1, page_size=200,
             source_item=payload.get("source_item") or "")
         if listed.get("type_mismatch"):
             return {"rule_id": rule_id, "mode": mode, "items": [],
-                    "total": 0, "type_mapping": listed.get("type_mapping"),
+                    "total": 0, "page": 1,
+                    "page_size": min(200, max(1, limit)),
+                    "type_mapping": listed.get("type_mapping"),
                     "expression": expression, "columns": columns,
                     "target_bo": target_bo,
                     "target_id": "" if target_id in (None, "") else str(target_id),
@@ -489,11 +491,27 @@ class DocFlowService:
             item["blocked_reason"] = (
                 "DOC_FLOW_SOURCE_ALREADY_LINKED" if linked else "")
             items.append(item)
+        # [S9-5 U2] 服务端分页：显式 page/page_size 时按分页切片（total 为过滤后总数）；
+        #   未传时保持 legacy limit 截断语义。
+        total_items = len(items)
+        page_raw = payload.get("page")
+        size_raw = payload.get("page_size")
+        if page_raw not in (None, "") or size_raw not in (None, ""):
+            page_num = max(1, int(page_raw or 1))
+            page_size = max(1, min(200, int(size_raw or 50)))
+            start = (page_num - 1) * page_size
+            items = items[start:start + page_size]
+        else:
+            page_num = 1
+            page_size = min(200, max(1, limit))
+            items = items[:page_size]
         return {
             "rule_id": rule_id,
             "mode": mode,
             "items": items,
-            "total": len(items),
+            "total": total_items,
+            "page": page_num,
+            "page_size": page_size,
             "filtered": filtered,
             "expression": expression,
             "sort_by": rule.get("sort_by") or [],
