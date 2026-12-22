@@ -520,7 +520,7 @@ fields:
     type: integer
     db_column: manager_employee_id
     nullable: true
-    description: 直属主管（自引用 employees；不得成环）
+    description: 直属主管（employees.id；岗位汇报线，非平台登录账号；不得成环）
     semantics:
       meaning: 直属主管引用
       display:

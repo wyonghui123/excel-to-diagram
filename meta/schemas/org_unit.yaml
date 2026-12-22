@@ -94,7 +94,7 @@ fields:
     name: 负责人
     type: integer
     db_column: manager_employee_id
-    description: 组织负责人员工 ID（employees.id）
+    description: 组织负责人员工 ID（employees.id）；组织级负责人职责以 org_role_assignment 为准
 
   - id: security_org_id
     semantics: {cde: true}

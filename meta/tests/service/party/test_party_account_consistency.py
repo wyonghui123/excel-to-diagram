@@ -58,29 +58,10 @@ class _DS:
 class PartyAccountConsistencyTest(unittest.TestCase):
     def setUp(self):
         self.conn = _p2_mem_conn()
-        self.conn.executescript(
-            """
-            CREATE TABLE party_relations (
-                id INTEGER PRIMARY KEY,
-                party1_id INTEGER NOT NULL,
-                party2_id INTEGER NOT NULL,
-                role VARCHAR(20) NOT NULL,
-                le_org_id INTEGER,
-                status VARCHAR(20) DEFAULT 'active',
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE customer_accounts (
-                id INTEGER PRIMARY KEY,
-                relation_id INTEGER NOT NULL UNIQUE,
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE vendor_accounts (
-                id INTEGER PRIMARY KEY,
-                relation_id INTEGER NOT NULL UNIQUE,
-                tenant_id INTEGER NOT NULL DEFAULT 1
-            );
-            """
-        )
+        from meta.tests.shared.schema_subset import create_tables
+        create_tables(self.conn, [
+            'party_relations', 'customer_accounts', 'vendor_accounts',
+        ])
         self.ds = _DS(self.conn)
         seed_party_accounts(self.conn)
 

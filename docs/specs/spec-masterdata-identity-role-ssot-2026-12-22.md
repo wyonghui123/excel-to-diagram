@@ -683,3 +683,21 @@ guards:
   拆分合并后清除 `merged_into_party_id`，读写状态一致。
 - 回归：merge + relation lint 35 passed；party 账户/状态/门禁 161 passed；
   `declaration_gate`、relation lint、registry check、SQLite/PG schema check 全部通过。
+
+### 2026-12-22（P1 收口 / 测试支持项，已提交）
+
+已完成：
+- 双账户冲突显式计划：preview/execute 返回 `conflict_plan`（scope/table/id/reason/resolution，
+  含 duplicate_of）；审计 `extra_data` 写入 `conflict_count` 与 `conflict_plan`（最多 50 条）。
+- manager/负责人语义在 schema 描述中分流：employee 直属主管（汇报线）、store_profiles 店长
+  （业务负责人）、project.manager_user_id（系统账号 users.id）、org_unit 负责人
+  （组织职责以 org_role_assignment 为准）。
+- schema-true 测试夹具：`test_party_account_consistency.py` 改用共享
+  `schema_subset.create_tables(['party_relations','customer_accounts','vendor_accounts'])`，
+  种子夹具补全真实 NOT NULL 列（internal_mark / name）。
+- 回归：merge 25 passed（含 conflict_plan/审计断言）；account consistency 14 passed。
+
+仍未完成（P2）：
+- `test_master_data_merge.py` 等大夹具全量切换 `schema_subset.create_tables`（当前仍为
+  最小列 DDL，已对齐本轮新增关系/列契约）；
+- 历史重复字段/旧读取 helper 清理与全量回归基线收口。

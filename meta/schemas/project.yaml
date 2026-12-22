@@ -320,7 +320,7 @@ fields:
     type: integer
     db_column: manager_user_id
     nullable: true
-    description: 项目经理（平台登录用户）；空表示未指定
+    description: 项目经理（users.id，系统负责人账号）；空表示未指定；业务负责人另按 employee/组织角色定义
     semantics:
       meaning: 项目经理
       display:

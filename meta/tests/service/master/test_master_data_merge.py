@@ -12,6 +12,7 @@
 种子 DML 集中在 ``meta/tests/factories/master_data_merge_fixture.py``。
 """
 
+import json
 import unittest
 from types import SimpleNamespace
 
@@ -440,8 +441,34 @@ class MasterDataMergeTest(unittest.TestCase):
                           'WHERE id = 101')[0]['relation_id'], 11)
         reasons = [c['reason'] for c in migration['conflicts']]
         self.assertIn('target_account_exists', reasons)
+        self.assertTrue(any(
+            item['table'] == 'customer_accounts'
+            and item['reason'] == 'target_account_exists'
+            and item['resolution'] == 'kept_on_source:target_account_exists'
+            for item in result['conflict_plan']))
+        audit = self.ds.query(
+            "SELECT extra_data FROM audit_logs WHERE action = 'MERGE' "
+            "ORDER BY id DESC LIMIT 1")[0]
+        extra = json.loads(audit['extra_data'])
+        self.assertGreaterEqual(extra['conflict_count'], 1)
+        self.assertTrue(any(
+            item['reason'] == 'target_account_exists'
+            for item in extra['conflict_plan']))
         # 源记录仍按合并语义退休
         self.assertEqual(self._row('uid-A')['status'], 'inactive')
+
+    def test_preview_conflict_plan_explicit(self):
+        seed_account_for_relation(self.conn, 'customer_accounts', 909, 21)
+
+        result = preview_merge('party', 1, 2, data_source=self.ds,
+                               meta_obj=self.meta)
+        conflicts = result['references']['conflict_plan']
+        self.assertTrue(any(
+            item['scope'] == 'party'
+            and item['table'] == 'customer_accounts'
+            and item['reason'] == 'target_account_exists'
+            and item['resolution'] == 'kept_on_source:target_account_exists'
+            for item in conflicts))
 
     def test_preview_reports_missing_target_relation_auto_create(self):
         delete_party_relation(self.conn, 22)  # 目标 party 无 vendor 关系

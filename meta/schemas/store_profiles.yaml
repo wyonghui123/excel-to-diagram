@@ -212,7 +212,7 @@ fields:
     type: integer
     db_column: manager_employee_id
     nullable: true
-    description: 店长员工引用（承接审批与任务认领）
+    description: 店长员工引用（employees.id；业务负责人，承接审批与任务认领，非平台登录账号）
     semantics:
       meaning: 店长
       display:

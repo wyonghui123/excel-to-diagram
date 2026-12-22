@@ -172,6 +172,8 @@ def preview_merge(object_type: str, source_id: Any, target_id: Any, *,
     relation_migration = (_plan_relation_dedupe(ds, plan)
                           if plan.get('object_type') == 'party'
                           else _empty_reference_plan())
+    conflict_plan = _build_conflict_plan(
+        migration, person_migration, relation_migration)
     return {
         'plan': plan,
         'references': {
@@ -186,6 +188,8 @@ def preview_merge(object_type: str, source_id: Any, target_id: Any, *,
             'person_reference_migration': person_migration,
             # party_relations 关系行去重 / 改挂目标 party。
             'relation_dedupe_migration': relation_migration,
+            # 显式冲突计划：每条阻断/去重记录都带 scope/reason/resolution。
+            'conflict_plan': conflict_plan,
         },
     }
 
@@ -242,11 +246,14 @@ def execute_merge(plan: Dict[str, Any], actor: str = '',
                             if fresh.get('object_type') == 'party'
                             else False)
 
+    conflict_plan = _build_conflict_plan(
+        migration, person_migration, relation_migration)
     _write_audit_merge(ds, fresh['object_type'], source_id, actor,
                        old_status=SOURCE_REQUIRED_STATUS,
                        new_status=EFFECTIVE_RETIRED,
                        source_uid=source_uid, target_uid=target_uid,
-                       action='MERGE', reason=plan.get('reason') or '')
+                       action='MERGE', reason=plan.get('reason') or '',
+                       conflicts=conflict_plan)
 
     person_merged_event = (
         _emit_person_merged(ds, fresh, source_id, actor,
@@ -271,6 +278,7 @@ def execute_merge(plan: Dict[str, Any], actor: str = '',
         'reference_migration': migration,
         'person_reference_migration': person_migration,
         'relation_dedupe_migration': relation_migration,
+        'conflict_plan': conflict_plan,
         'consistency': consistency,
     }
 
@@ -1309,14 +1317,54 @@ def _ensure_status_supported(row: Dict[str, Any]) -> None:
         raise MergeError('MERGE_STATUS_UNSUPPORTED', '对象缺少 status 列，暂不支持合并')
 
 
+_CONFLICT_RESOLUTIONS = {
+    'target_account_exists': 'kept_on_source:target_account_exists',
+    'duplicate_address_role': 'kept_on_source:duplicate_address_role',
+    'default_address_conflict': 'kept_on_source:default_address_conflict',
+    'duplicate_tax_registration': 'kept_on_source:duplicate_tax_registration',
+    'duplicate_relation': 'source_relation_inactivated',
+    'target_relation_create_failed': 'kept_on_source:target_relation_create_failed',
+}
+
+
+def _conflict_resolution(reason: str) -> str:
+    if reason.startswith('update_failed'):
+        return 'kept_on_source:update_failed'
+    return _CONFLICT_RESOLUTIONS.get(reason, 'kept_on_source')
+
+
+def _build_conflict_plan(*migrations) -> list:
+    """把各域的冲突项整理成显式计划（scope / table / id / reason / resolution）。"""
+    plan = []
+    scopes = ('party', 'person', 'relation')
+    for scope, migration in zip(scopes, migrations):
+        for item in (migration or {}).get('conflicts') or []:
+            reason = str(item.get('reason') or '')
+            entry = {
+                'scope': scope,
+                'table': item.get('table'),
+                'id': item.get('id'),
+                'reason': reason,
+                'resolution': _conflict_resolution(reason),
+            }
+            if item.get('duplicate_of') is not None:
+                entry['duplicate_of'] = item.get('duplicate_of')
+            plan.append(entry)
+    return plan
+
+
 def _write_audit_merge(ds, object_type: str, object_id: Any, actor: str, *,
                        old_status: str, new_status: str, source_uid: str,
-                       target_uid: str, action: str, reason: str) -> None:
+                       target_uid: str, action: str, reason: str,
+                       conflicts: Optional[list] = None) -> None:
+    conflicts = conflicts or []
     extra = {
         'source_uid': source_uid,
         'target_uid': target_uid,
         'reason': (reason or '')[:200],
         'history_rewrite': False,
+        'conflict_count': len(conflicts),
+        'conflict_plan': conflicts[:50],
     }
     user_id = actor if isinstance(actor, int) else None
     ds.execute(
