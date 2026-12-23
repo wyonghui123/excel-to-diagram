@@ -9,7 +9,7 @@
 - [关系声明可校验契约（Relation Declaration Contract）独立细化规格](spec-relation-declaration-contract-2026-12-22.md) · 507 行 · 2026-12-23
 - [组织关系对齐分析研究（Org Relation Alignment）细化规格](spec-org-relation-alignment-2026-12-23.md) · 505 行 · 2026-12-23
 - [主数据对象模型单一事实实施规格（Domain SSOT，2026-12-22）](spec-masterdata-domain-ssot-2026-12-22.md) · 516 行 · 2026-12-23
-- [物品/产品边界与多态 location 对齐规格（细化）](spec-item-product-boundary-location-2026-12-23.md) · 503 行 · 2026-12-23
+- [物品/产品边界与多态 location 对齐规格（细化）](spec-item-product-boundary-location-2026-12-23.md) · 592 行 · 2026-12-23
 - [研究：组织关系对齐 —— 头部产品对标（2026-12-23）](research-org-relation-alignment-head-products-2026-12-23.md) · 176 行 · 2026-12-23
 - [头部产品研究：物品/产品边界与多态 location（2026-12-23）](research-item-product-location-head-products-2026-12-23.md) · 131 行 · 2026-12-23
 - [组织域统一模型实施规格（OD-P0 ~ OD-P4）](spec-org-domain-unification-2026-12-18.md) · 1144 行 · 2026-12-22

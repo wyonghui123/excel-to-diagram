@@ -8,7 +8,8 @@
 > - [spec-relation-declaration-contract-2026-12-22.md](spec-relation-declaration-contract-2026-12-22.md)（REL-C-04/05/08/10/11 契约与覆盖）
 > - [research-item-product-location-head-products-2026-12-23.md](research-item-product-location-head-products-2026-12-23.md)（SAP/Oracle/D365/Shopify/Odoo 头部产品对标）
 > - 本轮全量 `meta/schemas/*.yaml`、`meta/config/masterdata_classification.yaml`、`meta/services/` 扫描（基线 commit `3cda8f9f`，2026-12-23）
-> 范围：`product` 与 `item` 领域边界、item 引用完整性、location 角色多态约束、location 引用字段覆盖与快照、location 地址边界、配套门禁与 parity
+> 范围：`product` 与 `item` 领域边界、item 引用完整性、location 角色多态约束、location 引用字段覆盖与快照、location 地址边界、配套门禁与派生数据审计
+> 实施架构修订（v1.1，2026-12-23）：按「单一事实元数据模型驱动」重审实现方案——约束 profile 只定义一次、schema 字段/对象元数据为唯一引用源、守卫/lint/value_help/UI/数据审计全部由统一 resolver 派生，不维护平行白名单/重复 SQL/重复配置（见 §3 D-IPL-17、§4.5）
 > 非目标：不合并/重命名 `items`；不把平台 `products` 表改造成商品目录；不拆分 `location` 物理表；不新增 store/warehouse/site 主表；不新建第三套地址模型；不改变已有交易业务语义；不新增 DB FK（全部 application 元数据 + 守卫/parity）
 
 ---
@@ -46,30 +47,37 @@
    28 个 location 语义字段无关系/无豁免（含快照、投影、条件角色、业务弱引用）；
    52 个字段 value_help.target_bo=location 且 filter 未与角色 profile 对齐。
 7. 角色 profile 单一真源 meta/config/location_domain.yaml：
-   role_profiles（site/warehouse/store/store_dc/plant/stock_node/stock_tree/site_or_zone/
-   workplace/delivery_destination/supplier_site/transit/tree_parent/tree...）、hierarchy_parent_rules、
-   conditional_roles、serial_tracked 等；lint / guard / value_help / parity 全部读同一配置。
-8. target_constraint 扩展可选 `when: {field, value|values}`（条件型角色，如
-   inventory_issue_line.to_location_id 仅 issue_type=subcontract_issue 时要求 supplier_site；
-   fulfillment_order_line.location_id 的单节点约束走配置/守卫）；不匹配 when 时守卫跳过，
-   匹配时必须满足约束；不生成 DDL。
-9. location 父树 parent_id：静态约束 location_type∈[site,warehouse,zone] + hierarchy_parent_rules
+   profiles（按 role/capability/usage-topology 分类；仅此文件定义 field+values 形状）、
+   hierarchy_parent_rules、conditional_roles 等；**schema 字段元数据只写 profile 
+   引用名（reference_profile），禁止在关系/字段/SQL/value_help 中复制 profile 的 field+values**；
+   lint / guard / value_help / UI / 数据审计全部经统一 resolver 读同一元数据（§4.5）。
+8. 字段元数据 `reference_profile` 支持条件形态 `{profile, when: {field, value|values}}`
+   （条件型角色，如 inventory_issue_line.to_location_id 仅 issue_type=subcontract_issue 时
+   要求 supplier_site；fulfillment_order_line.location_id 单节点约束走通用 condition_profile）；
+   不匹配 when 时守卫跳过，匹配时必须满足 resolved profile；不生成 DDL。
+9. location 父树 parent_id：字段元数据引用 tree_parent profile + hierarchy_parent_rules
    守卫（禁止 bin/transit/supplier_site 作为父；禁止自引用/环）；父子类型兼容矩阵由配置驱动。
-10. location 字段治理：每个 location 语义字段三选一（关系+profile / snapshot_source+精确豁免 /
-    projection_source+只读声明）；组织相关 generic 基线理由继续禁止；28 个缺口全部在 P1 收口。
+10. location 字段治理：每个 location 语义字段三选一（关系+reference_profile / snapshot_source+
+    精确豁免 / projection_source+只读声明）；组织相关 generic 基线理由继续禁止；28 个缺口
+    全部在 P1 收口。value_help 候选面由 resolver 从 reference_profile 派生（不重复写 filter）。
 11. 地址边界：address 为共享地址实体，party_address 为 party 地址角色；location.address_id
-    仅 site（location_type='site'）可填，新增守卫 + parity；禁止新建第三套地址表/地址列。
+    字段元数据声明 `allowed_when: {field: location_type, value: site}`（通用字段约束，
+    §4.5），由统一声明式守卫/审计执行；禁止新建第三套地址表/地址列。
 12. 门禁新增 item_location pack（不塞进 org pack）：ITEM-BND-01..05 + LOC-REL-01..06，
-    全量 + fast 一致，规则元数据/结构化 issue，覆盖 target=product、store 写错枚举、
-    缺 constraint、父树非法、条件角色缺失、通用豁免复活、value_help 失配、地址非 site。
-13. parity 元数据扩展（org/org_unit/position/employee/assignment/employment 之外）：
-    item_listing=store、store_profile=store、work_area/location_format=warehouse、
-    customer_consignment=site、supplier_site 引用、plant_location=plant、
-    location.address_id=site、product 入向引用白名单、item 零 product_id；
-    ssot_lint --json 输出 item_location_parity。
-14. DDL 零漂移：全部为 relation 元数据/target_constraint/when/snapshot/projection/守卫/parity，
-    不新增/修改物理列与 FK；生成物由生成器重生；sync_schema --check --against snapshot
-    --tracked-only 必须 0 漂移。
+    全量 + fast 一致，规则元数据/结构化 issue，覆盖 target=product、profile 引用非法/分类
+    错配、缺 profile/关系、父树非法、条件角色缺失、通用豁免复活、value_help 失配、地址非 site。
+13. 数据审计与 parity 元数据（org/org_unit/position/employee/assignment/employment 之外）：
+    role/profile、条件角色、父树、地址 site-only 等检查**由 resolver 读取 schema 字段/关系
+    元数据自动生成只读审计**（不手写重复 SQL）；parity_registry 仅保留无法声明化且带
+    owner/expiry 的历史例外；ssot_lint --json 输出 item_location_parity（审计结果字段稳定）：
+    item_listing=store、store_profile=store、work_area/location_format=facility、customer_consignment=site、
+    supplier_site 引用、plant_location=plant、location.address_id=site、product 入向 context 边界、
+    item 零 product_id。
+14. DDL 零漂移：全部为 schema 元数据（对象 bounded_context、字段 reference_profile/
+    allowed_when、relation target/source/target_field、snapshot_source/projection_source）
+    与域 profile/hierarchy 元数据，不新增/修改物理列与 FK；元模型契约（declaration schema）
+    一次声明，模型/loader/生成器/门禁共用；生成物由生成器重生；sync_schema --check
+    --against snapshot --tracked-only 必须 0 漂移。
 15. 行业校准：item≈SKU/物料主数据，product≈平台研发产品线（B+ 隔离）；location 头部产品均把
     「业务角色（store/warehouse/DC/plant…）」「库存/WMS 能力（持库存、启库区/库位）」「空间拓扑
     （site/facility/zone/bin）」分开表达；本平台 S1 的 location_type=warehouse+warehouse_role=store
@@ -156,14 +164,14 @@
 
 | 缺口 | 现状 | 细化要求 |
 |---|---|---|
-| 角色 profile 无单一真源 | target_constraint 直接内联枚举值，无注册表 | 新增 `meta/config/location_domain.yaml` `role_profiles`，lint 要求约束命中注册 profile |
-| 条件约束无法表达 | target_constraint 单字段静态 | 扩展 target_constraint 可选 `when: {field, value|values}`（源字段条件） |
+| 角色 profile 无单一真源 | target_constraint 直接内联枚举值，无注册表 | 新增 `meta/config/location_domain.yaml` `profiles`（field+values+category 唯一定义），schema 字段仅 `reference_profile` 引用，resolver 展开 |
+| 条件约束无法表达 | target_constraint 单字段静态 | 字段 `reference_profile` 支持 `{profile, when: {field, value|values}}` 条件形态（兼容旧 relation target_constraint.when） |
 | item/product 边界无规则 | 无任何 lint 禁止 product 用于商品引用/交叉引用 | ITEM-BND-01..05 进新 pack |
 | location 字段覆盖无门禁 | relation_contract 只覆盖 *_id + 豁免合规，业务对象普遍缺关系/豁免 | LOC-REL-02 扫描「location 语义字段」三选一强制覆盖 |
-| location 无 parity 执行项 | 无角色一致率报告 | 新增 item_location parity entries（metadata 驱动） |
-| 树父规则无配置 | 仅描述/W12 | hierarchy_parent_rules 配置 + 守卫 + 环检测 |
-| 地址 site-only 无门禁 | 仅字段描述 | location.address_id site-only 守卫/parity |
-| product 内部 hygiene | version_to_product 缺 source_field；product_code 无 snapshot_source；product aspects 重复 | ITEM-BND-02/05 修复 |
+| location 无 parity 执行项 | 无角色一致率报告 | 新增 metadata 派生数据审计（item_location_parity）；不手写重复 SQL |
+| 树父规则无配置 | 仅描述/W12 | hierarchy_parent_rules 配置 + 通用 parent_rules 执行器 + 派生审计 |
+| 地址 site-only 无门禁 | 仅字段描述 | 字段 allowed_when + 通用 field_allowed_when 执行器/派生审计 |
+| product 内部 hygiene | version_to_product 缺 source_field；product_code 无 snapshot_source；product aspects 重复 | 对象 bounded_context + 字段元数据 + 契约 loader 重复键拒绝；ITEM-BND-02/05 派生检查 |
 
 ---
 
@@ -174,40 +182,43 @@
 - **D-IPL-03（产品线入向白名单）**：`target=product` 的关系仅允许平台产品树（基线仅 `version.product_id`，修正 relation 元数据为 `source_field: product_id,target_field: id,application`）；平台对象 `product_code` 为产品线展示快照，逐字段声明 `snapshot_source`（object=product, field=code, via=product_code, sync=snapshot）；其他对象新增 target=product/product_code 关系一律 ERROR（白名单配置化，不写死 Python 对象清单）。
 - **D-IPL-04（item 引用补齐）**：`item.variant_of_item_id` → `item`（application 自引用 N:1，用于变式来源，与 `variant_config_hash` 幂等键并存）；`item.purchase_uom_id` → `uom`（application，可空，语义空=使用 base_uom）；删除这两条通用基线豁免；不新增 DDL。
 - **D-IPL-05（命名收敛）**：`product` 展示名保持「产品线」，`semantics.aliases` 移除裸「产品」「Product」，改为「产品线」「业务系统产品线」；描述/meaning 增加边界说明「平台研发产品线元模型，非可售物品/商品；物品见 item」；`item` 界面词允许 物料/物品/商品，技术标识只允许 item/items（新表/新列禁用 product 指代物品）。
-- **D-IPL-06（location 多态类型判定）**：location 多态 = 同表子类型/角色多态，通过 `target_constraint`（字段+允许值/值集）表达，**不引入 discriminator、不拆表、不建伪 FK**；与 org 的双目标表多态（`discriminator` + 双目标）区分。角色约束优先使用语义最窄字段：
-  1. 门店/仓库角色：`warehouse_role`（`store`、`store_dc=[store,dc]`、`plant`）；说明：这是本平台 S1 决策（store-as-warehouse，D365 式 1:1 映射）下的约束形状，不是行业普适建模；由 `location_domain.yaml` profile 间接引用，禁止代码硬编码 store=warehouse 特判（见 D-IPL-15）；
-  2. 泛仓库：`location_type=warehouse`（含 store/dc/plant/storage 各角色）；
-  3. 库位/库区：`location_type` 值集（`bin`、`zone/bin`、`warehouse/zone/bin`、含 site 的 `stock_tree`）；
+- **D-IPL-06（location 多态类型判定）**：location 多态 = 同表子类型/角色多态，**不引入 discriminator、不拆表、不建伪 FK**；与 org 的双目标表多态（`discriminator` + 双目标）区分。约束以**字段元数据 `reference_profile` 引用**表达（单写引用名，profile 的 field+values 只在 `location_domain.yaml` 定义一次；解析器展开有效约束），旧 `target_constraint` 内联形态只保留给 ORG 存量/兼容，location 关系禁止内联复制 profile 值：
+  1. 门店/仓库角色：`warehouse_role` 的 profile `store`、`store_dc=[store,dc]`、`plant`；说明：这是本平台 S1 决策（store-as-warehouse，D365 式 1:1 映射）下的约束形状，不是行业普适建模；禁止代码硬编码 store=warehouse 特判（见 D-IPL-15）；
+  2. 泛仓库：profile `warehouse={location_type: warehouse}`（S1 为 facility 库存能力/拓扑载体，非仓库角色，见 D-IPL-16）；
+  3. 库位/库区：profile 值集（`bin`、`zone_bin`、`stock_node`、`stock_tree`）；
   4. 特殊位置：`site`、`site_or_zone`、`supplier_site`、`transit`；
   5. 工作地点：`workplace=[site,warehouse]`；
   6. 收货目的地：`delivery_destination=[site,warehouse]`。
-  依据 MD-30 守卫 `warehouse_role_requires_warehouse` 保证 warehouse_role 仅出现在 warehouse 类型，故 `warehouse_role` 约束等价于「warehouse 且角色」；同时以 parity 保证存量无违规。
+  依据 MD-30 守卫 `warehouse_role_requires_warehouse` 保证 warehouse_role 仅出现在 warehouse 类型，故 profile `store` 解析后等价于「warehouse 且角色」；同时以数据审计（由元数据派生）保证存量无违规。
 - **D-IPL-07（profile 单一真源）**：新增 `meta/config/location_domain.yaml`：
-  - `role_profiles`: profile 名 → `{field, values}`（含 store/store_dc/plant/warehouse/stock_node/stock_tree/site/site_or_zone/workplace/delivery_destination/supplier_site/transit/tree_parent/serial_tracked 等）；
+  - `profiles`: profile 名 → `{field, values, category}`（category ∈ role / capability / usage-topology；含 site/warehouse/store/store_dc/plant/stock_node/stock_tree/site_or_zone/workplace/delivery_destination/supplier_site/transit/tree_parent/serial_tracked 等）——**仅此文件定义 profile 的 field+values**；
+  - schema 字段元数据 `reference_profile` 只写 profile 名（或 `{profile, when}`），不复制 field/values；relation 仍声明结构边（target/source_field/target_field/cardinality/enforcement），target_constraint 有效约束由统一 resolver 从字段引用 + profile 展开；
   - `role_aliases`?: 不再引入同义别名（每个 profile 唯一规范名）；
-  - `hierarchy_parent_rules`: 子类型 → 允许父类型集合（site 必须无父；warehouse 父可为 site/warehouse；zone 父可为 warehouse/zone；bin 父可为 zone/warehouse；supplier_site 父可为 site 或空；transit 无父；禁止环/自引用；以守卫+parity 落地，具体矩阵由领域 owner 复核）；
-  - `condition_profiles` / `field_profiles` 不写对象清单；schema 内 `target_constraint` 内联必须等于某注册 profile（按 field+values 精确匹配；集合顺序无关），lint 不维护对象/字段白名单。
-  - 角色 profile 与 location 字段 enum 双向校验（field 存在、values ⊆ enum/policy；禁止 `store` 进 `location_type`）。
+  - `hierarchy_parent_rules`: S1 节点类型/父子允许矩阵（site 必须无父；warehouse 父可为 site/warehouse；zone 父可为 warehouse/zone；bin 父可为 zone/warehouse；supplier_site 父可为 site 或空；transit 无父；禁止环/自引用；以通用父树约束执行器+派生审计落地，具体矩阵由领域 owner 复核；S2 映射为 node_level 规则）；
+  - `condition_profiles`: 仅放无法单字段表达的条件策略（如 fulfillment_order_line.location_id 单节点约束），通用条件校验器读取同一配置；不写对象清单（对象通过 schema 字段元数据引用 profile 名）；
+  - 双向校验：profile.field 存在于 location、values ⊆ 字段枚举、category 合法、禁止 `store` 进 `location_type`；字段 `reference_profile` 必须命中已注册 profile 且分类与字段约束语境相容；lint 不维护对象/字段白名单。
 - **D-IPL-08（target_constraint 扩展 `when`）**：为处理条件型/跨字段角色，`target_constraint` 增加可选 `when: {field: <source 字段>, value|values: ...}`（仅源对象字段、值域校验、与 relation 组合 AND）。语义：
   - relation 命中断言（源数据 `when.field` ∈ when values）时，必须满足 target_constraint；
   - `when` 不命中时该约束不生效（不阻断源场景）；`when` 不生成 DDL/FK；
   - 守卫 `relation_target_exists` 读取 `when`；schema 生成器忽略 discriminator/when；声明/图/覆盖校验同口径。
-  - 基线用例：`inventory_issue_line.to_location_id` → `target_constraint {field: location_type, value: supplier_site, when: {field: issue_type, value: subcontract_issue}}`；`fulfillment_order_line.location_id` 单节点约束通过 `condition_profiles`/声明式守卫（`location_role_condition`）声明，不留在服务层隐式口径。
+  - 基线用例：`inventory_issue_line.to_location_id` 字段元数据 `reference_profile: {profile: supplier_site, when: {field: issue_type, value: subcontract_issue}}`（resolver 展开 target_constraint）；`fulfillment_order_line.location_id` 单节点约束通过 `condition_profiles.fulfillment_single_node` 引用 + 通用条件校验器声明，不留在服务层隐式口径。
+  - 形态统一：`when` 既可出现在字段 `reference_profile.when`（推荐，location），也兼容旧 relation `target_constraint.when`（ORG 存量）；同一语义只允许一种声明，禁止双写。
 - **D-IPL-09（location 引用字段三选一）**：所有 location 语义字段（`value_help.target_bo=location` 或命名匹配 `*_location_id/*_store_id/*_warehouse_id` 或 relation target=location）必须：
   1. 建模关系（application，target=location + 命中 role profile 的 target_constraint）；或
   2. 声明 `snapshot_source` + 具体 `relation_exempt_*`（owner/expiry/非通用理由）；或
   3. 投影字段声明 `projection_source` + deprecated/只读守卫，且 canonical 对象声明 `write_owners`。
   组织/主数据对象继续禁止通用基线理由「存量主数据引用字段未建模关系…」；28 个存量字段按附录 C 分类收口。
-- **D-IPL-10（value_help 候选面与 profile 同源）**：已声明角色 profile 的 location 字段，其 `value_help` 过滤必须与 profile 一致：
-  - 单字段 profile（location_type 或 warehouse_role 单值/值集）→ `value_help.source.filter` 同字段同值/IN（沿用现有能力）；
-  - 多条件/条件角色（如 site+serials_allowed、when 条件）→ value_help 引用 profile 名（`source.profile: <name>`）由 provider 解析；缺失/不一致 LOC-REL-06 ERROR（值集比较统一 canonical 化）。
-- **D-IPL-11（父树规则）**：`location.parent_id` 的 `target_constraint` 使用 `tree_parent` profile（`location_type ∈ [site,warehouse,zone]`）；父子类型兼容与禁环由 `hierarchy_parent_rules` + 声明式守卫（`location_hierarchy_parent`）主导；`parent_id` 仅在目标为树上层类型时生效。
-- **D-IPL-12（地址边界）**：`address` 仅共享地址库；`party_address` 仅 party 地址角色；`location.address_id` 仅允许 `location_type='site'`（字段语义 catch-all，守卫 `location_address_site_only` + parity）；禁止新增 `*_address_text/*_city/*_country` 等第三套地址列/表；party（客户/供应商/员工等）地址只能经 `party_address`。
+- **D-IPL-10（value_help 候选面由元数据派生）**：已声明 `reference_profile` 的 location 字段，其 `value_help` 候选面由统一 resolver 从字段 `reference_profile`（含 when）与 profile 定义派生（输出同字段 filter/IN 或条件谓词），**不在 value_help 再写一份 filter 值**：
+  - 单字段 profile → provider 自动生成 `source.filter` 同字段同值/IN；
+  - 多条件/条件角色（site+serials_allowed、when 条件）→ provider 解析 profile/condition 元数据；只有特殊排序/候选范围需要字段级显式覆盖时，必须写 `source.profile: <name>` 并校验与 reference_profile 一致；
+  - 用户手工维护的 value_help filter 若与派生不一致 LOC-REL-06 ERROR（值集比较统一 canonical 化）；快照/投影字段由 canonical 对象的 profile 派生。
+- **D-IPL-11（父树规则）**：`location.parent_id` 字段 `reference_profile: tree_parent`（`location_type ∈ [site,warehouse,zone]`）；父子类型兼容与禁环由 `hierarchy_parent_rules` + 通用 `parent_rules` 执行器主导（不写一次性具名守卫）；`parent_id` 仅在目标为树上层类型时生效。
+- **D-IPL-12（地址边界）**：`address` 仅共享地址库；`party_address` 仅 party 地址角色；`location.address_id` 字段元数据 `allowed_when: {field: location_type, value: site}`（通用 `field_allowed_when` 执行器 + 派生审计）；禁止新增 `*_address_text/*_city/*_country` 等第三套地址列/表；party（客户/供应商/员工等）地址只能经 `party_address`。
 - **D-IPL-13（门禁位置）**：新增 `item_location` pack（`meta/core/item_location_contract.py` 单一实现 + 对应规则元数据），不与 org pack 混合；`ssot_lint` full/fast 一致执行；新增 `item_location_parity` 检查；`metadata_model_lint` 不重复实现规则，仅复用同一函数或保持独立 pack，禁止双份逻辑。
 - **D-IPL-14（DDL 稳定）**：所有变更均为元数据/配置/守卫/parity/测试；不新增/删除列与 FK；`schema_generator` 对 `target_constraint.when`/`discriminator` 均不生成 DDL；生成物（legacy_registry、masterdata_registry、规则目录、字段矩阵等）必须由生成器重生并通过 artifact 检查。
 - **D-IPL-15（store 建模决策与演进）**：
   - **S1（当前实施口径，已选定）**：沿用本平台现状 `location_type='warehouse' + warehouse_role='store'` 表示门店仓（等价于 D365 Commerce channel/store 与 warehouse 的 1:1 映射）。理由：门店可挂 zone/bin 参与统一库存树/台账/分配/履约；现有 `warehouse_role_requires_warehouse`、`store_profile`、`item_listing` 与 65 条关系全部按此建立，零 DDL 迁移成本最低。
-  - **S1 边界**：不得将 S1 写成「所有行业 store 都有 warehouse」的普适规则；所有强门店约束只能引用 `role_profiles.store`，不得在守卫/parity/lint 中绕过 profile 直接判断 `location_type='warehouse'`+`warehouse_role='store'`；`store_dc` 仅用于允许门店或配送中心的场景（如 delivery_slot），不得替代强门店 profile；门店仓必须可与 DC/工厂仓区分（warehouse_role 枚举 + 报表/UI 可识别）。
+  - **S1 边界**：不得将 S1 写成「所有行业 store 都有 warehouse」的普适规则；所有强门店约束只能通过字段 `reference_profile: store` 引用 `profiles.store`（category=role），不得在守卫/审计/lint 中绕过 profile 直接判断 `location_type='warehouse'`+`warehouse_role='store'`；`store_dc` 仅用于允许门店或配送中心的场景（如 delivery_slot），不得替代强门店 profile；门店仓必须可与 DC/工厂仓区分（warehouse_role 枚举 + 报表/UI 可识别）。
   - **S2（演进，暂不实施，按 D-IPL-16 三轴分离执行；原「仅新增 location_type='store'」草案作废）**：若出现「门店不存库存/纯销售渠道」「门店销售与后仓独立（店仓分离）」「门店不得作为 warehouse 级库存过账节点」「popup 等多业态需独立表达」等明确需求：按 D-IPL-16 一次性分离 role / capability / topology（新增 `location_role` 与库存能力 `stock_managed`/`bin_managed` 配置，拓扑层级独立；popup 为独立角色；store/popup 可无 stock 或启用 bins；不再把 store/popup 塞入 warehouse 拓扑）。届时迁移存量 `warehouse_role` → role、`location_type=warehouse` → facility + 默认能力、`zone/bin` → 拓扑节点；`role_profiles.store`/`store_profile`/`item_listing` 等由 store role 约束，库存/库位类约束改为 capability profile。触发条件未出现前不做 S2，避免破坏统一库存模型与现有数据。
 - **D-IPL-16（role / capability / topology 三轴分离）**：
   - **原则**：location 的三个维度必须概念正交，不得用一个字段/一个枚举值互相强制：
@@ -218,9 +229,18 @@
   - **P1 兼容映射（S1，不改 DDL）**：
     - `location_type='warehouse'` 在 P1 语义 = 「facility 级且可承载库存结构的节点（拓扑+能力载体）」，**不得**解释为业务角色“仓库/门店”；`warehouse_role` 才是业务角色（store/dc/plant/storage）；
     - `location_type=zone/bin` 是拓扑/库位能力层；`site` 是拓扑场地；`supplier_site/transit` 是特殊角色/能力节点；
-    - `location_domain.yaml` 的 profile 按语义分类标注：**role profile**（store/store_dc/plant/site/supplier_site/transit）、**capability profile**（stock_node/stock_tree/bin/zone_bin/stock_managed?）、**usage/topology profile**（workplace/delivery_destination/tree_parent/serial_tracked）。P1 YAML 暂保留统一 `role_profiles` 键只为兼容最小改动，但 lint/守卫/文档必须按类别引用，禁止把 capability 约束当 role 约束（D-IPL-07 注释）；
+    - `location_domain.yaml` 的 `profiles` 每项带 `category` 分类：**role**（store/store_dc/plant/site/supplier_site/transit）、**capability**（stock_node/stock_tree/bin/zone_bin；S2 引入 stock_managed/bin_managed）、**usage-topology**（workplace/delivery_destination/serial_tracked 等）、**topology**（tree_parent、site）；lint/守卫/审计/文档按 category 引用，禁止把 capability 约束当 role 约束（D-IPL-07/D-IPL-17）；
     - 缺口登记：popup 等业态暂无角色值（当前只能映射视为 warehouse_role=store 的临时门店仓；强需求触发 S2）；「无库存门店/无 bin 仓库」在 P1 无法表达（触发 S2）；`warehouse_role_requires_warehouse` 是 S1 兼容守卫，S2 时随角色分离移除/重写。
-  - **S2/S3 目标（单独立迁移规格）**：新增 role（`location_role` 或角色主数据/配置）与 capability 配置（`stock_managed`/`bin_managed` 等，建议走声明式 capability profile 而非散落布尔列），拓扑 `node_level`/parent 规则独立；store/popup 作为 role 约束，库存操作按 capability 约束，库位父子按 topology 约束；不再要求 store 具 warehouse 类型。P1 的 `location_domain.yaml` profile 抽象就是为这次切换预留的单一改动点。触发条件出现前不实施 S2/S3。
+  - **S2/S3 目标（单独立迁移规格）**：新增 role（`location_role` 或角色主数据/配置）与 capability 配置（`stock_managed`/`bin_managed` 等，建议走声明式 capability profile 而非散落布尔列），拓扑 `node_level`/parent 规则独立；store/popup 作为 role 约束，库存操作按 capability 约束，库位父子按 topology 约束；不再要求 store 具 warehouse 类型。P1 的 `location_domain.yaml` profile 抽象 + 字段仅引用 profile 名，就是为这次切换预留的单一改动点（改 profile 定义即可，不改 65 条 schema 关系）。触发条件出现前不实施 S2/S3。
+- **D-IPL-17（单一事实元数据模型驱动实现原则）**：本规格的全部约束必须遵守：
+  1. **元数据即真源**：字段/关系/对象结构真相在 `meta/schemas/*.yaml`，域词汇（location profile/hierarchy/condition）真相在 `meta/config/location_domain.yaml`；两者通过 profile 名引用关联，**不得复制值域/对象清单/规则 SQL**。
+  2. **禁止平行清单**：删除 `item_product_boundary.yaml` 白名单方案——产品线边界由对象元数据 `bounded_context: platform_product_line`（仅标在产品线平台对象）与 schema 关系本身推导允许边；物品字段/命名/快照规则由字段/对象元数据（target_bo、reference_profile、snapshot_source/projection_source、semantics）泛化扫描，Python 不维护对象/字段白名单。
+  3. **单一解析路径**：新增 `meta/core/reference_contract.py` 统一 resolver：输入 object+field（及 optional relation）→ 输出有效引用约束 `{target, target_profile, field, values, when, category, canonical_filter}`；guard、lint、value_help provider、UI 选择器、数据审计、文档生成全部调用它，禁止各自读配置或硬编码。
+  4. **约束实现声明式、引擎通用**：新增通用约束类型 `reference_profile`（含 when）、`allowed_when`（字段条件，如 location.address_id site-only）、`parent_rules`（location.parent_id）、`condition_profile`（如履约单节点）由统一 declarative guard runtime 解释并绑定 middleware；不再为单个字段/对象写具名一次性 guard（`location_address_site_only` 等不再单独手写，改为通用字段约束类型实例）。
+  5. **数据审计派生而非手写**：既有数据合规检查由 resolver 约束元数据生成只读、参数化审计（角色/store、条件、父树、地址）；禁止在 `parity_registry` 手写与声明约束重复的 SQL；`parity_registry` 仅用于无法声明化的历史例外（必须 owner/expiry）。S1/S2 切换后审计自动跟随 profile 定义。
+  6. **元模型契约单点扩展**：`meta/core/declaration_schema.py`（元模型契约注册表）一次声明新键（字段 reference_profile / allowed_when / object bounded_context / relation target_profile 兼容等）与互斥/值域规则；`models.py`、`yaml_loader.py`、`relation_contract.py`、`schema_generator.py`、consumers 共用契约定义/测试，未知键拒绝；禁止在 6 处各手写字段清单漂移。
+  7. **规则/生成物单实现**：ITEM-BND/LOC-REL 在 `meta/core/item_location_contract.py` 单实现，规则注册由元数据声明生成 `RULE_META`/规则目录/字段矩阵；ssot_lint full/fast 与 metadata_model_lint 复用同一入口，禁止双份规则实现或手工维护生成物。
+  8. **可验证的 SSOT**：故障注入必须包含「改 profile 一处 → 守卫/lint/value_help/数据审计同时变化（无需改 schema 关系）」「删除/新增 schema 字段元数据 → 无配置改动自动检出」「location schema 中内联 profile field+values 被拒」「平行白名单/重复 SQL 配置不存在」。
 
 ---
 
@@ -230,24 +250,27 @@
 
 ```yaml
 version: 1
-role_profiles:
-  site: {field: location_type, values: [site]}
-  warehouse: {field: location_type, values: [warehouse]}
-  stock_node: {field: location_type, values: [warehouse, zone, bin]}
-  stock_tree: {field: location_type, values: [site, warehouse, zone, bin]}
-  bin: {field: location_type, values: [bin]}
-  zone_bin: {field: location_type, values: [zone, bin]}
-  store: {field: warehouse_role, values: [store]}
-  store_dc: {field: warehouse_role, values: [store, dc]}
-  plant: {field: warehouse_role, values: [plant]}
-  site_or_zone: {field: location_type, values: [site, zone]}
-  workplace: {field: location_type, values: [site, warehouse]}
-  delivery_destination: {field: location_type, values: [site, warehouse]}
-  supplier_site: {field: location_type, values: [supplier_site]}
-  transit: {field: location_type, values: [transit]}
-  tree_parent: {field: location_type, values: [site, warehouse, zone]}
-  serial_tracked: {field: location_type, values: [site, warehouse, zone, bin, supplier_site, transit]}
+# 唯一真源：profile 名称 -> 有效约束形状（field + values）+ 语义分类；
+# schema 字段仅写 reference_profile: <name>，不重复 field/values。
+profiles:
+  site:              {category: topology,           field: location_type,  values: [site]}
+  warehouse:         {category: usage-topology,     field: location_type,  values: [warehouse]}
+  stock_node:        {category: capability,         field: location_type,  values: [warehouse, zone, bin]}
+  stock_tree:        {category: capability,         field: location_type,  values: [site, warehouse, zone, bin]}
+  bin:               {category: capability,         field: location_type,  values: [bin]}
+  zone_bin:          {category: capability,         field: location_type,  values: [zone, bin]}
+  store:             {category: role,               field: warehouse_role, values: [store]}
+  store_dc:          {category: role,               field: warehouse_role, values: [store, dc]}
+  plant:             {category: role,               field: warehouse_role, values: [plant]}
+  site_or_zone:      {category: usage-topology,     field: location_type,  values: [site, zone]}
+  workplace:         {category: usage-topology,     field: location_type,  values: [site, warehouse]}
+  delivery_destination: {category: usage-topology,  field: location_type,  values: [site, warehouse]}
+  supplier_site:     {category: role,               field: location_type,  values: [supplier_site]}
+  transit:           {category: role,               field: location_type,  values: [transit]}
+  tree_parent:       {category: topology,           field: location_type,  values: [site, warehouse, zone]}
+  serial_tracked:    {category: usage-topology,     field: location_type,  values: [site, warehouse, zone, bin, supplier_site, transit]}
 hierarchy_parent_rules:
+  # S1 节点类型/父子策略（唯一真源；通用 parent_rules 执行器读取）
   site: []
   warehouse: [site, warehouse]
   zone: [warehouse, zone]
@@ -256,97 +279,159 @@ hierarchy_parent_rules:
   transit: []
   forbid_cycles: true
   forbid_self: true
-conditional_guard_profiles:
+condition_profiles:
+  # 无法单字段表达的条件策略；schema 字段通过 reference_profile.condition 引用名称
   fulfillment_single_node:
-    guard: location_role_condition
-    field: location_id
-    note: 履约节点同单唯一性（服务/守卫共用配置）
+    kind: single_target_in_scope
+    scope_field: order_id
+    note: 履约节点同单唯一性（通用条件校验器读取，服务/守卫共用）
 ```
 
-> 说明：profile 定义的是「约束形状（field+values）」的注册表，不枚举对象/字段；单个 relation 用 `target_constraint` 内联内容匹配 profile。集合比较按 enum canonical 值无序比较；`values` 必须按 `location_type` / `warehouse_role` 字段的实际枚举校验（`store` 只能出现在 `warehouse_role` profile）。
+> 说明：`profiles` 是 profile 形状的唯一真源（不枚举对象/字段）；schema 字段通过 `reference_profile` 引用名称，约束有效形态由统一 resolver 展开为 `{field, values, when, category}`——**禁止在 relation/field 的 target_constraint 中复制 field+values**（旧 `target_constraint` 内联仅兼容 ORG 存量）。集合比较按 enum canonical 值无序比较；`values` 必须按 `location_type` / `warehouse_role` 字段实际枚举校验（`store` 只能出现在 `warehouse_role` profile）。
 >
-> **三轴分类（D-IPL-16）**：P1 草案为兼容沿用 `role_profiles` 一个键，但实现/评审须按语义分为：
-> - **role profile**（业务角色）：`store`、`store_dc`、`plant`、`site`、`supplier_site`、`transit`；
-> - **capability profile**（库存/WMS 能力）：`stock_node`、`stock_tree`、`bin`、`zone_bin`（S2 另行引入 `stock_managed`/`bin_managed` 能力维度）；
-> - **usage/topology profile**（用途/拓扑）：`warehouse`（S1 仅表示可库存 facility 载体，非 role）、`workplace`、`delivery_destination`、`tree_parent`、`serial_tracked`。
-> 禁止把 `warehouse`（facility 能力载体）当仓库角色；仓库角色在 S1 为 `warehouse_role=storage`（空值亦按 storage 读）；store/popup 角色不从 `location_type` 推断。
+> **三轴分类（D-IPL-16）**：profile `category` 显式标注 role / capability / usage-topology / topology（P1 统一放在 `profiles`，由 category 区分；不再用 `role_profiles` 混装）。禁止把 `warehouse`（facility 能力载体）当仓库角色；仓库角色在 S1 为 `warehouse_role=storage`（空值亦按 storage 读）；store/popup 角色不从 `location_type` 推断。
+
+**schema 单写示例（字段元数据为唯一引用源）**：
+
+```yaml
+# meta/schemas/item_listing.yaml（仅字段元数据写一次 profile 名）
+- id: location_id
+  reference_profile: store          # resolver -> {field: warehouse_role, values: [store], category: role}
+  # 条件形态：reference_profile: {profile: supplier_site, when: {field: issue_type, value: subcontract_issue}}
+
+# meta/schemas/location.yaml（字段级条件约束）
+- id: address_id
+  allowed_when: {field: location_type, value: site}
+```
 
 ### 4.2 ITEM-BND 规则（物品/产品边界）
 
 | 规则 | 级别 | 要求 | 违例示例 |
 |---|---|---|---|
-| **ITEM-BND-01** | ERROR | item 是物品唯一 canonical；禁止新增/保留与 items 平行的物品主数据表/对象（含物品身份、uom、规格、条码、税分类、变体键且无 item 关系）；新表名/字段名用 product 指代物品一律拒绝 | 新对象 `retail_product` 无 item 引用；`sales_order_line.product_id` 指向 product 当货物 |
-| **ITEM-BND-02** | ERROR | `target=product` 的关系必须命中 `product_boundary.yaml` 的 `allowed_inbound`（基线仅 `version.product_id`）；平台树外对象新增 target=product / product_code 引用报错；平台对象 `product_code` 字段必须声明 `snapshot_source` | `inventory_balance` 加 `product_id → product`；`customer.product_id` |
-| **ITEM-BND-03** | ERROR | 禁止 `item` 与 `product` 互加跨界引用字段（`product.item_id` / `item.product_id` / 业务对象同时挂两者作为并列物品引用） | `product.yaml` 增 `item_id`；`sales_order_line` 同时 Product/Item |
-| **ITEM-BND-04** | ERROR | item 自身引用完整性：`variant_of_item_id` → item、`purchase_uom_id` → uom 必须有 application 关系；item 相关字段不得使用通用基线豁免；`item_listing.location_id` 必须命中 store profile | 两字段仍挂通用豁免；item_listing 约束写 `location_type=store` |
-| **ITEM-BND-05** | WARN/ERROR | 命名与语义边界：`product` 展示名=产品线，aliases 不得含裸「产品」/“Product”；双份 `aspects` 禁止；description/meaning 必须声明「非可售物品，物品见 item」；item 展示词含物料/物品/商品但技术标识禁用 product | product aliases 仍含裸「产品」 |
+| **ITEM-BND-01** | ERROR | item 是物品唯一 canonical；禁止新增/保留与 items 平行的物品主数据对象：从 schema 元数据推导候选（对象含 `semantic_role`/`value_help.target_bo` 指向 item/uom/tax_classification/item_barcode 等物品主数据语义或字段名/别名声明为物品身份，却无到 item 的关系/引用，且 bounded_context 不是 platform_product_line）——不维护零售对象名清单 | 新对象 `retail_product` 含 uom/条码/税分类引用但无 item 关系；`sales_order_line.product_id` 指向 product 当货物 |
+| **ITEM-BND-02** | ERROR | 产品线边界从对象元数据推导：`target=product` 关系仅允许 source/target 同属 `bounded_context: platform_product_line`（对象 schema 元数据，仅产品线平台对象声明），不维护 `allowed_inbound` 白名单配置；`product_code` 字段必须声明 `snapshot_source {object: product, field: code}` 且对象属于同 context；越界关系/snapshot 报错 | `inventory_balance`（业务 context）加 `product_id → product`；`customer.product_id`；平台对象 `product_code` 未声明 snapshot_source |
+| **ITEM-BND-03** | ERROR | 禁止 `item` 与 `product` 互加跨界引用字段（`product.item_id` / `item.product_id` / 业务对象同时挂两者作为并列物品引用）；由 schema 引用元数据/关系图泛化检查 | `product.yaml` 增 `item_id`；`sales_order_line` 同时 Product/Item |
+| **ITEM-BND-04** | ERROR | item 自身引用完整性：`variant_of_item_id` → item、`purchase_uom_id` → uom 必须有 application 关系；item 相关字段不得使用通用基线豁免；location 角色由字段 `reference_profile`（item_listing.location_id=store）表达且校验 profile 分类合法 | 两字段仍挂通用豁免；item_listing 字段引用未知 profile 或 category 错配 |
+| **ITEM-BND-05** | WARN/ERROR | 命名与语义边界（对 `bounded_context: platform_product_line` 对象自动生效，无对象清单）：`product` 展示名=产品线，aliases 不得含裸「产品」/“Product”；YAML 重复键（如双份 `aspects`）由 loader/契约拒绝；description/meaning 必须声明「非可售物品，物品见 item」；item 展示词含物料/物品/商品但技术标识禁用 product | product aliases 仍含裸「产品」；aspects 重复定义 |
 
 ### 4.3 LOC-REL 规则（多态 location）
 
 | 规则 | 级别 | 要求 | 违例示例 |
 |---|---|---|---|
-| **LOC-REL-01** | ERROR | 所有持久化 `target=location` 关系必须声明 `target_constraint`，其 `{field, value/values[,when]}` 必须精确匹配 `location_domain.yaml` 注册的 role profile（field 存在于 location、values ⊆ 字段枚举、store 不得作为 location_type）；不得用无约束/非法约束/自造值域 | 65 条中任意缺约束；`location_type=[warehouse,store]`；`warehouse_role` 值 `store_dc` 不在枚举 |
-| **LOC-REL-02** | ERROR | 所有 location 语义字段三选一：关系（且约束合规）/ `snapshot_source`+精确豁免 / `projection_source`+只读声明；禁止通用基线理由；28 个缺口全部覆盖 | `assignment.location_id` 无关系无豁免；`equipment.location_id` 挂通用豁免 |
-| **LOC-REL-03** | ERROR | 角色语义强约束与 parity 一致：store 类字段（item_listing/store_profile/store_* / member_* / promotion_scope / item_barcode）用 store profile；门店/DC 用 store_dc；plant 用 plant；warehouse 类用 warehouse；supplier_site/transit/site 各用对应 profile；禁止用更宽 profile 代替强角色 | item_listing 用 warehouse（放过非门店仓）；store_profile 用 stock_node |
-| **LOC-REL-04** | ERROR | 父树 `parent_id` 使用 tree_parent profile；父子类型必须满足 `hierarchy_parent_rules`；禁止 self/环；bin/transit/supplier_site 不得作为父类型；违反由声明式守卫 `location_hierarchy_parent` 强制 | bin.parent_id=bin；两节点互指成环；parent=transit |
-| **LOC-REL-05** | ERROR | 条件型角色必须用 `target_constraint.when` 或 `conditional_guard_profiles` 显式声明并由守卫执行；禁止仅服务层隐含约束；`when` 字段/值域校验、命中时强制执行、不命中跳过；`inventory_issue_line.to_location_id`、`fulfillment_order_line.location_id`、`equipment_installation` 可审计 | 条件字段只有中文描述无 when/守卫；when 引用不存在字段 |
-| **LOC-REL-06** | ERROR | value_help 与地址边界：location 字段 value_help 过滤必须与目标 profile 一致（单字段 filter 或 profile 引用）；`location.address_id` 仅 `location_type=site` 可填；禁止新增第三套地址表/列；location_to_address 关系保持 target=address | value_help 无过滤/过滤与 profile 不同；非 site 写 address_id；新表 `location_address` |
+| **LOC-REL-01** | ERROR | 所有持久化 `target=location` 关系对应的源字段必须声明合法 `reference_profile`（或 `{profile, when}`），由 resolver 解析 profile；禁止 location 关系/字段内联复制 `target_constraint.field/values`；profile 必须已注册、category 合法、values ⊆ 目标字段枚举、`store` 不得进 location_type；`when` 字段存在且值域合法 | 65 条中任意缺 `reference_profile`；profile 未注册/分类错配；内联 `warehouse_role=[store]` 复制 profile；store 当 location_type |
+| **LOC-REL-02** | ERROR | 所有 location 语义字段三选一：关系+`reference_profile` / `snapshot_source`+精确豁免 / `projection_source`+只读声明；禁止通用基线理由；28 个缺口全部覆盖；候选集由 schema 元数据（value_help.target_bo/relation/semantics）推导，无对象字段清单 | `assignment.location_id` 无关系无豁免；`equipment.location_id` 挂通用豁免 |
+| **LOC-REL-03** | ERROR | 引用 profile 的语义/分类一致性（无对象清单）：字段 `reference_profile` 的 category 必须与该字段声明的引用语义相容（role/capability/usage-topology/topology），且与对应关系 target 一致；同一字段的 resolver 约束、守卫、value_help、数据审计结果必须同源一致；关键字段（item_listing/store_profile/plant/delivery_slot 等）作为元数据回归 fixture 验证，不在 Python 按对象名判断 | item_listing 字段 profile 引用未知/错配 category；relation target 与 profile 目标不一致；value_help 与 resolver 不一致 |
+| **LOC-REL-04** | ERROR | 父树 `parent_id` 字段声明 tree_parent profile；父子类型必须满足 `hierarchy_parent_rules`；禁止 self/环；bin/transit/supplier_site 不得作为父类型；由通用 `parent_rules` 约束执行器+派生审计强制（不再写一次性具名 guard） | bin.parent_id=bin；两节点互指成环；parent=transit |
+| **LOC-REL-05** | ERROR | 条件型角色必须在字段 `reference_profile` 内以 `{profile, when}` 或 `condition_profiles` 引用声明，由通用约束执行器执行；禁止仅服务层隐含约束；`when` 字段/值域校验、命中时强制执行、不命中跳过；`inventory_issue_line.to_location_id`、`fulfillment_order_line.location_id`、`equipment_installation` 可审计 | 条件字段只有中文描述无 when/condition 引用；when 引用不存在字段 |
+| **LOC-REL-06** | ERROR | value_help 与地址边界：location 字段 value_help 候选面由 resolver 从 `reference_profile` 派生（不重复写 filter 值）；显式覆盖必须与派生一致；`location.address_id` 字段元数据声明 `allowed_when: {field: location_type, value: site}` 并由通用字段约束执行器/审计强制；禁止新增第三套地址表/列；location_to_address 关系保持 target=address | value_help 无过滤/与派生不同；非 site 写 address_id；新表 `location_address` |
 
-> 规则实现要求：LOC/ITEM 规则为泛化元数据扫描（字段/关系/配置驱动），不得在 Python 中维护对象/字段/查询硬编码白名单；允许的唯一白名单是配置元数据（带 owner/expiry）。`metadata_model_lint` org pack 不重复实现同规则（避免双口径）。
+> 规则实现要求：LOC/ITEM 规则为泛化元数据扫描（字段/关系/对象/域配置驱动），不得在 Python 中维护对象/字段/查询硬编码清单；不维护平行白名单配置文件；数据合规由 resolver 派生审计，不手写重复 parity SQL。`metadata_model_lint` org pack 不重复实现同规则（避免双口径）。
 
-### 4.4 元数据契约变更
+### 4.4 元数据契约变更（单点声明）
 
-1. `target_constraint` 允许键扩展：`field` / `value` / `values` / `when`；`when` 结构 `{field, value|values}`，`field` 必须在源对象字段存在，值域校验源字段 enum；`when` 与 `field` 互斥或允许同字段？规定 `when.field` 与约束 `field` 可不同（条件字段与目标字段），禁止空。
-2. `relation_contract`：本地结构/枚举校验、图校验重复约束互斥、覆盖分析仍按 source_field；`when` 不改变覆盖；`resolve_enforcement` 约束关系仍缺省 application（要求新增约束显式写 enforcement: database 才保 FK，沿用 ORG 规则）。
-3. `guard_registry.relation_target_exists`：解析 target_constraint（单字段/值集/`when`），`when` 不命中直接 pass；命中则按字段+值校验目标存在；DB/SQLite/API 数据源一致；约束字段值使用参数化；
-4. `declarative_guard_interceptor` 自动绑定 location 关系守卫（application enforce）；新增 `location_hierarchy_parent`、`location_address_site_only`、`location_role_condition` 守卫注册并和 `guards` 声明绑定。
-5. `schema_generator`：忽略 `when`/`discriminator`，不生成 DDL；`sync_schema` 快照 0 漂移。
-6. 生成物：`masterdata_registry.json`、规则目录、字段矩阵等由工具重生；`docs/specs/INDEX.md` 由 hook 同步。
+1. **元模型契约注册表（`declaration_schema.py` 唯一契约源）** 新增/修订键：
+   - 字段级：`reference_profile`（string 或 `{profile, when?}`）、`allowed_when`（`{field, value|values}`，源对象字段存在且值域校验）、既有 `snapshot_source`/`projection_source` 扩展容纳 profile 派生；
+   - 对象级：`bounded_context`（string；仅产品线平台对象声明 `platform_product_line`，业务对象不声明=业务域）；
+   - 关系级：`target_constraint` 保留兼容（ORG 存量 inline `{field, value|values, when?}`）；location 关系禁止 inline field/values，仅允许字段 `reference_profile` 解析出有效约束；`reference_profile` 展开必须与 relation.target 类型匹配。
+   - `models.py`/`yaml_loader.py` 从契约白名单透传（不各自维护键清单）；YAML 重复键（如重复 `aspects`）由 loader 报错拒绝。
+2. **统一 resolver（`meta/core/reference_contract.py`）**：`resolve_field_reference(schema, object_id, field_id, relation?) -> EffectiveConstraint{target, profile, category, field, values, when}`；若字段有 `reference_profile` 从 `location_domain` 展开；否则回退 legacy relation `target_constraint`；`canonical_filter` 由 constraints 派生供编程投影使用；**所有消费者只调用此入口**。
+3. **`relation_contract`**：本地结构/枚举校验、图校验重复约束互斥、覆盖分析与 `when` 均通过 resolver 的有效约束；`when` 不改变覆盖；`resolve_enforcement` 约束关系仍缺省 application（要求新增约束显式写 enforcement: database 才保 FK，沿用 ORG 规则）。
+4. **通用声明式约束执行器**：扩展 `guard_registry`/`declarative_guard_interceptor` 支持通用约束类型，schema 元数据自动绑定（无对象名硬编码）：
+   - `reference_target`：消费 resolver 约束（`when` 不命中 pass；命中验证目标存在且目标字段 ∈ values；参数化查询，DB/SQLite/API 同口径）；
+   - `field_allowed_when`：消费字段 `allowed_when`（如 address_id site-only）；
+   - `parent_rules`：消费 location_domain `hierarchy_parent_rules` + parent_id 的目标 tree_parent 约束（禁 self/环）；
+   - `condition_profile`：消费 `condition_profiles`（如履约单节点 scope 唯一性）。
+   不再新增 `location_hierarchy_parent`/`location_address_site_only`/`location_role_condition` 等一次性守卫。
+5. **schema_generator**：契约明确忽略 `reference_profile/allowed_when/when/discriminator` 等校验类元数据，不生成 DDL；`sync_schema` 快照 0 漂移。
+6. **生成物**：`masterdata_registry.json`、规则目录、字段矩阵由契约/元数据生成；`docs/specs/INDEX.md` 由 hook 同步；禁止手改生成物。
+
+### 4.5 单一事实元数据模型驱动实现方案（细化）
+
+#### 4.5.1 SSOT 审视发现（原方案问题 → 修订）
+
+| # | 原详细方案问题（非 SSOT / 非元数据驱动） | 修订后（唯一真源 + 派生） |
+|---|---|---|
+| 1 | profile 双写：`location_domain.yaml` 定义值域，65 条 relation `target_constraint` 再内联复制，LOC-REL-01 靠比对同步 | relation/字段不再内联值域；仅字段 `reference_profile: <name>` 引用，值域只在 `location_domain.profiles` 定义一次，resolver 展开；S2 切换只改 profile 定义 |
+| 2 | `item_product_boundary.yaml` 的 `allowed_inbound` 白名单复制对象/关系清单 | 不建白名单配置；对象元数据 `bounded_context` + schema 关系本身推导；规则扫描元数据 |
+| 3 | LOC-REL-03/P2-1 在 Python 列举 store_* 对象/guard 名；ITEM-BND 列举物品字段语义对象 | 规则只消费元数据属性（reference_profile/category、value_help.target_bo、snapshot/projection、bounded_context）；关键语义用回归 fixture，不在生产规则硬编码清单 |
+| 4 | P1-6 在 `parity_registry` 手写与 relation/guard/LOC-REL 重叠的 role SQL | 新增派生数据审计：resolver 从字段/关系/域配置生成只读参数化审计；`parity_registry` 只放不可声明化历史例外（owner/expiry） |
+| 5 | 三个一次性具名 guard（hierarchy/address/condition）各自实现 | 通用声明式约束类型 `reference_target` / `field_allowed_when` / `parent_rules` / `condition_profile`，由 schema 元数据自动绑定 |
+| 6 | value_help filter 需逐字段与 profile 对齐（两份真源） | provider 调 resolver 派生 filter/IN/条件谓词；无字段级重复声明（覆盖须校验同源） |
+| 7 | 新契约键在 models/yaml_loader/declaration_schema/relation_contract/guard/schema_generator 六处手改 | 元模型契约单点声明，各消费者/测试共用契约定义 |
+| 8 | 规则/生成物双实现或手工维护 | pack 单实现单入口（full/fast/ssot_lint/metadata_model_lint 复用），规则目录/注册表/字段矩阵生成 |
+
+#### 4.5.2 单一事实源职责边界
+
+| 事实 | 唯一真源 | 派生消费者（不得另存真源） |
+|---|---|---|
+| 字段/对象/关系结构、枚举、snapshot/projection、bounded_context、reference_profile、allowed_when | `meta/schemas/*.yaml`（schema 元数据） | DDL/API/UI、relation_contract、resolver、规则扫描、审计、文档/生成物 |
+| location profile 形状与分类、父子规则、条件策略 | `meta/config/location_domain.yaml`（域元数据，只被引用不复制到对象） | resolver、guard runtime、数据审计、value_help/UI、规则目录说明 |
+| 规则声明（ITEM-BND/LOC-REL/ORG-REL） | 单一 pack contract 模块的规则定义 | RULE_META、规则目录 artifact、lint 报告、测试期望、文档矩阵 |
+| 既有数据例外 | schema/domain 元数据带 owner/expiry 的精确例外项 | 审计跳过并报告（不得用通用基线理由） |
+| 物理 DDL/迁移 | `schema_generator` + snapshot | DDL 文件、`sync_schema` 检查 |
+
+#### 4.5.3 派生链路（一次声明，多处自动生效）
+
+```text
+schema field reference_profile / allowed_when / object bounded_context / relation
+        + location_domain.profiles / hierarchy_parent_rules / condition_profiles
+                         │
+          meta/core/reference_contract.py (唯一 resolver)
+   ┌──────────────┬──────────────┬──────────────┬──────────────┬──────────────┐
+ guard runtime   ssot_lint      value_help/UI   派生数据审计    规则/字段矩阵/文档生成   schema_generator(忽略)
+```
+
+实施约束：
+- 任何新 location 引用字段/新对象只需在 schema 元数据声明（字段 reference_profile/allowed_when、对象 bounded_context、关系边），**不改 Python 规则、不加配置白名单、不加 SQL** 即可被 lint/guard/value_help/审计/文档识别。
+- 修改 `location_domain.profiles` 一处，profile 解析、guard 校验、lint 分类、value_help、数据审计、文档全部同步变化；新增/切换 profile（如 S2）不得修改 65 条 schema 关系的约束值。
+- 禁止在任何消费者中直读 `location_domain.yaml` 原文件或硬编码 profile 字段/值；统一经 resolver。
+- 禁止在 schema 中出现 location inline `target_constraint.field/values`（LOC-REL-01 拒绝）；旧 ORG 关系兼容期内保留 inline，但 ORG pack 的 profile 也应逐步改为引用式（不阻塞本规格）。
 
 ---
 
 ## 5. 实施任务
 
-### P0：契约与门禁基线
+### P0：契约与门禁基线（元数据模型驱动）
 
-1. **P0-1 location_domain.yaml + 加载校验**：新增 `meta/core/location_domain.py`（加载/校验 role_profiles、hierarchy_parent_rules、枚举双向校验，导出 profile 查询），`meta/config/location_domain.yaml` 落地；缺 profile/非法值/枚举不一致报错。
-2. **P0-2 target_constraint.when 契约**：`models.py`/`yaml_loader.py`（MetaRelation 加 constraint 内 when 透传）/`declaration_schema.py`（已知键与结构、consumers）/`relation_contract.py`（本地+图+值域校验）/`guard_registry.py`（守卫执行 when）/`schema_generator.py`（忽略不生成 DDL）/声明门禁测试。
-3. **P0-3 item_product_boundary.yaml**：新增配置（`allowed_inbound` 白名单、平台快照字段策略、命名/别名规则、禁用引用方向）；`meta/core/item_location_contract.py` 实现 ITEM-BND-01..05 与 LOC-REL-01..06（纯元数据扫描），统一 issue 结构（rule/code/severity/object/field/relation/path/message/hint）。
-4. **P0-4 门禁接线**：新 pack `item_location` 注册 ssot_lint（full/fast 同口径），规则元数据入 `RULE_META`；`item_location_parity` 检查读 schema `parity_registry` 输出稳定字段（executed/database/results/skipped/errors/warnings）；规则目录 artifact 重生；单测 + 故障注入。
+1. **P0-1 域元数据 + 加载校验**：新增 `meta/config/location_domain.yaml`（`profiles{field,values,category}`、`hierarchy_parent_rules`、`condition_profiles`）与 `meta/core/location_domain.py`（加载/校验：profile 与 location 字段 enum 双向校验、category 合法、禁止 store 进 location_type、hierarchy 引用类型合法）；导出只读 profile/policy 查询，不缓存副本。
+2. **P0-2 元模型契约单点扩展**：在 `declaration_schema.py` 契约注册表声明新增字段/对象/关系键（字段 `reference_profile`/`allowed_when`；对象 `bounded_context`；relation 兼容 `target_constraint` + 互斥规则；`when` 结构；重复 YAML 键拒绝）；`models.py`/`yaml_loader.py`/`relation_contract.py`/`schema_generator.py` 共用契约定义；`schema_generator` 忽略校验类键不生成 DDL；契约测试覆盖未知键拒绝/透传一致。
+3. **P0-3 统一 resolver**：新增 `meta/core/reference_contract.py`：解析字段 `reference_profile`（string 或 `{profile, when}`）→ 从 `location_domain` 展开有效约束 `{target, profile, category, field, values, when}`；兼容回退 legacy ORG `target_constraint`；提供 `canonical_filter` 派生；禁止消费者直读配置/复制值域。
+4. **P0-4 通用声明式约束执行器**：扩展 `guard_registry` + `declarative_guard_interceptor` 支持 `reference_target`、`field_allowed_when`、`parent_rules`、`condition_profile` 四类通用约束（schema 元数据自动绑定、参数化查询、when 命中/跳过、DB/SQLite/API 同口径）；不新增一次性具名 guard。
+5. **P0-5 item_location pack 单实现**：`meta/core/item_location_contract.py` 实现 ITEM-BND-01..05 与 LOC-REL-01..06，全部从 schema 元数据 + resolver 泛化扫描；**不新建 `item_product_boundary.yaml`**；统一 issue 结构；规则定义单入口注册 ssot_lint（full/fast 同口径）并生成 RULE_META/规则目录/字段矩阵 artifact（metadata_model_lint 复用同入口）。
+6. **P0-6 派生数据审计**：实现 metadata-driven audit executor：按 resolver 有效约束、allowed_when、hierarchy_parent_rules、condition_profiles 自动生成只读参数化数据检查，输出到 `item_location_parity`（稳定字段 executed/database/results/skipped/errors/warnings）；`parity_registry` 仅接受不可声明化的历史例外（必须 owner/expiry）；拒绝与声明约束重复的手写 SQL。
 
 ### P1：schema 实施（物品/产品 + location）
 
-1. **P1-1 product 边界清理**：
-   - `product.yaml`：aliases 去除裸「产品」/“Product”，description/meaning 增加边界说明；合并重复 `aspects`（保留 audit/naming/owner 中实际需要项，修复 owner_aspect 覆盖问题）；
+1. **P1-1 product 边界清理（对象元数据）**：
+   - `product/version/domain/sub_domain/business_object/service_module/relationship` schema 根元数据声明 `bounded_context: platform_product_line`（仅这些对象；业务对象不声明），替代白名单配置；
+   - `product.yaml`：aliases 去除裸「产品」/“Product”，description/meaning 增加边界说明；合并重复 `aspects`（修复 owner_aspect 覆盖；loader 同步禁止重复键）；
    - `version.yaml`：`version_to_product` 关系补 `source_field: product_id`、`target_field: id`、`enforcement: application`（保持无 DDL）；
-   - `business_object/domain/relationship/service_module/sub_domain/version` 的 `product_code` 补 `snapshot_source {object: product, field: code, via: product_code, sync: snapshot}`；
+   - 平台对象 `product_code` 补 `snapshot_source {object: product, field: code, via: product_code, sync: snapshot}`（字段元数据，ITEM-BND-02 派生校验）；
    - 核验无任何业务/交易/库存对象以 product_id 指代物品（扫描应为 0；若发现例外按 ITEM-BND-02 纠正）。
 2. **P1-2 item 引用补齐**：
-   - `items.yaml`：`variant_of_item_id` → `item`（application，自引用 N:1，target_constraint 无）；`purchase_uom_id` → `uom`（application，N:1）；删除两条通用基线豁免；必要时补 write_owners/semantics；保持既有 DB FK 不变（如涉及显式 database 需保持 DDL 零漂移，扫描确认无 FK 则 application）。
-3. **P1-3 65 条 location 关系补约束**：
-   - 按附录 B 分组为每条关系写 `target_constraint`（引用 role profile 形状），`enforcement: application` 保持（现有 DB FK 如有需显式保留 database 并在文档记录 DDL 不变）；
-   - 强角色（item_listing/store_profile/store_* 等）逐条核对 store profile；`delivery_slot` store_dc；`plant_location_id` plant；supplier_site/transit/site/stock_node/stock_tree/workplace/delivery_destination 按附录 B；
-   - `location_to_parent` 使用 tree_parent profile + 守卫 `location_hierarchy_parent`。
-4. **P1-4 28 个缺口字段收口**（按附录 C）：
-   - 真业务引用补 application 关系 + profile（如 assignment/engagement/position/external_worker/attendance_group work_location、purchase_receipt_delivery*、delivery*、delivery_ledger、hu_transaction、warehouse_task、case_line、shipment_delivery、sales_quotation_line、rate_record、equipment_installation、inventory_issue_line.to_location_id、type_definition.transit_location_id）；
-   - 快照（attendance_punch_record.work_location_id、asset_task.from/to_location_id、retail_return.original_store_id 如需快照化）补 `snapshot_source` + 精确豁免；
+   - `items.yaml`：`variant_of_item_id` → `item`（application，自引用 N:1）；`purchase_uom_id` → `uom`（application，N:1）；删除两条通用基线豁免；必要时补 write_owners/semantics；保持既有 DB FK 不变（如涉及显式 database 需保持 DDL 零漂移，扫描确认无 FK 则 application）。
+3. **P1-3 65 条 location 引用字段声明 profile（不写内联值域）**：
+   - 在每条 location 关系的 `source_field` 字段元数据写 `reference_profile: <name>`（按附录 B：强角色 store/store_profile/store_*=store、delivery_slot=store_dc、plant_location_id=plant、stock_node/stock_tree/workplace/delivery_destination/site/site_or_zone/supplier_site/transit/tree_parent/serial_tracked 按语义选）；relation 保持 `target: location, source_field, target_field, enforcement: application`，不写 inline target_constraint field/values；现有 DB FK 如有显式保留 database 并记录 DDL 不变；
+   - `location.parent_id` 字段 `reference_profile: tree_parent`，父子兼容由 `hierarchy_parent_rules` + 通用 `parent_rules` 执行器强制；
+   - 必填/可空 profile 由字段实际业务核对；所有 65 条须被 LOC-REL-01/03 验证。
+4. **P1-4 28 个缺口字段收口**（按附录 C；元数据声明唯一）：
+   - 真业务引用补 application 关系 + 字段 `reference_profile`（如 assignment/engagement/position/external_worker/attendance_group work_location、purchase_receipt_delivery*、delivery*、delivery_ledger、hu_transaction、warehouse_task、case_line、shipment_delivery、sales_quotation_line、rate_record、equipment_installation、inventory_issue_line.to_location_id、type_definition.transit_location_id）；
+   - 快照（attendance_punch_record.work_location_id、asset_task.from/to_location_id、retail_return.original_store_id 如需快照化）补 `snapshot_source` + 精确豁免；value_help/审计从 canonical 字段 resolver 派生；
    - 投影 `equipment.location_id` 补 `projection_source`（canonical equipment_installation.location_id，writer EquipmentService，mode projection）并在 UI 只读；不再挂通用豁免；
-   - 组织弱引用 `org.default_inventory_location_id` 升级为 application 关系（profile stock_node 或按语义确认）+ 精确说明/豁免；
-   - 条件角色：`inventory_issue_line.to_location_id` 加 `when: {field: issue_type, value: subcontract_issue}`；`fulfillment_order_line.location_id` 以 `location_role_condition` 守卫声明单节点约束；`equipment_installation.location_id` profile site_or_zone + `serials_allowed` 守卫条件。
-5. **P1-5 value_help 与地址边界**：
-   - 52 个 value_help target=location 字段：已补 relation 的字段将 value_help filter 对齐 target_constraint/profile；多条件/条件角色引入 `source.profile` 解析；无关系的快照/投影字段按语义过滤；
-   - `location.address_id` 增语义（仅 site）与守卫 `location_address_site_only`；审计现有可能绕过；禁止新增第三套地址列/表。
-6. **P1-6 parity 元数据项**（P2-4 口径延续）：在 schema `parity_registry` 增补：
-   - item_listing 可售门店必须 warehouse_role=store；store_profile location 必须 store；store_* 门店类一致率；
-   - work_area/location_format 必须 warehouse；customer_consignment 必须 site；supplier_site 类必须 supplier_site；plant_location 必须 plant；
-   - location.parent 类型合法 && 无环；`location.address_id` 非 site 必须为空；
-   - product 入向引用白名单（非 version 的 target=product 计 0）；业务对象 product_id 计 0；item 交叉 product_id 计 0；
-   - `threshold: 0`、error/warn 按业务；SQL 走 schema 元数据，不在 lint 硬编码。
+   - 组织弱引用 `org.default_inventory_location_id` 按语义确认后升级 application 关系 + reference_profile（stock_node 或领域确认）+ 精确说明；
+   - 条件角色：`inventory_issue_line.to_location_id` 字段 `reference_profile: {profile: supplier_site, when: {field: issue_type, value: subcontract_issue}}`；`fulfillment_order_line.location_id` 字段引用 `condition_profiles.fulfillment_single_node`（通用条件校验器）；`equipment_installation.location_id` 字段 profile site_or_zone + 条件 `serials_allowed`（由字段/关系条件元数据声明，非一次性 guard）。
+5. **P1-5 value_help 派生与地址边界**：
+   - 52 个 value_help target=location 字段：provider 改为调用 resolver 从字段 `reference_profile`（含 when/condition）派生 filter/IN/条件谓词，删除/不写重复 filter 值；仅特殊候选场景保留显示标签/排序配置（非约束真源）；快照/投影字段通过 canonical 引用派生；
+   - `location.address_id` 字段元数据声明 `allowed_when: {field: location_type, value: site}`；通用 `field_allowed_when` 守卫+派生审计生效；审计现有可能绕过；禁止新增第三套地址列/表。
+6. **P1-6 数据审计（不手写重复 parity SQL）**：
+   - 不向 `parity_registry` 手写 role/条件/父树/地址 SQL；由 P0-6 派生审计自动覆盖：所有带 `reference_profile` 的 location 字段与目标行一致性（含 item_listing/store_profile/store_*/work_area/location_format/customer_consignment/supplier_site/plant_location）、`allowed_when`（address site-only）、`hierarchy_parent_rules`（父类型合法+无环）、`bounded_context`（product 入向同域、业务无 product_id、item 无 product_id）；
+   - 审计输出稳定 JSON 供 ssot_lint `item_location_parity`；历史数据异常先 warn 报告后按阈值切 error；无声明化例外时 `parity_registry` 零新增；
+   - 若确有无法声明化历史例外，须 schema 元数据登记 owner/expiry/reason 并进入审计 skipped 列表，不得复制已有约束语义。
 
 ### P2：收口与回归
 
-1. **P2-1** 清理残留重复实现：将 `location_format_warehouse_is_warehouse`、`work_area_warehouse_is_warehouse` 等与 relation_target_exists 重复的临时判断收敛到统一元数据/守卫（保留必要跨字段规则，引用同一 profile 配置），确保服务层无非元数据隐藏约束。
-2. **P2-2** 历史估算/报表/前端文案同步：产品线页面/下拉不再出现裸「产品」歧义（或加边界说明）；location 选择器按角色 profile 过滤；`item_listing` 门店选择、`plant_location` 发货点选择、`supplier_site` 选择均显示/过滤一致。
+1. **P2-1** 清理残留重复实现：将 `location_format_warehouse_is_warehouse`、`work_area_warehouse_is_warehouse` 等一次性判断收敛为字段 `reference_profile` 元数据 + 通用 `reference_target` 约束执行器；服务层只调用统一 resolver/校验入口，禁止另写字典/对象名判断，确保服务层无非元数据隐藏约束。
+2. **P2-2** 历史估算/报表/前端文案同步：产品线页面/下拉不再出现裸「产品」歧义（或加边界说明）；location 选择器由 resolver 按字段 reference_profile 派生候选过滤；`item_listing` 门店选择、`plant_location` 发货点选择、`supplier_site` 选择均显示/过滤同源一致。
 3. **P2-3** 回归与故障注入：参考 §7 矩阵逐条构造，新增测试文件 `meta/tests/declaration/test_item_location_alignment.py`；现有 relation/metadata/ssot/org 测试不得回归；`ssot_lint` full/fast、declaration_gate、metadata_model_lint、masterdata_relation_lint、sync_schema snapshot、legacy_registry、artifact 检查全绿。
 4. **P2-4** 文档收口：更新父规格 MD-ITEM-01 纠偏注（链接本规格）与 P1-2 状态；docs/specs INDEX 由 hook 生成；清理临时脚本。
 
@@ -354,11 +439,12 @@ conditional_guard_profiles:
 
 ## 6. DDL / 兼容性 / 生成物
 
-1. **DDL 零变更**：新增/修改均为 relation 元数据、target_constraint、when、snapshot_source、projection_source、guards、parity_registry、config 与测试；不新增列/表/FK；若存量条款为 database FK（如可能已存在）必须显式 `enforcement: database`，不改 DDL；`sync_schema --check --against snapshot --tracked-only` 必须 0 漂移。
+1. **DDL 零变更**：新增/修改均为 schema 元数据（对象 bounded_context、字段 reference_profile/allowed_when、relation、snapshot_source/projection_source）、域元数据（location_domain profiles/hierarchy/condition）、通用约束执行器、派生审计与测试；不新增列/表/FK；若存量条款为 database FK（如可能已存在）必须显式 `enforcement: database`，不改 DDL；`sync_schema --check --against snapshot --tracked-only` 必须 0 漂移。
 2. **写入兼容**：应用层校验先以守卫/服务并行校验方式上线；已有数据可能不满足新 profile 的边界（如历史 location 角色/门店字段异常）必须先用 parity 报告（warn/error 阈值可配置），回填/纠偏后再切 error；禁止静默改数据。
 3. **接口兼容**：不改变已有 API 路径/字段；仅新增元数据与校验错误；`target_constraint.when` 对旧 schema 无影响（缺省不存在 = 总是生效）。
 4. **ID/引用兼容**：item/product 不做 ID 迁移；`product` 保持 id/table/API 路径不变，仅语义/别名/描述/边界约束收紧；`version.product_id` 仅修正 relation 元数据不改变字段值。
-5. **生成物**：`legacy_registry.json`、`masterdata_registry.json`、规则/字段矩阵、`docs/specs/INDEX.md` 由生成器/hook 更新；禁止手改生成文件；提交前所有 `--check` 通过。
+5. **生成物**：`legacy_registry.json`、`masterdata_registry.json`、规则目录/字段矩阵、`docs/specs/INDEX.md` 由同一契约/元数据生成器/hook 更新；禁止手改生成文件；提交前所有 `--check` 通过。
+6. **单事实源检查**：新增契约测试断言——location schema 中不存在 inline `target_constraint.field/values`；不存在 `item_product_boundary.yaml`/其他平行白名单配置；`parity_registry` 不存在与声明约束重复的 role/条件/父树/地址 SQL；provider/guard/lint/审计对同一字段解析出的 profile/约束完全一致。
 
 ---
 
@@ -372,17 +458,19 @@ conditional_guard_profiles:
 | 4 | `items.variant_of_item_id`/`purchase_uom_id` 挂通用基线豁免或删关系 | ITEM-BND-04 ERROR；关系补齐后通过 |
 | 5 | `product.semantics.aliases` 含裸「产品」或重复 `aspects` | ITEM-BND-05 ERROR/WARN |
 | 6 | 任意 target=location 关系删掉 target_constraint | LOC-REL-01 ERROR |
-| 7 | 约束写 `location_type: [warehouse, store]` 或 values 不在枚举 | LOC-REL-01 ERROR（store 必须是 warehouse_role） |
-| 8 | `item_listing.location_id` 用 `warehouse` profile 替代 `store` | LOC-REL-03 ERROR（强角色降宽） |
+| 7 | location 字段 `reference_profile` 引用未注册 profile、category 非法；或 schema 内联复制 `target_constraint: {field: warehouse_role, values: [store]}` | LOC-REL-01 ERROR（store 只能由 profile 引用解析；内联值域禁止） |
+| 8 | `item_listing.location_id` 字段 profile 改为 category=usage-topology 的 `warehouse`/未知语义（元数据错配） | LOC-REL-03 ERROR（引用语义/分类不一致）；元数据 golden fixture 校验关键字段 profile=store |
 | 9 | `assignment.location_id` 无关系且无豁免；`equipment.location_id` 挂通用豁免 | LOC-REL-02 ERROR |
-| 10 | `inventory_issue_line.to_location_id` 只有描述无 when/守卫；when 引用不存在字段 | LOC-REL-05 ERROR |
-| 11 | `location.parent_id` 指向 bin/self/成环；父子类型矩阵外 | LOC-REL-04 ERROR（守卫 reject） |
-| 12 | store 角色提交 location_type=warehouse & warehouse_role=storage 到 item_listing | 守卫 `relation_target_exists` 按 target_constraint（warehouse_role=store）拒绝；parity 注入阈值越界使 ssot_lint 失败 |
-| 13 | location 字段 value_help 无过滤/过滤与 profile 不一致；非 site 写 address_id | LOC-REL-06 ERROR；守卫 `location_address_site_only` 拒绝 |
-| 14 | 平台对象 `product_code` 未声明 snapshot_source；version_to_product 缺 source_field | ITEM-BND-02 ERROR/元数据校验失败 |
-| 15 | 合成新对象/新字段（未列入代码清单）带 location 语义未建模/带 product 引用 | 泛化扫描自动检出（LOC-REL-02 / ITEM-BND-02），验证无硬编码清单 |
-| 16 | parity 执行器：schema `parity_registry` 注入阈值越界 SQL / metadata 缺 owner / 非 SELECT | execute_parity 返回 errors / skipped；ssot_lint item_location_parity 失败或稳定跳过；稳定 JSON 字段 |
+| 10 | `inventory_issue_line.to_location_id` 条件元数据缺失/写错引用；条件 profile 引用不存在字段 | LOC-REL-05 ERROR / 契约加载失败 |
+| 11 | `location.parent_id` 指向 bin/self/成环；父子类型矩阵外 | LOC-REL-04 ERROR（通用 parent_rules 执行器 reject） |
+| 12 | store 角色提交 location_type=warehouse & warehouse_role=storage 到 item_listing | 通用 reference_target 按 resolver（profile store → warehouse_role in [store]）拒绝；派生审计报告一致率异常 |
+| 13 | 手工 value_help filter 与 resolver 派生不一致；非 site 写 address_id；address_id 未声明 allowed_when | LOC-REL-06 ERROR；通用 field_allowed_when 拒绝 |
+| 14 | 平台对象 `product_code` 未声明 snapshot_source；version_to_product 缺 source_field；业务对象未声明 bounded_context | ITEM-BND-02 ERROR/结果（context 默认业务域，越界拒绝） |
+| 15 | 合成新对象/新字段（未列入代码清单）带 location 语义未建模/带 product 引用 | 泛化扫描自动检出（LOC-REL-02 / ITEM-BND-01/02），无需改 Python/配置 |
+| 16 | 数据审计：schema 例外登记缺 owner/expiry 或伪造重复规则 SQL；只读查询违规 | audit runner 返回 errors/skipped；ssot_lint item_location_parity 失败或稳定跳过；重复 SQL/非 SELECT 拒绝 |
 | 17 | DDL/生成物：全量修改后 sync_schema snapshot、legacy_registry、artifact checks | 0 漂移、全部 --check 通过 |
+| 18 | SSOT 传播：仅修改 `location_domain.profiles.store` 定义（如模拟 S2 改为 role 字段/值） | resolver/lint/guard/value_help/数据审计/文档生成结果同步变化；65 条 schema 关系零修改（dry-run 验证） |
+| 19 | 平行真源注入：新增 `item_product_boundary.yaml` 白名单、schema location inline target_constraint values、或 parity_registry 重复 role SQL | 契约/单事实源检查失败，禁止合入 |
 
 ---
 
@@ -400,9 +488,10 @@ python d:\filework\test.py --root <worktree> --file meta/tests/declaration/test_
 ```
 
 另需满足：
-- 65/65 location 关系均带合法 profile 约束；28/28 缺口字段三选一覆盖；强角色/条件角色/父树/地址规则均有守卫或 parity 可证；
-- item/product 无交叉引用；product 入向仅平台树白名单；item 两项通用豁免归零；
-- 泛化扫描测试（合成未列入代码的对象/字段）全部检出；故障注入 17 项全部通过。
+- 65/65 location 关系对应字段均带合法 `reference_profile`，解析后约束与附录 B 一致；28/28 缺口字段三选一覆盖；强角色/条件角色/父树/地址规则均由通用约束执行器或派生审计可证；
+- item/product 无交叉引用；product 入向仅 `bounded_context: platform_product_line` 同域对象关系；item 两项通用豁免归零；无 `item_product_boundary.yaml` 等平行白名单；
+- 单事实源验证：location schema 无 inline target_constraint 值域、value_help 不重复 profile 值、无与声明约束重复的 parity SQL；修改 profile 一处 dry-run 全链路同步（注入 18）；
+- 泛化扫描测试（合成未列入代码的对象/字段）全部检出；故障注入 19 项全部通过。
 
 ---
 
@@ -462,7 +551,7 @@ python d:\filework\test.py --root <worktree> --file meta/tests/declaration/test_
 | `serial_tracked` | `{location_type: [site, warehouse, zone, bin, supplier_site, transit]}` | 序列号当前位置/流转位置 | 仅保证枚举合法（全位置可追踪） |
 | `bin` / `zone_bin` | `{location_type: [bin]}` / `[zone, bin]` | 明确库位/库区场景（实施时按具体字段语义择一，能映射 stock_node 则优先 stock_node） | 保留 profile 以便强约束 |
 
-> 注：上表 profile 名与字面值域最终以 `location_domain.yaml` 为准；`role_profiles` 与 location 字段枚举必须双向校验，新增 profile 必须同步 enum 变更评审。
+> 注：上表 profile 名与字面值域最终以 `location_domain.yaml` 的 `profiles` 为唯一真源；`profiles.field/values` 与 location 字段枚举必须双向校验，新增 profile 必须同步 enum 变更评审；schema 字段只写 `reference_profile` 名称，不复制上表 constraint 字面值。
 
 ### 附录 B：65 条 target=location 关系基线分组（实施时以 lint 输出全量核对）
 
