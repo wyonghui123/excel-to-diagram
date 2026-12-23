@@ -1118,6 +1118,18 @@ def scan(files, strict=False, sqlite_patterns=False):
                         f"可接受 5xx {sorted(codes)}；服务端错误会被判通过"))
 
         # 类名不以 Test 开头（且非 unittest.TestCase）→ pytest 永不收集
+        # 间接继承 unittest.TestCase 的子类同样被 pytest 收集（如 XxxTest(Base)，Base(TestCase)）
+        testcase_classes = set()
+        _changed = True
+        while _changed:
+            _changed = False
+            for node in tree.body:
+                if not isinstance(node, ast.ClassDef) or node.name in testcase_classes:
+                    continue
+                bases = {_dotted(b).rsplit(".", 1)[-1] for b in node.bases}
+                if "TestCase" in bases or bases & testcase_classes:
+                    testcase_classes.add(node.name)
+                    _changed = True
         for node in tree.body:
             if not isinstance(node, ast.ClassDef) or node.name.startswith("Test"):
                 continue
@@ -1134,7 +1146,7 @@ def scan(files, strict=False, sqlite_patterns=False):
                    and m.name == "__init__" for m in node.body):
                 continue
             bases = {_dotted(b).rsplit(".", 1)[-1] for b in node.bases}
-            if "TestCase" in bases:
+            if "TestCase" in bases or node.name in testcase_classes:
                 continue  # unittest.TestCase 子类不受 python_classes 限制
             findings.append(Finding(
                 rel, node.lineno, "class-not-test",
