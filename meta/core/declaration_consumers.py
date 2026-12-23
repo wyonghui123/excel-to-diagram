@@ -217,6 +217,26 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.masterdata_registry.masterdata_change_fields',
         'meta.services.master_data_change_service.MASTER_DATA_KEY_FIELDS',
     ),
+    # [B1-0b 2026-12-23] 合并能力与引用迁移声明（声明驱动，替代硬编码常量）
+    'master_data_profile.merge': (
+        'meta.core.yaml_loader.parse_master_data_profile',
+        'meta.core.master_data_merge._merge_profile',
+    ),
+    'master_data_profile.merge.reference': (
+        'meta.core.yaml_loader.parse_master_data_profile',
+        'meta.core.master_data_merge._merge_profile',
+    ),
+    'master_data_profile.merge.conflict_key': (
+        'meta.core.yaml_loader.parse_master_data_profile',
+        'meta.core.master_data_merge._merge_profile',
+    ),
+    # [B1-0c 2026-12-23] 有效期端点语义声明（half_open | as_of_latest）
+    'bo.temporal_semantics': (
+        'meta.core.yaml_loader.parse_temporal_semantics',
+        'meta.core.masterdata_registry.temporal_semantics_of',
+        'meta.core.currency_convert.resolve_rate_detail',
+        'meta.core.tax_rate_resolver.resolve_tax_rate',
+    ),
 
     # ── ui_view_config ──────────────────────────────────────────────
     'ui_view_config': (

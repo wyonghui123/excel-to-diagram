@@ -32,6 +32,9 @@ logger = logging.getLogger(__name__)
 ERROR = 'ERROR'
 WARN = 'WARN'
 
+#: [B1-0c 2026-12-23] 有效期端点语义取值白名单（temporal_semantics 顶层声明）
+TEMPORAL_SEMANTICS_VALUES = frozenset({'half_open', 'as_of_latest'})
+
 #: 存量问题基线（指纹列表）；只允许缩小，不允许扩大。
 BASELINE_PATH = Path(__file__).resolve().parents[1] / 'schemas' / '.declaration_baseline.json'
 
@@ -112,6 +115,9 @@ _BO_KEYS = frozenset({
     "shared_service",
     # [EM-P0-1 2026-12-18] 主数据治理画像（只读治理元数据，不改写能力语义）
     "master_data_profile",
+    # [B1-0c 2026-12-23] 有效期端点语义声明（half_open | as_of_latest）；
+    # masterdata_registry.temporal_semantics_of 读取，解析器据此断言
+    "temporal_semantics",
 })
 
 #: 各声明块允许的键。kind 命名与 parse_* 函数一一对应。
@@ -218,9 +224,19 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         "table", "value_column", "tenant_scoped", "filters",
     }),
     # [EM-P0-1 2026-12-18] 主数据治理画像块（与 bo_capabilities 能力类型正交）
+    # [B1-0b 2026-12-23] 新增 merge 块：合并能力与引用迁移声明
     'master_data_profile': frozenset({
-        "kind", "domain", "owner", "sharing", "change_fields",
+        "kind", "domain", "owner", "sharing", "change_fields", "merge",
     }),
+    # [B1-0b 2026-12-23] 合并能力与引用迁移声明（master_data_merge._merge_profile 消费）
+    'master_data_profile.merge': frozenset({
+        "enabled", "references", "person_references",
+        "person_conflict_keys", "forbidden_direct_tables",
+    }),
+    # 引用迁移条目：table/column 必填；role 选填（party_relations.role 匹配）
+    'master_data_profile.merge.reference': frozenset({"table", "column", "role"}),
+    # 人员合并冲突键条目：table/keys/reason
+    'master_data_profile.merge.conflict_key': frozenset({"table", "keys", "reason"}),
     # 字段主控项：[MDM 2026-11-22] master_data.resolve_field_conflicts
     # 注：data_quality 不进本白名单——其真源是 meta/quality/rules/*.yaml（独立 loader），
     # 写在对象顶层应视为未知键，避免出现第二份 DQ 声明位置。
@@ -581,6 +597,111 @@ def _validate_analytical_model(model: Any, source: str
     return issues
 
 
+def validate_master_data_profile_merge(profile: Any, source: str
+                                       ) -> List[DeclarationIssue]:
+    """[B1-0b 2026-12-23] master_data_profile.merge 声明校验（形态 + 交叉约束）。"""
+    issues: List[DeclarationIssue] = []
+    if not isinstance(profile, Mapping):
+        return issues
+    merge = profile.get('merge')
+    if merge is None:
+        return issues
+    if not isinstance(merge, Mapping):
+        issues.append(DeclarationIssue(
+            level=ERROR, path='master_data_profile.merge',
+            message='master_data_profile.merge 必须是映射',
+            key='merge', source=source))
+        return issues
+
+    issues.extend(validate_keys('master_data_profile.merge', merge,
+                                source=source,
+                                prefix='master_data_profile.merge'))
+
+    def _err(path: str, message: str, key: str = '') -> None:
+        issues.append(DeclarationIssue(
+            level=ERROR, path=path, message=message, key=key, source=source))
+
+    enabled = merge.get('enabled', False)
+    if not isinstance(enabled, bool):
+        _err('master_data_profile.merge.enabled', 'merge.enabled 必须是布尔值', 'enabled')
+
+    references = merge.get('references')
+    person_refs = merge.get('person_references')
+    person_ref_tables: set = set()
+    if references is not None and not isinstance(references, list):
+        _err('master_data_profile.merge.references', 'merge.references 必须是数组', 'references')
+        references = None
+    for index, item in enumerate(references or ()):
+        prefix = 'master_data_profile.merge.references[{0}]'.format(index)
+        issues.extend(validate_keys('master_data_profile.merge.reference', item,
+                                    source=source, prefix=prefix))
+        if isinstance(item, Mapping):
+            if not isinstance(item.get('table'), str) or not item.get('table', '').strip():
+                _err(prefix + '.table', 'merge.references[].table 必须是非空字符串', 'table')
+            if not isinstance(item.get('column'), str) or not item.get('column', '').strip():
+                _err(prefix + '.column', 'merge.references[].column 必须是非空字符串', 'column')
+            if item.get('role') not in (None, '') and (
+                    not isinstance(item.get('role'), str) or not item.get('role').strip()):
+                _err(prefix + '.role', 'merge.references[].role 必须是非空字符串', 'role')
+
+    if person_refs is not None and not isinstance(person_refs, list):
+        _err('master_data_profile.merge.person_references',
+             'merge.person_references 必须是数组', 'person_references')
+        person_refs = None
+    for index, item in enumerate(person_refs or ()):
+        prefix = 'master_data_profile.merge.person_references[{0}]'.format(index)
+        issues.extend(validate_keys('master_data_profile.merge.reference', item,
+                                    source=source, prefix=prefix))
+        if isinstance(item, Mapping):
+            table = item.get('table')
+            if not isinstance(table, str) or not table.strip():
+                _err(prefix + '.table', 'merge.person_references[].table 必须是非空字符串', 'table')
+            else:
+                person_ref_tables.add(table)
+            if not isinstance(item.get('column'), str) or not item.get('column', '').strip():
+                _err(prefix + '.column', 'merge.person_references[].column 必须是非空字符串', 'column')
+
+    conflict_keys = merge.get('person_conflict_keys')
+    if conflict_keys is not None and not isinstance(conflict_keys, list):
+        _err('master_data_profile.merge.person_conflict_keys',
+             'merge.person_conflict_keys 必须是数组', 'person_conflict_keys')
+        conflict_keys = None
+    for index, item in enumerate(conflict_keys or ()):
+        prefix = 'master_data_profile.merge.person_conflict_keys[{0}]'.format(index)
+        issues.extend(validate_keys('master_data_profile.merge.conflict_key', item,
+                                    source=source, prefix=prefix))
+        if not isinstance(item, Mapping):
+            continue
+        table = item.get('table')
+        if not isinstance(table, str) or not table.strip():
+            _err(prefix + '.table', 'person_conflict_keys[].table 必须是非空字符串', 'table')
+        elif person_ref_tables and table not in person_ref_tables:
+            _err(prefix + '.table',
+                 'person_conflict_keys[].table {0!r} 未出现在 person_references'.format(table),
+                 'table')
+        keys = item.get('keys')
+        if not isinstance(keys, list) or not keys:
+            _err(prefix + '.keys', 'person_conflict_keys[].keys 必须是非空数组', 'keys')
+        if not isinstance(item.get('reason'), str) or not item.get('reason', '').strip():
+            _err(prefix + '.reason', 'person_conflict_keys[].reason 必须是非空字符串', 'reason')
+
+    forbidden = merge.get('forbidden_direct_tables')
+    if forbidden is not None:
+        if not isinstance(forbidden, list) or any(
+                not isinstance(t, str) or not t.strip() for t in forbidden):
+            _err('master_data_profile.merge.forbidden_direct_tables',
+                 'merge.forbidden_direct_tables 必须是非空字符串数组',
+                 'forbidden_direct_tables')
+
+    if enabled is True and not references:
+        _err('master_data_profile.merge.references',
+             'merge.enabled=true 时 references 必须非空', 'references')
+    if enabled is False and references:
+        _err('master_data_profile.merge.references',
+             'merge.enabled=false 时不得声明 references（死配置）', 'references')
+    return issues
+
+
 def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
     """校验一个对象定义 YAML 的顶层及所有已知嵌套块。
 
@@ -601,6 +722,17 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
     else:
         issues.extend(validate_keys('master_data_profile', profile,
                                     source=source, prefix='master_data_profile'))
+        issues.extend(validate_master_data_profile_merge(profile, source))
+
+    # [B1-0c 2026-12-23] 有效期端点语义：half_open | as_of_latest
+    temporal = data.get('temporal_semantics')
+    if temporal not in (None, ''):
+        if not isinstance(temporal, str) or temporal not in TEMPORAL_SEMANTICS_VALUES:
+            issues.append(DeclarationIssue(
+                level=ERROR, path='temporal_semantics',
+                message='temporal_semantics 取值必须是 {0}（实际 {1!r}）'.format(
+                    '/'.join(sorted(TEMPORAL_SEMANTICS_VALUES)), temporal),
+                key='temporal_semantics', source=source))
 
     # [DP-06 2026-11-22] API 动作声明契约（id 唯一、crud 的 method/path）
     from meta.core.api_action_contract import check_actions
