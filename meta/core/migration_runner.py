@@ -1376,6 +1376,13 @@ class MigrationRunner:
                                          PG_MIGRATION_STATEMENT_TIMEOUT_MS_DEFAULT),
         )
 
+    def _apply_pg_tenant_context(self) -> None:
+        """在当前 PG 事务内设置 app.tenant_id 默认租户（基线 tenant_id 列默认值依赖它）。"""
+        try:
+            self.data_source.execute("SELECT set_config('app.tenant_id', '1', true)")
+        except Exception:  # noqa: BLE001 - 兼容无此 GUC 的替身连接
+            pass
+
     def apply_pg_baseline(self, schema_path: Optional[str] = None,
                           rls_path: Optional[str] = None) -> bool:
         """在 PostgreSQL 上装载基线 Schema（+ 可选 RLS 策略）。
@@ -1445,11 +1452,13 @@ class MigrationRunner:
                 content = f.read()
             tx_ctx = self.data_source.transaction() if hasattr(self.data_source, "transaction") else None
             if tx_ctx is None:
+                self._apply_pg_tenant_context()
                 for stmt in self._parse_sql_statements(content):
                     self.data_source.execute(stmt)
             else:
                 with tx_ctx:
                     self._apply_pg_migration_timeouts()
+                    self._apply_pg_tenant_context()
                     for stmt in self._parse_sql_statements(content):
                         self.data_source.execute(stmt)
             return True
@@ -1468,10 +1477,12 @@ class MigrationRunner:
             return False
         tx_ctx = self.data_source.transaction() if hasattr(self.data_source, "transaction") else None
         if tx_ctx is None:
+            self._apply_pg_tenant_context()
             result = migrate_pg(self.data_source)
             return True if result is None else bool(result)
         with tx_ctx:
             self._apply_pg_migration_timeouts()
+            self._apply_pg_tenant_context()
             result = migrate_pg(self.data_source)
             ok = True if result is None else bool(result)
             if not ok:
