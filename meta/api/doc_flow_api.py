@@ -282,11 +282,19 @@ def _capabilities_view() -> Any:
         blocked_reason = (
             blocked_rules[0].get('reason') if blocked_rules
             else '缺少调整写权限')
+    from meta.core.doc_flow_projection import config_context
+    ctx = config_context()
     return _ok({
         'bo': bo or None,
         'id': str(record_id) if record_id not in (None, '') else None,
         'adjust_write': adjust_write,
         'blocked_reason': blocked_reason,
+        'quantity_fact_edge_kinds': list(ctx.get('quantity_edge_kinds') or []),
+        'non_quantity_edge_kinds': list(ctx.get('non_quantity_edge_kinds') or []),
+        'external_flow_direction': ctx.get('external_flow_direction') or 'external',
+        'unknown_flow_direction': ctx.get('unknown_flow_direction') or 'unknown',
+        'collab': {'enabled': False},
+        'sync_state_legend': [{'value': 'unknown', 'label': '未知'}],
         'allowed_edge_kinds': sorted({
             str(rule.get('edge_kind')) for rule in allowed_rules
             if rule.get('edge_kind')

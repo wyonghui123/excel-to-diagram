@@ -66,6 +66,8 @@ POOL_TRANSFER = "transfer"
 POOL_TRANSFER_MOVE = "transfer_move"
 POOL_TRANSFER_RECEIPT = "transfer_receipt"
 POOL_TRANSFER_SHIPMENT = "transfer_shipment"
+# 跨边界（Phase 0 只读隔离）：collab 边专用系统池，不绑定业务 BO、不进 doc_flow_rules。
+POOL_COLLAB = "collab"
 
 #: 全部已注册池常量（``all_pools()`` 的常量基座；声明期新池只需写 BO YAML）。
 ALL_POOLS = frozenset({
@@ -76,6 +78,9 @@ ALL_POOLS = frozenset({
     POOL_TRANSFER, POOL_TRANSFER_MOVE, POOL_TRANSFER_RECEIPT,
     POOL_TRANSFER_SHIPMENT,
 })
+
+#: 系统池（不绑定业务 BO、不可作为规则池登记，仅由对应 edge_kind 写通道使用）。
+SYSTEM_POOLS = frozenset({POOL_COLLAB})
 
 #: source_bo → 该对象的全部消耗池。
 #: 多数对象单池；收货行 / 销售计划行 / 发运行 / 采购计划行 / 调拨行同时进多个池

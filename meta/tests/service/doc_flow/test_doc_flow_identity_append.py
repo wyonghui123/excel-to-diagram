@@ -376,3 +376,64 @@ def test_v679_rebuilds_consumed_view_with_edge_kind_sign(tmp_path):
     finally:
         conn.close()
     assert v679.rollback(str(db)) is True
+
+
+def test_v680_consumed_view_excludes_non_quantity_edges(tmp_path):
+    from meta.migrations import v677__doc_flow_edge_identity_and_indexes as v677
+    from meta.migrations import v679__doc_flow_consumed_view_sign_v2 as v679
+    from meta.migrations import v680__doc_flow_consumed_view_exclude_external as v680
+
+    db = tmp_path / "view_collab.db"
+    conn = sqlite3.connect(str(db))
+    conn.execute(_OLD_COLUMNS)
+    conn.execute(
+        "CREATE VIEW v_doc_flow_consumed_qty AS "
+        "SELECT tenant_id, source_bo, source_id, source_item, pool, "
+        "0 AS consumed_qty FROM doc_flow_edges GROUP BY tenant_id, "
+        "source_bo, source_id, source_item, pool")
+    conn.commit()
+    conn.close()
+
+    assert v677.migrate(str(db)) is True
+    assert v679.migrate(str(db)) is True
+    assert v680.migrate(str(db)) is True
+    assert v680.verify(str(db)) is True
+    # 幂等重跑
+    assert v680.migrate(str(db)) is True
+
+    conn = sqlite3.connect(str(db))
+    try:
+        for edge_id, kind, qty in (
+            ("n1", "normal", 10.0),
+            ("c1", "collab", 50.0),
+            ("r1", "red_ink", 4.0),
+        ):
+            sign = "red" if kind == "red_ink" else "normal"
+            conn.execute(
+                "INSERT INTO doc_flow_edges (id, source_bo, source_id,"
+                " source_item, target_bo, target_id, quantity, quantity_sign,"
+                " rule_id, status, pool, tenant_id, edge_kind)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (edge_id, _SRC, "S1", "10", _TGT, "T1", qty, sign,
+                 "r1", "active", "default", 1, kind))
+        conn.commit()
+        consumed = conn.execute(
+            "SELECT consumed_qty FROM v_doc_flow_consumed_qty"
+            " WHERE source_bo=? AND source_id=? AND source_item=? AND pool=?",
+            (_SRC, "S1", "10", "default")).fetchone()[0]
+        assert consumed == pytest.approx(10.0 - 4.0)
+    finally:
+        conn.close()
+
+    # 回滚恢复 v679 视图（collab 按正数计入）且 verify 识别出旧口径
+    assert v680.rollback(str(db)) is True
+    assert v680.verify(str(db)) is False
+    conn = sqlite3.connect(str(db))
+    try:
+        consumed = conn.execute(
+            "SELECT consumed_qty FROM v_doc_flow_consumed_qty"
+            " WHERE source_bo=? AND source_id=? AND source_item=? AND pool=?",
+            (_SRC, "S1", "10", "default")).fetchone()[0]
+        assert consumed == pytest.approx(10.0 - 4.0 + 50.0)
+    finally:
+        conn.close()

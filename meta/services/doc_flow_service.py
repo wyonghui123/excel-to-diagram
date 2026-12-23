@@ -94,6 +94,8 @@ _ENGINE_ERROR_MAP = {
         "DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED", 409),
     "DOC_FLOW_REVERSAL_BATCH_UNSUPPORTED": (
         "DOC_FLOW_REVERSAL_BATCH_UNSUPPORTED", 409),
+    "DOC_FLOW_EXTERNAL_EDGE_NOT_ADJUSTABLE": (
+        "DOC_FLOW_EXTERNAL_EDGE_NOT_ADJUSTABLE", 409),
 }
 
 
@@ -613,11 +615,17 @@ class DocFlowService:
         """当前目标单据已挂载的上游 source_id（仅 active 有效边，只读）。"""
         if target_id in (None, ""):
             return set()
+        from meta.core.doc_flow_metrics import (
+            load_metric_config, quantity_edge_kind_predicate_sql,
+        )
         from meta.core.doc_flow_schema import DOC_FLOW_EDGE_TABLE
+        predicate = quantity_edge_kind_predicate_sql(
+            load_metric_config()["sign_by_edge_kind"])
         sql = (
             "SELECT DISTINCT source_id FROM %s "
             "WHERE source_bo = ? AND target_bo = ? AND target_id = ? "
-            "AND rule_id = ? AND status = 'active'" % DOC_FLOW_EDGE_TABLE)
+            "AND rule_id = ? AND status = 'active' AND %s"
+            % (DOC_FLOW_EDGE_TABLE, predicate))
         rows = self.app_ds.execute(sql, (
             str(rule.get("source_bo") or ""),
             str(rule.get("target_bo") or ""),
@@ -1751,6 +1759,8 @@ class DocFlowService:
             scope_mode = "line_to_head"
         else:
             scope_mode = "direct"
+        external_up = list(upstream.get("external_items") or [])
+        external_down = list(downstream.get("external_items") or [])
         return {
             "schema_version": TRACE_SCHEMA_VERSION,
             "legend": _projection_trace_legend(ctx),
@@ -1760,6 +1770,11 @@ class DocFlowService:
             "root_id": scope["root_id"],
             "upstream": upstream,
             "downstream": downstream,
+            "external_relations": {
+                "upstream": external_up,
+                "downstream": external_down,
+                "total": len(external_up) + len(external_down),
+            },
             "expanded": scope["expanded"],
             "line_scope": {
                 "object": scope["line_object"],
@@ -2113,13 +2128,22 @@ class DocFlowService:
         if orig_edge_id:
             tenant_id = _current_tenant_id() or 1
             rows = self.app_ds.execute(
-                "SELECT source_id, source_item, quantity FROM doc_flow_edges "
+                "SELECT source_id, source_item, quantity, "
+                "COALESCE(edge_kind, 'normal') FROM doc_flow_edges "
                 "WHERE id = ? AND tenant_id = ?",
                 (orig_edge_id, tenant_id)).fetchall()
             if not rows:
                 raise DocFlowServiceError(
                     "DOC_FLOW_REVERSAL_ANCHOR_MISSING",
                     "原边不存在: %s" % orig_edge_id, 409)
+            orig_kind = str(rows[0][3] or "normal")
+            from meta.core.doc_flow_metrics import load_metric_config
+            if orig_kind not in load_metric_config()["sign_by_edge_kind"]:
+                raise DocFlowServiceError(
+                    "DOC_FLOW_EXTERNAL_EDGE_NOT_ADJUSTABLE",
+                    "非数量事实边不支持调整: edge_kind=%s" % orig_kind, 409,
+                    details={"original_edge_id": orig_edge_id,
+                             "edge_kind": orig_kind})
             if not sources:
                 qty = payload.get("quantity")
                 if qty is None:

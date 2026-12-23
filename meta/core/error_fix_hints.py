@@ -249,6 +249,10 @@ FIX_HINTS = {
         'fix_hint': '强冲（force=true）必须填写 reason 说明，并记录审计。',
         'see_also': ['meta/services/doc_flow_service.py'],
     },
+    'DOC_FLOW_EXTERNAL_EDGE_NOT_ADJUSTABLE': {
+        'fix_hint': '外部/非数量事实边（如 collab 或未声明 edge_kind）仅作参考，不可调整；请仅对本侧数量事实边发起红字/部分冲销。',
+        'see_also': ['meta/core/doc_flow_preview.py', 'meta/services/doc_flow_service.py'],
+    },
 }
 
 
