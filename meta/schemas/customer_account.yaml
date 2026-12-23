@@ -202,6 +202,7 @@ fields:
       field: name
       via: relation_id
       sync: materialized
+      invalidation: on_write
     semantics:
       meaning: 客户档案显示名称
       display_name: true

@@ -166,15 +166,18 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.yaml_loader.parse_field',
         'meta.core.declaration_schema.validate_declaration',
         'meta.tools.masterdata_relation_lint.lint_identity_contracts',
+        'meta.services.masterdata_snapshot_service.load_snapshot_specs',
     ),
     # [MTD 2026-12-23] 字段只读快照失效策略与 TTL（D-MTD-08）
     'field_snapshot.invalidation': (
         'meta.core.yaml_loader.parse_snapshot_source',
         'meta.core.declaration_schema.validate_declaration',
+        'meta.services.masterdata_snapshot_service.resolve_invalidation',
     ),
     'field_snapshot.ttl_seconds': (
         'meta.core.yaml_loader.parse_snapshot_source',
         'meta.core.declaration_schema.validate_declaration',
+        'meta.services.masterdata_snapshot_service.MasterdataSnapshotService',
     ),
     # [OMC-M0 2026-12-22] 字段派生投影来源 + 对象生命周期 / 废弃声明
     'field_projection': (

@@ -126,7 +126,7 @@ fields:
       fieldGroupPosition: 10
 
   - id: from_location_id
-    snapshot_source: {object: location, field: id, via: from_location_id, sync: snapshot}
+    snapshot_source: {object: location, field: id, via: from_location_id, sync: snapshot, invalidation: on_write}
     reference_profile: stock_node
     name: 原位置
     type: integer
@@ -144,7 +144,7 @@ fields:
       fieldGroupPosition: 10
 
   - id: to_location_id
-    snapshot_source: {object: location, field: id, via: to_location_id, sync: snapshot}
+    snapshot_source: {object: location, field: id, via: to_location_id, sync: snapshot, invalidation: on_write}
     reference_profile: stock_node
     name: 目标位置
     type: integer

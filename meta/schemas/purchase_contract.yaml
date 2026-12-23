@@ -342,6 +342,7 @@ fields:
       field: id
       via: purchase_org_id
       sync: snapshot
+      invalidation: on_write
   - id: org_id
     name: 业务实体
     type: integer

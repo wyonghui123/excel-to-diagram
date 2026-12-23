@@ -36809,10 +36809,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c937964e",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
       }
     },
     {
@@ -36837,10 +36837,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c937964e",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
       }
     },
     {
@@ -36877,10 +36877,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c937964e",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
       }
     },
     {
@@ -36917,10 +36917,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c937964e",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
       }
     },
     {
@@ -36957,10 +36957,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c937964e",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
       }
     },
     {
@@ -36985,10 +36985,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "7d4ad549",
-        "date": "2026-12-22",
+        "commit": "c937964e",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): expand governed coverage and health collectors"
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
       }
     },
     {
@@ -37026,10 +37026,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "7d4ad549",
-        "date": "2026-12-22",
+        "commit": "c937964e",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): expand governed coverage and health collectors"
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
       }
     },
     {
@@ -37066,10 +37066,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "7d4ad549",
-        "date": "2026-12-22",
+        "commit": "c937964e",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): expand governed coverage and health collectors"
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
       }
     },
     {
@@ -37106,10 +37106,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "7d4ad549",
-        "date": "2026-12-22",
+        "commit": "c937964e",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): expand governed coverage and health collectors"
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
       }
     },
     {
@@ -37146,10 +37146,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "7d4ad549",
-        "date": "2026-12-22",
+        "commit": "c937964e",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): expand governed coverage and health collectors"
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
       }
     },
     {
@@ -38143,10 +38143,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "7d4ad549",
-        "date": "2026-12-22",
+        "commit": "c937964e",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): expand governed coverage and health collectors"
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
       }
     },
     {
@@ -38183,10 +38183,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "7d4ad549",
-        "date": "2026-12-22",
+        "commit": "c937964e",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): expand governed coverage and health collectors"
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
       }
     },
     {
@@ -38223,10 +38223,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "7d4ad549",
-        "date": "2026-12-22",
+        "commit": "c937964e",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): expand governed coverage and health collectors"
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
       }
     },
     {
@@ -38264,10 +38264,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "7d4ad549",
-        "date": "2026-12-22",
+        "commit": "c937964e",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): expand governed coverage and health collectors"
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
       }
     },
     {
@@ -38304,10 +38304,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "7d4ad549",
-        "date": "2026-12-22",
+        "commit": "c937964e",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): expand governed coverage and health collectors"
+        "subject": "feat(masterdata): P1 反转主数据到交易反向依赖并收口返利日历引用"
       }
     },
     {

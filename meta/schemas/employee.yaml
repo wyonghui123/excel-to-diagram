@@ -137,6 +137,7 @@ fields:
       field: name
       via: person_profile_id
       sync: materialized
+      invalidation: on_write
     semantics:
       cde: true
       meaning: 员工姓名

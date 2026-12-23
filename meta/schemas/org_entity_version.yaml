@@ -214,6 +214,7 @@ fields:
       field: assignee_id
       via: org_entity+org_id
       sync: snapshot
+      invalidation: on_write
     name: 负责人快照
     type: integer
     db_column: manager_ref

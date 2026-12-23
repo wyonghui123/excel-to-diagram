@@ -187,6 +187,7 @@ fields:
       field: name
       via: relation_id
       sync: materialized
+      invalidation: on_write
     semantics:
       meaning: 供应商档案显示名称
       display_name: true

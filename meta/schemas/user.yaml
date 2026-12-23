@@ -172,6 +172,7 @@ fields:
       field: name
       via: party_id
       sync: materialized
+      invalidation: on_write
     semantics:
       meaning: 用户在界面上的显示名称
       display_name: true

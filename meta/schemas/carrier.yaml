@@ -90,6 +90,7 @@ fields:
       field: code
       via: party_id
       sync: materialized
+      invalidation: on_write
     semantics:
       meaning: 承运商编码
       data_category: code
@@ -109,6 +110,7 @@ fields:
       field: name
       via: party_id
       sync: materialized
+      invalidation: on_write
     semantics:
       meaning: 承运商业务简称
       searchable: true

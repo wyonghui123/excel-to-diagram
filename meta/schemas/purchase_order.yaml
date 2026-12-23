@@ -676,6 +676,7 @@ fields:
       field: id
       via: purchase_org_id
       sync: snapshot
+      invalidation: on_write
   - id: division_code
     name: 产品分部
     type: string
