@@ -123,6 +123,48 @@ def seed_target_person_profile(conn, profile_id=52, party_id=2):
     conn.commit()
 
 
+def seed_extra_party(conn, party_id, uid, name='X', tenant_id=1,
+                     party_type='customer', status='active'):
+    """[B1-3] 追加一条 party（跨租户 / 租户缺失场景）。"""
+    conn.execute(
+        'INSERT INTO parties (id, uid, name, party_type, status, tenant_id) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+        [party_id, uid, name, party_type, status, tenant_id])
+    conn.commit()
+
+
+def clear_party_tenant(conn, party_id):
+    conn.execute('UPDATE parties SET tenant_id = NULL WHERE id = ?', [party_id])
+    conn.commit()
+
+
+def move_all_tenants(conn, tenant_id):
+    """[B1-3] 把种子数据整体搬到指定租户（租户 2 合并审计留痕用例）。"""
+    conn.execute('UPDATE parties SET tenant_id = ?', [tenant_id])
+    tables = (
+        'party_addresses', 'party_tax_registrations', 'customer_accounts',
+        'vendor_accounts', 'sales_orders', 'person_profiles', 'employees',
+        'person_contacts', 'person_identifications', 'person_bank_accounts',
+        'person_documents', 'dependents', 'qualification_holdings',
+        'do_not_rehires', 'external_workers',
+    )
+    for table in tables:
+        try:
+            conn.execute('UPDATE {0} SET tenant_id = ?'.format(table),
+                         [tenant_id])
+        except Exception:  # noqa: BLE001 - 表可能无 tenant_id 列
+            pass
+    conn.commit()
+
+
+def ensure_audit_logs_tenant_column(conn):
+    """[B1-3e] 测试用 audit_logs DDL 未含 tenant_id；补列以验证租户盖章。"""
+    cols = [row[1] for row in conn.execute('PRAGMA table_info(audit_logs)')]
+    if 'tenant_id' not in cols:
+        conn.execute('ALTER TABLE audit_logs ADD COLUMN tenant_id INTEGER')
+        conn.commit()
+
+
 def seed_target_identification(conn, identification_id, party_id,
                                id_type='passport', id_number_hash='HASH-A'):
     """目标 party 已有同一证件事实（合并时源证件行保留、按冲突记账）。"""
