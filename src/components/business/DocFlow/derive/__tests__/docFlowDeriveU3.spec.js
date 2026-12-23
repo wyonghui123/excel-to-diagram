@@ -268,6 +268,20 @@ describe('DocFlowQtyPlan [S9-5 U3-02]', () => {
     expect(wrapper.emitted('payload-change').at(-1)[0].needPartialConfirm).toBe(true)
   })
 
+  it('展示服务端返回的合并/聚合后目标字段值，不做本地重算', async () => {
+    const groups = baseGroups()
+    groups[0].target_fields = { qty: 30, line_count: 2, item_name: 'A,B' }
+    svc.runSimulate.mockResolvedValue(simulationResponse({ groups }))
+    const wrapper = mountPlan()
+    await flushPromises()
+    const first = wrapper.findAll('[data-test="qty-group"]')[0]
+    const panel = first.find('[data-test="group-target-fields"]')
+    expect(panel.exists()).toBe(true)
+    expect(panel.text()).toContain('qty：30')
+    expect(panel.text()).toContain('line_count：2')
+    expect(panel.text()).toContain('item_name：A,B')
+  })
+
   it('零数量不提交；部分派生需显式确认', async () => {
     const wrapper = mountPlan()
     await flushPromises()
@@ -708,7 +722,7 @@ describe('DocFlowWorkbench 编辑/试算/预览/提交串联 [S9-5 U3-01..03]', 
     expect(wrapper.find('[data-test="preview-submit-btn"]').attributes('disabled')).toBeUndefined()
   })
 
-  it('灰度默认关闭：docFlowWorkbench 默认 false，旧路径保留', () => {
-    expect(isFeatureEnabled('docFlowWorkbench')).toBe(false)
+  it('默认开启工作台，保留开关回退旧路径', () => {
+    expect(isFeatureEnabled('docFlowWorkbench')).toBe(true)
   })
 })
