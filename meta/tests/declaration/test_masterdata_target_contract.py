@@ -99,6 +99,34 @@ def test_generated_graph_and_report_no_drift():
         assert (ROOT / rel).is_file(), rel
 
 
+def test_report_unclassified_targets_zero():
+    # 验收指标：未分类目标 = 0（报告口径与 MD-TARGET-01 一致，仅统计主数据引用目标）
+    report = json.loads((ROOT / mtd.REPORT_REL).read_text(encoding='utf-8'))
+    assert report['unclassified_targets'] == []
+    assert report['classification_counts']['unclassified'] == 0
+    assert sum(report['classification_counts'].values()) > 0
+    assert report['expiring'] == []
+    assert report['open_windows'] == []
+
+
+def test_p2_2_external_worker_and_resource_relation():
+    schemas = _schemas()
+    config = _config()
+    resource = schemas['resource']
+    rels = {r['id']: r for r in resource.get('relations') or []}
+    rel = rels['resource_to_external_worker']
+    assert rel['source_field'] == 'external_worker_id'
+    assert rel['target'] == 'external_worker'
+    assert mtd.classify_target('external_worker', schemas, config,
+                               root=ROOT)['classification'] == 'master_data'
+    ew_rels = {r['id']: r for r in schemas['external_worker'].get('relations') or []}
+    for rid, target in (('external_worker_to_supplier_party', 'party'),
+                        ('external_worker_to_user', 'user')):
+        assert ew_rels[rid]['target'] == target
+    ew_fields = {f['id']: f for f in schemas['external_worker']['fields']}
+    assert ew_fields['engagement_id']['relation_exempt_reason']
+
+
 def test_declaration_consumers_bidirectional_complete():
     from meta.core.declaration_consumers import (
         orphan_consumer_keys,
@@ -129,8 +157,13 @@ def test_supplier_qualification_category_site_closed():
     data = yaml_compat.safe_load(
         (ROOT / 'meta/schemas/supplier_qualification.yaml').read_text(encoding='utf-8'))
     fields = {f['id']: f for f in data['fields']}
-    for fid in ('category_id', 'site_id'):
+    for fid in ('category_id', 'site_id', 'superseded_by_id'):
         field = fields[fid]
+        for key in ('relation_exempt_reason', 'relation_exempt_owner',
+                    'relation_exempt_expiry'):
+            assert key not in field, (fid, key)
+    # 验收：supplier_qualification 全字段无任何 relation_exempt_*
+    for fid, field in fields.items():
         for key in ('relation_exempt_reason', 'relation_exempt_owner',
                     'relation_exempt_expiry'):
             assert key not in field, (fid, key)
@@ -144,6 +177,10 @@ def test_supplier_qualification_category_site_closed():
     site_rel = rels['supplier_qualification_to_supplier_site']
     assert site_rel['target'] == 'location'
     assert 'target_constraint' not in site_rel
+    sup_rel = rels['supplier_qualification_to_superseded_by']
+    assert sup_rel['target'] == 'supplier_qualification'
+    assert sup_rel['source_field'] == 'superseded_by_id'
+    assert sup_rel['enforcement'] == 'application'
     for rid in ('supplier_qualification_to_source_process',
                 'supplier_qualification_to_revoke_process'):
         rel = rels[rid]

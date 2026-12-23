@@ -1421,15 +1421,32 @@ def build_report(graph: Optional[Mapping] = None, *,
         config = load_domain_config(root)
     nodes = list(graph.get('nodes') or [])
     edges = list(graph.get('edges') or [])
+    node_map = {str(n.get('object') or ''): n for n in nodes}
+    # 报告口径与 MD-TARGET-01 一致：只统计主数据对象经非 evidence_snapshot 关系
+    # 引用的目标对象（自引用 / 交易证据快照不计入"未分类目标"）。
+    scoped_edges = []
+    targets = set()
+    for edge in edges:
+        source = str(edge.get('source') or '')
+        target = str(edge.get('target') or '')
+        if not target or target == source or target not in node_map:
+            continue
+        src_node = node_map.get(source) or {}
+        if src_node.get('classification') != 'master_data':
+            continue
+        if str(edge.get('reference_kind') or '') == 'evidence_snapshot':
+            continue
+        scoped_edges.append(edge)
+        targets.add(target)
     counts: Dict[str, int] = {'master_data': 0, 'system_object': 0,
                               'exemption': 0, 'unclassified': 0}
-    for node in nodes:
-        cls = str(node.get('classification') or 'unclassified')
+    for oid in targets:
+        cls = str(node_map[oid].get('classification') or 'unclassified')
         counts[cls] = counts.get(cls, 0) + 1
-    unclassified = {n['object'] for n in nodes
-                    if n.get('classification') == 'unclassified'}
+    unclassified = {oid for oid in targets
+                    if node_map[oid].get('classification') == 'unclassified'}
     inbound: Dict[str, List[Dict[str, str]]] = {}
-    for edge in edges:
+    for edge in scoped_edges:
         target = str(edge.get('target') or '')
         if target in unclassified:
             inbound.setdefault(target, []).append({

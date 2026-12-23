@@ -238,6 +238,8 @@ def test_report_includes_artifacts_rules_and_exemptions():
             assert rule["owner"] and rule["source"]
     ledger = report["exemptions"]
     # P0-6 移除 supplier_qualification category_id/site_id 两条 relation_exempt_*（128 → 126）
+    # P2-2 新增 external_worker.engagement_id 反向弱引用豁免（+1）；P2 复核移除
+    # supplier_qualification.superseded_by_id 自引用豁免（-1），合计保持 126。
     assert ledger["total"] == 126
     assert ledger["by_carrier"]["meta/schemas/org_scope_exemptions.yaml"] == 50
     assert ledger["errors"] == []

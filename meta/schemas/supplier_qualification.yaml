@@ -329,9 +329,6 @@ fields:
     ui: { widget: textarea, editable: false }
 
   - id: superseded_by_id
-    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
     name: 被替代为
     type: integer
     db_column: superseded_by_id
@@ -423,6 +420,15 @@ relations:
     cardinality: N:1
     enforcement: application
     description: 资格 scope 供应商站点（值域由字段 reference_profile=supplier_site 派生校验）
+  - id: supplier_qualification_to_superseded_by
+    name: 被替代为
+    type: reference
+    target: supplier_qualification
+    source_field: superseded_by_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 被同 scope 新结论替代的旧资格（自引用，application 约束，避免 DB 级联/自引用外键漂移）
   - id: supplier_qualification_to_source_process
     name: 来源流程
     type: reference

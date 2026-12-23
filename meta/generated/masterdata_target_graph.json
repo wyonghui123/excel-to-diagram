@@ -10645,6 +10645,16 @@
       "enforcement": "application",
       "evidence_snapshot": false,
       "reference_kind": "",
+      "relation": "supplier_qualification_to_superseded_by",
+      "source": "supplier_qualification",
+      "target": "supplier_qualification",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "application",
+      "evidence_snapshot": false,
+      "reference_kind": "",
       "relation": "supplier_qualification_to_supplier_site",
       "source": "supplier_qualification",
       "target": "location",
