@@ -1,5 +1,5 @@
 -- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）
--- 生成时间: 2026-12-23 13:45:33.892472
+-- 生成时间: 2026-12-23 15:13:13.579426
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -14101,6 +14101,8 @@ ALTER TABLE transport_services ADD FOREIGN KEY (calendar_id) REFERENCES calendar
 ALTER TABLE transport_zone_members ADD FOREIGN KEY (zone_id) REFERENCES transport_zones(id);
 ALTER TABLE type_definitions ADD FOREIGN KEY (default_type_id) REFERENCES type_definitions(id);
 ALTER TABLE type_definitions ADD FOREIGN KEY (number_sequence_id) REFERENCES number_sequences(id);
+ALTER TABLE type_definitions ADD FOREIGN KEY (reversal_type_id) REFERENCES type_definitions(id);
+ALTER TABLE type_definitions ADD FOREIGN KEY (transit_org_id) REFERENCES orgs(id);
 ALTER TABLE uoms ADD FOREIGN KEY (uom_group_id) REFERENCES uom_groups(id);
 ALTER TABLE uom_conversions ADD FOREIGN KEY (uom_group_id) REFERENCES uom_groups(id);
 ALTER TABLE uom_conversions ADD FOREIGN KEY (uom_id) REFERENCES uoms(id);

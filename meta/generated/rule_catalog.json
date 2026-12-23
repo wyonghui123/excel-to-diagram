@@ -919,10 +919,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -959,10 +959,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -999,10 +999,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -16885,10 +16885,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "dd345424",
-        "date": "2026-12-18",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(expense): 财务费控 P0 元数据/服务/API/前端与测试"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -23992,10 +23992,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -24305,10 +24305,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -24339,10 +24339,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "4560407b",
-        "date": "2026-12-19",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(rule): type_definitions 租户化与平台模板/复制契约（CD-2）"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -24373,10 +24373,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "4560407b",
-        "date": "2026-12-19",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(rule): type_definitions 租户化与平台模板/复制契约（CD-2）"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -28272,10 +28272,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "bedface5",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -28306,10 +28306,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "bedface5",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -29314,10 +29314,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -29716,10 +29716,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "bedface5",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -29756,10 +29756,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "bedface5",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -29796,10 +29796,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "bedface5",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -31758,10 +31758,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -31792,10 +31792,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -31826,10 +31826,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -31860,10 +31860,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -31894,10 +31894,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -31922,10 +31922,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -36267,7 +36267,12 @@
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
-      "last_change": {}
+      "last_change": {
+        "commit": "bedface5",
+        "date": "2026-12-23",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
+      }
     },
     {
       "id": "qualification_def:deletion:restrict",
@@ -39423,10 +39428,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -39463,10 +39468,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -39503,10 +39508,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -46254,10 +46259,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -46294,10 +46299,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -46334,10 +46339,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -49975,10 +49980,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "bedface5",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -51934,10 +51939,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -51974,10 +51979,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -52014,10 +52019,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -53455,10 +53460,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "bedface5",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -53495,10 +53500,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "bedface5",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -53535,10 +53540,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "bedface5",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -53699,10 +53704,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -53739,10 +53744,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {
@@ -53779,10 +53784,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "bedface5",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
       }
     },
     {

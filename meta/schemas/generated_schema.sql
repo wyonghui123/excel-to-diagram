@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-23 13:45:30.010188
+-- 生成时间: 2026-12-23 15:13:08.394638
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -13891,7 +13891,9 @@ CREATE TABLE IF NOT EXISTS type_definitions (
     created_at DATETIME,
     uid TEXT(40),
     FOREIGN KEY (default_type_id) REFERENCES type_definitions(id),
-    FOREIGN KEY (number_sequence_id) REFERENCES number_sequences(id)
+    FOREIGN KEY (number_sequence_id) REFERENCES number_sequences(id),
+    FOREIGN KEY (reversal_type_id) REFERENCES type_definitions(id),
+    FOREIGN KEY (transit_org_id) REFERENCES orgs(id)
 )
 
 -- 计量单位: 计量单位主数据（基础最小集）
