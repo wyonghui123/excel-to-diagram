@@ -337,6 +337,70 @@ def test_query_sources_context_linked_and_metadata(env, monkeypatch):
     assert _snapshot(platform_ds) == platform_before
 
 
+def test_query_sources_append_head_context_mismatch_blocks_candidate(env):
+    app_ds, platform_ds = env
+    _rule(platform_ds)
+    for idx, (no, qty) in enumerate((('SO-A', 10), ('SO-B', 90),
+                                     ('SO-C', 50), ('SO-D', 100)), start=1):
+        _insert_source(app_ds, idx, order_no=no, qty=qty)
+    service = _service(app_ds, platform_ds)
+    result = service.query_sources('ui-rule', {
+        'mode': 'append',
+        'target_bo': HEAD_BO,
+        'target_id': 999,
+        'head_context': {
+            'target_id': 999,
+            'target_bo': HEAD_BO,
+            'order_no': 'SO-B',
+        },
+    })
+    assert [i['source_id'] for i in result['items']] == [4, 2]
+    by_id = {i['source_id']: i for i in result['items']}
+    assert by_id[4]['head_context_match'] is False
+    assert by_id[4]['eligible'] is False
+    assert by_id[4]['blocked_reason'] == '目标单头字段与源行分组键不一致'
+    assert by_id[2]['head_context_match'] is True
+    assert by_id[2]['eligible'] is True
+
+
+def test_derive_revalidates_append_condition_and_head_context(env, monkeypatch):
+    from meta.services.doc_flow_service import DocFlowServiceError
+
+    app_ds, platform_ds = env
+    _rule(platform_ds)
+    _insert_source(app_ds, 1, order_no='SO-A', qty=100)
+    _insert_source(app_ds, 3, order_no='SO-C', qty=50)
+    app_ds.insert('ui_deliveries', {
+        'id': 900, 'delivery_no': 'DN-9', 'order_no': 'SO-B',
+    })
+    _patch_rule_validation(monkeypatch)
+    service = _service(app_ds, platform_ds)
+
+    before = _snapshot(app_ds)
+    # append 条件 quantity>=90：qty=50 的源行被拒绝且零写入
+    with pytest.raises(DocFlowServiceError) as exc:
+        service.derive({
+            'rule_id': 'ui-rule',
+            'sources': [{'source_id': 3, 'quantity': 5}],
+            'target': {'mode': 'append', 'id': 900},
+        })
+    assert exc.value.code == 'DOC_FLOW_SELECTION_INVALID'
+    assert exc.value.status == 409
+    assert _snapshot(app_ds) == before
+
+    # 目标单头 order_no=SO-B 与源行 SO-A 分组键不一致：拒绝且零写入
+    with pytest.raises(DocFlowServiceError) as exc:
+        service.derive({
+            'rule_id': 'ui-rule',
+            'sources': [{'source_id': 1, 'quantity': 5}],
+            'target': {'mode': 'append', 'id': 900},
+        })
+    assert exc.value.code == 'DOC_FLOW_HEAD_CONTEXT_MISMATCH'
+    assert exc.value.status == 409
+    assert exc.value.details['field'] == 'order_no'
+    assert _snapshot(app_ds) == before
+
+
 def test_query_sources_validation_fail_closed(env):
     app_ds, platform_ds = env
     _rule(platform_ds)

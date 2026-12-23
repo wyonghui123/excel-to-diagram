@@ -19,6 +19,9 @@ from meta.core.doc_flow_metrics import (
 )
 from meta.core.doc_flow_schema import _build_edge_meta
 
+# [Q-T3 companion] edges expand 单次返回上限与 trace 对齐，防止巨型对象拖垮响应
+MAX_TRACE_EDGES = 1000
+
 TRACE_SCHEMA_VERSION = "doc-flow-trace-v2"
 _FACTS_LIMIT = 50
 _BIZ_REFS_LIMIT = 50

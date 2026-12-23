@@ -269,6 +269,11 @@ describe('DetailPageContent append 入口 [S9-5 U2-03]', () => {
       page_size: 20,
       target_bo: 'sales_order',
       target_id: 5,
+      head_context: {
+        code: 'SO-5',
+        target_bo: 'sales_order',
+        target_id: 5,
+      },
     })
     expect(svc.deriveDocuments).not.toHaveBeenCalled()
   })

@@ -136,12 +136,46 @@ def _candidate_reject_reason(rule: Dict[str, Any], source_obj: Any,
     return ""
 
 
+#: append 目标头字段与源行分组键不一致时的候选阻断原因（规格 §11.6.5.1）
+HEAD_CONTEXT_MISMATCH_REASON = "目标单头字段与源行分组键不一致"
+
+
+def _head_context_mismatch(rule: Dict[str, Any],
+                           split_values: Dict[str, Any],
+                           head_context: Dict[str, Any]) -> bool:
+    """按 split_key 对比源行分组键与目标头上下文（只读，缺值不阻断）。"""
+    if not isinstance(head_context, dict) or not head_context:
+        return False
+    split_keys = [str(k) for k in (rule.get("split_key") or [])]
+    if not split_keys:
+        return False
+    field_map = rule.get("field_map") or {}
+    if not isinstance(field_map, dict):
+        field_map = {}
+    for src_fid in split_keys:
+        tgt_fid = str(field_map.get(src_fid, src_fid))
+        expected = None
+        has_expected = False
+        for key in (tgt_fid, src_fid):
+            if key in head_context and head_context.get(key) not in (None, ""):
+                expected = head_context.get(key)
+                has_expected = True
+                break
+        if not has_expected:
+            continue
+        actual = (split_values or {}).get(src_fid)
+        if str(actual) != str(expected):
+            return True
+    return False
+
+
 #: 列清单由 doc_flow_schema 元数据派生（唯一 owner；禁止在本模块复制列定义）
 from meta.core.doc_flow_projection import (
     aggregate_trace_edges as _projection_aggregate_trace_edges,
     config_context as _projection_config_context,
     edge_columns as _projection_edge_columns,
     edge_select_sql as _projection_edge_select_sql,
+    MAX_TRACE_EDGES as _PROJECTION_MAX_TRACE_EDGES,
     project_edge as _project_flow_edge,
     row_to_edge as _projection_row_to_edge,
     trace_legend as _projection_trace_legend,
@@ -503,7 +537,7 @@ class DocFlowService:
             values = _read_source_fields(
                 self.app_ds, obj.table_name, source_id, all_field_ids, obj)
             reason = _candidate_reject_reason(
-                rule, obj, values, mode="select", expression=expression,
+                rule, obj, values, mode=mode, expression=expression,
                 hooks=hooks, now=now_iso(), check_type=True)
             if reason:
                 filtered += 1
@@ -530,9 +564,17 @@ class DocFlowService:
             linked = str(source_id) in linked_ids
             item["remaining"] = item.get("open_qty")
             item["already_linked"] = linked
-            item["eligible"] = not linked
-            item["blocked_reason"] = (
-                "DOC_FLOW_SOURCE_ALREADY_LINKED" if linked else "")
+            head_mismatch = (
+                mode == "append" and _head_context_mismatch(
+                    rule, item.get("split_key_values") or {}, head_ctx))
+            item["head_context_match"] = not head_mismatch
+            item["eligible"] = not linked and not head_mismatch
+            if linked:
+                item["blocked_reason"] = "DOC_FLOW_SOURCE_ALREADY_LINKED"
+            elif head_mismatch:
+                item["blocked_reason"] = HEAD_CONTEXT_MISMATCH_REASON
+            else:
+                item["blocked_reason"] = ""
             items.append(item)
         # [S9-5 U2] 服务端分页：显式 page/page_size 时按分页切片（total 为过滤后总数）；
         #   未传时保持 legacy limit 截断语义。
@@ -1320,6 +1362,9 @@ class DocFlowService:
             head_overrides = dict(head_data)
 
         with self.app_ds.transaction():
+            self._validate_derive_preconditions(
+                rule, kept, mode=mode, target_id=target.get("id"),
+                source_obj=source_obj)
             self._assert_open_qty(rule, kept)
             try:
                 batch = derive_batch(
@@ -1408,6 +1453,89 @@ class DocFlowService:
         except Exception as exc:  # noqa: BLE001 - 触发失败不得回滚业务派生
             logger.warning(
                 "[DocFlow] doc_flow.created 事件触发失败（不影响派生）: %s", exc)
+
+    def _validate_derive_preconditions(self, rule: Dict[str, Any],
+                                       items: List[Dict[str, Any]], *,
+                                       mode: str, target_id: Any,
+                                       source_obj: Any) -> None:
+        """[U3/S9-5] 写事务内按与 sources/query 同源逻辑复验前置条件。
+
+        - pull(select)/append 复验 selection_conditions 表达式与类型映射；
+        - append 额外按当前目标单头（DB 实值）复验 split_key 分组键一致性；
+        - 未结量由 _assert_open_qty / 引擎负责；幂等重放仍交由引擎 7 元组判定。
+        """
+        selection_mode = (
+            "append" if mode == "append"
+            else ("select" if str(rule.get("direction") or "").strip().lower() == "pull"
+                  else "push"))
+        if selection_mode not in ("append", "select"):
+            return
+        expression = _selection_expression(rule, selection_mode, query=False)
+        split_keys = [str(k) for k in (rule.get("split_key") or [])]
+        field_map = rule.get("field_map") or {}
+        if not isinstance(field_map, dict):
+            field_map = {}
+        check_head = bool(
+            mode == "append" and split_keys and target_id not in (None, ""))
+        if not expression and not check_head:
+            return
+        from meta.core.coercion import now_iso
+        from meta.core.doc_flow_derive_engine import _read_source_fields
+        from meta.core.doc_flow_mapping_hooks import DocFlowMappingHooks
+        all_ids = tuple(f.id for f in source_obj.get_persistent_fields())
+        head_vals: Dict[str, Any] = {}
+        if check_head:
+            head_obj = registry.get(rule.get("target_bo"))
+            if head_obj is not None:
+                tgt_ids = []
+                for src_fid in split_keys:
+                    tgt_fid = str(field_map.get(src_fid, src_fid))
+                    if (head_obj.get_field(tgt_fid) is not None
+                            and tgt_fid not in tgt_ids):
+                        tgt_ids.append(tgt_fid)
+                if tgt_ids:
+                    head_vals = _read_source_fields(
+                        self.app_ds, head_obj.table_name, target_id,
+                        tuple(tgt_ids), head_obj) or {}
+        hooks = DocFlowMappingHooks(self.platform_ds)
+        now = now_iso()
+        for item in items:
+            source_id = item.get("source_id")
+            values = _read_source_fields(
+                self.app_ds, source_obj.table_name, source_id, all_ids,
+                source_obj) if all_ids else {}
+            if expression:
+                reason = _candidate_reject_reason(
+                    rule, source_obj, values, mode=selection_mode,
+                    expression=expression, hooks=hooks, now=now,
+                    check_type=True)
+                if reason:
+                    raise DocFlowServiceError(
+                        "DOC_FLOW_SELECTION_INVALID",
+                        "上游行 %s 不满足选单/追加前置条件: %s"
+                        % (source_id, reason), 409,
+                        details={
+                            "source_id": source_id,
+                            "reason": reason,
+                            "expression": expression,
+                        })
+            if head_vals:
+                for src_fid in split_keys:
+                    tgt_fid = str(field_map.get(src_fid, src_fid))
+                    if tgt_fid not in head_vals:
+                        continue
+                    expected = head_vals.get(tgt_fid)
+                    actual = (values or {}).get(src_fid)
+                    if expected not in (None, "") and str(actual) != str(expected):
+                        raise DocFlowServiceError(
+                            "DOC_FLOW_HEAD_CONTEXT_MISMATCH",
+                            HEAD_CONTEXT_MISMATCH_REASON, 409,
+                            details={
+                                "source_id": source_id,
+                                "field": tgt_fid,
+                                "expected": expected,
+                                "actual": actual,
+                            })
 
     def _assert_open_qty(self, rule: Dict[str, Any],
                          items: List[Dict[str, Any]]) -> None:
@@ -1547,11 +1675,14 @@ class DocFlowService:
                 rows = self.app_ds.execute(
                     "SELECT " + _projection_edge_select_sql() +
                     " FROM doc_flow_edges WHERE tenant_id = ? AND (" +
-                    " OR ".join(clauses) + ") ORDER BY derived_at, id",
-                    tuple(params),
+                    " OR ".join(clauses) + ") ORDER BY derived_at, id LIMIT ?",
+                    tuple(params + [_PROJECTION_MAX_TRACE_EDGES + 1]),
                 ).fetchall()
             else:
                 rows = []
+            edges_truncated = len(rows) > _PROJECTION_MAX_TRACE_EDGES
+            if edges_truncated:
+                rows = rows[:_PROJECTION_MAX_TRACE_EDGES]
             items = [_project_flow_edge(_projection_row_to_edge(row),
                                         context=ctx) for row in rows]
             if scope["expanded"]:
@@ -1569,7 +1700,7 @@ class DocFlowService:
                     "count": len(scope["line_ids"]),
                     "ids": scope["line_ids"],
                 },
-                "truncated": scope["truncated"],
+                "truncated": bool(scope["truncated"] or edges_truncated),
                 "scope_mode": scope_mode,
             }
 
@@ -1820,7 +1951,7 @@ class DocFlowService:
             raise DocFlowServiceError(
                 "DOC_FLOW_METRIC_INVALID", "请求体必须是 JSON 对象", 400)
         data = dict(payload)
-        current = _current_tenant_id()
+        current = _current_tenant_id() or 1
         raw = data.get("tenant_id")
         if raw in (None, ""):
             data["tenant_id"] = current
@@ -1980,9 +2111,11 @@ class DocFlowService:
         if not isinstance(sources, list):
             sources = []
         if orig_edge_id:
+            tenant_id = _current_tenant_id() or 1
             rows = self.app_ds.execute(
                 "SELECT source_id, source_item, quantity FROM doc_flow_edges "
-                "WHERE id = ?", (orig_edge_id,)).fetchall()
+                "WHERE id = ? AND tenant_id = ?",
+                (orig_edge_id, tenant_id)).fetchall()
             if not rows:
                 raise DocFlowServiceError(
                     "DOC_FLOW_REVERSAL_ANCHOR_MISSING",

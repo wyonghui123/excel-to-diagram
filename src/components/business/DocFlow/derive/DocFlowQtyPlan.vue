@@ -103,6 +103,19 @@
           <span>数量合计：<b data-test="group-qty-total">{{ group.quantity_total }}</b></span>
         </div>
 
+        <div
+          v-if="groupTargetFields(group).length"
+          class="doc-flow-qty-plan__group-target-fields"
+          data-test="group-target-fields"
+        >
+          <span
+            v-for="item in groupTargetFields(group)"
+            :key="item.field"
+            data-test="group-target-field"
+            :data-field="item.field"
+          >{{ item.label }}：{{ item.value }}</span>
+        </div>
+
         <div v-if="group.warnings && group.warnings.length" class="doc-flow-qty-plan__warnings">
           <div
             v-for="(warn, idx) in group.warnings"
@@ -257,6 +270,32 @@ function applyBulkHead() {
     if (group.excluded) continue
     setOverride(group.group_key, { head: { ...patch } })
   }
+}
+
+function formatTargetValue(value) {
+  if (value === null || value === undefined) return '-'
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
+function targetFieldLabel(field) {
+  const all = [
+    ...(props.rule?.target_fields?.line || []),
+    ...(props.rule?.target_fields?.head || []),
+  ]
+  const matched = all.find((item) => String(item?.field) === String(field))
+  return matched?.label || matched?.name || field
+}
+
+// 合并/聚合后的目标行字段值完全来自服务端 simulate，前端只展示不重算
+function groupTargetFields(group) {
+  const fields = group?.target_fields
+  if (!fields || typeof fields !== 'object') return []
+  return Object.entries(fields).map(([field, value]) => ({
+    field,
+    label: targetFieldLabel(field),
+    value: formatTargetValue(value),
+  }))
 }
 
 function inputType(field) {
@@ -546,5 +585,13 @@ defineExpose({ recompute, payload, groupOverrides })
 
 .doc-flow-qty-plan__warnings {
   color: var(--color-warning, #b88230);
+}
+
+.doc-flow-qty-plan__group-target-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
 }
 </style>

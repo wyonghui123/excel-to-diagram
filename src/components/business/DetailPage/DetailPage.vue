@@ -31,6 +31,9 @@
       :object-id="id"
       :rule-trace-config="ruleTraceConfig"
       :doc-flow-matched="docFlowMatched"
+      :doc-flow-write-enabled="docFlowWriteEnabled"
+      :doc-flow-write-disabled-reason="docFlowWriteDisabledReason"
+      :doc-flow-allowed-rule-ids="docFlowAllowedRuleIds"
       :view-readonly="isViewReadonly"
       @refresh="handleRefresh"
       @update:editing="internalEditing = $event"
@@ -71,6 +74,10 @@
     :object-id="id"
     :rule-trace-config="ruleTraceConfig"
     :doc-flow-matched="docFlowMatched"
+    :doc-flow-write-enabled="docFlowWriteEnabled"
+    :doc-flow-write-disabled-reason="docFlowWriteDisabledReason"
+    :doc-flow-allowed-rule-ids="docFlowAllowedRuleIds"
+    :view-readonly="isViewReadonly"
     @refresh="handleRefresh"
     @update:editing="internalEditing = $event"
     @tab-change="handleTabChange"
@@ -241,6 +248,9 @@ const {
   selectedVersion,
   ruleTraceConfig,
   docFlowMatched,
+  docFlowWriteEnabled,
+  docFlowWriteDisabledReason,
+  docFlowAllowedRuleIds,
   drawerTitle,
   dataSubtitle,
   dataStatus,

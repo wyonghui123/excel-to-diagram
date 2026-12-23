@@ -34,11 +34,11 @@ source_of_truth:
    - 逆向预检：`POST /api/v2/doc-flow/reversal/preview`（`tier=A|B|C`、`quantity`、`original_edge_id` 或唯一 `subject`；返回可冲量、拟写边、池前后、下游阻断；默认阻断不隐式级联）。
    - 退货可退量预检：`POST /api/v2/doc-flow/returnable/preview`；缺 `biz_ref_type/biz_ref_id` 结构化原单引用时 fail-closed 返回 `basis_unresolved`（不静默按 0 处理）。
    - 租户由上下文注入/显式 `tenant_id` 必须一致，跨租户 `DOC_FLOW_FORBIDDEN`；S9-2 写入路径在单一事实结构化身份迁移评审前保持阻断（见规格 §10）。
-8. S9-5 通用推拉生单 / 编辑调整工作台（灰度开关 `docFlowWorkbench`，默认关闭，关闭回退旧首规则面板）：
+8. S9-5 通用推拉生单 / 编辑调整工作台（开关 `docFlowWorkbench`，默认开启；`?ff_docFlowWorkbench=0` 可回退旧首规则面板）：
    - 列表页：按入口（push/pull）调 `GET /api/v2/doc-flow/rules/effective` 取规则 DTO（`rule_permissions/blocked_reason/target_fields/target_modes`），禁止前端按规则字段自判权限或取首条规则。
-   - 详情页：已保存单据可“追加/拉上游”（append 仅新增目标行字段，目标头只读；未保存/编辑态禁用并说明原因）；历史只读视图禁用写入口。
-   - 工作台五步：规则 → 源行（服务端 `POST /sources/query` 分页/过滤）→ 目标/数量（`DocFlowTargetEditor` 按 DTO 渲染；`DocFlowQtyPlan` 双列本次/未结、组卡片/组头批量填充/`group_overrides`/排除组/零数量/部分派生显式确认，分组与合计只读来自 `POST /rules/simulate`）→ 预览/提交（预览与提交同构 payload；issues 阻断；失败按 `group_key+row+field` 定位并保留状态重试；并发冲突重新预览）→ 结果（按组展示单号/行/edge/追溯）。
-   - 调整/逆向/退货只读预检：详情页“调整/逆向退货”入口展开 `DocFlowAdjustPanel`，仅调用 `GET /edges`、`GET /trace`、`POST /metrics/query`、`POST /reversal/preview`、`POST /returnable/preview`（全部零写入）；legacy 边（`status='reversed'` 等）只读并说明原因；写路径未开放（S9-2c/S9-3 开关前）不渲染写按钮。
+   - 详情页：已保存单据可“追加/拉上游”（append 仅新增目标行字段，目标头只读；未保存/编辑态禁用并说明原因）；历史只读视图禁用写入口；候选由服务端按 append 条件/类型/未结量/已挂本单/目标头上下文（`split_key`）过滤，写路径事务内同源复验（不满足 `DOC_FLOW_SELECTION_INVALID` 或 `DOC_FLOW_HEAD_CONTEXT_MISMATCH` 整单零写入）。
+   - 工作台五步：规则 → 源行（服务端 `POST /sources/query` 分页/过滤）→ 目标/数量（`DocFlowTargetEditor` 按 DTO 渲染；`DocFlowQtyPlan` 双列本次/未结、组卡片/组头批量填充/`group_overrides`/排除组/零数量/部分派生显式确认，分组、合计与合并目标字段（`target_fields`）只读来自 `POST /rules/simulate`）→ 预览/提交（预览与提交同构 payload；issues 阻断；失败按 `group_key+row+field` 定位并保留状态重试；并发冲突重新预览）→ 结果（按组展示单号/行/edge/追溯）。
+   - 调整/逆向/退货面板（S9/T4 后）：详情页“调整/逆向退货”入口展开 `DocFlowAdjustPanel`，先只读 `GET /edges?expand=true`（头→行关联边）、`GET /trace`（trace v2）、`POST /metrics/query`、`POST /reversal/preview`、`POST /returnable/preview`；写能力由上层 `docFlowWriteEnabled` 能力位/权限透传（默认只读，历史只读视图强制只读），开启后仅 `edge_kind=red_ink|counter` 调整规则可提交 `POST /adjust/apply`（档位 `cancel` 走追加/冲销入口）；legacy 边只读并说明原因；成功后刷新边/追溯/指标。写入口能力由 `GET /api/v2/doc-flow/capabilities?bo&id` 统一判定（当前用户 + effective rules + 源单读/目标头行创建权限），`DetailPage` 已接线透传；历史只读视图强制禁用。TracePanel `facts_truncated` 支持“查看全部（最多 200 条）”。
    - **禁止直改边**：任何入口不得 `UPDATE/DELETE doc_flow_edges`、不得原地改 `status='reversed'`、不得用 `+=/-=` 增量维护目标行/分配量，也不得让前端或规则脚本直写逆向边；数量/来源修正只能经既有 normal 派生或后续 S9-2 append helper 追加补偿边（`reverses_edge_id`/`biz_ref_*`）。`group_key` 仅为当次 simulate 投影定位键，不落库。
 
 ## 2. 策略字段速查（发布校验 + 运行期消费）
@@ -82,7 +82,7 @@ source_of_truth:
 ### 5.2 写入路径
 
 - **调增 / 退货正向**：`POST /api/v2/doc-flow/derive`（不改既有 normal 行为）。退货规则带 `origin_ref_fields` 时：缺原单引用 → `DOC_FLOW_RETURN_ORIGIN_REQUIRED`；基准不可解析/原单行不存在 → `DOC_FLOW_RETURN_SOURCE_INVALID`；严格消费 metrics `returnable`（原单基准 − 已退），超退 → `DOC_FLOW_RETURN_QTY_EXCEEDED` 且整单回滚；退货边写 `edge_kind=normal`、`biz_ref_type=doc_line`、`biz_ref_id=<原单BO>:<原单ID>[:<行>]`，不写原正向池/逆边。
-- **红字 / 部分冲销**：`POST /api/v2/doc-flow/adjust/apply`（`rule_id` + `original_edge_id` 或 `sources` + `quantity` + `target.mode=create|append`）。目标单与结构化事实同事务；未知动作/规则不匹配 `DOC_FLOW_ADJUST_ACTION_INVALID`；`force=true` 必填 `reason`（否则 `DOC_FLOW_ADJUST_REASON_REQUIRED`）；下游 active 边默认阻断 `DOC_FLOW_REVERSAL_DOWNSTREAM_BLOCKED`；超可冲量 `DOC_FLOW_REVERSAL_OVER_QTY`；重放幂等 `writes=0`。
+- **红字 / 部分冲销**：`POST /api/v2/doc-flow/adjust/apply`（`rule_id` + `original_edge_id` 或 `sources` + `quantity` + `target.mode=create|append`；可选 `tier/edge_kind` 必须与规则一致）。目标单与结构化事实同事务；未知动作/规则不匹配/档位与 edge_kind 不一致 `DOC_FLOW_ADJUST_ACTION_INVALID`；`force=true` 必填 `reason`（否则 `DOC_FLOW_ADJUST_REASON_REQUIRED`）；下游 active 边默认阻断 `DOC_FLOW_REVERSAL_DOWNSTREAM_BLOCKED`；超可冲量 `DOC_FLOW_REVERSAL_OVER_QTY`；重放幂等 `writes=0`；`original_edge_id` 仅当前租户可见（跨租户按锚不存在 fail-closed）。
 - **批量入口拒绝逆向规则**：`/derive` / `derive_batch` 对 `edge_kind=red_ink|counter` fail-closed 返回 `DOC_FLOW_REVERSAL_BATCH_UNSUPPORTED`，必须按原边逐条走 `/adjust/apply`（防绕过结构化追加原语写 normal 边）。
 - **统一追加原语**（`doc_flow_reversal.py`）：`append_reversal/append_counter/append_red_ink`；原边保持 `active`、不级联改红字子边、`derive_key` 为空、结构化 `rule_id=<base>#<biz_ref_type>:<biz_ref_id>`；legacy `reverse_edge/red_ink_edge/counter_edge` 仅作兼容只读/迁移期适配。
 - **审计**：`audit_logs`（`object_type=doc_flow_edge`，`action=doc_flow.adjust_apply|doc_flow.derive`）details 记录 `rule_id/action/edge_kind/original_edge_id/new_edge_id/target_id/biz_ref_type/biz_ref_id/quantity/pool/downstream_blockers/forced/reason/idempotent/trace_id/actor`；审计失败只记 warning 不反向回滚已提交业务。
@@ -92,7 +92,7 @@ source_of_truth:
 
 - `GET /api/v2/doc-flow/metrics/snapshot` 返回指标声明只读规范化快照 + `base_hash`（仅平台基线、不开放租户覆盖，符合 Q-RR-07）。
 - `list_sources`/`query_sources` 的消耗视图 join 已补 `c.tenant_id` 谓词（与 metrics 同租户范围），防跨租户串数。
-- EXPLAIN 索引命中证据见 `meta/tests/service/doc_flow/test_doc_flow_s9_b1_b3.py`（`idx_doc_flow_edge_metrics` / `idx_doc_flow_edges_biz_ref` / `idx_doc_flow_edges_reverses`）；10 万级合成基准留待性能评审。
+- EXPLAIN 索引命中证据见 `meta/tests/service/doc_flow/test_doc_flow_s9_b1_b3.py`（`idx_doc_flow_edge_metrics` / `idx_doc_flow_edges_biz_ref` / `idx_doc_flow_edges_reverses`）；10 万边合成基准脚本：`python scripts/doc_flow_scale_bench.py --edges 100000 --runs 3`（临时 SQLite，不新增表；输出 p50/p95/warnings，非阻断）。首轮基线 p95：metrics 2469.6ms / trace 1080.5ms / edges_expand 592.4ms / list_sources 1400.5ms，均超软预算，作为性能评审输入与优化线索（见 S9 规格 §12.10）。
 
 ### 5.4 销售退货试点
 
@@ -108,5 +108,5 @@ source_of_truth:
 | AC-RR-06 | `test_doc_flow_metrics.py`、`test_doc_flow_metrics_api.py`（S9-1 只读指标/预检零写入） | 覆盖 |
 | AC-RR-14 | `test_doc_flow_identity_append.py`（v677 幂等升级/回滚）；`test_doc_flow_rule_s9_fields.py`（v678）；legacy `test_doc_flow_reversal_all.py` 54 passed | 覆盖 |
 | AC-RR-15 | S9-1 metrics 批量/单指标 22 passed + 本切片 `list_sources` 租户隔离用例 | 覆盖 |
-| AC-RR-16 | `test_doc_flow_s9_b1_b3.py` 2 passed（3 索引 EXPLAIN 命中）；10 万边基准未跑 | 部分（待压测） |
+| AC-RR-16 | `test_doc_flow_s9_b1_b3.py` 2 passed（3 索引 EXPLAIN 命中）；`doc_flow_scale_bench.py` 10 万边基线已记录（p95 超软预算，warnings 非阻断，待性能评审确定 SLA/优化） | 部分（基线已建，待阈值确认/优化） |
 | AC-RR-13 | 试点 flag `DOC_FLOW_PILOT_SALES_RETURN` 已登记；试点域 parity/回退待业务元数据冻结 | 待业务立项 |
