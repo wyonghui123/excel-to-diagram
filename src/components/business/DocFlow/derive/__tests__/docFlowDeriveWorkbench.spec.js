@@ -198,6 +198,12 @@ describe('DocFlowWorkbench 多规则与分批 [S9-5 U2-02]', () => {
       mode: 'append',
       target_bo: 'sales_order',
       target_id: 88,
+      head_context: {
+        code: 'SO-88',
+        customer: 'ACME',
+        target_bo: 'sales_order',
+        target_id: 88,
+      },
     }))
   })
 

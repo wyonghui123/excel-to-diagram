@@ -34,10 +34,10 @@ source_of_truth:
    - 逆向预检：`POST /api/v2/doc-flow/reversal/preview`（`tier=A|B|C`、`quantity`、`original_edge_id` 或唯一 `subject`；返回可冲量、拟写边、池前后、下游阻断；默认阻断不隐式级联）。
    - 退货可退量预检：`POST /api/v2/doc-flow/returnable/preview`；缺 `biz_ref_type/biz_ref_id` 结构化原单引用时 fail-closed 返回 `basis_unresolved`（不静默按 0 处理）。
    - 租户由上下文注入/显式 `tenant_id` 必须一致，跨租户 `DOC_FLOW_FORBIDDEN`；S9-2 写入路径在单一事实结构化身份迁移评审前保持阻断（见规格 §10）。
-8. S9-5 通用推拉生单 / 编辑调整工作台（灰度开关 `docFlowWorkbench`，默认关闭，关闭回退旧首规则面板）：
+8. S9-5 通用推拉生单 / 编辑调整工作台（开关 `docFlowWorkbench`，默认开启；`?ff_docFlowWorkbench=0` 可回退旧首规则面板）：
    - 列表页：按入口（push/pull）调 `GET /api/v2/doc-flow/rules/effective` 取规则 DTO（`rule_permissions/blocked_reason/target_fields/target_modes`），禁止前端按规则字段自判权限或取首条规则。
-   - 详情页：已保存单据可“追加/拉上游”（append 仅新增目标行字段，目标头只读；未保存/编辑态禁用并说明原因）；历史只读视图禁用写入口。
-   - 工作台五步：规则 → 源行（服务端 `POST /sources/query` 分页/过滤）→ 目标/数量（`DocFlowTargetEditor` 按 DTO 渲染；`DocFlowQtyPlan` 双列本次/未结、组卡片/组头批量填充/`group_overrides`/排除组/零数量/部分派生显式确认，分组与合计只读来自 `POST /rules/simulate`）→ 预览/提交（预览与提交同构 payload；issues 阻断；失败按 `group_key+row+field` 定位并保留状态重试；并发冲突重新预览）→ 结果（按组展示单号/行/edge/追溯）。
+   - 详情页：已保存单据可“追加/拉上游”（append 仅新增目标行字段，目标头只读；未保存/编辑态禁用并说明原因）；历史只读视图禁用写入口；候选由服务端按 append 条件/类型/未结量/已挂本单/目标头上下文（`split_key`）过滤，写路径事务内同源复验（不满足 `DOC_FLOW_SELECTION_INVALID` 或 `DOC_FLOW_HEAD_CONTEXT_MISMATCH` 整单零写入）。
+   - 工作台五步：规则 → 源行（服务端 `POST /sources/query` 分页/过滤）→ 目标/数量（`DocFlowTargetEditor` 按 DTO 渲染；`DocFlowQtyPlan` 双列本次/未结、组卡片/组头批量填充/`group_overrides`/排除组/零数量/部分派生显式确认，分组、合计与合并目标字段（`target_fields`）只读来自 `POST /rules/simulate`）→ 预览/提交（预览与提交同构 payload；issues 阻断；失败按 `group_key+row+field` 定位并保留状态重试；并发冲突重新预览）→ 结果（按组展示单号/行/edge/追溯）。
    - 调整/逆向/退货面板（S9/T4 后）：详情页“调整/逆向退货”入口展开 `DocFlowAdjustPanel`，先只读 `GET /edges?expand=true`（头→行关联边）、`GET /trace`（trace v2）、`POST /metrics/query`、`POST /reversal/preview`、`POST /returnable/preview`；写能力由上层 `docFlowWriteEnabled` 能力位/权限透传（默认只读，历史只读视图强制只读），开启后仅 `edge_kind=red_ink|counter` 调整规则可提交 `POST /adjust/apply`（档位 `cancel` 走追加/冲销入口）；legacy 边只读并说明原因；成功后刷新边/追溯/指标。写入口能力由 `GET /api/v2/doc-flow/capabilities?bo&id` 统一判定（当前用户 + effective rules + 源单读/目标头行创建权限），`DetailPage` 已接线透传；历史只读视图强制禁用。TracePanel `facts_truncated` 支持“查看全部（最多 200 条）”。
    - **禁止直改边**：任何入口不得 `UPDATE/DELETE doc_flow_edges`、不得原地改 `status='reversed'`、不得用 `+=/-=` 增量维护目标行/分配量，也不得让前端或规则脚本直写逆向边；数量/来源修正只能经既有 normal 派生或后续 S9-2 append helper 追加补偿边（`reverses_edge_id`/`biz_ref_*`）。`group_key` 仅为当次 simulate 投影定位键，不落库。
 

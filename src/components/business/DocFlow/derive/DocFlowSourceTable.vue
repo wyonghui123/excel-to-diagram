@@ -99,6 +99,7 @@ const props = defineProps({
   direction: { type: String, default: 'push' },
   objectType: { type: String, default: '' },
   targetId: { type: [String, Number], default: '' },
+  headContext: { type: Object, default: null },
   preselectedIds: { type: Array, default: () => [] },
   pageSize: { type: Number, default: 20 }
 })
@@ -153,6 +154,11 @@ function buildPayload() {
   }
   if (props.direction === 'append' && props.targetId !== '' && props.targetId != null) {
     payload.target_id = props.targetId
+  }
+  // [S9-U2] append 传目标头上下文，供服务端执行前置条件/头字段一致性过滤
+  if (props.direction === 'append' && props.headContext
+      && Object.keys(props.headContext).length) {
+    payload.head_context = { ...props.headContext }
   }
   return payload
 }
@@ -241,7 +247,7 @@ function onToggleRow(row, event) {
 }
 
 watch(
-  () => [props.rule?.rule_id, props.direction, props.objectType, props.targetId],
+  () => [props.rule?.rule_id, props.direction, props.objectType, props.targetId, props.headContext],
   () => { resetAndLoad() },
   { immediate: true }
 )

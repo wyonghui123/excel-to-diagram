@@ -66,6 +66,7 @@
             :direction="direction"
             :object-type="objectType"
             :target-id="targetId"
+            :head-context="headContext"
             :preselected-ids="preselectedFor(rule)"
             @selection-change="(rows) => onSelectionChange(rule.rule_id, rows)"
           />
@@ -176,6 +177,15 @@ function modeForRule() {
 function setEditable(ruleId, value) {
   editableByRule.value = { ...editableByRule.value, [ruleId]: value || {} }
 }
+
+// append 目标头上下文：由当前详情页数据 + 目标标识组成，后端按 split_key/类型校验
+const headContext = computed(() => {
+  if (props.direction !== 'append') return null
+  const context = { ...(props.targetData || {}) }
+  if (props.objectType) context.target_bo = props.objectType
+  if (props.targetId !== '' && props.targetId != null) context.target_id = props.targetId
+  return Object.keys(context).length ? context : null
+})
 
 const targetByRule = computed(() => {
   const out = {}
