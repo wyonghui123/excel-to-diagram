@@ -69,6 +69,15 @@ class NumberSequenceEngine:
             self._ds.execute(_CREATE_TABLE_SQL)
             if not getattr(self._ds, 'in_transaction', False):
                 self._ds.commit()
+            try:
+                self._ds.execute(
+                    'ALTER TABLE _sequences '
+                    'ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1'
+                )
+                if not getattr(self._ds, 'in_transaction', False):
+                    self._ds.commit()
+            except Exception:
+                pass
         except Exception as e:  # pragma: no cover - 表已存在属正常路径
             logger.warning('[NumberSequenceEngine] ensure _sequences failed: %s', e)
 

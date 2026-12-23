@@ -12,7 +12,8 @@ _CREATE_TABLE_SQL = f"""
 CREATE TABLE IF NOT EXISTS {_SEQUENCES_TABLE} (
     sequence_name TEXT PRIMARY KEY,
     current_value INTEGER NOT NULL DEFAULT 0,
-    last_reset_at TEXT DEFAULT NULL
+    last_reset_at TEXT DEFAULT NULL,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 )
 """
 
@@ -138,6 +139,14 @@ class SequenceEngine:
             try:
                 self._data_source.execute(
                     "ALTER TABLE _sequences ADD COLUMN last_reset_at TEXT DEFAULT NULL"
+                )
+                self._data_source.commit()
+            except Exception:
+                pass
+            try:
+                self._data_source.execute(
+                    "ALTER TABLE _sequences "
+                    "ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1"
                 )
                 self._data_source.commit()
             except Exception:
