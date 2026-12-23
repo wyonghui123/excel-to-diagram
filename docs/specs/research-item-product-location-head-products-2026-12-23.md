@@ -62,7 +62,7 @@
 - **风险**：如果业务存在「纯销售渠道门店（无库存节点）」「店仓分离（门店销售 + 独立后仓/前置仓）」「门店不参与 warehouse 级补货/越库」等场景，S1 会强迫所有门店成为 warehouse 类型；此时 `warehouse_role` 与 `location_type` 的绑定会限制表达。
 - **建议**：
   1. 规格保留 S1 作为当前实施口径（改造成本最低、现有 65 条关系/守卫/DDL 零漂移），但在 D-IPL-06 旁新增 **D-IPL-15（store 建模决策与演进）**：明确 S1 为 D365 式统一映射；所有规则通过 `location_domain.yaml` 的 `role_profiles.store = {field: warehouse_role, values: [store]}` 间接引用，禁止代码硬编码 `location_type='warehouse'`/`warehouse_role='store'` 的 store 特判，便于未来切换。
-  2. 定义 **S2（分离型，暂不实施）**：新增 `location_type='store'`（或 store 作为 site 子类型角色），门店可独立于 warehouse；如门店有后仓，则建立 1:1/1:N `store ↔ stock warehouse` 关系（`stock_warehouse_location_id` 或独立 store_warehouse 配置）；届时将 `role_profiles.store` 改为 `{field: location_type, value: store}` 并迁移存量 `warehouse_role=store` 数据/守卫/报表。S2 触发条件：出现「无库存门店」「店仓分离」「store 不能作为库存过账/补货节点」的明确业务需求，单独立数据迁移规格，不在 P1 切换。
+  2. 定义 **S2（三轴分离型，暂不实施；原「仅新增 location_type='store'」草案作废）**：按主规格 D-IPL-16 分离业务角色（`location_role`：store/popup/warehouse/dc/plant/site/supplier_site/transit）、库存/WMS 能力（`stock_managed`/`bin_managed`/sellable/fulfillable 等 capability 配置）、空间拓扑（`node_level`：site/facility/zone/bin 或 parent 树）。届时将 `role_profiles.store` 改为引用 store role，库存节点/库位类约束引用 capability，`warehouse_role` 迁移为 role；触发条件：出现「无库存门店」「店仓分离」「store 不能作为库存过账/补货节点」「popup 等新业态需独立表达」的明确业务需求，单独立数据迁移规格，不在 P1 切换。
   3. `store_profile`/`item_listing` 等强约束写 store profile，不写死 `location_type=warehouse`；由此 `LOC-REL-03` 与 parity 均通过 profile 校验，S1/S2 切换只改配置与数据映射。
   4. 补充 guardrail：若采用 S1，必须确保门店 warehouse 的 `Store=Yes` 语义等价字段（`warehouse_role=store`）在 UI/报表/权限上可识别；门店不得被误当成 DC/工厂（`store_dc` 仅用于允许门店或 DC 的场景如 delivery_slot，不能用于强门店字段）。
 
@@ -79,15 +79,33 @@
 
 ### 3.3 多态 location 角色约束
 
-- 头部产品用**显式类型枚举**（Oracle `LOC_TYPE=S/W`）、**仓库子类型/资产配置**（D365 warehouse site/aisle/inventory location、Store=Yes；SAP plant→storage location）表达角色；没有产品用「同一张表但关系不声明角色约束」的做法。
-- 本规格的 `location_domain.yaml` role_profiles 与 `target_constraint` 是「显式类型化」在声明式元数据层的等价物；若未来 S2 增加 `location_type='store'`，profile 表可自然扩展，不需要改 lint 逻辑。
-- Shopify 的 InventoryItem/InventoryLevel (`item×location×bin`) 与 Oracle ItemLoc、SAP plant/storage location 均显示「库存粒度 = item × location（可到 bin）」；对应本平台 `item_listing`（item×uis store）、库存台账 `inventory_balance`（item×location）、库位约束 profile `store/stock_node` 是正确的。
+- 头部产品用**显式类型/角色**（Oracle `LOC_TYPE=S/W`、D365 channel/store 与 warehouse 分离 + Store=Yes、SAP site/plant 与 storage location 分离、Shopify 带 kind 的 Location）表达角色，没有产品用「同一张表但关系不声明角色约束」的做法。
+- 本规格的 `location_domain.yaml` profile 与 `target_constraint` 是「显式类型化」在声明式元数据层的等价物；但 P1 需按 D-IPL-16 区分 role / capability / topology 三类 profile，若未来 S2 三轴分离，profile 表可自然切换，不需要改 lint 逻辑。
+- Shopify 的 InventoryItem/InventoryLevel (`item×location×bin`) 与 Oracle ItemLoc、SAP plant/storage location 均显示「库存粒度 = item × location（可到 bin）」；对应本平台 `item_listing`（item×store role）、库存台账 `inventory_balance`（item×location）、库位约束 profile `store`(role)/`stock_node`(capability) 的方向正确。
+
+### 3.4 角色 / 库存能力 / 空间拓扑应当分离
+
+**结论：应分离。** 「是不是仓/门店/popup」是业务角色（role）；「是否持库存、是否启用库区/库位、能否销售/履约/过账」是库存/WMS 能力（capability）；「处在 site/facility/zone/bin 哪层、父节点是谁」是空间拓扑（topology）。三者相互独立，不能用一个 `location_type='warehouse'` 或「store 必须是 warehouse_role」硬绑定。
+
+| 产品 | 角色（是什么） | 库存/WMS 能力（能做什么） | 拓扑/层级（在哪层） | 是否分离 |
+|---|---|---|---|---|
+| SAP S/4HANA | Site/Plant（store/DC 角色，工厂/配送中心） | Storage Location（plant 内的库存细分/库位；plant 可无库位级管理；DC/store 按需启用） | Plant→Storage Location；地址挂 plant/site | **角色与库位能力分属不同对象**（storage location 隶属于 plant 而非 plant 的类型） |
+| D365 Commerce/SCM | Channel/Store（零售渠道/门店；Store=Yes 只是 Warehouse 的零售属性） | Warehouse + Site + Aisle + Inventory Location（默认收货/发货/退货位等库存设施能力） | Site→Warehouse→Aisle→Inventory Location；store↔warehouse 可 1:1 映射 | **渠道/门店角色与库存设施实体分离**，映射是显式配置而非类型等同 |
+| Shopify | Location 可为 retail store / warehouse / popup / dropshipper / App | InventoryItem×Location 库存、InventoryLocationItem、bins（inventoryBinItems）；location 可只履约不存货等 | Location→bins； fulfillment 由 location 能力决定 | **kind 与库存/bins 能力分离** |
+| Odoo | 门店/POS/warehouse 配置是不同的业务配置 | `stock.location` usage（internal/external/transit/inventory 等）表示库存流转能力 | `stock.warehouse` 配置包裹默认 location 树（WH/Stock 等），location 可父子分层 | **配置/角色、location usage 能力、层级分离** |
+| Oracle RMS | Location 类型 Store(S)/Warehouse(W)/Finisher(E)；Store 与 Warehouse 交易能力不同（Warehouse 不能销售/变价） | 库存/收发/盘点等交易能力部分按类型内置；storeholding 是 location/item_loc 数据 | Store 挂 District/Region/…；Warehouse 可在组织树；ItemLoc 按 item×location | 较早期单体模型：类型与能力部分耦合（正好说明本平台 S1 是同类合流老模型，不宜作为多业态终态） |
+
+**对本平台的落地结论（写入规格 D-IPL-16）**：
+1. **P1 零 DDL 兼容**：`location_type='warehouse'` 只能解释为「facility 级且可承载库存结构的拓扑/能力载体」，不是业务角色“仓库”；业务角色由 `warehouse_role`（store/dc/plant/storage）承载。`zone/bin` 是拓扑/库位能力，`site` 是场地拓扑，`supplier_site/transit` 是外部/虚拟特殊角色。
+2. **P1 profile 分类**：`role_profiles` 内按语义分 role（store/store_dc/plant/site/supplier_site/transit）、capability（stock_node/stock_tree/bin/zone_bin）、usage/topology（warehouse 作为 facility 载体、workplace/delivery_destination/tree_parent/serial_tracked）；禁止把 capability 约束当 role 约束，禁止用 `location_type=warehouse` 推断“仓库角色”。
+3. **已知缺口**：popup 无角色值（当前只能临时映射为 store 类门店仓）；「无库存门店」「无 bin 仓库」「店仓分离」无法在 P1 表达；`warehouse_role_requires_warehouse` 是 S1 兼容守卫，不是行业规则。
+4. **S2 目标**：一次性拆成 `location_role`（角色）+ capability 配置（`stock_managed`/`bin_managed`/sellable/fulfillable 等）+ `node_level`/parent 规则（拓扑）；store/popup 是 facility 级 role，可按 capability 决定是否持库存/启用 bins；warehouse 是 role 且可用 capability=bin_managed false 表达无库位仓/堆场；供应商/在途为外部/虚拟角色。原「仅加 location_type='store'」方案作废，避免再次把角色塞进拓扑/能力枚举。
 
 ---
 
 ## 4. 规格修订落点（已合入主规格）
 
-1. 主规格摘要/§2.2/§3 增加：store 建模为平台选定 S1（store-as-warehouse，D365 式 1:1），非行业普适；补充 D-IPL-15（S1 vs S2 演进条件与配置化切换要求）。
+1. 主规格摘要/§2.2/§3 增加：store 建模为平台选定 S1（store-as-warehouse，D365 式 1:1），非行业普适；补充 D-IPL-15（S1 vs S2 演进条件与配置化切换要求）与 D-IPL-16（role / capability / topology 三轴分离，含 P1 兼容映射与 S2 目标）。
 2. 主规格 §9 行业口径校准改写为基于本研究的对照表，并链接本研究。
 3. 附录 A `store` profile 标注「S1 平台决策；若切 S2 改为 location_type=store」；附录 B 分组按 S1 保持；实施时禁止在 Python/守卫/parity 中绕过 profile 硬编码 store=warehouse。
 4. 其余 ITEM-BND-01..05 / LOC-REL-01..06 规则与任务维持不变（item/product 方案 B+ 得到头部产品印证）。
