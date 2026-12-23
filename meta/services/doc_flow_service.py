@@ -1820,7 +1820,7 @@ class DocFlowService:
             raise DocFlowServiceError(
                 "DOC_FLOW_METRIC_INVALID", "请求体必须是 JSON 对象", 400)
         data = dict(payload)
-        current = _current_tenant_id()
+        current = _current_tenant_id() or 1
         raw = data.get("tenant_id")
         if raw in (None, ""):
             data["tenant_id"] = current
@@ -1980,9 +1980,11 @@ class DocFlowService:
         if not isinstance(sources, list):
             sources = []
         if orig_edge_id:
+            tenant_id = _current_tenant_id() or 1
             rows = self.app_ds.execute(
                 "SELECT source_id, source_item, quantity FROM doc_flow_edges "
-                "WHERE id = ?", (orig_edge_id,)).fetchall()
+                "WHERE id = ? AND tenant_id = ?",
+                (orig_edge_id, tenant_id)).fetchall()
             if not rows:
                 raise DocFlowServiceError(
                     "DOC_FLOW_REVERSAL_ANCHOR_MISSING",

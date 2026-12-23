@@ -59,3 +59,8 @@ def legacy_rule_base(rule_id: Any) -> str:
         if marker in text:
             return text.split(marker, 1)[0]
     return text
+
+
+def legacy_red_prefix(edge_id: Any) -> str:
+    """legacy 红字子边 derive_key 前缀（唯一形态定义）。"""
+    return "red:{0}:".format(_text(edge_id))

@@ -545,7 +545,15 @@ async function loadReversalPreview() {
       quantity: qty
     }
     payload.rule_id = selectedAdjustRule.value?.rule_id || selectedEdge.value?.rule_id
-    if (!payload.rule_id) delete payload.rule_id
+    if (payload.rule_id) {
+      const kind = selectedAdjustRule.value?.edge_kind || selectedEdge.value?.edge_kind
+      if (kind) payload.edge_kind = kind
+    }
+    if (force.value) {
+      payload.force = true
+      const trimmed = String(reason.value || '').trim()
+      if (trimmed) payload.reason = trimmed
+    }
     const data = await reversalPreview(payload)
     preview.value = data || null
     if (data) {
@@ -680,6 +688,12 @@ watch(tier, () => {
 watch(quantity, () => {
   preview.value = null
   applyResult.value = null
+})
+
+watch([force, reason, selectedAdjustRuleId], () => {
+  preview.value = null
+  applyResult.value = null
+  applyError.value = null
 })
 
 defineExpose({

@@ -386,6 +386,18 @@ def _edges_view() -> Any:
         data = service.list_edges(**kwargs)
     except DocFlowServiceError as error:
         return _fail(error.code, error.message, error.status)
+    if kwargs.get('edge_ids'):
+        # [S9 补充] edge_ids 精确查询无法在查询前按 BO 鉴权：逐边按源/目标对象过滤
+        items = []
+        for item in (data.get('items') or []):
+            denied = _forbidden(item.get('source_bo'))
+            if denied is None:
+                denied = _forbidden(item.get('target_bo'))
+            if denied is None:
+                items.append(item)
+        data = dict(data)
+        data['items'] = items
+        data['total'] = len(items)
     return _ok(data)
 
 
