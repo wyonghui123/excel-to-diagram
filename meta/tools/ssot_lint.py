@@ -94,6 +94,7 @@ DOMAIN_PACKS: Dict[str, DomainPack] = {
         id='org',
         module='meta.tools.metadata_model_lint',
         rules=('L-M1', 'L-M2', 'L-M3', 'L-M4', 'L-M5', 'L-M6', 'L-M7', 'L-M8',
+               'L-M9', 'L-M10',
                'ORG-REL-01', 'ORG-REL-02', 'ORG-REL-03', 'ORG-REL-04', 'ORG-REL-05'),
         runner='_run_org_pack',
         inputs='schema',
@@ -118,10 +119,21 @@ DOMAIN_PACKS: Dict[str, DomainPack] = {
         inputs='root',
         description='物品/产品边界与多态位置引用契约 lint',
     ),
+    'masterdata_target': DomainPack(
+        id='masterdata_target',
+        module='meta.core.masterdata_target_contract',
+        rules=('MD-TARGET-01', 'MD-TARGET-02', 'MD-TARGET-03',
+               'MD-TARGET-04', 'MD-TARGET-05',
+               'MD-DEP-01', 'MD-DEP-02', 'MD-DEP-03'),
+        runner='_run_masterdata_target_pack',
+        inputs='root',
+        description='主数据引用目标治理与反向交易依赖契约 lint',
+    ),
 }
 
 #: 平台必需域 pack（删除注册项即失败）
-REQUIRED_PACK_IDS: Tuple[str, ...] = ('org', 'identity', 'item_location')
+REQUIRED_PACK_IDS: Tuple[str, ...] = ('org', 'identity', 'item_location',
+                                      'masterdata_target')
 
 #: 规则元数据必填键（MD-META-05）
 RULE_META_REQUIRED: Tuple[str, ...] = ('severity', 'owner', 'source')
@@ -138,6 +150,7 @@ FAST_DELEGATE_HOOKS = {
     'uid_type_codes': 'uid-type-codes-drift',
     'party_merge_registry': 'party-merge-registry',
     'legacy_registry': 'legacy-registry',
+    'masterdata_target': 'masterdata-target',
 }
 ARTIFACT_REQUIRED_KEYS: Tuple[str, ...] = (
     'path', 'inputs', 'generator', 'check', 'owner',
@@ -712,6 +725,17 @@ def _run_item_location_pack(root: Path) -> Dict[str, Any]:
     }
 
 
+def _run_masterdata_target_pack(root: Path) -> Dict[str, Any]:
+    """[MD-TARGET P0-2] masterdata_target 域 pack（单实现 meta.core.masterdata_target_contract）。"""
+    from meta.core import masterdata_target_contract as mtd
+    result = mtd.check_pack(root)
+    return {
+        'ok': bool(result.get('ok')),
+        'summary': dict(result.get('summary') or {}),
+        'issues': list(result.get('issues') or ()),
+    }
+
+
 def item_location_parity_check(root: Path) -> Dict[str, Any]:
     """[ITEM-LOC P0-6] 声明元数据驱动的派生只读数据审计（无手写重复 SQL）。"""
     started = time.monotonic()
@@ -966,6 +990,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument('--skip', default='', help='跳过的 pack/check id（逗号分隔）')
     parser.add_argument('--fast', action='store_true',
                         help='快速模式：跳过生成物子进程检查（由专属 hook 拦截）')
+    parser.add_argument('--strict', action='store_true',
+                        help='严格模式（与默认全量口径一致，保留以兼容 spec 命令）')
     parser.add_argument('--json', action='store_true', help='stdout 输出 JSON 报告')
     parser.add_argument('--out', default=None, help='将 JSON 报告写入文件')
     args = parser.parse_args(argv)

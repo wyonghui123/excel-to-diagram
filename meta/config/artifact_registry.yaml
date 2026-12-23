@@ -115,3 +115,27 @@ artifacts:
     runtime_consumed: false
     readonly: true
     precommit_hook: state-field-matrix-drift
+
+  - path: meta/generated/masterdata_target_graph.json
+    inputs:
+      - meta/schemas/*.yaml
+      - meta/config/masterdata_target_domain.yaml
+      - meta/config/location_domain.yaml
+    generator: python -m meta.tools.masterdata_target_contract --emit-graph
+    check: python -m meta.tools.masterdata_target_contract --check
+    owner: masterdata-governance
+    runtime_consumed: false
+    readonly: true
+    precommit_hook: masterdata-target
+
+  - path: meta/generated/masterdata_target_report.json
+    inputs:
+      - meta/schemas/*.yaml
+      - meta/config/masterdata_target_domain.yaml
+      - meta/config/location_domain.yaml
+    generator: python -m meta.tools.masterdata_target_contract --emit-report
+    check: python -m meta.tools.masterdata_target_contract --check
+    owner: masterdata-governance
+    runtime_consumed: false
+    readonly: true
+    precommit_hook: masterdata-target

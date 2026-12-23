@@ -405,3 +405,9 @@ ui_view_config:
         label: 基本信息
         type: fields
         fields: [code, name, category_group, parent_id, is_receipt_required, is_allow_personal_expense, is_prepaid, is_mileage, is_per_diem, default_account_code, status, sort_order]
+
+master_data_profile:
+  kind: configuration
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant

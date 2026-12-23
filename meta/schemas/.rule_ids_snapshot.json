@@ -1086,6 +1086,7 @@
   "purchase_order_schedule:deletion:restrict",
   "purchase_pricing_determination:deletion:restrict",
   "purchase_pricing_determination:validations:base_date_range_order",
+  "qualification_category:deletion:restrict",
   "qualification_def:deletion:restrict",
   "qualification_evidence:deletion:restrict",
   "qualification_holding:deletion:restrict",

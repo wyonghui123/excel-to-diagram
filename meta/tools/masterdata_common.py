@@ -25,7 +25,7 @@ from meta.governance.baseline import (
 CONTRACT_VERSION = _runtime.CONTRACT_VERSION
 SEVERITIES = _runtime.SEVERITIES
 REQUIRED_ISSUE_KEYS = _runtime.REQUIRED_ISSUE_KEYS
-BASELINE_SEGMENTS = ('gate', 'hardcode', 'lint', 'seed')
+BASELINE_SEGMENTS = ('gate', 'hardcode', 'lint', 'seed', 'masterdata_target')
 MGI_SPEC = 'docs/specs/spec-masterdata-governance-infra-2026-12-21.md'
 MASTERDATA_BASELINE_SPEC = BaselineSpec(
     path='meta/config/masterdata_baselines.yaml',

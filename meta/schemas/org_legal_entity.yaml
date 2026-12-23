@@ -41,6 +41,15 @@ view_definition: |
   FROM orgs o
   WHERE o.org_kind = 'legal_entity'
 
+system_object:
+  role: derived_view
+  derived_from: org
+  constraint:
+    field: org_kind
+    value: legal_entity
+  owner: masterdata.organization
+  reason: "orgs 的 legal_entity 切片视图，只读候选面，不可写"
+
 # [F1 §7.1-4] 只读面：面不含写动作（仅 read / list）；auto_crud 关闭
 import_export:
   auto_crud: false

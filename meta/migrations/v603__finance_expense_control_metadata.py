@@ -579,6 +579,15 @@ PERMISSION_SEED: List[Tuple[str, str]] = [
 ]
 PERMISSION_CODES: Tuple[str, ...] = tuple(code for code, _name in PERMISSION_SEED)
 
+#: MG-04 静态权限码声明：与 PERMISSION_SEED 等价（后者由 _PERMISSION_SOURCES 动态拼接，
+#: 静态扫描看不到字面量）。expense_category 已纳管为参考主数据，需在此显式声明。
+EXPLICIT_PERMISSION_CODES: Tuple[str, ...] = (
+    'expense_category:create',
+    'expense_category:read',
+    'expense_category:update',
+    'expense_category:delete',
+)
+
 #: 编号序列（与 YAML seeds.numbering 一致）
 SEQUENCES: Tuple[Tuple[str, str, str, str, int, str, str], ...] = (
     ('EXP_STD', '费用报销单编号', 'EXP-{DATE:yyyymm}-{SEQ:5}', 'created_at', 1, 'error',

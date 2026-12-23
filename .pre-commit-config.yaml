@@ -212,6 +212,14 @@ repos:
         files: ^(meta/schemas/.*\.ya?ml|meta/generated/state_field_matrix\.yaml|meta/tools/gen_state_field_matrix\.py)$
         stages: [pre-commit]
 
+      - id: masterdata-target
+        name: Masterdata target graph/report drift
+        entry: python -m meta.tools.masterdata_target_contract --check
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|meta/config/(masterdata_target_domain|location_domain|masterdata_baselines)\.yaml|meta/generated/masterdata_target_(graph|report)\.json|meta/(core|tools)/masterdata_target_contract\.py)$
+        stages: [pre-commit]
+
       # 8b. UI 视图配置校验（F4）：结构 / widget 词表 / 字段引用
       - id: ui-view-config
         name: UI view config (validate)
@@ -231,7 +239,7 @@ repos:
         entry: python -m meta.tools.ssot_lint --fast
         language: system
         pass_filenames: false
-        files: ^(meta/schemas/.*\.ya?ml|meta/config/(org|identity)_domain\.yaml|meta/config/artifact_registry\.yaml|meta/generated/.*|meta/core/(org_domain|org_guards|guard_registry|transition_engine|yaml_loader|declaration_(schema|consumers)|legacy_registry|relation_contract|schema_generator)\.py|meta/core/interceptors/declarative_guard_interceptor\.py|meta/tools/(ssot_lint|metadata_model_lint|org_model_lint|validate_ui_view_config|declaration_gate|org_domain|masterdata_relation_lint|legacy_registry)\.py|meta/migrations/v\d+__.*(enums|employee_master).*\.py)$
+        files: ^(meta/schemas/.*\.ya?ml|meta/config/(org|identity)_domain\.yaml|meta/config/(masterdata_target_domain|location_domain|masterdata_baselines)\.yaml|meta/config/artifact_registry\.yaml|meta/generated/.*|meta/core/(org_domain|org_guards|guard_registry|transition_engine|yaml_loader|declaration_(schema|consumers)|legacy_registry|relation_contract|schema_generator|masterdata_target_contract)\.py|meta/core/interceptors/declarative_guard_interceptor\.py|meta/tools/(ssot_lint|metadata_model_lint|org_model_lint|validate_ui_view_config|declaration_gate|org_domain|masterdata_relation_lint|legacy_registry|masterdata_target_contract)\.py|meta/migrations/v\d+__.*(enums|employee_master).*\.py)$
         stages: [pre-commit]
 
       # 9. docs/specs 索引重生（438 篇；只在 specs 变更时跑，约 0.3s）

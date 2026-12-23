@@ -262,7 +262,7 @@ def test_artifact_registry_hooks_wired_for_all_generated_files():
     result = ssot_lint.collect_artifact_report(root)
     assert result['ok'] is True, result['errors']
     assert result.get('unwired') == []
-    assert len(result['entries']) == 10
+    assert len(result['entries']) == 12
     config = (root / '.pre-commit-config.yaml').read_text(encoding='utf-8')
     for entry in result['entries']:
         hook = entry.get('precommit_hook')

@@ -395,6 +395,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'purchase_order_schedules',
     'purchase_orders',
     'purchase_pricing_determinations',
+    'qualification_categories',
     'qualification_defs',
     'qualification_evidences',
     'qualification_holdings',
@@ -422,7 +423,6 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'receipts',
     'recertification_tasks',
     'recruiting_requisitions',
-    'regions',
     'relationships',
     'repatriation_plans',
     'requisition_lines',
@@ -621,5 +621,6 @@ SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
 
 SCHEMA_SHARED_TABLES = frozenset({  # tenancy: shared（需 tenancy_reason）
     'reason_codes',
+    'regions',
     'stock_segment_stocking_policies',
 })

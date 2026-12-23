@@ -27,11 +27,12 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from meta.tools import masterdata_common as common
 
-ALL_CHECKS = ('MG-01', 'MG-02', 'MG-03', 'MG-04', 'MG-05', 'MG-06', 'MG-07')
+ALL_CHECKS = ('MG-01', 'MG-02', 'MG-03', 'MG-04', 'MG-05', 'MG-06', 'MG-07',
+              'MG-08')
 _SPEC = 'docs/specs/spec-masterdata-governance-infra-2026-12-21.md §4.2'
 _SEGMENT_BY_CHECK = {
     'MG-03': 'seed', 'MG-06': 'gate', 'MG-05': 'gate',
-    'MG-04': 'gate', 'MG-07': 'hardcode',
+    'MG-04': 'gate', 'MG-07': 'hardcode', 'MG-08': 'masterdata_target',
 }
 
 
@@ -399,6 +400,24 @@ def _check_mg07(root: Path,
     return common.skipped_check('MG-07', 'hardcode scan 未返回 MG-07 结果')
 
 
+# --------------------------------------------------------------------------- MG-08
+def _check_mg08(root: Path) -> Dict[str, Any]:
+    """MG-08 仅聚合 masterdata_target pack 输出（规则实现单一真源）。"""
+    from meta.core import masterdata_target_contract as mtd
+    result = mtd.check_pack(root)
+    issues: List[Dict[str, Any]] = []
+    for item in result.get('issues') or ():
+        entry = dict(item)
+        entry.setdefault('check_id', 'MG-08')
+        entry.setdefault('rule_id', entry.get('rule') or 'MD-TARGET')
+        entry.setdefault('status',
+                         'fail' if entry.get('severity') == 'ERROR' else 'warn')
+        issues.append(entry)
+    ok = bool(result.get('ok'))
+    return {'id': 'MG-08', 'status': 'pass' if ok else 'fail', 'ok': ok,
+            'reason': '', 'issues': issues}
+
+
 def run_meta_gate(
         root: Optional[Path] = None,
         *,
@@ -415,7 +434,7 @@ def run_meta_gate(
     if unknown:
         issue = common.make_issue(
             'MGI-CHECK', '未知检查 ID: %s（合法值：%s）' % (unknown, ','.join(ALL_CHECKS)),
-            check_id='CONFIG', file='', fix_hint='--check 仅允许 MG-01..MG-07',
+            check_id='CONFIG', file='', fix_hint='--check 仅允许 MG-01..MG-08',
             spec_ref=_SPEC, baseline_key='CONFIG|unknown|%s|' % ','.join(unknown))
         return common.build_report(
             'masterdata_meta_gate', root, [], extra_issues=[issue],
@@ -472,6 +491,8 @@ def run_meta_gate(
                      'reason': check.get('reason') or '', 'issues': flagged}
         elif check_id == 'MG-07':
             check = _check_mg07(root, changed)
+        elif check_id == 'MG-08':
+            check = _check_mg08(root)
         else:  # pragma: no cover - unknown 已前置拦截
             check = common.skipped_check(check_id, 'unhandled')
         results.append(check)
@@ -487,6 +508,10 @@ def run_meta_gate(
     growth_issues, growth_status = common.growth_issues(root, base, baselines)
     extra_issues.extend(growth_issues)
     for segment in common.BASELINE_SEGMENTS:
+        # masterdata_target 段的 stale 校验由 pack 内部完成（check_pack），
+        # 未选中 MG-08 时也不得误判整段为 stale。
+        if segment == 'masterdata_target':
+            continue
         extra_issues.extend(common.stale_baseline_issues(
             baselines.get(segment) or [], matched_by_segment[segment],
             segment=segment, strict=strict))
@@ -510,12 +535,12 @@ def run_meta_gate(
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description='MG-01..MG-07 主数据专项元数据契约门禁')
+    parser = argparse.ArgumentParser(description='MG-01..MG-08 主数据专项元数据契约门禁')
     parser.add_argument('--root', default='')
     parser.add_argument('--changed-only', action='store_true')
     parser.add_argument('--base', default='HEAD')
     parser.add_argument('--json', nargs='?', const='-', default='')
-    parser.add_argument('--check', default='', help='逗号分隔：MG-01..MG-07')
+    parser.add_argument('--check', default='', help='逗号分隔：MG-01..MG-08')
     parser.add_argument('--strict', action='store_true')
     args = parser.parse_args(argv)
     try:

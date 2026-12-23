@@ -1,0 +1,257 @@
+# 资质品类 (Qualification Category) — 供应商资质范围品类（参考主数据）
+# 依据: docs/specs/spec-masterdata-target-dependency-2026-12-23.md §附录 C
+# 定位: supplier_qualifications.category_id 的引用目标，替代此前悬空的 category 引用。
+# 边界: 仅承载资质范围字典（编码/名称/状态/排序），不含供应商资质结论事实。
+
+id: qualification_category
+name: 资质品类
+table_name: qualification_categories
+display_name_field: name
+description: 供应商资质范围品类（参考主数据）
+aspects: [audit_aspect]
+tenancy: tenant
+
+authorization:
+  check: true
+  permissions:
+    read: qualification_category:read
+    list: qualification_category:list
+    create: qualification_category:create
+    update: qualification_category:update
+    delete: qualification_category:delete
+
+semantics:
+  meaning: 资质品类
+  category: core_entity
+  business_key: [code]
+  display_name_field: name
+  aliases:
+    - 资质品类
+    - 资质范围
+    - Qualification Category
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on:
+    - table: supplier_qualifications
+      foreign_key: category_id
+      message: 该资质品类仍被供应商资质引用，请先解除引用后再删除
+  cascade_delete: []
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude: [id, created_at, updated_at]
+  delete:
+    enabled: true
+    fields: business_only
+    exclude: [id, created_at, updated_at]
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: code
+    name: 品类编码
+    type: string
+    db_column: code
+    required: true
+    unique: true
+    max_length: 32
+    description: 资质品类唯一编码（租户内唯一）
+    semantics:
+      meaning: 资质品类业务代码
+      business_key: true
+      immutable: true
+      data_category: code
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 10
+
+  - id: name
+    name: 品类名称
+    type: string
+    db_column: name
+    required: true
+    max_length: 100
+    description: 资质品类展示名
+    semantics:
+      meaning: 资质品类显示名称
+      display_name: true
+      searchable: true
+    ui:
+      widget: input
+      fieldGroup: 基本信息
+      fieldGroupPosition: 20
+
+  - id: description
+    name: 描述
+    type: text
+    db_column: description
+    nullable: true
+    description: 资质品类说明
+    semantics:
+      meaning: 资质品类详细说明
+      searchable: true
+    ui:
+      widget: textarea
+      rows: 3
+      fieldGroup: 基本信息
+      fieldGroupPosition: 30
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    max_length: 16
+    default: active
+    description: 启用状态（active / inactive）
+    enum_values:
+      - value: active
+        label: 启用
+        category: active
+        is_initial: true
+      - value: inactive
+        label: 停用
+        category: inactive
+    value_help:
+      source:
+        type: enum
+        enum_type_id: qualification_category_status
+        sort_by: sort_order
+      behavior:
+        validation: true
+        binding_strength: strict
+        multiple: false
+      presentation:
+        result_type: dropdown
+    semantics:
+      meaning: 资质品类启用状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+      fieldGroup: 基本信息
+      fieldGroupPosition: 40
+
+  - id: sort_order
+    name: 排序
+    type: integer
+    db_column: sort_order
+    required: true
+    default: 100
+    description: 排序序号（升序）
+    semantics:
+      meaning: 排序序号
+      filterable: true
+      filter_type: number
+    ui:
+      widget: number
+      fieldGroup: 基本信息
+      fieldGroupPosition: 50
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    description: 创建时间
+    semantics:
+      meaning: 记录创建时间
+      audit_field: true
+
+  - id: updated_at
+    name: 更新时间
+    type: datetime
+    db_column: updated_at
+    description: 更新时间
+    semantics:
+      meaning: 记录更新时间
+      audit_field: true
+
+indexes:
+  - fields: [code]
+    unique: true
+    name: uq_qualification_category_code
+  - fields: [status]
+    name: idx_qualification_category_status
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: page
+    title: 资质品类
+    columns:
+      - field: code
+        width: 150
+        sortable: true
+      - field: name
+        width: 200
+        sortable: true
+      - field: status
+        width: 90
+        filterable: true
+        filter_type: select
+      - field: sort_order
+        width: 90
+    searchFields: [code, name]
+    actions:
+      - id: create
+        label: 新建资质品类
+        icon: plus
+        type: primary
+        permission: qualification_category:create
+    defaultSort:
+      field: sort_order
+      order: asc
+  form:
+    title: 资质品类
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [code, name]
+          - fields: [status, sort_order]
+      - title: 描述
+        columns:
+          - fields: [description]
+  detail:
+    layout: tabs
+    title: "{record.name} 详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [code, name, description, status, sort_order]
+
+category_config:
+  create_permission: qualification_category:create
+  update_permission: qualification_category:update
+  delete_permission: qualification_category:delete
+  owner_auto_permission: false
+
+master_data_profile:
+  kind: reference
+  domain: quality
+  owner: masterdata.quality
+  sharing: tenant

@@ -1,0 +1,2699 @@
+{
+  "classification_counts": {
+    "exemption": 0,
+    "master_data": 117,
+    "system_object": 3,
+    "unclassified": 499
+  },
+  "evidence_snapshots": [
+    {
+      "expires_on": "2027-06-30",
+      "id": "sq_to_revoke_process",
+      "relation": "supplier_qualification_to_revoke_process",
+      "source_object": "supplier_qualification",
+      "target": "supplier_lifecycle_process"
+    },
+    {
+      "expires_on": "2027-06-30",
+      "id": "sq_to_source_process",
+      "relation": "supplier_qualification_to_source_process",
+      "source_object": "supplier_qualification",
+      "target": "supplier_lifecycle_process"
+    }
+  ],
+  "exemptions": [],
+  "expiring": [],
+  "generated_by": "meta/core/masterdata_target_contract.py",
+  "generated_on": "2026-12-23",
+  "open_windows": [],
+  "schema_version": 1,
+  "spec": "docs/specs/spec-masterdata-target-dependency-2026-12-23.md §4.5",
+  "unclassified_targets": [
+    {
+      "inbound": [
+        {
+          "relation": "absence_plan_to_accrual_rule",
+          "source": "absence_plan"
+        }
+      ],
+      "object": "absence_accrual_rule"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "absence_ledger_to_plan",
+          "source": "absence_ledger"
+        },
+        {
+          "relation": "absence_request_to_plan",
+          "source": "absence_request"
+        }
+      ],
+      "object": "absence_plan"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "absence_request_to_reason",
+          "source": "absence_request"
+        }
+      ],
+      "object": "absence_reason"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "absence_certification_to_request",
+          "source": "absence_certification"
+        },
+        {
+          "relation": "absence_request_day_to_request",
+          "source": "absence_request_day"
+        }
+      ],
+      "object": "absence_request"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "absence_plan_to_absence_type",
+          "source": "absence_plan"
+        },
+        {
+          "relation": "absence_reason_to_absence_type",
+          "source": "absence_reason"
+        },
+        {
+          "relation": "absence_request_to_absence_type",
+          "source": "absence_request"
+        }
+      ],
+      "object": "absence_type"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "allocation_result_to_allocation_rule",
+          "source": "allocation_result"
+        }
+      ],
+      "object": "allocation_rule"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "org_member_to_source_assignment",
+          "source": "org_member"
+        }
+      ],
+      "object": "assignment"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "contract_template_version_to_attachment",
+          "source": "contract_template_version"
+        },
+        {
+          "relation": "contract_version_to_attachment",
+          "source": "contract_version"
+        },
+        {
+          "relation": "expense_claim_line_to_attachment",
+          "source": "expense_claim_line"
+        },
+        {
+          "relation": "supplier_form_answer_to_attachment",
+          "source": "supplier_form_answer"
+        }
+      ],
+      "object": "attachment"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "attendance_daily_result_to_group",
+          "source": "attendance_daily_result"
+        },
+        {
+          "relation": "attendance_exception_appeal_to_group",
+          "source": "attendance_exception_appeal"
+        },
+        {
+          "relation": "attendance_group_member_to_group",
+          "source": "attendance_group_member"
+        },
+        {
+          "relation": "attendance_makeup_request_to_group",
+          "source": "attendance_makeup_request"
+        },
+        {
+          "relation": "attendance_payroll_input_to_group",
+          "source": "attendance_payroll_input"
+        },
+        {
+          "relation": "attendance_punch_record_to_group",
+          "source": "attendance_punch_record"
+        },
+        {
+          "relation": "attendance_schedule_to_group",
+          "source": "attendance_schedule"
+        },
+        {
+          "relation": "attendance_shift_pattern_to_group",
+          "source": "attendance_shift_pattern"
+        }
+      ],
+      "object": "attendance_group"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "attendance_payroll_input_line_to_batch",
+          "source": "attendance_payroll_input_line"
+        },
+        {
+          "relation": "payroll_result_batch_to_attendance_input",
+          "source": "payroll_result_batch"
+        },
+        {
+          "relation": "piece_rate_warning_to_batch",
+          "source": "piece_rate_warning"
+        }
+      ],
+      "object": "attendance_payroll_input"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "benefit_contribution_to_input_line",
+          "source": "benefit_contribution"
+        }
+      ],
+      "object": "attendance_payroll_input_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "attendance_makeup_request_to_punch_record",
+          "source": "attendance_makeup_request"
+        }
+      ],
+      "object": "attendance_punch_record"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "attendance_group_to_punch_rule",
+          "source": "attendance_group"
+        }
+      ],
+      "object": "attendance_punch_rule"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "absence_request_day_to_schedule",
+          "source": "absence_request_day"
+        },
+        {
+          "relation": "attendance_daily_result_to_schedule",
+          "source": "attendance_daily_result"
+        },
+        {
+          "relation": "attendance_shift_swap_to_source_schedule",
+          "source": "attendance_shift_swap"
+        },
+        {
+          "relation": "attendance_shift_swap_to_target_schedule",
+          "source": "attendance_shift_swap"
+        }
+      ],
+      "object": "attendance_schedule"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "attendance_schedule_to_pattern",
+          "source": "attendance_schedule"
+        }
+      ],
+      "object": "attendance_shift_pattern"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "attendance_group_to_work_time_system",
+          "source": "attendance_group"
+        }
+      ],
+      "object": "attendance_work_time_system"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "attribute_scope_to_attribute_definition",
+          "source": "attribute_scope"
+        },
+        {
+          "relation": "batch_attribute_value_to_attribute_definition",
+          "source": "batch_attribute_value"
+        },
+        {
+          "relation": "item_attribute_value_to_attribute",
+          "source": "item_attribute_value"
+        },
+        {
+          "relation": "party_attribute_value_to_attribute_definition",
+          "source": "party_attribute_value"
+        }
+      ],
+      "object": "attribute_definition"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "audit_log",
+          "source": "change_event"
+        }
+      ],
+      "object": "audit_log"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "batch_to_parent",
+          "source": "batch"
+        },
+        {
+          "relation": "batch_attribute_value_to_batch",
+          "source": "batch_attribute_value"
+        },
+        {
+          "relation": "handling_unit_item_to_batch",
+          "source": "handling_unit_item"
+        },
+        {
+          "relation": "inventory_adjustment_line_to_batch",
+          "source": "inventory_adjustment_line"
+        },
+        {
+          "relation": "inventory_balance_to_batch",
+          "source": "inventory_balance"
+        },
+        {
+          "relation": "inventory_count_line_to_batch",
+          "source": "inventory_count_line"
+        },
+        {
+          "relation": "inventory_issue_line_to_batch",
+          "source": "inventory_issue_line"
+        },
+        {
+          "relation": "inventory_lock_to_batch",
+          "source": "inventory_lock"
+        },
+        {
+          "relation": "inventory_reservation_to_batch",
+          "source": "inventory_reservation"
+        },
+        {
+          "relation": "inventory_transaction_to_batch",
+          "source": "inventory_transaction"
+        },
+        {
+          "relation": "serial_number_to_batch",
+          "source": "serial_number"
+        },
+        {
+          "relation": "serial_transaction_to_batch_from",
+          "source": "serial_transaction"
+        },
+        {
+          "relation": "serial_transaction_to_batch_to",
+          "source": "serial_transaction"
+        },
+        {
+          "relation": "store_stock_clearance_line_to_batch",
+          "source": "store_stock_clearance_line"
+        }
+      ],
+      "object": "batch"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "batch_to_attribute_value",
+          "source": "batch"
+        }
+      ],
+      "object": "batch_attribute_value"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "benefit_contribution_to_enrollment",
+          "source": "benefit_contribution"
+        },
+        {
+          "relation": "benefit_enrollment_dependent_to_enrollment",
+          "source": "benefit_enrollment_dependent"
+        }
+      ],
+      "object": "benefit_enrollment"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "benefit_enrollment_to_window",
+          "source": "benefit_enrollment"
+        }
+      ],
+      "object": "benefit_enrollment_window"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "rel_to_source_bo",
+          "source": "relationship"
+        },
+        {
+          "relation": "rel_to_target_bo",
+          "source": "relationship"
+        },
+        {
+          "relation": "sm_to_business_objects",
+          "source": "service_module"
+        }
+      ],
+      "object": "business_object"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "pricing_determination_to_calc_procedure",
+          "source": "pricing_determination"
+        },
+        {
+          "relation": "sales_order_to_pricing_procedure",
+          "source": "sales_order"
+        },
+        {
+          "relation": "sales_quotation_to_pricing_procedure",
+          "source": "sales_quotation"
+        }
+      ],
+      "object": "calc_procedure"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "adjustment_to_result",
+          "source": "adjustment"
+        }
+      ],
+      "object": "calc_result"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "calibration_placement_to_session",
+          "source": "calibration_placement"
+        }
+      ],
+      "object": "calibration_session"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "candidate_to_duplicate",
+          "source": "candidate"
+        },
+        {
+          "relation": "job_application_to_candidate",
+          "source": "job_application"
+        },
+        {
+          "relation": "offer_to_candidate",
+          "source": "offer"
+        }
+      ],
+      "object": "candidate"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "channel_after_sale_linked_case",
+          "source": "channel_after_sale"
+        },
+        {
+          "relation": "work_order_to_source_case",
+          "source": "work_order"
+        }
+      ],
+      "object": "case"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "event",
+          "source": "notification_delivery"
+        }
+      ],
+      "object": "change_event"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "subscription",
+          "source": "notification_delivery"
+        }
+      ],
+      "object": "change_subscription"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "channel_after_sale_raw",
+          "source": "channel_after_sale"
+        }
+      ],
+      "object": "channel_order_raw"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "channel_settlement_line_bill",
+          "source": "channel_settlement_line"
+        }
+      ],
+      "object": "channel_settlement_bill"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "channel_after_sale_shop",
+          "source": "channel_after_sale"
+        },
+        {
+          "relation": "channel_inbound_event_shop",
+          "source": "channel_inbound_event"
+        },
+        {
+          "relation": "channel_listing_shop",
+          "source": "channel_listing"
+        },
+        {
+          "relation": "channel_order_ext_shop",
+          "source": "channel_order_ext"
+        },
+        {
+          "relation": "channel_order_raw_shop",
+          "source": "channel_order_raw"
+        },
+        {
+          "relation": "channel_settlement_bill_shop",
+          "source": "channel_settlement_bill"
+        },
+        {
+          "relation": "member_identity_shop",
+          "source": "member_identity"
+        }
+      ],
+      "object": "channel_shop"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "configuration_to_reused_from",
+          "source": "configuration"
+        },
+        {
+          "relation": "configuration_component_to_child_configuration",
+          "source": "configuration_component"
+        },
+        {
+          "relation": "configuration_component_to_configuration",
+          "source": "configuration_component"
+        },
+        {
+          "relation": "configuration_value_to_configuration",
+          "source": "configuration_value"
+        },
+        {
+          "relation": "purchase_order_line_to_configuration",
+          "source": "purchase_order_line"
+        },
+        {
+          "relation": "sales_order_line_to_configuration",
+          "source": "sales_order_line"
+        }
+      ],
+      "object": "configuration"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "consignment_consumption_line_to_header",
+          "source": "consignment_consumption_line"
+        }
+      ],
+      "object": "consignment_consumption"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "consignment_settlement_line_to_consumption_line",
+          "source": "consignment_settlement_line"
+        }
+      ],
+      "object": "consignment_consumption_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "consignment_settlement_line_to_header",
+          "source": "consignment_settlement_line"
+        }
+      ],
+      "object": "consignment_settlement"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "contract_link_to_contract",
+          "source": "contract_link"
+        },
+        {
+          "relation": "contract_obligation_to_contract",
+          "source": "contract_obligation"
+        },
+        {
+          "relation": "contract_revision_to_contract",
+          "source": "contract_revision"
+        },
+        {
+          "relation": "contract_version_to_contract",
+          "source": "contract_version"
+        },
+        {
+          "relation": "purchase_contract_to_strategic_contract",
+          "source": "purchase_contract"
+        },
+        {
+          "relation": "sales_contract_to_strategic_contract",
+          "source": "sales_contract"
+        }
+      ],
+      "object": "contract"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "contract_clause_snapshot_to_clause",
+          "source": "contract_clause_snapshot"
+        },
+        {
+          "relation": "contract_template_clause_to_clause",
+          "source": "contract_template_clause"
+        }
+      ],
+      "object": "contract_clause"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "contract_obligation_to_snapshot",
+          "source": "contract_obligation"
+        }
+      ],
+      "object": "contract_clause_snapshot"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "contract_template_version_to_template",
+          "source": "contract_template_version"
+        }
+      ],
+      "object": "contract_template"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "contract_template_to_version",
+          "source": "contract_template"
+        },
+        {
+          "relation": "contract_template_clause_to_version",
+          "source": "contract_template_clause"
+        }
+      ],
+      "object": "contract_template_version"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "contract_clause_snapshot_to_version",
+          "source": "contract_clause_snapshot"
+        },
+        {
+          "relation": "contract_link_to_version",
+          "source": "contract_link"
+        }
+      ],
+      "object": "contract_version"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "customer_consignment_consumption_line_to_header",
+          "source": "customer_consignment_consumption_line"
+        }
+      ],
+      "object": "customer_consignment_consumption"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "customer_consignment_consumption_to_site",
+          "source": "customer_consignment_consumption"
+        }
+      ],
+      "object": "customer_consignment_site"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "customer_credit_release_to_check_log",
+          "source": "customer_credit_release_request"
+        }
+      ],
+      "object": "customer_credit_check_log"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "customer_credit_check_log_to_profile",
+          "source": "customer_credit_check_log"
+        }
+      ],
+      "object": "customer_credit_profile"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "customer_invoice_to_reversal",
+          "source": "customer_invoice"
+        },
+        {
+          "relation": "customer_invoice_line_to_invoice",
+          "source": "customer_invoice_line"
+        },
+        {
+          "relation": "customer_invoice_schedule_to_invoice",
+          "source": "customer_invoice_schedule"
+        },
+        {
+          "relation": "rebate_settlement_to_credit_invoice",
+          "source": "rebate_settlement"
+        }
+      ],
+      "object": "customer_invoice"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "decision_dependency_to_definition",
+          "source": "decision_dependency"
+        }
+      ],
+      "object": "decision_definition"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "decision_table_entry_to_table",
+          "source": "decision_table_entry"
+        }
+      ],
+      "object": "decision_table"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "delivery_line_to_delivery",
+          "source": "delivery_line"
+        },
+        {
+          "relation": "freight_order_to_delivery",
+          "source": "freight_order"
+        }
+      ],
+      "object": "delivery"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "benefit_enrollment_dependent_to_dependent",
+          "source": "benefit_enrollment_dependent"
+        }
+      ],
+      "object": "dependent"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "serial_number_to_document_link",
+          "source": "serial_number"
+        }
+      ],
+      "object": "document_serial_link"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "subdomain_to_domain",
+          "source": "sub_domain"
+        },
+        {
+          "relation": "version_to_domains",
+          "source": "version"
+        }
+      ],
+      "object": "domain"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "benefit_enrollment_to_payroll_profile",
+          "source": "benefit_enrollment"
+        }
+      ],
+      "object": "employee_payroll_profile"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "assignment_to_employment",
+          "source": "assignment"
+        },
+        {
+          "relation": "benefit_enrollment_to_employment",
+          "source": "benefit_enrollment"
+        },
+        {
+          "relation": "employee_payroll_profile_to_employment",
+          "source": "employee_payroll_profile"
+        }
+      ],
+      "object": "employment"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "control_parameter_def_to_enum_type",
+          "source": "control_parameter_def"
+        },
+        {
+          "relation": "enum_value_to_type",
+          "source": "enum_value"
+        }
+      ],
+      "object": "enum_type"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "enum_type_to_values",
+          "source": "enum_type"
+        }
+      ],
+      "object": "enum_value"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "equipment_calibration_to_spec",
+          "source": "equipment_calibration"
+        }
+      ],
+      "object": "equipment_calibration_spec"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "expense_advance_application_to_advance",
+          "source": "expense_advance_application"
+        }
+      ],
+      "object": "expense_advance"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "expense_advance_application_to_claim",
+          "source": "expense_advance_application"
+        },
+        {
+          "relation": "expense_card_transaction_to_claim",
+          "source": "expense_card_transaction"
+        },
+        {
+          "relation": "expense_claim_allocation_to_claim",
+          "source": "expense_claim_allocation"
+        },
+        {
+          "relation": "expense_claim_line_to_claim",
+          "source": "expense_claim_line"
+        },
+        {
+          "relation": "expense_finding_to_claim",
+          "source": "expense_compliance_finding"
+        },
+        {
+          "relation": "expense_document_verification_to_claim",
+          "source": "expense_document_verification"
+        },
+        {
+          "relation": "expense_payment_to_claim",
+          "source": "expense_payment"
+        }
+      ],
+      "object": "expense_claim"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "expense_card_transaction_to_line",
+          "source": "expense_card_transaction"
+        },
+        {
+          "relation": "expense_claim_allocation_to_line",
+          "source": "expense_claim_allocation"
+        },
+        {
+          "relation": "expense_document_verification_to_line",
+          "source": "expense_document_verification"
+        }
+      ],
+      "object": "expense_claim_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "expense_claim_to_policy",
+          "source": "expense_claim"
+        },
+        {
+          "relation": "expense_finding_to_policy",
+          "source": "expense_compliance_finding"
+        },
+        {
+          "relation": "expense_policy_rule_to_policy",
+          "source": "expense_policy_rule"
+        }
+      ],
+      "object": "expense_policy"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "expense_finding_to_rule",
+          "source": "expense_compliance_finding"
+        }
+      ],
+      "object": "expense_policy_rule"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "expense_advance_to_request",
+          "source": "expense_advance"
+        },
+        {
+          "relation": "expense_claim_to_request",
+          "source": "expense_claim"
+        }
+      ],
+      "object": "expense_request"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "calc_result_to_external_rate_source",
+          "source": "calc_result"
+        }
+      ],
+      "object": "external_rate_source"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "resource_to_external_worker",
+          "source": "resource"
+        }
+      ],
+      "object": "external_worker"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "freight_order_line_to_order",
+          "source": "freight_order_line"
+        }
+      ],
+      "object": "freight_order"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "fulfillment_order_line_to_fulfillment_order",
+          "source": "fulfillment_order_line"
+        },
+        {
+          "relation": "fulfillment_pickup_to_order",
+          "source": "fulfillment_pickup"
+        }
+      ],
+      "object": "fulfillment_order"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "fulfillment_order_line_to_parent_line",
+          "source": "fulfillment_order_line"
+        },
+        {
+          "relation": "fulfillment_order_line_to_superseded_by_line",
+          "source": "fulfillment_order_line"
+        },
+        {
+          "relation": "fulfillment_pickup_line_to_order_line",
+          "source": "fulfillment_pickup_line"
+        }
+      ],
+      "object": "fulfillment_order_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "fulfillment_pickup_line_to_pickup",
+          "source": "fulfillment_pickup_line"
+        }
+      ],
+      "object": "fulfillment_pickup"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "goal_to_parent",
+          "source": "goal"
+        }
+      ],
+      "object": "goal"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "document_hu_link_to_hu",
+          "source": "document_hu_link"
+        },
+        {
+          "relation": "fulfillment_order_line_to_packing_unit",
+          "source": "fulfillment_order_line"
+        },
+        {
+          "relation": "handling_unit_to_parent",
+          "source": "handling_unit"
+        },
+        {
+          "relation": "handling_unit_item_to_child",
+          "source": "handling_unit_item"
+        },
+        {
+          "relation": "handling_unit_item_to_hu",
+          "source": "handling_unit_item"
+        },
+        {
+          "relation": "hu_transaction_to_child",
+          "source": "hu_transaction"
+        },
+        {
+          "relation": "hu_transaction_to_hu",
+          "source": "hu_transaction"
+        },
+        {
+          "relation": "inventory_lock_to_hu",
+          "source": "inventory_lock"
+        }
+      ],
+      "object": "handling_unit"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "handling_unit_to_item_line",
+          "source": "handling_unit"
+        }
+      ],
+      "object": "handling_unit_item"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "handling_unit_to_transaction",
+          "source": "handling_unit"
+        }
+      ],
+      "object": "hu_transaction"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "inspection_line_to_header",
+          "source": "inspection_line"
+        }
+      ],
+      "object": "inspection"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "connection",
+          "source": "change_subscription"
+        },
+        {
+          "relation": "channel_shop_connection",
+          "source": "channel_shop"
+        },
+        {
+          "relation": "device_signal_mapping_to_connection",
+          "source": "device_signal_mapping"
+        },
+        {
+          "relation": "connection",
+          "source": "notification_delivery"
+        }
+      ],
+      "object": "integration_connection"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "interview_participant_to_interview",
+          "source": "interview_participants"
+        }
+      ],
+      "object": "interview"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "inventory_adjustment_to_reversal",
+          "source": "inventory_adjustment"
+        },
+        {
+          "relation": "inventory_adjustment_line_to_header",
+          "source": "inventory_adjustment_line"
+        },
+        {
+          "relation": "inventory_count_to_adjustment",
+          "source": "inventory_count"
+        }
+      ],
+      "object": "inventory_adjustment"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "inventory_adjustment_to_count",
+          "source": "inventory_adjustment"
+        },
+        {
+          "relation": "inventory_count_line_to_header",
+          "source": "inventory_count_line"
+        }
+      ],
+      "object": "inventory_count"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "inventory_issue_to_reversal",
+          "source": "inventory_issue"
+        },
+        {
+          "relation": "inventory_issue_line_to_header",
+          "source": "inventory_issue_line"
+        }
+      ],
+      "object": "inventory_issue"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "inventory_transaction_to_reversal",
+          "source": "inventory_transaction"
+        },
+        {
+          "relation": "serial_transaction_to_inventory_transaction",
+          "source": "serial_transaction"
+        }
+      ],
+      "object": "inventory_transaction"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "config_rule_term_to_line",
+          "source": "config_rule_term"
+        },
+        {
+          "relation": "configuration_component_to_line",
+          "source": "configuration_component"
+        },
+        {
+          "relation": "purchase_order_line_to_structure_line",
+          "source": "purchase_order_line"
+        }
+      ],
+      "object": "item_structure_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "interview_to_application",
+          "source": "interview"
+        },
+        {
+          "relation": "offer_to_application",
+          "source": "offer"
+        }
+      ],
+      "object": "job_application"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "pricing_determination_to_lookup_sequence",
+          "source": "pricing_determination"
+        }
+      ],
+      "object": "lookup_sequence"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "member_account_merged_into",
+          "source": "member_account"
+        },
+        {
+          "relation": "member_attribution_member",
+          "source": "member_attribution"
+        },
+        {
+          "relation": "member_consent_member",
+          "source": "member_consent"
+        },
+        {
+          "relation": "member_growth_ledger_member",
+          "source": "member_growth_ledger"
+        },
+        {
+          "relation": "member_identity_member",
+          "source": "member_identity"
+        },
+        {
+          "relation": "member_merge_log_merged",
+          "source": "member_merge_log"
+        },
+        {
+          "relation": "member_merge_log_survivor",
+          "source": "member_merge_log"
+        }
+      ],
+      "object": "member_account"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "message",
+          "source": "notification_delivery"
+        }
+      ],
+      "object": "message_occurrence"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "offer_revision_to_offer",
+          "source": "offer_revisions"
+        }
+      ],
+      "object": "offer"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "adjustment_to_compensated",
+          "source": "org_adjustment"
+        },
+        {
+          "relation": "adjustment_item_to_adjustment",
+          "source": "org_adjustment_item"
+        },
+        {
+          "relation": "entity_version_to_adjustment",
+          "source": "org_entity_version"
+        }
+      ],
+      "object": "org_adjustment"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "closure_to_version",
+          "source": "org_hierarchy_closure"
+        },
+        {
+          "relation": "node_to_version",
+          "source": "org_hierarchy_node"
+        }
+      ],
+      "object": "org_hierarchy_version"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "overtime_record_to_request",
+          "source": "overtime_record"
+        }
+      ],
+      "object": "overtime_request"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "party_group_to_parent",
+          "source": "party_group"
+        },
+        {
+          "relation": "party_relation_to_party_group",
+          "source": "party_relation"
+        }
+      ],
+      "object": "party_group"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "customer_invoice_schedule_to_term_line",
+          "source": "customer_invoice_schedule"
+        },
+        {
+          "relation": "vendor_invoice_schedule_to_term_line",
+          "source": "vendor_invoice_schedule"
+        }
+      ],
+      "object": "payment_term_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "benefit_contribution_to_period",
+          "source": "benefit_contribution"
+        },
+        {
+          "relation": "benefit_enrollment_to_end_period",
+          "source": "benefit_enrollment"
+        },
+        {
+          "relation": "benefit_enrollment_to_start_period",
+          "source": "benefit_enrollment"
+        },
+        {
+          "relation": "payroll_result_batch_to_period",
+          "source": "payroll_result_batch"
+        }
+      ],
+      "object": "payroll_period"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "payroll_result_line_to_batch",
+          "source": "payroll_result_line"
+        },
+        {
+          "relation": "payslip_to_batch",
+          "source": "payslip"
+        }
+      ],
+      "object": "payroll_result_batch"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "payroll_result_line_to_payslip",
+          "source": "payroll_result_line"
+        }
+      ],
+      "object": "payslip"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "calibration_session_to_cycle",
+          "source": "calibration_session"
+        },
+        {
+          "relation": "performance_review_to_cycle",
+          "source": "performance_review"
+        }
+      ],
+      "object": "performance_cycle"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "calibration_placement_to_review",
+          "source": "calibration_placement"
+        },
+        {
+          "relation": "performance_feedback_to_review",
+          "source": "performance_feedback"
+        },
+        {
+          "relation": "performance_review_item_to_review",
+          "source": "performance_review_item"
+        },
+        {
+          "relation": "performance_review_participant_to_review",
+          "source": "performance_review_participant"
+        },
+        {
+          "relation": "performance_review_rating_to_review",
+          "source": "performance_review_rating"
+        }
+      ],
+      "object": "performance_review"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "performance_review_rating_to_item",
+          "source": "performance_review_rating"
+        }
+      ],
+      "object": "performance_review_item"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "performance_cycle_to_template",
+          "source": "performance_cycle"
+        },
+        {
+          "relation": "performance_review_to_template",
+          "source": "performance_review"
+        },
+        {
+          "relation": "performance_template_section_to_template",
+          "source": "performance_template_section"
+        }
+      ],
+      "object": "performance_template"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "performance_review_item_to_section",
+          "source": "performance_review_item"
+        }
+      ],
+      "object": "performance_template_section"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "employee_payroll_profile_to_bank_account",
+          "source": "employee_payroll_profile"
+        }
+      ],
+      "object": "person_bank_account"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "absence_certification_to_document",
+          "source": "absence_certification"
+        },
+        {
+          "relation": "attendance_exception_appeal_to_document",
+          "source": "attendance_exception_appeal"
+        },
+        {
+          "relation": "attendance_makeup_request_to_document",
+          "source": "attendance_makeup_request"
+        },
+        {
+          "relation": "attendance_punch_record_to_photo_document",
+          "source": "attendance_punch_record"
+        }
+      ],
+      "object": "person_document"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "piece_rate_rule_tier_to_rule",
+          "source": "piece_rate_rule_tier"
+        }
+      ],
+      "object": "piece_rate_rule"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "calc_result_to_pricing_period",
+          "source": "calc_result"
+        }
+      ],
+      "object": "pricing_period"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "promotion_to_process_instance",
+          "source": "promotion"
+        },
+        {
+          "relation": "retail_return_to_process_instance",
+          "source": "retail_return"
+        }
+      ],
+      "object": "process_instance"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "version_to_product",
+          "source": "version"
+        }
+      ],
+      "object": "product"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "expense_claim_allocation_to_project_task",
+          "source": "expense_claim_allocation"
+        },
+        {
+          "relation": "expense_claim_line_to_project_task",
+          "source": "expense_claim_line"
+        },
+        {
+          "relation": "project_task_to_parent",
+          "source": "project_task"
+        },
+        {
+          "relation": "project_task_dependency_to_predecessor",
+          "source": "project_task_dependency"
+        },
+        {
+          "relation": "project_task_dependency_to_successor",
+          "source": "project_task_dependency"
+        },
+        {
+          "relation": "time_entry_to_project_task",
+          "source": "time_entry"
+        }
+      ],
+      "object": "project_task"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "promotion_rule_to_promotion",
+          "source": "promotion_rule"
+        },
+        {
+          "relation": "promotion_scope_to_promotion",
+          "source": "promotion_scope"
+        },
+        {
+          "relation": "retail_transaction_discount_to_promotion",
+          "source": "retail_transaction_discount"
+        }
+      ],
+      "object": "promotion"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "purchase_contract_to_previous_contract",
+          "source": "purchase_contract"
+        },
+        {
+          "relation": "purchase_contract_line_to_contract",
+          "source": "purchase_contract_line"
+        },
+        {
+          "relation": "purchase_order_to_purchase_contract",
+          "source": "purchase_order"
+        },
+        {
+          "relation": "vendor_invoice_to_contract",
+          "source": "vendor_invoice"
+        }
+      ],
+      "object": "purchase_contract"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "purchase_contract_to_line",
+          "source": "purchase_contract"
+        },
+        {
+          "relation": "purchase_contract_schedule_to_line",
+          "source": "purchase_contract_schedule"
+        },
+        {
+          "relation": "purchase_order_line_to_purchase_contract_line",
+          "source": "purchase_order_line"
+        },
+        {
+          "relation": "vendor_invoice_line_to_contract_line",
+          "source": "vendor_invoice_line"
+        }
+      ],
+      "object": "purchase_contract_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "vendor_invoice_line_to_contract_schedule",
+          "source": "vendor_invoice_line"
+        }
+      ],
+      "object": "purchase_contract_schedule"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "purchase_order_line_to_order",
+          "source": "purchase_order_line"
+        },
+        {
+          "relation": "purchase_order_schedule_to_order",
+          "source": "purchase_order_schedule"
+        },
+        {
+          "relation": "receipt_line_to_order",
+          "source": "receipt_line"
+        }
+      ],
+      "object": "purchase_order"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "purchase_order_line_to_parent_line",
+          "source": "purchase_order_line"
+        },
+        {
+          "relation": "purchase_order_schedule_to_line",
+          "source": "purchase_order_schedule"
+        },
+        {
+          "relation": "receipt_line_to_order_line",
+          "source": "receipt_line"
+        }
+      ],
+      "object": "purchase_order_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "receipt_line_to_schedule",
+          "source": "receipt_line"
+        },
+        {
+          "relation": "vendor_invoice_line_to_schedule",
+          "source": "vendor_invoice_line"
+        }
+      ],
+      "object": "purchase_order_schedule"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "rebate_accrual_calendar_to_accrual",
+          "source": "rebate_accrual_calendar"
+        }
+      ],
+      "object": "rebate_accrual"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "rebate_accrual_to_settlement",
+          "source": "rebate_accrual"
+        },
+        {
+          "relation": "rebate_calendar_to_settlement",
+          "source": "rebate_settlement_calendar"
+        },
+        {
+          "relation": "rebate_settlement_line_to_settlement",
+          "source": "rebate_settlement_line"
+        }
+      ],
+      "object": "rebate_settlement"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "rebate_settlement_to_line",
+          "source": "rebate_settlement"
+        }
+      ],
+      "object": "rebate_settlement_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "rebate_settlement_to_snapshot",
+          "source": "rebate_settlement"
+        }
+      ],
+      "object": "rebate_volume_snapshot"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "receipt_to_reversal",
+          "source": "receipt"
+        },
+        {
+          "relation": "receipt_line_to_receipt",
+          "source": "receipt_line"
+        },
+        {
+          "relation": "store_receipt_note_to_receipt",
+          "source": "store_receipt_note"
+        }
+      ],
+      "object": "receipt"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "receipt_line_to_reversal",
+          "source": "receipt_line"
+        },
+        {
+          "relation": "vendor_invoice_line_to_receipt",
+          "source": "vendor_invoice_line"
+        }
+      ],
+      "object": "receipt_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "job_application_to_requisition",
+          "source": "job_application"
+        }
+      ],
+      "object": "recruiting_requisition"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "bo_to_source_relationships",
+          "source": "business_object"
+        },
+        {
+          "relation": "bo_to_target_relationships",
+          "source": "business_object"
+        }
+      ],
+      "object": "relationship"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "requisition_line_to_requisition",
+          "source": "requisition_line"
+        },
+        {
+          "relation": "supplier_negotiation_to_requisition",
+          "source": "supplier_negotiation"
+        }
+      ],
+      "object": "requisition"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "supplier_negotiation_line_to_requisition_line",
+          "source": "supplier_negotiation_line"
+        }
+      ],
+      "object": "requisition_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "time_entry_to_resource_assignment",
+          "source": "time_entry"
+        }
+      ],
+      "object": "resource_assignment"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "retail_payment_to_original_payment",
+          "source": "retail_payment"
+        }
+      ],
+      "object": "retail_payment"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "retail_payment_to_retail_return",
+          "source": "retail_payment"
+        },
+        {
+          "relation": "retail_return_to_reversal_of_return",
+          "source": "retail_return"
+        },
+        {
+          "relation": "retail_return_line_to_return",
+          "source": "retail_return_line"
+        }
+      ],
+      "object": "retail_return"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "retail_payment_to_transaction",
+          "source": "retail_payment"
+        },
+        {
+          "relation": "retail_return_to_exchange_transaction",
+          "source": "retail_return"
+        },
+        {
+          "relation": "retail_return_to_original_transaction",
+          "source": "retail_return"
+        },
+        {
+          "relation": "retail_transaction_to_reversal_of",
+          "source": "retail_transaction"
+        },
+        {
+          "relation": "retail_transaction_discount_to_transaction",
+          "source": "retail_transaction_discount"
+        },
+        {
+          "relation": "retail_transaction_line_to_transaction",
+          "source": "retail_transaction_line"
+        }
+      ],
+      "object": "retail_transaction"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "retail_return_line_to_original_line",
+          "source": "retail_return_line"
+        }
+      ],
+      "object": "retail_transaction_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "sales_contract_to_previous_contract",
+          "source": "sales_contract"
+        },
+        {
+          "relation": "sales_contract_line_to_contract",
+          "source": "sales_contract_line"
+        },
+        {
+          "relation": "sales_order_to_sales_contract",
+          "source": "sales_order"
+        }
+      ],
+      "object": "sales_contract"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "sales_contract_to_line",
+          "source": "sales_contract"
+        },
+        {
+          "relation": "sales_contract_schedule_to_line",
+          "source": "sales_contract_schedule"
+        },
+        {
+          "relation": "sales_order_line_to_sales_contract_line",
+          "source": "sales_order_line"
+        }
+      ],
+      "object": "sales_contract_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "channel_after_sale_exchange_order",
+          "source": "channel_after_sale"
+        },
+        {
+          "relation": "channel_after_sale_linked_return",
+          "source": "channel_after_sale"
+        },
+        {
+          "relation": "channel_after_sale_order",
+          "source": "channel_after_sale"
+        },
+        {
+          "relation": "channel_after_sale_return_order",
+          "source": "channel_after_sale"
+        },
+        {
+          "relation": "channel_order_ext_sales_order",
+          "source": "channel_order_ext"
+        },
+        {
+          "relation": "channel_settlement_line_order",
+          "source": "channel_settlement_line"
+        },
+        {
+          "relation": "fulfillment_order_to_sales_order",
+          "source": "fulfillment_order"
+        },
+        {
+          "relation": "sales_order_line_to_order",
+          "source": "sales_order_line"
+        },
+        {
+          "relation": "sales_order_schedule_to_order",
+          "source": "sales_order_schedule"
+        },
+        {
+          "relation": "sales_quotation_conversion_to_order",
+          "source": "sales_quotation_conversion"
+        },
+        {
+          "relation": "shipment_to_order",
+          "source": "shipment"
+        },
+        {
+          "relation": "work_order_to_order",
+          "source": "work_order"
+        }
+      ],
+      "object": "sales_order"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "channel_settlement_line_order_line",
+          "source": "channel_settlement_line"
+        },
+        {
+          "relation": "customer_invoice_line_to_order_line",
+          "source": "customer_invoice_line"
+        },
+        {
+          "relation": "fulfillment_order_line_to_sales_order_line",
+          "source": "fulfillment_order_line"
+        },
+        {
+          "relation": "sales_order_billing_plan_to_line",
+          "source": "sales_order_billing_plan"
+        },
+        {
+          "relation": "sales_order_line_to_parent_line",
+          "source": "sales_order_line"
+        },
+        {
+          "relation": "sales_order_line_to_reference_line",
+          "source": "sales_order_line"
+        },
+        {
+          "relation": "sales_order_schedule_to_line",
+          "source": "sales_order_schedule"
+        },
+        {
+          "relation": "shipment_line_to_order_line",
+          "source": "shipment_line"
+        },
+        {
+          "relation": "work_order_to_order_line",
+          "source": "work_order"
+        }
+      ],
+      "object": "sales_order_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "customer_invoice_line_to_schedule",
+          "source": "customer_invoice_line"
+        },
+        {
+          "relation": "shipment_line_to_schedule",
+          "source": "shipment_line"
+        },
+        {
+          "relation": "work_order_to_schedule",
+          "source": "work_order"
+        }
+      ],
+      "object": "sales_order_schedule"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "sales_order_to_sales_quotation",
+          "source": "sales_order"
+        },
+        {
+          "relation": "sales_quotation_to_revised_from",
+          "source": "sales_quotation"
+        },
+        {
+          "relation": "sales_quotation_conversion_to_quotation",
+          "source": "sales_quotation_conversion"
+        },
+        {
+          "relation": "sales_quotation_line_to_quote",
+          "source": "sales_quotation_line"
+        }
+      ],
+      "object": "sales_quotation"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "sales_order_line_to_sales_quotation_line",
+          "source": "sales_order_line"
+        },
+        {
+          "relation": "sales_quotation_line_to_parent_line",
+          "source": "sales_quotation_line"
+        }
+      ],
+      "object": "sales_quotation_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "customer_salesperson_to_salesperson",
+          "source": "customer_salesperson_assignment"
+        },
+        {
+          "relation": "sales_order_to_salesperson",
+          "source": "sales_order"
+        },
+        {
+          "relation": "sales_quotation_to_salesperson",
+          "source": "sales_quotation"
+        },
+        {
+          "relation": "salesperson_territory_to_salesperson",
+          "source": "salesperson_territory_assignment"
+        }
+      ],
+      "object": "salesperson"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "document_serial_link_to_serial",
+          "source": "document_serial_link"
+        },
+        {
+          "relation": "handling_unit_item_to_serial",
+          "source": "handling_unit_item"
+        },
+        {
+          "relation": "hu_transaction_to_serial",
+          "source": "hu_transaction"
+        },
+        {
+          "relation": "inventory_lock_to_serial",
+          "source": "inventory_lock"
+        },
+        {
+          "relation": "serial_number_to_parent",
+          "source": "serial_number"
+        },
+        {
+          "relation": "serial_transaction_to_serial",
+          "source": "serial_transaction"
+        }
+      ],
+      "object": "serial_number"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "serial_number_to_transaction",
+          "source": "serial_number"
+        }
+      ],
+      "object": "serial_transaction"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "service_quality_plan_to_catalog_item",
+          "source": "service_quality_plan"
+        },
+        {
+          "relation": "service_request_line_to_catalog_item",
+          "source": "service_request_line"
+        }
+      ],
+      "object": "service_catalog_item"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "bo_to_service_module",
+          "source": "business_object"
+        },
+        {
+          "relation": "subdomain_to_service_modules",
+          "source": "sub_domain"
+        }
+      ],
+      "object": "service_module"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "service_request_line_to_request",
+          "source": "service_request_line"
+        }
+      ],
+      "object": "service_request"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "person_change_request_line_to_request_line",
+          "source": "person_change_request_line"
+        },
+        {
+          "relation": "self_service_request_payload_to_request_line",
+          "source": "self_service_request_payload"
+        }
+      ],
+      "object": "service_request_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "fulfillment_order_line_to_shipment",
+          "source": "fulfillment_order_line"
+        },
+        {
+          "relation": "shipment_line_to_delivery",
+          "source": "shipment_line"
+        }
+      ],
+      "object": "shipment"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "customer_invoice_line_to_shipment_line",
+          "source": "customer_invoice_line"
+        }
+      ],
+      "object": "shipment_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "sla_coverage_rule_to_coverage",
+          "source": "sla_coverage_rule"
+        },
+        {
+          "relation": "work_order_to_coverage",
+          "source": "work_order"
+        }
+      ],
+      "object": "sla_coverage"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "employee_payroll_profile_to_social_insurance_city",
+          "source": "employee_payroll_profile"
+        }
+      ],
+      "object": "social_insurance_city"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "sourcing_rule_assignment_to_rule",
+          "source": "sourcing_rule_assignment"
+        },
+        {
+          "relation": "sourcing_rule_line_to_rule",
+          "source": "sourcing_rule_line"
+        }
+      ],
+      "object": "sourcing_rule"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "supplier_negotiation_supplier_to_sourcing_rule_line",
+          "source": "supplier_negotiation_supplier"
+        }
+      ],
+      "object": "sourcing_rule_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "retail_return_to_register",
+          "source": "retail_return"
+        },
+        {
+          "relation": "retail_transaction_to_register",
+          "source": "retail_transaction"
+        },
+        {
+          "relation": "store_shift_to_register",
+          "source": "store_shift"
+        }
+      ],
+      "object": "store_cash_register"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "store_day_close_line_to_store_day_close",
+          "source": "store_day_close_line"
+        }
+      ],
+      "object": "store_day_close"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "cash_drawer_session_to_shift",
+          "source": "cash_drawer_session"
+        },
+        {
+          "relation": "retail_return_to_shift",
+          "source": "retail_return"
+        },
+        {
+          "relation": "retail_transaction_to_shift",
+          "source": "retail_transaction"
+        },
+        {
+          "relation": "store_shift_declaration_to_shift",
+          "source": "store_shift_declaration"
+        }
+      ],
+      "object": "store_shift"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "store_stock_clearance_line_to_clearance",
+          "source": "store_stock_clearance_line"
+        }
+      ],
+      "object": "store_stock_clearance"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "domain_to_subdomains",
+          "source": "domain"
+        },
+        {
+          "relation": "sm_to_subdomain",
+          "source": "service_module"
+        }
+      ],
+      "object": "sub_domain"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "supplier_form_answer_to_response",
+          "source": "supplier_form_answer"
+        }
+      ],
+      "object": "supplier_form_response"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "supplier_form_template_version_to_template",
+          "source": "supplier_form_template_version"
+        }
+      ],
+      "object": "supplier_form_template"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "supplier_form_response_to_version",
+          "source": "supplier_form_response"
+        }
+      ],
+      "object": "supplier_form_template_version"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "supplier_form_response_to_process",
+          "source": "supplier_form_response"
+        },
+        {
+          "relation": "supplier_process_participant_to_process",
+          "source": "supplier_process_participant"
+        },
+        {
+          "relation": "supplier_qualification_to_revoke_process",
+          "source": "supplier_qualification"
+        },
+        {
+          "relation": "supplier_qualification_to_source_process",
+          "source": "supplier_qualification"
+        }
+      ],
+      "object": "supplier_lifecycle_process"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "supplier_negotiation_to_parent",
+          "source": "supplier_negotiation"
+        },
+        {
+          "relation": "supplier_negotiation_line_to_negotiation",
+          "source": "supplier_negotiation_line"
+        },
+        {
+          "relation": "supplier_negotiation_supplier_to_negotiation",
+          "source": "supplier_negotiation_supplier"
+        },
+        {
+          "relation": "supplier_response_to_negotiation",
+          "source": "supplier_response"
+        }
+      ],
+      "object": "supplier_negotiation"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "supplier_response_line_to_negotiation_line",
+          "source": "supplier_response_line"
+        }
+      ],
+      "object": "supplier_negotiation_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "supplier_response_line_to_response",
+          "source": "supplier_response_line"
+        }
+      ],
+      "object": "supplier_response"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "channel_settlement_line_task",
+          "source": "channel_settlement_line"
+        },
+        {
+          "relation": "store_receipt_note_to_task",
+          "source": "store_receipt_note"
+        }
+      ],
+      "object": "task"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "territory_assignment_to_territory",
+          "source": "resource_territory_assignment"
+        },
+        {
+          "relation": "sales_order_to_territory",
+          "source": "sales_order"
+        },
+        {
+          "relation": "sales_quotation_to_territory",
+          "source": "sales_quotation"
+        },
+        {
+          "relation": "salesperson_territory_to_territory",
+          "source": "salesperson_territory_assignment"
+        },
+        {
+          "relation": "territory_to_parent",
+          "source": "territory"
+        },
+        {
+          "relation": "territory_account_to_territory",
+          "source": "territory_account_assignment"
+        }
+      ],
+      "object": "territory"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "piece_rate_record_to_time_entry",
+          "source": "piece_rate_record"
+        }
+      ],
+      "object": "time_entry"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "transfer_order_to_reversal_original",
+          "source": "transfer_order"
+        },
+        {
+          "relation": "transfer_order_line_to_order",
+          "source": "transfer_order_line"
+        },
+        {
+          "relation": "transfer_shipment_to_transfer_order",
+          "source": "transfer_shipment"
+        }
+      ],
+      "object": "transfer_order"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "transfer_shipment_line_to_order_line",
+          "source": "transfer_shipment_line"
+        }
+      ],
+      "object": "transfer_order_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "transfer_shipment_line_to_shipment",
+          "source": "transfer_shipment_line"
+        }
+      ],
+      "object": "transfer_shipment"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "transport_handover_to_appointment",
+          "source": "transport_handover"
+        }
+      ],
+      "object": "transport_appointment"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "cumulative_usage_to_usage_group",
+          "source": "cumulative_usage"
+        }
+      ],
+      "object": "usage_group"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "candidate_to_referrer",
+          "source": "candidate"
+        },
+        {
+          "relation": "user",
+          "source": "change_subscription"
+        },
+        {
+          "relation": "contract_to_owner",
+          "source": "contract"
+        },
+        {
+          "relation": "employee_to_user",
+          "source": "employee"
+        },
+        {
+          "relation": "interview_to_interviewer",
+          "source": "interview"
+        },
+        {
+          "relation": "interview_participant_to_user",
+          "source": "interview_participants"
+        },
+        {
+          "relation": "job_application_to_stage_owner",
+          "source": "job_application"
+        },
+        {
+          "relation": "org_to_manager",
+          "source": "org"
+        },
+        {
+          "relation": "hierarchy_def_to_creator",
+          "source": "org_hierarchy_def"
+        },
+        {
+          "relation": "org_member_to_user",
+          "source": "org_member"
+        },
+        {
+          "relation": "role_assignment_to_user",
+          "source": "org_role_assignment"
+        },
+        {
+          "relation": "project_to_manager_user",
+          "source": "project"
+        },
+        {
+          "relation": "recruiting_requisition_to_requester",
+          "source": "recruiting_requisition"
+        },
+        {
+          "relation": "salesperson_to_user",
+          "source": "salesperson"
+        },
+        {
+          "relation": "supplier_negotiation_to_buyer",
+          "source": "supplier_negotiation"
+        },
+        {
+          "relation": "supplier_process_participant_to_user",
+          "source": "supplier_process_participant"
+        }
+      ],
+      "object": "user"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "vendor_invoice_to_adjustment",
+          "source": "vendor_invoice"
+        },
+        {
+          "relation": "vendor_invoice_to_reversal",
+          "source": "vendor_invoice"
+        },
+        {
+          "relation": "vendor_invoice_line_to_header",
+          "source": "vendor_invoice_line"
+        },
+        {
+          "relation": "vendor_invoice_schedule_to_invoice",
+          "source": "vendor_invoice_schedule"
+        }
+      ],
+      "object": "vendor_invoice"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "vendor_invoice_line_to_invoice_line",
+          "source": "vendor_invoice_line"
+        }
+      ],
+      "object": "vendor_invoice_line"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "bo_to_version",
+          "source": "business_object"
+        },
+        {
+          "relation": "domain_to_version",
+          "source": "domain"
+        },
+        {
+          "relation": "product_to_versions",
+          "source": "product"
+        },
+        {
+          "relation": "rel_to_version",
+          "source": "relationship"
+        },
+        {
+          "relation": "sm_to_version",
+          "source": "service_module"
+        },
+        {
+          "relation": "subdomain_to_version",
+          "source": "sub_domain"
+        }
+      ],
+      "object": "version"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "work_area_location_to_work_area",
+          "source": "work_area_location"
+        },
+        {
+          "relation": "work_area_resource_group_to_work_area",
+          "source": "work_area_resource_group"
+        }
+      ],
+      "object": "work_area"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "work_definition_operation_to_sequence",
+          "source": "work_definition_operation"
+        }
+      ],
+      "object": "work_definition_sequence"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "piece_rate_record_to_work_order",
+          "source": "piece_rate_record"
+        },
+        {
+          "relation": "service_event_to_work_order",
+          "source": "service_event"
+        },
+        {
+          "relation": "sla_milestone_to_work_order",
+          "source": "sla_milestone"
+        },
+        {
+          "relation": "time_entry_to_work_order",
+          "source": "time_entry"
+        },
+        {
+          "relation": "work_order_component_to_work_order",
+          "source": "work_order_component"
+        },
+        {
+          "relation": "work_order_equipment_to_work_order",
+          "source": "work_order_equipment"
+        },
+        {
+          "relation": "work_order_operation_to_work_order",
+          "source": "work_order_operation"
+        },
+        {
+          "relation": "work_order_permit_to_work_order",
+          "source": "work_order_permit"
+        },
+        {
+          "relation": "work_plan_forecast_to_work_order",
+          "source": "work_plan_forecast"
+        }
+      ],
+      "object": "work_order"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "piece_rate_record_to_work_order_operation",
+          "source": "piece_rate_record"
+        },
+        {
+          "relation": "purchase_order_line_to_work_order_operation",
+          "source": "purchase_order_line"
+        },
+        {
+          "relation": "resource_assignment_to_operation",
+          "source": "resource_assignment"
+        },
+        {
+          "relation": "time_entry_to_work_order_operation",
+          "source": "time_entry"
+        }
+      ],
+      "object": "work_order_operation"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "work_order_to_work_plan",
+          "source": "work_order"
+        }
+      ],
+      "object": "work_plan"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "work_order_to_forecast",
+          "source": "work_order"
+        }
+      ],
+      "object": "work_plan_forecast"
+    },
+    {
+      "inbound": [
+        {
+          "relation": "work_order_to_work_plan_line",
+          "source": "work_order"
+        },
+        {
+          "relation": "work_plan_forecast_to_line",
+          "source": "work_plan_forecast"
+        }
+      ],
+      "object": "work_plan_line"
+    }
+  ],
+  "unconsumed_keys": []
+}

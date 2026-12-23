@@ -192,3 +192,9 @@ ui_view_config:
         fields:
           - mobile
           - email
+
+master_data_profile:
+  kind: core
+  domain: party
+  owner: masterdata.party
+  sharing: tenant

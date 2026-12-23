@@ -103,25 +103,22 @@ fields:
     ui: { widget: select, relation: vendor_account, clearable: true }
 
   - id: category_id
-    relation_exempt_reason: '资格范围品类目标对象未建模，暂以外部引用保存'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
     name: 品类
     type: integer
     db_column: category_id
     required: true
-    description: 资格 scope — 品类
+    description: 资格 scope — 品类（qualification_category 参考主数据）
     semantics:
       meaning: 品类
       display:
         type: association
-        target_type: category
+        target_type: qualification_category
         display_field: name
       filterable: true
       filter_type: relation
       filter_label: 品类
       filter_scope: local
-    ui: { widget: select, relation: category }
+    ui: { widget: select, relation: qualification_category }
 
   - id: org_id
     name: 采购组织
@@ -142,21 +139,19 @@ fields:
     ui: { widget: select, relation: org }
 
   - id: site_id
-    relation_exempt_reason: '资格范围站点目标对象未建模，暂以外部引用保存'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
+    reference_profile: supplier_site
     name: 站点
     type: integer
     db_column: site_id
     nullable: true
-    description: 资格 scope — 站点（可空）
+    description: 资格 scope — 供应商站点（可空，location_type=supplier_site）
     semantics:
       meaning: 站点
       display:
         type: association
-        target_type: site
+        target_type: location
         display_field: name
-    ui: { widget: select, relation: site, clearable: true }
+    ui: { widget: select, relation: location, clearable: true }
 
   - id: decision
     name: 资格决定
@@ -244,8 +239,9 @@ fields:
     name: 来源流程
     type: integer
     db_column: source_process_id
-    required: true
-    description: 产生该结论的资格流程
+    nullable: true
+    readonly: true
+    description: 产生该结论的资格流程（证据快照，流程删除置空）
     semantics:
       meaning: 来源流程
       display:
@@ -288,7 +284,8 @@ fields:
     type: integer
     db_column: revoked_by_process_id
     nullable: true
-    description: 撤销该资格的淘汰流程（可空）
+    readonly: true
+    description: 撤销该资格的淘汰流程（可空，证据快照）
     semantics:
       meaning: 淘汰流程
       display:
@@ -408,6 +405,24 @@ relations:
     target_field: id
     cardinality: N:1
     description: 资格 scope 采购组织
+  - id: supplier_qualification_to_category
+    name: 资质品类
+    type: reference
+    target: qualification_category
+    source_field: category_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 资格 scope 品类（参考主数据）
+  - id: supplier_qualification_to_supplier_site
+    name: 供应商站点
+    type: reference
+    target: location
+    source_field: site_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 资格 scope 供应商站点（值域由字段 reference_profile=supplier_site 派生校验）
   - id: supplier_qualification_to_source_process
     name: 来源流程
     type: reference
@@ -415,7 +430,10 @@ relations:
     source_field: source_process_id
     target_field: id
     cardinality: N:1
-    description: 产生该结论的资格流程
+    enforcement: application
+    on_delete: set_null
+    reference_kind: evidence_snapshot
+    description: 产生该结论的资格流程（证据快照，删除流程不删资格）
   - id: supplier_qualification_to_revoke_process
     name: 淘汰流程
     type: reference
@@ -423,7 +441,10 @@ relations:
     source_field: revoked_by_process_id
     target_field: id
     cardinality: N:1
-    description: 撤销该资格的淘汰流程（可空）
+    enforcement: application
+    on_delete: set_null
+    reference_kind: evidence_snapshot
+    description: 撤销该资格的淘汰流程（可空，证据快照）
 
 ui_view_config:
   # 投影只读：无写动作，页面不提供编辑入口

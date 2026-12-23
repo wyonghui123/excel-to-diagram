@@ -16,24 +16,17 @@ profiles:
   supplier_site:    {category: role, field: location_type, values: [supplier_site]}
   transit:          {category: role, field: location_type, values: [transit]}
   # ---- 库存/WMS 能力（capability）----
-  facility:         {category: capability, field: location_type, values: [warehouse]}
   warehouse:        {category: capability, field: location_type, values: [warehouse]}
   stock_node:       {category: capability, field: location_type, values: [warehouse, zone, bin]}
   stock_tree:       {category: capability, field: location_type, values: [site, warehouse, zone, bin]}
-  zone_or_bin:      {category: capability, field: location_type, values: [zone, bin]}
-  zone_bin:         {category: capability, field: location_type, values: [zone, bin]}
-  bin:              {category: capability, field: location_type, values: [bin]}
   # ---- 空间拓扑（topology）----
   tree_parent:      {category: topology, field: location_type, values: [site, warehouse, zone]}
-  site_or_warehouse: {category: topology, field: location_type, values: [site, warehouse]}
   # ---- 用途（usage）----
   delivery_destination: {category: usage, field: location_type, values: [site, warehouse]}
   dispatch_origin:  {category: usage, field: location_type, values: [site, warehouse]}
   workplace:        {category: usage, field: location_type, values: [site, warehouse]}
   site_or_zone:     {category: usage, field: location_type, values: [site, zone]}
-  install_target:   {category: usage, field: location_type, values: [site, zone]}
   serial_tracked:   {category: usage, field: location_type, values: [site, warehouse, zone, bin, supplier_site, transit]}
-  any_location:     {category: usage, field: location_type, values: [site, warehouse, zone, bin, supplier_site, transit]}
 
 # 父树合法性（由通用声明式守卫 hierarchy_parent_rules 执行，字段经 reference_profile=tree_parent 引用）
 hierarchy_parent_rules:

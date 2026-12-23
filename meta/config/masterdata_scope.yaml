@@ -33,6 +33,7 @@ sharings:
   - shared
 
 required_first_batch:
+  - address
   - asset_financial_link
   - benefit_coverage_rule
   - benefit_eligibility_criterion
@@ -62,6 +63,7 @@ required_first_batch:
   - equipment
   - equipment_bom_line
   - expense_budget
+  - expense_category
   - expense_corporate_card
   - fulfillment_source_profile
   - inspection_characteristic
@@ -73,6 +75,7 @@ required_first_batch:
   - item_barcode
   - item_group
   - item_listing
+  - item_structure
   - item_uom_conversion
   - job_family
   - job_grade
@@ -92,13 +95,17 @@ required_first_batch:
   - org_unit
   - pack_spec
   - party
+  - party_address
+  - party_relation
   - payment_term
   - payroll_export_profile
   - payroll_item
+  - person_profile
   - position
   - process_instruction
   - project
   - promotion_rule
+  - qualification_category
   - rate_card
   - rate_record
   - rate_table
@@ -112,6 +119,7 @@ required_first_batch:
   - rebate_contract_type
   - rebate_eligibility
   - rebate_settlement_calendar
+  - region
   - resource
   - resource_group
   - shift
@@ -122,10 +130,12 @@ required_first_batch:
   - skill_relation
   - skill_requirement
   - stock_segment_stocking_policy
+  - storage_condition
   - store_calendar
   - store_profile
   - supplier_qualification
   - task_kind_profile
+  - tax_classification
   - tax_code
   - tax_rate
   - transport_equipment_group
@@ -133,7 +143,9 @@ required_first_batch:
   - transport_mode
   - transport_service
   - transport_zone
+  - type_definition
   - uom
+  - uom_group
   - vendor_account
   - work_definition
   - work_definition_operation

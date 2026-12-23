@@ -300,3 +300,9 @@ category_config:
   update_permission: storage_condition:update
   delete_permission: storage_condition:delete
   owner_auto_permission: false
+
+master_data_profile:
+  kind: reference
+  domain: warehouse
+  owner: masterdata.warehouse
+  sharing: tenant

@@ -531,3 +531,9 @@ ui_view_config:
       enableDetail: true
       enableAutoCrud: true
       rowMutability: fullEditable
+
+master_data_profile:
+  kind: configuration
+  domain: item
+  owner: masterdata.item
+  sharing: tenant

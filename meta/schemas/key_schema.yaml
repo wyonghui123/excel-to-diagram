@@ -38,6 +38,12 @@ semantics:
     - key schema
     - condition table
 
+system_object:
+  role: system_reference
+  write_owner: pricing
+  owner: masterdata.platform
+  reason: "定价匹配键系统对象，写入仅限 pricing 域，主数据侧只读引用"
+
 deletion_policy:
   # 【修 2026-10-06】原写 table: lookup_sequences / rate_records —— 均为复数表名，
   #   与本仓 table_name 约定（单数）不符，故删除策略实际不生效。

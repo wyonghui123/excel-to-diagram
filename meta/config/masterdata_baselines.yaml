@@ -160,3 +160,102 @@ gate:
 hardcode: []
 lint: []
 seed: []
+masterdata_target:
+  # MD-TARGET-01 存量：主数据关系引用尚未分类的目标（D-MTD-16 存量基线，待目标分类评审收口）。
+  - key: "MD-TARGET-01|control_parameter_def.control_parameter_def_to_enum_type|enum_type"
+    owner: masterdata-governance
+    reason: "存量：控制参数定义引用 enum_type 目标尚未完成三分类评审"
+    expires_on: "2027-03-31"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-16"
+  - key: "MD-TARGET-01|employee.employee_to_user|user"
+    owner: masterdata-governance
+    reason: "存量：员工引用 user（身份账号）目标尚未完成三分类评审"
+    expires_on: "2027-03-31"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-16"
+  - key: "MD-TARGET-01|org.org_to_manager|user"
+    owner: masterdata-governance
+    reason: "存量：组织负责人引用 user（身份账号）目标尚未完成三分类评审"
+    expires_on: "2027-03-31"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-16"
+  - key: "MD-TARGET-01|org_hierarchy_def.hierarchy_def_to_creator|user"
+    owner: masterdata-governance
+    reason: "存量：组织层级定义引用创建人 user 目标尚未完成三分类评审"
+    expires_on: "2027-03-31"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-16"
+  - key: "MD-TARGET-01|org_role_assignment.role_assignment_to_user|user"
+    owner: masterdata-governance
+    reason: "存量：组织角色分配引用 user 目标尚未完成三分类评审"
+    expires_on: "2027-03-31"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-16"
+  - key: "MD-TARGET-01|party_relation.party_relation_to_party_group|party_group"
+    owner: masterdata-governance
+    reason: "存量：往来关系引用 party_group 目标尚未完成三分类评审"
+    expires_on: "2027-03-31"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-16"
+  - key: "MD-TARGET-01|project.project_to_manager_user|user"
+    owner: masterdata-governance
+    reason: "存量：项目引用负责人 user 目标尚未完成三分类评审"
+    expires_on: "2027-03-31"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-16"
+  - key: "MD-TARGET-01|promotion_rule.promotion_rule_to_promotion|promotion"
+    owner: masterdata-governance
+    reason: "存量：促销规则→促销单反向边（P2 计划反转依赖方向）"
+    expires_on: "2027-06-30"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-04"
+  - key: "MD-TARGET-01|rebate_accrual_calendar.rebate_accrual_calendar_to_accrual|rebate_accrual"
+    owner: masterdata-governance
+    reason: "存量：返利计提日历→计提单反向边（P2 计划反转依赖方向）"
+    expires_on: "2027-06-30"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-04"
+  - key: "MD-TARGET-01|rebate_settlement_calendar.rebate_calendar_to_settlement|rebate_settlement"
+    owner: masterdata-governance
+    reason: "存量：返利结算日历→结算单反向边（P2 计划删除日历侧 settlement_id）"
+    expires_on: "2027-06-30"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-04"
+  - key: "MD-TARGET-01|resource.resource_to_external_worker|external_worker"
+    owner: masterdata-governance
+    reason: "存量：资源引用外部作业者目标尚未完成三分类评审"
+    expires_on: "2027-03-31"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-16"
+  - key: "MD-TARGET-01|work_definition_operation.work_definition_operation_to_sequence|work_definition_sequence"
+    owner: masterdata-governance
+    reason: "存量：作业定义工序引用工序序列目标尚未完成三分类评审"
+    expires_on: "2027-03-31"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-16"
+  # MD-DEP-01 存量：主数据→交易对象反向边，待 P2 反转/降级收口。
+  - key: "MD-DEP-01|promotion_rule.promotion_rule_to_promotion|promotion"
+    owner: masterdata-governance
+    reason: "存量：促销规则→促销单反向边，P2 计划新增交易侧 promotion_rule_binding 反转"
+    expires_on: "2027-06-30"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-04"
+  - key: "MD-DEP-01|rebate_accrual_calendar.rebate_accrual_calendar_to_accrual|rebate_accrual"
+    owner: masterdata-governance
+    reason: "存量：返利计提日历→计提单反向边，P2 计划在 rebate_accrual 增 calendar_id 反转"
+    expires_on: "2027-06-30"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-04"
+  - key: "MD-DEP-01|rebate_settlement_calendar.rebate_calendar_to_settlement|rebate_settlement"
+    owner: masterdata-governance
+    reason: "存量：返利结算日历→结算单反向边，P2 计划删除日历侧 settlement_id"
+    expires_on: "2027-06-30"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-04"
+  - key: "MD-DEP-01|resource.resource_to_external_worker|external_worker"
+    owner: masterdata-governance
+    reason: "存量：资源→外部作业者反向边，待依赖方向评审（反转或 evidence_snapshot 降级）"
+    expires_on: "2027-06-30"
+    approved_by: "masterdata-governance"
+    decision_ref: "D-MTD-04/D-MTD-24"

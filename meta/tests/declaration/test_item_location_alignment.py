@@ -202,7 +202,7 @@ def test_loc_rel_03_profile_category_and_semantics_consistent():
 
 def test_loc_rel_04_hierarchy_parent_uses_tree_parent_profile():
     schemas = _schemas()
-    _field(schemas['location'], 'parent_id')['reference_profile'] = 'any_location'
+    _field(schemas['location'], 'parent_id')['reference_profile'] = 'site'
     assert _issues(schemas, rule='LOC-REL-04', obj='location', field='parent_id')
 
     schemas = _schemas()

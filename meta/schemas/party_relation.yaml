@@ -59,7 +59,9 @@ table_name: party_relations
 description: 客户 / 供应商关系实例（party₁ 我方 — party₂ 对手；单表 + role，一实例一角色）
 
 semantics:
-  category: relationship
+  # [MD-TARGET P0-4 2026-12-23] 身份关系核心主数据（profile core/party），
+  # 能力类型由 support 归入 core_entity（support 能力类型不得声明 master_data_profile）
+  category: core_entity
 
 fields:
   - id: id
@@ -704,3 +706,9 @@ audit:
   update:
     enabled: true
     fields: changed_only
+
+master_data_profile:
+  kind: core
+  domain: party
+  owner: masterdata.party
+  sharing: tenant

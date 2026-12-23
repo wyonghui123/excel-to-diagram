@@ -14,6 +14,9 @@ table_name: regions
 description: 行政区划字典（国/省/市/区四级，单表自引用树；address 四 FK 的引用目标）
 display_name_field: name
 aspects: [audit_aspect]
+# 平台级共享地区字典：无租户维度，各租户共用（spec-masterdata-target §4.2）
+tenancy: shared
+tenancy_reason: 平台级行政区划字典，各租户共用，无租户维度
 
 semantics:
   meaning: 行政区划
@@ -394,3 +397,9 @@ category_config:
   update_permission: region:update
   delete_permission: region:delete
   owner_auto_permission: false
+
+master_data_profile:
+  kind: reference
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: shared

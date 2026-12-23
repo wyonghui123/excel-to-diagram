@@ -329,3 +329,9 @@ ui_view_config:
       - title: 其他
         columns:
           - fields: [description]
+
+master_data_profile:
+  kind: business
+  domain: party
+  owner: masterdata.party
+  sharing: tenant

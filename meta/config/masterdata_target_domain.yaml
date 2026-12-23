@@ -1,0 +1,35 @@
+# 主数据引用目标治理单一配置真源（D-MTD-13 / D-MTD-22）
+# 唯一解析入口：meta/core/masterdata_target_contract.py（禁止在 Python 中硬编码清单/默认值）
+version: 1
+
+# MD-TARGET-01 第三类：对象级豁免（owner + reason + 到期复核日）
+exemptions: []
+
+# MD-DEP-03：evidence_snapshot 白名单（source_object + relation + target 精确匹配）
+evidence_snapshots:
+  - id: sq_to_source_process
+    source_object: supplier_qualification
+    relation: supplier_qualification_to_source_process
+    target: supplier_lifecycle_process
+    reference_kind: evidence_snapshot
+    owner: masterdata.quality
+    reason: "资格记录的来源/撤销流程仅作审计追溯，不反向驱动资格生命周期"
+    expires_on: 2027-06-30
+    decision_ref: "D-MTD-04/D-MTD-24"
+  - id: sq_to_revoke_process
+    source_object: supplier_qualification
+    relation: supplier_qualification_to_revoke_process
+    target: supplier_lifecycle_process
+    reference_kind: evidence_snapshot
+    owner: masterdata.quality
+    reason: "资格记录的来源/撤销流程仅作审计追溯，不反向驱动资格生命周期"
+    expires_on: 2027-06-30
+    decision_ref: "D-MTD-04/D-MTD-24"
+
+# 双写窗口：只声明 legacy 字段引用与开关，不写 SQL
+migration_windows: []
+
+# snapshot_source.invalidation 缺省策略（不写代码隐式默认）
+snapshot_defaults:
+  existing_objects: on_write
+  new_objects: read_through

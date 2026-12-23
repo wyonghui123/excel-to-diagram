@@ -28,6 +28,15 @@ view_definition: |
   FROM type_definitions
   WHERE level = 'line'
 
+system_object:
+  role: derived_view
+  derived_from: type_definition
+  constraint:
+    field: level
+    value: line
+  owner: masterdata.platform
+  reason: "type_definitions 的 line 切片视图，只读不可写（D-MTD-07）"
+
 # 只读面：不声明写动作；auto_crud 关闭
 import_export:
   auto_crud: false

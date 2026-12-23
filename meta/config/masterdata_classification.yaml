@@ -312,3 +312,87 @@ decisions:
   sharing: shared
   reason: 首批主数据基线纳管（EM-P0 2026-12-18 批次）
   decision_ref: MGI-BATCH1-2026-12-18
+- object: tax_classification
+  kind: reference
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant
+  reason: 财务域参考主数据（税码归组/计量单位分组），被物料与业务单据共享引用
+  decision_ref: D-MTD-16
+- object: uom_group
+  kind: reference
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant
+  reason: 财务域参考主数据（税码归组/计量单位分组），被物料与业务单据共享引用
+  decision_ref: D-MTD-16
+- object: region
+  kind: reference
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: shared
+  reason: 平台级共享地区字典（多租户共享），供各域地址与地区引用
+  decision_ref: D-MTD-16
+- object: storage_condition
+  kind: reference
+  domain: warehouse
+  owner: masterdata.warehouse
+  sharing: tenant
+  reason: 仓储域参考主数据（存储条件），供库位与物品存储要求引用
+  decision_ref: D-MTD-16
+- object: type_definition
+  kind: configuration
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: tenant
+  reason: 平台参考配置（单据/行类型定义源），line_type 视图由其派生
+  decision_ref: D-MTD-16
+- object: expense_category
+  kind: configuration
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant
+  reason: 财务费控配置（费用分类），供费用报销与预算引用
+  decision_ref: D-MTD-16
+- object: person_profile
+  kind: core
+  domain: party
+  owner: masterdata.party
+  sharing: tenant
+  reason: 身份域核心主数据（自然人档案/主体关系），party 域统一拥有
+  decision_ref: D-MTD-16
+- object: party_relation
+  kind: core
+  domain: party
+  owner: masterdata.party
+  sharing: tenant
+  reason: 身份域核心主数据（自然人档案/主体关系），party 域统一拥有
+  decision_ref: D-MTD-16
+- object: address
+  kind: reference
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: tenant
+  reason: 平台参考地址库（唯一地址入口），供 party_address 与位置引用
+  decision_ref: D-MTD-16
+- object: party_address
+  kind: business
+  domain: party
+  owner: masterdata.party
+  sharing: tenant
+  reason: 身份域业务主数据（party×address×角色桥接），party 域统一拥有
+  decision_ref: D-MTD-16
+- object: item_structure
+  kind: configuration
+  domain: item
+  owner: masterdata.item
+  sharing: tenant
+  reason: 物品结构配置主数据（configuration/item），被 config_rule 与生产版本引用，不属交易单据
+  decision_ref: D-MTD-04
+- object: qualification_category
+  kind: reference
+  domain: quality
+  owner: masterdata.quality
+  sharing: tenant
+  reason: 供应商资质范围品类参考主数据，作为 supplier_qualifications.category_id 引用目标
+  decision_ref: D-MTD-04/D-MTD-24

@@ -10,9 +10,9 @@
     ]
   },
   "summary": {
-    "total": 1699,
+    "total": 1700,
     "status": {
-      "enforced": 1592,
+      "enforced": 1593,
       "declared_only": 7,
       "untested": 0,
       "bypassable": 100
@@ -249,9 +249,9 @@
       }
     },
     "deletion": {
-      "total": 509,
+      "total": 510,
       "status": {
-        "enforced": 485,
+        "enforced": 486,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 24
@@ -12073,6 +12073,15 @@
       "kind": "validations",
       "schema": "purchase_pricing_determination.yaml",
       "path": "validations[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "qualification_category:deletion:restrict",
+      "object_id": "qualification_category",
+      "kind": "deletion",
+      "schema": "qualification_category.yaml",
+      "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
     },

@@ -1,0 +1,153 @@
+# -*- coding: utf-8 -*-
+"""[MTD 2026-12-23] 主数据目标依赖契约回归测试。
+
+覆盖 spec-masterdata-target-dependency-2026-12-23：
+- 统一 resolver 三分类 / 只读派生 / 快照默认策略 / 白名单；
+- masterdata_target pack（MD-TARGET-01..05 / MD-DEP-01..03）与基线；
+- supplier_qualification category/site 收口与 system_object 声明；
+- v672 资质品类迁移映射（QC-<id> / LEGACY-<id> / migration_map.json）。
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from meta.core import masterdata_target_contract as mtd
+from meta.core import yaml_compat
+from meta.migrations import v672__qualification_category_seed as v672
+from meta.tests.shared import masterdata_target_fixtures as fixtures
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def _schemas():
+    return mtd.load_schemas(ROOT)
+
+
+def _config():
+    return mtd.load_domain_config(ROOT)
+
+
+# ── resolver ─────────────────────────────────────────────────────────
+def test_classify_target_three_categories():
+    schemas = _schemas()
+    config = _config()
+    assert mtd.classify_target('qualification_category', schemas, config,
+                               root=ROOT)['classification'] == 'master_data'
+    assert mtd.classify_target('org_legal_entity', schemas, config,
+                               root=ROOT)['classification'] == 'system_object'
+    assert mtd.classify_target('key_schema', schemas, config,
+                               root=ROOT)['classification'] == 'system_object'
+
+
+def test_readonly_derived_from_system_object_role():
+    schemas = _schemas()
+    assert mtd.is_readonly('org_legal_entity', schemas, root=ROOT) is True
+    assert mtd.is_readonly('line_type', schemas, root=ROOT) is True
+    # system_reference 且有 write_owner → 非只读
+    assert mtd.is_readonly('key_schema', schemas, root=ROOT) is False
+
+
+def test_snapshot_default_policy_from_single_config():
+    config = _config()
+    assert mtd.snapshot_default_policy(True, config) == 'on_write'
+    assert mtd.snapshot_default_policy(False, config) == 'read_through'
+
+
+def test_evidence_snapshot_whitelist():
+    config = _config()
+    rel = {'id': 'supplier_qualification_to_source_process'}
+    entry = mtd.is_whitelisted('supplier_qualification', rel,
+                               'supplier_lifecycle_process',
+                               config=config, root=ROOT)
+    assert entry is not None
+    assert mtd.is_evidence_snapshot(rel) is False
+    assert mtd.is_evidence_snapshot({'reference_kind': 'evidence_snapshot'}) is True
+
+
+# ── pack 与基线 ──────────────────────────────────────────────────────
+def test_pack_ok_with_baselines():
+    result = mtd.check_pack(ROOT)
+    assert result['ok'] is True, result['summary']
+    assert result['summary']['errors'] == 0
+    assert result['summary']['baselined'] >= 16
+    for rule in mtd.RULES:
+        assert rule in result['summary']['by_rule']
+
+
+def test_system_object_issues_clean_on_repo_schemas():
+    assert mtd.system_object_issues(_schemas()) == []
+    assert mtd.classification_exclusivity_issues(
+        _schemas(), root=ROOT) == []
+
+
+def test_metadata_model_lint_registers_mtd_rules():
+    from meta.tools import metadata_model_lint as mml
+    assert 'L-M9' in mml.RULES and 'L-M10' in mml.RULES
+    assert 'L-M9' in mml.RULE_META and 'L-M10' in mml.RULE_META
+
+
+# ── supplier_qualification 收口 ───────────────────────────────────────
+def test_supplier_qualification_category_site_closed():
+    data = yaml_compat.safe_load(
+        (ROOT / 'meta/schemas/supplier_qualification.yaml').read_text(encoding='utf-8'))
+    fields = {f['id']: f for f in data['fields']}
+    for fid in ('category_id', 'site_id'):
+        field = fields[fid]
+        for key in ('relation_exempt_reason', 'relation_exempt_owner',
+                    'relation_exempt_expiry'):
+            assert key not in field, (fid, key)
+    assert fields['site_id']['reference_profile'] == 'supplier_site'
+    assert fields['site_id']['semantics']['display']['target_type'] == 'location'
+
+    rels = {r['id']: r for r in data['relations']}
+    cat_rel = rels['supplier_qualification_to_category']
+    assert cat_rel['target'] == 'qualification_category'
+    assert cat_rel['enforcement'] == 'application'
+    site_rel = rels['supplier_qualification_to_supplier_site']
+    assert site_rel['target'] == 'location'
+    assert 'target_constraint' not in site_rel
+    for rid in ('supplier_qualification_to_source_process',
+                'supplier_qualification_to_revoke_process'):
+        rel = rels[rid]
+        assert rel['reference_kind'] == 'evidence_snapshot'
+        assert rel['enforcement'] == 'application'
+        assert rel['on_delete'] == 'set_null'
+
+    for fid in ('source_process_id', 'revoked_by_process_id'):
+        assert fields[fid].get('readonly') is True
+        assert fields[fid].get('nullable') is True
+
+
+# ── v672 迁移映射 ────────────────────────────────────────────────────
+def test_v672_migration_maps_and_writes_migration_map(tmp_path):
+    db_path = tmp_path / 'legacy.db'
+    fixtures.make_legacy_qualification_db(db_path)
+
+    assert v672.migrate(db_path) is True
+    assert v672.verify(db_path) is True
+
+    rows = fixtures.read_categories(db_path)
+    # scope_map groups（1, 2）∪ supplier_qualification 合法 id（2, 3）
+    for cid in (1, 2, 3):
+        assert cid in rows
+        assert rows[cid][0] == 'QC-%s' % cid
+        assert rows[cid][1] == '资质品类 %s' % cid
+        assert rows[cid][2] == 'active'
+    # 非正整数 id 建 LEGACY 并进入 parity 清单
+    legacy_codes = {code for code, _, _ in rows.values() if code.startswith('LEGACY-')}
+    assert 'LEGACY-0' in legacy_codes
+
+    payload = json.loads(
+        (tmp_path / v672.MIGRATION_MAP_FILENAME).read_text(encoding='utf-8'))
+    assert payload['object'] == 'qualification_category'
+    assert {item['old_id'] for item in payload['mapping']} == {1, 2, 3}
+    assert any(item['code'] == 'LEGACY-0'
+               for item in payload['legacy_parity_pending_cleanup'])
+
+    # 幂等重跑
+    assert v672.migrate(db_path) is True
+    assert fixtures.count_categories(db_path) == 4
+
+    assert v672.rollback(db_path) is True
+    assert fixtures.has_category_table(db_path) is False

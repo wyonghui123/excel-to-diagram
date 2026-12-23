@@ -788,6 +788,22 @@ relations:
     target_field: id
     cardinality: N:1
     enforcement: application
+  - id: type_definition_to_reversal_type
+    name: 红冲单据类型
+    type: reference
+    target: type_definition
+    source_field: reversal_type_id
+    target_field: id
+    cardinality: N:1
+    description: 该类型被红冲时使用的目标类型（自引用，可空）
+  - id: type_definition_to_transit_org
+    name: 在途组织
+    type: reference
+    target: org
+    source_field: transit_org_id
+    target_field: id
+    cardinality: N:1
+    description: 跨组织内部调拨的在途货权组织（可空）
 
 ui_view_config:
   # 菜单由 v110__type_definition_menu.py 显式声明，避免自动菜单产生孤儿行
@@ -890,3 +906,9 @@ category_config:
   update_permission: type_definition:update
   delete_permission: type_definition:delete
   owner_auto_permission: false
+
+master_data_profile:
+  kind: configuration
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: tenant

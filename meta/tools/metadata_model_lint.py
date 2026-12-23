@@ -41,6 +41,7 @@ from meta.core import yaml_compat as yaml  # noqa: E402
 from meta.core.yaml_loader import get_yaml_schema_dir  # noqa: E402
 
 RULES = ('L-M1', 'L-M2', 'L-M3', 'L-M4', 'L-M5', 'L-M6', 'L-M7', 'L-M8',
+         'L-M9', 'L-M10',
          'ORG-REL-01', 'ORG-REL-02', 'ORG-REL-03', 'ORG-REL-04', 'ORG-REL-05')
 
 #: 规则元数据（MD-META-05：ssot_lint 统一输出 rules[]，新增规则必须同步登记）
@@ -61,6 +62,11 @@ RULE_META: Dict[str, Dict[str, str]] = {
              'source': 'meta/tools/metadata_model_lint.py'},
     'L-M8': {'severity': 'ERROR', 'owner': 'platform-metadata',
              'source': 'meta/tools/metadata_model_lint.py'},
+    # [MD-TARGET P0-2 2026-12-23] 系统对象声明合法性与三分类互斥（单一真源 masterdata_target_contract）
+    'L-M9': {'severity': 'ERROR', 'owner': 'masterdata-governance',
+             'source': 'meta/core/masterdata_target_contract.py'},
+    'L-M10': {'severity': 'ERROR', 'owner': 'masterdata-governance',
+              'source': 'meta/core/masterdata_target_contract.py'},
     # [ORG-ALIGN-P0-4 2026-12-23] 组织关系对齐规则（实现单一真源 org_relation_contract）
     **{
         rule: {'severity': 'ERROR', 'owner': 'platform-org',
@@ -1027,6 +1033,19 @@ def run_lint(docs=None, schema_dir: Optional[str] = None) -> Dict[str, Any]:
         col.add(rule, label_by_object.get(obj, obj or '<schema>'), obj,
                 str(item.get('path') or item.get('field') or ''),
                 '[%s] %s' % (item.get('code') or rule, item.get('message') or ''))
+
+    # [MD-TARGET P0-2] L-M9 / L-M10：委托单一真源 masterdata_target_contract
+    from meta.core import masterdata_target_contract as mtd
+    for item in mtd.system_object_issues(schemas):
+        obj = str(item.get('object') or '')
+        col.add('L-M9', label_by_object.get(obj, obj or '<schema>'), obj,
+                str(item.get('path') or item.get('code') or ''),
+                '[%s] %s' % (item.get('code') or 'L-M9', item.get('message') or ''))
+    for item in mtd.classification_exclusivity_issues(
+            schemas, root=registry_root or ROOT):
+        obj = str(item.get('object') or '')
+        col.add('L-M10', label_by_object.get(obj, obj or '<schema>'), obj,
+                str(item.get('kind') or ''), str(item.get('message') or ''))
 
     by_rule: Dict[str, int] = {rule: 0 for rule in RULES}
     for violation in col.violations:

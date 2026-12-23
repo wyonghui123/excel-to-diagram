@@ -610,3 +610,9 @@ category_config:
   update_permission: address:update
   delete_permission: address:delete
   owner_auto_permission: false
+
+master_data_profile:
+  kind: reference
+  domain: platform_reference
+  owner: masterdata.platform
+  sharing: tenant

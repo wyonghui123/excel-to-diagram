@@ -366,3 +366,9 @@ category_config:
   update_permission: tax_classification:update
   delete_permission: tax_classification:delete
   owner_auto_permission: false
+
+master_data_profile:
+  kind: reference
+  domain: finance
+  owner: masterdata.finance
+  sharing: tenant

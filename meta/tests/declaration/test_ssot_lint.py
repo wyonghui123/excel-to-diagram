@@ -33,11 +33,13 @@ def test_fast_report_structure_and_skipped_artifacts():
     report = ssot_lint.run_report(
         fast=True, skip=("ui_view_config", "declaration_gate", "org_domain"))
     assert report["ok"] is True
-    assert set(report["packs"]) == {"org", "identity", "item_location"}
+    assert set(report["packs"]) == {"org", "identity", "item_location",
+                                    "masterdata_target"}
     assert report["packs"]["org"]["ok"] is True
     assert report["packs"]["identity"]["ok"] is True
     assert report["packs"]["item_location"]["ok"] is True
-    assert report["summary"]["packs"] == 3
+    assert report["packs"]["masterdata_target"]["ok"] is True
+    assert report["summary"]["packs"] == 4
     assert report["summary"]["checks"] == 9
     assert report["summary"]["profile"] == "fast"
     assert {"sync_schema", "tenant_tables", "uid_type_codes",
@@ -169,10 +171,10 @@ def test_ac_omc_15_deleted_pack_rule_fails(monkeypatch):
 def test_ac_omc_15_undeclared_rule_reference_fails(monkeypatch):
     monkeypatch.setattr(
         metadata_model_lint, "RULES",
-        tuple(metadata_model_lint.RULES) + ("L-M9",))
+        tuple(metadata_model_lint.RULES) + ("L-M99",))
     report = ssot_lint.run_report(fast=True, skip=_SKIP_SLOW)
     assert report["ok"] is False
-    assert any("L-M9" in err and "未声明" in err
+    assert any("L-M99" in err and "未声明" in err
                for err in report["summary"]["pack_errors"])
 
 
@@ -210,7 +212,7 @@ def test_ac_omc_16_new_pack_only_declaration_and_registration(monkeypatch):
     report = ssot_lint.run_report(fast=True, skip=_SKIP_SLOW)
     assert report["ok"] is True, report["summary"]["pack_errors"]
     assert report["packs"]["audit_demo"]["ok"] is True
-    assert report["summary"]["packs"] == 3
+    assert report["summary"]["packs"] == 4
 
 
 def test_report_includes_artifacts_rules_and_exemptions():
@@ -218,15 +220,16 @@ def test_report_includes_artifacts_rules_and_exemptions():
         fast=True, skip=("ui_view_config", "declaration_gate", "org_domain"))
     assert report["ok"] is True, report["summary"]["failed"]
     artifacts = report["artifacts"]
-    assert artifacts["entry_count"] == 10
-    assert artifacts["generated_files"] == 10
+    assert artifacts["entry_count"] == 12
+    assert artifacts["generated_files"] == 12
     assert artifacts["missing"] == []
     assert artifacts["orphaned"] == []
     assert artifacts["unwired"] == []
     assert "meta/generated/party_merge_registry.json" in artifacts["runtime_consumed"]
     assert report.get("schema_version") == 1
     assert report.get("tool") == "ssot_lint"
-    for pack_name, rule_count in (("org", 13), ("identity", 8)):
+    for pack_name, rule_count in (("org", 15), ("identity", 8),
+                                  ("masterdata_target", 8)):
         rules = report["packs"][pack_name]["rules"]
         assert len(rules) == rule_count
         for rule in rules:
@@ -234,7 +237,8 @@ def test_report_includes_artifacts_rules_and_exemptions():
             assert rule["severity"] == "ERROR"
             assert rule["owner"] and rule["source"]
     ledger = report["exemptions"]
-    assert ledger["total"] == 128
+    # P0-6 移除 supplier_qualification category_id/site_id 两条 relation_exempt_*（128 → 126）
+    assert ledger["total"] == 126
     assert ledger["by_carrier"]["meta/schemas/org_scope_exemptions.yaml"] == 50
     assert ledger["errors"] == []
     assert ledger["missing_owner"] == 0
