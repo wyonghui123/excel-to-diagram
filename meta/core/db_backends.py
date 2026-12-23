@@ -14140,6 +14140,17 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::test_projection_has_no_physical_table_and_is_readonly'),
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },    {
+        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
+                 '::test_preview_reversal_allows_red_original_and_isolates_tenant'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
+                 '::test_preview_downstream_block_force_allows_plan'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
 )
 
