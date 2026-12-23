@@ -1108,6 +1108,19 @@
   - 受影响 whitelisted 套件 SQLite 合跑（quality_inspection_service / org_context_resolver / inventory_aging / pii_backfill）**64 passed**；PG 侧 `pii_backfill` 全部通过（含 12 skipped），其余失败为租户加固既有回归：`quality_inspection_service` 13 failed（seed `_sequences` 缺 `tenant_id` 列）、`inventory_aging` 13 failed（`org_functions` exempt 表被 service 调 guard）、`org_context_resolver` 4 failed（单测 FakeDS 不支持严格探针），均与本批改动无关。
   - `lint_tests.py --changed`：high=0 medium=0 low=3，ratchet 门禁通过。
 
+### P2 第八十二批（2026-12-23）：收口租户严格模式残留失败（quality 13 + inventory 13 + org_resolver 4）
+
+- **环境隔离**：worktree `d:/filework/p2b82-worktree`（分支 `p2b82-main`，基于 main `81cefc87`）、`AGENT_SLOT=11`；复用种子 `t_slot11_seed_74ca20016361`。白名单保持 **1497**（无新增）。
+- **生产修复**：
+  1. **`_sequences` 运行期列补齐**：`meta/core/key_template_engine.py::_CREATE_TABLE_SQL` 增加 `tenant_id INTEGER NOT NULL DEFAULT 1`，并在 `KeyTemplateEngine._ensure_table` 与 `NumberSequenceEngine._ensure_state_table` 追加幂等 `ALTER TABLE _sequences ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1`（兼容历史库/测试种子），使 `_sequences` 租户分类与表结构一致；修复 PG `test_quality_inspection_service.py` 13 failed（`_sequences has no tenant_id column`）。
+  2. **`org_functions` 豁免表误用租户守卫**：`org_functions` 分类为 exempt/shared；移除 `meta/core/org_scope.py::has_org_function` 与 `meta/services/org_scope_service.py` 两处查询对 `org_functions` 的 `tenant_condition`/`apply_tenant_scope` 调用，直接查询共享职能表；修复 PG `test_inventory_aging.py` 13 failed（`classified as exempt, tenant scope helper is not allowed`）。
+  3. **库存测试替身表结构对齐**：`meta/tests/inventory_test_doubles.py` 在安装旧迁移表后为 `inventory_transactions` / `inventory_balances` 幂等补 `tenant_id` 列（与生产 schema 一致），修复 PG 最后 1 条 `test_t10_rebuild_keeps_same_date` 严格探针失败。
+  4. **解析器单测隔离严格探针**：`meta/tests/unit/test_org_context_resolver.py` 增加 autouse fixture 清理 `TENANT_GUARD_STRICT`（文件内为 MemDS/FakeDS 精简表，聚焦解析优先级与兜底语义），修复 PG 4 failed。
+- **验证**：
+  - PG：`test_quality_inspection_service.py` **21 passed**（177.41s）；`test_inventory_aging.py` **22 passed / 3 skipped / 0 failed**（125.18s）；`test_org_context_resolver.py` **8 passed**（56.81s）。
+  - SQLite：上述 3 文件合跑 **54 passed / 0 failed**（30.25s）。
+  - `lint_tests.py --changed`：high=0 medium=0 low=0，门禁通过。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1196,3 +1209,4 @@
 | 2026-12-23 | P2 第七十九批 | 批 78 剩余 11 个迁移收口：AST 作用域兼容检查 + 586–616 存量口径对齐（`_pg_migration_gate_hits`）、参考数据补 `number_sequences` 并推进自增序列、`control_parameter_defs.enum_type_id` 修正为 `VARCHAR(200)`、种子前置补建 doc_flow 运行表；种子成功迁移 77 → 88（11 目标全 SUCCESS），最终种子 `t_slot11_seed_74ca20016361`；`test_migration_policy.py` + `test_schema_single_source.py` PG 27P9S / SQLite 36P 双绿，白名单保持 1499，见 §11 |
 | 2026-12-23 | P2 第八十批 | 租户加固合并后 PG 回归修复：`org_permission_sets`/`user_permission_sets` 归 tenant 分类 + PG 运行表补 `tenant_id` 列（menus 16 passed）、PG adapter 2 用例隔离布尔元数据探针并优化无 `=0/1` 字面量提前返回（29 passed）、白名单去重 2 条（唯一数 1499 → 1497）；SQLite 4 文件 75P1F（1 条认证发布脚本既有基线漂移）；记录租户用例 16 条批外既有失败，见 §11 |
 | 2026-12-23 | P2 第八十一批 | 修复租户加固后租户回归：Transition `action` 兼容（transport_appointment/automation_task）、pii 回填全局状态表去 guard、库龄首入日期全局回填口径、运行期表分类补 `_sequences`/`access_audit_logs`/`doc_flow_edges`/`payment_allocations`；测试修时间炸弹/精简表采样列/兼容语义；租户套件 PG 171P14S、SQLite 193P 双绿，受影响 4 文件 SQLite 64P，白名单保持 1497，见 §11 |
+| 2026-12-23 | P2 第八十二批 | 收口租户严格模式残留失败：`_sequences` 运行期表补 `tenant_id` 列（DDL + 幂等 ALTER）、`org_functions` 豁免表移除租户守卫误用（`org_scope` / `org_scope_service`）、库存测试替身补租户列、解析器单测隔离严格探针；PG 51P3S（quality 21P / inventory 22P3S / org_resolver 8P）、SQLite 3 文件 54P 双绿，白名单保持 1497，见 §11 |

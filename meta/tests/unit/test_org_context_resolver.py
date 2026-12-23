@@ -26,6 +26,12 @@ class _FakeDS:
         return []
 
 
+@pytest.fixture(autouse=True)
+def _compat_tenant_guard(monkeypatch):
+    """精简 SQLite 种子表无 tenant_id，本文件聚焦解析优先级与兜底语义。"""
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
+
+
 def test_priority_fields_first_hit_wins():
     resolver = OrgContextResolver(MemDS(seed()))
     org = resolver.from_fields({'provider_org_id': 2, 'requester_org_id': 1},

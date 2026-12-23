@@ -121,12 +121,10 @@ class OrgScopeService:
         ids = sorted(visible)
         placeholders = ','.join('?' * len(ids))
         try:
-            sql, params = apply_tenant_scope(
+            rows = self._ds.execute(
                 f"SELECT DISTINCT org_id FROM org_functions "
                 f"WHERE function_type = ? AND org_id IN ({placeholders})",
-                [function_type] + ids, table='org_functions',
-                data_source=self._ds)
-            rows = self._ds.execute(sql, params).fetchall()
+                [function_type] + ids).fetchall()
         except Exception as exc:
             logger.debug('org function filter failed: %s', exc)
             return visible
@@ -290,12 +288,10 @@ class OrgScopeService:
         ids = sorted(record_org_ids)
         placeholders = ','.join('?' * len(ids))
         try:
-            sql, params = apply_tenant_scope(
+            rows = self._ds.execute(
                 f"SELECT DISTINCT org_id FROM org_functions "
                 f"WHERE function_type = ? AND org_id IN ({placeholders})",
-                [function_type] + ids, table='org_functions',
-                data_source=self._ds)
-            rows = self._ds.execute(sql, params).fetchall()
+                [function_type] + ids).fetchall()
         except Exception as exc:
             logger.debug('check_function failed: %s', exc)
             return None
