@@ -1,6 +1,6 @@
 # 主数据单一事实修复（B1 正确性批次）
 
-> 状态：已实施（v2，2026-12-23：按「单一事实 + 元数据模型驱动」补 B1-0 声明层；B1-0..B1-5 已落地并有 SSOT 测试）
+> 状态：已实施（v3，2026-12-23：B1-0..B1-5 已落地并有 SSOT 测试；原保留偏差已全部收口：MDL-03 强制覆盖、document_type sharing/tenancy、24 张平台表重叠、init_tax_seed SQL、doc_flow_rule 枚举 lint）
 > 范围：元数据声明闭环、汇率/税率取数单一实现、合并 fail-closed、查重/外部身份/业务键唯一校验租户化、租户守卫 fail-open 收紧
 > 上游：2026-12-23 全盘主数据 SSOT 审视（四路只读审计 + 门禁工具实跑，未改代码）
 > 相关规范：
@@ -384,7 +384,7 @@ python d:/filework/test.py --failed        # 串行确认
 - [ ] 声明层：`master_data_profile` 键白名单仅 1 处真源；`merge` / `temporal_semantics` 新键完成 KNOWN_KEYS + CONSUMERS + 加载期/lint + 测试四件套；`masterdata_registry --check` 无 diff；
 - [ ] 合并：`master_data_merge.py` 无硬编码引用表/冲突键常量；合并资格由 `merge.enabled` 决定；item 拒绝、tenant 未定拒绝、审计 tenant 正确、无 tenant 列兼容；
 - [ ] `meta/services/**`（除 `currency_rate_guard_service.py`）无 `FROM currency_rates`；默认链来自 schema 默认值；
-- [ ] `meta/**`（除 `tax_rate_resolver.py`、`tax_guard_service.py`）无 `FROM tax_rates`；税率解析断言 `temporal_semantics=half_open`；
+- [x] `meta/**`（除 `tax_rate_resolver.py`、`tax_guard_service.py`）无 `FROM tax_rates`；税率解析断言 `temporal_semantics=half_open`（含 `init_tax_seed.py` 已收口到 `find_rate_id`）；
 - [ ] `check_duplicates` / `collab_identity` / `_validate_business_key_uniqueness` 均有跨租户测试且无 `except ... pass/return []`；
 - [ ] 三守卫异常场景均阻断；
 - [ ] `purchase_pricing_determinations` 仅出现在 `SCHEMA_EXEMPT_TABLES`；租户分类一致性断言通过；
@@ -396,7 +396,8 @@ python d:/filework/test.py --failed        # 串行确认
 ## 10. 非目标（留给 B2 / B3 / B4）
 
 - **B2 写路径收口**：transition 发 `masterdata.changed.v1`、补齐 `change_fields`、org_adjustment / seed / offer / variant / mirror 直写收编、导入 `skip_audit`、事件载荷 `tenant_id`。
-- **B3 治理元数据与门禁**：`document_type` sharing/tenancy 矛盾、MG-01/MG-02、`category=master_data` 口径、service_bindings/DQ/CDE 覆盖、断链 spec_ref、`registry --check` 入 CI。
+- **B3 治理元数据与门禁（剩余）**：MG-01/MG-02、`category=master_data` 口径、service_bindings/DQ/CDE 覆盖、断链 spec_ref、`registry --check` 入 CI。
+  - 原保留偏差已于 2026-12-23 收口：`document_type` `sharing: tenant`（与 `tenancy: tenant` 一致）、24 张平台表 schema 显式 `tenancy: exempt`（租户分类零重叠）、MDL-03 强制所有含 `effective_from` 对象声明 `half_open`（48 个存量 schema 补齐）、`init_tax_seed.py` 读取收口到 `tax_rate_resolver.find_rate_id`、`doc_flow_rule` 枚举字段补 `value_help.source`。
 - **B4 结构债**：`org_hierarchy` 退役、`person_profile.mobile/email` 收口、`org_legal_entity` 谓词、`sales_uom` 双声明、**item 补 `merge` 声明与引用迁移**、`tax_classification` 映射、`party.name` 同步、`employee` 枚举漂移、`uom` 两层换算校验、汇率/税率停用与版本列。
 
 ## 11. 风险与待决
@@ -405,7 +406,7 @@ python d:/filework/test.py --failed        # 串行确认
 |---|---|
 | 新增声明键若漏登记 CONSUMERS / 校验，会导致加载期或门禁失败 | 严格按四件套落地；先在 B1-0 跑通声明测试与 registry `--check`，再进入 B1-1 之后改动 |
 | `merge` 声明搬迁与现有常量若有一项遗漏，合并迁移会漏表 | `test_masterdata_declarations_b1.py` 用旧常量快照逐项断言等价；迁移清单以现文件为准原样搬入 |
-| `temporal_semantics` 成为新顶层键后，存量 schema 若被误加或缺失会被 lint 拦截 | 仅 `tax_rate`（half_open）与 `currency_rate`（as_of_latest）声明；其余对象不声明，lint 仅对含 `effective_from` / `valid_from` 的对象强制 |
+| `temporal_semantics` 成为新顶层键后，存量 schema 若被误加或缺失会被 lint 拦截 | MDL-03 强制：含 `effective_from` 的对象必须 `half_open`（48 个存量 schema 已补齐）、`currency_rate` 必须 `as_of_latest`；`half_open` 需有 `effective_from`、`as_of_latest` 需有 `valid_from` |
 | 税率半开边界修正会改变边界日金额（supplier_award / rebate_settlement） | 属口径纠错（以 schema 声明为准）；测试显式覆盖边界日；上线说明标注 |
 | 汇率新增反向回退（sales_order_pricing）可能让原先报「缺汇率」的单据通过 | 与其余 4 处对齐；如产品要求销售定价禁止倒数，只改该调用方 `allow_inverse=False` |
 | 守卫 fail-closed 在库结构异常时阻断写入 | 错误码 + hint 明确；回滚路径 = revert 对应 commit（无迁移，无数据不可逆） |

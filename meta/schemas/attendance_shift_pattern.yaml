@@ -11,6 +11,8 @@
 id: attendance_shift_pattern
 name: 轮班模式
 table_name: attendance_shift_patterns
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 考勤组轮班模式（循环天数、每日班次编排、生效区间）
 display_name_field: name
 aspects: [audit_aspect]

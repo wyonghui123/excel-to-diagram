@@ -12,6 +12,8 @@
 id: benefit_coverage_rule
 name: 福利保额规则
 table_name: benefit_coverage_rules
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 福利保额规则（按计划 / 选项 / 生效期版本化的保障额度）
 display_name_field: plan_id
 tenancy: tenant

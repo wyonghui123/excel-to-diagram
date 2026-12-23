@@ -6,6 +6,8 @@
 id: service_quality_plan
 name: 共享服务质检计划
 table_name: service_quality_plans
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 共享服务中心质检抽检计划（抽样方式 / 质检模式 / 质检点 / 整改时效）
 display_name_field: name
 aspects: [audit_aspect]

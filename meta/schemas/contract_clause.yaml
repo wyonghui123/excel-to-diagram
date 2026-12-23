@@ -11,6 +11,8 @@ name: 合同条款
 document:
   state_field: status
 table_name: contract_clauses
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 display_name_field: title
 object_type: entity
 description: 合同条款库（按 clause_code + version_no 版本化）

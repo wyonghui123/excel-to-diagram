@@ -14,6 +14,8 @@
 id: employee_shift_assignment
 name: 员工排班
 table_name: employee_shift_assignments
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 员工排班（员工 × 班次 × 星期掩码 × 生效区间 × 工作中心）
 display_name_field: seq
 aspects: [audit_aspect]

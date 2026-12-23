@@ -1,6 +1,8 @@
 id: permission_bundle
 name: 权限包
 table_name: permission_bundles
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 预定义的权限组合包，支持一键分配功能权限+数据权限+菜单权限
 
 semantics:

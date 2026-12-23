@@ -19,6 +19,8 @@
 id: employee_payroll_profile
 name: 员工薪资关系
 table_name: employee_payroll_profiles
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 tenancy: tenant
 description: 员工薪资关系（生效区间版本：薪资频率、金额/时薪、参保城市、发薪账户、导出方案）
 display_name_field: effective_from

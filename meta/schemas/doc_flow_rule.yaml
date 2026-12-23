@@ -466,6 +466,10 @@ fields:
     semantics:
       meaning: 规则边类型
       data_category: code
+    value_help:
+      source:
+        type: enum
+        enum_type_id: doc_flow_edge_kind
     ui:
       widget: select
 
@@ -481,6 +485,10 @@ fields:
     semantics:
       meaning: 红字/部分冲销锚定策略
       data_category: code
+    value_help:
+      source:
+        type: enum
+        enum_type_id: doc_flow_reversal_anchor
     ui:
       widget: select
 

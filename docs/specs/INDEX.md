@@ -6,7 +6,7 @@
 
 ## （根目录） (497)
 
-- [主数据单一事实修复（B1 正确性批次）](spec-masterdata-ssot-b1-correctness-2026-12-23.md) · 413 行 · 2026-12-23
+- [主数据单一事实修复（B1 正确性批次）](spec-masterdata-ssot-b1-correctness-2026-12-23.md) · 414 行 · 2026-12-23
 - [DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）](spec-doc-flow-reversal-return-2026-12-22.md) · 1025 行 · 2026-12-23
 - [规格：单据头 → 行追溯（方案 B）+ aggregate_root 聚合根派生](spec-doc-flow-header-trace-2026-11-12.md) — P0 · 391 行 · 2026-12-23
 - [头部产品调研：跨系统 / 跨租户部署下的 DocFlow 方案（能力 · 约束 · 范畴 · 交互 · 展示）](research-doc-flow-cross-boundary-2026-12-23.md) · 247 行 · 2026-12-23

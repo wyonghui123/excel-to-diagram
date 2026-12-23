@@ -20,6 +20,8 @@
 id: contract
 name: 战略合同
 table_name: contracts
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 display_name_field: title
 object_type: entity
 description: 战略合同主档（文本 / 条款 / 版本 / 签署 / 归档）

@@ -7,6 +7,8 @@
 id: org_hierarchy_version
 name: 组织层级版本
 table_name: org_hierarchy_versions
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 tenancy: tenant
 description: 组织层级版本（草稿/已发布/已归档；半开生效区间）
 display_name_field: version_no

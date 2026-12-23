@@ -12,6 +12,8 @@
 id: benefit_eligibility_profile
 name: 福利资格档案
 table_name: benefit_eligibility_profiles
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 福利资格档案（组级或计划级资格规则头，二选一）
 display_name_field: code
 tenancy: tenant

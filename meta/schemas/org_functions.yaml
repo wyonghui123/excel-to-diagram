@@ -2,6 +2,8 @@
 id: org_functions
 name: 组织职能
 table_name: org_functions
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 tenancy: exempt
 tenancy_reason: 组织职能是 orgs 的附属映射表，orgs 已按租户隔离，本表不重复 tenant_id（v073 既定结构）。
 skip_generic_api: true

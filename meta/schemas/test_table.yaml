@@ -6,6 +6,8 @@
 id: test_table
 name: 测试表
 table_name: test_table
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 用于简单事务测试的表
 
 display_name_field: name

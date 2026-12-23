@@ -6,6 +6,8 @@
 id: tenant
 name: 租户
 table_name: tenants
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 租户（隔离容器）——平台层 / 本企业 / 客户租户
 display_name_field: name
 aspects: [audit_aspect]

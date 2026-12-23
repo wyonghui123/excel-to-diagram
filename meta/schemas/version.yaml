@@ -7,6 +7,8 @@
 id: version
 name: 产品版本
 table_name: versions
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 产品版本是产品线的软件版本，如 v1.0、2024-Q4 等。每个版本包含独立的领域模型数据。
 display_name_field: name
 parent_object: product

@@ -54,8 +54,10 @@ def _check_mdl03(root: Path) -> List[Dict[str, Any]]:
         oid = str(data.get('id'))
         declared = data.get('temporal_semantics')
         fields = _field_names(data)
+        declared_err = False
         if declared not in (None, ''):
             if not isinstance(declared, str) or declared not in TEMPORAL_SEMANTICS_VALUES:
+                declared_err = True
                 issues.append(issue(
                     _RULE_MAP['MDL-03'],
                     'temporal_semantics 取值非法: %r' % (declared,),
@@ -63,22 +65,28 @@ def _check_mdl03(root: Path) -> List[Dict[str, Any]]:
                     fix_hint='取值必须是 half_open 或 as_of_latest',
                     baseline_key='MDL-03|%s|invalid' % rel))
             elif declared == 'half_open' and 'effective_from' not in fields:
+                declared_err = True
                 issues.append(issue(
                     _RULE_MAP['MDL-03'],
                     'temporal_semantics=half_open 但对象无 effective_from 字段',
                     file=rel, object=oid, field='temporal_semantics',
                     baseline_key='MDL-03|%s|field' % rel))
             elif declared == 'as_of_latest' and 'valid_from' not in fields:
+                declared_err = True
                 issues.append(issue(
                     _RULE_MAP['MDL-03'],
                     'temporal_semantics=as_of_latest 但对象无 valid_from 字段',
                     file=rel, object=oid, field='temporal_semantics',
                     baseline_key='MDL-03|%s|field' % rel))
-        expected = required.get(oid)
-        if expected and declared != expected:
+        # [B3 2026-12-23] 强制覆盖面：含 effective_from 的对象必须声明 half_open（不再只覆盖白名单）
+        expected = 'half_open' if 'effective_from' in fields else required.get(oid)
+        if expected and not declared_err and declared != expected:
+            if expected == 'half_open' and 'effective_from' in fields:
+                message = '含 effective_from 的对象必须声明 temporal_semantics: half_open（实际 %r）' % (declared,)
+            else:
+                message = '%s 必须声明 temporal_semantics: %s（实际 %r）' % (oid, expected, declared)
             issues.append(issue(
-                _RULE_MAP['MDL-03'],
-                '%s 必须声明 temporal_semantics: %s（实际 %r）' % (oid, expected, declared),
+                _RULE_MAP['MDL-03'], message,
                 file=rel, object=oid, field='temporal_semantics',
                 fix_hint='在 schema 顶层补 temporal_semantics: %s' % expected,
                 baseline_key='MDL-03|%s|required' % rel))

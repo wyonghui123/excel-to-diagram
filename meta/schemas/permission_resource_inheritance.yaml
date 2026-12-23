@@ -9,6 +9,8 @@
 id: permission_resource_inheritance
 name: 权限资源继承
 table_name: data_permission_rules
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 权限资源继承规则 (view over data_permission_rules)
 is_view: true
 

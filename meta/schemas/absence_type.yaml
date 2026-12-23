@@ -14,6 +14,8 @@
 id: absence_type
 name: 假期类型
 table_name: absence_types
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 假期类型字典（单位、带薪、证明、单次上限、薪资影响、性别限制）
 display_name_field: name
 aspects: [audit_aspect]

@@ -471,4 +471,5 @@ master_data_profile:
   kind: reference
   domain: platform_reference
   owner: masterdata.platform
-  sharing: shared
+  # [B3 2026-12-23] 视图底层 type_definitions 已租户化（tenancy: tenant），sharing 与之一致
+  sharing: tenant

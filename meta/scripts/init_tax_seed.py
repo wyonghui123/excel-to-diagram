@@ -109,15 +109,14 @@ def _upsert_tax_codes(ds, country_id):
             tax_code_id = ds.query("SELECT id FROM tax_codes WHERE code = ?", [code])[0]['id']
             inserted += 1
 
-        # 首段开放区间税率
-        rate_existing = ds.query(
-            "SELECT id FROM tax_rates WHERE tax_code_id = ? AND effective_from = ?",
-            [tax_code_id, _RATE_EFFECTIVE_FROM])
-        if rate_existing:
+        # 首段开放区间税率：[B3 2026-12-23] 读取收口到 tax_rate_resolver.find_rate_id
+        from meta.core.tax_rate_resolver import find_rate_id
+        rate_existing_id = find_rate_id(ds, tax_code_id, _RATE_EFFECTIVE_FROM)
+        if rate_existing_id is not None:
             ds.execute(
                 "UPDATE tax_rates SET rate_percent = ?, effective_to = NULL, "
                 "is_provisional = 0, legal_basis = ? WHERE id = ?",
-                [rate_percent, exemption_reason, rate_existing[0]['id']])
+                [rate_percent, exemption_reason, rate_existing_id])
             rates_updated += 1
         else:
             ds.execute(
