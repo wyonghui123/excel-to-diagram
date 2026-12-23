@@ -117,23 +117,18 @@ def _is_expired(valid_to: Any, on_date: str) -> bool:
 
 
 def _resolve_tax_rate(ds, tax_code_id: Any, on_date: str) -> Optional[float]:
-    """按税码取当前生效税率（%）；无税码 / 无税率返回 None。"""
+    """按税码取当前生效税率（%）；无税码 / 无税率返回 None（B1-2 委托唯一解析器）。"""
     if tax_code_id in (None, ''):
         return None
+    from meta.core.tax_rate_resolver import resolve_tax_rate
     try:
-        rows = ds.query(
-            'SELECT rate_percent FROM tax_rates '
-            ' WHERE tax_code_id = ? AND tenant_id = ? '
-            '   AND (effective_from IS NULL OR date(effective_from) <= date(?)) '
-            '   AND (effective_to IS NULL OR date(effective_to) >= date(?)) '
-            ' ORDER BY effective_from DESC, id DESC LIMIT 1',
-            [tax_code_id, current_tenant_id(), on_date, on_date])
+        row = resolve_tax_rate(ds, tax_code_id, on_date)
     except Exception:  # noqa: BLE001 - 税率表缺失按无税处理
         return None
-    if not rows:
+    if not row:
         return None
     try:
-        return float(rows[0].get('rate_percent'))
+        return float(row.get('rate_percent'))
     except (TypeError, ValueError):
         return None
 

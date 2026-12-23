@@ -334,21 +334,12 @@ class AmountWriter:
 
     def _lookup_rate_percent(self, tax_code_id: Any,
                              order_date: Any) -> Optional[Decimal]:
-        """取 [effective_from, effective_to) 覆盖订单日期的税率。"""
-        try:
-            rows = tenant_scoped_query(self.ds, 
-                'SELECT rate_percent FROM tax_rates '
-                'WHERE tax_code_id = ? '
-                '  AND effective_from <= ? '
-                '  AND (effective_to IS NULL OR effective_to > ?) '
-                'ORDER BY effective_from DESC LIMIT 1',
-                [tax_code_id, order_date, order_date])
-        except Exception as e:
-            logger.warning(f'[sales_order_amount] 读取税率失败: {e}')
+        """取 [effective_from, effective_to) 覆盖订单日期的税率（B1-2 委托唯一解析器）。"""
+        from meta.core.tax_rate_resolver import resolve_tax_rate
+        row = resolve_tax_rate(self.ds, tax_code_id, order_date)
+        if not row:
             return None
-        if not rows:
-            return None
-        return _dec(rows[0].get('rate_percent'))
+        return _dec(row.get('rate_percent'))
 
     def _lookup_tax_rounding(self, tax_code_id: Any) -> Optional[str]:
         """取税码的舍入方式（`tax_code.rounding`）。
