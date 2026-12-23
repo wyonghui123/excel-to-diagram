@@ -179,7 +179,7 @@ python -m meta.tools.masterdata_lint --rule MDL-04 --json
 python -m meta.tools.masterdata_lint --rule MDL-05 --json
 python -m meta.tools.masterdata_lint --rule MDL-06 --json
 python -m meta.tools.masterdata_lint --rule MDL-07 --json
-python -m meta.tools.metadata_gate --steps declaration,schema
+python -m meta.tools.metadata_gate --steps declaration_gate,schema_lint,masterdata_declaration_lint
 python d:/filework/test.py --file meta/tests/service/tenant/test_tenant_paths_all.py
 python d:/filework/test.py --file meta/tests/core/test_masterdata_declarations_b1.py
 ```
@@ -203,9 +203,21 @@ python d:/filework/test.py --file meta/tests/core/test_masterdata_declarations_b
 
 ## 6. 执行记录
 
-- [ ] WP1 数据访问边界 fail-closed
-- [ ] WP2 静态护栏补盲 + 去词法/函数级豁免
-- [ ] WP3 租户分类单一真源 + 交叉校验
-- [ ] WP4 元数据声明完备性 lint（MDL-05/06/07）
-- [ ] WP5 测试体系升级（tenant_pair/faulty_ds/矩阵）
-- [ ] WP6 豁免与账本治理（注册表/账本/门禁）
+- [x] WP1 数据访问边界 fail-closed
+  - `meta/core/tenant_errors.py` 统一安全异常（继承 `BaseException`）；`tenant_sql_guard.py` 去词法放行，AST 等值谓词 `verify_tenant_predicate`（注释/SELECT 列/子查询不算）；探针三态（异常不写缓存）；严格模式 `TENANT_GUARD_STRICT=1` 下缺上下文/未知表/非租户表/关强制均 fail-closed；PG profile 默认 `TENANT_REQUIRE_CONTEXT=1 / TENANT_SQL_REWRITE=shadow / TENANT_GUARD_STRICT=1`。
+  - 验证：`test_tenant_guard_strict.py` 8 passed。
+- [x] WP2 静态护栏补盲 + 去词法/函数级豁免
+  - `tenant_static_scan.py` 调用点粒度守卫覆盖（只信任 `tenant_guard_registry`）；`paths_all`/`blindspots` 纳入 `scripts`/`masterdata` 并去 `tenant_id in sql` 词法放行；`init_tax_seed.py` 补齐显式 tenant_id 后 scripts scope 0/0/0，37 个遗留脚本进入豁免注册表 `legacy_scripts`（带 owner/expiry/approval）。
+  - 偏差：会话起始时 main 快照/账本已严重陈旧（缺 220 文件、业务口径存量漂移），按 WP6 专用命令 `python -m meta.tools.tenant_guard_rebaseline` 带审批重算并输出 diff 报告（`rebaseline` 治理字段齐全，governance_version=2）。
+- [x] WP3 租户分类单一真源 + 交叉校验
+  - 26 个平台表 schema 声明 `tenancy: platform` + `tenancy_reason`；生成器跳过 `_template.yaml`、四类互斥、同表多文件一致、legacy 缺失表理由完备；`tenancy.classify_table` 四态（未知 fail-closed）；生成 `SCHEMA_PLATFORM_TABLES`。
+  - 验证：`tools/gen_tenant_tables.py --check --tracked-only` → `tenant=556 exempt=29 shared=1 platform=26`；`test_tenant_classification_single_source.py` 5 passed。
+- [x] WP4 元数据声明完备性 lint（MDL-05/06/07）
+  - MDL-05 sharing×tenancy 矩阵、MDL-06 租户表唯一键/业务键必须含 tenant_id、MDL-07 merge 引用同分类；例外登记 `org_functions` 与 4 个业务键服务层校验表；接入 `metadata_gate` 与 pre-commit。
+  - 验证：`masterdata_lint --rule MDL-05,MDL-06,MDL-07` ok；`metadata_gate --steps declaration_gate,schema_lint,masterdata_declaration_lint` 全 OK；`test_tenant_declarations_wp4.py` 5 passed。
+- [x] WP5 测试体系升级（tenant_pair/faulty_ds/矩阵）
+  - `meta/tests/service/tenant/conftest.py` 新增 `tenant_pair`/`faulty_ds`；`test_tenant_isolation_matrix.py` 覆盖双租户读写隔离、查重/合并跨租户、业务键唯一、三守卫缺上下文与误用、故障注入 fail-closed、税务/汇率/UOM 守卫、`init_tax_seed` 双租户幂等/无上下文失败。
+  - 验证：`test_tenant_isolation_matrix.py` 7 passed。
+- [x] WP6 豁免与账本治理（注册表/账本/门禁）
+  - `tenant_sql_exemptions.json`（41 条 read/write + 37 legacy scripts）加载校验过期/死豁免/缺字段/重复/legacy 路径；账本 governance v2 强制 rebaseline 字段（reason/approval/owner/expires_at）；新增 `meta/tools/tenant_guard_rebaseline.py` 专用重算命令（默认 dry-run 输出 diff）；`tenant-raw-sql-guard` + `tenant-blindspot-guard` 接入 pre-commit/pre-push 与 CI 显式步骤。
+  - 备注：main 起点既有的无关失败（`test_mes_masterdata.py` LINT-8 死豁免、`test_db_backends_contract.py` 2 项、`test_pg_adapter_dialect.py` 2 项）经核对非本轮改动引入，未在本分支扩大修改范围。

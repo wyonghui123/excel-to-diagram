@@ -98,13 +98,17 @@ def run_lint(
                 baseline_key='%s|exec|%s|' % (rule.rule_id, type(exc).__name__))]
         raw_issues.extend(found)
     adapter_domain = domain if domain in ('', 'all', 'common', 'tm', 'wm') else ''
-    if not rule_id:
+    wanted = {item.strip() for item in str(rule_id).split(',') if item.strip()}
+    need_adapters = (not rule_id) or any(not item.startswith('MDL-') for item in wanted)
+    if not need_adapters:
+        pass
+    elif not rule_id:
         raw_issues.extend(_adapter_issues(root, adapter_domain, changed))
     else:
         # 指定规则时若命中适配器规则编号，仍运行适配器并过滤
         raw_issues.extend([
             item for item in _adapter_issues(root, '', changed)
-            if item.get('rule_id') == rule_id])
+            if item.get('rule_id') in wanted])
     raw_issues = common.filter_changed(raw_issues, changed) if changed is not None else raw_issues
 
     baselines = common.load_baselines(root)

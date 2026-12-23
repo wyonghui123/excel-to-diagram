@@ -1,0 +1,645 @@
+{
+ "_note": "租户 raw SQL 豁免注册表（受版本管理）：每条必须含 reason/owner/expires_at/approval；测试校验过期、死豁免、缺字段；legacy_scripts 仅登记遗留一次性脚本（平台运维全局 scope），新脚本禁止登记且必须 tenant_scope/显式租户。",
+ "version": 1,
+ "exemptions": [
+  {
+   "file": "meta/core/tenant_context.py",
+   "table": "users",
+   "kind": "read",
+   "reason": "认证引导：仅按 user_id 解析所属 tenant_id（已在 system_scope('auth:resolve_user_tenant') 内执行），无法预先带租户谓词",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/audit_async_queue.py",
+   "table": "audit_logs",
+   "kind": "read",
+   "reason": "全局审计 hash 链维护（prev_hash 跨租户串联，按租户过滤会破坏链连续性）",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/audit_hash.py",
+   "table": "audit_logs",
+   "kind": "read",
+   "reason": "全局审计 hash 链维护（prev_hash 跨租户串联，按租户过滤会破坏链连续性）",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/delivery/transit.py",
+   "table": "deliveries",
+   "kind": "read",
+   "reason": "交付在途扫描/一致性核对是全局运维任务",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/delivery/transit.py",
+   "table": "hu_exceptions",
+   "kind": "read",
+   "reason": "交付在途扫描/一致性核对是全局运维任务",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/exception_queue.py",
+   "table": "hu_exceptions",
+   "kind": "read",
+   "reason": "平台异常队列 hu_exceptions 无 tenant_id 列，按主键精确回写状态",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "customer_invoice_lines",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "external_worker_invoices",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "fulfillment_order_lines",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "fulfillment_orders",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "purchase_order_lines",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "purchase_order_schedules",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "receipt_lines",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "sales_order_billing_plans",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "sales_order_lines",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "sales_order_schedules",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "sales_orders",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "service_events",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "tasks",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "time_entries",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "timesheets",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/fulfillment_reconcile.py",
+   "table": "vendor_invoice_lines",
+   "kind": "read",
+   "reason": "履约只读聚合巡检：不写业务表，全库按 id 分页做跨租户一致性核对",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/org_scope.py",
+   "table": "orgs",
+   "kind": "read",
+   "reason": "组织上溯按已鉴权 org_id 逐级读父行（orgs 为 org 隔离豁免表）",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/absence_calc_service.py",
+   "table": "absence_ledgers",
+   "kind": "read",
+   "reason": "缺勤台账批号取跨租户全局主键 id",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/fulfillment_order_line_service.py",
+   "table": "batches",
+   "kind": "read",
+   "reason": "守卫前置按主键/关联 id 读取单行；行归属由上游单据（已带租户）保证",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/fulfillment_order_line_service.py",
+   "table": "document_serial_links",
+   "kind": "read",
+   "reason": "守卫前置按主键/关联 id 读取单行；行归属由上游单据（已带租户）保证",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/outsourcing_guard_service.py",
+   "table": "time_entries",
+   "kind": "read",
+   "reason": "守卫前置按主键/关联 id 读取单行；行归属由上游单据（已带租户）保证",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/outsourcing_guard_service.py",
+   "table": "work_orders",
+   "kind": "read",
+   "reason": "守卫前置按主键/关联 id 读取单行；行归属由上游单据（已带租户）保证",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/purchase_order_guard_service.py",
+   "table": "party_relations",
+   "kind": "read",
+   "reason": "守卫前置按主键/关联 id 读取单行；行归属由上游单据（已带租户）保证",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/purchase_order_guard_service.py",
+   "table": "purchase_order_lines",
+   "kind": "read",
+   "reason": "守卫前置按主键/关联 id 读取单行；行归属由上游单据（已带租户）保证",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/purchase_order_guard_service.py",
+   "table": "purchase_order_schedules",
+   "kind": "read",
+   "reason": "守卫前置按主键/关联 id 读取单行；行归属由上游单据（已带租户）保证",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/rf_telemetry_service.py",
+   "table": "rf_telemetry_events",
+   "kind": "read",
+   "reason": "遥测保留期清理是全局后台任务（按 created_at 跨租户清理过期埋点）",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/tools/migration_equivalence.py",
+   "table": "schema_migrations",
+   "kind": "read",
+   "reason": "升级等价性门禁读取平台迁移控制表 schema_migrations（无 tenant_id）",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/audit_hash.py",
+   "table": "audit_logs",
+   "kind": "write",
+   "reason": "全局审计 hash 链维护（prev_hash 跨租户串联，按租户过滤会破坏链连续性）",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/core/exception_queue.py",
+   "table": "hu_exceptions",
+   "kind": "write",
+   "reason": "平台异常队列 hu_exceptions 无 tenant_id 列，按主键精确回写状态",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/attendance_daily_result_calculator.py",
+   "table": "attendance_daily_results",
+   "kind": "write",
+   "reason": "HCM 考勤批量 INSERT 列集合动态生成，tenant_id 已随 payload 写入",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/attendance_punch_service.py",
+   "table": "attendance_punch_records",
+   "kind": "write",
+   "reason": "HCM 考勤批量 INSERT 列集合动态生成，tenant_id 已随 payload 写入",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/attendance_schedule_generator.py",
+   "table": "attendance_schedules",
+   "kind": "write",
+   "reason": "HCM 考勤批量 INSERT 列集合动态生成，tenant_id 已随 payload 写入",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/audit_hash_chain.py",
+   "table": "audit_logs",
+   "kind": "write",
+   "reason": "全局审计 hash 链维护（prev_hash 跨租户串联，按租户过滤会破坏链连续性）",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/audit_retry_worker.py",
+   "table": "audit_logs",
+   "kind": "write",
+   "reason": "全局审计 hash 链维护（prev_hash 跨租户串联，按租户过滤会破坏链连续性）",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/change_event_archive.py",
+   "table": "audit_logs",
+   "kind": "write",
+   "reason": "全局审计 hash 链维护（prev_hash 跨租户串联，按租户过滤会破坏链连续性）",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/services/rf_telemetry_service.py",
+   "table": "rf_telemetry_events",
+   "kind": "write",
+   "reason": "遥测保留期清理是全局后台任务（按 created_at 跨租户清理过期埋点）",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  }
+ ],
+ "legacy_scripts": [
+  {
+   "file": "meta/scripts/archive_audit_logs.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/audit_user_name_backfill.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/check_yaml_config.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/cleanup_test_audit.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/data_classify_org_type.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/fix_owner_id_columns.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/fix_timestamp.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/fix_v115_drop_owner_id.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/init_and_seed.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/init_asset_bom_seed.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/init_auth.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/init_auth_tables.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/init_bom_scenario_seed.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/init_calendar_seed.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/init_currency_seed.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/init_menu_permissions.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/init_quality_master_seed.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/init_sales_config_seed.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/init_sales_order_master_data_scenario.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/init_sales_order_scenario_seed.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/init_task_menus.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/init_task_seed.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/init_territory_scenario_seed.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/migrate_enums.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/migrate_system_admin.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/migrate_v1_1_owner_refactor.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/migrate_v1_cleanup.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/migrate_v318_audit.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/migrate_v319_action_fix.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/migration_add_updated_at.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/migration_remove_updated_at.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/migration_ssot_stage1.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/test_condition_evaluator.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/test_condition_permission.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/test_parent_visibility.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/test_parent_visibility_simple.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  },
+  {
+   "file": "meta/scripts/test_view_config_chinese.py",
+   "reason": "遗留一次性迁移/种子脚本（平台运维全局 scope），新脚本须 tenant_scope + 显式租户",
+   "owner": "tenant-guard-governance",
+   "expires_at": "2027-06-30",
+   "approval": "spec-tenant-defense-hardening-2026-12-23 WP6"
+  }
+ ]
+}

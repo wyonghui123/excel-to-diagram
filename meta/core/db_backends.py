@@ -242,7 +242,10 @@ BACKEND_PROFILES: Mapping[str, BackendProfile] = MappingProxyType({
         # 由 pg_rls.PG_PROFILE_DEFAULTS 派生别名消费（§3.10 #9 唯一声明处）
         env_defaults=MappingProxyType({
             'TENANT_REQUIRE_CONTEXT': '1',
-            'TENANT_SQL_REWRITE': 'off',
+            # [2026-12-23 hardening WP1] RLS 未落地前不得把改写设为 off（空档）；
+            # 至少 shadow 采集，应用层守卫严格模式兜底。
+            'TENANT_SQL_REWRITE': 'shadow',
+            'TENANT_GUARD_STRICT': '1',
         }),
         capabilities=BackendCapabilities(
             isolation_mechanism='rls',

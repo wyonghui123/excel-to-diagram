@@ -93,6 +93,16 @@ def is_enforce_enabled() -> bool:
     return str(raw).strip().lower() not in ('0', 'false', 'off', 'no')
 
 
+def is_guard_strict() -> bool:
+    """租户应用层严格模式（``TENANT_GUARD_STRICT``）。
+
+    PG profile 默认开启；SQLite 兼容期默认关闭（旧测试/旧库），
+    严格模式下探测异常 / 分类错用 / 缺上下文一律 fail-closed。
+    """
+    raw = os.environ.get('TENANT_GUARD_STRICT', '0')
+    return str(raw).strip().lower() not in ('0', 'false', 'off', 'no', '')
+
+
 def _request_g():
     """返回当前请求的 flask.g；无请求上下文时返回 None。"""
     try:
@@ -149,11 +159,13 @@ def current_tenant_id() -> int:
     """
     tenant_id = explicit_tenant_id()
     if tenant_id is None:
+        if is_system_scope():
+            return PLATFORM_TENANT_ID
         if _require_context():
-            from meta.core.tenant_sql_rewriter import TenantContextMissingError
+            from meta.core.tenant_errors import TenantContextMissingError
 
             raise TenantContextMissingError(
-                'tenant context is required (TENANT_REQUIRE_CONTEXT=1)'
+                'tenant context is required (TENANT_REQUIRE_CONTEXT=1 / TENANT_GUARD_STRICT=1)'
             )
         _record_fallback()
         return DEFAULT_TENANT_ID
@@ -161,7 +173,9 @@ def current_tenant_id() -> int:
 
 
 def _require_context() -> bool:
-    """是否强制要求显式租户上下文（``TENANT_REQUIRE_CONTEXT``，默认关）。"""
+    """是否强制要求显式租户上下文（``TENANT_REQUIRE_CONTEXT`` 或严格模式）。"""
+    if is_guard_strict():
+        return True
     raw = os.environ.get('TENANT_REQUIRE_CONTEXT', '0')
     return str(raw).strip().lower() not in ('0', 'false', 'off', 'no')
 

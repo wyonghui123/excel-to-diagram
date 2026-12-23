@@ -9,6 +9,7 @@ from meta.core.tenant_sql_guard import (
 )
 from meta.core.tenant_tables_generated import (
     SCHEMA_EXEMPT_TABLES,
+    SCHEMA_PLATFORM_TABLES,
     SCHEMA_TENANT_TABLES,
 )
 from meta.services.currency_rate_guard_service import (
@@ -73,17 +74,20 @@ def test_uom_guard_fail_closed_on_query_error():
 
 
 def test_purchase_pricing_determinations_classification_aligned():
+    # [WP3 2026-12-23] 平台归属改为 schema 显式 tenancy: platform，生成到 SCHEMA_PLATFORM_TABLES
     table = 'purchase_pricing_determinations'
-    assert table in SCHEMA_EXEMPT_TABLES
+    assert table in SCHEMA_PLATFORM_TABLES
     assert table not in SCHEMA_TENANT_TABLES
+    assert table not in SCHEMA_EXEMPT_TABLES
     assert tenancy.is_tenant_scoped(table) is False
+    assert tenancy.classify_table(table) == 'platform'
 
 
 def test_tenant_classification_consistency():
-    # [B3 2026-12-23] 平台元数据表已在 schema 显式 tenancy: exempt，与 PLATFORM_TABLES 零重叠
-    overlap = set(SCHEMA_TENANT_TABLES) & set(tenancy.PLATFORM_TABLES)
-    assert 'purchase_pricing_determinations' not in overlap
-    assert overlap == set()
+    # [WP3 2026-12-23] 四类互斥：tenant / exempt / shared / platform
+    assert set(SCHEMA_TENANT_TABLES) & set(tenancy.PLATFORM_TABLES) == set()
+    assert set(SCHEMA_EXEMPT_TABLES) & set(tenancy.PLATFORM_TABLES) == set()
+    assert set(SCHEMA_EXEMPT_TABLES) & set(SCHEMA_TENANT_TABLES) == set()
 
 
 #: 已知历史无 tenant_id 列的表（当前无；出现后在此显式登记并注明原因）

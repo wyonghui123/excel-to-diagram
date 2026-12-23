@@ -198,12 +198,13 @@ class TestStaticScan:
         assert _field(schema, 'serial_tracked') is not None
 
     def test_reason_codes_not_tenant(self):
+        # [WP3 2026-12-23] 平台归属单一真源：schema 显式 tenancy: platform
         from meta.core.tenant_tables_generated import (
-            SCHEMA_EXEMPT_TABLES, SCHEMA_SHARED_TABLES, SCHEMA_TENANT_TABLES)
+            SCHEMA_EXEMPT_TABLES, SCHEMA_PLATFORM_TABLES, SCHEMA_TENANT_TABLES)
 
         assert 'reason_codes' not in SCHEMA_TENANT_TABLES
         assert 'reason_codes' not in SCHEMA_EXEMPT_TABLES
-        assert 'reason_codes' in SCHEMA_SHARED_TABLES
+        assert 'reason_codes' in SCHEMA_PLATFORM_TABLES
 
     def test_generated_schema_contains_reason_codes(self):
         with open(_GENERATED_SQL, 'r', encoding='utf-8') as handle:

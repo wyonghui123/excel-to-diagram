@@ -32,7 +32,8 @@ def rules_for(domain: str = '', rule_id: str = '') -> List[Rule]:
     if domain and domain != 'all':
         result = [r for r in result if r.domain == domain]
     if rule_id:
-        result = [r for r in result if r.rule_id == rule_id]
+        wanted = {item.strip() for item in str(rule_id).split(',') if item.strip()}
+        result = [r for r in result if r.rule_id in wanted]
     return result
 
 

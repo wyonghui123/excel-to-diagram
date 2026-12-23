@@ -1,13 +1,19 @@
 # -*- coding: utf-8 -*-
 # ALLOW_SQLITE_SYNTAX: 静态护栏扫描正则需包含 sqlite3.connect / sqlite_master 字面量
-"""租户静态盲区护栏（2026-12-15 P0）。
+"""租户静态盲区护栏（2026-12-23 WP2 加固版）。
 
-主护栏 `test_tenant_paths_all.py` 只识别字面量 `FROM <表>`、`FROM {..}`、写语句，
-且按「函数内是否出现 guard」跳过；本文件补齐三条盲区棘轮：
+主护栏 `test_tenant_paths_all.py` 识别字面量 `FROM <表>`、`FROM {..}`、写语句，
+本文件补齐三条盲区棘轮：
 
-  1. `%s` / `%(...)s` 动态表名 SQL（同串无 tenant_id、且不在已治理函数内）；
-  2. `JOIN <租户表>` 未带租户谓词（同串无 tenant_id、且不在已治理函数内）；
+  1. `%s` / `%(...)s` 动态表名 SQL（SQL 内无真实租户谓词）；
+  2. `JOIN <租户表>` 未带租户谓词；
   3. 业务层直连 `sqlite3.connect(` 的文件集合（不允许新增）。
+
+2026-12-23 加固（spec-tenant-defense-hardening WP2）：
+  - 去掉「函数内出现 guard 名就整函数豁免」，改为登记守卫的调用点粒度判定；
+  - 去掉 `"tenant_id" in sql` 词法放行，改用 AST 等值谓词（注释/列名/子查询不算）；
+  - 守卫名只信任 `meta.core.tenant_guard_registry`，不再按子串猜；
+  - 扫描范围纳入 `meta/scripts`、`meta/masterdata`；遗留脚本走豁免注册表。
 
 基线只降不升：已有文件不可上升，新文件必须为 0。刷新只能通过
 `TENANT_BLINDSPOT_UPDATE=1` 显式开启，且只允许下降。
@@ -28,17 +34,22 @@ import pytest
 pytestmark = pytest.mark.unit
 
 from meta.core import tenancy
+from meta.core.tenant_errors import TenantEnforcementError
+from meta.core.tenant_sql_guard import verify_tenant_predicate
+from meta.core.tenant_static_scan import guarded_string_ids
 
 PROJECT_ROOT = Path(__file__).resolve().parents[4]
 SCAN_DIRS = tuple(
     p for p in (PROJECT_ROOT / "meta" / name for name in (
         "api", "core", "database", "enums", "exports", "graphql", "handlers",
         "integrations", "messages", "meta", "seeds", "services", "tools",
+        "scripts", "masterdata",
     )) if p.is_dir()
 )
 BUSINESS_PREFIXES = ("meta/services/", "meta/api/")
 
 BASELINE_PATH = Path(__file__).with_name("tenant_blindspot_baseline.json")
+EXEMPTIONS_PATH = Path(__file__).with_name("tenant_sql_exemptions.json")
 UPDATE_ENV = "TENANT_BLINDSPOT_UPDATE"
 
 _SQL_RE = re.compile(r"\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM)\b", re.IGNORECASE)
@@ -51,20 +62,31 @@ _PCT_PREFILTER = re.compile(
     r"\b(?:FROM|JOIN|INTO|UPDATE|DELETE\s+FROM)\s+(?:%s|%\()", re.IGNORECASE)
 _JOIN_PREFILTER = re.compile(
     r"\bJOIN\s+[A-Za-z_][A-Za-z0-9_]*\b", re.IGNORECASE)
-_GUARD_NAMES = {"tenant_condition", "apply_tenant_scope"}
-_SYSTEM_TABLES = {"sqlite_master", "sqlite_sequence", "sqlite_temp_master"}
+_SYSTEM_TABLES = {
+    "sqlite_master", "sqlite_sequence", "sqlite_temp_master",
+    "pg_class", "pg_namespace", "pg_index", "information_schema",
+}
 COUNT_KEYS = ("pct_dynamic", "join_tenant")
+_COMMENT_RE = re.compile(r"/\*.*?\*/|--[^\n]*", re.S)
+_PRED_RE = re.compile(
+    r"\btenant_id\b\s*(?:=|<>|!=|<=|>=|<|>|\bin\b)", re.IGNORECASE)
+_PRED_REV_RE = re.compile(
+    r"(?:=|<>|!=)\s*(?:[A-Za-z_]\w*\.)?tenant_id\b", re.IGNORECASE)
 
 
-def is_guard_name(name: str) -> bool:
-    low = (name or "").lower()
-    if "scoped" in low:
-        return True
-    if "tenant" not in low:
-        return False
-    keys = ("condition", "scope", "guard", "insert_parts", "values_parts",
-            "tenant_exists")
-    return any(k in low for k in keys)
+def _legacy_script_files() -> set:
+    if not EXEMPTIONS_PATH.exists():
+        return set()
+    try:
+        payload = json.loads(EXEMPTIONS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    legacy = payload.get("legacy_scripts")
+    if isinstance(legacy, list):
+        return {str(p).replace("\\", "/") for p in legacy}
+    if isinstance(legacy, dict):
+        return {str(p).replace("\\", "/") for p in legacy}
+    return set()
 
 
 def _docstring_ids(tree: ast.AST):
@@ -81,53 +103,6 @@ def _docstring_ids(tree: ast.AST):
     return ids
 
 
-def _is_table_arg(arg: ast.AST) -> bool:
-    if isinstance(arg, ast.Call):
-        callee = getattr(arg.func, "id", "") or getattr(arg.func, "attr", "")
-        return callee.lower().endswith("_table")
-    if isinstance(arg, ast.Name):
-        low = arg.id.lower()
-        return low == "table" or low.endswith("_table")
-    if isinstance(arg, ast.Subscript):
-        key = arg.slice
-        return isinstance(key, ast.Constant) and key.value == "table"
-    return False
-
-
-def _function_uses_guard(fn_node: ast.AST) -> bool:
-    for node in ast.walk(fn_node):
-        if isinstance(node, ast.Name) and (
-                node.id in _GUARD_NAMES or is_guard_name(node.id)):
-            return True
-        if isinstance(node, ast.Attribute) and (
-                node.attr in _GUARD_NAMES or is_guard_name(node.attr)):
-            return True
-        if isinstance(node, ast.Call):
-            func_name = None
-            if isinstance(node.func, ast.Attribute):
-                func_name = node.func.attr
-            elif isinstance(node.func, ast.Name):
-                func_name = node.func.id
-            if func_name in {"_rows", "_one", "_fetch", "_fetch_first",
-                             "_query", "_execute"}:
-                if any(_is_table_arg(arg) for arg in node.args):
-                    return True
-    return False
-
-
-def _guarded_ranges(tree: ast.AST):
-    ranges = []
-    for fn in ast.walk(tree):
-        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if _function_uses_guard(fn):
-                ranges.append((fn.lineno, getattr(fn, "end_lineno", fn.lineno)))
-    return ranges
-
-
-def _in_ranges(lineno: int, ranges) -> bool:
-    return any(start <= lineno <= end for start, end in ranges)
-
-
 def _joined_str_text(node: ast.JoinedStr) -> str:
     parts = []
     for value in node.values:
@@ -138,36 +113,55 @@ def _joined_str_text(node: ast.JoinedStr) -> str:
     return "".join(parts)
 
 
-def _iter_string_constants(node: ast.AST, doc_ids, guarded):
+def _iter_string_constants(node: ast.AST, doc_ids, guarded_ids=()):
     fragment_ids = set()
     for joined in (n for n in ast.walk(node) if isinstance(n, ast.JoinedStr)):
         for value in joined.values:
             if isinstance(value, ast.Constant):
                 fragment_ids.add(id(value))
-        if guarded and _in_ranges(joined.lineno, guarded):
+        if guarded_ids and id(joined) in guarded_ids:
             continue
         yield _joined_str_text(joined), joined.lineno
     for child in ast.walk(node):
         if isinstance(child, ast.Constant) and isinstance(child.value, str):
             if id(child) in doc_ids or id(child) in fragment_ids:
                 continue
-            if guarded and _in_ranges(child.lineno, guarded):
+            if guarded_ids and id(child) in guarded_ids:
                 continue
             yield child.value, child.lineno
 
 
+def _strip_comments(sql: str) -> str:
+    return _COMMENT_RE.sub(" ", sql or "")
+
+
+def _regex_has_tenant_predicate(sql: str) -> bool:
+    cleaned = _strip_comments(sql).lower()
+    if not re.search(r"\b(where|on)\b", cleaned):
+        return False
+    return bool(_PRED_RE.search(cleaned) or _PRED_REV_RE.search(cleaned))
+
+
+def _has_tenant_predicate(sql: str, table=None) -> bool:
+    if table and not tenancy.is_tenant_scoped(table):
+        return False
+    if "tenant_id" not in _strip_comments(sql).lower():
+        return False
+    try:
+        return verify_tenant_predicate(sql, table)
+    except TenantEnforcementError:
+        return _regex_has_tenant_predicate(sql)
+
+
 def _scan_tree(tree: ast.AST):
     doc_ids = _docstring_ids(tree)
-    guarded = _guarded_ranges(tree)
+    guarded = guarded_string_ids(tree)
     pct, join = [], []
     pct_seen, join_seen = set(), set()
     for sql, lineno in _iter_string_constants(tree, doc_ids, guarded):
         if not _SQL_RE.search(sql):
             continue
-        low = sql.lower()
-        if "tenant_id" in low:
-            continue
-        if _PCT_TABLE_RE.search(sql):
+        if _PCT_TABLE_RE.search(sql) and not _has_tenant_predicate(sql):
             snippet = " ".join(sql.strip().split())[:90]
             key = (lineno, snippet)
             if key not in pct_seen:
@@ -176,6 +170,8 @@ def _scan_tree(tree: ast.AST):
         for table in _JOIN_RE.findall(sql):
             table = table.lower()
             if table in _SYSTEM_TABLES or not tenancy.is_tenant_scoped(table):
+                continue
+            if _has_tenant_predicate(sql, table):
                 continue
             key = (lineno, table)
             if key not in join_seen:
@@ -193,9 +189,12 @@ def audit_source(rel: str, source: str):
 def collect_current():
     files = {}
     native = set()
+    legacy = _legacy_script_files()
     for base in SCAN_DIRS:
         for path in sorted(base.rglob("*.py")):
             rel = path.relative_to(PROJECT_ROOT).as_posix()
+            if rel in legacy:
+                continue
             try:
                 source = path.read_text(encoding="utf-8")
             except OSError:
@@ -221,7 +220,7 @@ def _load_baseline():
     return json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
 
 
-def _write_baseline(files: dict, native: list):
+def _write_baseline(files: dict, native: list, governance=None):
     payload = {
         "_note": (
             "租户静态盲区基线（只降不升）：%s 动态表名 / JOIN 租户表按文件计数，"
@@ -232,6 +231,8 @@ def _write_baseline(files: dict, native: list):
                   if any(value.values())},
         "native_sqlite_files": sorted(native),
     }
+    if governance:
+        payload["rebaseline"] = governance
     BASELINE_PATH.write_text(
         json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
@@ -292,7 +293,7 @@ def test_blindspot_refresh_only_lowers():
                        for key in COUNT_KEYS}
     native = sorted(set(baseline.get("native_sqlite_files", []))
                     & set(current["native_sqlite_files"]))
-    _write_baseline(merged, native)
+    _write_baseline(merged, native, baseline.get("rebaseline"))
 
 
 def test_scanner_detects_blindspot_sql():
@@ -312,9 +313,35 @@ def test_scanner_detects_blindspot_sql():
 
     platform = audit_source("meta/services/demo.py", (
         "def h(self):\n"
-        "    return self.ds.query('SELECT * FROM type_definitions WHERE id = ?', [1])\n"
+        "    return self.ds.query('SELECT * FROM menus WHERE id = ?', [1])\n"
         "def j(self):\n"
         "    return self.ds.query('SELECT t.id FROM sales_orders o '\n"
-        "        'JOIN type_definitions t ON t.id = o.id WHERE o.tenant_id = 1', [1])\n"
+        "        'JOIN menus t ON t.id = o.id WHERE o.tenant_id = 1', [1])\n"
     ))
     assert platform == {"pct_dynamic": [], "join_tenant": []}
+
+
+def test_scanner_rejects_lexical_and_function_level_bypass():
+    """WP2 反例：注释/列名伪造 tenant_id、未登记 guard 名、函数级豁免均不放行。"""
+    fake = audit_source("meta/services/demo2.py", (
+        "def comment_fake(self):\n"
+        "    return self.ds.query('/* tenant_id = 1 */ SELECT * FROM %s WHERE id = ?' % 'sales_orders', [1])\n"
+        "def select_column_fake(self):\n"
+        "    return self.ds.query('SELECT o.tenant_id FROM sales_orders o '\n"
+        "        'JOIN items i ON i.id = o.id WHERE o.id = ?', [1])\n"
+        "def fake_guard_name(self):\n"
+        "    self.my_tenant_condition = 'x'\n"
+        "    return self.ds.query('SELECT * FROM %s' % 'sales_orders', [1])\n"
+        "def real_guard_elsewhere(self):\n"
+        "    tenant_condition('sales_orders')\n"
+        "    return self.ds.query('SELECT * FROM %s' % 'sales_orders', [1])\n"
+    ))
+    assert len(fake["pct_dynamic"]) == 3
+    assert len(fake["join_tenant"]) == 1
+
+    guarded = audit_source("meta/services/demo3.py", (
+        "def ok(self):\n"
+        "    sql = 'SELECT * FROM sales_orders WHERE id = ?'\n"
+        "    return tenant_scoped_query(self.ds, sql, [1])\n"
+    ))
+    assert guarded == {"pct_dynamic": [], "join_tenant": []}

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from meta.core.tenant_tables_generated import (
     SCHEMA_EXEMPT_TABLES,
+    SCHEMA_PLATFORM_TABLES,
     SCHEMA_SHARED_TABLES,
     SCHEMA_TENANT_TABLES,
 )
@@ -20,49 +21,15 @@ PLATFORM_TENANT_ID = 0
 DEFAULT_TENANT_ID = 1
 TENANT_TYPES = ("platform", "self", "customer")
 
-# 平台层：元数据定义、权限"定义"、菜单、枚举、全局标准字典、测试残留表。不含业务数据。
-PLATFORM_TABLES = frozenset({
-    "business_objects",
-    "data_permission_rules",
-    "domains",
-    "enum_types",
-    "enum_values",
-    # 全局标准字典：所有租户共享同一份，平台初始化脚本维护，不参与行级租户过滤
-    "incoterms",  # Incoterms 2020 封闭标准集
-    "regions",  # ISO 3166-1 + GB/T 2260 行政区划
-    "reason_codes",  # 原因码全局字典（设备/质量/仓储等共享，无 tenant_id）
-    "key_schemas",
-    "menu_permissions",
-    "menus",
-    "permission_bundles",
-    "permission_rules",
-    "permission_set_data_permissions",
-    "permission_set_dimension_scopes",
-    "permission_set_permissions",
-    "permission_sets",
-    "permissions",
-    # [SCM P0 2026-12-19] v179 历史表无 tenant_id（spec-scm-sales-master-data D1：
-    # YAML 不声明 tenancy、保持现状）；平台层优先剔除，租户化列入 P2（§5 第 7 条）。
-    "purchase_pricing_determinations",
-    "relationships",
-    "service_modules",
-    "sub_domains",
-    "tenants",
-    "test_objects",
-    "test_table",
-    # CD-2：type_definitions 已租户化（tenant_id + 复合唯一键），不再属于平台表
-    "versions",
-})
+# 分类单一真源（spec-tenant-defense-hardening-2026-12-23 WP3）：
+# 平台表 / 豁免表 / 共享表 / 租户表全部由 schema 声明 + tools/gen_tenant_tables.py 生成；
+# tenancy.py 不再维护手写平行集合，也不再用「相减」掩盖冲突。
 
-# 例外：4 张属性表沿用原有 tenant_id 语义（0=平台共享定义 / N=租户私有），
-# item_attribute_values 无 tenant_id（按 org 隔离），迁移与拦截器均不得改写。
-EXEMPT_TABLES = frozenset({
-    "attribute_definitions",
-    "attribute_scopes",
-    "batch_attribute_values",
-    "item_attribute_values",
-    "party_attribute_values",
-})
+# 平台层：元数据定义、权限"定义"、菜单、枚举、全局标准字典、测试残留表。不含业务数据。
+PLATFORM_TABLES = frozenset(SCHEMA_PLATFORM_TABLES)
+
+# 豁免表：沿用旧 tenant_id 语义（0=平台共享定义 / N=租户私有）或按 org 隔离的表。
+EXEMPT_TABLES = frozenset(SCHEMA_EXEMPT_TABLES)
 
 # 平台运维总览视图：跨租户审计检索，仅管理员入口，不做租户行级过滤。
 # 与 EXEMPT_TABLES 分开，避免稀释「属性表豁免」的语义。
@@ -274,35 +241,47 @@ LEGACY_TENANT_TABLES = frozenset({
     "workflows",
 })
 
-# B2：schema 声明为真源（tools/gen_tenant_tables.py 生成），手工清单只作历史存量，取并集不丢表。
-# 平台表优先于默认归类，保证三个集合仍然互斥。
-EXEMPT_TABLES = (EXEMPT_TABLES | SCHEMA_EXEMPT_TABLES) - PLATFORM_TABLES
-TENANT_SCOPED_TABLES = (
-    (LEGACY_TENANT_TABLES | SCHEMA_TENANT_TABLES)
-    - PLATFORM_TABLES - EXEMPT_TABLES - PLATFORM_VIEWS
-)
+# 租户域 = 历史遗留租户表 ∪ schema 租户表（生成器已保证与 platform/exempt/shared 互斥）。
+TENANT_SCOPED_TABLES = LEGACY_TENANT_TABLES | SCHEMA_TENANT_TABLES
 
 ALL_TABLES = (
     PLATFORM_TABLES | EXEMPT_TABLES | PLATFORM_VIEWS
     | SCHEMA_SHARED_TABLES | TENANT_SCOPED_TABLES
 )
 
+#: classify_table() 四态
+CLASSIFICATION_STATES = ("tenant", "platform", "exempt", "unknown")
+
+
+def classify_table(table: str) -> str:
+    """表租户分类四态：``tenant`` / ``platform`` / ``exempt`` / ``unknown``。
+
+    unknown 表示既不在 schema 生成清单也不在遗留清单：运行期调用方按 fail-closed
+    处理（``is_tenant_scoped`` 返回 True；严格 guard 直接抛错），不再默认放过。
+    """
+    if not table:
+        return "unknown"
+    name = str(table).strip()
+    if not name:
+        return "unknown"
+    if name in PLATFORM_TABLES or name in PLATFORM_VIEWS or name in SCHEMA_SHARED_TABLES:
+        return "platform"
+    if name in EXEMPT_TABLES:
+        return "exempt"
+    if name in TENANT_SCOPED_TABLES:
+        return "tenant"
+    return "unknown"
+
 
 def is_tenant_scoped(table: str) -> bool:
-    """该表是否参与行级租户隔离（**反向默认**：未登记的表按租户表处理）。
+    """该表是否参与行级租户隔离（**反向默认**：未知表按租户表 fail-closed）。
 
-    平台层、EXEMPT 表与 schema 声明 ``tenancy: shared`` 的表返回 False；其余一律 True，由调用方再用
-    ``has_tenant_column`` 探针确认表上确有 ``tenant_id`` 列。
-    这样新 BO 即使忘了登记，也不会默认变成跨租户可见。
+    平台层、EXEMPT 表与 schema 声明 ``tenancy: shared`` 的表返回 False；其余
+    （tenant + unknown）返回 True，由调用方再用 ``has_tenant_column`` 探针确认列。
     """
     if not table:
         return False
-    return (
-        table not in PLATFORM_TABLES
-        and table not in EXEMPT_TABLES
-        and table not in PLATFORM_VIEWS
-        and table not in SCHEMA_SHARED_TABLES
-    )
+    return classify_table(table) in ("tenant", "unknown")
 
 
 def resolve_tenant_db(tenant_id: int) -> str:
