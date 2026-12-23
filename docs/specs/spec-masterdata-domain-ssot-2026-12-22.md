@@ -140,7 +140,7 @@
 **MD-ITEM-01（MUST）**：`item` 为物品主数据 canonical。`product` 领域定位已于 2026-12-23 细化定案，见 [spec-item-product-boundary-location-2026-12-23.md](spec-item-product-boundary-location-2026-12-23.md) §3 D-IPL-01：扫描确认 `product`（products）实际是平台研发元模型“产品线”（product→version→domain→sub_domain→business_object/service_module），并非销售目录，故采用 **方案 B+ 产品线隔离**（product 独立平台域、不与 item 建 `item_id/product_id` 交叉关系、入向引用白名单 + 命名收敛）。以下早期方案 A/B 仅保留历史记录，其中方案 A“product 作销售目录引用 item_id”前提不成立，不再实施；
 - 在决策落定前，任何新模块不得同时以 `product` 与 `item` 建立并行物品引用。
 
-**MD-LOC-01（MUST）**：`location` 作为多态主数据，每个引用它的角色关系必须声明目标类型约束（或由显式角色表约束），例如：
+**MD-LOC-01（MUST）**：`location` 作为多态主数据，每个引用它的角色关系必须声明目标类型约束（或由显式角色表约束），例如（细化后修正：本平台 store 是 `warehouse_role='store'` 而非 `location_type` 值；store 建模为 S1 平台决策，非行业普适，见 [spec-item-product-boundary-location-2026-12-23.md](spec-item-product-boundary-location-2026-12-23.md) D-IPL-15 与 [头部产品研究](research-item-product-location-head-products-2026-12-23.md)）：
 
 ```yaml
 - id: item_listing_to_location
@@ -150,8 +150,8 @@
   target_field: id
   cardinality: N:1
   target_constraint:
-    field: location_type
-    values: [warehouse, store]
+    field: warehouse_role
+    value: store
 ```
 
 **MD-LOC-02（MUST）**：地址模型统一：`address` 为共享地址实体，`party_address` 为 party 地址角色；`location.address_id` 等直连地址必须明确场景（站点/仓库地址），不得再新建第三套地址主数据。

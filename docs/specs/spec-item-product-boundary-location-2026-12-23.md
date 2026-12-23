@@ -6,6 +6,7 @@
 > - [spec-item-master-data-2026-12-13.md](spec-item-master-data-2026-12-13.md)（item 命名三分、items 物理表、item_listing 门店可售、item_barcode 适用门店）
 > - [spec-org-relation-alignment-2026-12-23.md](spec-org-relation-alignment-2026-12-23.md)（多态判别器 / target_constraint / 治理元数据做法）
 > - [spec-relation-declaration-contract-2026-12-22.md](spec-relation-declaration-contract-2026-12-22.md)（REL-C-04/05/08/10/11 契约与覆盖）
+> - [research-item-product-location-head-products-2026-12-23.md](research-item-product-location-head-products-2026-12-23.md)（SAP/Oracle/D365/Shopify/Odoo 头部产品对标）
 > - 本轮全量 `meta/schemas/*.yaml`、`meta/config/masterdata_classification.yaml`、`meta/services/` 扫描（基线 commit `3cda8f9f`，2026-12-23）
 > 范围：`product` 与 `item` 领域边界、item 引用完整性、location 角色多态约束、location 引用字段覆盖与快照、location 地址边界、配套门禁与 parity
 > 非目标：不合并/重命名 `items`；不把平台 `products` 表改造成商品目录；不拆分 `location` 物理表；不新增 store/warehouse/site 主表；不新建第三套地址模型；不改变已有交易业务语义；不新增 DB FK（全部 application 元数据 + 守卫/parity）
@@ -31,9 +32,16 @@
 5. location 是「同表子类型/角色多态」（不是 org 的双目标表多态）：
    · 不新增 discriminator、不拆分表、不加 DB FK；所有 target=location 的角色关系用
      target_constraint 声明字段+允许值，且必须命中 location_domain.yaml 注册的 role profile。
-   · store 不是 location_type，而是 warehouse（location_type='warehouse'）+ warehouse_role='store'；
-     门店类约束写 warehouse_role=store；门店/配送中心写 warehouse_role in [store, dc]；
+   · store 建模决策（S1，平台选定、非行业普适）：本平台当前把 store 表达为
+     location_type='warehouse' + warehouse_role='store'（D365 Commerce「channel/store↔warehouse
+     1:1 映射」模式，门店可挂 zone/bin、复用统一库存台账）；这是**平台决策**而非「store 必然是
+     warehouse」——Oracle RMS 为 Store/Warehouse 并列类型，SAP Retail 是 site/plant + storage
+     location 细分，Shopify 是带类型的统一 Location，均不强制 store=warehouse。
+     S1 下门店类约束写 warehouse_role=store；门店/配送中心写 warehouse_role in [store, dc]；
      工厂发货点写 warehouse_role=plant；泛仓库/库位写 location_type 值集。
+   · S2 演进保留：若出现纯销售门店/店仓分离/无库存节点需求，新增 location_type='store'
+     或 store↔stock warehouse 关系并单独立迁移规格；规则统一读 profile 配置，禁止硬编码
+     store=warehouse 特判（详见 D-IPL-15 与头部产品研究）。
 6. 基线扫描：65 条 target=location 关系分布在 60 个对象，0 条有 target_constraint；
    28 个 location 语义字段无关系/无豁免（含快照、投影、条件角色、业务弱引用）；
    52 个字段 value_help.target_bo=location 且 filter 未与角色 profile 对齐。
@@ -116,7 +124,9 @@
 - 工作地点：`employee/resource/resource_group/resource_rate/assignment/engagement` 的 `location_id`；
 - 树自引用：`location.parent_id` 不能静态只写一种类型，必须配合父子类型矩阵。
 
-**发现 L-02（父规格示例错误）**：父规格 MD-LOC-01 示例写 `target_constraint: {field: location_type, values: [warehouse, store]}`；`store` 不是 `location_type` 枚举值，而是 `warehouse_role='store'`。若照抄会把 store 约束变成永不命中（或校验报非法枚举）。本规格修正：门店约束写 `{field: warehouse_role, value: store}`；门店/DC 写 `{field: warehouse_role, values: [store, dc]}`；泛仓/库位写 `location_type` 值集。
+**发现 L-02（父规格示例错误）**：父规格 MD-LOC-01 示例写 `target_constraint: {field: location_type, values: [warehouse, store]}`；本平台 `store` 不是 `location_type` 枚举值，而是 `warehouse_role='store'`（且守卫强制 `warehouse_role` 仅 `location_type='warehouse'` 可填）。若照抄会把 store 约束变成永不命中（或校验报非法枚举）。本规格修正：门店约束写 `{field: warehouse_role, value: store}`；门店/DC 写 `{field: warehouse_role, values: [store, dc]}`；泛仓/库位写 `location_type` 值集。
+
+**发现 L-02a（store 建模是平台决策，非普适真理）**：头部产品对标（见研究文档）显示：Oracle RMS 的 Location 明确二选一 Store/Warehouse（store 做销售/盘点，warehouse 做存储/越库，互不隶属）；SAP Retail 中 store/DC 都是 site/plant，storage location 是 plant 下的库存细分；Shopify 的 Location 统一但显式区分 retail store/warehouse/popup/dropshipper；只有 Microsoft D365 Commerce 强制每个 channel/store 关联一个 warehouse 并支持 1:1 映射（Store=Yes），与本平台 `location_type='warehouse'+warehouse_role='store'` 最接近。因此本平台 S1 属于 D365 式「统一库存映射」选择（为了门店可挂 zone/bin、统一库存台账与零 DDL 迁移），并非 store 天然等于 warehouse；若业务出现无库存门店/店仓分离，应走 S2 演进而不是继续叠加 warehouse 语义。
 
 **发现 L-03（库位角色语义枚举缺口）**：现存 role 约束在描述/守卫/服务中各自实现（`work_area_warehouse_is_warehouse`、`location_format_warehouse_is_warehouse`、`location_class_requires_bin`、`customer_consignment_site` 守卫、`warehouse_role_requires_warehouse`、`omni_inventory_policy_channel_location` 等），无统一 profile 名；新增模块无批判据可依。`location.parent_id` 仅 W12 描述，无父子类型矩阵配置。
 
@@ -161,7 +171,7 @@
 - **D-IPL-04（item 引用补齐）**：`item.variant_of_item_id` → `item`（application 自引用 N:1，用于变式来源，与 `variant_config_hash` 幂等键并存）；`item.purchase_uom_id` → `uom`（application，可空，语义空=使用 base_uom）；删除这两条通用基线豁免；不新增 DDL。
 - **D-IPL-05（命名收敛）**：`product` 展示名保持「产品线」，`semantics.aliases` 移除裸「产品」「Product」，改为「产品线」「业务系统产品线」；描述/meaning 增加边界说明「平台研发产品线元模型，非可售物品/商品；物品见 item」；`item` 界面词允许 物料/物品/商品，技术标识只允许 item/items（新表/新列禁用 product 指代物品）。
 - **D-IPL-06（location 多态类型判定）**：location 多态 = 同表子类型/角色多态，通过 `target_constraint`（字段+允许值/值集）表达，**不引入 discriminator、不拆表、不建伪 FK**；与 org 的双目标表多态（`discriminator` + 双目标）区分。角色约束优先使用语义最窄字段：
-  1. 门店/仓库角色：`warehouse_role`（`store`、`store_dc=[store,dc]`、`plant`）；
+  1. 门店/仓库角色：`warehouse_role`（`store`、`store_dc=[store,dc]`、`plant`）；说明：这是本平台 S1 决策（store-as-warehouse，D365 式 1:1 映射）下的约束形状，不是行业普适建模；由 `location_domain.yaml` profile 间接引用，禁止代码硬编码 store=warehouse 特判（见 D-IPL-15）；
   2. 泛仓库：`location_type=warehouse`（含 store/dc/plant/storage 各角色）；
   3. 库位/库区：`location_type` 值集（`bin`、`zone/bin`、`warehouse/zone/bin`、含 site 的 `stock_tree`）；
   4. 特殊位置：`site`、`site_or_zone`、`supplier_site`、`transit`；
@@ -191,6 +201,10 @@
 - **D-IPL-12（地址边界）**：`address` 仅共享地址库；`party_address` 仅 party 地址角色；`location.address_id` 仅允许 `location_type='site'`（字段语义 catch-all，守卫 `location_address_site_only` + parity）；禁止新增 `*_address_text/*_city/*_country` 等第三套地址列/表；party（客户/供应商/员工等）地址只能经 `party_address`。
 - **D-IPL-13（门禁位置）**：新增 `item_location` pack（`meta/core/item_location_contract.py` 单一实现 + 对应规则元数据），不与 org pack 混合；`ssot_lint` full/fast 一致执行；新增 `item_location_parity` 检查；`metadata_model_lint` 不重复实现规则，仅复用同一函数或保持独立 pack，禁止双份逻辑。
 - **D-IPL-14（DDL 稳定）**：所有变更均为元数据/配置/守卫/parity/测试；不新增/删除列与 FK；`schema_generator` 对 `target_constraint.when`/`discriminator` 均不生成 DDL；生成物（legacy_registry、masterdata_registry、规则目录、字段矩阵等）必须由生成器重生并通过 artifact 检查。
+- **D-IPL-15（store 建模决策与演进）**：
+  - **S1（当前实施口径，已选定）**：沿用本平台现状 `location_type='warehouse' + warehouse_role='store'` 表示门店仓（等价于 D365 Commerce channel/store 与 warehouse 的 1:1 映射）。理由：门店可挂 zone/bin 参与统一库存树/台账/分配/履约；现有 `warehouse_role_requires_warehouse`、`store_profile`、`item_listing` 与 65 条关系全部按此建立，零 DDL 迁移成本最低。
+  - **S1 边界**：不得将 S1 写成「所有行业 store 都有 warehouse」的普适规则；所有强门店约束只能引用 `role_profiles.store`，不得在守卫/parity/lint 中绕过 profile 直接判断 `location_type='warehouse'`+`warehouse_role='store'`；`store_dc` 仅用于允许门店或配送中心的场景（如 delivery_slot），不得替代强门店 profile；门店仓必须可与 DC/工厂仓区分（warehouse_role 枚举 + 报表/UI 可识别）。
+  - **S2（分离型，暂不实施，触发后单独立迁移规格）**：若出现「门店不存库存/纯销售渠道」「门店销售与后仓独立（店仓分离）」「门店不得作为 warehouse 级库存过账节点」等明确需求：新增 `location_type='store'`（或 store 作为 site 子类型）并为需要后仓的门店建立 1:1/1:N store↔stock warehouse 关系；届时将 `role_profiles.store` 改为 `{field: location_type, values: [store]}`（或条件 profile），迁移存量 `warehouse_role=store` 数据、守卫、UI、parity；`item_listing.store`/`store_profile.location` 等字段约束随 profile 自动切换，不改业务表结构以外逻辑。触发条件未出现前不做 S2，避免破坏统一库存模型与现有数据。
 
 ---
 
@@ -370,10 +384,36 @@ python d:\filework\test.py --root <worktree> --file meta/tests/declaration/test_
 
 ---
 
-## 9. 行业口径校准（简要）
+## 9. 行业口径校准（头部产品研究摘要）
 
-- **物品/产品**：主流 ERP/PIM 将「物料/SKU」作为交易与库存主数据（SAP Material、Odoo product variant、Shopify Variant），把「产品线/型号/款式」作为上层产品组织；本平台 `items` 对应前者，`products` 实际是平台研发产品线（元模型），二者不应互作商品主数据；可售门店差异用 `item_listing` 表达，而不是把产品线当商品。
-- **位置**：主流 WMS/零售模型采用 site→warehouse→zone→bin 层级；store 是仓库的一种角色（`warehouse_role=store`），DC/plant/storage 同理；供应商地点/在途是特殊位置类型而非仓库角色。因此 location 多态是「同表类型+角色约束」，用字段值域约束与层级规则表达，而不是拆表或伪 FK。
+> 完整对标、引用与原文摘录见 [research-item-product-location-head-products-2026-12-23.md](research-item-product-location-head-products-2026-12-23.md)。
+
+### 9.1 物品/产品
+
+| 头部产品 | 物品/产品分层 | 对本平台结论 |
+|---|---|---|
+| SAP S/4HANA Retail | Material（经典 ERP/S4）/ Article（Retail）是物料主数据；Plant（工厂/DC/门店 site）下细分 storage location；Product 多用于 PIM/营销 | 物品 canonical 唯一（item），不再造第二套可编辑物品主数据 |
+| Oracle Retail RMS | 商品层级 Department→…→Style→Color→Size(SKU)，SKU 是库存/交易粒度 | 款式/型号层级不等于独立物品主数据；本平台变体用 `item.variant_of_item_id` |
+| D365 SCM | Product master（维度/配置定义）→ Product variant（具体产品）→ Released product | 父级产品必须有商品定义/配置能力；本平台 `product` 仅是平台产品线，不具备该能力 |
+| Shopify | Product（父/展示）→ Variant（1:1 InventoryItem/SKU）；InventoryLevel 按 Location | 展示/渠道售卖层 != 库存主数据；本平台用 `item_listing`，不是 product |
+| Odoo | product.template → product.product（变体）；warehouse 包 location 树 | 模板/变体在业务商品域；不要与平台元模型 product 混用 |
+
+**结论**：方案 B+（item canonical、product 平台产品线隔离、命名收敛、`version.product_id` 入向白名单、业务禁用 product_id 指代物品）得到头部产品分层实践支持；`product` 不改造为销售目录（早期方案 A 前提不成立）。
+
+### 9.2 store / warehouse / location
+
+| 头部产品 | Location 模型 | store 是否 warehouse |
+|---|---|---|
+| Oracle Retail RMS | Location 二选一 Store(S) / Warehouse(W)（另有 Finisher E）；Store 做销售/收货/盘点，Warehouse 做存储/越库（除销售/变价） | **否**，并列类型 |
+| SAP S/4HANA Retail | Site（门店 store / DC，对应 plant）→ storage location 细分；store 与 DC 同级 site | **否（概念上）**，store 非必为 warehouse；storage location 是 plant 库存细分 |
+| Microsoft D365 Commerce | 每个 channel/store 必须配置关联 Warehouse；warehouse site→aisle→inventory location；Warehouse 可设 Store=Yes；支持 store↔warehouse 1:1 映射 | **产品约束下映射**：store 有对应 warehouse 配置，但 store 仍是零售渠道属性（Store=Yes），是模式 B |
+| Shopify | 统一 Location 实体，类型可为 retail store/warehouse/popup/dropshipper/app；InventoryItem×Location；location 下可建 bins | **否**，统一带类型 Location |
+| Odoo | stock.warehouse 是配置（含默认 WH/Stock location 树）；stock.location 可分层；route 在 internal/external locations 间移动 | **否**，warehouse 是配置包裹 location 树 |
+
+**结论**：
+- 行业存在模式 A（store/warehouse 并列：Oracle/SAP/Shopify，概念分离）与模式 B（store 映射/配置为 warehouse：D365）两类；本平台 S1 `warehouse_role=store + location_type=warehouse` 属于 **D365 式模式 B**，是平台为统一库存树/台账的显式决策（D-IPL-15），不是行业必然。
+- 规格要求：所有规则经 `role_profiles.store` 间接引用并配置化，保留 S2（`location_type='store'` 或 store↔stock warehouse 分离）演进路径；若业务确认门店不应作为库存 warehouse 节点，按 S2 触发条件单独立迁移规格。
+- 多态 location 用「显式类型/角色 profile + target_constraint」与头部产品使用显式 location type/warehouse subtype 的做法一致；不拆表、不建伪 FK、不硬编码对象/字段。
 
 ---
 
@@ -385,7 +425,7 @@ python d:\filework\test.py --root <worktree> --file meta/tests/declaration/test_
 |---|---|---|---|
 | `site` | `{location_type: site}` | 场地、客户寄存现场、安装目标（与 zone 组合另见 site_or_zone） | site 根节点 |
 | `warehouse` | `{location_type: warehouse}` | 泛仓库/门店/DC/工厂（含所有 warehouse_role） | 用于「门店/仓」「发货仓/退货仓」「仓库约束」 |
-| `store` | `{warehouse_role: store}` | 门店仓（item_listing、store_profile、store_*、会员归属等） | store 不是 location_type |
+| `store` | `{warehouse_role: store}` | 门店仓（item_listing、store_profile、store_*、会员归属等） | S1 平台决策：store 映射为 warehouse_role=store（D365 式 1:1）；非行业普适，S2 演进见 D-IPL-15；规则只引用 profile，禁止硬编码 store=warehouse |
 | `store_dc` | `{warehouse_role: [store, dc]}` | 门店或配送中心（delivery_slot） | 角色组合 |
 | `plant` | `{warehouse_role: plant}` | 工厂发货点（sales_order_line/schedule、sales_quotation_line） | plant_location_id |
 | `stock_node` | `{location_type: [warehouse, zone, bin]}` | 仓库及以下库存操作节点（库位/库区/仓） | 库存台账、库位操作、入库库位、调拨、来源位置 |
