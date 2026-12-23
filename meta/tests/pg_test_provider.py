@@ -594,6 +594,35 @@ def _seed_pg_reference_data(schema: str) -> None:
                 ev_keys.add(key)
                 pending.append(rec)
             insert_rows('enum_values', ev_types, pending)
+
+        # 7. number_sequences：按 code 补充（质量域迁移依赖 CASE_NO 等历史编号规则）
+        ns_types = col_types_of('number_sequences')
+        if ns_types:
+            ns_codes = set(existing_map('number_sequences', 'code', 'id'))
+            next_id = max_id('number_sequences') + 1
+            pending = []
+            for row in snapshot_rows('number_sequences'):
+                code = row.get('code')
+                if not code or code in ns_codes:
+                    continue
+                rec = {k: v for k, v in row.items() if k in ns_types and k != 'id'}
+                rec['id'] = next_id
+                next_id += 1
+                ns_codes.add(code)
+                pending.append(rec)
+            insert_rows('number_sequences', ns_types, pending)
+
+        # 参考数据用显式 id 插入，需把自增序列推进到 MAX(id)+1，否则后续迁移
+        # 走默认 id 插入会与已导入行主键冲突（如 v632 写 permission_set_permissions）。
+        for table in (
+                'permissions', 'permission_sets', 'permission_set_permissions',
+                'menus', 'case_types', 'enum_values', 'number_sequences'):
+            cur.execute(
+                "SELECT setval(pg_get_serial_sequence(%s, 'id'), "
+                "COALESCE((SELECT MAX(id) FROM %s.%s), 0) + 1, false)"
+                % ('%s', _quote_ident(schema), _quote_ident(table)),
+                ('%s.%s' % (schema, table),),
+            )
     finally:
         cur.close()
 
@@ -618,6 +647,14 @@ def make_seed(request=None):
             from meta.core.tenant_context import tenant_scope
 
             with tenant_scope(1):
+                # [P2 批 79] 运行期/迁移拥有 DDL 的 doc_flow 表不在 PG 基线（与 SQLite
+                # 由应用启动 ensure 建表对齐），迁移前先补建，否则 v672/v677/v679/v680
+                # 等按表已存在执行 ALTER/建视图会失败。
+                from meta.core.doc_flow_lookup_store import ensure_doc_flow_lookup_table
+                from meta.core.doc_flow_schema import ensure_doc_flow_edge_tables
+
+                ensure_doc_flow_lookup_table(adapter)
+                ensure_doc_flow_edge_tables(adapter)
                 # PG 种子 = 迁移路径：装载 PG 基线快照（全量 CREATE TABLE → 索引/视图 →
                 # ALTER TABLE ADD FOREIGN KEY）后执行 > PG_LEGACY_MAX_VERSION 的待执行迁移。
                 # 不走 sync_schema_from_meta 建表：其内联外键按 hierarchy_level 排序，
