@@ -697,12 +697,13 @@ def retail_promotion_publish(ctx: GuardContext) -> GuardResult:
     conflicts = _scoped_count(
         ctx,
         'SELECT COUNT(*) AS n FROM promotions p '
-        '  JOIN promotion_rules r ON r.promotion_id = p.id '
-        '  JOIN promotion_rules r2 ON r2.promotion_id = ? '
+        '  JOIN promotion_rule_bindings b ON b.promotion_id = p.id '
+        '  JOIN promotion_rule_bindings b2 ON b2.promotion_id = ? '
         '  JOIN promotion_scopes s ON s.promotion_id = p.id '
         '  JOIN promotion_scopes s2 ON s2.promotion_id = ? '
         " WHERE p.status = 'active' AND p.id <> ? "
-        '   AND r.priority = r2.priority '
+        '   AND b.tenant_id = p.tenant_id AND b2.tenant_id = p.tenant_id '
+        '   AND b.priority = b2.priority '
         '   AND s.scope_type = s2.scope_type AND s.scope_ref = s2.scope_ref '
         '   AND p.valid_from < ? AND p.valid_to > ?',
         [promotion_id, promotion_id, promotion_id, valid_to, valid_from])

@@ -1,0 +1,21 @@
+{
+  "window_id": "md_dep_rebate_settlement_reverse",
+  "decision_ref": "D-MTD-06",
+  "mode": "closed",
+  "legacy_ref": "rebate_settlement_calendar.settlement_id",
+  "new_ref": "rebate_settlement.calendar_id",
+  "migration": "v675__rebate_calendar_reverse",
+  "archived_on": "2026-12-23",
+  "metrics": {
+    "row_count_diff": 0,
+    "null_new_ref": 0,
+    "orphan_legacy": 0
+  },
+  "evidence": {
+    "dual_read_check": "rebate_settlement.calendar_id ↔ 旧 rebate_settlement_calendar.settlement_id 双向一致（settlement 侧已有 calendar_id 唯一真源）",
+    "legacy_column_dropped": true,
+    "legacy_registry_cleared": true,
+    "read_path": "meta/services/rebate_settlement_service.py 取消结算按 _settlement_by_calendar 判定，不再读写日历侧 settlement_id"
+  },
+  "notes": "结算单已有 calendar_id 及关系，日历侧 settlement_id 仅作历史冗余；服务停止写日历侧后直接删列，窗口关闭。"
+}

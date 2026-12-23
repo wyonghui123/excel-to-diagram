@@ -18,6 +18,7 @@ def _p2_mem_conn():
 pytestmark = pytest.mark.unit
 
 from meta.migrations import v566__retail_pricing_promotion as v566  # noqa: E402
+from meta.migrations import v674__promotion_rule_binding as v674  # noqa: E402
 from meta.services.retail_common import RetailError  # noqa: E402
 from meta.services.store_clearance_service import (  # noqa: E402
     StoreClearanceService,
@@ -54,6 +55,7 @@ def ds():
     conn = _p2_mem_conn()
     for ddl in v566.TABLE_SQLS:
         conn.execute(ddl)
+    v674.migrate_conn(conn)
     for ddl in SUPPORT_DDL:
         conn.execute(ddl)
     data_source = MemDataSource(conn)
@@ -146,7 +148,9 @@ def test_apply_generates_promotion_and_adjustment(ds):
     assert str(promotion['valid_to'])[:16] == '2026-12-15 22:00'
 
     rules = ds.query(
-        'SELECT * FROM promotion_rules WHERE promotion_id = ? ORDER BY priority',
+        'SELECT r.* FROM promotion_rule_bindings b '
+        'JOIN promotion_rules r ON r.id = b.promotion_rule_id '
+        'WHERE b.promotion_id = ? ORDER BY b.priority',
         [promotion['id']])
     assert len(rules) == 2
     assert [json.loads(rule['benefit'])['percent'] for rule in rules] == [0.3, 0.5]

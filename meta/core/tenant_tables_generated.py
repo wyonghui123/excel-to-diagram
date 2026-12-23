@@ -385,6 +385,7 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'project_task_dependencies',
     'project_tasks',
     'projects',
+    'promotion_rule_bindings',
     'promotion_rules',
     'promotion_scopes',
     'promotions',

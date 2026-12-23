@@ -7165,10 +7165,20 @@
       "enforcement": "database",
       "evidence_snapshot": false,
       "reference_kind": "",
-      "relation": "promotion_rule_to_promotion",
-      "source": "promotion_rule",
+      "relation": "promotion_rule_binding_to_promotion",
+      "source": "promotion_rule_binding",
       "target": "promotion",
-      "window": ""
+      "window": "md_dep_promotion_rule_reverse"
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "application",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "promotion_rule_binding_to_rule",
+      "source": "promotion_rule_binding",
+      "target": "promotion_rule",
+      "window": "md_dep_promotion_rule_reverse"
     },
     {
       "cardinality": "N:1",
@@ -7622,13 +7632,23 @@
     },
     {
       "cardinality": "N:1",
+      "enforcement": "application",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "rebate_accrual_to_calendar",
+      "source": "rebate_accrual",
+      "target": "rebate_accrual_calendar",
+      "window": "md_dep_rebate_accrual_reverse"
+    },
+    {
+      "cardinality": "N:1",
       "enforcement": "database",
       "evidence_snapshot": false,
       "reference_kind": "",
       "relation": "rebate_accrual_to_contract",
       "source": "rebate_accrual",
       "target": "rebate_contract",
-      "window": ""
+      "window": "md_dep_rebate_accrual_reverse"
     },
     {
       "cardinality": "N:1",
@@ -7638,17 +7658,7 @@
       "relation": "rebate_accrual_to_settlement",
       "source": "rebate_accrual",
       "target": "rebate_settlement",
-      "window": ""
-    },
-    {
-      "cardinality": "N:1",
-      "enforcement": "database",
-      "evidence_snapshot": false,
-      "reference_kind": "",
-      "relation": "rebate_accrual_calendar_to_accrual",
-      "source": "rebate_accrual_calendar",
-      "target": "rebate_accrual",
-      "window": ""
+      "window": "md_dep_rebate_accrual_reverse"
     },
     {
       "cardinality": "N:1",
@@ -7658,7 +7668,7 @@
       "relation": "rebate_accrual_calendar_to_contract",
       "source": "rebate_accrual_calendar",
       "target": "rebate_contract",
-      "window": ""
+      "window": "md_dep_rebate_accrual_reverse"
     },
     {
       "cardinality": "N:1",
@@ -7768,7 +7778,7 @@
       "relation": "rebate_settlement_to_calendar",
       "source": "rebate_settlement",
       "target": "rebate_settlement_calendar",
-      "window": ""
+      "window": "md_dep_rebate_settlement_reverse"
     },
     {
       "cardinality": "N:1",
@@ -7778,7 +7788,7 @@
       "relation": "rebate_settlement_to_contract",
       "source": "rebate_settlement",
       "target": "rebate_contract",
-      "window": ""
+      "window": "md_dep_rebate_settlement_reverse"
     },
     {
       "cardinality": "N:1",
@@ -7788,7 +7798,7 @@
       "relation": "rebate_settlement_to_credit_invoice",
       "source": "rebate_settlement",
       "target": "customer_invoice",
-      "window": ""
+      "window": "md_dep_rebate_settlement_reverse"
     },
     {
       "cardinality": "1:N",
@@ -7798,7 +7808,7 @@
       "relation": "rebate_settlement_to_line",
       "source": "rebate_settlement",
       "target": "rebate_settlement_line",
-      "window": ""
+      "window": "md_dep_rebate_settlement_reverse"
     },
     {
       "cardinality": "1:1",
@@ -7808,7 +7818,7 @@
       "relation": "rebate_settlement_to_snapshot",
       "source": "rebate_settlement",
       "target": "rebate_volume_snapshot",
-      "window": ""
+      "window": "md_dep_rebate_settlement_reverse"
     },
     {
       "cardinality": "N:1",
@@ -7818,17 +7828,7 @@
       "relation": "rebate_calendar_to_contract",
       "source": "rebate_settlement_calendar",
       "target": "rebate_contract",
-      "window": ""
-    },
-    {
-      "cardinality": "N:1",
-      "enforcement": "database",
-      "evidence_snapshot": false,
-      "reference_kind": "",
-      "relation": "rebate_calendar_to_settlement",
-      "source": "rebate_settlement_calendar",
-      "target": "rebate_settlement",
-      "window": ""
+      "window": "md_dep_rebate_settlement_reverse"
     },
     {
       "cardinality": "N:1",
@@ -15628,6 +15628,15 @@
       "write_owner": ""
     },
     {
+      "category": "auxiliary",
+      "classification": "unclassified",
+      "object": "promotion_rule_binding",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
       "category": "core_entity",
       "classification": "unclassified",
       "object": "promotion_scope",
@@ -17547,5 +17556,33 @@
   ],
   "schema_version": 1,
   "spec": "docs/specs/spec-masterdata-target-dependency-2026-12-23.md §4.5",
-  "windows": []
+  "windows": [
+    {
+      "expires_on": "2027-03-31",
+      "id": "md_dep_promotion_rule_reverse",
+      "legacy_ref": "promotion_rule.promotion_id",
+      "mode": "closed",
+      "new_ref": "promotion_rule_binding.(promotion_id, promotion_rule_id)",
+      "rollback_switch": "md_dep_promotion_rule_reverse",
+      "state": "off"
+    },
+    {
+      "expires_on": "2027-03-31",
+      "id": "md_dep_rebate_accrual_reverse",
+      "legacy_ref": "rebate_accrual_calendar.accrual_id",
+      "mode": "closed",
+      "new_ref": "rebate_accrual.calendar_id",
+      "rollback_switch": "md_dep_rebate_accrual_reverse",
+      "state": "off"
+    },
+    {
+      "expires_on": "2027-03-31",
+      "id": "md_dep_rebate_settlement_reverse",
+      "legacy_ref": "rebate_settlement_calendar.settlement_id",
+      "mode": "closed",
+      "new_ref": "rebate_settlement.calendar_id",
+      "rollback_switch": "md_dep_rebate_settlement_reverse",
+      "state": "off"
+    }
+  ]
 }

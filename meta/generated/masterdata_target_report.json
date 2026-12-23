@@ -3,7 +3,7 @@
     "exemption": 0,
     "master_data": 117,
     "system_object": 3,
-    "unclassified": 499
+    "unclassified": 500
   },
   "evidence_snapshots": [
     {
@@ -1536,8 +1536,8 @@
     {
       "inbound": [
         {
-          "relation": "promotion_rule_to_promotion",
-          "source": "promotion_rule"
+          "relation": "promotion_rule_binding_to_promotion",
+          "source": "promotion_rule_binding"
         },
         {
           "relation": "promotion_scope_to_promotion",
@@ -1651,21 +1651,8 @@
     {
       "inbound": [
         {
-          "relation": "rebate_accrual_calendar_to_accrual",
-          "source": "rebate_accrual_calendar"
-        }
-      ],
-      "object": "rebate_accrual"
-    },
-    {
-      "inbound": [
-        {
           "relation": "rebate_accrual_to_settlement",
           "source": "rebate_accrual"
-        },
-        {
-          "relation": "rebate_calendar_to_settlement",
-          "source": "rebate_settlement_calendar"
         },
         {
           "relation": "rebate_settlement_line_to_settlement",

@@ -70,7 +70,7 @@ def test_pack_ok_with_baselines():
     result = mtd.check_pack(ROOT)
     assert result['ok'] is True, result['summary']
     assert result['summary']['errors'] == 0
-    assert result['summary']['baselined'] >= 16
+    assert result['summary']['baselined'] >= 10
     for rule in mtd.RULES:
         assert rule in result['summary']['by_rule']
 

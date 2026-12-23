@@ -1,0 +1,203 @@
+# 促销规则绑定 (promotion_rule_binding) — 交易侧绑定：活动 × 规则
+# 依据: docs/specs/spec-masterdata-target-dependency-2026-12-23.md §4.3 ①（D-MTD-05）
+#
+# 口径:
+#  - 反转原 promotion_rule.promotion_id：主数据规则不自持交易对象引用，
+#    由交易侧绑定（promotion_id, promotion_rule_id, priority, status）表达归属与排序
+#  - 方向：交易侧绑定 → 主数据规则（合法）
+#  - 唯一索引 (tenant_id, promotion_id, promotion_rule_id) 防重复绑定
+
+id: promotion_rule_binding
+name: 促销规则绑定
+table_name: promotion_rule_bindings
+description: 促销活动 × 促销规则绑定（优先级、启停状态）
+display_name_field: status
+aspects: [audit_aspect]
+
+semantics:
+  meaning: 促销规则绑定
+  category: auxiliary
+
+tenancy: tenant
+org_scope:
+  mode: global
+
+fields:
+  - id: id
+    name: ID
+    type: integer
+    db_column: id
+    required: true
+    unique: true
+    description: 技术主键
+    semantics:
+      meaning: 自增主键
+      primary_key: true
+
+  - id: promotion_id
+    name: 促销活动
+    type: integer
+    db_column: promotion_id
+    required: true
+    description: 所属活动引用
+    semantics:
+      meaning: 促销活动
+      display:
+        type: association
+        target_type: promotion
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 促销活动
+      filter_scope: local
+    ui:
+      widget: select
+      relation: promotion
+
+  - id: promotion_rule_id
+    name: 促销规则
+    type: integer
+    db_column: promotion_rule_id
+    required: true
+    description: 绑定的促销规则（主数据引用）
+    semantics:
+      meaning: 促销规则
+      display:
+        type: association
+        target_type: promotion_rule
+        display_field: type
+      filterable: true
+      filter_type: relation
+      filter_label: 促销规则
+      filter_scope: local
+    ui:
+      widget: select
+      relation: promotion_rule
+
+  - id: priority
+    name: 优先级
+    type: integer
+    db_column: priority
+    required: true
+    default: 100
+    description: 规则在活动内的优先级（小者优先）
+    semantics:
+      meaning: 优先级
+      data_category: number
+      filterable: true
+      filter_type: number
+      filter_label: 优先级
+      filter_scope: local
+    ui:
+      widget: number
+      step: 1
+
+  - id: status
+    name: 绑定状态
+    type: string
+    db_column: status
+    required: true
+    default: active
+    max_length: 20
+    description: 绑定状态（active / inactive）
+    semantics:
+      meaning: 绑定状态
+      searchable: false
+      filterable: true
+      filter_type: string
+      filter_label: 绑定状态
+      filter_scope: local
+    ui:
+      widget: input
+
+indexes:
+  - fields: [tenant_id, promotion_id, promotion_rule_id]
+    unique: true
+    name: uq_promotion_rule_bindings_binding
+    description: 活动 × 规则绑定租户内唯一
+  - fields: [promotion_rule_id]
+    name: ix_promotion_rule_bindings_rule
+    description: 按规则反查绑定
+  - fields: [promotion_id, priority]
+    name: ix_promotion_rule_bindings_promotion_priority
+    description: 按活动取绑定并按优先级排序
+
+relations:
+  - id: promotion_rule_binding_to_promotion
+    name: 促销活动
+    type: reference
+    target: promotion
+    source_field: promotion_id
+    target_field: id
+    cardinality: N:1
+    description: 所属活动（交易单据侧引用）
+  - id: promotion_rule_binding_to_rule
+    name: 促销规则
+    type: reference
+    target: promotion_rule
+    source_field: promotion_rule_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 绑定的促销规则（交易侧 → 主数据规则）
+
+ui_view_config:
+  skip_auto_menu: true
+  list:
+    detail_mode: drawer
+    title: 促销规则绑定
+    columns:
+      - field: promotion_id
+        width: 180
+        render_as: association
+        target_type: promotion
+        display_field: name
+      - field: promotion_rule_id
+        width: 180
+        render_as: association
+        target_type: promotion_rule
+        display_field: type
+      - field: priority
+        width: 100
+      - field: status
+        width: 100
+  form:
+    title: 促销规则绑定
+    layout: vertical
+    sections:
+      - title: 基本信息
+        columns:
+          - fields: [promotion_id, promotion_rule_id]
+          - fields: [priority, status]
+  detail:
+    layout: tabs
+    title: "促销规则绑定详情"
+    tabs:
+      - id: basic
+        label: 基本信息
+        type: fields
+        fields: [promotion_id, promotion_rule_id, priority, status]
+
+audit:
+  enabled: true
+  create:
+    enabled: true
+    fields: all
+  update:
+    enabled: true
+    fields: changed_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  delete:
+    enabled: true
+    fields: business_only
+    exclude:
+      - id
+      - created_at
+      - updated_at
+  associate:
+    enabled: true
+  dissociate:
+    enabled: true

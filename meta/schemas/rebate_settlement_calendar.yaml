@@ -190,22 +190,6 @@ fields:
       widget: select
       readonly: true
 
-  - id: settlement_id
-    name: 结算单
-    type: integer
-    db_column: settlement_id
-    nullable: true
-    description: 成功后的结算单 id（结果回填索引，不作发起依据）
-    semantics:
-      meaning: 结算结果回填
-      display:
-        type: association
-        target_type: rebate_settlement
-        display_field: code
-    ui:
-      widget: input
-      readonly: true
-
   - id: remark
     name: 备注
     type: text
@@ -361,8 +345,6 @@ indexes:
     name: uidx_rebate_calendar_contract_seq
   - fields: [status, execution_date]
     name: idx_rebate_calendar_status_exec
-  - fields: [settlement_id]
-    name: idx_rebate_calendar_settlement
 
 relations:
   - id: rebate_calendar_to_contract
@@ -373,14 +355,6 @@ relations:
     target_field: id
     cardinality: N:1
     description: 日历行属于合同（composition 由合同侧声明）
-  - id: rebate_calendar_to_settlement
-    name: 结算单
-    type: reference
-    target: rebate_settlement
-    source_field: settlement_id
-    target_field: id
-    cardinality: N:1
-    description: 结果回填索引；发起方向以 rebate_settlement.calendar_id 为唯一真源
 
 ui_view_config:
   list:
@@ -394,7 +368,6 @@ ui_view_config:
       - {field: period_to, width: 120, format: date}
       - {field: execution_date, width: 130, format: date, sortable: true}
       - {field: status, width: 110, filterable: true, filter_type: select}
-      - {field: settlement_id, width: 160}
     defaultSort:
       field: execution_date
       order: asc
@@ -409,7 +382,7 @@ ui_view_config:
       - title: 区间与执行
         columns:
           - fields: [period_from, period_to]
-          - fields: [execution_date, settlement_id]
+          - fields: [execution_date]
       - title: 差额引用
         columns:
           - fields: [reference_date_type, reference_date]

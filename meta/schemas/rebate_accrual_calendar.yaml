@@ -155,22 +155,6 @@ fields:
       widget: select
       readonly: true
 
-  - id: accrual_id
-    name: 应计记录
-    type: integer
-    db_column: accrual_id
-    nullable: true
-    description: 计提成功后的应计台账 id（结果回填索引）
-    semantics:
-      meaning: 计提结果回填
-      display:
-        type: association
-        target_type: rebate_accrual
-        display_field: id
-    ui:
-      widget: input
-      readonly: true
-
   - id: remark
     name: 备注
     type: text
@@ -326,8 +310,6 @@ indexes:
     name: uidx_rebate_accrual_calendar_contract_period
   - fields: [status, execution_date]
     name: idx_rebate_accrual_calendar_status_exec
-  - fields: [accrual_id]
-    name: idx_rebate_accrual_calendar_accrual
 
 relations:
   - id: rebate_accrual_calendar_to_contract
@@ -338,14 +320,6 @@ relations:
     target_field: id
     cardinality: N:1
     description: 日历行属于合同
-  - id: rebate_accrual_calendar_to_accrual
-    name: 应计记录
-    type: reference
-    target: rebate_accrual
-    source_field: accrual_id
-    target_field: id
-    cardinality: N:1
-    description: 计提结果回填
 
 action_runtime:
   - action_ref: rebate_accrual_calendar.regenerate
@@ -376,7 +350,6 @@ ui_view_config:
       - {field: period_end, width: 120, format: date}
       - {field: execution_date, width: 130, format: date, sortable: true}
       - {field: status, width: 110, filterable: true, filter_type: select}
-      - {field: accrual_id, width: 140}
     defaultSort:
       field: execution_date
       order: asc
@@ -391,7 +364,7 @@ ui_view_config:
       - title: 区间与执行
         columns:
           - fields: [period_start, period_end]
-          - fields: [execution_date, accrual_id]
+          - fields: [execution_date]
       - title: 备注
         columns:
           - fields: [remark]

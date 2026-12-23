@@ -19,12 +19,7 @@ aspects: [audit_aspect]
 semantics:
   meaning: 促销规则
   category: core_entity
-  business_key: [promotion_id, type, version]
-
-parent_object: promotion
-hierarchy:
-  enabled: true
-  parent_field: promotion_id
+  business_key: [type, version]
 
 tenancy: tenant
 org_scope:
@@ -41,50 +36,6 @@ fields:
     semantics:
       meaning: 自增主键
       primary_key: true
-
-  - id: promotion_id
-    name: 促销活动
-    type: integer
-    db_column: promotion_id
-    required: true
-    description: 所属活动引用（规则随活动级联）
-    semantics:
-      meaning: 促销活动
-      display:
-        type: association
-        target_type: promotion
-        display_field: name
-      filterable: true
-      filter_type: relation
-      filter_label: 促销活动
-      filter_scope: local
-    value_help:
-      source:
-        type: bo
-        target_bo: promotion
-        value_field: id
-        display_field: name
-        code_field: code
-        apply_target_permissions: true
-      behavior:
-        multiple: false
-        validation: true
-        binding_strength: strict
-        min_search_length: 0
-      presentation:
-        result_type: dropdown
-        display_format: "{code} {name}"
-        columns:
-          - field: code
-            label: 活动编码
-            width: 160
-          - field: name
-            label: 活动名称
-            width: 240
-    ui:
-      widget: select
-      relation: promotion
-      multiple: false
 
   - id: type
     name: 规则类型
@@ -253,22 +204,9 @@ fields:
       step: 1
 
 indexes:
-  - fields: [promotion_id, priority]
-    name: ix_promotion_rules_promotion_priority
-    description: 按活动取规则并按优先级排序（排他裁决）
   - fields: [type]
     name: ix_promotion_rules_type
     description: 按规则类型统计与报表
-
-relations:
-  - id: promotion_rule_to_promotion
-    name: 促销活动
-    type: reference
-    target: promotion
-    source_field: promotion_id
-    target_field: id
-    cardinality: N:1
-    description: 所属活动（父级，删除 cascade）
 
 ui_view_config:
   showChangeHistory: true
@@ -277,13 +215,6 @@ ui_view_config:
     title: 促销规则
     description: 规则的声明式门槛、优惠与优先级
     columns:
-      - field: promotion_id
-        width: 220
-        filterable: true
-        filter_type: value_help
-        render_as: association
-        target_type: promotion
-        display_field: name
       - field: type
         width: 140
         filterable: true
@@ -309,7 +240,7 @@ ui_view_config:
     sections:
       - title: 基本信息
         columns:
-          - fields: [promotion_id, type]
+          - fields: [type]
           - fields: [concurrency_mode, priority]
       - title: 规则参数
         columns:
@@ -324,7 +255,6 @@ ui_view_config:
         label: 基本信息
         type: fields
         fields:
-          - promotion_id
           - type
           - concurrency_mode
           - priority

@@ -19,6 +19,7 @@ pytestmark = pytest.mark.unit
 
 from meta.api.retail_api import init_services, retail_bp  # noqa: E402
 from meta.migrations import v566__retail_pricing_promotion as v566  # noqa: E402
+from meta.migrations import v674__promotion_rule_binding as v674  # noqa: E402
 from meta.migrations.v560__retail_store_tables import (  # noqa: E402
     TABLE_ORDER, TABLE_SQLS,
 )
@@ -117,6 +118,7 @@ def client():
         conn.execute(TABLE_SQLS[table])
     for ddl in v566.TABLE_SQLS:
         conn.execute(ddl)
+    v674.migrate_conn(conn)
     data_source = MemDataSource(conn)
     data_source.insert('locations', {
         'id': STORE_ID, 'code': 'S10', 'name': '门店10',
@@ -210,10 +212,13 @@ def test_prices_applies_store_price_then_promotion(client, monkeypatch):
         'code': 'P-PRICE', 'name': '九折', 'channel': 'pos', 'status': 'active',
         'valid_from': '2026-12-01 00:00', 'valid_to': '2026-12-31 00:00',
         'tenant_id': 1})
-    data_source.insert('promotion_rules', {
-        'promotion_id': promotion_id, 'type': 'percent_off',
+    rule_id = data_source.insert('promotion_rules', {
+        'type': 'percent_off',
         'concurrency_mode': 'exclusive', 'priority': 100,
         'benefit': json.dumps({'percent': 0.1}), 'version': 3, 'tenant_id': 1})
+    data_source.insert('promotion_rule_bindings', {
+        'promotion_id': promotion_id, 'promotion_rule_id': rule_id,
+        'priority': 100, 'status': 'active', 'tenant_id': 1})
     data_source.insert('promotion_scopes', {
         'promotion_id': promotion_id, 'scope_type': 'item',
         'scope_ref': str(ITEM_ID), 'item_id': ITEM_ID, 'tenant_id': 1})

@@ -386,12 +386,12 @@ class RebateAccrualService:
             str(r.get('period_code'))))
 
     def _mark_calendar(self, row: Dict[str, Any], status: str,
-                       accrual_id: Any = None, remark: Optional[str] = None,
+                       remark: Optional[str] = None,
                        actor: Optional[str] = None) -> None:
+        # 唯一真源为 rebate_accrual.calendar_id；日历侧不再回填应计 id
         now = now_iso()
         self.ds.update(CALENDAR_TABLE, row['id'], {
             'status': status,
-            'accrual_id': accrual_id,
             'remark': remark,
             'updated_at': now,
             'updated_by': actor,
@@ -403,7 +403,7 @@ class RebateAccrualService:
         contract = self.get_contract(row['contract_id'])
         if contract.get('status') not in ACCRUABLE_STATUSES:
             reason = '合同状态 {0} 不可计提'.format(contract.get('status'))
-            self._mark_calendar(row, 'skipped', None, reason, actor)
+            self._mark_calendar(row, 'skipped', reason, actor)
             return {'created': False, 'calendar_status': 'skipped',
                     'reason': reason, 'period_code': row.get('period_code')}
         frequency = contract.get('accrual_frequency') or 'month'
@@ -411,15 +411,15 @@ class RebateAccrualService:
         try:
             result = self.accrue(
                 contract['id'], period=period, as_of=row.get('period_end'),
-                actor=actor, post=True)
+                actor=actor, post=True, calendar_id=row['id'])
         except RebateAccrualError as error:
-            self._mark_calendar(row, 'error', None, str(error), actor)
+            self._mark_calendar(row, 'error', str(error), actor)
             raise
         if not result.get('id'):
-            self._mark_calendar(row, 'skipped', None, '期间无业务量', actor)
+            self._mark_calendar(row, 'skipped', '期间无业务量', actor)
             return dict(result, calendar_status='skipped',
                         period_code=row.get('period_code'))
-        self._mark_calendar(row, 'accrued', result.get('id'), None, actor)
+        self._mark_calendar(row, 'accrued', None, actor)
         return dict(result, calendar_status='accrued')
 
     # ------------------------------------------------------------ 期间
@@ -566,6 +566,8 @@ class RebateAccrualService:
             'created_by': actor,
             'updated_by': actor,
         }
+        if extra.get('calendar_id') is None:
+            extra.pop('calendar_id', None)
         row.update(extra)
         new_id = self.ds.insert(ACCRUAL_TABLE, row)
         result = self.ds.find_by_id(ACCRUAL_TABLE, new_id) or dict(row, id=new_id)
@@ -575,7 +577,7 @@ class RebateAccrualService:
 
     def accrue(self, contract_id: Any, period: Optional[str] = None,
                as_of: Any = None, actor: Optional[str] = None,
-               post: bool = True) -> Dict[str, Any]:
+               post: bool = True, calendar_id: Any = None) -> Dict[str, Any]:
         """按期间计提；已存在时返回原记录（重跑幂等）。"""
         contract = self.get_contract(contract_id)
         if contract.get('status') not in ACCRUABLE_STATUSES:
@@ -611,21 +613,25 @@ class RebateAccrualService:
         if periodic:
             existing = periodic[0]
             if existing['status'] == 'pending':
-                self.ds.update(ACCRUAL_TABLE, existing['id'], {
+                updates = {
                     'amount': str(delta), 'fact_hash': fact_hash,
                     'status': 'posted' if post else 'pending',
                     'posted_at': (now_iso()
                                   if post else None),
                     'updated_at': now_iso(),
                     'updated_by': actor,
-                })
+                }
+                if calendar_id is not None:
+                    updates['calendar_id'] = calendar_id
+                self.ds.update(ACCRUAL_TABLE, existing['id'], updates)
                 row = self.ds.find_by_id(ACCRUAL_TABLE, existing['id'])
                 if post:
                     return self._apply_posting(contract, row, actor)
                 return row
             if delta != 0:
                 return self.accrue_delta(
-                    contract_id, period, as_of=as_of, actor=actor, post=post)
+                    contract_id, period, as_of=as_of, actor=actor, post=post,
+                    calendar_id=calendar_id)
             return existing
         if delta == 0:
             if reversal:
@@ -634,11 +640,12 @@ class RebateAccrualService:
 
         return self._insert(
             contract, period, 'periodic', delta, fact_hash, actor, post,
+            calendar_id=calendar_id,
             remark='累计应得 {0}，已计提 {1}'.format(entitled, posted))
 
     def accrue_delta(self, contract_id: Any, period: str,
                      as_of: Any = None, actor: Optional[str] = None,
-                     post: bool = True) -> Dict[str, Any]:
+                     post: bool = True, calendar_id: Any = None) -> Dict[str, Any]:
         """同一期间已过账后继续补提差额（accrual_type=delta）。"""
         contract = self.get_contract(contract_id)
         frequency = contract.get('accrual_frequency') or 'month'
@@ -655,11 +662,18 @@ class RebateAccrualService:
             'accrual_type': 'delta',
             'contract_version': contract.get('version') or 1}) or []
         if rows:
-            return rows[0]
+            existing = rows[0]
+            if calendar_id is not None and not existing.get('calendar_id'):
+                self.ds.update(ACCRUAL_TABLE, existing['id'], {
+                    'calendar_id': calendar_id, 'updated_at': now_iso(),
+                    'updated_by': actor})
+                existing = self.ds.find_by_id(ACCRUAL_TABLE, existing['id']) or existing
+            return existing
         if delta == 0:
             return {'created': False, 'amount': '0', 'period': period}
         return self._insert(
             contract, period, 'delta', delta, fact_hash, actor, post,
+            calendar_id=calendar_id,
             remark='差额补提（应得 {0}，已计提 {1}）'.format(entitled, posted))
 
     def manual_adjust(self, contract_id: Any, amount: Any, reason: str,

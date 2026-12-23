@@ -1,12 +1,12 @@
 # 由 meta/tools/gen_capability_matrix.py 生成，请勿手工编辑（Spec §12.4 R27）。
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
 # 能力基线：meta/config/bo_capability_baseline.yaml；gaps 仅列 required/expected 未豁免缺口。
-version: 52594aff3db3
-generated_at: '2026-12-23T06:37:27Z'
+version: 9e387aad713e
+generated_at: '2026-12-23T08:21:15Z'
 scan:
   schemas_dir: meta/schemas
-  yaml_scanned: 620
-  classified: 620
+  yaml_scanned: 621
+  classified: 621
   unclassified: 0
   errors: 0
   basis: 装载后对象属性 + 原始声明位置；不读 category_config 模板（避免隐式能力扩散）
@@ -31,12 +31,12 @@ baseline_summary:
     missing: 0
     coverage: 550/550
   expected:
-    total: 220
-    met: 195
+    total: 221
+    met: 196
     service_managed: 12
     waived: 6
     missing: 7
-    coverage: 207/220
+    coverage: 208/221
   required_gaps: {}
   waived_objects:
     asset_task:
@@ -91,7 +91,7 @@ archetypes:
   auxiliary:
     bo_category: master_data
     bo_category_breakdown:
-      master_data: 47
+      master_data: 48
     objects:
     - annotation
     - attachment
@@ -125,6 +125,7 @@ archetypes:
     - print_binding
     - print_run
     - print_template
+    - promotion_rule_binding
     - signature_document
     - signature_event
     - signature_evidence_bundle
@@ -142,40 +143,40 @@ archetypes:
     - work_plan_line
     capabilities:
       audit:
-        enabled: 46
-        declared: 30
-        total: 47
-        coverage: 46/47
+        enabled: 47
+        declared: 31
+        total: 48
+        coverage: 47/48
       numbering:
         enabled: 0
         declared: 0
-        total: 47
-        coverage: 0/47
+        total: 48
+        coverage: 0/48
       state_machine:
         enabled: 0
         declared: 0
-        total: 47
-        coverage: 0/47
+        total: 48
+        coverage: 0/48
       posting:
         enabled: 0
         declared: 0
-        total: 47
-        coverage: 0/47
+        total: 48
+        coverage: 0/48
       reversible:
         enabled: 0
         declared: 0
-        total: 47
-        coverage: 0/47
+        total: 48
+        coverage: 0/48
       soft_delete:
         enabled: 0
         declared: 0
-        total: 47
-        coverage: 0/47
+        total: 48
+        coverage: 0/48
       revision:
         enabled: 0
         declared: 0
-        total: 47
-        coverage: 0/47
+        total: 48
+        coverage: 0/48
     baseline:
       audit: expected
       numbering: optional
@@ -208,18 +209,18 @@ archetypes:
         coverage: n/a
       expected:
         audit:
-          total: 46
-          met: 46
+          total: 47
+          met: 47
           service_managed: 0
           waived: 0
-          coverage: 46/46
+          coverage: 47/47
       expected_summary:
-        total: 46
-        met: 46
+        total: 47
+        met: 47
         service_managed: 0
         waived: 0
         missing: 0
-        coverage: 46/46
+        coverage: 47/47
     gaps: {}
     gap_details: {}
     not_applicable:

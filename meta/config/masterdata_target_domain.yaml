@@ -27,7 +27,37 @@ evidence_snapshots:
     decision_ref: "D-MTD-04/D-MTD-24"
 
 # 双写窗口：只声明 legacy 字段引用与开关，不写 SQL
-migration_windows: []
+migration_windows:
+  - id: md_dep_promotion_rule_reverse
+    legacy_ref: promotion_rule.promotion_id
+    new_ref: promotion_rule_binding.(promotion_id, promotion_rule_id)
+    mode: closed
+    rollback_switch: md_dep_promotion_rule_reverse
+    parity_metrics: [row_count_diff, null_new_ref, orphan_legacy]
+    archive_path: meta/generated/parity/md_dep_promotion_rule_reverse.json
+    owner: masterdata.retail
+    expires_on: 2027-03-31
+    decision_ref: "D-MTD-05"
+  - id: md_dep_rebate_accrual_reverse
+    legacy_ref: rebate_accrual_calendar.accrual_id
+    new_ref: rebate_accrual.calendar_id
+    mode: closed
+    rollback_switch: md_dep_rebate_accrual_reverse
+    parity_metrics: [row_count_diff, null_new_ref, orphan_legacy]
+    archive_path: meta/generated/parity/md_dep_rebate_accrual_reverse.json
+    owner: masterdata.finance
+    expires_on: 2027-03-31
+    decision_ref: "D-MTD-06"
+  - id: md_dep_rebate_settlement_reverse
+    legacy_ref: rebate_settlement_calendar.settlement_id
+    new_ref: rebate_settlement.calendar_id
+    mode: closed
+    rollback_switch: md_dep_rebate_settlement_reverse
+    parity_metrics: [row_count_diff, null_new_ref, orphan_legacy]
+    archive_path: meta/generated/parity/md_dep_rebate_settlement_reverse.json
+    owner: masterdata.finance
+    expires_on: 2027-03-31
+    decision_ref: "D-MTD-06"
 
 # snapshot_source.invalidation 缺省策略（不写代码隐式默认）
 snapshot_defaults:

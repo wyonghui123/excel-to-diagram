@@ -1,0 +1,22 @@
+{
+  "window_id": "md_dep_promotion_rule_reverse",
+  "decision_ref": "D-MTD-05",
+  "mode": "closed",
+  "legacy_ref": "promotion_rule.promotion_id",
+  "new_ref": "promotion_rule_binding.(promotion_id, promotion_rule_id)",
+  "migration": "v674__promotion_rule_binding",
+  "archived_on": "2026-12-23",
+  "metrics": {
+    "row_count_diff": 0,
+    "null_new_ref": 0,
+    "orphan_legacy": 0
+  },
+  "evidence": {
+    "backfill": "INSERT INTO promotion_rule_bindings(promotion_id, promotion_rule_id, priority, status, tenant_id, created_at, created_by) SELECT promotion_id, id, priority, 'active', tenant_id, created_at, created_by FROM promotion_rules WHERE promotion_id IS NOT NULL",
+    "legacy_column_dropped": true,
+    "legacy_registry_cleared": true,
+    "new_unique_index": "uq_promotion_rule_bindings_binding(tenant_id, promotion_id, promotion_rule_id)",
+    "read_path": "meta/services/promotion_service.py::list_rules/load_context/_priority_conflict"
+  },
+  "notes": "阶段 1 建表+回填、阶段 2 读切 binding、阶段 3 删 promotion_rules.promotion_id；窗口关闭，无残留写路径。"
+}

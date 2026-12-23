@@ -251,7 +251,7 @@ class RebateSettlementService:
         settlement_id = self.ds.insert(SETTLEMENT_TABLE, row)
         saved = self.get_settlement(settlement_id)
         if calendar_id:
-            self._mark_calendar(calendar_id, 'settled', settlement_id, actor)
+            self._mark_calendar(calendar_id, 'settled', actor)
         return saved
 
     # ------------------------------------------------------------ 计算
@@ -510,8 +510,8 @@ class RebateSettlementService:
         })
         if settlement.get('calendar_id'):
             calendar = self.ds.find_by_id(CALENDAR_TABLE, settlement['calendar_id'])
-            if calendar and calendar.get('settlement_id') == settlement_id:
-                self._mark_calendar(settlement['calendar_id'], 'open', None, actor)
+            if calendar and self._settlement_by_calendar(settlement['calendar_id']) is None:
+                self._mark_calendar(settlement['calendar_id'], 'open', actor)
         return self.get_settlement(settlement_id)
 
     # ------------------------------------------------------------ 内部：校验
@@ -872,11 +872,11 @@ class RebateSettlementService:
                 'doc_effect': None, 'credit_error': None}
 
     def _mark_calendar(self, calendar_id: Any, status: str,
-                       settlement_id: Any, actor: Optional[str]) -> None:
+                       actor: Optional[str]) -> None:
+        # 唯一真源为 rebate_settlement.calendar_id；日历侧不再回填结算单 id
         now = now_iso()
         self.ds.update(CALENDAR_TABLE, calendar_id, {
             'status': status,
-            'settlement_id': settlement_id,
             'updated_at': now,
             'updated_by': actor,
         })

@@ -396,10 +396,12 @@ def test_receipt_note_guard_requires_listed_items(env):
 @pytest.fixture
 def r3_env():
     from meta.migrations.v566__retail_pricing_promotion import TABLE_SQLS as R3
+    from meta.migrations import v674__promotion_rule_binding as _v674
 
     conn = _p2_mem_conn()
     for ddl in R3:
         conn.execute(ddl)
+    _v674.migrate_conn(conn)
     ds = MemDataSource(conn)
     try:
         yield {'conn': conn, 'ds': ds}
@@ -416,11 +418,16 @@ def _promotion_row(ds, status='approved', code='P1'):
 
 
 def _promotion_rule(ds, promotion_id, priority=100):
-    return ds.insert('promotion_rules', {
-        'promotion_id': promotion_id, 'type': 'percent_off',
+    rule_id = ds.insert('promotion_rules', {
+        'type': 'percent_off',
         'concurrency_mode': 'exclusive', 'priority': priority,
         'benefit': '{"percent": 0.2}', 'version': 1, 'tenant_id': 1,
     })
+    ds.insert('promotion_rule_bindings', {
+        'promotion_id': promotion_id, 'promotion_rule_id': rule_id,
+        'priority': priority, 'status': 'active', 'tenant_id': 1,
+    })
+    return rule_id
 
 
 def _promotion_scope(ds, promotion_id, scope_ref='9'):

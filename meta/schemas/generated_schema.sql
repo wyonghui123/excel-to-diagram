@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-23 15:13:08.394638
+-- 生成时间: 2026-12-23 16:20:46.165962
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -9461,7 +9461,6 @@ CREATE TABLE IF NOT EXISTS promotion_rules (
     created_by VARCHAR(200),
     updated_by VARCHAR(200),
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    promotion_id INTEGER NOT NULL,
     type VARCHAR(30) NOT NULL CHECK (type IN ('amount_off', 'percent_off', 'buy_x_get_y', 'nth_discount', 'bundle_price', 'time_window_discount', 'member_price')),
     concurrency_mode VARCHAR(20) NOT NULL DEFAULT 'exclusive' CHECK (concurrency_mode IN ('exclusive', 'best_price')),
     priority INTEGER NOT NULL DEFAULT 100,
@@ -9470,7 +9469,20 @@ CREATE TABLE IF NOT EXISTS promotion_rules (
     params_schema_version VARCHAR(20) NOT NULL DEFAULT 'v1',
     version INTEGER NOT NULL DEFAULT 1,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid TEXT(40),
+    uid TEXT(40)
+)
+
+-- 促销规则绑定: 促销活动 × 促销规则绑定（优先级、启停状态）
+CREATE TABLE IF NOT EXISTS promotion_rule_bindings (
+    created_at DATETIME,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    promotion_id INTEGER NOT NULL,
+    promotion_rule_id INTEGER NOT NULL,
+    priority INTEGER NOT NULL DEFAULT 100,
+    status VARCHAR(20) NOT NULL DEFAULT 'active',
+    tenant_id INTEGER NOT NULL DEFAULT 1,
     FOREIGN KEY (promotion_id) REFERENCES promotions(id)
 )
 
@@ -10098,6 +10110,7 @@ CREATE TABLE IF NOT EXISTS rebate_accrual (
     reversed_at DATETIME,
     gl_batch_id VARCHAR(64),
     reversal_of_accrual_id INTEGER,
+    calendar_id INTEGER,
     settlement_id INTEGER,
     fact_hash VARCHAR(64) NOT NULL,
     manual_reason TEXT,
@@ -10123,7 +10136,6 @@ CREATE TABLE IF NOT EXISTS rebate_accrual_calendars (
     period_end DATETIME NOT NULL,
     execution_date DATETIME NOT NULL,
     status VARCHAR(16) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'accrued', 'skipped', 'error')),
-    accrual_id INTEGER,
     remark TEXT,
     created_at DATETIME,
     updated_at DATETIME,
@@ -10131,8 +10143,7 @@ CREATE TABLE IF NOT EXISTS rebate_accrual_calendars (
     updated_by VARCHAR(64),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id),
-    FOREIGN KEY (accrual_id) REFERENCES rebate_accrual(id)
+    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id)
 )
 
 -- Rebate Condition: 返利条件：合同下的结算/应计条件，复用 rate_type 与 rate_record（含 scale[]），不重复声明计算类型与阶梯算法。
@@ -10323,7 +10334,6 @@ CREATE TABLE IF NOT EXISTS rebate_settlement_calendar (
     reference_date DATETIME,
     execution_date DATETIME NOT NULL,
     status VARCHAR(16) NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'settled', 'skipped', 'error')),
-    settlement_id INTEGER,
     remark TEXT,
     created_at DATETIME,
     updated_at DATETIME,
@@ -10331,8 +10341,7 @@ CREATE TABLE IF NOT EXISTS rebate_settlement_calendar (
     updated_by VARCHAR(64),
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
-    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id),
-    FOREIGN KEY (settlement_id) REFERENCES rebate_settlement(id)
+    FOREIGN KEY (contract_id) REFERENCES rebate_contract(id)
 )
 
 -- Rebate Settlement Line: 返利结算单行：按商品/档位拆分的金额明细；行金额为唯一真源，快照 detail_json 仅审计证据。
@@ -17734,11 +17743,17 @@ CREATE INDEX IF NOT EXISTS idx_promotions_tenant ON promotions(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_promotions_uid ON promotions(uid)
 
 -- Indexes for 促销规则
-CREATE INDEX IF NOT EXISTS idx_promotion_rules_promotion_id ON promotion_rules(promotion_id)
-CREATE INDEX IF NOT EXISTS ix_promotion_rules_promotion_priority ON promotion_rules(promotion_id, priority)
 CREATE INDEX IF NOT EXISTS ix_promotion_rules_type ON promotion_rules(type)
+CREATE INDEX IF NOT EXISTS idx_promotion_rules_priority ON promotion_rules(priority)
 CREATE INDEX IF NOT EXISTS idx_promotion_rules_tenant ON promotion_rules(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_promotion_rules_uid ON promotion_rules(uid)
+
+-- Indexes for 促销规则绑定
+CREATE INDEX IF NOT EXISTS idx_promotion_rule_bindings_promotion_id ON promotion_rule_bindings(promotion_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_promotion_rule_bindings_binding ON promotion_rule_bindings(tenant_id, promotion_id, promotion_rule_id)
+CREATE INDEX IF NOT EXISTS ix_promotion_rule_bindings_rule ON promotion_rule_bindings(promotion_rule_id)
+CREATE INDEX IF NOT EXISTS ix_promotion_rule_bindings_promotion_priority ON promotion_rule_bindings(promotion_id, priority)
+CREATE INDEX IF NOT EXISTS idx_promotion_rule_bindings_tenant ON promotion_rule_bindings(tenant_id)
 
 -- Indexes for 促销适用范围
 CREATE INDEX IF NOT EXISTS idx_promotion_scopes_promotion_id ON promotion_scopes(promotion_id)
@@ -17915,6 +17930,7 @@ CREATE INDEX IF NOT EXISTS idx_reason_codes_sort_order ON reason_codes(sort_orde
 -- Indexes for Rebate Accrual
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_accrual_idempotent ON rebate_accrual(tenant_id, contract_id, period, accrual_type, contract_version)
 CREATE INDEX IF NOT EXISTS idx_rebate_accrual_contract_status ON rebate_accrual(contract_id, status)
+CREATE INDEX IF NOT EXISTS idx_rebate_accrual_calendar ON rebate_accrual(calendar_id)
 CREATE INDEX IF NOT EXISTS idx_rebate_accrual_settlement ON rebate_accrual(settlement_id)
 CREATE INDEX IF NOT EXISTS idx_rebate_accrual_fact_hash ON rebate_accrual(fact_hash)
 CREATE INDEX IF NOT EXISTS idx_rebate_accrual_reversal_of ON rebate_accrual(reversal_of_accrual_id)
@@ -17924,7 +17940,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_accrual_uid ON rebate_accrual(uid)
 -- Indexes for Rebate Accrual Calendar
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_accrual_calendar_contract_period ON rebate_accrual_calendars(tenant_id, contract_id, period_code)
 CREATE INDEX IF NOT EXISTS idx_rebate_accrual_calendar_status_exec ON rebate_accrual_calendars(status, execution_date)
-CREATE INDEX IF NOT EXISTS idx_rebate_accrual_calendar_accrual ON rebate_accrual_calendars(accrual_id)
 CREATE INDEX IF NOT EXISTS idx_rebate_accrual_calendars_tenant ON rebate_accrual_calendars(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_accrual_calendars_uid ON rebate_accrual_calendars(uid)
 
@@ -17972,7 +17987,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_settlement_uid ON rebate_settlement(
 -- Indexes for Rebate Settlement Calendar
 CREATE UNIQUE INDEX IF NOT EXISTS uidx_rebate_calendar_contract_seq ON rebate_settlement_calendar(tenant_id, contract_id, seq)
 CREATE INDEX IF NOT EXISTS idx_rebate_calendar_status_exec ON rebate_settlement_calendar(status, execution_date)
-CREATE INDEX IF NOT EXISTS idx_rebate_calendar_settlement ON rebate_settlement_calendar(settlement_id)
 CREATE INDEX IF NOT EXISTS idx_rebate_settlement_calendar_tenant ON rebate_settlement_calendar(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_rebate_settlement_calendar_uid ON rebate_settlement_calendar(uid)
 

@@ -31,6 +31,7 @@ CLEARANCE_TABLE = 'store_stock_clearances'
 LINE_TABLE = 'store_stock_clearance_lines'
 PROMOTION_TABLE = 'promotions'
 RULE_TABLE = 'promotion_rules'
+BINDING_TABLE = 'promotion_rule_bindings'
 SCOPE_TABLE = 'promotion_scopes'
 ADJUSTMENT_TABLE = 'inventory_adjustments'
 ADJUSTMENT_LINE_TABLE = 'inventory_adjustment_lines'
@@ -246,16 +247,25 @@ class StoreClearanceService:
                 later = tiers[index + 1]
                 window_to = _shift_minutes(
                     cutoff, int(float(later.get('after_minutes') or 0)))
-            self.ds.insert(RULE_TABLE, {
-                'promotion_id': promotion_id,
+            priority = 100 + index
+            rule_id = self.ds.insert(RULE_TABLE, {
                 'type': RULE_TYPE_TIME_WINDOW,
                 'concurrency_mode': 'exclusive',
-                'priority': 100 + index,
+                'priority': priority,
                 'condition': _dump({'time_window': {'from': window_from,
                                                     'to': window_to}}),
                 'benefit': _dump({'percent': percent}),
                 'params_schema_version': 'v1',
                 'version': 1,
+                'tenant_id': tenant_id(),
+                'created_at': now(),
+                'created_by': actor,
+            })
+            self.ds.insert(BINDING_TABLE, {
+                'promotion_id': promotion_id,
+                'promotion_rule_id': rule_id,
+                'priority': priority,
+                'status': 'active',
                 'tenant_id': tenant_id(),
                 'created_at': now(),
                 'created_by': actor,

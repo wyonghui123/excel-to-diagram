@@ -221,6 +221,23 @@ fields:
       widget: input
       readonly: true
 
+  - id: calendar_id
+    name: 应计日历行
+    type: integer
+    db_column: calendar_id
+    nullable: true
+    description: 来源应计日历行 id（周期计提的唯一日历引用）
+    semantics:
+      meaning: 来源应计日历行
+      display:
+        type: association
+        target_type: rebate_accrual_calendar
+        display_field: period_code
+    ui:
+      widget: input
+      readonly: true
+      hidden_in_list: true
+
   - id: settlement_id
     name: 冲销来源结算单
     type: integer
@@ -436,6 +453,8 @@ indexes:
     name: uidx_rebate_accrual_idempotent
   - fields: [contract_id, status]
     name: idx_rebate_accrual_contract_status
+  - fields: [calendar_id]
+    name: idx_rebate_accrual_calendar
   - fields: [settlement_id]
     name: idx_rebate_accrual_settlement
   - fields: [fact_hash]
@@ -452,6 +471,15 @@ relations:
     target_field: id
     cardinality: N:1
     description: 应计属于合同
+  - id: rebate_accrual_to_calendar
+    name: 应计日历行
+    type: reference
+    target: rebate_accrual_calendar
+    source_field: calendar_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 应计实例引用其来源日历行（唯一真源方向：应计 -> 日历）
   - id: rebate_accrual_to_settlement
     name: 结算单
     type: reference
@@ -514,7 +542,7 @@ ui_view_config:
           - fields: [status, fact_hash]
           - fields: [posted_at, reversed_at]
           - fields: [settlement_id, gl_batch_id]
-          - fields: [reversal_of_accrual_id]
+          - fields: [calendar_id, reversal_of_accrual_id]
       - title: 手工调整
         columns:
           - fields: [manual_reason, manual_by]

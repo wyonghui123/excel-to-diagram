@@ -33,6 +33,7 @@ from meta.services.retail_common import (
 
 PROMOTION_TABLE = 'promotions'
 RULE_TABLE = 'promotion_rules'
+BINDING_TABLE = 'promotion_rule_bindings'
 SCOPE_TABLE = 'promotion_scopes'
 
 STATUS_DRAFT = 'draft'
@@ -87,11 +88,14 @@ class PromotionService:
         return promotion
 
     def list_rules(self, promotion_id: Any) -> List[Dict[str, Any]]:
-        return scoped_rows(
-            self.ds,
-            'SELECT * FROM promotion_rules WHERE promotion_id = ? '
-            'ORDER BY priority ASC, version DESC, id ASC',
-            [promotion_id], RULE_TABLE)
+        """活动下规则：经交易侧绑定表（promotion_rule_bindings）装配。"""
+        tid = tenant_id()
+        return self.ds.query(
+            'SELECT r.* FROM promotion_rule_bindings b '
+            '  JOIN promotion_rules r ON r.id = b.promotion_rule_id '
+            ' WHERE b.promotion_id = ? AND b.tenant_id = ? AND r.tenant_id = ? '
+            ' ORDER BY b.priority ASC, r.version DESC, r.id ASC',
+            [promotion_id, tid, tid])
 
     def list_scopes(self, promotion_id: Any) -> List[Dict[str, Any]]:
         return scoped_rows(
@@ -120,17 +124,34 @@ class PromotionService:
             return []
         ids = [row['id'] for row in promotions]
         placeholders = ', '.join('?' for _ in ids)
-        rules = scoped_rows(
-            self.ds,
-            'SELECT * FROM promotion_rules WHERE promotion_id IN (%s)'
-            % placeholders, ids, RULE_TABLE)
+        tid = tenant_id()
+        bindings = self.ds.query(
+            'SELECT * FROM promotion_rule_bindings WHERE promotion_id IN (%s) '
+            'AND tenant_id = ? ORDER BY priority ASC, id ASC' % placeholders,
+            list(ids) + [tid])
+        rule_ids = sorted({
+            as_int(row.get('promotion_rule_id')) for row in bindings
+            if as_int(row.get('promotion_rule_id'))
+        })
+        rules_by_id: Dict[Any, Dict[str, Any]] = {}
+        if rule_ids:
+            rule_placeholders = ', '.join('?' for _ in rule_ids)
+            for rule in self.ds.query(
+                    'SELECT * FROM promotion_rules WHERE id IN (%s) '
+                    'AND tenant_id = ?' % rule_placeholders,
+                    list(rule_ids) + [tid]):
+                rules_by_id[rule.get('id')] = rule
         scopes = scoped_rows(
             self.ds,
             'SELECT * FROM promotion_scopes WHERE promotion_id IN (%s)'
             % placeholders, ids, SCOPE_TABLE)
         rules_by_promotion: Dict[Any, List[Dict[str, Any]]] = {}
-        for rule in rules:
-            rules_by_promotion.setdefault(rule.get('promotion_id'), []).append(rule)
+        for binding in bindings:
+            rule = rules_by_id.get(as_int(binding.get('promotion_rule_id')))
+            if rule is None:
+                continue
+            rules_by_promotion.setdefault(
+                binding.get('promotion_id'), []).append(rule)
         scopes_by_promotion: Dict[Any, List[Dict[str, Any]]] = {}
         for scope in scopes:
             scopes_by_promotion.setdefault(
@@ -332,12 +353,13 @@ class PromotionService:
         promotion_id = promotion.get('id')
         rows = self.ds.query(
             'SELECT p.id AS promotion_id FROM promotions p '
-            '  JOIN promotion_rules r ON r.promotion_id = p.id '
-            '  JOIN promotion_rules r2 ON r2.promotion_id = ? '
+            '  JOIN promotion_rule_bindings b ON b.promotion_id = p.id '
+            '  JOIN promotion_rule_bindings b2 ON b2.promotion_id = ? '
             '  JOIN promotion_scopes s ON s.promotion_id = p.id '
             '  JOIN promotion_scopes s2 ON s2.promotion_id = ? '
             " WHERE p.status = 'active' AND p.id <> ? AND p.tenant_id = ? "
-            '   AND r.priority = r2.priority '
+            '   AND b.tenant_id = p.tenant_id AND b2.tenant_id = p.tenant_id '
+            '   AND b.priority = b2.priority '
             '   AND s.scope_type = s2.scope_type AND s.scope_ref = s2.scope_ref '
             '   AND p.valid_from < ? AND p.valid_to > ? '
             ' LIMIT 1',

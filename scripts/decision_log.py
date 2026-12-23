@@ -206,7 +206,8 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )
-    subparsers = parser.add_subparsers(dest='action', help='子命令')
+    # 子命令名与 --action 选项分开存放，避免 decide 的 --action 覆盖子命令名
+    subparsers = parser.add_subparsers(dest='command', help='子命令')
 
     # violate - 记录违规决策
     violate_p = subparsers.add_parser('violate', help='记录违规决策（必须包含理由和替代方案）')
@@ -246,7 +247,7 @@ def main():
 
     args = parser.parse_args()
 
-    if args.action == 'violate':
+    if args.command == 'violate':
         record = log_decision(
             agent_name=args.agent,
             decision_type='violate',
@@ -266,7 +267,7 @@ def main():
         if not args.pm_authorized:
             print(f'   [WARN] 未授权违规，请尽快 commit 或重新评估')
 
-    elif args.action == 'decide':
+    elif args.command == 'decide':
         record = log_decision(
             agent_name=args.agent,
             decision_type='decide',
@@ -278,7 +279,7 @@ def main():
         )
         print(f'[OK] 决策已记录: {args.action}')
 
-    elif args.action == 'sandbox-isolated':
+    elif args.command == 'sandbox-isolated':
         record = log_decision(
             agent_name=args.agent,
             decision_type='sandbox-isolated',
@@ -290,7 +291,7 @@ def main():
         )
         print(f'[OK] 沙箱隔离决策已记录')
 
-    elif args.action == 'list':
+    elif args.command == 'list':
         decisions = list_decisions(args.limit, args.agent)
         if not decisions:
             print('[INFO] 没有决策日志')
@@ -298,7 +299,7 @@ def main():
         for d in decisions:
             print_decision(d, args.verbose)
 
-    elif args.action == 'stats':
+    elif args.command == 'stats':
         stats = get_stats()
         print('=' * 60)
         print('决策日志统计 (V2 铁律 13)')

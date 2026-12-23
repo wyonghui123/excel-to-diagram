@@ -18,6 +18,7 @@ def _p2_mem_conn():
 pytestmark = pytest.mark.unit
 
 from meta.migrations import v566__retail_pricing_promotion as v566  # noqa: E402
+from meta.migrations import v674__promotion_rule_binding as v674  # noqa: E402
 from meta.services import promotion_service as promotion_module  # noqa: E402
 from meta.services.document_approval_gate import (  # noqa: E402
     DocumentApprovalGateError,
@@ -36,6 +37,7 @@ def ds():
     conn = _p2_mem_conn()
     for ddl in v566.TABLE_SQLS:
         conn.execute(ddl)
+    v674.migrate_conn(conn)
     # 审批策略表（空 = 未配置策略，走平台「免审批」口径）
     conn.execute(
         'CREATE TABLE IF NOT EXISTS approval_policies ('
@@ -58,12 +60,17 @@ def _promotion(ds, status='approved', code='P1', valid_from=VALID_FROM,
 
 
 def _rule(ds, promotion_id, percent=0.2, priority=100, version=1):
-    return ds.insert('promotion_rules', {
-        'promotion_id': promotion_id, 'type': 'percent_off',
+    rule_id = ds.insert('promotion_rules', {
+        'type': 'percent_off',
         'concurrency_mode': 'exclusive', 'priority': priority,
         'benefit': json.dumps({'percent': percent}), 'version': version,
         'tenant_id': 1,
     })
+    ds.insert('promotion_rule_bindings', {
+        'promotion_id': promotion_id, 'promotion_rule_id': rule_id,
+        'priority': priority, 'status': 'active', 'tenant_id': 1,
+    })
+    return rule_id
 
 
 def _scope(ds, promotion_id, scope_type='store', scope_ref='7', **derived):

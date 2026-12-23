@@ -1,0 +1,22 @@
+{
+  "window_id": "md_dep_rebate_accrual_reverse",
+  "decision_ref": "D-MTD-06",
+  "mode": "closed",
+  "legacy_ref": "rebate_accrual_calendar.accrual_id",
+  "new_ref": "rebate_accrual.calendar_id",
+  "migration": "v675__rebate_calendar_reverse",
+  "archived_on": "2026-12-23",
+  "metrics": {
+    "row_count_diff": 0,
+    "null_new_ref": 0,
+    "orphan_legacy": 0
+  },
+  "evidence": {
+    "backfill": "UPDATE rebate_accrual SET calendar_id = (SELECT c.id FROM rebate_accrual_calendars c WHERE c.contract_id = a.contract_id AND c.period_code = a.period ORDER BY c.id ASC LIMIT 1) WHERE calendar_id IS NULL",
+    "legacy_column_dropped": true,
+    "legacy_registry_cleared": true,
+    "new_relation": "rebate_accrual_to_calendar(N:1, enforcement=application)",
+    "read_path": "meta/services/rebate_accrual_service.py 写入 calendar_id；日历侧不再持有 accrual_id"
+  },
+  "notes": "阶段 1 加列+按 (contract_id, period) 匹配日历 (contract_id, period_code) 回填、阶段 2 服务写 calendar_id、阶段 3 删日历侧 accrual_id；窗口关闭。"
+}
