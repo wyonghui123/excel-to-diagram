@@ -1,6 +1,8 @@
 id: business_object
 name: 业务对象
 table_name: business_objects
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 业务对象是领域模型的核心实体，代表业务领域中的重要的事物或概念。业务对象之间可以有各种关系。
 display_name_field: name
 parent_object: service_module

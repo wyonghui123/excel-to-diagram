@@ -16,6 +16,8 @@
 id: territory_account_assignment
 name: 客户区域分配
 table_name: territory_account_assignments
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 客户与销售区域的分配关系（按生效日期区分，可设主区域与优先级）
 parent_object: customer_account
 display_name_field: territory_id

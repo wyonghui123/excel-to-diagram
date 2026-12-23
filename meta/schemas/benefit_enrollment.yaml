@@ -17,6 +17,8 @@ name: 参保记录
 document:
   state_field: status
 table_name: benefit_enrollments
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 员工福利参保记录（冻结薪资口径与计算结果，含参保状态机）
 display_name_field: employee_id
 tenancy: tenant

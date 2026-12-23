@@ -11,6 +11,8 @@
 id: region
 name: 行政区划
 table_name: regions
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 行政区划字典（国/省/市/区四级，单表自引用树；address 四 FK 的引用目标）
 display_name_field: name
 aspects: [audit_aspect]

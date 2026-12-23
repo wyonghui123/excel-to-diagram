@@ -6,6 +6,8 @@
 id: permission_set_permission
 name: 权限集权限
 table_name: permission_set_permissions
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 权限集与权限的多对多关联
 
 semantics:

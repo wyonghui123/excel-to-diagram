@@ -192,6 +192,21 @@ def test_mdl04_role_must_be_in_party_relation_enum(tmp_path):
     assert _check_mdl04(_SCHEMA_DIR.parents[1]) == []
 
 
+def test_mdl03_requires_half_open_for_effective_from(tmp_path):
+    from meta.masterdata.lint_rules.declarations import _check_mdl03
+    schemas = tmp_path / 'meta' / 'schemas'
+    schemas.mkdir(parents=True)
+    (schemas / 'demo.yaml').write_text(
+        yaml.safe_dump({'id': 'demo', 'table_name': 'demos',
+                        'fields': [{'id': 'effective_from'}]}, allow_unicode=True),
+        encoding='utf-8')
+    messages = [item['message'] for item in _check_mdl03(tmp_path)]
+    assert any('必须声明 temporal_semantics: half_open' in m for m in messages)
+
+    # 真实 schema 全量已声明，不产生 MDL-03 违规
+    assert _check_mdl03(_SCHEMA_DIR.parents[1]) == []
+
+
 def test_parse_profile_rejects_invalid_merge_at_load():
     bad = _base_profile(enabled=True, references=[])
     try:

@@ -13,6 +13,8 @@
 id: benefit_group
 name: 福利组
 table_name: benefit_groups
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 福利组（组织范围 + 等待期 + 薪资口径缺省值）
 display_name_field: code
 tenancy: tenant

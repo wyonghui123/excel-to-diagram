@@ -7,6 +7,8 @@
 id: enum_value
 name: 枚举值
 table_name: enum_values
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 枚举类型的具体值项，支持多维枚举值和层级枚举。
 
 parent_object: enum_type

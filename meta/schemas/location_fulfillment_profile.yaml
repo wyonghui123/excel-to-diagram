@@ -8,6 +8,8 @@
 id: location_fulfillment_profile
 name: 门店履约档案
 table_name: location_fulfillment_profiles
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 门店/仓的履约能力、共享库存策略、截单时间与产能配置
 display_name_field: location_id
 aspects: [audit_aspect]

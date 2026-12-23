@@ -79,23 +79,11 @@ def test_purchase_pricing_determinations_classification_aligned():
     assert tenancy.is_tenant_scoped(table) is False
 
 
-#: 已知历史平台表与 schema 租户分类重叠（B1 之前既有漂移，结构债 B3 处理；
-#: 本测试只锁「不再新增重叠」且 B1-5 的 purchase_pricing_determinations 已对齐）。
-LEGACY_PLATFORM_OVERLAP = frozenset({
-    'business_objects', 'data_permission_rules', 'domains', 'enum_types',
-    'enum_values', 'incoterms', 'key_schemas', 'menu_permissions', 'menus',
-    'permission_bundles', 'permission_rules',
-    'permission_set_data_permissions', 'permission_set_dimension_scopes',
-    'permission_set_permissions', 'permission_sets', 'permissions',
-    'regions', 'relationships', 'service_modules', 'sub_domains', 'tenants',
-    'test_objects', 'test_table', 'versions',
-})
-
-
 def test_tenant_classification_consistency():
+    # [B3 2026-12-23] 平台元数据表已在 schema 显式 tenancy: exempt，与 PLATFORM_TABLES 零重叠
     overlap = set(SCHEMA_TENANT_TABLES) & set(tenancy.PLATFORM_TABLES)
     assert 'purchase_pricing_determinations' not in overlap
-    assert overlap == set(LEGACY_PLATFORM_OVERLAP)
+    assert overlap == set()
 
 
 #: 已知历史无 tenant_id 列的表（当前无；出现后在此显式登记并注明原因）

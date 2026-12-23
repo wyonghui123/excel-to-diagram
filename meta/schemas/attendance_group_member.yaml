@@ -12,6 +12,8 @@
 id: attendance_group_member
 name: 考勤组成员
 table_name: attendance_group_members
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 考勤组适用范围（员工 / 组织 / 岗位 / 标签，含生效区间）
 display_name_field: employee_id
 aspects: [audit_aspect]

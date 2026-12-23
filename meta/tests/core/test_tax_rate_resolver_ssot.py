@@ -125,9 +125,22 @@ def test_declaration_driven_assertion(monkeypatch):
         resolve_tax_rate(ds, 1, '2026-01-01')
 
 
+def test_find_rate_id_exact_start_and_tenant():
+    from meta.core.tax_rate_resolver import find_rate_id
+    ds = _make_ds()
+    _insert(ds, 1, '13', '2026-01-01', None, tenant_id=1)
+    assert find_rate_id(ds, 1, '2026-01-01') is not None
+    assert find_rate_id(ds, 1, '2026-02-01') is None
+    assert find_rate_id(ds, 1, None) is None
+    _insert(ds, 2, '9', '2026-01-01', None, tenant_id=2)
+    assert find_rate_id(ds, 2, '2026-01-01') is None
+    with tenant_scope(2):
+        assert find_rate_id(ds, 2, '2026-01-01') is not None
+
+
 def test_no_tax_rates_sql_outside_resolver_and_guard():
-    # 种子脚本 init_tax_seed.py 仅在种子初始化时按 (tax_code_id, effective_from) 判存在
-    allowed = {'tax_rate_resolver.py', 'tax_guard_service.py', 'init_tax_seed.py'}
+    # 全部 tax_rates 读取已收口：解析/存在判定 → tax_rate_resolver；重叠校验 → tax_guard_service
+    allowed = {'tax_rate_resolver.py', 'tax_guard_service.py'}
     offenders = []
     for path in _META_DIR.rglob('*.py'):
         if path.name in allowed or 'tests' in path.parts:

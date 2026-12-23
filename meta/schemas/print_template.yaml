@@ -5,6 +5,8 @@
 id: print_template
 name: 打印模板
 table_name: print_templates
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 tenancy: tenant
 description: 单据打印模板版本（HTML+CSS 资源；变量白名单发布时冻结；发布后只读）
 module: print

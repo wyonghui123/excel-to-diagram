@@ -7,6 +7,8 @@
 id: position_hierarchy_edge
 name: 岗位汇报线
 table_name: position_hierarchy_edges
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 tenancy: tenant
 description: 岗位汇报线边（直属/矩阵/项目；区间生效只追加与结束区间）
 display_name_field: id

@@ -14,6 +14,8 @@
 id: resource_territory_assignment
 name: 资源区域分配
 table_name: resource_territory_assignments
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 资源/资源组的服务区域覆盖（区域 + 覆盖级别 + 生效区间）
 display_name_field: territory_id
 aspects: [audit_aspect]

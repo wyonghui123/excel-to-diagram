@@ -4,6 +4,8 @@
 id: expense_policy
 name: 费用政策
 table_name: expense_policies
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 display_name_field: name
 description: 费用政策头（按 scope + 生效期匹配，规则由 expense_policy_rule 承载）
 aspects: [audit_aspect]

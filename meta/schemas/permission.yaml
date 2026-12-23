@@ -1,6 +1,8 @@
 id: permission
 name: 功能权限
 table_name: permissions
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 系统功能权限定义，控制用户对资源的操作能力
 
 semantics:

@@ -6,6 +6,8 @@
 id: permission_set
 name: 权限集
 table_name: permission_sets
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 权限集，用于基于权限集的访问控制（PBAC）
 display_name_field: name
 aspects: [audit_aspect]

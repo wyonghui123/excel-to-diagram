@@ -7,6 +7,8 @@
 id: decision_definition
 name: 命名决策定义
 table_name: decision_definitions
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 tenancy: tenant
 description: 可复用的命名决策（键 + 值域 + 显式来源 + 显式依赖）
 display_name_field: name

@@ -16,6 +16,8 @@
 id: incoterm
 name: 国际贸易术语
 table_name: incoterms
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 国际贸易术语（Incoterms）字典——风险转移点与买卖双方责任划分
 display_name_field: name
 aspects: [audit_aspect]

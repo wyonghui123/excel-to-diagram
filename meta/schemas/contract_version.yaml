@@ -14,6 +14,8 @@ name: 合同版本
 document:
   state_field: status
 table_name: contract_versions
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 display_name_field: version_no
 object_type: entity
 description: 战略合同版本（发布后不可变）

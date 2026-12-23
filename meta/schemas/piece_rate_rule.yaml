@@ -14,6 +14,8 @@
 id: piece_rate_rule
 name: 计件单价规则
 table_name: piece_rate_rules
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 计件单价规则（工序优先 > 物料，组织优先，有效期不覆盖即不命中；阶梯按件分段计价）
 display_name_field: name
 aspects: [audit_aspect]

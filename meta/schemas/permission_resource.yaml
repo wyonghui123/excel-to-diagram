@@ -8,6 +8,8 @@
 id: permission_resource
 name: 权限资源
 table_name: permissions
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 权限资源 (view over permissions table)
 is_view: true
 

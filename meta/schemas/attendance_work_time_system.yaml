@@ -11,6 +11,8 @@
 id: attendance_work_time_system
 name: 工时制度
 table_name: attendance_work_time_systems
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 工时制度（类型、周期、标准工时、加班阈值倍率与上限、津贴规则）
 display_name_field: name
 aspects: [audit_aspect]

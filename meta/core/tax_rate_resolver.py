@@ -90,3 +90,24 @@ def resolve_tax_rate(data_source, tax_code_id: Any, on_date: Any = None, *,
         'effective_from': _day(row.get('effective_from')),
         'effective_to': _day(row.get('effective_to')),
     }
+
+
+def find_rate_id(data_source, tax_code_id: Any, effective_from: Any, *,
+                 tenant_id: Optional[int] = None) -> Optional[Any]:
+    """按 ``(tax_code_id, effective_from)`` 精确匹配查行 id（种子幂等判定用）。
+
+    与 :func:`resolve_tax_rate` 分工：本函数不做有效期解析，仅判断某一起始日
+    是否已存在行；租户过滤与异常语义与解析器保持一致（异常原样上抛）。
+    """
+    if tax_code_id in (None, ''):
+        return None
+    start_day = _day(effective_from)
+    if start_day is None:
+        return None
+    sql, params = apply_tenant_scope(
+        'SELECT id FROM tax_rates WHERE tax_code_id = ? AND effective_from = ?'
+        ' ORDER BY id DESC LIMIT 1',
+        [tax_code_id, start_day],
+        'tax_rates', tenant_id=tenant_id, data_source=data_source)
+    rows = data_source.query(sql, params)
+    return rows[0].get('id') if rows else None

@@ -14,6 +14,8 @@
 id: absence_plan
 name: 假期计划
 table_name: absence_plans
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 假期账户配置（应计规则、余额上限、结转、负余额、资格范围、有效期）
 display_name_field: name
 aspects: [audit_aspect]

@@ -7,6 +7,8 @@
 id: permission_set_dimension_scopes
 name: 权限集维度范围 (复数视图)
 table_name: permission_set_dimension_scopes
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 权限集维度范围列表视图 (alias of permission_set_dimension_scope)
 is_view: true
 

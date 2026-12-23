@@ -61,6 +61,8 @@ document:
   line_sequence_field: line_no
   version_field: version
 table_name: purchase_contracts
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 exchangeable: true
 description: 采购合同头（承诺单据；行见 purchase_contract_line）
 display_name_field: contract_no

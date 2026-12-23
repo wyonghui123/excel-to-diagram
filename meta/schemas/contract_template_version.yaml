@@ -9,6 +9,8 @@ name: 合同模板版本
 document:
   state_field: status
 table_name: contract_template_versions
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 display_name_field: version_no
 object_type: entity
 description: 战略合同模板版本（正文附件 + 条款清单）

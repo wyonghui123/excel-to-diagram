@@ -7,6 +7,8 @@
 id: enum_type
 name: 枚举类型
 table_name: enum_types
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 枚举类型定义，支持系统枚举和业务枚举的分层管理，支持多维枚举值。
 
 # ────────────────────────────────────────────

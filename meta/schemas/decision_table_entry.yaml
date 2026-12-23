@@ -7,6 +7,8 @@
 id: decision_table_entry
 name: 决策表行
 table_name: decision_table_entries
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 tenancy: tenant
 description: 决策表的一行（条件 AST + typed output）
 parent_object: decision_table

@@ -1,6 +1,8 @@
 id: service_module
 name: 服务模块
 table_name: service_modules
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: exempt
 description: 服务模块是从属于子领域的三级业务分类。
 display_name_field: name
 parent_object: sub_domain
