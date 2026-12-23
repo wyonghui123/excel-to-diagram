@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1497** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1499** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1121,6 +1121,14 @@
   - SQLite：上述 3 文件合跑 **54 passed / 0 failed**（30.25s）。
   - `lint_tests.py --changed`：high=0 medium=0 low=0，门禁通过。
 
+### P2 第八十三批（2026-12-23）：候选池大批量筛选（平台期 2 文件双绿纳入）
+
+- **环境隔离**：worktree `d:/filework/p2b83-worktree`（分支 `p2b83-main`，基于 main `ce207945`）、`AGENT_SLOT=11`；复用种子 `t_slot11_seed_74ca20016361`。
+- **筛选过程**：按“已跟踪 + 不在白名单 + 排除 e2e/integration/migrations/performance + 按大小升序”生成 120 个候选；分组 SQLite 基线筛选（15 文件/组）+ 静态架构守卫逐文件筛选（8 文件），并 PG 试跑 SQLite 绿文件。共评估约 60 个候选，SQLite 基线/超时淘汰约 56 个，PG 真实失败 2 个（`test_omni_cancel_rules.py` `StringDataRightTruncation`、`test_tenant_guard_strict.py` 在 `P2_SESSION_SEED=1` 会话绑定下缺失上下文用例不抛错），最终 **2 文件 PG+SQLite 双绿纳入**。
+- **纳入（2）**：`meta/tests/core/test_tenant_declarations_wp4.py`、`meta/tests/service/tenant/test_tenant_classification_single_source.py`；白名单唯一数 1497 → **1499**。
+- **验证**：SQLite **10 passed / 0 failed**（52.44s，exit 0）；PG **10 passed / 0 failed**（66.47s，exit 0）。
+- **结论**：剩余候选池处于平台期，主要阻塞为 SQLite 既有基线失败或 PG 语义/类型差异；临时筛选脚本与输出已清理。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1210,3 +1218,4 @@
 | 2026-12-23 | P2 第八十批 | 租户加固合并后 PG 回归修复：`org_permission_sets`/`user_permission_sets` 归 tenant 分类 + PG 运行表补 `tenant_id` 列（menus 16 passed）、PG adapter 2 用例隔离布尔元数据探针并优化无 `=0/1` 字面量提前返回（29 passed）、白名单去重 2 条（唯一数 1499 → 1497）；SQLite 4 文件 75P1F（1 条认证发布脚本既有基线漂移）；记录租户用例 16 条批外既有失败，见 §11 |
 | 2026-12-23 | P2 第八十一批 | 修复租户加固后租户回归：Transition `action` 兼容（transport_appointment/automation_task）、pii 回填全局状态表去 guard、库龄首入日期全局回填口径、运行期表分类补 `_sequences`/`access_audit_logs`/`doc_flow_edges`/`payment_allocations`；测试修时间炸弹/精简表采样列/兼容语义；租户套件 PG 171P14S、SQLite 193P 双绿，受影响 4 文件 SQLite 64P，白名单保持 1497，见 §11 |
 | 2026-12-23 | P2 第八十二批 | 收口租户严格模式残留失败：`_sequences` 运行期表补 `tenant_id` 列（DDL + 幂等 ALTER）、`org_functions` 豁免表移除租户守卫误用（`org_scope` / `org_scope_service`）、库存测试替身补租户列、解析器单测隔离严格探针；PG 51P3S（quality 21P / inventory 22P3S / org_resolver 8P）、SQLite 3 文件 54P 双绿，白名单保持 1497，见 §11 |
+| 2026-12-23 | P2 第八十三批 | 候选池大批量筛选约 60 个（SQLite 分组/静态逐文件 + PG 试跑），平台期仅 2 个租户守卫文件双绿纳入（`test_tenant_declarations_wp4.py`、`test_tenant_classification_single_source.py`），白名单 1497 → 1499；PG 10P / SQLite 10P，其余候选为 SQLite 基线失败或 PG 语义差异，见 §11 |
