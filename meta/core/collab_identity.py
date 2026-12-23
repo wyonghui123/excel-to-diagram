@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 from meta.core.coercion import now_iso
+from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_insert_parts
 
 TABLE = 'collab_identity_alias'
 
@@ -75,20 +76,25 @@ def write_uid_alias(data_source, *, alias_uid: str, canonical_uid: str,
         if existing.get('status') == STATUS_ACTIVE:
             return {'created': False, 'reactivated': False,
                     'alias_uid': alias_uid, 'canonical_uid': canonical_uid}
-        ds.execute(
+        upd_sql, upd_params = apply_tenant_scope(
             'UPDATE {0} SET status = ?, reason = ? WHERE id = ?'.format(TABLE),
-            [STATUS_ACTIVE, (reason or '')[:200], existing.get('id')])
+            [STATUS_ACTIVE, (reason or '')[:200], existing.get('id')],
+            TABLE, data_source=ds)
+        ds.execute(upd_sql, upd_params)
         return {'created': False, 'reactivated': True,
                 'alias_uid': alias_uid, 'canonical_uid': canonical_uid}
 
     created_at = now_iso()
+    # [B1-4 2026-12-23] 写路径用 tenant_insert_parts 盖章（兼容旧库无 tenant_id 列）
+    t_cols, t_vals = tenant_insert_parts(ds, TABLE)
     ds.execute(
         'INSERT INTO {0} (alias_type, scope, alias_value, alias_normalized, '
-        'uid, object_type, status, reason, created_at, tenant_id) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'.format(TABLE),
+        'uid, object_type, status, reason, created_at{1}) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?{2})'.format(
+            TABLE, t_cols, ', ?' * len(t_vals)),
         [ALIAS_UID, scope or LOCAL_SCOPE, alias_uid, normalized,
          canonical_uid, object_type or '', STATUS_ACTIVE,
-         (reason or '')[:200], created_at, _current_tenant_id()])
+         (reason or '')[:200], created_at] + list(t_vals))
     return {'created': True, 'reactivated': False,
             'alias_uid': alias_uid, 'canonical_uid': canonical_uid}
 
@@ -108,9 +114,10 @@ def resolve_uid_alias(data_source, uid: str,
     if scope:
         where += ' AND scope = ?'
         params.append(scope)
-    rows = ds.query(
+    sql, params = apply_tenant_scope(
         'SELECT uid FROM {0} WHERE {1} ORDER BY id LIMIT 1'.format(TABLE, where),
-        params)
+        params, TABLE, data_source=ds)
+    rows = ds.query(sql, params)
     if not rows:
         return None
 
@@ -119,10 +126,12 @@ def resolve_uid_alias(data_source, uid: str,
         return None
 
     # 只允许一层：主记录本身若也是别名，视为链式关系，拒绝解析。
-    nested = ds.query(
+    nested_sql, nested_params = apply_tenant_scope(
         'SELECT 1 FROM {0} WHERE alias_type = ? AND alias_normalized = ? '
         'AND status = ? LIMIT 1'.format(TABLE),
-        [ALIAS_UID, normalize(canonical), STATUS_ACTIVE])
+        [ALIAS_UID, normalize(canonical), STATUS_ACTIVE],
+        TABLE, data_source=ds)
+    nested = ds.query(nested_sql, nested_params)
     if nested:
         return None
     return canonical
@@ -133,11 +142,12 @@ def get_active_or_latest(data_source, alias_type: str, scope: str,
     ds = data_source or _default_data_source()
     if ds is None:
         return None
-    rows = ds.query(
+    sql, params = apply_tenant_scope(
         'SELECT id, alias_value, alias_normalized, uid, status, scope '
         'FROM {0} WHERE alias_type = ? AND scope = ? AND alias_normalized = ? '
         'ORDER BY id DESC LIMIT 1'.format(TABLE),
-        [alias_type, scope, normalized])
+        [alias_type, scope, normalized], TABLE, data_source=ds)
+    rows = ds.query(sql, params)
     return rows[0] if rows else None
 
 
@@ -146,11 +156,12 @@ def list_uid_aliases(data_source, canonical_uid: str) -> List[Dict[str, Any]]:
     ds = data_source or _default_data_source()
     if ds is None:
         return []
-    return ds.query(
+    sql, params = apply_tenant_scope(
         'SELECT alias_value, alias_normalized, status, object_type, created_at '
         'FROM {0} WHERE alias_type = ? AND uid = ? AND status = ? '
         'ORDER BY id'.format(TABLE),
-        [ALIAS_UID, canonical_uid, STATUS_ACTIVE]) or []
+        [ALIAS_UID, canonical_uid, STATUS_ACTIVE], TABLE, data_source=ds)
+    return ds.query(sql, params) or []
 
 
 def retire_uid_alias(data_source, alias_uid: str,
@@ -167,6 +178,7 @@ def retire_uid_alias(data_source, alias_uid: str,
     if canonical_uid:
         sql += ' AND uid = ?'
         params.append(canonical_uid)
+    sql, params = apply_tenant_scope(sql, params, TABLE, data_source=ds)
     cursor = ds.execute(sql, params)
     return int(getattr(cursor, 'rowcount', 0) or 0)
 

@@ -1369,6 +1369,10 @@ class MetaObject:
     # is_master_data() 能力语义；范围/词表见 meta/config/masterdata_scope.yaml）。
     master_data_profile: Dict[str, Any] = field(default_factory=dict)
 
+    # [B1-0c 2026-12-23] 有效期端点语义声明（half_open | as_of_latest）；
+    # 解析器（tax_rate_resolver / currency_convert）据此断言，不再各写一套。
+    temporal_semantics: str = ''
+
     ui_view_config: UIViewConfig = field(default_factory=UIViewConfig)
     ui_view_configs: Dict[str, UIViewConfig] = field(default_factory=dict)
     authorization: Optional[Dict] = None

@@ -22,6 +22,8 @@
 id: tax_rate
 name: 税率
 table_name: tax_rates
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 税率（税码的生效期切片，半开区间 [effective_from, effective_to)）
 parent_object: tax_code
 hierarchy:

@@ -489,25 +489,9 @@ SELECT 'doc' AS kind, %s AS doc_id, %s AS parent_id,
 
         facts_sql = '\nUNION ALL\n'.join(parts)
 
-        # 汇率子查询（直接 + 反向）
-        cr1_clause, cr1_params = tenant_condition(
-            'currency_rates', self.ds, column_prefix='cr.')
-        cr2_clause, cr2_params = tenant_condition(
-            'currency_rates', self.ds, column_prefix='cr.')
-        cr1_and = _and(cr1_clause)
-        cr2_and = _and(cr2_clause)
-        f_dc = p.bind(credit_currency_id)
-        f_rt = p.bind(rate_type)
-        f_asof = p.bind(as_of_upper)
-        p.absorb(cr1_params)
-        f_cc = p.bind(credit_currency_id)
-        f_rt2 = p.bind(rate_type)
-        f_asof2 = p.bind(as_of_upper)
-        p.absorb(cr2_params)
-
-        sql = "WITH %s,\nfacts AS (\n%s\n)\nSELECT f.kind, f.doc_id, f.parent_id, f.doc_no,\n       f.schedule_id, f.due_date, f.direction, f.document_category,\n       f.doc_status, f.currency_id, f.amount, f.in_current, f.in_projected,\n       f.source, f.source_doc_type,\n       (SELECT cr.rate FROM currency_rates cr\n         WHERE cr.currency_id = f.currency_id\n           AND cr.to_currency_id = %s\n           AND cr.rate_type = %s\n           AND cr.valid_from <= %s%s\n         ORDER BY cr.valid_from DESC, cr.id DESC LIMIT 1) AS direct_rate,\n       (SELECT cr.rate FROM currency_rates cr\n         WHERE cr.currency_id = %s\n           AND cr.to_currency_id = f.currency_id\n           AND cr.rate_type = %s\n           AND cr.valid_from <= %s%s\n         ORDER BY cr.valid_from DESC, cr.id DESC LIMIT 1) AS reverse_rate\n  FROM facts f" % (
-            resolved_lines.strip(), facts_sql, f_dc, f_rt, f_asof, cr1_and,
-            f_cc, f_rt2, f_asof2, cr2_and)
+        # [B1-1 2026-12-23] 汇率子查询移除：由 currency_convert.resolve_rate_detail 统一取数
+        sql = "WITH %s,\nfacts AS (\n%s\n)\nSELECT f.kind, f.doc_id, f.parent_id, f.doc_no,\n       f.schedule_id, f.due_date, f.direction, f.document_category,\n       f.doc_status, f.currency_id, f.amount, f.in_current, f.in_projected,\n       f.source, f.source_doc_type\n  FROM facts f" % (
+            resolved_lines.strip(), facts_sql)
         return sql, p.values
 
     # ------------------------------------------------------------------ 聚合
@@ -517,6 +501,10 @@ SELECT 'doc' AS kind, %s AS doc_id, %s AS parent_id,
         warnings: List[Dict[str, Any]] = []
         missing_map: Dict[Tuple[int, int], Dict[str, Any]] = {}
         rate_map: Dict[Tuple[int, str], Dict[str, Any]] = {}
+
+        # [B1-1 2026-12-23] 汇率取数委托唯一解析器（去掉自写子查询）
+        from meta.core.currency_convert import default_rate_type, resolve_rate_detail
+        rate_chain = (ctx.rate_type or default_rate_type(),)
 
         def _fx(row: Dict[str, Any]) -> Optional[Decimal]:
             raw_cur = row.get('currency_id')
@@ -534,29 +522,20 @@ SELECT 'doc' AS kind, %s AS doc_id, %s AS parent_id,
                     'rate': 1.0,
                 })
                 return Decimal('1')
-            direct = row.get('direct_rate')
-            reverse = row.get('reverse_rate')
-            if direct is not None and to_dec(direct) > 0:
-                rate = to_dec(direct)
-                rate_map.setdefault((cur, 'direct'), {
+            detail = resolve_rate_detail(
+                self.ds, cur, ctx.credit_currency_id, ctx.as_of_date,
+                rate_types=rate_chain, allow_inverse=True)
+            if detail is not None:
+                mode = ('reverse' if detail.get('direction') == 'inverse'
+                        else 'direct')
+                rate = detail['rate']
+                rate_map.setdefault((cur, mode), {
                     'currency_id': cur,
                     'to_currency_id': ctx.credit_currency_id,
                     'pair': '%s->%s' % (cur, ctx.credit_currency_id),
-                    'rate_type': ctx.rate_type,
+                    'rate_type': detail.get('rate_type') or ctx.rate_type,
                     'as_of_date': ctx.as_of_date,
-                    'mode': 'direct',
-                    'rate': float(q4(rate)),
-                })
-                return rate
-            if reverse is not None and to_dec(reverse) > 0:
-                rate = Decimal('1') / to_dec(reverse)
-                rate_map.setdefault((cur, 'reverse'), {
-                    'currency_id': cur,
-                    'to_currency_id': ctx.credit_currency_id,
-                    'pair': '%s->%s' % (cur, ctx.credit_currency_id),
-                    'rate_type': ctx.rate_type,
-                    'as_of_date': ctx.as_of_date,
-                    'mode': 'reverse',
+                    'mode': mode,
                     'rate': float(q4(rate)),
                 })
                 return rate

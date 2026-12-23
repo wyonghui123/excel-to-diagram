@@ -742,27 +742,31 @@ class ActionExecutor:
             if has_version_id and version_id_value is not None:
                 where_clauses.append("version_id = ?")
                 params.append(version_id_value)
+            # [B1-4 2026-12-23] 租户隔离 + fail-closed（异常上抛 → 保存失败）
+            from meta.core.tenant_sql_guard import tenant_condition
+            t_clause, t_params = tenant_condition(
+                meta_object.table_name, self.ds)
+            if t_clause:
+                where_clauses.append(t_clause)
+                params.extend(t_params)
             query = f"SELECT id FROM {meta_object.table_name} WHERE {' AND '.join(where_clauses)}"
             if exclude_id:
                 query += " AND id != ?"
                 params.append(exclude_id)
 
-            try:
-                cursor = self.ds.execute(query, tuple(params))
-                if cursor.fetchone():
-                    bk_field_names = "、".join([f.name for f, v in bk_values])
-                    bk_value_str = " + ".join([v for f, v in bk_values])
-                    # [NEW v1.2.13 2026-06-19] 单字段时不显示"组合"
-                    if len(bk_values) == 1:
-                        return ValidationMessageRegistry.get(
-                            "validation.object.business_key_single",
-                            field_name=bk_values[0][0].name,
-                            value=bk_values[0][1])
+            cursor = self.ds.execute(query, tuple(params))
+            if cursor.fetchone():
+                bk_field_names = "、".join([f.name for f, v in bk_values])
+                bk_value_str = " + ".join([v for f, v in bk_values])
+                # [NEW v1.2.13 2026-06-19] 单字段时不显示"组合"
+                if len(bk_values) == 1:
                     return ValidationMessageRegistry.get(
-                        "validation.object.business_key_composite",
-                        field_names=bk_field_names, values=bk_value_str)
-            except Exception:
-                pass
+                        "validation.object.business_key_single",
+                        field_name=bk_values[0][0].name,
+                        value=bk_values[0][1])
+                return ValidationMessageRegistry.get(
+                    "validation.object.business_key_composite",
+                    field_names=bk_field_names, values=bk_value_str)
 
         return None
 
