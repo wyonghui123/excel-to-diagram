@@ -2188,6 +2188,11 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/org/test_org_domain_action_wiring.py',
         'meta/tests/service/org/test_org_role_assignment.py',
         'meta/tests/service/work_order/test_work_order_service.py',
+        # P2 第七十五批 双绿纳入（4）
+        'meta/tests/api/test_database_api.py',
+        'meta/tests/api/test_allocation_api.py',
+        'meta/tests/service/auth/test_auth_permission.py',
+        'meta/tests/service/queryservice/test_queryservice_dataperm.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -8728,26 +8733,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
     {
-        'test': 'meta/tests/service/auth/test_auth_permission.py::test_auth_provider_login',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': 'meta/tests/service/auth/test_auth_permission.py::test_permission_service',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': 'meta/tests/service/auth/test_auth_permission.py::test_data_permission_service',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': 'meta/tests/service/auth/test_auth_permission.py::test_data_permission_filter',
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
         'test': 'meta/tests/service/pricing/test_pricing_determination_service.py::TestResolveScoring::test_org_specific_beats_wildcard',
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
@@ -12276,78 +12261,6 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
     {
-        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
-                 '::test_query_service_data_perm_admin_bypass'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
-                 '::test_query_service_data_perm_no_permission_empty'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
-                 '::test_query_service_data_perm_partial_ids'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
-                 '::test_query_service_data_perm_single_id_format'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
-                 '::test_query_service_data_perm_none_config_no_filter'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
-                 '::test_query_service_data_perm_with_hierarchy_filter'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
-                 '::test_query_service_data_perm_export_path'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
-                 '::test_query_service_data_perm_exception_safety'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
-                 '::test_query_service_data_perm_multi_type_independent'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
-                 '::test_query_service_data_perm_no_current_user'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
-                 '::test_query_service_data_perm_keyword_with_perm'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
-        'test': ('meta/tests/service/queryservice/test_queryservice_dataperm.py'
-                 '::test_query_service_data_perm_pagination_with_perm'),
-        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
-        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
-    },
-    {
         'test': ('meta/tests/service/derivation/test_derivation_pipeline.py'
                  '::TestPermissionDerivationPipeline::test_simple_rule_derives_intents'),
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
@@ -14417,6 +14330,31 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/service/org/test_org_role_assignment.py::OrgSecurityMappingHelperTest::test_mapping_helper_and_missing_mapping_error',
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_database_api.py::TestDatabaseAPI::test_vacuum_force_mode',
+        'reason': '端点执行 SQLite PRAGMA incremental_vacuum（PG 不支持 PRAGMA），属 SQLite 专属运维端点',
+        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_database_api.py::TestDatabaseAPI::test_analyze_admin_runs',
+        'reason': 'PG 整库 ANALYZE 超 statement_timeout(15s)，端点未按方言限定分析范围（SQLite 语义用例）',
+        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_database_api.py::TestDatabaseAPI::test_integrity_check_admin',
+        'reason': '端点执行 SQLite PRAGMA integrity_check（PG 不支持 PRAGMA），属 SQLite 专属运维端点',
+        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_database_api.py::TestDatabaseAPI::test_wal_checkpoint_valid_modes',
+        'reason': '端点依赖 SQLite WAL checkpoint（PostgreSQLAdapter 无 checkpoint 能力），属 SQLite 专属运维端点',
+        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_database_api.py::TestDatabaseAPI::test_reindex_admin',
+        'reason': '端点按表执行 SQLite REINDEX <table>（PG 语法/语义不同），属 SQLite 专属运维端点',
+        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
     },
 )
 

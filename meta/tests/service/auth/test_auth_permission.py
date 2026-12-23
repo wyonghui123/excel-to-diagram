@@ -36,13 +36,8 @@ from meta.tests.shared.db_schema import create_audit_logs
 _TEMPLATE_PATH = None
 
 
-def _build_template_db():
-    """完整 schema + 基础种子数据只建一次，用例复制模板。"""
-    fd, db_path = tempfile.mkstemp(suffix='.db')
-    os.close(fd)
-    
-    ds = get_data_source("sqlite", database=db_path)
-    
+def _prepare_template_db(ds):
+    """完整 schema + 基础种子数据（模板只 prepare 一次，用例克隆隔离）。"""
     ds.execute("""
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -266,29 +261,38 @@ def _build_template_db():
     ds.execute("INSERT INTO business_objects (id, name, code, service_module_id) VALUES (?, ?, ?, ?)", [2, '其他业务对象', 'OTHER_BO', 1])
     
     ds.commit()
-    
-    ds.disconnect()
-    return db_path
 
 
 def _get_template_db():
     global _TEMPLATE_PATH
     if _TEMPLATE_PATH is None:
-        _TEMPLATE_PATH = _build_template_db()
+        fd, db_path = tempfile.mkstemp(suffix='.db')
+        os.close(fd)
+        ds = get_data_source("sqlite", database=db_path)
+        _prepare_template_db(ds)
+        ds.disconnect()
+        _TEMPLATE_PATH = db_path
     return _TEMPLATE_PATH
 
 
 def create_test_db():
-    """复制模块级模板库，返回每用例独立的 DataSource 与路径。"""
-    from meta.tests.shared.db_schema import copy_sqlite_file
+    """每用例独立库：SQLite 复制模板文件 / PG 克隆隔离 schema。"""
+    from meta.core import db_backends as _db
+    if _db.resolve_test_backend() == _db.BACKEND_SQLITE:
+        from meta.tests.shared.db_schema import copy_sqlite_file
 
-    fd, db_path = tempfile.mkstemp(suffix='.db')
-    os.close(fd)
-    copy_sqlite_file(_get_template_db(), db_path)
-    return get_data_source("sqlite", database=db_path), db_path
+        fd, db_path = tempfile.mkstemp(suffix='.db')
+        os.close(fd)
+        copy_sqlite_file(_get_template_db(), db_path)
+        return get_data_source("sqlite", database=db_path), db_path
+    from meta.tests.shared.db_schema import memory_template_conn
+
+    return memory_template_conn('auth_permission', _prepare_template_db), None
 
 
 def cleanup_db(db_path):
+    if not db_path:
+        return True
     max_retries = 5
     for i in range(max_retries):
         try:

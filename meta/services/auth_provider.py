@@ -269,11 +269,11 @@ class LocalAuthProvider(AuthProvider):
         # 之前只走 org_permission_sets 导致 admin 的 user_permission_sets=admin → permission_set=admin → '*'
         # 完全失效, /audit/meta/actions 等需要 '*' 的端点全部 403。
         org_ids = self._get_user_effective_org_ids(user_id)
-        union_clauses = ["(SELECT 1 FROM user_permission_sets WHERE user_id = ? AND permission_set_id = r.id)"]
+        union_clauses = ["EXISTS (SELECT 1 FROM user_permission_sets WHERE user_id = ? AND permission_set_id = r.id)"]
         params: list = [user_id]
         if org_ids:
             org_placeholders = ','.join('?' * len(org_ids))
-            union_clauses.append(f"(SELECT 1 FROM org_permission_sets WHERE permission_set_id = r.id AND org_id IN ({org_placeholders}))")
+            union_clauses.append(f"EXISTS (SELECT 1 FROM org_permission_sets WHERE permission_set_id = r.id AND org_id IN ({org_placeholders}))")
             params.extend(org_ids)
         where_exists = ' OR '.join(union_clauses)
         cursor = self.ds.execute(
@@ -313,11 +313,11 @@ class LocalAuthProvider(AuthProvider):
 
         # [FIX 2026-09-17] 同上, 用户直接授权 + 组织授权两条路径都要并入, 才能拿到 '*' 通配。
         org_ids = self._get_user_effective_org_ids(user_id)
-        union_clauses = ["(SELECT 1 FROM user_permission_sets WHERE user_id = ? AND permission_set_id = rp.permission_set_id)"]
+        union_clauses = ["EXISTS (SELECT 1 FROM user_permission_sets WHERE user_id = ? AND permission_set_id = rp.permission_set_id)"]
         params: list = [user_id]
         if org_ids:
             org_placeholders = ','.join('?' * len(org_ids))
-            union_clauses.append(f"(SELECT 1 FROM org_permission_sets WHERE permission_set_id = rp.permission_set_id AND org_id IN ({org_placeholders}))")
+            union_clauses.append(f"EXISTS (SELECT 1 FROM org_permission_sets WHERE permission_set_id = rp.permission_set_id AND org_id IN ({org_placeholders}))")
             params.extend(org_ids)
         where_exists = ' OR '.join(union_clauses)
         cursor = self.ds.execute(

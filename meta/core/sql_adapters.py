@@ -2222,6 +2222,27 @@ class PostgreSQLAdapter(SQLDataSource):
     def is_connected(self) -> bool:
         return self._pool is not None or self._connection is not None
 
+    def health_check(self) -> Dict[str, Any]:
+        """数据库健康检查（与 SQLDataSource.health_check 同契约，供 /system/database/health|metrics）。"""
+        result: Dict[str, Any] = {"status": "healthy", "checks": {}}
+        try:
+            if self._in_transaction and self._tx_conn is not None:
+                cur = self._tx_conn.cursor()
+                try:
+                    cur.execute("SELECT 1")
+                    cur.fetchone()
+                finally:
+                    cur.close()
+            elif self.is_connected:
+                self.execute("SELECT 1")
+            else:
+                raise RuntimeError("PostgreSQLAdapter is not connected")
+            result["checks"]["connection"] = {"status": "pass"}
+        except Exception as e:  # noqa: BLE001
+            result["status"] = "unhealthy"
+            result["checks"]["connection"] = {"status": "fail", "error": str(e)}
+        return result
+
     def get_sql_type(self, field_type: FieldType) -> str:
         return self.TYPE_MAPPING_PG.get(field_type, "TEXT")
 
