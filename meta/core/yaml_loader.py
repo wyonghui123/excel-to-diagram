@@ -604,6 +604,109 @@ def parse_master_data_profile(raw: Any, obj_id: str = "",
     return dict(raw)
 
 
+#: [MTD 2026-12-23] 系统对象声明键/角色（与 declaration_schema.KNOWN_KEYS 同口径）
+_SYSTEM_OBJECT_KEYS = frozenset({
+    "role", "derived_from", "constraint", "owner", "write_owner", "reason",
+})
+_SYSTEM_OBJECT_ROLES = frozenset({"derived_view", "system_reference"})
+_SYSTEM_OBJECT_CONSTRAINT_KEYS = frozenset({"field", "value", "values"})
+#: [MTD 2026-12-23] 字段只读快照失效策略（D-MTD-08）
+_SNAPSHOT_SOURCE_KEYS = frozenset({
+    "object", "field", "via", "sync", "invalidation", "ttl_seconds",
+})
+_SNAPSHOT_INVALIDATION_VALUES = frozenset({"read_through", "on_write", "ttl"})
+
+
+def parse_system_object(raw: Any, obj_id: str = "",
+                        source_file: str = "") -> Dict[str, Any]:
+    """解析 ``system_object`` 块（D-MTD-02）。
+
+    只做形态/枚举校验；derived_from 指向、视图一致性与三分类互斥由
+    metadata_model_lint（L-M9/L-M10）与 masterdata_target_contract 统一校验。
+    """
+    if raw is None:
+        return {}
+    where = "{0} ({1})".format(obj_id or '?', source_file or '?')
+    if not isinstance(raw, dict):
+        raise ValueError("[system_object] {0}: 必须是映射".format(where))
+    unknown = set(raw) - _SYSTEM_OBJECT_KEYS
+    if unknown:
+        raise ValueError(
+            "[system_object] {0}: 未知键 {1}".format(where, sorted(unknown)))
+    role = raw.get('role')
+    if role not in _SYSTEM_OBJECT_ROLES:
+        raise ValueError(
+            "[system_object] {0}: role 非法 {1!r}（允许 derived_view/system_reference）".format(
+                where, role))
+    for key in ('owner', 'reason'):
+        value = raw.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(
+                "[system_object] {0}: {1} 必须是非空字符串".format(where, key))
+    if len(str(raw.get('reason')).strip()) < 8:
+        raise ValueError(
+            "[system_object] {0}: reason 必须为可读理由（去空白≥8 字符）".format(where))
+    derived_from = raw.get('derived_from')
+    if role == 'derived_view' and (
+            not isinstance(derived_from, str) or not derived_from.strip()):
+        raise ValueError(
+            "[system_object] {0}: role=derived_view 必须声明 derived_from".format(where))
+    if derived_from is not None and (
+            not isinstance(derived_from, str) or not derived_from.strip()):
+        raise ValueError(
+            "[system_object] {0}: derived_from 必须是非空字符串".format(where))
+    write_owner = raw.get('write_owner')
+    if write_owner is not None and (
+            not isinstance(write_owner, str) or not write_owner.strip()):
+        raise ValueError(
+            "[system_object] {0}: write_owner 必须是非空字符串".format(where))
+    constraint = raw.get('constraint')
+    if constraint is not None:
+        if not isinstance(constraint, dict):
+            raise ValueError(
+                "[system_object] {0}: constraint 必须是映射 {{field, value|values}}".format(
+                    where))
+        unknown_c = set(constraint) - _SYSTEM_OBJECT_CONSTRAINT_KEYS
+        if unknown_c:
+            raise ValueError(
+                "[system_object] {0}: constraint 未知键 {1}".format(
+                    where, sorted(unknown_c)))
+        field_name = constraint.get('field')
+        if not isinstance(field_name, str) or not field_name.strip():
+            raise ValueError(
+                "[system_object] {0}: constraint.field 必须是非空字符串".format(where))
+        if 'value' not in constraint and 'values' not in constraint:
+            raise ValueError(
+                "[system_object] {0}: constraint 必须声明 value 或 values".format(where))
+    return dict(raw)
+
+
+def parse_snapshot_source(raw: Any) -> Dict[str, Any]:
+    """解析字段级 ``snapshot_source``（含 invalidation / ttl_seconds）。"""
+    if raw in (None, ""):
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("[snapshot_source] 必须是映射")
+    unknown = set(raw) - _SNAPSHOT_SOURCE_KEYS
+    if unknown:
+        raise ValueError(
+            "[snapshot_source] 未知键 {0}".format(sorted(unknown)))
+    invalidation = raw.get('invalidation')
+    if invalidation is not None and invalidation not in _SNAPSHOT_INVALIDATION_VALUES:
+        raise ValueError(
+            "[snapshot_source] invalidation 非法: {0!r}（允许 read_through/on_write/ttl）".format(
+                invalidation))
+    ttl_seconds = raw.get('ttl_seconds')
+    if ttl_seconds is not None and (
+            not isinstance(ttl_seconds, int) or isinstance(ttl_seconds, bool)
+            or ttl_seconds <= 0):
+        raise ValueError(
+            "[snapshot_source] ttl_seconds 必须是正整数（实际 {0!r}）".format(ttl_seconds))
+    if invalidation == 'ttl' and ttl_seconds is None:
+        raise ValueError(
+            "[snapshot_source] invalidation=ttl 必须声明 ttl_seconds")
+    return dict(raw)
+
 
 def parse_alternative_keys(raw: Any, fields: List[MetaField],
                            obj_id: str = "",
@@ -2774,7 +2877,7 @@ def parse_field(data: Dict[str, Any], included_from: str = "") -> MetaField:
         value_help=field_value_help,
         max_length=_max_length,
         pattern=_pattern or "",
-        snapshot_source=data.get("snapshot_source") or {},
+        snapshot_source=parse_snapshot_source(data.get("snapshot_source")),
         # [OMC-M0 2026-12-22] 字段生命周期与派生契约（不再静默丢弃）
         deprecated=bool(data.get("deprecated", False)),
         deprecated_since=str(data.get("deprecated_since") or ""),
@@ -2830,6 +2933,7 @@ def parse_relation(data: Dict[str, Any]) -> MetaRelation:
         merge_exempt_reason=str(data.get("merge_exempt_reason") or ""),
         on_delete=str(normalize_on_delete(data.get("on_delete")) or ""),
         on_delete_message=str(data.get("on_delete_message") or ""),
+        reference_kind=str(data.get("reference_kind") or ""),
     )
 
 
@@ -4283,6 +4387,9 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         # [EM-P0-1 2026-12-18] 主数据治理画像（只读治理元数据）
         master_data_profile=parse_master_data_profile(
             data.get("master_data_profile"), str(data.get("id", "") or ""),
+            source_file),
+        system_object=parse_system_object(
+            data.get("system_object"), str(data.get("id", "") or ""),
             source_file),
         bounded_context=str(data.get("bounded_context") or ""),
         ui_view_config=ui_view_config,

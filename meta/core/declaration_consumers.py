@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Dict, Tuple
+from typing import Dict, List, Tuple
 
 from meta.core.declaration_schema import KNOWN_KEYS
 
@@ -150,6 +150,11 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.yaml_loader.parse_relation',
         'meta.tools.masterdata_relation_lint.lint_relations',
     ),
+    # [MTD 2026-12-23] 关系引用性质（evidence_snapshot 结构约束单点在 relation_contract）
+    'relation_item.reference_kind': (
+        'meta.core.yaml_loader.parse_relation',
+        'meta.core.relation_contract.validate_relation_local',
+    ),
     'relation_item.merge_exempt_reason': (
         'meta.tools.masterdata_relation_lint.lint_relations',
     ),
@@ -159,7 +164,17 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     ),
     'field_snapshot': (
         'meta.core.yaml_loader.parse_field',
+        'meta.core.declaration_schema.validate_declaration',
         'meta.tools.masterdata_relation_lint.lint_identity_contracts',
+    ),
+    # [MTD 2026-12-23] 字段只读快照失效策略与 TTL（D-MTD-08）
+    'field_snapshot.invalidation': (
+        'meta.core.yaml_loader.parse_snapshot_source',
+        'meta.core.declaration_schema.validate_declaration',
+    ),
+    'field_snapshot.ttl_seconds': (
+        'meta.core.yaml_loader.parse_snapshot_source',
+        'meta.core.declaration_schema.validate_declaration',
     ),
     # [OMC-M0 2026-12-22] 字段派生投影来源 + 对象生命周期 / 废弃声明
     'field_projection': (
@@ -384,6 +399,58 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.services.master_data_change_service.MASTER_DATA_KEY_FIELDS',
     ),
 
+    # ── [MTD 2026-12-23] system_object（系统对象声明，D-MTD-02）────────
+    'system_object': (
+        'meta.core.yaml_loader.parse_system_object',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.tools.metadata_model_lint.run_lint',
+    ),
+    'system_object.role': (
+        'meta.core.yaml_loader.parse_system_object',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.tools.metadata_model_lint.run_lint',
+    ),
+    'system_object.derived_from': (
+        'meta.core.yaml_loader.parse_system_object',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.tools.metadata_model_lint.run_lint',
+    ),
+    'system_object.constraint': (
+        'meta.core.yaml_loader.parse_system_object',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.tools.metadata_model_lint.run_lint',
+    ),
+    'system_object.constraint.field': (
+        'meta.core.yaml_loader.parse_system_object',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.tools.metadata_model_lint.run_lint',
+    ),
+    'system_object.constraint.value': (
+        'meta.core.yaml_loader.parse_system_object',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.tools.metadata_model_lint.run_lint',
+    ),
+    'system_object.constraint.values': (
+        'meta.core.yaml_loader.parse_system_object',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.tools.metadata_model_lint.run_lint',
+    ),
+    'system_object.owner': (
+        'meta.core.yaml_loader.parse_system_object',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.tools.metadata_model_lint.run_lint',
+    ),
+    'system_object.write_owner': (
+        'meta.core.yaml_loader.parse_system_object',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.tools.metadata_model_lint.run_lint',
+    ),
+    'system_object.reason': (
+        'meta.core.yaml_loader.parse_system_object',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.tools.metadata_model_lint.run_lint',
+    ),
+
     # ── ui_view_config ──────────────────────────────────────────────
     'ui_view_config': (
         'meta.core.yaml_loader.parse_ui_view_config',
@@ -418,6 +485,26 @@ def consumers_for(kind: str, key: str) -> Tuple[str, ...]:
         if candidate in CONSUMERS:
             return CONSUMERS[candidate]
     return ()
+
+
+def known_key_paths() -> set:
+    """KNOWN_KEYS 展开后的全部合法路径（kind + kind.key）。"""
+    paths = set()
+    for kind, keys in KNOWN_KEYS.items():
+        paths.add(kind)
+        for key in keys:
+            paths.add('{0}.{1}'.format(kind, key))
+    return paths
+
+
+def orphan_consumer_keys() -> List[str]:
+    """[D-MTD-21 2026-12-23] CONSUMERS 引用的键必须落在 KNOWN_KEYS（含嵌套键）内。
+
+    双向完备的另一半：白名单键必须有消费者（``unconsumed_keys``），
+    消费者登记表也不得出现白名单外的「幽灵键」。
+    """
+    known = known_key_paths()
+    return sorted(key for key in CONSUMERS if key not in known)
 
 
 def unconsumed_keys() -> Dict[str, str]:

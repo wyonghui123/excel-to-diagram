@@ -826,6 +826,8 @@ class MetaRelation:
     # [REL-C 2026-12-23] 删除行为规范值（set_null/restrict/cascade）
     on_delete: str = ""
     on_delete_message: str = ""
+    # [MTD 2026-12-23] 关系引用性质（evidence_snapshot = 来源单据证据快照）
+    reference_kind: str = ""
 
 
 @dataclass
@@ -1400,6 +1402,9 @@ class MetaObject:
     # [EM-P0-1 2026-12-18] 主数据治理画像（只读治理元数据，不改写 bo_category /
     # is_master_data() 能力语义；范围/词表见 meta/config/masterdata_scope.yaml）。
     master_data_profile: Dict[str, Any] = field(default_factory=dict)
+    # [MTD 2026-12-23] 系统对象声明（derived_view / system_reference），
+    # 只读性由 masterdata_target_contract 统一派生（不落 readonly 键）。
+    system_object: Dict[str, Any] = field(default_factory=dict)
     # [ITEM-LOC 2026-12-23] 有界上下文标记（如 platform_product_line），
     # 用于元数据推导边界，不维护平行对象白名单。
     bounded_context: str = ""

@@ -40,7 +40,11 @@ RELATION_KEYS: frozenset = frozenset({
     'ui_hints', 'on_delete', 'on_delete_message',
     'enforcement', 'role_constraint', 'target_constraint',
     'merge_policy', 'merge_exempt_reason', 'discriminator',
+    # [MTD 2026-12-23] 关系引用性质（evidence_snapshot）
+    'reference_kind',
 })
+#: [MTD 2026-12-23] 关系引用性质枚举（D-MTD-06）
+REFERENCE_KIND_VALUES: Tuple[str, ...] = ('evidence_snapshot',)
 CONSTRAINT_KEYS: frozenset = frozenset({'field', 'value', 'values'})
 DISCRIMINATOR_KEYS: frozenset = frozenset({'field', 'value'})
 _ENUM_CACHE: Dict[str, Dict[str, List[Any]]] = {}
@@ -676,6 +680,55 @@ def validate_relation_local(schema: Any, object_id: str = ''
                     'REL-C-02', object=oid, relation=rid, target=target or None,
                     field='cascade_delete',
                     message='cascade_delete=true 与 on_delete=%r 语义冲突' % on_delete))
+        # [MTD 2026-12-23] reference_kind 枚举与 evidence_snapshot 结构约束
+        # （D-MTD-06：单点校验，target pack MD-DEP-02 只聚合本模块输出）
+        reference_kind = relation.get('reference_kind')
+        if reference_kind not in (None, ''):
+            if not isinstance(reference_kind, str) \
+                    or reference_kind not in REFERENCE_KIND_VALUES:
+                issues.append(issue(
+                    'REL-C-02', object=oid, relation=rid, target=target or None,
+                    field='reference_kind',
+                    message='reference_kind 非法: %r（允许 %s）' % (
+                        reference_kind, '/'.join(REFERENCE_KIND_VALUES))))
+            elif reference_kind == 'evidence_snapshot':
+                if enforcement != 'application':
+                    issues.append(issue(
+                        'REL-C-05', object=oid, relation=rid, target=target or None,
+                        field='enforcement',
+                        message='evidence_snapshot 必须 enforcement: application（禁止 database 外键）',
+                        hint='设置 enforcement: application'))
+                if not isinstance(on_delete, str) \
+                        or normalize_on_delete(on_delete) != 'set_null':
+                    issues.append(issue(
+                        'REL-C-02', object=oid, relation=rid, target=target or None,
+                        field='on_delete',
+                        message='evidence_snapshot 必须声明 on_delete: set_null（删除证据源不删目标）',
+                        hint='设置 on_delete: set_null'))
+                if relation.get('cascade_delete') is True:
+                    issues.append(issue(
+                        'REL-C-05', object=oid, relation=rid, target=target or None,
+                        field='cascade_delete',
+                        message='evidence_snapshot 禁止 cascade_delete: true'))
+                if relation.get('role_constraint') is not None:
+                    issues.append(issue(
+                        'REL-C-04', object=oid, relation=rid, target=target or None,
+                        field='role_constraint',
+                        message='evidence_snapshot 禁止业务校验型 role_constraint',
+                        hint='证据快照只记录来源事实，不做角色约束校验'))
+                if source_field:
+                    sf = fields.get(str(source_field))
+                    if isinstance(sf, Mapping):
+                        if sf.get('nullable') is not True:
+                            issues.append(issue(
+                                'REL-C-05', object=oid, relation=rid,
+                                target=target or None, field=str(source_field),
+                                message='evidence_snapshot 的 source_field 必须 nullable: true（目标删除置空）'))
+                        if sf.get('readonly') is not True:
+                            issues.append(issue(
+                                'REL-C-05', object=oid, relation=rid,
+                                target=target or None, field=str(source_field),
+                                message='evidence_snapshot 的 source_field 必须 readonly: true（证据写入后不可变）'))
         # 约束结构
         for name in ('role_constraint', 'target_constraint'):
             if relation.get(name) is not None:

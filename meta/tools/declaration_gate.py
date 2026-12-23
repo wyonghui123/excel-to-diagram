@@ -23,6 +23,7 @@ from meta.core import yaml_compat as yaml
 from meta.core.declaration_consumers import (
     CONSUMERS,
     PLANNED,
+    orphan_consumer_keys,
     unconsumed_keys,
 )
 from meta.core.declaration_schema import (
@@ -76,6 +77,9 @@ def collect_consumer_errors() -> List[str]:
     errors = ['{0} | {1}'.format(path, reason)
               for path, reason in sorted(unconsumed_keys().items())
               if path not in PLANNED]
+    # [D-MTD-21 2026-12-23] 双向完备：CONSUMERS 不得引用 KNOWN_KEYS 之外的幽灵键
+    for orphan in orphan_consumer_keys():
+        errors.append('consumer_orphan | {0}（不在 KNOWN_KEYS 内）'.format(orphan))
     symbols = sorted({
         str(symbol)
         for registered in CONSUMERS.values() for symbol in registered

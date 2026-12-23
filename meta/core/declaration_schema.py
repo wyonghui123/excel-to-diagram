@@ -118,6 +118,8 @@ _BO_KEYS = frozenset({
     "lifecycle", "deprecated", "deprecated_since", "deprecated_message",
     # [SSOT-G1 2026-12-22] 通用元数据键：退场登记 / parity / 写手归属
     "legacy_registry", "parity_registry", "write_owners",
+    # [MTD 2026-12-23] 系统对象声明（derived_view / system_reference）
+    "system_object",
 })
 
 #: [OMC-M0 2026-12-22] 字段/关系语义角色枚举（SSOT-P1 语义引用目录）
@@ -144,6 +146,18 @@ LEGACY_MODES = frozenset({
 })
 #: [SSOT-G1 2026-12-22] parity 检查严重级别
 PARITY_SEVERITIES = frozenset({"error", "warn"})
+#: [MTD 2026-12-23] 系统对象角色 / 视图切片约束键
+SYSTEM_OBJECT_ROLES = frozenset({"derived_view", "system_reference"})
+SYSTEM_OBJECT_CONSTRAINT_KEYS = frozenset({"field", "value", "values"})
+#: [MTD 2026-12-23] 字段只读快照失效策略（D-MTD-08）
+SNAPSHOT_INVALIDATION_VALUES = frozenset({"read_through", "on_write", "ttl"})
+#: [MTD 2026-12-23] 字段级声明键命名空间（CONSUMERS 以 field.<key> 登记；
+#: 字段完整键集由 metadata_model_lint.FIELD_MODEL_KEYS 管辖，此处只登记有消费者的键）
+FIELD_SCOPE_KEYS = frozenset({
+    "deprecated", "deprecated_since", "deprecated_message", "semantic_role",
+    "relation_exempt_reason", "relation_exempt_owner", "relation_exempt_expiry",
+    "reference_profile", "allowed_when",
+})
 
 #: 各声明块允许的键。kind 命名与 parse_* 函数一一对应。
 KNOWN_KEYS: Dict[str, frozenset] = {
@@ -222,12 +236,26 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         "ui_hints", "on_delete", "on_delete_message",
         "enforcement", "role_constraint", "target_constraint",
         "merge_policy", "merge_exempt_reason", "discriminator",
+        # [MTD 2026-12-23] 关系引用性质（evidence_snapshot）
+        "reference_kind",
     }),
     'relation_constraint': frozenset({"field", "value", "values"}),
     # [ORG-ALIGN-P0-1 2026-12-23] 多态关系判别器
     'relation_discriminator': frozenset({"field", "value"}),
     # [MD-IDR 2026-12-22] 字段只读快照来源声明
-    'field_snapshot': frozenset({"object", "field", "via", "sync"}),
+    # [MTD 2026-12-23] 增加失效策略 invalidation / ttl_seconds（D-MTD-08）
+    'field_snapshot': frozenset({
+        "object", "field", "via", "sync", "invalidation", "ttl_seconds",
+    }),
+    # [MTD 2026-12-23] 系统对象声明（只读性由 resolver 派生，不落 readonly）
+    'system_object': frozenset({
+        "role", "derived_from", "constraint", "owner", "write_owner", "reason",
+    }),
+    'system_object.constraint': SYSTEM_OBJECT_CONSTRAINT_KEYS,
+    # [MTD 2026-12-23] 字段级声明键命名空间（CONSUMERS field.<key> 对应）
+    'field': FIELD_SCOPE_KEYS,
+    # [MTD 2026-12-23] 状态迁移变体子键（CONSUMERS bo.transitions.applies_when 对应）
+    'bo.transitions': frozenset({"applies_when"}),
     # [OMC-M0 2026-12-22] 字段运行期派生投影来源声明
     'field_projection': frozenset({
         "canonical_object", "canonical_field", "writer", "mode", "as_of",
@@ -299,6 +327,8 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     'mastered_by.item': frozenset({
         "field", "source", "compose", "on_conflict",
     }),
+    # [MTD 2026-12-23] 容器命名空间（CONSUMERS 以 mastered_by / mastered_by.item 登记）
+    'mastered_by': frozenset({"item"}),
     # seed_generator._insert_type 实际写入的列
     'seeds.type_item': frozenset({
         "level", "code", "name", "default_type", "status",
@@ -674,6 +704,77 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
         issues.extend(validate_keys('master_data_profile', profile,
                                     source=source, prefix='master_data_profile'))
 
+    # [MTD 2026-12-23] 系统对象声明：键白名单 + 角色/形态校验
+    system_object = data.get('system_object')
+    if system_object is not None and not isinstance(system_object, Mapping):
+        issues.append(DeclarationIssue(
+            level=ERROR, path='system_object',
+            message='system_object 必须是映射', key='system_object', source=source))
+    elif isinstance(system_object, Mapping):
+        issues.extend(validate_keys(
+            'system_object', system_object, source=source, prefix='system_object'))
+        role = system_object.get('role')
+        if role not in SYSTEM_OBJECT_ROLES:
+            issues.append(DeclarationIssue(
+                level=ERROR, path='system_object.role',
+                message='system_object.role 非法: {0!r}（允许 derived_view/system_reference）'.format(role),
+                key='role', source=source))
+        derived_from = system_object.get('derived_from')
+        if role == 'derived_view' and (
+                not isinstance(derived_from, str) or not derived_from.strip()):
+            issues.append(DeclarationIssue(
+                level=ERROR, path='system_object.derived_from',
+                message='role=derived_view 必须声明非空 derived_from',
+                key='derived_from', source=source))
+        elif derived_from is not None and (
+                not isinstance(derived_from, str) or not derived_from.strip()):
+            issues.append(DeclarationIssue(
+                level=ERROR, path='system_object.derived_from',
+                message='derived_from 必须是非空字符串',
+                key='derived_from', source=source))
+        for key in ('owner', 'reason'):
+            value = system_object.get(key)
+            if not isinstance(value, str) or not value.strip():
+                issues.append(DeclarationIssue(
+                    level=ERROR, path='system_object.{0}'.format(key),
+                    message='system_object.{0} 必须是非空字符串'.format(key),
+                    key=key, source=source))
+        reason = system_object.get('reason')
+        if isinstance(reason, str) and reason.strip() and len(reason.strip()) < 8:
+            issues.append(DeclarationIssue(
+                level=ERROR, path='system_object.reason',
+                message='system_object.reason 必须为可读理由（去空白≥8 字符）',
+                key='reason', source=source))
+        write_owner = system_object.get('write_owner')
+        if write_owner is not None and (
+                not isinstance(write_owner, str) or not write_owner.strip()):
+            issues.append(DeclarationIssue(
+                level=ERROR, path='system_object.write_owner',
+                message='system_object.write_owner 必须是非空字符串',
+                key='write_owner', source=source))
+        constraint = system_object.get('constraint')
+        if constraint is not None:
+            if not isinstance(constraint, Mapping):
+                issues.append(DeclarationIssue(
+                    level=ERROR, path='system_object.constraint',
+                    message='system_object.constraint 必须是映射 {field, value|values}',
+                    key='constraint', source=source))
+            else:
+                issues.extend(validate_keys(
+                    'system_object.constraint', constraint, source=source,
+                    prefix='system_object.constraint'))
+                c_field = constraint.get('field')
+                if not isinstance(c_field, str) or not c_field.strip():
+                    issues.append(DeclarationIssue(
+                        level=ERROR, path='system_object.constraint.field',
+                        message='constraint.field 必须是非空字符串',
+                        key='field', source=source))
+                if 'value' not in constraint and 'values' not in constraint:
+                    issues.append(DeclarationIssue(
+                        level=ERROR, path='system_object.constraint',
+                        message='constraint 必须声明 value 或 values',
+                        key='constraint', source=source))
+
     # [DP-06 2026-11-22] API 动作声明契约（id 唯一、crud 的 method/path）
     from meta.core.api_action_contract import check_actions
     for path, message in check_actions(_as_list(data.get('actions'))):
@@ -819,6 +920,30 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
         issues.extend(validate_keys(
             'field_snapshot', snapshot, source=source,
             prefix='fields[{0}].snapshot_source'.format(field.get('id') or index)))
+        # [MTD 2026-12-23] 失效策略与 TTL 校验（D-MTD-08）
+        invalidation = snapshot.get('invalidation')
+        if invalidation is not None and invalidation not in SNAPSHOT_INVALIDATION_VALUES:
+            issues.append(DeclarationIssue(
+                level=ERROR,
+                path='fields[{0}].snapshot_source.invalidation'.format(field.get('id') or index),
+                message='snapshot_source.invalidation 非法: {0!r}（允许 read_through/on_write/ttl）'.format(
+                    invalidation),
+                key='invalidation', source=source))
+        ttl_seconds = snapshot.get('ttl_seconds')
+        if ttl_seconds is not None and (
+                not isinstance(ttl_seconds, int) or isinstance(ttl_seconds, bool)
+                or ttl_seconds <= 0):
+            issues.append(DeclarationIssue(
+                level=ERROR,
+                path='fields[{0}].snapshot_source.ttl_seconds'.format(field.get('id') or index),
+                message='snapshot_source.ttl_seconds 必须是正整数',
+                key='ttl_seconds', source=source))
+        if invalidation == 'ttl' and ttl_seconds is None:
+            issues.append(DeclarationIssue(
+                level=ERROR,
+                path='fields[{0}].snapshot_source.ttl_seconds'.format(field.get('id') or index),
+                message='invalidation=ttl 必须声明 ttl_seconds',
+                key='ttl_seconds', source=source))
 
     # [OMC-M0 2026-12-22] 字段级 deprecated/projection_source/semantic_role 与对象 lifecycle
     for index, field in enumerate(_as_list(data.get('fields'))):
