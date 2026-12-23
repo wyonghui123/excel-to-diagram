@@ -2198,6 +2198,9 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/test_masterdata_enterprise_registry.py',
         'meta/tests/core/test_masterdata_declarations_b1.py',
         'meta/tests/service/security/test_security_improvements.py',
+        # P2 第七十七批 双绿纳入（2）
+        'meta/tests/_consolidated/test_p0_other_domains.py',
+        'meta/tests/service/doc_flow/test_doc_flow_s9_write_paths.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -14359,6 +14362,31 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': 'meta/tests/api/test_database_api.py::TestDatabaseAPI::test_reindex_admin',
         'reason': '端点按表执行 SQLite REINDEX <table>（PG 语法/语义不同），属 SQLite 专属运维端点',
+        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
+    },
+    {
+        'test': 'meta/tests/_consolidated/test_p0_other_domains.py::TestDatabaseAPI::test_post_operations[vacuum]',
+        'reason': '端点执行 SQLite VACUUM/PRAGMA 运维语句（PG 语法/语义不同），属 SQLite 专属运维端点',
+        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
+    },
+    {
+        'test': 'meta/tests/_consolidated/test_p0_other_domains.py::TestDatabaseAPI::test_post_operations[analyze]',
+        'reason': '端点执行 SQLite ANALYZE 运维语句（PG 语法/语义不同），属 SQLite 专属运维端点',
+        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
+    },
+    {
+        'test': 'meta/tests/_consolidated/test_p0_other_domains.py::TestDatabaseAPI::test_post_operations[integrity_check]',
+        'reason': '端点执行 SQLite PRAGMA integrity_check（PG 不支持 PRAGMA），属 SQLite 专属运维端点',
+        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
+    },
+    {
+        'test': 'meta/tests/_consolidated/test_p0_other_domains.py::TestDatabaseAPI::test_post_operations[reindex]',
+        'reason': '端点执行 SQLite REINDEX 运维语句（PG 语法/语义不同），属 SQLite 专属运维端点',
+        'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
+    },
+    {
+        'test': 'meta/tests/_consolidated/test_p0_other_domains.py::TestDatabaseAPI::test_post_operations[wal_checkpoint]',
+        'reason': '端点依赖 SQLite WAL checkpoint（PostgreSQLAdapter 无 checkpoint 能力），属 SQLite 专属运维端点',
         'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
     },
     {

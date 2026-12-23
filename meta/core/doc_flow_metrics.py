@@ -944,7 +944,9 @@ def _select_and_group(basis: str,
         select_parts.append(
             "SUM(CASE WHEN {0} THEN {1} ELSE 0 END)".format(cond, measure))
     select_sql = "SELECT " + ", ".join(select_parts)
-    group_sql = " GROUP BY " + ", ".join(dim_exprs)
+    # 维度表达式含 '' 常量（source_line 口径映射空 source_item）：
+    # PG 禁止 GROUP BY 非整数常量，改用 SELECT 维度的序号位置（SQLite/PG 通用）。
+    group_sql = " GROUP BY " + ", ".join(str(i + 1) for i in range(len(dim_exprs)))
     return select_sql, group_sql, comp_params
 
 

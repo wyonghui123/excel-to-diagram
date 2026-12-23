@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1496** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1498** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1047,6 +1047,15 @@
   - `omni/test_omni_cancel_rules.py` 2P1F（varchar 截断 + `audit_logs` 缺 `user_id` 列）；`ecommerce/test_ecommerce_p1_gate.py` 1P2F；`service/wms/test_wms_dg_storage.py` 1P9F（整型列写入字符串 id，SQLite 宽松）；`service/governance/test_agent_governance_service.py` 1P5F（超时）；`service/governance/test_governance_authorization.py` 4P2F（超时）；`service/pack/test_pack_spec_execution.py` 3P7F；`_consolidated/test_p0_other_domains.py` 59P4F（4 条 SQLite 专属数据库运维端点语义）；`service/governance/test_package_registry_service.py` 3P2F（超时）；`service/task/test_task_exception_case.py` 0P16F；`ecommerce/test_channel_waybill_service.py` 7P4F（varchar 截断）；`service/package/test_extension_package_install_runtime.py` 3P1F（超时）；`service/doc_flow/test_doc_flow_s9_write_paths.py` 11P1F（PG `GROUP BY` 常量列语法）；`service/wms/test_wms_mobile_api.py` 1P34F（超时）；`api/test_wms_task_confirm_api.py` 2P33F（超时）；`service/inventory/test_inventory_reservation_service.py` 27P1F（超时）；`service/print/test_payslip_print.py` PG 5 errors：`is_active = 1` 布尔列查询误改写为 `is_active = TRUE` 命中整型列（`print_repository.list_bindings`），`_pg_bool_column_names` 按 schema 探测缓存时序问题待后续定位。
 - **后续方向**：PG 基线种子 21 个 legacy 迁移（v590/v632/v638/v643/v677 等）在 PG 构建失败被跳过，导致种子缺历史菜单/权限、`audit_logs` 缺 `user_id` 等列，阻塞 `menu_visibility` 等一批候选；`is_active` 布尔改写缓存问题需在共享适配器侧定位。
 
+### P2 第七十七批（2026-12-23）：近通过用例收口 + SQL 方言修复（性能优先）
+
+- **环境隔离**：worktree `d:/filework/p2b77-worktree`（分支 `p2b77-main`，基于 main `1749ad8c`）、`TEST_PROJECT_ROOT` 指向 worktree、`AGENT_SLOT=11`、PG 服务 127.0.0.1:5432/meta_test；复用种子 `t_slot11_seed_515b426e8736`（0 重建成本）。
+- **候选筛选（性能优先，先静态评估再试跑）**：候选池 245 文件 / 33 个无 sqlite 迹象。静态评估排除两类低收益高耗时候选：① architecture/declaration 全仓扫描型守卫（12 文件合跑 180s 超时且含 3 基线失败，单文件 `state_transition_parity` 亦挂起 >90s）；② `e2e/bo_action/*`（依赖真实服务端口 `AGENT_PORT` 的 `bo_action_server_check`，非 DB 后端适配范围）。锁定 batch 76 已知「仅 1~5 个 PG 失败」的近通过文件。
+- **代码修复**：`meta/core/doc_flow_metrics.py::_select_and_group` 的 `GROUP BY` 维度表达式含 `''` 常量（`biz_ref_*` 口径映射空 `source_item`），PG 报 `non-integer constant in GROUP BY`；改为按 SELECT 维度序号位置 `GROUP BY 1..7`（SQLite/PG 通用，行布局与语义不变）→ `test_doc_flow_s9_write_paths.py` 由 11P1F 转 12P。
+- **登记**：`SQLITE_ONLY_TESTS` 净增 5 条用例级登记（2257 → 2262）：`_consolidated/test_p0_other_domains.py::TestDatabaseAPI::test_post_operations[{vacuum,analyze,integrity_check,reindex,wal_checkpoint}]`（SQLite 专属数据库运维端点：VACUUM/ANALYZE/PRAGMA integrity_check/REINDEX/WAL checkpoint；removal_phase = P2/M4）。
+- **结果**：**2 个文件 PG+SQLite 双绿**纳入白名单（**1496 → 1498**）：PG 合计 75 total / 70 passed / 0 failed / 0 error / 5 skipped（`p0_other_domains` 63 = 58P+5S 于 112s；`doc_flow_s9_write_paths` 12P 含在上轮 75 用例合跑中），exit 0 trusted；SQLite 合计 75 total / 75 passed / 0 failed / 0 skipped（209s），exit 0 trusted。
+- **性能记录（实测）**：`test_p0_other_domains.py::TestViewConfigV2::test_default_view_config` 为全文件耗时主因（冷启动共享 app：SQLite 164s call / PG 81s setup+call），其余 74 用例合计 <20s；后续同目录候选可优先评估是否复用共享 app 或拆文件。PG 单次 `test_entry` 固定开销约 20~30s，故采用「定时点定测（nodeid）→ 仅失败点重跑 → 合并终验」减少重跑次数。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1130,3 +1139,4 @@
 | 2026-12-23 | P2 第七十四批 | 独立 worktree 候选池收口试跑（候选池 241，PG 优先筛选，评估约 140 个；重建当前哈希 PG 种子 `c7b339a992c0`；修复 `lint_tests.py` 间接 `TestCase` 误报）；6 文件 PG+SQLite 双绿纳入白名单（1482 → 1488），48 条净增 `SQLITE_ONLY_TESTS` 登记 + 标准夹具，PG 57 passed / 48 skipped、SQLite 105 passed，见 §11 |
 | 2026-12-23 | P2 第七十五批 | 方向1 共享 PG 测试基础设施修复（compat close no-op、`_pg_sqlite_master` LIKE 过滤、`create_app` 测试命名空间按 PG 分支、`PostgreSQLAdapter.health_check()`、`auth_provider` 标量子查询改 `EXISTS`、3 文件夹具 PG 化）；4 文件 PG+SQLite 双绿纳入白名单（1488 → 1492），`SQLITE_ONLY_TESTS` 净减 11 条（2266 → 2255），PG 48 passed / 5 skipped、SQLite 53 passed，见 §11 |
 | 2026-12-23 | P2 第七十六批 | 候选长尾试跑（候选池 249，50 个无 sqlite 迹象候选先 SQLite 基线，19 绿后逐文件 PG 试跑 20 个）；4 文件 PG+SQLite 双绿纳入白名单（1492 → 1496），`SQLITE_ONLY_TESTS` 净增 2 条（2255 → 2257，`TokenBlacklistService` 临时 .db 用例），PG 37 passed / 2 skipped、SQLite 39 passed，见 §11 |
+| 2026-12-23 | P2 第七十七批 | 性能优先收口近通过用例：`doc_flow_metrics._select_and_group` GROUP BY 改序号位置修复 PG 语法错误；`p0_other_domains` 5 条 SQLite 运维端点用例登记 `SQLITE_ONLY_TESTS`（2257 → 2262）；2 文件双绿纳入白名单（1496 → 1498），PG 70 passed / 5 skipped、SQLite 75 passed，见 §11 |
