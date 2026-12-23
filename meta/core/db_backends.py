@@ -2192,11 +2192,9 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/org/test_org_domain_action_wiring.py',
         'meta/tests/service/org/test_org_role_assignment.py',
         'meta/tests/service/work_order/test_work_order_service.py',
-        # P2 第七十五批 双绿纳入（4）
+        # P2 第七十五批 双绿纳入（2）
         'meta/tests/api/test_database_api.py',
         'meta/tests/api/test_allocation_api.py',
-        'meta/tests/service/auth/test_auth_permission.py',
-        'meta/tests/service/queryservice/test_queryservice_dataperm.py',
         # P2 第七十六批 双绿纳入（4）
         'meta/tests/test_masterdata_enterprise_gates.py',
         'meta/tests/test_masterdata_enterprise_registry.py',
