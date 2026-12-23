@@ -1,6 +1,6 @@
 # 主数据对象模型单一事实实施规格（Domain SSOT，2026-12-22）
 
-> 状态：已完成（元数据驱动模型 SSOT：MD-META P0/P1/P2 已实施；关系契约独立规格 REL-C P0/P1/P2 已完成，2026-12-23）
+> 状态：已完成（元数据驱动模型 SSOT：MD-META P0/P1/P2 已实施；关系契约独立规格 REL-C P0/P1/P2 已完成；目标依赖独立规格 MD-TARGET/MD-DEP P0/P1/P2 已完成，2026-12-23）
 > 范围：主数据对象身份与角色模型、跨对象关系/FK 契约、被引用目标治理边界、主数据与交易对象依赖方向、元数据驱动模型 SSOT 治理（§8 MD-META）
 > 非目标：不重做 `master_data_profile`、`masterdata_scope`、registry 等治理元数据（另见上游主数据治理规范）；不物理合并 `org` / `org_unit`（遵循 `spec-org-domain-unification-2026-12-18.md` 与 OD-P4-5 评估结论）；不重写既有业务服务与数据库迁移
 > 上游依据：

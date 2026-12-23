@@ -5,7 +5,8 @@
 - 统一 resolver 三分类 / 只读派生 / 快照默认策略 / 白名单；
 - masterdata_target pack（MD-TARGET-01..05 / MD-DEP-01..03）与基线；
 - supplier_qualification category/site 收口与 system_object 声明；
-- v672 资质品类迁移映射（QC-<id> / LEGACY-<id> / migration_map.json）。
+- v672 资质品类迁移映射（QC-<id> / LEGACY-<id> / migration_map.json）；
+- P2-3 长期回归：依赖图/治理报告漂移、KNOWN_KEYS↔CONSUMERS 双向完备、location profile 闭合。
 """
 from __future__ import annotations
 
@@ -88,6 +89,33 @@ def test_system_object_issues_clean_on_repo_schemas():
     assert mtd.system_object_issues(_schemas()) == []
     assert mtd.classification_exclusivity_issues(
         _schemas(), root=ROOT) == []
+
+
+def test_generated_graph_and_report_no_drift():
+    ok, problems = mtd.check_generated(ROOT)
+    assert ok is True, problems
+    assert problems == []
+    for rel in (mtd.GRAPH_REL, mtd.REPORT_REL):
+        assert (ROOT / rel).is_file(), rel
+
+
+def test_declaration_consumers_bidirectional_complete():
+    from meta.core.declaration_consumers import (
+        orphan_consumer_keys,
+        unconsumed_keys,
+    )
+    from meta.tools import declaration_gate
+
+    assert unconsumed_keys() == {}
+    assert orphan_consumer_keys() == []
+    assert declaration_gate.collect_consumer_errors() == []
+
+
+def test_location_profile_closure_no_unknown_or_zombie():
+    result = mtd.check_pack(ROOT)
+    md05 = [i for i in result['issues'] if i.get('rule_id') == 'MD-TARGET-05']
+    assert md05 == [], md05[:5]
+    assert result['summary']['by_rule'].get('MD-TARGET-05', 0) == 0
 
 
 def test_metadata_model_lint_registers_mtd_rules():

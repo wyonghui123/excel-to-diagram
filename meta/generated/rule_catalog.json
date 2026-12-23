@@ -17470,10 +17470,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "d24fc071",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       }
     },
     {
@@ -29540,10 +29540,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "d24fc071",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       }
     },
     {
@@ -29580,10 +29580,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "d24fc071",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       }
     },
     {
@@ -29620,10 +29620,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "d24fc071",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       }
     },
     {
@@ -53845,10 +53845,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "d24fc071",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       }
     },
     {
@@ -53878,10 +53878,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "d24fc071",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       }
     },
     {
@@ -53911,10 +53911,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "d24fc071",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       }
     },
     {
@@ -53944,10 +53944,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "d24fc071",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       }
     },
     {
@@ -53977,10 +53977,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "d24fc071",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       }
     },
     {
@@ -54011,10 +54011,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "d24fc071",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       },
       "bypass": [
         "delete_from@meta/services/external_worker_account_service.py:371"
@@ -54054,10 +54054,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "d24fc071",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54097,10 +54097,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "d24fc071",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54141,10 +54141,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "d24fc071",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54184,10 +54184,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "d24fc071",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54227,10 +54227,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "d24fc071",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54270,10 +54270,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "d24fc071",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -56050,10 +56050,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "d24fc071",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(masterdata): P2-2 目标三分类收口并清零 masterdata_target 基线"
       }
     },
     {
