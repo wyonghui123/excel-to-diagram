@@ -109,6 +109,14 @@
                 </div>
                 <div v-if="item.facts_truncated" class="doc-flow-trace__hint" data-test="trace-facts-truncated">
                   明细已截断，仅展示部分边
+                  <button
+                    v-if="(item.edge_ids || []).length && !item.facts_all_loaded"
+                    type="button"
+                    class="doc-flow-trace__expand-btn"
+                    data-test="trace-load-all-facts"
+                    @click="loadAllFacts(item)"
+                  >查看全部（最多 200 条）</button>
+                  <span v-else-if="item.facts_all_loaded">已加载全部明细</span>
                 </div>
               </td>
             </tr>
@@ -212,6 +220,14 @@
                 </div>
                 <div v-if="item.facts_truncated" class="doc-flow-trace__hint" data-test="trace-facts-truncated">
                   明细已截断，仅展示部分边
+                  <button
+                    v-if="(item.edge_ids || []).length && !item.facts_all_loaded"
+                    type="button"
+                    class="doc-flow-trace__expand-btn"
+                    data-test="trace-load-all-facts"
+                    @click="loadAllFacts(item)"
+                  >查看全部（最多 200 条）</button>
+                  <span v-else-if="item.facts_all_loaded">已加载全部明细</span>
                 </div>
               </td>
             </tr>
@@ -224,7 +240,7 @@
 
 <script setup>
 import { ref, watch } from 'vue'
-import { traceDocuments } from '@/services/domain/X1/docFlowService'
+import { listEdges, traceDocuments } from '@/services/domain/X1/docFlowService'
 import { errorFixHint, errorMessage } from './derive/deriveGuards'
 
 const props = defineProps({
@@ -287,6 +303,38 @@ function toggleFacts(key) {
   if (next.has(key)) next.delete(key)
   else next.add(key)
   expandedKeys.value = next
+}
+
+// [S9 补充] facts 截断时按 edge_ids 下钻前 200 条（与 /edges?edge_ids 上限一致）
+async function loadAllFacts(item) {
+  const ids = (item.edge_ids || []).slice(0, 200)
+  if (!ids.length) return
+  const prefix = upstream.value.includes(item) ? 'u' : 'd'
+  const key = bucketKey(prefix, item)
+  expandedKeys.value = new Set(expandedKeys.value).add(key)
+  try {
+    const data = await listEdges({ edge_ids: ids.join(',') })
+    const items = data?.items || []
+    item.facts = items.map((edge) => ({
+      edge_id: edge.id,
+      edge_kind: edge.edge_kind || 'normal',
+      quantity_sign: edge.quantity_sign || 'normal',
+      quantity: edge.quantity,
+      signed_qty: edge.signed_qty,
+      flow_direction: edge.flow_direction,
+      reverses_edge_id: edge.reverses_edge_id || '',
+      biz_ref_type: edge.biz_ref_type || '',
+      biz_ref_id: edge.biz_ref_id || '',
+      derived_at: edge.derived_at,
+      legacy: edge.legacy === true,
+      status: edge.status || 'active',
+      unknown_kind: edge.unknown_kind === true,
+    }))
+    item.facts_all_loaded = true
+    item.facts_truncated = (item.edge_ids || []).length > 200
+  } catch (err) {
+    error.value = err
+  }
 }
 
 function reset() {

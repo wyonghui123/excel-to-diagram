@@ -183,6 +183,12 @@ export async function fetchEffectiveRules(params = {}) {
   return unwrapContractResponse(resp)
 }
 
+/** [Q-T3] 只读能力位（当前用户在当前对象可用的调整写能力/阻断原因） */
+export async function fetchDocFlowCapabilities(params = {}) {
+  const resp = await apiV2.get('/doc-flow/capabilities', { params })
+  return unwrapContractResponse(resp)
+}
+
 /** 选单候选查询 DTO（服务端分页/过滤 + columns/eligible/already_linked） */
 export async function fetchSources(ruleId, payload = {}) {
   const resp = await apiV2.post('/doc-flow/sources/query', {

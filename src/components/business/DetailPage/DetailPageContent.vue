@@ -151,6 +151,7 @@
           :object-id="objectId"
           :write-enabled="effectiveDocFlowWriteEnabled"
           :write-disabled-reason="effectiveDocFlowWriteDisabledReason"
+          :allowed-rule-ids="docFlowAllowedRuleIds"
         />
       </div>
       <div v-if="!$slots.default && !metaLoaded" class="dp-loading-inline">
@@ -207,6 +208,7 @@ const props = defineProps({
     type: String,
     default: '当前环境未开启单据流调整写操作（由后端能力/权限控制），仅提供只读预览。'
   },
+  docFlowAllowedRuleIds: { type: Array, default: null },
   viewReadonly: { type: Boolean, default: false }
 })
 

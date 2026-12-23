@@ -80,6 +80,92 @@ def api_app():
 def test_workbench_routes_registered(api_app):
     rules = {r.rule for r in api_app.url_map.iter_rules()}
     assert '/api/v2/doc-flow/rules/effective' in rules
+    assert '/api/v2/doc-flow/capabilities' in rules
+
+
+def test_capabilities_requires_login(api_app):
+    assert api_app.test_client().get(
+        '/api/v2/doc-flow/capabilities').status_code == 401
+
+
+def test_capabilities_adjust_write_uses_rules_and_permissions(api_app, monkeypatch):
+    from meta.api import doc_flow_api as api
+
+    class _Decision:
+        def __init__(self, allowed):
+            self.allowed = allowed
+
+    class _Svc:
+        def list_effective_rules(self, *, permissions_for=None, **kwargs):
+            rules = [
+                {'rule_id': 'r-red', 'edge_kind': 'red_ink',
+                 'source_bo': 'sales_order', 'target_bo': 'red_doc',
+                 'target_line_bo': '', 'rule_permissions': {
+                     'source_read': True, 'target_create': True,
+                     'target_update': True, 'append': False}},
+                {'rule_id': 'r-cnt', 'edge_kind': 'counter',
+                 'source_bo': 'sales_order_line', 'target_bo': 'red_doc',
+                 'target_line_bo': 'red_doc_line', 'rule_permissions': {
+                     'source_read': True, 'target_create': True,
+                     'target_update': True, 'append': True}},
+                {'rule_id': 'r-normal', 'edge_kind': 'normal',
+                 'source_bo': 'sales_order', 'target_bo': 'outbound',
+                 'rule_permissions': {'source_read': True, 'target_create': True}},
+                {'rule_id': 'r-other', 'edge_kind': 'red_ink',
+                 'source_bo': 'purchase_order', 'target_bo': 'red_doc',
+                 'rule_permissions': {'source_read': True, 'target_create': True}},
+                {'rule_id': 'r-denied', 'edge_kind': 'red_ink',
+                 'source_bo': 'sales_order', 'target_bo': 'red_doc',
+                 'rule_permissions': {'source_read': False, 'target_create': True}},
+            ]
+            return {'rules': rules, 'total': len(rules)}
+
+    monkeypatch.setattr(api, 'get_doc_flow_service', lambda: _Svc())
+    monkeypatch.setattr(api, '_forbidden', lambda bo: None)
+    monkeypatch.setattr(api, 'current_user_info', lambda: {'id': 1})
+    decisions = {'crud_create': True, 'crud_update': True}
+    monkeypatch.setattr(
+        api, 'evaluate', lambda user, bo, action: _Decision(decisions[action]))
+    app = api_app
+    with app.test_request_context('/api/v2/doc-flow/capabilities?bo=sales_order&id=9'):
+        body, status = api._capabilities_view()
+    assert status == 200
+    data = body['data']
+    assert data['adjust_write'] is True
+    assert data['bo'] == 'sales_order' and data['id'] == '9'
+    assert data['allowed_rule_ids'] == ['r-red', 'r-cnt']
+    assert data['allowed_edge_kinds'] == ['counter', 'red_ink']
+    assert [r['rule_id'] for r in data['blocked_rules']] == ['r-denied']
+    assert '源单读取权限' in data['blocked_reason'] or data['blocked_reason'] == ''
+
+    # 目标行创建权限缺失 → r-cnt 阻断，仅 r-red 可用
+    decisions['crud_create'] = True
+    calls = []
+
+    def evaluate_line(user, bo, action):
+        calls.append((bo, action))
+        if bo == 'red_doc_line':
+            return _Decision(False)
+        return _Decision(decisions[action])
+    monkeypatch.setattr(api, 'evaluate', evaluate_line)
+    with app.test_request_context('/api/v2/doc-flow/capabilities?bo=sales_order'):
+        body, status = api._capabilities_view()
+    assert status == 200
+    assert body['data']['allowed_rule_ids'] == ['r-red']
+    assert [r['rule_id'] for r in body['data']['blocked_rules']] == ['r-cnt', 'r-denied']
+    assert '目标行创建权限' in body['data']['blocked_rules'][0]['reason']
+
+    # 无匹配调整规则/无读权限 → fail-closed 并给 blocked_reason
+    with app.test_request_context('/api/v2/doc-flow/capabilities?bo=unknown_bo'):
+        body, status = api._capabilities_view()
+    assert status == 200
+    assert body['data']['adjust_write'] is False
+    assert '未配置' in body['data']['blocked_reason']
+    monkeypatch.setattr(api, '_forbidden', lambda bo: (
+        {'success': False, 'code': 'DOC_FLOW_FORBIDDEN'}, 403))
+    with app.test_request_context('/api/v2/doc-flow/capabilities?bo=sales_order'):
+        body, status = api._capabilities_view()
+    assert status == 403
 
 
 def test_effective_rules_requires_login(api_app):

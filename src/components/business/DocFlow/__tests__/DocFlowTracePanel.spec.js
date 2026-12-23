@@ -3,6 +3,7 @@ import DocFlowTracePanel from '../DocFlowTracePanel.vue'
 
 vi.mock('@/services/domain/X1/docFlowService', () => ({
   traceDocuments: vi.fn(),
+  listEdges: vi.fn(),
 }))
 
 import * as svc from '@/services/domain/X1/docFlowService'
@@ -133,13 +134,21 @@ describe('DocFlowTracePanel [S9 T3]', () => {
     expect(wrapper.find('[data-test="trace-downstream-empty"]').exists()).toBe(true)
   })
 
-  it('截断/已平衡/含历史边状态展示', async () => {
+  it('截断/已平衡/含历史边状态展示 + facts 截断下钻最多 200 条', async () => {
+    const edgeIds = Array.from({ length: 205 }, (_, i) => `e${i + 1}`)
     svc.traceDocuments.mockResolvedValue({
       ...tracePayload({
         quantity: 0, balanced: true, has_retired: true,
-        facts_truncated: true,
+        facts_truncated: true, edge_ids: edgeIds,
       }),
       truncated: true,
+    })
+    svc.listEdges.mockResolvedValue({
+      items: [{
+        id: 'e1', edge_kind: 'normal', quantity: 5, signed_qty: 5,
+        flow_direction: 'forward', status: 'active', legacy: false,
+      }],
+      total: 1,
     })
     const wrapper = mountTracked(DocFlowTracePanel, {
       props: { objectType: 'delivery', recordId: 1 },
@@ -151,5 +160,13 @@ describe('DocFlowTracePanel [S9 T3]', () => {
     await wrapper.find('[data-test="trace-facts-toggle"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="trace-facts-truncated"]').exists()).toBe(true)
+    await wrapper.find('[data-test="trace-load-all-facts"]').trigger('click')
+    await flushPromises()
+    expect(svc.listEdges).toHaveBeenCalledWith({
+      edge_ids: edgeIds.slice(0, 200).join(','),
+    })
+    expect(wrapper.findAll('[data-test="trace-fact"]')).toHaveLength(1)
+    expect(wrapper.find('[data-test="trace-facts-truncated"]').text())
+      .toContain('明细已截断')
   })
 })

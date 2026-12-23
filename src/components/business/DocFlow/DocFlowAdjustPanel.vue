@@ -325,7 +325,9 @@ const props = defineProps({
     default: '当前环境未开启单据流调整写操作（由后端能力/权限控制），仅提供只读预览。'
   },
   // [S9-5 U4-02] 写路径由调用方按后端能力开关显式开启；默认保守只读
-  writeEnabled: { type: Boolean, default: false }
+  writeEnabled: { type: Boolean, default: false },
+  // [Q-T3] 后端 capabilities 允许的调整规则白名单；null 表示未限制（兼容独立组件测试）
+  allowedRuleIds: { type: Array, default: null }
 })
 
 const mode = ref('reversal')
@@ -391,8 +393,13 @@ const selectedEdgeLegacy = computed(() => {
 })
 
 const eligibleAdjustRules = computed(() => {
+  const allowed = Array.isArray(props.allowedRuleIds)
+    ? new Set(props.allowedRuleIds.map((id) => String(id)))
+    : null
   return adjustRules.value.filter((rule) => (
-    rule && ['red_ink', 'counter'].includes(String(rule.edge_kind || ''))
+    rule
+    && ['red_ink', 'counter'].includes(String(rule.edge_kind || ''))
+    && (!allowed || allowed.has(String(rule.rule_id || '')))
   ))
 })
 
@@ -411,6 +418,9 @@ const adjustRuleBlockedReason = computed(() => {
   const expectKind = TIER_EDGE_KIND[tier.value]
   if (!expectKind || expectKind === 'reversal') {
     return '取消/全额冲销不走调整写命令，请通过追加/冲销入口处理'
+  }
+  if (!eligibleAdjustRules.value.some((rule) => rule.edge_kind === expectKind)) {
+    return `未找到可用的 ${expectKind} 类型调整规则，无法提交调整`
   }
   if (!selectedAdjustRule.value) {
     return `请选择 ${expectKind} 类型的调整规则`
