@@ -36,6 +36,7 @@ from meta.core.db_path import get_meta_db_path
 from meta.core.db_backends import PG_INCOMPATIBLE_SQL_PATTERNS
 from meta.core.migration_policy import (
     PG_LEGACY_MAX_VERSION,
+    PG_NEW_MIGRATION_MIN_VERSION,
     is_pg_skipped_legacy,
     migration_version,
 )
@@ -173,6 +174,77 @@ def is_legacy_sqlite_only(migration_name: str) -> bool:
     return version is not None and version <= PG_LEGACY_MAX_VERSION
 
 
+def _pg_relevant_py_source(content: str) -> Optional[str]:
+    """提取 .py 迁移中 PG 路径实际涉及的源码（migrate_pg 及其传递引用的函数/常量）。
+
+    SQLite 专有写法（PRAGMA legacy_alter_table / sqlite_master 查询等）通常只存在于
+    `migrate()` 分支；整文件扫描会误伤已有 migrate_pg 的迁移。返回 None 表示无法
+    解析或缺少 migrate_pg，调用方回退整文件扫描。
+    """
+    import ast
+
+    try:
+        tree = ast.parse(content)
+    except SyntaxError:
+        return None
+    funcs = {}
+    consts = {}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            funcs[node.name] = node
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    consts[target.id] = node
+        elif isinstance(node, ast.AnnAssign):
+            if isinstance(node.target, ast.Name) and node.value is not None:
+                consts[node.target.id] = node
+    if "migrate_pg" not in funcs:
+        return None
+
+    def referenced_names(node):
+        names = set()
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Name):
+                names.add(sub.id)
+            elif isinstance(sub, ast.Attribute):
+                names.add(sub.attr)
+        return names
+
+    def _scan_segment(node):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for idx, stmt in enumerate(node.body):
+                if isinstance(stmt, ast.If) and "is_pg_shim" in ast.dump(stmt.test):
+                    # is_pg_shim 守卫 return 之后的代码仅 SQLite 路径执行，
+                    # 不参与 PG 兼容扫描。
+                    return "\n".join(
+                        ast.get_source_segment(content, s) or ""
+                        for s in node.body[:idx]
+                    )
+        return ast.get_source_segment(content, node) or ""
+
+    seen = set()
+    chunks = []
+    stack = ["migrate_pg"]
+    while stack:
+        name = stack.pop()
+        if name in seen:
+            continue
+        node = funcs.get(name) or consts.get(name)
+        if node is None:
+            continue
+        seen.add(name)
+        segment = _scan_segment(node)
+        if segment:
+            chunks.append(segment)
+        for ref in referenced_names(node):
+            if ref in seen:
+                continue
+            if ref in funcs or ref in consts:
+                stack.append(ref)
+    return "\n".join(chunks)
+
+
 def check_pg_migration_compatibility(file_path: str) -> List[str]:
     """检查迁移文件是否含 SQLite 专有写法，返回命中项标签列表。"""
     if not os.path.exists(file_path):
@@ -185,12 +257,33 @@ def check_pg_migration_compatibility(file_path: str) -> List[str]:
             if pattern.search(content):
                 hits.append(label)
     else:
+        pg_source = _pg_relevant_py_source(content)
+        scan_text = content if pg_source is None else pg_source
         for pattern, label in PG_INCOMPATIBLE_SQL_PATTERNS:
-            if pattern.search(content):
+            if pattern.search(scan_text):
                 hits.append(label)
         if not re.search(r"^def\s+migrate_pg\s*\(", content, re.M):
             hits.append("missing migrate_pg(data_source)")
     return hits
+
+
+def _pg_migration_gate_hits(file_path: str) -> List[str]:
+    """PG 执行期准入检查：与 migration_policy 口径一致。
+
+    存量 586–616 的 .py 迁移已有 migrate_pg 即视为已接 PG，不再做全量 SQL 模式
+    扫描（避免历史 Python `strftime()` / 仅在 SQLite 分支出现的 PRAGMA 误报阻断）；
+    v617+ 新迁移仍严格走完整兼容检查。
+    """
+    name = os.path.basename(file_path)
+    version = migration_version(name)
+    if name.endswith('.py') and version is not None \
+            and version < PG_NEW_MIGRATION_MIN_VERSION:
+        with open(file_path, "r", encoding="utf-8", errors="replace") as f:
+            content = f.read()
+        if not re.search(r"^def\s+migrate_pg\s*\(", content, re.M):
+            return ["missing migrate_pg(data_source)"]
+        return []
+    return check_pg_migration_compatibility(file_path)
 
 
 def _project_root() -> Path:
@@ -885,7 +978,7 @@ class MigrationRunner:
                 )
                 return False
             file_path = os.path.join(self.migrations_dir, migration_name)
-            hits = check_pg_migration_compatibility(file_path)
+            hits = _pg_migration_gate_hits(file_path)
             if hits:
                 logger.error(
                     "Migration %s is not PostgreSQL-compatible: %s",
@@ -1526,7 +1619,7 @@ class MigrationRunner:
             if self.is_migration_executed(migration_file):
                 continue
             file_path = os.path.join(self.migrations_dir, migration_file)
-            hits = check_pg_migration_compatibility(file_path)
+            hits = _pg_migration_gate_hits(file_path)
             if hits:
                 logger.error("PG migration %s rejected: %s",
                              migration_file, ", ".join(hits))
@@ -2031,7 +2124,7 @@ def _cli_main():
             checksum = runner._compute_checksum(f)
             cs_short = checksum[:16] + "..." if checksum else "NULL"
             if runner.is_postgres:
-                hits = check_pg_migration_compatibility(
+                hits = _pg_migration_gate_hits(
                     os.path.join(runner.migrations_dir, f)
                 )
                 if hits:

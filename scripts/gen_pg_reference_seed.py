@@ -26,6 +26,7 @@ TABLES = (
     'case_types',
     'enum_types',
     'enum_values',
+    'number_sequences',
 )
 
 ROOT = Path(__file__).resolve().parents[1]

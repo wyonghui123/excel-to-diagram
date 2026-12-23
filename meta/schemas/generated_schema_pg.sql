@@ -1,5 +1,5 @@
 -- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）
--- 生成时间: 2026-12-22 09:35:04.014750
+-- 生成时间: 2026-12-23 21:06:44.993756
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -2838,7 +2838,7 @@ CREATE TABLE IF NOT EXISTS control_parameter_defs (
     name VARCHAR(100) NOT NULL,
     domain VARCHAR(200) NOT NULL DEFAULT 'sales',
     value_type VARCHAR(200) NOT NULL DEFAULT 'string',
-    enum_type_id INTEGER,
+    enum_type_id VARCHAR(200),
     target_bo VARCHAR(60),
     tolerance_direction VARCHAR(20),
     tolerance_basis VARCHAR(20),
@@ -13319,7 +13319,7 @@ ALTER TABLE contract_template_versions ADD FOREIGN KEY (template_id) REFERENCES 
 ALTER TABLE contract_template_versions ADD FOREIGN KEY (attachment_id) REFERENCES attachments(id);
 ALTER TABLE contract_versions ADD FOREIGN KEY (contract_id) REFERENCES contracts(id);
 ALTER TABLE contract_versions ADD FOREIGN KEY (main_attachment_id) REFERENCES attachments(id);
--- SKIPPED FK control_parameter_defs.enum_type_id (INTEGER) -> enum_types.id (VARCHAR) (type mismatch)
+ALTER TABLE control_parameter_defs ADD FOREIGN KEY (enum_type_id) REFERENCES enum_types(id);
 ALTER TABLE control_parameter_values ADD FOREIGN KEY (control_parameter_id) REFERENCES control_parameter_defs(id);
 ALTER TABLE control_parameter_values ADD FOREIGN KEY (org_id) REFERENCES orgs(id);
 ALTER TABLE control_parameter_values ADD FOREIGN KEY (document_type_id) REFERENCES type_definitions(id);

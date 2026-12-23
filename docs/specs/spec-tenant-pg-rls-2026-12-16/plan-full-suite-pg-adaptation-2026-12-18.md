@@ -1065,6 +1065,17 @@
 - **剩余缺口（供后续批次）**：11 个迁移仍未执行：8 个因 SQLite 专有语法被兼容门拒绝（v590/v609/v614/v615/v616/v677/v679/v680）、v632 仍返回 False、v638 `control_parameter_defs.enum_type_id` PG 整型 vs 历史文本枚举码漂移、v672 依赖 `doc_flow_lookup` 表不在 PG 基线。
 - **性能备注**：重建种子耗时 224.7s（旧 156s，+69s 主要来自第二轮迁移重试），参考数据导入 1.2s；种子复用后单文件测试无额外成本。新 worktree 跑 SQLite 需 `SQLITE_DB_PATH` 指向主库 `meta/architecture.db`（worktree 无该文件，否则生成空壳 base_test.db 导致 /visible 500）。
 
+### P2 第七十九批（2026-12-23）：批 78 剩余 11 个迁移收口（种子 77 → 88）
+
+- **环境隔离**：worktree `d:/filework/p2b79-worktree`（分支 `p2b79-main`，基于 main `2d957ffe`）、`AGENT_SLOT=11`；种子因内容哈希输入变化重建：`8c7edccbb991`（77/77）→ `146db8740c28` → 最终 `t_slot11_seed_74ca20016361`（**88/88 SUCCESS**，11 个目标迁移 `v590/v609/v614/v615/v616/v632/v638/v672/v677/v679/v680` 全部 SUCCESS，0 非 SUCCESS 行）。
+- **根因与修复**：
+  1. **兼容门误拒 8 个（v590/v609/v614/v615/v616/v677/v679/v680）**：`check_pg_migration_compatibility` 整文件扫描把仅在 SQLite 分支出现的 `PRAGMA`/`sqlite_master` 或 Python `datetime.strftime` 当 SQLite 专有 SQL。`migration_runner.py` 新增 `_pg_relevant_py_source`（从 `migrate_pg` 做函数/常量引用闭包提取，并在 `if ... is_pg_shim:` 守卫处截断 SQLite 分支），只扫描 PG 实际执行路径；同时新增 `_pg_migration_gate_hits` 对齐 `migration_policy` 口径：586–616 `.py` 已带 `migrate_pg` 视为存量已接 PG（不再全量扫），v617+ 仍严格检查；`PG_INCOMPATIBLE_SQL_PATTERNS` 保持原 `strftime()` 规则不放宽（新迁移 Python `.strftime` 仍拦截）。
+  2. **v632 缺 `number_sequences` 且序列冲突**：`scripts/gen_pg_reference_seed.py` 增加 `number_sequences` 并重生成 `meta/schemas/pg_reference_seed.json`（快照 9 表：permissions 3153 / menus 475 / case_types 15 / enum_types 518 / enum_values 2305 / number_sequences 80 等）；`pg_test_provider.py::_seed_pg_reference_data` 按 `code` 补缺导入，并在显式 id 批量导入后 `setval` 推进自增序列（否则 v632 写 `permission_set_permissions` 触发 pkey 冲突）。
+  3. **v638 列类型漂移**：`meta/schemas/control_parameter_def.yaml` 的 `enum_type_id` 由 `integer` 更正为 `string`（实际引用 `enum_types.id` 的 VARCHAR 枚举码，如 `quality_sampling_method`），重新生成 `generated_schema.sql` / `generated_schema_pg.sql`（仅该列由 `INTEGER` → `VARCHAR(200)`，SQLite/PG 基线一致）。
+  4. **v672/v677/v679/v680 缺运行期表**：`doc_flow_lookup` / `doc_flow_edges` / 消耗视图由运行期 ensure 管理、不在 PG 基线；`make_seed` 在 `run_all_migrations` 前调用 `ensure_doc_flow_lookup_table(adapter)` 与 `ensure_doc_flow_edge_tables(adapter)`（对齐 SQLite 应用启动路径）。
+- **验证**：`meta/tests/service/migration/test_migration_policy.py` + `meta/tests/service/schema/test_schema_single_source.py` 双后端双绿：PG **27 passed / 9 skipped**（exit 0）、SQLite **36 passed**（exit 0）。白名单保持 **1499**（本批无新增文件）。
+- **批外既有失败（非本批改动，供后续批次）**：PG 验证时观察到租户加固 WP1-WP6（`0e49edf4`）合并后既有 PG 用例失败：`test_menu_visibility_h2_h3.py` 16 failed（PG 严格模式默认开启后运行期关联表 `org_permission_sets` 等分类为 unknown）、`test_pg_adapter_dialect.py` 2 failed（strict/shadow 默认值下归一化断言/额外探针 SQL）、`test_db_backends_contract.py` 2 failed（白名单计数断言/发布校验产物缺失）；均与本批 11 迁移修复无关。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1150,3 +1161,4 @@
 | 2026-12-23 | P2 第七十六批 | 候选长尾试跑（候选池 249，50 个无 sqlite 迹象候选先 SQLite 基线，19 绿后逐文件 PG 试跑 20 个）；4 文件 PG+SQLite 双绿纳入白名单（1492 → 1496），`SQLITE_ONLY_TESTS` 净增 2 条（2255 → 2257，`TokenBlacklistService` 临时 .db 用例），PG 37 passed / 2 skipped、SQLite 39 passed，见 §11 |
 | 2026-12-23 | P2 第七十七批 | 性能优先收口近通过用例：`doc_flow_metrics._select_and_group` GROUP BY 改序号位置修复 PG 语法错误；`p0_other_domains` 5 条 SQLite 运维端点用例登记 `SQLITE_ONLY_TESTS`（2257 → 2262）；2 文件双绿纳入白名单（1496 → 1498），PG 70 passed / 5 skipped、SQLite 75 passed，见 §11 |
 | 2026-12-23 | P2 第七十八批 | PG 种子历史参考数据补齐（新增 `pg_reference_seed.json` 8 表 + 两轮迁移装载）与迁移 shim/runner 共享修复（raw 传递、DATETIME 迁移、布尔字面量改写、迁移事务 `app.tenant_id`）；种子成功迁移 67 → 77，menus 18 → 483；`test_menu_visibility_h2_h3.py` 16 passed 双绿纳入白名单（1498 → 1499），新种子 `t_slot11_seed_8c7edccbb991`，见 §11 |
+| 2026-12-23 | P2 第七十九批 | 批 78 剩余 11 个迁移收口：AST 作用域兼容检查 + 586–616 存量口径对齐（`_pg_migration_gate_hits`）、参考数据补 `number_sequences` 并推进自增序列、`control_parameter_defs.enum_type_id` 修正为 `VARCHAR(200)`、种子前置补建 doc_flow 运行表；种子成功迁移 77 → 88（11 目标全 SUCCESS），最终种子 `t_slot11_seed_74ca20016361`；`test_migration_policy.py` + `test_schema_single_source.py` PG 27P9S / SQLite 36P 双绿，白名单保持 1499，见 §11 |
