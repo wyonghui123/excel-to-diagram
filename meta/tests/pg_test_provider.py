@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import json
 import logging
 import os
 import re
@@ -371,6 +372,7 @@ def _seed_content_hash() -> str:
     h = hashlib.sha256()
     for sub, pattern in (
             ('meta/schemas', '*.yaml'),
+            ('meta/schemas', 'pg_reference_seed.json'),
             ('meta/migrations', '*.py'),
             ('meta/core', 'schema_generator.py'),
             ('meta/core', 'migration_runner.py'),
@@ -379,6 +381,221 @@ def _seed_content_hash() -> str:
             h.update(p.name.encode('utf-8'))
             h.update(p.read_bytes())
     return h.hexdigest()[:12]
+
+
+def _seed_pg_reference_data(schema: str) -> None:
+    """[P2 批 78] 向 PG 种子模板导入历史参考数据（菜单/权限/权限集）。
+
+    SQLite 测试库以主库快照为底，包含 <= PG_LEGACY_MAX_VERSION 迁移与启动脚本
+    种下的菜单/权限数据；PG 种子只执行新迁移，缺这部分导致菜单可见性等用例
+    拿不到基础菜单。快照由 scripts/gen_pg_reference_seed.py 生成并随仓库提交。
+
+    导入策略：按业务键（code / menu_code）比对既有行，仅补缺；新行分配显式 id
+    并用 code 重映射权限集-权限关联，避免与已执行迁移写入的行冲突。
+    """
+    path = Path(__file__).resolve().parents[1] / 'schemas' / 'pg_reference_seed.json'
+    if not path.exists():
+        return
+    tables = json.loads(path.read_text(encoding='utf-8')).get('tables') or {}
+    from psycopg2.extras import execute_values
+
+    cur = _admin().cursor()
+    try:
+        def col_types_of(table):
+            cur.execute(
+                "SELECT column_name, data_type FROM information_schema.columns "
+                "WHERE table_schema=%s AND table_name=%s ORDER BY ordinal_position",
+                (schema, table),
+            )
+            return {name: dtype for name, dtype in cur.fetchall()}
+
+        def snapshot_rows(table):
+            meta = tables.get(table) or {}
+            cols = meta.get('columns') or []
+            return [dict(zip(cols, r)) for r in (meta.get('rows') or [])]
+
+        def existing_map(table, key_col, val_col):
+            cur.execute(
+                'SELECT %s, %s FROM %s.%s'
+                % (_quote_ident(key_col), _quote_ident(val_col), _quote_ident(schema), _quote_ident(table))
+            )
+            return {row[0]: row[1] for row in cur.fetchall()}
+
+        def max_id(table):
+            cur.execute(
+                'SELECT COALESCE(MAX(id), 0) FROM %s.%s'
+                % (_quote_ident(schema), _quote_ident(table))
+            )
+            return int(cur.fetchone()[0])
+
+        def insert_rows(table, col_types, pending):
+            if not pending:
+                return
+            cols = list(pending[0].keys())
+            tmpl = '(' + ', '.join(
+                '%s::jsonb' if col_types.get(c) in ('jsonb', 'json') else '%s'
+                for c in cols
+            ) + ')'
+            sql = 'INSERT INTO %s.%s (%s) VALUES %%s' % (
+                _quote_ident(schema), _quote_ident(table),
+                ', '.join(_quote_ident(c) for c in cols),
+            )
+            values = []
+            for rec in pending:
+                vals = []
+                for c in cols:
+                    v = rec.get(c)
+                    if v is not None and col_types.get(c) == 'boolean':
+                        v = bool(v)
+                    elif v is not None and col_types.get(c) in ('jsonb', 'json'):
+                        if not isinstance(v, str):
+                            v = json.dumps(v, ensure_ascii=False)
+                    vals.append(v)
+                values.append(tuple(vals))
+            for i in range(0, len(values), 500):
+                execute_values(cur, sql, values[i:i + 500], template=tmpl, page_size=500)
+
+        # 1. permissions：按 code 补充，snapshot id -> code 供后续映射
+        perm_types = col_types_of('permissions')
+        if not perm_types:
+            return
+        perm_ids = existing_map('permissions', 'code', 'id')
+        snap_perm_codes = {}
+        next_id = max_id('permissions') + 1
+        pending = []
+        for row in snapshot_rows('permissions'):
+            code = row.get('code')
+            snap_perm_codes[row.get('id')] = code
+            if not code or code in perm_ids:
+                continue
+            rec = {k: v for k, v in row.items() if k in perm_types and k != 'id'}
+            rec['id'] = next_id
+            next_id += 1
+            perm_ids[code] = rec['id']
+            pending.append(rec)
+        insert_rows('permissions', perm_types, pending)
+
+        # 2. permission_sets：按 code 补充
+        set_types = col_types_of('permission_sets')
+        set_ids = existing_map('permission_sets', 'code', 'id')
+        snap_set_codes = {}
+        next_id = max_id('permission_sets') + 1
+        pending = []
+        for row in snapshot_rows('permission_sets'):
+            code = row.get('code')
+            snap_set_codes[row.get('id')] = code
+            if not code or code in set_ids:
+                continue
+            rec = {k: v for k, v in row.items() if k in set_types and k != 'id'}
+            rec['id'] = next_id
+            next_id += 1
+            set_ids[code] = rec['id']
+            pending.append(rec)
+        insert_rows('permission_sets', set_types, pending)
+
+        # 3. menus / menu_permissions：按 menu_code 补充
+        menu_types = col_types_of('menus')
+        menu_codes = set(existing_map('menus', 'menu_code', 'id'))
+        next_id = max_id('menus') + 1
+        pending = []
+        for row in snapshot_rows('menus'):
+            code = row.get('menu_code')
+            if not code or code in menu_codes:
+                continue
+            rec = {k: v for k, v in row.items() if k in menu_types and k != 'id'}
+            rec['id'] = next_id
+            next_id += 1
+            menu_codes.add(code)
+            pending.append(rec)
+        insert_rows('menus', menu_types, pending)
+
+        mp_types = col_types_of('menu_permissions')
+        mp_codes = set(existing_map('menu_permissions', 'menu_code', 'menu_name'))
+        pending = []
+        for row in snapshot_rows('menu_permissions'):
+            code = row.get('menu_code')
+            if not code or code in mp_codes:
+                continue
+            pending.append({k: v for k, v in row.items() if k in mp_types})
+            mp_codes.add(code)
+        insert_rows('menu_permissions', mp_types, pending)
+
+        # 4. permission_set_permissions：按 (set_code, perm_code) 重映射后补充
+        psp_types = col_types_of('permission_set_permissions')
+        if psp_types:
+            cur.execute(
+                'SELECT permission_set_id, permission_id FROM %s.permission_set_permissions'
+                % _quote_ident(schema)
+            )
+            pairs = {(row[0], row[1]) for row in cur.fetchall()}
+            next_id = max_id('permission_set_permissions') + 1
+            pending = []
+            for row in snapshot_rows('permission_set_permissions'):
+                set_code = snap_set_codes.get(row.get('permission_set_id'))
+                perm_code = snap_perm_codes.get(row.get('permission_id'))
+                if not set_code or not perm_code:
+                    continue
+                set_id = set_ids.get(set_code)
+                perm_id = perm_ids.get(perm_code)
+                if not set_id or not perm_id or (set_id, perm_id) in pairs:
+                    continue
+                rec = {k: v for k, v in row.items() if k in psp_types and k != 'id'}
+                rec['id'] = next_id
+                rec['permission_set_id'] = set_id
+                rec['permission_id'] = perm_id
+                next_id += 1
+                pairs.add((set_id, perm_id))
+                pending.append(rec)
+            insert_rows('permission_set_permissions', psp_types, pending)
+
+        # 5. case_types：按 code 补充（质量检验等历史案件类型）
+        ct_types = col_types_of('case_types')
+        ct_codes = set(existing_map('case_types', 'code', 'id'))
+        next_id = max_id('case_types') + 1
+        pending = []
+        for row in snapshot_rows('case_types'):
+            code = row.get('code')
+            if not code or code in ct_codes:
+                continue
+            rec = {k: v for k, v in row.items() if k in ct_types and k != 'id'}
+            rec['id'] = next_id
+            next_id += 1
+            ct_codes.add(code)
+            pending.append(rec)
+        insert_rows('case_types', ct_types, pending)
+
+        # 6. enum_types / enum_values：按枚举类型 id 与 (type, code) 补充
+        et_types = col_types_of('enum_types')
+        et_ids = set(existing_map('enum_types', 'id', 'name'))
+        pending = []
+        for row in snapshot_rows('enum_types'):
+            type_id = row.get('id')
+            if not type_id or type_id in et_ids:
+                continue
+            pending.append({k: v for k, v in row.items() if k in et_types})
+            et_ids.add(type_id)
+        insert_rows('enum_types', et_types, pending)
+
+        ev_types = col_types_of('enum_values')
+        if ev_types:
+            cur.execute(
+                'SELECT enum_type_id, code FROM %s.enum_values' % _quote_ident(schema)
+            )
+            ev_keys = {(row[0], row[1]) for row in cur.fetchall()}
+            next_id = max_id('enum_values') + 1
+            pending = []
+            for row in snapshot_rows('enum_values'):
+                key = (row.get('enum_type_id'), row.get('code'))
+                if not key[0] or not key[1] or key in ev_keys:
+                    continue
+                rec = {k: v for k, v in row.items() if k in ev_types and k != 'id'}
+                rec['id'] = next_id
+                next_id += 1
+                ev_keys.add(key)
+                pending.append(rec)
+            insert_rows('enum_values', ev_types, pending)
+    finally:
+        cur.close()
 
 
 def make_seed(request=None):
@@ -405,6 +622,10 @@ def make_seed(request=None):
                 # ALTER TABLE ADD FOREIGN KEY）后执行 > PG_LEGACY_MAX_VERSION 的待执行迁移。
                 # 不走 sync_schema_from_meta 建表：其内联外键按 hierarchy_level 排序，
                 # 无法满足 PG 的前向引用校验（基线快照的 FK 已是后置 ALTER）。
+                run_all_migrations(adapter)
+                _seed_pg_reference_data(staging)
+                # 参考数据补齐后重试首轮因缺少历史种子（权限/菜单/案件类型/枚举）
+                # 失败而回滚的 PG 迁移（schema_migrations 只记录成功项）。
                 run_all_migrations(adapter)
         except Exception:
             if adapter is not None:

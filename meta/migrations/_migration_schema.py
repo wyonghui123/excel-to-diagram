@@ -43,6 +43,9 @@ def migrate_ddl(conn, ddl):
     """按连接方言返回建表 DDL：SQLite 还原自增主键，PG 用 SERIAL。"""
     if _is_pg(conn):
         if isinstance(ddl, str):
+            from meta.migrations._pg_migration_shim import _translate_ddl_types
+
+            ddl = _translate_ddl_types(ddl)
             return ddl.replace('id INTEGER PRIMARY KEY', 'id SERIAL PRIMARY KEY')
         return ddl
     return sqlite_ddl_with_autoincrement(ddl)

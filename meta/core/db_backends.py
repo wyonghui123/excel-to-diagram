@@ -1209,6 +1209,7 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/membership/test_membership_reconcile.py',
         'meta/tests/service/membership/test_membership_source_switch.py',
         'meta/tests/service/menu/test_menu_eligibility.py',
+        'meta/tests/service/menu/test_menu_visibility_h2_h3.py',
         'meta/tests/service/message/test_message_catalog.py',
         'meta/tests/service/message/test_message_contract_adoption.py',
         'meta/tests/service/meta/test_meta_constraint_wiring.py',

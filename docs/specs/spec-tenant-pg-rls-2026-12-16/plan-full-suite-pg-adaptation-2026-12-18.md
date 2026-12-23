@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1498** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1499** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1056,6 +1056,15 @@
 - **结果**：**2 个文件 PG+SQLite 双绿**纳入白名单（**1496 → 1498**）：PG 合计 75 total / 70 passed / 0 failed / 0 error / 5 skipped（`p0_other_domains` 63 = 58P+5S 于 112s；`doc_flow_s9_write_paths` 12P 含在上轮 75 用例合跑中），exit 0 trusted；SQLite 合计 75 total / 75 passed / 0 failed / 0 skipped（209s），exit 0 trusted。
 - **性能记录（实测）**：`test_p0_other_domains.py::TestViewConfigV2::test_default_view_config` 为全文件耗时主因（冷启动共享 app：SQLite 164s call / PG 81s setup+call），其余 74 用例合计 <20s；后续同目录候选可优先评估是否复用共享 app 或拆文件。PG 单次 `test_entry` 固定开销约 20~30s，故采用「定时点定测（nodeid）→ 仅失败点重跑 → 合并终验」减少重跑次数。
 
+### P2 第七十八批（2026-12-23）：PG 种子历史参考数据补齐 + 迁移 shim 共享缺陷修复
+
+- **环境隔离**：worktree `d:/filework/p2b78-worktree`（分支 `p2b78-main`，基于 main `21d3c870`）、`AGENT_SLOT=11`；新种子 `t_slot11_seed_8c7edccbb991`（因迁移/种子哈希输入变更需重建，实测 224.7s，含两轮迁移）。
+- **诊断（先静态+小样探针，避免整种子盲重建）**：旧种子 `schema_migrations` 67 成功行外，实际 21 个 PG 候选迁移未执行：13 个执行报错/返回 False，8 个被 PG 兼容门拒（含 PRAGMA/strftime/sqlite_master 字样）。分类根因：① 历史参考数据（menus/permissions/permission_sets/case_types/enum_types 等）来自 <=585 legacy 迁移与启动脚本，仅进 SQLite 主库，PG 种子没有 → 菜单可见性等用例缺 482 菜单，质量域迁移 v632/635/636/642/644/648 缺 `case_types.QUALITY`、quality 权限、`quality-management` 菜单失败；② `_pg_migration_shim` 缺陷：`PgMigrationConn.execute` 把 `_adapt` 作用在原始 `sql` 而非改写后的 `raw`（DDL 改写被丢弃）、`INSERT ... SELECT` 与部分索引 `WHERE col = 1` 缺布尔字面量改写、`migrate_ddl` PG 分支未做 `DATETIME → TIMESTAMP`；③ 迁移事务未设置 `app.tenant_id`（基线 tenant_id 列默认 `current_setting('app.tenant_id')`），v643 等直接写表失败。
+- **代码修复**：新增 `scripts/gen_pg_reference_seed.py`（从主库快照导出 8 张参考表）与 `meta/schemas/pg_reference_seed.json`（随仓库提交，纳入种子哈希）；`meta/tests/pg_test_provider.py::_seed_pg_reference_data` 在 `make_seed` 两轮迁移之间导入参考数据（按 code/menu_code 补缺 + 权限集映射重映射 + 显式 id 避冲突，1.2s/种子，用例克隆 0 成本），第二轮 `run_all_migrations` 重试首轮缺种子失败的迁移；`meta/core/migration_runner.py::_apply_pg_tenant_context` 在 PG 迁移事务内 `set_config('app.tenant_id','1',true)`；`meta/migrations/_migration_schema.py::migrate_ddl` PG 分支补类型转换；`meta/migrations/_pg_migration_shim.py` 修 raw 传递 + `INSERT ... SELECT` / 部分索引布尔字面量改写。
+- **结果**：种子成功迁移 67 → 77（+10：v620/v635/v636/v642/v643/v644/v648/v659/v660/v661）；种子 `menus` 18 → 483、`case_types` 7 → 19、`enum_types` 118 → 547。**1 个文件 PG+SQLite 双绿**纳入白名单（**1498 → 1499**）：`meta/tests/service/menu/test_menu_visibility_h2_h3.py` 16 passed（PG 295s 含种子重建、SQLite 58s），exit 0 trusted。
+- **剩余缺口（供后续批次）**：11 个迁移仍未执行：8 个因 SQLite 专有语法被兼容门拒绝（v590/v609/v614/v615/v616/v677/v679/v680）、v632 仍返回 False、v638 `control_parameter_defs.enum_type_id` PG 整型 vs 历史文本枚举码漂移、v672 依赖 `doc_flow_lookup` 表不在 PG 基线。
+- **性能备注**：重建种子耗时 224.7s（旧 156s，+69s 主要来自第二轮迁移重试），参考数据导入 1.2s；种子复用后单文件测试无额外成本。新 worktree 跑 SQLite 需 `SQLITE_DB_PATH` 指向主库 `meta/architecture.db`（worktree 无该文件，否则生成空壳 base_test.db 导致 /visible 500）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1140,3 +1149,4 @@
 | 2026-12-23 | P2 第七十五批 | 方向1 共享 PG 测试基础设施修复（compat close no-op、`_pg_sqlite_master` LIKE 过滤、`create_app` 测试命名空间按 PG 分支、`PostgreSQLAdapter.health_check()`、`auth_provider` 标量子查询改 `EXISTS`、3 文件夹具 PG 化）；4 文件 PG+SQLite 双绿纳入白名单（1488 → 1492），`SQLITE_ONLY_TESTS` 净减 11 条（2266 → 2255），PG 48 passed / 5 skipped、SQLite 53 passed，见 §11 |
 | 2026-12-23 | P2 第七十六批 | 候选长尾试跑（候选池 249，50 个无 sqlite 迹象候选先 SQLite 基线，19 绿后逐文件 PG 试跑 20 个）；4 文件 PG+SQLite 双绿纳入白名单（1492 → 1496），`SQLITE_ONLY_TESTS` 净增 2 条（2255 → 2257，`TokenBlacklistService` 临时 .db 用例），PG 37 passed / 2 skipped、SQLite 39 passed，见 §11 |
 | 2026-12-23 | P2 第七十七批 | 性能优先收口近通过用例：`doc_flow_metrics._select_and_group` GROUP BY 改序号位置修复 PG 语法错误；`p0_other_domains` 5 条 SQLite 运维端点用例登记 `SQLITE_ONLY_TESTS`（2257 → 2262）；2 文件双绿纳入白名单（1496 → 1498），PG 70 passed / 5 skipped、SQLite 75 passed，见 §11 |
+| 2026-12-23 | P2 第七十八批 | PG 种子历史参考数据补齐（新增 `pg_reference_seed.json` 8 表 + 两轮迁移装载）与迁移 shim/runner 共享修复（raw 传递、DATETIME 迁移、布尔字面量改写、迁移事务 `app.tenant_id`）；种子成功迁移 67 → 77，menus 18 → 483；`test_menu_visibility_h2_h3.py` 16 passed 双绿纳入白名单（1498 → 1499），新种子 `t_slot11_seed_8c7edccbb991`，见 §11 |
