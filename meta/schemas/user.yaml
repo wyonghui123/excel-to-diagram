@@ -19,6 +19,12 @@ semantics:
     - 用户
     - User
 
+system_object:
+  role: system_reference
+  write_owner: identity
+  owner: masterdata.platform
+  reason: "用户账号为身份认证系统对象，由 identity 域写入，主数据只读引用"
+
 audit:
   enabled: true
   # [person 面一期 2026-10-05] party_id 有意不加入 update / delete exclude：

@@ -38,6 +38,14 @@ def test_classify_target_three_categories():
                                root=ROOT)['classification'] == 'system_object'
     assert mtd.classify_target('key_schema', schemas, config,
                                root=ROOT)['classification'] == 'system_object'
+    # 交易对象引用的系统对象 / 主数据目标（P2-2 收口）
+    for object_id in ('user', 'enum_type'):
+        info = mtd.classify_target(object_id, schemas, config, root=ROOT)
+        assert info['classification'] == 'system_object', (object_id, info)
+        assert info['role'] == 'system_reference', (object_id, info)
+    for object_id in ('party_group', 'external_worker', 'work_definition_sequence'):
+        info = mtd.classify_target(object_id, schemas, config, root=ROOT)
+        assert info['classification'] == 'master_data', (object_id, info)
 
 
 def test_readonly_derived_from_system_object_role():
@@ -70,7 +78,8 @@ def test_pack_ok_with_baselines():
     result = mtd.check_pack(ROOT)
     assert result['ok'] is True, result['summary']
     assert result['summary']['errors'] == 0
-    assert result['summary']['baselined'] >= 10
+    # P2-3 出口：masterdata_target 段基线清零
+    assert result['summary']['baselined'] == 0
     for rule in mtd.RULES:
         assert rule in result['summary']['by_rule']
 

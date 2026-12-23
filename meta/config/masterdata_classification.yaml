@@ -1,6 +1,4 @@
-# 主数据分类决策账本：仅作审计解释，运行时唯一真源是 schema master_data_profile。
-# 新增主数据请用 `python -m meta.tools.masterdata_onboard ... --reason ...`，
-# 工具会追加单对象条目（object 字段）并同步 profile/scope/registry；分组条目用 objects 列表。
+# 主数据分类决策账本：记录非默认/批次决策（由 masterdata_onboard --reason 追加）
 version: 1
 decisions:
 - objects:
@@ -396,3 +394,25 @@ decisions:
   sharing: tenant
   reason: 供应商资质范围品类参考主数据，作为 supplier_qualifications.category_id 引用目标
   decision_ref: D-MTD-04/D-MTD-24
+- object: party_group
+  kind: core
+  domain: party
+  owner: masterdata.party
+  sharing: tenant
+  reason: 身份域核心主数据（往来方分组/分类树），供 party_relation 等主体关系引用
+  decision_ref: D-MTD-16
+- object: external_worker
+  kind: core
+  domain: workforce
+  owner: masterdata.workforce
+  sharing: tenant
+  reason: 外部作业者档案为 workforce 域核心主数据，resource.external_worker_id 身份桥弱引用保留（消费者：resource_subject_consistency
+    守卫）
+  decision_ref: D-MTD-16
+- object: work_definition_sequence
+  kind: business
+  domain: manufacturing
+  owner: masterdata.manufacturing
+  sharing: tenant
+  reason: 工序序列为工艺静态主数据，work_definition_operation.sequence_id 存在业务消费者
+  decision_ref: D-MTD-16

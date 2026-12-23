@@ -3952,6 +3952,26 @@
     },
     {
       "cardinality": "N:1",
+      "enforcement": "application",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "external_worker_to_supplier_party",
+      "source": "external_worker",
+      "target": "party",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "application",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "external_worker_to_user",
+      "source": "external_worker",
+      "target": "user",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
       "enforcement": "database",
       "evidence_snapshot": false,
       "reference_kind": "",
@@ -13604,12 +13624,12 @@
     },
     {
       "category": "meta_object",
-      "classification": "unclassified",
+      "classification": "system_object",
       "object": "enum_type",
-      "owner": "",
+      "owner": "masterdata.platform",
       "readonly": false,
-      "role": "",
-      "write_owner": ""
+      "role": "system_reference",
+      "write_owner": "metadata"
     },
     {
       "category": "meta_object",
@@ -13847,9 +13867,9 @@
     },
     {
       "category": "business_object",
-      "classification": "unclassified",
+      "classification": "master_data",
       "object": "external_worker",
-      "owner": "",
+      "owner": "masterdata.workforce",
       "readonly": false,
       "role": "",
       "write_owner": ""
@@ -15053,9 +15073,9 @@
     },
     {
       "category": "core_entity",
-      "classification": "unclassified",
+      "classification": "master_data",
       "object": "party_group",
-      "owner": "",
+      "owner": "masterdata.party",
       "readonly": false,
       "role": "",
       "write_owner": ""
@@ -17276,12 +17296,12 @@
     },
     {
       "category": "system_entity",
-      "classification": "unclassified",
+      "classification": "system_object",
       "object": "user",
-      "owner": "",
+      "owner": "masterdata.platform",
       "readonly": false,
-      "role": "",
-      "write_owner": ""
+      "role": "system_reference",
+      "write_owner": "identity"
     },
     {
       "category": "core_entity",
@@ -17429,9 +17449,9 @@
     },
     {
       "category": "business_document_line",
-      "classification": "unclassified",
+      "classification": "master_data",
       "object": "work_definition_sequence",
-      "owner": "",
+      "owner": "masterdata.manufacturing",
       "readonly": false,
       "role": "",
       "write_owner": ""

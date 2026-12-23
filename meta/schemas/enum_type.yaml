@@ -476,3 +476,9 @@ nested:
 persistence:
   strategy: audit_log
   survive_reload: True
+
+system_object:
+  role: system_reference
+  write_owner: metadata
+  owner: masterdata.platform
+  reason: "枚举类型元数据由元数据管理（enum_type_crud/初始化脚本）写入，主数据与业务对象只读引用"

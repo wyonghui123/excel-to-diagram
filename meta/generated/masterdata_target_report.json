@@ -1,9 +1,9 @@
 {
   "classification_counts": {
     "exemption": 0,
-    "master_data": 117,
-    "system_object": 3,
-    "unclassified": 500
+    "master_data": 120,
+    "system_object": 5,
+    "unclassified": 495
   },
   "evidence_snapshots": [
     {
@@ -812,19 +812,6 @@
     {
       "inbound": [
         {
-          "relation": "control_parameter_def_to_enum_type",
-          "source": "control_parameter_def"
-        },
-        {
-          "relation": "enum_value_to_type",
-          "source": "enum_value"
-        }
-      ],
-      "object": "enum_type"
-    },
-    {
-      "inbound": [
-        {
           "relation": "enum_type_to_values",
           "source": "enum_type"
         }
@@ -946,15 +933,6 @@
         }
       ],
       "object": "external_rate_source"
-    },
-    {
-      "inbound": [
-        {
-          "relation": "resource_to_external_worker",
-          "source": "resource"
-        }
-      ],
-      "object": "external_worker"
     },
     {
       "inbound": [
@@ -1291,19 +1269,6 @@
         }
       ],
       "object": "overtime_request"
-    },
-    {
-      "inbound": [
-        {
-          "relation": "party_group_to_parent",
-          "source": "party_group"
-        },
-        {
-          "relation": "party_relation_to_party_group",
-          "source": "party_relation"
-        }
-      ],
-      "object": "party_group"
     },
     {
       "inbound": [
@@ -2441,75 +2406,6 @@
     {
       "inbound": [
         {
-          "relation": "candidate_to_referrer",
-          "source": "candidate"
-        },
-        {
-          "relation": "user",
-          "source": "change_subscription"
-        },
-        {
-          "relation": "contract_to_owner",
-          "source": "contract"
-        },
-        {
-          "relation": "employee_to_user",
-          "source": "employee"
-        },
-        {
-          "relation": "interview_to_interviewer",
-          "source": "interview"
-        },
-        {
-          "relation": "interview_participant_to_user",
-          "source": "interview_participants"
-        },
-        {
-          "relation": "job_application_to_stage_owner",
-          "source": "job_application"
-        },
-        {
-          "relation": "org_to_manager",
-          "source": "org"
-        },
-        {
-          "relation": "hierarchy_def_to_creator",
-          "source": "org_hierarchy_def"
-        },
-        {
-          "relation": "org_member_to_user",
-          "source": "org_member"
-        },
-        {
-          "relation": "role_assignment_to_user",
-          "source": "org_role_assignment"
-        },
-        {
-          "relation": "project_to_manager_user",
-          "source": "project"
-        },
-        {
-          "relation": "recruiting_requisition_to_requester",
-          "source": "recruiting_requisition"
-        },
-        {
-          "relation": "salesperson_to_user",
-          "source": "salesperson"
-        },
-        {
-          "relation": "supplier_negotiation_to_buyer",
-          "source": "supplier_negotiation"
-        },
-        {
-          "relation": "supplier_process_participant_to_user",
-          "source": "supplier_process_participant"
-        }
-      ],
-      "object": "user"
-    },
-    {
-      "inbound": [
-        {
           "relation": "vendor_invoice_to_adjustment",
           "source": "vendor_invoice"
         },
@@ -2578,15 +2474,6 @@
         }
       ],
       "object": "work_area"
-    },
-    {
-      "inbound": [
-        {
-          "relation": "work_definition_operation_to_sequence",
-          "source": "work_definition_operation"
-        }
-      ],
-      "object": "work_definition_sequence"
     },
     {
       "inbound": [

@@ -418,3 +418,9 @@ category_config:
   update_permission: party_group:update
   delete_permission: party_group:delete
   owner_auto_permission: false
+
+master_data_profile:
+  kind: core
+  domain: party
+  owner: masterdata.party
+  sharing: tenant

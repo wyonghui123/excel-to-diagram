@@ -65,6 +65,7 @@ required_first_batch:
   - expense_budget
   - expense_category
   - expense_corporate_card
+  - external_worker
   - fulfillment_source_profile
   - inspection_characteristic
   - inspection_plan
@@ -96,6 +97,7 @@ required_first_batch:
   - pack_spec
   - party
   - party_address
+  - party_group
   - party_relation
   - payment_term
   - payroll_export_profile
@@ -149,4 +151,5 @@ required_first_batch:
   - vendor_account
   - work_definition
   - work_definition_operation
+  - work_definition_sequence
   - workflow

@@ -1,5 +1,5 @@
 -- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）
--- 生成时间: 2026-12-23 16:20:49.021344
+-- 生成时间: 2026-12-23 17:23:55.314349
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -15682,6 +15682,7 @@ CREATE INDEX IF NOT EXISTS idx_external_rate_sources_name ON external_rate_sourc
 CREATE INDEX IF NOT EXISTS idx_external_rate_sources_tenant ON external_rate_sources(tenant_id);
 
 -- Indexes for 外部人员
+CREATE INDEX IF NOT EXISTS idx_external_workers_user_id ON external_workers(tenant_id, user_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_external_worker_no ON external_workers(tenant_id, external_worker_no);
 CREATE INDEX IF NOT EXISTS idx_external_worker_supplier ON external_workers(tenant_id, supplier_party_id);
 CREATE INDEX IF NOT EXISTS idx_external_worker_person ON external_workers(tenant_id, person_id);

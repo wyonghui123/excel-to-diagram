@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "entry_count": 52,
+  "entry_count": 53,
   "entries": [
     {
       "object_id": "carrier",
@@ -159,6 +159,17 @@
       "policy": "person_extension",
       "exempt_reason": "",
       "relation_id": "external_worker_to_party"
+    },
+    {
+      "object_id": "external_worker",
+      "table": "external_workers",
+      "source_field": "supplier_party_id",
+      "target": "party",
+      "target_field": "id",
+      "enforcement": "application",
+      "policy": "redirect",
+      "exempt_reason": "",
+      "relation_id": "external_worker_to_supplier_party"
     },
     {
       "object_id": "freight_order",

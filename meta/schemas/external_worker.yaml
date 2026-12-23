@@ -273,6 +273,9 @@ fields:
       widget: select
 
   - id: engagement_id
+    relation_exempt_reason: '当前主用工为反向弱引用（由 engagement.external_worker_id 关联维护），主数据侧不建立指向交易对象的前向依赖'
+    relation_exempt_owner: masterdata.workforce
+    relation_exempt_expiry: '2027-06-30'
     name: 当前主用工
     type: integer
     db_column: engagement_id
@@ -562,6 +565,25 @@ relations:
     target_field: id
     cardinality: N:1
     enforcement: application
+  - id: external_worker_to_supplier_party
+    name: 派遣/外包供应商
+    type: reference
+    target: party
+    source_field: supplier_party_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    merge_policy: redirect
+    description: 派遣/外包供应商引用（可空；应用层强制，party 合并时重定向）
+  - id: external_worker_to_user
+    name: 登录账号
+    type: reference
+    target: user
+    source_field: user_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 外部人员登录账号引用（可空；入场默认创建、离场停用）
 
 ui_view_config:
   skip_auto_menu: true
@@ -660,3 +682,9 @@ ui_view_config:
         label: 审计
         type: fields
         fields: [created_at, updated_at]
+
+master_data_profile:
+  kind: core
+  domain: workforce
+  owner: masterdata.workforce
+  sharing: tenant
