@@ -85,6 +85,25 @@ def _check_mdl03(root: Path) -> List[Dict[str, Any]]:
     return issues
 
 
+def _party_relation_roles(root: Path):
+    """party_relation.role 的枚举取值集合（无法解析返回 None）。"""
+    path = root / 'meta' / 'schemas' / 'party_relation.yaml'
+    if not path.is_file():
+        return None
+    try:
+        data = common.load_yaml_file(path)
+    except Exception:  # noqa: BLE001
+        return None
+    for field in (data or {}).get('fields') or []:
+        if isinstance(field, dict) and field.get('id') == 'role':
+            values = []
+            for item in field.get('enum_values') or []:
+                if isinstance(item, dict) and item.get('value') is not None:
+                    values.append(str(item.get('value')))
+            return frozenset(values) if values else None
+    return None
+
+
 def _check_mdl04(root: Path) -> List[Dict[str, Any]]:
     from meta.core.declaration_schema import ERROR, validate_master_data_profile_merge
     root = Path(root)
@@ -95,6 +114,7 @@ def _check_mdl04(root: Path) -> List[Dict[str, Any]]:
         if table:
             schema_tables.add(table)
     known_tables = schema_tables | LEGACY_MERGE_TABLES
+    role_enum = _party_relation_roles(root)
     for rel, data in _schemas(root):
         profile = data.get('master_data_profile')
         if not isinstance(profile, dict) or 'merge' not in profile:
@@ -122,6 +142,17 @@ def _check_mdl04(root: Path) -> List[Dict[str, Any]]:
                         file=rel, object=oid, field='master_data_profile.merge.' + key,
                         fix_hint='登记 schema 或加入 LEGACY_MERGE_TABLES 白名单',
                         baseline_key='MDL-04|%s|table|%s' % (rel, table)))
+                # 规则 4：references[].role 必须在 party_relation.role 枚举内
+                role = str(entry.get('role') or '').strip()
+                if key == 'references' and role and role_enum is not None \
+                        and role not in role_enum:
+                    issues.append(issue(
+                        _RULE_MAP['MDL-04'],
+                        'merge.references[].role=%r 不在 party_relation.role 枚举内' % role,
+                        file=rel, object=oid,
+                        field='master_data_profile.merge.references',
+                        fix_hint='取值须属于 %s' % ', '.join(sorted(role_enum)),
+                        baseline_key='MDL-04|%s|role|%s' % (rel, role)))
     return issues
 
 
