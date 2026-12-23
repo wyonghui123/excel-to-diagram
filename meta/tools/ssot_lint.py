@@ -93,7 +93,8 @@ DOMAIN_PACKS: Dict[str, DomainPack] = {
     'org': DomainPack(
         id='org',
         module='meta.tools.metadata_model_lint',
-        rules=('L-M1', 'L-M2', 'L-M3', 'L-M4', 'L-M5', 'L-M6', 'L-M7', 'L-M8'),
+        rules=('L-M1', 'L-M2', 'L-M3', 'L-M4', 'L-M5', 'L-M6', 'L-M7', 'L-M8',
+               'ORG-REL-01', 'ORG-REL-02', 'ORG-REL-03', 'ORG-REL-04', 'ORG-REL-05'),
         runner='_run_org_pack',
         inputs='schema',
         description='组织域元数据模型 lint',
@@ -655,6 +656,36 @@ def relation_contract_check(root: Path) -> Dict[str, Any]:
         }
 
 
+def org_relation_parity_check(root: Path) -> Dict[str, Any]:
+    """[ORG-ALIGN-P0-6/P2-4] schema parity_registry 元数据执行器（无硬编码 SQL 清单）。"""
+    started = time.monotonic()
+    try:
+        from meta.core import org_relation_contract as orc
+        from meta.core import relation_contract as rc
+        schemas = rc.load_schema_documents(root)
+        report = orc.execute_parity(schemas, root=root)
+        errors = list(report.get('errors') or [])
+        warnings = list(report.get('warnings') or [])
+        return {
+            'id': 'org_relation_parity',
+            'ok': not errors,
+            'duration_ms': int((time.monotonic() - started) * 1000),
+            'errors': errors,
+            'warnings': warnings,
+            'executed': bool(report.get('executed')),
+            'database': report.get('database'),
+            'results': report.get('results') or [],
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {
+            'id': 'org_relation_parity',
+            'ok': False,
+            'duration_ms': int((time.monotonic() - started) * 1000),
+            'errors': ['%s: %s' % (type(exc).__name__, exc)],
+            'warnings': [], 'executed': False, 'database': None, 'results': [],
+        }
+
+
 def _run_identity_pack(root: Path) -> Dict[str, Any]:
     from meta.tools import masterdata_relation_lint
     issues = masterdata_relation_lint.collect_issues(root)
@@ -742,6 +773,9 @@ def run_report(root: Optional[Path] = None,
     if 'relation_contract' not in skipped:
         task_fns.append(('relation_contract',
                          lambda: relation_contract_check(root)))
+    if 'org_relation_parity' not in skipped:
+        task_fns.append(('org_relation_parity',
+                         lambda: org_relation_parity_check(root)))
     artifact_drift_in_fast = False
     if 'artifact_drift' not in skipped:
         if fast:
@@ -810,6 +844,8 @@ def run_report(root: Optional[Path] = None,
     org_violations = sum(
         len(pack.get('violations') or ()) for pack in packs.values()
     ) + sum(len(pack.get('issues') or ()) for pack in packs.values())
+    parity_check = next((item for item in checks
+                         if item.get('id') == 'org_relation_parity'), None)
     check_errors = sum(len(item.get('errors') or ()) for item in checks)
     return {
         'schema_version': 1,
@@ -823,6 +859,14 @@ def run_report(root: Optional[Path] = None,
         'checks': checks,
         'artifacts': artifact_report,
         'exemptions': exemption_ledger,
+        # [ORG-ALIGN-P0-6] parity 执行结果稳定输出（metadata 驱动，无硬编码 SQL）
+        'org_relation_parity': {
+            'executed': bool(parity_check.get('executed')) if parity_check else False,
+            'database': parity_check.get('database') if parity_check else None,
+            'results': parity_check.get('results') if parity_check else [],
+            'warnings': parity_check.get('warnings') if parity_check else [],
+            'errors': parity_check.get('errors') if parity_check else [],
+        },
         'summary': {
             'packs': len(packs),
             'checks': len(checks),

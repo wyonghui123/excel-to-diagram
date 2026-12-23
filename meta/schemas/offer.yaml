@@ -223,7 +223,7 @@ fields:
     type: integer
     db_column: org_unit_id
     required: true
-    description: 用人组织（hire 必填，创建时快照）
+    description: 用人组织作用域（历史字段名 org_unit_id，实际对应 orgs.id；hire 必填，创建时快照）
     semantics:
       meaning: 组织引用
       display:
@@ -259,6 +259,7 @@ fields:
       fieldGroup: 基本信息
       fieldGroupPosition: 50
 
+    semantic_role: org_scope
   - id: legal_entity_id
     name: 法人主体
     type: integer
@@ -273,6 +274,7 @@ fields:
       fieldGroup: 基本信息
       fieldGroupPosition: 60
 
+    semantic_role: legal_entity_scope
   - id: employment_type
     name: 用工类型
     type: string
@@ -731,6 +733,18 @@ relations:
 # ============================================
 # 审批接线：Offer 审批（D4 只接需求 + Offer 两点）
 # ============================================
+
+  # [ORG-ALIGN-P1-1 2026-12-23] Offer 法人主体引用（application + org_kind 约束）
+  - id: offer_to_legal_entity
+    name: 法人主体
+    type: reference
+    target: org
+    source_field: legal_entity_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    target_constraint: {field: org_kind, value: legal_entity}
+    description: 法人主体引用（orgs.org_kind=legal_entity；可空）
 approval:
   id: approve
   table: offers

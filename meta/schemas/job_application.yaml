@@ -219,7 +219,7 @@ fields:
     type: integer
     db_column: org_unit_id
     nullable: true
-    description: 用人组织单元（创建时从需求快照）
+    description: 用人组织作用域（创建时从需求快照；历史字段名 org_unit_id，实际对应 orgs.id）
     semantics:
       meaning: 组织引用
       display:
@@ -256,6 +256,7 @@ fields:
       fieldGroup: 基本信息
       fieldGroupPosition: 50
 
+    semantic_role: org_scope
   - id: stage
     name: 阶段
     type: string

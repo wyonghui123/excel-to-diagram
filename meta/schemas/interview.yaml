@@ -118,7 +118,7 @@ fields:
     type: integer
     db_column: org_unit_id
     required: true
-    description: 用人组织（创建时从申请快照，供 org_scope）
+    description: 用人组织作用域（创建时从申请快照；历史字段名 org_unit_id，实际对应 orgs.id）
     semantics:
       meaning: 组织引用
       display:
@@ -154,6 +154,7 @@ fields:
       fieldGroup: 基本信息
       fieldGroupPosition: 20
 
+    semantic_role: org_scope
   - id: round_no
     name: 轮次
     type: integer

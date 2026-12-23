@@ -667,6 +667,15 @@ fields:
     ui:
       readonly: true
 
+    semantic_role: legal_entity_scope
+    relation_exempt_reason: '采购法人历史快照（由 purchase_org_id 上溯冻结），不要求实时引用校验；实时法人以 org_id 关系为准'
+    relation_exempt_owner: platform-procurement
+    relation_exempt_expiry: '2027-06-30'
+    snapshot_source:
+      object: org
+      field: id
+      via: purchase_org_id
+      sync: snapshot
   - id: division_code
     name: 产品分部
     type: string

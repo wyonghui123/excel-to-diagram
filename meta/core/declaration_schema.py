@@ -127,6 +127,8 @@ SEMANTIC_ROLES = frozenset({
     "party_relation_party1", "party_relation_party2", "account_relation",
     "merge_redirect", "sso_principal", "cost_center_ref",
     "external_worker_ref",
+    # [ORG-ALIGN-P0-2 2026-12-23] 组织关系对齐语义角色
+    "org_scope", "position_reporting_projection",
 })
 #: [OMC-M0 2026-12-22] 对象生命周期状态枚举
 LIFECYCLE_STATUSES = frozenset({
@@ -217,14 +219,18 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         "cascade_delete", "ownership", "display_format", "note",
         "ui_hints", "on_delete", "on_delete_message",
         "enforcement", "role_constraint", "target_constraint",
-        "merge_policy", "merge_exempt_reason",
+        "merge_policy", "merge_exempt_reason", "discriminator",
     }),
     'relation_constraint': frozenset({"field", "value", "values"}),
+    # [ORG-ALIGN-P0-1 2026-12-23] 多态关系判别器
+    'relation_discriminator': frozenset({"field", "value"}),
     # [MD-IDR 2026-12-22] 字段只读快照来源声明
     'field_snapshot': frozenset({"object", "field", "via", "sync"}),
     # [OMC-M0 2026-12-22] 字段运行期派生投影来源声明
     'field_projection': frozenset({
         "canonical_object", "canonical_field", "writer", "mode", "as_of",
+        # [ORG-ALIGN-P0-5] 结构化投影过滤（$self.<field> / $policy.<path>）
+        "canonical_filter",
     }),
     # [OMC-M0 2026-12-22] 对象级生命周期声明
     'object_lifecycle': frozenset({
@@ -767,6 +773,18 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
                     issues.extend(validate_keys(
                         'relation_constraint', raw, source=source,
                         prefix='relations[{0}].{1}'.format(index, nested)))
+            # [ORG-ALIGN-P0-1] discriminator 结构键校验
+            discriminator = item.get('discriminator')
+            if discriminator is not None and not isinstance(discriminator, Mapping):
+                issues.append(DeclarationIssue(
+                    level=ERROR,
+                    path='relations[{0}].discriminator'.format(index),
+                    message='discriminator 必须是映射', key='discriminator',
+                    source=source))
+            else:
+                issues.extend(validate_keys(
+                    'relation_discriminator', discriminator, source=source,
+                    prefix='relations[{0}].discriminator'.format(index)))
 
     # [REL-C 2026-12-23] 关系声明 local 校验（单一实现 relation_contract）
     from meta.core import relation_contract as _relation_contract
@@ -824,6 +842,24 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
         issues.extend(validate_keys(
             'field_projection', projection, source=source,
             prefix='fields[{0}].projection_source'.format(fid)))
+        canonical_filter = projection.get('canonical_filter')
+        if canonical_filter is not None and not isinstance(canonical_filter, Mapping):
+            issues.append(DeclarationIssue(
+                level=ERROR, path='fields[{0}].projection_source.canonical_filter'.format(fid),
+                message='projection_source.canonical_filter 必须是映射',
+                key='canonical_filter', source=source))
+        elif isinstance(canonical_filter, Mapping):
+            for fkey, fvalue in canonical_filter.items():
+                if not isinstance(fkey, str) or not fkey.strip():
+                    issues.append(DeclarationIssue(
+                        level=ERROR, path='fields[{0}].projection_source.canonical_filter'.format(fid),
+                        message='canonical_filter 键必须是非空字段名', key='canonical_filter',
+                        source=source))
+                if not isinstance(fvalue, str) or not fvalue.strip():
+                    issues.append(DeclarationIssue(
+                        level=ERROR, path='fields[{0}].projection_source.canonical_filter.{1}'.format(fid, fkey),
+                        message='canonical_filter 值必须是字符串（支持 $self.<field> / $policy.<path>）',
+                        key='canonical_filter', source=source))
         mode = projection.get('mode')
         if mode is not None and mode not in PROJECTION_MODES:
             issues.append(DeclarationIssue(

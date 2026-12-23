@@ -275,7 +275,7 @@ fields:
     type: integer
     db_column: org_unit_id
     nullable: true
-    description: 部门/团队级组织；用于报表按部门汇总，不等于成员来源
+    description: 报表组织作用域（历史字段名 org_unit_id，实际对应 orgs.id），不等于成员来源
     semantics:
       meaning: 组织单元引用
       display:
@@ -313,6 +313,7 @@ fields:
       fieldGroup: 归属
       fieldGroupPosition: 50
 
+    semantic_role: org_scope
   - id: location_id
     name: 所在地点
     type: integer
@@ -673,14 +674,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 归属组织引用（可空；真外键）
-  - id: resource_group_to_org_unit
+  - id: resource_group_to_org_scope
     name: 组织单元
     type: reference
     target: org
     source_field: org_unit_id
     target_field: id
     cardinality: N:1
-    description: 组织单元引用（可空；真外键）
+    description: 报表组织作用域引用（orgs.id；历史字段名 org_unit_id）
   - id: resource_group_to_location
     name: 所在地点
     type: reference

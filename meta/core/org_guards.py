@@ -104,12 +104,66 @@ def org_projection_readonly(ctx: GuardContext) -> GuardResult:
                  str(ctx.param('writer', 'OrgRoleService / OrgHierarchyService')))
 
 
+def _manager_projection_fields(ctx: GuardContext) -> List[str]:
+    """[ORG-ALIGN-P1-3] 从语义角色 profile 元数据派生负责人投影字段，不写死对象清单。"""
+    meta_object = ctx.meta_object
+    fields: List[str] = []
+    for item in (getattr(meta_object, 'fields', None) or []):
+        role = str(getattr(item, 'semantic_role', '') or '')
+        if role == 'manager_projection' and getattr(item, 'id', None):
+            fields.append(str(item.id))
+    if fields:
+        return fields
+    try:
+        from meta.core import org_domain
+        policy = org_domain.get_relation_alignment().get('supervisor_resolution_policy') or {}
+        entry = (policy.get('objects') or {}).get(ctx.object_id) or {}
+        if entry.get('mode') == 'department_manager' and entry.get('field'):
+            return [str(entry['field'])]
+    except Exception:  # noqa: BLE001
+        pass
+    return []
+
+
 @register('org_manager_projection')
 def org_manager_projection(ctx: GuardContext) -> GuardResult:
     """负责人投影字段（manager_id / manager_employee_id）直写拦截。"""
-    fields = _declared_fields(ctx) or ['manager_id']
+    fields = _declared_fields(ctx) or _manager_projection_fields(ctx) or ['manager_id']
     return _gate(ctx, 'ORG_PROJECTION_ENFORCED', LEGACY_FIELD_DIRECT_WRITE,
                  '负责人投影字段', fields, 'OrgRoleService')
+
+
+@register('org_role_assignee_consistency')
+def org_role_assignee_consistency(ctx: GuardContext) -> GuardResult:
+    """[ORG-ALIGN-P1-3] manager 角色 (org_entity, assignee_type) 映射一致性守卫。
+
+    映射来自 org_domain.yaml org_role_policy.manager_assignee_type_by_org_entity；
+    与 OrgRoleService 同源，禁止隐式混用。
+    """
+    data = ctx.effective_data or {}
+    old = ctx.old_data or {}
+    role_code = data.get('role_code')
+    if role_code is None:
+        role_code = old.get('role_code')
+    org_entity = data.get('org_entity', old.get('org_entity'))
+    assignee_type = data.get('assignee_type', old.get('assignee_type'))
+    try:
+        from meta.core import org_domain
+        policy = org_domain.get_org_role_policy()
+        manager_code = str(policy.get('manager_code') or 'manager')
+        mapping = policy.get('manager_assignee_type_by_org_entity') or {}
+    except Exception:  # noqa: BLE001
+        manager_code = 'manager'
+        mapping = {}
+    if str(role_code or '') != manager_code:
+        return GuardResult.pass_()
+    expected = mapping.get(str(org_entity or ''))
+    if expected and str(assignee_type or '') != expected:
+        return GuardResult.fail(
+            'manager 角色在 %s 上的承担者类型必须为 %s（收到 %s）' % (
+                org_entity, expected, assignee_type or '空'),
+            'assignee_type', 'ORG_ROLE_ASSIGNEE_MISMATCH')
+    return GuardResult.pass_()
 
 
 @register('org_hierarchy_projection')

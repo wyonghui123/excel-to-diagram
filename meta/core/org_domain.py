@@ -36,6 +36,8 @@ ALLOWED_TOP_LEVEL = frozenset({
     'versioned_fields',
     # [SSOT-G1 2026-12-22] 退场字段/表注册表（生成 meta/generated/legacy_registry.json）
     'legacy_fields', 'legacy_tables',
+    # [ORG-ALIGN-P0-3 2026-12-23] 组织关系对齐策略单一真源
+    'relation_alignment',
 })
 
 #: 组织版本化字段闭集（spec §2.5；变更唯一入口 OrgAdjustmentService）
@@ -241,6 +243,110 @@ def _validate_role_policy(cfg: Mapping[str, Any], enum_map: Mapping[str, Sequenc
             _invalid('org_role_policy.assignee_types_by_role.%s 非法: %r' % (role, types))
     if not by_role.get(manager_code):
         _invalid('org_role_policy.assignee_types_by_role 必须声明 manager_code')
+    # [ORG-ALIGN-P0-5] manager 承担者类型按组织实体唯一映射（与 assignee_types_by_role 一致）
+    mapping = policy.get('manager_assignee_type_by_org_entity')
+    entities = _check_enum_type(enum_map, 'org_domain_entity')
+    if not isinstance(mapping, dict) or not mapping \
+            or set(mapping.keys()) != entities:
+        _invalid('org_role_policy.manager_assignee_type_by_org_entity 必须覆盖 org_domain_entity: %r' % (mapping,))
+    for entity, assignee_type in mapping.items():
+        if assignee_type not in assignees:
+            _invalid('org_role_policy.manager_assignee_type_by_org_entity.%s 非法: %r' % (
+                entity, assignee_type))
+        if assignee_type not in (by_role.get(manager_code) or ()):
+            _invalid('org_role_policy.manager_assignee_type_by_org_entity.%s 不在 assignee_types_by_role.%s' % (
+                entity, manager_code))
+    if set(mapping.values()) != set(by_role.get(manager_code) or ()) \
+            or len(set(mapping.values())) != len(mapping):
+        _invalid('org_role_policy.manager_assignee_type_by_org_entity 必须与 manager 承担者类型一一映射且不重复: %r' % (mapping,))
+
+
+_PROFILE_ROLES = frozenset({
+    'legal_entity_scope', 'employer_legal_entity', 'org_scope',
+    'home_org_unit', 'security_org', 'manager_projection',
+    'position_reporting_projection',
+})
+_POLYMORPHIC_KEYS = frozenset({'object', 'fields', 'discriminators', 'owner', 'expiry'})
+
+
+def _validate_relation_alignment(cfg: Mapping[str, Any],
+                                 enum_map: Mapping[str, Sequence[str]]) -> None:
+    """[ORG-ALIGN-P0-3/4] relation_alignment 结构/治理字段校验。"""
+    block = cfg.get('relation_alignment')
+    if not isinstance(block, dict):
+        _invalid('relation_alignment 必须是映射')
+    profiles = block.get('reference_profiles')
+    if not isinstance(profiles, dict) or not profiles:
+        _invalid('relation_alignment.reference_profiles 必须是非空映射')
+    if set(profiles.keys()) != set(_PROFILE_ROLES):
+        _invalid('relation_alignment.reference_profiles 键集合必须等于语义角色 profile: missing=%s extra=%s' % (
+            sorted(set(_PROFILE_ROLES) - set(profiles)), sorted(set(profiles) - set(_PROFILE_ROLES))))
+    for role, spec in profiles.items():
+        if not isinstance(spec, dict):
+            _invalid('relation_alignment.reference_profiles.%s 必须是映射' % role)
+        if spec.get('projection'):
+            continue
+        target = spec.get('target')
+        if target not in _ENTITY_STORES:
+            _invalid('relation_alignment.reference_profiles.%s.target 非法: %r' % (role, target))
+        constraint = spec.get('constraint')
+        if constraint is not None:
+            if not isinstance(constraint, dict) or not constraint.get('field') \
+                    or 'value' not in constraint:
+                _invalid('relation_alignment.reference_profiles.%s.constraint 非法' % role)
+
+    items = block.get('polymorphic_structural_objects')
+    if not isinstance(items, list) or not items:
+        _invalid('relation_alignment.polymorphic_structural_objects 必须是非空列表')
+    entities = _check_enum_type(enum_map, 'org_domain_entity')
+    for index, item in enumerate(items):
+        where = 'relation_alignment.polymorphic_structural_objects[%d]' % index
+        if not isinstance(item, dict) or set(item) - _POLYMORPHIC_KEYS:
+            _invalid('%s 结构非法: %r' % (where, item))
+        for key in ('object', 'owner', 'expiry'):
+            if not isinstance(item.get(key), str) or not item[key].strip():
+                _invalid('%s 缺少非空 %s' % (where, key))
+        fields = item.get('fields')
+        discriminators = item.get('discriminators')
+        if not isinstance(fields, list) or not fields or not isinstance(discriminators, dict):
+            _invalid('%s 必须声明 fields 与 discriminators' % where)
+        if set(fields) != set(discriminators.keys()):
+            _invalid('%s.fields 与 discriminators 必须一一对应' % where)
+
+    mappings = block.get('legacy_semantic_mappings')
+    if not isinstance(mappings, list):
+        _invalid('relation_alignment.legacy_semantic_mappings 必须是列表')
+    for index, item in enumerate(mappings):
+        where = 'relation_alignment.legacy_semantic_mappings[%d]' % index
+        if not isinstance(item, dict):
+            _invalid('%s 必须是映射' % where)
+        for key in ('object', 'field', 'semantic_role', 'target', 'owner', 'expiry'):
+            if not isinstance(item.get(key), str) or not item[key].strip():
+                _invalid('%s 缺少非空 %s' % (where, key))
+        if item['semantic_role'] not in _PROFILE_ROLES:
+            _invalid('%s.semantic_role 未在 reference_profiles 注册: %r' % (
+                where, item['semantic_role']))
+        if item['target'] not in _ENTITY_STORES:
+            _invalid('%s.target 非法: %r' % (where, item['target']))
+
+    supervisor = block.get('supervisor_resolution_policy')
+    if not isinstance(supervisor, dict):
+        _invalid('relation_alignment.supervisor_resolution_policy 必须是映射')
+    modes = supervisor.get('allowed_modes')
+    if not isinstance(modes, list) or not modes:
+        _invalid('relation_alignment.supervisor_resolution_policy.allowed_modes 必须是非空列表')
+    if supervisor.get('default_mode') not in modes:
+        _invalid('relation_alignment.supervisor_resolution_policy.default_mode 必须在 allowed_modes 内')
+    objects = supervisor.get('objects')
+    if not isinstance(objects, dict) or not objects:
+        _invalid('relation_alignment.supervisor_resolution_policy.objects 必须是非空映射')
+    for oid, item in objects.items():
+        if not isinstance(item, dict) or item.get('mode') not in modes:
+            _invalid('relation_alignment.supervisor_resolution_policy.objects.%s.mode 非法: %r' % (
+                oid, (item or {}).get('mode') if isinstance(item, dict) else item))
+        for key in ('field', 'canonical'):
+            if not isinstance(item.get(key), str) or not item[key].strip():
+                _invalid('relation_alignment.supervisor_resolution_policy.objects.%s 缺少 %s' % (oid, key))
 
 
 def _validate_mirror_policy(cfg: Mapping[str, Any], enum_map: Mapping[str, Sequence[str]]) -> None:
@@ -390,6 +496,7 @@ def validate_config(config: Mapping[str, Any],
     _validate_legacy_maps(config, enum_map, legacy_org_types)
     _validate_versioned_fields(config)
     _validate_legacy_registry(config)
+    _validate_relation_alignment(config, enum_map)
     assert_org_function_enum_parity(enum_map)
     return dict(config)
 
@@ -576,6 +683,18 @@ def get_position_hierarchy_policy() -> Dict[str, Any]:
 
 def get_org_role_policy() -> Dict[str, Any]:
     return dict(get_config().get('org_role_policy') or {})
+
+
+def get_manager_assignee_type(org_entity: str) -> Optional[str]:
+    """[ORG-ALIGN-P0-5] manager 角色按组织实体的承担者类型（单一真源）。"""
+    policy = get_org_role_policy()
+    mapping = policy.get('manager_assignee_type_by_org_entity') or {}
+    return mapping.get(org_entity)
+
+
+def get_relation_alignment() -> Dict[str, Any]:
+    """[ORG-ALIGN-P0-3] 组织关系对齐策略（单一真源）。"""
+    return dict(get_config().get('relation_alignment') or {})
 
 
 def get_party_mirror_policy() -> Dict[str, Any]:

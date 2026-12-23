@@ -493,3 +493,13 @@ python d:\filework\test.py --root d:\filework\mgi-impl-worktree --file meta/test
 4. **视图/候选面边界**：`object_type: view` 通用禁止为关系 target；value_help 视图只读且谓词需与 canonical profile 一致；不允许把只读视图当作事实源写回归。
 5. **报告单一出口**：`ssot_lint --json` 的 org pack `rules[]` + checks 输出 ORG-REL 与 parity 结果；pre-commit `--fast` 运行同一规则集；不新增第二套报告/清单。
 6. **DDL/生成物零漂移**：所有元数据变更后由生成器重生 `legacy_registry.json`、`masterdata_registry.json`、规则/字段矩阵等并过全部 hook；不得手改生成物；`sync_schema --check --against snapshot --tracked-only` 必须零漂移。
+
+---
+
+## 11. 实施记录（2026-12-23，ORG-ALIGN P0/P1/P2）
+
+- **P0 契约/工具链**：新增 `meta/core/org_relation_contract.py`（ORG-REL-01..05 纯元数据扫描 + parity 元数据执行器）；`org_domain.yaml` 增加 `relation_alignment`（reference_profiles / polymorphic_structural_objects / legacy_semantic_mappings / legacy_view_targets / supervisor_resolution_policy）与 `org_role_policy.manager_assignee_type_by_org_entity`，`org_domain.py` 双向校验并导出 `get_manager_assignee_type/get_relation_alignment`；`OrgRoleService`、守卫 `org_role_assignee_consistency`、lint 同读配置。
+- **P0 元数据键**：`MetaRelation.discriminator` + yaml_loader + declaration_schema/consumers + relation_contract（本地结构校验、源枚举覆盖、多态组判别、视图 target 通用禁止、target_constraint 值域走枚举注册表）；`field_projection.canonical_filter` 校验（`$self`/`$policy`/枚举值）；`schema_generator` 忽略 discriminator 不生成伪 FK；`guard_registry.relation_target_exists` 按 discriminator 分支隔离校验；`DeclarativeGuardInterceptor` 自动绑定。
+- **P1 schema/策略**：法人引用 4 类改造（5 个视图 target → `org + target_constraint org_kind=legal_entity`；DB-FK 关系显式 `enforcement: database` 保零漂移；缺失引用补 application）；`assignment/position/employee/employment` 关系补齐；`position.reports_to_position_id` 投影 + 守卫；历史名实不符 `org_unit_id` 标 `semantic_role: org_scope` 并登记；`org_role_assignment` / `org_hierarchy_node` / `org_adjustment_item` / `org_entity_version` 多态双目标 + discriminator；`org.manager_id` / `org_unit.manager_employee_id` / `employee.manager_employee_id` 投影元数据与 canonical_filter 补齐；`purchase_*` 快照声明；`legacy_fields/legacy_registry` 修正并重生 `legacy_registry.json`；`orgs/org_unit` 删除 restrict 覆盖 role/version/hierarchy/adjustment/security 映射。
+- **P2 门禁/测试**：7 条 parity 元数据项（org/org_unit/position/employee/assignment/employment）并由 `ssot_lint --json` 稳定输出 `org_relation_parity`；ORG-REL-01..05 并入 metadata_model_lint org pack 与 `ssot_lint` fast/full；新增 `meta/tests/declaration/test_org_relation_alignment.py` 覆盖 target=view、错 target、缺 constraint、缺 discriminator、通用豁免复活、业务多态、supervisor 未声明、legacy 漂移、canonical_filter、writer 越权、manager 守卫、投影直写、parity 阈值注入。
+- **验证证据**：`ssot_lint` full 11 checks 全绿；`declaration_gate`/`metadata_model_lint`/`masterdata_relation_lint` exit 0；`sync_schema --check --against snapshot --tracked-only` 0 漂移；`legacy_registry --check` OK；相关测试文件全通过（含新 13 用例）。

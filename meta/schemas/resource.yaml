@@ -225,7 +225,7 @@ fields:
     db_column: org_id
     nullable: true
     description: 归属组织；空表示共享资源
-    semantic_role: home_org_unit
+    semantic_role: org_scope
     semantics:
       meaning: 归属组织引用
       display:

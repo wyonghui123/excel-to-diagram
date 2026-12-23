@@ -9,6 +9,14 @@ table_name: employment
 tenancy: tenant
 description: 员工与法人主体的雇佣关系（HCM），任职（assignments）的上级
 
+parity_registry:
+  - name: employment_org_unit_legal_entity_parity
+    kind: sql
+    query: SELECT COUNT(*) FROM employment e JOIN assignment a ON a.employment_id=e.id JOIN org_unit u ON u.id=a.org_unit_id WHERE e.legal_entity_id IS NOT NULL AND u.legal_entity_id IS NOT NULL AND e.legal_entity_id <> u.legal_entity_id
+    owner: EmploymentService
+    threshold: 0
+    severity: warn
+
 semantics:
   category: relationship
   meaning: 雇佣关系
@@ -53,6 +61,7 @@ fields:
     required: true
     description: 对应法人主体（org_legal_entity）ID
 
+    semantic_role: legal_entity_scope
   - id: employment_type
     name: 雇佣类型
     type: string
@@ -109,3 +118,23 @@ actions: []
 
 ui_view_config:
   skip_auto_menu: true
+
+write_owners:
+  - table: employment
+    owner: EmploymentService
+    entrypoints: [EmploymentService, EmployeeService]
+    readonly: false
+
+relations:
+
+  # [ORG-ALIGN-P1-1 2026-12-23] 雇佣法人雇主 canonical 引用（application + org_kind 约束）
+  - id: employment_to_legal_entity
+    name: 法人雇主
+    type: reference
+    target: org
+    source_field: legal_entity_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    target_constraint: {field: org_kind, value: legal_entity}
+    description: 雇佣关系法人雇主（orgs.org_kind=legal_entity；D-OD9 唯一真源）

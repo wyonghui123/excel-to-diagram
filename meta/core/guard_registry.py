@@ -919,6 +919,21 @@ def relation_target_exists(ctx: GuardContext) -> GuardResult:
     value = ctx.effective_data.get(source_field)
     if value in (None, ''):
         return GuardResult.pass_()
+    # [ORG-ALIGN-P0-1] discriminator 多态关系：仅当源行判别值匹配本关系时校验目标；
+    # 不匹配时跳过（由对应分支关系校验），禁止用另一目标表“碰巧存在”放行。
+    discriminator = getattr(relation, 'discriminator', None)
+    if isinstance(discriminator, Mapping):
+        d_field = str(discriminator.get('field') or '')
+        d_value = discriminator.get('value')
+        if d_field:
+            actual = ctx.effective_data.get(d_field)
+            if ctx.old_data and actual is None:
+                actual = (ctx.old_data or {}).get(d_field)
+            if actual not in (None, '') and actual != d_value:
+                return GuardResult.pass_()
+            if actual in (None, '') and d_value is not None:
+                # 判别字段缺失：不匹配任何分支，交由必填校验/其他守卫处理
+                return GuardResult.pass_()
     table_name = target_object
     try:
         from meta.core.metadata_resolver import MetadataResolver

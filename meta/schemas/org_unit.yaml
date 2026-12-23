@@ -16,15 +16,15 @@ display_name_field: name
 legacy_registry:
   - object: org_unit
     field: parent_id
-    canonical: org_hierarchy_edge.parent_id
+    canonical: org_hierarchy_node.parent_org_id
     mode: read_only_projection
-    removal_gate: 人事组织层级读写全部切到 org_hierarchy_edge 且消费方归零
+    removal_gate: 人事组织层级读写全部切到 org_hierarchy_node + org_hierarchy_closure 且消费方归零
     owner: OrgHierarchyService
   - object: org_unit
     field: legal_entity_id
-    canonical: org_legal_entity.id
+    canonical: org(org_kind=legal_entity)
     mode: read_only_projection
-    removal_gate: 法人主体引用全部切到 org_legal_entity 且消费方归零
+    removal_gate: 法人主体引用全部切到 org(org_kind=legal_entity) 且投影消费方归零
     owner: OrgUnitService
   - object: org_unit
     field: manager_employee_id
@@ -34,15 +34,23 @@ legacy_registry:
     owner: OrgRoleService
   - object: org_unit
     field: security_org_id
-    canonical: org.id
+    canonical: org.id（映射来源 org_unit_security_org_mapping / org_unit_security_org_backfill）
     mode: read_only_projection
-    removal_gate: 安全组织换算改走实时映射查询且 org_unit_security_org_backfill 停用
+    removal_gate: 安全组织换算改走实时映射查询且 org_unit_security_org_backfill 停用；目标仍为 org，不复制权限
     owner: org_unit_security_org_backfill
 write_owners:
   - table: org_unit
     owner: OrgUnitService
     entrypoints: [OrgUnitService, OrgHierarchyService, OrgClassificationService, org_unit_security_org_backfill]
     readonly: false
+
+parity_registry:
+  - name: org_unit_manager_projection_consistency
+    kind: sql
+    query: SELECT COUNT(*) FROM org_unit u WHERE u.manager_employee_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM org_role_assignments r WHERE r.org_entity='org_unit' AND r.org_id=u.id AND r.role_code='manager' AND r.is_primary=1 AND r.status='active' AND r.assignee_id=u.manager_employee_id)
+    owner: OrgRoleService
+    threshold: 0
+    severity: error
 
 semantics:
   category: core_entity
@@ -67,6 +75,18 @@ deletion_policy:
     - table: assignment
       foreign_key: org_unit_id
       message: 该人事组织仍被任职引用，请先结束任职后再删除
+    - table: org_role_assignments
+      foreign_key: org_id
+      message: 该人事组织仍被角色分派引用，请先结束分派后再删除
+    - table: org_entity_versions
+      foreign_key: org_id
+      message: 该人事组织存在历史版本记录，不可删除
+    - table: org_hierarchy_nodes
+      foreign_key: org_id
+      message: 该人事组织仍被组织层级版本引用，请先调整层级后再删除
+    - table: org_adjustment_items
+      foreign_key: target_id
+      message: 该人事组织仍被组织调整单明细引用，请先完成或作废调整单
 
 fields:
   - id: id
@@ -117,10 +137,10 @@ fields:
     # [OMC-M1 2026-12-22] 层级投影
     deprecated: true
     deprecated_since: 'v1.8'
-    deprecated_message: '层级以 org_hierarchy_edge（purpose=management, scope=org_unit）为准；parent_id 仅作投影缓存'
+    deprecated_message: '层级以 org_hierarchy_node（purpose=management, scope=org_unit）为准；parent_id 仅作投影缓存'
     projection_source:
-      canonical_object: org_hierarchy_edge
-      canonical_field: parent_id
+      canonical_object: org_hierarchy_node
+      canonical_field: parent_org_id
       writer: OrgHierarchyService
       mode: projection
 
@@ -128,17 +148,19 @@ fields:
     name: 法人主体
     type: integer
     db_column: legal_entity_id
-    description: 对应法人主体（org_legal_entity）ID
+    description: 对应法人主体（orgs.org_kind=legal_entity）ID
     # [OMC-M1 2026-12-22] 法人引用投影（快照式）
     deprecated: true
     deprecated_since: 'v1.8'
-    deprecated_message: '法人主体以 org_legal_entity（orgs 视图）为真源；本列仅作兼容快照'
+    deprecated_message: '法人主体真源为 org(org_kind=legal_entity)；org_legal_entity 仅只读视图，本列仅作兼容投影'
     projection_source:
-      canonical_object: org_legal_entity
+      canonical_object: org
       canonical_field: id
       writer: OrgUnitService
-      mode: snapshot
-    semantic_role: employer_legal_entity
+      mode: projection
+      canonical_filter:
+        org_kind: legal_entity
+    semantic_role: legal_entity_scope
 
   - id: manager_employee_id
     name: 负责人
@@ -154,6 +176,10 @@ fields:
       canonical_field: assignee_id
       writer: OrgRoleService
       mode: projection
+      canonical_filter:
+        role_code: "$policy.org_role_policy.manager_code"
+        org_entity: org_unit
+        org_id: "$self.id"
     semantic_role: manager_projection
 
   - id: security_org_id
@@ -228,12 +254,13 @@ relations:
   - id: org_unit_to_legal_entity
     name: 法人主体
     type: reference
-    target: org_legal_entity
+    target: org
     source_field: legal_entity_id
     target_field: id
     cardinality: N:1
     enforcement: application
-    description: 对应法人主体引用
+    target_constraint: {field: org_kind, value: legal_entity}
+    description: 对应法人主体（orgs.org_kind=legal_entity；视图 org_legal_entity 仅只读候选面）
   - id: org_unit_to_manager
     name: 负责人
     type: reference

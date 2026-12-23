@@ -68,14 +68,12 @@ fields:
       primary_key: true
 
   - id: org_id
-    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
+    semantic_role: org_scope
     name: 组织
     type: integer
     db_column: org_id
     required: true
-    description: 数据归属组织（财务关联的数据权限范围）
+    description: 数据归属组织（orgs.id；财务关联的数据权限范围）
     semantics:
       meaning: 数据归属组织
       display:
@@ -136,7 +134,7 @@ fields:
     type: integer
     db_column: legal_entity_org_id
     required: true
-    description: 法人主体（org_legal_entity）
+    description: 法人主体（orgs.org_kind=legal_entity）
     semantics:
       meaning: 法人主体
       display:
@@ -174,6 +172,7 @@ fields:
       widget: select
       relation: org_legal_entity
 
+    semantic_role: legal_entity_scope
   - id: external_system
     name: FA 系统
     type: string
@@ -340,15 +339,25 @@ relations:
     target_field: id
     cardinality: N:1
     description: 设备引用（真外键，restrict）
+  - id: asset_financial_link_to_org
+    name: 数据归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 数据归属组织（orgs.id；数据权限范围）
   - id: asset_financial_link_to_legal_entity
     name: 法人主体
     type: reference
-    target: org_legal_entity
+    target: org
     source_field: legal_entity_org_id
     target_field: id
     cardinality: N:1
-    description: 法人主体引用（真外键）
     enforcement: application
+    target_constraint: {field: org_kind, value: legal_entity}
+    description: 法人主体引用（orgs.org_kind=legal_entity；视图仅只读候选面）
 
 ui_view_config:
   list:

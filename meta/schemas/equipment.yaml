@@ -337,9 +337,7 @@ fields:
       fieldGroupPosition: 20
 
   - id: org_id
-    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
+    semantic_role: org_scope
     name: 运维组织
     type: integer
     db_column: org_id
@@ -1735,3 +1733,14 @@ mastered_by:
     source: "*"
     compose: [tiebreaker_keep_local]
     on_conflict: manual
+
+relations:
+  - id: equipment_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 归属组织（orgs.id；组织相关引用，application 不新增 DB FK）

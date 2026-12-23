@@ -37,7 +37,7 @@ def test_fast_report_structure_and_skipped_artifacts():
     assert report["packs"]["org"]["ok"] is True
     assert report["packs"]["identity"]["ok"] is True
     assert report["summary"]["packs"] == 2
-    assert report["summary"]["checks"] == 7
+    assert report["summary"]["checks"] == 8
     assert report["summary"]["profile"] == "fast"
     assert {"sync_schema", "tenant_tables", "uid_type_codes",
             "party_merge_registry", "legacy_registry",
@@ -47,7 +47,7 @@ def test_fast_report_structure_and_skipped_artifacts():
     assert by_id["artifact_drift"].get("skipped") is True
     assert all(item.get("skipped") is True
                for item in report["checks"]
-               if item["id"] != "relation_contract")
+               if item["id"] not in ("relation_contract", "org_relation_parity"))
     # 单一出口报告可完整 JSON 序列化（审计落盘）
     dumped = json.dumps(report, ensure_ascii=False)
     assert '"packs"' in dumped and '"checks"' in dumped
@@ -223,15 +223,15 @@ def test_report_includes_artifacts_rules_and_exemptions():
     assert "meta/generated/party_merge_registry.json" in artifacts["runtime_consumed"]
     assert report.get("schema_version") == 1
     assert report.get("tool") == "ssot_lint"
-    for pack_name in ("org", "identity"):
+    for pack_name, rule_count in (("org", 13), ("identity", 8)):
         rules = report["packs"][pack_name]["rules"]
-        assert len(rules) == 8
+        assert len(rules) == rule_count
         for rule in rules:
             assert rule["id"]
             assert rule["severity"] == "ERROR"
             assert rule["owner"] and rule["source"]
     ledger = report["exemptions"]
-    assert ledger["total"] == 147
+    assert ledger["total"] == 134
     assert ledger["by_carrier"]["meta/schemas/org_scope_exemptions.yaml"] == 50
     assert ledger["errors"] == []
     assert ledger["missing_owner"] == 0

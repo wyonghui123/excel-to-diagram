@@ -137,7 +137,8 @@ class OrgRoleService:
                 raise DomainError(
                     ROLE_INVALID,
                     '%s 角色必须为主负责人（is_primary=true）' % role_code, 422)
-            expected_type = 'user' if org_entity == 'org' else 'employee'
+            # [ORG-ALIGN-P0-5] 映射来自 org_domain.yaml 单一真源，禁止本地硬编码
+            expected_type = org_domain.get_manager_assignee_type(org_entity)
             if assignee_type != expected_type:
                 raise DomainError(
                     ROLE_INVALID,

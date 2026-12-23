@@ -279,7 +279,7 @@ fields:
     value_help:
       source:
         type: bo
-        # [2026-10-20 法人域候选集收窄] target_bo = 候选集口径（法人视图，仅 legal_entity 职能 org）；
+        # [2026-10-20 法人域候选集收窄 / ORG-ALIGN-P1] target_bo = 只读候选面视图（orgs.org_kind='legal_entity'）；
         #   display_target_bo = 展示解析口径（组织身份锚）——某法人失去职能后存量行仍能回显名称，
         #   不会退化成显示技术 id。与 party1_id 的 party_internal/party 口径分离同构。
         #   详见 spec docs/superpowers/specs/2026-10-20-legal-entity-view-bo.md。
@@ -437,7 +437,9 @@ relations:
     source_field: le_org_id
     target_field: id
     cardinality: N:1
-    description: 法人域引用（[FK 2026-10-07] 由展示语义升级为真外键；指向具备 legal_entity 职能的 org——候选集由 org_legal_entity 视图结构强制，"职能"属性由 org_function_service 维护，非 FK 职责）
+    description: 法人域引用（真外键；目标为 orgs.org_kind=legal_entity 的法人组织，视图 org_legal_entity 仅只读候选面）
+    enforcement: database
+    target_constraint: {field: org_kind, value: legal_entity}
   - id: party_relation_to_party_group
     name: 业务伙伴组
     type: reference

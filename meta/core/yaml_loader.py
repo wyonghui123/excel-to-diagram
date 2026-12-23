@@ -2813,6 +2813,7 @@ def parse_relation(data: Dict[str, Any]) -> MetaRelation:
             else "database"),
         role_constraint=data.get("role_constraint"),
         target_constraint=data.get("target_constraint"),
+        discriminator=data.get("discriminator"),
         merge_policy=str(data.get("merge_policy") or ""),
         merge_exempt_reason=str(data.get("merge_exempt_reason") or ""),
         on_delete=str(normalize_on_delete(data.get("on_delete")) or ""),

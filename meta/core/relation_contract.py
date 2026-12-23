@@ -39,9 +39,11 @@ RELATION_KEYS: frozenset = frozenset({
     'cascade_delete', 'ownership', 'display_format', 'note',
     'ui_hints', 'on_delete', 'on_delete_message',
     'enforcement', 'role_constraint', 'target_constraint',
-    'merge_policy', 'merge_exempt_reason',
+    'merge_policy', 'merge_exempt_reason', 'discriminator',
 })
 CONSTRAINT_KEYS: frozenset = frozenset({'field', 'value', 'values'})
+DISCRIMINATOR_KEYS: frozenset = frozenset({'field', 'value'})
+_ENUM_CACHE: Dict[str, Dict[str, List[Any]]] = {}
 #: 无需覆盖的引用字段（系统/审计列）
 SYSTEM_REFERENCE_FIELDS: frozenset = frozenset({
     'id', 'tenant_id', 'created_by', 'updated_by', 'deleted_by',
@@ -279,6 +281,74 @@ def _constraint_values(constraint: Mapping) -> List[Any]:
     return [constraint.get('value')]
 
 
+def _enum_registry_map() -> Dict[str, List[Any]]:
+    """懒加载平台枚举注册表（org_domain_enums / v475 / v185），供约束值域校验。"""
+    if _ENUM_CACHE:
+        return _ENUM_CACHE.get('all', {})
+    mapping: Dict[str, List[Any]] = {}
+    try:
+        import importlib
+        for module_name, attr in (
+            ('meta.core.org_domain_enums', 'ENUMS'),
+            ('meta.migrations.v475__hcm_core_enums', 'ENUMS'),
+            ('meta.migrations.v185__employee_master', 'ENUM_SEEDS'),
+        ):
+            try:
+                module = importlib.import_module(module_name)
+            except Exception:  # noqa: BLE001
+                continue
+            entries = getattr(module, attr, None) or ()
+            for row in entries:
+                if not isinstance(row, (list, tuple)) or len(row) < 3:
+                    continue
+                type_id = str(row[0])
+                values = row[3] if len(row) >= 4 and isinstance(row[3], (list, tuple)) else row[2]
+                codes: List[Any] = []
+                for value in values or ():
+                    if isinstance(value, dict):
+                        codes.append(value.get('code') if value.get('code') is not None
+                                     else value.get('value'))
+                    elif isinstance(value, (list, tuple)):
+                        codes.append(value[0] if value else '')
+                    else:
+                        codes.append(value)
+                mapping.setdefault(type_id, codes)
+    except Exception:  # noqa: BLE001
+        mapping = {}
+    _ENUM_CACHE['all'] = mapping
+    return mapping
+
+
+def field_allowed_values(field: Mapping) -> List[Any]:
+    """返回字段允许值集合（inline enum_values 优先，其次引用枚举注册表）。"""
+    allowed: List[Any] = []
+    enum_values = field.get('enum_values')
+    if isinstance(enum_values, list) and enum_values:
+        for item in enum_values:
+            if isinstance(item, Mapping):
+                value = item.get('value')
+                if value is None:
+                    value = item.get('code')
+                allowed.append(value)
+            else:
+                allowed.append(item)
+        return allowed
+    enum_type = ''
+    semantics = field.get('semantics') if isinstance(field.get('semantics'), Mapping) else {}
+    value_help = field.get('value_help') if isinstance(field.get('value_help'), Mapping) else {}
+    source = value_help.get('source') if isinstance(value_help.get('source'), Mapping) else {}
+    ui = field.get('ui') if isinstance(field.get('ui'), Mapping) else {}
+    if semantics.get('enum_type_ref'):
+        enum_type = str(semantics.get('enum_type_ref'))
+    elif source.get('enum_type_id'):
+        enum_type = str(source.get('enum_type_id'))
+    elif ui.get('enum_type'):
+        enum_type = str(ui.get('enum_type'))
+    if enum_type:
+        return list(_enum_registry_map().get(enum_type, []))
+    return []
+
+
 def _is_unique_key(field: Optional[Mapping]) -> bool:
     if not field:
         return False
@@ -301,6 +371,28 @@ def _is_derived_field(field: Mapping) -> bool:
     if storage in ('virtual', 'computed') or source in ('virtual', 'computed'):
         return True
     return False
+
+
+_LEGACY_VIEW_TARGETS: Optional[Dict[Tuple[str, str, str], Mapping]] = None
+
+
+def _legacy_view_target_allowed(object_id: str, relation_id: str, target: str) -> bool:
+    """存量读模型视图关系目标白名单（org_domain.yaml relation_alignment.legacy_view_targets）。"""
+    global _LEGACY_VIEW_TARGETS
+    if _LEGACY_VIEW_TARGETS is None:
+        mapping: Dict[Tuple[str, str, str], Mapping] = {}
+        try:
+            from meta.core import org_domain
+            alignment = org_domain.get_relation_alignment()
+            for item in alignment.get('legacy_view_targets') or ():
+                if isinstance(item, Mapping) and item.get('owner') and item.get('expiry'):
+                    mapping[(str(item.get('object') or ''),
+                             str(item.get('relation') or ''),
+                             str(item.get('target') or ''))] = item
+        except Exception:  # noqa: BLE001
+            mapping = {}
+        _LEGACY_VIEW_TARGETS = mapping
+    return (object_id, relation_id, target) in _LEGACY_VIEW_TARGETS
 
 
 def _is_view_object(schema: Mapping) -> bool:
@@ -589,6 +681,52 @@ def validate_relation_local(schema: Any, object_id: str = ''
             if relation.get(name) is not None:
                 issues.extend(_validate_constraint_shape(
                     relation.get(name), oid, rid, name, target))
+        # [ORG-ALIGN-P0-1] discriminator 多态判别器（{field, value}）
+        discriminator = relation.get('discriminator')
+        if discriminator is not None:
+            if not isinstance(discriminator, Mapping):
+                issues.append(issue(
+                    'REL-C-04', object=oid, relation=rid, target=target or None,
+                    message='discriminator 必须是映射 {field, value}'))
+            else:
+                unknown_d = sorted(set(discriminator) - DISCRIMINATOR_KEYS)
+                if unknown_d:
+                    issues.append(issue(
+                        'REL-C-01', object=oid, relation=rid, target=target or None,
+                        field=unknown_d[0],
+                        message='discriminator 存在未知键: %s' % ','.join(unknown_d)))
+                d_field = discriminator.get('field')
+                d_value = discriminator.get('value')
+                if not isinstance(d_field, str) or not d_field.strip():
+                    issues.append(issue(
+                        'REL-C-04', object=oid, relation=rid, target=target or None,
+                        message='discriminator.field 必须是非空字符串'))
+                elif d_field not in fields:
+                    issues.append(issue(
+                        'REL-C-04', object=oid, relation=rid, target=target or None,
+                        field=d_field,
+                        message='discriminator.field=%s 不存在于源对象 %s' % (d_field, oid)))
+                else:
+                    allowed_values = field_allowed_values(fields[d_field])
+                    if allowed_values and d_value not in allowed_values:
+                        issues.append(issue(
+                            'REL-C-04', object=oid, relation=rid, target=target or None,
+                            field=d_field,
+                            message='discriminator.value=%r 不在源字段 %s.%s 枚举内' % (
+                                d_value, oid, d_field)))
+                if d_value is None or (isinstance(d_value, str) and not d_value.strip()):
+                    issues.append(issue(
+                        'REL-C-04', object=oid, relation=rid, target=target or None,
+                        message='discriminator.value 不允许为空'))
+                if not source_field:
+                    issues.append(issue(
+                        'REL-C-05', object=oid, relation=rid, target=target or None,
+                        message='discriminator 关系必须声明 source_field'))
+                if enforcement == 'database':
+                    issues.append(issue(
+                        'REL-C-05', object=oid, relation=rid, target=target or None,
+                        message='discriminator 多态关系禁止 enforcement: database（不生成伪 FK）',
+                        hint='改为 enforcement: application'))
         # 合并策略
         policy = relation.get('merge_policy')
         if policy not in (None, ''):
@@ -696,15 +834,9 @@ def _value_type_compatible(field: Mapping, value: Any) -> bool:
         return isinstance(value, (int, float)) and not isinstance(value, bool)
     if ftype in ('boolean', 'bool'):
         return isinstance(value, bool)
-    enum_values = field.get('enum_values')
-    if isinstance(enum_values, list) and enum_values:
-        allowed = set()
-        for item in enum_values:
-            if isinstance(item, Mapping):
-                allowed.add(item.get('value'))
-            else:
-                allowed.add(item)
-        return value in allowed
+    allowed_values = field_allowed_values(field)
+    if allowed_values:
+        return value in allowed_values
     return True
 
 
@@ -799,6 +931,14 @@ def validate_relation_graph(schemas: Mapping[str, Mapping]
             continue
         if target_schema is None:
             continue
+        # [ORG-ALIGN-P0-5 / D-ORA-01] 视图对象通用禁止作为持久化关系目标
+        # （存量业务读模型带 owner/expiry 登记在 org_domain.yaml legacy_view_targets 白名单）
+        if enforcement != 'virtual' and _is_view_object(target_schema) \
+                and not _legacy_view_target_allowed(oid, rid, target):
+            issues.append(issue(
+                'REL-C-05', object=oid, relation=rid, target=target,
+                message='视图/虚拟对象 %s 禁止作为持久化关系 target' % target,
+                hint='改为 canonical 实体对象（如 org + target_constraint）'))
         target_fields = fields_by_object.get(target, {})
         if source_field and source_field not in source_fields:
             issues.append(issue(
@@ -952,13 +1092,33 @@ def validate_relation_graph(schemas: Mapping[str, Mapping]
                         if d1 & d2:
                             domains_disjoint = False
         is_polymorphic = all_constrained and distinct_targets and domains_disjoint
+        # [ORG-ALIGN-P0-1] discriminator 多态组：同判别字段、值互斥且覆盖源枚举
+        discriminators = [edge['relation'].get('discriminator') for edge in group]
+        if all(isinstance(item, Mapping) and item.get('field')
+               for item in discriminators):
+            d_fields = {str(item.get('field')) for item in discriminators}
+            d_values = [_jsonable(item.get('value')) for item in discriminators]
+            d_field = next(iter(d_fields))
+            source_disc_field = fields_by_object.get(oid, {}).get(d_field)
+            allowed = field_allowed_values(source_disc_field) if source_disc_field else []
+            covered = set(d_values) >= {_jsonable(v) for v in allowed} if allowed else True
+            if len(d_fields) == 1 and len(set(d_values)) == len(d_values) \
+                    and distinct_targets and covered:
+                continue
+            for edge in group:
+                issues.append(issue(
+                    'REL-C-06', object=oid, relation=edge['relation_id'],
+                    field=source_field, target=edge['target'],
+                    message='discriminator 多态组非法（需同判别字段、值互斥、覆盖源枚举: %s）' % d_field,
+                    hint='修复 discriminator.field/value 或补充缺失判别分支'))
+            continue
         if is_polymorphic:
             continue
         for edge in group:
             issues.append(issue(
                 'REL-C-06', object=oid, relation=edge['relation_id'],
                 field=source_field, target=edge['target'],
-                message='同一 source_field=%s 存在多条冲突关系（仅允许反向导航或互斥多态约束）' % source_field))
+                message='同一 source_field=%s 存在多条冲突关系（仅允许反向导航、互斥多态约束或 discriminator）' % source_field))
 
     # 引用字段覆盖（REL-C-10）+ 豁免冲突（REL-C-11，图侧补充）
     coverage = analyze_reference_coverage(schemas, index=index)

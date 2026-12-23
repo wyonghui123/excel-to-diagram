@@ -9,7 +9,7 @@
   },
   "summary": {
     "total": 1699,
-    "catalog_digest": "a853a65b1a858920ca0cc2ea99cdcbf183114fa7aae49aa60f6df4ef5ff96c8c",
+    "catalog_digest": "799d4bcd9a140c7b3ea38a738adccbcbb4e420dfb58bb27857cd6dbabfc3b8dd",
     "by_kind": {
       "action": 280,
       "approval": 31,
@@ -1399,10 +1399,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -10120,10 +10120,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -10160,10 +10160,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -10200,10 +10200,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -12281,10 +12281,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -12321,10 +12321,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -12361,10 +12361,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -16459,10 +16459,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -16487,10 +16487,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -16829,10 +16829,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -17098,10 +17098,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -20812,10 +20812,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -22907,10 +22907,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -23397,10 +23397,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -23431,10 +23431,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -23459,10 +23459,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -23496,10 +23496,10 @@
         "meta/tests/service/items/test_items_default_rules.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -23533,10 +23533,10 @@
         "meta/tests/service/items/test_items_default_rules.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -23561,10 +23561,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -23595,10 +23595,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -23629,10 +23629,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -23663,10 +23663,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -23704,10 +23704,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -23748,10 +23748,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -23788,10 +23788,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -23828,10 +23828,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -24436,10 +24436,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -24471,10 +24471,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -24499,10 +24499,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -24539,10 +24539,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -24579,10 +24579,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -24607,10 +24607,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -24647,10 +24647,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -24687,10 +24687,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -25413,10 +25413,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -27213,7 +27213,7 @@
       "status": "enforced",
       "domain": "other",
       "layer": "L1_platform_schema",
-      "fingerprint": "e61eea7d727cb9fdcb1efdc143b934a27e3b52fe3a9c30316c23636f58a37a19",
+      "fingerprint": "224e99eb71eb6696c231396ed5014e7bd362f271cdce845d97a2fa74d35d955d",
       "summary": {
         "mode": "restrict",
         "cascade_delete": [
@@ -27228,10 +27228,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -27268,10 +27268,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -27308,10 +27308,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -27672,10 +27672,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       },
       "bypass": [
         "delete_from@meta/services/org_adjustment_service.py:376"
@@ -27703,10 +27703,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -27731,10 +27731,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "4afaf8f0",
-        "date": "2026-12-22",
+        "commit": "3007a800",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org domain schema metadata declarations and declarative guards (OMC-M1)"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       },
       "bypass": [
         "delete_from@meta/services/org_classification_service.py:150",
@@ -27763,10 +27763,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       },
       "bypass": [
         "delete_from@meta/services/org_hierarchy_service.py:593"
@@ -27997,10 +27997,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       },
       "bypass": [
         "delete_from@meta/services/org_hierarchy_service.py:330"
@@ -28035,10 +28035,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -28070,10 +28070,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -28105,10 +28105,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -28140,10 +28140,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -28175,10 +28175,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -28210,10 +28210,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -28238,10 +28238,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -28334,10 +28334,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3007a800",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       },
       "bypass": [
         "delete_from@meta/services/org_service.py:208"
@@ -28372,10 +28372,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -28407,10 +28407,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -28442,10 +28442,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -28477,10 +28477,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -28512,10 +28512,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -28547,10 +28547,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -28575,10 +28575,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -28659,7 +28659,7 @@
       "status": "enforced",
       "domain": "other",
       "layer": "L1_platform_schema",
-      "fingerprint": "25b2a8861ca3d8debe2380486c881bf56421c42073fe3adc02f166c00a54206a",
+      "fingerprint": "50edb93dcd27ee45d51fe0e609f91d915f0b76325153f35a9b4fd73c138a6a0b",
       "summary": {
         "mode": "restrict"
       },
@@ -29132,10 +29132,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -29166,10 +29166,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -29200,10 +29200,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -29240,10 +29240,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       },
       "bypass": [
         "status_update@meta/services/org_party_mirror_service.py:352"
@@ -29283,10 +29283,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       },
       "bypass": [
         "status_update@meta/services/org_party_mirror_service.py:352"
@@ -32256,10 +32256,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -33952,10 +33952,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -33987,10 +33987,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -34022,10 +34022,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -34057,10 +34057,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -34092,10 +34092,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -34127,10 +34127,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -34168,10 +34168,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -34209,10 +34209,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -34249,10 +34249,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -34289,10 +34289,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -34329,10 +34329,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -34369,10 +34369,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -36408,10 +36408,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -36464,10 +36464,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       },
       "bypass": [
         "delete_from@meta/services/supplier_award_service.py:700",
@@ -36499,10 +36499,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -36527,10 +36527,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       },
       "bypass": [
         "delete_from@meta/services/supplier_award_service.py:709"
@@ -36570,10 +36570,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -36610,10 +36610,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -36641,10 +36641,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -36669,10 +36669,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -37174,10 +37174,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -37205,10 +37205,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -37245,10 +37245,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -37286,10 +37286,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -37327,10 +37327,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -37368,10 +37368,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -37408,10 +37408,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -37448,10 +37448,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -37488,10 +37488,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -37516,10 +37516,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -37546,10 +37546,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -37576,10 +37576,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -37617,10 +37617,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -37657,10 +37657,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -40330,10 +40330,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -40470,10 +40470,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -45739,10 +45739,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -45767,10 +45767,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       },
       "bypass": [
         "delete_from@meta/services/skill_governance_service.py:128",
@@ -45799,10 +45799,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       },
       "bypass": [
         "delete_from@meta/services/skill_governance_service.py:650"
@@ -45830,10 +45830,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       },
       "bypass": [
         "delete_from@meta/services/skill_governance_service.py:533"
@@ -45861,10 +45861,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       },
       "bypass": [
         "delete_from@meta/services/skill_governance_service.py:235",
@@ -45894,10 +45894,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       },
       "bypass": [
         "delete_from@meta/services/skill_governance_service.py:449",
@@ -48150,10 +48150,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -48181,10 +48181,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -48212,10 +48212,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -48252,10 +48252,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -48292,10 +48292,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -49952,10 +49952,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {
@@ -55966,10 +55966,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3007a800",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
       }
     },
     {

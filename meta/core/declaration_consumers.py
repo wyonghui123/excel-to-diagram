@@ -136,6 +136,16 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'relation_item.target_constraint': (
         'meta.tools.masterdata_relation_lint.lint_relations',
     ),
+    # [ORG-ALIGN-P0-1] 多态关系判别器（解析 + 契约校验 + 守卫）
+    'relation_item.discriminator': (
+        'meta.core.yaml_loader.parse_relation',
+        'meta.core.relation_contract.validate_relation_local',
+        'meta.core.guard_registry.relation_target_exists',
+    ),
+    'relation_discriminator': (
+        'meta.core.relation_contract.validate_relation_local',
+        'meta.core.guard_registry.relation_target_exists',
+    ),
     'relation_item.merge_policy': (
         'meta.core.yaml_loader.parse_relation',
         'meta.tools.masterdata_relation_lint.lint_relations',
@@ -155,6 +165,11 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
     'field_projection': (
         'meta.core.yaml_loader.parse_field',
         'meta.core.declaration_schema.validate_declaration',
+    ),
+    # [ORG-ALIGN-P0-5] 投影过滤条件（lint / 守卫 / parity 共用）
+    'field_projection.canonical_filter': (
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.core.org_relation_contract.validate_org_relations',
     ),
     'object_lifecycle': (
         'meta.core.yaml_loader.parse_meta_object',

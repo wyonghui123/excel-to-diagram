@@ -4,23 +4,24 @@
 #
 # [为什么需要这个面]
 #   party_relation.le_org_id（法人域）的语义是「这条关系以哪个法人主体名义存在」，
-#   其候选集本应是「具备 legal_entity 职能的 org」。但 org 全表 64 行里仅 1 行是法人，
-#   直接 target_bo: org 会让下拉返回全部组织（部门 / Test Group / 测试用户组…）。
+#   其候选集本应是「org_kind='legal_entity' 的 org」。直接 target_bo: org 会让下拉返回
+#   全部组织（部门 / 运营单元 / 团队…）。
 #
-# [为什么用视图而不是 value_filter]
-#   value_filter 只支持单字段 eq（value_help_providers.py L313-315），而 legal_entity
-#   职能存于一对多子表 org_functions(org_id, function_type)，非 orgs 上的列 ⇒ eq 表达不了。
-#   退化到 org_type=company 会与内部表示判据分裂（org_party_mirror_service.py L17-18
-#   已拍板「判据取职能而非 org_type」）⇒ 本面谓词直接读 org_functions，与镜像服务同源。
+# [ORG-ALIGN-P1 2026-12-23 口径修正]
+#   法人分类唯一真源 = orgs.org_kind（org_kind='legal_entity'），与 org_domain.yaml
+#   org_kind_policy / reference_profiles.legal_entity_scope 同源；不再使用旧
+#   org_functions(function_type='legal_entity') 谓词。视图 SQL 谓词：
+#   WHERE o.org_kind = 'legal_entity'。
+#   本视图仅作 value_help 只读候选面/DTO/查询，禁止作为持久化关系 target；
+#   持久化法人引用必须 target=org + target_constraint {field: org_kind, value: legal_entity}。
 #
 # [与 party 轴 B′ 同构]
-#   party_internal 谓词 source='org' / party_archive 谓词 COALESCE(source,'') <> 'org'，
-#   本面谓词「存在 legal_entity 职能」——三者都是「用视图 SQL 结构强制收窄候选集」。
+#   party_internal / party_archive / 本面都是「用视图 SQL 结构强制收窄候选集」，仅只读。
 #
 # [只读面]
 #   不设 write_anchor ⇒ 写请求由 READ_ONLY_VIEW 护栏拒绝（API 侧 400）。
-#   法人职能的增删走 OrgFunctionService.add_function / remove_function（meta/api/org_function_api.py），
-#   本面只是它的读面，不是写入口。
+#   法人分类写入走 OrgClassificationService / OrgAdjustmentService，本面只是只读面，
+#   不是写入口；视图字段（manager_id 等）只读，不参与关系目标。
 #
 # [不挂 org 维度绑定]
 #   对齐 party_archive 的处理（明确不挂）。party_internal 挂 org 维度是因为它承载内部

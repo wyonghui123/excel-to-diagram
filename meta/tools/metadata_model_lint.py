@@ -40,7 +40,8 @@ from meta.core import declaration_consumers, declaration_schema  # noqa: E402
 from meta.core import yaml_compat as yaml  # noqa: E402
 from meta.core.yaml_loader import get_yaml_schema_dir  # noqa: E402
 
-RULES = ('L-M1', 'L-M2', 'L-M3', 'L-M4', 'L-M5', 'L-M6', 'L-M7', 'L-M8')
+RULES = ('L-M1', 'L-M2', 'L-M3', 'L-M4', 'L-M5', 'L-M6', 'L-M7', 'L-M8',
+         'ORG-REL-01', 'ORG-REL-02', 'ORG-REL-03', 'ORG-REL-04', 'ORG-REL-05')
 
 #: 规则元数据（MD-META-05：ssot_lint 统一输出 rules[]，新增规则必须同步登记）
 RULE_META: Dict[str, Dict[str, str]] = {
@@ -60,6 +61,13 @@ RULE_META: Dict[str, Dict[str, str]] = {
              'source': 'meta/tools/metadata_model_lint.py'},
     'L-M8': {'severity': 'ERROR', 'owner': 'platform-metadata',
              'source': 'meta/tools/metadata_model_lint.py'},
+    # [ORG-ALIGN-P0-4 2026-12-23] 组织关系对齐规则（实现单一真源 org_relation_contract）
+    **{
+        rule: {'severity': 'ERROR', 'owner': 'platform-org',
+               'source': 'meta/core/org_relation_contract.py'}
+        for rule in ('ORG-REL-01', 'ORG-REL-02', 'ORG-REL-03',
+                     'ORG-REL-04', 'ORG-REL-05')
+    },
 }
 
 #: 组织域 schema 文件标签（与 validate_ui_view_config 作用域一致）
@@ -975,6 +983,48 @@ def run_lint(docs=None, schema_dir: Optional[str] = None) -> Dict[str, Any]:
         _check_l8(label, raw, oid, col, aspects)
     _check_l6(items, col)
     _check_l7(items, col)
+    # [ORG-ALIGN-P0-4] ORG-REL-01..05：全 schema 元数据扫描（docs 注入时为子集）
+    from meta.core import org_relation_contract
+    # 以全量 schema 为基线（保证跨对象策略引用可解析），docs 注入时覆盖/追加子集
+    schemas = relation_contract.load_schema_documents(registry_root or ROOT)
+    if docs is not None:
+        for label, raw in items:
+            if isinstance(raw, dict) and raw.get('id'):
+                oid = str(raw.get('id'))
+                schemas[oid] = relation_contract.merge_aspect_fields(raw, aspects) \
+                    if raw.get('aspects') else raw
+    if schema_dir is not None:
+        # 自定义 schema-dir：优先扫描该目录，避免规则只在默认仓库子集上失效
+        from pathlib import Path as _Path
+        schema_root = _Path(schema_dir).resolve()
+        if schema_root.is_dir() and schema_root.name == 'schemas':
+            collected = {}
+            from meta.core import yaml_compat as _yaml
+            for path in sorted(schema_root.glob('*.yaml')):
+                if path.name.startswith('_') or path.name == 'org_scope_exemptions.yaml':
+                    continue
+                try:
+                    data = _yaml.safe_load(path.read_text(encoding='utf-8'))
+                except Exception:  # noqa: BLE001
+                    continue
+                if isinstance(data, dict) and data.get('id'):
+                    collected[str(data['id'])] = data
+            if collected:
+                schemas = collected
+    label_by_object = {
+        str(raw.get('id')): str(label) for label, raw in items
+        if isinstance(raw, dict) and raw.get('id')
+    }
+    org_issues = org_relation_contract.validate_org_relations(
+        schemas, root=registry_root or ROOT)
+    for item in org_issues:
+        rule = str(item.get('rule') or '')
+        if rule not in RULES:
+            continue
+        obj = str(item.get('object') or '')
+        col.add(rule, label_by_object.get(obj, obj or '<schema>'), obj,
+                str(item.get('path') or item.get('field') or ''),
+                '[%s] %s' % (item.get('code') or rule, item.get('message') or ''))
 
     by_rule: Dict[str, int] = {rule: 0 for rule in RULES}
     for violation in col.violations:

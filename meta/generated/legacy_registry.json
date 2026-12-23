@@ -1,8 +1,17 @@
 {
   "schema_version": 1,
   "source": "meta/config/org_domain.yaml, meta/config/identity_domain.yaml",
-  "entry_count": 16,
+  "entry_count": 17,
   "legacy_fields": [
+    {
+      "kind": "field",
+      "object": "employee",
+      "field": "manager_employee_id",
+      "canonical": "assignment.manager_employee_id",
+      "mode": "read_only_projection",
+      "removal_gate": "直属主管读取统一走主任职 assignment.manager_employee_id 且消费方归零",
+      "owner": "EmployeeService"
+    },
     {
       "kind": "field",
       "object": "employee",
@@ -43,7 +52,7 @@
       "kind": "field",
       "object": "org",
       "field": "parent_id",
-      "canonical": "org_hierarchy_node.parent_id",
+      "canonical": "org_hierarchy_node.parent_org_id",
       "mode": "read_only_projection",
       "removal_gate": "层级读写全部切到 org_hierarchy_node + org_hierarchy_closure 且消费方归零",
       "owner": "OrgHierarchyService"
@@ -61,9 +70,9 @@
       "kind": "field",
       "object": "org_unit",
       "field": "legal_entity_id",
-      "canonical": "org_legal_entity.id",
+      "canonical": "org(org_kind=legal_entity)",
       "mode": "read_only_projection",
-      "removal_gate": "法人主体引用全部切到 org_legal_entity 且消费方归零",
+      "removal_gate": "法人主体引用全部切到 org(org_kind=legal_entity) 且投影消费方归零",
       "owner": "OrgUnitService"
     },
     {
@@ -79,18 +88,18 @@
       "kind": "field",
       "object": "org_unit",
       "field": "parent_id",
-      "canonical": "org_hierarchy_edge.parent_id",
+      "canonical": "org_hierarchy_node.parent_org_id",
       "mode": "read_only_projection",
-      "removal_gate": "人事组织层级读写全部切到 org_hierarchy_edge 且消费方归零",
+      "removal_gate": "人事组织层级读写全部切到 org_hierarchy_node + org_hierarchy_closure 且消费方归零",
       "owner": "OrgHierarchyService"
     },
     {
       "kind": "field",
       "object": "org_unit",
       "field": "security_org_id",
-      "canonical": "org.id",
+      "canonical": "org.id（映射来源 org_unit_security_org_mapping / org_unit_security_org_backfill）",
       "mode": "read_only_projection",
-      "removal_gate": "安全组织换算改走实时映射查询且 org_unit_security_org_backfill 停用",
+      "removal_gate": "安全组织换算改走实时映射查询且 org_unit_security_org_backfill 停用；目标仍为 org，不复制权限",
       "owner": "org_unit_security_org_backfill"
     },
     {
@@ -123,7 +132,7 @@
       "kind": "table",
       "table": "org_unit",
       "fields": "parent_id, legal_entity_id, manager_employee_id, security_org_id",
-      "canonical": "org_hierarchy_edge + org_legal_entity + org_role_assignment",
+      "canonical": "org_hierarchy_node + org(org_kind=legal_entity) + org_role_assignment",
       "mode": "read_only_projection",
       "removal_gate": "投影消费方归零且 v09x 硬删迁移执行",
       "owner": "OrgUnitService"
@@ -132,7 +141,7 @@
       "kind": "table",
       "table": "orgs",
       "fields": "parent_id",
-      "canonical": "org_hierarchy_node.parent_id",
+      "canonical": "org_hierarchy_node.parent_org_id",
       "mode": "read_only_projection",
       "removal_gate": "层级读写全部切到 org_hierarchy_node + org_hierarchy_closure",
       "owner": "OrgHierarchyService"

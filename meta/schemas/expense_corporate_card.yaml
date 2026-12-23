@@ -111,9 +111,6 @@ fields:
       fieldGroupPosition: 30
 
   - id: legal_entity_id
-    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
     name: 法人主体
     type: integer
     db_column: legal_entity_id
@@ -126,6 +123,7 @@ fields:
       fieldGroup: 基本信息
       fieldGroupPosition: 40
 
+    semantic_role: legal_entity_scope
   - id: provider
     name: 卡组织
     type: string
@@ -274,6 +272,18 @@ relations:
   - {id: expense_corporate_card_to_employee, name: 持卡员工, type: reference, target: employee, source_field: cardholder_employee_id, target_field: id, cardinality: N:1, description: 持卡员工引用（可空）}
   - {id: expense_corporate_card_to_currency, name: 币种, type: reference, target: currency, source_field: currency_id, target_field: id, cardinality: N:1, description: 币种引用（可空）}
 
+
+  # [ORG-ALIGN-P1-1 2026-12-23] 公司卡法人主体引用（application + org_kind 约束）
+  - id: expense_corporate_card_to_legal_entity
+    name: 法人主体
+    type: reference
+    target: org
+    source_field: legal_entity_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    target_constraint: {field: org_kind, value: legal_entity}
+    description: 公司卡法人主体引用（orgs.org_kind=legal_entity；可空）
 seeds:
   permissions:
     - expense_corporate_card:create

@@ -109,7 +109,7 @@ fields:
     db_column: primary_org_id
     nullable: true
     description: 用户主组织（默认业务上下文；不参与授权，授权仅来自权限集组织范围）
-    semantic_role: home_org_unit
+    semantic_role: org_scope
     semantics:
       meaning: 用户默认业务组织，仅用于新建单据默认值等上下文
       display:

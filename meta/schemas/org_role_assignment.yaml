@@ -220,9 +220,6 @@ fields:
       filterable: true
 
   - id: org_id
-    relation_exempt_reason: '角色分配多态主体列（org/org_unit），无 FK 约束'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
     name: 组织ID
     type: integer
     db_column: org_id
@@ -293,9 +290,6 @@ fields:
       filterable: true
 
   - id: assignee_id
-    relation_exempt_reason: '角色分配多态主体列（assignee_type 判别 employee/user）'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
     name: 承担者ID
     type: integer
     db_column: assignee_id
@@ -417,8 +411,61 @@ indexes:
   - fields: [assignee_type, assignee_id]
     name: idx_org_role_assignment_assignee
 
-# 说明: (org_entity, org_id) 为多态引用（orgs / org_unit），无法用单列 FK 表达，
-# 由 OrgRoleService 校验目标存在性；迁移 verify 校验引用一致性。
+# 说明: (org_entity, org_id) 与 (assignee_type, assignee_id) 为多态引用，无法用单列 FK 表达；
+# [ORG-ALIGN-P1-3 2026-12-23] 以 discriminator 双目标 application 关系 + 声明式守卫校验，
+# 不生成伪 FK；manager 承担者映射单一真源 org_domain.yaml org_role_policy。
+
+guards:
+  - name: org_role_assignee_consistency
+    actions: [crud_create, crud_update]
+
+relations:
+  - id: role_assignment_to_org
+    name: 组织主体（org）
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    discriminator: {field: org_entity, value: org}
+    description: org_entity=org 时 org_id 指向 orgs.id
+  - id: role_assignment_to_org_unit
+    name: 人事组织主体（org_unit）
+    type: reference
+    target: org_unit
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    discriminator: {field: org_entity, value: org_unit}
+    description: org_entity=org_unit 时 org_id 指向 org_units.id
+  - id: role_assignment_to_employee
+    name: 承担者（员工）
+    type: reference
+    target: employee
+    source_field: assignee_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    discriminator: {field: assignee_type, value: employee}
+    description: assignee_type=employee 时 assignee_id 指向 employees.id
+  - id: role_assignment_to_user
+    name: 承担者（用户）
+    type: reference
+    target: user
+    source_field: assignee_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    discriminator: {field: assignee_type, value: user}
+    description: assignee_type=user 时 assignee_id 指向 users.id
+
+write_owners:
+  - table: org_role_assignments
+    owner: OrgRoleService
+    entrypoints: [OrgRoleService]
+    readonly: false
 
 ui_view_config:
   showChangeHistory: true

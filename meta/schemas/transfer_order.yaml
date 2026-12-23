@@ -392,6 +392,7 @@ fields:
       multiple: false
       readonly: true
 
+    semantic_role: legal_entity_scope
   - id: from_location_id
     name: 调出库位
     type: integer
@@ -735,7 +736,9 @@ relations:
     source_field: legal_entity_id
     target_field: id
     cardinality: N:1
-    description: 法人快照引用（只读派生）
+    description: 法人快照引用（orgs.org_kind=legal_entity；只读派生，保留既有 FK）
+    enforcement: database
+    target_constraint: {field: org_kind, value: legal_entity}
   - id: transfer_order_to_from_location
     name: 调出库位
     type: reference

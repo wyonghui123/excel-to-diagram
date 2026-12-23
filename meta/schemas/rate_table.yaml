@@ -182,9 +182,7 @@ fields:
   #   （候选集口径走 org_sales_org 视图，与订单守卫同源）。
   #   deletion_policy 保持不变。
   - id: owner_org_id
-    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
+    semantic_role: org_scope
     name: 归属组织
     type: integer
     db_column: owner_org_id
@@ -457,6 +455,15 @@ relations:
     merge_policy: redirect
     cardinality: N:1
     description: 协议对方（客户 / 供应商 / 承运商），真外键（可空）
+  - id: rate_table_to_owner_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: owner_org_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 归属组织（orgs.id；组织相关引用，application 不新增 DB FK）
 
 associations:
   # [PRICE-UI 2026-10-13] 价目表详情内嵌「费率行」子表。

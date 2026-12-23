@@ -68,6 +68,102 @@ org_role_policy:
   manager_code: manager
   primary_role_codes: [manager]
   assignee_types_by_role: {manager: [employee, user]}
+  # [ORG-ALIGN-P0-5 2026-12-23] manager 角色按组织实体的承担者类型唯一映射
+  # （OrgRoleService / 声明式守卫 / ORG-REL-03 共用，禁止 Python 另写字典）
+  manager_assignee_type_by_org_entity: {org: user, org_unit: employee}
+
+# [ORG-ALIGN-P0-3/4 2026-12-23] 组织关系对齐单一事实配置（D-ORA-12）
+relation_alignment:
+  # 语义角色 -> 关系目标/约束唯一真源（与 declaration_schema.SEMANTIC_ROLES 双向校验）
+  reference_profiles:
+    legal_entity_scope: {target: org, constraint: {field: org_kind, value: legal_entity}}
+    employer_legal_entity: {target: org, constraint: {field: org_kind, value: legal_entity}}
+    org_scope: {target: org}
+    home_org_unit: {target: org_unit}
+    security_org: {target: org}
+    manager_projection: {projection: true, require_canonical_filter: true}
+    position_reporting_projection: {projection: true, require_canonical_filter: true}
+  # 仅这些基础设施/横切角色表的通用 (entity,id) 多态是结构设计（D-ORA-09）
+  polymorphic_structural_objects:
+    - object: org_role_assignment
+      fields: [org_id, assignee_id]
+      discriminators: {org_id: org_entity, assignee_id: assignee_type}
+      owner: platform-org
+      expiry: '2027-06-30'
+    - object: org_hierarchy_node
+      fields: [org_id, parent_org_id]
+      discriminators: {org_id: org_entity, parent_org_id: org_entity}
+      owner: platform-org
+      expiry: '2027-06-30'
+    - object: org_adjustment_item
+      fields: [target_id]
+      discriminators: {target_id: target_entity}
+      owner: platform-org
+      expiry: '2027-06-30'
+    - object: org_entity_version
+      fields: [org_id]
+      discriminators: {org_id: org_entity}
+      owner: platform-org
+      expiry: '2027-06-30'
+  # 历史名实不符字段登记（字段名 org_unit_id，实际对应 orgs.id / org_scope）
+  legacy_semantic_mappings:
+    - object: resource_group
+      field: org_unit_id
+      semantic_role: org_scope
+      target: org
+      owner: platform-org
+      expiry: '2027-06-30'
+      note: 历史字段名 org_unit_id，实际存储 orgs.id（资源组报表组织范围）
+    - object: recruiting_requisition
+      field: org_unit_id
+      semantic_role: org_scope
+      target: org
+      owner: platform-org
+      expiry: '2027-06-30'
+      note: 招聘组织作用域（orgs.id），历史字段名 org_unit_id
+    - object: interview
+      field: org_unit_id
+      semantic_role: org_scope
+      target: org
+      owner: platform-org
+      expiry: '2027-06-30'
+      note: 招聘组织作用域（orgs.id），历史字段名 org_unit_id
+    - object: job_application
+      field: org_unit_id
+      semantic_role: org_scope
+      target: org
+      owner: platform-org
+      expiry: '2027-06-30'
+      note: 招聘组织作用域（orgs.id），历史字段名 org_unit_id
+    - object: offer
+      field: org_unit_id
+      semantic_role: org_scope
+      target: org
+      owner: platform-org
+      expiry: '2027-06-30'
+      note: 招聘组织作用域（orgs.id），历史字段名 org_unit_id
+  # 存量业务读模型视图关系目标白名单（仅历史业务域，带治理元数据；新增一律禁止视图目标）
+  legacy_view_targets:
+    - {object: customer_invoice_line, relation: customer_invoice_line_to_shipment_line, target: shipment_line, owner: platform-trade, expiry: '2027-06-30'}
+    - {object: document_type, relation: document_type_to_default_line_type, target: line_type, owner: platform-metadata, expiry: '2027-06-30'}
+    - {object: fulfillment_order_line, relation: fulfillment_order_line_to_shipment, target: shipment, owner: platform-logistics, expiry: '2027-06-30'}
+    - {object: receipt, relation: receipt_to_reversal, target: receipt, owner: platform-logistics, expiry: '2027-06-30'}
+    - {object: receipt_line, relation: receipt_line_to_receipt, target: receipt, owner: platform-logistics, expiry: '2027-06-30'}
+    - {object: receipt_line, relation: receipt_line_to_reversal, target: receipt_line, owner: platform-logistics, expiry: '2027-06-30'}
+    - {object: shipment_line, relation: shipment_line_to_delivery, target: shipment, owner: platform-logistics, expiry: '2027-06-30'}
+    - {object: store_receipt_note, relation: store_receipt_note_to_receipt, target: receipt, owner: platform-trade, expiry: '2027-06-30'}
+    - {object: transfer_shipment_line, relation: transfer_shipment_line_to_shipment, target: transfer_shipment, owner: platform-logistics, expiry: '2027-06-30'}
+    - {object: vendor_invoice_line, relation: vendor_invoice_line_to_receipt, target: receipt_line, owner: platform-finance, expiry: '2027-06-30'}
+  # 主管解析模式显式声明（D-ORA-10：禁止隐式混用）
+  supervisor_resolution_policy:
+    allowed_modes: [department_manager, position_reporting, assignment_manager, designated_person]
+    default_mode: assignment_manager
+    objects:
+      org: {mode: department_manager, field: manager_id, canonical: org_role_assignment.assignee_id}
+      org_unit: {mode: department_manager, field: manager_employee_id, canonical: org_role_assignment.assignee_id}
+      position: {mode: position_reporting, field: reports_to_position_id, canonical: position_hierarchy_edge.reports_to_position_id}
+      employee: {mode: assignment_manager, field: manager_employee_id, canonical: assignment.manager_employee_id}
+      assignment: {mode: assignment_manager, field: manager_employee_id, canonical: assignment.manager_employee_id}
 
 # Party 镜像策略：满足任一命中即镜像；纯 subtype 命中时受 never_mirror_subtypes 限制
 party_mirror_policy:
@@ -109,7 +205,7 @@ legacy_fields:
     owner: OrgClassificationService
   - object: org
     field: parent_id
-    canonical: org_hierarchy_node.parent_id
+    canonical: org_hierarchy_node.parent_org_id
     mode: read_only_projection
     removal_gate: 层级读写全部切到 org_hierarchy_node + org_hierarchy_closure 且消费方归零
     owner: OrgHierarchyService
@@ -127,15 +223,15 @@ legacy_fields:
     owner: OrgService
   - object: org_unit
     field: parent_id
-    canonical: org_hierarchy_edge.parent_id
+    canonical: org_hierarchy_node.parent_org_id
     mode: read_only_projection
-    removal_gate: 人事组织层级读写全部切到 org_hierarchy_edge 且消费方归零
+    removal_gate: 人事组织层级读写全部切到 org_hierarchy_node + org_hierarchy_closure 且消费方归零
     owner: OrgHierarchyService
   - object: org_unit
     field: legal_entity_id
-    canonical: org_legal_entity.id
+    canonical: org(org_kind=legal_entity)
     mode: read_only_projection
-    removal_gate: 法人主体引用全部切到 org_legal_entity 且消费方归零
+    removal_gate: 法人主体引用全部切到 org(org_kind=legal_entity) 且投影消费方归零
     owner: OrgUnitService
   - object: org_unit
     field: manager_employee_id
@@ -145,10 +241,16 @@ legacy_fields:
     owner: OrgRoleService
   - object: org_unit
     field: security_org_id
-    canonical: org.id
+    canonical: org.id（映射来源 org_unit_security_org_mapping / org_unit_security_org_backfill）
     mode: read_only_projection
-    removal_gate: 安全组织换算改走实时映射查询且 org_unit_security_org_backfill 停用
+    removal_gate: 安全组织换算改走实时映射查询且 org_unit_security_org_backfill 停用；目标仍为 org，不复制权限
     owner: org_unit_security_org_backfill
+  - object: employee
+    field: manager_employee_id
+    canonical: assignment.manager_employee_id
+    mode: read_only_projection
+    removal_gate: 直属主管读取统一走主任职 assignment.manager_employee_id 且消费方归零
+    owner: EmployeeService
   - object: org_member
     field: is_manager
     canonical: org_role_assignment.assignee_id
@@ -165,7 +267,7 @@ legacy_tables:
     owner: OrgHierarchyService
   - table: orgs
     fields: parent_id
-    canonical: org_hierarchy_node.parent_id
+    canonical: org_hierarchy_node.parent_org_id
     mode: read_only_projection
     removal_gate: 层级读写全部切到 org_hierarchy_node + org_hierarchy_closure
     owner: OrgHierarchyService
@@ -177,7 +279,7 @@ legacy_tables:
     owner: OrgHierarchyService
   - table: org_unit
     fields: parent_id, legal_entity_id, manager_employee_id, security_org_id
-    canonical: org_hierarchy_edge + org_legal_entity + org_role_assignment
+    canonical: org_hierarchy_node + org(org_kind=legal_entity) + org_role_assignment
     mode: read_only_projection
     removal_gate: 投影消费方归零且 v09x 硬删迁移执行
     owner: OrgUnitService

@@ -298,7 +298,7 @@ fields:
     type: integer
     db_column: host_legal_entity_id
     required: true
-    description: host 侧法人主体（org_legal_entity.id）
+    description: host 侧法人主体（orgs.org_kind=legal_entity）
     semantics:
       meaning: 接收方法人主体引用
       display:
@@ -332,6 +332,7 @@ fields:
       widget: select
       relation: org_legal_entity
 
+    semantic_role: legal_entity_scope
   - id: host_country
     name: 接收国家/地区
     type: string
@@ -614,3 +615,17 @@ indexes:
     name: idx_global_assignment_start
 
 relations: []
+
+relations:
+
+  # [ORG-ALIGN-P1-1 2026-12-23] 外派接收方法人主体引用（application + org_kind 约束）
+  - id: global_assignment_to_host_legal_entity
+    name: 接收方法人主体
+    type: reference
+    target: org
+    source_field: host_legal_entity_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    target_constraint: {field: org_kind, value: legal_entity}
+    description: host 侧法人主体引用（orgs.org_kind=legal_entity）

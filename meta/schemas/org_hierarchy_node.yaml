@@ -75,9 +75,6 @@ fields:
       meaning: 节点范围实体
 
   - id: org_id
-    relation_exempt_reason: '树结构存储列（org 节点），由层级构建/校验维护'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
     name: 组织ID
     type: integer
     db_column: org_id
@@ -87,9 +84,6 @@ fields:
       meaning: 节点组织
 
   - id: parent_org_id
-    relation_exempt_reason: '树结构存储列（父节点），由层级构建/校验维护'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
     name: 上级组织ID
     type: integer
     db_column: parent_org_id
@@ -162,6 +156,53 @@ relations:
     target_field: id
     cardinality: "N:1"
     description: 节点归属层级版本
+  # [ORG-ALIGN-P1-4] 多态树节点引用：discriminator + application 双目标（不生成伪 FK）
+  - id: node_to_org
+    name: 节点组织（org）
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    discriminator: {field: org_entity, value: org}
+    description: org_entity=org 时 org_id 指向 orgs.id
+  - id: node_to_org_unit
+    name: 节点组织（org_unit）
+    type: reference
+    target: org_unit
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    discriminator: {field: org_entity, value: org_unit}
+    description: org_entity=org_unit 时 org_id 指向 org_units.id
+  - id: node_parent_to_org
+    name: 父节点（org）
+    type: reference
+    target: org
+    source_field: parent_org_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    discriminator: {field: org_entity, value: org}
+    description: org_entity=org 时 parent_org_id 指向 orgs.id（根为空）
+  - id: node_parent_to_org_unit
+    name: 父节点（org_unit）
+    type: reference
+    target: org_unit
+    source_field: parent_org_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    discriminator: {field: org_entity, value: org_unit}
+    description: org_entity=org_unit 时 parent_org_id 指向 org_units.id（根为空）
+
+write_owners:
+  - table: org_hierarchy_nodes
+    owner: OrgHierarchyService
+    entrypoints: [OrgHierarchyService]
+    readonly: false
 
 ui_view_config:
   skip_auto_menu: true

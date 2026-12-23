@@ -143,9 +143,6 @@ fields:
       widget: select
 
   - id: target_id
-    relation_exempt_reason: '多态目标 ID，由 target_entity 判别（org/org_unit）'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
     name: 目标ID
     type: integer
     db_column: target_id
@@ -278,6 +275,27 @@ relations:
     target_field: id
     cardinality: N:1
     description: 明细归属调整单（随头事务）
+  # [ORG-ALIGN-P1-4] 多态目标引用（target_entity 判别，application 不生成伪 FK）
+  - id: adjustment_item_to_org
+    name: 目标组织（org）
+    type: reference
+    target: org
+    source_field: target_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    discriminator: {field: target_entity, value: org}
+    description: target_entity=org 时 target_id 指向 orgs.id（应用前可空）
+  - id: adjustment_item_to_org_unit
+    name: 目标人事组织（org_unit）
+    type: reference
+    target: org_unit
+    source_field: target_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    discriminator: {field: target_entity, value: org_unit}
+    description: target_entity=org_unit 时 target_id 指向 org_units.id（应用前可空）
 
 ui_view_config:
   skip_auto_menu: true

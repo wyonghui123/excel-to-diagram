@@ -129,6 +129,7 @@ fields:
       fieldGroup: 基本信息
       fieldGroupPosition: 30
 
+    semantic_role: legal_entity_scope
   - id: effective_from
     name: 生效日期
     type: date
@@ -230,12 +231,13 @@ relations:
   - id: benefit_program_to_legal_entity
     name: 法人主体
     type: reference
-    target: org_legal_entity
+    target: org
     source_field: legal_entity_id
     target_field: id
     cardinality: N:1
-    description: 法人主体引用（可空；空 = 全法人通用）
+    description: 法人主体引用（orgs.org_kind=legal_entity；可空=全法人通用）
     enforcement: application
+    target_constraint: {field: org_kind, value: legal_entity}
 
 ui_view_config:
   # 不设独立菜单：计划集是福利配置的分组层，入口在福利配置页签。

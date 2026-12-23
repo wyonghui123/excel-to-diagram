@@ -27,7 +27,7 @@ legacy_registry:
     owner: OrgClassificationService
   - object: org
     field: parent_id
-    canonical: org_hierarchy_node.parent_id
+    canonical: org_hierarchy_node.parent_org_id
     mode: read_only_projection
     removal_gate: 层级读写全部切到 org_hierarchy_node + org_hierarchy_closure 且消费方归零
     owner: OrgHierarchyService
@@ -39,7 +39,7 @@ legacy_registry:
     owner: OrgRoleService
   - object: org
     field: org_scope
-    canonical: party
+    canonical: party（对外档案由 party 承载）
     mode: legacy_only
     removal_gate: 全库确认无消费方且 v095 硬删迁移执行
     owner: OrgService
@@ -50,10 +50,16 @@ parity_registry:
     owner: OrgClassificationService
     threshold: 0
     severity: error
+  - name: org_manager_projection_consistency
+    kind: sql
+    query: SELECT COUNT(*) FROM orgs o WHERE o.manager_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM org_role_assignments r WHERE r.org_entity='org' AND r.org_id=o.id AND r.role_code='manager' AND r.is_primary=1 AND r.status='active' AND r.assignee_id=o.manager_id)
+    owner: OrgRoleService
+    threshold: 0
+    severity: error
 write_owners:
   - table: orgs
     owner: OrgService
-    entrypoints: [OrgService, OrgAdjustmentService, OrgClassificationService, OrgHierarchyService, OrgRoleService]
+    entrypoints: [OrgService, OrgAdjustmentService, OrgClassificationService, OrgHierarchyService, OrgRoleService, OrgUnitService, org_unit_security_org_backfill]
     readonly: false
 
 semantics:
@@ -89,6 +95,22 @@ deletion_policy:
       message: 该组织被销售订单引用（业务实体），请先处理订单后再删除
     - table: sales_orders
       foreign_key: sales_org_id
+    # [ORG-ALIGN-P1-1 2026-12-23] 组织负责人/版本/层级/调整单/安全映射全量删除限制
+    - table: org_role_assignments
+      foreign_key: org_id
+      message: 该组织仍被角色分派引用，请先结束分派后再删除
+    - table: org_entity_versions
+      foreign_key: org_id
+      message: 该组织存在历史版本记录，不可删除
+    - table: org_hierarchy_nodes
+      foreign_key: org_id
+      message: 该组织仍被组织层级版本引用，请先调整层级后再删除
+    - table: org_adjustment_items
+      foreign_key: target_id
+      message: 该组织仍被组织调整单明细引用，请先完成或作废调整单
+    - table: org_unit
+      foreign_key: security_org_id
+      message: 该安全组织仍被人事组织映射引用，请先调整映射后再删除
       message: 该组织被销售订单引用（销售组织），请先处理订单后再删除
   # [2026-10-22 补漏] org_functions 建表时未建到 orgs 的外键 ⇒ 删除组织不会清理职能行，
   #   会留下孤儿职能。而 party_internal 视图谓词是 EXISTS(org_functions ...) ⇒ 已删组织的
@@ -364,9 +386,12 @@ fields:
     deprecated_message: '层级已切换为 org_hierarchy_node + org_hierarchy_closure，parent_id 为投影，仅由 OrgHierarchyService 维护'
     projection_source:
       canonical_object: org_hierarchy_node
-      canonical_field: parent_id
+      canonical_field: parent_org_id
       writer: OrgHierarchyService
       mode: projection
+      canonical_filter:
+        org_entity: org
+        org_id: "$self.id"
     semantics:
       meaning: 上级组织引用
       parent_key: true
@@ -417,9 +442,6 @@ fields:
       clearable: true
 
   - id: manager_id
-    relation_exempt_reason: '废弃兼容投影，由 org_role_assignment 单一写手派生'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
     name: 管理员
     type: integer
     db_column: manager_id
@@ -438,6 +460,10 @@ fields:
       canonical_field: assignee_id
       writer: OrgRoleService
       mode: projection
+      canonical_filter:
+        role_code: "$policy.org_role_policy.manager_code"
+        org_entity: org
+        org_id: "$self.id"
     semantic_role: manager_projection
     semantics:
       meaning: 组织管理员
@@ -596,8 +622,17 @@ relations:
     target_field: id
     cardinality: "N:1"
     description: 上级组织引用（自引用层级；[FK 2026-10-08] 由展示语义升级为真外键；NULL=根组织）
-  # 注：manager_id 为已废弃死功能（[v088 2026-09-15 soft-delete Spec 19 M4]
-  # FR-011 过渡完成，零数据 / 无消费点，表单与详情均已下线）⇒ 刻意不建 FK。
+  # [ORG-ALIGN-P1-3 2026-12-23] manager_id 为 org_role_assignment 的只读投影（不建 DB FK，
+  # application 关系仅做运行期存在性校验；写路径仅 OrgRoleService）。
+  - id: org_to_manager
+    name: 组织管理员（投影）
+    type: reference
+    target: user
+    source_field: manager_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: "组织管理员兼容投影（canonical: org_role_assignment.assignee_id）"
 
 # 生命周期: 复用平台标准动作（蓝图 §5.4 最小约定 / D4 瞬时开关）
 #   inactive --activate--> active

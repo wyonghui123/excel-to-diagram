@@ -35,6 +35,22 @@ description: 员工薄主数据——person_profile 之上的雇佣关系（组�
 display_name_field: name
 tenancy: tenant
 aspects: [audit_aspect]
+# [ORG-ALIGN-P1-3 2026-12-23] 退场登记（mirror org_domain.yaml legacy_fields）
+legacy_registry:
+  - object: employee
+    field: manager_employee_id
+    canonical: assignment.manager_employee_id
+    mode: read_only_projection
+    removal_gate: 直属主管读取统一走主任职 assignment.manager_employee_id 且消费方归零
+    owner: EmployeeService
+
+parity_registry:
+  - name: employee_manager_projection_consistency
+    kind: sql
+    query: SELECT COUNT(*) FROM employees e WHERE e.manager_employee_id IS NOT NULL AND e.status='active' AND NOT EXISTS (SELECT 1 FROM assignment a WHERE a.employee_id=e.id AND a.assignment_type='primary' AND a.status='active' AND a.manager_employee_id=e.manager_employee_id)
+    owner: EmployeeService
+    threshold: 0
+    severity: error
 
 semantics:
   meaning: 雇佣关系（薄员工主数据）
@@ -257,6 +273,11 @@ fields:
       fieldGroup: 雇佣
       fieldGroupPosition: 50
 
+    projection_source:
+      canonical_object: employment
+      canonical_field: legal_entity_id
+      writer: EmployeeService
+      mode: projection
   - id: location_id
     name: 工作地点
     type: integer
@@ -572,6 +593,17 @@ fields:
       fieldGroup: 在职区间
       fieldGroupPosition: 130
 
+    deprecated: true
+    deprecated_since: 'v1.8'
+    deprecated_message: '直属主管 canonical=assignment.manager_employee_id（主职）；employee.manager_employee_id 仅只读投影，不得写入组织负责人/岗位汇报线'
+    projection_source:
+      canonical_object: assignment
+      canonical_field: manager_employee_id
+      writer: EmployeeService
+      mode: projection
+      canonical_filter:
+        assignment_type: primary
+        status: active
   - id: created_at
     name: 创建时间
     type: datetime
@@ -637,6 +669,8 @@ relations:
     target_field: id
     cardinality: N:1
     description: 雇佣组织引用（必填；真外键）
+    target_constraint: {field: org_kind, value: legal_entity}
+    enforcement: database
   - id: employee_to_location
     name: 工作地点
     type: reference
@@ -679,7 +713,7 @@ guards:
   - name: org_projection_readonly
     actions: [crud_create, crud_update]
     params:
-      fields: [position_id]
+      fields: [position_id, manager_employee_id]
       writer: EmployeeService
 
 ui_view_config:
@@ -750,14 +784,14 @@ ui_view_config:
           - fields: [person_profile_id, user_id]
       - title: 雇佣
         columns:
-          - fields: [org_id, location_id]
+          - fields: [{field: org_id, readonly: true}, location_id]
           - fields: [position, job_grade]
           - fields: [employment_type, supplier_party_id]
           - fields: [status]
       - title: 在职区间
         columns:
           - fields: [hire_date, work_start_date, termination_date]
-          - fields: [manager_employee_id]
+          - fields: [{field: manager_employee_id, readonly: true}]
   detail:
     layout: tabs
     title: 员工 详情

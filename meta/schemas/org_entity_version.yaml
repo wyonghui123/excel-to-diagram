@@ -77,9 +77,6 @@ fields:
       filterable: true
 
   - id: org_id
-    relation_exempt_reason: '历史版本快照列（记录调整时 org 值），无 FK 约束'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
     name: 组织ID
     type: integer
     db_column: org_id
@@ -209,11 +206,19 @@ fields:
       meaning: 组织启用状态快照
 
   - id: manager_ref
+    relation_exempt_reason: '历史负责人只读快照（org_role_assignment 区间回放），不参与实时引用校验，不得反推当前负责人'
+    relation_exempt_owner: domain-owner
+    relation_exempt_expiry: '2027-06-30'
+    snapshot_source:
+      object: org_role_assignment
+      field: assignee_id
+      via: org_entity+org_id
+      sync: snapshot
     name: 负责人快照
     type: integer
     db_column: manager_ref
     nullable: true
-    description: 版本内负责人快照（orgs.manager_id / org_unit.manager_employee_id 投影源）
+    description: 版本内负责人只读快照（由 org_role_assignment 历史区间派生，不得反推当前负责人）
     semantics:
       meaning: 负责人快照
 
@@ -262,6 +267,33 @@ relations:
     target_field: id
     cardinality: N:1
     description: 版本来源调整单（可空，初始版本为空）
+  # [ORG-ALIGN-P1-4] 历史版本多态组织主体引用（org_entity 判别，application）
+  - id: entity_version_to_org
+    name: 组织实体（org）
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    discriminator: {field: org_entity, value: org}
+    description: org_entity=org 时 org_id 指向 orgs.id
+  - id: entity_version_to_org_unit
+    name: 组织实体（org_unit）
+    type: reference
+    target: org_unit
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    discriminator: {field: org_entity, value: org_unit}
+    description: org_entity=org_unit 时 org_id 指向 org_units.id
+
+write_owners:
+  - table: org_entity_versions
+    owner: OrgAdjustmentService
+    entrypoints: [OrgAdjustmentService, OrgHierarchyService]
+    readonly: true
 
 ui_view_config:
   skip_auto_menu: true

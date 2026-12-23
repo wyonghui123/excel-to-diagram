@@ -139,7 +139,7 @@ fields:
     type: integer
     db_column: org_unit_id
     required: true
-    description: 用人组织单元（组织域直接口径）
+    description: 用人组织作用域（历史字段名 org_unit_id，实际对应 orgs.id；组织域直接口径）
     semantics:
       meaning: 组织引用
       display:
@@ -175,6 +175,7 @@ fields:
       fieldGroup: 基本信息
       fieldGroupPosition: 30
 
+    semantic_role: org_scope
   - id: job_title
     name: 职位名称
     type: string

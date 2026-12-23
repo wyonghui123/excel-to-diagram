@@ -285,9 +285,7 @@ fields:
   # SAP Storage Location 挂 Plant 的口径）。空值 = 共享 / 未归属，
   # 调拨与收货的库位归属校验据此放行（见 transfer_order_guard / receipt_service）。
   - id: org_id
-    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
+    semantic_role: org_scope
     name: 所属组织
     type: integer
     db_column: org_id
@@ -835,6 +833,15 @@ relations:
     merge_policy: redirect
     cardinality: N:1
     description: 供应商地点归属伙伴（仅 supplier_site 使用；展示面走 party_archive）
+  - id: location_to_org
+    name: 归属组织
+    type: reference
+    target: org
+    source_field: org_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 归属组织（orgs.id；组织相关引用，application 不新增 DB FK）
 
 ui_view_config:
   showChangeHistory: true

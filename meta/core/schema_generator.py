@@ -844,6 +844,9 @@ class SchemaGenerator:
         """生成外键约束（REL-C-12：只读声明真源，禁止写死语义/回退命名）。"""
         if getattr(relation, "enforcement", "database") != "database":
             return None  # application / virtual 关系不生成 DB FK
+        # [ORG-ALIGN-P0-1] 多态判别关系由应用层守卫校验，不生成伪 FK
+        if getattr(relation, "discriminator", None):
+            return None
         if relation.cardinality not in ["N:1", "1:1"]:
             return None
         # [REL-C 2026-12-23] 禁止静默回退 {target_object}_id：必须显式声明 source_field

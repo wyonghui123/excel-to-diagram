@@ -12,6 +12,14 @@ tenancy: tenant
 description: 员工在岗位 / 组织上的任职记录（HCM），支持一手多岗与生效区间
 display_name_field: legacy_position_title
 
+parity_registry:
+  - name: assignment_position_org_unit_consistency
+    kind: sql
+    query: SELECT COUNT(*) FROM assignment a JOIN position p ON p.id=a.position_id WHERE p.org_unit_id IS NOT NULL AND a.org_unit_id <> p.org_unit_id
+    owner: AssignmentService
+    threshold: 0
+    severity: error
+
 semantics:
   category: relationship
   meaning: 任职
@@ -53,6 +61,7 @@ fields:
     required: true
     description: 任职所属人事组织（org_units.id）
 
+    semantic_role: home_org_unit
   - id: manager_employee_id
     name: 汇报对象
     type: integer
@@ -183,3 +192,49 @@ actions: []
 
 ui_view_config:
   skip_auto_menu: true
+
+write_owners:
+  - table: assignment
+    owner: AssignmentService
+    entrypoints: [AssignmentService, EmployeeService]
+    readonly: false
+
+relations:
+
+  # [ORG-ALIGN-P1-2 2026-12-23] 任职关系完整性（application，不新增 DB FK）
+  - id: assignment_to_employment
+    name: 所属雇佣关系
+    type: reference
+    target: employment
+    source_field: employment_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 任职所属雇佣关系（employments.id）
+  - id: assignment_to_position
+    name: 岗位
+    type: reference
+    target: position
+    source_field: position_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 任职岗位（positions.id，可空）
+  - id: assignment_to_org_unit
+    name: 所属人事组织
+    type: reference
+    target: org_unit
+    source_field: org_unit_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 任职所属人事组织（org_units.id）
+  - id: assignment_to_manager_employee
+    name: 直接汇报人
+    type: reference
+    target: employee
+    source_field: manager_employee_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 直接汇报人员工（employees.id；人员直属主管 canonical）

@@ -160,7 +160,7 @@ def test_org_l8_exemptions_migrated_to_field_reasons():
     assert not hasattr(metadata_model_lint, 'STATE_MACHINE_EXEMPT')
     result = metadata_model_lint.run_lint()
     assert result['ok'] is True
-    assert result['summary']['exemptions'].get('L-M8') == 18
+    assert result['summary']['exemptions'].get('L-M8') == 11
     assert result['summary']['exemptions'].get('L-M4') == 9
     assert result['summary']['exemptions'].get('L-M5') == 3
     assert all(str(item.get('reason') or '').strip()

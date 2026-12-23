@@ -9,6 +9,14 @@ tenancy: tenant
 description: 岗位主数据（HCM），任职与权限集绑定的锚点
 display_name_field: title
 
+parity_registry:
+  - name: position_reporting_projection_consistency
+    kind: sql
+    query: SELECT COUNT(*) FROM position p WHERE p.reports_to_position_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM position_hierarchy_edges e WHERE e.position_id=p.id AND e.hierarchy_type_code='reports_to' AND e.reports_to_position_id=p.reports_to_position_id)
+    owner: PositionHierarchyService
+    threshold: 0
+    severity: error
+
 semantics:
   category: core_entity
   meaning: 岗位
@@ -55,24 +63,28 @@ fields:
     description: 岗位名称
 
   - id: org_unit_id
-    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
     name: 所属人事组织
     type: integer
     db_column: org_unit_id
     required: true
     description: 所属人事组织（org_units.id）
 
+    semantic_role: home_org_unit
   - id: reports_to_position_id
-    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
     name: 汇报岗位
     type: integer
     db_column: reports_to_position_id
     description: 直接汇报岗位 ID（顶层为空）
 
+    semantic_role: position_reporting_projection
+    projection_source:
+      canonical_object: position_hierarchy_edge
+      canonical_field: reports_to_position_id
+      writer: PositionHierarchyService
+      mode: projection
+      canonical_filter:
+        hierarchy_type_code: "$policy.position_hierarchy_policy.primary_code"
+        position_id: "$self.id"
   - id: job_family_code
     name: 职位族
     type: string
@@ -208,3 +220,32 @@ master_data_profile:
   domain: organization
   owner: masterdata.organization
   sharing: tenant
+
+relations:
+
+  # [ORG-ALIGN-P1-2/3 2026-12-23] 人事岗位组织与汇报线投影关系（application，不生成 DDL FK）
+  - id: position_to_org_unit
+    name: 所属人事组织
+    type: reference
+    target: org_unit
+    source_field: org_unit_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 所属人事组织（org_units.id）
+  - id: position_to_reports_to_position
+    name: 汇报上级岗位（投影）
+    type: reference
+    target: position
+    source_field: reports_to_position_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: "直接汇报岗位投影（canonical: position_hierarchy_edge.reports_to_position_id）"
+
+guards:
+  - name: org_projection_readonly
+    actions: [crud_create, crud_update]
+    params:
+      fields: [reports_to_position_id]
+      writer: PositionHierarchyService

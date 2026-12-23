@@ -814,6 +814,8 @@ class MetaRelation:
     enforcement: str = "database"
     role_constraint: Optional[Dict[str, Any]] = None
     target_constraint: Optional[Dict[str, Any]] = None
+    # [ORG-ALIGN-P0-1 2026-12-23] 多态关系判别器 {field: 源字段, value: 判别值}
+    discriminator: Optional[Dict[str, Any]] = None
     merge_policy: str = ""
     merge_exempt_reason: str = ""
     # [REL-C 2026-12-23] 删除行为规范值（set_null/restrict/cascade）

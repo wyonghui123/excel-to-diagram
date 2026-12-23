@@ -264,6 +264,12 @@ indexes:
   - fields: [hierarchy_type_code, effective_from]
     name: idx_position_hierarchy_edge_type
 
+write_owners:
+  - table: position_hierarchy_edges
+    owner: PositionHierarchyService
+    entrypoints: [PositionHierarchyService]
+    readonly: false
+
 relations:
   - id: edge_to_position
     name: 下属岗位
