@@ -13,30 +13,32 @@
 - [主数据单一事实修复（B1 正确性批次）](spec-masterdata-ssot-b1-correctness-2026-12-23.md) · 414 行 · 2026-12-23
 - [主数据对象模型单一事实实施规格（Domain SSOT，2026-12-22）](spec-masterdata-domain-ssot-2026-12-22.md) · 516 行 · 2026-12-23
 - [物品/产品边界与多态 location 对齐规格（细化）](spec-item-product-boundary-location-2026-12-23.md) · 592 行 · 2026-12-23
-- [L23 B–F 治理变更执行协议与 Agent 原生能力细化规格（2026-12-21）](spec-governance-agent-native-execution-2026-12-21.md) · 518 行 · 2026-12-23
 - [DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）](spec-doc-flow-reversal-return-2026-12-22.md) · 1025 行 · 2026-12-23
-- [DocFlow 元数据驱动与平台能力补齐细化规格（2026-12-22）](spec-doc-flow-metadata-platform-2026-12-22.md) · 498 行 · 2026-12-23
+- [规格：单据头 → 行追溯（方案 B）+ aggregate_root 聚合根派生](spec-doc-flow-header-trace-2026-11-12.md) — P0 · 391 行 · 2026-12-23
 - [研究：组织关系对齐 —— 头部产品对标（2026-12-23）](research-org-relation-alignment-head-products-2026-12-23.md) · 176 行 · 2026-12-23
 - [研究：主数据引用目标治理与反向交易依赖 —— 头部产品对标（2026-12-23）](research-masterdata-target-governance-head-products-2026-12-23.md) · 197 行 · 2026-12-23
 - [头部产品研究：物品/产品边界与多态 location（2026-12-23）](research-item-product-location-head-products-2026-12-23.md) · 131 行 · 2026-12-23
-- [DocFlow S8 评估备忘：尾差 / 单位换算与 translator / 集团组织作用域 / 全链路可视化](research-doc-flow-s8-evaluation-2026-12-22.md) · 98 行 · 2026-12-23
-- [头部 ERP 推拉生单 / 追加来源 / 拆单分组交互研究（2026-12-22）](research-doc-flow-push-pull-ux-2026-12-22.md) · 93 行 · 2026-12-23
 - [头部产品调研：跨系统 / 跨租户部署下的 DocFlow 方案（能力 · 约束 · 范畴 · 交互 · 展示）](research-doc-flow-cross-boundary-2026-12-23.md) · 247 行 · 2026-12-23
-- [DocFlow `create_from_*` 盘点与 CAP-10 试点（L25 S6）](research-doc-flow-create-from-inventory-2026-12-22.md) · 76 行 · 2026-12-23
-- [DocFlow 元数据驱动与平台能力补齐实施计划与任务拆解（2026-12-22）](plan-doc-flow-metadata-platform-2026-12-22.md) · 275 行 · 2026-12-23
 - [跨系统 / 跨租户 DocFlow 实现方案细化（单一事实 + 元数据模型驱动审视）](plan-doc-flow-cross-boundary-2026-12-23.md) · 202 行 · 2026-12-23
 - [组织域统一模型实施规格（OD-P0 ~ OD-P4）](spec-org-domain-unification-2026-12-18.md) · 1144 行 · 2026-12-22
 - [主数据身份与角色模型单一事实规格（Identity & Role SSOT，2026-12-22）](spec-masterdata-identity-role-ssot-2026-12-22.md) · 729 行 · 2026-12-22
 - [企业级主数据治理与跨域边界实施规格（EM-P0 / EM-P1）](spec-masterdata-enterprise-followup-2026-12-18.md) · 696 行 · 2026-12-22
+- [单据流单一事实模型规格（DOC_FLOW Single-Fact Model）](spec-doc-flow-single-fact-model-2026-11-05.md) — 提案（待评审） · 415 行 · 2026-12-22
+- [DocFlow 元数据驱动与平台能力补齐细化规格（2026-12-22）](spec-doc-flow-metadata-platform-2026-12-22.md) · 498 行 · 2026-12-22
 - [研究：项目管理（PS）主数据与治理 —— 头部产品对比](research-ps-masterdata-head-products-2026-12-21.md) · 190 行 · 2026-12-22
 - [研究：主数据身份与角色分层 —— 头部产品对标（2026-12-22）](research-masterdata-identity-role-head-products-2026-12-22.md) · 303 行 · 2026-12-22
+- [DocFlow S8 评估备忘：尾差 / 单位换算与 translator / 集团组织作用域 / 全链路可视化](research-doc-flow-s8-evaluation-2026-12-22.md) · 98 行 · 2026-12-22
+- [头部 ERP 推拉生单 / 追加来源 / 拆单分组交互研究（2026-12-22）](research-doc-flow-push-pull-ux-2026-12-22.md) · 93 行 · 2026-12-22
+- [DocFlow `create_from_*` 盘点与 CAP-10 试点（L25 S6）](research-doc-flow-create-from-inventory-2026-12-22.md) · 76 行 · 2026-12-22
+- [DocFlow 元数据驱动与平台能力补齐实施计划与任务拆解（2026-12-22）](plan-doc-flow-metadata-platform-2026-12-22.md) · 275 行 · 2026-12-22
 - [交易业务数据通用治理与智能体原生门禁实施规格（TBG-P0 / TBG-P1，2026-12-21）](spec-transaction-governance-2026-12-21.md) · 703 行 · 2026-12-21
 - [Spec：多租户 SaaS Transport 控制面与 AI Agent 治理能力细化方案（2026-12-20）](spec-saas-transport-agent-governance-2026-12-20.md) · 1319 行 · 2026-12-21
 - [质量模块 · 主数据启用与治理实施规格（实施规格 v1.2，2026-12-20）](spec-quality-master-data-2026-12-20.md) · 963 行 · 2026-12-21
+- [Spec：多分层配置交付与 AI Coding 迭代细化方案（2026-12-19）](spec-layered-config-delivery-ai-coding-2026-12-19.md) · 856 行 · 2026-12-21
+- [L23 B–F 治理变更执行协议与 Agent 原生能力细化规格（2026-12-21）](spec-governance-agent-native-execution-2026-12-21.md) · 518 行 · 2026-12-21
 - [交易业务数据治理研究与缺口清单（v1.0，2026-12-21）](research-transaction-data-governance-2026-12-21.md) · 324 行 · 2026-12-21
 - [供应链 · 销售相关主数据规格与实现方案（P0 真源回补 · P1 供应商物料信息记录与采购单位默认列）](spec-scm-sales-master-data-2026-12-19.md) · 735 行 · 2026-12-20
 - [Spec：规则模型演进（模型契约 · 条件 AST · 决策表 · 命名决策）](spec-rule-model-evolution-2026-12-18.md) · 2055 行 · 2026-12-20
-- [Spec：多分层配置交付与 AI Coding 迭代细化方案（2026-12-19）](spec-layered-config-delivery-ai-coding-2026-12-19.md) · 856 行 · 2026-12-20
 - [设备在保判定与提示（P2-16 细化方案）](spec-equipment-warranty-in-coverage-2026-12-20.md) · 482 行 · 2026-12-20
 - [设备装配 BOM（as-maintained）启用规格（实施规格 v1.0，2026-12-20）](spec-equipment-bom-2026-12-20.md) · 389 行 · 2026-12-20
 - [质量模块 · 主数据研究（研究 v1.0，2026-12-20）](research-quality-master-data-2026-12-20.md) · 161 行 · 2026-12-20
@@ -373,7 +375,6 @@
 - [平台级附件对象 Spec（Platform-level Attachment）](spec-platform-attachment-2026-11-13.md) · 2209 行 · 2026-11-14
 - [Spec：统一错误 / 告警 / 可观测体系（Error & Warning Framework）](spec-error-warning-framework-2026-11-14.md) · 656 行 · 2026-11-14
 - [Spec: UI 层业务逻辑下沉 — 2026-11 通盘审查增量实施计划](spec-ui-logic-sinkdown-plan-2026-11-13.md) · 1130 行 · 2026-11-13
-- [规格：单据头 → 行追溯（方案 B）+ aggregate_root 聚合根派生](spec-doc-flow-header-trace-2026-11-12.md) — P0 · 391 行 · 2026-11-12
 - [Spec：业务对象关系元模型（单一事实规范）](spec-bo-relation-metamodel-single-fact-2026-11-12.md) · 533 行 · 2026-11-12
 - [元数据驱动后端服务架构研究 — 对标七大产品 + AI Coding 场景](spec-metadata-driven-backend-research.md) · 607 行 · 2026-11-11
 - [规格：端到端转单统一接入 DOC_FLOW（Copy Control）](spec-doc-flow-end-to-end-2026-11-05.md) — 阶段 · 696 行 · 2026-11-11
@@ -385,7 +386,6 @@
 - [Wave C 决策项外部 ERP 对标研究](research-wave-c-decisions-2026-11-10.md) · 238 行 · 2026-11-10
 - [销售开票对象模型细化（Sales Order Billing）](spec-sales-order-billing-object-model-2026-11-07.md) · 4227 行 · 2026-11-09
 - [逆向能力平台化规格（Reversal Platform）](spec-reversal-platform-2026-11-06.md) — 提案（待评审） · 1036 行 · 2026-11-09
-- [单据流单一事实模型规格（DOC_FLOW Single-Fact Model）](spec-doc-flow-single-fact-model-2026-11-05.md) — 提案（待评审） · 415 行 · 2026-11-09
 - [研究：SAP S/4HANA 库存物料分类账（Material Ledger）](research-sap-s4-material-ledger-2026-11-06.md) · 170 行 · 2026-11-09
 - [研究：Oracle Fusion Cloud 库存与成本模型（Inventory / Cost Management）](research-oracle-fusion-inventory-costing-2026-11-06.md) · 162 行 · 2026-11-09
 - [Oracle Fusion 开票与更正深度研究（2026-11-09）](research-fusion-billing-deep-dive-2026-11-09.md) — Pending · 230 行 · 2026-11-09
@@ -753,7 +753,7 @@
 
 ## spec-tenant-pg-rls-2026-12-16 (6)
 
-- [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 1179 行 · 2026-12-21
+- [全量测试套件 PG 适配改造清单（基础设施 → 写法 → 套件）](spec-tenant-pg-rls-2026-12-16/plan-full-suite-pg-adaptation-2026-12-18.md) — 草案（调研完成 · 1221 行 · 2026-12-23
 - [Spec：PostgreSQL + RLS FORCE 迁移与租户护栏收敛（路线 B）](spec-tenant-pg-rls-2026-12-16/spec.md) · 636 行 · 2026-12-17
 - [多 DB 兼容方案研究（SQLite + PostgreSQL 双后端过渡期）（2026-12-16）](spec-tenant-pg-rls-2026-12-16/research-multi-db-compat-2026-12-16.md) · 94 行 · 2026-12-17
 - [头部产品「拓扑 → 部署架构 → 持续运营」基础设施研究（2026-12-17）](spec-tenant-pg-rls-2026-12-16/research-head-products-dev-ops-infra-2026-12-17.md) · 357 行 · 2026-12-17

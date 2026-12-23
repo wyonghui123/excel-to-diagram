@@ -1904,10 +1904,13 @@ def test_transport_execution_cross_tenant_isolated(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_import_staging_cross_tenant_isolated(tmp_path):
+    from datetime import datetime, timedelta
     from openpyxl import Workbook
     from meta.services.import_staging_service import ImportStagingService
 
     ds = _ds(tmp_path, 'import_staging_tenant.db')
+    recent_at = (datetime.now() - timedelta(days=1)).strftime(
+        '%Y-%m-%d %H:%M:%S')
     with ds.transaction():
         ds.execute(
             'CREATE TABLE import_staging_rows (id INTEGER PRIMARY KEY, '
@@ -1919,11 +1922,11 @@ def test_import_staging_cross_tenant_isolated(tmp_path):
         ds.execute(
             "INSERT INTO import_staging_rows (id, batch_no, object_type, row_no, "
             "raw_payload, status, created_at, tenant_id) VALUES "
-            "(1, 'STG-T1', 'item', 1, '{}', 'pending', '2026-12-15 10:00:00', 1)")
+            "(1, 'STG-T1', 'item', 1, '{}', 'pending', ?, 1)", (recent_at,))
         ds.execute(
             "INSERT INTO import_staging_rows (id, batch_no, object_type, row_no, "
             "raw_payload, status, created_at, tenant_id) VALUES "
-            "(2, 'STG-T1', 'item', 2, '{}', 'pending', '2026-12-15 10:00:00', 1)")
+            "(2, 'STG-T1', 'item', 2, '{}', 'pending', ?, 1)", (recent_at,))
         ds.execute(
             "INSERT INTO import_staging_rows (id, batch_no, object_type, row_no, "
             "raw_payload, status, created_at, tenant_id) VALUES "
@@ -1932,7 +1935,7 @@ def test_import_staging_cross_tenant_isolated(tmp_path):
         ds.execute(
             "INSERT INTO import_staging_rows (id, batch_no, object_type, row_no, "
             "raw_payload, status, created_at, tenant_id) VALUES "
-            "(4, 'STG-T1', 'item', 1, '{}', 'pending', '2026-12-15 10:00:00', 2)")
+            "(4, 'STG-T1', 'item', 1, '{}', 'pending', ?, 2)", (recent_at,))
         ds.execute(
             "INSERT INTO import_staging_rows (id, batch_no, object_type, row_no, "
             "raw_payload, status, created_at, tenant_id) VALUES "
@@ -3378,10 +3381,12 @@ def test_fulfillment_order_line_cross_tenant_isolated(tmp_path):
 # B36 RetailTransactionService
 # ---------------------------------------------------------------------------
 
-def test_retail_transaction_cross_tenant_isolated(tmp_path):
+def test_retail_transaction_cross_tenant_isolated(tmp_path, monkeypatch):
     from meta.services.retail_common import RetailError
     from meta.services.retail_transaction_service import RetailTransactionService
 
+    # 精简夹具故意缺 promotion_rules 表，验证兼容模式 fail-open 语义
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
     ds = _ds(tmp_path, 'retail_txn_tenant.db')
     with ds.transaction():
         ds.execute(
@@ -4919,6 +4924,7 @@ def test_receipt_actions_cross_tenant_isolated(tmp_path, monkeypatch):
 def test_receipt_cancel_reverse_cross_tenant_isolated(tmp_path, monkeypatch):
     # PG profile 默认 TENANT_REQUIRE_CONTEXT=1；本用例验证无上下文按默认租户 1 收敛
     monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
     from meta.services.receipt.cancel_reverse_mixin import (
         ReceiptCancelReverseMixin)
 
@@ -6755,7 +6761,11 @@ def test_quality_inspection_service_cross_tenant_isolated(tmp_path, monkeypatch)
             'characteristic_id INTEGER, target_value REAL, lower_limit REAL, '
             'upper_limit REAL, uom_id INTEGER, '
             'is_required INTEGER DEFAULT 0, '
-            'tenant_id INTEGER NOT NULL DEFAULT 1)')
+            'tenant_id INTEGER NOT NULL DEFAULT 1, '
+            'sampling_method TEXT, sample_size INTEGER, '
+            'sample_qty_per_unit REAL, sampling_percentage REAL, '
+            'sampling_standard_code TEXT, sampling_standard_edition TEXT, '
+            'inspection_level TEXT, aql REAL)')
         ds.execute(
             'CREATE TABLE inspection_characteristics ('
             'id INTEGER PRIMARY KEY, code TEXT, name TEXT, data_type TEXT, '
@@ -6798,7 +6808,9 @@ def test_quality_inspection_service_cross_tenant_isolated(tmp_path, monkeypatch)
             "(11, 'C1', '外观', 'boolean', 'major', NULL, NULL, NULL, NULL, 1), "
             "(22, 'C2', '外观', 'boolean', 'major', NULL, NULL, NULL, NULL, 2)")
         ds.execute(
-            "INSERT INTO inspection_plan_lines VALUES "
+            "INSERT INTO inspection_plan_lines "
+            "(id, plan_id, line_no, characteristic_id, target_value, "
+            "lower_limit, upper_limit, uom_id, is_required, tenant_id) VALUES "
             "(101, 1, 1, 11, NULL, NULL, NULL, NULL, 1, 1), "
             "(202, 2, 1, 22, NULL, NULL, NULL, NULL, 1, 2)")
         ds.execute(
@@ -8326,11 +8338,13 @@ def test_access_audit_query_cross_tenant_isolated(tmp_path):
 # B114 OrgContextResolver
 # ---------------------------------------------------------------------------
 
-def test_org_context_resolver_cross_tenant_isolated(tmp_path):
+def test_org_context_resolver_cross_tenant_isolated(tmp_path, monkeypatch):
     from meta.services.org_context_resolver import (
         OrgContextResolver, OrgNotResolved,
     )
 
+    # 精简夹具未建 sales_orders 表，验证兼容模式缺表回退语义
+    monkeypatch.setenv('TENANT_GUARD_STRICT', '0')
     ds = _ds(tmp_path, 'org_context_resolver_tenant.db')
     with ds.transaction():
         ds.execute('CREATE TABLE projects (id INTEGER PRIMARY KEY, '

@@ -179,6 +179,7 @@ def _names(ds):
 
 def test_explicit_tenant_id_is_none_without_context(monkeypatch):
     monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
     assert explicit_tenant_id() is None
     # 兼容：旧调用仍回落默认租户 1
     assert current_tenant_id() == 1
@@ -261,6 +262,7 @@ def test_fallback_probe_records_call_site(monkeypatch):
 
     monkeypatch.delenv('TENANT_FALLBACK_PROBE', raising=False)
     monkeypatch.delenv('TENANT_REQUIRE_CONTEXT', raising=False)
+    monkeypatch.delenv('TENANT_GUARD_STRICT', raising=False)
     reset_fallback_stats()
     assert current_tenant_id() == 1
     stats = get_fallback_stats()

@@ -37,6 +37,8 @@ PLATFORM_VIEWS = frozenset({"v_audit_all"})
 
 # 其余全部业务/身份/平台能力运行表：P1 迁移统一加 tenant_id 并回填 1。
 LEGACY_TENANT_TABLES = frozenset({
+    "_sequences",
+    "access_audit_logs",
     "addresses",
     "adjustments",
     "allocation_results",
@@ -91,6 +93,7 @@ LEGACY_TENANT_TABLES = frozenset({
     "demand_allocations",
     "demand_trace_links",
     "divisions",
+    "doc_flow_edges",
     "document_hu_links",
     "document_serial_links",
     "employee_data_scopes",
@@ -142,6 +145,7 @@ LEGACY_TENANT_TABLES = frozenset({
     "party_groups",
     "party_relations",
     "party_tax_registrations",
+    "payment_allocations",
     "payment_term_lines",
     "payment_terms",
     "person_profiles",

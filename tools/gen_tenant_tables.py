@@ -50,6 +50,10 @@ LEGACY_WITHOUT_SCHEMA_REASONS = {
     'migration_profiles': 'v0 遗留表，无 schema yaml，待补声明（保留 tenant_id 过滤）',
     'org_permission_sets': '运行期关联表（init_auth_tables/ensure 建表），无 schema yaml，保留 tenant_id 过滤',
     'user_permission_sets': '运行期关联表（init_auth_tables/ensure 建表），无 schema yaml，保留 tenant_id 过滤',
+    '_sequences': '运行期序列表（NumberSequenceEngine 建表），无 schema yaml，保留 tenant_id 过滤',
+    'access_audit_logs': '运行期访问审计表（v464 建表），无 schema yaml，保留 tenant_id 过滤',
+    'doc_flow_edges': '运行期单据流边表（ensure 建表），无 schema yaml，保留 tenant_id 过滤',
+    'payment_allocations': '运行期预留核销表（服务 fail-open 读取），无 schema yaml，保留 tenant_id 过滤',
 }
 
 HEADER = '''# -*- coding: utf-8 -*-

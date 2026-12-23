@@ -166,6 +166,11 @@ def _install_tables(conn):
         apply_closed_status(conn)
         apply_received_date_column(conn)
         apply_custodian_schema(conn)
+    for _tenant_table in (TX_TABLE, BAL_TABLE):
+        if 'tenant_id' not in _columns(conn, _tenant_table):
+            conn.execute(
+                'ALTER TABLE %s ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1'
+                % _tenant_table)
 
 
 def _seed_types(conn):

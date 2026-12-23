@@ -1,7 +1,7 @@
 {
   "_note": "raw SQL 租户护栏基线账本（append-only）。每次调低基线追加一条；任何字段只允许持平或下降，test_baseline_ledger_never_increases 会拒绝抬高。唯一例外：带 rebaseline=true 的条目表示统计口径变更后的一次性重算（必须写 reason），此后仍只降不升。",
   "_fingerprint_note": "tenant_scope_fingerprint = sha256(TENANT_SCOPED_TABLES 排序后按换行拼接)。该值只允许随 rebaseline 条目一起更新，用于拦截 schema/tenancy 变更导致的口径静默漂移。",
-  "tenant_scope_fingerprint": "70bb51dfe8156a5e58cc0887d58d16fc6f138c9a8f87ec63af454528006d5232",
+  "tenant_scope_fingerprint": "08ce7e587c5a238abd60067eacc658e71255122e101cb507578b3f56df13ee8c",
   "series": {
     "business": [
       {
@@ -139,7 +139,7 @@
         "dynamic": 432,
         "write": 185,
         "rebaseline": true,
-        "reason": "合并 main 到 agent/mgi-impl：合入主数据目标治理/关系去重等变更，新增 promotion_rule_bindings / qualification_categories 两张租户表使集合口径变化；同步收口 guard_registry / master_data_merge / collab_identity / masterdata_snapshot_service / pii_backfill_service 的新增裸 SQL 与动态表名，按新口径重算指纹（基线数值未抬高）",
+        "reason": "合并 main 到 agent/mgi-impl：合入主数据目标治理/关系去重等变更，新增 promotion_rule_bindings / qualification_categories 两张租户表使集合口径变化；同步收口 guard_registry / master_data_merge / collab_identity / masterdata_snapshot_service / pii_backfill_service 的新增裸 SQL 与动态表名，按新口径重算指纹（基线数值未抬高）；并合入 main 最新 P2 批 82/83 后重算指纹",
         "approval": "PM 授权：合并 main 到 agent/mgi-impl（2026-12-23 会话继续执行指令）",
         "owner": "masterdata 集成会话",
         "expires_at": "2027-06-30"
@@ -281,7 +281,7 @@
         "dynamic": 315,
         "write": 56,
         "rebaseline": true,
-        "reason": "合并 main 到 agent/mgi-impl：合入主数据目标治理/关系去重等变更，新增 promotion_rule_bindings / qualification_categories 两张租户表使集合口径变化；同步收口 guard_registry / master_data_merge / collab_identity / masterdata_snapshot_service / pii_backfill_service 的新增裸 SQL 与动态表名，按新口径重算指纹（基线数值未抬高）",
+        "reason": "合并 main 到 agent/mgi-impl：合入主数据目标治理/关系去重等变更，新增 promotion_rule_bindings / qualification_categories 两张租户表使集合口径变化；同步收口 guard_registry / master_data_merge / collab_identity / masterdata_snapshot_service / pii_backfill_service 的新增裸 SQL 与动态表名，按新口径重算指纹（基线数值未抬高）；并合入 main 最新 P2 批 82/83 后重算指纹",
         "approval": "PM 授权：合并 main 到 agent/mgi-impl（2026-12-23 会话继续执行指令）",
         "owner": "masterdata 集成会话",
         "expires_at": "2027-06-30"
@@ -305,7 +305,7 @@
         "dynamic": 0,
         "write": 0,
         "rebaseline": true,
-        "reason": "合并 main 到 agent/mgi-impl：合入主数据目标治理/关系去重等变更，新增 promotion_rule_bindings / qualification_categories 两张租户表使集合口径变化；同步收口 guard_registry / master_data_merge / collab_identity / masterdata_snapshot_service / pii_backfill_service 的新增裸 SQL 与动态表名，按新口径重算指纹（基线数值未抬高）",
+        "reason": "合并 main 到 agent/mgi-impl：合入主数据目标治理/关系去重等变更，新增 promotion_rule_bindings / qualification_categories 两张租户表使集合口径变化；同步收口 guard_registry / master_data_merge / collab_identity / masterdata_snapshot_service / pii_backfill_service 的新增裸 SQL 与动态表名，按新口径重算指纹（基线数值未抬高）；并合入 main 最新 P2 批 82/83 后重算指纹",
         "approval": "PM 授权：合并 main 到 agent/mgi-impl（2026-12-23 会话继续执行指令）",
         "owner": "masterdata 集成会话",
         "expires_at": "2027-06-30"
