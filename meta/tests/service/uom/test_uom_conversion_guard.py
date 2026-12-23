@@ -551,8 +551,11 @@ class TestItemLevels:
         svc = self._svc(_conv_rows((5, 1, 10)))
         assert svc.validate_item_levels(1, level_no, factor) is None
 
-    def test_query_failure_fails_open(self):
-        assert self._svc(None).validate_item_levels(1, 1, 10) is None
+    def test_query_failure_fails_closed(self):
+        # [B1-5a 2026-12-23] 查询失败 fail-closed：抛 MASTER_DATA_GUARD_UNAVAILABLE
+        with pytest.raises(UomConversionGuardError) as exc_info:
+            self._svc(None).validate_item_levels(1, 1, 10)
+        assert exc_info.value.rule == 'MASTER_DATA_GUARD_UNAVAILABLE'
 
 
 class _RaisingDS:

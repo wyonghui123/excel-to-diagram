@@ -18,6 +18,9 @@
 id: purchase_pricing_determination
 name: 采购定价确定规则
 table_name: purchase_pricing_determinations
+# [B1-5b 2026-12-23] 显式租户分类：v179 历史表无 tenant_id，与 tenancy.PLATFORM_TABLES 口径对齐
+tenancy: exempt
+tenancy_reason: "v179 历史表无 tenant_id（租户化列入 P2，spec-scm-sales-master-data-2026-12-19.md §5.7）"
 description: 采购定价确定规则——按采购组织 / 单据类型 / 供应商 / 基准日决定采购价目表
 display_name_field: code
 aspects: [audit_aspect]

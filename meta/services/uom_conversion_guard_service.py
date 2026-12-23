@@ -641,18 +641,22 @@ class UomConversionGuardService:
     def _tenant_scoped_one(self, sql: str, params: list) -> Optional[Dict[str, Any]]:
         try:
             rows = tenant_scoped_query(self.ds, sql, params)
-        except Exception as e:  # 查询失败 → fail-open（不阻断正常写入）
-            logger.warning(f'[uom_conversion_guard] 查询失败: {e}')
-            return None
+        except Exception as e:  # [B1-5a] 查询失败 → fail-closed（阻断写入）
+            logger.error(f'[uom_conversion_guard] 查询失败: {e}')
+            raise UomConversionGuardError(
+                '主数据校验暂不可用，已阻断写入',
+                rule='MASTER_DATA_GUARD_UNAVAILABLE') from e
         return rows[0] if rows else None
 
     def _tenant_scoped_rows(self, sql: str, params: list) -> Optional[list]:
-        """多行查询；失败返回 None（与「无行」的 [] 区分，供 fail-open 判定）。"""
+        """多行查询；[B1-5a] 查询失败 → fail-closed（抛 UomConversionGuardError）。"""
         try:
             return tenant_scoped_query(self.ds, sql, params)
-        except Exception as e:  # 查询失败 → fail-open（不阻断正常写入）
-            logger.warning(f'[uom_conversion_guard] 查询失败: {e}')
-            return None
+        except Exception as e:
+            logger.error(f'[uom_conversion_guard] 查询失败: {e}')
+            raise UomConversionGuardError(
+                '主数据校验暂不可用，已阻断写入',
+                rule='MASTER_DATA_GUARD_UNAVAILABLE') from e
 
     def _fetch_item_conversions(self, item_id: Any) -> Optional[list]:
         """该物料的全部换算行（`level_no` / `factor` 用于层级校验）。"""
