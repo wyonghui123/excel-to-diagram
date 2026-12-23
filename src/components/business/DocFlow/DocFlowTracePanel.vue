@@ -42,8 +42,19 @@
               <td>{{ item.peer_id }}</td>
               <td>{{ item.peer_item || '-' }}</td>
               <td data-test="trace-qty">
-                {{ formatQty(item.quantity) }}
-                <span v-if="item.balanced" class="doc-flow-trace__badge" data-test="trace-balanced">已平衡</span>
+                <template v-if="item.quantity_fact === false">
+                  <span class="doc-flow-trace__reference-qty" data-test="trace-non-quantity-qty">-</span>
+                  <span class="doc-flow-trace__badge is-warning" data-test="trace-non-quantity-badge">非数量关联</span>
+                </template>
+                <template v-else>
+                  {{ formatQty(item.quantity) }}
+                  <span v-if="item.balanced" class="doc-flow-trace__badge" data-test="trace-balanced">已平衡</span>
+                  <span
+                    v-if="item.has_non_quantity"
+                    class="doc-flow-trace__badge is-warning"
+                    data-test="trace-has-non-quantity"
+                  >含非数量边</span>
+                </template>
               </td>
               <td data-test="trace-breakdown">{{ breakdownText(item) }}</td>
               <td>
@@ -98,7 +109,14 @@
                   <span>#{{ fact.edge_id }}</span>
                   <span>{{ edgeKindLabel(fact.edge_kind) }}</span>
                   <span>{{ fact.flow_direction || '-' }}</span>
-                  <span data-test="trace-fact-qty">{{ formatQty(fact.signed_qty ?? fact.quantity) }}</span>
+                  <span
+                    data-test="trace-fact-qty"
+                    :class="{ 'doc-flow-trace__reference-qty': fact.quantity_fact === false }"
+                  >{{ fact.quantity_fact === false
+                    ? `参考 ${formatQty(fact.reference_qty ?? fact.quantity)}`
+                    : formatQty(fact.signed_qty ?? fact.quantity) }}</span>
+                  <span v-if="fact.external" class="doc-flow-trace__badge" data-test="trace-fact-external">外部只读</span>
+                  <span v-if="fact.sync_status && fact.sync_status !== 'unknown'">{{ fact.sync_status }}</span>
                   <span v-if="fact.biz_ref_type || fact.biz_ref_id">
                     {{ fact.biz_ref_type }}:{{ fact.biz_ref_id }}
                   </span>
@@ -153,8 +171,19 @@
               <td>{{ item.peer_id }}</td>
               <td>{{ item.peer_item || '-' }}</td>
               <td data-test="trace-qty">
-                {{ formatQty(item.quantity) }}
-                <span v-if="item.balanced" class="doc-flow-trace__badge" data-test="trace-balanced">已平衡</span>
+                <template v-if="item.quantity_fact === false">
+                  <span class="doc-flow-trace__reference-qty" data-test="trace-non-quantity-qty">-</span>
+                  <span class="doc-flow-trace__badge is-warning" data-test="trace-non-quantity-badge">非数量关联</span>
+                </template>
+                <template v-else>
+                  {{ formatQty(item.quantity) }}
+                  <span v-if="item.balanced" class="doc-flow-trace__badge" data-test="trace-balanced">已平衡</span>
+                  <span
+                    v-if="item.has_non_quantity"
+                    class="doc-flow-trace__badge is-warning"
+                    data-test="trace-has-non-quantity"
+                  >含非数量边</span>
+                </template>
               </td>
               <td data-test="trace-breakdown">{{ breakdownText(item) }}</td>
               <td>
@@ -209,7 +238,14 @@
                   <span>#{{ fact.edge_id }}</span>
                   <span>{{ edgeKindLabel(fact.edge_kind) }}</span>
                   <span>{{ fact.flow_direction || '-' }}</span>
-                  <span data-test="trace-fact-qty">{{ formatQty(fact.signed_qty ?? fact.quantity) }}</span>
+                  <span
+                    data-test="trace-fact-qty"
+                    :class="{ 'doc-flow-trace__reference-qty': fact.quantity_fact === false }"
+                  >{{ fact.quantity_fact === false
+                    ? `参考 ${formatQty(fact.reference_qty ?? fact.quantity)}`
+                    : formatQty(fact.signed_qty ?? fact.quantity) }}</span>
+                  <span v-if="fact.external" class="doc-flow-trace__badge" data-test="trace-fact-external">外部只读</span>
+                  <span v-if="fact.sync_status && fact.sync_status !== 'unknown'">{{ fact.sync_status }}</span>
                   <span v-if="fact.biz_ref_type || fact.biz_ref_id">
                     {{ fact.biz_ref_type }}:{{ fact.biz_ref_id }}
                   </span>
@@ -234,6 +270,60 @@
           </template>
         </tbody>
       </table>
+
+      <div v-if="externalRelations.length" class="doc-flow-trace__external" data-test="trace-external-section">
+        <h4 class="doc-flow-trace__title">外部协作关系（只读）</h4>
+        <p class="doc-flow-trace__hint" data-test="trace-external-hint">
+          跨系统/租户关联仅作参考，不计入数量净额，不可调整
+        </p>
+        <div class="doc-flow-trace__external-grid">
+          <div
+            v-for="item in externalRelations"
+            :key="externalKey(item)"
+            class="doc-flow-trace__external-node"
+            data-test="trace-external-row"
+            :data-peer-instance="item.peer_instance_id || ''"
+          >
+            <div class="doc-flow-trace__external-head">
+              <span class="doc-flow-trace__badge" data-test="trace-external-side">
+                {{ item.side === 'downstream' ? '下游' : '上游' }}
+              </span>
+              <span class="doc-flow-trace__instance-badge" data-test="trace-external-instance">
+                {{ item.peer_instance_id || '外部实例' }}
+              </span>
+              <span data-test="trace-external-peer">
+                {{ item.peer_bo }} / {{ item.peer_id }}<template v-if="item.peer_item"> / {{ item.peer_item }}</template>
+              </span>
+            </div>
+            <div>
+              <span
+                v-for="kind in externalKinds(item)"
+                :key="kind"
+                class="doc-flow-trace__badge"
+                data-test="trace-external-kind"
+              >{{ edgeKindLabel(kind) }}</span>
+              <span
+                v-if="isUnknownKind(item.edge_kind) || item.unknown_kind"
+                class="doc-flow-trace__badge is-warning"
+                data-test="trace-external-unknown"
+              >未知类型</span>
+              <span
+                v-if="isExternalKind(item.edge_kind)"
+                class="doc-flow-trace__badge"
+                data-test="trace-external-non-quantity"
+              >非数量事实</span>
+            </div>
+            <div class="doc-flow-trace__reference-qty" data-test="trace-external-ref-qty">
+              参考数量 {{ formatQty(item.reference_qty) }}
+            </div>
+            <div class="doc-flow-trace__external-meta">
+              <span>{{ item.display_rule_id || item.rule_id || '-' }}</span>
+              <span v-if="item.edge_count">{{ item.edge_count }}/{{ item.raw_count }} 条边</span>
+              <span data-test="trace-external-readonly">只读</span>
+            </div>
+          </div>
+        </div>
+      </div>
     </template>
   </div>
 </template>
@@ -252,16 +342,54 @@ const loading = ref(false)
 const error = ref(null)
 const upstream = ref([])
 const downstream = ref([])
+const externalRelations = ref([])
 const expanded = ref(false)
 const lineCount = ref(0)
 const truncated = ref(false)
-const legend = ref({ edge_kinds: [], quantity_signs: [], flow_directions: {} })
+const legend = ref({
+  edge_kinds: [],
+  quantity_signs: [],
+  flow_directions: {},
+  quantity_edge_kinds: [],
+  non_quantity_edge_kinds: [],
+  external_flow_direction: 'external',
+  unknown_flow_direction: 'unknown',
+})
 const expandedKeys = ref(new Set())
 let requestSeq = 0
 
 function edgeKindLabel(kind) {
   // 枚举值只消费后端 legend/trace 投影，前端不维护第二份枚举映射
   return kind || '-'
+}
+
+function isExternalKind(kind) {
+  return (legend.value?.non_quantity_edge_kinds || []).includes(kind)
+}
+
+function isUnknownKind(kind) {
+  const quantityKinds = legend.value?.quantity_edge_kinds || []
+  const nonQuantityKinds = legend.value?.non_quantity_edge_kinds || []
+  if (!quantityKinds.length && !nonQuantityKinds.length) return false
+  return !quantityKinds.includes(kind) && !nonQuantityKinds.includes(kind)
+}
+
+function externalKinds(item) {
+  const kinds = item?.edge_kinds || []
+  return kinds.length ? kinds : (item?.edge_kind ? [item.edge_kind] : [])
+}
+
+function externalKey(item) {
+  return [
+    item?.side || '',
+    item?.peer_instance_id || '',
+    item?.peer_bo || '',
+    item?.peer_id || '',
+    item?.peer_item || '',
+    item?.edge_kind || '',
+    item?.display_rule_id || item?.rule_id || '',
+    item?.pool || '',
+  ].join('|')
 }
 
 function formatQty(value) {
@@ -321,6 +449,11 @@ async function loadAllFacts(item) {
       quantity_sign: edge.quantity_sign || 'normal',
       quantity: edge.quantity,
       signed_qty: edge.signed_qty,
+      reference_qty: edge.reference_qty,
+      quantity_fact: edge.quantity_fact !== false,
+      quantity_role: edge.quantity_role || 'fact',
+      external: edge.external === true,
+      sync_status: edge.sync_status || 'unknown',
       flow_direction: edge.flow_direction,
       reverses_edge_id: edge.reverses_edge_id || '',
       biz_ref_type: edge.biz_ref_type || '',
@@ -340,6 +473,7 @@ async function loadAllFacts(item) {
 function reset() {
   upstream.value = []
   downstream.value = []
+  externalRelations.value = []
   expanded.value = false
   lineCount.value = 0
   truncated.value = false
@@ -364,6 +498,13 @@ async function reload() {
     if (seq !== requestSeq) return
     upstream.value = data?.upstream?.items || []
     downstream.value = data?.downstream?.items || []
+    const external = data?.external_relations || {}
+    const externalUp = external.upstream || data?.upstream?.external_items || []
+    const externalDown = external.downstream || data?.downstream?.external_items || []
+    externalRelations.value = [
+      ...externalUp.map((item) => ({ ...item, side: 'upstream' })),
+      ...externalDown.map((item) => ({ ...item, side: 'downstream' })),
+    ]
     expanded.value = data?.expanded === true
     lineCount.value = data?.line_scope?.count || 0
     truncated.value = data?.truncated === true
@@ -468,5 +609,44 @@ watch(
   flex-wrap: wrap;
   gap: 8px;
   padding: 2px 0;
+}
+.doc-flow-trace__reference-qty {
+  color: var(--color-text-tertiary, #909399);
+}
+.doc-flow-trace__external {
+  margin-top: 12px;
+}
+.doc-flow-trace__external-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.doc-flow-trace__external-node {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 220px;
+  padding: 6px 8px;
+  border: 1px dashed var(--color-border, #c0c4cc);
+  border-radius: 4px;
+  background: var(--color-bg-secondary, #f4f6f8);
+}
+.doc-flow-trace__external-head,
+.doc-flow-trace__external-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.doc-flow-trace__external-meta {
+  color: var(--color-text-tertiary, #909399);
+}
+.doc-flow-trace__instance-badge {
+  display: inline-block;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--color-bg-primary, #fff);
+  color: var(--color-text-secondary, #606266);
+  border: 1px solid var(--color-border-light, #e5e7eb);
 }
 </style>

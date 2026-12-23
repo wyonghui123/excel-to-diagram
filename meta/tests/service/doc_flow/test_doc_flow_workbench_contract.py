@@ -206,7 +206,11 @@ def test_effective_rule_dto_sources_and_snapshot(env):
     assert set(dto['enums']) == {
         'direction', 'target_modes', 'selection_modes', 'edge_kind',
         'reversal_anchor', 'flow_direction', 'flow_direction_by_edge_kind',
+        'quantity_fact_edge_kinds', 'non_quantity_edge_kinds',
+        'external_flow_direction', 'unknown_flow_direction',
     }
+    assert 'collab' in dto['enums']['non_quantity_edge_kinds']
+    assert 'collab' not in dto['enums']['quantity_fact_edge_kinds']
     assert set(dto['target_fields']) == {'head', 'line'}
     assert dto['target_fields']['head']
     assert dto['target_fields']['line']

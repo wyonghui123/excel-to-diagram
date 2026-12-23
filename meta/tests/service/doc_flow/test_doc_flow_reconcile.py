@@ -251,6 +251,29 @@ class TestCleanLedger:
         assert report.ok, report.codes()
         assert report.active_count == 0
 
+    def test_collab_edge_excluded_from_view_and_reconcile_clean(self, ready_env):
+        """非数量事实边（collab）同池存在时：view 不计入且 view/edges 同口径零发现。"""
+        app_ds, platform_ds = ready_env
+        _fresh_edge(app_ds, platform_ds, quantity=100.0)
+        app_ds.insert("doc_flow_edges", {
+            "id": "collab-1", "source_bo": SOURCE_BO, "source_id": "1",
+            "source_item": "", "target_bo": "collab_order",
+            "target_id": "EXT-1", "target_item": "",
+            "quantity": 50.0, "quantity_sign": "normal",
+            "rule_id": "collab.link",
+            "derived_at": "2026-12-23T10:00:00+08:00",
+            "derived_by": "tester", "status": "active",
+            "pool": "default", "tenant_id": 1, "edge_kind": "collab",
+        })
+
+        report = scan(app_ds)
+        assert report.ok, report.codes()
+        rows = app_ds.execute(
+            "SELECT consumed_qty FROM v_doc_flow_consumed_qty "
+            "WHERE source_bo=? AND pool=?", (SOURCE_BO, "default")).fetchall()
+        assert len(rows) == 1
+        assert float(rows[0][0]) == pytest.approx(100.0)
+
 
 # ---------------------------------------------------------------------------
 # ① 结构域

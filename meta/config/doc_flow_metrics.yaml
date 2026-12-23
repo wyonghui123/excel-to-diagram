@@ -16,6 +16,9 @@ sign_by_edge_kind:
   red_ink: negative
   counter: negative
   reversal: follow_sign
+# [跨边界 Phase 0] 非数量事实边（有边无数量权威）：不参与任何聚合/守恒/候选剩余量。
+# 与 sign_by_edge_kind / flow_direction_by_edge_kind 键互斥；未声明的 edge_kind fail-closed。
+non_quantity_edge_kinds: [collab]
 quantity_signs: [normal, red]
 metrics:
   - metric_code: consumed

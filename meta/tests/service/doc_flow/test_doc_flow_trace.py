@@ -592,3 +592,93 @@ def test_edges_edge_ids_filters_by_object_read_permission(monkeypatch):
     assert status == 200
     assert [item["id"] for item in body["data"]["items"]] == ["ok"]
     assert body["data"]["total"] == 1
+
+
+# ---------------------------------------------------------------------------
+# 跨边界 Phase 0：非数量事实边投影 fail-closed / 外部关系独立分组
+# ---------------------------------------------------------------------------
+
+def _cb_edge_row(**overrides):
+    row = {
+        "id": "e-cb", "edge_kind": "normal", "quantity_sign": "normal",
+        "quantity": 10.0, "rule_id": "r1",
+        "source_bo": "sales_line", "source_id": "S1", "source_item": "L1",
+        "target_bo": "delivery_line", "target_id": "D1", "target_item": "L1",
+        "pool": "default", "tenant_id": 1, "status": "active",
+        "derived_at": "2026-12-23T10:00:00+08:00", "derived_by": "tester",
+        "source_instance_id": "inst-a", "target_instance_id": "inst-b",
+        "unit": "PCS", "biz_ref_type": "", "biz_ref_id": "",
+        "reverses_edge_id": "", "derive_key": "", "legacy": False,
+    }
+    row.update(overrides)
+    return row
+
+
+def test_cross_boundary_legend_and_projection_fail_closed():
+    from meta.core.doc_flow_metrics import load_metric_config
+    from meta.core.doc_flow_projection import (
+        aggregate_trace_edges, config_context, project_edge, trace_legend,
+    )
+    config = load_metric_config()
+    assert "collab" in config["non_quantity_edge_kinds"]
+    assert "collab" not in config["sign_by_edge_kind"]
+    assert "collab" not in config["flow_direction_by_edge_kind"]
+    ctx = config_context()
+    assert set(ctx["quantity_edge_kinds"]) == set(config["sign_by_edge_kind"])
+    assert ctx["non_quantity_edge_kinds"] == list(
+        config["non_quantity_edge_kinds"])
+    assert ctx["external_flow_direction"] == "external"
+    assert ctx["unknown_flow_direction"] == "unknown"
+    legend = trace_legend(ctx)
+    assert legend["non_quantity_edge_kinds"] == ["collab"]
+    assert legend["external_flow_direction"] == "external"
+    assert legend["unknown_flow_direction"] == "unknown"
+    assert "collab" not in legend["edge_kinds"]
+
+    collab = project_edge(_cb_edge_row(
+        id="e-ext", edge_kind="collab", rule_id="collab.link", quantity=5.0),
+        context=ctx)
+    assert collab["quantity_fact"] is False
+    assert collab["signed_qty"] is None
+    assert collab["external"] is True
+    assert collab["flow_direction"] == "external"
+    assert collab["unknown_kind"] is False
+    assert collab["quantity_role"] == "reference"
+
+    unknown = project_edge(_cb_edge_row(
+        id="e-unk", edge_kind="mystery", quantity=7.0), context=ctx)
+    assert unknown["quantity_fact"] is False
+    assert unknown["signed_qty"] is None
+    assert unknown["external"] is False
+    assert unknown["flow_direction"] == "unknown"
+    assert unknown["unknown_kind"] is True
+
+    normal = project_edge(_cb_edge_row(id="e-n", quantity=10.0), context=ctx)
+    assert normal["quantity_fact"] is True
+    assert normal["signed_qty"] == 10.0
+    assert normal["external"] is False
+    assert normal["flow_direction"] == "forward"
+    assert normal["unknown_kind"] is False
+
+    rows = [
+        _cb_edge_row(id="e-n", quantity=10.0),
+        _cb_edge_row(id="e-ext", edge_kind="collab",
+                     rule_id="collab.link", quantity=5.0, target_bo="collab"),
+        _cb_edge_row(id="e-unk", edge_kind="mystery", quantity=7.0),
+    ]
+    result = aggregate_trace_edges(rows, "source", context=ctx)
+    assert result["total"] == 1
+    main = result["items"][0]
+    assert main["quantity"] == pytest.approx(10.0)
+    assert main["quantity_fact"] is True
+    assert main["has_non_quantity"] is True
+    assert main["edge_count"] == 1
+    assert result["external_total"] == 1
+    ext = result["external_items"][0]
+    assert ext["edge_kind"] == "collab"
+    assert ext["quantity_fact"] is False
+    assert ext["signed_qty"] is None
+    assert ext["reference_qty"] == pytest.approx(5.0)
+    assert ext["peer_instance_id"] == "inst-a"
+    assert ext["quantity_role"] == "reference"
+    assert ext["edge_count"] == 1

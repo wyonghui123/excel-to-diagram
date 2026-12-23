@@ -134,6 +134,85 @@ describe('DocFlowTracePanel [S9 T3]', () => {
     expect(wrapper.find('[data-test="trace-downstream-empty"]').exists()).toBe(true)
   })
 
+  it('外部协作关系独立只读区：实例徽标/虚线节点/参考数量灰显/未知 kind 告警/无写入按钮', async () => {
+    const externalItem = {
+      peer_bo: 'collab_order', peer_id: 'EXT-1', peer_item: 'L1',
+      peer_instance_id: 'tenant-b',
+      peer_docs: [{ bo: 'collab_order', id: 'EXT-1', item: 'L1' }],
+      edge_kind: 'collab', rule_id: 'collab.link', display_rule_id: 'collab.link',
+      quantity_fact: false, quantity_role: 'reference', external: true,
+      signed_qty: null, reference_qty: 12, edge_kinds: ['collab'],
+      edge_count: 1, raw_count: 1,
+      facts: [{
+        edge_id: 'ext1', edge_kind: 'collab', quantity: 12, signed_qty: null,
+        reference_qty: 12, quantity_fact: false, external: true,
+        flow_direction: 'external', sync_status: 'unknown', status: 'active',
+      }],
+    }
+    const unknownItem = {
+      ...externalItem, peer_id: 'EXT-2', peer_instance_id: '',
+      edge_kind: 'mystery', edge_kinds: ['mystery'], reference_qty: 3,
+    }
+    svc.traceDocuments.mockResolvedValue({
+      ...tracePayload(),
+      legend: {
+        ...tracePayload().legend,
+        quantity_edge_kinds: ['normal', 'red_ink', 'counter', 'reversal'],
+        non_quantity_edge_kinds: ['collab'],
+        external_flow_direction: 'external',
+        unknown_flow_direction: 'unknown',
+      },
+      external_relations: {
+        upstream: [externalItem],
+        downstream: [unknownItem],
+        total: 2,
+      },
+    })
+    const wrapper = mountTracked(DocFlowTracePanel, {
+      props: { objectType: 'delivery', recordId: 1 },
+    })
+    await flushPromises()
+
+    const section = wrapper.find('[data-test="trace-external-section"]')
+    expect(section.exists()).toBe(true)
+    expect(section.text()).toContain('只读')
+    const rows = wrapper.findAll('[data-test="trace-external-row"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].attributes('data-peer-instance')).toBe('tenant-b')
+    expect(rows[0].find('[data-test="trace-external-instance"]').text()).toBe('tenant-b')
+    expect(rows[0].find('[data-test="trace-external-non-quantity"]').exists()).toBe(true)
+    expect(rows[0].find('[data-test="trace-external-ref-qty"]').text()).toContain('12')
+    expect(rows[0].find('[data-test="trace-external-unknown"]').exists()).toBe(false)
+    expect(rows[1].find('[data-test="trace-external-instance"]').text()).toBe('外部实例')
+    expect(rows[1].find('[data-test="trace-external-unknown"]').text()).toContain('未知类型')
+    // 外部关系区只读：不存在任何调整/写入按钮
+    expect(section.findAll('button')).toHaveLength(0)
+    expect(section.find('[data-test="trace-external-adjust-btn"]').exists()).toBe(false)
+  })
+
+  it('主桶含非数量边时 fail-closed：数量显示占位与告警，facts 参考数量灰显', async () => {
+    svc.traceDocuments.mockResolvedValue({
+      ...tracePayload({
+        quantity_fact: true, has_non_quantity: true,
+        facts: [{
+          edge_id: 'e9', edge_kind: 'collab', quantity: 7, signed_qty: null,
+          reference_qty: 7, quantity_fact: false, external: false,
+          flow_direction: 'external', status: 'active',
+        }],
+      }),
+    })
+    const wrapper = mountTracked(DocFlowTracePanel, {
+      props: { objectType: 'delivery', recordId: 1 },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-test="trace-has-non-quantity"]').exists()).toBe(true)
+    await wrapper.find('[data-test="trace-facts-toggle"]').trigger('click')
+    await flushPromises()
+    const factQty = wrapper.find('[data-test="trace-fact-qty"]')
+    expect(factQty.text()).toContain('参考 7')
+    expect(factQty.classes()).toContain('doc-flow-trace__reference-qty')
+  })
+
   it('截断/已平衡/含历史边状态展示 + facts 截断下钻最多 200 条', async () => {
     const edgeIds = Array.from({ length: 205 }, (_, i) => `e${i + 1}`)
     svc.traceDocuments.mockResolvedValue({

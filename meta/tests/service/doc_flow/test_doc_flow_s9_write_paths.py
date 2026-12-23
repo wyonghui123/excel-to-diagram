@@ -408,6 +408,57 @@ def test_adjust_apply_decrease_and_increase_paths(env):
     assert tier_exc.value.code == "DOC_FLOW_ADJUST_ACTION_INVALID"
 
 
+def test_adjust_rejects_external_non_quantity_edge_with_zero_writes(env):
+    """外部/非数量事实边（collab）或未声明 kind 边：调整预览与落库均 409 且零写入。"""
+    from meta.services.doc_flow_service import (
+        DocFlowService, DocFlowServiceError,
+    )
+    app_ds, platform_ds = env
+    _rule(platform_ds, "s9w-normal")
+    app_ds.insert("s9w_order_lines", {"id": 1, "qty": 100, "code": "A"})
+    normal = derive(app_ds, platform_ds, "s9w-normal", 1, quantity=60)
+    _rule(platform_ds, "s9w-red", edge_kind="red_ink")
+    red_doc = app_ds.insert("s9w_deliveries", {"code": "RED-EXT"})
+
+    for edge_id, kind, rule_id, target_id in (
+        ("ext-edge", "collab", "collab.link", "EXT-1"),
+        ("unk-edge", "mystery", "mystery.link", "EXT-2"),
+    ):
+        app_ds.insert("doc_flow_edges", {
+            "id": edge_id, "source_bo": SRC, "source_id": "1",
+            "source_item": "", "target_bo": "collab_order",
+            "target_id": target_id, "target_item": "", "quantity": 5,
+            "quantity_sign": "normal", "rule_id": rule_id,
+            "derived_at": "2026-12-23T10:00:00+08:00", "derived_by": "test",
+            "status": "active", "pool": "default", "tenant_id": 1,
+            "edge_kind": kind, "reverses_edge_id": "", "biz_ref_type": "",
+            "biz_ref_id": "", "derive_key": "", "amount": 0, "currency": "",
+            "unit": "", "source_instance_id": "inst-a",
+            "target_instance_id": "inst-b",
+        })
+
+    service = DocFlowService(app_ds, platform_ds)
+    before_edges = _count(app_ds, "doc_flow_edges")
+    before_targets = _count(app_ds, "s9w_deliveries")
+    for edge_id in ("ext-edge", "unk-edge"):
+        payload = {
+            "rule_id": "s9w-red", "action": "decrease",
+            "original_edge_id": edge_id, "quantity": 1,
+            "target": {"mode": "append", "id": red_doc},
+        }
+        with pytest.raises(DocFlowServiceError) as preview_exc:
+            service.adjust_preview(dict(payload))
+        assert preview_exc.value.code == "DOC_FLOW_EXTERNAL_EDGE_NOT_ADJUSTABLE"
+        assert preview_exc.value.status == 409
+        with pytest.raises(DocFlowServiceError) as apply_exc:
+            service.adjust_apply(dict(payload), derived_by="adjuster")
+        assert apply_exc.value.code == "DOC_FLOW_EXTERNAL_EDGE_NOT_ADJUSTABLE"
+        assert apply_exc.value.status == 409
+    assert _count(app_ds, "doc_flow_edges") == before_edges
+    assert _count(app_ds, "s9w_deliveries") == before_targets
+    assert normal.edge_id not in ("ext-edge", "unk-edge")
+
+
 def test_derive_batch_and_service_derive_reject_reversal_rules(env):
     from meta.core.doc_flow_batch_engine import derive_batch
     from meta.services.doc_flow_service import (

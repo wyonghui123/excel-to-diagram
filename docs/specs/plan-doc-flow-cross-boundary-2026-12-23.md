@@ -1,6 +1,7 @@
 # 跨系统 / 跨租户 DocFlow 实现方案细化（单一事实 + 元数据模型驱动审视）
 
-> 版本：v1.0（2026-12-23）｜状态：方案细化（未落码）｜承接：`research-doc-flow-cross-boundary-2026-12-23.md`
+> 版本：v1.1（2026-12-23）｜状态：Phase 0 已落码（T0-1~T0-8）｜承接：`research-doc-flow-cross-boundary-2026-12-23.md`
+> 落码记录：错误码 `DOC_FLOW_EXTERNAL_EDGE_NOT_ADJUSTABLE`（409，已登记 `error_codes.py` / `error_fix_hints.py`）；迁移 `v680__doc_flow_consumed_view_exclude_external.py`；`POOL_COLLAB` 仅作系统池常量（`SYSTEM_POOLS`），不进入规则池 `ALL_POOLS`；S9 spec §13 回写待评审（Q-CB-06）。
 > 审视基准：`spec-doc-flow-single-fact-model-2026-11-05.md` D1–D8 / R-SF-03/04/06/07/08/12；`spec-doc-flow-metadata-platform-2026-12-22.md` 四原则；`spec-doc-flow-reversal-return-2026-12-22.md` §12.7 已冻结的 owner 分工。
 > 本文只细化「跨边界」增量：**Phase 0 只读隔离与展示**可直接排期；Phase 1/2 只给接口与边界，单独立项后再落码。
 

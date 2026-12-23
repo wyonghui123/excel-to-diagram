@@ -410,6 +410,32 @@ def _flow_direction_map() -> Dict[str, str]:
     return {'normal': 'forward', 'reversal': 'reverse'}
 
 
+@lru_cache(maxsize=1)
+def _metric_kind_metadata() -> Dict[str, Any]:
+    """数量/外部 kind 枚举与流向口径（唯一真源：投影 config_context）。"""
+    try:
+        from meta.core.doc_flow_projection import config_context
+        ctx = config_context()
+        return {
+            'quantity_fact_edge_kinds': list(
+                ctx.get('quantity_edge_kinds') or []),
+            'non_quantity_edge_kinds': list(
+                ctx.get('non_quantity_edge_kinds') or []),
+            'external_flow_direction': str(
+                ctx.get('external_flow_direction') or 'external'),
+            'unknown_flow_direction': str(
+                ctx.get('unknown_flow_direction') or 'unknown'),
+        }
+    except Exception:  # noqa: BLE001 - 配置不可用时回退安全默认
+        return {
+            'quantity_fact_edge_kinds': [
+                'counter', 'normal', 'red_ink', 'reversal'],
+            'non_quantity_edge_kinds': ['collab'],
+            'external_flow_direction': 'external',
+            'unknown_flow_direction': 'unknown',
+        }
+
+
 def configurable_rule_fields() -> List[Dict[str, Any]]:
     """由 doc_flow_rule schema 派生的可配字段描述（不存在幽灵字段）。"""
     items: List[Dict[str, Any]] = []
@@ -526,6 +552,7 @@ def build_effective_rule_dto(
     edge_kind = str(rule.get('edge_kind') or 'normal')
     direction_map = _flow_direction_map()
     flow_direction = direction_map.get(edge_kind, 'forward')
+    kind_meta = _metric_kind_metadata()
 
     head_bo = str(rule.get('target_bo') or '').strip()
     if field_policy is not None:
@@ -562,6 +589,12 @@ def build_effective_rule_dto(
             'reversal_anchor': list(REVERSAL_ANCHORS),
             'flow_direction': sorted(set(direction_map.values())),
             'flow_direction_by_edge_kind': dict(direction_map),
+            'quantity_fact_edge_kinds': list(
+                kind_meta['quantity_fact_edge_kinds']),
+            'non_quantity_edge_kinds': list(
+                kind_meta['non_quantity_edge_kinds']),
+            'external_flow_direction': kind_meta['external_flow_direction'],
+            'unknown_flow_direction': kind_meta['unknown_flow_direction'],
         },
         'target_fields': {'head': head_fields, 'line': line_fields},
         'rule_permissions': {

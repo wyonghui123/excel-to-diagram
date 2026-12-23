@@ -43,12 +43,43 @@ def _yaml_sign_rules(path: Any = None) -> Dict[str, str]:
     return {str(k): str(v) for k, v in raw.items()}
 
 
+def _yaml_non_quantity_kinds(path: Any = None) -> List[str]:
+    """读取声明式非数量事实边 owner（缺省空列表，兼容旧配置）。"""
+    import yaml
+    config_path = (Path(path) if path else
+                   Path(__file__).resolve().parents[2] / DEFAULT_METRIC_CONFIG_REL)
+    data = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    raw = data.get("non_quantity_edge_kinds")
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("non_quantity_edge_kinds 必须是列表")
+    return [str(k) for k in raw]
+
+
+def quantity_edge_kinds(sign_rules: Dict[str, str]) -> List[str]:
+    """数量事实边集合（唯一派生：sign_by_edge_kind 键集合）。"""
+    return sorted(str(k) for k in sign_rules)
+
+
+def quantity_edge_kind_predicate_sql(sign_rules: Dict[str, str]) -> str:
+    """数量事实边唯一 SQL 谓词（fail-closed：未声明/非数量 kind 一律排除）。"""
+    kinds = quantity_edge_kinds(sign_rules)
+    if not kinds:
+        return "1 = 0"
+    return "COALESCE(edge_kind,'normal') IN ({0})".format(
+        ", ".join(_sql_literal(kind) for kind in kinds))
+
+
 def _sql_literal(value: Any) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
 def signed_quantity_sql(sign_rules: Dict[str, str]) -> str:
-    """由声明式 sign 规则生成唯一取号 SQL 表达式（active 由调用方包裹）。"""
+    """由声明式 sign 规则生成唯一取号 SQL 表达式（active 由调用方包裹）。
+
+    非数量事实边 / 未声明 edge_kind fail-closed 归零，不按正数计入。
+    """
     negative = sorted(str(k) for k, v in sign_rules.items()
                       if str(v) == "negative")
     if negative:
@@ -56,11 +87,13 @@ def signed_quantity_sql(sign_rules: Dict[str, str]) -> str:
             ", ".join(_sql_literal(kind) for kind in negative))
     else:
         neg_cond = "1 = 0"
+    quantity_cond = quantity_edge_kind_predicate_sql(sign_rules)
     return (
-        "CASE WHEN {neg} THEN -ABS(quantity) "
+        "CASE WHEN NOT ({qty}) THEN 0 "
+        "WHEN {neg} THEN -ABS(quantity) "
         "WHEN COALESCE(quantity_sign,'normal')='red' THEN -ABS(quantity) "
         "ELSE ABS(quantity) END"
-    ).format(neg=neg_cond)
+    ).format(qty=quantity_cond, neg=neg_cond)
 
 
 def active_signed_sum_sql(sign_rules: Dict[str, str]) -> str:
@@ -125,13 +158,17 @@ def _round(value: Optional[float]) -> Optional[float]:
 
 def signed_edge_qty(edge_kind: Any, quantity_sign: Any = "normal",
                     quantity: Any = 0.0, *,
-                    sign_rules: Optional[Dict[str, str]] = None) -> float:
-    """单条 active 边的取号数量（与声明式 SQL 表达式同口径，唯一实现）。"""
+                    sign_rules: Optional[Dict[str, str]] = None
+                    ) -> Optional[float]:
+    """单条 active 边的取号数量（与声明式 SQL 表达式同口径，唯一实现）。
+
+    非数量事实边 / 未声明 edge_kind 返回 None（fail-closed，不按正数计入）。
+    """
     rules = sign_rules if sign_rules is not None else _yaml_sign_rules()
     kind = str(edge_kind or "normal")
     rule = rules.get(kind)
     if rule not in _SIGN_SEMANTICS:
-        rule = "follow_sign"
+        return None
     value = abs(_num(quantity))
     if rule == "negative":
         return -value
@@ -149,14 +186,17 @@ def signed_active_sum_sql(config: Any = None) -> str:
 
 def pool_consumed_sql(config: Any = None) -> str:
     """单池源行已消耗量 SQL（参数: source_bo, source_id, source_item, pool）。"""
-    expr = signed_quantity_sql(
-        config["sign_by_edge_kind"] if config is not None else _yaml_sign_rules())
+    sign_rules = (config["sign_by_edge_kind"] if config is not None
+                  else _yaml_sign_rules())
+    expr = signed_quantity_sql(sign_rules)
     return (
         "SELECT "
         "COALESCE(SUM(CASE WHEN status='active' THEN {0} ELSE 0 END), 0) "
         "FROM {1} "
-        "WHERE source_bo=? AND source_id=? AND source_item=? AND pool=?"
-    ).format(expr, DOC_FLOW_EDGE_TABLE)
+        "WHERE source_bo=? AND source_id=? AND source_item=? AND pool=? "
+        "AND {2}"
+    ).format(expr, DOC_FLOW_EDGE_TABLE,
+             quantity_edge_kind_predicate_sql(sign_rules))
 
 
 def _edge_columns() -> List[str]:
@@ -323,6 +363,26 @@ def validate_metric_config(config: Any) -> List[Dict[str, Any]]:
                 issues.append(_issue(
                     "sign_by_edge_kind.%s" % kind, "SIGN_RULE_INVALID",
                     "sign 规则必须是 follow_sign/negative，实际: %r" % rule))
+    non_quantity = config.get("non_quantity_edge_kinds", [])
+    if non_quantity is None:
+        non_quantity = []
+    if (not isinstance(non_quantity, list)
+            or any(not isinstance(k, str) or not k.strip() for k in non_quantity)
+            or len(set(non_quantity)) != len(non_quantity)):
+        issues.append(_issue(
+            "non_quantity_edge_kinds", "NON_QUANTITY_KINDS_INVALID",
+            "non_quantity_edge_kinds 必须是不重复的非空字符串列表"))
+    else:
+        overlap = sorted(set(non_quantity) & set(sign_map))
+        if overlap:
+            issues.append(_issue(
+                "non_quantity_edge_kinds", "NON_QUANTITY_KIND_OVERLAP",
+                "非数量边不能同时声明为数量边: %s" % ", ".join(overlap)))
+        direction_overlap = sorted(set(non_quantity) & set(direction_map))
+        if direction_overlap:
+            issues.append(_issue(
+                "non_quantity_edge_kinds", "NON_QUANTITY_KIND_OVERLAP",
+                "非数量边不能声明流向映射: %s" % ", ".join(direction_overlap)))
     signs = config.get("quantity_signs")
     if (not isinstance(signs, list) or not signs
             or any(not isinstance(s, str) or not s.strip() for s in signs)
@@ -634,6 +694,8 @@ def _parse_request(payload: Any, config: Dict[str, Any]) -> Dict[str, Any]:
         "filters": filters,
         "direction_map": config["flow_direction_by_edge_kind"],
         "sign_rules": config["sign_by_edge_kind"],
+        "quantity_kinds": quantity_edge_kinds(config["sign_by_edge_kind"]),
+        "non_quantity_kinds": list(config.get("non_quantity_edge_kinds") or []),
         "signed_expr": signed_quantity_sql(config["sign_by_edge_kind"]),
         "strict": strict,
     }
@@ -896,7 +958,8 @@ def _fetch_rows(app_ds: Any, request: Dict[str, Any],
     subject_sql = _subject_clause(basis, request["subjects"], where_params)
     filter_sql = _request_filter_sql(
         request["filters"], request["direction_map"], where_params)
-    where = ["tenant_id = ?", subject_sql]
+    where = ["tenant_id = ?", subject_sql,
+             quantity_edge_kind_predicate_sql(request["sign_rules"])]
     if filter_sql:
         where.append(filter_sql)
     sql = (select_sql + " FROM {0} WHERE ".format(DOC_FLOW_EDGE_TABLE)
