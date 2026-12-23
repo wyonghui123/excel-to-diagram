@@ -417,6 +417,11 @@ def test_trace_v2_merges_structured_compensations_by_graph(service):
         biz_ref_type="document", biz_ref_id="credit:RED-2"))
 
     data = service.trace_records(HEAD_BO, "VI-1")
+    assert {
+        "schema_version", "legend", "scope_mode", "object", "root_object",
+        "root_id", "upstream", "downstream", "expanded", "line_scope",
+        "truncated",
+    } <= set(data)
     assert data["schema_version"] == "doc-flow-trace-v2"
     assert data["scope_mode"] == "head_expanded"
     assert set(data["legend"]["edge_kinds"]) == {
@@ -439,6 +444,19 @@ def test_trace_v2_merges_structured_compensations_by_graph(service):
     assert item["legacy"] is False
     assert item["orphan_compensation"] is False
     assert item["facts_truncated"] is False
+    assert {
+        "peer_bo", "peer_id", "peer_item", "rule_id", "display_rule_id",
+        "originating_rule_id", "originating_edge_id", "orphan_compensation",
+        "raw_rule_ids", "pool", "quantity", "gross_qty", "red_qty",
+        "counter_qty", "reversal_qty", "edge_kinds", "biz_refs",
+        "reverses_edge_ids", "facts", "facts_truncated", "edge_ids",
+        "edge_count", "raw_count", "balanced", "legacy", "has_retired",
+    } <= set(item)
+    assert {
+        "edge_id", "edge_kind", "quantity_sign", "quantity", "signed_qty",
+        "flow_direction", "reverses_edge_id", "biz_ref_type", "biz_ref_id",
+        "derived_at", "legacy", "status", "unknown_kind",
+    } <= set(item["facts"][0])
     assert len(item["facts"]) == 3
     assert {f["edge_kind"] for f in item["facts"]} == {
         "normal", "red_ink", "counter"}
@@ -548,3 +566,29 @@ def test_edges_view_accepts_expand_and_edge_ids(monkeypatch):
         body, status = api_module._edges_view()
     assert status == 200
     assert captured.get("expand") == "true"
+
+
+def test_edges_edge_ids_filters_by_object_read_permission(monkeypatch):
+    from flask import Flask
+    from meta.api import doc_flow_api as api
+
+    class _Svc:
+        def list_edges(self, **kwargs):
+            return {"items": [
+                {"id": "ok", "source_bo": "visible_bo", "target_bo": "visible_bo"},
+                {"id": "no", "source_bo": "visible_bo", "target_bo": "secret_bo"},
+            ], "total": 2}
+
+    def fake_forbidden(bo):
+        if bo == "secret_bo":
+            return ({"success": False, "code": "DOC_FLOW_FORBIDDEN"}, 403)
+        return None
+
+    monkeypatch.setattr(api, "get_doc_flow_service", lambda: _Svc())
+    monkeypatch.setattr(api, "_forbidden", fake_forbidden)
+    app = Flask(__name__)
+    with app.test_request_context("/api/v2/doc-flow/edges?edge_ids=ok,no"):
+        body, status = api._edges_view()
+    assert status == 200
+    assert [item["id"] for item in body["data"]["items"]] == ["ok"]
+    assert body["data"]["total"] == 1

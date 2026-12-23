@@ -39,6 +39,7 @@ _EDGE_PREVIEW_COLUMNS = (
     "id", "source_bo", "source_id", "source_item",
     "target_bo", "target_id", "target_item",
     "quantity", "quantity_sign", "status", "rule_id", "pool", "tenant_id",
+    "edge_kind", "reverses_edge_id", "biz_ref_type", "biz_ref_id",
 )
 
 
@@ -72,12 +73,15 @@ def _edge_row_to_dict(row: Tuple) -> Dict[str, Any]:
     return dict(zip(_EDGE_PREVIEW_COLUMNS, row))
 
 
-def _read_edge(app_ds: Any, edge_id: str) -> Optional[Dict[str, Any]]:
-    rows = app_ds.execute(
-        "SELECT {0} FROM {1} WHERE id=?".format(
-            ", ".join(_EDGE_PREVIEW_COLUMNS), DOC_FLOW_EDGE_TABLE),
-        (str(edge_id),),
-    ).fetchall()
+def _read_edge(app_ds: Any, edge_id: str, tenant_id: Optional[int] = None
+               ) -> Optional[Dict[str, Any]]:
+    sql = "SELECT {0} FROM {1} WHERE id=?".format(
+        ", ".join(_EDGE_PREVIEW_COLUMNS), DOC_FLOW_EDGE_TABLE)
+    params: List[Any] = [str(edge_id)]
+    if tenant_id is not None:
+        sql += " AND tenant_id=?"
+        params.append(int(tenant_id))
+    rows = app_ds.execute(sql, tuple(params)).fetchall()
     if not rows:
         return None
     return _edge_row_to_dict(rows[0])
@@ -88,7 +92,8 @@ def _candidate_edges(app_ds: Any, tenant_id: int, subject: Dict[str, Any]
     rows = app_ds.execute(
         "SELECT {0} FROM {1} WHERE tenant_id=? AND source_bo=? AND source_id=?"
         " AND COALESCE(source_item,'')=? AND pool=?"
-        " AND status='active' AND quantity_sign='normal' ORDER BY id".format(
+        " AND status='active' AND COALESCE(edge_kind,'normal')='normal'"
+        " ORDER BY id".format(
             ", ".join(_EDGE_PREVIEW_COLUMNS), DOC_FLOW_EDGE_TABLE),
         (tenant_id, subject["bo"], str(subject["id"]),
          subject.get("item") or "", subject["pool"]),
@@ -107,8 +112,8 @@ def _downstream_blockers(app_ds: Any, edge: Dict[str, Any],
         " quantity, rule_id FROM {0}"
         " WHERE tenant_id=? AND source_bo=? AND source_id=?"
         " AND COALESCE(source_item,'')=? AND status='active'"
-        " AND quantity_sign='normal' AND id<>? ORDER BY id LIMIT 50".format(
-            DOC_FLOW_EDGE_TABLE),
+        " AND COALESCE(edge_kind,'normal')='normal'"
+        " AND id<>? ORDER BY id LIMIT 50".format(DOC_FLOW_EDGE_TABLE),
         (tenant_id, target_bo, target_id,
          str(edge.get("target_item") or ""), str(edge.get("id") or "")),
     ).fetchall()
@@ -156,15 +161,12 @@ def reversal_preview(app_ds: Any, payload: Dict[str, Any], *,
     original_edge_id = str(payload.get("original_edge_id") or "").strip()
     edge: Optional[Dict[str, Any]] = None
     if original_edge_id:
-        edge = _read_edge(app_ds, original_edge_id)
+        edge = _read_edge(app_ds, original_edge_id, tenant_id)
         if edge is None:
             raise DocFlowMetricsError(
                 "DOC_FLOW_REVERSAL_ANCHOR_MISSING",
-                "原边不存在: %s" % original_edge_id, 404,
+                "原边不存在或跨租户不可见: %s" % original_edge_id, 404,
                 details={"candidate_edges": []})
-        if raw_tenant not in (None, "") and int(edge["tenant_id"]) != tenant_id:
-            raise DocFlowMetricsError(
-                "DOC_FLOW_FORBIDDEN", "跨租户原边不可预检", 403)
         tenant_id = int(edge["tenant_id"])
     else:
         raw_subject = payload.get("subject")
@@ -224,10 +226,15 @@ def reversal_preview(app_ds: Any, payload: Dict[str, Any], *,
     blockers = _downstream_blockers(app_ds, edge, tenant_id)
     warnings: List[str] = []
     edge_active = str(edge.get("status") or "") == "active"
-    edge_normal = str(edge.get("quantity_sign") or "normal") == "normal"
+    original_sign = str(edge.get("quantity_sign") or "normal")
+    original_kind = str(edge.get("edge_kind") or "normal")
+    # red_ink/counter 只可挂正向原边；reversal 可补偿红字原边（按反号追加）
+    requires_normal_orig = edge_kind in ("red_ink", "counter")
+    sign_ok = (not requires_normal_orig) or original_sign == "normal"
+    forced = payload.get("force") is True
     if not edge_active:
         warnings.append("edge_not_active")
-    if not edge_normal:
+    if requires_normal_orig and not sign_ok:
         warnings.append("edge_not_normal")
     if reversible_qty is None:
         warnings.append("basis_unresolved")
@@ -235,11 +242,9 @@ def reversal_preview(app_ds: Any, payload: Dict[str, Any], *,
         warnings.append("over_qty")
     if blockers:
         warnings.append("downstream_blocked")
-    allowed = (edge_active and edge_normal and reversible_qty is not None
+    allowed = (edge_active and sign_ok and reversible_qty is not None
                and quantity <= _num(reversible_qty) + _QTY_EPSILON
-               and not blockers)
-
-    original_sign = str(edge.get("quantity_sign") or "normal")
+               and (not blockers or forced))
     if edge_kind == "red_ink":
         planned_sign = "red"
     elif edge_kind == "reversal":
@@ -280,6 +285,11 @@ def reversal_preview(app_ds: Any, payload: Dict[str, Any], *,
             "status": edge.get("status"),
             "pool": edge.get("pool") or "default",
             "rule_id": edge.get("rule_id"),
+            "edge_kind": original_kind,
+            "flow_direction": direction_map.get(original_kind, "forward"),
+            "reverses_edge_id": str(edge.get("reverses_edge_id") or ""),
+            "biz_ref_type": str(edge.get("biz_ref_type") or ""),
+            "biz_ref_id": str(edge.get("biz_ref_id") or ""),
         },
         "subject": subject,
         "base_qty": _round(base_qty),

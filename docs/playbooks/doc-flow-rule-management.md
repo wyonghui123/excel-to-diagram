@@ -38,7 +38,7 @@ source_of_truth:
    - 列表页：按入口（push/pull）调 `GET /api/v2/doc-flow/rules/effective` 取规则 DTO（`rule_permissions/blocked_reason/target_fields/target_modes`），禁止前端按规则字段自判权限或取首条规则。
    - 详情页：已保存单据可“追加/拉上游”（append 仅新增目标行字段，目标头只读；未保存/编辑态禁用并说明原因）；历史只读视图禁用写入口。
    - 工作台五步：规则 → 源行（服务端 `POST /sources/query` 分页/过滤）→ 目标/数量（`DocFlowTargetEditor` 按 DTO 渲染；`DocFlowQtyPlan` 双列本次/未结、组卡片/组头批量填充/`group_overrides`/排除组/零数量/部分派生显式确认，分组与合计只读来自 `POST /rules/simulate`）→ 预览/提交（预览与提交同构 payload；issues 阻断；失败按 `group_key+row+field` 定位并保留状态重试；并发冲突重新预览）→ 结果（按组展示单号/行/edge/追溯）。
-   - 调整/逆向/退货只读预检：详情页“调整/逆向退货”入口展开 `DocFlowAdjustPanel`，仅调用 `GET /edges`、`GET /trace`、`POST /metrics/query`、`POST /reversal/preview`、`POST /returnable/preview`（全部零写入）；legacy 边（`status='reversed'` 等）只读并说明原因；写路径未开放（S9-2c/S9-3 开关前）不渲染写按钮。
+   - 调整/逆向/退货面板（S9/T4 后）：详情页“调整/逆向退货”入口展开 `DocFlowAdjustPanel`，先只读 `GET /edges?expand=true`（头→行关联边）、`GET /trace`（trace v2）、`POST /metrics/query`、`POST /reversal/preview`、`POST /returnable/preview`；写能力由上层 `docFlowWriteEnabled` 能力位/权限透传（默认只读，历史只读视图强制只读），开启后仅 `edge_kind=red_ink|counter` 调整规则可提交 `POST /adjust/apply`（档位 `cancel` 走追加/冲销入口）；legacy 边只读并说明原因；成功后刷新边/追溯/指标。**待办**：详情页实际页面尚未接入后端 capabilities/权限源（Q-T3 待定），默认仍只读。
    - **禁止直改边**：任何入口不得 `UPDATE/DELETE doc_flow_edges`、不得原地改 `status='reversed'`、不得用 `+=/-=` 增量维护目标行/分配量，也不得让前端或规则脚本直写逆向边；数量/来源修正只能经既有 normal 派生或后续 S9-2 append helper 追加补偿边（`reverses_edge_id`/`biz_ref_*`）。`group_key` 仅为当次 simulate 投影定位键，不落库。
 
 ## 2. 策略字段速查（发布校验 + 运行期消费）
@@ -82,7 +82,7 @@ source_of_truth:
 ### 5.2 写入路径
 
 - **调增 / 退货正向**：`POST /api/v2/doc-flow/derive`（不改既有 normal 行为）。退货规则带 `origin_ref_fields` 时：缺原单引用 → `DOC_FLOW_RETURN_ORIGIN_REQUIRED`；基准不可解析/原单行不存在 → `DOC_FLOW_RETURN_SOURCE_INVALID`；严格消费 metrics `returnable`（原单基准 − 已退），超退 → `DOC_FLOW_RETURN_QTY_EXCEEDED` 且整单回滚；退货边写 `edge_kind=normal`、`biz_ref_type=doc_line`、`biz_ref_id=<原单BO>:<原单ID>[:<行>]`，不写原正向池/逆边。
-- **红字 / 部分冲销**：`POST /api/v2/doc-flow/adjust/apply`（`rule_id` + `original_edge_id` 或 `sources` + `quantity` + `target.mode=create|append`）。目标单与结构化事实同事务；未知动作/规则不匹配 `DOC_FLOW_ADJUST_ACTION_INVALID`；`force=true` 必填 `reason`（否则 `DOC_FLOW_ADJUST_REASON_REQUIRED`）；下游 active 边默认阻断 `DOC_FLOW_REVERSAL_DOWNSTREAM_BLOCKED`；超可冲量 `DOC_FLOW_REVERSAL_OVER_QTY`；重放幂等 `writes=0`。
+- **红字 / 部分冲销**：`POST /api/v2/doc-flow/adjust/apply`（`rule_id` + `original_edge_id` 或 `sources` + `quantity` + `target.mode=create|append`；可选 `tier/edge_kind` 必须与规则一致）。目标单与结构化事实同事务；未知动作/规则不匹配/档位与 edge_kind 不一致 `DOC_FLOW_ADJUST_ACTION_INVALID`；`force=true` 必填 `reason`（否则 `DOC_FLOW_ADJUST_REASON_REQUIRED`）；下游 active 边默认阻断 `DOC_FLOW_REVERSAL_DOWNSTREAM_BLOCKED`；超可冲量 `DOC_FLOW_REVERSAL_OVER_QTY`；重放幂等 `writes=0`；`original_edge_id` 仅当前租户可见（跨租户按锚不存在 fail-closed）。
 - **批量入口拒绝逆向规则**：`/derive` / `derive_batch` 对 `edge_kind=red_ink|counter` fail-closed 返回 `DOC_FLOW_REVERSAL_BATCH_UNSUPPORTED`，必须按原边逐条走 `/adjust/apply`（防绕过结构化追加原语写 normal 边）。
 - **统一追加原语**（`doc_flow_reversal.py`）：`append_reversal/append_counter/append_red_ink`；原边保持 `active`、不级联改红字子边、`derive_key` 为空、结构化 `rule_id=<base>#<biz_ref_type>:<biz_ref_id>`；legacy `reverse_edge/red_ink_edge/counter_edge` 仅作兼容只读/迁移期适配。
 - **审计**：`audit_logs`（`object_type=doc_flow_edge`，`action=doc_flow.adjust_apply|doc_flow.derive`）details 记录 `rule_id/action/edge_kind/original_edge_id/new_edge_id/target_id/biz_ref_type/biz_ref_id/quantity/pool/downstream_blockers/forced/reason/idempotent/trace_id/actor`；审计失败只记 warning 不反向回滚已提交业务。

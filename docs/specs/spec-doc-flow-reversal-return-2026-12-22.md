@@ -1,7 +1,7 @@
 # DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）
 
 > 日期：2026-12-22
-> 状态：v2.17（S9-0 决策冻结 + S9-1 只读基础 + 前置 A1–A3 + S9-2a/S9-2c/S9-2d/S9-3/S9-4/U4-02/U5-01 已落码：`doc_flow_identity.py`、`v677` 边表结构化身份列与索引、`v678` 规则 S9 字段、`append_reversal/append_counter/append_red_ink` 追加原语、`derive()` 红字/部分冲销与退货来源守卫写路径、`derive_batch` 拒绝逆向规则防绕过、`/adjust/preview|apply` 调整命令与 `audit_logs` details、`/metrics/snapshot` 指标只读快照、`list_sources` 租户谓词、规则工作台 schema 驱动字段 + `flow_direction` 只读展示、调整面板写开关、playbook §5/§6 AC-RR 证据；销售退货试点 flag `DOC_FLOW_PILOT_SALES_RETURN` 已登记待业务元数据冻结；§11 待办细化方案含 S9-5 通用派生/调整 UI、DetailPage 追加/列表多选拆分交互、头部 ERP 竞品对照、单一事实校准及元数据驱动审视/可执行实现任务；§12 新增 Trace 与单据流展示深入分析（T1–T6 切片、additive 契约与验收，规划稿未改码）；§12.7 完成单一事实 D1–D8/R-SF 与元数据模型驱动审视并回改 §12 正文（禁止字符串拆解身份、符号公式统一声明 owner、唯一 legacy 适配器、租户谓词、契约字段消费者闭环）；§12.8 T1–T6 已落码并回归（trace v2 投影/声明式符号公式/唯一 legacy 适配器/edge expand/展示组件 S9 状态闭环））
+> 状态：v2.18（S9-0 决策冻结 + S9-1 只读基础 + 前置 A1–A3 + S9-2a/S9-2c/S9-2d/S9-3/S9-4/U4-02/U5-01 已落码：`doc_flow_identity.py`、`v677` 边表结构化身份列与索引、`v678` 规则 S9 字段、`append_reversal/append_counter/append_red_ink` 追加原语、`derive()` 红字/部分冲销与退货来源守卫写路径、`derive_batch` 拒绝逆向规则防绕过、`/adjust/preview|apply` 调整命令与 `audit_logs` details、`/metrics/snapshot` 指标只读快照、`list_sources` 租户谓词、规则工作台 schema 驱动字段 + `flow_direction` 只读展示、调整面板写开关、playbook §5/§6 AC-RR 证据；销售退货试点 flag `DOC_FLOW_PILOT_SALES_RETURN` 已登记待业务元数据冻结；§11 待办细化方案含 S9-5 通用派生/调整 UI、DetailPage 追加/列表多选拆分交互、头部 ERP 竞品对照、单一事实校准及元数据驱动审视/可执行实现任务；§12 新增 Trace 与单据流展示深入分析（T1–T6 切片、additive 契约与验收，规划稿未改码）；§12.7 完成单一事实 D1–D8/R-SF 与元数据模型驱动审视并回改 §12 正文（禁止字符串拆解身份、符号公式统一声明 owner、唯一 legacy 适配器、租户谓词、契约字段消费者闭环）；§12.8 T1–T6 已落码并回归（trace v2 投影/声明式符号公式/唯一 legacy 适配器/edge expand/展示组件 S9 状态闭环）；§12.9 全量遗漏复查补充（预检与引擎/追加原语对齐、红字原边 reversal 预检、预览/提交同构、跨租户与 edge_ids 鉴权、legacy 前缀单一入口））
 > 依据：[spec-doc-flow-metadata-platform-2026-12-22.md](./spec-doc-flow-metadata-platform-2026-12-22.md)、[spec-doc-flow-single-fact-model-2026-11-05.md](./spec-doc-flow-single-fact-model-2026-11-05.md)、[spec-doc-flow-end-to-end-2026-11-05.md](./spec-doc-flow-end-to-end-2026-11-05.md)、[spec-doc-flow-header-trace-2026-11-12.md](./spec-doc-flow-header-trace-2026-11-12.md)
 > **单一事实优先级（v2.3 修订）**：`spec-doc-flow-single-fact-model` 的 D1–D8 / R-SF-03/04/06/07/08/12（模型目标） > 本文目标契约 > 现有代码实现。现状 `doc_flow_reversal.py` 的 `status='reversed'` 原地翻转、级联红字子边、依赖 `derive_key` 字符串前缀等，属于**尚未完全迁移的 legacy 基线**；S9 新能力不得继续扩大对这些 legacy 行为的依赖，须在 S9-0 登记并对齐/给迁移前置条件。
 
@@ -976,3 +976,25 @@
 | T6 | TracePanel/AdjustPanel/PreviewPanel 统一 CSS 变量、按钮 aria-expanded、错误/fix_hint/空态/loading 文案；关键操作可键盘触达 | 组件测试覆盖状态闭环；最小样式统一（未引入额外依赖） |
 
 **回归边界备注**：`test_doc_flow_edges_all.py` 测试夹具补 `tenant_id/biz_ref_type/biz_ref_id` 条件加列以对齐 S9 schema（23 passed）；`test_doc_flow_metrics.py` 的 returned/returnable 缺结构化引用用例在零边/有结构化边时保持 resolved、在仅有 legacy 无边引用时 fail-closed；未新增表/物化缓存/写路径。
+
+### 12.9 全量遗漏复查（v2.18，2026-12-23，已补码/回归）
+
+> 复查范围：S9 规格 §11/§12、playbook §5/§6、TODO S9 项、`meta/core/doc_flow*`、`doc_flow_service/api`、`DocFlow*` 与 `DetailPage*` 组件。以下为发现并补上的缺口；业务/性能待立项项单列于后。
+
+| # | 遗漏/不一致 | 补充落点 | 验证 |
+|---|---|---|---|
+| G1 | 预检 `reversal_preview` 候选边/下游阻断仍按 `quantity_sign='normal'`，与引擎按 `edge_kind='normal'` 不一致；红字原边在预检被一律 `edge_not_normal` 拒绝，但追加原语允许 `reversal` 补偿红字原边（按反号） | `doc_flow_preview.py`：候选/下游按 `COALESCE(edge_kind,'normal')='normal'`；`red_ink/counter` 才要求正向原边，`reversal` 允许红字原边并按反号计划；`force=true` 允许带阻断计划（仍保留 warning）；`original_edge` 补 `edge_kind/flow_direction/reverses_edge_id/biz_ref_*` | `test_doc_flow_metrics.py` 19 passed（新增红字原边/跨租户/force 阻断 2 用例） |
+| G2 | 预检 `_read_edge` 未按租户过滤（跨租户原边仅显式 payload 时拒绝）；`adjust_apply` 取原边未带 `tenant_id` | `doc_flow_preview._read_edge` 强制租户并过滤（统一按锚不存在 fail-closed）；`doc_flow_service.adjust_apply` 原边查询补 `tenant_id=当前租户`；`_authorize_metrics_payload` 缺省租户统一 `current or 1` | 同 G1；`test_doc_flow_s9_write_paths.py` 11 passed |
+| G3 | `/edges?edge_ids=` 无法在查询前按 BO 鉴权，原实现直接返回任意边 | `doc_flow_api._edges_view` 对 `edge_ids` 结果逐边按 `source_bo/target_bo` 过滤（无读权限对象不返回） | `test_doc_flow_trace.py` 新增权限过滤用例 |
+| G4 | 调整面板预览 payload 与提交 payload 不同构（缺 `edge_kind/force/reason`），force/reason/规则变更不使预览失效 | `DocFlowAdjustPanel.vue` 预览携带 `edge_kind/force/reason`；watch `force/reason/selectedAdjustRuleId` 清空预览与旧结果；`adjust_apply` 校验 tier/edge_kind 与规则一致 | `DocFlowAdjustPanel.spec.js` 9 passed；`test_doc_flow_s9_write_paths.py` 含不一致用例 |
+| G5 | legacy 红字前缀仍散落在 `doc_flow_reversal` | `doc_flow_legacy_adapter.legacy_red_prefix` 唯一形态定义，`doc_flow_reversal._red_prefix` 委托适配器 | `test_doc_flow_identity_append.py` 8 passed、legacy reversal 54 passed |
+| G6 | trace 响应字段/消费者守卫未显式断言完整字段 | `test_doc_flow_trace.py` 增加顶层/聚合项/facts DTO 字段快照断言 | `test_doc_flow_trace.py` 21 passed |
+| G7 | playbook 仍写“写路径未开放/S9-2c 开关前”，与 T4 实现不一致 | `docs/playbooks/doc-flow-rule-management.md` §5 更新调整面板/写能力/档位校验/跨租户说明 | 文档门禁 |
+
+**尚未落码的已知待办（非本次代码遗漏，需业务/性能/产品决策）**：
+1. **Q-T3 写能力来源与 DetailPage 接线**：`DetailPageContent` 已有 `docFlowWriteEnabled` prop（默认只读，历史只读强制禁用），但 `DetailPage.vue` 尚未从后端 capabilities/权限注入；启用调整写 UI 需先冻结能力端点/权限映射（当前后端 `/adjust/apply` 已做权限与一致性校验）。
+2. **AC-RR-13 销售退货试点**：`DOC_FLOW_PILOT_SALES_RETURN` 仅登记 flag 默认 false，未落销售退货业务规则/域元数据/parity 与回退测试，待业务立项（playbook §5.4）。
+3. **AC-RR-16 性能基准**：仅 EXPLAIN 命中 3 索引，10 万边合成基准/回归阈值未跑。
+4. **B3 包 manifest/租户覆盖**：按 Q-RR-07 暂缓，当前仅 `GET /metrics/snapshot` 只读规范快照 + `base_hash`。
+5. **T6 全量设计系统/a11y**：已统一状态/错误/空态/loading/键盘 aria-expanded 与 CSS 变量，未做全站设计系统级重构。
+6. **TracePanel `facts_truncated` 全量下钻按钮**：当前展示截断提示与 `edge_ids` 上限约定，未内置一键 `edge_ids` 展开（可按需后续补）。

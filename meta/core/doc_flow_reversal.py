@@ -61,8 +61,9 @@ class ReversalResult:
 
 
 def _red_prefix(orig_edge_id: str) -> str:
-    """红字锚前缀（derive_key = 前缀 + 红字单 ID）。"""
-    return "red:{0}:".format(orig_edge_id)
+    """红字锚前缀（legacy 形态唯一定义委托 legacy 适配器）。"""
+    from meta.core.doc_flow_legacy_adapter import legacy_red_prefix
+    return legacy_red_prefix(orig_edge_id)
 
 
 def _counter_prefix(orig_edge_id: str) -> str:

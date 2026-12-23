@@ -400,6 +400,56 @@ def test_consumed_formula_single_source_convergence():
     assert _POOL_CONSUMED_SQL == pool_consumed_sql()
 
 
+def test_preview_reversal_allows_red_original_and_isolates_tenant(ds):
+    _insert_edge(ds, edge_id="red-orig", source_id="11", quantity=5.0,
+                 quantity_sign="red", rule_id="r-red-orig", target_id="RT1")
+    preview_a = reversal_preview(ds, {
+        "tier": "A", "original_edge_id": "red-orig", "quantity": 2.0,
+        "tenant_id": 1,
+    })
+    assert preview_a["writes"] == 0
+    assert preview_a["planned_edge"]["quantity_sign"] == "normal"
+    assert "edge_not_normal" not in preview_a["warnings"]
+    assert preview_a["original_edge"]["edge_kind"] == "normal"
+    assert preview_a["original_edge"]["flow_direction"] == "forward"
+    assert preview_a["original_edge"]["quantity_sign"] == "red"
+    # red_ink/counter 只可挂正向原边；红字原边仅 reversal 可补偿
+    preview_c = reversal_preview(ds, {
+        "tier": "C", "original_edge_id": "red-orig", "quantity": 1.0,
+        "tenant_id": 1,
+    })
+    assert "edge_not_normal" in preview_c["warnings"]
+    assert preview_c["allowed"] is False
+    # 跨租户原边按不存在处理（不泄露存在性/内容）
+    with pytest.raises(DocFlowMetricsError) as exc:
+        reversal_preview(ds, {
+            "tier": "A", "original_edge_id": "red-orig", "quantity": 1.0,
+            "tenant_id": 2,
+        })
+    assert exc.value.code == "DOC_FLOW_REVERSAL_ANCHOR_MISSING"
+
+
+def test_preview_downstream_block_force_allows_plan(ds):
+    _insert_edge(ds, edge_id="orig-f", source_id="12", quantity=10.0,
+                 target_id="TF1")
+    _insert_edge(ds, edge_id="down-f", source_bo=_TARGET_BO,
+                 source_id="TF1", target_id="NEXT1", quantity=2.0,
+                 pool="downstream")
+    blocked = reversal_preview(ds, {
+        "tier": "A", "original_edge_id": "orig-f", "quantity": 3.0,
+        "tenant_id": 1,
+    })
+    assert blocked["blocked"] is True
+    assert blocked["allowed"] is False
+    forced = reversal_preview(ds, {
+        "tier": "A", "original_edge_id": "orig-f", "quantity": 3.0,
+        "tenant_id": 1, "force": True,
+    })
+    assert forced["blocked"] is True
+    assert forced["allowed"] is True
+    assert "downstream_blocked" in forced["warnings"]
+
+
 def test_returnable_preview_zero_write_basis_unresolved(ds):
     _insert_edge(ds, edge_id="re1", source_id="1", quantity=10.0)
     before = _row_count(ds)
