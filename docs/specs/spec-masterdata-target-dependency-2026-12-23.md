@@ -1,6 +1,6 @@
 # 主数据引用目标治理与反向交易依赖收口规格（细化）
 
-> 状态：研究完成 / 待实施（v1.1，2026-12-23；按「单一事实与元数据规范」重审修订，见 §2.5 与 §3 D-MTD-13..19）
+> 状态：研究完成 / 待实施（v1.2，2026-12-23；按「单一事实与元数据规范」两轮重审修订，见 §2.5/§2.6 与 §3 D-MTD-13..27）
 > 父规格：[spec-masterdata-domain-ssot-2026-12-22.md](spec-masterdata-domain-ssot-2026-12-22.md) §2.4（MD-TARGET-01..03）、§2.5（MD-DEP-01..03）、§4 P1-3 / P2、附录 A.3 / A.4
 > 上游依据：
 > - [spec-masterdata-identity-role-ssot-2026-12-22.md](spec-masterdata-identity-role-ssot-2026-12-22.md)（v1.6 已实施：snapshot_source / merge registry / 读路径 helper）
@@ -16,18 +16,17 @@
 ## 0. 实现契约摘要（≤50 行）
 
 ```text
-1. 收口父规格剩余两项：P1-3 引用目标治理（MD-TARGET-01..03）与 P2 反向交易依赖/
-   历史字段收口（MD-DEP-01..03）。
-2. 被主数据引用的对象必须命中三分类（MD-TARGET-01）：
-   a) master_data_profile（kind/domain/owner/sharing）+ required_first_batch + classification 账本；
-   b) 系统对象：schema 顶层新增键 system_object（role=derived_view|system_reference）；
-   c) 豁免：meta/config/masterdata_target_domain.yaml 的 exemptions（owner/reason/expires_on）。
+1. 收口父规格剩余两项：P1-3 引用目标治理（MD-TARGET-01..03）与 P2 反向交易依赖/历史字段收口（MD-DEP-01..03）。
+2. 被主数据引用的对象必须命中三分类（MD-TARGET-01）：a) master_data_profile（kind/domain/owner/
+   sharing）+ required_first_batch + classification 账本；b) 系统对象 system_object；
+   c) 豁免 masterdata_target_domain.yaml#exemptions（owner/reason/expires_on/decision_ref）。
 3. system_object 键（D-MTD-02/D-MTD-15）：{role, derived_from, constraint, owner, write_owner, reason}；
    derived_view（org_legal_entity/line_type）只读、derived_from/constraint 与 view_definition/
    base_objects 一致；system_reference（key_schema）写入仅限 write_owner 域；
    readonly 不落键、由统一 resolver 派生，write_owners 存在时校验一致（单一事实）。
-4. 元数据键必须登记消费者（D-MTD-14）：system_object(.role 等) / reference_kind /
-   snapshot_source.invalidation 登记 declaration_consumers + consumer 测试；补登既有 snapshot_source。
+4. 元数据键必须登记消费者（D-MTD-14/D-MTD-21）：system_object(.role 等) / reference_kind /
+   snapshot_source.invalidation 登记 declaration_consumers；补登既有 snapshot_source；
+   gate 做 KNOWN_KEYS↔CONSUMERS 双向完备校验（缺一即失败）。
 5. 目标对象落定（P1-3，走 masterdata_onboard --reason 写账本）：
    tax_classification=reference/finance；region=reference/platform_reference/shared；
    storage_condition=reference/warehouse；type_definition=configuration/platform_reference；
@@ -48,21 +47,24 @@
    promotion_rule_binding，仅外键+priority/status）；② rebate_accrual_calendar→rebate_accrual
    反转（rebate_accrual 增 calendar_id）；③ rebate_settlement_calendar→rebate_settlement 直接删
    日历侧 settlement_id（settlement 已有 calendar_id）；④ supplier_qualification→
-   supplier_lifecycle_process 降级 evidence_snapshot；⑤ item_structure 定性 configuration 主数据
-   （configuration/item/masterdata.item/tenant），不反转；⑥ key_schema 声明 system_object，不反转。
-10. 单一配置真源（D-MTD-13）：meta/config/masterdata_target_domain.yaml 单文件承载
-    exemptions / evidence_snapshots / migration_windows / snapshot_defaults，由
-    masterdata_target_contract 统一解析；禁止 Python/服务/测试另写清单或默认值。
-11. 新门禁 pack masterdata_target（meta/core/masterdata_target_contract.py）：MD-TARGET-01..04 +
-    MD-DEP-01..03；不硬编码已知边清单（通用方向规则+配置白名单）；masterdata_meta_gate 仅聚合
-    pack 输出（MG-08）；存量入既有 masterdata_baselines.yaml（只减不增，D-MTD-16）。
-12. 双写窗口：条目声明 edge/legacy 引用 + mode + rollback_switch + owner/expires_on；
-    parity 由 legacy_registry/关系元数据自动派生参数化检查，禁止配置内手写 SQL（D-MTD-16）。
-13. P2 历史字段（D-MTD-08）：snapshot_source 增 invalidation（read_through|on_write|ttl），
-    默认值由 snapshot_defaults 声明；新增 masterdata_snapshot_service（登记消费者）；
-    复核 resource.external_worker_id 等弱引用；建立长期回归测试。
+   supplier_lifecycle_process 先评估反转，仅合规留痕才降级 evidence_snapshot（D-MTD-24）；
+   ⑤ item_structure 定性 configuration 主数据（configuration/item/masterdata.item/tenant），
+   不反转；⑥ key_schema 声明 system_object，不反转。
+10. 单一配置真源（D-MTD-13/D-MTD-22）：meta/config/masterdata_target_domain.yaml 承载 exemptions /
+    evidence_snapshots / migration_windows / snapshot_defaults（version+封闭键+条目 decision_ref），
+    由 masterdata_target_contract 统一解析；禁止另写清单或默认值。
+11. 新门禁 pack masterdata_target（meta/core/masterdata_target_contract.py）：MD-TARGET-01..05 +
+    MD-DEP-01..03；不硬编码已知边清单；生成物 masterdata_target_graph.json 供规则/影响分析消费
+    （D-MTD-20）；到期前 30/60 天 WARN + masterdata_target_report.json（D-MTD-23）；
+    masterdata_meta_gate 仅聚合 pack 输出（MG-08）；存量入 masterdata_baselines.yaml（D-MTD-16）。
+12. 双写窗口：条目声明 legacy/new 引用 + mode + rollback_switch + parity_metrics + archive_path
+    + owner/expires_on；parity 由 legacy_registry/关系元数据派生参数化检查，禁止手写 SQL；
+    rollback_switch 统一走 meta/core/parameter_reader.py（D-MTD-26/D-MTD-27）。
+13. P2 历史字段（D-MTD-08）：snapshot_source 增 invalidation（默认值由 snapshot_defaults 声明）；
+    新增 masterdata_snapshot_service（登记消费者）；复核 resource.external_worker_id 等弱引用；建长期回归测试。
 14. 验收：悬空 target 0；未分类目标 0；主数据→交易例外仅 evidence_snapshots；category/site
-    豁免清零；MD-TARGET/MD-DEP 0 ERROR；masterdata_meta_gate --strict 与 declaration gate 通过。
+    豁免清零；location_domain profile 无僵尸（MD-TARGET-05）；MD-TARGET/MD-DEP 0 ERROR；
+    masterdata_meta_gate --strict 与 declaration gate 通过。
 ```
 
 ---
@@ -150,6 +152,21 @@
 | F9 | `qualification_category` 草案手写公共列/唯一性/权限，未提权限种子 | 新 profile 对象漏权限种子会触发 MG-04（`masterdata_baselines.yaml` 已有 pack_spec 先例） | 草案只列业务字段，公共列/aspects/权限种子/菜单/DDL/registry 由既有模板与 `masterdata_onboard` 派生（D-MTD-19） |
 | F10 | `system_object.constraint` 与对象 `view_definition`/`base_objects` 可能双写 | 视图切片定义两处真源 | resolver 校验 `derived_from`/`constraint` 与视图元数据一致（D-MTD-18） |
 
+### 2.6 第二轮审视发现（v1.2，结合头部产品对标）
+
+> 输入：[research-masterdata-target-governance-head-products-2026-12-23.md](research-masterdata-target-governance-head-products-2026-12-23.md) §3 R-1..R-10。
+
+| # | 问题 | 违反原则 | 修订 |
+|---|---|---|---|
+| F11 | 目标依赖关系无统一生成物，规则、影响分析、测试各自重算 | 依赖图应单点派生（dbt lineage / CMDB 关系图） | 新增生成物 `meta/generated/masterdata_target_graph.json` + 漂移门禁，规则只消费它（D-MTD-20） |
+| F12 | 消费者登记只要求“新键补登”，存量键漏登不会被发现（`snapshot_source` 即先例） | 键→消费者必须双向可验证 | declaration gate 做 `KNOWN_KEYS ↔ CONSUMERS` 双向完备校验（D-MTD-21） |
+| F13 | 域策略条目只要求 owner/reason/expires_on，缺审批依据（基线已有 `decision_ref`） | 同一治理语义两套字段要求 | `masterdata_target_domain.yaml` 所有条目统一必填 `decision_ref`（D-MTD-22） |
+| F14 | 到期治理只在过期后 ERROR，无到期前预警与汇总视图 | 头部产品均为到期前提示 + 健康看板 | 到期前 30/60 天 WARN；新增 `masterdata_target_report.json` 健康报告生成物（D-MTD-23） |
+| F15 | ④ `supplier_qualification -> supplier_lifecycle_process` 直接定为 evidence_snapshot，未先评估反转 | 快照应是最后手段，否则反向边永久化 | P1-1 先评估反转（流程 → 资格），仅合规留痕才降级快照（D-MTD-24） |
+| F16 | `location_domain.yaml` 的 profile 无“被引用/存在性”闭合校验，可能出现僵尸 profile 或引用不存在 profile | 声明单点需闭合校验 | 新增 MD-TARGET-05：被引用 profile 必须存在，且每个 profile 至少被一条关系/字段引用（D-MTD-25） |
+| F17 | 双写窗口只校验存在性/过期，缺 parity 指标、归档与 closed 关闭动作；旧字段窗口期可能仍可写 | 迁移窗口必须可度量、可回滚、到期真关闭 | 窗口强制 `parity_metrics`/`archive_path`；closed 条件含旧列删除 + `legacy_registry` 清理；窗口期旧字段 `legacy_readonly` 且无写入入口（D-MTD-26） |
+| F18 | `rollback_switch` 读取入口未定（附录 D 第 3 项），存在各服务各写读取逻辑的风险 | 控制参数应单点读取 | 统一走 `meta/core/parameter_reader.py`（项目既有控制参数单点），关闭该开放项（D-MTD-27） |
+
 ---
 
 ## 3. 决策记录
@@ -175,6 +192,14 @@
 | D-MTD-17 | 职责分层：结构约束单点在 `relation_contract`/`declaration_schema`；pack 只做策略层（目标分类/方向/白名单/窗口）并复用结构校验输出；`masterdata_meta_gate` 仅聚合 pack 输出；规则不硬编码已知边清单 | 避免同一规则多处实现、避免硬编码清单 |
 | D-MTD-18 | `site_id` 仅字段声明 `reference_profile: supplier_site`，relation 不内联 `target_constraint` 值域（resolver 派生校验）；`system_object.derived_from`/`constraint` 必须与对象 `view_definition`/`base_objects` 一致 | 值域/视图定义单一真源，禁止双写 |
 | D-MTD-19 | 新 profile 对象（如 `qualification_category`）治理生成物必须完整：schema 模板（业务字段）+ `masterdata_onboard` 账本 + 权限种子/菜单 + registry/DDL 生成；MG-04 缺权限种子不允许合入 | 新 profile 对象缺权限种子会直接触发 MG-04（`pack_spec` 存量先例） |
+| D-MTD-20 | 新增生成物 `meta/generated/masterdata_target_graph.json`（节点：object→分类/owner/readonly 派生值；边：source→target、cardinality、enforcement、reference_kind、是否 evidence_snapshot、窗口状态），由 `masterdata_target_contract` 生成，注册进生成物注册表并加漂移门禁；MD-TARGET-01 / MD-DEP-01..03 与影响分析只消费该图 | 依赖图单点派生（dbt lineage / CMDB 关系图），避免规则与测试各自重算导致漂移 |
+| D-MTD-21 | declaration gate 增加双向完备校验：`KNOWN_KEYS`（含嵌套键）⊆ 有消费者，且 `CONSUMERS` 中引用的键 ⊆ `KNOWN_KEYS`；缺一即失败 | 只要求“新键补登”无法发现存量漏登（`snapshot_source` 即实例） |
+| D-MTD-22 | `masterdata_target_domain.yaml` 所有条目（exemptions / evidence_snapshots / migration_windows）统一必填 `decision_ref`，与 `masterdata_baselines.yaml` 审批字段同构；文件带 `version: 1` 且键封闭 | 同一治理语义两套字段要求；reason 不能自证 |
+| D-MTD-23 | 到期治理分级：`expires_on` 前 30/60 天输出 WARN，过期后 ERROR；新增生成物 `meta/generated/masterdata_target_report.json`（分类计数、未分类、即将到期、未消费键、开放窗口）供门禁与评审共用 | 头部产品（CMDB health / EDM validation report）均前移预警并出单页报告 |
+| D-MTD-24 | ④ 处置顺序：先评估把 `supplier_lifecycle_process` 改为引用 `supplier_qualification`（反转）的可行性；仅当合规要求保留来源单据时才降级 evidence_snapshot；若降级，字段不得参与业务校验/写路径 | 快照是最后手段（Reltio Interaction / SAP 单据流方向） |
+| D-MTD-25 | 新增 MD-TARGET-05（ERROR）：`reference_profile` 必须存在于 `location_domain.yaml`，且 `location_domain.yaml` 每个 profile 至少被一条关系/字段引用（禁止僵尸 profile）；本校验单点在 pack，`location_domain` 校验器复用同一函数 | 声明单点需闭合校验，防僵尸/悬空 profile |
+| D-MTD-26 | 双写窗口条目强制 `parity_metrics`（如行数一致/空值/孤儿数）与 `archive_path`；`closed` 前必须满足：旧列已删除、`legacy_registry` 条目已移除、parity 报告已归档；窗口期旧字段 `legacy_readonly` 且无写入入口（静态校验 auto_crud/actions 与 service 写入点） | 迁移窗口必须可度量、可回滚、到期真关闭（S/4 cockpit / EDM validation） |
+| D-MTD-27 | `rollback_switch` 统一通过 `meta/core/parameter_reader.py` 读取，窗口读取接口由 `masterdata_target_contract` 暴露；禁止各服务自行读取参数或硬编码开关名 | 控制参数单点读取（附录 D 第 3 项关闭） |
 
 ---
 
@@ -243,7 +268,7 @@ system_object:
 2. `on_delete` 必须 `set_null`，`cascade_delete` 必须为 false/缺省；源字段必须 nullable；
 3. 源字段元数据必须 `readonly: true`（禁止业务更新写回）；
 4. 不得声明业务校验型 `role_constraint`；`target_constraint` 仅允许展示过滤语义（若存在不得阻断写入）；
-5. 必须命中 `meta/config/masterdata_target_domain.yaml#evidence_snapshots` 条目（source_object + relation + target 精确匹配），条目含 `owner`、`reason`（≥8 字符）、`expires_on`（未过期）；
+5. 必须命中 `meta/config/masterdata_target_domain.yaml#evidence_snapshots` 条目（source_object + relation + target 精确匹配），条目含 `owner`、`reason`（≥8 字符）、`expires_on`（未过期）、`decision_ref`（D-MTD-22）；
 6. 目标对象必须存在且为交易/单据对象；来源对象必须为已 profile 的主数据/配置对象。
 
 #### 4.1.3 单一域策略配置（D-MTD-13）
@@ -271,6 +296,7 @@ evidence_snapshots:
     owner: masterdata.quality
     reason: "资格记录的来源/撤销流程仅作审计追溯，不反向驱动资格生命周期"
     expires_on: 2027-06-30
+    decision_ref: "D-MTD-04/D-MTD-24"
 
 # 双写窗口：只声明 legacy 字段引用与开关，不写 SQL；parity 由 legacy_registry/关系元数据派生
 migration_windows: []
@@ -279,9 +305,12 @@ migration_windows: []
 #   legacy_ref: promotion_rule.promotion_id
 #   new_ref: promotion_rule_binding.(promotion_id, promotion_rule_id)
 #   mode: dual_write          # dual_write | dual_read | closed
-#   rollback_switch: md_dep_promotion_rule_reverse
+#   rollback_switch: md_dep_promotion_rule_reverse   # 经 parameter_reader 读取（D-MTD-27）
+#   parity_metrics: [row_count_diff, null_new_ref, orphan_legacy]   # D-MTD-26
+#   archive_path: test_temp/parity/md_dep_promotion_rule_reverse.json
 #   owner: masterdata.retail
 #   expires_on: 2027-03-31
+#   decision_ref: "D-MTD-05"
 
 # snapshot_source.invalidation 缺省策略（不写代码隐式默认）
 snapshot_defaults:
@@ -289,7 +318,7 @@ snapshot_defaults:
   new_objects: read_through     # 新增快照对象
 ```
 
-配置自身校验（`masterdata_target_contract`）：条目键封闭集合校验；`owner`/`reason`(≥8)/`expires_on` 必填；`legacy_ref`/`new_ref` 必须指向真实 schema 字段/关系；`rollback_switch` 命名规则 `md_dep_*`；过期条目由 pack 报 ERROR。
+配置自身校验（`masterdata_target_contract`）：条目键封闭集合校验；`owner`/`reason`(≥8)/`expires_on`/`decision_ref` 必填（D-MTD-22）；`legacy_ref`/`new_ref` 必须指向真实 schema 字段/关系；`rollback_switch` 命名规则 `md_dep_*` 且读取入口唯一为 `meta/core/parameter_reader.py`（D-MTD-27）；`migration_windows` 条目必填 `parity_metrics`/`archive_path`，`mode=closed` 时校验旧列已删、`legacy_registry` 条目已移除、归档报告存在（D-MTD-26）；`expires_on` 前 30/60 天 WARN、过期后 ERROR（D-MTD-23）。
 
 ### 4.2 目标对象处置矩阵（P1-3 定案）
 
@@ -338,8 +367,9 @@ snapshot_defaults:
 - `rebate_settlement_calendar`：删除 `settlement_id` 字段、relation（L379）、索引；服务停止写入日历侧 `settlement_id`。
 - 双写窗口 `md_dep_rebate_settlement_reverse`：仅 dual_read 校验 `rebate_settlement.calendar_id` 与旧日历侧 `settlement_id` 双向一致，随后删列。
 
-#### ④ `supplier_qualification -> supplier_lifecycle_process`：降级 evidence_snapshot
+#### ④ `supplier_qualification -> supplier_lifecycle_process`：先评估反转，其次降级 evidence_snapshot（D-MTD-24）
 
+- **先决评估（P1-1 第一步）**：确认 `supplier_lifecycle_process` 能否反向引用 `supplier_qualification`（流程是交易/单据侧，持有 `qualification_id`，资格侧两字段与两条 relation 直接删除）；若流程状态机/合规留痕要求"资格记录自证来源流程"，再进入下面的快照方案，并在决策账本记录评估结论。
 - `source_process_id`：由 required 改为 nullable（字段保留，元数据 `readonly: true`、`snapshot_source` 或 `reference_kind` 语义由关系承载）；
 - `revoked_by_process_id`：保持 nullable、`readonly: true`；
 - 两条 relation 加 `reference_kind: evidence_snapshot`、`enforcement: application`、`on_delete: set_null`；
@@ -367,6 +397,7 @@ snapshot_defaults:
   - relation：`supplier_qualification_to_supplier_site`（target `location`，source_field `site_id`，target_field `id`，cardinality N:1，`enforcement: application`）；**不内联 `target_constraint` 值域**——由统一 resolver 从字段 `reference_profile` 派生校验，值域唯一真源在 `location_domain.yaml`（D-MTD-18）；
   - 索引 `idx_...site_id` 保留。
 - 服务：`quality_qualification_service` 的 scope_map `sites` 校验改读 location 的 `location_type=supplier_site`（已有语义一致，补充守卫/测试）。
+- 闭合校验（D-MTD-25，MD-TARGET-05）：`supplier_site` 必须存在于 `location_domain.yaml`，且该文件每个 profile 至少被一条关系/字段引用（防僵尸 profile）。
 
 #### category
 
@@ -393,14 +424,17 @@ snapshot_defaults:
 | MD-TARGET-01 | ERROR | 每个被主数据/配置对象引用的 target 必须命中三分类之一：`master_data_profile` / `system_object` / `masterdata_target_domain.yaml#exemptions`（且豁免未过期）；未分类即 ERROR | schemas + domain config |
 | MD-TARGET-02 | ERROR | 悬空 target 必须为 0（target 必须存在）；`supplier_qualification` 不得残留 `relation_exempt_*` 的 category/site 豁免；category/site 关系必须指向真实对象，且 site 字段命中 `reference_profile` 校验（resolver 派生，不内联值域） | schemas + relation lint 输出 |
 | MD-TARGET-03 | ERROR | `system_object` 声明完整性（复用 resolver）：role 合法、derived_view 的 derived_from 存在且与 view_definition/base_objects 一致、constraint 字段/枚举存在于源对象、system_reference 非只读必须有 write_owner、不得与 master_data_profile 并存、派生 readonly 与 `write_owners.readonly` 一致、不得声明写入入口（auto_crud/actions） | schemas |
-| MD-TARGET-04 | ERROR | 豁免登记有效性：owner/reason(≥8)/expires_on/decision_ref 必填且未过期；豁免对象不得新增入向关系（存量豁免只减不增，新增即 ERROR） | domain config + schemas |
+| MD-TARGET-04 | ERROR（到期前 WARN） | 豁免登记有效性：owner/reason(≥8)/expires_on/decision_ref 必填；过期即 ERROR，到期前 30/60 天 WARN（D-MTD-23）；豁免对象不得新增入向关系（存量豁免只减不增，新增即 ERROR） | domain config + schemas |
+| MD-TARGET-05 | ERROR | 值域/profile 闭合（D-MTD-25）：被 `reference_profile` 引用的 profile 必须存在于 `location_domain.yaml`；`location_domain.yaml` 每个 profile 至少被一条关系/字段引用（无僵尸 profile）；同一校验函数供 `location_domain` 校验器复用 | schemas + location_domain.yaml |
 | MD-DEP-01 | ERROR | 依赖方向：`master_data_profile` 对象的关系 target 若为 `business_document`/交易型 `business_object`（非配置/参考/主数据），必须为 `reference_kind: evidence_snapshot`，否则 ERROR | schemas + 对象分类（bo_category/semantics） |
 | MD-DEP-02 | ERROR | evidence_snapshot 策略校验：命中 `evidence_snapshots` 配置条目（source_object+relation+target 精确匹配，owner/reason/expires_on 有效未过期）；目标/来源对象分类正确。结构约束复用 `relation_contract` 单点校验结果（enforcement != database、on_delete=set_null、nullable+readonly、无业务型 role_constraint），pack 不重复实现 | schemas + domain config + relation_contract 输出 |
-| MD-DEP-03 | ERROR | 窗口与配置一致性（通用规则，**不硬编码已知边清单**）：所有主数据→交易边均为 evidence_snapshot 且已入配置；`evidence_snapshots` 条目必须对应真实 evidence_snapshot 关系；`migration_windows` 条目引用的 legacy/new 字段/关系必须存在、`mode=closed` 前 legacy 字段仍标记 `legacy_registry`、过期未 closed 即 ERROR；`rollback_switch` 命名合法 | schemas + domain config + legacy_registry |
+| MD-DEP-03 | ERROR（到期前 WARN） | 窗口与配置一致性（通用规则，**不硬编码已知边清单**）：所有主数据→交易边均为 evidence_snapshot 且已入配置；`evidence_snapshots` 条目必须对应真实 evidence_snapshot 关系；`migration_windows` 条目引用的 legacy/new 字段/关系必须存在、必填 `parity_metrics`/`archive_path`/`decision_ref`、窗口期 legacy 字段仍标记 `legacy_registry` 且为 `legacy_readonly`（无写入入口，D-MTD-26）、`mode=closed` 时必须旧列已删 + legacy_registry 条目已移除 + 归档报告存在、过期未 closed 即 ERROR；`rollback_switch` 命名合法且经 `parameter_reader` 读取（D-MTD-27） | schemas + domain config + legacy_registry |
 
 实现要点：
 - 规则元数据 `RULES` / `RULE_META` / `RULE_TITLES` / `ERROR_CODES` 与 org / item_location pack 同构；结构化 issue（object/relation/field/target/code/severity/message/hint）；规则目录经 `python -m meta.tools.rule_catalog --write` 生成并漂移校验。
-- 职责分层（D-MTD-17）：结构约束单点在 `relation_contract` / `declaration_schema`；pack 只做策略层（目标分类/方向/配置命中/窗口有效性）并复用结构校验输出；`masterdata_meta_gate` 仅聚合 `ssot_lint` 的 `masterdata_target` pack 结果（MG-08），不重复实现。
+- 依赖图与报告（D-MTD-20/D-MTD-23）：`masterdata_target_contract` 生成 `meta/generated/masterdata_target_graph.json`（节点+边+分类+派生 readonly+窗口状态）与 `meta/generated/masterdata_target_report.json`（分类计数/未分类/即将到期/未消费键/开放窗口）；规则与影响分析只消费图，生成物进注册表并由 `ssot_lint` 漂移门禁校验；报告只读汇总，不参与规则判定（判定仍逐条从图/元数据计算）。
+- 职责分层（D-MTD-17）：结构约束单点在 `relation_contract` / `declaration_schema`；pack 只做策略层（目标分类/方向/配置命中/窗口有效性/profile 闭合）并复用结构校验输出；`masterdata_meta_gate` 仅聚合 `ssot_lint` 的 `masterdata_target` pack 结果（MG-08），不重复实现。
+- 控制参数（D-MTD-27）：`rollback_switch` 统一经 `meta/core/parameter_reader.py` 读取，窗口读取接口由 `masterdata_target_contract` 暴露；服务不得自行读取参数或硬编码开关名。
 - 存量基线（D-MTD-16）：复用 `meta/config/masterdata_baselines.yaml`，新增 `masterdata_target` 段（条目字段 `key/owner/reason/expires_on/approved_by/decision_ref`，与既有 gate 段同构），沿用 `growth_issues` 只减不增；**禁止新建平行基线文件**。
 - `ssot_lint` fast 模式对齐 `.pre-commit-config.yaml` 的 hook id（`masterdata-target`）。
 
@@ -420,7 +454,10 @@ schema（master_data_profile / system_object / relations.reference_kind / snapsh
         ├─ meta/tools/masterdata_meta_gate.py → MG-08 仅聚合 pack 输出
         ├─ meta/tools/masterdata_relation_lint.py → 关系结构复用（不重复实现）
         ├─ meta/config/masterdata_baselines.yaml（masterdata_target 段，只减不增）
+        ├─ meta/core/parameter_reader.py（rollback_switch 唯一读取入口，D-MTD-27）
         ├─ meta/generated/masterdata_registry.json（onboard 重生成）
+        ├─ meta/generated/masterdata_target_graph.json（依赖图生成物，D-MTD-20，规则/影响分析消费）
+        ├─ meta/generated/masterdata_target_report.json（治理健康报告，D-MTD-23）
         └─ 服务/测试：promotion_service / rebate_*_service / quality_qualification_service /
            masterdata_snapshot_service / 回归测试，全部读同一元数据/resolver，不另写清单或默认值
 ```
@@ -447,28 +484,28 @@ schema（master_data_profile / system_object / relations.reference_kind / snapsh
 
 ### P0：元数据契约 + 目标治理落定
 
-- [ ] P0-1 `declaration_schema.py` / `models.py` / `yaml_loader.py` / `relation_contract.py` 扩展 `system_object`、`reference_kind`、`snapshot_source.invalidation`；**`declaration_consumers.py` 登记全部新键消费者（并补登既有 `snapshot_source`）**；`metadata_model_lint` 增加 L-M9/L-M10；补 declaration gate/consumer 测试。
-- [ ] P0-2 新建 `meta/core/masterdata_target_contract.py`（统一 resolver + 配置解析/校验 + 策略层 MD-TARGET-01..04 / MD-DEP-01..03，复用 `relation_contract` 结构校验输出）；注册 `ssot_lint.DOMAIN_PACKS['masterdata_target']` 与 `REQUIRED_PACK_IDS`；`masterdata_meta_gate` 仅聚合 MG-08；`.pre-commit-config.yaml` 增加 hook；`rule_catalog --write` 更新。
-- [ ] P0-3 新建单一配置 `meta/config/masterdata_target_domain.yaml`（`exemptions: []` / `evidence_snapshots` 先登记 ④ / `migration_windows: []` / `snapshot_defaults`）；不新建三份分散文件。
+- [ ] P0-1 `declaration_schema.py` / `models.py` / `yaml_loader.py` / `relation_contract.py` 扩展 `system_object`、`reference_kind`、`snapshot_source.invalidation`；**`declaration_consumers.py` 登记全部新键消费者（并补登既有 `snapshot_source`）**；declaration gate 增加 `KNOWN_KEYS ↔ CONSUMERS` 双向完备校验（D-MTD-21）；`metadata_model_lint` 增加 L-M9/L-M10；补 declaration gate/consumer 测试。
+- [ ] P0-2 新建 `meta/core/masterdata_target_contract.py`（统一 resolver + 配置解析/校验 + 策略层 MD-TARGET-01..05 / MD-DEP-01..03，复用 `relation_contract` 结构校验输出）；生成 `meta/generated/masterdata_target_graph.json` 与 `masterdata_target_report.json` 并进生成物注册表/漂移门禁（D-MTD-20/23）；暴露窗口读取接口（内部走 `parameter_reader`，D-MTD-27）；注册 `ssot_lint.DOMAIN_PACKS['masterdata_target']` 与 `REQUIRED_PACK_IDS`；`masterdata_meta_gate` 仅聚合 MG-08；`.pre-commit-config.yaml` 增加 hook；`rule_catalog --write` 更新。
+- [ ] P0-3 新建单一配置 `meta/config/masterdata_target_domain.yaml`（`version: 1` / `exemptions: []` / `evidence_snapshots` 先登记 ④（含 `decision_ref`）/ `migration_windows: []` / `snapshot_defaults`）；条目统一 `decision_ref`（D-MTD-22）；不新建三份分散文件。
 - [ ] P0-4 10 个 profile 目标用 `masterdata_onboard --reason ...` 落账本（§4.2）；重生成 `masterdata_registry.json`；**新建 profile 对象（`qualification_category`）必须同时补齐权限种子/菜单（MG-04）**，按既有 reference schema 模板生成公共列/aspects，不手写 DDL。
 - [ ] P0-5 3 个 system_object 声明：`org_legal_entity`（derived_view org + constraint，与 view_definition 一致）、`line_type`（derived_view type_definition）、`key_schema`（system_reference + write_owner pricing）；不写 `readonly` 键。
 - [ ] P0-6 `supplier_qualification` category/site：site 字段只加 `reference_profile: supplier_site` + relation（不内联 target_constraint）；新建 `qualification_category` schema + 迁移映射；删除 `relation_exempt_*` 与旧悬空残留；`item_structure` 加 profile（⑤ 前提，写决策账本说明 reclassification）。
-- [ ] P0 出口：`ssot_lint --strict` 的 masterdata_target pack 0 ERROR（存量入 `masterdata_baselines.yaml` 的 `masterdata_target` 段且已登记）；`masterdata_relation_lint --strict` 0 ERROR；`schema_lint --json` 通过；`masterdata_meta_gate --strict` 通过；`declaration_gate` 通过；`gen_specs_index` 无漂移。
+- [ ] P0 出口：`ssot_lint --strict` 的 masterdata_target pack 0 ERROR（存量入 `masterdata_baselines.yaml` 的 `masterdata_target` 段且已登记）；`masterdata_relation_lint --strict` 0 ERROR；`schema_lint --json` 通过；`masterdata_meta_gate --strict` 通过；`declaration_gate` 通过（含双向完备）；`masterdata_target_graph.json`/`masterdata_target_report.json` 无漂移；`gen_specs_index` 无漂移。
 
 ### P1：反向边收口（双写窗口）
 
-- [ ] P1-1 ④ `supplier_qualification` 两条 relation 降级 evidence_snapshot + `evidence_snapshots` 配置 + 字段 readonly/nullable + 服务校验调整。
-- [ ] P1-2 ③ `rebate_settlement_calendar` 删 `settlement_id`/relation/索引 + dual_read parity 窗口（parity 由元数据派生）+ 服务停止写入。
-- [ ] P1-3 ② `rebate_accrual` 增 `calendar_id` + 回填 + 关系 + 删日历侧 `accrual_id`/relation/索引 + 双写窗口。
-- [ ] P1-4 ① 新增 `promotion_rule_binding` schema（仅外键+priority/status，不复制规则字段）+ 回填 + `promotion_rules` 删 `promotion_id`/relation/索引 + 服务切换 + 双写窗口。
+- [ ] P1-1 ④ 先评估反转（`supplier_lifecycle_process` → `supplier_qualification`）并记录结论；若需保留快照，再执行 `supplier_qualification` 两条 relation 降级 evidence_snapshot + `evidence_snapshots` 配置（含 `decision_ref`）+ 字段 readonly/nullable + 服务校验调整（D-MTD-24）。
+- [ ] P1-2 ③ `rebate_settlement_calendar` 删 `settlement_id`/relation/索引 + dual_read parity 窗口（`parity_metrics`/`archive_path` 登记，parity 由元数据派生）+ 服务停止写入。
+- [ ] P1-3 ② `rebate_accrual` 增 `calendar_id` + 回填 + 关系 + 删日历侧 `accrual_id`/relation/索引 + 双写窗口（含 `parity_metrics`/`archive_path`）。
+- [ ] P1-4 ① 新增 `promotion_rule_binding` schema（仅外键+priority/status，不复制规则字段）+ 回填 + `promotion_rules` 删 `promotion_id`/relation/索引 + 服务切换 + 双写窗口（含 `parity_metrics`/`archive_path`）。
 - [ ] P1-5 ⑤ `config_rule` 无需改（`item_structure` 已在 P0-6 定性）；确认 `configuration -> item_structure` 合法。
-- [ ] P1 出口：MD-DEP-01..03 0 ERROR；`masterdata_target_domain.yaml#migration_windows` 中所有窗口已 closed 或带有效 expires_on；parity 报告归档 `test_temp/`。
+- [ ] P1 出口：MD-DEP-01..03 0 ERROR；`masterdata_target_domain.yaml#migration_windows` 中所有窗口已 closed（旧列已删 + legacy_registry 已清 + 报告已归档）或带有效 expires_on；`masterdata_target_report.json` 无过期 WARN 未处理。
 
 ### P2：历史字段收口与长期回归
 
 - [ ] P2-1 快照 `invalidation` 标注补齐（缺省取 `snapshot_defaults`）+ `masterdata_snapshot_service.py` 刷新/审计（登记为消费者）+ 测试。
 - [ ] P2-2 `resource.external_worker_id` 等未使用弱引用复核：无消费者登记 `legacy_registry` 并删除；有消费者补关系/豁免。
-- [ ] P2-3 长期回归测试 `test_masterdata_target_contract.py` / `test_masterdata_snapshot_contract.py`；`masterdata_baselines.yaml` 中 `masterdata_target` 段清零。
+- [ ] P2-3 长期回归测试 `test_masterdata_target_contract.py` / `test_masterdata_snapshot_contract.py`（含图/报告漂移、双向消费者完备、profile 闭合）；`masterdata_baselines.yaml` 中 `masterdata_target` 段清零。
 - [ ] P2 出口：父规格 §6 验收指标全部达成；父规格状态更新为"已完成"。
 
 ---
@@ -490,8 +527,10 @@ schema（master_data_profile / system_object / relations.reference_kind / snapsh
 
 ### 6.2 双写窗口与回滚
 
-- 每条反转边在 `meta/config/masterdata_target_domain.yaml#migration_windows` 登记：`legacy_ref`（旧字段引用，对应 `legacy_registry` 条目）、`new_ref`（新关系/字段）、`mode`（dual_write / dual_read / closed）、`rollback_switch`（控制参数名，供服务读取切换旧/新路径）、`owner`、`expires_on`；**不写 SQL**——parity 检查由 `legacy_registry`/关系元数据自动派生参数化检查。
-- 服务通过统一 helper（`masterdata_target_contract` 暴露的窗口读取接口）读取窗口配置（禁止各服务硬编码开关名）；窗口过期未 closed 由 MD-DEP-03 报 ERROR。
+- 每条反转边在 `meta/config/masterdata_target_domain.yaml#migration_windows` 登记：`legacy_ref`（旧字段引用，对应 `legacy_registry` 条目）、`new_ref`（新关系/字段）、`mode`（dual_write / dual_read / closed）、`rollback_switch`（控制参数名，经 `parameter_reader` 读取）、`parity_metrics`（如 `[row_count_diff, null_new_ref, orphan_legacy]`）、`archive_path`、`owner`、`expires_on`、`decision_ref`；**不写 SQL**——parity 检查由 `legacy_registry`/关系元数据自动派生参数化检查（D-MTD-16/D-MTD-26）。
+- 服务通过统一 helper（`masterdata_target_contract` 暴露的窗口读取接口，内部走 `meta/core/parameter_reader.py`）读取窗口配置（禁止各服务硬编码开关名或自行读参数，D-MTD-27）；窗口过期未 closed 由 MD-DEP-03 报 ERROR，到期前 30/60 天 WARN（D-MTD-23）。
+- 窗口期旧字段必须 `legacy_readonly` 且无写入入口（静态校验 auto_crud/actions 与 service 写入点，D-MTD-26）。
+- 关闭条件（`mode: closed` 一次性校验）：旧列已删除 + `legacy_registry` 条目已移除 + parity 报告已归档到 `archive_path`；不满足即 ERROR。
 - 回滚：将 `mode` 置回 `dual_write` 并恢复旧列读取；因旧列在 closed 前不删除，回滚无损。
 
 ### 6.3 生成物
@@ -505,6 +544,8 @@ schema（master_data_profile / system_object / relations.reference_kind / snapsh
 | `docs/specs/INDEX.md` | `python scripts/gen_specs_index.py` | pre-commit |
 | 规则目录（必做，规则元数据唯一真源） | `python -m meta.tools.rule_catalog --write` | pre-commit / 漂移检查 |
 | 基线（复用，不新建） | `meta/config/masterdata_baselines.yaml` 手工登记 `masterdata_target` 段（含 approved_by/decision_ref） | `masterdata_meta_gate` growth_issues |
+| 目标依赖图 | `python -m meta.tools.masterdata_target_contract --emit-graph`（或 pack 生成钩子） | `ssot_lint` 漂移门禁（D-MTD-20） |
+| 治理健康报告 | `python -m meta.tools.masterdata_target_contract --emit-report` | `ssot_lint` 漂移门禁（D-MTD-23） |
 
 ---
 
@@ -540,6 +581,13 @@ schema（master_data_profile / system_object / relations.reference_kind / snapsh
 | 26 | `site_id` 字段有 `reference_profile` 但 relation 内联 `target_constraint` 值域 | 关系契约 ERROR（禁止内联值域） | D-MTD-18 |
 | 27 | 配置条目缺 owner/reason/expires_on 或 `legacy_ref` 指向不存在字段 | 配置校验 ERROR（不静默忽略） | D-MTD-13/16 |
 | 28 | 新建 profile 对象缺权限种子/菜单 | `masterdata_meta_gate` MG-04 ERROR | D-MTD-19 |
+| 29 | 依赖图生成物与元数据不一致（手改图或新增关系未重生成） | `ssot_lint` 漂移门禁失败 | D-MTD-20 |
+| 30 | `CONSUMERS` 漏登任一 `KNOWN_KEYS`（含存量 `snapshot_source`）或登记不存在的键 | declaration gate 失败 | D-MTD-21 |
+| 31 | 域策略条目缺 `decision_ref` | 配置校验 ERROR | D-MTD-22 |
+| 32 | 豁免/白名单/窗口在 30/60 天内到期；过期未处理 | 分别 WARN / ERROR，报告列出 | D-MTD-23 |
+| 33 | `reference_profile` 指向不存在 profile；`location_domain.yaml` 存在无人引用的 profile | MD-TARGET-05 ERROR | D-MTD-25 |
+| 34 | `migration_windows` 缺 `parity_metrics`/`archive_path`；`mode=closed` 但旧列/legacy_registry 未清；窗口期旧字段仍有写入入口 | MD-DEP-03 ERROR | D-MTD-26 |
+| 35 | `rollback_switch` 未经 `parameter_reader` 读取（静态扫描服务代码） | 静态扫描/评审失败 | D-MTD-27 |
 
 ---
 
@@ -560,7 +608,9 @@ python scripts/gen_specs_index.py --check
 - 悬空 target = 0；未分类目标 = 0（或仅剩带 owner/到期日的豁免且未过期）；
 - 主数据→交易例外仅剩 `masterdata_target_domain.yaml#evidence_snapshots` 条目（初始 1 条：④）；
 - `supplier_qualification` 无 `relation_exempt_*`；category/site 关系指向真实对象；site 仅字段 `reference_profile`（无内联值域）；
-- MD-TARGET-01..04 / MD-DEP-01..03 0 ERROR（`masterdata_baselines.yaml` 的 `masterdata_target` 段清零）；
+- MD-TARGET-01..05 / MD-DEP-01..03 0 ERROR（`masterdata_baselines.yaml` 的 `masterdata_target` 段清零）；
+- `masterdata_target_graph.json` / `masterdata_target_report.json` 生成物与元数据一致（漂移门禁通过），报告中无未处理到期 WARN；
+- `KNOWN_KEYS ↔ CONSUMERS` 双向完备；所有域策略条目带 `decision_ref`；`location_domain.yaml` 无僵尸 profile；
 - 6 条反向边全部闭环（①反转、②反转、③收口、④降级、⑤定性、⑥分类）；
 - 双写窗口全部 closed 或带有效 expires_on，parity 报告归档；
 - `masterdata_meta_gate --strict`、`ssot_lint --strict`、`schema_lint --json`、`declaration_gate` 通过；相关回归测试全绿。
@@ -620,7 +670,7 @@ relations: []
 
 1. `qualification_category` 的 `code` 生成规则（`QC-<old_id>` 仅迁移占位，业务命名由 quality 域 owner 补齐）与 UI 菜单/权限码归属（权限码由生成器派生，归属 domain owner 确认）。
 2. `promotion_rule_binding` 是否需要 `priority`/生效期字段（当前草案仅 priority + status，按促销域确认）。
-3. `meta/config/masterdata_target_domain.yaml#migration_windows` 中 `rollback_switch` 的控制参数读取入口（沿用 `meta/core/parameter_reader.py` 还是新建配置读取 helper），P1-1 前定案。
-4. `resource.external_worker_id` 与 `work_definition_sequence` 等弱引用的业务消费者确认清单（P2-2 扫描输出后逐项落结论）。
-5. `masterdata_target_domain.yaml` 的配置条目校验是否只由 `masterdata_target_contract` 承担，还是同时补一份 JSON Schema 供 IDE 校验（倾向只由 pack 校验，避免两份真源；实施前确认）。
-6. `snapshot_defaults`（`existing_objects: on_write` / `new_objects: read_through`）落地时对既有对象是否需一次性回填声明，还是仅由 resolver 在读取时按缺省值解析（倾向后者，避免批量改 schema）。
+3. `resource.external_worker_id` 与 `work_definition_sequence` 等弱引用的业务消费者确认清单（P2-2 扫描输出后逐项落结论）。
+4. `masterdata_target_domain.yaml` 的配置条目校验是否只由 `masterdata_target_contract` 承担，还是同时补一份 JSON Schema 供 IDE 校验（倾向只由 pack 校验，避免两份真源；实施前确认）。
+5. `snapshot_defaults`（`existing_objects: on_write` / `new_objects: read_through`）落地时对既有对象是否需一次性回填声明，还是仅由 resolver 在读取时按缺省值解析（倾向后者，避免批量改 schema）。
+6. ④ 反转评估结论（`supplier_lifecycle_process` 是否可持有 `qualification_id`）由 quality 域 owner 在 P1-1 前确认，并写入决策账本（D-MTD-24）。
