@@ -168,10 +168,13 @@ class TestTaxRateGuard:
                 'rate_percent': 13})
         assert e.value.rule == 'tax_code_missing'
 
-    def test_query_failure_fails_open(self):
-        assert _svc(raise_on_query=True).validate_tax_rate_write({
-            'tax_code_id': 1, 'effective_from': '2024-01-01',
-            'rate_percent': 13}) is None
+    def test_query_failure_fails_closed(self):
+        # [B1-5a 2026-12-23] 查询失败 fail-closed：抛 MASTER_DATA_GUARD_UNAVAILABLE
+        with pytest.raises(TaxGuardError) as exc_info:
+            _svc(raise_on_query=True).validate_tax_rate_write({
+                'tax_code_id': 1, 'effective_from': '2024-01-01',
+                'rate_percent': 13})
+        assert exc_info.value.rule == 'MASTER_DATA_GUARD_UNAVAILABLE'
 
 
 class TestPartyTaxRegistrationGuard:

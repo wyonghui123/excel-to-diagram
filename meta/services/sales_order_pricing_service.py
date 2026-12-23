@@ -391,25 +391,20 @@ class SalesOrderPricingService:
             return None, None, None, False
 
         on_date = _date_key(price_date) or date.today().isoformat()
+        # [B1-1 2026-12-23] 委托唯一解析器（默认链来自 schema + 反向回退）
         try:
-            sql, params = apply_tenant_scope(
-                'SELECT rate, rate_type, valid_from FROM currency_rates'
-                " WHERE currency_id = ? AND to_currency_id = ? AND rate_type = 'spot'"
-                ' AND valid_from <= ?'
-                ' ORDER BY valid_from DESC, id DESC LIMIT 1',
-                [source_id, target_id, on_date],
-                'currency_rates', data_source=self.ds)
-            rows = self.ds.query(sql, params)
+            from meta.core.currency_convert import resolve_rate_detail
+            detail = resolve_rate_detail(
+                self.ds, source_id, target_id, on_date, allow_inverse=True)
         except Exception as e:  # noqa: BLE001 - 查询失败按无汇率降级
             logger.warning(f'[sales_order_pricing] 读取汇率失败: {e}')
             return None, None, None, False
-        if not rows:
+        if not detail:
             return None, None, None, False
-        row = rows[0]
-        rate = as_float(row.get('rate'))
+        rate = as_float(detail.get('rate'))
         if rate is None or rate <= 0:
             return None, None, None, False
-        return rate, (row.get('rate_type') or 'spot'), on_date, False
+        return rate, (detail.get('rate_type') or 'spot'), on_date, False
 
     def _write_line(self, line_id: Any, values: Dict[str, Any]) -> None:
         sets, params = [], []

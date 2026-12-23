@@ -198,12 +198,15 @@ class TestMirrorPair:
 # NFR-001 —— 查询失败 fail-open
 # ─────────────────────────────────────────────────────────────────────────────
 
-class TestFailOpen:
-    def test_query_failure_does_not_block_write(self):
+class TestFailClosed:
+    def test_query_failure_blocks_write(self):
+        # [B1-5a 2026-12-23] 查询失败 fail-closed：抛 MASTER_DATA_GUARD_UNAVAILABLE
         svc = _svc(raise_on_query=True)
-        assert svc.validate_rate_write(
-            {'currency_id': 1, 'to_currency_id': 2,
-             'rate_type': 'spot', 'valid_from': '2026-10-01'}) is None
+        with pytest.raises(CurrencyRateGuardError) as exc_info:
+            svc.validate_rate_write(
+                {'currency_id': 1, 'to_currency_id': 2,
+                 'rate_type': 'spot', 'valid_from': '2026-10-01'})
+        assert exc_info.value.rule == 'MASTER_DATA_GUARD_UNAVAILABLE'
 
 
 # ─────────────────────────────────────────────────────────────────────────────

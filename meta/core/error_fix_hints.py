@@ -253,6 +253,23 @@ FIX_HINTS = {
         'fix_hint': '外部/非数量事实边（如 collab 或未声明 edge_kind）仅作参考，不可调整；请仅对本侧数量事实边发起红字/部分冲销。',
         'see_also': ['meta/core/doc_flow_preview.py', 'meta/services/doc_flow_service.py'],
     },
+    # [B1 2026-12-23] 主数据单一事实修复
+    'MERGE_OBJECT_UNSUPPORTED': {
+        'fix_hint': '当前仅支持已声明合并能力的业务伙伴（party/person）合并；对象需在 schema master_data_profile.merge 声明 enabled: true。',
+        'see_also': ['meta/core/master_data_merge.py', 'meta/schemas/party.yaml'],
+    },
+    'MERGE_TENANT_UNRESOLVED': {
+        'fix_hint': '记录租户归属为空（tenant_id 为 NULL），先补齐记录租户归属再合并。',
+        'see_also': ['meta/core/master_data_merge.py'],
+    },
+    'DUPLICATE_CHECK_UNAVAILABLE': {
+        'fix_hint': '查重服务暂不可用（数据源缺失或查询异常），稍后重试或联系管理员检查数据库。',
+        'see_also': ['meta/core/master_data.py', 'meta/api/bo/actions.py'],
+    },
+    'MASTER_DATA_GUARD_UNAVAILABLE': {
+        'fix_hint': '税率/汇率/单位主数据校验查询失败，已阻断写入；检查数据库连接后重试。',
+        'see_also': ['meta/services/tax_guard_service.py', 'meta/services/currency_rate_guard_service.py', 'meta/services/uom_conversion_guard_service.py'],
+    },
 }
 
 
