@@ -2998,6 +2998,10 @@ class PostgreSQLAdapter(SQLDataSource):
         """把布尔列 ``= 0/1`` 字面量比较改写为 ``= FALSE/TRUE``（SQLite 写法兼容）。"""
         if not sql or '=' not in sql or '(' in sql and sql.lstrip().startswith('('):
             return sql
+        # 仅当 SQL 含 `= 0/1` 字面量比较时才需要查布尔列元数据；避免普通参数化
+        # 查询（WHERE id = ?）也打一次 information_schema 并占用额外连接。
+        if not re.search(r'=\s*[01](?![\w.])', sql):
+            return sql
         names = self._pg_bool_column_names()
         if not names:
             return sql

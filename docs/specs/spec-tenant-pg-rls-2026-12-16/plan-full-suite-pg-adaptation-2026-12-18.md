@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1499** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1497** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1076,6 +1076,20 @@
 - **验证**：`meta/tests/service/migration/test_migration_policy.py` + `meta/tests/service/schema/test_schema_single_source.py` 双后端双绿：PG **27 passed / 9 skipped**（exit 0）、SQLite **36 passed**（exit 0）。白名单保持 **1499**（本批无新增文件）。
 - **批外既有失败（非本批改动，供后续批次）**：PG 验证时观察到租户加固 WP1-WP6（`0e49edf4`）合并后既有 PG 用例失败：`test_menu_visibility_h2_h3.py` 16 failed（PG 严格模式默认开启后运行期关联表 `org_permission_sets` 等分类为 unknown）、`test_pg_adapter_dialect.py` 2 failed（strict/shadow 默认值下归一化断言/额外探针 SQL）、`test_db_backends_contract.py` 2 failed（白名单计数断言/发布校验产物缺失）；均与本批 11 迁移修复无关。
 
+### P2 第八十批（2026-12-23）：租户加固合并后 PG 回归修复 + 白名单重复登记清理
+
+- **环境隔离**：worktree `d:/filework/p2b80-worktree`（分支 `p2b80-main`，基于 main `f692fe98`）、`AGENT_SLOT=11`；复用批 79 种子 `t_slot11_seed_74ca20016361`（88/88 SUCCESS，无需重建）。
+- **根因与修复**：
+  1. **运行期关联表未分类 + PG 缺 tenant_id 列**：租户严格模式默认开启后，`test_menu_visibility_h2_h3.py` 16 failed（`org_permission_sets` / `user_permission_sets` 分类 unknown，菜单可见性读取租户关联表触发 `TenantScopeMisuseError`）。`meta/core/tenancy.py` 的 `LEGACY_TENANT_TABLES` 增加 `org_permission_sets` / `user_permission_sets`（归 tenant 分类）；`tools/gen_tenant_tables.py` 的 `LEGACY_WITHOUT_SCHEMA_REASONS` 登记两表原因，`gen_tenant_tables.py --check` 通过；`meta/tests/pg_test_provider.py::_ensure_pg_runtime_tables` 为两表 CREATE DDL 增加 `tenant_id INTEGER NOT NULL DEFAULT 1`，并对既有运行期表追加 `ALTER TABLE IF EXISTS ... ADD COLUMN IF NOT EXISTS tenant_id INTEGER NOT NULL DEFAULT 1`。
+  2. **PG 适配器单元测试被布尔元数据探针污染**：`test_pg_adapter_dialect.py` 2 failed（`test_pg_execute_buffers_result_and_translates_placeholder` 多一次 putconn；`test_pg_tenant_transaction_sets_guc_and_reuses_clean_conn` 的 `conn.executed[1]` 被 `SELECT column_name, data_type FROM information_schema.columns ...` 占用，应为 `SAVEPOINT pgsave_1`）。根因是 `PostgreSQLAdapter._coerce_pg_params` 在非 INSERT/UPDATE 参数化 SQL 上会调用 `_pg_bool_column_names()` 探测布尔列；两个用例仅验证占位符/事务序列，构造 adapter 后预置 `_bool_col_names = set()` 隔离探针。另在 `meta/core/sql_adapters.py::_rewrite_pg_bool_compare` 增加无 `= 0/1` 字面量时提前返回（避免普通参数化查询多做一次无意义元数据查询；该优化非测试失败根因）。
+  3. **PG 白名单重复登记**：`meta/core/db_backends.py` 去掉批 75 块中已存在于早期条目的 2 条重复登记（`meta/tests/service/auth/test_auth_permission.py`、`meta/tests/service/queryservice/test_queryservice_dataperm.py`），白名单唯一数 1499 → 1497，`test_pg_ready_test_files_registry_points_to_existing_files` 计数断言恢复一致。
+- **验证**：
+  - PG：`meta/tests/service/menu/test_menu_visibility_h2_h3.py` 16 passed（修前 16 failed）；`meta/tests/service/sql/test_pg_adapter_dialect.py` 29 passed（修前 2 failed，耗时 21.06s，整轮 28.20s，exit 0）。
+  - SQLite 回归：`test_menu_visibility_h2_h3.py`、`test_pg_adapter_dialect.py`、`test_db_backends_contract.py`、`test_tenant_classification_single_source.py` 合跑 76 total / **75 passed / 1 failed**（48.73s，exit 1）。唯一失败 `test_p1_release_verifier_and_ops_common_lib_present` 为既有基线漂移：断言要求 `scripts/build-deploy-package.sh/.ps1` 含 `verify_release_pg_artifacts.py` / `PG_ARTIFACTS_VERIFIED.json`，当前仓库脚本无这些引用，与本批改动无关。
+  - 白名单保持 **1497**（本批仅去重，无新增文件）。
+- **批外既有失败（租户加固 `0e49edf4` 合并引入，供后续批次）**：补跑 PG 租户用例（不带 `P2_SESSION_SEED`）`test_tenant_core_all.py` + `test_tenant_cross_tenant_boundary.py` 185 total / 155 passed / 16 failed / 14 skipped（76.83s）：其中 2 条 `test_tenant_core_all` 无上下文回退用例因 PG profile 默认 `TENANT_GUARD_STRICT=1` 抛 `TenantContextMissingError`（用例仅 `delenv TENANT_REQUIRE_CONTEXT`）；其余 14 条为 `test_tenant_cross_tenant_boundary` 合成精简表在严格模式下触发 `TenantScopeMisuseError`（unknown 分类运行表如 `_sequences`/`pii_backfill_state`/`doc_flow_edges`/`access_audit_logs`/`payment_allocations`，或精简表无 `tenant_id` 列如 `promotion_rules`/`sales_orders`）及少量业务断言（`purge_expired`、`AppointmentError`、质检空结果），均为租户加固合并后既有回归，未在本批修改测试语义。
+- **环境备注**：`tools/verify_release_pg_artifacts.py` 被 `.gitignore` 的 `verify_*.py` 规则忽略且主工作树为未跟踪文件；临时复制到 worktree 验证后已移除，不作为本批提交内容。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1162,3 +1176,4 @@
 | 2026-12-23 | P2 第七十七批 | 性能优先收口近通过用例：`doc_flow_metrics._select_and_group` GROUP BY 改序号位置修复 PG 语法错误；`p0_other_domains` 5 条 SQLite 运维端点用例登记 `SQLITE_ONLY_TESTS`（2257 → 2262）；2 文件双绿纳入白名单（1496 → 1498），PG 70 passed / 5 skipped、SQLite 75 passed，见 §11 |
 | 2026-12-23 | P2 第七十八批 | PG 种子历史参考数据补齐（新增 `pg_reference_seed.json` 8 表 + 两轮迁移装载）与迁移 shim/runner 共享修复（raw 传递、DATETIME 迁移、布尔字面量改写、迁移事务 `app.tenant_id`）；种子成功迁移 67 → 77，menus 18 → 483；`test_menu_visibility_h2_h3.py` 16 passed 双绿纳入白名单（1498 → 1499），新种子 `t_slot11_seed_8c7edccbb991`，见 §11 |
 | 2026-12-23 | P2 第七十九批 | 批 78 剩余 11 个迁移收口：AST 作用域兼容检查 + 586–616 存量口径对齐（`_pg_migration_gate_hits`）、参考数据补 `number_sequences` 并推进自增序列、`control_parameter_defs.enum_type_id` 修正为 `VARCHAR(200)`、种子前置补建 doc_flow 运行表；种子成功迁移 77 → 88（11 目标全 SUCCESS），最终种子 `t_slot11_seed_74ca20016361`；`test_migration_policy.py` + `test_schema_single_source.py` PG 27P9S / SQLite 36P 双绿，白名单保持 1499，见 §11 |
+| 2026-12-23 | P2 第八十批 | 租户加固合并后 PG 回归修复：`org_permission_sets`/`user_permission_sets` 归 tenant 分类 + PG 运行表补 `tenant_id` 列（menus 16 passed）、PG adapter 2 用例隔离布尔元数据探针并优化无 `=0/1` 字面量提前返回（29 passed）、白名单去重 2 条（唯一数 1499 → 1497）；SQLite 4 文件 75P1F（1 条认证发布脚本既有基线漂移）；记录租户用例 16 条批外既有失败，见 §11 |

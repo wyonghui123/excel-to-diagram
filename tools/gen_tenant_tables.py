@@ -46,6 +46,8 @@ LEGACY_WITHOUT_SCHEMA_REASONS = {
     'approval_policy_conditions': 'v0 遗留表，无 schema yaml，待补声明（保留 tenant_id 过滤）',
     'approval_policy_steps': 'v0 遗留表，无 schema yaml，待补声明（保留 tenant_id 过滤）',
     'migration_profiles': 'v0 遗留表，无 schema yaml，待补声明（保留 tenant_id 过滤）',
+    'org_permission_sets': '运行期关联表（init_auth_tables/ensure 建表），无 schema yaml，保留 tenant_id 过滤',
+    'user_permission_sets': '运行期关联表（init_auth_tables/ensure 建表），无 schema yaml，保留 tenant_id 过滤',
 }
 
 HEADER = '''# -*- coding: utf-8 -*-
