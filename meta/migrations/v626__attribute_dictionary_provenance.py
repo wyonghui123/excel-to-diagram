@@ -94,15 +94,15 @@ def _ensure_provenance_columns(conn) -> None:
         columns = set(_ms_table_columns(conn, table))
         if 'origin' not in columns:
             conn.execute(
-                "ALTER TABLE {0} ADD COLUMN origin TEXT NOT NULL "
+                "ALTER TABLE {0} ADD COLUMN origin VARCHAR(20) NOT NULL "
                 "DEFAULT 'tenant'".format(table))
         if 'source_package_code' not in columns:
             conn.execute(
-                "ALTER TABLE {0} ADD COLUMN source_package_code TEXT NOT NULL "
+                "ALTER TABLE {0} ADD COLUMN source_package_code VARCHAR(128) NOT NULL "
                 "DEFAULT ''".format(table))
         if 'source_package_version' not in columns:
             conn.execute(
-                "ALTER TABLE {0} ADD COLUMN source_package_version TEXT NOT NULL "
+                "ALTER TABLE {0} ADD COLUMN source_package_version VARCHAR(40) NOT NULL "
                 "DEFAULT ''".format(table))
 
 

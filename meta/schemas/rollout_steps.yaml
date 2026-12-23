@@ -109,6 +109,34 @@ fields:
     db_column: finished_at
     nullable: true
     semantics: {meaning: 步骤结束时间, audit_field: true}
+  - id: result_ref
+    name: 结果引用
+    type: string
+    db_column: result_ref
+    nullable: true
+    max_length: 256
+    description: 账本/事实引用（如 package_deployment:<id>），禁止占位成功
+    semantics: {meaning: 步骤结果引用, data_category: code}
+  - id: execution_ref_json
+    name: 执行引用
+    type: json
+    db_column: execution_ref_json
+    nullable: true
+    description: 步骤冻结 ExecutionRef（不存 payload）
+    semantics:
+      meaning: 步骤执行引用
+      data_category: code
+      json_contract: {type: object}
+  - id: receipt_json
+    name: 执行回执
+    type: json
+    db_column: receipt_json
+    nullable: true
+    description: 步骤 EffectReceipt 白名单 JSON（状态/账本引用/补偿结果）
+    semantics:
+      meaning: 步骤执行回执
+      data_category: code
+      json_contract: {type: object}
 
 indexes:
   - fields: [rollout_plan_id, sequence]

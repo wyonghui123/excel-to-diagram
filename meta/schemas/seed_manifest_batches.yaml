@@ -1,0 +1,105 @@
+# 主数据种子批次（seed_manifest_batches，runtime-managed，DDL 归 v671）— L23 B / 23.4 resolver 内容源
+#
+# 口径:
+#   ① 域内容源（非治理控制面）：保存服务端规范化后的种子 manifest+rows 不可变批次，
+#      供 ExecutionRef resolver_type=seed_manifest_batch 按 batch_code 解析并复核摘要；
+#   ② 不存放脚本/密钥；content_digest 为规范化内容 sha256，创建后不可变；
+#   ③ 运行期表（schema_generator.RUNTIME_MANAGED_TABLES），不进 generated_schema 基线。
+id: seed_manifest_batches
+name: 种子清单批次
+table_name: seed_manifest_batches
+tenancy: exempt
+description: 不可变主数据种子 manifest+rows 批次（供执行引用解析）
+display_name_field: batch_code
+
+semantics:
+  meaning: 主数据种子清单批次
+  category: business_config
+  business_key: [batch_code]
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    required: true
+    semantics: {meaning: 种子批次主键, data_category: code, immutable: true}
+  - id: batch_code
+    name: 批次编号
+    type: string
+    db_column: batch_code
+    required: true
+    max_length: 64
+    semantics: {meaning: 种子批次编号, data_category: code, immutable: true}
+  - id: tenant_id
+    name: 目标租户
+    type: integer
+    db_column: tenant_id
+    required: true
+    default: 0
+    semantics: {meaning: 目标租户, data_category: code}
+  - id: env
+    name: 目标环境
+    type: string
+    db_column: env
+    required: true
+    default: default
+    max_length: 16
+    semantics: {meaning: 目标环境, data_category: code}
+  - id: seed_code
+    name: 种子编码
+    type: string
+    db_column: seed_code
+    required: true
+    max_length: 64
+    semantics: {meaning: 种子编码, data_category: code}
+  - id: version
+    name: 版本
+    type: string
+    db_column: version
+    required: true
+    max_length: 32
+    semantics: {meaning: 种子版本, data_category: code}
+  - id: manifest_sha256
+    name: 清单摘要
+    type: string
+    db_column: manifest_sha256
+    required: true
+    max_length: 64
+    semantics: {meaning: 规范化 manifest 摘要, data_category: code, immutable: true}
+  - id: content_digest
+    name: 内容摘要
+    type: string
+    db_column: content_digest
+    required: true
+    max_length: 64
+    semantics: {meaning: 批次内容 sha256, data_category: code, immutable: true}
+  - id: content_json
+    name: 批次内容
+    type: json
+    db_column: content_json
+    required: true
+    description: 规范化 {manifest, rows} JSON（域内容源，非治理控制面）
+    semantics:
+      meaning: 种子批次内容
+      data_category: code
+      json_contract: {type: object}
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    nullable: true
+    semantics: {meaning: 创建时间, audit_field: true}
+
+indexes:
+  - fields: [batch_code]
+    unique: true
+    name: uq_seed_manifest_batches_code
+  - fields: [tenant_id, env, seed_code, version]
+    name: idx_seed_manifest_batches_seed

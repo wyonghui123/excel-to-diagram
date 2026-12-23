@@ -116,6 +116,8 @@ def run_lint(
             for p in changed_norm)
         if not relevant:
             adapters_skipped = True
+    wanted = {item.strip() for item in str(rule_id).split(',') if item.strip()}
+    need_adapters = (not rule_id) or any(not item.startswith('MDL-') for item in wanted)
     if adapter_domain is None:
         # 未知/未注册 domain 显式报错，禁止回退到 TM/WM 误跑其他领域适配器
         raw_issues.append(common.make_issue(
@@ -126,15 +128,15 @@ def run_lint(
             fix_hint='改用受支持 domain（common/tm/wm/all）或在 meta/masterdata/lint_rules 注册领域插件',
             owner='masterdata-governance', spec_ref=_SPEC,
             baseline_key='LINT-DOMAIN|%s|domain|' % domain))
-    elif adapters_skipped:
-        pass  # changed-only：变更文件不触及适配器输入，真实裁剪跳过适配器执行
+    elif adapters_skipped or not need_adapters:
+        pass  # changed-only：变更文件不触及适配器输入；或仅请求 MDL- 规则，跳过适配器执行
     elif not rule_id:
         raw_issues.extend(_adapter_issues(root, adapter_domain, changed))
     else:
         # 指定规则时若命中适配器规则编号，仍运行该 domain 对应的适配器并过滤
         raw_issues.extend([
             item for item in _adapter_issues(root, adapter_domain, changed)
-            if item.get('rule_id') == rule_id])
+            if item.get('rule_id') in wanted])
     raw_issues = common.filter_changed(raw_issues, changed) if changed is not None else raw_issues
 
     baselines = common.load_baselines(root)

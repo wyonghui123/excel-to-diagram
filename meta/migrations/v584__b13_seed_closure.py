@@ -7,11 +7,31 @@
      客户寄售地点 / 商品门店可售）。
 """
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
 
 MIGRATION_NAME = 'v584__b13_seed_closure'
+
+_BASELINE_SEED_SETS = None
+
+
+def _baseline_seed_sets():
+    """基线 equiv-20261216 的种子闭包集合；v586+ 新声明由专用迁移播种。"""
+    global _BASELINE_SEED_SETS
+    if _BASELINE_SEED_SETS is not None:
+        return _BASELINE_SEED_SETS
+    manifest = (Path(__file__).resolve().parents[1] / 'config'
+                / 'seed_closure_baseline_20261216.json')
+    try:
+        data = json.loads(manifest.read_text(encoding='utf-8'))
+        perms = set(data.get('permissions') or ())
+        menus = set(data.get('menus') or ())
+    except (OSError, ValueError):
+        perms, menus = set(), set()
+    _BASELINE_SEED_SETS = (perms, menus)
+    return _BASELINE_SEED_SETS
 
 MENU_NAMES = {
     'consignment_consumption-list': '供应商寄售消耗',
@@ -57,10 +77,13 @@ def _seed_required_permissions(conn):
                 codes.append((bo, code))
     inserted = 0
     seen = set()
+    baseline_perms, _baseline_menus = _baseline_seed_sets()
     for bo, code in codes:
         if code in seen:
             continue
         seen.add(code)
+        if baseline_perms and code not in baseline_perms:
+            continue
         if conn.execute(
                 'SELECT 1 FROM permissions WHERE code=?', (code,)).fetchone():
             continue
@@ -91,9 +114,12 @@ def _seed_declared_menus(conn):
     from meta.core.seed_declaration import load_declarations
     columns = _columns(conn, 'menus')
     inserted = 0
+    _baseline_perms, baseline_menus = _baseline_seed_sets()
     for bo, declaration in load_declarations().items():
         for menu in declaration.menus or ():
             code = menu.get('menu_code') or (bo + '-list')
+            if baseline_menus and code not in baseline_menus:
+                continue
             if conn.execute(
                     'SELECT 1 FROM menus WHERE menu_code=?', (code,)).fetchone():
                 continue

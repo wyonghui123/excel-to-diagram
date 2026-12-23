@@ -66,6 +66,8 @@ POOL_TRANSFER = "transfer"
 POOL_TRANSFER_MOVE = "transfer_move"
 POOL_TRANSFER_RECEIPT = "transfer_receipt"
 POOL_TRANSFER_SHIPMENT = "transfer_shipment"
+# 跨边界（Phase 0 只读隔离）：collab 边专用系统池，不绑定业务 BO、不进 doc_flow_rules。
+POOL_COLLAB = "collab"
 
 #: 全部已注册池常量（``all_pools()`` 的常量基座；声明期新池只需写 BO YAML）。
 ALL_POOLS = frozenset({
@@ -76,6 +78,9 @@ ALL_POOLS = frozenset({
     POOL_TRANSFER, POOL_TRANSFER_MOVE, POOL_TRANSFER_RECEIPT,
     POOL_TRANSFER_SHIPMENT,
 })
+
+#: 系统池（不绑定业务 BO、不可作为规则池登记，仅由对应 edge_kind 写通道使用）。
+SYSTEM_POOLS = frozenset({POOL_COLLAB})
 
 #: source_bo → 该对象的全部消耗池。
 #: 多数对象单池；收货行 / 销售计划行 / 发运行 / 采购计划行 / 调拨行同时进多个池
@@ -109,6 +114,8 @@ _DEFAULT_POOLS_BY_SOURCE_BO = {
     "customer_invoice_line": (POOL_BILLING,),
     "sales_contract_line": (POOL_SALES_CONTRACT,),
     "purchase_contract_line": (POOL_PURCHASE_CONTRACT,),
+    # S6 销售履约试点：delivery → freight_order_line（delivery.yaml doc_flow.pools）
+    "delivery": (POOL_BILLING,),
 }
 
 
@@ -219,6 +226,11 @@ def _build_edge_meta() -> MetaObject:
            description="边类型：normal / counter / red_ink / reversal"),
         _f("reverses_edge_id", FieldType.STRING, default="",
            description="补偿边指向的被补偿边 ID（reversal 专用，补偿不可变历史）"),
+        # 单一事实 D5/R-SF-08：结构化业务引用（编码/解码唯一入口 = doc_flow_identity）
+        _f("biz_ref_type", FieldType.STRING, default="",
+           description="结构化业务引用类型（doc_flow_edge/doc_line/document；空=legacy）"),
+        _f("biz_ref_id", FieldType.STRING, default="",
+           description="结构化业务引用 ID（编码由 doc_flow_identity 统一生成）"),
     ]
 
     indexes = [
@@ -249,6 +261,29 @@ def _build_edge_meta() -> MetaObject:
             name="idx_doc_flow_edges_src", source=IndexSource.SCHEMA,
             description="源行级已派生子查询（list_edges 按源行追溯 / 未结量按行聚合）",
         ),
+        # A2（v677）：结构化身份/逆向/覆盖索引（全部 additive）
+        MetaIndex(
+            fields=["tenant_id", "biz_ref_type", "biz_ref_id", "status",
+                    "edge_kind"],
+            db_columns=["tenant_id", "biz_ref_type", "biz_ref_id", "status",
+                        "edge_kind"],
+            name="idx_doc_flow_edges_biz_ref", source=IndexSource.SCHEMA,
+            description="结构化业务引用聚合（returned/returnable 原单行维度）",
+        ),
+        MetaIndex(
+            fields=["tenant_id", "reverses_edge_id", "edge_kind", "status"],
+            db_columns=["tenant_id", "reverses_edge_id", "edge_kind", "status"],
+            name="idx_doc_flow_edges_reverses", source=IndexSource.SCHEMA,
+            description="追加补偿/红字/反向边按原边聚合（reversible/red/counter）",
+        ),
+        MetaIndex(
+            fields=["tenant_id", "source_bo", "source_id", "source_item",
+                    "pool", "status", "quantity_sign"],
+            db_columns=["tenant_id", "source_bo", "source_id", "source_item",
+                        "pool", "status", "quantity_sign"],
+            name="idx_doc_flow_edge_metrics", source=IndexSource.SCHEMA,
+            description="消耗/指标聚合覆盖索引（metrics/query/list_sources）",
+        ),
     ]
 
     return MetaObject(
@@ -268,15 +303,13 @@ def _build_consumed_view_meta() -> MetaObject:
     红字分支（quantity_sign='red'）公式一次写对，Phase 2 激活——Phase 1
     恒 normal，等价于 Σ(quantity WHERE active)。
     """
+    from meta.core.doc_flow_metrics import signed_active_sum_sql
     sql = (
         "SELECT tenant_id, source_bo, source_id, source_item, pool, "
-        "SUM(CASE WHEN status='active' AND quantity_sign='normal' "
-        "         THEN quantity ELSE 0 END) "
-        "- SUM(CASE WHEN status='active' AND quantity_sign='red' "
-        "         THEN quantity ELSE 0 END) AS consumed_qty "
+        "{0} AS consumed_qty "
         "FROM doc_flow_edges "
         "GROUP BY tenant_id, source_bo, source_id, source_item, pool"
-    )
+    ).format(signed_active_sum_sql())
     return MetaObject(
         id="doc_flow_consumed_view",
         name="单据流已消耗量视图",

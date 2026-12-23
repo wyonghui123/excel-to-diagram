@@ -288,7 +288,8 @@ def test_owner_vocabularies_are_reused_not_duplicated():
     from meta.core.rule_decisions import DECISION_TYPE_NAMES
 
     assert rex.EXTENSION_KINDS == (
-        'fact_provider', 'metric', 'action_handler', 'doc_flow_hook')
+        'fact_provider', 'metric', 'action_handler', 'doc_flow_hook',
+        'doc_flow_check_hook', 'doc_flow_map_hook', 'doc_flow_create_hook')
     assert set(rex.EXTENSION_ERROR_CODES) == {
         'RULE_EXTENSION_UNKNOWN', 'RULE_EXTENSION_KIND_INVALID',
         'RULE_EXTENSION_CONTRACT_INVALID', 'RULE_EXTENSION_DISABLED',

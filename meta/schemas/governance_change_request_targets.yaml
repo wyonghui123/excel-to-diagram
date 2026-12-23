@@ -184,6 +184,32 @@ fields:
     ui:
       widget: number
 
+  - id: execution_ref_json
+    name: 执行引用
+    type: json
+    db_column: execution_ref_json
+    nullable: true
+    description: 可空；目标级冻结 ExecutionRef 对象（不存 payload）
+    semantics:
+      meaning: 目标执行引用
+      data_category: code
+      json_contract: {type: object}
+    ui:
+      widget: textarea
+
+  - id: receipt_json
+    name: 执行回执
+    type: json
+    db_column: receipt_json
+    nullable: true
+    description: 可空；EffectReceipt 白名单 JSON（状态/账本引用/错误码）
+    semantics:
+      meaning: 目标执行回执
+      data_category: code
+      json_contract: {type: object}
+    ui:
+      widget: textarea
+
   - id: error_code
     name: 错误码
     type: string

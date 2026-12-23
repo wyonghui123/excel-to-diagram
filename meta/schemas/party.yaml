@@ -390,6 +390,35 @@ master_data_profile:
     - party_type
     - status
     - org_id
+  # [B1-0b 2026-12-23] 合并能力与引用迁移声明（唯一真源；原 master_data_merge 硬编码常量搬入）
+  merge:
+    enabled: true
+    references:
+      - {table: party_addresses, column: party_id}
+      - {table: party_tax_registrations, column: party_id}
+      - {table: customer_accounts, column: relation_id, role: customer}
+      - {table: vendor_accounts, column: relation_id, role: vendor}
+    person_references:
+      - {table: person_contacts, column: person_id}
+      - {table: person_identifications, column: person_id}
+      - {table: person_bank_accounts, column: person_id}
+      - {table: person_documents, column: person_id}
+      - {table: dependents, column: person_id}
+      - {table: dependents, column: dependent_person_id}
+      - {table: qualification_holdings, column: holder_party_id}
+      - {table: do_not_rehires, column: person_id}
+      - {table: external_workers, column: person_id}
+    person_conflict_keys:
+      - {table: person_contacts, keys: [contact_type, value], reason: duplicate_contact}
+      - {table: person_identifications, keys: [id_type, id_number_hash], reason: duplicate_identification}
+      - {table: person_bank_accounts, keys: [account_no_hash], reason: duplicate_bank_account}
+      - {table: person_documents, keys: [document_type_code, document_no], reason: duplicate_document}
+      - {table: dependents, keys: [full_name, birth_date], reason: duplicate_dependent}
+      - {table: qualification_holdings, keys: [qualification_code, issue_date], reason: duplicate_qualification}
+      - {table: do_not_rehires, keys: [external_worker_id], reason: duplicate_do_not_rehire}
+    forbidden_direct_tables:
+      - employees
+      - external_workers
 mastered_by:
   - field: code
     source: "*"

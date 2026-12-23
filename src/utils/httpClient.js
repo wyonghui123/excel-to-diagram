@@ -522,6 +522,10 @@ async function _doRequest(method, url, options, traceId, startTime) {
     if (body.details) {
       result.details = body.details
     }
+    // [S9-5 U2] 透传后端可操作修复提示（403/409 等业务错误），供 UI 原样展示
+    if (body.fix_hint) {
+      result.fix_hint = body.fix_hint
+    }
     if (body.error) {
       result.error = body.error
     }

@@ -1,0 +1,191 @@
+# 单据流规则修订版本（doc_flow_rule_revision）— L25 S4
+#
+# 口径:
+#   ① 保存规则 draft / published / archived 快照与操作者，唯一键
+#      (tenant_id, rule_id, version_no)；
+#   ② tenant_id=0 为平台基线，tenant_id>0 为租户覆盖；doc_flow_rule 仍是运行
+#      读取的 effective 读模型，由发布/回滚同事务写入；
+#   ③ tenancy: exempt —— 0=平台 / N=租户，读路径由 admin service 显式租户隔离；
+#   ④ 运行期表（schema_generator.RUNTIME_MANAGED_TABLES），DDL 归 v673 迁移。
+id: doc_flow_rule_revision
+name: 单据流规则版本
+table_name: doc_flow_rule_revision
+tenancy: exempt
+description: DocFlow 规则生命周期版本快照（draft/published/archived）
+display_name_field: rule_id
+
+semantics:
+  meaning: 单据流规则版本快照
+  category: business_config
+  business_key: [tenant_id, rule_id, version_no]
+  aliases:
+    - 单据流规则版本
+    - doc flow rule revision
+
+deletion_policy:
+  id: restrict
+  mode: restrict
+  restrict_on: []
+  cascade_delete: []
+
+fields:
+  - id: id
+    name: 主键
+    type: integer
+    db_column: id
+    unique: true
+    description: 版本行自增主键
+    semantics:
+      meaning: 规则版本主键
+      data_category: code
+      immutable: true
+
+  - id: tenant_id
+    name: 租户
+    type: integer
+    db_column: tenant_id
+    required: true
+    default: 0
+    description: 0=平台基线；非 0=租户覆盖
+    semantics:
+      meaning: 规则版本归属租户（0 为平台）
+      immutable: true
+      data_category: code
+    ui:
+      widget: number
+      readonly: true
+
+  - id: rule_id
+    name: 规则标识
+    type: string
+    db_column: rule_id
+    required: true
+    max_length: 80
+    description: 规则唯一标识（同租户同 rule_id 多版本）
+    semantics:
+      meaning: 规则标识
+      data_category: code
+      immutable: true
+    ui:
+      widget: input
+
+  - id: version_no
+    name: 版本号
+    type: integer
+    db_column: version_no
+    required: true
+    default: 1
+    description: 同 (tenant_id, rule_id) 递增整数
+    semantics:
+      meaning: 规则版本号
+      data_category: code
+      immutable: true
+    ui:
+      widget: number
+      readonly: true
+
+  - id: status
+    name: 状态
+    type: string
+    db_column: status
+    required: true
+    default: draft
+    max_length: 16
+    description: draft=草稿；published=当前发布；archived=历史归档
+    semantics:
+      meaning: 版本状态
+      filterable: true
+      filter_type: enum
+      filter_label: 状态
+      filter_scope: local
+    ui:
+      widget: select
+
+  - id: snapshot_json
+    name: 规则快照
+    type: json
+    db_column: snapshot_json
+    required: true
+    default: '{}'
+    description: 完整规则规范化快照 JSON
+    semantics:
+      meaning: 规则声明快照
+    ui:
+      widget: textarea
+
+  - id: change_summary
+    name: 变更说明
+    type: string
+    db_column: change_summary
+    nullable: true
+    max_length: 255
+    description: 可选变更说明
+    semantics:
+      meaning: 版本变更说明
+      data_category: business
+    ui:
+      widget: input
+
+  - id: created_by
+    name: 创建人
+    type: string
+    db_column: created_by
+    nullable: true
+    max_length: 128
+    description: 草稿/版本创建人
+    semantics:
+      meaning: 创建人
+      audit_field: true
+
+  - id: created_at
+    name: 创建时间
+    type: datetime
+    db_column: created_at
+    nullable: true
+    description: 创建时间
+    semantics:
+      meaning: 创建时间
+      audit_field: true
+
+  - id: published_by
+    name: 发布人
+    type: string
+    db_column: published_by
+    nullable: true
+    max_length: 128
+    description: 发布人
+    semantics:
+      meaning: 发布人
+      audit_field: true
+
+  - id: published_at
+    name: 发布时间
+    type: datetime
+    db_column: published_at
+    nullable: true
+    description: 发布时间
+    semantics:
+      meaning: 发布时间
+      audit_field: true
+
+  - id: based_on_version
+    name: 基准版本
+    type: integer
+    db_column: based_on_version
+    nullable: true
+    description: 草稿/回滚基准版本（可空）
+    semantics:
+      meaning: 基准版本号
+      data_category: code
+
+indexes:
+  - fields: [tenant_id, rule_id, version_no]
+    unique: true
+    name: uq_doc_flow_rule_revision_version
+  - fields: [tenant_id, rule_id, status]
+    name: idx_doc_flow_rule_revision_status
+
+relations: []
+
+ui_view_config:
+  skip_auto_menu: true

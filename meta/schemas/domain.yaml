@@ -1,6 +1,9 @@
 id: domain
 name: 领域
 table_name: domains
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: platform
+tenancy_reason: 平台层定义/元数据表（权限、菜单、枚举、领域等），无租户业务数据，不参与行级租户隔离
 description: 领域是业务领域的顶层分类，代表一个业务领域。领域下包含多个子领域。
 display_name_field: name
 parent_object: version

@@ -1,0 +1,188 @@
+# L23 F 23.20-23.22 受控待办触发门禁（单一 owner，机器可判定；未触发仅登记）
+# 唯一评估入口：meta/tools/trigger_gates.py（--json，固定退出码）
+# 条件满足也不会自动实现：必须由人类立项确认后进入对应 spec。
+version: 1
+owner: platform-governance
+spec_ref: docs/specs/spec-governance-agent-native-execution-2026-12-21.md
+single_owner: meta/config/trigger_gates.yaml
+gates:
+  - gate_id: TG-23.20-rule-model-m9c
+    task_ref: "23.20"
+    title: 规则模型 M9c-1/M9c-2 受控项
+    owner: platform-architecture
+    spec_ref: docs/adr/ADR-0002-rule-package-alm-boundary.md
+    stage: triggered
+    condition:
+      match: all
+      predicates:
+        - id: adr_d6_triggered
+          type: manual_decision
+          decision_ref: "D-01"
+          decision_status: approved
+          decision_owner: "PM / 架构评审"
+          decided_at: "2026-12-20"
+          expression: "ADR-0002 D6 触发记录（D-01）已确认"
+    decision_record:
+      decision_ref: "D-01"
+      decision_owner: "PM / 架构评审"
+      decided_at: "2026-12-20"
+      decision_status: approved
+      note: "触发后按 ADR-0002 瘦身基线执行；未自动实现"
+  - gate_id: TG-23.20-where-used-dependency
+    task_ref: "23.20"
+    title: packages where-used / 升级影响依赖 23.16
+    owner: platform-architecture
+    spec_ref: docs/specs/spec-governance-agent-native-execution-2026-12-21.md
+    stage: registered
+    condition:
+      match: all
+      predicates:
+        - id: target_key_deployments_present
+          type: sql_threshold
+          query: "SELECT COUNT(*) FROM package_deployments WHERE components_json LIKE '%target_key%'"
+          operator: ">="
+          threshold: 1
+          expression: "存在带目标键的包交付记录（where-used/升级影响数据前提）"
+    decision_record: null
+  - gate_id: TG-23.21-quality-p3
+    task_ref: "23.21"
+    title: 质量 P3（动态抽样切换/跳批、行级多仪器校准、UOM 换算等）
+    owner: quality-platform
+    spec_ref: docs/specs/spec-quality-master-data-2026-12-20.md
+    stage: registered
+    condition:
+      match: any
+      predicates:
+        - id: multi_tenant_active
+          type: sql_threshold
+          query: "SELECT COUNT(*) FROM tenants WHERE status='active'"
+          operator: ">="
+          threshold: 2
+          expression: "多租户同时使用质量检验（租户数>=2）"
+        - id: expired_calibrations_present
+          type: sql_threshold
+          query: "SELECT COUNT(*) FROM equipment_calibrations WHERE status='active' AND next_due_at < date('now')"
+          operator: ">="
+          threshold: 1
+          expression: "已出现到期/失准校准记录（提醒/回查需求）"
+        - id: business_立项
+          type: manual_decision
+          decision_ref: "P3-BIZ-2026"
+          decision_status: pending
+          decision_owner: "质量总监 / PM"
+          decided_at: ""
+          expression: "质量 P3 业务立项确认"
+    decision_record: null
+  - gate_id: TG-23.22-governance-phase2
+    task_ref: "23.22"
+    title: 治理 Phase 2（CP 回滚对称/升级预览/迁移续跑/OTel SLO DLQ/密钥引用/Schema 演进）
+    owner: platform-governance
+    spec_ref: docs/specs/spec-saas-transport-agent-governance-2026-12-20.md
+    stage: registered
+    condition:
+      match: any
+      predicates:
+        - id: applied_changes_present
+          type: sql_threshold
+          query: "SELECT COUNT(*) FROM governance_change_requests WHERE status='applied'"
+          operator: ">="
+          threshold: 1
+          expression: "出现生产已应用治理变更（运维闭环需求成立）"
+        - id: multi_tenant_active
+          type: sql_threshold
+          query: "SELECT COUNT(*) FROM tenants WHERE status='active'"
+          operator: ">="
+          threshold: 2
+          expression: "多租户 SaaS 治理规模成立"
+    decision_record: null
+  - gate_id: TG-23.22-governance-phase3
+    task_ref: "23.22"
+    title: 治理 Phase 3（CLI/SDK/scaffold、租户模拟器、发布者门户）
+    owner: platform-governance
+    spec_ref: docs/specs/spec-saas-transport-agent-governance-2026-12-20.md
+    stage: registered
+    condition:
+      match: any
+      predicates:
+        - id: multiple_publishers_present
+          type: sql_threshold
+          query: "SELECT COUNT(DISTINCT publisher) FROM package_registry_artifacts WHERE status='active'"
+          operator: ">="
+          threshold: 2
+          expression: "出现多个外部发布者（发布者门户/CLI 需求成立）"
+        - id: business_立项
+          type: manual_decision
+          decision_ref: "GOV-P3-2026"
+          decision_status: pending
+          decision_owner: "PM / 平台治理负责人"
+          decided_at: ""
+          expression: "治理 Phase 3 立项确认"
+    decision_record: null
+  - gate_id: TG-L25-S8-01-tail-difference
+    task_ref: "L25-S8-01"
+    title: DocFlow 尾差策略（合并/分摊舍入与调差口径）
+    owner: doc-flow-platform
+    spec_ref: docs/specs/spec-doc-flow-metadata-platform-2026-12-22.md
+    stage: registered
+    condition:
+      match: all
+      predicates:
+        - id: tail_difference_decision
+          type: manual_decision
+          decision_ref: "D-L25-01"
+          decision_status: pending
+          decision_owner: "业务 / 财务 / PM"
+          decided_at: ""
+          expression: "尾差舍入与归集口径经业务确认（评估见 research-doc-flow-s8-evaluation-2026-12-22.md）"
+    decision_record: null
+  - gate_id: TG-L25-S8-02-uom-translator
+    task_ref: "L25-S8-02"
+    title: DocFlow 单位换算 / translator 是否立项
+    owner: doc-flow-platform
+    spec_ref: docs/specs/spec-doc-flow-metadata-platform-2026-12-22.md
+    stage: registered
+    condition:
+      match: all
+      predicates:
+        - id: uom_translator_decision
+          type: manual_decision
+          decision_ref: "D-L25-02"
+          decision_status: pending
+          decision_owner: "业务 / 架构 / PM"
+          decided_at: ""
+          expression: "跨 UoM/值翻译需求确认并决定是否立项声明式 translator"
+    decision_record: null
+  - gate_id: TG-L25-S8-03-org-scope
+    task_ref: "L25-S8-03"
+    title: DocFlow 集团 / 组织作用域（org_id）是否立项
+    owner: doc-flow-platform
+    spec_ref: docs/specs/spec-doc-flow-metadata-platform-2026-12-22.md
+    stage: registered
+    condition:
+      match: all
+      predicates:
+        - id: org_scope_decision
+          type: manual_decision
+          decision_ref: "D-L25-03"
+          decision_status: pending
+          decision_owner: "架构 / PM"
+          decided_at: ""
+          expression: "出现集团多组织差异化规则需求并确认是否扩展 org 作用域"
+    decision_record: null
+  - gate_id: TG-L25-S8-04-lineage-visualization
+    task_ref: "L25-S8-04"
+    title: DocFlow 全链路图形化 lineage 可视化是否立项
+    owner: doc-flow-platform
+    spec_ref: docs/specs/spec-doc-flow-metadata-platform-2026-12-22.md
+    stage: registered
+    condition:
+      match: all
+      predicates:
+        - id: lineage_visualization_decision
+          type: manual_decision
+          decision_ref: "D-L25-04"
+          decision_status: pending
+          decision_owner: "产品 / PM"
+          decided_at: ""
+          expression: "全链路图形化追溯需求确认并另立只读 lineage API/UI spec"
+    decision_record: null

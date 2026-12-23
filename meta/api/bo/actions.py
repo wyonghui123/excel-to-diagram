@@ -269,7 +269,7 @@ def duplicate_check_bo(object_type):
     强键命中 → ``decision=block``；弱键（``lookup: true``）命中 → ``decision=warn``；
     不写业务表、不发事件。判定与保存/导入共用 ``business_key_resolver``。
     """
-    from meta.core.master_data import check_duplicates
+    from meta.core.master_data import DuplicateCheckError, check_duplicates
 
     meta_obj = registry.get(object_type)
     if meta_obj is None:
@@ -290,10 +290,16 @@ def duplicate_check_bo(object_type):
         )
 
     exclude_id = body.get('exclude_id')
-    result = check_duplicates(
-        meta_obj, candidate, exclude_id=exclude_id,
-        data_source=_get_data_source(),
-    )
+    try:
+        result = check_duplicates(
+            meta_obj, candidate, exclude_id=exclude_id,
+            data_source=_get_data_source(),
+        )
+    except DuplicateCheckError:
+        # [B1-4 2026-12-23] fail-closed：查重不可用不再静默返回 clear
+        return error_response(
+            '查重服务暂不可用，请稍后重试', status=503,
+            error_code='DUPLICATE_CHECK_UNAVAILABLE')
     return ok({
         'decision': result.decision,
         'level': result.level,

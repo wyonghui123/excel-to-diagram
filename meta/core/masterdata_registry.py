@@ -27,9 +27,11 @@ REGISTRY_MANIFEST_PATH = (
     Path(__file__).resolve().parents[1] / 'generated' / 'masterdata_registry.json')
 RULES_DIR = Path(__file__).resolve().parents[1] / 'quality' / 'rules'
 
-PROFILE_KEYS = frozenset({
-    'kind', 'domain', 'owner', 'sharing', 'change_fields',
-})
+#: [B1-0a 2026-12-23] 键白名单唯一真源 = declaration_schema.KNOWN_KEYS；
+#: 本模块不再维护手写副本（改 KNOWN_KEYS 即同步）。
+from meta.core.declaration_schema import KNOWN_KEYS as _KNOWN_KEYS
+
+PROFILE_KEYS = frozenset(_KNOWN_KEYS['master_data_profile'])
 PROFILE_REQUIRED_KEYS = ('kind', 'domain', 'owner', 'sharing')
 
 COMPOSE_TOKENS = frozenset({
@@ -168,6 +170,7 @@ def _obj_as_raw(obj: Any) -> Dict[str, Any]:
         'fields': [_field_raw(f) for f in (getattr(obj, 'fields', None) or [])],
         'mastered_by': list(getattr(obj, 'mastered_by', None) or []),
         'master_data_profile': dict(getattr(obj, 'master_data_profile', None) or {}),
+        'temporal_semantics': getattr(obj, 'temporal_semantics', '') or '',
         'tenancy': tenancy,
         'tenancy_reason': getattr(obj, 'tenancy_reason', ''),
         'skip_generic_api': bool(getattr(obj, 'skip_generic_api', False)),
@@ -224,6 +227,48 @@ def profile_of(obj: Any) -> Dict[str, Any]:
     raw = _obj_as_raw(obj)
     profile = raw.get('master_data_profile')
     return dict(profile) if isinstance(profile, dict) else {}
+
+
+def temporal_semantics_of(obj_or_id: Any) -> str:
+    """[B1-0c 2026-12-23] 有效期端点语义唯一读取入口。
+
+    接受 MetaObject / 原始 YAML 映射 / schema id（如 ``'tax_rate'``）。
+    未声明返回 ``''``；非法值返回 ``''``（加载期已由 yaml_loader 拦截）。
+    """
+    from meta.core.declaration_schema import TEMPORAL_SEMANTICS_VALUES
+    value: Any = None
+    if isinstance(obj_or_id, str):
+        try:
+            from meta.core.models import registry
+            obj = registry.get(obj_or_id)
+        except Exception:
+            obj = None
+        if obj is not None:
+            raw = _obj_as_raw(obj)
+            value = raw.get('temporal_semantics')
+            if value is None:
+                value = getattr(obj, 'temporal_semantics', None)
+        else:
+            # registry 未加载（单测/脚本）→ 直接读 schema 源文件（同一真源）
+            try:
+                path = Path(__file__).resolve().parents[1] / 'schemas' / (
+                    obj_or_id + '.yaml')
+                if path.is_file():
+                    with open(path, encoding='utf-8') as fh:
+                        data = yaml.safe_load(fh) or {}
+                    if isinstance(data, dict):
+                        value = data.get('temporal_semantics')
+            except Exception:
+                value = None
+    elif isinstance(obj_or_id, dict):
+        value = obj_or_id.get('temporal_semantics')
+    else:
+        value = getattr(obj_or_id, 'temporal_semantics', None)
+        if value is None:
+            value = _obj_as_raw(obj_or_id).get('temporal_semantics')
+    if isinstance(value, str) and value in TEMPORAL_SEMANTICS_VALUES:
+        return value
+    return ''
 
 
 def masterdata_change_fields(obj: Any) -> List[str]:
@@ -320,6 +365,7 @@ def collect_registry(objects: Iterable[Any], scope: Mapping[str, Any]) -> List[D
             'domain': profile.get('domain'),
             'owner': profile.get('owner'),
             'sharing': profile.get('sharing'),
+            'temporal_semantics': temporal_semantics_of(raw),
             'tenancy': _resolve_tenancy(obj, raw),
             'ui_view_config': bool(raw.get('ui_view_config')),
             'cde_fields': cde_fields(raw),
@@ -404,13 +450,24 @@ def _validate_profile(oid: str, label: str, raw: Mapping[str, Any],
         shared_tables = SCHEMA_SHARED_TABLES
     except Exception:
         shared_tables = set()
-    is_shared = table in shared_tables or tenancy == 'shared'
+    # 平台层表（tenancy: platform，无租户维度）与共享表同口径：sharing=shared 允许
+    is_shared = table in shared_tables or tenancy in ('shared', 'platform')
     if sharing == 'shared' and not is_shared:
         _add(violations, label, oid,
              "L2: sharing=shared 但表 %r 不在共享表白名单/tenancy=shared" % table)
     if sharing == 'tenant' and is_shared:
         _add(violations, label, oid,
              "L2: sharing=tenant 但表 %r 命中共享表/tenancy=shared" % table)
+
+    # [B1-0b 2026-12-23] merge 块声明校验（与加载期 / declaration_schema 同源）
+    if 'merge' in profile:
+        from meta.core.declaration_schema import (
+            ERROR as _DECL_ERROR,
+            validate_master_data_profile_merge,
+        )
+        for issue in validate_master_data_profile_merge(profile, label):
+            if issue.level == _DECL_ERROR:
+                _add(violations, label, oid, 'L12: %s' % issue.message)
 
     # L3：UI 视图配置
     ui = raw.get('ui_view_config')
@@ -435,6 +492,36 @@ def _validate_profile(oid: str, label: str, raw: Mapping[str, Any],
         if skip_generic is False:
             pass
     return True
+
+
+def _validate_temporal_semantics(oid: str, label: str, raw: Mapping[str, Any],
+                                 fields: Mapping[str, Any],
+                                 violations: List[Tuple[str, str, str]]) -> None:
+    """[B1-0c 2026-12-23] temporal_semantics 声明与有效期字段一致性（L13）。
+
+    - 声明值必须在闭集内；
+    - 语义必须与字段形态匹配：half_open ↔ effective_from；as_of_latest ↔ valid_from；
+    - 解析器目标对象必须显式声明：tax_rate=half_open、currency_rate=as_of_latest。
+    """
+    from meta.core.declaration_schema import TEMPORAL_SEMANTICS_VALUES
+    declared = raw.get('temporal_semantics')
+    has_effective = 'effective_from' in fields
+    has_valid = 'valid_from' in fields
+    if declared not in (None, ''):
+        if not isinstance(declared, str) or declared not in TEMPORAL_SEMANTICS_VALUES:
+            _add(violations, label, oid,
+                 'L13: temporal_semantics 取值非法: %r' % (declared,))
+        elif declared == 'half_open' and not has_effective:
+            _add(violations, label, oid,
+                 'L13: temporal_semantics=half_open 但对象无 effective_from 字段')
+        elif declared == 'as_of_latest' and not has_valid:
+            _add(violations, label, oid,
+                 'L13: temporal_semantics=as_of_latest 但对象无 valid_from 字段')
+    required = {'tax_rate': 'half_open', 'currency_rate': 'as_of_latest'}
+    expected = required.get(oid)
+    if expected and declared != expected:
+        _add(violations, label, oid,
+             'L13: %s 必须声明 temporal_semantics: %s（实际 %r）' % (oid, expected, declared))
 
 
 def validate_registry(objects: Iterable[Any], rules: Any = None,
@@ -468,6 +555,7 @@ def validate_registry(objects: Iterable[Any], rules: Any = None,
         oid = str(raw.get('id'))
         profile_present = _validate_profile(oid, label, raw, scope, violations)
         fields = _fields_index(raw)
+        _validate_temporal_semantics(oid, label, raw, fields, violations)
         cde = [fid for fid, field in fields.items()
                if _sem_dict(field.get('semantics')).get('cde') and not _is_virtual(field)]
         mastered = raw.get('mastered_by')

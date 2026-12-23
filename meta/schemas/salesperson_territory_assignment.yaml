@@ -14,6 +14,8 @@
 id: salesperson_territory_assignment
 name: 销售员区域分配
 table_name: salesperson_territory_assignments
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 销售员与区域的分配关系（按生效日期区分，可设主区域）
 parent_object: salesperson
 display_name_field: territory_id

@@ -6,7 +6,8 @@
   · 源/目标 BO、单据类型/行类型约束（校验 type_definitions 当前租户有效行）、
     字段映射/公式/分拆/合并/过滤条件的声明期校验（复用既有表达式 owner
     ``safe_expr_evaluator.validate_expression`` 与 ``rule_predicate``，禁止第二套 AST/脚本）；
-  · hook 引用解析到 ``rule_extensions`` 注册项（kind=doc_flow_hook），拒绝任意字符串；
+  · hook 引用解析到 ``rule_extensions`` 对应 kind 注册项（doc_flow_check_hook /
+    doc_flow_map_hook / doc_flow_create_hook，兼容旧 doc_flow_hook），拒绝任意字符串；
   · 发布/租户覆盖：平台默认（tenant_id=0）+ 租户覆盖（tenant_id>0），
     经 store 幂等 upsert；租户覆盖发布前必须通过校验（无效配置阶段拒绝）。
 
@@ -20,10 +21,19 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from meta.core.rule_extensions import DEFAULT_EXTENSION_REGISTRY, RuleExtensionError
 
 #: 转单方向 owner 词表（下推/拉单）
 DIRECTIONS: Tuple[str, ...] = ('push', 'pull')
+
+#: [L25 S9-2a] 规则边类型 owner 词表（D7；不改既有 direction push/pull）
+EDGE_KINDS: Tuple[str, ...] = ('normal', 'red_ink', 'counter')
+
+#: [L25 S9-2a] 红字/部分冲销锚定策略 owner 词表
+REVERSAL_ANCHORS: Tuple[str, ...] = ('explicit', 'auto')
+
+#: edge_kind → 派生流向唯一 owner = meta/config/doc_flow_metrics.yaml
+#: （flow_direction_by_edge_kind；此处不再保留第二份字面量映射，读取统一走
+#: doc_flow_metrics.load_metric_config / doc_flow_projection）
 
 #: 合并数量聚合策略 owner 词表
 MERGE_STRATEGIES: Tuple[str, ...] = ('sum', 'first', 'last', 'max', 'min', 'count')
@@ -31,41 +41,13 @@ MERGE_STRATEGIES: Tuple[str, ...] = ('sum', 'first', 'last', 'max', 'min', 'coun
 #: 平台默认规则租户（平台默认 = 0，租户覆盖 > 0）
 PLATFORM_RULE_TENANT_ID = 0
 
-#: 单据流 hook 注册项（kind=doc_flow_hook）；规则 hook 列只能引用这些已注册 ID
-DOC_FLOW_HOOK_IDS: Tuple[str, ...] = (
-    'doc_flow.hook.check',
-    'doc_flow.hook.map',
-    'doc_flow.hook.create',
-)
-
-_BUILTIN_HOOK_SPECS: Tuple[Dict[str, Any], ...] = (
-    {
-        'extension_id': 'doc_flow.hook.check',
-        'kind': 'doc_flow_hook',
-        'version': '1.0.0',
-        'owner': 'doc_flow_mapping_hooks',
-        'capabilities': ('check',),
-        'contract': {'hook': 'check', 'stage': 'pre_derive',
-                     'purpose': '转单派生前置校验钩子'},
-    },
-    {
-        'extension_id': 'doc_flow.hook.map',
-        'kind': 'doc_flow_hook',
-        'version': '1.0.0',
-        'owner': 'doc_flow_mapping_hooks',
-        'capabilities': ('map',),
-        'contract': {'hook': 'map', 'stage': 'mapping',
-                     'purpose': '转单字段映射钩子'},
-    },
-    {
-        'extension_id': 'doc_flow.hook.create',
-        'kind': 'doc_flow_hook',
-        'version': '1.0.0',
-        'owner': 'doc_flow_mapping_hooks',
-        'capabilities': ('create',),
-        'contract': {'hook': 'create', 'stage': 'post_create',
-                     'purpose': '转单创建后置钩子'},
-    },
+#: 单据流 hook 注册与执行 owner（L25 S5）；本契约只做发布期校验接线
+from meta.core.doc_flow_runtime_hooks import (  # noqa: E402
+    BUILTIN_HOOK_IDS as DOC_FLOW_HOOK_IDS,
+    FIELD_STAGE as _HOOK_FIELD_STAGE,
+    STAGE_KIND as _HOOK_STAGE_KIND,
+    ensure_builtin_hooks,
+    is_registered_hook,
 )
 
 #: 规则的可选约束字段（空 = 不限）
@@ -84,23 +66,6 @@ class DocConversionConfigError(ValueError):
         self.rule_id = rule_id or ''
         self.field = field or ''
         super().__init__('[%s] %s: %s' % (code, self.rule_id or '-', message))
-
-
-def ensure_builtin_hooks() -> None:
-    """幂等注册内置单据流 hook 到 rule_extensions（启动/校验前调用）。"""
-    for raw in _BUILTIN_HOOK_SPECS:
-        if DEFAULT_EXTENSION_REGISTRY.get(raw['extension_id']) is None:
-            DEFAULT_EXTENSION_REGISTRY.register(raw)
-
-
-def is_registered_hook(hook_id: Any) -> bool:
-    """hook 标识是否解析到 rule_extensions 已启用的 doc_flow_hook 注册项。"""
-    ensure_builtin_hooks()
-    text = str(hook_id or '').strip()
-    if not text:
-        return True  # 空 = 未使用 hook
-    spec = DEFAULT_EXTENSION_REGISTRY.get(text)
-    return bool(spec is not None and spec.kind == 'doc_flow_hook' and spec.enabled)
 
 
 def _coerce_json_value(value: Any, expected_type: type) -> Any:
@@ -166,7 +131,9 @@ def validate_rule_definition(rule: Dict[str, Any], *,
       6. split_key / merge_key 字段存在；split 与 merge 字段为列表；
       7. 类型约束（source_doc_type/target_doc_type/source_line_type/target_line_type）
          在 type_definitions 当前租户有效（提供 data_source 时校验）；
-      8. check_hook/map_hook/create_hook 须解析到 rule_extensions 注册项。
+      8. check_hook/map_hook/create_hook 须解析到 rule_extensions 对应 kind
+         注册项（doc_flow_check_hook / doc_flow_map_hook / doc_flow_create_hook，
+         兼容旧 kind doc_flow_hook），否则 DOC_FLOW_HOOK_UNAVAILABLE。
     """
     errors: List[Dict[str, Any]] = []
 
@@ -175,7 +142,10 @@ def validate_rule_definition(rule: Dict[str, Any], *,
             'code': code,
             'rule_id': str(rule.get('rule_id') or ''),
             'field': field,
+            'path': field,
             'message': message,
+            'severity': 'error',
+            'fix_hint': '请修正规则声明后重试',
         })
 
     rule_id = str(rule.get('rule_id') or '').strip()
@@ -311,14 +281,34 @@ def validate_rule_definition(rule: Dict[str, Any], *,
                 '%s=%r 不在租户 %d 的 type_definitions(%s/%s) 有效行'
                 % (field_name, code, eff_tenant, scope_bo, level))
 
-    # hook 引用必须解析到 rule_extensions 注册项（拒绝任意字符串）
+    # [L25 S5] hook 引用必须解析到 rule_extensions 对应 kind 的注册项（fail-closed）
     ensure_builtin_hooks()
     for hook_field in ('check_hook', 'map_hook', 'create_hook'):
         hook_id = str(rule.get(hook_field) or '').strip()
-        if hook_id and not is_registered_hook(hook_id):
-            add('DOC_CONVERSION_HOOK_UNKNOWN', hook_field,
-                '%s=%r 未解析到 rule_extensions 注册项（doc_flow_hook）'
-                % (hook_field, hook_id))
+        if not hook_id:
+            continue
+        stage = _HOOK_FIELD_STAGE[hook_field]
+        if not is_registered_hook(hook_id, stage=stage):
+            add('DOC_FLOW_HOOK_UNAVAILABLE', hook_field,
+                '%s=%r 未在 rule_extensions 以 kind=%s 注册（或已禁用/与阶段不匹配）'
+                % (hook_field, hook_id, _HOOK_STAGE_KIND[stage]))
+
+    # L25 S2：高级校验（pool/BO 引用/类型兼容/lookup 存在/旧 merge 字段/重复规则）
+    from meta.core.doc_flow_rule_validation import validate_advanced_rule
+    errors.extend(validate_advanced_rule(
+        rule, data_source=data_source, tenant_id=tenant_id,
+        check_schema=check_schema))
+
+    # [L25 S7-05] 有序表单服务静态校验（未知服务/坏参数/越权字段/顺序/表达式）
+    from meta.core.doc_flow_form_services import validate_form_services
+    target_meta = None
+    if check_schema:
+        try:
+            from meta.core.schema_metadata import schema_field_map
+            target_meta = schema_field_map(target_bo)
+        except Exception:  # noqa: BLE001 - BO 未声明由基础校验报错
+            target_meta = None
+    errors.extend(validate_form_services(rule, target_fields=target_meta))
 
     return errors
 
@@ -367,3 +357,184 @@ def list_effective_rules(data_source, status: Optional[str] = None,
     """列出某租户生效规则（平台默认 + 租户覆盖去重）。"""
     from meta.core import doc_flow_rule_store as store
     return store.list_rules(data_source, status=status, tenant_id=tenant_id)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 声明目录 / 快照规范化（L25 S1；单一真源来自 meta/config/doc_flow_rules/*.yaml）
+# ─────────────────────────────────────────────────────────────────────────────
+
+#: 规则声明字段默认值（与 doc_flow_rule_store 的 upsert 默认口径一致）
+RULE_DECLARATION_DEFAULTS: Dict[str, Any] = {
+    'rule_id': '',
+    'source_bo': '',
+    'target_bo': '',
+    'source_qty_field': 'quantity',
+    'target_qty_field': '',
+    'pool': 'default',
+    'direction': 'push',
+    'source_doc_type': '',
+    'target_doc_type': '',
+    'source_line_type': '',
+    'target_line_type': '',
+    'check_hook': '',
+    'map_hook': '',
+    'create_hook': '',
+    'field_map': {},
+    'copied_fields': [],
+    'condition': '',
+    'transform': {},
+    'lookup_ref': {},
+    'split_key': [],
+    'merge_key': [],
+    'merge_strategy': 'sum',
+    'target_line_bo': '',
+    'head_fk_field': '',
+    'display_fields': [],
+    'selection_conditions': {},
+    'sort_by': [],
+    'aggregation': {},
+    'form_services': [],
+    'base_version': '',
+    'base_hash': '',
+    'edge_kind': 'normal',
+    'reversal_anchor': 'auto',
+    'idem_key_fields': [],
+    'origin_ref_fields': {},
+    'return_base_field': '',
+}
+
+#: 规则声明字段（用于快照/哈希/seed 对比；不含 status/时间戳/tenant_id）
+RULE_DECLARATION_FIELDS: Tuple[str, ...] = tuple(RULE_DECLARATION_DEFAULTS)
+
+_JSON_DICT_DECL_FIELDS = (
+    'field_map', 'transform', 'lookup_ref', 'selection_conditions',
+    'aggregation', 'origin_ref_fields',
+)
+_JSON_LIST_DECL_FIELDS = (
+    'copied_fields', 'split_key', 'merge_key', 'display_fields', 'sort_by',
+    'form_services', 'idem_key_fields',
+)
+_NON_EMPTY_STRING_DEFAULTS = (
+    'source_qty_field', 'pool', 'direction', 'merge_strategy',
+    'edge_kind', 'reversal_anchor',
+)
+
+DEFAULT_RULE_CATALOG_DIR = 'meta/config/doc_flow_rules'
+
+
+def normalize_rule_declaration(rule: Dict[str, Any]) -> Dict[str, Any]:
+    """把规则声明归一化为完整字段字典（默认值/JSON 形状与 store 对齐）。"""
+    normalized: Dict[str, Any] = {}
+    for field, default in RULE_DECLARATION_DEFAULTS.items():
+        value = rule.get(field)
+        if field in _JSON_DICT_DECL_FIELDS:
+            if value is None or value == '':
+                value = {}
+            value = _coerce_json_value(value, dict)
+            normalized[field] = value if isinstance(value, dict) else value
+            continue
+        if field in _JSON_LIST_DECL_FIELDS:
+            if value is None or value == '':
+                value = []
+            value = _coerce_json_value(value, list)
+            normalized[field] = list(value) if isinstance(value, (list, tuple)) else value
+            continue
+        if field in _NON_EMPTY_STRING_DEFAULTS:
+            text = str(value or '').strip()
+            normalized[field] = text or default
+            continue
+        if value is None:
+            value = '' if default == '' else default
+        normalized[field] = value
+    return normalized
+
+
+def rule_content_hash(rule: Dict[str, Any]) -> str:
+    """规范化规则声明的内容哈希（含 rule_id；不含运行态 status/时间戳）。"""
+    import hashlib
+
+    normalized = normalize_rule_declaration(rule)
+    text = json.dumps(normalized, ensure_ascii=False, sort_keys=True,
+                      separators=(',', ':'))
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+def _catalog_root() -> Any:
+    from pathlib import Path
+    return Path(__file__).resolve().parents[2] / DEFAULT_RULE_CATALOG_DIR
+
+
+def load_declared_rule_catalog(catalog_path: Any = None) -> List[Dict[str, Any]]:
+    """加载声明式规则目录（目录下 *.yaml 或单文件）并做契约校验。
+
+    - 返回规范化规则列表（rule_id 唯一，顺序稳定按文件名/列表顺序）；
+    - 目录缺失/空、字段非法、重复 rule_id 均抛 DocConversionConfigError。
+    """
+    import yaml
+    from pathlib import Path
+
+    root = Path(catalog_path) if catalog_path else _catalog_root()
+    if root.is_dir():
+        files = sorted(
+            p for p in root.glob('*.yaml')
+            if p.is_file() and not p.name.startswith('_')
+        )
+        if not files:
+            raise DocConversionConfigError(
+                'DOC_FLOW_CATALOG_EMPTY',
+                '规则声明目录为空: %s' % root)
+    elif root.is_file():
+        files = [root]
+    else:
+        raise DocConversionConfigError(
+            'DOC_FLOW_CATALOG_MISSING', '规则声明路径不存在: %s' % root)
+
+    parsed: List[Tuple[Path, Dict[str, Any]]] = []
+    seen_ids = set()
+    for file_path in files:
+        try:
+            raw = yaml.safe_load(file_path.read_text(encoding='utf-8'))
+        except Exception as exc:  # noqa: BLE001 - 统一转配置错误
+            raise DocConversionConfigError(
+                'DOC_FLOW_CATALOG_INVALID',
+                '%s 解析失败: %s' % (file_path, exc))
+        if not isinstance(raw, dict):
+            raise DocConversionConfigError(
+                'DOC_FLOW_CATALOG_INVALID',
+                '%s 顶层必须是对象（含 version/rules）' % file_path)
+        version = raw.get('version', 1)
+        if version != 1:
+            raise DocConversionConfigError(
+                'DOC_FLOW_CATALOG_INVALID',
+                '%s version 必须为 1（实际 %r）' % (file_path, version))
+        file_rules = raw.get('rules')
+        if not isinstance(file_rules, list):
+            raise DocConversionConfigError(
+                'DOC_FLOW_CATALOG_INVALID',
+                '%s rules 必须是列表' % file_path)
+        for index, item in enumerate(file_rules):
+            if not isinstance(item, dict):
+                raise DocConversionConfigError(
+                    'DOC_FLOW_CATALOG_INVALID',
+                    '%s rules[%d] 必须是对象' % (file_path, index))
+            normalized = normalize_rule_declaration(item)
+            rule_id = str(normalized.get('rule_id') or '')
+            if rule_id in seen_ids:
+                raise DocConversionConfigError(
+                    'DOC_FLOW_CATALOG_DUPLICATE_RULE',
+                    '规则声明重复 rule_id=%r（%s）' % (rule_id, file_path),
+                    rule_id=rule_id)
+            seen_ids.add(rule_id)
+            parsed.append((file_path, normalized))
+
+    rules: List[Dict[str, Any]] = []
+    for file_path, normalized in parsed:
+        rule_id = str(normalized.get('rule_id') or '')
+        errors = validate_rule_definition(normalized, check_schema=True)
+        if errors:
+            first = errors[0]
+            raise DocConversionConfigError(
+                first['code'], '%s: %s' % (file_path, first['message']),
+                rule_id=rule_id, field=first.get('field'))
+        rules.append(normalized)
+    return rules

@@ -11,6 +11,8 @@
 id: absence_accrual_rule
 name: 应计规则
 table_name: absence_accrual_rules
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 display_name_field: name
 aspects: [audit_aspect]

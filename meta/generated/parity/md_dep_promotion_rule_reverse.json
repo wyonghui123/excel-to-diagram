@@ -4,7 +4,7 @@
   "mode": "closed",
   "legacy_ref": "promotion_rule.promotion_id",
   "new_ref": "promotion_rule_binding.(promotion_id, promotion_rule_id)",
-  "migration": "v674__promotion_rule_binding",
+  "migration": "v684__promotion_rule_binding",
   "archived_on": "2026-12-23",
   "metrics": {
     "row_count_diff": 0,

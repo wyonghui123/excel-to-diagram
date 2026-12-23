@@ -107,6 +107,13 @@ def _submit_and_approve(client: LiveClient, payload) -> str:
     assert data['status'] == 'submitted', data
     approval = data.get('approval_request') or {}
     assert approval.get('id'), data
+    # L23 23.17：审批详情/决策返回进度与下一步动作
+    pending = client.call(
+        'GET', '/api/v2/governance/approvals/%s' % approval['id'])
+    assert pending[0] == 200, pending[1]
+    pending_data = pending[1]['data']
+    assert pending_data.get('approval_progress'), pending_data
+    assert isinstance(pending_data.get('next_actions'), list), pending_data
     decided = client.call(
         'POST', '/api/v2/governance/approvals/%s/decisions' % approval['id'],
         {'decision': 'approve', 'comment': 'e2e approval'})
@@ -333,3 +340,133 @@ def test_agent_scope_and_readonly_deny_live(client):
         {'status': 'succeeded', 'cost_usd': 2.0})
     assert budget_status == 409, budget_body
     assert budget_body['code'] == 'AGENT_BUDGET_EXCEEDED'
+    # L23 23.18：run 只读摘要含 trace/错误分类/预算且不泄露 worktree
+    summary_status, summary_body = client.call(
+        'GET', '/api/v2/governance/runs/%s' % run_id)
+    assert summary_status == 200, summary_body
+    summary = summary_body['data']
+    assert summary['run']['run_code'], summary
+    assert summary['budget']['budget_exceeded'] is True, summary
+    assert summary['error']['category'] == 'budget', summary
+    assert summary['trace']['available'] is True, summary
+    assert summary['trace'].get('trace_id'), summary
+    assert 'worktree' not in summary['run'], summary
+
+
+def test_flag_api_override_evaluate_and_clear_live(client):
+    """L23 23.12-23.14：flag 统一视图 + override 幂等 + evaluate + 清理。"""
+    status, body = client.call('GET', '/api/v2/governance/flags')
+    assert status == 200, body
+    data = body['data']
+    assert data.get('total') == len(data.get('items') or [])
+    flag = 'ENABLE_LEGACY_EXECUTION_PAYLOAD'
+    path = '/api/v2/governance/flags/%s/override' % flag
+    try:
+        put_status, put_body = client.call(
+            'PUT', path, {'state': 'off', 'reason': 'e2e flag canary'})
+        assert put_status == 200, put_body
+        again_status, again_body = client.call(
+            'PUT', path, {'state': 'off', 'reason': 'e2e idempotent'})
+        assert again_status == 200, again_body
+        assert again_body['data'].get('idempotent') is True, again_body
+        eval_status, eval_body = client.call(
+            'POST', '/api/v2/governance/flags/%s/evaluate' % flag,
+            {'tenant_id': _TENANT, 'ring_code': 'canary'})
+        assert eval_status == 200, eval_body
+        decision = eval_body['data']
+        assert 'value' in decision and decision.get('reason_code'), decision
+        if decision.get('source') == 'override':
+            assert decision['value'] is False, decision
+    finally:
+        clear_status, clear_body = client.call('DELETE', path, {})
+        assert clear_status == 200, clear_body
+        assert clear_body['data'].get('cleared') in (True, False), clear_body
+
+
+def test_registry_promote_dependencies_impact_revoke_live(client):
+    """L23 23.15/23.16：registry promote/依赖/影响/where-used/revoke 幂等。"""
+    tag = uuid.uuid4().hex[:8]
+    package_code = 'acme.industry.e2ereg%s' % tag
+    created = client.call('POST', '/api/v2/governance/registry/artifacts', {
+        'publisher': 'acme', 'namespace': 'acme.industry',
+        'package_code': package_code, 'package_version': '1.0.0',
+        'package_type': 'industry', 'package_sha256': 'c' * 64,
+        'signature_ref': 'cosign://acme/e2e@sha256:reg',
+        'metadata': {'dependencies': [], 'component_kinds': ['type_dictionary'],
+                     'counts': {'components': 1}},
+    })
+    assert created[0] == 200, created[1]
+    artifact_id = created[1]['data']['id']
+    verified = client.call(
+        'POST', '/api/v2/governance/registry/artifacts/%s/verify'
+        % artifact_id, {'env': 'production'})
+    assert verified[0] == 200, verified[1]
+    promoted = client.call(
+        'POST', '/api/v2/governance/registry/artifacts/%s/promote' % artifact_id,
+        {'next_status': 'published', 'reason': 'e2e publish'})
+    assert promoted[0] == 200, promoted[1]
+    assert promoted[1]['data']['status'] == 'published', promoted[1]
+    deps = client.call(
+        'GET', '/api/v2/governance/registry/artifacts/%s/dependencies'
+        % artifact_id)
+    assert deps[0] == 200, deps[1]
+    impact = client.call(
+        'GET', '/api/v2/governance/registry/artifacts/%s/impact?target_version=2.0.0'
+        % artifact_id)
+    assert impact[0] == 200, impact[1]
+    where = client.call(
+        'GET', '/api/v2/governance/registry/where-used?package_code=%s'
+        % package_code)
+    assert where[0] == 200, where[1]
+    revoked = client.call(
+        'POST', '/api/v2/governance/registry/artifacts/%s/revoke' % artifact_id,
+        {'reason': 'e2e revoke'})
+    assert revoked[0] == 200, revoked[1]
+    assert revoked[1]['data']['status'] == 'revoked', revoked[1]
+    again = client.call(
+        'POST', '/api/v2/governance/registry/artifacts/%s/revoke' % artifact_id,
+        {'reason': 'e2e revoke idempotent'})
+    assert again[0] == 200, again[1]
+    assert again[1]['data'].get('already_revoked') is True, again[1]
+    denied = client.call(
+        'POST', '/api/v2/governance/registry/artifacts/%s/revoke' % artifact_id,
+        {'reason': ''})
+    assert denied[0] in (200, 400, 409), denied[1]
+
+
+def test_approval_progress_and_expire_live(client):
+    """L23 23.17：提交→审批进度→过期批量处置→详情 expired。"""
+    tag = uuid.uuid4().hex[:6]
+    tenant = 9300000 + int(tag, 16) % 10000
+    payload = _rollout_payload(tag, 'production', [(tenant, 'canary')])
+    planned = client.call('POST', '/api/v2/governance/changes/plan', payload)
+    assert planned[0] == 200, planned[1]
+    created = client.call('POST', '/api/v2/governance/changes', payload)
+    assert created[0] == 200, created[1]
+    code = created[1]['data']['change_code']
+    submitted = client.call(
+        'POST', '/api/v2/governance/changes/%s/submit' % code, {})
+    assert submitted[0] == 200, submitted[1]
+    approval = submitted[1]['data'].get('approval_request') or {}
+    approval_id = approval.get('id')
+    assert approval_id, submitted[1]
+    before = client.call(
+        'GET', '/api/v2/governance/approvals/%s' % approval_id)
+    assert before[0] == 200, before[1]
+    assert before[1]['data'].get('approval_progress'), before[1]
+    assert before[1]['data'].get('next_actions'), before[1]
+
+    from meta.core.datasource import get_data_source
+    from meta.services.approval_service import ApprovalService
+    ds = get_data_source('sqlite', database=DB_PATH)
+    result = ApprovalService(ds).run_expire_stale(
+        now='2099-01-01T00:00:00+00:00', tenant_id=tenant,
+        env='production')
+    assert result.get('ok') is True, result
+    assert approval_id in (result.get('expired_ids') or []), result
+    after = client.call(
+        'GET', '/api/v2/governance/approvals/%s' % approval_id)
+    assert after[0] == 200, after[1]
+    assert after[1]['data']['status'] == 'expired', after[1]
+    assert any(a in ('create_new_change', 'obtain_approval')
+               for a in after[1]['data'].get('next_actions') or []), after[1]

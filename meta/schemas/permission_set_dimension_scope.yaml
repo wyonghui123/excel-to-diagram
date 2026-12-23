@@ -7,6 +7,9 @@
 id: permission_set_dimension_scope
 name: 权限集维度范围
 table_name: permission_set_dimension_scopes
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: platform
+tenancy_reason: 平台层定义/元数据表（权限、菜单、枚举、领域等），无租户业务数据，不参与行级租户隔离
 description: 权限集的管理维度范围声明，是权限推导的入口。
 
 aspects: [audit_aspect]

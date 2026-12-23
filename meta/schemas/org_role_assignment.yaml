@@ -8,6 +8,8 @@
 id: org_role_assignment
 name: 组织角色分派
 table_name: org_role_assignments
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 tenancy: tenant
 description: 组织角色分派（组织负责人/管理角色；区间生效）
 display_name_field: id

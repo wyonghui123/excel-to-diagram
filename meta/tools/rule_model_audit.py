@@ -825,7 +825,10 @@ def _audit_m9_owner_contracts(findings: List[Dict[str, Any]]) -> None:
         from meta.core import rule_extensions as rext
         from meta.core import rule_fact_catalog as rfc
         # [CD-3 2026-12-19] doc_flow_hook 是单据流声明式规则 hook 的受控扩展 kind
-        expected_kinds = ('fact_provider', 'metric', 'action_handler', 'doc_flow_hook')
+        # [L25 S5] 细分为 check/map/create 三类明确 kind（兼容旧 doc_flow_hook）
+        expected_kinds = (
+            'fact_provider', 'metric', 'action_handler', 'doc_flow_hook',
+            'doc_flow_check_hook', 'doc_flow_map_hook', 'doc_flow_create_hook')
         if tuple(rext.EXTENSION_KINDS) != expected_kinds:
             findings.append(_finding(
                 'metadata_consistency', 'error', 'EXTENSION_OWNER_DIVERGE',

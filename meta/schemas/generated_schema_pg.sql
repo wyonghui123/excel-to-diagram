@@ -1,5 +1,5 @@
 -- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）
--- 生成时间: 2026-12-23 17:23:55.314349
+-- 生成时间: 2026-12-23 22:49:01.430593
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -2838,7 +2838,7 @@ CREATE TABLE IF NOT EXISTS control_parameter_defs (
     name VARCHAR(100) NOT NULL,
     domain VARCHAR(200) NOT NULL DEFAULT 'sales',
     value_type VARCHAR(200) NOT NULL DEFAULT 'string',
-    enum_type_id INTEGER,
+    enum_type_id VARCHAR(200),
     target_bo VARCHAR(60),
     tolerance_direction VARCHAR(20),
     tolerance_basis VARCHAR(20),
@@ -13349,7 +13349,7 @@ ALTER TABLE contract_template_versions ADD FOREIGN KEY (template_id) REFERENCES 
 ALTER TABLE contract_template_versions ADD FOREIGN KEY (attachment_id) REFERENCES attachments(id);
 ALTER TABLE contract_versions ADD FOREIGN KEY (contract_id) REFERENCES contracts(id);
 ALTER TABLE contract_versions ADD FOREIGN KEY (main_attachment_id) REFERENCES attachments(id);
--- SKIPPED FK control_parameter_defs.enum_type_id (INTEGER) -> enum_types.id (VARCHAR) (type mismatch)
+ALTER TABLE control_parameter_defs ADD FOREIGN KEY (enum_type_id) REFERENCES enum_types(id);
 ALTER TABLE control_parameter_values ADD FOREIGN KEY (control_parameter_id) REFERENCES control_parameter_defs(id);
 ALTER TABLE control_parameter_values ADD FOREIGN KEY (org_id) REFERENCES orgs(id);
 ALTER TABLE control_parameter_values ADD FOREIGN KEY (document_type_id) REFERENCES type_definitions(id);
@@ -13801,6 +13801,10 @@ ALTER TABLE purchase_order_lines ADD FOREIGN KEY (work_order_operation_id) REFER
 ALTER TABLE purchase_order_schedules ADD FOREIGN KEY (order_id) REFERENCES purchase_orders(id);
 ALTER TABLE purchase_order_schedules ADD FOREIGN KEY (line_id) REFERENCES purchase_order_lines(id);
 ALTER TABLE purchase_order_schedules ADD FOREIGN KEY (deliver_to_location_id) REFERENCES locations(id);
+ALTER TABLE purchase_pricing_determinations ADD FOREIGN KEY (purchase_org_id) REFERENCES orgs(id);
+ALTER TABLE purchase_pricing_determinations ADD FOREIGN KEY (document_type_id) REFERENCES type_definitions(id);
+ALTER TABLE purchase_pricing_determinations ADD FOREIGN KEY (supplier_party_id) REFERENCES parties(id);
+ALTER TABLE purchase_pricing_determinations ADD FOREIGN KEY (rate_table_id) REFERENCES rate_tables(id);
 ALTER TABLE rate_tables ADD FOREIGN KEY (party_id) REFERENCES parties(id);
 ALTER TABLE rating_scale_levels ADD FOREIGN KEY (scale_id) REFERENCES rating_scales(id);
 ALTER TABLE rebate_accrual ADD FOREIGN KEY (contract_id) REFERENCES rebate_contract(id);
@@ -17085,6 +17089,7 @@ CREATE INDEX IF NOT EXISTS idx_po_schedule_location ON purchase_order_schedules(
 CREATE INDEX IF NOT EXISTS idx_purchase_order_schedules_tenant ON purchase_order_schedules(tenant_id);
 
 -- Indexes for 采购定价确定规则
+CREATE INDEX IF NOT EXISTS idx_purchase_pricing_determinations_rate_table_id ON purchase_pricing_determinations(rate_table_id);
 CREATE INDEX IF NOT EXISTS idx_purchase_pricing_determinations_name ON purchase_pricing_determinations(name);
 CREATE INDEX IF NOT EXISTS idx_purchase_pricing_determinations_seq ON purchase_pricing_determinations(seq);
 
@@ -18613,26 +18618,26 @@ CREATE OR REPLACE VIEW cs_case_view WITH (security_invoker = true) AS SELECT
   CASE WHEN b.first_response_due_at IS NOT NULL
         AND b.first_responded_at IS NULL
         AND b.status NOT IN ('resolved', 'closed', 'cancelled')
-        AND datetime(b.first_response_due_at) < CURRENT_TIMESTAMP
+        AND b.first_response_due_at < CURRENT_TIMESTAMP
        THEN 1 ELSE 0 END AS first_response_breached,
   b.due_at AS due_at,
   CASE WHEN b.due_at IS NOT NULL
         AND b.status NOT IN ('resolved', 'closed', 'cancelled')
-        AND datetime(b.due_at) < CURRENT_TIMESTAMP
+        AND b.due_at < CURRENT_TIMESTAMP
        THEN 1 ELSE 0 END AS due_breached,
   b.platform_deadline_at AS platform_deadline_at,
   CASE WHEN b.platform_deadline_at IS NOT NULL
         AND b.status NOT IN ('resolved', 'closed', 'cancelled')
-        AND datetime(b.platform_deadline_at) < CURRENT_TIMESTAMP
+        AND b.platform_deadline_at < CURRENT_TIMESTAMP
        THEN 1 ELSE 0 END AS platform_deadline_breached,
   CASE WHEN (
         (b.first_response_due_at IS NOT NULL
          AND b.first_responded_at IS NULL
-         AND datetime(b.first_response_due_at) < CURRENT_TIMESTAMP)
+         AND b.first_response_due_at < CURRENT_TIMESTAMP)
         OR (b.due_at IS NOT NULL
-            AND datetime(b.due_at) < CURRENT_TIMESTAMP)
+            AND b.due_at < CURRENT_TIMESTAMP)
         OR (b.platform_deadline_at IS NOT NULL
-            AND datetime(b.platform_deadline_at) < CURRENT_TIMESTAMP)
+            AND b.platform_deadline_at < CURRENT_TIMESTAMP)
        )
        AND b.status NOT IN ('resolved', 'closed', 'cancelled')
        THEN 1 ELSE 0 END AS sla_breached,

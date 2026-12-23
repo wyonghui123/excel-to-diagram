@@ -19,10 +19,14 @@ ROLLOUT_STRATEGIES: Tuple[str, ...] = ('all_at_once', 'rings', 'canary')
 ROLLOUT_STATUSES: Tuple[str, ...] = (
     'draft', 'running', 'paused', 'completed', 'failed', 'rolled_back',
     'cancelled')
-#: 封闭词表：rollout step 状态（§4.3.5）
+#: 封闭词表：rollout step 状态（§4.3.5；23.6 扩展补偿结果态）
 STEP_STATUSES: Tuple[str, ...] = (
     'pending', 'running', 'succeeded', 'failed', 'skipped', 'paused',
-    'rolled_back')
+    'rolled_back', 'compensated', 'compensation_failed', 'restore_required')
+
+#: 补偿结果态（终态；由 adapter compensate/restore 真实结果写入）
+COMPENSATION_STEP_STATUSES: Tuple[str, ...] = (
+    'compensated', 'compensation_failed', 'restore_required')
 
 #: 合法 rollout 状态迁移（§4.4.3）
 ALLOWED_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
@@ -38,20 +42,28 @@ ALLOWED_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
 #: 合法 step 状态迁移（续跑仅允许 pending/failed → running）
 STEP_ALLOWED_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
     'pending': ('running', 'skipped'),
-    'running': ('succeeded', 'failed', 'paused', 'rolled_back'),
+    'running': ('succeeded', 'failed', 'paused', 'rolled_back',
+                'compensated', 'compensation_failed', 'restore_required'),
     'paused': ('running', 'rolled_back', 'failed'),
-    'failed': ('running', 'skipped', 'rolled_back'),
-    # 自动/人工回退会把已成功步骤标记 rolled_back（spec §7.3）
-    'succeeded': ('rolled_back',),
+    'failed': ('running', 'skipped', 'rolled_back', 'compensated',
+               'compensation_failed', 'restore_required'),
+    # 自动/人工回退会把已成功步骤标记 rolled_back（spec §7.3）；
+    # 23.6 真实补偿结果写 compensated/compensation_failed/restore_required
+    'succeeded': ('rolled_back', 'compensated', 'compensation_failed',
+                  'restore_required'),
     'skipped': (),
     'rolled_back': (),
+    'compensated': (),
+    'compensation_failed': (),
+    'restore_required': (),
 }
 
 #: 终态
 TERMINAL_ROLLOUT_STATUSES: Tuple[str, ...] = (
     'completed', 'rolled_back', 'cancelled')
 TERMINAL_STEP_STATUSES: Tuple[str, ...] = (
-    'succeeded', 'skipped', 'rolled_back')
+    'succeeded', 'skipped', 'rolled_back', 'compensated',
+    'compensation_failed', 'restore_required')
 
 #: 错误码（§5.4 owner；ROLLOUT_*）
 ROLLOUT_INVALID = 'ROLLOUT_INVALID'
@@ -241,6 +253,7 @@ __all__ = [
     'ROLLOUT_STRATEGIES',
     'ROLLOUT_STATUSES',
     'STEP_STATUSES',
+    'COMPENSATION_STEP_STATUSES',
     'ALLOWED_TRANSITIONS',
     'STEP_ALLOWED_TRANSITIONS',
     'TERMINAL_ROLLOUT_STATUSES',

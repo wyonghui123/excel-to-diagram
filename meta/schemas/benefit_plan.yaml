@@ -14,6 +14,8 @@
 id: benefit_plan
 name: 福利计划
 table_name: benefit_plans
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 福利计划（福利类型 + 工资项引用 + 参保规则开关）
 display_name_field: code
 tenancy: tenant

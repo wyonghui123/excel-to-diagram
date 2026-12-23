@@ -21,6 +21,11 @@ items:
     linked_flag_or_param: "quality.sampling.enabled_methods"
     recertify_on: "标准版本/检验水平/AQL 序列变更，或开关启用前"
     status: confirmed
+    reviewer: "质量总监 / PM"
+    reviewed_version: "ANSI/ASQ Z1.4-2003"
+    reviewed_scope: "单次正常检验 · 一般检验水平 II · AQL 0.65/1.0/1.5/2.5/4.0 · 75 行基线"
+    review_date: "2026-12-21"
+    conclusion_ref: "2026-12-21 PM 确认质量 P2-5 AQL B1：采用 ANSI/ASQ Z1.4-2003 Level II 75 行基线"
     decision_ref: "2026-12-21 PM 确认质量 P2-5 AQL B1：采用 ANSI/ASQ Z1.4-2003 Level II 75 行基线"
     last_reviewed: "2026-12-21"
   - id: MDC-002

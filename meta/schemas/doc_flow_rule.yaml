@@ -378,6 +378,158 @@ fields:
     ui:
       widget: input
 
+  # [L25 S7] 对标策略 additive 字段
+  - id: selection_conditions
+    name: 选单过滤条件
+    type: json
+    db_column: selection_conditions
+    required: true
+    default: "{}"
+    description: 选单/追加选单过滤表达式 {select, append}
+    semantics:
+      meaning: 选单过滤策略
+    ui:
+      widget: textarea
+
+  - id: sort_by
+    name: 排序策略
+    type: json
+    db_column: sort_by
+    required: true
+    default: "[]"
+    description: 批处理/选单排序数组 [{field, direction}]
+    semantics:
+      meaning: 排序策略
+    ui:
+      widget: textarea
+
+  - id: aggregation
+    name: 合并聚合策略
+    type: json
+    db_column: aggregation
+    required: true
+    default: "{}"
+    description: '分组聚合 {目标字段: {op, source_field, separator}}'
+    semantics:
+      meaning: 合并聚合策略
+    ui:
+      widget: textarea
+
+  - id: form_services
+    name: 有序表单服务
+    type: json
+    db_column: form_services
+    required: true
+    default: "[]"
+    description: 平台内置表单服务有序数组 [{service, params, enabled}]
+    semantics:
+      meaning: 有序表单服务
+    ui:
+      widget: textarea
+
+  - id: base_version
+    name: 基线版本
+    type: string
+    db_column: base_version
+    nullable: true
+    max_length: 64
+    description: 租户覆盖发布时记录的平台基线版本标识
+    semantics:
+      meaning: 基线版本
+      data_category: code
+    ui:
+      widget: input
+
+  - id: base_hash
+    name: 基线哈希
+    type: string
+    db_column: base_hash
+    nullable: true
+    max_length: 128
+    description: 租户覆盖发布时记录的平台基线内容哈希
+    semantics:
+      meaning: 基线哈希
+      data_category: code
+    ui:
+      widget: input
+
+  # [L25 S9-2a] 规则语义/逆向/退货声明（D7 additive；direction 仍为 push/pull）
+  - id: edge_kind
+    name: 边类型
+    type: string
+    db_column: edge_kind
+    required: true
+    default: normal
+    max_length: 16
+    enum_values: [normal, red_ink, counter]
+    description: 规则语义真源（D7）：normal=正向派生（含退货正向）；red_ink=红字调整；counter=部分冲销调整（需登记例外）
+    semantics:
+      meaning: 规则边类型
+      data_category: code
+    value_help:
+      source:
+        type: enum
+        enum_type_id: doc_flow_edge_kind
+    ui:
+      widget: select
+
+  - id: reversal_anchor
+    name: 冲销锚定策略
+    type: string
+    db_column: reversal_anchor
+    required: true
+    default: auto
+    max_length: 16
+    enum_values: [explicit, auto]
+    description: 仅 edge_kind=red_ink/counter 有效；explicit=payload 提供原边；auto=同源行+池唯一匹配
+    semantics:
+      meaning: 红字/部分冲销锚定策略
+      data_category: code
+    value_help:
+      source:
+        type: enum
+        enum_type_id: doc_flow_reversal_anchor
+    ui:
+      widget: select
+
+  - id: idem_key_fields
+    name: 结构化幂等键字段
+    type: json
+    db_column: idem_key_fields
+    required: true
+    default: "[]"
+    description: 规则声明的结构化幂等键字段列表（与 biz_ref_type/biz_ref_id/7 元组配合）
+    semantics:
+      meaning: 结构化幂等键字段
+    ui:
+      widget: textarea
+
+  - id: origin_ref_fields
+    name: 退货来源引用字段映射
+    type: json
+    db_column: origin_ref_fields
+    required: true
+    default: "{}"
+    description: "仅 edge_kind=normal 退货正向规则可声明：{doc_type: field, doc_id: field, line_id: field}"
+    semantics:
+      meaning: 原单/原行引用字段映射
+    ui:
+      widget: textarea
+
+  - id: return_base_field
+    name: 可退基准字段
+    type: string
+    db_column: return_base_field
+    required: true
+    default: ""
+    max_length: 64
+    description: 原单行可退基准数量字段名（与 origin_ref_fields 搭配启用可退量守卫）
+    semantics:
+      meaning: 可退基准数量字段
+      data_category: code
+    ui:
+      widget: input
+
   - id: status
     name: 状态
     type: string

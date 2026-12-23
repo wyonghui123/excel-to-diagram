@@ -337,7 +337,7 @@ def requires_tables() -> list:
     return ['absence_plans', 'attendance_payroll_input_lines',
             'enum_types', 'enum_values',
             'permissions', 'permission_sets', 'permission_set_permissions',
-            'permission_set_menu_permissions', 'menus']
+            'menus']
 
 
 def prerequisites() -> list:

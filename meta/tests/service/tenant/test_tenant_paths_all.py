@@ -51,6 +51,7 @@ import os
 import re
 import sqlite3
 import subprocess
+from datetime import date
 from pathlib import Path
 
 os.environ.setdefault('ALLOW_RAW_SQL', '1')
@@ -59,7 +60,9 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from meta.core import tenancy, tenant_sql_guard
+from meta.core import tenancy, tenant_guard_registry, tenant_sql_guard
+from meta.core.tenant_errors import TenantEnforcementError
+from meta.core.tenant_sql_guard import verify_tenant_predicate
 from meta.core.action_executor import ActionExecutor
 from meta.core.models import FieldType, MetaField, MetaObject, registry
 from meta.core.rule_executor import RuleEngine
@@ -86,6 +89,7 @@ SCAN_DIRS = tuple(
     p for p in (PROJECT_ROOT / "meta" / name for name in (
         "api", "core", "database", "enums", "exports", "graphql", "handlers",
         "integrations", "messages", "meta", "seeds", "services", "tools",
+        "scripts", "masterdata",
     )) if p.is_dir()
 )
 BUSINESS_PREFIXES = ("meta/services/", "meta/api/")
@@ -112,95 +116,85 @@ _COLLECT_MEMO = {}
 # 履约只读巡检（fulfillment_reconcile）/ HCM 考勤批量 INSERT / 守卫 by-id 读表豁免，
 # 并让 json_contract 动态表名查询走 apply_tenant_scope，按当前口径重算。
 BASELINES = {
-    "business": {"literal": 334, "dynamic": 288, "write": 37},
-    "meta_other": {"literal": 170, "dynamic": 307, "write": 45},
+    "business": {"literal": 1292, "dynamic": 432, "write": 185},
+    "meta_other": {"literal": 304, "dynamic": 315, "write": 56},
+    "scripts": {"literal": 0, "dynamic": 0, "write": 0},
 }
 
-# 允许的例外：(相对路径, 表名, 理由)。新增需在本文件写清理由。
-ALLOWLIST = {
-    # 遥测保留期清理是**全局**后台任务：按 created_at 跨租户删除过期埋点，
-    # 加 tenant 谓词只会把清理拆成 N 次且仍需遍历全部租户，语义等价但更脆。
-    ("meta/services/rf_telemetry_service.py", "rf_telemetry_events"),
 
-    # ---- 2026-12-11 补登（HEAD 即超基线；账本同日条目有说明）----
-    # 履约只读聚合巡检（C1-C24，meta/core/fulfillment_reconcile.py，2026-12-10
-    # 合入 a222389c 时未同步刷新护栏快照）：本模块**不写任何业务表**，按 id 分页
-    # 全库扫描做跨租户/跨单据一致性核对（典型如「任务引用不存在的履约行」）。
-    # 加 tenant 谓词需先枚举租户，且会漏掉跨租户引用错配，故按巡检语义整体豁免。
-    ("meta/core/fulfillment_reconcile.py", "fulfillment_order_lines"),
-    ("meta/core/fulfillment_reconcile.py", "sales_order_schedules"),
-    ("meta/core/fulfillment_reconcile.py", "tasks"),
-    ("meta/core/fulfillment_reconcile.py", "purchase_order_schedules"),
-    ("meta/core/fulfillment_reconcile.py", "purchase_order_lines"),
-    ("meta/core/fulfillment_reconcile.py", "receipt_lines"),
-    ("meta/core/fulfillment_reconcile.py", "timesheets"),
-    ("meta/core/fulfillment_reconcile.py", "time_entries"),
-    ("meta/core/fulfillment_reconcile.py", "fulfillment_orders"),
-    ("meta/core/fulfillment_reconcile.py", "sales_orders"),
-    ("meta/core/fulfillment_reconcile.py", "sales_order_lines"),
-    ("meta/core/fulfillment_reconcile.py", "service_events"),
-    ("meta/core/fulfillment_reconcile.py", "vendor_invoice_lines"),
-    ("meta/core/fulfillment_reconcile.py", "sales_order_billing_plans"),
-    ("meta/core/fulfillment_reconcile.py", "external_worker_invoices"),
-    ("meta/core/fulfillment_reconcile.py", "customer_invoice_lines"),
-    # 以下三处均为「按主键 / 关联 id 精确读取单行」的守卫前置校验：行归属由上游
-    # 单据（已带租户）保证，加 tenant 谓词只会在旧库缺列时把校验变成静默跳过。
-    ("meta/services/fulfillment_order_line_service.py", "document_serial_links"),
-    ("meta/services/fulfillment_order_line_service.py", "batches"),
-    ("meta/services/outsourcing_guard_service.py", "work_orders"),
-    ("meta/services/outsourcing_guard_service.py", "time_entries"),
-    ("meta/services/purchase_order_guard_service.py", "party_relations"),
-    ("meta/services/purchase_order_guard_service.py", "org_functions"),
-    ("meta/services/purchase_order_guard_service.py", "purchase_order_lines"),
-    ("meta/services/purchase_order_guard_service.py", "purchase_order_schedules"),
+# ---- 豁免注册表（WP6）：ALLOWLIST / WRITE_ALLOWLIST 迁入版本化 JSON ----
+EXEMPTIONS_PATH = Path(__file__).with_name("tenant_sql_exemptions.json")
+REQUIRED_EXEMPTION_FIELDS = (
+    "file", "table", "kind", "reason", "owner", "expires_at", "approval")
+REQUIRED_SCRIPT_FIELDS = ("file", "reason", "owner", "expires_at", "approval")
 
-    # ---- 2026-12-11 异常队列（平台能力，2026-12-11 由 services 迁入 core）----
-    # 全局后台 thread 按 id 跨租户扫描未决异常（与 audit_retry_worker 同类）；
-    # hu_exceptions 是平台异常队列（只有 org_id，无 tenant_id 列），无法加租户谓词。
-    ("meta/core/exception_queue.py", "hu_exceptions"),
 
-    # ---- 2026-12-14 审计 hash 链写入端（FR-014 接线）----
-    # 链是**全局**的（跨租户），取「上一行 row_hash」必须看到所有租户的尾巴；
-    # 加 tenant 谓词会让每个租户各起一条链，破坏串链口径。
-    ("meta/core/audit_hash.py", "audit_logs"),
-    ("meta/core/audit_async_queue.py", "audit_logs"),
-    # 交付在途扫描/一致性核对是全局运维任务（按收货/交付主键全库巡检）。
-    ("meta/core/delivery/transit.py", "deliveries"),
-    ("meta/core/delivery/transit.py", "hu_exceptions"),
-    # 组织上溯按已鉴权 org_id 逐级读父行，沿用既有口径不追加租户谓词。
-    ("meta/core/org_scope.py", "orgs"),
-    # 缺勤台账批号取「下一个全局主键 id」（跨租户唯一），加租户谓词会导致主键冲突。
-    ("meta/services/absence_calc_service.py", "absence_ledgers"),
-    # 升级等价性门禁工具读取平台迁移控制表 schema_migrations（无 tenant_id 列），
-    # 用于对比 fresh/upgrade 后的全局迁移历史，不涉及业务数据行。
-    ("meta/tools/migration_equivalence.py", "schema_migrations"),
-}
+def load_exemption_registry(path=None):
+    """加载并校验豁免注册表，返回 (read_pairs, write_pairs, legacy_scripts)。
 
-# 写语句豁免：audit_hash_chain 维护的是**全局** hash 链（prev_hash 串起全部行），
-# 按租户过滤会破坏链连续性，故 audit_logs 的链维护 UPDATE 不加 tenant 谓词。
-# audit_retry_worker / change_event_archive 是后台 thread / cron 的**全局维护**写入：
-# 无请求租户上下文（ambient 会落到默认租户 1），且按主键 id 精确定位跨租户行，
-# 加 tenant 谓词会静默漏更新，故豁免。
-WRITE_ALLOWLIST = {
-    ("meta/services/audit_hash_chain.py", "audit_logs"),
-    # 原生连接（HCM 等 sqlite3.Connection 直连路径）退回 execute 插入同一行，
-    # 全局链口径同上，故一并豁免。
-    ("meta/core/audit_hash.py", "audit_logs"),
-    ("meta/services/audit_retry_worker.py", "audit_logs"),
-    ("meta/services/change_event_archive.py", "audit_logs"),
-    ("meta/services/rf_telemetry_service.py", "rf_telemetry_events"),
-    # ---- 2026-12-11 补登（HEAD 即超基线）----
-    # HCM 考勤三处批量 INSERT：列集合由 payload 动态生成，`tenant_id` 已作为列随行
-    # 写入（见各函数 payload 首键），SQL 字面量里看不到 tenant 关键字 → 静态口径
-    # 误报，登记豁免；后续新增写入仍须显式带 tenant 谓词。
-    ("meta/services/attendance_daily_result_calculator.py", "attendance_daily_results"),
-    ("meta/services/attendance_punch_service.py", "attendance_punch_records"),
-    ("meta/services/attendance_schedule_generator.py", "attendance_schedules"),
-    # 异常队列平台模块（meta/core/exception_queue.py，2026-12-11 由 services 迁入）：
-    # 队列只有 org_id、无 tenant_id 列；retry/resolve 按主键 id 精确回写状态，
-    # 加租户谓词在旧库缺列时会静默漏更新，故豁免。
-    ("meta/core/exception_queue.py", "hu_exceptions"),
-}
+    校验：必填字段 / 过期 / 死豁免（文件不存在或表非租户表）/ 重复；任一失败抛 ValueError。
+    """
+    path = Path(path or EXEMPTIONS_PATH)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    errors = []
+    if data.get("version") != 1:
+        errors.append("version 必须为 1")
+    today = date.today().isoformat()
+    read_pairs, write_pairs, seen = set(), set(), set()
+    for idx, item in enumerate(data.get("exemptions") or []):
+        if not isinstance(item, dict):
+            errors.append("exemptions[%d] 非对象" % idx)
+            continue
+        missing = [f for f in REQUIRED_EXEMPTION_FIELDS if not str(item.get(f) or "").strip()]
+        if missing:
+            errors.append("exemptions[%d] 缺字段: %s" % (idx, missing))
+            continue
+        if item["kind"] not in ("read", "write"):
+            errors.append("exemptions[%d] kind 非法: %r" % (idx, item["kind"]))
+            continue
+        if not (PROJECT_ROOT / item["file"]).is_file():
+            errors.append("exemptions[%d] 死豁免（文件不存在）: %s" % (idx, item["file"]))
+            continue
+        if not tenancy.is_tenant_scoped(item["table"]):
+            errors.append("exemptions[%d] 豁免表非租户表: %s" % (idx, item["table"]))
+            continue
+        if str(item["expires_at"]) < today:
+            errors.append("exemptions[%d] 已过期: %s %s expires_at=%s"
+                          % (idx, item["file"], item["table"], item["expires_at"]))
+            continue
+        key = (item["kind"], item["file"], item["table"])
+        if key in seen:
+            errors.append("exemptions[%d] 重复: %s" % (idx, key))
+            continue
+        seen.add(key)
+        (read_pairs if item["kind"] == "read" else write_pairs).add(
+            (item["file"], item["table"]))
+    legacy_scripts = set()
+    for idx, item in enumerate(data.get("legacy_scripts") or []):
+        if not isinstance(item, dict):
+            errors.append("legacy_scripts[%d] 非对象" % idx)
+            continue
+        missing = [f for f in REQUIRED_SCRIPT_FIELDS if not str(item.get(f) or "").strip()]
+        if missing:
+            errors.append("legacy_scripts[%d] 缺字段: %s" % (idx, missing))
+            continue
+        if not str(item["file"]).startswith("meta/scripts/"):
+            errors.append("legacy_scripts[%d] 仅允许 meta/scripts/: %s" % (idx, item["file"]))
+            continue
+        if not (PROJECT_ROOT / item["file"]).is_file():
+            errors.append("legacy_scripts[%d] 死豁免: %s" % (idx, item["file"]))
+            continue
+        if str(item["expires_at"]) < today:
+            errors.append("legacy_scripts[%d] 已过期: %s expires_at=%s"
+                          % (idx, item["file"], item["expires_at"]))
+            continue
+        legacy_scripts.add(item["file"])
+    if errors:
+        raise ValueError("豁免注册表校验失败: " + "; ".join(errors))
+    return read_pairs, write_pairs, legacy_scripts
+
+
+ALLOWLIST, WRITE_ALLOWLIST, LEGACY_SCRIPT_FILES = load_exemption_registry()
 
 _FROM_RE = re.compile(r"\bFROM\s+([A-Za-z_][A-Za-z0-9_]*)", re.IGNORECASE)
 _DYNAMIC_FROM_RE = re.compile(r"\bFROM\s*[\{]", re.IGNORECASE)
@@ -245,20 +239,14 @@ def _docstring_ids(tree: ast.AST):
 
 
 def is_guard_name(name: str) -> bool:
-    """租户 helper 命名识别：tenant+condition/scope/guard/parts/exists，或 *_scoped_* 封装。"""
-    low = (name or "").lower()
-    if "scoped" in low:
-        return True
-    if "tenant" not in low:
-        return False
-    keys = ("condition", "scope", "guard", "insert_parts", "values_parts",
-            "tenant_exists")
-    return any(k in low for k in keys)
+    """仅信任登记在 tenant_guard_registry 的守卫 helper（不再按名字相似放行）。"""
+    return tenant_guard_registry.is_registered_guard(name)
 
 
 #: 数据库元数据表：不属于任何租户，口径扫描直接排除。
 _SYSTEM_TABLES = {"sqlite_master", "sqlite_sequence", "sqlite_temp_master",
-                  "pragma_table_info"}
+                  "pragma_table_info", "pg_class", "pg_namespace", "pg_index",
+                  "information_schema"}
 
 
 def _tracked_py_files():
@@ -277,10 +265,10 @@ def _is_table_arg(arg: ast.AST) -> bool:
     """识别「把表名交给封装」的实参：``_xxx_table()`` / 变量 table / spec['table']。"""
     if isinstance(arg, ast.Call):
         callee = getattr(arg.func, "id", "") or getattr(arg.func, "attr", "")
-        return callee.lower().endswith("_table")
+        return tenant_guard_registry.is_registered_table_helper(callee)
     if isinstance(arg, ast.Name):
         low = arg.id.lower()
-        return low == "table" or low.endswith("_table")
+        return low == "table" or tenant_guard_registry.is_registered_table_helper(low)
     if isinstance(arg, ast.Subscript):
         key = arg.slice
         return isinstance(key, ast.Constant) and key.value == "table"
@@ -300,14 +288,13 @@ def _callee_name(node: ast.Call):
 def _is_guard_call(node: ast.Call) -> bool:
     """该调用是否在调用点施加租户谓词/封装。"""
     name = _callee_name(node)
-    if name and (name in _GUARD_NAMES or is_guard_name(name)):
+    if name and is_guard_name(name):
         return True
-    # MetaRepository 等仓储封装的 _scope(sql, params) 在返回前追加租户谓词
+    # 仓储封装 _scope(sql, params) 在返回前追加租户谓词
     if name == "_scope":
         return True
-    # 统一封装模式：self._rows(sql, params, _header_table()) / self._one(..., table)
-    # 也覆盖模块级同义封装（_fetch(conn, sql, params, SKILL_TABLE)）。
-    if name in {"_rows", "_one", "_fetch", "_fetch_first", "_query", "_execute"}:
+    # 统一封装模式：仅认登记 wrapper 且实参带表名（_header_table()/table/spec['table']）
+    if tenant_guard_registry.is_registered_wrapper(name):
         return any(_is_table_arg(arg) for arg in node.args)
     return False
 
@@ -497,17 +484,55 @@ def _iter_string_constants(node: ast.AST, doc_ids, guarded_ids=()):
             yield child.value, child.lineno
 
 
+_COMMENT_RE = re.compile(r"/\*.*?\*/|--[^\n]*", re.S)
+_PRED_RE = re.compile(
+    r"\btenant_id\b\s*(?:=|<>|!=|<=|>=|<|>|\bin\b)", re.IGNORECASE)
+_PRED_REV_RE = re.compile(
+    r"(?:=|<>|!=)\s*(?:[A-Za-z_]\w*\.)?tenant_id\b", re.IGNORECASE)
+_INSERT_COLUMNS_RE = re.compile(
+    r"\binsert\s+into\s+[A-Za-z_][\w]*\s*\(([^)]*)\)", re.IGNORECASE)
+_INSERT_COLUMNS_DYNAMIC_RE = re.compile(
+    r"\binsert\s+into\s+\{[^}]*\}\s*\(([^)]*)\)", re.IGNORECASE)
+
+
+def _strip_comments(sql: str) -> str:
+    return _COMMENT_RE.sub(" ", sql or "")
+
+
+def _regex_has_tenant_predicate(sql: str) -> bool:
+    cleaned = _strip_comments(sql).lower()
+    if not re.search(r"\b(where|on)\b", cleaned):
+        return False
+    return bool(_PRED_RE.search(cleaned) or _PRED_REV_RE.search(cleaned))
+
+
+def _has_tenant_predicate(sql: str, table=None) -> bool:
+    """AST 优先（WHERE/ON 等值谓词 + 表别名匹配）；片段/模板解析失败退回注释剥离后的谓词检查。"""
+    if table and not tenancy.is_tenant_scoped(table):
+        return False
+    if "tenant_id" not in _strip_comments(sql).lower():
+        return False
+    try:
+        return verify_tenant_predicate(sql, table)
+    except TenantEnforcementError:
+        return _regex_has_tenant_predicate(sql)
+
+
 def _literal_violations(rel: str, tree: ast.AST, doc_ids, guarded):
     found = []
+    if rel in LEGACY_SCRIPT_FILES:
+        return found
     for sql, _ in _iter_string_constants(tree, doc_ids, guarded):
         if "from" not in sql.lower():
             continue
         tables = {t.lower() for t in _FROM_RE.findall(sql)}
         hits = sorted(t for t in tables
                       if tenancy.is_tenant_scoped(t) and t not in _SYSTEM_TABLES)
-        if not hits or "tenant_id" in sql.lower():
+        if not hits:
             continue
         for table in hits:
+            if _has_tenant_predicate(sql, table):
+                continue
             if (rel, table) in ALLOWLIST:
                 continue
             found.append((rel, table))
@@ -515,15 +540,24 @@ def _literal_violations(rel: str, tree: ast.AST, doc_ids, guarded):
 
 
 def _dynamic_violations(rel: str, tree: ast.AST, doc_ids, guarded):
-    """动态表名：含 ``FROM {...}`` 或写关键字紧跟插值，且不在已治理函数内。"""
+    """动态表名：含 ``FROM {...}`` 或写关键字紧跟插值；须有 WHERE/ON 租户谓词或 INSERT 列含 tenant_id。"""
     found = []
+    if rel in LEGACY_SCRIPT_FILES:
+        return found
     seen = set()
     for sql, lineno in _iter_string_constants(tree, doc_ids, guarded):
-        if "tenant_id" in sql.lower() or not _SQL_RE.search(sql):
+        if not _SQL_RE.search(sql):
             continue
         if not _SQL_START_RE.match(sql):
             continue
         if not (_DYNAMIC_FROM_RE.search(sql) or _DYNAMIC_WRITE_RE.search(sql)):
+            continue
+        cleaned = _strip_comments(sql).lower()
+        if _regex_has_tenant_predicate(sql):
+            continue
+        insert_match = _INSERT_COLUMNS_DYNAMIC_RE.search(cleaned)
+        if insert_match and "tenant_id" in [
+                c.strip() for c in insert_match.group(1).split(",")]:
             continue
         snippet = " ".join(sql.strip().split())[:80]
         if snippet in seen:
@@ -535,6 +569,8 @@ def _dynamic_violations(rel: str, tree: ast.AST, doc_ids, guarded):
 
 def _write_violations(rel: str, tree: ast.AST, doc_ids, guarded):
     found = []
+    if rel in LEGACY_SCRIPT_FILES:
+        return found
     for sql, _ in _iter_string_constants(tree, doc_ids, guarded):
         match = _WRITE_RE.match(sql)
         if not match:
@@ -542,7 +578,12 @@ def _write_violations(rel: str, tree: ast.AST, doc_ids, guarded):
         table = match.group(1).lower()
         if not tenancy.is_tenant_scoped(table):
             continue
-        if "tenant_id" in sql.lower():
+        cleaned = _strip_comments(sql).lower()
+        if re.match(r"^\s*insert\s+into\b", cleaned):
+            ins = _INSERT_COLUMNS_RE.search(cleaned)
+            if ins and "tenant_id" in [c.strip() for c in ins.group(1).split(",")]:
+                continue
+        elif _has_tenant_predicate(sql, table):
             continue
         if (rel, table) in WRITE_ALLOWLIST:
             continue
@@ -554,9 +595,14 @@ def _cache_fingerprint() -> str:
     """整体失效指纹：护栏源码 + 租户表集合 + 两张 ALLOWLIST。"""
     parts = [
         hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        hashlib.sha256(EXEMPTIONS_PATH.read_bytes()).hexdigest()
+        if EXEMPTIONS_PATH.is_file() else "",
+        hashlib.sha256(Path(tenant_sql_guard.__file__).read_bytes()).hexdigest(),
+        hashlib.sha256(Path(tenant_guard_registry.__file__).read_bytes()).hexdigest(),
         _scope_fingerprint(),
         repr(sorted(ALLOWLIST)),
         repr(sorted(WRITE_ALLOWLIST)),
+        repr(sorted(LEGACY_SCRIPT_FILES)),
     ]
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
@@ -685,6 +731,8 @@ def _fail(kind: str, found, baseline: int, hint: str):
 
 
 def _scope_of(rel: str) -> str:
+    if rel.startswith("meta/scripts/"):
+        return "scripts"
     return "business" if rel.startswith(BUSINESS_PREFIXES) else "meta_other"
 
 
@@ -703,18 +751,28 @@ def test_raw_sql_bypass_not_increased():
               f"[{scope}] 写语句须带 tenant 谓词或登记 WRITE_ALLOWLIST")
 
 
-def test_baseline_ledger_never_increases():
-    """基线账本 append-only：任意字段只允许持平或下降，且常量必须与末条一致。"""
-    data = json.loads(LEDGER_PATH.read_text(encoding="utf-8"))
+REBASELINE_GOVERNANCE_FIELDS = ("reason", "approval", "owner", "expires_at")
+
+
+def validate_baseline_ledger(data, baselines):
+    """账本 append-only 校验；governance_version>=2 时 rebaseline 必须带完整审批字段。"""
     series = data.get("series", {})
-    assert set(series) == set(BASELINES), "账本 series 与 BASELINES 的 scope 不一致"
+    assert set(series) == set(baselines), "账本 series 与 BASELINES 的 scope 不一致"
+    governed = int(data.get("governance_version", 1)) >= 2
+    governed_from = str(data.get("governance_from") or "")
     for scope, entries in series.items():
         assert entries, f"{scope} 账本为空"
         for prev, cur in zip(entries, entries[1:]):
             if cur.get("rebaseline"):
-                # 统计口径变更后的一次性重算：必须写明理由，此段之后恢复只降不升。
                 assert cur.get("reason"), (
                     f"{scope} 的 rebaseline 条目必须写 reason")
+                if governed and (not governed_from
+                                 or str(cur.get("date", "")) >= governed_from):
+                    missing = [f for f in REBASELINE_GOVERNANCE_FIELDS
+                               if not str(cur.get(f) or "").strip()]
+                    assert not missing, (
+                        f"{scope} 的 rebaseline 条目缺少治理字段 {missing}；"
+                        "必须由专用命令带审批信息重算，禁止无约束抬升")
                 continue
             for key in ("literal", "dynamic", "write"):
                 assert cur[key] <= prev[key], (
@@ -722,9 +780,31 @@ def test_baseline_ledger_never_increases():
                     "护栏基线只允许下降；请先收口新增绕过再追加更低值。")
         last = entries[-1]
         for key in ("literal", "dynamic", "write"):
-            assert BASELINES[scope][key] == last[key], (
-                f"{scope}.{key} 常量 {BASELINES[scope][key]} 与账本末条 {last[key]} 不一致；"
+            assert baselines[scope][key] == last[key], (
+                f"{scope}.{key} 常量 {baselines[scope][key]} 与账本末条 {last[key]} 不一致；"
                 "调低基线时请同步追加一条账本记录。")
+
+
+def test_baseline_ledger_never_increases():
+    """基线账本 append-only：任意字段只允许持平或下降，且常量必须与末条一致。"""
+    data = json.loads(LEDGER_PATH.read_text(encoding="utf-8"))
+    validate_baseline_ledger(data, BASELINES)
+
+
+def test_rebaseline_without_approval_rejected():
+    """WP6 反例：v2 账本中无审批字段的 rebaseline 不得抬升基线。"""
+    data = {
+        "governance_version": 2,
+        "governance_from": "2026-12-23",
+        "series": {"business": [
+            {"date": "2026-12-23", "literal": 1, "dynamic": 1, "write": 1,
+             "reason": "baseline"},
+            {"date": "2026-12-24", "literal": 9, "dynamic": 1, "write": 1,
+             "rebaseline": True, "reason": "想抬升"},
+        ]},
+    }
+    with pytest.raises(AssertionError, match="治理字段"):
+        validate_baseline_ledger(data, {"business": {"literal": 9, "dynamic": 1, "write": 1}})
 
 
 def test_tenant_scope_fingerprint_matches_ledger():
@@ -1144,3 +1224,94 @@ def test_filter_variant_tenant_condition_probe(tmp_path, monkeypatch):
 
     monkeypatch.setattr(api, '_get_db_path', lambda: old_path)
     assert api._tenant_condition() == ('', [])
+
+
+# 5. WP2/WP6：守卫注册表与豁免注册表校验
+
+def test_guard_registry_only_trusts_registered_names():
+    assert tenant_guard_registry.is_registered_guard('apply_tenant_scope')
+    assert tenant_guard_registry.is_registered_guard('tenant_scoped_query')
+    assert not tenant_guard_registry.is_registered_guard('my_tenant_condition')
+    assert not tenant_guard_registry.is_registered_guard('fake_scoped_helper')
+    assert tenant_guard_registry.is_registered_table_helper('sales_orders_table')
+    assert not tenant_guard_registry.is_registered_table_helper('my_data_helper')
+    semantics = tenant_guard_registry.guard_semantics(
+        'meta.core.tenant_sql_guard.tenant_condition')
+    assert semantics and 'tenant_id' in semantics['semantics']
+    assert tenant_guard_registry.guard_semantics(
+        'meta.core.tenant_sql_guard.tenant_scoped_query')['test'].endswith(
+            'test_tenant_paths_all.py')
+
+
+def _registry_payload(exemptions=None, legacy_scripts=None):
+    return {
+        "version": 1,
+        "exemptions": list(exemptions or []),
+        "legacy_scripts": list(legacy_scripts or []),
+    }
+
+
+def _valid_exemption():
+    return {
+        "file": "meta/api/expense_api.py",
+        "table": "tax_codes",
+        "kind": "read",
+        "reason": "test",
+        "owner": "tenant-guard-governance",
+        "expires_at": "2099-01-01",
+        "approval": "test",
+    }
+
+
+def _valid_legacy_script():
+    return {
+        "file": "meta/scripts/init_tax_seed.py",
+        "reason": "test",
+        "owner": "tenant-guard-governance",
+        "expires_at": "2099-01-01",
+        "approval": "test",
+    }
+
+
+def test_exemption_registry_accepts_valid_and_rejects_bad(tmp_path):
+    import copy
+
+    def check(payload):
+        path = tmp_path / "exemptions.json"
+        path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        return load_exemption_registry(path)
+
+    read_pairs, write_pairs, legacy = check(_registry_payload(
+        [_valid_exemption()], [_valid_legacy_script()]))
+    assert ("meta/api/expense_api.py", "tax_codes") in read_pairs
+    assert not write_pairs
+    assert "meta/scripts/init_tax_seed.py" in legacy
+
+    expired = _valid_exemption()
+    expired["expires_at"] = "2000-01-01"
+    with pytest.raises(ValueError, match="已过期"):
+        check(_registry_payload([expired]))
+
+    missing = _valid_exemption()
+    del missing["owner"]
+    with pytest.raises(ValueError, match="缺字段"):
+        check(_registry_payload([missing]))
+
+    dead_file = _valid_exemption()
+    dead_file["file"] = "meta/api/no_such_file_xyz.py"
+    with pytest.raises(ValueError, match="死豁免"):
+        check(_registry_payload([dead_file]))
+
+    dead_table = _valid_exemption()
+    dead_table["table"] = "menus"
+    with pytest.raises(ValueError, match="非租户表"):
+        check(_registry_payload([dead_table]))
+
+    dup = [_valid_exemption(), copy.deepcopy(_valid_exemption())]
+    with pytest.raises(ValueError, match="重复"):
+        check(_registry_payload(dup))
+
+    bad_script = _valid_legacy_script()
+    bad_script["file"] = "meta/services/not_script.py"
+    with pytest.raises(ValueError, match="仅允许 meta/scripts/"):
+        check(_registry_payload(legacy_scripts=[bad_script]))

@@ -552,24 +552,25 @@ def parse_import_export_config(data: Dict[str, Any]) -> ImportExportConfig:
     )
 
 
-_MASTER_DATA_PROFILE_KEYS = frozenset({
-    "kind", "domain", "owner", "sharing", "change_fields",
-})
-
-
 def parse_master_data_profile(raw: Any, obj_id: str = "",
                               source_file: str = "") -> Dict[str, Any]:
-    """解析 ``master_data_profile`` 块（EM-P0-1）。
+    """解析 ``master_data_profile`` 块（EM-P0-1 / B1-0）。
 
     缺省 ``{}``；非映射 / 未知键 / 缺必填键 / 词表外取值在加载期直接报错。
+    键白名单唯一真源 = ``declaration_schema.KNOWN_KEYS['master_data_profile']``。
     """
     if raw is None:
         return {}
+    from meta.core.declaration_schema import (
+        ERROR,
+        KNOWN_KEYS,
+        validate_master_data_profile_merge,
+    )
     where = "{0} ({1})".format(obj_id or '?', source_file or '?')
     if not isinstance(raw, dict):
         raise ValueError(
             "[master_data_profile] {0}: 必须是映射".format(where))
-    unknown = set(raw) - _MASTER_DATA_PROFILE_KEYS
+    unknown = set(raw) - set(KNOWN_KEYS['master_data_profile'])
     if unknown:
         raise ValueError(
             "[master_data_profile] {0}: 未知键 {1}".format(
@@ -601,6 +602,13 @@ def parse_master_data_profile(raw: Any, obj_id: str = "",
         if len(set(fields)) != len(fields):
             raise ValueError(
                 "[master_data_profile] {0}: change_fields 存在重复项".format(where))
+    # [B1-0b 2026-12-23] merge 块加载期硬校验（与 validate_declaration 同源）
+    merge_issues = [item for item in validate_master_data_profile_merge(raw, source_file)
+                    if item.level == ERROR]
+    if merge_issues:
+        raise ValueError(
+            "[master_data_profile] {0}: merge 声明非法: {1}".format(
+                where, '; '.join(item.message for item in merge_issues)))
     return dict(raw)
 
 
@@ -706,6 +714,23 @@ def parse_snapshot_source(raw: Any) -> Dict[str, Any]:
         raise ValueError(
             "[snapshot_source] invalidation=ttl 必须声明 ttl_seconds")
     return dict(raw)
+
+def parse_temporal_semantics(raw: Any, obj_id: str = "",
+                             source_file: str = "") -> str:
+    """[B1-0c 2026-12-23] 解析顶层 ``temporal_semantics``（half_open | as_of_latest）。
+
+    缺省返回 ``''``（未声明）；词表外取值在加载期直接报错。
+    """
+    if raw in (None, ''):
+        return ''
+    from meta.core.declaration_schema import TEMPORAL_SEMANTICS_VALUES
+    if not isinstance(raw, str) or raw not in TEMPORAL_SEMANTICS_VALUES:
+        raise ValueError(
+            "[temporal_semantics] {0} ({1}): 取值必须是 {2}（实际 {3!r}）".format(
+                obj_id or '?', source_file or '?',
+                '/'.join(sorted(TEMPORAL_SEMANTICS_VALUES)), raw))
+    return raw
+
 
 
 def parse_alternative_keys(raw: Any, fields: List[MetaField],
@@ -4392,6 +4417,10 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
             data.get("system_object"), str(data.get("id", "") or ""),
             source_file),
         bounded_context=str(data.get("bounded_context") or ""),
+        # [B1-0c 2026-12-23] 有效期端点语义声明（half_open | as_of_latest）
+        temporal_semantics=parse_temporal_semantics(
+            data.get("temporal_semantics"), str(data.get("id", "") or ""),
+            source_file),
         ui_view_config=ui_view_config,
         ui_view_configs=ui_view_configs,
         # [C9 2026-11-21] 按钮声明（ui_detail_derivation 消费，派生 detail.actions）

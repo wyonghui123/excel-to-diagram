@@ -17,10 +17,10 @@
 
 | 步骤 | 操作 | 文档 (相对路径) |
 |------|------|----------------|
-| 1 | 读 SESSION_REMINDER 速查 4 铁律 | `.trae/rules/SESSION_REMINDER.md` |
+| 1 | 读 workspace 铁律与会话提醒 | `d:\filework\.trae\rules\IRON-RULES-CHEATSHEET.md` + `SESSION_REMINDER.md` |
 | 2 | 读项目行为指引 (测试入口 / 服务 / 多 Agent) | `AGENTS.md` (项目根) |
-| 3 | 读多 Agent 编排规范 (worktree / 端口 / 集成) | `.trae/rules/scenarios/7-ai-collaboration/multi-agent-coordination.md` + `docs/AGENT_INFRA.md` |
-| 4 | 读最近的 HANDOVER (V043/V044 实际案例) | `docs/DEPLOY_HANDOVER_V007_43.md`, `docs/DEPLOY_HANDOVER_V007_44.md` |
+| 3 | 查环境/端口/worktree 与工具目录 | `docs/agent/ENV_AND_PORTS.md` + `docs/agent/TOOLS.md` |
+| 4 | 查文档总导航 / 多 Agent 编排 | `docs/INDEX.md` + `.trae/rules/scenarios/7-ai-collaboration/multi-agent-coordination.md` |
 | 5 | 写 spec.md (cp spec_template.md) | `d:\filework\spec_template.md` |
 
 **禁止事项**: 不要读 `.deprecated/`、`RULES_INDEX.md` (按文档分类已弃用)。
@@ -102,10 +102,25 @@
 - **L2** NoMain: 禁主工作树 commit/stash
 - **L3** NoStash0: 禁碰 `stash@{0}` (用变量转!)
 - **L4** Status: commit 前看 `.agent-status.json`
-- **L5** Port: 用 3011-3019 不用 3010
-- **L6** Service: 禁动主 3006/3011
+- **L5** Port: agent worktree/test 用 `AGENT_PORT 3011–3019`，主实例 3010；**另** `service_manager.py` 私有槽位从 3026/3031 起（两套体系，见 `docs/agent/ENV_AND_PORTS.md`）
+- **L6** Service: 禁动共享主服务（默认 FE 3006 / BE 3010，端口真源 `scripts/ports.json`）
 
 ---
+
+## 🏛️ 我要做治理 / 质量门禁 / 运维控制面
+
+| 任务 | 入口 |
+|------|------|
+| **通用任务 Playbook 路由** | `docs/playbooks/INDEX.md` |
+| **知识准入/规则增长控制** | `docs/agent/KNOWLEDGE_POLICY.md` |
+| **工具目录（迁移/门禁/巡检/种子/审计）** | `docs/agent/TOOLS.md` |
+| **环境/端口/worktree 总表** | `docs/agent/ENV_AND_PORTS.md` |
+| **Migration / Schema 门禁** | `docs/MIGRATION_GUIDE.md` + `python -m meta.tools.metadata_gate` |
+| **质量门禁就绪/启用/回滚** | `docs/runbooks/quality-gate-enablement.md` + `python -m meta.tools.gate_readiness --json` |
+| **质量门禁初始化种子** | `python -m meta.tools.quality_gate_seed --input <yaml> --db <db> --json` |
+| **受控待办触发评估** | `meta/config/trigger_gates.yaml` + `python -m meta.tools.trigger_gates --json` |
+| **治理巡检/告警/过期审批/WORM** | `docs/agent/TOOLS.md`（governance_ops_inspect / governance_approval_expire / governance_audit_worm） |
+| **规格/TODO/台账** | `docs/specs/INDEX.md`、`docs/TODO_LONGTERM.md`、`docs/masterdata/open-confirmations.yaml` |
 
 ## 🧪 我要写测试
 
@@ -163,9 +178,10 @@
 
 | 任务 | 命令 |
 |------|------|
+| **活跃知识/入口/工具目录/spec 索引** | `python scripts/check_agent_knowledge.py --strict` |
 | **死链/双版本/过期引用** | `python scripts/check_rules_consistency.py` |
 | **仅死链** | `python scripts/check_rules_consistency.py --deadlinks` |
-| **CI 严格模式** | `python scripts/check_rules_consistency.py --strict` |
+| **CI 严格模式（规则目录）** | `python scripts/check_rules_consistency.py --strict` |
 
 ---
 
@@ -184,7 +200,7 @@
 | 错误 | 解决方案 |
 |------|----------|
 | 找不到 `RULES_INDEX.md` 引用的文件 | RULES_INDEX.md 已弃用, 用本 AGENT_INDEX.md |
-| 找不到 `AGENT_GUIDELINES.md` | 在项目根目录 `AGENT_GUIDELINES.md` |
+| 找不到 `AGENT_GUIDELINES.md` | 已合并为指针，正式规则看 `AGENTS.md` |
 | `agent_bootstrap.ps1` 不存在 | 手动 `git worktree add -b <branch> ../<wt>` |
 | pre-commit 缺 spec.md | `cp d:\filework\spec_template.md ./spec.md` |
 | pre-commit 缺 L1/L2/L3 | commit message 头部加 `L1-Worktree: yes` 等 |
@@ -197,15 +213,17 @@
 ```
 新 Agent
   ↓
-SESSION_REMINDER (4 铁律)         ← .trae/rules/SESSION_REMINDER.md
+workspace 铁律 + SESSION_REMINDER   ← d:\filework\.trae\rules\（全局真源）
   ↓
-AGENT_GUIDELINES (6 件事)         ← AGENT_GUIDELINES.md (项目根)
+AGENTS.md（项目硬规则）             ← 项目根
   ↓
-多 Agent 编排 (worktree/端口)          ← multi-agent-coordination.md
+ENV_AND_PORTS + TOOLS               ← docs/agent/
   ↓
-最近 HANDOVER (V043/V044)          ← docs/DEPLOY_HANDOVER_V007_*.md
+AGENT_INDEX（按任务路由）           ← .trae/rules/AGENT_INDEX.md
   ↓
-开始任务
+docs/playbooks/INDEX（选任务卡）     ← docs/playbooks/INDEX.md
+  ↓
+对应 spec/runbook/测试 → 工具执行     → 开始任务
 ```
 
 ---

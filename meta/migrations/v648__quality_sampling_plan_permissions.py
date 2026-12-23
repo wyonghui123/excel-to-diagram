@@ -261,13 +261,16 @@ def _apply(conn) -> Dict[str, Any]:
     set_ids: Dict[str, int] = {}
     for name in (VIEWER_SET_NAME, EDITOR_SET_NAME):
         set_id = _set_id(conn, name)
-        if set_id is None:
-            raise RuntimeError('缺少内置权限集: %s' % name)
-        set_ids[name] = set_id
+        if set_id is not None:
+            set_ids[name] = set_id
     for name, codes in ((VIEWER_SET_NAME, VIEWER_GRANTS),
                         (EDITOR_SET_NAME, EDITOR_GRANTS)):
+        set_id = set_ids.get(name)
+        if set_id is None:
+            print('[v648] 跳过缺失内置权限集授权: %s' % name)
+            continue
         for code in codes:
-            _grant(conn, set_ids[name], found[code])
+            _grant(conn, set_id, found[code])
     if not _one(conn, 'SELECT 1 FROM menus WHERE menu_code=?', (PARENT_MENU,)):
         raise RuntimeError('缺少父菜单 %s，无法挂载 AQL 抽样方案菜单' % PARENT_MENU)
     for menu in MENUS:

@@ -303,29 +303,18 @@ class RebateVolumeService:
         if from_id is None or to_id is None:
             return None, str(on_date), None
         on_day = str(on_date)[:10]
-        for rate_type in ('corporate', 'spot'):
-            rate_sql, rate_params = apply_tenant_scope(
-                'SELECT rate, valid_from FROM currency_rates '
-                'WHERE rate_type = ? AND currency_id = ? AND to_currency_id = ? '
-                'AND valid_from <= ? ORDER BY valid_from DESC LIMIT 1',
-                [rate_type, from_id, to_id, on_day], 'currency_rates',
-                data_source=self.ds)
-            row = self.ds.query(rate_sql, rate_params)
-            if row and _dec(row[0]['rate']) > 0:
-                return (_dec(row[0]['rate']),
-                        str(row[0]['valid_from'])[:10], rate_type)
-        for rate_type in ('corporate', 'spot'):
-            rate_sql, rate_params = apply_tenant_scope(
-                'SELECT rate, valid_from FROM currency_rates '
-                'WHERE rate_type = ? AND currency_id = ? AND to_currency_id = ? '
-                'AND valid_from <= ? ORDER BY valid_from DESC LIMIT 1',
-                [rate_type, to_id, from_id, on_day], 'currency_rates',
-                data_source=self.ds)
-            row = self.ds.query(rate_sql, rate_params)
-            if row and _dec(row[0]['rate']) > 0:
-                return (Decimal('1') / _dec(row[0]['rate']),
-                        str(row[0]['valid_from'])[:10], rate_type + '_inverse')
-        return None, str(on_date), None
+        # [B1-1 2026-12-23] 委托唯一解析器（业务策略：corporate → spot 回退链）
+        from meta.core.currency_convert import resolve_rate_detail
+        detail = resolve_rate_detail(
+            self.ds, from_id, to_id, on_day,
+            rate_types=('corporate', 'spot'), allow_inverse=True)
+        if not detail:
+            return None, str(on_date), None
+        rate_type = detail.get('rate_type') or ''
+        source = rate_type + ('_inverse'
+                              if detail.get('direction') == 'inverse' else '')
+        return (_dec(detail['rate']),
+                str(detail.get('valid_from') or on_day)[:10], source)
 
     def _item(self, item_id: Any, cache: Dict[Any, Optional[Dict[str, Any]]]):
         if item_id not in cache:

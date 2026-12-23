@@ -142,7 +142,13 @@ def enum_check_values(field: MetaField) -> List[str]:
 # [CD-4 2026-12-19] package_deployments 账本表同理：DDL 由 v624 迁移拥有（含索引），
 # 避免运行期账本表提前进入 schema 基线快照。
 RUNTIME_MANAGED_TABLES = frozenset({
-    'doc_flow_rule', 'package_deployments', 'seed_deployments',
+    'doc_flow_rule',
+    # [L25 S3 2026-12-22] doc_flow_lookup 含复合主键 (tenant_id, lookup_code,
+    # source_value)，DDL 由 v672 迁移 + doc_flow_lookup_store 兜底拥有
+    'doc_flow_lookup',
+    # [L25 S4 2026-12-22] doc_flow_rule_revision 版本表 DDL 归 v673 迁移拥有
+    'doc_flow_rule_revision',
+    'package_deployments', 'seed_deployments',
     'extension_package_installations', 'feature_flag_overrides',
     # [治理控制面 PR-1.1 2026-12-20] 变更/审批/策略决策表 DDL 归 v633/v634 迁移拥有
     # （物理表名加 governance_ 前缀，避免与既有变更申请表 change_requests 冲突）
@@ -153,6 +159,8 @@ RUNTIME_MANAGED_TABLES = frozenset({
     'rollout_plans', 'rollout_steps', 'feature_flag_targeting_rules',
     'package_registry_artifacts',
     'agent_principals', 'agent_runs', 'agent_tool_invocations',
+    # [L23 B 2026-12-21] 执行引用索引表/种子批次内容源 DDL 归 v671（runtime-managed）
+    'governance_execution_refs', 'seed_manifest_batches',
 })
 
 CHECK_EXEMPT_COLUMNS = {
@@ -645,9 +653,11 @@ class SchemaGenerator:
         return sql
 
     def _pg_rewrite_view_sql(self, meta_object: MetaObject, sql: str) -> str:
-        """PG 视图 SQL 适配：布尔 COALESCE 字面量 + SQLite datetime('now')。"""
+        """PG 视图 SQL 适配：布尔 COALESCE 字面量 + SQLite datetime() 调用。"""
         sql = re.sub(
             r"\bdatetime\s*\(\s*'now'\s*\)", "CURRENT_TIMESTAMP", sql, flags=re.I)
+        sql = re.sub(
+            r"\bdatetime\s*\(\s*([A-Za-z_][\w.]*)\s*\)", r"\1", sql, flags=re.I)
         bool_columns = {
             f.db_column for f in meta_object.fields
             if getattr(f, "field_type", None) == FieldType.BOOLEAN and f.db_column
@@ -1380,6 +1390,14 @@ class SchemaMigrator:
             key=lambda x: x.semantics.hierarchy_level
         )
         table_map = {o.id: o.table_name for o in sorted_objects if o.table_name}
+        raw_conn = getattr(self.ds, '_connection', None)
+        saved_triggers = []
+        if (not dry_run
+                and str(getattr(self.ds, 'dialect', 'sqlite') or 'sqlite').lower() == 'sqlite'
+                and raw_conn is not None):
+            saved_triggers = list(raw_conn.execute(
+                "SELECT name, sql FROM sqlite_master WHERE type='trigger' AND sql IS NOT NULL"
+            ).fetchall())
         
         for obj in sorted_objects:
             report = self.comparator.compare(obj)
@@ -1422,6 +1440,8 @@ class SchemaMigrator:
                 # 此前表已存在时只走 ADD COLUMN 分支，新增的 relations 永远不会落成真 FK。
                 executed_sql.extend(self._sync_missing_fks(obj, table_map, dry_run))
         
+        self._strip_redundant_inline_uniques(sorted_objects, dry_run)
+
         for obj in sorted_objects:
             indexes = self.generator.generate_create_index(obj)
             for sql in indexes:
@@ -1435,6 +1455,25 @@ class SchemaMigrator:
         
         # 清理不再需要的过时索引（基于当前 YAML 定义，删除多余的 UNIQUE 索引）
         self._cleanup_stale_indexes(sorted_objects, dry_run)
+
+        # FK 重建会临时删除依赖视图，视图重建后需补回丢失的触发器。
+        if saved_triggers and raw_conn is not None and not dry_run:
+            restored = 0
+            for trigger_name, trigger_sql in saved_triggers:
+                exists = raw_conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name=?",
+                    (trigger_name,)).fetchone()
+                if exists:
+                    continue
+                try:
+                    raw_conn.execute(trigger_sql)
+                    restored += 1
+                except Exception as e:
+                    logger.warning('[SchemaMigrator] TRIGGER restore failed: %s | SQL: %s',
+                                   e, trigger_sql)
+            if restored:
+                raw_conn.commit()
+                print('[TRIGGER] 恢复 %d 个触发器' % restored)
         
         return executed_sql
 
@@ -1616,6 +1655,189 @@ class SchemaMigrator:
         sqls.extend(triggers)
         return sqls
 
+    @staticmethod
+    def _split_top_level(text):
+        parts = []
+        depth = 0
+        quote = None
+        current = []
+        for ch in text:
+            if quote:
+                current.append(ch)
+                if ch == quote:
+                    quote = None
+                continue
+            if ch in ("'", '"', '`'):
+                quote = ch
+                current.append(ch)
+            elif ch == '(':
+                depth += 1
+                current.append(ch)
+            elif ch == ')':
+                depth -= 1
+                current.append(ch)
+            elif ch == ',' and depth == 0:
+                parts.append(''.join(current).strip())
+                current = []
+            else:
+                current.append(ch)
+        if ''.join(current).strip():
+            parts.append(''.join(current).strip())
+        return parts
+
+    def _strip_redundant_inline_uniques(self, sorted_objects, dry_run=False):
+        """移除与显式唯一索引列等价的表级 UNIQUE 约束（SQLite 重建表）。"""
+        if str(getattr(self.ds, 'dialect', 'sqlite') or 'sqlite').lower() != 'sqlite':
+            return
+        raw = getattr(self.ds, '_connection', None)
+        if raw is None:
+            return
+        for obj in sorted_objects:
+            if obj.object_type != ObjectType.ENTITY or not obj.table_name:
+                continue
+            table = obj.table_name
+            row = raw.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
+                (table,)).fetchone()
+            if not row or not row[0]:
+                continue
+            ddl = row[0]
+            start = ddl.find('(')
+            end = ddl.rfind(')')
+            if start < 0 or end <= start:
+                continue
+            parts = self._split_top_level(ddl[start + 1:end])
+            explicit = {}
+            info_rows = raw.execute('PRAGMA index_list("{0}")'.format(table)).fetchall()
+            for ir in info_rows:
+                idx_name, unique, origin = ir[1], int(ir[2] or 0), ir[3]
+                if not unique or origin != 'c' or len(ir) > 4 and int(ir[4] or 0):
+                    continue
+                cols = tuple(
+                    (r[2] if isinstance(r, tuple) else r['name']) or ''
+                    for r in raw.execute('PRAGMA index_info("{0}")'.format(idx_name)).fetchall())
+                explicit[cols] = idx_name
+            # YAML 索引会在后续 index 循环创建；用其列集合识别待清理的冗余行内唯一键。
+            expected_unique = {}
+            for idx_sql in self.generator.generate_create_index(obj):
+                uniq, idx_cols, partial = self._expected_index_sig(idx_sql)
+                if uniq and not partial:
+                    m_name = re.search(
+                        r'INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)', idx_sql, re.IGNORECASE)
+                    expected_unique[tuple(idx_cols)] = (
+                        m_name.group(1) if m_name else 'yaml_unique_index')
+            if not explicit and not expected_unique:
+                continue
+            kept = []
+            removed = []
+            for part in parts:
+                m = re.match(
+                    r'^(?:CONSTRAINT\s+"?[^"\s]+"?\s+)?UNIQUE\s*\((.+)\)$',
+                    part, re.IGNORECASE | re.S)
+                if m:
+                    cols = tuple(
+                        c.strip().strip('"').strip('`').strip('[]')
+                        for c in self._split_top_level(m.group(1)))
+                    if cols in explicit or cols in expected_unique:
+                        idx_name = explicit.get(cols) or expected_unique.get(cols)
+                        removed.append((cols, idx_name))
+                        continue
+                kept.append(part)
+            if not removed:
+                continue
+            for cols, idx_name in removed:
+                print('[STRIP-UNIQUE] {0}: 移除冗余表级 UNIQUE({1})（唯一索引 {2}）'.format(
+                    table, ', '.join(cols), idx_name))
+            if dry_run:
+                continue
+            new_ddl = ddl[:start + 1] + '\n    ' + ',\n    '.join(kept) + '\n)'
+            tmp = table + '__strip_unique_tmp'
+            triggers = raw.execute(
+                "SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name=? AND sql IS NOT NULL",
+                (table,)).fetchall()
+            index_sqls = [r[0] for r in raw.execute(
+                "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? "
+                "AND sql IS NOT NULL", (table,)).fetchall()]
+            cols_info = raw.execute('PRAGMA table_info("{0}")'.format(table)).fetchall()
+            col_names = [ci[1] for ci in cols_info]
+            raw.commit()
+            raw.execute('PRAGMA foreign_keys = OFF')
+            raw.execute('PRAGMA legacy_alter_table = ON')
+            try:
+                raw.execute('DROP TABLE IF EXISTS "{0}"'.format(tmp))
+                tmp_ddl = new_ddl.replace(
+                    'CREATE TABLE "{0}"'.format(table),
+                    'CREATE TABLE "{0}"'.format(tmp)).replace(
+                    'CREATE TABLE {0}'.format(table),
+                    'CREATE TABLE "{0}"'.format(tmp))
+                raw.execute(tmp_ddl)
+                col_list = ', '.join('"{0}"'.format(c) for c in col_names)
+                raw.execute(
+                    'INSERT INTO "{0}" ({1}) SELECT {1} FROM "{2}"'.format(
+                        tmp, col_list, table))
+                raw.execute('DROP TABLE "{0}"'.format(table))
+                raw.execute(
+                    'ALTER TABLE "{0}" RENAME TO "{1}"'.format(tmp, table))
+                for idx_sql in index_sqls:
+                    if idx_sql:
+                        try:
+                            raw.execute(idx_sql)
+                        except Exception as e:
+                            logger.warning(
+                                '[SchemaMigrator] STRIP-UNIQUE index restore failed: %s | SQL: %s',
+                                e, idx_sql)
+                for tr in triggers:
+                    if tr[0]:
+                        raw.execute(tr[0])
+                raw.commit()
+            finally:
+                raw.execute('PRAGMA legacy_alter_table = OFF')
+                raw.execute('PRAGMA foreign_keys = ON')
+
+    @staticmethod
+    def _expected_index_sig(sql):
+        uniq = 1 if re.search(r'CREATE\s+UNIQUE\s+INDEX', sql, re.IGNORECASE) else 0
+        m = re.search(r'\((.*?)\)', sql, re.S)
+        cols = []
+        if m:
+            cols = [c.strip().strip('"').strip('`').strip('[]').split(' ')[0]
+                    for c in m.group(1).split(',') if c.strip()]
+        partial = 1 if re.search(r'\bWHERE\b', sql, re.IGNORECASE) else 0
+        return uniq, cols, partial
+
+    def _reconcile_expected_indexes(self, obj, expected_map, dry_run=False):
+        cursor = self.ds.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
+            (obj.table_name,))
+        rows = cursor.fetchall() if cursor else []
+        for row in rows:
+            idx_name = row[0] if isinstance(row, tuple) else row['name']
+            if idx_name not in expected_map:
+                continue
+            exp_sql = expected_map[idx_name]
+            exp_uniq, exp_cols, exp_partial = self._expected_index_sig(exp_sql)
+            info_cursor = self.ds.execute('PRAGMA index_list("{0}")'.format(obj.table_name))
+            actual = None
+            for ir in (info_cursor.fetchall() if info_cursor else []):
+                if ir[1] == idx_name:
+                    actual = (int(ir[2]), ir[4] if len(ir) > 4 else 0)
+                    break
+            if actual is None:
+                continue
+            act_cols = [r[2] if isinstance(r, tuple) else r['name']
+                        for r in (self.ds.execute('PRAGMA index_info("{0}")'.format(idx_name)).fetchall() or [])]
+            if (actual[0], act_cols, int(actual[1])) == (exp_uniq, exp_cols, exp_partial):
+                continue
+            print('[REINDEX] {0}.{1}: 对齐 YAML 索引定义'.format(obj.table_name, idx_name))
+            if dry_run:
+                continue
+            try:
+                self.ds.execute('DROP INDEX IF EXISTS "{0}"'.format(idx_name))
+                self.ds.execute(exp_sql)
+                self.ds.commit()
+            except Exception as e:
+                logger.warning('[SchemaMigrator] REINDEX failed: %s | SQL: %s', e, exp_sql)
+
     def _cleanup_stale_indexes(self, sorted_objects, dry_run=False):
         """删除基于过时 metadata 创建的 UNIQUE 索引"""
         import re
@@ -1650,11 +1872,14 @@ class SchemaMigrator:
         for obj in sorted_objects:
             expected_indexes = self.generator.generate_create_index(obj)
             expected_names = set()
+            expected_map = {}
             for sql in expected_indexes:
                 m = re.search(r'INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?(\w+)', sql, re.IGNORECASE)
                 if m:
                     expected_names.add(m.group(1))
-            
+                    expected_map[m.group(1)] = sql
+            self._reconcile_expected_indexes(obj, expected_map, dry_run)
+
             try:
                 cursor = self.ds.execute(
                     "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=?",

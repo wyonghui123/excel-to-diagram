@@ -10,12 +10,12 @@
     ]
   },
   "summary": {
-    "total": 1700,
+    "total": 1704,
     "status": {
-      "enforced": 1593,
+      "enforced": 1596,
       "declared_only": 7,
       "untested": 0,
-      "bypassable": 100
+      "bypassable": 101
     },
     "exempt": 7,
     "main_domains": [
@@ -249,12 +249,12 @@
       }
     },
     "deletion": {
-      "total": 510,
+      "total": 514,
       "status": {
-        "enforced": 486,
+        "enforced": 489,
         "declared_only": 0,
         "untested": 0,
-        "bypassable": 24
+        "bypassable": 25
       }
     },
     "doc_effect": {
@@ -605,6 +605,19 @@
       "file": "meta/services/data_permission_service.py",
       "line": 934,
       "snippet": "DELETE FROM org_data_permissions WHERE id = ?"
+    },
+    {
+      "type": "delete_from",
+      "table": "doc_flow_lookup",
+      "object_ids": [
+        "doc_flow_lookup"
+      ],
+      "affected_kinds": [
+        "deletion"
+      ],
+      "file": "meta/services/doc_flow_rule_admin_service.py",
+      "line": 887,
+      "snippet": "DELETE FROM doc_flow_lookup WHERE tenant_id = ? AND lookup_code = ?"
     },
     {
       "type": "delete_from",
@@ -1183,7 +1196,7 @@
         "deletion"
       ],
       "file": "meta/services/supplier_award_service.py",
-      "line": 700,
+      "line": 695,
       "snippet": "DELETE FROM rate_records WHERE source_response_line_id IN ({0}) AND tenant_id = ?"
     },
     {
@@ -1196,7 +1209,7 @@
         "deletion"
       ],
       "file": "meta/services/supplier_award_service.py",
-      "line": 704,
+      "line": 699,
       "snippet": "DELETE FROM rate_records WHERE rate_table_id IN (SELECT id FROM rate_tables WHERE source_negotiation_id = ?) AND tenant_"
     },
     {
@@ -1209,7 +1222,7 @@
         "deletion"
       ],
       "file": "meta/services/supplier_award_service.py",
-      "line": 709,
+      "line": 704,
       "snippet": "DELETE FROM rate_tables WHERE source_negotiation_id = ? AND tenant_id = ?"
     },
     {
@@ -1222,7 +1235,7 @@
         "deletion"
       ],
       "file": "meta/services/supplier_award_service.py",
-      "line": 811,
+      "line": 806,
       "snippet": "DELETE FROM rate_records WHERE rate_table_id = ? AND source_response_line_id IN ({0}) AND tenant_id = ?"
     },
     {
@@ -1414,6 +1427,20 @@
       "file": "meta/services/customer_credit/release_service.py",
       "line": 376,
       "snippet": "UPDATE tasks SET status = 'cancelled', updated_at = ? WHERE id = ? AND status IN ('pending', 'claimed', 'in_progress')%s"
+    },
+    {
+      "type": "status_update",
+      "table": "doc_flow_rule_revision",
+      "object_ids": [
+        "doc_flow_rule_revision"
+      ],
+      "affected_kinds": [
+        "state_transition",
+        "state_field_policy"
+      ],
+      "file": "meta/services/doc_flow_rule_admin_service.py",
+      "line": 467,
+      "snippet": "UPDATE doc_flow_rule_revision SET status = 'archived' WHERE id = ?"
     },
     {
       "type": "status_update",
@@ -2084,7 +2111,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/supplier_award_service.py",
-      "line": 664,
+      "line": 659,
       "snippet": "UPDATE purchase_contracts SET status = ?, updated_at = ? WHERE id = ? AND status = ? AND tenant_id = ?"
     },
     {
@@ -2098,7 +2125,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/supplier_award_service.py",
-      "line": 714,
+      "line": 709,
       "snippet": "UPDATE supplier_negotiations SET status = ?, awarded_at = NULL, updated_at = ? WHERE id = ? AND tenant_id = ?"
     },
     {
@@ -6328,10 +6355,31 @@
       "status": "enforced"
     },
     {
+      "id": "doc_flow_lookup:deletion:restrict",
+      "object_id": "doc_flow_lookup",
+      "kind": "deletion",
+      "schema": "doc_flow_lookup.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "bypassable",
+      "bypass": [
+        "delete_from@meta/services/doc_flow_rule_admin_service.py:887"
+      ]
+    },
+    {
       "id": "doc_flow_rule:deletion:restrict",
       "object_id": "doc_flow_rule",
       "kind": "deletion",
       "schema": "doc_flow_rule.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "doc_flow_rule_revision:deletion:restrict",
+      "object_id": "doc_flow_rule_revision",
+      "kind": "deletion",
+      "schema": "doc_flow_rule_revision.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
@@ -7487,6 +7535,15 @@
       "object_id": "governance_change_requests",
       "kind": "deletion",
       "schema": "governance_change_requests.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "governance_execution_refs:deletion:restrict",
+      "object_id": "governance_execution_refs",
+      "kind": "deletion",
+      "schema": "governance_execution_refs.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
@@ -11863,7 +11920,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -11875,7 +11932,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -11887,7 +11944,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -11899,7 +11956,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -11911,7 +11968,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -11923,7 +11980,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -11935,7 +11992,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -11947,7 +12004,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -12157,9 +12214,9 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "delete_from@meta/services/supplier_award_service.py:700",
-        "delete_from@meta/services/supplier_award_service.py:704",
-        "delete_from@meta/services/supplier_award_service.py:811"
+        "delete_from@meta/services/supplier_award_service.py:695",
+        "delete_from@meta/services/supplier_award_service.py:699",
+        "delete_from@meta/services/supplier_award_service.py:806"
       ]
     },
     {
@@ -12180,7 +12237,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "delete_from@meta/services/supplier_award_service.py:709"
+        "delete_from@meta/services/supplier_award_service.py:704"
       ]
     },
     {
@@ -13943,6 +14000,15 @@
       "object_id": "seed_deployments",
       "kind": "deletion",
       "schema": "seed_deployments.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "seed_manifest_batches:deletion:restrict",
+      "object_id": "seed_manifest_batches",
+      "kind": "deletion",
+      "schema": "seed_manifest_batches.yaml",
       "path": "deletion_policy",
       "enabled": true,
       "status": "enforced"
@@ -15720,7 +15786,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -15732,7 +15798,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -15744,7 +15810,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -15756,7 +15822,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -15768,7 +15834,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -15780,7 +15846,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -15792,7 +15858,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -15804,7 +15870,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -15816,7 +15882,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -15828,7 +15894,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {

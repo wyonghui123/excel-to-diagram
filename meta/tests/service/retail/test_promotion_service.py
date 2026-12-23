@@ -18,7 +18,7 @@ def _p2_mem_conn():
 pytestmark = pytest.mark.unit
 
 from meta.migrations import v566__retail_pricing_promotion as v566  # noqa: E402
-from meta.migrations import v674__promotion_rule_binding as v674  # noqa: E402
+from meta.migrations import v684__promotion_rule_binding as v684  # noqa: E402
 from meta.services import promotion_service as promotion_module  # noqa: E402
 from meta.services.document_approval_gate import (  # noqa: E402
     DocumentApprovalGateError,
@@ -37,7 +37,7 @@ def ds():
     conn = _p2_mem_conn()
     for ddl in v566.TABLE_SQLS:
         conn.execute(ddl)
-    v674.migrate_conn(conn)
+    v684.migrate_conn(conn)
     # 审批策略表（空 = 未配置策略，走平台「免审批」口径）
     conn.execute(
         'CREATE TABLE IF NOT EXISTS approval_policies ('

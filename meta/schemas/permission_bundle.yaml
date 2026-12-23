@@ -1,6 +1,9 @@
 id: permission_bundle
 name: 权限包
 table_name: permission_bundles
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: platform
+tenancy_reason: 平台层定义/元数据表（权限、菜单、枚举、领域等），无租户业务数据，不参与行级租户隔离
 description: 预定义的权限组合包，支持一键分配功能权限+数据权限+菜单权限
 
 semantics:

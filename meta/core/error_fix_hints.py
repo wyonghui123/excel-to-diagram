@@ -128,6 +128,148 @@ FIX_HINTS = {
             'docs/specs/spec-permission-derivation-parent-read-2026-06-08-v1.0.md#fr-003b2',
         ],
     },
+
+    # 单据流工作台只读契约（spec-doc-flow-reversal-return §11.6.11 U1-05）
+    'DOC_FLOW_WORKBENCH_PARAM_UNKNOWN': {
+        'fix_hint': '请求包含契约未声明的参数；刷新 /rules/effective 后仅提交声明字段。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py'],
+    },
+    'DOC_FLOW_TARGET_NOT_SAVED': {
+        'fix_hint': '追加模式需先保存目标单据；请提供已保存的 target.id 后重试。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py',
+                     'meta/api/doc_flow_api.py'],
+    },
+    'DOC_FLOW_APPEND_UNSUPPORTED': {
+        'fix_hint': '当前规则未声明 target_line_bo，仅支持创建模式；请改用 create 或调整规则。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py'],
+    },
+    'DOC_FLOW_SOURCE_ALREADY_LINKED': {
+        'fix_hint': '该上游行已挂到当前目标单据；请选择其他行或先解除已有挂载。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py',
+                     'meta/services/doc_flow_service.py'],
+    },
+    'DOC_FLOW_GROUP_OVERRIDE_INVALID': {
+        'fix_hint': '分组覆盖非法：仅允许 group_overrides[{group_key, head, exclude}] 且 head 字段必须可编辑。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py'],
+    },
+    'DOC_FLOW_HEAD_CONTEXT_MISMATCH': {
+        'fix_hint': '目标头上下文的目标/来源类型与规则声明不一致；请核对规则类型映射。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py'],
+    },
+    'DOC_FLOW_QTY_EXCEEDED': {
+        'fix_hint': '本次数量超过上游未结量；调低数量或释放其他占用后重试。',
+        'see_also': ['meta/core/doc_flow_conversion.py'],
+    },
+    'DOC_FLOW_SELECTION_INVALID': {
+        'fix_hint': '选单模式仅允许 push/select/append，且 selection_conditions 仅允许 select/append 键。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py'],
+    },
+    'DOC_FLOW_TARGET_BO_MISMATCH': {
+        'fix_hint': '请求的目标对象与规则 target_bo 不一致；请使用规则声明的目标对象。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py'],
+    },
+    'DOC_FLOW_TARGET_MODE_INVALID': {
+        'fix_hint': '目标模式仅允许 create/append；请使用 /rules/effective 下发的 target_modes。',
+        'see_also': ['meta/core/doc_flow_workbench_contract.py'],
+    },
+    'DOC_FLOW_FORBIDDEN': {
+        'fix_hint': '当前用户缺少对象读/写权限；请授予源读、目标创建/更新权限后重试。',
+        'see_also': ['meta/api/doc_flow_api.py'],
+    },
+    # [L25 S9-2/S9-3] 逆向/红字/退货/调整
+    'DOC_FLOW_REVERSAL_OVER_QTY': {
+        'fix_hint': '本次冲销数量超过原边可冲量；请调低数量或核对已红字/已冲销量。',
+        'see_also': ['meta/core/doc_flow_reversal.py'],
+    },
+    'DOC_FLOW_REVERSAL_ANCHOR_MISSING': {
+        'fix_hint': '无法唯一解析原边或冲销锚非法；请使用 reversal_anchor=explicit 提供原边 ID。',
+        'see_also': ['meta/core/doc_flow_derive_engine.py'],
+    },
+    'DOC_FLOW_REVERSAL_DOWNSTREAM_BLOCKED': {
+        'fix_hint': '原边目标已有下游 active 边；请先处理下游，或显式填写强冲原因（force+reason）。',
+        'see_also': ['meta/core/doc_flow_derive_engine.py'],
+    },
+    'DOC_FLOW_REVERSAL_EDGE_REVERSED': {
+        'fix_hint': '原边已非 active；请刷新追溯并选择仍生效的原边。',
+        'see_also': ['meta/core/doc_flow_reversal.py'],
+    },
+    'DOC_FLOW_REVERSAL_TARGET_UNSUPPORTED': {
+        'fix_hint': '目标 BO 未声明 doc_effect.reversal 元数据（to_state/from_states/faces 或 create_document）；请先补齐 BO 元数据。',
+        'see_also': ['meta/core/doc_flow_rule_validation.py'],
+    },
+    'DOC_FLOW_RED_DOC_REQUIRED': {
+        'fix_hint': '目标 BO 缺少红字/贷项语义；请在 doc_effect.reversal 声明 create_document/ref_field 或维护 type_definitions.reversal_type_id。',
+        'see_also': ['meta/core/doc_flow_rule_validation.py'],
+    },
+    'DOC_FLOW_RETURN_ORIGIN_REQUIRED': {
+        'fix_hint': '退货正向派生必须填写原单/原行引用（origin_doc_type/origin_doc_id/origin_line_id）。',
+        'see_also': ['meta/core/doc_flow_derive_engine.py'],
+    },
+    'DOC_FLOW_RETURN_SOURCE_INVALID': {
+        'fix_hint': '退货来源引用或可退基准不可解析；请检查原单行是否存在及 return_base_field 声明。',
+        'see_also': ['meta/core/doc_flow_derive_engine.py'],
+    },
+    'DOC_FLOW_RETURN_QTY_EXCEEDED': {
+        'fix_hint': '本次退货数量超过可退量（原单基准 − 已退）；请调低数量或核对已退明细。',
+        'see_also': ['meta/core/doc_flow_derive_engine.py'],
+    },
+    'DOC_FLOW_RULE_META_INCOMPLETE': {
+        'fix_hint': '规则字段未完成 schema/存储/校验/消费者/UI 元数据闭环；请补齐后发布。',
+        'see_also': ['meta/core/doc_flow_rule_fields.py'],
+    },
+    'DOC_FLOW_RULE_CONFLICT': {
+        'fix_hint': '相同 source/target/pool 已存在语义冲突规则；请更换 pool 或登记显式组合例外。',
+        'see_also': ['meta/core/doc_flow_rule_validation.py'],
+    },
+    'DOC_FLOW_SINGLE_FACT_IDENTITY_UNSUPPORTED': {
+        'fix_hint': '边表缺少结构化身份列（biz_ref_type/biz_ref_id 等）；请先执行 v677 迁移。',
+        'see_also': ['meta/core/doc_flow_identity.py'],
+    },
+    'DOC_FLOW_METRIC_BASIS_UNRESOLVED': {
+        'fix_hint': '指标基准/原单引用不可解析（fail-closed）；请补齐原单行引用与基准量后重试。',
+        'see_also': ['meta/core/doc_flow_metrics.py'],
+    },
+    'DOC_FLOW_METRIC_OVER_BASIS': {
+        'fix_hint': '用量超过基准量；请检查已消耗/已退数量，勿超基准提交。',
+        'see_also': ['meta/core/doc_flow_metrics.py'],
+    },
+    'DOC_FLOW_REVERSAL_WRITE_FAILED': {
+        'fix_hint': '逆向事实追加失败且事务已回滚；请检查原边状态/身份列/数量守恒后重试。',
+        'see_also': ['meta/core/doc_flow_reversal.py'],
+    },
+    'DOC_FLOW_REVERSAL_BATCH_UNSUPPORTED': {
+        'fix_hint': '红字/部分冲销规则不支持批量 /derive；请使用 /api/v2/doc-flow/adjust/apply 按原边逐条追加。',
+        'see_also': ['meta/core/doc_flow_batch_engine.py'],
+    },
+    'DOC_FLOW_ADJUST_ACTION_INVALID': {
+        'fix_hint': '调整动作仅支持 increase（normal 规则）或 decrease（red_ink/counter 规则）；请核对规则 edge_kind。',
+        'see_also': ['meta/services/doc_flow_service.py'],
+    },
+    'DOC_FLOW_ADJUST_REASON_REQUIRED': {
+        'fix_hint': '强冲（force=true）必须填写 reason 说明，并记录审计。',
+        'see_also': ['meta/services/doc_flow_service.py'],
+    },
+    'DOC_FLOW_EXTERNAL_EDGE_NOT_ADJUSTABLE': {
+        'fix_hint': '外部/非数量事实边（如 collab 或未声明 edge_kind）仅作参考，不可调整；请仅对本侧数量事实边发起红字/部分冲销。',
+        'see_also': ['meta/core/doc_flow_preview.py', 'meta/services/doc_flow_service.py'],
+    },
+    # [B1 2026-12-23] 主数据单一事实修复
+    'MERGE_OBJECT_UNSUPPORTED': {
+        'fix_hint': '当前仅支持已声明合并能力的业务伙伴（party/person）合并；对象需在 schema master_data_profile.merge 声明 enabled: true。',
+        'see_also': ['meta/core/master_data_merge.py', 'meta/schemas/party.yaml'],
+    },
+    'MERGE_TENANT_UNRESOLVED': {
+        'fix_hint': '记录租户归属为空（tenant_id 为 NULL），先补齐记录租户归属再合并。',
+        'see_also': ['meta/core/master_data_merge.py'],
+    },
+    'DUPLICATE_CHECK_UNAVAILABLE': {
+        'fix_hint': '查重服务暂不可用（数据源缺失或查询异常），稍后重试或联系管理员检查数据库。',
+        'see_also': ['meta/core/master_data.py', 'meta/api/bo/actions.py'],
+    },
+    'MASTER_DATA_GUARD_UNAVAILABLE': {
+        'fix_hint': '税率/汇率/单位主数据校验查询失败，已阻断写入；检查数据库连接后重试。',
+        'see_also': ['meta/services/tax_guard_service.py', 'meta/services/currency_rate_guard_service.py', 'meta/services/uom_conversion_guard_service.py'],
+    },
 }
 
 

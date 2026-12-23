@@ -70,11 +70,50 @@ def _check_allows_status(conn) -> bool:
     return "'status'" in match.group(1)
 
 
+def _ensure_status_category_pg(conn):
+    """PG 兼容分支：直接重建 CHECK 约束（SQLite 的 sqlite_master 重建法在 PG 无效）。"""
+    adapter = getattr(conn, '_adapter', None)
+    dialect = str(getattr(adapter, 'dialect', '') or '').lower()
+    if dialect not in ('postgresql', 'postgres', 'pg'):
+        return None
+    rows = []
+    try:
+        cur = adapter.execute(
+            "SELECT pg_get_constraintdef(c.oid) FROM pg_constraint c "
+            "JOIN pg_class t ON t.oid = c.conrelid "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "WHERE t.relname = ? AND n.nspname = current_schema() "
+            "AND c.contype = 'c' "
+            "AND c.conname = 'inventory_transaction_types_category_check'",
+            ('inventory_transaction_types',))
+        rows = cur.fetchall()
+    except Exception:  # noqa: BLE001 - 约束探测失败时按需重建
+        rows = []
+    if rows and "'status'" in str(rows[0][0] or ''):
+        return False
+    adapter.execute(
+        'ALTER TABLE inventory_transaction_types '
+        'DROP CONSTRAINT IF EXISTS inventory_transaction_types_category_check')
+    adapter.execute(
+        'ALTER TABLE inventory_transaction_types '
+        'ADD CONSTRAINT inventory_transaction_types_category_check '
+        "CHECK (category IN ('receipt', 'issue', 'transfer', "
+        "'adjustment', 'status'))")
+    try:
+        conn.commit()
+    except Exception:  # noqa: BLE001
+        pass
+    return True
+
+
 def ensure_status_category(conn) -> bool:
     """把 category CHECK 扩为 5 值；已含 status 或无表时跳过。
 
     返回 True 表示执行了重建。测试夹具复用本函数，避免 DDL 双维护。
     """
+    pg_result = _ensure_status_category_pg(conn)
+    if pg_result is not None:
+        return pg_result
     if not _table_exists(conn, TYPES_TABLE):
         return False
     if _check_allows_status(conn):

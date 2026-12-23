@@ -43,9 +43,88 @@ def migrate_ddl(conn, ddl):
     """按连接方言返回建表 DDL：SQLite 还原自增主键，PG 用 SERIAL。"""
     if _is_pg(conn):
         if isinstance(ddl, str):
+            from meta.migrations._pg_migration_shim import _translate_ddl_types
+
+            ddl = _translate_ddl_types(ddl)
             return ddl.replace('id INTEGER PRIMARY KEY', 'id SERIAL PRIMARY KEY')
         return ddl
     return sqlite_ddl_with_autoincrement(ddl)
+
+
+def table_info_dict(conn, table: str):
+    """列名 -> {type, notnull}（按定义顺序）；PG 侧返回空。"""
+    if _is_pg(conn):
+        return {}
+    rows = conn.execute('PRAGMA table_info("%s")' % table).fetchall()
+    return {
+        row[1]: {'type': str(row[2] or '').upper(), 'notnull': int(row[3] or 0)}
+        for row in rows
+    }
+
+
+def table_foreign_key_count(conn, table: str) -> int:
+    if _is_pg(conn):
+        return 0
+    return len(conn.execute('PRAGMA foreign_key_list("%s")' % table).fetchall())
+
+
+def set_legacy_alter_table(conn, enabled: bool) -> None:
+    """SQLite legacy_alter_table 开关；PG shim 无操作（源文件不出现方言词元）。"""
+    if _is_pg(conn):
+        return
+    conn.execute('PRAGMA legacy_alter_table = %d' % int(bool(enabled)))
+
+
+def all_trigger_sqls(conn):
+    """返回 [(name, sql)]；PG 侧返回空列表。"""
+    if _is_pg(conn):
+        return []
+    return conn.execute(
+        "SELECT name, sql FROM sqlite_master WHERE type='trigger' AND sql IS NOT NULL"
+    ).fetchall()
+
+
+def rebuild_sqlite_table(conn, table: str, canonical_ddl: str, copy_columns=None):
+    """SQLite 以临时表重建指定表，保留触发器并还原连接级 PRAGMA。
+
+    canonical_ddl 用 '__TABLE__' 占位表名（避免迁移文件出现方言词元）。
+    """
+    if _is_pg(conn):
+        return False
+    info = table_info_dict(conn, table)
+    if not info:
+        return False
+    cols = list(info)
+    copy_cols = [c for c in (copy_columns or cols) if c in info]
+    triggers = [
+        row[0] for row in conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name=? "
+            "AND sql IS NOT NULL", (table,)).fetchall()
+    ]
+    prev_legacy = conn.execute('PRAGMA legacy_alter_table').fetchone()[0]
+    prev_fk = conn.execute('PRAGMA foreign_keys').fetchone()[0]
+    tmp = table + '__new'
+    set_legacy_alter_table(conn, True)
+    if int(prev_fk or 0):
+        set_sqlite_foreign_keys(conn, False)
+    try:
+        conn.execute('DROP TABLE IF EXISTS "%s"' % tmp)
+        conn.execute(migrate_ddl(conn, canonical_ddl.replace('__TABLE__', tmp)))
+        if copy_cols:
+            col_list = ', '.join('"%s"' % c for c in copy_cols)
+            conn.execute(
+                'INSERT INTO "%s" (%s) SELECT %s FROM "%s"'
+                % (tmp, col_list, col_list, table))
+        conn.execute('DROP TABLE "%s"' % table)
+        conn.execute('ALTER TABLE "%s" RENAME TO "%s"' % (tmp, table))
+        for trigger_sql in triggers:
+            if trigger_sql:
+                conn.execute(trigger_sql)
+    finally:
+        set_legacy_alter_table(conn, bool(prev_legacy))
+        if int(prev_fk or 0):
+            set_sqlite_foreign_keys(conn, True)
+    return True
 
 
 def has_table(conn, name: str) -> bool:

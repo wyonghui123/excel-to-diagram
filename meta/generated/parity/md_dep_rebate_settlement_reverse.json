@@ -4,7 +4,7 @@
   "mode": "closed",
   "legacy_ref": "rebate_settlement_calendar.settlement_id",
   "new_ref": "rebate_settlement.calendar_id",
-  "migration": "v675__rebate_calendar_reverse",
+  "migration": "v685__rebate_calendar_reverse",
   "archived_on": "2026-12-23",
   "metrics": {
     "row_count_diff": 0,

@@ -11,12 +11,12 @@
 id: region
 name: 行政区划
 table_name: regions
+# [B3 2026-12-23] 平台元数据表（无 tenant_id，PLATFORM_TABLES 口径）
+tenancy: platform
+tenancy_reason: 平台层定义/元数据表（权限、菜单、枚举、领域等），无租户业务数据，不参与行级租户隔离
 description: 行政区划字典（国/省/市/区四级，单表自引用树；address 四 FK 的引用目标）
 display_name_field: name
 aspects: [audit_aspect]
-# 平台级共享地区字典：无租户维度，各租户共用（spec-masterdata-target §4.2）
-tenancy: shared
-tenancy_reason: 平台级行政区划字典，各租户共用，无租户维度
 
 semantics:
   meaning: 行政区划

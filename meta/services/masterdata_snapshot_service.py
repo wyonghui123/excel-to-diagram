@@ -307,13 +307,27 @@ class MasterdataSnapshotService:
 
     def _fetch_row(self, table: str, row_id: Any,
                    tenant_id: Any = None) -> Optional[Mapping[str, Any]]:
-        sql = 'SELECT * FROM {0} WHERE id = ?'.format(_ident(table))
-        params: List[Any] = [row_id]
         cols = self._columns(table)
-        if tenant_id is not None and cols is not None and 'tenant_id' in cols:
-            sql += ' AND tenant_id = ?'
+        use_tenant = (tenant_id is not None and cols is not None
+                      and 'tenant_id' in cols)
+        clause, tparams = ('', [])
+        if use_tenant:
+            from meta.core.tenant_sql_guard import tenant_condition
+            try:
+                clause, tparams = tenant_condition(
+                    table, self.ds, tenant_id=tenant_id)
+            except Exception:  # noqa: BLE001 - 精简夹具按原逻辑兜底
+                clause, tparams = '', []
+        where = ['id = ?']
+        params: List[Any] = [row_id]
+        if use_tenant and clause:
+            where.append(clause)
+            params += list(tparams)
+        elif use_tenant:
+            where.append('tenant_id = ?')
             params.append(tenant_id)
-        sql += ' LIMIT 1'
+        sql = 'SELECT * FROM {0} WHERE {1} LIMIT 1'.format(
+            _ident(table), ' AND '.join(where))
         rows = self.ds.query(sql, params)
         return rows[0] if rows else None
 
@@ -334,18 +348,28 @@ class MasterdataSnapshotService:
                 return None, 'missing_via_value:{0}'.format(owner_col)
             conditions.append((source_col, value))
         cols = self._columns(spec.source_table)
+        clause, tparams = ('', [])
         if cols is not None and 'tenant_id' in cols:
             tenant = row.get('tenant_id')
             if tenant is not None:
-                conditions.append(('tenant_id', tenant))
-        where = ' AND '.join('{0} = ?'.format(_ident(col)) for col, _ in conditions)
+                from meta.core.tenant_sql_guard import tenant_condition
+                try:
+                    clause, tparams = tenant_condition(
+                        spec.source_table, self.ds, tenant_id=tenant)
+                except Exception:  # noqa: BLE001 - 精简夹具按原逻辑兜底
+                    clause, tparams = '', []
+        where_parts = ['{0} = ?'.format(_ident(col)) for col, _ in conditions]
+        params = [value for _, value in conditions]
+        if clause:
+            where_parts.append(clause)
+            params += list(tparams)
         sql = 'SELECT {0} FROM {1}'.format(
             _ident(spec.source_column), _ident(spec.source_table))
-        if where:
-            sql += ' WHERE ' + where
+        if where_parts:
+            sql += ' WHERE ' + ' AND '.join(where_parts)
         sql += ' LIMIT 1'
         try:
-            rows = self.ds.query(sql, [value for _, value in conditions])
+            rows = self.ds.query(sql, params)
         except Exception as exc:  # noqa: BLE001 - 源表缺失/查询失败按不可解析上报
             return None, 'query_error:{0}'.format(exc)
         if not rows:
@@ -456,10 +480,23 @@ class MasterdataSnapshotService:
                         'object': spec.object_id, 'field': spec.field_id,
                         'reason': 'table_missing'})
                 continue
+            cols = self._columns(table)
+            use_tenant = (tenant_id is not None and cols is not None
+                          and 'tenant_id' in cols)
+            clause, tparams = ('', [])
+            if use_tenant:
+                from meta.core.tenant_sql_guard import tenant_condition
+                try:
+                    clause, tparams = tenant_condition(
+                        table, self.ds, tenant_id=tenant_id)
+                except Exception:  # noqa: BLE001 - 精简夹具按原逻辑兜底
+                    clause, tparams = '', []
             sql = 'SELECT * FROM {0}'.format(_ident(table))
             params: List[Any] = []
-            cols = self._columns(table)
-            if tenant_id is not None and cols is not None and 'tenant_id' in cols:
+            if use_tenant and clause:
+                sql += ' WHERE ' + clause
+                params += list(tparams)
+            elif use_tenant:
                 sql += ' WHERE tenant_id = ?'
                 params.append(tenant_id)
             if limit is not None:

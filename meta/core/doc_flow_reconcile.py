@@ -271,14 +271,11 @@ def _compare_view_sums(app_ds) -> List[Tuple[Tuple, float, float]]:
             DOC_FLOW_CONSUMED_VIEW
         )
     ).fetchall()
+    from meta.core.doc_flow_metrics import signed_active_sum_sql
     edge_rows = app_ds.execute(
-        "SELECT source_bo, source_id, source_item, pool, "
-        "SUM(CASE WHEN status='active' AND quantity_sign='normal' "
-        "         THEN quantity ELSE 0 END) "
-        "- SUM(CASE WHEN status='active' AND quantity_sign='red' "
-        "         THEN quantity ELSE 0 END) "
-        "FROM {0} GROUP BY source_bo, source_id, source_item, pool".format(
-            DOC_FLOW_EDGE_TABLE
+        "SELECT source_bo, source_id, source_item, pool, {0} "
+        "FROM {1} GROUP BY source_bo, source_id, source_item, pool".format(
+            signed_active_sum_sql(), DOC_FLOW_EDGE_TABLE
         )
     ).fetchall()
 

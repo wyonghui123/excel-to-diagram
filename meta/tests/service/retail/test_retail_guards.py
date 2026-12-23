@@ -396,12 +396,12 @@ def test_receipt_note_guard_requires_listed_items(env):
 @pytest.fixture
 def r3_env():
     from meta.migrations.v566__retail_pricing_promotion import TABLE_SQLS as R3
-    from meta.migrations import v674__promotion_rule_binding as _v674
+    from meta.migrations import v684__promotion_rule_binding as _v684
 
     conn = _p2_mem_conn()
     for ddl in R3:
         conn.execute(ddl)
-    _v674.migrate_conn(conn)
+    _v684.migrate_conn(conn)
     ds = MemDataSource(conn)
     try:
         yield {'conn': conn, 'ds': ds}

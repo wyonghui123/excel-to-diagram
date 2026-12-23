@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS assignment_groups (
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid VARCHAR(40),
+    uid TEXT(40),
     UNIQUE (tenant_id, code),
     FOREIGN KEY (provider_org_id) REFERENCES orgs(id)
 )""",
@@ -86,9 +86,11 @@ NEW_TABLE_INDEX_SQLS: Tuple[str, ...] = (
 #: (table, column, column_ddl) 幂等扩列
 EXTEND_COLUMNS: Tuple[Tuple[str, str, str], ...] = (
     ('service_catalog_items', 'request_mode',
-     "VARCHAR(24) NOT NULL DEFAULT 'service_request'"),
+     "VARCHAR(24) NOT NULL DEFAULT 'service_request' "
+     "CHECK (request_mode IN ('service_request', 'business_document'))"),
     ('service_catalog_items', 'request_kind',
-     "VARCHAR(16) NOT NULL DEFAULT 'service'"),
+     "VARCHAR(16) NOT NULL DEFAULT 'service' "
+     "CHECK (request_kind IN ('service', 'inquiry', 'exception'))"),
     ('service_catalog_items', 'source_object_type', 'VARCHAR(80)'),
     ('service_catalog_items', 'default_queue_id', 'INTEGER'),
     ('service_catalog_items', 'sla_policy', 'TEXT'),
@@ -210,7 +212,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     meta TEXT,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid VARCHAR(40)
+    uid TEXT(40)
 )""".format(kinds=TASK_KIND_CHECK)
 
 SLA_DDL = """
@@ -233,7 +235,7 @@ CREATE TABLE IF NOT EXISTS sla_milestones (
     created_at DATETIME,
     updated_at DATETIME,
     tenant_id INTEGER NOT NULL DEFAULT 1,
-    uid VARCHAR(40),
+    uid TEXT(40),
     FOREIGN KEY (work_order_id) REFERENCES work_orders(id)
 )"""
 
@@ -368,18 +370,23 @@ def _rebuild_table(conn, table: str, new_ddl: str,
                    backfill_sqls: Tuple[str, ...] = ()) -> bool:
     indexes = _ms_index_sqls(conn, table)
     old = '%s_v614_old' % table
-    conn.execute('DROP TABLE IF EXISTS %s' % old)
-    conn.execute('ALTER TABLE %s RENAME TO %s' % (table, old))
-    conn.execute(new_ddl)
-    new_cols = _columns(conn, table)
-    old_cols = [col for col in _ms_table_columns(conn, old) if col in new_cols]
-    if old_cols:
-        cols_sql = ', '.join('"%s"' % col for col in old_cols)
-        conn.execute('INSERT INTO %s (%s) SELECT %s FROM %s'
-                     % (table, cols_sql, cols_sql, old))
-    for sql_text in backfill_sqls:
-        conn.execute(sql_text)
-    conn.execute('DROP TABLE %s' % old)
+    prev_legacy = conn.execute('PRAGMA legacy_alter_table').fetchone()[0]
+    conn.execute('PRAGMA legacy_alter_table = ON')
+    try:
+        conn.execute('DROP TABLE IF EXISTS %s' % old)
+        conn.execute('ALTER TABLE %s RENAME TO %s' % (table, old))
+        conn.execute(new_ddl)
+        new_cols = _columns(conn, table)
+        old_cols = [col for col in _ms_table_columns(conn, old) if col in new_cols]
+        if old_cols:
+            cols_sql = ', '.join('"%s"' % col for col in old_cols)
+            conn.execute('INSERT INTO %s (%s) SELECT %s FROM %s'
+                         % (table, cols_sql, cols_sql, old))
+        for sql_text in backfill_sqls:
+            conn.execute(sql_text)
+        conn.execute('DROP TABLE %s' % old)
+    finally:
+        conn.execute('PRAGMA legacy_alter_table = %d' % int(prev_legacy))
     for index_sql in indexes:
         conn.execute(index_sql)
     return True

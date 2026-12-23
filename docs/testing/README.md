@@ -10,7 +10,7 @@
 
 | 层 | 内容 | 何时读 | 真源 |
 |---|---|---|---|
-| L0 | 11 条铁律 + 会话体检/槽位 | **每次会话开始**（自动加载） | `d:\filework\.trae\rules\IRON-RULES-CHEATSHEET.md`、`SESSION_REMINDER.md` |
+| L0 | 11 条铁律 + 会话体检/槽位 | **每次会话开始**（自动加载） | `d:\filework\.trae\rules\IRON-RULES-CHEATSHEET.md`、`SESSION_REMINDER.md`；环境/端口见 `docs/agent/ENV_AND_PORTS.md` |
 | L1 | 测试执行规范（唯一入口、实时输出、用例规范、数据规范） | 写/跑任何测试前 | `.trae/rules/test_rules.md`、`test-observability-rules.md`、`test-case-standards.md`、`test-data-rules.md` |
 | L1.5 | 测试工具与夹具用法 | 写测试代码时查夹具/工具 | `meta/tests/TESTING_TOOLS_GUIDE.md`、`meta/tests/shared/`（16 个模块） |
 | L2 | 测试执行效率优化规格（20+ 项决策与实测证据） | 改测试基础设施 / 排查「慢、卡、结果不可信」 | 本目录 `test-efficiency-spec.md` |

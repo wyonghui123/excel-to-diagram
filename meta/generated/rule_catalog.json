@@ -8,14 +8,14 @@
     "snapshot": "meta/schemas/.rule_ids_snapshot.json"
   },
   "summary": {
-    "total": 1700,
-    "catalog_digest": "ffec948a2059a4cc705fca9c8cc92812dfc968dc040fba0583fcee636b732916",
+    "total": 1704,
+    "catalog_digest": "af34aba5f6ff5a5b2a447535002d50336e4eea4294e1a52793aa52f4b77d4f2d",
     "by_kind": {
       "action": 280,
       "approval": 31,
       "constraint": 1,
       "default": 2,
-      "deletion": 510,
+      "deletion": 514,
       "doc_effect": 17,
       "numbering": 56,
       "state_field_policy": 291,
@@ -28,19 +28,19 @@
       "hcm": 248,
       "inventory": 197,
       "manufacturing": 60,
-      "other": 763,
+      "other": 767,
       "platform": 63,
       "procurement": 133,
       "retail": 57,
       "sales": 99
     },
     "by_status": {
-      "bypassable": 100,
+      "bypassable": 101,
       "declared_only": 7,
-      "enforced": 1593
+      "enforced": 1596
     },
     "by_layer": {
-      "L1_platform_schema": 1700
+      "L1_platform_schema": 1704
     }
   },
   "rules": [
@@ -15239,6 +15239,32 @@
       }
     },
     {
+      "id": "doc_flow_lookup:deletion:restrict",
+      "object_id": "doc_flow_lookup",
+      "kind": "deletion",
+      "schema": "doc_flow_lookup.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "bypassable",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "58e63820d6dd88c72e35e2ca59a8c07888539e4faf1e61699e684c49e613390a",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {},
+      "bypass": [
+        "delete_from@meta/services/doc_flow_rule_admin_service.py:887"
+      ]
+    },
+    {
       "id": "doc_flow_rule:deletion:restrict",
       "object_id": "doc_flow_rule",
       "kind": "deletion",
@@ -15265,6 +15291,29 @@
         "author": "Dev Agent (V061 staging)",
         "subject": "feat(rule): doc_flow_rule 元数据声明与租户覆盖 + doc_conversion 契约（CD-3）"
       }
+    },
+    {
+      "id": "doc_flow_rule_revision:deletion:restrict",
+      "object_id": "doc_flow_rule_revision",
+      "kind": "deletion",
+      "schema": "doc_flow_rule_revision.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "58e63820d6dd88c72e35e2ca59a8c07888539e4faf1e61699e684c49e613390a",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {}
     },
     {
       "id": "document_hu_link:action:document_hu_link_list",
@@ -19143,6 +19192,29 @@
         "author": "Dev Agent (V061 staging)",
         "subject": "[pm-authorized] feat(governance): PR-1.1 变更控制面迁移/服务/API 基座与评审结论固化"
       }
+    },
+    {
+      "id": "governance_execution_refs:deletion:restrict",
+      "object_id": "governance_execution_refs",
+      "kind": "deletion",
+      "schema": "governance_execution_refs.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "58e63820d6dd88c72e35e2ca59a8c07888539e4faf1e61699e684c49e613390a",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {}
     },
     {
       "id": "governance_policy_decisions:deletion:restrict",
@@ -35515,7 +35587,7 @@
         "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -35544,7 +35616,7 @@
         "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -35577,7 +35649,7 @@
         "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -35606,7 +35678,7 @@
         "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -35649,7 +35721,7 @@
         "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -35692,7 +35764,7 @@
         "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -35735,7 +35807,7 @@
         "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -35778,7 +35850,7 @@
         "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:664"
+        "status_update@meta/services/supplier_award_service.py:659"
       ]
     },
     {
@@ -36498,9 +36570,9 @@
         "subject": "feat(meta): enforce item/product boundary and location domain profiles"
       },
       "bypass": [
-        "delete_from@meta/services/supplier_award_service.py:700",
-        "delete_from@meta/services/supplier_award_service.py:704",
-        "delete_from@meta/services/supplier_award_service.py:811"
+        "delete_from@meta/services/supplier_award_service.py:695",
+        "delete_from@meta/services/supplier_award_service.py:699",
+        "delete_from@meta/services/supplier_award_service.py:806"
       ]
     },
     {
@@ -36561,7 +36633,7 @@
         "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
-        "delete_from@meta/services/supplier_award_service.py:709"
+        "delete_from@meta/services/supplier_award_service.py:704"
       ]
     },
     {
@@ -43090,6 +43162,29 @@
       }
     },
     {
+      "id": "seed_manifest_batches:deletion:restrict",
+      "object_id": "seed_manifest_batches",
+      "kind": "deletion",
+      "schema": "seed_manifest_batches.yaml",
+      "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "58e63820d6dd88c72e35e2ca59a8c07888539e4faf1e61699e684c49e613390a",
+      "summary": {
+        "mode": "restrict"
+      },
+      "consumers": [
+        "meta/services/deletion_service.py:DeletionService",
+        "meta/core/reference_restrict_checker.py:ReferenceRestrictChecker"
+      ],
+      "tests": [
+        "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {}
+    },
+    {
       "id": "self_service_request_payload:deletion:cascade",
       "object_id": "self_service_request_payload",
       "kind": "deletion",
@@ -49500,7 +49595,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -49538,7 +49633,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -49576,7 +49671,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -49614,7 +49709,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -49652,7 +49747,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -49696,7 +49791,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -49742,7 +49837,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -49785,7 +49880,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -49828,7 +49923,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -49871,7 +49966,7 @@
         "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
       },
       "bypass": [
-        "status_update@meta/services/supplier_award_service.py:714"
+        "status_update@meta/services/supplier_award_service.py:709"
       ]
     },
     {
@@ -49980,10 +50075,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "bedface5",
+        "commit": "dc26fb72",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
+        "subject": "fix(masterdata): 补齐二次审视遗漏并统一治理报告分类口径"
       }
     },
     {

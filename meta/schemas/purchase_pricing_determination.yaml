@@ -18,6 +18,9 @@
 id: purchase_pricing_determination
 name: 采购定价确定规则
 table_name: purchase_pricing_determinations
+# [B1-5b 2026-12-23] 显式租户分类：v179 历史表无 tenant_id，与 tenancy.PLATFORM_TABLES 口径对齐
+tenancy: platform
+tenancy_reason: "v179 历史表无 tenant_id（租户化列入 P2，spec-scm-sales-master-data-2026-12-19.md §5.7）"
 description: 采购定价确定规则——按采购组织 / 单据类型 / 供应商 / 基准日决定采购价目表
 display_name_field: code
 aspects: [audit_aspect]
@@ -499,6 +502,41 @@ ui_view_config:
           - agreement_scope
           - status
           - description
+
+relations:
+  - id: purchase_pricing_determination_to_purchase_org
+    name: 采购组织
+    type: reference
+    target: org
+    source_field: purchase_org_id
+    target_field: id
+    cardinality: N:1
+    description: 采购组织引用（可空）
+  - id: purchase_pricing_determination_to_document_type
+    name: 单据类型
+    type: reference
+    target: type_definition
+    source_field: document_type_id
+    target_field: id
+    cardinality: N:1
+    description: 采购单据类型引用（可空）
+  - id: purchase_pricing_determination_to_supplier_party
+    name: 供应商
+    type: reference
+    target: party
+    source_field: supplier_party_id
+    target_field: id
+    cardinality: N:1
+    description: 供应商往来单位引用（可空）
+    merge_policy: redirect
+  - id: purchase_pricing_determination_to_rate_table
+    name: 采购价目表
+    type: reference
+    target: rate_table
+    source_field: rate_table_id
+    target_field: id
+    cardinality: N:1
+    description: 采购价目表引用（可空）
 
 category_config:
   create_permission: purchase_pricing_determination:create

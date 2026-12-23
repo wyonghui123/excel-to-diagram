@@ -1,13 +1,15 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: c13524ad4a08
+version: 94a6aad36620
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
-  total: 114
+  total: 116
   covered: 114
-  uncovered: []
+  uncovered:
+  - customer_credit_release_request
+  - expense_card_transaction
 objects:
   absence_certification:
     schema: absence_certification.yaml
@@ -1615,6 +1617,12 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  customer_credit_release_request:
+    schema: customer_credit_release_request.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   customer_invoice:
     schema: customer_invoice.yaml
     state_field: status
@@ -2065,6 +2073,12 @@ objects:
         hidden: []
         required: []
         writable_fields: []
+  expense_card_transaction:
+    schema: expense_card_transaction.yaml
+    state_field: status
+    posting_state: ''
+    source: none
+    states: {}
   expense_claim:
     schema: expense_claim.yaml
     state_field: status

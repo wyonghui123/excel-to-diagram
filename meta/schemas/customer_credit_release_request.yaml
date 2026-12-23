@@ -18,6 +18,10 @@ display_name_field: request_no
 tenancy: tenant
 aspects: [audit_aspect]
 
+document:
+  state_field: status
+  number_field: request_no
+
 semantics:
   meaning: 客户信用特批申请（审批业务单据）
   category: business_document

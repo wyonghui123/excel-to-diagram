@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from meta.core import feature_flags
+from meta.core import release_train_contract as rt
 from meta.services.release_flag_service import (
     ReleaseFlagError,
     ReleaseFlagService,
@@ -109,6 +110,59 @@ def test_release_flag_service_targeting_rule_crud_and_resolve(db):
         svc.set_targeting_rule(FLAG, 1, rollout_percentage=10001)
     with pytest.raises(ReleaseFlagError):
         svc.set_targeting_rule(FLAG, 1, clauses=[{'field': 'x', 'op': 'bad'}])
+
+
+def test_resolve_for_decision_fields_priority_and_version_stability():
+    decision = feature_flags.resolve_release_flag_decision_for('NOT_A_FLAG')
+    assert decision['value'] is False
+    assert decision['reason_code'] == feature_flags.FLAG_REASON_UNKNOWN
+    assert set(feature_flags.FLAG_DECISION_FIELDS) <= set(decision)
+
+    d_env = feature_flags.resolve_release_flag_decision_for(
+        FLAG, env={FLAG: 'on'}, overrides={FLAG: 'off'})
+    assert d_env['value'] is True and d_env['source'] == 'env'
+    assert d_env['reason_code'] == feature_flags.FLAG_REASON_ENV_OVERRIDE
+
+    d_override = feature_flags.resolve_release_flag_decision_for(
+        FLAG, overrides={FLAG: 'off'},
+        rules=[{'priority': 1, 'clauses': '[]',
+                'rollout_percentage': 10000, 'enabled': 1}])
+    assert d_override['value'] is False and d_override['source'] == 'override'
+
+    rule = {'priority': 7, 'clauses': '[]',
+            'rollout_percentage': 10000, 'enabled': 1}
+    d_rule = feature_flags.resolve_release_flag_decision_for(
+        FLAG, tenant_id=101, rules=[rule], now='2026-12-21T00:00:00')
+    assert d_rule['value'] is True and d_rule['source'] == 'targeting'
+    assert d_rule['targeting_rule_priority'] == 7
+    assert d_rule['evaluated_at'] == '2026-12-21T00:00:00'
+    assert d_rule['config_version'] == feature_flags.flag_config_version(
+        FLAG, rt.RELEASE_FEATURE_FLAGS[FLAG], {}, [rule])
+
+    d_default = feature_flags.resolve_release_flag_decision_for(FLAG)
+    assert d_default['value'] is False and d_default['source'] == 'default'
+    assert d_default['reason_code'] == feature_flags.FLAG_REASON_DEFAULT
+    assert d_default['config_version']
+
+
+def test_service_resolve_for_decision_and_unified_view(db):
+    svc = ReleaseFlagService(db.ds)
+    svc.set_override(FLAG, 'off', updated_by='alice', reason='hold')
+    svc.set_targeting_rule(
+        FLAG, 1, clauses=[{'field': 'tenant_id', 'op': 'eq', 'value': 101}],
+        rollout_percentage=10000, created_by='alice')
+    decision = svc.resolve_for_decision(FLAG, tenant_id=101)
+    assert decision['value'] is False and decision['source'] == 'override'
+    view = svc.unified_view()
+    assert view['schema_version'] == '1.0'
+    by_name = {item['flag_name']: item for item in view['items']}
+    item = by_name[FLAG]
+    assert item['override'] == 'off'
+    assert item['targeting_rule_count'] == 1
+    assert item['effective'] is False and item['source'] == 'override'
+    assert item['owner'].endswith('release_train_contract.py')
+    assert 'meta/api/governance_api.py' in item['consumers']
+    assert 'ENABLE_RUNTIME_RESOLUTION' in by_name
 
 
 def test_table_unreadable_fail_closed():

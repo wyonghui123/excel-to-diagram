@@ -538,6 +538,7 @@ def main() -> int:
     run_all = not (args.deadlinks or args.duplicates or args.indexed or args.stale)
 
     has_error = False
+    warning_count = 0
 
     # 1. 死链检查
     if run_all or args.deadlinks:
@@ -565,6 +566,7 @@ def main() -> int:
                 print("  [OK] 0 个死链")
         abs_missing = check_absolute_paths()
         if abs_missing:
+            warning_count += 1
             print(f"  [WARN] {len(abs_missing)} 个绝对路径目标不存在:")
             for src, ref in abs_missing[:10]:
                 print(f"    - {src.relative_to(PROJECT_ROOT)} -> {ref}")
@@ -605,6 +607,7 @@ def main() -> int:
         stale = check_stale_scripts()
         if stale:
             # 仅 warning, 不算 error
+            warning_count += 1
             print(f"  [WARN] {len(stale)} 个非 scripts/ 下的脚本引用:")
             for src, ref in stale[:20]:
                 print(f"    - {src.relative_to(PROJECT_ROOT)} -> {ref}")
@@ -617,10 +620,12 @@ def main() -> int:
         print("\n[5] 服务索引覆盖...")
         missing, actual, declared = check_service_index_coverage()
         if missing:
+            warning_count += 1
             print(f"  [WARN] {len(missing)}/{actual} 个服务模块未登记在 INDEX.md:")
             for name in missing[: (args.limit or None)]:
                 print(f"    - {name}")
         elif declared != actual:
+            warning_count += 1
             print(f"  [WARN] INDEX.md 声明 {declared} 个, 实际 {actual} 个服务模块")
         else:
             if not args.quiet:
@@ -634,6 +639,7 @@ def main() -> int:
             if not args.quiet:
                 print("  [OK] 索引与磁盘一致")
         else:
+            warning_count += 1
             print(f"  [WARN] {detail}")
             print("    修复: python scripts/gen_specs_index.py")
 
@@ -652,7 +658,10 @@ def main() -> int:
         return 1
     else:
         print("=" * 50)
-        print("[OK] 全部检查通过")
+        if warning_count:
+            print(f"[WARN] 无阻断项，但存在 {warning_count} 类警告（未达到全部通过）")
+        else:
+            print("[OK] 全部检查通过")
         return 0
 
 

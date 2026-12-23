@@ -1,7 +1,24 @@
 # AGENTS.md — excel-to-diagram 项目行为指引
 
 > 本文件是跨 IDE 兼容的轻量级行为指引（Trae / Cursor / Claude Code 均可读取）。
-> 详细规则见 `.trae/rules/` 目录。
+> 详细规则见 `.trae/rules/` 目录；**先按下面路由跳转，不要整库通读**。
+
+## 知识入口与任务路由（先看这里）
+
+| 我要做什么 / 找什么 | 入口 |
+|---|---|
+| 环境 / 端口 / worktree / service_manager 槽位 | [docs/agent/ENV_AND_PORTS.md](docs/agent/ENV_AND_PORTS.md) |
+| Tier-1 工具命令、测试证据、退出码 | [docs/agent/TOOLS.md](docs/agent/TOOLS.md) |
+| 任务 playbook（开发/迁移/flag/发布/变更/门禁/运维/交接） | [docs/playbooks/INDEX.md](docs/playbooks/INDEX.md) |
+| 知识准入与维护规则 | [docs/agent/KNOWLEDGE_POLICY.md](docs/agent/KNOWLEDGE_POLICY.md) |
+| 空白 Agent 入口演练记录 | [docs/agent/BLANK_AGENT_DRILL_2026-12-21.md](docs/agent/BLANK_AGENT_DRILL_2026-12-21.md) |
+| 按任务查规则 | [.trae/rules/AGENT_INDEX.md](.trae/rules/AGENT_INDEX.md) |
+| 文档总导航 | [docs/INDEX.md](docs/INDEX.md) |
+| 测试分层 / 夹具 / lint | [docs/testing/README.md](docs/testing/README.md) |
+| 治理/质量门禁启用与运维 | [docs/runbooks/quality-gate-enablement.md](docs/runbooks/quality-gate-enablement.md)、`docs/TODO_LONGTERM.md` |
+| 知识/规范健康检查 | `python scripts/check_agent_knowledge.py --strict` |
+
+> 真源优先级：代码/配置/测试/统一台账 > spec/runbook > 历史 handoff/incident。`docs/` 下 `HANDOFF_*`、`V007.*`、`DEPLOY_HANDOVER_*` 等仅作历史档案。
 
 ## 核心铁律
 
@@ -34,7 +51,7 @@
 ### 6. 多 Agent 协作
 - 必须用 `scripts/agent_bootstrap.ps1` 创建独立 worktree
 - **禁止** 在主工作树 commit（会导致其他 Agent 工作被 stash 回滚）
-- 端口隔离：`AGENT_PORT` 环境变量（3010-3019）
+- 端口隔离：`AGENT_PORT` 环境变量（agent_bootstrap 3011–3019，主实例 3010；与 service_manager 私有槽位是两套体系，见 `docs/agent/ENV_AND_PORTS.md`）
 
 ### 7. 服务层数据访问 / 状态投影约定（防漂移，硬约束）
 新建 BO / 领域 service（`meta/services/`）必须遵守，违反会被

@@ -23,6 +23,7 @@ from meta.core.state_action import apply_state
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.coercion import as_float, now_str
 from meta.core.carrier_ref import resolve_carrier_fields
+from meta.core.feature_flags import is_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,10 @@ FREIGHT_DELIVERY_STATE = 'FRT_DELIVERY_STATE'
 
 #: 可生成运费单的交付单状态（已发运及其后续里程碑；取消/红冲不允许计费）
 FREIGHT_DELIVERY_STATUSES = ('shipped', 'arrived', 'posted', 'closed')
+
+#: [L25 S6] 销售履约试点：发运估算 → 运费单行 的声明式规则 / 统一规则运行开关
+PILOT_RULE_ID = 'delivery_to_freight_order_line'
+PILOT_FLAG = 'DOC_FLOW_PILOT_FREIGHT_FROM_DELIVERY'
 
 
 def _num(value: Any) -> float:
@@ -245,13 +250,18 @@ class FreightOrderService:
                        if key not in ('delivery_id', 'freight_date',
                                       'estimated_freight_amount',
                                       'rate_record_id')})
-        line = {
-            'description': '发运 %s 运费（估算 %s）'
-                           % (delivery.get('delivery_no'), estimate or '未给'),
-            'qty': qty,
-            'unit_price': unit_price,
-            'rate_record_id': data.get('rate_record_id'),
-        }
+        if is_enabled(PILOT_FLAG):
+            line = self._map_delivery_line_via_pilot_rule(
+                delivery, data, qty)
+        else:
+            line = {
+                'description': '发运 %s 运费（估算 %s）'
+                               % (delivery.get('delivery_no'),
+                                  estimate or '未给'),
+                'qty': qty,
+                'unit_price': unit_price,
+                'rate_record_id': data.get('rate_record_id'),
+            }
         created = self.create(header, lines=[line], actor=actor)
         created['delivery_no'] = delivery.get('delivery_no')
         created['estimate'] = {
@@ -260,6 +270,82 @@ class FreightOrderService:
             'estimated_freight_amount': estimate,
         }
         return created
+
+    def _map_delivery_line_via_pilot_rule(self, delivery, data, qty):
+        """S6 试点：经统一规则运行（build_mapping_plan/build_row_data + map_hook）
+        生成运费单行字段；不改旧 API 响应/权限/取号/建单语义。"""
+        from meta.core.coercion import now_iso
+        from meta.core.doc_flow_derive_engine import (
+            build_mapping_plan, build_row_data,
+        )
+        from meta.core.doc_flow_mapping_hooks import DocFlowMappingHooks
+        from meta.core.doc_flow_runtime_hooks import (
+            DocFlowHookError, HookContext, run_map_hook,
+        )
+        from meta.core.models import registry
+        from meta.core.rule_provider import get_doc_flow_rule
+
+        rule = get_doc_flow_rule(self.ds, PILOT_RULE_ID)
+        if rule is None or rule.get('status') != 'active':
+            raise FreightOrderError(
+                '运费单规则 %s 未注册或已停用' % PILOT_RULE_ID,
+                field_name='rule_id', rule='FRT_RULE_UNAVAILABLE')
+        hook_id = str(rule.get('map_hook') or '').strip()
+        if not hook_id:
+            raise FreightOrderError(
+                '运费单规则 %s 未声明 map_hook' % PILOT_RULE_ID,
+                field_name='map_hook', rule='FRT_RULE_UNAVAILABLE')
+        source_obj = registry.get(rule.get('source_bo') or 'delivery')
+        target_obj = registry.get(rule.get('target_bo') or 'freight_order_line')
+        if source_obj is None or target_obj is None:
+            raise FreightOrderError(
+                '运费单规则 %s 的源/目标 BO 未注册' % PILOT_RULE_ID,
+                rule='FRT_RULE_UNAVAILABLE')
+
+        source_vals = dict(delivery)
+        for key in ('chargeable_weight', 'trip_count',
+                    'estimated_freight_amount'):
+            if data.get(key) is not None:
+                source_vals[key] = data.get(key)
+        if data.get('rate_record_id') is not None:
+            source_vals['rate_record_id'] = data.get('rate_record_id')
+
+        plan = build_mapping_plan(rule, source_obj, target_obj)
+        hook_ctx = DocFlowMappingHooks.build_context(
+            source_vals, {}, 'freight_order_service', now_iso())
+        row_data = build_row_data(
+            rule, plan, source_vals, target_obj, qty, {}, None,
+            hook_ctx, [])
+        try:
+            from meta.core.tenant_context import current_tenant_id
+            tenant_id = int(current_tenant_id() or 0)
+        except Exception:  # noqa: BLE001 - 无租户上下文按平台基线
+            tenant_id = 0
+        ctx = HookContext(
+            stage='map', rule=rule, tenant_id=tenant_id,
+            source={'bo': source_obj.id, 'id': delivery.get('id'),
+                    'item': '', 'values': source_vals},
+            head={},
+            target={'bo': target_obj.id, 'line_bo': '', 'fields': {}},
+            derived_by='freight_order_service', now=now_iso())
+        try:
+            mapped = run_map_hook(
+                hook_id, ctx, target_obj, tenant_id=tenant_id)
+        except DocFlowHookError as exc:
+            raise FreightOrderError(
+                exc.message, field_name='delivery_id', rule=exc.code) from exc
+        if mapped is None:
+            raise FreightOrderError(
+                'map_hook %s 未返回映射结果' % hook_id,
+                field_name='map_hook', rule='FRT_RULE_UNAVAILABLE')
+        row_data.update(mapped.get('db_values') or {})
+        field_by_col = {
+            f.db_column: f.id for f in target_obj.get_persistent_fields()
+        }
+        return {
+            field_by_col[col]: value
+            for col, value in row_data.items() if col in field_by_col
+        }
 
     # ------------------------------------------------------------ 计费
 

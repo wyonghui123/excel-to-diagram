@@ -52,6 +52,8 @@ document:
   line_parent_field: contract_id
   line_sequence_field: line_no
 table_name: sales_contracts
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 销售合同头（承诺单据；行见 sales_contract_line）
 display_name_field: contract_no
 aspects: [audit_aspect]

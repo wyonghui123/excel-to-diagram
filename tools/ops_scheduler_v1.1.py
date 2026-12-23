@@ -19,6 +19,8 @@
     db_vacuum        每周    数据库优化 (VACUUM)
     backup_cleanup   每天    备份清理 (保留7天)
     ssl_check        每天    SSL 证书过期检查
+    governance_ops_inspect      每30m  治理运营巡检/SLO 告警（L23 23.18）
+    governance_approval_expire  每10m  过期审批批量处置（L23 23.17）
 
   端点:
     GET  /api                    服务信息
@@ -92,6 +94,18 @@ TASKS = {
         "interval": 86400,  # 1d
         "command": "openssl x509 -checkend 2592000 -in /opt/app/shared/core_service.crt 2>/dev/null && echo ssl_ok || echo ssl_expiring",
         "timeout": 30,
+    },
+    "governance_ops_inspect": {
+        "desc": "Governance operations health/SLO inspection (L23 23.18)",
+        "interval": 1800,  # 30m
+        "command": "cd /opt/app && python3 -m meta.tools.governance_ops_inspect --env production --json --push --fail-on-alert",
+        "timeout": 120,
+    },
+    "governance_approval_expire": {
+        "desc": "Expire stale governance approvals (L23 23.17)",
+        "interval": 600,  # 10m
+        "command": "cd /opt/app && python3 -m meta.tools.governance_approval_expire --env production --json",
+        "timeout": 60,
     },
 }
 

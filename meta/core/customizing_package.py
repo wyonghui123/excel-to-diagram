@@ -109,7 +109,7 @@ _COMPONENT_DECLARATIONS: Tuple[Dict[str, Any], ...] = (
         'kind': 'doc_conversion',
         'title': 'Document Conversion / Copy Control',
         'apply_policy': 'declarative',
-        'schemas': ('doc_flow_rule',),
+        'schemas': ('doc_flow_lookup', 'doc_flow_rule'),
         'rule_targets': (),
         'depends_on': ('type_dictionary',),
         'owner': 'meta.core.doc_conversion_contract',

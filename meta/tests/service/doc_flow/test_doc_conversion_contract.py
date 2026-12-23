@@ -152,7 +152,11 @@ class TestContractValidation:
         bad = _base_rule(check_hook='shipment_line_check',
                          map_hook='os.system("x")')
         codes = _codes(validate_rule_definition(bad))
-        assert 'DOC_CONVERSION_HOOK_UNKNOWN' in codes
+        assert 'DOC_FLOW_HOOK_UNAVAILABLE' in codes
+        # [L25 S5] stage 不匹配（check_hook 指向 map 内置 hook）也拒绝
+        wrong_stage = _base_rule(check_hook='doc_flow.hook.map')
+        assert 'DOC_FLOW_HOOK_UNAVAILABLE' in _codes(
+            validate_rule_definition(wrong_stage))
 
     def test_hook_extension_kind_registered(self):
         from meta.core import rule_extensions as rex
@@ -338,3 +342,23 @@ class TestMigrationV621:
                     "'shipment_line', 'inventory_transaction', 'push', 'sum')")
         finally:
             conn.close()
+
+# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.tests import test_db_support as _p2_tds
+    seed = request.getfixturevalue('platform_migrated_seed')
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()

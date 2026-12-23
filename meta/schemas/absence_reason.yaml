@@ -14,6 +14,8 @@
 id: absence_reason
 name: 请假原因
 table_name: absence_reasons
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 请假原因字典（按假期类型归类的二级原因，供请假申请选择）
 display_name_field: name
 aspects: [audit_aspect]

@@ -298,6 +298,145 @@ class RulePackageDeliveryService:
         return [self._decode_row(row)
                 for row in self.ds.query(sql, tuple(params))]
 
+    # ------------------------------------------------------------------
+    # L23 E 23.16：where-used 目标键投影与升级影响分析（只读账本）
+    # ------------------------------------------------------------------
+    def _component_target_meta(self, plan: Mapping[str, Any], kind: str,
+                               pending_items: Optional[Sequence[Any]] = None
+                               ) -> Dict[str, Any]:
+        entities = sorted({
+            str(item.get('entity') or '')
+            for item in (pending_items or ())
+            if isinstance(item, Mapping) and item.get('entity')
+        })
+        package_code = str(plan.get('package_code') or '')
+        return {
+            'target_code': package_code,
+            'target_key': ('%s:%s' % (package_code, kind)
+                           if package_code else str(kind or '')),
+            'component_key': str(kind or ''),
+            'artifact_digest': str(plan.get('package_sha256') or ''),
+            'entities': entities,
+        }
+
+    def where_used_package(self, *, package_code: Optional[Any] = None,
+                           component_key: Optional[Any] = None,
+                           tenant_id: Optional[Any] = None,
+                           env: Optional[Any] = None,
+                           include_reverted: bool = False) -> Dict[str, Any]:
+        """按包/组件分组读取部署账本目标键（不复制执行结果）。"""
+        rows = self.list_deployments(
+            tenant_id=tenant_id, env=env, limit=1000)
+        code_filter = str(package_code or '').strip()
+        comp_filter = str(component_key or '').strip()
+        items: List[Dict[str, Any]] = []
+        group_map: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        for row in rows:
+            if not include_reverted and str(row.get('status') or '') == 'reverted':
+                continue
+            row_code = str(row.get('package_code') or '').strip()
+            for comp in row.get('components') or []:
+                if not isinstance(comp, Mapping):
+                    continue
+                ckey = str(comp.get('component_key')
+                           or comp.get('component') or '').strip()
+                tcode = str(comp.get('target_code') or row_code).strip()
+                if code_filter and code_filter not in (tcode, row_code):
+                    continue
+                if comp_filter and comp_filter != ckey:
+                    continue
+                tkey = str(comp.get('target_key') or (
+                    '%s:%s' % (tcode, ckey) if tcode and ckey else '')).strip()
+                entry = {
+                    'deployment_id': row.get('id'),
+                    'tenant_id': row.get('tenant_id'),
+                    'env': row.get('env'),
+                    'package_code': tcode or row_code,
+                    'version': row.get('version'),
+                    'package_sha256': row.get('package_sha256'),
+                    'status': row.get('status'),
+                    'component_key': ckey,
+                    'target_code': tcode or row_code,
+                    'target_key': tkey,
+                    'artifact_digest': str(
+                        comp.get('artifact_digest')
+                        or row.get('package_sha256') or ''),
+                    'entities': list(comp.get('entities') or []),
+                    'result': comp.get('result'),
+                    'rows': int(comp.get('rows') or 0),
+                }
+                items.append(entry)
+                group = group_map.setdefault((entry['package_code'], ckey), {
+                    'package_code': entry['package_code'],
+                    'component_key': ckey,
+                    'target_key': tkey,
+                    'deployments': [],
+                    'tenants': set(),
+                    'envs': set(),
+                })
+                group['deployments'].append(entry)
+                if entry['tenant_id'] is not None:
+                    group['tenants'].add(int(entry['tenant_id']))
+                if entry['env']:
+                    group['envs'].add(str(entry['env']))
+        groups: List[Dict[str, Any]] = []
+        for key in sorted(group_map):
+            group = group_map[key]
+            group['tenants'] = sorted(group['tenants'])
+            group['envs'] = sorted(group['envs'])
+            groups.append(group)
+        return {
+            'available': True,
+            'total': len(items),
+            'groups': groups,
+            'items': items,
+        }
+
+    def upgrade_impact(self, package_code: Any, *,
+                       target_version: Optional[Any] = None,
+                       tenant_id: Optional[Any] = None,
+                       env: Optional[Any] = None) -> Dict[str, Any]:
+        """升级影响分析：受影响租户/环境/部署及待升级版本清单。"""
+        result = self.where_used_package(
+            package_code=package_code, tenant_id=tenant_id, env=env)
+        target = str(target_version or '').strip()
+        deployments: Dict[Any, Dict[str, Any]] = {}
+        for item in result['items']:
+            dep_id = item.get('deployment_id')
+            if dep_id in deployments:
+                deployments[dep_id]['component_keys'].append(
+                    item.get('component_key'))
+                continue
+            deployments[dep_id] = {
+                'deployment_id': dep_id,
+                'tenant_id': item.get('tenant_id'),
+                'env': item.get('env'),
+                'package_code': item.get('package_code'),
+                'version': item.get('version'),
+                'status': item.get('status'),
+                'package_sha256': item.get('package_sha256'),
+                'component_keys': [item.get('component_key')],
+            }
+        impact_list = list(deployments.values())
+        needs_upgrade = [
+            item for item in impact_list
+            if target and str(item.get('version') or '') != target
+        ]
+        return {
+            'available': True,
+            'package_code': str(package_code or ''),
+            'target_version': target or None,
+            'total_deployments': len(impact_list),
+            'deployments': impact_list,
+            'needs_upgrade': needs_upgrade,
+            'tenants': sorted({
+                int(item['tenant_id']) for item in impact_list
+                if item.get('tenant_id') is not None}),
+            'envs': sorted({
+                str(item['env']) for item in impact_list if item.get('env')}),
+            'groups': result['groups'],
+        }
+
     def _audit(self, action: str, record: Mapping[str, Any], *,
                user_id: Any = None, user_name: str = None,
                old_data: Optional[Mapping[str, Any]] = None) -> None:
@@ -720,6 +859,16 @@ class RulePackageDeliveryService:
                 'SELECT * FROM doc_flow_rule WHERE tenant_id = ?',
                 (int(tenant_id),))
             return [dict(row) for row in rows]
+        if entity == 'doc_flow_lookup':
+            try:
+                rows = self.ds.query(
+                    'SELECT * FROM doc_flow_lookup WHERE tenant_id = ? '
+                    'ORDER BY lookup_code, source_value',
+                    (int(tenant_id),))
+            except Exception as exc:  # noqa: BLE001 - 旧库未迁移该表时按无行处理
+                logger.debug('[package-delivery] doc_flow_lookup 读取跳过: %s', exc)
+                return []
+            return [dict(row) for row in rows]
         if entity == 'number_sequence':
             rows = self.ds.query(
                 'SELECT * FROM number_sequences WHERE tenant_id = ?',
@@ -885,6 +1034,85 @@ class RulePackageDeliveryService:
             result[kind] = kind_out
         return result
 
+    def _validate_doc_conversion_lookup_refs(
+            self, baseline: Mapping[str, Any], tenant_key: int) -> None:
+        """S3-05：规则引用 lookup_code 必须在合并后码表集合中存在（零写入校验）。"""
+        doc_components = [
+            component for component in baseline.get('components') or ()
+            if component.get('kind') == 'doc_conversion'
+        ]
+        if not doc_components:
+            return
+        incoming_codes: set = set()
+        rule_rows: List[Mapping[str, Any]] = []
+        for component in doc_components:
+            payload = component.get('payload') or {}
+            for row in payload.get('doc_flow_lookup') or ():
+                code = str(row.get('lookup_code') or '').strip()
+                if code:
+                    incoming_codes.add(code)
+            rule_rows.extend(payload.get('doc_flow_rule') or ())
+        if not rule_rows:
+            return
+        existing_codes: set = set()
+        try:
+            from meta.core.doc_flow_lookup_store import list_lookup_codes
+            existing_codes = set(list_lookup_codes(self.ds, int(tenant_key)))
+        except Exception as exc:  # noqa: BLE001 - 旧库未迁移该表
+            logger.debug('[package-delivery] doc_flow_lookup 编码读取跳过: %s', exc)
+        known_codes = existing_codes | incoming_codes
+        for row in rule_rows:
+            ref = row.get('lookup_ref') or {}
+            if isinstance(ref, str):
+                text = ref.strip()
+                try:
+                    ref = json.loads(text) if text else {}
+                except ValueError:
+                    ref = {}
+            if not isinstance(ref, Mapping):
+                continue
+            for target_field, code in ref.items():
+                code_text = str(code or '').strip()
+                if not code_text:
+                    continue
+                if code_text not in known_codes:
+                    raise PackageDeliveryError(
+                        PACKAGE_COMPONENT_VALIDATION_FAILED,
+                        'doc_conversion 规则 %s 的 lookup_ref[%s] 引用码表 %r '
+                        '不在合并后码表中（包内未携带且当前租户/平台无该码表）'
+                        % (row.get('rule_id') or '', target_field, code_text))
+
+    def _validate_doc_conversion_hooks(self, baseline: Mapping[str, Any]) -> None:
+        """S5-03：规则 hook 引用必须命中对应 kind 注册项；包仅携带 ID、不携带代码。"""
+        from meta.core.doc_flow_runtime_hooks import (
+            DocFlowHookError, FIELD_STAGE, STAGE_KIND,
+            assert_no_script_payload, ensure_builtin_hooks,
+            is_registered_hook,
+        )
+        ensure_builtin_hooks()
+        for component in baseline.get('components') or ():
+            if component.get('kind') != 'doc_conversion':
+                continue
+            payload = component.get('payload') or {}
+            for row in payload.get('doc_flow_rule') or ():
+                rule_id = str(row.get('rule_id') or '')
+                try:
+                    assert_no_script_payload(row)
+                except DocFlowHookError as exc:
+                    raise PackageDeliveryError(
+                        PACKAGE_COMPONENT_VALIDATION_FAILED,
+                        'doc_conversion 规则 %s 禁止携带可执行代码载荷: %s'
+                        % (rule_id, exc.message)) from exc
+                for field, stage in FIELD_STAGE.items():
+                    hook_id = str(row.get(field) or '').strip()
+                    if hook_id and not is_registered_hook(
+                            hook_id, stage=stage):
+                        raise PackageDeliveryError(
+                            PACKAGE_COMPONENT_VALIDATION_FAILED,
+                            'doc_conversion 规则 %s 的 %s=%r 未在注册表以 '
+                            'kind=%s 注册（包仅携带 hook ID，不携带代码）'
+                            % (rule_id, field, hook_id, STAGE_KIND[stage]))
+
     def plan_import(self, manifest: Mapping[str, Any], *, tenant_id: Any,
                     env: str = 'default',
                     existing_rows: Optional[Mapping[str, Any]] = None,
@@ -900,6 +1128,8 @@ class RulePackageDeliveryService:
             manifest, platform_version=platform_version)
         baseline = prepared['baseline_manifest']
         tenant_key = int(tenant_id or 0)
+        self._validate_doc_conversion_lookup_refs(baseline, tenant_key)
+        self._validate_doc_conversion_hooks(baseline)
         warnings: List[str] = []
         push_whitelist: List[str] = []
         removed_components: List[str] = []
@@ -1085,8 +1315,9 @@ class RulePackageDeliveryService:
     def _registry_flag_enabled(self) -> bool:
         try:
             from meta.services.release_flag_service import ReleaseFlagService
-            return bool(ReleaseFlagService(self.ds).effective(
-                'ENABLE_PACKAGE_REGISTRY', env=os.environ))
+            decision = ReleaseFlagService(self.ds).resolve_for_decision(
+                'ENABLE_PACKAGE_REGISTRY', env=os.environ)
+            return bool(decision.get('value'))
         except Exception:  # noqa: BLE001 - fail-closed：无法判定按关闭
             return False
 
@@ -1340,8 +1571,9 @@ class RulePackageDeliveryService:
             kind = component['kind']
             pending_items = todo_by_component.get(kind) or []
             if not pending_items:
-                results.append({
-                    'component': kind, 'result': 'skipped', 'rows': 0})
+                results.append(dict(
+                    {'component': kind, 'result': 'skipped', 'rows': 0},
+                    **self._component_target_meta(plan, kind, pending_items)))
                 continue
             if kind == 'rule_model':
                 pending_items = self._expand_rule_model_items(
@@ -1365,24 +1597,33 @@ class RulePackageDeliveryService:
                                 'package_code': plan['package_code'],
                                 'package_version': plan['version'],
                             }
+                        elif kind == 'doc_conversion':
+                            row_context = {
+                                'package_code': plan['package_code'],
+                                'package_version': plan['version'],
+                                'package_ref': '%s@%s' % (
+                                    plan['package_code'], plan['version']),
+                            }
                         else:
                             row_context = None
                         applied_rows += self._apply_component_row(
                             kind, item['entity'], row, tenant_key,
                             user_id=user_id, user_name=user_name,
                             context=row_context)
-                results.append({
-                    'component': kind, 'result': 'applied',
-                    'rows': applied_rows})
+                results.append(dict(
+                    {'component': kind, 'result': 'applied',
+                     'rows': applied_rows},
+                    **self._component_target_meta(plan, kind, pending_items)))
                 total_written += applied_rows
             except Exception as exc:  # noqa: BLE001 - 组件级失败汇总入账本
                 logger.exception(
                     '[package-delivery] 组件 apply 失败: %s', kind)
                 code = getattr(exc, 'code', None) or PACKAGE_COMPONENT_APPLY_FAILED
                 message = getattr(exc, 'message', None) or str(exc)
-                results.append({
-                    'component': kind, 'result': 'failed', 'rows': 0,
-                    'code': code, 'message': message})
+                results.append(dict(
+                    {'component': kind, 'result': 'failed', 'rows': 0,
+                     'code': code, 'message': message},
+                    **self._component_target_meta(plan, kind, pending_items)))
 
         failed = [item for item in results if item['result'] == 'failed']
         applied_any = any(item['result'] == 'applied' for item in results)
@@ -2119,7 +2360,22 @@ class RulePackageDeliveryService:
     def _apply_doc_conversion_row(self, tenant_id: int, entity: str,
                                   row: Mapping[str, Any], *,
                                   user_id: Any = None,
-                                  user_name: Optional[str] = None) -> int:
+                                  user_name: Optional[str] = None,
+                                  context: Optional[Mapping[str, Any]] = None
+                                  ) -> int:
+        if entity == 'doc_flow_lookup':
+            from meta.core.doc_flow_lookup_store import upsert_lookup_values
+            lookup_row = dict(row)
+            # 租户归属以本次导入目标租户为准，禁止包内 payload 跨租户传播
+            lookup_row['tenant_id'] = int(tenant_id)
+            try:
+                upsert_lookup_values(self.ds, [lookup_row],
+                                     tenant_id=int(tenant_id))
+            except Exception as exc:  # noqa: BLE001
+                raise PackageDeliveryError(
+                    PACKAGE_COMPONENT_VALIDATION_FAILED,
+                    'doc_flow_lookup 写入失败: %s' % exc) from exc
+            return 1
         if entity != 'doc_flow_rule':
             raise PackageDeliveryError(
                 PACKAGE_COMPONENT_ADAPTER_MISSING,
@@ -2143,9 +2399,26 @@ class RulePackageDeliveryService:
                 rule[field] = json.loads(text) if text else empty
             except ValueError:
                 pass
+        # [L25 S4-07] 包 apply 走 admin service：写 revision/effective 并带 package_ref
+        from meta.services.doc_flow_rule_admin_service import (
+            DocFlowRuleAdminService,
+        )
+        from meta.services.doc_flow_service import DocFlowServiceError
+        package_ref = None
+        if isinstance(context, Mapping):
+            package_ref = context.get('package_ref')
         try:
-            doc_conversion.publish_rule(
-                self.ds, rule, tenant_id=int(tenant_id))
+            DocFlowRuleAdminService(self.ds).publish_definition(
+                rule, tenant_id=int(tenant_id),
+                actor=user_name or user_id or 'package_apply',
+                package_ref=package_ref,
+                change_summary='package apply: %s' % (package_ref or ''),
+                activate=True)
+        except DocFlowServiceError as exc:
+            raise PackageDeliveryError(
+                PACKAGE_COMPONENT_VALIDATION_FAILED,
+                'doc_conversion 校验失败(%s): %s'
+                % (exc.code, exc.message)) from exc
         except doc_conversion.DocConversionConfigError as exc:
             raise PackageDeliveryError(
                 PACKAGE_COMPONENT_VALIDATION_FAILED,

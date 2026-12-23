@@ -45,8 +45,17 @@ EXTENSION_ERROR_CODES: Tuple[str, ...] = (
 )
 
 #: 扩展类别 owner 词表（禁止消费者私造 kind）
+#: [L25 S5] 单据流 code hook 细分为 check/map/create 三类明确 kind（兼容旧 doc_flow_hook）
 EXTENSION_KINDS: Tuple[str, ...] = (
-    'fact_provider', 'metric', 'action_handler', 'doc_flow_hook')
+    'fact_provider', 'metric', 'action_handler', 'doc_flow_hook',
+    'doc_flow_check_hook', 'doc_flow_map_hook', 'doc_flow_create_hook')
+
+#: 单据流 hook 三类明确 kind → 阶段（owner：doc_flow_runtime_hooks）
+_DOC_FLOW_HOOK_STAGES: Dict[str, str] = {
+    'doc_flow_check_hook': 'check',
+    'doc_flow_map_hook': 'map',
+    'doc_flow_create_hook': 'create',
+}
 
 #: hook 契约版本兼容矩阵（扩展 manifest.hook_version 必须命中；新版本需显式登记）
 HOOK_CONTRACT_VERSIONS: Tuple[str, ...] = ('v1',)
@@ -330,6 +339,11 @@ def _contract_summary(spec: ExtensionSpec) -> Dict[str, Any]:
                 if isinstance(item, Mapping)
             ],
         }
+    if spec.kind in _DOC_FLOW_HOOK_STAGES:
+        return {
+            'stage': _DOC_FLOW_HOOK_STAGES[spec.kind],
+            'purpose': str(contract.get('purpose') or ''),
+        }
     return {
         'decision_type': contract.get('decision_type'),
         'action': contract.get('action'),
@@ -530,6 +544,19 @@ def _validate_contract(spec: ExtensionSpec) -> None:
         hook_name = str(spec.contract.get('hook') or '').strip()
         if not hook_name:
             raise _invalid('doc_flow_hook 契约缺 hook 名称', **ctx)
+    elif spec.kind in _DOC_FLOW_HOOK_STAGES:
+        # [L25 S5] 三类 hook 必须携带可调用实现；租户包不得上传代码
+        hook_fn = spec.contract.get('callable')
+        if not callable(hook_fn):
+            raise _invalid(
+                '%s 契约缺可调用 callable（仅允许平台注册代码扩展）'
+                % spec.kind, **ctx)
+        expected_stage = _DOC_FLOW_HOOK_STAGES[spec.kind]
+        stage = str(spec.contract.get('stage') or '').strip()
+        if stage and stage != expected_stage:
+            raise _invalid(
+                '%s 契约 stage=%r 与 kind 阶段 %r 不一致'
+                % (spec.kind, stage, expected_stage), **ctx)
 
 
 class ExtensionRegistry:
@@ -613,6 +640,19 @@ class ExtensionRegistry:
             and item.contract.get('action') == action
         ]
         return candidates[0] if candidates else None
+
+    def remove(self, extension_id: str) -> bool:
+        """注销扩展（测试清理/热卸载）；返回是否移除。"""
+        key = str(extension_id or '').strip()
+        spec = self._items.pop(key, None)
+        if spec is None:
+            return False
+        if spec.kind == 'action_handler':
+            self._action_handlers = [
+                item for item in self._action_handlers
+                if item.extension_id != key
+            ]
+        return True
 
     def get(self, extension_id: str) -> Optional[ExtensionSpec]:
         return self._items.get(str(extension_id or '').strip())
@@ -1021,6 +1061,10 @@ DEFAULT_EXTENSION_REGISTRY = ExtensionRegistry()
 
 def register_extension(spec: Any) -> ExtensionSpec:
     return DEFAULT_EXTENSION_REGISTRY.register(spec)
+
+
+def unregister_extension(extension_id: str) -> bool:
+    return DEFAULT_EXTENSION_REGISTRY.remove(extension_id)
 
 
 def load_extensions(specs: Iterable[Any], *, fail_fast: bool = False) -> List[Dict[str, Any]]:

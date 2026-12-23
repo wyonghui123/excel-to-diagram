@@ -137,6 +137,72 @@ def test_resolve_dependencies_highest_published_and_fail_closed(db):
     assert exc.value.code == REGISTRY_DEPENDENCY_UNRESOLVED
 
 
+def test_artifact_dependencies_revoke_impact_and_fail_closed(db):
+    svc = PackageRegistryService(db.ds)
+    base_art = _published(svc, _meta(
+        code='acme.industry.base', version='1.0.0', sha='a'))
+    _published(svc, _meta(
+        code='acme.industry.erp', version='1.0.0', sha='e',
+        metadata={
+            'dependencies': [{'package': 'acme.industry.base',
+                              'version_range': '^1.0.0', 'optional': False}],
+            'component_kinds': ['component'], 'counts': {},
+        }))
+    deps = svc.artifact_dependencies(base_art['id'])
+    assert deps['package_code'] == 'acme.industry.base'
+    assert any(item['package_code'] == 'acme.industry.erp'
+               for item in deps['dependents'])
+    assert deps['deployment_impact']['available'] is True
+
+    revoked = svc.revoke_artifact(base_art['id'], reason='CVE-2026-1', actor='sec')
+    assert revoked['status'] == 'revoked'
+    assert revoked['impact']['dependents']
+    assert revoked['alert']['event'] == 'registry_artifact_revoked'
+    again = svc.revoke_artifact(base_art['id'], reason='CVE-2026-1')
+    assert again.get('already_revoked') is True
+    # 已 revoke 的制品不可再被依赖解析选中（fail-closed）
+    with pytest.raises(PackageRegistryError) as exc:
+        svc.resolve_dependencies(
+            'acme.industry', 'acme.industry.base', '1.0.0', publisher='acme')
+    assert exc.value.code == REGISTRY_DEPENDENCY_UNRESOLVED
+
+
+def test_where_used_target_keys_and_upgrade_impact(db):
+    from meta.services.rule_package_delivery_service import (
+        RulePackageDeliveryService)
+    delivery = RulePackageDeliveryService(db.ds)
+    record = {
+        'package_code': 'acme.industry.erp', 'package_type': 'customizing',
+        'version': '1.0.0', 'package_sha256': 'a' * 64,
+        'plan_hash': 'b' * 64, 'tenant_id': 991, 'env': 'staging',
+        'status': 'applied',
+        'components': [{
+            'component': 'type_dictionary', 'result': 'applied', 'rows': 2,
+            'component_key': 'type_dictionary',
+            'target_code': 'acme.industry.erp',
+            'target_key': 'acme.industry.erp:type_dictionary',
+            'artifact_digest': 'a' * 64,
+            'entities': ['type_definition'],
+        }],
+    }
+    created = delivery.record_deployment(record)
+    assert created['created'] is True
+    where_used = delivery.where_used_package(
+        package_code='acme.industry.erp', component_key='type_dictionary')
+    assert where_used['total'] == 1
+    group = where_used['groups'][0]
+    assert group['target_key'] == 'acme.industry.erp:type_dictionary'
+    assert group['tenants'] == [991] and group['envs'] == ['staging']
+    impact = delivery.upgrade_impact(
+        'acme.industry.erp', target_version='1.1.0')
+    assert impact['total_deployments'] == 1
+    assert len(impact['needs_upgrade']) == 1
+    assert impact['needs_upgrade'][0]['deployment_id'] == created['record']['id']
+    same = delivery.upgrade_impact(
+        'acme.industry.erp', target_version='1.0.0')
+    assert same['needs_upgrade'] == []
+
+
 def test_install_enforces_artifact_ref_and_freezes_resolved_dependencies(
         db, monkeypatch):
     from meta.core import customizing_package as cp

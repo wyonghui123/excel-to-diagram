@@ -139,6 +139,9 @@ fields:
       - value: hcm
         label: 人力
         color: primary
+      - value: finance
+        label: 财务
+        color: primary
     semantics:
       meaning: 参数字典的作用域
       filterable: true
@@ -187,7 +190,8 @@ fields:
   # value_type=enum 时必填：值集走 enum_type（与平台档案载体选型口诀一致）
   - id: enum_type_id
     name: 枚举类型
-    type: integer
+    # 引用 enum_types.id（VARCHAR 枚举码，如 quality_sampling_method），非自增整型
+    type: string
     db_column: enum_type_id
     nullable: true
     description: 值类型为 enum 时指定的枚举类型

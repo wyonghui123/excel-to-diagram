@@ -5,7 +5,7 @@
 - 统一 resolver 三分类 / 只读派生 / 快照默认策略 / 白名单；
 - masterdata_target pack（MD-TARGET-01..05 / MD-DEP-01..03）与基线；
 - supplier_qualification category/site 收口与 system_object 声明；
-- v672 资质品类迁移映射（QC-<id> / LEGACY-<id> / migration_map.json）；
+- v682 资质品类迁移映射（QC-<id> / LEGACY-<id> / migration_map.json）；
 - P2-3 长期回归：依赖图/治理报告漂移、KNOWN_KEYS↔CONSUMERS 双向完备、location profile 闭合。
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ from pathlib import Path
 
 from meta.core import masterdata_target_contract as mtd
 from meta.core import yaml_compat
-from meta.migrations import v672__qualification_category_seed as v672
+from meta.migrations import v682__qualification_category_seed as v682
 from meta.tests.shared import masterdata_target_fixtures as fixtures
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -193,13 +193,13 @@ def test_supplier_qualification_category_site_closed():
         assert fields[fid].get('nullable') is True
 
 
-# ── v672 迁移映射 ────────────────────────────────────────────────────
-def test_v672_migration_maps_and_writes_migration_map(tmp_path):
+# ── v682 迁移映射 ────────────────────────────────────────────────────
+def test_v682_migration_maps_and_writes_migration_map(tmp_path):
     db_path = tmp_path / 'legacy.db'
     fixtures.make_legacy_qualification_db(db_path)
 
-    assert v672.migrate(db_path) is True
-    assert v672.verify(db_path) is True
+    assert v682.migrate(db_path) is True
+    assert v682.verify(db_path) is True
 
     rows = fixtures.read_categories(db_path)
     # scope_map groups（1, 2）∪ supplier_qualification 合法 id（2, 3）
@@ -213,15 +213,15 @@ def test_v672_migration_maps_and_writes_migration_map(tmp_path):
     assert 'LEGACY-0' in legacy_codes
 
     payload = json.loads(
-        (tmp_path / v672.MIGRATION_MAP_FILENAME).read_text(encoding='utf-8'))
+        (tmp_path / v682.MIGRATION_MAP_FILENAME).read_text(encoding='utf-8'))
     assert payload['object'] == 'qualification_category'
     assert {item['old_id'] for item in payload['mapping']} == {1, 2, 3}
     assert any(item['code'] == 'LEGACY-0'
                for item in payload['legacy_parity_pending_cleanup'])
 
     # 幂等重跑
-    assert v672.migrate(db_path) is True
+    assert v682.migrate(db_path) is True
     assert fixtures.count_categories(db_path) == 4
 
-    assert v672.rollback(db_path) is True
+    assert v682.rollback(db_path) is True
     assert fixtures.has_category_table(db_path) is False

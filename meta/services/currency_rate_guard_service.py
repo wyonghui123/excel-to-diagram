@@ -17,8 +17,8 @@ R2 必须放在应用层的原因：DB 唯一索引只能表达
 无法表达「无序币对 {A,B} 同一生效日只允许一行」；反向行若不拦，同一事实会被表达两次，
 读侧（直接 vs 取倒数）将出现两个可能的答案。
 
-查询失败一律 fail-open + WARNING（沿用 uom_conversion 守卫口径）：
-读侧守卫不应因一次瞬时查询异常把整条写入路径打死。
+[B1-5a 2026-12-23] 查询失败一律 fail-closed：抛 CurrencyRateGuardError
+（rule=MASTER_DATA_GUARD_UNAVAILABLE）阻断写入，不再静默放行。
 """
 
 import logging
@@ -92,9 +92,11 @@ class CurrencyRateGuardService:
     def _one(self, sql: str, params: list) -> Optional[Dict[str, Any]]:
         try:
             rows = self.ds.query(sql, params)
-        except Exception as e:  # 查询失败 → fail-open（不阻断正常写入）
-            logger.warning(f'[currency_rate_guard] 查询失败: {e}')
-            return None
+        except Exception as e:  # [B1-5a] 查询失败 → fail-closed（阻断写入）
+            logger.error(f'[currency_rate_guard] 查询失败: {e}')
+            raise CurrencyRateGuardError(
+                '主数据校验暂不可用，已阻断写入',
+                rule='MASTER_DATA_GUARD_UNAVAILABLE') from e
         return rows[0] if rows else None
 
     def _scoped_one(self, table: str, sql: str,

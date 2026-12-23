@@ -1,5 +1,12 @@
 {
- "_note": "按文件 raw SQL 绕过快照（棘轮：任何文件只能下降，新文件必须为 0）。刷新只能调低：设置 TENANT_RAW_SQL_SNAPSHOT_UPDATE=1 后跑本文件的测试。",
+ "_note": "按文件 raw SQL 绕过快照（棘轮：任何文件只能下降，新文件必须为 0）。刷新只能调低：设置 TENANT_RAW_SQL_SNAPSHOT_UPDATE=1 后跑本文件的测试；口径/存量对账必须由 meta.tools.tenant_guard_rebaseline 带审批重算。",
+ "rebaseline": {
+  "date": "2026-12-23",
+  "reason": "WP2 静态护栏加固：去词法/函数级豁免 + scripts 零基线；对账 2026-12-19 后合入模块的存量漂移（main 起始基线已陈旧）",
+  "approval": "spec-tenant-defense-hardening-2026-12-23 WP2/WP6",
+  "owner": "tenant-guard-governance",
+  "expires_at": "2027-06-30"
+ },
  "files": {
   "meta/api/annotation_routes_api.py": {
    "literal": 3,
@@ -56,6 +63,11 @@
    "dynamic": 0,
    "write": 0
   },
+  "meta/api/expense_api.py": {
+   "literal": 8,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/api/export_import_api.py": {
    "literal": 1,
    "dynamic": 0,
@@ -88,6 +100,11 @@
   },
   "meta/api/notification_api.py": {
    "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/api/omni_api.py": {
+   "literal": 2,
    "dynamic": 0,
    "write": 0
   },
@@ -126,13 +143,18 @@
    "dynamic": 0,
    "write": 0
   },
+  "meta/api/skill_api.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/api/stats_api.py": {
    "literal": 0,
    "dynamic": 2,
    "write": 0
   },
   "meta/api/task_board_api.py": {
-   "literal": 4,
+   "literal": 5,
    "dynamic": 0,
    "write": 0
   },
@@ -140,6 +162,11 @@
    "literal": 1,
    "dynamic": 0,
    "write": 0
+  },
+  "meta/api/user_api.py": {
+   "literal": 4,
+   "dynamic": 0,
+   "write": 1
   },
   "meta/api/wms_task_confirm_api.py": {
    "literal": 1,
@@ -153,7 +180,7 @@
   },
   "meta/core/action_executor.py": {
    "literal": 1,
-   "dynamic": 7,
+   "dynamic": 6,
    "write": 0
   },
   "meta/core/activity_log.py": {
@@ -226,15 +253,20 @@
    "dynamic": 1,
    "write": 0
   },
+  "meta/core/audit_materialization.py": {
+   "literal": 0,
+   "dynamic": 1,
+   "write": 0
+  },
   "meta/core/bo_action_executor.py": {
    "literal": 0,
    "dynamic": 2,
    "write": 0
   },
   "meta/core/bo_completeness.py": {
-   "literal": 2,
+   "literal": 3,
    "dynamic": 0,
-   "write": 0
+   "write": 3
   },
   "meta/core/bo_framework.py": {
    "literal": 0,
@@ -254,11 +286,6 @@
   "meta/core/chain_owner_resolver.py": {
    "literal": 1,
    "dynamic": 0,
-   "write": 0
-  },
-  "meta/core/collab_identity.py": {
-   "literal": 0,
-   "dynamic": 6,
    "write": 0
   },
   "meta/core/collaboration_port.py": {
@@ -281,19 +308,29 @@
    "dynamic": 1,
    "write": 0
   },
+  "meta/core/contract_clause_rule_engine.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/core/contract_guard.py": {
    "literal": 4,
    "dynamic": 0,
    "write": 0
   },
-  "meta/core/currency_convert.py": {
-   "literal": 1,
+  "meta/core/control_parameter_service.py": {
+   "literal": 2,
    "dynamic": 0,
    "write": 0
   },
   "meta/core/data_quality.py": {
    "literal": 0,
    "dynamic": 13,
+   "write": 0
+  },
+  "meta/core/db_health_monitor.py": {
+   "literal": 2,
+   "dynamic": 0,
    "write": 0
   },
   "meta/core/db_heartbeat.py": {
@@ -322,7 +359,7 @@
    "write": 0
   },
   "meta/core/delivery/lifecycle.py": {
-   "literal": 3,
+   "literal": 5,
    "dynamic": 0,
    "write": 2
   },
@@ -341,14 +378,29 @@
    "dynamic": 2,
    "write": 0
   },
+  "meta/core/doc_conversion_contract.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/core/doc_flow_attach.py": {
    "literal": 3,
    "dynamic": 0,
    "write": 0
   },
   "meta/core/doc_flow_derive_engine.py": {
-   "literal": 3,
+   "literal": 6,
    "dynamic": 3,
+   "write": 0
+  },
+  "meta/core/doc_flow_metrics.py": {
+   "literal": 0,
+   "dynamic": 1,
+   "write": 0
+  },
+  "meta/core/doc_flow_preview.py": {
+   "literal": 0,
+   "dynamic": 1,
    "write": 0
   },
   "meta/core/doc_flow_reconcile.py": {
@@ -357,14 +409,24 @@
    "write": 0
   },
   "meta/core/doc_flow_reversal.py": {
-   "literal": 7,
+   "literal": 10,
    "dynamic": 0,
    "write": 2
   },
-  "meta/core/doc_flow_rule_store.py": {
-   "literal": 2,
+  "meta/core/doc_flow_rule_validation.py": {
+   "literal": 1,
    "dynamic": 0,
-   "write": 2
+   "write": 0
+  },
+  "meta/core/doc_flow_schema.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/core/domain_repo.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
   },
   "meta/core/effective_intent_checker.py": {
    "literal": 0,
@@ -381,6 +443,11 @@
    "dynamic": 5,
    "write": 0
   },
+  "meta/core/equipment_state.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/core/event_consumer.py": {
    "literal": 0,
    "dynamic": 4,
@@ -391,15 +458,25 @@
    "dynamic": 10,
    "write": 0
   },
+  "meta/core/feature_flags.py": {
+   "literal": 0,
+   "dynamic": 2,
+   "write": 0
+  },
+  "meta/core/governance_projection.py": {
+   "literal": 0,
+   "dynamic": 1,
+   "write": 0
+  },
   "meta/core/guard_registry.py": {
-   "literal": 28,
-   "dynamic": 7,
+   "literal": 44,
+   "dynamic": 8,
    "write": 0
   },
   "meta/core/intent_resolver.py": {
    "literal": 3,
    "dynamic": 0,
-   "write": 1
+   "write": 3
   },
   "meta/core/intent_scope_adapter.py": {
    "literal": 0,
@@ -461,6 +538,11 @@
    "dynamic": 8,
    "write": 0
   },
+  "meta/core/job_run_store.py": {
+   "literal": 0,
+   "dynamic": 1,
+   "write": 0
+  },
   "meta/core/key_template_engine.py": {
    "literal": 0,
    "dynamic": 8,
@@ -471,15 +553,10 @@
    "dynamic": 0,
    "write": 0
   },
-  "meta/core/master_data.py": {
-   "literal": 0,
-   "dynamic": 1,
-   "write": 0
-  },
   "meta/core/master_data_merge.py": {
-   "literal": 4,
-   "dynamic": 6,
-   "write": 1
+   "literal": 10,
+   "dynamic": 11,
+   "write": 2
   },
   "meta/core/materialization_registry.py": {
    "literal": 0,
@@ -507,18 +584,28 @@
    "write": 0
   },
   "meta/core/migration/profile.py": {
-   "literal": 2,
+   "literal": 3,
    "dynamic": 0,
    "write": 3
   },
   "meta/core/migration_runner.py": {
-   "literal": 13,
+   "literal": 15,
    "dynamic": 0,
    "write": 9
   },
   "meta/core/model_utils.py": {
    "literal": 0,
    "dynamic": 2,
+   "write": 0
+  },
+  "meta/core/omni_guards.py": {
+   "literal": 4,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/core/org_security_mapping.py": {
+   "literal": 0,
+   "dynamic": 1,
    "write": 0
   },
   "meta/core/outbound_validation.py": {
@@ -529,6 +616,11 @@
   "meta/core/permission_explainer.py": {
    "literal": 0,
    "dynamic": 2,
+   "write": 0
+  },
+  "meta/core/permission_grant_resolver.py": {
+   "literal": 5,
+   "dynamic": 0,
    "write": 0
   },
   "meta/core/permission_rule_v2_dao.py": {
@@ -546,8 +638,13 @@
    "dynamic": 2,
    "write": 0
   },
+  "meta/core/pg_ops.py": {
+   "literal": 10,
+   "dynamic": 1,
+   "write": 0
+  },
   "meta/core/pricing_seed.py": {
-   "literal": 2,
+   "literal": 4,
    "dynamic": 0,
    "write": 0
   },
@@ -561,6 +658,11 @@
    "dynamic": 1,
    "write": 0
   },
+  "meta/core/retail_guards.py": {
+   "literal": 32,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/core/reversal_orchestrator.py": {
    "literal": 0,
    "dynamic": 3,
@@ -569,6 +671,11 @@
   "meta/core/rule_executor.py": {
    "literal": 0,
    "dynamic": 1,
+   "write": 0
+  },
+  "meta/core/rule_model_bundle.py": {
+   "literal": 1,
+   "dynamic": 0,
    "write": 0
   },
   "meta/core/runtime_dimension_resolver.py": {
@@ -582,12 +689,12 @@
    "write": 0
   },
   "meta/core/schema_generator.py": {
-   "literal": 0,
+   "literal": 1,
    "dynamic": 1,
    "write": 0
   },
   "meta/core/schema_introspector.py": {
-   "literal": 2,
+   "literal": 1,
    "dynamic": 0,
    "write": 0
   },
@@ -597,7 +704,7 @@
    "write": 0
   },
   "meta/core/seed_generator.py": {
-   "literal": 7,
+   "literal": 0,
    "dynamic": 1,
    "write": 0
   },
@@ -711,11 +818,6 @@
    "dynamic": 1,
    "write": 0
   },
-  "meta/core/tolerance.py": {
-   "literal": 1,
-   "dynamic": 0,
-   "write": 0
-  },
   "meta/core/transaction_verifier.py": {
    "literal": 1,
    "dynamic": 0,
@@ -725,6 +827,11 @@
    "literal": 0,
    "dynamic": 1,
    "write": 0
+  },
+  "meta/core/type_dictionary_tenant.py": {
+   "literal": 4,
+   "dynamic": 0,
+   "write": 1
   },
   "meta/core/unified_mutation_facade.py": {
    "literal": 1,
@@ -748,7 +855,12 @@
   },
   "meta/core/workflow_engine.py": {
    "literal": 0,
-   "dynamic": 8,
+   "dynamic": 9,
+   "write": 0
+  },
+  "meta/core/workflow_schedule_scheduler.py": {
+   "literal": 1,
+   "dynamic": 0,
    "write": 0
   },
   "meta/core/workflow_store.py": {
@@ -781,10 +893,45 @@
    "dynamic": 3,
    "write": 0
   },
+  "meta/services/agent_governance_service.py": {
+   "literal": 0,
+   "dynamic": 9,
+   "write": 0
+  },
+  "meta/services/amount_trace_service.py": {
+   "literal": 7,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/approval_service.py": {
+   "literal": 4,
+   "dynamic": 9,
+   "write": 0
+  },
+  "meta/services/approval_task_service.py": {
+   "literal": 0,
+   "dynamic": 0,
+   "write": 1
+  },
+  "meta/services/approval_workflow_service.py": {
+   "literal": 3,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/services/asset_lifecycle_service.py": {
    "literal": 3,
    "dynamic": 5,
    "write": 0
+  },
+  "meta/services/asset_task_service.py": {
+   "literal": 0,
+   "dynamic": 1,
+   "write": 0
+  },
+  "meta/services/assignment_package_service.py": {
+   "literal": 3,
+   "dynamic": 0,
+   "write": 2
   },
   "meta/services/assoc_query_service.py": {
    "literal": 0,
@@ -796,6 +943,26 @@
    "dynamic": 10,
    "write": 0
   },
+  "meta/services/attendance_daily_result_calculator.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/attendance_group_service.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/attendance_makeup_service.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/attendance_payroll_export_service.py": {
+   "literal": 5,
+   "dynamic": 0,
+   "write": 1
+  },
   "meta/services/attribute_impact_service.py": {
    "literal": 0,
    "dynamic": 1,
@@ -804,6 +971,11 @@
   "meta/services/attribute_lint_service.py": {
    "literal": 0,
    "dynamic": 2,
+   "write": 0
+  },
+  "meta/services/attribute_value_service.py": {
+   "literal": 0,
+   "dynamic": 1,
    "write": 0
   },
   "meta/services/audit_hash_chain.py": {
@@ -823,6 +995,11 @@
   },
   "meta/services/auth_provider.py": {
    "literal": 5,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/automation_governance_service.py": {
+   "literal": 1,
    "dynamic": 0,
    "write": 0
   },
@@ -856,6 +1033,11 @@
    "dynamic": 2,
    "write": 0
   },
+  "meta/services/calibration_service.py": {
+   "literal": 12,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/services/cascade_service.py": {
    "literal": 0,
    "dynamic": 6,
@@ -865,6 +1047,11 @@
    "literal": 1,
    "dynamic": 0,
    "write": 0
+  },
+  "meta/services/case_evidence_service.py": {
+   "literal": 6,
+   "dynamic": 0,
+   "write": 4
   },
   "meta/services/case_hold_bridge.py": {
    "literal": 1,
@@ -881,15 +1068,95 @@
    "dynamic": 0,
    "write": 0
   },
+  "meta/services/cash_drawer_service.py": {
+   "literal": 5,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/change_control_service.py": {
+   "literal": 0,
+   "dynamic": 17,
+   "write": 0
+  },
   "meta/services/change_event_archive.py": {
    "literal": 0,
    "dynamic": 7,
+   "write": 0
+  },
+  "meta/services/change_event_worker.py": {
+   "literal": 1,
+   "dynamic": 0,
    "write": 0
   },
   "meta/services/change_request_service.py": {
    "literal": 2,
    "dynamic": 0,
    "write": 0
+  },
+  "meta/services/channel_after_sale_bridge.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/channel_after_sale_service.py": {
+   "literal": 12,
+   "dynamic": 0,
+   "write": 2
+  },
+  "meta/services/channel_after_sale_sync.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/channel_ingest_service.py": {
+   "literal": 8,
+   "dynamic": 0,
+   "write": 8
+  },
+  "meta/services/channel_inventory_sync_service.py": {
+   "literal": 4,
+   "dynamic": 0,
+   "write": 1
+  },
+  "meta/services/channel_invoice_service.py": {
+   "literal": 5,
+   "dynamic": 0,
+   "write": 2
+  },
+  "meta/services/channel_listing_service.py": {
+   "literal": 5,
+   "dynamic": 0,
+   "write": 4
+  },
+  "meta/services/channel_order_change_service.py": {
+   "literal": 11,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/channel_order_map_service.py": {
+   "literal": 5,
+   "dynamic": 0,
+   "write": 3
+  },
+  "meta/services/channel_settlement_service.py": {
+   "literal": 11,
+   "dynamic": 0,
+   "write": 2
+  },
+  "meta/services/channel_shop_service.py": {
+   "literal": 5,
+   "dynamic": 0,
+   "write": 2
+  },
+  "meta/services/channel_waybill_service.py": {
+   "literal": 13,
+   "dynamic": 0,
+   "write": 3
+  },
+  "meta/services/compliance_record_service.py": {
+   "literal": 20,
+   "dynamic": 0,
+   "write": 8
   },
   "meta/services/computation_service.py": {
    "literal": 4,
@@ -927,7 +1194,7 @@
    "write": 1
   },
   "meta/services/consignment_consumption_service.py": {
-   "literal": 4,
+   "literal": 7,
    "dynamic": 0,
    "write": 1
   },
@@ -937,7 +1204,12 @@
    "write": 0
   },
   "meta/services/consignment_service.py": {
-   "literal": 1,
+   "literal": 3,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/consignment_settlement_service.py": {
+   "literal": 3,
    "dynamic": 0,
    "write": 0
   },
@@ -976,8 +1248,18 @@
    "dynamic": 0,
    "write": 0
   },
-  "meta/services/default_resolvers.py": {
+  "meta/services/data_scope_resolver.py": {
+   "literal": 5,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/decision_table_service.py": {
    "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/default_resolvers.py": {
+   "literal": 4,
    "dynamic": 0,
    "write": 0
   },
@@ -991,8 +1273,13 @@
    "dynamic": 0,
    "write": 0
   },
+  "meta/services/delivery_restriction_service.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 2
+  },
   "meta/services/demand_entry_service.py": {
-   "literal": 3,
+   "literal": 4,
    "dynamic": 1,
    "write": 0
   },
@@ -1012,7 +1299,7 @@
    "write": 0
   },
   "meta/services/doc_flow_service.py": {
-   "literal": 2,
+   "literal": 1,
    "dynamic": 0,
    "write": 0
   },
@@ -1022,6 +1309,11 @@
    "write": 0
   },
   "meta/services/document_approval_service.py": {
+   "literal": 4,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/document_extraction/resolvers.py": {
    "literal": 3,
    "dynamic": 0,
    "write": 0
@@ -1036,6 +1328,36 @@
    "dynamic": 1,
    "write": 0
   },
+  "meta/services/effect_execution_service.py": {
+   "literal": 0,
+   "dynamic": 3,
+   "write": 0
+  },
+  "meta/services/employee_compliance_service.py": {
+   "literal": 22,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/employee_mobility_service.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/employee_self_service_service.py": {
+   "literal": 39,
+   "dynamic": 0,
+   "write": 1
+  },
+  "meta/services/equipment_bom_service.py": {
+   "literal": 0,
+   "dynamic": 12,
+   "write": 0
+  },
+  "meta/services/equipment_calibration_service.py": {
+   "literal": 11,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/services/equipment_downtime_service.py": {
    "literal": 0,
    "dynamic": 5,
@@ -1046,14 +1368,109 @@
    "dynamic": 4,
    "write": 0
   },
+  "meta/services/equipment_masterdata_service.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 2
+  },
   "meta/services/equipment_status_service.py": {
    "literal": 0,
    "dynamic": 1,
    "write": 0
   },
+  "meta/services/expense_advance_service.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/expense_ai_review_service.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/expense_budget_service.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/expense_common.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/expense_compliance_service.py": {
+   "literal": 8,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/expense_document_service.py": {
+   "literal": 3,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/expense_policy_service.py": {
+   "literal": 4,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/expense_projection_service.py": {
+   "literal": 5,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/expense_service.py": {
+   "literal": 7,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/external_worker_account_service.py": {
+   "literal": 12,
+   "dynamic": 0,
+   "write": 6
+  },
+  "meta/services/external_worker_classification_service.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/external_worker_settlement_service.py": {
+   "literal": 10,
+   "dynamic": 0,
+   "write": 5
+  },
+  "meta/services/fleet_rollout_service.py": {
+   "literal": 0,
+   "dynamic": 7,
+   "write": 0
+  },
+  "meta/services/fulfillment_action_registrations.py": {
+   "literal": 9,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/services/function_subscription_list.py": {
    "literal": 1,
    "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/gig_assignment_service.py": {
+   "literal": 3,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/goal_service.py": {
+   "literal": 11,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/governance_authorization.py": {
+   "literal": 0,
+   "dynamic": 2,
+   "write": 0
+  },
+  "meta/services/grir_accrual_service.py": {
+   "literal": 0,
+   "dynamic": 5,
    "write": 0
   },
   "meta/services/hierarchy_path_service.py": {
@@ -1069,6 +1486,16 @@
   "meta/services/hierarchy_validation_service.py": {
    "literal": 0,
    "dynamic": 2,
+   "write": 0
+  },
+  "meta/services/holiday_calendar_service.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/hu_consistency_service.py": {
+   "literal": 15,
+   "dynamic": 0,
    "write": 0
   },
   "meta/services/import_export/export_association_mixin.py": {
@@ -1121,6 +1548,11 @@
    "dynamic": 1,
    "write": 0
   },
+  "meta/services/internal_opportunity_service.py": {
+   "literal": 5,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/services/inventory_case_executor.py": {
    "literal": 3,
    "dynamic": 0,
@@ -1161,15 +1593,25 @@
    "dynamic": 3,
    "write": 0
   },
+  "meta/services/journey_service.py": {
+   "literal": 4,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/services/labor_service.py": {
    "literal": 5,
    "dynamic": 0,
    "write": 0
   },
   "meta/services/line_type_service.py": {
-   "literal": 2,
+   "literal": 3,
    "dynamic": 0,
    "write": 0
+  },
+  "meta/services/location_masterdata_service.py": {
+   "literal": 18,
+   "dynamic": 0,
+   "write": 1
   },
   "meta/services/location_resolver.py": {
    "literal": 3,
@@ -1191,6 +1633,31 @@
    "dynamic": 0,
    "write": 0
   },
+  "meta/services/master_data_seed_service.py": {
+   "literal": 0,
+   "dynamic": 4,
+   "write": 0
+  },
+  "meta/services/member_account_service.py": {
+   "literal": 4,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/member_consent_service.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 1
+  },
+  "meta/services/member_growth_service.py": {
+   "literal": 5,
+   "dynamic": 0,
+   "write": 1
+  },
+  "meta/services/member_identity_service.py": {
+   "literal": 0,
+   "dynamic": 0,
+   "write": 2
+  },
   "meta/services/menu_auto_generator.py": {
    "literal": 0,
    "dynamic": 1,
@@ -1206,19 +1673,119 @@
    "dynamic": 2,
    "write": 0
   },
+  "meta/services/offer_service.py": {
+   "literal": 7,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/omni_after_sale_service.py": {
+   "literal": 43,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/omni_atp_service.py": {
+   "literal": 14,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/omni_common.py": {
+   "literal": 0,
+   "dynamic": 0,
+   "write": 1
+  },
+  "meta/services/omni_cs_action_service.py": {
+   "literal": 3,
+   "dynamic": 0,
+   "write": 6
+  },
+  "meta/services/omni_cs_workbench_service.py": {
+   "literal": 4,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/omni_kpi_service.py": {
+   "literal": 22,
+   "dynamic": 0,
+   "write": 1
+  },
+  "meta/services/omni_order_flow_service.py": {
+   "literal": 19,
+   "dynamic": 0,
+   "write": 8
+  },
+  "meta/services/omni_order_rule_service.py": {
+   "literal": 14,
+   "dynamic": 0,
+   "write": 7
+  },
+  "meta/services/omni_pickup_service.py": {
+   "literal": 18,
+   "dynamic": 0,
+   "write": 9
+  },
+  "meta/services/omni_policy_service.py": {
+   "literal": 18,
+   "dynamic": 0,
+   "write": 5
+  },
+  "meta/services/omni_profile_service.py": {
+   "literal": 4,
+   "dynamic": 0,
+   "write": 3
+  },
+  "meta/services/omni_promise_service.py": {
+   "literal": 14,
+   "dynamic": 0,
+   "write": 5
+  },
+  "meta/services/omni_read_model_service.py": {
+   "literal": 34,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/omni_routing_service.py": {
+   "literal": 6,
+   "dynamic": 0,
+   "write": 2
+  },
+  "meta/services/omni_store_fulfillment_service.py": {
+   "literal": 5,
+   "dynamic": 0,
+   "write": 1
+  },
+  "meta/services/org_adjustment_service.py": {
+   "literal": 17,
+   "dynamic": 7,
+   "write": 14
+  },
   "meta/services/org_admin_scope_service.py": {
    "literal": 3,
    "dynamic": 0,
    "write": 0
   },
-  "meta/services/org_function_service.py": {
-   "literal": 3,
+  "meta/services/org_hierarchy_service.py": {
+   "literal": 22,
+   "dynamic": 1,
+   "write": 8
+  },
+  "meta/services/org_membership_projection_service.py": {
+   "literal": 4,
+   "dynamic": 7,
+   "write": 0
+  },
+  "meta/services/org_party_mirror_service.py": {
+   "literal": 7,
    "dynamic": 0,
-   "write": 2
+   "write": 1
+  },
+  "meta/services/org_role_service.py": {
+   "literal": 0,
+   "dynamic": 8,
+   "write": 0
   },
   "meta/services/org_scope_service.py": {
-   "literal": 5,
-   "dynamic": 1,
+   "literal": 2,
+   "dynamic": 0,
    "write": 0
   },
   "meta/services/org_service.py": {
@@ -1226,10 +1793,20 @@
    "dynamic": 2,
    "write": 3
   },
+  "meta/services/outsourcing_guard_service.py": {
+   "literal": 0,
+   "dynamic": 1,
+   "write": 0
+  },
   "meta/services/owner_transfer_service.py": {
    "literal": 2,
    "dynamic": 2,
    "write": 1
+  },
+  "meta/services/package_registry_service.py": {
+   "literal": 0,
+   "dynamic": 9,
+   "write": 0
   },
   "meta/services/party_account_service.py": {
    "literal": 1,
@@ -1244,6 +1821,31 @@
   "meta/services/payment_term_guard_service.py": {
    "literal": 0,
    "dynamic": 1,
+   "write": 0
+  },
+  "meta/services/payroll_item_service.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/performance_admin_service.py": {
+   "literal": 34,
+   "dynamic": 1,
+   "write": 0
+  },
+  "meta/services/performance_feedback_service.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/performance_service.py": {
+   "literal": 21,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/performance_task_sync.py": {
+   "literal": 5,
+   "dynamic": 0,
    "write": 0
   },
   "meta/services/permission_cache.py": {
@@ -1281,13 +1883,63 @@
    "dynamic": 0,
    "write": 3
   },
+  "meta/services/policy_decision_service.py": {
+   "literal": 0,
+   "dynamic": 2,
+   "write": 0
+  },
+  "meta/services/position_hierarchy_service.py": {
+   "literal": 3,
+   "dynamic": 10,
+   "write": 0
+  },
   "meta/services/preview_service.py": {
    "literal": 1,
    "dynamic": 0,
    "write": 0
   },
+  "meta/services/pricing_determination_service.py": {
+   "literal": 7,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/pricing_service.py": {
+   "literal": 8,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/print_capability.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/process_instance_service.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 1
+  },
+  "meta/services/production_reporting_definition_snapshot.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/production_reporting_service.py": {
+   "literal": 0,
+   "dynamic": 1,
+   "write": 0
+  },
   "meta/services/project_overview_service.py": {
    "literal": 6,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/promotion_service.py": {
+   "literal": 6,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/purchase_contract_guard_service.py": {
+   "literal": 5,
    "dynamic": 0,
    "write": 0
   },
@@ -1297,6 +1949,16 @@
    "write": 0
   },
   "meta/services/purchase_order_guard_service.py": {
+   "literal": 4,
+   "dynamic": 1,
+   "write": 2
+  },
+  "meta/services/purchase_pricing_service.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/qualification_recertification_service.py": {
    "literal": 1,
    "dynamic": 0,
    "write": 0
@@ -1307,9 +1969,14 @@
    "write": 0
   },
   "meta/services/quality_inspection_service.py": {
-   "literal": 18,
+   "literal": 23,
    "dynamic": 1,
    "write": 6
+  },
+  "meta/services/quality_qualification_service.py": {
+   "literal": 7,
+   "dynamic": 0,
+   "write": 0
   },
   "meta/services/quality_rollup.py": {
    "literal": 1,
@@ -1341,7 +2008,52 @@
    "dynamic": 5,
    "write": 0
   },
+  "meta/services/receipt/inventory_guard_mixin.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/receipt/inventory_posting_mixin.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/receipt/line_mixin.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/receipt/lookup_mixin.py": {
+   "literal": 4,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/receipt/quality_mixin.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/receipt/serial_mixin.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/recruiting_service.py": {
+   "literal": 19,
+   "dynamic": 2,
+   "write": 0
+  },
+  "meta/services/release_flag_service.py": {
+   "literal": 0,
+   "dynamic": 10,
+   "write": 0
+  },
   "meta/services/requisition_contract_sourcing.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/requisition_po_conversion.py": {
    "literal": 2,
    "dynamic": 0,
    "write": 0
@@ -1349,6 +2061,16 @@
   "meta/services/resource_inheritance_engine.py": {
    "literal": 0,
    "dynamic": 6,
+   "write": 0
+  },
+  "meta/services/retail_availability_service.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/retail_transaction_service.py": {
+   "literal": 2,
+   "dynamic": 0,
    "write": 0
   },
   "meta/services/reversal_primitives.py": {
@@ -1366,14 +2088,34 @@
    "dynamic": 0,
    "write": 0
   },
-  "meta/services/rule_config_publish_service.py": {
+  "meta/services/rule_catalog_service.py": {
    "literal": 2,
-   "dynamic": 11,
+   "dynamic": 0,
    "write": 0
+  },
+  "meta/services/rule_config_publish_service.py": {
+   "literal": 5,
+   "dynamic": 16,
+   "write": 0
+  },
+  "meta/services/rule_custom_field_service.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/rule_package_delivery_service.py": {
+   "literal": 4,
+   "dynamic": 7,
+   "write": 2
   },
   "meta/services/sales_config_guard_service.py": {
    "literal": 0,
-   "dynamic": 8,
+   "dynamic": 6,
+   "write": 0
+  },
+  "meta/services/sales_contract_guard_service.py": {
+   "literal": 2,
+   "dynamic": 0,
    "write": 0
   },
   "meta/services/sales_order_amount_service.py": {
@@ -1387,22 +2129,42 @@
    "write": 0
   },
   "meta/services/sales_order_guard_service.py": {
-   "literal": 7,
+   "literal": 8,
    "dynamic": 0,
    "write": 0
   },
   "meta/services/sales_order_header_discount_service.py": {
-   "literal": 6,
+   "literal": 5,
+   "dynamic": 0,
+   "write": 1
+  },
+  "meta/services/sales_order_pricing_service.py": {
+   "literal": 3,
    "dynamic": 0,
    "write": 0
   },
-  "meta/services/sales_order_pricing_service.py": {
-   "literal": 4,
+  "meta/services/sales_order_refund_service.py": {
+   "literal": 1,
    "dynamic": 0,
    "write": 0
   },
   "meta/services/sales_quotation_conversion_service.py": {
-   "literal": 1,
+   "literal": 7,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/sales_quotation_guard_service.py": {
+   "literal": 5,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/sampling_policy_service.py": {
+   "literal": 3,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/self_service_fulfill_interceptor.py": {
+   "literal": 2,
    "dynamic": 0,
    "write": 0
   },
@@ -1411,18 +2173,98 @@
    "dynamic": 0,
    "write": 0
   },
+  "meta/services/shared_service_adapter.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/shared_service_metrics_service.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/shared_service_permission_service.py": {
+   "literal": 5,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/shared_service_quality_service.py": {
+   "literal": 5,
+   "dynamic": 0,
+   "write": 2
+  },
+  "meta/services/shared_service_routing_service.py": {
+   "literal": 3,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/shared_service_sla_service.py": {
+   "literal": 0,
+   "dynamic": 0,
+   "write": 1
+  },
+  "meta/services/shared_service_task_service.py": {
+   "literal": 0,
+   "dynamic": 0,
+   "write": 3
+  },
+  "meta/services/shipment_advice_actions.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/services/shipment_service.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/sod_service.py": {
    "literal": 1,
    "dynamic": 0,
    "write": 0
   },
   "meta/services/sourcing_guard_interceptor.py": {
-   "literal": 6,
+   "literal": 5,
    "dynamic": 1,
+   "write": 0
+  },
+  "meta/services/sourcing_service.py": {
+   "literal": 10,
+   "dynamic": 0,
    "write": 0
   },
   "meta/services/status_reducers.py": {
    "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/stock_segment_service.py": {
+   "literal": 8,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/store_clearance_service.py": {
+   "literal": 6,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/store_day_close_service.py": {
+   "literal": 14,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/store_profile_service.py": {
+   "literal": 4,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/store_receipt_service.py": {
+   "literal": 4,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/store_shift_service.py": {
+   "literal": 12,
    "dynamic": 0,
    "write": 0
   },
@@ -1435,6 +2277,11 @@
    "literal": 4,
    "dynamic": 0,
    "write": 3
+  },
+  "meta/services/supplier_award_service.py": {
+   "literal": 7,
+   "dynamic": 0,
+   "write": 0
   },
   "meta/services/supplier_negotiation_service.py": {
    "literal": 1,
@@ -1467,9 +2314,9 @@
    "write": 0
   },
   "meta/services/token_blacklist_service.py": {
-   "literal": 2,
+   "literal": 4,
    "dynamic": 0,
-   "write": 1
+   "write": 3
   },
   "meta/services/token_service.py": {
    "literal": 1,
@@ -1491,8 +2338,23 @@
    "dynamic": 0,
    "write": 0
   },
+  "meta/services/transfer_order_guard_service.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/services/transport_dims.py": {
    "literal": 8,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/transport_masterdata_service.py": {
+   "literal": 9,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/services/transport_pricing_service.py": {
+   "literal": 1,
    "dynamic": 0,
    "write": 0
   },
@@ -1502,8 +2364,8 @@
    "write": 0
   },
   "meta/services/uom_conversion_guard_service.py": {
-   "literal": 0,
-   "dynamic": 4,
+   "literal": 1,
+   "dynamic": 9,
    "write": 0
   },
   "meta/services/uom_quantity_service.py": {
@@ -1522,12 +2384,12 @@
    "write": 0
   },
   "meta/services/vendor_invoice_charge_allocation_service.py": {
-   "literal": 1,
+   "literal": 2,
    "dynamic": 0,
    "write": 0
   },
   "meta/services/vendor_invoice_guard_interceptor.py": {
-   "literal": 0,
+   "literal": 1,
    "dynamic": 2,
    "write": 0
   },
@@ -1581,9 +2443,39 @@
    "dynamic": 0,
    "write": 0
   },
+  "meta/services/work_definition_inspection_resolver.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/services/work_definition_sequence_service.py": {
    "literal": 0,
    "dynamic": 3,
+   "write": 0
+  },
+  "meta/services/work_definition_service.py": {
+   "literal": 9,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/tools/expense_projection_check.py": {
+   "literal": 1,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/tools/expense_quality_eval.py": {
+   "literal": 3,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/tools/gate_readiness.py": {
+   "literal": 7,
+   "dynamic": 0,
+   "write": 0
+  },
+  "meta/tools/masterdata_health.py": {
+   "literal": 15,
+   "dynamic": 0,
    "write": 0
   },
   "meta/tools/new_bo.py": {
@@ -1596,14 +2488,29 @@
    "dynamic": 0,
    "write": 0
   },
+  "meta/tools/rule_model_audit.py": {
+   "literal": 2,
+   "dynamic": 0,
+   "write": 0
+  },
   "meta/tools/scaffold_bo.py": {
    "literal": 6,
    "dynamic": 0,
    "write": 0
   },
+  "meta/tools/sync_expense_seeds.py": {
+   "literal": 4,
+   "dynamic": 0,
+   "write": 6
+  },
   "meta/tools/task_execution_ledger_migrate.py": {
    "literal": 0,
    "dynamic": 2,
+   "write": 0
+  },
+  "meta/tools/tm_masterdata_health.py": {
+   "literal": 10,
+   "dynamic": 0,
    "write": 0
   },
   "meta/tools/transition_conformance.py": {

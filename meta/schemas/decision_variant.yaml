@@ -7,6 +7,8 @@
 id: decision_variant
 name: 决策变体
 table_name: decision_variants
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 tenancy: tenant
 description: 决策表/命名决策的上下文定制变体（作用域 + 生效窗口 + 优先级路由）
 display_name_field: name

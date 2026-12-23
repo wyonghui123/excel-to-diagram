@@ -90,35 +90,45 @@ class ConflictResult:
     conflicts: List[str] = field(default_factory=list)
 
 
+class DuplicateCheckError(RuntimeError):
+    """[B1-4 2026-12-23] 查重不可用（数据源缺失 / 查询异常）——fail-closed。"""
+
+
 def check_duplicates(meta_obj, candidate: Dict[str, Any], *,
                      exclude_id: Any = None, data_source=None) -> DuplicateResult:
     """只读查重：强键优先，随后弱键；命中即返回。
 
     - 任一键字段为空 → 跳过该键组（沿用既有口径）；
     - 只读：不写业务表、不发事件；
-    - 强键命中返回 ``block``，弱键命中返回 ``warn``。
+    - 强键命中返回 ``block``，弱键命中返回 ``warn``；
+    - 数据源不可用 / 查询异常 → 抛 :class:`DuplicateCheckError`（不再返回 clear）。
     """
     if not isinstance(candidate, dict) or not candidate:
         return DuplicateResult('clear', [])
 
     ds = data_source or _default_data_source()
     if ds is None:
-        return DuplicateResult('clear', [])
+        raise DuplicateCheckError('查重数据源不可用')
 
-    for group in resolve_unique_keys(meta_obj):
-        level = 'legal' if _is_legal_identity(meta_obj, group) else 'external'
-        overridable = level != 'legal'
-        hits = _query_by_group(meta_obj, group, candidate, exclude_id, ds,
-                               'strong', level, overridable)
-        if hits:
-            return DuplicateResult('block', hits, level=level,
-                                   overridable=overridable)
+    try:
+        for group in resolve_unique_keys(meta_obj):
+            level = 'legal' if _is_legal_identity(meta_obj, group) else 'external'
+            overridable = level != 'legal'
+            hits = _query_by_group(meta_obj, group, candidate, exclude_id, ds,
+                                   'strong', level, overridable)
+            if hits:
+                return DuplicateResult('block', hits, level=level,
+                                       overridable=overridable)
 
-    for group in resolve_lookup_keys(meta_obj):
-        hits = _query_by_group(meta_obj, group, candidate, exclude_id, ds,
-                               'weak', 'weak', True)
-        if hits:
-            return DuplicateResult('warn', hits, level='weak', overridable=True)
+        for group in resolve_lookup_keys(meta_obj):
+            hits = _query_by_group(meta_obj, group, candidate, exclude_id, ds,
+                                   'weak', 'weak', True)
+            if hits:
+                return DuplicateResult('warn', hits, level='weak', overridable=True)
+    except DuplicateCheckError:
+        raise
+    except Exception as exc:
+        raise DuplicateCheckError('查重查询失败: %s' % exc) from exc
 
     return DuplicateResult('clear', [])
 
@@ -145,6 +155,13 @@ def _query_by_group(meta_obj, group, candidate, exclude_id, data_source,
         where += ' AND id <> ?'
         params.append(exclude_id)
 
+    # [B1-4 2026-12-23] 租户隔离（fail-closed：查询异常由 check_duplicates 包装上抛）
+    from meta.core.tenant_sql_guard import tenant_condition
+    t_clause, t_params = tenant_condition(meta_obj.table_name, data_source)
+    if t_clause:
+        where += ' AND ' + t_clause
+        params.extend(t_params)
+
     select_columns = ['id']
     uid_column = _uid_column(meta_obj)
     if uid_column and uid_column != 'id':
@@ -152,10 +169,7 @@ def _query_by_group(meta_obj, group, candidate, exclude_id, data_source,
 
     sql = 'SELECT {cols} FROM {table} WHERE {where} LIMIT 10'.format(
         cols=', '.join(select_columns), table=meta_obj.table_name, where=where)
-    try:
-        rows = data_source.query(sql, params) or []
-    except Exception:
-        return []
+    rows = data_source.query(sql, params) or []
 
     hits: List[DuplicateHit] = []
     for row in rows:

@@ -19,7 +19,7 @@ pytestmark = pytest.mark.unit
 
 from meta.api.retail_api import init_services, retail_bp  # noqa: E402
 from meta.migrations import v566__retail_pricing_promotion as v566  # noqa: E402
-from meta.migrations import v674__promotion_rule_binding as v674  # noqa: E402
+from meta.migrations import v684__promotion_rule_binding as v684  # noqa: E402
 from meta.migrations.v560__retail_store_tables import (  # noqa: E402
     TABLE_ORDER, TABLE_SQLS,
 )
@@ -118,7 +118,7 @@ def client():
         conn.execute(TABLE_SQLS[table])
     for ddl in v566.TABLE_SQLS:
         conn.execute(ddl)
-    v674.migrate_conn(conn)
+    v684.migrate_conn(conn)
     data_source = MemDataSource(conn)
     data_source.insert('locations', {
         'id': STORE_ID, 'code': 'S10', 'name': '门店10',

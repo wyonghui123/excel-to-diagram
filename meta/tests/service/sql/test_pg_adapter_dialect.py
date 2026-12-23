@@ -147,7 +147,8 @@ def test_pg_rls_contract_constants():
     assert MIN_PG_VERSION == 15
     assert GUC_TENANT_ID == "app.tenant_id"
     assert PG_PROFILE_DEFAULTS["TENANT_REQUIRE_CONTEXT"] == "1"
-    assert PG_PROFILE_DEFAULTS["TENANT_SQL_REWRITE"] == "off"
+    assert PG_PROFILE_DEFAULTS["TENANT_SQL_REWRITE"] == "shadow"
+    assert PG_PROFILE_DEFAULTS["TENANT_GUARD_STRICT"] == "1"
 
 
 # --------------------------------------------------------------------------
@@ -285,6 +286,8 @@ def test_pg_execute_buffers_result_and_translates_placeholder(monkeypatch):
     pool = _FakePool(conn)
     adapter = PostgreSQLAdapter()
     adapter._pool = pool
+    # 本用例只验证占位符翻译/游标缓冲；布尔列元数据探针由独立用例覆盖
+    adapter._bool_col_names = set()
 
     cur = adapter.execute("SELECT * FROM t WHERE name LIKE ? AND id = ?", ("%a%", 1))
     assert conn.executed[-1][0] == "SELECT * FROM t WHERE name LIKE %s AND id = %s"
@@ -303,6 +306,8 @@ def test_pg_tenant_transaction_sets_guc_and_reuses_clean_conn():
     pool = _FakePool(conn)
     adapter = PostgreSQLAdapter()
     adapter._pool = pool
+    # 本用例只验证 GUC/SAVEPOINT 序列；避免布尔列元数据探针插入执行序列
+    adapter._bool_col_names = set()
 
     with adapter.tenant_transaction(7) as cur:
         adapter.execute("SELECT * FROM probe_table WHERE id = ?", (1,))

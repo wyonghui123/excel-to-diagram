@@ -217,6 +217,24 @@ def _scoped_query(ctx: GuardContext, sql: str,
     return ctx.query(sql, params)
 
 
+def _tenant_condition(table: str, ctx: GuardContext):
+    """守卫内租户谓词（登记别名）：平台/共享表或无上下文时返回空片段。"""
+    from meta.core.tenant_sql_guard import tenant_condition as _core_tc
+    try:
+        return _core_tc(table, ctx.data_source)
+    except Exception:  # noqa: BLE001 - 精简夹具/无租户上下文按无谓词兼容
+        return '', []
+
+
+def _tenant_condition(table: str, ctx: GuardContext):
+    """守卫内租户谓词（登记别名）：平台/共享表或无上下文时返回空片段。"""
+    from meta.core.tenant_sql_guard import tenant_condition as _core_tc
+    try:
+        return _core_tc(table, ctx.data_source)
+    except Exception:  # noqa: BLE001 - 精简夹具/无租户上下文按无谓词兼容
+        return '', []
+
+
 @register('site_location_mapping')
 def site_location_mapping(ctx: GuardContext) -> GuardResult:
     """R8：地点映射唯一（site 库位 / 组织一致 / 同库位不被其他客户占用）。"""
@@ -1064,10 +1082,16 @@ def hierarchy_parent_rules(ctx: GuardContext) -> GuardResult:
         pass
     if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', table_name):
         return GuardResult.pass_()
-    row = _load_one(
-        ctx,
-        'SELECT location_type FROM %s WHERE id = ? LIMIT 1' % table_name,
-        [parent_id])
+    from meta.core.tenant_sql_guard import tenant_condition
+    clause, tparams = tenant_condition(table_name, ctx.data_source)
+    sql = 'SELECT location_type FROM {table} WHERE id = ?'.format(
+        table=table_name)
+    params = [parent_id]
+    if clause:
+        sql += ' AND tenant_id = ?'
+        params += list(tparams)
+    sql += ' LIMIT 1'
+    row = _load_one(ctx, sql, params)
     if row is None:
         return GuardResult.pass_()
     if not row:
@@ -1119,9 +1143,15 @@ def _check_condition_profile(ctx: GuardContext, cfg: Mapping) -> GuardResult:
             pass
         if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', table_name):
             return GuardResult.pass_()
+        from meta.core.tenant_sql_guard import tenant_condition
+        clause, tparams = tenant_condition(table_name, ctx.data_source)
         where = ' AND '.join('%s = ?' % f for f in scope_fields)
-        sql = 'SELECT COUNT(*) AS cnt FROM %s WHERE %s' % (table_name, where)
+        sql = 'SELECT COUNT(*) AS cnt FROM {table} WHERE {where}'.format(
+            table=table_name, where=where)
         params = list(scope_values)
+        if clause:
+            sql += ' AND tenant_id = ?'
+            params += list(tparams)
         row_id = getattr(ctx, 'row_id', None)
         if row_id not in (None, ''):
             sql += ' AND id <> ?'
@@ -1214,10 +1244,12 @@ def party_reference_active(ctx: GuardContext) -> GuardResult:
         value = data.get(field_name)
         if _is_blank(value):
             continue
+        clause, tparams = _tenant_condition('parties', ctx)
         row = _load_one(
             ctx,
             'SELECT status, merged_into_party_id FROM parties '
-            'WHERE id = ? LIMIT 1', [value])
+            'WHERE id = ?' + (' AND ' + clause if clause else '') + ' LIMIT 1',
+            [value] + list(tparams))
         if _party_merged(row):
             return GuardResult.fail(
                 '%s=%s 指向已合并的源 party，请改指向目标 party' % (field_name, value),
@@ -1226,12 +1258,22 @@ def party_reference_active(ctx: GuardContext) -> GuardResult:
         value = data.get(field_name)
         if _is_blank(value):
             continue
-        row = _load_one(
+        rel_clause, rel_params = _tenant_condition('party_relations', ctx)
+        rel_row = _load_one(
             ctx,
-            'SELECT r.party2_id, p.status, p.merged_into_party_id '
-            'FROM party_relations r LEFT JOIN parties p '
-            'ON p.id = r.party2_id WHERE r.id = ? LIMIT 1', [value])
-        if _party_merged(row):
+            'SELECT party2_id FROM party_relations WHERE id = ?'
+            + (' AND ' + rel_clause if rel_clause else '') + ' LIMIT 1',
+            [value] + list(rel_params))
+        party_id = (rel_row or {}).get('party2_id')
+        if _is_blank(party_id):
+            continue
+        party_clause, party_params = _tenant_condition('parties', ctx)
+        party_row = _load_one(
+            ctx,
+            'SELECT status, merged_into_party_id FROM parties '
+            'WHERE id = ?' + (' AND ' + party_clause if party_clause else '')
+            + ' LIMIT 1', [party_id] + list(party_params))
+        if _party_merged(party_row):
             return GuardResult.fail(
                 '%s=%s 关联的关系指向已合并的源 party' % (field_name, value),
                 str(field_name), GET_RELATION_TARGET_MISSING)
@@ -1239,12 +1281,23 @@ def party_reference_active(ctx: GuardContext) -> GuardResult:
         value = data.get(field_name)
         if _is_blank(value):
             continue
-        row = _load_one(
+        profile_clause, profile_params = _tenant_condition(
+            'person_profiles', ctx)
+        profile_row = _load_one(
             ctx,
-            'SELECT p.status, p.merged_into_party_id '
-            'FROM person_profiles pp JOIN parties p ON p.id = pp.party_id '
-            'WHERE pp.id = ? LIMIT 1', [value])
-        if _party_merged(row):
+            'SELECT party_id FROM person_profiles WHERE id = ?'
+            + (' AND ' + profile_clause if profile_clause else '') + ' LIMIT 1',
+            [value] + list(profile_params))
+        party_id = (profile_row or {}).get('party_id')
+        if _is_blank(party_id):
+            continue
+        party_clause, party_params = _tenant_condition('parties', ctx)
+        party_row = _load_one(
+            ctx,
+            'SELECT status, merged_into_party_id FROM parties '
+            'WHERE id = ?' + (' AND ' + party_clause if party_clause else '')
+            + ' LIMIT 1', [party_id] + list(party_params))
+        if _party_merged(party_row):
             return GuardResult.fail(
                 '%s=%s 关联的人员档案指向已合并的源 party' % (field_name, value),
                 str(field_name), GET_RELATION_TARGET_MISSING)
@@ -1262,10 +1315,12 @@ def merged_source_readonly(ctx: GuardContext) -> GuardResult:
         row_id = (getattr(ctx, 'old_data', None) or {}).get('id')
     if _is_blank(row_id):
         return GuardResult.pass_()
+    clause, tparams = _tenant_condition('parties', ctx)
     row = _load_one(
         ctx,
-        'SELECT merged_into_party_id FROM parties WHERE id = ? LIMIT 1',
-        [row_id])
+        'SELECT merged_into_party_id FROM parties WHERE id = ?'
+        + (' AND ' + clause if clause else '') + ' LIMIT 1',
+        [row_id] + list(tparams))
     if _party_merged(row):
         return GuardResult.fail(
             '已合并的源 party 不允许修改或删除，请操作目标 party', 'status')
@@ -1396,8 +1451,10 @@ def carrier_party_is_organization(ctx: GuardContext) -> GuardResult:
     if not party_id:
         return GuardResult.pass_()  # 必填由元数据负责
 
+    clause, tparams = _tenant_condition('parties', ctx)
     party = _load_one(
-        ctx, 'SELECT id, party_type FROM parties WHERE id = ?', [party_id])
+        ctx, 'SELECT id, party_type FROM parties WHERE id = ?'
+        + (' AND ' + clause if clause else ''), [party_id] + list(tparams))
     if party is None:
         return GuardResult.pass_()  # 缺表（夹具）
     if not party:

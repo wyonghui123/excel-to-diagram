@@ -19,8 +19,8 @@
   「区间交集为空」与「条件唯一（仅 is_primary=1 的那一行唯一）」。
   与 currency_rate 的 R2（无序币对）同因。
 
-查询失败一律 fail-open + WARNING（沿用 currency_rate_guard 口径）：
-  读侧守卫不应因一次瞬时查询异常把整条写入路径打死。
+[B1-5a 2026-12-23] 查询失败一律 fail-closed：抛 TaxGuardError
+（rule=MASTER_DATA_GUARD_UNAVAILABLE）阻断写入，不再静默放行。
 """
 
 import logging
@@ -35,9 +35,6 @@ TAX_TYPE_VALUES = {
 }
 TREATMENT_VALUES = {'standard', 'zero_rated', 'exempt', 'out_of_scope'}
 _TREATMENT_REQUIRES_REASON = {'exempt', 'out_of_scope'}
-
-#: 查询失败哨兵 —— 与「查不到」区分：查不到 ⇒ 拒（G4），查询失败 ⇒ 放行（fail-open）。
-_UNKNOWN = object()
 
 
 class TaxGuardError(DomainGuardError):
@@ -104,11 +101,12 @@ class TaxGuardService(ServiceGuard):
         if not start:
             return  # 缺起始日交给必填校验兜底
 
-        # G2：同一税码下区间不重叠（半开区间；None = +∞）
+        # G2：同一税码下区间不重叠（半开区间判定统一由 tax_rate_resolver 提供）
+        from meta.core.tax_rate_resolver import ranges_overlap
         for row in self._list_sibling_rates(tax_code_id, exclude_id):
             other_start = _date_key(row.get('effective_from'))
             other_end = _date_key(row.get('effective_to'))
-            if _overlaps(start, end, other_start, other_end):
+            if ranges_overlap(start, end, other_start, other_end):
                 raise TaxGuardError(
                     f'该税码在此生效期内已有税率记录（{other_start} 起'
                     f'{"至 " + other_end if other_end else "至今"}），'
@@ -145,28 +143,34 @@ class TaxGuardService(ServiceGuard):
     def _one(self, sql: str, params: list) -> Optional[Dict[str, Any]]:
         try:
             rows = self.ds.query(sql, params)
-        except Exception as e:  # 查询失败 → fail-open（不阻断正常写入）
-            logger.warning(f'[tax_guard] 查询失败: {e}')
-            return None
+        except Exception as e:  # [B1-5a] 查询失败 → fail-closed（阻断写入）
+            logger.error(f'[tax_guard] 查询失败: {e}')
+            raise TaxGuardError(
+                '主数据校验暂不可用，已阻断写入',
+                rule='MASTER_DATA_GUARD_UNAVAILABLE') from e
         return rows[0] if rows else None
 
     def _all(self, sql: str, params: list) -> List[Dict[str, Any]]:
         try:
             rows = self.ds.query(sql, params)
-        except Exception as e:
-            logger.warning(f'[tax_guard] 查询失败: {e}')
-            return []
+        except Exception as e:  # [B1-5a] 查询失败 → fail-closed
+            logger.error(f'[tax_guard] 查询失败: {e}')
+            raise TaxGuardError(
+                '主数据校验暂不可用，已阻断写入',
+                rule='MASTER_DATA_GUARD_UNAVAILABLE') from e
         return list(rows or [])
 
     def _fetch_tax_code(self, tax_code_id: Any) -> Any:
-        """返回税码行 / None（确认不存在）/ `_UNKNOWN`（查询失败，fail-open）。"""
+        """返回税码行 / None（确认不存在）；[B1-5a] 查询失败 → 抛错阻断写入。"""
         try:
             rows = self.ds.query(
                 f"SELECT id, code, status FROM {self.TAX_CODE_TABLE} WHERE id = ?",
                 [tax_code_id])
         except Exception as e:
-            logger.warning(f'[tax_guard] 查询失败: {e}')
-            return _UNKNOWN
+            logger.error(f'[tax_guard] 查询失败: {e}')
+            raise TaxGuardError(
+                '主数据校验暂不可用，已阻断写入',
+                rule='MASTER_DATA_GUARD_UNAVAILABLE') from e
         return rows[0] if rows else None
 
     def _list_sibling_rates(self, tax_code_id: Any, exclude_id: Any) -> List[Dict[str, Any]]:
@@ -201,21 +205,6 @@ class TaxGuardService(ServiceGuard):
 
 
 # ---------- 内部工具 ----------
-
-def _overlaps(a_start: str, a_end: Optional[str],
-              b_start: Optional[str], b_end: Optional[str]) -> bool:
-    """两个半开区间 [start, end) 是否真重叠；end=None 表示 +∞。
-
-    相邻（a_end == b_start 或反之）不算重叠。
-    """
-    if b_start is None:
-        return False  # 兄弟行缺起始日，属脏数据，不参与判定
-    if b_end is not None and a_start >= b_end:
-        return False
-    if a_end is not None and b_start >= a_end:
-        return False
-    return True
-
 
 def _date_key(value: Any) -> Optional[str]:
     """把 date / datetime / 字符串统一成 'YYYY-MM-DD'，与库内 date 字段存储口径一致。"""

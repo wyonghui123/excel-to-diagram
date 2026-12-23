@@ -82,37 +82,25 @@ def resolve_base_currency_id(ds) -> Optional[int]:
 
 def fx_rate(ds, from_currency_id: Any, to_currency_id: Any,
             date_text: Optional[str] = None) -> Optional[float]:
-    """按费用日期取有效汇率：直接汇率优先，缺失读侧取倒数；均无返回 None。"""
+    """按费用日期取有效汇率（B1-1 委托唯一解析器：租户过滤 + rate_type 约束 + 反向回退）。
+
+    仅「无记录」返回 None；其它异常上抛（不再静默当作无汇率）。
+    """
     if from_currency_id in (None, '') or to_currency_id in (None, ''):
         return None
     from_id, to_id = int(from_currency_id), int(to_currency_id)
     if from_id == to_id:
         return 1.0
-    if not table_exists(ds, 'currency_rates'):
-        return None
     as_of = (date_text or today_iso())[:10]
-
-    def _lookup(src: int, dst: int) -> Optional[float]:
-        try:
-            row = fetch_one(
-                ds,
-                'SELECT rate FROM currency_rates WHERE currency_id = ? '
-                'AND to_currency_id = ? AND valid_from <= ? '
-                'ORDER BY valid_from DESC, id DESC LIMIT 1',
-                (src, dst, as_of))
-        except Exception:  # noqa: BLE001
-            return None
-        if row and row.get('rate') not in (None, 0):
-            return float(row['rate'])
+    from meta.core.currency_convert import CurrencyRateMissing, resolve_rate_detail
+    try:
+        detail = resolve_rate_detail(
+            ds, from_id, to_id, as_of, allow_inverse=True)
+    except CurrencyRateMissing:
         return None
-
-    direct = _lookup(from_id, to_id)
-    if direct:
-        return direct
-    inverse = _lookup(to_id, from_id)
-    if inverse:
-        return round(1.0 / inverse, 10)
-    return None
+    if not detail:
+        return None
+    return float(detail['rate'])
 
 
 def allocate_document_number(ds, object_type: str, payload: Dict[str, Any],

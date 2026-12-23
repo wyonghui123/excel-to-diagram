@@ -46,16 +46,16 @@ EXTEND_COLUMNS: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ('work_location_id', 'INTEGER'),
     ),
     'absence_types': (
-        ('effective_from', 'DATE'),
-        ('effective_to', 'DATE'),
+        ('effective_from', 'DATETIME'),
+        ('effective_to', 'DATETIME'),
     ),
     'absence_reasons': (
-        ('effective_from', 'DATE'),
-        ('effective_to', 'DATE'),
+        ('effective_from', 'DATETIME'),
+        ('effective_to', 'DATETIME'),
     ),
     'attendance_punch_rules': (
-        ('effective_from', 'DATE'),
-        ('effective_to', 'DATE'),
+        ('effective_from', 'DATETIME'),
+        ('effective_to', 'DATETIME'),
     ),
 }
 
@@ -462,7 +462,7 @@ def requires_tables() -> list:
             'attendance_groups', 'attendance_punch_records',
             'absence_types', 'absence_reasons',
             'permissions', 'permission_sets', 'permission_set_permissions',
-            'permission_set_menu_permissions', 'menus']
+            'menus']
 
 
 def prerequisites() -> list:

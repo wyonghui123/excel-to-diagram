@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "entry_count": 53,
+  "entry_count": 54,
   "entries": [
     {
       "object_id": "carrier",
@@ -346,6 +346,17 @@
       "policy": "preserve_history",
       "exempt_reason": "",
       "relation_id": "purchase_order_to_supplier"
+    },
+    {
+      "object_id": "purchase_pricing_determination",
+      "table": "purchase_pricing_determinations",
+      "source_field": "supplier_party_id",
+      "target": "party",
+      "target_field": "id",
+      "enforcement": "database",
+      "policy": "redirect",
+      "exempt_reason": "",
+      "relation_id": "purchase_pricing_determination_to_supplier_party"
     },
     {
       "object_id": "qualification_holding",

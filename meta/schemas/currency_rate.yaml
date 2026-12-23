@@ -12,6 +12,8 @@
 id: currency_rate
 name: 汇率
 table_name: currency_rates
+# [B1-0c 2026-12-23] 有效期端点语义声明：取 valid_from <= d 的最新一行
+temporal_semantics: as_of_latest
 description: 汇率（单向存储：1 个源币种 = rate 个目标币种，自生效日起）
 parent_object: currency
 hierarchy:

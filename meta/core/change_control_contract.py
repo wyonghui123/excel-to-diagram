@@ -99,6 +99,11 @@ CHANGE_PAYLOAD_FIELDS: Tuple[str, ...] = (
     'source_system',
     'external_ref',
     'targets',
+    # [L23 B 2026-12-21] 不可变执行引用（由服务层经 meta/core/effect_contract 校验）
+    'execution_ref',
+    'execution_refs',
+    'parent_change_id',
+    'compensation_plan',
 )
 
 #: 计划摘要 components 项白名单（§4.3.1，禁止行内容）
@@ -363,6 +368,11 @@ def validate_change_payload(data: Any) -> Dict[str, Any]:
     targets = data.get('targets')
     if targets is not None:
         normalized['targets'] = _validate_targets(targets)
+    # 执行引用/补偿字段只做结构透传，语义校验由服务层 effect_contract 完成
+    for ref_field in ('execution_ref', 'execution_refs',
+                      'parent_change_id', 'compensation_plan'):
+        if ref_field in data and data.get(ref_field) is not None:
+            normalized[ref_field] = data.get(ref_field)
     return normalized
 
 

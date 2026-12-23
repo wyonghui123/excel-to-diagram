@@ -8,6 +8,8 @@
 id: carrier_capability
 name: 承运商能力
 table_name: carrier_capability
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 承运商 × 服务等级的能力配置（缺配置视为不可拦截）
 aspects: [audit_aspect]
 

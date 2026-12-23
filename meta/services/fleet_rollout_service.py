@@ -445,6 +445,7 @@ class FleetRolloutService:
             self._fail_step(plan, step, error_code, health_passed=False,
                             outcome=outcome)
             return
+        step_meta = self._step_meta_fields(outcome)
         self._last_health = {}
         healthy = bool(self._health_ok(step['tenant_id'], step['env']))
         health = dict(self._last_health or {
@@ -459,16 +460,19 @@ class FleetRolloutService:
             finished = _now()
             self._update_step(
                 step['id'], status='succeeded', health_json=health_json,
-                finished_at=finished, last_error_code=None)
+                finished_at=finished, last_error_code=None, **step_meta)
             target_update: Dict[str, Any] = {
                 'status': 'applied', 'finished_at': finished,
                 'rollout_step_id': step['id'],
             }
             for field in ('result_ref', 'package_deployment_id',
                           'seed_deployment_id', 'installation_id',
-                          'release_id'):
+                          'release_id', 'receipt_json'):
                 if outcome.get(field) is not None:
                     target_update[field] = outcome.get(field)
+            if step_meta.get('receipt_json') and not target_update.get(
+                    'receipt_json'):
+                target_update['receipt_json'] = step_meta['receipt_json']
             self._update_target(step.get('change_target_id'), **target_update)
             self._audit(plan['id'], 'ROLLOUT_STEP_SUCCEEDED', actor=actor,
                         change_code=(change or {}).get('change_code'),
@@ -488,9 +492,10 @@ class FleetRolloutService:
         now = _now()
         hjson = health_json or json.dumps({
             'passed': bool(health_passed), 'attempts': 1, 'checks': []})
+        step_meta = self._step_meta_fields(outcome or {})
         self._update_step(
             step['id'], status='failed', last_error_code=str(error_code)[:48],
-            health_json=hjson, finished_at=now)
+            health_json=hjson, finished_at=now, **step_meta)
         target_update: Dict[str, Any] = {
             'status': 'failed', 'finished_at': now,
             'error_code': str(error_code)[:48],
@@ -498,6 +503,13 @@ class FleetRolloutService:
                 (outcome or {}).get('error_summary') or error_code)[:500],
             'rollout_step_id': step['id'],
         }
+        for field in ('result_ref', 'package_deployment_id',
+                      'seed_deployment_id', 'installation_id',
+                      'release_id'):
+            if (outcome or {}).get(field) is not None:
+                target_update[field] = outcome.get(field)
+        if step_meta.get('receipt_json'):
+            target_update['receipt_json'] = step_meta['receipt_json']
         self._update_target(step.get('change_target_id'), **target_update)
         change = self._load_change(plan['change_request_id'])
         self._audit(plan['id'], 'ROLLOUT_STEP_FAILED', actor=None,
@@ -522,23 +534,118 @@ class FleetRolloutService:
                         change_code=(change or {}).get('change_code'),
                         extra={'step_id': step['id'],
                                'reason': error_code})
+        try:
+            from meta.core.governance_otel import record_governance_event
+            record_governance_event({
+                'event': 'rollout_health_gate_failed',
+                'change_id': (change or {}).get('change_code'),
+                'step_ref': str(step.get('id')),
+                'tenant_id': step.get('tenant_id'),
+                'env': step.get('env'),
+                'outcome': 'failed',
+                'error_code': str(error_code)[:48],
+            })
+            if auto:
+                record_governance_event({
+                    'event': 'rollout_auto_rolled_back',
+                    'change_id': (change or {}).get('change_code'),
+                    'step_ref': str(step.get('id')),
+                    'tenant_id': step.get('tenant_id'),
+                    'env': step.get('env'),
+                    'outcome': 'rolled_back',
+                    'error_code': str(error_code)[:48],
+                })
+        except Exception:  # noqa: BLE001 - 观测失败不阻断发布控制面
+            pass
+
+    @staticmethod
+    def _step_meta_fields(outcome: Mapping[str, Any]) -> Dict[str, Any]:
+        meta: Dict[str, Any] = {}
+        result_ref = str(outcome.get('result_ref') or '').strip()
+        if result_ref:
+            meta['result_ref'] = result_ref[:256]
+        receipt = outcome.get('receipt')
+        if receipt:
+            try:
+                from meta.core import effect_contract as ec
+                normalized = ec.validate_receipt(receipt)
+            except Exception:  # noqa: BLE001
+                normalized = dict(receipt)
+            meta['receipt_json'] = json.dumps(
+                normalized, ensure_ascii=False, sort_keys=True, default=str)
+        ref_json = outcome.get('execution_ref_json')
+        if ref_json:
+            meta['execution_ref_json'] = (
+                ref_json if isinstance(ref_json, str)
+                else json.dumps(ref_json, ensure_ascii=False, sort_keys=True,
+                                default=str))
+        return meta
 
     def _rollback_steps(self, plan: Mapping[str, Any], *, reason_code: str,
                         actor: Any = None, manual_reason: str = '') -> None:
         now = _now()
         steps = self._load_steps(plan['id'])
+        compensation_counts = {'compensated': 0, 'compensation_failed': 0,
+                               'restore_required': 0}
+        self._rollback_actor = actor or {}
         for step in sorted(steps, key=lambda item: int(item.get('sequence') or 0),
                            reverse=True):
             status = str(step.get('status') or 'pending')
             if status in ('succeeded', 'failed', 'running', 'paused'):
                 try:
                     rc.validate_step_transition(status, 'rolled_back')
-                    self._rollback_step(plan, step, reason=reason_code)
-                    self._update_step(
-                        step['id'], status='rolled_back', finished_at=now)
+                    outcome = self._rollback_step(
+                        plan, step, reason=reason_code)
+                    next_status = 'rolled_back'
+                    if isinstance(outcome, Mapping) and outcome.get('status'):
+                        candidate = str(outcome.get('status'))
+                        if candidate in rc.COMPENSATION_STEP_STATUSES or \
+                                candidate == 'rolled_back':
+                            next_status = candidate
+                    rc.validate_step_transition(status, next_status)
+                    step_update: Dict[str, Any] = {
+                        'status': next_status, 'finished_at': now}
+                    if isinstance(outcome, Mapping):
+                        if outcome.get('receipt'):
+                            try:
+                                from meta.core import effect_contract as ec
+                                receipt_norm = ec.validate_receipt(
+                                    outcome.get('receipt'))
+                            except Exception:  # noqa: BLE001
+                                receipt_norm = dict(outcome.get('receipt'))
+                            step_update['receipt_json'] = json.dumps(
+                                receipt_norm, ensure_ascii=False,
+                                sort_keys=True, default=str)
+                        if outcome.get('result_ref'):
+                            step_update['result_ref'] = str(
+                                outcome.get('result_ref'))[:256]
+                    self._update_step(step['id'], **step_update)
+                    target_update: Dict[str, Any] = {
+                        'status': ('rolled_back'
+                                   if next_status in ('rolled_back',
+                                                      'compensated')
+                                   else 'failed'),
+                        'finished_at': now,
+                        'error_code': (
+                            str(reason_code)[:48]
+                            if next_status in ('rolled_back', 'compensated')
+                            else str(outcome.get('error_code')
+                                     if isinstance(outcome, Mapping)
+                                     and outcome.get('error_code')
+                                     else next_status)[:48]),
+                    }
+                    if isinstance(outcome, Mapping) and outcome.get(
+                            'result_ref'):
+                        target_update['result_ref'] = str(
+                            outcome.get('result_ref'))[:256]
+                    if isinstance(outcome, Mapping) and outcome.get('receipt'):
+                        step_update_receipt = step_update.get('receipt_json')
+                        if step_update_receipt:
+                            target_update['receipt_json'] = step_update_receipt
                     self._update_target(
-                        step.get('change_target_id'), status='rolled_back',
-                        finished_at=now, error_code=str(reason_code)[:48])
+                        step.get('change_target_id'), **target_update)
+                    if next_status in compensation_counts:
+                        compensation_counts[next_status] += 1
                 except rc.FleetRolloutError:
                     continue
             elif status == 'pending':
@@ -552,50 +659,160 @@ class FleetRolloutService:
                 except rc.FleetRolloutError:
                     pass
         reason_text = manual_reason or reason_code
+        failed_comp = (compensation_counts['compensation_failed']
+                       + compensation_counts['restore_required'])
+        change = self._load_change(plan['change_request_id'])
+        if failed_comp:
+            # 补偿失败/需恢复：fail-closed 暂停并保留现场，不冒充 rolled_back
+            self._update_plan(
+                plan['id'], status='paused',
+                paused_reason=('compensation_failed: %s' % reason_text)[:500],
+                updated_at=now)
+            if change:
+                self._set_change_status(change, 'failed')
+            self._audit(plan['id'], 'ROLLOUT_ROLLBACK_INCOMPLETE', actor=actor,
+                        change_code=(change or {}).get('change_code'),
+                        extra={'reason_code': reason_code,
+                               'reason': str(reason_text)[:200],
+                               'compensation': compensation_counts})
+            self._rollback_actor = {}
+            return
         self._update_plan(
             plan['id'], status='rolled_back',
             paused_reason=str(reason_text)[:500], finished_at=now,
             updated_at=now)
-        change = self._load_change(plan['change_request_id'])
         if change:
             self._set_change_status(change, 'rolled_back')
         self._audit(plan['id'], 'ROLLOUT_ROLLED_BACK', actor=actor,
                     change_code=(change or {}).get('change_code'),
                     extra={'reason_code': reason_code,
-                           'reason': str(reason_text)[:200]})
+                           'reason': str(reason_text)[:200],
+                           'compensation': compensation_counts})
+        self._rollback_actor = {}
 
     # ------------------------------------------------------------------ 钩子
     def _execute_step(self, plan: Mapping[str, Any], step: Mapping[str, Any],
                       *, actor: Mapping[str, Any]) -> Dict[str, Any]:
-        """默认执行面适配：委托 ChangeControlService._apply_target。
+        """默认执行面：变更 ExecutionRef → adapter 真实执行（23.5）。
 
         生产/测试可注入 ``executor(plan, step)`` 覆盖（保持 step 幂等与
-        目标租户隔离由调用方保证）。
+        目标租户隔离由调用方保证）；未注入且无引用时 fail-closed。
         """
         if self._executor is not None:
             try:
                 return self._executor(plan, step, actor=actor) or {}
             except TypeError:
                 return self._executor(plan, step) or {}
-        from meta.services.change_control_service import ChangeControlService
+        from meta.core import effect_contract as ec
+        from meta.services.effect_execution_service import (
+            EffectExecutionService, parse_ref_json)
         change = self._load_change(plan['change_request_id'])
         if not change:
             raise FleetRolloutError(
                 rc.ROLLOUT_INVALID, '关联变更不存在')
-        target = {'id': step.get('change_target_id'),
-                  'tenant_id': step.get('tenant_id'),
-                  'env': step.get('env')}
-        return ChangeControlService(self.ds)._apply_target(
-            change, target, actor=dict(actor or {}))
+        target_rows = self.ds.query(
+            'SELECT * FROM {0} WHERE id = ?'.format(TARGETS_TABLE),
+            (int(step.get('change_target_id') or 0),))
+        if not target_rows:
+            raise FleetRolloutError(
+                rc.ROLLOUT_INVALID, '关联变更目标不存在')
+        target = dict(target_rows[0])
+        effect_service = EffectExecutionService(self.ds)
+        ref_row = effect_service.ref_for_target(change['id'], target['id'])
+        ref = ((ref_row or {}).get('execution_ref')
+               or parse_ref_json(target.get('execution_ref_json'))
+               or parse_ref_json(change.get('execution_ref_json')))
+        if not ref:
+            raise ec.EffectContractError(
+                ec.EFFECT_REF_REQUIRED,
+                'rollout step 缺少已固化 ExecutionRef，拒绝占位执行')
+        result = effect_service.execute(
+            change, target, ref, actor=dict(actor or {}),
+            extra={'step_id': step.get('id'),
+                   'attempt': int(step.get('attempt_count') or 0) + 1})
+        outcome = dict(result.get('outcome') or {})
+        outcome['status'] = str(result.get('status') or 'failed')
+        if result.get('receipt'):
+            outcome['receipt'] = result['receipt']
+        outcome['execution_ref_json'] = json.dumps(
+            ref, ensure_ascii=False, sort_keys=True)
+        return outcome
 
     def _rollback_step(self, plan: Mapping[str, Any],
-                       step: Mapping[str, Any], *, reason: str = '') -> None:
-        """单步回退钩子（可注入 rollback_executor；默认不写业务数据）。"""
+                       step: Mapping[str, Any], *, reason: str = ''
+                       ) -> Optional[Dict[str, Any]]:
+        """单步回退：有真实账本回执走 adapter compensate/restore（23.6）。"""
         if self._rollback_executor is not None:
             try:
-                self._rollback_executor(plan, step, reason=reason)
+                result = self._rollback_executor(plan, step, reason=reason)
             except TypeError:
-                self._rollback_executor(plan, step)
+                result = self._rollback_executor(plan, step)
+            return result if isinstance(result, Mapping) else None
+        from meta.core import effect_contract as ec
+        from meta.services import effect_execution_service as ees
+        receipt_raw = step.get('receipt_json')
+        receipt = None
+        if receipt_raw:
+            try:
+                receipt = ec.validate_receipt(json.loads(receipt_raw))
+            except Exception:  # noqa: BLE001 - 回执损坏按不可补偿
+                receipt = None
+        if not receipt and not step.get('result_ref'):
+            return None
+        if not receipt:
+            # 注入假 executor 的兼容回退（无真实回执不伪装补偿成功）
+            if self._executor is not None:
+                return None
+            return {
+                'status': 'compensation_failed',
+                'error_code': ec.EFFECT_COMPENSATION_UNAVAILABLE,
+                'result_ref': step.get('result_ref'),
+            }
+        change = self._load_change(plan['change_request_id'])
+        target_rows = self.ds.query(
+            'SELECT * FROM {0} WHERE id = ?'.format(TARGETS_TABLE),
+            (int(step.get('change_target_id') or 0),))
+        if not change or not target_rows:
+            return {
+                'status': 'restore_required',
+                'error_code': ec.EFFECT_STATUS_UNKNOWN,
+                'result_ref': step.get('result_ref'),
+            }
+        target = dict(target_rows[0])
+        effect_service = ees.EffectExecutionService(self.ds)
+        ref_row = effect_service.ref_for_target(change['id'], target['id'])
+        ref = ((ref_row or {}).get('execution_ref')
+               or ees.parse_ref_json(target.get('execution_ref_json'))
+               or ees.parse_ref_json(step.get('execution_ref_json'))
+               or ees.parse_ref_json(change.get('execution_ref_json')))
+        if not ref:
+            return {
+                'status': 'restore_required',
+                'error_code': ec.EFFECT_REF_UNRESOLVED,
+                'result_ref': step.get('result_ref'),
+            }
+        try:
+            result = effect_service.compensate(
+                change, target, ref, receipt,
+                actor=getattr(self, '_rollback_actor', None) or {},
+                extra={'compensation_change_code': change.get('change_code')})
+            outcome = dict(result.get('outcome') or {})
+            outcome['status'] = str(result.get('status') or 'compensation_failed')
+            outcome['receipt'] = result.get('receipt')
+            return outcome
+        except Exception as exc:  # noqa: BLE001 - 补偿失败 fail-closed
+            code = str(getattr(exc, 'code', None)
+                       or ec.EFFECT_COMPENSATION_UNAVAILABLE)
+            if code in (ec.EFFECT_IRREVERSIBLE_UNSUPPORTED,):
+                status = 'restore_required'
+            else:
+                status = 'compensation_failed'
+            return {
+                'status': status,
+                'error_code': code,
+                'error_summary': str(getattr(exc, 'message', None) or exc)[:500],
+                'result_ref': step.get('result_ref'),
+            }
 
     def _health_ok(self, tenant_id: Any, env: Any) -> bool:
         """健康门控：复用 package_delivery_ops 摘要/告警，异常/缺失 fail-closed。"""

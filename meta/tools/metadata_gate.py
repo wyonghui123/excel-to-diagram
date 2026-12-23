@@ -7,10 +7,7 @@
   drift_check --strict / gen_capability_matrix --check --strict /
   migration_equivalence --check / rule_model_audit --strict /
   migration_policy（版本号唯一性 + PG 覆盖口径，进程内调用）/
-  migration_lint（L1-L8 迁移质量 lint，存量走 tools/migration_lint.legacy.yaml 基线）/
-  masterdata_meta_gate（MG-01..07 主数据元数据契约）/
-  masterdata_lint（MDL/领域主数据 lint）/
-  masterdata_confirmations（MG-08 待确认台账，唯一归属）
+  migration_lint（L1-L8 迁移质量 lint，存量走 tools/migration_lint.legacy.yaml 基线）
 
 用法::
 
@@ -47,6 +44,9 @@ def _py(*args: str) -> Tuple[str, ...]:
 GATE_STEPS: Tuple[GateStep, ...] = (
     GateStep('declaration_gate', _py('-m', 'meta.tools.declaration_gate')),
     GateStep('schema_lint', _py('-m', 'meta.tools.schema_lint')),
+    # [WP4 2026-12-23] 租户声明完备性（sharing×tenancy / 唯一键租户归属 / merge 分类一致）
+    GateStep('masterdata_declaration_lint',
+             _py('-m', 'meta.tools.masterdata_lint', '--rule', 'MDL-05,MDL-06,MDL-07')),
     GateStep('sync_schema_sqlite',
              _py('-m', 'meta.tools.sync_schema', '--check',
                  '--against', 'snapshot')),
@@ -62,6 +62,8 @@ GATE_STEPS: Tuple[GateStep, ...] = (
              _py('-m', 'meta.tools.migration_equivalence', '--check')),
     GateStep('rule_model_audit',
              _py('-m', 'meta.tools.rule_model_audit', '--strict')),
+    GateStep('gate_readiness',
+             _py('-m', 'meta.tools.gate_readiness', '--phase', 'declaration')),
     GateStep('migration_policy', (), internal='migration_policy'),
     GateStep('migration_lint',
              _py(str(PROJECT_ROOT / 'tools' / 'migration_lint.py'))),
@@ -96,9 +98,11 @@ def _run_migration_policy(migrations_dir: Optional[Path] = None) -> Dict[str, An
 
 
 def _default_runner(argv: Sequence[str]) -> Dict[str, Any]:
+    # migration_equivalence 在冷缓存下需重建 fresh（全量迁移回放）再跑 upgrade；
+    # 实测总耗时可达 20+ 分钟，900s 会误杀门禁，放宽到 30 分钟。
     proc = subprocess.run(
         list(argv), cwd=str(PROJECT_ROOT), capture_output=True, text=True,
-        encoding='utf-8', errors='replace', timeout=900)
+        encoding='utf-8', errors='replace', timeout=1800)
     return {
         'returncode': proc.returncode,
         'stdout': proc.stdout,

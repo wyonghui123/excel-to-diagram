@@ -18,10 +18,14 @@ from pathlib import Path
 import yaml
 
 from meta.migrations._migration_schema import (
+    all_trigger_sqls,
     has_table,
     has_view,
     index_names,
+    rebuild_sqlite_table,
     table_columns,
+    table_info_dict,
+    trigger_exists,
 )
 
 MIGRATION_NAME = 'v650__tm_carrier_ref_convergence'
@@ -157,6 +161,35 @@ def _backfill_table(conn, table: str, id_column: str,
     return updated
 
 
+CARRIER_CAPABILITY_DDL = """CREATE TABLE __TABLE__ (
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    id INTEGER PRIMARY KEY,
+    carrier_id INTEGER,
+    carrier_name VARCHAR(80),
+    service_level VARCHAR(40) NOT NULL,
+    capability VARCHAR(40) NOT NULL,
+    effective_from DATETIME NOT NULL,
+    effective_to DATETIME,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
+    created_at DATETIME,
+    updated_at DATETIME,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
+    uid TEXT(40),
+    FOREIGN KEY (carrier_id) REFERENCES carriers(id)
+)"""
+
+
+def _normalize_carrier_capability(conn):
+    if not has_table(conn, 'carrier_capability'):
+        return
+    info = table_info_dict(conn, 'carrier_capability')
+    if not info.get('carrier_name', {}).get('notnull'):
+        return
+    if rebuild_sqlite_table(conn, 'carrier_capability', CARRIER_CAPABILITY_DDL):
+        print('  - [REBUILD] carrier_capability 对齐 carrier_name 可空定义')
+
+
 def migrate_conn(conn: sqlite3.Connection) -> bool:
     for table, column in COLUMN_ADDITIONS:
         if not has_table(conn, table):
@@ -183,6 +216,9 @@ def migrate_conn(conn: sqlite3.Connection) -> bool:
     updated += _backfill_table(
         conn, 'deliveries', 'carrier_id', 'carrier_name')
 
+    if isinstance(conn, sqlite3.Connection):
+        _normalize_carrier_capability(conn)
+
     if has_table(conn, 'carrier_capability'):
         try:
             conn.execute('DROP INDEX IF EXISTS uq_carrier_capability')
@@ -197,8 +233,27 @@ def migrate_conn(conn: sqlite3.Connection) -> bool:
             except Exception as exc:  # noqa: BLE001
                 print('  - [SKIP] 创建索引失败: %s' % exc)
 
+    triggers_before = all_trigger_sqls(conn)
     _recreate_view(conn, 'shipment.yaml', 'shipments')
     _recreate_view(conn, 'transfer_shipment.yaml', 'transfer_shipments')
+    if isinstance(conn, sqlite3.Connection):
+        from meta.migrations.v182__time_entry_labor_view import (
+            create_views as _create_labor_views,
+        )
+        _create_labor_views(conn)
+    for trigger_name, trigger_sql in triggers_before:
+        if not trigger_exists(conn, trigger_name):
+            conn.execute(trigger_sql)
+    if isinstance(conn, sqlite3.Connection) and has_view(conn, 'shipment_lines'):
+        from meta.migrations.v508__transport_fulfillment_alignment import (
+            LINE_DELETE_TRIGGER, LINE_INSERT_TRIGGER, LINE_UPDATE_TRIGGER,
+        )
+        for trigger_name, trigger_sql in (
+                ('shipment_lines_ins', LINE_INSERT_TRIGGER),
+                ('shipment_lines_upd', LINE_UPDATE_TRIGGER),
+                ('shipment_lines_del', LINE_DELETE_TRIGGER)):
+            if not trigger_exists(conn, trigger_name):
+                conn.execute(trigger_sql)
     print('  - [v615] 回填 carrier_id 行数 %d' % updated)
     return True
 

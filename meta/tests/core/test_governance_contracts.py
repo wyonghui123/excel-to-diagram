@@ -482,7 +482,145 @@ def test_agent_run_state_machine_and_vocab():
     with pytest.raises(agent.AgentGovernanceError):
         agent.validate_transition('succeeded', 'running')
     assert len(agent.AGENT_ERROR_CODES) == len(set(agent.AGENT_ERROR_CODES))
-    assert len(agent.AGENT_ERROR_CODES) == 4
+    assert all(code.startswith('AGENT_') for code in agent.AGENT_ERROR_CODES)
+    assert agent.AGENT_CREDENTIAL_EXPIRED in agent.AGENT_ERROR_CODES
+    assert agent.AGENT_DELEGATION_DENIED in agent.AGENT_ERROR_CODES
+
+
+def test_agent_credential_and_delegation_contract():
+    parent_scope = {
+        'tenants': [1], 'envs': ['staging'], 'tools': ['apply'],
+        'repos': ['main'], 'max_budget_usd': 10,
+    }
+    link = {
+        'parent_principal_id': 'svc-root',
+        'child_principal_id': 'agent-01',
+        'granted_by': 'alice',
+        'granted_by_type': 'user',
+        'scope': parent_scope,
+        'autonomy_level': 'execute_with_approval',
+        'expires_at': '2026-12-21T12:00:00Z',
+    }
+    claims = {
+        'principal_id': 'agent-01',
+        'principal_type': 'agent',
+        'credential_id': 'cred-1',
+        'run_id': 'run-1',
+        'tenant_id': 1,
+        'env': 'staging',
+        'scope': {
+            'tenants': [1], 'envs': ['staging'], 'tools': ['apply'],
+            'max_budget_usd': 5,
+        },
+        'autonomy_level': 'execute_with_approval',
+        'issued_at': '2026-12-21T10:00:00Z',
+        'expires_at': '2026-12-21T11:00:00Z',
+        'issuer': 'auth-service',
+        'delegation_chain': [link],
+    }
+    normalized = agent.validate_credential_claims(
+        claims, now='2026-12-21T10:30:00Z')
+    assert normalized['principal_id'] == 'agent-01'
+    assert normalized['credential_id'] == 'cred-1'
+    assert len(normalized['delegation_chain']) == 1
+    assert agent.scope_is_subset(
+        claims['scope'], parent_scope) is True
+    assert agent.scope_is_subset(
+        {'tenants': [2], 'envs': ['staging']}, parent_scope) is False
+
+    with pytest.raises(agent.AgentGovernanceError) as exc_info:
+        agent.validate_credential_claims(
+            claims, now='2026-12-21T11:30:00Z')
+    assert exc_info.value.code == agent.AGENT_CREDENTIAL_EXPIRED
+
+    long_ttl = dict(claims, expires_at='2026-12-21T12:00:00Z')
+    with pytest.raises(agent.AgentGovernanceError) as exc_info:
+        agent.validate_credential_claims(
+            long_ttl, now='2026-12-21T10:30:00Z')
+    assert exc_info.value.code == agent.AGENT_CREDENTIAL_INVALID
+
+    out_of_scope = dict(
+        claims, scope={'tenants': [2], 'envs': ['staging'],
+                       'tools': ['apply'], 'max_budget_usd': 5},
+        delegation_chain=[])
+    with pytest.raises(agent.AgentGovernanceError) as exc_info:
+        agent.validate_credential_claims(
+            out_of_scope, now='2026-12-21T10:30:00Z')
+    assert exc_info.value.code == agent.AGENT_SCOPE_DENIED
+
+    agent_grant = dict(link, granted_by='agent-02', granted_by_type='agent')
+    with pytest.raises(agent.AgentGovernanceError) as exc_info:
+        agent.validate_credential_claims(
+            dict(claims, delegation_chain=[agent_grant]),
+            now='2026-12-21T10:30:00Z')
+    assert exc_info.value.code == agent.AGENT_DELEGATION_DENIED
+
+    escalate_scope = dict(link, scope=dict(
+        parent_scope, tenants=[1, 2]))
+    with pytest.raises(agent.AgentGovernanceError) as exc_info:
+        agent.validate_delegation_chain(
+            [escalate_scope], parent_scope=parent_scope,
+            parent_autonomy='execute_with_approval',
+            now='2026-12-21T10:30:00Z')
+    assert exc_info.value.code == agent.AGENT_SCOPE_DENIED
+
+    escalate_autonomy = dict(link, autonomy_level='execute_bounded')
+    with pytest.raises(agent.AgentGovernanceError) as exc_info:
+        agent.validate_delegation_chain(
+            [escalate_autonomy], parent_scope=parent_scope,
+            parent_autonomy='execute_with_approval',
+            now='2026-12-21T10:30:00Z')
+    assert exc_info.value.code == agent.AGENT_DELEGATION_DENIED
+
+    tail_mismatch = dict(link, child_principal_id='agent-99')
+    with pytest.raises(agent.AgentGovernanceError) as exc_info:
+        agent.validate_credential_claims(
+            dict(claims, delegation_chain=[tail_mismatch]),
+            now='2026-12-21T10:30:00Z')
+    assert exc_info.value.code == agent.AGENT_DELEGATION_DENIED
+
+    with pytest.raises(agent.AgentGovernanceError) as exc_info:
+        agent.validate_credential_claims(
+            dict(claims, access_token='raw'), now='2026-12-21T10:30:00Z')
+    assert exc_info.value.code == agent.AGENT_CREDENTIAL_INVALID
+
+    with pytest.raises(agent.AgentGovernanceError) as exc_info:
+        agent.validate_delegation_chain(
+            [link, link, link, link],
+            now='2026-12-21T10:30:00Z')
+    assert exc_info.value.code == agent.AGENT_DELEGATION_DENIED
+
+
+def test_policy_machine_readable_fields():
+    decision = policy.evaluate_builtin(
+        {'type': 'user', 'id': 'u1'}, 'apply.extension_package',
+        {'type': 'artifact', 'artifact_status': 'verified'},
+        env='production', risk_level='medium',
+        config_version='cfg-2026.12.21')
+    assert decision['policy_version'] == decision['policy_set_version']
+    assert decision['config_version'] == 'cfg-2026.12.21'
+    assert 'obtain_approval' in decision['next_actions']
+    allowed = policy.evaluate_builtin(
+        {'type': 'user', 'id': 'u1'}, 'read.plan',
+        {'type': 'change_request'}, env='dev')
+    assert allowed['effect'] == 'allow'
+    assert allowed['next_actions'] == ()
+    assert allowed['config_version'] == policy.DEFAULT_CONFIG_VERSION
+    summary = policy.validate_summary_json({
+        'reason_codes': ['POLICY_ALLOWED'],
+        'next_actions': ['comply_with_obligations'],
+        'config_version': 'cfg-1',
+        'policy_version': 'pv-1',
+    })
+    assert summary['next_actions'] == ('comply_with_obligations',)
+    assert summary['config_version'] == 'cfg-1'
+    assert summary['policy_version'] == 'pv-1'
+    with pytest.raises(policy.PolicyDecisionError) as exc_info:
+        policy.validate_summary_json({
+            'reason_codes': ['POLICY_ALLOWED'],
+            'next_actions': ['do_magic'],
+        })
+    assert exc_info.value.code == policy.POLICY_INVALID_SUMMARY
 
 
 # ------------------------------- Flags ----------------------------------

@@ -31,8 +31,12 @@ from meta.services.master_data_merge_actions import (
     master_data_merge_reject_handler,
 )
 from meta.tests.factories.master_data_merge_fixture import (
+    clear_party_tenant,
     delete_party_relation,
+    ensure_audit_logs_tenant_column,
+    move_all_tenants,
     seed_account_for_relation,
+    seed_extra_party,
     seed_identity_role_references,
     seed_parties,
     seed_party_references,
@@ -48,6 +52,15 @@ from meta.tests.test_db_support import _AdapterCompatConnection
 import tempfile
 from pathlib import Path
 import pytest
+
+def _party_profile():
+    """party.yaml 的 master_data_profile（含 merge 声明，B1-0b）。"""
+    import yaml
+    path = Path(__file__).resolve().parents[3] / 'schemas' / 'party.yaml'
+    with open(path, encoding='utf-8') as fh:
+        data = yaml.safe_load(fh) or {}
+    return dict(data.get('master_data_profile') or {})
+
 
 def _p2_mem_conn():
     return _AdapterCompatConnection(
@@ -86,7 +99,8 @@ class MasterDataMergeTest(unittest.TestCase):
         ])
         create_audit_logs(self.conn)
         self.ds = _DS(self.conn)
-        self.meta = SimpleNamespace(table_name='parties', id='party')
+        self.meta = SimpleNamespace(table_name='parties', id='party',
+                                    master_data_profile=_party_profile())
         seed_parties(self.conn)
         seed_sales_order(self.conn, 1)
         seed_party_references(self.conn)
@@ -414,10 +428,9 @@ class MasterDataMergeTest(unittest.TestCase):
         self.assertEqual(
             self.ds.query('SELECT person_profile_id FROM employees '
                           'WHERE id = 99')[0]['person_profile_id'], 51)
-        # merged_into_party_id 列存在时写归并映射，读路径可统一解析
-        self.assertTrue(result['merged_into_recorded'])
-        self.assertEqual(self._row('uid-A')['merged_into_party_id'], 2)
-        self.assertEqual(resolve_party_id(self.ds, 1), 2)
+        # [B1-3d] 归并关系唯一载体 = uid_alias；不再写 merged_into_party_id
+        self.assertFalse(result['merged_into_recorded'])
+        self.assertIsNone(self._row('uid-A')['merged_into_party_id'])
         self.assertTrue(result['consistency']['checks']
                         ['person_profile_unique']['ok'])
 
@@ -465,6 +478,87 @@ class MasterDataMergeTest(unittest.TestCase):
             validate_merge('external_worker', 97, 98, data_source=self.ds,
                            meta_obj=meta)
         self.assertEqual(ctx.exception.code, 'MERGE_PERSON_LEVEL_REQUIRED')
+
+    # ── [B1-3 2026-12-23] fail-closed / 声明驱动 ─────────────────────────
+
+    def test_item_merge_rejected_unsupported(self):
+        meta = SimpleNamespace(table_name='items', id='item')
+        with self.assertRaises(MergeError) as ctx:
+            validate_merge('item', 1, 2, data_source=self.ds, meta_obj=meta)
+        self.assertEqual(ctx.exception.code, 'MERGE_OBJECT_UNSUPPORTED')
+        self.assertEqual(ctx.exception.status_code, 409)
+
+    def test_merge_enabled_false_declaration_rejected(self):
+        profile = _party_profile()
+        profile['merge'] = dict(profile.get('merge') or {})
+        profile['merge']['enabled'] = False
+        meta = SimpleNamespace(table_name='parties', id='party',
+                               master_data_profile=profile)
+        with self.assertRaises(MergeError) as ctx:
+            validate_merge('party', 1, 2, data_source=self.ds, meta_obj=meta)
+        self.assertEqual(ctx.exception.code, 'MERGE_OBJECT_UNSUPPORTED')
+
+    def test_tenant_unresolved_rejected_when_column_exists(self):
+        from meta.core.master_data_merge import _ensure_same_tenant
+        with self.assertRaises(MergeError) as ctx:
+            _ensure_same_tenant(self.ds, 'parties',
+                                {'tenant_id': None}, {'tenant_id': 1})
+        self.assertEqual(ctx.exception.code, 'MERGE_TENANT_UNRESOLVED')
+        self.assertEqual(ctx.exception.status_code, 409)
+        # 非租户表（无 tenant 列）行为不变：不阻断
+        _ensure_same_tenant(self.ds, 'audit_logs',
+                            {'tenant_id': None}, {'tenant_id': 1})
+
+    def test_cross_tenant_party_merge_not_found(self):
+        seed_extra_party(self.conn, 99, 'uid-X', tenant_id=2)
+        with self.assertRaises(MergeError) as ctx:
+            self._plan(1, 99)
+        self.assertEqual(ctx.exception.code, 'MERGE_TARGET_NOT_FOUND')
+
+    def test_tenant_scoped_error_propagates(self):
+        from unittest.mock import patch
+        with patch('meta.core.tenant_sql_guard.apply_tenant_scope',
+                   side_effect=RuntimeError('tenant guard down')):
+            with self.assertRaises(RuntimeError):
+                self._plan()
+
+    def test_tenant_2_merge_audit_tenant_and_consistency(self):
+        from meta.core.tenant_context import tenant_scope
+        ensure_audit_logs_tenant_column(self.conn)
+        move_all_tenants(self.conn, 2)
+        with tenant_scope(2):
+            plan = validate_merge('party', 1, 2, data_source=self.ds,
+                                  meta_obj=self.meta)
+            result = execute_merge(plan, actor='tester', data_source=self.ds,
+                                   meta_obj=self.meta)
+        audit = self.ds.query(
+            "SELECT tenant_id FROM audit_logs WHERE action='MERGE'")
+        self.assertTrue(audit)
+        self.assertEqual(int(audit[0]['tenant_id']), 2)
+        self.assertTrue(result['consistency']['checks']['audit_trail']['ok'])
+
+    def test_reference_migration_reads_declaration(self):
+        profile = _party_profile()
+        profile['merge'] = dict(profile.get('merge') or {})
+        profile['merge']['references'] = [
+            item for item in profile['merge']['references']
+            if item.get('table') != 'party_tax_registrations'
+        ]
+        meta = SimpleNamespace(table_name='parties', id='party',
+                               master_data_profile=profile)
+        plan = validate_merge('party', 1, 2, data_source=self.ds, meta_obj=meta)
+        result = execute_merge(plan, actor='tester', data_source=self.ds,
+                               meta_obj=meta)
+        # 声明中移除的表不迁移（证明运行时读声明而非代码常量）
+        self.assertNotIn('party_tax_registrations',
+                         result['reference_migration']['tables'])
+        self.assertEqual(
+            self.ds.query('SELECT party_id FROM party_tax_registrations')[0]
+            ['party_id'], 1)
+        # 声明中保留的表照常迁移
+        self.assertEqual(
+            self.ds.query('SELECT party_id FROM party_addresses')[0]
+            ['party_id'], 2)
 
 
 if __name__ == '__main__':

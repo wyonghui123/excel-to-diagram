@@ -7,6 +7,8 @@
 id: org_entity_version
 name: 组织历史版本
 table_name: org_entity_versions
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 tenancy: tenant
 description: 组织实体历史版本（append-only；生效区间半开且不重叠）
 display_name_field: id

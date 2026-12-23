@@ -1,0 +1,117 @@
+# -*- coding: utf-8 -*-
+"""WP4 元数据声明完备性 lint（MDL-05/06/07）正反例测试。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+from meta.tools.masterdata_lint import run_lint
+
+pytestmark = pytest.mark.unit
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def _write_baseline(root: Path):
+    cfg = root / 'meta' / 'config'
+    cfg.mkdir(parents=True, exist_ok=True)
+    (cfg / 'masterdata_baselines.yaml').write_text(
+        'version: 1\n'
+        f'gate: []\nhardcode: []\nlint: []\nseed: []\n',
+        encoding='utf-8')
+
+
+def _write_schema(root: Path, name: str, data: dict):
+    _write_baseline(root)
+    schema_dir = root / 'meta' / 'schemas'
+    schema_dir.mkdir(parents=True, exist_ok=True)
+    (schema_dir / name).write_text(
+        yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding='utf-8')
+
+
+def _issue_messages(report):
+    return [i.get('message', '') for i in report.get('issues', [])]
+
+
+def test_real_repo_mdl05_06_07_pass():
+    for rule_id in ('MDL-05', 'MDL-06', 'MDL-07'):
+        report = run_lint(ROOT, rule_id=rule_id)
+        assert report['ok'] is True, (rule_id, _issue_messages(report))
+
+
+def test_mdl05_shared_with_tenant_and_exempt_tenant(tmp_path):
+    _write_schema(tmp_path, 'bad_platform.yaml', {
+        'id': 'bad_platform', 'table_name': 'bad_platform', 'tenancy': 'platform',
+        'tenancy_reason': 'demo',
+        'master_data_profile': {'kind': 'core', 'sharing': 'tenant'},
+    })
+    _write_schema(tmp_path, 'bad_tenant.yaml', {
+        'id': 'bad_tenant', 'table_name': 'bad_tenant', 'tenancy': 'tenant',
+        'master_data_profile': {'kind': 'core', 'sharing': 'shared'},
+    })
+    report = run_lint(tmp_path, rule_id='MDL-05')
+    assert report['ok'] is False
+    messages = ' '.join(_issue_messages(report))
+    assert 'bad_platform' in messages and 'bad_tenant' in messages
+
+
+def _minimal_ddl(root: Path, extra_sql: str = ''):
+    (root / 'meta' / 'schemas' / 'generated_schema.sql').write_text(
+        'CREATE TABLE IF NOT EXISTS demo_widgets (\n'
+        '  id INTEGER PRIMARY KEY,\n'
+        '  tenant_id INTEGER NOT NULL DEFAULT 1,\n'
+        '  code TEXT NOT NULL\n'
+        ');\n' + extra_sql, encoding='utf-8')
+
+
+def test_mdl06_unique_missing_tenant_id_fails_and_with_tenant_passes(tmp_path):
+    _write_schema(tmp_path, 'demo_widgets.yaml', {
+        'id': 'demo_widgets', 'table_name': 'demo_widgets', 'tenancy': 'tenant',
+        'fields': [
+            {'id': 'id', 'db_column': 'id', 'type': 'integer', 'unique': True},
+            {'id': 'code', 'db_column': 'code', 'type': 'string', 'unique': True},
+        ],
+    })
+    _minimal_ddl(tmp_path, 'CREATE UNIQUE INDEX idx_demo_code ON demo_widgets(code);\n')
+    bad = run_lint(tmp_path, rule_id='MDL-06')
+    assert bad['ok'] is False
+    assert 'tenant_id' in ' '.join(_issue_messages(bad))
+
+    _minimal_ddl(tmp_path, 'CREATE UNIQUE INDEX idx_demo_code ON demo_widgets(tenant_id, code);\n')
+    good = run_lint(tmp_path, rule_id='MDL-06')
+    assert good['ok'] is True, _issue_messages(good)
+
+
+def test_mdl06_business_key_missing_tenant_unique_fails(tmp_path):
+    _write_schema(tmp_path, 'demo_widgets.yaml', {
+        'id': 'demo_widgets', 'table_name': 'demo_widgets', 'tenancy': 'tenant',
+        'semantics': {'business_key': ['code']},
+        'master_data_profile': {'kind': 'core', 'sharing': 'tenant'},
+        'fields': [{'id': 'code', 'db_column': 'code', 'type': 'string'}],
+    })
+    _minimal_ddl(tmp_path)
+    report = run_lint(tmp_path, rule_id='MDL-06')
+    assert report['ok'] is False
+    assert 'business_key' in ' '.join(_issue_messages(report))
+
+
+def test_mdl07_merge_cross_classification_fails(tmp_path):
+    _write_schema(tmp_path, 'tenant_src.yaml', {
+        'id': 'tenant_src', 'table_name': 'tenant_src', 'tenancy': 'tenant',
+        'master_data_profile': {
+            'kind': 'core', 'sharing': 'tenant',
+            'merge': {
+                'enabled': True,
+                'references': [{'table': 'platform_tgt', 'column': 'src_id'}],
+            },
+        },
+    })
+    _write_schema(tmp_path, 'platform_tgt.yaml', {
+        'id': 'platform_tgt', 'table_name': 'platform_tgt', 'tenancy': 'platform',
+        'tenancy_reason': 'demo',
+    })
+    report = run_lint(tmp_path, rule_id='MDL-07')
+    assert report['ok'] is False
+    assert 'platform_tgt' in ' '.join(_issue_messages(report))

@@ -13,6 +13,8 @@
 id: benefit_rate
 name: 福利费率
 table_name: benefit_rates
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 福利费率（按计划 / 选项 / 生效期版本化的缴费规则）
 display_name_field: plan_id
 tenancy: tenant

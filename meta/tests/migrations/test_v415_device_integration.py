@@ -216,3 +216,23 @@ def test_rollback_removes_seeds_keeps_tables(tmp_path):
     # 旧数据不受影响
     assert _query(db_path, "SELECT COUNT(*) FROM reason_codes "
                            "WHERE scope='production' AND code='SCRAP_X'")[0][0] == 1
+
+# --- P2 PG 兼容（批 69）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
+import pytest as _p2_pytest
+
+
+@_p2_pytest.fixture(scope='session', autouse=True)
+def _p2_bind_pg_seed_session(request, tmp_path_factory):
+    from meta.core import db_backends as _p2_db
+    if _p2_db.resolve_test_backend() != _p2_db.BACKEND_PG:
+        yield
+        return
+    from meta.tests import test_db_support as _p2_tds
+    seed = request.getfixturevalue('platform_migrated_seed')
+    _p2_tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
+    from meta.core.tenant_context import tenant_scope
+    try:
+        with tenant_scope(1):
+            yield
+    finally:
+        _p2_tds.release_session_env()

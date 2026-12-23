@@ -38,8 +38,12 @@ CONFLICT_TABLE = 'org_kind_backfill_conflicts'
 CLASS_INDEX = 'idx_org_classification'
 
 ORG_COLUMNS = (
-    ('org_kind', "VARCHAR(32) NOT NULL DEFAULT 'operating_unit'"),
-    ('org_subtype', "VARCHAR(32) NOT NULL DEFAULT 'department'"),
+    ('org_kind',
+     "VARCHAR(32) NOT NULL DEFAULT 'operating_unit' "
+     "CHECK (org_kind IN ('legal_entity', 'operating_unit', 'team', 'hcm_org'))"),
+    ('org_subtype',
+     "VARCHAR(32) NOT NULL DEFAULT 'department' "
+     "CHECK (org_subtype IN ('company', 'division', 'department', 'business_unit', 'other', 'team'))"),
 )
 
 

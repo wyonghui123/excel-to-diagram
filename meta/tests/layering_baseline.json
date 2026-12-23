@@ -452,6 +452,7 @@
           "^location(?!_fulfillment_profile$)",
           "^address_derive",
           "^master_data_",
+          "^seed_manifest",
           "^owner_transfer_",
           "^territory_",
           "^salesperson_",

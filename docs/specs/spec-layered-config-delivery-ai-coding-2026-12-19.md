@@ -709,8 +709,9 @@ apply（`seed-apply` 审批 fail-closed、显式 revert 双审批、业务键幂
   受支持）；弃用窗口 `validate_deprecation_window`（必填字段/日期区间/窗口天数/过期标记）；
   feature flag 词表 `RELEASE_FEATURE_FLAGS`（默认全部关闭）：`ENABLE_EXTENSION_PACKAGE_INSTALL_RUNTIME`、
   `ENABLE_SEED_RUNTIME_TRACK`、`ENABLE_RELEASE_TRAIN_GATES`、`ENABLE_CHANGE_CONTROL_PLANE`、`ENABLE_FLEET_ROLLOUT`、
-  `ENABLE_PACKAGE_REGISTRY`、`ENABLE_AGENT_GOVERNANCE`（后四项控制面开关语义见
-  `spec-saas-transport-agent-governance-2026-12-20.md` §5.6，词表 owner 仍为本契约）；`validate_release_train` 总校验；
+  `ENABLE_PACKAGE_REGISTRY`、`ENABLE_AGENT_GOVERNANCE`、`ENABLE_LEGACY_EXECUTION_PAYLOAD`
+  （后四项控制面开关语义见 `spec-saas-transport-agent-governance-2026-12-20.md` §5.6；
+  `ENABLE_LEGACY_EXECUTION_PAYLOAD` 为 L23 B 旧 execution_payload 兼容过渡开关，默认关闭，词表 owner 仍为本契约）；`validate_release_train` 总校验；
 - feature flag 运行时：`meta/schemas/feature_flag_overrides.yaml`（runtime-managed，`RUNTIME_MANAGED_TABLES` 登记）+
   `v631__feature_flag_overrides.py`（`feature_flag_overrides` 表，唯一键 `flag_name`，SQLite/PG/回滚）；
   `feature_flags.py` 增加 `resolve_release_flag/resolve_release_flags/load_feature_flag_overrides`（默认关闭、

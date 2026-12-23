@@ -30,6 +30,11 @@ import sqlglot
 from sqlglot import exp
 
 from meta.core.tenancy import TENANT_SCOPED_TABLES
+from meta.core.tenant_errors import (
+    TenantContextMissingError,
+    TenantEnforcementError,
+    TenantRewriteError,
+)
 from meta.core.tenant_sql_guard import has_tenant_column
 
 logger = logging.getLogger(__name__)
@@ -66,16 +71,8 @@ if os.environ.get('TENANT_SQL_REWRITE_STATS'):
 
 
 
-class TenantEnforcementError(BaseException):
-    """租户强制隔离错误基类：继承 BaseException，避免被 ``except Exception`` 吞掉。"""
-
-
-class TenantRewriteError(TenantEnforcementError):
-    """SQL 无法安全改写（解析失败 / 多语句 / 未登记表 / INSERT 无列名等）。"""
-
-
-class TenantContextMissingError(TenantEnforcementError):
-    """enforce 模式下缺少租户值。"""
+# TenantEnforcementError / TenantRewriteError / TenantContextMissingError 定义在
+# meta.core.tenant_errors（SSOT），此处导入并保持旧导入路径可用。
 
 
 # 快速判断是否可能涉及租户表；命中才进入解析器。

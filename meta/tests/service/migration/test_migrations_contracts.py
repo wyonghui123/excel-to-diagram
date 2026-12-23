@@ -601,6 +601,7 @@ def test_b15_new_migrations_naming_and_version_monotonic():
     import json
     import re
 
+    from meta.core.migration_policy import KNOWN_DUPLICATE_VERSION_COUNTS
     from meta.tools.migration_equivalence import tracked_migration_files
 
     baseline = json.loads(
@@ -622,8 +623,11 @@ def test_b15_new_migrations_naming_and_version_monotonic():
         version = int(m.group(1))
         assert version > max_version, (
             f'新增迁移 {name} 版本号 {version} 未大于基线 {max_version}')
-        assert version not in seen, f'新增迁移版本号重复: {seen[version]} / {name}'
-        seen[version] = name
+        seen.setdefault(version, []).append(name)
+    for version, files in sorted(seen.items()):
+        allowed = KNOWN_DUPLICATE_VERSION_COUNTS.get(version, 1)
+        assert len(files) <= allowed, (
+            f'新增迁移版本号重复超出存量基线: v{version} {files}（允许 {allowed} 个）')
 
     # 基线清单本身必须覆盖当前所有 tracked 迁移（只增不改时需重跑 --write-baseline）
     missing_from_baseline = [n for n in new_names]

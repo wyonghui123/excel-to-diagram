@@ -53,7 +53,18 @@ def test_policy_decision_append_only_and_persist_false(db):
         persist=False)
     assert preview['id'] is None
     assert preview['effect'] == 'require_approval'
+    assert preview['policy_version'] == policy.BUILTIN_POLICY_SET_VERSION
+    assert preview['config_version'] == policy.DEFAULT_CONFIG_VERSION
+    assert preview['next_actions'] == ['obtain_approval']
     assert _count(db, 'governance_policy_decisions') == 0
+
+    configured = svc.evaluate(
+        {'type': 'user', 'id': 'alice', 'status': 'active'},
+        'apply.extension_package', {'type': 'change_request'},
+        tenant_id=101, env='production', risk_level='medium', target_count=1,
+        persist=False, config_version='cfg-2026.12.21')
+    assert configured['config_version'] == 'cfg-2026.12.21'
+    assert configured['policy_version'] == policy.BUILTIN_POLICY_SET_VERSION
 
     first = svc.evaluate(
         {'type': 'user', 'id': 'alice', 'status': 'active'},
@@ -157,12 +168,14 @@ def test_expire_stale_and_quorum_evaluation(db):
         })
     approval_id = submitted['approval_request']['id']
     approvals = ApprovalService(db.ds)
-    approvals.decide(approval_id, actor_id='bob', decision='approve')
+    approvals.decide(approval_id, actor_id='bob', decision='approve',
+                     actor_roles=['release_approver'])
     quorum = approvals.evaluate_quorum(approval_id)
     assert quorum['approve_count'] == 1
     assert quorum['quorum_met'] is False
     assert quorum['status'] == 'pending'
-    approvals.decide(approval_id, actor_id='carol', decision='approve')
+    approvals.decide(approval_id, actor_id='carol', decision='approve',
+                     actor_roles=['release_approver'])
     quorum = approvals.evaluate_quorum(approval_id)
     assert quorum['approve_count'] == 2
     assert quorum['quorum_met'] is True
@@ -183,7 +196,8 @@ def test_reject_decision_and_list_filters(db):
     approval_id = submitted['approval_request']['id']
     approvals = ApprovalService(db.ds)
     decided = approvals.decide(
-        approval_id, actor_id='bob', decision='reject', comment='no')
+        approval_id, actor_id='bob', decision='reject', comment='no',
+        actor_roles=['release_approver'])
     assert decided['approval_status'] == 'rejected'
     assert decided['change_status'] == 'rejected'
     listed = approvals.list_requests(
@@ -195,6 +209,100 @@ def test_reject_decision_and_list_filters(db):
         approvals.list_requests(status='bogus')
     with pytest.raises(ApprovalPolicyError):
         approvals.get_request(approval_id, tenant_id=999)
+
+
+def test_approver_role_and_directory_validation(tmp_path):
+    from meta.core.datasource import get_data_source
+    ds = get_data_source('sqlite', database=str(tmp_path / 'dir.db'))
+    ds.execute('CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+               'username TEXT, status TEXT)')
+    ds.execute('CREATE TABLE permission_sets (id INTEGER PRIMARY KEY, '
+               'code TEXT, is_active INTEGER DEFAULT 1)')
+    ds.execute('CREATE TABLE permissions (id INTEGER PRIMARY KEY, code TEXT)')
+    ds.execute('CREATE TABLE permission_set_permissions ('
+               'id INTEGER PRIMARY KEY AUTOINCREMENT, permission_set_id INTEGER, '
+               'permission_id INTEGER, granted INTEGER DEFAULT 1)')
+    ds.execute('CREATE TABLE user_permission_sets ('
+               'id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, '
+               'permission_set_id INTEGER)')
+    ds.execute("INSERT INTO users (id, username, status) VALUES "
+               "(1, 'no_perm', 'active'), (2, 'approver', 'active'), "
+               "(3, 'inactive_approver', 'disabled')")
+    ds.execute("INSERT INTO permissions (id, code) VALUES (1, 'governance:approve')")
+    ds.execute("INSERT INTO permission_sets (id, code) VALUES "
+               "(1, 'release_approver')")
+    ds.execute('INSERT INTO permission_set_permissions '
+               '(permission_set_id, permission_id, granted) VALUES (1, 1, 1)')
+    ds.execute('INSERT INTO user_permission_sets (user_id, permission_set_id) '
+               'VALUES (2, 1), (3, 1)')
+    approvals = ApprovalService(ds)
+
+    with pytest.raises(ApprovalPolicyError) as exc_info:
+        approvals._validate_approver_authority('ghost', '')
+    assert exc_info.value.code == approval.APPROVAL_INVALID
+    with pytest.raises(ApprovalPolicyError):
+        approvals._validate_approver_authority('no_perm', '')
+    with pytest.raises(ApprovalPolicyError):
+        approvals._validate_approver_authority('inactive_approver', '')
+    with pytest.raises(ApprovalPolicyError):
+        approvals._validate_approver_authority('approver', ['viewer'])
+    roles = approvals._validate_approver_authority('approver', '')
+    assert 'governance:approve' in roles and 'release_approver' in roles
+    assert approvals._validate_approver_authority(
+        'bob', ['*']) == ('*',)
+
+
+def test_approval_progress_and_next_actions(db):
+    _created, submitted = _submitted(db, title='progress case')
+    approval_id = submitted['approval_request']['id']
+    approvals = ApprovalService(db.ds)
+    view = approvals.get_request(approval_id)
+    progress = view['approval_progress']
+    assert progress['remaining_approvals'] == 1
+    assert progress['expired'] is False
+    assert 'quorum_not_met' in progress['blocking_reasons']
+    assert 'collect_1_more_human_approval(s)' in progress[
+        'supplementary_requirements']
+    assert progress['pending_approver']['eligible_role'] == 'release_approver'
+    assert progress['pending_approver']['required_permission'] == 'governance:approve'
+    assert progress['pending_approver']['agent_forbidden'] is True
+    assert 'obtain_approval' in view['next_actions']
+    decided = approvals.decide(
+        approval_id, actor_id='bob', decision='approve',
+        actor_roles=['release_approver'])
+    assert decided['approval_status'] == 'approved'
+    assert decided['approval']['next_actions'] == ['execute_change']
+    assert decided['approval_progress']['quorum_met'] is True
+
+
+def test_run_expire_stale_batch_idempotent_and_alert_shape(db):
+    _c1, s1 = _submitted(db, title='expire batch 1')
+    _c2, s2 = _submitted(db, title='expire batch 2')
+    approvals = ApprovalService(db.ds)
+    first = approvals.run_expire_stale(
+        now='2099-01-01T00:00:00+00:00', tenant_id=101, env='production')
+    assert first['ok'] is True
+    assert set([s1['approval_request']['id'], s2['approval_request']['id']]
+               ).issubset(set(first['expired_ids']))
+    assert first['expired_count'] == len(first['expired_ids'])
+    assert len(first['alerts']) == first['expired_count']
+    assert first['alerts'][0]['id'] == 'approval_expired'
+    assert {'id', 'severity', 'summary'}.issubset(first['alerts'][0].keys())
+    second = approvals.run_expire_stale(
+        now='2099-01-01T00:00:00+00:00', tenant_id=101, env='production')
+    assert second['ok'] is True and second['expired_count'] == 0
+    assert second['alerts'] == []
+
+    def _boom(**kwargs):
+        raise RuntimeError('db locked')
+
+    approvals.expire_stale = _boom
+    failed = approvals.run_expire_stale(now='2099-01-01T00:00:00+00:00')
+    assert failed['ok'] is False
+    assert failed['error'] == 'db locked'
+    assert failed['alerts'][0]['id'] == 'approval_expire_failed'
+    assert failed['alerts'][0]['severity'] == 'critical'
+
 
 # --- P2 PG 兼容（批 60）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest

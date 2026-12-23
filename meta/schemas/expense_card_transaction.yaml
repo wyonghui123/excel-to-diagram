@@ -8,6 +8,10 @@ description: 公司卡消费流水（幂等导入、匹配、认领、争议）
 aspects: [audit_aspect]
 tenancy: tenant
 
+document:
+  state_field: status
+  number_field: transaction_ref
+
 authorization:
   check: true
   permissions:

@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-23 16:20:46.165962
+-- 生成时间: 2026-12-23 22:48:58.246673
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -3049,9 +3049,9 @@ CREATE TABLE IF NOT EXISTS control_parameter_defs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code VARCHAR(60) NOT NULL,
     name VARCHAR(100) NOT NULL,
-    domain VARCHAR(200) NOT NULL DEFAULT 'sales' CHECK (domain IN ('sales', 'procurement', 'inventory', 'tolerance', 'platform', 'demand', 'billing', 'document', 'hcm')),
+    domain VARCHAR(200) NOT NULL DEFAULT 'sales' CHECK (domain IN ('sales', 'procurement', 'inventory', 'tolerance', 'platform', 'demand', 'billing', 'document', 'hcm', 'finance')),
     value_type VARCHAR(200) NOT NULL DEFAULT 'string' CHECK (value_type IN ('bool', 'enum', 'int', 'decimal', 'number', 'string', 'ref')),
-    enum_type_id INTEGER,
+    enum_type_id VARCHAR(200),
     target_bo VARCHAR(60),
     tolerance_direction VARCHAR(20) CHECK (tolerance_direction IN ('over', 'under', 'both')),
     tolerance_basis VARCHAR(20) CHECK (tolerance_basis IN ('percent', 'absolute')),
@@ -9800,7 +9800,11 @@ CREATE TABLE IF NOT EXISTS purchase_pricing_determinations (
     status VARCHAR(200) NOT NULL DEFAULT 'active',
     description TEXT,
     created_at DATETIME,
-    updated_at DATETIME
+    updated_at DATETIME,
+    FOREIGN KEY (purchase_org_id) REFERENCES orgs(id),
+    FOREIGN KEY (document_type_id) REFERENCES type_definitions(id),
+    FOREIGN KEY (supplier_party_id) REFERENCES parties(id),
+    FOREIGN KEY (rate_table_id) REFERENCES rate_tables(id)
 )
 
 -- 资质品类: 供应商资质范围品类（参考主数据）
@@ -16426,6 +16430,7 @@ CREATE INDEX IF NOT EXISTS idx_external_rate_sources_name ON external_rate_sourc
 CREATE INDEX IF NOT EXISTS idx_external_rate_sources_tenant ON external_rate_sources(tenant_id)
 
 -- Indexes for 外部人员
+CREATE INDEX IF NOT EXISTS idx_external_workers_user_id ON external_workers(user_id)
 CREATE UNIQUE INDEX IF NOT EXISTS uq_external_worker_no ON external_workers(tenant_id, external_worker_no)
 CREATE INDEX IF NOT EXISTS idx_external_worker_supplier ON external_workers(supplier_party_id)
 CREATE INDEX IF NOT EXISTS idx_external_worker_person ON external_workers(person_id)
@@ -17828,6 +17833,7 @@ CREATE INDEX IF NOT EXISTS idx_po_schedule_location ON purchase_order_schedules(
 CREATE INDEX IF NOT EXISTS idx_purchase_order_schedules_tenant ON purchase_order_schedules(tenant_id)
 
 -- Indexes for 采购定价确定规则
+CREATE INDEX IF NOT EXISTS idx_purchase_pricing_determinations_rate_table_id ON purchase_pricing_determinations(rate_table_id)
 CREATE INDEX IF NOT EXISTS idx_purchase_pricing_determinations_name ON purchase_pricing_determinations(name)
 CREATE INDEX IF NOT EXISTS idx_purchase_pricing_determinations_seq ON purchase_pricing_determinations(seq)
 

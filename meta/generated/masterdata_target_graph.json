@@ -7602,6 +7602,46 @@
     },
     {
       "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "purchase_pricing_determination_to_document_type",
+      "source": "purchase_pricing_determination",
+      "target": "type_definition",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "purchase_pricing_determination_to_purchase_org",
+      "source": "purchase_pricing_determination",
+      "target": "org",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "purchase_pricing_determination_to_rate_table",
+      "source": "purchase_pricing_determination",
+      "target": "rate_table",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
+      "enforcement": "database",
+      "evidence_snapshot": false,
+      "reference_kind": "",
+      "relation": "purchase_pricing_determination_to_supplier_party",
+      "source": "purchase_pricing_determination",
+      "target": "party",
+      "window": ""
+    },
+    {
+      "cardinality": "N:1",
       "enforcement": "application",
       "evidence_snapshot": false,
       "reference_kind": "",
@@ -13509,7 +13549,25 @@
     {
       "category": "business_config",
       "classification": "unclassified",
+      "object": "doc_flow_lookup",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "business_config",
+      "classification": "unclassified",
       "object": "doc_flow_rule",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "business_config",
+      "classification": "unclassified",
+      "object": "doc_flow_rule_revision",
       "owner": "",
       "readonly": false,
       "role": "",
@@ -14068,6 +14126,15 @@
       "category": "business_config",
       "classification": "unclassified",
       "object": "governance_change_requests",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "business_config",
+      "classification": "unclassified",
+      "object": "governance_execution_refs",
       "owner": "",
       "readonly": false,
       "role": "",
@@ -16399,6 +16466,15 @@
       "category": "business_config",
       "classification": "unclassified",
       "object": "seed_deployments",
+      "owner": "",
+      "readonly": false,
+      "role": "",
+      "write_owner": ""
+    },
+    {
+      "category": "business_config",
+      "classification": "unclassified",
+      "object": "seed_manifest_batches",
       "owner": "",
       "readonly": false,
       "role": "",

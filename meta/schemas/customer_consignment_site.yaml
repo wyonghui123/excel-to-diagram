@@ -11,6 +11,8 @@
 id: customer_consignment_site
 name: 客户寄售地点
 table_name: customer_consignment_sites
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 客户寄售地点（客户现场库存位置映射；locations 表结构不变）
 display_name_field: code
 aspects: [audit_aspect]

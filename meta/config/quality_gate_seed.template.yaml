@@ -1,0 +1,71 @@
+# 质量门禁初始化种子清单（L23 23.8/23.9）
+# 说明：这是业务主数据确认前的模板（status: draft 不允许 --apply）。
+# 确认后由业务/主数据 owner 填真实值并改为 status: confirmed，再执行：
+#   python -m meta.tools.quality_gate_seed --input <file> --db <meta.db> --json
+#   python -m meta.tools.quality_gate_seed --input <file> --db <meta.db> --apply --json
+schema_version: '1.0'
+status: draft
+
+# 跨域前置：category / site 表当前 schema 未建，工具会在 --apply 时明确阻断。
+categories:
+  - code: QC-CAT-001
+    name: 示例检验类别
+sites:
+  - code: QC-SITE-001
+    name: 示例检验地点
+
+# 供应商资质真源归供应商域；这里仅登记投影初始化行（owner 确认后应用）。
+supplier_qualifications:
+  - relation_id: 1
+    category_id: 1
+    org_id: 1
+    site_id: 1
+    decision: approved
+    status: active
+    valid_from: '2026-01-01'
+    valid_to: '2027-12-31'
+    conditions: ''
+    next_review_at: '2026-12-01'
+    evidence_ref: ''
+
+party_relations:
+  - role: vendor
+    party1_id: 10
+    party2_id: 20
+
+equipment:
+  - equipment_no: QC-EQ-001
+    equipment_name: 示例检验设备
+    equipment_kind: INSPECTION
+    status: active
+
+equipment_calibration_specs:
+  - spec_no: QC-SPEC-001
+    equipment_id: 1
+    equipment_kind: null
+    cycle_value: 12
+    cycle_unit: month
+    first_due_days: 30
+    standard_ref: JJG
+    method: verification
+    tolerance: '±1%'
+    is_required: 1
+    status: active
+    note: ''
+
+equipment_calibrations:
+  - calibration_no: QC-CAL-001
+    equipment_id: 1
+    calibration_spec_id: 1
+    calibrated_at: '2026-01-01'
+    next_due_at: '2027-01-01'
+    result: pass
+    certificate_no: CERT-DEMO
+    agency: 示例计量机构
+    standard_ref: JJG
+    method: verification
+    performed_by: demo
+    environment: 20C
+    status: active
+    evidence_ref: ''
+    note: ''

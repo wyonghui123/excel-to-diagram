@@ -292,8 +292,7 @@ def migrate_conn(conn: sqlite3.Connection) -> bool:
 
 def requires_tables() -> list:
     return ['items', 'rate_tables', 'permissions', 'permission_sets',
-            'permission_set_permissions', 'permission_set_menu_permissions',
-            'menus']
+            'permission_set_permissions', 'menus']
 
 
 def prerequisites() -> list:

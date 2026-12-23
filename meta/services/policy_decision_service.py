@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -97,6 +98,28 @@ class PolicyDecisionService:
             self._ds = _meta_db()
         return self._ds
 
+    def _emit(self, result: Mapping[str, Any], started: float) -> None:
+        try:
+            from meta.core.governance_otel import record_governance_event
+            reasons = list(result.get('reason_codes') or ())
+            record_governance_event({
+                'event': 'policy_decision',
+                'change_id': result.get('change_request_id'),
+                'tenant_id': result.get('tenant_id'),
+                'env': result.get('env'),
+                'agent_id': (
+                    result.get('subject_id')
+                    if str(result.get('subject_type') or '') == 'agent'
+                    else None),
+                'outcome': result.get('effect'),
+                'error_code': (
+                    reasons[0] if result.get('effect') == 'deny'
+                    and reasons else None),
+                'policy_version': result.get('policy_version'),
+            }, duration_ms=(time.perf_counter() - started) * 1000)
+        except Exception:  # noqa: BLE001 - 观测失败不阻断策略决策
+            pass
+
     def evaluate(
         self,
         subject: Any,
@@ -110,8 +133,10 @@ class PolicyDecisionService:
         change_request_id: Optional[int] = None,
         persist: bool = True,
         now: Any = None,
+        config_version: Optional[str] = None,
     ) -> Dict[str, Any]:
         """评估受治理动作并落库决策日志；返回含 decision_code/effect 的结果。"""
+        started = time.perf_counter()
         subject_fields = _subject_fields(subject)
         resource_fields = _resource_fields(resource)
         action_name = _action_name(action)
@@ -121,14 +146,18 @@ class PolicyDecisionService:
                 'reason_codes': (policy.POLICY_INPUT_INVALID,),
                 'engine': 'builtin',
                 'policy_set_version': policy.BUILTIN_POLICY_SET_VERSION,
+                'policy_version': policy.BUILTIN_POLICY_SET_VERSION,
+                'config_version': str(
+                    config_version or policy.DEFAULT_CONFIG_VERSION),
                 'risk_level': 'low',
                 'obligations': {},
                 'input_summary': {},
+                'next_actions': ('fix_reason',),
             }
         else:
             decision = policy.evaluate_builtin(
                 subject, action, resource, env=env, risk_level=risk_level,
-                target_count=target_count)
+                target_count=target_count, config_version=config_version)
         effect = str(decision.get('effect') or 'deny')
         if effect not in policy.EFFECTS:
             decision = policy.engine_unavailable_decision()
@@ -139,6 +168,9 @@ class PolicyDecisionService:
                 'reason_codes': list(decision.get('reason_codes') or ()),
                 'obligations': dict(decision.get('obligations') or {}),
                 'input_summary': dict(decision.get('input_summary') or {}),
+                'policy_version': decision.get('policy_version'),
+                'config_version': decision.get('config_version'),
+                'next_actions': list(decision.get('next_actions') or ()),
             })
         except PolicyDecisionError:
             decision = policy.engine_unavailable_decision()
@@ -147,6 +179,10 @@ class PolicyDecisionService:
                 'reason_codes': (policy.POLICY_ENGINE_UNAVAILABLE,),
                 'obligations': {},
                 'input_summary': {},
+                'policy_version': policy.BUILTIN_POLICY_SET_VERSION,
+                'config_version': str(
+                    config_version or policy.DEFAULT_CONFIG_VERSION),
+                'next_actions': ('contact_admin',),
             }
         now_iso = str(now or _utc_now())
         hash_value = _input_hash(
@@ -174,10 +210,14 @@ class PolicyDecisionService:
             'policy_set_version': str(
                 decision.get('policy_set_version')
                 or policy.BUILTIN_POLICY_SET_VERSION),
+            'policy_version': summary['policy_version'],
+            'config_version': summary['config_version'],
+            'next_actions': list(summary['next_actions']),
             'engine': str(decision.get('engine') or 'builtin'),
             'evaluated_at': now_iso,
         }
         if not persist:
+            self._emit(result, started)
             return result
         row: Dict[str, Any] = {
             'decision_code': decision_code,
@@ -208,6 +248,7 @@ class PolicyDecisionService:
                 '策略决策落库失败: %s' % exc) from exc
         result['id'] = decision_id
         self._audit(result)
+        self._emit(result, started)
         return result
 
     def _audit(self, result: Mapping[str, Any]) -> None:
@@ -227,6 +268,10 @@ class PolicyDecisionService:
                     'action': result.get('action'),
                     'tenant_id': result.get('tenant_id'),
                     'env': result.get('env'),
+                    'policy_version': result.get('policy_version'),
+                    'config_version': result.get('config_version'),
+                    'next_actions': list(
+                        result.get('next_actions') or ()),
                 })
         except Exception:  # noqa: BLE001 - 审计失败不阻断业务
             pass

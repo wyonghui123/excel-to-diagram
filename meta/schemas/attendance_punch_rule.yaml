@@ -16,6 +16,8 @@
 id: attendance_punch_rule
 name: 打卡规则
 table_name: attendance_punch_rules
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 description: 打卡方式、接受窗口、取整、宽限与补签限额配置
 display_name_field: name
 aspects: [audit_aspect]

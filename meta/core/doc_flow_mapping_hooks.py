@@ -21,7 +21,10 @@ logger = logging.getLogger(__name__)
 
 #: 字段级错误码（与导入错误同一套结构：field / code / message）
 ERROR_TRANSFORM = "TRANSFORM_ERROR"
-ERROR_LOOKUP_NOT_FOUND = "LOOKUP_NOT_FOUND"
+#: L25 S3 / spec §4.4：码表缺失/未命中统一错误码（details 带 lookup_code/source_value）
+ERROR_LOOKUP_MISSING = "DOC_FLOW_LOOKUP_MISSING"
+#: 兼容旧引用名
+ERROR_LOOKUP_NOT_FOUND = ERROR_LOOKUP_MISSING
 
 
 class DocFlowMappingHooks:
@@ -84,9 +87,15 @@ class DocFlowMappingHooks:
 
     # ---------------------------------------------------------------- lookup
     def lookup_map(self, lookup_code: str) -> Dict[str, str]:
-        """载入整张码表（进程内按实例缓存；码表是小配置表）。"""
-        if lookup_code in self._lookup_cache:
-            return self._lookup_cache[lookup_code]
+        """载入整张码表（按 租户+code 缓存；租户覆盖由 store 解析）。"""
+        try:
+            from meta.core.tenant_context import current_tenant_id
+            tenant_id = int(current_tenant_id() or 0)
+        except Exception:  # noqa: BLE001
+            tenant_id = 0
+        cache_key = (tenant_id, lookup_code)
+        if cache_key in self._lookup_cache:
+            return self._lookup_cache[cache_key]
         mapping: Dict[str, str] = {}
         if self._ds is not None and lookup_code:
             try:
@@ -95,7 +104,7 @@ class DocFlowMappingHooks:
             except Exception as exc:  # noqa: BLE001 - 码表缺失不阻断派生
                 logger.warning("[DocFlow] 码表载入失败 %s: %s", lookup_code, exc)
                 mapping = {}
-        self._lookup_cache[lookup_code] = mapping
+        self._lookup_cache[cache_key] = mapping
         return mapping
 
     def resolve_lookup(self, lookup_code: str,
@@ -112,9 +121,12 @@ class DocFlowMappingHooks:
         """单字段码表转换：未命中返回 ``(None, 错误)``，命中返回 ``(目标值, None)``。"""
         resolved = self.resolve_lookup(lookup_code, source_value)
         if resolved is None:
+            key = "" if source_value is None else str(source_value)
             return None, {
                 "field": target_field,
-                "code": ERROR_LOOKUP_NOT_FOUND,
+                "code": ERROR_LOOKUP_MISSING,
                 "message": "码表 %s 未找到值 %r" % (lookup_code, source_value),
+                "details": {"lookup_code": str(lookup_code),
+                            "source_value": key},
             }
         return resolved, None

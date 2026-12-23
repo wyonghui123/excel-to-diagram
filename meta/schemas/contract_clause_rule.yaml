@@ -13,6 +13,8 @@
 id: contract_clause_rule
 name: 合同条款规则
 table_name: contract_clause_rules
+# [B1-0c 2026-12-23] 有效期端点语义声明：半开区间 [effective_from, effective_to)
+temporal_semantics: half_open
 tenancy: tenant
 description: 合同条款触发规则（租户级：平台种子 tenant 0 + 租户覆盖 tenant N）
 display_name_field: rule_key

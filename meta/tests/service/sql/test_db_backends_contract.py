@@ -95,7 +95,8 @@ def test_validate_registry_rejects_missing_required_capability(monkeypatch):
 def test_pg_profile_defaults_is_derived_alias_not_second_declaration():
     registry_defaults = dict(db.BACKEND_PROFILES[db.BACKEND_PG].env_defaults)
     assert registry_defaults["TENANT_REQUIRE_CONTEXT"] == "1"
-    assert registry_defaults["TENANT_SQL_REWRITE"] == "off"
+    assert registry_defaults["TENANT_SQL_REWRITE"] == "shadow"
+    assert registry_defaults["TENANT_GUARD_STRICT"] == "1"
 
     assert pg_rls.PG_PROFILE_DEFAULTS == registry_defaults
     assert pg_rls.pg_profile_env() == registry_defaults
