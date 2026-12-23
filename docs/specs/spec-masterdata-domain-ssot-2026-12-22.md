@@ -286,12 +286,12 @@
 - 为所有指向 location 的角色关系补 `target_constraint`（基线 65 条关系 0 约束，按 location_domain.yaml role profile 全量收口；附录 A.1 之外由 lint 输出）；
 - 统一 address / party_address 路径，禁止新增第三套地址主数据（细化：location.address_id 仅 site；见细化规格 D-IPL-12/LOC-REL-06）。
 
-**P1-3 引用目标治理**
+**P1-3 引用目标治理**（细化规格：[spec-masterdata-target-dependency-2026-12-23.md](spec-masterdata-target-dependency-2026-12-23.md)）
 - 对附录 A.3 的 10 类 master-like 目标逐项落定：纳入主数据/参考目录（使用 `master_data_onboard --reason ...`）或登记豁免；
 - 为 `org_legal_entity` 类型视图、`key_schema` 等系统对象补只读/不可写声明；
 - 完成 `category` / `site` 语义对象的最终处置。
 
-### P2：反向交易依赖清理与历史字段收口
+### P2：反向交易依赖清理与历史字段收口（细化规格：[spec-masterdata-target-dependency-2026-12-23.md](spec-masterdata-target-dependency-2026-12-23.md)）
 
 - 按 MD-DEP-02 逐项反转或降级 6 条主数据→交易关系；涉及 API/DB 变更需走兼容双读/双写窗口与迁移校验。
 - 清除角色对象复制身份字段的写入入口，改为服务投影；如保留快照，补 snapshot 规范与失效逻辑。
