@@ -4,6 +4,7 @@ table_name: domains
 description: 领域是业务领域的顶层分类，代表一个业务领域。领域下包含多个子领域。
 display_name_field: name
 parent_object: version
+bounded_context: platform_product_line
 aspects:
 - hierarchy_aspect
 - audit_aspect

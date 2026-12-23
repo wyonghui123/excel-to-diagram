@@ -143,8 +143,6 @@ ui_view_config:
         position: 91
         importance: low
         sortable: true
-    pageSize: 20
-    selectable: true
   detail:
     facets:
       - title: 基本信息

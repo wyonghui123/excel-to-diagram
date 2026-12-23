@@ -169,7 +169,6 @@ ui_view_config:
         importance: low
         sortable: true
         defaultVisible: false
-    pageSize: 20
     selectable: true
 
   detail:

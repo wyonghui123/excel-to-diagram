@@ -343,6 +343,7 @@ fields:
       clearable: true
 
   - id: supplier_site_id
+    reference_profile: supplier_site
     name: 供应商地点
     type: integer
     db_column: supplier_site_id

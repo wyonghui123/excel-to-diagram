@@ -190,6 +190,7 @@ fields:
 
   # 空 = 连锁全局码；非空 = 该门店/仓专用码（I-35）
   - id: location_id
+    reference_profile: store
     name: 适用门店
     type: integer
     db_column: location_id

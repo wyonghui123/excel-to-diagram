@@ -124,6 +124,7 @@ fields:
         display_field: name
 
   - id: location_id
+    reference_profile: stock_tree
     name: 库位
     type: integer
     db_column: location_id

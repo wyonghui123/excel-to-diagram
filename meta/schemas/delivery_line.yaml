@@ -389,6 +389,7 @@ fields:
       meaning: 包装类型
 
   - id: putaway_location_id
+    reference_profile: stock_node
     name: 上架库位
     type: integer
     db_column: putaway_location_id
@@ -484,6 +485,14 @@ relations:
     source_field: delivery_id
     target_field: id
     cardinality: N:1
+  - id: delivery_line_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: putaway_location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
 
 ui_view_config:
   skip_auto_menu: true

@@ -92,6 +92,7 @@ fields:
       primary_key: true
 
   - id: store_id
+    reference_profile: store
     name: 退款门店
     type: integer
     db_column: store_id
@@ -137,6 +138,7 @@ fields:
       multiple: false
 
   - id: original_store_id
+    reference_profile: store
     name: 原交易门店
     type: integer
     db_column: original_store_id

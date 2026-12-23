@@ -4,6 +4,7 @@ table_name: sub_domains
 description: 子领域是从属于领域的二级业务分类。
 display_name_field: name
 parent_object: domain
+bounded_context: platform_product_line
 aspects:
 - hierarchy_aspect
 - audit_aspect

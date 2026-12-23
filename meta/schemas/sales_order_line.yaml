@@ -739,6 +739,7 @@ fields:
       widget: date
 
   - id: plant_location_id
+    reference_profile: plant
     name: 发货点
     type: integer
     db_column: plant_location_id
@@ -758,9 +759,6 @@ fields:
         display_field: name
         code_field: code
         apply_target_permissions: true
-        value_filter:
-          location_type: site
-          status: active
       behavior:
         multiple: false
         validation: true

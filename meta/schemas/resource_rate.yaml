@@ -285,6 +285,7 @@ fields:
       clearable: true
 
   - id: location_id
+    reference_profile: workplace
     name: 适用地点
     type: integer
     db_column: location_id

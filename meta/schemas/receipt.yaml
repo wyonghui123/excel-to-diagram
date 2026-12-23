@@ -528,6 +528,7 @@ fields:
       readonly: true
 
   - id: deliver_to_location_id
+    reference_profile: delivery_destination
     name: 收货地点
     type: integer
     db_column: deliver_to_location_id

@@ -1,0 +1,67 @@
+# [ITEM-LOC P0-1 2026-12-23] 位置域引用 profile 单一真源（policy-only）
+#
+# 单一事实分工（D-IPL-17）：
+#   · profile 的 field + values 形状只在本文件定义一次；
+#   · schema 字段/关系只写引用名（reference_profile / target_constraint 必须命中已注册 profile）；
+#   · 守卫 / lint / value_help / 数据审计全部经 meta/core/reference_contract.py 统一解析。
+# 依据: docs/specs/spec-item-product-boundary-location-2026-12-23.md §4.1 / §4.5
+version: 1
+
+profiles:
+  # ---- 业务角色（role）----
+  site:             {category: role, field: location_type, values: [site]}
+  store:            {category: role, field: warehouse_role, values: [store]}
+  store_dc:         {category: role, field: warehouse_role, values: [store, dc]}
+  plant:            {category: role, field: warehouse_role, values: [plant]}
+  supplier_site:    {category: role, field: location_type, values: [supplier_site]}
+  transit:          {category: role, field: location_type, values: [transit]}
+  # ---- 库存/WMS 能力（capability）----
+  facility:         {category: capability, field: location_type, values: [warehouse]}
+  warehouse:        {category: capability, field: location_type, values: [warehouse]}
+  stock_node:       {category: capability, field: location_type, values: [warehouse, zone, bin]}
+  stock_tree:       {category: capability, field: location_type, values: [site, warehouse, zone, bin]}
+  zone_or_bin:      {category: capability, field: location_type, values: [zone, bin]}
+  zone_bin:         {category: capability, field: location_type, values: [zone, bin]}
+  bin:              {category: capability, field: location_type, values: [bin]}
+  # ---- 空间拓扑（topology）----
+  tree_parent:      {category: topology, field: location_type, values: [site, warehouse, zone]}
+  site_or_warehouse: {category: topology, field: location_type, values: [site, warehouse]}
+  # ---- 用途（usage）----
+  delivery_destination: {category: usage, field: location_type, values: [site, warehouse]}
+  dispatch_origin:  {category: usage, field: location_type, values: [site, warehouse]}
+  workplace:        {category: usage, field: location_type, values: [site, warehouse]}
+  site_or_zone:     {category: usage, field: location_type, values: [site, zone]}
+  install_target:   {category: usage, field: location_type, values: [site, zone]}
+  serial_tracked:   {category: usage, field: location_type, values: [site, warehouse, zone, bin, supplier_site, transit]}
+  any_location:     {category: usage, field: location_type, values: [site, warehouse, zone, bin, supplier_site, transit]}
+
+# 父树合法性（由通用声明式守卫 hierarchy_parent_rules 执行，字段经 reference_profile=tree_parent 引用）
+hierarchy_parent_rules:
+  field_profile: tree_parent
+  parent_field: parent_id
+  allowed_parent_types:
+    site: [site]
+    warehouse: [site]
+    zone: [warehouse]
+    bin: [warehouse, zone]
+    supplier_site: [site]
+    transit: [site]
+  allow_root: [site, supplier_site, transit]
+  forbid_self_parent: true
+
+# 对象级条件约束（由通用声明式守卫 condition_profile 执行）
+condition_profiles:
+  fulfillment_single_node:
+    kind: unique_scope
+    object: fulfillment_order_line
+    field: location_id
+    scope_fields: [fulfillment_order_id]
+    message: 一条履约行只能有一个非空 location_id，多地点必须拆行
+  equipment_installation_serials_allowed:
+    kind: target_flag
+    object: equipment_installation
+    field: location_id
+    target_object: location
+    flag_field: serials_allowed
+    flag_value: true
+    message: 安装目标位置必须允许挂设备（location.serials_allowed=true，仅 site/zone）

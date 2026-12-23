@@ -2697,6 +2697,15 @@ def parse_field(data: Dict[str, Any], included_from: str = "") -> MetaField:
     field_value_help = parse_value_help(data)
     if not field_value_help:
         field_value_help = _infer_value_help_from_field(data, ui_annotation)
+    # [ITEM-LOC P1 2026-12-23] location 引用候选过滤由 reference_profile 派生（单一事实，
+    # 不在 value_help 重复写 filter；非条件 profile 覆盖旧 filter 字符串）。
+    if (field_value_help is not None and data.get("reference_profile")
+            and getattr(field_value_help, "source", None) is not None
+            and getattr(field_value_help.source, "target_bo", "") == "location"):
+        from meta.core import reference_contract as _rc
+        derived = _rc.value_filter_for_ref(data.get("reference_profile"))
+        if derived:
+            field_value_help.source.value_filter = derived
 
     is_computed = data.get("computed", False)
     if not is_computed and isinstance(semantics_data, dict):
@@ -2777,6 +2786,9 @@ def parse_field(data: Dict[str, Any], included_from: str = "") -> MetaField:
         relation_exempt_reason=str(data.get("relation_exempt_reason") or ""),
         relation_exempt_owner=str(data.get("relation_exempt_owner") or ""),
         relation_exempt_expiry=str(data.get("relation_exempt_expiry") or ""),
+        reference_profile=data.get("reference_profile"),
+        allowed_when=(data.get("allowed_when")
+                      if isinstance(data.get("allowed_when"), dict) else {}),
     )
 
 
@@ -4272,6 +4284,7 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         master_data_profile=parse_master_data_profile(
             data.get("master_data_profile"), str(data.get("id", "") or ""),
             source_file),
+        bounded_context=str(data.get("bounded_context") or ""),
         ui_view_config=ui_view_config,
         ui_view_configs=ui_view_configs,
         # [C9 2026-11-21] 按钮声明（ui_detail_derivation 消费，派生 detail.actions）

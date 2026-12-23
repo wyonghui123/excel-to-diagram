@@ -74,6 +74,7 @@ fields:
     nullable: true
 
   - id: ship_from_location_id
+    reference_profile: dispatch_origin
     name: 发货库位
     type: integer
     db_column: from_location_id

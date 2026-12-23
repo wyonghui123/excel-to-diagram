@@ -262,6 +262,8 @@ fields:
       fieldGroupPosition: 50
 
   - id: work_location_id
+    snapshot_source: {object: location, field: id, via: work_location_id, sync: snapshot}
+    reference_profile: workplace
     name: 工作站点
     type: integer
     db_column: work_location_id
@@ -778,6 +780,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 归属组织引用（可空；真外键）
+  - id: attendance_punch_record_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: work_location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
 
 ui_view_config:
   skip_auto_menu: true

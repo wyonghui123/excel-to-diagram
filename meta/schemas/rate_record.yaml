@@ -340,9 +340,7 @@ fields:
       widget: number
 
   - id: ship_to_location_id
-    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
+    reference_profile: delivery_destination
     name: 到货位置
     type: integer
     db_column: ship_to_location_id
@@ -363,8 +361,6 @@ fields:
         display_field: name
         code_field: code
         apply_target_permissions: true
-        value_filter:
-          status: active
       behavior:
         multiple: false
         validation: true
@@ -608,7 +604,15 @@ indexes:
   - fields: [status]
     name: idx_rate_record_status
 
-relations: []
+relations:
+  - id: rate_record_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: ship_to_location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
 
 ui_view_config:
   showChangeHistory: true

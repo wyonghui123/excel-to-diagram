@@ -38,6 +38,7 @@ fields:
       primary_key: true
 
   - id: location_id
+    reference_profile: store
     name: 门店
     type: integer
     db_column: location_id

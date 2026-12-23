@@ -265,6 +265,7 @@ fields:
       meaning: 发出方（客户 / 供应商 / 内部组织）
 
   - id: from_location_id
+    reference_profile: stock_node
     name: 发出库位
     type: integer
     db_column: from_location_id
@@ -281,6 +282,7 @@ fields:
       meaning: 接收方
 
   - id: to_location_id
+    reference_profile: stock_node
     name: 接收库位
     type: integer
     db_column: to_location_id
@@ -676,6 +678,7 @@ fields:
       meaning: 在途段处理方式（none / memo / inventory）
 
   - id: transit_location_id
+    reference_profile: transit
     name: 在途库位
     type: integer
     db_column: transit_location_id
@@ -807,6 +810,30 @@ relations:
     target_field: id
     cardinality: N:1
     description: 承运商主数据引用（可空）
+  - id: delivery_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: from_location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+  - id: delivery_to_location_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: to_location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+  - id: delivery_transit_location_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: transit_location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
 
 guards:
   - name: carrier_ref_consistent

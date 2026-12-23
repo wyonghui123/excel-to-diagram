@@ -204,6 +204,7 @@ fields:
       fieldGroup: 授权与连接
       fieldGroupPosition: 20
   - id: default_location_id
+    reference_profile: warehouse
     name: 默认履约点
     type: integer
     db_column: default_location_id
@@ -237,6 +238,7 @@ fields:
       fieldGroup: 履约配置
       fieldGroupPosition: 30
   - id: default_return_location_id
+    reference_profile: warehouse
     name: 默认退货仓
     type: integer
     db_column: default_return_location_id

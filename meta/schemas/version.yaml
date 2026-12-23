@@ -9,6 +9,7 @@ name: 产品版本
 table_name: versions
 description: 产品版本是产品线的软件版本，如 v1.0、2024-Q4 等。每个版本包含独立的领域模型数据。
 display_name_field: name
+bounded_context: platform_product_line
 parent_object: product
 # [CHANGED 2026-06-13] 移除 naming_aspect - version 不需要独立的 code 字段
 # 原因：
@@ -99,9 +100,7 @@ semantics:
 # ────────────────────────────────────────────
 # Aspect 引用
 # ────────────────────────────────────────────
-# [CHANGED 2026-06-13] 移除 naming_aspect - 与第20行保持一致
-# 注意：此处的 aspects 会覆盖第20行的配置，因此需要包含完整的列表
-aspects: [audit_aspect, owner_aspect]
+# [CHANGED 2026-06-13] 移除 naming_aspect - 见顶部 aspects
 
 # ────────────────────────────────────────────
 # 审计配置
@@ -248,6 +247,7 @@ fields:
     name: 产品编码
     type: string
     description: 所属产品编码
+    snapshot_source: {object: product, field: code, via: product_code, sync: snapshot}
     semantics:
       meaning: 产品编码，用于跨环境数据迁移
       business_key: true
@@ -448,11 +448,13 @@ relations:
     name: 归属产品
     type: parent_child
     target: product
+    source_field: product_id
+    target_field: id
     cardinality: "N:1"
     description: 版本归属的产品线
     semantics:
       meaning: 版本与产品线的层级关系
-    enforcement: virtual
+    enforcement: application
 
   - id: version_to_domains
     name: 包含领域

@@ -4,6 +4,7 @@ table_name: business_objects
 description: 业务对象是领域模型的核心实体，代表业务领域中的重要的事物或概念。业务对象之间可以有各种关系。
 display_name_field: name
 parent_object: service_module
+bounded_context: platform_product_line
 aspects:
 - hierarchy_aspect
 - audit_aspect

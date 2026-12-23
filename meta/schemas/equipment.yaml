@@ -383,9 +383,8 @@ fields:
 
   # 投影字段：只由安装服务在同一事务回写，表单只读
   - id: location_id
-    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
+    projection_source: {canonical_object: equipment_installation, canonical_field: location_id, writer: EquipmentService}
+    reference_profile: site_or_zone
     name: 当前安装位置
     type: integer
     db_column: location_id
@@ -1744,3 +1743,11 @@ relations:
     cardinality: N:1
     enforcement: application
     description: 归属组织（orgs.id；组织相关引用，application 不新增 DB FK）
+  - id: equipment_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application

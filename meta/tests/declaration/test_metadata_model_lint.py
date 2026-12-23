@@ -59,8 +59,8 @@ def test_exemptions_are_explicit_with_reason():
     exemptions = result["exemptions"]
     assert result["summary"]["exemptions"]["L-M4"] == 9
     assert result["summary"]["exemptions"]["L-M5"] == 3
-    assert result["summary"]["exemptions"]["L-M8"] == 11
-    assert len(exemptions) == 23
+    assert result["summary"]["exemptions"]["L-M8"] == 10
+    assert len(exemptions) == 22
     assert all(str(item.get("reason") or "").strip() for item in exemptions)
 
 

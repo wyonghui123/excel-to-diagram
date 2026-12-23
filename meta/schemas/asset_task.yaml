@@ -126,6 +126,8 @@ fields:
       fieldGroupPosition: 10
 
   - id: from_location_id
+    snapshot_source: {object: location, field: id, via: from_location_id, sync: snapshot}
+    reference_profile: stock_node
     name: 原位置
     type: integer
     db_column: from_location_id
@@ -142,6 +144,8 @@ fields:
       fieldGroupPosition: 10
 
   - id: to_location_id
+    snapshot_source: {object: location, field: id, via: to_location_id, sync: snapshot}
+    reference_profile: stock_node
     name: 目标位置
     type: integer
     db_column: to_location_id
@@ -241,3 +245,21 @@ ui_view_config:
       - title: 概览
         fields: [id, task_id, equipment_id, asset_action, from_location_id,
                  to_location_id, from_custodian, to_custodian, created_at]
+
+relations:
+  - id: asset_task_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: from_location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+  - id: asset_task_to_location_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: to_location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application

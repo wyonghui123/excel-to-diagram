@@ -284,6 +284,7 @@ fields:
       fieldGroupPosition: 25
 
   - id: home_location_id
+    reference_profile: store
     name: 归属门店
     type: integer
     db_column: home_location_id

@@ -109,6 +109,7 @@ fields:
       fieldGroupPosition: 10
 
   - id: location_id
+    reference_profile: site_or_zone
     name: 安装位置
     type: integer
     db_column: location_id
@@ -128,8 +129,6 @@ fields:
         display_field: name
         code_field: code
         apply_target_permissions: true
-        value_filter:
-          location_type: [site, zone]
       behavior:
         multiple: false
         validation: true
@@ -491,3 +490,13 @@ ui_view_config:
         label: 执行
         type: fields
         fields: [installed_by, dismantled_by, work_order_id, source_type, reason_code, note]
+
+relations:
+  - id: equipment_installation_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application

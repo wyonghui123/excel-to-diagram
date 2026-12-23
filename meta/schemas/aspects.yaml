@@ -216,6 +216,7 @@ hierarchy_aspect:
       name: 产品编码
       type: string
       description: 所属产品编码
+      snapshot_source: {object: product, field: code, via: product_code, sync: snapshot}
       semantics:
         meaning: 产品编码，用于跨环境数据迁移
         business_key: true

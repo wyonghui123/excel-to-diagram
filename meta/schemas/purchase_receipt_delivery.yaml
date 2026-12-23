@@ -134,6 +134,7 @@ fields:
     nullable: true
 
   - id: deliver_to_location_id
+    reference_profile: delivery_destination
     name: 收货库位
     type: integer
     db_column: to_location_id

@@ -242,6 +242,7 @@ fields:
       widget: input
 
   - id: location_id
+    reference_profile: stock_node
     name: 库位
     type: integer
     db_column: location_id
@@ -378,3 +379,13 @@ audit:
       - updated_at
       # [P4-6] 派生回写列：处置数量由处置动作触发
       - qty_dispositioned
+
+relations:
+  - id: case_line_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application

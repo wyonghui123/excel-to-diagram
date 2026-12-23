@@ -294,6 +294,7 @@ fields:
 
   # 单节点约束：一条履约行只能有一个非空 location_id；多地点必须拆行
   - id: location_id
+    reference_profile: warehouse
     name: 履约地点
     type: integer
     db_column: location_id

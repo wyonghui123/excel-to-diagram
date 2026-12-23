@@ -626,6 +626,11 @@ class MetaField:
     relation_exempt_reason: str = ""
     relation_exempt_owner: str = ""
     relation_exempt_expiry: str = ""
+    # [ITEM-LOC 2026-12-23] 多态引用 profile 引用名（string 或 {profile, when}）；
+    # 约束形状只在 meta/config/location_domain.yaml 定义，字段只引用不复制。
+    reference_profile: Any = None
+    # [ITEM-LOC 2026-12-23] 字段合法条件 {field, value|values|exists}
+    allowed_when: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -1395,6 +1400,9 @@ class MetaObject:
     # [EM-P0-1 2026-12-18] 主数据治理画像（只读治理元数据，不改写 bo_category /
     # is_master_data() 能力语义；范围/词表见 meta/config/masterdata_scope.yaml）。
     master_data_profile: Dict[str, Any] = field(default_factory=dict)
+    # [ITEM-LOC 2026-12-23] 有界上下文标记（如 platform_product_line），
+    # 用于元数据推导边界，不维护平行对象白名单。
+    bounded_context: str = ""
 
     # [OMC-M0 2026-12-22] 对象级生命周期声明（元数据规范 §12 M3）：
     # {status: active|dual_read|legacy_readonly|frozen|retired, replacement, removal_gate, owner}

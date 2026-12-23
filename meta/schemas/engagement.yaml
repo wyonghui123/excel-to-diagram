@@ -185,6 +185,7 @@ fields:
       widget: date
 
   - id: location_id
+    reference_profile: workplace
     name: 工作地点
     type: integer
     db_column: location_id
@@ -368,7 +369,15 @@ indexes:
   - fields: [supplier_party_id, status]
     name: idx_engagement_supplier_status
 
-relations: []
+relations:
+  - id: engagement_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
 
 states:
   - {code: draft, label: "草稿", category: initial, seq: 1}

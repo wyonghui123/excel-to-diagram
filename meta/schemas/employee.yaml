@@ -279,6 +279,7 @@ fields:
       writer: EmployeeService
       mode: projection
   - id: location_id
+    reference_profile: workplace
     name: 工作地点
     type: integer
     db_column: location_id

@@ -7,9 +7,9 @@
 id: product
 name: 产品线
 table_name: products
-description: 产品线是业务系统的顶层分类，代表一个独立的产品或产品系列。一个产品线可以包含多个版本。
+description: 产品线是业务系统的顶层分类，代表一个独立的产品或产品系列，非可售物品，物品见 item。一个产品线可以包含多个版本。
 display_name_field: name
-aspects: [audit_aspect, owner_aspect, naming_aspect]
+bounded_context: platform_product_line
 
 # [P5-T1 2026-07-20] 资源类型声明 (Spec §3.6.1 / §4.5.1)
 # 4 种类型: independent | association | subordinate | hierarchy
@@ -60,15 +60,14 @@ import_export:
 # 语义标注
 # ────────────────────────────────────────────
 semantics:
-  meaning: 业务系统或产品线的顶层分类
+  meaning: 产品线是业务系统的顶层分类，非可售物品，物品见 item
   business_key: true
   display_name: true
   category: core_entity
   hierarchy_level: 1
   aliases:
-    - 产品
-    - Product
     - 产品线
+    - Product Line
   custom:
     color_coding: primary
     icon: product
@@ -205,7 +204,6 @@ ui_view_config:
         position: 91
         importance: low
         sortable: true
-    pageSize: 20
     selectable: true
   detail:
     facets:

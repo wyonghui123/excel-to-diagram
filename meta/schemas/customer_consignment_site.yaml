@@ -136,6 +136,7 @@ fields:
       multiple: false
 
   - id: location_id
+    reference_profile: site
     name: 库位
     type: integer
     db_column: location_id

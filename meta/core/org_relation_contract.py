@@ -534,7 +534,8 @@ def validate_org_relations(schemas: Mapping[str, Mapping],
                                 path='fields.%s.snapshot_source.via' % fid,
                                 message='snapshot_source.via 字段不存在于源对象: %s' % via_field.strip()))
                 if (fid.endswith('_id') or 'manager' in fid or 'legal' in fid) \
-                        and not _is_valid_exemption(field):
+                        and not _is_valid_exemption(field) \
+                        and not _field_relations(schema, fid):
                     issues.append(issue(
                         'ORG-REL-03', object=oid, field=fid,
                         message='快照字段 %s 必须声明精确 relation_exempt_*（owner/expiry/具体理由）' % fid))

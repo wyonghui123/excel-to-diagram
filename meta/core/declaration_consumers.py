@@ -246,6 +246,45 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.relation_contract.validate_relation_local',
         'meta.core.exemption_registry.validate_registry',
     ),
+    # [ITEM-LOC 2026-12-23] 字段多态位置引用 profile / 条件允许 / 条件形状
+    'field.reference_profile': (
+        'meta.core.yaml_loader.parse_field',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.core.location_domain.resolve_ref',
+        'meta.core.item_location_contract.validate_item_location',
+    ),
+    'field.allowed_when': (
+        'meta.core.yaml_loader.parse_field',
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.core.guard_registry.field_allowed_when',
+        'meta.core.interceptors.declarative_guard_interceptor',
+    ),
+    'reference_profile.profile': (
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.core.location_domain.normalize_ref',
+        'meta.core.location_domain.resolve_ref',
+    ),
+    'reference_profile.when': (
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.core.location_domain.match_condition',
+        'meta.core.item_location_contract.validate_item_location',
+    ),
+    'field_condition.field': (
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.core.location_domain.match_condition',
+    ),
+    'field_condition.value': (
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.core.location_domain.match_condition',
+    ),
+    'field_condition.values': (
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.core.location_domain.match_condition',
+    ),
+    'field_condition.exists': (
+        'meta.core.declaration_schema.validate_declaration',
+        'meta.core.location_domain.match_condition',
+    ),
 
     # ── seeds（种子声明）─────────────────────────────────────────────
     'seeds': ('meta.core.seed_declaration.load_declarations',),

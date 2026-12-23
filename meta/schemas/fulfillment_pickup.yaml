@@ -130,6 +130,7 @@ fields:
       widget: select
 
   - id: pickup_location_id
+    reference_profile: store
     name: 提货点
     type: integer
     db_column: pickup_location_id

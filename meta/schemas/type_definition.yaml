@@ -577,6 +577,7 @@ fields:
       visible_when: "scope_bo == 'delivery' and level == 'header'"
 
   - id: transit_location_id
+    reference_profile: transit
     name: 在途库位
     type: integer
     db_column: transit_location_id
@@ -779,6 +780,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 类型的取号规则引用（可空）
+  - id: type_definition_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: transit_location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
 
 ui_view_config:
   # 菜单由 v110__type_definition_menu.py 显式声明，避免自动菜单产生孤儿行

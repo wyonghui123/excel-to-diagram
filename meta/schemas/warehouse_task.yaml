@@ -74,6 +74,7 @@ fields:
       fieldGroupPosition: 20
 
   - id: from_location_id
+    reference_profile: stock_node
     name: 源库位
     type: integer
     db_column: from_location_id
@@ -93,6 +94,7 @@ fields:
       fieldGroupPosition: 10
 
   - id: to_location_id
+    reference_profile: stock_node
     name: 目标库位
     type: integer
     db_column: to_location_id
@@ -365,3 +367,21 @@ ui_view_config:
         fields: [task_id, work_area_id, from_location_id, to_location_id, item_id,
                  uom_id, qty, base_qty, batch_id, stock_status, hu_id,
                  reservation_id, wave_id, wave_line_id, created_at]
+
+relations:
+  - id: warehouse_task_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: from_location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+  - id: warehouse_task_to_location_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: to_location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application

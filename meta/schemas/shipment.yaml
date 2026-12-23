@@ -298,6 +298,7 @@ fields:
       clearable: true
 
   - id: ship_from_location_id
+    reference_profile: stock_node
     name: 发货库位
     type: integer
     db_column: ship_from_location_id

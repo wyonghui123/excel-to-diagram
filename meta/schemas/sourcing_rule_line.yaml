@@ -139,6 +139,7 @@ fields:
       clearable: true
 
   - id: source_location_id
+    reference_profile: stock_node
     name: 来源位置
     type: integer
     db_column: source_location_id

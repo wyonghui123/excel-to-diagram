@@ -106,6 +106,7 @@ fields:
       fieldGroupPosition: 10
 
   - id: shop_id
+    reference_profile: store
     name: 归属门店
     type: integer
     db_column: shop_id

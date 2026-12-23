@@ -100,7 +100,6 @@ ui_view_config:
         position: 6
         importance: low
         sortable: true
-    pageSize: 20
   detail:
     facets:
       - title: 基本信息

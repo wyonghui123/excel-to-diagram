@@ -111,7 +111,6 @@ deletion_policy:
     - table: org_unit
       foreign_key: security_org_id
       message: 该安全组织仍被人事组织映射引用，请先调整映射后再删除
-      message: 该组织被销售订单引用（销售组织），请先处理订单后再删除
   # [2026-10-22 补漏] org_functions 建表时未建到 orgs 的外键 ⇒ 删除组织不会清理职能行，
   #   会留下孤儿职能。而 party_internal 视图谓词是 EXISTS(org_functions ...) ⇒ 已删组织的
   #   内部表示仍会出现在「我方组织」候选集中（幽灵主体），同 id 组织重建还会让旧职能复活。
@@ -520,9 +519,7 @@ fields:
       render_as: textarea
 
   - id: default_inventory_location_id
-    relation_exempt_reason: '库存域弱引用列（location 非组织域对象），无 FK 约束'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
+    reference_profile: stock_node
     name: 默认库存库位
     type: integer
     db_column: default_inventory_location_id
@@ -633,6 +630,14 @@ relations:
     cardinality: N:1
     enforcement: application
     description: "组织管理员兼容投影（canonical: org_role_assignment.assignee_id）"
+  - id: org_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: default_inventory_location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
 
 # 生命周期: 复用平台标准动作（蓝图 §5.4 最小约定 / D4 瞬时开关）
 #   inactive --activate--> active

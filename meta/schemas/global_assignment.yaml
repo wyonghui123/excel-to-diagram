@@ -614,8 +614,6 @@ indexes:
   - fields: [start_date]
     name: idx_global_assignment_start
 
-relations: []
-
 relations:
 
   # [ORG-ALIGN-P1-1 2026-12-23] 外派接收方法人主体引用（application + org_kind 约束）

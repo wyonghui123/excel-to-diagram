@@ -551,7 +551,6 @@ fields:
       relation: currency
       multiple: false
       clearable: true
-      widget: select
 
   - id: freight_date
     name: 计费日期

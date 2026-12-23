@@ -74,6 +74,7 @@ fields:
       primary_key: true
 
   - id: store_id
+    reference_profile: store
     name: 门店
     type: integer
     db_column: store_id

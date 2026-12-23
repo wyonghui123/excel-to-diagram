@@ -212,6 +212,7 @@ fields:
       fieldGroupPosition: 60
 
   - id: from_location_id
+    reference_profile: stock_node
     name: 来源库位
     type: integer
     db_column: from_location_id
@@ -228,6 +229,7 @@ fields:
       fieldGroupPosition: 70
 
   - id: to_location_id
+    reference_profile: stock_node
     name: 目标库位
     type: integer
     db_column: to_location_id
@@ -370,6 +372,22 @@ relations:
     source_field: child_hu_id
     target_field: id
     cardinality: N:1
+  - id: hu_transaction_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: from_location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+  - id: hu_transaction_to_location_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: to_location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
 
 ui_view_config:
   skip_auto_menu: true

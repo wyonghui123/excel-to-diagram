@@ -102,15 +102,21 @@ class DeclarativeGuardInterceptor(Interceptor):
                 if item.get('name') == 'relation_target_exists'
                 and isinstance(item.get('params'), Mapping)
             }
+            fields = list(getattr(obj, 'fields', None) or [])
+            field_by_id = {str(getattr(f, 'id', '') or ''): f for f in fields}
             for relation in getattr(obj, 'relations', None) or ():
                 if str(getattr(relation, 'enforcement', '') or 'database') \
                         == 'virtual':
                     continue
+                source_field = str(getattr(relation, 'source_field', '') or '')
+                source_meta = field_by_id.get(source_field)
                 needs_guard = (
                     str(getattr(relation, 'enforcement', '') or 'database')
                     == 'application'
                     or getattr(relation, 'role_constraint', None)
-                    or getattr(relation, 'target_constraint', None))
+                    or getattr(relation, 'target_constraint', None)
+                    or (source_meta is not None
+                        and getattr(source_meta, 'reference_profile', None)))
                 relation_id = str(getattr(relation, 'id', '') or '')
                 if not needs_guard or not relation_id or relation_id in explicit:
                     continue
@@ -120,6 +126,42 @@ class DeclarativeGuardInterceptor(Interceptor):
                     'actions': ['crud_create', 'crud_update'],
                 })
                 explicit.add(relation_id)
+
+            # [ITEM-LOC P0-4 2026-12-23] 元数据驱动通用守卫自动绑定
+            names = {str(item.get('name') or '') for item in items}
+            if any(getattr(f, 'allowed_when', None) for f in fields) \
+                    and 'field_allowed_when' not in names:
+                items.append({
+                    'name': 'field_allowed_when',
+                    'actions': ['crud_create', 'crud_update'],
+                })
+            try:
+                from meta.core import location_domain as _ld
+                rules = _ld.hierarchy_rules()
+                parent_profile = str(rules.get('field_profile') or '')
+                if parent_profile and 'hierarchy_parent_rules' not in names:
+                    for f in fields:
+                        ref = getattr(f, 'reference_profile', None)
+                        if isinstance(ref, str) and ref == parent_profile:
+                            items.append({
+                                'name': 'hierarchy_parent_rules',
+                                'actions': ['crud_create', 'crud_update'],
+                            })
+                            break
+                for cname, cfg in sorted(
+                        _ld.condition_profiles_for_object(
+                            str(getattr(obj, 'id', '') or '')).items()):
+                    if not isinstance(cfg, Mapping):
+                        continue
+                    if 'condition_profile' not in names:
+                        items.append({
+                            'name': 'condition_profile',
+                            'actions': ['crud_create', 'crud_update'],
+                        })
+                        names.add('condition_profile')
+                        break
+            except Exception:  # noqa: BLE001 - 配置缺失不影响存量守卫
+                pass
         return items
 
     @staticmethod

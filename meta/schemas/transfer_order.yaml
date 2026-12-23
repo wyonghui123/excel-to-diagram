@@ -394,6 +394,7 @@ fields:
 
     semantic_role: legal_entity_scope
   - id: from_location_id
+    reference_profile: stock_node
     name: 调出库位
     type: integer
     db_column: from_location_id
@@ -414,8 +415,6 @@ fields:
         display_field: name
         code_field: code
         apply_target_permissions: true
-        value_filter:
-          status: active
       behavior:
         multiple: false
         validation: true
@@ -438,6 +437,7 @@ fields:
       clearable: true
 
   - id: to_location_id
+    reference_profile: stock_node
     name: 调入库位
     type: integer
     db_column: to_location_id
@@ -458,8 +458,6 @@ fields:
         display_field: name
         code_field: code
         apply_target_permissions: true
-        value_filter:
-          status: active
       behavior:
         multiple: false
         validation: true

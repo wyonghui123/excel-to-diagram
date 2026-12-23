@@ -9,7 +9,7 @@
   },
   "summary": {
     "total": 1699,
-    "catalog_digest": "799d4bcd9a140c7b3ea38a738adccbcbb4e420dfb58bb27857cd6dbabfc3b8dd",
+    "catalog_digest": "789c3789163d16888fb471d2e76665b5d7861c3a4845b79f80d31b293073b451",
     "by_kind": {
       "action": 280,
       "approval": 31,
@@ -1399,10 +1399,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -1455,10 +1455,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -6176,10 +6176,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -6288,10 +6288,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -6316,10 +6316,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -15857,10 +15857,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -15941,10 +15941,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -16459,10 +16459,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -16829,10 +16829,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -17098,10 +17098,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -18578,10 +18578,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -18613,10 +18613,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/employee_mobility_service.py:138",
@@ -18652,10 +18652,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/employee_mobility_service.py:138",
@@ -18691,10 +18691,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/employee_mobility_service.py:138",
@@ -18730,10 +18730,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/employee_mobility_service.py:138",
@@ -18769,10 +18769,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/employee_mobility_service.py:138",
@@ -18808,10 +18808,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/employee_mobility_service.py:138",
@@ -18847,10 +18847,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/employee_mobility_service.py:138",
@@ -18886,10 +18886,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/employee_mobility_service.py:138",
@@ -18925,10 +18925,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/employee_mobility_service.py:138",
@@ -18964,10 +18964,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/employee_mobility_service.py:138",
@@ -20868,10 +20868,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -20900,10 +20900,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -20932,10 +20932,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -20964,10 +20964,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -21004,10 +21004,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -21044,10 +21044,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -21084,10 +21084,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -24104,10 +24104,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -24135,10 +24135,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -24436,10 +24436,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -24471,10 +24471,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -24499,10 +24499,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -24539,10 +24539,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -24579,10 +24579,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -24607,10 +24607,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -24647,10 +24647,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -24687,10 +24687,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -26523,10 +26523,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -26551,10 +26551,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -26582,10 +26582,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -26616,10 +26616,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -26650,10 +26650,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -26684,10 +26684,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -26718,10 +26718,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -26752,10 +26752,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -26786,10 +26786,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -26826,10 +26826,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -26866,10 +26866,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -26906,10 +26906,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -26946,10 +26946,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -26986,10 +26986,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -27028,10 +27028,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -27068,10 +27068,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -27110,10 +27110,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -27213,7 +27213,7 @@
       "status": "enforced",
       "domain": "other",
       "layer": "L1_platform_schema",
-      "fingerprint": "224e99eb71eb6696c231396ed5014e7bd362f271cdce845d97a2fa74d35d955d",
+      "fingerprint": "57a75ce5f4062e30940fe95e30d2900e16df91818acc4371e214339ac4cb7135",
       "summary": {
         "mode": "restrict",
         "cascade_delete": [
@@ -27228,10 +27228,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -27268,10 +27268,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -27308,10 +27308,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -27672,10 +27672,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "delete_from@meta/services/org_adjustment_service.py:376"
@@ -27703,10 +27703,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -27997,10 +27997,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "delete_from@meta/services/org_hierarchy_service.py:330"
@@ -28272,10 +28272,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "44ee7d1e",
-        "date": "2026-12-18",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(org-domain): implement OD-P0/P1 config enums classification and legal entity projection"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -28306,10 +28306,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "44ee7d1e",
-        "date": "2026-12-18",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(org-domain): implement OD-P0/P1 config enums classification and legal entity projection"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -28372,10 +28372,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -28407,10 +28407,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -28442,10 +28442,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -28477,10 +28477,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -28512,10 +28512,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -28547,10 +28547,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -28575,10 +28575,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -28671,10 +28671,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -29716,10 +29716,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -29756,10 +29756,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -29796,10 +29796,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -32256,10 +32256,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -32291,10 +32291,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "7ef0f5af",
-        "date": "2026-12-19",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(org-domain): 补齐P2/P4动作权限接线并关闭层级/角色分派通用写绕过"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -32326,10 +32326,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "7ef0f5af",
-        "date": "2026-12-19",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(org-domain): 补齐P2/P4动作权限接线并关闭层级/角色分派通用写绕过"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -32361,10 +32361,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "7ef0f5af",
-        "date": "2026-12-19",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(org-domain): 补齐P2/P4动作权限接线并关闭层级/角色分派通用写绕过"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -32396,10 +32396,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "7ef0f5af",
-        "date": "2026-12-19",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(org-domain): 补齐P2/P4动作权限接线并关闭层级/角色分派通用写绕过"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -32431,10 +32431,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "7ef0f5af",
-        "date": "2026-12-19",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(org-domain): 补齐P2/P4动作权限接线并关闭层级/角色分派通用写绕过"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -32466,10 +32466,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "7ef0f5af",
-        "date": "2026-12-19",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(org-domain): 补齐P2/P4动作权限接线并关闭层级/角色分派通用写绕过"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -32494,10 +32494,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "7ef0f5af",
-        "date": "2026-12-19",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(org-domain): 补齐P2/P4动作权限接线并关闭层级/角色分派通用写绕过"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -35424,10 +35424,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -35455,10 +35455,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -35483,10 +35483,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -35509,10 +35509,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:664"
@@ -35538,10 +35538,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:664"
@@ -35571,10 +35571,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:664"
@@ -35600,10 +35600,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:664"
@@ -35643,10 +35643,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:664"
@@ -35686,10 +35686,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:664"
@@ -35729,10 +35729,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:664"
@@ -35772,10 +35772,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:664"
@@ -35866,10 +35866,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -35897,10 +35897,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -35925,10 +35925,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -35966,10 +35966,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -36006,10 +36006,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -36046,10 +36046,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -36086,10 +36086,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -36126,10 +36126,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -36527,10 +36527,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "delete_from@meta/services/supplier_award_service.py:709"
@@ -36570,10 +36570,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -36610,10 +36610,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -36641,10 +36641,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -38866,10 +38866,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -38894,10 +38894,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -38925,10 +38925,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -38958,10 +38958,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -38991,10 +38991,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -39024,10 +39024,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -39057,10 +39057,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -39090,10 +39090,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -39130,10 +39130,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -39171,10 +39171,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -39212,10 +39212,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -39252,10 +39252,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -39292,10 +39292,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -39332,10 +39332,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -39372,10 +39372,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -40330,10 +40330,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -40470,10 +40470,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "3cda8f9f",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -52492,10 +52492,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -52523,10 +52523,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -52551,10 +52551,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -52579,10 +52579,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -52620,10 +52620,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -52660,10 +52660,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -52700,10 +52700,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -52740,10 +52740,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -53817,10 +53817,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -53850,10 +53850,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -53883,10 +53883,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -53916,10 +53916,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -53949,10 +53949,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       }
     },
     {
@@ -53983,10 +53983,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "delete_from@meta/services/external_worker_account_service.py:371"
@@ -54026,10 +54026,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54069,10 +54069,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54113,10 +54113,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54156,10 +54156,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54199,10 +54199,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54242,10 +54242,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "a2d4e7f3",
-        "date": "2026-12-22",
+        "commit": "3cda8f9f",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): add platform SSOT packs, generic metadata keys and identity replay (SSOT-G0/G1/G2)"
+        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"

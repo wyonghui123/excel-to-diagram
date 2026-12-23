@@ -100,9 +100,7 @@ fields:
     description: 职级编码（job_grades.code，弱引用）
 
   - id: location_id
-    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
+    reference_profile: workplace
     name: 工作地点
     type: integer
     db_column: location_id
@@ -165,7 +163,6 @@ indexes:
   - fields: [status]
     name: idx_position_status
 
-relations: []
 actions: []
 
 ui_view_config:
@@ -242,6 +239,14 @@ relations:
     cardinality: N:1
     enforcement: application
     description: "直接汇报岗位投影（canonical: position_hierarchy_edge.reports_to_position_id）"
+  - id: position_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
 
 guards:
   - name: org_projection_readonly

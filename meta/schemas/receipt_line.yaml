@@ -705,6 +705,7 @@ fields:
 
   # 入库库位 ≠ 收货地点（D-RC-10）；只作过账契约锚点，本波不写库存
   - id: putaway_location_id
+    reference_profile: stock_node
     name: 入库库位
     type: integer
     db_column: putaway_location_id

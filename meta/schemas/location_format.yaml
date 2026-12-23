@@ -43,9 +43,7 @@ audit:
     fields: business_only
     exclude: [id, created_at, updated_at]
 
-guards:
-  - name: warehouse_reference_is_warehouse
-    actions: [crud_create, crud_update]
+guards: []
 
 fields:
   - id: id
@@ -91,6 +89,7 @@ fields:
       widget: input
 
   - id: warehouse_id
+    reference_profile: warehouse
     name: 适用仓库
     type: integer
     db_column: warehouse_id

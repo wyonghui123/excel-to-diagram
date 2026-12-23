@@ -315,6 +315,7 @@ fields:
 
     semantic_role: org_scope
   - id: location_id
+    reference_profile: workplace
     name: 所在地点
     type: integer
     db_column: location_id

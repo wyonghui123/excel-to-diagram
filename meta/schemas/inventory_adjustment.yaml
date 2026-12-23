@@ -234,6 +234,7 @@ fields:
       filter_label: 库存组织
 
   - id: location_id
+    reference_profile: stock_node
     name: 库位
     type: integer
     db_column: location_id

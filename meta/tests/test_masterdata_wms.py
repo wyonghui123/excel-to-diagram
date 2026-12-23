@@ -243,7 +243,7 @@ def test_location_format_declared():
     schema = _load('location_format')
     assert schema['table_name'] == 'location_formats'
     assert _field(schema, 'warehouse_id')['nullable'] is True
-    assert 'warehouse_reference_is_warehouse' in _guards(schema)
+    assert _field(schema, 'warehouse_id')['reference_profile'] == 'warehouse'
     assert schema['deletion_policy']['cascade_delete'] == [
         'location_format_segments']
 
@@ -447,8 +447,7 @@ def test_work_area_schema_declared():
         'quarantine', 'line_side', 'vas', 'staging']
     assert _field(schema, 'priority').get('default') == 100
 
-    declared_guards = {item['name'] for item in schema.get('guards') or []}
-    assert 'work_area_warehouse_is_warehouse' in declared_guards
+    assert _field(schema, 'warehouse_id')['reference_profile'] == 'warehouse'
 
     indexes = {item['name']: item for item in schema['indexes']}
     assert indexes['uq_work_area_code']['unique'] is True

@@ -56,10 +56,7 @@ audit:
   dissociate:
     enabled: true
 
-guards:
-  # MD-27 前置：warehouse_id 必须指向 location_type='warehouse' 的真实库位
-  - name: work_area_warehouse_is_warehouse
-    actions: [crud_create, crud_update]
+guards: []
 
 fields:
   - id: id
@@ -104,6 +101,7 @@ fields:
       widget: input
 
   - id: warehouse_id
+    reference_profile: warehouse
     name: 所属仓库
     type: integer
     db_column: warehouse_id

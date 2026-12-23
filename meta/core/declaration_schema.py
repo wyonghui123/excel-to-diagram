@@ -112,6 +112,8 @@ _BO_KEYS = frozenset({
     "shared_service",
     # [EM-P0-1 2026-12-18] 主数据治理画像（只读治理元数据，不改写能力语义）
     "master_data_profile",
+    # [ITEM-LOC 2026-12-23] 有界上下文（如 platform_product_line）
+    "bounded_context",
     # [OMC-M0 2026-12-22] 对象级生命周期 / 废弃声明（元数据规范 §12）
     "lifecycle", "deprecated", "deprecated_since", "deprecated_message",
     # [SSOT-G1 2026-12-22] 通用元数据键：退场登记 / parity / 写手归属
@@ -287,6 +289,10 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     'master_data_profile': frozenset({
         "kind", "domain", "owner", "sharing", "change_fields",
     }),
+    # [ITEM-LOC 2026-12-23] 字段多态引用 profile（单点约束形状在 location_domain.yaml）
+    'reference_profile': frozenset({"profile", "when"}),
+    # 字段条件（allowed_when / reference_profile.when 共用）
+    'field_condition': frozenset({"field", "value", "values", "exists"}),
     # 字段主控项：[MDM 2026-11-22] master_data.resolve_field_conflicts
     # 注：data_quality 不进本白名单——其真源是 meta/quality/rules/*.yaml（独立 loader），
     # 写在对象顶层应视为未知键，避免出现第二份 DQ 声明位置。
@@ -866,6 +872,64 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
                 level=ERROR, path='fields[{0}].projection_source.mode'.format(fid),
                 message='projection_source.mode 非法: {0!r}'.format(mode),
                 key='mode', source=source))
+
+    # [ITEM-LOC 2026-12-23] 字段级多态引用 profile / 条件允许（元模型契约单点声明）
+    for field in (data.get('fields') or []):
+        if not isinstance(field, Mapping):
+            continue
+        fid = str(field.get('id') or '')
+        if 'reference_profile' in field:
+            ref = field.get('reference_profile')
+            if isinstance(ref, str):
+                if not ref.strip():
+                    issues.append(DeclarationIssue(
+                        level=ERROR, path='fields[{0}].reference_profile'.format(fid),
+                        message='reference_profile 不能为空字符串',
+                        key='reference_profile', source=source))
+            elif isinstance(ref, Mapping):
+                issues.extend(validate_keys(
+                    'reference_profile', ref, source=source,
+                    prefix='fields[{0}].reference_profile'.format(fid)))
+                if not isinstance(ref.get('profile'), str) or not ref.get('profile', '').strip():
+                    issues.append(DeclarationIssue(
+                        level=ERROR, path='fields[{0}].reference_profile.profile'.format(fid),
+                        message='reference_profile.profile 必须是非空字符串',
+                        key='profile', source=source))
+                if 'when' in ref:
+                    when = ref.get('when')
+                    if not isinstance(when, Mapping):
+                        issues.append(DeclarationIssue(
+                            level=ERROR, path='fields[{0}].reference_profile.when'.format(fid),
+                            message='reference_profile.when 必须是映射',
+                            key='when', source=source))
+                    else:
+                        issues.extend(validate_keys(
+                            'field_condition', when, source=source,
+                            prefix='fields[{0}].reference_profile.when'.format(fid)))
+            else:
+                issues.append(DeclarationIssue(
+                    level=ERROR, path='fields[{0}].reference_profile'.format(fid),
+                    message='reference_profile 必须是字符串或 {profile, when} 映射',
+                    key='reference_profile', source=source))
+        if 'allowed_when' in field:
+            allowed = field.get('allowed_when')
+            if not isinstance(allowed, Mapping):
+                issues.append(DeclarationIssue(
+                    level=ERROR, path='fields[{0}].allowed_when'.format(fid),
+                    message='allowed_when 必须是映射',
+                    key='allowed_when', source=source))
+            else:
+                issues.extend(validate_keys(
+                    'field_condition', allowed, source=source,
+                    prefix='fields[{0}].allowed_when'.format(fid)))
+
+    bounded_context = data.get('bounded_context')
+    if bounded_context is not None and (
+            not isinstance(bounded_context, str) or not bounded_context.strip()):
+        issues.append(DeclarationIssue(
+            level=ERROR, path='bounded_context',
+            message='bounded_context 必须是非空字符串',
+            key='bounded_context', source=source))
 
     lifecycle = data.get('lifecycle')
     if lifecycle is not None:

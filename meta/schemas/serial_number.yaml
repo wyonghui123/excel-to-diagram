@@ -254,6 +254,7 @@ fields:
       fieldGroupPosition: 60
 
   - id: current_location_id
+    reference_profile: serial_tracked
     name: 当前库位
     type: integer
     db_column: current_location_id

@@ -474,25 +474,8 @@ ui_view_config:
 
 # ────────────────────────────────────────────
 # 状态目录与流转（声明式；R1 状态迁移收敛 2026-11-20）
+# 状态目录见文件末尾 states（唯一真源）
 # ────────────────────────────────────────────
-states:
-  - code: draft
-    label: 草稿
-    category: initial
-    seq: 1
-  - code: invalid
-    label: 无效
-    seq: 2
-  - code: solved
-    label: 已求解
-    seq: 3
-  - code: frozen
-    label: 已冻结
-    seq: 4
-  - code: superseded
-    label: 已替代
-    category: terminal
-    seq: 5
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（无 action_ref 的对象，动作名取规则 id）。
 transitions:

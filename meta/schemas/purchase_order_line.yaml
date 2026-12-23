@@ -552,6 +552,7 @@ fields:
       widget: date
 
   - id: deliver_to_location_id
+    reference_profile: delivery_destination
     name: 行收货地点
     type: integer
     db_column: deliver_to_location_id
@@ -571,9 +572,6 @@ fields:
         display_field: name
         code_field: code
         apply_target_permissions: true
-        value_filter:
-          location_type: site
-          status: active
       behavior:
         multiple: false
         validation: true

@@ -443,6 +443,7 @@ fields:
       clearable: true
 
   - id: plant_location_id
+    reference_profile: plant
     name: 发货地点
     type: integer
     db_column: plant_location_id
@@ -463,8 +464,6 @@ fields:
         display_field: name
         code_field: code
         apply_target_permissions: true
-        value_filter:
-          status: active
       behavior:
         multiple: false
         validation: true
@@ -923,6 +922,14 @@ relations:
     target_field: id
     cardinality: N:1
     description: 续约 / 变更类报价行的来源设备引用（可空）
+  - id: sales_quotation_line_to_location
+    name: 位置
+    type: reference
+    target: location
+    source_field: plant_location_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
 
 ui_view_config:
   # 作为报价头详情页的子表，不单独成菜单

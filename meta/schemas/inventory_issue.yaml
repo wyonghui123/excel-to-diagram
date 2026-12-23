@@ -258,6 +258,7 @@ fields:
       editable: false
 
   - id: location_id
+    reference_profile: stock_node
     name: 发料库位
     type: integer
     db_column: location_id

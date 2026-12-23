@@ -142,6 +142,7 @@ fields:
     max_length: 32
 
   - id: putaway_location_id
+    reference_profile: stock_node
     name: 上架库位
     type: integer
     db_column: putaway_location_id

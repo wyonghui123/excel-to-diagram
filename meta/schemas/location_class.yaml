@@ -647,8 +647,6 @@ indexes:
   - fields: [stocking_role, status]
     name: idx_location_class_stocking_role
 
-relations: []
-
 ui_view_config:
   showChangeHistory: true
   list:

@@ -138,6 +138,7 @@ fields:
       clearable: true
 
   - id: dest_location_id
+    reference_profile: stock_tree
     name: 目标位置
     type: integer
     db_column: dest_location_id

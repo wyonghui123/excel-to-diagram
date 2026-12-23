@@ -4,6 +4,7 @@ table_name: relationships
 description: 业务关系描述业务对象之间的关联关系，如依赖、调用、数据流转等。
 display_name_field: relation_desc
 parent_object: version
+bounded_context: platform_product_line
 aspects:
 - hierarchy_aspect
 - audit_aspect

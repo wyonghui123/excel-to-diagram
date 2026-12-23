@@ -376,6 +376,7 @@ fields:
       clearable: true
 
   - id: parent_id
+    reference_profile: tree_parent
     name: 上级位置
     type: integer
     db_column: parent_id
@@ -529,6 +530,7 @@ fields:
   # ── site 特有引用（W12 载体核对 2026-10-06: 可空列 + value_help(strict) 先行接线；
   #    非 site 类型恒空；按类型条件显示待平台机制）──
   - id: address_id
+    allowed_when: {field: location_type, value: site}
     name: 场地地址
     type: integer
     db_column: address_id

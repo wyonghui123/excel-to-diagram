@@ -414,9 +414,6 @@ fields:
   # [Variant Item Materialization v1.1 2026-10-31] 变式物料溯源（物化服务写入）
   # 唯一键 = (variant_of_item_id, variant_config_hash)，部分唯一索引由 v167 落库。
   - id: variant_of_item_id
-    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
     name: 变式来源物料
     type: integer
     db_column: variant_of_item_id
@@ -619,9 +616,6 @@ fields:
   #   非空须 = base_uom 或存在 item_uom_conversions 换算行（D11 守卫）；
   #   不加 freeze_on_issue（与 min_order_qty / order_multiple 同口径）。
   - id: purchase_uom_id
-    relation_exempt_reason: '存量主数据引用字段未建模关系，纳入 MD-REL-05 基线待领域评审'
-    relation_exempt_owner: domain-owner
-    relation_exempt_expiry: '2027-06-30'
     name: 采购单位
     type: integer
     db_column: purchase_uom_id
@@ -1350,6 +1344,24 @@ relations:
     target_field: id
     cardinality: N:1
     description: 物料存储条件（温区）引用（可空；W10 温区判定权威）
+  - id: item_to_variant_of_item
+    name: 变式来源物料
+    type: reference
+    target: item
+    source_field: variant_of_item_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 变式物料溯源到模型物料（自引用，可空）
+  - id: item_to_purchase_uom
+    name: 采购单位
+    type: reference
+    target: uom
+    source_field: purchase_uom_id
+    target_field: id
+    cardinality: N:1
+    enforcement: application
+    description: 物料级默认采购单位引用（可空；空 = 使用基本单位）
 
 ui_view_config:
   showChangeHistory: true

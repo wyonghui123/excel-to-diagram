@@ -4,6 +4,7 @@ table_name: service_modules
 description: 服务模块是从属于子领域的三级业务分类。
 display_name_field: name
 parent_object: sub_domain
+bounded_context: platform_product_line
 aspects:
 - hierarchy_aspect
 - audit_aspect

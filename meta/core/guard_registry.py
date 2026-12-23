@@ -970,6 +970,23 @@ def relation_target_exists(ctx: GuardContext) -> GuardResult:
         elif constraint.get('value') is not None:
             where += ' AND %s = ?' % c_field
             params.append(constraint.get('value'))
+    # [ITEM-LOC P0-4 2026-12-23] 字段 reference_profile 单一事实约束：
+    # profile 形状来自 location_domain.yaml；when 不匹配时跳过（条件角色）。
+    try:
+        from meta.core import reference_contract as _rc
+        from meta.core import location_domain as _ld
+        _ref = _rc.field_reference_profile(meta_object, source_field)
+        if _ref:
+            _resolved = _ld.resolve_ref(_ref)
+            if _rc.condition_matches(ctx.effective_data, _resolved.get('when')):
+                _c_field = _resolved['constraint']['field']
+                _c_values = _resolved['constraint']['values']
+                if _c_field and re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', _c_field) and _c_values:
+                    where += ' AND %s IN (%s)' % (
+                        _c_field, ', '.join('?' for _ in _c_values))
+                    params.extend(_c_values)
+    except Exception:  # noqa: BLE001 - profile 未注册由 lint 拦截，运行期不放大
+        pass
     row = _load_one(
         ctx,
         'SELECT 1 AS hit FROM %s WHERE %s LIMIT 1'
@@ -981,6 +998,162 @@ def relation_target_exists(ctx: GuardContext) -> GuardResult:
         return GuardResult.fail(
             '%s=%s 引用的目标记录不存在或角色不匹配' % (source_field, value),
             source_field, GET_RELATION_TARGET_MISSING)
+    return GuardResult.pass_()
+
+
+@register('field_allowed_when')
+def field_allowed_when(ctx: GuardContext) -> GuardResult:
+    """[ITEM-LOC P0-4 2026-12-23] 字段合法条件守卫（元数据 allowed_when）。
+
+    条件不匹配且字段有值 -> 违规；条件匹配放行。无 allowed_when 的字段跳过。
+    """
+    from meta.core import reference_contract as _rc
+    meta_object = getattr(ctx, 'meta_object', None)
+    if meta_object is None:
+        try:
+            from meta.core.models import registry
+            meta_object = registry.get(ctx.object_id)
+        except Exception:  # noqa: BLE001
+            meta_object = None
+    if meta_object is None:
+        return GuardResult.pass_()
+    data = ctx.effective_data
+    for field in (getattr(meta_object, 'fields', None) or []):
+        fid = str(getattr(field, 'id', '') or '')
+        allowed = _rc.field_allowed_when(meta_object, fid)
+        if not allowed:
+            continue
+        if data.get(fid) in (None, ''):
+            continue
+        if not _rc.field_allowed_when_ok(data, allowed):
+            return GuardResult.fail(
+                '%s 仅允许在 %s 条件下填写' % (fid, allowed), fid,
+                'FIELD_ALLOWED_WHEN')
+    return GuardResult.pass_()
+
+
+@register('hierarchy_parent_rules')
+def hierarchy_parent_rules(ctx: GuardContext) -> GuardResult:
+    """[ITEM-LOC P0-4 2026-12-23] 位置父树合法性（配置驱动，不硬编码对象）。"""
+    from meta.core import location_domain as _ld
+    rules = _ld.hierarchy_rules()
+    if not rules:
+        return GuardResult.pass_()
+    parent_field = str(rules.get('parent_field') or 'parent_id')
+    data = ctx.effective_data
+    parent_id = data.get(parent_field)
+    if parent_id in (None, ''):
+        return GuardResult.pass_()
+    node_type = str(data.get('location_type') or '')
+    if str(parent_id) == str(data.get('id') or ''):
+        return GuardResult.fail('位置不能以自身作为父节点', parent_field,
+                                'LOCATION_PARENT_INVALID')
+    allowed = (rules.get('allowed_parent_types') or {}).get(node_type)
+    if allowed is None:
+        allow_root = rules.get('allow_root') or []
+        if node_type in allow_root:
+            return GuardResult.pass_()
+        return GuardResult.fail(
+            '位置类型 %s 不允许挂父节点' % node_type, parent_field,
+            'LOCATION_PARENT_INVALID')
+    table_name = ctx.object_id
+    try:
+        from meta.core.metadata_resolver import MetadataResolver
+        table_name = MetadataResolver.table_name(ctx.object_id, fallback=ctx.object_id)
+    except Exception:  # noqa: BLE001
+        pass
+    if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', table_name):
+        return GuardResult.pass_()
+    row = _load_one(
+        ctx,
+        'SELECT location_type FROM %s WHERE id = ? LIMIT 1' % table_name,
+        [parent_id])
+    if row is None:
+        return GuardResult.pass_()
+    if not row:
+        return GuardResult.fail('父位置不存在', parent_field, 'LOCATION_PARENT_INVALID')
+    parent_type = str(row.get('location_type') or '')
+    if parent_type not in {str(v) for v in allowed}:
+        return GuardResult.fail(
+            '位置类型 %s 的父节点不能是 %s（允许：%s）'
+            % (node_type, parent_type, ', '.join(str(v) for v in allowed)),
+            parent_field, 'LOCATION_PARENT_INVALID')
+    return GuardResult.pass_()
+
+
+@register('condition_profile')
+def condition_profile(ctx: GuardContext) -> GuardResult:
+    """[ITEM-LOC P0-4 2026-12-23] 对象级条件约束（location_domain.condition_profiles）。"""
+    from meta.core import location_domain as _ld
+    from meta.core.metadata_resolver import MetadataResolver
+    name = str(ctx.param('profile') or '')
+    if name:
+        cfgs = {name: _ld.condition_profiles().get(name)}
+    else:
+        cfgs = _ld.condition_profiles_for_object(ctx.object_id)
+    for cfg in cfgs.values():
+        if not isinstance(cfg, Mapping):
+            continue
+        result = _check_condition_profile(ctx, cfg)
+        if not result.ok:
+            return result
+    return GuardResult.pass_()
+
+
+def _check_condition_profile(ctx: GuardContext, cfg: Mapping) -> GuardResult:
+    kind = str(cfg.get('kind') or '')
+    data = ctx.effective_data
+    field = str(cfg.get('field') or '')
+    value = data.get(field)
+    if kind == 'unique_scope':
+        if value in (None, ''):
+            return GuardResult.pass_()
+        scope_fields = [str(f) for f in (cfg.get('scope_fields') or [])]
+        scope_values = [data.get(f) for f in scope_fields]
+        if not scope_fields or any(v in (None, '') for v in scope_values):
+            return GuardResult.pass_()
+        table_name = ctx.object_id
+        try:
+            table_name = MetadataResolver.table_name(ctx.object_id, fallback=ctx.object_id)
+        except Exception:  # noqa: BLE001
+            pass
+        if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', table_name):
+            return GuardResult.pass_()
+        where = ' AND '.join('%s = ?' % f for f in scope_fields)
+        sql = 'SELECT COUNT(*) AS cnt FROM %s WHERE %s' % (table_name, where)
+        params = list(scope_values)
+        row_id = getattr(ctx, 'row_id', None)
+        if row_id not in (None, ''):
+            sql += ' AND id <> ?'
+            params.append(row_id)
+        row = _load_one(ctx, sql, params)
+        if row is None:
+            return GuardResult.pass_()
+        if row and int(row.get('cnt') or 0) > 0:
+            return GuardResult.fail(
+                str(cfg.get('message') or '同一作用域只允许一个节点'),
+                field, 'CONDITION_PROFILE_VIOLATION')
+        return GuardResult.pass_()
+    if kind == 'target_flag':
+        if value in (None, ''):
+            return GuardResult.pass_()
+        flag_field = str(cfg.get('flag_field') or '')
+        flag_value = cfg.get('flag_value')
+        if not flag_field:
+            return GuardResult.pass_()
+        row = _load_one(
+            ctx,
+            'SELECT %s AS flag FROM locations WHERE id = ? LIMIT 1' % flag_field,
+            [value])
+        if row is None:
+            return GuardResult.pass_()
+        if not row:
+            return GuardResult.fail('目标位置不存在', field, 'CONDITION_PROFILE_VIOLATION')
+        if str(row.get('flag')) != str(flag_value):
+            return GuardResult.fail(
+                str(cfg.get('message') or '目标位置不满足条件'), field,
+                'CONDITION_PROFILE_VIOLATION')
+        return GuardResult.pass_()
     return GuardResult.pass_()
 
 

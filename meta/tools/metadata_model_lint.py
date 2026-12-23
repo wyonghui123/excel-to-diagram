@@ -90,6 +90,8 @@ FIELD_MODEL_KEYS = frozenset({
     'type_spec', 'storage', 'source', 'permission', 'redundancy',
     'derive_from_object', 'derive_from_field', 'derive_rule', 'compute_expr',
     'is_hierarchy_path', 'hierarchy_separator', 'constraints',
+    # [ITEM-LOC 2026-12-23] 字段多态位置引用 profile / 条件允许
+    'reference_profile', 'allowed_when',
 })
 
 VALID_TENANCY = frozenset({'tenant', 'shared', 'exempt'})

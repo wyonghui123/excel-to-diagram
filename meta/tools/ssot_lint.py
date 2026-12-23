@@ -108,10 +108,20 @@ DOMAIN_PACKS: Dict[str, DomainPack] = {
         inputs='root',
         description='身份/角色主数据关系契约 lint',
     ),
+    'item_location': DomainPack(
+        id='item_location',
+        module='meta.core.item_location_contract',
+        rules=('ITEM-BND-01', 'ITEM-BND-02', 'ITEM-BND-03', 'ITEM-BND-04',
+               'ITEM-BND-05', 'LOC-REL-01', 'LOC-REL-02', 'LOC-REL-03',
+               'LOC-REL-04', 'LOC-REL-05', 'LOC-REL-06'),
+        runner='_run_item_location_pack',
+        inputs='root',
+        description='物品/产品边界与多态位置引用契约 lint',
+    ),
 }
 
 #: 平台必需域 pack（删除注册项即失败）
-REQUIRED_PACK_IDS: Tuple[str, ...] = ('org', 'identity')
+REQUIRED_PACK_IDS: Tuple[str, ...] = ('org', 'identity', 'item_location')
 
 #: 规则元数据必填键（MD-META-05）
 RULE_META_REQUIRED: Tuple[str, ...] = ('severity', 'owner', 'source')
@@ -686,6 +696,54 @@ def org_relation_parity_check(root: Path) -> Dict[str, Any]:
         }
 
 
+def _run_item_location_pack(root: Path) -> Dict[str, Any]:
+    """[ITEM-LOC P0-5] item_location 域 pack（单实现 meta.core.item_location_contract）。"""
+    from meta.core import item_location_contract as ilc
+    from meta.core import relation_contract as rc
+    schemas = rc.load_schema_documents(root)
+    result = ilc.check_item_location(schemas, root=root)
+    issues = result.get('issues') or []
+    summary = dict(result.get('summary') or {})
+    summary.setdefault('issues', len(issues))
+    return {
+        'ok': summary.get('errors', 0) == 0,
+        'summary': summary,
+        'issues': issues,
+    }
+
+
+def item_location_parity_check(root: Path) -> Dict[str, Any]:
+    """[ITEM-LOC P0-6] 声明元数据驱动的派生只读数据审计（无手写重复 SQL）。"""
+    started = time.monotonic()
+    try:
+        from meta.core import item_location_contract as ilc
+        from meta.core import relation_contract as rc
+        schemas = rc.load_schema_documents(root)
+        report = ilc.execute_audit(schemas, root=root)
+        errors = list(report.get('errors') or [])
+        warnings = list(report.get('warnings') or [])
+        return {
+            'id': 'item_location_parity',
+            'ok': not errors,
+            'duration_ms': int((time.monotonic() - started) * 1000),
+            'errors': errors,
+            'warnings': warnings,
+            'executed': bool(report.get('executed')),
+            'database': report.get('database'),
+            'results': report.get('results') or [],
+            'skipped': int(report.get('skipped') or 0),
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {
+            'id': 'item_location_parity',
+            'ok': False,
+            'duration_ms': int((time.monotonic() - started) * 1000),
+            'errors': ['%s: %s' % (type(exc).__name__, exc)],
+            'warnings': [], 'executed': False, 'database': None,
+            'results': [], 'skipped': 0,
+        }
+
+
 def _run_identity_pack(root: Path) -> Dict[str, Any]:
     from meta.tools import masterdata_relation_lint
     issues = masterdata_relation_lint.collect_issues(root)
@@ -776,6 +834,9 @@ def run_report(root: Optional[Path] = None,
     if 'org_relation_parity' not in skipped:
         task_fns.append(('org_relation_parity',
                          lambda: org_relation_parity_check(root)))
+    if 'item_location_parity' not in skipped:
+        task_fns.append(('item_location_parity',
+                         lambda: item_location_parity_check(root)))
     artifact_drift_in_fast = False
     if 'artifact_drift' not in skipped:
         if fast:
@@ -846,6 +907,8 @@ def run_report(root: Optional[Path] = None,
     ) + sum(len(pack.get('issues') or ()) for pack in packs.values())
     parity_check = next((item for item in checks
                          if item.get('id') == 'org_relation_parity'), None)
+    il_parity = next((item for item in checks
+                      if item.get('id') == 'item_location_parity'), None)
     check_errors = sum(len(item.get('errors') or ()) for item in checks)
     return {
         'schema_version': 1,
@@ -866,6 +929,15 @@ def run_report(root: Optional[Path] = None,
             'results': parity_check.get('results') if parity_check else [],
             'warnings': parity_check.get('warnings') if parity_check else [],
             'errors': parity_check.get('errors') if parity_check else [],
+        },
+        # [ITEM-LOC P0-6] 派生数据审计稳定输出（字段固定：executed/database/results/skipped/errors/warnings）
+        'item_location_parity': {
+            'executed': bool(il_parity.get('executed')) if il_parity else False,
+            'database': il_parity.get('database') if il_parity else None,
+            'results': il_parity.get('results') if il_parity else [],
+            'skipped': int(il_parity.get('skipped') or 0) if il_parity else 0,
+            'errors': il_parity.get('errors') if il_parity else [],
+            'warnings': il_parity.get('warnings') if il_parity else [],
         },
         'summary': {
             'packs': len(packs),

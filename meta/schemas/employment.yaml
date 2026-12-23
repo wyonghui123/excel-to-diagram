@@ -113,7 +113,6 @@ indexes:
   - fields: [status]
     name: idx_employment_status
 
-relations: []
 actions: []
 
 ui_view_config:
