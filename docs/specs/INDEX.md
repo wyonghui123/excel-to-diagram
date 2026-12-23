@@ -1,14 +1,15 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 631 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 632 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (496)
+## （根目录） (497)
 
 - [关系声明可校验契约（Relation Declaration Contract）独立细化规格](spec-relation-declaration-contract-2026-12-22.md) · 507 行 · 2026-12-23
 - [组织关系对齐分析研究（Org Relation Alignment）细化规格](spec-org-relation-alignment-2026-12-23.md) · 505 行 · 2026-12-23
-- [主数据对象模型单一事实实施规格（Domain SSOT，2026-12-22）](spec-masterdata-domain-ssot-2026-12-22.md) · 518 行 · 2026-12-23
+- [主数据对象模型单一事实实施规格（Domain SSOT，2026-12-22）](spec-masterdata-domain-ssot-2026-12-22.md) · 516 行 · 2026-12-23
+- [物品/产品边界与多态 location 对齐规格（细化）](spec-item-product-boundary-location-2026-12-23.md) · 440 行 · 2026-12-23
 - [研究：组织关系对齐 —— 头部产品对标（2026-12-23）](research-org-relation-alignment-head-products-2026-12-23.md) · 176 行 · 2026-12-23
 - [组织域统一模型实施规格（OD-P0 ~ OD-P4）](spec-org-domain-unification-2026-12-18.md) · 1144 行 · 2026-12-22
 - [主数据身份与角色模型单一事实规格（Identity & Role SSOT，2026-12-22）](spec-masterdata-identity-role-ssot-2026-12-22.md) · 729 行 · 2026-12-22

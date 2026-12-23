@@ -137,9 +137,7 @@
 
 ### 2.3 物品、产品与位置（MD-ITEM / MD-LOC）
 
-**MD-ITEM-01（MUST）**：`item` 为物品主数据 canonical。必须明确 `product` 的领域定位：
-- 方案 A（推荐）：`product` 为销售目录/展示层，必须通过 `item_id` 引用 item，只保留展示属性，不得把 `name/code` 当独立物品主数据；
-- 方案 B：若 `product` 为独立业务对象，补跨界关系与清晰边界，禁止与 item 互相复制可编辑字段；
+**MD-ITEM-01（MUST）**：`item` 为物品主数据 canonical。`product` 领域定位已于 2026-12-23 细化定案，见 [spec-item-product-boundary-location-2026-12-23.md](spec-item-product-boundary-location-2026-12-23.md) §3 D-IPL-01：扫描确认 `product`（products）实际是平台研发元模型“产品线”（product→version→domain→sub_domain→business_object/service_module），并非销售目录，故采用 **方案 B+ 产品线隔离**（product 独立平台域、不与 item 建 `item_id/product_id` 交叉关系、入向引用白名单 + 命名收敛）。以下早期方案 A/B 仅保留历史记录，其中方案 A“product 作销售目录引用 item_id”前提不成立，不再实施；
 - 在决策落定前，任何新模块不得同时以 `product` 与 `item` 建立并行物品引用。
 
 **MD-LOC-01（MUST）**：`location` 作为多态主数据，每个引用它的角色关系必须声明目标类型约束（或由显式角色表约束），例如：
@@ -283,10 +281,10 @@
 - [ ] 补齐真实 `org_unit` 引用（assignment/position）并登记历史名实不符字段（resource_group/招聘四字段等保留 org 目标 + `semantic_role: org_scope` + 修正描述）；新增 `org_scope` 语义角色并迁移 resource/user 的 `home_org_unit` 错标。
 - [ ] 组织负责人/岗位汇报线/员工 manager 引用分别按 OD 语义归属，不互写；补齐 `org_role_assignment` 多态关系、投影/快照元数据与守卫；多态引用引入 `discriminator` 关系契约与双目标关系（详见独立规格 §4.3/§4.4）。
 
-**P1-2 物品/产品边界与多态 location**
-- 完成 CO-4 `product` vs `item` 决策并落关系/清理路径；
-- 为所有指向 location 的角色关系补 `target_constraint`（附录 A.1 之外的全量清单由 lint 输出）；
-- 统一 address / party_address 路径，禁止新增第三套地址主数据。
+**P1-2 物品/产品边界与多态 location**（细化规格：[spec-item-product-boundary-location-2026-12-23.md](spec-item-product-boundary-location-2026-12-23.md)）
+- 完成 CO-4 `product` vs `item` 决策并落关系/清理路径（已定案方案 B+：item canonical / product 平台产品线隔离 / 命名收敛 / 入向引用白名单）；
+- 为所有指向 location 的角色关系补 `target_constraint`（基线 65 条关系 0 约束，按 location_domain.yaml role profile 全量收口；附录 A.1 之外由 lint 输出）；
+- 统一 address / party_address 路径，禁止新增第三套地址主数据（细化：location.address_id 仅 site；见细化规格 D-IPL-12/LOC-REL-06）。
 
 **P1-3 引用目标治理**
 - 对附录 A.3 的 10 类 master-like 目标逐项落定：纳入主数据/参考目录（使用 `master_data_onboard --reason ...`）或登记豁免；
