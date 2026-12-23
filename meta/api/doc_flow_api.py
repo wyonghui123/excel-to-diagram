@@ -210,6 +210,96 @@ def _rules_effective_view() -> Any:
     return _ok(data)
 
 
+def _rule_touches_bo(rule: Dict[str, Any], bo: str) -> bool:
+    if not bo:
+        return True
+    for key in ('source_bo', 'target_bo'):
+        value = str(rule.get(key) or '')
+        if value == bo or value.startswith('%s_' % bo):
+            return True
+    return False
+
+
+def _adjust_rule_permitted(rule: Dict[str, Any]) -> Tuple[bool, str]:
+    """[Q-T3] 调整写能力判定：与 /adjust/apply 的服务端权限判据同源。"""
+    perms = rule.get('rule_permissions')
+    if not isinstance(perms, dict) or 'source_read' not in perms:
+        perms = _rule_permissions_for(rule)
+    if not perms.get('source_read'):
+        return False, '缺少源单读取权限'
+    if not perms.get('target_create'):
+        return False, '缺少目标单创建权限'
+    target_line_bo = str(rule.get('target_line_bo') or '').strip()
+    if target_line_bo:
+        user = current_user_info()
+        if user is not None and not bool(
+                evaluate(user, target_line_bo, 'crud_create').allowed):
+            return False, '缺少目标行创建权限'
+    return True, ''
+
+
+def _capabilities_view() -> Any:
+    """[Q-T3] 只读能力位端点：调整写入口由服务端权限 + effective rules 统一判定。
+
+    响应仅表达当前用户在当前对象上下文可用的只读能力，不写库、不返回敏感列。
+    """
+    service = get_doc_flow_service()
+    bo = str(request.args.get('bo') or '').strip()
+    record_id = request.args.get('id')
+    if bo:
+        denied = _forbidden(bo)
+        if denied is not None:
+            return denied
+    try:
+        data = service.list_effective_rules(
+            permissions_for=_rule_permissions_for)
+    except DocFlowServiceError as error:
+        return _error_response(error)
+    rules = [
+        rule for rule in (data.get('rules') or [])
+        if isinstance(rule, dict)
+        and str(rule.get('edge_kind') or 'normal') in ('red_ink', 'counter')
+        and _rule_touches_bo(rule, bo)
+    ]
+    allowed_rules = []
+    blocked_rules = []
+    for rule in rules:
+        allowed, reason = _adjust_rule_permitted(rule)
+        entry = {
+            'rule_id': rule.get('rule_id'),
+            'edge_kind': rule.get('edge_kind'),
+            'label': rule.get('label') or rule.get('name') or '',
+        }
+        if allowed:
+            allowed_rules.append(entry)
+        else:
+            blocked_rules.append(dict(entry, reason=reason))
+    adjust_write = bool(allowed_rules)
+    blocked_reason = ''
+    if not rules:
+        blocked_reason = '当前对象未配置红字/部分冲销调整规则'
+    elif not adjust_write:
+        blocked_reason = (
+            blocked_rules[0].get('reason') if blocked_rules
+            else '缺少调整写权限')
+    return _ok({
+        'bo': bo or None,
+        'id': str(record_id) if record_id not in (None, '') else None,
+        'adjust_write': adjust_write,
+        'blocked_reason': blocked_reason,
+        'allowed_edge_kinds': sorted({
+            str(rule.get('edge_kind')) for rule in allowed_rules
+            if rule.get('edge_kind')
+        }),
+        'allowed_rule_ids': [
+            rule.get('rule_id') for rule in allowed_rules
+            if rule.get('rule_id')
+        ],
+        'rules': allowed_rules,
+        'blocked_rules': blocked_rules,
+    })
+
+
 def _sources_view() -> Any:
     service = get_doc_flow_service()
     rule_id = request.args.get('rule_id') or ''
@@ -876,6 +966,12 @@ def query_sources_route():
 @login_required
 def effective_rules_route():
     return _rules_effective_view()
+
+
+@doc_flow_bp.route('/capabilities', methods=['GET'])
+@login_required
+def capabilities_route():
+    return _capabilities_view()
 
 
 @doc_flow_bp.route('/rules/validate', methods=['POST'])

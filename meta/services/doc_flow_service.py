@@ -142,6 +142,7 @@ from meta.core.doc_flow_projection import (
     config_context as _projection_config_context,
     edge_columns as _projection_edge_columns,
     edge_select_sql as _projection_edge_select_sql,
+    MAX_TRACE_EDGES as _PROJECTION_MAX_TRACE_EDGES,
     project_edge as _project_flow_edge,
     row_to_edge as _projection_row_to_edge,
     trace_legend as _projection_trace_legend,
@@ -1547,11 +1548,14 @@ class DocFlowService:
                 rows = self.app_ds.execute(
                     "SELECT " + _projection_edge_select_sql() +
                     " FROM doc_flow_edges WHERE tenant_id = ? AND (" +
-                    " OR ".join(clauses) + ") ORDER BY derived_at, id",
-                    tuple(params),
+                    " OR ".join(clauses) + ") ORDER BY derived_at, id LIMIT ?",
+                    tuple(params + [_PROJECTION_MAX_TRACE_EDGES + 1]),
                 ).fetchall()
             else:
                 rows = []
+            edges_truncated = len(rows) > _PROJECTION_MAX_TRACE_EDGES
+            if edges_truncated:
+                rows = rows[:_PROJECTION_MAX_TRACE_EDGES]
             items = [_project_flow_edge(_projection_row_to_edge(row),
                                         context=ctx) for row in rows]
             if scope["expanded"]:
@@ -1569,7 +1573,7 @@ class DocFlowService:
                     "count": len(scope["line_ids"]),
                     "ids": scope["line_ids"],
                 },
-                "truncated": scope["truncated"],
+                "truncated": bool(scope["truncated"] or edges_truncated),
                 "scope_mode": scope_mode,
             }
 

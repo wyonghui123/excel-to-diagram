@@ -38,7 +38,7 @@ source_of_truth:
    - 列表页：按入口（push/pull）调 `GET /api/v2/doc-flow/rules/effective` 取规则 DTO（`rule_permissions/blocked_reason/target_fields/target_modes`），禁止前端按规则字段自判权限或取首条规则。
    - 详情页：已保存单据可“追加/拉上游”（append 仅新增目标行字段，目标头只读；未保存/编辑态禁用并说明原因）；历史只读视图禁用写入口。
    - 工作台五步：规则 → 源行（服务端 `POST /sources/query` 分页/过滤）→ 目标/数量（`DocFlowTargetEditor` 按 DTO 渲染；`DocFlowQtyPlan` 双列本次/未结、组卡片/组头批量填充/`group_overrides`/排除组/零数量/部分派生显式确认，分组与合计只读来自 `POST /rules/simulate`）→ 预览/提交（预览与提交同构 payload；issues 阻断；失败按 `group_key+row+field` 定位并保留状态重试；并发冲突重新预览）→ 结果（按组展示单号/行/edge/追溯）。
-   - 调整/逆向/退货面板（S9/T4 后）：详情页“调整/逆向退货”入口展开 `DocFlowAdjustPanel`，先只读 `GET /edges?expand=true`（头→行关联边）、`GET /trace`（trace v2）、`POST /metrics/query`、`POST /reversal/preview`、`POST /returnable/preview`；写能力由上层 `docFlowWriteEnabled` 能力位/权限透传（默认只读，历史只读视图强制只读），开启后仅 `edge_kind=red_ink|counter` 调整规则可提交 `POST /adjust/apply`（档位 `cancel` 走追加/冲销入口）；legacy 边只读并说明原因；成功后刷新边/追溯/指标。**待办**：详情页实际页面尚未接入后端 capabilities/权限源（Q-T3 待定），默认仍只读。
+   - 调整/逆向/退货面板（S9/T4 后）：详情页“调整/逆向退货”入口展开 `DocFlowAdjustPanel`，先只读 `GET /edges?expand=true`（头→行关联边）、`GET /trace`（trace v2）、`POST /metrics/query`、`POST /reversal/preview`、`POST /returnable/preview`；写能力由上层 `docFlowWriteEnabled` 能力位/权限透传（默认只读，历史只读视图强制只读），开启后仅 `edge_kind=red_ink|counter` 调整规则可提交 `POST /adjust/apply`（档位 `cancel` 走追加/冲销入口）；legacy 边只读并说明原因；成功后刷新边/追溯/指标。写入口能力由 `GET /api/v2/doc-flow/capabilities?bo&id` 统一判定（当前用户 + effective rules + 源单读/目标头行创建权限），`DetailPage` 已接线透传；历史只读视图强制禁用。TracePanel `facts_truncated` 支持“查看全部（最多 200 条）”。
    - **禁止直改边**：任何入口不得 `UPDATE/DELETE doc_flow_edges`、不得原地改 `status='reversed'`、不得用 `+=/-=` 增量维护目标行/分配量，也不得让前端或规则脚本直写逆向边；数量/来源修正只能经既有 normal 派生或后续 S9-2 append helper 追加补偿边（`reverses_edge_id`/`biz_ref_*`）。`group_key` 仅为当次 simulate 投影定位键，不落库。
 
 ## 2. 策略字段速查（发布校验 + 运行期消费）
@@ -92,7 +92,7 @@ source_of_truth:
 
 - `GET /api/v2/doc-flow/metrics/snapshot` 返回指标声明只读规范化快照 + `base_hash`（仅平台基线、不开放租户覆盖，符合 Q-RR-07）。
 - `list_sources`/`query_sources` 的消耗视图 join 已补 `c.tenant_id` 谓词（与 metrics 同租户范围），防跨租户串数。
-- EXPLAIN 索引命中证据见 `meta/tests/service/doc_flow/test_doc_flow_s9_b1_b3.py`（`idx_doc_flow_edge_metrics` / `idx_doc_flow_edges_biz_ref` / `idx_doc_flow_edges_reverses`）；10 万级合成基准留待性能评审。
+- EXPLAIN 索引命中证据见 `meta/tests/service/doc_flow/test_doc_flow_s9_b1_b3.py`（`idx_doc_flow_edge_metrics` / `idx_doc_flow_edges_biz_ref` / `idx_doc_flow_edges_reverses`）；10 万边合成基准脚本：`python scripts/doc_flow_scale_bench.py --edges 100000 --runs 3`（临时 SQLite，不新增表；输出 p50/p95/warnings，非阻断）。首轮基线 p95：metrics 2469.6ms / trace 1080.5ms / edges_expand 592.4ms / list_sources 1400.5ms，均超软预算，作为性能评审输入与优化线索（见 S9 规格 §12.10）。
 
 ### 5.4 销售退货试点
 
@@ -108,5 +108,5 @@ source_of_truth:
 | AC-RR-06 | `test_doc_flow_metrics.py`、`test_doc_flow_metrics_api.py`（S9-1 只读指标/预检零写入） | 覆盖 |
 | AC-RR-14 | `test_doc_flow_identity_append.py`（v677 幂等升级/回滚）；`test_doc_flow_rule_s9_fields.py`（v678）；legacy `test_doc_flow_reversal_all.py` 54 passed | 覆盖 |
 | AC-RR-15 | S9-1 metrics 批量/单指标 22 passed + 本切片 `list_sources` 租户隔离用例 | 覆盖 |
-| AC-RR-16 | `test_doc_flow_s9_b1_b3.py` 2 passed（3 索引 EXPLAIN 命中）；10 万边基准未跑 | 部分（待压测） |
+| AC-RR-16 | `test_doc_flow_s9_b1_b3.py` 2 passed（3 索引 EXPLAIN 命中）；`doc_flow_scale_bench.py` 10 万边基线已记录（p95 超软预算，warnings 非阻断，待性能评审确定 SLA/优化） | 部分（基线已建，待阈值确认/优化） |
 | AC-RR-13 | 试点 flag `DOC_FLOW_PILOT_SALES_RETURN` 已登记；试点域 parity/回退待业务元数据冻结 | 待业务立项 |

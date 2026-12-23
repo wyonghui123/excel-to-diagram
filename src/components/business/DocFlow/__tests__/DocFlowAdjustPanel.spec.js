@@ -402,6 +402,30 @@ describe('DocFlowAdjustPanel 写路径开关 [S9-5 U4-02 → T4]', () => {
     expect(wrapper.find('[data-test="apply-error"] [data-test="fix-hint"]').text()).toBe('填写强冲原因')
   })
 
+  it('allowedRuleIds 白名单限制可用调整规则（后端 capabilities 下发）', async () => {
+    const wrapper = mountTracked(DocFlowAdjustPanel, {
+      props: {
+        objectType: 'outbound_order',
+        objectId: 1,
+        writeEnabled: true,
+        allowedRuleIds: ['r-cnt'],
+      },
+    })
+    await flushPromises()
+    await wrapper.find('[data-test="adjust-edge-row"][data-edge-id="1"]').trigger('click')
+    await flushPromises()
+    const values = wrapper.findAll('[data-test="adjust-rule"] option')
+      .map((opt) => opt.element.value)
+    expect(values).toEqual(['', 'r-cnt'])
+    await wrapper.find('[data-test="adjust-tier"]').setValue('red')
+    await flushPromises()
+    expect(wrapper.find('[data-test="adjust-rule-blocked"]').text())
+      .toContain('未找到可用的 red_ink 类型调整规则')
+    await wrapper.find('[data-test="adjust-tier"]').setValue('partial')
+    await flushPromises()
+    expect(wrapper.find('[data-test="adjust-rule"]').element.value).toBe('r-cnt')
+  })
+
   it('无可用调整规则时禁用提交并提示原因', async () => {
     svc.fetchEffectiveRules.mockResolvedValueOnce({ rules: [], total: 0 })
     const wrapper = mountTracked(DocFlowAdjustPanel, {

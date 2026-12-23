@@ -1,6 +1,6 @@
 import { computed, inject, onMounted, ref, unref, watch } from 'vue'
 import { objectTypeService } from '@/services/meta/objectTypeService'
-import { fetchEffectiveRules } from '@/services/domain/X1/docFlowService'
+import { fetchDocFlowCapabilities, fetchEffectiveRules } from '@/services/domain/X1/docFlowService'
 import { useTenantStore } from '@/stores/tenantStore'
 import { buildDetailSections } from './detailSections'
 import { buildDetailFieldDefs } from './detailFieldDefs'
@@ -36,6 +36,14 @@ export function useDetailPageView({
 
   // [S9-5 U2-04] 改用有效规则契约（租户覆盖优先），并在租户切换后重拉；
   //   不再用 listRules 做「首规则」查找。
+  const docFlowCapabilities = ref({
+    adjust_write: false,
+    blocked_reason: '当前环境未开启单据流调整写操作（由后端能力/权限控制），仅提供只读预览。',
+    allowed_rule_ids: [],
+    allowed_edge_kinds: [],
+    rules: [],
+  })
+
   async function loadDocFlowRules() {
     try {
       const data = await fetchEffectiveRules({})
@@ -45,17 +53,63 @@ export function useDetailPageView({
     }
   }
 
-  onMounted(loadDocFlowRules)
+  // [Q-T3] 调整写能力由后端只读 capabilities 统一判定，前端不自行推导权限
+  async function loadDocFlowCapabilities() {
+    try {
+      if (typeof fetchDocFlowCapabilities !== 'function') throw new Error('capability unavailable')
+      const data = await fetchDocFlowCapabilities({
+        bo: props.objectType,
+        id: props.id,
+      })
+      docFlowCapabilities.value = {
+        adjust_write: data?.adjust_write === true,
+        blocked_reason: data?.blocked_reason || '',
+        allowed_rule_ids: data?.allowed_rule_ids || [],
+        allowed_edge_kinds: data?.allowed_edge_kinds || [],
+        rules: data?.rules || [],
+      }
+    } catch (error) {
+      docFlowCapabilities.value = {
+        adjust_write: false,
+        blocked_reason: '当前环境未开启单据流调整写操作（由后端能力/权限控制），仅提供只读预览。',
+        allowed_rule_ids: [],
+        allowed_edge_kinds: [],
+        rules: [],
+      }
+    }
+  }
+
+  function loadDocFlowContext() {
+    return Promise.allSettled([loadDocFlowRules(), loadDocFlowCapabilities()])
+  }
+
+  onMounted(loadDocFlowContext)
 
   try {
     const tenantStore = useTenantStore()
     watch(
       () => [tenantStore.currentTenantId, tenantStore.bootstrapVersion],
-      () => { loadDocFlowRules() }
+      () => { loadDocFlowContext() }
     )
   } catch (_) {
     // 无 active Pinia 的独立单测忽略租户监听
   }
+
+  const docFlowWriteEnabled = computed(() => (
+    docFlowMatched.value && docFlowCapabilities.value?.adjust_write === true
+  ))
+  const docFlowWriteDisabledReason = computed(() => {
+    if (!docFlowMatched.value) return ''
+    const reason = docFlowCapabilities.value?.blocked_reason
+    if (reason) return reason
+    if (!docFlowCapabilities.value?.adjust_write) {
+      return '当前环境未开启单据流调整写操作（由后端能力/权限控制），仅提供只读预览。'
+    }
+    return ''
+  })
+  const docFlowAllowedRuleIds = computed(() => (
+    docFlowCapabilities.value?.allowed_rule_ids || []
+  ))
 
   const hasAuditAspect = computed(() => {
     if (!entityMeta.value) return false
@@ -220,6 +274,9 @@ export function useDetailPageView({
   return {
     ruleTraceConfig,
     docFlowMatched,
+    docFlowWriteEnabled,
+    docFlowWriteDisabledReason,
+    docFlowAllowedRuleIds,
     drawerTitle,
     dataSubtitle,
     dataStatus,

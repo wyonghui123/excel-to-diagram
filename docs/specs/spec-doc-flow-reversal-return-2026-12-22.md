@@ -1,7 +1,7 @@
 # DocFlow 逆向/红字与退货正向场景细化规格（S9 候选，S9-1 只读基础已落码）
 
 > 日期：2026-12-22
-> 状态：v2.18（S9-0 决策冻结 + S9-1 只读基础 + 前置 A1–A3 + S9-2a/S9-2c/S9-2d/S9-3/S9-4/U4-02/U5-01 已落码：`doc_flow_identity.py`、`v677` 边表结构化身份列与索引、`v678` 规则 S9 字段、`append_reversal/append_counter/append_red_ink` 追加原语、`derive()` 红字/部分冲销与退货来源守卫写路径、`derive_batch` 拒绝逆向规则防绕过、`/adjust/preview|apply` 调整命令与 `audit_logs` details、`/metrics/snapshot` 指标只读快照、`list_sources` 租户谓词、规则工作台 schema 驱动字段 + `flow_direction` 只读展示、调整面板写开关、playbook §5/§6 AC-RR 证据；销售退货试点 flag `DOC_FLOW_PILOT_SALES_RETURN` 已登记待业务元数据冻结；§11 待办细化方案含 S9-5 通用派生/调整 UI、DetailPage 追加/列表多选拆分交互、头部 ERP 竞品对照、单一事实校准及元数据驱动审视/可执行实现任务；§12 新增 Trace 与单据流展示深入分析（T1–T6 切片、additive 契约与验收，规划稿未改码）；§12.7 完成单一事实 D1–D8/R-SF 与元数据模型驱动审视并回改 §12 正文（禁止字符串拆解身份、符号公式统一声明 owner、唯一 legacy 适配器、租户谓词、契约字段消费者闭环）；§12.8 T1–T6 已落码并回归（trace v2 投影/声明式符号公式/唯一 legacy 适配器/edge expand/展示组件 S9 状态闭环）；§12.9 全量遗漏复查补充（预检与引擎/追加原语对齐、红字原边 reversal 预检、预览/提交同构、跨租户与 edge_ids 鉴权、legacy 前缀单一入口））
+> 状态：v2.19（S9-0 决策冻结 + S9-1 只读基础 + 前置 A1–A3 + S9-2a/S9-2c/S9-2d/S9-3/S9-4/U4-02/U5-01 已落码：`doc_flow_identity.py`、`v677` 边表结构化身份列与索引、`v678` 规则 S9 字段、`append_reversal/append_counter/append_red_ink` 追加原语、`derive()` 红字/部分冲销与退货来源守卫写路径、`derive_batch` 拒绝逆向规则防绕过、`/adjust/preview|apply` 调整命令与 `audit_logs` details、`/metrics/snapshot` 指标只读快照、`list_sources` 租户谓词、规则工作台 schema 驱动字段 + `flow_direction` 只读展示、调整面板写开关、playbook §5/§6 AC-RR 证据；销售退货试点 flag `DOC_FLOW_PILOT_SALES_RETURN` 已登记待业务元数据冻结；§11 待办细化方案含 S9-5 通用派生/调整 UI、DetailPage 追加/列表多选拆分交互、头部 ERP 竞品对照、单一事实校准及元数据驱动审视/可执行实现任务；§12 新增 Trace 与单据流展示深入分析（T1–T6 切片、additive 契约与验收，规划稿未改码）；§12.7 完成单一事实 D1–D8/R-SF 与元数据模型驱动审视并回改 §12 正文（禁止字符串拆解身份、符号公式统一声明 owner、唯一 legacy 适配器、租户谓词、契约字段消费者闭环）；§12.8 T1–T6 已落码并回归（trace v2 投影/声明式符号公式/唯一 legacy 适配器/edge expand/展示组件 S9 状态闭环）；§12.9 全量遗漏复查补充（预检与引擎/追加原语对齐、红字原边 reversal 预检、预览/提交同构、跨租户与 edge_ids 鉴权、legacy 前缀单一入口）；§12.10 决策落地（Q-T3 `/capabilities`+DetailPage 接线、TracePanel facts 截断下钻≤200、AC-RR-16 10 万边合成基准脚本与基线记录、`/edges?expand` 1000 边上限））
 > 依据：[spec-doc-flow-metadata-platform-2026-12-22.md](./spec-doc-flow-metadata-platform-2026-12-22.md)、[spec-doc-flow-single-fact-model-2026-11-05.md](./spec-doc-flow-single-fact-model-2026-11-05.md)、[spec-doc-flow-end-to-end-2026-11-05.md](./spec-doc-flow-end-to-end-2026-11-05.md)、[spec-doc-flow-header-trace-2026-11-12.md](./spec-doc-flow-header-trace-2026-11-12.md)
 > **单一事实优先级（v2.3 修订）**：`spec-doc-flow-single-fact-model` 的 D1–D8 / R-SF-03/04/06/07/08/12（模型目标） > 本文目标契约 > 现有代码实现。现状 `doc_flow_reversal.py` 的 `status='reversed'` 原地翻转、级联红字子边、依赖 `derive_key` 字符串前缀等，属于**尚未完全迁移的 legacy 基线**；S9 新能力不得继续扩大对这些 legacy 行为的依赖，须在 S9-0 登记并对齐/给迁移前置条件。
 
@@ -992,9 +992,21 @@
 | G7 | playbook 仍写“写路径未开放/S9-2c 开关前”，与 T4 实现不一致 | `docs/playbooks/doc-flow-rule-management.md` §5 更新调整面板/写能力/档位校验/跨租户说明 | 文档门禁 |
 
 **尚未落码的已知待办（非本次代码遗漏，需业务/性能/产品决策）**：
-1. **Q-T3 写能力来源与 DetailPage 接线**：`DetailPageContent` 已有 `docFlowWriteEnabled` prop（默认只读，历史只读强制禁用），但 `DetailPage.vue` 尚未从后端 capabilities/权限注入；启用调整写 UI 需先冻结能力端点/权限映射（当前后端 `/adjust/apply` 已做权限与一致性校验）。
-2. **AC-RR-13 销售退货试点**：`DOC_FLOW_PILOT_SALES_RETURN` 仅登记 flag 默认 false，未落销售退货业务规则/域元数据/parity 与回退测试，待业务立项（playbook §5.4）。
-3. **AC-RR-16 性能基准**：仅 EXPLAIN 命中 3 索引，10 万边合成基准/回归阈值未跑。
-4. **B3 包 manifest/租户覆盖**：按 Q-RR-07 暂缓，当前仅 `GET /metrics/snapshot` 只读规范快照 + `base_hash`。
-5. **T6 全量设计系统/a11y**：已统一状态/错误/空态/loading/键盘 aria-expanded 与 CSS 变量，未做全站设计系统级重构。
-6. **TracePanel `facts_truncated` 全量下钻按钮**：当前展示截断提示与 `edge_ids` 上限约定，未内置一键 `edge_ids` 展开（可按需后续补）。
+1. **AC-RR-13 销售退货试点**：`DOC_FLOW_PILOT_SALES_RETURN` 仅登记 flag 默认 false；按推荐先做影子验证，但需业务先冻结试点域（delivery 退货类别或 retail_returns）、规则 id/池名、原单引用字段、可退基准字段与 parity 验收人；在此之前保持只读/不写业务边（playbook §5.4）。
+2. **AC-RR-16 性能预算确认与优化**：10 万合成基准已跑（见 §12.10，当前 p95 超出软预算），需性能评审确认正式 SLA/阈值并选择优化方案（covering index / list_sources 页内批量消耗 / metrics 过滤前置），不阻断 CI 仅告警。
+3. **B3 包 manifest/租户覆盖**：按推荐保持平台基线（不支持租户覆盖）；若后续有交付包需求再做包 manifest 导入导出（B），不开放租户覆盖。
+4. **T6 全量设计系统/a11y**：按推荐保持增量统一（已补关键状态/aria）；仅在触碰组件时继续统一，不做全站重构（除非出现合规/设计系统要求）。
+
+### 12.10 决策落地与 10 万边基线（v2.19，2026-12-23）
+
+- **Q-T3（选择 C 后端 capabilities）**：新增只读 `GET /api/v2/doc-flow/capabilities?bo&id`，按当前用户 + effective rules（`edge_kind in red_ink/counter` 且对象匹配）+ 与 `/adjust/apply` 同源权限（源单读 + 目标头/目标行 `crud_create`）输出 `{adjust_write, blocked_reason, allowed_rule_ids, allowed_edge_kinds, rules, blocked_rules}`；`useDetailPageView` 加载并注入 `DetailPage.vue` → `DetailPageContent` → `DocFlowAdjustPanel`（`allowedRuleIds` 白名单过滤，默认仍保守只读）；历史只读视图强制禁用。
+- **TracePanel facts 截断下钻**：`facts_truncated` 时“查看全部（最多 200 条）”按 `edge_ids` 调用 `/edges?edge_ids=` 原地展开；超过 200 条保留截断提示（不新增契约）。
+- **`/edges?expand=true` 上限**：单次返回与 trace 对齐 LIMIT 1000（查询 1001 条探测），超出置 `truncated=true`，避免巨型对象响应无界。
+- **AC-RR-16 基准脚本（选 B 非阻断）**：`scripts/doc_flow_scale_bench.py --edges 100000 --runs 3`，临时 SQLite 合成 100,000 边 / 20,000 源行 + 3 索引 + 消耗视图：
+  - metrics 聚合 p95 ≈ 2469.6 ms
+  - trace_scope（500 行 scope + 根边批量 + Python 聚合，截断 1000 边）p95 ≈ 1080.5 ms
+  - edges_expand（500 行 scope + LIMIT 1000）p95 ≈ 592.4 ms
+  - list_sources_join（消耗视图 JOIN + 剩余量过滤 + 分页）p95 ≈ 1400.5 ms
+  - 结果均超出软预算（metrics 200 / trace 300 / edges 300 / list_sources 200ms），脚本输出 `warnings` 不阻断；**说明**：脚本为单租户合成最坏场景，正式阈值待性能评审；候选优化：① metrics 聚合按 subject 索引范围过滤前置/覆盖索引补 `quantity+edge_kind`；② list_sources 改为源表筛选分页后按页批量查消耗（避免整视图物化 JOIN）；③ trace/edges 维持 1000 上限与单次根边批量无 N+1。**未新增表/物化快照。**
+
+**测试与门禁**：新增 API capabilities 用例（9 passed 含 2 个能力用例）、`detailPageViewCapabilities.spec.js` 2 passed、`DocFlowAdjustPanel.spec.js` 12 passed、`DocFlowTracePanel.spec.js` 3 passed；`test_doc_flow_workbench_api.py` 9 passed；`test_doc_flow_trace.py`/`service` 回归通过。
