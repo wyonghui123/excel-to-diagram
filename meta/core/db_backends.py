@@ -2193,6 +2193,11 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/api/test_allocation_api.py',
         'meta/tests/service/auth/test_auth_permission.py',
         'meta/tests/service/queryservice/test_queryservice_dataperm.py',
+        # P2 第七十六批 双绿纳入（4）
+        'meta/tests/test_masterdata_enterprise_gates.py',
+        'meta/tests/test_masterdata_enterprise_registry.py',
+        'meta/tests/core/test_masterdata_declarations_b1.py',
+        'meta/tests/service/security/test_security_improvements.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -14355,6 +14360,18 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/api/test_database_api.py::TestDatabaseAPI::test_reindex_admin',
         'reason': '端点按表执行 SQLite REINDEX <table>（PG 语法/语义不同），属 SQLite 专属运维端点',
         'removal_phase': 'P2/M4：database_api 运维端点按方言分流后移除',
+    },
+    {
+        'test': ('meta/tests/service/security/test_security_improvements.py'
+                 '::test_token_blacklist_basic'),
+        'reason': '用例自建临时 .db 文件经 TOKEN_BLACKLIST_DB 驱动 TokenBlacklistService（生产代码 SQLite 文件依赖）',
+        'removal_phase': 'P2/M3：TokenBlacklistService 存储后端无关化后移除',
+    },
+    {
+        'test': ('meta/tests/service/security/test_security_improvements.py'
+                 '::test_token_blacklist_expired_cleanup'),
+        'reason': '用例自建临时 .db 文件经 TOKEN_BLACKLIST_DB 驱动 TokenBlacklistService（生产代码 SQLite 文件依赖）',
+        'removal_phase': 'P2/M3：TokenBlacklistService 存储后端无关化后移除',
     },
 )
 
