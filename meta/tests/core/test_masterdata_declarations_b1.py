@@ -141,7 +141,7 @@ def test_merge_declaration_invalid_cases_rejected():
     })
     assert any('未出现在 person_references' in i.message for i in issues)
 
-    # enabled=false 仍声明 references（死配置）
+    # disabled=false 仍声明 references（死配置）
     issues = _decl_errors({
         'id': 'demo',
         'master_data_profile': _base_profile(
@@ -150,6 +150,46 @@ def test_merge_declaration_invalid_cases_rejected():
         ),
     })
     assert any('不得声明 references' in i.message for i in issues)
+
+    # person_references 为空时，person_conflict_keys.table 同样必须被拒
+    issues = _decl_errors({
+        'id': 'demo',
+        'master_data_profile': _base_profile(
+            enabled=True,
+            references=[{'table': 'party_addresses', 'column': 'party_id'}],
+            person_conflict_keys=[{
+                'table': 'person_contacts', 'keys': ['value'],
+                'reason': 'duplicate_contact',
+            }],
+        ),
+    })
+    assert any('未出现在 person_references' in i.message for i in issues)
+
+
+def test_mdl04_role_must_be_in_party_relation_enum(tmp_path):
+    from meta.masterdata.lint_rules.declarations import _check_mdl04
+    schemas = tmp_path / 'meta' / 'schemas'
+    schemas.mkdir(parents=True)
+    (schemas / 'party_relation.yaml').write_text(
+        yaml.safe_dump(_schema('party_relation'), allow_unicode=True),
+        encoding='utf-8')
+    bad = {
+        'id': 'demo',
+        'table_name': 'party_addresses',
+        'fields': [{'id': 'id'}],
+        'master_data_profile': _base_profile(
+            enabled=True,
+            references=[{'table': 'party_addresses', 'column': 'party_id',
+                         'role': 'not_a_role'}],
+        ),
+    }
+    (schemas / 'demo.yaml').write_text(
+        yaml.safe_dump(bad, allow_unicode=True), encoding='utf-8')
+    messages = [item['message'] for item in _check_mdl04(tmp_path)]
+    assert any('不在 party_relation.role 枚举内' in m for m in messages)
+
+    # 合法声明（真实 party.yaml）不被误报
+    assert _check_mdl04(_SCHEMA_DIR.parents[1]) == []
 
 
 def test_parse_profile_rejects_invalid_merge_at_load():

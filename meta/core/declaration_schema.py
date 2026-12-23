@@ -675,7 +675,7 @@ def validate_master_data_profile_merge(profile: Any, source: str
         table = item.get('table')
         if not isinstance(table, str) or not table.strip():
             _err(prefix + '.table', 'person_conflict_keys[].table 必须是非空字符串', 'table')
-        elif person_ref_tables and table not in person_ref_tables:
+        elif table not in person_ref_tables:
             _err(prefix + '.table',
                  'person_conflict_keys[].table {0!r} 未出现在 person_references'.format(table),
                  'table')
