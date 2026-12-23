@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1488** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1492** 个文件（按目录分批追加，见 §11；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1025,6 +1025,18 @@
 - **结果**：**6 个文件 PG+SQLite 双绿**纳入白名单（**1482 → 1488**）：PG 合计 105 total / 57 passed / 0 failed / 0 error / 48 skipped（exit 0 trusted）；SQLite 合计 105 total / 105 passed / 0 failed / 0 skipped。其中 2 个文件全部用例真实通过（`test_work_order_service.py` 41、`test_doc_flow_cross_boundary_guard.py` 5），4 个 org/hcm 文件 9 条真实通过 + 48 条守卫登记在 PG 下显式 skip。
 - **未纳入**：候选池 241 个，本批评估约 140 个，6 个纳入，其余为 SQLite 基线失败或 PG 真实失败（语义/类型/端点 500/适配器未连接等）；剩余约 100 个候选需先做 P2/M3 写法改造或共享 PG 夹具修复后才能纳入，白名单扩容进入平台期；临时脚本/输出已清理；PG slot11 case schema 已清理（保留种子 schema）。
 
+### P2 第七十五批（2026-12-23）：方向1 — 共享 PG 测试基础设施修复
+
+- **背景**：批74 收口后剩余候选集中于三类共享基础设施阻塞：① `PostgreSQLAdapter is not connected; call connect() first`；② app 端点 PG 下 500（`create_app` 走 SQLite 预检分支）；③ 测试夹具 `copy_sqlite_file 仅支持 sqlite 后端`。
+- **根因与修复**：
+  1. `meta/tests/test_db_support.py`：`_AdapterCompatConnection.close()` 改为 no-op（facade 关闭不得断开共享 PG 适配器）；`_pg_sqlite_master` 补齐 `name [NOT] LIKE ... [ESCAPE]` 过滤（此前忽略 LIKE 导致 SQLite 预检把全部基础表当 `_bak` 表 DROP）。
+  2. `meta/server.py`：测试命名空间（`TEST_DB_BACKEND` 存在）下启动分支改用 `resolve_test_backend()`，与测试 provider 数据源方言一致；`preflight_pg_runtime` 在测试命名空间降级为告警（strict=False），生产保持 strict=True。
+  3. `meta/core/sql_adapters.py`：`PostgreSQLAdapter` 补 `health_check()`（与 `SQLDataSource.health_check` 同契约），修复 `/system/database/health`、`/metrics` PG 下 500。
+  4. `meta/services/auth_provider.py`：两处 `(SELECT 1 FROM ...)` 标量子查询改为 `EXISTS (...)`（PG 布尔语义）。
+  5. 夹具 PG 化：`test_allocation_api.py` 改 `new_compat_conn()`；`test_auth_permission.py` / `test_queryservice_dataperm.py` 改双后端工厂（SQLite 保持模板文件复制 + SQLDataSource，PG 走 `memory_template_conn` 隔离 schema）。
+- **登记**：`SQLITE_ONLY_TESTS` 净减 11 条（2266 → 2255）：移除 auth_permission 4 条、queryservice_dataperm 12 条（夹具已 PG 化），新增 `test_database_api.py` 5 条 SQLite 专属运维端点用例（PRAGMA VACUUM/integrity_check/WAL checkpoint/REINDEX/整库 ANALYZE 超时）。
+- **结果**：**4 个文件 PG+SQLite 双绿**纳入白名单（**1488 → 1492**）：PG 48 passed / 5 skipped（exit 0 trusted）、SQLite 53 passed。`test_menu_visibility_h2_h3.py` 仍阻塞于 PG 基线种子缺失历史菜单数据（audit-log 菜单等来自 legacy 迁移），本批未纳入。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1106,3 +1118,4 @@
 | 2026-12-23 | P2 第七十二批 | 独立 worktree 30 文件试跑（候选池 310，分组先 SQLite 后 PG，合并 main 后替换 5 个 doc_flow 回归文件）；30 文件 PG+SQLite 双绿纳入白名单（1422 → 1452），254 条净增 `SQLITE_ONLY_TESTS` 登记 + 标准夹具，PG accept 210 passed / 299 skipped、SQLite accept 506 passed / 3 skipped，见 §11 |
 | 2026-12-23 | P2 第七十三批 | 独立 worktree 30 文件试跑（候选池 284，g001–g020 分组先 SQLite 后 PG，临时白名单试跑，剔除 unicode 转义 nodeid 与 SQLite accept 合跑失败文件各 1 个并用 `test_cs_workbench.py` 补位，合并 main 后补登 5 条新增守卫用例）；30 文件 PG+SQLite 双绿纳入白名单（1452 → 1482），239 条净增 `SQLITE_ONLY_TESTS` 登记 + 标准夹具，PG 159 passed / 256 skipped、SQLite 414 passed / 1 skipped，见 §11 |
 | 2026-12-23 | P2 第七十四批 | 独立 worktree 候选池收口试跑（候选池 241，PG 优先筛选，评估约 140 个；重建当前哈希 PG 种子 `c7b339a992c0`；修复 `lint_tests.py` 间接 `TestCase` 误报）；6 文件 PG+SQLite 双绿纳入白名单（1482 → 1488），48 条净增 `SQLITE_ONLY_TESTS` 登记 + 标准夹具，PG 57 passed / 48 skipped、SQLite 105 passed，见 §11 |
+| 2026-12-23 | P2 第七十五批 | 方向1 共享 PG 测试基础设施修复（compat close no-op、`_pg_sqlite_master` LIKE 过滤、`create_app` 测试命名空间按 PG 分支、`PostgreSQLAdapter.health_check()`、`auth_provider` 标量子查询改 `EXISTS`、3 文件夹具 PG 化）；4 文件 PG+SQLite 双绿纳入白名单（1488 → 1492），`SQLITE_ONLY_TESTS` 净减 11 条（2266 → 2255），PG 48 passed / 5 skipped、SQLite 53 passed，见 §11 |

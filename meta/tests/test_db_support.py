@@ -35,6 +35,26 @@ _PG_BOOL_DEFAULT_RE = re.compile(
     r'(\bBOOLEAN\b(?:\s+NOT\s+NULL)?\s+DEFAULT\s+)([01])\b', re.I)
 
 
+def _sqlite_like_to_regex(pattern, escape=None):
+    """SQLite LIKE 模式 → 正则（ASCII 大小写不敏感）。"""
+    out = []
+    i = 0
+    while i < len(pattern):
+        ch = pattern[i]
+        if escape and ch == escape and i + 1 < len(pattern):
+            out.append(re.escape(pattern[i + 1]))
+            i += 2
+            continue
+        if ch == '%':
+            out.append('.*')
+        elif ch == '_':
+            out.append('.')
+        else:
+            out.append(re.escape(ch))
+        i += 1
+    return re.compile('^' + ''.join(out) + '$', re.I | re.S)
+
+
 def _translate_ddl_for_pg(sql):
     """把 SQLite 风格 DDL 翻译为 PG 可执行形态（幂等）。"""
     if re.match(
@@ -1464,6 +1484,18 @@ class _AdapterCompatConnection:
         if names is not None:
             wanted = set(names)
             entries = [e for e in entries if e[0] in wanted]
+        for lm in re.finditer(
+                r"\bname\s+(NOT\s+)?LIKE\s+'((?:[^']|'')*)'"
+                r"(?:\s+ESCAPE\s+'((?:[^']|'')*)')?", rest, re.I):
+            negate = bool(lm.group(1))
+            pattern = lm.group(2).replace("''", "'")
+            escape = lm.group(3).replace("''", "'") if lm.group(3) else None
+            rx = _sqlite_like_to_regex(pattern, escape)
+            entries = [
+                e for e in entries
+                if ((rx.match(e[0]) is None) if negate
+                    else (rx.match(e[0]) is not None))
+            ]
         if exclude_internal:
             entries = [e for e in entries if not e[0].startswith('sqlite_')]
         if order_name:
@@ -1611,7 +1643,9 @@ class _AdapterCompatConnection:
             self._adapter.rollback()
 
     def close(self):
-        self._adapter.disconnect()
+        # 兼容连接只是共享适配器的 facade（平台/会话数据源由 provider 生命周期管理），
+        # 关闭 facade 不得断开底层适配器，否则后续请求报 PostgreSQLAdapter is not connected。
+        return None
 
     def backup(self, target):
         """SQLite 后端兼容 ``sqlite3.Connection.backup(target)``（夹具复制库用）。"""
