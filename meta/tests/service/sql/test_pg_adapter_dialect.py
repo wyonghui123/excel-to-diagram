@@ -147,7 +147,8 @@ def test_pg_rls_contract_constants():
     assert MIN_PG_VERSION == 15
     assert GUC_TENANT_ID == "app.tenant_id"
     assert PG_PROFILE_DEFAULTS["TENANT_REQUIRE_CONTEXT"] == "1"
-    assert PG_PROFILE_DEFAULTS["TENANT_SQL_REWRITE"] == "off"
+    assert PG_PROFILE_DEFAULTS["TENANT_SQL_REWRITE"] == "shadow"
+    assert PG_PROFILE_DEFAULTS["TENANT_GUARD_STRICT"] == "1"
 
 
 # --------------------------------------------------------------------------

@@ -2,8 +2,8 @@
 """租户表清单（自动生成，请勿手改）。
 
 来源：meta/schemas/*.yaml，生成器：tools/gen_tenant_tables.py
-规则：未声明 tenancy 的表默认按租户表处理；shared 必须写 tenancy_reason。
-平台表在 tenancy.py 加载时被剔除（PLATFORM_TABLES 优先），本文件只记录 schema 声明结果。
+规则：未声明 tenancy 的表默认按租户表处理；shared/platform 必须写 tenancy_reason。
+分类单一真源：tenancy.py 直接消费本文件的 SCHEMA_* 集合，不再维护手写平台表集合。
 """
 
 SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户）
@@ -285,7 +285,6 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'member_tiers',
     'message_occurrences',
     'mobility_documents',
-    'new_objects',
     'notification_deliveries',
     'number_sequences',
     'object_change_log',
@@ -573,14 +572,9 @@ SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
     'attribute_definitions',
     'attribute_scopes',
     'batch_attribute_values',
-    'business_objects',
-    'data_permission_rules',
     'doc_flow_lookup',
     'doc_flow_rule',
     'doc_flow_rule_revision',
-    'domains',
-    'enum_types',
-    'enum_values',
     'extension_package_installations',
     'feature_flag_overrides',
     'feature_flag_targeting_rules',
@@ -590,15 +584,33 @@ SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
     'governance_change_requests',
     'governance_execution_refs',
     'governance_policy_decisions',
-    'incoterms',
     'item_attribute_values',
-    'key_schemas',
-    'menu_permissions',
-    'menus',
     'org_functions',
     'package_deployments',
     'package_registry_artifacts',
     'party_attribute_values',
+    'rollout_plans',
+    'rollout_steps',
+    'seed_deployments',
+    'seed_manifest_batches',
+    'supplier_form_answer',
+    'supplier_form_template_version',
+})
+
+SCHEMA_SHARED_TABLES = frozenset({  # tenancy: shared（需 tenancy_reason）
+    'stock_segment_stocking_policies',
+})
+
+SCHEMA_PLATFORM_TABLES = frozenset({  # tenancy: platform（需 tenancy_reason）
+    'business_objects',
+    'data_permission_rules',
+    'domains',
+    'enum_types',
+    'enum_values',
+    'incoterms',
+    'key_schemas',
+    'menu_permissions',
+    'menus',
     'permission_bundles',
     'permission_rules',
     'permission_set_data_permissions',
@@ -607,23 +619,13 @@ SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
     'permission_sets',
     'permissions',
     'purchase_pricing_determinations',
+    'reason_codes',
     'regions',
     'relationships',
-    'rollout_plans',
-    'rollout_steps',
-    'seed_deployments',
-    'seed_manifest_batches',
     'service_modules',
     'sub_domains',
-    'supplier_form_answer',
-    'supplier_form_template_version',
     'tenants',
     'test_objects',
     'test_table',
     'versions',
-})
-
-SCHEMA_SHARED_TABLES = frozenset({  # tenancy: shared（需 tenancy_reason）
-    'reason_codes',
-    'stock_segment_stocking_policies',
 })

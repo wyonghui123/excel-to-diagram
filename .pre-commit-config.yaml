@@ -127,6 +127,15 @@ repos:
         files: ^(meta/schemas/.*\.ya?ml|meta/core/declaration_(schema|consumers)\.py)$
         stages: [pre-commit]
 
+      # 8a. 租户声明完备性 lint（MDL-05/06/07，零 baseline）
+      - id: masterdata-declaration-lint
+        name: Tenant declaration completeness (MDL-05/06/07)
+        entry: python -m meta.tools.masterdata_lint --rule MDL-05,MDL-06,MDL-07
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|meta/masterdata/lint_rules/(declarations|registry)\.py|meta/tools/masterdata_lint\.py)$
+        stages: [pre-commit]
+
       # 8b. UI 视图配置校验（F4）：结构 / widget 词表 / 字段引用
       - id: ui-view-config
         name: UI view config (validate)
@@ -156,12 +165,12 @@ repos:
         always_run: true
         stages: [pre-commit]
 
-      # 11. 租户 raw SQL 护栏（pre-push）：新增/修改查询漏 tenant 谓词即拦截。
+      # 11. 租户 raw SQL 护栏（pre-commit + pre-push）：新增/修改查询漏 tenant 谓词即拦截。
       #     用例位于 meta/tests/service/tenant/test_tenant_paths_all.py（旧路径缺
       #     tenant/ 且只跑 -k raw_sql 会漏掉账本/指纹/文件快照用例，已修正）。
       #     通过 d:\filework\test.py 受控入口执行（自动设置 TEST_ENTRY=1，绕过
       #     conftest 硬阻断；pre-commit 不支持 env: 键）。
-      #     四重口径（literal/dynamic/write + 按文件快照），约 25s，故放 pre-push。
+      #     四重口径（literal/dynamic/write + 按文件快照）+ 账本治理校验（WP6）。
       #     存量债务见 meta/tests/service/tenant/tenant_raw_sql_baseline.json（append-only，只降不升）。
       - id: tenant-raw-sql-guard
         name: Tenant raw SQL guard
@@ -169,7 +178,16 @@ repos:
         language: system
         pass_filenames: false
         files: ^(meta/.*\.py|meta/tests/service/tenant/.*\.json)$
-        stages: [pre-push]
+        stages: [pre-commit, pre-push]
+
+      # 11b. 租户静态盲区护栏（动态表名 / JOIN 租户表 / 直连 sqlite3；WP2 补盲）。
+      - id: tenant-blindspot-guard
+        name: Tenant static blindspot guard
+        entry: python d:/filework/test.py --file meta/tests/service/tenant/test_tenant_blindspots.py
+        language: system
+        pass_filenames: false
+        files: ^(meta/.*\.py|meta/tests/service/tenant/.*\.json)$
+        stages: [pre-commit, pre-push]
 
       # 12. 测试资产增量门禁：只看本次改动文件，历史问题由 baseline 冻结；
       #     比 CI 全量（--fail-on high）更严：medium 也拦（skip 无 reason / 弱断言等

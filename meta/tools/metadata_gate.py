@@ -44,6 +44,9 @@ def _py(*args: str) -> Tuple[str, ...]:
 GATE_STEPS: Tuple[GateStep, ...] = (
     GateStep('declaration_gate', _py('-m', 'meta.tools.declaration_gate')),
     GateStep('schema_lint', _py('-m', 'meta.tools.schema_lint')),
+    # [WP4 2026-12-23] 租户声明完备性（sharing×tenancy / 唯一键租户归属 / merge 分类一致）
+    GateStep('masterdata_declaration_lint',
+             _py('-m', 'meta.tools.masterdata_lint', '--rule', 'MDL-05,MDL-06,MDL-07')),
     GateStep('sync_schema_sqlite',
              _py('-m', 'meta.tools.sync_schema', '--check',
                  '--against', 'snapshot')),

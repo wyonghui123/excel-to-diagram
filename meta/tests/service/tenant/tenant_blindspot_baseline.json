@@ -1,6 +1,487 @@
 {
  "_note": "租户静态盲区基线（只降不升）：%s 动态表名 / JOIN 租户表按文件计数，新文件必须为 0；native_sqlite_files 为允许直连 sqlite3.connect 的存量文件集合。刷新：TENANT_BLINDSPOT_UPDATE=1 跑本文件测试（只允许下降）。",
- "files": {},
+ "files": {
+  "meta/api/bo/meta_v2.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/api/task_board_api.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 7
+  },
+  "meta/api/wms_mobile_api.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 13
+  },
+  "meta/core/carrier_ref.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/core/delivery/transit.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 1
+  },
+  "meta/core/doc_flow_batch_engine.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/core/domain_repo.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/core/fulfillment_reconcile.py": {
+   "pct_dynamic": 7,
+   "join_tenant": 8
+  },
+  "meta/core/guard_registry.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 2
+  },
+  "meta/core/job_run_store.py": {
+   "pct_dynamic": 8,
+   "join_tenant": 0
+  },
+  "meta/core/master_data_merge.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/core/migration/data_adapter.py": {
+   "pct_dynamic": 4,
+   "join_tenant": 0
+  },
+  "meta/core/permission_grant_resolver.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 6
+  },
+  "meta/core/pricing_seed.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/core/record_validations.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/core/retail_guards.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 6
+  },
+  "meta/core/rule_model_bundle.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/core/sql_adapters.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 5
+  },
+  "meta/scripts/init_asset_bom_seed.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/scripts/init_bom_scenario_seed.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 10
+  },
+  "meta/scripts/init_quality_master_seed.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/scripts/migrate_system_admin.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/scripts/migrate_v1_cleanup.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 4
+  },
+  "meta/services/amount_trace_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/approval_policy_admin_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/attachment_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/attendance_daily_result_calculator.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/attribute_promotion_service.py": {
+   "pct_dynamic": 12,
+   "join_tenant": 0
+  },
+  "meta/services/audit_retention_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/batch_trace_service.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 0
+  },
+  "meta/services/calibration_service.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 0
+  },
+  "meta/services/change_event_worker.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/channel_after_sale_service.py": {
+   "pct_dynamic": 4,
+   "join_tenant": 0
+  },
+  "meta/services/channel_after_sale_sync.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/channel_inventory_sync_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/channel_invoice_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/channel_order_change_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 2
+  },
+  "meta/services/channel_settlement_review.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/channel_settlement_service.py": {
+   "pct_dynamic": 10,
+   "join_tenant": 0
+  },
+  "meta/services/channel_waybill_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/compliance_record_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/customer_consignment_service.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 0
+  },
+  "meta/services/customer_credit/common.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/doc_flow_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/document_extraction/api_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/document_extraction/queue.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/document_extraction/resolvers.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 1
+  },
+  "meta/services/document_number_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/document_state_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/employee_compliance_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/employee_lifecycle_support.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/employee_self_service_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/engineering_change_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/expense_advance_service.py": {
+   "pct_dynamic": 13,
+   "join_tenant": 0
+  },
+  "meta/services/expense_ai_review_service.py": {
+   "pct_dynamic": 5,
+   "join_tenant": 0
+  },
+  "meta/services/expense_budget_service.py": {
+   "pct_dynamic": 7,
+   "join_tenant": 0
+  },
+  "meta/services/expense_card_service.py": {
+   "pct_dynamic": 11,
+   "join_tenant": 0
+  },
+  "meta/services/expense_compliance_service.py": {
+   "pct_dynamic": 8,
+   "join_tenant": 1
+  },
+  "meta/services/expense_document_service.py": {
+   "pct_dynamic": 7,
+   "join_tenant": 0
+  },
+  "meta/services/expense_payment_service.py": {
+   "pct_dynamic": 9,
+   "join_tenant": 0
+  },
+  "meta/services/expense_policy_service.py": {
+   "pct_dynamic": 15,
+   "join_tenant": 0
+  },
+  "meta/services/expense_projection_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/expense_service.py": {
+   "pct_dynamic": 12,
+   "join_tenant": 0
+  },
+  "meta/services/expense_shared_service_adapter.py": {
+   "pct_dynamic": 4,
+   "join_tenant": 0
+  },
+  "meta/services/expense_verification_metrics_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/external_transaction_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/fulfillment_action_registrations.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/hu_consistency_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 11
+  },
+  "meta/services/location_masterdata_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 3
+  },
+  "meta/services/master_data_seed_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/member_account_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/member_attribution_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/member_consent_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/member_growth_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/member_identity_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/member_resolve_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/omni_after_sale_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 2
+  },
+  "meta/services/omni_cs_workbench_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 1
+  },
+  "meta/services/omni_policy_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/omni_read_model_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 1
+  },
+  "meta/services/org_membership_projection_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 10
+  },
+  "meta/services/payment_shared_service_adapter.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/payroll_period_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/payroll_profile_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/payroll_result_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/performance_admin_service.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 1
+  },
+  "meta/services/performance_feedback_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/performance_service.py": {
+   "pct_dynamic": 5,
+   "join_tenant": 0
+  },
+  "meta/services/pickup_service.py": {
+   "pct_dynamic": 12,
+   "join_tenant": 0
+  },
+  "meta/services/piece_rate_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/pii_export_service.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/policy_engine_service.py": {
+   "pct_dynamic": 2,
+   "join_tenant": 0
+  },
+  "meta/services/print_repository.py": {
+   "pct_dynamic": 21,
+   "join_tenant": 0
+  },
+  "meta/services/promotion_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/services/purchase_contract_guard_service.py": {
+   "pct_dynamic": 11,
+   "join_tenant": 0
+  },
+  "meta/services/purchase_pricing_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/services/quality_inspection_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/recruiting_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/services/retail_transaction_service.py": {
+   "pct_dynamic": 18,
+   "join_tenant": 0
+  },
+  "meta/services/review_finding_service.py": {
+   "pct_dynamic": 5,
+   "join_tenant": 0
+  },
+  "meta/services/rule_custom_field_service.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 1
+  },
+  "meta/services/sales_contract_guard_service.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 0
+  },
+  "meta/services/sales_order_fulfillment_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/sales_quotation_guard_service.py": {
+   "pct_dynamic": 7,
+   "join_tenant": 3
+  },
+  "meta/services/self_service_handlers.py": {
+   "pct_dynamic": 1,
+   "join_tenant": 0
+  },
+  "meta/services/service_acceptance_facts.py": {
+   "pct_dynamic": 6,
+   "join_tenant": 0
+  },
+  "meta/services/service_acceptance_service.py": {
+   "pct_dynamic": 10,
+   "join_tenant": 0
+  },
+  "meta/services/shared_service_catalog_service.py": {
+   "pct_dynamic": 8,
+   "join_tenant": 0
+  },
+  "meta/services/shared_service_metrics_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/shared_service_quality_service.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/shared_service_sla_service.py": {
+   "pct_dynamic": 8,
+   "join_tenant": 0
+  },
+  "meta/services/shared_service_task_service.py": {
+   "pct_dynamic": 8,
+   "join_tenant": 0
+  },
+  "meta/services/sourcing_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/services/store_day_close_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 3
+  },
+  "meta/services/subcontract_pricing_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/services/supplier_award_service.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  },
+  "meta/services/transfer_order_guard_service.py": {
+   "pct_dynamic": 8,
+   "join_tenant": 0
+  },
+  "meta/services/verification_adapter.py": {
+   "pct_dynamic": 3,
+   "join_tenant": 0
+  },
+  "meta/services/work_definition_inspection_resolver.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 1
+  },
+  "meta/tools/billing_due_list.py": {
+   "pct_dynamic": 0,
+   "join_tenant": 2
+  }
+ },
  "native_sqlite_files": [
   "meta/api/db_admin_api.py",
   "meta/api/intent_api.py",
@@ -11,5 +492,12 @@
   "meta/services/hu_consistency_service.py",
   "meta/services/message_recorder.py",
   "meta/services/permission_cache.py"
- ]
+ ],
+ "rebaseline": {
+  "date": "2026-12-23",
+  "reason": "WP2 静态护栏加固：去词法/函数级豁免 + scripts 零基线；对账 2026-12-19 后合入模块的存量漂移（main 起始基线已陈旧）",
+  "approval": "spec-tenant-defense-hardening-2026-12-23 WP2/WP6",
+  "owner": "tenant-guard-governance",
+  "expires_at": "2027-06-30"
+ }
 }

@@ -16,7 +16,7 @@ description: 全局原因码字典（生产 / 质量 / 仓储 / 运输）
 display_name_field: name
 aspects: [audit_aspect]
 
-tenancy: shared
+tenancy: platform
 tenancy_reason: 全局原因码字典（生产/质量/仓储/运输通用），无租户维度
 
 semantics:

@@ -1,7 +1,7 @@
 {
   "_note": "raw SQL 租户护栏基线账本（append-only）。每次调低基线追加一条；任何字段只允许持平或下降，test_baseline_ledger_never_increases 会拒绝抬高。唯一例外：带 rebaseline=true 的条目表示统计口径变更后的一次性重算（必须写 reason），此后仍只降不升。",
   "_fingerprint_note": "tenant_scope_fingerprint = sha256(TENANT_SCOPED_TABLES 排序后按换行拼接)。该值只允许随 rebaseline 条目一起更新，用于拦截 schema/tenancy 变更导致的口径静默漂移。",
-  "tenant_scope_fingerprint": "ed8410ef4c075a79dccf2e571ec0c05ec65bc767e46dcd4fb905610d08a5853a",
+  "tenant_scope_fingerprint": "9985d13734348f7aee7a994798feb4789f438647869fe68a0349182e4431d59e",
   "series": {
     "business": [
       {
@@ -121,6 +121,17 @@
         "write": 37,
         "rebaseline": true,
         "reason": "SCM 销售相关主数据 P0/P1（v625）新增 supplier_item_infos（tenancy: tenant）并将 v179 历史表 purchase_pricing_determinations 归入平台层（无 tenant_id，D1 保持现状、租户化列入 P2）导致租户表集合指纹变化；新增 supplier_item_info_service/guard 的 raw SQL 均走 tenant_condition/tenant_scoped_query 并带 tenant_id 谓词，未新增绕过，按当前口径保持基线"
+      },
+      {
+        "date": "2026-12-23",
+        "literal": 1292,
+        "dynamic": 432,
+        "write": 185,
+        "rebaseline": true,
+        "reason": "WP2 静态护栏加固：去词法/函数级豁免 + scripts 零基线；对账 2026-12-19 后合入模块的存量漂移（main 起始基线已陈旧）",
+        "approval": "spec-tenant-defense-hardening-2026-12-23 WP2/WP6",
+        "owner": "tenant-guard-governance",
+        "expires_at": "2027-06-30"
       }
     ],
     "meta_other": [
@@ -241,7 +252,33 @@
         "write": 45,
         "rebaseline": true,
         "reason": "同 business：SCM 销售相关主数据 P0/P1（v625）新增 supplier_item_infos 租户表、purchase_pricing_determinations 归入平台层导致集合指纹变化；未新增 meta_other 绕过，按当前口径保持基线"
+      },
+      {
+        "date": "2026-12-23",
+        "literal": 304,
+        "dynamic": 315,
+        "write": 56,
+        "rebaseline": true,
+        "reason": "WP2 静态护栏加固：去词法/函数级豁免 + scripts 零基线；对账 2026-12-19 后合入模块的存量漂移（main 起始基线已陈旧）",
+        "approval": "spec-tenant-defense-hardening-2026-12-23 WP2/WP6",
+        "owner": "tenant-guard-governance",
+        "expires_at": "2027-06-30"
+      }
+    ],
+    "scripts": [
+      {
+        "date": "2026-12-23",
+        "literal": 0,
+        "dynamic": 0,
+        "write": 0,
+        "rebaseline": true,
+        "reason": "WP2 静态护栏加固：去词法/函数级豁免 + scripts 零基线；对账 2026-12-19 后合入模块的存量漂移（main 起始基线已陈旧）",
+        "approval": "spec-tenant-defense-hardening-2026-12-23 WP2/WP6",
+        "owner": "tenant-guard-governance",
+        "expires_at": "2027-06-30"
       }
     ]
-  }
+  },
+  "governance_version": 2,
+  "governance_from": "2026-12-23"
 }
