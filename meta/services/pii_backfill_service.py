@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from meta.core import pii_crypto
 from meta.core.repository_support import update_row
-from meta.core.tenant_sql_guard import tenant_condition, tenant_insert_parts
+from meta.core.tenant_sql_guard import tenant_condition
 
 #: 单批最多处理行数（§10.2）
 BACKFILL_BATCH_SIZE = 500
@@ -79,15 +79,13 @@ def _table_exists(ds, table: str) -> bool:
 
 
 def is_backfill_running(ds, table: str) -> bool:
-    """该表是否处于回填中；状态表缺失（未迁移）按未回填处理。"""
-    clause, extra = tenant_condition(STATE_TABLE, ds)
+    """该表是否处于回填中；状态表缺失（未迁移）按未回填处理。
+
+    状态表按 table_name 全局单行（v468 无 tenant_id），不追加租户谓词。
+    """
     sql = 'SELECT phase FROM %s WHERE table_name = ?' % STATE_TABLE
-    params = [table]
-    if clause:
-        sql += ' AND ' + clause
-        params += extra
     try:
-        rows = ds.query(sql, tuple(params))
+        rows = ds.query(sql, (table,))
     except Exception:
         return False
     return bool(rows) and str(rows[0].get('phase') or '') == 'running'
@@ -96,26 +94,20 @@ def is_backfill_running(ds, table: str) -> bool:
 def _mark(ds, table: str, status: str, *, scanned: int = 0,
           encrypted: int = 0) -> None:
     now = datetime.now().isoformat()
-    clause, extra = tenant_condition(STATE_TABLE, ds)
     sql = (
         'UPDATE %s SET phase = ?, scanned_rows = ?, encrypted_rows = ?, '
         'finished_at = ? WHERE table_name = ?' % STATE_TABLE
     )
     params = [status, scanned, encrypted,
               now if status != 'running' else None, table]
-    if clause:
-        sql += ' AND ' + clause
-        params += extra
     cur = ds.execute(sql, tuple(params))
     if not getattr(cur, 'rowcount', 0):
-        ins_cols, ins_vals = tenant_insert_parts(STATE_TABLE, ds)
-        ins_marks = ', ?' if ins_vals else ''
         ds.execute(
             'INSERT INTO %s (table_name, phase, scanned_rows, encrypted_rows, '
-            'started_at, finished_at%s) VALUES (?, ?, ?, ?, ?, ?%s)'
-            % (STATE_TABLE, ins_cols, ins_marks),
+            'started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?)'
+            % STATE_TABLE,
             tuple([table, status, scanned, encrypted, now,
-                   now if status != 'running' else None] + ins_vals))
+                   now if status != 'running' else None]))
     if not getattr(ds, 'in_transaction', False):
         ds.commit()
 
