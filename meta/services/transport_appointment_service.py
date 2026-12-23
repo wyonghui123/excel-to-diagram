@@ -48,7 +48,8 @@ def _load_transitions() -> Dict[str, tuple]:
         return {}
     mapping: Dict[str, tuple] = {}
     for rule in machine.rules:
-        action = str(getattr(rule, 'action_ref', '') or '').replace('.', ':')
+        raw_action = getattr(rule, 'action', '') or getattr(rule, 'action_ref', '')
+        action = str(raw_action or '').replace('.', ':')
         action = action.rsplit(':', 1)[-1]
         if not action:
             continue

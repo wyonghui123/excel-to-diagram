@@ -107,8 +107,11 @@ class InventoryAgingService:
                           `tenant_id = ?` 占位符）；迁移全量回填不传则保持全局。
         """
         columns = tuple(match_columns or MATCH_COLUMNS)
-        scope_sql, _ = tenant_condition(
-            TX_TABLE, data_source, tenant_id=tenant_id)
+        if data_source is None and tenant_id is None:
+            scope_sql = ''
+        else:
+            scope_sql, _ = tenant_condition(
+                TX_TABLE, data_source, tenant_id=tenant_id)
         scope_suffix = ('\n    AND ' + scope_sql) if scope_sql else ''
         where = 'WHERE org_id = ? AND ' if org_filter else 'WHERE '
         select_prefix = '' if org_filter else 'org_id,\n         '
