@@ -209,7 +209,7 @@
 
 ### 3.9 分期建议
 
-- **Phase 0（只读隔离与展示，优先）**：指标排除 collab + 执行器 fail-closed；候选/派生/逆向/调整拒绝 collab；trace 边界标记与外部节点只读；列表/详情只读展示；`/capabilities` 只读原因。目的：在写入通道开启前先杜绝误算与误操作。
+- **Phase 0（只读隔离与展示，优先）**：指标排除 collab + 执行器 fail-closed；候选/派生/逆向/调整拒绝 collab；trace 边界标记与外部节点只读；列表/详情只读展示；`/capabilities` 只读原因。目的：在写入通道开启前先杜绝误算与误操作。（已落码，实现方案与验收见 `plan-doc-flow-cross-boundary-2026-12-23.md`）
 - **Phase 1（collab 写入与状态镜像）**：复用 uid/投递/回执/入站受理（cross-instance S1–S7）写 collab 边与状态镜像；异常队列；幂等与乱序处理。
 - **Phase 2（对账中心）**：差异/超时/争议视图与人工处置；对接 `/integrations/collab/reconcile`；运营指标（超时率、差异条数、异常积压）。
 - **Phase 3（可选，另行立项）**：同实例多公司内部交易（AIS 式内部单链 + 文档流贯通），需公司/组织维度进入规则、边与权限模型。

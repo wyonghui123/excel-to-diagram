@@ -137,6 +137,13 @@ def test_capabilities_adjust_write_uses_rules_and_permissions(api_app, monkeypat
     assert data['allowed_edge_kinds'] == ['counter', 'red_ink']
     assert [r['rule_id'] for r in data['blocked_rules']] == ['r-denied']
     assert '源单读取权限' in data['blocked_reason'] or data['blocked_reason'] == ''
+    # 跨边界 Phase 0：枚举来自元数据单点真源，collab 写能力占位关闭
+    assert 'collab' in data['non_quantity_edge_kinds']
+    assert 'collab' not in data['quantity_fact_edge_kinds']
+    assert data['external_flow_direction'] == 'external'
+    assert data['unknown_flow_direction'] == 'unknown'
+    assert data['collab'] == {'enabled': False}
+    assert data['sync_state_legend'] == [{'value': 'unknown', 'label': '未知'}]
 
     # 目标行创建权限缺失 → r-cnt 阻断，仅 r-red 可用
     decisions['crud_create'] = True

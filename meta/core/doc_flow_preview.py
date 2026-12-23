@@ -194,6 +194,14 @@ def reversal_preview(app_ds: Any, payload: Dict[str, Any], *,
                 details={"candidate_edges": [c["id"] for c in candidates]})
         edge = candidates[0]
 
+    original_kind = str(edge.get("edge_kind") or "normal")
+    if original_kind not in cfg["sign_by_edge_kind"]:
+        raise DocFlowMetricsError(
+            "DOC_FLOW_EXTERNAL_EDGE_NOT_ADJUSTABLE",
+            "非数量事实边不支持调整: edge_kind=%s" % original_kind, 409,
+            details={"original_edge_id": edge["id"],
+                     "edge_kind": original_kind})
+
     base_qty = payload.get("base_qty")
     if base_qty in (None, ""):
         base_qty = _num(edge["quantity"])
@@ -227,7 +235,6 @@ def reversal_preview(app_ds: Any, payload: Dict[str, Any], *,
     warnings: List[str] = []
     edge_active = str(edge.get("status") or "") == "active"
     original_sign = str(edge.get("quantity_sign") or "normal")
-    original_kind = str(edge.get("edge_kind") or "normal")
     # red_ink/counter 只可挂正向原边；reversal 可补偿红字原边（按反号追加）
     requires_normal_orig = edge_kind in ("red_ink", "counter")
     sign_ok = (not requires_normal_orig) or original_sign == "normal"

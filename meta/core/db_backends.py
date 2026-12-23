@@ -12772,7 +12772,7 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },
 
-    # P2 第七十三批 sqlite-only 用例级登记（227）
+    # P2 第七十三批 sqlite-only 用例级登记（239）
     {
         'test': 'meta/tests/api/test_org_structure_api.py::test_cross_tenant_isolation_404_and_empty',
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
@@ -14149,6 +14149,24 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
     {
         'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
                  '::test_preview_downstream_block_force_allows_plan'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/doc_flow/test_doc_flow_identity_append.py'
+                 '::test_v680_consumed_view_excludes_non_quantity_edges'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
+                 '::test_collab_edge_excluded_from_all_quantity_metrics'),
+        'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
+        'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': ('meta/tests/service/doc_flow/test_doc_flow_metrics.py'
+                 '::test_reversal_preview_rejects_non_quantity_and_unknown_kind_edges'),
         'reason': '用例夹具自建 sqlite3 连接/SQLiteAdapter（setup/teardown 阶段，测试写法 SQLite 专有），PG 模式守卫拒绝',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
     },

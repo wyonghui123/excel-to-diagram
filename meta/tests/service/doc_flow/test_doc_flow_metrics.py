@@ -465,6 +465,91 @@ def test_returnable_preview_zero_write_basis_unresolved(ds):
     assert "basis_unresolved" in preview["warnings"]
     assert _row_count(ds) == before
 
+
+# ---------------------------------------------------------------------------
+# 跨边界 Phase 0：非数量事实边元数据校验 + 数量口径隔离
+# ---------------------------------------------------------------------------
+
+def test_non_quantity_kinds_metadata_validation_and_predicate():
+    import copy
+    from meta.core.doc_flow_metrics import (
+        quantity_edge_kind_predicate_sql, quantity_edge_kinds,
+        signed_edge_qty, signed_quantity_sql,
+    )
+    config = load_metric_config()
+    assert "collab" in config["non_quantity_edge_kinds"]
+    assert validate_metric_config(config) == []
+    assert set(quantity_edge_kinds(config["sign_by_edge_kind"])) == set(
+        config["sign_by_edge_kind"])
+
+    overlap = copy.deepcopy(config)
+    overlap["non_quantity_edge_kinds"] = ["normal"]
+    issues = validate_metric_config(overlap)
+    assert any(i["code"] == "NON_QUANTITY_KIND_OVERLAP" for i in issues)
+    with pytest.raises(DocFlowMetricsError) as exc_info:
+        load_metric_config(config=overlap)
+    assert exc_info.value.code == "DOC_FLOW_METRIC_INVALID"
+
+    direction_overlap = copy.deepcopy(config)
+    direction_overlap["flow_direction_by_edge_kind"]["collab"] = "forward"
+    assert any(
+        i["code"] == "NON_QUANTITY_KIND_OVERLAP"
+        for i in validate_metric_config(direction_overlap))
+
+    bad = copy.deepcopy(config)
+    bad["non_quantity_edge_kinds"] = ["", "collab", "collab"]
+    assert any(
+        i["code"] == "NON_QUANTITY_KINDS_INVALID"
+        for i in validate_metric_config(bad))
+
+    predicate = quantity_edge_kind_predicate_sql(config["sign_by_edge_kind"])
+    assert "COALESCE(edge_kind,'normal') IN" in predicate
+    for kind in ("normal", "red_ink", "counter", "reversal"):
+        assert "'%s'" % kind in predicate
+    assert "collab" not in predicate
+    assert quantity_edge_kind_predicate_sql({}) == "1 = 0"
+    assert signed_edge_qty("collab", "normal", 5.0) is None
+    assert signed_edge_qty("mystery", "normal", 5.0) is None
+    sql = signed_quantity_sql(config["sign_by_edge_kind"])
+    assert "CASE WHEN NOT (" in sql
+
+
+def test_collab_edge_excluded_from_all_quantity_metrics(ds):
+    _insert_edge(ds, edge_id="n1", source_id="1", quantity=10.0)
+    subject = {"bo": _SOURCE_BO, "id": "1", "item": "", "pool": "default"}
+    metrics = ("consumed", "red", "reversed", "counter", "returned",
+               "reversible", "returnable")
+    before = {m: _query(ds, m, subject, base_qty=10.0) for m in metrics}
+    assert before["consumed"]["used"] == pytest.approx(10.0)
+
+    # 同池同源行插入 collab 边：不得污染任何数量口径
+    _insert_edge(ds, edge_id="c1", source_id="1", quantity=99.0,
+                 edge_kind="collab", rule_id="collab.link", target_id="T9")
+    after = {m: _query(ds, m, subject, base_qty=10.0) for m in metrics}
+    assert after == before
+    breakdown_kinds = {
+        b.get("edge_kind") for b in after["consumed"].get("breakdowns") or []}
+    assert "collab" not in breakdown_kinds
+
+
+def test_reversal_preview_rejects_non_quantity_and_unknown_kind_edges(ds):
+    _insert_edge(ds, edge_id="ext1", source_id="1", quantity=5.0,
+                 edge_kind="collab", rule_id="collab.link")
+    _insert_edge(ds, edge_id="unk1", source_id="2", quantity=6.0,
+                 edge_kind="mystery", rule_id="mystery.rule")
+    before = _row_count(ds)
+    for edge_id in ("ext1", "unk1"):
+        with pytest.raises(DocFlowMetricsError) as exc_info:
+            reversal_preview(ds, {
+                "tier": "C", "original_edge_id": edge_id,
+                "quantity": 1.0, "tenant_id": 1,
+            })
+        assert exc_info.value.code == "DOC_FLOW_EXTERNAL_EDGE_NOT_ADJUSTABLE"
+        assert exc_info.value.status == 409
+        assert exc_info.value.details["original_edge_id"] == edge_id
+    assert _row_count(ds) == before
+
+
 # --- P2 PG 兼容（批 73）: 会话级种子克隆 PG 数据源 + 默认租户上下文 ---
 import pytest as _p2_pytest
 
