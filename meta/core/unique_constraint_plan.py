@@ -103,12 +103,10 @@ def _columns_for_fields(field_map: Mapping[str, Any], field_ids: Sequence[str]
     return columns
 
 
-def _service_layer_unique_tables() -> set:
-    try:
-        from meta.masterdata.lint_rules.declarations import MDL06_EXCEPTIONS
-    except Exception:  # noqa: BLE001
-        return set()
-    return set(MDL06_EXCEPTIONS)
+def _identity_binding_mode(meta_object: Any) -> str:
+    semantics = _get(meta_object, 'semantics', None)
+    raw = _get(semantics, 'identity_binding', '') if semantics is not None else ''
+    return str(raw or 'ddl').strip().lower()
 
 
 def build_unique_plan(meta_object: Any, *, policy: Optional[Mapping[str, Any]] = None,
@@ -128,7 +126,7 @@ def build_unique_plan(meta_object: Any, *, policy: Optional[Mapping[str, Any]] =
     tenancy_value = tenancy or ic.resolve_object_tenancy(meta_object)
     fields = _field_items(meta_object)
     field_map = {_field_id(field): field for field in fields}
-    service_tables = _service_layer_unique_tables()
+    binding_mode = _identity_binding_mode(meta_object)
 
     declared_unique_tuples: set = set()
     declared_unique_entries: List[Dict[str, Any]] = []
@@ -181,7 +179,8 @@ def build_unique_plan(meta_object: Any, *, policy: Optional[Mapping[str, Any]] =
         tuple(str(f) for f in item.get('fields') or [])
         for item in (profile.get('alternative_keys') or [])
         if item.get('unique', True)}
-    groups = ic.resolve_identity_groups(meta_object, unique_only=True, policy=policy)
+    groups = [] if binding_mode != 'ddl' else ic.resolve_identity_groups(
+        meta_object, unique_only=True, policy=policy)
     constraints: List[Dict[str, Any]] = []
     priority = 0
     for group in groups:
@@ -200,9 +199,7 @@ def build_unique_plan(meta_object: Any, *, policy: Optional[Mapping[str, Any]] =
         elif source == ic.SOURCE_ALTERNATIVE:
             if tuple(field_ids) not in declared_alt_unique:
                 continue
-        if table in service_tables:
-            landing = 'service_layer_exception'
-        elif source == ic.SOURCE_BUSINESS:
+        if source == ic.SOURCE_BUSINESS:
             reason = _suppressed_reason(field_ids)
             landing = 'covered_by_{0}'.format(reason) if reason else 'resolver_index'
         elif tuple(field_ids) in declared_unique_tuples:
@@ -325,8 +322,7 @@ def parity_gaps(plan: Mapping[str, Any],
         return []
     if ddl_entries is None or ddl_tables is None:
         return [{'object': plan.get('object'), 'fields': c['fields'],
-                 'detail': 'generated_schema.sql 缺失'} for c in constraints
-                if c.get('landing') != 'service_layer_exception']
+                 'detail': 'generated_schema.sql 缺失'} for c in constraints]
     if table not in ddl_tables:
         try:
             from meta.core.schema_generator import RUNTIME_MANAGED_TABLES
@@ -336,15 +332,13 @@ def parity_gaps(plan: Mapping[str, Any],
             return []
         return [{'object': plan.get('object'), 'fields': c['fields'],
                  'detail': '表 {0} 不在 generated_schema.sql'.format(table)}
-                for c in constraints if c.get('landing') != 'service_layer_exception']
+                for c in constraints]
     entries = ddl_entries.get(table) or []
     rule = ((policy.get('ddl_backing') or {}).get(tenancy) or {})
     match_mode = str(rule.get('match') or 'exact')
     prefix_columns = list(rule.get('prefix_columns') or [])
     gaps: List[Dict[str, Any]] = []
     for constraint in constraints:
-        if constraint.get('landing') == 'service_layer_exception':
-            continue
         columns = list(constraint.get('columns') or [])
         predicate_text = ic._predicate_text(constraint.get('predicate'))
         if tenancy == 'tenant':

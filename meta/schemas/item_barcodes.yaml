@@ -21,8 +21,18 @@ aspects: [audit_aspect]
 semantics:
   meaning: 商品条码
   category: core_entity
-  business_key: [barcode]
   display_name_field: barcode
+
+# [tenant-bo residue 2026-12-24] partial unique 声明式身份：与 uq_item_barcode_global 同口径
+alternative_keys:
+  - id: global_barcode
+    fields: [barcode]
+    unique: true
+    primary: true
+    predicate:
+      field: location_id
+      is_null: true
+    description: 全局码（location_id 为空）租户内唯一
 
 # 子表挂载：随 items 详情页 tab 展示（items.yaml → ui_view_config.child_sections）
 parent_object: item

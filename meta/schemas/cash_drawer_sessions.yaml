@@ -34,7 +34,17 @@ state_field_policies:
 semantics:
   meaning: 钱箱会话
   category: business_document
-  business_key: [shift_id, opened_at]
+
+# [tenant-bo residue 2026-12-24] partial unique 声明式身份：同一班次最多一个 open 会话
+alternative_keys:
+  - id: open_session_per_shift
+    fields: [shift_id]
+    unique: true
+    primary: true
+    predicate:
+      field: status
+      equals: open
+    description: 同一班次最多一个 status='open' 的钱箱会话
 
 parent_object: store_shift
 hierarchy:
@@ -302,9 +312,15 @@ fields:
       rows: 2
 
 indexes:
+  - fields: [shift_id]
+    unique: true
+    type: partial
+    condition: "status = 'open'"
+    name: uq_cash_drawer_session_open_shift
+    description: 同一班次最多一个 status='open' 会话（DB 唯一索引 + 服务层预检）
   - fields: [shift_id, status]
     name: ix_cash_drawer_session_shift_status
-    description: 按班次查开/关箱（同一班次最多一个 open 由服务层校验）
+    description: 按班次查开/关箱
 
 relations:
   - id: cash_drawer_session_to_location

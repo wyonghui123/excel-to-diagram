@@ -26,7 +26,7 @@ DDL 唯一索引规划（I3，2026-12-24）：``resolve_index_keys`` 与运行�
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from meta.core.identity_contract import (
     SOURCE_ALTERNATIVE,
@@ -53,19 +53,25 @@ __all__ = [
     'resolve_lookup_keys',
     'import_conflict_key',
     'group_db_columns',
+    'group_predicate_matches',
+    'group_predicate_sql',
     'unique_index_name',
 ]
 
 
 @dataclass(frozen=True)
 class BusinessKeyGroup:
-    """一组身份键声明（字段 id 元组，保持声明顺序）。"""
+    """一组身份键声明（字段 id 元组，保持声明顺序）。
+
+    predicate 非空时表示 partial unique：唯一性仅在候选行/存量行满足谓词时生效。
+    """
 
     source: str
     key_id: str
     field_ids: Tuple[str, ...]
     unique: bool = True
     lookup: bool = True
+    predicate: Optional[Dict[str, Any]] = None
 
 
 def _is_virtual(field: Any) -> bool:
@@ -111,6 +117,7 @@ def _to_group(spec: dict) -> BusinessKeyGroup:
         field_ids=tuple(spec["fields"]),
         unique=bool(spec.get("unique", True)),
         lookup=bool(spec.get("lookup", False)),
+        predicate=spec.get("predicate"),
     )
 
 
@@ -158,6 +165,7 @@ def resolve_primary_key(meta_object: Any) -> Optional[BusinessKeyGroup]:
             field_ids=field_ids,
             unique=bool(getattr(key, "unique", True)),
             lookup=bool(getattr(key, "lookup", False)),
+            predicate=getattr(key, "predicate", None),
         )
     unique_groups = resolve_unique_keys(meta_object)
     for group in unique_groups:
@@ -226,6 +234,40 @@ def group_db_columns(meta_object: Any,
             return None
         columns.append(column)
     return tuple(columns)
+
+
+def group_predicate_matches(group: BusinessKeyGroup,
+                            data: Dict[str, Any]) -> bool:
+    """候选行是否满足组谓词；无谓词恒为 True。"""
+    predicate = group.predicate
+    if not isinstance(predicate, dict):
+        return True
+    value = data.get(predicate.get("field"))
+    if "is_null" in predicate:
+        is_null = value is None or (
+            isinstance(value, str) and not value.strip())
+        return is_null if predicate.get("is_null") else not is_null
+    equals = predicate.get("equals")
+    if value is None:
+        return False
+    if isinstance(equals, bool):
+        return bool(value) == equals
+    return str(value).strip().lower() == str(equals).strip().lower()
+
+
+def group_predicate_sql(meta_object: Any,
+                        group: BusinessKeyGroup) -> Tuple[str, List[Any]]:
+    """把组谓词转成 SQL 条件与参数（供唯一性预校验查询复用）。"""
+    predicate = group.predicate
+    if not isinstance(predicate, dict):
+        return "", []
+    field = _field_map(meta_object).get(predicate.get("field"))
+    column = getattr(field, "db_column", "") if field is not None else ""
+    column = column or str(predicate.get("field") or "")
+    if "is_null" in predicate:
+        return "{0} IS {1}NULL".format(
+            column, "" if predicate.get("is_null") else "NOT "), []
+    return "{0} = ?".format(column), [predicate.get("equals")]
 
 
 def unique_index_name(table_name: str, db_columns: Sequence[str]) -> str:

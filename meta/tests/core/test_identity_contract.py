@@ -117,11 +117,11 @@ def test_real_repo_review_baseline_numbers(repo_review):
     assert repo_review['policy_version'] == 2
     decl = repo_review['summary']['declarations']
     assert decl['tenant_non_view_tables'] == 546
-    assert decl['canonical_declared'] == 277
-    assert decl['top_only'] == 262
+    assert decl['canonical_declared'] == 271
+    assert decl['top_only'] == 256
     assert decl['legacy_mirror'] == 0
     assert decl['field_only'] == 0
-    assert decl['alt_only'] == 2
+    assert decl['alt_only'] == 7
     assert decl['conflict_only'] == 0
     assert decl['no_declaration'] == 267
     assert repo_review['summary']['consistency']['gap'] == 0
@@ -131,8 +131,8 @@ def test_real_repo_review_baseline_numbers(repo_review):
     assert repo_review['non_tenant_ratchet_issues'] == []
     exceptions = repo_review['summary']['exceptions']
     assert exceptions['issues'] == 0
-    assert exceptions['active'] == 13
-    assert repo_review['summary']['statuses'].get('waived', 0) == exceptions['active']
+    assert exceptions['active'] == 0
+    assert repo_review['summary']['statuses'].get('waived', 0) == 0
 
 
 def test_real_repo_gate_ok():
@@ -148,12 +148,12 @@ def test_real_repo_gate_ok():
     assert n4['view_alias_without_base'] == 0
     assert n4['view_alias_baseline'] == 0
     assert n4['no_declaration']['count'] == 0
-    assert n4['no_declaration']['total_without_identity'] == 4
-    assert n4['no_declaration']['waived_by_exception'] == 4
+    assert n4['no_declaration']['total_without_identity'] == 0
+    assert n4['no_declaration']['waived_by_exception'] == 0
     assert n4['no_declaration']['baseline'] == 0
     assert n4['consistency_gap'] == 0
     assert n4['ddl_backing_gap'] == 0
-    assert len(n4['active_exceptions']) == 13
+    assert len(n4['active_exceptions']) == 0
     assert n4['exception_issues'] == 0
     assert n4['by_tenancy']['tenant']['non_view_tables'] == 546
     assert n4['by_tenancy']['platform']['non_view_tables'] == 25
@@ -207,7 +207,7 @@ def test_w5_waived_objects_visible_in_review(repo_review):
                for alt in payroll['declarations']['alternative_keys'])
     assert _check_entry(payroll, 'identity.field_legacy')['status'] == 'not_applicable'
     assert payroll['status'] == 'pass'
-    assert repo_review['summary']['exceptions']['active'] == 13
+    assert repo_review['summary']['exceptions']['active'] == 0
 
 
 def test_w6_no_field_level_business_key_markers_left():
@@ -620,7 +620,7 @@ def test_m1_b3_policy_contains_no_object_ids():
     assert exceptions_path.is_file()
     entries, issues = contract.load_identity_exceptions(ROOT)
     assert issues == []
-    assert entries and all(entry.get('object') for entry in entries)
+    assert entries == []
 
 
 def test_m1_view_base_binding_validation(tmp_path):
@@ -674,17 +674,27 @@ def test_m2_superset_canonical_aligned_and_m1_exceptions_removed(repo_review):
 
 
 def test_m2_no_declaration_zero_and_no_identity_exceptions(repo_review):
+    """[residue 2026-12-24] 非租户无自然键对象已收敛为声明式 identity_binding / canonical。"""
     n4 = repo_review['bm6']['N4_platform_identity']
     assert n4['no_declaration']['count'] == 0
+    assert n4['no_declaration']['total_without_identity'] == 0
     assert n4['no_declaration']['baseline'] == 0
-    assert set(n4['no_declaration']['waived_objects']) == {
-        'permission_rule', 'permission_set_data_permission',
-        'permission_set_dimension_scope', 'test_table'}
+    assert n4['no_declaration']['waived_objects'] == []
     by_obj = _checks_by_object(repo_review)
-    for oid in n4['no_declaration']['waived_objects']:
+    rule = by_obj['permission_rule']
+    assert rule['status'] == 'pass'
+    assert rule['declarations']['identity_binding'] == 'none'
+    assert _check_entry(rule, 'identity.ddl_backing')['status'] == 'not_applicable'
+    test_table = by_obj['test_table']
+    assert test_table['status'] == 'pass'
+    assert _check_entry(test_table, 'identity.canonical_declared')['status'] == 'not_applicable'
+    for oid, canonical in {
+        'permission_set_data_permission': ['permission_set_id', 'resource_type', 'resource_id'],
+        'permission_set_dimension_scope': ['permission_set_id', 'dimension_code'],
+    }.items():
         obj = by_obj[oid]
-        assert obj['status'] == 'waived', oid
-        assert _check_entry(obj, 'identity.canonical_declared')['status'] == 'waived'
+        assert obj['declarations']['canonical'] == canonical, oid
+        assert obj['status'] == 'pass', oid
     for oid, canonical in {
         'permission': ['code'],
         'permission_bundle': ['bundle_code'],
@@ -708,6 +718,28 @@ def test_m2_item_attribute_partial_unique_predicate(repo_review):
     ddl = _check_entry(obj, 'identity.ddl_backing')
     assert ddl['status'] == 'pass'
     assert 'predicate=org_id is null' in ddl['detail']
+
+
+def test_residue_identity_binding_declaration_validation():
+    """[residue] service/none 绑定必须带 reason，且不得同时声明 canonical（fail-closed）。"""
+    base = {
+        'id': 'service_bound', 'table_name': 'service_bound',
+        'fields': [
+            {'id': 'id', 'db_column': 'id', 'type': 'integer'},
+            {'id': 'code', 'db_column': 'code', 'type': 'string'},
+        ],
+        'semantics': {'category': 'core_entity', 'identity_binding': 'service'},
+    }
+    issues = contract.validate_canonical_declaration(base)
+    assert issues and any('identity_binding_reason' in item.message for item in issues)
+    base['semantics']['identity_binding_reason'] = '服务层维护唯一性'
+    assert contract.validate_canonical_declaration(base) == []
+    base['semantics']['identity_binding'] = 'magic'
+    assert contract.validate_canonical_declaration(base)
+    base['semantics']['identity_binding'] = 'none'
+    base['semantics']['business_key'] = ['code']
+    issues = contract.validate_canonical_declaration(base)
+    assert issues and any('不得同时声明' in item.message for item in issues)
 
 
 def test_m2_partial_predicate_requires_ddl_where_match(tmp_path):
@@ -773,6 +805,11 @@ def test_m2_declaration_schema_validates_predicate_and_view_base():
                       'predicate': {'field': 'org_id', 'is_null': 'yes'}}),
         ('sql-leak', {'fields': ['item_id'], 'unique': True,
                       'predicate': {'field': 'org_id', 'sql': 'org_id IS NULL'}}),
+        ('both-kinds', {'fields': ['item_id'], 'unique': True,
+                        'predicate': {'field': 'org_id', 'is_null': True,
+                                      'equals': 1}}),
+        ('bool-equals', {'fields': ['item_id'], 'unique': True,
+                         'predicate': {'field': 'org_id', 'equals': True}}),
     ]
     for _name, key in bad_cases:
         issues = validate_alternative_key_predicates(
@@ -783,6 +820,11 @@ def test_m2_declaration_schema_validates_predicate_and_view_base():
             'fields': ['item_id'], 'unique': True,
             'predicate': {'field': 'org_id', 'is_null': True}}]})
     assert ok_issues == []
+    eq_issues = validate_alternative_key_predicates(
+        {'fields': fields, 'alternative_keys': [{
+            'fields': ['item_id'], 'unique': True,
+            'predicate': {'field': 'org_id', 'equals': 'active'}}]})
+    assert eq_issues == []
 
     base_issues = validate_view_base_declaration(
         {'description': 'alias', 'base_object': 'base_x', 'base_table': 'base_x'})
@@ -873,9 +915,7 @@ def test_m5_unique_plan_audit_and_platform_first():
     assert result['duplicate_uniqueness_unbaselined'] == 0
     assert result['baseline_issues'] == []
     assert result['exception_issues'] == []
-    assert result['conflicts_baselined'] == [
-        'item_barcode::unique_index::barcode',
-        'member_identity::unique_index::identity_type,identity_value_hash,channel']
+    assert result['conflicts_baselined'] == []
     first = result['platform_first']
     states = [entry['tenancy'] for entry in first]
     if 'tenant' in states:

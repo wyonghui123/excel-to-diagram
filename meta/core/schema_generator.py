@@ -38,15 +38,6 @@ DEFAULT_STRING_LENGTH = 200
 MAX_ENUM_CHECK_VALUES = 60
 
 
-def _service_layer_unique_tables() -> set:
-    """[I3] MDL-06 服务层唯一性例外表（业务键唯一性由服务层校验，DDL 不建唯一索引）。"""
-    try:
-        from meta.masterdata.lint_rules.declarations import MDL06_EXCEPTIONS
-    except Exception:
-        return set()
-    return set(MDL06_EXCEPTIONS)
-
-
 def is_write_anchor(meta_object: MetaObject) -> bool:
     """写锚对象：is_view 且语义类别以 ``_anchor`` 结尾。
 

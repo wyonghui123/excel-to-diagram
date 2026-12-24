@@ -8,6 +8,9 @@ description: 基于条件的动态权限规则，支持维度过滤和条件匹�
 
 semantics:
   category: security_entity
+  # [tenant-bo residue 2026-12-24] 条件权限规则无自然唯一键（同权限集可多条条件规则，含不同权限级别）
+  identity_binding: none
+  identity_binding_reason: 条件权限规则仅技术主键唯一，业务唯一性由权限服务管理，不伪造组合业务键
 
 fields:
   # [P2-11 2026-08-29] Spec 16: role_id → permission_set_id

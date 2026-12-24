@@ -715,9 +715,15 @@ class ActionExecutor:
         键组来源与支配消解见 meta/core/business_key_resolver.py；本方法只负责
         拼查询与返回文案，不再自行决定「哪些字段构成业务键」。
         """
-        from meta.core.business_key_resolver import resolve_unique_keys
+        from meta.core.business_key_resolver import (
+            group_predicate_matches,
+            group_predicate_sql,
+            resolve_unique_keys,
+        )
 
         for group in resolve_unique_keys(meta_object):
+            if not group_predicate_matches(group, data):
+                continue
             bk_values = []
             for field_id in group.field_ids:
                 bk_field = meta_object.get_field(field_id)
@@ -744,6 +750,10 @@ class ActionExecutor:
             if has_version_id and version_id_value is not None:
                 where_clauses.append("version_id = ?")
                 params.append(version_id_value)
+            predicate_sql, predicate_params = group_predicate_sql(meta_object, group)
+            if predicate_sql:
+                where_clauses.append(predicate_sql)
+                params.extend(predicate_params)
             # [B1-4 2026-12-23] 租户隔离 + fail-closed（异常上抛 → 保存失败）
             from meta.core.tenant_sql_guard import tenant_condition
             t_clause, t_params = tenant_condition(

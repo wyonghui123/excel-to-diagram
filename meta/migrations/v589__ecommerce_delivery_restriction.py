@@ -58,6 +58,8 @@ TABLE_SQLS = (
 )
 
 INDEX_SQLS = (
+    'CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_restriction_key '
+    'ON delivery_restrictions(tenant_id, name, restriction_type, valid_from)',
     'CREATE INDEX IF NOT EXISTS idx_delivery_restrictions_carrier_id '
     'ON delivery_restrictions(carrier_id)',
     'CREATE INDEX IF NOT EXISTS idx_dr_region '

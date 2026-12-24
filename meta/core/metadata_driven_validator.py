@@ -603,8 +603,14 @@ class MetadataDrivenValidator:
     def _check_key_group(self, meta_object: 'MetaObject', data: Dict[str, Any],
                          group, exclude_id: Any = None) -> Optional[ValidationDetail]:
         """单组唯一性校验：组内字段必须齐全，否则跳过。"""
-        from meta.core.business_key_resolver import SOURCE_ALTERNATIVE
+        from meta.core.business_key_resolver import (
+            SOURCE_ALTERNATIVE,
+            group_predicate_matches,
+            group_predicate_sql,
+        )
 
+        if not group_predicate_matches(group, data):
+            return None
         field_map = {f.id: f for f in meta_object.fields}
         bk_values = []
         for field_id in group.field_ids:
@@ -628,6 +634,11 @@ class MetadataDrivenValidator:
         if has_version_id and version_id_value is not None:
             where_clauses.append("version_id = ?")
             params.append(version_id_value)
+
+        predicate_sql, predicate_params = group_predicate_sql(meta_object, group)
+        if predicate_sql:
+            where_clauses.append(predicate_sql)
+            params.extend(predicate_params)
 
         # [BMRD 2026-06-14 FIX] 语义作用域兜底：无替代键/冲突键声明的对象仍按
         # semantics.meaning 关键词补 FK 作用域（如「产品内唯一」→ product_id）。

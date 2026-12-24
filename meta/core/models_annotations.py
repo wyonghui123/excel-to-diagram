@@ -236,6 +236,12 @@ class SemanticAnnotation:
     # 用于声明需要从枚举值表 JOIN 的字段
     enum_join_fields: List[str] = field(default_factory=list)
 
+    # [tenant-bo residue 2026-12-24] 身份承载声明（策略 declaration.identity_binding 驱动）：
+    #   ddl（缺省）= 身份声明必须由 DDL 唯一约束背书；
+    #   service/none = 无自然业务键或唯一性由服务层校验（必须同时声明 reason）。
+    identity_binding: str = ""
+    identity_binding_reason: str = ""
+
 
 @dataclass
 class RenderHints:

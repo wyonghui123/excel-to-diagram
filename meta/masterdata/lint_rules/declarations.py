@@ -32,19 +32,9 @@ MDL05_EXCEPTIONS = {
                      '主数据共享语义由父表 orgs 的租户隔离承载',
 }
 
-#: MDL-06 可审计例外：业务键唯一性由租户作用域内的服务层校验，无 DB 唯一索引
-MDL06_EXCEPTIONS = {
-    'delivery_restrictions': '业务键 (name, restriction_type, valid_from) 含半开有效期，'
-                             '服务层在租户作用域内校验唯一，不建 DB 唯一索引',
-    'inventory_policies': 'policy_name 租户内唯一由库存策略服务写入前校验，'
-                          'DB 唯一索引排队待迁移批次',
-    'promotion_rules': '业务键 (promotion_id, type, version) 由促销规则服务在租户作用域内校验',
-    'transport_lanes': '路线唯一性依赖半开有效期区间不重叠，由运输网络服务在租户作用域内校验',
-    'cash_drawer_sessions': '「同一班次最多一个 open 会话」为状态相关约束，无法用静态唯一索引表达；'
-                            '由收银会话服务在租户作用域内校验（schema index 注释同口径）',
-    'store_shift_declarations': 'start_amount 声明「恰好一次」由班次声明服务在租户作用域内校验，'
-                                '非静态唯一键；同班次其他类型声明允许随时间多次',
-}
+#: MDL-06 可审计例外（[tenant-bo residue 2026-12-24] 清零）：
+#: 原 6 条服务层唯一性例外已收敛为 DDL 唯一索引（含 partial unique）/ 元数据 identity_binding 声明。
+MDL06_EXCEPTIONS: Dict[str, str] = {}
 
 _RULES: List[Rule] = []
 _RULE_MAP: Dict[str, Rule] = {}
@@ -339,6 +329,9 @@ def _check_mdl06(root: Path) -> List[Dict[str, Any]]:
                 fix_hint='声明顶层 semantics.business_key 或 alternative_keys；conflict_key 仅作导入策略',
                 baseline_key='MDL-06|%s|business_key|conflict_only' % rel))
 
+        binding = contract.identity_binding(data, policy)
+        if binding['mode'] != 'ddl':
+            continue
         legacy_class = contract.legacy_classification(profile)
         if resolve_object_tenancy(data) != 'tenant':
             continue

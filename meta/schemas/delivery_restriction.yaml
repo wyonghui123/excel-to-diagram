@@ -290,6 +290,10 @@ relations:
     enforcement: application
 
 indexes:
+  - name: uq_delivery_restriction_key
+    fields: [name, restriction_type, valid_from]
+    unique: true
+    description: 停发配置业务键租户内唯一
   - name: idx_dr_region
     fields: [region_code, status, valid_from, valid_to]
     unique: false

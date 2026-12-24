@@ -10,6 +10,12 @@ declaration:
   forbidden_columns: [tenant_id]
   # 存量显式空声明视为「未声明」（0 数据迁移），与旧 MDL-06 口径一致
   absent_values: [null, "", [], false]
+  # [tenant-bo residue 2026-12-24] 身份承载声明：ddl=声明身份由 DDL 唯一约束背书；
+  # service/none=无自然业务键或唯一性由服务层承载（必须声明 reason，禁止同时声明 canonical）
+  identity_binding:
+    field_key: identity_binding
+    reason_key: identity_binding_reason
+    values: [ddl, service, none]
 
 resolver:
   source_order: [alternative_keys, canonical_business_key]
@@ -63,6 +69,8 @@ review:
       enabled: true
       require_identity: true
       exclude_object_kinds: [meta_config]
+      # 与 tenant.not_required_categories 同口径：测试专用对象不要求身份契约
+      exclude_categories: [test]
       view_requires_base: true
       no_declaration_baseline: 0
       view_alias_baseline: 0

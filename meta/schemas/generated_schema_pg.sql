@@ -1,5 +1,5 @@
 -- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）
--- 生成时间: 2026-12-24 16:05:04.407843
+-- 生成时间: 2026-12-24 16:57:26.447387
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -14813,6 +14813,7 @@ CREATE INDEX IF NOT EXISTS idx_case_types_tenant ON case_types(tenant_id);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_case_types_uid ON case_types(uid);
 
 -- Indexes for 钱箱会话
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cash_drawer_session_open_shift ON cash_drawer_sessions(tenant_id, shift_id) WHERE status = 'open';
 CREATE INDEX IF NOT EXISTS ix_cash_drawer_session_shift_status ON cash_drawer_sessions(tenant_id, shift_id, status);
 CREATE INDEX IF NOT EXISTS idx_cash_drawer_sessions_opened_at ON cash_drawer_sessions(tenant_id, opened_at);
 CREATE INDEX IF NOT EXISTS idx_cash_drawer_sessions_tenant ON cash_drawer_sessions(tenant_id);
@@ -15319,6 +15320,7 @@ CREATE INDEX IF NOT EXISTS idx_delivery_lines_tenant ON delivery_lines(tenant_id
 
 -- Indexes for 停发与承运商不可用配置
 CREATE INDEX IF NOT EXISTS idx_delivery_restrictions_carrier_id ON delivery_restrictions(tenant_id, carrier_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_delivery_restriction_key ON delivery_restrictions(tenant_id, name, restriction_type, valid_from);
 CREATE INDEX IF NOT EXISTS idx_dr_region ON delivery_restrictions(tenant_id, region_code, status, valid_from, valid_to);
 CREATE INDEX IF NOT EXISTS idx_dr_carrier ON delivery_restrictions(tenant_id, carrier_id, status);
 CREATE INDEX IF NOT EXISTS idx_delivery_restrictions_tenant ON delivery_restrictions(tenant_id);
@@ -16056,6 +16058,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_inventory_locks_uid ON inventory_locks(uid)
 -- Indexes for 库存策略配置
 CREATE INDEX IF NOT EXISTS idx_inventory_policies_location_id ON inventory_policies(tenant_id, location_id);
 CREATE INDEX IF NOT EXISTS idx_inventory_policies_item_id ON inventory_policies(tenant_id, item_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_inventory_policy_name ON inventory_policies(tenant_id, policy_name);
 CREATE INDEX IF NOT EXISTS idx_ip_scope ON inventory_policies(tenant_id, channel, item_id, category_id, location_id, location_group_id);
 CREATE INDEX IF NOT EXISTS idx_ip_enabled_valid ON inventory_policies(tenant_id, is_enabled, valid_from, valid_to);
 CREATE INDEX IF NOT EXISTS idx_ip_priority ON inventory_policies(tenant_id, priority, id);
@@ -16764,6 +16767,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_performance_template_sections_uid ON perfor
 
 -- Indexes for 权限集
 CREATE UNIQUE INDEX IF NOT EXISTS idx_permission_set_code ON permission_sets(code);
+
+-- Indexes for 权限集数据权限
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ps_data_permission_scope ON permission_set_data_permissions(permission_set_id, resource_type, resource_id);
+
+-- Indexes for 权限集维度范围
+CREATE UNIQUE INDEX IF NOT EXISTS uq_ps_dimension_scope ON permission_set_dimension_scopes(permission_set_id, dimension_code);
 
 -- Indexes for 权限集权限
 CREATE INDEX IF NOT EXISTS idx_permission_set_permissions_permission_set_id ON permission_set_permissions(permission_set_id);
@@ -17916,6 +17925,7 @@ CREATE INDEX IF NOT EXISTS idx_store_shifts_tenant ON store_shifts(tenant_id);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_store_shifts_uid ON store_shifts(uid);
 
 -- Indexes for 班次金额声明
+CREATE UNIQUE INDEX IF NOT EXISTS uq_store_shift_declaration_start_amount ON store_shift_declarations(tenant_id, shift_id) WHERE type = 'start_amount';
 CREATE INDEX IF NOT EXISTS ix_store_shift_declaration_shift_type ON store_shift_declarations(tenant_id, shift_id, type);
 CREATE INDEX IF NOT EXISTS idx_store_shift_declarations_declared_at ON store_shift_declarations(tenant_id, declared_at);
 CREATE INDEX IF NOT EXISTS idx_store_shift_declarations_tenant ON store_shift_declarations(tenant_id);

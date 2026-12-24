@@ -125,6 +125,18 @@ def validate_policy(payload: Any, source: str = '') -> Dict[str, Any]:
         if match != 'exact' and not rule.get('prefix_columns'):
             raise IdentityPolicyError(
                 '身份策略 ddl_backing.{0} 缺少 prefix_columns: {1}'.format(state, where))
+    binding_cfg = (payload['declaration'] or {}).get('identity_binding')
+    if not isinstance(binding_cfg, Mapping):
+        raise IdentityPolicyError(
+            '身份策略 declaration.identity_binding 必须是映射: {0}'.format(where))
+    binding_values = [str(item).lower() for item in (binding_cfg.get('values') or [])]
+    if not binding_values or 'ddl' not in binding_values:
+        raise IdentityPolicyError(
+            '身份策略 declaration.identity_binding.values 必须非空且包含 ddl: {0}'.format(where))
+    for key in ('field_key', 'reason_key'):
+        if not str(binding_cfg.get(key) or '').strip():
+            raise IdentityPolicyError(
+                '身份策略 declaration.identity_binding 缺少 {0}: {1}'.format(key, where))
     conflict_cfg = payload['conflict_key']
     if not isinstance(conflict_cfg.get('must_differ_from_canonical'), bool):
         raise IdentityPolicyError(
@@ -273,6 +285,20 @@ def _field_map(target: Any) -> Dict[str, Any]:
     return result
 
 
+def _field_db_column(field: Any, fid: str) -> str:
+    if isinstance(field, Mapping):
+        return str(field.get('db_column') or fid or '')
+    return str(getattr(field, 'db_column', '') or fid or '')
+
+
+def _candidate_db_columns(field_map: Mapping[str, Any],
+                          field_ids: Sequence[str]) -> List[str]:
+    return [
+        _field_db_column(field_map.get(fid), fid)
+        for fid in field_ids
+    ]
+
+
 def canonical_business_key(target: Any) -> Tuple[str, ...]:
     """canonical 顶层身份声明（唯一 accessor）；缺失/非法形状返回空元组。"""
     raw = _semantics_value(target, model.PATHS['canonical'][1])
@@ -297,10 +323,37 @@ def legacy_field_business_key(target: Any) -> Tuple[str, ...]:
 
 
 def _predicate_text(predicate: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """声明式 predicate → 规范化文本（与 DDL WHERE 规范化文本同口径比对）。"""
     if not predicate:
         return None
     field = str(predicate.get('field') or '').strip().lower()
-    return '{0} is {1}null'.format(field, '' if predicate.get('is_null') else 'not ')
+    if 'is_null' in predicate:
+        return '{0} is {1}null'.format(field, '' if predicate.get('is_null') else 'not ')
+    value = predicate.get('equals')
+    if isinstance(value, int) and not isinstance(value, bool):
+        return '{0} = {1}'.format(field, value)
+    return "{0} = '{1}'".format(field, str(value).strip().lower())
+
+
+def identity_binding(target: Any, policy: Optional[Mapping[str, Any]] = None
+                     ) -> Dict[str, Any]:
+    """identity_binding 声明 accessor（策略路径/取值驱动；缺省 ddl）。"""
+    cfg = policy if policy is not None else load_policy()
+    binding_cfg = (((cfg.get('declaration') or {}).get('identity_binding')) or {})
+    field_key = str(binding_cfg.get('field_key') or 'identity_binding')
+    reason_key = str(binding_cfg.get('reason_key') or 'identity_binding_reason')
+    values = [str(item).lower() for item in (binding_cfg.get('values') or ['ddl'])]
+    raw = _semantics_value(target, field_key)
+    mode = str(raw).strip().lower() if isinstance(raw, str) and raw.strip() else 'ddl'
+    raw_reason = _semantics_value(target, reason_key)
+    reason = str(raw_reason).strip() if isinstance(raw_reason, str) else ''
+    return {
+        'mode': mode,
+        'reason': reason,
+        'allowed': values,
+        'field_key': field_key,
+        'reason_key': reason_key,
+    }
 
 
 def alternative_key_declarations(target: Any) -> List[Dict[str, Any]]:
@@ -358,11 +411,14 @@ def declaration_profile(target: Any) -> Dict[str, Any]:
     legacy_fields = legacy_field_business_key(target)
     alternatives = alternative_key_declarations(target)
     conflict = conflict_key_fields(target)
+    binding = identity_binding(target)
     return {
         'canonical': list(canonical),
         'field_legacy': list(legacy_fields),
         'alternative_keys': alternatives,
         'conflict_key': list(conflict),
+        'identity_binding': binding['mode'],
+        'identity_binding_reason': binding['reason'],
     }
 
 
@@ -409,11 +465,11 @@ def _normalize_fields(field_map: Mapping[str, Any],
     return tuple(normalized) if normalized else None
 
 
-def _group_predicate_key(group: Mapping[str, Any]) -> Optional[Tuple[str, bool]]:
+def _group_predicate_key(group: Mapping[str, Any]) -> Optional[str]:
     predicate = group.get('predicate')
     if not isinstance(predicate, Mapping):
         return None
-    return (str(predicate.get('field') or ''), bool(predicate.get('is_null')))
+    return _predicate_text(predicate)
 
 
 def _dedupe_groups(groups: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -557,9 +613,6 @@ def validate_canonical_declaration(target: Any, source: str = ''
     semantics = target.get('semantics')
     if not isinstance(semantics, Mapping):
         return []
-    raw = semantics.get('business_key')
-    if raw is None or raw is False or raw == '' or raw == [] or raw == ():
-        return []
 
     oid = str(target.get('id') or '')
     table = str(target.get('table_name') or oid or '')
@@ -569,17 +622,53 @@ def validate_canonical_declaration(target: Any, source: str = ''
             level=ERROR, path=path, message=message, key='business_key',
             suggestion=suggestion, source=source)
 
+    issues: List[DeclarationIssue] = []
+    binding = identity_binding(target)
+    binding_path = 'semantics.{0}'.format(binding['field_key'])
+    if binding['mode'] not in binding['allowed']:
+        issues.append(_issue(
+            binding_path,
+            '表 %s 的 %s=%r 非法（允许 %s）' % (
+                table, binding_path, binding['mode'],
+                '/'.join(binding['allowed'])),
+            '改为 {} 之一'.format('/'.join(binding['allowed']))))
+    elif binding['mode'] != 'ddl':
+        reason_path = 'semantics.{0}'.format(binding['reason_key'])
+        if not binding['reason']:
+            issues.append(_issue(
+                reason_path,
+                '表 %s 声明 identity_binding=%s 但缺少 %s' % (
+                    table, binding['mode'], reason_path),
+                '补充服务层/无自然键的唯一性理由'))
+        if semantics.get('business_key') not in (None, False, '', [], ()):
+            issues.append(_issue(
+                'semantics.business_key.shape',
+                '表 %s 声明 identity_binding=%s 时不得同时声明 semantics.business_key'
+                % (table, binding['mode']),
+                '移除 canonical，避免身份声明双重口径'))
+        if any(isinstance(item, Mapping) and item.get('unique', True)
+               for item in (target.get('alternative_keys') or [])):
+            issues.append(_issue(
+                'alternative_keys',
+                '表 %s 声明 identity_binding=%s 时不得声明 alternative_keys 唯一组'
+                % (table, binding['mode']),
+                '服务层承载唯一性时不要伪造静态唯一组'))
+
+    raw = semantics.get('business_key')
+    if raw is None or raw is False or raw == '' or raw == [] or raw == ():
+        return issues
+
     if not isinstance(raw, list) or not raw or not all(
             isinstance(item, str) and item.strip() for item in raw):
-        return [_issue(
+        issues.append(_issue(
             'semantics.business_key.shape',
             '表 %s 的 semantics.business_key 声明形状非法'
             '（应为非空字段 id 列表，实际: %r）' % (table, raw),
-            '改为非空 list[str]，如 business_key: [code]')]
+            '改为非空 list[str]，如 business_key: [code]'))
+        return issues
 
     columns = [item.strip() for item in raw]
     field_map = _field_map(target)
-    issues: List[DeclarationIssue] = []
     missing = [col for col in columns if col not in field_map]
     if missing:
         issues.append(_issue(
@@ -1180,6 +1269,12 @@ def _eval_canonical_shape(ctx: Mapping[str, Any]) -> Dict[str, Any]:
 
 def _eval_canonical_declared(ctx: Mapping[str, Any]) -> Dict[str, Any]:
     declared = ctx['declared']
+    binding = declared.get('identity_binding') or 'ddl'
+    if binding != 'ddl':
+        return _result(
+            STATUS_PASS,
+            'identity_binding={0}（{1}）'.format(
+                binding, declared.get('identity_binding_reason') or ''))
     if declared['canonical']:
         return _result(STATUS_PASS, 'canonical 顶层声明')
     has_any = any(declared[key] for key in
@@ -1273,7 +1368,8 @@ def _identity_candidates(ctx: Mapping[str, Any]) -> List[Dict[str, Any]]:
     if canonical:
         key = (canonical, None)
         seen.add(key)
-        candidates.append({'fields': canonical, 'predicate': None})
+        candidates.append({
+            'fields': canonical, 'predicate': None, 'source': 'canonical'})
     for group in ctx.get('groups_unique') or []:
         fields = tuple(group.get('fields') or ())
         predicate = group.get('predicate')
@@ -1281,7 +1377,11 @@ def _identity_candidates(ctx: Mapping[str, Any]) -> List[Dict[str, Any]]:
         key = (fields, pred_key)
         if fields and key not in seen:
             seen.add(key)
-            candidates.append({'fields': fields, 'predicate': predicate})
+            candidates.append({
+                'fields': fields,
+                'predicate': predicate,
+                'source': str(group.get('source') or ''),
+            })
     return candidates
 
 
@@ -1290,34 +1390,72 @@ def _eval_ddl_backing(ctx: Mapping[str, Any]) -> Dict[str, Any]:
     tenancy = ctx['tenancy']
     if ctx.get('is_view') or ctx.get('object_kind') != 'bo_table':
         return _result(STATUS_NA, '视图/元配置对象不适用 DDL 背书')
+    binding = ctx['declared'].get('identity_binding') or 'ddl'
+    if binding != 'ddl':
+        return _result(
+            STATUS_NA,
+            'identity_binding={0}（服务层唯一性，不要求 DDL 唯一索引）'.format(binding))
     rule = ((policy.get('ddl_backing') or {}).get(tenancy) or {})
     if not rule.get('required'):
         return _result(STATUS_NA, 'tenancy={0} 未要求 DDL 唯一背书'.format(tenancy))
 
     if tenancy == 'tenant':
-        canonical = ctx['declared']['canonical']
-        if not canonical:
-            return _result(STATUS_NA, '未声明 canonical')
-        blobs_all = ctx.get('ddl_blobs')
-        if blobs_all is None:
-            return _result(STATUS_GAP, 'generated_schema.sql 缺失，无法确认租户内唯一约束')
+        # 租户 DDL 背书只看显式身份声明（canonical + alternative_keys），
+        # 不把 legacy 字段回退或 conflict_key 当作身份要求。
+        candidates = [
+            item for item in _identity_candidates(ctx)
+            if item.get('source') in ('canonical', SOURCE_ALTERNATIVE)]
+        if not candidates:
+            return _result(STATUS_NA, '未声明 canonical/alternative_keys')
         table = str(ctx['table'] or '').lower()
+        field_map = _field_map(ctx.get('doc') or {})
+        entries_all = ctx.get('ddl_entries')
+        if entries_all is None:
+            blobs_all = ctx.get('ddl_blobs')
+            if blobs_all is None:
+                return _result(STATUS_GAP, 'generated_schema.sql 缺失，无法确认租户内唯一约束')
+            ddl_tables = ctx.get('ddl_tables') or set()
+            if table not in ddl_tables:
+                return _result(STATUS_GAP, '表 {0} 不在 generated_schema.sql'.format(table))
+            blobs = blobs_all.get(table, [])
+            first = candidates[0]
+            cols = _candidate_db_columns(field_map, first['fields'])
+            covered = has_tenant_unique(blobs, cols)
+            exact = _tenant_unique_exact(blobs, cols) if covered else False
+            if not covered:
+                return _result(
+                    STATUS_GAP,
+                    '声明身份 [{0}] 无含 tenant_id 的 DDL 唯一约束支撑'.format(
+                        ','.join(first['fields'])))
+            return _result(
+                STATUS_PASS,
+                'DDL 租户内唯一覆盖 [{0}]（{1}）'.format(
+                    ','.join(first['fields']), 'exact' if exact else 'superset'),
+                exact=exact)
         ddl_tables = ctx.get('ddl_tables') or set()
         if table not in ddl_tables:
             return _result(STATUS_GAP, '表 {0} 不在 generated_schema.sql'.format(table))
-        blobs = blobs_all.get(table, [])
-        covered = has_tenant_unique(blobs, canonical)
-        exact = _tenant_unique_exact(blobs, canonical) if covered else False
-        if not covered:
-            return _result(
-                STATUS_GAP,
-                'canonical=[{0}] 无含 tenant_id 的 DDL 唯一约束支撑'.format(
-                    ','.join(canonical)))
+        entries = entries_all.get(table, [])
+        for candidate in candidates:
+            cols = _candidate_db_columns(field_map, candidate['fields'])
+            need = sorted(col.lower() for col in cols)
+            pred_text = _predicate_text(candidate.get('predicate'))
+            for entry in entries:
+                if (entry.get('predicate') or None) != pred_text:
+                    continue
+                tokens = {str(col).lower() for col in (entry.get('columns') or [])}
+                if 'tenant_id' in tokens and set(need) <= tokens:
+                    exact = sorted(tokens - {'tenant_id'}) == need
+                    detail = 'DDL 租户内唯一覆盖 [{0}]{1}（{2}）'.format(
+                        ','.join(candidate['fields']),
+                        ' predicate=' + str(pred_text) if pred_text else '',
+                        'exact' if exact else 'superset')
+                    return _result(STATUS_PASS, detail, exact=exact)
         return _result(
-            STATUS_PASS,
-            'DDL 租户内唯一覆盖 canonical=[{0}]（{1}）'.format(
-                ','.join(canonical), 'exact' if exact else 'superset'),
-            exact=exact)
+            STATUS_GAP,
+            '声明身份 [{0}] 无含 tenant_id 的 DDL 唯一约束支撑（entries={1}）'.format(
+                ' | '.join(','.join(c['fields']) for c in candidates),
+                entries or '无'))
 
     candidates = _identity_candidates(ctx)
     if not candidates:
@@ -1578,6 +1716,9 @@ def _required_applicability(doc: Mapping[str, Any], category: str,
                             object_kind: str) -> bool:
     """适用性由 policy.review.applicability + tenancy/object_kind 驱动（无硬编码分支）。"""
     applicability = ((policy.get('review') or {}).get('applicability') or {})
+    binding = identity_binding(doc, policy)['mode']
+    if binding != 'ddl':
+        return False
     if tenancy == 'tenant':
         cfg = applicability.get('tenant') or {}
         required = cfg.get('required') or {}
@@ -1592,6 +1733,8 @@ def _required_applicability(doc: Mapping[str, Any], category: str,
     if not cfg.get('enabled'):
         return False
     if object_kind in set(cfg.get('exclude_object_kinds') or []):
+        return False
+    if category in set(cfg.get('exclude_categories') or []):
         return False
     return bool(cfg.get('require_identity'))
 
@@ -1787,6 +1930,7 @@ def build_review(root: Optional[Path] = None, *,
         field = bool(declared['field_legacy'])
         alt = bool(declared['alternative_keys'])
         conflict = bool(declared['conflict_key'])
+        service_bound = (declared.get('identity_binding') or 'ddl') != 'ddl'
         key_parts = []
         if canonical:
             key_parts.append('canonical')
@@ -1797,6 +1941,8 @@ def build_review(root: Optional[Path] = None, *,
             key_parts.append('alt')
         if conflict:
             key_parts.append('ck')
+        if service_bound:
+            key_parts.append('binding')
         combo = '+'.join(key_parts) if key_parts else 'none'
         combos = declarations_counts['combinations']
         combos[combo] = combos.get(combo, 0) + 1
@@ -1861,6 +2007,7 @@ def build_review(root: Optional[Path] = None, *,
         return any(c['token'] == 'identity.canonical_declared'
                    and c['status'] == STATUS_WAIVED for c in item['checks'])
 
+    excluded_categories = set(non_tenant_cfg.get('exclude_categories') or [])
     by_tenancy: Dict[str, Dict[str, Any]] = {}
     for state in states:
         state_objs = [item for item in objects if item['tenancy'] == state]
@@ -1868,12 +2015,15 @@ def build_review(root: Optional[Path] = None, *,
         identity_declared = [
             item for item in state_tables
             if item['declarations']['canonical']
-            or item['declarations']['alternative_keys']]
+            or item['declarations']['alternative_keys']
+            or (item['declarations'].get('identity_binding') or 'ddl') != 'ddl']
         no_decl_raw = [
             item for item in state_tables
-            if not (item['declarations']['canonical']
-                    or item['declarations']['alternative_keys']
-                    or item['declarations']['field_legacy'])]
+            if not (state != 'tenant' and item.get('category') in excluded_categories)
+            and not (item['declarations']['canonical']
+                     or item['declarations']['alternative_keys']
+                     or item['declarations']['field_legacy']
+                     or (item['declarations'].get('identity_binding') or 'ddl') != 'ddl')]
         no_decl_objs = [item for item in no_decl_raw
                         if not _identity_exception_waived(item)]
         state_statuses: Dict[str, int] = {}
@@ -1901,12 +2051,15 @@ def build_review(root: Optional[Path] = None, *,
         and item['table']]
     non_tenant_declared = [
         item for item in non_tenant_tables
-        if item['declarations']['canonical'] or item['declarations']['alternative_keys']]
+        if item['declarations']['canonical'] or item['declarations']['alternative_keys']
+        or (item['declarations'].get('identity_binding') or 'ddl') != 'ddl']
     non_tenant_no_decl_raw = [
         item for item in non_tenant_tables
-        if not (item['declarations']['canonical']
-                or item['declarations']['alternative_keys']
-                or item['declarations']['field_legacy'])]
+        if item.get('category') not in excluded_categories
+        and not (item['declarations']['canonical']
+                 or item['declarations']['alternative_keys']
+                 or item['declarations']['field_legacy']
+                 or (item['declarations'].get('identity_binding') or 'ddl') != 'ddl')]
     non_tenant_no_decl = [item for item in non_tenant_no_decl_raw
                           if not _identity_exception_waived(item)]
     non_tenant_no_decl_waived = [

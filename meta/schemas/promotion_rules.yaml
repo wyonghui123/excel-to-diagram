@@ -19,7 +19,9 @@ aspects: [audit_aspect]
 semantics:
   meaning: 促销规则
   category: core_entity
-  business_key: [type, version]
+  # [tenant-bo residue 2026-12-24] 规则库无自然业务键（同 type/version 可存在多条被不同促销绑定）
+  identity_binding: service
+  identity_binding_reason: 促销规则是共享规则库元素，唯一性由 promotion_rule_bindings 唯一约束与服务层维护，无静态业务键
 
 tenancy: tenant
 org_scope:

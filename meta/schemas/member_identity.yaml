@@ -11,11 +11,21 @@ aspects: [audit_aspect]
 semantics:
   meaning: 会员渠道身份
   category: business_object
-  business_key: [identity_type, identity_value_hash, channel]
   aliases:
     - 会员身份
     - 渠道身份
     - Member Identity
+
+# [tenant-bo residue 2026-12-24] partial unique 声明式身份：与 uidx_mi_active_identity 同口径
+alternative_keys:
+  - id: active_member_identity
+    fields: [identity_type, identity_value_hash, channel]
+    unique: true
+    primary: true
+    predicate:
+      field: status
+      equals: active
+    description: 同一渠道身份仅在 status='active' 行内唯一
 
 tenancy: tenant
 

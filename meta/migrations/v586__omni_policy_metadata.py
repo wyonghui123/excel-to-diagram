@@ -171,6 +171,7 @@ INDEX_SQLS = (
     'CREATE INDEX IF NOT EXISTS idx_lfp_share ON location_fulfillment_profiles(share_policy, status)',
     'CREATE INDEX IF NOT EXISTS idx_location_fulfillment_profiles_tenant ON location_fulfillment_profiles(tenant_id)',
     'CREATE UNIQUE INDEX IF NOT EXISTS ux_location_fulfillment_profiles_uid ON location_fulfillment_profiles(uid)',
+    'CREATE UNIQUE INDEX IF NOT EXISTS uq_inventory_policy_name ON inventory_policies(tenant_id, policy_name)',
     'CREATE INDEX IF NOT EXISTS idx_inventory_policies_location_id ON inventory_policies(location_id)',
     'CREATE INDEX IF NOT EXISTS idx_inventory_policies_item_id ON inventory_policies(item_id)',
     'CREATE INDEX IF NOT EXISTS idx_ip_scope ON inventory_policies(channel, item_id, category_id, location_id, location_group_id)',
@@ -322,6 +323,7 @@ REQUIRED_INDEXES = {
         'ux_location_fulfillment_profiles_uid',
     ),
     'inventory_policies': (
+        'uq_inventory_policy_name',
         'idx_ip_scope', 'idx_ip_enabled_valid', 'idx_ip_priority',
         'idx_inventory_policies_tenant', 'ux_inventory_policies_uid',
     ),

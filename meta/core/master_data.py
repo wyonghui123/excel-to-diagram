@@ -136,8 +136,15 @@ def check_duplicates(meta_obj, candidate: Dict[str, Any], *,
 def _query_by_group(meta_obj, group, candidate, exclude_id, data_source,
                     key_type: str, level: str, overridable: bool
                     ) -> List[DuplicateHit]:
+    from meta.core.business_key_resolver import (
+        group_predicate_matches,
+        group_predicate_sql,
+    )
+
     columns = group_db_columns(meta_obj, group)
     if not columns or len(columns) != len(group.field_ids):
+        return []
+    if not group_predicate_matches(group, candidate):
         return []
 
     values: List[Any] = []
@@ -151,6 +158,10 @@ def _query_by_group(meta_obj, group, candidate, exclude_id, data_source,
 
     where = ' AND '.join('{0} = ?'.format(col) for col in columns)
     params: List[Any] = list(values)
+    predicate_sql, predicate_params = group_predicate_sql(meta_obj, group)
+    if predicate_sql:
+        where += ' AND ' + predicate_sql
+        params.extend(predicate_params)
     if exclude_id is not None:
         where += ' AND id <> ?'
         params.append(exclude_id)

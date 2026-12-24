@@ -13,6 +13,8 @@ description: 权限集级别的数据访问权限配置，控制权限集可访�
 
 semantics:
   category: security_entity
+  # [tenant-bo residue 2026-12-24] 与 INSERT OR REPLACE 依赖的组合唯一约束对齐
+  business_key: [permission_set_id, resource_type, resource_id]
 
 fields:
   - id: id
@@ -61,6 +63,12 @@ fields:
     name: 创建人
     type: integer
     description: 创建人ID
+
+indexes:
+  - name: uq_ps_data_permission_scope
+    fields: [permission_set_id, resource_type, resource_id]
+    unique: true
+    description: 同一权限集对同一资源实例仅一条数据权限配置
 
 category_config:
   category: system

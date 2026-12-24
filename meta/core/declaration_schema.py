@@ -473,24 +473,41 @@ def validate_keys(kind: str, payload: Any, *, source: str = '',
 
 
 def normalize_alternative_predicate(raw: Any) -> Tuple[Optional[Dict[str, Any]], str]:
-    """[tenant-bo M2] 归一化 alternative_keys[].predicate 声明（仅 {field, is_null}，禁裸 SQL）。
+    """归一化 alternative_keys[].predicate 声明（声明式谓词，禁裸 SQL）。
 
+    支持两种形态（二选一）：
+      · ``{field, is_null: true|false}`` → ``IS NULL`` / ``IS NOT NULL``；
+      · ``{field, equals: value}`` → ``field = 'value'`` / ``field = 1``（M5 存量 partial unique 收敛）。
     返回 ``(predicate, error)``；空声明返回 ``(None, '')``。
     """
     if raw in (None, ''):
         return None, ''
     if not isinstance(raw, Mapping):
-        return None, 'predicate 必须是映射 {field, is_null}'
-    unknown = sorted(set(raw) - {'field', 'is_null'})
+        return None, 'predicate 必须是映射 {field, is_null} 或 {field, equals}'
+    unknown = sorted(set(raw) - {'field', 'is_null', 'equals'})
     if unknown:
-        return None, 'predicate 含未声明键: {0}（仅允许 field/is_null）'.format(','.join(unknown))
+        return None, 'predicate 含未声明键: {0}（仅允许 field/is_null/equals）'.format(
+            ','.join(unknown))
     field = raw.get('field')
     if not isinstance(field, str) or not field.strip():
         return None, 'predicate.field 必须是非空字段 id'
-    is_null = raw.get('is_null')
-    if not isinstance(is_null, bool):
-        return None, 'predicate.is_null 必须是布尔值'
-    return {'field': field.strip(), 'is_null': is_null}, ''
+    has_is_null = 'is_null' in raw
+    has_equals = 'equals' in raw
+    if has_is_null and has_equals:
+        return None, 'predicate 不能同时声明 is_null 与 equals'
+    if not has_is_null and not has_equals:
+        return None, 'predicate 必须声明 is_null 或 equals'
+    if has_is_null:
+        is_null = raw.get('is_null')
+        if not isinstance(is_null, bool):
+            return None, 'predicate.is_null 必须是布尔值'
+        return {'field': field.strip(), 'is_null': is_null}, ''
+    equals = raw.get('equals')
+    if isinstance(equals, bool) or not isinstance(equals, (str, int)):
+        return None, 'predicate.equals 必须是字符串或整数'
+    if isinstance(equals, str) and not equals.strip():
+        return None, 'predicate.equals 不能为空字符串'
+    return {'field': field.strip(), 'equals': equals}, ''
 
 
 def validate_view_base_declaration(data: Mapping, source: str = ''

@@ -53,7 +53,6 @@ parity_registry:
     severity: error
 
 semantics:
-  business_key: [employee_no]
   meaning: 雇佣关系（薄员工主数据）
   category: business_object  # [p2 B9.3 2026-12-16] 生命周期对象，非纯启停主数据
   aliases:
@@ -61,6 +60,17 @@ semantics:
     - 员工主数据
     - 雇佣关系
     - employee
+
+# [tenant-bo residue 2026-12-24] partial unique 声明式身份：与 uq_employee_active_org_no 同口径
+alternative_keys:
+  - id: active_org_employee_no
+    fields: [org_id, employee_no]
+    unique: true
+    primary: true
+    predicate:
+      field: status
+      equals: active
+    description: 在职员工工号按法人雇主（org_id）唯一；历史 terminated 行可同号
 
 deletion_policy:
   id: restrict

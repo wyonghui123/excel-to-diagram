@@ -199,6 +199,9 @@ INDEX_SQLS = (
     "CREATE UNIQUE INDEX IF NOT EXISTS uq_store_shift_register_active "
     "ON store_shifts(tenant_id, register_id) WHERE status IN ('open', 'suspended')",
 
+    # [tenant-bo residue 2026-12-24] 每班 start_amount 恰好一条（partial unique）
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_store_shift_declaration_start_amount "
+    "ON store_shift_declarations(tenant_id, shift_id) WHERE type = 'start_amount'",
     'CREATE INDEX IF NOT EXISTS ix_store_shift_declaration_shift_type '
     'ON store_shift_declarations(shift_id, type)',
     'CREATE INDEX IF NOT EXISTS idx_store_shift_declarations_declared_at '
@@ -208,6 +211,9 @@ INDEX_SQLS = (
     'CREATE UNIQUE INDEX IF NOT EXISTS ux_store_shift_declarations_uid '
     'ON store_shift_declarations(uid)',
 
+    # [tenant-bo residue 2026-12-24] 同一班次最多一个 open 会话（partial unique）
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_cash_drawer_session_open_shift "
+    "ON cash_drawer_sessions(tenant_id, shift_id) WHERE status = 'open'",
     'CREATE INDEX IF NOT EXISTS ix_cash_drawer_session_shift_status '
     'ON cash_drawer_sessions(shift_id, status)',
     'CREATE INDEX IF NOT EXISTS idx_cash_drawer_sessions_opened_at ON cash_drawer_sessions(opened_at)',
@@ -239,8 +245,10 @@ REQUIRED_INDEXES = {
     TABLE_REGISTER: ('uq_store_cash_register_code', 'uq_store_cash_register_device'),
     TABLE_SHIFT: ('uq_store_shift_no', 'ix_store_shift_register_status',
                   'uq_store_shift_register_active'),
-    TABLE_DECLARATION: ('ix_store_shift_declaration_shift_type',),
-    TABLE_DRAWER: ('ix_cash_drawer_session_shift_status',),
+    TABLE_DECLARATION: ('uq_store_shift_declaration_start_amount',
+                        'ix_store_shift_declaration_shift_type'),
+    TABLE_DRAWER: ('uq_cash_drawer_session_open_shift',
+                   'ix_cash_drawer_session_shift_status'),
 }
 
 

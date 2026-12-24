@@ -19,6 +19,8 @@ bo_sub_category: customizing
 
 semantics:
   category: security_entity
+  # [tenant-bo residue 2026-12-24] 权限集 × 维度编码唯一
+  business_key: [permission_set_id, dimension_code]
 
 fields:
   - id: id
@@ -66,6 +68,12 @@ fields:
 # ============================================
 # 9 模式 UI 测试配置 (auto-completed by enrich_schemas.py)
 # ============================================
+
+indexes:
+  - name: uq_ps_dimension_scope
+    fields: [permission_set_id, dimension_code]
+    unique: true
+    description: 同一权限集同一维度仅一条范围声明
 
 ui_badge:
   inherit_children:

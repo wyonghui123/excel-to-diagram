@@ -13,7 +13,7 @@ aspects: [audit_aspect]
 semantics:
   meaning: 运输线路
   category: core_entity
-  business_key: [from_level, from_code, to_level, to_code, transport_mode_id, valid_from, valid_to]
+  business_key: [code]
   aliases:
     - 运输线路
     - 线路

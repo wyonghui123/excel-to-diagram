@@ -521,6 +521,10 @@ relations:
     description: 渠道配额规则引用（可空）
 
 indexes:
+  - name: uq_inventory_policy_name
+    fields: [policy_name]
+    unique: true
+    description: 策略名称租户内唯一
   - name: idx_ip_scope
     fields: [channel, item_id, category_id, location_id, location_group_id]
     unique: false

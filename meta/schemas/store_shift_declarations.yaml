@@ -18,7 +18,17 @@ aspects: [audit_aspect]
 semantics:
   meaning: 班次金额声明
   category: core_entity
-  business_key: [shift_id, type, declared_at]
+
+# [tenant-bo residue 2026-12-24] partial unique 声明式身份：每班 start_amount 恰好一次
+alternative_keys:
+  - id: start_amount_once_per_shift
+    fields: [shift_id]
+    unique: true
+    primary: true
+    predicate:
+      field: type
+      equals: start_amount
+    description: 同一班次仅允许一条 type='start_amount' 声明
 
 parent_object: store_shift
 hierarchy:
@@ -231,9 +241,15 @@ fields:
       rows: 2
 
 indexes:
+  - fields: [shift_id]
+    unique: true
+    type: partial
+    condition: "type = 'start_amount'"
+    name: uq_store_shift_declaration_start_amount
+    description: 每班 start_amount 恰好一次（DB 唯一索引 + 服务层预检）
   - fields: [shift_id, type]
     name: ix_store_shift_declaration_shift_type
-    description: 按班次查声明（start_amount 恰好一次由服务层校验）
+    description: 按班次查声明
 
 relations:
   - id: store_shift_declaration_to_shift

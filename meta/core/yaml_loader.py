@@ -539,6 +539,8 @@ def parse_semantics(data: Dict[str, Any]) -> SemanticAnnotation:
         filter_options=data.get("filter_options", []),
         filter_mandatory=data.get("filter_mandatory", False),
         filter_operator=data.get("filter_operator", "eq"),
+        identity_binding=data.get("identity_binding", "") or "",
+        identity_binding_reason=data.get("identity_binding_reason", "") or "",
     )
 
 
