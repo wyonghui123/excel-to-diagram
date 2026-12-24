@@ -4950,27 +4950,28 @@ def ensure_crud_actions(obj: 'MetaObject') -> 'MetaObject':
 #   v2 pickle 反序列化实例缺该属性 ⇒ 访问时 AttributeError。
 # v4 (2026-12-20): UIDetailViewConfig 新增 warranty_hint（P2-16）；
 #   v3 pickle 反序列化实例缺该属性。
-_DIR_CACHE_VERSION = 4
+# v5 (2026-12-24): 派生 value_help 依赖 reference_contract/location_domain 与
+#   config/location_domain.yaml；这些依赖变更（如 value_help_base_filter）须使缓存失效。
+_DIR_CACHE_VERSION = 5
 
 
 def _dir_dependency_stamp() -> str:
-    """解析逻辑 + 数据模型的变更戳，用于缓存失效。"""
-    try:
-        loader_mtime = str(Path(__file__).stat().st_mtime)
-    except Exception:
-        loader_mtime = 'unknown'
-    try:
-        models_mtime = str((Path(__file__).parent / 'models.py').stat().st_mtime)
-    except Exception:
-        models_mtime = 'unknown'
-    try:
-        ui_models_mtime = str(
-            (Path(__file__).parent / 'models_ui_config.py').stat().st_mtime)
-    except Exception:
-        ui_models_mtime = 'unknown'
-    return "py{0}.{1}|loader={2}|models={3}|ui_models={4}".format(
-        sys.version_info[0], sys.version_info[1], loader_mtime, models_mtime,
-        ui_models_mtime)
+    """解析逻辑 + 数据模型 + 派生配置的变更戳，用于缓存失效。"""
+    def _mtime(path: Path) -> str:
+        try:
+            return str(path.stat().st_mtime)
+        except Exception:
+            return 'unknown'
+
+    meta_dir = Path(__file__).parent.parent
+    return "py{0}.{1}|loader={2}|models={3}|ui_models={4}|ref_contract={5}|loc_domain={6}|loc_cfg={7}".format(
+        sys.version_info[0], sys.version_info[1],
+        _mtime(Path(__file__)),
+        _mtime(Path(__file__).parent / 'models.py'),
+        _mtime(Path(__file__).parent / 'models_ui_config.py'),
+        _mtime(Path(__file__).parent / 'reference_contract.py'),
+        _mtime(Path(__file__).parent / 'location_domain.py'),
+        _mtime(meta_dir / 'config' / 'location_domain.yaml'))
 
 
 def _dir_declaration_hash(dir_path: Path) -> str:
