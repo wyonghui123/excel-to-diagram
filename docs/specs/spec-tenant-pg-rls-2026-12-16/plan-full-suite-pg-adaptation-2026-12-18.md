@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1501** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1517** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1142,6 +1142,17 @@
   - `lint_tests.py --changed` 通过（见提交前检查）。
 - **纳入（2）**：`meta/tests/omni/test_omni_cancel_rules.py`、`meta/tests/service/tenant/test_tenant_guard_strict.py`；白名单唯一数 1499 → **1501**。
 
+### P2 第八十五批（2026-12-24）：小文件候选筛选（16 文件双绿纳入）
+
+- **环境隔离**：worktree `d:/filework/p2b85-worktree`（分支 `p2b85-main`，基于 main `debe94db`）、`AGENT_SLOT=11`；复用 PG 种子模板 `t_slot11_seed_c91b042a9aa0`。
+- **筛选过程**：扫描剩余非白名单候选，按「≤250 行 + 无强 SQLite 依赖」筛出 91 个（其中无 sqlite 标记 45 个），分 3 组 SQLite 基线合跑（3 组共 45 个 clean 候选 + 30 个 2b 组），淘汰 SQLite 基线失败（守卫漂移/错误码/状态派生/静态棘轮等既有失败）与超时文件；SQLite 绿文件 27 个临时加入白名单做 PG 试跑（分 3 组），PG 淘汰 11 个（`orgs/items` 等测试替身缺 `tenant_id`、`warehouse_tasks.task_id` PG 整型/字符串、`sqlite3` 直连守卫等），最终 **16 文件 PG+SQLite 双绿纳入**。
+- **纳入（16）**：`meta/tests/tools/test_transaction_baseline_review.py`、`meta/tests/tools/test_agent_done.py`、`meta/tests/tools/test_transaction_service_bindings.py`、`meta/tests/tools/test_governance_naming_boundaries.py`、`meta/tests/declaration/test_service_transition_parity.py`、`meta/tests/service/expense/test_expense_ex05_metadata_bindings.py`、`meta/tests/tools/test_transaction_config.py`、`meta/tests/tools/test_masterdata_onboard.py`、`meta/tests/service/menu/test_menu_platform_ops_jobs.py`、`meta/tests/service/expense/test_expense_ssot_contract.py`、`meta/tests/declaration/test_ssot_g2_identity_replay.py`、`meta/tests/declaration/test_ssot_g1_metadata_keys.py`、`meta/tests/tools/test_transaction_lint.py`、`meta/tests/declaration/test_masterdata_target_p0.py`、`meta/tests/architecture/test_rule_governance_guards.py`、`meta/tests/architecture/test_rule_execution_guards.py`；白名单唯一数 1501 → **1517**。
+- **验证**：
+  - PG（`P2_SESSION_SEED=1`，16 文件合跑）：**87 passed / 0 failed / 0 skipped**（147.17s，exit 0 trusted）。
+  - SQLite（16 文件合跑）：**87 passed / 0 failed / 0 skipped**（141.19s，exit 0 trusted）。
+  - `lint_tests.py --changed`：见提交前检查。
+- **结论**：小文件静态/契约类候选仍有增量；剩余 PG 失败集中于测试替身 DDL 缺租户列（`inventory_test_doubles`）与生产表列类型严格性（`warehouse_tasks.task_id`），可作为后续共享夹具改造方向。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1233,3 +1244,4 @@
 | 2026-12-23 | P2 第八十二批 | 收口租户严格模式残留失败：`_sequences` 运行期表补 `tenant_id` 列（DDL + 幂等 ALTER）、`org_functions` 豁免表移除租户守卫误用（`org_scope` / `org_scope_service`）、库存测试替身补租户列、解析器单测隔离严格探针；PG 51P3S（quality 21P / inventory 22P3S / org_resolver 8P）、SQLite 3 文件 54P 双绿，白名单保持 1497，见 §11 |
 | 2026-12-23 | P2 第八十三批 | 候选池大批量筛选约 60 个（SQLite 分组/静态逐文件 + PG 试跑），平台期仅 2 个租户守卫文件双绿纳入（`test_tenant_declarations_wp4.py`、`test_tenant_classification_single_source.py`），白名单 1497 → 1499；PG 10P / SQLite 10P，其余候选为 SQLite 基线失败或 PG 语义差异，见 §11 |
 | 2026-12-24 | P2 第八十四批 | 修复批 83 共享 PG 阻塞：`rule_hold.yaml` `reason` 改 `text` 并重生成双基线（修 omni 取消规则 PG `VARCHAR(200)` 截断）；conftest 支持模块级 `P2_NO_SESSION_TENANT` opt-out + 混合会话逐用例 `tenant_scope(1)`（修会话种子下无上下文用例）；严格模式旧库用例改 `make_ds` 避开 PG 禁连守卫；2 文件双绿纳入白名单（1499 → 1501），PG 86P20S / SQLite 119P，见 §11 |
+| 2026-12-24 | P2 第八十五批 | 小文件候选筛选（≤250 行 91 个 → SQLite 基线 27 绿 → PG 试跑淘汰 11 个）；16 个静态/契约/工具类文件双绿纳入白名单（1501 → 1517），PG 87P / SQLite 87P（各 16/16 trusted），记录 PG 淘汰原因（替身缺 `tenant_id`、`warehouse_tasks.task_id` 整型严格性），见 §11 |
