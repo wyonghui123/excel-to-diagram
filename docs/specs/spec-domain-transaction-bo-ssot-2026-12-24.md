@@ -491,7 +491,7 @@ python d:\filework\test.py --file meta/tests/declaration/test_state_machine_sing
 | 批次 | 状态 | commit | 验证结果 |
 |---|---|---|---|
 | M0 状态机单源与解释器统一 | 已完成 | `119ae26a` | `domain_tx_bo_gate --strict --check DTBO-01,DTBO-02,DTBO-12` 通过（全量 `--strict` 对 9 条未实现规则 fail-closed）；`metadata_gate --steps domain_tx_bo_gate,transaction_meta_gate,declaration_gate,identity_contract` 4/4 通过；`sync_schema --check --against snapshot --tracked-only` DDL 零 diff；`rule_catalog --check` OK（1709）；`transaction_meta_gate --strict` / `masterdata_lint MDL-05,06,07` / tenant+uid 生成物检查通过；测试 `test_state_machine_single_source`+`test_state_machine_contract`+`test_state_transition_parity` 22 passed、`test_transaction_meta_gate` 10 passed；双轨分叉 0、`legacy_edge_exemptions` 空、guard==graph 全量一致；补齐 `attendance_shift_swap`/`inventory_count`/`service_request`/`task` 5 条派生规则，`org_role_assignment.inactive` 终态改 normal，新增动词 auto_approve/close_on_case/task_ready_to_done/task_claimed_to_done |
-| M1 状态目录与状态常量单源 | 待实施 | — | — |
+| M1 状态目录与状态常量单源 | 已完成 | `47ec9e74` | `domain_tx_bo_gate --strict --check DTBO-01,DTBO-02,DTBO-03,DTBO-04,DTBO-12` 通过（全量 `--strict` 对 7 条未实现规则 fail-closed）；`metadata_gate --steps domain_tx_bo_gate,transaction_meta_gate,declaration_gate,identity_contract` 4/4 通过；`sync_schema --check --against snapshot --tracked-only` DDL 零 diff；`rule_catalog --check` / `rule_execution_matrix --check` / `ssot_lint --fast` OK；测试 `test_state_catalog_and_codes`+`test_state_machine_single_source`+`test_state_machine_contract`+`test_state_transition_parity` 30 passed；68 个 transitions 无 states 归零（含 `work_order` New/In Progress/Waiting/Resolved/Closed/Cancelled，terminal Closed/Cancelled），`promotion` 枚举补 `expired`；`sync_state_catalog --check` 零差异、`meta/generated/state_codes.py` 与 YAML 零漂移（登记 artifact_registry + hook `state-codes-drift`）；`work_order_status` 改读生成常量，27 模块登记 `code_const_allowlist`（work_order 已迁出），11 个非 business_document 枚举目录登记 `enum_only_exemptions`、4 个无声明 document 登记 `no_declaration_exemptions`（均带审批字段）；`state_field_matrix` 随批重生 |
 | M2 冲销与转单配置单源 | 待实施 | — | — |
 | M3 审批编排元数据派生 | 待实施 | — | — |
 | M4 单据确认管线统一 | 待实施 | — | — |
@@ -511,8 +511,8 @@ python d:\filework\test.py --file meta/tests/declaration/test_state_machine_sing
 | 编号 | 事实面 | ① | ② | ③ | ④ | 结论 / 归属 |
 |---|---|---|---|---|---|---|
 | DT-MD-01 | 状态迁移与展示规则（transitions + rules） | ✅ transitions 唯一动作级真源，rules 由 `sync_transition_rules` 派生（双轨分叉 0） | ✅ guard 只消费统一状态图（graph==guard 全量一致） | ✅ DTBO-01/02 gate + parity/single_source 测试（无对象白名单） | ✅ alias 动作按边覆盖通用处理，无对象特判 | **M0 已收口**（✅） |
-| DT-MD-02 | 状态目录 states / 终态 | ❌ 68 个 transitions 无 states；31 states-only；4 无声明 | ⚠ loader/graph 分别校验 | ❌ 无覆盖门禁（仅局部 parity） | ✅ | 补齐目录 + 豁免元数据 → **M1** |
-| DT-MD-03 | 状态常量 / 生成物 | ❌ 15+ 模块自持 `*STATUS*` 全集（work_order 等） | ⚠ 无生成常量，代码与 YAML 无绑定 | ❌ 无一致门禁 | ✅ | states 生成 `state_codes` → **M1** |
+| DT-MD-02 | 状态目录 states / 终态 | ✅ transitions 对象均有 states（68 缺口归零）；states-only 31（20 business_document 由 TBG-01、11 登记 `enum_only_exemptions`）；4 无声明 document 登记 `no_declaration_exemptions` | ✅ `sync_state_catalog` 单一补齐/校验；state_machine_contract 统一终态与成员判断 | ✅ DTBO-03 gate + `test_state_catalog_and_codes`（缺目录/枚举不一致 mutant FAIL） | ✅ 豁免元数据化（带审批字段/过期），无对象特判 | **M1 已收口**（✅） |
+| DT-MD-03 | 状态常量 / 生成物 | ✅ `meta/generated/state_codes.py` 唯一生成全集，`work_order_status` 删除自持全集；27 存量模块白名单只减不增 | ✅ 运行期经 `meta.generated.state_codes` 读取（work_order），YAML 为唯一真源 | ✅ DTBO-04 扫描 + `state_codes_drift`/`allowlist_expired` + artifact_registry/hook `state-codes-drift` | ✅ 扫描规则/白名单元数据化，无对象特判 | **M1 已收口**（✅） |
 | DT-MD-04 | 字段×状态只读/必填矩阵 | ✅ `state_field_policies` 单声明（72） | ✅ `document_state_service` 统一读 | ✅ `state_field_matrix` 生成物 | ✅ | 维持；纳入 DTBO-10 交叉一致性 |
 | DT-MD-05 | 状态×字段策略三机制与写守卫 | ⚠ 三声明并存且重叠 9 对象；`receipt.actual_arrival_date` 冲突 | ❌ `field_write_guard` 私有 `_state_matches` 绕过 `FieldPolicyEngine` | ❌ 无重叠冲突门禁；映射/列表两形态无约束 | ✅ | 求值单内核 + 交叉一致性 → **M6** |
 | DT-MD-06 | 自定义业务动作 action_runtime | ✅ 62 份 document 声明 handler 绑定 | ✅ `action_executor` 单一执行 | ⚠ rule_ids 仅局部校验 | ✅ | 维持；校验统一委派 DTBO-12 |
@@ -523,7 +523,7 @@ python d:\filework\test.py --file meta/tests/declaration/test_state_machine_sing
 | DT-MD-11 | 业务不变量（守卫规则） | ❌ 74+55 文件代码/注释，无声明身份 | ⚠ 既有 guard/interceptor 各自运行 | ❌ 编目/影响面不覆盖 guard | ⚠ 服务内规则表 | `validation_guards` 登记 → **M5** |
 | DT-MD-12 | 状态机校验/派生内核 | ✅ `state_machine_contract` 单一内核 | ✅ 6 处校验入口 + build_graph 全部委派，EX-01 仅登记 | ✅ DTBO-12 gate（委派/重复实现扫描）+ 内核与 mutant 测试 | ✅ 无对象特判 | **M0 已收口**（✅） |
 
-审视结论：12 项中仅 DT-MD-04（字段×状态矩阵）、DT-MD-06（action_runtime）基本通过；其余 10 项各有单源/解释器/门禁缺口，按 M0→M6 分批收口。每批完成必须回填 §10（commit + 验证证据）并把本表对应行改绿（✅ 或带审批的 ⚠ 基线）。
+审视结论：12 项中 DT-MD-01/02/03/04/06/12 已收口（M0/M1 及既有能力）；其余 6 项（DT-MD-05/07/08/09/10/11）各有单源/解释器/门禁缺口，按 M2→M6 分批收口。每批完成必须回填 §10（commit + 验证证据）并把本表对应行改绿（✅ 或带审批的 ⚠ 基线）。
 
 ---
 
