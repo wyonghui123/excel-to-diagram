@@ -1,9 +1,9 @@
 # 主数据业务单一事实与运营治理实施规格（MDM-Biz P0 / P1）
 
-> 状态：提案（待评审，v2，2026-12-24）
-> 范围：主数据业务目录口径统一、字段主控/质量/变更事件覆盖、生命周期与删除策略、item 合并闭环、参考数据标准分层、覆盖报告与门禁、单一事实规范（SSOT Norms）与规范审视
+> 状态：提案（待评审，v3，2026-12-24）
+> 范围：主数据业务目录口径统一、字段主控/质量/变更事件覆盖、生命周期与删除策略、item 合并闭环、参考数据标准分层、覆盖报告与门禁、单一事实规范（SSOT Norms）与规范审视、元数据模型驱动审视契约
 > 上游：2026-12-24 主数据单一事实业务审视（基于 main `b518fae6` 实测，120 个纳管对象）+ 头部 MDM 产品能力基准（SAP MDG / Informatica / Stibo / Reltio / Profisee / IBM / 用友 / 亿信华辰）
-> 变更：v2 增加头部产品基准、N1–N8 单一事实规范、L1–L3 成熟度与 BM-6 规范审视机制
+> 变更：v2 增加头部产品基准、N1–N8 单一事实规范、L1–L3 成熟度与 BM-6 规范审视机制；v3 增加元数据模型五层驱动契约（BM-7）与证据 token / policy 驱动审视
 > 相关规范：
 > - `spec-masterdata-ssot-b1-correctness-2026-12-23.md`（B1 正确性与声明/守卫）
 > - `spec-masterdata-enterprise-followup-2026-12-18.md`（S1–S22 单一事实裁定）
@@ -52,6 +52,10 @@
     本批目标 core 达 L2、其余按适用矩阵 L1/L2；审批工作台/配对算法/回写属 L3 后续。
 17. BO 适用矩阵本批只定义口径，不改 BO 能力/交易治理/DocFlow；统一 BO 审视另立 spec。
 18. 不改既有租户守卫/声明守卫/tenant_tests；新增测试全部走 python d:\filework\test.py。
+19. 元数据模型驱动（BM-7）：声明/策略/投影/审视/执行五层分离；新增
+    meta/core/masterdata_meta_model.py 描述符（证据 token/元模型路径唯一真源）；
+    policy.ssot_norms.norms[].evidence/applies_to 驱动审视，代码不按 N 编号硬编码，
+    改 policy 证据配置即可改变审视结果（无代码变更）。
 ```
 
 ---
@@ -123,6 +127,19 @@
 
 调研来源（公开资料）：Gartner MDM MQ 页面、Reltio 2026 Leader 公告、Stibo/Informatica 官网、SAP 主数据治理与 MDG roadmap、Informatica MDM 数据表、Reltio MDM 产品页、Profisee Features/R3 2026、Microsoft Purview×Profisee 文档、IBM MDM 产品页、亿信华辰 EsMDM 文档、用友云主数据介绍、Gartner Data Quality、IDC MDM 2026–2030 预测。
 
+### 1.7 元数据模型现状与缺口（元数据模型驱动审视）
+
+| 层 | 现有真源 / 机制 | 现状与缺口 |
+|---|---|---|
+| 声明模型 | `meta/core/declaration_schema.py` 的 `KNOWN_KEYS` + `CONSUMERS`；`master_data_profile` 白名单仅 6 键（kind/domain/owner/sharing/change_fields/merge）；`fields[].semantics.cde`、`mastered_by`、顶层 `transitions`/`deletion_policy`、`meta/quality/rules/*.yaml` 独立 loader | 白名单与未知键校验已 fail-closed，但治理事实分散在 6+ 处；现状无“规范 N ↔ 元模型路径 ↔ 证据 token”的描述符；新增规范容易在报告/lint 各写一套解析 |
+| 策略模型 | `masterdata_scope.yaml`（词表）、`masterdata_coverage_policy.yaml`（tiers/reference_standards/ssot_norms）、`masterdata_baselines.yaml`（审批例外） | 本规格新增；若 evidence/applies_to 不进入 policy，实现会退化成按 N3/N4 硬编码分支 |
+| 投影模型 | `meta/core/masterdata_registry.py` → `meta/generated/masterdata_registry.json`；`masterdata_registry --check` 防漂移 | manifest 当前无 meta_model 版本/证据路径/证据 token 投影；无 `meta_model` 审计块 |
+| 审视模型 | 本规格 BM-6 `masterdata_coverage --review` | 需由“元模型描述符 + policy evidence/applies_to”驱动；报告必须能追溯每个状态来自哪条元数据路径 |
+| 执行模型 | `masterdata_lint` MDL-03..07 → 本规格扩 MDL-08..10；`metadata_gate` / pre-commit / CI / `masterdata_onboard` | 需把元模型一致性（未知键/孤儿消费者/未知证据 token/未知 tier/kind）纳入同一 fail-closed 链路 |
+
+核心判断：**我们的元数据声明能力已经很扎实，但“治理模型本身”还没有正式元模型。
+本规格继续以元数据模型驱动方式细化：一处声明对象事实、一处声明策略与规范证据、一处投影注册表、一处审视、一处执行；禁止在每个工具里分别写对象白名单或按 N 编号 if/else。**
+
 ---
 
 ## 2. 目标模型：单一事实八项规范（N1–N8）
@@ -187,6 +204,41 @@
 | **L2** | 强制可验 | 声明式 lint + 门禁 fail-closed；缺口走审批基线且只减不增；报告可见 | **tier_a core 29 必须达到**；tier_a business 40、tier_b reference 16 随 BM-2/BM-4 达标 |
 | **L3** | 运营成熟 | 变更申请/审批工作台、数据管家任务、模糊/AI 匹配与合并回写、指标趋势与 SLA | 后续路线（头部产品成熟态），本批不交付 |
 
+### 2.5 元数据模型驱动契约（五层模型）
+
+```text
+[1 声明模型] Schema YAML（fields[].semantics.cde / mastered_by / master_data_profile /
+             transitions / deletion_policy / merge）+ meta/quality/rules/<id>.yaml
+            白名单：declaration_schema.KNOWN_KEYS + CONSUMERS（未知键/孤儿消费者 fail-closed）
+        │
+        ▼
+[2 策略模型] masterdata_scope.yaml（kind/domain/sharing 词表）
+            + masterdata_coverage_policy.yaml（tiers / reference_standards / ssot_norms：
+              N1–N8、evidence tokens、applies_to、review、target_maturity）
+            + masterdata_baselines.yaml（审批例外，owner/reason/expires/approved/decision）
+        │
+        ▼
+[3 投影模型] meta/core/masterdata_meta_model.py（证据 token ↔ 元模型路径 ↔ 评估器）
+            → meta/core/masterdata_registry.py 唯一提取器
+            → meta/generated/masterdata_registry.json（纯派生：tier/lifecycle/coverage/meta_model/summary）
+              --check 校验生成物与源一致，禁止手改
+        │
+        ├──────────────► [4 审视模型] meta/tools/masterdata_coverage.py
+        │                  --json 覆盖视图；--review N1–N8 状态/成熟度/证据；
+        │                  只读 manifest + policy + baseline，不重新解析对象特例
+        ▼
+[5 执行模型] masterdata_lint MDL-05..10 → metadata_gate → pre-commit / CI
+            + masterdata_onboard（新对象 fail-closed）+ seed 审批（参考标准模板）
+```
+
+元模型驱动不变量（全部 fail-closed，测试强制）：
+1. **一处事实**：对象治理属性只在其声明真源出现一次（如 DQ 只在 `meta/quality/rules/*.yaml`，不写进 `master_data_profile`；CDE 只在 `fields[].semantics.cde`；`mastered_by` 只在顶层）；投影只读不改写。
+2. **无对象名单**：元模型描述符/policy/报告/测试不得出现具体对象 id 的 if/else（测试夹具除外）；tier、适用性、证据由 policy 驱动。
+3. **无 N 编号硬编码**：审视按 `ssot_norms.norms[].evidence` 的 token 集合 + `applies_to` 求值；新增/调整规范证据只改 policy 与元模型描述符，不在报告里写 `if norm_id == 'N3'`。
+4. **契约闭环**：新增 schema 声明键必须同 commit 进 `KNOWN_KEYS` + `CONSUMERS`；新增证据 token 必须同 commit 进 `masterdata_meta_model.EVIDENCE_TOKENS` 并关联元模型路径与评估器；`orphan_consumer_keys()` 为空。
+5. **可追溯**：registry manifest 顶层输出 `meta_model{schema_version, scope_version, coverage_policy_version, ssot_norms_version, evidence_tokens}`；每个审视状态附带 `evidence`（token + 元模型路径），能回答“为什么是 pass/gap/waived”。
+6. **版本化演进**：`meta_model`/policy/ssot_norms 任一结构变更必须 bump 对应 version；不兼容变更（删 token/改枚举）需同步迁移 policy 与测试，旧 version 不允许静默混用。
+
 ---
 
 ## 3. 工作包详细规格
@@ -231,15 +283,16 @@ ssot_norms:
     transaction_bo: [N1, N2, N4, N5, N7, N8]
     document: [N1, N2, N4, N5, N7, N8]
     configuration: [N1, N2, N4, N5, N6, N8]
+  # 证据 token 闭集由 meta/core/masterdata_meta_model.py 声明；applies_to 为空=所有对象
   norms:
-    - {id: N1, name: catalog, auto: true}
-    - {id: N2, name: identity, auto: true}
-    - {id: N3, name: mastery, auto: true}
-    - {id: N4, name: lifecycle_merge, auto: true}
-    - {id: N5, name: semantic_ruling, auto: false}   # 需域 owner 季度签核
-    - {id: N6, name: sharing_layer, auto: true}
-    - {id: N7, name: distribution, auto: true}
-    - {id: N8, name: accountability, auto: true}
+    - {id: N1, name: catalog, auto: true, evidence: [catalog]}
+    - {id: N2, name: identity, auto: true, evidence: [identity, merge]}
+    - {id: N3, name: mastery, auto: true, evidence: [mastery, dq], applies_to: {tiers: [tier_a]}}
+    - {id: N4, name: lifecycle, auto: true, evidence: [lifecycle, deletion_policy, merge]}
+    - {id: N5, name: semantic_ruling, auto: false, evidence: []}   # 需域 owner 季度签核
+    - {id: N6, name: sharing_layer, auto: true, evidence: [reference_standard], applies_to: {kinds: [reference]}}
+    - {id: N7, name: distribution, auto: true, evidence: [change_events], applies_to: {tiers: [tier_a]}}
+    - {id: N8, name: accountability, auto: true, evidence: [owner, baseline]}
 ```
 
 校验（fail-closed，加载 `/` registry / lint / 报告共用同源）：
@@ -250,7 +303,12 @@ ssot_norms:
 - `ssot_norms`：`version=1`；`norms` 恰好覆盖闭集 N1..N8 且无重复；`auto` 仅 N5 为 false（其他 true）；
   `applicability` 四个对象类型的值为 N1..N8 子集且 `master_data` 必须全含；
   `target_maturity` 只能是 L1/L2/L3；`max_exception_days` ∈ [1, 365]；`cadence` ∈ {monthly, quarterly}；
-  `enforce_signoff` 为 bool；缺失/未知 token 直接加载失败。
+  `enforce_signoff` 为 bool；缺失/未知 token 直接加载失败；
+- `ssot_norms.norms[].evidence`：必须是 `masterdata_meta_model.EVIDENCE_TOKENS` 闭集子集（auto=true 时不得为空）；
+  `applies_to` 仅允许 `tiers`（值必须在 coverage_policy.tiers）与 `kinds`（值必须在 scope kinds），不得出现未知键；
+  `applies_to` 为空表示所有 master_data 对象适用；证据 token 与 `auto=false` 的规范不得混用（N5 必须 `evidence: []`）；
+- `masterdata_meta_model.py` 的每个证据 token 必须声明 `metadata_paths`（来自声明真源）+ `evaluator` + `consumer`，
+  且由测试断言路径存在于 `KNOWN_KEYS`/顶层已知键/独立 DQ loader，否则加载失败（死 token）。
 
 #### BM-0.2 registry manifest 增强（`meta/core/masterdata_registry.py` + `meta/tools/masterdata_registry.py`）
 
@@ -262,6 +320,7 @@ ssot_norms:
   "lifecycle_mode": "state_machine",
   "coverage": {
     "identity": true,
+    "merge_ok": true,
     "mastery": true,
     "dq": false,
     "change_events": true,
@@ -276,6 +335,7 @@ ssot_norms:
 派生口径（全部来自 schema 声明，不写对象特例）：
 - `business_tier`：按 coverage_policy.tiers 反查 kind；
 - `identity`：存在 `uid` / business_key / 唯一约束声明（复用既有 registry/schema 解析；供 N2 审视）；
+- `merge_ok`：`merge` 未启用视为 true；`merge.enabled: true` 时引用声明通过 MDL-04/07 校验才为 true（供 N2/N4 审视）；
 - `mastery`：`cde_fields` 非空且每个 CDE 字段都有 `mastered_by` 条目；
 - `dq`：`meta/quality/rules/<id>.yaml` 存在且 `rules` 至少 1 条；
 - `change_events`：`masterdata_change_fields` 非空（显式 change_fields 或 CDE 回退）；
@@ -493,9 +553,12 @@ python -m meta.tools.masterdata_coverage [--tier tier_a|tier_b|tier_c]
 > 目标：把 §2.0 的 N1–N8 从“文档约定”变成**可重复、可取证、可签核、可门禁**的规范审视机制；
 > 不新增第二套覆盖口径：自动审视全部复用 registry manifest + coverage_policy + baseline + lint 结果。
 
-#### BM-6.1 自动状态与证据规则
+#### BM-6.1 自动状态与证据规则（policy/元模型驱动，非 N 编号硬编码）
 
-`masterdata_coverage --review` 对每个 master_data 对象计算 N1–N8 状态：
+`masterdata_coverage --review` 对每个 master_data 对象计算 N1–N8 状态。**求值引擎只做通用逻辑**：
+读取 `policy.ssot_norms.norms[]` 的 `auto` / `evidence` / `applies_to`，调用
+`masterdata_meta_model` 对应 token 的评估器，再按 `applies_to`（tier/kind）与基线判定状态；
+代码中不得出现“按对象 id/按 N 编号分支”的硬编码。以下为各规范的业务语义/证据来源说明：
 
 | 状态 | 含义 | 判定 |
 |---|---|---|
@@ -505,21 +568,21 @@ python -m meta.tools.masterdata_coverage [--tier tier_a|tier_b|tier_c]
 | `manual_pending` | 人工规范待签核 | `auto: false` 的 N5 在当前周期无签核记录 |
 | `not_applicable` | 该规范不适用于对象类型 | 由 policy.applicability 决定（BO/配置不硬套） |
 
-自动判定映射（不新增对象名单）：
-- **N1 `catalog`**：对象在 registry 且 owner 非空、tier 命中 → pass；否则 gap（对应 registry/policy 校验失败）；
-- **N2 `identity`**：`coverage.identity == true` 且 unique/business key 声明有效（MDL-06 通过）→ pass；
-  `merge.enabled: true` 时引用声明与 MDL-04/07 必须通过，否则 gap（合并不是 N2 的必填项）；
-- **N3 `mastery`**：仅 tier_a 适用；`coverage.mastery && dq` → pass；缺口按 MDL-08 基线判 waived/gap；
-  tier_b/tier_c 不要求 CDE/DQ，输出 `not_applicable`；
-- **N4 `lifecycle_merge`**：全 tier 要求 `deletion_policy`；tier_a 额外要求 `coverage.lifecycle`；
-  满足即 pass；缺口按 MDL-09 基线判 waived/gap；
-- **N5 `semantic_ruling`**：`auto: false`；当前周期签核 pass → pass，否则 manual_pending；
+证据 token 语义与元模型路径（实现落在 `masterdata_meta_model`，由 policy norms 引用）：
+- **`catalog`（N1）**：对象在 registry 且 owner 非空、tier 命中 → pass；否则 gap（对应 registry/policy 校验失败）；
+- **`identity` + `merge`（N2）**：`coverage.identity == true` 且 unique/business key 声明有效（MDL-06 通过）→ pass；
+  `merge_ok == true`（`merge.enabled: true` 时引用声明与 MDL-04/07 必须通过）→ pass，否则 gap；
+- **`mastery` + `dq`（N3，applies_to tier_a）**：`coverage.mastery && dq` → pass；缺口按 MDL-08 基线判 waived/gap；
+  非 tier_a 输出 `not_applicable`；
+- **`lifecycle` + `deletion_policy` + `merge`（N4）**：全 tier 要求 `deletion_policy`；tier_a 额外要求 `coverage.lifecycle`；
+  `merge.enabled: true` 时引用声明必须通过；满足即 pass；缺口按 MDL-09/MDL-04/07 基线判 waived/gap；
+- **N5 `semantic_ruling`**：`auto: false, evidence: []`；当前周期签核 pass → pass，否则 manual_pending；
   签核证据必须引用域内对象清单/评审日期（见 BM-6.3）；
-- **N6 `sharing_layer`**：reference 对象要求 `coverage.reference_standard`（缺口按 MDL-10 判 waived/gap）；
-  非 reference 对象输出 `not_applicable`；
-- **N7 `distribution`**：仅 tier_a 适用；`coverage.change_events` → pass；缺口按 MDL-08 基线判 waived/gap；
-  tier_b/tier_c 输出 `not_applicable`；
-- **N8 `accountability`**：owner 非空 + 适用基线均未过期 → pass；过期基线/缺 owner 为 gap
+- **`reference_standard`（N6，applies_to kind=reference）**：reference 对象要求 `coverage.reference_standard`
+  （缺口按 MDL-10 判 waived/gap）；非 reference 输出 `not_applicable`；
+- **`change_events`（N7，applies_to tier_a）**：`coverage.change_events` → pass；缺口按 MDL-08 基线判 waived/gap；
+  非 tier_a 输出 `not_applicable`；
+- **`owner` + `baseline`（N8）**：owner 非空 + 适用基线均未过期 → pass；过期基线/缺 owner 为 gap
   （过期基线对应 MDL-08/09 报错，缺 owner 对应 registry 校验失败）。
 
 **不变量（测试强制）**：
@@ -547,7 +610,13 @@ JSON 结构（确定性排序，`--as-of` 只影响签核周期判断，默认�
   "review_version": 1,
   "as_of": "2026-12-24",
   "period": "2026Q4",
-  "policy_version": 1,
+  "meta_model": {
+    "schema_version": 1,
+    "scope_version": 1,
+    "coverage_policy_version": 1,
+    "ssot_norms_version": 1,
+    "evidence_tokens": ["catalog", "identity", "mastery", "dq", "lifecycle", "deletion_policy", "merge", "reference_standard", "change_events", "owner", "baseline"]
+  },
   "summary": {
     "tier_a": {"objects": 69, "target_maturity": "L2", "l2_ready": 12, "gaps": 57, "manual_pending_domains": 15},
     "norm_pass_rates": {"N1": {"applicable": 120, "pass": 120}, "N3": {"applicable": 69, "pass": 12}}
@@ -558,7 +627,7 @@ JSON 结构（确定性排序，`--as-of` 只影响签核周期判断，默认�
       "norms": {
         "N1": {"status": "pass", "evidence": "registry:tier_a"},
         "N2": {"status": "pass", "evidence": "identity+MDL-06"},
-        "N3": {"status": "gap", "evidence": "MDL-08: mastery,dq"},
+        "N3": {"status": "gap", "evidence": "MDL-08: mastery,dq", "metadata_paths": ["fields[].semantics.cde", "mastered_by", "meta/quality/rules/<id>.yaml"]},
         "N5": {"status": "manual_pending", "evidence": "no_signoff:2026Q4"}
       },
       "maturity": "L1",
@@ -628,6 +697,115 @@ entries:
 
 ---
 
+### BM-7 元数据模型驱动审视契约（P0，横切先行）
+
+> 目标：让“元数据模型本身”可校验、可投影、可追溯、可演进；
+> 避免 BM-6/BM-5/lint 各自解析 YAML 或按 N 编号写死，保证一处事实、一处证据、一处执行。
+
+#### BM-7.1 治理元模型描述符 `meta/core/masterdata_meta_model.py`（新增）
+
+模块为唯一描述符真源，不含业务对象清单：
+
+```python
+META_MODEL_VERSION = 1
+SSOT_NORMS_VERSION = 1
+
+# 证据 token 闭集：每个 token 必须声明元数据路径、投影字段、评估器、消费方
+EVIDENCE_TOKENS = {
+    "catalog": {
+        "metadata_paths": [
+            "master_data_profile.kind",
+            "master_data_profile.domain",
+            "master_data_profile.owner",
+        ],
+        "registry_fields": ["business_tier"],
+        "evaluator": "eval_catalog",
+        "consumers": ["masterdata_registry", "masterdata_coverage"],
+    },
+    "identity": {
+        "metadata_paths": ["business_key", "fields[].unique", "fields[].business_key"],
+        "registry_fields": ["coverage.identity"],
+        "evaluator": "eval_identity",
+        "consumers": ["masterdata_registry", "masterdata_coverage", "masterdata_lint:MDL-06"],
+    },
+    "merge": {
+        "metadata_paths": ["master_data_profile.merge", "master_data_profile.merge.reference"],
+        "registry_fields": ["coverage.merge_ok"],
+        "evaluator": "eval_merge",
+        "consumers": ["masterdata_registry", "masterdata_coverage", "masterdata_lint:MDL-04/MDL-07"],
+    },
+    # mastery / dq / lifecycle / deletion_policy / reference_standard /
+    # change_events / owner / baseline 同构声明
+}
+```
+
+描述符校验（import 时/单测 fail-closed）：
+- `EVIDENCE_TOKENS` key 集合与闭集一致（与 policy `ssot_norms` 交叉校验，未知 token 失败）；
+- 每个 token 必须有非空 `metadata_paths`、`registry_fields`、`evaluator`、`consumers`；
+- `metadata_paths` 必须是真实声明位置：`KNOWN_KEYS` 已登记的键、顶层已消费键（如 `business_key`/`deletion_policy`/`transitions`）、
+  `fields[].<key>` 字段级已消费键、或明确登记的独立加载源（如 `meta/quality/rules/<id>.yaml`、`masterdata_baselines.yaml`）；不允许自造路径；
+- `evaluator` 必须存在对应纯函数（输入：registry entry + policy + baseline → `pass|gap|waived|not_applicable`）；
+- 每个 token 必须至少被一个 norm 的 `evidence` 引用（死 token 失败），或标记 `foundational: true` 并仍被评估器使用。
+
+#### BM-7.2 投影与报告契约
+
+1. `masterdata_registry` manifest 顶层新增 `meta_model` 块（纯派生、确定性排序、无时间戳）：
+   ```json
+   {
+     "meta_model": {
+       "schema_version": 1,
+       "meta_model_version": 1,
+       "scope_version": 1,
+       "coverage_policy_version": 1,
+       "ssot_norms_version": 1,
+       "evidence_tokens": ["baseline", "catalog", "change_events", "dq", "..."],
+       "token_paths": {"mastery": ["fields[].semantics.cde", "mastered_by"]}
+     }
+   }
+   ```
+   版本来源：schema/scope/policy/ssot_norms 各自的 version；`collect_registry` 校验并写入；`--check` 比对源与生成物，漂移失败。
+2. `masterdata_coverage --review` **只读** registry manifest + coverage_policy + baseline + review signoff；
+   **禁止**直接调用 YAML loader 重新解析对象 schema（测试用 monkeypatch/只读 manifest 证明）。
+   审视结果中的每个 norm 状态必须携带 `evidence`（token 列表）与 `metadata_paths`（来自描述符），
+   并在 JSON 顶层输出 `meta_model` 块与 `meta_model_audit{status, issues[]}`。
+3. 求值流程固定为：
+   ```text
+   registry manifest (含 coverage/evidence) + policy(tiers/ssot_norms) + baseline + signoff
+     → 通用求值器（按 policy.evidence 取 token 评估器；按 applies_to 判 applicable；按 baseline 判 waived）
+     → N1–N8 状态/成熟度/证据路径
+   ```
+   禁止在 `masterdata_coverage.py` 中出现 `if norm_id == "N3"` 或对象 id 特判；
+   修改 policy 中某规范的 `evidence` 配置必须能改变该规范审视结果（测试强制）。
+
+#### BM-7.3 元模型审计项（纳入 `--review --check` 与门禁）
+
+| 审计项 | 检查内容 | 失败行为 |
+|---|---|---|
+| A1 声明白名单 | schema 未知键为 0；`CONSUMERS` 键 ∈ `KNOWN_KEYS`；`orphan_consumer_keys()` 为空；`mastered_by.field` 存在且为 CDE 合法引用 | fail-closed |
+| A2 策略一致性 | tiers 覆盖所有 kind 且互斥；norm 覆盖 N1–N8；evidence token 闭集；applies_to 值合法；reference 枚举合法；版本号一致 | fail-closed |
+| A3 投影一致性 | manifest 可重建一致（`--check`）；手改 manifest/字段缺失即失败；每个 registry coverage 字段至少被一个 token/norm 使用 | fail-closed |
+| A4 证据可追溯 | 每个 norm 状态有 evidence token + metadata_paths；每个 token 有路径/评估器/消费方；无死 token、无未知路径 | fail-closed |
+| A5 无硬编码 | 静态测试断言 `masterdata_meta_model.py` / `masterdata_coverage.py` 无对象 id 名单、无按 N 编号分支；`declaration_schema` 无未消费键 | fail-closed |
+| A6 版本演进 | schema/scope/policy/ssot_norms/meta_model 版本变更必须同步测试与文档；不兼容变更缺迁移即失败 | fail-closed |
+
+**元模型变更流程**（写入开发规范与测试）：
+新增/修改治理事实时按顺序同 commit 完成：① 声明键进 `KNOWN_KEYS` + `CONSUMERS`；② token 进 `EVIDENCE_TOKENS`（路径/评估器/消费方）；③ policy 中 norms/tiers/evidence 引用；④ 反例 + 投影测试；⑤ version bump；⑥ 本 spec 同步更新。缺任一步 CI/单测失败。
+
+#### BM-7.4 验收
+
+- 新增 `meta/tests/tools/test_masterdata_meta_model.py`：
+  * `EVIDENCE_TOKENS` 闭集、每个 token 路径合法/评估器存在/消费方非空、无死 token；
+  * `KNOWN_KEYS`/`CONSUMERS` 无孤儿、无未消费键；`master_data_profile` 仅 6 个白名单键且全部有消费方；
+  * policy 引用未知 evidence token / 非法 applies_to / 非法版本时失败；
+  * manifest `meta_model` 块版本/token_paths/summary 与源自洽，`--check` 捕获漂移与手改；
+  * `masterdata_coverage --review --json` 包含 `meta_model` 与 `meta_model_audit`，每个 norm 状态带 evidence/metadata_paths；
+  * 改 synthetic tmp policy 的 evidence 配置（如把 N3 改为 `[identity, unique]`）→ 报告状态随之变化且无需改代码（证明模型驱动）；
+  * `--review` 不调用 YAML loader 重解析对象（monkeypatch `yaml.safe_load`/loader 断言拒绝）；
+  * `--review --check` 任一审计项 A1–A6 失败即退非 0；
+  * 新增/修改声明键未登记 CONSUMERS 的反例被 A1/A5 拦截。
+
+---
+
 ## 4. 测试与验证命令
 
 ```powershell
@@ -645,6 +823,7 @@ python d:/filework/test.py --file meta/tests/service/master/test_master_data_mer
 #   meta/tests/tools/test_masterdata_coverage_policy.py
 #   meta/tests/tools/test_masterdata_coverage.py
 #   meta/tests/tools/test_masterdata_ssot_norm_review.py
+#   meta/tests/tools/test_masterdata_meta_model.py
 #   meta/tests/service/master/test_item_merge_ssot.py（或并入 merge 测试）
 #   meta/tests/service/master/test_masterdata_standard_seed.py
 
@@ -656,7 +835,7 @@ python -m meta.tools.metadata_gate --steps schema_lint,masterdata_declaration_li
 python -m meta.tools.masterdata_coverage --tier tier_a --json
 python -m meta.tools.masterdata_coverage --review --format json
 python -m meta.tools.masterdata_coverage --review --format md
-python -m meta.tools.masterdata_coverage --review --check
+python -m meta.tools.masterdata_coverage --review --check   # 含 A1–A6 元模型审计
 ```
 
 验收断言：
@@ -667,7 +846,8 @@ python -m meta.tools.masterdata_coverage --review --check
 5. item merge：引用迁移全覆盖 + 跨租户隔离 + 事件发布；未声明引用时 enabled: true 被 MDL-04/07 拒绝；
 6. reference seed：双租户幂等、preserve 不覆盖本地字段、审批 fail-closed；
 7. 规范审视：ssot_norms policy 非法 fail-closed；`--review --json/md` 状态枚举/成熟度/排序确定；`gap` 必对应 lint ERROR、`waived` 必对应合法基线；N5 签核台账校验（未知 domain/未来日期/重复/缺 owner 失败）；`enforce_signoff` 开关行为正确；BO 适用矩阵合法且本批不生成 BO 假状态；
-8. 租户静态守卫与 B1 测试不回归：`test_tenant_paths_all.py`、`test_tenant_guard_strict.py`、`test_masterdata_guards_b1.py`、`test_masterdata_declarations_b1.py` 全绿。
+8. 元数据模型驱动（BM-7）：`EVIDENCE_TOKENS` 闭集/路径合法/无死 token；`KNOWN_KEYS`/`CONSUMERS` 无孤儿、无未消费键；policy 非法 evidence/applies_to 失败；manifest/report 含 `meta_model` 块且版本自洽；改 synthetic policy evidence 可改变审视结果（无代码变更）；`--review` 不重解析对象 schema；A1–A6 元模型审计失败即退非 0；
+9. 租户静态守卫与 B1 测试不回归：`test_tenant_paths_all.py`、`test_tenant_guard_strict.py`、`test_masterdata_guards_b1.py`、`test_masterdata_declarations_b1.py` 全绿。
 
 ---
 
@@ -676,12 +856,13 @@ python -m meta.tools.masterdata_coverage --review --check
 ### 5.1 顺序
 
 1. **BM-0**：policy 文件（tiers / reference_standards / ssot_norms）+ registry manifest v1 增量字段 + summary + policy 校验测试；
-2. **BM-1 规则与基线机制**：MDL-08/09/10 + 既有缺口生成审批基线 + 反例测试；然后 Wave 1 关闭 core 29 主控缺口；
-3. **BM-5 报告与门禁接线**：coverage CLI + metadata_gate/pre-commit/CI；
-4. **BM-6**：`--review` 规范审视报告 + 签核台账结构校验 + 季度审视流程（`enforce_signoff` 首季保持 false）；
-5. **BM-2**：core 生命周期/删除策略优先，business 40 主控 + 生命周期补齐；
-6. **BM-3**：item merge 引用盘点与启用 + 查重流程测试；
-7. **BM-4**：16 个 reference 裁定 + currency/uom 标准模板 seed 试点。
+2. **BM-7 元数据模型驱动契约**：`masterdata_meta_model.py` 描述符 + manifest `meta_model` 投影 + A1–A6 审计测试（在 BM-1/5/6 前落地，保证后续工具只读真源）；
+3. **BM-1 规则与基线机制**：MDL-08/09/10 + 既有缺口生成审批基线 + 反例测试；然后 Wave 1 关闭 core 29 主控缺口；
+4. **BM-5 报告与门禁接线**：coverage CLI + metadata_gate/pre-commit/CI；
+5. **BM-6**：`--review` 规范审视报告（policy/证据驱动）+ 签核台账结构校验 + 季度审视流程（`enforce_signoff` 首季保持 false）；
+6. **BM-2**：core 生命周期/删除策略优先，business 40 主控 + 生命周期补齐；
+7. **BM-3**：item merge 引用盘点与启用 + 查重流程测试；
+8. **BM-4**：16 个 reference 裁定 + currency/uom 标准模板 seed 试点。
 
 ### 5.2 回滚
 
@@ -697,7 +878,8 @@ python -m meta.tools.masterdata_coverage --review --check
 - 不做自动合并/自动修复数据；不替代 `masterdata_health` 的运行态 DQ 指标；
 - 不重做 B1 已收口的税率/汇率解析、合并安全、查重/唯一键租户化；
 - 不交付头部产品的完整 MDM 套件（变更申请/审批工作台、数据管家任务台、模糊/AI 匹配、合并回写源系统）——列为 L3 后续路线；
-- 本批不生成 BO/单据规范审视报告，不改 BO 能力/交易治理/DocFlow；BO 统一审视另立 spec，避免重复治理。
+- 本批不生成 BO/单据规范审视报告，不改 BO 能力/交易治理/DocFlow；BO 统一审视另立 spec，避免重复治理；
+- 不重写 schema DSL、不改变 `declaration_schema` 既有键语义、不新增第二套元模型/解析器；BM-7 只做描述符/投影/审计，所有对象事实仍从既有声明真源读取。
 
 ---
 
@@ -714,6 +896,9 @@ python -m meta.tools.masterdata_coverage --review --check
 | 规范审视流于形式/签核造假 | 自动规范全部由 lint+registry 派生并测试 gap↔ERROR 不变量；N5 签核必须引用报告证据与评审日期；基线过期自动失败；平台治理季度抽检 |
 | 把 BO 硬套主数据规范造成误伤/重复治理 | §2.3 适用性矩阵进入 policy；本批只为 master_data 生成报告；BO 统一审视另立 spec，交易治理/DocFlow 保持现口径 |
 | 规范状态与门禁两套口径漂移 | BM-6 不变量测试：gap 必须对应 MDL ERROR、waived 必须对应合法基线；报告/CLI 只读 registry+policy+baseline，禁止第二套派生 |
+| 元模型描述符/policy/registry 不同步，出现死 token 或未知路径 | BM-7 导入时/单测校验：token 闭集、路径必须在 KNOWN_KEYS/顶层/独立 loader、每个 token 有评估器与消费方且被 norm 引用；`--review --check` A1–A6 fail-closed |
+| 报告/工具按 N 编号或对象 id 写死，改规范要改代码 | policy `ssot_norms.norms[].evidence/applies_to` 驱动通用求值；测试用 synthetic policy 改 evidence 验证报告随配置变化；静态断言无 N 编号分支与对象名单 |
+| 报告/审视重解析 YAML 产生第二口径 | `--review` 只读 manifest+policy+baseline+signoff；monkeypatch 禁止 loader；`masterdata_registry --check` 保证 manifest 与声明源一致 |
 
 ---
 
@@ -726,3 +911,4 @@ python -m meta.tools.masterdata_coverage --review --check
 - [ ] BM-4 参考数据标准分层（MDL-10 + currency/uom 标准模板）
 - [ ] BM-5 覆盖报告 CLI + 门禁/CI 接线 + 文档
 - [ ] BM-6 单一事实规范审视（N1–N8 报告 + 签核台账 + 成熟度 L1–L3 + 适用性矩阵）
+- [ ] BM-7 元数据模型驱动审视契约（描述符 + 投影 meta_model + A1–A6 审计 + policy evidence 驱动）
