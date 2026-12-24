@@ -2296,6 +2296,18 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/tenant/test_tenant_blindspots.py',
         'meta/tests/service/migration/test_migration_data_adapter.py',
         'meta/tests/service/import/test_import_behavior_lock.py',
+        # P2 第九十五批 纳入（11）
+        'meta/tests/service/doc_flow/test_doc_flow_reconcile.py',
+        'meta/tests/service/doc_flow/test_doc_flow_workbench_contract.py',
+        'meta/tests/declaration/test_doc_flow_rules_catalog.py',
+        'meta/tests/service/contract/test_contract_clause_rule_config.py',
+        'meta/tests/service/freight/test_doc_flow_pilot_freight_parity.py',
+        'meta/tests/service/service/test_service_invoice_p2c.py',
+        'meta/tests/integration/test_sales_quotation_flow.py',
+        'meta/tests/service/freight/test_freight_order_p2b.py',
+        'meta/tests/service/mto/test_mto_fulfillment_entrypoints_p2f.py',
+        'meta/tests/service/platform/test_platform_common_app_build.py',
+        'meta/tests/service/sales/test_sales_quotation_controls_all.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -14685,6 +14697,52 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/declaration/test_ssot_lint.py',
         'reason': 'ssot_lint 执行期以 sqlite3 只读直连 meta/architecture.db 读取审计数据（生产 lint 路径 SQLite 专有）',
         'removal_phase': 'P2/M3：ssot_lint 改经当前后端数据源读取后移除',
+    },
+    # P2 第九十五批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
+    {
+        'test': 'meta/tests/service/doc_flow/test_doc_flow_reconcile.py',
+        'reason': '整文件用 copy_sqlite_file/copy_sqlite_template 构造 SQLite 模板库验证对账（SQLite 文件夹具专有）',
+        'removal_phase': 'P2/M3：模板库夹具改走后端无关种子克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/contract/test_contract_clause_rule_config.py',
+        'reason': '用例 sqlite3 直连临时 .db 建表并以 get_data_source(\'sqlite\') 构造服务（SQLite 专有）',
+        'removal_phase': 'P2/M3：改用 db fixture / 当前后端适配器后移除',
+    },
+    {
+        'test': 'meta/tests/service/freight/test_doc_flow_pilot_freight_parity.py',
+        'reason': '模块夹具 _snapshot_db(platform_migrated_seed, sqlite 路径) 并直连 SQLite 库（SQLite 种子文件专有）',
+        'removal_phase': 'P2/M3：夹具改走 make_seed/当前后端克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/service/test_service_invoice_p2c.py',
+        'reason': '模块夹具 _snapshot_db(platform_migrated_seed, sqlite 路径) 并直连 SQLite 库（SQLite 种子文件专有）',
+        'removal_phase': 'P2/M3：夹具改走 make_seed/当前后端克隆后移除',
+    },
+    {
+        'test': 'meta/tests/integration/test_sales_quotation_flow.py',
+        'reason': '模块夹具 _snapshot_db(platform_migrated_seed, sqlite 路径) 并直连 SQLite 库（SQLite 种子文件专有）',
+        'removal_phase': 'P2/M3：夹具改走 make_seed/当前后端克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/freight/test_freight_order_p2b.py',
+        'reason': '模块夹具 _snapshot_db(platform_migrated_seed, sqlite 路径) 并直连 SQLite 库（SQLite 种子文件专有）',
+        'removal_phase': 'P2/M3：夹具改走 make_seed/当前后端克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/mto/test_mto_fulfillment_entrypoints_p2f.py',
+        'reason': '模块夹具 _snapshot_db(platform_migrated_seed, sqlite 路径) 并直连 SQLite 库（SQLite 种子文件专有）',
+        'removal_phase': 'P2/M3：夹具改走 make_seed/当前后端克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/platform/test_platform_common_app_build.py',
+        'reason': '模块夹具 _snapshot_db(platform_migrated_seed, sqlite 路径) 并直连 SQLite 库（SQLite 种子文件专有）',
+        'removal_phase': 'P2/M3：夹具改走 make_seed/当前后端克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/sales/test_sales_quotation_controls_all.py',
+        'reason': '用例自建 sqlite3 :memory:/app.db 并以 get_data_source(\'sqlite\') 构造服务（SQLite 专有）',
+        'removal_phase': 'P2/M3：改用 db fixture / 当前后端适配器后移除',
     },
 )
 

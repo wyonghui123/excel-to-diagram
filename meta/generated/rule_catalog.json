@@ -13645,10 +13645,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -13673,10 +13673,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -13703,10 +13703,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -13744,10 +13744,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -13784,10 +13784,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -13824,10 +13824,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -13864,10 +13864,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21273,10 +21273,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21307,10 +21307,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21341,10 +21341,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21375,10 +21375,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21406,10 +21406,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21434,10 +21434,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21464,10 +21464,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21505,10 +21505,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21546,10 +21546,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21586,10 +21586,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21626,10 +21626,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21757,10 +21757,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21791,10 +21791,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21825,10 +21825,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21859,10 +21859,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21893,10 +21893,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21924,10 +21924,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21954,10 +21954,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -21983,10 +21983,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22023,10 +22023,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22063,10 +22063,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22106,10 +22106,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22146,10 +22146,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22186,10 +22186,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22226,10 +22226,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22325,10 +22325,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22365,10 +22365,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22403,10 +22403,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22438,10 +22438,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22476,10 +22476,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22514,10 +22514,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22552,10 +22552,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22581,10 +22581,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22612,10 +22612,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22640,10 +22640,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22668,10 +22668,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22708,10 +22708,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22750,10 +22750,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22790,10 +22790,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22830,10 +22830,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22870,10 +22870,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -22910,10 +22910,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -38740,10 +38740,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -38768,10 +38768,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -38796,10 +38796,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -38824,10 +38824,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -38864,10 +38864,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -38904,10 +38904,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -38944,10 +38944,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -44888,10 +44888,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -44916,10 +44916,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -44945,10 +44945,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -44987,10 +44987,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -45027,10 +45027,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -45067,10 +45067,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -45107,10 +45107,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -45148,10 +45148,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -45188,10 +45188,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -45228,10 +45228,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -52848,10 +52848,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -52879,10 +52879,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -52907,10 +52907,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -52935,10 +52935,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -52976,10 +52976,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -53016,10 +53016,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -53056,10 +53056,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -53096,10 +53096,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -53152,10 +53152,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -53182,10 +53182,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -53211,10 +53211,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -54830,10 +54830,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -54858,10 +54858,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -54888,10 +54888,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -54914,10 +54914,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -54940,10 +54940,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -54966,10 +54966,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -54992,10 +54992,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -55018,10 +55018,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -55059,10 +55059,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -55099,10 +55099,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -55139,10 +55139,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {
@@ -55179,10 +55179,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
+        "commit": "635be669",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
       }
     },
     {

@@ -80,6 +80,18 @@ def isolated_env(tmp_path, monkeypatch):
     _clear_data_source_cache_for_testing()
 
 
+@pytest.fixture(autouse=True)
+def _fixture_tables_system_scope():
+    """夹具表 ui_* 为测试临时表（不在租户分类表内），PG 严格租户守卫下走系统作用域。"""
+    from meta.core import db_backends as _db
+    if _tds.current_backend() == _db.BACKEND_SQLITE:
+        yield
+        return
+    from meta.core.tenant_context import system_scope
+    with system_scope('test-doc-flow-workbench-fixture'):
+        yield
+
+
 @pytest.fixture
 def env():
     app_ds, platform_ds = _tds.new_compat_conn(), _tds.new_compat_conn()
