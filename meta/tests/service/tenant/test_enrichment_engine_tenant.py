@@ -19,6 +19,9 @@ from meta.core.tenant_sql_guard import reset_tenant_column_cache
 
 pytestmark = pytest.mark.unit
 
+# 含「无租户上下文 fail-closed」用例：PG 会话级租户绑定须 opt-out（见 conftest._p2_auto_seed_session）
+P2_NO_SESSION_TENANT = True
+
 
 @pytest.fixture(autouse=True)
 def _strict_env(monkeypatch):
@@ -35,10 +38,9 @@ def _strict_env(monkeypatch):
 
 @pytest.fixture()
 def engine_ds(tmp_path):
-    from meta.core.sql_adapters import SQLiteAdapter
+    from meta.tests.test_db_support import make_ds
 
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'enrich_tenant.db'))
+    ds = make_ds(tmp_path, 'enrich_tenant.db')
     ds.execute(
         'CREATE TABLE items ('
         'id INTEGER PRIMARY KEY, name TEXT, tenant_id INTEGER NOT NULL DEFAULT 1)')

@@ -16,10 +16,24 @@ from meta.tests.shared.work_execution_d_fixtures import (
     new_ds,
 )
 
+@pytest.fixture(autouse=True)
+def _fixture_tables_system_scope():
+    """夹具表为最小 DDL（warranty_* 不在租户分类表内），PG 严格租户守卫下走系统作用域。"""
+    from meta.tests import test_db_support as _tds
+    from meta.core import db_backends as _db
+    if _tds.current_backend() == _db.BACKEND_SQLITE:
+        yield
+        return
+    from meta.core.tenant_context import system_scope
+    with system_scope('test-asset-warranty-fixture'):
+        yield
+
+
 WARRANTY_DDL = """
 CREATE TABLE IF NOT EXISTS parties (
     id INTEGER PRIMARY KEY,
-    name VARCHAR(128)
+    name VARCHAR(128),
+    tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS warranty_contracts (
     id INTEGER PRIMARY KEY,
@@ -30,7 +44,8 @@ CREATE TABLE IF NOT EXISTS warranty_contracts (
     cover_parts INTEGER DEFAULT 1,
     cover_labor INTEGER DEFAULT 1,
     coverage_scope VARCHAR(500),
-    status VARCHAR(16) DEFAULT 'ACTIVE'
+    status VARCHAR(16) DEFAULT 'ACTIVE',
+    tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS warranty_coverages (
     id INTEGER PRIMARY KEY,
@@ -39,7 +54,8 @@ CREATE TABLE IF NOT EXISTS warranty_coverages (
     start_date VARCHAR(32),
     end_date VARCHAR(32),
     status VARCHAR(16) DEFAULT 'ACTIVE',
-    note VARCHAR(1000)
+    note VARCHAR(1000),
+    tenant_id INTEGER DEFAULT 1
 );
 """
 
@@ -155,10 +171,11 @@ def test_ut17_asset_task_idempotent_retire_reports_warnings():
     conn = _prepare_asset_db('t-retire-0002')
     _seed_active_warranty(conn, EQUIPMENT_ID)
     conn.execute(
-        'INSERT INTO task_events (task_id, event_type, from_status, '
+        'INSERT INTO task_events (id, task_id, event_type, from_status, '
         'to_status, actor, payload, doc_ref, occurred_at, created_at) '
-        "VALUES ('t-retire-0002', 'asset_confirm', 'ready', 'done', "
-        "'tester', '{}', 'retire-idem', datetime('now'), datetime('now'))")
+        "VALUES ('evt-retire-idem-1', 't-retire-0002', 'asset_confirm', "
+        "'ready', 'done', 'tester', '{}', 'retire-idem', "
+        "datetime('now'), datetime('now'))")
     conn.commit()
     ds = new_ds(conn)
 

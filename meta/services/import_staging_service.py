@@ -36,6 +36,15 @@ TTL_DAYS = 7
 RAW_PAYLOAD_LIMIT = 64 * 1024
 PAYLOAD_PREVIEW_CHARS = 1024
 
+def _to_local_naive(text: str) -> Optional[datetime]:
+    """解析 DB 返回的时间串为本地 naive datetime（PG 返回带时区，需剥掉以便与 now() 比较）。"""
+    try:
+        value = datetime.fromisoformat(str(text))
+    except ValueError:
+        return None
+    return value.replace(tzinfo=None) if value.tzinfo is not None else value
+
+
 STATUSES = ('pending', 'valid', 'invalid', 'imported', 'skipped')
 ERROR_CODES = (
     'REQUIRED_MISSING', 'TYPE_MISMATCH', 'FK_NOT_FOUND',
@@ -332,10 +341,7 @@ class ImportStagingService:
         for (batch_no, batch_run_id, created_at, row_total,
              invalid, pending, imported) in cursor.fetchall():
             created_text = str(created_at)
-            try:
-                created_dt = datetime.fromisoformat(created_text)
-            except ValueError:
-                created_dt = now
+            created_dt = _to_local_naive(created_text) or now
             expires_dt = created_dt + timedelta(days=TTL_DAYS)
             items.append({
                 'batch_no': batch_no,
@@ -359,10 +365,7 @@ class ImportStagingService:
         if not row or not row[0]:
             return None
         created_at = str(row[0])
-        try:
-            created_dt = datetime.fromisoformat(created_at)
-        except ValueError:
-            created_dt = datetime.now()
+        created_dt = _to_local_naive(created_at) or datetime.now()
         expires_dt = created_dt + timedelta(days=TTL_DAYS)
         return {
             'batch_no': batch_no,
