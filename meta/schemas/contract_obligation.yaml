@@ -83,6 +83,9 @@ action_runtime:
     description: "到期 job 批量将 pending 义务置为 overdue"
 
 indexes:
+  - name: uq_contract_obligations_key
+    fields: [contract_id, obligation_type, due_date]
+    unique: true
   - name: idx_contract_obligations_contract
     fields: [contract_id]
   - name: idx_contract_obligations_due

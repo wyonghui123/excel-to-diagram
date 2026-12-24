@@ -38,6 +38,10 @@ MDL06_EXCEPTIONS = {
                           'DB 唯一索引排队待迁移批次',
     'promotion_rules': '业务键 (promotion_id, type, version) 由促销规则服务在租户作用域内校验',
     'transport_lanes': '路线唯一性依赖半开有效期区间不重叠，由运输网络服务在租户作用域内校验',
+    'cash_drawer_sessions': '「同一班次最多一个 open 会话」为状态相关约束，无法用静态唯一索引表达；'
+                            '由收银会话服务在租户作用域内校验（schema index 注释同口径）',
+    'store_shift_declarations': 'start_amount 声明「恰好一次」由班次声明服务在租户作用域内校验，'
+                                '非静态唯一键；同班次其他类型声明允许随时间多次',
 }
 
 _RULES: List[Rule] = []
@@ -354,12 +358,23 @@ def _check_mdl06(root: Path) -> List[Dict[str, Any]]:
             if isinstance(alt, dict) and alt.get('unique'):
                 declarations.append(
                     ('alt_key', str(alt.get('id') or ''), alt.get('fields') or []))
-        profile = data.get('master_data_profile')
         semantics = data.get('semantics')
-        if isinstance(profile, dict) and isinstance(semantics, dict) and semantics.get('business_key'):
-            key = semantics.get('business_key')
-            key_cols = key if isinstance(key, list) else [key]
-            if table not in MDL06_EXCEPTIONS:
+        raw_bk = semantics.get('business_key') if isinstance(semantics, dict) else None
+        if raw_bk not in (None, '', [], (), False):
+            key_cols = None
+            if isinstance(raw_bk, list) and raw_bk and all(
+                    isinstance(x, str) and x.strip() for x in raw_bk):
+                key_cols = [x.strip() for x in raw_bk]
+            if key_cols is None:
+                # 声明层形状 fail-closed：布尔/标量/空列表/含空串均视为声明错误
+                issues.append(issue(
+                    _RULE_MAP['MDL-06'],
+                    '租户表 %s 的 semantics.business_key 声明形状非法（应为非空字段 id 列表，实际: %r）'
+                    % (table, raw_bk),
+                    file=rel, object=oid, field='semantics.business_key',
+                    fix_hint='改为非空 list[str]，如 business_key: [code]',
+                    baseline_key='MDL-06|%s|business_key|shape' % rel))
+            elif table not in MDL06_EXCEPTIONS:
                 declarations.append(('business_key', 'business_key', key_cols))
         for kind, name, cols in declarations:
             if _has_tenant_unique(blobs, cols):

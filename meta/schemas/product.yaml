@@ -61,7 +61,7 @@ import_export:
 # ────────────────────────────────────────────
 semantics:
   meaning: 产品线是业务系统的顶层分类，非可售物品，物品见 item
-  business_key: true
+  business_key: [code]
   display_name: true
   category: core_entity
   hierarchy_level: 1
