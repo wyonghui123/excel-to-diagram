@@ -1427,10 +1427,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
-        "date": "2026-12-23",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -2023,10 +2023,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "32569000",
-        "date": "2026-12-13",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "docs(hcm): B2 recruiting spec v1.3 gap research closure and implementation detail [pm-authorized]"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -2055,10 +2055,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "32569000",
-        "date": "2026-12-13",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "docs(hcm): B2 recruiting spec v1.3 gap research closure and implementation detail [pm-authorized]"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -2087,10 +2087,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "32569000",
-        "date": "2026-12-13",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "docs(hcm): B2 recruiting spec v1.3 gap research closure and implementation detail [pm-authorized]"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -20123,10 +20123,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -20157,10 +20157,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -20185,10 +20185,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -23484,10 +23484,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "c8fda9d4",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -23518,10 +23518,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "c8fda9d4",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -23546,10 +23546,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "c8fda9d4",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -25472,10 +25472,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -33955,10 +33955,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "5cd6bbd2",
-        "date": "2026-12-18",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(mes): implement production execution masterdata followup PE-M1..M8"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -33983,10 +33983,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "5cd6bbd2",
-        "date": "2026-12-18",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(mes): implement production execution masterdata followup PE-M1..M8"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -43592,10 +43592,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -43626,10 +43626,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -43654,10 +43654,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -51417,10 +51417,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -51448,10 +51448,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -51479,10 +51479,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -51510,10 +51510,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -51551,10 +51551,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -51591,10 +51591,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -51632,10 +51632,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -55479,10 +55479,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "c8fda9d4",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
@@ -56053,10 +56053,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "c8fda9d4",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "test(p2-b89): schema task_id/多态引用列类型修复，纳入 13 文件（PG 366P8S / SQLite 374P）"
       }
     },
     {
