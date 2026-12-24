@@ -637,20 +637,18 @@ class ViewConfigService:
                         col.immutable = True
                     
                     # 添加字段级别的 immutable 信息（从 semantics 中提取）
+                    from meta.core.identity_contract import field_is_business_key
+                    col.business_key = field_is_business_key(field)
                     semantics = getattr(field, 'semantics', None)
                     if semantics:
                         if isinstance(semantics, dict):
                             col.immutable = semantics.get('immutable', False)
-                            col.business_key = semantics.get('business_key', False)
                         elif hasattr(semantics, 'immutable'):
                             col.immutable = semantics.immutable
-                            col.business_key = getattr(semantics, 'business_key', False)
                         else:
                             col.immutable = False
-                            col.business_key = False
                     else:
                         col.immutable = False
-                        col.business_key = False
                     
                     if field_value_help:
                         # 如果 filter_type 是 'enum'，不设置 value_help_config

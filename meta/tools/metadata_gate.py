@@ -47,6 +47,9 @@ GATE_STEPS: Tuple[GateStep, ...] = (
     # [WP4 2026-12-23] 租户声明完备性（sharing×tenancy / 唯一键租户归属 / merge 分类一致）
     GateStep('masterdata_declaration_lint',
              _py('-m', 'meta.tools.masterdata_lint', '--rule', 'MDL-05,MDL-06,MDL-07')),
+    # [identity-contract W4 2026-12-24] 身份契约（canonical 形状/一致性/legacy ratchet）
+    GateStep('identity_contract',
+             _py('-m', 'meta.tools.identity_contract', '--gate')),
     GateStep('sync_schema_sqlite',
              _py('-m', 'meta.tools.sync_schema', '--check',
                  '--against', 'snapshot')),

@@ -1815,8 +1815,8 @@ def _audit_cd6c_metadata_guards(
                         '%s 缺少 provenance 字段 %s（owner: attribute_origin）'
                         % (schema_name, field_id),
                         schema=schema_name, field=field_id))
-            business_key = tuple(
-                (doc.get('semantics') or {}).get('business_key') or ())
+            from meta.core.identity_contract import canonical_business_key
+            business_key = canonical_business_key(doc)
             for key in ('origin', 'source_package_code'):
                 if key not in business_key:
                     findings.append(_finding(
@@ -1955,8 +1955,8 @@ def _audit_cd6c_metadata_guards(
                        spec['owner']),
                     schema=schema_name, field=spec['default_field']))
             doc = sm.load_schema_document(schema_name)
-            business_key = set(
-                (doc.get('semantics') or {}).get('business_key') or ())
+            from meta.core.identity_contract import canonical_business_key
+            business_key = set(canonical_business_key(doc))
             missing_key = [
                 key for key in spec['business_key'] if key not in business_key]
             if missing_key:

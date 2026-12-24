@@ -23,6 +23,7 @@ from typing import List, Dict, Any, Optional, TYPE_CHECKING
 
 from meta.core.message_registry import t
 from meta.core.validation_messages import ValidationDetail, ValidationMessageRegistry
+from meta.core.identity_contract import field_is_business_key
 
 if TYPE_CHECKING:
     from meta.core.models import MetaObject, MetaField
@@ -93,7 +94,7 @@ class MetadataDrivenValidator:
     def _skip_field(self, field: 'MetaField', action: str) -> bool:
         # [规则模型 P3 2026-10-03] 作为业务键（business_key）的 id 字段（如 enum_type.id）
         # 仍需走字段属性校验（required/pattern/unique），不能无条件跳过。
-        if field.id == 'id' and not getattr(field.semantics, 'business_key', False):
+        if field.id == 'id' and not field_is_business_key(field):
             return True
         is_virtual = (hasattr(field, 'storage') and field.storage.value == 'virtual') or \
                      getattr(field.semantics, 'virtual', False)
@@ -133,7 +134,7 @@ class MetadataDrivenValidator:
             ))
             return errors
 
-        if getattr(field.semantics, 'business_key', False) and self._is_empty(value):
+        if field_is_business_key(field) and self._is_empty(value):
             # [FIX 2026-06-17] 如果对象有 key_template 且 enabled + auto_suggest，
             # 则 business_key 为空时不应报必填错误，因为 KeyTemplateInterceptor 会自动生成
             # 例: relationship 的 code 字段，pattern="{source_code}-{target_code}-{SEQ:2}"
@@ -351,7 +352,7 @@ class MetadataDrivenValidator:
             target_fields = getattr(target_meta, 'fields', [])
             code_db_col = None
             for tf in target_fields:
-                if getattr(tf.semantics, 'business_key', False):
+                if field_is_business_key(tf):
                     code_db_col = tf.db_column
                     break
 
@@ -718,7 +719,7 @@ class MetadataDrivenValidator:
             bk_fields_in_index = sum(
                 1 for idx_f in index_fields
                 if any(
-                    getattr(f.semantics, 'business_key', False) and f.id == idx_f
+                    field_is_business_key(f) and f.id == idx_f
                     for f in meta_object.fields
                 )
             )

@@ -244,12 +244,10 @@ def derive_required_fields(schema_name: str) -> Tuple[str, ...]:
 def derive_key_fields(schema_name: str,
                       rule_target: Optional[str] = None) -> Tuple[str, ...]:
     """从 schema semantics.business_key / RULE_TARGETS 派生业务键字段。"""
+    from meta.core.identity_contract import canonical_business_key
     doc = sm.load_schema_document(schema_name)
     semantics = doc.get('semantics')
-    raw_fields: Sequence[Any] = ()
-    if isinstance(semantics, Mapping) and isinstance(
-            semantics.get('business_key'), (list, tuple)):
-        raw_fields = semantics.get('business_key') or ()
+    raw_fields: Sequence[Any] = canonical_business_key(doc)
     if not raw_fields and isinstance(semantics, Mapping) and isinstance(
             semantics.get('rule_target'), Mapping):
         raw_fields = semantics['rule_target'].get('key_fields') or ()

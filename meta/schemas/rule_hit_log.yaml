@@ -14,7 +14,7 @@ aspects: [audit_aspect]
 semantics:
   meaning: 规则命中日志
   category: business_object
-  business_key: [trace_key]
+  business_key: [trace_key, rule_id, rule_version]
   aliases:
     - 规则命中日志
     - 命中证据

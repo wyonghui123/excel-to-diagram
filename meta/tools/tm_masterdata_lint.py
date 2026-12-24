@@ -20,6 +20,8 @@ from pathlib import Path
 
 import yaml
 
+from meta.core.identity_contract import canonical_business_key
+
 ROOT = Path(__file__).resolve().parents[2]
 
 _CARRIER_SCENARIO_OBJECTS = {
@@ -167,10 +169,7 @@ def run_lint(root: Path | None = None) -> list:
         if object_id not in schemas:
             continue
         path, data = schemas[object_id]
-        semantics = data.get('semantics') or {}
-        business_key = semantics.get('business_key') or []
-        if isinstance(business_key, str):
-            business_key = [business_key]
+        business_key = canonical_business_key(data)
         if 'carrier_name' in [str(item) for item in business_key]:
             problems.append(_issue(
                 'TM-1', path, base,
@@ -421,11 +420,15 @@ def run_lint(root: Path | None = None) -> list:
                     'MDM-9', path, base,
                     '%s 缺少必填元数据块 %s' % (object_id, key)))
         semantics = data.get('semantics') or {}
-        for key in ('meaning', 'category', 'business_key'):
+        for key in ('meaning', 'category'):
             if key not in semantics or semantics.get(key) in (None, '', []):
                 problems.append(_issue(
                     'MDM-9', path, base,
                     '%s 缺少 semantics.%s' % (object_id, key)))
+        if not canonical_business_key(data):
+            problems.append(_issue(
+                'MDM-9', path, base,
+                '%s 缺少 semantics.business_key' % object_id))
         policy = data.get('deletion_policy') or {}
         for key in ('id', 'mode', 'restrict_on', 'cascade_delete'):
             if key not in policy:

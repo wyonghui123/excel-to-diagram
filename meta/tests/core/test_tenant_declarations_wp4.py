@@ -103,8 +103,7 @@ def test_mdl06_non_masterdata_bo_business_key_generalized(tmp_path):
     _write_schema(tmp_path, 'demo_widgets.yaml', {
         'id': 'demo_widgets', 'table_name': 'demo_widgets', 'tenancy': 'tenant',
         'semantics': {'business_key': ['code'], 'category': 'business_document'},
-        'fields': [{'id': 'code', 'db_column': 'code', 'type': 'string',
-                    'semantics': {'business_key': True}}],
+        'fields': [{'id': 'code', 'db_column': 'code', 'type': 'string'}],
     })
     _minimal_ddl(tmp_path, 'CREATE UNIQUE INDEX uq_demo_code ON demo_widgets(code);\n')
     bad = run_lint(tmp_path, rule_id='MDL-06')
@@ -188,32 +187,57 @@ def test_mdl06_business_key_forbids_tenant_id(tmp_path):
     assert 'tenant_id' in ' '.join(_issue_messages(report))
 
 
-def test_mdl06_top_only_business_key_ratchet(tmp_path):
-    """顶层 business_key 无运行期身份来源（top-only）：未登记基线失败、登记通过、失效条目不通过。"""
+def _write_identity_baseline(root: Path, field_only=None, legacy_mirror=None,
+                             **meta_overrides):
+    payload = {
+        'version': 1,
+        'owner': 'masterdata-governance',
+        'approved_by': 'PM',
+        'decision_ref': 'test',
+        'expires_on': '2099-12-31',
+        'sections': {
+            'field_only': list(field_only or []),
+            'legacy_mirror': list(legacy_mirror or []),
+        },
+    }
+    payload.update(meta_overrides)
+    bpath = root / 'meta' / 'schemas' / '.identity_legacy_baseline.json'
+    bpath.parent.mkdir(parents=True, exist_ok=True)
+    bpath.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
+
+
+def test_mdl06_legacy_baseline_ratchet(tmp_path):
+    """legacy 只减不增：未登记的 field-only 失败、登记通过、基线 stale 不通过。"""
     schema = {
         'id': 'demo_widgets', 'table_name': 'demo_widgets', 'tenancy': 'tenant',
-        'semantics': {'business_key': ['code']},
-        'fields': [{'id': 'code', 'db_column': 'code', 'type': 'string'}],
+        'fields': [{'id': 'code', 'db_column': 'code', 'type': 'string',
+                    'semantics': {'business_key': True}}],
     }
     _write_schema(tmp_path, 'demo_widgets.yaml', schema)
     _minimal_ddl(tmp_path, 'CREATE UNIQUE INDEX uq_demo_code ON demo_widgets(tenant_id, code);\n')
 
     bad = run_lint(tmp_path, rule_id='MDL-06')
     assert bad['ok'] is False
-    assert '缺少运行期身份来源' in ' '.join(_issue_messages(bad))
+    assert 'field_only 新增 legacy 条目未登记基线' in ' '.join(_issue_messages(bad))
 
-    bpath = tmp_path / 'meta' / 'schemas' / '.business_key_top_only_baseline.json'
-    bpath.write_text(json.dumps({
-        'version': 1, 'files': ['meta/schemas/demo_widgets.yaml'],
-    }, ensure_ascii=False), encoding='utf-8')
+    _write_identity_baseline(
+        tmp_path, field_only=['meta/schemas/demo_widgets.yaml'])
     ok = run_lint(tmp_path, rule_id='MDL-06')
     assert ok['ok'] is True, _issue_messages(ok)
 
-    schema['fields'][0]['semantics'] = {'business_key': True}
+    # 补 canonical 后变成 legacy_mirror：field_only 基线条目 stale，且镜像未登记
+    schema['semantics'] = {'business_key': ['code']}
     _write_schema(tmp_path, 'demo_widgets.yaml', schema)
     stale = run_lint(tmp_path, rule_id='MDL-06')
     assert stale['ok'] is False
-    assert '基线条目已失效' in ' '.join(_issue_messages(stale))
+    messages = ' '.join(_issue_messages(stale))
+    assert '基线条目已失效（stale）' in messages
+    assert 'legacy_mirror 新增 legacy 条目未登记基线' in messages
+
+    _write_identity_baseline(
+        tmp_path, legacy_mirror=['meta/schemas/demo_widgets.yaml'])
+    mirror_ok = run_lint(tmp_path, rule_id='MDL-06')
+    assert mirror_ok['ok'] is True, _issue_messages(mirror_ok)
 
 
 def test_mdl06_exceptions_are_auditable():
