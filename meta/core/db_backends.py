@@ -2255,6 +2255,18 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/work/test_work_execution_d_series.py',
         'meta/tests/service/work/test_work_execution_service.py',
         'meta/tests/api/test_wms_task_confirm_api.py',
+        # P2 第九十批 纳入（11）
+        'meta/tests/core/test_tenancy_policy_contract.py',
+        'meta/tests/service/report/test_report_view_config.py',
+        'meta/tests/test_utils.py',
+        'meta/tests/service/user/test_user_scenario_exact.py',
+        'meta/tests/tools/test_governance_core.py',
+        'meta/tests/service/customer_credit/test_metadata_contract.py',
+        'meta/tests/declaration/test_relation_contract.py',
+        'meta/tests/declaration/test_metadata_model_lint.py',
+        'meta/tests/tools/test_transaction_meta_gate.py',
+        'meta/tests/service/diagnose/test_diagnose_domain_list.py',
+        'meta/tests/service/bo/test_bo_transaction_lock.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -14484,6 +14496,18 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::test_v596_verify_passes'),
         'reason': '用例调用 v596.verify(db.path) 校验 SQLite 迁移库文件（迁移脚本路径依赖）',
         'removal_phase': 'P2/M3：v596 verify 改走后端无关迁移入口后移除',
+    },
+    {
+        'test': ('meta/tests/tools/test_governance_core.py'
+                 '::test_sqlite_readonly_datasource_rejects_writes'),
+        'reason': 'SqliteReadOnlyDataSource 只读数据源契约（自建 sqlite3 文件，PG 模式禁止 sqlite3 连接）',
+        'removal_phase': 'P2/M3：governance 只读数据源改走后端 provider 后移除',
+    },
+    {
+        'test': ('meta/tests/service/customer_credit/test_metadata_contract.py'
+                 '::test_migration_seeds_align_and_rollback'),
+        'reason': '用例调用 v617.migrate/rollback(Path) 及 sqlite3 直连校验迁移库文件（迁移脚本 SQLite 路径专有）',
+        'removal_phase': 'P2/M3：v617 迁移脚本改走 provider 后移除',
     },
 )
 
