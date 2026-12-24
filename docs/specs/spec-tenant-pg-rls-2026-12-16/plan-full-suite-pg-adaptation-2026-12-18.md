@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1557** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1559** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1263,6 +1263,22 @@
   - SQLite（4 文件合跑）：**94 passed / 7 skipped / 0 failed**（105.20s，exit 0，trusted）。
   - `lint_tests.py --changed`：high=0 / medium=0 / low=1（存量 `raw-insert-in-test`，门禁通过）。
 
+### P2 第九十二批（2026-12-24）：无 driver 依赖候选并行筛选（2 文件双绿纳入）
+
+- **效率改进**：扫描先过滤计划文档与批 91 淘汰清单（历史已处理 110 + 14 + 51 个）；SQLite 基线 8 文件/组、双 lane（`AGENT_SLOT=11/12`，端口 3011/3012）并行；PG 试跑同样双 lane 并行；按日志解析 per-file 结果；SG 种子缓存（`platform_seed_2f93c01bb19009ca.db`）重建后热跑复用。
+- **筛选过程**：非白名单候选 231 个 → 历史过滤后 in-scope 58 个（全部为 SQLite 重度耦合文件）→ SQLite 组批基线 **30 个绿 / 28 个红** → PG 试跑 30 个：4 组（2 lane）中 2 组超时、2 组大面积失败，直接 0 绿；对 7 个无直连 `sqlite3` 的候选做小分组 PG 定向复跑（4 组/2 lane）得到 2 个可修文件。
+- **生产适配**：
+  - `meta/services/import_export/export_headers_mixin.py::_query_parent_fk_value_maps`：仅当父表 `is_tenant_scoped(table)` 时调用 `apply_tenant_scope`；修复 platform 表（`enum_types`）在 PG 严格租户模式下抛 `TenantScopeMisuseError`（继承 `BaseException`，未被 `except Exception` 捕获）导致 `test_import_export_structure_api.py` 1F。
+- **`SQLITE_ONLY_TESTS` 新增 1 条**：`meta/tests/service/quality/test_sampling_plan_aql.py::test_v647_migrate_columns_enum_seed_idempotent_rollback`（用例以临时 `.db` 调用 v647.migrate/rollback）。
+- **纳入（2）**：`meta/tests/service/quality/test_sampling_plan_aql.py`、`meta/tests/test_import_export_structure_api.py`；白名单唯一数 1557 → **1559**。
+- **淘汰分类（58 个候选）**：
+  - SQLite 基线失败 28 个（直连 `sqlite3`/自建 schema、守卫/种子漂移、schema 与错误码过期断言等）。
+  - PG 试跑失败/超时 28 个：迁移脚本 SQLite 路径（`v684_v685_reverse_migration`、`billing_plan_migration_v478`、`migration_idempotency_matrix`、`vendor_invoice_migrations` 等）、`sqlite3` 直连或 SQLite 专用夹具（`sales_order_line_all`、`org_service_all`、`task_event_schema_all`、`asset_lifecycle_service` 等）、`_snapshot_db(platform_migrated_seed)` 句柄 dict 路径（`service_invoice_p2c` 9E、`tenant_isolation_matrix` 5F 等）、PG statement timeout（`sales_order_line_all` 51F、`rebate_settlement_service` 31F、`org_service_all` 56F 等）、以及 p01/p04 两组各 8/6 个文件 300s 超时未收敛。
+- **验证**：
+  - PG（2 文件合跑）：**62 passed / 5 skipped / 0 failed**（68.63s，exit 0，trusted；其中 1 条为 `SQLITE_ONLY_TESTS` 显式 skip）。
+  - SQLite（2 文件合跑）：**62 passed / 5 skipped / 0 failed**（30.28s，exit 0，trusted）。
+  - `lint_tests.py --changed`：high=0 / medium=0 / low=0（门禁通过）。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1361,3 +1377,4 @@
 | 2026-12-24 | P2 第八十九批 | schema `task_id`/多态引用列类型修复（YAML + 双快照 + 迁移 v687–v692）+ PG 适配器文本/整数参数自适应 + 测试夹具租户列/布尔字面量修复；`SQLITE_ONLY_TESTS` 新增 3 条 CHECK 用例；13 文件双绿纳入（1529 → 1542），PG 366P8S / SQLite 374P，淘汰 2 个原生 sqlite3 驱动文件，见 §11 |
 | 2026-12-24 | P2 第九十批 | 小文件候选两轮筛选（≤250 行 77 个 + 251–450 行 23 个）先 SQLite 基线后 PG 试跑；`SQLITE_ONLY_TESTS` 新增 2 条 sqlite3 文件/迁移用例；11 文件双绿纳入（1542 → 1553），PG 83P12S / SQLite 87P8S，淘汰集中于 sqlite3 直连工具测试与 `_snapshot_db` 集成型用例，见 §11 |
 | 2026-12-24 | P2 第九十一批 | 剩余候选大批量筛选（非白名单 231 个，score≤3 且非 e2e/performance 81 个逐文件 SQLite 基线 → PG 试跑）；`_DS` 替身补 `execute()` 修复回退探针；`SQLITE_ONLY_TESTS` 新增 2 条（审计执行器只读 sqlite3 文件、v643 迁移文件）；4 文件双绿纳入（1553 → 1557），PG 92P9S / SQLite 94P7S，淘汰集中于 SQLite 基线漂移与 PG 深层适配缺口，见 §11 |
+| 2026-12-24 | P2 第九十二批 | 历史过滤后 58 个 SQLite 重度耦合候选：8 文件/组双 lane 并行跑 SQLite 基线（30 绿）→ PG 双 lane 试跑 + 7 个无 driver 候选定向复跑；`export_headers_mixin` 仅对租户表调用 `apply_tenant_scope`（修复 platform 表严格模式 `TenantScopeMisuseError`）；`SQLITE_ONLY_TESTS` 新增 1 条 `v647` 迁移用例；2 文件双绿纳入（1557 → 1559），PG 62P5S / SQLite 62P5S，见 §11 |

@@ -8,6 +8,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from meta.core.models import MetaObject, registry
+from meta.core.tenancy import is_tenant_scoped
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.import_export.constants import (
     PARENT_FK_COMMENT,
@@ -492,9 +493,11 @@ class ExportHeadersMixin:
                 sql = "SELECT id, {0} FROM {1} WHERE id IN ({2})".format(
                     lookup_field, parent_obj.table_name, placeholders
                 )
-                sql, sql_params = apply_tenant_scope(
-                    sql, list(parent_ids), parent_obj.table_name,
-                    data_source=self.data_source)
+                sql_params = list(parent_ids)
+                if is_tenant_scoped(parent_obj.table_name):
+                    sql, sql_params = apply_tenant_scope(
+                        sql, sql_params, parent_obj.table_name,
+                        data_source=self.data_source)
                 cursor = self.data_source.execute(sql, tuple(sql_params))
                 value_maps[col_idx] = {row[0]: row[1] for row in cursor.fetchall()}
             except Exception as e:
