@@ -9,7 +9,7 @@
   },
   "summary": {
     "total": 1709,
-    "catalog_digest": "97c6831c68006407ab65e0c6c763f79125493cfeb2c61f760a1cb0536b50a545",
+    "catalog_digest": "15016095316b925020c63f5f2e76b052ad782965392173e658b5621458fed6ac",
     "by_kind": {
       "action": 280,
       "approval": 31,
@@ -919,10 +919,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -959,10 +959,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -999,10 +999,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -4023,10 +4023,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "e998c349",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(tenancy): M0 tenancy 策略/解释器单入口 + shared 口径修正"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -4058,10 +4058,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "e998c349",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(tenancy): M0 tenancy 策略/解释器单入口 + shared 口径修正"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -4093,10 +4093,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "e998c349",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(tenancy): M0 tenancy 策略/解释器单入口 + shared 口径修正"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -4128,10 +4128,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "e998c349",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(tenancy): M0 tenancy 策略/解释器单入口 + shared 口径修正"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -4168,10 +4168,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "e998c349",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(tenancy): M0 tenancy 策略/解释器单入口 + shared 口径修正"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -4208,10 +4208,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "e998c349",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(tenancy): M0 tenancy 策略/解释器单入口 + shared 口径修正"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -4248,10 +4248,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "e998c349",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(tenancy): M0 tenancy 策略/解释器单入口 + shared 口径修正"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -4276,10 +4276,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "e998c349",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(tenancy): M0 tenancy 策略/解释器单入口 + shared 口径修正"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -4316,10 +4316,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "e998c349",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(tenancy): M0 tenancy 策略/解释器单入口 + shared 口径修正"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -4356,10 +4356,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "e998c349",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(tenancy): M0 tenancy 策略/解释器单入口 + shared 口径修正"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -4390,10 +4390,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "84c7446d",
-        "date": "2026-11-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 批量补齐 49 个对象 transitions 声明（rules 派生）[pm-authorized]"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -4424,10 +4424,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "84c7446d",
-        "date": "2026-11-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 批量补齐 49 个对象 transitions 声明（rules 派生）[pm-authorized]"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -4458,10 +4458,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "84c7446d",
-        "date": "2026-11-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 批量补齐 49 个对象 transitions 声明（rules 派生）[pm-authorized]"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -4492,10 +4492,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "84c7446d",
-        "date": "2026-11-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 批量补齐 49 个对象 transitions 声明（rules 派生）[pm-authorized]"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -4532,10 +4532,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "84c7446d",
-        "date": "2026-11-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 批量补齐 49 个对象 transitions 声明（rules 派生）[pm-authorized]"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/audit_retry_worker.py:151",
@@ -4576,10 +4576,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "84c7446d",
-        "date": "2026-11-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 批量补齐 49 个对象 transitions 声明（rules 派生）[pm-authorized]"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/audit_retry_worker.py:151",
@@ -4620,10 +4620,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "84c7446d",
-        "date": "2026-11-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 批量补齐 49 个对象 transitions 声明（rules 派生）[pm-authorized]"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/audit_retry_worker.py:151",
@@ -6762,10 +6762,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -6802,10 +6802,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -6842,10 +6842,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -6954,10 +6954,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -6984,10 +6984,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -7751,10 +7751,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "84c7446d",
-        "date": "2026-11-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 批量补齐 49 个对象 transitions 声明（rules 派生）[pm-authorized]"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -7785,10 +7785,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "84c7446d",
-        "date": "2026-11-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 批量补齐 49 个对象 transitions 声明（rules 派生）[pm-authorized]"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -7819,10 +7819,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "84c7446d",
-        "date": "2026-11-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 批量补齐 49 个对象 transitions 声明（rules 派生）[pm-authorized]"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -7853,10 +7853,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "84c7446d",
-        "date": "2026-11-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 批量补齐 49 个对象 transitions 声明（rules 派生）[pm-authorized]"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -7893,10 +7893,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "84c7446d",
-        "date": "2026-11-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 批量补齐 49 个对象 transitions 声明（rules 派生）[pm-authorized]"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -7933,10 +7933,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "84c7446d",
-        "date": "2026-11-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 批量补齐 49 个对象 transitions 声明（rules 派生）[pm-authorized]"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -7973,10 +7973,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "84c7446d",
-        "date": "2026-11-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 批量补齐 49 个对象 transitions 声明（rules 派生）[pm-authorized]"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -8013,10 +8013,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "84c7446d",
-        "date": "2026-11-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 批量补齐 49 个对象 transitions 声明（rules 派生）[pm-authorized]"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -8883,10 +8883,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "8ec39b6b",
-        "date": "2026-12-18",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): 修复存量 schema 声明门禁与布尔字段命名违规"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -8924,10 +8924,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8ec39b6b",
-        "date": "2026-12-18",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): 修复存量 schema 声明门禁与布尔字段命名违规"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -8980,10 +8980,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -9021,10 +9021,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -9061,10 +9061,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -9103,10 +9103,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -9143,10 +9143,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -10160,10 +10160,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -10200,10 +10200,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -10240,10 +10240,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -12770,10 +12770,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -12810,10 +12810,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -12850,10 +12850,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -12993,10 +12993,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -13033,10 +13033,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -13073,10 +13073,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -13645,10 +13645,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -13661,7 +13661,7 @@
       "status": "enforced",
       "domain": "sales",
       "layer": "L1_platform_schema",
-      "fingerprint": "694a04983b28163af3b43385f70917216ec8d4797f31e7c788963a285ef15668",
+      "fingerprint": "27d94f76c5e0959ec83f8eaa2991a9d2e8d5efb9471ad304221a44b6ecdba0ae",
       "summary": {},
       "consumers": [
         "meta/core/posting_primitives.py:build_entries",
@@ -13673,10 +13673,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -13703,10 +13703,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -13744,10 +13744,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -13784,10 +13784,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -13824,10 +13824,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -13864,10 +13864,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -14794,10 +14794,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "e23d8e14",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -14834,10 +14834,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "e23d8e14",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -16099,10 +16099,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -16130,10 +16130,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -16170,10 +16170,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -16210,10 +16210,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -16252,10 +16252,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -16292,10 +16292,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -16332,10 +16332,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -18209,10 +18209,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -18237,10 +18237,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -18263,10 +18263,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -18289,10 +18289,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -18315,10 +18315,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -18349,10 +18349,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -18375,10 +18375,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -18416,10 +18416,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -18456,10 +18456,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -18497,10 +18497,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -18537,10 +18537,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19095,10 +19095,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19125,10 +19125,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19485,10 +19485,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19520,10 +19520,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19555,10 +19555,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19590,10 +19590,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19625,10 +19625,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19667,10 +19667,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19707,10 +19707,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19748,10 +19748,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19789,10 +19789,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19830,10 +19830,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19870,10 +19870,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19910,10 +19910,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19950,10 +19950,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -19991,10 +19991,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -20033,10 +20033,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -20253,10 +20253,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -20293,10 +20293,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -20333,10 +20333,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -20582,10 +20582,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -20622,10 +20622,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -20662,10 +20662,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -21422,7 +21422,7 @@
       "status": "enforced",
       "domain": "inventory",
       "layer": "L1_platform_schema",
-      "fingerprint": "5bcf48169a53e1f96e27dbb91fc2402240403b97f8a82ac49a0121d75cceeae9",
+      "fingerprint": "4ee40287ae2a02c947e584516fbfe1e419815f95e7bedb39e28346f326e0a6db",
       "summary": {},
       "consumers": [
         "meta/core/posting_primitives.py:build_entries",
@@ -21940,7 +21940,7 @@
       "status": "enforced",
       "domain": "inventory",
       "layer": "L1_platform_schema",
-      "fingerprint": "52a37e3a4ad55be11f007877f4811c659393a9f4c89a53134cb64ae91e559ae8",
+      "fingerprint": "36219709c6f9091b0ab9351e4bfc9a4f5d3274613333e70de9d9b0ff7f41e4ad",
       "summary": {
         "reversal": false
       },
@@ -22325,10 +22325,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22365,10 +22365,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22403,10 +22403,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22438,10 +22438,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22476,10 +22476,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22514,10 +22514,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22552,10 +22552,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22581,10 +22581,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22612,10 +22612,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22628,7 +22628,7 @@
       "status": "enforced",
       "domain": "inventory",
       "layer": "L1_platform_schema",
-      "fingerprint": "4522d0869d4bd5e58b41068b86f5d2de01f36131694a3f84648b90f520be24dc",
+      "fingerprint": "9d70f28f0b7eb6f55f9ab978645de69fbba5c01756b90e45b7a8b2275f823093",
       "summary": {},
       "consumers": [
         "meta/core/posting_primitives.py:build_entries",
@@ -22640,10 +22640,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22668,10 +22668,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22708,10 +22708,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22750,10 +22750,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22790,10 +22790,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22830,10 +22830,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22870,10 +22870,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22910,10 +22910,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -22966,10 +22966,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -23006,10 +23006,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -23046,10 +23046,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -23663,10 +23663,10 @@
         "meta/tests/service/items/test_items_default_rules.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -23700,10 +23700,10 @@
         "meta/tests/service/items/test_items_default_rules.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -23728,10 +23728,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -23762,10 +23762,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -23796,10 +23796,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -23830,10 +23830,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -23871,10 +23871,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -23915,10 +23915,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -23955,10 +23955,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -23995,10 +23995,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -24023,10 +24023,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -24063,10 +24063,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -24103,10 +24103,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -24603,10 +24603,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -24638,10 +24638,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -24666,10 +24666,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -24706,10 +24706,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -24746,10 +24746,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -24774,10 +24774,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -24814,10 +24814,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -24854,10 +24854,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -24917,10 +24917,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -24948,10 +24948,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -24988,10 +24988,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25028,10 +25028,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25091,10 +25091,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25126,10 +25126,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25161,10 +25161,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25196,10 +25196,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25227,10 +25227,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25268,10 +25268,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25308,10 +25308,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25348,10 +25348,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25388,10 +25388,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25416,10 +25416,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25456,10 +25456,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25496,10 +25496,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25611,10 +25611,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25651,10 +25651,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25691,10 +25691,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25731,10 +25731,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25771,10 +25771,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25811,10 +25811,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25895,10 +25895,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "8ec39b6b",
-        "date": "2026-12-18",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): 修复存量 schema 声明门禁与布尔字段命名违规"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25935,10 +25935,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8ec39b6b",
-        "date": "2026-12-18",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): 修复存量 schema 声明门禁与布尔字段命名违规"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -25975,10 +25975,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8ec39b6b",
-        "date": "2026-12-18",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): 修复存量 schema 声明门禁与布尔字段命名违规"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -26031,10 +26031,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "e23d8e14",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -26071,10 +26071,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "e23d8e14",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -26111,10 +26111,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "e23d8e14",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -26523,10 +26523,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -26563,10 +26563,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -26603,10 +26603,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -27968,10 +27968,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -28003,10 +28003,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -28038,10 +28038,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -28073,10 +28073,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -28108,10 +28108,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -28136,10 +28136,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -28202,10 +28202,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -28237,10 +28237,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -28272,10 +28272,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -28307,10 +28307,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -28342,10 +28342,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -28377,10 +28377,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -28405,10 +28405,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -29299,10 +29299,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -29333,10 +29333,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -29367,10 +29367,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -29407,10 +29407,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/org_party_mirror_service.py:352"
@@ -29450,10 +29450,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/org_party_mirror_service.py:352"
@@ -29707,10 +29707,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -29747,10 +29747,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -29787,10 +29787,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -29883,10 +29883,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "bedface5",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -29923,10 +29923,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bedface5",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -29963,10 +29963,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bedface5",
-        "date": "2026-12-23",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -29991,10 +29991,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -30031,10 +30031,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -30071,10 +30071,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -30099,10 +30099,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -30139,10 +30139,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -30179,10 +30179,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -30958,10 +30958,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -30986,10 +30986,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "6c363238",
-        "date": "2026-12-17",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "wip(hcm): 暂存主线未提交的 HCM 绩效开发与生成物"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -31017,10 +31017,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -31045,10 +31045,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -31075,10 +31075,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -31131,10 +31131,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "6c363238",
-        "date": "2026-12-17",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "wip(hcm): 暂存主线未提交的 HCM 绩效开发与生成物"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -31187,10 +31187,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -35147,10 +35147,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -35182,10 +35182,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -35217,10 +35217,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -35252,10 +35252,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -35287,10 +35287,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -35317,10 +35317,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -35345,10 +35345,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -35376,10 +35376,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -35407,10 +35407,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -35438,10 +35438,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -35478,10 +35478,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -35518,10 +35518,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -35560,10 +35560,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -36722,10 +36722,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "delete_from@meta/services/supplier_award_service.py:704"
@@ -36765,10 +36765,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -36805,10 +36805,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -36836,10 +36836,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -36892,10 +36892,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -38784,7 +38784,7 @@
       "status": "enforced",
       "domain": "inventory",
       "layer": "L1_platform_schema",
-      "fingerprint": "9deb28545e69978bca8a96c114aeb80e2f613f770b9ecb728530824aaa6e682b",
+      "fingerprint": "3920ea862e19983dfcf26d8efde96b2bd62ed2a3112e5d6e688d314d4ba0e0b2",
       "summary": {},
       "consumers": [
         "meta/core/posting_primitives.py:build_entries",
@@ -39595,10 +39595,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -39635,10 +39635,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -39675,10 +39675,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -40005,10 +40005,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -40036,10 +40036,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -40067,10 +40067,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -40093,10 +40093,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -40119,10 +40119,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -40145,10 +40145,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -40175,10 +40175,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -40201,10 +40201,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -40227,10 +40227,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -40267,10 +40267,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -40309,10 +40309,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -40349,10 +40349,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -40389,10 +40389,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -40429,10 +40429,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -40469,10 +40469,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -42024,10 +42024,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -42055,10 +42055,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -42083,10 +42083,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -42109,10 +42109,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -42135,10 +42135,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -42161,10 +42161,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -42191,10 +42191,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -42217,10 +42217,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -42259,10 +42259,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -42299,10 +42299,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -42339,10 +42339,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -42379,10 +42379,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -42409,10 +42409,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -42439,10 +42439,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -43028,10 +43028,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -43068,10 +43068,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -43108,10 +43108,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -43762,10 +43762,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -43795,10 +43795,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -43828,10 +43828,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -43869,10 +43869,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -43909,10 +43909,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44230,10 +44230,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44261,10 +44261,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44292,10 +44292,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44318,10 +44318,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44344,10 +44344,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44370,10 +44370,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44396,10 +44396,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44426,10 +44426,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44452,10 +44452,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44478,10 +44478,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44518,10 +44518,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44560,10 +44560,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44601,10 +44601,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44641,10 +44641,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44681,10 +44681,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44721,10 +44721,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44761,10 +44761,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44801,10 +44801,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "119ae26a",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -44904,7 +44904,7 @@
       "status": "enforced",
       "domain": "inventory",
       "layer": "L1_platform_schema",
-      "fingerprint": "213026e5d6d90e9f22184f104a0d95ff7f937791b56656b3fe3ea74260774cd4",
+      "fingerprint": "90c74f63cc95a95a085ba350c3215274231de4075055003a60e6bcecbd8196e3",
       "summary": {},
       "consumers": [
         "meta/core/posting_primitives.py:build_entries",
@@ -46330,10 +46330,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -46371,10 +46371,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -46411,10 +46411,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -46495,10 +46495,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -46535,10 +46535,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -46575,10 +46575,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -49667,10 +49667,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -49695,10 +49695,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -49730,10 +49730,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:709"
@@ -49768,10 +49768,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:709"
@@ -49806,10 +49806,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:709"
@@ -49844,10 +49844,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:709"
@@ -49882,10 +49882,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:709"
@@ -49926,10 +49926,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:709"
@@ -49972,10 +49972,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:709"
@@ -50015,10 +50015,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:709"
@@ -50058,10 +50058,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:709"
@@ -50101,10 +50101,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/supplier_award_service.py:709"
@@ -50244,10 +50244,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -50275,10 +50275,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -50306,10 +50306,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -50347,10 +50347,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -50493,7 +50493,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -50540,7 +50540,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -50586,7 +50586,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -50633,7 +50633,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -50683,7 +50683,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -50730,7 +50730,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -50777,7 +50777,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -50827,7 +50827,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -50877,7 +50877,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -50924,7 +50924,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -50971,7 +50971,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -51021,7 +51021,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -51068,7 +51068,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -51118,7 +51118,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -51165,7 +51165,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -51215,7 +51215,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -51262,7 +51262,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -51312,7 +51312,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -51358,7 +51358,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -51408,7 +51408,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -51455,7 +51455,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -51505,7 +51505,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -51555,7 +51555,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -51605,7 +51605,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -52267,10 +52267,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -52307,10 +52307,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -52347,10 +52347,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -52375,10 +52375,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -52415,10 +52415,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -52455,10 +52455,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -52539,10 +52539,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -52579,10 +52579,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -52619,10 +52619,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -52848,10 +52848,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -52879,10 +52879,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -52895,7 +52895,7 @@
       "status": "enforced",
       "domain": "inventory",
       "layer": "L1_platform_schema",
-      "fingerprint": "b43b665efd39634f8c5713aef6da1b8fab18879f6cec9951a3c257740cfbe513",
+      "fingerprint": "061f3b0e67b42e158419392f492b86388bba44b231beb9504088e12e8d90de0b",
       "summary": {},
       "consumers": [
         "meta/core/posting_primitives.py:build_entries",
@@ -52907,10 +52907,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -52935,10 +52935,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -52976,10 +52976,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -53016,10 +53016,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -53056,10 +53056,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -53096,10 +53096,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -53168,7 +53168,7 @@
       "status": "enforced",
       "domain": "inventory",
       "layer": "L1_platform_schema",
-      "fingerprint": "a127c79b9eb3d78c61ea51ae6a31fc010c61258502c903a4c3da1728a053ecd4",
+      "fingerprint": "af5e7e60cb6f4340774932f3deef6f9f01635aebaa26bd5b1927b922216f7192",
       "summary": {
         "reversal": false
       },
@@ -53788,10 +53788,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -53828,10 +53828,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -53868,10 +53868,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -53896,10 +53896,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -53936,10 +53936,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -53976,10 +53976,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -54032,10 +54032,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -54072,10 +54072,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -54112,10 +54112,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -54173,10 +54173,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -54206,10 +54206,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -54239,10 +54239,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -54272,10 +54272,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -54305,10 +54305,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -54339,10 +54339,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "delete_from@meta/services/external_worker_account_service.py:371"
@@ -54382,10 +54382,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54425,10 +54425,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54469,10 +54469,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54512,10 +54512,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54555,10 +54555,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54598,10 +54598,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54830,10 +54830,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -54846,7 +54846,7 @@
       "status": "enforced",
       "domain": "procurement",
       "layer": "L1_platform_schema",
-      "fingerprint": "60a8b1e941c69355ac41cfeb2f8ad58b258e47c4fef4622a8b91317f1de03159",
+      "fingerprint": "ac523ad44a9121778ef049474f7462eae77f18da4d018f9d62e50cffd3b00617",
       "summary": {},
       "consumers": [
         "meta/core/posting_primitives.py:build_entries",
@@ -54858,10 +54858,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -54888,10 +54888,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -54914,10 +54914,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -54940,10 +54940,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -54966,10 +54966,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -54992,10 +54992,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -55018,10 +55018,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -55059,10 +55059,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -55099,10 +55099,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -55139,10 +55139,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -55179,10 +55179,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56102,10 +56102,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56142,10 +56142,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56182,10 +56182,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56408,10 +56408,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56442,10 +56442,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56473,10 +56473,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56499,10 +56499,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56525,10 +56525,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56551,10 +56551,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56582,10 +56582,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56608,10 +56608,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56634,10 +56634,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56674,10 +56674,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56716,10 +56716,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56756,10 +56756,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56796,10 +56796,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56838,10 +56838,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {
@@ -56878,10 +56878,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "47ec9e74",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
       }
     },
     {

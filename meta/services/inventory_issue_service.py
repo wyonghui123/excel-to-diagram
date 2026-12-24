@@ -50,6 +50,11 @@ from meta.services.trace_link_service import link_serial
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import as_float, now_str
 from meta.core.tenant_sql_guard import tenant_scoped_query
+from meta.generated.doc_flow_rules import (
+    RULE_ID_ALLOCATION_TO_ISSUE_LINE,
+    RULE_ID_ISSUE_LINE_TO_ASSET_CARD,
+    RULE_ID_ISSUE_LINE_TO_INVENTORY_TXN,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -120,9 +125,9 @@ CHARGE_BASIS_VALUES: FrozenSet[str] = frozenset(
 _ACTIVE_ORG_STATUSES = ('active', 'enabled', '1')
 
 #: doc_flow 边规则标识（规则未注册时 attach_edge 只告警，不阻断业务）
-EDGE_LINE_TO_TXN = 'issue_line_to_inventory_txn'
-EDGE_LINE_TO_CARD = 'issue_line_to_asset_card'
-EDGE_ALLOCATION_TO_LINE = 'allocation_to_issue_line'
+EDGE_LINE_TO_TXN = RULE_ID_ISSUE_LINE_TO_INVENTORY_TXN
+EDGE_LINE_TO_CARD = RULE_ID_ISSUE_LINE_TO_ASSET_CARD
+EDGE_ALLOCATION_TO_LINE = RULE_ID_ALLOCATION_TO_ISSUE_LINE
 
 
 class InventoryIssueError(ValueError):

@@ -1461,8 +1461,7 @@ class MetaObject:
     # 空 = 未声明逆向能力（编排器拒绝，D8）
     doc_effect: Dict[str, Any] = field(default_factory=dict)
 
-    # [C2 2026-11-21 / TP-08] 单据流消耗池声明（doc_flow.pools）；
-    # 空 = 回落 doc_flow_schema._DEFAULT_POOLS_BY_SOURCE_BO。
+    # [DTBO-06 2026-12-24] 单据流消耗池声明（doc_flow.pools）；空 = 未声明该对象池。
     doc_flow: Dict[str, Any] = field(default_factory=dict)
 
     # [Spec 24 T1 2026-11-06] 业务对象组织边界声明（owning org）；

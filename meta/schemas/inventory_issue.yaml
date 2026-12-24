@@ -571,6 +571,13 @@ doc_effect:
     to_state: reversed
     idempotent_states: [reversed]
     order: declared
+    mode: red_reverse
+    commitment: release_remaining
+    close_guard: true
+    reason_required: true
+    edges:
+      - rule_id: issue_line_to_inventory_txn
+        source_bo: inventory_issue_line
     create_document:
       primitive: inventory_issue_red_letter
     write_audit_fields:

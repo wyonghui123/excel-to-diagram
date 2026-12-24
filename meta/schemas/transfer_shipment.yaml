@@ -64,6 +64,13 @@ doc_effect:
   reversal_waiver:
     reason: 调拨发货单红冲由父单 transfer_order 统一编排，本对象不单独声明
     delegated_to: transfer_order
+  # [DTBO-05] 本对象经档位分派路径冲销时使用的档位元数据（唯一真源）
+  reversal_profile:
+    mode: counter
+    commitment: release_remaining
+    close_guard: true
+    reason_required: true
+    edges: []
 table_name: transfer_shipments
 description: 调拨发货单头（行见 transfer_shipment_line）
 display_name_field: shipment_no

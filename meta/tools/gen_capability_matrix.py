@@ -44,7 +44,7 @@ os.environ.setdefault("TEST_ENTRY", "1")
 
 from meta.core import yaml_compat as yaml  # noqa: E402
 import yaml as _pyyaml  # noqa: E402  # yaml_compat 只提供 safe_load，写盘用 PyYAML
-from meta.core import doc_flow_schema  # noqa: E402
+# [DTBO-06] doc_flow 池唯一真源 = BO YAML doc_flow.pools（无 Python 默认表）
 from meta.core.models_enums import (  # noqa: E402
     ARCHETYPE_TO_BO_CATEGORY,
     SEMANTICS_CATEGORY_ALIASES,
@@ -304,7 +304,7 @@ def _collect():
         raws.append((path, raw))
         raw_by_id[raw.get("id")] = raw
 
-    default_pools = getattr(doc_flow_schema, "_DEFAULT_POOLS_BY_SOURCE_BO", {})
+    default_pools = {}
 
     for path, raw in raws:
         try:

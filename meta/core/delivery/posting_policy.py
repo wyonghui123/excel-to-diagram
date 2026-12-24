@@ -8,6 +8,13 @@
 
 from dataclasses import dataclass
 
+from meta.generated.doc_flow_rules import (
+    RULE_ID_RECEIPT_LINE_TO_INVENTORY_TXN,
+    RULE_ID_RECEIPT_LINE_TO_RETURN_OUT_TXN,
+    RULE_ID_SHIPMENT_LINE_TO_ISSUE_TXN,
+    RULE_ID_SHIPMENT_LINE_TO_RETURN_IN_TXN,
+)
+
 
 @dataclass(frozen=True)
 class PostingPlan:
@@ -21,18 +28,18 @@ class PostingPlan:
 # 发货面（shipment）
 SHIPMENT_ISSUE = PostingPlan(
     milestone='shipped', txn_type='ISSUE_TO_SHIP', direction='out',
-    rule_id='shipment_line_to_issue_txn')
+    rule_id=RULE_ID_SHIPMENT_LINE_TO_ISSUE_TXN)
 SHIPMENT_RETURN_IN = PostingPlan(
     milestone='arrived', txn_type='RETURN_IN', direction='in',
-    rule_id='shipment_line_to_return_in_txn')
+    rule_id=RULE_ID_SHIPMENT_LINE_TO_RETURN_IN_TXN)
 
 # 收货面（receipt）
 RECEIPT_INBOUND = PostingPlan(
     milestone='posted', txn_type='RCV_PO', direction='in',
-    rule_id='receipt_line_to_inventory_txn')
+    rule_id=RULE_ID_RECEIPT_LINE_TO_INVENTORY_TXN)
 RECEIPT_RETURN_OUT = PostingPlan(
     milestone='posted', txn_type='RETURN_TO_VENDOR', direction='out',
-    rule_id='receipt_line_to_return_out_txn')
+    rule_id=RULE_ID_RECEIPT_LINE_TO_RETURN_OUT_TXN)
 
 
 def shipment_plan(*, is_return: bool) -> PostingPlan:

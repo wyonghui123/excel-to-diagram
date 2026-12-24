@@ -40,9 +40,10 @@ CONFIG_REL = 'meta/config/domain_tx_bo_governance.yaml'
 BASELINE_REL = 'meta/config/domain_tx_bo_baselines.yaml'
 
 RULES: Tuple[str, ...] = tuple('DTBO-%02d' % index for index in range(1, 13))
-IMPLEMENTED = frozenset({'DTBO-01', 'DTBO-02', 'DTBO-03', 'DTBO-04', 'DTBO-12'})
+IMPLEMENTED = frozenset({
+    'DTBO-01', 'DTBO-02', 'DTBO-03', 'DTBO-04', 'DTBO-05', 'DTBO-06', 'DTBO-12',
+})
 DEFERRED_BATCH = {
-    'DTBO-05': 'M2', 'DTBO-06': 'M2',
     'DTBO-07': 'M3',
     'DTBO-08': 'M4', 'DTBO-11': 'M4',
     'DTBO-09': 'M5',
@@ -140,12 +141,54 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
                     file=CONFIG_REL, field=paths, object=str(object_id or ''),
                     fix_hint='补齐 owner/reason/expires_on/approved_by/decision_ref 或移除过期声明',
                     owner='platform-governance', spec_ref=SPEC_REF))
+    for section, list_key in (
+            ('reversal', 'orchestrator_only'),
+            ('doc_flow', 'literal_rule_id_exemptions')):
+        block = data.get(section)
+        if block is None:
+            continue
+        if not isinstance(block, dict):
+            raise ValueError('%s %s 必须是 mapping' % (CONFIG_REL, section))
+        entries = block.get(list_key)
+        if entries is None:
+            continue
+        if not isinstance(entries, list):
+            raise ValueError('%s %s.%s 必须是列表' % (CONFIG_REL, section, list_key))
+        for index, entry in enumerate(entries):
+            paths = '%s.%s[%d]' % (section, list_key, index)
+            if not isinstance(entry, dict):
+                issues.append(runtime.make_issue(
+                    'DTBO-CONFIG', '%s 条目必须是映射' % paths, file=CONFIG_REL,
+                    field=paths, fix_hint='改为含 %s 的映射' % '/'.join(APPROVAL_FIELDS),
+                    owner='platform-governance', spec_ref=SPEC_REF))
+                continue
+            problems = []
+            for key in APPROVAL_FIELDS:
+                value = entry.get(key)
+                if key == 'expires_on':
+                    if _parse_date(value) is None:
+                        problems.append('expires_on 缺失或非 ISO 日期')
+                elif not isinstance(value, str) or value.strip().lower() in PLACEHOLDERS:
+                    problems.append('%s 缺失或为占位值' % key)
+            object_id = entry.get('object') or entry.get('key') or entry.get('file')
+            if not object_id:
+                problems.append('缺 object/key')
+            expires = _parse_date(entry.get('expires_on'))
+            if expires is not None and expires < today:
+                problems.append('已过期（expires_on=%s）' % expires.isoformat())
+            if problems:
+                issues.append(runtime.make_issue(
+                    'DTBO-CONFIG', '%s 声明非法：%s' % (paths, '；'.join(problems)),
+                    file=CONFIG_REL, field=paths, object=str(object_id or ''),
+                    fix_hint='补齐 owner/reason/expires_on/approved_by/decision_ref 或移除过期声明',
+                    owner='platform-governance', spec_ref=SPEC_REF))
     return data, issues
 
 
-def _exempted_objects(cfg: Dict[str, Any], list_key: str) -> Dict[str, Any]:
+def _exempted_objects(cfg: Dict[str, Any], list_key: str,
+                      section: str = 'state_machine') -> Dict[str, Any]:
     result: Dict[str, Any] = {}
-    for entry in (cfg.get('state_machine') or {}).get(list_key) or []:
+    for entry in (cfg.get(section) or {}).get(list_key) or []:
         if not isinstance(entry, dict):
             continue
         key = str(entry.get('object') or entry.get('key') or entry.get('file') or '')
@@ -155,9 +198,10 @@ def _exempted_objects(cfg: Dict[str, Any], list_key: str) -> Dict[str, Any]:
 
 
 def _stale_exemption_issues(rule_id: str, cfg: Dict[str, Any], list_key: str,
-                            matched: set, *, strict: bool) -> List[Dict[str, Any]]:
+                            matched: set, *, strict: bool,
+                            section: str = 'state_machine') -> List[Dict[str, Any]]:
     issues: List[Dict[str, Any]] = []
-    for key, entry in _exempted_objects(cfg, list_key).items():
+    for key, entry in _exempted_objects(cfg, list_key, section=section).items():
         if key in matched:
             continue
         issues.append(runtime.make_issue(
@@ -165,10 +209,11 @@ def _stale_exemption_issues(rule_id: str, cfg: Dict[str, Any], list_key: str,
             severity='ERROR' if strict else 'WARN',
             status='fail' if strict else 'warn',
             reason='exemption_stale', check_id=rule_id, file=CONFIG_REL,
-            object=key, field='state_machine.%s' % list_key,
+            object=key, field='%s.%s' % (section, list_key),
             fix_hint='删除失效豁免/白名单条目（只减不增）',
             owner='platform-governance', spec_ref=SPEC_REF,
-            baseline_key=_baseline_key(rule_id, CONFIG_REL, key, 'stale-' + list_key)))
+            baseline_key=_baseline_key(
+                rule_id, CONFIG_REL, key, 'stale-' + section + '-' + list_key)))
     return issues
 
 
@@ -691,11 +736,316 @@ def _check_dtbo04(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
     return issues
 
 
+def _constant_strings_without_docstrings(tree: ast.AST) -> List[Tuple[int, str]]:
+    doc_ids = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef,
+                             ast.ClassDef)):
+            body = getattr(node, 'body', None) or []
+            if (body and isinstance(body[0], ast.Expr)
+                    and isinstance(body[0].value, ast.Constant)
+                    and isinstance(body[0].value.value, str)):
+                doc_ids.add(id(body[0].value))
+    result: List[Tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Constant) and isinstance(node.value, str)
+                and id(node) not in doc_ids):
+            result.append((int(getattr(node, 'lineno', 0) or 0), node.value))
+    return result
+
+
+def _assigned_literal_names(tree: ast.AST, names: Sequence[str]) -> List[Tuple[int, str, str]]:
+    """返回 [(line, target_name, value_type)]：赋值给指定名字的语句。"""
+    wanted = set(names)
+    hits: List[Tuple[int, str, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            targets = [t for t in node.targets if isinstance(t, ast.Name)]
+            value = node.value
+        elif (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+              and node.value is not None):
+            targets = [node.target]
+            value = node.value
+        else:
+            continue
+        for target in targets:
+            if target.id in wanted:
+                hits.append((
+                    int(getattr(node, 'lineno', 0) or 0), target.id,
+                    type(value).__name__))
+    return hits
+
+
+def _check_dtbo05(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    """DTBO-05：冲销档位单一真源 = schema doc_effect.reversal（+ reversal_profile）。"""
+    del today
+    from meta.core import reversal_contract
+    from meta.tools import sync_state_catalog as state_catalog  # noqa: F401
+
+    issues: List[Dict[str, Any]] = []
+    allowed_rule_ids: Optional[Sequence[str]] = None
+    try:
+        from meta.generated.doc_flow_rules import RULE_IDS
+        allowed_rule_ids = RULE_IDS
+    except Exception:  # noqa: BLE001 - 缺生成物由 DTBO-06 报 docflow_rules_drift
+        allowed_rule_ids = None
+
+    # 1) reversal_profiles.py 不得再有 REVERSAL_PROFILES 字典字面量
+    profiles_file = root / 'meta' / 'core' / 'reversal_profiles.py'
+    if profiles_file.exists():
+        try:
+            tree = ast.parse(profiles_file.read_text(encoding='utf-8-sig'))
+        except SyntaxError:
+            tree = None
+        if tree is not None:
+            literal_hits = _assigned_literal_names(tree, ('REVERSAL_PROFILES',))
+            if literal_hits:
+                names = ','.join('%s:%s' % (name, kind) for _line, name, kind in literal_hits)
+                issues.append(runtime.make_issue(
+                    'DTBO-05',
+                    'reversal_profiles.py 仍定义档位字典字面量（%s）；必须改读 schema 声明' % names,
+                    check_id='DTBO-05', reason='reversal_literal_dict',
+                    file='meta/core/reversal_profiles.py', object='REVERSAL_PROFILES',
+                    field='REVERSAL_PROFILES', line=literal_hits[0][0],
+                    fix_hint='删除字面量；唯一真源 = schema doc_effect.reversal / reversal_profile',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key(
+                        'DTBO-05', 'meta/core/reversal_profiles.py',
+                        'REVERSAL_PROFILES', 'literal-dict')))
+
+    # 2) reversal_orchestrator 必须经 reversal_contract 读取档位/声明
+    orchestrator_file = root / 'meta' / 'core' / 'reversal_orchestrator.py'
+    if orchestrator_file.exists():
+        source = orchestrator_file.read_text(encoding='utf-8-sig')
+        if 'reversal_contract' not in source:
+            issues.append(runtime.make_issue(
+                'DTBO-05',
+                'reversal_orchestrator.py 未引用 reversal_contract（plan/execute 读取必须共用契约）',
+                check_id='DTBO-05', reason='reversal_reader_bypass',
+                file='meta/core/reversal_orchestrator.py',
+                object='reversal_orchestrator', field='reversal_contract',
+                fix_hint='改为导入 meta.core.reversal_contract 并调用 get_profile/reversal_declaration',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-05', 'meta/core/reversal_orchestrator.py',
+                    'reversal_orchestrator', 'reader-bypass')))
+
+    # 3) 除 reversal_profiles.py 外，core/services 不得引用 REVERSAL_PROFILES 名称
+    for base in ('meta/core', 'meta/services'):
+        directory = root / base
+        if not directory.exists():
+            continue
+        for path in sorted(directory.rglob('*.py')):
+            rel = path.relative_to(root).as_posix()
+            if rel == 'meta/core/reversal_profiles.py':
+                continue
+            if path.name.startswith('test_') or path.name == 'conftest.py':
+                continue
+            try:
+                tree = ast.parse(path.read_text(encoding='utf-8-sig'))
+            except SyntaxError:
+                continue
+            used_lines: List[int] = []
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Name) and node.id == 'REVERSAL_PROFILES':
+                    used_lines.append(int(getattr(node, 'lineno', 0) or 0))
+                elif (isinstance(node, ast.ImportFrom)
+                      and str(node.module or '') == 'meta.core.reversal_profiles'
+                      and any(alias.name == 'REVERSAL_PROFILES' for alias in node.names)):
+                    used_lines.append(int(getattr(node, 'lineno', 0) or 0))
+            if used_lines:
+                issues.append(runtime.make_issue(
+                    'DTBO-05',
+                    '%s 直接引用 REVERSAL_PROFILES（绕过 reversal_contract）' % rel,
+                    check_id='DTBO-05', reason='reversal_reader_bypass', file=rel,
+                    object=rel, field='REVERSAL_PROFILES', line=min(used_lines),
+                    fix_hint='改用 reversal_contract.get_profile / get_all_profiles',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key(
+                        'DTBO-05', rel, rel, 'reversal-profiles-name')))
+
+    # 4) 所有 doc_effect.reversal 对象具备完整档位字段（或登记 orchestrator_only）
+    orchestrator_only = _exempted_objects(
+        cfg, 'orchestrator_only', section='reversal')
+    matched: set = set()
+    schema_dir = root / 'meta' / 'schemas'
+    for rec in index.all():
+        object_id = rec['object_id']
+        raw = rec.get('raw') or {}
+        rel = _schema_rel(rec)
+        doc_effect = raw.get('doc_effect')
+        if not isinstance(doc_effect, dict):
+            continue
+        reversal = doc_effect.get('reversal')
+        if isinstance(reversal, dict) and reversal:
+            has_profile = any(
+                key in reversal for key in reversal_contract.PROFILE_FIELDS)
+            if object_id in orchestrator_only:
+                matched.add(object_id)
+                if not has_profile:
+                    continue
+            if not has_profile:
+                issues.append(runtime.make_issue(
+                    'DTBO-05',
+                    '%s 声明了 doc_effect.reversal 但缺少档位字段（mode/commitment/close_guard/reason_required/edges）'
+                    % object_id,
+                    check_id='DTBO-05', reason='reversal_profile_incomplete',
+                    file=rel, object=object_id, field='doc_effect.reversal',
+                    fix_hint='在 doc_effect.reversal 补齐档位字段，或在治理配置 reversal.orchestrator_only 登记（带审批字段）',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key(
+                        'DTBO-05', rel, object_id, 'profile-incomplete')))
+                continue
+            problems = reversal_contract.validate_profile_fields(
+                object_id, reversal, allowed_rule_ids)
+            for index_no, problem in enumerate(problems):
+                issues.append(runtime.make_issue(
+                    'DTBO-05', problem, check_id='DTBO-05',
+                    reason='reversal_profile_invalid', file=rel, object=object_id,
+                    field='doc_effect.reversal',
+                    fix_hint='修正档位字段取值/边锚点（rule_id 须在转单规则目录）',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key(
+                        'DTBO-05', rel, object_id, 'profile-invalid:%d' % index_no)))
+        block = doc_effect.get('reversal_profile')
+        if isinstance(block, dict) and block:
+            problems = reversal_contract.validate_profile_fields(
+                object_id, block, allowed_rule_ids)
+            for index_no, problem in enumerate(problems):
+                issues.append(runtime.make_issue(
+                    'DTBO-05', problem, check_id='DTBO-05',
+                    reason='reversal_profile_invalid', file=rel, object=object_id,
+                    field='doc_effect.reversal_profile',
+                    fix_hint='修正 reversal_profile 档位字段取值/边锚点',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key(
+                        'DTBO-05', rel, object_id,
+                        'profile-block-invalid:%d' % index_no)))
+        document = raw.get('document')
+        if isinstance(document, dict):
+            declared = str(document.get('reversal_profile') or '')
+            if declared and reversal_contract.get_profile(
+                    declared, schema_dir=schema_dir) is None:
+                issues.append(runtime.make_issue(
+                    'DTBO-05',
+                    '%s document.reversal_profile=%r 未在 schema 档位声明中登记'
+                    % (object_id, declared),
+                    check_id='DTBO-05', reason='reversal_profile_ref_unknown',
+                    file=rel, object=object_id, field='document.reversal_profile',
+                    fix_hint='在对应对象 schema 声明 doc_effect.reversal 档位字段或修正引用',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key(
+                        'DTBO-05', rel, object_id, 'profile-ref-unknown')))
+
+    issues.extend(_stale_exemption_issues(
+        'DTBO-05', cfg, 'orchestrator_only', matched, strict=strict,
+        section='reversal'))
+    return issues
+
+
+def _check_dtbo06(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    """DTBO-06：转单规则 id/池唯一真源；服务层禁止字面量；删除默认池表。"""
+    del today, index
+    from meta.tools import doc_flow_rule_catalog as rule_catalog
+
+    issues: List[Dict[str, Any]] = []
+    drift, _expected, rule_ids = rule_catalog.rules_drift(root)
+    if drift:
+        issues.append(runtime.make_issue(
+            'DTBO-06',
+            '%s 与 meta/config/doc_flow_rules 重算结果不一致（缺失或漂移）'
+            % rule_catalog.RULES_REL,
+            check_id='DTBO-06', reason='docflow_rules_drift',
+            file=rule_catalog.RULES_REL, object='doc_flow_rules',
+            field='RULE_IDS',
+            fix_hint='执行 python -m meta.tools.doc_flow_rule_catalog --write',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key(
+                'DTBO-06', rule_catalog.RULES_REL, 'doc_flow_rules', 'drift')))
+    for item in rule_catalog.schema_rule_refs(root, rule_ids):
+        issues.append(runtime.make_issue(
+            'DTBO-06',
+            '%s %s %s 引用未登记 rule_id=%r' % (
+                item['file'], item['object'], item['path'], item['rule_id']),
+            check_id='DTBO-06', reason='docflow_rule_ref_unknown',
+            file=item['file'], object=item['object'], field=item['path'],
+            fix_hint='在 meta/config/doc_flow_rules/*.yaml 登记规则，或修正引用',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key(
+                'DTBO-06', item['file'], item['object'],
+                'ref:' + item['rule_id'])))
+
+    # 字面量扫描：meta/core,meta/services 非 docstring 字符串常量 == 规则 id
+    known = set(rule_ids)
+    exempt = _exempted_objects(cfg, 'literal_rule_id_exemptions', section='doc_flow')
+    matched: set = set()
+    hits_by_file: Dict[str, List[Tuple[int, str]]] = {}
+    for base in ('meta/core', 'meta/services'):
+        directory = root / base
+        if not directory.exists():
+            continue
+        for path in sorted(directory.rglob('*.py')):
+            rel = path.relative_to(root).as_posix()
+            if path.name.startswith('test_') or path.name == 'conftest.py':
+                continue
+            try:
+                tree = ast.parse(path.read_text(encoding='utf-8-sig'))
+            except SyntaxError:
+                continue
+            for line, value in _constant_strings_without_docstrings(tree):
+                if value in known:
+                    hits_by_file.setdefault(rel, []).append((line, value))
+    for rel, hits in sorted(hits_by_file.items()):
+        if rel in exempt:
+            matched.add(rel)
+            continue
+        sample = ','.join(sorted({rule for _line, rule in hits}))
+        issues.append(runtime.make_issue(
+            'DTBO-06',
+            '%s 使用转单规则 id 字面量（%s）；必须改用 meta.generated.doc_flow_rules 常量'
+            % (rel, sample),
+            check_id='DTBO-06', reason='docflow_rule_literal', file=rel,
+            object=rel, field='rule_id', line=hits[0][0],
+            fix_hint='导入 meta.generated.doc_flow_rules 的 RULE_ID_* 常量后引用',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key(
+                'DTBO-06', rel, rel, 'literal:' + sample)))
+    issues.extend(_stale_exemption_issues(
+        'DTBO-06', cfg, 'literal_rule_id_exemptions', matched, strict=strict,
+        section='doc_flow'))
+
+    # doc_flow_schema 不得再定义默认池表字面量 / 映射
+    schema_file = root / 'meta' / 'core' / 'doc_flow_schema.py'
+    if schema_file.exists():
+        try:
+            tree = ast.parse(schema_file.read_text(encoding='utf-8-sig'))
+        except SyntaxError:
+            tree = None
+        if tree is not None:
+            for line, name, _kind in _assigned_literal_names(
+                    tree, ('_DEFAULT_POOLS_BY_SOURCE_BO', 'POOLS_BY_SOURCE_BO')):
+                issues.append(runtime.make_issue(
+                    'DTBO-06',
+                    'doc_flow_schema.py 定义了池默认表 %s；唯一真源 = BO YAML doc_flow.pools' % name,
+                    check_id='DTBO-06', reason='docflow_default_pools',
+                    file='meta/core/doc_flow_schema.py', object=name,
+                    field=name, line=line,
+                    fix_hint='删除默认池表/映射；在对应 BO YAML doc_flow.pools 声明并按需登记 projection',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key(
+                        'DTBO-06', 'meta/core/doc_flow_schema.py', name, 'default-pools')))
+    return issues
+
+
 _CHECKERS = {
     'DTBO-01': _check_dtbo01,
     'DTBO-02': _check_dtbo02,
     'DTBO-03': _check_dtbo03,
     'DTBO-04': _check_dtbo04,
+    'DTBO-05': _check_dtbo05,
+    'DTBO-06': _check_dtbo06,
     'DTBO-12': _check_dtbo12,
 }
 

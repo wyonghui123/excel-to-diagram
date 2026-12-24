@@ -47,6 +47,11 @@ from meta.core.guard_support import (
     REQUIRE_VALUE, as_decimal_or_raise, is_empty as _blank)
 from meta.core.coercion import now_str
 from meta.core.metadata_resolver import MetadataResolver
+from meta.generated.doc_flow_rules import (
+    RULE_ID_SHIPMENT_LINE_TO_ISSUE_TXN,
+    RULE_ID_SHIPMENT_LINE_TO_RETURN_IN_TXN,
+    RULE_ID_SO_SCHEDULE_TO_SHIPMENT_LINE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -93,12 +98,12 @@ _QTY_DECIMALS = 8
 
 #: 发运出库过账事务类型与 DOC_FLOW 转单规则
 ISSUE_TXN_TYPE = 'ISSUE_TO_SHIP'
-DOC_FLOW_RULE_ID = 'shipment_line_to_issue_txn'
+DOC_FLOW_RULE_ID = RULE_ID_SHIPMENT_LINE_TO_ISSUE_TXN
 
 #: 阶段 5（方案 A）：退货复用交货单，方向由抬头单据类别决定
 RETURN_CATEGORY = 'return'
 RETURN_TXN_TYPE = 'RETURN_IN'
-RETURN_DOC_FLOW_RULE_ID = 'shipment_line_to_return_in_txn'
+RETURN_DOC_FLOW_RULE_ID = RULE_ID_SHIPMENT_LINE_TO_RETURN_IN_TXN
 TYPE_TABLE = 'type_definitions'
 
 #: 履约行数量影子比对锚点表（`shipment_lines` 是视图，物理行在 delivery_lines）
@@ -323,7 +328,7 @@ class ShipmentService:
         from meta.core.doc_flow_attach import attach_edge
         for item, line_id in created_lines:
             attach_edge(
-                self.ds, self.platform_ds, 'so_schedule_to_shipment_line',
+                self.ds, self.platform_ds, RULE_ID_SO_SCHEDULE_TO_SHIPMENT_LINE,
                 item['schedule']['id'], line_id, float(item['qty']),
                 target_item=str(line_id),
                 unit=str(item['order_line'].get('uom_id') or ''),

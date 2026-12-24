@@ -1088,6 +1088,13 @@ doc_effect:
     to_state: reversed
     idempotent_states: [reversed]
     order: declared
+    mode: red_reverse
+    commitment: release_remaining
+    close_guard: true
+    reason_required: true
+    edges:
+      - rule_id: customer_invoice_to_credit_memo
+        source_bo: customer_invoice_line
     create_document:
       primitive: customer_invoice_red_letter
     write_audit_fields:

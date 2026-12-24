@@ -361,8 +361,16 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.reversal_orchestrator',
     ),
     'doc_effect.reversal': (
-        'meta.core.reversal_profiles',
+        'meta.core.reversal_contract.get_all_profiles',
+        'meta.core.reversal_contract.reversal_declaration',
         'meta.core.reversal_orchestrator',
+    ),
+    # [DTBO-05 2026-12-24] 委派对象档位元数据 + 档位边锚点条目
+    'doc_effect.reversal_profile': (
+        'meta.core.reversal_contract.get_all_profiles',
+    ),
+    'doc_effect.reversal_edge': (
+        'meta.core.reversal_contract.validate_profile_fields',
     ),
 
     # [C2 2026-11-21 / TP-08] 池声明由 registry 汇总注册；加载期不再反查

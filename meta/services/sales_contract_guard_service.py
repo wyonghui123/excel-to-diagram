@@ -62,6 +62,7 @@ from meta.services.default_resolvers import apply_grouped_defaults, diff_default
 from meta.core.guard_support import is_empty as _is_blank
 from meta.core.coercion import as_float
 from meta.core.tenant_sql_guard import tenant_scoped_query
+from meta.generated.doc_flow_rules import RULE_ID_CONTRACT_LINE_RELEASE
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,7 @@ CONTRACT_SCHEDULE_TABLE = 'sales_contract_schedules'
 ORDER_TABLE = 'sales_orders'
 ORDER_LINE_TABLE = 'sales_order_lines'
 
-RULE_ID = 'contract_line_release'
+RULE_ID = RULE_ID_CONTRACT_LINE_RELEASE
 
 STATUS_ACTIVE = 'active'
 STATUS_DRAFT = 'draft'

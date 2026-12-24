@@ -25,6 +25,7 @@ from meta.core.line_items import LineItems
 from meta.core.coercion import today_str
 from meta.core.metadata_resolver import MetadataResolver
 from meta.core.tenant_sql_guard import tenant_condition
+from meta.generated.doc_flow_rules import RULE_ID_REQUISITION_LINE_TO_PO_LINE
 
 logger = logging.getLogger(__name__)
 
@@ -185,7 +186,7 @@ class RequisitionToPoService:
 
                 # DOC_FLOW 阶段 2：需求行 → 采购订单行（attach 既有目标行）
                 write_conversion_edge(
-                    self.ds, self.platform_ds, 'requisition_line_to_po_line',
+                    self.ds, self.platform_ds, RULE_ID_REQUISITION_LINE_TO_PO_LINE,
                     row['id'], po_line_id, alloc_data['qty'],
                     unit=str(row.get('uom_id') or ''),
                     derived_by='requisition_po_conversion')

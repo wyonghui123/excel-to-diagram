@@ -11,6 +11,7 @@ from typing import (
 
 from meta.core.delivery.lifecycle import apply_transit_defaults
 from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
+from meta.generated.doc_flow_rules import RULE_ID_TRANSFER_ORDER_LINE_TO_RECEIPT_LINE
 from meta.services.receipt.constants import (
     DELIVERY_KIND_BY_CATEGORY,
     SOURCE_TRANSFER_ORDER,
@@ -190,7 +191,7 @@ class ReceiptCreationMixin:
                 continue
             attach_edge(
                 self.ds, self.platform_ds,
-                'transfer_order_line_to_receipt_line',
+                RULE_ID_TRANSFER_ORDER_LINE_TO_RECEIPT_LINE,
                 source_line_id, line_id,
                 float(source.get('qty_received') or 0),
                 target_item=str(line_id), unit='',

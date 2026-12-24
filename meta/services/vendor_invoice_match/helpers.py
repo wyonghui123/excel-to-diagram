@@ -68,6 +68,10 @@ from meta.core.parameter_reader import read_parameter
 from meta.core.rounding import normalize_decimals, round_amount
 
 from meta.core.schedule_generator import plan_periods
+from meta.generated.doc_flow_rules import (
+    RULE_ID_PO_SCHEDULE_TO_VENDOR_INVOICE_LINE,
+    RULE_ID_RECEIPT_LINE_TO_VENDOR_INVOICE_LINE,
+)
 
 from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 
@@ -128,9 +132,9 @@ def _payment_term_line_table() -> str:
 
 SCHEDULE_AMOUNT_EPSILON = epsilon('amount', 4, half=False)  # 4 位金额整档 = 0.0001
 
-RULE_SCHEDULE_BILLING = 'po_schedule_to_vendor_invoice_line'
+RULE_SCHEDULE_BILLING = RULE_ID_PO_SCHEDULE_TO_VENDOR_INVOICE_LINE
 
-RULE_RECEIPT_AP = 'receipt_line_to_vendor_invoice_line'
+RULE_RECEIPT_AP = RULE_ID_RECEIPT_LINE_TO_VENDOR_INVOICE_LINE
 
 RULE_SHIPMENT_AP = 'shipment_line_to_vendor_invoice_line'
 

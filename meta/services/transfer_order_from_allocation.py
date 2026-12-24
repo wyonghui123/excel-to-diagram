@@ -51,6 +51,7 @@ from meta.core.action_kernel import inject_user_context
 from meta.core.guard_support import is_blank as _blank
 from meta.core.coercion import now_str
 from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
+from meta.generated.doc_flow_rules import RULE_ID_ALLOCATION_TO_TRANSFER_LINE
 
 
 
@@ -426,7 +427,7 @@ class TransferOrderFromAllocationService:
                  row['id']])
             # DOC_FLOW 阶段 2：需求分配 → 调拨行（attach 模式，失败降级不阻断）
             write_conversion_edge(
-                self.ds, self.platform_ds, 'allocation_to_transfer_line',
+                self.ds, self.platform_ds, RULE_ID_ALLOCATION_TO_TRANSFER_LINE,
                 row['id'], line_id, float(row['convert_qty']),
                 target_item=str(line_id), unit=str(uom_id or ''),
                 derived_by='transfer_order_from_allocation')

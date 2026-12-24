@@ -1,22 +1,13 @@
 # -*- coding: utf-8 -*-
-"""[C2 2026-11-21] doc_flow 消耗池注册表（平台化 P1 / TP-08）。
+"""[C2 2026-11-21 / DTBO-06 2026-12-24] doc_flow 消耗池注册表。
 
-问题：改造前 ``doc_flow_schema.POOLS_BY_SOURCE_BO`` 是「source_bo → 消耗池」的
-唯一事实源，新增一个池必须改 Python 常量与字典；而该字典又被多处
-``from ... import POOLS_BY_SOURCE_BO`` 值拷贝，运行期改字典对已导入的模块无效。
+唯一真源：BO YAML 顶层 ``doc_flow.pools``（由 ``yaml_loader`` 汇总后
+``refresh(objects)`` 灌入）。运行期唯一读取入口 = ``get_pools()`` /
+``all_pools()``；未声明对象返回空元组（fail-closed，不再回落 Python 默认表）。
 
-本模块把该字典降级为**默认回落表**，运行期唯一读取入口改为
-``get_pools()`` / ``all_pools()``：
-
-- 声明优先：BO YAML 顶层 ``doc_flow.pools``（由 ``yaml_loader`` 汇总后
-  ``refresh(objects)`` 灌入）；
-- 未声明回落：``doc_flow_schema._DEFAULT_POOLS_BY_SOURCE_BO``（存量 12 个
-  source_bo 的迁移基线，TP-08 完成后仅兜底无 YAML 对象）；
-- 新池零代码：``all_pools()`` = 常量池 ∪ 声明池，因此只在 YAML 里写一个新池名
-  即可通过校验（G1 门禁）。
-
-``refresh`` 采用**增量**语义（只覆盖本次传入声明的对象），因为平台 schemas 与
-各应用 schemas 是分目录加载的，整体替换会让后一次加载抹掉前一次的声明。
+- ``all_pools()`` = 常量池 ∪ 声明池，新池只写 YAML 即可被识别；
+- ``refresh`` 采用**增量**语义（只覆盖本次传入声明的对象），因为平台 schemas
+  与各应用 schemas 是分目录加载的，整体替换会让后一次加载抹掉前一次的声明。
 """
 from __future__ import annotations
 
@@ -94,13 +85,9 @@ def declared() -> Dict[str, Tuple[str, ...]]:
 
 
 def get_pools(source_bo: str) -> Tuple[str, ...]:
-    """该对象可用的消耗池：声明优先，否则回落默认表。"""
+    """该对象可用的消耗池：只读 BO YAML ``doc_flow.pools`` 声明（未声明返回空）。"""
     source_bo = str(source_bo or '')
-    declared_pools = _DECLARED.get(source_bo)
-    if declared_pools is not None:
-        return declared_pools
-    from meta.core.doc_flow_schema import _DEFAULT_POOLS_BY_SOURCE_BO
-    return tuple(_DEFAULT_POOLS_BY_SOURCE_BO.get(source_bo, ()))
+    return tuple(_DECLARED.get(source_bo, ()))
 
 
 def all_pools() -> frozenset:

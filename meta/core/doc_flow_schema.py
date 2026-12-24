@@ -20,8 +20,6 @@
 """
 from __future__ import annotations
 
-import warnings
-
 from meta.core.models import (
     FieldType, IndexSource, MetaField, MetaIndex, MetaObject, ObjectType,
 )
@@ -82,57 +80,10 @@ ALL_POOLS = frozenset({
 #: 系统池（不绑定业务 BO、不可作为规则池登记，仅由对应 edge_kind 写通道使用）。
 SYSTEM_POOLS = frozenset({POOL_COLLAB})
 
-#: source_bo → 该对象的全部消耗池。
-#: 多数对象单池；收货行 / 销售计划行 / 发运行 / 采购计划行 / 调拨行同时进多个池
-#: （如 receipt_line 既有入库池又有应付匹配池），因此值是元组而非单值。
-#: 新增 doc_flow 规则前必须先在这里登记，否则 validate_pool_registry 会报错。
-#:
-#: [C2 2026-11-21 / TP-08] 默认回落表：仅当对象的 BO YAML 未声明
-#: ``doc_flow.pools`` 时使用。运行期唯一读取入口是
-#: ``doc_flow_registry.get_pools()`` / ``all_pools()``，禁止直接引用本表。
-#: 存量 12 个 source_bo 已在对应 YAML 落地声明，本表只兜底无 YAML 的对象。
-_DEFAULT_POOLS_BY_SOURCE_BO = {
-    "requisition_line": (POOL_PURCHASING, POOL_SOURCING),
-    # 寻源需求行：可用量被采购订单行（po）与采购合同行（contract）消耗（v327）
-    "supplier_negotiation_line": (POOL_PO, POOL_CONTRACT),
-    "purchase_order_schedule": (POOL_PURCHASING, POOL_BILLING),
-    "receipt_line": (POOL_INVENTORY_RECEIPT, POOL_AP_MATCH,
-                     POOL_INVENTORY_RETURN_OUT),
-    "sales_order_schedule": (POOL_SALES_DELIVERY, POOL_BILLING),
-    "shipment_line": (POOL_INVENTORY_ISSUE, POOL_INVENTORY_RETURN,
-                      POOL_BILLING, POOL_AP_MATCH),
-    # 寄售结算行：应付只锚定结算行（v323 规则 consignment_settlement_line_to_vendor_invoice_line）
-    "consignment_settlement_line": (POOL_AP_MATCH,),
-    # 客户寄售消耗行：消耗量只被销售发票行消耗（批次 B v328 规则）
-    "customer_consignment_consumption_line": (POOL_BILLING,),
-    "demand_allocation": (POOL_TRANSFER, POOL_INVENTORY_ISSUE),
-    # 领料出库行：被 allocation_to_issue_line / issue_line_to_inventory_txn
-    # / issue_line_to_asset_card 消耗（v363）
-    "inventory_issue_line": (POOL_INVENTORY_ISSUE,),
-    "transfer_order_line": (POOL_TRANSFER_MOVE, POOL_TRANSFER_RECEIPT,
-                            POOL_TRANSFER_SHIPMENT),
-    "customer_invoice_line": (POOL_BILLING,),
-    "sales_contract_line": (POOL_SALES_CONTRACT,),
-    "purchase_contract_line": (POOL_PURCHASE_CONTRACT,),
-    # S6 销售履约试点：delivery → freight_order_line（delivery.yaml doc_flow.pools）
-    "delivery": (POOL_BILLING,),
-}
-
-
-def __getattr__(name: str):
-    """[TP-08 过渡期] 保留 ``POOLS_BY_SOURCE_BO`` 同名导出一个版本周期。
-
-    该名已降级为默认回落表；运行期请改用
-    ``doc_flow_registry.get_pools()``（声明优先），否则新池声明不会生效。
-    """
-    if name == 'POOLS_BY_SOURCE_BO':
-        warnings.warn(
-            'doc_flow_schema.POOLS_BY_SOURCE_BO 已降级为默认表，'
-            '运行期请使用 doc_flow_registry.get_pools()',
-            DeprecationWarning, stacklevel=2)
-        return _DEFAULT_POOLS_BY_SOURCE_BO
-    raise AttributeError(
-        'module {0!r} has no attribute {1!r}'.format(__name__, name))
+#: [DTBO-06 2026-12-24] source_bo → 消耗池 的唯一真源 = 各 BO YAML 顶层
+#: ``doc_flow.pools``（由 ``doc_flow_registry.get_pools()/all_pools()`` 汇总）。
+#: 本模块不再保留默认池表/``POOLS_BY_SOURCE_BO`` 映射；未声明即空元组
+#: （fail-closed：规则行引用未声明的 source_bo 会被 validate_pool_registry 拦截）。
 
 
 def pool_for(source_bo):

@@ -220,6 +220,14 @@ repos:
         files: ^(meta/schemas/.*\.ya?ml|meta/generated/state_codes\.py|meta/tools/sync_state_catalog\.py)$
         stages: [pre-commit]
 
+      - id: doc-flow-rules-drift
+        name: Doc flow rules generated drift (DTBO-06)
+        entry: python -m meta.tools.doc_flow_rule_catalog --check
+        language: system
+        pass_filenames: false
+        files: ^(meta/config/doc_flow_rules/.*\.ya?ml|meta/generated/doc_flow_rules\.py|meta/tools/doc_flow_rule_catalog\.py)$
+        stages: [pre-commit]
+
       - id: masterdata-target
         name: Masterdata target graph/report drift
         entry: python -m meta.tools.masterdata_target_contract --check

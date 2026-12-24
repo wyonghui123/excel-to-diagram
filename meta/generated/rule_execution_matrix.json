@@ -2153,7 +2153,7 @@
         "state_field_policy"
       ],
       "file": "meta/services/transfer_order_service.py",
-      "line": 313,
+      "line": 314,
       "snippet": "UPDATE tasks SET status = ? WHERE type = ? AND doc_ref = ? AND status NOT IN ("
     }
   ],
@@ -16035,7 +16035,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16050,7 +16050,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16065,7 +16065,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16080,7 +16080,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16095,7 +16095,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16110,7 +16110,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16125,7 +16125,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16140,7 +16140,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16155,7 +16155,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16170,7 +16170,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16185,7 +16185,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16200,7 +16200,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16215,7 +16215,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16230,7 +16230,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16245,7 +16245,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16260,7 +16260,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16275,7 +16275,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16290,7 +16290,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16305,7 +16305,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16320,7 +16320,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16335,7 +16335,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16350,7 +16350,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16365,7 +16365,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {
@@ -16380,7 +16380,7 @@
         "status_update@meta/services/customer_credit/release_service.py:376",
         "status_update@meta/services/sales_quotation_actions.py:77",
         "status_update@meta/services/task_stage.py:393",
-        "status_update@meta/services/transfer_order_service.py:313"
+        "status_update@meta/services/transfer_order_service.py:314"
       ]
     },
     {

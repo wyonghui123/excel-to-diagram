@@ -817,6 +817,11 @@ doc_effect:
     to_state: reversed
     idempotent_states: [reversed]
     order: declared
+    mode: counter
+    commitment: release_remaining
+    close_guard: true
+    reason_required: true
+    edges: []
     write_audit_fields:
       reversed_at: "{now}"
       reversal_reason: "{reason}"

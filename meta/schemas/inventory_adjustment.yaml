@@ -405,6 +405,11 @@ doc_effect:
     to_state: reversed
     idempotent_states: [reversed]
     order: declared
+    mode: red_reverse
+    commitment: no_revert
+    close_guard: true
+    reason_required: true
+    edges: []
     create_document:
       primitive: inventory_adjustment_red_letter
     write_audit_fields:

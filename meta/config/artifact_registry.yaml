@@ -72,6 +72,16 @@ artifacts:
     readonly: true
     precommit_hook: state-codes-drift
 
+  - path: meta/generated/doc_flow_rules.py
+    inputs:
+      - meta/config/doc_flow_rules/*.yaml
+    generator: python -m meta.tools.doc_flow_rule_catalog --write
+    check: python -m meta.tools.doc_flow_rule_catalog --check
+    owner: platform-governance
+    runtime_consumed: true
+    readonly: true
+    precommit_hook: doc-flow-rules-drift
+
   - path: meta/generated/rule_catalog.json
     inputs:
       - meta/schemas/*.yaml

@@ -20,6 +20,7 @@ _LINE_COLUMNS = (
 
 # [P5 2026-12-12] 职能码真源下沉：只引用 core.org_function，不再自留字面量
 from meta.core.org_function import INVENTORY as FUNCTION_INVENTORY
+from meta.generated.doc_flow_rules import RULE_ID_RECEIPT_LINE_TO_INVENTORY_TXN
 
 SOURCE_PURCHASE_ORDER = 'purchase_order'
 
@@ -67,7 +68,7 @@ INVENTORY_DIRECTION_BY_CONTRACT = {
 }
 
 #: 入库移动类型与边规则（红冲时方向由库存原语自动翻转）
-INBOUND_EDGE_RULE = 'receipt_line_to_inventory_txn'
+INBOUND_EDGE_RULE = RULE_ID_RECEIPT_LINE_TO_INVENTORY_TXN
 
 STATUS_DRAFT = 'draft'
 

@@ -26,12 +26,11 @@ from meta.core.doc_effect_validator import (
     validate_object,
 )
 from meta.core.doc_flow_reversal import counter_edge, red_ink_edge, reverse_edge
+from meta.core import reversal_contract
 from meta.core.reversal_profiles import (
     MODE_COUNTER,
     MODE_RED_INK,
     MODE_RED_REVERSE,
-    REVERSAL_PROFILES,
-    get_profile,
 )
 from meta.core.coercion import now_iso
 
@@ -131,23 +130,25 @@ def resolve_profile(document_type):
     schema = _load_schema(document_type)
     document_profile = _get(schema, "document_profile") if schema is not None else None
     declared = str(_get(document_profile, "reversal_profile", "") or "")
-    available = sorted(REVERSAL_PROFILES)
+    available = sorted(reversal_contract.get_all_profiles())
     if declared:
-        if declared not in REVERSAL_PROFILES:
+        profile = reversal_contract.get_profile(declared)
+        if profile is None:
             candidates = difflib.get_close_matches(declared, available, n=3)
             raise ValueError(
                 "对象 {0} 的 document.reversal_profile={1!r} 未登记在平台档位表；"
                 "可用档位={2}{3}".format(
                     document_type, declared, available,
                     "；是否想写 {0}？".format(candidates) if candidates else ""))
-        return get_profile(declared)
-    if document_type not in REVERSAL_PROFILES:
+        return profile
+    profile = reversal_contract.get_profile(document_type)
+    if profile is None:
         raise ValueError(
             "对象 {0} 未声明 document.reversal_profile，且对象名不在平台档位表中；"
-            "可用档位={1}。如需新档位请在 YAML 顶层声明 reversal_profiles，"
-            "并在 reversal_profiles.py 登记平台档位".format(
+            "可用档位={1}。如需新档位请在 schema 的 doc_effect.reversal"
+            "（或 doc_effect.reversal_profile）声明档位字段".format(
                 document_type, available))
-    return get_profile(document_type)
+    return profile
 
 
 def resolve_mode(document_type):
@@ -433,7 +434,7 @@ def supports(schema_id: str) -> bool:
     schema = _load_schema(schema_id)
     if schema is None:
         return False
-    return bool(_declaration(schema).get("reversal"))
+    return bool(reversal_contract.reversal_declaration(schema))
 
 
 def execute(ds, *, schema_id: str, doc_id: Any, reason: str = "",
@@ -451,7 +452,7 @@ def execute(ds, *, schema_id: str, doc_id: Any, reason: str = "",
         raise ReversalError("REVERSAL_NOT_DECLARED",
                             "schema 不存在: {0}".format(schema_id))
     doc_effect = _declaration(schema)
-    reversal = doc_effect.get("reversal") or {}
+    reversal = reversal_contract.reversal_declaration(schema)
     if not reversal:
         raise ReversalError("REVERSAL_NOT_DECLARED",
                             "单据未声明逆向能力: {0}".format(schema_id))

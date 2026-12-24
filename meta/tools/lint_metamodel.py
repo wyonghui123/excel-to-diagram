@@ -156,21 +156,28 @@ def _load_r21_baseline():
 #: R21 存量冻结基线（从文件加载，只允许人工审查后缩小）。
 R21_LEGACY_BASELINE = _load_r21_baseline()
 #: 闸 2-2 反向闭包白名单：声明 reversal: true 但只走 ReversalOrchestrator
-#: 声明驱动路径（不经档位分派）的对象，须在此显式登记理由。
-ORCHESTRATOR_ONLY_REVERSAL = {
-    'grir_accrual_run':
-        '冲销由 schema doc_effect.reversal 声明驱动（order: declared + '
-        'create_document 原语 grir_accrual_reversal_run），不参与档位分派',
-    # [doc-flow 2026-12-04] 返利应计 / 结算：冲销由 rebate_actions 域服务实现
-    # （accrual_reverse_handler / settlement_reverse_handler），无库存边，
-    # doc_effect.reversal 仅作声明锚点，不经档位分派。
-    'rebate_accrual':
-        '冲销由 rebate_actions:accrual_reverse_handler 实现（台账状态迁移，'
-        '无库存边），doc_effect.reversal 仅作声明锚点，不参与档位分派',
-    'rebate_settlement':
-        '冲销由 rebate_actions:settlement_reverse_handler 实现并写 '
-        'rebate_settlement_reversal 原语（无库存边），不参与档位分派',
-}
+#: 声明驱动路径（不经档位分派）的对象。
+#: [DTBO-05 2026-12-24] 唯一真源改为治理配置
+#: meta/config/domain_tx_bo_governance.yaml `reversal.orchestrator_only`
+#: （带审批字段）；本常量由配置派生，保留同名供既有测试/lint 读取。
+def _load_orchestrator_only() -> dict:
+    path = ROOT / "meta" / "config" / "domain_tx_bo_governance.yaml"
+    if not path.exists():
+        return {}
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+    block = (raw.get("reversal") or {}) if isinstance(raw, dict) else {}
+    entries = block.get("orchestrator_only") if isinstance(block, dict) else []
+    result = {}
+    for entry in entries or []:
+        if isinstance(entry, dict) and entry.get("object"):
+            result[str(entry["object"])] = str(entry.get("reason") or "")
+    return result
+
+
+ORCHESTRATOR_ONLY_REVERSAL = _load_orchestrator_only()
 #: R21：SET 子句中的数量列特征
 R21_QUANTITY_RE = re.compile(r"\b(?:quantity|qty[A-Za-z0-9_]*|[A-Za-z0-9_]+_qty)\b",
                              re.IGNORECASE)

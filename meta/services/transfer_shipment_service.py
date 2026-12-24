@@ -41,6 +41,9 @@ from meta.core.guard_support import (
     REQUIRE_VALUE, as_decimal_or_raise, as_status as _status, is_blank as _blank)
 from meta.core.coercion import as_decimal, now_str
 from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
+from meta.generated.doc_flow_rules import (
+    RULE_ID_TRANSFER_ORDER_LINE_TO_TRANSFER_SHIPMENT_LINE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -266,7 +269,7 @@ class TransferShipmentService:
                 continue
             attach_edge(
                 self.ds, self.platform_ds,
-                'transfer_order_line_to_transfer_shipment_line',
+                RULE_ID_TRANSFER_ORDER_LINE_TO_TRANSFER_SHIPMENT_LINE,
                 order_line_id, line_id, float(qty),
                 target_item=str(line_id), unit='',
                 derived_by='transfer_shipment_service')

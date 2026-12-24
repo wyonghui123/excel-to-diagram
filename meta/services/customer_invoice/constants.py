@@ -6,6 +6,14 @@
 """
 from decimal import Decimal
 
+from meta.generated.doc_flow_rules import (
+    RULE_ID_BILLING_SCHEDULE_TO_CUSTOMER_INVOICE,
+    RULE_ID_CUSTOMER_INVOICE_TO_CREDIT_MEMO,
+    RULE_ID_RETURN_SHIPMENT_LINE_TO_CREDIT_MEMO,
+    RULE_ID_SERVICE_CONFIRMATION_TO_INVOICE_LINE,
+    RULE_ID_SHIPMENT_TO_CUSTOMER_INVOICE,
+)
+
 
 HEADER_TABLE = 'customer_invoices'
 LINE_TABLE = 'customer_invoice_lines'
@@ -83,13 +91,13 @@ LINE_CATEGORY_MATERIAL = 'material'
 LINE_CATEGORY_SERVICE = 'service'
 LINE_CATEGORY_DISCOUNT = 'discount'
 
-DOC_FLOW_RULE_ID = 'shipment_to_customer_invoice'
+DOC_FLOW_RULE_ID = RULE_ID_SHIPMENT_TO_CUSTOMER_INVOICE
 
 #: Wave B：开票计划期次 → 发票行的正向事实边规则（v241 播种）
-PLAN_DOC_FLOW_RULE_ID = 'billing_schedule_to_customer_invoice'
+PLAN_DOC_FLOW_RULE_ID = RULE_ID_BILLING_SCHEDULE_TO_CUSTOMER_INVOICE
 
 #: TBD-11 A：已兑现服务期次 → 发票行的正向事实边规则（v248 播种）
-SERVICE_DOC_FLOW_RULE_ID = 'service_confirmation_to_invoice_line'
+SERVICE_DOC_FLOW_RULE_ID = RULE_ID_SERVICE_CONFIRMATION_TO_INVOICE_LINE
 
 #: 批次 B：客户寄售消耗行 → 发票行的正向事实边规则（v328 播种）
 CONSIGNMENT_DOC_FLOW_RULE_ID = \
@@ -110,7 +118,7 @@ PLAN_LINE_LOCKED_FIELDS = (
 )
 
 #: 贷项 / 红字行引用原发票行的反向事实边规则（B7）
-CREDIT_DOC_FLOW_RULE_ID = 'customer_invoice_to_credit_memo'
+CREDIT_DOC_FLOW_RULE_ID = RULE_ID_CUSTOMER_INVOICE_TO_CREDIT_MEMO
 
 #: 贷项行身份字段：生成即锁定，更新不得改键（on-account 行要求全空，R-INV-21）
 CREDIT_LINE_LOCKED_FIELDS = (
@@ -119,7 +127,7 @@ CREDIT_LINE_LOCKED_FIELDS = (
 )
 
 #: Wave C：退货发货行 → 贷项行（v242 播种）
-RETURN_DOC_FLOW_RULE_ID = 'return_shipment_line_to_credit_memo'
+RETURN_DOC_FLOW_RULE_ID = RULE_ID_RETURN_SHIPMENT_LINE_TO_CREDIT_MEMO
 
 #: 金额相等判断容差（单位：元，4 位小数）。仅用于金额比较，
 #: 不得用于比例比较；比例比较请使用 PERCENT_TAIL_TOLERANCE。

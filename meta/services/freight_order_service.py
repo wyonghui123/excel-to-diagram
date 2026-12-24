@@ -24,6 +24,7 @@ from meta.core.tenant_sql_guard import apply_tenant_scope, tenant_condition
 from meta.core.coercion import as_float, now_str
 from meta.core.carrier_ref import resolve_carrier_fields
 from meta.core.feature_flags import is_enabled
+from meta.generated.doc_flow_rules import RULE_ID_DELIVERY_TO_FREIGHT_ORDER_LINE
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +52,7 @@ FREIGHT_DELIVERY_STATE = 'FRT_DELIVERY_STATE'
 FREIGHT_DELIVERY_STATUSES = ('shipped', 'arrived', 'posted', 'closed')
 
 #: [L25 S6] 销售履约试点：发运估算 → 运费单行 的声明式规则 / 统一规则运行开关
-PILOT_RULE_ID = 'delivery_to_freight_order_line'
+PILOT_RULE_ID = RULE_ID_DELIVERY_TO_FREIGHT_ORDER_LINE
 PILOT_FLAG = 'DOC_FLOW_PILOT_FREIGHT_FROM_DELIVERY'
 
 

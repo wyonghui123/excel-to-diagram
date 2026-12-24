@@ -1234,6 +1234,15 @@ doc_effect:
     to_state: reversed
     idempotent_states: [reversed]
     order: declared
+    mode: red_ink
+    commitment: release_remaining
+    close_guard: true
+    reason_required: true
+    edges:
+      - rule_id: po_schedule_to_vendor_invoice_line
+        source_bo: vendor_invoice_line
+      - rule_id: receipt_line_to_vendor_invoice_line
+        source_bo: vendor_invoice_line
     create_document:
       primitive: vendor_invoice_red_letter
     write_audit_fields:

@@ -357,7 +357,7 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     # 逆向声明（doc_effect_validator / reversal_orchestrator / reversal_profiles）
     'doc_effect': frozenset({
         "posting", "faces", "projections", "reversal", "reversal_waiver",
-        "id", "previous_ids",
+        "reversal_profile", "id", "previous_ids",
     }),
     # [C4 2026-11-21] 正向过账面：primitives（原语 + 字段映射）/ faces（原语名简写）
     'doc_effect.posting': frozenset({
@@ -370,7 +370,14 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     'doc_effect.reversal': frozenset({
         "from_states", "to_state", "idempotent_states", "order",
         "create_document", "write_audit_fields",
+        # [DTBO-05] 档位字段（唯一真源；plan 分派与 execute 共用读取器）
+        "mode", "commitment", "close_guard", "reason_required", "edges",
     }),
+    # [DTBO-05] 委派对象（reversal: false）的档位元数据声明块
+    'doc_effect.reversal_profile': frozenset({
+        "mode", "commitment", "close_guard", "reason_required", "edges",
+    }),
+    'doc_effect.reversal_edge': frozenset({"rule_id", "source_bo"}),
     # [C2] 声明式 doc_flow 池（TP-08 起由 doc_flow_registry 汇总）。
     # 只放行当前有消费者的字段；source_field/qty_field/note 等原语在 TP-08
     # 真正接入后再加入，避免先声明一堆无人读的键。
@@ -1435,6 +1442,18 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
                 prefix='doc_effect.faces[{0}]'.format(index)))
         issues.extend(validate_keys('doc_effect.reversal', doc_effect.get('reversal'),
                                     source=source, prefix='doc_effect.reversal'))
+        profile_block = doc_effect.get('reversal_profile')
+        issues.extend(validate_keys('doc_effect.reversal_profile', profile_block,
+                                    source=source,
+                                    prefix='doc_effect.reversal_profile'))
+        for block_name, block in (('reversal', doc_effect.get('reversal')),
+                                  ('reversal_profile', profile_block)):
+            if not isinstance(block, Mapping):
+                continue
+            for index, item in enumerate(_as_list(block.get('edges'))):
+                issues.extend(validate_keys(
+                    'doc_effect.reversal_edge', item, source=source,
+                    prefix='doc_effect.{0}.edges[{1}]'.format(block_name, index)))
 
     doc_flow = data.get('doc_flow')
     issues.extend(validate_keys('doc_flow', doc_flow, source=source,

@@ -10,6 +10,7 @@
 
 import pytest
 
+from meta.core import reversal_contract
 from meta.core.models import registry
 from meta.core.reversal_orchestrator import ReversalError, to_domain_error
 from meta.core.reversal_profiles import (
@@ -20,6 +21,56 @@ from meta.core.reversal_profiles import (
 )
 
 pytestmark = pytest.mark.integration
+
+#: 迁移前 REVERSAL_PROFILES 的逐项快照（作为 schema 声明迁移的黄金参照）
+REFERENCE_PROFILES = {
+    'receipt': {
+        'mode': 'red_reverse', 'commitment': 'no_revert',
+        'close_guard': True, 'reason_required': True,
+        'edges': ({'rule_id': 'receipt_line_to_inventory_txn',
+                   'source_bo': 'receipt_line'},),
+    },
+    'shipment': {
+        'mode': 'counter', 'commitment': 'release_remaining',
+        'close_guard': True, 'reason_required': True, 'edges': (),
+    },
+    'transfer_shipment': {
+        'mode': 'counter', 'commitment': 'release_remaining',
+        'close_guard': True, 'reason_required': True, 'edges': (),
+    },
+    'transfer_order': {
+        'mode': 'counter', 'commitment': 'release_remaining',
+        'close_guard': True, 'reason_required': True, 'edges': (),
+    },
+    'inventory_count': {
+        'mode': 'red_reverse', 'commitment': 'no_revert',
+        'close_guard': True, 'reason_required': True, 'edges': (),
+    },
+    'inventory_adjustment': {
+        'mode': 'red_reverse', 'commitment': 'no_revert',
+        'close_guard': True, 'reason_required': True, 'edges': (),
+    },
+    'inventory_issue': {
+        'mode': 'red_reverse', 'commitment': 'release_remaining',
+        'close_guard': True, 'reason_required': True,
+        'edges': ({'rule_id': 'issue_line_to_inventory_txn',
+                   'source_bo': 'inventory_issue_line'},),
+    },
+    'customer_invoice': {
+        'mode': 'red_reverse', 'commitment': 'release_remaining',
+        'close_guard': True, 'reason_required': True,
+        'edges': ({'rule_id': 'customer_invoice_to_credit_memo',
+                   'source_bo': 'customer_invoice_line'},),
+    },
+    'vendor_invoice': {
+        'mode': 'red_ink', 'commitment': 'release_remaining',
+        'close_guard': True, 'reason_required': True,
+        'edges': ({'rule_id': 'po_schedule_to_vendor_invoice_line',
+                   'source_bo': 'vendor_invoice_line'},
+                  {'rule_id': 'receipt_line_to_vendor_invoice_line',
+                   'source_bo': 'vendor_invoice_line'}),
+    },
+}
 
 
 def _load_registry():
@@ -57,6 +108,15 @@ def _scan_schemas():
 
 class TestProfileTable:
     """档位表结构自检。"""
+
+    def test_profiles_match_legacy_reference_snapshot(self):
+        """schema 声明解析结果必须与迁移前档位表逐项等价（黄金快照）。"""
+        current = reversal_contract.get_all_profiles()
+        assert set(current) == set(REFERENCE_PROFILES), current.keys()
+        for name, expected in REFERENCE_PROFILES.items():
+            assert current[name] == expected, name
+            assert list(current[name]) == [
+                'mode', 'commitment', 'close_guard', 'reason_required', 'edges']
 
     def test_validate_profiles_clean(self):
         assert validate_profiles() == []

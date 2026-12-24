@@ -46,6 +46,13 @@ doc_effect:
     reason: 更正由反向调整单承载（inventory_count.correct → inventory_adjustment.reverse），本单保持 posted 不可逆
     delegated_to: inventory_adjustment
     ticket: REV-04
+  # [DTBO-05] 本对象经档位分派路径冲销时使用的档位元数据（唯一真源）
+  reversal_profile:
+    mode: red_reverse
+    commitment: no_revert
+    close_guard: true
+    reason_required: true
+    edges: []
 table_name: inventory_counts
 description: 库存盘点单头（账面快照 / 实盘录入 / 差异过账）
 display_name_field: count_no

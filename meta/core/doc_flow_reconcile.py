@@ -44,6 +44,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from meta.generated.doc_flow_rules import RULE_ID_SHIPMENT_LINE_TO_ISSUE_TXN
+
 from meta.core.doc_flow_schema import (
     DOC_FLOW_CONSUMED_VIEW, DOC_FLOW_EDGE_TABLE, _build_consumed_view_meta,
     _build_edge_meta, edge_table_exists,
@@ -89,7 +91,7 @@ _TRACE_TABLE = "demand_trace_links"
 _SHIPMENT_LINE_TABLE = "shipment_lines"
 #: 计划层参与执行量对账的关系与执行边规则
 _TRACE_RESERVATION = "reservation"
-_SHIPMENT_ISSUE_RULE = "shipment_line_to_issue_txn"
+_SHIPMENT_ISSUE_RULE = RULE_ID_SHIPMENT_LINE_TO_ISSUE_TXN
 
 
 # ─────────────────────────────────────────────────────────────────────────────

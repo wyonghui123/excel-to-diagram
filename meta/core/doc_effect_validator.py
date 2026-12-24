@@ -123,6 +123,24 @@ def _validate_placeholders(schema_id: str, doc_effect: Dict[str, Any],
                     % path, schema_id)
 
 
+def _allowed_profile_rule_ids():
+    """[DTBO-05] 档位边锚点 rule_id 必须落在生成的转单规则目录内。"""
+    try:
+        from meta.generated.doc_flow_rules import RULE_IDS
+        return RULE_IDS
+    except Exception:  # noqa: BLE001 - 生成物缺失时由门禁报 state 漂移
+        return None
+
+
+def _validate_profile_decl(schema_id: str, block: Any) -> None:
+    from meta.core import reversal_contract
+    problems = reversal_contract.validate_profile_fields(
+        schema_id, block, _allowed_profile_rule_ids())
+    if problems:
+        raise DocEffectDeclarationError(
+            "DECL_PROFILE_INVALID", "; ".join(problems), schema_id)
+
+
 def validate_object(obj: Any) -> None:
     """校验单个 schema 对象；未声明逆向时直接返回。"""
     schema_id = _schema_id(obj)
@@ -130,7 +148,10 @@ def validate_object(obj: Any) -> None:
     if not isinstance(doc_effect, dict) or not doc_effect:
         return
     reversal = doc_effect.get("reversal") or {}
+    profile_block = doc_effect.get("reversal_profile") or {}
     if not reversal:
+        if isinstance(profile_block, dict) and profile_block:
+            _validate_profile_decl(schema_id, profile_block)
         return
 
     # V1：to_state 必须存在于状态枚举
@@ -224,6 +245,11 @@ def validate_object(obj: Any) -> None:
     # V5：占位符必须可解析
     field_ids = {str(_get(f, "id", "")) for f in (_get(obj, "fields") or [])}
     _validate_placeholders(schema_id, doc_effect, faces, field_ids)
+
+    # [DTBO-05] 档位字段自洽（声明了任一档位字段即要求完整档位）
+    from meta.core import reversal_contract
+    if any(key in reversal for key in reversal_contract.PROFILE_FIELDS):
+        _validate_profile_decl(schema_id, reversal)
 
 
 def validate_registry(registry=None) -> List[Tuple[str, str, str]]:

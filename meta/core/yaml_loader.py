@@ -4132,8 +4132,8 @@ def parse_document_profile(
         # [C7 加固 2026-11-21] 档位必须在「平台 REVERSAL_PROFILES ∪ 本文件顶层
         # reversal_profiles」内；否则加载期即失败（拼错的档位此前要跑到运行期
         # 冲销才 KeyError）。enforce 之外（默认 warn）只告警，保留降级回滚通道。
-        from meta.core.reversal_profiles import REVERSAL_PROFILES
-        profiles = dict(REVERSAL_PROFILES)
+        from meta.core import reversal_contract
+        profiles = dict(reversal_contract.get_all_profiles())
         custom = data.get("reversal_profiles")
         if isinstance(custom, dict):
             profiles.update(custom)

@@ -37,6 +37,7 @@ from meta.services.purchase_pricing_service import tier_unit_price
 from meta.core.guard_support import is_blank as _is_blank, as_status as _status
 from meta.core.coercion import as_float
 from meta.core.tenant_sql_guard import tenant_scoped_query
+from meta.generated.doc_flow_rules import RULE_ID_PURCHASE_CONTRACT_LINE_RELEASE
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ SCHEDULE_TABLE = 'purchase_contract_schedules'
 ORDER_TABLE = 'purchase_orders'
 ORDER_LINE_TABLE = 'purchase_order_lines'
 
-RULE_ID = 'purchase_contract_line_release'
+RULE_ID = RULE_ID_PURCHASE_CONTRACT_LINE_RELEASE
 
 #: 状态
 STATUS_DRAFT = 'draft'

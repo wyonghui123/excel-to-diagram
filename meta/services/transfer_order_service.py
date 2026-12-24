@@ -46,6 +46,7 @@ from meta.services.document_approval_gate import (
 from meta.core.guard_support import (
     REQUIRE_VALUE, as_decimal_or_raise, as_status as _status, is_blank as _blank)
 from meta.core.coercion import as_decimal, now_str
+from meta.generated.doc_flow_rules import RULE_ID_TRANSFER_ORDER_LINE_TO_ISSUE_TXN
 
 logger = logging.getLogger(__name__)
 
@@ -575,7 +576,7 @@ class TransferOrderService:
                     or header.get('actual_ship_date'),
                     'remark': '调拨单 %s 发货' % header.get('order_no'),
                 },
-                edge_rule='transfer_order_line_to_issue_txn',
+                edge_rule=RULE_ID_TRANSFER_ORDER_LINE_TO_ISSUE_TXN,
                 platform_ds=self.platform_ds,
                 derived_by='transfer_order_service')
         except InventoryError as e:
@@ -651,7 +652,7 @@ class TransferOrderService:
                     'transaction_date': txn_date,
                     'remark': '调拨单 %s 在途过账' % header.get('order_no'),
                 },
-                edge_rule='transfer_order_line_to_issue_txn',
+                edge_rule=RULE_ID_TRANSFER_ORDER_LINE_TO_ISSUE_TXN,
                 platform_ds=self.platform_ds,
                 derived_by='transfer_order_service')
         except InventoryError as e:

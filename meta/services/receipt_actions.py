@@ -22,6 +22,7 @@ import logging
 from typing import Any, Dict, List
 
 from meta.core.tenant_sql_guard import tenant_scoped_query
+from meta.generated.doc_flow_rules import RULE_ID_PO_SCHEDULE_TO_RECEIPT_LINE
 from meta.services.receipt_service import (
     ReceiptError,
     ReceiptService,
@@ -130,7 +131,7 @@ def _write_schedule_edges(service: ReceiptService, receipt_id: Any) -> None:
         [receipt_id])
     for row in rows:
         attach_edge(
-            service.ds, service.platform_ds, 'po_schedule_to_receipt_line',
+            service.ds, service.platform_ds, RULE_ID_PO_SCHEDULE_TO_RECEIPT_LINE,
             row['schedule_id'], row['id'],
             float(row.get('qty_received') or 0),
             target_item=str(row.get('id') or ''),

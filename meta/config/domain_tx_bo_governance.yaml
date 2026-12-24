@@ -61,8 +61,15 @@ state_machine:
   # 历史别名（M0 占位，保持空）
   state_constant_exemptions: []
 
-reversal: {}
-doc_flow: {}
+reversal:
+  # 仅编排器路径（不参与档位分派）的 doc_effect.reversal 对象（DTBO-05；带审批字段）
+  orchestrator_only:
+    - {object: "grir_accrual_run", owner: platform-governance, reason: "冲销由 schema doc_effect.reversal 声明驱动（order: declared + create_document 原语 grir_accrual_reversal_run），不参与档位分派", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M2-2026-12-24}
+    - {object: "rebate_accrual", owner: platform-governance, reason: "冲销由 rebate_actions:accrual_reverse_handler 实现（台账状态迁移，无库存边），doc_effect.reversal 仅作声明锚点，不参与档位分派", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M2-2026-12-24}
+    - {object: "rebate_settlement", owner: platform-governance, reason: "冲销由 rebate_actions:settlement_reverse_handler 实现并写 rebate_settlement_reversal 原语（无库存边），不参与档位分派", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M2-2026-12-24}
+doc_flow:
+  # 服务/核心层禁止输入转单规则 id 字面量（DTBO-06）；存量豁免（只减不增）
+  literal_rule_id_exemptions: []
 approval: {}
 pipeline:
   pending_services: []
