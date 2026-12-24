@@ -128,7 +128,6 @@ fields:
     description: 销售发票编号（按单据类型绑定的编号序列取号，生成后不可修改）
     semantics:
       meaning: 销售发票业务编号
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

@@ -131,7 +131,6 @@ fields:
     description: 类型唯一编码（同一 scope_bo + level 内唯一，如 TA / RE / STD）
     semantics:
       meaning: 类型业务编码（scope_bo + level 内唯一）
-      business_key: true
       immutable: true
       data_category: code
     ui:
@@ -161,7 +160,6 @@ fields:
     description: 消费方 BO 的 YAML id（如 sales_order），决定该类型属于哪个业务对象
     semantics:
       meaning: 类型的归属业务对象
-      business_key: true
       immutable: true
       data_category: code
       hint: 填 BO 的 YAML id，不填表名；创建后不可修改
@@ -187,7 +185,6 @@ fields:
         description: 行级身份（行类型 / 行项目类别）
     semantics:
       meaning: 类型层级
-      business_key: true
       immutable: true
       filterable: true
       filter_type: enum

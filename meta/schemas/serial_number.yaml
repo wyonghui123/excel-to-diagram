@@ -21,6 +21,7 @@ display_name_field: serial_no
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [serial_no]
   meaning: 序列号
   category: core_entity
   aliases:
@@ -90,7 +91,6 @@ fields:
     description: 序列号；同一物料同一组织内唯一
     semantics:
       meaning: 序列号业务标识
-      business_key: true
       data_category: code
       searchable: true
     ui:

@@ -50,6 +50,7 @@ audit:
       - updated_at
 
 semantics:
+  business_key: [fulfillment_line_no]
   meaning: 履约行
   category: business_document_line
   aliases:
@@ -97,7 +98,6 @@ fields:
     description: 履约行编号（同履约单内唯一，生成后不可修改）
     semantics:
       meaning: 履约行业务编号
-      business_key: true
       readonly_always: true
       immutable: true
       data_category: code

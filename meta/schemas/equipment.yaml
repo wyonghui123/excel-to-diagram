@@ -91,7 +91,6 @@ fields:
     semantics:
       cde: true
       meaning: 设备业务标识
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

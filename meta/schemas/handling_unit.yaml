@@ -27,6 +27,7 @@ authorization:
     delete: handling_unit:delete
 
 semantics:
+  business_key: [hu_no]
   meaning: 包装容器
   category: business_object  # [p2 B9.3 2026-12-16] 生命周期对象，非纯启停主数据
   aliases:
@@ -100,7 +101,6 @@ fields:
     description: 容器号；可放 SSCC-18（18 位纯数字时校验 GS1 校验位）
     semantics:
       meaning: 容器业务标识
-      business_key: true
       data_category: code
       searchable: true
       immutable: true

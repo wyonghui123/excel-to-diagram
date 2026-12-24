@@ -84,7 +84,6 @@ fields:
     description: 文档类型唯一编码（小写蛇形，如 employment_certificate）
     semantics:
       meaning: 文档类型业务编码；全系统引用此值
-      business_key: true
       immutable: true
       data_category: code
     ui:

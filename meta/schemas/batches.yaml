@@ -27,6 +27,7 @@ display_name_field: batch_no
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [batch_no]
   meaning: 批次
   category: business_object  # [p2 B9.3 2026-12-16] 生命周期对象，非纯启停主数据
   aliases:
@@ -91,7 +92,6 @@ fields:
     description: 批次号；同一物料同一组织内唯一
     semantics:
       meaning: 批次业务标识
-      business_key: true
       data_category: code
       searchable: true
     ui:

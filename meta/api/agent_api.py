@@ -183,7 +183,7 @@ def get_object_context(object_type: str):
             'unique': field.unique,
             'semantics': {
                 'meaning': field.semantics.meaning,
-                'business_key': field.semantics.business_key,
+                'business_key': obj.is_business_key_field(field),
                 'display_name': field.semantics.display_name,
                 'category': field.semantics.category,
                 'hierarchy_level': field.semantics.hierarchy_level,

@@ -19,6 +19,7 @@ display_name_field: downtime_no
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [downtime_no]
   meaning: 设备停机事件
   category: transactional
   aliases:
@@ -72,7 +73,6 @@ fields:
     description: 停机业务编号（EQUIPMENT_DOWNTIME_NO 序列生成，创建后不可修改）
     semantics:
       meaning: 停机业务标识
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

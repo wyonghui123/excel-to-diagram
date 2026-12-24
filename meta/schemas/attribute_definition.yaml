@@ -97,7 +97,6 @@ fields:
     description: 属性业务编码（小写蛇形，如 paint_color / shelf_life_days）；与 tenant_id 组成业务键
     semantics:
       meaning: 属性稳定标识，值表按此编码定位定义
-      business_key: true
       immutable: true
       data_category: code
     ui:

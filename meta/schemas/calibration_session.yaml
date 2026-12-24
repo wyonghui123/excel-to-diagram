@@ -11,6 +11,7 @@ tenancy: tenant
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [session_no]
   meaning: 校准场次
   category: business_object
   aliases: [校准场次, calibration session]
@@ -58,7 +59,6 @@ fields:
     semantics:
       meaning: 场次编号
       display_name: true
-      business_key: true
       readonly_always: true
     ui:
       widget: input

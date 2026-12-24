@@ -13,6 +13,7 @@ tenancy: tenant
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [goal_no]
   meaning: 目标
   category: business_object
   aliases: [目标, 绩效目标, goal]
@@ -65,7 +66,6 @@ fields:
     semantics:
       meaning: 目标编号
       display_name: true
-      business_key: true
       readonly_always: true
     ui:
       widget: input

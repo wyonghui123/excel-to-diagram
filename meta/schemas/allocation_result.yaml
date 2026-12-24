@@ -109,7 +109,6 @@ fields:
     description: 分摊结果唯一编码（AR_ 前缀 + 16 位 hex）
     semantics:
       meaning: 分摊结果业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

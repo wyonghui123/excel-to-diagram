@@ -13,6 +13,7 @@ display_name_field: name
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 合规定义
   category: core_entity
   aliases:
@@ -61,7 +62,6 @@ fields:
     description: 合规业务编码（全局唯一；事实表 / 要求表按此编码引用）
     semantics:
       meaning: 合规业务代码
-      business_key: true
       data_category: code
       searchable: true
     ui:

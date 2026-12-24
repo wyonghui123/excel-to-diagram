@@ -16,6 +16,7 @@ bo_category: configuration
 bo_sub_category: customizing
 
 semantics:
+  business_key: [menu_code]
   category: security_entity
 
 fields:
@@ -34,7 +35,6 @@ fields:
     unique: true
     max_length: 200
     semantics:
-      business_key: true
 
   - id: menu_name
     name: 菜单名称

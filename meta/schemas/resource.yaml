@@ -20,6 +20,7 @@ display_name_field: name
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 资源主体
   category: core_entity
   aliases:
@@ -124,7 +125,6 @@ fields:
     semantics:
       cde: true
       meaning: 资源业务代码
-      business_key: true
       pattern: "^[A-Z][A-Z0-9_]*$"
       data_category: code
       searchable: true

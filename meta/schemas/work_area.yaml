@@ -80,7 +80,6 @@ fields:
     description: 仓内唯一编码（如 PICK_A / PUTAWAY_MAIN）
     semantics:
       meaning: 作业区业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

@@ -111,7 +111,7 @@ cascade_select:
   filter_by: target_service_module_id
 semantics:
   meaning: 业务对象之间的关联关系
-  business_key: false
+  business_key: [version_id, code]
   display_name: true
   category: relationship
   # [R-MM-01 §3.2] 关联语义类型（五枚举：association/hierarchy/reference/master_detail/derived）
@@ -435,8 +435,8 @@ fields:
   type: string
   description: 所属版本编码
   semantics:
-    meaning: 版本编码，用于跨环境数据迁移
     business_key: true
+    meaning: 版本编码，用于跨环境数据迁移
     import_order: 1
     virtual: true
     export_visible: false
@@ -1045,7 +1045,6 @@ fields:
     visible: true
   semantics:
     meaning: 关系实例的业务编码
-    business_key: true
     data_category: code
     immutable: true
     import_visible: true

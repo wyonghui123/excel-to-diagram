@@ -68,7 +68,6 @@ fields:
     semantics:
       meaning: 流程业务编号
       readonly_always: true
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

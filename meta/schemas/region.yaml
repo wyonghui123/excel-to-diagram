@@ -98,7 +98,6 @@ fields:
     description: 区划唯一代码（国家层=ISO 3166-1 alpha-2；国内=GB/T 2260 六位码）
     semantics:
       meaning: 区划业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

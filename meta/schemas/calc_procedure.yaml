@@ -98,7 +98,6 @@ fields:
     description: 过程唯一编码（如 PROC_SALES_STD）
     semantics:
       meaning: 过程业务编码；calc_result.process_code 引用它
-      business_key: true
       immutable: true
       data_category: code
     ui:

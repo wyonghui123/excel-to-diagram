@@ -87,7 +87,6 @@ fields:
     description: 校准记录编号（EQP_CAL 序列生成，创建后不可修改）
     semantics:
       meaning: 校准记录业务标识
-      business_key: true
       immutable: true
       readonly_always: true
       data_category: code

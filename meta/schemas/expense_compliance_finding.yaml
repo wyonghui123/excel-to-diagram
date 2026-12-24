@@ -20,6 +20,7 @@ authorization:
     resolve: expense_compliance_finding:resolve
 
 semantics:
+  business_key: [finding_code]
   meaning: 合规发现
   category: business_document_line
   aliases:
@@ -188,7 +189,6 @@ fields:
     description: 幂等键组成（同 claim/line/rule 下唯一）
     semantics:
       meaning: 发现编码
-      business_key: true
       data_category: code
     ui:
       widget: input

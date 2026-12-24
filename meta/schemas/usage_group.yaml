@@ -81,7 +81,6 @@ fields:
     description: 条件更新组唯一编码
     semantics:
       meaning: 条件更新组业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

@@ -85,7 +85,6 @@ fields:
     description: 排斥组唯一编码
     semantics:
       meaning: 排斥组业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

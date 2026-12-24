@@ -14,6 +14,7 @@ display_name_field: name
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 资质定义
   category: core_entity
   aliases:
@@ -63,7 +64,6 @@ fields:
     description: 资质编码（全局唯一；requirement / holding 按此编码引用）
     semantics:
       meaning: 资质业务代码
-      business_key: true
       data_category: code
       searchable: true
     ui:

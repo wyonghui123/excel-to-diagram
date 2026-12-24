@@ -637,8 +637,7 @@ class ViewConfigService:
                         col.immutable = True
                     
                     # 添加字段级别的 immutable 信息（从 semantics 中提取）
-                    from meta.core.identity_contract import field_is_business_key
-                    col.business_key = field_is_business_key(field)
+                    col.business_key = meta_object.is_business_key_field(field)
                     semantics = getattr(field, 'semantics', None)
                     if semantics:
                         if isinstance(semantics, dict):

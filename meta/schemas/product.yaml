@@ -348,7 +348,6 @@ fields:
     description: 产品线编码，用于唯一标识产品线
     semantics:
       meaning: 产品线的业务编码
-      business_key: true
       display_name: true
       immutable: true
       pattern: "^[A-Z][A-Z0-9_]*$"

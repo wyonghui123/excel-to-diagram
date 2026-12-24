@@ -65,7 +65,7 @@ def _write_style_slot(cell, slot: int, index: int) -> None:
 
 class SheetWriterMixin:
 
-    def _classify_field(self, field) -> str:
+    def _classify_field(self, field, meta_obj=None) -> str:
         """对单个字段进行导出分类（与主导出保持一致）
 
         返回值：
@@ -87,7 +87,8 @@ class SheetWriterMixin:
         if getattr(field.semantics, 'parent_key_display', False):
             return 'fk_display_code'
 
-        if getattr(field.semantics, 'business_key', False):
+        if meta_obj.is_business_key_field(field) if meta_obj is not None \
+                else getattr(field.semantics, 'business_key', False):
             return 'create_required'
 
         if (field.required or getattr(field.semantics, 'mandatory', False)) and \
@@ -206,7 +207,7 @@ class SheetWriterMixin:
         # - counting 列 (computed=True, virtual) 排到最后
         # 这样 child_count 等统计列不会挤在中间, 让 sheet 更符合用户预期
         export_fields.sort(key=lambda f: (
-            0 if getattr(f.semantics, 'business_key', False) else 1,
+            0 if child_meta.is_business_key_field(f) else 1,
             f.semantics.import_order if f.semantics.import_order is not None else 999,
             # [BUG-V024] counting 列排最后 (computed=True && storage=virtual)
             1 if (getattr(f, 'computed', False) and f.storage.value == 'virtual') else 0,
@@ -243,7 +244,7 @@ class SheetWriterMixin:
 
         field_ids = [f.id for f in export_fields]
         field_classifications = {
-            f.id: self._classify_field(f) for f in export_fields
+            f.id: self._classify_field(f, child_meta) for f in export_fields
         }
         enum_validations = {}
         value_help_map = {}
@@ -285,7 +286,7 @@ class SheetWriterMixin:
                 cell.comment = _make_header_comment(READONLY_SYSTEM_COMMENT)
                 comment_parts = None
             elif classification == 'create_required':
-                if getattr(f.semantics, 'business_key', False):
+                if child_meta.is_business_key_field(f):
                     comment_parts.append("【业务关键字】新增必填，编辑时只读")
                 else:
                     comment_parts.append("【必填】")

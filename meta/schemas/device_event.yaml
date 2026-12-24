@@ -71,7 +71,6 @@ fields:
     description: 外部事件唯一 ID（网关生成）；与连接组合唯一
     semantics:
       meaning: 外部事件唯一标识
-      business_key: true
       data_category: code
       searchable: true
     ui:
@@ -87,7 +86,6 @@ fields:
     description: 来源集成连接
     semantics:
       meaning: 集成连接引用
-      business_key: true
       display:
         type: association
         target_type: integration_connection

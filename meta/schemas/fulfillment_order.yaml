@@ -101,7 +101,6 @@ fields:
     description: 履约单编号（业务键，格式 FO-<yyyyMM>-<seq>，生成后不可修改）
     semantics:
       meaning: 履约单业务编号
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

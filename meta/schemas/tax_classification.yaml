@@ -94,7 +94,6 @@ fields:
     description: 税务分类业务编码（如 VAT_STD_CUST）
     semantics:
       meaning: 税务分类业务编码；与 applicable_to 组成业务键
-      business_key: true
       immutable: true
       data_category: code
     ui:
@@ -136,7 +135,6 @@ fields:
         description: 适用于物料主数据，用于推导物料默认税码
     semantics:
       meaning: 分类适用的对象类型
-      business_key: true
       immutable: true
       filterable: true
       filter_type: enum

@@ -208,7 +208,6 @@ fields:
     description: 事前申请单号（number_sequence REQ_STD）
     semantics:
       meaning: 事前申请单号
-      business_key: true
       readonly_always: true
       immutable: true
     ui:

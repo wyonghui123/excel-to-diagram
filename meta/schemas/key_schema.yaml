@@ -108,7 +108,6 @@ fields:
     description: 匹配键唯一编码（如 KEY_CUSTOMER_MATERIAL）
     semantics:
       meaning: 匹配键业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

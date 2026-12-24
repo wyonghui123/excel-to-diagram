@@ -24,6 +24,7 @@ seeds:
     - skill:read
 
 semantics:
+  business_key: [code]
   meaning: 技能主数据
   category: core_entity
   aliases:
@@ -95,7 +96,6 @@ fields:
     description: 技能编码（全局唯一）
     semantics:
       meaning: 技能业务代码
-      business_key: true
       pattern: "^[A-Z][A-Z0-9_]*$"
       data_category: code
       searchable: true

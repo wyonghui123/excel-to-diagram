@@ -1264,7 +1264,7 @@ def get_import_export_config(object_type):
                     "id": f.id,
                     "name": f.name,
                     "data_category": f.semantics.data_category,
-                    "business_key": getattr(f.semantics, 'business_key', False),
+                    "business_key": meta_obj.is_business_key_field(f),
                     "import_visible": f.semantics.import_visible,
                     "export_visible": f.semantics.export_visible,
                     "import_order": f.semantics.import_order

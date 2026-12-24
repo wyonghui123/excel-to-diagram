@@ -477,7 +477,6 @@ fields:
     description: 独立序列取号，发布后不可改
     semantics:
       meaning: 合同编号
-      business_key: true
       searchable: true
       data_category: code
     ui:

@@ -24,6 +24,7 @@ tenancy: tenant
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 薪资结果批次
   category: business_document
   aliases:
@@ -82,7 +83,6 @@ fields:
     description: 批次编码（租户内唯一，外部回传时由平台生成）
     semantics:
       meaning: 薪资结果批次编码
-      business_key: true
       data_category: code
       searchable: true
     ui:
@@ -189,7 +189,6 @@ fields:
     description: 外部系统批次号（与来源系统组合为幂等键）
     semantics:
       meaning: 外部薪资系统批次号
-      business_key: true
       data_category: code
       searchable: true
     ui:
@@ -550,6 +549,11 @@ fields:
     semantics:
       meaning: 记录更新时间
       audit_field: true
+
+alternative_keys:
+  - id: source_batch_key
+    fields: [source_system, source_batch_no]
+    unique: true
 
 indexes:
   - fields: [code]

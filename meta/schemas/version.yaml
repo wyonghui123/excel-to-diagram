@@ -252,8 +252,8 @@ fields:
     description: 所属产品编码
     snapshot_source: {object: product, field: code, via: product_code, sync: snapshot, invalidation: on_write}
     semantics:
-      meaning: 产品编码，用于跨环境数据迁移
       business_key: true
+      meaning: 产品编码，用于跨环境数据迁移
       import_order: 0
       virtual: true
       export_visible: false
@@ -325,7 +325,6 @@ fields:
     semantics:
       meaning: 版本的显示名称和业务键（产品内唯一）
       display_name: true
-      business_key: true
       immutable: true
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.\\-]*$"
       data_category: code

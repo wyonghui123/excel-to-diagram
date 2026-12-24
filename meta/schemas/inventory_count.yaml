@@ -165,7 +165,6 @@ fields:
     description: 盘点单号（CNT 序列：CNT-年月-6 位流水），生成后不可改
     semantics:
       meaning: 盘点单业务编号
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

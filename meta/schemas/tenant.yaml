@@ -81,7 +81,6 @@ fields:
     description: ULID，跨实例唯一身份；本地主键 id 仅在单实例内有效
     semantics:
       meaning: 跨实例唯一租户标识
-      business_key: true
       immutable: true
       data_category: code
 
@@ -96,7 +95,6 @@ fields:
     description: 租户唯一编码（platform / self / 客户编码）
     semantics:
       meaning: 租户业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

@@ -63,6 +63,7 @@ org_scope:
   write_check: true
 
 semantics:
+  business_key: [line_no]
   category: business_document_line
 
 fields:
@@ -124,7 +125,6 @@ fields:
     description: 行号（同单唯一，服务生成）
     semantics:
       meaning: 报价行号
-      business_key: true
       data_category: code
       searchable: true
     ui:

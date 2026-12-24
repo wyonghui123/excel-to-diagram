@@ -21,6 +21,7 @@ authorization:
     delete: expense_card_transaction:delete
 
 semantics:
+  business_key: [transaction_ref]
   meaning: 公司卡流水
   category: business_document
   aliases: [公司卡流水, 卡交易, Card Transaction]
@@ -181,7 +182,6 @@ fields:
     description: 外部流水号（与 provider 联合唯一）
     semantics:
       meaning: 外部流水号
-      business_key: true
       searchable: true
       immutable: true
     ui:

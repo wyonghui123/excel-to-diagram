@@ -21,6 +21,7 @@ import_export:
   export_enabled: false
 
 semantics:
+  business_key: [code]
   meaning: 测试用对象
   category: test
   custom:
@@ -73,7 +74,6 @@ fields:
     description: 测试对象编码
     semantics:
       meaning: 测试编码
-      business_key: true
       import_visible: true
       export_visible: true
 

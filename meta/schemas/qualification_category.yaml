@@ -75,7 +75,6 @@ fields:
     description: 资质品类唯一编码（租户内唯一）
     semantics:
       meaning: 资质品类业务代码
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

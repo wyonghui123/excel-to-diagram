@@ -25,6 +25,7 @@ display_name_field: name
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 批次选择策略
   category: business_config
   aliases:
@@ -79,7 +80,6 @@ fields:
     description: 策略编码；全局唯一
     semantics:
       meaning: 策略业务标识
-      business_key: true
       data_category: code
       searchable: true
     ui:

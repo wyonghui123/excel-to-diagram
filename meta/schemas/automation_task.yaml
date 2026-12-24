@@ -74,7 +74,6 @@ fields:
     description: 平台编号（AT-yyyyMMdd-00001），唯一且不可改
     semantics:
       meaning: 平台任务编号
-      business_key: true
       data_category: code
       searchable: true
     ui:

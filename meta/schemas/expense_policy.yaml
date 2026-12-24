@@ -115,7 +115,6 @@ fields:
     description: 费用政策唯一编码
     semantics:
       meaning: 费用政策业务代码
-      business_key: true
       data_category: code
       searchable: true
     ui:

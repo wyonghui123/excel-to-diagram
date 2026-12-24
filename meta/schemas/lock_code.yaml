@@ -72,7 +72,6 @@ fields:
     description: 锁定代码唯一编码（如 QUALITY / RECALL / CUSTOMER_HOLD）
     semantics:
       meaning: 锁定代码业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

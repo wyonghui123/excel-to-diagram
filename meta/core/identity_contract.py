@@ -299,6 +299,18 @@ def declaration_profile(target: Any) -> Dict[str, Any]:
     }
 
 
+def business_key_field_ids(target: Any) -> Tuple[str, ...]:
+    """业务键字段 id（单一 accessor）：canonical 顶层优先，无 canonical 时 legacy 兜底。
+
+    [W6 2026-12-24] 字段级 ``business_key`` 标记清零后，所有消费方（展示键/必填校验/
+    导入导出列序等）统一经本函数读取业务键字段集合，不再直读字段级布尔标记。
+    """
+    canonical = canonical_business_key(target)
+    if canonical:
+        return canonical
+    return legacy_field_business_key(target)
+
+
 # ── 身份组编译（policy 驱动；resolver 唯一输入）──────────────────────────────
 
 def _normalize_fields(field_map: Mapping[str, Any],

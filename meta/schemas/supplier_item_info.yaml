@@ -85,7 +85,6 @@ fields:
     description: 记录唯一编码（租户内唯一，如 SII_T10001_2001）
     semantics:
       meaning: 供应商物料信息业务编码
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

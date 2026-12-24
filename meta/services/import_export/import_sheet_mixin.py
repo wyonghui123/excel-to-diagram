@@ -153,7 +153,7 @@ class ImportSheetMixin:
                 code_field = None
                 name_field = None
                 for tf in target_fields:
-                    if getattr(tf.semantics, 'business_key', False) and not code_field:
+                    if target_meta.is_business_key_field(tf) and not code_field:
                         code_field = tf.db_column
                     if tf.id == 'name' and not name_field:
                         name_field = tf.db_column
@@ -606,7 +606,7 @@ class ImportSheetMixin:
         _bk_field_ids = []
         for _f in obj.fields:
             try:
-                if getattr(_f.semantics, 'business_key', False) and _f.storage.value != 'virtual':
+                if obj.is_business_key_field(_f) and _f.storage.value != 'virtual':
                     _bk_field_ids.append(_f.id)
             except Exception:
                 pass

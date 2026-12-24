@@ -198,7 +198,6 @@ fields:
     description: 交货单编号（业务键，按交付类型编号序列生成，生成后不可修改）
     semantics:
       meaning: 交货单业务编号
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

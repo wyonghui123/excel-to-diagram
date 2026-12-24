@@ -356,8 +356,8 @@ fields:
   description: 所属版本编码
   storage: virtual
   semantics:
-    meaning: 版本编码，用于跨环境数据迁移
     business_key: true
+    meaning: 版本编码，用于跨环境数据迁移
     import_order: 1
     virtual: true
     export_visible: false
@@ -505,7 +505,6 @@ fields:
   description: 子领域编码（预留）
   semantics:
     meaning: 子领域的唯一编码，预留字段
-    business_key: true
     immutable: true
     pattern: ^[A-Z][A-Z0-9_]*$
     examples:

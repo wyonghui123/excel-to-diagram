@@ -115,7 +115,6 @@ fields:
     description: ISO 4217 三字母币种代码（如 CNY / USD / JPY）
     semantics:
       meaning: ISO 4217 alpha-3 币种代码
-      business_key: true
       immutable: true
       data_category: code
     ui:

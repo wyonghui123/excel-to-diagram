@@ -103,7 +103,6 @@ fields:
     description: 行类型唯一编码（如 STD / SVC / RET / FOC / TXT）
     semantics:
       meaning: 行类型业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

@@ -260,8 +260,8 @@ def test_enum_type_id_business_key_not_skipped():
     dv = MetadataDrivenValidator(None)
     enum_meta = load_yaml_file(os.path.join(SCHEMA_DIR, "enum_type.yaml"))
     id_field = next(f for f in enum_meta.fields if f.id == "id")
-    assert getattr(id_field.semantics, "business_key", False) is True
-    assert dv._skip_field(id_field, "create") is False
+    assert enum_meta.is_business_key_field(id_field) is True
+    assert dv._skip_field(id_field, "create", enum_meta) is False
 
     annotation_meta = load_yaml_file(os.path.join(SCHEMA_DIR, "annotation.yaml"))
     plain_id = next(f for f in annotation_meta.fields if f.id == "id")

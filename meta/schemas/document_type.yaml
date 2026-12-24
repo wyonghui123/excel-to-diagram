@@ -100,7 +100,6 @@ fields:
     description: 单据类型唯一编码（如 OR / RE / CM / RUSH / internal_transfer）
     semantics:
       meaning: 单据类型业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

@@ -61,6 +61,7 @@ audit:
     enabled: true
 
 semantics:
+  business_key: [effective_from]
   category: core_entity
 
 fields:
@@ -122,7 +123,6 @@ fields:
     description: 税率生效起始日（含当日；YYYY-MM-DD）
     semantics:
       meaning: 区间起点（含）
-      business_key: true
       immutable: true
       filterable: true
       filter_type: date

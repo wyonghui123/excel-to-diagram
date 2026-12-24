@@ -27,6 +27,7 @@ numbering:
   pattern: 'PT-{DATE:yyyymm}-{SEQ:6}'
 
 semantics:
+  business_key: [permit_no]
   meaning: 工作许可
   category: business_document_line
   aliases:
@@ -97,7 +98,6 @@ fields:
     description: 许可编号（平台取号 PT-<yyyyMM>-<seq>，生成后不可修改）
     semantics:
       meaning: 许可业务编号
-      business_key: true
       immutable: true
       readonly_always: true
       data_category: code

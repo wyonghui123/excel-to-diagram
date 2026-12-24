@@ -19,6 +19,7 @@ display_name_field: employee_id
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [effective_from]
   meaning: 考勤组成员或适用范围
   category: core_entity
   aliases:
@@ -215,7 +216,6 @@ fields:
     description: 生效起始日（含）
     semantics:
       meaning: 生效起始日期
-      business_key: true
     ui:
       widget: date
       fieldGroup: 有效期

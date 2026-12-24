@@ -63,7 +63,6 @@ fields:
     description: 资格编号
     semantics:
       meaning: 资格编号
-      business_key: true
       filterable: true
       filter_type: text
       filter_label: 资格编号

@@ -1700,23 +1700,43 @@ class MetaObject:
     
     def get_business_key_field(self) -> Optional[MetaField]:
         """获取业务标识字段（deprecated: 仅返回第一个，请用 get_business_key_fields）"""
-        for f in self.fields:
-            if f.semantics.business_key:
-                return f
-        return None
+        fields = self.get_business_key_fields()
+        return fields[0] if fields else None
 
     def get_business_key_fields(self) -> list:
         """[FR-011] 获取所有业务键字段（支持组合键）
 
-        返回所有 business_key=True 且非 virtual 的字段列表。
+        [W6 2026-12-24] 单一事实：字段集合取自 canonical 顶层声明（无 canonical 时
+        legacy 字段级标记兜底），按声明顺序返回非 virtual 字段。
         替代 get_business_key_field()（只返回单个字段，不支持组合键）。
         """
-        return [
-            f for f in self.fields
-            if getattr(f.semantics, 'business_key', False)
-            and f.storage.value != 'virtual'
-            and not getattr(f.semantics, 'virtual', False)
-        ]
+        from meta.core.identity_contract import business_key_field_ids
+
+        ids = business_key_field_ids(self)
+        if not ids:
+            return []
+        field_map = {f.id: f for f in self.fields}
+        result = []
+        for field_id in ids:
+            field = field_map.get(field_id)
+            if field is None:
+                continue
+            if field.storage.value == 'virtual' or getattr(field.semantics, 'virtual', False):
+                continue
+            result.append(field)
+        return result
+
+    def is_business_key_field(self, field) -> bool:
+        """字段是否为业务键（单一 accessor：legacy 标记 或 canonical/legacy 业务键集合）。"""
+        if not isinstance(field, MetaField):
+            field = self.get_field(field)
+        if field is None:
+            return False
+        if getattr(field.semantics, 'business_key', False):
+            return True
+        from meta.core.identity_contract import business_key_field_ids
+
+        return field.id in set(business_key_field_ids(self))
     
     def get_display_name_field(self) -> Optional[MetaField]:
         """获取显示名称字段"""

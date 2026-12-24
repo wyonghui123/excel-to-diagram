@@ -99,7 +99,6 @@ fields:
     description: 规则唯一编码（如 PD_STD / PD_EAST_CONTRACT）
     semantics:
       meaning: 定价确定规则业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

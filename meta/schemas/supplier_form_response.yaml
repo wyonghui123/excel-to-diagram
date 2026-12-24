@@ -107,7 +107,6 @@ fields:
     description: 应答编号
     semantics:
       meaning: 应答编号
-      business_key: true
       filterable: true
       filter_type: text
       filter_label: 应答编号

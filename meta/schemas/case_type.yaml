@@ -64,7 +64,6 @@ fields:
     description: 类型唯一编码（如 DELIVERY_DISCREPANCY）
     semantics:
       meaning: 案例类型业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

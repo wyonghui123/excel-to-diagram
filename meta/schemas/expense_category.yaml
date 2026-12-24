@@ -78,7 +78,6 @@ fields:
     description: 费用类别唯一编码（如 TRAVEL_AIR）
     semantics:
       meaning: 费用类别业务代码
-      business_key: true
       data_category: code
       searchable: true
     ui:

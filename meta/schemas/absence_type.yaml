@@ -21,6 +21,7 @@ display_name_field: name
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 假期类型
   category: core_entity
   aliases:
@@ -82,7 +83,6 @@ fields:
     description: 假期类型编码（租户内唯一）
     semantics:
       meaning: 假期类型业务代码
-      business_key: true
       data_category: code
       searchable: true
     ui:

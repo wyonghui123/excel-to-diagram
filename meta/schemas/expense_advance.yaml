@@ -220,7 +220,6 @@ fields:
     description: 预支单号（number_sequence ADV_STD）
     semantics:
       meaning: 预支单号
-      business_key: true
       readonly_always: true
       immutable: true
     ui:

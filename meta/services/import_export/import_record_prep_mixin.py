@@ -223,7 +223,7 @@ class ImportRecordPrepMixin:
                 continue
 
             # 业务键字段始终保留（用于定位记录）
-            is_bk = getattr(field.semantics, 'business_key', False)
+            is_bk = meta_obj.is_business_key_field(field)
             # FK 解析来源字段同样必须保留（即使 ui.editable=false / virtual）
             is_resolve_source = field_id in resolve_from_sources
             is_parent_key = getattr(field.semantics, 'parent_key', False)
@@ -263,14 +263,12 @@ class ImportRecordPrepMixin:
             #   之前的修复 (v1.2.18j) 只在 virtual 字段处理时考虑 resolve_from_source
             #   这里对 immutable + stored 的 resolve_from_source 也要保留
             if is_update and getattr(field.semantics, 'immutable', False):
-                is_bk = getattr(field.semantics, 'business_key', False)
                 if not is_bk and not is_parent_key and not is_resolve_source:
                     continue
 
             # 删除模式下，非 business_key 的 immutable 字段也忽略
             # [FIX v2.1.10] resolve_from_source 字段（如 source_code）在删除模式下也需要保留（用于定位记录）
             if operation_mode in ["删除", "delete", "Delete"] and getattr(field.semantics, 'immutable', False):
-                is_bk = getattr(field.semantics, 'business_key', False)
                 if not is_bk and not is_resolve_source:
                     continue
 
@@ -278,6 +276,8 @@ class ImportRecordPrepMixin:
         
         return filtered
     
-    def _is_business_key(self, field) -> bool:
-        """判断字段是否为业务键"""
+    def _is_business_key(self, field, meta_obj=None) -> bool:
+        """判断字段是否为业务键（[W6] canonical 优先 / legacy 兜底）。"""
+        if meta_obj is not None and hasattr(meta_obj, 'is_business_key_field'):
+            return meta_obj.is_business_key_field(field)
         return hasattr(field.semantics, 'business_key') and field.semantics.business_key is True

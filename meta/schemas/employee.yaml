@@ -53,6 +53,7 @@ parity_registry:
     severity: error
 
 semantics:
+  business_key: [employee_no]
   meaning: 雇佣关系（薄员工主数据）
   category: business_object  # [p2 B9.3 2026-12-16] 生命周期对象，非纯启停主数据
   aliases:
@@ -118,7 +119,6 @@ fields:
     semantics:
       cde: true
       meaning: 工号
-      business_key: true
       searchable: true
     ui:
       widget: input

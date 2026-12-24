@@ -89,7 +89,6 @@ fields:
     description: 付款条件唯一编码（如 NET30 / 2-10-NET30 / M30）
     semantics:
       meaning: 付款条件业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

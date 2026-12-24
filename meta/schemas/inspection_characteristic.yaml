@@ -90,7 +90,6 @@ fields:
     description: 检验项唯一编码（全局唯一；被引用后不可改）
     semantics:
       meaning: 检验项业务编码
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

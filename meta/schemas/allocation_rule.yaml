@@ -90,7 +90,6 @@ fields:
     description: 分摊规则唯一编码
     semantics:
       meaning: 分摊规则业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

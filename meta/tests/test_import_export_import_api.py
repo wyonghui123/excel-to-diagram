@@ -51,7 +51,7 @@ class TestBusinessKeyContext:
         domain = registry.get('domain')
         assert domain is not None, "domain not found in registry"
 
-        bk_fields = [f for f in domain.fields if getattr(f.semantics, 'business_key', False)]
+        bk_fields = [f for f in domain.fields if domain.is_business_key_field(f)]
         bk_fields.sort(key=lambda f: f.semantics.import_order if f.semantics.import_order is not None else 999)
 
         field_ids = [f.id for f in bk_fields]
@@ -347,7 +347,7 @@ class TestFieldControlModel:
         assert domain is not None, "domain not found in registry"
         code_field = domain.get_field('code')
         
-        assert getattr(code_field.semantics, 'business_key', False)
+        assert domain.is_business_key_field(code_field)
         assert getattr(code_field.semantics, 'immutable', False)
         print("[PASS] domain.code is immutable")
 
@@ -555,7 +555,7 @@ class TestFieldControlModel:
         # 验证 domain 的 code 是真正的导入业务关键字（不是 virtual）
         code_field = domain.get_field('code')
         assert code_field is not None, "field not found on domain"
-        assert getattr(code_field.semantics, 'business_key', False)
+        assert domain.is_business_key_field(code_field)
         is_virtual = code_field.storage.value == 'virtual' or getattr(code_field.semantics, 'virtual', False)
         assert not is_virtual
         assert getattr(code_field.semantics, 'import_visible', True)

@@ -149,7 +149,7 @@ class TestFieldControlsConfig:
                 break
         
         assert code_field is not None, "code field not found"
-        assert code_field.semantics.business_key == True, \
-            "code should have business_key=True"
+        assert bo_meta.is_business_key_field(code_field) is True, \
+            "code should be an identity business key field"
         assert code_field.semantics.immutable == True, \
             "code should have immutable=True"

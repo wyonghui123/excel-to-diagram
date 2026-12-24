@@ -110,21 +110,22 @@ def repo_review():
 
 
 def test_real_repo_review_baseline_numbers(repo_review):
+    """[W6 收敛 2026-12-24] field-only / 镜像清零后的仓库实况审视基线。"""
     assert repo_review['policy_version'] == 1
     decl = repo_review['summary']['declarations']
     assert decl['tenant_non_view_tables'] == 546
-    assert decl['canonical_declared'] == 219
-    assert decl['top_only'] == 112
-    assert decl['legacy_mirror'] == 96
-    assert decl['field_only'] == 57
-    assert decl['alt_only'] == 1
+    assert decl['canonical_declared'] == 277
+    assert decl['top_only'] == 235
+    assert decl['legacy_mirror'] == 0
+    assert decl['field_only'] == 0
+    assert decl['alt_only'] == 2
     assert decl['conflict_only'] == 0
     assert decl['no_declaration'] == 267
     assert repo_review['summary']['consistency']['gap'] == 0
     assert repo_review['baseline']['present'] is True
     assert repo_review['baseline']['issues'] == []
     assert repo_review['ratchet_issues'] == []
-    assert repo_review['summary']['statuses'].get('waived') == 2
+    assert repo_review['summary']['statuses'].get('waived', 0) == 0
 
 
 def test_real_repo_gate_ok():
@@ -132,7 +133,8 @@ def test_real_repo_gate_ok():
     assert result['ok'] is True, result.get('errors')
     bm6 = result['bm6']
     assert bm6['N2_identity_coverage']['consistency_gap'] == 0
-    assert bm6['N3_legacy_convergence']['field_only_remaining'] == 57
+    assert bm6['N3_legacy_convergence']['field_only_remaining'] == 0
+    assert bm6['N3_legacy_convergence']['legacy_mirror_remaining'] == 0
 
 
 def test_real_repo_legacy_baseline_has_required_metadata():
@@ -141,8 +143,8 @@ def test_real_repo_legacy_baseline_has_required_metadata():
     raw = baseline['raw']
     for key in ('owner', 'approved_by', 'decision_ref', 'expires_on'):
         assert isinstance(raw.get(key), str) and raw[key].strip()
-    assert len(baseline['sections']['field_only']) == 57
-    assert len(baseline['sections']['legacy_mirror']) == 96
+    assert baseline['sections']['field_only'] == []
+    assert baseline['sections']['legacy_mirror'] == []
 
 
 def test_w5_rule_hit_log_identity_aligned(repo_review):
@@ -165,12 +167,28 @@ def test_w5_mdl06_exceptions_have_resolved_identity_groups(repo_review):
 
 
 def test_w5_waived_objects_visible_in_review(repo_review):
+    """[W6] 原 W5 两张多独立唯一键豁免对象已拆 canonical/alt，waiver 清零。"""
     by_table = {item['table']: item for item in repo_review['objects']}
-    for table in ('attendance_shift_patterns', 'payroll_result_batches'):
-        obj = by_table[table]
-        field_check = _check_entry(obj, 'identity.field_legacy')
-        assert field_check['status'] == 'waived', (table, field_check)
-        assert obj['status'] == 'waived'
+    patterns = by_table['attendance_shift_patterns']
+    assert patterns['declarations']['canonical'] == ['group_id', 'code']
+    assert any(alt.get('fields') == ['anchor_date']
+               for alt in patterns['declarations']['alternative_keys'])
+    assert _check_entry(patterns, 'identity.field_legacy')['status'] == 'not_applicable'
+    assert patterns['status'] == 'pass'
+
+    payroll = by_table['payroll_result_batches']
+    assert payroll['declarations']['canonical'] == ['code']
+    assert any(alt.get('fields') == ['source_system', 'source_batch_no']
+               for alt in payroll['declarations']['alternative_keys'])
+    assert _check_entry(payroll, 'identity.field_legacy')['status'] == 'not_applicable'
+    assert payroll['status'] == 'pass'
+    assert repo_review['summary']['statuses'].get('waived', 0) == 0
+
+
+def test_w6_no_field_level_business_key_markers_left():
+    """[W6] 单一事实：所有 schema 文档字段级 business_key 镜像清零（含视图/平台表）。"""
+    for _rel, doc in contract.iter_schema_documents(ROOT):
+        assert contract.legacy_field_business_key(doc) == (), _rel
 
 
 def test_legacy_baseline_meta_validation_blocks_gate(tmp_path):

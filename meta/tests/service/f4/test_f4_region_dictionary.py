@@ -104,7 +104,8 @@ class TestStructure:
         assert f['required'] is True
         assert f['unique'] is True
         assert f['max_length'] == 20
-        assert f['semantics'].get('business_key') is True
+        doc = _load_yaml()
+        assert 'code' in ((doc.get('semantics') or {}).get('business_key') or [])
 
     def test_no_key_template(self):
         """业务键=国标代码 ⇒ 不启用 key_template（设计 §3.1）"""

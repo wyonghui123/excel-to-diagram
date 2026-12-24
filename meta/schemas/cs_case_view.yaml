@@ -257,7 +257,6 @@ fields:
     description: 来源 cases.case_no
     semantics:
       meaning: 案例编号
-      business_key: true
       filterable: true
       filter_type: string
       filter_label: 案例编号

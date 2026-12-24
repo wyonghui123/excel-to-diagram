@@ -31,6 +31,7 @@ deletion_policy:
   cascade_delete: []
 
 semantics:
+  business_key: [line_no]
   category: business_document_line
 
 fields:
@@ -70,7 +71,6 @@ fields:
     description: 单内行号（1..N，创建后不可修改）
     semantics:
       meaning: 变更单内明细序号
-      business_key: true
     ui:
       widget: number
       editable: false

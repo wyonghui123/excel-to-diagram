@@ -85,7 +85,6 @@ fields:
     description: 库位分类唯一编码（如 PICK_FACE / RESERVE / STAGING）
     semantics:
       meaning: 库位分类业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

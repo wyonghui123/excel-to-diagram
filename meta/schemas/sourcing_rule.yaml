@@ -84,7 +84,6 @@ fields:
     description: 供应来源规则唯一编码（字母开头，仅字母/数字/下划线，最长 50）
     semantics:
       meaning: 供应来源规则业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

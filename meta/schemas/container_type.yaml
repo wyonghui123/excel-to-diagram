@@ -78,7 +78,6 @@ fields:
     description: 容器类型唯一编码（如 PLT_1200 / CTN_S）
     semantics:
       meaning: 容器类型业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:
