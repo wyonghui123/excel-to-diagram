@@ -1,7 +1,7 @@
 # Spec：租户防线通用化到全部 BO 类型 + 身份声明单一事实审视
 
-> 状态：已实施（2026-12-24；§6 L1/L2a/L3a/L3b 已落地；§7 L2b 收敛方案待实施；§8 基础设施/能力通用性漏洞清单）
-> 变更：v3 增加 §7 L2b top-only 106 张收敛细化与 §8 基础设施与能力通用性漏洞（I1–I12）及优先级路线图
+> 状态：已实施（2026-12-24；§6 L1/L2a/L3a/L3b 已落地；§7 方案 M 已被 §9 方案 S 取代（不执行镜像）；§8 漏洞清单含 I1–I14；§9 为 SSOT 审视后的 L2b 修订方案）
+> 变更：v3 增加 §7 L2b 收敛细化与 §8 通用性漏洞（I1–I12）；v4（§9）按单一事实原则修订 L2b：取消 106 张字段镜像，改为 canonical 顶层声明直接进入 resolver，并补 I13/I14
 > 范围：MDL-06 去 `master_data_profile` 门槛（覆盖全部租户表 BO 类型）、顶层 `semantics.business_key` 声明形状 fail-closed、存量声明修复/审计例外、非主数据 BO（单据/行/配置）隔离矩阵测试；遗留治理：平台声明形状、真漂移、top-only ratchet、EnrichmentEngine 租户缓存隔离、取号/doc_flow 双租户矩阵
 > 上游：`spec-tenant-defense-hardening-2026-12-23.md`（WP1–WP6）、`spec-business-key-identity-2026-11-20/spec.md`
 > 不在范围：租户隔离运行期逻辑（WP1–WP6 已完成，不回退）、字段级/顶层业务键 165 处存量漂移的批量改写
@@ -164,6 +164,8 @@ python d:/filework/test.py --file meta/tests/service/tenant/test_tenant_guard_st
 
 ## 7. L2b 细化：top-only business_key 106 张收敛方案（待实施）
 
+> **⚠ v4 修订（见 §9）**：经单一事实（SSOT）审视，本节的“方案 M：把顶层键镜像为字段级 `business_key: true`”**不再执行**——它把同一身份键复制到两处声明，属双写，且 C 类需依赖 I3 索引修复。已裁定采用 §9 的**方案 S：canonical 顶层声明直接进入 `business_key_resolver`**，0 schema 镜像、106 条基线直接清零。本节保留为备选记录与数据画像依据。
+
 ### 7.1 现状画像（main `3d4c54ca`）
 
 | 维度 | 数值 | 说明 |
@@ -240,14 +242,98 @@ C 类 21 张：channel_order_ext、consignment_consumption、consignment_settlem
 | **I10** | 治理角色双轨：`master_data_profile`（120 主数据）与 `semantics.category`（全域 BO 归类）职责正交，N1–N8 适用矩阵未落地；MDL-05/07 仍绑定 master_data_profile，MDL-06 已通用；非 tenant 表只做形状不做一致性校验 | 跨 BO 类型治理要求靠零散 if/else，新类型需要到处加分支 | 规则拆两层：通用层（identity/tenancy 全对象）+ 适用矩阵层（policy 驱动主数据/交易/单据/配置）；统一收口到 `metadata_gate` 单一入口 | P1/P2 |
 | **I11** | 身份漂移无持续防护：L2a 3 处真漂移（device_event/measuring_point/type_definition）靠人工分析发现；MDL-06 目前不校验 top-level 与 resolver 组集合一致 | 任意 BO 修改字段级或顶层声明后可再次漂移而无人知 | 在 §7 收口时固化 MDL-06：已有运行期来源时顶层 `semantics.business_key` 集合必须等于 resolver 某个唯一组（含禁 tenant_id、字段存在/非 virtual；平台表同步校验） | P0 |
 | **I12** | 唯一约束冗余/覆盖无 lint：item_barcodes 等同时存在全局单列与门店复合唯一；C 类若不做 I3 会产生重复 `uidx_*`；无“同列集合唯一约束重复/未含 tenant_id 前导”检查 | 任何 BO 的 schema/DDL 可能积累冗余或漏租户前导的唯一约束 | schema 门禁增加唯一约束覆盖检查：重复列集合、tenant 表唯一约束必须含 tenant_id 前导、被更窄/更宽组支配提示 | P1 |
+| **I13** | 身份声明读取点分散：6 个非测试模块直接读原始 `semantics['business_key']`（`declarations.py`、`tm_masterdata_lint.py`、`rule_model_audit.py`、`customizing_package.py`、`view_config_service.py`、`audit_api.py`），解析口径各写一套 | 每个消费方都可能对同一键产生不同解释（布尔/列表/空值），新 BO/新工具重复复制解析 | 单一 accessor（`identity_declaration` / meta-model 描述符）返回规范化的 canonical 键组 + shape 校验，所有消费方（lint/audit/package/view/registry/manifest）必须经它读取；grep 门禁禁止 raw `semantics.get('business_key')` | P0 |
+| **I14** | 身份语义混用：`import_export.conflict_key` 被 resolver 当第三类身份来源；`field.semantics.business_key` 实质是 canonical 顶层声明的第二份镜像（96 张 top+field 并存，1 张不相等 contract_clause 被 alt 支配消解） | 一个键最多四处声明（top/field/alt/conflict），职责不清；后续任何 BO 改一处就会漂移 | 职责拆分：canonical 顶层 `semantics.business_key` = 唯一业务身份声明；`alternative_keys` = 额外命名键（同源解析）；field 级标志降级 legacy 兼容（仅无 canonical 时兜底）；`conflict_key` 限定导入冲突策略、不再产出身份组（数据证明 conflict-only=0，零损失） | P0 |
 
 ### 8.1 路线图
 
-- **P0（L2b 前置 / 收口必做）**：I1 声明形状校验前移到 loader；I3 统一唯一索引推导；I11 一致性 lint 固化；I4 租户执行边界代理（与安全直接相关，优先于一般功能）。
+- **P0（L2b 方案 S 前置 / 收口必做）**：I1 声明形状校验前移到 loader；I13 身份声明单一 accessor；I14 身份语义职责拆分（canonical 顶层进 resolver、conflict_key 降级）；I3 唯一索引推导统一（输入改为 canonical 组 + 声明索引 + field.unique）；I4 租户执行边界代理；I11 一致性 lint 固化。
 - **P1（下一批通用能力）**：I2 identity groups 表达、I5 TenantScopedCache、I6 平台模板租户统一、I7 视图租户 lint、I8 例外/基线统一注册、I10 规则分层、I12 唯一约束覆盖 lint。
 - **P2（规模化）**：I9 元数据驱动隔离矩阵生成器；I10 适用矩阵 policy 落地（与 `spec-masterdata-business-ssot-2026-12-24.md` BM-6 规范审视对接）。
 
 ### 8.2 与既有规格的关系
 
-- 本条不新增运行期第二真源：仍以 `business_key_resolver` 为唯一运行期裁决、顶层声明为声明层；I1/I3/I11 只是把“声明 → 索引 → 校验”收敛为一处定义。
+- 本条不新增运行期第二真源：仍以 `business_key_resolver` 为唯一运行期裁决、顶层声明为**唯一业务身份声明**（§9 修订后：resolver 直接消费顶层声明；字段级标志仅 legacy 兼容）；I1/I3/I11/I13/I14 是把“声明 → 解析 → 索引 → 校验”收敛为一处定义。
 - I4/I5/I6/I7 属租户隔离能力增强，不回退 `spec-tenant-defense-hardening-2026-12-23.md` WP1–WP6；涉及 BO 类型适用矩阵部分与 MDM-Biz BM-6 对齐。
+
+---
+
+## 9. 单一事实（SSOT）审视与 L2b 方案修订（v4，2026-12-24）
+
+### 9.1 审视原则（四条）
+
+1. **一处声明**：同一身份事实只允许一个权威写入点；其他写法要么是命名键补充（同样进入同源解析），要么降级为只读兼容并登记存量基线。
+2. **一处解析**：所有消费方经同一个 accessor / `business_key_resolver`，不允许任何工具或服务自行 `semantics.get('business_key')` 解析。
+3. **一处推导**：DDL 唯一索引与运行期唯一性校验都由同一份解析结果推导（`UniqueIndexPlanner`），DB 约束与预校验不各用一套规则。
+4. **一处治理**：例外/基线/测试矩阵/平台覆盖统一能力，不回写第二真源。
+
+### 9.2 数据事实（546 张租户非视图表，main `a19fdb9c` 实测）
+
+| 声明组合 | 数量 | 说明 |
+|---|---:|---|
+| 四者皆无（top/field/alt/conflict） | 267 | 多为行/辅表，无身份声明（符合预期） |
+| 仅顶层声明（top-only） | 112 | 106 基线 + 6 个 `MDL06_EXCEPTIONS`；DDL 全兜底 |
+| top + field（字段镜像） | 69 | 顶层与字段完全一致 |
+| top + field + alt | 10 | 含 contract_clause（top=alt 主键，field 为子集被支配消解） |
+| top + field + alt + ck | 1 | — |
+| top + field + ck | 16 | — |
+| top + ck（无 field） | 10 | — |
+| top + alt（无 field） | 1 | — |
+| **field-only**（无 top/alt/ck） | 57 | 仅字段级，属 legacy 兼容迁移对象 |
+| field + alt | 1 | — |
+| **alt-only**（无 top/field/ck） | 1 | `item_xref` |
+| **conflict-only** | **0** | 证明 `conflict_key` 从未单独承担身份来源，可安全降级为导入策略 |
+
+top+field 并存的 96 张中：95 张集合相等，1 张为 `contract_clause`（细分：top `[clause_code, version_no]` 与 alt 主键一致，field 仅 `clause_code` ⊂ top，支配消解后一致）。L2a 的 3 处真漂移已修复，本表无其他不一致。
+
+### 9.3 方案对比与裁定
+
+| 方案 | 做法 | 成本/风险 | SSOT 评价 | 裁定 |
+|---|---|---|---|---|
+| **方案 M**（原 §7） | 106 张表把顶层键镜像成 `field.semantics.business_key: true`（A 66 复合 + B 19 单字段 + C 21 显式单列唯一索引需先修 I3） | 106 文件改动 + C 类依赖 I3 + 字段布尔无法表达独立键（I2）；新增 1 个一致性 lint 保双写 | **双写**：同一事实两处声明，靠 lint 追一致性；长期维护成本高 | 备选，**不执行** |
+| **方案 S（采用）** | `business_key_resolver` 增加 canonical 来源：顶层 `semantics.business_key` 直接产出身份组；`field` 级仅在无 canonical 时兜底；`conflict_key` 退出身份裁决（只作导入策略）；loader 前置形状校验（I1）+ accessor 收敛（I13）+ 一致性 lint（I11） | 1 个解析模块 + loader + accessor + lint；**0 张 schema 镜像、0 DDL 改动**；106 top-only 自动成为运行期身份，基线清零 | **单一声明 + 单一解析**：顶层是唯一业务身份声明，其余降级/退出；歧义由支配消解 + 一致性 lint 兜底 | **采用** |
+
+方案 S 解析规则细化（写死在 `business_key_resolver` 文档与测试）：
+1. 组来源：`alternative_keys`（命名/查询键，`primary` 优先）+ canonical 顶层 `semantics.business_key`；`field.semantics.business_key` 仅当**该对象无 canonical 顶层声明**时作为 legacy 来源纳入；`import_export.conflict_key` 不进入身份组（改为 `import_conflict_key()` 显式 API 供导入服务消费）。
+2. 支配消解不变：若组 A ⊂ 组 B（真子集），丢弃 A；`contract_clause`（field 子集被 alt/top 支配）仍得到组合键。
+3. 组排序：resolver 主键 = `alternative_keys` 中 `primary` 组 > canonical 顶层组 > legacy 字段组；唯一性预校验/反查消费全部唯一组。
+4. 顶层键顺序保持声明顺序（不随 YAML 字段顺序变化）；字段存在/非 virtual/禁 `tenant_id` 由 loader（I1）与 MDL-06 双重校验。
+
+### 9.4 唯一真源矩阵（v4 目标态）
+
+| 主题 | 唯一真源 | 派生/只读 | 禁止 | 校验点 |
+|---|---|---|---|---|
+| 业务身份键声明 | 顶层 `semantics.business_key`（单/复合键列表，canonical） | registry manifest / 审阅报告 | 新表再写 field 级镜像、把 `tenant_id` 写进键、布尔形状 | loader(I1) + MDL-06 + I11 一致性 lint |
+| 额外命名键 | `alternative_keys`（同一解析器处理） | — | 与 canonical 冲突的独立语义 | `lint_metamodel.lint_business_keys` + resolver |
+| 导入冲突策略 | `import_export.conflict_key` | 导入服务 | 被 resolver 当身份来源 | resolver 单测 + 导入测试 |
+| 字段级 `business_key` | **legacy**（仅无 canonical 对象的兜底） | — | 新增/修改对象写入（存量 153 张：57 field-only + 96 镜像） | 新 legacy baseline（只减不增）+ 一致性 lint |
+| 身份解析 | `business_key_resolver` | 唯一性校验/反查/索引规划 | 任何模块自解析或直读 `semantics`（I13） | grep 门禁 + 单测 |
+| 唯一索引推导 | `UniqueIndexPlanner`（I3，输入 canonical/alt resolver 组 + 声明唯一索引 + field.unique） | `generated_schema.sql` / PG 快照 | rule_engine 与 resolver 各推导一套 | `sync_schema --check` + 唯一约束覆盖 lint(I12) |
+| 租户谓词/上下文 | `tenant_sql_guard` + 租户感知 Datasource 代理（I4） | — | 服务层直连 ds 裸 SQL | WP2 静态护栏（升级 AST）+ 运行时代理 |
+| 例外/基线 | 统一注册中心（I8） | 各规则只读引用 | 代码内字典/散落 JSON 新增 | `meta/governance/baseline.py` 校验（owner/expiry/审批/stale） |
+| 平台模板+租户覆盖 | 统一解析能力（I6，tenant 0 模板） | 各域配置 | 业务代码硬编码 tenant 1 回落 | lint + 双租户矩阵测试 |
+| 隔离测试矩阵 | 元数据驱动生成器（I9） | 手写补充用例 | 各域各自 SQLite fixture | 测试门禁 |
+
+### 9.5 修订后的 L2b 工作包（方案 S）
+
+| 工作包 | 内容 | 验收 |
+|---|---|---|
+| **W1（I1）** | `yaml_loader`/`declaration_schema` 前置 canonical `business_key` 形状校验：非空 `list[str]`、字段存在、非 virtual、禁 `tenant_id`；平台/租户/共享表同一规则 fail-closed；错误直接阻断加载 | 布尔/缺失字段/virtual/tenant_id 四类反例单测；全仓 schema 加载通过 |
+| **W2（I14）** | `business_key_resolver` 增加 canonical 来源与优先级/支配规则；`conflict_key` 退出身份组并提供 `import_conflict_key` API；field 级仅在无 canonical 时兜底；更新 resolver 文档/单测 | resolver 单测：canonical 组、alt+canonical 支配、legacy 兜底、conflict-only=0；受影响模块（validator/action_executor/import）回归 |
+| **W3（I13）** | 新增单一 accessor（如 `meta/core/identity_declaration.py`：`canonical_business_key(meta_object)` / `declared_identity_groups`），6 个 raw reader（declarations、tm_masterdata_lint、rule_model_audit、customizing_package、view_config_service、audit_api）全部改走 accessor；grep 门禁禁止 raw `semantics.get('business_key')` | 6 个消费方单测/快照一致；grep 门禁零 raw 读 |
+| **W4（I11 + 基线切换）** | MDL-06 固化一致性 lint：有运行期身份的表，canonical 顶层集合必须等于 resolver 某个唯一组；删除 `.business_key_top_only_baseline.json`（top-only 概念消失）；新增 legacy baseline（57 field-only + 96 镜像，或并入 I8 统一注册中心），只减不增；按域把 field-only 57 迁移到 canonical/alt | MDL-06 绿；legacy 基线 ≤153 且只减；后续提交新增“镜像”被拦 |
+| **W5（特例与残留）** | `rule_hit_log` 顶层改 `[trace_key, rule_id, rule_version]`（对齐 DDL 复合唯一）；`item_barcodes` 记录“全局 barcode 唯一 + 门店复合附加唯一”口径；`attendance_shift_patterns`/`payroll_result_batches` 独立键按 I2 处理（identity groups 或拆 `alternative_keys`）；`item_xref` 保留 alt-only；1:1 扩展表（asset/production/warehouse_task 的 `task_id`）及 store_profiles/location_fulfillment_profile/task_kind_profile 由域确认后接受 canonical 口径 | 特例清单逐条有结论/测试；无 schema 语义漂移 |
+
+### 9.6 风险、兼容与验收
+
+- **行为变化**：canonical 顶层进入 resolver 后，112 张 top-only（含 6 个 `MDL06_EXCEPTIONS`）在写入前获得租户内唯一预校验；106 张有等价 DB 唯一约束，结果一致；6 个例外表的行为需逐个验证（`cash_drawer_sessions` 仅 `(shift_id, opened_at)` 重复才拦、`store_shift_declarations` 同键、4 张主数据例外与既有服务校验一致，不产生误拒）。
+- **不破坏契约**：顶层已有 DDL 约束（MDL-06 保证 219/219 中除例外外全兜底）；方案 S 不改 schema/DDL，`sync_schema --check` 必须零 diff；`contract_clause` 支配消解结果不变。
+- **测试回归范围**：`business_key_resolver` 单测、`metadata_driven_validator`/`action_executor`/`import_export` 相关用例、6 个例外对象服务测试、transport/contract/retail/org/HR 域（top-only 集中区）抽样与全量受影响文件。
+- **回滚**：W1–W4 拆独立 commit；若 canonical 解析导致行为回归，可 revert W2 恢复三来源兼容，不影响 W1 形状校验与 W3 accessor。
+- **收口判定**：`.business_key_top_only_baseline.json` 不存在；MDL-06 通过且一致性 lint 全仓绿；legacy baseline 只减不增；`sync_schema --check` 一致；I13 grep 门禁零 raw 读取。
+
+### 9.7 与 §7/§8 的关系（文档自身 SSOT）
+
+- §7 方案 M 保留为“已评估未采用”历史记录，不再实施；所有实施项以 §9 + §8 的 I1/I3/I4/I11/I13/I14 为准。
+- I3 `UniqueIndexPlanner` 的 resolver 输入按 §9 规则改为 canonical/alt 组（不再含 conflict_key、不再以 field 级为唯一来源）。
+- I11 的一致性 lint 判定按 §9.6 改为“canonical 顶层集合 == resolver 某个唯一组（含 alt 支配后的组）”。
