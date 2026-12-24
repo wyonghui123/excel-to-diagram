@@ -2267,6 +2267,11 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/tools/test_transaction_meta_gate.py',
         'meta/tests/service/diagnose/test_diagnose_domain_list.py',
         'meta/tests/service/bo/test_bo_transaction_lock.py',
+        # P2 第九十一批 纳入（4）
+        'meta/tests/core/test_identity_contract.py',
+        'meta/tests/service/detail/test_detail_and_batch.py',
+        'meta/tests/declaration/test_item_location_alignment.py',
+        'meta/tests/service/quality/test_equipment_calibration.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -14508,6 +14513,18 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::test_migration_seeds_align_and_rollback'),
         'reason': '用例调用 v617.migrate/rollback(Path) 及 sqlite3 直连校验迁移库文件（迁移脚本 SQLite 路径专有）',
         'removal_phase': 'P2/M3：v617 迁移脚本改走 provider 后移除',
+    },
+    {
+        'test': ('meta/tests/declaration/test_item_location_alignment.py'
+                 '::test_audit_executor_is_readonly_parameterized_and_rejects_non_select'),
+        'reason': '用例自建 sqlite3 文件驱动 ilc.execute_audit/_query 验证只读语义（PG 模式禁止 sqlite3 连接）',
+        'removal_phase': 'P2/M3：ilc 审计执行器改走后端无关 provider 后移除',
+    },
+    {
+        'test': ('meta/tests/service/quality/test_equipment_calibration.py'
+                 '::test_v643_migration_idempotent_verify_rollback'),
+        'reason': '用例以临时 .db 文件调用 v643.migrate/rollback（迁移脚本 SQLite 文件路径专有）',
+        'removal_phase': 'P2/M3：v643 迁移脚本改走后端无关迁移入口后移除',
     },
 )
 

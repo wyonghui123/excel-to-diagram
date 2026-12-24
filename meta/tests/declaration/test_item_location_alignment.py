@@ -250,6 +250,10 @@ class _DS:
         self.rows = rows or {}
         self.calls = []
 
+    def execute(self, sql, params=()):
+        return types.SimpleNamespace(
+            fetchall=lambda: [('id', 0), ('tenant_id', 1)])
+
     def query(self, sql, params=()):
         self.calls.append((str(sql), list(params or ())))
         key = tuple(params or ())

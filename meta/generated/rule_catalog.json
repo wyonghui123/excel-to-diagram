@@ -7580,10 +7580,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "e23d8e14",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
       }
     },
     {
@@ -7615,10 +7615,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "e23d8e14",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
       }
     },
     {
@@ -7643,10 +7643,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "e23d8e14",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
       }
     },
     {
@@ -7677,10 +7677,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "e23d8e14",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
       }
     },
     {
@@ -14754,10 +14754,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
-        "date": "2026-12-23",
+        "commit": "e23d8e14",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
       }
     },
     {
@@ -14794,10 +14794,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
-        "date": "2026-12-23",
+        "commit": "e23d8e14",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
       }
     },
     {
@@ -15916,10 +15916,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "e23d8e14",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
       }
     },
     {
@@ -22994,10 +22994,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "e23d8e14",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
       }
     },
     {
@@ -25951,10 +25951,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "8ec39b6b",
-        "date": "2026-12-18",
+        "commit": "e23d8e14",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): 修复存量 schema 声明门禁与布尔字段命名违规"
+        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
       }
     },
     {
@@ -25991,10 +25991,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8ec39b6b",
-        "date": "2026-12-18",
+        "commit": "e23d8e14",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): 修复存量 schema 声明门禁与布尔字段命名违规"
+        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
       }
     },
     {
@@ -26031,10 +26031,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8ec39b6b",
-        "date": "2026-12-18",
+        "commit": "e23d8e14",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): 修复存量 schema 声明门禁与布尔字段命名违规"
+        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
       }
     },
     {
@@ -47447,10 +47447,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "2eb8dccb",
-        "date": "2026-12-15",
+        "commit": "e23d8e14",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): B0 修复序列号服务导入期元数据解析并补齐动作 reason"
+        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
       }
     },
     {
@@ -53432,10 +53432,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3f553f95",
-        "date": "2026-12-18",
+        "commit": "e23d8e14",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): add governance profiles, registry, MDM CDE/DQ and generated artifacts"
+        "subject": "refactor(meta): 收敛身份契约残留（13 例外与 2 条基线清零）"
       }
     },
     {
