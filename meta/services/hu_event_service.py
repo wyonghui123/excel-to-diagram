@@ -117,7 +117,8 @@ class HuEventService:
                 self.ds,
                 'SELECT id FROM %s WHERE hu_id = ? AND txn_type = ? '
                 'AND COALESCE(doc_type, %s) = COALESCE(?, %s) '
-                'AND COALESCE(doc_id, -1) = COALESCE(?, -1) '
+                "AND COALESCE(CAST(doc_id AS TEXT), '-1') = "
+                "COALESCE(CAST(? AS TEXT), '-1') "
                 'AND COALESCE(line_id, -1) = COALESCE(?, -1) '
                 'AND COALESCE(serial_id, -1) = COALESCE(?, -1)'
                 % (_tx_table(), "''", "''"),
@@ -134,7 +135,8 @@ class HuEventService:
                   payload.get('from_hu_id'), payload.get('to_hu_id'),
                   payload.get('from_location_id'),
                   payload.get('to_location_id'),
-                  doc_type, doc_id, line_id, txn_at,
+                  doc_type, (None if doc_id is None else str(doc_id)),
+                  line_id, txn_at,
                   payload.get('remark'), now_str()]
         if has_event_key:
             names.append('event_key')

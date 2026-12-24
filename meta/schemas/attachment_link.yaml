@@ -67,11 +67,12 @@ fields:
     ui: {widget: select, title: 关联对象类型, width: 140}
   - id: target_id
     name: 关联对象 ID
-    type: integer
+    type: string
     db_column: target_id
     required: true
+    max_length: 200
     semantics: {export_visible: false, import_visible: false, immutable: true, parent_key: true, import_order: 2}
-    ui: {widget: number, title: 关联对象 ID, width: 120}
+    ui: {widget: input, title: 关联对象 ID, width: 120}
   - id: link_role
     name: 链接角色
     type: string

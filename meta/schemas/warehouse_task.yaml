@@ -40,16 +40,16 @@ semantics:
 fields:
   - id: task_id
     name: 任务
-    type: integer
+    type: string
     db_column: task_id
     required: true
     unique: true
-    description: 主键，1:1 指向 task.id
+    description: 主键，1:1 指向 task.id（tasks.id 为 uuid hex）
     semantics:
       meaning: 任务主键（1:1）
       primary_key: true
     ui:
-      widget: number
+      widget: input
       fieldGroup: 基本信息
       fieldGroupPosition: 10
 

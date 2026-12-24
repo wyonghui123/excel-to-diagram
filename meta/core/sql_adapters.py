@@ -2810,6 +2810,7 @@ class PostgreSQLAdapter(SQLDataSource):
     _PG_BOOL_TYPES = ('BOOLEAN', 'BOOL')
     _PG_INT_TYPES = ('INTEGER', 'BIGINT', 'SMALLINT')
     _PG_DATE_TYPES = ('DATE', 'TIMESTAMP', 'TIMESTAMPTZ')
+    _PG_TEXT_TYPES = ('VARCHAR', 'TEXT', 'CHAR', 'CHARACTER VARYING', 'CLOB')
 
     def _pg_table_types(self, table: str) -> Dict[str, str]:
         """当前 PG schema 指定表的 {列名小写: 归一类型} 缓存。"""
@@ -2907,7 +2908,19 @@ class PostgreSQLAdapter(SQLDataSource):
             return value
         if dtype in cls._PG_DATE_TYPES and value == '':
             return None
+        if dtype.startswith(cls._PG_TEXT_TYPES) \
+                and isinstance(value, int) and not isinstance(value, bool):
+            return str(value)
         return value
+
+    @staticmethod
+    def _stringify_int_params(values):
+        """整型绑定参数转字符串字面量。
+
+        PG 中未知类型字面量按目标列类型自适应：既可比较整数列，也可比较
+        多态字符串列（避免 varchar = integer 报错）；SQLite 侧不受影响。
+        """
+        return tuple(str(v) if type(v) is int else v for v in values)
 
     def _coerce_pg_params(self, sql: str, params):
         """PG 下按目标列类型归一绑定参数（SQLite 0/1 → bool 等）。"""
@@ -2962,11 +2975,11 @@ class PostgreSQLAdapter(SQLDataSource):
                             if si < len(columns):
                                 _conv(pidx, columns[si], types)
                             pidx += 1
-                    return tuple(out)
+                    return self._stringify_int_params(out)
             for pos in range(values_text.count('?')):
                 if columns:
                     _conv(pos, columns[pos % len(columns)], types)
-            return tuple(out)
+            return self._stringify_int_params(out)
         match = _PGAD_UPDATE_SET_RE.match(sql or '')
         if match:
             table = match.group(1)
@@ -2979,7 +2992,7 @@ class PostgreSQLAdapter(SQLDataSource):
                     pidx += 1
                 else:
                     pidx += segment.count('?')
-            return tuple(out)
+            return self._stringify_int_params(out)
         bool_names = self._pg_bool_column_names()
         if bool_names and '?' in (sql or ''):
             pidx = 0
@@ -2991,8 +3004,8 @@ class PostgreSQLAdapter(SQLDataSource):
                     out[pidx] = self._coerce_pg_value(out[pidx], 'BOOLEAN') \
                         if cm.group(1).lower() in bool_names else out[pidx]
                 pidx += 1
-            return tuple(out)
-        return params
+            return self._stringify_int_params(out)
+        return self._stringify_int_params(out)
 
     def _rewrite_pg_bool_compare(self, sql: str) -> str:
         """把布尔列 ``= 0/1`` 字面量比较改写为 ``= FALSE/TRUE``（SQLite 写法兼容）。"""

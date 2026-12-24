@@ -88,9 +88,14 @@ def _table_exists(conn: Any, name: str) -> bool:
     表名来自投影定义（受控），不入 SQL 参数；缺失/不可读一律视为不存在，
     由调用方退回「无投影」而非报错。
     """
+    probe = 'SELECT 1 FROM ' + str(name) + ' WHERE 1 = 0'
+    try:
+        _query(conn, probe)
+    except Exception:  # noqa: BLE001 - 缺表/无权限不阻断投影
+        return False
     try:
         clause, extra = tenant_condition(name, conn)
-        sql = 'SELECT 1 FROM %s WHERE 1 = 0' % name
+        sql = probe
         if clause:
             sql += ' AND ' + clause
         _query(conn, sql, extra)

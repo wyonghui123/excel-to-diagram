@@ -58,18 +58,18 @@ fields:
 
   - id: task_id
     name: 任务
-    type: integer
+    type: string
     db_column: task_id
     required: true
-    description: 关联任务
+    description: 关联任务（tasks.id，uuid hex）
     semantics:
       meaning: 异常所属任务
       filterable: true
-      filter_type: number
+      filter_type: text
       filter_label: 任务
       filter_scope: local
     ui:
-      widget: number
+      widget: input
       fieldGroup: 基本信息
       fieldGroupPosition: 10
 

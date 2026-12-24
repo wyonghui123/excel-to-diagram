@@ -484,7 +484,7 @@ def inventory_reverse_by_source(ds, args, ctx) -> Dict[str, Any]:
             "WHERE source_doc_type = ? AND source_doc_id = ? "
             "AND source_event_key IS NOT NULL "
             "AND reversal_of_transaction_id IS NULL "
-            "ORDER BY id", [doc_type, doc_id])
+            "ORDER BY id", [doc_type, str(doc_id)])
     except Exception as exc:  # noqa: BLE001 - 库存表未建时视为无分录
         logger.warning("[reversal] 来源单据分录查询跳过: %s", exc)
         return {"created": 0, "existing": 0, "txn_ids": [],

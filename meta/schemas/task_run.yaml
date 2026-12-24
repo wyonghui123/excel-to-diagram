@@ -43,9 +43,9 @@ fields:
     description: 来源触发器 ID（手动触发为空）
   - id: task_id
     name: 领域任务 ID
-    type: integer
+    type: string
     db_column: task_id
-    description: 关联的领域任务 ID（弱引用）
+    description: 关联的领域任务 ID（弱引用，tasks.id）
   - id: status
     name: 状态
     type: string

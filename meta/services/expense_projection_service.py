@@ -130,7 +130,7 @@ def _receipt_presence(ds, line: Dict[str, Any]) -> bool:
     line_id = line.get('id')
     if line_id and table_exists(ds, 'attachment_links'):
         sql = ('SELECT id FROM attachment_links WHERE target_type = ? AND target_id = ?')
-        params: List[Any] = ['expense_claim_line', int(line_id)]
+        params: List[Any] = ['expense_claim_line', str(int(line_id))]
         try:
             columns = ds.execute('PRAGMA table_info(attachment_links)').fetchall()
             names = {row[1] for row in columns}

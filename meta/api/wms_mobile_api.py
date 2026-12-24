@@ -26,6 +26,7 @@ from meta.core.permission_gate import evaluate_code
 from meta.core.task_inbox import task_detail
 from meta.core.task_kind_profile import TaskKindProfileError, load_profile
 from meta.core.tenant_context import current_tenant_id
+from meta.core.tenant_errors import TenantEnforcementError
 from meta.core.tenant_sql_guard import apply_tenant_scope
 from meta.services.auth_middleware import get_current_user, login_required
 from meta.services.work_execution_service import (
@@ -258,7 +259,7 @@ def _has_asset_task(ds, task_id: Any) -> bool:
             'SELECT 1 FROM asset_tasks WHERE task_id = ? LIMIT 1', [task_id],
             'asset_tasks', data_source=ds)
         return bool(ds.query(sql, params))
-    except Exception:  # noqa: BLE001 - 缺表按不存在
+    except (Exception, TenantEnforcementError):  # noqa: BLE001 - 缺表按不存在
         return False
 
 

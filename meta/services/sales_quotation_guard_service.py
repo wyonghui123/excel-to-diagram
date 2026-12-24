@@ -681,7 +681,7 @@ class SalesQuotationGuardService(ServiceGuard):
             'WHERE l.target_type = ? AND l.target_id = ? '
             "AND l.status = 'active' AND a.status = 'active' "
             'AND a.category = ? LIMIT 1',
-            [PROOF_TARGET_TYPE, quote_id, PROOF_CATEGORY])
+            [PROOF_TARGET_TYPE, str(quote_id), PROOF_CATEGORY])
         return bool(row)
 
     def assert_acceptance_proof(self, quote_id, quote):

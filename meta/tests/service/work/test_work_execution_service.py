@@ -321,8 +321,8 @@ def test_open_exception_blocks_done():
 def test_progress_views_aggregate_read_time():
     """14. AC-08：v_task_group_progress / v_wave_progress 读时聚合。"""
     conn, ds = _setup()
-    add_progress_views(conn)
     add_group_wave_links(conn)
+    add_progress_views(conn)
     _confirm(ds, 10)
 
     group = conn.execute(

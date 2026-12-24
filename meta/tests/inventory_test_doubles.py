@@ -172,10 +172,24 @@ def ensure_tenant_columns(conn, tables):
                 % table)
 
 
+#: 与 YAML / 生成快照对齐的列类型覆盖（v201 历史 DDL 不动，替身按当前口径建表）
+_DDL_OVERRIDES = (
+    (TX_TABLE, 'source_doc_id INTEGER NOT NULL',
+     'source_doc_id VARCHAR(200) NOT NULL'),
+)
+
+
+def _align_ddl(table, ddl):
+    for target, old, new in _DDL_OVERRIDES:
+        if table == target and old in ddl:
+            ddl = ddl.replace(old, new)
+    return ddl
+
+
 def _install_tables(conn):
     for table, ddl in TABLES:
         if not _table_exists(conn, table):
-            conn.execute(ddl)
+            conn.execute(_align_ddl(table, ddl))
     for name, _table, ddl in INDEXES:
         conn.execute(ddl)
     # INV-2：段列 / 预留表 / 线索表 / 余额新唯一键（与 v205 单一 DDL 来源）
@@ -186,6 +200,7 @@ def _install_tables(conn):
         apply_received_date_column(conn)
         apply_custodian_schema(conn)
     ensure_tenant_columns(conn, [name for name, _ddl in TABLES] + [
+        'inventory_reservations', 'demand_trace_links',
         'orgs', 'org_functions', 'locations', 'items', 'uoms', 'batches',
         'number_sequences', 'control_parameter_defs',
         'control_parameter_values'])

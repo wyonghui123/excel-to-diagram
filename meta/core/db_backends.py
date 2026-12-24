@@ -2241,6 +2241,20 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         # P2 第八十八批 纳入（2）
         'meta/tests/service/transport/test_transport_rule_model.py',
         'meta/tests/service/inventory/test_inventory_reservation_service.py',
+        # P2 第八十九批 纳入（13）
+        'meta/tests/service/measurement/test_measurement_reverse.py',
+        'meta/tests/service/non/test_non_move_execution.py',
+        'meta/tests/service/pack/test_pack_spec_execution.py',
+        'meta/tests/service/task/test_task_exception_case.py',
+        'meta/tests/service/task/test_task_query_board_all.py',
+        'meta/tests/service/transport/test_transport_execution.py',
+        'meta/tests/service/wave/test_wave_allocation_service.py',
+        'meta/tests/service/wms/test_wms_dg_storage.py',
+        'meta/tests/service/wms/test_wms_mobile_api.py',
+        'meta/tests/service/work/test_masterdata_wiring.py',
+        'meta/tests/service/work/test_work_execution_d_series.py',
+        'meta/tests/service/work/test_work_execution_service.py',
+        'meta/tests/api/test_wms_task_confirm_api.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -2447,6 +2461,24 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::TestP13T4UIPermissionSetAPI::test_api_list_permission_sets'),
         'reason': '用例经 create_app() 走 API 栈，PG 测试命名空间需先绑定用例数据源（计划 D-2）',
         'removal_phase': 'P2/M3：create_app 测试绑定改造后移除',
+    },
+    {
+        'test': ('meta/tests/service/wave/test_wave_allocation_service.py'
+                 '::test_invalid_allocation_mode_rejected_by_db_check'),
+        'reason': '断言 SQLite schema 快照的 allocation_mode CHECK 约束；PG 快照以 VARCHAR 表达枚举，无 CHECK',
+        'removal_phase': 'P2/M3：PG 快照补 CHECK 或用例按后端断言后移除',
+    },
+    {
+        'test': ('meta/tests/service/non/test_non_move_execution.py'
+                 '::test_acceptance_results_mirror_db_check'),
+        'reason': '断言 SQLite schema 快照的 commission_result CHECK 约束；PG 快照以 VARCHAR 表达枚举，无 CHECK',
+        'removal_phase': 'P2/M3：PG 快照补 CHECK 或用例按后端断言后移除',
+    },
+    {
+        'test': ('meta/tests/service/work/test_work_execution_service.py'
+                 '::test_unknown_kind_rejected_by_enum'),
+        'reason': '断言 SQLite schema 快照的 task_kind CHECK 约束；PG 快照以 VARCHAR 表达枚举，无 CHECK',
+        'removal_phase': 'P2/M3：PG 快照补 CHECK 或用例按后端断言后移除',
     },
     {
         'test': ('meta/tests/service/position/test_position_master_data.py'

@@ -185,7 +185,7 @@ def _attachment_rows(data_source: Any, evidence_ids: List[int]) -> Dict[int, Lis
         data_source,
         'SELECT * FROM attachment_links WHERE target_type = ? '
         'AND target_id IN (%s) ORDER BY id ASC' % placeholders,
-        [EVIDENCE_TARGET_TYPE] + list(evidence_ids))
+        [EVIDENCE_TARGET_TYPE] + [str(i) for i in evidence_ids])
     for link in links:
         evidence_id = as_int(link.get('target_id'))
         result.setdefault(evidence_id, []).append({
@@ -332,14 +332,14 @@ def link_attachments(data_source: Any, evidence_id: int,
             data_source,
             'SELECT * FROM attachment_links WHERE attachment_id = ? '
             'AND target_type = ? AND target_id = ?',
-            [attachment_id, EVIDENCE_TARGET_TYPE, evidence_id])
+            [attachment_id, EVIDENCE_TARGET_TYPE, str(evidence_id)])
         if existing:
             linked.append(existing[0])
             continue
         values: Dict[str, Any] = {
             'attachment_id': attachment_id,
             'target_type': EVIDENCE_TARGET_TYPE,
-            'target_id': evidence_id,
+            'target_id': str(evidence_id),
             'link_role': link_role or 'supporting',
             'visibility': visibility or 'internal',
             'status': 'active',

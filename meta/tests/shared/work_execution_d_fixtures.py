@@ -300,7 +300,7 @@ def reverse_measurement(conn, record_id, via='flag'):
     """冲销一条读数：via='flag' 置原行 is_reversed=1；via='link' 追加指向行。"""
     if via == 'flag':
         conn.execute(
-            'UPDATE measurement_records SET is_reversed = 1 WHERE id = ?',
+            'UPDATE measurement_records SET is_reversed = TRUE WHERE id = ?',
             [record_id])
     else:
         conn.execute(
@@ -311,7 +311,7 @@ def reverse_measurement(conn, record_id, via='flag'):
             'created_at) SELECT subject_type, subject_id, measuring_point_id, '
             'characteristic_id, process_instruction_id, spec_min_value, '
             'spec_max_value, value_num, value_text, uom_id, observed_at, '
-            "source, source_ref, 0, id, datetime('now') "
+            "source, source_ref, FALSE, id, datetime('now') "
             'FROM measurement_records WHERE id = ?', [record_id])
     conn.commit()
 
