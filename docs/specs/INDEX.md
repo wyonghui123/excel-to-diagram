@@ -6,7 +6,7 @@
 
 ## （根目录） (512)
 
-- [主数据业务单一事实与运营治理实施规格（MDM-Biz P0 / P1）](spec-masterdata-business-ssot-2026-12-24.md) · 507 行 · 2026-12-24
+- [主数据业务单一事实与运营治理实施规格（MDM-Biz P0 / P1）](spec-masterdata-business-ssot-2026-12-24.md) · 728 行 · 2026-12-24
 - [Spec：租户旧防线失效收口（应用层隔离强硬化）](spec-tenant-defense-hardening-2026-12-23.md) · 223 行 · 2026-12-23
 - [关系声明可校验契约（Relation Declaration Contract）独立细化规格](spec-relation-declaration-contract-2026-12-22.md) · 507 行 · 2026-12-23
 - [组织关系对齐分析研究（Org Relation Alignment）细化规格](spec-org-relation-alignment-2026-12-23.md) · 505 行 · 2026-12-23
