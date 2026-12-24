@@ -125,20 +125,24 @@ class TestPlan:
 
     def test_plan_records_unmapped_target(self, tmp_path):
         from meta.migrations.v293__migration_profiles import CREATE_TABLE
+        from meta.tests import test_db_support as _tds
+        from meta.core import db_backends as _db
 
         ds = _ds()
-        try:
-            ds.execute(CREATE_TABLE)
-        except Exception:  # noqa: BLE001
-            pass
+        ddl = CREATE_TABLE
+        if _tds.current_backend() != _db.BACKEND_SQLITE:
+            ddl = ddl.replace('INTEGER PRIMARY KEY AUTOINCREMENT', 'SERIAL PRIMARY KEY')
+            ddl = ddl.replace('DATETIME', 'TIMESTAMP')
+        ds.execute(ddl)
         profile_name = 'unmapped_%s' % uuid.uuid4().hex[:8]
         try:
             ds.execute(
                 'INSERT INTO migration_profiles (object_type, profile_name, '
                 'version, target_structure, bindings, created_at, tenant_id) '
-                "VALUES ('domain', ?, 1, 'derived', ?, datetime('now'), 1)",
+                "VALUES ('domain', ?, 1, 'derived', ?, ?, 1)",
                 (profile_name,
-                 '[{"field": "code", "rename_from": "不存在的列"}]'))
+                 '[{"field": "code", "rename_from": "不存在的列"}]',
+                 datetime.now().isoformat(sep=' ')))
             adapter = _adapter(tmp_path)
             path = _workbook(tmp_path / 'unmapped.xlsx',
                              [['未映射', _version_id()]],

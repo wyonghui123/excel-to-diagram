@@ -24,30 +24,38 @@ from meta.tests.test_db_support import _split_statements
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS orgs (
-    id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT
+    id INTEGER PRIMARY KEY, parent_id INTEGER, name TEXT,
+    tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY, username TEXT, primary_org_id INTEGER
+    id INTEGER PRIMARY KEY, username TEXT, primary_org_id INTEGER,
+    tenant_id INTEGER DEFAULT 1
 );
-CREATE TABLE IF NOT EXISTS org_members (user_id INTEGER, org_id INTEGER);
+CREATE TABLE IF NOT EXISTS org_members (
+    user_id INTEGER, org_id INTEGER, tenant_id INTEGER DEFAULT 1
+);
 CREATE TABLE IF NOT EXISTS org_permission_sets (
-    org_id INTEGER, permission_set_id INTEGER
+    org_id INTEGER, permission_set_id INTEGER, tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS user_permission_sets (
-    user_id INTEGER, permission_set_id INTEGER
+    user_id INTEGER, permission_set_id INTEGER, tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS permission_set_dimension_scopes (
     permission_set_id INTEGER, dimension_code TEXT,
     dimension_values TEXT, scope_mode TEXT DEFAULT 'include',
-    inherit_children INTEGER DEFAULT 1
+    inherit_children INTEGER DEFAULT 1, tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS control_parameter_defs (
-    id INTEGER PRIMARY KEY, code TEXT, default_value TEXT
+    id INTEGER PRIMARY KEY, code TEXT, default_value TEXT,
+    tenant_id INTEGER DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS org_functions (
-    id INTEGER PRIMARY KEY, org_id INTEGER, function_type TEXT
+    id INTEGER PRIMARY KEY, org_id INTEGER, function_type TEXT,
+    tenant_id INTEGER DEFAULT 1
 );
-CREATE TABLE IF NOT EXISTS locations (id INTEGER PRIMARY KEY, org_id INTEGER);
+CREATE TABLE IF NOT EXISTS locations (
+    id INTEGER PRIMARY KEY, org_id INTEGER, tenant_id INTEGER DEFAULT 1
+);
 
 INSERT INTO orgs (id, parent_id, name) VALUES
     (1, NULL, '集团'), (2, 1, '华东'), (3, 2, '上海'),
