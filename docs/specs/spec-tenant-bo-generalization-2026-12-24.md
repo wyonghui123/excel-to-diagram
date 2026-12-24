@@ -1,6 +1,6 @@
 # Spec：租户防线通用化到全部 BO 类型 + 身份声明单一事实审视
 
-> 状态：已实施（2026-12-24；§6 L1/L2a/L3a/L3b 已落地；§7 方案 M 已被 §9 方案 S 取代（不执行镜像）；§8 漏洞清单含 I1–I14；§9 为 SSOT 修订方案；§10 为元数据模型驱动的实现方案（v5）；§11 为 W0–W6 执行记录；§12 为平台级 BO 层单一事实收口细化规格（v8，待实施，含单一事实×元数据模型驱动审视 §12.8））
+> 状态：已实施（2026-12-24；§6 L1/L2a/L3a/L3b 已落地；§7 方案 M 已被 §9 方案 S 取代（不执行镜像）；§8 漏洞清单含 I1–I14；§9 为 SSOT 修订方案；§10 为元数据模型驱动的实现方案（v5）；§11 为 W0–W6 执行记录；§12 为平台级 BO 层单一事实收口细化规格（v8，M0–M5 已实施，含单一事实×元数据模型驱动审视 §12.8））
 > 变更：v3 §7/§8；v4 §9 SSOT 修订（方案 S + I13/I14）；v5（§10）元数据模型五层驱动的 identity contract 实现方案（descriptor + policy + review + gate + W0–W6 工作包）；v6（§11）W0–W6 执行记录与残留批次；v7（§12）平台级 BO 层（platform/exempt/shared）单一事实缺口与 M0–M4 收口工作包；v8（§12）并入单一事实×元数据模型驱动审视：tenancy 策略/描述符单点、异常元数据注册表、元数据扩展（base_object / predicate）、唯一性规划 M5、防漂移 B1–B6
 > 范围：MDL-06 去 `master_data_profile` 门槛（覆盖全部租户表 BO 类型）、顶层 `semantics.business_key` 声明形状 fail-closed、存量声明修复/审计例外、非主数据 BO（单据/行/配置）隔离矩阵测试；遗留治理：平台声明形状、真漂移、top-only ratchet、EnrichmentEngine 租户缓存隔离、取号/doc_flow 双租户矩阵；§12 扩展至平台级 BO 层 tenancy 单入口/策略驱动、非租户 identity 门禁、平台对象身份补齐、双声明清理与唯一性规划统一
 > 上游：`spec-tenant-defense-hardening-2026-12-23.md`（WP1–WP6）、`spec-business-key-identity-2026-11-20/spec.md`
@@ -724,12 +724,14 @@ python d:\filework\test.py --file meta/tests/service/tenant/test_tenant_classifi
 
 | 批次 | 状态 | commit | 验证结果 |
 |---|---|---|---|
-| M0 | 待实施 | - | - |
-| M1 | 待实施 | - | - |
-| M2 | 待实施 | - | - |
-| M3 | 待实施 | - | - |
-| M4 | 待实施 | - | - |
-| M5 | 待实施 | - | - |
+| M0 | 已实施 | `e998c349` | tenancy_policy + tenancy_meta_model + tenancy 唯一解释器；shared 保留（stock 表 DDL 去 tenant_id/租户前缀索引，SQLite/PG 快照仅该表预期 diff）；6 处调用收敛，metadata_model_lint VALID_TENANCY/期望映射/reason 读 policy；26 张 exempt 补 tenancy_reason；gen/review/gate/MDL-05,06,07/sync_schema（SQLite+PG）全绿；B1/B2/B5 与 identity/tenancy 测试 50 passed |
+| M1 | 已实施 | `9e528cb2` | identity_policy v2（ddl_backing 四态、非租户 applicability、exceptions 元数据校验、waivers 移除）；identity_exceptions.yaml（5 条 platform superset 过渡例外 + 6 条 MDL-06 存量服务层例外迁移）；review N4（601 非视图表 + 3 视图别名 + no_declaration/view 基线 + by_tenancy）与通用异常校验（缺元数据/过期/stale/未知对象 fail）；`identity.ddl_backing` 入 error_tokens；fixture 覆盖 superset/exempt prefix/shared strict/异常元数据；identity/tenancy 测试 57 passed，gate/metadata_gate OK |
+| M2 | 已实施 | `1c728af6` | 5 张 platform superset canonical 对齐 DDL 并删除 M1 过渡例外（business_object/domain/service_module/sub_domain `[version_id, code]`、reason_code `[scope, code]`）；9 张无声明表：4 张补 canonical（permission/permission_bundle/menu_permission/permission_set_permission）、4 张登记 `identity.canonical_declared` no_identity 例外（permission_rule/permission_set_data_permission/permission_set_dimension_scope/test_table）、item_attribute_value 用 `alternative_keys[].predicate` 表达 partial unique（review/DDL 按 predicate 匹配）；3 视图别名补 base_object/base_table（绑定全局校验）；hierarchies/dimension_object_mapping 显式 platform+reason；non_tenant.require_identity=true、no_declaration/view 基线归零；DDL 零 diff；import_export/business_key/validator/view_config 回归通过，identity/declaration 738 passed |
+| M3 | 已实施 | `4c4daba5` | 删除 36 处与 canonical 重复的 `import_export.conflict_key`（platform 8 + tenant 28；canonical != conflict_key 计数 0）；`identity.conflict_duplicate` 入 error_tokens（fixture 重复/分叉用例）；租户 top_only 235→262；DDL 零 diff；import_export 回归 90 passed，identity 测试 65 passed |
+| M4 | 已实施 | `6e6ff639` | metadata_model_lint 口径统一回归（VALID_TENANCY/expected_tenancy 四类/reason 规则读 tenancy_policy，缺失声明规则保留在 org 作用域且与 policy 不冲突）；hierarchies/dimension_object_mapping 显式 platform+reason 且 review `not_applicable(meta_config)`（meta_config_not_applicable=2）；tenancy/lint 31 passed |
+| M5 | 已实施 | `66409412` | 新增 `meta/core/unique_constraint_plan.py`（只读投影：constraints/hints/overlaps/conflicts/parity + platform 先行排序）；identity_policy 增加 uniqueness 段与 duplicate 基线文件；schema_generator 唯一索引决策改由 plan 消费（DDL 零 diff）；review 新增 `identity.unique_plan`（parity_gap=0）与 `identity.duplicate_uniqueness`（hint_landing 统一，残余冲突 2 项入基线只减不增，unbaselined=0），二者入 error_tokens；3 张 tenant partial unique 存量（employee/item_barcode/member_identity）登记 `identity.unique_plan` 例外；补齐 `import_conflict_key()` 按 policy 回落 canonical_groups 与单测；identity/tenancy/business_key/tenant 测试 111 passed，gate/metadata_gate、MDL-05,06,07、sync_schema SQLite+PG 全绿 |
+
+> 汇总：identity_exceptions.yaml 共 13 条（6 条 tenant 服务层唯一性 + 4 条 no_identity + 3 条 tenant partial unique parity），全部带 reason/owner/decision_ref/expires_on（2027-06-30），由通用校验器 fail-closed 审视过期/stale。
 
 ### 12.8 单一事实 × 元数据模型驱动审视矩阵（v8）
 
