@@ -104,7 +104,6 @@ import_export:
   cascade_export: true
   cascade_import: true
   conflict_strategy: upsert
-  conflict_key: version_id, code
   description_for_agent: 子领域是领域的下一级分类，代表业务领域的细分。子领域下包含多个服务模块。
 analytical_model:
   enabled: true

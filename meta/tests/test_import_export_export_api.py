@@ -325,7 +325,8 @@ class TestMetadataModelExtension:
         assert domain.import_export.export_enabled
         assert domain.import_export.cascade_export
         assert domain.import_export.conflict_strategy == "upsert"
-        assert domain.import_export.conflict_key == "version_id, code"
+        # [tenant-bo M3 2026-12-24] conflict_key 与 canonical 重复声明已删除，回退 canonical_groups
+        assert domain.import_export.conflict_key == ""
         print("[PASS] Import/Export config")
 
     def test_04_business_object_leaf_node(self, api_client):
@@ -336,7 +337,7 @@ class TestMetadataModelExtension:
         bo = registry.get("business_object")
         assert bo is not None, "bo not found in registry"
         assert not bo.import_export.cascade_export
-        assert bo.import_export.conflict_key == "version_id, code"
+        assert bo.import_export.conflict_key == ""
         print("[PASS] Business object is leaf node")
 
     def test_05_data_category_enum(self, api_client):

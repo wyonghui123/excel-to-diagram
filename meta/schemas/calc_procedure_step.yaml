@@ -308,4 +308,3 @@ import_export:
   cascade_import: false
   conflict_strategy: upsert
   # 本表无 code 字段（从属行不独立编码）；upsert 锚点用业务键
-  conflict_key: calc_procedure_id, seq

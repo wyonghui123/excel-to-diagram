@@ -6378,10 +6378,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -6412,10 +6412,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -6446,10 +6446,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -6480,10 +6480,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -6514,10 +6514,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -6548,10 +6548,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -6582,10 +6582,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -15684,10 +15684,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -15718,10 +15718,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -15752,10 +15752,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -15786,10 +15786,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -15820,10 +15820,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -15854,10 +15854,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -15888,10 +15888,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -36868,10 +36868,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -39629,10 +39629,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -39663,10 +39663,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -39697,10 +39697,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -39731,10 +39731,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -39765,10 +39765,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -39799,10 +39799,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -39833,10 +39833,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -39870,10 +39870,10 @@
         "meta/tests/service/record/test_validation_rule_execution.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -43891,10 +43891,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -43925,10 +43925,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -43959,10 +43959,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -43993,10 +43993,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -44027,10 +44027,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -44061,10 +44061,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -44095,10 +44095,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -47640,10 +47640,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -47674,10 +47674,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -47708,10 +47708,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -47742,10 +47742,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -47776,10 +47776,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -47810,10 +47810,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {
@@ -47844,10 +47844,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "1c728af6",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
       }
     },
     {

@@ -103,7 +103,6 @@ import_export:
   cascade_export: true
   cascade_import: true
   conflict_strategy: upsert
-  conflict_key: version_id, code
   description_for_agent: 领域是业务领域的顶层分类，代表一个业务领域。领域下包含多个子领域。导出时会级联包含所有子对象。
 analytical_model:
   enabled: true

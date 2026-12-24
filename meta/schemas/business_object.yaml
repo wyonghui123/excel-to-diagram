@@ -124,7 +124,6 @@ import_export:
   cascade_export: false
   cascade_import: false
   conflict_strategy: upsert
-  conflict_key: version_id, code
   description_for_agent: 业务对象是领域模型的核心实体，代表业务领域中的重要的事物或概念。业务对象之间可以有各种关系。
 analytical_model:
   enabled: true

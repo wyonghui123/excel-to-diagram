@@ -352,4 +352,3 @@ import_export:
   cascade_export: false
   cascade_import: false
   conflict_strategy: upsert
-  conflict_key: rule_id, scope_type, scope_ref_id, dest_org_id

@@ -118,7 +118,7 @@ def test_real_repo_review_baseline_numbers(repo_review):
     decl = repo_review['summary']['declarations']
     assert decl['tenant_non_view_tables'] == 546
     assert decl['canonical_declared'] == 277
-    assert decl['top_only'] == 235
+    assert decl['top_only'] == 262
     assert decl['legacy_mirror'] == 0
     assert decl['field_only'] == 0
     assert decl['alt_only'] == 2
@@ -787,6 +787,52 @@ def test_m2_declaration_schema_validates_predicate_and_view_base():
     assert validate_view_base_declaration(
         {'description': 'alias', 'base_object': 'base_x'}) == []
     assert validate_view_base_declaration({'base_object': ''})
+
+
+# ── M3：unique/conflict 去双声明 ─────────────────────────────────────────────
+
+def test_m3_repo_conflict_key_duplicates_removed(repo_review):
+    declared = [
+        item for item in repo_review['objects']
+        if item['declarations'].get('conflict_key')]
+    assert declared == []
+    gaps = [
+        item['object'] for item in repo_review['objects']
+        if any(c['token'] == 'identity.conflict_duplicate' and c['status'] == 'gap'
+               for c in item['checks'])]
+    assert gaps == []
+    assert repo_review['summary']['token_statuses'].get(
+        'identity.conflict_duplicate', {}).get('gap', 0) == 0
+
+
+def test_m3_conflict_key_equal_to_canonical_fails_gate(tmp_path):
+    dup = _schema(
+        'ck_dup', 'ck_dup', semantics={'business_key': ['code']},
+        extra={'import_export': {'conflict_key': 'code'}})
+    ddl = _create_table_sql('ck_dup', 'id INTEGER PRIMARY KEY,\n  tenant_id INTEGER,\n  code TEXT')
+    ddl += 'CREATE UNIQUE INDEX uq_ck_dup ON ck_dup(tenant_id, code);\n'
+    _write_fixture(tmp_path, {'ck_dup.yaml': dup}, ddl)
+    result = run_gate(tmp_path)
+    assert result['ok'] is False
+    errs = [err for err in result['errors']
+            if err.get('token') == 'identity.conflict_duplicate']
+    assert errs and errs[0]['object'] == 'ck_dup'
+    assert '完全重复' in errs[0]['message']
+
+
+def test_m3_conflict_key_distinct_is_allowed(tmp_path):
+    distinct = _schema(
+        'ck_ok', 'ck_ok', semantics={'business_key': ['code']},
+        extra={'import_export': {'conflict_key': 'legacy_code'}})
+    fields = list(distinct['fields']) + [
+        {'id': 'legacy_code', 'db_column': 'legacy_code', 'type': 'string'}]
+    distinct['fields'] = fields
+    ddl = _create_table_sql(
+        'ck_ok', 'id INTEGER PRIMARY KEY,\n  tenant_id INTEGER,\n  code TEXT,\n  legacy_code TEXT')
+    ddl += 'CREATE UNIQUE INDEX uq_ck_ok ON ck_ok(tenant_id, code);\n'
+    _write_fixture(tmp_path, {'ck_ok.yaml': distinct}, ddl)
+    result = run_gate(tmp_path)
+    assert result['ok'] is True, result.get('errors')
 
 
 # ── W1 loader fail-closed（4 类非法 × 全 tenancy）────────────────────────────

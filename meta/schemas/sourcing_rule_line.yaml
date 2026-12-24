@@ -385,4 +385,3 @@ import_export:
   cascade_import: false
   conflict_strategy: upsert
   # 子行无独立编码；upsert 锚点用业务键
-  conflict_key: rule_id, seq

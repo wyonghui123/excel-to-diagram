@@ -732,7 +732,6 @@ import_export:
   cascade_export: true
   cascade_import: false
   conflict_strategy: upsert
-  conflict_key: requisition_no
 # ==================== 动作运行期声明（P2-M2-B5 2026-11-22） ====================
 # 提交时按目录项审批策略落 tasks(type=approval)，decision_effect 调 approve / reject，
 # 回执 new_status 为归位依据。

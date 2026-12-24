@@ -28,7 +28,6 @@ import_export:
   cascade_export: false
   cascade_import: false
   conflict_strategy: upsert
-  conflict_key: "enum_type_id,code"
   description: 枚举值支持导入导出，可用于批量创建或更新枚举值
 
 # ────────────────────────────────────────────

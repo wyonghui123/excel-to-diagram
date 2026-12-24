@@ -275,7 +275,6 @@ import_export:
   cascade_export: false
   cascade_import: false
   conflict_strategy: upsert
-  conflict_key: item_group_id, item_id, org_id
 
 # [TP-30 2026-11-21] 权限码声明（单段口径；list 并入 read，不单独声明）
 # [TP-31 2026-11-21] 菜单声明：与 v107 手写菜单对齐，供 check_declaration 校验

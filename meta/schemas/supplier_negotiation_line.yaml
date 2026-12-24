@@ -25,7 +25,6 @@ import_export:
   export_enabled: true
   cascade_import: false
   conflict_strategy: upsert
-  conflict_key: negotiation_id, line_no
 
 semantics:
   meaning: 询价谈判需求行

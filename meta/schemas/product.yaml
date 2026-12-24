@@ -53,7 +53,6 @@ import_export:
   cascade_export: true
   cascade_import: true
   conflict_strategy: upsert
-  conflict_key: code
   description_for_agent: "产品线是业务系统的顶层分类。导出时会级联包含所有子对象。"
 
 # ────────────────────────────────────────────

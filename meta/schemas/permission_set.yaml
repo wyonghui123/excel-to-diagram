@@ -474,7 +474,6 @@ import_export:
   cascade_export: false
   cascade_import: false
   conflict_strategy: upsert
-  conflict_key: code
   description_for_agent: "权限集数据导入导出，支持批量创建和更新权限集"
 
 category_config:

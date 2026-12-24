@@ -26,7 +26,6 @@ import_export:
   export_enabled: true
   cascade_import: false
   conflict_strategy: upsert
-  conflict_key: negotiation_id, supplier_party_id
 
 semantics:
   meaning: 谈判受邀供应商

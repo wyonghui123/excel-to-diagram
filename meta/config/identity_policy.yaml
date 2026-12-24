@@ -57,7 +57,7 @@ review:
   statuses: [pass, gap, waived, not_applicable]
 
 gate:
-  error_tokens: [identity.canonical_shape, identity.consistency, identity.ddl_backing]
+  error_tokens: [identity.canonical_shape, identity.consistency, identity.ddl_backing,
+                 identity.conflict_duplicate]
   warn_tokens: [identity.field_legacy, identity.legacy_mirror, identity.conflict_excluded,
-                identity.canonical_declared, identity.conflict_duplicate,
-                identity.duplicate_uniqueness]
+                identity.canonical_declared, identity.duplicate_uniqueness]

@@ -80,7 +80,6 @@ import_export:
   cascade_export: true
   cascade_import: true
   conflict_strategy: upsert
-  conflict_key: "product_id,name"
   description_for_agent: "产品版本是产品线的软件版本。导出时会级联包含所有子对象。唯一性由 (product_id, name) 联合保证。"
 
 # ────────────────────────────────────────────
