@@ -97,6 +97,53 @@ def test_mdl06_business_key_missing_tenant_unique_fails(tmp_path):
     assert 'business_key' in ' '.join(_issue_messages(report))
 
 
+def test_mdl06_non_masterdata_bo_business_key_generalized(tmp_path):
+    """非主数据 BO（无 master_data_profile）声明 business_key 也必须受租户内唯一约束支撑。"""
+    _write_schema(tmp_path, 'demo_widgets.yaml', {
+        'id': 'demo_widgets', 'table_name': 'demo_widgets', 'tenancy': 'tenant',
+        'semantics': {'business_key': ['code'], 'category': 'business_document'},
+        'fields': [{'id': 'code', 'db_column': 'code', 'type': 'string'}],
+    })
+    _minimal_ddl(tmp_path, 'CREATE UNIQUE INDEX uq_demo_code ON demo_widgets(code);\n')
+    bad = run_lint(tmp_path, rule_id='MDL-06')
+    assert bad['ok'] is False
+    assert 'business_key' in ' '.join(_issue_messages(bad))
+
+    _minimal_ddl(tmp_path, 'CREATE UNIQUE INDEX uq_demo_code ON demo_widgets(tenant_id, code);\n')
+    good = run_lint(tmp_path, rule_id='MDL-06')
+    assert good['ok'] is True, _issue_messages(good)
+
+
+def test_mdl06_business_key_malformed_shape_fails(tmp_path):
+    """声明形状 fail-closed：business_key 为布尔/标量视为声明错误，不静默降级。"""
+    _write_schema(tmp_path, 'demo_widgets.yaml', {
+        'id': 'demo_widgets', 'table_name': 'demo_widgets', 'tenancy': 'tenant',
+        'semantics': {'business_key': True},
+        'fields': [{'id': 'code', 'db_column': 'code', 'type': 'string'}],
+    })
+    _minimal_ddl(tmp_path)
+    report = run_lint(tmp_path, rule_id='MDL-06')
+    assert report['ok'] is False
+    assert '形状非法' in ' '.join(_issue_messages(report))
+
+
+def test_mdl06_exceptions_are_auditable():
+    """每个 MDL-06 审计例外都必须对得上真实 schema 声明，且理由非空。"""
+    from meta.masterdata.lint_rules.declarations import MDL06_EXCEPTIONS
+
+    schema_dir = ROOT / 'meta' / 'schemas'
+    for table, reason in MDL06_EXCEPTIONS.items():
+        assert isinstance(reason, str) and len(reason.strip()) >= 8, table
+        hit = False
+        for p in schema_dir.glob('*.yaml'):
+            data = yaml.safe_load(p.read_text(encoding='utf-8'))
+            if isinstance(data, dict) and str(data.get('table_name')) == table:
+                assert (data.get('semantics') or {}).get('business_key'), (table, p.name)
+                hit = True
+                break
+        assert hit, f'MDL06_EXCEPTIONS 引用了不存在的表: {table}'
+
+
 def test_mdl07_merge_cross_classification_fails(tmp_path):
     _write_schema(tmp_path, 'tenant_src.yaml', {
         'id': 'tenant_src', 'table_name': 'tenant_src', 'tenancy': 'tenant',

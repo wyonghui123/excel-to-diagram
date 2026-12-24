@@ -106,6 +106,9 @@ rules:
     action_ref: "contract_revision:cancel"
 
 indexes:
+  - name: uq_contract_revisions_key
+    fields: [contract_id, revision_type, effective_date]
+    unique: true
   - name: idx_contract_revisions_contract
     fields: [contract_id]
   - name: idx_contract_revisions_status

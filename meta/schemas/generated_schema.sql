@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-24 07:56:17.441484
+-- 生成时间: 2026-12-24 09:55:18.070227
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -15816,6 +15816,7 @@ CREATE INDEX IF NOT EXISTS idx_contract_links_tenant ON contract_links(tenant_id
 CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_links_uid ON contract_links(uid)
 
 -- Indexes for 合同义务
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_obligations_key ON contract_obligations(tenant_id, contract_id, obligation_type, due_date)
 CREATE INDEX IF NOT EXISTS idx_contract_obligations_contract ON contract_obligations(contract_id)
 CREATE INDEX IF NOT EXISTS idx_contract_obligations_due ON contract_obligations(status, due_date)
 CREATE INDEX IF NOT EXISTS idx_contract_obligations_type ON contract_obligations(obligation_type)
@@ -15823,6 +15824,7 @@ CREATE INDEX IF NOT EXISTS idx_contract_obligations_tenant ON contract_obligatio
 CREATE UNIQUE INDEX IF NOT EXISTS ux_contract_obligations_uid ON contract_obligations(uid)
 
 -- Indexes for 合同修订
+CREATE UNIQUE INDEX IF NOT EXISTS uq_contract_revisions_key ON contract_revisions(tenant_id, contract_id, revision_type, effective_date)
 CREATE INDEX IF NOT EXISTS idx_contract_revisions_contract ON contract_revisions(contract_id)
 CREATE INDEX IF NOT EXISTS idx_contract_revisions_status ON contract_revisions(status)
 CREATE INDEX IF NOT EXISTS idx_contract_revisions_type ON contract_revisions(revision_type)
@@ -16575,9 +16577,9 @@ CREATE INDEX IF NOT EXISTS idx_goals_tenant ON goals(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_goals_uid ON goals(uid)
 
 -- Indexes for GR/IR 期间暂估明细
+CREATE UNIQUE INDEX IF NOT EXISTS uq_grir_accrual_lines_key ON grir_accrual_lines(tenant_id, run_id, line_no)
 CREATE INDEX IF NOT EXISTS idx_grir_accrual_line_run ON grir_accrual_lines(run_id)
 CREATE INDEX IF NOT EXISTS idx_grir_accrual_line_reversed_by ON grir_accrual_lines(reversed_by_line_id)
-CREATE INDEX IF NOT EXISTS idx_grir_accrual_lines_line_no ON grir_accrual_lines(line_no)
 CREATE INDEX IF NOT EXISTS idx_grir_accrual_lines_tenant ON grir_accrual_lines(tenant_id)
 
 -- Indexes for GR/IR 期间暂估批次
@@ -18543,9 +18545,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_skill_requirements_uid ON skill_requirement
 
 -- Indexes for SLA 覆盖
 CREATE INDEX IF NOT EXISTS idx_sla_coverages_calendar_id ON sla_coverages(calendar_id)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sla_coverage_name ON sla_coverages(tenant_id, name)
 CREATE INDEX IF NOT EXISTS idx_sla_coverage_org ON sla_coverages(org_id)
 CREATE INDEX IF NOT EXISTS idx_sla_coverage_active ON sla_coverages(active)
-CREATE INDEX IF NOT EXISTS idx_sla_coverages_name ON sla_coverages(name)
 CREATE INDEX IF NOT EXISTS idx_sla_coverages_tenant ON sla_coverages(tenant_id)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_sla_coverages_uid ON sla_coverages(uid)
 

@@ -256,6 +256,9 @@ fields:
       readonly: true
 
 indexes:
+  - fields: [run_id, line_no]
+    name: uq_grir_accrual_lines_key
+    unique: true
   - fields: [run_id]
     name: idx_grir_accrual_line_run
   - fields: [reversed_by_line_id]

@@ -254,6 +254,9 @@ fields:
       audit_field: true
 
 indexes:
+  - fields: [name]
+    name: uq_sla_coverage_name
+    unique: true
   - fields: [org_id]
     name: idx_sla_coverage_org
   - fields: [active]

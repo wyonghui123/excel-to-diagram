@@ -21,7 +21,7 @@ aspects: [audit_aspect]
 semantics:
   meaning: 客户信用档案（授信配置类主数据）
   category: business_config
-  business_key: [customer_account_id, scope_key, credit_currency_id]
+  business_key: [customer_account_id, scope_key]
   display_name_field: scope_key
   aliases:
     - 客户信用档案
