@@ -1240,10 +1240,11 @@ class TestExportExcelStructure:
 
         domain = registry.get('domain')
         assert domain is not None, "domain not found in registry"
-        business_key_fields = [f for f in domain.fields 
-                              if getattr(f.semantics, 'business_key', False) 
-                              and getattr(f.semantics, 'export_visible', False)
-                              and f.storage.value != 'virtual']
+        business_key_fields = [
+            f for f in domain.get_business_key_fields()
+            if getattr(f.semantics, 'export_visible', False)
+            and f.storage.value != 'virtual'
+        ]
 
         if business_key_fields:
             response = client.post(

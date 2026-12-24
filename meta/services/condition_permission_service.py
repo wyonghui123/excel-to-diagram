@@ -1057,7 +1057,7 @@ class ConditionPermissionService:
                     'is_foreign_key': False,
                     # [v18 2026-08-26] 业务主键标志：标识「资源自身的 ID / 编码」字段
                     #   - 用于在 Rule Builder 中触发 self-reference picker
-                    #   - 数据源：YAML field.semantics.business_key == true
+                    #   - 数据源：MetaObject.is_business_key_field（canonical 优先 / legacy 兜底）
                     #   - 头部产品对照：
                     #   - SAP: Authorization Object 的「自身字段」也支持 F4 Search Help（按 Object 自身取候选）
                     #   - Salesforce: Lookup Dialog 返回 Id，default field 是 Id (业务键)

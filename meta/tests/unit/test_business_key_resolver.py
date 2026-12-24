@@ -175,6 +175,35 @@ class TestResolver:
         assert [g.source for g in resolve_index_keys(obj)] == [SOURCE_ALTERNATIVE]
         assert resolve_unique_keys(obj)[0].source == SOURCE_ALTERNATIVE
 
+    def test_index_keys_includes_canonical_and_excludes_conflict(self):
+        """[I3] 唯一索引规划与运行期身份同源：canonical 进入、conflict 退出、legacy 仅在无 canonical 兜底。"""
+        obj = _make_object(
+            "x", "xs", [_make_field("code"), _make_field("org"), _make_field("batch")],
+            conflict_key="code", canonical=["org", "batch"],
+        )
+        assert [(g.source, g.field_ids) for g in resolve_index_keys(obj)] == [
+            (SOURCE_BUSINESS, ("org", "batch"))]
+        assert import_conflict_key(obj).field_ids == ("code",)
+
+        alt = _make_object(
+            "x", "xs", [_make_field("code"), _make_field("barcode")],
+            alternative_keys=[MetaAlternativeKey(id="barcode_key", fields=["barcode"], lookup=True)],
+            canonical=["code"],
+        )
+        assert {(g.source, g.field_ids) for g in resolve_index_keys(alt)} == {
+            (SOURCE_ALTERNATIVE, ("barcode",)), (SOURCE_BUSINESS, ("code",))}
+
+    def test_identity_field_ids_covers_alt_and_canonical(self):
+        """[W6] 身份字段集合 accessor：alt + canonical（排除 conflict）。"""
+        from meta.core.identity_contract import identity_field_ids
+
+        obj = _make_object(
+            "x", "xs", [_make_field("code"), _make_field("barcode"), _make_field("legacy")],
+            alternative_keys=[MetaAlternativeKey(id="barcode_key", fields=["barcode"], lookup=True)],
+            canonical=["code"], conflict_key="legacy",
+        )
+        assert set(identity_field_ids(obj)) == {"barcode", "code"}
+
     def test_split_conflict_key_supports_chinese_comma(self):
         assert split_conflict_key("a, b，c ,,") == ("a", "b", "c")
 

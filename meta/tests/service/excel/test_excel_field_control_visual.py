@@ -214,7 +214,7 @@ class TestExcelFieldControlVisual:
 
         mandatory_fields = []
         for f in ann.fields:
-            if getattr(f.semantics, 'mandatory', False) and not getattr(f.semantics, 'business_key', False):
+            if getattr(f.semantics, 'mandatory', False) and not ann.is_business_key_field(f):
                 mandatory_fields.append(f)
         if not mandatory_fields:
             pytest.skip("annotation 无 mandatory 字段")
@@ -311,7 +311,7 @@ class TestExcelFieldControlVisual:
         for f in attach.fields:
             if getattr(f.semantics, 'immutable', False) \
                     and not getattr(f.semantics, 'parent_key', False) \
-                    and not getattr(f.semantics, 'business_key', False):
+                    and not attach.is_business_key_field(f):
                 immutable_fields.append(f)
         if not immutable_fields:
             pytest.skip("attachment 无 immutable 非 parent_key 非业务键字段")

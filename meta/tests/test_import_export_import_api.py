@@ -437,7 +437,7 @@ class TestFieldControlModel:
             if not obj:
                 continue
             
-            bk_fields = [f for f in obj.fields if getattr(f.semantics, 'business_key', False)]
+            bk_fields = obj.get_business_key_fields()
             for f in bk_fields:
                 if not getattr(f.semantics, 'virtual', False):
                     assert getattr(f.semantics, 'immutable', False), \
