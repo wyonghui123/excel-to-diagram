@@ -586,8 +586,9 @@ class MetadataDrivenValidator:
                                        exclude_id: Any = None) -> List[ValidationDetail]:
         """按身份解析器的唯一键组逐组校验（唯一运行期裁决点）。
 
-        键组来源见 meta/core/business_key_resolver.py：
-        alternative_keys → semantics.business_key → import_export.conflict_key，
+        键组来源见 meta/core/business_key_resolver.py（单一事实，policy 驱动）：
+        alternative_keys + canonical semantics.business_key（字段级 legacy 仅无 canonical
+        时兜底；import_export.conflict_key 退出身份组，仅作导入策略），
         并做支配消解（更宽的组生效，被包含的窄组不单独裁决）。
         """
         from meta.core.business_key_resolver import resolve_unique_keys

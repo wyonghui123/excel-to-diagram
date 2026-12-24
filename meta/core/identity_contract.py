@@ -311,6 +311,21 @@ def business_key_field_ids(target: Any) -> Tuple[str, ...]:
     return legacy_field_business_key(target)
 
 
+def identity_field_ids(target: Any) -> Tuple[str, ...]:
+    """全部身份组字段 id（alt + canonical，legacy 仅无 canonical 时兜底；排除 conflict）。
+
+    用于「身份键字段已有唯一约束，无需再派生普通索引」等按身份组集合判断的场景
+    （如 index_rule_engine 的 display_name 索引抑制）；与业务键 accessor 分离：
+    业务键只代表对象主身份，alt 键属于查询/唯一替代键。
+    """
+    ids: List[str] = []
+    for spec in declared_identity_groups(target):
+        for field_id in spec.get('fields') or ():
+            if field_id not in ids:
+                ids.append(field_id)
+    return tuple(ids)
+
+
 # ── 身份组编译（policy 驱动；resolver 唯一输入）──────────────────────────────
 
 def _normalize_fields(field_map: Mapping[str, Any],

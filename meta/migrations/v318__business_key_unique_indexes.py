@@ -9,7 +9,8 @@
   从不据此建约束 —— 唯一性只靠运行期 SELECT 校验，并发/直连写入可绕过。
 
 范围:
-  对每个 BO 的 `resolve_index_keys()` 组（alternative_key / conflict_key）建
+  对每个 BO 的 `resolve_index_keys()` 组（alternative_key / canonical business_key；
+  字段级 legacy 仅无 canonical 时兜底；conflict_key 退出）建
   `CREATE UNIQUE INDEX (tenant_id?, <键列>)`。
 
 前置检查（全有或全无）:

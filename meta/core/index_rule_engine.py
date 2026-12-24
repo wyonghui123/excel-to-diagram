@@ -281,10 +281,10 @@ class IndexRuleEngine:
         existing_unique_fields = self._get_fields_in_composite_unique(meta_obj)
         equivalent_fields = self._get_equivalent_unique_fields(meta_obj)
         
-        from meta.core.identity_contract import business_key_field_ids, field_is_business_key
-        # [W6 2026-12-24] 身份键字段（canonical 优先/legacy 兜底）已有唯一约束，
+        from meta.core.identity_contract import field_is_business_key, identity_field_ids as _identity_field_ids
+        # [W6 2026-12-24] 身份组字段（alt + canonical；legacy 仅无 canonical 兜底）已有唯一约束，
         # 不再生成 display_name 普通索引（替代原字段级 business_key 标记抑制）。
-        identity_field_ids = set(business_key_field_ids(meta_obj))
+        identity_field_ids = set(_identity_field_ids(meta_obj))
         for f in meta_obj.get_persistent_fields():
             sem = f.semantics
             

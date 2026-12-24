@@ -1350,7 +1350,8 @@ class MetaObject:
     # 导入导出配置
     import_export: ImportExportConfig = field(default_factory=ImportExportConfig)
 
-    # 替代键声明（优先于 semantics.business_key / import_export.conflict_key）
+    # 替代键声明（与 canonical semantics.business_key 并列进入身份组；
+    # import_export.conflict_key 仅导入策略，不参与身份/唯一索引）
     alternative_keys: List[MetaAlternativeKey] = field(default_factory=list)
 
     # [FieldSet 2026-11-20] 命名的非渲染字段子集（导出/导入模板/打印候选）

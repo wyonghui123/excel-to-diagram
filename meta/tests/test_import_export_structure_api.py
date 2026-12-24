@@ -1539,7 +1539,7 @@ class TestImportConsistencyValidation:
 
         mandatory_fields = []
         for f in ann.fields:
-            if getattr(f.semantics, 'mandatory', False) and not getattr(f.semantics, 'business_key', False):
+            if getattr(f.semantics, 'mandatory', False) and not ann.is_business_key_field(f):
                 mandatory_fields.append(f)
         if not mandatory_fields:
             pytest.skip("annotation 无 mandatory 字段")
