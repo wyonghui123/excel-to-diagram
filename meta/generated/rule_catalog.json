@@ -3531,10 +3531,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -3559,10 +3559,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -3592,10 +3592,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -3625,10 +3625,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -3658,10 +3658,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -3691,10 +3691,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -3724,10 +3724,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -3764,10 +3764,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -3806,10 +3806,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -3846,10 +3846,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -3887,10 +3887,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -3927,10 +3927,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -3967,10 +3967,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -21757,10 +21757,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -21791,10 +21791,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -21825,10 +21825,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -21859,10 +21859,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -21893,10 +21893,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -21924,10 +21924,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -21954,10 +21954,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -21983,10 +21983,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -22023,10 +22023,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -22063,10 +22063,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -22106,10 +22106,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -22146,10 +22146,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -22186,10 +22186,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -22226,10 +22226,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -28539,10 +28539,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -28574,10 +28574,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -28609,10 +28609,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -28644,10 +28644,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -28679,10 +28679,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -28714,10 +28714,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -28742,10 +28742,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c5206710",
-        "date": "2026-12-23",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44230,10 +44230,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44261,10 +44261,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44292,10 +44292,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44318,10 +44318,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44344,10 +44344,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44370,10 +44370,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44396,10 +44396,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44426,10 +44426,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44452,10 +44452,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44478,10 +44478,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44518,10 +44518,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44560,10 +44560,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44601,10 +44601,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44641,10 +44641,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44681,10 +44681,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44721,10 +44721,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44761,10 +44761,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -44801,10 +44801,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "4c4daba5",
+        "commit": "119ae26a",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       }
     },
     {
@@ -50484,10 +50484,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -50531,10 +50531,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -50577,10 +50577,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -50624,10 +50624,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -50674,10 +50674,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -50721,10 +50721,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -50768,10 +50768,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -50818,10 +50818,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -50868,10 +50868,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -50915,10 +50915,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -50962,10 +50962,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -51012,10 +51012,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -51059,10 +51059,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -51109,10 +51109,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -51156,10 +51156,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -51206,10 +51206,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -51253,10 +51253,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -51303,10 +51303,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -51349,10 +51349,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -51399,10 +51399,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -51446,10 +51446,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -51496,10 +51496,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -51546,10 +51546,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -51596,10 +51596,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "8a92b4ee",
-        "date": "2026-12-18",
+        "commit": "119ae26a",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+        "subject": "feat(meta): 领域事务 BO 状态机单一事实收口 M0（DTBO-01/02/12）"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
