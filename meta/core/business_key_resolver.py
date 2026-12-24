@@ -175,16 +175,40 @@ def resolve_lookup_keys(meta_object: Any) -> List[BusinessKeyGroup]:
 
 
 def import_conflict_key(meta_object: Any) -> Optional[BusinessKeyGroup]:
-    """导入冲突策略键（显式 API；不再参与身份组 / 唯一性预校验 / 反查）。"""
+    """导入冲突策略键（显式 API；不再参与身份组 / 唯一性预校验 / 反查）。
+
+    [tenant-bo M3] 缺省按 identity_policy.conflict_key.fallback_source 回落
+    canonical/primary 唯一组，不在代码里按对象硬编码回落规则。
+    """
     import_export = getattr(meta_object, "import_export", None)
     conflict_key = _normalize(
         meta_object, split_conflict_key(getattr(import_export, "conflict_key", "")))
-    if not conflict_key:
+    if conflict_key:
+        return BusinessKeyGroup(
+            source=SOURCE_CONFLICT,
+            key_id=SOURCE_CONFLICT,
+            field_ids=conflict_key,
+            unique=True,
+            lookup=False,
+        )
+    fallback_source = ''
+    try:
+        from meta.core.identity_contract import load_policy
+        fallback_source = str(
+            ((load_policy().get('conflict_key') or {}).get('fallback_source')) or '')
+    except Exception:  # noqa: BLE001
+        fallback_source = ''
+    if fallback_source != 'canonical_groups':
         return None
+    groups = resolve_unique_keys(meta_object)
+    if not groups:
+        return None
+    canonical = next((g for g in groups if g.source == SOURCE_BUSINESS), None)
+    chosen = canonical or resolve_primary_key(meta_object) or groups[0]
     return BusinessKeyGroup(
-        source=SOURCE_CONFLICT,
-        key_id=SOURCE_CONFLICT,
-        field_ids=conflict_key,
+        source=chosen.source,
+        key_id=chosen.key_id,
+        field_ids=chosen.field_ids,
         unique=True,
         lookup=False,
     )

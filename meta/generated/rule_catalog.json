@@ -1027,10 +1027,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "4c4daba5",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -1139,10 +1139,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -1167,10 +1167,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -6378,10 +6378,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -6412,10 +6412,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -6446,10 +6446,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -6480,10 +6480,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -6514,10 +6514,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -6548,10 +6548,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -6582,10 +6582,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -6610,10 +6610,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "4c4daba5",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -6638,10 +6638,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -6666,10 +6666,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "4c4daba5",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -6694,10 +6694,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -12925,10 +12925,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "4c4daba5",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -15684,10 +15684,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -15718,10 +15718,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -15752,10 +15752,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -15786,10 +15786,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -15820,10 +15820,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -15854,10 +15854,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -15888,10 +15888,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -16354,10 +16354,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -16388,10 +16388,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -16422,10 +16422,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -16456,10 +16456,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -16490,10 +16490,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -16742,10 +16742,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -17443,10 +17443,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -17643,10 +17643,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "4c4daba5",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -24392,10 +24392,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -25444,10 +25444,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -31168,10 +31168,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -31201,10 +31201,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -31234,10 +31234,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -31267,10 +31267,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -31300,10 +31300,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -31331,10 +31331,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       },
       "bypass": [
         "delete_from@meta/services/permission_set_service.py:178"
@@ -31374,10 +31374,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -31414,10 +31414,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -32637,10 +32637,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -33643,10 +33643,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -33677,10 +33677,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -33711,10 +33711,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -33745,10 +33745,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -33779,10 +33779,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -33813,10 +33813,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -33847,10 +33847,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -33887,10 +33887,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -33927,10 +33927,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -36579,10 +36579,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       },
       "bypass": [
         "delete_from@meta/services/supplier_award_service.py:695",
@@ -36614,10 +36614,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -36642,10 +36642,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       },
       "bypass": [
         "delete_from@meta/services/supplier_award_service.py:704"
@@ -36685,10 +36685,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -36725,10 +36725,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -36756,10 +36756,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -36784,10 +36784,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -39925,10 +39925,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -39956,10 +39956,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -39987,10 +39987,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -40013,10 +40013,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -40039,10 +40039,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -40065,10 +40065,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -40095,10 +40095,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -40121,10 +40121,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -40147,10 +40147,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -40187,10 +40187,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -40229,10 +40229,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -40269,10 +40269,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -40309,10 +40309,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -40349,10 +40349,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -40389,10 +40389,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -43682,10 +43682,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -43715,10 +43715,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -43748,10 +43748,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -43789,10 +43789,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -43829,10 +43829,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -43891,10 +43891,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -43925,10 +43925,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -43959,10 +43959,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -43993,10 +43993,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44027,10 +44027,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44061,10 +44061,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44095,10 +44095,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44150,10 +44150,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44181,10 +44181,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44212,10 +44212,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44238,10 +44238,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44264,10 +44264,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44290,10 +44290,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44316,10 +44316,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44346,10 +44346,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44372,10 +44372,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44398,10 +44398,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44438,10 +44438,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44480,10 +44480,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44520,10 +44520,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44560,10 +44560,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44600,10 +44600,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44640,10 +44640,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -44680,10 +44680,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -46181,10 +46181,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "4c4daba5",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -46209,10 +46209,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -46250,10 +46250,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -46290,10 +46290,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -46318,10 +46318,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "4c4daba5",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -46346,10 +46346,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "4c4daba5",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -47640,10 +47640,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -47674,10 +47674,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -47708,10 +47708,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -47742,10 +47742,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -47776,10 +47776,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -47810,10 +47810,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -47844,10 +47844,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "1c728af6",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(identity): M2 平台/豁免对象身份声明补齐 + base_object/predicate 元数据扩展"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -50011,10 +50011,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "4c4daba5",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -50039,10 +50039,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "4c4daba5",
+        "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -53927,10 +53927,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -53960,10 +53960,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -53993,10 +53993,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -54026,10 +54026,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -54059,10 +54059,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -54092,10 +54092,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -54126,10 +54126,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       },
       "bypass": [
         "delete_from@meta/services/external_worker_account_service.py:371"
@@ -54169,10 +54169,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54212,10 +54212,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54256,10 +54256,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54299,10 +54299,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54342,10 +54342,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -54385,10 +54385,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       },
       "bypass": [
         "status_update@meta/services/external_worker_account_service.py:586"
@@ -55096,10 +55096,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -55130,10 +55130,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -55164,10 +55164,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -55198,10 +55198,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -55232,10 +55232,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -55266,10 +55266,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -55300,10 +55300,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -55334,10 +55334,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -55368,10 +55368,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -55411,10 +55411,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {
@@ -55451,10 +55451,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "4c4daba5",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
       }
     },
     {

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "owner": "masterdata-governance",
+  "approved_by": "PM",
+  "reason": "UniqueConstraintPlan 统一后残余重复唯一性冲突为空；基线只减不增防回归",
+  "decision_ref": "docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M5（UniqueConstraintPlan 统一后残余冲突基线，只减不增）",
+  "expires_on": "2027-06-30",
+  "conflicts": [
+    "item_barcode::unique_index::barcode",
+    "member_identity::unique_index::identity_type,identity_value_hash,channel"
+  ]
+}

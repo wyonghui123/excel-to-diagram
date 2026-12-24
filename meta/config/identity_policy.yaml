@@ -32,6 +32,21 @@ conflict_key:
   must_differ_from_canonical: true
   fallback_source: canonical_groups
 
+# [tenant-bo M5] 元数据驱动的唯一约束规划（UniqueConstraintPlan 只读投影）
+uniqueness:
+  identity_sources: [canonical, alternative_keys.unique]
+  ddl_hints: ['field.unique', 'indexes[type=unique]']
+  hint_rules:
+    require_identity_backing: true
+    overlap_token: identity.duplicate_uniqueness
+  partial_unique:
+    predicate_path: alternative_keys[].predicate
+    index_predicate_required: true
+  scope_priority: [platform, shared, exempt, tenant]
+  baseline:
+    file: meta/schemas/.identity_duplicate_uniqueness_baseline.json
+    required_meta: [reason, owner, decision_ref, expires_on]
+
 legacy_baselines:
   file: meta/schemas/.identity_legacy_baseline.json
   sections: [field_only, legacy_mirror]
@@ -58,6 +73,7 @@ review:
 
 gate:
   error_tokens: [identity.canonical_shape, identity.consistency, identity.ddl_backing,
-                 identity.conflict_duplicate]
+                 identity.conflict_duplicate, identity.duplicate_uniqueness,
+                 identity.unique_plan]
   warn_tokens: [identity.field_legacy, identity.legacy_mirror, identity.conflict_excluded,
-                identity.canonical_declared, identity.duplicate_uniqueness]
+                identity.canonical_declared]

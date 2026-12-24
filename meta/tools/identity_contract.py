@@ -60,6 +60,13 @@ def _print_text_review(review: Dict[str, Any]) -> None:
                   (n4.get('no_declaration') or {}).get('baseline'),
                   n4.get('consistency_gap'), n4.get('ddl_backing_gap'),
                   len(n4.get('active_exceptions') or [])))
+    n5 = ((review.get('bm6') or {}).get('N5_unique_plan') or {})
+    if n5:
+        print('  N5 unique_plan: planned_constraints={0} parity_gap={1} parity_waived={2} '
+              'hint_landing={3} duplicate_uniqueness_gap={4} duplicate_uniqueness={5}'.format(
+                  n5.get('planned_constraints'), n5.get('parity_gap'),
+                  n5.get('parity_waived'), n5.get('hint_landing'),
+                  n5.get('duplicate_uniqueness_gap'), n5.get('duplicate_uniqueness_total')))
     for message in review.get('exception_issues') or []:
         print('  exception_issue: {0}'.format(message))
     for message in review.get('non_tenant_ratchet_issues') or []:

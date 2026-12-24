@@ -884,72 +884,30 @@ class SchemaGenerator:
             return []
         
         from meta.core.index_rule_engine import IndexRuleEngine
-        from meta.core.business_key_resolver import (
-            SOURCE_BUSINESS, group_db_columns, resolve_index_keys, unique_index_name,
-        )
+        from meta.core.business_key_resolver import unique_index_name
         rule_engine = IndexRuleEngine()
         all_indexes = rule_engine.derive_indexes(meta_object)
 
         # [I3 2026-12-24] 唯一索引规划与运行期身份同源（alt + canonical 唯一组）。
         # 声明索引 / field.unique / 等价冗余字段已承担的唯一约束不再重复建 uidx_*；
         # 替代键仅在与显式唯一索引列集完全一致时跳过。
+        # [tenant-bo M5 2026-12-24] 唯一约束落点统一由 UniqueConstraintPlan 决策：
+        #   · 身份组来自 canonical + alternative_keys.unique（与 resolver 同源）；
+        #   · field.unique / 显式唯一索引仅作为 DDL 落点 hint，不再由生成器各自解析抑制规则；
+        #   · 仅 landing == resolver_index 的组发射 uq_* 索引。
+        from meta.core.unique_constraint_plan import build_unique_plan
+
+        unique_plan = build_unique_plan(meta_object, tenancy=resolve_tenancy(meta_object))
+        resolver_cols_all = [
+            tuple(item['columns']) for item in unique_plan['constraints']]
+        resolver_entries = [
+            tuple(item['columns']) for item in unique_plan['constraints']
+            if item.get('landing') == 'resolver_index']
         declared_unique = {
             tuple(getattr(index, "fields", []) or [])
             for index in (meta_object.indexes or [])
             if getattr(index, "unique", False)
         }
-        field_map = {f.id: f for f in (meta_object.fields or [])}
-        composite_unique_fields = set()
-        for index in (meta_object.indexes or []):
-            idx_fields = list(getattr(index, "fields", []) or [])
-            if getattr(index, "unique", False) and len(idx_fields) > 1:
-                composite_unique_fields.update(idx_fields)
-
-        def _business_group_suppressed(group) -> bool:
-            """canonical/legacy 兜底组：复现原规则引擎的抑制口径。"""
-            field_ids = tuple(group.field_ids)
-            if any(set(field_ids) <= set(declared) for declared in declared_unique):
-                return True
-            for field_id in field_ids:
-                field = field_map.get(field_id)
-                if field is None:
-                    continue
-                if getattr(field, 'unique', False):
-                    return True
-                if field_id in composite_unique_fields:
-                    return True
-                sem = getattr(field, 'semantics', None)
-                redundancy = getattr(sem, 'redundancy', None) or {}
-                source_field = (redundancy.get('source_field')
-                                if isinstance(redundancy, dict)
-                                else getattr(redundancy, 'source_field', ''))
-                if source_field and source_field in composite_unique_fields:
-                    return True
-                resolve_from = getattr(sem, 'resolve_from_field', '') or ''
-                if resolve_from and resolve_from in composite_unique_fields:
-                    return True
-            return False
-
-        # [I3] MDL-06 服务层唯一性例外：业务键唯一性由服务层校验，不建 DB 唯一索引
-        service_layer_unique_tables = _service_layer_unique_tables()
-        skip_ddl_unique = meta_object.table_name in service_layer_unique_tables
-
-        resolver_cols_all = []
-        resolver_entries = []
-        for group in resolve_index_keys(meta_object):
-            columns = group_db_columns(meta_object, group)
-            if not columns:
-                continue
-            resolver_cols_all.append(columns)
-            if skip_ddl_unique:
-                continue
-            if group.source == SOURCE_BUSINESS:
-                if _business_group_suppressed(group):
-                    continue
-            elif tuple(group.field_ids) in declared_unique:
-                # YAML 已显式声明等价唯一索引，避免重复创建
-                continue
-            resolver_entries.append(columns)
         
         indexes = []
         for index in all_indexes:

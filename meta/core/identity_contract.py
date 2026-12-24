@@ -94,7 +94,7 @@ def validate_policy(payload: Any, source: str = '') -> Dict[str, Any]:
             '身份策略版本不受支持: {0!r}（支持 {1}；{2}）'.format(
                 version, sorted(model.SUPPORTED_POLICY_VERSIONS), where))
     for section in ('declaration', 'resolver', 'ddl_backing', 'conflict_key',
-                    'legacy_baselines', 'review', 'gate'):
+                    'uniqueness', 'legacy_baselines', 'review', 'gate'):
         if not isinstance(payload.get(section), Mapping):
             raise IdentityPolicyError(
                 '身份策略缺少映射段 {0}: {1}'.format(section, where))
@@ -129,6 +129,21 @@ def validate_policy(payload: Any, source: str = '') -> Dict[str, Any]:
     if not isinstance(conflict_cfg.get('must_differ_from_canonical'), bool):
         raise IdentityPolicyError(
             '身份策略 conflict_key.must_differ_from_canonical 必须是布尔: {0}'.format(where))
+    uniqueness_cfg = payload['uniqueness']
+    scope_priority = uniqueness_cfg.get('scope_priority') or []
+    if not isinstance(scope_priority, list) or not set(scope_priority) <= tenancy_states:
+        raise IdentityPolicyError(
+            '身份策略 uniqueness.scope_priority 必须是 tenancy_policy.states 子集: {0}'.format(
+                where))
+    baseline_cfg = uniqueness_cfg.get('baseline')
+    if not isinstance(baseline_cfg, Mapping) or not str(
+            baseline_cfg.get('file') or '').strip():
+        raise IdentityPolicyError(
+            '身份策略 uniqueness.baseline 缺少 file: {0}'.format(where))
+    overlap_token = ((uniqueness_cfg.get('hint_rules') or {}).get('overlap_token'))
+    if overlap_token and overlap_token not in tokens:
+        raise IdentityPolicyError(
+            '身份策略 uniqueness.hint_rules.overlap_token 引用未注册 token: {0}'.format(where))
     review_cfg = payload['review']
     if review_cfg.get('waivers'):
         raise IdentityPolicyError(
@@ -1434,36 +1449,97 @@ def _eval_conflict_duplicate(ctx: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def _eval_duplicate_uniqueness(ctx: Mapping[str, Any]) -> Dict[str, Any]:
-    doc = ctx.get('doc') or {}
-    candidates = [set(item['fields']) for item in _identity_candidates(ctx)]
-    if not candidates:
-        return _result(STATUS_NA, '无身份声明，跳过重复唯一性审计')
-    identity_ids = set().union(*candidates)
-    field_overlap: List[str] = []
-    for field in _field_items(doc):
-        fid = _field_id(field)
-        if fid in identity_ids and _is_field_unique(field):
-            field_overlap.append(fid)
-    index_overlap: List[str] = []
-    raw_indexes = doc.get('indexes') if isinstance(doc, Mapping) else (
-        getattr(doc, 'indexes', None) or [])
-    for idx in list(raw_indexes or []):
-        if isinstance(idx, Mapping):
-            cols = [str(c) for c in (idx.get('fields') or [])]
-            is_unique = bool(idx.get('unique')) or str(idx.get('type') or '').lower() == 'unique'
+    """[tenant-bo M5] 基于 UniqueConstraintPlan 的重复唯一性判定（fail-closed）。
+
+    field.unique / 显式唯一索引若与唯一身份组精确对应，统一为 plan 的 DDL 落点 hint
+    （resolved_hints，不构成第二身份语义）；非精确对应且未入基线的残余冲突 → GAP。
+    """
+    if ctx.get('is_view') or ctx.get('object_kind') != 'bo_table':
+        return _result(STATUS_NA, '视图/元配置对象不适用')
+    from meta.core.unique_constraint_plan import build_unique_plan, duplicate_baseline
+
+    policy = ctx.get('policy') or {}
+    plan = build_unique_plan(
+        ctx.get('doc'), policy=policy, tenancy=ctx.get('tenancy'))
+    if not plan['constraints']:
+        return _result(STATUS_NA, '无身份唯一组，跳过重复唯一性审计')
+    conflicts = list(plan.get('conflicts') or [])
+    baseline, issues = duplicate_baseline(
+        ctx.get('root'), policy=policy, today=ctx.get('today'))
+    live_keys = set()
+    for item in conflicts:
+        if item.get('kind') == 'field_unique':
+            live_keys.add('{0}::field_unique::{1}'.format(
+                plan.get('object'), item.get('field')))
         else:
-            cols = [str(c) for c in (getattr(idx, 'fields', None) or [])]
-            idx_type = getattr(idx, 'type', None)
-            is_unique = bool(getattr(idx, 'unique', False)) or str(
-                getattr(idx_type, 'value', idx_type) or '').lower() == 'unique'
-        if is_unique and cols and any(set(cols) == cand for cand in candidates):
-            index_overlap.append(','.join(cols))
+            live_keys.add('{0}::unique_index::{1}'.format(
+                plan.get('object'), ','.join(item.get('fields') or [])))
+    unbaselined = sorted(live_keys - baseline)
+    resolved_field = sum(
+        1 for item in plan.get('resolved_hints') or [] if item.get('kind') == 'field_unique')
+    resolved_index = sum(
+        1 for item in plan.get('resolved_hints') or [] if item.get('kind') == 'unique_index')
+    field_total = resolved_field + sum(
+        1 for item in conflicts if item.get('kind') == 'field_unique')
+    index_total = resolved_index + sum(
+        1 for item in conflicts if item.get('kind') == 'unique_index')
+    extras = {
+        'field_unique_overlap': field_total,
+        'index_overlap': index_total,
+        'hint_landing': plan.get('overlap_hint_count', 0),
+        'duplicate_uniqueness': len(unbaselined),
+    }
+    if issues:
+        return _result(STATUS_GAP, 'duplicate_uniqueness 基线错误: {0}'.format(
+            '; '.join(issues)), **extras)
+    if unbaselined:
+        return _result(
+            STATUS_GAP,
+            '重复唯一性残余冲突（未入基线）: {0}'.format(', '.join(unbaselined)),
+            **extras)
     return _result(
         STATUS_PASS,
-        'duplicate_uniqueness audit: field_unique_overlap={0} index_overlap={1}'.format(
-            len(field_overlap), len(index_overlap)),
-        field_unique_overlap=len(field_overlap),
-        index_overlap=len(index_overlap))
+        'hint_landing={0}（field_unique={1} unique_index={2}）; '
+        'duplicate_uniqueness=0'.format(
+            plan.get('overlap_hint_count', 0), resolved_field, resolved_index),
+        **extras)
+
+
+def _eval_unique_plan(ctx: Mapping[str, Any]) -> Dict[str, Any]:
+    """[tenant-bo M5] identity.unique_plan：plan 身份唯一约束 ↔ DDL 对账（只读投影）。"""
+    if ctx.get('is_view') or ctx.get('object_kind') != 'bo_table':
+        return _result(STATUS_NA, '视图/元配置对象不适用')
+    from meta.core.unique_constraint_plan import build_unique_plan, parity_gaps
+
+    policy = ctx.get('policy') or {}
+    plan = build_unique_plan(
+        ctx.get('doc'), policy=policy, tenancy=ctx.get('tenancy'))
+    if not plan['constraints']:
+        return _result(STATUS_NA, '无身份唯一约束计划')
+    gaps = parity_gaps(
+        plan, ctx.get('ddl_entries'), ctx.get('ddl_tables'), policy)
+    extras = {
+        'planned_constraints': len(plan['constraints']),
+        'parity_gap_count': len(gaps),
+    }
+    if gaps:
+        exc = _exception_for(
+            ctx.get('exceptions'), ctx.get('object_id'), ctx.get('table'),
+            ctx.get('tenancy'), 'identity.ddl_backing')
+        if exc is not None:
+            return _result(
+                STATUS_PASS,
+                'plan parity 由 identity.ddl_backing 例外覆盖（{0}）'.format(
+                    exc.get('reason') or ''), **extras)
+        return _result(
+            STATUS_GAP,
+            'plan ↔ DDL parity 不一致: {0}'.format(
+                '; '.join(item.get('detail', '') for item in gaps[:3])),
+            **extras)
+    return _result(
+        STATUS_PASS,
+        'plan constraints={0} parity_gap=0'.format(len(plan['constraints'])),
+        **extras)
 
 
 _TOKEN_EVALUATORS = {
@@ -1479,6 +1555,7 @@ _TOKEN_EVALUATORS = {
     'identity.tenancy': _eval_tenancy,
     'identity.conflict_duplicate': _eval_conflict_duplicate,
     'identity.duplicate_uniqueness': _eval_duplicate_uniqueness,
+    'identity.unique_plan': _eval_unique_plan,
 }
 
 # 描述符集中绑定 token → 评估器
@@ -1526,7 +1603,9 @@ def evaluate_object(rel: str, doc: Mapping[str, Any], *,
                     ddl_tables: Optional[set] = None,
                     ddl_entries: Optional[Mapping[str, List[Dict[str, Any]]]] = None,
                     exceptions: Optional[Sequence[Mapping[str, Any]]] = None,
-                    doc_index: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+                    doc_index: Optional[Mapping[str, Any]] = None,
+                    root: Optional[Path] = None, today: Optional[_dt.date] = None
+                    ) -> Dict[str, Any]:
     """对单个对象计算 declarations / groups / checks / status / evidence。"""
     oid = str(doc.get('id') or '')
     table = str(doc.get('table_name') or '')
@@ -1561,6 +1640,9 @@ def evaluate_object(rel: str, doc: Mapping[str, Any], *,
         'ddl_entries': ddl_entries,
         'policy': policy,
         'doc_index': doc_index,
+        'exceptions': exceptions or [],
+        'root': root,
+        'today': today,
     }
 
     checks: List[Dict[str, Any]] = []
@@ -1663,7 +1745,8 @@ def build_review(root: Optional[Path] = None, *,
             baseline_sections=baseline.get('sections'),
             ddl_blobs=ddl_blobs, ddl_tables=ddl_tables,
             ddl_entries=ddl_entries,
-            exceptions=exceptions, doc_index=doc_index)
+            exceptions=exceptions, doc_index=doc_index,
+            root=base, today=today)
         objects.append(record)
         if (record['legacy_class'] in live_legacy
                 and record['tenancy'] == 'tenant'
@@ -1875,6 +1958,30 @@ def build_review(root: Optional[Path] = None, *,
                 seen_exc.add(key)
                 active_exceptions.append(dict(exc))
 
+    n5 = {
+        'planned_constraints': sum(
+            int(c.get('planned_constraints') or 0)
+            for item in objects for c in item['checks']
+            if c['token'] == 'identity.unique_plan'),
+        'parity_gap': sum(
+            1 for item in objects for c in item['checks']
+            if c['token'] == 'identity.unique_plan' and c['status'] == STATUS_GAP),
+        'parity_waived': sum(
+            1 for item in objects for c in item['checks']
+            if c['token'] == 'identity.unique_plan' and c['status'] == STATUS_WAIVED),
+        'hint_landing': sum(
+            int(c.get('hint_landing') or 0)
+            for item in objects for c in item['checks']
+            if c['token'] == 'identity.duplicate_uniqueness'),
+        'duplicate_uniqueness_gap': sum(
+            1 for item in objects for c in item['checks']
+            if c['token'] == 'identity.duplicate_uniqueness' and c['status'] == STATUS_GAP),
+        'duplicate_uniqueness_total': sum(
+            int(c.get('duplicate_uniqueness') or 0)
+            for item in objects for c in item['checks']
+            if c['token'] == 'identity.duplicate_uniqueness'),
+    }
+
     n4 = {
         'by_tenancy': by_tenancy,
         'non_view_tables_reviewed': sum(
@@ -1955,6 +2062,7 @@ def build_review(root: Optional[Path] = None, *,
             },
             'N3_legacy_convergence': legacy_summary,
             'N4_platform_identity': n4,
+            'N5_unique_plan': n5,
         },
     }
 

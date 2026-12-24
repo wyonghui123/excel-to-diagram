@@ -131,7 +131,7 @@ def test_real_repo_review_baseline_numbers(repo_review):
     assert repo_review['non_tenant_ratchet_issues'] == []
     exceptions = repo_review['summary']['exceptions']
     assert exceptions['issues'] == 0
-    assert exceptions['active'] == 10
+    assert exceptions['active'] == 13
     assert repo_review['summary']['statuses'].get('waived', 0) == exceptions['active']
 
 
@@ -153,7 +153,7 @@ def test_real_repo_gate_ok():
     assert n4['no_declaration']['baseline'] == 0
     assert n4['consistency_gap'] == 0
     assert n4['ddl_backing_gap'] == 0
-    assert len(n4['active_exceptions']) == 10
+    assert len(n4['active_exceptions']) == 13
     assert n4['exception_issues'] == 0
     assert n4['by_tenancy']['tenant']['non_view_tables'] == 546
     assert n4['by_tenancy']['platform']['non_view_tables'] == 25
@@ -207,7 +207,7 @@ def test_w5_waived_objects_visible_in_review(repo_review):
                for alt in payroll['declarations']['alternative_keys'])
     assert _check_entry(payroll, 'identity.field_legacy')['status'] == 'not_applicable'
     assert payroll['status'] == 'pass'
-    assert repo_review['summary']['exceptions']['active'] == 10
+    assert repo_review['summary']['exceptions']['active'] == 13
 
 
 def test_w6_no_field_level_business_key_markers_left():
@@ -298,6 +298,12 @@ _DDL_GOLDEN = (
     '  code TEXT\n'
     ');\n'
     'CREATE UNIQUE INDEX uq_shared_cfg_code ON shared_cfg_widgets(code);\n'
+    'CREATE TABLE IF NOT EXISTS alt_only (\n'
+    '  id INTEGER PRIMARY KEY,\n'
+    '  tenant_id INTEGER NOT NULL,\n'
+    '  barcode TEXT\n'
+    ');\n'
+    'CREATE UNIQUE INDEX uq_alt_only_barcode ON alt_only(tenant_id, barcode);\n'
 )
 
 
@@ -833,6 +839,84 @@ def test_m3_conflict_key_distinct_is_allowed(tmp_path):
     _write_fixture(tmp_path, {'ck_ok.yaml': distinct}, ddl)
     result = run_gate(tmp_path)
     assert result['ok'] is True, result.get('errors')
+
+
+# ── M5：UniqueConstraintPlan 统一规划（只读投影 + 平台先行）──────────────
+
+def test_m5_repo_unique_plan_tokens_and_parity(repo_review):
+    by_obj = _checks_by_object(repo_review)
+    item = by_obj['item_attribute_value']
+    plan_check = _check_entry(item, 'identity.unique_plan')
+    assert plan_check['status'] == 'pass'
+    assert plan_check['parity_gap_count'] == 0
+    dup = _check_entry(item, 'identity.duplicate_uniqueness')
+    assert dup['status'] == 'pass'
+    assert dup.get('duplicate_uniqueness') == 0
+    n5 = repo_review['bm6']['N5_unique_plan']
+    assert n5['parity_gap'] == 0
+    assert n5['duplicate_uniqueness_gap'] == 0
+    assert n5['duplicate_uniqueness_total'] == 0
+    assert n5['planned_constraints'] > 0
+    assert n5['hint_landing'] > 0
+    # 平台 superset 对齐后 plan 精确匹配 DDL
+    for oid in ('business_object', 'domain', 'reason_code'):
+        check = _check_entry(by_obj[oid], 'identity.unique_plan')
+        assert check['status'] == 'pass', oid
+        assert check['parity_gap_count'] == 0, oid
+
+
+def test_m5_unique_plan_audit_and_platform_first():
+    from meta.core import unique_constraint_plan as plan_mod
+
+    result = plan_mod.audit(ROOT)
+    assert result['parity_gap_count'] == 0, result['parity_gaps'][:3]
+    assert result['duplicate_uniqueness_unbaselined'] == 0
+    assert result['baseline_issues'] == []
+    assert result['exception_issues'] == []
+    assert result['conflicts_baselined'] == [
+        'item_barcode::unique_index::barcode',
+        'member_identity::unique_index::identity_type,identity_value_hash,channel']
+    first = result['platform_first']
+    states = [entry['tenancy'] for entry in first]
+    if 'tenant' in states:
+        first_tenant = states.index('tenant')
+        assert all(state == 'tenant' for state in states[first_tenant:])
+        assert any(state == 'platform' for state in states[:first_tenant])
+    assert result['by_tenancy']['platform']['constraints'] > 0
+    assert result['by_tenancy']['platform']['conflicts'] == 0
+
+
+def test_m5_partial_index_without_declared_predicate_conflict(tmp_path):
+    """显式唯一索引带 WHERE 而 canonical 无 predicate：plan parity/duplicate 双 fail-closed。"""
+    doc = _schema(
+        'uq_partial_legacy', 'uq_partial_legacy',
+        semantics={'business_key': ['code']},
+        fields=[
+            {'id': 'id', 'db_column': 'id', 'type': 'integer'},
+            {'id': 'code', 'db_column': 'code', 'type': 'string'},
+            {'id': 'status', 'db_column': 'status', 'type': 'string'},
+        ],
+        extra={'indexes': [{
+            'name': 'uq_partial_legacy_code', 'fields': ['code'],
+            'unique': True, 'condition': "status = 'active'"}]})
+    ddl = _create_table_sql(
+        'uq_partial_legacy',
+        'id INTEGER PRIMARY KEY,\n  tenant_id INTEGER NOT NULL,\n  code TEXT,\n  status TEXT')
+    ddl += ('CREATE UNIQUE INDEX uq_partial_legacy_code ON uq_partial_legacy'
+            '(tenant_id, code) WHERE status = \'active\';\n')
+    _write_fixture(tmp_path, {'uq_partial_legacy.yaml': doc}, ddl)
+    result = run_gate(tmp_path)
+    assert result['ok'] is False
+    tokens = {err.get('token') for err in result['errors'] if err.get('kind') == 'identity_gap'}
+    assert 'identity.duplicate_uniqueness' in tokens
+    assert 'identity.unique_plan' in tokens
+
+
+def test_m5_schema_generator_consumes_plan():
+    src = (ROOT / 'meta' / 'core' / 'schema_generator.py').read_text(encoding='utf-8')
+    assert 'build_unique_plan' in src
+    assert '_business_group_suppressed' not in src
+    assert 'resolve_index_keys' not in src
 
 
 # ── W1 loader fail-closed（4 类非法 × 全 tenancy）────────────────────────────

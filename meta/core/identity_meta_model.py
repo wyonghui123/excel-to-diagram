@@ -46,6 +46,7 @@ EVIDENCE_TOKENS: Tuple[str, ...] = (
     'identity.tenancy',
     'identity.conflict_duplicate',
     'identity.duplicate_uniqueness',
+    'identity.unique_plan',
 )
 
 #: 支持的策略版本（未知版本 fail-closed，由 identity_contract 载入时校验）

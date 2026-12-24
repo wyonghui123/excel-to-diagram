@@ -35,6 +35,28 @@ exceptions:
     owner: meta-platform
     decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M2
     expires_on: 2027-06-30
+  # [M5 plan parity] 存量 tenant partial unique（WHERE 条件非 {field,is_null} 或无 predicate 声明）待后续批次收敛
+  - rule: identity.unique_plan
+    tenancy: tenant
+    object: employee
+    reason: employee_no 唯一性由部分唯一索引 uq_employee_active_org_no（WHERE status='active'）承担，canonical 未声明 predicate
+    owner: meta-hcm
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M5
+    expires_on: 2027-06-30
+  - rule: identity.unique_plan
+    tenancy: tenant
+    object: item_barcode
+    reason: barcode 唯一性由部分唯一索引 uq_item_barcode_global（WHERE location_id IS NULL）承担，canonical 未声明 predicate
+    owner: meta-inventory
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M5
+    expires_on: 2027-06-30
+  - rule: identity.unique_plan
+    tenancy: tenant
+    object: member_identity
+    reason: 渠道身份唯一性由部分唯一索引 uidx_mi_active_identity（WHERE status='active'）承担，canonical 未声明 predicate
+    owner: meta-crm
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M5
+    expires_on: 2027-06-30
   # 以下 6 条来自 MDL-06 服务层唯一性例外（tenant 存量，迁移自 lint_rules.declarations.MDL06_EXCEPTIONS）
   - rule: identity.ddl_backing
     tenancy: tenant

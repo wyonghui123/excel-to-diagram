@@ -204,6 +204,19 @@ class TestResolver:
         )
         assert set(identity_field_ids(obj)) == {"barcode", "code"}
 
+    def test_import_conflict_key_falls_back_to_canonical_group(self):
+        """[tenant-bo M3] conflict_key 缺省时按 policy 回落 canonical/primary 唯一组。"""
+        obj = _make_object(
+            "domain", "domains",
+            [_make_field("version_id"), _make_field("code")],
+            canonical=["version_id", "code"],
+            conflict_key="",
+        )
+        imported = import_conflict_key(obj)
+        assert imported is not None
+        assert imported.field_ids == ("version_id", "code")
+        assert imported.unique is True
+
     def test_split_conflict_key_supports_chinese_comma(self):
         assert split_conflict_key("a, b，c ,,") == ("a", "b", "c")
 
