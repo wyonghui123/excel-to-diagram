@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1517** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1521** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1153,6 +1153,21 @@
   - `lint_tests.py --changed`：见提交前检查。
 - **结论**：小文件静态/契约类候选仍有增量；剩余 PG 失败集中于测试替身 DDL 缺租户列（`inventory_test_doubles`）与生产表列类型严格性（`warehouse_tasks.task_id`），可作为后续共享夹具改造方向。
 
+### P2 第八十六批（2026-12-24）：共享夹具租户列补齐 + 解析器改造（4 文件双绿纳入）
+
+- **环境隔离**：worktree `d:/filework/p2b86-worktree`（分支 `p2b86-main`，基于 main `a0e22f46`）、`AGENT_SLOT=11`；复用 PG 种子模板 `t_slot11_seed_c91b042a9aa0`。
+- **共享阻塞修复**：
+  - `meta/core/org_scope.py`：恢复批 82 修复（合并 `b518fae6` 时把该文件回退为旧版，`org_functions` 豁免表重新走 `tenant_condition`，严格模式下抛 `TenantScopeMisuseError`）；回归 `inventory_posting`/`inventory_atp`/`rule_hold_service`/`org_context_resolver` 恢复 PG 绿。
+  - `meta/tests/inventory_test_doubles.py`：`SCHEMA` 9 张租户表补齐 `tenant_id INTEGER NOT NULL DEFAULT 1`，新增 `ensure_tenant_columns()` 对 `TABLES` 中租户分类表统一补列；`inventory_adjustment_doubles.py` 对 v203/v231 表补列（`inventory_adjustments`/`inventory_adjustment_lines`/`inventory_counts`/`inventory_count_lines`/`holds`）。
+  - `meta/tests/service/control/test_control_parameter_tenant.py`：替身已含租户列，移除重复 `ALTER TABLE`。
+  - `meta/core/db_backends.py::SQLITE_ONLY_TESTS`：登记 `test_masterdata_target_contract.py::test_v682_migration_maps_and_writes_migration_map`（临时 `legacy.db` 迁移脚本 SQLite 专有）。
+- **纳入（4）**：`meta/tests/declaration/test_masterdata_target_contract.py`、`meta/tests/ecommerce/test_ecommerce_p1_gate.py`、`meta/tests/core/test_fx_resolver_ssot.py`、`meta/tests/core/test_tax_rate_resolver_ssot.py`；白名单唯一数 1517 → **1521**。其中后两个解析器测试由 `sqlite3.connect(':memory:')` 改为 `new_compat_conn` + `tenant_scope(1)` autouse，`_Broken` 桩补齐 `execute` 探测返回。
+- **PG 试跑淘汰（6）**：`test_payslip_print.py`（种子 SQL `is_active = TRUE` 在 PG 整型列报 `integer = boolean`）、`test_agent_governance_service.py`（`json.loads` 收到 JSONB dict）、`test_governance_authorization.py`、`test_pack_spec_execution.py` 与 `test_measurement_reverse.py`（`warehouse_tasks.task_id`/`production_tasks.task_id` PG 整型严格性）、`test_masterdata_snapshot_contract.py`（临时表 `snap_demo` 未登记租户分类）。
+- **验证**：
+  - PG（`P2_SESSION_SEED=1`，4 纳入 + 6 回归文件）：纳入 4 文件 **35 passed / 1 skipped**（`masterdata_target_contract` 13P1S + 其余 3 文件 22P）；回归 6 文件 **70 passed / 4 skipped** 全绿（`inventory_adjustment_service`/`control_parameter_tenant`/`rule_hold_service` 修复后复验通过）；整批合并口径 **105 passed / 5 skipped / 0 failed**。
+  - SQLite（4 纳入 + 6 回归合跑）：**109 passed / 0 failed / 0 skipped**（15.98s，exit 0 trusted；4 纳入文件 36P + 回归 6 文件 73P）。
+  - `lint_tests.py --changed`：见提交前检查。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1245,3 +1260,4 @@
 | 2026-12-23 | P2 第八十三批 | 候选池大批量筛选约 60 个（SQLite 分组/静态逐文件 + PG 试跑），平台期仅 2 个租户守卫文件双绿纳入（`test_tenant_declarations_wp4.py`、`test_tenant_classification_single_source.py`），白名单 1497 → 1499；PG 10P / SQLite 10P，其余候选为 SQLite 基线失败或 PG 语义差异，见 §11 |
 | 2026-12-24 | P2 第八十四批 | 修复批 83 共享 PG 阻塞：`rule_hold.yaml` `reason` 改 `text` 并重生成双基线（修 omni 取消规则 PG `VARCHAR(200)` 截断）；conftest 支持模块级 `P2_NO_SESSION_TENANT` opt-out + 混合会话逐用例 `tenant_scope(1)`（修会话种子下无上下文用例）；严格模式旧库用例改 `make_ds` 避开 PG 禁连守卫；2 文件双绿纳入白名单（1499 → 1501），PG 86P20S / SQLite 119P，见 §11 |
 | 2026-12-24 | P2 第八十五批 | 小文件候选筛选（≤250 行 91 个 → SQLite 基线 27 绿 → PG 试跑淘汰 11 个）；16 个静态/契约/工具类文件双绿纳入白名单（1501 → 1517），PG 87P / SQLite 87P（各 16/16 trusted），记录 PG 淘汰原因（替身缺 `tenant_id`、`warehouse_tasks.task_id` 整型严格性），见 §11 |
+| 2026-12-24 | P2 第八十六批 | 恢复 `org_scope.py` 批 82 修复（合并回退导致 `org_functions` 豁免表误用租户守卫）；`inventory_test_doubles`/`inventory_adjustment_doubles` 补齐租户表 `tenant_id` 列（新增 `ensure_tenant_columns`），`test_control_parameter_tenant` 去重 ALTER；2 个解析器测试改 `new_compat_conn`+`tenant_scope(1)`；`SQLITE_ONLY_TESTS` 登记 v682 迁移用例；4 文件双绿纳入（1517 → 1521），PG 105P5S / SQLite 109P（含 6 文件回归），见 §11 |

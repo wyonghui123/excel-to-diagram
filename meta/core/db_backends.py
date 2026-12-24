@@ -2226,6 +2226,11 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/declaration/test_masterdata_target_p0.py',
         'meta/tests/architecture/test_rule_governance_guards.py',
         'meta/tests/architecture/test_rule_execution_guards.py',
+        # P2 第八十六批 双绿纳入（4）
+        'meta/tests/declaration/test_masterdata_target_contract.py',
+        'meta/tests/ecommerce/test_ecommerce_p1_gate.py',
+        'meta/tests/core/test_fx_resolver_ssot.py',
+        'meta/tests/core/test_tax_rate_resolver_ssot.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -14425,6 +14430,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::test_token_blacklist_expired_cleanup'),
         'reason': '用例自建临时 .db 文件经 TOKEN_BLACKLIST_DB 驱动 TokenBlacklistService（生产代码 SQLite 文件依赖）',
         'removal_phase': 'P2/M3：TokenBlacklistService 存储后端无关化后移除',
+    },
+    {
+        'test': ('meta/tests/declaration/test_masterdata_target_contract.py'
+                 '::test_v682_migration_maps_and_writes_migration_map'),
+        'reason': '用例自建临时 legacy.db 驱动 v682 旧库迁移（迁移脚本 SQLite 文件专有）',
+        'removal_phase': 'P2/M3：v682 迁移脚本改走 provider 后移除',
     },
 )
 

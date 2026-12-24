@@ -41,33 +41,38 @@ CREATE TABLE orgs (
     id INTEGER PRIMARY KEY,
     code TEXT,
     name TEXT,
-    status TEXT DEFAULT 'active'
+    status TEXT DEFAULT 'active',
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE org_functions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     org_id INTEGER,
     function_type TEXT,
-    status TEXT DEFAULT 'active'
+    status TEXT DEFAULT 'active',
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE locations (
     id INTEGER PRIMARY KEY,
     code TEXT,
     name TEXT,
     status TEXT DEFAULT 'active',
-    org_id INTEGER
+    org_id INTEGER,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE items (
     id INTEGER PRIMARY KEY,
     code TEXT,
     name TEXT,
     status TEXT DEFAULT 'active',
-    batch_tracked INTEGER DEFAULT 0
+    batch_tracked INTEGER DEFAULT 0,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE uoms (
     id INTEGER PRIMARY KEY,
     code TEXT,
     name TEXT,
-    status TEXT DEFAULT 'active'
+    status TEXT DEFAULT 'active',
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE batches (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -84,6 +89,7 @@ CREATE TABLE batches (
     expiry_date TEXT,
     created_at TEXT,
     updated_at TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1,
     UNIQUE (item_id, org_id, batch_no)
 );
 CREATE TABLE number_sequences (
@@ -98,7 +104,8 @@ CREATE TABLE number_sequences (
     preview TEXT,
     status TEXT DEFAULT 'active',
     description TEXT,
-    created_at TEXT
+    created_at TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE control_parameter_defs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -110,7 +117,8 @@ CREATE TABLE control_parameter_defs (
     default_value TEXT,
     status TEXT DEFAULT 'active',
     description TEXT,
-    created_at TEXT
+    created_at TEXT,
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE control_parameter_values (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -120,7 +128,8 @@ CREATE TABLE control_parameter_values (
     document_type_id INTEGER,
     item_group_id INTEGER,
     specificity_rank INTEGER,
-    status TEXT DEFAULT 'active'
+    status TEXT DEFAULT 'active',
+    tenant_id INTEGER NOT NULL DEFAULT 1
 );
 """
 
@@ -153,6 +162,17 @@ def _table_exists(conn, table):
         [table]).fetchone() is not None
 
 
+def ensure_tenant_columns(conn, tables):
+    """为租户表补齐 tenant_id（对齐生产 schema，供 PG 严格模式使用）。"""
+    from meta.core.tenancy import classify_table
+    for table in tables:
+        if (classify_table(table) == 'tenant'
+                and 'tenant_id' not in _columns(conn, table)):
+            conn.execute(
+                'ALTER TABLE %s ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1'
+                % table)
+
+
 def _install_tables(conn):
     for table, ddl in TABLES:
         if not _table_exists(conn, table):
@@ -166,11 +186,10 @@ def _install_tables(conn):
         apply_closed_status(conn)
         apply_received_date_column(conn)
         apply_custodian_schema(conn)
-    for _tenant_table in (TX_TABLE, BAL_TABLE):
-        if 'tenant_id' not in _columns(conn, _tenant_table):
-            conn.execute(
-                'ALTER TABLE %s ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1'
-                % _tenant_table)
+    ensure_tenant_columns(conn, [name for name, _ddl in TABLES] + [
+        'orgs', 'org_functions', 'locations', 'items', 'uoms', 'batches',
+        'number_sequences', 'control_parameter_defs',
+        'control_parameter_values'])
 
 
 def _seed_types(conn):

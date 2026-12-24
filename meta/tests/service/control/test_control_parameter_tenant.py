@@ -19,9 +19,6 @@ from meta.tests.inventory_test_doubles import MemDS, build_db
 
 def _ds():
     conn = build_db()
-    for table in ('control_parameter_defs', 'control_parameter_values'):
-        conn.execute('ALTER TABLE %s '
-                     'ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1' % table)
     conn.execute(
         'INSERT INTO control_parameter_defs '
         '(id, code, name, domain, value_type, default_value, status, tenant_id) '
@@ -62,9 +59,6 @@ def test_missing_tenant_definition_inherits_template():
 def test_tenant_value_overrides_tenant_one_template_value():
     """同一维度下，本租户取值必须胜过租户 1 模板取值（即使模板行 id 更小）。"""
     conn = build_db()
-    for table in ('control_parameter_defs', 'control_parameter_values'):
-        conn.execute('ALTER TABLE %s '
-                     'ADD COLUMN tenant_id INTEGER NOT NULL DEFAULT 1' % table)
     conn.execute(
         'INSERT INTO control_parameter_defs '
         '(id, code, name, domain, value_type, default_value, status, tenant_id) '

@@ -15,6 +15,7 @@ import logging
 from typing import Any, Callable, Dict, List, Optional
 
 from meta.core.org_function import LEGAL_ENTITY
+from meta.core.tenancy import is_tenant_scoped
 from meta.core.tenant_sql_guard import tenant_condition
 
 logger = logging.getLogger(__name__)
@@ -170,15 +171,14 @@ def has_org_function(ds: Any, org_id: Any, function_type: str, *,
     """
     try:
         table = _org_function_table()
-        try:
+        if is_tenant_scoped(table):
             _tc, _tp = tenant_condition(table, ds)
-        except Exception:  # noqa: BLE001 - 旧环境/无租户上下文按原口径
+        else:
             _tc, _tp = '', []
         sql = (('SELECT 1 FROM %s WHERE org_id = ? AND function_type = ?'
                 % table)
                + (' AND ' + _tc if _tc else '') + ' LIMIT 1')
-        rows = _select_rows(
-            ds, sql, [org_id, function_type] + list(_tp))
+        rows = _select_rows(ds, sql, [org_id, function_type] + list(_tp))
         return bool(rows)
     except Exception as error:  # noqa: BLE001 - 旧环境 / 替身无职能表
         if fail_open:
