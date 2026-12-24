@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: 纯 core 解析器单测，内存库自建 currency_rates 表与种子（不触碰共享库）
 """[B1-1 2026-12-23] 汇率解析单一实现测试（currency_convert.resolve_rate_detail）。"""
-import sqlite3
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
@@ -14,8 +13,15 @@ from meta.core.currency_convert import (
 )
 from meta.core.tenant_context import tenant_scope
 from meta.core.tenant_sql_guard import reset_tenant_column_cache
+from meta.tests import test_db_support as _tds
 
 _SERVICE_DIR = Path(__file__).resolve().parents[2] / 'services'
+
+
+@pytest.fixture(autouse=True)
+def _tenant_context():
+    with tenant_scope(1):
+        yield
 
 
 class _DS:
@@ -34,8 +40,7 @@ class _DS:
 
 
 def _make_ds():
-    conn = sqlite3.connect(':memory:')
-    conn.row_factory = sqlite3.Row
+    conn = _tds.new_compat_conn('fx_resolver.db')
     conn.executescript("""
         CREATE TABLE currency_rates (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -119,6 +124,12 @@ def test_tenant_isolation():
 
 def test_query_exception_propagates():
     class _Broken:
+        def execute(self, sql, params=None):
+            class _Cur:
+                def fetchall(self):
+                    return [(0, 'tenant_id', 'INTEGER')]
+            return _Cur()
+
         def query(self, sql, params=None):
             raise RuntimeError('db down')
 

@@ -31,6 +31,9 @@ def install_adjustment(conn: sqlite3.Connection) -> sqlite3.Connection:
     # 盘点 submit/approve 依赖规则挂起表 holds（spec-rule-model §10.4）
     v231._do_tables(conn)
     v231._do_indexes(conn)
+    inv.ensure_tenant_columns(conn, (
+        'inventory_adjustments', 'inventory_adjustment_lines',
+        'inventory_counts', 'inventory_count_lines', 'holds'))
     conn.commit()
     return conn
 
