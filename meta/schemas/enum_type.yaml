@@ -40,7 +40,7 @@ audit:
 # ────────────────────────────────────────────
 semantics:
   meaning: 枚举类型的元数据定义
-  business_key: true
+  business_key: [id]
   display_name: true
   category: meta_object
   aliases:

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -102,7 +103,8 @@ def test_mdl06_non_masterdata_bo_business_key_generalized(tmp_path):
     _write_schema(tmp_path, 'demo_widgets.yaml', {
         'id': 'demo_widgets', 'table_name': 'demo_widgets', 'tenancy': 'tenant',
         'semantics': {'business_key': ['code'], 'category': 'business_document'},
-        'fields': [{'id': 'code', 'db_column': 'code', 'type': 'string'}],
+        'fields': [{'id': 'code', 'db_column': 'code', 'type': 'string',
+                    'semantics': {'business_key': True}}],
     })
     _minimal_ddl(tmp_path, 'CREATE UNIQUE INDEX uq_demo_code ON demo_widgets(code);\n')
     bad = run_lint(tmp_path, rule_id='MDL-06')
@@ -125,6 +127,93 @@ def test_mdl06_business_key_malformed_shape_fails(tmp_path):
     report = run_lint(tmp_path, rule_id='MDL-06')
     assert report['ok'] is False
     assert '形状非法' in ' '.join(_issue_messages(report))
+
+
+def test_mdl06_platform_business_key_shape_and_identity_rules(tmp_path):
+    """平台表同样受形状校验：布尔非法、引用不存在/virtual 字段非法、含 tenant_id 非法。"""
+    _write_schema(tmp_path, 'demo_platform.yaml', {
+        'id': 'demo_platform', 'table_name': 'demo_platform', 'tenancy': 'platform',
+        'tenancy_reason': 'demo',
+        'semantics': {'business_key': True},
+        'fields': [{'id': 'code', 'db_column': 'code', 'type': 'string'}],
+    })
+    bool_bad = run_lint(tmp_path, rule_id='MDL-06')
+    assert bool_bad['ok'] is False
+    assert '形状非法' in ' '.join(_issue_messages(bool_bad))
+
+    _write_schema(tmp_path, 'demo_platform.yaml', {
+        'id': 'demo_platform', 'table_name': 'demo_platform', 'tenancy': 'platform',
+        'tenancy_reason': 'demo',
+        'semantics': {'business_key': ['code']},
+        'fields': [{'id': 'code', 'db_column': 'code', 'type': 'string'}],
+    })
+    valid = run_lint(tmp_path, rule_id='MDL-06')
+    assert valid['ok'] is True, _issue_messages(valid)
+
+    _write_schema(tmp_path, 'demo_platform.yaml', {
+        'id': 'demo_platform', 'table_name': 'demo_platform', 'tenancy': 'platform',
+        'tenancy_reason': 'demo',
+        'semantics': {'business_key': ['no_such_field']},
+        'fields': [{'id': 'code', 'db_column': 'code', 'type': 'string'}],
+    })
+    missing = run_lint(tmp_path, rule_id='MDL-06')
+    assert missing['ok'] is False
+    assert '不存在的字段' in ' '.join(_issue_messages(missing))
+
+    _write_schema(tmp_path, 'demo_platform.yaml', {
+        'id': 'demo_platform', 'table_name': 'demo_platform', 'tenancy': 'platform',
+        'tenancy_reason': 'demo',
+        'semantics': {'business_key': ['version_code']},
+        'fields': [{'id': 'version_code', 'db_column': 'version_code', 'type': 'string',
+                    'storage': 'virtual'}],
+    })
+    virtual = run_lint(tmp_path, rule_id='MDL-06')
+    assert virtual['ok'] is False
+    assert 'virtual' in ' '.join(_issue_messages(virtual))
+
+
+def test_mdl06_business_key_forbids_tenant_id(tmp_path):
+    """租户作用域是隐式维度，顶层 business_key 不得包含 tenant_id。"""
+    _write_schema(tmp_path, 'demo_widgets.yaml', {
+        'id': 'demo_widgets', 'table_name': 'demo_widgets', 'tenancy': 'tenant',
+        'semantics': {'business_key': ['tenant_id', 'code']},
+        'fields': [
+            {'id': 'tenant_id', 'db_column': 'tenant_id', 'type': 'integer'},
+            {'id': 'code', 'db_column': 'code', 'type': 'string'},
+        ],
+    })
+    _minimal_ddl(tmp_path, 'CREATE UNIQUE INDEX uq_demo_code ON demo_widgets(tenant_id, code);\n')
+    report = run_lint(tmp_path, rule_id='MDL-06')
+    assert report['ok'] is False
+    assert 'tenant_id' in ' '.join(_issue_messages(report))
+
+
+def test_mdl06_top_only_business_key_ratchet(tmp_path):
+    """顶层 business_key 无运行期身份来源（top-only）：未登记基线失败、登记通过、失效条目不通过。"""
+    schema = {
+        'id': 'demo_widgets', 'table_name': 'demo_widgets', 'tenancy': 'tenant',
+        'semantics': {'business_key': ['code']},
+        'fields': [{'id': 'code', 'db_column': 'code', 'type': 'string'}],
+    }
+    _write_schema(tmp_path, 'demo_widgets.yaml', schema)
+    _minimal_ddl(tmp_path, 'CREATE UNIQUE INDEX uq_demo_code ON demo_widgets(tenant_id, code);\n')
+
+    bad = run_lint(tmp_path, rule_id='MDL-06')
+    assert bad['ok'] is False
+    assert '缺少运行期身份来源' in ' '.join(_issue_messages(bad))
+
+    bpath = tmp_path / 'meta' / 'schemas' / '.business_key_top_only_baseline.json'
+    bpath.write_text(json.dumps({
+        'version': 1, 'files': ['meta/schemas/demo_widgets.yaml'],
+    }, ensure_ascii=False), encoding='utf-8')
+    ok = run_lint(tmp_path, rule_id='MDL-06')
+    assert ok['ok'] is True, _issue_messages(ok)
+
+    schema['fields'][0]['semantics'] = {'business_key': True}
+    _write_schema(tmp_path, 'demo_widgets.yaml', schema)
+    stale = run_lint(tmp_path, rule_id='MDL-06')
+    assert stale['ok'] is False
+    assert '基线条目已失效' in ' '.join(_issue_messages(stale))
 
 
 def test_mdl06_exceptions_are_auditable():

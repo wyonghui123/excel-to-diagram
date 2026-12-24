@@ -91,7 +91,7 @@ cascade_select:
   filter_by: sub_domain_id
 semantics:
   meaning: 领域模型的核心实体
-  business_key: true
+  business_key: [code]
   display_name: true
   category: core_entity
   hierarchy_level: 6

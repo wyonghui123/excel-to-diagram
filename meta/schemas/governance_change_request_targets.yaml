@@ -15,7 +15,7 @@ display_name_field: env
 semantics:
   meaning: 变更请求目标
   category: business_config
-  business_key: [change_request_id, tenant_id, env]
+  business_key: [change_request_id, env]
   aliases:
     - 变更目标
     - change request target

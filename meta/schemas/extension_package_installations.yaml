@@ -20,7 +20,7 @@ display_name_field: package_code
 semantics:
   meaning: 扩展包安装态
   category: business_config
-  business_key: [tenant_id, publisher, namespace, package_code]
+  business_key: [publisher, namespace, package_code]
   aliases:
     - 扩展包安装态
     - extension package installation

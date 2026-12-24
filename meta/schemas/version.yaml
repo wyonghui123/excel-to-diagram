@@ -88,7 +88,7 @@ import_export:
 # ────────────────────────────────────────────
 semantics:
   meaning: 产品线的软件版本
-  business_key: true
+  business_key: [product_id, name]
   display_name: true
   category: core_entity
   hierarchy_level: 2

@@ -27,7 +27,7 @@ semantics:
   meaning: 可扩展属性定义
   category: business_object  # [p2 B9.3 2026-12-16] 生命周期对象（含废弃流转），非纯启停主数据
   # 平台层与租户层各自独立编号，故为复合业务键
-  business_key: [tenant_id, code, origin, source_package_code]
+  business_key: [code, origin, source_package_code]
   display_name_field: name
   aliases:
     - 属性字典

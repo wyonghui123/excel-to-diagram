@@ -96,13 +96,31 @@ class EnrichmentEngine:
         else:
             cache[key] = value
 
+    @staticmethod
+    def _tenant_cache_prefix() -> str:
+        """缓存按租户隔离：桶键带租户前缀，禁止跨租户复用显示名/引用记录。"""
+        from meta.core.tenant_context import current_tenant_id
+        return 't%d:' % int(current_tenant_id())
+
+    def _bucket_key(self, bucket_key: str) -> str:
+        return self._tenant_cache_prefix() + str(bucket_key)
+
     def _cache_bucket(self, cache, bucket_key: str) -> Dict[Any, Any]:
-        """获取（不存在则创建）缓存桶"""
-        bucket = self._cache_get(cache, bucket_key)
+        """获取（不存在则创建）缓存桶（桶键按租户隔离）"""
+        scoped_key = self._bucket_key(bucket_key)
+        bucket = self._cache_get(cache, scoped_key)
         if bucket is None:
             bucket = {}
-            self._cache_set(cache, bucket_key, bucket)
+            self._cache_set(cache, scoped_key, bucket)
         return bucket
+
+    def _tenant_scope_parts(self, table_name: str):
+        """租户表追加 ``tenant_id = ?``；平台/豁免/共享表返回空（不误加谓词）。"""
+        from meta.core.tenancy import is_tenant_scoped
+        if not table_name or not is_tenant_scoped(table_name):
+            return '', []
+        from meta.core.tenant_sql_guard import tenant_condition
+        return tenant_condition(str(table_name), self.ds)
     
     def enrich_one(self, object_type: str, record: Dict[str, Any]) -> Dict[str, Any]:
         """填充单条记录的虚拟冗余字段
@@ -222,7 +240,12 @@ class EnrichmentEngine:
 
         try:
             sql = f"SELECT {derived_field} FROM {table_name} WHERE id = ?"
-            cursor = self.ds.execute(sql, (source_id,))
+            params = [source_id]
+            clause, tenant_params = self._tenant_scope_parts(table_name)
+            if clause:
+                sql += f" AND {clause}"
+                params.extend(tenant_params)
+            cursor = self.ds.execute(sql, tuple(params))
             row = cursor.fetchone()
             
             if row:
@@ -262,9 +285,13 @@ class EnrichmentEngine:
         if uncached_ids:
             placeholders = ','.join('?' * len(uncached_ids))
             sql = f"SELECT id, {derived_field} FROM {table_name} WHERE id IN ({placeholders})"
-            
+            params = list(uncached_ids)
+            clause, tenant_params = self._tenant_scope_parts(table_name)
+            if clause:
+                sql += f" AND {clause}"
+                params.extend(tenant_params)
             try:
-                cursor = self.ds.execute(sql, tuple(uncached_ids))
+                cursor = self.ds.execute(sql, tuple(params))
                 for row in cursor.fetchall():
                     sid, value = row[0], row[1]
                     result[sid] = value
@@ -312,6 +339,10 @@ class EnrichmentEngine:
                         where_conditions.append(f"{fc_field} {fc_op} ?")
                         params.append(fc_value)
 
+                clause, tenant_params = self._tenant_scope_parts(table_name)
+                if clause:
+                    where_conditions.append(clause)
+                    params.extend(tenant_params)
                 where_clause = " AND ".join(where_conditions)
 
                 try:
@@ -391,6 +422,10 @@ class EnrichmentEngine:
                         where_conditions.append(f"{fc_field} {fc_op} ?")
                         params.append(fc_value)
 
+                clause, tenant_params = self._tenant_scope_parts(table_name)
+                if clause:
+                    where_conditions.append(clause)
+                    params.extend(tenant_params)
                 where_clause = " AND ".join(where_conditions)
                 sql = f"SELECT * FROM {table_name} WHERE {where_clause}"
 
@@ -440,7 +475,7 @@ class EnrichmentEngine:
                 continue
 
             record = self._cache_get(
-                self._record_cache, f"{last_step.table}_full", {}
+                self._record_cache, self._bucket_key(f"{last_step.table}_full"), {}
             ).get(cid)
             if record:
                 value = record.get(last_step.select)
@@ -561,7 +596,12 @@ class EnrichmentEngine:
             try:
                 placeholders = ','.join(['?'] * len(fk_values))
                 sql = f'SELECT id, {display_field} FROM {target_table} WHERE id IN ({placeholders})'
-                cursor = self.ds.execute(sql, list(fk_values))
+                params_fk = list(fk_values)
+                clause, tenant_params = self._tenant_scope_parts(target_table)
+                if clause:
+                    sql += f' AND {clause}'
+                    params_fk.extend(tenant_params)
+                cursor = self.ds.execute(sql, params_fk)
                 display_map = {row[0]: row[1] for row in cursor.fetchall()}
                 display_key = f'{fk_field_id}_display'
                 # [B9 行号友好显示] 前缀型 display_format 套用（如 "行 {line_no}"）。
@@ -620,10 +660,13 @@ class EnrichmentEngine:
                     if detail_table:
                         try:
                             placeholders = ','.join(['?'] * len(fk_values))
-                            cursor = self.ds.execute(
-                                f'SELECT id FROM {detail_table} WHERE id IN ({placeholders})',
-                                list(fk_values),
-                            )
+                            detail_sql = f'SELECT id FROM {detail_table} WHERE id IN ({placeholders})'
+                            detail_params = list(fk_values)
+                            clause, tenant_params = self._tenant_scope_parts(detail_table)
+                            if clause:
+                                detail_sql += f' AND {clause}'
+                                detail_params.extend(tenant_params)
+                            cursor = self.ds.execute(detail_sql, detail_params)
                             existing_ids = {row[0] for row in cursor.fetchall()}
                         except Exception as e:
                             logger.warning(
@@ -644,7 +687,12 @@ class EnrichmentEngine:
                 placeholders = ','.join(['?'] * len(fk_values))
                 sql = (f'SELECT id, {detail_target_id_field} FROM {target_table} '
                        f'WHERE id IN ({placeholders})')
-                cursor = self.ds.execute(sql, list(fk_values))
+                params_fk = list(fk_values)
+                clause, tenant_params = self._tenant_scope_parts(target_table)
+                if clause:
+                    sql += f' AND {clause}'
+                    params_fk.extend(tenant_params)
+                cursor = self.ds.execute(sql, params_fk)
                 id_map = {row[0]: row[1] for row in cursor.fetchall()}
                 for record in records:
                     fk_val = record.get(fk_field_id)
@@ -711,11 +759,13 @@ class EnrichmentEngine:
             if assoc_name == 'members':
                 count_field = 'member_count'
             try:
+                clause, tenant_params = self._tenant_scope_parts(through)
+                tenant_sql = f' AND {clause}' if clause else ''
                 sql = (
                     f'SELECT {source_key}, COUNT(*) FROM {through} '
-                    f'WHERE {source_key} IN ({placeholders}) GROUP BY {source_key}'
+                    f'WHERE {source_key} IN ({placeholders}){tenant_sql} GROUP BY {source_key}'
                 )
-                cursor = self.ds.execute(sql, record_ids)
+                cursor = self.ds.execute(sql, list(record_ids) + list(tenant_params))
                 count_map = {row[0]: row[1] for row in cursor.fetchall()}
                 for record in records:
                     record[count_field] = count_map.get(record.get('id'), 0)

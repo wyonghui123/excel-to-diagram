@@ -19,7 +19,7 @@ display_name_field: seed_code
 semantics:
   meaning: 主数据种子部署账本
   category: business_config
-  business_key: [tenant_id, env, seed_code, version, seed_sha256]
+  business_key: [env, seed_code, version, seed_sha256]
   aliases:
     - 种子部署账本
     - seed deployment ledger

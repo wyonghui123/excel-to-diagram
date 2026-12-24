@@ -33,7 +33,7 @@ aspects: [audit_aspect]
 semantics:
   meaning: 属性适用范围与必填性
   category: core_entity
-  business_key: [tenant_id, attribute_id, scope_type, scope_ref, origin, source_package_code]
+  business_key: [attribute_id, scope_type, scope_ref, origin, source_package_code]
   # [CD-6b] 包交付 plan/apply 逻辑键：按跨实例稳定业务编码定位（不与物理唯一键混用）
   package_key: [attribute_code, scope_type, scope_ref]
   display_name_field: scope_ref

@@ -35,7 +35,7 @@ hierarchy:
 semantics:
   meaning: 批次的可扩展特性值
   category: core_entity
-  business_key: [tenant_id, batch_id, attribute_id, seq]
+  business_key: [batch_id, attribute_id, seq]
   aliases:
     - 批次特性值
     - Batch Attribute Value
