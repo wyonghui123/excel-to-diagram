@@ -291,12 +291,12 @@ def test_close_reservation_keeps_fulfilled_and_releases_rest():
 def _create_so_tables(conn, so_flag=0):
     conn.execute('CREATE TABLE IF NOT EXISTS sales_orders '
                  '(id INTEGER PRIMARY KEY, status TEXT, org_id INTEGER, '
-                 'sales_org_id INTEGER)')
+                 'sales_org_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
     conn.execute('CREATE TABLE IF NOT EXISTS sales_order_lines '
                  '(id INTEGER PRIMARY KEY, order_id INTEGER, item_id INTEGER, '
                  'uom_id INTEGER, qty REAL, status TEXT, '
                  'plant_location_id INTEGER, project_id INTEGER, '
-                 'project_task_id INTEGER)')
+                 'project_task_id INTEGER, tenant_id INTEGER NOT NULL DEFAULT 1)')
     conn.execute("INSERT INTO sales_orders (id, status, org_id) "
                  "VALUES (1, 'open', ?)", [ORG_ID])
     conn.execute("INSERT INTO sales_order_lines (id, order_id, item_id, "
@@ -314,19 +314,23 @@ def _create_so_tables(conn, so_flag=0):
 def _create_work_order_tables(conn, status='New', project_id=0,
                               task_id=0, order_id=1):
     conn.execute('CREATE TABLE IF NOT EXISTS projects '
-                 '(id INTEGER PRIMARY KEY, org_id INTEGER)')
+                 '(id INTEGER PRIMARY KEY, org_id INTEGER, '
+                 'tenant_id INTEGER NOT NULL DEFAULT 1)')
     conn.execute('CREATE TABLE IF NOT EXISTS project_tasks '
-                 '(id INTEGER PRIMARY KEY, project_id INTEGER)')
+                 '(id INTEGER PRIMARY KEY, project_id INTEGER, '
+                 'tenant_id INTEGER NOT NULL DEFAULT 1)')
     conn.execute('CREATE TABLE IF NOT EXISTS work_orders '
                  '(id INTEGER PRIMARY KEY, status TEXT, project_id INTEGER, '
-                 'project_task_id INTEGER, order_id INTEGER)')
+                 'project_task_id INTEGER, order_id INTEGER, '
+                 'tenant_id INTEGER NOT NULL DEFAULT 1)')
     conn.execute('CREATE TABLE IF NOT EXISTS work_order_components '
                  '(id INTEGER PRIMARY KEY AUTOINCREMENT, work_order_id INTEGER, '
                  'structure_line_id INTEGER, component_item_id INTEGER, '
                  'qty_required REAL, qty_per REAL, fixed_qty REAL DEFAULT 0, '
                  'scrap_rate REAL DEFAULT 0, '
                  'optional_flag INTEGER DEFAULT 0, '
-                 'project_task_id INTEGER DEFAULT 0)')
+                 'project_task_id INTEGER DEFAULT 0, '
+                 'tenant_id INTEGER NOT NULL DEFAULT 1)')
     try:
         conn.execute('ALTER TABLE items ADD COLUMN base_uom INTEGER DEFAULT 0')
     except Exception:
@@ -341,7 +345,8 @@ def _create_work_order_tables(conn, status='New', project_id=0,
                      'VALUES (?, ?)', [task_id, project_id])
     if order_id:
         conn.execute('CREATE TABLE IF NOT EXISTS sales_orders '
-                     '(id INTEGER PRIMARY KEY, status TEXT, org_id INTEGER)')
+                     '(id INTEGER PRIMARY KEY, status TEXT, org_id INTEGER, '
+                     'tenant_id INTEGER NOT NULL DEFAULT 1)')
         conn.execute("INSERT OR IGNORE INTO sales_orders "
                      "(id, status, org_id) VALUES (?, 'open', ?)",
                      [order_id, ORG_ID])
@@ -444,9 +449,11 @@ def test_work_order_component_org_falls_back_to_so_line_location():
     conn.execute('UPDATE sales_orders SET org_id = NULL WHERE id = 1')
     conn.execute('CREATE TABLE IF NOT EXISTS sales_order_lines '
                  '(id INTEGER PRIMARY KEY, order_id INTEGER, '
-                 'plant_location_id INTEGER)')
+                 'plant_location_id INTEGER, '
+                 'tenant_id INTEGER NOT NULL DEFAULT 1)')
     conn.execute('CREATE TABLE IF NOT EXISTS locations '
-                 '(id INTEGER PRIMARY KEY, org_id INTEGER)')
+                 '(id INTEGER PRIMARY KEY, org_id INTEGER, '
+                 'tenant_id INTEGER NOT NULL DEFAULT 1)')
     conn.execute('INSERT INTO locations (id, org_id) VALUES (1, ?)',
                  [ORG_ID])
     conn.execute('INSERT INTO sales_order_lines (id, order_id, '
