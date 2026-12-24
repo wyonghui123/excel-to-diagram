@@ -2209,6 +2209,23 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         # P2 第八十四批 双绿纳入（2）
         'meta/tests/omni/test_omni_cancel_rules.py',
         'meta/tests/service/tenant/test_tenant_guard_strict.py',
+        # P2 第八十五批 双绿纳入（16）
+        'meta/tests/tools/test_transaction_baseline_review.py',
+        'meta/tests/tools/test_agent_done.py',
+        'meta/tests/tools/test_transaction_service_bindings.py',
+        'meta/tests/tools/test_governance_naming_boundaries.py',
+        'meta/tests/declaration/test_service_transition_parity.py',
+        'meta/tests/service/expense/test_expense_ex05_metadata_bindings.py',
+        'meta/tests/tools/test_transaction_config.py',
+        'meta/tests/tools/test_masterdata_onboard.py',
+        'meta/tests/service/menu/test_menu_platform_ops_jobs.py',
+        'meta/tests/service/expense/test_expense_ssot_contract.py',
+        'meta/tests/declaration/test_ssot_g2_identity_replay.py',
+        'meta/tests/declaration/test_ssot_g1_metadata_keys.py',
+        'meta/tests/tools/test_transaction_lint.py',
+        'meta/tests/declaration/test_masterdata_target_p0.py',
+        'meta/tests/architecture/test_rule_governance_guards.py',
+        'meta/tests/architecture/test_rule_execution_guards.py',
     ),
 
     BACKEND_SQLITE: (),
