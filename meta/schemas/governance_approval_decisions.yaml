@@ -9,6 +9,7 @@ id: governance_approval_decisions
 name: 审批决策
 table_name: governance_approval_decisions
 tenancy: exempt
+tenancy_reason: 历史豁免表：沿用旧 tenant_id/org 语义隔离，不参与行级租户过滤
 description: 审批单的 append-only 审批票（同一审批人仅一票）
 display_name_field: approver_id
 

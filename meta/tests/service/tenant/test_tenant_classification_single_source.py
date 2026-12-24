@@ -27,12 +27,12 @@ def test_generated_sets_match_generator_output():
     sys.path.insert(0, str(ROOT))
     from tools import gen_tenant_tables
 
-    tenant, exempt, shared, platform, _skipped, _gaps = gen_tenant_tables.collect()
-    assert set(SCHEMA_TENANT_TABLES) == tenant
-    assert set(SCHEMA_EXEMPT_TABLES) == exempt
-    assert set(SCHEMA_SHARED_TABLES) == shared
-    assert set(SCHEMA_PLATFORM_TABLES) == platform
-    content = gen_tenant_tables.render(tenant, exempt, shared, platform)
+    buckets, _skipped, _gaps = gen_tenant_tables.collect()
+    assert set(SCHEMA_TENANT_TABLES) == buckets['tenant']
+    assert set(SCHEMA_EXEMPT_TABLES) == buckets['exempt']
+    assert set(SCHEMA_SHARED_TABLES) == buckets['shared']
+    assert set(SCHEMA_PLATFORM_TABLES) == buckets['platform']
+    content = gen_tenant_tables.render(buckets)
     target = ROOT / 'meta' / 'core' / 'tenant_tables_generated.py'
     assert target.read_text(encoding='utf-8') == content
 
@@ -91,6 +91,35 @@ def test_classify_table_four_states():
     assert tenancy.is_tenant_scoped('menus') is False
 
 
+def test_resolve_object_tenancy_preserves_shared():
+    """[tenant-bo M0] shared 不再折叠成 tenant/platform；运行期隔离判定仍非租户。"""
+    shared_doc = {
+        'id': 'stock_segment_stocking_policy',
+        'table_name': 'stock_segment_stocking_policies',
+        'tenancy': 'shared',
+        'tenancy_reason': '平台共享配置',
+    }
+    assert tenancy.resolve_object_tenancy(shared_doc) == 'shared'
+    assert tenancy.registry_tenancy('stock_segment_stocking_policies') == 'shared'
+    assert tenancy.is_tenant_scoped('stock_segment_stocking_policies') is False
+    assert tenancy.classify_table('stock_segment_stocking_policies') == 'platform'
+
+    tenant_doc = {'table_name': 'sales_orders'}
+    assert tenancy.resolve_object_tenancy(tenant_doc) == 'tenant'
+    platform_doc = {'table_name': 'menus'}
+    assert tenancy.resolve_object_tenancy(platform_doc) == 'platform'
+    exempt_doc = {'table_name': 'attribute_definitions'}
+    assert tenancy.resolve_object_tenancy(exempt_doc) == 'exempt'
+
+
+def test_derive_object_kind_from_declared_flags():
+    assert tenancy.derive_object_kind({'persistent': False}) == 'meta_config'
+    assert tenancy.derive_object_kind({'is_view': True}) == 'view_alias'
+    assert tenancy.derive_object_kind({'object_type': 'view'}) == 'view_alias'
+    assert tenancy.derive_object_kind({'table_name': 'sales_orders'}) == 'bo_table'
+    assert tenancy.derive_object_kind({'persistent': True, 'is_view': False}) == 'bo_table'
+
+
 def test_rotating_classification_change_triggers_check_failure(tmp_path, monkeypatch):
     sys.path.insert(0, str(ROOT))
     from tools import gen_tenant_tables
@@ -104,7 +133,7 @@ def test_rotating_classification_change_triggers_check_failure(tmp_path, monkeyp
     monkeypatch.setattr(gen_tenant_tables, 'SCHEMA_DIR', schema_dir)
     monkeypatch.setattr(gen_tenant_tables, 'TARGET', target)
     monkeypatch.setattr(gen_tenant_tables, '_legacy_tenant_tables', lambda: set())
-    monkeypatch.setattr(gen_tenant_tables, 'LEGACY_WITHOUT_SCHEMA_REASONS', {})
+    monkeypatch.setattr(gen_tenant_tables, '_load_legacy_exceptions', lambda: ({}, []))
     monkeypatch.setattr(sys, 'argv', ['gen_tenant_tables.py'])
     assert gen_tenant_tables.main() == 0
 

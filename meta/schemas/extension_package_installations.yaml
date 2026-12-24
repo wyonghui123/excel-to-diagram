@@ -14,6 +14,7 @@ id: extension_package_installations
 name: 扩展包安装态
 table_name: extension_package_installations
 tenancy: exempt
+tenancy_reason: 历史豁免表：沿用旧 tenant_id/org 语义隔离，不参与行级租户过滤
 description: 扩展包租户级安装态（版本/状态/managed 属性快照/来源账本）
 display_name_field: package_code
 

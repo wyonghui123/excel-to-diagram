@@ -2,11 +2,11 @@
 """租户表清单（自动生成，请勿手改）。
 
 来源：meta/schemas/*.yaml，生成器：tools/gen_tenant_tables.py
-规则：未声明 tenancy 的表默认按租户表处理；shared/platform 必须写 tenancy_reason。
+分类规则真源：meta/config/tenancy_policy.yaml；例外：meta/config/tenancy_exceptions.yaml。
 分类单一真源：tenancy.py 直接消费本文件的 SCHEMA_* 集合，不再维护手写平台表集合。
 """
 
-SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户）
+SCHEMA_TENANT_TABLES = frozenset({  # tenancy: tenant
     'absence_accrual_rules',
     'absence_certifications',
     'absence_eligibility_profiles',
@@ -567,6 +567,35 @@ SCHEMA_TENANT_TABLES = frozenset({  # 显式 tenant + 未声明（默认租户�
     'workflows',
 })
 
+SCHEMA_PLATFORM_TABLES = frozenset({  # tenancy: platform
+    'business_objects',
+    'data_permission_rules',
+    'domains',
+    'enum_types',
+    'enum_values',
+    'incoterms',
+    'key_schemas',
+    'menu_permissions',
+    'menus',
+    'permission_bundles',
+    'permission_rules',
+    'permission_set_data_permissions',
+    'permission_set_dimension_scopes',
+    'permission_set_permissions',
+    'permission_sets',
+    'permissions',
+    'purchase_pricing_determinations',
+    'reason_codes',
+    'regions',
+    'relationships',
+    'service_modules',
+    'sub_domains',
+    'tenants',
+    'test_objects',
+    'test_table',
+    'versions',
+})
+
 SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
     'agent_principals',
     'agent_runs',
@@ -599,35 +628,6 @@ SCHEMA_EXEMPT_TABLES = frozenset({  # tenancy: exempt
     'supplier_form_template_version',
 })
 
-SCHEMA_SHARED_TABLES = frozenset({  # tenancy: shared（需 tenancy_reason）
+SCHEMA_SHARED_TABLES = frozenset({  # tenancy: shared
     'stock_segment_stocking_policies',
-})
-
-SCHEMA_PLATFORM_TABLES = frozenset({  # tenancy: platform（需 tenancy_reason）
-    'business_objects',
-    'data_permission_rules',
-    'domains',
-    'enum_types',
-    'enum_values',
-    'incoterms',
-    'key_schemas',
-    'menu_permissions',
-    'menus',
-    'permission_bundles',
-    'permission_rules',
-    'permission_set_data_permissions',
-    'permission_set_dimension_scopes',
-    'permission_set_permissions',
-    'permission_sets',
-    'permissions',
-    'purchase_pricing_determinations',
-    'reason_codes',
-    'regions',
-    'relationships',
-    'service_modules',
-    'sub_domains',
-    'tenants',
-    'test_objects',
-    'test_table',
-    'versions',
 })

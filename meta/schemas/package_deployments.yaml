@@ -15,6 +15,7 @@ id: package_deployments
 name: 包部署账本
 table_name: package_deployments
 tenancy: exempt
+tenancy_reason: 历史豁免表：沿用旧 tenant_id/org 语义隔离，不参与行级租户过滤
 description: 扩展包/配置包安装升级账本（含 component 结果明细）
 display_name_field: package_code
 

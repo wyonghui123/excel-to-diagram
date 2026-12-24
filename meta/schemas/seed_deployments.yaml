@@ -13,6 +13,7 @@ id: seed_deployments
 name: 种子部署账本
 table_name: seed_deployments
 tenancy: exempt
+tenancy_reason: 历史豁免表：沿用旧 tenant_id/org 语义隔离，不参与行级租户过滤
 description: 主数据种子导入账本（含行级结果/错误明细）
 display_name_field: seed_code
 

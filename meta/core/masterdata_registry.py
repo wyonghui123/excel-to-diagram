@@ -324,13 +324,10 @@ def _bo_category_value(obj: Any, raw: Mapping[str, Any]) -> Optional[str]:
 
 
 def _resolve_tenancy(obj: Any, raw: Mapping[str, Any]) -> str:
-    if not isinstance(obj, dict):
-        try:
-            from meta.core.tenancy import resolve_tenancy
-            return str(resolve_tenancy(obj))
-        except Exception:
-            pass
-    return str(raw.get('tenancy') or '')
+    """登记输出与生成器同口径：统一走 tenancy 唯一解释器（shared 保留原值）。"""
+    from meta.core.tenancy import resolve_object_tenancy
+
+    return str(resolve_object_tenancy(obj))
 
 
 def _file_name_of(obj: Any) -> str:

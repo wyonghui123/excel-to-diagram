@@ -1,20 +1,19 @@
 # -*- coding: utf-8 -*-
-"""从 meta/schemas/*.yaml 生成租户表清单（B2 / WP3 单一真源）。
+"""从 meta/schemas/*.yaml 生成租户表清单（分类单一真源驱动）。
 
-规则（反向默认）：
-- ``tenancy: tenant``   → 租户表
-- ``tenancy: exempt``   → 豁免表（沿用旧 tenant_id 语义或按 org 隔离）
-- ``tenancy: shared``   → 共享表，**必须**同时写 ``tenancy_reason``
-- ``tenancy: platform`` → 平台层表（元数据/权限定义等），**必须**写 ``tenancy_reason``
-- 未声明 ``tenancy``    → **默认租户表**（不再默认共享）
+规则（全部读 meta/config/tenancy_policy.yaml，不在本文件维护枚举/缺省/reason 副本）：
+- 显式 ``tenancy`` 状态 → 按状态归桶；
+- 未声明 ``tenancy`` → policy.default_for_missing；
+- ``require_reason`` 中的状态必须同时写 ``tenancy_reason``；
+- 视图（非豁免状态）必须能按 policy.view_rules 的租户列过滤。
 
 产物：meta/core/tenant_tables_generated.py（提交到仓库，导入零解析成本）。
 
 不变量（--check / 生成时均校验）：
-- tenant/platform/exempt/shared 互斥；
+- 各状态集合互斥且覆盖全部 schema 表；
 - 同一 table_name 在多份 schema 中出现时分类必须一致（禁止交叉归类）；
 - ``LEGACY_TENANT_TABLES`` 每项必须有 schema 或显式遗留理由
-  （``LEGACY_WITHOUT_SCHEMA_REASONS``）。
+  （meta/config/tenancy_exceptions.yaml，由 tenancy 通用异常校验器校验元数据/过期/stale）。
 
 用法：
     python tools/gen_tenant_tables.py            # 重新生成
@@ -35,36 +34,29 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from meta.core import yaml_compat as yaml  # noqa: E402
+from meta.core import tenancy as tenancy_core  # noqa: E402
+
 SCHEMA_DIR = ROOT / 'meta' / 'schemas'
 TARGET = ROOT / 'meta' / 'core' / 'tenant_tables_generated.py'
 TENANCY_SOURCE = ROOT / 'meta' / 'core' / 'tenancy.py'
-
-ALLOWED_TENANCY = {'', 'tenant', 'exempt', 'shared', 'platform'}
-
-#: LEGACY_TENANT_TABLES 中暂无 schema 的遗留表：必须显式登记理由（只允许减少）。
-LEGACY_WITHOUT_SCHEMA_REASONS = {
-    'app_deployments': 'v0 遗留表，无 schema yaml，待补声明（保留 tenant_id 过滤）',
-    'approval_policies': 'v0 遗留表，无 schema yaml，待补声明（保留 tenant_id 过滤）',
-    'approval_policy_conditions': 'v0 遗留表，无 schema yaml，待补声明（保留 tenant_id 过滤）',
-    'approval_policy_steps': 'v0 遗留表，无 schema yaml，待补声明（保留 tenant_id 过滤）',
-    'migration_profiles': 'v0 遗留表，无 schema yaml，待补声明（保留 tenant_id 过滤）',
-    'org_permission_sets': '运行期关联表（init_auth_tables/ensure 建表），无 schema yaml，保留 tenant_id 过滤',
-    'user_permission_sets': '运行期关联表（init_auth_tables/ensure 建表），无 schema yaml，保留 tenant_id 过滤',
-    '_sequences': '运行期序列表（NumberSequenceEngine 建表），无 schema yaml，保留 tenant_id 过滤',
-    'access_audit_logs': '运行期访问审计表（v464 建表），无 schema yaml，保留 tenant_id 过滤',
-    'doc_flow_edges': '运行期单据流边表（ensure 建表），无 schema yaml，保留 tenant_id 过滤',
-    'payment_allocations': '运行期预留核销表（服务 fail-open 读取），无 schema yaml，保留 tenant_id 过滤',
-}
 
 HEADER = '''# -*- coding: utf-8 -*-
 """租户表清单（自动生成，请勿手改）。
 
 来源：meta/schemas/*.yaml，生成器：tools/gen_tenant_tables.py
-规则：未声明 tenancy 的表默认按租户表处理；shared/platform 必须写 tenancy_reason。
+分类规则真源：meta/config/tenancy_policy.yaml；例外：meta/config/tenancy_exceptions.yaml。
 分类单一真源：tenancy.py 直接消费本文件的 SCHEMA_* 集合，不再维护手写平台表集合。
 """
 
 '''
+
+
+def _load_policy():
+    return tenancy_core.load_tenancy_policy(ROOT)
+
+
+def _load_legacy_exceptions():
+    return tenancy_core.load_legacy_exceptions(ROOT)
 
 
 def _tracked_schema_paths():
@@ -107,9 +99,17 @@ def _legacy_tenant_tables():
 
 
 def collect(tracked_only: bool = False):
-    tenant, exempt, shared, platform, skipped, violations, gaps = (
-        set(), set(), set(), set(), [], [], []
-    )
+    policy = _load_policy()
+    states = list(policy['states'])
+    default_state = str(policy['default_for_missing'])
+    require_reason = set(policy.get('require_reason') or [])
+    view_rules = policy.get('view_rules') or {}
+    view_col = str(view_rules.get('tenant_filter_column') or 'tenant_id')
+    view_exempt = set(view_rules.get('tenant_filter_exempt_states') or [])
+    gap_field = str(view_rules.get('gap_reason_field') or 'tenancy_gap_reason')
+
+    buckets = {state: set() for state in states}
+    skipped, violations, gaps = [], [], []
     table_kind = {}
     all_schema_tables = set()
     paths = _tracked_schema_paths() if tracked_only else sorted(SCHEMA_DIR.glob('*.yaml'))
@@ -131,94 +131,77 @@ def collect(tracked_only: bool = False):
             continue
         all_schema_tables.add(table)
         tenancy = str(doc.get('tenancy') or '').strip().lower()
-        if tenancy not in ALLOWED_TENANCY:
+        if tenancy and tenancy not in states:
             violations.append('%s(%s: invalid tenancy %r)' % (path.name, table, tenancy))
             continue
-        # 视图必须能按 tenant_id 过滤，否则反向默认会因「缺列」静默跳过。
-        # 平台级聚合视图用 tenancy: shared + tenancy_reason 显式豁免。
-        if str(doc.get('object_type') or '').strip().lower() == 'view' and tenancy != 'shared':
-            if 'tenant_id' not in str(doc.get('view_definition') or ''):
-                gap = doc.get('tenancy_gap_reason')
+        state = tenancy or default_state
+        # 视图必须能按租户列过滤，否则反向默认会因「缺列」静默跳过；
+        # 平台级聚合视图用 policy.view_rules 的豁免状态 + tenancy_reason 显式豁免。
+        if str(doc.get('object_type') or '').strip().lower() == 'view' and state not in view_exempt:
+            if view_col not in str(doc.get('view_definition') or ''):
+                gap = doc.get(gap_field)
                 if gap:
                     gaps.append('%s: %s' % (table, gap))
                 else:
                     violations.append('%s(%s)' % (path.name, table))
-        kind = tenancy or 'tenant'
         previous = table_kind.get(table)
-        if previous is not None and previous != kind:
+        if previous is not None and previous != state:
             violations.append(
-                '%s(%s: conflicting tenancy %s vs %s)' % (path.name, table, previous, kind)
+                '%s(%s: conflicting tenancy %s vs %s)' % (path.name, table, previous, state)
             )
             continue
-        table_kind[table] = kind
-        if tenancy == 'exempt':
-            exempt.add(table)
-        elif tenancy == 'shared':
-            if not doc.get('tenancy_reason'):
-                raise SystemExit('shared table without tenancy_reason: %s' % path.name)
-            shared.add(table)
-        elif tenancy == 'platform':
-            if not doc.get('tenancy_reason'):
-                raise SystemExit('platform table without tenancy_reason: %s' % path.name)
-            platform.add(table)
-        else:
-            tenant.add(table)
+        table_kind[table] = state
+        if state in require_reason and not str(doc.get('tenancy_reason') or '').strip():
+            violations.append('%s(%s: missing tenancy_reason for %s)' % (
+                path.name, table, state))
+            continue
+        buckets[state].add(table)
 
-    # 不变量：四类互斥
-    for a, b, na, nb in (
-        (tenant, exempt, 'tenant', 'exempt'),
-        (tenant, shared, 'tenant', 'shared'),
-        (tenant, platform, 'tenant', 'platform'),
-        (exempt, shared, 'exempt', 'shared'),
-        (exempt, platform, 'exempt', 'platform'),
-        (shared, platform, 'shared', 'platform'),
-    ):
-        overlap = a & b
-        if overlap:
-            violations.append('overlap %s/%s: %s' % (na, nb, sorted(overlap)))
-    # 不变量：Every schema table 归类唯一（table_kind 保证同一表只进一个集合）
-    classified = tenant | exempt | shared | platform
+    # 不变量：各状态集合互斥
+    for i, state_a in enumerate(states):
+        for state_b in states[i + 1:]:
+            overlap = buckets[state_a] & buckets[state_b]
+            if overlap:
+                violations.append('overlap %s/%s: %s' % (
+                    state_a, state_b, sorted(overlap)))
+    # 不变量：Every schema table 归类唯一
+    classified = set().union(*buckets.values()) if buckets else set()
     unclassified = all_schema_tables - classified
     if unclassified:
         violations.append('unclassified schema tables: %s' % sorted(unclassified))
-    # 不变量：legacy 表必须有 schema 或显式遗留理由
+    # 不变量：legacy 表必须有 schema 或显式遗留理由（注册表元数据/过期/stale 校验）
     if not tracked_only:
         legacy = _legacy_tenant_tables()
         missing = legacy - all_schema_tables
-        unforeseen = missing - set(LEGACY_WITHOUT_SCHEMA_REASONS)
+        exceptions, exception_issues = _load_legacy_exceptions()
+        violations.extend(exception_issues)
+        unforeseen = missing - set(exceptions)
         if unforeseen:
             violations.append(
                 'LEGACY_TENANT_TABLES without schema or explicit reason: %s' % sorted(unforeseen))
-        stale = set(LEGACY_WITHOUT_SCHEMA_REASONS) - legacy
+        stale = set(exceptions) - legacy
         if stale:
             violations.append(
-                'stale LEGACY_WITHOUT_SCHEMA_REASONS (no longer in LEGACY_TENANT_TABLES): %s'
+                'stale legacy_without_schema exceptions (no longer in LEGACY_TENANT_TABLES): %s'
                 % sorted(stale))
     if violations:
         raise SystemExit(
             'gen_tenant_tables invariant violation: ' + '; '.join(violations)
         )
-    return tenant, exempt, shared, platform, skipped, gaps
+    return buckets, skipped, gaps
 
 
-def render(tenant, exempt, shared, platform):
-    def block(name, values, comment):
-        lines = ['%s = frozenset({  # %s' % (name, comment)]
-        lines.extend('    %r,' % v for v in sorted(values))
+def render(buckets):
+    policy = _load_policy()
+    set_names = policy['registry']['sets']
+    blocks = []
+    for state in policy['states']:
+        name = set_names[state]
+        lines = ['%s = frozenset({  # tenancy: %s' % (name, state)]
+        lines.extend('    %r,' % v for v in sorted(buckets.get(state) or ()))
         lines.append('})')
-        return '\n'.join(lines)
-
-    return (
-        HEADER
-        + block('SCHEMA_TENANT_TABLES', tenant, '显式 tenant + 未声明（默认租户）')
-        + '\n\n'
-        + block('SCHEMA_EXEMPT_TABLES', exempt, 'tenancy: exempt')
-        + '\n\n'
-        + block('SCHEMA_SHARED_TABLES', shared, 'tenancy: shared（需 tenancy_reason）')
-        + '\n\n'
-        + block('SCHEMA_PLATFORM_TABLES', platform, 'tenancy: platform（需 tenancy_reason）')
-        + '\n'
-    )
+        blocks.append('\n'.join(lines))
+    return HEADER + '\n\n'.join(blocks) + '\n'
 
 
 def main() -> int:
@@ -228,23 +211,24 @@ def main() -> int:
                         help='只扫描 git 索引内的 schema（未跟踪草稿不参与）')
     args = parser.parse_args()
 
-    tenant, exempt, shared, platform, skipped, gaps = collect(tracked_only=args.tracked_only)
-    content = render(tenant, exempt, shared, platform)
+    buckets, skipped, gaps = collect(tracked_only=args.tracked_only)
+    content = render(buckets)
     for gap in gaps:
         print('[gen_tenant_tables] GAP(known debt): %s' % gap)
+    counts = ' '.join('%s=%d' % (state, len(buckets.get(state) or ()))
+                      for state in _load_policy()['states'])
 
     if args.check:
         current = TARGET.read_text(encoding='utf-8') if TARGET.exists() else ''
         if current != content:
             print('[gen_tenant_tables] DRIFT: %s 需要重新生成' % TARGET.name)
             return 1
-        print('[gen_tenant_tables] OK tenant=%d exempt=%d shared=%d platform=%d'
-              % (len(tenant), len(exempt), len(shared), len(platform)))
+        print('[gen_tenant_tables] OK ' + counts)
         return 0
 
-    TARGET.write_text(content, encoding='utf-8')
-    print('[gen_tenant_tables] wrote %s tenant=%d exempt=%d shared=%d platform=%d skipped=%d'
-          % (TARGET.name, len(tenant), len(exempt), len(shared), len(platform), len(skipped)))
+    TARGET.write_text(content, encoding='utf-8', newline='\n')
+    print('[gen_tenant_tables] wrote %s %s skipped=%d'
+          % (TARGET.name, counts, len(skipped)))
     for item in skipped[:10]:
         print('  skipped: %s' % item)
     return 0

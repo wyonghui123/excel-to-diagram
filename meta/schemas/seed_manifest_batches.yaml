@@ -9,6 +9,7 @@ id: seed_manifest_batches
 name: 种子清单批次
 table_name: seed_manifest_batches
 tenancy: exempt
+tenancy_reason: 历史豁免表：沿用旧 tenant_id/org 语义隔离，不参与行级租户过滤
 description: 不可变主数据种子 manifest+rows 批次（供执行引用解析）
 display_name_field: batch_code
 

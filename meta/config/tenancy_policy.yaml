@@ -1,0 +1,50 @@
+# 租户归属分类策略（唯一分类规则真源）
+# 依据: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.2 / §12.3 / §12.4 M0
+# 描述符: meta/core/tenancy_meta_model.py；唯一解释器: meta/core/tenancy.py
+version: 1
+
+# 合法 tenancy 四态（顺序即生成器输出顺序）
+states: [tenant, platform, exempt, shared]
+
+# 声明层缺省（仅带 table_name 的持久表文档；persistent:false 必须显式声明）
+default_for_missing: tenant
+
+# 必须填写 tenancy_reason 的状态
+require_reason: [platform, exempt, shared]
+
+# 解析优先级：显式声明 > 生成注册表集合 > 语义类别兜底
+precedence: [explicit, registry_table, category_fallback]
+
+# 仅用于未登记注册表且未显式声明 tenancy 的动态/测试对象（与历史生成器兜底一致）
+category_fallback:
+  business_prefix: business
+  business_state: tenant
+  default_state: platform
+
+# 生成物注册表：state -> 生成文件中集合名（由 tools/gen_tenant_tables.py 写入）
+registry:
+  generated_file: meta/core/tenant_tables_generated.py
+  sets:
+    tenant: SCHEMA_TENANT_TABLES
+    exempt: SCHEMA_EXEMPT_TABLES
+    platform: SCHEMA_PLATFORM_TABLES
+    shared: SCHEMA_SHARED_TABLES
+
+# 元模型对象种类派生规则（由 persistent / is_view 派生，不新增重复字段）
+object_kind_rules:
+  meta_config: {persistent: false}
+  view_alias: {is_view: true}
+  bo_table: {persistent: true, is_view: false}
+
+# 展示/统计归类桶（只影响展示，不改变 shared 原始语义）
+display_buckets:
+  shared: platform
+
+# 视图租户过滤规则：视图（非豁免状态）必须能按租户列过滤
+view_rules:
+  tenant_filter_column: tenant_id
+  tenant_filter_exempt_states: [shared]
+  gap_reason_field: tenancy_gap_reason
+
+# 无 schema 的遗留租户表清单注册表（原 tools/gen_tenant_tables.py 常量迁出）
+legacy_exceptions_file: meta/config/tenancy_exceptions.yaml

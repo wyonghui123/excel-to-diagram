@@ -12,6 +12,7 @@ id: governance_change_requests
 name: 变更请求
 table_name: governance_change_requests
 tenancy: exempt
+tenancy_reason: 历史豁免表：沿用旧 tenant_id/org 语义隔离，不参与行级租户过滤
 description: 跨包统一变更控制面的变更请求头（不存 payload）
 display_name_field: change_code
 

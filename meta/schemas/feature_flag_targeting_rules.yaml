@@ -3,6 +3,7 @@ id: feature_flag_targeting_rules
 name: 特性开关定向规则
 table_name: feature_flag_targeting_rules
 tenancy: exempt
+tenancy_reason: 历史豁免表：沿用旧 tenant_id/org 语义隔离，不参与行级租户过滤
 description: feature flag 租户/环/百分比定向规则（无脚本求值，fail-closed）
 display_name_field: flag_name
 

@@ -11,6 +11,7 @@ id: feature_flag_overrides
 name: 发布特性开关覆盖
 table_name: feature_flag_overrides
 tenancy: exempt
+tenancy_reason: 历史豁免表：沿用旧 tenant_id/org 语义隔离，不参与行级租户过滤
 description: 发布列车 feature flag 运行期覆盖（默认关闭，仅登记词表内 flag）
 display_name_field: flag_name
 

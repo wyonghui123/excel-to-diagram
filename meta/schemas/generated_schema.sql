@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-24 12:11:01.290660
+-- 生成时间: 2026-12-24 14:37:52.928769
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -12451,8 +12451,7 @@ CREATE TABLE IF NOT EXISTS stock_segment_stocking_policies (
     allowed INTEGER NOT NULL DEFAULT 1,
     remark VARCHAR(200),
     created_at DATETIME,
-    updated_at DATETIME,
-    tenant_id INTEGER NOT NULL DEFAULT 1
+    updated_at DATETIME
 )
 
 -- 存储条件: 仓储温区与湿度条件模板
@@ -18605,9 +18604,8 @@ CREATE INDEX IF NOT EXISTS idx_sourcing_line_supplier ON sourcing_rule_lines(sup
 CREATE INDEX IF NOT EXISTS idx_sourcing_rule_lines_tenant ON sourcing_rule_lines(tenant_id)
 
 -- Indexes for 库位用途库存段策略
-CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_segment_stocking_policy ON stock_segment_stocking_policies(tenant_id, stocking_type, stock_segment_type)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_segment_stocking_policy ON stock_segment_stocking_policies(stocking_type, stock_segment_type)
 CREATE INDEX IF NOT EXISTS idx_stock_segment_stocking_policy_type ON stock_segment_stocking_policies(stocking_type)
-CREATE INDEX IF NOT EXISTS idx_stock_segment_stocking_policies_tenant ON stock_segment_stocking_policies(tenant_id)
 
 -- Indexes for 存储条件
 CREATE UNIQUE INDEX IF NOT EXISTS idx_storage_condition_code ON storage_conditions(tenant_id, code)

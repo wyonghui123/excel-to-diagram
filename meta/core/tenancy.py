@@ -10,12 +10,21 @@
 
 from __future__ import annotations
 
+import datetime as _dt
+import importlib
+from pathlib import Path
+from typing import Any, Dict, Mapping, Optional, Tuple
+
+from meta.core import tenancy_meta_model as model
+from meta.core import yaml_compat as yaml
 from meta.core.tenant_tables_generated import (
     SCHEMA_EXEMPT_TABLES,
     SCHEMA_PLATFORM_TABLES,
     SCHEMA_SHARED_TABLES,
     SCHEMA_TENANT_TABLES,
 )
+
+DEFAULT_ROOT = Path(__file__).resolve().parents[2]
 
 PLATFORM_TENANT_ID = 0
 DEFAULT_TENANT_ID = 1
@@ -259,9 +268,257 @@ ALL_TABLES = (
 CLASSIFICATION_STATES = ("tenant", "platform", "exempt", "unknown")
 
 
+class TenancyPolicyError(ValueError):
+    """租户分类策略/例外注册表缺失、版本不受支持或结构非法（fail-closed）。"""
+
+
+# ── 策略加载（版本/规则唯一真源 = tenancy_policy.yaml）──────────────────────
+
+_POLICY_CACHE: Dict[str, Tuple[Any, Dict[str, Any]]] = {}
+
+
+def policy_path(root: Optional[Path] = None) -> Path:
+    base = Path(root) if root is not None else DEFAULT_ROOT
+    candidate = base / model.POLICY_PATH
+    if candidate.is_file():
+        return candidate
+    return DEFAULT_ROOT / model.POLICY_PATH
+
+
+def validate_tenancy_policy(payload: Any, source: str = '') -> Dict[str, Any]:
+    """校验分类策略结构与版本（fail-closed）。"""
+    where = source or model.POLICY_PATH
+    if not isinstance(payload, Mapping):
+        raise TenancyPolicyError('租户分类策略必须是映射: {0}'.format(where))
+    version = payload.get('version')
+    if version not in model.SUPPORTED_POLICY_VERSIONS:
+        raise TenancyPolicyError(
+            '租户分类策略版本不受支持: {0!r}（支持 {1}；{2}）'.format(
+                version, sorted(model.SUPPORTED_POLICY_VERSIONS), where))
+    states = payload.get('states')
+    if not isinstance(states, list) or not states or len(set(states)) != len(states):
+        raise TenancyPolicyError('租户分类策略 states 必须是非空且唯一的列表: {0}'.format(where))
+    if payload.get('default_for_missing') not in states:
+        raise TenancyPolicyError(
+            '租户分类策略 default_for_missing 不在 states 内: {0}'.format(where))
+    require_reason = payload.get('require_reason') or []
+    if not isinstance(require_reason, list) or not set(require_reason) <= set(states):
+        raise TenancyPolicyError(
+            '租户分类策略 require_reason 必须是 states 子集: {0}'.format(where))
+    registry = payload.get('registry') or {}
+    sets = registry.get('sets') or {}
+    if not isinstance(sets, Mapping) or set(sets) != set(states):
+        raise TenancyPolicyError(
+            '租户分类策略 registry.sets 必须与 states 一一对应: {0}'.format(where))
+    if not str(registry.get('generated_file') or '').strip():
+        raise TenancyPolicyError(
+            '租户分类策略缺少 registry.generated_file: {0}'.format(where))
+    rules = payload.get('object_kind_rules') or {}
+    if not isinstance(rules, Mapping) or not rules:
+        raise TenancyPolicyError(
+            '租户分类策略缺少 object_kind_rules: {0}'.format(where))
+    fallback = payload.get('category_fallback') or {}
+    if not isinstance(fallback, Mapping) or fallback.get('business_state') not in states \
+            or fallback.get('default_state') not in states:
+        raise TenancyPolicyError(
+            '租户分类策略 category_fallback 状态不在 states 内: {0}'.format(where))
+    return dict(payload)
+
+
+def load_tenancy_policy(root: Optional[Path] = None) -> Dict[str, Any]:
+    """加载并校验租户分类策略（按文件签名缓存）。"""
+    path = policy_path(root)
+    try:
+        stat = path.stat()
+        sig = (str(path), stat.st_mtime_ns, stat.st_size)
+    except OSError as exc:
+        raise TenancyPolicyError('租户分类策略不可读 {0}: {1}'.format(path, exc))
+    cached = _POLICY_CACHE.get('default')
+    if cached is not None and cached[0] == sig:
+        return cached[1]
+    try:
+        payload = yaml.safe_load(path.read_text(encoding='utf-8'))
+    except Exception as exc:  # noqa: BLE001
+        raise TenancyPolicyError('租户分类策略 YAML 解析失败 {0}: {1}'.format(path, exc))
+    validated = validate_tenancy_policy(payload, str(path))
+    _POLICY_CACHE['default'] = (sig, validated)
+    return validated
+
+
+_REGISTRY_MODULES: Dict[str, Any] = {}
+
+
+def _registry_module(policy: Mapping[str, Any]) -> Any:
+    rel = str((policy.get('registry') or {}).get('generated_file') or '').strip()
+    mod_name = rel.replace('\\', '/').split('/')
+    if mod_name and mod_name[-1].endswith('.py'):
+        mod_name[-1] = mod_name[-1][:-3]
+    name = '.'.join(mod_name)
+    module = _REGISTRY_MODULES.get(name)
+    if module is None:
+        module = importlib.import_module(name)
+        _REGISTRY_MODULES[name] = module
+    return module
+
+
+def registry_tenancy(table: str) -> Optional[str]:
+    """按策略声明的注册表集合查询表所属原始状态（保留 shared）；未登记返回 None。"""
+    if not table:
+        return None
+    name = str(table).strip()
+    if not name:
+        return None
+    policy = load_tenancy_policy()
+    module = _registry_module(policy)
+    for state in policy['states']:
+        attr_name = (policy['registry']['sets'] or {}).get(state)
+        if attr_name and name in (getattr(module, attr_name, None) or ()):
+            return state
+    return None
+
+
+def _obj_field(meta_object: Any, key: str, default: Any = None) -> Any:
+    if isinstance(meta_object, Mapping):
+        return meta_object.get(key, default)
+    value = getattr(meta_object, key, default)
+    return getattr(value, 'value', value) if hasattr(value, 'value') else value
+
+
+def _semantics_category(meta_object: Any) -> str:
+    if isinstance(meta_object, Mapping):
+        semantics = meta_object.get('semantics')
+    else:
+        semantics = getattr(meta_object, 'semantics', None)
+    category = _obj_field(semantics, 'category', '') if semantics is not None else ''
+    return str(category or '')
+
+
+def resolve_object_tenancy(meta_object: Any) -> str:
+    """唯一 tenancy 解释器：返回四态 ``tenant/platform/exempt/shared``（保留 shared）。
+
+    优先级来自 policy.precedence：显式声明 > 生成注册表集合 > 类别兜底。
+    非法显式值 fail-closed（抛 TenancyPolicyError）。
+    """
+    policy = load_tenancy_policy()
+    states = list(policy['states'])
+    explicit = str(_obj_field(meta_object, 'tenancy', '') or '').strip().lower()
+    if explicit:
+        if explicit not in states:
+            raise TenancyPolicyError(
+                '非法 tenancy 值 {0!r}（允许 {1}）'.format(explicit, '/'.join(states)))
+        return explicit
+    table = str(_obj_field(meta_object, 'table_name', '') or '')
+    state = registry_tenancy(table)
+    if state is not None:
+        return state
+    category = _semantics_category(meta_object)
+    fallback = policy.get('category_fallback') or {}
+    prefix = str(fallback.get('business_prefix') or 'business')
+    if category.startswith(prefix):
+        return str(fallback.get('business_state') or policy['default_for_missing'])
+    return str(fallback.get('default_state') or policy['default_for_missing'])
+
+
+def is_view_object(meta_object: Any) -> bool:
+    """是否视图对象（兼容 MetaObject.is_view 与 schema 文档 object_type=view）。"""
+    if _obj_field(meta_object, 'is_view', False):
+        return True
+    object_type = str(_obj_field(meta_object, 'object_type', '') or '').strip().lower()
+    return object_type == 'view'
+
+
+def derive_object_kind(meta_object: Any) -> str:
+    """由 persistent/is_view 派生元模型对象种类：meta_config / view_alias / bo_table。
+
+    规则来自 policy.object_kind_rules（不新增重复 object_kind 字段，不按 category 推断）。
+    """
+    policy = load_tenancy_policy()
+    persistent_raw = _obj_field(meta_object, 'persistent', None)
+    effective_persistent = True if persistent_raw is None else bool(persistent_raw)
+    is_view = is_view_object(meta_object)
+    for kind, rule in (policy.get('object_kind_rules') or {}).items():
+        rule = rule or {}
+        if 'persistent' in rule and bool(rule['persistent']) != effective_persistent:
+            continue
+        if 'is_view' in rule and bool(rule['is_view']) != is_view:
+            continue
+        return str(kind)
+    return 'bo_table'
+
+
+def _parse_expiry(value: Any) -> Optional[_dt.date]:
+    if isinstance(value, _dt.datetime):
+        return value.date()
+    if isinstance(value, _dt.date):
+        return value
+    text = str(value or '').strip()
+    if not text:
+        return None
+    try:
+        return _dt.date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def load_legacy_exceptions(root: Optional[Path] = None, *,
+                           today: Optional[_dt.date] = None
+                           ) -> Tuple[Dict[str, Dict[str, Any]], list]:
+    """加载并校验 legacy 无 schema 租户表例外注册表；返回 (映射, 问题列表)。"""
+    base = Path(root) if root is not None else DEFAULT_ROOT
+    policy = load_tenancy_policy(base)
+    rel = str(policy.get('legacy_exceptions_file') or '').strip()
+    issues: list = []
+    if not rel:
+        return {}, issues
+    path = base / rel
+    if not path.is_file():
+        issues.append('legacy 例外注册表不存在: {0}'.format(path))
+        return {}, issues
+    try:
+        payload = yaml.safe_load(path.read_text(encoding='utf-8'))
+    except Exception as exc:  # noqa: BLE001
+        issues.append('legacy 例外注册表解析失败 {0}: {1}'.format(path, exc))
+        return {}, issues
+    if not isinstance(payload, Mapping):
+        issues.append('legacy 例外注册表必须是映射: {0}'.format(path))
+        return {}, issues
+    if payload.get('version') not in model.SUPPORTED_POLICY_VERSIONS:
+        issues.append('legacy 例外注册表版本不受支持: {0!r}'.format(payload.get('version')))
+    entries = payload.get('legacy_without_schema') or []
+    if not isinstance(entries, list):
+        issues.append('legacy_without_schema 必须是列表')
+        entries = []
+    check_day = today or _dt.date.today()
+    mapping: Dict[str, Dict[str, Any]] = {}
+    for idx, entry in enumerate(entries):
+        if not isinstance(entry, Mapping):
+            issues.append('legacy_without_schema[{0}] 必须是映射'.format(idx))
+            continue
+        table = str(entry.get('table') or '').strip()
+        if not table:
+            issues.append('legacy_without_schema[{0}] 缺少 table'.format(idx))
+            continue
+        if table in mapping:
+            issues.append('legacy_without_schema 重复 table: {0}'.format(table))
+            continue
+        for key in ('reason', 'owner', 'expires_on'):
+            if not str(entry.get(key) or '').strip():
+                issues.append('legacy 例外 {0} 缺少 {1}'.format(table, key))
+        expiry = _parse_expiry(entry.get('expires_on'))
+        if expiry is None:
+            issues.append('legacy 例外 {0} expires_on 非法: {1!r}'.format(
+                table, entry.get('expires_on')))
+        elif expiry < check_day:
+            issues.append('legacy 例外 {0} 已过期（{1}）'.format(table, expiry))
+        mapping[table] = dict(entry)
+    return mapping, issues
+
+
 def classify_table(table: str) -> str:
     """表租户分类四态：``tenant`` / ``platform`` / ``exempt`` / ``unknown``。
 
+    shared 在展示/运行期隔离判定中折叠到 policy.display_buckets（与 platform 同桶），
+    原始 shared 语义由 ``resolve_object_tenancy`` / ``registry_tenancy`` 保留。
     unknown 表示既不在 schema 生成清单也不在遗留清单：运行期调用方按 fail-closed
     处理（``is_tenant_scoped`` 返回 True；严格 guard 直接抛错），不再默认放过。
     """
@@ -270,11 +527,13 @@ def classify_table(table: str) -> str:
     name = str(table).strip()
     if not name:
         return "unknown"
-    if name in PLATFORM_TABLES or name in PLATFORM_VIEWS or name in SCHEMA_SHARED_TABLES:
+    if name in PLATFORM_VIEWS:
         return "platform"
-    if name in EXEMPT_TABLES:
-        return "exempt"
-    if name in TENANT_SCOPED_TABLES:
+    state = registry_tenancy(name)
+    if state is not None:
+        buckets = load_tenancy_policy().get('display_buckets') or {}
+        return str(buckets.get(state, state))
+    if name in LEGACY_TENANT_TABLES:
         return "tenant"
     return "unknown"
 
@@ -288,6 +547,73 @@ def is_tenant_scoped(table: str) -> bool:
     if not table:
         return False
     return classify_table(table) in ("tenant", "unknown")
+
+
+# ── 证据 token 评估器（审视/门禁投影只读）──────────────────────────────────
+
+def _result(status: str, detail: str) -> Dict[str, Any]:
+    return {'status': status, 'detail': detail}
+
+
+def _eval_tenancy_declared(ctx: Mapping[str, Any]) -> Dict[str, Any]:
+    doc = ctx.get('doc')
+    explicit = str(_obj_field(doc, 'tenancy', '') or '').strip().lower()
+    if not explicit:
+        return _result('pass', 'tenancy 未显式声明，按 policy 缺省/注册表解析')
+    if explicit not in load_tenancy_policy()['states']:
+        return _result('gap', '非法 tenancy 声明: {0!r}'.format(explicit))
+    return _result('pass', 'tenancy={0}'.format(explicit))
+
+
+def _eval_reason_present(ctx: Mapping[str, Any]) -> Dict[str, Any]:
+    doc = ctx.get('doc')
+    resolved = str(ctx.get('resolved') or resolve_object_tenancy(doc))
+    if resolved in (load_tenancy_policy().get('require_reason') or []):
+        reason = str(_obj_field(doc, 'tenancy_reason', '') or '').strip()
+        if not reason:
+            return _result('gap', 'tenancy={0} 缺少 tenancy_reason'.format(resolved))
+    return _result('pass', 'tenancy_reason 满足 policy.require_reason')
+
+
+def _eval_registry_parity(ctx: Mapping[str, Any]) -> Dict[str, Any]:
+    doc = ctx.get('doc')
+    table = str(_obj_field(doc, 'table_name', '') or '')
+    if not table:
+        return _result('not_applicable', '无 table_name（元配置/视图配置）')
+    explicit = str(_obj_field(doc, 'tenancy', '') or '').strip().lower()
+    registered = registry_tenancy(table)
+    if explicit and registered and explicit != registered:
+        return _result('gap', '显式 tenancy={0} 与注册表 {1}={2} 漂移'.format(
+            explicit, table, registered))
+    resolved = resolve_object_tenancy(doc)
+    if registered and resolved != registered:
+        return _result('gap', '解析 tenancy={0} 与注册表 {1}={2} 漂移'.format(
+            resolved, table, registered))
+    return _result('pass', 'tenancy 解析与注册表一致（{0}）'.format(
+        registered or resolved))
+
+
+def _eval_object_kind(ctx: Mapping[str, Any]) -> Dict[str, Any]:
+    return _result('pass', 'object_kind={0}'.format(derive_object_kind(ctx.get('doc'))))
+
+
+def _eval_ddl_scope(ctx: Mapping[str, Any]) -> Dict[str, Any]:
+    doc = ctx.get('doc')
+    resolved = str(ctx.get('resolved') or resolve_object_tenancy(doc))
+    table = str(_obj_field(doc, 'table_name', '') or '')
+    scoped = is_tenant_scoped(table) if table else resolved == 'tenant'
+    return _result('pass', 'tenancy={0}; tenant_scoped={1}'.format(resolved, scoped))
+
+
+_TOKEN_EVALUATORS = {
+    'tenancy.declared': _eval_tenancy_declared,
+    'tenancy.reason_present': _eval_reason_present,
+    'tenancy.registry_parity': _eval_registry_parity,
+    'tenancy.object_kind': _eval_object_kind,
+    'tenancy.ddl_scope': _eval_ddl_scope,
+}
+
+model.register_token_evaluators(_TOKEN_EVALUATORS)
 
 
 def resolve_tenant_db(tenant_id: int) -> str:

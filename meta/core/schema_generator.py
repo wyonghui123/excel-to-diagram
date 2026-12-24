@@ -29,9 +29,7 @@ from meta.core.pg_rls import GUC_TENANT_ID
 from meta.core.sql_adapters import SQLDataSource
 from meta.core.tenancy import (
     DEFAULT_TENANT_ID,
-    EXEMPT_TABLES,
-    PLATFORM_TABLES,
-    TENANT_SCOPED_TABLES,
+    resolve_object_tenancy as resolve_tenancy,
 )
 
 
@@ -63,23 +61,8 @@ def is_write_anchor(meta_object: MetaObject) -> bool:
     return category.strip().endswith("_anchor")
 
 
-def resolve_tenancy(meta_object) -> str:
-    """解析对象租户归属：显式 `tenancy` > tenancy.py 分类 > semantics.category 推断。
-
-    返回 `tenant` / `platform` / `exempt` 三值之一。
-    """
-    explicit = (getattr(meta_object, "tenancy", "") or "").strip().lower()
-    if explicit in ("tenant", "platform", "exempt"):
-        return explicit
-    table = getattr(meta_object, "table_name", "") or ""
-    if table in TENANT_SCOPED_TABLES:
-        return "tenant"
-    if table in EXEMPT_TABLES:
-        return "exempt"
-    if table in PLATFORM_TABLES:
-        return "platform"
-    category = getattr(getattr(meta_object, "semantics", None), "category", "") or ""
-    return "tenant" if category.startswith("business") else "platform"
+# [tenant-bo M0 2026-12-24] tenancy 解析唯一入口在 meta.core.tenancy.resolve_object_tenancy；
+# 本模块通过上面的同名单入口消费（shared 不是 tenant，因此不注入 tenant_id/租户前缀索引）。
 
 
 # [uid S1 2026-11-21] 跨实例身份列：S1 只增列，先可空（存量表需 ADD COLUMN →

@@ -1,0 +1,61 @@
+# 租户分类例外元数据注册表（legacy 无 schema 的租户表清单）
+# 依据: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M0
+# 约束：每条必须有 reason / owner / expires_on；过期或 stale 由 tenancy 通用异常校验器 fail-closed。
+version: 1
+
+legacy_without_schema:
+  - table: app_deployments
+    reason: v0 遗留表，无 schema yaml，待补声明（保留 tenant_id 过滤）
+    owner: meta-platform
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M0
+    expires_on: 2027-06-30
+  - table: approval_policies
+    reason: v0 遗留表，无 schema yaml，待补声明（保留 tenant_id 过滤）
+    owner: meta-platform
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M0
+    expires_on: 2027-06-30
+  - table: approval_policy_conditions
+    reason: v0 遗留表，无 schema yaml，待补声明（保留 tenant_id 过滤）
+    owner: meta-platform
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M0
+    expires_on: 2027-06-30
+  - table: approval_policy_steps
+    reason: v0 遗留表，无 schema yaml，待补声明（保留 tenant_id 过滤）
+    owner: meta-platform
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M0
+    expires_on: 2027-06-30
+  - table: migration_profiles
+    reason: v0 遗留表，无 schema yaml，待补声明（保留 tenant_id 过滤）
+    owner: meta-platform
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M0
+    expires_on: 2027-06-30
+  - table: org_permission_sets
+    reason: 运行期关联表（init_auth_tables/ensure 建表），无 schema yaml，保留 tenant_id 过滤
+    owner: meta-platform
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M0
+    expires_on: 2027-06-30
+  - table: user_permission_sets
+    reason: 运行期关联表（init_auth_tables/ensure 建表），无 schema yaml，保留 tenant_id 过滤
+    owner: meta-platform
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M0
+    expires_on: 2027-06-30
+  - table: _sequences
+    reason: 运行期序列表（NumberSequenceEngine 建表），无 schema yaml，保留 tenant_id 过滤
+    owner: meta-platform
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M0
+    expires_on: 2027-06-30
+  - table: access_audit_logs
+    reason: 运行期访问审计表（v464 建表），无 schema yaml，保留 tenant_id 过滤
+    owner: meta-platform
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M0
+    expires_on: 2027-06-30
+  - table: doc_flow_edges
+    reason: 运行期单据流边表（ensure 建表），无 schema yaml，保留 tenant_id 过滤
+    owner: meta-platform
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M0
+    expires_on: 2027-06-30
+  - table: payment_allocations
+    reason: 运行期预留核销表（服务 fail-open 读取），无 schema yaml，保留 tenant_id 过滤
+    owner: meta-platform
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M0
+    expires_on: 2027-06-30

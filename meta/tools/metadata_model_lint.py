@@ -100,7 +100,10 @@ FIELD_MODEL_KEYS = frozenset({
     'reference_profile', 'allowed_when',
 })
 
-VALID_TENANCY = frozenset({'tenant', 'shared', 'exempt'})
+from meta.core import tenancy as _tenancy_core  # noqa: E402
+
+#: [tenant-bo M0 2026-12-24] 合法 tenancy 值单一真源 = tenancy_policy.states
+VALID_TENANCY = frozenset(_tenancy_core.load_tenancy_policy()['states'])
 
 #: [MD-META-06 2026-12-23] L-M4 / L-M5 豁免已迁移至统一豁免载体
 #: `meta/schemas/org_scope_exemptions.yaml` 的 `metadata_exemptions[]`
@@ -600,14 +603,12 @@ def _check_l2(label: str, raw: Dict[str, Any], oid: str, col: _Collector) -> Non
 
 
 def _expected_tenancy(table_name: str) -> Optional[str]:
-    from meta.core import tenant_tables_generated as registry
-    if table_name in getattr(registry, 'SCHEMA_TENANT_TABLES', ()):
-        return 'tenant'
-    if table_name in getattr(registry, 'SCHEMA_EXEMPT_TABLES', ()):
-        return 'exempt'
-    if table_name in getattr(registry, 'SCHEMA_SHARED_TABLES', ()):
-        return 'shared'
-    return None
+    """注册表期望分类（四类）：统一走 tenancy 唯一解释器。"""
+    return _tenancy_core.registry_tenancy(table_name)
+
+
+def _require_reason_states() -> frozenset:
+    return frozenset(_tenancy_core.load_tenancy_policy().get('require_reason') or ())
 
 
 def _check_l3(label: str, raw: Dict[str, Any], oid: str, col: _Collector) -> None:
@@ -620,11 +621,11 @@ def _check_l3(label: str, raw: Dict[str, Any], oid: str, col: _Collector) -> Non
         return
     if tenancy not in VALID_TENANCY:
         col.add('L-M3', label, oid, 'tenancy',
-                '非法 tenancy 值: %r（允许 tenant/shared/exempt）' % tenancy)
+                '非法 tenancy 值: %r（允许 %s）' % (tenancy, '/'.join(sorted(VALID_TENANCY))))
         return
-    if tenancy == 'exempt' and not str(raw.get('tenancy_reason') or '').strip():
+    if tenancy in _require_reason_states() and not str(raw.get('tenancy_reason') or '').strip():
         col.add('L-M3', label, oid, 'tenancy_reason',
-                'tenancy=exempt 必须声明 tenancy_reason')
+                'tenancy=%s 必须声明 tenancy_reason' % tenancy)
     table_name = str(raw.get('table_name') or '')
     expected = _expected_tenancy(table_name) if table_name else None
     if expected and expected != tenancy:

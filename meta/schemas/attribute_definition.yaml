@@ -19,6 +19,7 @@ id: attribute_definition
 name: 属性定义
 table_name: attribute_definitions
 tenancy: exempt
+tenancy_reason: 历史豁免表：沿用旧 tenant_id/org 语义隔离，不参与行级租户过滤
 description: 属性字典定义层——租户级/平台级可扩展属性的类型、值域与使用分级
 display_name_field: name
 aspects: [audit_aspect]

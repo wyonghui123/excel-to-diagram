@@ -12,6 +12,7 @@ id: doc_flow_rule
 name: 单据流规则
 table_name: doc_flow_rule
 tenancy: exempt
+tenancy_reason: 历史豁免表：沿用旧 tenant_id/org 语义隔离，不参与行级租户过滤
 description: 单据流转（下推/拉单/分拆/合并/过滤/公式）规则声明与租户覆盖载体
 display_name_field: rule_id
 

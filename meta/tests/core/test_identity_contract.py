@@ -236,11 +236,11 @@ def _write_fixture(root: Path, schemas: dict, ddl: str, *,
 
 
 def _schema(oid: str, table: str, *, semantics=None, fields=None,
-            category='auxiliary', extra=None) -> dict:
+            category='auxiliary', extra=None, tenancy_kind='tenant') -> dict:
     data = {
         'id': oid,
         'table_name': table,
-        'tenancy': 'tenant',
+        'tenancy': tenancy_kind,
         'fields': fields or [
             {'id': 'id', 'db_column': 'id', 'type': 'integer'},
             {'id': 'code', 'db_column': 'code', 'type': 'string'},
@@ -369,6 +369,26 @@ def test_golden_review_projection(golden_root):
     assert all(item['evidence_tokens'] for item in review['objects']
                if item['status'] != 'not_applicable')
     assert set(review['bm6']['tokens']) == set(model.EVIDENCE_TOKENS)
+
+
+def test_m0_shared_document_review_keeps_shared_without_drift(tmp_path):
+    """[tenant-bo M0] shared 文档 review 保留原始 shared 值，且 tenancy 无漂移。"""
+    schemas = {
+        'shared_cfg.yaml': _schema(
+            'shared_cfg', 'shared_cfg_widgets', tenancy_kind='shared',
+            semantics={'business_key': ['code']},
+            extra={'tenancy_reason': '平台共享配置，无租户维度'}),
+    }
+    _write_fixture(tmp_path, schemas, _DDL_GOLDEN)
+    review = run_review(tmp_path)
+    obj = _checks_by_object(review)['shared_cfg']
+    assert obj['tenancy'] == 'shared'
+    assert obj['status'] == 'pass'
+    tenancy_check = _check_entry(obj, 'identity.tenancy')
+    assert tenancy_check['status'] == 'pass'
+    assert 'tenancy=shared' in tenancy_check['detail']
+    assert _check_status(obj, 'identity.consistency') == 'pass'
+    assert review['summary']['consistency']['gap'] == 0
 
 
 def test_golden_gate_detects_identity_gaps(golden_root):

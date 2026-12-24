@@ -3,6 +3,7 @@ id: agent_runs
 name: Agent运行记录
 table_name: agent_runs
 tenancy: exempt
+tenancy_reason: 历史豁免表：沿用旧 tenant_id/org 语义隔离，不参与行级租户过滤
 description: Agent 任务执行账本（状态机 owner agent_governance_contract；不存 prompt/密钥）
 display_name_field: run_code
 

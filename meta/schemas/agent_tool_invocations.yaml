@@ -3,6 +3,7 @@ id: agent_tool_invocations
 name: Agent工具调用证据
 table_name: agent_tool_invocations
 tenancy: exempt
+tenancy_reason: 历史豁免表：沿用旧 tenant_id/org 语义隔离，不参与行级租户过滤
 description: 工具调用只追加证据（仅参数哈希/决策/度量，严禁参数原文/prompt/密钥）
 display_name_field: tool_name
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, List
 
+from meta.core.tenancy import resolve_object_tenancy
 from meta.masterdata.lint_rules.registry import Rule, issue, register
 from meta.tools import masterdata_common as common
 
@@ -221,16 +222,6 @@ def _check_mdl04(root: Path) -> List[Dict[str, Any]]:
     return issues
 
 
-def _tenancy_kind(data: Dict[str, Any]) -> str:
-    """schema 声明的分类（tenant/platform/exempt）；shared 归入 platform。"""
-    raw = str(data.get('tenancy') or 'tenant').strip().lower()
-    if raw in ('platform', 'shared'):
-        return 'platform'
-    if raw == 'exempt':
-        return 'exempt'
-    return 'tenant'
-
-
 def _check_mdl05(root: Path) -> List[Dict[str, Any]]:
     """sharing × tenancy 矩阵：租户表只能 tenant；平台/豁免表不得声明租户共享语义。"""
     root = Path(root)
@@ -246,7 +237,7 @@ def _check_mdl05(root: Path) -> List[Dict[str, Any]]:
             continue
         table = str(data.get('table_name') or data.get('id') or '')
         oid = str(data.get('id'))
-        kind = _tenancy_kind(data)
+        kind = resolve_object_tenancy(data)
         if kind == 'tenant':
             if sharing != 'tenant':
                 issues.append(issue(
@@ -349,7 +340,7 @@ def _check_mdl06(root: Path) -> List[Dict[str, Any]]:
                 baseline_key='MDL-06|%s|business_key|conflict_only' % rel))
 
         legacy_class = contract.legacy_classification(profile)
-        if _tenancy_kind(data) != 'tenant':
+        if resolve_object_tenancy(data) != 'tenant':
             continue
         if legacy_class in live_legacy:
             live_legacy[legacy_class].append(rel)
@@ -419,7 +410,7 @@ def _check_mdl07(root: Path) -> List[Dict[str, Any]]:
     for _rel, data in schemas:
         table = str(data.get('table_name') or data.get('id') or '')
         if table:
-            kinds[table] = _tenancy_kind(data)
+            kinds[table] = resolve_object_tenancy(data)
     for rel, data in schemas:
         if Path(rel).name.startswith('_') or not data.get('table_name'):
             continue
@@ -430,7 +421,7 @@ def _check_mdl07(root: Path) -> List[Dict[str, Any]]:
         if not isinstance(merge, dict):
             continue
         source_table = str(data.get('table_name') or data.get('id') or '')
-        source_kind = kinds.get(source_table, _tenancy_kind(data))
+        source_kind = kinds.get(source_table, resolve_object_tenancy(data))
         oid = str(data.get('id'))
         entries = []
         for key in ('references', 'person_references', 'person_conflict_keys'):

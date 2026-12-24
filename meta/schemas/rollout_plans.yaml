@@ -3,6 +3,7 @@ id: rollout_plans
 name: 舰队发布计划
 table_name: rollout_plans
 tenancy: exempt
+tenancy_reason: 历史豁免表：沿用旧 tenant_id/org 语义隔离，不参与行级租户过滤
 description: 多租户舰队渐进发布计划（不存执行 payload/阈值）
 display_name_field: id
 

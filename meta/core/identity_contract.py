@@ -26,6 +26,7 @@ from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Seque
 from meta.core import yaml_compat as yaml
 from meta.core import identity_meta_model as model
 from meta.core.declaration_schema import DeclarationError, DeclarationIssue, ERROR
+from meta.core.tenancy import resolve_object_tenancy
 
 #: 身份组来源（与 business_key_resolver 兼容；运行时 resolver 由此 re-export）
 SOURCE_ALTERNATIVE = 'alternative_key'
@@ -931,17 +932,6 @@ model.register_token_evaluators(_TOKEN_EVALUATORS)
 
 # ── 审视模型（投影 + 审视：--review / --gate 共用同一结果）───────────────────
 
-def _tenancy_kind(doc: Mapping[str, Any]) -> str:
-    raw = str(doc.get('tenancy') or 'tenant').strip().lower()
-    if raw in ('platform', 'shared'):
-        return raw
-    if raw == 'exempt':
-        return 'exempt'
-    if raw == 'tenant':
-        return 'tenant'
-    return raw
-
-
 def _is_table_doc(doc: Mapping[str, Any]) -> bool:
     return bool(doc.get('table_name')) and not bool(doc.get('is_view'))
 
@@ -985,7 +975,7 @@ def evaluate_object(rel: str, doc: Mapping[str, Any], *,
     """对单个对象计算 declarations / groups / checks / status / evidence。"""
     oid = str(doc.get('id') or '')
     table = str(doc.get('table_name') or '')
-    tenancy = _tenancy_kind(doc)
+    tenancy = resolve_object_tenancy(doc)
     category = str((doc.get('semantics') or {}).get('category') or '') \
         if isinstance(doc.get('semantics'), Mapping) else ''
     profile = declaration_profile(doc)

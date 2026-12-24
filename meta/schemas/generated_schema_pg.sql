@@ -1,5 +1,5 @@
 -- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）
--- 生成时间: 2026-12-24 12:11:03.870234
+-- 生成时间: 2026-12-24 14:37:56.519249
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -10997,8 +10997,7 @@ CREATE TABLE IF NOT EXISTS stock_segment_stocking_policies (
     allowed BOOLEAN NOT NULL DEFAULT TRUE,
     remark VARCHAR(200),
     created_at TIMESTAMPTZ,
-    updated_at TIMESTAMPTZ,
-    tenant_id INTEGER NOT NULL DEFAULT (current_setting('app.tenant_id')::int)
+    updated_at TIMESTAMPTZ
 );
 
 -- 存储条件: 仓储温区与湿度条件模板
@@ -17861,9 +17860,8 @@ CREATE INDEX IF NOT EXISTS idx_sourcing_line_supplier ON sourcing_rule_lines(ten
 CREATE INDEX IF NOT EXISTS idx_sourcing_rule_lines_tenant ON sourcing_rule_lines(tenant_id);
 
 -- Indexes for 库位用途库存段策略
-CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_segment_stocking_policy ON stock_segment_stocking_policies(tenant_id, stocking_type, stock_segment_type);
-CREATE INDEX IF NOT EXISTS idx_stock_segment_stocking_policy_type ON stock_segment_stocking_policies(tenant_id, stocking_type);
-CREATE INDEX IF NOT EXISTS idx_stock_segment_stocking_policies_tenant ON stock_segment_stocking_policies(tenant_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_segment_stocking_policy ON stock_segment_stocking_policies(stocking_type, stock_segment_type);
+CREATE INDEX IF NOT EXISTS idx_stock_segment_stocking_policy_type ON stock_segment_stocking_policies(stocking_type);
 
 -- Indexes for 存储条件
 CREATE UNIQUE INDEX IF NOT EXISTS idx_storage_condition_code ON storage_conditions(tenant_id, code);
