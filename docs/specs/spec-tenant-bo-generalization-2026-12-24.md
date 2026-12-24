@@ -1,8 +1,8 @@
 # Spec：租户防线通用化到全部 BO 类型 + 身份声明单一事实审视
 
-> 状态：已实施（2026-12-24；§6 L1/L2a/L3a/L3b 已落地；§7 方案 M 已被 §9 方案 S 取代（不执行镜像）；§8 漏洞清单含 I1–I14；§9 为 SSOT 修订方案；§10 为元数据模型驱动的实现方案（v5）；§11 为 W0–W6 执行记录）
-> 变更：v3 §7/§8；v4 §9 SSOT 修订（方案 S + I13/I14）；v5（§10）元数据模型五层驱动的 identity contract 实现方案（descriptor + policy + review + gate + W0–W6 工作包）；v6（§11）W0–W6 执行记录与残留批次
-> 范围：MDL-06 去 `master_data_profile` 门槛（覆盖全部租户表 BO 类型）、顶层 `semantics.business_key` 声明形状 fail-closed、存量声明修复/审计例外、非主数据 BO（单据/行/配置）隔离矩阵测试；遗留治理：平台声明形状、真漂移、top-only ratchet、EnrichmentEngine 租户缓存隔离、取号/doc_flow 双租户矩阵
+> 状态：已实施（2026-12-24；§6 L1/L2a/L3a/L3b 已落地；§7 方案 M 已被 §9 方案 S 取代（不执行镜像）；§8 漏洞清单含 I1–I14；§9 为 SSOT 修订方案；§10 为元数据模型驱动的实现方案（v5）；§11 为 W0–W6 执行记录；§12 为平台级 BO 层单一事实收口细化规格（v7，待实施））
+> 变更：v3 §7/§8；v4 §9 SSOT 修订（方案 S + I13/I14）；v5（§10）元数据模型五层驱动的 identity contract 实现方案（descriptor + policy + review + gate + W0–W6 工作包）；v6（§11）W0–W6 执行记录与残留批次；v7（§12）平台级 BO 层（platform/exempt/shared）单一事实缺口与 M0–M4 收口工作包
+> 范围：MDL-06 去 `master_data_profile` 门槛（覆盖全部租户表 BO 类型）、顶层 `semantics.business_key` 声明形状 fail-closed、存量声明修复/审计例外、非主数据 BO（单据/行/配置）隔离矩阵测试；遗留治理：平台声明形状、真漂移、top-only ratchet、EnrichmentEngine 租户缓存隔离、取号/doc_flow 双租户矩阵；§12 扩展至平台级 BO 层 tenancy 单入口、非租户 identity 门禁、平台对象身份补齐与双声明清理
 > 上游：`spec-tenant-defense-hardening-2026-12-23.md`（WP1–WP6）、`spec-business-key-identity-2026-11-20/spec.md`
 > 不在范围：租户隔离运行期逻辑（WP1–WP6 已完成，不回退）、字段级/顶层业务键 165 处存量漂移的批量改写
 
@@ -472,3 +472,180 @@ metadata_gate: schema_lint / MDL-05,06,07 / identity_contract --gate / sync_sche
 - **DDL 零语义变化与快照说明**：SQLite / PostgreSQL 全量生成与快照逐行比对仅 1 处**索引发射顺序**差异（`attendance_shift_patterns` 的 `uidx_attendance_shift_patterns_anchor_date` 由原规则引擎高优先级位置移到规划器条目位置，列集/名称/唯一性不变）；已用 `sync_schema --generate` 重生成 `generated_schema.sql` 与 `generated_schema_pg.sql`（仅该行位移 + 时间戳头），`sync_schema --check --against snapshot --tracked-only`（含 PG 快照校验）均通过。无表/列/索引增删。
 - **superset 声明 17 表（canonical 列集严格小于 DDL 唯一列集，MDL-06 判定 pass，留待域对齐）**：`attendance_group_members`、`attendance_schedules`、`batches`、`employees`、`engineering_change_lines`、`expense_card_transactions`、`expense_compliance_findings`、`expense_policy_rules`、`fulfillment_order_lines`、`handling_units`、`person_change_request_lines`、`sales_quotation_lines`、`serial_numbers`、`social_insurance_cities`、`tax_rates`、`work_areas`、`work_definitions`。
 - **残留**：6 张 MDL-06 服务层例外表 `identity.ddl_backing=gap`（设计内，运行期唯一预校验仍生效）；267 张 `no_declaration` 表保持未声明；`item_xref` 保持 alt-only。存量非本批失败：`test_tm_masterdata_followup.py::test_tm_masterdata_lint_clean_on_repo`（delivery MDM-10 display）、`test_master_data_contracts.py::test_all_document_reference_fields_declare_status_filter`（sales_order_line/schedule `plant_location_id` 缺 status filter）、`test_schema_generator.py::test_generate_create_table_with_relations`（REL-C 显式 source_field 要求）与分支起点一致，未修复。
+- **平台层（platform/exempt/shared）单一事实缺口与收口工作包**：见 §12（v7 细化规格）。
+
+---
+
+## 12. 平台级 BO 层单一事实收口（v7，2026-12-24）
+
+> 状态：**待实施**（基于 main `a44093aa` 只读审计；拆为 M0–M4 五个独立批次，默认不改运行期身份裁决；仅 M0 触及 `stock_segment_stocking_policies` 单表 DDL）。
+> 定位：§11 的 W0–W6 只覆盖 **546 张租户非视图表**；§12 把同一套 identity contract 原则扩展到平台级 BO 层：60 份非租户文档 = platform 28（25 非视图 + 3 视图别名）+ exempt 29 + shared 1 + 2 份 `persistent:false` 元配置；非视图持久对象共 55 张（生成表清单 56 项，因 `data_permission_rules` 仅由视图文档声明）。
+
+### 12.1 范围与事实画像（main `a44093aa` 实测）
+
+**对象盘点**
+
+| 类别 | 数量 | 说明 |
+|---|---:|---|
+| `tenancy: platform` | 28 份文档（25 非视图 + 3 视图别名）；生成表清单 26 项 | 平台元数据/权限/枚举/测试对象；视图别名：`permission_resource`（映射 `permissions`）、`permission_resource_inheritance`（映射 `data_permission_rules`）、`permission_set_dimension_scopes`（映射 `permission_set_dimension_scopes`，基对象 `permission_set_dimension_scope`） |
+| `tenancy: exempt` | 29 项（非视图） | `attribute_*`、`agent_*`、`governance_*`、`seed_*`、`package_*` 等；含 `item_attribute_value`（无 canonical，两条 partial unique index） |
+| `tenancy: shared` | 1 项 | `stock_segment_stocking_policy`（`stock_segment_stocking_policies`） |
+| `persistent: false` 且无 `table_name` | 2 项 | `hierarchies`、`dimension_object_mapping`（元配置文档，非持久表） |
+| 非视图持久对象但**完全没有 canonical/alt 声明** | 9 项 | `menu_permission`、`permission`、`permission_bundle`、`permission_rule`、`permission_set_data_permission`、`permission_set_dimension_scope`、`permission_set_permission`、`test_table`（platform 8）+ `item_attribute_value`（exempt 1）；另有 3 个平台视图别名（`permission_resource`、`permission_resource_inheritance`、`permission_set_dimension_scopes`）同样无 canonical |
+
+**已健康面（不动）**
+
+- `tenant_tables_generated.py` 四类集合互斥，与 schema 声明分类一致；`tools/gen_tenant_tables.py --check` 通过。
+- 平台层字段级 `business_key` 镜像已在 W6 清零；已有 canonical 声明形状校验通过。
+- 非租户带 canonical 的对象，其唯一性当前均有 DDL 唯一索引/inline UNIQUE 覆盖（未发现完全无索引背书的裸声明）。
+- 重复 `table_name` 仅为视图别名（`permission_resource`、`permission_set_dimension_scopes`）与 4 个 delivery 写锚，属设计内复用。
+
+### 12.2 缺口清单（编号与交付包映射）
+
+| 编号 | 优先级 | 事实（证据） | 影响 | 交付包 |
+|---|---|---|---|---|
+| **P-01** | P0 | `stock_segment_stocking_policy.yaml` 声明 `tenancy: shared`“无租户维度”；`tenancy.py` 把 shared 折叠为 platform 且 `is_tenant_scoped=False`；但 `schema_generator.resolve_tenancy` 只认 tenant/platform/exempt，shared 走 category 兜底 → 返回 tenant | DDL 生成 `tenant_id` + `uq(tenant_id, stocking_type, stock_segment_type)`，与运行期“不按租户过滤”矛盾；同一 tenancy 值在 6 处实现（tenancy.py / schema_generator / identity_contract / declarations / gen_tenant_tables / metadata_model_lint）语义不一致 | **M0** |
+| **P-02** | P1 | identity review/MDL-06 仅覆盖 tenant；非租户 `identity.ddl_backing` 一律 `not_applicable` | 平台层声明与 DDL 漂移无闸门；现有 platform superset 5 表（`business_object`/`domain`/`service_module`/`sub_domain` 的 `canonical=[code]` vs DDL `(version_id, code)`；`reason_code` 的 `canonical=[code]` vs DDL `(scope, code)`）无法被拦截；exempt 表 `tenant_id` 前缀索引（如 `attribute_definitions`/`attribute_scopes`）为隐式语义 | **M1** |
+| **P-03** | P1 | 9 张平台/豁免非视图持久表 + 3 个视图别名无 canonical/alt（见 12.1 清单）；`item_attribute_values` 两条 partial unique index（`WHERE org_id IS NULL` / `IS NOT NULL`）无法用现有 canonical 表达；3 个视图别名无基表绑定声明 | 身份约束只存在于 `field.unique`/索引/运行期，契约盲区 | **M2** |
+| **P-04** | P1 | `import_export.conflict_key` 全仓 36 处与 canonical 列集合完全相同、0 处分叉（platform 8 处：`business_object`/`domain`/`enum_value`/`key_schema`/`permission_set`/`service_module`/`sub_domain`/`version`）；`field.unique` 与 canonical 重叠 133 处（platform 8 处：`enum_type`/`key_schema`/`menu`/`permission_set`/`purchase_pricing_determination`/`region`/`tenant`/`test_objects`） | 唯一性事实同时存在于 canonical / conflict_key / field.unique / 显式唯一索引四处，靠生成器静默抑制维持 DDL 零 diff，不是单一事实 | **M3** |
+| **P-05** | P2 | `hierarchies`/`dimension_object_mapping` 为 `persistent:false` 无 `table_name`/`tenancy`，但 loader 仍注册为 MetaObject；review `_tenancy_kind` 缺省判 tenant，`resolve_tenancy` 按 category 兜底判 platform，registry 不产表；`metadata_model_lint.VALID_TENANCY` 无 `platform`、`_expected_tenancy` 无 platform 分支；“未声明默认 tenant”与旧 lint“非视图必须显式 tenancy”口径并存 | 非 BO 配置文档混入 BO 注册/审视口径，tenancy 缺省规则两套 | **M4** |
+
+### 12.3 目标态唯一真源矩阵
+
+| 语义事实 | 唯一真源 | 派生 / 消费（只读） | 明确禁止 |
+|---|---|---|---|
+| 租户归属（`tenant/platform/exempt/shared`） | `meta/schemas/*.yaml` 的 `tenancy` + `persistent` 声明（仅对有 `table_name` 且未声明者默认 tenant） | `tools/gen_tenant_tables.py` → `tenant_tables_generated.py` → `tenancy.py::resolve_object_tenancy()/classify_table()/is_tenant_scoped()` → schema_generator / uid_scope / masterdata_registry / identity_contract / MDL-05/06 / metadata_model_lint | 禁止各模块自行解析 raw tenancy 或按 category 兜底；展示/统计可把 shared 归 platform 桶，但 shared 原始语义不得丢失，更不得解析成 tenant |
+| 对象业务身份 | `semantics.business_key`（canonical）+ `alternative_keys`（显式唯一组） | `identity_contract` accessor/validator → `business_key_resolver` → `UniqueIndexPlanner` → review/gate/MDL-06 | 禁止字段级 `business_key: true` 镜像；禁止把 `conflict_key`/`field.unique`/显式索引作为独立身份声明 |
+| 导入冲突策略 | `import_export.conflict_key` 仅在**与主身份不同**时声明 | `business_key_resolver.import_conflict_key()` 缺省回落 canonical/primary 组 | 禁止与 canonical 列集合重复的 conflict_key（当前 36 处全部应删除） |
+| DDL 唯一性落点 | canonical/alt 唯一组 + 字段约束；索引为 DDL 发射落点 | `schema_generator` / `generated_schema*.sql` / 快照 | 禁止声明无对账；非租户与租户同受 `ddl_backing` 约束；superset / 部分索引 / exempt tenant_id 前缀只能作为带 owner+expiry 的显式规则或例外 |
+| 非表元配置 | `persistent: false` + 显式 `tenancy` + `object_kind: meta_config`（或移出 BO schema 目录） | `yaml_loader` / BO 注册清单 / review | 禁止无 table_name 的配置文档靠 category 推断 tenancy 或进入 BO 身份检查 |
+
+### 12.4 工作包 M0–M4（细化到文件、步骤与验收）
+
+#### M0（P-01）tenancy 解析单入口 + shared 口径修正（唯一触及 DDL 的批次）
+
+改动点：
+1. `meta/core/tenancy.py`：新增唯一入口 `resolve_object_tenancy(meta_object) -> str`，返回 `tenant/platform/exempt/shared`；explicit tenancy 优先（新增接受 `shared`），其次查 `TENANT_SCOPED_TABLES/EXEMPT_TABLES/PLATFORM_TABLES/SCHEMA_SHARED_TABLES`，最后保留 category 兼容兜底（`business*` → tenant，否则 platform）；保留 `classify_table()` 的四态（`unknown` fail-closed），文档注明 shared 归类 platform 仅用于运行期隔离判定、原始值由 `resolve_object_tenancy()` 保留。
+2. `meta/core/schema_generator.py`：删除本地 `resolve_tenancy`，改从 `tenancy` 导入同名 alias（所有调用点语义 `== "tenant"` 对新值 `shared` 自然为 False）；核对 `_tenant_scope`、`is_tenant_table`、索引前缀、uid 生成四处调用。
+3. `meta/core/masterdata_registry.py`：`_resolve_tenancy` 改走 `tenancy.resolve_object_tenancy`，去掉 try/except 降级 raw 的分支，保证登记输出与生成器同口径。
+4. `meta/core/identity_contract.py` 与 `meta/masterdata/lint_rules/declarations.py`：两个 `_tenancy_kind` 统一调用 tenancy helper；review 保留 `shared` 原始值，MDL-05/06 将 shared 视为非租户（与 platform 同规则但保留原始分类用于报告）。
+5. `meta/tools/metadata_model_lint.py`：`VALID_TENANCY` 增加 `platform`，`_expected_tenancy()` 增加 platform 分支（仅口径对齐，不扩大该 lint 的作用域）。
+6. 业务裁定与快照：`stock_segment_stocking_policies` 按 YAML 语义为“平台共享、无租户维度”→ M0 后应移除 `tenant_id` 列与唯一索引中的 `tenant_id` 前缀，变为全局 `(stocking_type, stock_segment_type)` 唯一；重生成 `meta/schemas/generated_schema.sql` 与 `generated_schema_pg.sql` 并重跑 SQLite/PG oracle。若业务实际要求租户隔离，则改 YAML 为 `tenancy: tenant` 并删除 `tenancy_reason`，**不得**保留 shared 声明。
+7. 存量库：不新增/改写历史迁移脚本，不自动 `ALTER TABLE DROP COLUMN`；M0 仅保证新库 DDL 与快照一致。若同步链会在已有库执行 DROP，须在实施记录中单独标注影响与备份步骤（默认不纳入 M0）。
+
+测试与验收：
+- `meta/tests/service/tenant/test_tenant_classification_single_source.py`：补 `resolve_object_tenancy(shared_doc) == 'shared'`、`is_tenant_scoped(shared_table) is False`。
+- `meta/tests/core/test_identity_contract.py`：shared 文档 review 输出 `shared` 且无 tenancy drift。
+- 新增/补充 schema_generator 用例：shared 对象生成结果不含 `tenant_id` 与 tenant 前缀唯一索引；platform/exempt 行为不变。
+- 验收：`--review` 三方漂移（raw/resolved/generated）由 3 处降为 0；`sync_schema --check --against snapshot --tracked-only` 通过且 DDL diff 仅 `stock_segment_stocking_policies`；`gen_tenant_tables --check --tracked-only` 通过；MDL-05/06/07 通过。
+
+#### M1（P-02）非租户 identity contract 审视与门禁
+
+改动点：
+1. `meta/core/identity_contract.py`：把 review/gate 的覆盖从 `tenancy == tenant` 扩到**全部非视图持久对象**（546 租户 + 55 非租户 = 601 张；3 个平台视图别名按视图规则单独校验），分 tenancy 输出计数与状态；对声明了 canonical/alt 的非租户对象执行：
+   - `consistency`：canonical ∈ resolver 唯一组（与租户同一口径）；
+   - `ddl_backing`：`platform/shared` 要求 DDL 唯一约束列集合 **exact 等于** canonical（或 alt）列集；`exempt` 允许 exact 或 `canonical ∪ {tenant_id}`（旧豁免语义，review 标注 `tenant_scoped_unique`）；inline UNIQUE / `field.unique` 复用现有 DDL 帮助函数识别；主键/复合主键视同 backing。
+2. `meta/config/identity_policy.yaml`（必要时同步 `meta/core/identity_meta_model.py::SUPPORTED_POLICY_VERSIONS` 与 golden）新增 `non_tenant` 段：
+   ```yaml
+   non_tenant:
+     enforced: true
+     require_identity: false        # M1 为 false（报告 no_declaration）；M2 完成后翻 true
+     superset_exceptions:           # 严格超集 = 已登记例外，新增即 fail
+       - object: business_object
+         reason: 版本内 code 唯一；canonical 暂以 [code] 声明，待域对齐
+         owner: meta-platform
+         expires_on: 2027-06-30
+       - object: domain
+       - object: service_module
+       - object: sub_domain
+       - object: reason_code
+   ```
+   5 条例外均须按实际对象补全 reason/owner/expires_on（示例只列骨架）；过期或缺元数据即 gate fail。
+3. `meta/tools/identity_contract.py`（CLI `--review/--gate`）与 `meta/tools/metadata_gate.py`：review bm6 增 `N4_platform_identity`（by_tenancy 计数、canonical 覆盖、consistency/ddl_backing gap、active exceptions、no_declaration 基线）；gate 默认 fail-closed，例外登记后方可通过。
+4. 报告策略：M1 阶段已有声明对象任何 `ddl_backing` gap（非登记例外）直接 fail；9 张无声明非视图对象 + 3 个视图别名计入 `no_declaration` ratchet（只减不增），为 M2 留出过渡。
+
+测试与验收：
+- `meta/tests/core/test_identity_contract.py`：新增 fixture — platform 表无唯一索引 → gate fail；platform 严格 superset 未登记 → fail；已登记 superset → pass；exempt 带 `tenant_id` 前缀 → pass；共享表按 platform 严格规则；策略过期 → fail。
+- 验收：`--review` 601 张非视图对象全覆盖输出 + 3 视图别名状态；已声明非租户对象 `consistency_gap=0`、`ddl_backing_gap=0`（仅登记例外 pass）；`--gate` OK；`metadata_gate --steps identity_contract` OK。
+
+#### M2（P-03）平台/豁免对象身份声明补齐与视图/配置治理
+
+实施前先产出**对象 → 现有唯一索引 → 拟定 canonical/alt/例外** 对照表（至少含下表 9 张非视图表 + 3 个视图别名 + 2 份配置），禁止凭猜写声明：
+
+| 对象 | 处理方案 |
+|---|---|
+| `permission` / `permission_bundle` / `permission_rule` / `permission_set_data_permission` / `permission_set_dimension_scope` | 按实际唯一索引声明 `canonical`（若其唯一性仅来自主键/服务层约束，则登记 `no_identity` 例外，附 owner/reason/expiry，不得伪造 canonical） |
+| `menu_permission` / `permission_set_permission`（关系表） | 按实际复合唯一索引声明组合 canonical；无唯一索引则登记 `no_identity` 例外 |
+| `test_table` | 确认其运行期定位；测试专用对象移出平台 schema 或登记 `no_identity` 例外，不留在契约盲区 |
+| `item_attribute_value`（exempt） | 方案 A：支持索引 `unique_predicate` 声明并让 `ddl_backing` 按 canonical + predicate 校验；方案 B（首期）：登记 `partial_unique_exceptions`（对象/列集/predicate/owner/expiry），并在 review 中显式显示为 `waived/exception`；A 列为后续演进 |
+| `permission_resource` / `permission_resource_inheritance` / `permission_set_dimension_scopes`（视图别名） | 声明或复用基表绑定（如 `base_object`/`view_of`），review 仅校验 base object 存在，跳过身份/DDL 检查并记录原因 |
+| `hierarchies` / `dimension_object_mapping` | 显式补 `tenancy: platform` + `object_kind: meta_config`（或移出 BO schema 目录）；loader 不将其视为持久 BO，review 输出 `not_applicable(meta_config)` |
+
+约束与风险：
+- 新增 canonical 会改变 `business_key_resolver` 的 primary/唯一组，进而影响导入导出列序、展示键、必填预校验；每个对象迁移必须同时回归 `business_key_service`、`metadata_driven_validator`、`import_export`、`view_config_service` 相关用例；如运行期语义未确认，优先登记显式例外而不是先加声明。
+- 完成后把 `identity_policy.yaml` 的 `non_tenant.require_identity` 翻为 `true`，`no_declaration` 必须为 0（或全部有 owner/expiry 例外）。
+
+验收：非租户 `no_declaration=0`（或仅登记例外）；视图/配置对象 review 状态明确为 `not_applicable(meta_config/view_alias)`；`--gate` OK；目标对象回归通过；`sync_schema --check` 无 DDL 变化（M2 不允许改 DDL）。
+
+#### M3（P-04）唯一性/冲突策略去双声明
+
+1. **conflict_key 去重（机械批次）**
+   - 先确认 `business_key_resolver.import_conflict_key()` 在 `import_export.conflict_key` 缺失时回落 canonical/primary 唯一组且导入行为不变（补单测）。
+   - 删除全部 36 处与 canonical 列集合相同的 `import_export.conflict_key`（platform 8 + tenant 28；当前 `canonical != conflict_key` 为 0，意味着删除后无任何导入策略分叉）。
+   - MDL/identity gate 新增 fail-closed 校验：`conflict_key` 列集等于 canonical 列集 → ERROR；`conflict_key` 引用不存在字段 → ERROR。
+   - 回归：导入导出冲突用例、`business_key_service`、`metadata_driven_validator`、`export_import_api`；DDL 零变更。
+2. **field.unique / 显式唯一索引与 canonical 重叠（只审计，不删不改）**
+   - 本批在 review 增加 `identity.duplicate_uniqueness` 计数（platform 8/全仓 133 处 field.unique 重叠 + 显式唯一索引重叠），入基线只减不增。
+   - 后续批次（不在 §12 范围）由 `UniqueIndexPlanner` 统一决定 DDL 落点（canonical 派生唯一约束，`field.unique` 收敛为列语义/冗余校验），改动前必须重生成快照并逐行 oracle。
+
+验收：`canonical == conflict_key` 计数 = 0；导入导出回归全绿；`sync_schema --check` 无 DDL 变化。
+
+#### M4（P-05）元配置/缺省规则/文档口径收口
+
+- `hierarchies`、`dimension_object_mapping` 按 M2 方案显式化，退出 review 漂移；
+- 统一 tenancy 缺省口径：`gen_tenant_tables.py` 规则写为“有 `table_name` 且未声明 tenancy → tenant；`persistent:false` 不得缺 tenancy 且不产表”；`metadata_model_lint.VALID_TENANCY` 为 `{tenant, platform, exempt, shared}`，`_expected_tenancy` 覆盖四类；
+- 更新 `§12` 实施记录表（M0–M4 每批完成后在 §12.7 登记 hash/验证结果），保持文档自身 SSOT。
+
+验收：`--review` tenancy 三方漂移 = 0；metadata_model_lint / masterdata_lint 相关测试通过；配置文档 review 状态 `not_applicable(meta_config)`。
+
+### 12.5 总验收命令与门禁
+
+```powershell
+python -m meta.tools.identity_contract --review --json
+python -m meta.tools.identity_contract --gate
+python -m meta.tools.metadata_gate --steps identity_contract
+python tools/gen_tenant_tables.py --check --tracked-only
+python -m meta.tools.masterdata_lint --rule MDL-05,MDL-06,MDL-07
+python -m meta.tools.sync_schema --check --against snapshot --tracked-only
+python d:\filework\test.py --file meta/tests/core/test_identity_contract.py
+python d:\filework\test.py --file meta/tests/service/tenant/test_tenant_classification_single_source.py
+```
+
+| 批次 | 必过门禁 | 额外验证 |
+|---|---|---|
+| M0 | review / gate / MDL-05,06,07 / `sync_schema --check` / 两个定向测试文件 | SQLite + PG oracle；stock 表 DDL diff 仅预期项 |
+| M1 | 同上 + `metadata_gate --steps identity_contract` | fixture 新增 superset/partial/exempt prefix 用例；601 张非视图对象覆盖计数 + 3 视图别名 |
+| M2 | 同上 | 每个迁移对象相关 service/validator/import_export 回归；无 DDL diff |
+| M3 | 同上 | 导入导出冲突用例；`canonical == conflict_key` 计数 0；无 DDL diff |
+| M4 | 同上 | `metadata_model_lint` 全量测试；review 配置文档状态 |
+
+### 12.6 风险、兼容与回滚
+
+- **M0 是唯一 DDL 变更批次**：只影响 `stock_segment_stocking_policies`；若业务实际需要租户隔离，改为 `tenancy: tenant` 替代。存量库不回填、不自动删列；如迁移链要求同步 DROP COLUMN，须先做备份与迁移评审后单独实施。回滚 = revert M0 commit + 重生成快照。
+- **M1 gate 扩张**：先登记 5 条 superset 例外与 exempt tenant_id 前缀规则，再启用 `non_tenant.enforced=true`；策略 schema 变更同步 `SUPPORTED_POLICY_VERSIONS` / golden，避免旧策略无法加载；gate 异常可通过 revert M1 commit 回退。
+- **M2 canonical 补齐**：可能改变运行期身份解析主键/导入列序；按对象逐个迁移、逐个跑回归，不确定时走显式 `no_identity` 例外而非新增声明。
+- **M3 去 conflict_key**：先保证 `import_conflict_key()` 回落正确并跑导入冲突用例，再批量删 36 行；DDL 零变更。
+- 全程遵循 §9 四原则：声明单一、消费者走共享 accessor、零静默漂移（fail-closed）、例外可审计可过期。
+
+### 12.7 与既有章节的关系与实施记录
+
+- §6（平台声明形状）、§9（SSOT 原则与方案 S）、§10（identity contract 五层）、§11（W0–W6 执行记录）保持有效；§12 不重开 W0–W6，不修改其结论，只把同一契约扩展到非租户并收敛 tenancy 多实现。
+- §11.1 中“平台层残留”由 §12.2 接管；M0–M4 完成后在本节追加执行记录（日期 / commit / 门禁结果 / 例外清单）。
+
+| 批次 | 状态 | commit | 验证结果 |
+|---|---|---|---|
+| M0 | 待实施 | - | - |
+| M1 | 待实施 | - | - |
+| M2 | 待实施 | - | - |
+| M3 | 待实施 | - | - |
+| M4 | 待实施 | - | - |
