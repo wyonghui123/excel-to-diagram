@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 # ALLOW_RAW_SQL: B1-4 租户隔离单测，内存库自建 parties/items/collab_identity_alias（不触碰共享库）
 """[B1-4 2026-12-23] 查重 / 外部身份 / 业务键唯一校验：租户隔离 + fail-closed。"""
-import sqlite3
 import types
 
 import pytest
@@ -31,8 +30,9 @@ class _DS:
 
 
 def _make_ds():
-    conn = sqlite3.connect(':memory:')
-    conn.row_factory = sqlite3.Row
+    from meta.tests import test_db_support as _tds
+
+    conn = _tds.new_compat_conn('master_data_tenant.db')
     conn.executescript("""
         CREATE TABLE parties (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -64,11 +64,18 @@ def _make_ds():
     return _DS(conn)
 
 
+class _ProbeCursor:
+    def fetchall(self):
+        return [(0, 'tenant_id')]
+
+
 class _BrokenDS:
     def query(self, sql, params=None):
         raise RuntimeError('db down')
 
     def execute(self, sql, params=None):
+        if 'table_info' in sql or 'information_schema.columns' in sql:
+            return _ProbeCursor()
         raise RuntimeError('db down')
 
 
@@ -111,6 +118,7 @@ def test_check_duplicates_tenant_isolation(monkeypatch):
 
 def test_check_duplicates_fail_closed(monkeypatch):
     _patch_unique(monkeypatch)
+    monkeypatch.setattr(md, '_default_data_source', lambda: None)
     meta = types.SimpleNamespace(table_name='parties')
     with pytest.raises(md.DuplicateCheckError):
         md.check_duplicates(meta, {'code': 'P1'}, data_source=None)

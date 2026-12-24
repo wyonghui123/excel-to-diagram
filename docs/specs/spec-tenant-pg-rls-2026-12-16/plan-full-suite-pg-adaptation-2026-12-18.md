@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1521** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1527** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1168,6 +1168,24 @@
   - SQLite（4 纳入 + 6 回归合跑）：**109 passed / 0 failed / 0 skipped**（15.98s，exit 0 trusted；4 纳入文件 36P + 回归 6 文件 73P）。
   - `lint_tests.py --changed`：见提交前检查。
 
+### P2 第八十七批（2026-12-24）：小文件定向修复（6 文件双绿纳入）
+
+- **环境隔离**：worktree `d:/filework/p2b87-worktree`（分支 `p2b87-main`，基于 main `3d4c54ca`）、`AGENT_SLOT=11`；复用 PG 种子模板 `t_slot11_seed_c91b042a9aa0`。
+- **测试改造**：
+  - `meta/tests/service/performance/test_performance_competency_gap.py`：`sqlite3` + `SQLiteAdapter` 改 `new_compat_conn` + `tenant_scope(1)` autouse。
+  - `meta/tests/api/test_performance_metadata_contract.py`：迁移表列探针改 compat 连接；`test_v596_verify_passes` 仍依赖 `v596.verify(db.path)`，登记 `SQLITE_ONLY_TESTS`。
+  - `meta/tests/core/test_masterdata_guards_b1.py`：删除 `_SqliteDS` 改 compat 连接；`_BrokenDS` 列探针返回 `tenant_id` 列以适配 PG 严格探针。
+  - `meta/tests/service/tenant/test_tenant_bo_isolation_matrix.py`：fixture 改 compat 连接；新增 `P2_NO_SESSION_TENANT = True`（含无租户上下文 fail-closed 用例）。
+  - `meta/tests/service/tenant/test_tenant_numbering_docflow_isolation.py`：`doc_flow_conn` 由临时 SQLite 文件改 compat 连接。
+  - `meta/tests/core/test_master_data_tenant_isolation.py`：`_make_ds` 改 compat 连接；`_BrokenDS` 列探针返回 `tenant_id`；`test_check_duplicates_fail_closed` monkeypatch `_default_data_source -> None`（避免 PG 会话平台数据源存在导致不抛错）。
+- **生产适配**：`meta/services/skill_service.py` 6 处 `substr(<date>, 1, 10)` 改 `substr(CAST(<date> AS TEXT), 1, 10)`，修复 PG `timestamptz` 上 `substr` 不存在错误（`performance_competency_gap` 暴露）。
+- **纳入（6）**：上述 6 个测试文件；白名单唯一数 1521 → **1527**。`SQLITE_ONLY_TESTS` 新增 `test_performance_metadata_contract.py::test_v596_verify_passes`（1 条）。
+- **试跑淘汰**：`test_state_action_audit.py`（SQLite 基线即失败：夹具 `DRAFT` 与 YAML `draft` 状态大小写漂移，已还原）；`test_measurement_reverse.py`（`production_tasks.task_id` PG 整型严格性）；13 个静态守卫文件（`masterdata_snapshot_contract`、`action_registration_ratchet`、`error_mapping`、`status_derivation`、`guard_support_single_source`、`numbering_boundary`、`metadata_lifecycle_contract`、`state_transition_parity`、`status_write_boundary`、`sales_quotation_schema`、`recruiting_ui_contracts`、`task_derivation_guard`、`projection_write_owners`）均为仓库基线漂移或未登记临时表分类，未纳入。
+- **验证**：
+  - PG（`P2_SESSION_SEED=1`，6 文件合跑）：**24 passed / 2 skipped / 0 failed**（109.25s，exit 0）。
+  - SQLite（6 文件合跑）：**26 passed / 0 failed / 0 skipped**（28.45s，exit 0）。
+  - `lint_tests.py --changed`：见提交前检查。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1261,3 +1279,4 @@
 | 2026-12-24 | P2 第八十四批 | 修复批 83 共享 PG 阻塞：`rule_hold.yaml` `reason` 改 `text` 并重生成双基线（修 omni 取消规则 PG `VARCHAR(200)` 截断）；conftest 支持模块级 `P2_NO_SESSION_TENANT` opt-out + 混合会话逐用例 `tenant_scope(1)`（修会话种子下无上下文用例）；严格模式旧库用例改 `make_ds` 避开 PG 禁连守卫；2 文件双绿纳入白名单（1499 → 1501），PG 86P20S / SQLite 119P，见 §11 |
 | 2026-12-24 | P2 第八十五批 | 小文件候选筛选（≤250 行 91 个 → SQLite 基线 27 绿 → PG 试跑淘汰 11 个）；16 个静态/契约/工具类文件双绿纳入白名单（1501 → 1517），PG 87P / SQLite 87P（各 16/16 trusted），记录 PG 淘汰原因（替身缺 `tenant_id`、`warehouse_tasks.task_id` 整型严格性），见 §11 |
 | 2026-12-24 | P2 第八十六批 | 恢复 `org_scope.py` 批 82 修复（合并回退导致 `org_functions` 豁免表误用租户守卫）；`inventory_test_doubles`/`inventory_adjustment_doubles` 补齐租户表 `tenant_id` 列（新增 `ensure_tenant_columns`），`test_control_parameter_tenant` 去重 ALTER；2 个解析器测试改 `new_compat_conn`+`tenant_scope(1)`；`SQLITE_ONLY_TESTS` 登记 v682 迁移用例；4 文件双绿纳入（1517 → 1521），PG 105P5S / SQLite 109P（含 6 文件回归），见 §11 |
+| 2026-12-24 | P2 第八十七批 | 小文件定向修复：6 个 SQLite 直连/守卫替身测试改 `new_compat_conn`+`tenant_scope(1)`/`P2_NO_SESSION_TENANT`，`skill_service` 日期 `substr` 改 `CAST(... AS TEXT)` 修复 PG `timestamptz`；`SQLITE_ONLY_TESTS` 登记 `test_v596_verify_passes`（+1）；6 文件双绿纳入（1521 → 1527），PG 24P2S / SQLite 26P，淘汰 15 个（基线漂移/整型严格性），见 §11 |
