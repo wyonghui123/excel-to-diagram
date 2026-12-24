@@ -56,6 +56,14 @@ class _FakeDS:
         self.item_conversions = item_conversions or {}
         self.group_conversions = group_conversions or {}
 
+    def execute(self, sql, params=None):
+        if str(sql).startswith('PRAGMA table_info') or 'information_schema.columns' in str(sql):
+            from meta.core import db_backends as _db
+            if _db.resolve_test_backend() == _db.BACKEND_PG:
+                return SimpleNamespace(fetchall=lambda: [(0, 'tenant_id')])
+            return SimpleNamespace(fetchall=lambda: [])
+        raise AssertionError('unexpected sql: %s' % sql)
+
     def query(self, sql, params=None):
         p = list(params or [])
 
@@ -444,6 +452,14 @@ class _UomFakeDS:
         self.orders = orders or {}
         self.lines = lines or {}
 
+    def execute(self, sql, params=None):
+        if str(sql).startswith('PRAGMA table_info') or 'information_schema.columns' in str(sql):
+            from meta.core import db_backends as _db
+            if _db.resolve_test_backend() == _db.BACKEND_PG:
+                return SimpleNamespace(fetchall=lambda: [(0, 'tenant_id')])
+            return SimpleNamespace(fetchall=lambda: [])
+        raise AssertionError('unexpected sql: %s' % sql)
+
     def query(self, sql, params=None):
         p = list(params or [])
         if 'FROM type_definitions' in sql:
@@ -673,6 +689,11 @@ class _PTFakeDS:
         raise AssertionError('unexpected sql: %s' % sql)
 
     def execute(self, sql, params=None):
+        if str(sql).startswith('PRAGMA table_info') or 'information_schema.columns' in str(sql):
+            from meta.core import db_backends as _db
+            if _db.resolve_test_backend() == _db.BACKEND_PG:
+                return SimpleNamespace(fetchall=lambda: [(0, 'tenant_id')])
+            return SimpleNamespace(fetchall=lambda: [])
         raise AssertionError('unexpected write: %s' % sql)
 
 

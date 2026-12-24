@@ -2275,6 +2275,15 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         # P2 第九十二批 纳入（2）
         'meta/tests/service/quality/test_sampling_plan_aql.py',
         'meta/tests/test_import_export_structure_api.py',
+        # P2 第九十三批 纳入（8）
+        'meta/tests/ecommerce/test_channel_waybill_service.py',
+        'meta/tests/service/tenant/test_tenant_isolation_matrix.py',
+        'meta/tests/declaration/test_relation_contract_enforcement.py',
+        'meta/tests/service/task/test_task_event_schema_all.py',
+        'meta/tests/service/quality/test_quality_master_enablement.py',
+        'meta/tests/service/scheduled/test_scheduled_task_handlers.py',
+        'meta/tests/service/task/test_task_ledger_migrate_all.py',
+        'meta/tests/service/sales/test_sales_order_line_all.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -14534,6 +14543,126 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::test_v647_migrate_columns_enum_seed_idempotent_rollback'),
         'reason': '用例以临时 .db 文件调用 v647.migrate/rollback（迁移脚本 SQLite 文件路径专有）',
         'removal_phase': 'P2/M3：v647 迁移脚本改走后端无关迁移入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/tenant/test_tenant_isolation_matrix.py::test_external_identity_business_key_unique_per_tenant',
+        'reason': '用例断言 sqlite3.IntegrityError 异常语义（PG 抛 psycopg2.errors.UniqueViolation，测试写法 SQLite 专有）',
+        'removal_phase': 'P2/M3：异常断言改为后端无关约定后移除',
+    },
+    {
+        'test': 'meta/tests/service/task/test_task_event_schema_all.py::TestV384ConfirmAnchorMigration::test_migration_dedupes_and_is_idempotent',
+        'reason': '用例以临时 .db 文件调用 v384.migrate/verify（迁移脚本 SQLite 文件路径专有，且直连 sqlite3）',
+        'removal_phase': 'P2/M3：v384 迁移用例改走后端无关迁移入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/quality/test_quality_master_enablement.py::test_scenario4_receipt_trigger_mode_resolution',
+        'reason': '用例以临时 .db 文件直连 sqlite3 并调用遗留迁移/种子（SQLite 文件路径契约），SQLite 专有场景',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/quality/test_quality_master_enablement.py::test_scenario6_permission_matrix_after_v635',
+        'reason': '用例以临时 .db 文件直连 sqlite3 并调用遗留迁移/种子（SQLite 文件路径契约），SQLite 专有场景',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/quality/test_quality_master_enablement.py::test_scenario11_number_engine_concurrency_and_exhaust',
+        'reason': '用例以临时 .db 文件直连 sqlite3 并调用遗留迁移/种子（SQLite 文件路径契约），SQLite 专有场景',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/quality/test_quality_master_enablement.py::test_scenario13_case_severity_wiring_and_v636_enum_binding',
+        'reason': '用例以临时 .db 文件直连 sqlite3 并调用遗留迁移/种子（SQLite 文件路径契约），SQLite 专有场景',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/scheduled/test_scheduled_task_handlers.py::TestDBAnalyzeHandler::test_execute_with_real_sqlite_db',
+        'reason': '用例显式针对真实 SQLite 库文件（tmp .db / 直连 sqlite3）执行 DB 诊断类定时任务，SQLite 文件专有',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/scheduled/test_scheduled_task_handlers.py::TestDBVacuumHandler::test_execute_with_real_sqlite_db',
+        'reason': '用例显式针对真实 SQLite 库文件（tmp .db / 直连 sqlite3）执行 DB 诊断类定时任务，SQLite 文件专有',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/scheduled/test_scheduled_task_handlers.py::TestDBIntegrityCheckHandler::test_execute_with_real_sqlite_db',
+        'reason': '用例显式针对真实 SQLite 库文件（tmp .db / 直连 sqlite3）执行 DB 诊断类定时任务，SQLite 文件专有',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/scheduled/test_scheduled_task_handlers.py::TestDBCheckpointHandler::test_execute_with_real_sqlite_db',
+        'reason': '用例显式针对真实 SQLite 库文件（tmp .db / 直连 sqlite3）执行 DB 诊断类定时任务，SQLite 文件专有',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/scheduled/test_scheduled_task_handlers.py::TestAuditFailureRetryHandler::test_execute_with_real_db',
+        'reason': '用例显式针对真实 SQLite 库文件（tmp .db / 直连 sqlite3）执行 DB 诊断类定时任务，SQLite 文件专有',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/scheduled/test_scheduled_task_handlers.py::TestAuditLogCleanupHandler::test_execute_with_real_db',
+        'reason': '用例显式针对真实 SQLite 库文件（tmp .db / 直连 sqlite3）执行 DB 诊断类定时任务，SQLite 文件专有',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/task/test_task_ledger_migrate_all.py::test_projection_copies_both_sources',
+        'reason': '用例调用任务台账投影/迁移工具（入参为 SQLite 文件路径 str(app_db)/str(plat_db)），SQLite 文件契约专有',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/task/test_task_ledger_migrate_all.py::test_projection_is_idempotent',
+        'reason': '用例调用任务台账投影/迁移工具（入参为 SQLite 文件路径 str(app_db)/str(plat_db)），SQLite 文件契约专有',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/task/test_task_ledger_migrate_all.py::test_projection_dry_run_does_not_write',
+        'reason': '用例调用任务台账投影/迁移工具（入参为 SQLite 文件路径 str(app_db)/str(plat_db)），SQLite 文件契约专有',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/task/test_task_ledger_migrate_all.py::test_projection_strict_exit_code',
+        'reason': '用例调用任务台账投影/迁移工具（入参为 SQLite 文件路径 str(app_db)/str(plat_db)），SQLite 文件契约专有',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/task/test_task_ledger_migrate_all.py::test_projection_handles_missing_source_tables',
+        'reason': '用例调用任务台账投影/迁移工具（入参为 SQLite 文件路径 str(app_db)/str(plat_db)），SQLite 文件契约专有',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/task/test_task_ledger_migrate_all.py::test_v166_drops_tables_after_projection',
+        'reason': '用例调用任务台账投影/迁移工具（入参为 SQLite 文件路径 str(app_db)/str(plat_db)），SQLite 文件契约专有',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/task/test_task_ledger_migrate_all.py::test_TC_B3CLI_002_干净库退出0',
+        'reason': '用例调用任务台账投影/迁移工具（入参为 SQLite 文件路径 str(app_db)/str(plat_db)），SQLite 文件契约专有',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/task/test_task_ledger_migrate_all.py::test_TC_B3CLI_003_strict有发现退出1',
+        'reason': '用例调用任务台账投影/迁移工具（入参为 SQLite 文件路径 str(app_db)/str(plat_db)），SQLite 文件契约专有',
+        'removal_phase': 'P2/M3：遗留迁移/工具提供后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/sales/test_sales_order_line_all.py::TestMigration::test_migrate_adds_columns_and_is_idempotent',
+        'reason': '用例以临时 .db 文件调用遗留迁移 v143 的 migrate/verify（SQLite 文件路径契约），SQLite 文件专有',
+        'removal_phase': 'P2/M3：v143 迁移用例改走后端无关迁移入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/sales/test_sales_order_line_all.py::TestMigration::test_non_positive_values_reported_not_blocked',
+        'reason': '用例以临时 .db 文件调用遗留迁移 v143 的 migrate/verify（SQLite 文件路径契约），SQLite 文件专有',
+        'removal_phase': 'P2/M3：v143 迁移用例改走后端无关迁移入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/sales/test_sales_order_line_all.py::TestMigration::test_rollback_keeps_columns',
+        'reason': '用例以临时 .db 文件调用遗留迁移 v143 的 migrate/verify（SQLite 文件路径契约），SQLite 文件专有',
+        'removal_phase': 'P2/M3：v143 迁移用例改走后端无关迁移入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/sales/test_sales_order_line_all.py::TestMigration::test_missing_table_returns_false',
+        'reason': '用例以临时 .db 文件调用遗留迁移 v143 的 migrate/verify（SQLite 文件路径契约），SQLite 文件专有',
+        'removal_phase': 'P2/M3：v143 迁移用例改走后端无关迁移入口后移除',
     },
 )
 
