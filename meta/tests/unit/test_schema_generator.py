@@ -85,6 +85,7 @@ def test_generate_create_table_with_relations():
                 name="关联父对象",
                 relation_type=RelationType.PARENT_CHILD,
                 target_object="parent",
+                source_field="parent_id",
                 cardinality="N:1"
             )
         ]

@@ -148,3 +148,9 @@ def condition_profiles_for_object(object_id: str,
 
 def iter_values(values: Iterable[Any]) -> List[str]:
     return [str(v) for v in values]
+
+
+def value_help_base_filter(path: Optional[str] = None) -> Dict[str, Any]:
+    """位置引用候选过滤的公共基础条件（策略真源 location_domain.yaml）。"""
+    value = load_config(path).get('value_help_base_filter')
+    return dict(value) if isinstance(value, Mapping) else {}

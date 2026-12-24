@@ -14132,10 +14132,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {
@@ -14162,10 +14162,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {
@@ -14188,10 +14188,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {
@@ -14214,10 +14214,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {
@@ -14240,10 +14240,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {
@@ -14266,10 +14266,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {
@@ -14292,10 +14292,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {
@@ -14318,10 +14318,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {
@@ -14344,10 +14344,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {
@@ -14385,10 +14385,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {
@@ -14426,10 +14426,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {
@@ -14466,10 +14466,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {
@@ -14507,10 +14507,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {
@@ -14549,10 +14549,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {
@@ -14589,10 +14589,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {
@@ -14630,10 +14630,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
+        "commit": "50b361d1",
         "date": "2026-12-24",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "fix(meta): 收敛 delivery 位置引用元数据与 v560 门店表快照漂移"
       }
     },
     {

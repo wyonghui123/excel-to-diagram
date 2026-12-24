@@ -28,6 +28,11 @@ profiles:
   site_or_zone:     {category: usage, field: location_type, values: [site, zone]}
   serial_tracked:   {category: usage, field: location_type, values: [site, warehouse, zone, bin, supplier_site, transit]}
 
+# 位置引用候选过滤的公共基础条件（与 profile 约束合并派生为 value_help.source.value_filter；
+# 主数据生命周期契约：仅 active 位置可被单据引用）
+value_help_base_filter:
+  status: active
+
 # 父树合法性（由通用声明式守卫 hierarchy_parent_rules 执行，字段经 reference_profile=tree_parent 引用）
 hierarchy_parent_rules:
   field_profile: tree_parent

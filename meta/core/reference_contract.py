@@ -123,14 +123,21 @@ def value_filter_for_profile(profile_name: str) -> Dict[str, Any]:
 
 
 def value_filter_for_ref(ref: Any) -> Dict[str, Any]:
-    """非条件 profile 派生 value_help 候选过滤；条件型由 UI 运行时处理，静态返回空。"""
+    """非条件 profile 派生 value_help 候选过滤；条件型由 UI 运行时处理，静态返回空。
+
+    派生结果 = 公共基础过滤（value_help_base_filter，如主数据生命周期 status=active）
+    + profile 约束（同名键以 profile 约束为准）。
+    """
     norm = ld.normalize_ref(ref)
     if norm.get('when'):
         return {}
     try:
-        return value_filter_for_profile(norm['profile'])
+        derived = value_filter_for_profile(norm['profile'])
     except ld.ProfileNotFoundError:
         return {}
+    merged = dict(ld.value_help_base_filter())
+    merged.update(derived)
+    return merged
 
 
 def derive_value_filter(field_meta: Any, target_bo: str = 'location') -> Dict[str, Any]:
