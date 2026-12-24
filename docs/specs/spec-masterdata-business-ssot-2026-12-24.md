@@ -1,9 +1,9 @@
 # 主数据业务单一事实与运营治理实施规格（MDM-Biz P0 / P1）
 
-> 状态：提案（待评审，v3，2026-12-24）
+> 状态：提案（待评审，v4，2026-12-24）
 > 范围：主数据业务目录口径统一、字段主控/质量/变更事件覆盖、生命周期与删除策略、item 合并闭环、参考数据标准分层、覆盖报告与门禁、单一事实规范（SSOT Norms）与规范审视、元数据模型驱动审视契约
 > 上游：2026-12-24 主数据单一事实业务审视（基于 main `b518fae6` 实测，120 个纳管对象）+ 头部 MDM 产品能力基准（SAP MDG / Informatica / Stibo / Reltio / Profisee / IBM / 用友 / 亿信华辰）
-> 变更：v2 增加头部产品基准、N1–N8 单一事实规范、L1–L3 成熟度与 BM-6 规范审视机制；v3 增加元数据模型五层驱动契约（BM-7）与证据 token / policy 驱动审视
+> 变更：v2 增加头部产品基准、N1–N8 单一事实规范、L1–L3 成熟度与 BM-6 规范审视机制；v3 增加元数据模型五层驱动契约（BM-7）与证据 token / policy 驱动审视；v4 补 BM-7.5 单一事实防漂移不变量（S1–S5）并修正真源路径引用（CONSUMERS 在 declaration_consumers.py）
 > 相关规范：
 > - `spec-masterdata-ssot-b1-correctness-2026-12-23.md`（B1 正确性与声明/守卫）
 > - `spec-masterdata-enterprise-followup-2026-12-18.md`（S1–S22 单一事实裁定）
@@ -56,6 +56,9 @@
     meta/core/masterdata_meta_model.py 描述符（证据 token/元模型路径唯一真源）；
     policy.ssot_norms.norms[].evidence/applies_to 驱动审视，代码不按 N 编号硬编码，
     改 policy 证据配置即可改变审视结果（无代码变更）。
+20. 单一事实防漂移（BM-7.5 S1–S5）：版本号只在 YAML；require 与 evidence 单向包含
+    校验；BO applicability 本批不入 policy；描述符只登记路径键名不复制事实；
+    manifest 新块全部纳入 --check。
 ```
 
 ---
@@ -131,7 +134,7 @@
 
 | 层 | 现有真源 / 机制 | 现状与缺口 |
 |---|---|---|
-| 声明模型 | `meta/core/declaration_schema.py` 的 `KNOWN_KEYS` + `CONSUMERS`；`master_data_profile` 白名单仅 6 键（kind/domain/owner/sharing/change_fields/merge）；`fields[].semantics.cde`、`mastered_by`、顶层 `transitions`/`deletion_policy`、`meta/quality/rules/*.yaml` 独立 loader | 白名单与未知键校验已 fail-closed，但治理事实分散在 6+ 处；现状无“规范 N ↔ 元模型路径 ↔ 证据 token”的描述符；新增规范容易在报告/lint 各写一套解析 |
+| 声明模型 | `meta/core/declaration_schema.py` 的 `KNOWN_KEYS` + `meta/core/declaration_consumers.py` 的 `CONSUMERS`/`orphan_consumer_keys`；`master_data_profile` 白名单仅 6 键（kind/domain/owner/sharing/change_fields/merge）；`fields[].semantics.cde`、`mastered_by`、顶层 `transitions`/`deletion_policy`、`meta/quality/rules/*.yaml` 独立 loader | 白名单与未知键校验已 fail-closed，但治理事实分散在 6+ 处；现状无“规范 N ↔ 元模型路径 ↔ 证据 token”的描述符；新增规范容易在报告/lint 各写一套解析 |
 | 策略模型 | `masterdata_scope.yaml`（词表）、`masterdata_coverage_policy.yaml`（tiers/reference_standards/ssot_norms）、`masterdata_baselines.yaml`（审批例外） | 本规格新增；若 evidence/applies_to 不进入 policy，实现会退化成按 N3/N4 硬编码分支 |
 | 投影模型 | `meta/core/masterdata_registry.py` → `meta/generated/masterdata_registry.json`；`masterdata_registry --check` 防漂移 | manifest 当前无 meta_model 版本/证据路径/证据 token 投影；无 `meta_model` 审计块 |
 | 审视模型 | 本规格 BM-6 `masterdata_coverage --review` | 需由“元模型描述符 + policy evidence/applies_to”驱动；报告必须能追溯每个状态来自哪条元数据路径 |
@@ -209,7 +212,7 @@
 ```text
 [1 声明模型] Schema YAML（fields[].semantics.cde / mastered_by / master_data_profile /
              transitions / deletion_policy / merge）+ meta/quality/rules/<id>.yaml
-            白名单：declaration_schema.KNOWN_KEYS + CONSUMERS（未知键/孤儿消费者 fail-closed）
+            白名单：declaration_schema.KNOWN_KEYS + declaration_consumers.CONSUMERS（未知键/孤儿消费者 fail-closed）
         │
         ▼
 [2 策略模型] masterdata_scope.yaml（kind/domain/sharing 词表）
@@ -278,6 +281,8 @@ ssot_norms:
       tier_a: L2
       tier_b: L2
       tier_c: L1
+  # 注（BM-7.5 S3）：本批只有 master_data 是消费口径；BO/单据/配置矩阵仅文档口径，
+  # 不进入本批 policy 校验与 --review 求值（统一 BO 审视 spec 落地后再登记消费者）。
   applicability:
     master_data: [N1, N2, N3, N4, N5, N6, N7, N8]
     transaction_bo: [N1, N2, N4, N5, N7, N8]
@@ -804,6 +809,27 @@ EVIDENCE_TOKENS = {
   * `--review --check` 任一审计项 A1–A6 失败即退非 0；
   * 新增/修改声明键未登记 CONSUMERS 的反例被 A1/A5 拦截。
 
+#### BM-7.5 单一事实防漂移不变量（采纳前置，S1–S5，fail-closed 测试强制）
+
+> 结论：BM-7 不新增事实真源——对象事实仍在 schema YAML / quality rules / baselines，
+> 策略仍在 coverage_policy.yaml；描述符只登记“路径键名 + 评估器 + 消费方”，manifest 是纯投影。
+> 但不加以下 5 条约束会重新长出第二真源，必须随 BM-7 同批落地。
+
+| # | 残留二次真源风险 | 硬约束 / 测试 |
+|---|---|---|
+| **S1** | `tiers.*.require` 与 `ssot_norms.norms[].evidence` 重复表达“该 tier 需要哪些能力”（如 CDE/DQ 同时写在 tier_a.require 与 N3 evidence）；改一处 → lint 通过但审视报 gap，或反之 | ① `require` token 闭集 ⊆ `EVIDENCE_TOKENS`，且每条 `require` token 必须被至少一个对该 tier 适用的 norm 的 `evidence` 覆盖（单向包含 `require ⊆ ⋃evidence`，norm 可含额外 token）；② 每个 gap token 必须经 descriptor `token.rule` 映射到唯一规则（MDL-xx）或显式 `report_only: true`；禁止“审视 gap 与 lint 无对应关系” |
+| **S2** | `META_MODEL_VERSION` / `SSOT_NORMS_VERSION` 常量与 YAML `version` 双写 | 版本唯一真源 = schema / scope / coverage_policy YAML；描述符只写 `SUPPORTED_VERSIONS` 闭集做校验，不独立 bump；manifest 记录实际读取的版本值；A2/A6 断言两侧一致，不支持版本 fail-closed |
+| **S3** | `ssot_norms.applicability` 的 transaction_bo / document / configuration 本批无消费者（BO 审视另立 spec） | 本批 policy 不落入 BO/单据/配置矩阵（或仅进 descriptor `DOCUMENTATION_ONLY` 并在 A1 显式登记豁免）；等统一 BO 审视 spec 落地时再进 policy 并同步登记 consumer；否则违反“无未消费声明”不变量 |
+| **S4** | `metadata_paths` 手写字符串与声明键真源漂移 | A1 断言每条路径末段 ∈ `declaration_schema.KNOWN_KEYS` ∪ `declaration_consumers.CONSUMERS`（键存在且有消费者）∪ 显式登记的独立 loader（如 `meta/quality/rules/*.yaml`）；`CONSUMERS` 唯一位置 = `meta/core/declaration_consumers.py`，不得在描述符另抄键清单 |
+| **S5** | 描述符或审视代码偷偷重算 / 枚举对象 | A5 静态断言：`masterdata_meta_model.py` 只含常量与纯映射，不 import yaml、无对象 id、无 `if norm_id ==`；`masterdata_coverage.py` 不读 schema YAML；manifest `--check` 覆盖 `meta_model` / `token_paths` / `summary` 全部新块 |
+
+验收补充（并入 BM-7.4，与上表一一对应）：
+- synthetic policy 去掉某条 `require` 对应 norm 的 `evidence` → policy 加载失败（S1）；
+- 描述符写入不存在的兼容版本或与 YAML 版本不一致 → A2/A6 失败（S2）；
+- policy 出现本批无消费者的 BO `applies_to`/applicability 键 → 加载失败或显式豁免可审计（S3）；
+- 路径末段为未登记键（如 `master_data_profile.foo`）→ A1 失败（S4）；
+- 在 `masterdata_coverage.py` 注入 `if norm_id == 'N3'` 或对象 id 分支 → A5 静态测试失败（S5）。
+
 ---
 
 ## 4. 测试与验证命令
@@ -845,7 +871,7 @@ python -m meta.tools.masterdata_coverage --review --check   # 含 A1–A6 元模
 4. `masterdata_onboard` 缺覆盖项时拒绝写入，dry-run 返回缺口清单；
 5. item merge：引用迁移全覆盖 + 跨租户隔离 + 事件发布；未声明引用时 enabled: true 被 MDL-04/07 拒绝；
 6. reference seed：双租户幂等、preserve 不覆盖本地字段、审批 fail-closed；
-7. 规范审视：ssot_norms policy 非法 fail-closed；`--review --json/md` 状态枚举/成熟度/排序确定；`gap` 必对应 lint ERROR、`waived` 必对应合法基线；N5 签核台账校验（未知 domain/未来日期/重复/缺 owner 失败）；`enforce_signoff` 开关行为正确；BO 适用矩阵合法且本批不生成 BO 假状态；
+7. 规范审视：ssot_norms policy 非法 fail-closed；`--review --json/md` 状态枚举/成熟度/排序确定；每个 `gap` token 必须经 descriptor `token.rule` 映射到登记规则（MDL 规则或显式 `report_only`）、`waived` 必对应合法基线；N5 签核台账校验（未知 domain/未来日期/重复/缺 owner 失败）；`enforce_signoff` 开关行为正确；BO 适用矩阵合法且本批不生成 BO 假状态；
 8. 元数据模型驱动（BM-7）：`EVIDENCE_TOKENS` 闭集/路径合法/无死 token；`KNOWN_KEYS`/`CONSUMERS` 无孤儿、无未消费键；policy 非法 evidence/applies_to 失败；manifest/report 含 `meta_model` 块且版本自洽；改 synthetic policy evidence 可改变审视结果（无代码变更）；`--review` 不重解析对象 schema；A1–A6 元模型审计失败即退非 0；
 9. 租户静态守卫与 B1 测试不回归：`test_tenant_paths_all.py`、`test_tenant_guard_strict.py`、`test_masterdata_guards_b1.py`、`test_masterdata_declarations_b1.py` 全绿。
 
