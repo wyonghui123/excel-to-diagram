@@ -23,11 +23,20 @@ from meta.services.uom_conversion_guard_service import (
 )
 
 
+class _ProbeCursor:
+    """列探针查询返回 tenant_id 列；其余语句由 _BrokenDS 抛错。"""
+
+    def fetchall(self):
+        return [(0, 'tenant_id')]
+
+
 class _BrokenDS:
     def query(self, sql, params=None):
         raise RuntimeError('db down')
 
     def execute(self, sql, params=None):
+        if 'table_info' in sql or 'information_schema.columns' in sql:
+            return _ProbeCursor()
         raise RuntimeError('db down')
 
 
@@ -94,32 +103,23 @@ def test_tenant_classification_consistency():
 KNOWN_LEGACY_NO_TENANT_COLUMN = frozenset()
 
 
-class _SqliteDS:
-    def __init__(self, conn):
-        self.conn = conn
-        self._db_path = ':memory:'
-
-    def execute(self, sql, params=None):
-        return self.conn.execute(sql, list(params or ()))
-
-
 def test_has_tenant_column_probe_regression():
-    """探针防回归（真实 sqlite + PRAGMA）：租户表全部探测到 tenant_id，无列不误报。"""
-    import sqlite3
-    conn = sqlite3.connect(':memory:')
+    """探针防回归（后端无关连接 + 列探测）：租户表全部探测到 tenant_id，无列不误报。"""
+    from meta.tests import test_db_support as _tds
+
+    conn = _tds.new_compat_conn('tenant_probe.db')
     for table in sorted(SCHEMA_TENANT_TABLES - KNOWN_LEGACY_NO_TENANT_COLUMN):
         conn.execute('CREATE TABLE "{0}" (id INTEGER PRIMARY KEY, '
                      'tenant_id INTEGER)'.format(table))
     conn.execute('CREATE TABLE "no_tenant_probe" (id INTEGER PRIMARY KEY)')
     conn.commit()
-    ds = _SqliteDS(conn)
     reset_tenant_column_cache()
     missing = [table for table in sorted(
         SCHEMA_TENANT_TABLES - KNOWN_LEGACY_NO_TENANT_COLUMN)
-        if not has_tenant_column(ds, table)]
+        if not has_tenant_column(conn, table)]
     assert missing == []
-    assert has_tenant_column(ds, 'no_tenant_probe') is False
+    assert has_tenant_column(conn, 'no_tenant_probe') is False
     reset_tenant_column_cache()
-    assert all(has_tenant_column(ds, t)
+    assert all(has_tenant_column(conn, t)
                for t in sorted(SCHEMA_TENANT_TABLES
                                - KNOWN_LEGACY_NO_TENANT_COLUMN))

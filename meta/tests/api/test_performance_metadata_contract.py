@@ -11,7 +11,6 @@
   7. 不变量: effective_level_id 不落列；审批元数据可查到；v596 verify 通过。
 """
 import re
-import sqlite3
 from pathlib import Path
 
 import pytest
@@ -19,6 +18,7 @@ import yaml
 
 from meta.migrations import v596__hcm_performance_metadata as v596
 from meta.services.performance_service import REVIEW_ACTION_TARGETS
+from meta.tests import test_db_support as _tds
 
 SCHEMA_DIR = Path(__file__).resolve().parents[2] / 'schemas'
 GENERATED_SQL = SCHEMA_DIR / 'generated_schema.sql'
@@ -87,18 +87,15 @@ def _generated_tables():
 
 
 def _migration_tables():
-    conn = sqlite3.connect(':memory:')
-    try:
-        conn.execute('PRAGMA foreign_keys=OFF')
-        for table in v596.TABLE_NAMES:
-            conn.execute(v596.TABLE_DDL[table])
-        result = {}
-        for table in v596.TABLE_NAMES:
-            result[table] = {row[1] for row in conn.execute(
-                'PRAGMA table_info(%s)' % table)}
-        return result
-    finally:
-        conn.close()
+    conn = _tds.new_compat_conn('perf_metadata.db')
+    conn.execute('PRAGMA foreign_keys=OFF')
+    for table in v596.TABLE_NAMES:
+        conn.execute(v596.TABLE_DDL[table])
+    result = {}
+    for table in v596.TABLE_NAMES:
+        result[table] = {row[1] for row in conn.execute(
+            'PRAGMA table_info(%s)' % table)}
+    return result
 
 
 AUTO_COLUMNS = {'created_by', 'updated_by', 'tenant_id', 'uid'}

@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from datetime import date
 
 import pytest
@@ -72,15 +71,12 @@ def _rule(pool: str) -> dict:
 
 
 @pytest.fixture()
-def doc_flow_conn(tmp_path):
-    conn = sqlite3.connect(str(tmp_path / 'doc_flow_tenant.db'))
+def doc_flow_conn():
+    conn = _tds.new_compat_conn('doc_flow_tenant.db')
     ensure_doc_flow_rule_table(conn)
     create_audit_logs(conn)
     conn.commit()
-    try:
-        yield conn
-    finally:
-        conn.close()
+    yield conn
 
 
 def test_doc_flow_pool_rules_resolve_per_tenant(doc_flow_conn):

@@ -635,7 +635,7 @@ def list_person_skills(conn, holder_party_id: int, *,
         as_of_text = _date_text(as_of, default_today=True)
         placeholders = ', '.join('?' for _ in VALID_HOLDING_STATUSES)
         sql += (' AND status IN (%s) AND (expiry_date IS NULL '
-                "OR expiry_date = '' OR substr(expiry_date, 1, 10) >= ?)"
+                "OR expiry_date = '' OR substr(CAST(expiry_date AS TEXT), 1, 10) >= ?)"
                 % placeholders)
         params.extend(VALID_HOLDING_STATUSES)
         params.append(as_of_text)
@@ -650,8 +650,8 @@ def _latest_skill_holding(conn, holder_party_id: int, skill_id: int,
         conn,
         'SELECT * FROM person_skills '
         'WHERE holder_party_id = ? AND skill_id = ? '
-        'AND substr(acquired_date, 1, 10) <= ? '
-        'ORDER BY substr(acquired_date, 1, 10) DESC, id DESC LIMIT 1',
+        'AND substr(CAST(acquired_date AS TEXT), 1, 10) <= ? '
+        'ORDER BY substr(CAST(acquired_date AS TEXT), 1, 10) DESC, id DESC LIMIT 1',
         [holder_party_id, skill_id, as_of], PERSON_SKILL_TABLE)
 
 
@@ -790,11 +790,11 @@ def list_skill_requirements(conn, *, skill_id: Optional[int] = None,
             scope_id, 'skill_requirement_scope_id_invalid', '作用域对象 ID'))
     if as_of is not None:
         as_of_text = _date_text(as_of, default_today=True)
-        clauses.append('substr(effective_start_date, 1, 10) <= ?')
+        clauses.append('substr(CAST(effective_start_date AS TEXT), 1, 10) <= ?')
         params.append(as_of_text)
         clauses.append(
             "(effective_end_date IS NULL OR effective_end_date = '' "
-            'OR substr(effective_end_date, 1, 10) >= ?)')
+            'OR substr(CAST(effective_end_date AS TEXT), 1, 10) >= ?)')
         params.append(as_of_text)
     if clauses:
         sql += ' WHERE ' + ' AND '.join(clauses)
@@ -1197,7 +1197,7 @@ def team_skill_overview(conn, org_id: int, as_of: Any = None) -> List[Dict[str, 
         holdings = _fetch(
             conn,
             'SELECT skill_id, level, acquired_date, status FROM person_skills '
-            'WHERE holder_party_id = ? ORDER BY substr(acquired_date, 1, 10) DESC, id DESC',
+            'WHERE holder_party_id = ? ORDER BY substr(CAST(acquired_date AS TEXT), 1, 10) DESC, id DESC',
             [party_id], PERSON_SKILL_TABLE)
         latest: Dict[int, Dict[str, Any]] = {}
         for holding in holdings:

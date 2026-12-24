@@ -24,6 +24,10 @@ from meta.core.tenant_sql_guard import (
 
 pytestmark = pytest.mark.unit
 
+# [P2 批 87] 本模块含「无租户上下文」fail-closed 用例，P2_SESSION_SEED=1 会话级种子
+# 不得预先绑定 tenant_scope(1)；需要租户的用例自行 with tenant_scope(tid)。
+P2_NO_SESSION_TENANT = True
+
 
 @pytest.fixture(autouse=True)
 def _strict_env(monkeypatch):
@@ -36,11 +40,10 @@ def _strict_env(monkeypatch):
 
 
 @pytest.fixture()
-def bo_pair(tmp_path):
-    from meta.core.sql_adapters import SQLiteAdapter
+def bo_pair():
+    from meta.tests import test_db_support as _tds
 
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'bo_pair.db'))
+    ds = _tds.new_compat_conn('bo_pair.db')
     ds.execute(
         'CREATE TABLE purchase_orders ('
         'id INTEGER PRIMARY KEY AUTOINCREMENT, order_no TEXT NOT NULL, '
@@ -55,12 +58,7 @@ def bo_pair(tmp_path):
         'id INTEGER PRIMARY KEY AUTOINCREMENT, store_id TEXT NOT NULL, '
         'profile_value TEXT, tenant_id INTEGER NOT NULL DEFAULT 1, '
         'UNIQUE(tenant_id, store_id))')
-    try:
-        yield ds, 1, 2
-    finally:
-        close = getattr(ds, 'close', None)
-        if callable(close):
-            close()
+    yield ds, 1, 2
 
 
 def _insert(ds, tid, sql, params):

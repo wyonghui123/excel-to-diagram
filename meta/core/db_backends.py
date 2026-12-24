@@ -2231,6 +2231,13 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/ecommerce/test_ecommerce_p1_gate.py',
         'meta/tests/core/test_fx_resolver_ssot.py',
         'meta/tests/core/test_tax_rate_resolver_ssot.py',
+        # P2 第八十七批 试跑
+        'meta/tests/service/performance/test_performance_competency_gap.py',
+        'meta/tests/api/test_performance_metadata_contract.py',
+        'meta/tests/core/test_masterdata_guards_b1.py',
+        'meta/tests/service/tenant/test_tenant_bo_isolation_matrix.py',
+        'meta/tests/service/tenant/test_tenant_numbering_docflow_isolation.py',
+        'meta/tests/core/test_master_data_tenant_isolation.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -14436,6 +14443,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::test_v682_migration_maps_and_writes_migration_map'),
         'reason': '用例自建临时 legacy.db 驱动 v682 旧库迁移（迁移脚本 SQLite 文件专有）',
         'removal_phase': 'P2/M3：v682 迁移脚本改走 provider 后移除',
+    },
+    {
+        'test': ('meta/tests/api/test_performance_metadata_contract.py'
+                 '::test_v596_verify_passes'),
+        'reason': '用例调用 v596.verify(db.path) 校验 SQLite 迁移库文件（迁移脚本路径依赖）',
+        'removal_phase': 'P2/M3：v596 verify 改走后端无关迁移入口后移除',
     },
 )
 
