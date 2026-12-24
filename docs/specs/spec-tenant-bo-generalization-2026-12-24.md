@@ -1,7 +1,7 @@
 # Spec：租户防线通用化到全部 BO 类型 + 身份声明单一事实审视
 
-> 状态：已实施（2026-12-24；§6 L1/L2a/L3a/L3b 已落地；§7 方案 M 已被 §9 方案 S 取代（不执行镜像）；§8 漏洞清单含 I1–I14；§9 为 SSOT 审视后的 L2b 修订方案）
-> 变更：v3 增加 §7 L2b 收敛细化与 §8 通用性漏洞（I1–I12）；v4（§9）按单一事实原则修订 L2b：取消 106 张字段镜像，改为 canonical 顶层声明直接进入 resolver，并补 I13/I14
+> 状态：已实施（2026-12-24；§6 L1/L2a/L3a/L3b 已落地；§7 方案 M 已被 §9 方案 S 取代（不执行镜像）；§8 漏洞清单含 I1–I14；§9 为 SSOT 修订方案；§10 为元数据模型驱动的实现方案（v5））
+> 变更：v3 §7/§8；v4 §9 SSOT 修订（方案 S + I13/I14）；v5（§10）元数据模型五层驱动的 identity contract 实现方案（descriptor + policy + review + gate + W0–W6 工作包）
 > 范围：MDL-06 去 `master_data_profile` 门槛（覆盖全部租户表 BO 类型）、顶层 `semantics.business_key` 声明形状 fail-closed、存量声明修复/审计例外、非主数据 BO（单据/行/配置）隔离矩阵测试；遗留治理：平台声明形状、真漂移、top-only ratchet、EnrichmentEngine 租户缓存隔离、取号/doc_flow 双租户矩阵
 > 上游：`spec-tenant-defense-hardening-2026-12-23.md`（WP1–WP6）、`spec-business-key-identity-2026-11-20/spec.md`
 > 不在范围：租户隔离运行期逻辑（WP1–WP6 已完成，不回退）、字段级/顶层业务键 165 处存量漂移的批量改写
@@ -337,3 +337,109 @@ top+field 并存的 96 张中：95 张集合相等，1 张为 `contract_clause`�
 - §7 方案 M 保留为“已评估未采用”历史记录，不再实施；所有实施项以 §9 + §8 的 I1/I3/I4/I11/I13/I14 为准。
 - I3 `UniqueIndexPlanner` 的 resolver 输入按 §9 规则改为 canonical/alt 组（不再含 conflict_key、不再以 field 级为唯一来源）。
 - I11 的一致性 lint 判定按 §9.6 改为“canonical 顶层集合 == resolver 某个唯一组（含 alt 支配后的组）”。
+
+---
+
+## 10. 元数据模型驱动的实现方案（v5，identity contract 五层）
+
+> 沿用 MDM-Biz BM-7 的五层驱动契约（声明 / 策略 / 投影 / 审视 / 执行），把 §9 方案 S 从“零散改几个模块”收敛为“一处描述符 + 一处策略 + 一处评估/审视 + 一处执行”。目标：新增规则/BO 类型改 policy/描述符即可，不在 lint/resolver/report 各写一套解析。
+
+### 10.1 模块布局与职责（唯一写点）
+
+| 层 | 文件 | 职责（唯一写点） | 禁止 |
+|---|---|---|---|
+| **声明模型** | `meta/core/identity_meta_model.py`（描述符） | 路径键常量（canonical / legacy_field / alt / conflict / tenancy）、字段约束（非空 `list[str]`、字段存在、非 virtual、禁 `tenant_id`）、`EVIDENCE_TOKENS` 注册表、`token → 评估器`绑定、`SUPPORTED_POLICY_VERSIONS`、消费方清单 `CONSUMERS` | 描述符不做 I/O、不读 YAML、不出现对象 id 或按 token 名写分支；版本常量以 policy 为唯一真源，描述符只做支持范围校验 |
+| **策略模型** | `meta/config/identity_policy.yaml`（version: 1） | resolver 来源顺序/排除/legacy 兜底条件/支配规则；tenancy 要求（tenant 需 DDL 唯一、platform/shared/exempt 仅形状）；legacy 基线文件路径与必需元数据；review 适用性（按 category/profile）与状态枚举；gate token 严重级 | 策略只引用 token 名与路径，不写对象 id、不写规则分支代码 |
+| **访问/校验单点** | `meta/core/identity_contract.py` | 唯一 accessor（`canonical_business_key(data)`、`declared_identity_groups(data)`）、唯一 validator（loader/lint 共用，返回 Issue 列表 + 错误类）、legacy baseline 载入与 stale 校验、各 token 评估函数 | 不实现业务规则之外的解析；不直接调用工具层；不复制 YAML 路径字面量（从描述符取） |
+| **投影模型** | `python -m meta.tools.identity_contract --review --json` | 派生报告（默认 stdout，不提交持久 JSON；可 `--out` 临时产物）：每对象 declarations / resolver_groups / checks / status / evidence；汇总按 domain/category、legacy 剩余、一致性计数 | 投影不手改、不反向作为输入；不落第二真源文件 |
+| **审视模型** | 同上 `--review`（`--gate` 复用同结果） | 每对象 `pass/gap/waived/not_applicable` + 证据 token + 关联规则；BM-6 主数据规范审视（N2/N3）直接引用 `identity.*` token，不重复解析 | 审视不读 schema 原始 dict（必须走 loader/accessor） |
+| **执行模型** | loader + resolver + `masterdata_lint` + `metadata_gate` | `yaml_loader` 调 validator fail-closed；`business_key_resolver` 按 policy 组装来源；MDL-06/I11 调 accessor+validator；`metadata_gate` 新增 `GateStep('identity_contract', -m meta.tools.identity_contract --gate)`；grep 门禁（测试）禁止 raw 读 `semantics.business_key` | 各工具不得自带解析；新增消费方必须登记 `CONSUMERS` |
+
+### 10.2 描述符与策略契约（示意）
+
+```yaml
+# meta/config/identity_policy.yaml
+version: 1
+declaration:
+  canonical_path: semantics.business_key          # 键名由描述符声明，policy 引用
+  shape: non_empty_list_str
+  require_existing_fields: true
+  forbid_virtual_fields: true
+  forbidden_columns: [tenant_id]
+resolver:
+  source_order: [alternative_keys, canonical_business_key]
+  legacy_field_fallback: only_without_canonical
+  excluded_sources: [import_export.conflict_key]  # 仅导入策略，api: import_conflict_key()
+  domination: subset_drops
+  group_priority: [alternative_primary, canonical_business_key, legacy_field]
+tenancy:
+  tenant: {shape: required, ddl_unique: required}
+  platform: {shape: required, ddl_unique: not_applicable}
+  shared: {shape: required, ddl_unique: not_applicable}
+  exempt: {shape: required, ddl_unique: not_applicable}
+legacy_baselines:
+  file: meta/schemas/.identity_legacy_baseline.json
+  sections: [field_only, legacy_mirror]
+  required_meta: [owner, approved_by, decision_ref, expires_on]
+review:
+  applicability:
+    required:
+      has_master_data_profile: true
+      categories: [core_entity, business_object, business_document, configuration, business_config]
+    not_required_categories: [business_document_line, auxiliary]
+  statuses: [pass, gap, waived, not_applicable]
+gate:
+  error_tokens: [identity.canonical_shape, identity.consistency, identity.conflict_only]
+  warn_tokens: [identity.field_legacy, identity.legacy_mirror]
+```
+
+描述符 `identity_meta_model.py` 约定：
+- `PATHS`：`canonical` / `legacy_field` / `alternative_keys` / `conflict_key` / `tenancy`（测试 A1 断言全部落在 `declaration_schema.KNOWN_KEYS ∪ CONSUMERS` 或已登记字段作用域键）。
+- `EVIDENCE_TOKENS`：`identity.canonical_shape`、`identity.canonical_declared`、`identity.alt_keys`、`identity.field_legacy`、`identity.conflict_excluded`、`identity.resolver_groups`、`identity.consistency`、`identity.ddl_backing`、`identity.legacy_mirror`、`identity.tenancy`。
+- `TOKEN_EVALUATORS`：token → `identity_contract` 内纯函数；审视/门禁只按 policy 选取并调用，**不出现 `if norm_id/n ==` 或对象 id 分支**。
+- `CONSUMERS`：`yaml_loader`、`business_key_resolver`、`declarations(MDL-06)`、`tm_masterdata_lint`、`rule_model_audit`、`customizing_package`、`view_config_service`、`audit_api`、`identity_contract`（工具）。
+- 防漂移测试（复刻 BM-7 S1–S5 教训）：A1 路径键存在性；A2 policy 中 token 全部在注册表、无未绑定 token；A3 描述符无 YAML/I/O/对象 id/按 token 分支；A4 工具不直接读 YAML 原文（通过 loader/accessor）；A5 版本唯一真源（policy `version` vs `SUPPORTED_POLICY_VERSIONS`，未知版本 fail-closed）。
+
+### 10.3 数据流（执行序）
+
+```text
+schema YAML ──loader(I1 形状校验/validator)──> MetaObject
+     │                                             │
+     └─ identity_policy.yaml ──> identity_contract ─┴──> accessor(canonical/legacy groups)
+                                     │                     ├─ resolver(W2) ──> 唯一性预校验/反查/索引规划(I3)
+                                     │                     ├─ MDL-06/I11(W4) ──> 门禁
+                                     │                     ├─ 6 个消费方(W3) ──> audit/package/view/tm
+                                     │                     └─ 审视 --review(W6) ──> status+evidence ──> BM-6
+                                     └─ legacy baseline（owner/expiry/stale 校验）
+metadata_gate: schema_lint / MDL-05,06,07 / identity_contract --gate / sync_schema snapshot / migration_policy
+```
+
+### 10.4 工作包 W0–W6（替代原 W1–W5 排列，映射保留）
+
+| 包 | 内容 | 产出 / 验收 |
+|---|---|---|
+| **W0** | 建描述符 + policy + `identity_contract` 访问器/评估器骨架 + `--review` 只读工具（先不改任何行为）；登记 `metadata_gate` 步骤（默认 warn 或单独 step 先观测）；加 A1–A5 防漂移测试 | 对当前 main 输出基线审视报告（546 租户表：canonical 219 / top-only 112 / field-only 57 / alt-only 1 / conflict-only 0）；w0 不改运行期行为；A1–A5 绿 |
+| **W1（I1）** | `yaml_loader` 接入 validator（canonical 形状 fail-closed：4 类非法 × 全 tenancy） | 非法样例单测（bool/缺失字段/virtual/tenant_id）阻断加载；全仓 schema 加载通过；错误文案走 `declaration_schema` 体系 |
+| **W2（I13）** | 6 个 raw reader 改走 accessor（`declarations`/`tm_masterdata_lint`/`rule_model_audit`/`customizing_package`/`view_config_service`/`audit_api`）；加 grep 门禁测试（allowlist 仅 `identity_meta_model.py`/`identity_contract.py`/测试） | 6 模块单测/快照一致；grep 扫描零 raw `semantics.get('business_key')` |
+| **W3（I14）** | `business_key_resolver` 按 policy 组装来源：alt + canonical；legacy field 仅无 canonical 时兜底；`conflict_key` 退出身份组并提供 `import_conflict_key`；支配/优先级按 policy | resolver 单测（canonical 组、alt 支配、legacy 兜底、conflict 排除）；review 显示 canonical 覆盖 219、冲突仅导入；6 例外表逐一行为验证 |
+| **W4（I11 + 门禁）** | MDL-06/I11 用 `identity_contract` 校验一致性（canonical 集合 ∈ resolver 唯一组；legacy 镜像仅登记）；删除 `.business_key_top_only_baseline.json`；新增 `.identity_legacy_baseline.json`（`field_only` 57 + `legacy_mirror` 96，带 owner/approved_by/decision_ref/expires_on，复用 baseline 校验语义，只减不增）；`identity_contract --gate` 进入 `metadata_gate` | MDL-06/MDL-07 通过；top-only 基线文件已删；新增 degraded/非法声明被拦；`metadata_gate --steps identity_contract` 通过 |
+| **W5（特例）** | `rule_hit_log` 顶层改 `[trace_key, rule_id, rule_version]`；`item_barcodes` 口径记录；`attendance_shift_patterns`/`payroll_result_batches` 按 I2（identity groups 或拆 `alternative_keys`）处理；`item_xref` alt-only 保留；1:1 `task_id` 扩展表与 store_profiles/location_fulfillment_profile/task_kind_profile 域确认 | 特例逐条结论 + 测试；review 中 waived/gap 清零或登记 waiver |
+| **W6（收敛与审视）** | 按域迁移 field-only 57 → canonical/alt（分批删 legacy baseline 条目）；`--review` 输出接入 BM-6 主数据规范审视证据（N2/N3），并输出 legacy 收敛看板 | legacy baseline 只减；review gate 绿；BM-6 可引用 `identity.*` tokens 无需重复解析 |
+
+### 10.5 测试与门禁清单
+
+- 防漂移：A1–A5（见 §10.2）；新增消费方未登记 `CONSUMERS` 即失败。
+- 声明校验：canonical 4 类非法 × tenant/platform/shared/exempt 反例 + 合法样例；loader 错误类与 MDL-06 同源。
+- 解析：canonical/alt/legacy/conflict 组合矩阵；支配消解（子集丢弃）；`import_conflict_key` 不再出现在身份组。
+- 消费方：6 模块快照级测试（audit/package/view/tm 输出结构不变）；grep 门禁测试。
+- 审视：小型 fixture（4–5 对象）golden JSON 断言状态/证据 token；真实仓库汇总计数断言（546/219/57/1/0 等，随迁移更新为 ratchet）。
+- 门禁：`python -m meta.tools.metadata_gate --steps identity_contract`、`masterdata_lint --rule MDL-05,MDL-06,MDL-07`、`sync_schema --check --against snapshot --tracked-only`。
+- 回归：resolver/validator/action_executor/import_export 相关用例 + 6 个 `MDL06_EXCEPTIONS` 对象服务测试 + top-only 集中域（transport/contract/retail/org/HCM）。
+
+### 10.6 兼容、风险与回滚
+
+- **W0–W2 行为不变**（W1 仅拒绝现仓库已不存在的非法声明；若测试夹具构造非法 schema 需同步修正或明确测试专用构造器），可单独合入。
+- **W3 为最大行为变化**：112 张 top-only（含 6 例外）新增运行期唯一预校验；与 DDL/服务校验一致性见 §9.6；如出现误拒，可按 commit revert W3，W0–W2 保留。
+- **W4 基线切换**：删除 top-only 基线、新建 legacy 基线（带元数据/stale）；任何“新增镜像/新增 field-only”被 ratchet 拦截；gate 先以 warn 观测一轮再切 error（policy `gate.error_tokens` 控制，不写代码）。
+- **不落第二真源**：review 默认不产出持久文件；如用户显式 `--out` 则视为临时证据，不纳入仓库提交。
+- **与 BM-7 关系**：本 identity 描述符是通用身份层；`masterdata_meta_model`（BM-7）应引用本描述符的路径/证据 token 与 accessor，不得复制一份路径解析；若 BM-7 先落地，本模块作为子描述符登记到同一注册表。
