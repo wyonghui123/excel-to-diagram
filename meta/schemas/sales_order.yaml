@@ -193,7 +193,6 @@ fields:
     description: 订单编号（业务键，取号生成后不可修改）
     semantics:
       meaning: 订单业务编号
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

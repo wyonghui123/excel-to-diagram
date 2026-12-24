@@ -99,7 +99,6 @@ fields:
     description: 身份主体唯一识别号（继承自 parties.code）
     semantics:
       meaning: 身份主体业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

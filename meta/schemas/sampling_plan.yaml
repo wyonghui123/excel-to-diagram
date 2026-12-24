@@ -77,7 +77,6 @@ fields:
     description: 抽样标准代码（如 ANSI_Z1_4 / ISO_2859_1；计划选择器按此精确匹配）
     semantics:
       meaning: 抽样标准代码
-      business_key: true
       data_category: code
       searchable: true
       filterable: true
@@ -97,7 +96,6 @@ fields:
     description: 标准版本/版次（如 2003/2026；不同版本不可混查）
     semantics:
       meaning: 标准版本
-      business_key: true
       data_category: code
       searchable: true
     ui:
@@ -147,7 +145,6 @@ fields:
         result_type: dropdown
     semantics:
       meaning: 检验水平
-      business_key: true
       filterable: true
       filter_type: enum
       filter_label: 检验水平
@@ -169,7 +166,6 @@ fields:
         decimal_places: 3
     semantics:
       meaning: AQL 值
-      business_key: true
       filterable: true
       filter_type: number
       filter_label: AQL
@@ -189,7 +185,6 @@ fields:
         gte: 1
     semantics:
       meaning: 批量区间下界
-      business_key: true
       filterable: true
       filter_type: number
       filter_label: 批量下界

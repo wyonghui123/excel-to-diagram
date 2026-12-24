@@ -15,6 +15,7 @@ category_config:
   auto_menu: false
 
 semantics:
+  business_key: [code]
   meaning: 评分量表
   category: master_data
   aliases: [评分量表, rating scale]
@@ -61,7 +62,6 @@ fields:
     description: 量表编码（全局唯一，如 SCALE_1_5）
     semantics:
       meaning: 量表编码
-      business_key: true
     ui:
       widget: input
       fieldGroup: 基本信息

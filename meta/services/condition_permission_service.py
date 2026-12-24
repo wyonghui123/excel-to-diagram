@@ -1090,11 +1090,10 @@ class ConditionPermissionService:
                                 field_info['name'] = analytics['display_name']
 
                 # [v18 2026-08-26] 检测业务主键字段：
-                #   优先从 semantics.business_key 读取（YAML 显式声明）
+                #   [W6] 优先走身份 accessor（canonical 优先 / legacy 兜底）
                 #   兜底：db_column == 'code'（多数资源的业务编码字段）
                 #   不强制要求 id 字段必为业务主键（id 是技术主键，由 ui.visible=false 隐藏）
-                semantics = field.semantics
-                if semantics and getattr(semantics, 'business_key', False):
+                if meta_obj.is_business_key_field(field):
                     field_info['is_business_key'] = True
                 elif field.db_column == 'code' and not field_info['is_business_key']:
                     # 兜底：YAML 未声明 business_key 时，code 字段默认视为业务主键

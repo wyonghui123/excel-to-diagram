@@ -96,9 +96,7 @@ class AnnotationQueryMixin:
                     if not batch_result.data:
                         continue
 
-                    bk_fields = [f for f in target_obj.fields
-                                if getattr(f.semantics, 'business_key', False)
-                                and not getattr(f.semantics, 'virtual', False)]
+                    bk_fields = target_obj.get_business_key_fields()
                     name_field = next((f for f in target_obj.fields if f.id == "name" or "name" in f.id.lower()), None)
 
                     for item in batch_result.data:

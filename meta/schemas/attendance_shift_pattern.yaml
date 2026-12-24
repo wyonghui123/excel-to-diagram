@@ -18,6 +18,7 @@ display_name_field: name
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [group_id, code]
   meaning: 轮班模式
   category: business_object
   aliases:
@@ -118,7 +119,6 @@ fields:
     description: 轮班模式编码（同一考勤组内唯一）
     semantics:
       meaning: 轮班模式业务代码
-      business_key: true
       pattern: "^[A-Z][A-Z0-9_]*$"
       data_category: code
       searchable: true
@@ -169,7 +169,6 @@ fields:
     description: 循环起点日期（该日对应 day_index = 0）
     semantics:
       meaning: 循环锚定日期
-      business_key: true
     ui:
       widget: date
       fieldGroup: 基本信息
@@ -334,6 +333,11 @@ fields:
     semantics:
       meaning: 记录更新时间
       audit_field: true
+
+alternative_keys:
+  - id: anchor_date_key
+    fields: [anchor_date]
+    unique: true
 
 indexes:
   - fields: [group_id, code]

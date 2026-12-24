@@ -91,7 +91,6 @@ fields:
     description: 计划唯一编号（WORK_PLAN_NO 序列生成，不可修改）
     semantics:
       meaning: 计划业务编码
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

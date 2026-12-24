@@ -18,6 +18,7 @@ display_name_field: name
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 工时制度
   category: core_entity
   aliases:
@@ -74,7 +75,6 @@ fields:
     description: 工时制度编码（租户内唯一）
     semantics:
       meaning: 工时制度业务代码
-      business_key: true
       pattern: "^[A-Z][A-Z0-9_]*$"
       data_category: code
       searchable: true

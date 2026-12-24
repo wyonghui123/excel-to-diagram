@@ -40,6 +40,15 @@ DEFAULT_STRING_LENGTH = 200
 MAX_ENUM_CHECK_VALUES = 60
 
 
+def _service_layer_unique_tables() -> set:
+    """[I3] MDL-06 服务层唯一性例外表（业务键唯一性由服务层校验，DDL 不建唯一索引）。"""
+    try:
+        from meta.masterdata.lint_rules.declarations import MDL06_EXCEPTIONS
+    except Exception:
+        return set()
+    return set(MDL06_EXCEPTIONS)
+
+
 def is_write_anchor(meta_object: MetaObject) -> bool:
     """写锚对象：is_view 且语义类别以 ``_anchor`` 结尾。
 
@@ -893,18 +902,55 @@ class SchemaGenerator:
         
         from meta.core.index_rule_engine import IndexRuleEngine
         from meta.core.business_key_resolver import (
-            group_db_columns, resolve_index_keys, unique_index_name,
+            SOURCE_BUSINESS, group_db_columns, resolve_index_keys, unique_index_name,
         )
         rule_engine = IndexRuleEngine()
         all_indexes = rule_engine.derive_indexes(meta_object)
 
-        # [keys SSOT 2026-11-20] 身份解析器产出的唯一索引（alternative_key / conflict_key）。
-        # 与规则引擎的 business_key 单列索引统一口径：更宽的组生效，被包含的窄索引不再单独建。
+        # [I3 2026-12-24] 唯一索引规划与运行期身份同源（alt + canonical 唯一组）。
+        # 声明索引 / field.unique / 等价冗余字段已承担的唯一约束不再重复建 uidx_*；
+        # 替代键仅在与显式唯一索引列集完全一致时跳过。
         declared_unique = {
             tuple(getattr(index, "fields", []) or [])
             for index in (meta_object.indexes or [])
             if getattr(index, "unique", False)
         }
+        field_map = {f.id: f for f in (meta_object.fields or [])}
+        composite_unique_fields = set()
+        for index in (meta_object.indexes or []):
+            idx_fields = list(getattr(index, "fields", []) or [])
+            if getattr(index, "unique", False) and len(idx_fields) > 1:
+                composite_unique_fields.update(idx_fields)
+
+        def _business_group_suppressed(group) -> bool:
+            """canonical/legacy 兜底组：复现原规则引擎的抑制口径。"""
+            field_ids = tuple(group.field_ids)
+            if any(set(field_ids) <= set(declared) for declared in declared_unique):
+                return True
+            for field_id in field_ids:
+                field = field_map.get(field_id)
+                if field is None:
+                    continue
+                if getattr(field, 'unique', False):
+                    return True
+                if field_id in composite_unique_fields:
+                    return True
+                sem = getattr(field, 'semantics', None)
+                redundancy = getattr(sem, 'redundancy', None) or {}
+                source_field = (redundancy.get('source_field')
+                                if isinstance(redundancy, dict)
+                                else getattr(redundancy, 'source_field', ''))
+                if source_field and source_field in composite_unique_fields:
+                    return True
+                resolve_from = getattr(sem, 'resolve_from_field', '') or ''
+                if resolve_from and resolve_from in composite_unique_fields:
+                    return True
+            return False
+
+        # [I3] MDL-06 服务层唯一性例外：业务键唯一性由服务层校验，不建 DB 唯一索引
+        service_layer_unique_tables = _service_layer_unique_tables()
+        skip_ddl_unique = meta_object.table_name in service_layer_unique_tables
+
         resolver_cols_all = []
         resolver_entries = []
         for group in resolve_index_keys(meta_object):
@@ -912,7 +958,12 @@ class SchemaGenerator:
             if not columns:
                 continue
             resolver_cols_all.append(columns)
-            if tuple(group.field_ids) in declared_unique:
+            if skip_ddl_unique:
+                continue
+            if group.source == SOURCE_BUSINESS:
+                if _business_group_suppressed(group):
+                    continue
+            elif tuple(group.field_ids) in declared_unique:
                 # YAML 已显式声明等价唯一索引，避免重复创建
                 continue
             resolver_entries.append(columns)

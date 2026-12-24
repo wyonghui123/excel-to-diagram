@@ -85,7 +85,6 @@ fields:
     description: 编号序列唯一编码（如 SO_STD / SO_RET）
     semantics:
       meaning: 编号序列业务编码，同时作为 _sequences 的键前缀
-      business_key: true
       immutable: true
       data_category: code
       hint: 需与既有 key_template 序列名不重名，避免共用 _sequences 时键冲突

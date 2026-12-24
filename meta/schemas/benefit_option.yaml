@@ -17,6 +17,7 @@ tenancy: tenant
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 福利选项
   category: master_data
   aliases:
@@ -66,7 +67,6 @@ fields:
     description: 福利选项编码（租户内唯一，主数据键）
     semantics:
       meaning: 福利选项编码
-      business_key: true
       data_category: code
       searchable: true
     ui:

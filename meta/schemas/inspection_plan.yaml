@@ -110,7 +110,6 @@ fields:
     description: 计划单号（QPL-年月-6 位流水，取号生成后不可改）
     semantics:
       meaning: 检验计划业务编号
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

@@ -104,7 +104,6 @@ fields:
     description: 模板编码，租户内唯一
     semantics:
       meaning: 模板编码
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

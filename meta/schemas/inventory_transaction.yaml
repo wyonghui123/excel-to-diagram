@@ -42,6 +42,7 @@ actions:
     description: 查询库存事务列表（只读）
 
 semantics:
+  business_key: [transaction_no]
   meaning: 库存事务
   category: business_document_line
   aliases:
@@ -78,7 +79,6 @@ fields:
     description: 库存事务编号（INV 序列），创建后不可改
     semantics:
       meaning: 事务业务标识
-      business_key: true
       data_category: code
       searchable: true
 

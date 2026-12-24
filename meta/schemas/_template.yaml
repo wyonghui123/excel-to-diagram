@@ -69,7 +69,6 @@ fields:
     max_length: 50
     description: 对象唯一编码
     semantics:
-      business_key: true
 
   # 名称字段（必填）
   - id: name

@@ -118,7 +118,6 @@ fields:
     description: 付款指令单号（number_sequence PAY_STD）
     semantics:
       meaning: 付款单号
-      business_key: true
       data_category: code
       searchable: true
     ui:

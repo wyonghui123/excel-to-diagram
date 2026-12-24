@@ -84,7 +84,6 @@ fields:
     description: ICC 三字码（EXW / FCA / CPT / CIP / DAP / DPU / DDP / FAS / FOB / CFR / CIF）
     semantics:
       meaning: 术语业务代码；与 edition 组成业务键
-      business_key: true
       immutable: true
       data_category: code
     ui:
@@ -139,7 +138,6 @@ fields:
         description: 历史版本，DAT 在 2020 中改为 DPU
     semantics:
       meaning: 术语所属 ICC 版本
-      business_key: true
       immutable: true
       filterable: true
       filter_type: enum

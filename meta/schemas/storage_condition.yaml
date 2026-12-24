@@ -87,7 +87,6 @@ fields:
     description: 存储条件唯一编码（如 AMB / CHILL / FROZEN）
     semantics:
       meaning: 存储条件业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

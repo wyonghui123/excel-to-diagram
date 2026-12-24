@@ -11,6 +11,7 @@ tenancy: tenant
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 评估模板
   category: business_object
   aliases: [评估模板, 绩效模板, performance template]
@@ -57,7 +58,6 @@ fields:
     description: 模板编码（全局唯一）
     semantics:
       meaning: 模板编码
-      business_key: true
     ui:
       widget: input
       fieldGroup: 基本信息

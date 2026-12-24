@@ -88,7 +88,6 @@ fields:
     description: 类型编码，租户内唯一
     semantics:
       meaning: 合同类型编码
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

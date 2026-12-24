@@ -281,7 +281,10 @@ class IndexRuleEngine:
         existing_unique_fields = self._get_fields_in_composite_unique(meta_obj)
         equivalent_fields = self._get_equivalent_unique_fields(meta_obj)
         
-        from meta.core.identity_contract import field_is_business_key
+        from meta.core.identity_contract import business_key_field_ids, field_is_business_key
+        # [W6 2026-12-24] 身份键字段（canonical 优先/legacy 兜底）已有唯一约束，
+        # 不再生成 display_name 普通索引（替代原字段级 business_key 标记抑制）。
+        identity_field_ids = set(business_key_field_ids(meta_obj))
         for f in meta_obj.get_persistent_fields():
             sem = f.semantics
             
@@ -337,7 +340,7 @@ class IndexRuleEngine:
                     db_columns=[f.db_column],
                 ))
             
-            if sem.display_name and not sem.business_key and not sem.parent_key:
+            if sem.display_name and f.id not in identity_field_ids and not sem.parent_key:
                 rule = self._rule_registry["display_name_index"]
                 idx_name = "idx_{0}_{1}".format(meta_obj.table_name, f.db_column)
                 indexes.append(MetaIndex(

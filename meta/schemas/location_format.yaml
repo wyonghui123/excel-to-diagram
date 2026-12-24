@@ -68,7 +68,6 @@ fields:
     description: 格式唯一编码（如 BIN_4SEG）
     semantics:
       meaning: 编码格式业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

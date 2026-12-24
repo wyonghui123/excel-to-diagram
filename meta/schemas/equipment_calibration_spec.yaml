@@ -87,7 +87,6 @@ fields:
     description: 校准规格编号（EQP_CSPEC 序列生成，创建后不可修改）
     semantics:
       meaning: 校准规格业务标识
-      business_key: true
       immutable: true
       readonly_always: true
       data_category: code

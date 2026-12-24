@@ -62,7 +62,6 @@ fields:
     description: 唯一编码
     semantics:
       meaning: 模板编码
-      business_key: true
       import_order: 1
       filterable: true
       filter_type: text

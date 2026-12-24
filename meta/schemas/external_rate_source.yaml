@@ -85,7 +85,6 @@ fields:
     description: 外部价格源唯一编码
     semantics:
       meaning: 外部价格源业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

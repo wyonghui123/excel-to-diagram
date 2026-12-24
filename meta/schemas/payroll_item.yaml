@@ -20,6 +20,7 @@ tenancy: tenant
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 工资项
   category: master_data
   aliases:
@@ -69,7 +70,6 @@ fields:
     description: 外部薪资系统工资项编码（报文外码列，租户内唯一）
     semantics:
       meaning: 外部薪资系统工资项编码
-      business_key: true
       data_category: code
       searchable: true
     ui:

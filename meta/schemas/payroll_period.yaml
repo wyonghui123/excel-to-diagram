@@ -26,6 +26,7 @@ tenancy: tenant
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [period_code]
   meaning: 薪资周期
   category: business_document
   aliases:
@@ -81,7 +82,6 @@ fields:
     description: 周期编码（如 2026-12 / 2026-12-A，租户内唯一）
     semantics:
       meaning: 薪资周期编码
-      business_key: true
       data_category: code
       searchable: true
     ui:

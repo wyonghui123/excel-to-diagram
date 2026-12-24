@@ -93,7 +93,8 @@ class TestPartyCodeField:
         assert code['db_column'] == 'code'
         assert code['required'] is True
         assert code['unique'] is True
-        assert code['semantics'].get('business_key') is True
+        doc = _load_party_yaml()
+        assert 'code' in ((doc.get('semantics') or {}).get('business_key') or [])
         assert code['semantics'].get('immutable') is True
         assert code['semantics'].get('data_category') == 'code'
 

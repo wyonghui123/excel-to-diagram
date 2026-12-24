@@ -146,7 +146,6 @@ fields:
     description: 调整单号（ADJ 序列：ADJ-年月-6 位流水），生成后不可改
     semantics:
       meaning: 调整单业务编号
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

@@ -322,8 +322,8 @@ fields:
   description: 所属版本编码（用于导入导出和快速输入）
   storage: virtual
   semantics:
-    meaning: 版本的业务键，用于导入导出和外键解析
     business_key: true
+    meaning: 版本的业务键，用于导入导出和外键解析
     import_visible: true
     export_visible: true
     import_order: 1
@@ -414,7 +414,6 @@ fields:
   description: 领域编码（预留）
   semantics:
     meaning: 领域的唯一编码，预留字段
-    business_key: true
     immutable: true
     pattern: ^[A-Z][A-Z0-9_]*$
     examples:

@@ -35,6 +35,7 @@ deletion_policy:
   cascade_delete: []
 
 semantics:
+  business_key: [seq]
   category: business_document_line
 
 fields:
@@ -75,7 +76,6 @@ fields:
     description: 行内序号（1 / 2 …），仅表达顺序；创建后不可修改
     semantics:
       meaning: 行内变更序号
-      business_key: true
       immutable: true
     ui:
       widget: number

@@ -114,7 +114,6 @@ fields:
     description: 检验单号（QIN-年月-6 位流水，取号生成后不可改）
     semantics:
       meaning: 检验单业务编号
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

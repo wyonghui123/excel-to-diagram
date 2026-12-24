@@ -270,12 +270,7 @@ class TestExcelFileContent:
         """
         from meta.core.models import registry
         child_meta = registry.get('enum_value')
-        bk_fields = [
-            f for f in child_meta.fields
-            if getattr(f.semantics, 'business_key', False)
-            and f.storage.value != 'virtual'
-            and not getattr(f.semantics, 'virtual', False)
-        ]
+        bk_fields = child_meta.get_business_key_fields()
         assert bk_fields, "enum_value 应有非 virtual 的 business_key 字段"
         bk_field = bk_fields[0]
 

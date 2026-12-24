@@ -216,7 +216,6 @@ fields:
     semantics:
       readonly_always: true
       meaning: 组织调整单业务编号
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

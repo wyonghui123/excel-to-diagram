@@ -22,6 +22,7 @@ display_name_field: name
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 假期资格条件
   category: core_entity
   aliases:
@@ -80,7 +81,6 @@ fields:
     description: 资格条件编码（租户内唯一）
     semantics:
       meaning: 资格条件业务代码
-      business_key: true
       data_category: code
       searchable: true
     ui:

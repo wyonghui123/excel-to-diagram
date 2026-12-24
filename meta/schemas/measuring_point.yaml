@@ -83,7 +83,6 @@ fields:
         color: success
     semantics:
       meaning: 测点归属对象类型
-      business_key: true
       filterable: true
       filter_type: enum
       filter_label: 对象类型
@@ -104,7 +103,6 @@ fields:
     description: 归属对象 id（与 object_type 联合定位）
     semantics:
       meaning: 归属对象 id
-      business_key: true
     ui:
       widget: number
       fieldGroup: 归属
@@ -119,7 +117,6 @@ fields:
     description: 对象内唯一测点编码
     semantics:
       meaning: 测点业务编码（对象内唯一，I6）
-      business_key: true
       data_category: code
       searchable: true
     ui:

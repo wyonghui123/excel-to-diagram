@@ -11,6 +11,7 @@ tenancy: tenant
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 评估周期
   category: business_object
   aliases: [评估周期, 绩效周期, performance cycle]
@@ -57,7 +58,6 @@ fields:
     description: 周期编码（全局唯一，如 2026-ANNUAL）
     semantics:
       meaning: 周期编码
-      business_key: true
     ui:
       widget: input
       fieldGroup: 基本信息

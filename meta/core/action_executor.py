@@ -697,7 +697,9 @@ class ActionExecutor:
         return field_id
 
     def _get_business_key_fields(self, meta_object: MetaObject) -> List[MetaField]:
-        """获取对象的业务键字段列表（支持组合键）"""
+        """获取对象的业务键字段列表（支持组合键；canonical 优先 / legacy 兜底）。"""
+        if hasattr(meta_object, 'get_business_key_fields'):
+            return meta_object.get_business_key_fields()
         bk_fields = []
         for field in meta_object.fields:
             if getattr(field.semantics, 'business_key', False):

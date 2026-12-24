@@ -96,7 +96,7 @@ class TestFieldPermissionSemantics:
         assert meta is not None, "meta not found in registry"
         code_field = meta.get_field('code')
         
-        assert getattr(code_field.semantics, 'business_key', False) == True, "code 字段应该是业务键"
+        assert meta.is_business_key_field(code_field) is True, "code 字段应该是业务键"
         print("[PASS] 业务键字段正确标识")
 
     def test_system_fields_semantics(self):

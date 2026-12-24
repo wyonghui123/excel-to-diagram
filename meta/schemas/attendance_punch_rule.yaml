@@ -23,6 +23,7 @@ display_name_field: name
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 打卡规则
   category: core_entity
   aliases:
@@ -80,7 +81,6 @@ fields:
     description: 规则编码（租户内唯一）
     semantics:
       meaning: 打卡规则业务代码
-      business_key: true
       data_category: code
       searchable: true
     ui:

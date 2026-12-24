@@ -96,7 +96,6 @@ fields:
     description: 日历唯一代码（key_template 自动生成 CAL-{SEQ:6}）
     semantics:
       meaning: 日历业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

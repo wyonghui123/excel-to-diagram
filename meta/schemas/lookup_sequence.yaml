@@ -92,7 +92,6 @@ fields:
     description: 查找序列唯一编码（如 SEQ_STANDARD）
     semantics:
       meaning: 查找序列业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

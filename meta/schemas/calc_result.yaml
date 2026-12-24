@@ -107,7 +107,6 @@ fields:
     description: 结果唯一编码（承载 business_key / upsert 锚点）
     semantics:
       meaning: 结果唯一标识
-      business_key: true
       immutable: true
       data_category: code
     ui:

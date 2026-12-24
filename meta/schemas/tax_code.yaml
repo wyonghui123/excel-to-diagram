@@ -91,7 +91,6 @@ fields:
     description: 税码业务编码（如 CN_VAT_13）
     semantics:
       meaning: 税码业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

@@ -55,6 +55,7 @@ deletion_policy:
     - engineering_change_lines
 
 semantics:
+  business_key: [change_no]
   category: business_document
 
 fields:
@@ -79,7 +80,6 @@ fields:
     description: 变更单号（业务键，格式 EC-<yyyyMM>-<seq>，生成后不可修改）
     semantics:
       meaning: 工程变更单业务编号
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

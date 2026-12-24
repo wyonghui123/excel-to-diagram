@@ -91,7 +91,6 @@ fields:
     description: 规则唯一编码（如 PP_STD）
     semantics:
       meaning: 采购定价确定规则业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

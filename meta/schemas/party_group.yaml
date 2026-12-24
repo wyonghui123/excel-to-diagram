@@ -98,7 +98,6 @@ fields:
     description: 业务伙伴组唯一编码（编码空间为全表共享，命名约定建议带角色前缀，如 C_/V_；通用组可不带）
     semantics:
       meaning: 业务伙伴组业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

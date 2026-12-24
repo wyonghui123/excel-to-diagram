@@ -1,5 +1,5 @@
 -- 自动生成的 PostgreSQL 基线 Schema（禁止手改，由 sync_schema --generate --source postgresql 产出）
--- 生成时间: 2026-12-24 09:55:22.621423
+-- 生成时间: 2026-12-24 12:11:03.870234
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -14457,12 +14457,12 @@ CREATE INDEX IF NOT EXISTS idx_attendance_schedules_tenant ON attendance_schedul
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_schedules_uid ON attendance_schedules(uid);
 
 -- Indexes for 轮班模式
-CREATE UNIQUE INDEX IF NOT EXISTS uidx_attendance_shift_patterns_anchor_date ON attendance_shift_patterns(tenant_id, anchor_date);
 CREATE INDEX IF NOT EXISTS idx_attendance_shift_patterns_org_id ON attendance_shift_patterns(tenant_id, org_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_attendance_shift_pattern_group_code ON attendance_shift_patterns(tenant_id, group_id, code);
 CREATE INDEX IF NOT EXISTS idx_attendance_shift_pattern_group ON attendance_shift_patterns(tenant_id, group_id);
 CREATE INDEX IF NOT EXISTS idx_attendance_shift_pattern_status ON attendance_shift_patterns(tenant_id, status);
 CREATE INDEX IF NOT EXISTS idx_attendance_shift_patterns_name ON attendance_shift_patterns(tenant_id, name);
+CREATE UNIQUE INDEX IF NOT EXISTS uidx_attendance_shift_patterns_anchor_date ON attendance_shift_patterns(tenant_id, anchor_date);
 CREATE INDEX IF NOT EXISTS idx_attendance_shift_patterns_tenant ON attendance_shift_patterns(tenant_id);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_attendance_shift_patterns_uid ON attendance_shift_patterns(uid);
 

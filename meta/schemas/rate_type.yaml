@@ -93,7 +93,6 @@ fields:
     description: 费率类型唯一编码（如 PRICE_BASE / DISC_MATERIAL）
     semantics:
       meaning: 费率类型业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

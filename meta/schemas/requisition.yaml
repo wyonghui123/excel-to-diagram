@@ -163,7 +163,6 @@ fields:
     description: 申请编号（业务键，创建时生成后不可修改）
     semantics:
       meaning: 采购申请业务编号
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

@@ -20,6 +20,7 @@ tenancy: tenant
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 薪资导出方案
   category: master_data
   aliases:
@@ -69,7 +70,6 @@ fields:
     description: 导出方案编码（租户内唯一）
     semantics:
       meaning: 导出方案编码
-      business_key: true
       data_category: code
       searchable: true
     ui:

@@ -137,7 +137,6 @@ fields:
     description: 预算编码（租户内唯一）
     semantics:
       meaning: 预算编码
-      business_key: true
       searchable: true
       immutable: true
     ui:

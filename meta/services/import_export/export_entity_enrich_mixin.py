@@ -40,9 +40,7 @@ class ExportEntityEnrichMixin:
                     # BO 父级: 在 bo_with_hierarchy 缓存中按 bo_id 查
                     cached_parent = enrichment_cache.get('bo_with_hierarchy', {}).get(parent_id)
             parent_record = cached_parent if cached_parent is not None else self._get_parent_record(parent_obj.id, parent_id)
-            bk_fields = [f for f in parent_obj.fields
-                        if getattr(f.semantics, 'business_key', False)
-                        and not getattr(f.semantics, 'virtual', False)]
+            bk_fields = parent_obj.get_business_key_fields()
             code = parent_record.get(bk_fields[0].id, "") if bk_fields else parent_record.get("code", "")
             record["{0}编码".format(parent_obj.name)] = code
             name = parent_record.get("name", "")

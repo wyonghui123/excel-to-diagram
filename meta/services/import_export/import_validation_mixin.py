@@ -53,7 +53,7 @@ class ImportValidationMixin:
             # 获取业务键字段
             bk_fields = []
             for f in obj.fields:
-                if getattr(f.semantics, 'business_key', False):
+                if obj.is_business_key_field(f):
                     is_virtual = f.storage.value == 'virtual' or getattr(f.semantics, 'virtual', False)
                     import_visible = getattr(f.semantics, 'import_visible', True)
                     if not is_virtual and import_visible:
@@ -123,10 +123,10 @@ class ImportValidationMixin:
                 continue
             
             # 获取可用于导入的业务关键字字段（支持组合键）
-            # 条件：business_key=true, NOT virtual, import_visible != false
+            # 条件：业务键字段（canonical/legacy）, NOT virtual, import_visible != false
             bk_fields = []
             for f in obj.fields:
-                if getattr(f.semantics, 'business_key', False):
+                if obj.is_business_key_field(f):
                     is_virtual = f.storage.value == 'virtual' or getattr(f.semantics, 'virtual', False)
                     import_visible = getattr(f.semantics, 'import_visible', True)
                     if not is_virtual and import_visible:
@@ -226,7 +226,7 @@ class ImportValidationMixin:
                     # 检查是否必填：mandatory / business_key / parent_key
                     # 注意：更新模式下 parent_key 字段不验证必填（保留原值）
                     is_parent_key_field = getattr(field.semantics, 'parent_key', False)
-                    is_business_key_field = getattr(field.semantics, 'business_key', False)
+                    is_business_key_field = obj.is_business_key_field(field)
                     is_required = (
                         getattr(field.semantics, 'mandatory', False)
                         or (is_parent_key_field and operation_mode == "create")
@@ -442,7 +442,7 @@ class ImportValidationMixin:
                                     # [SYMBOL] 收集用于导入的 business_key 字段（与索引收集的逻辑一致）
                                     ref_bk_fields = []
                                     for rf in ref_obj.fields:
-                                        if getattr(rf.semantics, 'business_key', False):
+                                        if ref_obj.is_business_key_field(rf):
                                             # [SYMBOL] 过滤 virtual 和 import_visible 字段（与索引收集逻辑一致）
                                             is_virtual = getattr(rf, 'storage', None) and rf.storage.value == 'virtual' or getattr(rf.semantics, 'virtual', False)
                                             import_visible = getattr(rf.semantics, 'import_visible', True)

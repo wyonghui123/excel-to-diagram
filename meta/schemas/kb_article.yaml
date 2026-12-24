@@ -79,7 +79,6 @@ fields:
     description: 业务编号（默认序列 KB，事务外取号）
     semantics:
       meaning: 文章业务编号
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

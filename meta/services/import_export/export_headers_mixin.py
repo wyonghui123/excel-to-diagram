@@ -107,7 +107,7 @@ class ExportHeadersMixin:
         export_fields = sorted(
             regular_fields,
             key=lambda f: (
-                0 if getattr(f.semantics, 'business_key', False) else 1,
+                0 if meta_obj.is_business_key_field(f) else 1,
                 f.semantics.import_order if f.semantics.import_order is not None else 999
             )
         )
@@ -182,7 +182,7 @@ class ExportHeadersMixin:
                 # [NEW v1.1 2026-06-11] KeyTemplate user_editable 差异化标识
                 kt_user_editable = self._get_key_template_user_editable(meta_obj)
                 is_auto_or_manual_code = (
-                    f.semantics.business_key
+                    meta_obj.is_business_key_field(f)
                     and kt_user_editable == 'auto_or_manual'
                 )
                 # [NEW 2026-06-14 BMRD] 关键修复: key_template 完整信息 (格式 + 示例)
@@ -197,7 +197,7 @@ class ExportHeadersMixin:
                     or getattr(f.semantics, 'parent_key_display', False)
                 )
 
-                if f.semantics.business_key:
+                if meta_obj.is_business_key_field(f):
                     if is_auto_or_manual_code:
                         # [FIX v1.2.43 2026-06-21] 恢复18号格式: 用分号连接, 参考列说明
                         bk_comment = "留空由系统自动生成；填写则使用填入值；（系统会校验是否重复）"
@@ -279,7 +279,7 @@ class ExportHeadersMixin:
                 # [FIX v1.2.43 2026-06-21] 恢复18号行为: business_key 字段不标注【只读】
                 # 18号 Excel 中业务编码列从未标注【只读】, 即使 immutable=true
                 # 原因: business_key 是业务标识, 用户需要能看到并理解这是编码字段, 【只读】会造成困惑
-                if not self._is_field_editable(f) and not f.semantics.business_key:
+                if not self._is_field_editable(f) and not meta_obj.is_business_key_field(f):
                     comment_parts.append("【只读】")
                     has_control_info = True
 

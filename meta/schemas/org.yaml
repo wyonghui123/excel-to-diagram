@@ -182,7 +182,6 @@ fields:
     semantics:
       cde: true
       meaning: 组织业务编码
-      business_key: true
       immutable: true
 
   - id: org_kind

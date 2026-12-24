@@ -69,8 +69,8 @@ hierarchy_fields:
     type: string
     description: 所属产品编码
     semantics:
-      meaning: 产品编码，用于跨环境数据迁移
       business_key: true
+      meaning: 产品编码，用于跨环境数据迁移
       import_order: 0
       virtual: true
       export_visible: false
@@ -166,7 +166,6 @@ naming_fields:
     description: 编码
     semantics:
       meaning: 唯一编码
-      business_key: true
       immutable: true
       pattern: "^[A-Z][A-Z0-9_]*$"
       data_category: code

@@ -45,6 +45,7 @@ state_field_policies:
     readonly: [employee_id, work_date, shift_id, planned_start, planned_end]
 
 semantics:
+  business_key: [work_date, seq]
   meaning: 员工日排班
   category: business_document
   aliases:
@@ -140,7 +141,6 @@ fields:
     description: 排班所属工作日期
     semantics:
       meaning: 工作日期
-      business_key: true
     ui:
       widget: date
       fieldGroup: 排班对象
@@ -245,7 +245,6 @@ fields:
         gte: 1
     semantics:
       meaning: 当日排班序号
-      business_key: true
       data_category: number
     ui:
       widget: number

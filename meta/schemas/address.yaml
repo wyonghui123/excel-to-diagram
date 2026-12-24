@@ -114,7 +114,6 @@ fields:
     description: 地址唯一识别号（key_template 自动编号 ADDR-########；自动建议、可手工覆盖）
     semantics:
       meaning: 地址业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

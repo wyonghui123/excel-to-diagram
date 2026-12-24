@@ -82,7 +82,6 @@ fields:
     description: 计价期唯一编码
     semantics:
       meaning: 计价期业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

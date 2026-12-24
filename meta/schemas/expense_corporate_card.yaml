@@ -17,6 +17,7 @@ authorization:
     delete: expense_corporate_card:delete
 
 semantics:
+  business_key: [card_ref]
   meaning: 公司卡
   category: master_data
   aliases: [公司卡, Corporate Card]
@@ -63,7 +64,6 @@ fields:
     description: 脱敏卡号/令牌（唯一）
     semantics:
       meaning: 脱敏卡引用
-      business_key: true
       searchable: true
     ui:
       widget: input

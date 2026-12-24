@@ -21,6 +21,7 @@ display_name_field: name
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 考勤组
   category: business_object
   aliases:
@@ -83,7 +84,6 @@ fields:
     description: 考勤组编码（租户内唯一）
     semantics:
       meaning: 考勤组业务代码
-      business_key: true
       pattern: "^[A-Z][A-Z0-9_]*$"
       data_category: code
       searchable: true

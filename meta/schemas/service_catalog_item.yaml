@@ -94,7 +94,6 @@ fields:
     description: 目录项唯一编码（字母开头，仅字母/数字/下划线，最长 50）
     semantics:
       meaning: 目录项业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

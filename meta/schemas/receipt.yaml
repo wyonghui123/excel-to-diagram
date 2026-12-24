@@ -182,7 +182,6 @@ fields:
     description: 收货单号（业务键，取号生成后不可修改）
     semantics:
       meaning: 收货单业务编号
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

@@ -137,7 +137,6 @@ fields:
     semantics:
       cde: true
       meaning: 物料业务编码
-      business_key: true
       immutable: true
       data_category: code
       # 签发冻结字段集 = code / item_type / base_uom（active 后不可改）

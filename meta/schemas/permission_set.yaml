@@ -14,6 +14,7 @@ display_name_field: name
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 权限集
   category: system_entity
   hierarchy_level: 0
@@ -66,7 +67,6 @@ fields:
     description: 权限集编码，如 admin, editor, viewer
     semantics:
       meaning: 权限集的唯一编码
-      business_key: true
       immutable: true
 
   - id: name

@@ -94,7 +94,6 @@ fields:
     description: 计量单位唯一编码（如 KG / PC / M）
     semantics:
       meaning: 计量单位业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

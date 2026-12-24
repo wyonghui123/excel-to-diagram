@@ -21,6 +21,7 @@ display_name_field: name
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 时间录入码
   category: core_entity
   aliases:
@@ -79,7 +80,6 @@ fields:
     description: 时间录入码编码（租户内唯一）
     semantics:
       meaning: 时间录入码业务代码
-      business_key: true
       data_category: code
       searchable: true
     ui:

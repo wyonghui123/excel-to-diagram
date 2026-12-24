@@ -36,7 +36,9 @@ class MockDataSource:
         }
     
     def execute(self, sql, params=None):
-        """执行 SQL"""
+        """执行 SQL（按 SELECT 列顺序返回对应字段值）"""
+        import re
+
         class MockCursor:
             def __init__(self, data):
                 self.data = data
@@ -59,25 +61,14 @@ class MockDataSource:
                 return []
         
         params = params or ()
-        
-        if 'domains' in sql and params:
-            domain_id = params[0] if params else None
-            if domain_id in self.data['domains']:
-                row = self.data['domains'][domain_id]
-                return MockCursor([tuple(row.values())])
-        
-        if 'sub_domains' in sql and params:
-            sub_domain_id = params[0] if params else None
-            if sub_domain_id in self.data['sub_domains']:
-                row = self.data['sub_domains'][sub_domain_id]
-                return MockCursor([tuple(row.values())])
-        
-        if 'business_objects' in sql and params:
-            bo_id = params[0] if params else None
-            if bo_id in self.data['business_objects']:
-                row = self.data['business_objects'][bo_id]
-                return MockCursor([tuple(row.values())])
-        
+        match = re.search(r'SELECT\s+(.+?)\s+FROM\s+(\w+)\s+WHERE', sql, re.I)
+        if not match:
+            return MockCursor([])
+        columns = [c.strip() for c in match.group(1).split(',')]
+        table = match.group(2)
+        if table in self.data and params and params[0] in self.data[table]:
+            row = self.data[table][params[0]]
+            return MockCursor([tuple(row.get(col) for col in columns)])
         return MockCursor([])
 
 
@@ -144,10 +135,7 @@ class TestBusinessKeyService:
         meta_obj = registry.get('domain')
         assert meta_obj is not None
         
-        bk_fields = [
-            f for f in meta_obj.fields 
-            if f.semantics and f.semantics.business_key
-        ]
+        bk_fields = meta_obj.get_business_key_fields()
         assert len(bk_fields) > 0
         print(f"Business key fields: {[f.id for f in bk_fields]}")
 

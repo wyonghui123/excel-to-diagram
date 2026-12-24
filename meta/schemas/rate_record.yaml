@@ -100,7 +100,6 @@ fields:
     description: 费率记录唯一编码（人工可读，如 RC_CUST1001_MAT_M001）
     semantics:
       meaning: 费率记录唯一标识；承担 business_key / upsert 锚点职责
-      business_key: true
       immutable: true
       data_category: code
     ui:

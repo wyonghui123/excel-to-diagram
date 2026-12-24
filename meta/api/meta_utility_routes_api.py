@@ -130,7 +130,7 @@ def get_field_controls(object_type):
         if hasattr(storage_value, 'value'):
             storage_value = storage_value.value
         field_controls[field.id] = {
-            'business_key': getattr(semantics, 'business_key', False),
+            'business_key': meta.is_business_key_field(field),
             'parent_key': getattr(semantics, 'parent_key', False),
             'immutable': getattr(semantics, 'immutable', False),
             'readonly_always': getattr(semantics, 'readonly_always', False),

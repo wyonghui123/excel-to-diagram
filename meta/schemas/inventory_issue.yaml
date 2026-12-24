@@ -207,7 +207,6 @@ fields:
     description: 出库单号（业务键，取号生成后不可修改）
     semantics:
       meaning: 出库单业务编号
-      business_key: true
       immutable: true
       readonly_always: true
       data_category: code

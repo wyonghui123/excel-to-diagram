@@ -17,26 +17,24 @@ logger = logging.getLogger(__name__)
 def _display_key_fields(meta_obj):
     """展示键字段（单一事实源优先，其他对象零回归）。
 
-    - 对象声明了 ``alternative_keys`` 且解析出主键分组：用声明顺序（新能力）；
-    - 否则沿用 ``semantics.business_key`` + ``import_order``（历史口径，含
-      conflict_key / 纯 business_key 对象），保证既有展示完全不变。
+    - 声明了 ``alternative_keys`` 且解析出主键分组：用声明顺序（新能力）；
+    - canonical 顶层主键组：按声明字段取值（沿用 import_order 排序口径）；
+    - 其余（无声明对象）：返回空列表，由调用方走展示名兜底。
     """
     from meta.core.business_key_resolver import (
+        SOURCE_BUSINESS,
         SOURCE_ALTERNATIVE,
         resolve_primary_key,
     )
 
     group = resolve_primary_key(meta_obj)
-    if group is not None and group.source == SOURCE_ALTERNATIVE:
+    if group is not None and group.source in (SOURCE_ALTERNATIVE, SOURCE_BUSINESS):
         field_map = {f.id: f for f in meta_obj.fields}
         picked = [field_map[fid] for fid in group.field_ids if fid in field_map]
         if picked:
-            return picked, False
+            return picked, group.source == SOURCE_BUSINESS
 
-    return [
-        f for f in meta_obj.fields
-        if f.semantics and f.semantics.business_key
-    ], True
+    return [], True
 
 
 class BusinessKeyService:

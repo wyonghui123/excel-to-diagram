@@ -232,7 +232,6 @@ fields:
     description: 枚举类型唯一标识
     semantics:
       meaning: 枚举类型的唯一编码
-      business_key: true
       immutable: true
       pattern: "^[a-z][a-z0-9_]*$"
       examples:

@@ -108,7 +108,6 @@ fields:
     description: 特批业务编号（唯一）
     semantics:
       meaning: 特批业务编号
-      business_key: true
       immutable: true
       data_category: code
       searchable: true

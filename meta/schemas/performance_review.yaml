@@ -12,6 +12,7 @@ tenancy: tenant
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [review_no]
   meaning: 绩效评审
   category: business_object
   aliases: [绩效评审, 员工评审, performance review]
@@ -78,7 +79,6 @@ fields:
     semantics:
       meaning: 评审编号
       display_name: true
-      business_key: true
       readonly_always: true
     ui:
       widget: input

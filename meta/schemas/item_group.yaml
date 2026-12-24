@@ -90,7 +90,6 @@ fields:
     description: 物料组唯一编码
     semantics:
       meaning: 物料组业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

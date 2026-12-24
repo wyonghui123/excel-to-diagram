@@ -244,7 +244,6 @@ fields:
     description: 枚举值编码
     semantics:
       meaning: 枚举值的唯一编码
-      business_key: true
       immutable: true
       pattern: "^[A-Z][A-Z0-9_]*$"
       examples:

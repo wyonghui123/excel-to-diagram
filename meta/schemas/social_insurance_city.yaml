@@ -22,6 +22,7 @@ display_name_field: code
 aspects: [audit_aspect]
 
 semantics:
+  business_key: [code]
   meaning: 参保城市
   category: transactional
   aliases:
@@ -72,7 +73,6 @@ fields:
     description: 城市编码（行政区划码或企业自定义，租户内唯一）
     semantics:
       meaning: 参保城市业务代码
-      business_key: true
       pattern: "^[A-Za-z0-9_][A-Za-z0-9_-]*$"
       data_category: code
       searchable: true

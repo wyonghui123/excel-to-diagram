@@ -45,14 +45,7 @@ review:
       categories: [core_entity, business_object, business_document, configuration, business_config]
     not_required_categories: [business_document_line, auxiliary, relationship, test]
   statuses: [pass, gap, waived, not_applicable]
-  waivers:
-    # I2 后续：多独立唯一键（field.semantics 组合为伪组合键），本批登记豁免、不改 schema
-    - object: attendance_shift_patterns
-      token: identity.field_legacy
-      reason: "多独立唯一键（code 与 anchor_date 各有租户内唯一索引），按 I2 后续拆 alternative_keys"
-    - object: payroll_result_batches
-      token: identity.field_legacy
-      reason: "多独立唯一键（code 与 source_system/source_batch_no 各有租户内唯一索引），按 I2 后续拆 alternative_keys"
+  waivers: []
 
 gate:
   error_tokens: [identity.canonical_shape, identity.consistency]

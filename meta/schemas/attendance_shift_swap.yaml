@@ -203,7 +203,6 @@ fields:
     description: 涉及班次的排班日期（YYYY-MM-DD）
     semantics:
       meaning: 换班日期
-      business_key: true
       filterable: true
       filter_type: date
       filter_label: 换班日期
@@ -575,6 +574,11 @@ fields:
     semantics:
       meaning: 记录更新时间
       audit_field: true
+
+alternative_keys:
+  - id: work_date_filter
+    fields: [work_date]
+    unique: false
 
 indexes:
   - fields: [requester_employee_id]

@@ -45,9 +45,7 @@ class TestGetUIConfigSemantics:
 
         sem = getattr(code_field, 'semantics', None)
         assert sem is not None
-
-        if isinstance(sem, dict):
-            assert sem.get('business_key') is True
+        assert meta_obj.is_business_key_field(code_field) is True
 
 
 class TestHasConditionalRequired:
@@ -112,7 +110,7 @@ class TestCodeFieldImmutableContinued:
         if isinstance(sem, dict):
             assert sem.get('immutable') is True
         else:
-            assert getattr(sem, 'business_key', False) is True
+            assert meta_obj.is_business_key_field(code_field) is True
             assert getattr(sem, 'immutable', False) is True
 
     def test_version_id_readonly_always(self):
@@ -150,10 +148,10 @@ class TestCodeFieldImmutableContinued:
         assert sem is not None
 
         if isinstance(sem, dict):
-            assert sem.get('business_key') is True
+            assert meta_obj.is_business_key_field(code_field) is True
             assert sem.get('immutable') is True
         else:
-            assert getattr(sem, 'business_key', False) is True
+            assert meta_obj.is_business_key_field(code_field) is True
             assert getattr(sem, 'immutable', False) is True
 
     def test_enum_value_is_system_readonly_always(self):

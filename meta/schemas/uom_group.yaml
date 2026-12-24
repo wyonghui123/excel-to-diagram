@@ -85,7 +85,6 @@ fields:
     description: 计量单位组唯一编码（如 QTY / WGT / VOL）
     semantics:
       meaning: 计量单位组业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

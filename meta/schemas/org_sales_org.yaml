@@ -75,7 +75,6 @@ fields:
     description: 组织唯一编码（继承自 orgs.code；下拉 display_format "{code} - {name}" 消费）
     semantics:
       meaning: 组织业务编码
-      business_key: true
       immutable: true
       data_category: code
     ui:

@@ -32,6 +32,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _is_business_key_field(meta_object, field) -> bool:
+    """[W6] 业务键判断：canonical/legacy 身份集合（MetaObject.is_business_key_field），
+    非完整 MetaObject 时退回 legacy 字段级标记。"""
+    if meta_object is not None and hasattr(meta_object, 'is_business_key_field'):
+        return meta_object.is_business_key_field(field)
+    return field_is_business_key(field)
+
+
 class MetadataDrivenValidator:
     def __init__(self, data_source: 'DataSource'):
         self.ds = data_source
@@ -39,7 +47,7 @@ class MetadataDrivenValidator:
     def validate_create(self, meta_object: 'MetaObject', data: Dict[str, Any]) -> List[ValidationDetail]:
         errors: List[ValidationDetail] = []
         for field in meta_object.fields:
-            if self._skip_field(field, "create"):
+            if self._skip_field(field, "create", meta_object):
                 continue
             field_value = data.get(field.id) or data.get(field.db_column)
             field_name = self._get_field_name(meta_object, field)
@@ -64,7 +72,7 @@ class MetadataDrivenValidator:
                         exclude_id: Any = None) -> List[ValidationDetail]:
         errors: List[ValidationDetail] = []
         for field in meta_object.fields:
-            if self._skip_field(field, "update"):
+            if self._skip_field(field, "update", meta_object):
                 continue
 
             field_id = field.id
@@ -91,10 +99,10 @@ class MetadataDrivenValidator:
         errors.extend(self._check_unique_indexes(meta_object, data, exclude_id=exclude_id))
         return errors
 
-    def _skip_field(self, field: 'MetaField', action: str) -> bool:
+    def _skip_field(self, field: 'MetaField', action: str, meta_object=None) -> bool:
         # [规则模型 P3 2026-10-03] 作为业务键（business_key）的 id 字段（如 enum_type.id）
         # 仍需走字段属性校验（required/pattern/unique），不能无条件跳过。
-        if field.id == 'id' and not field_is_business_key(field):
+        if field.id == 'id' and not _is_business_key_field(meta_object, field):
             return True
         is_virtual = (hasattr(field, 'storage') and field.storage.value == 'virtual') or \
                      getattr(field.semantics, 'virtual', False)
@@ -134,7 +142,7 @@ class MetadataDrivenValidator:
             ))
             return errors
 
-        if field_is_business_key(field) and self._is_empty(value):
+        if _is_business_key_field(meta_object, field) and self._is_empty(value):
             # [FIX 2026-06-17] 如果对象有 key_template 且 enabled + auto_suggest，
             # 则 business_key 为空时不应报必填错误，因为 KeyTemplateInterceptor 会自动生成
             # 例: relationship 的 code 字段，pattern="{source_code}-{target_code}-{SEQ:2}"
@@ -352,7 +360,7 @@ class MetadataDrivenValidator:
             target_fields = getattr(target_meta, 'fields', [])
             code_db_col = None
             for tf in target_fields:
-                if field_is_business_key(tf):
+                if _is_business_key_field(target_meta, tf):
                     code_db_col = tf.db_column
                     break
 
@@ -719,7 +727,7 @@ class MetadataDrivenValidator:
             bk_fields_in_index = sum(
                 1 for idx_f in index_fields
                 if any(
-                    field_is_business_key(f) and f.id == idx_f
+                    _is_business_key_field(meta_object, f) and f.id == idx_f
                     for f in meta_object.fields
                 )
             )

@@ -78,7 +78,6 @@ fields:
     description: 产品组业务编码（1-32 位字母 / 数字 / 下划线 / 连字符）
     semantics:
       meaning: 产品组业务编码；业务键
-      business_key: true
       immutable: true
       data_category: code
     ui:

@@ -165,7 +165,6 @@ fields:
     semantics:
       meaning: 层级业务编码
       cde: true
-      business_key: true
       immutable: true
     ui:
       widget: input

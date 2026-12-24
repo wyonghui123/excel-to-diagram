@@ -111,7 +111,6 @@ fields:
     description: 基线归属项目（项目 design_mode 必须是 standard）
     semantics:
       meaning: 项目引用
-      business_key: true
       filterable: true
       display:
         type: association
@@ -143,7 +142,6 @@ fields:
     description: 基线归属物料
     semantics:
       meaning: 物料引用
-      business_key: true
       filterable: true
       display:
         type: association
@@ -177,7 +175,6 @@ fields:
     description: 物料结构用途（默认 production），业务键之一
     semantics:
       meaning: 结构用途
-      business_key: true
       filterable: true
       filter_type: input
       filter_label: 用途
@@ -191,7 +188,6 @@ fields:
     description: 替代结构号（默认 1），业务键之一
     semantics:
       meaning: 替代号
-      business_key: true
       filterable: true
     ui:
       widget: number
