@@ -541,6 +541,18 @@ rules:
       label: 取消
       icon: close
       confirm_message: "取消后将解除盘点冻结（快照行保留），确定取消吗？"
+  - id: auto_approve_inventory_count
+    name: auto_approve → approved
+    type: state_transition
+    action_ref: inventory_count:auto_approve
+    state_field: status
+    from_states:
+    - counting
+    to_state: approved
+    triggers:
+    - before_update
+    ui_hints:
+      label: auto_approve
 
 indexes:
   - fields: [count_no]

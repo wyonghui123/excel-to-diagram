@@ -809,131 +809,18 @@ def _rules_as_transitions(object_type: str, data: Dict[str, Any],
 def build_state_graph(object_type: str, state_field: str = 'status',
                       schema_dir: Optional[Path] = None, *,
                       use_cache: bool = True) -> Optional['StateGraph']:
-    """唯一状态图构建器：读取 states 目录 + 顶层 transitions 并校验。
+    """唯一状态图构建器（保留公开签名；实现委派 state_machine_contract.build_graph）。
 
-    校验口径（TransitionError）：
+    校验口径（TransitionError，由内核统一实现）：
       · 每条 transition 的 from/to 必须落在 states 目录内（声明了 states 时）；
       · 同 (from, action) 不允许重复声明（变体使用 applies_when 且需互斥）；
       · 终态不允许有出边（除非 states 目录未声明）；
       · 未声明 transitions 的遗留对象由 rules[state_transition] 派生（迁移期只读兜底）。
     """
-    base = Path(schema_dir) if schema_dir else SCHEMA_DIR
-    cache_key = (str(base), object_type, state_field)
-    if use_cache and cache_key in _STATE_GRAPH_CACHE:
-        return _STATE_GRAPH_CACHE[cache_key]
+    from meta.core import state_machine_contract as contract
 
-    data = _raw_declaration(object_type, schema_dir)
-    if data is None:
-        if use_cache:
-            _STATE_GRAPH_CACHE[cache_key] = None
-        return None
-
-    document = data.get('document') or {}
-    doc_state_field = (str(document.get('state_field') or 'status')
-                       if isinstance(document, dict) else 'status')
-    if state_field == 'status' and doc_state_field and doc_state_field != 'status':
-        state_field = doc_state_field
-
-    declared = load_transitions(schema_dir).get(object_type) or []
-    source = 'transitions'
-    if declared:
-        transitions = list(declared)
-    else:
-        transitions = _rules_as_transitions(object_type, data, state_field)
-        source = 'rules'
-    if not transitions:
-        if use_cache:
-            _STATE_GRAPH_CACHE[cache_key] = None
-        return None
-
-    catalog = [item for item in (data.get('states') or []) if isinstance(item, dict)]
-    state_codes: List[str] = [str(item.get('code')) for item in catalog if item.get('code')]
-    categories: Dict[str, str] = {
-        str(item.get('code')): str(item.get('category') or '')
-        for item in catalog if item.get('code')
-    }
-    state_field_matches = state_field in ('status', doc_state_field or 'status')
-    if state_field_matches and not declared and source == 'rules':
-        # 遗留非 status 状态字段（如 usage_status）只取对应规则；此时不能用 transitions
-        transitions = _rules_as_transitions(object_type, data, state_field)
-    if not state_field_matches:
-        transitions = _rules_as_transitions(object_type, data, state_field)
-
-    if source == 'transitions' and state_field != (doc_state_field or 'status'):
-        # transitions 仅描述 document.state_field，其他字段回落 rules
-        transitions = _rules_as_transitions(object_type, data, state_field)
-        source = 'rules'
-    if not transitions:
-        if use_cache:
-            _STATE_GRAPH_CACHE[cache_key] = None
-        return None
-
-    # 校验 from/to 落在 states 目录 & 终态无出边 & 无重复 (from, action)
-    ids = {str(item.get('id') or '') for item in (data.get('fields') or [])
-           if isinstance(item, dict)}
-    declared_states = set(state_codes)
-    terminal_declared = {code for code, cat in categories.items() if cat == 'terminal'}
-    seen: Dict[Tuple[str, str], Transition] = {}
-    problems: List[str] = []
-    for transition in transitions:
-        if declared_states:
-            for state in list(transition.from_states) + [transition.to_state]:
-                if state not in declared_states:
-                    problems.append('%s: 状态 %s 未在 states 目录声明' % (
-                        transition.source, state))
-        if declared_states:
-            for from_state in transition.from_states:
-                if from_state in terminal_declared and from_state != transition.to_state:
-                    problems.append('%s: 终态 %s 不允许出边 → %s' % (
-                        transition.source, from_state, transition.to_state))
-        for from_state in transition.from_states:
-            key = (from_state, transition.action)
-            if key in seen and not (transition.applies_when and seen[key].applies_when):
-                problems.append('%s: 重复声明 (%s, %s)' % (
-                    transition.source, from_state, transition.action))
-            seen[key] = transition
-    if problems:
-        raise TransitionError('；'.join(problems))
-
-    order: List[str] = []
-    for code in state_codes:
-        if code and code not in order:
-            order.append(code)
-    edges: List[StateEdge] = []
-    targets_by_from: Dict[str, List[str]] = {}
-    for transition in transitions:
-        for from_state in transition.from_states:
-            if from_state not in order:
-                order.append(from_state)
-            if transition.to_state not in order:
-                order.append(transition.to_state)
-            target_bucket = targets_by_from.setdefault(from_state, [])
-            if transition.to_state not in target_bucket:
-                target_bucket.append(transition.to_state)
-            edges.append(StateEdge(
-                action=transition.action, from_state=from_state,
-                to_state=transition.to_state,
-                permission=transition.permission, transition=transition))
-    for code in order:
-        targets_by_from.setdefault(code, [])
-
-    if terminal_declared and declared_states:
-        terminal = tuple(code for code in order if code in terminal_declared)
-    else:
-        terminal = tuple(code for code in order if not targets_by_from.get(code))
-
-    editable_raw = document.get('editable_states') if isinstance(document, dict) else None
-    editable = tuple(str(item) for item in (editable_raw or ()))
-
-    graph = StateGraph(
-        object_type=object_type, state_field=state_field,
-        states=tuple(order),
-        transitions={k: tuple(v) for k, v in targets_by_from.items()},
-        edges=tuple(edges), terminal=terminal, categories=categories,
-        editable_states=editable, rules=tuple(transitions), source=source)
-    if use_cache:
-        _STATE_GRAPH_CACHE[cache_key] = graph
-    return graph
+    return contract.build_graph(
+        object_type, state_field, schema_dir=schema_dir, use_cache=use_cache)
 
 
 def clear_state_graph_cache() -> None:

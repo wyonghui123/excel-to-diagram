@@ -1094,6 +1094,23 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
                     'guard_item', guard, source=source,
                     prefix='states[{0}].guards[{1}]'.format(index, guard_index)))
 
+    # [DTBO-12] states / transitions 结构与成员校验统一委派 state_machine_contract
+    from meta.core.state_machine_contract import STRUCTURAL_REASONS, validate as _validate_state_machine
+
+    _sm_paths = {issue.path for issue in issues}
+    for sm_issue in _validate_state_machine(str(data.get('id') or ''), data, strict=False):
+        if sm_issue.severity != 'error' or sm_issue.reason not in STRUCTURAL_REASONS:
+            continue
+        path = sm_issue.field
+        if path == 'rules' or path.startswith('rules['):
+            continue  # rules 结构由既有规则校验覆盖，避免重复报错
+        if path.startswith('states[') and any(
+                item_path.startswith(path + '.') for item_path in _sm_paths):
+            continue  # 未知键已定位到具体字段时，不重复报缺失 code
+        issues.append(DeclarationIssue(
+            level=ERROR, path=path, message=sm_issue.message,
+            key=path.rsplit('.', 1)[-1], source=source))
+
     # [C5 2026-11-21] 对象级守卫声明
     for index, item in enumerate(_as_list(data.get('guards'))):
         issues.extend(validate_keys(

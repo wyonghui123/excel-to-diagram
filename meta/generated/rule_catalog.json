@@ -8,8 +8,8 @@
     "snapshot": "meta/schemas/.rule_ids_snapshot.json"
   },
   "summary": {
-    "total": 1704,
-    "catalog_digest": "af34aba5f6ff5a5b2a447535002d50336e4eea4294e1a52793aa52f4b77d4f2d",
+    "total": 1709,
+    "catalog_digest": "97c6831c68006407ab65e0c6c763f79125493cfeb2c61f760a1cb0536b50a545",
     "by_kind": {
       "action": 280,
       "approval": 31,
@@ -19,28 +19,28 @@
       "doc_effect": 17,
       "numbering": 56,
       "state_field_policy": 291,
-      "state_transition": 487,
+      "state_transition": 492,
       "validation": 10,
       "validations": 15
     },
     "by_domain": {
       "finance": 80,
-      "hcm": 248,
-      "inventory": 197,
+      "hcm": 249,
+      "inventory": 198,
       "manufacturing": 60,
-      "other": 767,
+      "other": 770,
       "platform": 63,
       "procurement": 133,
       "retail": 57,
       "sales": 99
     },
     "by_status": {
-      "bypassable": 101,
+      "bypassable": 103,
       "declared_only": 7,
-      "enforced": 1596
+      "enforced": 1599
     },
     "by_layer": {
-      "L1_platform_schema": 1704
+      "L1_platform_schema": 1709
     }
   },
   "rules": [
@@ -3916,6 +3916,46 @@
           "before_update"
         ],
         "action_ref": "attendance_shift_swap:submit"
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "attendance_shift_swap:state_transition:submit_open_attendance_shift_swap",
+      "object_id": "attendance_shift_swap",
+      "kind": "state_transition",
+      "schema": "attendance_shift_swap.yaml",
+      "path": "rules[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "hcm",
+      "layer": "L1_platform_schema",
+      "fingerprint": "fbbdcfc36d4e8a02b5f07fc26d5d6ab33492bed038d37c47c8eefd79f780a292",
+      "summary": {
+        "name": "submit_open → pending_approval",
+        "type": "state_transition",
+        "action_ref": "attendance_shift_swap:submit",
+        "state_field": "status",
+        "from_states": [
+          "draft"
+        ],
+        "to_state": "pending_approval",
+        "triggers": [
+          "before_update"
+        ]
       },
       "consumers": [
         "meta/core/state_action.py:apply_state",
@@ -21969,6 +22009,46 @@
         ],
         "to_state": "approved",
         "action_ref": "inventory_count:approve",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "inventory_count:state_transition:auto_approve_inventory_count",
+      "object_id": "inventory_count",
+      "kind": "state_transition",
+      "schema": "inventory_count.yaml",
+      "path": "rules[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "392d0d2c6cec1c84c3b6ca46c53760bedbc3e431b859c4b6c008fc69cf0bb65e",
+      "summary": {
+        "name": "auto_approve → approved",
+        "type": "state_transition",
+        "action_ref": "inventory_count:auto_approve",
+        "state_field": "status",
+        "from_states": [
+          "counting"
+        ],
+        "to_state": "approved",
         "triggers": [
           "before_update"
         ]
@@ -44487,6 +44567,47 @@
       }
     },
     {
+      "id": "service_request:state_transition:close_on_case_service_request",
+      "object_id": "service_request",
+      "kind": "state_transition",
+      "schema": "service_request.yaml",
+      "path": "rules[7]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "792c17a75c652b607e79456e427c577a11fd5c2f25ca4309f2cadfe0089589db",
+      "summary": {
+        "name": "close_on_case → closed",
+        "type": "state_transition",
+        "action_ref": "service_request:close_on_case",
+        "state_field": "status",
+        "from_states": [
+          "submitted",
+          "approved"
+        ],
+        "to_state": "closed",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "4c4daba5",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(identity): M3 删除 36 处 conflict_key 双声明 + conflict_duplicate 入 error_tokens"
+      }
+    },
+    {
       "id": "service_request:state_transition:close_service_request",
       "object_id": "service_request",
       "kind": "state_transition",
@@ -50423,6 +50544,52 @@
       ]
     },
     {
+      "id": "task:state_transition:task_claimed_to_done",
+      "object_id": "task",
+      "kind": "state_transition",
+      "schema": "task.yaml",
+      "path": "rules[23]",
+      "enabled": true,
+      "status": "bypassable",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "58e7ecc6e5036ad2817983f14d0f82bed1dafa47ca89a72b6bfc1fe3676b0bd7",
+      "summary": {
+        "name": "task_claimed_to_done → done",
+        "type": "state_transition",
+        "action_ref": "task:task_claimed_to_done",
+        "state_field": "status",
+        "from_states": [
+          "claimed"
+        ],
+        "to_state": "done",
+        "triggers": [
+          "before_update"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "8a92b4ee",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+      },
+      "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
+        "status_update@meta/services/sales_quotation_actions.py:77",
+        "status_update@meta/services/task_stage.py:393",
+        "status_update@meta/services/transfer_order_service.py:313"
+      ]
+    },
+    {
       "id": "task:state_transition:task_claimed_to_in_progress",
       "object_id": "task",
       "kind": "state_transition",
@@ -51124,6 +51291,52 @@
         "description": "human 抢单 / 引擎自动分派；记 claim 人与时间",
         "guards": [
           "claimable"
+        ]
+      },
+      "consumers": [
+        "meta/core/state_action.py:apply_state",
+        "meta/core/transition_service.py:TransitionService",
+        "meta/core/rule_executor.py:StateTransitionExecutor"
+      ],
+      "tests": [
+        "meta/tests/service/state/test_state_transition_all.py",
+        "meta/tests/service/transition/test_transition_all.py"
+      ],
+      "last_change": {
+        "commit": "8a92b4ee",
+        "date": "2026-12-18",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(ssc): implement shared service quality sampling and rectification (phase 2b)"
+      },
+      "bypass": [
+        "status_update@meta/services/customer_credit/release_service.py:376",
+        "status_update@meta/services/sales_quotation_actions.py:77",
+        "status_update@meta/services/task_stage.py:393",
+        "status_update@meta/services/transfer_order_service.py:313"
+      ]
+    },
+    {
+      "id": "task:state_transition:task_ready_to_done",
+      "object_id": "task",
+      "kind": "state_transition",
+      "schema": "task.yaml",
+      "path": "rules[22]",
+      "enabled": true,
+      "status": "bypassable",
+      "domain": "other",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ee8395e9dbfe9d4875ac685f18dc02e99821709c0574e055f2eec531b52ae16e",
+      "summary": {
+        "name": "task_ready_to_done → done",
+        "type": "state_transition",
+        "action_ref": "task:task_ready_to_done",
+        "state_field": "status",
+        "from_states": [
+          "ready"
+        ],
+        "to_state": "done",
+        "triggers": [
+          "before_update"
         ]
       },
       "consumers": [

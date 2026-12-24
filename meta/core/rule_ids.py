@@ -319,21 +319,16 @@ def _action_ref_resolvable(action_ref: str, object_id: str,
                            standard: Set[str], verbs: Set[str],
                            namespaces: Dict[str, str],
                            declared: Dict[str, Set[str]]) -> bool:
+    """[DTBO-12] action_ref 词表校验委派 state_machine_contract.action_ref_issues。"""
     if not action_ref:
         return True
-    if action_ref in standard:
-        return True
-    if action_ref in declared.get(object_id, set()):
-        return True
-    if ":" not in action_ref:
-        return False
-    prefix, _, verb = action_ref.partition(":")
-    if verb not in verbs:
-        return False
-    allowed_prefixes = {object_id}
-    if object_id in namespaces:
-        allowed_prefixes.add(namespaces[object_id])
-    return prefix in allowed_prefixes
+    from meta.core.state_machine_contract import action_ref_issues
+
+    issues = action_ref_issues(
+        object_id, [{"action_ref": action_ref}],
+        standard=sorted(standard), verbs=sorted(verbs),
+        namespaces=namespaces, declared=declared)
+    return not issues
 
 
 def _normalize_previous_ids(entry: RuleIdEntry) -> Tuple[List[str], List[str]]:

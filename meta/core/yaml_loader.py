@@ -4007,67 +4007,44 @@ def _parse_guard_items(raw: Any, object_id: str, source_file: str = "",
 
 
 def _validate_raw_states(raw: Any, object_id: str, source_file: str = "") -> None:
-    """[C6 2026-11-21] states 声明形态校验（在任何过滤/默认值之前）。
-
-    历史问题：解析器用 `if item.get("code")` 过滤，缺 code / 写成 id/name/sequence
-    的整项被静默丢弃，状态机空转。这里改为 fail-fast：
-      · 项必须是映射；
-      · code / label / seq 必填（seq 必须是非负整数）；
-      · category 由 _validate_state_declarations 校验。
-    """
+    """[DTBO-12] states 声明形态校验（委派 state_machine_contract.validate）。"""
     where = " ({0})".format(source_file) if source_file else ""
+    if raw is None:
+        return
+    from meta.core.state_machine_contract import validate as validate_state_decl
+
+    issues = validate_state_decl(object_id, {"states": raw}, strict=True)
+    for issue in issues:
+        if issue.reason != "invalid_states_shape":
+            continue
+        raise ValueError("[S1] {0}: {1}{2}".format(object_id, issue.message, where))
     for index, item in enumerate(raw or []):
-        if not isinstance(item, dict):
-            raise ValueError("[S1] {0}: states[{1}] 必须是映射{2}".format(
-                object_id, index, where))
-        if not str(item.get("code") or "").strip():
-            raise ValueError("[S1] {0}: states[{1}] 缺少 code{2}".format(
-                object_id, index, where))
-        if not str(item.get("label") or "").strip():
-            raise ValueError("[S1] {0}: state {1!r} 缺少 label{2}".format(
-                object_id, item.get("code"), where))
-        seq = item.get("seq")
-        if seq is None or seq == "":
-            raise ValueError("[S1] {0}: state {1!r} 缺少 seq{2}".format(
-                object_id, item.get("code"), where))
-        try:
-            seq_value = int(seq)
-        except (TypeError, ValueError):
-            raise ValueError(
-                "[S1] {0}: state {1!r} 的 seq={2!r} 不是整数{3}".format(
-                    object_id, item.get("code"), seq, where))
-        if seq_value < 0:
-            raise ValueError(
-                "[S1] {0}: state {1!r} 的 seq={2!r} 不能为负{3}".format(
-                    object_id, item.get("code"), seq, where))
-        _parse_guard_items(item.get("guards"), object_id, source_file,
-                           "state {0!r} 的 guards".format(item.get("code")))
+        if isinstance(item, dict):
+            _parse_guard_items(item.get("guards"), object_id, source_file,
+                               "state {0!r} 的 guards".format(item.get("code")))
 
 
-def _validate_state_declarations(obj: MetaObject, source_file: str = "") -> None:
-    """[S1] 状态目录/矩阵的 fail-fast 校验。
+def _validate_state_declarations(obj: MetaObject, source_file: str = "",
+                                 raw_doc: Optional[Dict[str, Any]] = None) -> None:
+    """[S1] 状态目录/矩阵的 fail-fast 校验（状态机声明委派 state_machine_contract）。
 
-    规则：① 状态 code 非空且不重复；② category 必须在四类内；
-          ③ 声明了 states 时，transitions 的 from/to 必须落在目录内；
-          ④ 矩阵 key 必须出现在 obj.states 或任一 state_transition 的 from/to；
-          ⑤ 矩阵中的字段 id 必须存在于 obj.fields（含本对象 `aspects:` 注入字段）。
+    规则：① 状态目录/迁移声明结构与成员统一由内核 validate 校验（含 transitions）；
+          ② 矩阵 key 必须出现在 obj.states 或任一 state_transition 的 from/to；
+          ③ 矩阵中的字段 id 必须存在于 obj.fields（含本对象 `aspects:` 注入字段）。
     违规直接抛错（启动失败），不静默忽略。
     """
     where = " ({0})".format(source_file) if source_file else ""
-    declared = set()
-    for state in obj.states:
-        if not state.code:
-            raise ValueError("[S1] {0}: states 存在空 code{1}".format(obj.id, where))
-        if state.code in declared:
-            raise ValueError(
-                "[S1] {0}: states 重复声明 {1!r}{2}".format(obj.id, state.code, where))
-        declared.add(state.code)
-        if state.category not in ("initial", "normal", "terminal", "system"):
-            raise ValueError(
-                "[S1] {0}: state {1!r} 的 category={2!r} 非法"
-                "（只允许 initial/normal/terminal/system）{3}".format(
-                    obj.id, state.code, state.category, where))
+    from meta.core.state_machine_contract import STRUCTURAL_REASONS, validate as validate_state_decl
 
+    raw = raw_doc if raw_doc is not None else {"states": [
+        {"code": state.code, "label": state.label, "category": state.category,
+         "seq": state.seq} for state in obj.states]}
+    for issue in validate_state_decl(obj.id, raw, strict=False):
+        if issue.severity != "error" or issue.reason not in STRUCTURAL_REASONS:
+            continue
+        raise ValueError("[S1] {0}: {1}{2}".format(obj.id, issue.message, where))
+
+    declared = {state.code for state in obj.states}
     transition_states: set = set()
     for rule in obj.rules:
         if getattr(rule, "rule_type", None) != RuleType.STATE_TRANSITION:
@@ -4078,17 +4055,6 @@ def _validate_state_declarations(obj: MetaObject, source_file: str = "") -> None
         transition_states.update(from_states)
         if to_state:
             transition_states.add(to_state)
-        if not declared:
-            continue
-        unknown = [s for s in from_states if s not in declared]
-        if to_state and to_state not in declared:
-            unknown.append(to_state)
-        if unknown:
-            raise ValueError(
-                "[S1] {0}: transition {1!r} 引用了未在 states 声明的状态 {2}{3}；"
-                "已声明 states={4}".format(
-                    obj.id, getattr(rule, "id", "?"), sorted(set(unknown)),
-                    where, sorted(declared)))
 
     if not obj.state_field_policies:
         return
@@ -4580,7 +4546,7 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         for item in (data.get("transitions") or [])
         if isinstance(item, dict) and item.get("from") and item.get("to")
     ]
-    _validate_state_declarations(obj, source_file)
+    _validate_state_declarations(obj, source_file, data)
     # [S7.1/S7.2 2026-11-06] 事实单据六件套 + 对象级字段策略声明。
     obj.document_profile = parse_document_profile(obj, data, source_file)
     # [R2b 2026-11-21] `field_policies` 支持两种形态（同一键按结构自动区分）：

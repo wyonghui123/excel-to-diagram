@@ -653,6 +653,19 @@ rules:
       label: 取消
       icon: cancel
       confirm_message: "取消只终止本次请求，不回滚已生成的下游单据。确定要取消吗？"
+  - id: close_on_case_service_request
+    name: close_on_case → closed
+    type: state_transition
+    action_ref: service_request:close_on_case
+    state_field: status
+    from_states:
+    - submitted
+    - approved
+    to_state: closed
+    triggers:
+    - before_update
+    ui_hints:
+      label: close_on_case
 
 ui_view_config:
   showChangeHistory: true

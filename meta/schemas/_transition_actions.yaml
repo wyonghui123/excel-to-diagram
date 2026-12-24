@@ -28,6 +28,7 @@ transition_verbs:
 
   # ── 审批判定 ──
   - approve
+  - auto_approve
   - reject
 
   # ── 执行 / 履约 ──
@@ -39,6 +40,9 @@ transition_verbs:
   - resume
   - resolve
   - complete
+  - close_on_case
+  - task_ready_to_done
+  - task_claimed_to_done
   - release
   - allocate
   - pick

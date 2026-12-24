@@ -1,0 +1,571 @@
+# -*- coding: utf-8 -*-
+"""[DTBO 2026-12-24] 领域事务/业务流程级 BO 层单一事实门禁。
+
+规则编号 DTBO-01..12（spec-domain-transaction-bo-ssot-2026-12-24）。
+M0 批次启用：DTBO-01（状态机双轨零分叉）/ DTBO-02（guard 单源）/
+DTBO-12（校验内核委派）。其余规则在后续批次实现；未实现规则显式标记
+not_run/skipped（不得假绿：--check 显式选中未实现规则 → not_run 失败；
+--strict 下 skipped 阻断）。
+
+用法：
+  python -m meta.tools.domain_tx_bo_gate [--root .] [--changed-only]
+      [--base HEAD] [--check DTBO-01,DTBO-02,DTBO-12] [--strict]
+      [--json [out.json|-]] [--emit-baseline]
+退出码：0 通过；1 存在 ERROR/未实现规则；2 配置或运行异常。
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import datetime as _dt
+import json
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from meta.core import state_machine_contract as contract
+from meta.governance import runtime
+from meta.governance.baseline import (
+    BaselineSpec,
+    apply_baseline,
+    baseline_growth_issues,
+    baseline_meta_issues,
+    load_baselines,
+    stale_baseline_issues,
+)
+from meta.governance.schema_index import SchemaIndex
+
+SPEC_REF = 'docs/specs/spec-domain-transaction-bo-ssot-2026-12-24.md'
+CONFIG_REL = 'meta/config/domain_tx_bo_governance.yaml'
+BASELINE_REL = 'meta/config/domain_tx_bo_baselines.yaml'
+
+RULES: Tuple[str, ...] = tuple('DTBO-%02d' % index for index in range(1, 13))
+IMPLEMENTED = frozenset({'DTBO-01', 'DTBO-02', 'DTBO-12'})
+DEFERRED_BATCH = {
+    'DTBO-03': 'M1', 'DTBO-04': 'M1',
+    'DTBO-05': 'M2', 'DTBO-06': 'M2',
+    'DTBO-07': 'M3',
+    'DTBO-08': 'M4', 'DTBO-11': 'M4',
+    'DTBO-09': 'M5',
+    'DTBO-10': 'M6',
+}
+KERNEL_API = frozenset({
+    'validate', 'derive_rule_edges', 'build_graph', 'rule_edge_gaps',
+    'compare_rule_edges', 'action_ref_issues', 'state_transition_rules',
+    'normalize_transitions',
+})
+DELEGATING_FILES: Tuple[str, ...] = (
+    'meta/core/yaml_loader.py',
+    'meta/core/declaration_schema.py',
+    'meta/core/transition_engine.py',
+    'meta/tools/platform_check.py',
+    'meta/tools/transaction_meta_gate.py',
+    'meta/core/rule_ids.py',
+)
+APPROVAL_FIELDS = ('owner', 'reason', 'expires_on', 'approved_by', 'decision_ref')
+PLACEHOLDERS = ('', 'tbd', 'todo', 'pending', 'pending-human-review', '待定', '待确认')
+
+_BASELINE_SPEC = BaselineSpec(
+    path=BASELINE_REL, segments=RULES, owner='platform-governance',
+    spec_ref=SPEC_REF, require_approval=True)
+
+
+def _schema_rel(rec: Dict[str, Any]) -> str:
+    return 'meta/schemas/%s' % rec.get('filename')
+
+
+def _baseline_key(rule_id: str, rel: str, obj: str, field: str) -> str:
+    return '%s|%s|%s|%s' % (rule_id, rel, obj, field)
+
+
+def _parse_date(raw: Any) -> Optional[_dt.date]:
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        return _dt.date.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
+def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """读取治理声明并校验审批字段；配置缺失/非法由调用方按 exit 2 处理。"""
+    path = root / CONFIG_REL
+    data = runtime.load_yaml_file(path)
+    if not isinstance(data, dict):
+        raise ValueError('%s 根节点必须是 mapping' % CONFIG_REL)
+    if int(data.get('version') or 0) != 1:
+        raise ValueError('%s version 必须为 1' % CONFIG_REL)
+    state_machine = data.get('state_machine')
+    if not isinstance(state_machine, dict):
+        raise ValueError('%s 缺少 state_machine 段' % CONFIG_REL)
+    issues: List[Dict[str, Any]] = []
+    for list_key in ('legacy_edge_exemptions', 'legacy_rules_only_exemptions'):
+        entries = state_machine.get(list_key)
+        if not isinstance(entries, list):
+            raise ValueError('%s state_machine.%s 必须是列表' % (CONFIG_REL, list_key))
+        for index, entry in enumerate(entries):
+            paths = 'state_machine.%s[%d]' % (list_key, index)
+            if not isinstance(entry, dict):
+                issues.append(runtime.make_issue(
+                    'DTBO-CONFIG', '%s 条目必须是映射' % paths, file=CONFIG_REL,
+                    field=paths, fix_hint='改为含 %s 的映射' % '/'.join(APPROVAL_FIELDS),
+                    owner='platform-governance', spec_ref=SPEC_REF))
+                continue
+            problems = []
+            for key in APPROVAL_FIELDS:
+                value = entry.get(key)
+                if key == 'expires_on':
+                    if _parse_date(value) is None:
+                        problems.append('expires_on 缺失或非 ISO 日期')
+                elif not isinstance(value, str) or value.strip().lower() in PLACEHOLDERS:
+                    problems.append('%s 缺失或为占位值' % key)
+            object_id = entry.get('object') or entry.get('key')
+            if not object_id:
+                problems.append('缺 object/key')
+            expires = _parse_date(entry.get('expires_on'))
+            if expires is not None and expires < today:
+                problems.append('已过期（expires_on=%s）' % expires.isoformat())
+            if problems:
+                issues.append(runtime.make_issue(
+                    'DTBO-CONFIG', '%s 声明非法：%s' % (paths, '；'.join(problems)),
+                    file=CONFIG_REL, field=paths, object=str(object_id or ''),
+                    fix_hint='补齐 owner/reason/expires_on/approved_by/decision_ref 或移除过期声明',
+                    owner='platform-governance', spec_ref=SPEC_REF))
+    return data, issues
+
+
+def _exempted_objects(cfg: Dict[str, Any], list_key: str) -> Dict[str, Any]:
+    result: Dict[str, Any] = {}
+    for entry in (cfg.get('state_machine') or {}).get(list_key) or []:
+        if not isinstance(entry, dict):
+            continue
+        key = str(entry.get('object') or entry.get('key') or '')
+        if key:
+            result[key] = entry
+    return result
+
+
+def _check_dtbo01(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date) -> List[Dict[str, Any]]:
+    """DTBO-01：全对象 rules[state_transition] 边派生自 transitions（双轨零分叉）。"""
+    del today
+    issues: List[Dict[str, Any]] = []
+    edge_exemptions = _exempted_objects(cfg, 'legacy_edge_exemptions')
+    legacy_exemptions = _exempted_objects(cfg, 'legacy_rules_only_exemptions')
+    matched_edges: set = set()
+    matched_legacy: set = set()
+    for rec in index.all():
+        object_id = rec['object_id']
+        raw = rec.get('raw') or {}
+        if not raw.get('transitions') and not contract.state_transition_rules(raw):
+            continue
+        rel = _schema_rel(rec)
+        comparison = contract.compare_rule_edges(object_id, raw)
+        for edge in comparison['missing']:
+            field = 'transitions.%s:%s' % (edge['action'], edge['to_state'])
+            if object_id in edge_exemptions:
+                matched_edges.add(object_id)
+                continue
+            issues.append(runtime.make_issue(
+                'DTBO-01',
+                '%s transitions 边 %s %s → %s 未被 rules[state_transition] 覆盖（双轨分叉）' % (
+                    object_id, edge['action'], '/'.join(edge['from_states']), edge['to_state']),
+                check_id='DTBO-01', file=rel, object=object_id, field=field,
+                fix_hint='执行 python -m meta.tools.sync_transition_rules --write 派生缺失规则',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key('DTBO-01', rel, object_id, 'missing:' + field)))
+        for rule in comparison['extra']:
+            field = 'rules.%s' % (rule.get('id') or '?')
+            if object_id in edge_exemptions:
+                matched_edges.add(object_id)
+                continue
+            issues.append(runtime.make_issue(
+                'DTBO-01',
+                '%s 规则 %s 的边无法由 transitions 派生（rules-first 残留）' % (
+                    object_id, rule.get('id') or '?'),
+                check_id='DTBO-01', file=rel, object=object_id, field=field,
+                fix_hint='删除该规则或补齐 transitions 动作级声明后重新派生',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key('DTBO-01', rel, object_id, 'extra:' + field)))
+        for change in comparison['edge_changed']:
+            field = 'rules.%s:%s' % (change['action'], change['to_state'])
+            if object_id in edge_exemptions:
+                matched_edges.add(object_id)
+                continue
+            issues.append(runtime.make_issue(
+                'DTBO-01',
+                '%s 规则边 from_states 与 transitions 不一致：%s → %s（期望 %s / 实际 %s）' % (
+                    object_id, change['action'], change['to_state'],
+                    change['expected'], change['actual']),
+                check_id='DTBO-01', file=rel, object=object_id, field=field,
+                fix_hint='执行 sync_transition_rules --write 并人工确认 from_states',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key('DTBO-01', rel, object_id, 'changed:' + field)))
+        if comparison['legacy_rules_only']:
+            if object_id in legacy_exemptions:
+                matched_legacy.add(object_id)
+                continue
+            issues.append(runtime.make_issue(
+                'DTBO-01',
+                '%s 仅声明 legacy rules[state_transition] 而无顶层 transitions' % object_id,
+                check_id='DTBO-01', file=rel, object=object_id, field='transitions',
+                fix_hint='补齐顶层 transitions 动作级声明，或在治理声明登记带审批字段的豁免',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key('DTBO-01', rel, object_id, 'legacy-rules-only')))
+    for object_id, entry in edge_exemptions.items():
+        if object_id not in matched_edges:
+            issues.append(runtime.make_issue(
+                'DTBO-01', 'legacy_edge_exemptions 条目无命中（stale）：%s' % object_id,
+                severity='WARN', check_id='DTBO-01', file=CONFIG_REL, object=object_id,
+                field='state_machine.legacy_edge_exemptions',
+                fix_hint='删除失效豁免（M0 应为空）', owner='platform-governance',
+                spec_ref=SPEC_REF, status='warn',
+                baseline_key=_baseline_key('DTBO-01', CONFIG_REL, object_id, 'stale-edge')))
+    for object_id in legacy_exemptions:
+        if object_id not in matched_legacy:
+            issues.append(runtime.make_issue(
+                'DTBO-01', 'legacy_rules_only_exemptions 条目无命中（stale）：%s' % object_id,
+                severity='WARN', check_id='DTBO-01', file=CONFIG_REL, object=object_id,
+                field='state_machine.legacy_rules_only_exemptions',
+                fix_hint='删除失效豁免', owner='platform-governance', spec_ref=SPEC_REF,
+                status='warn',
+                baseline_key=_baseline_key('DTBO-01', CONFIG_REL, object_id, 'stale-legacy')))
+    return issues
+
+
+def _check_dtbo02(root: Path, index: SchemaIndex, cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """DTBO-02：state_machine_guard 不得保留 rules-first 分支，必须只消费统一状态图。"""
+    del index, cfg
+    rel = 'meta/core/state_machine_guard.py'
+    path = root / rel
+    issues: List[Dict[str, Any]] = []
+    if not path.exists():
+        return [runtime.make_issue(
+            'DTBO-02', '缺少状态迁移守卫文件 %s' % rel, check_id='DTBO-02', file=rel,
+            fix_hint='恢复 meta/core/state_machine_guard.py', owner='platform-governance',
+            spec_ref=SPEC_REF, baseline_key=_baseline_key('DTBO-02', rel, '-', 'missing-file'))]
+    try:
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+    except SyntaxError as exc:
+        return [runtime.make_issue(
+            'DTBO-02', 'state_machine_guard.py 语法错误: %s' % exc, check_id='DTBO-02',
+            file=rel, fix_hint='修正语法错误', owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key('DTBO-02', rel, '-', 'syntax'))]
+
+    functions = {node.name: node for node in ast.walk(tree)
+                 if isinstance(node, ast.FunctionDef)}
+    if '_state_rules' in functions:
+        issues.append(runtime.make_issue(
+            'DTBO-02', 'state_machine_guard 仍定义 rules-first 入口 _state_rules',
+            check_id='DTBO-02', file=rel, object='state_machine_guard',
+            field='_state_rules',
+            fix_hint='删除 _state_rules，迁移边只经统一状态图（build_state_graph）获取',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key('DTBO-02', rel, 'state_machine_guard', '_state_rules')))
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Attribute) and node.attr == 'rules'
+                and isinstance(node.value, ast.Name)
+                and node.value.id in ('meta_object', 'meta', 'obj')):
+            issues.append(runtime.make_issue(
+                'DTBO-02', 'state_machine_guard 直接读取元对象 .rules 作为迁移边来源（禁止）',
+                check_id='DTBO-02', file=rel, object='state_machine_guard',
+                field='rules', line=getattr(node, 'lineno', 0),
+                fix_hint='改为消费 state_machine_loader/build_state_graph 的统一状态图',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key('DTBO-02', rel, 'state_machine_guard', 'direct-rules')))
+            break
+    effective = functions.get('_effective_rules')
+    if effective is None or not any(
+            isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id == '_graph_rules' for node in ast.walk(effective)):
+        issues.append(runtime.make_issue(
+            'DTBO-02', '_effective_rules 未委派统一状态图 _graph_rules',
+            check_id='DTBO-02', file=rel, object='state_machine_guard',
+            field='_effective_rules',
+            fix_hint='_effective_rules 只返回 _graph_rules(meta_object, ...) 结果',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key('DTBO-02', rel, 'state_machine_guard', 'not-delegated')))
+    return issues
+
+
+def _kernel_calls(path: Path) -> Tuple[bool, set]:
+    """返回 (AST 解析成功, 调用到的内核 API 名集合)。"""
+    tree = ast.parse(path.read_text(encoding='utf-8'))
+    local_names: Dict[str, str] = {}
+    module_aliases: set = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == 'meta.core.state_machine_contract':
+            for alias in node.names:
+                local_names[alias.asname or alias.name] = alias.name
+        elif isinstance(node, ast.ImportFrom) and node.module == 'meta.core':
+            for alias in node.names:
+                if alias.name == 'state_machine_contract':
+                    module_aliases.add(alias.asname or alias.name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == 'meta.core.state_machine_contract':
+                    module_aliases.add(alias.asname or alias.name)
+    called = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Name) and func.id in local_names:
+            api = local_names[func.id]
+            if api in KERNEL_API:
+                called.add(api)
+        elif (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)
+              and func.value.id in module_aliases and func.attr in KERNEL_API):
+            called.add(func.attr)
+    return True, called
+
+
+def _check_dtbo12(root: Path, index: SchemaIndex, cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """DTBO-12：单一校验/派生/构建内核被全部调用方委派，且无重复实现。"""
+    del index, cfg
+    issues: List[Dict[str, Any]] = []
+    for rel in DELEGATING_FILES:
+        path = root / rel
+        if not path.exists():
+            issues.append(runtime.make_issue(
+                'DTBO-12', '委派调用方文件缺失: %s' % rel, check_id='DTBO-12', file=rel,
+                fix_hint='恢复该文件并委派 state_machine_contract', owner='platform-governance',
+                spec_ref=SPEC_REF, baseline_key=_baseline_key('DTBO-12', rel, '-', 'missing')))
+            continue
+        try:
+            _, called = _kernel_calls(path)
+        except SyntaxError as exc:
+            issues.append(runtime.make_issue(
+                'DTBO-12', '%s 语法错误: %s' % (rel, exc), check_id='DTBO-12', file=rel,
+                fix_hint='修正语法错误', owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key('DTBO-12', rel, '-', 'syntax')))
+            continue
+        if not called:
+            issues.append(runtime.make_issue(
+                'DTBO-12', '%s 未委派 state_machine_contract 内核（存在重复校验实现）' % rel,
+                check_id='DTBO-12', file=rel, field='state_machine_contract',
+                fix_hint='改为调用 state_machine_contract 的 validate/derive/build 等公开 API',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key('DTBO-12', rel, '-', 'non-delegated')))
+
+    # 重复实现扫描：内核之外不得再定义状态机派生/校验函数
+    forbidden_defs = {'derive_rule_edges', 'validate_state_machine'}
+    for base in ('meta/core', 'meta/tools'):
+        directory = root / base
+        if not directory.exists():
+            continue
+        for path in sorted(directory.glob('*.py')):
+            if path.name == 'state_machine_contract.py':
+                continue
+            rel = '%s/%s' % (base, path.name)
+            try:
+                tree = ast.parse(path.read_text(encoding='utf-8'))
+            except SyntaxError:
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.FunctionDef) or node.name not in forbidden_defs:
+                    continue
+                issues.append(runtime.make_issue(
+                    'DTBO-12', '%s 定义了重复状态机实现 %s（必须委派内核）' % (rel, node.name),
+                    check_id='DTBO-12', file=rel, field=node.name,
+                    line=getattr(node, 'lineno', 0),
+                    fix_hint='删除重复实现，改为调用 meta.core.state_machine_contract',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key(
+                        'DTBO-12', rel, '-', 'dup:' + node.name)))
+    return issues
+
+
+_CHECKERS = {
+    'DTBO-01': _check_dtbo01,
+    'DTBO-02': _check_dtbo02,
+    'DTBO-12': _check_dtbo12,
+}
+
+
+def run_gate(
+        root: Path,
+        *,
+        changed_only: bool = False,
+        base: str = 'HEAD',
+        checks: Optional[Sequence[str]] = None,
+        strict: bool = False,
+        today: Optional[_dt.date] = None,
+) -> Dict[str, Any]:
+    today = today or _dt.date.today()
+    root = Path(root)
+    cfg, config_issues = _load_config(root, today)
+    index = SchemaIndex(root)
+    explicit = [str(item).strip() for item in (checks or []) if str(item).strip()]
+    unknown = [item for item in explicit if item not in RULES]
+    if unknown:
+        raise ValueError('未知检查 ID: %s（允许 DTBO-01..DTBO-12）' % ','.join(unknown))
+    selected = explicit or list(RULES)
+    baselines = load_baselines(root, _BASELINE_SPEC)
+    entries_by_seg = {segment: list(baselines.get(segment) or []) for segment in RULES}
+    matched_by_seg: Dict[str, set] = {segment: set() for segment in RULES}
+
+    changed = runtime.changed_files(root, base) if changed_only else None
+    checks_report: Dict[str, Dict[str, Any]] = {}
+    all_issues: List[Dict[str, Any]] = []
+    extra_issues: List[Dict[str, Any]] = list(config_issues)
+    extra_issues.extend(baseline_meta_issues(baselines, spec=_BASELINE_SPEC, today=today))
+    growth_issues, growth_status = baseline_growth_issues(
+        root, _BASELINE_SPEC, base, baselines, today=today)
+    extra_issues.extend(growth_issues)
+    stale_issues: List[Dict[str, Any]] = []
+    skipped_checks: List[str] = []
+    not_run_checks: List[str] = []
+
+    for rule_id in selected:
+        if rule_id not in IMPLEMENTED or rule_id not in _CHECKERS:
+            batch = DEFERRED_BATCH.get(rule_id, '后续批次')
+            reason = '规则尚未实现（计划批次 %s）' % batch
+            if explicit:
+                checks_report[rule_id] = {
+                    'status': 'not_run', 'errors': 0, 'warnings': 0, 'baselines': 0,
+                    'reason': reason}
+                not_run_checks.append(rule_id)
+            else:
+                checks_report[rule_id] = {
+                    'status': 'skipped', 'errors': 0, 'warnings': 0, 'baselines': 0,
+                    'reason': reason}
+                skipped_checks.append(rule_id)
+            continue
+        raw_issues = _CHECKERS[rule_id](root, index, cfg, today) if rule_id == 'DTBO-01' \
+            else _CHECKERS[rule_id](root, index, cfg)
+        if changed_only:
+            raw_issues = runtime.filter_changed(raw_issues, changed)
+        flagged, matched = apply_baseline(raw_issues, entries_by_seg.get(rule_id, []))
+        matched_by_seg[rule_id].update(matched)
+        all_issues.extend(flagged)
+        non_baseline = [item for item in flagged if not item.get('baseline_hit')]
+        errors = sum(1 for item in non_baseline if item.get('severity') == 'ERROR')
+        warnings = sum(1 for item in non_baseline if item.get('severity') == 'WARN')
+        baselines_hit = sum(1 for item in flagged if item.get('baseline_hit'))
+        checks_report[rule_id] = {
+            'status': 'fail' if errors else 'pass',
+            'errors': errors, 'warnings': warnings, 'baselines': baselines_hit,
+        }
+        stale_issues.extend(stale_baseline_issues(
+            entries_by_seg.get(rule_id, []), matched_by_seg.get(rule_id, set()),
+            spec=_BASELINE_SPEC, segment=rule_id, strict=strict))
+    extra_issues.extend(stale_issues)
+    all_issues_for_count = list(all_issues) + list(extra_issues)
+    errors_total = sum(1 for item in all_issues_for_count
+                       if item.get('severity') == 'ERROR' and not item.get('baseline_hit'))
+    warnings_total = sum(1 for item in all_issues_for_count
+                         if item.get('severity') == 'WARN' and not item.get('baseline_hit'))
+    baselines_total = sum(1 for item in all_issues if item.get('baseline_hit'))
+    stale_total = len(stale_issues)
+    strict_blocked = bool(strict and skipped_checks)
+    ok = (errors_total == 0) and (not not_run_checks) and (not strict_blocked)
+    return {
+        'version': runtime.CONTRACT_VERSION,
+        'tool': 'domain_tx_bo_gate',
+        'ok': ok,
+        'root': str(root),
+        'strict': bool(strict),
+        'changed_only': bool(changed_only),
+        'checks': checks_report,
+        'issues': all_issues_for_count,
+        'summary': {
+            'errors': errors_total,
+            'warnings': warnings_total,
+            'baselines': baselines_total,
+            'stale': stale_total,
+            'skipped': len(skipped_checks) + len(not_run_checks),
+        },
+        'strict_blocked': strict_blocked,
+        'skipped_checks': skipped_checks + not_run_checks,
+        'evaluation_scope': {
+            'selected_rules': selected,
+            'implemented_rules': sorted(IMPLEMENTED),
+            'objects_indexed': len(index.all()),
+            'base': base,
+            'base_check': growth_status.get('status'),
+        },
+    }
+
+
+def _print_report(report: Dict[str, Any]) -> None:
+    mark = 'OK' if report.get('ok') else 'FAIL'
+    print('[%s] %s' % (mark, report.get('tool')))
+    for rule_id, check in (report.get('checks') or {}).items():
+        line = '  [%s] %s' % (str(check.get('status')).upper(), rule_id)
+        if check.get('reason'):
+            line += ' (%s)' % check['reason']
+        elif check.get('status') != 'pass':
+            line += ' errors=%d warnings=%d' % (
+                check.get('errors', 0), check.get('warnings', 0))
+        print(line)
+    for issue in report.get('issues') or []:
+        if issue.get('baseline_hit') or issue.get('severity') == 'INFO':
+            continue
+        print('    - [%s] %s: %s | fix: %s' % (
+            issue.get('rule_id'), issue.get('file') or '-',
+            issue.get('message'), issue.get('fix_hint')))
+
+
+def _emit_baseline(report: Dict[str, Any], today: _dt.date) -> str:
+    """输出可粘贴到基线文件的草稿（仅当前未命中基线的违规）。"""
+    entries: Dict[str, List[Dict[str, Any]]] = {rule_id: [] for rule_id in RULES}
+    for issue in report.get('issues') or []:
+        if issue.get('baseline_hit') or issue.get('severity') != 'ERROR':
+            continue
+        if issue.get('check_id') == 'BASELINE':
+            continue
+        rule_id = str(issue.get('rule_id') or '')
+        if rule_id not in entries:
+            continue
+        entries[rule_id].append({
+            'key': issue.get('baseline_key') or '',
+            'owner': issue.get('owner') or 'platform-governance',
+            'reason': issue.get('message') or '',
+            'expires_on': (today + _dt.timedelta(days=90)).isoformat(),
+            'approved_by': 'pending-human-review',
+            'decision_ref': 'pending-human-review',
+        })
+    lines = ['# 领域事务/业务流程级 BO 层历史冻结基线（DTBO）草稿', 'version: 1']
+    for rule_id in RULES:
+        if entries[rule_id]:
+            lines.append('%s:' % rule_id)
+            for entry in entries[rule_id]:
+                lines.append('  - key: %s' % json.dumps(entry['key'], ensure_ascii=False))
+                for key in ('owner', 'reason', 'expires_on', 'approved_by', 'decision_ref'):
+                    lines.append('    %s: %s' % (key, entry[key]))
+        else:
+            lines.append('%s: []' % rule_id)
+    return '\n'.join(lines) + '\n'
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description='领域事务/业务流程级 BO 层单一事实门禁（DTBO）')
+    parser.add_argument('--root', default='')
+    parser.add_argument('--changed-only', action='store_true')
+    parser.add_argument('--base', default='HEAD')
+    parser.add_argument('--check', default='', help='逗号分隔检查 ID（DTBO-01..DTBO-12）')
+    parser.add_argument('--strict', action='store_true')
+    parser.add_argument('--json', nargs='?', const='-', default='')
+    parser.add_argument('--emit-baseline', action='store_true')
+    args = parser.parse_args(argv)
+    checks = [item.strip() for item in args.check.split(',') if item.strip()] or None
+    root = Path(args.root).resolve() if args.root else runtime.default_root()
+    try:
+        report = run_gate(root, changed_only=args.changed_only, base=args.base,
+                          checks=checks, strict=args.strict)
+    except Exception as exc:  # noqa: BLE001 - 配置/运行异常固定 exit 2
+        print('domain_tx_bo_gate 运行异常: %s' % exc, file=sys.stderr)
+        return 2
+    if args.emit_baseline:
+        print(_emit_baseline(report, _dt.date.today()))
+        return 0
+    if args.json:
+        runtime.emit_report(report, args.json)
+    else:
+        _print_report(report)
+    return runtime.report_exit_code(report)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

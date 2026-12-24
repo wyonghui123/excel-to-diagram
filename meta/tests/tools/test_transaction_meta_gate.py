@@ -58,7 +58,7 @@ def _schema(
     for field in fields:
         lines.append('  - {id: %s}' % field)
     if transitions:
-        lines += ['transitions:', '  - {from: id, to: status}']
+        lines += ['transitions:', '  - {action: submit, from: draft, to: submitted}']
     if audit:
         lines += ['audit:', '  enabled: true']
     if deletion:

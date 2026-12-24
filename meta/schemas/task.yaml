@@ -895,6 +895,30 @@ rules:
     action_ref: task:replay
     triggers: [before_update]
     description: 人工干预后重放
+  - id: task_ready_to_done
+    name: task_ready_to_done → done
+    type: state_transition
+    action_ref: task:task_ready_to_done
+    state_field: status
+    from_states:
+    - ready
+    to_state: done
+    triggers:
+    - before_update
+    ui_hints:
+      label: task_ready_to_done
+  - id: task_claimed_to_done
+    name: task_claimed_to_done → done
+    type: state_transition
+    action_ref: task:task_claimed_to_done
+    state_field: status
+    from_states:
+    - claimed
+    to_state: done
+    triggers:
+    - before_update
+    ui_hints:
+      label: task_claimed_to_done
 
 # [P2-6 2026-12-05] 附件目标声明式白名单：作业任务允许挂接照片/签名证据
 attachment:

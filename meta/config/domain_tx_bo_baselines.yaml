@@ -1,0 +1,15 @@
+# 领域事务/业务流程级 BO 层历史冻结基线（DTBO）
+# 只减不增：新增基线项需人工审批（owner/reason/expires_on/approved_by/decision_ref）
+version: 1
+DTBO-01: []
+DTBO-02: []
+DTBO-03: []
+DTBO-04: []
+DTBO-05: []
+DTBO-06: []
+DTBO-07: []
+DTBO-08: []
+DTBO-09: []
+DTBO-10: []
+DTBO-11: []
+DTBO-12: []

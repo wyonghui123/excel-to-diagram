@@ -1,0 +1,26 @@
+# 领域事务/业务流程级 BO 层单一事实治理声明（DTBO，spec-domain-transaction-bo-ssot）
+# 唯一真源：所有声明/豁免必须带审批字段；历史未迁移项只进 domain_tx_bo_baselines.yaml（只减不增）
+version: 1
+spec: docs/specs/spec-domain-transaction-bo-ssot-2026-12-24.md
+
+state_machine:
+  # 存量双轨分叉白名单（DTBO-01）：M0 起必须为空；新增只能在基线（只减不增）
+  legacy_edge_exemptions: []
+  # 仅有 legacy rules、无 transitions 的 status 对象（迁移期登记）
+  legacy_rules_only_exemptions: []
+  # 存量代码状态常量白名单（DTBO-04，M1 清理）
+  state_constant_exemptions: []
+  # states 目录缺失豁免（DTBO-03，M1 清理）
+  states_missing_exemptions: []
+
+reversal: {}
+doc_flow: {}
+approval: {}
+pipeline:
+  pending_services: []
+business_invariants:
+  declared_exemptions: []
+field_policy:
+  overlap_override: []
+confirmation:
+  legacy_services: []

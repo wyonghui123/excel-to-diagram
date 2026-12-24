@@ -62,8 +62,16 @@ def _is_state_transition(rule: Any) -> bool:
     return _rule_type_value(rule) == as_text(RuleType.STATE_TRANSITION.value)
 
 
-def _state_rules(meta_object: Any) -> List[Any]:
-    return [r for r in getattr(meta_object, 'rules', None) or [] if _is_state_transition(r)]
+def _declared_state_fields(meta_object: Any) -> List[str]:
+    """对象声明的状态字段名（仅用于定位状态图，不作为迁移边来源）。"""
+    fields: List[str] = []
+    for rule in getattr(meta_object, 'rules', None) or []:
+        if not _is_state_transition(rule):
+            continue
+        field = as_text(getattr(rule, 'state_field', '')).strip() or DEFAULT_STATE_FIELD
+        if field not in fields:
+            fields.append(field)
+    return fields
 
 
 class _GraphRule:
@@ -79,41 +87,39 @@ class _GraphRule:
         self.id = rule_id
 
 
-def _graph_rules(meta_object: Any) -> List[Any]:
-    """无 rules 声明时从统一状态图（transitions）派生只读规则视图。"""
+def _graph_rules(meta_object: Any, state_fields: List[str]) -> List[Any]:
+    """从统一状态图（build_state_graph）派生只读规则视图；不再直读 rules 边。"""
     object_id = as_text(getattr(meta_object, 'id', ''))
     if not object_id:
         return []
-    try:
-        from meta.core.state_machine_loader import get_state_machine
-        machine = get_state_machine(object_id)
-    except Exception:  # noqa: BLE001
-        return []
-    if machine is None:
-        return []
-    return [
-        _GraphRule(machine.state_field, getattr(rule, 'from_states', ()),
-                   getattr(rule, 'to_state', ''),
-                   str(getattr(rule, 'action', '') or ''))
-        for rule in machine.rules
-    ]
+    from meta.core.state_machine_loader import get_state_machine
+
+    result: List[Any] = []
+    for state_field in state_fields or [DEFAULT_STATE_FIELD]:
+        try:
+            machine = get_state_machine(object_id, state_field)
+        except Exception:  # noqa: BLE001
+            continue
+        if machine is None:
+            continue
+        result.extend(
+            _GraphRule(machine.state_field, getattr(rule, 'from_states', ()),
+                       getattr(rule, 'to_state', ''),
+                       str(getattr(rule, 'action', '') or ''))
+            for rule in machine.rules
+        )
+    return result
 
 
 def _effective_rules(meta_object: Any) -> List[Any]:
-    rules = _state_rules(meta_object)
-    if rules:
-        return rules
-    return _graph_rules(meta_object)
+    """迁移边唯一来源 = 统一状态图（transitions 真源，legacy rules 仅图内只读兜底）。"""
+    fields = _declared_state_fields(meta_object)
+    return _graph_rules(meta_object, fields or [DEFAULT_STATE_FIELD])
 
 
 def resolve_state_fields(meta_object: Any) -> List[str]:
     """对象声明的状态字段（去重保序）；无声明时回落 status。"""
-    fields: List[str] = []
-    for rule in _effective_rules(meta_object):
-        field = as_text(getattr(rule, 'state_field', '')).strip()
-        if field and field not in fields:
-            fields.append(field)
-    return fields or [DEFAULT_STATE_FIELD]
+    return _declared_state_fields(meta_object) or [DEFAULT_STATE_FIELD]
 
 
 def _object_label(meta_object: Any) -> str:

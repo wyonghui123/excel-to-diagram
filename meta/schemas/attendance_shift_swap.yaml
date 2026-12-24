@@ -901,6 +901,18 @@ rules:
       label: 取消
       icon: cancel
       confirm_message: "审批中取消将直接关闭该申请；已生效的换班不可取消，确定要取消吗？"
+  - id: submit_open_attendance_shift_swap
+    name: submit_open → pending_approval
+    type: state_transition
+    action_ref: attendance_shift_swap:submit
+    state_field: status
+    from_states:
+    - draft
+    to_state: pending_approval
+    triggers:
+    - before_update
+    ui_hints:
+      label: submit_open
 
 action_runtime:
   - action_ref: attendance_shift_swap.submit

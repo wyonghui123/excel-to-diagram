@@ -104,7 +104,7 @@ def test_same_status_is_skipped():
 class _TaskMachineStub:
     """无 YAML state_transition 规则、但 requires_state_machine=True 的回落对象。"""
 
-    id = 'task'
+    id = 'task_fallback_stub'
     name = '任务'
     rules = []
 

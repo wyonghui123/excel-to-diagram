@@ -96,37 +96,32 @@ def _delegated_tbg01_issues(root: Path, rec: Dict[str, Any]) -> List[Dict[str, A
                     baseline_key='TBG-01|%s|%s|delegated-state' % (rel, obj)))
     except Exception:  # noqa: BLE001 - 导入异常不阻断其它检查
         pass
-    # 顶层 transitions 的 from/to 成员校验（yaml_loader._validate_state_declarations
-    # 当前只覆盖 rules.state_transition，顶层 transitions 在此按同一 states 目录口径复核）
-    states = {str(s.get('code')) for s in (raw_doc.get('states') or [])
-              if isinstance(s, dict) and s.get('code') is not None}
-    if states and isinstance(raw_doc.get('transitions'), list):
-        for idx, trans in enumerate(raw_doc.get('transitions') or []):
-            if not isinstance(trans, dict):
+    # 顶层 transitions 成员/结构校验（委派 state_machine_contract 统一内核）
+    try:
+        from meta.core.state_machine_contract import validate as validate_state_machine
+        seen_fields = {str(item.get('field') or '') for item in found}
+        for sm_issue in validate_state_machine(obj, raw_doc, strict=False):
+            if sm_issue.severity != 'error':
                 continue
-            from_raw = trans.get('from')
-            from_values = from_raw if isinstance(from_raw, list) else [from_raw]
-            to_raw = trans.get('to')
-            to_values = to_raw if isinstance(to_raw, list) else [to_raw]
-            unknown = []
-            for value in list(from_values) + list(to_values):
-                if value is None:
-                    continue
-                text = str(value)
-                if text in ('', '*'):
-                    continue
-                if text not in states:
-                    unknown.append(text)
-            if unknown:
-                found.append(runtime.make_issue(
-                    'TBG-01', '状态机声明校验（委派 yaml_loader 口径）：transitions[%d] 引用未声明状态 %s' % (
-                        idx, ','.join(sorted(set(unknown)))),
-                    check_id='TBG-01', file=rel, object=obj,
-                    field='transitions[%d]' % idx,
-                    fix_hint='修正 %s transitions[%d] 的 from/to，使其落在 states 目录内' % (
-                        rel, idx),
-                    owner='platform-governance', spec_ref=_SPEC,
-                    baseline_key='TBG-01|%s|%s|delegated-transition-%d' % (rel, obj, idx)))
+            field = str(sm_issue.field or '')
+            if field != 'transitions' and not field.startswith('transitions['):
+                continue
+            if field in seen_fields:
+                continue
+            seen_fields.add(field)
+            found.append(runtime.make_issue(
+                'TBG-01', '状态机声明校验（委派 state_machine_contract）：%s' % sm_issue.message,
+                check_id='TBG-01', file=rel, object=obj, field=field,
+                fix_hint=sm_issue.fix_hint or '修正 %s 的 states/transitions 声明' % rel,
+                owner='platform-governance', spec_ref=_SPEC,
+                baseline_key='TBG-01|%s|%s|delegated-transition-%s' % (rel, obj, field)))
+    except Exception as exc:  # noqa: BLE001
+        found.append(runtime.make_issue(
+            'TBG-01', '状态机声明校验器执行失败：%s' % exc, check_id='TBG-01',
+            file=rel, object=obj, field='states/transitions',
+            fix_hint='修复 meta/core/state_machine_contract.py 导入/执行异常',
+            owner='platform-governance', spec_ref=_SPEC,
+            baseline_key='TBG-01|%s|%s|delegated-sm-exc' % (rel, obj)))
     return found
 
 

@@ -390,7 +390,7 @@ fields:
 
 states:
   - {code: active, label: 启用, category: initial, seq: 1}
-  - {code: inactive, label: 停用, category: terminal, seq: 2}
+  - {code: inactive, label: 停用, category: normal, seq: 2}
 
 transitions:
   - action: activate

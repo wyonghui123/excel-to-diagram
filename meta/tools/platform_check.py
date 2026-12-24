@@ -340,8 +340,14 @@ def collect_schema() -> List[Dict[str, str]]:
 
 
 def collect_state_single_source_errors() -> List[Dict[str, str]]:
-    """[EX-01] 费控对象状态声明单源：声明 transitions 后禁止并存 rules[state_transition]。"""
+    """[EX-01] 费控对象状态声明单源登记：成员校验委派 state_machine_contract。
+
+    费控域策略（白名单登记）：已声明 transitions 的费控对象不并存
+    rules[state_transition]（该域以 transitions 为唯一迁移声明）。
+    """
     import yaml as _yaml
+
+    from meta.core.state_machine_contract import validate as validate_state_machine
 
     issues: List[Dict[str, str]] = []
     schema_dir = Path(__file__).resolve().parents[1] / 'schemas'
@@ -353,32 +359,27 @@ def collect_state_single_source_errors() -> List[Dict[str, str]]:
             continue
         if not isinstance(doc, dict):
             continue
+        object_id = str(doc.get('id') or path.stem)
         rules = [r for r in (doc.get('rules') or [])
                  if isinstance(r, dict)
                  and str(r.get('type') or r.get('rule_type') or '') == 'state_transition']
         transitions = doc.get('transitions') or []
         if transitions and rules:
             issues.append(_issue(
-                'schema', ERROR, doc.get('id') or path.stem,
+                'schema', ERROR, object_id,
                 'rules[state_transition]',
                 '已声明 transitions 的费控对象禁止并存 rules[state_transition]（双重声明）',
                 '删除 rules[state_transition]，以 transitions 为唯一迁移声明'))
-        if transitions:
-            states = doc.get('states') or []
-            codes = {str(item.get('code')) for item in states
-                     if isinstance(item, dict) and item.get('code')}
-            for transition in transitions:
-                if not isinstance(transition, dict):
-                    continue
-                targets = [transition.get('to')] + list(
-                    transition.get('from') or [] if isinstance(transition.get('from'), list)
-                    else [transition.get('from')])
-                missing = [str(t) for t in targets if t and str(t) not in codes]
-                if missing:
-                    issues.append(_issue(
-                        'schema', ERROR, doc.get('id') or path.stem,
-                        'transitions.%s' % transition.get('action'),
-                        '状态未在 states 目录声明: %s' % missing))
+        if not transitions:
+            continue
+        for sm_issue in validate_state_machine(object_id, doc, strict=False):
+            if sm_issue.reason not in (
+                    'unknown_from_state', 'unknown_to_state', 'invalid_transitions_shape',
+                    'duplicate_transition_edge', 'terminal_has_outgoing', 'unknown_state_field'):
+                continue
+            issues.append(_issue(
+                'schema', ERROR, object_id, 'transitions',
+                sm_issue.message, sm_issue.fix_hint))
     return issues
 
 
@@ -559,20 +560,12 @@ def _schema_documents() -> List[Dict[str, Any]]:
 
 
 def _state_transition_rules(documents=None) -> List[Dict[str, Any]]:
-    """返回声明了 `state_transition` 的 BO [{object, rules}]。
+    """返回声明了 `state_transition` 的 BO [{object, rules}]（委派内核筛选口径）。"""
+    from meta.core.state_machine_contract import state_transition_rules
 
-    只取 ``state_field == status`` 的规则：顶层 `transitions:` 目前只描述
-    status（delivery 口径），enabled / is_active / usage_status 不适用。
-    """
     result: List[Dict[str, Any]] = []
     for data in (documents if documents is not None else _schema_documents()):
-        rules = [
-            raw for raw in (data.get('rules') or [])
-            if isinstance(raw, dict)
-            and str(raw.get('type') or raw.get('rule_type') or '').lower()
-            == 'state_transition'
-            and str(raw.get('state_field') or 'status') == 'status'
-        ]
+        rules = [dict(raw) for raw in state_transition_rules(data, state_field='status')]
         if rules:
             result.append({'object': str(data['id']), 'rules': rules})
     return result
@@ -612,46 +605,10 @@ def _field_ids(documents=None) -> Dict[str, List[str]]:
 
 def _missing_edges(rule: Dict[str, Any], transitions,
                    object_id: str = '') -> List[str]:
-    """返回 rule 中无法由 transitions 派生的 (from, action→to) 描述。
+    """返回 rule 中无法由 transitions 派生的 (from, action→to) 描述（委派内核）。"""
+    from meta.core.state_machine_contract import rule_edge_gaps
 
-    对齐口径有三种：transition.action 等于 action_ref 的动词 / 全名；
-    transition.permission 等于 action_ref（当规则复用一个权限码给多个动作时，
-    如 engineering_change 的 submit / cancel 共用 `:create`）；
-    规则未声明 action_ref 时（内部迁移），transition.action 等于规则 id
-    或其去掉 `<object_id>` 后缀的动词（如 `task_pending_to_ready` → `pending_to_ready`）。
-    """
-    action_ref = str(rule.get('action_ref') or '').strip()
-    verb = action_ref.split(':')[-1] if action_ref else ''
-    rule_id = str(rule.get('id') or '')
-    to_state = str(rule.get('to_state') or '')
-    from_states = [str(state) for state in (rule.get('from_states') or [])]
-
-    if not from_states:
-        return ['规则无 from_states（通配边无法用 transitions 表达）']
-
-    actions = {verb, action_ref} if action_ref else set()
-    if rule_id:
-        actions.add(rule_id)
-        suffix = '_' + object_id if object_id else ''
-        if suffix and rule_id.endswith(suffix):
-            actions.add(rule_id[:-len(suffix)])
-    actions.discard('')
-
-    if not actions:
-        return ['规则未声明 action_ref 且无 id（无法对齐 transitions）']
-
-    missing: List[str] = []
-    for from_state in from_states:
-        found = any(
-            transition.to_state == to_state
-            and from_state in transition.from_states
-            and (transition.action in actions
-                 or (action_ref and (transition.permission or '') == action_ref))
-            for transition in transitions)
-        if not found:
-            missing.append('{0} --{1}--> {2}'.format(from_state, verb or rule_id or '?',
-                                                       to_state))
-    return missing
+    return rule_edge_gaps(rule, transitions, object_id)
 
 
 def collect_transitions() -> List[Dict[str, str]]:
