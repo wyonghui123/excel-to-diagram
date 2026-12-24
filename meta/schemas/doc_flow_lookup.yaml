@@ -17,7 +17,7 @@ display_name_field: lookup_code
 semantics:
   meaning: 单据流映射码表
   category: business_config
-  business_key: [tenant_id, lookup_code, source_value]
+  business_key: [lookup_code, source_value]
   aliases:
     - 单据流码表
     - doc flow lookup

@@ -17,7 +17,7 @@ display_name_field: rule_id
 semantics:
   meaning: 单据流规则版本快照
   category: business_config
-  business_key: [tenant_id, rule_id, version_no]
+  business_key: [rule_id, version_no]
   aliases:
     - 单据流规则版本
     - doc flow rule revision

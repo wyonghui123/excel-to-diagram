@@ -24,7 +24,7 @@ hierarchy:
 semantics:
   meaning: 业务伙伴的可扩展属性值
   category: core_entity
-  business_key: [tenant_id, party_id, attribute_id, seq]
+  business_key: [party_id, attribute_id, seq]
   aliases:
     - 业务伙伴属性值
     - Party Attribute Value

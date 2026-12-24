@@ -44,7 +44,7 @@ audit:
 # ────────────────────────────────────────────
 semantics:
   meaning: 枚举类型的具体值项
-  business_key: true
+  business_key: [enum_type_id, code]
   display_name: true
   category: meta_object
   aliases:

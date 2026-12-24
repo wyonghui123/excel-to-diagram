@@ -87,6 +87,7 @@ fields:
     description: 来源集成连接
     semantics:
       meaning: 集成连接引用
+      business_key: true
       display:
         type: association
         target_type: integration_connection

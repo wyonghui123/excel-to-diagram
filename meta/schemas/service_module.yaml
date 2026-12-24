@@ -83,7 +83,7 @@ cascade_select:
   filter_by: service_module_id
 semantics:
   meaning: 独立的服务模块
-  business_key: true
+  business_key: [code]
   display_name: true
   category: core_entity
   hierarchy_level: 5

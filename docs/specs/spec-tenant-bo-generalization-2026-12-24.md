@@ -1,7 +1,7 @@
 # Spec：租户防线通用化到全部 BO 类型 + 身份声明单一事实审视
 
-> 状态：已实施（2026-12-24）
-> 范围：MDL-06 去 `master_data_profile` 门槛（覆盖全部租户表 BO 类型）、顶层 `semantics.business_key` 声明形状 fail-closed、存量声明修复/审计例外、非主数据 BO（单据/行/配置）隔离矩阵测试
+> 状态：已实施（2026-12-24；含 §6 遗留治理 L1/L2a/L3a/L3b）
+> 范围：MDL-06 去 `master_data_profile` 门槛（覆盖全部租户表 BO 类型）、顶层 `semantics.business_key` 声明形状 fail-closed、存量声明修复/审计例外、非主数据 BO（单据/行/配置）隔离矩阵测试；遗留治理：平台声明形状、真漂移、top-only ratchet、EnrichmentEngine 租户缓存隔离、取号/doc_flow 双租户矩阵
 > 上游：`spec-tenant-defense-hardening-2026-12-23.md`（WP1–WP6）、`spec-business-key-identity-2026-11-20/spec.md`
 > 不在范围：租户隔离运行期逻辑（WP1–WP6 已完成，不回退）、字段级/顶层业务键 165 处存量漂移的批量改写
 
@@ -113,4 +113,48 @@ python d:/filework/test.py --file meta/tests/service/tenant/test_tenant_guard_st
 - [x] WP-G2 存量声明修复 + DDL 重生：product `[code]`；customer_credit_profile 对齐 `[customer_account_id, scope_key]`；contract_obligations / contract_revisions / grir_accrual_lines / sla_coverages 补唯一索引；`sync_schema --generate` 重生 sqlite/pg 快照
 - [x] WP-G3 测试补齐：`meta/tests/core/test_tenant_declarations_wp4.py`（8 passed）、`meta/tests/service/tenant/test_tenant_bo_isolation_matrix.py`（4 passed）、`test_tenant_isolation_matrix.py`（7 passed）
 - [x] 验证：`masterdata_lint --rule MDL-05,MDL-06,MDL-07` OK；`sync_schema --check --against snapshot --tracked-only` OK（LINT-1–LINT-10 全绿）
-- 后续：platform 表 `business_object.yaml` 的 `business_key: true` 形状修复；顶层/字段级 165 处漂移按域分批收口（其余 BO 服务级不变量：取号、文档流、缓存租户键在服务层测试另立批次）
+- 后续：见 §6 遗留治理已收口 L1/L2a/L3a/L3b；剩余 L2b（top-only 106 张分域收敛）按域后置批次。
+
+---
+
+## 6. 遗留治理（v2，2026-12-24）
+
+### 6.1 L1 平台声明形状修复 + 全局形状规则
+
+- `meta/masterdata/lint_rules/declarations.py` MDL-06 形状校验扩展到全部非视图表（不分 tenancy）：非空声明必须为非空 `list[str]`、字段真实存在、非 virtual、不得包含 `tenant_id`（租户作用域为隐式维度）。
+- 修复 7 张 platform 表布尔声明：business_object / domain / service_module / sub_domain → `[code]`；enum_type → `[id]`；enum_value → `[enum_type_id, code]`；version → `[product_id, name]`（与字段级/conflict_key 的运行时唯一组一致）。
+- 同步清理 11 张租户表顶层键中的 `tenant_id`：attribute_definition、attribute_scope、batch_attribute_values、doc_flow_lookup、doc_flow_rule、doc_flow_rule_revision、extension_package_installations、governance_change_request_targets、package_deployments、party_attribute_values、seed_deployments。
+
+### 6.2 L2a 真漂移修复 + top-only ratchet + field-only 核查
+
+- 真漂移 3 处对齐（声明层与运行期 resolver 同键）：
+  - device_event：connection_id 补字段级 `business_key: true`，运行期键 = `(event_id, connection_id)`，与顶层 `[connection_id, event_id]` / DDL 唯一一致；
+  - measuring_point：object_type、object_id 补字段级 `business_key: true`，运行期键与顶层 `[object_type, object_id, code]` / DDL 一致；
+  - type_definition：顶层去 `tenant_id` → `[scope_bo, level, code]`；scope_bo、level 补字段级 `business_key: true`。
+- top-only ratchet：新增基线 `meta/schemas/.business_key_top_only_baseline.json`（version/files，共 106 条；已排除 6 张 `MDL06_EXCEPTIONS` 审计例外）。MDL-06 对“仅顶层 business_key、无运行期来源（字段级/alternative_keys/conflict_key）”的租户表：不在基线 → ERROR；基线条目已不再 top-only/已移除 → stale ERROR（基线只减不增）。
+- field-only 3 张核查结论（不算 DDL 缺口）：
+  - attendance_shift_patterns：`code` 由 `uq_attendance_shift_pattern_group_code(tenant_id, group_id, code)` 兜底、`anchor_date` 由 `(tenant_id, anchor_date)` 兜底 —— 实际是多独立唯一键而非组合键；
+  - payroll_result_batches：`code` 与 `(source_system, source_batch_no)` 各有租户内唯一索引 —— 同上，多独立唯一键；
+  - attendance_shift_swaps：`work_date` 为排班日期过滤/审计标记（无 DB 唯一约束，业务并发由审批/服务层校验）—— 无需补 DDL。
+  - 残留治理点：多字段 `field.semantics.business_key` 被运行期 resolver 视为组合键，上述 2 张（多独立键）存在语义歧义，后续批次拆为 `alternative_keys` 或显式组合键，不在本批改动。
+
+### 6.3 L3a EnrichmentEngine 租户隔离（A 级风险修复）
+
+- `meta/core/enrichment_engine.py`：
+  - 缓存桶键统一加租户前缀 `t{tid}:`（`_tenant_cache_prefix`/`_bucket_key`，覆盖 `_cache_bucket` 与 join-batch 直接读取 `_record_cache` 的位置）；跨租户不再复用显示名/引用记录缓存；
+  - 全部原始 SQL 对租户表追加 `tenant_condition(table)` 谓词（`_tenant_scope_parts`：仅 `is_tenant_scoped(table)` 才追加，平台/豁免/共享表不加谓词）：`_resolve_simple`、`_resolve_simple_batch`、`_resolve_join_path`、`_resolve_join_path_batch`、`enrich_fk_display_names`（显示名/明细表/明细目标三次查询）、`enrich_association_counts`；
+  - 严格模式缺租户上下文时由 `current_tenant_id()`/`tenant_condition` fail-closed 抛 `TenantContextMissingError`。
+- 测试：新增 `meta/tests/service/tenant/test_enrichment_engine_tenant.py`（3 passed）覆盖 A 缓存不泄漏给 B、B 查 A id 返回空、缺上下文 fail-closed；既有 enrichment 测试（engine/cache/enum/fk_display_format）全部通过。
+
+### 6.4 L3b 取号 / doc_flow 双租户隔离矩阵
+
+- 新增 `meta/tests/service/tenant/test_tenant_numbering_docflow_isolation.py`（2 passed）：
+  - number_sequence：tenant 1 与 tenant 2 同 code 独立计数（1→2、跨租户从 1 重起、互不推进）；
+  - doc_flow：平台基线 tenant_id=0 + tenant 5 覆盖池 `inventory_return`，运行期 `DocFlowService.list_effective_rules` 按 `tenant_scope(5/6/1)` 分别得到租户覆盖/平台回退/平台基线。
+
+### 6.5 验证
+
+- `masterdata_lint --rule MDL-05,MDL-06,MDL-07` → OK（零基线）
+- `sync_schema --check --against snapshot --tracked-only` → OK（LINT-1–LINT-10 全绿）
+- `test_tenant_declarations_wp4.py` → 11 passed；`test_enrichment_engine_tenant.py` → 3 passed；`test_tenant_numbering_docflow_isolation.py` → 2 passed
+- 既有回归：enrichment 引擎/缓存/枚举/display_format、tenant matrix、non-masterdata BO matrix 全部通过。

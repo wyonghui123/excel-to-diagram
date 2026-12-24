@@ -6,11 +6,14 @@ MDL-04 ERROR 声明式：master_data_profile.merge 形态与跨表引用校验�
 
 [WP4 2026-12-23 hardening] 声明完备性规则（零 baseline）：
 - MDL-05：master_data_profile.sharing 与表 tenancy 分类一致；
-- MDL-06：租户表唯一键/业务键声明在生成 DDL 中具备租户内唯一语义（含 tenant_id）；
+- MDL-06：所有表的 semantics.business_key 声明形状 fail-closed（非空字段 id 列表、
+  字段存在且非 virtual、不得含 tenant_id）；租户表唯一键/业务键声明在生成 DDL 中
+  具备租户内唯一语义（含 tenant_id）；
 - MDL-07：master_data_profile.merge 引用目标表分类与源表一致。
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any, Dict, List
@@ -86,6 +89,18 @@ def _field_names(data: Dict[str, Any]):
             names.add(str(field.get('id')))
         elif isinstance(field, str):
             names.add(field)
+    return names
+
+
+def _virtual_field_names(data: Dict[str, Any]):
+    """virtual 字段 id 集合（storage=virtual 或 semantics.virtual=true）。"""
+    names = set()
+    for field in data.get('fields') or []:
+        if not isinstance(field, dict) or not field.get('id'):
+            continue
+        sem = field.get('semantics') if isinstance(field.get('semantics'), dict) else {}
+        if str(field.get('storage') or '') == 'virtual' or sem.get('virtual') is True:
+            names.add(str(field.get('id')))
     return names
 
 
@@ -313,20 +328,96 @@ def _has_tenant_unique(blobs: List[str], columns) -> bool:
     return False
 
 
+def _has_runtime_identity(data: Dict[str, Any]) -> bool:
+    """是否存在运行期身份来源（business_key_resolver 的输入）。"""
+    for field in data.get('fields') or []:
+        if not isinstance(field, dict):
+            continue
+        sem = field.get('semantics') if isinstance(field.get('semantics'), dict) else {}
+        if sem.get('business_key') is True or field.get('business_key') is True:
+            if str(field.get('storage') or '') != 'virtual' and sem.get('virtual') is not True:
+                return True
+    if data.get('alternative_keys'):
+        return True
+    ie = data.get('import_export')
+    return bool(isinstance(ie, dict) and ie.get('conflict_key'))
+
+
 def _check_mdl06(root: Path) -> List[Dict[str, Any]]:
-    """租户表唯一键/业务键声明的生成 DDL 必须含 tenant_id（租户内唯一）。"""
+    """business_key 声明形状 fail-closed（全表）+ 租户表唯一约束含 tenant_id + top-only ratchet。"""
     root = Path(root)
     issues: List[Dict[str, Any]] = []
     unique_blobs, ddl_tables = _unique_ddl_index(root)
+    baseline_rels = set()
+    baseline_file = root / 'meta' / 'schemas' / '.business_key_top_only_baseline.json'
+    if baseline_file.exists():
+        try:
+            payload = json.loads(baseline_file.read_text(encoding='utf-8'))
+            baseline_rels = {str(x) for x in (payload.get('files') or [])}
+        except Exception:  # noqa: BLE001
+            issues.append(issue(
+                _RULE_MAP['MDL-06'],
+                '无法解析 top-only business_key 基线文件（meta/schemas/.business_key_top_only_baseline.json）',
+                file='meta/schemas/.business_key_top_only_baseline.json',
+                object='business_key_top_only', field='files',
+                fix_hint='修复 JSON 结构（version/files）或恢复基线文件',
+                baseline_key='MDL-06|business_key|top_only_baseline_unreadable'))
+    seen_top_only = set()
     for rel, data in _schemas(root):
         if Path(rel).name.startswith('_') or not data.get('table_name'):
             continue  # 模板/非表 schema（配置文件）不参与
-        if _tenancy_kind(data) != 'tenant':
-            continue
         table = str(data.get('table_name') or data.get('id') or '')
         oid = str(data.get('id'))
         if str(data.get('object_type') or '').strip().lower() == 'view':
             continue  # 视图无索引，唯一语义由底层表保证
+        # 声明形状校验：不分 tenancy，全部表 fail-closed
+        semantics = data.get('semantics')
+        raw_bk = semantics.get('business_key') if isinstance(semantics, dict) else None
+        bk_cols = None
+        if raw_bk not in (None, '', [], (), False):
+            if isinstance(raw_bk, list) and raw_bk and all(
+                    isinstance(x, str) and x.strip() for x in raw_bk):
+                bk_cols = [x.strip() for x in raw_bk]
+            else:
+                issues.append(issue(
+                    _RULE_MAP['MDL-06'],
+                    '表 %s 的 semantics.business_key 声明形状非法（应为非空字段 id 列表，实际: %r）'
+                    % (table, raw_bk),
+                    file=rel, object=oid, field='semantics.business_key',
+                    fix_hint='改为非空 list[str]，如 business_key: [code]',
+                    baseline_key='MDL-06|%s|business_key|shape' % rel))
+        if bk_cols is not None:
+            field_names = _field_names(data)
+            missing = [c for c in bk_cols if c not in field_names]
+            virtual = [c for c in bk_cols if c in _virtual_field_names(data)]
+            if missing:
+                issues.append(issue(
+                    _RULE_MAP['MDL-06'],
+                    '表 %s 的 semantics.business_key 引用了不存在的字段: %s'
+                    % (table, ','.join(missing)),
+                    file=rel, object=oid, field='semantics.business_key',
+                    fix_hint='改为已声明的持久化字段 id',
+                    baseline_key='MDL-06|%s|business_key|missing-field' % rel))
+                bk_cols = None
+            elif virtual:
+                issues.append(issue(
+                    _RULE_MAP['MDL-06'],
+                    '表 %s 的 semantics.business_key 引用了 virtual 字段: %s'
+                    % (table, ','.join(virtual)),
+                    file=rel, object=oid, field='semantics.business_key',
+                    fix_hint='业务键只能声明持久化字段，virtual 字段不参与唯一约束',
+                    baseline_key='MDL-06|%s|business_key|virtual-field' % rel))
+                bk_cols = None
+            elif 'tenant_id' in bk_cols:
+                issues.append(issue(
+                    _RULE_MAP['MDL-06'],
+                    '表 %s 的 semantics.business_key 不应包含 tenant_id（租户作用域为隐式维度）' % table,
+                    file=rel, object=oid, field='semantics.business_key',
+                    fix_hint='移除 tenant_id，只保留业务身份字段',
+                    baseline_key='MDL-06|%s|business_key|tenant-id' % rel))
+                bk_cols = None
+        if _tenancy_kind(data) != 'tenant':
+            continue
         if unique_blobs is None:
             issues.append(issue(
                 _RULE_MAP['MDL-06'],
@@ -358,24 +449,20 @@ def _check_mdl06(root: Path) -> List[Dict[str, Any]]:
             if isinstance(alt, dict) and alt.get('unique'):
                 declarations.append(
                     ('alt_key', str(alt.get('id') or ''), alt.get('fields') or []))
-        semantics = data.get('semantics')
-        raw_bk = semantics.get('business_key') if isinstance(semantics, dict) else None
-        if raw_bk not in (None, '', [], (), False):
-            key_cols = None
-            if isinstance(raw_bk, list) and raw_bk and all(
-                    isinstance(x, str) and x.strip() for x in raw_bk):
-                key_cols = [x.strip() for x in raw_bk]
-            if key_cols is None:
-                # 声明层形状 fail-closed：布尔/标量/空列表/含空串均视为声明错误
-                issues.append(issue(
-                    _RULE_MAP['MDL-06'],
-                    '租户表 %s 的 semantics.business_key 声明形状非法（应为非空字段 id 列表，实际: %r）'
-                    % (table, raw_bk),
-                    file=rel, object=oid, field='semantics.business_key',
-                    fix_hint='改为非空 list[str]，如 business_key: [code]',
-                    baseline_key='MDL-06|%s|business_key|shape' % rel))
-            elif table not in MDL06_EXCEPTIONS:
-                declarations.append(('business_key', 'business_key', key_cols))
+        if bk_cols is not None and table not in MDL06_EXCEPTIONS:
+            declarations.append(('business_key', 'business_key', bk_cols))
+            if not _has_runtime_identity(data):
+                seen_top_only.add(rel)
+                if rel not in baseline_rels:
+                    issues.append(issue(
+                        _RULE_MAP['MDL-06'],
+                        '表 %s 仅声明顶层 semantics.business_key，缺少运行期身份来源'
+                        '（field.semantics.business_key / alternative_keys / import_export.conflict_key）'
+                        % table,
+                        file=rel, object=oid, field='semantics.business_key',
+                        fix_hint='为键字段补 field-level business_key 或 alternative_keys/conflict_key'
+                                  '（存量只减不增，收敛后从基线删除条目）',
+                        baseline_key='MDL-06|%s|business_key|top_only' % rel))
         for kind, name, cols in declarations:
             if _has_tenant_unique(blobs, cols):
                 continue
@@ -386,6 +473,14 @@ def _check_mdl06(root: Path) -> List[Dict[str, Any]]:
                 file=rel, object=oid, field='unique:%s' % kind,
                 fix_hint='确保生成 DDL 的唯一约束以 tenant_id 为前导列，或在服务层校验并登记例外',
                 baseline_key='MDL-06|%s|%s|%s' % (rel, kind, name)))
+    for rel in sorted(baseline_rels - seen_top_only):
+        issues.append(issue(
+            _RULE_MAP['MDL-06'],
+            'top-only business_key 基线条目已失效：%s 已补运行期身份来源、不再是 top-only 或 schema 已移除'
+            % rel,
+            file=rel, object='business_key_top_only', field='semantics.business_key',
+            fix_hint='从 meta/schemas/.business_key_top_only_baseline.json 的 files 中删除该条（基线只减不增）',
+            baseline_key='MDL-06|%s|business_key|top_only_stale' % rel))
     return issues
 
 

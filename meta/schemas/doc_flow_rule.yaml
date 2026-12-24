@@ -18,7 +18,7 @@ display_name_field: rule_id
 semantics:
   meaning: 单据流转规则
   category: business_config
-  business_key: [tenant_id, rule_id]
+  business_key: [rule_id]
   aliases:
     - 单据流规则
     - doc conversion rule

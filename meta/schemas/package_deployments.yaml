@@ -21,7 +21,7 @@ display_name_field: package_code
 semantics:
   meaning: 包部署账本
   category: business_config
-  business_key: [tenant_id, env, package_code, version, package_sha256]
+  business_key: [env, package_code, version, package_sha256]
   aliases:
     - 包部署账本
     - package deployment ledger

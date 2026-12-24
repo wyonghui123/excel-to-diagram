@@ -86,7 +86,7 @@ cascade_select:
   filter_by: domain_id
 semantics:
   meaning: 业务领域的顶层分类
-  business_key: true
+  business_key: [code]
   display_name: true
   category: core_entity
   hierarchy_level: 3
