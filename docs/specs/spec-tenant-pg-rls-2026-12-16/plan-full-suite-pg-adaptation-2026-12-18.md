@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1559** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1567** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1279,6 +1279,27 @@
   - SQLite（2 文件合跑）：**62 passed / 5 skipped / 0 failed**（30.28s，exit 0，trusted）。
   - `lint_tests.py --changed`：high=0 / medium=0 / low=0（门禁通过）。
 
+### P2 第九十三批（2026-12-24）：根因聚类修复（8 文件双绿纳入）
+
+- **环境隔离**：worktree `d:/filework/p2b93-worktree`（分支 `p2b93-main`，基于 main `7a25a22b`）、`AGENT_SLOT=11/12`；PG 种子模板缓存命中（未重建），SQLite 种子缓存 `platform_seed_2f93c01bb19009ca.db` 复用。
+- **根因聚类与修复**：
+  1. **测试替身缺租户列探测（PG 严格模式 `TenantScopeProbeError`）**：`meta/tests/declaration/test_relation_contract_enforcement.py::_DS` 补 `execute()`；`test_sales_order_line_all.py` 的 `_FakeDS`/`_UomFakeDS`/`_PTFakeDS` 同样补列探测 `execute()`（PG 返回 `tenant_id` 探针行，SQLite 返回空行保持原兼容语义），该文件 44F → 0F。
+  2. **遗留迁移/设备诊断类用例显式登记 sqlite-only（D-3）**：`SQLITE_ONLY_TESTS` 新增 24 条 —— `test_tenant_isolation_matrix` 1 条（断言 `sqlite3.IntegrityError` 语义）、`test_task_event_schema_all` 1 条（v384 迁移 .db 文件路径）、`test_quality_master_enablement` 4 条（临时 .db 直连 sqlite3 迁移/种子场景）、`test_scheduled_task_handlers` 6 条（真实 SQLite 文件诊断定时任务）、`test_task_ledger_migrate_all` 8 条（投影/迁移 CLI 入参为 SQLite 文件路径）、`test_sales_order_line_all` 4 条（v143 迁移用例）。
+  3. **生产兼容**：`meta/core/task_idempotency.py::_json_text` 对非合法 JSON 字符串（如 `"ok"`）先 `json.dumps` 编码后再入库，修复 PG `jsonb` 列 `invalid input syntax for type json`（`test_task_event_schema_all` 1F）。
+  4. **测试夹具 PG 化**：`meta/tests/service/tenant/conftest.py::tenant_pair` 与 `test_tenant_isolation_matrix.py::_seed_db` 由 `SQLiteAdapter` 改 `meta.tests.test_db_support.make_ds`（双后端用例隔离环境），修复 `tenant_isolation_matrix`（5F → 0F）。
+  5. **测试数据显式主键**：`test_task_event_schema_all.py` 两个 ConfirmAnchor 用例补显式 `id`（PG 主键 NOT NULL，SQLite 允许 TEXT PK 为 NULL）。
+- **纳入（8）**：`meta/tests/ecommerce/test_channel_waybill_service.py`、`meta/tests/service/tenant/test_tenant_isolation_matrix.py`、`meta/tests/declaration/test_relation_contract_enforcement.py`、`meta/tests/service/task/test_task_event_schema_all.py`、`meta/tests/service/quality/test_quality_master_enablement.py`、`meta/tests/service/scheduled/test_scheduled_task_handlers.py`、`meta/tests/service/task/test_task_ledger_migrate_all.py`、`meta/tests/service/sales/test_sales_order_line_all.py`；白名单唯一数 1559 → **1567**。
+- **试跑淘汰（主要分类）**：
+  - 静态/契约类 28 个仅 1 个双绿，其余 SQLite 基线即红（守卫/规则基线漂移、错误码/字段策略/状态派生过期断言、重复定义棘轮等既有失败）。
+  - `copy_sqlite_file` / 遗留迁移文件路径夹具：`division_master`、`extraction_draft`、`org_dimension_contracts`、`extraction_pipeline_all`、`org_service_all`、`sales_order_header_snapshot` 等。
+  - 测试内 `sqlite3` 直连/`:memory:` 自建 schema：`rebate_settlement_service`、`omni_after_sale_p0`、`pii_reveal_all`、`sales_quotation_controls_all`、`engineering_change`、`employee_self_service_service`、`tm_masterdata_followup`、`service_invoice_p2c`（另含 PG 种子缺 legacy `INV_SERVICE` 参考数据）等。
+  - 迁移脚本文件路径契约：`billing_plan_migration_v478`、`migration_idempotency_matrix`、`v684_v685_reverse_migration`、`migrations_contracts`、`migration_v23x_all`、`migration_v243_v248_all` 等。
+  - 注：`PG_TEST_STATEMENT_TIMEOUT_MS=60000` 仅消除超时，未改变上述根因。
+- **验证**：
+  - PG（8 文件合跑）：**198 passed / 32 skipped / 0 failed / 0 error**（171.3s，exit 0，trusted；32 skipped = 本批新增 24 条 sqlite-only 登记 + 存量 8 条）。
+  - SQLite（8 文件合跑）：**230 passed / 0 failed / 0 skipped**（28.2s，exit 0，trusted）。
+  - `lint_tests.py --changed`：见提交前检查。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1378,3 +1399,4 @@
 | 2026-12-24 | P2 第九十批 | 小文件候选两轮筛选（≤250 行 77 个 + 251–450 行 23 个）先 SQLite 基线后 PG 试跑；`SQLITE_ONLY_TESTS` 新增 2 条 sqlite3 文件/迁移用例；11 文件双绿纳入（1542 → 1553），PG 83P12S / SQLite 87P8S，淘汰集中于 sqlite3 直连工具测试与 `_snapshot_db` 集成型用例，见 §11 |
 | 2026-12-24 | P2 第九十一批 | 剩余候选大批量筛选（非白名单 231 个，score≤3 且非 e2e/performance 81 个逐文件 SQLite 基线 → PG 试跑）；`_DS` 替身补 `execute()` 修复回退探针；`SQLITE_ONLY_TESTS` 新增 2 条（审计执行器只读 sqlite3 文件、v643 迁移文件）；4 文件双绿纳入（1553 → 1557），PG 92P9S / SQLite 94P7S，淘汰集中于 SQLite 基线漂移与 PG 深层适配缺口，见 §11 |
 | 2026-12-24 | P2 第九十二批 | 历史过滤后 58 个 SQLite 重度耦合候选：8 文件/组双 lane 并行跑 SQLite 基线（30 绿）→ PG 双 lane 试跑 + 7 个无 driver 候选定向复跑；`export_headers_mixin` 仅对租户表调用 `apply_tenant_scope`（修复 platform 表严格模式 `TenantScopeMisuseError`）；`SQLITE_ONLY_TESTS` 新增 1 条 `v647` 迁移用例；2 文件双绿纳入（1557 → 1559），PG 62P5S / SQLite 62P5S，见 §11 |
+| 2026-12-24 | P2 第九十三批 | 根因聚类：测试替身补租户列探测（`relation_contract_enforcement`、`sales_order_line_all` 三替身）、`tenant_pair` 改 `make_ds`、`task_idempotency._json_text` 非 JSON 文本编码修 PG jsonb、`task_event` 用例补显式主键；`SQLITE_ONLY_TESTS` 新增 24 条（遗留迁移/文件路径/真实 SQLite 诊断用例）；8 文件双绿纳入（1559 → 1567），PG 198P32S / SQLite 230P，见 §11 |

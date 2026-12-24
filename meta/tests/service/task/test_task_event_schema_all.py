@@ -494,10 +494,10 @@ class TestConfirmAnchorIndex:
         row = {"task_id": 1, "event_type": "confirm", "doc_ref": "tok-dup",
                "occurred_at": "2026-11-27 10:00:00"}
         with ds.transaction():
-            ds.insert(TASK_EVENT_TABLE, dict(row))
+            ds.insert(TASK_EVENT_TABLE, dict(row, id='evt-confirm-1'))
         with pytest.raises(sqlite3.IntegrityError):
             with ds.transaction():
-                ds.insert(TASK_EVENT_TABLE, dict(row))
+                ds.insert(TASK_EVENT_TABLE, dict(row, id='evt-confirm-2'))
         assert _count(ds, TASK_EVENT_TABLE) == 1
 
     def test_status_changed_events_not_constrained(self, ds):
@@ -506,9 +506,9 @@ class TestConfirmAnchorIndex:
         row = {"task_id": 1, "event_type": "status_changed",
                "doc_ref": "tok-x", "occurred_at": "2026-11-27 10:00:00"}
         with ds.transaction():
-            ds.insert(TASK_EVENT_TABLE, dict(row))
+            ds.insert(TASK_EVENT_TABLE, dict(row, id='evt-status-1'))
         with ds.transaction():
-            ds.insert(TASK_EVENT_TABLE, dict(row))
+            ds.insert(TASK_EVENT_TABLE, dict(row, id='evt-status-2'))
         assert _count(ds, TASK_EVENT_TABLE) == 2
 
 

@@ -60,6 +60,11 @@ def test_relation_guard_enforces_role_and_target_constraints():
     class _DS:
         dialect = 'sqlite'
 
+        def execute(self, sql, params=None):
+            if str(sql).startswith('PRAGMA table_info') or 'information_schema.columns' in str(sql):
+                return types.SimpleNamespace(fetchall=lambda: [])
+            raise AssertionError('unexpected sql: %s' % sql)
+
         def query(self, sql, params=()):
             text = str(sql)
             if 'FROM parties' in text:

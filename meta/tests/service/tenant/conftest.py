@@ -32,11 +32,10 @@ class FaultyDS:
 
 @pytest.fixture()
 def tenant_pair(tmp_path):
-    """A/B 双租户 SQLite 数据源：sales_orders 各两条 + 业务键 (tenant_id, code) 唯一。"""
-    from meta.core.sql_adapters import SQLiteAdapter
+    """A/B 双租户数据源（当前后端隔离环境）：sales_orders 各两条 + 业务键 (tenant_id, code) 唯一。"""
+    from meta.tests.test_db_support import make_ds
 
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'tenant_pair.db'))
+    ds = make_ds(tmp_path, 'tenant_pair.db')
     ds.execute(
         'CREATE TABLE sales_orders ('
         'id INTEGER PRIMARY KEY AUTOINCREMENT, '

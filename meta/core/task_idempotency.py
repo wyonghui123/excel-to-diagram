@@ -191,6 +191,10 @@ def _json_text(value: Any, fallback: str = "null") -> str:
     if value is None:
         return fallback
     if isinstance(value, str):
+        try:
+            json.loads(value)
+        except ValueError:
+            return json.dumps(value, ensure_ascii=False)
         return value
     return json.dumps(value, ensure_ascii=False, default=str)
 

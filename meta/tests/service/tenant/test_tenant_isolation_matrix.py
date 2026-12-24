@@ -202,10 +202,9 @@ def test_domain_guards_fail_closed_on_faulty_ds(faulty_ds):
 
 
 def _seed_db(tmp_path):
-    from meta.core.sql_adapters import SQLiteAdapter
+    from meta.tests.test_db_support import make_ds
 
-    ds = SQLiteAdapter()
-    ds.connect(path=str(tmp_path / 'tax_seed.db'))
+    ds = make_ds(tmp_path, 'tax_seed.db')
     ds.execute('CREATE TABLE regions (id INTEGER PRIMARY KEY AUTOINCREMENT, '
                'code TEXT, level TEXT)')
     ds.execute("INSERT INTO regions (code, level) VALUES ('CN', 'country')")
