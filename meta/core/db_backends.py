@@ -2272,6 +2272,9 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/detail/test_detail_and_batch.py',
         'meta/tests/declaration/test_item_location_alignment.py',
         'meta/tests/service/quality/test_equipment_calibration.py',
+        # P2 第九十二批 纳入（2）
+        'meta/tests/service/quality/test_sampling_plan_aql.py',
+        'meta/tests/test_import_export_structure_api.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -14525,6 +14528,12 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
                  '::test_v643_migration_idempotent_verify_rollback'),
         'reason': '用例以临时 .db 文件调用 v643.migrate/rollback（迁移脚本 SQLite 文件路径专有）',
         'removal_phase': 'P2/M3：v643 迁移脚本改走后端无关迁移入口后移除',
+    },
+    {
+        'test': ('meta/tests/service/quality/test_sampling_plan_aql.py'
+                 '::test_v647_migrate_columns_enum_seed_idempotent_rollback'),
+        'reason': '用例以临时 .db 文件调用 v647.migrate/rollback（迁移脚本 SQLite 文件路径专有）',
+        'removal_phase': 'P2/M3：v647 迁移脚本改走后端无关迁移入口后移除',
     },
 )
 
