@@ -71,7 +71,7 @@ fields:
 
   - id: reason
     name: 挂起原因
-    type: string
+    type: text
     db_column: reason
     description: 挂起原因文本
     semantics:

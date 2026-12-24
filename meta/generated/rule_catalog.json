@@ -66,10 +66,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -218,10 +218,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "38703c69",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] fix(meta): 清零四类仓库级预检红灯（schema 漂移/租户表/声明/UI 配置）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -248,10 +248,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "38703c69",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] fix(meta): 清零四类仓库级预检红灯（schema 漂移/租户表/声明/UI 配置）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -278,10 +278,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "38703c69",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] fix(meta): 清零四类仓库级预检红灯（schema 漂移/租户表/声明/UI 配置）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -308,10 +308,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "38703c69",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] fix(meta): 清零四类仓库级预检红灯（schema 漂移/租户表/声明/UI 配置）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -364,10 +364,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "38703c69",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] fix(meta): 清零四类仓库级预检红灯（schema 漂移/租户表/声明/UI 配置）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -396,10 +396,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "38703c69",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] fix(meta): 清零四类仓库级预检红灯（schema 漂移/租户表/声明/UI 配置）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -424,10 +424,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "38703c69",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] fix(meta): 清零四类仓库级预检红灯（schema 漂移/租户表/声明/UI 配置）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -454,10 +454,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "38703c69",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] fix(meta): 清零四类仓库级预检红灯（schema 漂移/租户表/声明/UI 配置）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -861,10 +861,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "38703c69",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] fix(meta): 清零四类仓库级预检红灯（schema 漂移/租户表/声明/UI 配置）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -891,10 +891,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "38703c69",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] fix(meta): 清零四类仓库级预检红灯（schema 漂移/租户表/声明/UI 配置）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -2485,10 +2485,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -2517,10 +2517,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -2545,10 +2545,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -3304,10 +3304,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "38703c69",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] fix(meta): 清零四类仓库级预检红灯（schema 漂移/租户表/声明/UI 配置）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -3334,10 +3334,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "38703c69",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] fix(meta): 清零四类仓库级预检红灯（schema 漂移/租户表/声明/UI 配置）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -3501,10 +3501,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -3955,10 +3955,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5353,10 +5353,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "7d4ad549",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): expand governed coverage and health collectors"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5409,10 +5409,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "7d4ad549",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): expand governed coverage and health collectors"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5437,10 +5437,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5470,10 +5470,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5503,10 +5503,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5536,10 +5536,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5569,10 +5569,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5602,10 +5602,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5635,10 +5635,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5668,10 +5668,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5708,10 +5708,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5748,10 +5748,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5789,10 +5789,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5829,10 +5829,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5869,10 +5869,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5909,10 +5909,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -5950,10 +5950,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -6176,10 +6176,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -6232,10 +6232,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "7d4ad549",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): expand governed coverage and health collectors"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -6316,10 +6316,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -6344,10 +6344,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "7d4ad549",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): expand governed coverage and health collectors"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -6378,10 +6378,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -6412,10 +6412,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -6446,10 +6446,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -6480,10 +6480,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -6514,10 +6514,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -6548,10 +6548,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -6582,10 +6582,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -7059,10 +7059,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3f553f95",
-        "date": "2026-12-18",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): add governance profiles, registry, MDM CDE/DQ and generated artifacts"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10230,10 +10230,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10258,10 +10258,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10287,10 +10287,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10327,10 +10327,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10367,10 +10367,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10408,10 +10408,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10448,10 +10448,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10488,10 +10488,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10528,10 +10528,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10569,10 +10569,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10609,10 +10609,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10649,10 +10649,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10689,10 +10689,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10729,10 +10729,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10769,10 +10769,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10802,10 +10802,10 @@
         "meta/tests/service/record/test_validation_rule_execution.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10835,10 +10835,10 @@
         "meta/tests/service/record/test_validation_rule_execution.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10868,10 +10868,10 @@
         "meta/tests/service/record/test_validation_rule_execution.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10901,10 +10901,10 @@
         "meta/tests/service/record/test_validation_rule_execution.py"
       ],
       "last_change": {
-        "commit": "b053d7ec",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): generate party merge registry and cover role references"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10929,10 +10929,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10961,10 +10961,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -10993,10 +10993,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -11033,10 +11033,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -11073,10 +11073,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -11101,10 +11101,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "cc91b4e3",
-        "date": "2026-12-19",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(rule): RULE_TARGETS 遗留目标 schema 派生与种子 component 适配器契约"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12045,10 +12045,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12076,10 +12076,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12107,10 +12107,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12147,10 +12147,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12187,10 +12187,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12220,10 +12220,10 @@
         "meta/tests/service/record/test_validation_rule_execution.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12253,10 +12253,10 @@
         "meta/tests/service/record/test_validation_rule_execution.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12389,10 +12389,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12419,10 +12419,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12449,10 +12449,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12479,10 +12479,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12509,10 +12509,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12549,10 +12549,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12589,10 +12589,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12629,10 +12629,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12669,10 +12669,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12702,10 +12702,10 @@
         "meta/tests/service/record/test_validation_rule_execution.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -12730,10 +12730,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3f553f95",
-        "date": "2026-12-18",
+        "commit": "2c313e86",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): add governance profiles, registry, MDM CDE/DQ and generated artifacts"
+        "subject": "fix(pg-seed): 收口批78剩余11个PG迁移并补齐种子运行表/参考数据 (批 79)"
       }
     },
     {
@@ -12770,10 +12770,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3f553f95",
-        "date": "2026-12-18",
+        "commit": "2c313e86",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): add governance profiles, registry, MDM CDE/DQ and generated artifacts"
+        "subject": "fix(pg-seed): 收口批78剩余11个PG迁移并补齐种子运行表/参考数据 (批 79)"
       }
     },
     {
@@ -12810,10 +12810,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3f553f95",
-        "date": "2026-12-18",
+        "commit": "2c313e86",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): add governance profiles, registry, MDM CDE/DQ and generated artifacts"
+        "subject": "fix(pg-seed): 收口批78剩余11个PG迁移并补齐种子运行表/参考数据 (批 79)"
       }
     },
     {
@@ -13061,10 +13061,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3f553f95",
-        "date": "2026-12-18",
+        "commit": "f40ae603",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): add governance profiles, registry, MDM CDE/DQ and generated artifacts"
+        "subject": "feat(masterdata): B1-0 元数据声明层（白名单唯一化/merge 声明/temporal_semantics/默认汇率类型）"
       }
     },
     {
@@ -13455,10 +13455,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -13546,10 +13546,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "c1e50433",
-        "date": "2026-12-19",
+        "commit": "92451c37",
+        "date": "2026-12-22",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(customer-credit): implement P0 realtime exposure check and release closure"
+        "subject": "fix(doc-flow): 补齐两张单据 document 画像并修冲销 lint 回归"
       }
     },
     {
@@ -13574,10 +13574,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c1e50433",
-        "date": "2026-12-19",
+        "commit": "92451c37",
+        "date": "2026-12-22",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(customer-credit): implement P0 realtime exposure check and release closure"
+        "subject": "fix(doc-flow): 补齐两张单据 document 画像并修冲销 lint 回归"
       }
     },
     {
@@ -13992,10 +13992,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "168863e2",
-        "date": "2026-12-18",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(rule): finish rule model leftovers with legacy error codes and key aliases"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -14048,10 +14048,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "168863e2",
-        "date": "2026-12-18",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(rule): finish rule model leftovers with legacy error codes and key aliases"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -14076,10 +14076,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "67ab35c8",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(rule-center): CD-5/CD-6 包交付接入属性字典与规则模型适配器"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -14104,10 +14104,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "38703c69",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] fix(meta): 清零四类仓库级预检红灯（schema 漂移/租户表/声明/UI 配置）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -15259,7 +15259,12 @@
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
-      "last_change": {},
+      "last_change": {
+        "commit": "373ab783",
+        "date": "2026-12-22",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(docflow): 落地 S3 码表租户元数据化与配置包纳管"
+      },
       "bypass": [
         "delete_from@meta/services/doc_flow_rule_admin_service.py:887"
       ]
@@ -15286,10 +15291,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "18dd3ea7",
-        "date": "2026-12-19",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(rule): doc_flow_rule 元数据声明与租户覆盖 + doc_conversion 契约（CD-3）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -15313,7 +15318,12 @@
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
-      "last_change": {}
+      "last_change": {
+        "commit": "1e1be561",
+        "date": "2026-12-22",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "impl(docflow): S4 规则生命周期/版本/审计/权限/管理API与工作台"
+      }
     },
     {
       "id": "document_hu_link:action:document_hu_link_list",
@@ -15606,10 +15616,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -15640,10 +15650,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c8f1861a",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(relation): complete REL-C P1/P2 contract enforcement"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -15674,10 +15684,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -15708,10 +15718,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -15742,10 +15752,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -15776,10 +15786,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -15810,10 +15820,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -15844,10 +15854,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -15878,10 +15888,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -15934,10 +15944,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -15962,10 +15972,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -16344,10 +16354,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -16378,10 +16388,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -16412,10 +16422,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -16446,10 +16456,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -16480,10 +16490,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -16906,10 +16916,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "0475b111",
-        "date": "2026-12-18",
+        "commit": "92451c37",
+        "date": "2026-12-22",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(finance): 费控单一事实规范 EX-01~EX-08 收口"
+        "subject": "fix(doc-flow): 补齐两张单据 document 画像并修冲销 lint 回归"
       }
     },
     {
@@ -17259,10 +17269,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "0475b111",
-        "date": "2026-12-18",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(finance): 费控单一事实规范 EX-01~EX-08 收口"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -19159,10 +19169,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "7c3b7beb",
-        "date": "2026-12-20",
+        "commit": "f9183c5f",
+        "date": "2026-12-21",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(governance): PR-1.1 变更控制面迁移/服务/API 基座与评审结论固化"
+        "subject": "feat(governance): L23 B ExecutionRef/adapter 执行与补偿闭环"
       }
     },
     {
@@ -19187,10 +19197,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "7c3b7beb",
-        "date": "2026-12-20",
+        "commit": "f9183c5f",
+        "date": "2026-12-21",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(governance): PR-1.1 变更控制面迁移/服务/API 基座与评审结论固化"
+        "subject": "feat(governance): L23 B ExecutionRef/adapter 执行与补偿闭环"
       }
     },
     {
@@ -19214,7 +19224,12 @@
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
-      "last_change": {}
+      "last_change": {
+        "commit": "f9183c5f",
+        "date": "2026-12-21",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(governance): L23 B ExecutionRef/adapter 执行与补偿闭环"
+      }
     },
     {
       "id": "governance_policy_decisions:deletion:restrict",
@@ -20198,10 +20213,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -20238,10 +20253,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -20278,10 +20293,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -24377,10 +24392,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "bedface5",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -24996,10 +25011,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -25031,10 +25046,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -25066,10 +25081,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -25101,10 +25116,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -25132,10 +25147,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -25173,10 +25188,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -25213,10 +25228,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -25253,10 +25268,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -25293,10 +25308,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -26108,10 +26123,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "07011694",
-        "date": "2026-12-15",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): 全量失败用例首轮（page_type worklist / 子领域译名 / 工程变更重复菜单 / 交货取消状态 / 派生字段镜像）"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -26141,10 +26156,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "07011694",
-        "date": "2026-12-15",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): 全量失败用例首轮（page_type worklist / 子领域译名 / 工程变更重复菜单 / 交货取消状态 / 派生字段镜像）"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -26174,10 +26189,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "07011694",
-        "date": "2026-12-15",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): 全量失败用例首轮（page_type worklist / 子领域译名 / 工程变更重复菜单 / 交货取消状态 / 派生字段镜像）"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -26207,10 +26222,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "07011694",
-        "date": "2026-12-15",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): 全量失败用例首轮（page_type worklist / 子领域译名 / 工程变更重复菜单 / 交货取消状态 / 派生字段镜像）"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -26240,10 +26255,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "07011694",
-        "date": "2026-12-15",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): 全量失败用例首轮（page_type worklist / 子领域译名 / 工程变更重复菜单 / 交货取消状态 / 派生字段镜像）"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -27803,10 +27818,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       },
       "bypass": [
         "delete_from@meta/services/org_classification_service.py:150",
@@ -28107,10 +28122,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -28142,10 +28157,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -28177,10 +28192,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -28212,10 +28227,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -28247,10 +28262,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -28282,10 +28297,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -28310,10 +28325,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -28406,10 +28421,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       },
       "bypass": [
         "delete_from@meta/services/org_service.py:208"
@@ -28444,10 +28459,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -28479,10 +28494,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -28514,10 +28529,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -28549,10 +28564,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -28584,10 +28599,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -28619,10 +28634,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -28647,10 +28662,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -29204,10 +29219,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "f40ae603",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(masterdata): B1-0 元数据声明层（白名单唯一化/merge 声明/temporal_semantics/默认汇率类型）"
       }
     },
     {
@@ -29238,10 +29253,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "f40ae603",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(masterdata): B1-0 元数据声明层（白名单唯一化/merge 声明/temporal_semantics/默认汇率类型）"
       }
     },
     {
@@ -29272,10 +29287,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "f40ae603",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(masterdata): B1-0 元数据声明层（白名单唯一化/merge 声明/temporal_semantics/默认汇率类型）"
       }
     },
     {
@@ -29312,10 +29327,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "f40ae603",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(masterdata): B1-0 元数据声明层（白名单唯一化/merge 声明/temporal_semantics/默认汇率类型）"
       },
       "bypass": [
         "status_update@meta/services/org_party_mirror_service.py:352"
@@ -29355,10 +29370,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "3007a800",
+        "commit": "f40ae603",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(metadata): 完成 MD-META P1/P2 元数据 SSOT 治理闭环"
+        "subject": "feat(masterdata): B1-0 元数据声明层（白名单唯一化/merge 声明/temporal_semantics/默认汇率类型）"
       },
       "bypass": [
         "status_update@meta/services/org_party_mirror_service.py:352"
@@ -31153,10 +31168,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -31186,10 +31201,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -31219,10 +31234,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -31252,10 +31267,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -31285,10 +31300,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -31316,10 +31331,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       },
       "bypass": [
         "delete_from@meta/services/permission_set_service.py:178"
@@ -31359,10 +31374,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -31399,10 +31414,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -32241,10 +32256,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "d368c650",
-        "date": "2026-12-19",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(hcm): align HCM menu declarations and guard baselines for labor master data"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -32363,10 +32378,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -32398,10 +32413,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -32433,10 +32448,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -32468,10 +32483,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -32503,10 +32518,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -32538,10 +32553,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -32566,10 +32581,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3cda8f9f",
+        "commit": "c5206710",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): org relation alignment contracts, metadata and gates (ORG-ALIGN P0-P2)"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -36282,10 +36297,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "1131c1b5",
-        "date": "2026-12-22",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): declare org_scope gaps and sync transition parity test"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -36312,10 +36327,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "1131c1b5",
-        "date": "2026-12-22",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): declare org_scope gaps and sync transition parity test"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -36853,10 +36868,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3f553f95",
-        "date": "2026-12-18",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): add governance profiles, registry, MDM CDE/DQ and generated artifacts"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -39500,10 +39515,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "bedface5",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -39540,10 +39555,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bedface5",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -39580,10 +39595,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bedface5",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P0 主数据引用目标治理与反向依赖收口"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -39614,10 +39629,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -39648,10 +39663,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -39682,10 +39697,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -39716,10 +39731,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -39750,10 +39765,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -39784,10 +39799,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -39818,10 +39833,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -39855,10 +39870,10 @@
         "meta/tests/service/record/test_validation_rule_execution.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -40654,10 +40669,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -41434,10 +41449,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "ca887eb7",
+        "commit": "f9183c5f",
         "date": "2026-12-21",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] feat(governance): PR-1.3 舰队发布 v637/v640 与定向 flag 解析"
+        "subject": "feat(governance): L23 B ExecutionRef/adapter 执行与补偿闭环"
       }
     },
     {
@@ -41549,10 +41564,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -41580,10 +41595,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -41608,10 +41623,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -41634,10 +41649,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -41660,10 +41675,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -41690,10 +41705,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -41716,10 +41731,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -41756,10 +41771,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -41796,10 +41811,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -41836,10 +41851,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -43041,10 +43056,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -43182,7 +43197,12 @@
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
-      "last_change": {}
+      "last_change": {
+        "commit": "f9183c5f",
+        "date": "2026-12-21",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(governance): L23 B ExecutionRef/adapter 执行与补偿闭环"
+      }
     },
     {
       "id": "self_service_request_payload:deletion:cascade",
@@ -43871,10 +43891,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -43905,10 +43925,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -43939,10 +43959,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -43973,10 +43993,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -44007,10 +44027,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -44041,10 +44061,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -44075,10 +44095,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -44103,10 +44123,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "1131c1b5",
-        "date": "2026-12-22",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(meta): declare org_scope gaps and sync transition parity test"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -46133,10 +46153,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -47620,10 +47640,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -47654,10 +47674,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -47688,10 +47708,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -47722,10 +47742,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -47756,10 +47776,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -47790,10 +47810,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -47824,10 +47844,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -52250,10 +52270,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "3f553f95",
-        "date": "2026-12-18",
+        "commit": "f40ae603",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): add governance profiles, registry, MDM CDE/DQ and generated artifacts"
+        "subject": "feat(masterdata): B1-0 元数据声明层（白名单唯一化/merge 声明/temporal_semantics/默认汇率类型）"
       }
     },
     {
@@ -52278,10 +52298,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "0e49edf4",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -52414,10 +52434,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "fe3efba2",
-        "date": "2026-12-16",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(schema): B17 rule id in YAML with snapshot guard and lint gate"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -52470,10 +52490,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "38703c69",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] fix(meta): 清零四类仓库级预检红灯（schema 漂移/租户表/声明/UI 配置）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -52500,10 +52520,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "38703c69",
-        "date": "2026-12-20",
+        "commit": "c5206710",
+        "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "[pm-authorized] fix(meta): 清零四类仓库级预检红灯（schema 漂移/租户表/声明/UI 配置）"
+        "subject": "fix(masterdata): 收口 B1 保留项（MDL-03 强制覆盖/平台表分类/document_type sharing/init_tax_seed 收口/doc_flow 枚举 lint）"
       }
     },
     {
@@ -55076,10 +55096,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -55110,10 +55130,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -55144,10 +55164,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -55178,10 +55198,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -55212,10 +55232,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -55246,10 +55266,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -55280,10 +55300,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -55314,10 +55334,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -55348,10 +55368,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -55391,10 +55411,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {
@@ -55431,10 +55451,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "bbd9eb69",
+        "commit": "0e49edf4",
         "date": "2026-12-23",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(masterdata): P2-1 快照字段补齐 invalidation 标注并新增统一快照刷新/审计服务"
+        "subject": "feat(tenant): 收口旧租户防线失效（WP1-WP6）"
       }
     },
     {

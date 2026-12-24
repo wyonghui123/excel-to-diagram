@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS sales_order_lines (
 CREATE TABLE IF NOT EXISTS holds (
     id INTEGER PRIMARY KEY AUTOINCREMENT, object_type VARCHAR(200) NOT NULL,
     record_id INTEGER NOT NULL, rule_key VARCHAR(200) NOT NULL,
-    code VARCHAR(200), reason VARCHAR(200), applied_by VARCHAR(200),
+    code VARCHAR(200), reason TEXT, applied_by VARCHAR(200),
     applied_at DATETIME NOT NULL, released_by VARCHAR(200),
     released_at DATETIME, tenant_id INTEGER NOT NULL DEFAULT 1
 );
