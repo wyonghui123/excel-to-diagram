@@ -325,7 +325,7 @@ class TestMetadataModelExtension:
         assert domain.import_export.export_enabled
         assert domain.import_export.cascade_export
         assert domain.import_export.conflict_strategy == "upsert"
-        assert domain.import_export.conflict_key == "code"
+        assert domain.import_export.conflict_key == "version_id, code"
         print("[PASS] Import/Export config")
 
     def test_04_business_object_leaf_node(self, api_client):
@@ -336,7 +336,7 @@ class TestMetadataModelExtension:
         bo = registry.get("business_object")
         assert bo is not None, "bo not found in registry"
         assert not bo.import_export.cascade_export
-        assert bo.import_export.conflict_key == "code"
+        assert bo.import_export.conflict_key == "version_id, code"
         print("[PASS] Business object is leaf node")
 
     def test_05_data_category_enum(self, api_client):
@@ -1244,6 +1244,7 @@ class TestExportExcelStructure:
             f for f in domain.get_business_key_fields()
             if getattr(f.semantics, 'export_visible', False)
             and f.storage.value != 'virtual'
+            and not getattr(f.semantics, 'context_field', False)
         ]
 
         if business_key_fields:

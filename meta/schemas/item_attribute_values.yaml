@@ -61,6 +61,20 @@ org_scope:
 semantics:
   category: core_entity
 
+alternative_keys:
+  - id: l0_global_scope
+    fields: [item_id, attr_code]
+    unique: true
+    predicate:
+      field: org_id
+      is_null: true
+  - id: l2_org_scope
+    fields: [item_id, attr_code, org_id]
+    unique: true
+    predicate:
+      field: org_id
+      is_null: false
+
 fields:
   - id: id
     name: ID

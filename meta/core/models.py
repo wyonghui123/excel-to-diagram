@@ -1142,6 +1142,8 @@ class MetaAlternativeKey:
     unique: bool = True                           # False = 仅反查，不建唯一索引
     lookup: bool = False                          # 是否开放按键反查（默认关闭，显式声明才暴露）
     primary: bool = False                         # 主身份键；每对象最多 1 个
+    # [tenant-bo M2] partial unique 声明式谓词：{field, is_null}（禁裸 SQL）
+    predicate: Optional[Dict[str, Any]] = None
 
 
 @dataclass

@@ -476,6 +476,7 @@ fields:
     meaning: 关联的产品版本
     parent_key: true
     readonly_always: true
+    immutable: true
     context_field: true
     analytics:
       category: dimension

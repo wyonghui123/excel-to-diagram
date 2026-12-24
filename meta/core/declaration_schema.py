@@ -472,6 +472,89 @@ def validate_keys(kind: str, payload: Any, *, source: str = '',
     return issues
 
 
+def normalize_alternative_predicate(raw: Any) -> Tuple[Optional[Dict[str, Any]], str]:
+    """[tenant-bo M2] 归一化 alternative_keys[].predicate 声明（仅 {field, is_null}，禁裸 SQL）。
+
+    返回 ``(predicate, error)``；空声明返回 ``(None, '')``。
+    """
+    if raw in (None, ''):
+        return None, ''
+    if not isinstance(raw, Mapping):
+        return None, 'predicate 必须是映射 {field, is_null}'
+    unknown = sorted(set(raw) - {'field', 'is_null'})
+    if unknown:
+        return None, 'predicate 含未声明键: {0}（仅允许 field/is_null）'.format(','.join(unknown))
+    field = raw.get('field')
+    if not isinstance(field, str) or not field.strip():
+        return None, 'predicate.field 必须是非空字段 id'
+    is_null = raw.get('is_null')
+    if not isinstance(is_null, bool):
+        return None, 'predicate.is_null 必须是布尔值'
+    return {'field': field.strip(), 'is_null': is_null}, ''
+
+
+def validate_view_base_declaration(data: Mapping, source: str = ''
+                                   ) -> List[DeclarationIssue]:
+    """[tenant-bo M2] 视图别名 base_object/base_table 声明形状校验。"""
+    issues: List[DeclarationIssue] = []
+    base_object = data.get('base_object')
+    base_table = data.get('base_table')
+    if base_object is not None and (
+            not isinstance(base_object, str) or not base_object.strip()):
+        issues.append(DeclarationIssue(
+            level=ERROR, path='base_object',
+            message='base_object 必须是非空对象 id', key='base_object', source=source))
+    if base_table is not None and (
+            not isinstance(base_table, str) or not base_table.strip()):
+        issues.append(DeclarationIssue(
+            level=ERROR, path='base_table',
+            message='base_table 必须是非空表名', key='base_table', source=source))
+    if isinstance(base_object, str) and base_object.strip() and isinstance(
+            base_table, str) and base_table.strip():
+        issues.append(DeclarationIssue(
+            level=ERROR, path='base_object',
+            message='base_object 与 base_table 不能同时声明（二选一）',
+            key='base_object', source=source))
+    if isinstance(base_table, str) and base_table.strip():
+        description = data.get('description')
+        if not isinstance(description, str) or not description.strip():
+            issues.append(DeclarationIssue(
+                level=ERROR, path='base_table',
+                message='base_table 纯表视图必须填写 description 作为 reason',
+                key='base_table', source=source))
+    return issues
+
+
+def validate_alternative_key_predicates(data: Mapping, source: str = ''
+                                        ) -> List[DeclarationIssue]:
+    """[tenant-bo M2] alternative_keys[].predicate 形状与字段存在性校验。"""
+    issues: List[DeclarationIssue] = []
+    raw = data.get('alternative_keys')
+    if not isinstance(raw, list):
+        return issues
+    fields = {}
+    for field in data.get('fields') or []:
+        if isinstance(field, Mapping) and field.get('id'):
+            fields[str(field.get('id'))] = field
+        elif isinstance(field, str):
+            fields[field] = None
+    for index, item in enumerate(raw):
+        if not isinstance(item, Mapping) or 'predicate' not in item:
+            continue
+        predicate, error = normalize_alternative_predicate(item.get('predicate'))
+        if error:
+            issues.append(DeclarationIssue(
+                level=ERROR, path='alternative_keys[{0}].predicate'.format(index),
+                message=error, key='predicate', source=source))
+            continue
+        if predicate and predicate['field'] not in fields:
+            issues.append(DeclarationIssue(
+                level=ERROR, path='alternative_keys[{0}].predicate.field'.format(index),
+                message='predicate 引用不存在的字段: {0}'.format(predicate['field']),
+                key='predicate', source=source))
+    return issues
+
+
 #: 审计动作块的 fields 取值（parse_audit_action_config 只认这三种语义）
 AUDIT_FIELD_MODES = frozenset({'all', 'changed_only', 'business_only'})
 
@@ -836,6 +919,10 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
                 message='temporal_semantics 取值必须是 {0}（实际 {1!r}）'.format(
                     '/'.join(sorted(TEMPORAL_SEMANTICS_VALUES)), temporal),
                 key='temporal_semantics', source=source))
+
+    # [tenant-bo M2] 视图别名基对象 / partial unique predicate 声明校验
+    issues.extend(validate_view_base_declaration(data, source))
+    issues.extend(validate_alternative_key_predicates(data, source))
 
     # [MTD 2026-12-23] 系统对象声明：键白名单 + 角色/形态校验
     system_object = data.get('system_object')

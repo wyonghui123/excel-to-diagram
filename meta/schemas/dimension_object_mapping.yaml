@@ -33,6 +33,8 @@ id: dimension_object_mapping
 name: 权限维度对象映射
 description: 权限维度与业务对象字段的映射配置（替代硬编码）
 persistent: false
+tenancy: platform
+tenancy_reason: 元配置文档（persistent:false，无表名），不产表、不参与行级租户隔离
 
 # 保留兼容: 业务层级维度 (硬编码层级链)
 dimension_object_mappings:

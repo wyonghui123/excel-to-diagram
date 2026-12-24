@@ -12,6 +12,7 @@ tenancy: platform
 tenancy_reason: 平台层定义/元数据表（权限、菜单、枚举、领域等），无租户业务数据，不参与行级租户隔离
 description: 权限集维度范围列表视图 (alias of permission_set_dimension_scope)
 is_view: true
+base_object: permission_set_dimension_scope
 
 aspects: [audit_aspect]
 bo_category: configuration

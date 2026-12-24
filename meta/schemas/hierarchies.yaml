@@ -18,6 +18,8 @@ id: hierarchies
 name: 层级定义
 description: 业务对象的层级结构定义
 persistent: false
+tenancy: platform
+tenancy_reason: 元配置文档（persistent:false，无表名），不产表、不参与行级租户隔离
 
 # ────────────────────────────────────────────
 # 层级定义

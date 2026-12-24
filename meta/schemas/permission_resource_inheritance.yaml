@@ -14,6 +14,7 @@ tenancy: platform
 tenancy_reason: 平台层定义/元数据表（权限、菜单、枚举、领域等），无租户业务数据，不参与行级租户隔离
 description: 权限资源继承规则 (view over data_permission_rules)
 is_view: true
+base_table: data_permission_rules
 
 aspects: [audit_aspect]
 bo_category: configuration

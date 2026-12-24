@@ -8,6 +8,7 @@ description: 菜单访问权限配置，控制用户可见的菜单项
 
 semantics:
   category: security_entity
+  business_key: [menu_code]
 
 fields:
   - id: menu_code

@@ -83,7 +83,7 @@ cascade_select:
   filter_by: service_module_id
 semantics:
   meaning: 独立的服务模块
-  business_key: [code]
+  business_key: [version_id, code]
   display_name: true
   category: core_entity
   hierarchy_level: 5
@@ -101,7 +101,7 @@ import_export:
   cascade_export: true
   cascade_import: true
   conflict_strategy: upsert
-  conflict_key: code
+  conflict_key: version_id, code
   description_for_agent: 服务模块是子领域的下一级分类，代表一个独立的服务模块。服务模块下包含多个业务对象。
 analytical_model:
   enabled: true
@@ -436,6 +436,7 @@ fields:
   semantics:
     meaning: 关联的产品版本（用于筛选）
     readonly_always: true
+    immutable: true
     context_field: true
     analytics:
       category: dimension

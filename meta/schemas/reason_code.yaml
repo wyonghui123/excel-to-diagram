@@ -22,7 +22,7 @@ tenancy_reason: 全局原因码字典（生产/质量/仓储/运输通用），�
 semantics:
   meaning: 原因码
   category: core_entity
-  business_key: [code]
+  business_key: [scope, code]
   display_name_field: name
   aliases:
     - 原因码

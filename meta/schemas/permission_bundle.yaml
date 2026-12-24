@@ -8,6 +8,7 @@ description: 预定义的权限组合包，支持一键分配功能权限+数据
 
 semantics:
   category: security_entity
+  business_key: [bundle_code]
 
 fields:
   - id: bundle_code

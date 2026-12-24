@@ -5,40 +5,35 @@
 version: 1
 
 exceptions:
-  - rule: identity.ddl_backing
+  # [M1 过渡例外已在 M2 对齐 canonical 后删除：business_object/domain/service_module/sub_domain/reason_code]
+  # [M2 no_identity：权限/测试对象仅主键或服务层约束，无自然业务键（不得伪造 canonical）]
+  - rule: identity.canonical_declared
     tenancy: platform
-    object: business_object
-    reason: 版本内 code 唯一（DDL 唯一约束为 (version_id, code)）；M2 对齐 canonical=[version_id, code] 后删除本例外
+    object: permission_rule
+    reason: 条件权限规则表无自然唯一键（同权限集可多条条件规则），唯一性由权限服务维护
     owner: meta-platform
-    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M1/M2
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M2
     expires_on: 2027-06-30
-  - rule: identity.ddl_backing
+  - rule: identity.canonical_declared
     tenancy: platform
-    object: domain
-    reason: 版本内 code 唯一（DDL 唯一约束为 (version_id, code)）；M2 对齐 canonical=[version_id, code] 后删除本例外
+    object: permission_set_data_permission
+    reason: 权限集数据权限映射仅主键 id 唯一，业务组合唯一性由权限集服务维护
     owner: meta-platform
-    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M1/M2
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M2
     expires_on: 2027-06-30
-  - rule: identity.ddl_backing
+  - rule: identity.canonical_declared
     tenancy: platform
-    object: service_module
-    reason: 版本内 code 唯一（DDL 唯一约束为 (version_id, code)）；M2 对齐 canonical=[version_id, code] 后删除本例外
+    object: permission_set_dimension_scope
+    reason: 权限集维度范围声明仅主键 id 唯一，业务唯一性由维度范围服务维护
     owner: meta-platform
-    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M1/M2
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M2
     expires_on: 2027-06-30
-  - rule: identity.ddl_backing
+  - rule: identity.canonical_declared
     tenancy: platform
-    object: sub_domain
-    reason: 版本内 code 唯一（DDL 唯一约束为 (version_id, code)）；M2 对齐 canonical=[version_id, code] 后删除本例外
+    object: test_table
+    reason: 测试专用平台对象（仅主键 id 唯一），确认定位后移出或保持测试用途，不伪造业务键
     owner: meta-platform
-    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M1/M2
-    expires_on: 2027-06-30
-  - rule: identity.ddl_backing
-    tenancy: platform
-    object: reason_code
-    reason: 作用域内 code 唯一（DDL 唯一约束为 (scope, code)）；M2 对齐 canonical=[scope, code] 后删除本例外
-    owner: meta-platform
-    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M1/M2
+    decision_ref: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §12.4 M2
     expires_on: 2027-06-30
   # 以下 6 条来自 MDL-06 服务层唯一性例外（tenant 存量，迁移自 lint_rules.declarations.MDL06_EXCEPTIONS）
   - rule: identity.ddl_backing

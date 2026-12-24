@@ -86,7 +86,7 @@ cascade_select:
   filter_by: domain_id
 semantics:
   meaning: 业务领域的顶层分类
-  business_key: [code]
+  business_key: [version_id, code]
   display_name: true
   category: core_entity
   hierarchy_level: 3
@@ -103,7 +103,7 @@ import_export:
   cascade_export: true
   cascade_import: true
   conflict_strategy: upsert
-  conflict_key: code
+  conflict_key: version_id, code
   description_for_agent: 领域是业务领域的顶层分类，代表一个业务领域。领域下包含多个子领域。导出时会级联包含所有子对象。
 analytical_model:
   enabled: true
@@ -376,6 +376,7 @@ fields:
     meaning: 关联的产品版本
     parent_key: true
     readonly_always: true
+    immutable: true
     context_field: true
     resolve_from_field: version_code
     resolve_to_object: version

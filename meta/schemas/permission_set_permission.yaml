@@ -14,6 +14,7 @@ description: 权限集与权限的多对多关联
 semantics:
   meaning: 权限集权限关联
   category: system_entity
+  business_key: [permission_set_id, permission_id]
 
 fields:
   - id: id

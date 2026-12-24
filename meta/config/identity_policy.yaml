@@ -46,11 +46,11 @@ review:
       not_required_categories: [business_document_line, auxiliary, relationship, test]
     non_tenant:
       enabled: true
-      require_identity: false
+      require_identity: true
       exclude_object_kinds: [meta_config]
       view_requires_base: true
-      no_declaration_baseline: 9
-      view_alias_baseline: 3
+      no_declaration_baseline: 0
+      view_alias_baseline: 0
   exceptions:
     file: meta/config/identity_exceptions.yaml
     required_meta: [reason, owner, decision_ref, expires_on]

@@ -131,7 +131,7 @@ def test_real_repo_review_baseline_numbers(repo_review):
     assert repo_review['non_tenant_ratchet_issues'] == []
     exceptions = repo_review['summary']['exceptions']
     assert exceptions['issues'] == 0
-    assert exceptions['active'] == 11
+    assert exceptions['active'] == 10
     assert repo_review['summary']['statuses'].get('waived', 0) == exceptions['active']
 
 
@@ -145,12 +145,15 @@ def test_real_repo_gate_ok():
     n4 = bm6['N4_platform_identity']
     assert n4['non_view_tables_reviewed'] == 601
     assert n4['view_aliases_reviewed'] == 3
-    assert n4['view_alias_without_base'] == 3
-    assert n4['no_declaration']['count'] == 9
-    assert n4['no_declaration']['baseline'] == 9
+    assert n4['view_alias_without_base'] == 0
+    assert n4['view_alias_baseline'] == 0
+    assert n4['no_declaration']['count'] == 0
+    assert n4['no_declaration']['total_without_identity'] == 4
+    assert n4['no_declaration']['waived_by_exception'] == 4
+    assert n4['no_declaration']['baseline'] == 0
     assert n4['consistency_gap'] == 0
     assert n4['ddl_backing_gap'] == 0
-    assert len(n4['active_exceptions']) == 11
+    assert len(n4['active_exceptions']) == 10
     assert n4['exception_issues'] == 0
     assert n4['by_tenancy']['tenant']['non_view_tables'] == 546
     assert n4['by_tenancy']['platform']['non_view_tables'] == 25
@@ -204,7 +207,7 @@ def test_w5_waived_objects_visible_in_review(repo_review):
                for alt in payroll['declarations']['alternative_keys'])
     assert _check_entry(payroll, 'identity.field_legacy')['status'] == 'not_applicable'
     assert payroll['status'] == 'pass'
-    assert repo_review['summary']['exceptions']['active'] == 11
+    assert repo_review['summary']['exceptions']['active'] == 10
 
 
 def test_w6_no_field_level_business_key_markers_left():
@@ -639,6 +642,151 @@ def test_m1_view_base_binding_validation(tmp_path):
     assert _check_entry(bad, 'identity.tenancy')['status'] == 'gap'
     assert '不存在' in _check_entry(bad, 'identity.tenancy')['detail']
     assert review_bad['bm6']['N4_platform_identity']['view_alias_without_base'] == 1
+
+
+# ── M2：平台/豁免身份声明补齐 + 元数据扩展（base_object / predicate）─────────
+
+def test_m2_superset_canonical_aligned_and_m1_exceptions_removed(repo_review):
+    expected = {
+        'business_object': ['version_id', 'code'],
+        'domain': ['version_id', 'code'],
+        'service_module': ['version_id', 'code'],
+        'sub_domain': ['version_id', 'code'],
+        'reason_code': ['scope', 'code'],
+    }
+    by_obj = _checks_by_object(repo_review)
+    exceptions, issues = contract.load_identity_exceptions(ROOT)
+    assert issues == []
+    registered = {entry['object'] for entry in exceptions}
+    for oid, canonical in expected.items():
+        obj = by_obj[oid]
+        assert obj['declarations']['canonical'] == canonical, oid
+        assert obj['status'] == 'pass', oid
+        assert oid not in registered, oid
+        check = _check_entry(obj, 'identity.ddl_backing')
+        assert check['status'] == 'pass' and check.get('exact') is True, (oid, check)
+
+
+def test_m2_no_declaration_zero_and_no_identity_exceptions(repo_review):
+    n4 = repo_review['bm6']['N4_platform_identity']
+    assert n4['no_declaration']['count'] == 0
+    assert n4['no_declaration']['baseline'] == 0
+    assert set(n4['no_declaration']['waived_objects']) == {
+        'permission_rule', 'permission_set_data_permission',
+        'permission_set_dimension_scope', 'test_table'}
+    by_obj = _checks_by_object(repo_review)
+    for oid in n4['no_declaration']['waived_objects']:
+        obj = by_obj[oid]
+        assert obj['status'] == 'waived', oid
+        assert _check_entry(obj, 'identity.canonical_declared')['status'] == 'waived'
+    for oid, canonical in {
+        'permission': ['code'],
+        'permission_bundle': ['bundle_code'],
+        'menu_permission': ['menu_code'],
+        'permission_set_permission': ['permission_set_id', 'permission_id'],
+    }.items():
+        obj = by_obj[oid]
+        assert obj['declarations']['canonical'] == canonical, oid
+        assert obj['status'] == 'pass', oid
+
+
+def test_m2_item_attribute_partial_unique_predicate(repo_review):
+    obj = _checks_by_object(repo_review)['item_attribute_value']
+    alt_keys = obj['declarations']['alternative_keys']
+    assert [item['predicate'] for item in alt_keys] == [
+        {'field': 'org_id', 'is_null': True},
+        {'field': 'org_id', 'is_null': False},
+    ]
+    assert obj['declarations']['canonical'] == []
+    assert _check_status(obj, 'identity.consistency') == 'pass'
+    ddl = _check_entry(obj, 'identity.ddl_backing')
+    assert ddl['status'] == 'pass'
+    assert 'predicate=org_id is null' in ddl['detail']
+
+
+def test_m2_partial_predicate_requires_ddl_where_match(tmp_path):
+    schema = _m1_schema('partial_x', 'partial_x', 'exempt')
+    schema['fields'] = [
+        {'id': 'id', 'db_column': 'id', 'type': 'integer'},
+        {'id': 'item_id', 'db_column': 'item_id', 'type': 'integer'},
+        {'id': 'attr_code', 'db_column': 'attr_code', 'type': 'string'},
+        {'id': 'org_id', 'db_column': 'org_id', 'type': 'integer'},
+    ]
+    schema['alternative_keys'] = [{
+        'id': 'l0_scope', 'fields': ['item_id', 'attr_code'], 'unique': True,
+        'predicate': {'field': 'org_id', 'is_null': True},
+    }]
+    ddl = _create_table_sql(
+        'partial_x', 'id INTEGER PRIMARY KEY,\n  item_id INTEGER,\n  '
+        'attr_code TEXT,\n  org_id INTEGER')
+    ddl += ('CREATE UNIQUE INDEX uq_partial_x ON partial_x(item_id, attr_code) '
+            'WHERE org_id IS NULL;\n')
+    _write_fixture(tmp_path, {'partial_x.yaml': schema}, ddl)
+    ok = run_gate(tmp_path)
+    assert ok['ok'] is True, ok.get('errors')
+
+    (tmp_path / 'meta' / 'schemas' / 'generated_schema.sql').write_text(
+        ddl.replace(' WHERE org_id IS NULL', ''), encoding='utf-8')
+    bad = run_gate(tmp_path)
+    assert bad['ok'] is False
+    assert any(err.get('token') == 'identity.ddl_backing' for err in bad['errors'])
+
+
+def test_m2_view_aliases_bound_and_meta_configs_explicit(repo_review):
+    by_obj = _checks_by_object(repo_review)
+    for oid in ('permission_resource', 'permission_resource_inheritance',
+                'permission_set_dimension_scopes'):
+        obj = by_obj[oid]
+        assert obj['status'] == 'not_applicable', oid
+        assert obj['applicability']['reason'] == 'view_alias', oid
+        assert _check_entry(obj, 'identity.tenancy')['status'] == 'pass', oid
+    for oid in ('hierarchies', 'dimension_object_mapping'):
+        obj = by_obj[oid]
+        assert obj['tenancy'] == 'platform', oid
+        assert obj['object_kind'] == 'meta_config', oid
+        assert obj['status'] == 'not_applicable', oid
+        assert obj['applicability']['reason'] == 'meta_config', oid
+        check = _check_entry(obj, 'identity.ddl_backing')
+        assert check['status'] == 'not_applicable'
+    n4 = repo_review['bm6']['N4_platform_identity']
+    assert n4['view_alias_without_base'] == 0
+    assert n4['meta_config_not_applicable'] == 2
+
+
+def test_m2_declaration_schema_validates_predicate_and_view_base():
+    from meta.core.declaration_schema import (
+        validate_alternative_key_predicates,
+        validate_view_base_declaration,
+    )
+
+    fields = [{'id': 'item_id'}, {'id': 'org_id'}]
+    bad_cases = [
+        ('missing-field', {'fields': ['item_id'], 'unique': True,
+                           'predicate': {'field': 'nope', 'is_null': True}}),
+        ('not-bool', {'fields': ['item_id'], 'unique': True,
+                      'predicate': {'field': 'org_id', 'is_null': 'yes'}}),
+        ('sql-leak', {'fields': ['item_id'], 'unique': True,
+                      'predicate': {'field': 'org_id', 'sql': 'org_id IS NULL'}}),
+    ]
+    for _name, key in bad_cases:
+        issues = validate_alternative_key_predicates(
+            {'fields': fields, 'alternative_keys': [key]})
+        assert issues, _name
+    ok_issues = validate_alternative_key_predicates(
+        {'fields': fields, 'alternative_keys': [{
+            'fields': ['item_id'], 'unique': True,
+            'predicate': {'field': 'org_id', 'is_null': True}}]})
+    assert ok_issues == []
+
+    base_issues = validate_view_base_declaration(
+        {'description': 'alias', 'base_object': 'base_x', 'base_table': 'base_x'})
+    assert base_issues
+    assert validate_view_base_declaration(
+        {'description': 'alias', 'base_table': 'data_permission_rules'}) == []
+    assert validate_view_base_declaration({'base_table': 'data_permission_rules'})
+    assert validate_view_base_declaration(
+        {'description': 'alias', 'base_object': 'base_x'}) == []
+    assert validate_view_base_declaration({'base_object': ''})
 
 
 # ── W1 loader fail-closed（4 类非法 × 全 tenancy）────────────────────────────

@@ -231,6 +231,7 @@ from meta.core.declaration_schema import (
     DeclarationError,
     emit_issues,
     enforcement_mode,
+    normalize_alternative_predicate,
     validate_declaration,
 )
 from meta.core.declaration_schema import KNOWN_KEYS as _DECLARATION_KNOWN_KEYS
@@ -807,12 +808,30 @@ def parse_alternative_keys(raw: Any, fields: List[MetaField],
                 raise ValueError(
                     "[keys] {0}.{1}: primary 必须 unique".format(obj_id, key_id))
 
+        predicate, predicate_error = normalize_alternative_predicate(
+            item.get("predicate"))
+        if predicate_error:
+            raise ValueError(
+                "[keys] {0}.{1}: {2}".format(obj_id, key_id, predicate_error))
+        if predicate is not None:
+            pred_field = field_map.get(predicate['field'])
+            if pred_field is None:
+                raise ValueError(
+                    "[keys] {0}.{1}: predicate.field {2!r} 不存在".format(
+                        obj_id, key_id, predicate['field']))
+            if (getattr(pred_field.storage, "value", "") == "virtual"
+                    or bool(getattr(pred_field.semantics, "virtual", False))):
+                raise ValueError(
+                    "[keys] {0}.{1}: predicate.field {2!r} 是 virtual".format(
+                        obj_id, key_id, predicate['field']))
+
         result.append(MetaAlternativeKey(
             id=key_id,
             fields=key_fields,
             unique=unique,
             lookup=bool(item.get("lookup", False)),
             primary=primary,
+            predicate=predicate,
         ))
 
     # primary 与字段级 business_key 是同一事实的两种写法，必须一致（禁止双真源）

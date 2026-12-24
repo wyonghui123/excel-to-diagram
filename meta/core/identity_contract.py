@@ -26,7 +26,12 @@ from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Seque
 from meta.core import yaml_compat as yaml
 from meta.core import identity_meta_model as model
 from meta.core import tenancy as tenancy_core
-from meta.core.declaration_schema import DeclarationError, DeclarationIssue, ERROR
+from meta.core.declaration_schema import (
+    DeclarationError,
+    DeclarationIssue,
+    ERROR,
+    normalize_alternative_predicate,
+)
 from meta.core.tenancy import resolve_object_tenancy
 
 #: 身份组来源（与 business_key_resolver 兼容；运行时 resolver 由此 re-export）
@@ -276,27 +281,44 @@ def legacy_field_business_key(target: Any) -> Tuple[str, ...]:
     return tuple(ids)
 
 
+def _predicate_text(predicate: Optional[Mapping[str, Any]]) -> Optional[str]:
+    if not predicate:
+        return None
+    field = str(predicate.get('field') or '').strip().lower()
+    return '{0} is {1}null'.format(field, '' if predicate.get('is_null') else 'not ')
+
+
 def alternative_key_declarations(target: Any) -> List[Dict[str, Any]]:
-    """alternative_keys 声明（原始顺序，primary 标记保留）。"""
+    """alternative_keys 声明（原始顺序，primary / predicate 标记保留）。"""
     raw = target.get('alternative_keys') if isinstance(target, Mapping) \
         else getattr(target, 'alternative_keys', None)
     result: List[Dict[str, Any]] = []
     for key in list(raw or []):
         if isinstance(key, Mapping):
+            predicate, _err = normalize_alternative_predicate(key.get('predicate'))
             result.append({
                 'id': str(key.get('id') or ''),
                 'fields': [str(item) for item in (key.get('fields') or [])],
                 'unique': bool(key.get('unique', True)),
                 'lookup': bool(key.get('lookup', False)),
                 'primary': bool(key.get('primary', False)),
+                'predicate': predicate,
             })
         else:
+            raw_pred = getattr(key, 'predicate', None)
+            if isinstance(raw_pred, Mapping):
+                predicate, _err = normalize_alternative_predicate(raw_pred)
+            elif raw_pred is not None:
+                predicate = dict(raw_pred)
+            else:
+                predicate = None
             result.append({
                 'id': str(getattr(key, 'id', '') or ''),
                 'fields': [str(item) for item in (getattr(key, 'fields', None) or [])],
                 'unique': bool(getattr(key, 'unique', True)),
                 'lookup': bool(getattr(key, 'lookup', False)),
                 'primary': bool(getattr(key, 'primary', False)),
+                'predicate': predicate,
             })
     return result
 
@@ -372,14 +394,22 @@ def _normalize_fields(field_map: Mapping[str, Any],
     return tuple(normalized) if normalized else None
 
 
+def _group_predicate_key(group: Mapping[str, Any]) -> Optional[Tuple[str, bool]]:
+    predicate = group.get('predicate')
+    if not isinstance(predicate, Mapping):
+        return None
+    return (str(predicate.get('field') or ''), bool(predicate.get('is_null')))
+
+
 def _dedupe_groups(groups: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     deduped: List[Dict[str, Any]] = []
-    positions: Dict[Tuple[str, ...], int] = {}
+    positions: Dict[Any, int] = {}
     for group in groups:
         field_ids = tuple(group['fields'])
-        position = positions.get(field_ids)
+        key = (field_ids, _group_predicate_key(group))
+        position = positions.get(key)
         if position is None:
-            positions[field_ids] = len(deduped)
+            positions[key] = len(deduped)
             deduped.append(group)
             continue
         existing = deduped[position]
@@ -435,6 +465,7 @@ def declared_group_specs(target: Any, policy: Optional[Dict[str, Any]] = None
                 'fields': field_ids,
                 'unique': item['unique'],
                 'lookup': item['lookup'],
+                'predicate': item.get('predicate'),
             })
 
     canonical_group = _normalize_fields(field_map, canonical_ids) if canonical_ids else None
@@ -487,8 +518,10 @@ def resolve_identity_groups(target: Any, *, unique_only: bool = False,
     result: List[Dict[str, Any]] = []
     for group in unique_groups:
         own = set(group['fields'])
+        own_pred = _group_predicate_key(group)
         dominated = any(
             own < set(other['fields'])
+            and _group_predicate_key(other) == own_pred
             for other in unique_groups if other is not group
         )
         if not dominated:
@@ -574,12 +607,23 @@ _COLUMN_DEF_RE = re.compile(
 _COLUMN_UNIQUE_RE = re.compile(r'\b(UNIQUE|PRIMARY\s+KEY)\b', re.IGNORECASE)
 
 
-def load_ddl_unique_index(root: Optional[Path] = None
-                          ) -> Tuple[Optional[Dict[str, List[str]]], Optional[set]]:
-    """解析 generated_schema.sql 的唯一约束背书。
+def _parse_ddl_columns(raw: str) -> List[str]:
+    return [tok.lower() for tok in re.findall(r'[A-Za-z_][A-Za-z0-9_]*', raw or '')]
+
+
+def _normalize_ddl_predicate(raw: str) -> Optional[str]:
+    text = re.split(r'--', raw or '')[0]
+    text = re.sub(r'\s+', ' ', text.strip().lower())
+    return text or None
+
+
+def load_ddl_unique_constraints(root: Optional[Path] = None
+                                ) -> Tuple[Optional[Dict[str, List[Dict[str, Any]]]], Optional[set]]:
+    """解析 generated_schema.sql 的唯一约束背书（含 partial index predicate）。
 
     覆盖：内联 UNIQUE(...)、内联 PRIMARY KEY(...)、列级 UNIQUE/PRIMARY KEY、
-    CREATE UNIQUE INDEX（主键/复合主键视同身份唯一性 backing）。
+    CREATE UNIQUE INDEX（含 WHERE 谓词；主键/复合主键视同身份唯一性 backing）。
+    返回 ``({table: [{columns, predicate, kind, name?}]}, ddl_tables)``。
     """
     base = Path(root) if root is not None else DEFAULT_ROOT
     path = base / 'meta' / 'schemas' / 'generated_schema.sql'
@@ -590,7 +634,7 @@ def load_ddl_unique_index(root: Optional[Path] = None
         from meta.core import schema_generator
     except Exception:  # noqa: BLE001
         return None, None
-    unique_blobs: Dict[str, List[str]] = {}
+    entries: Dict[str, List[Dict[str, Any]]] = {}
     ddl_tables = set()
     for table, body in schema_generator.iter_create_table_blocks(text):
         name = table.lower()
@@ -599,17 +643,23 @@ def load_ddl_unique_index(root: Optional[Path] = None
             stripped = part.strip()
             match = _INLINE_UNIQUE_RE.match(stripped)
             if match:
-                unique_blobs.setdefault(name, []).append(match.group(1).lower())
+                entries.setdefault(name, []).append({
+                    'columns': _parse_ddl_columns(match.group(1)),
+                    'predicate': None, 'kind': 'inline_unique'})
                 continue
             match = _INLINE_PRIMARY_RE.match(stripped)
             if match:
-                unique_blobs.setdefault(name, []).append(match.group(1).lower())
+                entries.setdefault(name, []).append({
+                    'columns': _parse_ddl_columns(match.group(1)),
+                    'predicate': None, 'kind': 'inline_primary'})
                 continue
             if _TABLE_CONSTRAINT_RE.match(stripped):
                 continue
             col_match = _COLUMN_DEF_RE.match(stripped)
             if col_match and _COLUMN_UNIQUE_RE.search(stripped):
-                unique_blobs.setdefault(name, []).append(col_match.group(1).lower())
+                entries.setdefault(name, []).append({
+                    'columns': [col_match.group(1).lower()],
+                    'predicate': None, 'kind': 'column_unique'})
     for match in _UNIQUE_INDEX_RE.finditer(text):
         index_name, table = match.group(1), match.group(2).lower()
         ddl_tables.add(table)
@@ -621,8 +671,57 @@ def load_ddl_unique_index(root: Optional[Path] = None
             elif text[pos] == ')':
                 depth -= 1
             pos += 1
-        unique_blobs.setdefault(table, []).append(text[start:pos - 1].lower())
-    return unique_blobs, ddl_tables
+        inner = text[start:pos - 1]
+        rest = text[pos:]
+        pred_match = re.match(r'\s*WHERE\s+([^;\n\r]+)', rest, re.IGNORECASE)
+        predicate = _normalize_ddl_predicate(pred_match.group(1)) if pred_match else None
+        entries.setdefault(table, []).append({
+            'columns': _parse_ddl_columns(inner),
+            'predicate': predicate, 'kind': 'unique_index',
+            'name': index_name.lower(),
+        })
+    return entries, ddl_tables
+
+
+def _entries_to_blobs(entries: Mapping[str, List[Dict[str, Any]]]) -> Dict[str, List[str]]:
+    return {
+        table: [', '.join(item.get('columns') or []) for item in items]
+        for table, items in entries.items()
+    }
+
+
+def load_ddl_unique_index(root: Optional[Path] = None
+                          ) -> Tuple[Optional[Dict[str, List[str]]], Optional[set]]:
+    """兼容视图：返回 ``({table: [列串]}, ddl_tables)``（唯一索引仅列集）。"""
+    entries, ddl_tables = load_ddl_unique_constraints(root)
+    if entries is None:
+        return None, None
+    return _entries_to_blobs(entries), ddl_tables
+
+
+def identity_entry_matches(entries: Sequence[Mapping[str, Any]],
+                           columns: Sequence[str],
+                           predicate: Optional[Mapping[str, Any]], *,
+                           match: str, prefix_columns: Sequence[str] = ()
+                           ) -> str:
+    """声明身份（列集 + predicate）与 DDL 唯一背书条目匹配。"""
+    need = sorted(str(col).lower() for col in columns)
+    expected_pred = _predicate_text(predicate)
+    prefixes = [str(col).lower() for col in prefix_columns]
+    for entry in entries or ():
+        if (entry.get('predicate') or None) != expected_pred:
+            continue
+        tokens = list(entry.get('columns') or [])
+        sorted_tokens = sorted(tokens)
+        if sorted_tokens == need:
+            return 'exact'
+        if match == 'exact_or_prefix' and prefixes:
+            if sorted_tokens == sorted(need + prefixes):
+                return 'prefix'
+        if match == 'superset_prefix' and prefixes:
+            if all(p in tokens for p in prefixes) and all(c in tokens for c in need):
+                return 'prefix'
+    return ''
 
 
 def _blob_tokens(blob: str) -> List[str]:
@@ -1150,17 +1249,24 @@ def _eval_consistency(ctx: Mapping[str, Any]) -> Dict[str, Any]:
     return _result(STATUS_PASS, 'canonical 与 resolver 唯一组一致')
 
 
-def _identity_candidate_sets(ctx: Mapping[str, Any]) -> List[Tuple[str, ...]]:
-    """dl_backing 对账候选身份列集：canonical + 唯一 alternative_keys 组。"""
+def _identity_candidates(ctx: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """DDL 背书候选身份：canonical + 唯一 alternative_keys 组（含 predicate）。"""
     declared = ctx['declared']
-    candidates: List[Tuple[str, ...]] = []
+    candidates: List[Dict[str, Any]] = []
+    seen = set()
     canonical = tuple(declared.get('canonical') or ())
     if canonical:
-        candidates.append(canonical)
+        key = (canonical, None)
+        seen.add(key)
+        candidates.append({'fields': canonical, 'predicate': None})
     for group in ctx.get('groups_unique') or []:
         fields = tuple(group.get('fields') or ())
-        if fields and fields not in candidates:
-            candidates.append(fields)
+        predicate = group.get('predicate')
+        pred_key = _group_predicate_key(group)
+        key = (fields, pred_key)
+        if fields and key not in seen:
+            seen.add(key)
+            candidates.append({'fields': fields, 'predicate': predicate})
     return candidates
 
 
@@ -1198,7 +1304,7 @@ def _eval_ddl_backing(ctx: Mapping[str, Any]) -> Dict[str, Any]:
                 ','.join(canonical), 'exact' if exact else 'superset'),
             exact=exact)
 
-    candidates = _identity_candidate_sets(ctx)
+    candidates = _identity_candidates(ctx)
     if not candidates:
         return _result(STATUS_NA, '未声明 canonical/alternative_keys')
     blobs_all = ctx.get('ddl_blobs')
@@ -1217,16 +1323,38 @@ def _eval_ddl_backing(ctx: Mapping[str, Any]) -> Dict[str, Any]:
                 '表 {0} 为 runtime_managed（DDL 由迁移链拥有，不在 generated_schema.sql 快照）'.format(
                     table), runtime_managed=True)
         return _result(STATUS_GAP, '表 {0} 不在 generated_schema.sql'.format(table))
-    blobs = blobs_all.get(table, [])
+    entries_all = ctx.get('ddl_entries')
     match_mode = str(rule.get('match') or 'exact')
     prefix_columns = list(rule.get('prefix_columns') or [])
+    if entries_all is not None:
+        entries = entries_all.get(table, [])
+        for candidate in candidates:
+            scope = identity_entry_matches(
+                entries, candidate['fields'], candidate.get('predicate'),
+                match=match_mode, prefix_columns=prefix_columns)
+            if scope:
+                tenant_scoped = scope == 'prefix'
+                predicate = candidate.get('predicate')
+                detail = 'DDL 唯一约束覆盖 [{0}]{1}（{2}）'.format(
+                    ','.join(candidate['fields']),
+                    ' predicate=' + str(_predicate_text(predicate)) if predicate else '',
+                    'tenant_id 前缀' if tenant_scoped else 'exact')
+                return _result(
+                    STATUS_PASS, detail, exact=(scope == 'exact'),
+                    tenant_scoped_unique=tenant_scoped, match=match_mode)
+        return _result(
+            STATUS_GAP,
+            '声明身份 [{0}] 无 {1} DDL 唯一约束背书（DDL entries={2}）'.format(
+                ' | '.join(','.join(c['fields']) for c in candidates),
+                match_mode, entries or '无'))
+    blobs = blobs_all.get(table, [])
     for candidate in candidates:
         scope = unique_scope_match(
-            blobs, candidate, match=match_mode, prefix_columns=prefix_columns)
+            blobs, candidate['fields'], match=match_mode, prefix_columns=prefix_columns)
         if scope:
             tenant_scoped = scope == 'prefix'
             detail = 'DDL 唯一约束覆盖 [{0}]（{1}）'.format(
-                ','.join(candidate),
+                ','.join(candidate['fields']),
                 'tenant_id 前缀' if tenant_scoped else 'exact')
             return _result(
                 STATUS_PASS, detail, exact=(scope == 'exact'),
@@ -1234,7 +1362,7 @@ def _eval_ddl_backing(ctx: Mapping[str, Any]) -> Dict[str, Any]:
     return _result(
         STATUS_GAP,
         '声明身份 [{0}] 无 {1} DDL 唯一约束背书（DDL uniques={2}）'.format(
-            ' | '.join(','.join(c) for c in candidates),
+            ' | '.join(','.join(c['fields']) for c in candidates),
             match_mode, blobs or '无'))
 
 
@@ -1307,7 +1435,7 @@ def _eval_conflict_duplicate(ctx: Mapping[str, Any]) -> Dict[str, Any]:
 
 def _eval_duplicate_uniqueness(ctx: Mapping[str, Any]) -> Dict[str, Any]:
     doc = ctx.get('doc') or {}
-    candidates = [set(item) for item in _identity_candidate_sets(ctx)]
+    candidates = [set(item['fields']) for item in _identity_candidates(ctx)]
     if not candidates:
         return _result(STATUS_NA, '无身份声明，跳过重复唯一性审计')
     identity_ids = set().union(*candidates)
@@ -1396,6 +1524,7 @@ def evaluate_object(rel: str, doc: Mapping[str, Any], *,
                     baseline_sections: Optional[Mapping[str, Any]] = None,
                     ddl_blobs: Optional[Mapping[str, List[str]]] = None,
                     ddl_tables: Optional[set] = None,
+                    ddl_entries: Optional[Mapping[str, List[Dict[str, Any]]]] = None,
                     exceptions: Optional[Sequence[Mapping[str, Any]]] = None,
                     doc_index: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """对单个对象计算 declarations / groups / checks / status / evidence。"""
@@ -1429,6 +1558,7 @@ def evaluate_object(rel: str, doc: Mapping[str, Any], *,
         'baseline_sections': dict(baseline_sections or {}),
         'ddl_blobs': ddl_blobs,
         'ddl_tables': ddl_tables or set(),
+        'ddl_entries': ddl_entries,
         'policy': policy,
         'doc_index': doc_index,
     }
@@ -1518,7 +1648,9 @@ def build_review(root: Optional[Path] = None, *,
         base, policy=policy, today=today)
     exceptions, exception_issues = load_identity_exceptions(
         base, policy=policy, today=today)
-    ddl_blobs, ddl_tables = load_ddl_unique_index(base)
+    ddl_entries, ddl_tables = load_ddl_unique_constraints(base)
+    ddl_blobs = (_entries_to_blobs(ddl_entries)
+                 if ddl_entries is not None else None)
     doc_list = list(iter_schema_documents(base))
     doc_by_rel = {rel: doc for rel, doc in doc_list}
     doc_index = {str(doc.get('id')): doc for _rel, doc in doc_list if doc.get('id')}
@@ -1530,6 +1662,7 @@ def build_review(root: Optional[Path] = None, *,
             rel, doc, policy=policy,
             baseline_sections=baseline.get('sections'),
             ddl_blobs=ddl_blobs, ddl_tables=ddl_tables,
+            ddl_entries=ddl_entries,
             exceptions=exceptions, doc_index=doc_index)
         objects.append(record)
         if (record['legacy_class'] in live_legacy
@@ -1641,6 +1774,10 @@ def build_review(root: Optional[Path] = None, *,
         return any(c['token'] == token and c['status'] == STATUS_GAP
                    for c in item['checks'])
 
+    def _identity_exception_waived(item: Mapping[str, Any]) -> bool:
+        return any(c['token'] == 'identity.canonical_declared'
+                   and c['status'] == STATUS_WAIVED for c in item['checks'])
+
     by_tenancy: Dict[str, Dict[str, Any]] = {}
     for state in states:
         state_objs = [item for item in objects if item['tenancy'] == state]
@@ -1649,11 +1786,13 @@ def build_review(root: Optional[Path] = None, *,
             item for item in state_tables
             if item['declarations']['canonical']
             or item['declarations']['alternative_keys']]
-        no_decl_objs = [
+        no_decl_raw = [
             item for item in state_tables
             if not (item['declarations']['canonical']
                     or item['declarations']['alternative_keys']
                     or item['declarations']['field_legacy'])]
+        no_decl_objs = [item for item in no_decl_raw
+                        if not _identity_exception_waived(item)]
         state_statuses: Dict[str, int] = {}
         for item in state_objs:
             state_statuses[item['status']] = state_statuses.get(item['status'], 0) + 1
@@ -1664,6 +1803,7 @@ def build_review(root: Optional[Path] = None, *,
                 1 for item in state_tables if item['declarations']['canonical']),
             'identity_declared': len(identity_declared),
             'no_declaration': len(no_decl_objs),
+            'no_declaration_waived': len(no_decl_raw) - len(no_decl_objs),
             'no_declaration_objects': [item['object'] for item in no_decl_objs],
             'consistency_gap': sum(
                 1 for item in state_objs if _check_gap(item, 'identity.consistency')),
@@ -1679,11 +1819,16 @@ def build_review(root: Optional[Path] = None, *,
     non_tenant_declared = [
         item for item in non_tenant_tables
         if item['declarations']['canonical'] or item['declarations']['alternative_keys']]
-    non_tenant_no_decl = [
+    non_tenant_no_decl_raw = [
         item for item in non_tenant_tables
         if not (item['declarations']['canonical']
                 or item['declarations']['alternative_keys']
                 or item['declarations']['field_legacy'])]
+    non_tenant_no_decl = [item for item in non_tenant_no_decl_raw
+                          if not _identity_exception_waived(item)]
+    non_tenant_no_decl_waived = [
+        item for item in non_tenant_no_decl_raw
+        if _identity_exception_waived(item)]
     non_tenant_views = [
         item for item in objects
         if item['tenancy'] != 'tenant' and item['is_view']]
@@ -1743,8 +1888,11 @@ def build_review(root: Optional[Path] = None, *,
             if item['object_kind'] == 'meta_config' and not item['table']),
         'no_declaration': {
             'count': len(non_tenant_no_decl),
+            'total_without_identity': len(non_tenant_no_decl_raw),
+            'waived_by_exception': len(non_tenant_no_decl_waived),
             'baseline': baseline_no_decl,
             'objects': [item['object'] for item in non_tenant_no_decl],
+            'waived_objects': [item['object'] for item in non_tenant_no_decl_waived],
             'by_tenancy': {
                 state: sum(1 for item in non_tenant_no_decl if item['tenancy'] == state)
                 for state in states if state != 'tenant'

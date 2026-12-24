@@ -91,7 +91,7 @@ cascade_select:
   filter_by: sub_domain_id
 semantics:
   meaning: 领域模型的核心实体
-  business_key: [code]
+  business_key: [version_id, code]
   display_name: true
   category: core_entity
   hierarchy_level: 6
@@ -124,7 +124,7 @@ import_export:
   cascade_export: false
   cascade_import: false
   conflict_strategy: upsert
-  conflict_key: code
+  conflict_key: version_id, code
   description_for_agent: 业务对象是领域模型的核心实体，代表业务领域中的重要的事物或概念。业务对象之间可以有各种关系。
 analytical_model:
   enabled: true
@@ -550,6 +550,7 @@ fields:
   semantics:
     meaning: 关联的产品版本（用于筛选）
     readonly_always: true
+    immutable: true
     context_field: true
     analytics:
       category: dimension

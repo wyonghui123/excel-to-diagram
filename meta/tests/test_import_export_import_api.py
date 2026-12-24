@@ -56,7 +56,8 @@ class TestBusinessKeyContext:
 
         field_ids = [f.id for f in bk_fields]
         # [CHANGED 2026-06-13] version_code 虚拟字段仍存在(从 version.name 解析), import_order 不变
-        assert field_ids == ['product_code', 'version_code', 'code']
+        # [tenant-bo M2 2026-12-24] domain canonical 对齐 DDL 作用域 [version_id, code]
+        assert field_ids == ['product_code', 'version_code', 'code', 'version_id']
         print(f"[PASS] business_key fields order: {field_ids}")
 
     def test_04_export_has_meta_sheet(self, api_client):
@@ -509,14 +510,16 @@ class TestFieldControlModel:
         
         filtered_update = ie_service._filter_import_record(record, domain, 'update')
         assert 'id' in filtered_update  # 编辑时保留 id（用于定位记录）
-        assert 'version_id' not in filtered_update  # readonly_always 字段忽略
+        # [tenant-bo M2 2026-12-24] version_id 成为 canonical [version_id, code] 成员：
+        # 虽 readonly_always，但作为业务键保留用于定位记录（readonly_always 例外口径）
+        assert 'version_id' in filtered_update
         assert 'name' in filtered_update  # 可编辑字段保留
         assert 'fake_field' not in filtered_update  # 不存在的字段忽略
         assert 'code' in filtered_update  # business_key + immutable，更新模式下保留（用于定位记录）
         
         filtered_create = ie_service._filter_import_record(record, domain, 'create')
         assert 'id' not in filtered_create  # 新增时忽略 id（自动生成）
-        assert 'version_id' not in filtered_create  # readonly_always 字段忽略
+        assert 'version_id' in filtered_create  # 业务键字段新增时可导入
         assert 'code' in filtered_create  # business_key 新增时可导入
         assert 'name' in filtered_create
         assert 'fake_field' not in filtered_create  # 不存在的字段忽略
