@@ -231,6 +231,28 @@ relations:
     cardinality: N:1
     description: 参与者所属评审
 
+states:
+  - code: REQUESTED
+    label: "已请求"
+    category: initial
+    seq: 1
+  - code: IN_PROGRESS
+    label: "进行中"
+    category: normal
+    seq: 2
+  - code: SUBMITTED
+    label: "已提交"
+    category: terminal
+    seq: 3
+  - code: DECLINED
+    label: "已拒绝"
+    category: terminal
+    seq: 4
+  - code: CANCELLED
+    label: "已取消"
+    category: terminal
+    seq: 5
+
 transitions:
   - action: start
     from: [REQUESTED]

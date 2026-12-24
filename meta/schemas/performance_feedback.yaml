@@ -291,6 +291,20 @@ relations:
     cardinality: N:1
     description: 评审内反馈所属评审
 
+states:
+  - code: REQUESTED
+    label: "已请求"
+    category: initial
+    seq: 1
+  - code: SUBMITTED
+    label: "已提交"
+    category: terminal
+    seq: 2
+  - code: DECLINED
+    label: "已拒绝"
+    category: terminal
+    seq: 3
+
 transitions:
   - action: submit
     from: [REQUESTED]

@@ -609,6 +609,36 @@ field_policies:
     when: {state: [cancelled]}
     effect: readonly
 
+states:
+  - code: draft
+    label: "草稿"
+    category: initial
+    seq: 1
+  - code: submitted
+    label: "已提交"
+    category: normal
+    seq: 2
+  - code: approved
+    label: "已审批"
+    category: normal
+    seq: 3
+  - code: issued
+    label: "已出库"
+    category: normal
+    seq: 4
+  - code: closed
+    label: "已关闭"
+    category: terminal
+    seq: 5
+  - code: cancelled
+    label: "已取消"
+    category: terminal
+    seq: 6
+  - code: reversed
+    label: "已红冲"
+    category: terminal
+    seq: 7
+
 transitions:
   - action: submit
     from: [draft]

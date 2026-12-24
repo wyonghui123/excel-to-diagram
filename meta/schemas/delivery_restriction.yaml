@@ -301,6 +301,16 @@ indexes:
     fields: [carrier_id, status]
     unique: false
 
+states:
+  - code: active
+    label: active
+    category: initial
+    seq: 1
+  - code: cancelled
+    label: cancelled
+    category: terminal
+    seq: 2
+
 transitions:
   - action: cancel
     from: [active]

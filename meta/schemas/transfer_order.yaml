@@ -931,6 +931,28 @@ field_freezes:
     effect: readonly
     rule: TO_FIELD_IMMUTABLE
 
+states:
+  - code: draft
+    label: "草稿"
+    category: initial
+    seq: 1
+  - code: released
+    label: "已下达"
+    category: normal
+    seq: 2
+  - code: closed
+    label: "已关闭"
+    category: terminal
+    seq: 3
+  - code: cancelled
+    label: "已取消"
+    category: terminal
+    seq: 4
+  - code: reversed
+    label: "已红冲"
+    category: terminal
+    seq: 5
+
 transitions:
   - action: release
     from: [draft]

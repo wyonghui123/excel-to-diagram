@@ -614,6 +614,32 @@ state_field_policies:
     readonly: [hu_no, hu_type, container_type_id, packaging_item_id, source_doc_type, source_doc_id]
 
 # 冲销发运后回到 sealed。本对象原无状态规则，声明即为唯一真源。
+states:
+  - code: planned
+    label: "已计划"
+    category: terminal
+    seq: 1
+  - code: open
+    label: "打开"
+    category: normal
+    seq: 2
+  - code: sealed
+    label: "已密封"
+    category: normal
+    seq: 3
+  - code: in_transit
+    label: "在途"
+    category: normal
+    seq: 4
+  - code: shipped
+    label: "已发运"
+    category: normal
+    seq: 5
+  - code: void
+    label: "已作废"
+    category: terminal
+    seq: 6
+
 transitions:
   - action: seal
     from: [open, sealed]          # sealed→sealed 支持重复封箱幂等

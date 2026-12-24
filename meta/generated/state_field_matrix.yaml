@@ -1,7 +1,7 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 94a6aad36620
+version: f6a5dad81892
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
@@ -1662,7 +1662,42 @@ objects:
         - direction
         hidden: []
         required: []
-        writable_fields: []
+        writable_fields:
+        - bill_to_account_id
+        - bill_to_address_text
+        - billing_pricing_mode
+        - created_at
+        - currency_id
+        - customer_account_id
+        - document_category
+        - document_type_id
+        - exchange_rate
+        - exchange_rate_date
+        - exchange_rate_type
+        - gross_amount
+        - header_discount_amount
+        - header_surcharge_amount
+        - id
+        - incoterm_code
+        - invoice_date
+        - invoice_no
+        - net_amount
+        - org_id
+        - payer_account_id
+        - payment_term_id
+        - posting_date
+        - pricing_date
+        - project_id
+        - remark
+        - reversal_of_invoice_id
+        - reversal_reason
+        - rounding_diff
+        - sales_org_id
+        - status
+        - tax_amount
+        - tax_registration_no
+        - updated_at
+        - version
       posted:
         readonly:
         - bill_to_account_id
@@ -1905,7 +1940,22 @@ objects:
         - change_no
         hidden: []
         required: []
-        writable_fields: []
+        writable_fields:
+        - applied_at
+        - applied_by
+        - approved_at
+        - approved_by
+        - baseline_at
+        - baseline_hash
+        - change_type
+        - effective_date
+        - id
+        - is_auto_apply
+        - project_id
+        - reason
+        - status
+        - submitted_at
+        - title
       in_review:
         readonly:
         - change_no
@@ -2776,7 +2826,16 @@ objects:
         - pickup_mode
         hidden: []
         required: []
-        writable_fields: []
+        writable_fields:
+        - authorized_pickup_name
+        - authorized_pickup_phone
+        - created_at
+        - id
+        - picked_up_at
+        - pickup_operator_id
+        - ready_at
+        - status
+        - updated_at
       ready:
         readonly:
         - authorized_pickup_name
@@ -3601,7 +3660,23 @@ objects:
         - issue_no
         hidden: []
         required: []
-        writable_fields: []
+        writable_fields:
+        - approved_by
+        - closed_at
+        - created_at
+        - id
+        - issue_date
+        - issue_type
+        - location_id
+        - org_id
+        - remark
+        - requested_by
+        - reversal_of_issue_id
+        - source_doc_id
+        - source_doc_type
+        - status
+        - updated_at
+        - version
       issued:
         readonly:
         - approved_by
@@ -3658,7 +3733,23 @@ objects:
         - locked_at
         hidden: []
         required: []
-        writable_fields: []
+        writable_fields:
+        - batch_id
+        - created_at
+        - hu_id
+        - id
+        - item_id
+        - location_id
+        - lock_code_id
+        - org_id
+        - qty
+        - reason
+        - released_at
+        - serial_id
+        - source_doc_id
+        - source_doc_type
+        - status
+        - updated_at
       expired:
         readonly:
         - batch_id
@@ -5480,7 +5571,69 @@ objects:
         - order_no
         hidden: []
         required: []
-        writable_fields: []
+        writable_fields:
+        - approval_status
+        - bill_to_account_id
+        - bill_to_address_id
+        - bill_to_address_text
+        - billing_derived_at
+        - billing_status
+        - channel
+        - confirmed_date
+        - contact_name_text
+        - contact_party_id
+        - contact_phone_text
+        - contract_id
+        - created_at
+        - currency_id
+        - customer_account_id
+        - customer_po_no
+        - description
+        - division_code
+        - document_type_id
+        - exchange_mode
+        - exchange_rate
+        - exchange_rate_date
+        - exchange_rate_type
+        - fulfillment_derived_at
+        - fulfillment_status
+        - gross_amount
+        - header_discount_amount
+        - header_discount_percent
+        - header_surcharge_amount
+        - header_surcharge_percent
+        - id
+        - incoterm_code
+        - net_amount
+        - order_date
+        - order_source
+        - org_id
+        - payer_account_id
+        - payment_term_id
+        - price_date
+        - price_list_id
+        - pricing_procedure_id
+        - pricing_status
+        - project_id
+        - quote_id
+        - refund_channel
+        - refund_mode
+        - reject_reason
+        - requested_date
+        - revision_no
+        - sales_org_id
+        - salesperson_id
+        - ship_to_address_id
+        - ship_to_address_text
+        - ship_to_party_id
+        - source_order_id
+        - source_order_no
+        - source_purchase_order_id
+        - status
+        - tax_amount
+        - territory_id
+        - updated_at
+        - version
       submitted:
         readonly:
         - bill_to_account_id
@@ -6401,7 +6554,22 @@ objects:
         - supplier_party_id
         hidden: []
         required: []
-        writable_fields: []
+        writable_fields:
+        - awarded_at
+        - created_at
+        - currency_id
+        - fx_rate
+        - id
+        - incoterm_code
+        - negotiation_id
+        - payment_term_id
+        - remarks
+        - revision_no
+        - status
+        - submitted_at
+        - updated_at
+        - valid_from
+        - valid_to
       withdrawn:
         readonly:
         - response_no
@@ -6527,7 +6695,28 @@ objects:
         - transfer_order_no
         hidden: []
         required: []
-        writable_fields: []
+        writable_fields:
+        - actual_ship_date
+        - approval_status
+        - carrier_name
+        - created_at
+        - from_location_id
+        - from_org_id
+        - fulfillment_status
+        - id
+        - legal_entity_id
+        - project_id
+        - remark
+        - replenishment_request_no
+        - reversal_of_transfer_id
+        - source
+        - status
+        - to_location_id
+        - to_org_id
+        - transfer_date
+        - updated_at
+        - version
+        - waybill_no
       released:
         readonly:
         - from_location_id
@@ -6685,7 +6874,44 @@ objects:
         - tax_amount
         hidden: []
         required: []
-        writable_fields: []
+        writable_fields:
+        - adjustment_direction
+        - adjustment_of_invoice_id
+        - adjustment_reason
+        - contract_id
+        - created_at
+        - created_by
+        - direction
+        - document_category
+        - document_type_id
+        - exception_disposition
+        - exception_owner_id
+        - exchange_rate_date
+        - exchange_rate_type
+        - id
+        - match_exception_reason
+        - match_matched_at
+        - match_matched_by
+        - match_mode
+        - match_pricing_mode
+        - match_status
+        - org_id
+        - payment_term_id
+        - purchase_org_id
+        - received_date
+        - remark
+        - reversal_of_invoice_id
+        - reversal_reason
+        - rounding_diff
+        - settlement_mode
+        - status
+        - supplier_gross_amount
+        - supplier_invoice_no
+        - supplier_site_text
+        - supplier_tax_no
+        - updated_at
+        - updated_by
+        - version
       posted:
         readonly:
         - contract_id
@@ -6863,7 +7089,50 @@ objects:
         - work_order_no
         hidden: []
         required: []
-        writable_fields: []
+        writable_fields:
+        - asset_ref
+        - budget_amount
+        - budget_currency
+        - budget_override_task_id
+        - channel
+        - closed_at
+        - cost_finalized_at
+        - coverage_id
+        - created_at
+        - customer_account_id
+        - equipment_id
+        - execution_mode
+        - failure_code
+        - failure_required
+        - finalized_by
+        - first_response_at
+        - forecast_id
+        - id
+        - is_permit_required
+        - item_id
+        - order_id
+        - order_line_id
+        - order_type
+        - outsourced_party_id
+        - planned_qty
+        - project_id
+        - project_task_id
+        - release_override_reason
+        - released_at
+        - released_by
+        - reopen_count
+        - resolved_at
+        - schedule_id
+        - severity
+        - source_case_id
+        - source_demand_id
+        - source_demand_type
+        - status
+        - technically_completed_at
+        - teco_override_reason
+        - updated_at
+        - work_plan_id
+        - work_plan_line_id
       Resolved:
         readonly:
         - budget_amount

@@ -1907,6 +1907,28 @@ fields:
 # 迁移由平台状态接口按 PUT status 执行；本波次不引入额外 action 权限码，
 # 写权限仍由 sales_order:update 收口。
 # 动作级迁移声明（spec §14 单一真源；下方 rules 为派生产物）
+states:
+  - code: draft
+    label: "草稿"
+    category: initial
+    seq: 1
+  - code: submitted
+    label: "已提交"
+    category: normal
+    seq: 2
+  - code: confirmed
+    label: "已确认"
+    category: normal
+    seq: 3
+  - code: closed
+    label: "已关闭"
+    category: terminal
+    seq: 4
+  - code: cancelled
+    label: "已取消"
+    category: terminal
+    seq: 5
+
 transitions:
   - from: draft
     to: submitted

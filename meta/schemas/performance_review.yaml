@@ -437,6 +437,40 @@ relations:
     cardinality: N:1
     description: 评审对象员工
 
+states:
+  - code: DRAFT
+    label: "草稿"
+    category: initial
+    seq: 1
+  - code: SELF_EVAL
+    label: "自评中"
+    category: normal
+    seq: 2
+  - code: MANAGER_EVAL
+    label: "经理评估"
+    category: normal
+    seq: 3
+  - code: PARTICIPANT_FEEDBACK
+    label: "360 反馈"
+    category: initial
+    seq: 4
+  - code: PENDING_APPROVAL
+    label: "待审批"
+    category: initial
+    seq: 5
+  - code: SHARED
+    label: "已共享"
+    category: normal
+    seq: 6
+  - code: COMPLETED
+    label: "已完成"
+    category: normal
+    seq: 7
+  - code: CANCELLED
+    label: "已取消"
+    category: normal
+    seq: 8
+
 transitions:
   - action: start
     from: [DRAFT]

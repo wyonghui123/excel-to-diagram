@@ -645,6 +645,20 @@ indexes:
     fields: [share_policy, status]
     unique: false
 
+states:
+  - code: active
+    label: active
+    category: normal
+    seq: 1
+  - code: paused
+    label: paused
+    category: normal
+    seq: 2
+  - code: disabled
+    label: disabled
+    category: normal
+    seq: 3
+
 transitions:
   - action: pause
     from: [active]

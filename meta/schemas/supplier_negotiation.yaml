@@ -290,6 +290,32 @@ fields:
     ui: { widget: datetime, editable: false, hidden_in_form: true }
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：与下方 rules 同口径。
+states:
+  - code: draft
+    label: "草稿"
+    category: initial
+    seq: 1
+  - code: published
+    label: "已发布"
+    category: normal
+    seq: 2
+  - code: bidding_closed
+    label: "报价已截止"
+    category: normal
+    seq: 3
+  - code: evaluating
+    label: "评审中"
+    category: normal
+    seq: 4
+  - code: awarded
+    label: "已授标"
+    category: terminal
+    seq: 5
+  - code: cancelled
+    label: "已取消"
+    category: terminal
+    seq: 6
+
 transitions:
   - action: publish
     from: [draft]

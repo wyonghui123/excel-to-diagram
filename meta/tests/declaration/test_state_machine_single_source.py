@@ -158,7 +158,7 @@ def test_gate_full_strict_fails_closed_for_deferred_rules():
     report = gate.run_gate(ROOT, strict=True)
     assert report['ok'] is False
     assert report['strict_blocked'] is True
-    assert report['summary']['skipped'] >= 9
+    assert report['summary']['skipped'] >= 7
 
 
 def test_gate_dtbo01_mutant_missing_derived_rule_fails(tmp_path):

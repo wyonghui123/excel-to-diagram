@@ -369,6 +369,20 @@ field_policies:
     when: {state: [expired]}
     effect: readonly
 
+states:
+  - code: active
+    label: "生效中"
+    category: initial
+    seq: 1
+  - code: released
+    label: "已释放"
+    category: terminal
+    seq: 2
+  - code: expired
+    label: "已过期"
+    category: terminal
+    seq: 3
+
 transitions:
   - action: release
     from: [active]

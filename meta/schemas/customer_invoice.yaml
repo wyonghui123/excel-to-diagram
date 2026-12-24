@@ -961,6 +961,28 @@ field_policies:
     effect: hidden
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+states:
+  - code: draft
+    label: "草稿"
+    category: initial
+    seq: 1
+  - code: submitted
+    label: "已提交"
+    category: normal
+    seq: 2
+  - code: posted
+    label: "已过账"
+    category: normal
+    seq: 3
+  - code: cancelled
+    label: "已取消"
+    category: terminal
+    seq: 4
+  - code: reversed
+    label: "已红冲"
+    category: terminal
+    seq: 5
+
 transitions:
   - action: submit
     from: [draft]

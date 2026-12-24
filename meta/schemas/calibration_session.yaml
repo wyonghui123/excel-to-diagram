@@ -247,6 +247,24 @@ relations:
     cardinality: N:1
     description: 校准场次所属周期
 
+states:
+  - code: DRAFT
+    label: "草稿"
+    category: initial
+    seq: 1
+  - code: OPEN
+    label: "进行中"
+    category: normal
+    seq: 2
+  - code: SUBMITTED
+    label: "已提交"
+    category: terminal
+    seq: 3
+  - code: CANCELLED
+    label: "已取消"
+    category: terminal
+    seq: 4
+
 transitions:
   - action: open
     from: [DRAFT]

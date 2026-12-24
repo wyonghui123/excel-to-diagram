@@ -248,6 +248,16 @@ fields:
       audit_field: true
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+states:
+  - code: active
+    label: "启用"
+    category: normal
+    seq: 1
+  - code: inactive
+    label: "停用"
+    category: normal
+    seq: 2
+
 transitions:
   - action: deactivate
     from: [active]

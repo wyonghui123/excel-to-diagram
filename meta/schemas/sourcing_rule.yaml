@@ -231,6 +231,20 @@ relations: []
 #   draft/inactive --activate--> active
 #   active --deactivate--> inactive
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+states:
+  - code: draft
+    label: "草稿"
+    category: initial
+    seq: 1
+  - code: active
+    label: "启用"
+    category: normal
+    seq: 2
+  - code: inactive
+    label: "停用"
+    category: normal
+    seq: 3
+
 transitions:
   - action: activate
     from: [draft, inactive]

@@ -291,6 +291,28 @@ fields:
       meaning: 记录更新时间
       audit_field: true
 
+states:
+  - code: pending
+    label: "待备货"
+    category: initial
+    seq: 1
+  - code: ready
+    label: "待提货"
+    category: normal
+    seq: 2
+  - code: completed
+    label: "已提货"
+    category: terminal
+    seq: 3
+  - code: expired
+    label: "已过期"
+    category: terminal
+    seq: 4
+  - code: cancelled
+    label: "已取消"
+    category: terminal
+    seq: 5
+
 transitions:
   - action: mark_ready
     from: [pending]

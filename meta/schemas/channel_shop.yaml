@@ -411,6 +411,24 @@ indexes:
     fields: [connection_id]
     unique: false
 
+states:
+  - code: draft
+    label: draft
+    category: initial
+    seq: 1
+  - code: active
+    label: active
+    category: normal
+    seq: 2
+  - code: expired
+    label: expired
+    category: normal
+    seq: 3
+  - code: disabled
+    label: disabled
+    category: normal
+    seq: 4
+
 transitions:
   - action: activate
     from: [draft, disabled]

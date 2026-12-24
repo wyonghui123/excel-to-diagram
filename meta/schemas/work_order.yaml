@@ -1181,6 +1181,32 @@ fields:
 # 「开始作业」也落在同一条 New→In Progress 边，差异由 first_response_at 是否已写区分。
 # Waiting ↔ In Progress 由 hold / resume 承担；SLA 里程碑随等待暂停 / 顺延。
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+states:
+  - code: New
+    label: "新建"
+    category: initial
+    seq: 1
+  - code: "In Progress"
+    label: "处理中"
+    category: normal
+    seq: 2
+  - code: Waiting
+    label: "等待"
+    category: normal
+    seq: 3
+  - code: Resolved
+    label: "已解决"
+    category: normal
+    seq: 4
+  - code: Closed
+    label: "已关闭"
+    category: terminal
+    seq: 5
+  - code: Cancelled
+    label: "已取消"
+    category: terminal
+    seq: 6
+
 transitions:
   - action: accept
     from: [New]

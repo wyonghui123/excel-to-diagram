@@ -8,10 +8,58 @@ state_machine:
   legacy_edge_exemptions: []
   # 仅有 legacy rules、无 transitions 的 status 对象（迁移期登记）
   legacy_rules_only_exemptions: []
-  # 存量代码状态常量白名单（DTBO-04，M1 清理）
-  state_constant_exemptions: []
-  # states 目录缺失豁免（DTBO-03，M1 清理）
+  # 纯枚举目录对象（states 无 transitions，非 business_document*）：M1 登记，待域 owner 补 transitions
+  enum_only_exemptions:
+    - {object: "engagement", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {object: "external_work_order", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {object: "external_worker_asset", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {object: "external_worker_invoice", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {object: "gig_assignment", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {object: "internal_opportunity", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {object: "journey", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {object: "journey_task", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {object: "payslip", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {object: "security_access", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {object: "timesheet", owner: platform-governance, reason: "纯枚举目录对象（无动作级迁移声明），M1 登记待域 owner 补 transitions", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+  # 声明了 document 且含状态字段，但无 transitions/states 的对象（M1 登记，待域 owner 补声明/评审）
+  no_declaration_exemptions:
+    - {object: "customer_credit_release_request", owner: platform-governance, reason: "存量无状态声明 document，M1 登记豁免待域 owner 补 transitions/states", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {object: "equipment_calibration", owner: platform-governance, reason: "存量无状态声明 document，M1 登记豁免待域 owner 补 transitions/states", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {object: "equipment_calibration_spec", owner: platform-governance, reason: "存量无状态声明 document，M1 登记豁免待域 owner 补 transitions/states", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {object: "fulfillment_order", owner: platform-governance, reason: "存量无状态声明 document，M1 登记豁免待域 owner 补 transitions/states", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+  # transitions 无 states 目录豁免（DTBO-03）：M1 补齐后必须为空
   states_missing_exemptions: []
+  # 存量代码状态全集常量模块白名单（DTBO-04，只减不增；work_order 已迁生成常量）
+  code_const_allowlist:
+    - {key: "meta/core/case_kernel/config.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/core/case_kernel/lifecycle.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/core/decision_table_compiler.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/core/doc_flow_reconcile.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/core/retail_guards.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/core/rule_custom_fields.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/core/task_schema.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/approval_policy_admin_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/automation_task_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/channel_settlement_common.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/compliance_record_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/configuration_guard_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/equipment_calibration_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/expense_card_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/expense_policy_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/item_barcode_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/item_structure_config_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/journey_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/member_account_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/member_consent_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/omni_profile_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/org_adjustment_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/process_instance_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/purchase_order_guard_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/sales_order_guard_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/signature/constants.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+    - {key: "meta/services/skill_service.py", owner: platform-governance, reason: "存量模块自持状态全集常量（DTBO-04 登记，待迁 meta.generated.state_codes）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M1-2026-12-24}
+  # 历史别名（M0 占位，保持空）
+  state_constant_exemptions: []
 
 reversal: {}
 doc_flow: {}

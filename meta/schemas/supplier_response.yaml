@@ -275,6 +275,40 @@ fields:
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）。本对象原无状态规则，
 # 仅声明已落地的撤回边；shortlist / award / lost 等由授标批处理派生，
 # 待其写入接入 CAS 时再补声明（避免「只声明未执行」）。
+states:
+  - code: submitted
+    label: "已提交"
+    category: initial
+    seq: 1
+  - code: shortlisted
+    label: "已入选"
+    category: initial
+    seq: 2
+  - code: awarded
+    label: "已中标"
+    category: terminal
+    seq: 3
+  - code: partially_awarded
+    label: "部分中标"
+    category: terminal
+    seq: 4
+  - code: lost
+    label: "未中标"
+    category: terminal
+    seq: 5
+  - code: disqualified
+    label: "不合格"
+    category: terminal
+    seq: 6
+  - code: withdrawn
+    label: "已撤回"
+    category: terminal
+    seq: 7
+  - code: expired
+    label: "已过期"
+    category: terminal
+    seq: 8
+
 transitions:
   - action: withdraw
     from: [submitted, shortlisted]

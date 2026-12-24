@@ -391,6 +391,28 @@ indexes:
     fields: [status]
     unique: false
 
+states:
+  - code: imported
+    label: imported
+    category: terminal
+    seq: 1
+  - code: matching
+    label: matching
+    category: terminal
+    seq: 2
+  - code: matched
+    label: matched
+    category: initial
+    seq: 3
+  - code: difference
+    label: difference
+    category: initial
+    seq: 4
+  - code: confirmed
+    label: confirmed
+    category: terminal
+    seq: 5
+
 transitions:
   - action: confirm
     from: [matched, difference]

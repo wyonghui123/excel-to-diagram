@@ -62,6 +62,16 @@ artifacts:
     readonly: true
     precommit_hook: party-merge-registry
 
+  - path: meta/generated/state_codes.py
+    inputs:
+      - meta/schemas/*.yaml
+    generator: python -m meta.tools.sync_state_catalog --write-codes
+    check: python -m meta.tools.sync_state_catalog --check-codes
+    owner: platform-governance
+    runtime_consumed: true
+    readonly: true
+    precommit_hook: state-codes-drift
+
   - path: meta/generated/rule_catalog.json
     inputs:
       - meta/schemas/*.yaml

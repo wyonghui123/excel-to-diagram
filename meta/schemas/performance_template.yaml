@@ -281,6 +281,20 @@ relations:
     cardinality: N:1
     description: 模板统一量表
 
+states:
+  - code: DRAFT
+    label: "草稿"
+    category: initial
+    seq: 1
+  - code: ACTIVE
+    label: "启用"
+    category: normal
+    seq: 2
+  - code: ARCHIVED
+    label: "已归档"
+    category: terminal
+    seq: 3
+
 transitions:
   - action: activate
     from: [DRAFT]

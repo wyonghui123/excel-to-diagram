@@ -959,6 +959,20 @@ queries:
 # 用于异步写入补偿场景
 # ────────────────────────────────────────────
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+states:
+  - code: pending
+    label: "待写入"
+    category: normal
+    seq: 1
+  - code: written
+    label: "已写入"
+    category: terminal
+    seq: 2
+  - code: failed
+    label: "写入失败"
+    category: normal
+    seq: 3
+
 transitions:
   - action: mark_written
     from: [pending]

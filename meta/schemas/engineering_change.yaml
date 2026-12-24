@@ -376,6 +376,32 @@ field_policies:
     when: {state: [cancelled]}
     effect: readonly
 
+states:
+  - code: draft
+    label: "草稿"
+    category: initial
+    seq: 1
+  - code: in_review
+    label: "评审中"
+    category: normal
+    seq: 2
+  - code: approved
+    label: "已批准"
+    category: normal
+    seq: 3
+  - code: applied
+    label: "已应用"
+    category: terminal
+    seq: 4
+  - code: rejected
+    label: "已驳回"
+    category: terminal
+    seq: 5
+  - code: cancelled
+    label: "已取消"
+    category: terminal
+    seq: 6
+
 transitions:
   - action: submit
     from: [draft]

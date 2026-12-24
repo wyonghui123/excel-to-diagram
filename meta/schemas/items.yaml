@@ -1187,6 +1187,24 @@ state_field_policies:
     readonly: [code, name, item_type, base_uom, structure_role]
 
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+states:
+  - code: draft
+    label: "草稿"
+    category: initial
+    seq: 1
+  - code: active
+    label: "已签发"
+    category: normal
+    seq: 2
+  - code: frozen
+    label: "已冻结"
+    category: normal
+    seq: 3
+  - code: inactive
+    label: "已停用"
+    category: normal
+    seq: 4
+
 transitions:
   - action: activate
     from: [draft, inactive]

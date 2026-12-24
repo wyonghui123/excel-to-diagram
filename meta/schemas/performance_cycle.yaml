@@ -265,6 +265,24 @@ relations:
     cardinality: N:1
     description: 周期绑定模板
 
+states:
+  - code: DRAFT
+    label: "草稿"
+    category: initial
+    seq: 1
+  - code: ACTIVE
+    label: "进行中"
+    category: normal
+    seq: 2
+  - code: CLOSED
+    label: "已关闭"
+    category: terminal
+    seq: 3
+  - code: CANCELLED
+    label: "已取消"
+    category: terminal
+    seq: 4
+
 transitions:
   - action: start
     from: [DRAFT]

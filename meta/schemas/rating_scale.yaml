@@ -142,6 +142,16 @@ indexes:
   - fields: [status]
     name: idx_rating_scale_status
 
+states:
+  - code: active
+    label: "启用"
+    category: normal
+    seq: 1
+  - code: inactive
+    label: "停用"
+    category: normal
+    seq: 2
+
 transitions:
   - action: activate
     from: [inactive]

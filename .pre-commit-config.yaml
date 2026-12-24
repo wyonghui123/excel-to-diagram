@@ -212,6 +212,14 @@ repos:
         files: ^(meta/schemas/.*\.ya?ml|meta/generated/state_field_matrix\.yaml|meta/tools/gen_state_field_matrix\.py)$
         stages: [pre-commit]
 
+      - id: state-codes-drift
+        name: State codes generated drift (DTBO-04)
+        entry: python -m meta.tools.sync_state_catalog --check-codes
+        language: system
+        pass_filenames: false
+        files: ^(meta/schemas/.*\.ya?ml|meta/generated/state_codes\.py|meta/tools/sync_state_catalog\.py)$
+        stages: [pre-commit]
+
       - id: masterdata-target
         name: Masterdata target graph/report drift
         entry: python -m meta.tools.masterdata_target_contract --check

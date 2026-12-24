@@ -537,6 +537,32 @@ relations:
 #   draft / submitted / approved → cancelled
 # 审批执行复用 tasks(type=approval)；审批通过不产生执行单据。
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+states:
+  - code: draft
+    label: "草稿"
+    category: normal
+    seq: 1
+  - code: submitted
+    label: "已提交"
+    category: normal
+    seq: 2
+  - code: approved
+    label: "已批准"
+    category: normal
+    seq: 3
+  - code: rejected
+    label: "已驳回"
+    category: normal
+    seq: 4
+  - code: closed
+    label: "已关闭"
+    category: terminal
+    seq: 5
+  - code: cancelled
+    label: "已取消"
+    category: terminal
+    seq: 6
+
 transitions:
   - action: submit
     from: [draft]

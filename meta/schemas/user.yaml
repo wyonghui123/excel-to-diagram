@@ -674,6 +674,24 @@ ui_view_config:
 #   每个动作独立权限码——客服可只授权 unlock 而不能 lock
 # ────────────────────────────────────────────
 # [P3-2b 2026-11-23] 动作级迁移单一真源（spec §14）：由下方 rules 派生（批量）。
+states:
+  - code: active
+    label: "活跃"
+    category: normal
+    seq: 1
+  - code: inactive
+    label: "未激活"
+    category: normal
+    seq: 2
+  - code: locked
+    label: "已锁定"
+    category: normal
+    seq: 3
+  - code: frozen
+    label: "已冻结"
+    category: normal
+    seq: 4
+
 transitions:
   - action: activate
     from: [inactive]

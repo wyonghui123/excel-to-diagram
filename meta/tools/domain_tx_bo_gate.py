@@ -40,9 +40,8 @@ CONFIG_REL = 'meta/config/domain_tx_bo_governance.yaml'
 BASELINE_REL = 'meta/config/domain_tx_bo_baselines.yaml'
 
 RULES: Tuple[str, ...] = tuple('DTBO-%02d' % index for index in range(1, 13))
-IMPLEMENTED = frozenset({'DTBO-01', 'DTBO-02', 'DTBO-12'})
+IMPLEMENTED = frozenset({'DTBO-01', 'DTBO-02', 'DTBO-03', 'DTBO-04', 'DTBO-12'})
 DEFERRED_BATCH = {
-    'DTBO-03': 'M1', 'DTBO-04': 'M1',
     'DTBO-05': 'M2', 'DTBO-06': 'M2',
     'DTBO-07': 'M3',
     'DTBO-08': 'M4', 'DTBO-11': 'M4',
@@ -99,8 +98,16 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
     if not isinstance(state_machine, dict):
         raise ValueError('%s 缺少 state_machine 段' % CONFIG_REL)
     issues: List[Dict[str, Any]] = []
-    for list_key in ('legacy_edge_exemptions', 'legacy_rules_only_exemptions'):
+    for list_key in (
+            'legacy_edge_exemptions', 'legacy_rules_only_exemptions',
+            'enum_only_exemptions', 'no_declaration_exemptions',
+            'states_missing_exemptions', 'code_const_allowlist',
+            'state_constant_exemptions'):
         entries = state_machine.get(list_key)
+        if entries is None:
+            if list_key in ('legacy_edge_exemptions', 'legacy_rules_only_exemptions'):
+                raise ValueError('%s state_machine.%s 必须是列表' % (CONFIG_REL, list_key))
+            entries = []
         if not isinstance(entries, list):
             raise ValueError('%s state_machine.%s 必须是列表' % (CONFIG_REL, list_key))
         for index, entry in enumerate(entries):
@@ -119,11 +126,13 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
                         problems.append('expires_on 缺失或非 ISO 日期')
                 elif not isinstance(value, str) or value.strip().lower() in PLACEHOLDERS:
                     problems.append('%s 缺失或为占位值' % key)
-            object_id = entry.get('object') or entry.get('key')
+            object_id = entry.get('object') or entry.get('key') or entry.get('file')
             if not object_id:
                 problems.append('缺 object/key')
             expires = _parse_date(entry.get('expires_on'))
-            if expires is not None and expires < today:
+            # code_const_allowlist 过期由 DTBO-04 报 allowlist_expired（专用 reason）
+            if (expires is not None and expires < today
+                    and list_key != 'code_const_allowlist'):
                 problems.append('已过期（expires_on=%s）' % expires.isoformat())
             if problems:
                 issues.append(runtime.make_issue(
@@ -139,16 +148,34 @@ def _exempted_objects(cfg: Dict[str, Any], list_key: str) -> Dict[str, Any]:
     for entry in (cfg.get('state_machine') or {}).get(list_key) or []:
         if not isinstance(entry, dict):
             continue
-        key = str(entry.get('object') or entry.get('key') or '')
+        key = str(entry.get('object') or entry.get('key') or entry.get('file') or '')
         if key:
             result[key] = entry
     return result
 
 
+def _stale_exemption_issues(rule_id: str, cfg: Dict[str, Any], list_key: str,
+                            matched: set, *, strict: bool) -> List[Dict[str, Any]]:
+    issues: List[Dict[str, Any]] = []
+    for key, entry in _exempted_objects(cfg, list_key).items():
+        if key in matched:
+            continue
+        issues.append(runtime.make_issue(
+            rule_id, '%s 条目无命中（stale）：%s' % (list_key, key),
+            severity='ERROR' if strict else 'WARN',
+            status='fail' if strict else 'warn',
+            reason='exemption_stale', check_id=rule_id, file=CONFIG_REL,
+            object=key, field='state_machine.%s' % list_key,
+            fix_hint='删除失效豁免/白名单条目（只减不增）',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key(rule_id, CONFIG_REL, key, 'stale-' + list_key)))
+    return issues
+
+
 def _check_dtbo01(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
-                  today: _dt.date) -> List[Dict[str, Any]]:
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
     """DTBO-01：全对象 rules[state_transition] 边派生自 transitions（双轨零分叉）。"""
-    del today
+    del today, strict
     issues: List[Dict[str, Any]] = []
     edge_exemptions = _exempted_objects(cfg, 'legacy_edge_exemptions')
     legacy_exemptions = _exempted_objects(cfg, 'legacy_rules_only_exemptions')
@@ -233,9 +260,10 @@ def _check_dtbo01(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
     return issues
 
 
-def _check_dtbo02(root: Path, index: SchemaIndex, cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _check_dtbo02(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
     """DTBO-02：state_machine_guard 不得保留 rules-first 分支，必须只消费统一状态图。"""
-    del index, cfg
+    del index, cfg, today, strict
     rel = 'meta/core/state_machine_guard.py'
     path = root / rel
     issues: List[Dict[str, Any]] = []
@@ -320,9 +348,10 @@ def _kernel_calls(path: Path) -> Tuple[bool, set]:
     return True, called
 
 
-def _check_dtbo12(root: Path, index: SchemaIndex, cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _check_dtbo12(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
     """DTBO-12：单一校验/派生/构建内核被全部调用方委派，且无重复实现。"""
-    del index, cfg
+    del index, cfg, today, strict
     issues: List[Dict[str, Any]] = []
     for rel in DELEGATING_FILES:
         path = root / rel
@@ -376,9 +405,297 @@ def _check_dtbo12(root: Path, index: SchemaIndex, cfg: Dict[str, Any]) -> List[D
     return issues
 
 
+def _check_dtbo03(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    """DTBO-03：states 目录完备 / from-to 落 states / 终态标注 / status 枚举一致。"""
+    del root, today
+    from meta.tools import sync_state_catalog as state_catalog
+
+    issues: List[Dict[str, Any]] = []
+    states_exempt = _exempted_objects(cfg, 'states_missing_exemptions')
+    enum_exempt = _exempted_objects(cfg, 'enum_only_exemptions')
+    nodecl_exempt = _exempted_objects(cfg, 'no_declaration_exemptions')
+    hit_states: set = set()
+    hit_enum: set = set()
+    hit_nodecl: set = set()
+
+    for rec in index.all():
+        object_id = rec['object_id']
+        raw = rec.get('raw') or {}
+        rel = _schema_rel(rec)
+        transitions = raw.get('transitions') or []
+        states_raw = [item for item in (raw.get('states') or [])
+                      if isinstance(item, dict)]
+        rules = contract.state_transition_rules(raw)
+        field = state_catalog.status_field_id(raw)
+
+        if transitions and not states_raw:
+            if object_id in states_exempt:
+                hit_states.add(object_id)
+            else:
+                issues.append(runtime.make_issue(
+                    'DTBO-03',
+                    '%s 声明了 transitions 但缺少 states 目录' % object_id,
+                    check_id='DTBO-03', reason='transitions_without_states',
+                    file=rel, object=object_id, field='states',
+                    fix_hint='执行 python -m meta.tools.sync_state_catalog --write 补齐 states 目录',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key('DTBO-03', rel, object_id, 'states')))
+            continue
+
+        if states_raw:
+            declared = [str(item.get('code')) for item in states_raw if item.get('code')]
+            for item in contract.validate(object_id, raw, strict=True):
+                if item.reason in ('unknown_from_state', 'unknown_to_state'):
+                    issues.append(runtime.make_issue(
+                        'DTBO-03', item.message, check_id='DTBO-03',
+                        reason='from_to_not_in_states', file=rel, object=object_id,
+                        field=item.field,
+                        fix_hint='在 states 目录补齐该状态，或修正 transitions',
+                        owner='platform-governance', spec_ref=SPEC_REF,
+                        baseline_key=_baseline_key(
+                            'DTBO-03', rel, object_id, 'fromto:' + item.reason)))
+                elif item.reason == 'terminal_has_outgoing':
+                    issues.append(runtime.make_issue(
+                        'DTBO-03', item.message, check_id='DTBO-03',
+                        reason='terminal_has_outgoing', file=rel, object=object_id,
+                        field=item.field,
+                        fix_hint='删除终态出边，或把 states 的 category 调整为 normal',
+                        owner='platform-governance', spec_ref=SPEC_REF,
+                        baseline_key=_baseline_key(
+                            'DTBO-03', rel, object_id, 'terminal-outgoing')))
+                elif item.reason == 'missing_terminal_flag':
+                    issues.append(runtime.make_issue(
+                        'DTBO-03', item.message, severity='WARN', status='warn',
+                        check_id='DTBO-03', reason='missing_terminal_flag',
+                        file=rel, object=object_id, field=item.field,
+                        fix_hint='为无出边状态补充 category: terminal（域 owner 确认语义）',
+                        owner='platform-governance', spec_ref=SPEC_REF,
+                        baseline_key=_baseline_key(
+                            'DTBO-03', rel, object_id, 'terminal-flag:' + item.field)))
+                elif (item.severity == 'error' and item.reason in (
+                        'invalid_states_shape', 'invalid_transitions_shape',
+                        'unknown_state_field', 'duplicate_transition_edge')):
+                    issues.append(runtime.make_issue(
+                        'DTBO-03', item.message, check_id='DTBO-03',
+                        reason=item.reason, file=rel, object=object_id,
+                        field=item.field,
+                        fix_hint='修正 states/transitions 声明结构',
+                        owner='platform-governance', spec_ref=SPEC_REF,
+                        baseline_key=_baseline_key(
+                            'DTBO-03', rel, object_id, 'shape:' + item.reason)))
+            enum_codes = state_catalog.status_enum_codes(raw, field)
+            if enum_codes:
+                only_states = sorted(set(declared) - set(enum_codes))
+                only_enum = sorted(set(enum_codes) - set(declared))
+                if only_states or only_enum:
+                    issues.append(runtime.make_issue(
+                        'DTBO-03',
+                        '%s states 目录与 %s 字段枚举不一致：only_states=%s only_enum=%s' % (
+                            object_id, field, only_states, only_enum),
+                        check_id='DTBO-03', reason='status_enum_mismatch',
+                        file=rel, object=object_id, field='states',
+                        fix_hint='执行 sync_state_catalog --write 补齐缺失状态，或人工确认多余状态',
+                        owner='platform-governance', spec_ref=SPEC_REF,
+                        baseline_key=_baseline_key(
+                            'DTBO-03', rel, object_id, 'enum-mismatch')))
+            if not transitions and not rules:
+                category = str(rec.get('category') or '')
+                if not category.startswith('business_document'):
+                    if object_id in enum_exempt:
+                        hit_enum.add(object_id)
+                    else:
+                        issues.append(runtime.make_issue(
+                            'DTBO-03',
+                            '%s 仅声明 states 目录（无 transitions），且未登记 enum_only_exemptions'
+                            % object_id,
+                            check_id='DTBO-03', reason='enum_only_unregistered',
+                            file=rel, object=object_id, field='transitions',
+                            fix_hint='补 transitions 动作级迁移，或在治理配置登记带审批字段的 enum_only_exemptions',
+                            owner='platform-governance', spec_ref=SPEC_REF,
+                            baseline_key=_baseline_key(
+                                'DTBO-03', rel, object_id, 'enum-only')))
+            continue
+
+        # states 与 transitions 均缺失：仅约束声明了 document 且带状态字段的对象
+        field_map = rec.get('field_map') or {}
+        if (not transitions and not rules and isinstance(raw.get('document'), dict)
+                and field in field_map):
+            if object_id in nodecl_exempt:
+                hit_nodecl.add(object_id)
+            else:
+                issues.append(runtime.make_issue(
+                    'DTBO-03',
+                    '%s 声明了 document 且含状态字段 %s，但无 transitions/states 声明且未登记豁免'
+                    % (object_id, field),
+                    check_id='DTBO-03', reason='no_declaration_unregistered',
+                    file=rel, object=object_id, field=field,
+                    fix_hint='补 transitions/states，或在治理配置登记带审批字段的 no_declaration_exemptions',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key(
+                        'DTBO-03', rel, object_id, 'no-declaration')))
+
+    issues.extend(_stale_exemption_issues(
+        'DTBO-03', cfg, 'states_missing_exemptions', hit_states, strict=strict))
+    issues.extend(_stale_exemption_issues(
+        'DTBO-03', cfg, 'enum_only_exemptions', hit_enum, strict=strict))
+    issues.extend(_stale_exemption_issues(
+        'DTBO-03', cfg, 'no_declaration_exemptions', hit_nodecl, strict=strict))
+    return issues
+
+
+def _state_literal_strings(node: ast.AST) -> Optional[List[str]]:
+    """若节点是字符串字面量集合（tuple/list/set/dict/frozenset(...)）返回其值列表。"""
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        values: List[str] = []
+        for element in node.elts:
+            if isinstance(element, ast.Constant) and isinstance(element.value, str):
+                values.append(element.value)
+            else:
+                return None
+        return values
+    if isinstance(node, ast.Dict):
+        values = []
+        for key in node.keys:
+            if key is None or not (
+                    isinstance(key, ast.Constant) and isinstance(key.value, str)):
+                return None
+            values.append(key.value)
+        return values
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id in ('frozenset', 'tuple', 'set', 'list')
+            and len(node.args) == 1):
+        return _state_literal_strings(node.args[0])
+    return None
+
+
+def _schema_state_sets(index: SchemaIndex) -> Dict[frozenset, List[str]]:
+    result: Dict[frozenset, List[str]] = {}
+    for rec in index.all():
+        raw = rec.get('raw') or {}
+        codes = frozenset(
+            str(item.get('code')) for item in (raw.get('states') or [])
+            if isinstance(item, dict) and item.get('code'))
+        if len(codes) >= 2:
+            result.setdefault(codes, []).append(rec['object_id'])
+    return result
+
+
+def scan_standalone_state_consts(root: Path, index: SchemaIndex) -> List[Dict[str, Any]]:
+    """扫描 meta/core,meta/services 模块级状态全集常量（值集 == 某对象 states 全集）。"""
+    sets_index = _schema_state_sets(index)
+    hits: List[Dict[str, Any]] = []
+    root = Path(root)
+    for base in ('meta/core', 'meta/services'):
+        directory = root / base
+        if not directory.exists():
+            continue
+        for path in sorted(directory.rglob('*.py')):
+            rel = path.relative_to(root).as_posix()
+            if path.name.startswith('test_') or path.name == 'conftest.py':
+                continue
+            try:
+                tree = ast.parse(path.read_text(encoding='utf-8'))
+            except SyntaxError:
+                continue
+            for node in tree.body:
+                if isinstance(node, ast.Assign):
+                    targets = [t for t in node.targets if isinstance(t, ast.Name)]
+                    value = node.value
+                elif (isinstance(node, ast.AnnAssign)
+                      and isinstance(node.target, ast.Name) and node.value is not None):
+                    targets = [node.target]
+                    value = node.value
+                else:
+                    continue
+                literals = _state_literal_strings(value)
+                if literals is None:
+                    continue
+                unique = frozenset(item for item in literals if item)
+                if len(unique) < 2 or unique not in sets_index:
+                    continue
+                for target in targets:
+                    name = target.id
+                    if not name.isupper():
+                        continue
+                    if 'STATUS' not in name and 'STATE' not in name:
+                        continue
+                    if 'HTTP' in name or name.endswith('_MAP') or 'RANK' in name:
+                        continue
+                    hits.append({
+                        'file': rel, 'name': name,
+                        'line': int(getattr(node, 'lineno', 0) or 0),
+                        'values': sorted(unique),
+                        'objects': sets_index.get(unique, [])[:4],
+                    })
+    return hits
+
+
+def _check_dtbo04(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    """DTBO-04：禁止自持状态全集常量；state_codes 生成物与 states 同步。"""
+    from meta.tools import sync_state_catalog as state_catalog
+
+    issues: List[Dict[str, Any]] = []
+    allow = _exempted_objects(cfg, 'code_const_allowlist')
+    hits = scan_standalone_state_consts(root, index)
+    by_file: Dict[str, List[Dict[str, Any]]] = {}
+    for hit in hits:
+        by_file.setdefault(hit['file'], []).append(hit)
+    matched: set = set()
+    for rel, file_hits in sorted(by_file.items()):
+        if rel in allow:
+            matched.add(rel)
+            continue
+        names = ','.join(sorted({hit['name'] for hit in file_hits}))
+        issues.append(runtime.make_issue(
+            'DTBO-04',
+            '%s 模块级自持状态全集常量（%s）；必须改为 meta.generated.state_codes / state_machine_loader 读取'
+            % (rel, names),
+            check_id='DTBO-04', reason='standalone_state_consts', file=rel,
+            object=rel, field=names, line=file_hits[0].get('line', 0),
+            fix_hint='删除独立状态常量，改为导入 meta.generated.state_codes 的 states_of；存量模块登记 code_const_allowlist（只减不增）',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key('DTBO-04', rel, rel, 'standalone:' + names)))
+    for rel, entry in allow.items():
+        expires = _parse_date(entry.get('expires_on'))
+        if expires is not None and expires < today:
+            issues.append(runtime.make_issue(
+                'DTBO-04',
+                'code_const_allowlist 条目已过期（expires_on=%s）：%s' % (
+                    expires.isoformat(), rel),
+                check_id='DTBO-04', reason='allowlist_expired', file=CONFIG_REL,
+                object=rel, field='state_machine.code_const_allowlist',
+                fix_hint='迁移该模块到生成常量并删除白名单条目（只减不增）',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-04', CONFIG_REL, rel, 'allowlist-expired')))
+    issues.extend(_stale_exemption_issues(
+        'DTBO-04', cfg, 'code_const_allowlist', matched, strict=strict))
+
+    drift, expected = state_catalog.state_codes_drift(root)
+    if drift:
+        rel = state_catalog.STATE_CODES_REL
+        path = Path(root) / rel
+        lines = max(1, len(path.read_text(encoding='utf-8').splitlines()) if path.exists() else 0)
+        issues.append(runtime.make_issue(
+            'DTBO-04',
+            '%s 与 states 目录重算结果不一致（缺失或漂移）' % rel,
+            check_id='DTBO-04', reason='state_codes_drift', file=rel,
+            object='state_codes', field='STATE_CODES', line=lines,
+            fix_hint='执行 python -m meta.tools.sync_state_catalog --write-codes',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key(
+                'DTBO-04', rel, 'state_codes', 'drift')))
+        del expected
+    return issues
+
+
 _CHECKERS = {
     'DTBO-01': _check_dtbo01,
     'DTBO-02': _check_dtbo02,
+    'DTBO-03': _check_dtbo03,
+    'DTBO-04': _check_dtbo04,
     'DTBO-12': _check_dtbo12,
 }
 
@@ -432,8 +749,7 @@ def run_gate(
                     'reason': reason}
                 skipped_checks.append(rule_id)
             continue
-        raw_issues = _CHECKERS[rule_id](root, index, cfg, today) if rule_id == 'DTBO-01' \
-            else _CHECKERS[rule_id](root, index, cfg)
+        raw_issues = _CHECKERS[rule_id](root, index, cfg, today, strict)
         if changed_only:
             raw_issues = runtime.filter_changed(raw_issues, changed)
         flagged, matched = apply_baseline(raw_issues, entries_by_seg.get(rule_id, []))

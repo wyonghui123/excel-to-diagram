@@ -479,6 +479,28 @@ relations:
     cardinality: N:1
     description: 目标对齐父目标（自引用）
 
+states:
+  - code: DRAFT
+    label: "草稿"
+    category: initial
+    seq: 1
+  - code: ACTIVE
+    label: "进行中"
+    category: normal
+    seq: 2
+  - code: AT_RISK
+    label: "有风险"
+    category: normal
+    seq: 3
+  - code: ACHIEVED
+    label: "已达成"
+    category: normal
+    seq: 4
+  - code: CANCELLED
+    label: "已取消"
+    category: terminal
+    seq: 5
+
 transitions:
   - action: publish
     from: [DRAFT]
