@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-23 22:48:58.246673
+-- 生成时间: 2026-12-24 07:56:17.441484
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -11116,7 +11116,7 @@ CREATE TABLE IF NOT EXISTS holds (
     record_id INTEGER NOT NULL,
     rule_key VARCHAR(200) NOT NULL,
     code VARCHAR(200),
-    reason VARCHAR(200),
+    reason TEXT,
     applied_by VARCHAR(200),
     applied_at DATETIME NOT NULL,
     released_by VARCHAR(200),

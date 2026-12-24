@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1499** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1501** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1129,6 +1129,19 @@
 - **验证**：SQLite **10 passed / 0 failed**（52.44s，exit 0）；PG **10 passed / 0 failed**（66.47s，exit 0）。
 - **结论**：剩余候选池处于平台期，主要阻塞为 SQLite 既有基线失败或 PG 语义/类型差异；临时筛选脚本与输出已清理。
 
+### P2 第八十四批（2026-12-24）：修复批 83 共享 PG 阻塞（holds.reason 宽度 + 会话种子租户绑定）
+
+- **环境隔离**：worktree `d:/filework/p2b84-worktree`（分支 `p2b84-main`，基于 main `b518fae6`）、`AGENT_SLOT=11`；因 `holds.reason` schema 变更种子哈希变化，PG 重建模板 `t_slot11_seed_c91b042a9aa0`（602 表，实测约 120s setup）。
+- **根因与修复**：
+  1. **`holds.reason` 类型宽度（`test_omni_cancel_rules.py` PG `StringDataRightTruncation`）**：`channel_order_change_service._create_hold` 将完整取消结果 JSON 写入 `holds.reason`，而 `rule_hold.yaml` 声明为 `string`（PG `VARCHAR(200)`），SQLite 不强制长度所以仅 PG 失败。`meta/schemas/rule_hold.yaml` 的 `reason` 改为 `text` 并重新生成 `generated_schema.sql` / `generated_schema_pg.sql`（仅该列 `VARCHAR(200)` → `TEXT`）；`meta/tests/omni/test_omni_order_flow_service.py` 的 `holds` 测试 DDL 同步改为 `reason TEXT`（`test_omni_after_sale_service.py` 已是 `TEXT`）。
+  2. **`P2_SESSION_SEED=1` 会话级租户绑定（`test_tenant_guard_strict.py` 无上下文用例不抛错）**：`meta/tests/conftest.py::_p2_auto_seed_session` 原先整轮 `with tenant_scope(1)`，导致断言「无租户上下文」的用例不抛 `TenantContextMissingError`。新增模块级 opt-out `P2_NO_SESSION_TENANT = True`：会话内存在 opt-out 模块时不在会话级包裹租户上下文，改由 `_p2_auto_tenant_scope` 为其余模块逐用例绑定 `tenant_scope(1)`（无 opt-out 模块时保持原会话级行为）；`test_tenant_guard_strict.py` 与 `test_tenant_core_all.py` 加该标记。
+  3. **`test_old_db_without_tenant_column_raises_in_strict` 守卫报错**：原 `_TableDS` 直接 `sqlite3.connect(':memory:')`，PG 后端被「禁止驱动连接」守卫判 2 次违规。改用 `pg_test_support.make_ds(tmp_path, ...)` 建 `sales_orders`（含 `tenant_id`）与 `legacy_orders`（无 `tenant_id`），双后端通用。
+- **验证**：
+  - PG（`P2_SESSION_SEED=1`，5 文件合跑）：`test_omni_cancel_rules.py` + `test_tenant_guard_strict.py` + `test_tenant_core_all.py` + `test_migration_policy.py` + `test_schema_single_source.py` **106 total / 86 passed / 20 skipped / 0 failed / 0 error**（96.88s，exit 0 trusted；修前 1 failed + 1 error）。
+  - SQLite（6 文件合跑，含 `test_rule_hold_service.py`）：**119 passed / 0 failed / 0 skipped**（32.27s，exit 0 trusted）。
+  - `lint_tests.py --changed` 通过（见提交前检查）。
+- **纳入（2）**：`meta/tests/omni/test_omni_cancel_rules.py`、`meta/tests/service/tenant/test_tenant_guard_strict.py`；白名单唯一数 1499 → **1501**。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1219,3 +1232,4 @@
 | 2026-12-23 | P2 第八十一批 | 修复租户加固后租户回归：Transition `action` 兼容（transport_appointment/automation_task）、pii 回填全局状态表去 guard、库龄首入日期全局回填口径、运行期表分类补 `_sequences`/`access_audit_logs`/`doc_flow_edges`/`payment_allocations`；测试修时间炸弹/精简表采样列/兼容语义；租户套件 PG 171P14S、SQLite 193P 双绿，受影响 4 文件 SQLite 64P，白名单保持 1497，见 §11 |
 | 2026-12-23 | P2 第八十二批 | 收口租户严格模式残留失败：`_sequences` 运行期表补 `tenant_id` 列（DDL + 幂等 ALTER）、`org_functions` 豁免表移除租户守卫误用（`org_scope` / `org_scope_service`）、库存测试替身补租户列、解析器单测隔离严格探针；PG 51P3S（quality 21P / inventory 22P3S / org_resolver 8P）、SQLite 3 文件 54P 双绿，白名单保持 1497，见 §11 |
 | 2026-12-23 | P2 第八十三批 | 候选池大批量筛选约 60 个（SQLite 分组/静态逐文件 + PG 试跑），平台期仅 2 个租户守卫文件双绿纳入（`test_tenant_declarations_wp4.py`、`test_tenant_classification_single_source.py`），白名单 1497 → 1499；PG 10P / SQLite 10P，其余候选为 SQLite 基线失败或 PG 语义差异，见 §11 |
+| 2026-12-24 | P2 第八十四批 | 修复批 83 共享 PG 阻塞：`rule_hold.yaml` `reason` 改 `text` 并重生成双基线（修 omni 取消规则 PG `VARCHAR(200)` 截断）；conftest 支持模块级 `P2_NO_SESSION_TENANT` opt-out + 混合会话逐用例 `tenant_scope(1)`（修会话种子下无上下文用例）；严格模式旧库用例改 `make_ds` 避开 PG 禁连守卫；2 文件双绿纳入白名单（1499 → 1501），PG 86P20S / SQLite 119P，见 §11 |

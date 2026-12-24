@@ -25,6 +25,10 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
+# [P2 批 84] 含「无租户上下文」回退/拒绝用例，P2_SESSION_SEED=1 会话级种子
+# 不得预先绑定 tenant_scope(1)。
+P2_NO_SESSION_TENANT = True
+
 from meta.core import tenancy
 from meta.core.sql_adapters import MySQLAdapter, PostgreSQLAdapter, SQLiteAdapter
 from meta.core.tenant_context import (

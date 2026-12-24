@@ -2206,6 +2206,9 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         # P2 第八十三批 双绿纳入（2）
         'meta/tests/core/test_tenant_declarations_wp4.py',
         'meta/tests/service/tenant/test_tenant_classification_single_source.py',
+        # P2 第八十四批 双绿纳入（2）
+        'meta/tests/omni/test_omni_cancel_rules.py',
+        'meta/tests/service/tenant/test_tenant_guard_strict.py',
     ),
 
     BACKEND_SQLITE: (),

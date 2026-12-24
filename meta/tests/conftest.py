@@ -871,12 +871,27 @@ def platform_migrated_seed(request):
     return tds.make_seed(request)
 
 
+# [P2 批 84] 混合会话标记：会话内存在声明 P2_NO_SESSION_TENANT 的模块时，
+# 不再用会话级 tenant_scope(1) 包裹，改由 _p2_auto_tenant_scope 逐用例绑定。
+_P2_SESSION_TENANT_MIXED = False
+
+
+def _p2_session_has_tenant_opt_out(request) -> bool:
+    for item in getattr(request.session, 'items', ()):
+        module = getattr(item, 'module', None)
+        if getattr(module, 'P2_NO_SESSION_TENANT', False):
+            return True
+    return False
+
+
 @pytest.fixture(scope='session', autouse=True)
 def _p2_auto_seed_session(request, tmp_path_factory):
     """[P2 批 56] opt-in 会话级 PG 种子绑定（`P2_SESSION_SEED=1`）。
 
     仅在 PG 后端且显式开启时生效：整轮 pytest 进程只克隆一次种子 schema 并
     跨文件复用，避免每个测试模块各自定义同名夹具导致「每文件一次克隆」。
+    [P2 批 84] 模块可设 `P2_NO_SESSION_TENANT = True` 声明「需要无租户上下文」；
+    此时会话级不包裹 tenant_scope(1)，其余模块由 _p2_auto_tenant_scope 逐用例绑定。
     """
     if os.environ.get('P2_SESSION_SEED') != '1':
         yield
@@ -889,11 +904,31 @@ def _p2_auto_seed_session(request, tmp_path_factory):
     from meta.tests import test_db_support as _tds
     _tds.bind_session_env(seed, tmp_path_factory.mktemp('seed'))
     from meta.core.tenant_context import tenant_scope
+    global _P2_SESSION_TENANT_MIXED
+    _P2_SESSION_TENANT_MIXED = _p2_session_has_tenant_opt_out(request)
     try:
-        with tenant_scope(1):
+        if _P2_SESSION_TENANT_MIXED:
             yield
+        else:
+            with tenant_scope(1):
+                yield
     finally:
+        _P2_SESSION_TENANT_MIXED = False
         _tds.release_session_env()
+
+
+@pytest.fixture(autouse=True)
+def _p2_auto_tenant_scope(request):
+    """[P2 批 84] 混合会话回退：非 opt-out 模块逐用例绑定 tenant_scope(1)。"""
+    if not _P2_SESSION_TENANT_MIXED:
+        yield
+        return
+    if getattr(request.module, 'P2_NO_SESSION_TENANT', False):
+        yield
+        return
+    from meta.core.tenant_context import tenant_scope
+    with tenant_scope(1):
+        yield
 
 
 def _build_sqlite_platform_seed(request):

@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import logging
-import sqlite3
 
 import pytest
 
@@ -25,6 +24,10 @@ from meta.core.tenant_sql_guard import (
 
 pytestmark = pytest.mark.unit
 
+# [P2 批 84] 本模块验证「无租户上下文」语义，P2_SESSION_SEED=1 会话级种子
+# 不得预先绑定 tenant_scope(1)。
+P2_NO_SESSION_TENANT = True
+
 
 class _ProbeFailDS:
     """探测必然失败的桩数据源（连接断开 / 驱动异常）。"""
@@ -37,25 +40,6 @@ class _ProbeFailDS:
     def execute(self, sql, params=None):
         self.calls += 1
         raise RuntimeError('db down')
-
-
-class _TableDS:
-    """SQLite 内存库：仅 sales_orders 有 tenant_id 列。"""
-
-    def __init__(self):
-        self.conn = sqlite3.connect(':memory:')
-        self.conn.execute(
-            'CREATE TABLE sales_orders (id INTEGER PRIMARY KEY, status TEXT, tenant_id INTEGER)'
-        )
-        self._db_path = ':memory:strict_test'
-
-    def execute(self, sql, params=None):
-        return self.conn.execute(sql, list(params or ()))
-
-    def query(self, sql, params=None):
-        rows = self.conn.execute(sql, list(params or ())).fetchall()
-        return [dict(zip([d[0] for d in self.conn.execute(sql, list(params or ())).description], r))
-                for r in rows]
 
 
 @pytest.fixture(autouse=True)
@@ -155,19 +139,21 @@ def test_missing_context_raises_and_not_caught_by_except_exception():
         assert clause == 'tenant_id = ?' and params == [7]
 
 
-def test_old_db_without_tenant_column_raises_in_strict():
-    ds = _TableDS()
+def test_old_db_without_tenant_column_raises_in_strict(tmp_path):
+    from meta.tests.pg_test_support import make_ds
+
+    ds = make_ds(tmp_path, 'strict_probe.db')
+    ds.execute(
+        'CREATE TABLE sales_orders (id INTEGER PRIMARY KEY, status TEXT, tenant_id INTEGER)'
+    )
+    ds.execute(
+        'CREATE TABLE legacy_orders (id INTEGER PRIMARY KEY, status TEXT)'
+    )
+    ds.commit()
     assert has_tenant_column(ds, 'sales_orders') is True
-
-    class _NoColDS(_TableDS):
-        def __init__(self):
-            super().__init__()
-            self.conn.execute('CREATE TABLE legacy_orders (id INTEGER PRIMARY KEY, status TEXT)')
-
-    no_col = _NoColDS()
     with pytest.raises(TenantScopeMisuseError):
         apply_tenant_scope(
-            'SELECT * FROM legacy_orders', [], 'legacy_orders', tenant_id=1, data_source=no_col)
+            'SELECT * FROM legacy_orders', [], 'legacy_orders', tenant_id=1, data_source=ds)
 
 
 def test_system_scope_allows_and_writes_audit_log(caplog):
