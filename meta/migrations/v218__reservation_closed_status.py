@@ -16,6 +16,7 @@
 回滚:
   closed 行先降级为 cancelled，再重建回旧 CHECK（避免回滚后数据违约）。
 """
+import re
 import sqlite3
 from pathlib import Path
 
@@ -104,6 +105,9 @@ def _rebuild(conn: sqlite3.Connection, ddl: str, new_table: str) -> None:
           % (TABLE, len(columns), len(indexes)))
 
 
+_STATUS_CHECK_RE = re.compile(r'\bcheck\s*\(+status\b')
+
+
 def apply_closed_status(conn: sqlite3.Connection) -> None:
     """迁移与内存测试替身共用：有旧 CHECK 时重建，已含 closed 则跳过。"""
     ddl = _table_sql(conn, TABLE)
@@ -111,11 +115,24 @@ def apply_closed_status(conn: sqlite3.Connection) -> None:
         print('  - [SKIP] 表 %s 不存在' % TABLE)
         return
     normalized = ddl.lower()
-    if 'check (status in' not in normalized:
+    # PG 约束定义形如 CHECK (((status)::text = ANY (...)))，SQLite 形如
+    # CHECK (status IN (...))；统一用正则识别 status CHECK。
+    if not _STATUS_CHECK_RE.search(normalized):
         print('  - [SKIP] %s 无 status CHECK' % TABLE)
         return
-    if "'closed'" in normalized:
+    if 'closed' in normalized:
         print('  - [SKIP] %s 已支持 closed' % TABLE)
+        return
+    if str(getattr(conn, 'dialect', '') or '').lower().startswith('postgre'):
+        # PG 无需整表重建：直接替换 status CHECK 约束（测试模板每次构建都要走）。
+        conn.execute(
+            'ALTER TABLE %s DROP CONSTRAINT IF EXISTS '
+            'inventory_reservations_status_check' % TABLE)
+        conn.execute(
+            "ALTER TABLE %s ADD CONSTRAINT inventory_reservations_status_check "
+            "CHECK (status IN ('open', 'partially_fulfilled', 'fulfilled', "
+            "'cancelled', 'expired', 'closed'))" % TABLE)
+        print('  - [ALTER] %s status CHECK 增加 closed' % TABLE)
         return
     _rebuild(conn, DDL_NEW, NEW_TABLE)
 

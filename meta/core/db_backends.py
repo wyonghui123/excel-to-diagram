@@ -2238,6 +2238,9 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/tenant/test_tenant_bo_isolation_matrix.py',
         'meta/tests/service/tenant/test_tenant_numbering_docflow_isolation.py',
         'meta/tests/core/test_master_data_tenant_isolation.py',
+        # P2 第八十八批 纳入（2）
+        'meta/tests/service/transport/test_transport_rule_model.py',
+        'meta/tests/service/inventory/test_inventory_reservation_service.py',
     ),
 
     BACKEND_SQLITE: (),

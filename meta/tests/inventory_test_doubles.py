@@ -152,14 +152,13 @@ def build_db():
 
 
 def _columns(conn, table):
-    return {row[1] for row in conn.execute(
-        'PRAGMA table_info(%s)' % table).fetchall()}
+    from meta.tests.shared.db_introspection import table_columns
+    return table_columns(conn, table)
 
 
 def _table_exists(conn, table):
-    return conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        [table]).fetchone() is not None
+    from meta.tests.shared.db_introspection import table_exists
+    return table_exists(conn, table)
 
 
 def ensure_tenant_columns(conn, tables):

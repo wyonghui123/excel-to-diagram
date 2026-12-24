@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1527** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1529** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1186,6 +1186,22 @@
   - SQLite（6 文件合跑）：**26 passed / 0 failed / 0 skipped**（28.45s，exit 0）。
   - `lint_tests.py --changed`：见提交前检查。
 
+### P2 第八十八批（2026-12-24）：共享内省 helper + inventory doubles 候选（2 文件双绿纳入）
+
+- **共享内省 helper**：新增 `meta/tests/shared/db_introspection.py`，提供 `table_columns` / `has_column` / `table_exists` / `table_indexes` / `index_exists` / `foreign_keys` / `table_names`，统一走 `PRAGMA`/`sqlite_master`（PG 由 `_AdapterCompatConnection` 翻译）；`inventory_test_doubles._columns/_table_exists` 改为委托该 helper。
+- **迁移/夹具适配**：
+  - `meta/migrations/v218__reservation_closed_status.py`：CHECK 识别正则兼容 PG `pg_get_constraintdef` 的 `CHECK (((status)::text = ANY (...)))`；PG 侧改走 `ALTER TABLE ... DROP/ADD CONSTRAINT` 快路径（避免整表重建拖慢每个用例的模板构建），SQLite 侧保留原重建逻辑。
+  - `meta/tests/service/inventory/test_inventory_reservation_service.py`：本地建表夹具 `sales_orders`/`sales_order_lines`/`projects`/`project_tasks`/`work_orders`/`work_order_components`/`locations` 补 `tenant_id`。
+- **25 个 inventory doubles 候选分诊**：
+  - **纳入 2**：`test_transport_rule_model.py`（30P）、`test_inventory_reservation_service.py`（44P）；白名单唯一数 1527 → **1529**。
+  - **task_id 类型漂移阻塞 15**：`measurement_reverse`、`wms_dg_storage`、`pack_spec_execution`、`transport_execution`（1 用例）、`non_move_execution`、`task_exception_case`、`wave_allocation_service`、`work_masterdata_wiring`、`mes_execution_followup`、`test_masterdata_wms_followup`、`wms_mobile_api`、`work_execution_service`、`wms_task_confirm_api`、`task_query_board_all`、`work_execution_d_series` —— `tasks.id` 为 `VARCHAR(200)`，但 `warehouse_tasks.task_id` / `production_tasks.task_id` YAML 声明为 `integer`，PG 严格类型拒绝 `'t-wms-*'`/`'t-prod-*'`/uuid hex（`work_masterdata_wiring` 已试改 compat 后仍因 `production_tasks.task_id` 4F，已还原）。需单列 schema 修复批次（YAML + 生成 schema + 迁移 + 夹具 ID 统一）后再放开。
+  - **迁移脚本 SQLite 文件路径阻塞 7**：`customer_consignment_rule_center`、`inventory_schema`、`shipment_return_doc_flow`、`migration_core_all`、`supplier_award_all`、`supplier_sourcing_all`、`sales_quotation_controls_all`（`migrate(db_path)` / `get_data_source('sqlite')` 依赖 SQLite 文件库，归 P2-9 迁移链）。
+  - **PG SQL 类型/语义阻塞 1**：`omni_after_sale_service`（`record_id` 文本列与整数比较 `text = integer` 2F；SLA `pending` vs `overdue` 1F）。
+- **验证**：
+  - PG（2 文件合跑）：**74 passed / 0 failed**（227.08s，exit 0）；回归 `test_inventory_posting.py` **26 passed**（85.61s，exit 0）。
+  - SQLite（2 文件合跑）：**74 passed / 0 failed**（5.56s，exit 0）；回归 `test_inventory_posting.py` **26 passed**（0.60s，exit 0）。
+  - `lint_tests.py --changed`：见提交前检查。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1280,3 +1296,4 @@
 | 2026-12-24 | P2 第八十五批 | 小文件候选筛选（≤250 行 91 个 → SQLite 基线 27 绿 → PG 试跑淘汰 11 个）；16 个静态/契约/工具类文件双绿纳入白名单（1501 → 1517），PG 87P / SQLite 87P（各 16/16 trusted），记录 PG 淘汰原因（替身缺 `tenant_id`、`warehouse_tasks.task_id` 整型严格性），见 §11 |
 | 2026-12-24 | P2 第八十六批 | 恢复 `org_scope.py` 批 82 修复（合并回退导致 `org_functions` 豁免表误用租户守卫）；`inventory_test_doubles`/`inventory_adjustment_doubles` 补齐租户表 `tenant_id` 列（新增 `ensure_tenant_columns`），`test_control_parameter_tenant` 去重 ALTER；2 个解析器测试改 `new_compat_conn`+`tenant_scope(1)`；`SQLITE_ONLY_TESTS` 登记 v682 迁移用例；4 文件双绿纳入（1517 → 1521），PG 105P5S / SQLite 109P（含 6 文件回归），见 §11 |
 | 2026-12-24 | P2 第八十七批 | 小文件定向修复：6 个 SQLite 直连/守卫替身测试改 `new_compat_conn`+`tenant_scope(1)`/`P2_NO_SESSION_TENANT`，`skill_service` 日期 `substr` 改 `CAST(... AS TEXT)` 修复 PG `timestamptz`；`SQLITE_ONLY_TESTS` 登记 `test_v596_verify_passes`（+1）；6 文件双绿纳入（1521 → 1527），PG 24P2S / SQLite 26P，淘汰 15 个（基线漂移/整型严格性），见 §11 |
+| 2026-12-24 | P2 第八十八批 | 新增 `meta/tests/shared/db_introspection.py` 内省 helper 并接入 `inventory_test_doubles`；`v218` CHECK 识别兼容 PG 约束定义 + PG `ALTER TABLE` 快路径；`inventory_reservation_service` 本地夹具补 `tenant_id`；25 个 inventory doubles 候选分诊：2 个双绿纳入（1527 → 1529，PG 74P / SQLite 74P + 回归 26P×2），15 个卡 `task_id` 类型漂移、7 个卡迁移文件路径、1 个卡 PG SQL 类型，见 §11 |
