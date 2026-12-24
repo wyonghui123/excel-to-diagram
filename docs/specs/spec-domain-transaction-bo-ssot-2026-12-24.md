@@ -490,7 +490,7 @@ python d:\filework\test.py --file meta/tests/declaration/test_state_machine_sing
 
 | 批次 | 状态 | commit | 验证结果 |
 |---|---|---|---|
-| M0 状态机单源与解释器统一 | 待实施 | — | — |
+| M0 状态机单源与解释器统一 | 已完成 | `119ae26a` | `domain_tx_bo_gate --strict --check DTBO-01,DTBO-02,DTBO-12` 通过（全量 `--strict` 对 9 条未实现规则 fail-closed）；`metadata_gate --steps domain_tx_bo_gate,transaction_meta_gate,declaration_gate,identity_contract` 4/4 通过；`sync_schema --check --against snapshot --tracked-only` DDL 零 diff；`rule_catalog --check` OK（1709）；`transaction_meta_gate --strict` / `masterdata_lint MDL-05,06,07` / tenant+uid 生成物检查通过；测试 `test_state_machine_single_source`+`test_state_machine_contract`+`test_state_transition_parity` 22 passed、`test_transaction_meta_gate` 10 passed；双轨分叉 0、`legacy_edge_exemptions` 空、guard==graph 全量一致；补齐 `attendance_shift_swap`/`inventory_count`/`service_request`/`task` 5 条派生规则，`org_role_assignment.inactive` 终态改 normal，新增动词 auto_approve/close_on_case/task_ready_to_done/task_claimed_to_done |
 | M1 状态目录与状态常量单源 | 待实施 | — | — |
 | M2 冲销与转单配置单源 | 待实施 | — | — |
 | M3 审批编排元数据派生 | 待实施 | — | — |
@@ -510,7 +510,7 @@ python d:\filework\test.py --file meta/tests/declaration/test_state_machine_sing
 
 | 编号 | 事实面 | ① | ② | ③ | ④ | 结论 / 归属 |
 |---|---|---|---|---|---|---|
-| DT-MD-01 | 状态迁移与展示规则（transitions + rules） | ⚠ 双写 122 对象 | ❌ guard rules-first 与 graph 分叉 | ⚠ parity 仅 document + 7 对象白名单 | ⚠ 少量分支 | 收口 transitions 派生 + guard 委派 → **M0** |
+| DT-MD-01 | 状态迁移与展示规则（transitions + rules） | ✅ transitions 唯一动作级真源，rules 由 `sync_transition_rules` 派生（双轨分叉 0） | ✅ guard 只消费统一状态图（graph==guard 全量一致） | ✅ DTBO-01/02 gate + parity/single_source 测试（无对象白名单） | ✅ alias 动作按边覆盖通用处理，无对象特判 | **M0 已收口**（✅） |
 | DT-MD-02 | 状态目录 states / 终态 | ❌ 68 个 transitions 无 states；31 states-only；4 无声明 | ⚠ loader/graph 分别校验 | ❌ 无覆盖门禁（仅局部 parity） | ✅ | 补齐目录 + 豁免元数据 → **M1** |
 | DT-MD-03 | 状态常量 / 生成物 | ❌ 15+ 模块自持 `*STATUS*` 全集（work_order 等） | ⚠ 无生成常量，代码与 YAML 无绑定 | ❌ 无一致门禁 | ✅ | states 生成 `state_codes` → **M1** |
 | DT-MD-04 | 字段×状态只读/必填矩阵 | ✅ `state_field_policies` 单声明（72） | ✅ `document_state_service` 统一读 | ✅ `state_field_matrix` 生成物 | ✅ | 维持；纳入 DTBO-10 交叉一致性 |
@@ -521,7 +521,7 @@ python d:\filework\test.py --file meta/tests/declaration/test_state_machine_sing
 | DT-MD-09 | 审批对象与处理策略 | ⚠ YAML approval（31）+ 静态 handler 字典并存 | ❌ handler 映射与决策登记在代码 | ❌ 无派生覆盖门禁 | ❌ transfer_order 等对象特判 | 元数据派生 + 策略枚举 → **M3** |
 | DT-MD-10 | 单据确认/过账编排 | ❌ 双骨架（Lifecycle 9 步 / Confirmation 5 段）+ 13 自建 | ❌ 两套编排实现 | ❌ 无接入台账门禁 | ⚠ 服务内顺序重复 | 单骨架 + 只减台账 → **M4** |
 | DT-MD-11 | 业务不变量（守卫规则） | ❌ 74+55 文件代码/注释，无声明身份 | ⚠ 既有 guard/interceptor 各自运行 | ❌ 编目/影响面不覆盖 guard | ⚠ 服务内规则表 | `validation_guards` 登记 → **M5** |
-| DT-MD-12 | 状态机校验/派生内核 | ✅ states/transitions 元数据声明 | ❌ ≥6 处重复校验/派生/终态实现 | ❌ 无单测证明口径一致 | ⚠ platform_check 白名单 | 单一内核 + 全部委派 → **M0** |
+| DT-MD-12 | 状态机校验/派生内核 | ✅ `state_machine_contract` 单一内核 | ✅ 6 处校验入口 + build_graph 全部委派，EX-01 仅登记 | ✅ DTBO-12 gate（委派/重复实现扫描）+ 内核与 mutant 测试 | ✅ 无对象特判 | **M0 已收口**（✅） |
 
 审视结论：12 项中仅 DT-MD-04（字段×状态矩阵）、DT-MD-06（action_runtime）基本通过；其余 10 项各有单源/解释器/门禁缺口，按 M0→M6 分批收口。每批完成必须回填 §10（commit + 验证证据）并把本表对应行改绿（✅ 或带审批的 ⚠ 基线）。
 
