@@ -28,7 +28,7 @@ from __future__ import annotations
 import re
 from contextlib import nullcontext
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Mapping, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
 from meta.core.exceptions import StateMachineViolationError
 from meta.core.models import registry
@@ -127,6 +127,50 @@ class LifecycleResult:
         }
 
 
+class ConfirmationStateError(Exception):
+    """[DTBO-11] 确认动作的状态前提不成立（缺省异常类型）。"""
+
+    def __init__(self, message: str, current: str = '') -> None:
+        super().__init__(message)
+        self.current = current
+
+
+@dataclass(frozen=True)
+class ConfirmationOutcome:
+    """[DTBO-11] 确认结果：`row` 为读取时快照，`work` 为领域钩子返回值。"""
+
+    row: Mapping[str, Any]
+    work: Any = None
+    replayed: bool = False
+    payload: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class ConfirmationSpec:
+    """[DTBO-11] 旧确认骨架参数 → DocumentLifecycleService 统一管线规格。
+
+    `Confirmation` 仅做参数/返回适配，步骤顺序由 `run_confirmation` 单点执行。
+    """
+
+    record_id: Any
+    to_status: str
+    load: Callable[[], Mapping[str, Any]]
+    status_field: str = 'status'
+    from_status: Optional[Sequence[str]] = None
+    replay: Optional[Callable[[Mapping[str, Any]], Dict[str, Any]]] = None
+    precheck: Optional[Callable[[Mapping[str, Any]], Any]] = None
+    work: Optional[Callable[[Mapping[str, Any], Any], Any]] = None
+    apply_status: Optional[Callable[[Mapping[str, Any], Any], None]] = None
+    after_write: Optional[Callable[[Mapping[str, Any], Any], None]] = None
+    after_commit: Optional[Callable[[Mapping[str, Any], Any], None]] = None
+    object_type: Optional[str] = None
+    table: Optional[str] = None
+    action: str = 'post'
+    extra_sets: Optional[Mapping[str, Any]] = None
+    error: Optional[Callable[[str, str], Exception]] = None
+    conflict_error: Optional[Callable[[Exception, str], Exception]] = None
+
+
 class _StepFailure(Exception):
     """步内失败：携带断点步骤与错误码，供 confirm 统一转成 LifecycleResult。"""
 
@@ -184,6 +228,66 @@ class DocumentLifecycleService:
         result.error_code = ''
         result.message = 'ok'
         return result
+
+    # ── [DTBO-11] 旧确认骨架统一入口 ────────────────────────────────────
+    def run_confirmation(self, spec: ConfirmationSpec) -> ConfirmationOutcome:
+        """统一管线执行一次旧确认骨架请求（Confirmation 门面唯一委托目标）。
+
+        与 9 步同名位置对应：load→状态闸门；validate=precheck（事务外）；
+        post=work；transition=apply_status 或声明的 CAS；audit 位=after_write
+        （事务内）；after_commit 在提交后。异常原样传播，由 `_transaction` 回滚。
+        """
+        error = spec.error or (
+            lambda message, current: ConfirmationStateError(message, current))
+        # 1 load + 状态闸门（幂等回放 / from_status 前置）
+        row = spec.load()
+        current = as_text(row.get(spec.status_field))
+        if current == spec.to_status:
+            if spec.replay is None:
+                raise error(
+                    '单据已是状态 {0}，不能重复确认'.format(spec.to_status),
+                    current)
+            return ConfirmationOutcome(
+                row=row, replayed=True, payload=dict(spec.replay(row)))
+        if spec.from_status is not None and current not in spec.from_status:
+            raise error(
+                '当前状态 {0} 不允许该动作（只接受 {1}）'.format(
+                    current or '空', '/'.join(spec.from_status)),
+                current)
+
+        # 2 validate：事务外预检，返回值作为后续步骤 context
+        context = spec.precheck(row) if spec.precheck else None
+        result: Any = None
+        with self._transaction():
+            # 5 post：领域写入（库存/批次/状态机外的领域事实）
+            result = spec.work(row, context) if spec.work else None
+            # 6 transition：状态写入（领域自定义或声明的 TransitionService CAS）
+            if spec.apply_status is not None:
+                spec.apply_status(row, context)
+            elif spec.object_type and spec.table:
+                self._confirmation_transition(spec, current, error)
+            # 9 after_write：事务内、状态写完之后
+            if spec.after_write is not None:
+                spec.after_write(row, result)
+        # 提交后副作用（审计/事件；失败不回滚已提交业务事实）
+        if spec.after_commit is not None:
+            spec.after_commit(row, result)
+        return ConfirmationOutcome(row=row, work=result)
+
+    def _confirmation_transition(self, spec: ConfirmationSpec, current: str,
+                                 error: Callable[[str, str], Exception]) -> None:
+        """缺省 CAS：TransitionService.apply（guard → from_state 校验 → 更新）。"""
+        from meta.core.transition_service import TransitionConflict, TransitionService
+
+        try:
+            TransitionService(self.ds, spec.object_type, spec.table).apply(
+                spec.action, spec.record_id, from_state=current,
+                to_state=spec.to_status,
+                extra_sets=dict(spec.extra_sets or {}))
+        except TransitionConflict as exc:
+            if spec.conflict_error is not None:
+                raise spec.conflict_error(exc, current) from exc
+            raise error(str(exc), current) from exc
 
     # ── 1 load ─────────────────────────────────────────────────────────
     def _load(self, bo: str, header_id: Any, result: LifecycleResult):

@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""[A 2026-11-24] 单据确认/过账骨架。
+"""[A 2026-11-24][DTBO-11 2026-12-25] 单据确认骨架（已降级为委托门面）。
 
-服务层各写一套「幂等回放 → 状态闸门 → 预检 → 事务（领域写入 → CAS 状态 → 事务内后置）
-→ 提交后副作用」，顺序与语义靠记忆维持。本模块把这条固定顺序收敛为一处，
-服务只提供领域钩子：
+原 5 段顺序（幂等回放 → 状态闸门 → 预检 → 事务（领域写入 → CAS 状态 → 事务内后置）
+→ 提交后副作用）已迁入 `DocumentLifecycleService.run_confirmation`，
+本模块仅保留构造签名与返回结构，内部转调统一管线，不再持有任何步骤顺序实现。
 
     outcome = Confirmation(
         ds=self.ds, record_id=adjustment_id, to_status=STATUS_POSTED,
@@ -16,43 +16,28 @@
         after_commit=lambda row, result: ...,      # 事务提交后（审计/事件）
     ).run()
 
-边界（有意不接管）：视图对象的 `write_anchor`、确认来源分支路由与跨单据编排，
-仍由各服务负责（见 spec-bo-generalization-p4 §G-C）。
+调用方白名单（只减不增）登记在 `meta/config/domain_tx_bo_governance.yaml`
+`confirmation.legacy_services`；禁止新增调用方，新单据直接使用
+`DocumentLifecycleService` + `LifecycleHooks`。
 """
 from __future__ import annotations
 
-import logging
-from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence
-from meta.core.coercion import as_text
 
-logger = logging.getLogger(__name__)
+from meta.core.coercion import as_text
+from meta.core.document_lifecycle import (
+    ConfirmationOutcome,
+    ConfirmationSpec,
+    ConfirmationStateError,
+    DocumentLifecycleService,
+)
 
 #: 缺省错误构造：服务可传 `error=` 换成自己的领域异常（保留错误码/字段）。
 ErrorFactory = Callable[[str, str], Exception]
-_EMPTY = object()
-
-
-class ConfirmationStateError(Exception):
-    """确认动作的状态前提不成立（缺省异常类型）。"""
-
-    def __init__(self, message: str, current: str = '') -> None:
-        super().__init__(message)
-        self.current = current
-
-
-@dataclass(frozen=True)
-class ConfirmationOutcome:
-    """确认结果：`row` 为读取时快照，`work` 为领域钩子返回值。"""
-
-    row: Mapping[str, Any]
-    work: Any = None
-    replayed: bool = False
-    payload: Dict[str, Any] = field(default_factory=dict)
 
 
 class Confirmation:
-    """按固定顺序执行一次确认；钩子缺省即跳过对应步骤。"""
+    """按固定顺序执行一次确认（委托 `DocumentLifecycleService` 单源管线）。"""
 
     def __init__(
         self,
@@ -96,48 +81,34 @@ class Confirmation:
             lambda message, current: ConfirmationStateError(message, current))
         self.conflict_error = conflict_error
 
-    # ------------------------------------------------------------------ 主流程
+    def spec(self) -> ConfirmationSpec:
+        return ConfirmationSpec(
+            record_id=self.record_id,
+            to_status=self.to_status,
+            load=self.load,
+            status_field=self.status_field,
+            from_status=self.from_status,
+            replay=self.replay,
+            precheck=self.precheck,
+            work=self.work,
+            apply_status=self.apply_status,
+            after_write=self.after_write,
+            after_commit=self.after_commit,
+            object_type=self.object_type,
+            table=self.table,
+            action=self.action,
+            extra_sets=self.extra_sets,
+            error=self.error,
+            conflict_error=self.conflict_error,
+        )
+
     def run(self) -> ConfirmationOutcome:
-        row = self.load()
-        current = as_text(row.get(self.status_field))
+        return DocumentLifecycleService(self.ds).run_confirmation(self.spec())
 
-        if current == self.to_status:
-            if self.replay is None:
-                raise self.error(
-                    '单据已是状态 {0}，不能重复确认'.format(self.to_status), current)
-            return ConfirmationOutcome(
-                row=row, replayed=True, payload=dict(self.replay(row)))
 
-        if self.from_status is not None and current not in self.from_status:
-            raise self.error(
-                '当前状态 {0} 不允许该动作（只接受 {1}）'.format(
-                    current or '空', '/'.join(self.from_status)),
-                current)
-
-        context = self.precheck(row) if self.precheck else None
-        with self.ds.transaction():
-            result = self.work(row, context) if self.work else None
-            if self.apply_status is not None:
-                self.apply_status(row, context)
-            elif self.object_type and self.table:
-                self._transition(row, current)
-            if self.after_write is not None:
-                self.after_write(row, result)
-
-        if self.after_commit is not None:
-            self.after_commit(row, result)
-        return ConfirmationOutcome(row=row, work=result)
-
-    # -------------------------------------------------------------- 缺省状态写
-    def _transition(self, row: Mapping, current: str) -> None:
-        """缺省 CAS：TransitionService.apply（guard → from_state 校验 → 更新）。"""
-        from meta.core.transition_service import TransitionConflict, TransitionService
-
-        try:
-            TransitionService(self.ds, self.object_type, self.table).apply(
-                self.action, self.record_id, from_state=current,
-                to_state=self.to_status, extra_sets=self.extra_sets)
-        except TransitionConflict as error:
-            if self.conflict_error is not None:
-                raise self.conflict_error(error, current) from error
-            raise self.error(str(error), current) from error
+__all__ = [
+    'Confirmation',
+    'ConfirmationOutcome',
+    'ConfirmationStateError',
+    'ErrorFactory',
+]

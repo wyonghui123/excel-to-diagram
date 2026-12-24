@@ -93,10 +93,30 @@ approval:
     - {object: "org_adjustment", decision: "custom_domain_approval", reason: "org_adjustment.submit/approve/publish 由组织调整域状态机与组织调整服务承接（并行变更新增 approve 动作，M3 元数据化补登记，B13 候选闭环）", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
     - {object: "time_entry", decision: "external_sync_exempt", reason: "time_entry.approval_status 由 HCM 外部同步维护，spec 已登记豁免", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
 pipeline:
-  pending_services: []
+  # 待迁入 DocumentLifecycleService 的自建 confirm/post 服务（DTBO-08；只减不增）
+  # 扫描口径：meta/services/*_service.py 顶层类定义 confirm/post/post_document 且未接 lifecycle/Confirmation 门面
+  pending_services:
+    - {object: "meta/services/asset_task_service.py", owner: platform-governance, reason: "自建 confirm 管线（资产任务确认），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/grir_accrual_service.py", owner: platform-governance, reason: "自建 post 管线（GR/IR 暂估过账），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/inventory_count_service.py", owner: platform-governance, reason: "自建 post 管线（盘点过账生成差异调整单），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/inventory_posting_service.py", owner: platform-governance, reason: "库存过账原语服务（post(entries, source) 为流水落账内核），M4 扫描登记，待域 owner 确认是否以 LifecycleHooks.post 能力边界收口", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/rebate_accrual_service.py", owner: platform-governance, reason: "自建 post 管线（返利计提过账），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/rebate_settlement_run_service.py", owner: platform-governance, reason: "自建 post 管线（返利结算批处理），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/rebate_settlement_service.py", owner: platform-governance, reason: "自建 post 管线（返利结算过账），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/retail_transaction_service.py", owner: platform-governance, reason: "自建 post 管线（零售交易过账），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/transfer_shipment_service.py", owner: platform-governance, reason: "自建 post 管线（调拨发运过账），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/transport_appointment_service.py", owner: platform-governance, reason: "自建 confirm 管线（运输预约确认），M4 扫描登记待迁入 DocumentLifecycleService", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+  # 已接入 DocumentLifecycleService 的服务（DTBO-08 防回退；只增）
+  migrated_services:
+    - {object: "meta/services/customer_consignment_service.py", owner: platform-governance, reason: "TP-13 已迁入 DocumentLifecycleService（确认 9 步 + 钩子）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/consignment_consumption_service.py", owner: platform-governance, reason: "TP-13 已迁入 DocumentLifecycleService（确认 9 步 + 钩子）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
 business_invariants:
   declared_exemptions: []
 field_policy:
   overlap_override: []
 confirmation:
-  legacy_services: []
+  # document_confirmation 调用方白名单（DTBO-11；只减不增，新增调用方必须改走 DocumentLifecycleService）
+  legacy_services:
+    - {object: "meta/services/inventory_adjustment_service.py", owner: platform-governance, reason: "存量 Confirmation 调用方（调整单过账），已经委托门面走统一 9 步管线；待迁为直接 LifecycleHooks", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/consignment_settlement_service.py", owner: platform-governance, reason: "存量 Confirmation 调用方（寄售结算发布/关闭），已经委托门面走统一 9 步管线；待迁为直接 LifecycleHooks", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}
+    - {object: "meta/services/vendor_invoice_match/helpers.py", owner: platform-governance, reason: "存量 Confirmation 调用方导出点（采购发票三单匹配过账），已经委托门面走统一 9 步管线；待迁为直接 LifecycleHooks", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M4-2026-12-25}

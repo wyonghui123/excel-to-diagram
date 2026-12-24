@@ -42,10 +42,9 @@ BASELINE_REL = 'meta/config/domain_tx_bo_baselines.yaml'
 RULES: Tuple[str, ...] = tuple('DTBO-%02d' % index for index in range(1, 13))
 IMPLEMENTED = frozenset({
     'DTBO-01', 'DTBO-02', 'DTBO-03', 'DTBO-04', 'DTBO-05', 'DTBO-06',
-    'DTBO-07', 'DTBO-12',
+    'DTBO-07', 'DTBO-08', 'DTBO-11', 'DTBO-12',
 })
 DEFERRED_BATCH = {
-    'DTBO-08': 'M4', 'DTBO-11': 'M4',
     'DTBO-09': 'M5',
     'DTBO-10': 'M6',
 }
@@ -144,7 +143,10 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
     for section, list_key in (
             ('reversal', 'orchestrator_only'),
             ('doc_flow', 'literal_rule_id_exemptions'),
-            ('approval', 'decision_exemptions')):
+            ('approval', 'decision_exemptions'),
+            ('pipeline', 'pending_services'),
+            ('pipeline', 'migrated_services'),
+            ('confirmation', 'legacy_services')):
         block = data.get(section)
         if block is None:
             continue
@@ -175,7 +177,9 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
             if not object_id:
                 problems.append('缺 object/key')
             expires = _parse_date(entry.get('expires_on'))
-            if expires is not None and expires < today:
+            # pipeline/confirmation 过期由 DTBO-08（pending_expired）/DTBO-11 报专用 reason
+            if (expires is not None and expires < today
+                    and section not in ('pipeline', 'confirmation')):
                 problems.append('已过期（expires_on=%s）' % expires.isoformat())
             if problems:
                 issues.append(runtime.make_issue(
@@ -1350,6 +1354,335 @@ def _check_dtbo07(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
     return issues
 
 
+#: 确认/过账管线入口方法名（DTBO-08 扫描口径）
+PIPELINE_ENTRY_NAMES = frozenset({'confirm', 'post', 'post_document'})
+CONFIRMATION_MODULE_REL = 'meta/core/document_confirmation.py'
+CONFIRMATION_IMPORT_MODULE = 'meta.core.document_confirmation'
+
+
+def _parse_python(path: Path) -> Optional[ast.AST]:
+    try:
+        return ast.parse(path.read_text(encoding='utf-8-sig'))
+    except (OSError, SyntaxError):
+        return None
+
+
+def _imported_modules(tree: ast.AST) -> set:
+    """返回文件 import/from-import 的模块路径集合。"""
+    modules = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            modules.add(str(node.module))
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                modules.add(str(alias.name))
+    return modules
+
+
+def _service_pipeline_info(path: Path) -> Dict[str, Any]:
+    """归类单个顶层 service 文件：lifecycle 接入 / Confirmation 门面 / 自建管线。"""
+    tree = _parse_python(path)
+    info: Dict[str, Any] = {
+        'entries': [], 'uses_lifecycle': False, 'uses_confirmation': False,
+    }
+    if tree is None:
+        return info
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            for item in node.body:
+                if (isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                        and item.name in PIPELINE_ENTRY_NAMES):
+                    info['entries'].append(item.name)
+        elif isinstance(node, ast.Name) and node.id == 'DocumentLifecycleService':
+            info['uses_lifecycle'] = True
+    modules = _imported_modules(tree)
+    info['uses_lifecycle'] = bool(info['uses_lifecycle']) or any(
+        module == 'meta.core.document_lifecycle' for module in modules)
+    info['uses_confirmation'] = any(
+        module == CONFIRMATION_IMPORT_MODULE for module in modules)
+    return info
+
+
+def scan_service_pipelines(root: Path) -> Dict[str, List[str]]:
+    """从代码派生管线台账（不读配置）：自建 / 已迁 lifecycle / Confirmation 门面。"""
+    result: Dict[str, List[str]] = {
+        'self_built': [], 'migrated': [], 'confirmation': [],
+    }
+    services = root / 'meta' / 'services'
+    if not services.is_dir():
+        return result
+    for path in sorted(services.glob('*_service.py')):
+        rel = path.relative_to(root).as_posix()
+        info = _service_pipeline_info(path)
+        if info['uses_lifecycle']:
+            result['migrated'].append(rel)
+        elif info['uses_confirmation']:
+            result['confirmation'].append(rel)
+        elif info['entries']:
+            result['self_built'].append(rel)
+    return result
+
+
+def _check_dtbo08(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    """DTBO-08：自建 confirm/post 管线必须已迁 lifecycle 或登记 pending（只减不增）。"""
+    del index
+    issues: List[Dict[str, Any]] = []
+    scan = scan_service_pipelines(root)
+    self_built = set(scan['self_built'])
+    direct_migrated = set(scan['migrated'])
+    pending = _exempted_objects(cfg, 'pending_services', section='pipeline')
+    migrated = _exempted_objects(cfg, 'migrated_services', section='pipeline')
+
+    # 1) 未登记的自建管线 → pipeline_unregistered
+    for rel in sorted(self_built - set(pending)):
+        issues.append(runtime.make_issue(
+            'DTBO-08',
+            '%s 存在自建 confirm/post 管线，且未登记 pipeline.pending_services（或迁入 DocumentLifecycleService）'
+            % rel,
+            check_id='DTBO-08', reason='pipeline_unregistered',
+            file=rel, object=rel, field='pipeline.pending_services',
+            fix_hint='迁入 DocumentLifecycleService + LifecycleHooks，或在 pipeline.pending_services 登记（带审批字段）',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key('DTBO-08', rel, rel, 'pipeline')))
+
+    # 2) pending_services：过期 = ERROR，已迁移仍登记 = stale（--strict 下 ERROR）
+    for rel, entry in pending.items():
+        expires = _parse_date(entry.get('expires_on'))
+        if expires is None or expires < today:
+            issues.append(runtime.make_issue(
+                'DTBO-08',
+                'pipeline.pending_services 条目已过期或缺少 expires_on：%s' % rel,
+                check_id='DTBO-08', reason='pending_expired', file=CONFIG_REL,
+                object=rel, field='pipeline.pending_services',
+                fix_hint='完成迁移并删除条目，或补合法 expires_on（只减不增）',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-08', CONFIG_REL, rel, 'pending-expired')))
+            continue
+        if rel not in self_built:
+            issues.append(runtime.make_issue(
+                'DTBO-08',
+                'pipeline.pending_services 条目无命中（已迁 lifecycle 或服务不存在）：%s' % rel,
+                severity='ERROR' if strict else 'WARN',
+                status='fail' if strict else 'warn',
+                reason='pending_stale', check_id='DTBO-08', file=CONFIG_REL,
+                object=rel, field='pipeline.pending_services',
+                fix_hint='删除失效条目（只减不增）',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-08', CONFIG_REL, rel, 'pending-stale')))
+
+    # 3) migrated_services：防回退（必须仍接 lifecycle 且无自建入口）
+    for rel, entry in migrated.items():
+        expires = _parse_date(entry.get('expires_on'))
+        if expires is None or expires < today:
+            issues.append(runtime.make_issue(
+                'DTBO-08',
+                'pipeline.migrated_services 条目已过期或缺少 expires_on：%s' % rel,
+                check_id='DTBO-08', reason='migrated_expired', file=CONFIG_REL,
+                object=rel, field='pipeline.migrated_services',
+                fix_hint='补合法 expires_on 或移除失效条目',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-08', CONFIG_REL, rel, 'migrated-expired')))
+            continue
+        if rel not in direct_migrated or rel in self_built:
+            issues.append(runtime.make_issue(
+                'DTBO-08',
+                '%s 已登记 migrated_services 但未接 DocumentLifecycleService（或回退为自建管线）'
+                % rel,
+                check_id='DTBO-08', reason='migrated_regression',
+                file=rel, object=rel, field='pipeline.migrated_services',
+                fix_hint='恢复 DocumentLifecycleService + LifecycleHooks 接入',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-08', rel, rel, 'migrated-regression')))
+
+    # 4) 已接 lifecycle 但未登记 migrated_services（strict 下 ERROR，防新增绕过台账）
+    for rel in sorted(direct_migrated - set(migrated)):
+        issues.append(runtime.make_issue(
+            'DTBO-08',
+            '%s 已接入 DocumentLifecycleService 但未登记 pipeline.migrated_services' % rel,
+            severity='ERROR' if strict else 'WARN',
+            status='fail' if strict else 'warn',
+            reason='migrated_unregistered', check_id='DTBO-08',
+            file=rel, object=rel, field='pipeline.migrated_services',
+            fix_hint='在 pipeline.migrated_services 登记（带审批字段，防回退）',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key(
+                'DTBO-08', rel, rel, 'migrated-unregistered')))
+    return issues
+
+
+def _confirmation_facade_issues(root: Path) -> List[Dict[str, Any]]:
+    """DTBO-11：document_confirmation 必须是 DocumentLifecycleService 的委托门面。"""
+    issues: List[Dict[str, Any]] = []
+    path = root / CONFIRMATION_MODULE_REL
+    if not path.exists():
+        return issues
+    tree = _parse_python(path)
+    if tree is None:
+        return issues
+    imports_facade = any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == 'meta.core.document_lifecycle'
+        and any(alias.name == 'DocumentLifecycleService' for alias in node.names)
+        for node in ast.walk(tree))
+    calls_facade = any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == 'DocumentLifecycleService'
+        for node in ast.walk(tree))
+    if not (imports_facade and calls_facade):
+        issues.append(runtime.make_issue(
+            'DTBO-11',
+            '%s 未委托 DocumentLifecycleService（缺少 import 或调用）' % CONFIRMATION_MODULE_REL,
+            check_id='DTBO-11', reason='confirmation_second_orchestrator',
+            file=CONFIRMATION_MODULE_REL, object='Confirmation',
+            field='Confirmation.run',
+            fix_hint='Confirmation.run 只调用 DocumentLifecycleService.run_confirmation，步骤顺序归统一管线',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key(
+                'DTBO-11', CONFIRMATION_MODULE_REL, 'Confirmation', 'not-delegating')))
+    for node in ast.walk(tree):
+        bad = None
+        if isinstance(node, ast.Attribute) and node.attr == 'transaction':
+            bad = 'transaction()'
+        elif isinstance(node, ast.Name) and node.id == 'TransitionService':
+            bad = 'TransitionService'
+        elif (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+              and node.name in ('_transition', '_confirmation_transition')):
+            bad = node.name
+        if bad is None:
+            continue
+        issues.append(runtime.make_issue(
+            'DTBO-11',
+            '%s 仍持有第二套编排实现（%s）；门面不得自开事务/状态写入'
+            % (CONFIRMATION_MODULE_REL, bad),
+            check_id='DTBO-11', reason='confirmation_second_orchestrator',
+            file=CONFIRMATION_MODULE_REL, object='Confirmation', field=bad,
+            line=int(getattr(node, 'lineno', 0) or 0),
+            fix_hint='删除门面内的顺序/事务/状态写入，仅转调 DocumentLifecycleService',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key(
+                'DTBO-11', CONFIRMATION_MODULE_REL, 'Confirmation', 'own-' + bad)))
+    return issues
+
+
+def _second_orchestrator_issues(root: Path) -> List[Dict[str, Any]]:
+    """扫描 meta/core 与 meta/services：禁止新增确认编排骨架类。"""
+    issues: List[Dict[str, Any]] = []
+    exempt = {CONFIRMATION_MODULE_REL, 'meta/core/document_lifecycle.py'}
+    for base in ('meta/core', 'meta/services'):
+        directory = root / base
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.rglob('*.py')):
+            rel = path.relative_to(root).as_posix()
+            if rel in exempt:
+                continue
+            tree = _parse_python(path)
+            if tree is None:
+                continue
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.ClassDef):
+                    continue
+                methods = {
+                    item.name for item in node.body
+                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                }
+                if 'run' not in methods:
+                    continue
+                names = set()
+                for inner in ast.walk(node):
+                    if isinstance(inner, ast.Attribute):
+                        names.add(inner.attr)
+                    elif isinstance(inner, ast.Name):
+                        names.add(inner.id)
+                if 'apply_status' in names and (
+                        'after_commit' in names or 'after_write' in names):
+                    issues.append(runtime.make_issue(
+                        'DTBO-11',
+                        '%s 定义了第二套确认编排骨架类 %s；统一走 DocumentLifecycleService'
+                        % (rel, node.name),
+                        check_id='DTBO-11', reason='confirmation_second_orchestrator',
+                        file=rel, object=node.name, field=node.name,
+                        line=int(getattr(node, 'lineno', 0) or 0),
+                        fix_hint='删除第二套骨架，改为 DocumentLifecycleService + LifecycleHooks',
+                        owner='platform-governance', spec_ref=SPEC_REF,
+                        baseline_key=_baseline_key(
+                            'DTBO-11', rel, node.name, 'second-orchestrator')))
+    return issues
+
+
+def scan_confirmation_callers(root: Path) -> List[str]:
+    """派生 `meta.core.document_confirmation` 的生产调用方文件清单。"""
+    callers: List[str] = []
+    for base in ('meta/core', 'meta/services'):
+        directory = root / base
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.rglob('*.py')):
+            rel = path.relative_to(root).as_posix()
+            if rel == CONFIRMATION_MODULE_REL:
+                continue
+            tree = _parse_python(path)
+            if tree is None:
+                continue
+            if CONFIRMATION_IMPORT_MODULE in _imported_modules(tree):
+                callers.append(rel)
+    return callers
+
+
+def _check_dtbo11(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    """DTBO-11：确认骨架单源（Confirmation 仅委托门面；调用方白名单只减）。"""
+    del index
+    issues: List[Dict[str, Any]] = []
+    issues.extend(_confirmation_facade_issues(root))
+    issues.extend(_second_orchestrator_issues(root))
+
+    callers = set(scan_confirmation_callers(root))
+    legacy = _exempted_objects(cfg, 'legacy_services', section='confirmation')
+    for rel in sorted(callers - set(legacy)):
+        issues.append(runtime.make_issue(
+            'DTBO-11',
+            '%s 导入 meta.core.document_confirmation（门面仅存量调用方白名单允许，禁止新增）' % rel,
+            check_id='DTBO-11', reason='confirmation_caller_unregistered',
+            file=rel, object=rel, field='confirmation.legacy_services',
+            fix_hint='改走 DocumentLifecycleService + LifecycleHooks，或从白名单移除该导入',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key(
+                'DTBO-11', rel, rel, 'caller-unregistered')))
+    for rel, entry in legacy.items():
+        expires = _parse_date(entry.get('expires_on'))
+        if expires is None or expires < today:
+            issues.append(runtime.make_issue(
+                'DTBO-11',
+                'confirmation.legacy_services 条目已过期或缺少 expires_on：%s' % rel,
+                check_id='DTBO-11', reason='confirmation_caller_expired',
+                file=CONFIG_REL, object=rel, field='confirmation.legacy_services',
+                fix_hint='完成迁移并删除白名单条目，或补合法 expires_on（只减不增）',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-11', CONFIG_REL, rel, 'caller-expired')))
+            continue
+        if rel not in callers:
+            issues.append(runtime.make_issue(
+                'DTBO-11',
+                'confirmation.legacy_services 条目无命中（调用方已迁移）：%s' % rel,
+                severity='ERROR' if strict else 'WARN',
+                status='fail' if strict else 'warn',
+                reason='confirmation_caller_stale', check_id='DTBO-11',
+                file=CONFIG_REL, object=rel, field='confirmation.legacy_services',
+                fix_hint='删除失效调用方白名单条目（只减不增）',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-11', CONFIG_REL, rel, 'caller-stale')))
+    return issues
+
+
 _CHECKERS = {
     'DTBO-01': _check_dtbo01,
     'DTBO-02': _check_dtbo02,
@@ -1358,6 +1691,8 @@ _CHECKERS = {
     'DTBO-05': _check_dtbo05,
     'DTBO-06': _check_dtbo06,
     'DTBO-07': _check_dtbo07,
+    'DTBO-08': _check_dtbo08,
+    'DTBO-11': _check_dtbo11,
     'DTBO-12': _check_dtbo12,
 }
 
