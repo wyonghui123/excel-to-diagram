@@ -16,7 +16,7 @@ from pathlib import Path
 
 import yaml
 
-from meta.core.approval_meta_loader import APPROVAL_DECISION_REGISTRY
+from meta.core import approval_meta_loader
 from meta.services.document_number_service import CUSTOM_NUMBERING_REGISTRY
 from meta.tools import gen_state_field_matrix, lint_metamodel, platform_check
 from meta.tools.lint_metamodel import (
@@ -308,16 +308,23 @@ def _approval_candidates():
 
 
 def test_approval_decision_registry_covers_all_candidates():
-    assert len(APPROVAL_DECISION_REGISTRY) == 17, sorted(APPROVAL_DECISION_REGISTRY)
+    """[DTBO-07 M3] 决策豁免元数据化：读治理配置 approval.decision_exemptions。"""
+    registry = approval_meta_loader.decision_exemptions()
+    assert len(registry) == 18, sorted(registry)
     valid_decisions = {'custom_domain_approval', 'action_name_only',
                        'child_of_approval_header', 'external_sync_exempt'}
-    for object_id, entry in APPROVAL_DECISION_REGISTRY.items():
+    hygiene = ('owner', 'reason', 'expires_on', 'approved_by', 'decision_ref')
+    for object_id, entry in registry.items():
         assert isinstance(entry, dict), object_id
         assert entry.get('decision') in valid_decisions, (object_id, entry)
         assert str(entry.get('reason') or '').strip(), object_id
+        for key in hygiene:
+            assert str(entry.get(key) or '').strip(), (object_id, key)
         path = SCHEMA_DIR / ('%s.yaml' % object_id)
         assert path.exists(), object_id
 
     candidates = _approval_candidates()
-    unregistered = sorted(candidates - set(APPROVAL_DECISION_REGISTRY))
+    unregistered = sorted(candidates - set(registry))
     assert unregistered == [], unregistered
+    # 兼容只读访问器与元数据同源
+    assert dict(approval_meta_loader.APPROVAL_DECISION_REGISTRY) == registry

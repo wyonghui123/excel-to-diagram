@@ -202,10 +202,12 @@ KNOWN_KEYS: Dict[str, frozenset] = {
         "mode", "restrict_on", "cascade_delete", "id", "previous_ids",
     }),
     # [B7 2026-12-15] 审批对象注册（approval_meta_loader 消费）
+    # [DTBO-07 M3 2026-12-25] submit/withdraw/exemption 由 approval_handlers_factory 消费
     'approval': frozenset({
         "table", "amount_fields", "title_field", "app_id", "id_key",
         "title_prefix", "approve_permission", "context_object",
         "decision_actions", "remediation_task", "id", "previous_ids",
+        "submit", "withdraw", "exemption",
     }),
     # [B7 2026-12-15] 字段/对象 PII 声明（parse_semantics → pii_targets / masking）
     'semantics.pii': frozenset({

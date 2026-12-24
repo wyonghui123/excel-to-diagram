@@ -194,12 +194,19 @@ def test_unregistered_type_raises():
         flow.withdraw('lead', 1)
 
 
-def test_registry_covers_six_document_types():
-    from meta.services.approval_handlers import WITHDRAW_HANDLERS
-    assert set(WITHDRAW_HANDLERS) == {
+def test_registry_covers_legacy_document_types_via_factory():
+    """[DTBO-07 M3] 兼容视图由 approval_handlers_factory 派生的处理器映射组成。"""
+    from meta.core import approval_handlers_factory as factory
+    from meta.services.approval_handlers import SUBMIT_HANDLERS, WITHDRAW_HANDLERS
+    legacy_withdraw = {
         'purchase_order', 'customer_invoice', 'vendor_invoice',
         'sales_order', 'sales_quotation', 'transfer_order',
     }
+    legacy_submit = legacy_withdraw | {'absence_request', 'overtime_request'}
+    assert legacy_withdraw <= set(WITHDRAW_HANDLERS)
+    assert legacy_submit <= set(SUBMIT_HANDLERS)
+    assert set(WITHDRAW_HANDLERS) == set(factory.handler_object_ids())
+    assert set(SUBMIT_HANDLERS) == set(factory.handler_object_ids())
 
 
 # ---------------------------------------------------------------- submit / decide

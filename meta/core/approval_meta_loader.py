@@ -13,8 +13,18 @@
       decision_actions:                  # 可选，默认派生 {bo}.approve / {bo}.reject
         approve: purchase_order.approve
         reject: purchase_order.reject
+      submit:                            # 可选，提交处理器声明（工厂派生）
+        action: submit                   # 可选，缺省由 action_runtime 是否声明 submit 判定
+      withdraw:                          # 可选，撤回策略声明（枚举名，不按对象 id 分支）
+        strategy: status_revert          # 缺省 status_revert；transfer_order 等特殊策略显式声明
+        target: draft
+      exemption:                         # 可选，审批候选决策豁免（元数据化，替代代码字典）
+        decision: custom_domain_approval
+        reason: "域内状态机承接审批判定"
 
 审批策略（门限 / 审批人）仍由 DB ``approval_policy`` 维护，本模块不读 DB。
+[DTBO-07 M3 2026-12-25] 提交/撤回处理器由 ``approval_handlers_factory`` 按声明派生；
+候选决策豁免登记在治理配置 approval.decision_exemptions（只读访问器在本模块）。
 registry 已加载时读 MetaObject；未加载时直读同名 schema 文件。
 """
 
@@ -38,82 +48,138 @@ DEFAULT_AMOUNT_FIELDS: Tuple[str, ...] = (
 #: 决策动作键（与 decision_effect.DECISIONS 同口径，必须成对）
 _DECISION_KEYS: Tuple[str, ...] = ('approve', 'reject')
 
-#: [P2 B12 2026-12-15] 审批候选判定登记（spec-domain-rule-config-completion-p2 §6.2）。
-#: 存在 approve/reject/submit 类动作或 approval_* 字段但无顶层 ``approval`` 的对象，
-#: 逐对象给出结论与不接通用审批引擎的理由（17/17 闭环，不留悬空候选）。
-#: 新增审批候选必须在此登记，由 B13 守卫 test_domain_rule_config_guards 校验。
-APPROVAL_DECISION_REGISTRY: Dict[str, Dict[str, str]] = {
-    'benefit_enrollment': {
-        'decision': 'custom_domain_approval',
-        'reason': '8 态状态机由 submit/approve/reject 等领域转换承接，资格校验与留痕在 benefit_enrollment 服务，不接通用审批任务引擎',
-    },
-    'change_request': {
-        'decision': 'custom_domain_approval',
-        'reason': 'draft→submitted→approved/rejected→applied 由 change_request 域状态机与变更服务承接审批判定',
-    },
-    'contract_revision': {
-        'decision': 'custom_domain_approval',
-        'reason': 'submit/approve/reject 由合同修订状态机与合同审批服务承接，审批对象挂在合同域',
-    },
-    'contract_version': {
-        'decision': 'action_name_only',
-        'reason': 'submit 仅把草稿提交为待发布（pending），发布/替代/终止均非审批动作，无审批状态机',
-    },
-    'customer_invoice': {
-        'decision': 'action_name_only',
-        'reason': 'submit 仅将草稿提交为 submitted 供开票过账，无独立审批决策流；红冲/过账由发票域编排',
-    },
-    'engineering_change': {
-        'decision': 'custom_domain_approval',
-        'reason': 'in_review/approved/rejected 由工程变更状态机与变更服务承接，YAML 已注明保留 in_review + approve 作为后续接入点',
-    },
-    'inspection_plan': {
-        'decision': 'custom_domain_approval',
-        'reason': 'quality_plan（对象 id=inspection_plan）approve/hold/obsolete 由检验方案版本状态机与质量域服务承接',
-    },
-    'inventory_count': {
-        'decision': 'custom_domain_approval',
-        'reason': 'submit/approve 由盘点状态机与盘点服务承接，approve 后 post 生成差异调整单，审批与过账强耦合',
-    },
-    'process_instance': {
-        'decision': 'custom_domain_approval',
-        'reason': '流程实例 13 态状态机自带 submit/approve/reject 动作，由流程引擎自身承接',
-    },
-    'rate_table': {
-        'decision': 'custom_domain_approval',
-        'reason': 'approve 将价目表发布为 approved（仅 approved 参与取价），由定价域状态机承接',
-    },
-    'rebate_contract': {
-        'decision': 'custom_domain_approval',
-        'reason': 'approve/release/close 由返利合同状态机与反利服务承接，approval_required 为域内开关',
-    },
-    'supplier_form_response': {
-        'decision': 'custom_domain_approval',
-        'reason': '提交/接受/拒绝由供应商表单评估流程与评分服务承接，非通用审批任务',
-    },
-    'supplier_response': {
-        'decision': 'action_name_only',
-        'reason': 'submitted 为供应商报价提交、withdrawn 为撤回，审批授标在 supplier_negotiation 抬头通用 approval（SN_AWARD）承接',
-    },
-    'task': {
-        'decision': 'custom_domain_approval',
-        'reason': '任务状态机以 task_waiting_approval 等转换承接，approve/reject 为任务流转动作（task.yaml 当前为并行 WIP，暂不改 YAML）',
-    },
-    'vendor_invoice': {
-        'decision': 'action_name_only',
-        'reason': 'submit 仅草稿→submitted，后续 match/post 为三单匹配与过账领域动作，无独立审批决策流',
-    },
-    'offer_revisions': {
-        'decision': 'child_of_approval_header',
-        'reason': 'offer 的修订快照子表（offer.yaml child_tables），审批挂在 offer 抬头通用 approval（offer.submit/approve/reject）',
-    },
-    'time_entry': {
-        'decision': 'external_sync_exempt',
-        'reason': 'time_entry.approval_status 由 HCM 外部同步维护，spec 已登记豁免',
-    },
-}
+#: [DTBO-07 M3 2026-12-25] 审批候选决策登记已元数据化：
+#: 原 ``APPROVAL_DECISION_REGISTRY`` 17 条迁入治理声明
+#: ``meta/config/domain_tx_bo_governance.yaml approval.decision_exemptions``
+#: （每条带 owner/reason/expires_on/approved_by/decision_ref）；
+#: 对象也可按需在 YAML ``approval.exemption: {decision, reason}`` 声明。
+#: 本模块仅保留只读访问器（decision_exemptions / decision_exemption），不内置对象清单。
+_CONFIG_REL = os.path.join('meta', 'config', 'domain_tx_bo_governance.yaml')
 
 _cache: Dict[str, Dict[str, Any]] = {}
+_doc_cache: Dict[str, Dict[str, Any]] = {}
+_id_file_map: Optional[Dict[str, str]] = None
+_decision_cache: Optional[Dict[str, Dict[str, Any]]] = None
+
+
+def _schema_path(object_type: str) -> str:
+    return os.path.join(_SCHEMA_DIR, '%s.yaml' % object_type)
+
+
+def _resolve_schema_path(object_type: str) -> str:
+    """对象 id → schema 文件路径（兼容文件名与对象 id 不一致，如 retail_return）。"""
+    direct = _schema_path(object_type)
+    if os.path.exists(direct):
+        return direct
+    global _id_file_map
+    if _id_file_map is None:
+        mapping: Dict[str, str] = {}
+        if os.path.isdir(_SCHEMA_DIR):
+            for filename in sorted(os.listdir(_SCHEMA_DIR)):
+                if not filename.endswith('.yaml') or filename.startswith('_'):
+                    continue
+                path = os.path.join(_SCHEMA_DIR, filename)
+                try:
+                    with open(path, 'r', encoding='utf-8') as handle:
+                        data = yaml.safe_load(handle) or {}
+                except Exception:  # noqa: BLE001
+                    continue
+                if isinstance(data, dict):
+                    oid = str(data.get('id') or filename[:-5])
+                    mapping[oid] = path
+        _id_file_map = mapping
+    return _id_file_map.get(object_type, direct)
+
+
+def raw_schema_doc(object_type: str) -> Dict[str, Any]:
+    """读取对象原始 schema（字段/transitions/action_runtime/approval），带缓存。"""
+    if object_type in _doc_cache:
+        return _doc_cache[object_type]
+    path = _resolve_schema_path(object_type)
+    if not os.path.exists(path):
+        _doc_cache[object_type] = {}
+        return {}
+    try:
+        with open(path, 'r', encoding='utf-8') as handle:
+            data = yaml.safe_load(handle) or {}
+    except Exception as exc:  # noqa: BLE001 - 读取失败按未声明处理
+        logger.warning('[approval_meta] 读取 %s 失败: %s', path, exc)
+        data = {}
+    result = data if isinstance(data, dict) else {}
+    _doc_cache[object_type] = result
+    return result
+
+
+def approval_declaration(object_type: str) -> Dict[str, Any]:
+    """对象 ``approval`` 声明（只读副本）；兼容注册表与直读 schema。"""
+    return dict(_raw_declaration(object_type) or {})
+
+
+def decision_exemptions() -> Dict[str, Dict[str, Any]]:
+    """审批候选决策豁免只读视图（治理配置唯一真源，返回副本防改缓存）。"""
+    global _decision_cache
+    if _decision_cache is not None:
+        return {key: dict(value) for key, value in _decision_cache.items()}
+    data = runtime_config_load()
+    entries: Dict[str, Dict[str, Any]] = {}
+    block = (data.get('approval') if isinstance(data, dict) else None) or {}
+    for entry in (block.get('decision_exemptions') if isinstance(block, dict) else None) or []:
+        if not isinstance(entry, dict):
+            continue
+        key = str(entry.get('object') or entry.get('key') or '').strip()
+        if not key:
+            continue
+        normalized = dict(entry)
+        normalized['object'] = key
+        entries[key] = normalized
+    _decision_cache = entries
+    return {key: dict(value) for key, value in entries.items()}
+
+
+def runtime_config_load() -> Dict[str, Any]:
+    """读取治理配置（失败按空返回；合法性由门禁 DTBO-CONFIG / DTBO-07 校验）。"""
+    from meta.core import yaml_compat
+    root = os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))
+    path = os.path.join(root, _CONFIG_REL)
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, 'r', encoding='utf-8') as handle:
+            data = yaml_compat.safe_load(handle) or {}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning('[approval_meta] 读取 %s 失败: %s', path, exc)
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def decision_exemption(object_type: str, decision: Optional[str] = None
+                       ) -> Optional[Dict[str, Any]]:
+    """按对象查审批决策豁免（YAML approval.exemption 优先，其次治理配置）。"""
+    raw = _raw_declaration(object_type) or {}
+    exemption = raw.get('exemption')
+    entry: Optional[Dict[str, Any]] = None
+    if isinstance(exemption, dict) and exemption.get('decision'):
+        entry = dict(exemption)
+        entry.setdefault('object', object_type)
+    else:
+        entry = decision_exemptions().get(object_type)
+    if not entry:
+        return None
+    if decision is not None and str(entry.get('decision') or '') != decision:
+        return None
+    return dict(entry)
+
+
+def __getattr__(name: str) -> Any:
+    """兼容只读访问器：APPROVAL_DECISION_REGISTRY → 治理配置元数据视图。"""
+    if name == 'APPROVAL_DECISION_REGISTRY':
+        from types import MappingProxyType
+        return MappingProxyType({
+            key: MappingProxyType(dict(value))
+            for key, value in decision_exemptions().items()
+        })
+    raise AttributeError(name)
 
 
 def _raw_declaration(object_type: str) -> Optional[Dict[str, Any]]:
@@ -123,7 +189,7 @@ def _raw_declaration(object_type: str) -> Optional[Dict[str, Any]]:
     if meta_obj is not None:
         return dict(getattr(meta_obj, 'approval', None) or {})
 
-    path = os.path.join(_SCHEMA_DIR, '%s.yaml' % object_type)
+    path = _resolve_schema_path(object_type)
     if not os.path.exists(path):
         return None
     try:
@@ -195,4 +261,13 @@ def get_approval_meta(object_type: str) -> Dict[str, Any]:
 
 def reload() -> None:
     """清空进程内缓存（测试 / 热加载用）。"""
+    global _decision_cache, _id_file_map
     _cache.clear()
+    _doc_cache.clear()
+    _id_file_map = None
+    _decision_cache = None
+    try:
+        from meta.core import approval_handlers_factory
+        approval_handlers_factory.clear_cache()
+    except Exception:  # noqa: BLE001 - 工厂尚未加载/不可用时不阻断 reload
+        pass

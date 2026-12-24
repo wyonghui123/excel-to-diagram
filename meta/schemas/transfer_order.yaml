@@ -111,6 +111,9 @@ approval:
   amount_fields: []
   title_field: transfer_order_no
   app_id: procurement
+  # [DTBO-07 M3 2026-12-25] 审批状态与业务状态正交：撤回只回退 approval_status
+  withdraw:
+    strategy: transfer_order
 
 fields:
   - id: id

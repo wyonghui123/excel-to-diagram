@@ -70,7 +70,28 @@ reversal:
 doc_flow:
   # 服务/核心层禁止输入转单规则 id 字面量（DTBO-06）；存量豁免（只减不增）
   literal_rule_id_exemptions: []
-approval: {}
+approval:
+  # 原 APPROVAL_DECISION_REGISTRY 17 条元数据化（DTBO-07；带卫生/审批字段，只减不增）
+  # 存在审批类动作或 approval_* 字段但无顶层 approval 声明的候选必须在此登记
+  decision_exemptions:
+    - {object: "benefit_enrollment", decision: "custom_domain_approval", reason: "8 态状态机由 submit/approve/reject 等领域转换承接，资格校验与留痕在 benefit_enrollment 服务，不接通用审批任务引擎", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "change_request", decision: "custom_domain_approval", reason: "draft→submitted→approved/rejected→applied 由 change_request 域状态机与变更服务承接审批判定", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "contract_revision", decision: "custom_domain_approval", reason: "submit/approve/reject 由合同修订状态机与合同审批服务承接，审批对象挂在合同域", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "contract_version", decision: "action_name_only", reason: "submit 仅把草稿提交为待发布（pending），发布/替代/终止均非审批动作，无审批状态机", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "customer_invoice", decision: "action_name_only", reason: "submit 仅将草稿提交为 submitted 供开票过账，无独立审批决策流；红冲/过账由发票域编排", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "engineering_change", decision: "custom_domain_approval", reason: "in_review/approved/rejected 由工程变更状态机与变更服务承接，YAML 已注明保留 in_review + approve 作为后续接入点", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "inspection_plan", decision: "custom_domain_approval", reason: "quality_plan（对象 id=inspection_plan）approve/hold/obsolete 由检验方案版本状态机与质量域服务承接", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "inventory_count", decision: "custom_domain_approval", reason: "submit/approve 由盘点状态机与盘点服务承接，approve 后 post 生成差异调整单，审批与过账强耦合", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "process_instance", decision: "custom_domain_approval", reason: "流程实例 13 态状态机自带 submit/approve/reject 动作，由流程引擎自身承接", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "rate_table", decision: "custom_domain_approval", reason: "approve 将价目表发布为 approved（仅 approved 参与取价），由定价域状态机承接", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "rebate_contract", decision: "custom_domain_approval", reason: "approve/release/close 由返利合同状态机与反利服务承接，approval_required 为域内开关", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "supplier_form_response", decision: "custom_domain_approval", reason: "提交/接受/拒绝由供应商表单评估流程与评分服务承接，非通用审批任务", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "supplier_response", decision: "action_name_only", reason: "submitted 为供应商报价提交、withdrawn 为撤回，审批授标在 supplier_negotiation 抬头通用 approval（SN_AWARD）承接", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "task", decision: "custom_domain_approval", reason: "任务状态机以 task_waiting_approval 等转换承接，approve/reject 为任务流转动作（task.yaml 当前为并行 WIP，暂不改 YAML）", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "vendor_invoice", decision: "action_name_only", reason: "submit 仅草稿→submitted，后续 match/post 为三单匹配与过账领域动作，无独立审批决策流", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "offer_revisions", decision: "child_of_approval_header", reason: "offer 的修订快照子表（offer.yaml child_tables），审批挂在 offer 抬头通用 approval（offer.submit/approve/reject）", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "org_adjustment", decision: "custom_domain_approval", reason: "org_adjustment.submit/approve/publish 由组织调整域状态机与组织调整服务承接（并行变更新增 approve 动作，M3 元数据化补登记，B13 候选闭环）", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
+    - {object: "time_entry", decision: "external_sync_exempt", reason: "time_entry.approval_status 由 HCM 外部同步维护，spec 已登记豁免", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M3-2026-12-25}
 pipeline:
   pending_services: []
 business_invariants:

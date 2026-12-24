@@ -41,10 +41,10 @@ BASELINE_REL = 'meta/config/domain_tx_bo_baselines.yaml'
 
 RULES: Tuple[str, ...] = tuple('DTBO-%02d' % index for index in range(1, 13))
 IMPLEMENTED = frozenset({
-    'DTBO-01', 'DTBO-02', 'DTBO-03', 'DTBO-04', 'DTBO-05', 'DTBO-06', 'DTBO-12',
+    'DTBO-01', 'DTBO-02', 'DTBO-03', 'DTBO-04', 'DTBO-05', 'DTBO-06',
+    'DTBO-07', 'DTBO-12',
 })
 DEFERRED_BATCH = {
-    'DTBO-07': 'M3',
     'DTBO-08': 'M4', 'DTBO-11': 'M4',
     'DTBO-09': 'M5',
     'DTBO-10': 'M6',
@@ -143,7 +143,8 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
                     owner='platform-governance', spec_ref=SPEC_REF))
     for section, list_key in (
             ('reversal', 'orchestrator_only'),
-            ('doc_flow', 'literal_rule_id_exemptions')):
+            ('doc_flow', 'literal_rule_id_exemptions'),
+            ('approval', 'decision_exemptions')):
         block = data.get(section)
         if block is None:
             continue
@@ -1039,6 +1040,316 @@ def _check_dtbo06(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
     return issues
 
 
+APPROVAL_DECISIONS = frozenset({
+    'custom_domain_approval', 'action_name_only',
+    'child_of_approval_header', 'external_sync_exempt',
+})
+#: 非审批语义的动作名例外（与 B13 守卫同口径，仅登记业务语义明确的例外）
+NON_APPROVAL_ACTION_OBJECTS = frozenset({'inspection'})
+
+
+def _module_assignments(tree: ast.AST) -> List[Tuple[int, List[str], ast.AST]]:
+    """返回 [(line, target_names, value_node)]（Assign/AnnAssign）。"""
+    result: List[Tuple[int, List[str], ast.AST]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            targets = [t for t in node.targets if isinstance(t, ast.Name)]
+            if targets:
+                result.append((int(getattr(node, 'lineno', 0) or 0),
+                               [t.id for t in targets], node.value))
+        elif (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+              and node.value is not None):
+            result.append((int(getattr(node, 'lineno', 0) or 0),
+                           [node.target.id], node.value))
+    return result
+
+
+def _dict_has_decision_entries(node: ast.AST) -> bool:
+    """dict 字面量是否形如 OBJECT → {decision: ...} 的手工登记表。"""
+    if not isinstance(node, ast.Dict):
+        return False
+    string_keys = [k for k in node.keys
+                   if isinstance(k, ast.Constant) and isinstance(k.value, str)]
+    if len(string_keys) < 3:
+        return False
+    for value in node.values:
+        if not isinstance(value, ast.Dict):
+            continue
+        for key in value.keys:
+            if isinstance(key, ast.Constant) and key.value == 'decision':
+                return True
+    return False
+
+
+def _approval_candidates(index: SchemaIndex) -> set:
+    """扫描无 approval 声明但存在审批类动作或 approval_* 字段的对象。"""
+    candidates: set = set()
+    for rec in index.all():
+        raw = rec.get('raw') or {}
+        if raw.get('approval'):
+            continue
+        object_id = str(rec.get('object_id') or '')
+        if not object_id or object_id in NON_APPROVAL_ACTION_OBJECTS:
+            continue
+        action_names = set()
+        for transition in raw.get('transitions') or []:
+            if isinstance(transition, dict) and transition.get('action'):
+                action_names.add(str(transition['action']).strip().lower())
+        for state in raw.get('states') or []:
+            if not isinstance(state, dict):
+                continue
+            for action in state.get('actions') or []:
+                if isinstance(action, dict) and action.get('id'):
+                    action_names.add(str(action['id']).strip().lower())
+                elif isinstance(action, str):
+                    action_names.add(action.strip().lower())
+        fields = {
+            str(item.get('id')) for item in (raw.get('fields') or [])
+            if isinstance(item, dict) and item.get('id')
+        }
+        if action_names & {'approve', 'reject'} \
+                or fields & {'approval_status', 'approval_instance_id'}:
+            candidates.add(object_id)
+    return candidates
+
+
+def _check_dtbo07(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
+    """DTBO-07：审批对象/提交撤回处理器/决策豁免均元数据化，清除静态映射表。"""
+    del today
+    from meta.core import approval_handlers_factory as factory
+
+    issues: List[Dict[str, Any]] = []
+
+    # 1) meta/services/approval_handlers.py 不得再有对象字面量字典映射
+    handlers_rel = 'meta/services/approval_handlers.py'
+    handlers_path = root / handlers_rel
+    if handlers_path.exists():
+        try:
+            tree = ast.parse(handlers_path.read_text(encoding='utf-8-sig'))
+        except SyntaxError:
+            tree = None
+        if tree is not None:
+            for line, names, value in _module_assignments(tree):
+                for name in names:
+                    if not (name in ('SUBMIT_HANDLERS', 'WITHDRAW_HANDLERS')
+                            or (name.isupper() and name.endswith('_HANDLERS'))):
+                        continue
+                    if isinstance(value, (ast.Dict, ast.List, ast.Tuple, ast.Set)):
+                        issues.append(runtime.make_issue(
+                            'DTBO-07',
+                            '%s 仍定义静态处理器映射字面量 %s；必须由 approval_handlers_factory 派生'
+                            % (handlers_rel, name),
+                            check_id='DTBO-07', reason='approval_static_registry',
+                            file=handlers_rel, object=name, field=name, line=line,
+                            fix_hint='删除字面量映射，改为经 approval_handlers_factory 惰性派生',
+                            owner='platform-governance', spec_ref=SPEC_REF,
+                            baseline_key=_baseline_key(
+                                'DTBO-07', handlers_rel, name, 'static-handlers')))
+
+    # 2) approval_meta_loader.py 不得保留硬编码 OBJECT→decision 字典
+    loader_rel = 'meta/core/approval_meta_loader.py'
+    loader_path = root / loader_rel
+    if loader_path.exists():
+        try:
+            tree = ast.parse(loader_path.read_text(encoding='utf-8-sig'))
+        except SyntaxError:
+            tree = None
+        if tree is not None:
+            for line, names, value in _module_assignments(tree):
+                for name in names:
+                    if name == 'APPROVAL_DECISION_REGISTRY' and isinstance(
+                            value, (ast.Dict, ast.List, ast.Tuple)):
+                        issues.append(runtime.make_issue(
+                            'DTBO-07',
+                            '%s 仍定义硬编码决策登记表 %s；必须改读治理配置元数据'
+                            % (loader_rel, name),
+                            check_id='DTBO-07', reason='approval_static_registry',
+                            file=loader_rel, object=name, field=name, line=line,
+                            fix_hint='删除手工字典，改由 decision_exemptions()/decision_exemption() 读取元数据',
+                            owner='platform-governance', spec_ref=SPEC_REF,
+                            baseline_key=_baseline_key(
+                                'DTBO-07', loader_rel, name, 'static-registry')))
+                        continue
+                    if _dict_has_decision_entries(value):
+                        issues.append(runtime.make_issue(
+                            'DTBO-07',
+                            '%s 存在手工 OBJECT→decision 字典字面量（%s）' % (loader_rel, name),
+                            check_id='DTBO-07', reason='approval_static_registry',
+                            file=loader_rel, object=name, field=name, line=line,
+                            fix_hint='删除字典，迁入 domain_tx_bo_governance.yaml approval.decision_exemptions',
+                            owner='platform-governance', spec_ref=SPEC_REF,
+                            baseline_key=_baseline_key(
+                                'DTBO-07', loader_rel, name, 'decision-dict')))
+
+    # 3) 治理配置不得出现对象级静态 handler 映射
+    approval_cfg = cfg.get('approval')
+    if isinstance(approval_cfg, dict):
+        for key in approval_cfg:
+            lowered = str(key).lower()
+            if key == 'decision_exemptions':
+                continue
+            if any(token in lowered for token in (
+                    'handler', 'mapping', 'registry', 'static', 'services')):
+                issues.append(runtime.make_issue(
+                    'DTBO-07',
+                    '治理配置 approval.%s 出现对象级静态 handler 映射（禁止）' % key,
+                    check_id='DTBO-07', reason='approval_static_registry',
+                    file=CONFIG_REL, object=str(key), field='approval.%s' % key,
+                    fix_hint='删除静态映射配置；处理器只允许由 YAML approval 声明派生',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key(
+                        'DTBO-07', CONFIG_REL, str(key), 'static-config')))
+        for entry in approval_cfg.get('decision_exemptions') or []:
+            if not isinstance(entry, dict):
+                continue
+            object_id = str(entry.get('object') or entry.get('key') or '')
+            for bad_key in ('handler', 'handlers', 'submit_handler', 'withdraw_handler'):
+                if bad_key in entry:
+                    issues.append(runtime.make_issue(
+                        'DTBO-07',
+                        'decision_exemptions 条目 %s 不得携带处理器映射字段 %s'
+                        % (object_id, bad_key),
+                        check_id='DTBO-07', reason='approval_static_registry',
+                        file=CONFIG_REL, object=object_id,
+                        field='approval.decision_exemptions.%s' % bad_key,
+                        fix_hint='删除 handler 字段；处理器由 approval 声明派生',
+                        owner='platform-governance', spec_ref=SPEC_REF,
+                        baseline_key=_baseline_key(
+                            'DTBO-07', CONFIG_REL, object_id, 'exempt-' + bad_key)))
+
+    # 4) 所有声明 approval 的对象必须可派生 submit + withdraw（或显式 exemption）
+    all_ids = {str(rec.get('object_id') or '') for rec in index.all()}
+    raw_by_id: Dict[str, Dict[str, Any]] = {}
+    for rec in index.all():
+        object_id = str(rec.get('object_id') or '')
+        raw_by_id[object_id] = rec.get('raw') or {}
+
+    exemption_by_object: Dict[str, Dict[str, Any]] = {}
+    for object_id, entry in _exempted_objects(
+            cfg, 'decision_exemptions', section='approval').items():
+        if object_id in exemption_by_object:
+            issues.append(runtime.make_issue(
+                'DTBO-07',
+                'decision_exemptions 重复登记对象：%s' % object_id,
+                check_id='DTBO-07', reason='approval_exemption_required',
+                file=CONFIG_REL, object=object_id,
+                field='approval.decision_exemptions',
+                fix_hint='删除重复条目，保留唯一声明',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-07', CONFIG_REL, object_id, 'dup-exemption')))
+            continue
+        exemption_by_object[object_id] = entry
+
+    matched_exemptions: set = set()
+    for object_id, entry in exemption_by_object.items():
+        problems = []
+        if str(entry.get('decision') or '') not in APPROVAL_DECISIONS:
+            problems.append('decision 非法（%r）' % entry.get('decision'))
+        if not str(entry.get('reason') or '').strip():
+            problems.append('reason 为空')
+        if object_id not in all_ids:
+            problems.append('对象 schema 不存在')
+        raw = raw_by_id.get(object_id) or {}
+        if raw.get('approval') and not (isinstance(raw.get('approval'), dict)
+                                        and raw.get('approval', {}).get('exemption')):
+            problems.append('对象已声明 approval，豁免应删除（只减不增）')
+        if problems:
+            issues.append(runtime.make_issue(
+                'DTBO-07',
+                'decision_exemptions 条目 %s 非法：%s' % (object_id, '；'.join(problems)),
+                check_id='DTBO-07', reason='approval_exemption_required',
+                file=CONFIG_REL, object=object_id,
+                field='approval.decision_exemptions',
+                fix_hint='修正 decision/reason，或删除已被 approval 声明取代的豁免',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-07', CONFIG_REL, object_id, 'exemption-invalid')))
+        else:
+            matched_exemptions.add(object_id)
+
+    for rec in index.all():
+        object_id = str(rec.get('object_id') or '')
+        raw = rec.get('raw') or {}
+        approval = raw.get('approval')
+        if not approval:
+            continue
+        rel = _schema_rel(rec)
+        exemption = None
+        if isinstance(approval, dict) and isinstance(approval.get('exemption'), dict):
+            exemption = approval.get('exemption')
+            problems = []
+            if str(exemption.get('decision') or '') not in APPROVAL_DECISIONS:
+                problems.append('decision 非法')
+            if not str(exemption.get('reason') or '').strip():
+                problems.append('reason 为空')
+            if problems:
+                issues.append(runtime.make_issue(
+                    'DTBO-07',
+                    '%s approval.exemption 声明非法：%s' % (object_id, '；'.join(problems)),
+                    check_id='DTBO-07', reason='approval_exemption_required',
+                    file=rel, object=object_id, field='approval.exemption',
+                    fix_hint='补齐 decision（枚举）与 reason',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key(
+                        'DTBO-07', rel, object_id, 'yaml-exemption-invalid')))
+                exemption = None
+        if exemption is None:
+            exemption = exemption_by_object.get(object_id)
+        if not isinstance(approval, dict):
+            issues.append(runtime.make_issue(
+                'DTBO-07',
+                '%s approval 声明必须是映射，无法派生 submit/withdraw 处理器' % object_id,
+                check_id='DTBO-07', reason='approval_handler_underived',
+                file=rel, object=object_id, field='approval',
+                fix_hint='按 approval 声明块结构修正或登记 decision_exemptions',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-07', rel, object_id, 'approval-shape')))
+            continue
+        decision = (str(exemption.get('decision') or '')
+                    if isinstance(exemption, dict) else None) or None
+        submit_spec, withdraw_spec = factory.derive_specs_from_raw(
+            object_id, raw, decision=decision)
+        missing = []
+        if submit_spec is None:
+            missing.append('submit')
+        if withdraw_spec is None:
+            missing.append('withdraw')
+        if missing and exemption is None:
+            issues.append(runtime.make_issue(
+                'DTBO-07',
+                '%s 声明 approval 但无法派生 %s 处理器，且未登记 decision_exemptions'
+                % (object_id, '/'.join(missing)),
+                check_id='DTBO-07', reason='approval_handler_underived',
+                file=rel, object=object_id,
+                field='approval.%s' % missing[0],
+                fix_hint='修正 approval.submit/withdraw 声明（策略须为枚举值）或登记 decision_exemptions',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-07', rel, object_id, 'underived:' + ','.join(missing))))
+
+    # 5) 审批候选（无 approval 声明）必须登记 decision_exemptions
+    for candidate in sorted(_approval_candidates(index) - set(exemption_by_object)):
+        rel = 'meta/schemas/%s.yaml' % candidate
+        issues.append(runtime.make_issue(
+            'DTBO-07',
+            '%s 存在审批类动作或 approval_* 字段但无 approval 声明，且未登记 decision_exemptions'
+            % candidate,
+            check_id='DTBO-07', reason='approval_exemption_required',
+            file=rel, object=candidate, field='approval',
+            fix_hint='补顶层 approval 声明，或在治理配置 approval.decision_exemptions 登记决策与理由',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key(
+                'DTBO-07', rel, candidate, 'candidate-unregistered')))
+
+    issues.extend(_stale_exemption_issues(
+        'DTBO-07', cfg, 'decision_exemptions', matched_exemptions,
+        strict=strict, section='approval'))
+    return issues
+
+
 _CHECKERS = {
     'DTBO-01': _check_dtbo01,
     'DTBO-02': _check_dtbo02,
@@ -1046,6 +1357,7 @@ _CHECKERS = {
     'DTBO-04': _check_dtbo04,
     'DTBO-05': _check_dtbo05,
     'DTBO-06': _check_dtbo06,
+    'DTBO-07': _check_dtbo07,
     'DTBO-12': _check_dtbo12,
 }
 
