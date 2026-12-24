@@ -1,6 +1,6 @@
 # 身份契约策略（唯一策略真源；描述符 meta/core/identity_meta_model.py 只声明支持范围）
-# 依据: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §9 / §10
-version: 1
+# 依据: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §9 / §10 / §12.4 M1
+version: 2
 
 declaration:
   canonical_path: semantics.business_key
@@ -19,19 +19,18 @@ resolver:
   domination: subset_drops
   group_priority: [alternative_primary, canonical_business_key, legacy_field]
 
-tenancy:
-  tenant:
-    shape: required
-    ddl_unique: required
-  platform:
-    shape: required
-    ddl_unique: not_applicable
-  shared:
-    shape: required
-    ddl_unique: not_applicable
-  exempt:
-    shape: required
-    ddl_unique: not_applicable
+# [tenant-bo M1] 非租户不再是盲区：各 tenancy 状态的 DDL 唯一约束背书规则
+# 状态键必须 ⊆ tenancy_policy.states（A1/B2 校验）
+ddl_backing:
+  tenant: {required: true, match: exact}
+  platform: {required: true, match: exact}
+  shared: {required: true, match: exact}
+  exempt: {required: true, match: exact_or_prefix, prefix_columns: [tenant_id]}
+
+# [tenant-bo M1/M3] 导入冲突键策略：仅在与主身份不同时声明
+conflict_key:
+  must_differ_from_canonical: true
+  fallback_source: canonical_groups
 
 legacy_baselines:
   file: meta/schemas/.identity_legacy_baseline.json
@@ -40,13 +39,25 @@ legacy_baselines:
 
 review:
   applicability:
-    required:
-      has_master_data_profile: true
-      categories: [core_entity, business_object, business_document, configuration, business_config]
-    not_required_categories: [business_document_line, auxiliary, relationship, test]
+    tenant:
+      required:
+        has_master_data_profile: true
+        categories: [core_entity, business_object, business_document, configuration, business_config]
+      not_required_categories: [business_document_line, auxiliary, relationship, test]
+    non_tenant:
+      enabled: true
+      require_identity: false
+      exclude_object_kinds: [meta_config]
+      view_requires_base: true
+      no_declaration_baseline: 9
+      view_alias_baseline: 3
+  exceptions:
+    file: meta/config/identity_exceptions.yaml
+    required_meta: [reason, owner, decision_ref, expires_on]
   statuses: [pass, gap, waived, not_applicable]
-  waivers: []
 
 gate:
-  error_tokens: [identity.canonical_shape, identity.consistency]
-  warn_tokens: [identity.field_legacy, identity.legacy_mirror, identity.conflict_excluded, identity.canonical_declared]
+  error_tokens: [identity.canonical_shape, identity.consistency, identity.ddl_backing]
+  warn_tokens: [identity.field_legacy, identity.legacy_mirror, identity.conflict_excluded,
+                identity.canonical_declared, identity.conflict_duplicate,
+                identity.duplicate_uniqueness]

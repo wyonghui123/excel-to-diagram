@@ -48,6 +48,22 @@ def _print_text_review(review: Dict[str, Any]) -> None:
               legacy.get('field_only_remaining'),
               legacy.get('legacy_mirror_remaining'),
               legacy.get('baseline_present'), legacy.get('ratchet_issues')))
+    n4 = ((review.get('bm6') or {}).get('N4_platform_identity') or {})
+    if n4:
+        print('  N4 platform_identity: non_view_tables={0} view_aliases={1} '
+              'view_without_base={2}/{3} no_declaration={4}/{5} '
+              'consistency_gap={6} ddl_backing_gap={7} exceptions={8}'.format(
+                  n4.get('non_view_tables_reviewed'),
+                  n4.get('view_aliases_reviewed'),
+                  n4.get('view_alias_without_base'), n4.get('view_alias_baseline'),
+                  (n4.get('no_declaration') or {}).get('count'),
+                  (n4.get('no_declaration') or {}).get('baseline'),
+                  n4.get('consistency_gap'), n4.get('ddl_backing_gap'),
+                  len(n4.get('active_exceptions') or [])))
+    for message in review.get('exception_issues') or []:
+        print('  exception_issue: {0}'.format(message))
+    for message in review.get('non_tenant_ratchet_issues') or []:
+        print('  non_tenant_ratchet_issue: {0}'.format(message))
     gaps = review.get('consistency_gaps') or []
     if gaps:
         print('  consistency_gaps:')

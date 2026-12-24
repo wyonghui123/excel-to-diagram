@@ -45,6 +45,7 @@ _BO_KEYS = frozenset({
     "id", "name", "description", "table_name", "object_type", "display_name_field",
     "bo_category", "bo_sub_category", "skip_generic_api", "skip_auto_menu",
     "is_view", "view_definition", "virtual_config", "view_config", "base_objects",
+    "base_object", "base_table",
     "persistent", "persistence", "resource", "write_anchor", "parent_object", "parent",
     # 结构
     "fields", "relations", "indexes", "actions", "ui_actions", "rules", "queries",

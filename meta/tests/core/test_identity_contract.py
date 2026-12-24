@@ -53,8 +53,11 @@ def test_a2_policy_tokens_registered_and_bound():
     gate = policy['gate']
     for key in ('error_tokens', 'warn_tokens'):
         assert set(gate[key]) <= tokens, key
-    for waiver in policy['review']['waivers']:
-        assert waiver['token'] in tokens
+    assert 'waivers' not in policy['review']
+    exceptions_cfg = policy['review']['exceptions']
+    assert exceptions_cfg['file'] == 'meta/config/identity_exceptions.yaml'
+    assert set(exceptions_cfg['required_meta']) == {
+        'reason', 'owner', 'decision_ref', 'expires_on'}
     assert set(model.TOKEN_EVALUATORS) == tokens
     assert all(callable(fn) for fn in model.TOKEN_EVALUATORS.values())
 
@@ -98,7 +101,7 @@ def test_a4_review_tool_does_not_read_schema_yaml_directly():
 
 def test_a5_policy_version_single_source():
     payload = yaml.safe_load((ROOT / model.POLICY_PATH).read_text(encoding='utf-8'))
-    assert payload['version'] == 1
+    assert payload['version'] == 2
     assert model.SUPPORTED_POLICY_VERSIONS == frozenset({payload['version']})
 
 
@@ -110,8 +113,8 @@ def repo_review():
 
 
 def test_real_repo_review_baseline_numbers(repo_review):
-    """[W6 收敛 2026-12-24] field-only / 镜像清零后的仓库实况审视基线。"""
-    assert repo_review['policy_version'] == 1
+    """[W6 收敛 + tenant-bo M1] 仓库实况审视基线（租户口径不变 + 非租户 N4）。"""
+    assert repo_review['policy_version'] == 2
     decl = repo_review['summary']['declarations']
     assert decl['tenant_non_view_tables'] == 546
     assert decl['canonical_declared'] == 277
@@ -125,7 +128,11 @@ def test_real_repo_review_baseline_numbers(repo_review):
     assert repo_review['baseline']['present'] is True
     assert repo_review['baseline']['issues'] == []
     assert repo_review['ratchet_issues'] == []
-    assert repo_review['summary']['statuses'].get('waived', 0) == 0
+    assert repo_review['non_tenant_ratchet_issues'] == []
+    exceptions = repo_review['summary']['exceptions']
+    assert exceptions['issues'] == 0
+    assert exceptions['active'] == 11
+    assert repo_review['summary']['statuses'].get('waived', 0) == exceptions['active']
 
 
 def test_real_repo_gate_ok():
@@ -135,6 +142,21 @@ def test_real_repo_gate_ok():
     assert bm6['N2_identity_coverage']['consistency_gap'] == 0
     assert bm6['N3_legacy_convergence']['field_only_remaining'] == 0
     assert bm6['N3_legacy_convergence']['legacy_mirror_remaining'] == 0
+    n4 = bm6['N4_platform_identity']
+    assert n4['non_view_tables_reviewed'] == 601
+    assert n4['view_aliases_reviewed'] == 3
+    assert n4['view_alias_without_base'] == 3
+    assert n4['no_declaration']['count'] == 9
+    assert n4['no_declaration']['baseline'] == 9
+    assert n4['consistency_gap'] == 0
+    assert n4['ddl_backing_gap'] == 0
+    assert len(n4['active_exceptions']) == 11
+    assert n4['exception_issues'] == 0
+    assert n4['by_tenancy']['tenant']['non_view_tables'] == 546
+    assert n4['by_tenancy']['platform']['non_view_tables'] == 25
+    assert n4['by_tenancy']['exempt']['non_view_tables'] == 29
+    assert n4['by_tenancy']['shared']['non_view_tables'] == 1
+    assert n4['meta_config_not_applicable'] == 2
 
 
 def test_real_repo_legacy_baseline_has_required_metadata():
@@ -182,7 +204,7 @@ def test_w5_waived_objects_visible_in_review(repo_review):
                for alt in payroll['declarations']['alternative_keys'])
     assert _check_entry(payroll, 'identity.field_legacy')['status'] == 'not_applicable'
     assert payroll['status'] == 'pass'
-    assert repo_review['summary']['statuses'].get('waived', 0) == 0
+    assert repo_review['summary']['exceptions']['active'] == 11
 
 
 def test_w6_no_field_level_business_key_markers_left():
@@ -262,6 +284,17 @@ _DDL_GOLDEN = (
     '  code TEXT\n'
     ');\n'
     'CREATE UNIQUE INDEX uq_pass_code ON pass_canonical(tenant_id, code);\n'
+    'CREATE TABLE IF NOT EXISTS mirror (\n'
+    '  id INTEGER PRIMARY KEY,\n'
+    '  tenant_id INTEGER NOT NULL,\n'
+    '  code TEXT\n'
+    ');\n'
+    'CREATE UNIQUE INDEX uq_mirror_code ON mirror(tenant_id, code);\n'
+    'CREATE TABLE IF NOT EXISTS shared_cfg_widgets (\n'
+    '  id INTEGER PRIMARY KEY,\n'
+    '  code TEXT\n'
+    ');\n'
+    'CREATE UNIQUE INDEX uq_shared_cfg_code ON shared_cfg_widgets(code);\n'
 )
 
 
@@ -421,6 +454,191 @@ def test_gate_ok_and_legacy_ratchet_blocks_new_field_only(tmp_path):
     blocked = run_gate(tmp_path)
     assert blocked['ok'] is False
     assert any(err.get('kind') == 'legacy_ratchet' for err in blocked['errors'])
+
+
+# ── M1：非租户 identity contract 审视/门禁 fixture 用例 ──────────────────────
+
+def _write_exceptions(root: Path, entries: list) -> None:
+    config_dir = root / 'meta' / 'config'
+    config_dir.mkdir(parents=True, exist_ok=True)
+    payload = {'version': 1, 'exceptions': list(entries)}
+    (config_dir / 'identity_exceptions.yaml').write_text(
+        yaml.safe_dump(payload, allow_unicode=True, sort_keys=False), encoding='utf-8')
+
+
+def _exc_entry(**overrides):
+    entry = {
+        'rule': 'identity.ddl_backing',
+        'tenancy': 'platform',
+        'object': 'perm_gap',
+        'reason': 'fixture exception',
+        'owner': 'test',
+        'decision_ref': 'fixture',
+        'expires_on': '2099-12-31',
+    }
+    entry.update(overrides)
+    return entry
+
+
+def _m1_schema(oid: str, table: str, tenancy: str, canonical=None, **extra):
+    data = _schema(
+        oid, table, tenancy_kind=tenancy,
+        semantics={'business_key': list(canonical)} if canonical else None,
+        extra={'tenancy_reason': 'fixture ' + tenancy})
+    data.update(extra or {})
+    return data
+
+
+def _create_table_sql(table: str, body: str) -> str:
+    return 'CREATE TABLE IF NOT EXISTS {0} (\n  {1}\n);\n'.format(table, body)
+
+
+def test_m1_platform_gap_fails_then_registered_exception_passes(tmp_path):
+    schemas = {'perm_gap.yaml': _m1_schema('perm_gap', 'perm_gap', 'platform', ['code'])}
+    ddl = _create_table_sql('perm_gap', 'id INTEGER PRIMARY KEY,\n  code TEXT')
+    _write_fixture(tmp_path, schemas, ddl)
+    failed = run_gate(tmp_path)
+    assert failed['ok'] is False
+    gap = [err for err in failed['errors']
+           if err.get('kind') == 'identity_gap' and err.get('token') == 'identity.ddl_backing']
+    assert gap and gap[0]['object'] == 'perm_gap'
+
+    _write_exceptions(tmp_path, [_exc_entry()])
+    passed = run_gate(tmp_path)
+    assert passed['ok'] is True, passed.get('errors')
+    review = run_review(tmp_path)
+    obj = _checks_by_object(review)['perm_gap']
+    assert obj['status'] == 'waived'
+    check = _check_entry(obj, 'identity.ddl_backing')
+    assert check['status'] == 'waived'
+    assert '[waived:' in check['detail']
+    assert review['summary']['exceptions']['active'] == 1
+
+
+def test_m1_platform_superset_unregistered_fails(tmp_path):
+    schemas = {'perm_super.yaml': _m1_schema('perm_super', 'perm_super', 'platform', ['code'])}
+    ddl = _create_table_sql('perm_super', 'id INTEGER PRIMARY KEY,\n  version_id INTEGER,\n  code TEXT')
+    ddl += 'CREATE UNIQUE INDEX uq_perm_super ON perm_super(version_id, code);\n'
+    _write_fixture(tmp_path, schemas, ddl)
+    result = run_gate(tmp_path)
+    assert result['ok'] is False
+    gap = [err for err in result['errors']
+           if err.get('kind') == 'identity_gap' and err.get('token') == 'identity.ddl_backing']
+    assert gap and 'exact' in gap[0]['message']
+
+
+def test_m1_exempt_tenant_prefix_passes(tmp_path):
+    schemas = {'ex_prefix.yaml': _m1_schema('ex_prefix', 'ex_prefix', 'exempt', ['code'])}
+    ddl = _create_table_sql('ex_prefix', 'id INTEGER PRIMARY KEY,\n  tenant_id INTEGER,\n  code TEXT')
+    ddl += 'CREATE UNIQUE INDEX uq_ex_prefix ON ex_prefix(tenant_id, code);\n'
+    _write_fixture(tmp_path, schemas, ddl)
+    result = run_gate(tmp_path)
+    assert result['ok'] is True, result.get('errors')
+    obj = _checks_by_object(run_review(tmp_path))['ex_prefix']
+    check = _check_entry(obj, 'identity.ddl_backing')
+    assert check['status'] == 'pass'
+    assert check.get('tenant_scoped_unique') is True
+    assert check.get('exact') is False
+
+
+def test_m1_shared_uses_platform_strict_rule(tmp_path):
+    schemas = {'sh_cfg.yaml': _m1_schema('sh_cfg', 'sh_cfg', 'shared', ['code'])}
+    ddl = _create_table_sql('sh_cfg', 'id INTEGER PRIMARY KEY,\n  tenant_id INTEGER,\n  code TEXT')
+    ddl += 'CREATE UNIQUE INDEX uq_sh_cfg ON sh_cfg(tenant_id, code);\n'
+    _write_fixture(tmp_path, schemas, ddl)
+    failed = run_gate(tmp_path)
+    assert failed['ok'] is False
+
+    exact_ddl = _create_table_sql('sh_cfg', 'id INTEGER PRIMARY KEY,\n  code TEXT')
+    exact_ddl += 'CREATE UNIQUE INDEX uq_sh_cfg_exact ON sh_cfg(code);\n'
+    (tmp_path / 'meta' / 'schemas' / 'generated_schema.sql').write_text(
+        exact_ddl, encoding='utf-8')
+    passed = run_gate(tmp_path)
+    assert passed['ok'] is True, passed.get('errors')
+
+
+@pytest.mark.parametrize('case,needle', [
+    ('expired', '已过期'),
+    ('missing_owner', 'owner'),
+    ('missing_decision_ref', 'decision_ref'),
+    ('unknown_object', '对象不存在'),
+    ('already_pass', '无需豁免'),
+    ('unknown_rule', '未知 rule'),
+    ('unknown_tenancy', '未知 tenancy'),
+])
+def test_m1_exception_metadata_and_staleness_fail_closed(tmp_path, case, needle):
+    schemas = {
+        'pass_canonical.yaml': _schema(
+            'pass_canonical', 'pass_canonical',
+            semantics={'business_key': ['code']}),
+        'perm_gap.yaml': _m1_schema('perm_gap', 'perm_gap', 'platform', ['code']),
+    }
+    ddl = _DDL_GOLDEN + _create_table_sql('perm_gap', 'id INTEGER PRIMARY KEY,\n  code TEXT')
+    _write_fixture(tmp_path, schemas, ddl)
+
+    entry = _exc_entry()
+    if case == 'expired':
+        entry['expires_on'] = '2000-01-01'
+    elif case == 'missing_owner':
+        entry.pop('owner')
+    elif case == 'missing_decision_ref':
+        entry.pop('decision_ref')
+    elif case == 'unknown_object':
+        entry['object'] = 'ghost_object'
+    elif case == 'already_pass':
+        entry['tenancy'] = 'tenant'
+        entry['object'] = 'pass_canonical'
+    elif case == 'unknown_rule':
+        entry['rule'] = 'identity.not_registered'
+    elif case == 'unknown_tenancy':
+        entry['tenancy'] = 'bogus'
+    _write_exceptions(tmp_path, [entry])
+
+    result = run_gate(tmp_path)
+    assert result['ok'] is False
+    messages = ' '.join(err.get('message', '') for err in result['errors']
+                        if err.get('kind') == 'exception_meta')
+    assert needle in messages, result.get('errors')
+
+
+def test_m1_b3_policy_contains_no_object_ids():
+    """B3：对象级例外只能来自 identity_exceptions.yaml，policy 不写对象 id。"""
+    policy_text = (ROOT / model.POLICY_PATH).read_text(encoding='utf-8')
+    for object_id in ('reason_code', 'permission_resource', 'permission_bundle',
+                      'stock_segment_stocking_policy'):
+        assert object_id not in policy_text, object_id
+    exceptions_path = contract.identity_exceptions_path(ROOT)
+    assert exceptions_path.is_file()
+    entries, issues = contract.load_identity_exceptions(ROOT)
+    assert issues == []
+    assert entries and all(entry.get('object') for entry in entries)
+
+
+def test_m1_view_base_binding_validation(tmp_path):
+    base = _m1_schema('perm_base', 'perm_shared_table', 'platform', ['code'])
+    view_ok = _m1_schema(
+        'perm_view_ok', 'perm_shared_table', 'platform',
+        is_view=True, base_object='perm_base')
+    ddl = _create_table_sql('perm_shared_table', 'id INTEGER PRIMARY KEY,\n  code TEXT')
+    ddl += 'CREATE UNIQUE INDEX uq_perm_shared_code ON perm_shared_table(code);\n'
+    _write_fixture(tmp_path, {'perm_base.yaml': base, 'perm_view_ok.yaml': view_ok}, ddl)
+    review = run_review(tmp_path)
+    obj = _checks_by_object(review)['perm_view_ok']
+    assert obj['status'] == 'not_applicable'
+    assert _check_entry(obj, 'identity.tenancy')['status'] == 'pass'
+    assert 'base_object=perm_base' in _check_entry(obj, 'identity.tenancy')['detail']
+    assert review['bm6']['N4_platform_identity']['view_alias_without_base'] == 0
+
+    view_bad = dict(view_ok)
+    view_bad['id'] = 'perm_view_bad'
+    view_bad['base_object'] = 'ghost_base'
+    (tmp_path / 'meta' / 'schemas' / 'perm_view_bad.yaml').write_text(
+        yaml.safe_dump(view_bad, allow_unicode=True, sort_keys=False), encoding='utf-8')
+    review_bad = run_review(tmp_path)
+    bad = _checks_by_object(review_bad)['perm_view_bad']
+    assert _check_entry(bad, 'identity.tenancy')['status'] == 'gap'
+    assert '不存在' in _check_entry(bad, 'identity.tenancy')['detail']
+    assert review_bad['bm6']['N4_platform_identity']['view_alias_without_base'] == 1
 
 
 # ── W1 loader fail-closed（4 类非法 × 全 tenancy）────────────────────────────

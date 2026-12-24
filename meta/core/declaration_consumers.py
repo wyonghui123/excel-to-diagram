@@ -29,6 +29,9 @@ PLANNED: Dict[str, str] = {}
 CONSUMERS: Dict[str, Tuple[str, ...]] = {
     # ── 对象顶层 ──────────────────────────────────────────────────────
     'bo': ('meta.core.yaml_loader.parse_meta_object',),
+    # [tenant-bo M1] 视图别名基对象/基表声明（identity_contract 校验绑定）
+    'bo.base_object': ('meta.core.identity_contract.view_base_binding',),
+    'bo.base_table': ('meta.core.identity_contract.view_base_binding',),
     # [DP-06 2026-11-22] API 动作声明契约（id 唯一、crud 的 method/path）
     'bo.actions': ('meta.core.api_action_contract.check_actions',),
     # [P2-M1 2026-11-22] 动作运行期声明（handler / 治理 / schema → 注册表）

@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Seque
 
 from meta.core import yaml_compat as yaml
 from meta.core import identity_meta_model as model
+from meta.core import tenancy as tenancy_core
 from meta.core.declaration_schema import DeclarationError, DeclarationIssue, ERROR
 from meta.core.tenancy import resolve_object_tenancy
 
@@ -87,7 +88,7 @@ def validate_policy(payload: Any, source: str = '') -> Dict[str, Any]:
         raise IdentityPolicyError(
             '身份策略版本不受支持: {0!r}（支持 {1}；{2}）'.format(
                 version, sorted(model.SUPPORTED_POLICY_VERSIONS), where))
-    for section in ('declaration', 'resolver', 'tenancy',
+    for section in ('declaration', 'resolver', 'ddl_backing', 'conflict_key',
                     'legacy_baselines', 'review', 'gate'):
         if not isinstance(payload.get(section), Mapping):
             raise IdentityPolicyError(
@@ -100,15 +101,43 @@ def validate_policy(payload: Any, source: str = '') -> Dict[str, Any]:
                 raise IdentityPolicyError(
                     '身份策略 gate.{0} 引用未注册 token {1!r}: {2}'.format(
                         key, token, where))
-    for waiver in payload['review'].get('waivers') or []:
-        if not isinstance(waiver, Mapping):
-            raise IdentityPolicyError('身份策略 review.waivers 项必须是映射: {0}'.format(where))
-        token = waiver.get('token')
-        if token and token not in tokens:
+    tenancy_states = set(tenancy_core.load_tenancy_policy()['states'])
+    ddl_backing = payload['ddl_backing']
+    if set(ddl_backing) != tenancy_states:
+        raise IdentityPolicyError(
+            '身份策略 ddl_backing 键必须与 tenancy_policy.states 一致: {0} vs {1}（{2}）'.format(
+                sorted(ddl_backing), sorted(tenancy_states), where))
+    for state, rule in ddl_backing.items():
+        if not isinstance(rule, Mapping):
             raise IdentityPolicyError(
-                '身份策略 waiver 引用未注册 token {0!r}: {1}'.format(token, where))
-        if not str(waiver.get('object') or '').strip():
-            raise IdentityPolicyError('身份策略 waiver 缺少 object: {0}'.format(where))
+                '身份策略 ddl_backing.{0} 必须是映射: {1}'.format(state, where))
+        match = rule.get('match')
+        if not isinstance(rule.get('required'), bool) or match not in (
+                'exact', 'exact_or_prefix', 'superset_prefix'):
+            raise IdentityPolicyError(
+                '身份策略 ddl_backing.{0}.match 非法: {1!r}（{2}）'.format(
+                    state, match, where))
+        if match != 'exact' and not rule.get('prefix_columns'):
+            raise IdentityPolicyError(
+                '身份策略 ddl_backing.{0} 缺少 prefix_columns: {1}'.format(state, where))
+    conflict_cfg = payload['conflict_key']
+    if not isinstance(conflict_cfg.get('must_differ_from_canonical'), bool):
+        raise IdentityPolicyError(
+            '身份策略 conflict_key.must_differ_from_canonical 必须是布尔: {0}'.format(where))
+    review_cfg = payload['review']
+    if review_cfg.get('waivers'):
+        raise IdentityPolicyError(
+            '身份策略 review.waivers 已移除（对象级例外统一在 identity_exceptions.yaml）: {0}'.format(
+                where))
+    exceptions_cfg = review_cfg.get('exceptions')
+    if not isinstance(exceptions_cfg, Mapping) or not str(
+            exceptions_cfg.get('file') or '').strip():
+        raise IdentityPolicyError(
+            '身份策略 review.exceptions 缺少 file: {0}'.format(where))
+    applicability = review_cfg.get('applicability')
+    if not isinstance(applicability, Mapping) or not {'tenant', 'non_tenant'} <= set(applicability):
+        raise IdentityPolicyError(
+            '身份策略 review.applicability 必须声明 tenant/non_tenant 段: {0}'.format(where))
     resolver = payload['resolver']
     if resolver.get('legacy_field_fallback') not in ('only_without_canonical', 'never', 'always'):
         raise IdentityPolicyError(
@@ -536,11 +565,22 @@ _UNIQUE_INDEX_RE = re.compile(
 )
 _INLINE_UNIQUE_RE = re.compile(
     r'^(?:CONSTRAINT\s+\w+\s+)?UNIQUE\s*\(([^)]*)\)', re.IGNORECASE)
+_INLINE_PRIMARY_RE = re.compile(
+    r'^(?:CONSTRAINT\s+\w+\s+)?PRIMARY\s+KEY\s*\(([^)]*)\)', re.IGNORECASE)
+_TABLE_CONSTRAINT_RE = re.compile(
+    r'^(?:CONSTRAINT|FOREIGN|CHECK|UNIQUE|PRIMARY)\b', re.IGNORECASE)
+_COLUMN_DEF_RE = re.compile(
+    r'^\s*["\'`\[]?([A-Za-z_][A-Za-z0-9_]*)["\'`\]]?\s+')
+_COLUMN_UNIQUE_RE = re.compile(r'\b(UNIQUE|PRIMARY\s+KEY)\b', re.IGNORECASE)
 
 
 def load_ddl_unique_index(root: Optional[Path] = None
                           ) -> Tuple[Optional[Dict[str, List[str]]], Optional[set]]:
-    """解析 generated_schema.sql 的唯一约束（内联 UNIQUE + CREATE UNIQUE INDEX）。"""
+    """解析 generated_schema.sql 的唯一约束背书。
+
+    覆盖：内联 UNIQUE(...)、内联 PRIMARY KEY(...)、列级 UNIQUE/PRIMARY KEY、
+    CREATE UNIQUE INDEX（主键/复合主键视同身份唯一性 backing）。
+    """
     base = Path(root) if root is not None else DEFAULT_ROOT
     path = base / 'meta' / 'schemas' / 'generated_schema.sql'
     if not path.is_file():
@@ -556,9 +596,20 @@ def load_ddl_unique_index(root: Optional[Path] = None
         name = table.lower()
         ddl_tables.add(name)
         for part in schema_generator.split_top_level(body):
-            match = _INLINE_UNIQUE_RE.match(part.strip())
+            stripped = part.strip()
+            match = _INLINE_UNIQUE_RE.match(stripped)
             if match:
                 unique_blobs.setdefault(name, []).append(match.group(1).lower())
+                continue
+            match = _INLINE_PRIMARY_RE.match(stripped)
+            if match:
+                unique_blobs.setdefault(name, []).append(match.group(1).lower())
+                continue
+            if _TABLE_CONSTRAINT_RE.match(stripped):
+                continue
+            col_match = _COLUMN_DEF_RE.match(stripped)
+            if col_match and _COLUMN_UNIQUE_RE.search(stripped):
+                unique_blobs.setdefault(name, []).append(col_match.group(1).lower())
     for match in _UNIQUE_INDEX_RE.finditer(text):
         index_name, table = match.group(1), match.group(2).lower()
         ddl_tables.add(table)
@@ -572,6 +623,10 @@ def load_ddl_unique_index(root: Optional[Path] = None
             pos += 1
         unique_blobs.setdefault(table, []).append(text[start:pos - 1].lower())
     return unique_blobs, ddl_tables
+
+
+def _blob_tokens(blob: str) -> List[str]:
+    return [tok for tok in re.findall(r'[a-z_][a-z0-9_]*', blob)]
 
 
 def has_tenant_unique(blobs: Sequence[str], columns: Sequence[str]) -> bool:
@@ -590,11 +645,37 @@ def _tenant_unique_exact(blobs: Sequence[str], columns: Sequence[str]) -> bool:
     for blob in blobs:
         if 'tenant_id' not in blob:
             continue
-        tokens = [tok for tok in re.findall(r'[a-z_][a-z0-9_]*', blob)
-                  if tok != 'tenant_id']
+        tokens = [tok for tok in _blob_tokens(blob) if tok != 'tenant_id']
         if sorted(tokens) == sorted(need):
             return True
     return False
+
+
+def unique_scope_match(blobs: Sequence[str], columns: Sequence[str],
+                       *, match: str, prefix_columns: Sequence[str] = ()
+                       ) -> str:
+    """非租户 DDL 背书匹配：返回 ``exact`` / ``prefix`` / ``''``（不匹配）。
+
+    · exact：唯一约束列集（忽略顺序）与声明列集完全相等；
+    · exact_or_prefix：exact 或声明列集 ∪ prefix_columns 完全相等；
+    · superset_prefix：含 prefix 列且覆盖声明列集（覆盖即可，不要求严格等列）。
+    """
+    need = [str(col).lower() for col in columns]
+    sorted_need = sorted(need)
+    prefixes = [str(col).lower() for col in prefix_columns]
+    for blob in blobs:
+        tokens = _blob_tokens(blob)
+        sorted_tokens = sorted(tokens)
+        if sorted_tokens == sorted_need:
+            return 'exact'
+        if match == 'exact_or_prefix' and prefixes:
+            if sorted_tokens == sorted(sorted_need + prefixes):
+                return 'prefix'
+        if match == 'superset_prefix' and prefixes:
+            if all(p in tokens for p in prefixes) and all(
+                    re.search(r'\b%s\b' % re.escape(col), blob) for col in need):
+                return 'prefix'
+    return ''
 
 
 # ── legacy baseline 载入与校验（只减不增）────────────────────────────────────
@@ -763,6 +844,207 @@ def check_legacy_ratchet(live: Mapping[str, Sequence[str]],
     return issues
 
 
+# ── 对象级例外注册表（元数据事实；通用校验 fail-closed）─────────────────────
+
+def _path_value(doc: Mapping[str, Any], key: str) -> Any:
+    current: Any = doc
+    for part in model.PATHS[key]:
+        if isinstance(current, Mapping):
+            current = current.get(part)
+        else:
+            current = getattr(current, part, None)
+        if current is None:
+            return None
+    return current
+
+
+def view_base_binding(doc: Any, doc_index: Optional[Mapping[str, Any]] = None
+                      ) -> Dict[str, Any]:
+    """视图别名基对象绑定校验（base_object 优先；base_table 为纯表视图）。
+
+    返回 ``{'status': pass/gap, 'detail': str, 'base': str}``；仅校验声明事实，
+    不复制视图字段真相。`doc_index` 提供时校验 base_object 全局存在且 table_name 一致。
+    """
+    if not tenancy_core.is_view_object(doc):
+        return {'status': STATUS_NA, 'detail': '非视图对象', 'base': ''}
+    base_object = str(_path_value(doc, 'base_object') or '').strip()
+    base_table = str(_path_value(doc, 'base_table') or '').strip()
+    if base_object:
+        if doc_index is None:
+            return {'status': STATUS_PASS, 'detail': 'base_object={0}'.format(base_object),
+                    'base': base_object}
+        target = doc_index.get(base_object)
+        if target is None:
+            return {'status': STATUS_GAP,
+                    'detail': 'base_object={0} 不存在'.format(base_object),
+                    'base': base_object}
+        own_table = str(_path_value(doc, 'table_name') or '')
+        target_table = str(_path_value(target, 'table_name') or '')
+        if own_table and target_table and own_table != target_table:
+            return {'status': STATUS_GAP,
+                    'detail': 'base_object={0} 的 table_name={1} 与视图 table_name={2} 不一致'.format(
+                        base_object, target_table, own_table),
+                    'base': base_object}
+        return {'status': STATUS_PASS, 'detail': 'base_object={0}'.format(base_object),
+                'base': base_object}
+    if base_table:
+        return {'status': STATUS_PASS, 'detail': 'base_table={0}'.format(base_table),
+                'base': base_table}
+    return {'status': STATUS_GAP,
+            'detail': 'view_alias 未绑定 base_object/base_table',
+            'base': ''}
+
+
+def identity_exceptions_path(root: Optional[Path] = None,
+                             policy: Optional[Dict[str, Any]] = None) -> Path:
+    cfg = policy if policy is not None else load_policy(root)
+    rel = ((cfg.get('review') or {}).get('exceptions') or {}).get(
+        'file') or 'meta/config/identity_exceptions.yaml'
+    base = Path(root) if root is not None else DEFAULT_ROOT
+    return base / rel
+
+
+def load_identity_exceptions(root: Optional[Path] = None, *,
+                             policy: Optional[Dict[str, Any]] = None,
+                             today: Optional[_dt.date] = None,
+                             require_file: Optional[bool] = None,
+                             ) -> Tuple[List[Dict[str, Any]], List[DeclarationIssue]]:
+    """载入并校验对象级例外注册表；缺元数据/未知 rule/object/tenancy/过期均 fail-closed。"""
+    cfg = policy if policy is not None else load_policy(root)
+    base = Path(root) if root is not None else DEFAULT_ROOT
+    rel_file = ((cfg.get('review') or {}).get('exceptions') or {}).get(
+        'file') or 'meta/config/identity_exceptions.yaml'
+    path = base / rel_file
+    required_meta = list(((cfg.get('review') or {}).get('exceptions') or {}).get(
+        'required_meta') or [])
+    tokens = set(model.EVIDENCE_TOKENS)
+    tenancy_states = set(tenancy_core.load_tenancy_policy(base)['states'])
+    issues: List[DeclarationIssue] = []
+
+    def _issue(message: str, path_key: str = '') -> DeclarationIssue:
+        return DeclarationIssue(
+            level=ERROR, path=path_key or rel_file, message=message,
+            key='identity_exceptions', suggestion='', source=rel_file)
+
+    if require_file is None:
+        require_file = base.resolve() == DEFAULT_ROOT.resolve()
+    if not path.is_file():
+        if require_file:
+            issues.append(_issue('对象级例外注册表缺失：{0}'.format(rel_file)))
+        return [], issues
+    try:
+        payload = yaml.safe_load(path.read_text(encoding='utf-8'))
+    except Exception as exc:  # noqa: BLE001
+        issues.append(_issue('对象级例外注册表无法解析（{0}）'.format(exc)))
+        return [], issues
+    if not isinstance(payload, Mapping):
+        issues.append(_issue('对象级例外注册表顶层必须是对象'))
+        return [], issues
+    if payload.get('version') != 1:
+        issues.append(_issue(
+            '对象级例外注册表 version 必须为 1（实际 {0!r}）'.format(payload.get('version')),
+            'version'))
+    raw_entries = payload.get('exceptions') or []
+    if not isinstance(raw_entries, list):
+        issues.append(_issue('exceptions 必须是列表', 'exceptions'))
+        return [], issues
+    check_day = today or _dt.date.today()
+    normalized: List[Dict[str, Any]] = []
+    seen = set()
+    for idx, entry in enumerate(raw_entries):
+        if not isinstance(entry, Mapping):
+            issues.append(_issue('exceptions[{0}] 必须是映射'.format(idx)))
+            continue
+        rule = str(entry.get('rule') or '').strip()
+        tenancy = str(entry.get('tenancy') or '').strip().lower()
+        obj = str(entry.get('object') or '').strip()
+        if not rule or rule not in tokens:
+            issues.append(_issue('例外[{0}] 未知 rule: {1!r}'.format(idx, rule)))
+        if not tenancy or tenancy not in tenancy_states:
+            issues.append(_issue('例外[{0}] 未知 tenancy: {1!r}'.format(idx, tenancy)))
+        if not obj:
+            issues.append(_issue('例外[{0}] 缺少 object'.format(idx)))
+        for key in required_meta:
+            if not str(entry.get(key) or '').strip():
+                issues.append(_issue('例外[{0}]（{1}）缺少必需元数据 {2}'.format(
+                    idx, obj or rule, key)))
+        expires = entry.get('expires_on')
+        parsed = _parse_date(expires)
+        if parsed is None:
+            issues.append(_issue('例外[{0}]（{1}）expires_on 不是 ISO 日期: {2!r}'.format(
+                idx, obj, expires)))
+        elif parsed < check_day:
+            issues.append(_issue('例外[{0}]（{1}）已过期（expires_on={2} < {3}）'.format(
+                idx, obj, parsed.isoformat(), check_day.isoformat())))
+        pair = (rule, obj)
+        if pair in seen:
+            issues.append(_issue('例外重复 (rule={0}, object={1})'.format(rule, obj)))
+            continue
+        seen.add(pair)
+        normalized.append({
+            'rule': rule,
+            'tenancy': tenancy,
+            'object': obj,
+            'reason': str(entry.get('reason') or ''),
+            'owner': str(entry.get('owner') or ''),
+            'decision_ref': str(entry.get('decision_ref') or ''),
+            'expires_on': str(expires or ''),
+        })
+    return normalized, issues
+
+
+def _exception_for(exceptions: Sequence[Mapping[str, Any]], object_id: str,
+                   table: str, tenancy: str, token: str
+                   ) -> Optional[Mapping[str, Any]]:
+    for entry in exceptions or ():
+        if entry.get('rule') != token:
+            continue
+        if entry.get('tenancy') != tenancy:
+            continue
+        target = str(entry.get('object') or '')
+        if target and target in (object_id, table):
+            return entry
+    return None
+
+
+def validate_exception_staleness(exceptions: Sequence[Mapping[str, Any]],
+                                 objects: Sequence[Mapping[str, Any]],
+                                 policy: Mapping[str, Any]
+                                 ) -> List[DeclarationIssue]:
+    """stale 校验：对象不存在、tenancy 不一致、或该规则已 pass/NA（例外未被需要）均 fail。"""
+    rel_file = ((policy.get('review') or {}).get('exceptions') or {}).get(
+        'file') or 'meta/config/identity_exceptions.yaml'
+    issues: List[DeclarationIssue] = []
+
+    def _issue(message: str) -> DeclarationIssue:
+        return DeclarationIssue(
+            level=ERROR, path=rel_file, message=message,
+            key='identity_exceptions', suggestion='', source=rel_file)
+
+    for entry in exceptions or ():
+        target = str(entry.get('object') or '')
+        matches = [item for item in objects
+                   if target in (item.get('object'), item.get('table'))]
+        if not matches:
+            issues.append(_issue(
+                '例外 stale：对象不存在 {0}（rule={1}）'.format(target, entry.get('rule'))))
+            continue
+        item = next((obj for obj in matches if obj.get('object') == target), matches[0])
+        if item.get('tenancy') != entry.get('tenancy'):
+            issues.append(_issue(
+                '例外 tenancy 不一致：{0} 登记 {1} 实际 {2}'.format(
+                    target, entry.get('tenancy'), item.get('tenancy'))))
+            continue
+        check = next((c for c in item.get('checks') or []
+                      if c.get('token') == entry.get('rule')), None)
+        if check is None or check.get('status') != STATUS_WAIVED:
+            issues.append(_issue(
+                '例外 stale：{0} 的 {1} 无需豁免（当前 {2}）'.format(
+                    target, entry.get('rule'),
+                    check.get('status') if check else 'missing')))
+    return issues
+
+
 # ── 证据 token 评估器（纯函数，按 ctx 求值）──────────────────────────────────
 
 def _result(status: str, detail: str = '', **extra: Any) -> Dict[str, Any]:
@@ -868,30 +1150,92 @@ def _eval_consistency(ctx: Mapping[str, Any]) -> Dict[str, Any]:
     return _result(STATUS_PASS, 'canonical 与 resolver 唯一组一致')
 
 
+def _identity_candidate_sets(ctx: Mapping[str, Any]) -> List[Tuple[str, ...]]:
+    """dl_backing 对账候选身份列集：canonical + 唯一 alternative_keys 组。"""
+    declared = ctx['declared']
+    candidates: List[Tuple[str, ...]] = []
+    canonical = tuple(declared.get('canonical') or ())
+    if canonical:
+        candidates.append(canonical)
+    for group in ctx.get('groups_unique') or []:
+        fields = tuple(group.get('fields') or ())
+        if fields and fields not in candidates:
+            candidates.append(fields)
+    return candidates
+
+
 def _eval_ddl_backing(ctx: Mapping[str, Any]) -> Dict[str, Any]:
-    canonical = ctx['declared']['canonical']
-    if ctx.get('is_view') or ctx['tenancy'] != 'tenant' or not canonical:
-        return _result(STATUS_NA, '视图/非租户表或未声明 canonical')
+    policy = ctx.get('policy') or {}
+    tenancy = ctx['tenancy']
+    if ctx.get('is_view') or ctx.get('object_kind') != 'bo_table':
+        return _result(STATUS_NA, '视图/元配置对象不适用 DDL 背书')
+    rule = ((policy.get('ddl_backing') or {}).get(tenancy) or {})
+    if not rule.get('required'):
+        return _result(STATUS_NA, 'tenancy={0} 未要求 DDL 唯一背书'.format(tenancy))
+
+    if tenancy == 'tenant':
+        canonical = ctx['declared']['canonical']
+        if not canonical:
+            return _result(STATUS_NA, '未声明 canonical')
+        blobs_all = ctx.get('ddl_blobs')
+        if blobs_all is None:
+            return _result(STATUS_GAP, 'generated_schema.sql 缺失，无法确认租户内唯一约束')
+        table = str(ctx['table'] or '').lower()
+        ddl_tables = ctx.get('ddl_tables') or set()
+        if table not in ddl_tables:
+            return _result(STATUS_GAP, '表 {0} 不在 generated_schema.sql'.format(table))
+        blobs = blobs_all.get(table, [])
+        covered = has_tenant_unique(blobs, canonical)
+        exact = _tenant_unique_exact(blobs, canonical) if covered else False
+        if not covered:
+            return _result(
+                STATUS_GAP,
+                'canonical=[{0}] 无含 tenant_id 的 DDL 唯一约束支撑'.format(
+                    ','.join(canonical)))
+        return _result(
+            STATUS_PASS,
+            'DDL 租户内唯一覆盖 canonical=[{0}]（{1}）'.format(
+                ','.join(canonical), 'exact' if exact else 'superset'),
+            exact=exact)
+
+    candidates = _identity_candidate_sets(ctx)
+    if not candidates:
+        return _result(STATUS_NA, '未声明 canonical/alternative_keys')
     blobs_all = ctx.get('ddl_blobs')
     if blobs_all is None:
-        return _result(STATUS_GAP, 'generated_schema.sql 缺失，无法确认租户内唯一约束')
+        return _result(STATUS_GAP, 'generated_schema.sql 缺失，无法确认 DDL 唯一背书')
     table = str(ctx['table'] or '').lower()
     ddl_tables = ctx.get('ddl_tables') or set()
     if table not in ddl_tables:
+        try:
+            from meta.core.schema_generator import RUNTIME_MANAGED_TABLES
+        except Exception:  # noqa: BLE001
+            RUNTIME_MANAGED_TABLES = frozenset()
+        if table in RUNTIME_MANAGED_TABLES:
+            return _result(
+                STATUS_NA,
+                '表 {0} 为 runtime_managed（DDL 由迁移链拥有，不在 generated_schema.sql 快照）'.format(
+                    table), runtime_managed=True)
         return _result(STATUS_GAP, '表 {0} 不在 generated_schema.sql'.format(table))
     blobs = blobs_all.get(table, [])
-    covered = has_tenant_unique(blobs, canonical)
-    exact = _tenant_unique_exact(blobs, canonical) if covered else False
-    if not covered:
-        return _result(
-            STATUS_GAP,
-            'canonical=[{0}] 无含 tenant_id 的 DDL 唯一约束支撑'.format(
-                ','.join(canonical)))
+    match_mode = str(rule.get('match') or 'exact')
+    prefix_columns = list(rule.get('prefix_columns') or [])
+    for candidate in candidates:
+        scope = unique_scope_match(
+            blobs, candidate, match=match_mode, prefix_columns=prefix_columns)
+        if scope:
+            tenant_scoped = scope == 'prefix'
+            detail = 'DDL 唯一约束覆盖 [{0}]（{1}）'.format(
+                ','.join(candidate),
+                'tenant_id 前缀' if tenant_scoped else 'exact')
+            return _result(
+                STATUS_PASS, detail, exact=(scope == 'exact'),
+                tenant_scoped_unique=tenant_scoped, match=match_mode)
     return _result(
-        STATUS_PASS,
-        'DDL 租户内唯一覆盖 canonical=[{0}]（{1}）'.format(
-            ','.join(canonical), 'exact' if exact else 'superset'),
-        exact=exact)
+        STATUS_GAP,
+        '声明身份 [{0}] 无 {1} DDL 唯一约束背书（DDL uniques={2}）'.format(
+            ' | '.join(','.join(c) for c in candidates),
+            match_mode, blobs or '无'))
 
 
 def _eval_legacy_mirror(ctx: Mapping[str, Any]) -> Dict[str, Any]:
@@ -909,8 +1253,89 @@ def _eval_legacy_mirror(ctx: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def _eval_tenancy(ctx: Mapping[str, Any]) -> Dict[str, Any]:
+    policy = ctx.get('policy') or {}
+    tenancy = ctx['tenancy']
+    if ctx.get('is_view') and tenancy != 'tenant':
+        non_tenant_cfg = ((policy.get('review') or {}).get('applicability') or {}).get(
+            'non_tenant') or {}
+        if non_tenant_cfg.get('view_requires_base'):
+            binding = view_base_binding(ctx.get('doc'), ctx.get('doc_index'))
+            if binding['status'] == STATUS_GAP:
+                return _result(STATUS_GAP, '{0}；tenancy={1}'.format(
+                    binding['detail'], tenancy))
+            return _result(STATUS_PASS, 'tenancy={0}（{1}）'.format(
+                tenancy, binding['detail']))
+    rule = ((policy.get('ddl_backing') or {}).get(tenancy) or {})
+    ddl_desc = str(rule.get('match') or 'not_applicable') \
+        if rule.get('required') else 'not_applicable'
     return _result(STATUS_PASS, 'tenancy={0}（形状校验；DDL 唯一={1}）'.format(
-        ctx['tenancy'], 'required' if ctx['tenancy'] == 'tenant' else 'not_applicable'))
+        tenancy, ddl_desc))
+
+
+def _is_field_unique(field: Any) -> bool:
+    if isinstance(field, Mapping):
+        if field.get('unique') is True:
+            return True
+        sem = field.get('semantics')
+        return isinstance(sem, Mapping) and sem.get('unique') is True
+    if getattr(field, 'unique', False) is True:
+        return True
+    sem = getattr(field, 'semantics', None)
+    return getattr(sem, 'unique', False) is True
+
+
+def _eval_conflict_duplicate(ctx: Mapping[str, Any]) -> Dict[str, Any]:
+    declared = ctx['declared']
+    conflict = declared['conflict_key']
+    if not conflict:
+        return _result(STATUS_NA, '无 import_export.conflict_key')
+    policy = ctx.get('policy') or {}
+    cfg = policy.get('conflict_key') or {}
+    field_map = _field_map(ctx.get('doc') or {})
+    missing = [fid for fid in conflict if fid not in field_map]
+    if missing:
+        return _result(STATUS_GAP,
+                       'conflict_key 引用不存在字段: {0}'.format(','.join(missing)))
+    canonical = declared.get('canonical') or []
+    if canonical and cfg.get('must_differ_from_canonical', True):
+        if sorted(conflict) == sorted(canonical):
+            return _result(
+                STATUS_GAP,
+                'conflict_key 与 canonical 列集合完全重复: {0}'.format(','.join(conflict)))
+    return _result(STATUS_PASS, 'conflict_key 与 canonical 不重复')
+
+
+def _eval_duplicate_uniqueness(ctx: Mapping[str, Any]) -> Dict[str, Any]:
+    doc = ctx.get('doc') or {}
+    candidates = [set(item) for item in _identity_candidate_sets(ctx)]
+    if not candidates:
+        return _result(STATUS_NA, '无身份声明，跳过重复唯一性审计')
+    identity_ids = set().union(*candidates)
+    field_overlap: List[str] = []
+    for field in _field_items(doc):
+        fid = _field_id(field)
+        if fid in identity_ids and _is_field_unique(field):
+            field_overlap.append(fid)
+    index_overlap: List[str] = []
+    raw_indexes = doc.get('indexes') if isinstance(doc, Mapping) else (
+        getattr(doc, 'indexes', None) or [])
+    for idx in list(raw_indexes or []):
+        if isinstance(idx, Mapping):
+            cols = [str(c) for c in (idx.get('fields') or [])]
+            is_unique = bool(idx.get('unique')) or str(idx.get('type') or '').lower() == 'unique'
+        else:
+            cols = [str(c) for c in (getattr(idx, 'fields', None) or [])]
+            idx_type = getattr(idx, 'type', None)
+            is_unique = bool(getattr(idx, 'unique', False)) or str(
+                getattr(idx_type, 'value', idx_type) or '').lower() == 'unique'
+        if is_unique and cols and any(set(cols) == cand for cand in candidates):
+            index_overlap.append(','.join(cols))
+    return _result(
+        STATUS_PASS,
+        'duplicate_uniqueness audit: field_unique_overlap={0} index_overlap={1}'.format(
+            len(field_overlap), len(index_overlap)),
+        field_unique_overlap=len(field_overlap),
+        index_overlap=len(index_overlap))
 
 
 _TOKEN_EVALUATORS = {
@@ -924,6 +1349,8 @@ _TOKEN_EVALUATORS = {
     'identity.ddl_backing': _eval_ddl_backing,
     'identity.legacy_mirror': _eval_legacy_mirror,
     'identity.tenancy': _eval_tenancy,
+    'identity.conflict_duplicate': _eval_conflict_duplicate,
+    'identity.duplicate_uniqueness': _eval_duplicate_uniqueness,
 }
 
 # 描述符集中绑定 token → 评估器
@@ -933,56 +1360,56 @@ model.register_token_evaluators(_TOKEN_EVALUATORS)
 # ── 审视模型（投影 + 审视：--review / --gate 共用同一结果）───────────────────
 
 def _is_table_doc(doc: Mapping[str, Any]) -> bool:
-    return bool(doc.get('table_name')) and not bool(doc.get('is_view'))
+    return bool(doc.get('table_name')) and not tenancy_core.is_view_object(doc)
 
 
 def _is_view_doc(doc: Mapping[str, Any]) -> bool:
-    # 与 MDL-06 同口径：object_type=view（视图无索引；view_definition 字段非判断依据）
-    return str(doc.get('object_type') or '').strip().lower() == 'view'
+    # 与 MDL-06 同口径：object_type=view 或 is_view=true（视图无索引）
+    return tenancy_core.is_view_object(doc)
 
 
 def _required_applicability(doc: Mapping[str, Any], category: str,
-                            policy: Mapping[str, Any]) -> bool:
+                            policy: Mapping[str, Any], tenancy: str,
+                            object_kind: str) -> bool:
+    """适用性由 policy.review.applicability + tenancy/object_kind 驱动（无硬编码分支）。"""
     applicability = ((policy.get('review') or {}).get('applicability') or {})
-    required = applicability.get('required') or {}
-    not_required = set(applicability.get('not_required_categories') or [])
-    if category in not_required:
+    if tenancy == 'tenant':
+        cfg = applicability.get('tenant') or {}
+        required = cfg.get('required') or {}
+        not_required = set(cfg.get('not_required_categories') or [])
+        if category in not_required:
+            return False
+        has_profile = isinstance(doc.get('master_data_profile'), Mapping)
+        if has_profile and required.get('has_master_data_profile'):
+            return True
+        return category in set(required.get('categories') or [])
+    cfg = applicability.get('non_tenant') or {}
+    if not cfg.get('enabled'):
         return False
-    has_profile = isinstance(doc.get('master_data_profile'), Mapping)
-    if has_profile and required.get('has_master_data_profile'):
-        return True
-    return category in set(required.get('categories') or [])
-
-
-def _waiver_for(object_id: str, table: str, token: str,
-                policy: Mapping[str, Any]) -> Optional[Mapping[str, Any]]:
-    for waiver in ((policy.get('review') or {}).get('waivers') or []):
-        if not isinstance(waiver, Mapping):
-            continue
-        if waiver.get('token') != token:
-            continue
-        target = str(waiver.get('object') or '')
-        if target and target in (object_id, table):
-            return waiver
-    return None
+    if object_kind in set(cfg.get('exclude_object_kinds') or []):
+        return False
+    return bool(cfg.get('require_identity'))
 
 
 def evaluate_object(rel: str, doc: Mapping[str, Any], *,
                     policy: Mapping[str, Any],
                     baseline_sections: Optional[Mapping[str, Any]] = None,
                     ddl_blobs: Optional[Mapping[str, List[str]]] = None,
-                    ddl_tables: Optional[set] = None) -> Dict[str, Any]:
+                    ddl_tables: Optional[set] = None,
+                    exceptions: Optional[Sequence[Mapping[str, Any]]] = None,
+                    doc_index: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """对单个对象计算 declarations / groups / checks / status / evidence。"""
     oid = str(doc.get('id') or '')
     table = str(doc.get('table_name') or '')
     tenancy = resolve_object_tenancy(doc)
+    object_kind = tenancy_core.derive_object_kind(doc)
     category = str((doc.get('semantics') or {}).get('category') or '') \
         if isinstance(doc.get('semantics'), Mapping) else ''
     profile = declaration_profile(doc)
     groups_all = resolve_identity_groups(doc, policy=policy)
     groups_unique = resolve_identity_groups(doc, unique_only=True, policy=policy)
     shape_issues = validate_canonical_declaration(doc, source=rel)
-    required = _required_applicability(doc, category, policy)
+    required = _required_applicability(doc, category, policy, tenancy, object_kind)
     is_view = _is_view_doc(doc)
 
     ctx: Dict[str, Any] = {
@@ -991,6 +1418,7 @@ def evaluate_object(rel: str, doc: Mapping[str, Any], *,
         'object_id': oid,
         'table': table,
         'tenancy': tenancy,
+        'object_kind': object_kind,
         'is_view': is_view,
         'category': category,
         'declared': profile,
@@ -1002,6 +1430,7 @@ def evaluate_object(rel: str, doc: Mapping[str, Any], *,
         'ddl_blobs': ddl_blobs,
         'ddl_tables': ddl_tables or set(),
         'policy': policy,
+        'doc_index': doc_index,
     }
 
     checks: List[Dict[str, Any]] = []
@@ -1010,26 +1439,31 @@ def evaluate_object(rel: str, doc: Mapping[str, Any], *,
         if evaluator is None:
             raise IdentityPolicyError('token {0} 未绑定评估器'.format(token))
         result = evaluator(ctx)
-        if result['status'] == STATUS_GAP:
-            waiver = _waiver_for(oid, table, token, policy)
-            if waiver is not None:
+        if result['status'] == STATUS_GAP and exceptions:
+            exc = _exception_for(exceptions, oid, table, tenancy, token)
+            if exc is not None:
                 result = dict(result)
                 result['status'] = STATUS_WAIVED
-                result['detail'] = '{0} [waived: {1}]'.format(
-                    result.get('detail', ''), waiver.get('reason') or '')
-                result['waiver_reason'] = waiver.get('reason') or ''
+                result['detail'] = '{0} [waived: {1}; owner={2}; expires_on={3}]'.format(
+                    result.get('detail', ''), exc.get('reason') or '',
+                    exc.get('owner') or '', exc.get('expires_on') or '')
+                result['exception'] = dict(exc)
         entry = {'token': token, 'status': result['status'],
                  'detail': result.get('detail', '')}
-        for extra_key in ('exact', 'registered'):
-            if extra_key in result:
-                entry[extra_key] = result[extra_key]
+        for extra_key, extra_value in result.items():
+            if extra_key in ('status', 'detail'):
+                continue
+            entry[extra_key] = extra_value
         checks.append(entry)
 
     gate_cfg = policy.get('gate') or {}
     error_tokens = set(gate_cfg.get('error_tokens') or [])
-    if is_view or not _is_table_doc(doc):
+    if object_kind == 'meta_config':
         overall = STATUS_NA
-        applicability = {'required': False, 'reason': 'view_or_non_table'}
+        applicability = {'required': False, 'reason': 'meta_config'}
+    elif is_view or not _is_table_doc(doc):
+        overall = STATUS_NA
+        applicability = {'required': False, 'reason': 'view_alias' if is_view else 'non_table'}
     else:
         gate_gap = any(
             check['status'] == STATUS_GAP and check['token'] in error_tokens
@@ -1041,12 +1475,13 @@ def evaluate_object(rel: str, doc: Mapping[str, Any], *,
             overall = STATUS_WAIVED
         else:
             overall = STATUS_PASS
-        applicability = {
-            'required': bool(required),
-            'reason': 'master_data_profile' if (
-                required and isinstance(doc.get('master_data_profile'), Mapping))
-            else ('category' if required else 'optional'),
-        }
+        if tenancy == 'tenant':
+            reason = 'master_data_profile' if (
+                required and isinstance(doc.get('master_data_profile'), Mapping)) \
+                else ('category' if required else 'optional')
+        else:
+            reason = 'non_tenant_identity' if required else 'non_tenant_baseline'
+        applicability = {'required': bool(required), 'reason': reason}
 
     fired_tokens = [check['token'] for check in checks
                     if check['status'] in (STATUS_PASS, STATUS_GAP, STATUS_WAIVED)]
@@ -1059,6 +1494,7 @@ def evaluate_object(rel: str, doc: Mapping[str, Any], *,
         'table': table,
         'file': rel,
         'tenancy': tenancy,
+        'object_kind': object_kind,
         'category': category,
         'domain': domain,
         'is_view': is_view,
@@ -1080,15 +1516,21 @@ def build_review(root: Optional[Path] = None, *,
     policy = load_policy(base)
     baseline, baseline_issues = load_legacy_baseline(
         base, policy=policy, today=today)
+    exceptions, exception_issues = load_identity_exceptions(
+        base, policy=policy, today=today)
     ddl_blobs, ddl_tables = load_ddl_unique_index(base)
+    doc_list = list(iter_schema_documents(base))
+    doc_by_rel = {rel: doc for rel, doc in doc_list}
+    doc_index = {str(doc.get('id')): doc for _rel, doc in doc_list if doc.get('id')}
 
     objects: List[Dict[str, Any]] = []
     live_legacy: Dict[str, List[str]] = {'field_only': [], 'legacy_mirror': []}
-    for rel, doc in iter_schema_documents(base):
+    for rel, doc in doc_list:
         record = evaluate_object(
             rel, doc, policy=policy,
             baseline_sections=baseline.get('sections'),
-            ddl_blobs=ddl_blobs, ddl_tables=ddl_tables)
+            ddl_blobs=ddl_blobs, ddl_tables=ddl_tables,
+            exceptions=exceptions, doc_index=doc_index)
         objects.append(record)
         if (record['legacy_class'] in live_legacy
                 and record['tenancy'] == 'tenant'
@@ -1096,11 +1538,22 @@ def build_review(root: Optional[Path] = None, *,
             live_legacy[record['legacy_class']].append(rel)
 
     ratchet_issues = check_legacy_ratchet(live_legacy, baseline, policy)
+    exception_issues = list(exception_issues) + validate_exception_staleness(
+        exceptions, objects, policy)
 
-    # 汇总
+    def _baseline_table(item: Mapping[str, Any]) -> bool:
+        """覆盖口径：tenant 保持 §11 精确表集合（546）；非租户按 object_kind=bo_table。"""
+        if not item.get('table'):
+            return False
+        if item['tenancy'] == 'tenant':
+            doc = doc_by_rel.get(item['file']) or {}
+            return str(doc.get('object_type') or '').strip().lower() != 'view'
+        return item.get('object_kind') == 'bo_table'
+
+    # 汇总（tenant 视角基线保持 §11 口径不变）
     tenant_non_view = [
         item for item in objects
-        if item['tenancy'] == 'tenant' and not item['is_view'] and item['table']]
+        if item['tenancy'] == 'tenant' and _baseline_table(item)]
     declarations_counts = {
         'tenant_non_view_tables': len(tenant_non_view),
         'canonical_declared': 0,
@@ -1177,6 +1630,135 @@ def build_review(root: Optional[Path] = None, *,
         'baseline_present': bool(baseline.get('present')),
         'ratchet_issues': len(ratchet_issues),
     }
+
+    # ── N4：平台/非租户层身份覆盖（按 tenancy 分桶 + 无声明/视图别名 ratchet）──
+    tenancy_policy = tenancy_core.load_tenancy_policy(base)
+    states = list(tenancy_policy['states'])
+    non_tenant_cfg = (((policy.get('review') or {}).get('applicability') or {})
+                      .get('non_tenant') or {})
+
+    def _check_gap(item: Mapping[str, Any], token: str) -> bool:
+        return any(c['token'] == token and c['status'] == STATUS_GAP
+                   for c in item['checks'])
+
+    by_tenancy: Dict[str, Dict[str, Any]] = {}
+    for state in states:
+        state_objs = [item for item in objects if item['tenancy'] == state]
+        state_tables = [item for item in state_objs if _baseline_table(item)]
+        identity_declared = [
+            item for item in state_tables
+            if item['declarations']['canonical']
+            or item['declarations']['alternative_keys']]
+        no_decl_objs = [
+            item for item in state_tables
+            if not (item['declarations']['canonical']
+                    or item['declarations']['alternative_keys']
+                    or item['declarations']['field_legacy'])]
+        state_statuses: Dict[str, int] = {}
+        for item in state_objs:
+            state_statuses[item['status']] = state_statuses.get(item['status'], 0) + 1
+        by_tenancy[state] = {
+            'objects': len(state_objs),
+            'non_view_tables': len(state_tables),
+            'canonical_declared': sum(
+                1 for item in state_tables if item['declarations']['canonical']),
+            'identity_declared': len(identity_declared),
+            'no_declaration': len(no_decl_objs),
+            'no_declaration_objects': [item['object'] for item in no_decl_objs],
+            'consistency_gap': sum(
+                1 for item in state_objs if _check_gap(item, 'identity.consistency')),
+            'ddl_backing_gap': sum(
+                1 for item in state_objs if _check_gap(item, 'identity.ddl_backing')),
+            'statuses': state_statuses,
+        }
+
+    non_tenant_tables = [
+        item for item in objects
+        if item['tenancy'] != 'tenant' and item['object_kind'] == 'bo_table'
+        and item['table']]
+    non_tenant_declared = [
+        item for item in non_tenant_tables
+        if item['declarations']['canonical'] or item['declarations']['alternative_keys']]
+    non_tenant_no_decl = [
+        item for item in non_tenant_tables
+        if not (item['declarations']['canonical']
+                or item['declarations']['alternative_keys']
+                or item['declarations']['field_legacy'])]
+    non_tenant_views = [
+        item for item in objects
+        if item['tenancy'] != 'tenant' and item['is_view']]
+    view_alias_detail = []
+    view_without_base = []
+    for item in non_tenant_views:
+        binding = view_base_binding(doc_by_rel.get(item['file'], {}), doc_index)
+        view_alias_detail.append({
+            'object': item['object'], 'table': item['table'],
+            'status': binding['status'], 'detail': binding['detail'],
+            'base': binding.get('base') or '',
+        })
+        if binding['status'] == STATUS_GAP:
+            view_without_base.append(item['object'])
+
+    baseline_no_decl = int(non_tenant_cfg.get('no_declaration_baseline') or 0)
+    baseline_view = int(non_tenant_cfg.get('view_alias_baseline') or 0)
+    non_tenant_ratchet_issues: List[DeclarationIssue] = []
+    if len(non_tenant_no_decl) > baseline_no_decl:
+        non_tenant_ratchet_issues.append(DeclarationIssue(
+            level=ERROR, path=model.POLICY_PATH,
+            message='非租户无身份声明对象超出基线（{0} > {1}；只减不增）: {2}'.format(
+                len(non_tenant_no_decl), baseline_no_decl,
+                [item['object'] for item in non_tenant_no_decl]),
+            key='identity_no_declaration_ratchet', suggestion='',
+            source=model.POLICY_PATH))
+    if len(view_without_base) > baseline_view:
+        non_tenant_ratchet_issues.append(DeclarationIssue(
+            level=ERROR, path=model.POLICY_PATH,
+            message='非租户视图别名缺基对象绑定超出基线（{0} > {1}；只减不增）: {2}'.format(
+                len(view_without_base), baseline_view, view_without_base),
+            key='identity_view_alias_ratchet', suggestion='',
+            source=model.POLICY_PATH))
+
+    active_exceptions: List[Dict[str, Any]] = []
+    seen_exc = set()
+    for item in objects:
+        for check in item['checks']:
+            if check['status'] == STATUS_WAIVED and check.get('exception'):
+                exc = check['exception']
+                key = (exc.get('rule'), exc.get('object'))
+                if key in seen_exc:
+                    continue
+                seen_exc.add(key)
+                active_exceptions.append(dict(exc))
+
+    n4 = {
+        'by_tenancy': by_tenancy,
+        'non_view_tables_reviewed': sum(
+            bucket['non_view_tables'] for bucket in by_tenancy.values()),
+        'view_aliases_reviewed': len(non_tenant_views),
+        'view_aliases': view_alias_detail,
+        'view_alias_without_base': len(view_without_base),
+        'view_alias_baseline': baseline_view,
+        'meta_config_not_applicable': sum(
+            1 for item in objects
+            if item['object_kind'] == 'meta_config' and not item['table']),
+        'no_declaration': {
+            'count': len(non_tenant_no_decl),
+            'baseline': baseline_no_decl,
+            'objects': [item['object'] for item in non_tenant_no_decl],
+            'by_tenancy': {
+                state: sum(1 for item in non_tenant_no_decl if item['tenancy'] == state)
+                for state in states if state != 'tenant'
+            },
+        },
+        'declared_objects': len(non_tenant_declared),
+        'consistency_gap': sum(
+            1 for item in non_tenant_declared if _check_gap(item, 'identity.consistency')),
+        'ddl_backing_gap': sum(
+            1 for item in non_tenant_declared if _check_gap(item, 'identity.ddl_backing')),
+        'active_exceptions': active_exceptions,
+        'exception_issues': len(exception_issues),
+    }
+
     summary = {
         'objects': len(objects),
         'declarations': declarations_counts,
@@ -1184,11 +1766,16 @@ def build_review(root: Optional[Path] = None, *,
         'token_statuses': token_status,
         'by_category': by_category,
         'by_domain': by_domain,
+        'by_tenancy': by_tenancy,
         'legacy': legacy_summary,
         'consistency': {
             'pass': token_status.get('identity.consistency', {}).get(STATUS_PASS, 0),
             'gap': len(consistency_gaps),
             'waived': token_status.get('identity.consistency', {}).get(STATUS_WAIVED, 0),
+        },
+        'exceptions': {
+            'active': len(active_exceptions),
+            'issues': len(exception_issues),
         },
     }
     baseline_info = {
@@ -1206,9 +1793,11 @@ def build_review(root: Optional[Path] = None, *,
         'summary': summary,
         'baseline': baseline_info,
         'ratchet_issues': [issue.message for issue in ratchet_issues],
+        'non_tenant_ratchet_issues': [issue.message for issue in non_tenant_ratchet_issues],
+        'exception_issues': [issue.message for issue in exception_issues],
         'consistency_gaps': consistency_gaps,
         'bm6': {
-            'spec_ref': 'docs/specs/spec-tenant-bo-generalization-2026-12-24.md §9/§10',
+            'spec_ref': 'docs/specs/spec-tenant-bo-generalization-2026-12-24.md §9/§10/§12',
             'tokens': list(model.EVIDENCE_TOKENS),
             'N2_identity_coverage': {
                 'objects_reviewed': len(objects),
@@ -1217,13 +1806,14 @@ def build_review(root: Optional[Path] = None, *,
                 'consistency_gap': len(consistency_gaps),
             },
             'N3_legacy_convergence': legacy_summary,
+            'N4_platform_identity': n4,
         },
     }
 
 
 def evaluate_gate(root: Optional[Path] = None, *,
                   today: Optional[_dt.date] = None) -> Dict[str, Any]:
-    """门禁判定：策略/基线元数据 + legacy ratchet + error_tokens gap。"""
+    """门禁判定：策略/基线/例外元数据 + legacy/非租户 ratchet + error_tokens gap。"""
     base = Path(root) if root is not None else DEFAULT_ROOT
     try:
         review = build_review(base, today=today)
@@ -1237,6 +1827,10 @@ def evaluate_gate(root: Optional[Path] = None, *,
         errors.append({'kind': 'baseline_meta', 'message': message})
     for message in review.get('ratchet_issues') or []:
         errors.append({'kind': 'legacy_ratchet', 'message': message})
+    for message in review.get('non_tenant_ratchet_issues') or []:
+        errors.append({'kind': 'non_tenant_ratchet', 'message': message})
+    for message in review.get('exception_issues') or []:
+        errors.append({'kind': 'exception_meta', 'message': message})
     for item in review['objects']:
         for check in item['checks']:
             if check['token'] in error_tokens and check['status'] == STATUS_GAP:

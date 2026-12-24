@@ -23,6 +23,10 @@ PATHS: Dict[str, Tuple[str, ...]] = {
     'alternative_keys': ('alternative_keys',),
     'conflict_key': ('import_export', 'conflict_key'),
     'tenancy': ('tenancy',),
+    'persistent': ('persistent',),
+    'is_view': ('is_view',),
+    'base_object': ('base_object',),
+    'base_table': ('base_table',),
     'master_data_profile': ('master_data_profile',),
     'table_name': ('table_name',),
     'category': ('semantics', 'category'),
@@ -40,10 +44,12 @@ EVIDENCE_TOKENS: Tuple[str, ...] = (
     'identity.ddl_backing',
     'identity.legacy_mirror',
     'identity.tenancy',
+    'identity.conflict_duplicate',
+    'identity.duplicate_uniqueness',
 )
 
 #: 支持的策略版本（未知版本 fail-closed，由 identity_contract 载入时校验）
-SUPPORTED_POLICY_VERSIONS = frozenset({1})
+SUPPORTED_POLICY_VERSIONS = frozenset({2})
 
 #: 消费方清单（模块路径；grep 门禁 allowlist 与新增消费方登记）
 CONSUMERS: Tuple[str, ...] = (
@@ -58,6 +64,8 @@ CONSUMERS: Tuple[str, ...] = (
     'meta.services.view_config_service',
     'meta.api.audit_api',
     'meta.tools.identity_contract',
+    'meta.tools.metadata_gate',
+    'meta.core.tenancy',
 )
 
 #: token → 评估器（由 identity_contract 导入期注册；键必须 ⊆ EVIDENCE_TOKENS）
