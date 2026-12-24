@@ -257,9 +257,10 @@ class IndexRuleEngine:
         
         field_map = {f.id: f for f in meta_obj.fields}
         
+        from meta.core.identity_contract import field_is_business_key
         for f in meta_obj.fields:
             sem = f.semantics
-            if not getattr(sem, 'business_key', False):
+            if not field_is_business_key(f):
                 continue
             
             redundancy = getattr(sem, 'redundancy', {}) or {}
@@ -280,10 +281,11 @@ class IndexRuleEngine:
         existing_unique_fields = self._get_fields_in_composite_unique(meta_obj)
         equivalent_fields = self._get_equivalent_unique_fields(meta_obj)
         
+        from meta.core.identity_contract import field_is_business_key
         for f in meta_obj.get_persistent_fields():
             sem = f.semantics
             
-            if sem.business_key and not f.unique:
+            if field_is_business_key(f) and not f.unique:
                 if f.id in existing_unique_fields:
                     pass
                 elif getattr(sem, 'virtual', False):

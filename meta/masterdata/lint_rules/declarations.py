@@ -13,8 +13,6 @@ MDL-04 ERROR 声明式：master_data_profile.merge 形态与跨表引用校验�
 """
 from __future__ import annotations
 
-import json
-import re
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -272,97 +270,40 @@ def _check_mdl05(root: Path) -> List[Dict[str, Any]]:
     return issues
 
 
-_UNIQUE_INDEX_RE = re.compile(
-    r'CREATE\s+UNIQUE\s+INDEX(?:\s+IF\s+NOT\s+EXISTS)?\s+"?([A-Za-z_]\w*)"?\s+'
-    r'ON\s+"?([A-Za-z_]\w*)"?\s*\(',
-    re.IGNORECASE,
-)
-_INLINE_UNIQUE_RE = re.compile(
-    r'^(?:CONSTRAINT\s+\w+\s+)?UNIQUE\s*\(([^)]*)\)', re.IGNORECASE)
+_SHAPE_ISSUE_KINDS = {
+    'shape': 'shape',
+    'missing-field': 'missing-field',
+    'virtual-field': 'virtual-field',
+    'tenant-id': 'tenant-id',
+}
 
 
-def _unique_ddl_index(root: Path):
-    """解析 generated_schema.sql 的唯一约束（内联 UNIQUE + CREATE UNIQUE INDEX）。
-
-    返回 (unique_blobs, ddl_tables)；DDL 缺失时返回 (None, None) 由规则保守报错。
-    """
-    path = root / 'meta' / 'schemas' / 'generated_schema.sql'
-    if not path.is_file():
-        return None, None
-    text = path.read_text(encoding='utf-8')
-    try:
-        from meta.core import schema_generator
-    except Exception:  # noqa: BLE001
-        return None, None
-    unique_blobs: Dict[str, List[str]] = {}
-    ddl_tables = set()
-    for table, body in schema_generator.iter_create_table_blocks(text):
-        name = table.lower()
-        ddl_tables.add(name)
-        for part in schema_generator.split_top_level(body):
-            match = _INLINE_UNIQUE_RE.match(part.strip())
-            if match:
-                unique_blobs.setdefault(name, []).append(match.group(1).lower())
-    for match in _UNIQUE_INDEX_RE.finditer(text):
-        index_name, table = match.group(1), match.group(2).lower()
-        ddl_tables.add(table)
-        start = match.end()
-        depth, pos = 1, start
-        while pos < len(text) and depth:
-            if text[pos] == '(':
-                depth += 1
-            elif text[pos] == ')':
-                depth -= 1
-            pos += 1
-        unique_blobs.setdefault(table, []).append(text[start:pos - 1].lower())
-    return unique_blobs, ddl_tables
-
-
-def _has_tenant_unique(blobs: List[str], columns) -> bool:
-    need = [str(c).lower() for c in columns]
-    for blob in blobs:
-        if 'tenant_id' not in blob:
-            continue
-        if all(re.search(r'\b%s\b' % re.escape(col), blob) for col in need):
-            return True
-    return False
-
-
-def _has_runtime_identity(data: Dict[str, Any]) -> bool:
-    """是否存在运行期身份来源（business_key_resolver 的输入）。"""
-    for field in data.get('fields') or []:
-        if not isinstance(field, dict):
-            continue
-        sem = field.get('semantics') if isinstance(field.get('semantics'), dict) else {}
-        if sem.get('business_key') is True or field.get('business_key') is True:
-            if str(field.get('storage') or '') != 'virtual' and sem.get('virtual') is not True:
-                return True
-    if data.get('alternative_keys'):
-        return True
-    ie = data.get('import_export')
-    return bool(isinstance(ie, dict) and ie.get('conflict_key'))
+def _shape_issue_kind(path: str) -> str:
+    suffix = str(path or '').rsplit('.', 1)[-1]
+    return _SHAPE_ISSUE_KINDS.get(suffix, 'shape')
 
 
 def _check_mdl06(root: Path) -> List[Dict[str, Any]]:
-    """business_key 声明形状 fail-closed（全表）+ 租户表唯一约束含 tenant_id + top-only ratchet。"""
+    """business_key 声明形状 fail-closed + 一致性(I11) + 租户表唯一约束 + legacy ratchet。"""
+    from meta.core import identity_contract as contract
+
     root = Path(root)
     issues: List[Dict[str, Any]] = []
-    unique_blobs, ddl_tables = _unique_ddl_index(root)
-    baseline_rels = set()
-    baseline_file = root / 'meta' / 'schemas' / '.business_key_top_only_baseline.json'
-    if baseline_file.exists():
-        try:
-            payload = json.loads(baseline_file.read_text(encoding='utf-8'))
-            baseline_rels = {str(x) for x in (payload.get('files') or [])}
-        except Exception:  # noqa: BLE001
-            issues.append(issue(
-                _RULE_MAP['MDL-06'],
-                '无法解析 top-only business_key 基线文件（meta/schemas/.business_key_top_only_baseline.json）',
-                file='meta/schemas/.business_key_top_only_baseline.json',
-                object='business_key_top_only', field='files',
-                fix_hint='修复 JSON 结构（version/files）或恢复基线文件',
-                baseline_key='MDL-06|business_key|top_only_baseline_unreadable'))
-    seen_top_only = set()
+    unique_blobs, ddl_tables = contract.load_ddl_unique_index(root)
+    policy = contract.load_policy(root)
+    baseline_rel = str((policy.get('legacy_baselines') or {}).get('file')
+                       or 'meta/schemas/.identity_legacy_baseline.json')
+    baseline, baseline_issues = contract.load_legacy_baseline(
+        root, policy=policy, require_file=False)
+    for idx, item in enumerate(baseline_issues):
+        issues.append(issue(
+            _RULE_MAP['MDL-06'], item.message,
+            file=baseline_rel, object='identity_legacy_baseline',
+            field=item.path or 'sections',
+            fix_hint='修复 legacy baseline 元数据（owner/approved_by/decision_ref/expires_on）或结构',
+            baseline_key='MDL-06|identity_legacy_baseline|meta|%d' % idx))
+
+    live_legacy: Dict[str, List[str]] = {'field_only': [], 'legacy_mirror': []}
     for rel, data in _schemas(root):
         if Path(rel).name.startswith('_') or not data.get('table_name'):
             continue  # 模板/非表 schema（配置文件）不参与
@@ -370,54 +311,48 @@ def _check_mdl06(root: Path) -> List[Dict[str, Any]]:
         oid = str(data.get('id'))
         if str(data.get('object_type') or '').strip().lower() == 'view':
             continue  # 视图无索引，唯一语义由底层表保证
-        # 声明形状校验：不分 tenancy，全部表 fail-closed
-        semantics = data.get('semantics')
-        raw_bk = semantics.get('business_key') if isinstance(semantics, dict) else None
-        bk_cols = None
-        if raw_bk not in (None, '', [], (), False):
-            if isinstance(raw_bk, list) and raw_bk and all(
-                    isinstance(x, str) and x.strip() for x in raw_bk):
-                bk_cols = [x.strip() for x in raw_bk]
-            else:
+
+        # 声明形状校验：统一走 identity_contract validator（与 loader 同源）
+        shape_errors = contract.validate_canonical_declaration(data, source=rel)
+        for item in shape_errors:
+            issues.append(issue(
+                _RULE_MAP['MDL-06'], item.message,
+                file=rel, object=oid, field='semantics.business_key',
+                fix_hint=item.suggestion or '改为非空 list[str]，如 business_key: [code]',
+                baseline_key='MDL-06|%s|business_key|%s' % (
+                    rel, _shape_issue_kind(item.path))))
+
+        profile = contract.declaration_profile(data)
+        canonical = tuple(profile['canonical'])
+        if canonical and not shape_errors:
+            unique_sets = [
+                tuple(group['fields'])
+                for group in contract.resolve_identity_groups(
+                    data, unique_only=True, policy=policy)]
+            if canonical not in unique_sets:
                 issues.append(issue(
                     _RULE_MAP['MDL-06'],
-                    '表 %s 的 semantics.business_key 声明形状非法（应为非空字段 id 列表，实际: %r）'
-                    % (table, raw_bk),
+                    '表 %s 的 canonical semantics.business_key=[%s] 未落入 resolver 唯一组 %s'
+                    % (table, ','.join(canonical), [list(item) for item in unique_sets]),
                     file=rel, object=oid, field='semantics.business_key',
-                    fix_hint='改为非空 list[str]，如 business_key: [code]',
-                    baseline_key='MDL-06|%s|business_key|shape' % rel))
-        if bk_cols is not None:
-            field_names = _field_names(data)
-            missing = [c for c in bk_cols if c not in field_names]
-            virtual = [c for c in bk_cols if c in _virtual_field_names(data)]
-            if missing:
-                issues.append(issue(
-                    _RULE_MAP['MDL-06'],
-                    '表 %s 的 semantics.business_key 引用了不存在的字段: %s'
-                    % (table, ','.join(missing)),
-                    file=rel, object=oid, field='semantics.business_key',
-                    fix_hint='改为已声明的持久化字段 id',
-                    baseline_key='MDL-06|%s|business_key|missing-field' % rel))
-                bk_cols = None
-            elif virtual:
-                issues.append(issue(
-                    _RULE_MAP['MDL-06'],
-                    '表 %s 的 semantics.business_key 引用了 virtual 字段: %s'
-                    % (table, ','.join(virtual)),
-                    file=rel, object=oid, field='semantics.business_key',
-                    fix_hint='业务键只能声明持久化字段，virtual 字段不参与唯一约束',
-                    baseline_key='MDL-06|%s|business_key|virtual-field' % rel))
-                bk_cols = None
-            elif 'tenant_id' in bk_cols:
-                issues.append(issue(
-                    _RULE_MAP['MDL-06'],
-                    '表 %s 的 semantics.business_key 不应包含 tenant_id（租户作用域为隐式维度）' % table,
-                    file=rel, object=oid, field='semantics.business_key',
-                    fix_hint='移除 tenant_id，只保留业务身份字段',
-                    baseline_key='MDL-06|%s|business_key|tenant-id' % rel))
-                bk_cols = None
+                    fix_hint='对齐 canonical 与 alternative_keys/字段级声明（禁止双口径漂移）',
+                    baseline_key='MDL-06|%s|business_key|consistency' % rel))
+        if profile['conflict_key'] and not (
+                profile['canonical'] or profile['field_legacy']
+                or profile['alternative_keys']):
+            issues.append(issue(
+                _RULE_MAP['MDL-06'],
+                '表 %s 仅声明 import_export.conflict_key（conflict-only），不得作为身份来源'
+                % table,
+                file=rel, object=oid, field='semantics.business_key',
+                fix_hint='声明顶层 semantics.business_key 或 alternative_keys；conflict_key 仅作导入策略',
+                baseline_key='MDL-06|%s|business_key|conflict_only' % rel))
+
+        legacy_class = contract.legacy_classification(profile)
         if _tenancy_kind(data) != 'tenant':
             continue
+        if legacy_class in live_legacy:
+            live_legacy[legacy_class].append(rel)
         if unique_blobs is None:
             issues.append(issue(
                 _RULE_MAP['MDL-06'],
@@ -449,22 +384,10 @@ def _check_mdl06(root: Path) -> List[Dict[str, Any]]:
             if isinstance(alt, dict) and alt.get('unique'):
                 declarations.append(
                     ('alt_key', str(alt.get('id') or ''), alt.get('fields') or []))
-        if bk_cols is not None and table not in MDL06_EXCEPTIONS:
-            declarations.append(('business_key', 'business_key', bk_cols))
-            if not _has_runtime_identity(data):
-                seen_top_only.add(rel)
-                if rel not in baseline_rels:
-                    issues.append(issue(
-                        _RULE_MAP['MDL-06'],
-                        '表 %s 仅声明顶层 semantics.business_key，缺少运行期身份来源'
-                        '（field.semantics.business_key / alternative_keys / import_export.conflict_key）'
-                        % table,
-                        file=rel, object=oid, field='semantics.business_key',
-                        fix_hint='为键字段补 field-level business_key 或 alternative_keys/conflict_key'
-                                  '（存量只减不增，收敛后从基线删除条目）',
-                        baseline_key='MDL-06|%s|business_key|top_only' % rel))
+        if canonical and not shape_errors and table not in MDL06_EXCEPTIONS:
+            declarations.append(('business_key', 'business_key', list(canonical)))
         for kind, name, cols in declarations:
-            if _has_tenant_unique(blobs, cols):
+            if contract.has_tenant_unique(blobs, cols):
                 continue
             issues.append(issue(
                 _RULE_MAP['MDL-06'],
@@ -473,14 +396,17 @@ def _check_mdl06(root: Path) -> List[Dict[str, Any]]:
                 file=rel, object=oid, field='unique:%s' % kind,
                 fix_hint='确保生成 DDL 的唯一约束以 tenant_id 为前导列，或在服务层校验并登记例外',
                 baseline_key='MDL-06|%s|%s|%s' % (rel, kind, name)))
-    for rel in sorted(baseline_rels - seen_top_only):
+
+    # legacy baseline ratchet：只减不增（新增 field-only / 镜像未登记失败；失效条目不通过）
+    for idx, item in enumerate(
+            contract.check_legacy_ratchet(live_legacy, baseline, policy)):
         issues.append(issue(
-            _RULE_MAP['MDL-06'],
-            'top-only business_key 基线条目已失效：%s 已补运行期身份来源、不再是 top-only 或 schema 已移除'
-            % rel,
-            file=rel, object='business_key_top_only', field='semantics.business_key',
-            fix_hint='从 meta/schemas/.business_key_top_only_baseline.json 的 files 中删除该条（基线只减不增）',
-            baseline_key='MDL-06|%s|business_key|top_only_stale' % rel))
+            _RULE_MAP['MDL-06'], item.message,
+            file=baseline_rel, object='identity_legacy_baseline',
+            field=item.path or 'sections',
+            fix_hint='存量只减不增：禁止新增 field-only/镜像；收敛后从基线删除条目',
+            baseline_key='MDL-06|legacy_ratchet|%s|%s' % (
+                item.path or 'sections', item.message[:96])))
     return issues
 
 

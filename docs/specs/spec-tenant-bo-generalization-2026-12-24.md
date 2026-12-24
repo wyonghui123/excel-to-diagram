@@ -1,7 +1,7 @@
 # Spec：租户防线通用化到全部 BO 类型 + 身份声明单一事实审视
 
-> 状态：已实施（2026-12-24；§6 L1/L2a/L3a/L3b 已落地；§7 方案 M 已被 §9 方案 S 取代（不执行镜像）；§8 漏洞清单含 I1–I14；§9 为 SSOT 修订方案；§10 为元数据模型驱动的实现方案（v5））
-> 变更：v3 §7/§8；v4 §9 SSOT 修订（方案 S + I13/I14）；v5（§10）元数据模型五层驱动的 identity contract 实现方案（descriptor + policy + review + gate + W0–W6 工作包）
+> 状态：已实施（2026-12-24；§6 L1/L2a/L3a/L3b 已落地；§7 方案 M 已被 §9 方案 S 取代（不执行镜像）；§8 漏洞清单含 I1–I14；§9 为 SSOT 修订方案；§10 为元数据模型驱动的实现方案（v5）；§11 为 W0–W6 执行记录）
+> 变更：v3 §7/§8；v4 §9 SSOT 修订（方案 S + I13/I14）；v5（§10）元数据模型五层驱动的 identity contract 实现方案（descriptor + policy + review + gate + W0–W6 工作包）；v6（§11）W0–W6 执行记录与残留批次
 > 范围：MDL-06 去 `master_data_profile` 门槛（覆盖全部租户表 BO 类型）、顶层 `semantics.business_key` 声明形状 fail-closed、存量声明修复/审计例外、非主数据 BO（单据/行/配置）隔离矩阵测试；遗留治理：平台声明形状、真漂移、top-only ratchet、EnrichmentEngine 租户缓存隔离、取号/doc_flow 双租户矩阵
 > 上游：`spec-tenant-defense-hardening-2026-12-23.md`（WP1–WP6）、`spec-business-key-identity-2026-11-20/spec.md`
 > 不在范围：租户隔离运行期逻辑（WP1–WP6 已完成，不回退）、字段级/顶层业务键 165 处存量漂移的批量改写
@@ -443,3 +443,27 @@ metadata_gate: schema_lint / MDL-05,06,07 / identity_contract --gate / sync_sche
 - **W4 基线切换**：删除 top-only 基线、新建 legacy 基线（带元数据/stale）；任何“新增镜像/新增 field-only”被 ratchet 拦截；gate 先以 warn 观测一轮再切 error（policy `gate.error_tokens` 控制，不写代码）。
 - **不落第二真源**：review 默认不产出持久文件；如用户显式 `--out` 则视为临时证据，不纳入仓库提交。
 - **与 BM-7 关系**：本 identity 描述符是通用身份层；`masterdata_meta_model`（BM-7）应引用本描述符的路径/证据 token 与 accessor，不得复制一份路径解析；若 BM-7 先落地，本模块作为子描述符登记到同一注册表。
+
+---
+
+## 11. 执行记录（identity contract W0–W6，2026-12-24）
+
+> 状态：**W0–W5 已实现并验证；W6 已完成审视投影/BM-6 证据接线与 legacy 收敛看板；57 张 field-only 按域迁移仍为后续批次**（本批 0 schema 批量改写、0 DB 迁移、0 DDL 变更）。
+
+| 包 | 落地内容 | 验证 |
+|---|---|---|
+| **W0** | 新增 `meta/core/identity_meta_model.py`（路径键/10 个证据 token/`SUPPORTED_POLICY_VERSIONS`/`CONSUMERS`/token 评估器注册，无 I/O 无按 token 分支）；`meta/config/identity_policy.yaml`（version 1）；`meta/core/identity_contract.py`（accessor/validator/组编译/baseline/评估器）；`meta/tools/identity_contract.py`（`--review --json`、`--gate`、`--out` 临时证据）；`metadata_gate` 新增 `identity_contract` 步骤；A1–A5 防漂移 + fixture golden + 真实仓库计数断言 | `python -m meta.tools.identity_contract --review`：546 租户非视图表 = canonical 219 / top-only 112 / legacy_mirror 96 / field-only 57 / alt-only 1 / conflict-only 0 / none 267；一致性 gap 0；`--gate` OK；A1–A5 绿 |
+| **W1（I1）** | `yaml_loader.load_yaml_file` 在 includes/aspects 展开后调用共享 validator，canonical 4 类非法（bool/缺字段/virtual/tenant_id）× 全 tenancy 抛 `IdentityDeclarationError`（复用 `DeclarationError` 体系） | `test_identity_contract.py::test_w1_loader_*`（16 非法 + 1 合法）绿；全仓 schema 加载通过 |
+| **W2（I13）** | `declarations.py`（MDL-06）、`tm_masterdata_lint.py`（TM-1/MDM-9）、`rule_model_audit.py`、`customizing_package.py`、`view_config_service.py` 全部改走 accessor；字段级 legacy 标志读点（`metadata_driven_validator`/`index_rule_engine`）改走 `field_is_business_key`；grep 门禁扫描 `meta/**/*.py`（排除 tests）零 raw `semantics.get('business_key')`/`semantics['business_key']`/`doc.get('semantics')...business_key`（仅 `identity_contract.py` 豁免） | 上述模块单测/契约测试全绿；`test_w2_no_raw_schema_business_key_readers_outside_contract` 绿。注：`audit_api.py` 仅写审计日志 `log['business_key']`，不读取 schema 声明，无需改动 |
+| **W3（I14）** | `business_key_resolver` 改为消费 `identity_contract` 组编译：来源 = alternative_keys + canonical；字段级 business_key 仅无 canonical 时 legacy 兜底；`import_export.conflict_key` 退出身份组并新增 `import_conflict_key()`；支配/优先级由 policy 驱动。`resolve_index_keys` 保留历史兼容口径（alt + field + conflict）作为 I3 前的 DDL 快照零 diff shim，并明确标注运行期不得使用 | resolver 单测 30 passed；`metadata_driven_validator` 50 passed；`action_executor_validation_integration` 8 passed；`master_data` 16 passed；`business_key_service` 7 passed；6 张 `MDL06_EXCEPTIONS` 对象均有解析后的 canonical 唯一组 |
+| **W4（I11+门禁）** | MDL-06 改用 `identity_contract` validator/DDL 帮助函数；删除 `meta/schemas/.business_key_top_only_baseline.json`；新增 `meta/schemas/.identity_legacy_baseline.json`（owner/approved_by/decision_ref/expires_on=2027-06-30；`field_only` 57 条 + `legacy_mirror` 96 条，只减不增，新增/失效条目均报错，过期/缺元数据阻断）；一致性检查（canonical ∈ resolver 唯一组、conflict-only 拒绝）写入 MDL-06 与 `--gate` | `masterdata_lint --rule MDL-05,MDL-06,MDL-07` OK；`metadata_gate --steps identity_contract` OK；`sync_schema --check --against snapshot --tracked-only` OK（LINT-1–10 全绿，零 DDL diff）；`test_tenant_declarations_wp4.py` 11 passed（含 legacy ratchet 改写用例） |
+| **W5（特例）** | `rule_hit_log.yaml` 顶层 `business_key` 改为 `[trace_key, rule_id, rule_version]`（与 `uidx_rule_hit_trace` exact 对齐，review `ddl_backing=exact`）；`item_barcodes` 口径：`barcode` 为业务键，租户内唯一约束 exact 支撑，跨租户同条码按租户作用域隔离（不改 DDL）；`attendance_shift_patterns`/`payroll_result_batches` 在 `identity_policy.yaml` 登记 `identity.field_legacy` waiver（I2 后续拆 `alternative_keys`），review 显示 `waived`；`item_xref` 保留 alt-only（`alternative_key: item_id, partner_type, partner_id`，一致性 pass）；`store_profiles`/`location_fulfillment_profile`/`task_kind_profile` 等 1:1 `task_id`/profile 扩展表确认 canonical 口径（如 `store_profile:[location_id]`、`task_kind_profile:[kind]`，DDL exact，纳入运行期唯一预校验） | review waived=2；rule_hit_log ddl exact；`item_barcode` ddl exact；一致性 gap 0 |
+| **W6（审视/收敛）** | `--review` 输出 `bm6` 块：`tokens`（identity.* 全量）、`N2_identity_coverage`（对象数/canonical 覆盖/一致性 pass-gap）、`N3_legacy_convergence`（field_only/legacy_mirror 剩余与基线条数、ratchet 问题数），并保留 `summary.legacy` 收敛看板与 `by_category`/`by_domain` 汇总；BM-6 可直接引用 `identity.*` token，无需重复解析 | `test_real_repo_review_baseline_numbers` / `test_real_repo_gate_ok` 断言 BM-6 计数（consistency_gap=0、field_only_remaining=57） |
+
+### 11.1 残留与后续批次
+
+- **field-only 57 收敛**：按域（HR/考勤、财务费用、制造、供应链等）迁移为 canonical 顶层声明或 `alternative_keys`，每批删除对应 legacy baseline 条目；本批不动 schema/DDL。
+- **legacy_mirror 96**：canonical 与字段级镜像并存（已登记基线），后续随域清理字段级 legacy 标记，只减不增。
+- **2 张 superset 声明待域确认**：`expense_policy_rule`（canonical `[rule_code]` 被 DDL 复合唯一包含）、`work_area`（canonical `[code]` 被 DDL 复合唯一包含）——MDL-06 覆盖判定为 pass，但声明列集严格小于 DDL 唯一列集，记入后续域对齐批次（不在本批扩围）。
+- **I3 `UniqueIndexPlanner`**：`resolve_index_keys` 当前为 DDL 零 diff 的历史兼容 shim（alt+field+conflict）；I3 落地时按 canonical/alt 唯一组统一，并移除 shim。
+- **回归备注（存量非本批）**：`test_tm_masterdata_followup.py::test_tm_masterdata_lint_clean_on_repo`（delivery 字段 MDM-10 display 缺失）与 `test_master_data_contracts.py::test_all_document_reference_fields_declare_status_filter`（sales_order_line/schedule `plant_location_id` 缺 status filter）在分支起点已存在失败，与 identity contract 改动无关，未在本批处理。

@@ -2,7 +2,8 @@
 """身份语义单一解析器 + 唯一索引（spec-business-key-identity-2026-11-20）。
 
 覆盖：
-1. 解析优先级：alternative_keys → business_key → conflict_key；
+1. 解析优先级：alternative_keys → canonical business_key；字段级 legacy 仅无 canonical 时兜底；
+   conflict_key 退出身份组（仅 import_conflict_key 显式 API）；
 2. 支配消解：更宽组生效（version 的 (product_id,name) 覆盖窄组 name）；
 3. 运行期校验按组裁决（含 alternative_key_duplicate 文案）；
 4. 生成器：产出组合唯一索引并抑制窄索引；
@@ -25,6 +26,7 @@ from meta.core.business_key_resolver import (
     SOURCE_BUSINESS,
     SOURCE_CONFLICT,
     group_db_columns,
+    import_conflict_key,
     resolve_business_keys,
     resolve_index_keys,
     resolve_lookup_keys,
@@ -56,10 +58,13 @@ def _make_field(field_id, business_key=False, storage=FieldStorage.STORED, meani
     )
 
 
-def _make_object(object_id, table_name, fields, conflict_key="", alternative_keys=None):
+def _make_object(object_id, table_name, fields, conflict_key="", alternative_keys=None,
+                 canonical=None):
     obj = MetaObject(id=object_id, name=object_id, table_name=table_name, fields=fields)
     obj.import_export = ImportExportConfig(conflict_key=conflict_key)
     obj.alternative_keys = list(alternative_keys or [])
+    if canonical is not None:
+        obj.semantics = SemanticAnnotation(business_key=list(canonical))
     return obj
 
 
@@ -68,6 +73,7 @@ def _version_like():
         "ver", "versions",
         [_make_field("product_id"), _make_field("name", business_key=True)],
         conflict_key="product_id,name",
+        canonical=["product_id", "name"],
     )
 
 
@@ -90,10 +96,41 @@ class _FakeDS:
 
 
 class TestResolver:
-    def test_conflict_key_wider_group_dominates_narrow_business_key(self):
-        groups = resolve_unique_keys(_version_like())
+    def test_conflict_key_exits_identity_groups(self):
+        """conflict_key 退出身份裁决（仅导入策略），canonical 组接管身份。"""
+        obj = _version_like()
+        groups = resolve_unique_keys(obj)
         assert [g.field_ids for g in groups] == [("product_id", "name")]
-        assert groups[0].source == SOURCE_CONFLICT
+        assert groups[0].source == SOURCE_BUSINESS
+        assert all(g.source != SOURCE_CONFLICT for g in resolve_business_keys(obj))
+        imported = import_conflict_key(obj)
+        assert imported is not None
+        assert imported.source == SOURCE_CONFLICT
+        assert imported.field_ids == ("product_id", "name")
+
+    def test_canonical_group_suppresses_legacy_field(self):
+        """canonical 顶层声明进入身份组；字段级 legacy 不再参与（避免双写漂移）。"""
+        obj = _make_object(
+            "ver", "versions",
+            [_make_field("product_id"), _make_field("name", business_key=True)],
+            canonical=["product_id", "name"],
+        )
+        assert [(g.field_ids, g.source) for g in resolve_unique_keys(obj)] == [
+            (("product_id", "name"), SOURCE_BUSINESS)]
+        assert all(g.field_ids != ("name",) for g in resolve_business_keys(obj))
+
+    def test_legacy_field_fallback_only_without_canonical(self):
+        """字段级 business_key 仅在无 canonical 顶层声明时兜底。"""
+        legacy = _make_object(
+            "user", "users", [_make_field("username", business_key=True)])
+        assert [g.field_ids for g in resolve_unique_keys(legacy)] == [("username",)]
+        canonical = _make_object(
+            "user", "users",
+            [_make_field("username", business_key=True), _make_field("email")],
+            canonical=["username", "email"],
+        )
+        assert [g.field_ids for g in resolve_unique_keys(canonical)] == [
+            ("username", "email")]
 
     def test_alternative_key_first_and_primary_first(self):
         obj = _make_object(

@@ -1,0 +1,59 @@
+# 身份契约策略（唯一策略真源；描述符 meta/core/identity_meta_model.py 只声明支持范围）
+# 依据: docs/specs/spec-tenant-bo-generalization-2026-12-24.md §9 / §10
+version: 1
+
+declaration:
+  canonical_path: semantics.business_key
+  shape: non_empty_list_str
+  require_existing_fields: true
+  forbid_virtual_fields: true
+  forbidden_columns: [tenant_id]
+  # 存量显式空声明视为「未声明」（0 数据迁移），与旧 MDL-06 口径一致
+  absent_values: [null, "", [], false]
+
+resolver:
+  source_order: [alternative_keys, canonical_business_key]
+  legacy_field_fallback: only_without_canonical
+  legacy_field_source: legacy_field_business_key
+  excluded_sources: [import_export.conflict_key]
+  domination: subset_drops
+  group_priority: [alternative_primary, canonical_business_key, legacy_field]
+
+tenancy:
+  tenant:
+    shape: required
+    ddl_unique: required
+  platform:
+    shape: required
+    ddl_unique: not_applicable
+  shared:
+    shape: required
+    ddl_unique: not_applicable
+  exempt:
+    shape: required
+    ddl_unique: not_applicable
+
+legacy_baselines:
+  file: meta/schemas/.identity_legacy_baseline.json
+  sections: [field_only, legacy_mirror]
+  required_meta: [owner, approved_by, decision_ref, expires_on]
+
+review:
+  applicability:
+    required:
+      has_master_data_profile: true
+      categories: [core_entity, business_object, business_document, configuration, business_config]
+    not_required_categories: [business_document_line, auxiliary, relationship, test]
+  statuses: [pass, gap, waived, not_applicable]
+  waivers:
+    # I2 后续：多独立唯一键（field.semantics 组合为伪组合键），本批登记豁免、不改 schema
+    - object: attendance_shift_patterns
+      token: identity.field_legacy
+      reason: "多独立唯一键（code 与 anchor_date 各有租户内唯一索引），按 I2 后续拆 alternative_keys"
+    - object: payroll_result_batches
+      token: identity.field_legacy
+      reason: "多独立唯一键（code 与 source_system/source_batch_no 各有租户内唯一索引），按 I2 后续拆 alternative_keys"
+
+gate:
+  error_tokens: [identity.canonical_shape, identity.consistency]
+  warn_tokens: [identity.field_legacy, identity.legacy_mirror, identity.conflict_excluded, identity.canonical_declared]

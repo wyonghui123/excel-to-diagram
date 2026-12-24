@@ -239,6 +239,11 @@ from meta.core.declaration_refs import (
     validate_guard_references,
     validate_local as validate_local_references,
 )
+# [identity-contract W1 2026-12-24] canonical 身份声明形状 fail-closed（与 MDL-06 同源 validator）
+from meta.core.identity_contract import (
+    IdentityDeclarationError,
+    validate_canonical_declaration,
+)
 
 
 def _derive_object_category(data: Dict[str, Any], source_file: str = "") -> tuple:
@@ -4777,6 +4782,12 @@ def load_yaml_file(file_path: str, shared_props: Dict[str, List[Dict[str, Any]]]
             data = _resolve_aspects(data, aspects_defs, shared_props=shared_props)
         elif shared_props:
             data = _resolve_includes(data, shared_props)
+
+        # [identity-contract W1 2026-12-24] canonical 身份声明形状 fail-closed：
+        # 布尔/标量/缺字段/virtual/tenant_id 一律阻断加载（含 includes/aspects 展开后）。
+        identity_issues = validate_canonical_declaration(data, source=file_path)
+        if identity_issues:
+            raise IdentityDeclarationError(identity_issues)
 
         obj = parse_meta_object(data, source_file=file_path)
 
