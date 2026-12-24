@@ -37,18 +37,18 @@ fields:
 
   - id: task_id
     name: 生产任务
-    type: integer
+    type: string
     db_column: task_id
     required: true
-    description: production_tasks.task_id
+    description: production_tasks.task_id（tasks.id，uuid hex）
     semantics:
       meaning: 所属生产任务
       filterable: true
-      filter_type: number
+      filter_type: text
       filter_label: 任务
       filter_scope: local
     ui:
-      widget: number
+      widget: input
       fieldGroup: 基本信息
       fieldGroupPosition: 10
 

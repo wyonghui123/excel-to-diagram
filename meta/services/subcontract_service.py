@@ -1660,14 +1660,16 @@ class SubcontractService:
             issue_scope_params: List[Any] = [operation_id]
             doc_scope = ("t.source_doc_type = 'work_order_operation' "
                          'AND t.source_doc_id = ?')
-            doc_scope_params: List[Any] = [operation_id]
+            doc_scope_params: List[Any] = [str(operation_id)]
         elif work_order_id is not None:
             op_scope = ('(SELECT id FROM work_order_operations '
                         'WHERE work_order_id = ?)')
+            doc_op_scope = ('(SELECT CAST(id AS TEXT) FROM work_order_operations '
+                            'WHERE work_order_id = ?)')
             issue_scope = 'il.work_order_operation_id IN %s' % op_scope
             issue_scope_params = [work_order_id]
             doc_scope = ("t.source_doc_type = 'work_order_operation' "
-                         'AND t.source_doc_id IN %s' % op_scope)
+                         'AND t.source_doc_id IN %s' % doc_op_scope)
             doc_scope_params = [work_order_id]
         else:
             issue_scope = '1 = 1'
@@ -1975,7 +1977,7 @@ class SubcontractService:
             'SELECT COUNT(*) AS cnt FROM inventory_transactions '
             'WHERE source_doc_type = ? AND source_doc_id = ? '
             'AND source_event_key LIKE ?',
-            ['work_order_operation', operation_id,
+            ['work_order_operation', str(operation_id),
              '%s:%s:%s:%%' % (EVENT_RETURN, operation_id, component_id)])
         return (_int(rows[0].get('cnt')) if rows else 0) + 1
 

@@ -264,14 +264,15 @@ fields:
 
   - id: doc_id
     name: 单据
-    type: integer
+    type: string
     db_column: doc_id
     nullable: true
-    description: 来源单据主键
+    max_length: 200
+    description: 来源单据主键（多态引用：单据主键或任务 ID）
     semantics:
       meaning: 来源单据引用
     ui:
-      widget: number
+      widget: input
       fieldGroup: 来源
       fieldGroupPosition: 100
 

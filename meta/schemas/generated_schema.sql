@@ -1,5 +1,5 @@
 -- 自动生成的 Schema
--- 生成时间: 2026-12-24 12:11:01.290660
+-- 生成时间: 2026-12-24 14:48:22.268581
 
 -- 应计规则: 假期应计规则（频率、授予量、基数、工龄分档、折算、年度上限）
 CREATE TABLE IF NOT EXISTS absence_accrual_rules (
@@ -362,7 +362,7 @@ CREATE TABLE IF NOT EXISTS asset_financial_links (
 -- 资产作业任务: 资产作业（移动/安装/拆卸/保管人变更/退役）的任务事实（1:1 扩展 task）
 CREATE TABLE IF NOT EXISTS asset_tasks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    task_id INTEGER NOT NULL,
+    task_id VARCHAR(200) NOT NULL,
     equipment_id INTEGER NOT NULL,
     asset_action VARCHAR(20) NOT NULL CHECK (asset_action IN ('move', 'install', 'uninstall', 'custodian_change', 'retire')),
     from_location_id INTEGER,
@@ -552,7 +552,7 @@ CREATE TABLE IF NOT EXISTS attachment_links (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     attachment_id INTEGER NOT NULL,
     target_type VARCHAR(200) NOT NULL,
-    target_id INTEGER NOT NULL,
+    target_id VARCHAR(200) NOT NULL,
     link_role VARCHAR(200) NOT NULL DEFAULT 'supporting',
     seq INTEGER NOT NULL DEFAULT 10,
     is_primary INTEGER NOT NULL DEFAULT 0,
@@ -5832,7 +5832,7 @@ CREATE TABLE IF NOT EXISTS hu_transactions (
     from_location_id INTEGER,
     to_location_id INTEGER,
     doc_type VARCHAR(30),
-    doc_id INTEGER,
+    doc_id VARCHAR(200),
     line_id INTEGER,
     txn_at DATETIME NOT NULL,
     remark VARCHAR(255),
@@ -6540,7 +6540,7 @@ CREATE TABLE IF NOT EXISTS inventory_transactions (
     owner_party_id INTEGER NOT NULL DEFAULT 0,
     custodian_party_id INTEGER NOT NULL DEFAULT 0,
     source_doc_type VARCHAR(50) NOT NULL,
-    source_doc_id INTEGER NOT NULL,
+    source_doc_id VARCHAR(200) NOT NULL,
     source_line_id INTEGER NOT NULL,
     source_event_key VARCHAR(200) NOT NULL,
     transfer_group_id VARCHAR(64),
@@ -7225,7 +7225,7 @@ CREATE TABLE IF NOT EXISTS measurement_records (
     logical_value REAL,
     is_reversed INTEGER NOT NULL DEFAULT 0,
     reversal_of_id INTEGER,
-    entered_by INTEGER,
+    entered_by VARCHAR(200),
     note TEXT,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
@@ -9287,15 +9287,15 @@ CREATE TABLE IF NOT EXISTS process_instructions (
 
 -- 生产任务事实: 生产工序任务的报工头（三量 / 报废原因 / 处置 / 资源与检验回链）
 CREATE TABLE IF NOT EXISTS production_tasks (
-    task_id INTEGER NOT NULL,
+    task_id VARCHAR(200) NOT NULL,
     operation_id INTEGER NOT NULL,
-    batch_policy VARCHAR(20) NOT NULL DEFAULT 'own_each' CHECK (batch_policy IN ('own_each', 'same_number_as_primary', 'none')),
+    batch_policy VARCHAR(30) NOT NULL DEFAULT 'own_each' CHECK (batch_policy IN ('own_each', 'same_number_as_primary', 'none')),
     scrap_reason_code VARCHAR(40),
     disposition VARCHAR(20) CHECK (disposition IN ('scrap', 'rework', 'reverse_to_ready')),
     resource_id INTEGER,
     resource_group_id INTEGER,
     inspection_id INTEGER,
-    source_task_id INTEGER,
+    source_task_id VARCHAR(200),
     qty_good REAL NOT NULL DEFAULT 0,
     qty_rejected REAL NOT NULL DEFAULT 0,
     qty_scrapped REAL NOT NULL DEFAULT 0,
@@ -9308,7 +9308,7 @@ CREATE TABLE IF NOT EXISTS production_tasks (
 -- 生产报工明细: 按产出行记录的三量明细（合格 / 返工 / 报废）与批次
 CREATE TABLE IF NOT EXISTS production_task_outputs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    task_id INTEGER NOT NULL,
+    task_id VARCHAR(200) NOT NULL,
     output_line_id INTEGER NOT NULL,
     item_id INTEGER NOT NULL,
     uom_id INTEGER NOT NULL,
@@ -11781,7 +11781,7 @@ CREATE TABLE IF NOT EXISTS serial_transactions (
     quality_from VARCHAR(20),
     quality_to VARCHAR(20),
     doc_type VARCHAR(30),
-    doc_id INTEGER,
+    doc_id VARCHAR(200),
     line_id INTEGER,
     remark VARCHAR(255),
     created_by VARCHAR(200),
@@ -13153,8 +13153,8 @@ CREATE TABLE IF NOT EXISTS tasks (
 -- 任务依赖: 执行层任务依赖边（FS/SS/FF/SF + lag）；P2 物化 FS 到 tasks.deps
 CREATE TABLE IF NOT EXISTS task_dependencies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    predecessor_task_id INTEGER NOT NULL,
-    successor_task_id INTEGER NOT NULL,
+    predecessor_task_id VARCHAR(200) NOT NULL,
+    successor_task_id VARCHAR(200) NOT NULL,
     dependency_type VARCHAR(10) NOT NULL DEFAULT 'FS' CHECK (dependency_type IN ('FS', 'SS', 'FF', 'SF')),
     lag_minutes INTEGER NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL,
@@ -13186,7 +13186,7 @@ CREATE TABLE IF NOT EXISTS task_events (
 -- 作业异常: 作业执行异常（短拣/破损/错料/空位/数量不符/容器不符）
 CREATE TABLE IF NOT EXISTS task_exceptions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    task_id INTEGER NOT NULL,
+    task_id VARCHAR(200) NOT NULL,
     seq INTEGER NOT NULL,
     exception_type VARCHAR(30) NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'open',
@@ -13263,7 +13263,7 @@ CREATE TABLE IF NOT EXISTS task_runs (
     run_key VARCHAR(200) NOT NULL,
     job_id INTEGER NOT NULL,
     trigger_id INTEGER,
-    task_id INTEGER,
+    task_id VARCHAR(200),
     status VARCHAR(200) NOT NULL,
     params TEXT,
     progress TEXT,
@@ -14162,7 +14162,7 @@ CREATE TABLE IF NOT EXISTS vendor_invoice_schedules (
 
 -- 仓储任务物理事实: 移动类任务的源/目标/物料/数量/HU 物理事实（1:1 扩展 task）
 CREATE TABLE IF NOT EXISTS warehouse_tasks (
-    task_id INTEGER NOT NULL,
+    task_id VARCHAR(200) NOT NULL,
     work_area_id INTEGER,
     from_location_id INTEGER NOT NULL,
     to_location_id INTEGER NOT NULL,
@@ -14349,7 +14349,7 @@ CREATE TABLE IF NOT EXISTS work_definitions (
     base_qty REAL,
     base_uom_id INTEGER,
     batch_qty REAL,
-    batch_policy VARCHAR(20) NOT NULL DEFAULT 'own_each' CHECK (batch_policy IN ('own_each', 'same_number_as_primary', 'none')),
+    batch_policy VARCHAR(30) NOT NULL DEFAULT 'own_each' CHECK (batch_policy IN ('own_each', 'same_number_as_primary', 'none')),
     valid_from DATETIME,
     valid_to DATETIME,
     created_at DATETIME,

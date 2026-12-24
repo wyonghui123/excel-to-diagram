@@ -72,6 +72,12 @@ def _now():
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _ts(value):
+    """归一化时间串：PG 测试兼容层会把零点 datetime 归一为日期串。"""
+    text = str(value).replace("T", " ")
+    return text + " 00:00:00" if len(text) == 10 else text
+
+
 def _task(ds, *, task_id="T-1", status="ready", type_="story",
           executor_type="human", assignee="", candidates=None,
           assign_policy="direct", app_id="app-a", created_by="u-owner",
@@ -133,8 +139,8 @@ class TestListTaskEvents:
                                   to_status="pending", actor="u-a", actor_kind="human",
                                   occurred_at=f"2026-10-04T0{i}:00:00")
         events = list_task_events(ds, "T-2", limit=2)
-        assert [e["occurred_at"] for e in events] == [
-            "2026-10-04T00:00:00", "2026-10-04T01:00:00"]
+        assert [(_ts(e["occurred_at"])) for e in events] == [
+            "2026-10-04 00:00:00", "2026-10-04 01:00:00"]
 
     def test_TC_P1_003_payload与line_refs还原为对象(self, ds):
         _task(ds, task_id="T-3", status="claimed")

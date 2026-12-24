@@ -683,7 +683,7 @@ def _assert_documents_linked(ds, documents, business_object_type: str,
         link_filter = {
             'attachment_id': attachment_id,
             'target_type': business_object_type,
-            'target_id': business_object_id,
+            'target_id': str(business_object_id),
             'status': 'active',
         }
         if scoped_link:

@@ -510,43 +510,15 @@ fields:
 
   - id: entered_by
     name: 录入人
-    type: integer
+    type: string
     db_column: entered_by
     nullable: true
-    description: 读数录入人
+    max_length: 200
+    description: 读数录入人（操作者用户名）
     semantics:
-      meaning: 录入人引用
-      display:
-        type: association
-        target_type: employee
-        display_field: name
-    value_help:
-      source:
-        type: bo
-        target_bo: employee
-        value_field: id
-        display_field: name
-        code_field: code
-        apply_target_permissions: true
-      behavior:
-        multiple: false
-        validation: true
-        binding_strength: strict
-        min_search_length: 0
-      presentation:
-        result_type: dialog
-        display_format: "{code} - {name}"
-        columns:
-          - field: code
-            label: 工号
-            width: 140
-          - field: name
-            label: 姓名
-            width: 160
+      meaning: 录入人
     ui:
-      widget: select
-      relation: employee
-      multiple: false
+      widget: input
       clearable: true
       fieldGroup: 来源
       fieldGroupPosition: 30

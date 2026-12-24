@@ -13,6 +13,7 @@ import json
 import logging
 from datetime import datetime
 from typing import Any, Dict, Optional
+from uuid import uuid4
 
 from meta.services.equipment_warranty_service import (
     EquipmentWarrantyService,
@@ -188,10 +189,10 @@ class AssetTaskService:
         }
         tenant_scoped_execute(
             self.ds,
-            'INSERT INTO %s (task_id, event_type, from_status, to_status, actor, '
-            'payload, doc_ref, occurred_at, created_at) '
-            "VALUES (?, 'asset_confirm', ?, 'done', ?, ?, ?, ?, ?)" % EVENT_TABLE,
-            [task_id, from_status, actor,
+            'INSERT INTO %s (id, task_id, event_type, from_status, to_status, '
+            'actor, payload, doc_ref, occurred_at, created_at) '
+            "VALUES (?, ?, 'asset_confirm', ?, 'done', ?, ?, ?, ?, ?)" % EVENT_TABLE,
+            [uuid4().hex, task_id, from_status, actor,
              json.dumps(snapshot, ensure_ascii=False, default=str),
              client_token, now, now])
 

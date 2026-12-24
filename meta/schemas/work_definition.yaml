@@ -400,7 +400,7 @@ fields:
     db_column: batch_policy
     required: true
     default: own_each
-    max_length: 20
+    max_length: 30
     description: own_each（每件独立批次）/ same_number_as_primary（同主产出批次号）/ none（不建批次）
     enum_values:
       - value: own_each

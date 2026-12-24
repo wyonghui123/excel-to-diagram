@@ -60,7 +60,8 @@ def next_event_key(ds, *, doc_type: str, doc_id: Any, stage: str,
         'WHERE source_doc_type = ? AND source_doc_id = ? '
         'AND source_event_key LIKE ? AND source_event_key NOT LIKE ?'
         % TXN_TABLE,
-        [doc_type, doc_id, base + ':%', '%:in'], TXN_TABLE, data_source=ds)
+        [doc_type, str(doc_id), base + ':%', '%:in'], TXN_TABLE,
+        data_source=ds)
     rows = ds.query(sql, params)
     seq = int((rows[0].get('c') if rows else 0) or 0) + 1
     return '%s:%s' % (base, seq)

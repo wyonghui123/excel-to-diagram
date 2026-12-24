@@ -371,10 +371,11 @@ fields:
 
   - id: source_doc_id
     name: 来源单据
-    type: integer
+    type: string
     db_column: source_doc_id
     required: true
-    description: 来源单据主键
+    max_length: 200
+    description: 来源单据主键（多态引用：单据主键或任务 ID，统一按字符串存）
     semantics:
       meaning: 来源单据引用
 

@@ -329,7 +329,7 @@ class TransportExecutionService:
                 self.ds,
                 'SELECT COUNT(*) AS cnt FROM inventory_transactions '
                 'WHERE source_doc_type = ? AND source_doc_id = ?',
-                [doc_ref_type, _to_int(doc_ref_id)])
+                [doc_ref_type, str(doc_ref_id)])
             tx_count = _to_int(ledger[0].get('cnt')) if ledger else 0
             if tx_count:
                 issues.append({
@@ -549,7 +549,7 @@ class TransportExecutionService:
             'JOIN inventory_transaction_types ty '
             'ON ty.id = t.transaction_type_id '
             "WHERE t.source_doc_type = ? AND t.source_doc_id = ? "
-            "AND ty.category = 'receipt'", [ref_type, ref_id])
+            "AND ty.category = 'receipt'", [ref_type, str(ref_id)])
         if not rows:
             return None
         value = rows[0].get('first_at')

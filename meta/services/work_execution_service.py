@@ -2574,6 +2574,7 @@ class WorkExecutionService:
                 self._evidence_snapshot(task_id, evidence, client_created_at,
                                         now)
         self.ds.insert('task_events', {
+            'id': uuid.uuid4().hex,   # task_events.id 无 DB 默认值，必须显式生成
             'task_id': task_id, 'event_type': 'confirm',
             'from_status': from_status, 'to_status': to_status,
             'actor': actor,
@@ -2733,6 +2734,8 @@ class WorkExecutionService:
 
     def _auto_resolve_work_order(self, work_order_id: Any,
                                  actor: Optional[str]) -> None:
+        if not self._table_exists('work_orders'):
+            return
         sql, params = apply_tenant_scope(
             'SELECT id, status, order_type FROM work_orders WHERE id = ?',
             [work_order_id], 'work_orders', data_source=self.ds)

@@ -182,7 +182,7 @@ def _active_link_count(target_type: str, target_id: int,
            "AND a.status = 'active'" % (LINK_TABLE, ATTACHMENT_TABLE))
     if cond:
         sql += ' AND ' + cond
-    row = _one(_ds().execute(sql, (target_type, target_id, *params)))
+    row = _one(_ds().execute(sql, (target_type, str(target_id), *params)))
     return int(row['n']) if row else 0
 
 
@@ -193,7 +193,7 @@ def _next_seq(target_type: str, target_id: int,
            'WHERE target_type = ? AND target_id = ?' % LINK_TABLE)
     if cond:
         sql += ' AND ' + cond
-    row = _one(_ds().execute(sql, (target_type, target_id, *params)))
+    row = _one(_ds().execute(sql, (target_type, str(target_id), *params)))
     return int(row['s'] if row else 0) + 10
 
 
@@ -471,7 +471,7 @@ def _dedupe_check(attachment_id: Optional[int], target_type: str,
         if cond:
             sql += ' AND ' + cond
         dup = _one(_ds().execute(
-            sql, (attachment_id, target_type, target_id, link_role,
+            sql, (attachment_id, target_type, str(target_id), link_role,
                   *tparams)))
         if dup:
             raise AttachmentError(ErrorCode.ATTACHMENT_DUPLICATE_LINK,
@@ -483,7 +483,7 @@ def _dedupe_check(attachment_id: Optional[int], target_type: str,
         if cond:
             sql += ' AND ' + cond
         dup = _one(_ds().execute(
-            sql, (target_type, target_id, link_role, *tparams)))
+            sql, (target_type, str(target_id), link_role, *tparams)))
         if dup:
             raise AttachmentError(
                 ErrorCode.ATTACHMENT_DUPLICATE_PRIMARY,
@@ -520,7 +520,8 @@ def _insert_link(data: Dict[str, Any]) -> int:
                'target_type', 'target_id', 'link_role', 'seq', 'is_primary',
                'visibility', 'status', 'description']
     values = [data['created_at'], data['created_by'], data['created_by'],
-              data['attachment_id'], data['target_type'], data['target_id'],
+              data['attachment_id'], data['target_type'],
+              str(data['target_id']),
               data['link_role'], data['seq'], 1 if data['is_primary'] else 0,
               data['visibility'], data['status'], data['description']]
     tenant_col, tenant_vals = tenant_insert_parts(
@@ -728,7 +729,8 @@ def list_by_target(target_type: str, target_id,
         % (LINK_TABLE, ATTACHMENT_TABLE, placeholders))
     if tenant_sql:
         sql += ' AND ' + tenant_sql
-    params: List[Any] = ([target_type, target_id] + statuses + tenant_params)
+    params: List[Any] = ([target_type, str(target_id)]
+                         + statuses + tenant_params)
     if role:
         sql += ' AND l.link_role = ?'
         params.append(role)
@@ -893,7 +895,8 @@ def open_content(attachment_id, *, target_type: Optional[str] = None,
         if tenant_sql:
             link_sql += ' AND ' + tenant_sql
         link = _one(_ds().execute(
-            link_sql, (attachment_id, target_type, target_id, *tenant_params)))
+            link_sql, (attachment_id, target_type, str(target_id),
+                       *tenant_params)))
         if not link:
             raise AttachmentError(ErrorCode.FORBIDDEN, '该附件未挂接到此目标', 403)
         _assert_permission(user, target_type, target_id, 'read')

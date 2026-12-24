@@ -1272,12 +1272,12 @@ def bind_receipt(ds, claim_id: int, line_id: int, attachment_id: int,
                 ds,
                 "SELECT id FROM attachment_links WHERE attachment_id = ? "
                 "AND target_type = 'expense_claim_line' AND target_id = ? LIMIT 1",
-                (attachment_id, int(line_id)), 'attachment_links')
+                (attachment_id, str(int(line_id))), 'attachment_links')
             if not existing:
                 link_payload = {
                     'attachment_id': attachment_id,
                     'target_type': 'expense_claim_line',
-                    'target_id': int(line_id),
+                    'target_id': str(int(line_id)),
                 }
                 if has_column(ds, 'attachment_links', 'status'):
                     link_payload['status'] = 'active'

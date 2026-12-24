@@ -37,35 +37,37 @@ fields:
 
   - id: predecessor_task_id
     name: 前置任务
-    type: integer
+    type: string
     db_column: predecessor_task_id
     required: true
-    description: 前置任务（tasks.id，弱引用）
+    max_length: 200
+    description: 前置任务（tasks.id，字符串弱引用）
     semantics:
       meaning: 前置任务
       filterable: true
-      filter_type: number
+      filter_type: input
       filter_label: 前置任务
       filter_scope: local
     ui:
-      widget: number
+      widget: input
       fieldGroup: 基本信息
       fieldGroupPosition: 10
 
   - id: successor_task_id
     name: 后置任务
-    type: integer
+    type: string
     db_column: successor_task_id
     required: true
-    description: 后置任务（tasks.id，弱引用）
+    max_length: 200
+    description: 后置任务（tasks.id，字符串弱引用）
     semantics:
       meaning: 后置任务
       filterable: true
-      filter_type: number
+      filter_type: input
       filter_label: 后置任务
       filter_scope: local
     ui:
-      widget: number
+      widget: input
       fieldGroup: 基本信息
       fieldGroupPosition: 20
 

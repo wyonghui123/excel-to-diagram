@@ -105,7 +105,7 @@ def test_ac14_escalate_bidirectional_and_single_posting():
 
     txns = _case_action_txns(conn)
     assert len(txns) == 1
-    assert txns[0]['source_doc_id'] == action['id']
+    assert str(txns[0]['source_doc_id']) == str(action['id'])
     assert txns[0]['code'] == 'ADJ_DECREASE'
     assert txns[0]['direction'] == 'out'
     assert txns[0]['qty'] == 5.0
@@ -185,7 +185,7 @@ def test_ex22_case_action_posting_source():
 
     txns = _case_action_txns(conn)
     assert len(txns) == 1
-    assert txns[0]['source_doc_id'] == action['id']
+    assert str(txns[0]['source_doc_id']) == str(action['id'])
     assert txns[0]['source_event_key'] == 'case_action:%s' % action['id']
 
 

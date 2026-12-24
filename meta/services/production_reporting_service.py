@@ -1067,8 +1067,8 @@ class ProductionReportingService:
                 self.ds,
                 "SELECT id, seq FROM %s "
                 "WHERE work_order_id = ? AND seq < ? "
-                "AND COALESCE(count_point, 0) = 1 "
-                "AND COALESCE(is_outside_processing, 0) = 0 "
+                "AND COALESCE(count_point, FALSE) = TRUE "
+                "AND COALESCE(is_outside_processing, FALSE) = FALSE "
                 "AND status = ? ORDER BY seq DESC, id DESC LIMIT 1"
                 % OPERATION_TABLE,
                 [work_order_id, current_seq, OPERATION_STATUS_COMPLETED])
@@ -1156,8 +1156,8 @@ class ProductionReportingService:
                 'LEFT JOIN {dop} d ON d.id = o.work_definition_operation_id '
                 'LEFT JOIN {seq} s ON s.id = d.sequence_id '
                 'WHERE o.work_order_id = ? AND o.seq < ? '
-                'AND COALESCE(o.count_point, 0) = 1 '
-                'AND COALESCE(o.is_outside_processing, 0) = 0 '
+                'AND COALESCE(o.count_point, FALSE) = TRUE '
+                'AND COALESCE(o.is_outside_processing, FALSE) = FALSE '
                 'AND o.status <> ?').format(
                     op=OPERATION_TABLE, dop=DEF_OPERATION_TABLE,
                     seq=DEF_SEQUENCE_TABLE)
@@ -1166,8 +1166,8 @@ class ProductionReportingService:
                 'SELECT o.id, o.seq, o.work_definition_operation_id, '
                 'NULL AS sequence_id, NULL AS seq_type FROM {op} o '
                 'WHERE o.work_order_id = ? AND o.seq < ? '
-                'AND COALESCE(o.count_point, 0) = 1 '
-                'AND COALESCE(o.is_outside_processing, 0) = 0 '
+                'AND COALESCE(o.count_point, FALSE) = TRUE '
+                'AND COALESCE(o.is_outside_processing, FALSE) = FALSE '
                 'AND o.status <> ?').format(op=OPERATION_TABLE)
         rows = tenant_scoped_query(self.ds, 
             sql, [work_order_id, current_seq, OPERATION_STATUS_COMPLETED])
@@ -1369,6 +1369,7 @@ class ProductionReportingService:
             'disposition': payload.get('disposition'),
         }
         self.ds.insert(EVENT_TABLE, {
+            'id': uuid4().hex,
             'task_id': task_id, 'event_type': 'production_report',
             'from_status': None, 'to_status': None, 'actor': actor,
             'payload': json.dumps(snapshot, ensure_ascii=False, default=str),
@@ -1556,7 +1557,7 @@ class ProductionReportingService:
         rows = tenant_scoped_query(self.ds, 
             "SELECT process_instruction_id FROM measurement_records "
             "WHERE source = 'WORK_ORDER' AND source_ref = ? "
-            "AND COALESCE(is_reversed, 0) = 0 "
+            "AND COALESCE(is_reversed, FALSE) = FALSE "
             "AND reversal_of_id IS NULL",
             ['work_order_operation:%s' % operation_id])
         return {r['process_instruction_id'] for r in rows

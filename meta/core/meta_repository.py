@@ -215,7 +215,14 @@ class MetaRepository:
         sql = 'INSERT INTO {0} ({1}) VALUES ({2})'.format(
             self.table, ', '.join(names), ', '.join('?' for _ in names))
         cursor = self.ds.execute(sql, [data[name] for name in names])
-        new_id = int(getattr(cursor, 'lastrowid', 0) or 0)
+        raw_id = getattr(cursor, 'lastrowid', 0)
+        if raw_id in (None, '', 0):
+            new_id = data.get('id', 0)
+        else:
+            try:
+                new_id = int(raw_id)
+            except (TypeError, ValueError):
+                new_id = raw_id
         if audit and new_id:
             self._write_audit(CRUD_CREATE, new_id, None, data)
         return new_id
