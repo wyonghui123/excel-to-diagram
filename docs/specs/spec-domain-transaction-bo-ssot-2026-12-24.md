@@ -1,10 +1,11 @@
 # 领域事务/业务流程级 BO 层单一事实收口规格（DTBO，v1，2026-12-24）
 
-> 状态：**已细化，待评审实施**（v1；审视基线 main `f517a9e0`，落盘时 main `c056719a`）
-> 性质：把「领域事务/业务流程级 BO 层」的单一事实缺口（状态机、冲销/转单、审批编排、确认管线、业务不变量）细化为可实施的分批规格。
+> 状态：**已细化，待评审实施**（v2；审视基线 main `f517a9e0`，v2 增补基线 main `f784b272`）
+> 性质：把「领域事务/业务流程级 BO 层」的单一事实缺口（状态机、状态×字段策略、冲销/转单、审批编排、确认管线、业务不变量、校验内核）细化为可实施的分批规格。
+> v2 变更：新增漂移面 SS-DTBO-6/7/8 与规则 DTBO-10/11/12、工作包 M6、§11 单一事实×元数据模型驱动审视矩阵、§12 文件级实施契约。
 > 关联：
 > - [spec-tenant-bo-generalization-2026-12-24.md](spec-tenant-bo-generalization-2026-12-24.md) §12（平台级 BO 层：tenancy/identity 单一事实，已完成；本规格是它的上一层：领域事务/业务流程 BO 层）
-> - [spec-transaction-governance-2026-12-21.md](spec-transaction-governance-2026-12-21.md)（TBG 治理框架：TBG-01..07、`transaction_meta_gate`、`meta/governance` 共享内核；本规格只增 DTBO-01..09，不重复 TBG）
+> - [spec-transaction-governance-2026-12-21.md](spec-transaction-governance-2026-12-21.md)（TBG 治理框架：TBG-01..07、`transaction_meta_gate`、`meta/governance` 共享内核；本规格只增 DTBO-01..12，不重复 TBG）
 > - [spec-doc-flow-single-fact-model-2026-11-05.md](spec-doc-flow-single-fact-model-2026-11-05.md)、[spec-state-machine-2026-11-17.md](spec-state-machine-2026-11-17.md)
 > - 代码：`meta/core/transition_engine.py`、`state_machine_guard.py`、`document_lifecycle.py`、`reversal_profiles.py`、`reversal_orchestrator.py`、`doc_flow_schema.py`、`meta/services/approval_handlers.py`
 > 边界：**不改业务语义/过账/库存/财务/审批策略、不改运行期事务边界、不新增业务表/DDL**；只做元数据声明收敛、统一解释器、删除重复真源、补门禁与测试。涉及 `transitions` 边集变化的对象必须逐对象经域 owner 确认（见 §8 风险）。
@@ -18,7 +19,7 @@
    - 静态门禁：新 CLI meta.tools.domain_tx_bo_gate，作为新步骤挂入
      meta.tools.metadata_gate.GATE_STEPS（不建第二套总门禁）；复用 meta/governance 的
      runtime/baseline/schema_index 契约与 TBG 的 issue 字段/退出码/--json/--strict/--changed-only。
-   - 规则编号 DTBO-01..09（单一所有权见 §3）；TBG-01..07 归属不变。
+   - 规则编号 DTBO-01..12（单一所有权见 §3/§5.2）；TBG-01..07 归属不变。
    - 配置唯一真源：meta/config/domain_tx_bo_governance.yaml（声明/豁免，均带
      owner/reason/expires_on/approved_by/decision_ref）；历史未迁移项只进
      meta/config/domain_tx_bo_baselines.yaml（只减不增）；禁止代码内对象清单/白名单常量。
@@ -47,8 +48,18 @@
 5. 业务不变量（DTBO-09）：新增 schema validation_guards 声明块（id/type/handler/trigger/severity/
    message）登记守卫不变量；rule_ids 扩展 kind=guard；存量 guard/interceptor 模块进基线只减不增，
    首批试点销售/采购/库存主链路。
+5b. 状态×字段策略（DTBO-10）：field_policy_model.NormalizedFieldPolicy 为唯一归一模型、
+   FieldPolicyEngine 为唯一求值内核；field_write_guard 删除私有 _state_matches/直读 YAML 并委托
+   内核（含 freeze_all_except/except 语义）；state_field_policies/field_policies/field_freezes 允许
+   并存但重叠对象须通过交叉一致性（同字段同状态不得既 readonly 又 editable/except），歧义显式修正
+   或 override；新声明统一列表形态（id/fields/when/effect）。
+5c. 确认骨架（DTBO-11）：DocumentLifecycleService 为唯一 9 步编排；document_confirmation.Confirmation
+   降级为委托 facade（其 2 个调用方迁移后删除）；禁止第三套骨架。
+5d. 校验内核（DTBO-12）：单一内核 meta.core.state_machine_contract（validate/derive/build）供
+   yaml_loader、declaration_schema、transition_engine、platform_check、transaction_meta_gate、
+   rule_ids、domain_tx_bo_gate 共同委派；禁止各自重写集合比较/派生/终态判断。
 6. 存量策略：不一次性重写 347 个状态对象/129 个守卫拦截文件；缺口冻结到基线并带 owner/expires_on，
-   按 M0→M5 独立批次推进；每批 DDL 零 diff（sync_schema --check 必须绿）。
+   按 M0→M6 独立批次推进；每批 DDL 零 diff（sync_schema --check 必须绿）。
 7. 反洗绿：基线/豁免/白名单全部元数据化并带审批字段；过期=ERROR、stale 在 --strict 下=ERROR；
    --base 技术校验只减不增；门禁 mutant 自测（删规则/改期望必须 FAIL）；禁止注释式绕过。
 8. 兼容与回滚：每批独立 commit、可 revert；生成物（rule_catalog.json、.rule_ids_snapshot.json、
@@ -85,6 +96,9 @@
 | 冲销声明 `doc_effect.reversal` | 17 份 schema | 与代码 `REVERSAL_PROFILES` 9 个对象并存 |
 | `approval` 声明 | 31 份 schema（其中 document 28） | 执行侧仍有静态处理器映射表 |
 | `DocumentLifecycleService` 接入 | 2 个服务 | 顶层 `meta/services` 13 个文件仍自建 confirm/post |
+| `state_field_policies` / `field_policies` / `field_freezes` | 72 / 46 / 8 份 schema | 三套状态×字段声明并存；重叠对象：fp+ff 4、sfp+fp 3、sfp+ff 2（`sales_order` 三套全有）；`field_policies` 有映射/列表两形态（`field_policy_model` 归一） |
+| 确认骨架实现 | `DocumentLifecycleService` 2 服务 / `document_confirmation.Confirmation` 2 服务 | 两套并行平台编排骨架（`inventory_adjustment_service`、`consignment_settlement_service` 用 Confirmation）；其余 13 自建 |
+| 状态机校验/派生实现点 | ≥6 处 | `yaml_loader._validate_state_declarations`、`declaration_schema`、`transition_engine.build_state_graph`、`platform_check` `_missing_edges`/`_state_transition_rules`、`transaction_meta_gate._delegated_tbg01_issues`、`rule_ids` action_ref 校验各自部分重写 |
 
 单源状态缺口明细（review 必须记录，后续批次逐项消化）：
 
@@ -94,6 +108,9 @@
 - **无状态声明 4 个 document**：`customer_credit_release_request`、`equipment_calibration`、`equipment_calibration_spec`、`fulfillment_order`。
 - **冲销两源差异 8 个对象**（仅 schema `doc_effect.reversal` 有声明，不在 `REVERSAL_PROFILES`）：`delivery`、`grir_accrual_run`、`rebate_accrual`、`rebate_settlement`、`rebate_settlement_run`、`receipt_line`、`retail_returns`、`retail_transactions`。
 - **状态常量独立全集**：`meta/core/work_order_status.py` 自持 `New/In Progress/Waiting/Resolved/Closed/Cancelled` 全集与终态，而 `work_order.yaml` 仅有 transitions、无 `states` 目录；至少 15 个模块以字面量定义 `*STATUS*` 常量。
+- **字段策略重叠与求值分叉**：`receipt.yaml` posted 态下 `field_policies` 将 `actual_arrival_date` 列为 readonly，而 `field_freezes` 的 `except` 白名单允许该字段变更；`field_write_guard.py` 另持私有 `_state_matches` 且直接读 YAML 的 `field_policies`/`field_freezes`，未走 `field_policy_model`/`FieldPolicyEngine`，并忽略 `freeze_all_except/except` 语义。
+- **双确认骨架**：`document_confirmation.Confirmation`（5 段顺序骨架，2 服务）与 `document_lifecycle.DocumentLifecycleService`（9 步，2 服务）并行；其余 13 个服务自建。
+- **状态机校验逻辑分散**：同一状态声明被 ≥6 处工具各校验一部分（`yaml_loader` 仅覆盖 `rules.state_transition`、`transaction_meta_gate` 注释自认顶层 `transitions` 需自行复核、`platform_check` 另做派生可还原性 + 字面量白名单）。
 
 ### 1.2 单一事实漂移面（本规格要防的漂移面）
 
@@ -104,6 +121,9 @@
 | SS-DTBO-3 | 冲销/转单配置多处真源 | `REVERSAL_PROFILES`（9 对象）与 schema `doc_effect.reversal`（17 对象）各自被一条路径消费，注释自认「新增字段不会影响 execute 路径」；24 条规则 id 的 28 处字面量散落 12 个服务/核心文件；池默认表与 15 份 YAML 声明完全重复 | DTBO-05/06 |
 | SS-DTBO-4 | 审批编排静态注册表 | `approval_handlers.py` `WITHDRAW_HANDLERS` 6 类 / `SUBMIT_HANDLERS` 8 类写死；`approval_meta_loader.APPROVAL_DECISION_REGISTRY` 17 条手工登记；新增审批单据仍需改代码 | DTBO-07 |
 | SS-DTBO-5 | 业务流程实现层事实无声明身份 | 9 步确认管线仅 2 服务接入，13 个服务自写 confirm/post；业务不变量在 74+55 守卫/拦截文件（如 `sales_order.yaml` L16-32 注释式 W0-R1~R13），无规则 id/严重级/阻塞点/可解释证据 | DTBO-08/09 |
+| SS-DTBO-6 | 状态×字段策略三声明重叠 + 求值分叉 | `state_field_policies` 72 / `field_policies` 46 / `field_freezes` 8 并存，重叠对象 9 个；`receipt.actual_arrival_date` posted 态两机制口径冲突；`field_write_guard.py` 自有 `_state_matches` + 直读 YAML，绕过 `field_policy_model`/`FieldPolicyEngine` 且未实现 `freeze_all_except/except` | DTBO-10 |
+| SS-DTBO-7 | 双确认骨架并存 | `DocumentLifecycleService`（9 步）与 `document_confirmation.Confirmation`（5 段骨架）各被 2 个服务使用，另 13 服务自建；无统一入口与门禁 | DTBO-11 |
+| SS-DTBO-8 | 状态机校验/派生内核分散 | `yaml_loader`/`declaration_schema`/`build_state_graph`/`platform_check`/`transaction_meta_gate`/`rule_ids` 各自实现部分集合比较、成员校验、终态推导、派生还原、动词校验；任一语义变更需改 6 处 | DTBO-12 |
 
 ### 1.3 已存在但不足的守卫
 
@@ -111,6 +131,9 @@
 - `transaction_meta_gate.py` TBG-01：仅覆盖 `semantics.category=business_document`，只委派 yaml_loader 校验声明结构，不做双轨一致/解释器一致/states 完备/代码常量检查。
 - `reversal_orchestrator.py` 与 `doc_flow_reversal.py` 两套读法并存（`reversal_profiles` vs schema `doc_effect.reversal`）；`doc_flow_schema._DEFAULT_POOLS_BY_SOURCE_BO` 仍被 `doc_flow_registry` 当回落。
 - `rule_catalog`/`rule_ids` 已覆盖 YAML 规则（含 `state_transition`/`validation` 等），但不覆盖服务层 guard 代码不变量，也不生成 doc_flow 规则/状态码常量。
+- `meta/core/field_policy_model.py` 已把 `state_field_policies` / `field_policies` 两形态 / `field_freezes` 内联键归一为 `NormalizedFieldPolicy` 并由 `FieldPolicyEngine` 求值（已是单模型雏形），但缺「多声明重叠一致性」门禁；且 `meta/core/field_write_guard.py` 绕过该模型自行实现状态匹配并漏读 `freeze_all_except/except`，形成第二个求值器。
+- `meta/core/document_confirmation.py`（`Confirmation` 5 段骨架）与 `meta/core/document_lifecycle.py`（9 步）都自称统一入口；前者的 `inventory_adjustment_service`、`consignment_settlement_service` 与后者的 2 个接入方并存，平台层实际存在两套确认编排。
+- 状态声明校验重复：`transaction_meta_gate._delegated_tbg01_issues` 注释明示 yaml_loader 只校验 `rules.state_transition`、顶层 `transitions` 自行复核；`platform_check` 另持 `_missing_edges`/`_state_transition_rules` 派生还原与 `EX-01` 字面量白名单；`transition_engine.build_state_graph` 再验一遍成员/重复/终态；`rule_ids` 另验 action_ref 词表。无单一校验内核 → 新增状态语义（终态、并发、条件边）需改多处。
 
 ---
 
@@ -146,6 +169,9 @@
 | 审批对象与处理策略 | BO YAML `approval`（+ `action_runtime`） | `approval_meta_loader` + `approval_handlers_factory` | DTBO-07 | 静态 handler 字典清零 |
 | 单据确认/过账编排 | 平台 `DocumentLifecycleService`（9 步） | 领域 service 仅提供 `LifecycleHooks` | DTBO-08 | 迁移进度只减基线 |
 | 业务不变量（守卫） | BO YAML `validation_guards`（新增） | 既有 `*_guard_*.py` handler（按引用执行） | DTBO-09 | 只登记身份/元数据，不换执行器 |
+| 状态×字段策略 | BO YAML `state_field_policies` / `field_policies` / `field_freezes`（归一为 `NormalizedFieldPolicy`） | `field_policy_model` + `FieldPolicyEngine`（唯一求值内核；`field_write_guard` 必须委托） | DTBO-10 | 重叠对象交叉一致性 + 新声明统一列表形态 |
+| 单据确认/过账编排 | `DocumentLifecycleService`（9 步） | `LifecycleHooks`；`document_confirmation.Confirmation` 降级委托 facade | DTBO-08/11 | 禁止第二/第三套骨架 |
+| 状态机校验/派生内核 | BO YAML states/transitions | `meta.core.state_machine_contract`（validate/derive/build） | DTBO-12 | 所有校验工具/门禁共同委派 |
 
 分层纪律：门禁与解释器不得写对象 id 特判；对象级例外只允许出现在 `domain_tx_bo_governance.yaml` / `domain_tx_bo_baselines.yaml` 且带 `owner/reason/expires_on/approved_by/decision_ref`。所有工具复用 `meta/governance/runtime.py`、`baseline.py`、`schema_index.py` 的 issue/运行/基线能力，不复制第三套 runner。
 
@@ -173,7 +199,12 @@
    - 新增 `meta/tests/declaration/test_state_machine_single_source.py`：① 全对象派生一致；② guard 与 graph 边集相等（含 whitelisted 对象修复后）；③ guard 不再读 `rules` 优先（构造双轨冲突 fixture，断言 guard 行为跟随 transitions）；④ `sync_transition_rules --check` 零差异；
    - 既有 `test_state_transition_parity.py` 改造为薄 façade 或合并；`meta/tests/declaration/test_transition_declarations.py`、`meta/tests/declaration/test_service_transition_parity.py` 保持绿（`rebate_contract`/`task_group` 服务内 TRANSITIONS 继续作为只读镜像测试）。
 
-**验收**：`domain_tx_bo_gate --check DTBO-01,DTBO-02 --strict` 退出 0；`legacy_edge_exemptions` 为空或仅带审批字段的存量条目；双轨分叉对象 0；DDL 零 diff。
+5. **校验内核单源（DTBO-12）**：
+   - 新增 `meta/core/state_machine_contract.py`，仅暴露三个入口：`validate(obj_id, raw_doc, *, strict=True) -> list[StateIssue]`、`derive_rule_edges(transitions) -> list[dict]`、`build_graph(obj_id, state_field='status') -> StateGraph`；`StateIssue` 字段 `rule_id/object/field/severity/reason/fix_hint`；
+   - 现有 6 处改为薄适配并删除重复逻辑：`yaml_loader._validate_state_declarations`（顺带覆盖顶层 transitions）、`declaration_schema` 状态结构校验、`transition_engine.build_state_graph`（委托 build_graph 并保留签名）、`platform_check._missing_edges/_state_transition_rules`（委托 derive_graph/派生还原，保留 `EX-01` 仅作白名单登记而非独立校验）、`transaction_meta_gate._delegated_tbg01_issues`（委托 validate）、`rule_ids` action_ref 词表校验（委托 validate 的动词/引用校验）；
+   - `sync_transition_rules`、`sync_state_catalog`（M1）与 `domain_tx_bo_gate` 全部调用该内核；新增/修改校验语义只改一处。
+
+**验收**：`domain_tx_bo_gate --check DTBO-01,DTBO-02,DTBO-12 --strict` 退出 0；`legacy_edge_exemptions` 为空或仅带审批字段的存量条目；双轨分叉对象 0；状态声明只经 `state_machine_contract` 校验（grep 无重复集合比较实现）；DDL 零 diff。
 
 ### M1 状态目录与状态常量单源（DTBO-03 / DTBO-04）
 
@@ -247,9 +278,12 @@
    - 不在 `DocumentLifecycleService` 中加对象 id 分支：缺能力（如特定边规则/数量口径）通过 `LifecycleHooks` 或元数据（`doc_effect`/`action_runtime`）表达。
 3. **首批迁移**：`inventory_adjustment_service`、`inventory_count_service`、`inventory_posting_service`、`transfer_shipment_service`、`retail_transaction_service`、`asset_task_service`、`grir_accrual_service`、`rebate_accrual_service`、`rebate_settlement_service`、`rebate_settlement_run_service`、`transport_appointment_service`（逐批按测试通过数为准）；已接入的 `customer_consignment_service` / `consignment_consumption_service` 保持。
 4. **门禁 DTBO-08**：新增/存在自建 confirm/post 管线未在 `pending_services` 且未接入 lifecycle → ERROR；已迁移对象不得回退；`pending_services` 条目过期=ERROR。
-5. **测试**：每迁移一个服务，其现有域测试全绿 + lifecycle 步序/失败断点断言（`meta/tests/service/document/test_document_lifecycle_all.py` 增补参数化钩子用例）；事务一致性测试（失败回滚不留边/状态）。
+4b. **双骨架收敛（DTBO-11）**：
+   - `meta/core/document_confirmation.py` 的 `Confirmation` 改为 `DocumentLifecycleService` 的薄委托（保持构造签名与返回结构，内部执行 9 步）；`inventory_adjustment_service`、`consignment_settlement_service` 的调用改传 `LifecycleHooks`（原 5 段确认逻辑逐段映射到 9 步：load/validate→guard→compute→post→transition；差缺步骤在 hooks 中补齐并测试锁行为）；
+   - 迁移完成后 `Confirmation` 文件仅保留转调与 deprecated 标记，禁止新增第二个调用方；`domain_tx_bo_gate` 扫描 `from meta.core.document_confirmation import` 白名单收敛为 0（或仅测试夹具）。
+5. **测试**：每迁移一个服务，其现有域测试全绿 + lifecycle 步序/失败断点断言（`meta/tests/service/document/test_document_lifecycle_all.py` 增补参数化钩子用例）；事务一致性测试（失败回滚不留边/状态）；新增双骨架等价测试（Confirmation 两个调用方迁移前后逐用例等价）。
 
-**验收**：`pending_services` 逐批清零后为 `[]`；`DocumentLifecycleService` 覆盖全部单据确认入口；既有单据域测试全绿；DDL 零 diff。
+**验收**：`pending_services` 逐批清零后为 `[]`；`DocumentLifecycleService` 覆盖全部单据确认入口（含原 `Confirmation` 2 服务）；`document_confirmation` 调用方清零且无第二套编排；既有单据域测试全绿；DDL 零 diff。
 
 ### M5 业务不变量规则登记（DTBO-09）
 
@@ -278,6 +312,22 @@
 
 **验收**：`validation_guards` 编目进入 `rule_catalog.json` 且 `--check` 绿；试点主链路 guard 不变量完成登记；`modules_baseline` 条目数量只降不升；无执行语义变化（既有域测试全绿）。
 
+### M6 状态×字段策略归一一致（DTBO-10）
+
+**目标**：`FieldPolicyEngine` 成为唯一求值内核；三套状态×字段声明允许并存，但重叠对象须通过交叉一致性检查，冲突显式修正/登记。
+
+1. **求值内核单源**：
+   - `meta/core/field_write_guard.py` 删除私有 `_state_matches` 与手写字段收集；`readonly_fields(object_type, state, include_snapshots=True)` 改为 `field_policy_model.parse_inline_field_policies(load_declaration(object_type))` → `FieldPolicyEngine` 计算 `effect in {readonly, forbidden} 且 when 命中` 的字段并集，并完整支持 `freeze_all_except/except`（与 `field_freeze.assert_unlocked` 同口径）；依赖 `load_declaration` 缓存钩子与 `field_freezes` 现有归一模型一致；
+   - 新增参数化等价测试 `meta/tests/core/test_field_policy_engine_parity.py`：对全部声明 `state_field_policies`/`field_policies`/`field_freezes` 的对象，`readonly_fields` 与 `FieldPolicyEngine.matches` 结果一致（覆盖 list/mapping 两形态、`state='all'`/None、`freeze_all_except+except`）；
+   - `state_field_matrix` 生成物与元数据 API 列表投影只能来自归一模型（不新增第二解析器）。
+2. **交叉一致性（DTBO-10 算法见 §12.8）**：
+   - 同一对象同一字段在「同一状态」下被多机制同时约束时：不得同时命中 `readonly/forbidden` 与 `editable`（或 `freeze_all_except.except` 白名单）；发现即 ERROR（含既有 `receipt.actual_arrival_date` posted 冲突：修正 `field_policies` posted 列表移除该字段或从 `except` 移除，二者取业务意图由域 owner 确认并写记录）；
+   - `state_field_policies[state].readonly` 与 `field_policies`/`field_freezes` 在相同 `when.state` 下的受限字段集合必须一致；故意更宽松/更严格必须显式声明 `override: {by: field_freezes, reason, owner, expires_on}`（写入 `domain_tx_bo_governance.yaml field_policies.overrides`），否则 ERROR；
+   - 新声明强制列表形态（`id/fields/when/effect` + 可选 `rule_key`）、`when.state` 必须落在对象 states（复用 `state_machine_contract`）；`field_policies` 映射形态仅兼容读取，新增以配置 `field_policies.legacy_mapping_objects`（只减）拦截；
+   - `rule_ids`/`state_field_matrix` 纳入新声明（列表形态）校验；旧映射形态迁移为列表形态可作为后续减项。
+3. **门禁 DTBO-10**：`domain_tx_bo_gate` 内置检查；`field_write_guard` 仍存在私有 `_state_matches` 或直接读取 YAML 策略（AST/字符串扫描）→ ERROR；冲突未登记 override → ERROR；mutant 用例：构造同状态 `readonly`+`editable` 声明必须 FAIL。
+4. **验收**：`field_write_guard` 无私有求值器；`receipt` 冲突已按业务意图修正或登记 override；`test_field_policy_engine_parity.py` 全绿；`existing field policy/expense/write guard` 域测试全绿；DDL 零 diff。
+
 ---
 
 ## 5. 统一门禁与配置
@@ -302,6 +352,9 @@
 | DTBO-07 | approval 全部可由元数据派生 submit/withdraw；无静态对象映射；豁免元数据化 | schema + 代码扫描 | M3 |
 | DTBO-08 | 自建 confirm/post 管线必须登记 pending 或已迁 lifecycle；只减不增 | 代码扫描 + config | M4 |
 | DTBO-09 | validation_guards 登记与编目同步；guard/interceptor 模块进基线或登记；只减不增 | schema + config + 编目 | M5 |
+| DTBO-10 | 字段策略求值单源（write_guard 委托 FieldPolicyEngine）；重叠声明同状态不冲突；新声明统一列表形态；映射形态只减 | 归一模型 + schema + 代码扫描 | M6 |
+| DTBO-11 | 确认编排单源：Confirmation 仅委托 facade；无第二套 5 段/9 步骨架；调用方只减 | 代码扫描 + config | M4 |
+| DTBO-12 | 状态机校验/派生仅经 state_machine_contract；无第二套集合比较/派生/终态推导实现 | 代码结构扫描 + 单测 | M0 |
 
 ### 5.3 配置真源
 
@@ -322,6 +375,9 @@ pipeline:
   pending_services: []            # 待迁入 DocumentLifecycleService 的服务（M4 逐批清）
 guards:
   modules_baseline: []            # 尚未登记 validation_guards 的 guard/interceptor 模块（M5 只减）
+field_policies:
+  overrides: []                   # 跨机制故意放宽/收紧（by/reason/owner/expires_on，必填审批字段）
+  legacy_mapping_objects: []      # field_policies 旧映射形态对象（M6 只减）
 ```
 
 - 历史存量缺口统一放 `meta/config/domain_tx_bo_baselines.yaml`（键 `rule_id|object|field`，`--emit-baseline` 仅输出草稿到 stdout，人工补审批后合入；`--base` 校验禁止新增/扩大）。
@@ -333,12 +389,13 @@ guards:
 
 | 批次 | 交付内容 | 独立可合入条件 | 回滚 |
 |---|---|---|---|
-| M0 | `sync_transition_rules` + guard 统一解释器 + 分叉修复 + 双轨门禁 | 全对象边一致；guard/graph 行为等价测试；既有 state/transition 测试绿；DDL 零 diff | revert 本批 commit；`rule_catalog.json` 随批重生 |
+| M0 | `state_machine_contract` 校验内核统一（DTBO-12） + `sync_transition_rules` + guard 统一解释器 + 分叉修复 + 双轨门禁 | 全对象边一致；校验/派生/终态仅内核实现；guard/graph 行为等价测试；既有 state/transition 测试绿；DDL 零 diff | revert 本批 commit；`rule_catalog.json` 随批重生 |
 | M1 | states 目录补齐 + 状态常量生成器 + 4 无声明对象处置 | DTBO-03/04 通过；枚举/常量一致性测试；无 DDL 变化 | revert；若已生成 `state_codes.py` 一并回退 |
 | M2 | `doc_effect.reversal` 档位扩展 + `reversal_contract` + doc_flow 常量生成 | DTBO-05/06 通过；reversal/doc_flow 测试等价；字面量清零 | revert；schema 字段为可选增量，无迁移 |
 | M3 | `approval` 派生器 + 静态 handler 字典移除 + 决策豁免元数据化 | DTBO-07 通过；31 对象行为等价 | revert；旧 `approval_handlers` 兼容层随批恢复 |
-| M4 | 逐服务迁入 `DocumentLifecycleService` + pending 台账 | 每服务独立 commit；域测试绿；台账只减 | 按服务 revert，不跨批回滚 |
+| M4 | `Confirmation` 降级委托 facade（DTBO-11） + 逐服务迁入 `DocumentLifecycleService` + pending 台账 | 每服务独立 commit；域测试绿；原 Confirmation 2 调用方等价迁移；台账只减 | 按服务 revert，不跨批回滚 |
 | M5 | `validation_guards` 声明块 + 编目/影响面 + 试点守卫登记 | DTBO-09 通过；试点链路测试绿；基线只减 | revert；编目/快照随批重生 |
+| M6 | `field_write_guard` 委托 `FieldPolicyEngine` + 重叠一致性检查（DTBO-10） + 新声明形态统一 | DTBO-10 通过；冲突修正/override 闭环；字段策略等价测试绿；DDL 零 diff | revert；原 write_guard 逻辑随批恢复 |
 
 批次纪律：每批在独立 worktree 完成（`agent/dtbo-mN`），fast-forward 合入 main 前必须跑 §7.2 全量门禁；每批合入后清理 worktree/分支；不把两批合并为一个提交。
 
@@ -358,6 +415,9 @@ guards:
 | `meta/tests/declaration/test_approval_handlers_factory.py`（新） | 31 对象派生、行为等价、无静态映射 | M3 |
 | `meta/tests/service/document/test_document_lifecycle_all.py`（改） | 每迁移服务步序/失败断点/事务回滚 | M4 |
 | `meta/tests/declaration/test_validation_guards_registry.py`（新） | 声明↔handler↔编目同步；mutant | M5 |
+| `meta/tests/declaration/test_state_machine_contract.py`（新） | DTBO-12：内核覆盖结构/成员/重复/终态/派生；所有调用方委派且旧入口结果等价 | M0 |
+| `meta/tests/declaration/test_confirmation_delegation.py`（新） | DTBO-11：Confirmation 两调用方迁移等价、无第二骨架实现 | M4 |
+| `meta/tests/core/test_field_policy_engine_parity.py`（新） | DTBO-10：write_guard==FieldPolicyEngine、freeze_all_except/except、冲突 fixture | M6 |
 | 既有回归 | `test_transition_declarations.py`、`test_domain_rule_config_guards.py`、`test_rule_governance_guards.py`、`test_domain_rule_id_guards.py`、`test_reversal_profiles.py`、`test_approval_flow.py`、`test_approval_flow_all.py`、`test_doc_flow_*.py`、各单据域测试 | M0–M5 |
 
 测试唯一入口：`python d:\filework\test.py --file <path>`（禁 pytest）；worktree 中先设 `$env:TEST_PROJECT_ROOT=<worktree>`。
@@ -382,6 +442,9 @@ python d:\filework\test.py --file meta/tests/declaration/test_state_machine_sing
 - M3：`approval_handlers.py` 静态映射 0；31 个 approval 对象可派生或显式豁免；`APPROVAL_DECISION_REGISTRY` 硬编码字典移除/元数据化。
 - M4：`pipeline.pending_services` 逐批递减到 `[]`；全部确认入口走 `DocumentLifecycleService`，无自建 9 步流程。
 - M5：试点主链路 `validation_guards` 入编目并通过重放；`guards.modules_baseline` 条目只减不增；门禁 mutant（删条目/加未登记模块）均 FAIL。
+- M0（扩展）：`state_machine_contract` 为唯一校验/派生/终态内核；grep 无第二套 states/transitions 集合比较实现；旧入口与新内核逐对象 diff=0。
+- M4（扩展）：`document_confirmation` 实际调用方 2→0（仅保留 facade 自测）；`Confirmation` 不含步骤顺序实现（委托断言）。
+- M6：`field_write_guard` 私有 `_state_matches` 移除、无直读 YAML 策略；重叠冲突（含 `receipt.actual_arrival_date`）0 或已登记 override；`legacy_mapping_objects` 只减；`test_field_policy_engine_parity.py` 全绿。
 - 全程：`sync_schema --check --against snapshot --tracked-only` 绿（DDL 零 diff）；`rule_catalog --check` 绿；无新增业务迁移脚本。
 
 ---
@@ -398,6 +461,9 @@ python d:\filework\test.py --file meta/tests/declaration/test_state_machine_sing
 | M4 迁移改动事务边界/审计时机 | 确认失败回滚不一致 | 每服务一提交 + 等价测试 + 失败断点断言；`DocumentLifecycleService` 保管事务；必要时保留服务原入口 facade |
 | `validation_guards` 变成新形式主义（只登记不消费） | 伪 SSOT | 强制 handler 可解析 + 编目/影响面同步 + mutant 自测；不接受空声明过门禁 |
 | 基线膨胀洗绿 | 门禁失效 | 复用 TBG 基线卫生（owner/approver/expires_on/stale/--base 只减不增）；禁止测试内白名单常量 |
+| `field_write_guard` 切到 `FieldPolicyEngine` 后 `freeze_all_except/except` 被纳入只读集合 | 可能收紧部分对象 payload 写入（之前漏拦） | 先跑全量字段策略/费用/域测试；差异对象逐项确认是漏拦修复或需 override；`except` 相关白名单进 override 台账 |
+| 双骨架迁移（`Confirmation` 5 段→`Lifecycle` 9 步补齐校验/审计） | 可能新增校验拦截或审计事件 | 逐服务行为等价测试（含失败分支/回滚）；新审计字段按 lifecycle 既有契约；保留 facade 便于灰度 revert |
+| 校验内核统一改变既有报错文案/顺序 | 既有测试或前端依赖文案/错误码 | 内核 issue 保留旧 `code/reason` 映射；先做旧校验 vs 新内核逐对象 diff=0 参数化测试再切调用 |
 
 ---
 
@@ -413,6 +479,10 @@ python d:\filework\test.py --file meta/tests/declaration/test_state_machine_sing
 | 6 | 审批特殊策略表达 | `approval.withdraw.strategy` 枚举 + `approval_handlers_factory` 内策略分支；禁止按对象 id 分支 |
 | 7 | 业务不变量声明位置 | 对象 YAML `validation_guards`；`rule_ids` 增加 kind=`guard`；存量模块进 config 基线 |
 | 8 | 门禁归属 | 新工具 `domain_tx_bo_gate` 挂入 `metadata_gate`；不扩 TBG-01..07 语义，不重复跑已有 TBG 规则 |
+| 9 | 状态×字段策略是否合并成一种声明 | 不合并存储（保留三声明各自职责），统一 `NormalizedFieldPolicy`/`FieldPolicyEngine` 内核 + 重叠交叉一致性 + override 台账；新声明统一列表形态 |
+| 10 | `receipt` posted `actual_arrival_date` 冲突归属 | 默认倾向 `field_freezes` 原意图（过账后可改实际到货日期）→ 从 `field_policies` posted 只读列表移除该字段，并以域测试确认；如域 owner 判定不可改则反向从 `except` 移除 |
+| 11 | `Confirmation` 去留 | 保留为 `DocumentLifecycleService` 委托 facade 一个批次，2 个调用方迁完即删除/标 deprecated；禁止新调用方 |
+| 12 | `state_machine_contract` 落点 | 新建 `meta/core/state_machine_contract.py` 纯函数无 IO 内核；`platform_check` 的 `EX-01` 仅保留为白名单登记并复用内核校验 |
 
 ---
 
@@ -426,4 +496,210 @@ python d:\filework\test.py --file meta/tests/declaration/test_state_machine_sing
 | M3 审批编排元数据派生 | 待实施 | — | — |
 | M4 单据确认管线统一 | 待实施 | — | — |
 | M5 业务不变量规则登记 | 待实施 | — | — |
+| M6 状态×字段策略归一一致 | 待实施 | — | — |
+
+---
+
+## 11. 单一事实×元数据模型驱动审视矩阵（v2）
+
+判据四问（全部通过 ✅，部分 ⚠，未达 ❌）：
+① **单一真源**：事实只在元数据/策略真源声明一次（无同名双写、无代码全集常量）；
+② **单一解释器**：运行期/校验期只有一个求值或读取入口（无第二实现/绕过）；
+③ **可审视投影 + fail-closed 门禁**：有矩阵/报告/issue 投影且门禁覆盖，不靠测试白名单常量；
+④ **无对象特判**：平台层无按对象 id 分支或字面量表，例外只进治理配置。
+
+| 编号 | 事实面 | ① | ② | ③ | ④ | 结论 / 归属 |
+|---|---|---|---|---|---|---|
+| DT-MD-01 | 状态迁移与展示规则（transitions + rules） | ⚠ 双写 122 对象 | ❌ guard rules-first 与 graph 分叉 | ⚠ parity 仅 document + 7 对象白名单 | ⚠ 少量分支 | 收口 transitions 派生 + guard 委派 → **M0** |
+| DT-MD-02 | 状态目录 states / 终态 | ❌ 68 个 transitions 无 states；31 states-only；4 无声明 | ⚠ loader/graph 分别校验 | ❌ 无覆盖门禁（仅局部 parity） | ✅ | 补齐目录 + 豁免元数据 → **M1** |
+| DT-MD-03 | 状态常量 / 生成物 | ❌ 15+ 模块自持 `*STATUS*` 全集（work_order 等） | ⚠ 无生成常量，代码与 YAML 无绑定 | ❌ 无一致门禁 | ✅ | states 生成 `state_codes` → **M1** |
+| DT-MD-04 | 字段×状态只读/必填矩阵 | ✅ `state_field_policies` 单声明（72） | ✅ `document_state_service` 统一读 | ✅ `state_field_matrix` 生成物 | ✅ | 维持；纳入 DTBO-10 交叉一致性 |
+| DT-MD-05 | 状态×字段策略三机制与写守卫 | ⚠ 三声明并存且重叠 9 对象；`receipt.actual_arrival_date` 冲突 | ❌ `field_write_guard` 私有 `_state_matches` 绕过 `FieldPolicyEngine` | ❌ 无重叠冲突门禁；映射/列表两形态无约束 | ✅ | 求值单内核 + 交叉一致性 → **M6** |
+| DT-MD-06 | 自定义业务动作 action_runtime | ✅ 62 份 document 声明 handler 绑定 | ✅ `action_executor` 单一执行 | ⚠ rule_ids 仅局部校验 | ✅ | 维持；校验统一委派 DTBO-12 |
+| DT-MD-07 | 冲销档位 | ❌ `REVERSAL_PROFILES` 与 `doc_effect.reversal` 两源（9 vs 17） | ❌ 两条路径读不同真源 | ❌ 无一致性门禁 | ✅ | 收口 schema + `reversal_contract` → **M2** |
+| DT-MD-08 | 转单规则 id / 消耗池 | ⚠ 24 条 YAML 目录真源已建 | ❌ 12 文件 28 处字面量；默认池表 15 keys 重复 | ⚠ 仅 seed 工具，无字面量扫描 | ✅ | 生成常量 + 删默认表 → **M2** |
+| DT-MD-09 | 审批对象与处理策略 | ⚠ YAML approval（31）+ 静态 handler 字典并存 | ❌ handler 映射与决策登记在代码 | ❌ 无派生覆盖门禁 | ❌ transfer_order 等对象特判 | 元数据派生 + 策略枚举 → **M3** |
+| DT-MD-10 | 单据确认/过账编排 | ❌ 双骨架（Lifecycle 9 步 / Confirmation 5 段）+ 13 自建 | ❌ 两套编排实现 | ❌ 无接入台账门禁 | ⚠ 服务内顺序重复 | 单骨架 + 只减台账 → **M4** |
+| DT-MD-11 | 业务不变量（守卫规则） | ❌ 74+55 文件代码/注释，无声明身份 | ⚠ 既有 guard/interceptor 各自运行 | ❌ 编目/影响面不覆盖 guard | ⚠ 服务内规则表 | `validation_guards` 登记 → **M5** |
+| DT-MD-12 | 状态机校验/派生内核 | ✅ states/transitions 元数据声明 | ❌ ≥6 处重复校验/派生/终态实现 | ❌ 无单测证明口径一致 | ⚠ platform_check 白名单 | 单一内核 + 全部委派 → **M0** |
+
+审视结论：12 项中仅 DT-MD-04（字段×状态矩阵）、DT-MD-06（action_runtime）基本通过；其余 10 项各有单源/解释器/门禁缺口，按 M0→M6 分批收口。每批完成必须回填 §10（commit + 验证证据）并把本表对应行改绿（✅ 或带审批的 ⚠ 基线）。
+
+---
+
+## 12. 文件级实施契约（细化）
+
+### 12.1 校验内核 `meta/core/state_machine_contract.py`
+
+```python
+@dataclass(frozen=True)
+class StateIssue:
+    rule_id: str      # DTBO-01/03/12
+    object: str
+    field: str        # 默认 'status'
+    severity: str     # error | warning
+    reason: str       # 机器码（见下）
+    message: str
+    fix_hint: str
+
+def validate(obj_id: str, raw_doc: Mapping[str, Any], *, strict: bool = True) -> list[StateIssue]: ...
+def derive_rule_edges(transitions: Sequence[Mapping[str, Any]]) -> list[dict]: ...
+def build_graph(obj_id: str, state_field: str = 'status') -> StateGraph: ...
+```
+
+- `StateIssue.reason` 受控词表（新增需改内核与门禁表）：`invalid_states_shape`、`invalid_transitions_shape`、`unknown_from_state`、`unknown_to_state`、`unknown_state_field`、`duplicate_transition_edge`、`duplicate_rule_edge`、`terminal_has_outgoing`、`missing_terminal_flag`、`action_ref_unknown`、`rule_edge_not_derivable`、`transition_edge_missing_in_rules`。
+- `StateGraph` 兼容现有属性（`states/transitions/editable_states` 与 legacy rules 回落视图）；`build_graph` 内部先 `validate`；无对象 id 判断。
+- 调用方改造清单（旧逻辑删除，全部委派）：
+
+| 文件/入口 | 旧职责（删/降级） | 新调用 |
+|---|---|---|
+| `meta/core/yaml_loader.py::_validate_state_declarations` | 仅校验 `rules.state_transition` 成员 | `state_machine_contract.validate`（覆盖 transitions + states） |
+| `meta/core/declaration_schema.py` 状态结构校验 | 自写字段类型/枚举检查 | `validate` 的结构校验分支 |
+| `meta/core/transition_engine.py::build_state_graph` | 自写成员/重复/终态检查 + 回落 | `contract.build_graph`（保留公开签名） |
+| `meta/tools/platform_check.py::_missing_edges/_state_transition_rules` | 自写派生还原/集合比较 | `contract.derive_rule_edges`；`EX-01` 仅作白名单登记 |
+| `meta/tools/transaction_meta_gate.py::_delegated_tbg01_issues` | 自写顶层 transitions 成员复核 | `contract.validate`（TBG-01 仍委派） |
+| `meta/core/rule_ids.py` action_ref 校验 | 自写动词/引用存在校验 | `contract.validate` 的 action 分支 |
+
+### 12.2 `meta/tools/domain_tx_bo_gate.py` 结构与算法
+
+```python
+RULES = ('DTBO-01', ..., 'DTBO-12')
+
+@dataclass
+class GateContext:
+    root: Path
+    strict: bool
+    changed_only: bool
+    schemas: Mapping[str, dict]        # schema_index: object_id -> raw YAML dict
+    config: GovernanceConfig           # domain_tx_bo_governance.yaml
+    baseline: BaselineStore            # domain_tx_bo_baselines.yaml
+    changed_files: tuple[str, ...]
+
+@dataclass
+class GateSpec:
+    rule_id: str
+    run: Callable[[GateContext], list[Issue]]
+    baseline_key: Callable[[Issue], str]
+    mutant: Callable[[Path], None]     # 仅测试调用：注入违规必须产出对应 issue
+```
+
+- CLI：`python -m meta.tools.domain_tx_bo_gate [--root .] [--check DTBO-01,...] [--strict] [--json [out|-]] [--base <git-ref>] [--changed-only] [--emit-baseline]`；退出码 `0` 通过、`1` issue、`2` 配置/环境错误。
+- 复用 `meta.governance.runtime`（issue dataclass/序列化/退出码）、`meta.governance.baseline`（只减校验/stale）、`meta.governance.schema_index`（唯一 YAML 加载入口）。
+- JSON 报告：`{version, tool, root, strict, checks:{DTBO-xx:{status,errors,warnings,baselines}}, summary:{errors,warnings,baselines,stale}, issues:[{rule_id,severity,object,field,file,message,fix_hint,baseline_key,owner,expires_on}]}`。
+- 配置加载校验：未知顶层键 → 退出 2；豁免/基线缺 `owner/reason/expires_on/approved_by/decision_ref` → 退出 2；`expires_on < today` → ERROR（strict 下同）；`--base` 对比每个 `(rule_id, baseline_key)` 计数，新增/扩大 → 退出 1；不再触发的基线项 → strict 下 ERROR。
+- 各规则 `run` 算法（全部无对象 id 字面量）：
+
+| 规则 | 输入 | 算法 | 主要 issue reason |
+|---|---|---|---|
+| DTBO-01 | schemas | 遍历全部含 transitions 或 legacy rules 的对象：`derive_rule_edges(transitions)` 与 legacy 边集合逐边比对；legacy-only 对象要求登记豁免；忽略展示字段差异 | `rule_edge_mismatch`、`legacy_rules_only`、`exempt_required` |
+| DTBO-02 | 代码 AST/文本 + 单测 | 断言 `state_machine_guard` 不再引用 `rules[state_transition]` 直读路径（AST Call/Attribute 扫描）；graph/guard 边集等式由单测参数化锁定 | `rules_first_branch_present`、`guard_graph_diverged` |
+| DTBO-03 | schemas | transitions 无 states、from/to ∉ states、terminal 标注（出边为空应有 terminal/closed 分类或豁免）、status 枚举与 states 不等 | `transitions_without_states`、`from_to_not_in_states`、`missing_terminal_flag`、`status_enum_mismatch` |
+| DTBO-04 | 代码 AST + 生成物 | 扫描 `meta/core,meta/services` 模块级 `*STATES*`/`*STATUS*` 常量全集（排除映射别名白名单）；`meta/generated/state_codes.py` 与 `sync_state_catalog` 重算一致 | `standalone_state_consts`、`state_codes_drift`、`allowlist_expired` |
+| DTBO-05 | schemas + 代码扫描 | 所有 `doc_effect.reversal` 对象具备完整档位字段（或 `orchestrator_only` 登记）；`reversal_profiles.py` 无 `REVERSAL_PROFILES` 字典字面量；两路径引用 `reversal_contract` | `reversal_profile_drift`、`reversal_literal_dict`、`reversal_reader_bypass` |
+| DTBO-06 | 规则目录 + 代码扫描 | `meta/generated/doc_flow_rules.py` 与 YAML 目录重算一致；`meta/services,meta/core` 无规则 id 字面量（排除读取层/生成物）；无 `_DEFAULT_POOLS_BY_SOURCE_BO` | `doc_flow_rules_drift`、`rule_id_literal`、`default_pools_table` |
+| DTBO-07 | schemas + config + 派生器 | 每个声明 approval 的对象 `build_handlers(obj)` 非空或登记 `decision_exemptions`；`approval_handlers.py` 无 dict 字面量映射；loader 无手写 decision 字典 | `approval_handler_underived`、`approval_static_registry`、`approval_exemption_required` |
+| DTBO-08 | 代码扫描 + config | 扫描自建 confirm/post 管线特征（`def confirm/post` + 手工状态写入）→ 必须已迁 lifecycle（无签名特征）或登记 `pending_services`；过期条目 ERROR | `pipeline_unregistered`、`pending_expired` |
+| DTBO-09 | schemas + 编目 + 代码扫描 | 每个 `validation_guards` 条目 handler 可 import 解析；`rule_catalog.json` 重算含 guard 条目；guard/interceptor 模块在登记或被 `modules_baseline` 覆盖 | `validation_guard_unresolved`、`guard_not_in_catalog`、`guard_module_unregistered` |
+| DTBO-10 | schemas + 归一模型 + 代码扫描 | 见 §12.8；AST 扫描 `field_write_guard.py` 不含 `_state_matches` 定义/直读 YAML 字段策略；新映射形态对象只减 | `field_policy_conflict`、`write_guard_private_evaluator`、`mapping_form_new` |
+| DTBO-11 | 代码扫描 + config | `document_confirmation` 仅调用 `DocumentLifecycleService`（AST import/call 约束），调用方白名单只减；禁止新增骨架类 | `confirmation_second_orchestrator`、`confirmation_caller_unregistered` |
+| DTBO-12 | 代码结构扫描 + 单测 | 校验/派生/终态判断符号仅允许出现在 `state_machine_contract.py`（AST 扫描旧关键函数/集合比较模式）；调用方须 import 内核 | `duplicated_state_validator`、`non_delegated_caller` |
+
+- 规则 mutant 自测（`domain_tx_bo_gate` 单测）：每规则至少 1 个负例 fixture（删除派生边、删 states、注入字面量 rule_id、加静态 handler、加冲突字段策略、加第二套确认编排、复制一份校验实现等），断言必 FAIL；并含 1 个正例（合法仓库快照）断言通过。
+
+### 12.3 `meta/tools/sync_transition_rules.py`
+
+- CLI：`--root .`、`--check` | `--write`、`--object <id>`（可重复）、`--json`；`--check` 不改文件，差异时退出 1。
+- 派生算法：`validate` → 取每个 `transition` 的 `state_field`（缺省 `document.state_field` 或 `status`）、`from`（`'*'` 展开为全部 states 或按现有语义保留）、`to`、`action`；输出 rule `id` 沿用现有 `rule_ids` 约定（`{object}:state_transition:{action}`，若已有同 action 规则则复用其 id），`name/ui_hints/triggers` 按 action 匹配保留；`action_ref` 缺省 `{object}:{action}` 并经 `rule_ids` 动词词表校验；不改变规则顺序以外业务语义。
+- `--check` 报告：`{object, missing:[], extra:[], edge_changed:[{action,expected,actual}], legacy_rules_only:bool}`；`--write` 后提示执行 `python -m meta.tools.rule_catalog --write`（编目随批重生，pre-commit 钩子校验）。
+
+### 12.4 `meta/tools/sync_state_catalog.py` 与生成物
+
+- CLI：`--root .`、`--check` | `--write` | `--write-codes`、`--object`、`--json`；`--write` 仅补缺失 states 条目与缺失 `terminal` 标记，不覆盖既有 `label/seq/category`；`--write-codes` 生成常量文件。
+- 候选来源：transitions/rules 的 from/to 并集 + `status` 字段默认值/枚举；`terminal` 候选=无出边（需域 owner 在评审中确认，不自动改既有 DDL/语义）。
+- `--check` 报告：`{object, missing_states:[], from_to_unknown:[], missing_terminal:[], status_enum_diff:{only_states, only_enum}}`。
+- 生成物 `meta/generated/state_codes.py`：头注释「由 sync_state_catalog --write-codes 生成，勿手改」；导出 `STATE_CODES: dict[str, tuple[str,...]]`、`TERMINAL_STATES: dict[str, tuple[str,...]]`、`states_of(obj_id) -> tuple[str,...]`；`domain_tx_bo_gate` DTBO-04 重算比对。
+
+### 12.5 `meta/core/reversal_contract.py`
+
+- API：`get_profile(object_id: str) -> dict | None`（返回与旧 `REVERSAL_PROFILES[obj]` 同形 dict：`mode/commitment/close_guard/reason_required/edges` 等）、`get_all_profiles() -> dict[str, dict]`、`requires_reason(object_id)`、`close_guard_enabled(object_id)`；无对象 id 硬编码。
+- schema 字段映射（新增字段均为可选增量，无 DDL 变化）：
+
+| 旧 `REVERSAL_PROFILES` 键 | 新 schema 路径（`doc_effect.reversal`） | 缺省 |
+|---|---|---|
+| `mode` | `mode`（`red_reverse|red_ink|counter`） | 现字典值逐对象迁入 |
+| `commitment` | `commitment`（`no_revert|release_remaining`） | 现字典值 |
+| `close_guard` | `close_guard`（bool） | 现字典值 |
+| `reason_required` | `reason_required`（bool） | 现字典值 |
+| `edges` | `edges: [{rule_id, source_bo}]` | 现字典值；rule_id 必须 ∈ 规则目录 |
+| — | `from_states/to_state/idempotent_states/order/create_document/write_audit_fields`（已有） | 不变 |
+
+- `reversal_profiles.py` 仅保留枚举（`REVERSAL_MODES` 等）与兼容 facade：`REVERSAL_PROFILES` 不再有字典字面量（若需保留名称，定义为 `__getattr__`/惰性 `get_all_profiles()` 视图）；`reversal_orchestrator.reverse_document/reverse_document_edges/execute` 与 `doc_flow_reversal` 统一读 `reversal_contract`。
+- 8 个 schema-only 对象（`delivery/grir_accrual_run/rebate_*/receipt_line/retail_returns/retail_transactions`）：若仍走 orchestrator 路径，在 `domain_tx_bo_governance.yaml reversal.orchestrator_only` 登记；否则补齐档位字段。
+
+### 12.6 `meta/tools/doc_flow_rule_catalog.py` 与生成物
+
+- CLI：`--root .`、`--check` | `--write`、`--json`；输入复用 `meta.core.doc_conversion_contract.load_declared_rule_catalog`（唯一加载器），输出 `meta/generated/doc_flow_rules.py`。
+- 生成物 API：`RULE_IDS: frozenset[str]`、`get_rule(rule_id) -> dict`（不存在抛 `KeyError`/`ValueError`）、每规则 `RULE_ID_<UPPER_SNAKE>` 常量；头注释生成标记；`DTBO-06` 重算 digest 比对。
+- 服务层字面量清零映射（示例）：`shipment_service.DOC_FLOW_RULE_ID = RULE_ID_SHIPMENT_LINE_TO_ISSUE_TXN`；`inventory_issue_service`、`transfer_order_service`、`freight_order_service`、`transfer_order_from_allocation`、契约/订单守卫与拦截器、`doc_flow_reconcile`、`reversal_profiles` 同理；schema `doc_flow.pools`/`edges` 中的 rule_id 字符串属元数据，由 `doc_flow_rule_catalog --check` 校验成员存在。
+- 删除 `doc_flow_schema._DEFAULT_POOLS_BY_SOURCE_BO`；`doc_flow_registry.get_pools()` 对未声明对象返回 `[]`（fail-closed），并更新既有默认池断言测试。
+
+### 12.7 `meta/core/approval_handlers_factory.py`
+
+- API：`build_handlers(object_id: str) -> HandlerPair | None`、`derive_submit_spec(object_id) -> SubmitSpec | None`、`derive_withdraw_spec(object_id) -> WithdrawSpec | None`；`approval_handlers.py` 仅组合导出（`SUBMIT_HANDLERS`/`WITHDRAW_HANDLERS` 兼容视图由 factory 惰性生成，不再是字面量字典）。
+- 派生算法：
+  1. 读 `approval_meta_loader` 的 `approval` 元数据；无 → `None`；
+  2. submit：`approval.submit.action`（缺省 `submit`）在对象 `action_runtime`/`transitions` 中存在 → 动作型；否则 `crud_update status=submitted`；`approval_meta_loader` 删除手工 decision 字典，改 `decision_exemption(object_id, decision)` 查询 `approval.exemption` 或治理配置；
+  3. withdraw：`approval.withdraw.strategy` 缺省 `status_revert`（`target` 缺省 `draft`）；`transfer_order` 等特殊策略以枚举名注册在 factory 的策略映射（按 strategy 名分派，不按对象 id 分支），在对象 YAML 显式声明 `approval.withdraw.strategy: transfer_order`；
+  4. 解析结果写进 `approval_meta_loader` 的缓存；所有 31 个 approval 对象必须可派生或命中 `approval.decision_exemptions`。
+- 行为等价基线：以现有 `WITHDRAW_HANDLERS`/`SUBMIT_HANDLERS` 6/8 类型为旧快照，`test_approval_handlers_factory.py` 逐对象断言派生结果与旧处理器同语义（提交状态、撤回目标状态、幂等、回读校验）。
+
+### 12.8 DTBO-10 交叉一致性算法
+
+```python
+def check_field_policy_consistency(ctx):
+    for obj_id, raw in ctx.schemas.items():
+        decls = normalize_field_policies(raw)          # field_policy_model 唯一归一入口
+        states = state_machine_contract.build_graph(obj_id).states or [None]
+        for state in states:
+            by_field = defaultdict(list)               # field -> [(mechanism, effect)]
+            for d in decls:
+                if not state_matches(d.when, state): continue
+                for f in expand_fields(d):             # fields 或 freeze_all_except 展开 ∪ except
+                    by_field[f].append((d.source_mechanism, d.effect, d.rule_key))
+            for field, entries in by_field.items():
+                restricting = [e for e in entries if e.effect in ('readonly', 'forbidden', 'frozen')]
+                allowing = [e for e in entries if e.effect in ('editable', 'allow_except')]
+                if restricting and allowing and not has_override(ctx, obj_id, field, state, entries):
+                    yield Issue(rule_id='DTBO-10', object=obj_id, field=field,
+                                reason='field_policy_conflict', kind='readonly_vs_allowing', entries=entries)
+```
+
+- 归一模型 `NormalizedFieldPolicy` 增加 `source_mechanism`（`state_field_policies|field_policies|field_freezes`）与 `rule_key`（`id` 或 `<field>`）；`expand_fields` 对 `freeze_all_except=true` 展开为「对象全部字段 ∪ except 白名单」并按「除 except 外全部受限」语义记录（`allow_except` 仅豁免 except 字段）；该语义与 `field_freeze.assert_unlocked` 一致。
+- override 查询：`domain_tx_bo_governance.yaml field_policies.overrides[]` 条目 `{object, field, state, allow: [mechanism], reason, owner, expires_on, approved_by, decision_ref}`；命中则降级 warning 并带台账字段输出。
+- `receipt.yaml` 作为固定 fixture：posted 态下 `field_policies.receipt_posted_readonly`（含 `actual_arrival_date`）与 `field_freezes.receipt_posted_immutable.except`（含 `actual_arrival_date`）必须由 §9#10 裁定后通过。
+- 新映射形态拦截：若 `field_policies` 为映射且对象不在 `legacy_mapping_objects` → ERROR `mapping_form_new`；`when.state` 不在 states → `unknown_state`（复用内核）。
+
+### 12.9 `validation_guards` 模型与接入文件清单
+
+| 文件 | 改动 |
+|---|---|
+| `meta/core/models.py` | 新增 `ValidationGuardDef(id, type, handler, trigger, severity, message)`；`MetaObject.validation_guards: list[ValidationGuardDef] = field(default_factory=list)` |
+| `meta/core/yaml_loader.py` | 解析顶层 `validation_guards`（对象反序列化），委托 `state_machine_contract` 校验 `trigger` 词表；若改动派生/缓存逻辑须同步 bump `_DIR_CACHE_VERSION` |
+| `meta/core/declaration_schema.py` | 顶层允许键 + 子字段类型/必填校验；`handler` 形如 `module:callable` |
+| `meta/core/rule_ids.py` | `RULE_KINDS` 增加 `guard`；ID 生成 `<object>:guard:<slug>`；重生成 `.rule_ids_snapshot.json` |
+| `meta/core/rule_catalog.py` | 收集 `validation_guards` 条目、handler 为 consumer、关联测试为 tests；重生成 `rule_catalog.json` |
+| `meta/core/rule_impact.py`（若存在） | guard 符号进入影响面索引 |
+| `meta/tools/domain_tx_bo_gate.py` | DTBO-09 规则（见 §12.2 表）；mutant：删除条目 handler → FAIL |
+| `meta/config/domain_tx_bo_governance.yaml` | `guards.modules_baseline` 初始化（存量 129 模块进基线，试点模块移出） |
+
+### 12.10 分批实施交接清单（每批固定动作）
+
+1. **准备**：`git worktree add ../dtbo-mN-worktree -b agent/dtbo-mN`；读本 spec §0 + 对应 M 段 + §12 契约；不改主工作树。
+2. **实施**：先写/改 fixture 与等价测试（旧行为快照），再改实现；所有新声明/豁免写治理配置（带审批字段），不写测试白名单常量。
+3. **验证（worktree，`$env:TEST_PROJECT_ROOT=<wt>`）**：目标测试 `python d:\filework\test.py --file <paths>`；`python -m meta.tools.domain_tx_bo_gate --strict --check DTBO-xx`；`metadata_gate --steps domain_tx_bo_gate,transaction_meta_gate,declaration_gate,identity_contract`；`sync_schema --check --against snapshot --tracked-only`；`rule_catalog --check`（若生成物/规则变化则先 `--write` 随批提交）。
+4. **提交/合入**：conventional commit；pre-commit 全绿（`rule_catalog`/`dp`/UI 视图钩子）；`git -C D:/filework/excel-to-diagram merge --ff-only agent/dtbo-mN`；记录 `git log --oneline -1` 新 hash。
+5. **回填**：更新本 spec §10 行（commit + 验证摘要 + 基线数量前后值）与 §11 对应 `DT-MD-xx` 状态；更新 `docs/specs/INDEX.md`（由钩子自动生成）；清理 worktree/分支（`git worktree remove --force` + `git branch -d`）。
+6. **禁止**：本批顺带改业务语义/过账/库存/财务/审批策略；跨批混合提交；放宽基线或新增无到期豁免；跳过 §7.2 全量验收。
+
+
 
