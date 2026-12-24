@@ -56,6 +56,8 @@ TABLE_PROFILE_SQL = """CREATE TABLE IF NOT EXISTS store_profiles (
     default_rate_table_id INTEGER,
     default_tax_classification_id INTEGER,
     status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'closed')),
+    return_window_days INTEGER NOT NULL DEFAULT 0,
+    price_adjust_window_days INTEGER NOT NULL DEFAULT 0,
     tenant_id INTEGER NOT NULL DEFAULT 1,
     uid TEXT(40),
     UNIQUE (tenant_id, location_id),

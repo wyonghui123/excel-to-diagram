@@ -271,6 +271,44 @@ fields:
     nullable: true
     semantics:
       meaning: 发出库位 / 地点
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 发出库位
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 库位编码
+            width: 160
+          - field: name
+            label: 库位名称
+            width: 220
+          - field: location_type
+            label: 类型
+            width: 100
+    ui:
+      widget: select
+      relation: location
+      multiple: false
 
   - id: to_party_id
     name: 接收方
@@ -288,6 +326,44 @@ fields:
     nullable: true
     semantics:
       meaning: 接收库位 / 地点
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 接收库位
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 库位编码
+            width: 160
+          - field: name
+            label: 库位名称
+            width: 220
+          - field: location_type
+            label: 类型
+            width: 100
+    ui:
+      widget: select
+      relation: location
+      multiple: false
 
   - id: to_address_text
     name: 收货地址
@@ -684,6 +760,44 @@ fields:
     nullable: true
     semantics:
       meaning: transit_mode=inventory 时的虚拟在途库位
+      display:
+        type: association
+        target_type: location
+        display_field: name
+      filterable: true
+      filter_type: relation
+      filter_label: 在途库位
+      filter_scope: local
+    value_help:
+      source:
+        type: bo
+        target_bo: location
+        value_field: id
+        display_field: name
+        code_field: code
+        apply_target_permissions: true
+      behavior:
+        multiple: false
+        validation: true
+        binding_strength: strict
+        min_search_length: 0
+      presentation:
+        result_type: dialog
+        display_format: "{code} {name}"
+        columns:
+          - field: code
+            label: 库位编码
+            width: 160
+          - field: name
+            label: 库位名称
+            width: 220
+          - field: location_type
+            label: 类型
+            width: 100
+    ui:
+      widget: select
+      relation: location
+      multiple: false
 
   - id: transit_org_id
     name: 在途组织
@@ -877,13 +991,16 @@ ui_view_config:
       - title: 运输信息
         columns:
           - fields: [carrier_id, carrier_name, tracking_no, waybill_no]
+      - title: 地点信息
+        columns:
+          - fields: [from_location_id, to_location_id, transit_location_id]
   # [K10e 2026-11-20] 来源对象反向「相关案例」：交付单作为来源时反查 cases。
   detail:
     facets:
       - title: 运输信息
         id: delivery_transport
         type: fieldGroup
-        fields: [carrier_id, carrier_name, tracking_no, waybill_no]
+        fields: [carrier_id, carrier_name, tracking_no, waybill_no, from_location_id, to_location_id, transit_location_id]
     related_cases:
       enabled: true
       label: 相关案例
