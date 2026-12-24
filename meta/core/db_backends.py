@@ -2284,6 +2284,18 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/scheduled/test_scheduled_task_handlers.py',
         'meta/tests/service/task/test_task_ledger_migrate_all.py',
         'meta/tests/service/sales/test_sales_order_line_all.py',
+        # P2 第九十四批 纳入（11）
+        'meta/tests/service/tenant/test_enrichment_engine_tenant.py',
+        'meta/tests/declaration/test_state_machine_contract.py',
+        'meta/tests/declaration/test_state_machine_single_source.py',
+        'meta/tests/declaration/test_org_scope_declarations.py',
+        'meta/tests/service/asset/test_asset_warranty_retire_hint.py',
+        'meta/tests/architecture/test_state_transition_parity.py',
+        'meta/tests/declaration/test_ssot_lint.py',
+        'meta/tests/declaration/test_org_relation_alignment.py',
+        'meta/tests/service/tenant/test_tenant_blindspots.py',
+        'meta/tests/service/migration/test_migration_data_adapter.py',
+        'meta/tests/service/import/test_import_behavior_lock.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -14663,6 +14675,16 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/service/sales/test_sales_order_line_all.py::TestMigration::test_missing_table_returns_false',
         'reason': '用例以临时 .db 文件调用遗留迁移 v143 的 migrate/verify（SQLite 文件路径契约），SQLite 文件专有',
         'removal_phase': 'P2/M3：v143 迁移用例改走后端无关迁移入口后移除',
+    },
+    {
+        'test': 'meta/tests/declaration/test_org_relation_alignment.py::test_parity_executor_metadata_driven_and_threshold',
+        'reason': 'org_relation_contract.execute_parity 以 sqlite3 直连 db_path 文件执行 parity SQL（生产 lint 路径 SQLite 专有）',
+        'removal_phase': 'P2/M3：execute_parity 改为经当前后端数据源执行后移除',
+    },
+    {
+        'test': 'meta/tests/declaration/test_ssot_lint.py',
+        'reason': 'ssot_lint 执行期以 sqlite3 只读直连 meta/architecture.db 读取审计数据（生产 lint 路径 SQLite 专有）',
+        'removal_phase': 'P2/M3：ssot_lint 改经当前后端数据源读取后移除',
     },
 )
 

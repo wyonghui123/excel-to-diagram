@@ -253,6 +253,12 @@ def test_relation_target_exists_discriminator_branch_isolated():
     class _DS:
         dialect = 'sqlite'
 
+        def execute(self, sql, params=None):
+            if str(sql).startswith('PRAGMA table_info') or 'information_schema.columns' in str(sql):
+                return types.SimpleNamespace(
+                    fetchall=lambda: [(0, 'tenant_id', 'INTEGER', 1, None, 0)])
+            raise AssertionError('unexpected sql: %s' % sql)
+
         def query(self, sql, params=()):
             text = str(sql)
             values = list(params or ())
