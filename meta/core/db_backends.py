@@ -2370,6 +2370,20 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/migrations/test_v693_task_kind_cleanup.py',
         'meta/tests/service/rule/test_decision_config_publish.py',
         'meta/tests/declaration/test_confirmation_delegation.py',
+        # P2 第一百零一批（13）
+        'meta/tests/migrations/test_migration_idempotency_matrix.py',
+        'meta/tests/migrations/test_billing_plan_migration_v478.py',
+        'meta/tests/service/print/test_print_template_all.py',
+        'meta/tests/service/work/test_mes_execution_followup.py',
+        'meta/tests/service/inventory/test_inventory_issue_service.py',
+        'meta/tests/service/sales/test_sales_order_header_snapshot.py',
+        'meta/tests/test_masterdata_wms_followup.py',
+        'meta/tests/service/migration/test_migration_v23x_all.py',
+        'meta/tests/service/migration/test_migration_v243_v248_all.py',
+        'meta/tests/service/migration/test_migration_v300s_all.py',
+        'meta/tests/service/project/test_project_p1.py',
+        'meta/tests/service/doc_flow/test_doc_flow.py',
+        'meta/tests/api/test_rule_simulate_api.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15067,6 +15081,71 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/service/rule/test_decision_config_publish.py',
         'reason': '整文件以临时 SQLite 文件 + PRAGMA 建库验证决策配置草稿/发布流程',
         'removal_phase': 'P2/M3：改走 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_migration_idempotency_matrix.py',
+        'reason': '整文件以 sqlite3.connect 直连临时库对 v494/v547/v548 等迁移做幂等矩阵验证（SQLite 专有 DDL/PRAGMA 语义）',
+        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_billing_plan_migration_v478.py',
+        'reason': '整文件以 sqlite3.connect + schema_subset.create_tables 构建 SQLite 临时库验证 v478 计费计划迁移（SQLite 专有 DDL 语义）',
+        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
+    },
+    {
+        'test': 'meta/tests/service/print/test_print_template_all.py',
+        'reason': "整文件经 copy_sqlite_file 复制打印模板库并 get_data_source('sqlite') 直连验证打印模板渲染（SQLite 文件模板夹具）",
+        'removal_phase': 'P2/M3：模板库/provider 后端无关化后移除',
+    },
+    {
+        'test': 'meta/tests/service/work/test_mes_execution_followup.py',
+        'reason': "整文件以 sqlite3.connect(':memory:') 手写 MES 报工/入库/发运链路 DDL 验证履约跟进（SQLite 专有内存库夹具）",
+        'removal_phase': 'P2/M3：改用 make_ds + 后端无关 DDL 子集后移除',
+    },
+    {
+        'test': 'meta/tests/service/inventory/test_inventory_issue_service.py',
+        'reason': '整文件以 sqlite3.connect 直连临时库并配合模板库验证领料出库资产卡/回滚（SQLite 文件模板夹具）',
+        'removal_phase': 'P2/M3：改用 db fixture / make_ds 后移除',
+    },
+    {
+        'test': 'meta/tests/service/sales/test_sales_order_header_snapshot.py',
+        'reason': '整文件以 sqlite3.connect + copy_sqlite_file 模板库验证销售订单头快照/区域/联系人逻辑（SQLite 文件模板夹具）',
+        'removal_phase': 'P2/M3：模板库/provider 后端无关化后移除',
+    },
+    {
+        'test': 'meta/tests/test_masterdata_wms_followup.py',
+        'reason': "整文件以 sqlite3.connect(':memory:')/临时文件手写 WMS 主数据跟进链路 DDL（SQLite 专有内存库夹具）",
+        'removal_phase': 'P2/M3：改用 make_ds + 后端无关 DDL 子集后移除',
+    },
+    {
+        'test': 'meta/tests/service/migration/test_migration_v23x_all.py',
+        'reason': '整文件以 sqlite3.connect 直连临时库验证 v23x 系列迁移（SQLite 专有 DDL/PRAGMA 语义）',
+        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
+    },
+    {
+        'test': 'meta/tests/service/migration/test_migration_v243_v248_all.py',
+        'reason': '整文件以 sqlite3.connect 直连临时库验证 v243-v248 系列迁移（SQLite 专有 DDL/PRAGMA 语义）',
+        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
+    },
+    {
+        'test': 'meta/tests/service/migration/test_migration_v300s_all.py',
+        'reason': '整文件以 sqlite3.connect 直连临时库验证 v300s 系列迁移（SQLite 专有 DDL/PRAGMA 语义）',
+        'removal_phase': 'P2/M3：迁移用例改走 make_ds/current_backend 后移除',
+    },
+    {
+        'test': 'meta/tests/service/project/test_project_p1.py',
+        'reason': '整文件以 sqlite3.connect + copy_sqlite_file 模板库验证项目 P1 总览/菜单/类型种子迁移（SQLite 文件模板夹具）',
+        'removal_phase': 'P2/M3：模板库/provider 后端无关化后移除',
+    },
+    {
+        'test': 'meta/tests/service/doc_flow/test_doc_flow.py',
+        'reason': "整文件以 get_data_source('sqlite') 构建 biz/platform 双临时库并对 doc_flow_edges 执行 PRAGMA 断言（SQLite 专有连接与 PRAGMA）",
+        'removal_phase': 'P2/M3：改用 db fixture / 后端无关 DDL 后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_rule_simulate_api.py',
+        'reason': "整文件以 sqlite3.connect 直连元数据库/临时库 + get_data_source('sqlite') 验证规则模拟 API（SQLite 专有直连夹具）",
+        'removal_phase': 'P2/M3：改用 app_client + 后端无关数据源后移除',
     },
 )
 

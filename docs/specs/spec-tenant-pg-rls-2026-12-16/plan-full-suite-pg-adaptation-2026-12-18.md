@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1646** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1659** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选、批 99 新增 11 个候选、批 100 新增 12 个候选、批 101 新增 13 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1414,6 +1414,30 @@
   - SQLite（分组可信 JSON）：8 个 `migrations/` 文件合跑 **26 passed / 0 failed / 0 error**（48s，trusted）+ 剩余 4 文件合跑 **16 passed / 0 skipped / 0 failed / 0 error**（280.3s，trusted）；合计 **42 passed / 0 failed**。
   - `lint_tests.py --changed`：high=0 / medium=0 通过。
 
+### P2 第一百零一批（2026-12-25）：迁移链/模板库/内存库 SQLite 直连套件整文件登记（13 文件闭环）
+
+- **环境与性能**：worktree `d:/filework/p2b101-worktree`（分支 `p2b101-main`，基于 main `b829a63b`）、PG 槽位 14/端口 3034；SQLite 端口 3051–3059，每端口复制 main `test_temp/base_test.db` 独立库副本（`arch_<port>.db`），8 个基线分组并发 ≤2。候选池：全量扫描剩余 155 个 SQLite 耦合候选（其中 87 个未在历史批次章节提及），本批从分组基线中筛出 13 个目标文件；所选文件均不依赖 `platform_migrated_seed` 冷建。
+- **根因聚类与处置**：
+  1. **迁移链/幂等矩阵（5 文件整文件 sqlite-only 登记）**：`migrations/test_migration_idempotency_matrix.py`、`migrations/test_billing_plan_migration_v478.py` 与 `service/migration/test_migration_v23x_all.py`、`service/migration/test_migration_v243_v248_all.py`、`service/migration/test_migration_v300s_all.py` 均以 `sqlite3.connect` 直连临时库（部分配合 `schema_subset.create_tables`）验证迁移链/幂等/回滚与 SQLite 专有 DDL/PRAGMA 语义；PG 运行时守卫禁止 `sqlite3`，整文件登记 sqlite-only。
+  2. **`copy_sqlite_file` 模板库夹具（4 文件整文件登记）**：`service/print/test_print_template_all.py`、`service/inventory/test_inventory_issue_service.py`、`service/sales/test_sales_order_header_snapshot.py`、`service/project/test_project_p1.py` 通过复制固定 SQLite 模板/种子库并以 `get_data_source('sqlite')` 直连验证打印模板渲染、领料出库资产卡/回滚、销售订单头快照与项目 P1 总览，登记 sqlite-only。
+  3. **`:memory:` 手写 DDL 链路（2 文件整文件登记）**：`service/work/test_mes_execution_followup.py`、`test_masterdata_wms_followup.py` 以 `sqlite3.connect(':memory:')`/临时文件手写 MES 报工-入库-发运跟进链路与 WMS 主数据跟进链路 DDL，登记 sqlite-only。
+  4. **双临时库 + PRAGMA（1 文件整文件登记）**：`service/doc_flow/test_doc_flow.py` 以 `get_data_source('sqlite')` 构建 biz/platform 双临时库并对 `doc_flow_edges` 执行 PRAGMA/断言，登记 sqlite-only。
+  5. **sqlite3 + app 混合夹具（1 文件整文件登记）**：`api/test_rule_simulate_api.py` 以 `sqlite3.connect` 直连元数据/临时库叠加 `get_data_source('sqlite')` 验证规则模拟 API，登记 sqlite-only。
+- **纳入（13）**：`meta/tests/migrations/test_migration_idempotency_matrix.py`、`meta/tests/migrations/test_billing_plan_migration_v478.py`、`meta/tests/service/print/test_print_template_all.py`、`meta/tests/service/work/test_mes_execution_followup.py`、`meta/tests/service/inventory/test_inventory_issue_service.py`、`meta/tests/service/sales/test_sales_order_header_snapshot.py`、`meta/tests/test_masterdata_wms_followup.py`、`meta/tests/service/migration/test_migration_v23x_all.py`、`meta/tests/service/migration/test_migration_v243_v248_all.py`、`meta/tests/service/migration/test_migration_v300s_all.py`、`meta/tests/service/project/test_project_p1.py`、`meta/tests/service/doc_flow/test_doc_flow.py`、`meta/tests/api/test_rule_simulate_api.py`；白名单唯一数 1646 → **1659**；`SQLITE_ONLY_TESTS` 新增 13 条整文件登记（2359 → **2372**）。本批无纯逻辑双绿文件，PG 侧 13 文件全部由整文件 marker 显式 skip。
+- **试跑淘汰（主要分类，均为 SQLite 基线红/错误或既有漂移，不重试）**：
+  - A 组：`service/customer/test_customer_consignment_schema.py`（1 红 `assert None == 'CCC'`）、`service/vendor/test_vendor_invoice_freight_match_p2e.py`（4 红 `no such table: main.parties`）、`tools/test_masterdata_relation_lint.py`（1 红守卫断言）、`service/migration/test_migration_profile_all.py`（3 红 TARGET_DRIFT / `['version_id','code'] == ['code']`）。
+  - B 组：`service/association/test_association_audit.py`（6 红 `no such table: org_members/users`）、`service/supplier/test_supplier_negotiation_all.py`（1 红 `no such column: stage_no`）。
+  - D1 组：`service/demand/test_demand_trace_graph.py`（1 红 `no such table: doc_flow_edges`）、`service/foundation/test_foundation_status_wiring.py`（19 红/错 `CHECK constraint failed: org_kind IN (...)`）、`service/resource/test_resource_domain_p2b_schema.py`（2 红）。
+  - D2 组：`migrations/test_vendor_invoice_migrations.py`（4 红）。
+  - E1 组：`omni/test_omni_after_sale_service.py`（1 红）、`service/supplier/test_supplier_award_all.py`（14 红）、`test_layering_contract.py`（8 红）、`tools/test_transaction_ops_check.py`（2 红）。
+  - E2 组：`hu/test_hu_schema_all.py`（1 红）、`service/migration/test_migrations_contracts.py`（4 红）。
+  - F1 组：`inventory/test_inventory_schema.py`（1 红 `assert 'fact' == 'master_data'`）。
+  - F2 组：`shipment/test_shipment_return_doc_flow.py`（1 红 `assert '1' == 1` 类型归一）、`tax/test_tax_wave0.py`（3 红 `no such table: menus/permissions`）。
+- **验证**：
+  - PG（13 文件合跑，槽 14/端口 3034，480s 墙钟）：**0 passed / 317 skipped / 0 failed / 0 error**（171s，exit 0，trusted；317 skipped = 13 个整文件 sqlite-only 登记的全部用例）。
+  - SQLite（8 个可信分组 JSON，并发 ≤2）：sqA 42T/33P/9F、sqB 18T/11P/7F、sqD1 147T/125P/4F/18E、sqD2 112T/108P/4F、sqE1 71T/46P/23F/2S、sqE2 118T/113P/1F/4S、sqF1 87T/86P/1F、sqF2 97T/93P/3F/1S；13 个纳入文件在各分组中均 0 failed/0 error。对 8 份 UTF-16 分组日志解析全部 `FAILED/ERROR` 节点文件做集合核对，13 个目标文件零命中，红/错节点全部归属上文淘汰文件（另尝试 13 文件单组合跑，127 passed / 0 failed 后撞 480s 墙钟超时、trusted=false，仅作参考，不纳入证据）。
+  - `lint_tests.py --changed`：本批仅改 `meta/core/db_backends.py` 与计划文档（无变更测试文件），扫描 0 文件，high=0 / medium=0 / low=0。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1521,3 +1545,4 @@
 | 2026-12-25 | P2 第九十八批 | 纯逻辑守卫/字段策略单源 8 文件零 DB 直接双绿（避开 PG `db` 克隆 ~15–40s/例成本）；`SQLITE_ONLY_TESTS` 新增 4 个整文件（迁移漂移快照 + extraction 三文件模板库 sqlite3 直连）；12 文件双绿纳入（1611 → 1623），PG 161P101S / SQLite 261P1S，见 §11 |
 | 2026-12-25 | P2 第九十九批 | PTOM 新架构守卫 1 文件双绿 + 2 个 PTOM 单测硬编码 sqlite 登记；rebate/org/task-sla/routing/doc-flow 两件套/product 导入导出/self-service API 共 8 个自包含 SQLite 套件整文件登记；11 文件纳入（1623 → 1634），PG 11P364S / SQLite 369P6S（逐文件可信），见 §11 |
 | 2026-12-25 | P2 第一百批 | 根因聚类：`migrations/` 10 个迁移幂等/回滚文件 + `service/rule/test_decision_config_publish.py` 整文件登记 `SQLITE_ONLY_TESTS`（11 条，sqlite3 直连临时库/PRAGMA 建库），`declaration/test_confirmation_delegation.py` 纯声明守卫 PG+SQLite 双绿；12 文件纳入（1634 → 1646），PG 6P36S / SQLite 42P（分组可信），见 §11 |
+| 2026-12-25 | P2 第一百零一批 | 根因聚类：迁移链/幂等矩阵 5 文件（idempotency_matrix、billing_plan_v478、v23x/v243-v248/v300s 系列）+ copy_sqlite_file 模板库 4 文件（print/inventory_issue/sales_header/project_p1）+ `:memory:` 手写 DDL 2 文件（mes_execution/masterdata_wms）+ 双库 PRAGMA doc_flow + sqlite3/app 混合 rule_simulate_api，共 13 文件整文件登记 `SQLITE_ONLY_TESTS`（2359 → 2372）；13 文件纳入白名单（1646 → 1659），PG 0P317S / 0F0E（171s trusted），SQLite 8 分组可信基线且日志核对目标文件 0 红，见 §11 |
