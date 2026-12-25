@@ -1,11 +1,12 @@
 # docs/specs 索引
 
 > **由 `scripts/gen_specs_index.py` 生成，请勿手工编辑。**
-> 共 648 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
+> 共 649 篇 / 45 个分组；日期取自最近一次提交（不可用时退回文件 mtime），行数取自当前文件，状态取自正文「状态：」行。
 > 校验：`python scripts/gen_specs_index.py --check`（不一致时重新生成即可）。
 
-## （根目录） (513)
+## （根目录） (514)
 
+- [平台流程/任务/案例/事件对象模型单一事实规格（PTOM，v1，2026-12-24）](spec-platform-task-case-workflow-model-2026-12-24.md) · 1191 行 · 2026-12-25
 - [领域事务/业务流程级 BO 层单一事实收口规格（DTBO，v1，2026-12-24）](spec-domain-transaction-bo-ssot-2026-12-24.md) · 705 行 · 2026-12-25
 - [Spec：租户防线通用化到全部 BO 类型 + 身份声明单一事实审视](spec-tenant-bo-generalization-2026-12-24.md) · 774 行 · 2026-12-24
 - [Spec：租户旧防线失效收口（应用层隔离强硬化）](spec-tenant-defense-hardening-2026-12-23.md) · 223 行 · 2026-12-23

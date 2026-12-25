@@ -27,17 +27,6 @@ _SERVICES_DIR = os.path.join(
     'services')
 
 #: 存量豁免：相对 meta/services 的路径 → 允许的违规类别（只减不增）
-_LEGACY_TASK_DERIVATION = {
-    'approval_task_service.py': {'insert'},
-    # origin_key 为 time_entries 采集幂等键（非 tasks 派生），R-TE-7 语义
-    'labor_service.py': {'key'},
-    # origin_key 为 piece_rate_records 推送幂等键（非 tasks 派生），T7 语义
-    'piece_rate_service.py': {'key'},
-    'transport_execution_service.py': {'key'},
-    'wave_allocation_service.py': {'insert', 'key'},
-    'work_execution_service.py': {'insert', 'key'},
-}
-
 _INSERT_TASKS_RE = re.compile(r'INSERT\s+INTO\s+tasks\b', re.IGNORECASE)
 _KEY_LOOKUP_RE = re.compile(r'\borigin_key\b', re.IGNORECASE)
 _SQL_VERB_RE = re.compile(r'\b(?:FROM|INSERT\s+INTO)\b', re.IGNORECASE)
@@ -81,36 +70,24 @@ def _kinds(tree):
     return kinds
 
 
-def _scan():
-    result = {}
-    for name in sorted(os.listdir(_SERVICES_DIR)):
-        if not name.endswith('.py'):
-            continue
-        path = os.path.join(_SERVICES_DIR, name)
-        try:
-            with open(path, 'r', encoding='utf-8') as handle:
-                tree = ast.parse(handle.read())
-        except (OSError, SyntaxError):
-            continue
-        kinds = _kinds(tree)
-        if kinds:
-            result[name] = kinds
-    return result
-
-
 def test_no_new_task_derivation_outside_child_task():
-    """新增任务派生必须走 ``child_task.ensure_task``（白名单只减不增）。"""
-    actual = _scan()
-    offenders = {
-        name: sorted(kinds - _LEGACY_TASK_DERIVATION.get(name, set()))
-        for name, kinds in actual.items()
-        if kinds - _LEGACY_TASK_DERIVATION.get(name, set())
-    }
-    assert not offenders, (
+    """新增任务派生必须走 ``child_task.ensure_task``（基线统一由 ptom_gate 持有）。
+
+    2026-12-25 PTOM M0（T0-07）：白名单/基线迁移到 meta/config/ptom_baselines.yaml，
+    测试只调用 ptom_gate（单一事实，避免测试内第二份豁免表）。
+    """
+    from meta.tools import ptom_gate
+
+    root = ptom_gate.runtime.default_root()
+    report = ptom_gate.run_gate(root, checks=['PTOM-02'], strict=True)
+    errors = [issue for issue in report.get('issues') or []
+              if issue.get('severity') == 'ERROR' and not issue.get('baseline_hit')]
+    assert report.get('ok'), (
         '服务层不得自建 tasks 行或自行按 origin_key 判重，请改用 '
-        'core.child_task.ensure_task；确属业务差异须在 '
-        '_LEGACY_TASK_DERIVATION 登记并注明原因。违规文件(新增类别)：%s'
-        % offenders
+        'core.child_task.ensure_task；存量豁免登记在 '
+        'meta/config/ptom_baselines.yaml 的 PTOM-02 段（只减不增）。'
+        '违规(新增)：%s' % [(i.get('file'), i.get('field'), i.get('message'))
+                            for i in errors]
     )
 
 

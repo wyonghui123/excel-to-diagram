@@ -225,7 +225,7 @@ fields:
     db_column: task_kind
     nullable: true
     max_length: 40
-    description: 作业动作；空 = 非作业类任务（审批/自动化）。43 值受控枚举（含全渠道门店/电商渠道任务）
+    description: 作业动作；空 = 非作业类任务（审批/自动化）。受控枚举（值域见 enum_values；含全渠道门店/电商渠道任务；新增须经 task_kind 分桶治理）
     enum_values:
       - value: wms_pick
         label: 拣货

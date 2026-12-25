@@ -1,0 +1,1191 @@
+# 平台流程/任务/案例/事件对象模型单一事实规格（PTOM，v1，2026-12-24）
+
+> 状态：**已细化，待评审实施**（基线 main `7f09f069`，2026-12-24）
+> 性质：把平台「流程 / 任务 / 步骤 / 派工包 / 案例 / 审批 / 事件」这一层的对象边界、命名、单一事实与入口收敛细化为可实施、可守卫的分批规格。
+> 边界：**不新增业务表、不新增 DDL、不改库存/财务过账、不改任务执行语义与审批决策语义**；只做对象归属收敛、术语统一、入口收口、注册表/守卫/测试补齐。涉及字段/枚举变更的批次单独立项并附 migration。
+> 关联：
+> - [spec-platform-layering-execution-kernel-2026-12-01.md](spec-platform-layering-execution-kernel-2026-12-01.md)（L0–L5 分层 + FR-004 任务表白名单 + FR-008 作业内核）
+> - [spec-approval-workflow-2026-11-15.md](spec-approval-workflow-2026-11-15.md)（审批 = 通用任务 + 4 个钩子；M5 通用任务引擎）
+> - [spec-message-platform-change-event-2026-11-14.md](spec-message-platform-change-event-2026-11-14.md)（change_events → delivery → inbox；Task 桥接）
+> - [spec-domain-transaction-bo-ssot-2026-12-24.md](spec-domain-transaction-bo-ssot-2026-12-24.md)（DTBO：状态机/确认管线/审批 handler 派生）
+> - [research-task-exception-case-2026-11-24.md](research-task-exception-case-2026-11-24.md)、[spec-wms-task-exception-case-seam-2026-11-25.md](spec-wms-task-exception-case-seam-2026-11-25.md)（异常→案接缝）
+> - [research-wms-task-object-model-2026-11-23.md](research-wms-task-object-model-2026-11-23.md)（task / warehouse_task / task_group / parent_task_id / workflow_run 分工）
+> - [spec-unified-task-mobile-execution-2026-12-04.md](spec-unified-task-mobile-execution-2026-12-04.md)（profile 驱动的移动执行）
+> - [tasks-platformization-from-expense-2026-12-18.md](tasks-platformization-from-expense-2026-12-18.md)（PF-02 审批闸门/任务/路由统一）
+> - 代码：`meta/schemas/{task,task_group,task_template,task_event,task_worklog,workflow,workflow_run,process_instance,case,case_type,case_action,service_request,work_definition}.yaml`、`meta/core/{task_state_machine,task_event_schema,workflow_engine,workflow_definition,workflow_store,approval_meta_loader,event_outbox,event_names,transition_service}.py`、`meta/services/{approval_task_service,document_approval_service,case_service,work_execution_service,journey_service,fulfillment_orchestration_service}.py`
+
+---
+
+## 0. 实现契约摘要（≤50 行，执行期只读本节）
+
+```text
+1. 五层对象模型（PTOM-01）：
+   定义层（workflow / task_template / work_definition / approval_policies / case_type /
+   task_kind_profile）→ 实例层（编排实例 workflow_run；业务流程实例 process_instance）→
+   执行层（唯一 tasks + 1:1 物理事实子类型 warehouse_task / production_task / asset_task）→
+   闭环层（case + case_action；service_request / work_order）→ 事件审计层（task_events /
+   task_worklogs / change_events / audit_logs / event_outbox / service_events）。
+   定义层无状态；实例层只读定义快照；执行层唯一状态列；闭环层不写账；事件层 append-only。
+   统一对象结构契约（§11 OC-01..OC-10）：对象角色/身份与引用/状态机声明/公共列/扩展字段/定义血缘
+   由 OC-01..OC-08 校验，OC-09/OC-10 沿用 PTOM-09/PTOM-10（只统一协议，不合并单表、不新增 schema 键、不新增生成物）。
+
+2. 任务（PTOM-02/03）：
+   - 唯一执行实例 = tasks；任务类表白名单（8 张）只减不增：tasks / task_groups /
+     warehouse_tasks / production_tasks / asset_tasks / task_exceptions / project_tasks /
+     background_tasks；journey_tasks 属 HCM 流程子表，纳入存量登记并标注"非执行实例"，
+     不得扩展 executor/status 语义。
+   - tasks 11 态唯一真源 = task.yaml states + rules + task_state_machine；子类型/伴随表不重复
+     status/priority/executor 列。
+   - 每次迁移 = 1 条 task_events + 1 条 task_worklogs（record_transition 配对）；
+     服务层禁止直插 task_events（存量 3 服务 4 处迁 record_task_event：work_execution_service
+     L2576/L3089、production_reporting_service L1371、asset_task_service L194）；
+     event_type 词表集中登记（含 confirm/production_report/exception_report/asset_confirm）。
+
+3. 派工（PTOM-04）：task_group 只做分配/排序/进度（读时聚合），6 态
+   draft/released/assigned/in_progress/closed/cancelled；不存计数；执行人组默认、任务覆盖；
+   group_type ↔ 允许 task_kind 由配置校验；parent_task_id 只表达拆分、不作分组。
+
+4. 流程（PTOM-05/06）：
+   - workflow 定义校验已较完整（节点/边/无环/分支块/输入模板）；publish 前强制
+     assert_definition + assert_trigger + _assert_actions_registered（动作已注册），失败不落库；
+     workflow_run 无 status 列，进度只由 run_progress 派生，definition_snapshot 深拷贝。
+   - workflow_run = 编排运行实例（技术编排，当前生产消费者 = fulfillment 编排等）；
+     process_instance = 业务流程实例（HCM 入转调离等，13 态、业务可见），两者互不写入。
+   - 流程实例需要通用审批能力时，必须经 ApprovalTaskService 建 tasks(type='approval')，
+     process_instance 只保留业务态；自审豁免须登记并写统一审计/事件。
+
+5. 步骤（PTOM-07）：不建通用 step 表；workflow_node / approval_step(stage) /
+   operation / case stage 四词各归其聚合，禁止跨聚合 step_no 作外键。
+
+6. 案例（PTOM-08）：case 永不写账，领域执行器经 case_action 执行；库存/账务过账必须
+   source_doc_type='case_action' + source_doc_id=action.id（inventory_case_executor 固定）；
+   派生单据执行器按各自领域来源口径（grc 补发单 source='case'、delivery 用原交付）并保持
+   action 单次执行幂等；source_object_types 白名单；未关闭来源复用；task_exception→case 0..1 升级；
+   case_type.workflow_key 必须二选一闭环（接线生成 workflow_run 或标 deprecated 移除）。
+
+7. 审批（PTOM-09）：
+   - 业务审批接入唯一判据 = BO YAML approval.table（现存 31 个对象）。
+   - 定义 = approval_policies(+steps+conditions)；运行态唯一 = tasks(type='approval')，
+     快照冻结 inputs.policy_snapshot（含 policy_version）；单据 approval_status 是审批/领域投影
+     维护的只读缓存（写/读白名单由 PT-09 全量扫描生成基线 + 人工审核；业务前置/展示可读，
+     禁止替代审批判定或权限判断，禁止业务服务新增直写）。
+   - 治理控制面审批（governance_approval_requests/decisions）独立命名，禁止业务域复用。
+   - custom_domain_approval 登记（17 项）必须逐项给出豁免理由 + 统一审计/事件 + 只读投影；
+     新增审批候选必须接通用引擎或登记，否则门禁失败。
+
+8. 事件（PTOM-10）：五分账唯一职责表（audit_logs 通用审计流水[字段级+操作/审批/Agent] /
+   change_events 业务变更通知 / event_outbox 跨应用集成 / task_events 任务执行生命周期 /
+   service_events 服务与 SLA 事件流），task_worklogs 为 task_events 配对审计账（含 event_id/trace_id）。
+   统一事件信封（event_id, event_name, occurred_at, actor, subject_type, subject_id(str),
+   trace_id, idempotency_key, payload）；老表现状按附录 D 映射（change_events 缺 trace/actor/occurred_at，
+   event_outbox 缺 subject(str)/actor/occurred_at 且 entity_id=int；task_events/service_events 已接近信封）；
+   禁止新增无信封事件表；唯一写入口，服务层禁止直插事件表（存量基线只减不增）。
+
+9. task_kind（PTOM-11）：实际 51 值 vs task.yaml 描述 43 值（漂移）；5 个大写值混入；
+   渠道异常/绩效评估/共享服务类需分桶并冻结新增；新增必须同步 task_kind_profile 与命名规范。
+
+10. 守卫（PTOM-12）：统一落地为配置驱动门禁 meta/tools/ptom_gate.py（§10）——规则/白名单/
+    注册表来自 meta/config/ptom_governance.yaml，豁免基线来自 ptom_baselines.yaml；覆盖任务类表
+    AST（wrapper/常量表名/executemany）、事件直插扫描、审批候选登记（扩展既有）+ 审批投影读写（G9）、
+    状态枚举一致性、case 过账/汇总来源、task_kind 词表 lint；全部 "基线只减不增 + 豁免带
+    owner/reason/expires_on/approved_by"；不得洗绿；接入 metadata_gate GateStep 与 pre-commit。
+
+11. 批次：M0 文档+守卫（零 DDL）→ M1 审批收口（PF-02 + 17 项分类）→ M2 流程/事件/案例 →
+    M3 task_kind/step/task_group 收敛。每批独立 commit，可 revert；DDL 零 diff；
+    任务级 WBS（T0-xx..T3-xx）见 §12，实现顺序/依赖/验收以 §12 为准。
+
+12. 验证：python -m meta.tools.schema_lint；python -m meta.tools.metadata_gate；
+    python scripts/gen_specs_index.py --check；
+    python d:\filework\test.py --file meta/tests/architecture/test_task_derivation_guard.py
+    （以及本规格新增守卫测试、相关 service 测试）。
+```
+
+---
+
+## 1. 背景与目标
+
+### 1.1 背景（四组缺口）
+
+平台已经具备高质量执行内核（`tasks` 11 态 + `task_kind_profile` 配置化 + `task_events` append-only 账 + 任务类别表守卫），但这一层对外呈现为多套并行概念：
+
+1. **任务类对象命名过载**：`tasks / task_templates / task_groups / task_exceptions / task_dependencies / task_runs / project_tasks / journey_tasks / warehouse_tasks / production_tasks / asset_tasks`，中文都叫"任务"。
+2. **流程实例双轨**：`workflow_run`（技术编排、无状态派生）vs `process_instance`（业务可见、13 态、自带审批），命名与适用边界缺统一口径。
+3. **审批多套并存**：通用任务审批引擎（31 个 BO YAML `approval:` + `approval_policies` + `tasks(type='approval')`）、治理控制面审批（`governance_approval_*`）、17 项自审登记（`APPROVAL_DECISION_REGISTRY`）、HCM 假勤与 `process_instance` 自审。
+4. **事件账本分散**：`task_events / task_worklogs / change_events / audit_logs / event_outbox / service_events` 各自信封、幂等键、弱引用类型（int vs string vs typed pair）、保留期；缺总决策矩阵。
+5. **`step` 五义**：工作流节点、审批步骤、工单工序、案例阶段、计算步骤，均称为 step，易被误当通用对象。
+
+### 1.2 目标
+
+- 固化**五层对象模型**与对象职责/边界判别树（定义 / 实例 / 执行 / 闭环 / 事件）。
+- 固化**单一事实矩阵**（SSOT）与**硬边界规则**（PTOM-01..12）。
+- 审批、事件、任务派生三个入口各自收敛到唯一写入口与登记表；新增实现有门禁。
+- 补齐 `task_kind`、`case_type.workflow_key`、`journey_tasks` 白名单、`task_events` 词表等已知漂移的闭环路径。
+- 提供分批实施与可验证验收，每批 DDL 零 diff（除非单独立项）。
+
+### 1.3 非目标
+
+- 不重写任务执行内核、不合并 `tasks` 与 `warehouse_tasks/production_tasks/asset_tasks`。
+- 不改库存/财务过账链路，不改审批的策略求值、四眼、幂等、"先生效后归位"契约。
+- 不把 `process_instance` 改成 `workflow_run`，也不强行把业务单据迁入编排引擎。
+- 不把 17 项自审在 M1 一次性全部接通用引擎；M1 只做分类、留痕与守卫，可接引擎的才接。
+- 不新增通用 `step` 表、不新增任务类表、不新增平行审批引擎。
+
+### 1.4 成功判据
+
+1. 任一"任务/流程/审批/事件"新增需求，工程师能在本规格的判别树中 1 分钟内找到落点，且不需要新表。
+2. 守卫测试可拦截：白名单外任务类表写入、非注册入口直插事件表、未登记审批候选、task_kind 漂移、case 过账绕过 `case_action`。
+3. `case_type.workflow_key`、`journey_tasks`、`task_kind` 描述计数、`task_events` 直插四处已知漂移全部闭环（实施或显式 deprecated）。
+4. 审批：17 项自审登记有明确分类结论 + 统一审计/事件覆盖；治理审批与业务审批命名/权限边界写死。
+
+---
+
+## 2. 现状实测（main `7f09f069`，2026-12-24）
+
+### 2.1 对象清单
+
+| 层 | 对象 / 表 | 定义文件 | 状态口径 | 定位要点 |
+|---|---|---|---|---|
+| 定义 | `workflow` / `workflows` | `meta/schemas/workflow.yaml` | 定义层无状态 | `workflow_key+version` 唯一；`trigger_kind=manual/schedule/event/api`；`edges` JSON |
+| 定义 | `task_template` / `task_templates` | `meta/schemas/task_template.yaml` | 定义层无状态 | 节点：`node_id/step_number/parent_step_number/group_name`；Run 启动克隆为 `task` |
+| 定义 | `work_definition` + `work_definition_operation` | `meta/schemas/work_definition.yaml` | 有版本/生效态 | 工艺路线 / 服务模板；与 workflow 编排不同类 |
+| 定义 | `approval_policies` + `approval_policy_steps` + `approval_policy_conditions` | 迁移 `v178` 建表 + `v278` 通用任务扩列 + `v585` 租户 + `v608` 条件模式 + `v634`（非 YAML 对象） | 策略 `status` + `priority` + `effective_from/to` | `policy.task_type`（默认 approval）；`steps.stage_no/step_no/action_type/routing_json`；唯一键 `(policy_id, stage_no, step_no)` |
+| 定义 | `case_type` / `case_types` | `meta/schemas/case_type.yaml` | 配置 | `source_object_types / stages / allowed_action_codes / approval_action_codes / workflow_key / config` |
+| 定义 | `task_kind_profile` / `task_kind_profiles` | `meta/schemas/task_kind_profile.yaml` | 配置 | `category / is_warehouse_task_required / transaction_profile / result_profile / mobile_* / allowed_doc_ref_types` |
+| 实例 | `workflow_run` / `workflow_runs` | `meta/schemas/workflow_run.yaml` | **无 status 列**；派生 5 态 `empty/pending/in_progress/done/failed` | `definition_snapshot` 深拷贝；`idempotency_key` 唯一 |
+| 实例 | `process_instance` / `process_instances` | `meta/schemas/process_instance.yaml` | 13 态（draft/in_progress/pending_approval/approved/approved_waiting/processing/failed/completed/rejected/withdrawn/reactivated/corrected/reversed） | HCM 业务可见流程；自审批；`journey` / `journey_task` 挂其下 |
+| 执行 | `task` / `tasks` | `meta/schemas/task.yaml` | 11 态（pending/ready/claimed/in_progress/blocked/waiting_approval/done/failed/cancelled/skipped/dead） | 唯一执行实例；`workflow_run_id/workflow_node_id`；`parent_task_id`；`group_id/group_seq`；`doc_ref_type/doc_ref_id`；`stage_no`；`task_kind` 51 值 |
+| 执行子类型 | `warehouse_task` / `production_task` / `asset_task` | 对应 schema | 不持状态 | 1:1 物理事实；不重复 status/priority/executor |
+| 执行伴随 | `task_dependency` / `task_exception` | 对应 schema | 异常 `open/escalated/resolved/cancelled` | 依赖边 FS/SS/FF/SF；异常可升级为 `case`（0..1） |
+| 派工 | `task_group` / `task_groups` | `meta/schemas/task_group.yaml` | 6 态 draft/released/assigned/in_progress/closed/cancelled；`group_type` 枚举 7 值（warehouse_order/pick_batch/count_batch/production_dispatch/vas_batch/transport_trip/load_batch，描述提及的 service_dispatch 未入枚举 → 漂移） | 只做分配/排序/进度（读时聚合）；不存计数；不产账 |
+| 闭环 | `case` + `case_line/case_action/case_link/case_message/case_evidence` | `meta/schemas/case*.yaml` | case 6 态 + 配置化 `stage`；case_action 8 态 | 平台问题/风险/事件统一头；`generic_api_mode=read_only`；只经 `CaseService` |
+| 需求 | `service_request` + `service_request_line` | `meta/schemas/service_request.yaml` | draft/submitted/approved/rejected/completed/closed/cancelled | 事件型需求单；审批复用 `tasks(type='approval')` |
+| 计划 | `project_task` / `project_tasks` | `meta/schemas/project_task.yaml` | draft/planned/in_progress/done/cancelled | 只产需求、不生成 `tasks`、不挂工序（FR-004） |
+| 后台作业 | `task_run` / `task_runs` | `meta/schemas/task_run.yaml` | pending/claimed/running/succeeded/failed/retrying/dead/cancelled/skipped | 调度器每次尝试账本（只读）；与业务任务无关 |
+| 流程子表 | `journey` / `journey_task`（`journey_tasks`） | `meta/schemas/journey*.yaml` | journey_task：pending/in_progress/completed/blocked/skipped/cancelled | HCM 流程任务明细；`is_blocking` 为离场阻断唯一真源 |
+| 事件 | `task_events` / `task_worklogs` | `meta/schemas/task_event.yaml` / `task_worklog.yaml` | append-only | 任务生命周期事件 + 配对执行审计 |
+| 事件 | `change_events` / `message_occurrences` / `notification_deliveries` / `notification_inbox` | `meta/schemas/*.yaml` | change_event status 是 deliveries 聚合的物化投影（dispatcher 写、reconcile 校验） | 业务变更 → 订阅 → 通道投递 → 收件箱/任务桥接；`audit_log_id` 关联审计流水 |
+| 事件 | `audit_logs` / `event_outbox` / `service_events` | `audit_log.yaml` / `meta/core/event_outbox.py` / `service_event.yaml` | audit 通用流水（字段级+操作/审批/Agent）；outbox pending→delivered/dead；service_events append-only | 通用审计 / 跨应用集成（实体引用多为 int）/ 服务与 SLA 事件流（writer 多领域） |
+| 审批运行态 | `tasks(type='approval')` | `meta/schemas/task.yaml` | 复用 tasks 11 态 | 快照 `inputs.policy_snapshot`；四眼/幂等/先生效后归位 |
+| 审批控制面 | `governance_approval_requests` / `governance_approval_decisions` | `meta/schemas/governance_approval_*.yaml` | 审批单状态 + append-only 票 | 变更控制面（quorum/plan_hash/过期/SoD）；非业务审批引擎 |
+
+### 2.2 数值与漂移实测
+
+| # | 观测 | 证据 | 结论 |
+|---|---|---|---|
+| 1 | 任务类表白名单 8 张（`tasks` / `task_groups` / `warehouse_tasks` / `production_tasks` / `asset_tasks` / `task_exceptions` / `project_tasks` / `background_tasks`） | `meta/tests/architecture/test_task_derivation_guard.py` `_TASK_TABLE_WHITELIST` | 白名单机制存在；`journey_tasks` 不在其中却由 `meta/services/journey_service.py` 以 `INSERT INTO journey_tasks` 写入 |
+| 2 | 任务类表 AST 守卫只检查调用首参字面量 SQL | 同上 `_scan` / `_literal_sql`；`journey_service.py` 通过 `_tenant_scoped_execute(ds, '<SQL>', ..., TASK_TABLE)` 写 `journey_tasks`（SQL 在第二参） | **守卫存在检测盲区**：wrapper 函数/常量表名可绕过 |
+| 3 | 31 个 BO YAML 声明顶层 `approval:` | `meta/schemas/*.yaml` grep `^approval:` | 通用审批接入面已很广（含 case_action / absence_request / expense_* 等） |
+| 4 | `APPROVAL_DECISION_REGISTRY` 17 项 | `meta/core/approval_meta_loader.py` | `custom_domain_approval` 10 项、`action_name_only` 4 项、`child_of_approval_header` 1 项、`external_sync_exempt` 1 项、`task` 1 项 |
+| 5 | `approval_handlers.py` 提交 8 个 / 撤回 6 个静态单据映射 | `meta/services/approval_handlers.py` | 与 DTBO-07「handler 按 YAML 派生」方向存在待收敛项 |
+| 6 | `task_events` 事件类型常量 6 值（created/status_changed/hold/release/legacy_execution/measurement_reversed） | `meta/core/task_event_schema.py::EVENT_TYPES` | 服务侧实际使用 `confirm` / `production_report` / `exception_report` / `asset_confirm` 等（`work_execution_service.py` L2576/L3045、`production_reporting_service.py` L1371、`asset_task_service.py` L194；`task_event.yaml` 局部唯一索引含 confirm/production_report）→ **词表漂移** |
+| 7 | `task_events` 直插共 3 个服务 4 处：`work_execution_service` L2576(`confirm`)/L3089(`_append_event`→`exception_report`)、`production_reporting_service` L1371(`EVENT_TABLE` 常量→`production_report`)、`asset_task_service` L194(raw SQL `% EVENT_TABLE`→`asset_confirm`) | `meta/services/work_execution_service.py`、`production_reporting_service.py` L80/L1371、`asset_task_service.py` L32/L194 | 绕过 `record_task_event` 统一入口（与 PTOM-10 冲突，需迁）；后两处用模块常量/格式化表名，属现有 AST 守卫盲区 |
+| 8 | `task_worklogs` 在 `meta/services/` 无直接读写；仅 `meta/core/task_event_schema.py` 配对写入与测试/迁移引用 | `meta/services` 全量检索 | 配对审计账存在但业务读面窄，需明确保留价值或收敛（M0 决策） |
+| 9 | `workflow` 引擎生产调用方集中在 fulfillment（`fulfillment_action_registrations` / `fulfillment_routing_service` / `fulfillment_orchestration_service`） | `meta/services` 检索 `start_run(`/`advance_run(`/`run_progress(` | 编排引擎是专项编排能力，不是全平台业务流引擎 |
+| 10 | 发布入口实际调用 `assert_definition(nodes, edges)` + `assert_trigger(trigger_kind, trigger_expr)` + `_assert_actions_registered(node_contents)`（并非 `validate_definition` 名称）；findings 覆盖：必填键、节点/step 唯一、主干与分支块、父引用存在、边端点存在、`when` 值域、自环/重复边、跨块合并非法、成环检测、输入模板引用 | `meta/core/workflow_definition.py`；`meta/core/workflow_store.py` L302-309；`meta/tests/service/workflow/test_workflow_definition_all.py` | 定义期校验较完整；缺口在概念边界与版本/运行约束的文档化与守卫 |
+| 11 | `case_type.workflow_key` / `workflow_version` 仅被 `meta/core/case_kernel/config.py`（L188、L268）解析进 `CaseTypeConfig`，无启动 `workflow_run` 的运行期消费点；`meta/services/` 仅 fulfillment 4 文件命中 `workflow_key` | `meta/schemas/case_type.yaml` L365-371；`meta/core/case_kernel/config.py`；`meta/services` 检索 | 8D/CAPA 工作流接线未落地 → 悬空声明（仅配置层解析） |
+| 12 | `task_kind` 实际枚举值 51 个，而 `task.yaml` 描述写「43 值受控枚举」；含 5 个大写值（`SELF_EVAL/MANAGER_EVAL/PARTICIPANT_FEEDBACK/EMPLOYEE_ACK/APPROVAL`）与大量 `channel_*` 渠道异常类 | `meta/schemas/task.yaml` L228-382 | 计数漂移 + 命名规范不一 + 语义桶混装 |
+| 13 | `process_instance` 自审（不接通用 approval 引擎），13 态自带 submit/approve/reject | `meta/schemas/process_instance.yaml` 头部注释；`approval_meta_loader.APPROVAL_DECISION_REGISTRY['process_instance']` | 审批能力孤岛；需按 PTOM-06 决策外包或登记留痕 |
+| 14 | `case_type.config` 承接服务台动作白名单；`allowed_action_codes` 仅 case_action 执行器码（服务台恒空） | `meta/services/helpdesk.py` 头部注释；`case_type.yaml` | 两套 action 语义需在文档/校验中防混用 |
+| 15 | `cases` 统一承载质量/交付/服务/审计/合规/维保/HR/电商/全渠道；`case_messages` 名称为「工单消息」 | `case.yaml`、`case_type.yaml`、`helpdesk.py` | 案例域已跨 10+ 业务域，闭环边界必须以平台统一口径表述 |
+| 16 | 任务派生守卫三规则实际只扫 `attr in ('execute','query')` 首参字面量 SQL（`_kinds`），表名守卫扫 `insert` 常量 + `execute/executemany` 首参（`_task_table_writes`）；不含 wrapper helper、模块常量表名、`query` 之外的封装 | `test_task_derivation_guard.py` L59-98、L158-190 | 缺口确认：`journey_service.py` 经 `_tenant_scoped_execute(ds, '<INSERT INTO journey_tasks ...>', params, TASK_TABLE)`（SQL 在第 2 参）双重绕过；`_LEGACY_TASK_DERIVATION` 6 文件豁免（approval_task_service 等） |
+| 17 | 审批候选守卫真实位置 = `test_domain_rule_config_guards.py::test_approval_decision_registry_covers_all_candidates`：断言 `len(REGISTRY)==17` + 扫描有 approve/reject 动作或 `approval_status/approval_instance_id` 字段且无 `approval:` 段的对象须登记（跳过 `NON_APPROVAL_DOMAIN_ACTIONS` 白名单） | `meta/tests/architecture/test_domain_rule_config_guards.py` L281-323 | 守卫已存在且有效；`NON_APPROVAL_DOMAIN_ACTIONS` 是放行面（须只减不增）；**不存在** `meta/tests/test_approval_status_projection.py` 源码（仅残留旧 pycache） |
+| 18 | `approval_status` 是 BO 表存储列（只读缓存：`sales_order/transfer_order/purchase_order/sales_quotation/sales_contract/...`）；**写面多写手**（`meta/services` 30 文件命中）：通用审批投影（`generic_action` target / `approval_flow` 回退 / `document_approval_gate`）+ 领域投影点（`transfer_order_service`、`rebate_settlement_service`、`expense_projection_service`、`sales_quotation_actions`/`sales_quotation_guard_interceptor`、`supplier_award_service` 等）；读面同样 30 文件命中，含业务前置（`sales_quotation` R-SQ-8、`domain_rules.py` approval 条件）、guard/interceptor/投影/审批服务；`task_withdraw.py` 注释明确「不读单据 approval_status」 | `meta/core/generic_action.py` L99-197、`domain_rules.py` L72-82、`task_withdraw.py` 头部；`meta/services/` 30 文件命中；`meta/schemas/sales_quotation.yaml` R-SQ-8 | 原「禁止读 approval_status 作分支」过绝对；且「唯一写面=generic_action/approval_flow」也不准确：应区分「审批判定/权限」（禁）与「业务前置/规则/展示」（可读，需登记），写/读白名单必须由 PT-09 全量扫描生成基线 + 人工逐条审核，无独立守卫 → M0/M1 补 |
+| 19 | `case_action` 执行来源实际分化：`inventory_case_executor.py` L137 固定 `source_doc_type='case_action'` + `source_doc_id=action.id`；`case_executors/case_service_grc.py` L149-155 补发 `deliveries` 用 `source='case', source_doc_type='case', source_doc_id=case.id`；`delivery_discrepancy.py` 派生交付用原交付 `SOURCE_DELIVERY` | `meta/services/inventory_case_executor.py`、`case_executors/case_service_grc.py`、`case_executors/delivery_discrepancy.py`；测试 `test_task_exception_case.py` EX-22 | 不能一刀切要求所有派生单据 `source_doc_type='case_action'`：库存/账务过账必须；派生单据按领域来源，但须保证 `case_action` 幂等与可追溯 |
+| 20 | `cases.total_qty/total_amount` 由 `CaseService._recompute_totals` 汇总 `case_lines.qty_affected/amount` 物化写入；`case_lines.qty_dispositioned` 由 `case_actions`（`action_group=disposition AND status='executed'`）汇总物化写入 | `meta/services/case_service.py` L479-501 | 原矩阵把 totals 归因给 `case_actions` 不准确：totals 源 = `case_lines`；dispositioned 源 = executed case_actions；库存过账另有 inventory_case_executor |
+| 21 | `audit_logs` 为通用审计流水：`log_category/log_level/object_type/object_id/parent_*/action/field_name/old_value/new_value/user_*/ip/ua/created_at/extra_data/trace_id/transaction_id/change_set_id/reason_code/status/status_entered_at/retry_count/error_message/agent_*`；`change_events.audit_log_id`（带索引）关联审计流水 | `meta/schemas/audit_log.yaml`、`meta/schemas/change_event.yaml` L189-195 | 原「字段级变更历史」描述不全：audit_logs 同时承载操作/审批/Agent 审计，字段级只是 `log_category` 子集；沿用原口径会误判扩展用途 |
+| 22 | `change_events.status` 是投递聚合的物化投影：`change_event_dispatcher.aggregate_event_status` 计算 → `ChangeNotificationService.update_event_status` 写状态；`notification_reconcile` 以同一聚合规则对账并报 `event_status_mismatch`；状态枚举 `pending/processing/delivered/failed`；实测字段为 `status/status_entered_at/retry_count/delivered_at`，**无 `status_reason` 列**（聚合函数返回 `(status, reason)`，reason 不落库，仅用于对账/日志） | `meta/services/change_event_dispatcher.py` L88-116/L1536、`change_notification_service.py` L552-575、`notification_reconcile.py` L144-150；`meta/schemas/change_event.yaml` L100-157 | 原「status 由 deliveries 聚合派生」方向正确，需写明「物化列 + 唯一写方 dispatcher + reconcile 校验」；并非只读视图；禁止杜撰 `status_reason` 列 |
+| 23 | `event_outbox` 实际 DDL：`id, event_id, event_name, source_app, entity, entity_id(INTEGER), payload, status(pending/delivered/dead), attempts, last_error, transaction_id, created_at, delivered_at, dedupe_key(部分唯一 ux_outbox_dedupe), next_retry_at, dead_at` | `meta/core/event_outbox.py` L58-101 | 信封差距明确：缺 `actor/occurred_at/trace_id/subject_type/subject_id(str)`，`entity_id` 为 int；已有 `event_id/event_name/payload/transaction_id/dedupe_key`；M2 新写入用 payload 补信封，物理补列另立 migration |
+| 24 | `service_events` writer 多领域：`work_order_service`（SLA 事件）、`shared_service_sla_service`、`service_acceptance_service` / `service_acceptance_facts`、`shared_service_common`；字段含 `work_order_id`(parent)、`subject_type/subject_id(str)`、`event_type/idempotency_key/dedupe_key/occurred_at/actor/payload`；`sales_order_schedules` 的 `accepted_*`（`accepted_qty/accepted_at/accepted_by/acceptance_evidence_ref`）是 service_events 的物化只读投影（唯一写方 `ServiceAcceptanceService`，按事件汇总重算、禁止 `+=`；`sales_order_guard_service` 以 `_SERVICE_ACCEPT_FIELDS` 守护只读） | `meta/schemas/service_event.yaml` L48-296；`meta/services/work_order_service.py` L8-25、`service_acceptance_service.py` L5-11、`sales_order_guard_service.py` L122/L329/L1871 | 原「唯一写入口 = shared_service_sla_service」不准确：是 append-only 多领域 writer；需登记 writer 名单；且 `accepted_*` 投影关系应入 SSOT 矩阵 |
+| 25 | `journey_task.yaml` 头注释写「离场阻断唯一真源 = blocking_flag」，但字段与 `journey_service.py` 实际均为 `is_blocking` | `meta/schemas/journey_task.yaml` L4-7 vs L200-203；`journey_service.py` L10/L112/L242 | schema 注释漂移（字段名应为 `is_blocking`），M3 描述修正；不影响 PTOM-06 规则 |
+| 26 | `task_worklogs` 实际字段：`id, task_id, workflow_run_id, event_id, entry_type, actor, actor_kind, summary, detail, inputs_hash, outputs_hash, progress_pct, doc_ref, trace_id, occurred_at, created_at`；`meta/services` 无直接读写（仅 core/测试/迁移引用） | `meta/schemas/task_worklog.yaml` L15-96 | 配对账字段已含 `event_id/trace_id/occurred_at`（无 `doc_ref_type/id`）；原「无直接读写」成立 |
+| 27 | `task_inbox` 无表；任务收件箱/监控列表均由 `tasks` 只读派生（`meta/core/task_query.py` 头部「只读派生：不新建表、不写列」/ `task_inbox_api.py`） | `meta/core/task_query.py` L1-16；`meta/api/task_inbox_api.py` | 矩阵中应写明「API 只读派生、无 task_inbox 表」 |
+
+### 2.3 已有守卫与可复用机制
+
+| 机制 | 位置 | 覆盖 |
+|---|---|---|
+| 任务派生写入口守卫 | `meta/tests/architecture/test_task_derivation_guard.py` | `tasks` 派生唯一经 `child_task.ensure_task`；任务类表白名单（需补强） |
+| 任务类型治理 | `meta/tests/architecture/test_task_kind_governance.py`、`meta/core/task_kind_profile.py` | `assert_doc_ref_allowed`、profile 取值域 |
+| 工作流引擎/定义 | `meta/tests/unit/test_workflow_engine.py`、`meta/tests/service/workflow/test_workflow_definition_all.py` | 定义校验、Run 克隆、deps 求值、补偿/跳过 |
+| 异常→案接缝 | `meta/tests/service/test_task_exception_case.py` | 升级/复用/单次过账/来源校验（EX-22 断言 `source_doc_type='case_action'`） |
+| 审批候选登记守卫 | `meta/tests/architecture/test_domain_rule_config_guards.py::test_approval_decision_registry_covers_all_candidates` | 断言 REGISTRY=17 + 候选全覆盖；`NON_APPROVAL_DOMAIN_ACTIONS` 白名单只减不增 |
+| 审批投影纪律 | 注释级：`meta/core/task_withdraw.py`（不读单据 approval_status）；**缺口**：无独立投影读写守卫（`meta/tests/test_approval_status_projection.py` 源码不存在，仅残留 pycache） | `approval_status` 写者白名单 + 读面区分「业务前置可读（R-SQ-8）/审批判定禁读」待补（M0） |
+| OMS 投影单写者守卫（范式可复用） | `meta/tests/architecture/test_projection_write_owners.py` | 表/列 → 允许写入服务白名单；动态表名/函数返回表名为 AST 盲区（文档已登记） |
+| 分层守卫 | `meta/tests/test_layering_contract.py` | 任务轴服务归属 L1（task_group/task_dependency/task_participation/task_stage）与 L3（work_execution） |
+| 租户 SQL 守卫 | `meta/core/tenant_sql_guard.py` 等 | 新增 raw SQL 必须带 tenant 或走 scoped helper |
+| 元数据门禁 | `meta.tools.schema_lint`、`meta.tools.metadata_gate`、`scripts/gen_specs_index.py --check` | YAML 合法、INDEX 一致 |
+
+---
+
+## 3. 目标对象模型与术语
+
+### 3.1 五层对象模型
+
+```
+┌──────────────────────────── 定义层（无状态 / 版本化 / 配置） ───────────────────────────┐
+│ workflow(+task_template nodes/edges)   work_definition(+operations)                    │
+│ approval_policies(+steps/conditions)   case_type(+stages/actions/approval)            │
+│ task_kind_profile                                                                      │
+└───────────────────────────────────────────┬──────────────────────────────────────────────┘
+                                            │ 启动时快照 / 校验
+┌──────────────────────────── 实例层（编排 / 业务流程） ────────────────────────────────┐
+│ workflow_run（无 status，进度派生）        process_instance（13 态，业务可见）          │
+│        └─ clone → tasks                  └─ journey → journey_task                     │
+└───────────────────────────────────────────┬──────────────────────────────────────────────┘
+                                            │ 执行
+┌──────────────────────────── 执行层（唯一执行实例） ────────────────────────────────────┐
+│ tasks（11 态唯一状态列）                                                                │
+│   ├─ 1:1 物理事实：warehouse_task / production_task / asset_task                        │
+│   ├─ 伴随：task_dependency / task_exception                                             │
+│   ├─ 分组：task_group（group_id/group_seq）                                             │
+│   └─ 事件：task_events + task_worklogs                                                  │
+└───────────────────────────────────────────┬──────────────────────────────────────────────┘
+                                            │ 偏差升级 / 需求单
+┌──────────────────────────── 闭环层（管理载体，不写账） ────────────────────────────────┐
+│ case（问题/风险/事件头）→ case_line / case_action（审批=task）→ 领域执行器过账          │
+│ service_request（事件型需求单）· work_order(+operation) · project_task（只产需求）      │
+└───────────────────────────────────────────┬──────────────────────────────────────────────┘
+                                            │ 写入唯一入口
+┌──────────────────────────── 事件与审计层（append-only / 分账） ────────────────────────┐
+│ task_events │ task_worklogs │ change_events(+message/delivery/inbox)                   │
+│ audit_logs │ event_outbox │ service_events                                             │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 3.2 对象判别树（新增需求先走此树）
+
+1. **这件事要人/Agent/设备在某个时间点执行吗？** → `tasks`（+ `task_kind_profile` 配置；物理事实才加 1:1 子类型）。
+2. **要把一批任务打包派给一个人/班组/设备吗？** → `task_group`（`group_type`）；不要用 `parent_task_id` 代替。
+3. **只是一个任务拆成几个子步骤吗？** → `parent_task_id`（父子都是任务）。
+4. **跨多个任务的自动化编排，且不需要对外的业务状态机？** → `workflow` + `task_template` + `workflow_run`。
+5. **业务可见的流程（审批 → 待生效 → 执行 → 失败恢复，例如入转调离）？** → `process_instance` + `journey_task`。
+6. **计划层 WBS / 项目节点？** → `project_task`（只产需求，不生成 `tasks`、不挂工序）。
+7. **后台定时/异步作业的某次执行尝试？** → `background_tasks` / `task_run`（业务任务不是它）。
+8. **任务执行中的一次偏差？** → `task_exception`；**需要跨任务/跨单据追责闭环？** → `case`（0..1 升级）。
+9. **客户/员工提出一个"需求/请求"？** → `service_request`（或 `requisition`）；它可成为 `case.source_object_type`，不替代 case。
+10. **需要审批？**
+    - 业务单据审批 → `tasks(type='approval')` + `approval_policies`（BO YAML `approval.table` 为接入判据）；
+    - 发布/变更控制面审批 → `governance_approval_requests/decisions`（控制面专用）；
+    - 强耦合领域状态机的自审 → 保留域内状态机，但必须登记 `APPROVAL_DECISION_REGISTRY` 并写统一审计/事件。
+11. **想记录"发生了什么"？** → 先查 §4 PTOM-10 五分账表，再选 `audit_logs / change_events / event_outbox / task_events / service_events`，不得新开未登记账本。
+
+### 3.3 术语表（规范名与禁用别名）
+
+| 规范术语 | 英文/字段 | 说明 | 禁止混用 |
+|---|---|---|---|
+| 任务实例 | `task` / `tasks` | 唯一可执行实例，11 态 | 把 `task_group`、`project_task`、`journey_task` 称为"任务"而不加限定 |
+| 派工包 | `task_group` / `task_groups` | 分配与聚合单元 | 称"任务组"后当执行任务使用 |
+| 任务模板节点 | `task_template` / `workflow_node` | workflow 定义层节点 | 叫"任务模板"并当作可执行任务 |
+| 编排定义 | `workflow` | 版本化流程定义 | 与 `work_definition`（工艺/服务模板）混称"流程定义" |
+| 编排运行实例 | `workflow_run` | 技术编排实例，无状态列 | 称"流程实例"而不限定"编排" |
+| 业务流程实例 | `process_instance` | 业务可见流程（HCM），13 态 | 与 `workflow_run` 互相代称或互写 |
+| 作业步骤 / 工序 | `work_order_operation` / `work_definition_operation` | 工单/工艺步骤 | 与 `workflow_node`、`approval_step` 混用 `step` |
+| 审批阶段/步骤 | `approval_policy_steps`（`stage_no/step_no`） | 审批定义的阶段与步骤 | 在业务表里再建 `step_no` 平行字段 |
+| 案例 / 案例阶段 | `case` / `case.stage` | 问题/风险/事件头；阶段由 `case_types.stages` 配置 | 用 `status` 兼任 `stage` |
+| 案例处置动作 | `case_action` | 提案→审批→执行→完成，唯一过账发起者 | 在 `cases` 头直接写数量后果 |
+| 异常 | `task_exception` | 任务内执行偏差 | 用 `task.fail_reason/status=failed` 代替业务异常 |
+| 后台作业执行记录 | `task_run`（`task_runs`） | 调度器执行尝试账本 | 误当业务任务状态表 |
+| 审批 | `approval`（业务）/ 治理审批 | 业务审批 = tasks(type=approval)；控制面审批独立 | 用 `governance_approval_*` 做业务审批 |
+
+---
+
+## 4. 规则正文（PTOM-01..12）
+
+### PTOM-01 五层对象归属与跨层约束
+
+- **规则**：所有新增对象必须能唯一归入五层之一（定义 / 实例 / 执行 / 闭环 / 事件审计）；跨层只能单向引用，禁止互写状态。
+  - 定义层对象不得有运行状态；实例层必须快照定义版本；执行层唯一状态列是 `tasks.status`；闭环层不得直接写库存/财务账；事件层 append-only。
+  - 业务单据状态机（`transitions`）与任务状态机（`task.yaml states/rules`）是两套职责：单据状态由 `TransitionService` 驱动，任务状态由任务引擎驱动；两者通过 `doc_ref_type/doc_ref_id` 与 `workflow_run_id` 弱关联，不互相直写。
+- **现状证据**：分层守卫已存在（`test_layering_contract.py`，任务轴 L1 / 作业 L3）；`workflow_run` 无 status 列；`case` `generic_api_mode=read_only`；`case_evidence` 多态挂接；`process_instance` 自审存在（见 PTOM-06）。
+- **要求**：本规格审阅通过后，新增 schema 对象/normal 服务在 PR 说明中必须声明所属层；`meta/tests/architecture/` 增补对象注册表检查（见 PTOM-12 G5）。
+- **验收**：AC-01。
+
+### PTOM-02 任务实例唯一真源与任务类表冻结
+
+- **规则**：
+  1. 唯一可执行任务实例 = `tasks`；`warehouse_task / production_task / asset_task` 只能是 1:1 物理事实扩展，**不得**新增 `status / priority / executor_* / due_at` 等任务控制列。
+  2. 任务类表（表名为 `tasks` 或以 `_tasks` 结尾）冻结白名单：`tasks / task_groups / warehouse_tasks / production_tasks / asset_tasks / task_exceptions / project_tasks / background_tasks`；新增须改本规格。
+  3. `journey_tasks` 作为 HCM 流程子表纳入**存量登记**（白名单增补并标注「流程子表，非执行实例」），禁止扩展 `executor_type/assignee_user_id/task_kind` 等执行内核语义；如未来需要执行能力，必须建 `tasks` 行并回指 `journey_task`。
+  4. `task_run`（后台作业执行账本）不得被视为业务任务；文档/注释统一称「后台作业执行记录」。
+  5. 任务派生写入口唯一 = `meta/core/child_task.ensure_task`（`origin_key` 幂等）；存量豁免清单只减不增。
+- **现状证据**：`_TASK_TABLE_WHITELIST` 8 张；`journey_service.py` 以 `_tenant_scoped_execute(ds, 'INSERT INTO journey_tasks ...', params, TASK_TABLE)` 写入（SQL 在第 2 参、表名走常量）；`test_task_derivation_guard.py` 实测：`_kinds` 只扫 `attr in ('execute','query')` 首参字面量 SQL（不含 `executemany`/wrapper/常量），`_task_table_writes` 只扫 `insert` 常量 + `execute/executemany` 首参 —— 两处均可被 wrapper 绕过；另 `_LEGACY_TASK_DERIVATION` 有 6 个文件豁免（`approval_task_service.py`、`wave_allocation_service.py`、`work_execution_service.py` 等，含 `insert`/`key` 类别）。
+- **要求**：M0 更新 `test_task_derivation_guard.py`：① 白名单增补 `journey_tasks`（标注存量「流程子表，非执行实例」）；② 扫描 `ds.execute/executemany/query` 及 wrapper 调用（如 `_tenant_scoped_execute`、`tenant_scoped_execute`）中所有字符串常量参数，解析 SQL 参数位；③ 解析模块级字符串常量表名；④ 增加自测用例证明 wrapper 绕过会 FAIL；⑤ `_LEGACY_TASK_DERIVATION` 基线只减不增，新增豁免须 `owner/reason/expires_on`。
+- **验收**：AC-02、AC-03。
+
+### PTOM-03 任务状态机、事件配对与子类型边界
+
+- **规则**：
+  1. `tasks.status` 是唯一任务状态列；11 态全集/迁移边/守卫唯一真源 = `meta/schemas/task.yaml` 的 `states:` + `rules:` + `meta/core/task_state_machine.py`；服务层不得自持状态白名单常量。
+  2. 每次任务状态迁移 = 1 条 `task_events`（`status_changed`）+ 1 条 `task_worklogs`（`transition`），经 `record_transition` 同事务配对写入。
+  3. `task_events` 的唯一写入口 = `record_task_event` / `record_transition`；禁止服务层 `ds.insert('task_events')` 或裸 SQL 直插（存量 3 服务 4 处迁走并纳入只减不增基线：`work_execution_service.py` L2576/L3089、`production_reporting_service.py` L1371 的 `EVENT_TABLE` 常量、`asset_task_service.py` L194 的 `% EVENT_TABLE` 裸 SQL）。
+  4. `task_events.event_type` 词表集中登记（`meta/core/task_event_schema.py::EVENT_TYPES` 与 `task_event.yaml` 描述/局部索引对齐），服务侧使用到的 `confirm / production_report / exception_report` 等必须登记；未登记 event_type 由守卫拒绝。
+  5. `task_worklogs` 定位 = 任务执行审计配对账（append-only）；M0 前给出决策：保留并在审计/导出消费，或并入 `task_events`（不得长期双写无消费）。
+  6. `executor_type / assign_policy / executor_candidates / retry_policy` 等执行维度沿用既有契约（human/agent/cron/system/webhook；direct/claim/round_robin/skill_based/ai_routed）。
+- **现状证据**：11 态与迁移边已在 YAML；`EVENT_TYPES` 6 值与实际事件（`confirm/production_report/exception_report/asset_confirm`）不一致；3 服务 4 处直插（`work_execution_service` L2576/L3089、`production_reporting_service` L1371、`asset_task_service` L194）。
+- **要求**：M0 对齐词表常量与 YAML 描述；迁移 4 处直插（3 服务）；产出一页 `task_worklogs` 保留/收敛结论。
+- **验收**：AC-04、AC-05。
+
+### PTOM-04 task_group 边界与 group_type↔task_kind
+
+- **规则**：
+  1. `task_group` 是分配/排序/进度聚合单元，**不是**执行单元：不产库存事务、不写任务状态、不存 `total_count/completed_count`（进度读时聚合）。
+  2. 状态 6 态（draft/released/assigned/in_progress/closed/cancelled）；`closed` 仅表示派工关闭，不代表任务全部完成。
+  3. 执行人继承：组 `executor_*` 是默认值，任务 `executor_assignee` 是覆盖值；创建任务时不复制组执行人（创建时保留空或显式）。
+  4. `group_type` 与允许的 `task_kind` 集合必须可校验，**优先复用既有元数据** `task_kind_profiles.allowed_group_types`（逗号分隔，已建字段），由 `task_group_service` / `child_task.ensure_task` 做 hard check，PT-04 校验元数据一致性。现状缺口：`allowed_group_types` 在 `meta/services` 无消费（仅 seeds/fixtures/tests 出现），且 seed 值为 `location`/`count_batch`（`location` 不在 `task_group_type` 枚举内）；`task_group.group_type` 实际 7 值（warehouse_order / pick_batch / count_batch / production_dispatch / vas_batch / transport_trip / load_batch），schema 描述提到的 `service_dispatch` 未入枚举。M3 归一化值域并接线（改 seed/enum 需 data migration，单独立项）。
+  5. 任务归属分组唯一字段 = `tasks.group_id` + `group_seq`（组内顺序）；`parent_task_id` 只表达拆分；`workflow_run_id` 只表达编排。
+- **现状证据**：`task_group.yaml` 头部规则与 6 态；`tasks.group_id/group_seq`；研究稿 §7.5 已定分工。
+- **要求**：M3 增加 `group_type` 与 `task_kind` 允许集合校验（无 DDL，优先配置对象）；补测试。
+- **验收**：AC-06。
+
+### PTOM-05 workflow 定义、Run 与触发
+
+- **规则**：
+  1. 定义唯一键 = `(workflow_key, version)`；节点在 `task_template`，边在 `workflow.edges`；发布 `publish_workflow` 必须调用 `assert_definition(nodes, edges)` + `assert_trigger(trigger_kind, trigger_expr)` + `_assert_actions_registered(node_contents)`，任一失败拒绝落库、不留半成品版本。
+  2. 现有结构校验（必填键、节点/step 唯一、主干与分支块、父引用存在、边端点存在、`when` 值域、自环/重复边、跨块合并非法、成环、输入模板引用）**不得降级**；新增节点键/边属性必须同步校验器与测试。
+  3. `workflow_run` 不建 `status` 列：进度只经 `run_progress` 派生（empty/pending/in_progress/done/failed）；`definition_snapshot` 必须深拷贝（json round-trip），在途 Run 不读新版本定义。
+  4. 触发 `manual/schedule/event/api`；`event` 触发必须带 `idempotency_key`（唯一约束 `uq_run_idempotency`），同一事件只起一个 Run；`manual/schedule/api` 不写幂等键。
+  5. 编排引擎职责边界：用于"跨任务编排"（节点→任务克隆、依赖求值、补偿/跳过、进度派生）；**不承载**业务单据状态机、**不承载**业务审批判定、**不承载** HCM 业务流程状态（后者属 `process_instance`）。
+  6. `workflow` 定义对象与 `work_definition`（工艺路线/服务模板）不得互相替代：前者编排任务节点，后者描述工艺/服务作业标准。
+- **现状证据**：`workflow_definition.assert_definition` 校验覆盖较完整（含成环/输入模板引用；见 `test_workflow_definition_all.py`）；`workflow_store.publish_workflow` 在写库前调用 `assert_definition` + `assert_trigger` + `_assert_actions_registered`（L302-309）；`workflow_engine.py` 快照深拷贝与无状态 Run；生产调用方仅 fulfillment 编排等。
+- **要求**：M0-M2 文档化判别树；补守卫：① `workflow_store.publish_workflow` 必须经 `assert_definition` + `assert_trigger` + 动作注册校验（补/固化测试，证明非法定义不落库）；② `workflow_runs` 表不得出现 status 列（schema lint/测试）；③ 新增编排消费者必须登记到本规格/架构文档。
+- **验收**：AC-07。
+
+### PTOM-06 process_instance 与 workflow_run 的判别与互斥
+
+- **规则**：
+  1. 命名与职责：`workflow_run` = 「编排运行实例」；`process_instance` = 「业务流程实例」。对外/UI/文档必须带限定词，不笼统称"流程实例"。
+  2. 两者互不写入：`process_instance` 不得创建/更新 `workflow_run`；`workflow_run` 不得更新 `process_instance` 状态。需要联动时通过 `doc_ref_type/doc_ref_id` 弱引用 + 显式领域动作。
+  3. `process_instance` 的 13 态业务状态机保留为唯一业务状态源；其审批能力按二选一决策（M2 前完成）：① 外包给通用审批引擎：调 `ApprovalTaskService` 建 `tasks(type='approval')`，审批结果驱动 `process_instance` 迁移；② 保留自审：必须在 `APPROVAL_DECISION_REGISTRY` 登记豁免理由，审批动作写统一 `audit_logs`/领域事件，并在任务中心提供只读投影或明确声明不可见。
+  4. `journey_task` 是 `process_instance` 的任务明细子表，`is_blocking` 是离场阻断唯一真源；不得将其晋升为第二套执行任务系统（按 PTOM-02 存量登记）。
+- **现状证据**：`process_instance.yaml` 头部明确 workflow_run 不能承载业务四态，故新建；13 态；REGISTRY 已登记 `custom_domain_approval`；`journey_task.yaml`。
+- **要求**：M2 前输出决策记录（含影响面/不选另一项理由）；守卫禁止 `process_instance_service` 引用 `workflow_engine.start_run`/`advance_run` 或反向。
+- **验收**：AC-08。
+
+### PTOM-07 step 术语隔离
+
+- **规则**：
+  1. 不新增通用 `step` 对象/表；"步骤"只是一个概念角色。
+  2. 四类规范命名与归属：
+
+     | 概念 | 规范名 | 归属对象/表 | 关键字段 |
+     |---|---|---|---|
+     | 工作流节点 | workflow_node | `task_template`（`workflow_id+version`） | `node_id/step_number/parent_step_number/group_name` |
+     | 审批阶段/步骤 | approval stage / step | `approval_policy_steps` + `tasks.stage_no` | `stage_no/step_no/action_type/routing_json` |
+     | 作业/工序 | operation | `work_definition_operation` / `work_order_operation` | `seq / resource_group / qty_*` |
+     | 案例阶段 | case stage | `cases.stage` + `case_types.stages` | `triage/disposition/verification ...` |
+
+  3. 禁止跨聚合以裸 `step_no` 做外键或联动（例如用 `approval_policy_steps.step_no` 直接匹配 `task_templates.step_number`）。
+  4. 文档与字段 description 统一：`task_template` 字段可保留 `step_number` 兼容，但对外描述称"工作流主干节点编号"；`approval_policy_steps.step_no` 描述称"同一阶段内步骤号"；`work_order_operation.seq` 描述称"工序序号"。
+- **现状证据**：五处 step 落点（见 §2.1；另有 `calc_procedure_step` / `rollout_steps` 属各自域，不计入本对象域）。
+- **要求**：M3 批量修 schema/文档描述与术语表；加 lint：新增 schema id 含 `_step` 必须登记归属或说明豁免。
+- **验收**：AC-09。
+
+### PTOM-08 case 闭环边界与来源治理
+
+- **规则**：
+  1. `case` 永不直接写账：数量/金额后果必须落 `case_action`，经 `executor_key` 领域执行器执行。**库存/账务过账**事务必须 `source_doc_type='case_action'`、`source_doc_id=action.id`（`inventory_case_executor.py` 唯一过账口；幂等键 `case_action:<id>`）；**派生单据**（如补发 delivery）由领域执行器自定来源口径（`case_service_grc.py` 用 `source='case', source_doc_type='case', source_doc_id=case.id`；`delivery_discrepancy.py` 用原交付 `source_doc_type=SOURCE_DELIVERY`），但必须保证 `case_action` 单次执行幂等与可追溯，不得要求所有派生单据统一改成 `case_action`。
+  2. 单一来源：`cases.source_object_type/source_object_id` 是唯一来源真源；切换/多来源通过 `case_link`（限定 relation 枚举）或新开关联案；禁止同时写 `case.source_*` 与 `case_link` 表达同一关系。
+  3. 开案校验：`case_types.source_object_types` 白名单必须包含来源类型；同一 `(source_object_type, source_object_id, case_type_code)` 未关闭案复用，不重复开。
+  4. `task_exception` ↔ `case` 0..1 升级：现场闭环（reallocate/adjust/reserve_release/return_to_stock/manual_review）不建案；`escalate_case` 必带 `case_id` 且双向一致；多异常聚合到同一案通过异常侧 `case_id` 表达，不在 case 侧存异常列表。
+  5. `case_type.workflow_key` 必须闭环（M2 决策）：① 接线：开案后按 `workflow_key+workflow_version` 启动 `workflow_run` 生成阶段任务（任务 `doc_ref_type='case'`、`doc_ref_id=case.id`），并在案详情展示 Run 进度；② 或标 `deprecated` 并移除该字段声明，禁止保留悬空能力声明。
+  6. `case_type.config` 与 `allowed_action_codes` 语义分离：`allowed_action_codes` 仅 `case_action` 执行器码；服务台动作白名单在 `case_type.config.allowed_actions`，不可互相写入。
+  7. `case_message` 唯一写入 = `CaseService`/服务台内核；工单消息不进入 `notification_inbox` 未读计数（需要动作的通知走 message 平台派生任务）。
+- **现状证据**：`case.yaml` 注释单一事实；`research-task-exception-case` §2 三层分工；`spec-wms-task-exception-case-seam` AC-13/14/15；`case_type.workflow_key` 仅 `case_kernel/config.py` 解析进 `CaseTypeConfig`、无运行时消费；`inventory_case_executor.py` L17/L137 过账来源固定 `case_action`；`case_executors/case_service_grc.py` L149-155 派生 delivery 用 `source='case'`；`case_service._recompute_totals` 由 `case_lines` 汇总 totals；`helpdesk.py` D-B6-25/26。
+- **要求**：M2 完成 `workflow_key` 决策与实现（含测试：开案→Run→任务→案进度可见）；M0 守卫固化：① 库存/账务过账 `source_doc_type='case_action'`（现有 `test_task_exception_case.py` EX-22 已断言，保持）；② `source_object_types` 白名单；③ 派生单据来源须为合法领域对象且 action 幂等可追溯；④ `cases.total_*` / `qty_dispositioned` 只能由服务重算，禁止头表直写。
+- **验收**：AC-10、AC-11。
+
+### PTOM-09 审批流单一事实与例外治理
+
+- **规则**：
+  1. **接入判据唯一**：BO YAML 顶层 `approval.table` 非空即"可审批"；禁止代码/注册表另维护对象清单（派生 `decision_actions` 默认 `{bo}.approve/{bo}.reject` 或显式声明）。
+  2. **定义**：`approval_policies`（`scope_bo / trigger_action / task_type / version / priority / effective_from`）+ `approval_policy_steps`（`stage_no / step_no / approver_type / approve_mode / action_type / routing_json / sla_hours / min_amount / max_amount`）+ `approval_policy_conditions`；奖励规则 `ORDER_BY = priority DESC, effective_from DESC, id DESC`，默认 `first`。
+  3. **运行态唯一真源**：`tasks(type='approval')`；策略快照冻结在 `tasks.inputs.policy_snapshot`（含 `policy_version / steps / conditions_explain / metrics`），在途任务不回写；决策只读快照。
+  4. **投影纪律**：单据 `approval_status` 是审批/领域投影维护的只读缓存；**写面并非单一路径**（`meta/services` 30 文件命中）：通用审批投影（`generic_action` 的 `approval_status` target / `approval_flow` 回退 / `document_approval_gate`）+ 领域投影点（`transfer_order_service`、`rebate_settlement_service`、`expense_projection_service`、`sales_quotation_actions`/`sales_quotation_guard_interceptor`、`supplier_award_service` 等），新增业务服务不得自行直写。读面分两类：① 业务前置/规则/展示可读（如 `sales_quotation` R-SQ-8「接受前 approval_status ∈ {not_required, approved}」、`domain_rules.py` 条件），② **禁止**替代 `tasks` 做审批判定或权限判断（`task_withdraw.py` 明确不读）。现状无独立投影守卫（旧 `test_approval_status_projection.py` 无源码），M0/M1 补：写/读白名单由 PT-09 `--emit-baseline` **全量扫描生成基线并人工逐条审核**（不得只登记 generic_action/approval_flow 或 R-SQ-8 占位），新增判定性读或新写点需评审。
+  5. **决策协议不可绕过**：`POST /api/v1/tasks/<task_id>/decision`；四眼（基准 = 任务 `created_by`）、`effect_key = hash(task_id, attempt)` 幂等、先生效后归位、失败语义 409/502/500 均固定。
+  6. **通用能力边界**：阶段推进（`tasks.stage_no`）、参与者/会签（`task_participation`）、改派/加签、委托（`task_delegations`）、SLA（`task_slas`）、取人 resolver 属任务通用能力；审批专属仅 4 钩子（条件对象、`approval_status` 投影、`{bo}:approve` 权限、decision_actions）。
+  7. **提交/撤回 handler 派生化**：按 DTBO-07 方向，`approval_handlers.py` 静态单据映射最终由 YAML `approval:` 声明派生（特殊策略用 `withdraw_strategy` 声明）；M1 至少完成新增对象不新增静态映射。
+  8. **治理控制面审批独立**：`governance_approval_requests/decisions` + `ApprovalService` 仅用于变更控制面（quorum/plan_hash/过期/SoD/Agent 不可审批）；禁止业务域复用其表或 API 做业务审批；文档/菜单统一称「治理审批」。
+  9. **自审登记治理**：`APPROVAL_DECISION_REGISTRY` 保留为豁免登记表：
+     - 新增审批候选必须接通用引擎或在 REGISTRY 登记（由守卫 G3 校验）；
+     - 每个 `custom_domain_approval` 必须补充「审批事件写入 `audit_logs` 或领域事件」与「任务中心只读投影/明确不可见」两列说明；
+     - `process_instance`、`inventory_count`、`rate_table` 等强耦合对象可保留域内状态机，但不得静默绕过统一审计。
+  10. **豁免分类处置（M1 输出）**：见附录 B，逐项给出 接通用引擎 / 保留自审+留痕 / 非审批动作 / 子表继承 / 外部同步豁免 五类结论。
+- **现状证据**：31 个 YAML `approval:`；REGISTRY 17 项；审批候选守卫 `test_domain_rule_config_guards.py::test_approval_decision_registry_covers_all_candidates`（断言 REGISTRY=17 + 候选全覆盖，放行面 `NON_APPROVAL_DOMAIN_ACTIONS`）；`approval_handlers.py` 提交 8 / 撤回 6；`approval_policies` 迁移谱系 v178 建表 → v278 扩 `task_type/stage_no/action_type/routing_json` + 唯一键 `(policy_id, stage_no, step_no)` → v585 租户 → v608 条件模式 → v634；`approval_status` 写面 `generic_action.py`、读面 `domain_rules.py` / R-SQ-8；M5 通用任务引擎已验收；PF-02 已列费控收敛项。
+- **要求**：M1 完成附录 B 分类与费控提交入口收敛（`expense_service`/`expense_advance_service` 删除自写 `_create_approval_task`）；扩展既有 G3 守卫（候选覆盖 + 投影读写）；`approval_handlers` 派生化路径登记；REGISTRY 计数断言随 M1 分类结论同步更新（不洗绿）。
+- **验收**：AC-12、AC-13。
+
+### PTOM-10 事件五分账与统一事件信封
+
+- **规则**：
+
+  1. **五分账唯一职责表**（新增事件对象前先查此表；禁止新开未登记账本）：
+
+     | 账/流 | 语义（实测字段依据） | 唯一写入口 | 幂等/引用口径 | 保留/特性 |
+     |---|---|---|---|---|
+     | `audit_logs` | **通用审计流水**：`log_category` 区分字段级 old/new、操作、状态、Agent 调用（`agent_*`）；含 `log_level/action/trace_id/transaction_id/change_set_id/reason_code/status` | `AuditService` / action audit / agent audit | `(object_type, object_id)` + `trace_id/transaction_id`；不得用其他事件反推字段历史 | 合规审计，长期 |
+     | `change_events` | 业务对象变更事件 → 订阅 → 通知投递（站内/Webhook/IM）；`audit_log_id` 关联审计流水 | `ChangeNotificationService.publish_event`（状态由 `change_event_dispatcher.aggregate_event_status` → `update_event_status` 写；`notification_reconcile` 对账） | `object_type + object_id(int)`；`status/status_entered_at/retry_count/delivered_at` 是投递聚合的**物化投影**（status 枚举 `pending/processing/delivered/failed`；无 `status_reason` 列，聚合返回的 reason 不落库）；无 `trace_id/actor/occurred_at`（只有 created_at） | 保留期 180 天（`retention_until`，可归档） |
+     | `event_outbox` | 跨应用集成事件（at-least-once + 死信）；DDL：`event_id/event_name/source_app/entity/entity_id(int)/payload/status(pending|delivered|dead)/attempts/last_error/transaction_id/created_at/delivered_at/dedupe_key/next_retry_at/dead_at` | `OutboxInterceptor` / `enqueue_event` | `event_id` + `dedupe_key`（部分唯一 `ux_outbox_dedupe`）+ 消费端幂等；事件名需 app.yaml `events.publish` 声明 | 与业务写同事务；缺 actor/occurred_at/trace_id/subject(str)（信封差距，附录 D） |
+     | `task_events` | 任务生命周期 + 执行事实（created/status_changed/hold/release/confirm/production_report/exception_report/asset_confirm/...）；字段含 `actor/actor_kind/trace_id/occurred_at/doc_ref/payload` | `record_task_event` / `record_transition`（历史存量另有 3 服务 4 处直插，M2 迁移） | 任务 id + event_type + doc_ref（局部唯一）；`event_type` 需登记 | append-only，不可删 |
+     | `task_worklogs` | `task_events` 配对执行审计（transition/bo_call/agent_tool/heartbeat/note）；字段含 `event_id/trace_id/occurred_at/doc_ref` | `record_transition`（同事务配对） | `event_id` 配对 | append-only；定位见 PTOM-03 |
+     | `service_events` | 服务/SLA 事件流（work_order/service_request/task 等通用主体）；字段含 `subject_type/subject_id(str)/idempotency_key/dedupe_key/occurred_at/actor` + 旧 `work_order_id` | 多领域 writer：`work_order_service`（SLA）/ `shared_service_sla_service` / `service_acceptance_service` / `service_acceptance_facts` / `shared_service_common`（登记基线，M2 固化名单） | `(subject_type, subject_id)` + `idempotency_key/dedupe_key` | append-only，驱动 SLA 里程碑；`sales_order_schedules.accepted_*`（`accepted_qty/accepted_at/accepted_by/acceptance_evidence_ref`）是它经 ServiceAcceptanceService 的物化只读投影 |
+
+  2. **统一事件信封**（新写入/新表必须包含）：`event_id`（uuid/自增可）、`event_name`（模式 `snake_case` 或 `domain.snake_case`，≤64）、`occurred_at`、`actor`（user/agent/system）、`subject_type`、`subject_id`（**string**）、`trace_id`、`idempotency_key`、`payload`（JSON）。老表按附录 D 映射现状差距（`task_events`/`task_worklogs`/`service_events` 已近信封；`change_events` 缺 trace/actor/occurred_at；`event_outbox` 缺 actor/occurred_at/trace_id/subject(str) 且 `entity_id` 为 int）；新写入必须在 `payload` 补齐可映射字段或随独立 migration 补列；禁止新增无信封事件表。
+  3. **弱引用统一**：跨账本主体引用统一用字符串 `(subject_type, subject_id)`（或 `(doc_ref_type, doc_ref_id)`）；新代码禁止 int `object_id` / `entity_id` 跨账；`task_events.doc_ref` 与 `change_events.audit_log_id` 保留兼容；新写入必须同时能定位 subject（`doc_ref_type/doc_ref_id` 或约定编码/payload）。存量 int 列适配清单登记基线只减不增。
+  4. **唯一写入口**：业务服务不得直插 `change_events / task_events / task_worklogs / event_outbox / service_events`（除已注册的 writer/适配器）；`task_events` 现存 3 个服务 4 处直插须迁移：`work_execution_service` L2576/L3089、`production_reporting_service` L1371（`EVENT_TABLE` 常量→`production_report`）、`asset_task_service` L194（raw SQL `% EVENT_TABLE`→`asset_confirm`）；守卫扫描服务层 `INSERT INTO <事件表>`（含模块常量表名/格式化 SQL）非注册 writer 即红（基线只减不增）。
+  5. **事件命名登记**：平台保留事件必须进 `meta/core/event_names.py::ALL_EVENTS`；应用自定义事件在 `app.yaml` `events.publish` 声明、启动期 `EventContractRegistry.validate()` 校验；运行期禁止拼未登记事件名。
+  6. **跨账关联**：以 `trace_id` + `(subject_type, subject_id)` 串联；同一业务事务内业务写与 outbox/change_event 同事务；通知投递异步（worker 轮询 + 重试 + 死信），不在请求线程做网络投递。
+  7. **事件状态物化投影**：`change_events.status/status_entered_at/retry_count/delivered_at` 是投递集合聚合的物化列（`status` 枚举 `pending/processing/delivered/failed`；**表无 `status_reason` 列**，聚合函数返回的 reason 仅用于对账/日志，不落库），唯一写方 = `change_event_dispatcher`（`aggregate_event_status` → `update_event_status`），`notification_reconcile` 按同一规则对账 `event_status_mismatch`；其他 worker 禁止直接改事件状态。`sales_order_schedules.accepted_*`（`accepted_qty/accepted_at/accepted_by/acceptance_evidence_ref`）同理，唯一写方 = `ServiceAcceptanceService`（按事件汇总重算、禁止 `+=`），`sales_order_guard_service` 以 `_SERVICE_ACCEPT_FIELDS` 守护只读。
+  8. **审计账不套业务事件信封**：`audit_logs` 是通用审计流水（字段级 + 操作/审批/Agent），跨账关联靠 `trace_id/transaction_id`，不作为业务事件总线；`audit_logs` 与 `change_events` 通过 `change_events.audit_log_id` 关联，禁止复制一份字段历史。
+- **现状证据**：§2.2 #6/#7/#8/#18/#21/#22/#23/#24/#26；`change_events` 单一事实矩阵（消息平台 spec §4.3）；`event_outbox` DDL（同事务/at-least-once/死信/dedupe_key）；`event_names.py` 词表；`change_event_dispatcher.py`/`notification_reconcile.py`；`service_acceptance_service.py`/`sales_order_guard_service.py`。
+- **要求**：M0 输出事件五分账 + 信封契约（含附录 D 差距映射）并在 core 提供轻量校验函数（供新事件表/新写入复用）；M2 完成 `task_events` 直插迁移、词表统一、`service_events` writer 名单登记；守卫 G2。
+- **验收**：AC-14、AC-15。
+
+### PTOM-11 task_kind 枚举治理
+
+- **规则**：
+  1. 值域唯一真源 = `task.yaml` `task_kind.enum_values` + `enum_type_id=task_kind` 种子；**字段描述中的数量必须与枚举实际一致**（当前 43 vs 51），建议改为自动生成/ lint 校验，不手写数量。
+  2. 命名规范：统一小写 `snake_case`；存量 5 个大写值（`SELF_EVAL / MANAGER_EVAL / PARTICIPANT_FEEDBACK / EMPLOYEE_ACK / APPROVAL`）M3 决策：改为小写并保留兼容别名，或标 `deprecated` 并在新流程中替换（绩效评估链路需 owner 确认）。
+  3. 语义分桶（M3 输出清单并冻结新增）：
+     - 作业动作（WMS/MES/资产/服务/验收/采集）：保留；
+     - 门店动作（store_* / pickup_* / replenish 等）：保留并归属零售场景包；
+     - 渠道异常与运营提醒（`channel_*` / `offline_conflict` 等）：评估迁出 `task_kind`，改为异常事件/消息/独立 profile；迁移前冻结新增；
+     - 绩效评估（大写 5 值）：属 HCM 绩效任务，评估是否纳入 `task_kind_profile` 或下沉为绩效域任务类型；
+     - 共享服务（`service_review / quality_inspection / rectification`）：接入 `task_kind_profile` 并确认移动端/桌面端配置。
+  4. 准入：新增 `task_kind` 必须同时提供：① `task_kind_profile` 配置行（若为作业类，含 `category / transaction_profile / result_profile / allowed_doc_ref_types`，移动端再给 `mobile_enabled/mobile_profile/offline_allowed`）；② 命名合规；③ 若前端需要展示，走 profile 而非代码白名单。
+  5. 禁止代码硬编码 kind 清单或 if-kind 分支；前端常量 `MOBILE_TASK_KINDS` 按 `spec-unified-task-mobile-execution-2026-12-04` 已规划删除。
+- **现状证据**：`task.yaml` 51 值（含 5 大写、17 个 `channel_*`）；描述 43；`task_kind_profile` 配置化与 `test_task_kind_governance.py` 守卫。
+- **要求**：M3 输出分桶清单 + 命名迁移方案；M0 先修描述漂移并加计数/naming lint。
+- **验收**：AC-16、AC-17。
+
+### PTOM-12 守卫与门禁清单
+
+- **原则**：全部门禁复用现有入口（`schema_lint` / `metadata_gate` / `test.py` / `scripts/gen_specs_index.py --check`）；基线/白名单只减不增；豁免必须登记 `owner/reason/expires_on`；不得为过门禁抬高基线。
+
+| 编号 | 守卫 | 实现位置（建议） | 拦截对象 |
+|---|---|---|---|
+| G1 | 任务类表写入扫描（含 wrapper/常量表名） | `meta/tests/architecture/test_task_derivation_guard.py` 扩写 | 白名单外 `tasks` / `*_tasks` 写入；`journey_tasks` 语义扩展 |
+| G2 | 事件表直插扫描 | 新增 `meta/tests/architecture/test_event_write_entry_guard.py` | 非注册 writer 直插 `task_events/task_worklogs/change_events/event_outbox/service_events`（基线只减不增） |
+| G3 | 审批候选登记扫描（扩展现有） | 扩展 `meta/tests/architecture/test_domain_rule_config_guards.py::test_approval_decision_registry_covers_all_candidates` | 新增 `approval.table` 或 approve/reject 动作但未接通用引擎且未登记 REGISTRY；`NON_APPROVAL_DOMAIN_ACTIONS` 白名单只减不增；REGISTRY 计数随分类结论同步（不洗绿） |
+| G4 | 状态元数据一致性 | 复用 DTBO 状态机契约 / `test_layering_contract` 等 | `states` 与 `status` 枚举不一致；新增状态无迁移边/终态分类 |
+| G5 | 对象归属注册 | 新增 `meta/tests/architecture/test_object_model_registry.py` | 新增 id 含 `step / task / case / workflow / process_instance / governance_approval` 类对象未登记本规格 |
+| G6 | task_kind 词表 | 扩展 `meta/tests/architecture/test_task_kind_governance.py` | 新增值缺 profile；大小写违规；描述计数漂移 |
+| G7 | case 边界 | 复用/扩展 `test_task_exception_case.py`、case kernel 测试 | 库存过账来源非 `case_action:<id>`；派生单据来源非法/不可追溯；`source_object_types` 白名单外开案；`cases.total_*` 被直写；workflow_key 悬空（若选择接线） |
+| G8 | 规格索引一致 | `python scripts/gen_specs_index.py --check` | 新增 spec 未刷新 INDEX |
+| G9 | 审批投影读写纪律 | 新增 `meta/tests/architecture/test_approval_projection_guard.py`（替代已无源码的 `test_approval_status_projection`） | `approval_status` 非审批写面直写；审批判定/权限读 `approval_status`；业务前置读未登记（读面白名单） |
+| G10 | 对象结构契约（§11 OC-01..OC-08） | `meta/tools/ptom_gate.py` 的 OC checks + `meta/tests/architecture/test_object_contract_guard.py` | 对象未登记 archetype / 非法 id_strategy / 多态引用未成对或未登记 / 有生命周期无 states 且无 no_fsm / 派生字段无 redundancy / 公共列或扩展键越界 / 血缘缺失 / 旁支任务未登记 legacy_target |
+
+- **验收**：AC-18（每条守卫有正向 + 失败路径用例，且 mutant 自测：删规则/改期望必须 FAIL）；OC-01..OC-08 同样纳入 AC-25–AC-29。
+
+---
+
+## 5. 单一事实矩阵（SSOT）
+
+| # | 事实 | 唯一真源 | 投影 / 快照（只读） | 禁止 |
+|---|---|---|---|---|
+| 1 | 任务身份、状态、执行人 | `tasks` | 任务中心列表 / `task_inbox` API 只读派生（**无 task_inbox 表**，见 `task_query.py`） | 子类型表或领域表另存任务状态副本 |
+| 2 | 任务执行语义 | `task_kind_profiles` | 前端展示、移动端步骤 provider | 前端 kind 白名单、服务 if-kind 分支 |
+| 3 | 任务物理事实 | `warehouse_tasks` / `production_tasks` / `asset_tasks` | 任务详情 | 用 `tasks.inputs` JSON 承载核心事实 |
+| 4 | 任务生命周期事件 | `task_events`（含 actor/actor_kind/trace_id/occurred_at/doc_ref/payload） | OCED 导出、任务时间线、hold 派生视图 | 业务表另记执行日志；服务直插 |
+| 5 | 任务执行审计配对 | `task_worklogs`（event_id/trace_id/occurred_at/doc_ref；无 doc_ref_type/id） | 审计查询（待补消费点） | 改/删历史；与 task_events 不同步写入 |
+| 6 | 工作流定义 | `workflow` + `task_templates`（`workflow_key+version`） | `workflow_runs.definition_snapshot` | 修改历史版本；在途 Run 读新版本 |
+| 7 | 编排运行进度 | `run_progress` 派生 | 编排 UI | `workflow_runs` 落 `status` 列 |
+| 8 | 业务流程状态 | `process_instances.state` | 任务中心/流程详情只读投影 | `workflow_run` 承载业务态；两表互写 |
+| 9 | 派工状态/执行人 | `task_groups.status` + 组 executor 默认值 | 进度读时聚合 | 组存 `completed_count`；组执行人复制到任务 |
+| 10 | 案例生命周期/阶段 | `cases.status` + `cases.stage`（`case_types.stages`） | 队列、看板 | `case_action` 状态反推 case 状态；status 兼任 stage |
+| 11 | 案例来源 | `cases.source_object_type/source_object_id` | 案详情来源 | 同时写 `case_link` 表达同一来源 |
+| 12 | 案例处置与数量后果 | `case_actions`（处置决策）+ `inventory_case_executor` 过账的 `inventory_transactions`（`source_doc_type='case_action'`） | `cases.total_qty/total_amount` = **`case_lines` 汇总**物化投影（`_recompute_totals`）；`case_lines.qty_dispositioned` = executed disposition `case_actions` 汇总物化投影 | `cases` 头直写 totals/库存后果；要求非库存派生单据统一 `source_doc_type='case_action'` |
+| 13 | 审批接入 | BO YAML `approval:` | 派生 decision_actions、审批配置 | Python 对象清单常量 |
+| 14 | 审批策略定义 | `approval_policies(+steps+conditions)`（v178/v278/v585/v608/v634；唯一键 policy_id+stage_no+step_no） | `tasks.inputs.policy_snapshot`（含 policy_version） | 运行期改策略回写在途任务；策略表与 YAML 双写对象清单 |
+| 15 | 在途审批事实 | `tasks(type='approval')` | 单据 `approval_status` 只读缓存（审批写面维护；业务前置/规则/展示可读，如 R-SQ-8） | 用 `approval_status` 替代 `tasks` 做审批判定或权限判断；业务服务直写该列 |
+| 16 | 治理控制面审批 | `governance_approval_requests/decisions` | 控制面视图 | 业务审批复用其表/API |
+| 17 | 审计流水（字段级+操作/审批/Agent） | `audit_logs`（`log_category` 区分；`trace_id/transaction_id` 关联） | — | 用 `change_events` 反推字段历史；把 audit_logs 当业务事件总线 |
+| 18 | 业务变更通知 | `change_events` + `notification_deliveries` | `change_events.status/status_entered_at/retry_count/delivered_at` = deliveries 聚合的**物化投影**（`status` 枚举 `pending/processing/delivered/failed`，dispatcher 写、reconcile 校验；无 `status_reason` 列）；`audit_log_id` 关联审计 | 非 dispatcher 直改事件状态；忽略投递记录；复制一份字段历史；杜撰 `status_reason` 列 |
+| 19 | 跨应用集成事件 | `event_outbox`（event_id/event_name/payload/dedupe_key 部分唯一/transaction_id；status pending/delivered/dead） | 消费端（幂等去重） | 用 `change_events` 替代集成契约；无 dedupe_key 时跳过消费端幂等 |
+| 20 | 服务/SLA 事件 | `service_events`（append-only；writer：work_order_service / shared_service_sla_service / service_acceptance_service / service_acceptance_facts / shared_service_common） | SLA 里程碑结算；`sales_order_schedules.accepted_qty/accepted_at/accepted_by/acceptance_evidence_ref` = ServiceAcceptanceService 物化只读投影（guard 只读守护） | 改写历史事件；无主体事件；非登记 writer 直写 |
+| 21 | 事件名 | `event_names.ALL_EVENTS` + `app.yaml events` | 启动期校验 | 运行期拼未登记事件名 |
+| 22 | 案例类型配置 | `case_types` | 展示/校验 | 动作执行器元数据落表 |
+| 23 | 工艺/服务作业定义 | `work_definitions` + operations | 路由/展示 | 与 workflow 编排混用 |
+| 24 | 项目计划节点 | `project_tasks` | 项目树/派生视图 | 直接生成 `tasks` 或挂工序 |
+| 25 | 后台作业执行账 | `task_runs` | 只读监控 | 当作业务任务状态源 |
+| 26 | 平台流程/任务对象边界 | 本规格（PTOM） | 各域 spec 引用 | 各域私下新增"任务/步骤/事件"平行对象 |
+| 27 | 工作流定义校验/触发闸门 | `workflow_definition.assert_definition` + `workflow_trigger.assert_trigger` + 动作注册校验 | publish 结果（拒绝落库） | 绕过 `publish_workflow` 直接 INSERT `workflows/task_templates` |
+| 28 | 审批投影读写纪律 | `approval_status` 写面白名单（审批投影）+ 读面登记（业务前置/展示） | 单据 `approval_status` 缓存 | 非审批路径直写；审批判定/权限读缓存 |
+| 29 | 案例派生单据来源 | 领域执行器各自口径（inventory→`case_action`；grc 补发→`case`；delivery→原交付） | 派生单据 + `case_action` 幂等键 | 把非库存派生单据强行改为 `source_doc_type='case_action'` |
+| 30 | 单据验收字段投影 | `service_events`（唯一写方 `ServiceAcceptanceService`） | `sales_order_schedules.accepted_*` / `sales_order_guard_service` 只读投影 | 其他服务直写 accepted_* |
+| 31 | 审批候选登记与豁免 | `APPROVAL_DECISION_REGISTRY`（17） + `NON_APPROVAL_DOMAIN_ACTIONS` | `test_domain_rule_config_guards.py` 断言 | 扩大白名单放行新审批实现 |
+| 32 | 对象结构角色（archetype） | `ptom_governance.objects`（§11.1） | 文档/门禁可见；对象归类唯一 | 新增 schema 未登记 archetype；一对象多角色 |
+| 33 | 跨层弱引用标准 | `(subject_type, subject_id)` 或 `(doc_ref_type, doc_ref_id)`（§11.2 OC-03） | 存量 8+ 套多态命名 aliases 基线（只减不增） | 新增第二套 `*_type/*_id` 命名；新增 int 多态跨账引用 |
+| 34 | 状态机声明与派生状态 | 每对象 `states` 或 `no_fsm`/`definition_lifecycle`；派生状态 = `semantics.redundancy` | `state_field_policies` / `state_contract.field_overrides`（process_instance `state`） | 状态枚举无 states；影子状态列；派生字段无声明 |
+| 35 | 对象身份与公共列/扩展字段 | `object_contract.common_fields` + `extension_profiles`（§11.4） | 生成器注入差异入基线；canonical JSON 键 `meta/inputs/outputs/config` | 新对象缺公共审计列；新增同义 JSON 列 |
+| 36 | 定义→实例血缘 | `workflow_run`（`definition_snapshot`）+ `tasks` template/version 固定键（§11.2 OC-07） | 定义/模板/版本快照只读 | 任务/案例执行无定义血缘、直接读最新定义 |
+| 37 | 旁支任务定位 | `object_contract.legacy_aux_tasks`（§11.2 OC-08） | `project_task/journey_task/background_tasks` 登记 legacy_target；`task_run` 固定为作业执行记录 | 新增任务表；把 `task_run`/`project_task` 当业务任务状态源 |
+
+---
+
+## 6. 分批实施计划（每批独立 commit、可 revert、DDL 零 diff；元数据驱动细化见 §10、对象结构契约见 §11、任务级 WBS 见 §12）
+
+### M0 文档 + 守卫强化（零 DDL；第一批）
+
+| 项 | 文件 | 动作 |
+|---|---|---|
+| 规格入索引 | `docs/specs/INDEX.md` | `python scripts/gen_specs_index.py` |
+| 任务类表守卫补强 | `meta/tests/architecture/test_task_derivation_guard.py` | 白名单增 `journey_tasks`（存量标注）；扫描 `_tenant_scoped_execute` 等 wrapper 的 SQL 参数位与模块常量表名；加自测 |
+| 事件直插守卫（基线） | 新增 `meta/tests/architecture/test_event_write_entry_guard.py` | 扫 `meta/services` 直插事件表（含模块常量表名/格式化 SQL）；登记存量基线（`task_events` 3 服务 4 处：`work_execution_service` L2576/L3089、`production_reporting_service` L1371、`asset_task_service` L194，M2 清零） |
+| 审批候选 + 投影守卫 | 扩展 `test_domain_rule_config_guards.py`；新增 `meta/tests/architecture/test_approval_projection_guard.py` | 候选登记（现有守卫；`NON_APPROVAL_DOMAIN_ACTIONS` 只减不增）；`approval_status` 写者白名单 + 读面登记（替代已无源码的 `test_approval_status_projection`） |
+| task_kind 词表 lint | `meta/tests/architecture/test_task_kind_governance.py` | 计数与描述一致；小写命名；值必须在 enum_type 种子；新增缺 profile 即红 |
+| task_event 词表对齐 | `meta/core/task_event_schema.py`、`meta/schemas/task_event.yaml` | `EVENT_TYPES` 补 `confirm / production_report / exception_report` 等实际值或建立注册表 |
+| task_kind 描述修正 | `meta/schemas/task.yaml` | 描述改为不写死数字或写 51（以枚举为准） |
+| task_worklogs 定位决策 | 本规格附录 C | 保留/收敛二选一结论 |
+| 对象归属守卫 | 新增 `meta/tests/architecture/test_object_model_registry.py` | 新对象 id 关键字登记检查（初期登记基线） |
+
+验证：
+- `python d:\filework\test.py --file meta/tests/architecture/test_task_derivation_guard.py,meta/tests/architecture/test_task_kind_governance.py`（及新增守卫文件）
+- `python -m meta.tools.schema_lint`
+- `python -m meta.tools.metadata_gate`
+- `python scripts/gen_specs_index.py --check`
+
+### M1 审批收口（零 DDL）
+
+| 项 | 文件 | 动作 |
+|---|---|---|
+| 附录 B 分类落地 | 本规格附录 B + `APPROVAL_DECISION_REGISTRY` 注释/字段 | 17 项逐项结论（接引擎/保留自审+留痕/非审批/子表/外部豁免） |
+| 费控提交收敛（PF-02） | `meta/services/expense_service.py`、`expense_advance_service.py` | 删除自写 `_create_approval_task`/经理查询，改走 `DocumentApprovalResolver` + `ApprovalTaskService` |
+| 自审留痕契约 | 相关自审领域服务（benefit_enrollment / inventory_count / process_definition 等） | 审批动作统一写 `audit_logs`/领域事件；任务中心只读投影或声明不可见 |
+| handler 派生化登记 | `meta/services/approval_handlers.py` | 新增单据不新增静态映射；登记 DTBO-07 迁移清单 |
+| 治理审批命名/权限边界 | `meta/services/approval_service.py` 文档与权限说明 | 统一称「治理审批」，禁用业务域 import/调用（守卫或 lint） |
+
+验证：费控审批相关测试文件（`meta/tests/service/expense/test_expense_ex02_approval_flow.py` 等）+ `meta/tests/architecture/test_domain_rule_config_guards.py` + 新增 G9 投影守卫 + `test_task_decision_api*` + G3 扩展。
+
+### M2 流程 / 事件 / 案例（零 DDL 优先；若需加列另立 migration）
+
+| 项 | 文件 | 动作 |
+|---|---|---|
+| 流程实例判别守卫 | `meta/tests/architecture/`（并入 G5） | `process_instance_service` 与 `workflow_engine` 互不 import；文档判别树；`workflow_runs` 无 status 列断言 |
+| process_instance 审批决策 | `meta/services/process_instance_service.py` / 本规格决策记录 | 二选一：外包 ApprovalTaskService 或保留自审+留痕+投影 |
+| case workflow_key 闭环 | `meta/services/case_service.py`（或新接线模块）、`case_type.yaml`、测试 | 接线启动 workflow_run（`doc_ref_type='case'`）并展示进度；或标 deprecated 删字段声明 |
+| task_events 直插迁移 | `meta/services/work_execution_service.py` L2576/L3089 | 改用 `record_task_event`；事件直插基线清零 |
+| 事件信封契约落地 | `meta/core/event_contract.py`（或并入 event_names/outbox 校验函数） | 轻量校验函数：event_name/occurred_at/actor/subject_type/subject_id/trace_id/payload；新事件 writer 调用；按附录 D 映射老表差距 |
+| 弱引用适配清单 | 本规格附录 D / 基线 JSON | 老表 int `object_id/entity_id` 清单；新代码强制 str；只减不增 |
+| service_events writer 登记 + accepted_* 投影守卫 | `meta/tests/architecture/`（并入 G2）/ `sales_order_guard_service` | 登记 5 个 writer 基线；断言 `accepted_*` 只由 `ServiceAcceptanceService` 写 |
+
+验证：`test_task_exception_case.py`、`test_workflow_engine.py`、`test_workflow_definition_all.py`、`test_task_*/test_task_*`、新增 G2/G7 守卫、`test_layering_contract.py`、`schema_lint`（DDL 零 diff 由 schema snapshot 校验）。
+
+### M3 task_kind / step / task_group 收敛
+
+| 项 | 文件 | 动作 |
+|---|---|---|
+| task_kind 分桶清单与迁移 | 本规格附录 E + `task.yaml` + 种子 | 作业/门店/渠道异常/绩效/共享服务五桶；大写值改名或 deprecated；渠道异常迁出方案（另立 migration） |
+| step 术语批量修正 | `task_template.yaml`、`work_order_operation.yaml`、`work_definition_operation.yaml`、`case.yaml` 等描述；`journey_task.yaml` 头部 `blocking_flag`→`is_blocking` | 术语表对齐；文档补充；schema 注释漂移修正（不改结构） |
+| task_group↔task_kind 校验 | `task_group_service.py` / 配置对象 | 创建/分配时校验 `group_type` 允许 kind 集合；补测试 |
+| case_type.config / allowed_action_codes 防混用 | `case_type.yaml` 描述 + 校验测试 | 两套 action 语义固化；服务台恒空断言 |
+
+验证：对应 service 测试 + `test_task_kind_governance.py` + `schema_lint` / `metadata_gate`（若涉及迁移，单独走 migration 门禁与 `sync_schema --check`）。
+
+---
+
+## 7. 验收标准（AC）
+
+| 编号 | 断言（可执行/可观察） |
+|---|---|
+| AC-01 | 新增对象能唯一归入五层；跨层引用无互写（守卫/测试覆盖至少 workflow_run↔process_instance、case↔task）。 |
+| AC-02 | 白名单外任务类表写入被 G1 拦截；`journey_tasks` 已登记且标注非执行实例；wrapper（`_tenant_scoped_execute`）绕过用例被 G1 FAIL。 |
+| AC-03 | 服务层 `INSERT INTO tasks`/`ds.insert('tasks')` 非豁免文件即红；`child_task.ensure_task` 仍是唯一派生入口。 |
+| AC-04 | `task_events` 在 `meta/services` 无直接 insert（基线清零）；事件类型词表与 YAML 描述/索引一致。 |
+| AC-05 | 任务状态机测试：11 态合法/非法迁移、守卫 fail-closed、`states` 与 `TASK_STATUSES` 一致性通过；`task_worklogs` 定位决策有书面结论。 |
+| AC-06 | `task_group` 不存进度计数；组 executor 不复制到任务；`group_type↔task_kind` 非法组合被拒。 |
+| AC-07 | workflow 发布前 `assert_definition` + `assert_trigger` + 动作注册校验必跑；非法边/环/模板引用/未注册触发器/未注册动作被拒且不落库；`workflow_runs` 无 status 列；Run 进度派生测试通过。 |
+| AC-08 | `process_instance` 与 `workflow_run` 互不调用/互写（守卫）；`process_instance` 审批决策记录在案并有对应测试或投影。 |
+| AC-09 | 新增 schema 含 `_step` 被 G5 要求登记；四类 step 术语表在相关 YAML description/文档中一致；`journey_task.yaml` 注释 `blocking_flag` 改为 `is_blocking`。 |
+| AC-10 | 库存/账务过账事务 `source_doc_type='case_action'` + `source_doc_id=action.id` 断言通过（EX-22）；重复 execute 幂等（仍 1 笔）；`cases` 头零直接过账，`total_*`/`qty_dispositioned` 仅服务重算；非库存派生单据（grc→case、delivery→原交付）来源合法且可关联 action 幂等。 |
+| AC-11 | `case_type.workflow_key` 已接线（开案→Run→任务→进度）或已移除/deprecated，无悬空声明。 |
+| AC-12 | 新增 `approval.table` 对象未登记 REGISTRY 且未走通用引擎被 G3 拦截；`approval_status` 写者白名单与读面登记守卫 G9 通过（审批判定/权限禁读；业务前置/展示白名单可读）。 |
+| AC-13 | 17 项 REGISTRY 均有分类结论与留痕/投影说明；费控不再自写 `_create_approval_task`；治理审批无业务域调用。 |
+| AC-14 | 事件五分账表写入本规格与相关文档；附录 D 给出 6 张表/流的信封差距映射；新增事件表/写入必须带统一信封字段（校验函数测试覆盖）；`audit_logs` 不套业务信封、`change_events.status` 仅 dispatcher 写。 |
+| AC-15 | 服务层直插事件表仅剩基线登记的存量，且基线只减不增；`service_events` writer 名单登记；`event_names` 未登记事件名发布被拒。 |
+| AC-16 | `task_kind` 描述计数与实际枚举一致；5 个大写值有迁移/弃用结论；新增值缺 profile 即红。 |
+| AC-17 | 前端无 kind 白名单常量（MOBILE_TASK_KINDS 清除）；后端确认路由只读 profile。 |
+| AC-18 | 本规格每条守卫有正向与失败路径测试，且 mutant 自测（删规则/改期望必须 FAIL）。 |
+| AC-19 | 附录 B 分类后 REGISTRY（17）与 `NON_APPROVAL_DOMAIN_ACTIONS` 白名单联动更新且只减不增；`case_kernel/config.py` 对 `workflow_key` 的解析-only 状态在 Q3 决策后同步（接线消费或移除字段声明）。 |
+| AC-20 | PTOM 规则由 `meta/tools/ptom_gate.py` 执行，规则/白名单/注册表全部来自 `meta/config/ptom_governance.yaml` + `ptom_baselines.yaml`（不散落手写常量）；`python -m meta.tools.metadata_gate --steps ptom_gate --strict` 可独立通过/失败，CLI 参数与 `domain_tx_bo_gate` 对齐。 |
+| AC-21 | `ptom_baselines.yaml` 经 `BaselineSpec` 校验（owner/reason/expires_on/approved_by/decision_ref），过期、增长、陈旧基线均报错；豁免无审批字段不被接受。 |
+| AC-22 | `schema_lint.build_enum_truth` 对多迁移 ENUM 扩展改为累积合并（保留显式删除语义），新增回归测试；`task_kind` 与 `task_event` 词表真源一致（schema enum_values / 配置词表 / 迁移种子），描述计数漂移由 PT-11 拦截。 |
+| AC-23 | 新配置声明的每个键（objects/event_ledgers/projection_fields/approval_waivers/task_kind_policy/step_terms 等）都有明确消费方（ptom_gate 或运行期服务），无“声明无人读”的键；若新增 schema YAML 键，同批登记 `declaration_schema.KNOWN_KEYS` + `declaration_consumers.CONSUMERS` 且 `PLANNED` 清空。 |
+| AC-24 | 元数据载体边界：跨对象注册表/策略放 `meta/config/ptom_*.yaml`（不污染 schema 声明键，不引入生成物；如新增生成物必须登记 `meta/config/artifact_registry.yaml`）；`semantics.redundancy` 仅用于已确认的投影字段且不改变现有写入路径。 |
+| AC-25 | 所有 schema 对象在 `ptom_governance.objects` 登记 `archetype`（§11.1 枚举）与 `id_strategy`；新 schema 未登记被 OC-01/OC-02 拦截；1:1 子类型统一 `task_id` 共享主键或列入 `asset_task` 存量例外基线（只减不增）。 |
+| AC-26 | 生命周期对象具备 `states`（含初始/终态标记）或显式 `no_fsm/definition_lifecycle` 声明；`case_action` 已补 `states`；`process_instance.state/state_changed_at` 由 `state_contract.field_overrides` 声明；派生状态（workflow_run 进度/task_group 进度/cases totals/accepted_*）均有 `semantics.redundancy` 声明，无影子状态列；OC-04 通过。 |
+| AC-27 | 多态引用契约：新代码只使用 canonical pair（`subject_type/subject_id` 或 `doc_ref_type/doc_ref_id`），所有 `*_type/*_id` 成对且登记；存量 8+ 套命名入 `reference_contract.aliases` 映射基线（只减不增）；未新增 int 多态跨账引用；OC-03 通过。 |
+| AC-28 | 对象结构契约元数据（`objects` 扩展 + `object_contract.*`）每个键都有消费方（ptom_gate/测试），无“声明无人读”；`object_contract` 不新增 schema YAML 键/生成物；OC-05/06/07/08 对公共列、扩展字段、定义血缘、旁支任务给出基线或迁移目标并通过门禁。 |
+| AC-29 | §11 的 OC-01..OC-08 门禁接入 `ptom_gate` 与 `metadata_gate`，每条规则有正向/失败路径与 mutant 测试；OC-09/OC-10 由 PTOM-09/PTOM-10 单一实现承接，不出现两套审批/事件结构检查；OC 例外基线符合 `BaselineSpec`（owner/reason/expires_on/approved_by/decision_ref）。 |
+
+---
+
+## 8. 风险与回滚
+
+| # | 风险 | 缓解 |
+|---|---|---|
+| R1 | M1 审批收敛触及费控在途审批任务/测试 | 按 PF-02 保留 `policy_snapshot` 与 `origin_key` 幂等；先跑现有审批测试建基线，再逐步替换；每对象独立 commit |
+| R2 | `journey_tasks` 入白名单被误解为"可自由扩展执行内核" | 白名单注释 + 本规格标注"非执行实例"；G1 额外扫描其是否新增 executor/status 语义列（schema 变更评审） |
+| R3 | G1 AST 扫描误报/漏报（wrapper/常量） | 先建基线并加自测（正/反例）；只减不增；新 helper 命名规范登记扫描清单 |
+| R4 | 事件信封/弱引用统一引发存量数据迁移 | 本规格 M2 不强制改老表；仅新写入/新表强制 + 基线清单；schema DDL 另立 migration 且需 PM/owner 评审 |
+| R5 | `case_type.workflow_key` 接线影响已有案类型 | 先以单类型试点 + 开关；失败可回落为 deprecated 并移除声明 |
+| R6 | task_kind 重命名影响既有任务行/种子/前端 | 采用别名映射与迁移期兼容；大写值先标 deprecated、新链路用新值；渠道异常迁出另立 migration |
+| R7 | 审批自审登记留痕需要改领域服务 | 先只加审计/事件（低风险），不改状态机；任务中心投影可后置 |
+| R8 | 多会话并行改同一文件 | 分批按文件白名单执行；改前 `git status`；不跨批混改；不在主工作树 commit |
+
+回滚：每批独立 commit + revert；新增守卫测试可在基线登记粒度回退；无 DDL 批次回滚仅代码/文档；涉及 DDL 的独立 batch 用 down migration 与快照比对。
+
+---
+
+## 9. 开放问题（待评审确认，M0 前给结论）
+
+| # | 问题 | 建议默认 |
+|---|---|---|
+| Q1 | `journey_tasks` 是加入任务白名单（标注非执行）还是改名（如 `process_tasks`）？ | 先入白名单 + 标注，改名成本高且需 migration；后续如扩展执行语义再迁 |
+| Q2 | `task_worklogs` 保留还是并入 `task_events`？ | 保留为配对审计账，补至少一个审计/导出消费点；若 M2 仍无消费，评估合并 |
+| Q3 | `case_type.workflow_key` 接线还是 deprecated？ | 优先接线做单类型试点（如 8D/CAPA）；无明确需求则 deprecated 并移除字段声明 |
+| Q4 | `process_instance` 审批外包还是保留自审？ | 短期保留自审 + 留痕 + 投影；新增多级/会签需求时外包 ApprovalTaskService |
+| Q5 | 渠道异常类 `task_kind` 迁到何处？ | 倾向消息/异常事件或 `task_group` 分类，不占 `task_kind`；先冻结新增，M3 出迁移方案 |
+| Q6 | 事件统一信封是否落为共享表/列？ | 本规格只要求字段契约 + 校验函数；跨表物理统一另立 spec/migration |
+| Q7 | 治理审批是否允许未来作为"控制面审批"复用表？ | 允许控制面内部扩展；禁止业务域直接使用；如需业务复用，必须走通用任务审批引擎 |
+
+---
+
+## 10. 元数据模型驱动审视与实现方案细化（2026-12-25）
+
+> 目的：把 §4/§6 的规则与批次落到「元数据载体 + 统一门禁 + 文件级改动」，避免继续堆散落的手写常量/白名单/临时测试。
+> 原则：**已有元数据键优先复用**（`enum_values`、`value_help.source.enum_type_id`、`semantics.redundancy`、`approval`、`states/rules`）；**跨对象注册表放 `meta/config/ptom_*.yaml`**（不进 schema，避免与 `KNOWN_KEYS`/生成物联动）；**新增 schema 键必须同批登记 `declaration_schema.KNOWN_KEYS` + `declaration_consumers.CONSUMERS`**；本方案不新增生成物，若新增必须登记 `meta/config/artifact_registry.yaml`。
+
+### 10.1 元数据能力盘点（现有机制 → PTOM 复用方式）
+
+| 能力 | 载体 / 入口（实测） | 现状要点 | PTOM 复用方式 / 注意 |
+|---|---|---|---|
+| YAML 声明键契约 | `meta/core/declaration_schema.py::KNOWN_KEYS` + `declaration_consumers.CONSUMERS` + `declaration_gate` | 每个 YAML 键必须登记且有消费方（`DOCUMENTATION_ONLY`/`PLANNED` 显式豁免，`PLANNED` 须清空）；`declaration_consumers` 防「声明无人读」 | 复用现有键：`enum_values`、`value_help.source.enum_type_id`、`semantics.redundancy`、`approval`、`states/rules`、`transitions`、`state_field_policies`、`deletion_policy`、`audit`、`tenancy`；不新增未登记键（如需新增见 §10.3 MD-9）；§11 结构契约全部落配置不改 schema 键 |
+| 枚举（UD）模型 | schema `enum_values` + `value_help.source.enum_type_id`；`meta/tools/schema_lint.py::build_enum_truth` + `_lint_enum_consistency`(LINT-11)；`enum_types/enum_values` | 真源来自迁移 `ENUM_TYPES`/core 枚举模块（AST）；字段 enum_values 须与 UD 一致；**缺陷**：`build_enum_truth` 对同 type 多迁移是 last-wins 覆盖（`types[type_id] = codes`），而 `task_kind` 由 v367(13)→v371/v425/…→v615(+2) 分段扩展；`task_event.event_type` 未绑 enum_type（无 `task_event_type`） | M0 修 `build_enum_truth` 为累积合并（保留显式删除语义）+ 回归测试；`task_event` 词表先落 `ptom_governance.event_vocab` 配置由 PT-03 校验 schema 描述/常量/词表一致，M2 再评估 data-only enum seed 绑定 `value_help` |
+| 作业类型配置 | `meta/schemas/task_kind_profile.yaml`（`category/transaction_profile/result_profile/allowed_doc_ref_types/allowed_group_types/mobile_*`）；`meta/core/task_kind_profile.py` | `allowed_group_types` 已声明但 `meta/services` **0 消费**（仅 seeds/fixtures/tests 出现）；seed 值 `location` 不在 `task_group_type` 枚举内；`task_group.group_type` 描述提 `service_dispatch` 但枚举实为 7 值（warehouse_order/pick_batch/count_batch/production_dispatch/vas_batch/transport_trip/load_batch） | M0 用 PT-04 校验 profile 覆盖/值域一致性并登记漂移基线；M3 接线 `task_group_service`/`child_task.ensure_task` hard check；值域归一化需 data migration 单独立项 |
+| 投影/冗余字段元数据 | `semantics.redundancy`（`type: stored / virtual / resolution`、`maintained_by`、`consistency`、`aggregate{func,table,group_key,value,where,tolerance}`）；`meta/core/redundancy_registry.py`；`meta/core/consistency_guard.py`（对 stored + aggregate 做一致性审计，**只审计不写入**） | 现有大面积使用（virtual/stored）；聚合型用于行汇总快照（如 PO gross_amount）；写入仍由服务层 | 作为 `cases.total_qty/total_amount`、`case_lines.qty_dispositioned`、`approval_status`、`sales_order_schedules.accepted_*` 的投影身份声明（M2 起补，不改写入路径）；配套 `projection_fields` 元数据供 PT-09/10 校验写者/读面 |
+| 审批声明 | BO YAML 顶层 `approval:`（KNOWN_KEYS 白名单：table/amount_fields/title_field/decision_actions/…）；`approval_meta_loader`；`approval_policies`（v178/v278/v585/v608/v634） | 31 个对象已声明；自审豁免在 Python `APPROVAL_DECISION_REGISTRY`(17) + `NON_APPROVAL_DOMAIN_ACTIONS`；候选覆盖测试断言 `len(REGISTRY)==17` | M0 在 `ptom_governance.approval_waivers` 建元数据镜像（分类/owner/reason/expires），PT-09 校验 `YAML candidates ↔ REGISTRY ↔ waivers` 双向一致；运行期仍读 REGISTRY（避免热路径解析 YAML），M1 收敛后同步更新断言 |
+| 状态机 / 流程校验 | `task.yaml states:/rules:` + `task_state_machine` + `state_machine_contract`；`workflow_definition.assert_definition` + `workflow_trigger.assert_trigger` + `workflow_store.publish_workflow` 动作注册校验 | 已是元数据驱动且校验完整；`workflow_runs` 无 status 列 | PTOM-05/06 只加 gate/测试断言（publish 三闸门被调用、`workflow_runs` 无 status 字段、两流程表互不 import），不重构既有校验 |
+| 门禁框架 | `meta/governance/{runtime,baseline,schema_index,rules}.py`；范本 `meta/tools/domain_tx_bo_gate.py`（`SPEC_REF/CONFIG_REL/BASELINE_REL`、`RULES/IMPLEMENTED/DEFERRED_BATCH`、`BaselineSpec(owner, require_approval)`、`--check/--strict/--json/--emit-baseline`、`baseline_growth/stale`）；`metadata_gate.GateStep`；`.pre-commit-config.yaml`；`ssot_lint --fast`；`artifact_registry.yaml` | DTBO 已按此模式接入（`metadata_gate.GATE_STEPS` L82-85：`domain_tx_bo_gate --strict --check DTBO-…`）；`ssot_lint` 为元数据审计单一出口，生成物受 artifact_registry 约束 | **PTOM 直接复制该范本**：新增 `meta/tools/ptom_gate.py` + `meta/config/ptom_governance.yaml` + `meta/config/ptom_baselines.yaml`；`metadata_gate.GATE_STEPS` 增 `GateStep('ptom_gate', …)`；`.pre-commit-config.yaml` 增 `ptom-gate` hook；不新增生成物 |
+
+### 10.2 PTOM 规则 → 元数据载体 → 门禁规则映射（目标态）
+
+| 规则 | 元数据声明（载体/键） | 门禁校验（ptom_gate） | 运行时消费 / 变更 | 批次 |
+|---|---|---|---|---|
+| PTOM-01 | `ptom_governance.layers/objects`（层、角色：definition/orchestration/business_process/execution/closure/event、是否任务类、是否 append-only） | PT-01：schema object id 必须登记于 `objects` 或按命名规则归类（新增未登记即红） | 仅门禁+文档，不改运行期 | M0 |
+| PTOM-02 | `task_table_whitelist`（8 + `journey_tasks` 存量标注）；`ptom_baselines` 的 legacy derivation/insert 基线 | PT-02：AST 扫 `meta/services` 的 `insert/execute/executemany/query` 及已知 wrapper（`_tenant_scoped_execute` 等）全部字符串常量参数 + 模块常量表名；白名单外 `*_tasks` 写入即红；基线增长/过期即红 | 派生入口仍 `child_task.ensure_task` | M0 |
+| PTOM-03 | `task.yaml states:/rules:`（已有）；`event_vocab.task_event`（先配置后评估 enum seed）；`task_event.yaml` description 与词表同步 | PT-03：`task_event_schema.EVENT_TYPES`、`task_event.yaml` 描述、配置词表三者集合一致；非登记 event_type/直插即红 | 状态机与 `record_task_event` 不变；`task_worklogs` 定位按附录 C | M0 |
+| PTOM-04 | `task_kind_profiles.allowed_group_types`（已有）；`group_kind_matrix`（task_group_type 7 值 → 允许 kind 集合，兜底基准） | PT-04：`allowed_group_types` 值 ⊆ `task_group_type`（`location` 等存量入基线）；每个启用 kind 有 profile；`task_group.yaml` 描述与枚举一致（`service_dispatch` 漂移） | M3 接线 `task_group_service`/`child_task.ensure_task` hard check；归一化需 data migration | M0 gate / M3 |
+| PTOM-05 | 无需新元数据（workflow/task_template 现有 schema + `workflow_definition` 规则） | PT-05：`workflow_store.publish_workflow` 必须调用 `assert_definition`+`assert_trigger`+`_assert_actions_registered`（符号/AST 断言）；`workflow_run.yaml` 不得含 `status` 字段 | 不改运行期 | M0 |
+| PTOM-06 | `objects`（两对象角色）；`process_instance.approval_mode: self_review_logged / outsourced` | PT-06：`process_instance_service` 与 `workflow_engine/workflow_store` 双向不 import；`self_review_logged` 须在 `approval_waivers` 有留痕/投影声明 | M2 决策落地（外包或留痕+投影） | M0 gate / M2 |
+| PTOM-07 | `step_terms`（术语 → 允许归属对象/字段名：workflow_node/approval_step/operation/case_stage） | PT-07：`step_no/step_number` 字段必须落在允许归属对象；相关 YAML `description` 术语一致；`journey_task` 头注释 `blocking_flag`→`is_blocking` 校验 | M3 描述批量修正 | M0 gate / M3 desc |
+| PTOM-08 | `case_posting_sources`（executor → source 口径/幂等）；`case_workflow_binding`（case_type_code → status: wired / planned / deprecated）；`semantics.redundancy`（cases totals / qty_dispositioned） | PT-08：库存过账 `source_doc_type='case_action'`（EX-22）；派生单据来源在 registry 登记且可追溯；`workflow_key` 非 deprecated 必须有启动 `workflow_run` 的消费符号；totals 声明与 `_recompute_totals` 汇总源一致 | M2 接线 `workflow_key` 或标 deprecated | M0 gate / M2 |
+| PTOM-09 | BO `approval:`（已有）；`approval_waivers`（17 项分类 + owner/reason/expires）；`projection_fields`（object/field=approval_status/owner_service/allowed_writers[]/allowed_readers[]） | PT-09：YAML 候选（`approval:` / approve / reject 动作 / `approval_status` 字段）↔ REGISTRY ↔ waivers 双向一致；`approval_status` 写者 ∈ allowed_writers、读面在登记外（尤其审批判定）即红（AST + 运行时用例）；写/读白名单初始基线由 `--emit-baseline` 全量扫描生成后人工逐条审核（现状 30 个 services 文件命中，涵盖通用审批投影与领域投影写点） | M1 自审留痕、费控收敛；投影白名单接线 | M1 |
+| PTOM-10 | `event_ledgers`（表名、schema、kind、writers[]、append_only、retention、write_entry、envelope_mapping）；`event_envelope`（必需字段清单） | PT-10：非登记 writer 直插 6 张事件表即红（基线只减不增）；新事件表缺信封映射/字段即红；`change_events.status` 仅 dispatcher 可写（状态枚举 pending/processing/delivered/failed，无 status_reason 列）；`service_events` writer 名单与 `accepted_*` 投影断言 | M2 迁移 `task_events` 4 处直插/3 服务（work_execution_service 2 + production_reporting_service + asset_task_service）；新增 `meta/core/event_contract.py` 校验函数 | M0 gate / M2 |
+| PTOM-11 | `task_kind_policy`（naming regex、禁止描述手写计数、buckets、profile_required_buckets、channel 冻结集合）；`task.yaml` enum_values + `task_kind_profile` | PT-11：enum_values 与 UD（修正后）累积集合一致；description 不得含错误计数（或校验计数==len）；5 个大写值须在 rename/deprecated 清单；新值必须命名合规 + 有分桶归属 + 作业桶有 profile | M0 修描述/计数；M3 分桶/大写/channel（data migration 另立） | M0 gate / M3 |
+| PTOM-12 | 上述 config + `ptom_baselines.yaml`；`ptom_gate.py` 自身 | PT-12：门禁注册与运行（`metadata_gate --steps ptom_gate`、pre-commit hook、mutant 自测）；`ptom_baselines.yaml` 符合 `BaselineSpec`（owner/reason/expires_on/approved_by/decision_ref），增长/过期/陈旧即红 | 接入 `metadata_gate.GateStep` + `.pre-commit-config.yaml` | M0 |
+| OC-01..02/05/06（§11） | `objects.<id>.archetype/id_strategy/no_fsm/extension_profile`；`object_contract.{archetypes,common_fields,id_strategy_defaults,extension_profiles}` | OC-01/02/05/06：对象角色/主键策略/公共列/扩展 JSON 白名单（§11.4） | 仅门禁+基线，不改服务写入 | M0（OC-02/05 report + 基线） |
+| OC-03/04（§11） | `object_contract.{reference_contract,state_contract}` + 既有 `states/transitions/state_field_policies` | OC-03/04：canonical 引用对 + alias 基线；状态机声明/派生字段/列名映射（§11.4） | M1 补 `case_action.states`；运行期仍读既有状态机 | M0 gate / M1 |
+| OC-07/08（§11） | `object_contract.{lineage_contract,legacy_aux_tasks}` + `objects.legacy_target` | OC-07/08：定义血缘固定键、旁支任务登记与迁移目标；`task_run` no_fsm（§11.4） | M2 任务血缘键；M3 旁支收敛（migration 单独立项） | M0 registry / M2 / M3 |
+| OC-09/OC-10（§11） | 复用 PTOM-09/PTOM-10 的 `approval_waivers`/`projection_fields`/`event_ledgers` | 不新增第二套检查：分别由 PT-09/PT-10 执行（OC-09 审批投影结构、OC-10 事件账结构） | 同 PTOM-09/10 | M1/M2（随主规则） |
+
+### 10.3 元数据驱动缺口清单（必须先修 / 同批修）
+
+| # | 缺口 | 实测证据 | 修复方案 | 批次 |
+|---|---|---|---|---|
+| MD-1 | 枚举真源 last-wins 覆盖 | `schema_lint.py::build_enum_truth` L241/253 `types[type_id] = codes`；`task_kind` 自 v367(13 值) 起由 v371/v425/v457/v458/v459/v460/v588/v589/v590/v596/v609/v614/v615 分段扩展 | 改为**累积合并**（`types[id] |= codes`）；如需删除提供显式 `ENUM_REMOVALS`/重建标记；补多迁移分段回归测试；之后再让 PT-11 以其为真源 | M0 |
+| MD-2 | `task_event` 词表无元数据绑定 | `task_event.yaml` `event_type` 仅 description；`task_event_schema.EVENT_TYPES` 6 值 vs 实际 9+ | M0 先用 `ptom_governance.event_vocab` 配置 + PT-03 三处一致；M2 评估 data-only enum seed（`task_event_type`）并绑定 `value_help`（无表结构 DDL） | M0/M2 |
+| MD-3 | `allowed_group_types` 声明无人读且值域漂移 | `meta/services` 0 命中；seeds=`location`/`count_batch`；`task_group_type` 7 值无 `location`；描述提 `service_dispatch` 未入枚举 | M0 PT-04 校验并登记基线；M3 归一化 seed/枚举（data migration）+ 服务接线 | M0/M3 |
+| MD-4 | 投影字段缺元数据身份 | `cases.total_*`、`qty_dispositioned`、`approval_status`、`accepted_*` 仅服务代码/注释 | M2 补 `semantics.redundancy`（totals 用 `aggregate{func:sum, table, value, group_key}`；approval_status/accepted_* 用 `stored` + `maintained_by`/`consistency`）+ `projection_fields`（供 PT-09/10）；不改写入路径 | M2 |
+| MD-5 | 审批豁免/放行面是代码常量 | REGISTRY 17 + `NON_APPROVAL_DOMAIN_ACTIONS` + 测试 `len(REGISTRY)==17` | 镜像到 `ptom_governance.approval_waivers`（分类/owner/reason/expires）；PT-09 双向校验；运行期仍用 REGISTRY（M1 收敛同步更新断言） | M1 |
+| MD-6 | 任务类表白名单/直插基线散落 | `_TASK_TABLE_WHITELIST` 8、`_LEGACY_TASK_DERIVATION` 6、3 服务 4 处 direct insert（work_execution_service 2 / production_reporting_service 1 / asset_task_service 1） | 统一进 `ptom_baselines.yaml`（BaselineSpec），测试只调用 `ptom_gate`；基线只减不增且带审批字段 | M0 |
+| MD-7 | 对象分层/归属仅文档表 | §3 / 附录 A | `ptom_governance.objects` 机器可读；PT-01 强制新对象登记 | M0 |
+| MD-8 | step 术语仅文档 | §2.1 / PTOM-07 | `ptom_governance.step_terms`；PT-07 lint 字段/描述 | M0/M3 |
+| MD-9 | 生成物/新声明键边界 | `artifact_registry.yaml` 约束；KNOWN_KEYS + CONSUMERS 约束 | 本方案不新增 schema 键/生成物；如必须新增：同批登记 KNOWN_KEYS + CONSUMERS（`PLANNED` 不得跨批残留）+ artifact_registry | 全批 |
+| MD-10 | `change_events` 信封无 trace/actor；outbox 无 subject(str) | 附录 D 实测 | 不强行改老表：M2 在 `publish_event/enqueue_event` 边界把信封字段映射进 `payload`；补列另立 migration | M2 |
+| MD-11 | 对象结构角色/契约无元数据（ID 策略/公共列/扩展字段/血缘） | §11.5 S1/S4/S5；`declaration_schema.KNOWN_KEYS` 无结构契约键 | 在 `ptom_governance` 增 `objects` 角色字段 + `object_contract` 配置（不改 schema 键）；PT 改 OC-01/02/05/06/07 检查 | M0 |
+| MD-12 | 状态机声明覆盖不全 | 9 schema 有 `states`；`case_action` 8 态无 states；`task_run`/`work_definition` 无 states/标注；`process_instance` 用 `state/state_changed_at` | 落地：`state_contract` 记录 `field_overrides/no_fsm/definition_lifecycle/derived_fields`；OC-04 校验；M1 补 `case_action.states`（仅既有键） | M0 gate / M1 |
+| MD-13 | 多态引用 8+ 套命名、类型混用 | §11.5 S3；`change_events/audit_logs.object_id` 与 `event_outbox.entity_id` int；`task_events.doc_ref` 无 type | `reference_contract.canonical_pairs/aliases/allowed_int_legacy`；OC-03 新引用强制 canonical，存量 alias 基线只减不增；M2 新写入统一 | M0 gate / M2 |
+| MD-14 | 公共列/扩展字段依赖隐式注入且同义键多 | DDL 公共列由生成器注入；YAML 声明不一致；JSON 键 10+ 个 | `common_fields` 按 archetype 声明 + OC-05 基线报告（只减不增）；`extension_profiles` 限制新 JSON 键；不改存量写入 | M0 report + 基线 |
+| MD-15 | 定义→实例血缘缺标准键 | `tasks` 无 `template_id/template_version`；`work_definition` 与 tasks 无引用；`case_type.workflow_key` 仅配置解析 | `lineage_contract` 规定固定键；M2 在 `inputs/meta` 固定键落血缘（不改列）；M2/M3 `workflow_key` 接线或 deprecated | M0 声明 / M2 / M3 |
+| MD-16 | 旁支任务无登记/迁移目标；子类型主键例外 | `project_task/journey_task` 无 `task_id`；`background_tasks` 无 schema YAML；`asset_tasks` 有 `id+task_id`（vs 另两子类型 `task_id` PK） | `legacy_aux_tasks` 登记四选一目标与 owner/expires；OC-08 拦截新增任务表；`asset_tasks` 例外入基线，主键对齐另立 M3 migration | M0 registry / M3 |
+| MD-17 | OC 检查与既有门禁职责边界 | 若 OC-09/10 再建检查会与 PTOM-09/10 重复 | OC-01..OC-08 在 `ptom_gate` 独立 check；OC-09/10 只引用 PTOM-09/10，不重复实现（单一实现原则） | M0 |
+
+### 10.4 文件级实施细化
+
+#### M0（零 DDL：配置 + 门禁 + 测试；首个 commit）
+
+| 文件 | 动作 | 关键点 |
+|---|---|---|
+| `meta/config/ptom_governance.yaml` | 新增 | `schema_version: 1`、`spec_ref`、`rules`（PTOM-01..12：id/desc/owner/severity）、`layers`、`objects`（层/角色/是否任务类/是否台账）、`task_table_whitelist`（含 `journey_tasks` 存量标注）、`event_vocab`、`event_ledgers`、`event_envelope`、`projection_fields`（初始基线）、`approval_waivers`（先以 REGISTRY 镜像占位，M1 细化）、`case_posting_sources`、`case_workflow_binding`、`process_instance.approval_mode`、`task_kind_policy`、`step_terms`、`group_kind_matrix`；不得出现无人读字段（PT-12 自检） |
+| `meta/config/ptom_governance.yaml`（§11 对象结构契约） | 在 `objects` 增加 `archetype/id_strategy/no_fsm/extension_profile/lineage/legacy_target`；新增 `object_contract.{archetypes,common_fields,state_contract,reference_contract,extension_profiles,lineage_contract,legacy_aux_tasks}`（§11.4）；每键由 `ptom_gate` OC checks 消费；不新增 schema 键 |
+| `meta/config/ptom_baselines.yaml` | 新增 | `BaselineSpec(path=..., segments=PTOM-01..12/OC-01..OC-10, owner='platform-governance', spec_ref=本规格, require_approval=True)`；初始条目：8 表白名单、6 文件 legacy derivation、3 服务 4 处 `task_events` 直插、对象结构契约例外基线（见 §11.4）、`allowed_group_types` 漂移、`group_type` 描述漂移、`journey_task` 注释、任务类表存量；每条含 `subject/owner/reason/expires_on/approved_by/decision_ref` |
+| `meta/tools/ptom_gate.py` | 新增（仿 `domain_tx_bo_gate.py`） | 常量 `SPEC_REF/CONFIG_REL/BASELINE_REL/RULES/IMPLEMENTED/DEFERRED_BATCH`；`run_gate(root, changed_only, base, checks, strict)` → `meta.governance.runtime` report；CLI：`--root/--changed-only/--base/--check PTOM-01,.../--strict/--json/--emit-baseline`；异常 exit 2；每个 check 返回 `{rule_id, subject, message, baseline_key}`；未知 check 即错；不联网、不写库；实现 OC-01..OC-08 checks（§11.4），OC-09/10 不重复实现 |
+| `meta/tools/schema_lint.py` | 修改 | `build_enum_truth` 累积合并（MD-1）；补单测（如 `meta/tests/architecture/test_schema_lint_enum_truth.py`） |
+| `meta/tools/metadata_gate.py` | 修改 | GATE_STEPS 增 `GateStep('ptom_gate', _py('-m','meta.tools.ptom_gate','--strict','--check','PTOM-01,PTOM-02,PTOM-03,PTOM-05,PTOM-06,PTOM-07,PTOM-10,PTOM-11,PTOM-12,OC-01,OC-03,OC-04,OC-06'))`（M0 启用集与 IMPLEMENTED 同步；后续批次扩 `--check`）；更新 docstring 步骤示例 |
+| `.pre-commit-config.yaml` | 修改 | 新增 `ptom-gate` hook（`entry: python -m meta.tools.ptom_gate --strict --check <M0 集>`；`pass_filenames: false`；`files:` 覆盖 `meta/schemas/.*\.ya?ml|meta/config/ptom_(governance|baselines)\.yaml|meta/tools/(ptom_gate|schema_lint)\.py|meta/core/(task_state_machine|task_event_schema|workflow_definition|workflow_store|approval_meta_loader|declaration_(schema|consumers))\.py|meta/services/(child_task|task_group_service|work_execution_service|case_service|inventory_case_executor|change_event_dispatcher|notification_reconcile|service_acceptance_service)\.py|meta/migrations/v\d+__.*(task_kind|task_event).*\.py`） |
+| `meta/tests/architecture/test_task_derivation_guard.py` | 修改 | 不再自持白名单/基线：从 `ptom_gate` 读取；增 wrapper（`_tenant_scoped_execute`）/常量表名/`executemany` 负例；`_LEGACY_TASK_DERIVATION` 6 文件迁入 `ptom_baselines.yaml` |
+| `meta/tests/architecture/test_ptom_gate.py` | 新增 | 每条 PT 规则至少 1 正例 + 1 反例（mutant：删规则/改白名单/改期望必须 FAIL）；覆盖 CLI exit code、baseline 审批字段、`--emit-baseline` 幂等 |
+| `meta/tests/architecture/test_object_contract_guard.py` | 新增（G10/§11） | OC-01..OC-08 每条至少 1 正例 + 1 反例（新增未登记对象/多态引用未成对/有状态无 states/派生字段影列/旁支任务未登记等）；mutant 自测必须 FAIL |
+| `meta/core/task_event_schema.py` | 修改 | `EVENT_TYPES` 扩到实际值（`confirm/production_report/exception_report/asset_confirm` 等）并与 `ptom_governance.event_vocab` 对齐；测试断言集合相等 |
+| `meta/schemas/task.yaml` | 修改（描述） | `task_kind` description 去错误计数（或与枚举一致）；不改枚举值/结构；改后跑 `sync_schema --check`（生成物含描述则同步生成） |
+| `meta/schemas/task_event.yaml` | 修改（描述） | `event_type` description 与词表一致（M0 不改字段绑定；M2 评估 enum seed） |
+| `meta/tests/architecture/test_task_kind_governance.py` | 修改 | 新增：命名小写、描述计数（若保留）、桶归属配置覆盖、`task_kind` 真源比对（MD-1 后）；公共实现调用 `ptom_gate`（单一实现） |
+
+M0 验证命令（顺序执行）：
+
+```text
+python -m meta.tools.ptom_gate --strict --emit-baseline   # 仅初建时人工逐条核对后落盘（不自动扩张）
+python -m meta.tools.ptom_gate --strict
+python -m meta.tools.metadata_gate --steps ptom_gate --strict
+python -m meta.tools.schema_lint
+python -m meta.tools.declaration_gate
+python -m meta.tools.sync_schema --check --against snapshot --tracked-only
+python -m meta.tools.ssot_lint --fast
+python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta/tests/architecture/test_task_derivation_guard.py,meta/tests/architecture/test_task_kind_governance.py
+python scripts/gen_specs_index.py --check
+```
+
+#### M1（审批收口；零 DDL）
+
+| 文件 | 动作 |
+|---|---|
+| `meta/schemas/case_action.yaml` | §11 OC-04：补 `states`（8 态含初始/终态分类，仅用既有 KNOWN_KEY，不改字段/枚举值/DDL；改后跑 `sync_schema --check`）；登记 `approval_task_id` 为标准反查字段（PTOM-09） |
+| `meta/config/ptom_governance.yaml` | `approval_waivers` 按附录 B 填 17 项分类（`class`、`disposition`、留痕/投影说明、owner/expires）；`projection_fields` 加 `approval_status`（`allowed_writers`/`allowed_readers` 初始基线由 PT-09 `--emit-baseline` 全量扫描生成后人工逐条审核：现状 30 个 services 文件命中，写点含 generic_action/approval_flow/document_approval_gate 及 transfer_order_service、rebate_settlement_service、expense_projection_service、sales_quotation_actions/interceptor、supplier_award_service 等，**不得**只登记 generic_action/approval_flow 或 R-SQ-8 占位） |
+| `meta/tools/ptom_gate.py` | 启用 PTOM-09（YAML candidates ↔ REGISTRY ↔ waivers 双向；`approval_status` 写/读 AST 检查；`NON_APPROVAL_DOMAIN_ACTIONS` 只从配置读，禁止新增） |
+| `meta/tests/architecture/test_domain_rule_config_guards.py` | 候选覆盖断言改为从 `approval_waivers` 读 REGISTRY/放行集合，校验与运行期 REGISTRY 双向一致（不硬编码新数；分类变更须同批改 config） |
+| `meta/tests/architecture/test_approval_projection_guard.py` | 新增（G9）：写者白名单/读面登记正反例 |
+| `meta/services/expense_service.py`、`expense_advance_service.py` | PF-02：删除自写 `_create_approval_task`/经理查询，改走 `DocumentApprovalResolver` + `ApprovalTaskService` |
+| 自审领域服务（benefit_enrollment / inventory_count / process_definition / engineering_change / inspection_plan / rate_table / rebate_contract / supplier_form_response） | 审批动作写统一 `audit_logs`/领域事件；任务中心只读投影或声明不可见（按附录 B 逐项） |
+| `meta/services/approval_handlers.py` | 静态映射不再新增；新增对象由 YAML `approval:` 派生（DTBO-07 方向）；登记迁移清单 |
+
+M1 验证：`python -m meta.tools.ptom_gate --strict --check PTOM-09,PTOM-12`；`python -m meta.tools.metadata_gate --steps ptom_gate,rule_model_audit --strict`；费控/审批单测（`test_expense_ex02_approval_flow.py`、`test_domain_rule_config_guards.py`、`test_task_decision_api*`）；`python -m meta.tools.schema_lint`。
+
+#### M2（流程 / 事件 / 案例；零 DDL 优先）
+
+| 文件 | 动作 |
+|---|---|
+| `meta/services/work_execution_service.py` | 2 处 `ds.insert('task_events', ...)` 迁 `record_task_event`；配合迁 `production_reporting_service.py` L1371（`EVENT_TABLE` 常量→`production_report`）与 `asset_task_service.py` L194（raw SQL `% EVENT_TABLE`→`asset_confirm`）；核销 baseline 该项（只减不增） |
+| `meta/core/child_task.py` + 任务创建路径（M2，§11 OC-07） | 新任务写入固定血缘键 `inputs.template_id/template_version`（或 `meta.template_ref`，按 §11.4 决策二选一）与 `workflow_node_id` 快照；不改列；测试覆盖血缘可追溯 |
+| `meta/core/event_contract.py`（新） | `validate_event_envelope(payload, event_name, required_fields)`；事件名必须 ∈ `event_names.ALL_EVENTS` 或 `app.yaml events.publish`；供新 writer 调用；测试 |
+| `meta/config/ptom_governance.yaml` | `event_ledgers` 填实测 writers/字段/信封映射（附录 D）；`case_posting_sources`（inventory→case_action、grc→case、delivery→原交付）、`case_workflow_binding`（接线则 status=wired） |
+| `meta/services/case_service.py`（或新接线模块）+ 测试 | `case_type.workflow_key` 二选一：① 开案启动 `workflow_run`（`doc_ref_type='case'`、`doc_ref_id=case.id`）并展示进度；② 标 `deprecated` 并移除悬空声明；测试覆盖 |
+| `meta/schemas/cases.yaml` / `case_line.yaml`（M2 后段，可选） | 补 `semantics.redundancy`：`cases.total_qty/total_amount`（`type: stored` + `aggregate{func: sum, table: case_lines, group_key: case_id, value: ...}`）；`case_lines.qty_dispositioned`（aggregate + where executed）；确认 `consistency_guard` 审计通过（不改写入路径） |
+| `meta/schemas/sales_order_schedule.yaml` | `accepted_*` 声明 stored + `maintained_by`/consistency；`sales_order_guard_service` 只读断言 |
+| `meta/services/process_instance_service.py` | 按 `process_instance.approval_mode` 落地：`outsourced` 经 `ApprovalTaskService` 建审批任务；`self_review_logged` 补审计/事件 + 任务中心只读投影；PT-06 守卫互不 import |
+| `meta/tools/ptom_gate.py` | 启用 PTOM-08、PTOM-10（完整 writer/信封）、PTOM-04 gate 部分；扩 `--check` |
+| `meta/tests/architecture/test_event_write_entry_guard.py` | 新增（G2）：直插扫描 + writer 名单 + 信封校验正反例 |
+
+M2 验证：`ptom_gate --strict --check PTOM-04,PTOM-08,PTOM-10,PTOM-12`；`test_task_exception_case.py`、`test_workflow_engine.py`、`test_workflow_definition_all.py`、`test_projection_write_owners.py`；`schema_lint` / `sync_schema --check`（若改 schema 描述或 semantics）。
+
+#### M3（task_kind / step / task_group 收敛）
+
+| 文件 | 动作 |
+|---|---|
+| `meta/config/ptom_governance.yaml`（§11 OC-08） | 落 `legacy_aux_tasks` 决策（`project_task/journey_task/background_tasks` 四选一 legacy_target + owner/expires；`task_run` 固定 job_execution_record/no_fsm）；`asset_tasks` 主键对齐与 `case_type.workflow_key` 切线方案的 migration 单独立项 |
+| `meta/config/ptom_governance.yaml` | `task_kind_policy.buckets` 落 5 桶归属与冻结集合（`channel_*` 等）；`step_terms` 完善；`group_kind_matrix` 对齐 `task_group_type` 7 值；`allowed_group_types` 漂移映射 |
+| `meta/services/task_group_service.py` / `meta/core/child_task.py` | 接线 `task_kind_profiles.allowed_group_types` 校验（组创建/分配/任务入组时 hard check）；非法组合即拒；单测 |
+| `meta/schemas/task_kind_profile.yaml` / migrations（数据） | 归一化 seed `location`→真实 group_type 或 matrix 规则（**data migration 单独立项**，不在零 DDL 承诺内）；`group_type` 描述与 7 值一致（`service_dispatch` 决策：补枚举值或删描述，补值需 data migration） |
+| `meta/schemas/*.yaml`（描述） | step 术语统一（`task_template/work_order_operation/work_definition_operation/case` description）；`journey_task.yaml` 头注释 `blocking_flag`→`is_blocking` |
+| `meta/migrations/v61x__task_kind_cleanup.py`（另立，可选） | 大写 5 值改名/别名；`channel_*` 迁出或 profile 化；需 owner/评审/回滚，不纳入零 DDL 批次 |
+| `meta/tools/ptom_gate.py` | 启用 PTOM-04 全量、PTOM-07 description lint、PTOM-11 全量（含迁移后值域校验） |
+
+### 10.5 实施顺序与回滚
+
+- 顺序：**配置/基线 → ptom_gate + 测试 → metadata_gate/pre-commit 接线 → schema 描述类低风险修改 → 审批/事件/案例服务收敛 → 服务/迁移（M3 单独立项）**。每步独立 commit/revert；配置先行时 `IMPLEMENTED` 可为空跑「只报告不阻断」，随后按批次启用。
+- 不洗绿：`--emit-baseline` 结果须人工逐条审核并带 `owner/reason/expires_on/approved_by/decision_ref`；`BaselineSpec(require_approval=True)` 强制；基线只能减，不因 schema 改动自动扩张。
+- 回滚：M0/M1/M2 配置+工具+测试均无 DDL，回滚即 revert；若 M2 触及 schema 描述/`semantics.redundancy`，回滚后跑 `sync_schema --check` 与 `ptom_gate --strict`；M3 data migration 单独 down + 快照比对。
+
+---
+
+## 11. 对象结构通用统一契约（Object Contract，2026-12-25）
+
+> 定位：§3.1/§4 定义对象**是什么、归哪层、语义边界**；本章定义对象**结构长什么样**的统一协议（Identity / Reference / State / Common Fields / Extension / Lineage / Auxiliary / Approval / Event 接入），是 PTOM 规则的结构层投影，不重复定义业务语义。
+> 原则：**层间统一协议，层内保留差异**。不合并 `tasks`/`case`/`work_order`/`workflow_run`/`process_instance`/事件账；统一以下契约后，各层对象继续自治但不再各自发明结构约定。
+> 约束：不新增业务表/DDL；不新增 schema YAML 键（复用既有 `states/transitions/state_field_policies/semantics/deletion_policy/audit/tenancy` 等 KNOWN_KEYS）；不新增生成物；不改现有写入语义；涉及主键/列/数据变更一律单独立项 migration（M3）。
+
+### 11.1 对象结构原型（archetype，实测归类）
+
+| archetype | 对象（实测） | 结构特征 | 默认 id_strategy | 状态/扩展/血缘要求 |
+|---|---|---|---|---|
+| `definition` | `workflow`、`task_template`、`work_definition`、`task_kind_profile`、`case_type`、`approval_policies` | 声明/配置/版本化；无运行状态机 | `string_uuid`（配置表按现状登记） | 无运行态；`work_definition.status` 等仅属定义版本状态（登记 `definition_lifecycle`）；扩展键受 `extension_profiles` 约束 |
+| `orchestration_instance` | `workflow_run` | 编排运行实例；无 `status` 列，进度由 `run_progress` 派生 | `string_uuid` | 派生字段声明 `semantics.redundancy`（virtual）；血缘 = `workflow_id + workflow_version + definition_snapshot` |
+| `business_process_instance` | `process_instance` | 业务流程实例；13 态；自带审批动作（PTOM-06） | `auto_int`（存量登记） | `state` + `state_changed_at` 通过 `state_contract.field_overrides` 声明；审批能力按 PTOM-06 收敛 |
+| `execution_core` | `tasks` | 唯一执行实例；11 态唯一 `status` 列；调度/执行/审批任务统一承载 | `string_uuid`（新执行对象默认） | 必须有 `states` + `transitions`；扩展走 `meta/inputs/outputs`；血缘需补 template/definition 引用（OC-07） |
+| `execution_extension` | `warehouse_task`、`production_task`、`asset_task` | `tasks` 的 1:1 物理事实扩展；不得含 `status/priority/executor_*` | `task_id` 共享主键（`asset_task` 现为 `id + task_id`，列为存量例外） | 无自有状态机；只存领域属性；主键策略 OC-02 校验 |
+| `execution_aux` | `task_group`、`task_dependency`、`task_exception`、`task_run` | 分组/依赖/异常/作业执行记录；`task_group` 6 态；`task_dependency` 无状态机；`task_run` 是后台作业执行记录（非业务任务） | `auto_int`（存量） | `task_group/task_exception` 维持 states+transitions；`task_dependency/task_run` 标 `no_fsm`；`tasks.group_id` 为 int 弱引用须登记 |
+| `closure_document` | `case`、`case_line`、`case_action`、`service_request`、`work_order` | 业务闭环/单据外壳；行对象强父子；`case_action` 8 态、`case` 6 态、`service_request` 7 态、`work_order` 多态 | `auto_int`（存量） | 有生命周期必须有 `states`（`case_action` 当前缺 states，M1 补）；`case` 不写账；`approval_status` 是投影缓存（PTOM-09）；来源引用按 OC-03 映射 |
+| `legacy_aux_task` | `project_task`、`journey_task`、`background_tasks` | 旁支"任务"表；`project_task` 只有 `project_id/parent_task_id`，`journey_task` 只有 `journey_id/task_code`，均无 `task_id` 指向 `tasks`；`background_tasks` 无 YAML schema（仅代码/测试/删除服务） | `auto_int`（存量） | 登记 `legacy_target`（迁移为 tasks 视图 / 通过 subject 引用 tasks / 只读保留 / 删除四选一）；不得新增旁支任务表；M3 迁移单独立项 |
+| `event_ledger` | `task_events`、`task_worklogs`、`change_events`、`service_events`、`audit_logs`、`event_outbox` | append-only/分账；ID 策略混合（string uuid vs auto_int + event_id）；状态字段各异 | 按表登记（`event_ledgers`） | 统一信封/写入入口/词表由 PTOM-10 + `event_ledgers` 约束（OC-10）；`audit_logs` 不套业务信封 |
+
+### 11.2 对象结构契约规则（OC-01..OC-10）
+
+| 规则 | 统一要求 | 实测依据 / 当前偏差 | 落地批次 |
+|---|---|---|---|
+| OC-01 对象角色登记 | 每个 schema 对象必须在 `ptom_governance.objects` 登记 `archetype`（11.1 枚举）与层级；新增未登记即红；不确定语义先走 §3.2 判别树 | §3.1 五层模型目前仅文档；对象实际混有旁支任务/技术表 | M0 |
+| OC-02 身份与主键策略 | 新执行/流程/事件核心对象默认 `string_uuid`（或由配置声明 `id_strategy`）；1:1 子类型统一 `task_id` 共享主键；存量 int 对象登记 `auto_int` 基线；新增对象禁止无声明选择主键；`asset_task` 的 `id + task_id` 例外入基线（对齐另立 migration） | `tasks/workflow_run/task_events` string uuid vs `task_group/case/process_instance/...` auto_int；`warehouse_tasks/production_tasks` PK=`task_id` vs `asset_tasks` 有独立 `id` | M0 gate；M2/M3 对齐 `asset_tasks` |
+| OC-03 跨对象引用契约 | 跨层/跨账弱引用统一二元组：`(subject_type, subject_id)`（新代码标准）或既有 `(doc_ref_type, doc_ref_id)`；`*_type/*_id` 必须成对且登记值类型；存量多态命名（`source_object_*`、`source_doc_*`、`source_demand_*`、`related_source_*`、`object_type/object_id`、`entity/entity_id`、`source_line_*`、无 type 的 `doc_ref`）进入 `reference_contract.aliases` 映射基线只减不增；禁止新增第二套命名/int 多态跨账引用 | `change_events.object_id`/`audit_logs.object_id` 为 int；`event_outbox.entity_id` int；`task_events.doc_ref` 无 type；`cases.source_object_type`、`service_requests.related_source_type`、`work_orders.source_demand_type`、`case_lines.source_line_type` 各自成对；`service_events.subject_type/subject_id(str)` 已近标准 | M0 gate + 基线；M2 新写入统一 |
+| OC-04 状态机声明完整性 | 有生命周期对象必须有 `states`（含初始/终止/异常标记）或有显式 `no_fsm` / `definition_lifecycle` 声明；状态列统一 `status`，存量 `process_instance.state` 通过 `state_contract.field_overrides` 映射；`states` 与枚举/列值一致由门禁校验；派生状态（`workflow_run` 进度、`task_group` 进度、`cases.total_*`、`accepted_*`）必须声明为 `semantics.redundancy` virtual/aggregate，不得落影子状态列 | 9 个 schema 有 `states`（task/task_group/task_exception/process_instance/case/service_request/work_order/project_task/journey_task）；`case_action` 8 态枚举但无 `states`；`task_run` 仅 description；`work_definition` 有 `status` 无 states；`workflow_run` 无状态派生；`process_instance` 用 `state/state_changed_at` | M0 gate；M1 补 `case_action` states、登记 `no_fsm/field_overrides` |
+| OC-05 公共字段声明 | 公共字段按 archetype 在 `object_contract.common_fields` 声明最小集合：`id, tenant_id, created_at, created_by, updated_at, updated_by, trace_id`；有生命周期追加 `status, status_entered_at`；可选 `version/deleted_at` 依 `deletion_policy`。schema 显式声明或由生成器统一注入，但门禁须把隐式/缺失列纳入只减不增基线；新对象不得缺公共审计列 | 生成 DDL 普遍含 `created_by/updated_by`，但 YAML 声明不一：`tasks` 有 `created_by/created_at/updated_at` 无 `updated_by`；`task_exception` 无 `updated_at/created_by`；`case` 用 `opened_by/opened_at`；`task_event/task_worklog` 无 `updated_at`；`version` 仅 `service_request`；软删 `deletion_policy` 仅部分对象有 | M0 report + 基线；后续 schema 补声明（不新增键） |
+| OC-06 扩展字段契约 | 统一扩展 JSON 键：`meta`（对象扩展）、`inputs/outputs`（执行契约）、`config/executor_config`（配置类）；`extension_profiles` 按 archetype 定义允许键与禁用同义键（`detail/result/snapshot/extra_data/payload/remark/reason` 不得新增为新列）；能结构化建模的字段不入 JSON；JSON 内约定 `schema_version` 与命名空间 | 现有 JSON 列分散：`meta`（task/workflow/task_template/workflow_run/case_type.config）、`inputs/outputs`、`executor_config`、`payload/detail/result/extra_data/snapshot`；仅任务/模板有 `inputs_schema/outputs_schema` | M0 lint 基线；新增对象强校验；存量不强制迁移 |
+| OC-07 定义→实例血缘 | 定义层到实例/执行必须可追踪：`workflow_run` 保持 `workflow_id + workflow_version + definition_snapshot`；`tasks` 需固定 `definition/template` 引用与版本快照（M2：优先写 `inputs/meta` 固定键 `template_id/template_version/workflow_node_id`，或评审后另立 migration 加列，二选一）；`work_definition`→任务、`case_type.workflow_key` 同样需接线可追溯或标 `deprecated` | `tasks` 仅有 `workflow_run_id/workflow_node_id/origin_key`，**无 `template_id/template_version`**；`work_definition` 与 `tasks` 无直接引用；`case_type.workflow_key` 仅被 `case_kernel/config.py` 解析（L188/L268），无运行消费 | M0 registry；M2 tasks 血缘固定键；M2/M3 `case_type.workflow_key` 闭环 |
+| OC-08 旁支任务收敛 | 不得新增任务表；`project_task/journey_task/background_tasks` 登记 `legacy_aux_task` 并声明 `legacy_target`（四选一：迁移为 `tasks` 业务视图 / 登记 subject 引用 `tasks` / 只读保留 / 删除）；`task_run` 固定为后台作业执行记录（no_fsm，不是业务任务状态源）；新代码禁止新增对其写入 | `project_tasks` 字段无 `task_id`（只有 `project_id/parent_task_id`）；`journey_tasks` 仅 `journey_id/task_code`；`background_tasks` 不在 schema YAML（仅测试/删除服务引用）；`task_run.task_id` 可空弱引用；白名单 8 表含 `project_tasks/background_tasks` | M0 registry + 基线；M3 迁移/收敛方案（data migration 单独立项） |
+| OC-09 审批投影结构 | 由 PTOM-09 执行，不重复：`approval_status` 属 `semantics.redundancy` stored 投影；写/读白名单由 PT-09 全量扫描生成基线；对象→审批任务标准反查字段为可选 `approval_task_id`（现仅 `case_action` 有，框架/声明式动作维护；禁止各自再造 `approval_instance_id` 第二套口径）；自审豁免入 `approval_waivers` | 17 schema 含 `approval_status/approval_task_id`，仅 `case_action` 有任务反查；`approval_status` 写/读各 30 个 services 文件命中；治理审批独立 | M1（随 PTOM-09） |
+| OC-10 事件账结构 | 由 PTOM-10 执行，不重复：事件五分账结构差异登记 `event_ledgers`（writers/append_only/envelope_mapping/id_strategy）；新事件账必须登记且带统一信封；禁止新无信封事件表；`task_events` 4 处直插清零前入基线 | 5+1 账 ID 策略/状态/幂等各异；`task_events` 3 服务 4 处直插；`change_events` 无 `status_reason`；`service_events` 5 writer | M2（随 PTOM-10） |
+
+### 11.3 现状 → 目标收敛映射（对象级）
+
+| 对象组 | 实测结构偏差 | 统一处置（不改语义） | 批次 |
+|---|---|---|---|
+| `tasks` + 三个物理子类型 | `tasks` id=string uuid；`warehouse_tasks/production_tasks` 无独立 id（共享 PK `task_id`）；`asset_tasks` 有自增 `id` + `task_id`；`tasks` 无 `updated_by` 声明、无 template 血缘 | OC-02 登记 id_strategy 与例外；OC-05 补公共列声明/基线；OC-07 固定 template/version 血缘键 | M0 基线；M2 血缘；M3 `asset_tasks` 对齐另立 migration |
+| `task_group` / `task_dependency` / `task_exception` / `task_run` | `task_group/task_exception` 有 `states`；`task_dependency/task_run` 无状态机标注；`tasks.group_id`（int 弱引用）与 `task_group.id`（int）需登记；`task_run` 是作业执行记录 | OC-01/04 登记 role/states/no_fsm；`task_run` 标注 job_execution_record；`task_dependency` 为边表无状态机；OC-03 登记 group 弱引用 | M0 |
+| `workflow_run` / `process_instance` | `workflow_run` string uuid、无 status（派生）；`process_instance` auto_int、`state`+`state_changed_at`、13 态自审 | OC-01 归 orchestration/business_process；OC-04 `field_overrides` 映射 `state`，派生进度声明 virtual；PTOM-06 审批决策 | M0 gate；M2 审批收敛 |
+| `workflow` / `task_template` / `work_definition` / `case_type` | 定义层；`work_definition` 有 `status` 但无 states；`case_type.workflow_key` 悬空；`task_template` 无反向 task 引用 | OC-01 definition；OC-04 将 `work_definition.status` 标 `definition_lifecycle`；OC-07 血缘/接线或 deprecated | M0 登记；M2/M3 血缘闭环 |
+| `case` / `case_line` / `case_action` / `service_request` / `work_order` | int auto；`case_action` 8 态枚举缺 `states`；来源/关联引用 5+ 命名；`approval_status` 缓存；`case_action.approval_task_id` 唯一直连 | OC-04 M1 补 `case_action.states`；OC-03 逐项登记 alias；PTOM-08/09 边界不变（业务外壳不并入 tasks） | M0 基线；M1/M2 |
+| `project_task` / `journey_task` / `background_tasks` / `task_run` | `project_task/journey_task` 无 `task_id` 锚点；`background_tasks` 无 schema YAML；`task_run` 是作业执行记录 | OC-08 登记 `legacy_aux_task` 与 `legacy_target`；`task_run` 固定 no_fsm；禁止新增旁支任务表 | M0 registry；M3 迁移决策 |
+| 事件 6 账（`task_events`/`task_worklogs`/`change_events`/`service_events`/`audit_logs`/`event_outbox`） | ID/状态/幂等/信封不同；`task_events` 3 服务 4 处直插；`change_events` 4 态无 `status_reason`；`service_events` 5 writer | `event_ledgers` 增 `id_strategy/envelope_mapping`；OC-10 沿用 PTOM-10；不新增账本，不合并审计与业务事件 | M0 登记；M2 迁移/收口 |
+| 审批对象（31 YAML `approval:` / 17 schema `approval_status`） | 写/读 30 services 文件命中；仅 `case_action` 有 `approval_task_id`；自审 REGISTRY 17 项与治理审批并存 | OC-09 沿用 PTOM-09：写/读基线全量扫描；`approval_task_id` 可选标准反查；waivers 元数据化；治理审批独立命名 | M1 |
+
+### 11.4 元数据载体与门禁（全部落已有配置/工具，不新增 schema 键）
+
+配置全部写 `meta/config/ptom_governance.yaml`（键均有 `ptom_gate` 消费方，符合 AC-23/AC-24）：
+
+| 键 | 内容（目标态） |
+|---|---|
+| `objects`（§10 已有，扩展字段） | 每个对象增加 `archetype`、`id_strategy`（`string_uuid|auto_int|shared_pk_task_id`）、`no_fsm`、`extension_profile`、`lineage`、`legacy_target`（仅旁支任务） |
+| `object_contract.archetypes` | 按 archetype 声明默认 `id_strategy`、`common_fields`、`state_required`、`extension_profile` |
+| `object_contract.common_fields` | 公共字段最小集合与可选列（`id/tenant_id/created_at/created_by/updated_at/updated_by/trace_id`，有生命周期 `status/status_entered_at`，`version/deleted_at` 可选） |
+| `object_contract.state_contract` | `field_overrides`（如 `process_instance.state/state_changed_at`）、`no_fsm`（`task_dependency/task_run/background_tasks/...`）、`definition_lifecycle`（`work_definition` 等）、`derived_fields`（`workflow_run` 进度、`task_group` 进度、`cases.total_*`、`accepted_*` → `semantics.redundancy` 身份） |
+| `object_contract.reference_contract` | `canonical_pairs`（`subject_type/subject_id(str)`、`doc_ref_type/doc_ref_id`）、`aliases`（存量 8 套多态命名 → canonical 映射）、`allowed_int_legacy`（`change_events.object_id`、`audit_logs.object_id`、`event_outbox.entity_id` 等基线） |
+| `object_contract.extension_profiles` | 每个 archetype 允许的 canonical JSON 键与禁用同义键（禁止新增 `detail/result/snapshot/extra_data` 等列） |
+| `object_contract.lineage_contract` | 定义→实例引用键规范：`workflow_run`（已有）、`tasks`（`template_id/template_version` 固定键或 migration 决策）、`case_type.workflow_key`（wired/deprecated） |
+| `object_contract.legacy_aux_tasks` | `project_task/journey_task/background_tasks/task_run` 的 role/legacy_target/owner/expires（基线字段） |
+| `ptom_baselines.yaml`（扩） | 新增 OC 段：对象角色/公共列缺失/多态引用 alias/状态机例外/id_strategy 例外/旁支任务，均带 `owner/reason/expires_on/approved_by/decision_ref`；只减不增 |
+
+门禁规则（`meta/tools/ptom_gate.py` 内实现，OC-01..OC-08 独立 check；OC-09/OC-10 由 PTOM-09/PTOM-10 已有 check 承接，不重复实现）：
+
+| 规则 | 检查内容 | 失败条件（新增回归即红） |
+|---|---|---|
+| OC-01 | schema 对象 ↔ `objects.archetype` 一对一 | 新 schema 未登记/archetype 非法/对象重复归类 |
+| OC-02 | `id_strategy` 合法性 + 1:1 子类型 PK 契约 | 新对象无 `id_strategy`；子类型未用 `task_id` 共享主键且不在 `asset_task` 基线 |
+| OC-03 | 多态引用 pair 成对性与值类型；alias 是否登记 | 新增 `*_type/*_id` 未成对/未登记；新增强制 int 多态跨账引用；alias 基线增长 |
+| OC-04 | 生命周期对象 `states`/`no_fsm`/`definition_lifecycle`/`field_overrides`；派生字段 `semantics.redundancy` | 有状态无 `states` 且未登记豁免；影子状态列；派生字段无 redundancy 声明 |
+| OC-05 | 公共字段声明覆盖度 | 新对象缺公共审计列；基线外缺失列 |
+| OC-06 | 扩展 JSON 键白名单/新同义列 | 新增未登记扩展 JSON 键或同义新列 |
+| OC-07 | 定义→实例血缘键与版本快照 | `tasks` 新写入缺 `template_id/template_version`（M2 生效后）；`case_type.workflow_key` 既未接线也未标 deprecated |
+| OC-08 | `legacy_aux_task` 角色与 `legacy_target` | 新增任务表/未登记旁支；`task_run` 被当业务任务状态源；M3 后新代码依赖 legacy 表 |
+| OC-09 / OC-10 | 引用 PTOM-09 / PTOM-10 | 不单独检查，避免两套实现 |
+
+门禁接入与基线政策：
+- `ptom_gate.py` CLI `--check` 支持 `PTOM-01..12` 与 `OC-01..08`（可混合）；`metadata_gate` 的 `GateStep('ptom_gate', ...)` M0 先启用 `OC-01,OC-03,OC-04,OC-06`（配置/注册/引用/扩展键）与 report-only 的 `OC-02,OC-05,OC-07,OC-08` 基线，M2 后全面 strict。
+- 基线必须满足 `BaselineSpec(owner, require_approval=True)`，`--emit-baseline` 只用于初建人工逐条审核；schema 改动不会自动扩张基线。
+- 所有检查只读元数据/源码 AST；不改 schema 键、不生成新产物、不写库。需改列/主键/数据（如 `asset_task` 主键、`tasks` 模板列）单独立项 migration，不在零 DDL 批次。
+
+### 11.5 本轮审视记录（2026-12-25，单一事实/元数据驱动）
+
+| # | 结构实测（只读核验） | 落点 |
+|---|---|---|
+| S1 | 身份二分：`tasks/workflow_runs/task_templates/task_events/task_worklogs` = string uuid；`task_groups/task_exceptions/cases/case_actions/process_instances/service_requests/work_orders/project_tasks/journey_tasks/audit_logs/change_events/service_events` = int 自增；子类型 `warehouse_tasks/production_tasks` PK=`task_id`，`asset_tasks` 为 `id + task_id` | OC-02 / 11.3 M0 基线 + M3 对齐 |
+| S2 | 状态机元数据覆盖 9 个 schema 有 `states`；`case_action` 8 态枚举无 states；`task_run` 仅 description；`process_instance` 用 `state + state_changed_at`；`workflow_run` 无 status；`work_definition` 有 status 无 states | OC-04 / 11.3 M0 gate + M1 |
+| S3 | 多态引用命名 8+ 套：`doc_ref(_type/_id)`、`source_object_type/id`、`source_doc_type/id`、`source_demand_type/id`、`related_source_type/id`、`subject_type/id`、`object_type/id`、`entity/entity_id`、`source_line_type/id`；`task_events.doc_ref` 无 type；`change_events/audit_logs object_id` 与 `event_outbox.entity_id` int | OC-03 / 11.4 `reference_contract.aliases` 基线只减不增 |
+| S4 | 公共列/扩展字段：DDL 公共列依赖生成器/mixin，YAML 声明不一致（tasks 缺 updated_by；task_exception 无 updated_at/created_by；case 用 opened_by/opened_at）；JSON 同义列 10+ 个 | OC-05 / OC-06 / 11.4 基线报告 |
+| S5 | 定义→实例血缘：`tasks` 无 template_id/template_version；`work_definition` 与 tasks 无直接引用；`case_type.workflow_key` 仅 config 解析无运行消费 | OC-07 / M2/M3 |
+| S6 | 旁支任务：`project_task` 只有 `project_id/parent_task_id`、`journey_task` 只有 `journey_id/task_code`（均无 task_id）；`background_tasks` 无 schema YAML（仅测试/删除服务）；`task_run` 为作业执行记录 | OC-08 / M0 registry + M3 迁移 |
+| S7 | 审批/事件结构偏差已在附录 H 修正（`approval_status` 多写手 30 文件、事件 4 处直插、change_events 无 status_reason）；本轮不重复建第二套检查，分别由 PTOM-09/PTOM-10 承接 | OC-09 / OC-10（单实现约束） |
+| S8 | 结论：不新增业务表/DDL/schema 键/生成物；不改业务语义；M0 只新增配置 + `ptom_gate` OC checks + 测试 + 基线；文档 ok（同批同步 §5 矩阵 #32–#37、§7 AC-25–AC-29、§10.2/10.3/10.4） | M0 首个可实施批次 |
+
+---
+
+## 12. 实施任务清单（WBS，2026-12-25 细化）
+
+> 定位：把 §10.4（文件级）与 §11（对象结构契约）展开为可逐项领取/提交的任务；任务 ID 格式 `T<批次>-<序号>`，每项任务可独立 commit（或按标注的同主题合并为一个 commit）。
+> 通用完成定义（DoD）：① 改动仅涉及依赖/动作列明文件；② 对应规则（PTOM/OC）在 `ptom_gate` 可独立通过；③ 正反例测试通过，命令统一 `python d:\filework\test.py --file <path>`（**禁 pytest**）；④ 无新增业务表/DDL/schema 键/生成物；⑤ 基线增长/过期即红；⑥ 不改现有业务语义与写入路径（除显式迁移任务）。
+> 依赖总览：**M0（T0-01→T0-02→T0-03→T0-04/05/08 并行→T0-06/07/09→T0-10）→ M1（T1-01..T1-08）→ M2（T2-01..T2-10）→ M3（T3-01..T3-07，data migration 单独立项）**。
+
+### 12.1 M0：配置 + 门禁 + 测试（零 DDL，首个可实施批次）
+
+| 任务 ID | 内容（文件 / 符号级） | 依赖 | 验收证据 / 命令 |
+|---|---|---|---|
+| T0-01 | 新增 `meta/config/ptom_governance.yaml`：`schema_version/spec_ref/rules(PTOM-01..12 + OC-01..10)/layers/objects`（含 §11 的 `archetype/id_strategy/no_fsm/extension_profile/lineage/legacy_target`）、`task_table_whitelist`（含 `journey_tasks` 存量标注）、`event_vocab`、`event_ledgers`、`event_envelope`、`projection_fields`（初始占位）、`approval_waivers`（REGISTRY 17 项镜像）、`case_posting_sources`、`case_workflow_binding`、`process_instance.approval_mode`、`task_kind_policy`、`step_terms`、`group_kind_matrix`、`object_contract.{archetypes,common_fields,state_contract,reference_contract,extension_profiles,lineage_contract,legacy_aux_tasks}`；每个键必须有消费方（PT-12 自检） | — | YAML 可解析；`rules` 覆盖 PTOM/OC；`objects` 覆盖核心 schema；无无人读键 |
+| T0-02 | 新增 `meta/config/ptom_baselines.yaml`：`BaselineSpec(path, segments=PTOM-01..12/OC-01..OC-10, owner='platform-governance', spec_ref=本规格, require_approval=True)`；初始条目：8 表任务白名单/`journey_tasks` 注释、`_LEGACY_TASK_DERIVATION` 6 文件、`task_events` 3 服务 4 处直插、`allowed_group_types` 漂移、`group_type` 描述漂移、`journey_task` 注释、OC 结构例外（公共列缺失/多态引用 alias/`no_fsm`/`asset_task` id 例外/`legacy_aux_tasks`）；每条含 `subject/owner/reason/expires_on/approved_by/decision_ref` | T0-01 | 手写审阅记录；`--emit-baseline` 只作初建辅助且幂等；`BaselineSpec` 校验通过 |
+| T0-03 | 新增 `meta/tools/ptom_gate.py`（仿 `meta/tools/domain_tx_bo_gate.py`）：`SPEC_REF/CONFIG_REL/BASELINE_REL/RULES/IMPLEMENTED/DEFERRED_BATCH`、`run_gate(root, changed_only, base, checks, strict)`、CLI `--root/--changed-only/--base/--check/--strict/--json/--emit-baseline`；M0 实现检查：PTOM-01/02/03/05/06/07/10(基线)/11/12 + **OC-01/03/04/06**（OC-02/05/07/08 先 report-only 基线）；检查项返回 `{rule_id, subject, message, baseline_key}`；未知 check 报错；不联网/不写库 | T0-01/T0-02 | `ptom_gate --strict --check PTOM-01,...,OC-04,OC-06` 可运行；未知 check 退出非 0；无网络/写库副作用 |
+| T0-04 | 修改 `meta/tools/schema_lint.py::build_enum_truth`：同 enum_type 多迁移由 last-wins 改累积合并（保留显式删除语义/`ENUM_REMOVALS` 如需）；新增 `meta/tests/architecture/test_schema_lint_enum_truth.py`（v367→v615 `task_kind` 累积回归） | T0-03 | `python -m meta.tools.schema_lint`；新测试全绿 |
+| T0-05 | 修改 `meta/core/task_event_schema.py::EVENT_TYPES`：扩到实际词表（含 `confirm/production_report/exception_report/asset_confirm` 与已有 6 值）并与 `event_vocab` 一致；更新相关测试断言 | T0-01/T0-03 | 集合相等断言；`ptom_gate --check PTOM-03` 通过 |
+| T0-06 | 修改 schema 描述（仅描述，不改字段/枚举）：`meta/schemas/task.yaml` `task_kind` description 去除/校正错误计数；`meta/schemas/task_event.yaml` `event_type` description 对齐词表；跑 `sync_schema --check` | T0-03/T0-04/T0-05 | `sync_schema --check --against snapshot --tracked-only`；`declaration_gate` |
+| T0-07 | 修改 `meta/tests/architecture/test_task_derivation_guard.py`：不再自持白名单/基线，改读 `ptom_gate`；补 wrapper（`_tenant_scoped_execute`）/模块常量表名/`executemany` 负例；`_LEGACY_TASK_DERIVATION` 6 文件迁入基线；补 `journey_tasks` 标注 | T0-03 | 正反例全绿；wrapper 绕过用例必须 FAIL |
+| T0-08 | 修改 `meta/tools/metadata_gate.py`：`GATE_STEPS` 增 `GateStep('ptom_gate', _py('-m','meta.tools.ptom_gate','--strict','--check','PTOM-01,PTOM-02,PTOM-03,PTOM-05,PTOM-06,PTOM-07,PTOM-10,PTOM-11,PTOM-12,OC-01,OC-03,OC-04,OC-06'))`；修改 `.pre-commit-config.yaml` 增 `ptom-gate` hook（entry/files 按 §10.4，`pass_filenames: false`）；同步 docstring 示例 | T0-03 | `python -m meta.tools.metadata_gate --steps ptom_gate --strict`；pre-commit 配置语法/钩子可执行 |
+| T0-09 | 新增/修改测试：`meta/tests/architecture/test_ptom_gate.py`（每条 PT 至少 1 正例+1 反例，CLI exit code/baseline 审批字段/`--emit-baseline` 幂等/mutant）；新增 `meta/tests/architecture/test_object_contract_guard.py`（OC-01..08 正反例与 mutant）；更新 `meta/tests/architecture/test_task_kind_governance.py` 改调 `ptom_gate` | T0-03/T0-07 | `python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta/tests/architecture/test_task_derivation_guard.py,meta/tests/architecture/test_task_kind_governance.py` |
+| T0-10 | 文档与基线收口：本规格 §11/§12 审批通过记录；补 M0 相关改动说明；确认 `git status` 只含目标文件；不提交（除非用户要求） | T0-01..T0-09 | M0 验证命令全过（见下）；无 DDL 差异 |
+
+**M0 验证命令（按序）**：
+
+```text
+python -m meta.tools.ptom_gate --strict --emit-baseline   # 仅初建人工逐条审核后落盘
+python -m meta.tools.ptom_gate --strict
+python -m meta.tools.metadata_gate --steps ptom_gate --strict
+python -m meta.tools.schema_lint
+python -m meta.tools.declaration_gate
+python -m meta.tools.sync_schema --check --against snapshot --tracked-only
+python -m meta.tools.ssot_lint --fast
+python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta/tests/architecture/test_task_derivation_guard.py,meta/tests/architecture/test_task_kind_governance.py,meta/tests/architecture/test_object_contract_guard.py
+```
+
+**M0 退出标准**：G1/G2/G5/G6/G10、PT-01/02/03/05/06/07/10/11/12 与 OC-01/03/04/06 在正反例及 mutant 下通过；OC-02/05/07/08 有只减不增基线；`task_events` 4 处直插已入基线；`schema_lint` 累积真源生效；无代码业务语义变更。
+
+### 12.2 M1：审批收口 + 状态声明（零 DDL）
+
+| 任务 ID | 内容（文件 / 符号级） | 依赖 | 验收证据 / 命令 |
+|---|---|---|---|
+| T1-01 | `meta/config/ptom_governance.yaml`：`approval_waivers` 按附录 B 落 17 项分类（`class/disposition/owner/reason/expires`）；`projection_fields` 加 `approval_status`（写/读白名单由 PT-09 全量扫描生成基线后人工逐条审核；现状 30 个 services 文件命中，含 generic_action/approval_flow/document_approval_gate + transfer_order/rebate_settlement/expense_projection/sales_quotation_actions+interceptor/supplier_award 等） | T0-01/T0-02 | PT-09 双向校验（YAML 候选↔REGISTRY↔waivers）；基线有审批字段 |
+| T1-02 | `meta/schemas/case_action.yaml`：补 `states`（8 态 + initial/terminal 分类，仅既有 KNOWN_KEY，不改字段/枚举/DDL）；`approval_task_id` 登记为可选标准反查字段；同步 `state_contract`/`sync_schema --check` | T0-03/T0-04 | `ptom_gate --check OC-04`；`schema_lint`；`sync_schema --check` |
+| T1-03 | `process_instance` 状态映射与审批：`ptom_governance.object_contract.state_contract.field_overrides` 声明 `process_instance.state/state_changed_at`；按 `process_instance.approval_mode` 二选一落地（`outsourced` → `ApprovalTaskService` 建 `tasks(type='approval')`；`self_review_logged` → 审计/事件留痕 + 任务中心只读投影），补 `process_instance_service.py` 导入/行为测试 | T1-01 | PT-06 互不 import 测试；process_instance 用例；`ptom_gate --check PTOM-06,OC-04` |
+| T1-04 | PF-02 费控收敛：`meta/services/expense_service.py`、`expense_advance_service.py` 删除自写 `_create_approval_task`/经理查询，改走 `DocumentApprovalResolver` + `ApprovalTaskService`；保留 `policy_snapshot`/`origin_key` 幂等；补费控提交测试 | T1-01 | 费控提交/多级审批回归；`test_domain_rule_config_guards.py`；grep 无 `_create_approval_task` |
+| T1-05 | 自审 17 项逐项补「统一审计/领域事件 + 任务中心只读投影/明确不可见」说明与测试/注释（按附录 B：benefit_enrollment/inventory_count/process_instance/rate_table/rebate_contract/engineering_change/inspection_plan/supplier_form_response/change_request/contract_revision 等 10 项 custom + 4 action_only + 1 child + 1 task + 1 external）；不改变领域状态机 | T1-01/T1-04 | 每项有落点断言或注释；附录 B 表与代码一致 |
+| T1-06 | 守卫改造：`meta/tests/architecture/test_domain_rule_config_guards.py::test_approval_decision_registry_covers_all_candidates` 改为从 `approval_waivers` 读取分类/放行集合，校验与运行期 REGISTRY 双向一致（不硬编码新数，分类变更同批改配置）；新增 `meta/tests/architecture/test_approval_projection_guard.py`（G9 写/读白名单正反例） | T1-01/T1-05 | 新/改测试全绿；`--check PTOM-09` 通过 |
+| T1-07 | `meta/services/approval_handlers.py` 静态映射（提交 8/撤回 6）停止新增；按 YAML `approval:` 派生路径补测试/登记（新增对象不新增静态映射）；更新迁移清单 | T1-01 | 静态映射数量不增长断言；新增对象走派生用例 |
+| T1-08 | `ptom_gate` 启用 PTOM-09 全量（含写/读基线）；`metadata_gate`/pre-commit `--check` 增补 `PTOM-09`；回归 M0 全套 + 审批相关测试 | T1-01..T1-07 | `python -m meta.tools.ptom_gate --strict --check PTOM-09,PTOM-12,OC-04`；审批测试集全绿 |
+
+**M1 验证附加**：`python d:\filework\test.py --file meta/tests/architecture/test_domain_rule_config_guards.py,meta/tests/architecture/test_approval_projection_guard.py`；附录 B 逐项确认。
+
+### 12.3 M2：流程 / 事件 / 案例 / 投影 / 血缘（零 DDL 优先）
+
+| 任务 ID | 内容（文件 / 符号级） | 依赖 | 验收证据 / 命令 |
+|---|---|---|---|
+| T2-01 | 新增 `meta/core/event_contract.py`：`validate_event_envelope(payload, event_name, required_fields)`（字段集合=事件信封；event_name ∈ `event_names.ALL_EVENTS` 或 `app.yaml events.publish`）；单测正反例 | T0-01 | `python d:\filework\test.py --file meta/tests/unit/test_event_contract.py`（或归入 event 测试） |
+| T2-02 | `ptom_governance.yaml`：补全 `event_ledgers`（6 账的 writers/append_only/envelope_mapping/id_strategy/retention）、`event_vocab`（task_events 实际词表）；`ptom_gate` 启用 PTOM-10 全量（直插扫描/信封/writer/`change_events.status` 仅 dispatcher/`accepted_*` 投影） | T0-03/T0-05/T2-01 | `ptom_gate --strict --check PTOM-10`；`event_vocab` 与 `EVENT_TYPES`/YAML/实际写入一致 |
+| T2-03 | 迁移 `task_events` 4 处直插（3 服务）：`work_execution_service.py` L2576/L3089 → `record_task_event`/`record_transition`；`production_reporting_service.py` L1371（`EVENT_TABLE` 常量→`record_task_event`，`production_report`）；`asset_task_service.py` L194（raw SQL `% EVENT_TABLE`→`record_task_event`，`asset_confirm`）；保持幂等/事件字段等价测试 | T2-02 | AC-04：`meta/services` 无直接 insert 基线清零；业务回归（work_execution/production/asset 测试） |
+| T2-04 | 新增 `meta/tests/architecture/test_event_write_entry_guard.py`（G2）：扫 `meta/services` 直插事件表（含模块常量/格式化 SQL/wrapper）；登记 `service_events` 5 writer 基线（sales_order_guard 只读）与 `accepted_*` 投影断言；`task_events` 直插清零后 locked | T2-02 | G2 正反例；`ptom_gate --check PTOM-10`；`sales_order_guard_service` 只读用例 |
+| T2-05 | 案例闭环：`case_type.workflow_key` 二选一（① 开案启动 `workflow_run` + 进度展示；② 标 deprecated 并移除悬空声明）；`case_posting_sources`/派生单据测试（inventory→`case_action`、grc→`case`、delivery→原交付）；`case_action` 幂等断言 | T1-02/T2-02 | `test_task_exception_case.py` + workflow 用例 + `ptom_gate --check PTOM-08` |
+| T2-06 | 投影声明：`meta/schemas/cases.yaml`/`case_line.yaml` 补 `semantics.redundancy`（`cases.total_qty/total_amount` aggregate from `case_lines`；`case_lines.qty_dispositioned` aggregate where executed）；`sales_order_schedule.yaml` 补 `accepted_*` stored/`maintained_by`/`consistency`；`approval_status` 的 projection_fields 一致性接入 `consistency_guard` 审计（只审计不写入）；`sync_schema --check` | T1-01/T2-02 | `consistency_guard` 审计通过；`schema_lint`；`sync_schema --check`；不改写入路径 |
+| T2-07 | 任务定义血缘：任务创建路径（`meta/core/child_task.py` 等）写入固定键 `inputs.template_id/template_version`（或 `meta.template_ref`，按 §11.4 决策选定一种并测试）；`case_type.workflow_key` 最终态与 OC-07 校验 | T2-05 | 新建任务血缘字段/快照断言；`ptom_gate --check OC-07`（若 M2 启用 strict） |
+| T2-08 | `process_instance` 审批模式服务落地（与 T1-03 配置结论一致）：`process_instance_service.py` 测试 + import 方向守卫；`case`/`task` 跨层互写断言 | T1-03 | PTOM-06 互不 import；相关 service 用例 |
+| T2-09 | 事件信封中继：`meta/services/change_notification_service.py`（`publish_event` 边界）与 `meta/core/event_outbox.py`（`enqueue_event` 边界）把 `actor/occurred_at/trace_id/subject_type/subject_id(str)` 映射进 `payload`；不改老表列；补单测 | T2-01/T2-02 | 信封字段测试；`change_events.status` 仅 dispatcher 写；无 DDL |
+| T2-10 | `ptom_gate` 启用 PTOM-04 gate 部分、PTOM-08、PTOM-10 全量、PTOM-12；`metadata_gate`/pre-commit 更新检查集；跑 M2 验证全套 | T2-01..T2-09 | `python -m meta.tools.ptom_gate --strict --check PTOM-04,PTOM-08,PTOM-10,PTOM-12`；`test_workflow_engine.py`/`test_workflow_definition_all.py`/`test_projection_write_owners.py` 等 |
+
+### 12.4 M3：存量收敛与迁移（data migration 单独立项）
+
+| 任务 ID | 内容（文件 / 符号级） | 依赖 | 验收证据 / 命令 |
+|---|---|---|---|
+| T3-01 | task_kind 分桶/命名收敛：`ptom_governance.task_kind_policy.buckets` 落 5 桶与冻结集合（含 `channel_*` 17 个、5 大写值改名/deprecated 方案）；如需改枚举/种子另立 `meta/migrations/v61x__task_kind_cleanup.py`（owner/评审/回滚） | T0-01/T0-04 | 分桶配置被 PT-11 消费；无 M0 描述/计数漂移；迁移单独评审 |
+| T3-02 | `task_group`↔`task_kind` 接线：`meta/services/task_group_service.py`/`meta/core/child_task.py` 校验 `task_kind_profiles.allowed_group_types`；seed `location` 归一化或矩阵规则；`group_type` 描述与 7 值一致（`service_dispatch` 决策：补枚举或删描述，补枚举走 migration） | T0-01/T3-01 | 非法组合被拒测试；PT-04；`group_type`/profile 一致性 |
+| T3-03 | 术语/注释修正：`task_template/work_order_operation/work_definition_operation/case` 等 description 按 `step_terms` 归一；`journey_task.yaml` 头注释 `blocking_flag`→`is_blocking`；`sync_schema --check` | T0-01 | PT-07 description lint；`sync_schema --check` |
+| T3-04 | 旁支任务收敛：按 `object_contract.legacy_aux_tasks` 执行 M3 决策（`project_task/journey_task/background_tasks` 四选一 legacy_target + owner/expires；`task_run` 固定 no_fsm/job_execution_record）；如需改表/删除/视图另立 migration；补回归防护（新代码不得依赖） | T0-01/T0-02 | OC-08 严格通过；迁移/删除方案单独立项；相关测试 |
+| T3-05 | `asset_tasks` 主键对齐：现状 `id + task_id` vs `warehouse_tasks/production_tasks` PK=`task_id`；评审后如对齐另立 migration（含兼容读、回滚、数据校验）；否则登记永久例外并说明理由（基线只减不增） | T0-02 | 决议记录；OC-02 通过；若有 migration 另附 down/快照校验 |
+| T3-06 | `case_type.workflow_key` 最终收口（若 M2 未完成）：接线或 `deprecated` + 字段声明清理；测试覆盖 | T2-05 | AC-11；PTOM-08/OC-07 |
+| T3-07 | 全量门禁严格模式：`ptom_gate --strict` 启用全部 PTOM-01..12 + OC-01..10；`metadata_gate`/pre-commit 同步；更新基线清零事项与残余例外清单；最终验收 | T3-01..T3-06 | 全量 `metadata_gate`、`schema_lint`、`declaration_gate`、`sync_schema --check`、相关 service/架构测试 |
+
+### 12.5 并行、回滚与提交切分建议
+
+- **可并行**：M0 中 `T0-04（schema_lint 累积）` / `T0-05（event 词表）` / `T0-08（metadata_gate/pre-commit）` 可并行；M1 的 `T1-04（费控 PF-02）` 与 `T1-02（case_action states）` 可并行；M2 的 `T2-05（案例）` 与 `T2-03/04（事件）` 可并行，但 `T2-07` 依赖 `T2-05` 决策。
+- **提交切分**：建议 M0 拆 4 个 commit：① `config+baselines+ptom_gate+测试`（T0-01..03,09）；② `schema_lint`（T0-04）；③ `事件词表/描述/schema 同步`（T0-05/06）；④ `守卫改造+metadata_gate/pre-commit`（T0-07/08）。M1–M3 每任务或同主题小 commit；不得在同一 commit 混入仓库/审批/事件三类改动。
+- **回滚**：M0/M1/M2 无 DDL，回滚即 revert；M2 触及 schema 描述/`semantics.redundancy` 后回滚须重跑 `sync_schema --check` 与 `ptom_gate --strict`；M3 migration 单独 down + 数据快照比对。
+- **禁止项**：不得为过门禁扩大基线/白名单；不得新增 schema YAML 键/生成物（`KNOWN_KEYS`/`CONSUMERS` 未登记）；不得绕开 `record_task_event`/统一事件入口；不得用「读取 approval_status 作审批判定」；不得在 M0–M2 引入 DDL。
+- **前置决策**：§9 Q1–Q7（尤其 `process_instance` 审批模式、`case_type.workflow_key` 接线/deprecated、`task_group_type` 枚举/desc、task_kind 大写/渠道处理、旁支任务收敛目标）须在对应批次开始前确认；未确认项先落只读基线，不做破坏性迁移。
+
+---
+
+## 附录 A：现状证据索引
+
+| 主题 | 文件 |
+|---|---|
+| 任务 schema（11 态 / 51 个 task_kind / 执行维度 / 弱引用） | `meta/schemas/task.yaml` |
+| 任务状态机（YAML 声明驱动 + 守卫） | `meta/core/task_state_machine.py`、`meta/schemas/task.yaml` `states:/rules:` |
+| 任务事件账与配对写入 | `meta/core/task_event_schema.py`、`meta/schemas/task_event.yaml`、`meta/schemas/task_worklog.yaml` |
+| 工作流定义校验/触发闸门 | `meta/core/workflow_definition.py`（`assert_definition`）、`meta/core/workflow_trigger.py`（`assert_trigger`）、`meta/core/workflow_store.py`（publish L302-309）、`meta/tests/service/workflow/test_workflow_definition_all.py` |
+| 工作流引擎（快照深拷贝 / 无状态 Run / 依赖求值 / 补偿） | `meta/core/workflow_engine.py`、`meta/schemas/workflow.yaml`、`meta/schemas/workflow_run.yaml`、`meta/schemas/task_template.yaml` |
+| 派工包（6 态 / 不存计数 / 执行人继承） | `meta/schemas/task_group.yaml` |
+| 任务类表守卫白名单与 AST 盲区 | `meta/tests/architecture/test_task_derivation_guard.py`、`meta/services/journey_service.py` |
+| 业务流程实例（13 态 / 自审注释） | `meta/schemas/process_instance.yaml`、`meta/services/process_instance_service.py` |
+| 流程实例子表 | `meta/schemas/journey.yaml`、`meta/schemas/journey_task.yaml` |
+| 案例头/类型/动作/来源/阶段 | `meta/schemas/case.yaml`、`case_type.yaml`、`case_action.yaml`、`case_line.yaml`、`case_link.yaml`、`case_message.yaml`、`case_evidence.yaml` |
+| 异常→案接缝与验证断言 | `docs/specs/spec-wms-task-exception-case-seam-2026-11-25.md`、`meta/tests/service/test_task_exception_case.py` |
+| 服务台复用 case 内核 | `meta/services/helpdesk.py` |
+| 审批接入 YAML 与派生 | `meta/core/approval_meta_loader.py`、`meta/schemas/*.yaml`（`approval:`） |
+| 审批任务 / 策略解析 / 决策协议 | `meta/services/approval_task_service.py`、`document_approval_service.py`、`document_approval_gate.py`、`meta/core/decision_effect.py`、`meta/api/task_decision_api.py` |
+| 审批 handler 静态映射 | `meta/services/approval_handlers.py`（提交 8 / 撤回 6） |
+| 审批候选守卫 / 投影纪律 | `meta/tests/architecture/test_domain_rule_config_guards.py`（候选覆盖 + REGISTRY=17）、`meta/core/task_withdraw.py`、`meta/core/generic_action.py`、`meta/core/domain_rules.py`、`meta/schemas/sales_quotation.yaml` R-SQ-8 |
+| 审批策略表迁移谱系 | `meta/migrations/v178__approval_rule_model.py`、`v278__task_engine_generic.py`、`v585__tenant_approval_policy_tables.py`、`v608__approval_condition_mode.py`、`v634` 测试 |
+| 治理审批 | `meta/services/approval_service.py`、`meta/schemas/governance_approval_requests.yaml`、`governance_approval_decisions.yaml`、`meta/core/approval_policy_contract.py` |
+| 自审登记表 | `meta/core/approval_meta_loader.py::APPROVAL_DECISION_REGISTRY`（17 项） |
+| 案例过账与汇总源 | `meta/services/inventory_case_executor.py`（L17/L137）、`case_executors/case_service_grc.py`（L149-155）、`case_executors/delivery_discrepancy.py`、`meta/services/case_service.py`（L479-501 `_recompute_totals`/`_recompute_line_dispositioned`） |
+| 事件：任务生命周期 / 通知 / 审计 / 跨应用 / SLA | `meta/schemas/task_event.yaml`、`task_worklog.yaml`、`change_event.yaml`、`audit_log.yaml`、`service_event.yaml`、`meta/core/event_outbox.py`（DDL L58-101）、`meta/core/event_names.py`、`meta/services/change_notification_service.py`（L552）、`meta/services/change_event_dispatcher.py`（L88/L1536）、`meta/services/notification_reconcile.py`（L144-150）、`meta/services/service_acceptance_service.py`、`meta/services/notification_task_bridge.py` |
+| 投影单写者守卫范式 | `meta/tests/architecture/test_projection_write_owners.py`（表/列→服务白名单；AST 盲区已文档化） |
+| 消息中心单一事实与 Task 桥接 | `docs/specs/spec-message-platform-change-event-2026-11-14.md` |
+| 分层 / 域归属 / 任务轴 | `docs/specs/spec-platform-layering-execution-kernel-2026-12-01.md` FR-004/FR-008、`meta/tests/layering_baseline.json`、`meta/tests/test_layering_contract.py` |
+| 审批通用化 / 任务引擎 M5 | `docs/specs/spec-approval-workflow-2026-11-15.md` §8/§9 |
+| 费控平台化 PF-02 | `docs/specs/tasks-platformization-from-expense-2026-12-18.md` |
+| 对象分工裁决（task / warehouse_task / task_group / parent_task_id / workflow_run） | `docs/specs/research-wms-task-object-model-2026-11-23.md` §7.5 |
+| 移动端 profile 驱动 | `docs/specs/spec-unified-task-mobile-execution-2026-12-04.md` |
+| 对象结构实测（ID 策略/子类型 PK/状态机覆盖/多态引用/公共列/旁支任务） | `meta/schemas/*.yaml`、`meta/schemas/generated_schema.sql`、`meta/core/declaration_schema.py::KNOWN_KEYS`、`meta/core/declaration_consumers.py`、`meta/tests/architecture/test_task_derivation_guard.py`、§11.5 |
+| 对象结构契约配置与门禁（§11） | `meta/config/ptom_governance.yaml`（`object_contract`）、`meta/tools/ptom_gate.py`（OC checks）、`meta/tests/architecture/test_object_contract_guard.py` |
+
+---
+
+## 附录 B：自审登记逐项分类（M1 输出基线）
+
+> 现状来自 `meta/core/approval_meta_loader.py::APPROVAL_DECISION_REGISTRY`（17 项）。M1 需把「M1 处置」列落成注释/测试断言。
+
+| 对象 | 现判定 | M1 处置 | 备注 |
+|---|---|---|---|
+| `benefit_enrollment` | custom_domain_approval | 保留自审 + 审批动作写 audit/领域事件 + 任务中心只读投影；后续评估接引擎 | 8 态状态机与资格校验强耦合 |
+| `change_request` | custom_domain_approval | 保留自审 + 留痕；如属控制面变更则归治理审批命名，勿混用 | draft→submitted→approved/rejected→applied |
+| `contract_revision` | custom_domain_approval | 保留自审 + 留痕 | 合同修订状态机 |
+| `contract_version` | action_name_only | 保持（非审批动作） | submit 仅为待发布 |
+| `customer_invoice` | action_name_only | 保持（非审批动作） | submit → submitted 供过账 |
+| `engineering_change` | custom_domain_approval | 保留自审 + 留痕；YAML 已有 in_review 接入点 | 后续可评估接引擎 |
+| `inspection_plan` | custom_domain_approval | 保留自审 + 留痕 | 检验方案版本状态机 |
+| `inventory_count` | custom_domain_approval | 保留自审 + 留痕（审批与过账强耦合） | approve 后 post 差异调整 |
+| `process_instance` | custom_domain_approval | 按 PTOM-06 二选一（外包或保留 + 留痕 + 投影） | 13 态状态机自审 |
+| `rate_table` | custom_domain_approval | 保留自审 + 留痕 | approved 才参与取价 |
+| `rebate_contract` | custom_domain_approval | 保留自审 + 留痕 | approval_required 为域内开关 |
+| `supplier_form_response` | custom_domain_approval | 保留自审 + 留痕 | 供应商表单评估流程 |
+| `supplier_response` | action_name_only | 保持 | 授标审批在 supplier_negotiation 抬头 |
+| `task` | custom_domain_approval | 保持（任务状态机动作） | approve/reject 是任务流转动作 |
+| `vendor_invoice` | action_name_only | 保持（非审批动作） | submit → submitted |
+| `offer_revisions` | child_of_approval_header | 保持 | 审批挂 offer 抬头 |
+| `time_entry` | external_sync_exempt | 保持（外部同步维护） | 需确认外部同步方写入 audit |
+
+## 附录 C：task_worklogs 定位决策（M0 输出）
+
+| 选项 | 内容 | 影响 | 默认建议 |
+|---|---|---|---|
+| A 保留 | 保持 `record_transition` 配对写入；补审计查询/导出消费点；文档称"任务执行审计配对账" | 无 schema 变更；多一份写放大 | **建议默认**，M2 再评估 |
+| B 收敛 | 将 worklog 信息并入 `task_events.payload`（新增 entry_type/summary/detail 等），迁移后停写 task_worklogs | 需双写窗口 + 历史迁移；影响现有测试/读取 | 仅在 A 仍无消费时启动，需单独立项 |
+
+## 附录 D：事件信封与弱引用差距清单（2026-12-25 实测，M2 登记基线）
+
+| 事件表/流 | 现有实测字段（关键） | 目标口径差距 | 处理（M2） |
+|---|---|---|---|
+| `task_events` | `task_id, workflow_run_id, event_type, from_status, to_status, actor, actor_kind, reason, payload, doc_ref, line_refs, agent_session_id, trace_id, occurred_at` | 已具 actor/trace/occurred_at/payload；缺 `event_name`（用 event_type 映射）、`subject_type/subject_id(str)`（task_id+doc_ref 兼容） | 新写入 payload 带 subject；event_type 词表登记；保留 doc_ref 基线 |
+| `task_worklogs` | `task_id, workflow_run_id, event_id, entry_type, actor, actor_kind, summary, detail, inputs_hash, outputs_hash, progress_pct, doc_ref, trace_id, occurred_at` | `event_id` 配对 + trace_id/occurred_at 已有；无 `doc_ref_type/doc_ref_id`，无 `subject_type/subject_id` | 跟随 PTOM-03 决策；新写入 payload 补 subject |
+| `change_events` | `object_type, object_id(int), event_type, changed_fields, old_values, new_values, payload, channels, status(pending/processing/delivered/failed), status_entered_at, retry_count, created_at, delivered_at, retention_until, audit_log_id, origin_instance_code, delivery_latency_seconds` | 缺 `event_name/occurred_at/actor/trace_id/idempotency_key/subject_type/subject_id(str)`；有 `audit_log_id`；`status` 是 deliveries 物化投影；**无 `status_reason` 列**（聚合返回的 reason 不落库，仅对账/日志用） | 中继层 `publish_event` 边界统一映射并写入 payload；`audit_log_id` 关联审计；int `object_id` 保留基线只减不增 |
+| `event_outbox` | `event_id, event_name, source_app, entity, entity_id(int), payload, status(pending/delivered/dead), attempts, last_error, transaction_id, created_at, delivered_at, dedupe_key(部分唯一), next_retry_at, dead_at` | 缺 `actor/occurred_at/trace_id/subject_type/subject_id(str)`；`entity_id` int（可空） | 新事件 payload 必含 subject/actor/trace；dedupe_key 必填（幂等）；补列另立 migration |
+| `service_events` | `work_order_id(parent), subject_type, subject_id(str), event_type, outcome_reason_code, idempotency_key, dedupe_key, occurred_at, actor, payload, note` | 已近目标；缺 `trace_id`（可选）；`work_order_id` 为 parent 遗留 | 新写入以 subject_type/subject_id 为主路径；登记 5 个领域 writer 基线；`sales_order_schedules.accepted_qty/accepted_at/accepted_by/acceptance_evidence_ref` 只读投影守卫 |
+| `audit_logs` | `log_category, log_level, object_type, object_id, parent_object_*, action, field_name, old_value, new_value, user_id/user_name, ip_address, user_agent, created_at, extra_data, trace_id, transaction_id, change_set_id, reason_code, status, status_entered_at, retry_count, error_message, agent_id/session/tool/reasoning` | 不套业务事件信封（审计专用）；缺 `subject_type/subject_id(str)` 但具有 `trace_id/transaction_id` 关联 | 不强制改；跨账关联用 trace_id/transaction_id；禁止当业务事件总线 |
+
+## 附录 E：task_kind 分桶清单（M3 输出骨架）
+
+| 桶 | 现状值（示例） | M3 处置建议 |
+|---|---|---|
+| 作业动作（WMS/MES/资产/服务/验收/采集） | `wms_*`、`production_operation`、`vas_operation`、`asset_operation`、`service_visit`、`acceptance`、`data_collection` | 保留；与 `task_kind_profile` 一一对应 |
+| 门店动作 | `store_pick`、`store_pack`、`store_handover`、`pickup_verify`、`return_inspect`、`replenish`、`curbside_checkin` | 保留归属零售场景包；补 profile |
+| 渠道异常/运营提醒 | `channel_*`（17 个）、`offline_conflict`、`store_short_pick`、`promise_recalc`、`pickup_slot_release`、`atp_calibrate` | 冻结新增；评估迁出为异常事件/消息或 `task_group` 分类；出迁移方案 |
+| 绩效评估 | `SELF_EVAL`、`MANAGER_EVAL`、`PARTICIPANT_FEEDBACK`、`EMPLOYEE_ACK`、`APPROVAL` | 改名小写或 deprecated；评估下沉为绩效域任务类型 |
+| 共享服务 | `service_review`、`quality_inspection`、`rectification` | 接 `task_kind_profile`；确认移动端开关 |
+
+---
+
+## 附录 F：本规格与既有 spec 的关系（防重复/防冲突）
+
+| 既有 spec | 关系 |
+|---|---|
+| `spec-platform-layering-execution-kernel-2026-12-01` | 本规格承接 FR-004 白名单与 FR-008 作业内核；不重复分层定义，仅补对象边界与审批/事件收敛 |
+| `spec-approval-workflow-2026-11-15` | 本规格不改审批协议/策略语义；补「多轨并存」的分类治理与登记守卫 |
+| `spec-message-platform-change-event-2026-11-14` | 消息平台单一事实矩阵保持不变；本规格把 change_events 纳入事件五分账并定义统一信封 |
+| `spec-domain-transaction-bo-ssot-2026-12-24`（DTBO） | DTBO 负责 BO 状态机/确认管线/审批 handler 派生；本规格复用其方向，不重复其规则编号 |
+| `spec-unified-task-mobile-execution-2026-12-04` | 移动端 profile 驱动已由该规格负责；本规格只做 task_kind 词表治理与约束 |
+| `research-task-exception-case-2026-11-24` / `spec-wms-task-exception-case-seam-2026-11-25` | 异常→案规则保持不变；本规格补 `workflow_key` 闭环与 case 通用边界守卫 |
+| `tasks-platformization-from-expense-2026-12-18` | PF-02 是 M1 的主要执行来源；本规格不重复其任务卡，仅引用并补分类结论 |
+
+---
+
+## 附录 G：单一事实规范详细审视结论（2026-12-25，main `7f09f069`）
+
+> 审视对象：本规格 §4 PTOM-01..12、§5 单一事实矩阵（26 行 → 修正后 31 行）及附件。
+> 方法：逐行对照 schema / 迁移 / core / services / 守卫测试实测（只读）；结论分「成立 / 修正 / 补充 / 新增」。
+> 总结论：**规则主体成立，无推翻性结论**；PTOM-02/05/08/09/10/12 共 **12 处事实精度需修正**（本文件已原地修正，逐项见 G.1），新增 **5 行矩阵（#27–#31）** 与 **G9 守卫**，确认 **10 类实现缺口** 进入 M0–M3。原引用 `meta/tests/test_approval_status_projection.py` 无源码（仅残留 pycache），已改为真实守卫位置并新增 G9。**第二轮仔细审视追加修正见附录 H（H1–H7）。**
+
+### G.1 规则逐条审视
+
+| 规则 | 判定 | 关键实测 / 已修正点 |
+|---|---|---|
+| PTOM-01 | 成立 | 分层守卫存在；`workflow_run` 无 status 列；`case` `generic_api_mode=read_only`；`case_evidence` 多态 |
+| PTOM-02 | 修正+补强 | 守卫实际覆盖：`_kinds` 只扫 `execute/query` 首参字面量；`_task_table_writes` 扫 `insert` 常量 + `execute/executemany` 首参；wrapper/常量/`query` 外封装均漏；`journey_service` 经 `_tenant_scoped_execute(ds, SQL, params, TASK_TABLE)` 双绕过；`_LEGACY_TASK_DERIVATION` 6 文件豁免需入只减不增基线 |
+| PTOM-03 | 成立 | 11 态/6 类型/配对写实测一致；补 `confirm/production_report/exception_report` 词表登记；`task_worklogs` 字段含 `event_id/trace_id/occurred_at/doc_ref`，services 无直接读写 |
+| PTOM-04 | 成立 | 6 态、不存计数、执行人继承与 schema 一致；`group_type↔task_kind` 校验仍为缺口（M3） |
+| PTOM-05 | **修正** | 发布校验真实入口 = `assert_definition` + `assert_trigger` + `_assert_actions_registered`（`workflow_store.py` L302-309），并非 `validate_definition`；已在 §0/PTOM-05/AC-07/附录 A 修正；校验能力本身较完整（含成环/跨块/输入模板） |
+| PTOM-06 | 成立 | 两表无互引/互写；`process_instance` 13 态与 REGISTRY 登记一致；`journey_task.yaml` 注释 `blocking_flag` 与实际字段/service `is_blocking` 不一致（文档漂移，M3） |
+| PTOM-07 | 成立 | step 五处落点复核无新增；无通用 step 表 |
+| PTOM-08 | **修正** | ① `case_action` 来源分化：库存过账 `inventory_case_executor.py` L137 固定 `source_doc_type='case_action'`（EX-22 已断言），但 grc 补发 delivery 用 `source='case'/source_doc_type='case'/source_doc_id=case.id`（L149-155）、delivery_discrepancy 用原交付 `SOURCE_DELIVERY`；② `cases.total_qty/total_amount` 汇总源是 `case_lines.qty_affected/amount`，`case_lines.qty_dispositioned` 才是 executed disposition `case_actions`（`case_service.py` L479-501）；③ `workflow_key` 仅在 `case_kernel/config.py` L188/L268 解析，无运行消费 |
+| PTOM-09 | **修正** | ① `approval_status` 是 BO 存储列只读缓存；写面多写手（`meta/services` 30 文件命中）：通用审批投影（`generic_action` target / `approval_flow` 回退 / `document_approval_gate`）+ 领域投影点（`transfer_order_service`、`rebate_settlement_service`、`expense_projection_service`、`sales_quotation_actions`/interceptor、`supplier_award_service` 等）；读面 30 文件命中，业务前置（`sales_quotation` R-SQ-8）、`domain_rules.py` 合法；禁作审批判定/权限替代（`task_withdraw.py` 不读）；写/读白名单须全量扫描基线并人工审核；② 真实候选守卫 = `test_domain_rule_config_guards.py::test_approval_decision_registry_covers_all_candidates`（REGISTRY=17 + 候选覆盖 + `NON_APPROVAL_DOMAIN_ACTIONS`），原 `test_approval_status_projection.py` 无源码；③ 策略表迁移谱系 v178+v278+v585+v608+v634 |
+| PTOM-10 | **修正+补充** | ① `audit_logs` 是通用审计流水（field old/new + action/status + agent_* + trace/transaction/change_set），非仅字段级；② `change_events.status` 是投递聚合物化投影（`aggregate_event_status` → `update_event_status`，`notification_reconcile` 校验 `event_status_mismatch`），枚举 `pending/processing/delivered/failed`，字段为 `status/status_entered_at/retry_count/delivered_at`，**无 `status_reason` 列**（聚合返回 `(status, reason)`，reason 不落库）；③ `event_outbox` 实测 DDL 缺 actor/occurred_at/trace_id/subject(str)，`entity_id` int，已有 `dedupe_key` 部分唯一；④ `service_events` 5 个领域 writer，`sales_order_schedules.accepted_qty/accepted_at/accepted_by/acceptance_evidence_ref` 是 ServiceAcceptanceService 物化只读投影（`sales_order_guard_service` 以 `_SERVICE_ACCEPT_FIELDS` 守护只读）；⑤ `task_events` 直插共 3 服务 4 处：`work_execution_service` L2576/L3089、`production_reporting_service` L1371（`EVENT_TABLE` 常量）、`asset_task_service` L194（raw SQL `% EVENT_TABLE`） |
+| PTOM-11 | 成立 | 51 值 vs 描述 43、5 大写、17 个 `channel_*` 复核一致（仅描述漂移需修） |
+| PTOM-12 | **修正+补充** | G3 改为扩展既有守卫；G7 对齐库存/派生单据分化与 `cases.total_*` 直写；新增 G9 审批投影读写守卫；G2 增补 `service_events` writer 名单与 `accepted_*` 投影断言；G1 补 wrapper/常量/executemany 与 `_LEGACY_TASK_DERIVATION` 基线 |
+
+### G.2 单一事实矩阵逐行审视（#1–#31）
+
+| 行 | 判定 | 依据 / 修正点 |
+|---|---|---|
+| 1 | 成立（补充） | 无 `task_inbox` 表；`meta/core/task_query.py` 头部「只读派生不建表」，`task_inbox_api.py` 消费 |
+| 2–4 | 成立 | `task_kind_profile`、1:1 子类型、`task_events` 实测一致 |
+| 5 | 补充 | `task_worklogs` 含 `event_id/trace_id/occurred_at/doc_ref`，无 `doc_ref_type/id` |
+| 6–9 | 成立 | workflow 定义/无状态 Run、process_instance 13 态、task_group 6 态不存计数、执行人继承 |
+| 10–11 | 成立 | case 6 态（draft/open/in_progress/resolved/closed/cancelled）+ stage；来源与 case_link 规则一致 |
+| 12 | **修正** | `cases.total_*` 源 = `case_lines`；`qty_dispositioned` 源 = executed case_actions；库存过账源 = inventory_case_executor（case_action）；派生单据不统一 |
+| 13–14 | 成立 | 31 YAML approval；policies/steps 字段与唯一键实测一致 |
+| 15 | **修正** | approval_status 读写两面性（业务前置可读、审批判定禁读）；需写者白名单 + 读面登记 |
+| 16 | 成立 | 治理审批独立（quorum/plan_hash/过期/SoD） |
+| 17 | **修正** | audit_logs 是通用审计流水（log_category 区分），不是纯字段级历史 |
+| 18 | **修正** | change_events.status 是物化投影（dispatcher 唯一写 + reconcile 校验）+ `audit_log_id` 关联审计 |
+| 19 | **修正** | event_outbox 实际 DDL 与统一信封差距明确（附录 D）；`entity_id` int；`dedupe_key` 部分唯一 |
+| 20 | **修正** | service_events 多领域 writer；`work_order_id` 为 parent 遗留；`accepted_*` 物化投影 |
+| 21–26 | 成立 | `event_names`/app.yaml 启动校验；case_types；work_definition；project_tasks；task_runs；本规格边界 |
+| 27 | **新增** | 工作流校验/触发闸门（assert_definition/assert_trigger/动作注册）SSOT |
+| 28 | **新增** | 审批投影读写纪律（写面白名单 + 读面登记）SSOT |
+| 29 | **新增** | 案例派生单据来源分化（inventory/grc/delivery）SSOT |
+| 30 | **新增** | 单据验收字段 `accepted_*` 投影（ServiceAcceptanceService 唯一写）SSOT |
+| 31 | **新增** | 审批候选 REGISTRY 与 `NON_APPROVAL_DOMAIN_ACTIONS` 只减不增 SSOT |
+
+### G.3 确认的缺口与实施批次
+
+| 缺口 | 性质 | 批次 |
+|---|---|---|
+| G1 AST 漏 wrapper/常量表名/`executemany`；`journey_tasks` 双绕过；6 文件旧豁免 | 守卫缺口 | M0 |
+| `approval_status` 投影无独立守卫（旧 test 源码缺失，仅 pycache） | 守卫缺口 | M0（G9） |
+| `NON_APPROVAL_DOMAIN_ACTIONS` 无只减不增约束；REGISTRY=17 断言与 M1 分类联动 | 治理缺口 | M1 |
+| `service_events` writer 无登记；`accepted_*` 投影无守卫 | 守卫缺口 | M2 |
+| `change_events`/`event_outbox` 信封字段缺失清单未固化；弱引用 int 存量未建基线 | 契约缺口 | M2 |
+| `case_type.workflow_key` 仅配置层解析，无运行消费 | 功能缺口（Q3 决策） | M2 |
+| `journey_task.yaml` 注释 `blocking_flag` vs 字段 `is_blocking` | 文档漂移 | M3 |
+| `task_group.group_type↔task_kind` 无校验 | 契约缺口 | M3 |
+| `task_kind` 描述 43 vs 实际 51、5 大写、channel_* 混装 | 治理缺口 | M0（描述/计数）/M3（分桶迁移） |
+| `task_events.EVENT_TYPES` 6 值 vs 服务实际 `confirm/production_report/exception_report/asset_confirm` | 词表缺口 | M0 |
+| `task_events` 直插 4 处/3 服务（含常量表名/格式化 SQL 盲区） | 守卫/迁移缺口 | M2 |
+
+### G.4 正向确认（未发现问题的关键项）
+
+- `workflow_definition` 校验覆盖率高于原分析预期：边端点、`when` 值域、自环/重复、跨块合并、成环、输入模板引用均有 findings；publish 前强制三闸门（定义/触发器/动作注册），且测试较全（`test_workflow_definition_all.py`）。
+- `workflow_runs` 确实无 status 列；`process_instance_service` 与 `workflow_engine` 互不引用（grep 无命中）。
+- 案例：6 态 + 8 态 action；`_recompute_totals`/`_recompute_line_dispositioned` 只在 service 内重算；`inventory_case_executor` 固定 `case_action` 来源；EX-22 断言存在。
+- 事件：`change_event_dispatcher.aggregate_event_status` 与 `notification_reconcile` 同源聚合规则；`event_outbox` 有 `dedupe_key` 部分唯一索引与死信字段；`event_names.validate_event_name` 在 outbox 路径已使用。
+- 任务/派工/计划/后台作业/流程子表状态枚举与 §2.1 全部一致（task 11、task_group 6、case 6、case_action 8、task_exception 4、service_request 7、project_task 5、task_run 9、process_instance 13、journey_task 6）。
+
+## 附录 H：第二轮仔细审视修正记录（2026-12-25）
+
+> 本轮以代码/schema/DDL 实测为准，修正要点如下（正文与附录 D/G 已同步；无推翻性结论）：
+
+| # | 项 | 实测 | 修正 |
+|---|---|---|---|
+| H1 | `change_events` 字段 | `change_event.yaml` 与 generated DDL 均**无 `status_reason`**；`status` 枚举 4 值（pending/processing/delivered/failed）；字段为 `status/status_entered_at/retry_count/delivered_at`；`aggregate_event_status` 返回 `(status, reason)`，reason 不落库；`update_event_status` 仅写 `status/delivered_at` | PTOM-10 规则/§5 #18/附录 A/D/G.1 去除 `status_reason`，改为实际字段与枚举 |
+| H2 | `task_events` 直插面 | 共 3 服务 4 处：`work_execution_service` L2576(`confirm`)/L3089(`_append_event`→`exception_report`)、`production_reporting_service` L1371(`EVENT_TABLE`→`production_report`)、`asset_task_service` L194(raw SQL `% EVENT_TABLE`→`asset_confirm`)；后两处为现有 AST 守卫盲区 | §2.2 #6/#7、PTOM-10 规则 4、§10.2、G.1/G.3 更新为 4 处/3 服务并补 `asset_confirm` 词表 |
+| H3 | `approval_status` 写/读面 | `meta/services` 30 文件命中；写点分布通用审批投影（`generic_action`/`approval_flow`/`document_approval_gate`）与领域投影（`transfer_order_service`、`rebate_settlement_service`、`expense_projection_service`、`sales_quotation_actions`/interceptor、`supplier_award_service` 等）；并非单一写面 | §2.2 #18、PTOM-09 规则 4、§10.2/§10.4、G.1 改为「全量扫描生成写/读白名单基线 + 人工逐条审核」，不得用 generic_action/R-SQ-8 占位 |
+| H4 | `task_kind` 渠道值 | 精确 17 个 `channel_*`（非 18+） | PTOM-11 现状证据、附录 E/G.1 修正为 17 |
+| H5 | `service_events` writer 区分 | 直写服务 5 文件：`work_order_service`、`shared_service_sla_service`、`service_acceptance_service`、`service_acceptance_facts`、`shared_service_common`；`sales_order_guard_service` 只读；`shared_service_task_service` 的 `open/accept/start/release/escalate/resolve/close` 走 `sla.write_event` 写 `service_events`，其 `task_events` 走 `record_task_event`（默认 `status_changed`） | 明确 task/service 两账 event_type 不可混用 |
+| H6 | `accepted_*` 精确列 | `_SERVICE_ACCEPT_FIELDS = (accepted_qty, accepted_at, accepted_by, acceptance_evidence_ref)`；`service_acceptance_service` 按事件汇总重算（禁止 `+=`）；`sales_order_guard_service` 只读守护 | 附录 B/D、§5 #20、PTOM-10 规则 7 补全列名与重算口径 |
+| H7 | 状态枚举复核 | task 11（含 skipped/dead）、task_group 6、task_exception 4、service_request 7、project_task 5、task_run 9、process_instance 13、journey_task 6、case 6、case_action 8 均与 §2.1 一致；31 个 `approval:` 对象、REGISTRY 17 项分类（custom 10/action_only 4/child 1/task 1/external 1）、v178/v278/v585/v608/v634 存在性复核通过 | 无改动（正向确认） |
+
+**验证**：`python scripts/gen_specs_index.py --check` 通过；`git status --short` 仅本 spec 未跟踪文件（未改代码/schema/DB）。
+
+## 附录 I：M0 执行记录与实测偏差（2026-12-25）
+
+> 执行 §12.1（T0-01..T0-09）后回填的单一事实修正；未新增 schema YAML 键/生成物/DDL。
+
+| # | 任务 | 落地结果 | 实测偏差/修正 |
+|---|---|---|---|
+| I1 | T0-01/T0-02 | 新增 `meta/config/ptom_governance.yaml`（PTOM+OC 22 条规则、45 个对象 archetype/id_strategy、event_ledgers/vocab、object_contract 等）与 `meta/config/ptom_baselines.yaml`（含审批字段） | 实际存量任务直插/判重扫描命中 **19 个文件**（旧测试仅列 6 个，且 `.format`/常量表名/部分 SQL 未覆盖）；原 5 条陈旧基线已移除，新增 14 个存量直插/判重文件基线（channel_*/member_*/omni_*/performance_task_sync 等，M2/M3 迁移时逐条核销） |
+| I2 | T0-03 | 新增 `meta/tools/ptom_gate.py`（M0 实现 PTOM-01/02/03/05/06/07/10/11/12 + OC-01..08；OC-02/05/07/08 为 WARN report-only；PTOM-04/08/09 与 OC-09/10 未实现，显式 `--check` 返回 not_run，`--strict` 阻断） | PTOM-02 检测器同时支持 `insert('tasks')` / SQL `INSERT INTO tasks` / `origin_key` 判重；PTOM-10 支持模块常量表名（`EVENT_TABLE`）与 `%` 格式化 SQL（覆盖 production_reporting/asset_task 盲区） |
+| I3 | T0-04 | `schema_lint.build_enum_truth` 同 enum_type 多迁移改累积合并；新增 `test_schema_lint_enum_truth.py` | **实测静态真源仅覆盖 task_kind 16/51 值**（35 值由运行期 SQL 追加，静态迁移解析未覆盖）→ PTOM-11 对 `schema - truth` gap 以 WARN 暴露、不阻断；M2 扩真源（§10.3 MD-2 增补） |
+| I4 | T0-05/T0-06 | `task_event_schema.EVENT_TYPES` 扩为 10 值（+confirm/production_report/exception_report/asset_confirm）；`task_event.yaml`/`task.yaml` 描述修正；`sync_schema --check --against snapshot --tracked-only` 通过（仅提示 task_event.yaml 时间戳漂移） | PTOM-03 词表与 `event_vocab.task_event` 单源；无列/枚举值/DDL 变更 |
+| I5 | T0-07/T0-08 | `test_task_derivation_guard.py` 的存量豁免迁移到 `ptom_baselines`（测试改调 `ptom_gate.run_gate(checks=['PTOM-02'])`，删除测试内旧 `_LEGACY_TASK_DERIVATION`/`_scan`）；`metadata_gate.GATE_STEPS` 新增 `ptom_gate`；`.pre-commit-config.yaml` 新增 `ptom-gate` hook | M0 `metadata_gate --steps ptom_gate --strict` 通过；WARN：task_kind truth gap 35、4 个派生字段待 M2 补 semantics.redundancy、production_task_output 待登记 pk_exception |
+| I6 | T0-09 | 新增 `test_ptom_gate.py`（7 用例）、`test_object_contract_guard.py`（6 用例）、`test_schema_lint_enum_truth.py`（2 用例） | 分两次验证：① 其余 4 文件（含守卫改造/契约/枚举真源/既有治理）16 passed；② `test_ptom_gate.py` 加 `ALLOW_RAW_SQL` 头后 7 passed；合计 23 用例通过（S=0, F=0, E=0），未 commit |
+
+**未闭环（进入下一批）**：T0-10 的用户侧复核/commit（本轮未提交）；`ssot_lint --fast` 现存无关失败（`org_relation_parity` 值 20 > 阈值 0，属其他域在途状态）；`gen_specs_index.py --check` 现存无关失败（DTBO spec 与 INDEX 第 9 行不一致，本 spec 未跟踪不参与索引）。

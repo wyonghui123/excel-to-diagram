@@ -1,0 +1,271 @@
+# PTOM 平台任务/案例/工作流对象层治理声明（2026-12-25）
+# 单一事实来源：docs/specs/spec-platform-task-case-workflow-model-2026-12-24.md §10/§11/§12
+# 约束：不新增 schema YAML 键、不新增生成物、零 DDL；由 meta/tools/ptom_gate.py 消费。
+version: 1
+spec_ref: docs/specs/spec-platform-task-case-workflow-model-2026-12-24.md
+
+rules:
+  PTOM-01: {desc: 五层对象归属与对象登记, owner: platform-governance, severity: ERROR}
+  PTOM-02: {desc: 任务派生守卫（仅 child_task.ensure_task 及基线白名单）, owner: platform-governance, severity: ERROR}
+  PTOM-03: {desc: 任务事件词表单一事实, owner: platform-governance, severity: ERROR}
+  PTOM-04: {desc: task_kind 分组/门禁接线, owner: platform-governance, severity: ERROR}
+  PTOM-05: {desc: workflow 发布必须校验定义/触发器/动作, owner: platform-governance, severity: ERROR}
+  PTOM-06: {desc: workflow 引擎与 process_instance 服务互不耦合, owner: platform-governance, severity: ERROR}
+  PTOM-07: {desc: 步骤术语收敛（step_no/step_number/journey_task 遗留注释）, owner: platform-governance, severity: ERROR}
+  PTOM-08: {desc: 案例闭环与过账来源边界, owner: platform-governance, severity: ERROR}
+  PTOM-09: {desc: 审批接入统一与审批投影纪律, owner: platform-governance, severity: ERROR}
+  PTOM-10: {desc: 事件账五分账、信封与唯一写入口, owner: platform-governance, severity: ERROR}
+  PTOM-11: {desc: task_kind 枚举真源与描述一致, owner: platform-governance, severity: ERROR}
+  PTOM-12: {desc: 门禁自身注册/配置消费/基线合规, owner: platform-governance, severity: ERROR}
+  OC-01: {desc: 对象结构原型（archetype）登记, owner: platform-governance, severity: ERROR}
+  OC-02: {desc: 对象身份与主键策略, owner: platform-governance, severity: WARN}
+  OC-03: {desc: 跨对象引用契约, owner: platform-governance, severity: ERROR}
+  OC-04: {desc: 状态机声明与派生状态约束, owner: platform-governance, severity: ERROR}
+  OC-05: {desc: 公共字段/审计列声明, owner: platform-governance, severity: WARN}
+  OC-06: {desc: 扩展字段契约, owner: platform-governance, severity: ERROR}
+  OC-07: {desc: 定义到实例血缘, owner: platform-governance, severity: WARN}
+  OC-08: {desc: 旁支任务收敛登记, owner: platform-governance, severity: WARN}
+  OC-09: {desc: 审批投影结构（由 PTOM-09 执行）, owner: platform-governance, severity: ERROR}
+  OC-10: {desc: 事件账结构（由 PTOM-10 执行）, owner: platform-governance, severity: ERROR}
+
+layers: [definition, orchestration, execution, closure, event]
+
+scope_patterns:
+  - '^(task|task_.*|warehouse_task|production_task.*|asset_task|workflow.*|task_template|task_kind_profile|work_definition.*|process_instance|journey.*|case.*|service_request.*|work_order.*|project_task.*|change_event|audit_log.*|service_event|task_event|task_worklog)$'
+
+# 作用域内对象结构声明（§11.1 archetype + §11.2 OC-01/02）
+objects:
+  # definition
+  workflow: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
+  task_template: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
+  task_kind_profile: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
+  work_definition: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
+  work_definition_item_requirement: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
+  work_definition_operation: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
+  work_definition_operation_output: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
+  work_definition_sequence: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
+  case_type: {layer: definition, archetype: definition, id_strategy: string_uuid, extension_profile: definition}
+  # orchestration / business process
+  workflow_run: {layer: orchestration, archetype: orchestration_instance, id_strategy: string_uuid, extension_profile: orchestration}
+  process_instance: {layer: orchestration, archetype: business_process_instance, id_strategy: auto_int, extension_profile: process}
+  journey: {layer: orchestration, archetype: business_process_instance, id_strategy: auto_int, extension_profile: process}
+  # execution
+  task: {layer: execution, archetype: execution_core, id_strategy: string_uuid, extension_profile: execution}
+  warehouse_task: {layer: execution, archetype: execution_extension, id_strategy: shared_pk_task_id, extension_profile: execution_extension}
+  production_task: {layer: execution, archetype: execution_extension, id_strategy: shared_pk_task_id, extension_profile: execution_extension}
+  production_task_output: {layer: execution, archetype: execution_extension, id_strategy: auto_int, extension_profile: execution_extension}
+  asset_task: {layer: execution, archetype: execution_extension, id_strategy: auto_int, extension_profile: execution_extension, pk_exception: true}
+  task_group: {layer: execution, archetype: execution_aux, id_strategy: auto_int, extension_profile: execution_aux}
+  task_dependency: {layer: execution, archetype: execution_aux, id_strategy: auto_int, no_fsm: true, extension_profile: execution_aux}
+  task_exception: {layer: execution, archetype: execution_aux, id_strategy: auto_int, extension_profile: execution_aux}
+  task_run: {layer: execution, archetype: execution_aux, id_strategy: auto_int, no_fsm: true, extension_profile: execution_aux, role: job_execution_record}
+  project_task_dependency: {layer: execution, archetype: execution_aux, id_strategy: auto_int, no_fsm: true, extension_profile: execution_aux}
+  # closure documents
+  case: {layer: closure, archetype: closure_document, id_strategy: auto_int, extension_profile: closure}
+  case_line: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
+  case_action: {layer: closure, archetype: closure_document, id_strategy: auto_int, extension_profile: closure}
+  case_link: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
+  case_message: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
+  case_evidence: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
+  service_request: {layer: closure, archetype: closure_document, id_strategy: auto_int, extension_profile: closure}
+  service_request_line: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
+  work_order: {layer: closure, archetype: closure_document, id_strategy: auto_int, extension_profile: closure}
+  work_order_component: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
+  work_order_cost: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
+  work_order_cost_snapshot: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
+  work_order_equipment: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
+  work_order_operation: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
+  work_order_permit: {layer: closure, archetype: closure_document, id_strategy: auto_int, no_fsm: true, extension_profile: closure}
+  # legacy auxiliary task tables（不得新增，M3 收敛）
+  project_task: {layer: execution, archetype: legacy_aux_task, id_strategy: auto_int, extension_profile: closure, legacy_target: readonly_until_migration}
+  journey_task: {layer: execution, archetype: legacy_aux_task, id_strategy: auto_int, extension_profile: process, legacy_target: readonly_until_migration}
+  # event/audit ledgers
+  task_event: {layer: event, archetype: event_ledger, id_strategy: string_uuid, no_fsm: true, extension_profile: event}
+  task_worklog: {layer: event, archetype: event_ledger, id_strategy: string_uuid, no_fsm: true, extension_profile: event}
+  change_event: {layer: event, archetype: event_ledger, id_strategy: auto_int, no_fsm: true, extension_profile: event}
+  service_event: {layer: event, archetype: event_ledger, id_strategy: auto_int, no_fsm: true, extension_profile: event}
+  audit_log: {layer: event, archetype: event_ledger, id_strategy: auto_int, no_fsm: true, extension_profile: event}
+  audit_log_expectations: {layer: event, archetype: event_ledger, id_strategy: auto_int, no_fsm: true, extension_profile: event}
+
+# PTOM-02 / PTOM-10 任务表与事件表基线配置
+task_table_whitelist:
+  [tasks, task_groups, warehouse_tasks, production_tasks, asset_tasks, task_exceptions, project_tasks, background_tasks, journey_tasks]
+task_table_legacy:
+  journey_tasks: 存量 HCM 流程步骤子表（非执行实例，M3 收敛）
+  project_tasks: 存量计划任务（非执行器，M3 收敛）
+  background_tasks: 存量异步作业表（无 schema YAML，M3 收敛）
+task_derivation_legacy:
+  channel_after_sale_service.py: [insert]
+  channel_common.py: [insert]
+  channel_inventory_sync_service.py: [insert]
+  channel_invoice_service.py: [insert]
+  channel_settlement_service.py: [insert]
+  channel_waybill_service.py: [insert]
+  member_consent_service.py: [insert]
+  member_growth_service.py: [insert]
+  omni_kpi_service.py: [insert]
+  omni_order_flow_service.py: [insert]
+  omni_order_rule_service.py: [insert]
+  omni_pickup_service.py: [insert]
+  omni_promise_service.py: [insert]
+  omni_routing_service.py: [insert]
+  omni_store_fulfillment_service.py: [insert]
+  performance_task_sync.py: [insert]
+  piece_rate_service.py: [key]
+  wave_allocation_service.py: [key]
+  work_execution_service.py: [insert]
+
+event_vocab:
+  task_event:
+    [created, status_changed, hold, release, legacy_execution, measurement_reversed, confirm, production_report, exception_report, asset_confirm]
+  service_event:
+    [open, accept, start, release, escalate, resolve, close, qa_result, rectified]
+
+event_ledgers:
+  task_events:
+    kind: task_event
+    id_strategy: string_uuid
+    append_only: true
+    writers: [meta/core/task_event_schema.py]
+    scan_service_direct_writes: true
+    envelope_mapping: {event_name: event_type, occurred_at: occurred_at, actor: actor, subject_pair: [doc_ref_type, doc_ref_id], trace_id: trace_id}
+  task_worklogs:
+    kind: task_worklog
+    id_strategy: string_uuid
+    append_only: true
+    writers: [meta/core/task_event_schema.py]
+    scan_service_direct_writes: true
+    envelope_mapping: {event_name: entry_type, occurred_at: occurred_at, actor: actor, subject_pair: [doc_ref_type, doc_ref_id], trace_id: trace_id}
+  change_events:
+    kind: change_event
+    id_strategy: auto_int
+    append_only: true
+    writers: [meta/services/change_notification_service.py, meta/services/change_event_dispatcher.py, meta/services/notification_reconcile.py]
+    scan_service_direct_writes: true
+    envelope_mapping: {event_name: event_type, occurred_at: created_at, actor: payload.actor, subject_pair: [object_type, object_id], trace_id: payload.trace_id}
+  service_events:
+    kind: service_event
+    id_strategy: auto_int
+    append_only: true
+    writers: [meta/services/work_order_service.py, meta/services/shared_service_sla_service.py, meta/services/service_acceptance_service.py, meta/services/service_acceptance_facts.py, meta/services/shared_service_common.py]
+    scan_service_direct_writes: true
+    envelope_mapping: {event_name: event_type, occurred_at: occurred_at, actor: actor, subject_pair: [subject_type, subject_id], trace_id: payload.trace_id}
+  audit_logs:
+    kind: audit_log
+    id_strategy: auto_int
+    append_only: true
+    writers: [audit_service]
+    scan_service_direct_writes: false
+    envelope_mapping: {event_name: action, occurred_at: created_at, actor: user_id, subject_pair: [object_type, object_id], trace_id: trace_id}
+  event_outbox:
+    kind: event_outbox
+    id_strategy: auto_int
+    append_only: false
+    writers: [meta/core/event_outbox.py]
+    scan_service_direct_writes: true
+    envelope_mapping: {event_name: event_name, occurred_at: created_at, actor: payload.actor, subject_pair: [entity, entity_id], trace_id: payload.trace_id}
+
+event_envelope:
+  required_fields: [event_name, occurred_at, actor, subject_type, subject_id, trace_id, idempotency_key, payload]
+  notes: 新事件账必须登记并带统一信封；老表补列另立 migration
+
+# 审批/投影/案例/流程/task_kind/step 的 PTOM 规则配置（M1/M2/M3 消费，M0 仅登记）
+approval_waivers:
+  version: 1
+  dispositions:
+    custom_domain_approval: [benefit_enrollment, change_request, contract_revision, engineering_change, inspection_plan, inventory_count, process_instance, rate_table, rebate_contract, supplier_form_response]
+    action_name_only: [contract_version, customer_invoice, supplier_response, vendor_invoice]
+    child_of_approval_header: [offer_revisions]
+    task: [task]
+    external_sync_exempt: [time_entry]
+
+projection_fields:
+  approval_status:
+    owner_service: approval-projection
+    allowed_writers: []     # M1 PT-09 全量扫描生成基线后人工审核
+    allowed_readers: []     # M1 PT-09 全量扫描生成基线后人工审核
+    source: M1-emit-baseline-required
+
+case_posting_sources:
+  inventory: case_action
+  grc: case
+  delivery: original_delivery
+case_workflow_binding:
+  case_type.workflow_key: declared_deprecated_pending_m2
+process_instance:
+  approval_mode: self_review_logged_pending_m1
+task_kind_policy:
+  uppercase_legacy: [SELF_EVAL, MANAGER_EVAL, PARTICIPANT_FEEDBACK, EMPLOYEE_ACK, APPROVAL]
+  channel_prefix: channel_
+  buckets_pending_m3: true
+step_terms:
+  step_no_banned: true
+  step_number_allowed_objects: [task_template]
+  journey_task_blocking_flag_desc: legacy_comment_baseline
+group_kind_matrix:
+  group_types: [warehouse_order, pick_batch, count_batch, production_dispatch, vas_batch, transport_trip, load_batch]
+  service_dispatch: pending_m3
+
+object_contract:
+  archetypes:
+    definition: {id_strategy: string_uuid, state_required: false, extension_profile: definition}
+    orchestration_instance: {id_strategy: string_uuid, state_required: false, extension_profile: orchestration}
+    business_process_instance: {id_strategy: auto_int, state_required: true, extension_profile: process}
+    execution_core: {id_strategy: string_uuid, state_required: true, extension_profile: execution}
+    execution_extension: {id_strategy: shared_pk_task_id, state_required: false, extension_profile: execution_extension}
+    execution_aux: {id_strategy: auto_int, state_required: false, extension_profile: execution_aux}
+    closure_document: {id_strategy: auto_int, state_required: false, extension_profile: closure}
+    legacy_aux_task: {id_strategy: auto_int, state_required: false, extension_profile: closure}
+    event_ledger: {id_strategy: mixed, state_required: false, extension_profile: event}
+  common_fields: [id, tenant_id, created_at, created_by, updated_at, updated_by, trace_id]
+  state_contract:
+    required_objects: [task, task_group, task_exception, process_instance, journey, case, case_action, service_request, work_order, project_task, journey_task]
+    field_overrides:
+      process_instance: {state_field: state, status_field: state, entered_at_field: state_changed_at}
+    no_fsm: [task_dependency, task_run, project_task_dependency, task_kind_profile, workflow, task_template, work_definition, case_type, case_line, case_link, case_message, case_evidence, service_request_line, work_order_component, work_order_cost, work_order_cost_snapshot, work_order_equipment, work_order_operation, work_order_permit, task_event, task_worklog, change_event, service_event, audit_log, audit_log_expectations]
+    definition_lifecycle: [work_definition, case_type]
+    derived_fields:
+      - {object: workflow_run, field: progress, declaration: virtual}
+      - {object: task_group, field: progress, declaration: aggregate}
+      - {object: case, field: total_qty, declaration: aggregate}
+      - {object: case, field: total_amount, declaration: aggregate}
+  reference_contract:
+    canonical_pairs: [[subject_type, subject_id], [doc_ref_type, doc_ref_id]]
+    aliases:
+      - {owner: task_event, pair: [doc_ref_type, doc_ref_id], canonical: doc_ref}
+      - {owner: case, pair: [source_object_type, source_object_id], canonical: subject}
+      - {owner: case_line, pair: [source_line_type, source_line_id], canonical: subject}
+      - {owner: service_request, pair: [related_source_type, related_source_id], canonical: subject}
+      - {owner: work_order, pair: [source_demand_type, source_demand_id], canonical: subject}
+      - {owner: audit_log, pair: [object_type, object_id], canonical: subject, int_legacy: true}
+      - {owner: audit_log, pair: [parent_object_type, parent_object_id], canonical: subject, int_legacy: true}
+      - {owner: change_event, pair: [object_type, object_id], canonical: subject, int_legacy: true}
+      - {owner: service_event, pair: [subject_type, subject_id], canonical: subject, str_canonical: true}
+      - {owner: task, pair: [doc_ref_type, doc_ref_id], canonical: doc_ref}
+      - {owner: task_group, pair: [doc_ref_type, doc_ref_id], canonical: doc_ref}
+      - {owner: project_task, pair: [doc_ref_type, doc_ref_id], canonical: doc_ref}
+      - {owner: task, pair: [source_object_type, source_object_id], canonical: subject}
+      - {owner: case, pair: [liability_party_type, liability_party_id], canonical: subject}
+      - {owner: case_evidence, pair: [submitted_by_type, submitted_by_id], canonical: subject}
+      - {owner: work_order, pair: [order_type, order_id], canonical: subject}
+    allowed_int_legacy: [change_event.object_id, audit_log.object_id, audit_log.parent_object_id, event_outbox.entity_id]
+    known_pair_prefixes: [doc_ref, subject, object, parent_object, source_object, source_doc, source_line, source_demand, related_source, liability_party, submitted_by, order]
+    unpaired_allowed: [work_order_cost.order_type]
+  extension_profiles:
+    definition: {canonical_keys: [meta, config], forbidden_new: [detail, result, snapshot, extra_data, payload]}
+    orchestration: {canonical_keys: [meta, inputs, outputs, executor_config, definition_snapshot], forbidden_new: [detail, result, snapshot, extra_data, payload]}
+    process: {canonical_keys: [meta, payload], forbidden_new: [detail, result, snapshot, extra_data]}
+    execution: {canonical_keys: [meta, inputs, outputs, executor_config], forbidden_new: [detail, result, snapshot, extra_data, payload]}
+    execution_extension: {canonical_keys: [meta, result], forbidden_new: [extra_data, snapshot]}
+    execution_aux: {canonical_keys: [meta, result], forbidden_new: [extra_data, snapshot]}
+    closure: {canonical_keys: [meta, payload], forbidden_new: [detail, result, snapshot, extra_data]}
+    event: {canonical_keys: [payload, extra_data], forbidden_new: [detail, result, snapshot]}
+  lineage_contract:
+    workflow_run: [workflow_id, workflow_version, definition_snapshot]
+    task: [inputs.template_id, inputs.template_version, workflow_run_id, workflow_node_id]
+    case_type_workflow: declared_deprecated_pending_m2
+  legacy_aux_tasks:
+    project_task: {role: legacy_aux_task, legacy_target: readonly_until_migration, owner: platform-governance, expires_on: '2027-06-30'}
+    journey_task: {role: legacy_aux_task, legacy_target: readonly_until_migration, owner: platform-governance, expires_on: '2027-06-30'}
+    background_tasks: {role: legacy_aux_task, legacy_target: readonly_until_migration, owner: platform-governance, expires_on: '2027-06-30', schema_missing: true}
+    task_run: {role: job_execution_record, legacy_target: no_fsm_record, owner: platform-governance, expires_on: '2027-06-30'}

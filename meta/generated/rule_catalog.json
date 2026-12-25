@@ -21274,10 +21274,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21308,10 +21308,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21342,10 +21342,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21376,10 +21376,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21407,10 +21407,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21435,10 +21435,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21471,10 +21471,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21509,10 +21509,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21546,10 +21546,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21584,10 +21584,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21614,10 +21614,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21655,10 +21655,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21696,10 +21696,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21736,10 +21736,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21776,10 +21776,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21907,10 +21907,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21941,10 +21941,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -21975,10 +21975,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22009,10 +22009,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22043,10 +22043,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22074,10 +22074,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22104,10 +22104,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22140,10 +22140,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22178,10 +22178,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22216,10 +22216,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22253,10 +22253,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22282,10 +22282,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22322,10 +22322,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22362,10 +22362,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22405,10 +22405,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22445,10 +22445,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22485,10 +22485,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22525,10 +22525,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22624,10 +22624,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22664,10 +22664,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22702,10 +22702,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22737,10 +22737,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22775,10 +22775,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22813,10 +22813,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22851,10 +22851,10 @@
         "meta/tests/unit/test_action_executor.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22880,10 +22880,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22911,10 +22911,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22939,10 +22939,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -22976,10 +22976,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -23013,10 +23013,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -23050,10 +23050,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -23087,10 +23087,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -23124,10 +23124,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -23152,10 +23152,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -23192,10 +23192,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -23234,10 +23234,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -23274,10 +23274,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -23314,10 +23314,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -23354,10 +23354,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -23394,10 +23394,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "635be669",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -36517,10 +36517,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -36548,10 +36548,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -36584,10 +36584,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -36620,10 +36620,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -36656,10 +36656,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -36693,10 +36693,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -36730,10 +36730,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -36767,10 +36767,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -36805,10 +36805,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -36841,10 +36841,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -36877,10 +36877,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -36913,10 +36913,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -36950,10 +36950,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -36987,10 +36987,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -37024,10 +37024,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -37060,10 +37060,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -37096,10 +37096,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -37133,10 +37133,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -37170,10 +37170,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -37206,10 +37206,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -37243,10 +37243,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -37271,10 +37271,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -37312,10 +37312,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -37352,10 +37352,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -37392,10 +37392,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -37432,10 +37432,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -37472,10 +37472,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "063d2f29",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43203,10 +43203,10 @@
         "meta/tests/service/approval/test_approval_flow_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43234,10 +43234,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43271,10 +43271,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43308,10 +43308,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43345,10 +43345,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43382,10 +43382,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43419,10 +43419,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43456,10 +43456,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43493,10 +43493,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43530,10 +43530,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43567,10 +43567,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43604,10 +43604,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43641,10 +43641,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43678,10 +43678,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43714,10 +43714,10 @@
         "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43742,10 +43742,10 @@
         "meta/tests/architecture/test_numbering_declarations.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43768,10 +43768,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43794,10 +43794,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43820,10 +43820,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43850,10 +43850,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43876,10 +43876,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43918,10 +43918,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43958,10 +43958,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -43998,10 +43998,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -44038,10 +44038,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -44068,10 +44068,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
@@ -44098,10 +44098,10 @@
         "meta/tests/service/record/test_record_validations.py"
       ],
       "last_change": {
-        "commit": "47ec9e74",
-        "date": "2026-12-24",
+        "commit": "34f29b65",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+        "subject": "feat(dtbo): M5 validation_guards 登记、编目与 DTBO-09 门禁"
       }
     },
     {
