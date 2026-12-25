@@ -86,7 +86,7 @@ GATE_STEPS: Tuple[GateStep, ...] = (
     # [PTOM M0 2026-12-25] 平台任务/案例/工作流对象层单一事实（OC-02/05/07/08 report-only，M1/M2 启用）
     GateStep('ptom_gate',
              _py('-m', 'meta.tools.ptom_gate', '--strict',
-                 '--check', 'PTOM-01,PTOM-02,PTOM-03,PTOM-04,PTOM-05,PTOM-06,PTOM-07,PTOM-08,PTOM-09,PTOM-10,PTOM-11,PTOM-12,OC-01,OC-03,OC-04,OC-06,OC-07')),
+                 '--check', 'PTOM-01,PTOM-02,PTOM-03,PTOM-04,PTOM-05,PTOM-06,PTOM-07,PTOM-08,PTOM-09,PTOM-10,PTOM-11,PTOM-12,OC-01,OC-02,OC-03,OC-04,OC-05,OC-06,OC-07,OC-08,OC-09,OC-10')),
 )
 
 

@@ -119,3 +119,46 @@ def assert_doc_ref_allowed(ds, task_kind: Any,
             {'task_kind': task_kind, 'doc_ref_type': ref_type,
              'allowed': sorted(allowed)})
     return True
+
+
+#: PTOM-04 / T3-02：存量 seed 的 `allowed_group_types='location'` 归一化映射
+#: （与 ptom_governance.group_kind_matrix.legacy_aliases 同口径；不改 seed/DDL，读时归一）
+GROUP_TYPE_ALIASES = {'location': 'warehouse_order'}
+
+
+def parse_allowed_group_types(profile: Optional[Dict[str, Any]]) -> set:
+    """解析 ``profile.allowed_group_types``（逗号分隔字符串或序列）为归一化集合。
+
+    空白表示该作业类型未声明派工包类型约束（不参与校验）；
+    存量别名（如 ``location``）按 ``GROUP_TYPE_ALIASES`` 归一化。
+    """
+    raw = (profile or {}).get('allowed_group_types')
+    if isinstance(raw, (list, tuple, set)):
+        parts = [str(item).strip() for item in raw if str(item).strip()]
+    else:
+        parts = [part.strip() for part in str(raw or '').split(',') if part.strip()]
+    return {GROUP_TYPE_ALIASES.get(part, part) for part in parts}
+
+
+def assert_group_type_allowed(ds, task_kind: Any,
+                              group_type: Any = None) -> bool:
+    """T3-02：任务挂派工包前校验 ``group_type`` 在该任务类型的允许集合内。"""
+    if not is_enabled('EXECUTION_KERNEL_V2'):
+        return True
+    if is_blank(task_kind) or is_blank(group_type):
+        return True
+    if not _table_exists(ds):
+        return True
+    profile = load_profile(ds, task_kind)
+    allowed = parse_allowed_group_types(profile)
+    if not allowed:
+        return True
+    group = str(group_type).strip()
+    group = GROUP_TYPE_ALIASES.get(group, group)
+    if group not in allowed:
+        raise TaskKindProfileError(
+            'GROUP_TYPE_NOT_ALLOWED',
+            '派工包类型不在该作业类型的允许范围内',
+            {'task_kind': task_kind, 'group_type': group,
+             'allowed': sorted(allowed)})
+    return True

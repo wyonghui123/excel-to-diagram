@@ -2,7 +2,7 @@
 # 只读生成物，不是运行期判定源；重新生成请执行 --check 之外的默认模式。
 # 能力基线：meta/config/bo_capability_baseline.yaml；gaps 仅列 required/expected 未豁免缺口。
 version: 3a6f3aa5eda1
-generated_at: '2026-12-25T02:21:44Z'
+generated_at: '2026-12-25T02:36:44Z'
 scan:
   schemas_dir: meta/schemas
   yaml_scanned: 625

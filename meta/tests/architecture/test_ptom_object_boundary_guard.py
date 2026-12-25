@@ -68,3 +68,28 @@ def test_group_kind_matrix_matches_task_group_enum():
     schema = (_ROOT / 'meta/schemas/task_group.yaml').read_text(encoding='utf-8')
     for value in group_types:
         assert 'value: %s' % value in schema, value
+
+
+def test_task_kind_buckets_cover_schema_enum_exactly():
+    cfg = runtime.load_yaml_file(_ROOT / 'meta/config/ptom_governance.yaml')
+    buckets = cfg['task_kind_policy']['buckets']
+    assert set(buckets) == {
+        'operation', 'store', 'channel_alert', 'performance', 'shared_service'}
+    seen = []
+    for values in buckets.values():
+        seen.extend(values)
+    assert len(seen) == len(set(seen)), '任务类型桶必须互斥'
+    schema = (_ROOT / 'meta/schemas/task.yaml').read_text(encoding='utf-8')
+    for value in seen:
+        assert '- value: %s\n' % value in schema, value
+    channel_values = [v for v in seen if v.startswith('channel_')]
+    assert len(channel_values) == 17
+    assert all(v in buckets['channel_alert'] for v in channel_values)
+    assert set(cfg['task_kind_policy']['uppercase_legacy']) == set(
+        buckets['performance'])
+
+
+def test_journey_task_uses_is_blocking_only():
+    text = (_ROOT / 'meta/schemas/journey_task.yaml').read_text(encoding='utf-8')
+    assert 'blocking_flag' not in text
+    assert 'is_blocking' in text

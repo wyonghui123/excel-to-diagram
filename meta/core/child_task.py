@@ -26,7 +26,10 @@ import json
 from typing import Any, Callable, Dict, Iterable, Optional, Tuple
 from uuid import uuid4
 
-from meta.core.task_kind_profile import assert_doc_ref_allowed
+from meta.core.task_kind_profile import (
+    assert_doc_ref_allowed,
+    assert_group_type_allowed,
+)
 
 TASK_TABLE = 'tasks'
 
@@ -139,6 +142,7 @@ def ensure_task(ds, *, key: Dict[str, Any],
                 reuse: str = 'latest',
                 line_key: Optional[str] = None,
                 task_kind: Optional[str] = None,
+                group_type: Optional[str] = None,
                 template_id: Any = None,
                 template_version: Any = None,
                 workflow_node_id: Any = None) -> Tuple[str, bool]:
@@ -159,6 +163,8 @@ def ensure_task(ds, *, key: Dict[str, Any],
         task_kind: 可选作业类型；传入时在插入前按 ``task_kind_profiles``
             校验待插入行的 ``doc_ref_type``（FR-004）。``None`` = 不校验，
             存量调用行为不变。
+        group_type: 可选派工包类型；传入时按 ``task_kind_profiles.allowed_group_types``
+            做 T3-02 hard check（存量种子 location 读时归一化）。
         template_id / template_version / workflow_node_id: OC-07 定义血缘固定键，
             非空时写入新任务的 ``inputs``（键：template_id/template_version/workflow_node_id）。
 
@@ -193,5 +199,7 @@ def ensure_task(ds, *, key: Dict[str, Any],
         row['id'] = task_id
     if task_kind is not None:
         assert_doc_ref_allowed(ds, task_kind, row.get('doc_ref_type'))
+        if group_type is not None:
+            assert_group_type_allowed(ds, task_kind, group_type)
     ds.insert(TASK_TABLE, row)
     return task_id, True

@@ -82,20 +82,20 @@ fields:
       hidden_in_form: true
 
   - id: seq
-    name: 步骤号
+    name: 工序序号
     type: integer
     db_column: seq
     required: true
-    description: 步骤顺序号（同一工单内唯一）
+    description: 工序序号（同一工单内唯一）
     constraints:
       - type: numeric_range
         gt: 0
         decimal_places: 0
     semantics:
-      meaning: 步骤顺序
+      meaning: 工序序号
       filterable: true
       filter_type: number
-      filter_label: 步骤号
+      filter_label: 工序序号
       filter_scope: local
     ui:
       widget: number

@@ -26,8 +26,7 @@ PTOM-03: []
 PTOM-04: []
 PTOM-05: []
 PTOM-06: []
-PTOM-07:
-  - {key: "PTOM-07|meta/schemas/journey_task.yaml|journey_task|blocking_flag-desc", owner: platform-governance, reason: "journey_task 头注释仍使用 blocking_flag 旧称，M3 统一为 is_blocking", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+PTOM-07: []
 PTOM-08: []
 PTOM-09: []
 PTOM-10: []

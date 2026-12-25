@@ -1,10 +1,10 @@
 # ============================================
 # 旅程任务（journey_task）— HCM 流程域 P0-6
 # 依据: docs/specs/spec-hcm-person-qualification-mobility-outsourcing-2026-12-05.md
-#       §3.5（journey_task 字段）/ §14 SS17（离场阻断唯一真源 = blocking_flag）
+#       §3.5（journey_task 字段）/ §14 SS17（离场阻断唯一真源 = is_blocking）
 #
 # 定位: journey 的任务明细（账号、资产、培训、知识转移、结算等），父对象子表，不单独成菜单。
-#   SS17：离场阻断只由 blocking_flag 表达，不另建 gate 表。
+#   SS17：离场阻断只由 is_blocking 表达，不另建 gate 表。
 #
 # 实施偏差登记（相对 spec 表定义，2026-12-05）:
 #   ① 主键 uuid → integer（平台惯例）。

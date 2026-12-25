@@ -1233,3 +1233,16 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 | L6 | 生成物/文档 | `task_group.group_type` 描述去除 `service_dispatch` 漂移；schema 变更触发 `rule_catalog.json` 与 `bo_capability_matrix.yaml` 重放；`gen_state_field_matrix`/`sync_state_catalog` 一致 | `test_ptom_object_boundary_guard.py`（6 用例）+ `test_ptom_gate.py`（更新全量 strict 用例）+ `test_event_write_entry_guard.py` + `test_approval_projection_guard.py` 共 22 passed |
 
 **M2 未闭环（进入 M3）**：`PTOM-11` task_kind 静态真源覆盖 35 值缺口、`OC-02` `production_task_output` pk_exception 登记；`task_group ↔ task_kind` 的 `allowed_group_types` 运行期 hard check 与 `location` seed 归一化（T3-02）；`test_event_outbox_poc4.py` 9 个用例 setup 失败为既有无关问题（`FakeResponse.get_data` 夹具缺失，本批未改该测试/夹具）。
+
+## 附录 M：M3 可零 DDL 部分执行记录 + 全量 strict 启用（2026-12-25）
+
+| # | 任务 | 落地结果 | 实测验证 |
+|---|---|---|---|
+| M1 | T3-01 | `ptom_governance.task_kind_policy.buckets` 落 5 桶（operation 14 / store 7 / channel_alert 22 / performance 5 / shared_service 3，共 51 值互斥覆盖）；`frozen_buckets: [channel_alert, performance]`；`uppercase_disposition: deprecated_and_rename_planned_migration`；PTOM-11 消费校验：桶并集= schema 枚举、值互斥、`channel_*` 17 值必属 channel_alert、大写存量必属 performance、frozen_buckets 引用有效 | PTOM-11 PASS；新增桶覆盖测试通过。枚举改名/迁移（v61x）按规格单独立项，未在本批改种子/DDL |
+| M2 | T3-02 | `task_kind_profile` 增 `GROUP_TYPE_ALIASES={'location':'warehouse_order'}`、`parse_allowed_group_types`（读时归一）、`assert_group_type_allowed`（hard check，`GROUP_TYPE_NOT_ALLOWED`）；`child_task.ensure_task` 新增 `group_type` 参数在校验 `doc_ref_type` 后执行；`group_kind_matrix.legacy_aliases: {location: warehouse_order}`；PTOM-04 扫 `meta/migrations` 的 `allowed_group_types` 种子值必须 ⊆ group_types ∪ legacy_aliases | 新增 `test_task_kind_group_type_check.py` 5 用例通过；PTOM-04 PASS。存量调用方未强制传 `group_type`（需迁移窗口），`service_dispatch` 仍待 M3 枚举决策 |
+| M3 | T3-03 | `journey_task.yaml` 头注释 `blocking_flag` → `is_blocking`（清空并删除 PTOM-07 基线，死豁免清零）；`work_order_operation.seq` 名称/描述/筛选项/语义统一为「工序序号」；`task_template.step_number` 保持「主干节点编号」 | PTOM-07 PASS；`schema_lint`/`sync_schema --check` 通过 |
+| M4 | T3-05 | `objects.production_task_output` 登记 `pk_exception: true` + 理由（报工明细行多对一任务，自增 id 为行主键），`asset_task` 原 `pk_exception: true` 保留为永久例外；两者不引入 DDL | OC-02 最后 1 条 WARN 清零；PTOM/OC 全量仅剩 PTOM-11 truth gap WARN |
+| M5 | T3-07 | `metadata_gate` 与 `.pre-commit-config.yaml` 的 ptom_gate 检查集改为全量 22 条（PTOM-01..12 + OC-01..10，OC-09/OC-10 为别名）；`ptom_gate --strict` 全量通过 | `python -m meta.tools.ptom_gate --strict` OK（22/22 PASS，仅 1 WARN）；`test_ptom_object_boundary_guard.py`（9 用例）+ `test_ptom_gate.py` + `test_child_task_lineage.py` 22 passed；`test_task_kind_group_type_check.py` 5 passed |
+| M6 | 生成物 | `work_order_operation.yaml` 描述变更触发 `rule_catalog.json`/`bo_capability_matrix.yaml` 重放（生成物不手改） | declaration/schema_lint/sync_schema/state_field_matrix/state_codes 均通过 |
+
+**M3 未闭环（需单独立项/迁移窗口）**：task_kind 大写值改名/渠道异常迁出（data migration v61x，owner/评审/回滚）；`task_group_type` 补 `service_dispatch` 枚举与 `task_group_service` 创建路径强制传 `group_type`；T3-04 `project_task/journey_task/background_tasks` 表级收敛（当前保持 `readonly_until_migration` + `legacy_target` 登记）；T3-05 `asset_tasks` 主键对齐若改走 migration 另立项（现为永久 `pk_exception`）。

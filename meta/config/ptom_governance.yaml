@@ -53,7 +53,7 @@ objects:
   task: {layer: execution, archetype: execution_core, id_strategy: string_uuid, extension_profile: execution}
   warehouse_task: {layer: execution, archetype: execution_extension, id_strategy: shared_pk_task_id, extension_profile: execution_extension}
   production_task: {layer: execution, archetype: execution_extension, id_strategy: shared_pk_task_id, extension_profile: execution_extension}
-  production_task_output: {layer: execution, archetype: execution_extension, id_strategy: auto_int, extension_profile: execution_extension}
+  production_task_output: {layer: execution, archetype: execution_extension, id_strategy: auto_int, extension_profile: execution_extension, pk_exception: true, pk_exception_reason: "报工明细行多对一任务（一行=一个产出行），自增 id 为行主键，不可与 tasks 共享主键；T3-05 评审为永久例外（零 DDL）"}
   asset_task: {layer: execution, archetype: execution_extension, id_strategy: auto_int, extension_profile: execution_extension, pk_exception: true}
   task_group: {layer: execution, archetype: execution_aux, id_strategy: auto_int, extension_profile: execution_aux}
   task_dependency: {layer: execution, archetype: execution_aux, id_strategy: auto_int, no_fsm: true, extension_profile: execution_aux}
@@ -212,13 +212,22 @@ process_instance:
 task_kind_policy:
   uppercase_legacy: [SELF_EVAL, MANAGER_EVAL, PARTICIPANT_FEEDBACK, EMPLOYEE_ACK, APPROVAL]
   channel_prefix: channel_
-  buckets_pending_m3: true
+  buckets:
+    operation: [wms_pick, wms_putaway, wms_replenish, wms_move, wms_stage, wms_pack, production_operation, vas_operation, wms_inspection, wms_count, acceptance, data_collection, service_visit, asset_operation]
+    store: [store_pick, store_pack, store_handover, pickup_verify, return_inspect, replenish, curbside_checkin]
+    channel_alert: [channel_off_shelf, channel_map_missing, channel_status_unmapped, channel_address_decrypt_failed, channel_order_exception, channel_stock_sync_failed, channel_waybill_failed, channel_ship_overdue, channel_collection_overdue, channel_false_shipment_risk, channel_invoice_upload, channel_privacy_number_expiry, channel_presale_due, channel_after_sale_deadline, channel_arbitration, channel_settlement_diff, channel_auth_expiry, atp_calibrate, offline_conflict, store_short_pick, promise_recalc, pickup_slot_release]
+    performance: [SELF_EVAL, MANAGER_EVAL, PARTICIPANT_FEEDBACK, EMPLOYEE_ACK, APPROVAL]
+    shared_service: [service_review, quality_inspection, rectification]
+  frozen_buckets: [channel_alert, performance]
+  uppercase_disposition: deprecated_and_rename_planned_migration
+  buckets_pending_m3: false
 step_terms:
   step_no_banned: true
   step_number_allowed_objects: [task_template]
   journey_task_blocking_flag_desc: legacy_comment_baseline
 group_kind_matrix:
   group_types: [warehouse_order, pick_batch, count_batch, production_dispatch, vas_batch, transport_trip, load_batch]
+  legacy_aliases: {location: warehouse_order}
   service_dispatch: pending_m3
 
 object_contract:

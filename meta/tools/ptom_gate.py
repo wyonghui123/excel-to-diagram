@@ -446,6 +446,29 @@ def _check_ptom04(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
                     file='meta/services/task_group_service.py',
                     object='task_group_service', field='boundary',
                     fix_hint='派工包不写任务状态、不写事件账本、不产生库存事务'))
+    # T3-02：allowed_group_types 种子值必须落在 group_types ∪ legacy_aliases
+    legacy_aliases = {
+        str(k): str(v) for k, v in (matrix.get('legacy_aliases') or {}).items()}
+    seed_values = set()
+    migrations = root / 'meta' / 'migrations'
+    if migrations.is_dir():
+        for path in sorted(migrations.glob('*.py')):
+            text = path.read_text(encoding='utf-8', errors='replace')
+            for raw in re.findall(
+                    r"allowed_group_types['\"]?\s*:\s*['\"]([a-z_,]+)['\"]",
+                    text):
+                for token in raw.split(','):
+                    token = token.strip()
+                    if token:
+                        seed_values.add(token)
+    allowed_seed = set(group_types) | set(legacy_aliases.keys())
+    unknown_seed = sorted(seed_values - allowed_seed)
+    if unknown_seed:
+        issues.append(_issue(
+            ck, '迁移种子 allowed_group_types 含未归一化值：%s（group_types=%s, legacy_aliases=%s）'
+                % (unknown_seed, group_types, sorted(legacy_aliases.keys())),
+            file='meta/migrations', object='task_kind_profile', field='allowed_group_types',
+            fix_hint='新种子只允许 group_types 值；存量 location 走 legacy_aliases 归一化'))
     return issues
 
 
@@ -745,6 +768,55 @@ def _check_ptom11(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
             ck, 'task_kind 新增了未登记的大写值：%s' % sorted(uppercase - legacy),
             file='meta/schemas/task.yaml', object='task', field='task_kind',
             fix_hint='新增枚举值使用 snake_case，或登记 uppercase_legacy（只减不增）'))
+    # T3-01：五桶分桶配置被 PT-11 消费，桶并集必须等于 schema 枚举且互斥
+    policy = cfg.get('task_kind_policy') or {}
+    buckets = policy.get('buckets') or {}
+    if not isinstance(buckets, dict) or not buckets:
+        issues.append(_issue(
+            ck, 'task_kind_policy.buckets 未落 5 桶归属配置',
+            file=CONFIG_REL, object='task_kind', field='buckets',
+            fix_hint='在 task_kind_policy.buckets 落 operation/store/channel_alert/performance/shared_service'))
+    else:
+        seen: Dict[str, str] = {}
+        for bucket_name, values in sorted(buckets.items()):
+            for value in (values or []):
+                value = str(value)
+                if value in seen:
+                    issues.append(_issue(
+                        ck, 'task_kind %r 同时归属桶 %s 与 %s'
+                            % (value, seen[value], bucket_name),
+                        file=CONFIG_REL, object='task_kind', field='buckets'))
+                seen[value] = str(bucket_name)
+                if value not in codes:
+                    issues.append(_issue(
+                        ck, '分桶 %s 含 schema 未声明的 task_kind %r'
+                            % (bucket_name, value),
+                        file=CONFIG_REL, object='task_kind', field='buckets'))
+        unassigned = sorted(codes - set(seen))
+        if unassigned:
+            issues.append(_issue(
+                ck, 'task_kind schema 值未归属任何桶：%s' % unassigned,
+                file='meta/schemas/task.yaml', object='task', field='task_kind',
+                fix_hint='新增 task_kind 必须同步登记 task_kind_policy.buckets 桶归属'))
+        for upper in sorted(legacy):
+            if seen.get(upper) != 'performance':
+                issues.append(_issue(
+                    ck, '大写存量值 %s 必须归属 performance 桶（当前 %r）'
+                        % (upper, seen.get(upper)),
+                    file=CONFIG_REL, object='task_kind', field='buckets'))
+        prefix = str(policy.get('channel_prefix') or 'channel_')
+        for value in sorted(codes):
+            if value.startswith(prefix) and seen.get(value) != 'channel_alert':
+                issues.append(_issue(
+                    ck, '%s 必须归属 channel_alert 桶（当前 %r）'
+                        % (value, seen.get(value)),
+                    file=CONFIG_REL, object='task_kind', field='buckets'))
+        frozen = set(str(x) for x in (policy.get('frozen_buckets') or []))
+        unknown_frozen = frozen - set(str(k) for k in buckets.keys())
+        if unknown_frozen:
+            issues.append(_issue(
+                ck, 'frozen_buckets 引用未定义桶：%s' % sorted(unknown_frozen),
+                file=CONFIG_REL, object='task_kind', field='frozen_buckets'))
     return issues
 
 

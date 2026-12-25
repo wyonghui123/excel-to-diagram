@@ -270,7 +270,7 @@ repos:
       # 8d. PTOM 平台任务/案例/工作流对象层单一事实（M0，2026-12-25）
       - id: ptom-gate
         name: PTOM task/case/workflow object gate
-        entry: python -m meta.tools.ptom_gate --strict --check PTOM-01,PTOM-02,PTOM-03,PTOM-04,PTOM-05,PTOM-06,PTOM-07,PTOM-08,PTOM-09,PTOM-10,PTOM-11,PTOM-12,OC-01,OC-03,OC-04,OC-06,OC-07
+        entry: python -m meta.tools.ptom_gate --strict --check PTOM-01,PTOM-02,PTOM-03,PTOM-04,PTOM-05,PTOM-06,PTOM-07,PTOM-08,PTOM-09,PTOM-10,PTOM-11,PTOM-12,OC-01,OC-02,OC-03,OC-04,OC-05,OC-06,OC-07,OC-08,OC-09,OC-10
         language: system
         pass_filenames: false
         files: ^(meta/schemas/.*\.ya?ml|meta/config/ptom_.*\.yaml|meta/tools/(ptom_gate|metadata_gate|schema_lint)\.py|meta/core/(task_event_schema|workflow_store|workflow_engine|child_task|event_contract|event_outbox)\.py|meta/services/.*\.py|meta/tests/architecture/test_(ptom_gate|object_contract_guard|object_boundary_guard|task_derivation_guard|approval_projection_guard|event_write_entry_guard)\.py)$
