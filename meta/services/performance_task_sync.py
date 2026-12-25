@@ -20,11 +20,11 @@ REVIEW_DOC_TYPE = 'performance_review'
 TASK_TYPE = 'review'
 TERMINAL_TASK_STATUSES = ('done', 'failed', 'cancelled', 'skipped', 'dead')
 
-TASK_KIND_SELF = 'SELF_EVAL'
-TASK_KIND_MANAGER = 'MANAGER_EVAL'
-TASK_KIND_PARTICIPANT = 'PARTICIPANT_FEEDBACK'
-TASK_KIND_ACK = 'EMPLOYEE_ACK'
-TASK_KIND_APPROVAL = 'APPROVAL'
+TASK_KIND_SELF = 'performance_self_eval'
+TASK_KIND_MANAGER = 'performance_manager_eval'
+TASK_KIND_PARTICIPANT = 'performance_participant_feedback'
+TASK_KIND_ACK = 'performance_ack'
+TASK_KIND_APPROVAL = 'performance_approval'
 
 _TITLES = {
     TASK_KIND_SELF: '绩效自评：{no}',

@@ -7675,10 +7675,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "c13ad0ad",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(ptom): finish M2/M3 zero-DDL residuals for case projection, step terms and legacy decisions"
       }
     },
     {
@@ -27078,10 +27078,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "c13ad0ad",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(ptom): finish M2/M3 zero-DDL residuals for case projection, step terms and legacy decisions"
       }
     },
     {
@@ -45819,10 +45819,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "c13ad0ad",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(ptom): finish M2/M3 zero-DDL residuals for case projection, step terms and legacy decisions"
       }
     },
     {
@@ -45849,10 +45849,10 @@
         "meta/tests/declaration/test_doc_effect_declarations.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "c13ad0ad",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(ptom): finish M2/M3 zero-DDL residuals for case projection, step terms and legacy decisions"
       }
     },
     {
@@ -50164,10 +50164,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "c13ad0ad",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(ptom): finish M2/M3 zero-DDL residuals for case projection, step terms and legacy decisions"
       }
     },
     {
@@ -50193,10 +50193,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "c13ad0ad",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(ptom): finish M2/M3 zero-DDL residuals for case projection, step terms and legacy decisions"
       }
     },
     {
@@ -50222,10 +50222,10 @@
         "meta/tests/service/field/test_field_policy.py"
       ],
       "last_change": {
-        "commit": "c552fee0",
-        "date": "2026-12-23",
+        "commit": "c13ad0ad",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): enforce item/product boundary and location domain profiles"
+        "subject": "feat(ptom): finish M2/M3 zero-DDL residuals for case projection, step terms and legacy decisions"
       }
     },
     {
@@ -61378,10 +61378,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "ec5ae8be",
+        "commit": "c13ad0ad",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "fix(dtbo): M7 存量台账清零（冲销/审批/字段策略/状态常量/守卫声明）"
+        "subject": "feat(ptom): finish M2/M3 zero-DDL residuals for case projection, step terms and legacy decisions"
       }
     },
     {

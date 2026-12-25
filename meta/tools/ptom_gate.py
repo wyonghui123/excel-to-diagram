@@ -14,7 +14,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from meta.governance import runtime
 from meta.governance.baseline import (
@@ -774,7 +774,15 @@ def _check_ptom11(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
             value = item.get('value', item.get('code'))
             if value is not None:
                 codes.add(str(value))
-    missing_in_schema = set(truth_codes) - codes
+    # 历史迁移里的改名旧值（legacy_renamed）不计入未落 schema；但映射目标必须存在
+    policy = cfg.get('task_kind_policy') or {}
+    renamed = {str(k): str(v) for k, v in (policy.get('legacy_renamed') or {}).items()}
+    for old, new in sorted(renamed.items()):
+        if new not in codes:
+            issues.append(_issue(
+                ck, 'task_kind_policy.legacy_renamed[%r] -> %r 不在 schema 枚举' % (old, new),
+                file=CONFIG_REL, object='task_kind', field='legacy_renamed'))
+    missing_in_schema = (set(truth_codes) - set(renamed)) - codes
     schema_only = codes - set(truth_codes)
     if missing_in_schema:
         issues.append(_issue(
@@ -1128,12 +1136,45 @@ _LEGACY_AUX_ROLES = ('legacy_aux_task', 'job_execution_record')
 _LEGACY_AUX_TARGETS = (
     'readonly_until_migration', 'retire', 'merge_into_task', 'deprecate',
     'no_fsm_record')
+_LEGACY_TABLE_NAMES = {
+    'project_task': 'project_tasks',
+    'journey_task': 'journey_tasks',
+    'background_tasks': 'background_tasks',
+    'task_run': 'task_runs',
+}
+
+
+def _legacy_write_patterns(table: str):
+    name = re.escape(table)
+    return (
+        re.compile(r'(?is)\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+%s\b' % name),
+        re.compile(r"(?i)\.(?:insert|update|delete)\(\s*['\"]%s['\"]" % name),
+    )
+
+
+def _scan_legacy_aux_writers(root: Path, tables: Iterable[str]) -> Dict[str, List[str]]:
+    """扫描 meta/services 下对 legacy aux 表的写入文件（OC-08 回归守卫）。"""
+    result: Dict[str, List[str]] = {}
+    services = root / 'meta' / 'services'
+    if not services.is_dir():
+        return result
+    files = sorted(services.rglob('*.py'))
+    texts = []
+    for path in files:
+        texts.append((path.relative_to(root).as_posix(),
+                      path.read_text(encoding='utf-8', errors='replace')))
+    for table in tables:
+        patterns = _legacy_write_patterns(table)
+        result[table] = [
+            rel for rel, text in texts
+            if any(pattern.search(text) for pattern in patterns)]
+    return result
 
 
 def _check_oc08(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
                 today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
     """OC-08：旁支任务 M3 决策闭环（四选一 legacy_target + owner/expires + no_fsm）。"""
-    del root, index, strict
+    del index, strict
     ck = 'OC-08'
     issues: List[Dict[str, Any]] = []
     legacy = (cfg.get('object_contract') or {}).get('legacy_aux_tasks') or {}
@@ -1141,6 +1182,8 @@ def _check_oc08(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
         return [_issue(ck, 'object_contract.legacy_aux_tasks 未声明',
                        file=CONFIG_REL, object='legacy_aux_tasks',
                        field='legacy_aux_tasks')]
+    writers_scan = _scan_legacy_aux_writers(
+        root, [table for table in _LEGACY_TABLE_NAMES.values()])
     for name, entry in sorted(legacy.items()):
         if not isinstance(entry, dict):
             issues.append(_issue(
@@ -1184,6 +1227,22 @@ def _check_oc08(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
             issues.append(_issue(
                 ck, 'task_run 必须固定 legacy_target=no_fsm_record（当前 %r）' % target,
                 file=CONFIG_REL, object='task_run', field='legacy_target'))
+        table = _LEGACY_TABLE_NAMES.get(name)
+        if table:
+            if 'writers' not in entry:
+                issues.append(_issue(
+                    ck, 'legacy_aux_tasks.%s 缺少 writers 写者白名单' % name,
+                    file=CONFIG_REL, object=name, field='writers',
+                    fix_hint='按 T3-04 P1 登记允许写该表的服务文件（只减不增）'))
+            else:
+                allowed = set(str(x) for x in (entry.get('writers') or []))
+                for rel in writers_scan.get(table, []):
+                    if rel not in allowed:
+                        issues.append(_issue(
+                            ck, '%s 写入 legacy 表 %s，但不在 writers 白名单（新代码不得依赖旁支表）'
+                                % (rel, table),
+                            file=rel, object=name, field='writers',
+                            fix_hint='改走 child_task.ensure_task/tasks 或申请白名单评审（只减不增）'))
     return issues
 
 

@@ -362,20 +362,20 @@ fields:
       - value: after_sale_arbitration
         label: 售后仲裁（全渠道）
         color: danger
-      - value: SELF_EVAL
-        label: 自评
+      - value: performance_self_eval
+        label: 绩效自评
         color: primary
-      - value: MANAGER_EVAL
-        label: 经理评估
+      - value: performance_manager_eval
+        label: 绩效评估
         color: primary
-      - value: PARTICIPANT_FEEDBACK
-        label: 参与者反馈
+      - value: performance_participant_feedback
+        label: 绩效 360 反馈
         color: info
-      - value: EMPLOYEE_ACK
-        label: 员工确认
+      - value: performance_ack
+        label: 绩效结果确认
         color: success
-      - value: APPROVAL
-        label: 评审审批
+      - value: performance_approval
+        label: 绩效评审审批
         color: warning
       - value: service_review
         label: 共享服务审核

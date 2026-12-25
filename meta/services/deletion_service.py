@@ -227,28 +227,15 @@ class DeletionService:
     
     def _schedule_async_delete(self, child_type: str, child_ids: List[int],
                                 operator_id: int, operator_name: str):
-        """异步删除多态子对象（创建后台任务）"""
-        try:
-            task_data = {
-                'task_type': 'polymorphic_cascade_delete',
-                'object_type': child_type,
-                'object_ids': ','.join(str(i) for i in child_ids),
-                'operator_id': operator_id,
-                'operator_name': operator_name,
-                'status': 'pending',
-            }
-            
-            self.data_source.execute(
-                "INSERT INTO background_tasks (task_type, task_data, status, created_at) VALUES (?, ?, 'pending', ?)",
-                [task_data['task_type'], str(task_data), datetime.now().isoformat()]
-            )
-            logger.info(f"[Deletion] Scheduled async delete for {len(child_ids)} {child_type}")
-        except Exception as e:
-            logger.warning(f"[Deletion] Failed to schedule async delete, falling back to sync: {e}")
-            from meta.core.models import registry
-            child_meta = registry.get(child_type)
-            table_name = child_meta.table_name if child_meta else f"{child_type}s"
-            self._delete_polymorphic_children_sync(child_type, table_name, child_ids, operator_id, operator_name)
+        """多态子对象级联删除（T3-04 P2：background_tasks 已退役，统一同步删除）。"""
+        logger.info(
+            "[Deletion] Sync cascade delete (background_tasks retired) for %d %s",
+            len(child_ids), child_type)
+        from meta.core.models import registry
+        child_meta = registry.get(child_type)
+        table_name = child_meta.table_name if child_meta else f"{child_type}s"
+        self._delete_polymorphic_children_sync(
+            child_type, table_name, child_ids, operator_id, operator_name)
     
     def hard_delete(self, entity_type: str, entity_id: int, policy, 
                    operator_id: int, operator_name: str, old_record: Dict) -> Dict:

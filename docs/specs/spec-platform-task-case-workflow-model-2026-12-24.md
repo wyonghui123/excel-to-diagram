@@ -1373,3 +1373,16 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 | O6 | 验证/生成物 | 生成物 `rule_catalog.json`（total=1997）、`bo_capability_matrix.yaml`、`state_field_matrix` 重放；`ptom_gate --strict` 全量 22/22 PASS 且 0 WARN；`test_task_group_service.py + test_child_task.py + test_task_kind_group_type_check.py + test_child_task_lineage.py` 41 passed；`test_ptom_object_boundary_guard.py` 11 passed | 结果如上 |
 
 **剩余（需 migration/独立评审，本轮不做）**：`task_kind` 大写值改名/渠道异常迁出 data migration v61x；T3-04 三张 legacy 旁支表（`project_task/journey_task/background_tasks`）的表级收敛/删除 migration；T3-05 `asset_tasks` 主键对齐 migration（若推翻永久例外）；`service_dispatch` 若未来补枚举需 migration。
+
+## 附录 P：§13 迁移方案执行记录（2026-12-25）
+
+| # | 任务 | 落地结果 | 实测验证 |
+|---|---|---|---|
+| P1 | MM-01 S1 schema/config/代码 | `task.yaml` 5 个大写枚举改名（`performance_self_eval / performance_manager_eval / performance_participant_feedback / performance_ack / performance_approval`）；`ptom_governance.task_kind_policy.uppercase_legacy: []`、`buckets.performance` 改新名、`uppercase_disposition: renamed_in_v61x`、新增 `legacy_renamed` 映射供 PTOM-11 识别历史迁移旧值；`performance_task_sync.py` 常量改新值（`performance_service` 等状态机大写值属 review status，未动）；`sync_schema --generate` 重放 `tasks.task_kind CHECK` | `ptom_gate --strict` 22/22 PASS；`schema_lint`/`sync_schema --check` 通过；`test_performance_flow.py` 6 passed |
+| P2 | MM-01 S2 迁移 + S3 测试 | 新增 `meta/migrations/v693__task_kind_cleanup.py`：`migrate()` 先放宽 CHECK 为旧∪新 → `BEGIN IMMEDIATE` 同步改名 `enum_values`/`task_kind_profiles.kind`/`tasks.task_kind`/`tasks.origin_key`（仅 `performance_review`）→ 收口 CHECK 为 53 新值；`verify()` 四类断言；`rollback()`/`downgrade` 反向恢复与旧 CHECK；`migrate_pg(data_source)` + `requires_tables()/prerequisites()` 满足迁移策略；新增 `meta/tests/migrations/test_v693_task_kind_cleanup.py`（3 用例：改名全数据面+verify、幂等重放、rollback 恢复） | `metadata_gate --steps migration_policy,migration_lint` OK；`test_v693_task_kind_cleanup.py` 3 passed |
+| P3 | MM-02 P1 零 DDL 防护 | `legacy_aux_tasks` 补 `writers` 白名单（project_task→stock_segment_service；journey_task→journey_service；background_tasks→[]；task_run→[]）；OC-08 新增 `_scan_legacy_aux_writers` 写入扫描（raw SQL INSERT/UPDATE/DELETE + `.insert/update/delete('table')`），白名单外新写者 ERROR；`background_tasks.legacy_target: retire` | 新增边界测试 2 用例通过；`ptom_gate --strict` OC-08 PASS |
+| P4 | MM-02 P2 `background_tasks` 退役 | `deletion_service._schedule_async_delete` 移除对不存在表的 `INSERT INTO background_tasks`，统一走同步级联删除（保留方法签名与日志） | 边界测试断言 `deletion_service.py` 不含 `INSERT INTO background_tasks`；壳内其他服务无该表引用 |
+| P5 | MM-03/MM-04 | 维持 `asset_tasks` 永久 `pk_exception` + reason（附录 O）；`service_dispatch` 维持 `not_added_no_migration`（无 DDL）；本批不改 | PTOM-04/OC-02 PASS |
+| P6 | 生成物/测试 | 重放 `generated_schema.sql`、`rule_catalog.json`、`bo_capability_matrix.yaml`；`gen_state_field_matrix`/`sync_state_catalog` 一致 | `test_ptom_object_boundary_guard.py` 13 passed；`test_v693_task_kind_cleanup.py` 3 passed；`test_performance_flow.py` 6 passed |
+
+**未闭环（P3 单独立项）**：`project_tasks` 停写/双写/视图迁移与读方改造（`purchase_order_guard_service`/`labor_service`/`work_order_service`/`stock_segment_service`）；`journey_tasks` 与入离职流程并轨；渠道 17+5 值迁出告警模块另立项。历史数据库执行 v693 需先备份并跑 `verify()`（本地测试库已由迁移测试覆盖，未对开发库直接执行）。

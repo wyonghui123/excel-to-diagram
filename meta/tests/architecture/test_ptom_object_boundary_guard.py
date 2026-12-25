@@ -85,8 +85,15 @@ def test_task_kind_buckets_cover_schema_enum_exactly():
     channel_values = [v for v in seen if v.startswith('channel_')]
     assert len(channel_values) == 17
     assert all(v in buckets['channel_alert'] for v in channel_values)
-    assert set(cfg['task_kind_policy']['uppercase_legacy']) == set(
-        buckets['performance'])
+    assert cfg['task_kind_policy']['uppercase_legacy'] == []
+    assert set(buckets['performance']) == {
+        'performance_self_eval', 'performance_manager_eval',
+        'performance_participant_feedback', 'performance_ack',
+        'performance_approval'}
+    # 旧大写值仅存在于历史迁移；legacy_renamed 映射目标必须在桶内
+    for old, new in cfg['task_kind_policy']['legacy_renamed'].items():
+        assert old.isupper()
+        assert new in buckets['performance']
 
 
 def test_journey_task_uses_is_blocking_only():
@@ -128,3 +135,32 @@ def test_redundancy_declared_for_case_line_and_schedule():
         encoding='utf-8')
     assert 'accepted_qty:' in schedule
     assert 'ServiceAcceptanceService' in schedule
+
+
+def test_legacy_aux_writer_guard_and_background_tasks_retired():
+    cfg = runtime.load_yaml_file(_ROOT / 'meta/config/ptom_governance.yaml')
+    legacy = cfg['object_contract']['legacy_aux_tasks']
+    assert legacy['project_task']['writers'] == [
+        'meta/services/stock_segment_service.py']
+    assert legacy['journey_task']['writers'] == [
+        'meta/services/journey_service.py']
+    assert legacy['background_tasks']['writers'] == []
+    assert legacy['background_tasks']['legacy_target'] == 'retire'
+    deletion = (_ROOT / 'meta/services/deletion_service.py').read_text(
+        encoding='utf-8')
+    assert 'INSERT INTO background_tasks' not in deletion
+
+
+def test_legacy_aux_writer_scan_positive_and_negative(tmp_path):
+    svc = tmp_path / 'meta' / 'services'
+    svc.mkdir(parents=True)
+    (svc / 'bad.py').write_text(
+        "def f(ds):\n"
+        "    ds.execute('INSERT INTO project_tasks (project_id) VALUES (?)', [1])\n",
+        encoding='utf-8')
+    (svc / 'ok.py').write_text(
+        "def f(ds):\n"
+        "    return ds.query('SELECT id FROM project_tasks WHERE id = ?', [1])\n",
+        encoding='utf-8')
+    hits = ptom_gate._scan_legacy_aux_writers(tmp_path, ['project_tasks'])
+    assert hits == {'project_tasks': ['meta/services/bad.py']}
