@@ -10,7 +10,7 @@
         load=lambda: self._load(adjustment_id),
         replay=lambda row: {...},                  # 已过账 → 幂等回执
         precheck=lambda row: {...},                # 事务外预检，返回值作为 context
-        work=lambda row, ctx: self.posting.post(...),
+        work=lambda row, ctx: self.posting.post_entries(...),
         apply_status=lambda row, context: ...,     # 缺省用 TransitionService CAS
         after_write=lambda row, result: ...,       # 事务内、状态写完之后
         after_commit=lambda row, result: ...,      # 事务提交后（审计/事件）

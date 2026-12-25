@@ -555,7 +555,7 @@ class StockSegmentService:
             'created_by': payload.get('created_by'),
             'remark': remark,
         }
-        result = posting.post([out_entry, in_entry], source)
+        result = posting.post_entries([out_entry, in_entry], source)
         logger.info('[inv2] 段转移 %s: %s -> %s qty=%s created=%s',
                     group_id, source_seg['stock_segment_type'],
                     target_seg['stock_segment_type'], qty, result['created'])

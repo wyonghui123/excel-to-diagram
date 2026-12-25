@@ -356,7 +356,7 @@ class CustomerConsignmentService:
                 }
                 event_key = 'ccc:%s:%s' % (header_id, line.get('line_no'))
                 try:
-                    posted = self._posting_service().post([entry], {
+                    posted = self._posting_service().post_entries([entry], {
                         'source_doc_type': DOC_TYPE,
                         'source_doc_id': header_id,
                         'source_event_key': event_key,

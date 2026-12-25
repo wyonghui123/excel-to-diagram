@@ -113,7 +113,7 @@ def _columns(conn, table):
 
 def _receive_consignment(conn, qty):
     posting = InventoryPostingService(MemDS(conn))
-    posting.post([{
+    posting.post_entries([{
         'transaction_type': 'RCV_PO',
         'transaction_date': DAY,
         'org_id': ORG_ID,
@@ -357,7 +357,7 @@ def test_consign_consume_outside_consignment_segment_rejected():
     posting = InventoryPostingService(MemDS(conn))
 
     with pytest.raises(InventoryError) as error:
-        posting.post([{
+        posting.post_entries([{
             'transaction_type': 'CONSIGN_CONSUME',
             'transaction_date': DAY,
             'org_id': ORG_ID,

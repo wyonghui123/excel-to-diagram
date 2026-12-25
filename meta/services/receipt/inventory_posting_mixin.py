@@ -149,7 +149,7 @@ class ReceiptInventoryPostingMixin:
                 context['owner_party_id'] = consignment['owner_party_id']
             segment = segments.resolve_segment(context)
             # [C4 TP-09] entry 组装收敛到声明式原语（receipt.yaml doc_effect.posting）；
-            # 过账仍由本方法调用 InventoryPostingService.post，替换可回滚。
+            # 过账仍由本方法调用 InventoryPostingService.post_entries，替换可回滚。
             posting_lines.append({
                 'item_id': line.get('item_id'),
                 'uom_id': line.get('uom_id'),
@@ -190,7 +190,7 @@ class ReceiptInventoryPostingMixin:
                 '退货出库过账' if direction == 'out' else '过账'),
         }
         try:
-            InventoryPostingService(self.ds).post(entries, source)
+            InventoryPostingService(self.ds).post_entries(entries, source)
         except InventoryError as e:
             raise ReceiptError(e.message, field_name='inventory', rule=e.code)
 

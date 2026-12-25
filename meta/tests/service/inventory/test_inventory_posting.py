@@ -54,7 +54,7 @@ def test_post_inbound_creates_transaction_and_balance():
     conn = inv.seed()
     svc = inv.posting_service(conn)
 
-    result = svc.post([_entry()], _source())
+    result = svc.post_entries([_entry()], _source())
 
     assert result['created'] == 1
     tx = _rows(conn, 'SELECT * FROM inventory_transactions')[0]
@@ -72,8 +72,8 @@ def test_duplicate_post_is_idempotent():
     conn = inv.seed()
     svc = inv.posting_service(conn)
 
-    first = svc.post([_entry()], _source())
-    second = svc.post([_entry()], _source())
+    first = svc.post_entries([_entry()], _source())
+    second = svc.post_entries([_entry()], _source())
 
     assert first['created'] == 1
     assert second['created'] == 0
@@ -86,8 +86,8 @@ def test_duplicate_post_is_idempotent():
 def test_outbound_decreases_balance():
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry(qty=10.0)], _source())
-    svc.post(
+    svc.post_entries([_entry(qty=10.0)], _source())
+    svc.post_entries(
         [_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
                 qty=4.0, source_line_id=2)],
         _source(source_event_key='transfer_order:1:ship:1'))
@@ -100,13 +100,13 @@ def test_custody_segment_balance_split_by_custodian():
     """同一库位/物料：owner 与各保管方余额独立（唯一键含 custodian_party_id）。"""
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry(qty=10.0)], _source())
-    svc.post(
+    svc.post_entries([_entry(qty=10.0)], _source())
+    svc.post_entries(
         [_entry(transaction_type='RCV_TO', direction='in', qty=6.0,
                 source_line_id=2, stock_segment_type='supplier_custody',
                 custodian_party_id=9001)],
         _source(source_event_key='subcontract_issue:1:custody'))
-    svc.post(
+    svc.post_entries(
         [_entry(transaction_type='RCV_TO', direction='in', qty=4.0,
                 source_line_id=3, stock_segment_type='supplier_custody',
                 custodian_party_id=9002)],
@@ -123,8 +123,8 @@ def test_custody_segment_balance_split_by_custodian():
 def test_reverse_custody_entry_only_affects_custody_balance():
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry(qty=10.0)], _source())
-    svc.post(
+    svc.post_entries([_entry(qty=10.0)], _source())
+    svc.post_entries(
         [_entry(transaction_type='RCV_TO', direction='in', qty=6.0,
                 source_line_id=2, stock_segment_type='supplier_custody',
                 custodian_party_id=9001)],
@@ -146,7 +146,7 @@ def test_negative_stock_rejected_by_default():
     svc = inv.posting_service(conn)
 
     with pytest.raises(InventoryError) as exc:
-        svc.post(
+        svc.post_entries(
             [_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
                     qty=5.0)],
             _source(source_event_key='transfer_order:1:ship:1'))
@@ -159,7 +159,7 @@ def test_negative_stock_allowed_when_parameter_on():
     conn = inv.seed(allow_negative=True)
     svc = inv.posting_service(conn)
 
-    result = svc.post(
+    result = svc.post_entries(
         [_entry(transaction_type='ISSUE_TO_SHIP', direction='out', qty=5.0)],
         _source(source_event_key='transfer_order:1:ship:1'))
 
@@ -173,7 +173,7 @@ def test_posting_disabled_switch_skips():
     inv.enable_posting(conn, False)
     svc = inv.posting_service(conn)
 
-    result = svc.post([_entry()], _source())
+    result = svc.post_entries([_entry()], _source())
 
     assert result['skipped'] is True
     assert result['created'] == 0
@@ -185,7 +185,7 @@ def test_posting_disabled_switch_skips():
 def test_reverse_creates_reversal_and_restores_balance():
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry(qty=10.0)], _source())
+    svc.post_entries([_entry(qty=10.0)], _source())
     original = _rows(conn, 'SELECT * FROM inventory_transactions')[0]
 
     result = svc.reverse([original['id']], _source(
@@ -204,7 +204,7 @@ def test_reverse_creates_reversal_and_restores_balance():
 def test_reverse_is_idempotent_and_reversal_cannot_reverse():
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry()], _source())
+    svc.post_entries([_entry()], _source())
     original = _rows(conn, 'SELECT * FROM inventory_transactions')[0]
     svc.reverse([original['id']], _source(
         source_event_key='receipt:1:reverse'))
@@ -240,7 +240,7 @@ def test_org_without_inventory_function_rejected():
     svc = inv.posting_service(conn)
 
     with pytest.raises(InventoryError) as exc:
-        svc.post([_entry(org_id=3, location_id=9)], _source())
+        svc.post_entries([_entry(org_id=3, location_id=9)], _source())
     assert exc.value.code == 'INV_ORG_INVALID'
 
 
@@ -249,7 +249,7 @@ def test_location_org_mismatch_rejected():
     svc = inv.posting_service(conn)
 
     with pytest.raises(InventoryError) as exc:
-        svc.post([_entry(location_id=inv.OTHER_LOCATION_ID)], _source())
+        svc.post_entries([_entry(location_id=inv.OTHER_LOCATION_ID)], _source())
     assert exc.value.code == 'INV_LOCATION_ORG_MISMATCH'
 
 
@@ -257,7 +257,7 @@ def test_missing_location_falls_back_to_org_default():
     conn = inv.seed()
     svc = inv.posting_service(conn)
 
-    result = svc.post([_entry(location_id=None)], _source())
+    result = svc.post_entries([_entry(location_id=None)], _source())
 
     assert result['created'] == 1
     tx = _rows(conn, 'SELECT * FROM inventory_transactions')[0]
@@ -273,7 +273,7 @@ def test_missing_location_without_default_rejected():
     svc = inv.posting_service(conn)
 
     with pytest.raises(InventoryError) as exc:
-        svc.post([_entry(location_id=None)], _source())
+        svc.post_entries([_entry(location_id=None)], _source())
     assert exc.value.code == 'INV_LOCATION_REQUIRED'
 
 
@@ -285,7 +285,7 @@ def test_batch_item_mismatch_rejected():
     svc = inv.posting_service(conn)
 
     with pytest.raises(InventoryError) as exc:
-        svc.post([_entry(item_id=901, batch_id=inv.BATCH_ID)], _source())
+        svc.post_entries([_entry(item_id=901, batch_id=inv.BATCH_ID)], _source())
     assert exc.value.code == 'INV_BATCH_MISMATCH'
 
 
@@ -295,10 +295,10 @@ def test_batch_blocked_cannot_issue():
         "UPDATE batches SET quality_status = 'blocked' WHERE id = ?",
         [inv.BATCH_ID])
     svc = inv.posting_service(conn)
-    svc.post([_entry(qty=10.0, batch_id=inv.BATCH_ID)], _source())
+    svc.post_entries([_entry(qty=10.0, batch_id=inv.BATCH_ID)], _source())
 
     with pytest.raises(InventoryError) as exc:
-        svc.post(
+        svc.post_entries(
             [_entry(transaction_type='ISSUE_TO_SHIP', direction='out',
                     qty=5.0, batch_id=inv.BATCH_ID, source_line_id=2)],
             _source(source_event_key='transfer_order:1:ship:1'))
@@ -310,7 +310,7 @@ def test_uom_not_convertible_rejected():
     svc = inv.posting_service(conn)
 
     with pytest.raises(InventoryError) as exc:
-        svc.post([_entry(uom_id=4)], _source())
+        svc.post_entries([_entry(uom_id=4)], _source())
     assert exc.value.code == 'INV_UOM_INVALID'
 
 
@@ -319,7 +319,7 @@ def test_type_direction_conflict_rejected():
     svc = inv.posting_service(conn)
 
     with pytest.raises(InventoryError) as exc:
-        svc.post([_entry(direction='out')], _source())
+        svc.post_entries([_entry(direction='out')], _source())
     assert exc.value.code == 'INV_TYPE_INVALID'
 
 
@@ -331,7 +331,7 @@ def test_inactive_type_rejected():
     svc = inv.posting_service(conn)
 
     with pytest.raises(InventoryError) as exc:
-        svc.post([_entry()], _source())
+        svc.post_entries([_entry()], _source())
     assert exc.value.code == 'INV_TYPE_INVALID'
 
 
@@ -340,7 +340,7 @@ def test_daily_posting_rejects_non_unrestricted_status():
     svc = inv.posting_service(conn)
 
     with pytest.raises(InventoryError) as exc:
-        svc.post([_entry(stock_status='inspection')], _source())
+        svc.post_entries([_entry(stock_status='inspection')], _source())
     assert exc.value.code == 'INV_STATUS_INVALID'
 
 
@@ -349,7 +349,7 @@ def test_daily_posting_rejects_non_unrestricted_status():
 def test_diff_report_detects_drift_and_rebuild_fixes_it():
     conn = inv.seed()
     svc = inv.posting_service(conn)
-    svc.post([_entry(qty=10.0)], _source())
+    svc.post_entries([_entry(qty=10.0)], _source())
 
     conn.execute(
         'UPDATE inventory_balances SET qty_on_hand = 7 WHERE item_id = ?',
@@ -402,7 +402,7 @@ def test_batch_tracked_item_requires_batch():
     _track_item(conn)
 
     with pytest.raises(InventoryError) as error:
-        inv.posting_service(conn).post([_entry()], _source())
+        inv.posting_service(conn).post_entries([_entry()], _source())
 
     assert error.value.code == 'BATCH_REQUIRED'
     assert _rows(conn, 'SELECT * FROM inventory_transactions') == []
@@ -412,7 +412,7 @@ def test_batch_tracked_item_posts_with_batch():
     conn = inv.seed()
     _track_item(conn)
 
-    result = inv.posting_service(conn).post(
+    result = inv.posting_service(conn).post_entries(
         [_entry(batch_id=inv.BATCH_ID)], _source())
 
     assert result['created'] == 1
@@ -426,7 +426,7 @@ def test_untracked_item_drops_batch_id():
     """非批次物料即使行上带 batch_id，也不得落到余额 / 事务。"""
     conn = inv.seed()
 
-    result = inv.posting_service(conn).post(
+    result = inv.posting_service(conn).post_entries(
         [_entry(batch_id=inv.BATCH_ID)], _source())
 
     assert result['created'] == 1

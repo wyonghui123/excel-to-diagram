@@ -34,7 +34,7 @@ def _conn(with_balance=10):
     conn = seed(build_db())
     if with_balance:
         posting = InventoryPostingService(MemDS(conn))
-        posting.post([{
+        posting.post_entries([{
             'transaction_type': 'RCV_PO',
             'transaction_date': '2026-11-04',
             'org_id': ORG_ID,

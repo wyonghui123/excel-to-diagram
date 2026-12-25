@@ -1701,7 +1701,7 @@ class WorkExecutionService:
             entries.append(dict(common, transaction_type=in_code,
                                 location_id=to_location, direction='in',
                                 source_line_id=seq * 10 + 2))
-        result = self.posting.post(
+        result = self.posting.post_entries(
             entries,
             {'source_doc_type': EXEC_DOC_TYPE,
              'source_doc_id': task.get('id'),
@@ -1843,7 +1843,7 @@ class WorkExecutionService:
                                  else 'ADJ_DECREASE'),
             'source_line_id': 1,
         }
-        result = self.posting.post(
+        result = self.posting.post_entries(
             [entry],
             {'source_doc_type': EXEC_DOC_TYPE,
              'source_doc_id': task_id,
@@ -1976,7 +1976,7 @@ class WorkExecutionService:
             })
         if not entries:
             return []
-        result = self.posting.post(
+        result = self.posting.post_entries(
             entries,
             {'source_doc_type': EXEC_DOC_TYPE,
              'source_doc_id': task_id,
@@ -2030,7 +2030,7 @@ class WorkExecutionService:
             entries.append(dict(
                 common, transaction_type='STS_IN', direction='in',
                 stock_status=to_status, source_line_id=seq * 10 + 2))
-        result = self.posting.post(
+        result = self.posting.post_entries(
             entries,
             {'source_doc_type': EXEC_DOC_TYPE,
              'source_doc_id': task_id,
@@ -2137,7 +2137,7 @@ class WorkExecutionService:
                 batch_id=line.get('to_batch_id'),
                 transaction_type='RCV_WO', direction='in',
                 source_line_id=seq * 10 + 2))
-        result = self.posting.post(
+        result = self.posting.post_entries(
             entries,
             {'source_doc_type': EXEC_DOC_TYPE,
              'source_doc_id': task_id,

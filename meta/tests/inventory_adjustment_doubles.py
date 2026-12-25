@@ -195,7 +195,7 @@ def post_balance(conn: sqlite3.Connection, qty: float,
         'stock_status': stock_status,
         'source_line_id': '1',
     }
-    return service.post(
+    return service.post_entries(
         [entry],
         {'source_doc_type': 'receipt', 'source_doc_id': 1,
          'source_event_key': key, 'transaction_date': DEFAULT_DATE},

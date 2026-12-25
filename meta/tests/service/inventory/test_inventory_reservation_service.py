@@ -38,7 +38,7 @@ def _conn(with_balance=10):
     conn.execute('UPDATE items SET batch_tracked = 1 WHERE id = ?', [ITEM_ID])
     if with_balance:
         posting = InventoryPostingService(MemDS(conn))
-        posting.post([{
+        posting.post_entries([{
             'transaction_type': 'RCV_PO',
             'transaction_date': '2026-11-04',
             'org_id': ORG_ID,

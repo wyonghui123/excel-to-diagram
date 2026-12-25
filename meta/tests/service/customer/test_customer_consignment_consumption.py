@@ -103,7 +103,7 @@ def _env(posting_qty=OPENING_QTY):
 
 def _receive_owned(conn, qty):
     posting = InventoryPostingService(MemDS(conn))
-    posting.post([{
+    posting.post_entries([{
         'transaction_type': 'RCV_PO',
         'transaction_date': '2026-11-01',
         'org_id': ORG_ID,

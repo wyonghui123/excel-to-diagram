@@ -1257,7 +1257,7 @@ class WorkOrderService:
         """B1 领/退料过账；过账开关关闭必须抛错，禁止静默跳过（I-2）。"""
         from meta.services.inventory_posting_service import \
             InventoryPostingService
-        result = InventoryPostingService(self.ds).post(entries, source)
+        result = InventoryPostingService(self.ds).post_entries(entries, source)
         if result.get('skipped'):
             raise WorkOrderError(
                 '库存过账开关未开启（inventory.posting_enabled≠1），'

@@ -3,7 +3,7 @@
 
 职责边界（唯一写入方）：
 - ``inventory_issues`` / ``inventory_issue_lines``：单头 / 行与状态机；
-- 库存事实只由 ``InventoryPostingService.post`` 写（本服务不直写余额）；
+- 库存事实只由 ``InventoryPostingService.post_entries`` 写（本服务不直写余额）；
 - 序列状态（主档 usage_status + serial_transactions）随出库 / 红冲推进；
 - 资产领用时调用 ``AssetLifecycleService.create_from_inventory_issue`` 建卡；
 - 需求分配只改指向（target_bo / target_id / target_line_id），不删分配行。

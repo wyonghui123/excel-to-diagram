@@ -12,7 +12,7 @@
   ③ 单据动作与库存分录同事务（调用方已有的 transaction 内执行，嵌套 savepoint）。
   ④ 幂等键 = (source_event_key, source_line_id)；重复过账返回既有分录。
   ⑤ 一条原分录最多反冲一次（uq_inv_tx_reversal 部分唯一）。
-  ⑥ 开关 inventory_posting_enabled=0 时 post() 不写账（过渡期行为）。
+  ⑥ 开关 inventory_posting_enabled=0 时 post_entries() 不写账（过渡期行为）。
   ⑦ 在途不落表：由调拨行 qty_shipped - qty_received 派生。
 """
 
@@ -80,12 +80,12 @@ class InventoryPostingService:
     # ------------------------------------------------------------------
     # 过账
     # ------------------------------------------------------------------
-    def post(self, entries: List[Dict[str, Any]],
-             source: Dict[str, Any],
-             allow_non_unrestricted: bool = False,
-             ignore_switch: bool = False,
-             allow_blocked_batch: bool = False,
-             bypass_posting_block: bool = False) -> Dict[str, Any]:
+    def post_entries(self, entries: List[Dict[str, Any]],
+                     source: Dict[str, Any],
+                     allow_non_unrestricted: bool = False,
+                     ignore_switch: bool = False,
+                     allow_blocked_batch: bool = False,
+                     bypass_posting_block: bool = False) -> Dict[str, Any]:
         """写库存分录并更新余额。返回 created / existing / skipped。
 
         INV-4 扩展：

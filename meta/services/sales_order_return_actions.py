@@ -1101,7 +1101,7 @@ def post_disposition_handler(params: Dict[str, Any],
     try:
         service = _posting_service(ds)
         with _transaction(ds):
-            result = service.post(
+            result = service.post_entries(
                 entries,
                 {'source_event_key': event_key,
                  'source_doc_type': RETURN_SOURCE_DOC_TYPE,
