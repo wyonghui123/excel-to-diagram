@@ -25,6 +25,21 @@
       "expires_at": "2027-06-30",
       "reason": "T11 后 D03→D08 经 finance 契约清零（D08→D03 已于 T10 清零）；域轴无未走端口违例，只降不增"
     },
+    "business_direct_violations": {
+      "owner": "架构平台组",
+      "expires_at": "2027-06-30",
+      "reason": "T18 业务域直连棘轮：33 域对/139 引用（全模块口径），只降不增；T21 D03 拆分时一次性重算"
+    },
+    "boundary_out_violations": {
+      "owner": "架构平台组",
+      "expires_at": "2027-06-30",
+      "reason": "T18 边界外（X1/X3/P*）→业务域棘轮：T19 清 X3/X1 全部 7 条，P* 存量走 allowlist 治理，只降不增"
+    },
+    "platform_bucket_violations": {
+      "owner": "架构平台组",
+      "expires_at": "2027-06-30",
+      "reason": "T18/T20 平台桶互依赖棘轮：26 域对/222 引用（全模块口径），只降不增；T20 组合根剔除与 rule_package_delivery 迁移后重算"
+    },
     "write_boundary_violations": {
       "owner": "架构平台组",
       "expires_at": "2027-03-31",
@@ -202,20 +217,103 @@
     }
   },
   "domain_violations": {},
+  "business_direct_violations": {
+    "D08->D01": 3,
+    "D13->D12": 10,
+    "D13->D03": 1,
+    "D06->D04": 1,
+    "D05->D04": 1,
+    "D05->D09": 1,
+    "D03->D04": 2,
+    "D03->D09": 45,
+    "D03->D01": 4,
+    "D03->D02": 4,
+    "D03->D10": 1,
+    "D04->D09": 10,
+    "D12->D01": 2,
+    "D12->D11": 2,
+    "D12->D03": 7,
+    "D12->D13": 2,
+    "D04->D03": 4,
+    "D04->D05": 2,
+    "D02->D01": 1,
+    "D02->D08": 3,
+    "D01->D08": 2,
+    "D11->D03": 6,
+    "D11->D12": 5,
+    "D01->D04": 1,
+    "D01->D09": 2,
+    "D01->D03": 5,
+    "D01->D12": 1,
+    "D07->D03": 1,
+    "D02->D03": 4,
+    "D02->D09": 2,
+    "D08->D02": 1,
+    "D04->D07": 2
+  },
+  "boundary_out_violations": {
+    "P01->D09": 3,
+    "P06->D09": 1,
+    "P06->D04": 1,
+    "P06->D03": 1,
+    "P01->D04": 3,
+    "P01->D01": 1,
+    "P05->D08": 1,
+    "P06->D10": 3,
+    "P01->D03": 1,
+    "P01->D06": 2,
+    "P02->D10": 1
+  },
+  "platform_bucket_violations": {
+    "P01->P02": 1,
+    "P01->P03": 1,
+    "P01->P06": 13,
+    "P01->P07": 6,
+    "P01->X1": 2,
+    "P01->X3": 1,
+    "P02->P01": 3,
+    "P02->P03": 1,
+    "P02->P06": 5,
+    "P02->X1": 3,
+    "P05->P01": 15,
+    "P05->P02": 9,
+    "P05->P06": 88,
+    "P06->P01": 11,
+    "P06->P02": 18,
+    "P06->P03": 5,
+    "P06->X1": 3,
+    "P06->X3": 2,
+    "P07->P01": 11,
+    "P07->X1": 1,
+    "X1->P01": 8,
+    "X1->P03": 1,
+    "X1->P04": 5,
+    "X1->P06": 5,
+    "X3->P01": 1,
+    "X3->P06": 3
+  },
   "domains": {
     "contract_exports": {
+      "quality": [
+        "apply_subcontract_quality_decision",
+        "enforce_inspection_calibration_gate",
+        "validate_plan_calibration_gate",
+        "resolve_plan_lines_for_operation",
+        "resolve_plan_lines_for_plan"
+      ],
+      "pricing": [
+        "item_structure_config_service",
+        "item_structure_config_error"
+      ],
       "finance": [
         "sales_order_amount_service",
         "vendor_invoice_amount_service",
         "purchase_order_amount_service",
         "purchase_order_guard_service",
         "customer_invoice_service",
-        "is_sales_order_amount_error"
-      ],
-      "quality": [
-        "apply_subcontract_quality_decision",
-        "enforce_inspection_calibration_gate",
-        "validate_plan_calibration_gate"
+        "is_sales_order_amount_error",
+        "ar_quantity_basis",
+        "resolve_title_transfer_point_from_param"
       ]
     },
     "definitions": {
@@ -988,9 +1086,9 @@
           "^pricing_",
           "^configuration_price_service$",
           "^invoice_pricing_adapter$",
-          "^transport_pricing_service$",
           "^shared_service_",
           "^payment_shared_service_adapter$",
+          "^expense_shared_service_adapter$",
           "^inspection_characteristic_service$",
           "^sampling_policy_service$"
         ],
@@ -1021,10 +1119,6 @@
       }
     },
     "forbidden_edges": [
-      "X3->D01",
-      "X3->D02",
-      "X3->D08",
-      "D08->D03",
       "D03->D08"
     ],
     "golden_modules": {
@@ -1069,7 +1163,9 @@
       "document_state_service": "P06",
       "masterdata_snapshot_service": "D09",
       "position_hierarchy_service": "D10",
-      "inspection_characteristic_service": "X3"
+      "inspection_characteristic_service": "X3",
+      "transport_pricing_service": "D03",
+      "expense_shared_service_adapter": "X3"
     },
     "order": [
       "X3",
@@ -1666,6 +1762,12 @@
         "layer": "L1",
         "owner": "finance",
         "since": "2026-12-18"
+      },
+      "expense_shared_service_adapter": {
+        "domain": "X3",
+        "layer": "L1",
+        "owner": "ssc",
+        "since": "2026-12-25"
       },
       "external_rate_source": {
         "domain": "X3",
@@ -2530,12 +2632,6 @@
         "layer": "L4",
         "owner": "platform",
         "since": "2026-12-05"
-      },
-      "transport_pricing_service": {
-        "domain": "X3",
-        "layer": "L4",
-        "owner": "pricing",
-        "since": "2026-12-25"
       },
       "type_definition": {
         "domain": "P01",

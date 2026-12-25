@@ -2,7 +2,7 @@
 
 > 状态：**P1 已落地；三轴重排已启动（2026-12-25）**（域轴注册表 + 守卫测试已实施；§11 SSOT 任务 T0/T9–T16 全部落地；2026-12-25 完成 41 个未归层 / 32 个未归域模块补登记、新增 P07、跨层 import 清零，`test_layering_contract.py` 36 passed / 2 skipped；`meta/services` 799 个模块层/域命中率 100%；三轴目标模型、现状映射、阶段任务 T17–T24 见 §13）
 > 状态更新：2026-12-05（P1.2 已提交 `d66c2770`；T13–T16 已合并 `a89689f9`；新增 §9 新对象自动归属与守卫、§10 头部产品对标与补充项、§11 单一事实（SSOT）审视与实现任务、§12 元数据模型驱动下的 SSOT 实现细化）
-> 状态更新：2026-12-25（补登记 41 未归层 / 32 未归域；新增平台治理与变更域 P07；X3 共享能力 allowed_layers 扩为 L1/L5；D10 改名「组织与人力」；质量→设备校准改走 `meta/core/contracts/quality.py`；新增 §13 三轴重排启动与细化；§13.8 完成 T18–T24 实现方案可行性核查与细化；§13.9 守卫自证措施防同类漏洞）
+> 状态更新：2026-12-25（补登记 41 未归层 / 32 未归域；新增平台治理与变更域 P07；X3 共享能力 allowed_layers 扩为 L1/L5；D10 改名「组织与人力」；质量→设备校准改走 `meta/core/contracts/quality.py`；新增 §13 三轴重排启动与细化；§13.8 完成 T18–T24 实现方案可行性核查与细化；§13.9 守卫自证措施防同类漏洞；**T18+T19 已实施**：守卫全模块化 + canary + 三棘轮，X3/X1→业务域与 D08→D03 全部清零，42 passed / 2 skipped）
 > 日期：2026-12-04（§13 细化于 2026-12-25）
 > 性质：架构口径细化，不新增业务功能、不搬目录、不改表结构
 >
@@ -674,10 +674,10 @@ python d:\filework\test.py --file meta/tests/test_layering_contract.py
 
 | # | 阶段 | 任务 | 改动范围 | 验收 |
 |---|---|---|---|---|
-| T17 | P0（本轮完成） | 41 未归层 / 32 未归域补登记；新增 P07；prefix_registry 同步；跨层 import 清零 | baseline + quality contract + quality_inspection_service + spec | 36 passed / 2 skipped；未归层/域 0；跨层违例 0 |
-| T18 | P1（下一步） | 守卫先修漏洞再规则化（含 §13.9 M1–M6 自证措施）：`_scan_domain_edges` 改全模块（含子包）、不再先按 `forbidden_edges` 过滤；X3/X1→D01–D14 全禁；业务域直连按实测 **32 域对 / 99 引用** 冻结；平台桶→业务域 14 对 / 21 引用先登记模块级允许清单（只减不增）；详见 §13.8.1–13.8.2、§13.9 | baseline + 守卫测试 | 负向用例真实判红：X3/X1 import 业务域、子包新增域边、新直连域对、未登记 P01/P06→业务域引用；mutation canary 全绿；扫描母校验=799 |
-| T19 | P1 | 边界外→业务域清零路线：X3 4 条（`transport_pricing_service` 归 D03；`quality_inspection_service` 改 quality 契约；`configuration_price_service` 改 pricing 契约；`expense_shared_service_adapter` 归 X3/L1）+ X1 1 条（`approval_workflow_service` 去 ExpenseError 依赖）；详见 §13.8.2 | baseline + quality.py + pricing.py + 4 个 service（quality_inspection/configuration_price/shared_service_adapter/approval_workflow）+ contract_exports + 守卫 test 模块映射 | X3/X1→业务域静态 import = 0；契约 callable；定价/质量/SSC/费控相关测试通过 |
-| T20 | P1 | 平台桶互依赖治理：实测 **26 域对 / 132 引用**（7 组二元环）；先剔除组合根模块与 move `rule_package_delivery_service`→P07，再登记允许方向矩阵与棘轮；详见 §13.8.3 | baseline + 守卫 + spec | 组合根例外模块级登记；新环/新边判红；`rule_package_delivery_service` 迁移后无新增环 |
+| T17 | P0（已完成） | 41 未归层 / 32 未归域补登记；新增 P07；prefix_registry 同步；跨层 import 清零 | baseline + quality contract + quality_inspection_service + spec | 36 passed / 2 skipped；未归层/域 0；跨层违例 0 |
+| T18 | P1（✅ 2026-12-25 完成） | 守卫漏洞修复 + 自证措施 + 规则化棘轮：`_scan_all_domain_edges` 全模块口径（M3/M4）、mutation canary 三场景（M1）、分母校验（M3）、`_ratchet_edges` 非退化下限（M2）、docstring 自描述（M6）；X3/X1→D* 全禁专项测试；基线新增 `business_direct_violations`（32 对/138 引用）、`boundary_out_violations`（P* 存量 11 对/18 引用）、`platform_bucket_violations`（26 对/222 引用）三棘轮（含 owner/expiry 元数据）；详见 §13.8.1–13.8.2、§13.9 | baseline + test_layering_contract.py | 42 passed / 2 skipped；canary 三场景全绿；M5 真实金丝雀以「T19 清零前断言泄漏非空、清零后随棘轮收缩删除」方式落地 |
+| T19 | P1（✅ 2026-12-25 完成） | 边界外→业务域清零：X3 4 条（`transport_pricing_service` 归 D03/L4；`quality_inspection_service` 两个 resolver 走 quality 契约；`configuration_price_service` 走新建 pricing 契约；`expense_shared_service_adapter` 归 X3/L1）+ X1 2 处（`approval_workflow_service` 两处 ExpenseError 改 `meta.core.domain_error.DomainError`）+ **额外发现并清零 `D08→D03` 1 条**（`customer_invoice/lookup_mixin` 的 AR 数量基准两函数走 finance 契约；全模块口径挖出的顶层扫描漏网边）；`forbidden_edges` 收缩为仅 `D03->D08`；contract_exports 3 包 15 函数 | baseline + contracts/{quality,pricing,finance}.py + 4 个 service + customer_invoice/lookup_mixin + 守卫 test 模块映射 | 最终扫描 X3/X1→biz = NONE、D03↔D08 = NONE；质量 21 passed / 定价 41 passed / 审批费控回归通过 |
+| T20 | P1（下一步） | 平台桶互依赖治理：实测 **26 域对 / 222 引用**（全模块口径，已入棘轮）；先剔除组合根模块与 move `rule_package_delivery_service`→P07，再登记允许方向矩阵；详见 §13.8.3 | baseline + 守卫 + spec | 组合根例外模块级登记；新环/新边判红；`rule_package_delivery_service` 迁移后无新增环 |
 | T21 | P2 | D03 拆分预研：现状 94 模块（T19 迁入 `transport_pricing_service` 后 95）→ D03a 23 / D03b 50（含 `work_order_fulfillment_actions`）/ D03c 15 / **D03d 6（新增：需求与承诺）**，T19 后 D03b 51；9 个例外逐项给 owner/到期；详见 §13.8.4 | spec + baseline 注记 | 94/95 模块零遗漏；例外逐项有 owner/到期；拆分后直连棘轮重算规则已定义 |
 | T22 | P2 | D10 子边界落地：95 模块 = 组织 21（`org_*` 18 + `position_hierarchy_service` + `security_member_exception_service` + `party_scope_service`）+ 人力/权限协作 74；逐模块出分组表；P02 权限引擎复核；详见 §13.8.5 | spec + baseline 注记 | 95 模块逐项有子边界归属；无跨边界误归；HCM 文件不拆 |
 | T23 | P2 | X3/SSC 子边界：10 个 SSC 模块（9 `shared_service_*` + `payment_shared_service_adapter`，T19 后含 `expense_shared_service_adapter` 共 11）以 SSC 子域管理；评估是否拆 X4 | spec + baseline | 评估结论入 spec；SSC 归属不再变化 |
@@ -697,10 +697,11 @@ python d:\filework\test.py --file meta/tests/test_layering_contract.py
 | 层归属 G1 | 已强制，未命中即失败 | 保持；新增前缀必须登记 `prefix_registry` | 新增未登记模块 → 失败 |
 | 域归属 G3 | 已强制 `unclassified_policy: fail` | 保持；schema 侧同样 fail | 新增 schema 未命中 → 失败 |
 | 跨层方向 | `layer_violations = {}` 全零 | 保持全零；仅 L3→L4 过账端口白名单 | 任意新跨层 import → 失败 |
-| 域禁止边 | 仅 5 条枚举（X3→D01/D02/D08、D08↔D03），且只扫顶层、先按枚举过滤（X3 断言为空转，见 §13.8.1） | T18 拆全量扫描 + 规则化：X3/X1→D01–D14 全禁；`D08↔D03` 保留端口白名单 | X3 import D03/D04/D05、X1 import D14、子包新增域边 → 失败 |
-| 业务域直连 | 未设棘轮（当前守卫统计不到） | T18 冻结 **32 域对 / 99 引用**（`_iter_all_service_modules`，含子包与函数内延迟 import），只降不增 | 新直连域对/引用 → 失败 |
-| 平台桶互依赖 | 未设棘轮 | T20 剔除组合根后按 **26 域对 / 132 引用**建方向矩阵 + 棘轮 | 新环/新边 → 失败 |
-| 契约导出 | `contract_exports` 函数 callable 已校验（模块映射硬编码 finance/quality） | T19 追加 quality 2 函数 + 新增 `pricing` 契约并同步 test 模块映射；X3 仅经契约访问业务域 | 契约函数缺失/不可调用/新契约未登记映射 → 失败 |
+| 域禁止边 | ✅ T18 完成：`_scan_all_domain_edges` 全量口径，X3/X1→D* 专项全禁测试 + mutation canary；`forbidden_edges` 收缩为仅 `D03->D08`（端口白名单） | X3/X1 专项断言保持；`D03->D08` 仅 `inventory_posting_service` 放行 | X3/X1 import 业务域、子包新增域边 → 失败 |
+| 业务域直连 | ✅ T18 冻结 **32 域对 / 138 引用**（全模块口径，`business_direct_violations` 棘轮 + M2 下限 100），只降不增 | T21 拆 D03 时一次性重算 | 新直连域对/引用 → 失败 |
+| 平台桶互依赖 | ✅ T18 冻结 **26 域对 / 222 引用**（`platform_bucket_violations` 棘轮 + 下限 150）；T20 做组合根剔除 + 方向矩阵 | T20 组合根登记 + `rule_package_delivery_service` 迁移后收缩 | 新环/新边 → 失败 |
+| 边界外→业务域 | ✅ T18/T19：X3/X1 全禁已清零；P* 存量 **11 对 / 18 引用**入 `boundary_out_violations` 棘轮（下限 10），T20 治理 | T20 allowlist 模块级登记 | X3/X1 任何新边、P* 新边/新引用 → 失败 |
+| 契约导出 | ✅ `contract_exports` 3 包 15 函数 callable 校验（finance/quality/pricing 映射） | 新增契约必须同步 modules 映射（缺失即失败） | 契约函数缺失/不可调用/新契约未登记映射 → 失败 |
 | 文档一致性 | 无 | T24 spec 内嵌 `ssot-facts` JSON；守卫比对静态事实（不含 test 通过数） | 手改 spec 静态数字 → 失败 |
 
 **验收标准（本轮 T17）**
@@ -763,11 +764,12 @@ python d:\filework\test.py --file meta/tests/test_layering_contract.py
 
 - **模块范围**：`_iter_all_service_modules()`（含 `receipt.*`、`case_executors.*`、`document_extraction.*`、`import_export.*` 等子包）；禁止再用 `_iter_top_level_services()` 做域边统计。
 - **引用计数**：AST 中每条指向目标域模块的 import 语句计 1（同一模块内重复 import 重复计）；`SRC->TGT` 为「源模块所属域 → 目标模块所属域」，`SRC == TGT` 不计。
-- **三类边分开统计**：
-  1. 边界外（X1/X3/P01–P07）→ 业务域：14 域对 / 21 引用；
-  2. 业务域 → 业务域直连：32 域对 / 99 引用；
-  3. 平台桶 → 平台桶：26 域对 / 132 引用。
+- **三类边分开统计**（T19 清零后实测基线）：
+  1. 边界外（X1/X3/P01–P07）→ 业务域：X3/X1 已清零（专项全禁）；P* 存量 11 域对 / 18 引用（`boundary_out_violations`）；
+  2. 业务域 → 业务域直连：32 域对 / 138 引用（`business_direct_violations`）；
+  3. 平台桶 → 平台桶：26 域对 / 222 引用（`platform_bucket_violations`）。
 - **端口豁免**：`D03->D08` 仅 `ports[].modules`（当前 `inventory_posting_service`）放行，其余 D03→D08 违例。
+- **T19 清零记录**（2026-12-25）：X3 4 条（D03/D04×2/D14）+ X1 1 对 2 处（D14）+ `D08→D03` 1 条（全模块口径挖出的顶层扫描漏网边，`customer_invoice/lookup_mixin` 经 finance 契约清零）。
 
 #### 13.8.1 守卫漏洞：当前 X3 断言是空断言（T18 第一步）
 
@@ -825,7 +827,7 @@ T19 验收：
 3. 受影响测试：`test_quality_inspection_service.py`（21 passed）、定价相关（`grep -l configuration_price_service meta/tests` 所列用例）、SSC 费控（`test_ssc_phase1_expense.py`）、运输定价（`grep -l transport_pricing_service meta/tests`）、审批相关（`approval_workflow_service` 调用方）全绿；
 4. T19 完成后 D03 模块数 94→95（`transport_pricing_service` 迁入），X3 保持 36，D14 14→13；§13.1/§13.8 快照同步。
 
-#### 13.8.3 T20 平台桶互依赖：26 对 / 132 引用，7 组二元环
+#### 13.8.3 T20 平台桶互依赖：26 对 / 222 引用（全模块口径），7 组二元环
 
 **实测方向矩阵**（行→列，数字=引用数）：
 
@@ -874,7 +876,7 @@ T20 分三步（每步独立验证/提交）：
 | L1 | `reverse_policy_service` | D03c | 同上 |
 | L2 | `handling_unit_service`、`hu_consistency_service`、`hu_event_service`、`hu_projection_service` | D03a | 目标 L4；或保留 L2 并挂到期 |
 
-拆分前置条件与影响：拆分前必须先让 `domains.business_direct_violations`（32 对 / 99 引用）冻结；拆分会使 D03 的入/出边（D03→D09 15、D03→D01 4、D03→D02 3、D03→D04 2、D03→D08 端口 1 等）按子域重新展开，T21 交付物必须附**新旧边映射表**，拆分提交时一次性重算基线，不得用自动收缩掩盖新增边。
+拆分前置条件与影响：拆分前必须先让 `domains.business_direct_violations`（32 对 / 138 引用）冻结；拆分会使 D03 的入/出边按子域重新展开，T21 交付物必须附**新旧边映射表**，拆分提交时一次性重算基线，不得用自动收缩掩盖新增边。
 
 #### 13.8.5 T22 D10 子边界（95 模块）
 
@@ -904,11 +906,13 @@ T20 分三步（每步独立验证/提交）：
 
 #### 13.8.7 T18–T24 执行顺序与依赖
 
-1. **T18 第一步（守卫修复 + 负向用例）**：按 §13.9 顺序落地 M3/M4（扫描器重构）→ M1/M5/M6（mutation canary + 真实金丝雀 + docstring）→ M2（非退化下限随新基线键）；再提交 `_scan_all_domain_edges` 与新测试（此时 X3/X1→D*、业务直连会红，作为 T19/T20 的驱动清单）。
-2. **T19**：清 X3 4 条 + X1 1 条；同步 X3/D03/D14 模块数与 `prefix_registry`/`golden_modules`/`contract_exports`；跑质量/定价/SSC/审批测试。
-3. **T18 第二步**：把业务直连 32 对 / 99 引用与平台桶→业务域 14 对 / 21 引用（P01/P06 10 对/16 引用，扣 X3/X1 后）写入基线棘轮/allowlist；确认除组合根/P 类 allowlist 外无新增。
-4. **T20**：组合根剔除 → 迁移 `rule_package_delivery_service` → 方向矩阵与环检测；完成后重算平台桶实测并更新 §13.8.3 快照。
-5. **T21 / T22 / T23**：纯文档 + baseline 注记（owner/expiry、子域映射表）；T21 附 D03 拆边映射表，T22 附 D10 95 模块分组表，T23 给 SSC 拆 X4 评估结论。
+> **✅ T18/T19 已于 2026-12-25 完成（步骤 1–3 一次落地）**：扫描器重构 + canary/母验/下限 + X3/X1 全禁 + 三个棘轮基线（business_direct 32对/138、boundary_out 11对/18、platform_bucket 26对/222）+ T19 清零（含额外发现并清零 D08→D03 1 条）+ forbidden_edges 收缩为 `D03->D08`；守卫 42 passed / 2 skipped。
+
+1. ~~T18 第一步~~（✅ 已完成，见上）
+2. ~~T19~~（✅ 已完成：X3 4 条 + X1 2 处 + D08→D03 1 条清零；quality/pricing/finance 契约扩充；质量 21 passed、定价 41 passed）
+3. ~~T18 第二步~~（✅ 已完成：三个棘轮键已入基线并带 owner/expiry 元数据）
+4. **T20（下一步）**：组合根剔除 → 迁移 `rule_package_delivery_service` → 方向矩阵与环检测；完成后重算平台桶实测（当前 26 对 / 222 引用）并更新 §13.8.3 快照。
+5. **T21 / T22 / T23**：纯文档 + baseline 注记（owner/expiry、子域映射表）；T21 附 D03 拆边映射表（直连 32 对 / 138 引用重算），T22 附 D10 95 模块分组表，T23 给 SSC 拆 X4 评估结论。
 6. **T24**：加 `ssot-facts` 块与 `test_spec_ssot_facts`；最后重跑 `python scripts/gen_specs_index.py` 同步 `INDEX.md`。
 
 ### 13.9 守卫自证措施（防同类漏洞，2026-12-25）
@@ -941,6 +945,8 @@ T20 分三步（每步独立验证/提交）：
 - 守卫拆独立包/进程运行——问题不在执行环境，徒增复杂度。
 
 **落地顺序**（并入 §13.8.7 步骤 1）：M3/M4（扫描器重构）→ M1/M5/M6（自测 + 金丝雀 + docstring）→ M2（下限随新基线键一起上）。全部改动限于 `test_layering_contract.py` + `layering_baseline.json`，无生产代码。T19 清零后删金丝雀，`domain_violations` 的 5 条已知泄漏随收缩语义自动清空。
+
+> **T18/T19 落地记录（2026-12-25）**：M1–M6 全部实现——`_scan_all_domain_edges`（全模块、零预过滤）+ `_resolve_target_domain`（子包逐段解析）；canary 三场景（X3→D03 / X1→D14 延迟 / 子包 D03→D09）；分母校验；`_ratchet_edges` 统一「下限 + 棘轮 + 收缩」；X3/X1 专项全禁。M5 金丝雀实现为：T18 提交时三个棘轮断言泄漏非空（X3 5 边/X1 2 边可见），T19 清零后随棘轮收缩为空集——无需独立金丝雀测试，收缩语义即验证。`forbidden_edges` 收缩为仅 `D03->D08`；守卫 36→42 个测试。
 
 ---
 

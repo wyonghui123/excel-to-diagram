@@ -36,10 +36,6 @@ from meta.services.quality_rollup import (
 from meta.core.coercion import now_str, today_str
 from meta.core.parameter_reader import parameter_data_source, read_parameter
 from meta.core.tenant_sql_guard import tenant_condition
-from meta.services.work_definition_inspection_resolver import (
-    resolve_plan_lines_for_operation,
-    resolve_plan_lines_for_plan,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -401,7 +397,7 @@ class QualityInspectionService:
             on_date = today_str()
         bound_plan_ids = []
         if work_definition_operation_id not in (None, ''):
-            binding = resolve_plan_lines_for_operation(
+            binding = quality_contracts.resolve_plan_lines_for_operation(
                 self.conn, work_definition_operation_id)
             bound_plan_ids = list(binding.get('plan_ids') or [])
         sql = (
@@ -666,8 +662,8 @@ class QualityInspectionService:
         return lines
 
     def _plan_lines(self, plan_id, work_definition_operation_id=None) -> list:
-        """计划行投影：唯一实现委托 ``work_definition_inspection_resolver``。"""
-        return resolve_plan_lines_for_plan(
+        """计划行投影：唯一实现委托 D04 工单/工序定义（经 quality 契约）。"""
+        return quality_contracts.resolve_plan_lines_for_plan(
             self.conn, plan_id, work_definition_operation_id)
 
     def insert_inspection(self, *, source_doc_type: str, inspection_type: str,

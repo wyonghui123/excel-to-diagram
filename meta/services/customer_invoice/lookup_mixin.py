@@ -9,15 +9,12 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from meta.core.billing_readiness import evaluate, first, state_check
+from meta.core.contracts import finance as finance_contracts
 from meta.core.doc_transform import transform
 from meta.core.feature_flags import is_enabled
 from meta.core.line_matcher import available as line_available
 from meta.core.tenant_sql_guard import (
     tenant_condition, tenant_scoped_query,
-)
-from meta.services.internal_trade_policy import (
-    ar_quantity_basis,
-    resolve_title_transfer_point_from_param,
 )
 from meta.services.customer_invoice.constants import (
     HEADER_TABLE,
@@ -441,12 +438,15 @@ class InvoiceLookupMixin:
                               floor_zero=False)
 
     def _uses_arrival_basis(self, order: Dict[str, Any]) -> bool:
-        """内部 SO 且时点为 arrival 时，AR 取收货量（P2-3 T-3-4）。"""
+        """内部 SO 且时点为 arrival 时，AR 取收货量（P2-3 T-3-4）。
+
+        T19：D03 内部购销策略经 finance 契约调用，消除 D08→D03 静态依赖。
+        """
         if _blank(order.get('source_purchase_order_id')):
             return False
-        point = resolve_title_transfer_point_from_param(
+        point = finance_contracts.resolve_title_transfer_point_from_param(
             self.ds, org_id=order.get('org_id'))
-        return ar_quantity_basis(point) == 'received'
+        return finance_contracts.ar_quantity_basis(point) == 'received'
 
     def _received_qty_available(self, so_line_id: Any) -> Decimal:
         """可开票收货量 = 已过账收货量 − 已开票量（含草稿，防重复开票）。"""
