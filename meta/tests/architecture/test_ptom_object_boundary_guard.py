@@ -102,6 +102,36 @@ def test_journey_task_uses_is_blocking_only():
     assert 'is_blocking' in text
 
 
+def test_journey_task_declared_as_checklist_item_not_execution_task():
+    text = (_ROOT / 'meta/schemas/journey_task.yaml').read_text(encoding='utf-8')
+    assert '流程清单项' in text
+    assert '非执行任务，不挂执行器/工序' in text
+    cfg = runtime.load_yaml_file(_ROOT / 'meta/config/ptom_governance.yaml')
+    assert 'journey_task_blocking_flag_desc' not in cfg['step_terms']
+    entry = cfg['object_contract']['legacy_aux_tasks']['journey_task']
+    assert set(entry['forbidden_fields']) == {
+        'executor_type', 'assignee_user_id', 'task_kind'}
+
+
+def test_oc08_rejects_execution_kernel_fields_on_journey_task():
+    import copy
+    import datetime as dt
+    from meta.governance.schema_index import SchemaIndex
+
+    cfg = copy.deepcopy(runtime.load_yaml_file(
+        _ROOT / 'meta/config/ptom_governance.yaml'))
+    cfg['object_contract']['legacy_aux_tasks']['journey_task'][
+        'forbidden_fields'] = ['executor_type', 'task_name']
+    issues = ptom_gate._check_oc08(
+        _ROOT, SchemaIndex(_ROOT), cfg, dt.date(2026, 12, 25), True)
+    hits = [i for i in issues
+            if i.get('object') == 'journey_task'
+            and i.get('field') == 'task_name'
+            and i.get('severity') == 'ERROR']
+    assert hits, issues
+    assert all(i.get('field') != 'executor_type' for i in issues)
+
+
 def test_step_terms_description_banned_word_absent():
     schemas = _ROOT / 'meta/schemas'
     offenders = [p.name for p in schemas.glob('*.yaml')

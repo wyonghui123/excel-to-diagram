@@ -1174,7 +1174,7 @@ def _scan_legacy_aux_writers(root: Path, tables: Iterable[str]) -> Dict[str, Lis
 def _check_oc08(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
                 today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
     """OC-08：旁支任务 M3 决策闭环（四选一 legacy_target + owner/expires + no_fsm）。"""
-    del index, strict
+    del strict
     ck = 'OC-08'
     issues: List[Dict[str, Any]] = []
     legacy = (cfg.get('object_contract') or {}).get('legacy_aux_tasks') or {}
@@ -1243,6 +1243,19 @@ def _check_oc08(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
                                 % (rel, table),
                             file=rel, object=name, field='writers',
                             fix_hint='改走 child_task.ensure_task/tasks 或申请白名单评审（只减不增）'))
+        forbidden = [str(x) for x in (entry.get('forbidden_fields') or [])]
+        if forbidden:
+            rec = index.get(name)
+            if rec is not None:
+                fields = rec.get('fields') or set()
+                for field_name in forbidden:
+                    if field_name in fields:
+                        issues.append(_issue(
+                            ck, '%s 不得新增执行内核字段 %s（流程清单项，非执行任务）'
+                                % (name, field_name),
+                            file=_schema_rel(rec), object=name,
+                            field=field_name,
+                            fix_hint='流程清单项不挂执行器/工序；如需执行能力请建 tasks 行并回指'))
     # P3：project_task 已移出 legacy_aux_tasks、定为计划层对象（plan_node）；
     # 服务层不得再隐式直写 project_tasks（只允许 BO 写入入口/显式引用已有任务）。
     for rel in writers_scan.get('project_tasks', []):

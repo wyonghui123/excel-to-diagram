@@ -28668,10 +28668,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "9699aeeb",
-        "date": "2026-12-18",
+        "commit": "c7bb88e5",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 补齐能力矩阵缺口声明并固化基线审计口径"
+        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
       }
     },
     {
@@ -28710,10 +28710,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "9699aeeb",
-        "date": "2026-12-18",
+        "commit": "c7bb88e5",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 补齐能力矩阵缺口声明并固化基线审计口径"
+        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
       }
     },
     {
@@ -28755,10 +28755,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "9699aeeb",
-        "date": "2026-12-18",
+        "commit": "c7bb88e5",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 补齐能力矩阵缺口声明并固化基线审计口径"
+        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
       }
     },
     {
@@ -28797,10 +28797,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "9699aeeb",
-        "date": "2026-12-18",
+        "commit": "c7bb88e5",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 补齐能力矩阵缺口声明并固化基线审计口径"
+        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
       }
     },
     {
@@ -28837,10 +28837,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "9699aeeb",
-        "date": "2026-12-18",
+        "commit": "c7bb88e5",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 补齐能力矩阵缺口声明并固化基线审计口径"
+        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
       }
     },
     {
@@ -28877,10 +28877,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "9699aeeb",
-        "date": "2026-12-18",
+        "commit": "c7bb88e5",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 补齐能力矩阵缺口声明并固化基线审计口径"
+        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
       }
     },
     {
@@ -28917,10 +28917,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "9699aeeb",
-        "date": "2026-12-18",
+        "commit": "c7bb88e5",
+        "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(meta): 补齐能力矩阵缺口声明并固化基线审计口径"
+        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
       }
     },
     {
@@ -28945,10 +28945,10 @@
         "meta/tests/service/deletion/test_deletion_service.py"
       ],
       "last_change": {
-        "commit": "52bee9d3",
+        "commit": "c7bb88e5",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): bucket task_kind, wire group_type check and enable full strict gate"
+        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
       }
     },
     {
@@ -28986,10 +28986,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "52bee9d3",
+        "commit": "c7bb88e5",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): bucket task_kind, wire group_type check and enable full strict gate"
+        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
       }
     },
     {
@@ -29028,10 +29028,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "52bee9d3",
+        "commit": "c7bb88e5",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): bucket task_kind, wire group_type check and enable full strict gate"
+        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
       }
     },
     {
@@ -29073,10 +29073,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "52bee9d3",
+        "commit": "c7bb88e5",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): bucket task_kind, wire group_type check and enable full strict gate"
+        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
       }
     },
     {
@@ -29115,10 +29115,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "52bee9d3",
+        "commit": "c7bb88e5",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): bucket task_kind, wire group_type check and enable full strict gate"
+        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
       }
     },
     {
@@ -29155,10 +29155,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "52bee9d3",
+        "commit": "c7bb88e5",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): bucket task_kind, wire group_type check and enable full strict gate"
+        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
       }
     },
     {
@@ -29195,10 +29195,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "52bee9d3",
+        "commit": "c7bb88e5",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): bucket task_kind, wire group_type check and enable full strict gate"
+        "subject": "[pm-authorized] feat(ptom): J0 journey/journey_task 状态机元数据与守卫收口"
       }
     },
     {

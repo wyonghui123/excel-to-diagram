@@ -230,7 +230,6 @@ task_kind_policy:
 step_terms:
   step_no_banned: true
   step_number_allowed_objects: [task_template]
-  journey_task_blocking_flag_desc: legacy_comment_baseline
 group_kind_matrix:
   group_types: [warehouse_order, pick_batch, count_batch, production_dispatch, vas_batch, transport_trip, load_batch]
   legacy_aliases: {location: warehouse_order}
@@ -296,6 +295,6 @@ object_contract:
     task: [inputs.template_id, inputs.template_version, workflow_run_id, workflow_node_id]
     case_type_workflow: deprecated
   legacy_aux_tasks:
-    journey_task: {role: legacy_aux_task, legacy_target: readonly_until_migration, owner: platform-governance, expires_on: '2027-06-30', writers: [meta/services/journey_service.py]}
+    journey_task: {role: legacy_aux_task, legacy_target: readonly_until_migration, owner: platform-governance, expires_on: '2027-06-30', writers: [meta/services/journey_service.py], forbidden_fields: [executor_type, assignee_user_id, task_kind]}
     background_tasks: {role: legacy_aux_task, legacy_target: retire, owner: platform-governance, expires_on: '2027-06-30', schema_missing: true, writers: []}
     task_run: {role: job_execution_record, legacy_target: no_fsm_record, owner: platform-governance, expires_on: '2027-06-30', writers: []}
