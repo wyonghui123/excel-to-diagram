@@ -1438,6 +1438,27 @@
   - SQLite（8 个可信分组 JSON，并发 ≤2）：sqA 42T/33P/9F、sqB 18T/11P/7F、sqD1 147T/125P/4F/18E、sqD2 112T/108P/4F、sqE1 71T/46P/23F/2S、sqE2 118T/113P/1F/4S、sqF1 87T/86P/1F、sqF2 97T/93P/3F/1S；13 个纳入文件在各分组中均 0 failed/0 error。对 8 份 UTF-16 分组日志解析全部 `FAILED/ERROR` 节点文件做集合核对，13 个目标文件零命中，红/错节点全部归属上文淘汰文件（另尝试 13 文件单组合跑，127 passed / 0 failed 后撞 480s 墙钟超时、trusted=false，仅作参考，不纳入证据）。
   - `lint_tests.py --changed`：本批仅改 `meta/core/db_backends.py` 与计划文档（无变更测试文件），扫描 0 文件，high=0 / medium=0 / low=0。
 
+### P2 第一百零二批（2026-12-25）：SQLite 直连守卫/全量 init 套件整文件登记（4 文件闭环）
+
+- **环境与性能**：worktree `d:/filework/p2b102-worktree`（分支 `p2b102-main`，基于 main `dc83e161`）、PG 槽位 15/端口 3060；SQLite 端口 3061–3067，每端口复制 main `test_temp/base_test.db` 独立库副本，分组并发 ≤2、单组墙钟 560s。候选池：SQLite 标记扫描 68 个未登记候选（批 101 淘汰 19 文件不再重试）；首轮基于陈旧扫描结果的 14 个 export/finance/joinplan/omni/pricing/purchase/sales/entity 候选已在他会话推进中被删除/迁移（worktree 实际不存在），登记后经存在性核查剔除，本批仅 4 文件真实落地。
+- **根因聚类与处置（4 文件整文件 sqlite-only 登记）**：
+  1. **app 全量 init 直连（3 文件）**：`bo/test_bo_audit_log_enrich.py`、`automation/test_automation_task_service.py`、`app/test_app_table_name_collision_probe.py` 经 `get_test_db_path()` 触发 `init_services` 全量 schema 同步（实测 ~33s setup，`token_blacklist.db` 写入 + `meta_schema_sync_guard`），强绑 SQLite 副本生命周期。
+  2. **copy_sqlite_file 模板库（1 文件）**：`migrations/test_e2e_real_archive.py` 以 `copy_sqlite_file` 复制 main 架构库验证真实归档 E2E（SQLite 文件模板夹具）。
+- **试跑淘汰（SQLite 基线红/错误或超时不可证，不重试）**：
+  - A 组：`api/test_device_ingest_api.py`（2 红）。
+  - B 组：`e2e/test_2026_08_28_schema_refactor_e2e.py`（4 红 `no such table: orgs`；BO Action 6 文件与需 E2E 环境文件为环境 gate skip，0 failed 但非业务绿）。
+  - C2 组（trusted）：`omni/test_omni_member_pos_member_ref.py`（6 红）、`permission/test_permission_services.py`（11 红）、`performance/test_permission_performance_benchmark.py`（5 红）。
+  - C4a 组：`performance/test_rebate_performance.py` 单跑 560s 仍超时（14 用例仅 13 完成，不可证）。
+  - F 组：`collab/test_collab_source_uid.py`（7 error）、`customer/test_customer_consignment_rule_center.py`（1 红）、`customer/test_customer_dimension_key_migration.py`（8 红）。
+  - G/H 组：`menu/test_menu_reachability.py`（1 红）、`merged/test_merged_two_apps_menu.py`（5 红）、`object/test_object_adaptation_org.py`（3 红）、`migration/test_migration_core_all.py`（4 红）、`platform/test_platform_contracts_all.py`（1 红）、`seed/test_seed_approval.py`（2 红）、`seed/test_seed_audit.py`（3 红）、`seeds/test_seeds_multi_numbering.py`（1 红）、`quality/test_inspection_plan_binding.py`（1 红）、`quality/test_quality_schema_contract.py`（1 红）。
+  - 收集失败：`migrations/test_e2e_verify.py`（collection error，单跑仍失败）。
+  - G1 组挂起定性：menu/merged/hierarchy 三文件与并发组共享 `token_blacklist.db` 写入竞争致 560s 仅 1 完成，非单文件缺陷；单独复跑仍有红，整组放弃。
+- **纳入（4）**：`meta/tests/service/bo/test_bo_audit_log_enrich.py`、`meta/tests/service/automation/test_automation_task_service.py`、`meta/tests/service/app/test_app_table_name_collision_probe.py`、`meta/tests/migrations/test_e2e_real_archive.py`；白名单唯一数 1661 → **1663**；`SQLITE_ONLY_TESTS` 2372 → **2376**（本批无纯逻辑双绿文件，PG 侧全部显式 skip）。
+- **验证**：
+  - PG（4 文件合跑，槽 15/端口 3060）：**0 passed / 30 skipped / 0 failed / 0 error**（38.5s，trusted，4 个整文件登记全部用例显式 skip）。
+  - SQLite（可信分组）：sqA 142T/12P/2F（`bo_audit_log_enrich` 绿）、sqF 185T/90P/3F/7E/8S（`automation_task_service`/`app_table_name_collision_probe` 绿）、sqC2 114T/53P/18F（`e2e_real_archive` 绿）、sqC4b 11T/11P（concurrent_load/index_effectiveness 双绿但按 clustered 归入 sqlite-only）。
+  - `lint_tests.py --changed`：本批仅改 `meta/core/db_backends.py` 与计划文档（无变更测试文件），high=0 / medium=0 / low=0。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1546,3 +1567,4 @@
 | 2026-12-25 | P2 第九十九批 | PTOM 新架构守卫 1 文件双绿 + 2 个 PTOM 单测硬编码 sqlite 登记；rebate/org/task-sla/routing/doc-flow 两件套/product 导入导出/self-service API 共 8 个自包含 SQLite 套件整文件登记；11 文件纳入（1623 → 1634），PG 11P364S / SQLite 369P6S（逐文件可信），见 §11 |
 | 2026-12-25 | P2 第一百批 | 根因聚类：`migrations/` 10 个迁移幂等/回滚文件 + `service/rule/test_decision_config_publish.py` 整文件登记 `SQLITE_ONLY_TESTS`（11 条，sqlite3 直连临时库/PRAGMA 建库），`declaration/test_confirmation_delegation.py` 纯声明守卫 PG+SQLite 双绿；12 文件纳入（1634 → 1646），PG 6P36S / SQLite 42P（分组可信），见 §11 |
 | 2026-12-25 | P2 第一百零一批 | 根因聚类：迁移链/幂等矩阵 5 文件（idempotency_matrix、billing_plan_v478、v23x/v243-v248/v300s 系列）+ copy_sqlite_file 模板库 4 文件（print/inventory_issue/sales_header/project_p1）+ `:memory:` 手写 DDL 2 文件（mes_execution/masterdata_wms）+ 双库 PRAGMA doc_flow + sqlite3/app 混合 rule_simulate_api，共 13 文件整文件登记 `SQLITE_ONLY_TESTS`（2359 → 2372）；13 文件纳入白名单（1646 → 1659），PG 0P317S / 0F0E（171s trusted），SQLite 8 分组可信基线且日志核对目标文件 0 红，见 §11 |
+| 2026-12-25 | P2 第一百零二批 | 根因聚类：app 全量 init 直连 3 文件（bo_audit_log_enrich/automation_task_service/app_table_name_collision_probe，`init_services` ~33s 绑 SQLite 副本）+ copy_sqlite_file 真实归档 1 文件（e2e_real_archive），共 4 文件整文件登记 `SQLITE_ONLY_TESTS`（2372 → 2376）；首轮 14 个陈旧候选（export/finance/joinplan/omni/pricing/purchase/sales/entity）经存在性核查剔除（他会话已删除/迁移）；4 文件纳入白名单（1661 → 1663），PG 0P30S / 0F0E（trusted），SQLite 可信分组基线，见 §11 |
