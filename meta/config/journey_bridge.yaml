@@ -1,0 +1,23 @@
+# PTOM J4（2026-12-25）：流程实例终态 → 旅程状态 声明式映射与阻断闸门配置
+# 规格: docs/specs/spec-platform-task-case-workflow-model-2026-12-24.md §15.4.4/§15.4.5
+# 消费方: meta/services/journey_bridge.py（唯一入口 on_process_state / preflight_process_state）
+version: 1
+
+# 阻断闸门模式（§15.4.4）:
+#   enforce = 存在未完成阻断清单项（journey_tasks.is_blocking=1 且未完成）时拒绝完成
+#   warn    = 记日志放行，强制完成并写审计 + outbox forced=true（灰度回滚开关）
+blocking_gate:
+  default: enforce
+  # 租户级灰度覆盖，例如: {"2": "warn"}
+  tenants: {}
+
+# process_instance 终态 → 旅程动作映射（§14.1.3 J4）:
+#   complete → complete_journey（向 outbox 发 journey.completed）
+#   cancel   → cancel_journey（取消未完成清单项，不触发 journey.completed）
+process_state_actions:
+  completed: complete
+  rejected: cancel
+  withdrawn: cancel
+  cancelled: cancel
+  corrected: cancel
+  reversed: cancel

@@ -34,12 +34,16 @@ class _DS:
     def execute(self, sql, params=None):
         return self.conn.execute(sql, params or [])
 
+    def commit(self):
+        self.conn.commit()
+
 
 @pytest.fixture()
 def env():
     conn = _tds.new_compat_conn()
     fx.create_flow_schema(conn)
     fx.create_outbox(conn)
+    fx.create_audit_schema(conn)
     process_id = fx.seed_process_instance(conn, state='approved')
     conn.commit()
     yield conn, _DS(conn), process_id
@@ -205,11 +209,18 @@ def test_force_complete_records_open_blockers(env):
         subject_party_id=9001, owner_party_id=8001, due_date='2026-12-20',
         tasks=_tasks(('asset_return', '归还资产', 'it', True)))
 
-    result = svc.complete_journey(ds, created['journey_id'], force=True)
+    result = svc.complete_journey(
+        ds, created['journey_id'], force=True, remark='离场加急',
+        actor='hr-admin', actor_permissions={'journey:force_complete'})
     assert result['changed'] is True
     events = fx.fetch_outbox(conn, EVENT_JOURNEY_COMPLETED)
     assert len(events) == 1
     assert '"forced": true' in events[0]['payload'].lower()
+    audits = fx.fetch_rows(conn, 'audit_logs',
+                           'object_type = ? AND action = ?',
+                           ['journey', 'force_complete'])
+    assert len(audits) == 1
+    assert audits[0]['new_value'] == 'force_complete'
 
 
 def test_complete_task_rejected_when_journey_closed(env):

@@ -58,6 +58,9 @@ EVENT_ENTITY = 'journey'
 #: 未完成任务状态：命中即视为「任务尚未闭环」
 OPEN_TASK_STATUSES = frozenset({'pending', 'in_progress', 'blocked'})
 
+#: 越权强制完成旅程（force=True）所需权限码；内部系统调用须用 ``actor='system:<service>'``
+FORCE_PERMISSION = 'journey:force_complete'
+
 #: 允许挂载旅程的流程状态（终态流程不再新建旅程）
 LIVE_PROCESS_STATES = frozenset({
     'draft', 'in_progress', 'pending_approval', 'approved',
@@ -110,6 +113,47 @@ def _load_process(ds, process_instance_id: int) -> Optional[Dict[str, Any]]:
         ds, 'SELECT * FROM process_instances WHERE id = ?',
         [process_instance_id], PROCESS_TABLE)
     return rows[0] if rows else None
+
+
+def journeys_for_process(
+        data_source, process_instance_id: int) -> List[Dict[str, Any]]:
+    """流程实例挂载的全部旅程（按 id 升序）。"""
+    return _tenant_scoped_query(
+        data_source,
+        'SELECT * FROM journeys WHERE process_instance_id = ? ORDER BY id ASC',
+        [process_instance_id], JOURNEY_TABLE)
+
+
+def _assert_force_permission(
+        actor: str, actor_permissions: Optional[Iterable[str]]) -> None:
+    """force=True 权限校验：内部系统调用（system:<service>）豁免，其余须显式权限码。"""
+    if actor and str(actor).startswith('system:'):
+        return
+    perms = set(actor_permissions or ())
+    if FORCE_PERMISSION in perms or '*' in perms:
+        return
+    raise JourneyError(
+        'permission_denied', '越权强制完成旅程需要权限: %s' % FORCE_PERMISSION)
+
+
+def _write_force_audit(data_source, journey: Dict[str, Any], *,
+                       actor: str, remark: Optional[str],
+                       blockers: List[Dict[str, Any]]) -> None:
+    """force 强制完成必须落 audit_logs（写入失败即拒绝，不允许静默放行）。"""
+    from meta.core.audit_service import write_business_audit
+
+    ok = write_business_audit(
+        data_source, 'journey', journey.get('id'), 'force_complete',
+        user_id=actor,
+        extra={
+            'audit_object_key': journey.get('journey_no'),
+            'remark': remark,
+            'forced': True,
+            'open_blocking_tasks': [b.get('id') for b in blockers],
+            'open_blocking_task_codes': [b.get('task_code') for b in blockers],
+        })
+    if not ok:
+        raise JourneyError('audit_failed', '强制完成旅程审计写入失败')
 
 
 def _transition(object_type: str, from_state: Any, action: str, target: str):
@@ -321,8 +365,14 @@ def complete_journey(
         data_source, journey_id: int, *,
         force: bool = False,
         remark: Optional[str] = None,
-        actor: str = 'system') -> Dict[str, Any]:
-    """完成旅程；离职旅程存在未完成阻断任务时拒绝（除非 ``force=True``）。"""
+        actor: str = 'system',
+        actor_permissions: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+    """完成旅程；存在未完成阻断任务时拒绝（除非 ``force=True``）。
+
+    ``force=True`` 必须校验权限码（``FORCE_PERMISSION``，内部 ``system:<service>``
+    调用除外）并写 audit_logs；outbox 事件 payload 记录 ``forced`` 与
+    ``open_blocking_tasks``（PTOM J4）。
+    """
     journey = _load_journey(data_source, journey_id)
     if journey is None:
         raise JourneyError('journey_not_found', '旅程不存在: %s' % journey_id)
@@ -330,6 +380,8 @@ def complete_journey(
         return {'journey_id': journey_id, 'status': 'completed', 'changed': False}
     if journey.get('status') == 'cancelled':
         raise JourneyError('journey_cancelled', '已取消的旅程不能完成')
+    if force:
+        _assert_force_permission(actor, actor_permissions)
 
     # [PTOM J0] 边校验 + 声明守卫（blocking_tasks_clear）→ apply_state 统一 CAS 落库
     action = 'force_complete' if force else 'complete'
@@ -337,6 +389,9 @@ def complete_journey(
                              'completed')
     blockers = open_blocking_tasks(data_source, journey_id)
     _run_guards(data_source, 'journey', transition, action, journey_id, journey)
+    if force:
+        _write_force_audit(data_source, journey, actor=actor, remark=remark,
+                           blockers=blockers)
     now = now_iso()
     extra: Dict[str, Any] = {'completed_at': now, 'updated_by': actor}
     if remark is not None:
@@ -352,7 +407,52 @@ def complete_journey(
         'process_instance_id': journey.get('process_instance_id'),
         'subject_party_id': journey.get('subject_party_id'),
         'forced': bool(force and blockers),
+        'forced_by': actor if force else None,
+        'remark': remark,
         'open_blocking_tasks': [b.get('id') for b in blockers] if force else [],
     }, '%s:%s' % (journey_id, 'forced' if force else 'normal'))
 
     return {'journey_id': journey_id, 'status': 'completed', 'changed': True}
+
+
+def cancel_journey(
+        data_source, journey_id: int, *,
+        remark: Optional[str] = None,
+        actor: str = 'system') -> Dict[str, Any]:
+    """取消旅程并一并取消未完成清单项（幂等；不触发 ``journey.completed``）。"""
+    journey = _load_journey(data_source, journey_id)
+    if journey is None:
+        raise JourneyError('journey_not_found', '旅程不存在: %s' % journey_id)
+    if journey.get('status') == 'cancelled':
+        return {'journey_id': journey_id, 'status': 'cancelled',
+                'changed': False, 'cancelled_task_ids': []}
+    if journey.get('status') == 'completed':
+        raise JourneyError('journey_completed', '已完成的旅程不能取消')
+
+    transition = _transition('journey', journey.get('status'), 'cancel',
+                             'cancelled')
+    _run_guards(data_source, 'journey', transition, 'cancel', journey_id, journey)
+    extra: Dict[str, Any] = {'updated_by': actor}
+    if remark is not None:
+        extra['remark'] = remark
+    apply_state(data_source, 'journey', JOURNEY_TABLE, 'cancel', journey_id,
+                extra_fields=extra, record=journey,
+                error_factory=_transition_error)
+
+    cancelled_task_ids: List[int] = []
+    tasks = _tenant_scoped_query(
+        data_source,
+        'SELECT * FROM journey_tasks WHERE journey_id = ? ORDER BY id ASC',
+        [journey_id], TASK_TABLE)
+    for task in tasks:
+        task_id = int(task['id'])
+        if task.get('status') not in OPEN_TASK_STATUSES:
+            continue
+        _transition('journey_task', task.get('status'), 'cancel', 'cancelled')
+        apply_state(data_source, 'journey_task', TASK_TABLE, 'cancel', task_id,
+                    extra_fields={'updated_by': actor}, record=task,
+                    error_factory=_transition_error)
+        cancelled_task_ids.append(task_id)
+
+    return {'journey_id': journey_id, 'status': 'cancelled', 'changed': True,
+            'cancelled_task_ids': cancelled_task_ids}

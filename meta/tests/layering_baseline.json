@@ -2646,6 +2646,7 @@
           "^qualification_recertification_service$",
           "^skill_service$",
           "^journey_service$",
+          "^journey_bridge$",
           "^process_instance_service$",
           "^headcount_check_service$",
           "^internal_opportunity_service$",

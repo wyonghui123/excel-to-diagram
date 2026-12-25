@@ -196,6 +196,11 @@ def transition_state(
         raise ProcessStateError('failed_step_required',
                                 '进入 failed 必须记录失败步骤')
 
+    # [PTOM J4] 流程终态落库前先过旅程阻断闸门（enforce 下存在未完成阻断清单项则拒绝）
+    from meta.services.journey_bridge import (
+        on_process_state, preflight_process_state)
+    preflight_process_state(data_source, process_instance_id, target_state)
+
     now = now_iso()
     completed_at = now if target_state == 'completed' else None
     values = [target_state, now, remark, actor, now]
@@ -228,6 +233,14 @@ def transition_state(
         'is_retryable': bool(is_retryable),
         'effective_date': effective_date or instance.get('effective_date'),
     }, '%s:%s:%s' % (current, target_state, instance.get('process_no') or ''))
+
+    # [PTOM J4] 流程终态 → 旅程状态统一经 journey_bridge 同步（幂等，映射见 journey_bridge.yaml）
+    on_process_state(data_source, {
+        'process_instance_id': process_instance_id,
+        'process_no': instance.get('process_no'),
+        'from_state': current,
+        'to_state': target_state,
+    }, actor='system:process_instance_service')
 
     return {
         'process_instance_id': process_instance_id,

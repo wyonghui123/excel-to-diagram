@@ -108,8 +108,51 @@ CREATE TABLE IF NOT EXISTS journey_template_items (
 """
 
 
+#: 审计流水最小列子集（PTOM J4 force 完成审计用例按需创建；真实 DDL 见 generated_schema.sql）
+AUDIT_LOG_DDL = """
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id INTEGER,
+    object_type VARCHAR(100),
+    object_id VARCHAR(100),
+    action VARCHAR(100),
+    field_name VARCHAR(100),
+    old_value TEXT,
+    new_value TEXT,
+    user_id VARCHAR(100),
+    user_name VARCHAR(100),
+    ip_address VARCHAR(64),
+    user_agent VARCHAR(300),
+    created_at DATETIME,
+    trace_id VARCHAR(64),
+    transaction_id VARCHAR(100),
+    change_set_id VARCHAR(100),
+    reason_code VARCHAR(100),
+    agent_id VARCHAR(100),
+    agent_session_id VARCHAR(100),
+    tool_call_id VARCHAR(100),
+    agent_reasoning TEXT,
+    status VARCHAR(32),
+    error_message TEXT,
+    extra_data TEXT,
+    parent_object_type VARCHAR(100),
+    parent_object_id VARCHAR(100),
+    log_category VARCHAR(32),
+    log_level VARCHAR(16),
+    outcome VARCHAR(32),
+    retention_until DATETIME,
+    cascade_root_id VARCHAR(100),
+    cascade_root_action VARCHAR(64)
+);
+"""
+
+
 def create_flow_schema(conn) -> None:
     conn.executescript(FLOW_DDL)
+
+
+def create_audit_schema(conn) -> None:
+    conn.executescript(AUDIT_LOG_DDL)
 
 
 def create_journey_template_schema(conn) -> None:
