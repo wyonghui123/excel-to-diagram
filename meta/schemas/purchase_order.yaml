@@ -30,6 +30,125 @@
 
 id: purchase_order
 name: 采购订单
+
+# [DTBO-09 M5 2026-12-25] 采购订单守卫不变量登记（只登记身份/元数据，
+# 执行仍由 purchase_order_guard_service / purchase_order_guard_interceptor 完成）
+validation_guards:
+  - id: po_order_no_immutable
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_order_write
+    trigger: [before_update]
+    severity: error
+    message: "采购订单编号生成后不可修改"
+  - id: po_order_no_required
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_order_write
+    trigger: [before_create]
+    severity: error
+    message: "采购订单创建时必须生成订单编号"
+  - id: po_required_fields
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_order_write
+    trigger: [before_create, before_update]
+    severity: error
+    message: "采购订单必填抬头字段不得为空"
+  - id: po_document_type_required
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_order_write
+    trigger: [before_create, before_update]
+    severity: error
+    message: "采购订单必须指定合法单据类型"
+  - id: po_status_transition_invalid
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService._validate_status_transition
+    trigger: [before_update]
+    severity: error
+    message: "采购订单状态迁移必须符合声明状态机"
+  - id: po_approval_pending
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService._validate_status_transition
+    trigger: [before_update]
+    severity: error
+    message: "采购订单审批未通过不得确认"
+  - id: po_approval_not_approved
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService._validate_status_transition
+    trigger: [before_update]
+    severity: error
+    message: "采购订单审批状态须为 not_required 或 approved"
+  - id: po_consumed_by_vendor_invoice
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService._validate_status_transition
+    trigger: [before_update]
+    severity: error
+    message: "已被供应商发票消耗的采购订单不得回退状态"
+  - id: po_exchange_rate_date_required
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService._validate_exchange_rate
+    trigger: [before_create, before_update]
+    severity: error
+    message: "存在汇率折算时汇率日期必填"
+  - id: po_supplier_required
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService._require_vendor
+    trigger: [before_create, before_update]
+    severity: error
+    message: "采购订单必须指定供应商且存在供应商关系"
+  - id: po_purchase_org_required
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService._require_purchasing_org
+    trigger: [before_create, before_update]
+    severity: error
+    message: "采购组织必填且须具备采购职能"
+  - id: po_line_frozen_after_confirm
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_write
+    trigger: [before_update]
+    severity: error
+    message: "确认后采购订单行冻结字段不可修改"
+  - id: po_line_qty_positive
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_write
+    trigger: [before_create, before_update]
+    severity: error
+    message: "采购订单行数量必须大于 0"
+  - id: po_line_item_required
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_write
+    trigger: [before_create, before_update]
+    severity: error
+    message: "采购订单行必须指定物料或描述"
+  - id: po_line_uom_required
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_write
+    trigger: [before_create, before_update]
+    severity: error
+    message: "采购订单行必须填写计量单位"
+  - id: po_line_has_active_allocation
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_delete
+    trigger: [before_delete]
+    severity: error
+    message: "存在生效分配的采购订单行不得删除"
+  - id: po_line_consumed_by_vendor_invoice
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_delete
+    trigger: [before_delete]
+    severity: error
+    message: "已被供应商发票消耗的采购订单行不得删除"
+  - id: po_interceptor_write_guard
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_interceptor:PurchaseOrderGuardInterceptor.before_action
+    trigger: [before_create, before_update, before_delete]
+    severity: error
+    message: "采购订单四对象写入前统一执行守卫校验"
+  - id: po_interceptor_after_recompute
+    type: guard_rule
+    handler: meta.services.purchase_order_guard_interceptor:PurchaseOrderGuardInterceptor.after_action
+    trigger: [after_create, after_update]
+    severity: error
+    message: "采购订单写入后重算金额 / 取价 / 取消级联"
+
 table_name: purchase_orders
 exchangeable: true
 description: 采购订单头（行见 purchase_order_line）

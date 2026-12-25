@@ -172,6 +172,19 @@ KIND_CONSUMERS: Dict[str, Dict[str, Any]] = {
             "meta/tests/declaration/test_doc_effect_declarations.py",
         ],
     },
+    # [DTBO-09 M5 2026-12-25] validation_guards 登记（执行仍由既有 guard 代码完成）
+    "guard": {
+        "consumers": [
+            {"module": "meta/core/yaml_loader.py",
+             "symbol": "parse_validation_guards"},
+            {"module": "meta/tools/domain_tx_bo_gate.py",
+             "symbol": "_check_dtbo09"},
+        ],
+        "tests": [
+            "meta/tests/declaration/test_validation_guards_registry.py",
+            "meta/tests/architecture/test_domain_rule_id_guards.py",
+        ],
+    },
 }
 
 #: numbering 统一执行点：直写 number_sequences 的白名单模块

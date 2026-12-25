@@ -10,9 +10,9 @@
     ]
   },
   "summary": {
-    "total": 1709,
+    "total": 1754,
     "status": {
-      "enforced": 1599,
+      "enforced": 1644,
       "declared_only": 7,
       "untested": 0,
       "bypassable": 103
@@ -126,6 +126,24 @@
       "tests": [
         "meta/tests/service/posting/test_posting_primitives.py",
         "meta/tests/declaration/test_doc_effect_declarations.py"
+      ],
+      "consumer_ok": true,
+      "test_ok": true
+    },
+    "guard": {
+      "consumers": [
+        {
+          "module": "meta/core/yaml_loader.py",
+          "symbol": "parse_validation_guards"
+        },
+        {
+          "module": "meta/tools/domain_tx_bo_gate.py",
+          "symbol": "_check_dtbo09"
+        }
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "consumer_ok": true,
       "test_ok": true
@@ -261,6 +279,15 @@
       "total": 17,
       "status": {
         "enforced": 17,
+        "declared_only": 0,
+        "untested": 0,
+        "bypassable": 0
+      }
+    },
+    "guard": {
+      "total": 45,
+      "status": {
+        "enforced": 45,
         "declared_only": 0,
         "untested": 0,
         "bypassable": 0
@@ -8116,6 +8143,42 @@
       "status": "enforced"
     },
     {
+      "id": "inventory_adjustment:guard:adjustment_header_status_machine",
+      "object_id": "inventory_adjustment",
+      "kind": "guard",
+      "schema": "inventory_adjustment.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_adjustment:guard:adjustment_header_creation_type",
+      "object_id": "inventory_adjustment",
+      "kind": "guard",
+      "schema": "inventory_adjustment.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_adjustment:guard:adjustment_line_draft_only",
+      "object_id": "inventory_adjustment",
+      "kind": "guard",
+      "schema": "inventory_adjustment.yaml",
+      "path": "validation_guards[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_adjustment:guard:adjustment_line_derived_fields",
+      "object_id": "inventory_adjustment",
+      "kind": "guard",
+      "schema": "inventory_adjustment.yaml",
+      "path": "validation_guards[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "inventory_adjustment:numbering:adj",
       "object_id": "inventory_adjustment",
       "kind": "numbering",
@@ -8247,6 +8310,42 @@
       "kind": "doc_effect",
       "schema": "inventory_count.yaml",
       "path": "doc_effect",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_count:guard:count_header_status_machine",
+      "object_id": "inventory_count",
+      "kind": "guard",
+      "schema": "inventory_count.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_count:guard:count_header_creation_snapshot",
+      "object_id": "inventory_count",
+      "kind": "guard",
+      "schema": "inventory_count.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_count:guard:count_line_draft_only",
+      "object_id": "inventory_count",
+      "kind": "guard",
+      "schema": "inventory_count.yaml",
+      "path": "validation_guards[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_count:guard:count_line_variance_derived",
+      "object_id": "inventory_count",
+      "kind": "guard",
+      "schema": "inventory_count.yaml",
+      "path": "validation_guards[3]",
       "enabled": true,
       "status": "enforced"
     },
@@ -8418,6 +8517,51 @@
       "kind": "doc_effect",
       "schema": "inventory_issue.yaml",
       "path": "doc_effect",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_issue:guard:issue_negative_stock_blocked",
+      "object_id": "inventory_issue",
+      "kind": "guard",
+      "schema": "inventory_issue.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_issue:guard:issue_entry_normalized",
+      "object_id": "inventory_issue",
+      "kind": "guard",
+      "schema": "inventory_issue.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_issue:guard:issue_batch_resolved",
+      "object_id": "inventory_issue",
+      "kind": "guard",
+      "schema": "inventory_issue.yaml",
+      "path": "validation_guards[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_issue:guard:issue_consignment_site_action",
+      "object_id": "inventory_issue",
+      "kind": "guard",
+      "schema": "inventory_issue.yaml",
+      "path": "validation_guards[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "inventory_issue:guard:issue_segment_type",
+      "object_id": "inventory_issue",
+      "kind": "guard",
+      "schema": "inventory_issue.yaml",
+      "path": "validation_guards[4]",
       "enabled": true,
       "status": "enforced"
     },
@@ -12062,6 +12206,177 @@
       "status": "enforced"
     },
     {
+      "id": "purchase_order:guard:po_order_no_immutable",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_purchase_org_required",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[10]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_line_frozen_after_confirm",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[11]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_line_qty_positive",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[12]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_line_item_required",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[13]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_line_uom_required",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[14]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_line_has_active_allocation",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[15]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_line_consumed_by_vendor_invoice",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[16]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_interceptor_write_guard",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[17]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_interceptor_after_recompute",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[18]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_order_no_required",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_required_fields",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_document_type_required",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_status_transition_invalid",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_approval_pending",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_approval_not_approved",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[6]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_consumed_by_vendor_invoice",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[7]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_exchange_rate_date_required",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[8]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "purchase_order:guard:po_supplier_required",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[9]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
       "id": "purchase_order:numbering:po_std",
       "object_id": "purchase_order",
       "kind": "numbering",
@@ -13695,6 +14010,123 @@
       "kind": "deletion",
       "schema": "sales_order.yaml",
       "path": "deletion_policy",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_order:guard:w0_r1_order_no_immutable",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_order:guard:w0_r11_line_rounding_before_sum",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[10]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_order:guard:w0_r12_amount_service_snapshot",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[11]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_order:guard:w0_r13_exchange_rate_date_required",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[12]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_order:guard:w0_r2_qty_positive",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_order:guard:w0_r3_return_amount_sign",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[2]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_order:guard:w0_r4_document_type_scope",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[3]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_order:guard:w0_r5_line_type_scope",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[4]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_order:guard:w0_r6_line_item_description_uom",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[5]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_order:guard:w0_r7_header_totals_equal_lines",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[6]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_order:guard:w0_r8_draft_only_mutations",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[7]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_order:guard:w0_r9_confirmed_exchange_rate_frozen",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[8]",
+      "enabled": true,
+      "status": "enforced"
+    },
+    {
+      "id": "sales_order:guard:w0_r10_sales_org_function",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[9]",
       "enabled": true,
       "status": "enforced"
     },

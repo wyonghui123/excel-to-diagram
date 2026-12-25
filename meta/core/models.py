@@ -1309,6 +1309,22 @@ class MetaRevisionPolicy:
 
 
 @dataclass
+class ValidationGuardDef:
+    """[DTBO-09 M5 2026-12-25] 业务不变量守卫登记条目。
+
+    只登记身份 / 元数据（handler 指向既有 guard/interceptor 可调用对象），
+    不改变执行方式；执行仍由 handler 实际代码完成。
+    """
+    id: str = ""
+    type: str = "guard_rule"
+    handler: str = ""
+    trigger: List[str] = field(default_factory=list)
+    severity: str = "error"
+    message: str = ""
+    previous_ids: List[str] = field(default_factory=list)
+
+
+@dataclass
 class MetaObject:
     """元数据对象"""
     id: str
@@ -1531,6 +1547,8 @@ class MetaObject:
     # [C5 2026-11-21] 对象级守卫声明（declarative_guard_interceptor 读取）：
     # [{'name': ..., 'actions': [...], 'when': ..., 'params': {...}}]；默认空 = 行为不变。
     guards: List[Dict[str, Any]] = field(default_factory=list)
+    # [DTBO-09 M5 2026-12-25] 业务不变量守卫登记（只登记身份/元数据，执行不变）。
+    validation_guards: List[ValidationGuardDef] = field(default_factory=list)
     # [C9 2026-11-21] 对象级按钮声明：{action_id: {label/icon/type/permission/
     #   action/endpoint/method/visible_when}}；ui_detail_derivation 消费。
     ui_actions: Dict[str, Any] = field(default_factory=dict)

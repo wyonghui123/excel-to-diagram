@@ -187,6 +187,28 @@ def test_collect_entries_skips_anchor_policy():
     entries = collect_rule_entries(docs)
     assert [e.slug for e in entries] == ['real_rule']
 
+
+def test_guard_kind_collects_validation_guards():
+    """[DTBO-09 M5] validation_guards 进入受控 kind=guard，ID = <object>:guard:<slug>。"""
+    docs = [
+        _doc('synthetic_guard', validation_guards=[
+            {'id': 'qty_positive', 'type': 'guard_rule',
+             'handler': 'meta.services.demo_guard_service:DemoGuardService.check',
+             'trigger': ['before_create'], 'severity': 'error',
+             'message': 'qty > 0'},
+        ]),
+    ]
+    assert 'guard' in RULE_KINDS
+    entries = collect_rule_entries(docs)
+    assert [(e.kind, e.full_id, e.path) for e in entries] == [
+        ('guard', 'synthetic_guard:guard:qty_positive', 'validation_guards[0]'),
+    ]
+    bad = [_doc('synthetic_guard', validation_guards=[
+        {'id': 'Bad-Slug', 'handler': 'm:f', 'trigger': ['before_create']},
+    ])]
+    violations, _ = lint_rule_ids(bad, check_snapshot=False)
+    assert any('slug 非法' in v[2] for v in violations), violations
+
 # --- P2 PG 兼容（批 55 lite）: 仅默认租户上下文（无平台种子克隆）---
 import pytest as _p2_pytest
 

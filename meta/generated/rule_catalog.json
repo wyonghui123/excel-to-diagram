@@ -8,8 +8,8 @@
     "snapshot": "meta/schemas/.rule_ids_snapshot.json"
   },
   "summary": {
-    "total": 1709,
-    "catalog_digest": "9540950166ad4166071ee306468b846e9673e09ddd8796998d9a7beb0dfba5ce",
+    "total": 1754,
+    "catalog_digest": "f8a2d9624394dad31162c603906c44f18961d00f837487e5efccee6cf8dab773",
     "by_kind": {
       "action": 280,
       "approval": 31,
@@ -17,6 +17,7 @@
       "default": 2,
       "deletion": 514,
       "doc_effect": 17,
+      "guard": 45,
       "numbering": 56,
       "state_field_policy": 291,
       "state_transition": 492,
@@ -26,21 +27,21 @@
     "by_domain": {
       "finance": 80,
       "hcm": 249,
-      "inventory": 198,
+      "inventory": 211,
       "manufacturing": 60,
       "other": 770,
       "platform": 63,
-      "procurement": 133,
+      "procurement": 152,
       "retail": 57,
-      "sales": 99
+      "sales": 112
     },
     "by_status": {
       "bypassable": 103,
       "declared_only": 7,
-      "enforced": 1599
+      "enforced": 1644
     },
     "by_layer": {
-      "L1_platform_schema": 1709
+      "L1_platform_schema": 1754
     }
   },
   "rules": [
@@ -21441,6 +21442,155 @@
       }
     },
     {
+      "id": "inventory_adjustment:guard:adjustment_header_creation_type",
+      "object_id": "inventory_adjustment",
+      "kind": "guard",
+      "schema": "inventory_adjustment.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "156b35d341738657bd93612841126f2f5f6f4eb4c3641a7c7160d665790bb77a",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.inventory_adjustment_guard_interceptor:InventoryAdjustmentGuardInterceptor._guard_header",
+        "trigger": [
+          "before_create"
+        ],
+        "severity": "error",
+        "message": "调整单创建类型白名单与取号由服务派生"
+      },
+      "consumers": [
+        "meta.services.inventory_adjustment_guard_interceptor:InventoryAdjustmentGuardInterceptor._guard_header",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "inventory_adjustment:guard:adjustment_header_status_machine",
+      "object_id": "inventory_adjustment",
+      "kind": "guard",
+      "schema": "inventory_adjustment.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "48e91aaae96d1ed874bfc103ef467ebbd9039fc87367c72af56fe6ce7dcf39ed",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.inventory_adjustment_guard_interceptor:InventoryAdjustmentGuardInterceptor._guard_header",
+        "trigger": [
+          "before_create",
+          "before_update",
+          "before_delete"
+        ],
+        "severity": "error",
+        "message": "调整单状态迁移仅允许 release/post/reverse/cancel 且按服务动作执行"
+      },
+      "consumers": [
+        "meta.services.inventory_adjustment_guard_interceptor:InventoryAdjustmentGuardInterceptor._guard_header",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "inventory_adjustment:guard:adjustment_line_derived_fields",
+      "object_id": "inventory_adjustment",
+      "kind": "guard",
+      "schema": "inventory_adjustment.yaml",
+      "path": "validation_guards[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "21d69b12072e1f05b294c92c7ea313a896c57f57814991b863a28866c8c9485f",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.inventory_adjustment_guard_interceptor:InventoryAdjustmentGuardInterceptor._guard_line",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "调整行单位与出入库存状态由服务归一化回填"
+      },
+      "consumers": [
+        "meta.services.inventory_adjustment_guard_interceptor:InventoryAdjustmentGuardInterceptor._guard_line",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "inventory_adjustment:guard:adjustment_line_draft_only",
+      "object_id": "inventory_adjustment",
+      "kind": "guard",
+      "schema": "inventory_adjustment.yaml",
+      "path": "validation_guards[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "5eae491ca6851ab4f7b0b8389a35953f2dcc98f7890ae0e6a227a1e091b51bda",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.inventory_adjustment_guard_interceptor:InventoryAdjustmentGuardInterceptor._guard_line",
+        "trigger": [
+          "before_create",
+          "before_update",
+          "before_delete"
+        ],
+        "severity": "error",
+        "message": "调整行仅草稿可编辑/删除，行号与状态对由服务派生"
+      },
+      "consumers": [
+        "meta.services.inventory_adjustment_guard_interceptor:InventoryAdjustmentGuardInterceptor._guard_line",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
       "id": "inventory_adjustment:numbering:adj",
       "object_id": "inventory_adjustment",
       "kind": "numbering",
@@ -21952,6 +22102,155 @@
       "tests": [
         "meta/tests/service/posting/test_posting_primitives.py",
         "meta/tests/declaration/test_doc_effect_declarations.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "inventory_count:guard:count_header_creation_snapshot",
+      "object_id": "inventory_count",
+      "kind": "guard",
+      "schema": "inventory_count.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9f4fade57d35868a353af8e6e0e26ac1086b66dc18e9976df04f316fd731e43d",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.inventory_count_guard_interceptor:InventoryCountGuardInterceptor._guard_header",
+        "trigger": [
+          "before_create"
+        ],
+        "severity": "error",
+        "message": "盘点单创建快照口径与取号由服务派生，删除前释放挂起"
+      },
+      "consumers": [
+        "meta.services.inventory_count_guard_interceptor:InventoryCountGuardInterceptor._guard_header",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "inventory_count:guard:count_header_status_machine",
+      "object_id": "inventory_count",
+      "kind": "guard",
+      "schema": "inventory_count.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "617b3374827d27a639f646280a9df3568fa4a9b97d4b1b394663d97368fc1968",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.inventory_count_guard_interceptor:InventoryCountGuardInterceptor._guard_header",
+        "trigger": [
+          "before_create",
+          "before_update",
+          "before_delete"
+        ],
+        "severity": "error",
+        "message": "盘点单状态迁移仅允许 start/submit/approve/post/cancel 且按服务动作执行"
+      },
+      "consumers": [
+        "meta.services.inventory_count_guard_interceptor:InventoryCountGuardInterceptor._guard_header",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "inventory_count:guard:count_line_draft_only",
+      "object_id": "inventory_count",
+      "kind": "guard",
+      "schema": "inventory_count.yaml",
+      "path": "validation_guards[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "01b54374216543f7afcb661847f297b9b25424164bc8019ed53e0716ad9bbf53",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.inventory_count_guard_interceptor:InventoryCountGuardInterceptor._guard_line",
+        "trigger": [
+          "before_create",
+          "before_update",
+          "before_delete"
+        ],
+        "severity": "error",
+        "message": "盘点行仅草稿可编辑/删除，删除前释放该行挂起"
+      },
+      "consumers": [
+        "meta.services.inventory_count_guard_interceptor:InventoryCountGuardInterceptor._guard_line",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "inventory_count:guard:count_line_variance_derived",
+      "object_id": "inventory_count",
+      "kind": "guard",
+      "schema": "inventory_count.yaml",
+      "path": "validation_guards[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ff5cc6e11a6b374aa05d083757472075ae91e38ea15e569077ebec65af4d463a",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.inventory_count_guard_interceptor:InventoryCountGuardInterceptor._guard_line",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "盘点行快照量、实盘量、差异量由服务派生"
+      },
+      "consumers": [
+        "meta.services.inventory_count_guard_interceptor:InventoryCountGuardInterceptor._guard_line",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "635be669",
@@ -22638,6 +22937,191 @@
       "tests": [
         "meta/tests/service/posting/test_posting_primitives.py",
         "meta/tests/declaration/test_doc_effect_declarations.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "inventory_issue:guard:issue_batch_resolved",
+      "object_id": "inventory_issue",
+      "kind": "guard",
+      "schema": "inventory_issue.yaml",
+      "path": "validation_guards[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "7a5b93edf163c23953caf4844ce6dd6148409eee12538018d88d2f0cd5a4774a",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.inventory_guard_service:InventoryGuardService.resolve_batch",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "启用批次管理的库存事务须解析到合法批次"
+      },
+      "consumers": [
+        "meta.services.inventory_guard_service:InventoryGuardService.resolve_batch",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "inventory_issue:guard:issue_consignment_site_action",
+      "object_id": "inventory_issue",
+      "kind": "guard",
+      "schema": "inventory_issue.yaml",
+      "path": "validation_guards[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "1f50ef0c316ac2cdddde0d53ec6bbbf6dcf162d544982b395da8d1375230d2fb",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.inventory_guard_service:InventoryGuardService._assert_consignment_site_action",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "寄售直接消耗仅允许供应商寄售段单边出库且须携带所有权方"
+      },
+      "consumers": [
+        "meta.services.inventory_guard_service:InventoryGuardService._assert_consignment_site_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "inventory_issue:guard:issue_entry_normalized",
+      "object_id": "inventory_issue",
+      "kind": "guard",
+      "schema": "inventory_issue.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "2d1ccfda96aa8711f8ecfdd68cdc90070ddcd69373312c8e487ac478b9dc48a4",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.inventory_guard_service:InventoryGuardService.normalize_entry",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "库存事务入参须按组织 / 地点 / 批次 / 单位归一"
+      },
+      "consumers": [
+        "meta.services.inventory_guard_service:InventoryGuardService.normalize_entry",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "inventory_issue:guard:issue_negative_stock_blocked",
+      "object_id": "inventory_issue",
+      "kind": "guard",
+      "schema": "inventory_issue.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "36ded38676cacc2642bb3ac79689103bef3be882ee92257043fa4ef36b0f5d56",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.inventory_guard_service:InventoryGuardService.check_negative",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "出账后库存将为负且未允许负库存时禁止过账"
+      },
+      "consumers": [
+        "meta.services.inventory_guard_service:InventoryGuardService.check_negative",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "635be669",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 冲销档位与转单规则单源 M2（DTBO-05/06）"
+      }
+    },
+    {
+      "id": "inventory_issue:guard:issue_segment_type",
+      "object_id": "inventory_issue",
+      "kind": "guard",
+      "schema": "inventory_issue.yaml",
+      "path": "validation_guards[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "inventory",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b28142ff50670fd6e5bff1c9061d3b236b56a70d15d02f42fdca41ead9aec9cf",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.inventory_guard_service:InventoryGuardService._assert_segment_type",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "库存段落类型必须与库存事务类型匹配"
+      },
+      "consumers": [
+        "meta.services.inventory_guard_service:InventoryGuardService._assert_segment_type",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "635be669",
@@ -36071,6 +36555,701 @@
       }
     },
     {
+      "id": "purchase_order:guard:po_approval_not_approved",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[6]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "3afec9343f35772d4e9b044b2edead1587f4aff6ac36248d54554cd72489ee4b",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService._validate_status_transition",
+        "trigger": [
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "采购订单审批状态须为 not_required 或 approved"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService._validate_status_transition",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_approval_pending",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "e3ca56533533bb4839a12841e6ab921de249235d659b51e4150919eedd436646",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService._validate_status_transition",
+        "trigger": [
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "采购订单审批未通过不得确认"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService._validate_status_transition",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_consumed_by_vendor_invoice",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[7]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "615aec690407255486434806937de94d1d055d05872c56be6eeb70df017d7d12",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService._validate_status_transition",
+        "trigger": [
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "已被供应商发票消耗的采购订单不得回退状态"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService._validate_status_transition",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_document_type_required",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "732ba3845c24eb63f285b3090b69909800ec38d4533c00292c905edccbed5f57",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_order_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "采购订单必须指定合法单据类型"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_order_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_exchange_rate_date_required",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[8]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "fa5dad41daecbf47ac554f257163b4c2bae5684e999ff44f1c8c8bd9696e1d47",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService._validate_exchange_rate",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "存在汇率折算时汇率日期必填"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService._validate_exchange_rate",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_interceptor_after_recompute",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[18]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "7a4ea228362a6e996da1c987b670ac75b2892d6fa51e0ac2a5fc58e8dad4d7b7",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_interceptor:PurchaseOrderGuardInterceptor.after_action",
+        "trigger": [
+          "after_create",
+          "after_update"
+        ],
+        "severity": "error",
+        "message": "采购订单写入后重算金额 / 取价 / 取消级联"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_interceptor:PurchaseOrderGuardInterceptor.after_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_interceptor_write_guard",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[17]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "140066269b577321245638e28185818f8ae5f41c2ceb97c5855f145f436cd16a",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_interceptor:PurchaseOrderGuardInterceptor.before_action",
+        "trigger": [
+          "before_create",
+          "before_update",
+          "before_delete"
+        ],
+        "severity": "error",
+        "message": "采购订单四对象写入前统一执行守卫校验"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_interceptor:PurchaseOrderGuardInterceptor.before_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_line_consumed_by_vendor_invoice",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[16]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "6479d2cffaedd7ff65cb8348e89c25b0b0dfb4bd93173c1a0be863aaba82b878",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_delete",
+        "trigger": [
+          "before_delete"
+        ],
+        "severity": "error",
+        "message": "已被供应商发票消耗的采购订单行不得删除"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_delete",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_line_frozen_after_confirm",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[11]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "3a0138500aa28e6bd03eded8cad5989deec145ca71df002166d0c8fa48fec616",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_write",
+        "trigger": [
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "确认后采购订单行冻结字段不可修改"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_line_has_active_allocation",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[15]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "e8bc7e0968dee045e699c19f43a186a739c959f68793c5c0fd3f3680d40829bb",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_delete",
+        "trigger": [
+          "before_delete"
+        ],
+        "severity": "error",
+        "message": "存在生效分配的采购订单行不得删除"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_delete",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_line_item_required",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[13]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "e356fbed7a4791c75223b97ae0fc951327a333ae6edcbfdafa83280092616c9b",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "采购订单行必须指定物料或描述"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_line_qty_positive",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[12]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "4a738181df3ae7a11467ac8f80dbd1a94a7379381af5f41821b51bebf957107f",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "采购订单行数量必须大于 0"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_line_uom_required",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[14]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "10c5e039b2f047f33faf51a8065b7c6bc122e650e274f842713529ecf90aa0c6",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "采购订单行必须填写计量单位"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_line_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_order_no_immutable",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "a0d4c82552ca7526fc0c57b48d85e2cf531e19fc7748fead82048969ab7cd177",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_order_write",
+        "trigger": [
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "采购订单编号生成后不可修改"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_order_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_order_no_required",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "ad7e1b96f33ab966215626adb4c7792785d5edae744e0257887559317acb4269",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_order_write",
+        "trigger": [
+          "before_create"
+        ],
+        "severity": "error",
+        "message": "采购订单创建时必须生成订单编号"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_order_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_purchase_org_required",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[10]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "543a00c1afa84933728f096c4b48511b302b5fdb392d8c37e7dd7e11a8420ed2",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService._require_purchasing_org",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "采购组织必填且须具备采购职能"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService._require_purchasing_org",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_required_fields",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b13e49847f84faa2d1205112cf66a9d4ed53bd5068c703f9a1d9e0d516b38f67",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_order_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "采购订单必填抬头字段不得为空"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService.validate_order_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_status_transition_invalid",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "5d6345de87a27911964e005bb08eeca7a27e69f58eb3301b36739cb96fbd7b18",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService._validate_status_transition",
+        "trigger": [
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "采购订单状态迁移必须符合声明状态机"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService._validate_status_transition",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
+      "id": "purchase_order:guard:po_supplier_required",
+      "object_id": "purchase_order",
+      "kind": "guard",
+      "schema": "purchase_order.yaml",
+      "path": "validation_guards[9]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "procurement",
+      "layer": "L1_platform_schema",
+      "fingerprint": "02233fa74ab4d793b746218c68f74bb522851bd8763bf04f3049f755c819b419",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.purchase_order_guard_service:PurchaseOrderGuardService._require_vendor",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "采购订单必须指定供应商且存在供应商关系"
+      },
+      "consumers": [
+        "meta.services.purchase_order_guard_service:PurchaseOrderGuardService._require_vendor",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "063d2f29",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): W6 identity convergence — canonical/alt migration + I3 unique index planner"
+      }
+    },
+    {
       "id": "purchase_order:numbering:po_std",
       "object_id": "purchase_order",
       "kind": "numbering",
@@ -42053,6 +43232,486 @@
       ],
       "tests": [
         "meta/tests/service/deletion/test_deletion_service.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "sales_order:guard:w0_r10_sales_org_function",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[9]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9607e76de3a76579ec468b38f441539ee286dd172e349bc1539580a8c9ff910c",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "sales_org_id 必须存在 org_functions.function_type='sales' 的行"
+      },
+      "consumers": [
+        "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "sales_order:guard:w0_r11_line_rounding_before_sum",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[10]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "95f9ea8177fe962c34bcd6b3c86c9ee3f92354a4f53ecb0a0be45d0a2485c5a2",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_order_guard_interceptor:SalesOrderGuardInterceptor.after_action",
+        "trigger": [
+          "after_create",
+          "after_update"
+        ],
+        "severity": "error",
+        "message": "行级先按币种精度舍入，再汇总"
+      },
+      "consumers": [
+        "meta.services.sales_order_guard_interceptor:SalesOrderGuardInterceptor.after_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "sales_order:guard:w0_r12_amount_service_snapshot",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[11]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "087304bf297103b1ad0d8b2863b2bab6766b6e99e07db0b370af164e8d8c8b71",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_order_guard_interceptor:SalesOrderGuardInterceptor.after_action",
+        "trigger": [
+          "after_create",
+          "after_update"
+        ],
+        "severity": "error",
+        "message": "金额由服务层计算并落快照，界面不提供自动定价"
+      },
+      "consumers": [
+        "meta.services.sales_order_guard_interceptor:SalesOrderGuardInterceptor.after_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "sales_order:guard:w0_r13_exchange_rate_date_required",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[12]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "162c8f4ec8f2784f78f0014f6c6ebe8c0a1fcfaabefb56f70275af46468b31c4",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "汇率折算快照：exchange_rate != 1 时 exchange_rate_date 必填（本币 rate=1 允许留空）"
+      },
+      "consumers": [
+        "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "sales_order:guard:w0_r1_order_no_immutable",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[0]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "b929d3c2436c4b796393600524e868d9c05b2cc752dc648cc5d8979af890fd86",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "订单编号生成后不可修改；取号失败不回退（允许跳号）"
+      },
+      "consumers": [
+        "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "sales_order:guard:w0_r2_qty_positive",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[1]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "9ebc8bd2bd081873f582cd55656d15e4b9c0c860917ad74a74c4f3302130acc8",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_line_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "订单行数量必须大于 0；方向由抬头单据类型决定"
+      },
+      "consumers": [
+        "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_line_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "sales_order:guard:w0_r3_return_amount_sign",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[2]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "c2aff2a5bd0c1efec4c8328359aac10d960c724eb08b17d5c39883eefd662788",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "退货单 net/tax/gross 必须为负；非退货单必须 >= 0"
+      },
+      "consumers": [
+        "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "sales_order:guard:w0_r4_document_type_scope",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[3]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "d976eb6062fe520d1d92fb4c7ee5d75a87a24ee7ecb05b7442458efbe9deeeee",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "document_type 必须 scope_bo='sales_order' + level='header'，行 line_type 必须 level='line'"
+      },
+      "consumers": [
+        "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "sales_order:guard:w0_r5_line_type_scope",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[4]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "92c148517a4fbd2c6aea543021a1ce4ee5581744849b82ce81a7bdf935dbe5d6",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_line_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "document_type.default_type_id 与行 line_type 必须同 scope_bo"
+      },
+      "consumers": [
+        "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_line_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "sales_order:guard:w0_r6_line_item_description_uom",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[5]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "eedcee49b7b2104f338ab7b3fac53ec0dcb3b534e008cb90efd1d56423b7f64f",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_line_write",
+        "trigger": [
+          "before_create",
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "行 item_id 为空时 description 必填；uom_id 恒必填"
+      },
+      "consumers": [
+        "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_line_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "sales_order:guard:w0_r7_header_totals_equal_lines",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[6]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "1fcf69ce5b3d9a3fae15c3e7ceecfed83499f7b2592c8da7658d5278dd86bdfd",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_order_guard_interceptor:SalesOrderGuardInterceptor.after_action",
+        "trigger": [
+          "after_create",
+          "after_update"
+        ],
+        "severity": "error",
+        "message": "抬头合计恒等于行合计（任一行变更后重算回写）"
+      },
+      "consumers": [
+        "meta.services.sales_order_guard_interceptor:SalesOrderGuardInterceptor.after_action",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "sales_order:guard:w0_r8_draft_only_mutations",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[7]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "66e4d88f9adf521122796aae9d65db13f447440ff04a387fe49553bfa73af4d0",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write",
+        "trigger": [
+          "before_update",
+          "before_delete"
+        ],
+        "severity": "error",
+        "message": "status != draft 后禁止删除行；禁止改 order_no / document_type_id / currency_id"
+      },
+      "consumers": [
+        "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
+      ],
+      "last_change": {
+        "commit": "47ec9e74",
+        "date": "2026-12-24",
+        "author": "Dev Agent (V061 staging)",
+        "subject": "feat(meta): 领域事务 BO 状态目录与状态常量单源 M1（DTBO-03/04）"
+      }
+    },
+    {
+      "id": "sales_order:guard:w0_r9_confirmed_exchange_rate_frozen",
+      "object_id": "sales_order",
+      "kind": "guard",
+      "schema": "sales_order.yaml",
+      "path": "validation_guards[8]",
+      "enabled": true,
+      "status": "enforced",
+      "domain": "sales",
+      "layer": "L1_platform_schema",
+      "fingerprint": "cc949bf4a04db6ed7b4a2fd92ef979277ba86ca52f8a2e917d1da15013e4691f",
+      "summary": {
+        "type": "guard_rule",
+        "handler": "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write",
+        "trigger": [
+          "before_update"
+        ],
+        "severity": "error",
+        "message": "确认时冻结 exchange_rate / exchange_rate_type / exchange_rate_date / tax_rate_percent / unit_price"
+      },
+      "consumers": [
+        "meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write",
+        "meta/core/yaml_loader.py:parse_validation_guards",
+        "meta/tools/domain_tx_bo_gate.py:_check_dtbo09"
+      ],
+      "tests": [
+        "meta/tests/declaration/test_validation_guards_registry.py",
+        "meta/tests/architecture/test_domain_rule_id_guards.py"
       ],
       "last_change": {
         "commit": "47ec9e74",

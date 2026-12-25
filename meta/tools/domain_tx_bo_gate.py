@@ -19,6 +19,7 @@ import argparse
 import ast
 import datetime as _dt
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -42,10 +43,9 @@ BASELINE_REL = 'meta/config/domain_tx_bo_baselines.yaml'
 RULES: Tuple[str, ...] = tuple('DTBO-%02d' % index for index in range(1, 13))
 IMPLEMENTED = frozenset({
     'DTBO-01', 'DTBO-02', 'DTBO-03', 'DTBO-04', 'DTBO-05', 'DTBO-06',
-    'DTBO-07', 'DTBO-08', 'DTBO-11', 'DTBO-12',
+    'DTBO-07', 'DTBO-08', 'DTBO-09', 'DTBO-11', 'DTBO-12',
 })
 DEFERRED_BATCH = {
-    'DTBO-09': 'M5',
     'DTBO-10': 'M6',
 }
 KERNEL_API = frozenset({
@@ -146,7 +146,8 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
             ('approval', 'decision_exemptions'),
             ('pipeline', 'pending_services'),
             ('pipeline', 'migrated_services'),
-            ('confirmation', 'legacy_services')):
+            ('confirmation', 'legacy_services'),
+            ('guards', 'modules_baseline')):
         block = data.get(section)
         if block is None:
             continue
@@ -1683,6 +1684,368 @@ def _check_dtbo11(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
     return issues
 
 
+GUARD_MODULE_PATTERNS = ('*guard*.py', '*interceptor*.py')
+GUARD_HANDLER_RE = re.compile(
+    r'^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*'
+    r':[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$')
+
+
+def scan_guard_modules(root: Path) -> List[str]:
+    """扫描 meta/services 下 guard/interceptor 模块（相对路径，排序）。"""
+    services = root / 'meta' / 'services'
+    found = set()
+    if not services.is_dir():
+        return []
+    for pattern in GUARD_MODULE_PATTERNS:
+        for path in services.rglob(pattern):
+            if path.is_file():
+                found.add(path.relative_to(root).as_posix())
+    return sorted(found)
+
+
+def _module_file(root: Path, module: str) -> Optional[Path]:
+    parts = [part for part in str(module or '').split('.') if part]
+    if not parts:
+        return None
+    candidate = root.joinpath(*parts).with_suffix('.py')
+    if candidate.is_file():
+        return candidate
+    package = root.joinpath(*parts) / '__init__.py'
+    return package if package.is_file() else None
+
+
+def resolve_guard_handler(root: Path, handler: Any) -> Tuple[bool, str]:
+    """校验 handler（module:callable[.method]）可静态解析；返回 (ok, module)。"""
+    text = str(handler or '').strip()
+    match = GUARD_HANDLER_RE.match(text)
+    if not match:
+        return False, ''
+    module, symbol = text.split(':', 1)
+    path = _module_file(root, module)
+    if path is None:
+        return False, module
+    tree = _parse_python(path)
+    if tree is None:
+        return False, module
+    parts = [part for part in symbol.split('.') if part]
+    scope = tree.body
+    for index, part in enumerate(parts):
+        node = next((
+            item for item in scope
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            and item.name == part), None)
+        if node is None:
+            return False, module
+        if index == len(parts) - 1:
+            return True, module
+        if not isinstance(node, ast.ClassDef):
+            return False, module
+        scope = node.body
+    return False, module
+
+
+def _literal_value(node: ast.AST) -> Any:
+    try:
+        return ast.literal_eval(node)
+    except Exception:  # noqa: BLE001 - 非字面量按未知规则表处理
+        return None
+
+
+def _is_rule_constant(name: str, value: Any) -> bool:
+    if (name == 'RULES' or name == 'RULE_ID'
+            or name.endswith(('_RULE', '_RULES', '_RULE_ID', '_RULE_IDS'))):
+        return True
+    return 'RULE' in name and isinstance(value, (dict, list, tuple, set))
+
+
+def _rule_constants(path: Path) -> List[Tuple[str, Any]]:
+    """收集模块级规则常量 / 规则表（`*_RULE`、`*_RULES`、`*_RULE_ID` 或含 RULE 的表）。"""
+    tree = _parse_python(path)
+    if tree is None:
+        return []
+    result: List[Tuple[str, Any]] = []
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            names = [target.id for target in node.targets
+                     if isinstance(target, ast.Name)]
+            value = _literal_value(node.value)
+        elif (isinstance(node, ast.AnnAssign)
+              and isinstance(node.target, ast.Name) and node.value is not None):
+            names = [node.target.id]
+            value = _literal_value(node.value)
+        else:
+            continue
+        for name in names:
+            if _is_rule_constant(name, value):
+                result.append((name, value))
+    return result
+
+
+def _constant_candidates(value: Any) -> set:
+    """规则常量值中的 slug 候选（标量字符串 / 表内字符串键值）。"""
+    candidates: set = set()
+
+    def _walk(item: Any) -> None:
+        if isinstance(item, str):
+            text = item.strip()
+            if text:
+                candidates.add(text)
+        elif isinstance(item, dict):
+            for key, val in item.items():
+                _walk(key)
+                _walk(val)
+        elif isinstance(item, (list, tuple, set)):
+            for val in item:
+                _walk(val)
+
+    _walk(value)
+    return candidates
+
+
+def _config_baseline_growth_issues(root: Path, base: str,
+                                   cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """guards.modules_baseline 只减不增：相对 --base 新增即拒绝（初始化前无段不拦）。"""
+    if not base:
+        return []
+    outcome = runtime.run_command(
+        ['git', 'show', '%s:%s' % (base, CONFIG_REL)], root, timeout=30)
+    if outcome.get('returncode') != 0:
+        return []
+    try:
+        prior = runtime.load_yaml_text(outcome.get('stdout') or '')
+    except Exception:  # noqa: BLE001 - base 配置不可解析时不阻断当前校验
+        return []
+    if not isinstance(prior, dict):
+        return []
+    prior_guards = prior.get('guards')
+    if not isinstance(prior_guards, dict) or 'modules_baseline' not in prior_guards:
+        return []
+    prior_keys = set(_exempted_objects(prior, 'modules_baseline', section='guards'))
+    current_keys = set(_exempted_objects(cfg, 'modules_baseline', section='guards'))
+    added = sorted(current_keys - prior_keys)
+    if not added:
+        return []
+    return [runtime.make_issue(
+        'DTBO-09',
+        'guards.modules_baseline 只减不增：相对 %s 新增/扩大（%s）' % (
+            base, ','.join(added[:10])),
+        check_id='DTBO-09', reason='baseline_growth', file=CONFIG_REL,
+        field='guards.modules_baseline', object=','.join(added[:10]),
+        fix_hint='删除新增基线条目；改为在对象 YAML validation_guards 登记（handler 可解析）',
+        owner='platform-governance', spec_ref=SPEC_REF,
+        baseline_key=_baseline_key(
+            'DTBO-09', CONFIG_REL, 'guards.modules_baseline', 'growth'))]
+
+
+def _expected_guard_catalog_items(root: Path) -> Dict[str, Dict[str, Any]]:
+    """按 rule_catalog 同口径重算 guard 条目（仅 guard 子集，避免全量扫描开销）。"""
+    from meta.tools import rule_catalog as catalog_tool
+    from meta.tools import rule_execution_matrix as matrix_tool
+    docs = matrix_tool.load_tracked_schema_docs(root)
+    raw_by_label = {label: raw for label, raw in docs}
+    detail = matrix_tool._detail_kind('guard', root)
+    base_consumers = [
+        '%s:%s' % (item['module'], item['symbol'])
+        for item in detail.get('consumers', [])
+    ]
+    tests = list(detail.get('tests', []))
+    expected: Dict[str, Dict[str, Any]] = {}
+    for entry in catalog_tool.collect_rule_entries(docs):
+        if entry.kind != 'guard' or not entry.full_id:
+            continue
+        block = catalog_tool.resolve_block(raw_by_label.get(entry.label), entry.path)
+        consumers = list(base_consumers)
+        if isinstance(block, dict):
+            handler = str(block.get('handler') or '').strip()
+            if handler and handler not in consumers:
+                consumers.insert(0, handler)
+        expected[entry.full_id] = {
+            'fingerprint': catalog_tool.fingerprint_block(block),
+            'consumers': consumers,
+            'tests': tests,
+        }
+    return expected
+
+
+def _catalog_guard_issues(root: Path, declared: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """rule_catalog.json 重算必须包含当前全部 guard 条目且指纹/影响面一致。"""
+    issues: List[Dict[str, Any]] = []
+    try:
+        expected = _expected_guard_catalog_items(root)
+    except Exception as exc:  # noqa: BLE001 - 重算失败显式报 guard_not_in_catalog
+        if declared:
+            issues.append(runtime.make_issue(
+                'DTBO-09',
+                '重算 rule_catalog guard 条目失败：%s' % exc,
+                check_id='DTBO-09', reason='guard_not_in_catalog',
+                file='meta/generated/rule_catalog.json', field='rules',
+                fix_hint='修复 rule_catalog 重算（YAML/编目生成器）后重试',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-09', 'meta/generated/rule_catalog.json', 'rules', 'build')))
+        return issues
+    catalog_path = root / 'meta' / 'generated' / 'rule_catalog.json'
+    actual_guards: Optional[Dict[str, Dict[str, Any]]] = None
+    try:
+        actual_payload = json.loads(catalog_path.read_text(encoding='utf-8'))
+        actual_guards = {
+            str(item.get('id')): item for item in actual_payload.get('rules', [])
+            if item.get('kind') == 'guard' and item.get('id')
+        }
+    except (OSError, ValueError):
+        actual_guards = None
+    if actual_guards is None:
+        if declared or expected:
+            issues.append(runtime.make_issue(
+                'DTBO-09',
+                '缺少或无法解析 meta/generated/rule_catalog.json，guard 条目未入编目',
+                check_id='DTBO-09', reason='guard_not_in_catalog',
+                file='meta/generated/rule_catalog.json', field='rules',
+                fix_hint='执行 python -m meta.tools.rule_catalog --write',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-09', 'meta/generated/rule_catalog.json', 'rules', 'missing')))
+        return issues
+    for guard_id in sorted(expected):
+        if guard_id not in actual_guards:
+            issues.append(runtime.make_issue(
+                'DTBO-09',
+                'rule_catalog.json 缺少 guard 条目：%s' % guard_id,
+                check_id='DTBO-09', reason='guard_not_in_catalog',
+                file='meta/generated/rule_catalog.json', object=guard_id,
+                field='rules',
+                fix_hint='执行 python -m meta.tools.rule_catalog --write 重生编目',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-09', 'meta/generated/rule_catalog.json', guard_id, 'missing')))
+            continue
+        actual_item = actual_guards[guard_id]
+        for field_name in ('fingerprint', 'consumers', 'tests'):
+            if actual_item.get(field_name) != expected[guard_id][field_name]:
+                issues.append(runtime.make_issue(
+                    'DTBO-09',
+                    'rule_catalog.json guard 条目 %s 漂移：%s' % (
+                        guard_id, field_name),
+                    check_id='DTBO-09', reason='guard_not_in_catalog',
+                    file='meta/generated/rule_catalog.json', object=guard_id,
+                    field=field_name,
+                    fix_hint='执行 python -m meta.tools.rule_catalog --write 重生编目',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key(
+                        'DTBO-09', 'meta/generated/rule_catalog.json',
+                        guard_id, field_name)))
+    for guard_id in sorted(set(actual_guards) - set(expected)):
+        issues.append(runtime.make_issue(
+            'DTBO-09',
+            'rule_catalog.json 存在未声明的 guard 条目：%s' % guard_id,
+            check_id='DTBO-09', reason='guard_not_in_catalog',
+            file='meta/generated/rule_catalog.json', object=guard_id,
+            field='rules',
+            fix_hint='执行 python -m meta.tools.rule_catalog --write 重生编目',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key(
+                'DTBO-09', 'meta/generated/rule_catalog.json', guard_id, 'extra')))
+    return issues
+
+
+def _check_dtbo09(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool, base: str = 'HEAD') -> List[Dict[str, Any]]:
+    """DTBO-09：validation_guards handler 可解析 / 编目同步 / guard 模块进基线（只减）。"""
+    del today
+    issues: List[Dict[str, Any]] = []
+    declared: List[Dict[str, Any]] = []
+    for record in index.all():
+        raw = record.get('raw') if isinstance(record, dict) else None
+        if not isinstance(raw, dict):
+            continue
+        object_id = str(raw.get('id') or record.get('object_id') or '')
+        items = raw.get('validation_guards')
+        if not isinstance(items, list):
+            continue
+        schema_rel = str(record.get('label') or (
+            'meta/schemas/%s' % record.get('filename')))
+        for position, item in enumerate(items):
+            if not isinstance(item, dict):
+                continue
+            slug = str(item.get('id') or '').strip()
+            declared.append({
+                'object_id': object_id,
+                'schema': schema_rel,
+                'index': position,
+                'slug': slug,
+                'full_id': ('%s:guard:%s' % (object_id, slug)) if slug else '',
+                'handler': str(item.get('handler') or '').strip(),
+            })
+
+    handler_modules: set = set()
+    declared_slugs: Dict[str, set] = {}
+    for entry in declared:
+        ok, module = resolve_guard_handler(root, entry['handler'])
+        if not ok:
+            issues.append(runtime.make_issue(
+                'DTBO-09',
+                'validation_guards 条目 handler 无法解析：%s（%s）' % (
+                    entry['handler'] or '<empty>',
+                    entry['full_id'] or entry['schema']),
+                check_id='DTBO-09', reason='validation_guard_unresolved',
+                file=entry['schema'],
+                object=entry['full_id'] or entry['object_id'],
+                field='validation_guards[%d].handler' % entry['index'],
+                fix_hint='handler 必须形如 module:callable 且解析到现有函数/拦截器方法',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-09', entry['schema'],
+                    entry['full_id'] or entry['schema'], 'handler')))
+            continue
+        handler_modules.add(module)
+        declared_slugs.setdefault(module, set()).add(entry['slug'])
+
+    issues.extend(_catalog_guard_issues(root, declared))
+
+    modules = scan_guard_modules(root)
+    baseline = _exempted_objects(cfg, 'modules_baseline', section='guards')
+    matched: set = set()
+    for rel in modules:
+        module_name = rel[:-3].replace('/', '.')
+        in_baseline = rel in baseline
+        registered = module_name in handler_modules
+        if in_baseline:
+            matched.add(rel)
+        if not in_baseline and not registered:
+            issues.append(runtime.make_issue(
+                'DTBO-09',
+                '%s 为 guard/interceptor 模块，未在 validation_guards 登记且未进 guards.modules_baseline' % rel,
+                check_id='DTBO-09', reason='guard_module_unregistered',
+                file=rel, object=rel, field='guards.modules_baseline',
+                fix_hint='在对象 YAML validation_guards 登记守卫不变量，或登记 guards.modules_baseline（带审批字段，只减不增）',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-09', rel, rel, 'guard_module_unregistered')))
+            continue
+        if in_baseline:
+            continue
+        for constant_name, constant_value in _rule_constants(root / rel):
+            candidates = _constant_candidates(constant_value)
+            if candidates & declared_slugs.get(module_name, set()):
+                continue
+            issues.append(runtime.make_issue(
+                'DTBO-09',
+                '%s 模块级规则常量 %s 未映射到 validation_guards 条目' % (
+                    rel, constant_name),
+                check_id='DTBO-09', reason='guard_module_unregistered',
+                file=rel, object=rel, field=constant_name,
+                fix_hint='在对象 YAML validation_guards 登记对应 slug/handler，或将该模块登记 guards.modules_baseline',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-09', rel, module_name, 'const:' + constant_name)))
+
+    issues.extend(_stale_exemption_issues(
+        'DTBO-09', cfg, 'modules_baseline', matched,
+        strict=strict, section='guards'))
+    issues.extend(_config_baseline_growth_issues(root, base, cfg))
+    return issues
+
+
 _CHECKERS = {
     'DTBO-01': _check_dtbo01,
     'DTBO-02': _check_dtbo02,
@@ -1692,6 +2055,7 @@ _CHECKERS = {
     'DTBO-06': _check_dtbo06,
     'DTBO-07': _check_dtbo07,
     'DTBO-08': _check_dtbo08,
+    'DTBO-09': _check_dtbo09,
     'DTBO-11': _check_dtbo11,
     'DTBO-12': _check_dtbo12,
 }
@@ -1746,7 +2110,10 @@ def run_gate(
                     'reason': reason}
                 skipped_checks.append(rule_id)
             continue
-        raw_issues = _CHECKERS[rule_id](root, index, cfg, today, strict)
+        if rule_id == 'DTBO-09':
+            raw_issues = _check_dtbo09(root, index, cfg, today, strict, base=base)
+        else:
+            raw_issues = _CHECKERS[rule_id](root, index, cfg, today, strict)
         if changed_only:
             raw_issues = runtime.filter_changed(raw_issues, changed)
         flagged, matched = apply_baseline(raw_issues, entries_by_seg.get(rule_id, []))

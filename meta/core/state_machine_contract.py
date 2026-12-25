@@ -45,6 +45,49 @@ STRUCTURAL_REASONS = frozenset({
 
 TRANSITION_KINDS = ('state_transition',)
 
+#: [DTBO-09 M5 2026-12-25] validation_guards.trigger 词表唯一真源 = RuleTrigger 枚举
+def trigger_vocabulary() -> Tuple[str, ...]:
+    """返回守卫 trigger 受控词表（与运行期 RuleTrigger 同源，不另维护副本）。"""
+    from meta.core.models_enums import RuleTrigger
+    return tuple(item.value for item in RuleTrigger)
+
+
+def validate_trigger_list(raw: Any, *, object_id: str = '',
+                          path: str = 'validation_guards') -> List[StateIssue]:
+    """校验单条 validation_guards 的 trigger：非空字符串数组且全部落在词表内。"""
+    issues: List[StateIssue] = []
+    vocabulary = set(trigger_vocabulary())
+    if not isinstance(raw, (list, tuple)) or not raw:
+        issues.append(_issue(
+            object_id, path + '.trigger', 'invalid_guard_triggers',
+            'trigger 必须是非空字符串数组（允许：%s）' % '/'.join(sorted(vocabulary)),
+            rule_id='DTBO-09',
+            fix_hint='按受控词表填写 trigger，如 [before_create, before_update]'))
+        return issues
+    seen = set()
+    for item in raw:
+        value = item.strip() if isinstance(item, str) else ''
+        if not value:
+            issues.append(_issue(
+                object_id, path + '.trigger', 'invalid_guard_triggers',
+                'trigger 项必须是非空字符串', rule_id='DTBO-09',
+                fix_hint='修正 validation_guards.trigger 声明'))
+            continue
+        if value in seen:
+            issues.append(_issue(
+                object_id, path + '.trigger', 'invalid_guard_triggers',
+                'trigger 重复声明 %r' % value, rule_id='DTBO-09',
+                fix_hint='去除重复的 trigger'))
+            continue
+        seen.add(value)
+        if value not in vocabulary:
+            issues.append(_issue(
+                object_id, path + '.trigger', 'unknown_guard_trigger',
+                '未知 trigger %r（允许：%s）' % (value, '/'.join(sorted(vocabulary))),
+                rule_id='DTBO-09',
+                fix_hint='改用受控 trigger 词表值'))
+    return issues
+
 
 @dataclass(frozen=True)
 class StateIssue:

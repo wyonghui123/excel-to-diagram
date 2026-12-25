@@ -43,6 +43,7 @@ RULE_KINDS = frozenset({
     "action",
     "doc_effect",
     "validations",
+    "guard",
 })
 
 #: rules[] 的 type → kind；anchor_policy 属声明性伪规则，不参与 ID 体系
@@ -233,6 +234,20 @@ def collect_rule_entries(docs: Optional[Iterable] = None) -> List[RuleIdEntry]:
                     path="validations[%d]" % index,
                     object_id=object_id,
                     kind="validations",
+                    slug=str(item.get("id") or "").strip(),
+                    previous_ids=item.get("previous_ids", []),
+                ))
+
+        validation_guards = raw.get("validation_guards")
+        if isinstance(validation_guards, list):
+            for index, item in enumerate(validation_guards):
+                if not isinstance(item, dict):
+                    continue
+                entries.append(RuleIdEntry(
+                    label=label,
+                    path="validation_guards[%d]" % index,
+                    object_id=object_id,
+                    kind="guard",
                     slug=str(item.get("id") or "").strip(),
                     previous_ids=item.get("previous_ids", []),
                 ))

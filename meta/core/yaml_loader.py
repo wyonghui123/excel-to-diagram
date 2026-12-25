@@ -141,6 +141,7 @@ from meta.core.models import (
     MetaStateTransition,
     MetaStateDefinition,
     MetaStateFieldPolicy,
+    ValidationGuardDef,
     MetaMilestone,
     MetaTransition,
     MetaDocumentProfile,
@@ -4306,6 +4307,41 @@ def _parse_metric_definitions(object_type: str, raw: Any) -> List[Any]:
     return definitions
 
 
+def parse_validation_guards(raw: Any, object_id: str = "",
+                            source_file: str = "") -> List[ValidationGuardDef]:
+    """[DTBO-09 M5 2026-12-25] 解析顶层 validation_guards（只登记身份/元数据，不改执行）。"""
+    if raw in (None, ""):
+        return []
+    if not isinstance(raw, list):
+        raise ValueError(
+            "[DTBO-09] {0}: validation_guards 必须是列表（{1}）".format(
+                object_id, source_file or "?"))
+    from meta.core import state_machine_contract as _smc
+    guards: List[ValidationGuardDef] = []
+    for index, item in enumerate(raw):
+        where = "[DTBO-09] {0}: validation_guards[{1}]".format(object_id, index)
+        if not isinstance(item, dict):
+            raise ValueError(where + " 必须是映射")
+        trigger_issues = _smc.validate_trigger_list(
+            item.get("trigger"), object_id=object_id,
+            path="validation_guards[{0}]".format(index))
+        if trigger_issues:
+            raise ValueError("%s %s" % (
+                where, "；".join(issue.message for issue in trigger_issues)))
+        previous_ids = item.get("previous_ids")
+        guards.append(ValidationGuardDef(
+            id=str(item.get("id") or "").strip(),
+            type=str(item.get("type") or "guard_rule").strip(),
+            handler=str(item.get("handler") or "").strip(),
+            trigger=[str(value).strip() for value in (item.get("trigger") or [])],
+            severity=str(item.get("severity") or "error").strip(),
+            message=str(item.get("message") or "").strip(),
+            previous_ids=([str(value) for value in previous_ids]
+                          if isinstance(previous_ids, list) else []),
+        ))
+    return guards
+
+
 def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject:
     fields = [parse_field(f, included_from=f.get("included_from", "")) for f in data.get("fields", [])]
     relations = [parse_relation(r) for r in data.get("relations", [])]
@@ -4506,6 +4542,9 @@ def parse_meta_object(data: Dict[str, Any], source_file: str = "") -> MetaObject
         )
     # [C5 2026-11-21] 对象级守卫声明（declarative_guard_interceptor 读取）。
     obj.guards = _parse_guard_items(data.get("guards"), obj.id, source_file)
+    # [DTBO-09 M5 2026-12-25] 业务不变量守卫登记（只登记身份/元数据，执行不变）
+    obj.validation_guards = parse_validation_guards(
+        data.get("validation_guards"), obj.id, source_file)
     # [OMC-M0 2026-12-22] 对象级生命周期声明（legacy 对象只读/冻结/退场）
     _raw_lifecycle = data.get("lifecycle")
     obj.lifecycle = dict(_raw_lifecycle) if isinstance(_raw_lifecycle, dict) else {}
@@ -4918,7 +4957,7 @@ def ensure_crud_actions(obj: 'MetaObject') -> 'MetaObject':
 #   v3 pickle 反序列化实例缺该属性。
 # v5 (2026-12-24): 派生 value_help 依赖 reference_contract/location_domain 与
 #   config/location_domain.yaml；这些依赖变更（如 value_help_base_filter）须使缓存失效。
-_DIR_CACHE_VERSION = 5
+_DIR_CACHE_VERSION = 6
 
 
 def _dir_dependency_stamp() -> str:

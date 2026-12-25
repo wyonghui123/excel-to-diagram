@@ -82,7 +82,7 @@ GATE_STEPS: Tuple[GateStep, ...] = (
     # [DTBO 2026-12-24] 领域事务 BO 单一事实（M3 批次启用 DTBO-07；其余规则后续批次加入）
     GateStep('domain_tx_bo_gate',
              _py('-m', 'meta.tools.domain_tx_bo_gate', '--strict',
-                 '--check', 'DTBO-01,DTBO-02,DTBO-03,DTBO-04,DTBO-05,DTBO-06,DTBO-07,DTBO-08,DTBO-11,DTBO-12')),
+                 '--check', 'DTBO-01,DTBO-02,DTBO-03,DTBO-04,DTBO-05,DTBO-06,DTBO-07,DTBO-08,DTBO-09,DTBO-11,DTBO-12')),
 )
 
 

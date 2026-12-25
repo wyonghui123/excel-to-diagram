@@ -34,6 +34,88 @@
 id: sales_order
 name: 销售订单
 
+# [DTBO-09 M5 2026-12-25] 波次 0 业务不变量登记（W0-R1~R13 自头注释迁入；
+# 只登记身份/元数据，执行仍由 sales_order_guard_service / sales_order_guard_interceptor 完成）
+validation_guards:
+  - id: w0_r1_order_no_immutable
+    type: guard_rule
+    handler: meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write
+    trigger: [before_create, before_update]
+    severity: error
+    message: "订单编号生成后不可修改；取号失败不回退（允许跳号）"
+  - id: w0_r2_qty_positive
+    type: guard_rule
+    handler: meta.services.sales_order_guard_service:SalesOrderGuardService.validate_line_write
+    trigger: [before_create, before_update]
+    severity: error
+    message: "订单行数量必须大于 0；方向由抬头单据类型决定"
+  - id: w0_r3_return_amount_sign
+    type: guard_rule
+    handler: meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write
+    trigger: [before_create, before_update]
+    severity: error
+    message: "退货单 net/tax/gross 必须为负；非退货单必须 >= 0"
+  - id: w0_r4_document_type_scope
+    type: guard_rule
+    handler: meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write
+    trigger: [before_create, before_update]
+    severity: error
+    message: "document_type 必须 scope_bo='sales_order' + level='header'，行 line_type 必须 level='line'"
+  - id: w0_r5_line_type_scope
+    type: guard_rule
+    handler: meta.services.sales_order_guard_service:SalesOrderGuardService.validate_line_write
+    trigger: [before_create, before_update]
+    severity: error
+    message: "document_type.default_type_id 与行 line_type 必须同 scope_bo"
+  - id: w0_r6_line_item_description_uom
+    type: guard_rule
+    handler: meta.services.sales_order_guard_service:SalesOrderGuardService.validate_line_write
+    trigger: [before_create, before_update]
+    severity: error
+    message: "行 item_id 为空时 description 必填；uom_id 恒必填"
+  - id: w0_r7_header_totals_equal_lines
+    type: guard_rule
+    handler: meta.services.sales_order_guard_interceptor:SalesOrderGuardInterceptor.after_action
+    trigger: [after_create, after_update]
+    severity: error
+    message: "抬头合计恒等于行合计（任一行变更后重算回写）"
+  - id: w0_r8_draft_only_mutations
+    type: guard_rule
+    handler: meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write
+    trigger: [before_update, before_delete]
+    severity: error
+    message: "status != draft 后禁止删除行；禁止改 order_no / document_type_id / currency_id"
+  - id: w0_r9_confirmed_exchange_rate_frozen
+    type: guard_rule
+    handler: meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write
+    trigger: [before_update]
+    severity: error
+    message: "确认时冻结 exchange_rate / exchange_rate_type / exchange_rate_date / tax_rate_percent / unit_price"
+  - id: w0_r10_sales_org_function
+    type: guard_rule
+    handler: meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write
+    trigger: [before_create, before_update]
+    severity: error
+    message: "sales_org_id 必须存在 org_functions.function_type='sales' 的行"
+  - id: w0_r11_line_rounding_before_sum
+    type: guard_rule
+    handler: meta.services.sales_order_guard_interceptor:SalesOrderGuardInterceptor.after_action
+    trigger: [after_create, after_update]
+    severity: error
+    message: "行级先按币种精度舍入，再汇总"
+  - id: w0_r12_amount_service_snapshot
+    type: guard_rule
+    handler: meta.services.sales_order_guard_interceptor:SalesOrderGuardInterceptor.after_action
+    trigger: [after_create, after_update]
+    severity: error
+    message: "金额由服务层计算并落快照，界面不提供自动定价"
+  - id: w0_r13_exchange_rate_date_required
+    type: guard_rule
+    handler: meta.services.sales_order_guard_service:SalesOrderGuardService.validate_order_write
+    trigger: [before_create, before_update]
+    severity: error
+    message: "汇率折算快照：exchange_rate != 1 时 exchange_rate_date 必填（本币 rate=1 允许留空）"
+
 # 字段状态策略（B4）：草稿后锁定编号，提交/确认/关闭后锁定往来方/币种/金额等关键字段。
 state_field_policies:
   draft:

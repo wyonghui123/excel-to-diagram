@@ -121,6 +121,23 @@ CONSUMERS: Dict[str, Tuple[str, ...]] = {
         'meta.core.guard_registry',
         'meta.core.interceptors.declarative_guard_interceptor',
     ),
+    # ── [DTBO-09 M5 2026-12-25] validation_guards（业务不变量登记）──────
+    'bo.validation_guards': (
+        'meta.core.yaml_loader.parse_validation_guards',
+        'meta.core.rule_ids.collect_rule_entries',
+    ),
+    'validation_guard_item': (
+        'meta.core.yaml_loader.parse_validation_guards',
+    ),
+    'validation_guard_item.id': (
+        'meta.core.rule_ids.collect_rule_entries',
+    ),
+    'validation_guard_item.previous_ids': (
+        'meta.core.rule_ids.collect_rule_entries',
+    ),
+    'validation_guard_item.handler': (
+        'meta.tools.domain_tx_bo_gate._check_dtbo09',
+    ),
     'relation_item': (
         'meta.core.yaml_loader.parse_relation',
         'meta.core.schema_generator.SchemaGenerator._generate_foreign_key',

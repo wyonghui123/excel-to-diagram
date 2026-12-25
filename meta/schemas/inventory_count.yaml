@@ -20,6 +20,34 @@
 id: inventory_count
 name: 库存盘点单
 
+# [DTBO-09 M5 2026-12-25] 库存盘点单守卫不变量登记（只登记身份/元数据，
+# 执行仍由 inventory_count_guard_interceptor / InventoryCountService 完成）
+validation_guards:
+  - id: count_header_status_machine
+    type: guard_rule
+    handler: meta.services.inventory_count_guard_interceptor:InventoryCountGuardInterceptor._guard_header
+    trigger: [before_create, before_update, before_delete]
+    severity: error
+    message: "盘点单状态迁移仅允许 start/submit/approve/post/cancel 且按服务动作执行"
+  - id: count_header_creation_snapshot
+    type: guard_rule
+    handler: meta.services.inventory_count_guard_interceptor:InventoryCountGuardInterceptor._guard_header
+    trigger: [before_create]
+    severity: error
+    message: "盘点单创建快照口径与取号由服务派生，删除前释放挂起"
+  - id: count_line_draft_only
+    type: guard_rule
+    handler: meta.services.inventory_count_guard_interceptor:InventoryCountGuardInterceptor._guard_line
+    trigger: [before_create, before_update, before_delete]
+    severity: error
+    message: "盘点行仅草稿可编辑/删除，删除前释放该行挂起"
+  - id: count_line_variance_derived
+    type: guard_rule
+    handler: meta.services.inventory_count_guard_interceptor:InventoryCountGuardInterceptor._guard_line
+    trigger: [before_create, before_update]
+    severity: error
+    message: "盘点行快照量、实盘量、差异量由服务派生"
+
 # [S7.1 2026-11-06] 事实单据六件套声明（G13）；未核到盘点业务日期字段，留空。
 document:
   number_field: count_no

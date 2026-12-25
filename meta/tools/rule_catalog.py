@@ -40,7 +40,8 @@ GENERATED_BY = "meta/tools/rule_catalog.py"
 LAYER_PLATFORM = "L1_platform_schema"
 ENV_EXEMPT = "RULE_CHANGE_IMPACT_EXEMPT"
 
-_LIST_PATH_RE = re.compile(r"^(rules|actions|validations)\[(\d+)\]$")
+_LIST_PATH_RE = re.compile(
+    r"^(rules|actions|validations|validation_guards)\[(\d+)\]$")
 _SFP_PATH_RE = re.compile(r"^state_field_policies\[(.+)\]$")
 _SKIP_SUMMARY_KEYS = frozenset({"id", "previous_ids", "ui_hints"})
 
@@ -215,6 +216,11 @@ def build_catalog(root: Path = ROOT) -> Dict[str, Any]:
             "%s:%s" % (item["module"], item["symbol"])
             for item in detail.get("consumers", [])
         ]
+        # [DTBO-09 M5] guard 条目的 handler 即运行期消费者（module:symbol）
+        if entry.kind == "guard" and isinstance(block, dict):
+            handler = str(block.get("handler") or "").strip()
+            if handler and handler not in consumers:
+                consumers.insert(0, handler)
         matrix_rule = matrix_by_id.get(full_id, {})
         item: Dict[str, Any] = {
             "id": full_id,

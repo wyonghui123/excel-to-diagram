@@ -107,6 +107,8 @@ _BO_KEYS = frozenset({
     "reversal_profiles",
     # [C5 2026-11-21] 对象级守卫声明（declarative_guard_interceptor 消费）
     "guards",
+    # [DTBO-09 M5 2026-12-25] 业务不变量守卫登记（rule_ids / rule_catalog / DTBO-09 消费）
+    "validation_guards",
     # [P2-M1 2026-11-22] 动作运行期声明（action_runtime_loader 消费；
     # 与 actions[] 分离：actions[] 驱动前端按钮，action_runtime 只服务注册表）
     "action_runtime",
@@ -158,6 +160,12 @@ SYSTEM_OBJECT_ROLES = frozenset({"derived_view", "system_reference"})
 SYSTEM_OBJECT_CONSTRAINT_KEYS = frozenset({"field", "value", "values"})
 #: [MTD 2026-12-23] 字段只读快照失效策略（D-MTD-08）
 SNAPSHOT_INVALIDATION_VALUES = frozenset({"read_through", "on_write", "ttl"})
+#: [DTBO-09 M5 2026-12-25] validation_guards 声明项取值与 handler 形态
+VALIDATION_GUARD_TYPES = frozenset({"guard_rule"})
+VALIDATION_GUARD_SEVERITIES = frozenset({"error", "warn"})
+VALIDATION_GUARD_HANDLER_RE = re.compile(
+    r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*"
+    r":[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$")
 #: [MTD 2026-12-23] 字段级声明键命名空间（CONSUMERS 以 field.<key> 登记；
 #: 字段完整键集由 metadata_model_lint.FIELD_MODEL_KEYS 管辖，此处只登记有消费者的键）
 FIELD_SCOPE_KEYS = frozenset({
@@ -237,6 +245,10 @@ KNOWN_KEYS: Dict[str, frozenset] = {
     }),
     # [C5 2026-11-21] 守卫项：name 必填；when/actions 选作用域；params 透传实现
     'guard_item': frozenset({"name", "when", "params", "actions"}),
+    # [DTBO-09 M5 2026-12-25] 业务不变量登记项（yaml_loader.parse_validation_guards 消费）
+    'validation_guard_item': frozenset({
+        "id", "type", "handler", "trigger", "severity", "message", "previous_ids",
+    }),
     # [MD-IDR 2026-12-22] 关系契约元数据（身份/角色 SSOT v1.1）
     'relation_item': frozenset({
         "id", "name", "type", "target", "target_object", "source_field",
@@ -914,6 +926,74 @@ def validate_master_data_profile_merge(profile: Any, source: str
     return issues
 
 
+def _validate_validation_guards(data: Mapping, source: str) -> List[DeclarationIssue]:
+    """[DTBO-09 M5] validation_guards 顶层列表与条目字段形态校验。"""
+    issues: List[DeclarationIssue] = []
+    raw = data.get('validation_guards')
+    if raw is None:
+        return issues
+    if not isinstance(raw, list):
+        issues.append(DeclarationIssue(
+            level=ERROR, path='validation_guards',
+            message='validation_guards 必须是列表',
+            key='validation_guards', source=source))
+        return issues
+    from meta.core import state_machine_contract as _smc
+    object_id = str(data.get('id') or '')
+    for index, item in enumerate(raw):
+        prefix = 'validation_guards[{0}]'.format(index)
+        issues.extend(validate_keys(
+            'validation_guard_item', item, source=source, prefix=prefix))
+        if not isinstance(item, Mapping):
+            issues.append(DeclarationIssue(
+                level=ERROR, path=prefix,
+                message='validation_guards 条目必须是映射',
+                key='validation_guards', source=source))
+            continue
+        guard_id = item.get('id')
+        if not isinstance(guard_id, str) or not guard_id.strip():
+            issues.append(DeclarationIssue(
+                level=ERROR, path=prefix + '.id',
+                message='validation_guards.id 必须是非空字符串',
+                key='id', source=source))
+        guard_type = item.get('type')
+        if guard_type not in VALIDATION_GUARD_TYPES:
+            issues.append(DeclarationIssue(
+                level=ERROR, path=prefix + '.type',
+                message='validation_guards.type 非法: {0!r}（允许 {1}）'.format(
+                    guard_type, '/'.join(sorted(VALIDATION_GUARD_TYPES))),
+                key='type', source=source))
+        handler = item.get('handler')
+        if not isinstance(handler, str) or not VALIDATION_GUARD_HANDLER_RE.match(
+                handler.strip()):
+            issues.append(DeclarationIssue(
+                level=ERROR, path=prefix + '.handler',
+                message='validation_guards.handler 必须形如 module:callable'
+                        '（允许 Class.method），实际 {0!r}'.format(handler),
+                key='handler', source=source))
+        severity = item.get('severity')
+        if severity not in VALIDATION_GUARD_SEVERITIES:
+            issues.append(DeclarationIssue(
+                level=ERROR, path=prefix + '.severity',
+                message='validation_guards.severity 非法: {0!r}（允许 {1}）'.format(
+                    severity, '/'.join(sorted(VALIDATION_GUARD_SEVERITIES))),
+                key='severity', source=source))
+        message = item.get('message')
+        if not isinstance(message, str) or not message.strip():
+            issues.append(DeclarationIssue(
+                level=ERROR, path=prefix + '.message',
+                message='validation_guards.message 必须是非空字符串',
+                key='message', source=source))
+        for trigger_issue in _smc.validate_trigger_list(
+                item.get('trigger'), object_id=object_id, path=prefix):
+            issues.append(DeclarationIssue(
+                level=ERROR, path=trigger_issue.field,
+                message='[{0}] {1}'.format(
+                    trigger_issue.reason, trigger_issue.message),
+                key='trigger', source=source))
+    return issues
+
+
 def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
     """校验一个对象定义 YAML 的顶层及所有已知嵌套块。
 
@@ -1124,6 +1204,8 @@ def validate_declaration(data: Any, source: str = '') -> List[DeclarationIssue]:
     for index, item in enumerate(_as_list(data.get('guards'))):
         issues.extend(validate_keys(
             'guard_item', item, source=source, prefix='guards[{0}]'.format(index)))
+    # [DTBO-09 M5 2026-12-25] 业务不变量守卫登记（declarative registry）
+    issues.extend(_validate_validation_guards(data, source))
 
     # [MD-IDR 2026-12-22] 关系契约元数据（enforcement/role_constraint/target_constraint/merge_policy）
     for index, item in enumerate(_as_list(data.get('relations'))):

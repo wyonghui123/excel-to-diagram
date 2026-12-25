@@ -28,6 +28,40 @@
 id: inventory_issue
 name: 领料出库单
 
+# [DTBO-09 M5 2026-12-25] 库存出库守卫不变量登记（只登记身份/元数据，
+# 执行仍由 inventory_guard_service / 过账链路完成）
+validation_guards:
+  - id: issue_negative_stock_blocked
+    type: guard_rule
+    handler: meta.services.inventory_guard_service:InventoryGuardService.check_negative
+    trigger: [before_create, before_update]
+    severity: error
+    message: "出账后库存将为负且未允许负库存时禁止过账"
+  - id: issue_entry_normalized
+    type: guard_rule
+    handler: meta.services.inventory_guard_service:InventoryGuardService.normalize_entry
+    trigger: [before_create, before_update]
+    severity: error
+    message: "库存事务入参须按组织 / 地点 / 批次 / 单位归一"
+  - id: issue_batch_resolved
+    type: guard_rule
+    handler: meta.services.inventory_guard_service:InventoryGuardService.resolve_batch
+    trigger: [before_create, before_update]
+    severity: error
+    message: "启用批次管理的库存事务须解析到合法批次"
+  - id: issue_consignment_site_action
+    type: guard_rule
+    handler: meta.services.inventory_guard_service:InventoryGuardService._assert_consignment_site_action
+    trigger: [before_create, before_update]
+    severity: error
+    message: "寄售直接消耗仅允许供应商寄售段单边出库且须携带所有权方"
+  - id: issue_segment_type
+    type: guard_rule
+    handler: meta.services.inventory_guard_service:InventoryGuardService._assert_segment_type
+    trigger: [before_create, before_update]
+    severity: error
+    message: "库存段落类型必须与库存事务类型匹配"
+
 # 事实单据六件套声明（plan §13.12.1）。
 document:
   number_field: issue_no
