@@ -68,6 +68,17 @@ def _classify_agent_error(error_code: Any) -> str:
     return 'execution'
 
 
+def _scope_json_obj(raw: Any) -> Dict[str, Any]:
+    """PG jsonb 列直接返回 dict，SQLite 返回 JSON 文本，统一归一为 dict。"""
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, (bytes, bytearray)):
+        raw = raw.decode('utf-8')
+    if not raw:
+        return {}
+    return json.loads(raw)
+
+
 class AgentGovernanceService:
     """Agent 主体/运行/工具调用证据与策略联动。"""
 
@@ -328,7 +339,7 @@ class AgentGovernanceService:
             raise AgentGovernanceError(
                 ac.AGENT_INVALID,
                 '主体状态不可启动 run: %s' % principal.get('status'))
-        scope = json.loads(principal.get('scope_json') or '{}')
+        scope = _scope_json_obj(principal.get('scope_json'))
         if (tenant_id is not None or env not in (None, '')) and not ac.scope_allows(
                 scope, tenant_id=tenant_id, env=env):
             _pid = self._deny_decision(
@@ -419,7 +430,7 @@ class AgentGovernanceService:
         target = str(status or 'succeeded').strip().lower()
         ac.validate_transition(run.get('status'), target)
         principal = self._load_principal_row_by_id(run['agent_principal_id'])
-        scope = json.loads(principal.get('scope_json') or '{}')
+        scope = _scope_json_obj(principal.get('scope_json'))
         new_cost = (
             float(cost_usd) if cost_usd is not None
             else float(run.get('cost_usd') or 0))
@@ -524,7 +535,7 @@ class AgentGovernanceService:
                 raise AgentGovernanceError(
                     ac.AGENT_SCOPE_DENIED,
                     '跨租户 run 查询被拒绝（tenant mismatch）')
-        scope = json.loads(principal.get('scope_json') or '{}')
+        scope = _scope_json_obj(principal.get('scope_json'))
         cost = float(run.get('cost_usd') or 0)
         max_budget = scope.get('max_budget_usd')
         max_budget_f = (
@@ -595,7 +606,7 @@ class AgentGovernanceService:
                 'run 非 running 状态不可记录工具调用: %s' % run.get('status'))
         principal = self._load_principal_row_by_id(run['agent_principal_id'])
         normalized = ac.validate_tool_call_evidence(evidence)
-        scope = json.loads(principal.get('scope_json') or '{}')
+        scope = _scope_json_obj(principal.get('scope_json'))
         tool_name = normalized['tool_name']
         attempt_action = str(action_name or '').strip().lower()
         if not attempt_action:

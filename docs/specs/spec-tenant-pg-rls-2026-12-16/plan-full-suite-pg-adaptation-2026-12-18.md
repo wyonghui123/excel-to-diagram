@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1589** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1600** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1334,6 +1334,23 @@
   - SQLite（11 文件合跑）：**158 passed / 0 failed / 0 error / 0 skipped**（155.7s，exit 0，trusted）。
   - `lint_tests.py --changed`：见提交前检查。
 
+### P2 第九十六批（2026-12-25）：生产 JSON 列 PG 归一 + 临时表系统作用域 + SQLite 文件/遗留迁移用例登记（11 文件双绿纳入）
+
+- **环境隔离**：worktree `d:/filework/p2b96-worktree`（分支 `p2b96-main`，基于 main `30284bab`）、`AGENT_SLOT=11`；平台种子哈希随 main 更新漂移（`7853dece07fad2b2`），先冷建并回写 SQLite 共享缓存，PG 模板 schema 复用 slot14（`t_slot14_seed_5367fa3e8eb3`）。
+- **根因聚类与修复**：
+  1. **PG jsonb 列返回 dict**：`meta/services/agent_governance_service.py` 新增 `_scope_json_obj` 归一（dict/bytes/空值/text 统一为 dict），替换 4 处 `json.loads(scope_json)`；`test_agent_governance_service.py` 里 `reason_codes_json LIKE ?` 改为取行后在 Python 侧按字符串包含过滤（jsonb 不支持 `~~` 文本操作符）。
+  2. **PG 严格租户守卫下测试临时表未分类**：`test_masterdata_snapshot_contract.py` 新增 PG 限定 autouse `_fixture_tables_system_scope`（`snap_demo/parties/carriers` 走 `system_scope`，SQLite 分支直接 yield），修复 2 个 `TenantScopeMisuseError`。
+  3. **SQLite 文件/直连/遗留迁移契约用例**：`SQLITE_ONLY_TESTS` 新增 5 个整文件（`test_transaction_core_flow_drill.py`、`test_transaction_health.py`、`test_transaction_health_collectors.py`、`test_engineering_change.py`、`test_pricing_chain_seed.py`）与 13 条用例级登记（`test_division_master.py` 7 条 `copy_sqlite_file` 迁移/值帮助用例、`test_equipment_calibration_gate.py` v646 迁移用例、`test_org_dimension_contracts.py` 5 条 `copy_sqlite_file` 用例）。
+- **纳入（11）**：`meta/tests/tools/test_transaction_core_flow_drill.py`、`meta/tests/tools/test_transaction_health.py`、`meta/tests/tools/test_transaction_health_collectors.py`、`meta/tests/service/pricing/test_pricing_chain_seed.py`、`meta/tests/service/test_masterdata_snapshot_contract.py`、`meta/tests/test_optimizer.py`、`meta/tests/unit/test_engineering_change.py`、`meta/tests/service/governance/test_agent_governance_service.py`、`meta/tests/service/division/test_division_master.py`、`meta/tests/service/quality/test_equipment_calibration_gate.py`、`meta/tests/service/org/test_org_dimension_contracts.py`；白名单唯一数 1589 → **1600**。
+- **试跑淘汰（主要分类）**：
+  - 仓库守卫基线漂移（非本批引入）：`test_guard_support_single_source.py`（其它会话在 `meta/services` 顶层新增 `_blank/_is_blank/_dec/_status/_to_decimal` 重复定义，超 `_FROZEN` 基线）。
+  - SQLite 基线红：`test_foundation_status_wiring.py`（`org_to_manager` 声明/`org_kind` CHECK 约束漂移）、`test_association_audit.py`（`association_name` 写入 field_name 断言）、`test_demand_entry_m1.py`（DDL 缺 `tenant_id`、`INSTANCE_CODE` 缺失）、`test_shipment_return_doc_flow.py`（sqlite3 直连 DDL + 类型比较）、`test_warehouse_app_poc2.py`（声明面未知键）、`test_customer_dimension_key_migration.py`（示例记录/定价状态）、`test_decision_config_publish.py`（无可恢复前值）。
+  - PG 深层缺口：`test_mes_execution_followup.py`（PG 下多项失败且 teardown 挂起）。
+- **验证**：
+  - PG（11 文件合跑）：**23 passed / 89 skipped / 0 failed / 0 error**（311.9s，exit 0，trusted；89 skipped 含本批 sqlite-only 登记与存量 skip）。
+  - SQLite（11 文件合跑）：**112 passed / 0 failed / 0 error / 0 skipped**（48.8s，exit 0，trusted）。
+  - `lint_tests.py --changed`：见提交前检查。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1436,3 +1453,4 @@
 | 2026-12-24 | P2 第九十三批 | 根因聚类：测试替身补租户列探测（`relation_contract_enforcement`、`sales_order_line_all` 三替身）、`tenant_pair` 改 `make_ds`、`task_idempotency._json_text` 非 JSON 文本编码修 PG jsonb、`task_event` 用例补显式主键；`SQLITE_ONLY_TESTS` 新增 24 条（遗留迁移/文件路径/真实 SQLite 诊断用例）；8 文件双绿纳入（1559 → 1567），PG 198P32S / SQLite 230P，见 §11 |
 | 2026-12-24 | P2 第九十四批 | 根因聚类：最小 DDL 夹具补 `tenant_id`（`_org_scope_helpers` 9 表、保修测试 3 表 + 显式 `task_events.id` + PG `system_scope`）、`_DS` 替身补探针、`import_staging_service` PG 时区归一修 `expired` 比较、v293 DDL 后端改写、`enrichment_engine_tenant` 加 `P2_NO_SESSION_TENANT`；`SQLITE_ONLY_TESTS` 新增 2 条（`execute_parity` 用例 + `test_ssot_lint` 整文件）；11 文件双绿纳入（1567 → 1578），PG 91P37S / SQLite 110P18S，见 §11 |
 | 2026-12-25 | P2 第九十五批 | 根因聚类：工作台契约测试临时表 `ui_*` 加 PG `system_scope` autouse 夹具；9 个 SQLite 种子快照/直连夹具文件整文件登记 `SQLITE_ONLY_TESTS`（PG 显式 skip）；11 文件双绿纳入（1578 → 1589），PG 21P137S / SQLite 158P，见 §11 |
+| 2026-12-25 | P2 第九十六批 | 根因聚类：`agent_governance_service` 新增 `_scope_json_obj` 归一 PG jsonb 返回值 + 测试 LIKE 改 Python 过滤；`test_masterdata_snapshot_contract` 加 PG `system_scope` autouse 夹具；`SQLITE_ONLY_TESTS` 新增 5 个整文件 + 13 条用例级（遗留迁移/copy_sqlite_file/sqlite3 直连）；11 文件双绿纳入（1589 → 1600），PG 23P89S / SQLite 112P，见 §11 |

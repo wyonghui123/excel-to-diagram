@@ -2308,6 +2308,18 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/mto/test_mto_fulfillment_entrypoints_p2f.py',
         'meta/tests/service/platform/test_platform_common_app_build.py',
         'meta/tests/service/sales/test_sales_quotation_controls_all.py',
+        # P2 第九十六批 纳入（11）
+        'meta/tests/tools/test_transaction_core_flow_drill.py',
+        'meta/tests/tools/test_transaction_health.py',
+        'meta/tests/tools/test_transaction_health_collectors.py',
+        'meta/tests/service/pricing/test_pricing_chain_seed.py',
+        'meta/tests/service/test_masterdata_snapshot_contract.py',
+        'meta/tests/test_optimizer.py',
+        'meta/tests/unit/test_engineering_change.py',
+        'meta/tests/service/governance/test_agent_governance_service.py',
+        'meta/tests/service/division/test_division_master.py',
+        'meta/tests/service/quality/test_equipment_calibration_gate.py',
+        'meta/tests/service/org/test_org_dimension_contracts.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -14743,6 +14755,97 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/service/sales/test_sales_quotation_controls_all.py',
         'reason': '用例自建 sqlite3 :memory:/app.db 并以 get_data_source(\'sqlite\') 构造服务（SQLite 专有）',
         'removal_phase': 'P2/M3：改用 db fixture / 当前后端适配器后移除',
+    },
+    # P2 第九十六批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
+    {
+        'test': 'meta/tests/tools/test_transaction_core_flow_drill.py',
+        'reason': '工具用例以 sqlite3 直连临时 .db 文件构造演练库并校验隔离/健康（SQLite 文件路径契约专有）',
+        'removal_phase': 'P2/M3：工具支持后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/tools/test_transaction_health.py',
+        'reason': '工具用例以 sqlite3 直连临时 .db 文件构造健康巡检库（SQLite 文件路径契约专有）',
+        'removal_phase': 'P2/M3：工具支持后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/tools/test_transaction_health_collectors.py',
+        'reason': '工具用例以 sqlite3 直连临时 .db 文件验证采集器（SQLite 文件路径契约专有）',
+        'removal_phase': 'P2/M3：工具支持后端无关入口后移除',
+    },
+    {
+        'test': 'meta/tests/unit/test_engineering_change.py',
+        'reason': '整文件以 sqlite3 直连临时 .db 构造工程变更/迁移演练库并校验 DDL（SQLite 文件专有）',
+        'removal_phase': 'P2/M3：夹具改走 db fixture / 当前后端适配器后移除',
+    },
+    {
+        'test': 'meta/tests/service/pricing/test_pricing_chain_seed.py',
+        'reason': '夹具 clone_schema 以 sqlite3 直连 seed.db 构造价格链种子库并 get_data_source(\'sqlite\')（SQLite 专有）',
+        'removal_phase': 'P2/M3：夹具改走 make_ds/当前后端克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/division/test_division_master.py::TestMigration::test_first_run_seeds_backfills_and_verifies',
+        'reason': '用例以 copy_sqlite_file 构造组织主数据模板库并校验遗留迁移（SQLite 文件专有）',
+        'removal_phase': 'P2/M3：模板库夹具改走后端无关种子克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/division/test_division_master.py::TestMigration::test_second_run_is_all_skip',
+        'reason': '用例以 copy_sqlite_file 构造组织主数据模板库并校验遗留迁移（SQLite 文件专有）',
+        'removal_phase': 'P2/M3：模板库夹具改走后端无关种子克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/division/test_division_master.py::TestMigration::test_rollback_keeps_table_and_data',
+        'reason': '用例以 copy_sqlite_file 构造组织主数据模板库并校验遗留迁移回滚（SQLite 文件专有）',
+        'removal_phase': 'P2/M3：模板库夹具改走后端无关种子克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/division/test_division_master.py::TestMigration::test_legacy_order_values_readable',
+        'reason': '用例以 copy_sqlite_file 构造组织主数据模板库并校验遗留值可读（SQLite 文件专有）',
+        'removal_phase': 'P2/M3：模板库夹具改走后端无关种子克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/division/test_division_master.py::TestValueHelp::test_search_returns_active_only',
+        'reason': '用例以 copy_sqlite_file 构造组织主数据模板库校验值帮助（SQLite 文件专有）',
+        'removal_phase': 'P2/M3：模板库夹具改走后端无关种子克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/division/test_division_master.py::TestValueHelp::test_valid_code_resolves_and_writes_to_order',
+        'reason': '用例以 copy_sqlite_file 构造组织主数据模板库校验值帮助（SQLite 文件专有）',
+        'removal_phase': 'P2/M3：模板库夹具改走后端无关种子克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/division/test_division_master.py::TestValueHelp::test_inactive_and_unknown_not_in_candidates',
+        'reason': '用例以 copy_sqlite_file 构造组织主数据模板库校验值帮助（SQLite 文件专有）',
+        'removal_phase': 'P2/M3：模板库夹具改走后端无关种子克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/quality/test_equipment_calibration_gate.py::test_v646_params_seed_idempotent_verify_rollback',
+        'reason': '用例以临时 .db 路径调用遗留迁移 v646 的 migrate/verify/rollback（SQLite 文件路径契约专有）',
+        'removal_phase': 'P2/M3：v646 迁移用例改走后端无关迁移入口后移除',
+    },
+    {
+        'test': 'meta/tests/service/org/test_org_dimension_contracts.py::TestMigrationIdempotency::test_two_runs_are_idempotent',
+        'reason': '用例以 copy_sqlite_file 构造组织维度模板库并校验迁移幂等（SQLite 文件专有）',
+        'removal_phase': 'P2/M3：模板库夹具改走后端无关种子克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/org/test_org_dimension_contracts.py::TestOrgDimensionKey::test_global_table_two_orgs_get_own_price',
+        'reason': '用例以 copy_sqlite_file 构造组织维度模板库校验全局表按 org 隔离（SQLite 文件专有）',
+        'removal_phase': 'P2/M3：模板库夹具改走后端无关种子克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/org/test_org_dimension_contracts.py::TestOrgDimensionKey::test_org_owned_tables_select_own_table',
+        'reason': '用例以 copy_sqlite_file 构造组织维度模板库校验组织自有表路由（SQLite 文件专有）',
+        'removal_phase': 'P2/M3：模板库夹具改走后端无关种子克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/org/test_org_dimension_contracts.py::TestOrgDimensionKey::test_legacy_item_key_same_price_with_or_without_org',
+        'reason': '用例以 copy_sqlite_file 构造组织维度模板库校验遗留 item 键价格（SQLite 文件专有）',
+        'removal_phase': 'P2/M3：模板库夹具改走后端无关种子克隆后移除',
+    },
+    {
+        'test': 'meta/tests/service/org/test_org_dimension_contracts.py::TestOrgDimensionKey::test_no_org_skips_org_slot_and_does_not_hit_org_record',
+        'reason': '用例以 copy_sqlite_file 构造组织维度模板库校验无 org 路径（SQLite 文件专有）',
+        'removal_phase': 'P2/M3：模板库夹具改走后端无关种子克隆后移除',
     },
 )
 
