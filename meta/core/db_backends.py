@@ -2384,6 +2384,13 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/project/test_project_p1.py',
         'meta/tests/service/doc_flow/test_doc_flow.py',
         'meta/tests/api/test_rule_simulate_api.py',
+        # P2 第一百零二批（2026-12-25）：SQLite 直连套件整文件登记（4 文件）。
+        # 根因：sqlite3.connect / get_data_source('sqlite') / PRAGMA / app 全量
+        # init_services 直连副本库，无法在 PG 后端运行；明细见 SQLITE_ONLY_TESTS。
+        'meta/tests/service/bo/test_bo_audit_log_enrich.py',
+        'meta/tests/service/automation/test_automation_task_service.py',
+        'meta/tests/service/app/test_app_table_name_collision_probe.py',
+        'meta/tests/migrations/test_e2e_real_archive.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -15146,6 +15153,27 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/api/test_rule_simulate_api.py',
         'reason': "整文件以 sqlite3.connect 直连元数据库/临时库 + get_data_source('sqlite') 验证规则模拟 API（SQLite 专有直连夹具）",
         'removal_phase': 'P2/M3：改用 app_client + 后端无关数据源后移除',
+    },
+    # ---- P2 第一百零二批（2026-12-25）：SQLite 直连套件整文件登记（4 条）----
+    {
+        'test': 'meta/tests/service/bo/test_bo_audit_log_enrich.py',
+        'reason': "整文件以 get_data_source('sqlite') 副本库验证 BO 审计日志富化（SQLite 专有数据源夹具）",
+        'removal_phase': 'P2/M3：改用 db fixture 后移除',
+    },
+    {
+        'test': 'meta/tests/service/automation/test_automation_task_service.py',
+        'reason': "整文件以 get_data_source('sqlite') 副本库验证自动化任务服务（SQLite 专有数据源夹具）",
+        'removal_phase': 'P2/M3：改用 db fixture 后移除',
+    },
+    {
+        'test': 'meta/tests/service/app/test_app_table_name_collision_probe.py',
+        'reason': "整文件以 get_data_source('sqlite') 副本库验证应用表名冲突探测（SQLite 专有数据源夹具）",
+        'removal_phase': 'P2/M3：改用 db fixture 后移除',
+    },
+    {
+        'test': 'meta/tests/migrations/test_e2e_real_archive.py',
+        'reason': "整文件以 copy_sqlite_file 复制 main 架构库验证真实归档 E2E（SQLite 文件模板夹具）",
+        'removal_phase': 'P2/M3：模板库/provider 后端无关化后移除',
     },
 )
 
