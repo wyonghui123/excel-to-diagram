@@ -578,7 +578,7 @@
         "deletion"
       ],
       "file": "meta/services/consignment_settlement_service.py",
-      "line": 439,
+      "line": 442,
       "snippet": "DELETE FROM consignment_settlement_lines WHERE settlement_id = ?"
     },
     {
@@ -5253,7 +5253,7 @@
       "enabled": true,
       "status": "bypassable",
       "bypass": [
-        "delete_from@meta/services/consignment_settlement_service.py:439"
+        "delete_from@meta/services/consignment_settlement_service.py:442"
       ]
     },
     {

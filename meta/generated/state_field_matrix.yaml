@@ -1,7 +1,7 @@
 # 由 meta/tools/gen_state_field_matrix.py 生成，请勿手工编辑（Spec §5 R10）。
 # 只读派生：判定源是 state_field_policies / field_policies；本文件仅用于覆盖度 diff
 # 与前端版本失效。重新生成：python -m meta.tools.gen_state_field_matrix
-version: 5850be431d14
+version: 1d8ae4533322
 generated_by: meta/tools/gen_state_field_matrix.py
 note: 派生只读产物：不是判定源，判定走 state_field_policies + FieldPolicyEngine
 coverage:
@@ -5134,7 +5134,9 @@ objects:
         - updated_at
       posted:
         readonly:
+        - created_at
         - deliver_to_location_id
+        - id
         - inventory_org_id
         - org_id
         - project_id
@@ -5146,6 +5148,7 @@ objects:
         - received_from_party_id
         - return_to
         - reversal_of_receipt_id
+        - reversed_at
         - source_doc_id
         - source_doc_no
         - source_doc_type
@@ -5156,7 +5159,9 @@ objects:
         writable_fields: []
       reversed:
         readonly:
+        - created_at
         - deliver_to_location_id
+        - id
         - inventory_org_id
         - org_id
         - project_id
@@ -6655,6 +6660,7 @@ objects:
     states:
       cancelled:
         readonly:
+        - document_type_id
         - from_location_id
         - from_org_id
         - legal_entity_id
@@ -6672,6 +6678,7 @@ objects:
         - actual_ship_date
         - approval_status
         - carrier_name
+        - document_type_id
         - from_location_id
         - from_org_id
         - fulfillment_status
@@ -6716,6 +6723,7 @@ objects:
         - waybill_no
       released:
         readonly:
+        - document_type_id
         - from_location_id
         - from_org_id
         - legal_entity_id
@@ -6733,6 +6741,7 @@ objects:
         - actual_ship_date
         - approval_status
         - carrier_name
+        - document_type_id
         - from_location_id
         - from_org_id
         - fulfillment_status

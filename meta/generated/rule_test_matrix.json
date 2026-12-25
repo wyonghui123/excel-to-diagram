@@ -453,238 +453,6 @@
           "qty_reserved"
         ],
         "state": "partially_fulfilled"
-      },
-      {
-        "case_id": "sales_order:state_field:cancelled",
-        "editable_field": "bill_to_address_id",
-        "object_type": "sales_order",
-        "readonly_fields": [
-          "order_no",
-          "order_date",
-          "document_type_id",
-          "customer_account_id",
-          "bill_to_account_id",
-          "payer_account_id",
-          "ship_to_party_id",
-          "currency_id",
-          "exchange_rate",
-          "payment_term_id",
-          "incoterm_code",
-          "net_amount",
-          "tax_amount",
-          "gross_amount"
-        ],
-        "state": "cancelled"
-      },
-      {
-        "case_id": "sales_order:state_field:closed",
-        "editable_field": "bill_to_address_id",
-        "object_type": "sales_order",
-        "readonly_fields": [
-          "order_no",
-          "order_date",
-          "document_type_id",
-          "customer_account_id",
-          "bill_to_account_id",
-          "payer_account_id",
-          "ship_to_party_id",
-          "currency_id",
-          "exchange_rate",
-          "payment_term_id",
-          "incoterm_code",
-          "net_amount",
-          "tax_amount",
-          "gross_amount"
-        ],
-        "state": "closed"
-      },
-      {
-        "case_id": "sales_order:state_field:confirmed",
-        "editable_field": "bill_to_address_id",
-        "object_type": "sales_order",
-        "readonly_fields": [
-          "order_no",
-          "order_date",
-          "document_type_id",
-          "customer_account_id",
-          "bill_to_account_id",
-          "payer_account_id",
-          "ship_to_party_id",
-          "currency_id",
-          "exchange_rate",
-          "payment_term_id",
-          "incoterm_code",
-          "net_amount",
-          "tax_amount",
-          "gross_amount"
-        ],
-        "state": "confirmed"
-      },
-      {
-        "case_id": "sales_order:state_field:draft",
-        "editable_field": "bill_to_account_id",
-        "object_type": "sales_order",
-        "readonly_fields": [
-          "order_no"
-        ],
-        "state": "draft"
-      },
-      {
-        "case_id": "sales_order:state_field:submitted",
-        "editable_field": "bill_to_address_id",
-        "object_type": "sales_order",
-        "readonly_fields": [
-          "order_no",
-          "order_date",
-          "document_type_id",
-          "customer_account_id",
-          "bill_to_account_id",
-          "payer_account_id",
-          "ship_to_party_id",
-          "currency_id",
-          "exchange_rate",
-          "payment_term_id",
-          "incoterm_code",
-          "net_amount",
-          "tax_amount",
-          "gross_amount"
-        ],
-        "state": "submitted"
-      },
-      {
-        "case_id": "work_order:state_field:Cancelled",
-        "editable_field": "asset_ref",
-        "object_type": "work_order",
-        "readonly_fields": [
-          "work_order_no",
-          "opened_at",
-          "order_type",
-          "source_demand_type",
-          "source_demand_id",
-          "order_id",
-          "order_line_id",
-          "item_id",
-          "planned_qty",
-          "project_id",
-          "project_task_id",
-          "customer_account_id",
-          "equipment_id",
-          "outsourced_party_id",
-          "coverage_id",
-          "budget_amount",
-          "budget_currency"
-        ],
-        "state": "Cancelled"
-      },
-      {
-        "case_id": "work_order:state_field:Closed",
-        "editable_field": "asset_ref",
-        "object_type": "work_order",
-        "readonly_fields": [
-          "work_order_no",
-          "opened_at",
-          "order_type",
-          "source_demand_type",
-          "source_demand_id",
-          "order_id",
-          "order_line_id",
-          "item_id",
-          "planned_qty",
-          "project_id",
-          "project_task_id",
-          "customer_account_id",
-          "equipment_id",
-          "outsourced_party_id",
-          "coverage_id",
-          "budget_amount",
-          "budget_currency"
-        ],
-        "state": "Closed"
-      },
-      {
-        "case_id": "work_order:state_field:In Progress",
-        "editable_field": "asset_ref",
-        "object_type": "work_order",
-        "readonly_fields": [
-          "work_order_no",
-          "opened_at",
-          "order_type",
-          "source_demand_type",
-          "source_demand_id",
-          "order_id",
-          "order_line_id",
-          "item_id",
-          "planned_qty",
-          "project_id",
-          "project_task_id",
-          "customer_account_id",
-          "equipment_id",
-          "outsourced_party_id",
-          "coverage_id",
-          "budget_amount",
-          "budget_currency"
-        ],
-        "state": "In Progress"
-      },
-      {
-        "case_id": "work_order:state_field:New",
-        "editable_field": "asset_ref",
-        "object_type": "work_order",
-        "readonly_fields": [
-          "work_order_no",
-          "opened_at"
-        ],
-        "state": "New"
-      },
-      {
-        "case_id": "work_order:state_field:Resolved",
-        "editable_field": "asset_ref",
-        "object_type": "work_order",
-        "readonly_fields": [
-          "work_order_no",
-          "opened_at",
-          "order_type",
-          "source_demand_type",
-          "source_demand_id",
-          "order_id",
-          "order_line_id",
-          "item_id",
-          "planned_qty",
-          "project_id",
-          "project_task_id",
-          "customer_account_id",
-          "equipment_id",
-          "outsourced_party_id",
-          "coverage_id",
-          "budget_amount",
-          "budget_currency"
-        ],
-        "state": "Resolved"
-      },
-      {
-        "case_id": "work_order:state_field:Waiting",
-        "editable_field": "asset_ref",
-        "object_type": "work_order",
-        "readonly_fields": [
-          "work_order_no",
-          "opened_at",
-          "order_type",
-          "source_demand_type",
-          "source_demand_id",
-          "order_id",
-          "order_line_id",
-          "item_id",
-          "planned_qty",
-          "project_id",
-          "project_task_id",
-          "customer_account_id",
-          "equipment_id",
-          "outsourced_party_id",
-          "coverage_id",
-          "budget_amount",
-          "budget_currency"
-        ],
-        "state": "Waiting"
       }
     ],
     "state_machines": [
@@ -1817,7 +1585,7 @@
       }
     ]
   },
-  "digest": "3aec5370fd0fda6b6dcb21cf5c8c9b8d1c238d1331894b99b0c67b563fcb6e6f",
+  "digest": "1431da9a3f178bf8307cf9217bb208a45862579a6a267bde0acc5fe605829a99",
   "generator": "meta/tools/rule_test_matrix.py",
   "objects": [
     {
@@ -1827,13 +1595,7 @@
       "has_numbering": true,
       "has_transitions": true,
       "object_id": "sales_order",
-      "state_field_policy_states": [
-        "cancelled",
-        "closed",
-        "confirmed",
-        "draft",
-        "submitted"
-      ]
+      "state_field_policy_states": []
     },
     {
       "has_approval": true,
@@ -1860,14 +1622,7 @@
       "has_numbering": true,
       "has_transitions": true,
       "object_id": "work_order",
-      "state_field_policy_states": [
-        "Cancelled",
-        "Closed",
-        "In Progress",
-        "New",
-        "Resolved",
-        "Waiting"
-      ]
+      "state_field_policy_states": []
     },
     {
       "has_approval": false,
@@ -2212,7 +1967,7 @@
     "illegal_cases": 8,
     "legal_cases": 59,
     "numbering_cases": 5,
-    "state_field_policy_cases": 16,
+    "state_field_policy_cases": 5,
     "transition_objects": 4
   },
   "top_domain_objects": [
