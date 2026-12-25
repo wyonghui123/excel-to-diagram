@@ -2332,6 +2332,19 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/audit/test_audit_parent_object_and_extract.py',
         'meta/tests/ecommerce/test_channel_order_change_service.py',
         'meta/tests/service/user/test_user_create_must_change_password_regression.py',
+        # P2 第九十八批（12）
+        'meta/tests/architecture/test_schema_lint_enum_truth.py',
+        'meta/tests/architecture/test_event_write_entry_guard.py',
+        'meta/tests/unit/test_event_contract.py',
+        'meta/tests/architecture/test_ptom_gate.py',
+        'meta/tests/architecture/test_approval_projection_guard.py',
+        'meta/tests/architecture/test_object_contract_guard.py',
+        'meta/tests/declaration/test_field_policy_consistency.py',
+        'meta/tests/core/test_field_policy_engine_parity.py',
+        'meta/tests/integration/test_schema_migration_drift.py',
+        'meta/tests/service/extraction/test_extraction_draft.py',
+        'meta/tests/service/extraction/test_extraction_core_all.py',
+        'meta/tests/service/extraction/test_extraction_pipeline_all.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -14904,6 +14917,26 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/service/user/test_user_create_must_change_password_regression.py::TestValidateUpdateRejectsNonEditable::test_validate_update_mixed_editable_and_non_editable_rejected',
         'reason': "用例 helper 以 PRAGMA table_info/datetime('now')/last_insert_rowid() 裸 SQL 建用户（SQLite 方言专有）",
         'removal_phase': 'P2/M3：helper 改用 bo 服务/后端无关建用户后移除',
+    },
+    {
+        'test': 'meta/tests/integration/test_schema_migration_drift.py',
+        'reason': "用例对 platform_migrated_seed 做 SQLite 快照并以 get_data_source('sqlite') 直连临时库比对迁移漂移（SQLite 专有写法）",
+        'removal_phase': 'P2/M3：改为后端无关 compare_schema 后移除',
+    },
+    {
+        'test': 'meta/tests/service/extraction/test_extraction_draft.py',
+        'reason': "模块 fixture 以 sqlite3 直连 + executescript 建模板库并跑 v269/v430 SQLite 迁移，copy_sqlite_template 复制后用 get_data_source('sqlite') 直连",
+        'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
+    },
+    {
+        'test': 'meta/tests/service/extraction/test_extraction_core_all.py',
+        'reason': "模块模板库以 sqlite3.connect 直连建库 + copy_sqlite_file 复制，fixture 返回 get_data_source('sqlite') 直连数据源",
+        'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
+    },
+    {
+        'test': 'meta/tests/service/extraction/test_extraction_pipeline_all.py',
+        'reason': "fixture 以 sqlite3 直连建模板库 + copy_sqlite_file 复制，并用 get_data_source('sqlite') 直连数据源",
+        'removal_phase': 'P2/M3：模板改走 make_ds/后端无关 DDL 后移除',
     },
 )
 
