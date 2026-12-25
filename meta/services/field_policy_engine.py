@@ -146,6 +146,9 @@ class FieldPolicyEngine:
         先判 when_expr 再判 when_roles，保持旧映射形态的表达式语义不变。
         """
         if entry.when_states:
+            # [DTBO-10 2026-12-25] `when.state: all` 为状态通配符（与写守卫/冻结同口径）。
+            if 'all' in entry.when_states:
+                return True
             return bool(context and context.state
                         and context.state in entry.when_states)
         if entry.when_expr:
@@ -284,7 +287,8 @@ class FieldPolicyEngine:
                 entry.effect for entry in self._policies_for(field_id)
                 if entry.source in (SOURCE_STATE_MATRIX, SOURCE_INLINE)
                 and entry.tighten
-                and context.state in entry.when_states
+                and ('all' in entry.when_states
+                     or context.state in entry.when_states)
             }
             for kind in EFFECT_ORDER:
                 if kind in effects:

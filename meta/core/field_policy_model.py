@@ -17,7 +17,7 @@
 
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,8 @@ SOURCE_STATE_MATRIX = "state_field_policies"
 SOURCE_FIELD_POLICIES = "field_policies"
 # [R2b 2026-11-21] `field_policies` 列表形态（统一语法 + `when` 维度）的来源标记。
 SOURCE_INLINE = "inline"
+# [DTBO-10 2026-12-25] 状态×字段冻结声明（变更感知语义，独立于 field_policies）。
+SOURCE_FIELD_FREEZES = "field_freezes"
 
 # 列表形态单条策略允许的键；`when` 只接受 state / role / always 三个维度。
 # [CAP-32 2026-12-01] `rule` 为状态×字段冻结的错误码声明键（由 field_freeze 注入错误）。
@@ -67,6 +69,8 @@ class NormalizedFieldPolicy:
     # `except_fields` 外其余字段全冻结」，`fields` 为空元组。
     freeze_all: bool = False
     except_fields: Tuple[str, ...] = ()
+    # [DTBO-10 2026-12-25] 声明所属机制：state_field_policies / field_policies / field_freezes。
+    source_mechanism: str = ""
 
 
 @dataclass
@@ -164,6 +168,8 @@ def parse_inline_field_policies(
     field_ids: Any = None,
     source_file: str = "",
     legacy_fields: Optional[Dict[str, str]] = None,
+    *,
+    source_mechanism: str = SOURCE_FIELD_POLICIES,
 ) -> List[NormalizedFieldPolicy]:
     """[R2b 2026-11-21] 解析 `field_policies` 的列表形态（统一语法 + `when` 维度）。
 
@@ -292,16 +298,37 @@ def parse_inline_field_policies(
             policy_id=str(item.get("id") or ""),
             freeze_all=freeze_all,
             except_fields=except_fields,
+            source_mechanism=source_mechanism,
         ))
 
     return entries
 
 
-def normalize_field_policies(meta_object) -> NormalizedFieldPolicySet:
-    """把对象的 `state_field_policies` + `field_policies` 归一为同一列表。"""
-    entries: List[NormalizedFieldPolicy] = []
+def normalize_field_policies(
+    meta_object,
+    *,
+    include_field_freezes: bool = False,
+) -> NormalizedFieldPolicySet:
+    """把对象的 `state_field_policies` + `field_policies`（+ 可选 `field_freezes`）归一为同一列表。
 
-    matrix = getattr(meta_object, "state_field_policies", None) or {}
+    [DTBO-10 2026-12-25] 同时接受原始声明映射（如 `load_declaration()` 返回的 dict）：
+    唯一归一入口，`field_write_guard` / 门禁 / 生成物都投影自这里，不新增第二解析器。
+    原始映射无切面字段，列表形态的字段白名单校验交由加载期（`yaml_loader`）。
+    """
+    entries: List[NormalizedFieldPolicy] = []
+    raw = meta_object if isinstance(meta_object, dict) else None
+    if raw is not None:
+        object_id = str(raw.get("id") or "")
+        matrix = raw.get("state_field_policies") or {}
+        declared = raw.get("field_policies")
+        known_fields = None
+    else:
+        object_id = getattr(meta_object, "id", "") or ""
+        matrix = getattr(meta_object, "state_field_policies", None) or {}
+        declared = getattr(meta_object, "field_policies", None)
+        known_fields = [getattr(f, "id", "") for f in
+                        (getattr(meta_object, "fields", None) or [])]
+
     state_keys: Tuple[str, ...] = ()
     if isinstance(matrix, dict):
         state_keys = tuple(str(key) for key in matrix.keys())
@@ -313,15 +340,16 @@ def normalize_field_policies(meta_object) -> NormalizedFieldPolicySet:
                     when_states=(str(state),),
                     source=SOURCE_STATE_MATRIX,
                     rule_key="{0}.{1}.{2}".format(SOURCE_STATE_MATRIX, state, effect),
+                    source_mechanism=SOURCE_STATE_MATRIX,
                 ))
 
-    declared = getattr(meta_object, "field_policies", None)
     if isinstance(declared, list):
         # [R2b 2026-11-21] 列表形态（统一语法）：直接复用加载期同一解析/校验实现。
         entries.extend(parse_inline_field_policies(
             declared,
-            getattr(meta_object, "id", "") or "",
-            [getattr(f, "id", "") for f in (getattr(meta_object, "fields", None) or [])],
+            object_id,
+            known_fields,
+            source_mechanism=SOURCE_FIELD_POLICIES,
         ))
     elif isinstance(declared, dict):
         for field_id, spec in declared.items():
@@ -350,17 +378,57 @@ def normalize_field_policies(meta_object) -> NormalizedFieldPolicySet:
                     source=SOURCE_FIELD_POLICIES,
                     rule_key="{0}.{1}.{2}.{3}".format(
                         SOURCE_FIELD_POLICIES, field_id, kind, expr_text),
+                    source_mechanism=SOURCE_FIELD_POLICIES,
                 ))
 
-    # [R2b 2026-11-21] 列表形态由 yaml_loader 解析后挂在 `inline_field_policies`；
-    # 归一集合必须包含它们，并把这些状态并入 `state_keys`（供状态维度兜底判定）。
-    for entry in getattr(meta_object, "inline_field_policies", None) or []:
-        entries.append(entry)
-        if entry.when_states:
-            state_keys = state_keys + tuple(
-                state for state in entry.when_states if state not in state_keys)
+    if raw is None:
+        # [R2b 2026-11-21] 列表形态由 yaml_loader 解析后挂在 `inline_field_policies`；
+        # 归一集合必须包含它们，并把这些状态并入 `state_keys`（供状态维度兜底判定）。
+        for entry in getattr(meta_object, "inline_field_policies", None) or []:
+            if not entry.source_mechanism:
+                entry = replace(entry, source_mechanism=(
+                    SOURCE_STATE_MATRIX if entry.source == SOURCE_STATE_MATRIX
+                    else SOURCE_FIELD_POLICIES))
+            entries.append(entry)
+            if entry.when_states:
+                state_keys = state_keys + tuple(
+                    state for state in entry.when_states if state not in state_keys)
+
+    if include_field_freezes:
+        if raw is not None:
+            freezes = raw.get("field_freezes")
+            if isinstance(freezes, list) and freezes:
+                entries.extend(parse_inline_field_policies(
+                    freezes, object_id, None,
+                    source_mechanism=SOURCE_FIELD_FREEZES))
+        else:
+            freezes = getattr(meta_object, "field_freezes", None) or []
+            raw_items = []
+            for item in freezes:
+                if isinstance(item, NormalizedFieldPolicy):
+                    entries.append(
+                        item if item.source_mechanism == SOURCE_FIELD_FREEZES
+                        else replace(item, source_mechanism=SOURCE_FIELD_FREEZES))
+                elif isinstance(item, dict):
+                    raw_items.append(item)
+            if raw_items:
+                entries.extend(parse_inline_field_policies(
+                    raw_items, object_id, known_fields,
+                    source_mechanism=SOURCE_FIELD_FREEZES))
 
     return NormalizedFieldPolicySet(entries=entries, state_keys=state_keys)
+
+
+def expand_fields(
+    entry: NormalizedFieldPolicy,
+    all_fields: Iterable[str],
+) -> Tuple[str, ...]:
+    """条目的受限字段集合：`freeze_all_except` 展开为「对象全部字段 - except 白名单」。"""
+    if entry.freeze_all:
+        excepted = set(entry.except_fields)
+        return tuple(str(field_id) for field_id in all_fields
+                     if str(field_id) not in excepted)
+    return tuple(entry.fields)
 
 
 def validate_normalized_policies(

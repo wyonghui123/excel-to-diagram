@@ -192,8 +192,20 @@ guards:
     - {object: "meta/services/vendor_invoice_guard_interceptor.py", owner: platform-governance, reason: "存量 guard/interceptor 模块（DTBO-09 登记，待域 owner 迁 validation_guards）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M5-2026-12-25}
     - {object: "meta/services/work_definition_guard_interceptor.py", owner: platform-governance, reason: "存量 guard/interceptor 模块（DTBO-09 登记，待域 owner 迁 validation_guards）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M5-2026-12-25}
     - {object: "meta/services/work_definition_sequence_guard_interceptor.py", owner: platform-governance, reason: "存量 guard/interceptor 模块（DTBO-09 登记，待域 owner 迁 validation_guards）", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M5-2026-12-25}
-field_policy:
-  overlap_override: []
+field_policies:
+  # [DTBO-10] 旧 `field_policies` 映射形态存量对象（仅兼容读取，只减不增；新声明必须列表形态）
+  legacy_mapping_objects:
+    - {object: "sales_order", owner: platform-governance, reason: "存量 field_policies 映射形态（角色/表达式维度），待迁列表形态", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M6-2026-12-25}
+    - {object: "vendor_invoice", owner: platform-governance, reason: "存量 field_policies 映射形态（角色/表达式维度），待迁列表形态", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M6-2026-12-25}
+    - {object: "work_order", owner: platform-governance, reason: "存量 field_policies 映射形态（角色/表达式维度），待迁列表形态", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M6-2026-12-25}
+  # [DTBO-10] 跨机制故意放宽/收紧（同对象同状态受限字段集合不一致）的显式台账，只减不增
+  # 条目：{object, field(字段 id 或 *), state(状态码或 *), allow: [mechanism], reason, owner, expires_on, approved_by, decision_ref}
+  overrides:
+    - {object: "receipt", field: "*", state: [posted, reversed], allow: [field_policies], reason: "field_freezes 为白名单外全字段兜底冻结（新增字段默认冻结），field_policies 仅列关键头字段与 reversed_at，二者刻意不同口径", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M6-2026-12-25}
+    - {object: "sales_order", field: "*", state: [submitted, confirmed, closed, cancelled], allow: [field_freezes], reason: "state_field_policies 为存在即只读矩阵（覆盖全部头身份字段），field_freezes 为变更感知冻结（仅锁定不可变核心字段），后者刻意更宽松", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M6-2026-12-25}
+    - {object: "sales_contract", field: "*", state: [active, closed, terminated], allow: [field_freezes], reason: "state_field_policies 为存在即只读矩阵，field_freezes 为变更感知冻结（仅锁定核心字段），二者刻意不同口径", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M6-2026-12-25}
+    - {object: "sales_quotation", field: "*", state: [submitted, accepted, rejected, cancelled, revised, expired], allow: [field_freezes], reason: "field_policies 列表锁定全部头字段与金额，field_freezes 仅兜底锁定标识/币种/汇率等核心字段，后者刻意更宽松", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M6-2026-12-25}
+    - {object: "transfer_order", field: "*", state: [released, closed, cancelled, reversed], allow: [field_policies, field_freezes], reason: "field_policies 锁定调拨业务字段（库位/项目/来源单等），field_freezes 锁定单据类型与标识字段，两套声明覆盖集合互补，刻意并存", owner: platform-governance, expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: DTBO-M6-2026-12-25}
 confirmation:
   # document_confirmation 调用方白名单（DTBO-11；只减不增，新增调用方必须改走 DocumentLifecycleService）
   legacy_services:

@@ -1,9 +1,14 @@
 # -*- coding: utf-8 -*-
 """字段写守卫（EX-07）：从 BO YAML 字段策略派生禁止/只读字段，不维护代码黑名单。
 
+[DTBO-10 2026-12-25] 唯一求值链路：
+  `field_policy_model.normalize_field_policies(load_declaration(...), include_field_freezes=True)`
+  → `FieldPolicyEngine.matches` 计算 `effect in {readonly, forbidden}` 且 `when` 命中的字段并集，
+  `freeze_all_except/except` 展开为「对象全部字段 - except 白名单」（与 `field_freeze.assert_unlocked` 同口径）。
+
 口径:
-  · `field_policies` / `field_freezes` 中 effect=readonly/forbidden 的字段，
-    在匹配 `when.state`（'all' 或状态列表）时禁止出现在用户 payload；
+  · `state_field_policies` / `field_policies` / `field_freezes` 中 effect=readonly/forbidden
+    的字段，在匹配 `when` 时禁止出现在用户 payload；
   · `document.snapshot_fields` 为快照字段，更新时禁止覆盖；
   · 任一 payload 含禁止字段 → 抛 DomainError('expense_field_readonly', http 422)。
 """
@@ -13,48 +18,38 @@ from typing import Any, Dict, Iterable, Set
 
 from meta.core.declaration_loader import load_declaration
 from meta.core.domain_error import DomainError
+from meta.core.field_policy_model import (
+    EFFECT_READONLY,
+    expand_fields,
+    normalize_field_policies,
+)
+from meta.services.field_policy_engine import FieldPolicyEngine, PolicyContext
 
-
-def _state_matches(when: Dict[str, Any], state: Any) -> bool:
-    cond = (when or {}).get('state')
-    if cond in (None, 'all'):
-        return True
-    if isinstance(cond, (list, tuple, set)):
-        return 'all' in cond or (state is not None and str(state) in
-                                 {str(item) for item in cond})
-    return state is not None and str(state) == str(cond)
+_WRITE_EFFECTS = (EFFECT_READONLY, 'forbidden')
+_ENGINE = FieldPolicyEngine()
 
 
 def readonly_fields(object_type: str, state: Any = None,
                     *, include_snapshots: bool = True) -> Set[str]:
-    """返回当前状态下禁止用户写入的字段集合（全部来自 YAML 声明）。"""
+    """返回当前状态下禁止用户写入的字段集合（全部来自 YAML 声明，经归一模型求值）。"""
     doc = load_declaration(object_type) or {}
+    if not isinstance(doc, dict):
+        return set()
     fields: Set[str] = set()
-    policies = doc.get('field_policies') or []
-    if isinstance(policies, dict):
-        items = []
-        for key, value in policies.items():
-            if isinstance(value, dict):
-                entry = dict(value)
-                entry.setdefault('fields', [key])
-                items.append(entry)
-    else:
-        items = [item for item in policies if isinstance(item, dict)]
-    items += [item for item in (doc.get('field_freezes') or [])
-              if isinstance(item, dict)]
-    for item in items:
-        effect = str(item.get('effect') or '').lower()
-        if effect not in ('readonly', 'forbidden'):
-            continue
-        if state is not None and not _state_matches(item.get('when') or {}, state):
-            continue
-        if state is None and not _state_matches(item.get('when') or {}, 'all'):
-            # 无状态上下文时只取 state=all 的声明
-            when = item.get('when') or {}
-            if when.get('state') not in (None, 'all') and 'all' not in (
-                    when.get('state') if isinstance(when.get('state'), (list, tuple, set)) else []):
+    context = PolicyContext(state=str(state) if state is not None else None)
+    try:
+        policy_set = normalize_field_policies(doc, include_field_freezes=True)
+    except ValueError:
+        policy_set = None
+    if policy_set is not None:
+        all_fields = [str(item.get('id')) for item in (doc.get('fields') or [])
+                      if isinstance(item, dict) and item.get('id')]
+        for entry in policy_set.entries:
+            if entry.effect not in _WRITE_EFFECTS:
                 continue
-        fields.update(str(f) for f in (item.get('fields') or []))
+            if not _ENGINE.matches(entry, context):
+                continue
+            fields.update(expand_fields(entry, all_fields))
     if include_snapshots:
         document = doc.get('document') or {}
         if isinstance(document, dict):

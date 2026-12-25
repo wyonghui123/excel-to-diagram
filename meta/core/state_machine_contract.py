@@ -460,6 +460,23 @@ def _check_edge_membership(obj_id: str, edges: Sequence[Mapping[str, Any]],
     return issues
 
 
+def declared_state_codes(raw_doc: Mapping[str, Any]) -> Tuple[str, ...]:
+    """对象 `states` 目录声明的状态码全集（未声明目录时返回空元组）。
+
+    [DTBO-10 2026-12-25] 供 `when.state` 成员校验复用，避免各工具自解析 states。
+    """
+    if not isinstance(raw_doc, Mapping):
+        return ()
+    codes: List[str] = []
+    for item in raw_doc.get('states') or ():
+        if not isinstance(item, Mapping):
+            continue
+        code = str(item.get('code') or '').strip()
+        if code and code not in codes:
+            codes.append(code)
+    return tuple(codes)
+
+
 def validate(obj_id: str, raw_doc: Mapping[str, Any], *,
              strict: bool = True) -> List[StateIssue]:
     """校验对象状态声明（states 结构 / transitions 结构 / 成员 / 重复 / 终态 / 规则派生）。"""

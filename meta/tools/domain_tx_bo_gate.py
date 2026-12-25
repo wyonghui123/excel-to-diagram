@@ -43,11 +43,14 @@ BASELINE_REL = 'meta/config/domain_tx_bo_baselines.yaml'
 RULES: Tuple[str, ...] = tuple('DTBO-%02d' % index for index in range(1, 13))
 IMPLEMENTED = frozenset({
     'DTBO-01', 'DTBO-02', 'DTBO-03', 'DTBO-04', 'DTBO-05', 'DTBO-06',
-    'DTBO-07', 'DTBO-08', 'DTBO-09', 'DTBO-11', 'DTBO-12',
+    'DTBO-07', 'DTBO-08', 'DTBO-09', 'DTBO-10', 'DTBO-11', 'DTBO-12',
 })
-DEFERRED_BATCH = {
-    'DTBO-10': 'M6',
-}
+DEFERRED_BATCH: Dict[str, str] = {}
+FIELD_MECHANISMS: Tuple[str, ...] = (
+    'state_field_policies', 'field_policies', 'field_freezes')
+_WRITE_GUARD_REL = 'meta/core/field_write_guard.py'
+_WRITE_GUARD_RAW_KEYS = frozenset(FIELD_MECHANISMS)
+_RESTRICTING_EFFECTS = frozenset({'readonly', 'forbidden', 'frozen', 'locked'})
 KERNEL_API = frozenset({
     'validate', 'derive_rule_edges', 'build_graph', 'rule_edge_gaps',
     'compare_rule_edges', 'action_ref_issues', 'state_transition_rules',
@@ -147,7 +150,9 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
             ('pipeline', 'pending_services'),
             ('pipeline', 'migrated_services'),
             ('confirmation', 'legacy_services'),
-            ('guards', 'modules_baseline')):
+            ('guards', 'modules_baseline'),
+            ('field_policies', 'legacy_mapping_objects'),
+            ('field_policies', 'overrides')):
         block = data.get(section)
         if block is None:
             continue
@@ -177,6 +182,15 @@ def _load_config(root: Path, today: _dt.date) -> Tuple[Dict[str, Any], List[Dict
             object_id = entry.get('object') or entry.get('key') or entry.get('file')
             if not object_id:
                 problems.append('缺 object/key')
+            if section == 'field_policies' and list_key == 'overrides':
+                allow = entry.get('allow')
+                if (not isinstance(allow, list) or not allow
+                        or any(str(item) not in FIELD_MECHANISMS for item in allow)):
+                    problems.append('allow 必须是 %s 的非空子集' % '/'.join(FIELD_MECHANISMS))
+                if not entry.get('field'):
+                    problems.append('缺 field（字段 id 或 *）')
+                if not entry.get('state'):
+                    problems.append('缺 state（状态码或 *）')
             expires = _parse_date(entry.get('expires_on'))
             # pipeline/confirmation 过期由 DTBO-08（pending_expired）/DTBO-11 报专用 reason
             if (expires is not None and expires < today
@@ -2046,6 +2060,313 @@ def _check_dtbo09(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
     return issues
 
 
+def _find_field_policy_override(
+        overrides: Sequence[Dict[str, Any]], object_id: str, state: str,
+        field_name: str, mechanism: str) -> Optional[Dict[str, Any]]:
+    """匹配 field_policies.overrides 台账条目（object + field/state 支持 '*'，allow 含机制）。"""
+    for entry in overrides:
+        if str(entry.get('object') or '') != object_id:
+            continue
+        raw_field = entry.get('field')
+        fields = {str(item) for item in raw_field} if isinstance(raw_field, list) \
+            else {str(raw_field)}
+        if '*' not in fields and field_name not in fields:
+            continue
+        raw_state = entry.get('state')
+        states = {str(item) for item in raw_state} if isinstance(raw_state, list) \
+            else {str(raw_state)}
+        if '*' not in states and state not in states:
+            continue
+        raw_allow = entry.get('allow')
+        allow = {str(item) for item in raw_allow} if isinstance(raw_allow, list) else set()
+        if mechanism in allow or '*' in allow:
+            return entry
+    return None
+
+
+def _write_guard_private_issues(root: Path) -> List[Dict[str, Any]]:
+    """DTBO-10：field_write_guard 必须委托归一模型 + FieldPolicyEngine，禁止私有状态匹配/直读 YAML。"""
+    path = root / _WRITE_GUARD_REL
+    if not path.is_file():
+        return []
+    issues: List[Dict[str, Any]] = []
+
+    def add(message: str, field_name: str) -> None:
+        issues.append(runtime.make_issue(
+            'DTBO-10', message, check_id='DTBO-10',
+            reason='write_guard_private_evaluator', file=_WRITE_GUARD_REL,
+            object='field_write_guard', field=field_name,
+            fix_hint='回退为委托 field_policy_model.normalize_field_policies + FieldPolicyEngine.matches',
+            owner='platform-governance', spec_ref=SPEC_REF,
+            baseline_key=_baseline_key(
+                'DTBO-10', _WRITE_GUARD_REL, 'field_write_guard', field_name)))
+
+    tree = _parse_python(path)
+    if tree is None:
+        return issues
+    for node in ast.walk(tree):
+        if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.name == '_state_matches'):
+            add('field_write_guard 仍定义私有 _state_matches（绕过 FieldPolicyEngine）',
+                '_state_matches')
+        elif isinstance(node, ast.Attribute) and node.attr in _WRITE_GUARD_RAW_KEYS:
+            add('field_write_guard 直接访问原始 YAML 字段策略键 %r' % node.attr, node.attr)
+        elif (isinstance(node, ast.Subscript)
+              and isinstance(node.slice, ast.Constant)
+              and node.slice.value in _WRITE_GUARD_RAW_KEYS):
+            add('field_write_guard 直接下标读取原始 YAML 字段策略键 %r' % node.slice.value,
+                str(node.slice.value))
+        elif (isinstance(node, ast.Call)
+              and isinstance(node.func, ast.Attribute) and node.func.attr == 'get'
+              and node.args and isinstance(node.args[0], ast.Constant)
+              and node.args[0].value in _WRITE_GUARD_RAW_KEYS):
+            add('field_write_guard 直接 doc.get(%r) 读取原始字段策略' % node.args[0].value,
+                str(node.args[0].value))
+    imported = {str(node.module or '') for node in ast.walk(tree)
+                if isinstance(node, ast.ImportFrom)}
+    has_model = 'meta.core.field_policy_model' in imported
+    has_engine = 'meta.services.field_policy_engine' in imported
+    has_matches = any(
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and node.func.attr == 'matches' for node in ast.walk(tree))
+    if not (has_model and has_engine and has_matches):
+        add('field_write_guard 未委托 field_policy_model 归一模型 + FieldPolicyEngine.matches',
+            'delegation')
+    return issues
+
+
+def _field_policy_mapping_growth_issues(root: Path, base: str,
+                                        cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """field_policies.legacy_mapping_objects 只减不增：相对 --base 新增即拒绝（初始化前无段不拦）。"""
+    if not base:
+        return []
+    outcome = runtime.run_command(
+        ['git', 'show', '%s:%s' % (base, CONFIG_REL)], root, timeout=30)
+    if outcome.get('returncode') != 0:
+        return []
+    try:
+        prior = runtime.load_yaml_text(outcome.get('stdout') or '')
+    except Exception:  # noqa: BLE001 - base 配置不可解析时不阻断当前校验
+        return []
+    if not isinstance(prior, dict):
+        return []
+    prior_block = prior.get('field_policies')
+    if not isinstance(prior_block, dict) or 'legacy_mapping_objects' not in prior_block:
+        return []
+    prior_keys = set(_exempted_objects(
+        prior, 'legacy_mapping_objects', section='field_policies'))
+    current_keys = set(_exempted_objects(
+        cfg, 'legacy_mapping_objects', section='field_policies'))
+    added = sorted(current_keys - prior_keys)
+    if not added:
+        return []
+    return [runtime.make_issue(
+        'DTBO-10',
+        'field_policies.legacy_mapping_objects 只减不增：相对 %s 新增/扩大（%s）' % (
+            base, ','.join(added[:10])),
+        check_id='DTBO-10', reason='baseline_growth', file=CONFIG_REL,
+        field='field_policies.legacy_mapping_objects', object=','.join(added[:10]),
+        fix_hint='删除新增映射形态登记；新声明改为列表形态（id/fields/when/effect）',
+        owner='platform-governance', spec_ref=SPEC_REF,
+        baseline_key=_baseline_key(
+            'DTBO-10', CONFIG_REL, 'field_policies.legacy_mapping_objects', 'growth'))]
+
+
+def _check_dtbo10(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
+                  today: _dt.date, strict: bool, *, base: str = 'HEAD') -> List[Dict[str, Any]]:
+    """DTBO-10：状态×字段策略归一一致（write_guard 委托内核 / 重叠冲突 / 列表形态登记）。"""
+    del today
+    from meta.core import field_policy_model
+
+    issues: List[Dict[str, Any]] = []
+    issues.extend(_write_guard_private_issues(root))
+    field_cfg = cfg.get('field_policies') or {}
+    overrides = [item for item in field_cfg.get('overrides') or []
+                 if isinstance(item, dict)]
+    legacy_mapping = _exempted_objects(
+        cfg, 'legacy_mapping_objects', section='field_policies')
+    matched_mapping: set = set()
+    matched_overrides: set = set()
+    reported: set = set()
+
+    def add_conflict(rec: Dict[str, Any], object_id: str, state: str, field_name: str,
+                     *, kind: str, mechanism: str, message: str,
+                     override: Optional[Dict[str, Any]] = None) -> None:
+        dedupe = (object_id, state, field_name, kind, mechanism)
+        if dedupe in reported:
+            return
+        reported.add(dedupe)
+        rel = _schema_rel(rec)
+        baseline_key = _baseline_key(
+            'DTBO-10', rel, object_id, '%s:%s:%s:%s' % (kind, state, field_name, mechanism))
+        if override is not None:
+            matched_overrides.add(object_id)
+            issues.append(runtime.make_issue(
+                'DTBO-10', '%s（已登记 override：%s）' % (
+                    message, override.get('reason') or ''),
+                severity='WARN', status='warn', check_id='DTBO-10',
+                reason='field_policy_conflict', kind=kind, override_hit=True,
+                override_allow=override.get('allow'),
+                override_reason=override.get('reason') or '',
+                override_expires_on=str(override.get('expires_on') or ''),
+                file=rel, object=object_id, field=field_name,
+                fix_hint='确认 override 台账仍准确；声明收敛后删除该台账条目',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=baseline_key))
+        else:
+            issues.append(runtime.make_issue(
+                'DTBO-10', message, check_id='DTBO-10',
+                reason='field_policy_conflict', kind=kind, file=rel,
+                object=object_id, field=field_name,
+                fix_hint=(
+                    '收敛声明使同状态同字段口径一致；确属故意差异登记 '
+                    'field_policies.overrides（带审批字段）'),
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=baseline_key))
+
+    raw_by_id = {str(rec.get('object_id') or ''): rec.get('raw') or {}
+                 for rec in index.all()}
+    for rec in index.all():
+        raw = rec.get('raw') or {}
+        if not isinstance(raw, dict):
+            continue
+        object_id = str(rec.get('object_id') or raw.get('id') or '')
+        rel = _schema_rel(rec)
+        sfp = raw.get('state_field_policies')
+        fp = raw.get('field_policies')
+        ff = raw.get('field_freezes')
+        has_sfp = isinstance(sfp, dict) and bool(sfp)
+        has_fp = (isinstance(fp, dict) and bool(fp)) or (isinstance(fp, list) and bool(fp))
+        has_ff = isinstance(ff, list) and bool(ff)
+        if isinstance(fp, dict) and fp:
+            if object_id in legacy_mapping:
+                matched_mapping.add(object_id)
+            else:
+                issues.append(runtime.make_issue(
+                    'DTBO-10',
+                    '%s 使用 field_policies 映射形态（仅存量兼容），新声明必须用列表形态' % object_id,
+                    check_id='DTBO-10', reason='mapping_form_new', file=rel,
+                    object=object_id, field='field_policies',
+                    fix_hint='迁移为列表形态（id/fields/when/effect），或登记 field_policies.legacy_mapping_objects（只减不增）',
+                    owner='platform-governance', spec_ref=SPEC_REF,
+                    baseline_key=_baseline_key(
+                        'DTBO-10', rel, object_id, 'mapping_form_new')))
+        if not (has_sfp or has_fp or has_ff):
+            continue
+        try:
+            policy_set = field_policy_model.normalize_field_policies(
+                raw, include_field_freezes=True)
+        except ValueError as exc:
+            issues.append(runtime.make_issue(
+                'DTBO-10', '%s 字段策略声明无法归一：%s' % (object_id, exc),
+                check_id='DTBO-10', reason='field_policy_conflict',
+                kind='invalid_declaration', file=rel, object=object_id,
+                field='field_policies',
+                fix_hint='按列表形态（id/fields/when/effect）修正声明',
+                owner='platform-governance', spec_ref=SPEC_REF,
+                baseline_key=_baseline_key(
+                    'DTBO-10', rel, object_id, 'invalid_declaration')))
+            continue
+        states_declared = set(contract.declared_state_codes(raw))
+        # 行对象（parent_object）的 when.state 可由父对象状态机注入（如计划行冻结按父订单状态求值）
+        parent_raw = raw_by_id.get(str(raw.get('parent_object') or ''))
+        allowed_states = set(states_declared)
+        if isinstance(parent_raw, dict):
+            allowed_states |= set(contract.declared_state_codes(parent_raw))
+        all_fields = [str(item.get('id')) for item in raw.get('fields') or []
+                      if isinstance(item, dict) and item.get('id')]
+        explicit_states = set(allowed_states)
+        for entry in policy_set.entries:
+            for state in entry.when_states:
+                if state != 'all':
+                    explicit_states.add(state)
+        # state -> mechanism -> {'restrict': set, 'allow': set}
+        state_map: Dict[str, Dict[str, Dict[str, set]]] = {}
+        for entry in policy_set.entries:
+            if not entry.when_states:
+                continue
+            target_states = (
+                sorted(explicit_states) if 'all' in entry.when_states
+                else [str(state) for state in entry.when_states])
+            for state in target_states:
+                if state != 'all' and allowed_states and state not in allowed_states:
+                    issues.append(runtime.make_issue(
+                        'DTBO-10',
+                        '%s 的字段策略 %s 引用未在 states 声明的状态 %s' % (
+                            object_id, entry.rule_key or entry.policy_id, state),
+                        check_id='DTBO-10', reason='unknown_state', file=rel,
+                        object=object_id, field=entry.policy_id or entry.rule_key,
+                        fix_hint='将 when.state 改为对象 states 已声明的状态（或补齐 states 目录）',
+                        owner='platform-governance', spec_ref=SPEC_REF,
+                        baseline_key=_baseline_key(
+                            'DTBO-10', rel, object_id,
+                            'unknown_state:%s:%s' % (
+                                entry.rule_key or entry.policy_id, state))))
+                mechanism = entry.source_mechanism or 'field_policies'
+                bucket = state_map.setdefault(state, {}).setdefault(
+                    mechanism, {'restrict': set(), 'allow': set()})
+                if entry.freeze_all:
+                    bucket['restrict'].update(set(all_fields) - set(entry.except_fields))
+                    bucket['allow'].update(str(item) for item in entry.except_fields)
+                elif entry.effect in _RESTRICTING_EFFECTS:
+                    bucket['restrict'].update(str(item) for item in entry.fields)
+                elif entry.effect == 'editable':
+                    bucket['allow'].update(str(item) for item in entry.fields)
+        for state in sorted(state_map):
+            mech_map = state_map[state]
+            for mechanism in sorted(mech_map):
+                for field_name in sorted(mech_map[mechanism]['restrict']):
+                    for allow_mech in sorted(mech_map):
+                        if field_name not in mech_map[allow_mech]['allow']:
+                            continue
+                        override = _find_field_policy_override(
+                            overrides, object_id, state, field_name, allow_mech)
+                        add_conflict(
+                            rec, object_id, state, field_name,
+                            kind='readonly_vs_allowing', mechanism=allow_mech,
+                            message=(
+                                '%s 状态 %s 字段 %s 被 %s 限制，却同时被 %s 放行'
+                                '（editable / freeze_all_except.except 白名单）' % (
+                                    object_id, state, field_name, mechanism, allow_mech)),
+                            override=override)
+            mechanisms = [name for name in sorted(mech_map)
+                          if mech_map[name]['restrict'] or mech_map[name]['allow']]
+            for index in range(len(mechanisms)):
+                for other in range(index + 1, len(mechanisms)):
+                    m1, m2 = mechanisms[index], mechanisms[other]
+                    r1, r2 = mech_map[m1]['restrict'], mech_map[m2]['restrict']
+                    for field_name in sorted(r1 - r2):
+                        override = _find_field_policy_override(
+                            overrides, object_id, state, field_name, m2)
+                        add_conflict(
+                            rec, object_id, state, field_name,
+                            kind='restricted_set_mismatch', mechanism=m2,
+                            message=(
+                                '%s 状态 %s 字段 %s 被 %s 限制，但 %s 未限制'
+                                '（同状态受限字段集合不一致）' % (
+                                    object_id, state, field_name, m1, m2)),
+                            override=override)
+                    for field_name in sorted(r2 - r1):
+                        override = _find_field_policy_override(
+                            overrides, object_id, state, field_name, m1)
+                        add_conflict(
+                            rec, object_id, state, field_name,
+                            kind='restricted_set_mismatch', mechanism=m1,
+                            message=(
+                                '%s 状态 %s 字段 %s 被 %s 限制，但 %s 未限制'
+                                '（同状态受限字段集合不一致）' % (
+                                    object_id, state, field_name, m2, m1)),
+                            override=override)
+    issues.extend(_stale_exemption_issues(
+        'DTBO-10', cfg, 'legacy_mapping_objects', matched_mapping,
+        strict=strict, section='field_policies'))
+    issues.extend(_stale_exemption_issues(
+        'DTBO-10', cfg, 'overrides', matched_overrides,
+        strict=strict, section='field_policies'))
+    issues.extend(_field_policy_mapping_growth_issues(root, base, cfg))
+    return issues
+
+
 _CHECKERS = {
     'DTBO-01': _check_dtbo01,
     'DTBO-02': _check_dtbo02,
@@ -2056,6 +2377,7 @@ _CHECKERS = {
     'DTBO-07': _check_dtbo07,
     'DTBO-08': _check_dtbo08,
     'DTBO-09': _check_dtbo09,
+    'DTBO-10': _check_dtbo10,
     'DTBO-11': _check_dtbo11,
     'DTBO-12': _check_dtbo12,
 }
@@ -2112,6 +2434,8 @@ def run_gate(
             continue
         if rule_id == 'DTBO-09':
             raw_issues = _check_dtbo09(root, index, cfg, today, strict, base=base)
+        elif rule_id == 'DTBO-10':
+            raw_issues = _check_dtbo10(root, index, cfg, today, strict, base=base)
         else:
             raw_issues = _CHECKERS[rule_id](root, index, cfg, today, strict)
         if changed_only:

@@ -153,12 +153,20 @@ def test_gate_passes_active_rules_on_repository():
     assert set(report['checks']) == {'DTBO-01', 'DTBO-02', 'DTBO-12'}
 
 
-def test_gate_full_strict_fails_closed_for_deferred_rules():
-    """未实现规则不得假绿：全量 --strict 必须因 skipped 阻断。"""
+def test_all_dtbo_rules_implemented():
+    """M6 收口后 DTBO-01..12 全部实现，无 deferred 假绿。"""
+    assert set(gate.IMPLEMENTED) == set(gate.RULES)
+    assert not gate.DEFERRED_BATCH
+
+
+def test_gate_full_strict_fails_closed_for_deferred_rules(monkeypatch):
+    """未实现规则不得假绿：模拟规则未实现时全量 --strict 必须因 skipped 阻断。"""
+    monkeypatch.setattr(gate, 'IMPLEMENTED', gate.IMPLEMENTED - {'DTBO-10'})
     report = gate.run_gate(ROOT, strict=True)
     assert report['ok'] is False
     assert report['strict_blocked'] is True
-    assert report['summary']['skipped'] >= 4
+    assert report['summary']['skipped'] >= 1
+    assert report['checks']['DTBO-10']['status'] == 'skipped'
 
 
 def test_gate_dtbo01_mutant_missing_derived_rule_fails(tmp_path):
