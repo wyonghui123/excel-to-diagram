@@ -10,7 +10,7 @@
 
 ## 1. 实测基线（2026-12-18 扫描）
 
-扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1611** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
+扫描范围：`meta/tests/**/test_*.py` 共 **1647** 个文件（2026-12-20 复核）；PG 就绪白名单已扩至 **1623** 个文件（按目录分批追加，见 §11；2026-12-23 批 80 清理 2 条重复登记、批 83 新增 2 个租户守卫文件、批 84 新增 2 个 omni/租户守卫文件、批 85 新增 16 个小文件、批 86 新增 4 个核心/契约文件、批 87 新增 6 个小文件、批 88 新增 2 个 inventory doubles 候选、批 89 新增 13 个 schema 类型修复后候选、批 90 新增 11 个小文件候选、批 91 新增 4 个候选、批 92 新增 2 个候选、批 93 新增 8 个候选、批 94 新增 11 个候选、批 95 新增 11 个候选、批 96 新增 11 个候选、批 97 新增 11 个候选、批 98 新增 12 个候选；初始基线为 5 个文件 247 passed / 1 既有无关失败 / 11 skipped）。
 
 ### 1.1 目录分布（文件数 / 含 SQLite 依赖数）
 
@@ -1365,6 +1365,21 @@
   - SQLite（11 文件合跑）：**125 passed / 0 failed / 0 error / 0 skipped**（183.9s，exit 0，trusted）。
   - `lint_tests.py --changed`：见提交前检查。
 
+### P2 第九十八批（2026-12-25）：纯逻辑守卫/字段策略单源 + SQLite 模板库用例登记（12 文件双绿纳入）
+
+- **环境与性能**：worktree `d:/filework/p2b98-worktree`（分支 `p2b98-main`，基于 main `1d3dc7cd`）、`AGENT_SLOT=14`。平台种子哈希随 main 更新漂移（`a4ce4f5df5789116`），单进程冷建并回写 SQLite 共享缓存一次（后续 worktree 直接命中）；SQLite 每端口独立库副本（主仓 `test_temp/base_test.db` 快照）避免并发复制竞争；PG 纯逻辑用例不触发 `db` fixture，避开 PG 每用例模板克隆 ~15–40s 的固定成本。
+- **根因聚类与处置**：
+  1. **纯逻辑守卫/字段策略单源用例（8 文件，零 DB 依赖）**：`test_ptom_gate.py`、`test_approval_projection_guard.py`、`test_object_contract_guard.py`、`test_event_write_entry_guard.py`、`test_schema_lint_enum_truth.py`、`unit/test_event_contract.py`、`declaration/test_field_policy_consistency.py`、`core/test_field_policy_engine_parity.py` 直接双绿纳入。
+  2. **SQLite 模板库直连用例登记（4 文件整文件）**：`SQLITE_ONLY_TESTS` 新增 `integration/test_schema_migration_drift.py`（对 `platform_migrated_seed` 做 SQLite 快照并 `get_data_source('sqlite')` 直连临时库）与 `service/extraction/test_extraction_draft.py`、`test_extraction_core_all.py`、`test_extraction_pipeline_all.py`（模块模板库以 `sqlite3.connect` + `executescript`/SQLite 迁移构建、`copy_sqlite_file/template` 复制后 `get_data_source('sqlite')` 直连）。
+- **纳入（12）**：`meta/tests/architecture/test_schema_lint_enum_truth.py`、`meta/tests/architecture/test_event_write_entry_guard.py`、`meta/tests/unit/test_event_contract.py`、`meta/tests/architecture/test_ptom_gate.py`、`meta/tests/architecture/test_approval_projection_guard.py`、`meta/tests/architecture/test_object_contract_guard.py`、`meta/tests/declaration/test_field_policy_consistency.py`、`meta/tests/core/test_field_policy_engine_parity.py`、`meta/tests/integration/test_schema_migration_drift.py`、`meta/tests/service/extraction/test_extraction_draft.py`、`meta/tests/service/extraction/test_extraction_core_all.py`、`meta/tests/service/extraction/test_extraction_pipeline_all.py`；白名单唯一数 1611 → **1623**。
+- **试跑淘汰（主要分类）**：
+  - PG `db` fixture 克隆成本过高（性能淘汰）：`service/governance/test_package_registry_service.py`（7 用例每例克隆模板，300s 仅完成 6 例且含 2 失败）、`service/performance/test_performance_flow.py`（8 用例，单例 setup 82s）。
+  - SQLite 基线红（既有漂移）：`service/platform/test_platform_gates_all.py`（real tree 静态门禁 6 条基线违规，与 DB 无关）、`service/migration/test_migration_core_all.py`（租户范围/plan_hash 断言 4 红）、`architecture/test_quality_master_metadata_md.py`（2 条 YAML/service 漂移）、`service/hierarchy/test_hierarchy_filter_service.py`（SQLite 120s 仅 3 用例，重查询超时）。
+- **验证**：
+  - PG（12 文件合跑）：**161 passed / 101 skipped / 0 failed / 0 error**（224.4s，exit 0，trusted；101 skipped = 本批 4 个整文件 sqlite-only 登记 101 例）。
+  - SQLite（12 文件合跑）：**261 passed / 1 skipped / 0 failed / 0 error**（317.4s，exit 0，trusted；1 skipped 为存量 skip）。
+  - `lint_tests.py --changed`：high=0 / medium=0 通过。
+
 ## 12. 变更记录
 
 | 日期 | 变更 | 说明 |
@@ -1469,3 +1484,4 @@
 | 2026-12-25 | P2 第九十五批 | 根因聚类：工作台契约测试临时表 `ui_*` 加 PG `system_scope` autouse 夹具；9 个 SQLite 种子快照/直连夹具文件整文件登记 `SQLITE_ONLY_TESTS`（PG 显式 skip）；11 文件双绿纳入（1578 → 1589），PG 21P137S / SQLite 158P，见 §11 |
 | 2026-12-25 | P2 第九十六批 | 根因聚类：`agent_governance_service` 新增 `_scope_json_obj` 归一 PG jsonb 返回值 + 测试 LIKE 改 Python 过滤；`test_masterdata_snapshot_contract` 加 PG `system_scope` autouse 夹具；`SQLITE_ONLY_TESTS` 新增 5 个整文件 + 13 条用例级（遗留迁移/copy_sqlite_file/sqlite3 直连）；11 文件双绿纳入（1589 → 1600），PG 23P89S / SQLite 112P，见 §11 |
 | 2026-12-25 | P2 第九十七批 | 根因聚类：`test_doc_flow_form_services` 加 PG `system_scope` autouse 夹具（临时表 `s7_*` 未分类）；`SQLITE_ONLY_TESTS` 新增 5 个整文件（sqlite3 直连临时库 / 硬编码 sqlite 数据源）+ 4 条用例级（种子快照迁移验证、PRAGMA/datetime 裸 SQL 建用户）；11 文件双绿纳入（1600 → 1611），PG 47P78S / SQLite 125P，见 §11 |
+| 2026-12-25 | P2 第九十八批 | 纯逻辑守卫/字段策略单源 8 文件零 DB 直接双绿（避开 PG `db` 克隆 ~15–40s/例成本）；`SQLITE_ONLY_TESTS` 新增 4 个整文件（迁移漂移快照 + extraction 三文件模板库 sqlite3 直连）；12 文件双绿纳入（1611 → 1623），PG 161P101S / SQLite 261P1S，见 §11 |
