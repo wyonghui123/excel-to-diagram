@@ -2320,6 +2320,18 @@ TEST_READY_FILES: Mapping[str, Tuple[str, ...]] = MappingProxyType({
         'meta/tests/service/division/test_division_master.py',
         'meta/tests/service/quality/test_equipment_calibration_gate.py',
         'meta/tests/service/org/test_org_dimension_contracts.py',
+        # P2 第九十七批 纳入（11）
+        'meta/tests/service/doc_flow/test_doc_flow_form_services.py',
+        'meta/tests/declaration/test_approval_handlers_factory.py',
+        'meta/tests/declaration/test_validation_guards_registry.py',
+        'meta/tests/declaration/test_state_catalog_and_codes.py',
+        'meta/tests/service/rule/test_rule_m9a_variant.py',
+        'meta/tests/api/test_rule_center_crud.py',
+        'meta/tests/service/change/test_change_request_service.py',
+        'meta/tests/service/asset/test_asset_lifecycle_service.py',
+        'meta/tests/service/audit/test_audit_parent_object_and_extract.py',
+        'meta/tests/ecommerce/test_channel_order_change_service.py',
+        'meta/tests/service/user/test_user_create_must_change_password_regression.py',
     ),
 
     BACKEND_SQLITE: (),
@@ -14846,6 +14858,52 @@ SQLITE_ONLY_TESTS: Tuple[Dict[str, str], ...] = (
         'test': 'meta/tests/service/org/test_org_dimension_contracts.py::TestOrgDimensionKey::test_no_org_skips_org_slot_and_does_not_hit_org_record',
         'reason': '用例以 copy_sqlite_file 构造组织维度模板库校验无 org 路径（SQLite 文件专有）',
         'removal_phase': 'P2/M3：模板库夹具改走后端无关种子克隆后移除',
+    },
+    # P2 第九十七批：SQLite 文件/直连夹具专有（PG 下由 conftest 显式 skip）
+    {
+        'test': 'meta/tests/service/rule/test_rule_m9a_variant.py',
+        'reason': "用例以 sqlite3 直连临时 .db + get_data_source('sqlite') 构造变体服务（SQLite 文件专有）",
+        'removal_phase': 'P2/M3：改用 db fixture / 后端无关数据源后移除',
+    },
+    {
+        'test': 'meta/tests/api/test_rule_center_crud.py',
+        'reason': "用例以 sqlite3 直连临时库复制主库 DDL 并 get_data_source('sqlite') 构造发布服务（SQLite 文件专有）",
+        'removal_phase': 'P2/M3：改用 db fixture / 后端无关数据源后移除',
+    },
+    {
+        'test': 'meta/tests/service/change/test_change_request_service.py',
+        'reason': '用例夹具以 sqlite3 直连模板库 + SQLiteAdapter() 构造变更请求服务（SQLite 文件专有）',
+        'removal_phase': 'P2/M3：夹具改走后端无关 db fixture 后移除',
+    },
+    {
+        'test': 'meta/tests/service/asset/test_asset_lifecycle_service.py',
+        'reason': '用例夹具以 sqlite3 直连临时库执行 SQLite DDL 模板构造资产服务（SQLite 文件专有）',
+        'removal_phase': 'P2/M3：夹具改走后端无关 db fixture 后移除',
+    },
+    {
+        'test': 'meta/tests/service/audit/test_audit_parent_object_and_extract.py',
+        'reason': "用例硬编码 get_data_source('sqlite') 并以裸 SQL 往应用库插入/清理审计日志（SQLite 文件专有）",
+        'removal_phase': 'P2/M3：改用 db fixture（后端无关）后移除',
+    },
+    {
+        'test': 'meta/tests/service/doc_flow/test_doc_flow_form_services.py::test_v676_migration_verify_and_idempotent',
+        'reason': '用例对平台种子做 SQLite 快照后执行 v676 migrate/verify/rollback（SQLite 文件路径契约专有）',
+        'removal_phase': 'P2/M3：迁移验证改走后端无关临时 schema 后移除',
+    },
+    {
+        'test': 'meta/tests/service/user/test_user_create_must_change_password_regression.py::TestValidateUpdateRejectsNonEditable::test_validate_update_must_change_password_change_rejected',
+        'reason': "用例 helper 以 PRAGMA table_info/datetime('now')/last_insert_rowid() 裸 SQL 建用户（SQLite 方言专有）",
+        'removal_phase': 'P2/M3：helper 改用 bo 服务/后端无关建用户后移除',
+    },
+    {
+        'test': 'meta/tests/service/user/test_user_create_must_change_password_regression.py::TestValidateUpdateRejectsNonEditable::test_validate_update_editable_field_change_allowed',
+        'reason': "用例 helper 以 PRAGMA table_info/datetime('now')/last_insert_rowid() 裸 SQL 建用户（SQLite 方言专有）",
+        'removal_phase': 'P2/M3：helper 改用 bo 服务/后端无关建用户后移除',
+    },
+    {
+        'test': 'meta/tests/service/user/test_user_create_must_change_password_regression.py::TestValidateUpdateRejectsNonEditable::test_validate_update_mixed_editable_and_non_editable_rejected',
+        'reason': "用例 helper 以 PRAGMA table_info/datetime('now')/last_insert_rowid() 裸 SQL 建用户（SQLite 方言专有）",
+        'removal_phase': 'P2/M3：helper 改用 bo 服务/后端无关建用户后移除',
     },
 )
 
