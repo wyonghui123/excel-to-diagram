@@ -75,6 +75,25 @@ semantics:
     - Case
     - 质量案例
     - 差异案例
+  redundancy:
+    total_qty:
+      type: stored
+      aggregate:
+        func: sum
+        table: case_lines
+        group_key: case_id
+        value: qty
+      maintained_by: case_service._recompute_totals
+      consistency: sync_on_write
+    total_amount:
+      type: stored
+      aggregate:
+        func: sum
+        table: case_lines
+        group_key: case_id
+        value: amount
+      maintained_by: case_service._recompute_totals
+      consistency: sync_on_write
 
 deletion_policy:
   id: restrict

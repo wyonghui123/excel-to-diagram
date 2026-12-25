@@ -47,6 +47,16 @@ semantics:
     - 批次
     - Task Group
     - Work Group
+  redundancy:
+    progress:
+      type: stored
+      aggregate:
+        func: ratio
+        table: tasks
+        group_key: task_group_id
+        value: status
+      maintained_by: task_group_service
+      consistency: sync_on_write
 
 audit:
   enabled: true

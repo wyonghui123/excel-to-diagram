@@ -78,6 +78,7 @@ WORK_ORDER_TABLE = MetadataResolver.table_name('work_order', 'work_orders')
 COMPONENT_TABLE = MetadataResolver.table_name('work_order_component', 'work_order_components')
 DEF_SEQUENCE_TABLE = MetadataResolver.table_name('work_definition_sequence', 'work_definition_sequences')
 EVENT_TABLE = MetadataResolver.table_name('task_event', 'task_events')
+from meta.core.task_event_schema import record_task_event
 RCV_DOC_TYPE = 'production_task_output'
 ISSUE_DOC_TYPE = 'production_task'
 #: 产出/倒冲容差模式（与 `PARAM_PRODUCTION_TOLERANCE_MODE` 取值一致）
@@ -1368,12 +1369,10 @@ class ProductionReportingService:
             'output_ids': output_ids,
             'disposition': payload.get('disposition'),
         }
-        self.ds.insert(EVENT_TABLE, {
-            'id': uuid4().hex,
-            'task_id': task_id, 'event_type': 'production_report',
-            'from_status': None, 'to_status': None, 'actor': actor,
-            'payload': json.dumps(snapshot, ensure_ascii=False, default=str),
-            'doc_ref': client_token, 'occurred_at': now, 'created_at': now})
+        record_task_event(
+            self.ds, task_id=task_id, event_type='production_report',
+            actor=actor or '', payload=snapshot,
+            doc_ref=client_token or '', occurred_at=now)
 
     def _advance_task(self, task_id: Any, payload: Dict[str, Any],
                       totals: Dict[str, float]) -> None:

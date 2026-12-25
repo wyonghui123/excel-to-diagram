@@ -18,6 +18,11 @@ skip_generic_api: true
 
 semantics:
   category: business_document
+  redundancy:
+    progress:
+      type: virtual
+      computed_from: run_progress
+      maintained_by: workflow_engine
 
 fields:
   - id: id

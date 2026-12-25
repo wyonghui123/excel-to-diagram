@@ -30,10 +30,7 @@ PTOM-07:
   - {key: "PTOM-07|meta/schemas/journey_task.yaml|journey_task|blocking_flag-desc", owner: platform-governance, reason: "journey_task 头注释仍使用 blocking_flag 旧称，M3 统一为 is_blocking", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
 PTOM-08: []
 PTOM-09: []
-PTOM-10:
-  - {key: "PTOM-10|meta/services/work_execution_service.py|task_events|direct-insert", owner: platform-governance, reason: "task_events 存量直插 L2576/L3089（confirm/exception_report），M2 迁移 record_task_event", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
-  - {key: "PTOM-10|meta/services/production_reporting_service.py|task_events|direct-insert", owner: platform-governance, reason: "task_events 存量直插 L1371（EVENT_TABLE 常量），M2 迁移 record_task_event", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
-  - {key: "PTOM-10|meta/services/asset_task_service.py|task_events|direct-insert", owner: platform-governance, reason: "task_events 存量直插 L194（raw SQL % EVENT_TABLE），M2 迁移 record_task_event", expires_on: "2027-06-30", approved_by: platform-governance, decision_ref: PTDM0-2026-12-25}
+PTOM-10: []
 PTOM-11: []
 PTOM-12: []
 OC-01: []

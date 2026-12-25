@@ -1205,3 +1205,18 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 | J7 | 生成物同步 | `case_action.states` 触发 `meta/generated/rule_catalog.json` 与 state codes 生成物漂移，已按 hooks 指令用 `rule_catalog --write` / `sync_state_catalog --write-codes` 重放；`state_field_matrix` 检查一致 | 生成物改动非手工修改；无 DDL/新表/新 schema 键 |
 
 **未闭环（进入 M2/M3）**：M1 的 PF-02 更彻底移除费控 wrapper 可随 M2 事件/血缘一起做；`PTOM-04/08/09` 中仅 09 已实现，04/08 留 M2；OC-09/OC-10 不单建检查（OC-09 由 PTOM-09 承接）；M2 仍需补 `semantics.redundancy`（4 个 WARN）、事件直插 4 处迁移、`case_type.workflow_key` 决策、任务血缘固定键。
+
+## 附录 K：M2 子批执行记录（事件入口收口 + 派生字段声明，2026-12-25）
+
+> M2 为多主题批次；本子批完成 T2-01/T2-03/T2-04/T2-06 及 T2-02 现状核对，剩余主题（PTOM-04/08 实现、事件信封中继 T2-09、案例 workflow_key 决策 T2-05、任务血缘 T2-07）留待后续子批，不阻塞本批可 revert 提交。
+
+| # | 任务 | 落地结果 | 实测验证 |
+|---|---|---|---|
+| K1 | T2-01 | 新增 `meta/core/event_contract.py`：`validate_event_envelope(payload, event_name, required_fields)` 校验 8 字段统一信封、ISO `occurred_at`、`subject_id/trace_id` 字符串、event_name 格式与登记（`event_names.ALL_EVENTS` ∪ `apps/*/app.yaml#events.publish`）；新增单测 `meta/tests/unit/test_event_contract.py`（6 用例） | 6 passed |
+| K2 | T2-03 | 迁移 `task_events` 全部 4 处服务直插到 `record_task_event`：`work_execution_service`（confirm L2576 / `_append_event` L3089，且原文件已导入单源函数）、`production_reporting_service` L1371、`asset_task_service` L194（raw `% EVENT_TABLE`） | PTOM-10 direct-insert 扫描归零；`ptom_baselines.yaml` `PTOM-10: []`（删除 3 条陈旧豁免，否则 BASELINE-STALE） |
+| K3 | T2-04 | 新增 `meta/tests/architecture/test_event_write_entry_guard.py`：`scan_event_direct_writes` 对真实仓库 `task_events` 零直插；`event_ledgers.task_events` writers 仅 `meta/core/task_event_schema.py`、append_only/string_uuid/scan=true；`event_vocab.task_event` 与 `EVENT_TYPES` 集合一致；扫描器正反例（`ds.insert('task_events')` 命中、`record_task_event` 不命中） | 3 passed；G2 正反例通过 |
+| K4 | T2-06 | `semantics.redundancy` 身份声明：`workflow_run.progress`（virtual，computed_from `run_progress`）、`task_group.progress`（stored/aggregate，`tasks` 按 `task_group_id` 比例，`sync_on_write`）、`case.total_qty/total_amount`（stored/aggregate，`case_lines` 按 `case_id` sum，`maintained_by case_service._recompute_totals`）；不改任何写入路径 | `ptom_gate --strict --check OC-04` PASS 且 4 条 WARN 清零；`schema_lint`/`sync_schema --check` 通过（零 DDL） |
+| K5 | T2-02 现状核对 | `event_ledgers` 6 账（task_events/task_worklogs/change_events/service_events/audit_logs/event_outbox）均已声明 writers/append_only/envelope_mapping；`event_envelope.required_fields` 与 `event_contract.DEFAULT_REQUIRED_FIELDS` 一致；`event_vocab` task_event 已对齐 `EVENT_TYPES` | PTOM-10 PASS；service_events 5 writer 基线保留在配置，未改其写入 |
+| K6 | 生成物同步 | schema semantics 变更触发 `rule_catalog.json` / `bo_capability_matrix.yaml` 重放（生成物不手改）；`state_field_matrix`、`state_codes` 检查一致 | M1 提交 `4aa6a98d`（13 files）已过全部 hooks |
+
+**未闭环（进入 M2 后续/M3）**：PTOM-04 gate 部分与 PTOM-08 仍 DEFERRED；T2-05 `case_type.workflow_key` 维持 `declared_deprecated_pending_m2`；T2-07 tasks template 血缘固定键未落；T2-09 change_notification/outbox payload 信封映射未改；T2-10 全量启用待上述完成；T2-03 迁移未跑存量 work_execution/production_reporting/asset 全量测试（仅静态/新守卫测试通过）。已知仓库既有无关失败：`test_domain_rule_config_guards.py` 3 个用例（numbering 2 对象、taxonomy 2 行对象、field_policies 6 项，属 expense/customer_credit/equipment_bom 并行 schema 在途状态）。

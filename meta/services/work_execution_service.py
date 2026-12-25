@@ -2573,13 +2573,11 @@ class WorkExecutionService:
             snapshot.setdefault('result', {})['evidence'] = \
                 self._evidence_snapshot(task_id, evidence, client_created_at,
                                         now)
-        self.ds.insert('task_events', {
-            'id': uuid.uuid4().hex,   # task_events.id 无 DB 默认值，必须显式生成
-            'task_id': task_id, 'event_type': 'confirm',
-            'from_status': from_status, 'to_status': to_status,
-            'actor': actor,
-            'payload': json.dumps(snapshot, ensure_ascii=False, default=str),
-            'doc_ref': client_token, 'occurred_at': now, 'created_at': now})
+        record_task_event(
+            self.ds, task_id=task_id, event_type='confirm',
+            from_status=from_status or '', to_status=to_status or '',
+            actor=actor or '', payload=snapshot,
+            doc_ref=client_token or '', occurred_at=now)
 
     def _assert_work_area_warehouse(self, wt: Dict[str, Any],
                                     task_id: Any) -> None:
@@ -3086,13 +3084,11 @@ class WorkExecutionService:
         now = MetaRepository.now()
         snapshot = dict(payload or {})
         snapshot['client_token'] = client_token
-        self.ds.insert('task_events', {
-            'id': uuid.uuid4().hex,   # task_events.id 无 DB 默认值，必须显式生成
-            'task_id': task_id, 'event_type': event_type,
-            'from_status': from_status, 'to_status': to_status,
-            'actor': actor,
-            'payload': json.dumps(snapshot, ensure_ascii=False, default=str),
-            'doc_ref': client_token, 'occurred_at': now, 'created_at': now})
+        record_task_event(
+            self.ds, task_id=task_id, event_type=event_type,
+            from_status=from_status or '', to_status=to_status or '',
+            actor=actor or '', payload=snapshot,
+            doc_ref=client_token or '', occurred_at=now)
 
     def _next_exception_seq(self, task_id: Any) -> int:
         if not self._table_exists('task_exceptions'):

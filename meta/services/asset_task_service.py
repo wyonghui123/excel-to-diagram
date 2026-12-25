@@ -30,6 +30,7 @@ from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_quer
 ASSET_TABLE = MetadataResolver.table_name('asset_task', 'asset_tasks')
 TASK_TABLE = MetadataResolver.table_name('task', 'tasks')
 EVENT_TABLE = MetadataResolver.table_name('task_event', 'task_events')
+from meta.core.task_event_schema import record_task_event
 EQUIPMENT_TABLE = MetadataResolver.table_name('equipment', 'equipment')
 FEATURE_FLAG = 'ENABLE_WMS_WORK_EXECUTION'
 CONFIRMABLE_STATUSES = ('ready', 'claimed', 'in_progress')
@@ -187,14 +188,11 @@ class AssetTaskService:
             'to_location_id': asset.get('to_location_id'),
             'to_custodian': asset.get('to_custodian'),
         }
-        tenant_scoped_execute(
-            self.ds,
-            'INSERT INTO %s (id, task_id, event_type, from_status, to_status, '
-            'actor, payload, doc_ref, occurred_at, created_at) '
-            "VALUES (?, ?, 'asset_confirm', ?, 'done', ?, ?, ?, ?, ?)" % EVENT_TABLE,
-            [uuid4().hex, task_id, from_status, actor,
-             json.dumps(snapshot, ensure_ascii=False, default=str),
-             client_token, now, now])
+        record_task_event(
+            self.ds, task_id=task_id, event_type='asset_confirm',
+            from_status=from_status or '', to_status='done',
+            actor=actor or '', payload=snapshot,
+            doc_ref=client_token or '', occurred_at=now)
 
     def _summary(self, task_id: Any, asset: Dict[str, Any]) -> Dict[str, Any]:
         """与 WorkExecutionService._summary 保持同一形状，资产专属字段追加在后。"""
