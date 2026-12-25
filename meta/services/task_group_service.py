@@ -20,6 +20,7 @@ from meta.core.metadata_resolver import MetadataResolver
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from meta.core.coercion import as_int
+from meta.core.task_kind_profile import assert_group_type_allowed
 from meta.core.tenant_sql_guard import tenant_scoped_execute, tenant_scoped_query
 
 GROUP_TABLE = MetadataResolver.table_name('task_group', 'task_groups')
@@ -143,6 +144,11 @@ class TaskGroupService:
             'executor_assignee': group.get('executor_assignee'),
             'source': 'group' if group.get('executor_assignee') else None,
         }
+
+    def assert_task_kind_allowed(self, group_id: Any, task_kind: Any) -> bool:
+        """T3-02：派工包类型必须允许该 task_kind（读 group_type 后校验）。"""
+        group = self._load(group_id)
+        return assert_group_type_allowed(self.ds, task_kind, group.get('group_type'))
 
     def progress(self, group_id: Any) -> Dict[str, Any]:
         """AC-08：进度读时聚合，不落组表。"""

@@ -266,7 +266,7 @@ fields:
             label: 步骤名称
             width: 200
           - field: seq
-            label: 步骤号
+            label: 工序序号
             width: 90
     ui:
       widget: select

@@ -108,6 +108,23 @@ def _find_task(ds, key: Dict[str, Any], *, line_key: Optional[str],
     return None
 
 
+def _group_type_for(ds, group_id: Any) -> Optional[str]:
+    """T3-02：按 group_id 读取 task_groups.group_type（缺表/异常时跳过校验）。"""
+    if group_id in (None, ''):
+        return None
+    try:
+        from meta.core.tenant_sql_guard import tenant_scoped_query
+        rows = tenant_scoped_query(
+            ds, 'SELECT group_type FROM task_groups WHERE id = ?', [group_id])
+    except Exception:  # noqa: BLE001 - 旧夹具/无 task_groups 表时跳过
+        return None
+    if not rows:
+        return None
+    row = rows[0]
+    value = row.get('group_type') if hasattr(row, 'get') else None
+    return str(value) if value not in (None, '') else None
+
+
 def _merge_task_lineage(row: Dict[str, Any], *, template_id: Any = None,
                         template_version: Any = None,
                         workflow_node_id: Any = None) -> None:
@@ -201,5 +218,9 @@ def ensure_task(ds, *, key: Dict[str, Any],
         assert_doc_ref_allowed(ds, task_kind, row.get('doc_ref_type'))
         if group_type is not None:
             assert_group_type_allowed(ds, task_kind, group_type)
+        elif row.get('group_id') not in (None, ''):
+            resolved = _group_type_for(ds, row.get('group_id'))
+            if resolved:
+                assert_group_type_allowed(ds, task_kind, resolved)
     ds.insert(TASK_TABLE, row)
     return task_id, True

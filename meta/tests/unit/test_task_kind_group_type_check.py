@@ -28,6 +28,12 @@ def ds(tmp_path):
             "INSERT INTO task_kind_profiles (kind, allowed_group_types, "
             "allowed_doc_ref_types, is_enabled) VALUES "
             "('free_kind', NULL, '', 1)")
+        source.execute(
+            "CREATE TABLE task_groups (id INTEGER PRIMARY KEY, group_no TEXT, "
+            "group_type TEXT, status TEXT, org_id INTEGER)")
+        source.execute(
+            "INSERT INTO task_groups (id, group_no, group_type, status, org_id) "
+            "VALUES (1, 'G-001', 'warehouse_order', 'released', 1)")
     yield source
 
 
@@ -56,3 +62,13 @@ def test_blank_allowed_group_types_skips_check(ds):
     assert tkp.assert_group_type_allowed(ds, "free_kind", "any_type") is True
     assert tkp.assert_group_type_allowed(ds, "wms_pick", None) is True
     assert tkp.assert_group_type_allowed(ds, "wms_pick", "") is True
+
+
+def test_task_group_service_asserts_task_kind_allowed(ds):
+    from meta.services.task_group_service import TaskGroupService
+
+    service = TaskGroupService(ds)
+    assert service.assert_task_kind_allowed(1, "wms_pick") is True
+    with pytest.raises(tkp.TaskKindProfileError) as exc:
+        service.assert_task_kind_allowed(1, "store_pick")
+    assert exc.value.code == "GROUP_TYPE_NOT_ALLOWED"

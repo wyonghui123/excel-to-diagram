@@ -31,6 +31,17 @@ semantics:
   aliases:
     - 案例行
     - Case Line
+  redundancy:
+    qty_dispositioned:
+      type: stored
+      aggregate:
+        func: sum
+        table: case_actions
+        group_key: case_line_id
+        value: qty
+        where: "status = 'executed'"
+      maintained_by: case_service._recompute_line_dispositioned
+      consistency: sync_on_write
 
 deletion_policy:
   id: cascade

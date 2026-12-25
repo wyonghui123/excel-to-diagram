@@ -59039,10 +59039,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59086,10 +59086,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59132,10 +59132,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59179,10 +59179,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59229,10 +59229,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59276,10 +59276,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59323,10 +59323,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59373,10 +59373,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59423,10 +59423,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59470,10 +59470,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59517,10 +59517,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59567,10 +59567,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59614,10 +59614,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59664,10 +59664,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59711,10 +59711,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59761,10 +59761,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59808,10 +59808,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59858,10 +59858,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59904,10 +59904,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -59954,10 +59954,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60001,10 +60001,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60051,10 +60051,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60101,10 +60101,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",
@@ -60151,10 +60151,10 @@
         "meta/tests/service/transition/test_transition_all.py"
       ],
       "last_change": {
-        "commit": "521d099e",
+        "commit": "61a42033",
         "date": "2026-12-25",
         "author": "Dev Agent (V061 staging)",
-        "subject": "feat(ptom): add M0 object-layer governance gate"
+        "subject": "feat(ptom): close PTOM-11 enum truth gap and align v609 task_kind values"
       },
       "bypass": [
         "status_update@meta/services/customer_credit/release_service.py:376",

@@ -469,6 +469,27 @@ def _check_ptom04(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
                 % (unknown_seed, group_types, sorted(legacy_aliases.keys())),
             file='meta/migrations', object='task_kind_profile', field='allowed_group_types',
             fix_hint='新种子只允许 group_types 值；存量 location 走 legacy_aliases 归一化'))
+    # T3-02：service_dispatch 枚举决策必须闭环（不允许长期 pending）
+    dispatch = matrix.get('service_dispatch')
+    if isinstance(dispatch, dict):
+        if dispatch.get('decision') not in ('not_added_no_migration', 'added'):
+            issues.append(_issue(
+                ck, 'group_kind_matrix.service_dispatch.decision 未闭环：%r'
+                    % dispatch.get('decision'),
+                file=CONFIG_REL, object='group_kind_matrix',
+                field='service_dispatch', fix_hint='决策为 not_added_no_migration 或 added（需 migration）'))
+        if not dispatch.get('owner'):
+            issues.append(_issue(
+                ck, 'group_kind_matrix.service_dispatch 缺少 owner',
+                file=CONFIG_REL, object='group_kind_matrix', field='service_dispatch'))
+        if dispatch.get('decision') == 'added' and 'service_dispatch' not in group_types:
+            issues.append(_issue(
+                ck, 'service_dispatch 声明 added 但 group_types 未包含该值',
+                file=CONFIG_REL, object='group_kind_matrix', field='service_dispatch'))
+    elif dispatch not in ('not_added_no_migration', 'added'):
+        issues.append(_issue(
+            ck, 'group_kind_matrix.service_dispatch 未闭环（当前 %r）' % (dispatch,),
+            file=CONFIG_REL, object='group_kind_matrix', field='service_dispatch'))
     return issues
 
 
@@ -557,6 +578,20 @@ def _check_ptom07(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
             file='meta/schemas/journey_task.yaml', object='journey_task',
             field='blocking_flag-desc',
             fix_hint='M3 统一注释/描述为 is_blocking'))
+    # T3-03 description lint：step_terms 术语归一（步骤号 → 工序序号/主干节点编号）
+    banned_terms = ['步骤号'] if (cfg.get('step_terms') or {}).get(
+        'step_no_banned', True) else []
+    schemas_dir = root / 'meta' / 'schemas'
+    if banned_terms and schemas_dir.is_dir():
+        for path in sorted(schemas_dir.glob('*.yaml')):
+            text = path.read_text(encoding='utf-8', errors='replace')
+            for term in banned_terms:
+                if term in text:
+                    issues.append(_issue(
+                        ck, '%s 使用 step_terms 禁用术语「%s」' % (path.name, term),
+                        file='meta/schemas/%s' % path.name, object=path.stem,
+                        field='description-term:%s' % term,
+                        fix_hint='按 step_terms 归一：工序用「工序序号」、流程主干用「主干节点编号」'))
     return issues
 
 
@@ -1089,28 +1124,66 @@ def _check_oc07(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
     return issues
 
 
+_LEGACY_AUX_ROLES = ('legacy_aux_task', 'job_execution_record')
+_LEGACY_AUX_TARGETS = (
+    'readonly_until_migration', 'retire', 'merge_into_task', 'deprecate',
+    'no_fsm_record')
+
+
 def _check_oc08(root: Path, index: SchemaIndex, cfg: Dict[str, Any],
                 today: _dt.date, strict: bool) -> List[Dict[str, Any]]:
-    del root, index, today, strict
+    """OC-08：旁支任务 M3 决策闭环（四选一 legacy_target + owner/expires + no_fsm）。"""
+    del root, index, strict
     ck = 'OC-08'
     issues: List[Dict[str, Any]] = []
     legacy = (cfg.get('object_contract') or {}).get('legacy_aux_tasks') or {}
     if not isinstance(legacy, dict) or not legacy:
         return [_issue(ck, 'object_contract.legacy_aux_tasks 未声明',
                        file=CONFIG_REL, object='legacy_aux_tasks',
-                       field='legacy_aux_tasks', severity='WARN')]
+                       field='legacy_aux_tasks')]
     for name, entry in sorted(legacy.items()):
         if not isinstance(entry, dict):
             issues.append(_issue(
                 ck, 'legacy_aux_tasks.%s 必须是 mapping' % name,
-                file=CONFIG_REL, object=name, field='legacy_aux_tasks',
-                severity='WARN'))
+                file=CONFIG_REL, object=name, field='legacy_aux_tasks'))
             continue
         for key in ('role', 'legacy_target', 'owner', 'expires_on'):
             if not entry.get(key):
                 issues.append(_issue(
                     ck, 'legacy_aux_tasks.%s 缺少 %s' % (name, key),
-                    file=CONFIG_REL, object=name, field=key, severity='WARN'))
+                    file=CONFIG_REL, object=name, field=key,
+                    fix_hint='按 §11.4 四选一 legacy_target + owner/expires_on 登记'))
+        role = str(entry.get('role') or '')
+        if role and role not in _LEGACY_AUX_ROLES:
+            issues.append(_issue(
+                ck, 'legacy_aux_tasks.%s role=%r 不在白名单 %s'
+                    % (name, role, list(_LEGACY_AUX_ROLES)),
+                file=CONFIG_REL, object=name, field='role'))
+        target = str(entry.get('legacy_target') or '')
+        if target and target not in _LEGACY_AUX_TARGETS:
+            issues.append(_issue(
+                ck, 'legacy_aux_tasks.%s legacy_target=%r 不在决策集合 %s'
+                    % (name, target, list(_LEGACY_AUX_TARGETS)),
+                file=CONFIG_REL, object=name, field='legacy_target'))
+        expires = entry.get('expires_on')
+        if expires:
+            try:
+                exp = _dt.date.fromisoformat(str(expires))
+            except ValueError:
+                issues.append(_issue(
+                    ck, 'legacy_aux_tasks.%s expires_on 非 ISO 日期：%r'
+                        % (name, expires),
+                    file=CONFIG_REL, object=name, field='expires_on'))
+            else:
+                if exp < today:
+                    issues.append(_issue(
+                        ck, 'legacy_aux_tasks.%s 决策已过期（%s < %s）'
+                            % (name, expires, today),
+                        file=CONFIG_REL, object=name, field='expires_on'))
+        if name == 'task_run' and target != 'no_fsm_record':
+            issues.append(_issue(
+                ck, 'task_run 必须固定 legacy_target=no_fsm_record（当前 %r）' % target,
+                file=CONFIG_REL, object='task_run', field='legacy_target'))
     return issues
 
 

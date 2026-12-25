@@ -58,6 +58,32 @@ audit:
 
 semantics:
   category: business_document_line
+  redundancy:
+    accepted_qty:
+      type: stored
+      aggregate:
+        func: sum
+        table: service_events
+        group_key: "payload.schedule_id"
+        value: "payload.qty"
+        where: "event_type = 'accept' AND payload.kind = 'customer_acceptance'"
+      maintained_by: ServiceAcceptanceService / service_acceptance_facts.accepted_qty_total
+      consistency: sync_on_write
+    accepted_at:
+      type: stored
+      aggregate:
+        func: latest
+        table: service_events
+        group_key: "payload.schedule_id"
+        value: occurred_at
+        where: "event_type = 'accept' AND payload.kind = 'customer_acceptance'"
+      maintained_by: ServiceAcceptanceService
+      consistency: sync_on_write
+    accepted_by:
+      type: stored
+      source: service_events
+      maintained_by: ServiceAcceptanceService
+      consistency: sync_on_write
 
 fields:
   - id: id

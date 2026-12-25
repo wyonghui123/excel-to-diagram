@@ -54,7 +54,7 @@ objects:
   warehouse_task: {layer: execution, archetype: execution_extension, id_strategy: shared_pk_task_id, extension_profile: execution_extension}
   production_task: {layer: execution, archetype: execution_extension, id_strategy: shared_pk_task_id, extension_profile: execution_extension}
   production_task_output: {layer: execution, archetype: execution_extension, id_strategy: auto_int, extension_profile: execution_extension, pk_exception: true, pk_exception_reason: "报工明细行多对一任务（一行=一个产出行），自增 id 为行主键，不可与 tasks 共享主键；T3-05 评审为永久例外（零 DDL）"}
-  asset_task: {layer: execution, archetype: execution_extension, id_strategy: auto_int, extension_profile: execution_extension, pk_exception: true}
+  asset_task: {layer: execution, archetype: execution_extension, id_strategy: auto_int, extension_profile: execution_extension, pk_exception: true, pk_exception_reason: "asset_tasks 存量主键为 id + task_id（与 warehouse_tasks/production_tasks 的 PK=task_id 不同）；T3-05 评审为永久例外，兼容读保留，对齐 migration 另立项"}
   task_group: {layer: execution, archetype: execution_aux, id_strategy: auto_int, extension_profile: execution_aux}
   task_dependency: {layer: execution, archetype: execution_aux, id_strategy: auto_int, no_fsm: true, extension_profile: execution_aux}
   task_exception: {layer: execution, archetype: execution_aux, id_strategy: auto_int, extension_profile: execution_aux}
@@ -228,7 +228,7 @@ step_terms:
 group_kind_matrix:
   group_types: [warehouse_order, pick_batch, count_batch, production_dispatch, vas_batch, transport_trip, load_batch]
   legacy_aliases: {location: warehouse_order}
-  service_dispatch: pending_m3
+  service_dispatch: {decision: not_added_no_migration, owner: platform-governance, reason: "保留 7 个分组类型；service_dispatch 仅历史描述漂移（M2 已清描述）；若未来需要另立 migration 补枚举"}
 
 object_contract:
   archetypes:

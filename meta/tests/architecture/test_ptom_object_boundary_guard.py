@@ -93,3 +93,38 @@ def test_journey_task_uses_is_blocking_only():
     text = (_ROOT / 'meta/schemas/journey_task.yaml').read_text(encoding='utf-8')
     assert 'blocking_flag' not in text
     assert 'is_blocking' in text
+
+
+def test_step_terms_description_banned_word_absent():
+    schemas = _ROOT / 'meta/schemas'
+    offenders = [p.name for p in schemas.glob('*.yaml')
+                 if '步骤号' in p.read_text(encoding='utf-8', errors='replace')]
+    assert offenders == []
+
+
+def test_oc08_rejects_incomplete_legacy_decision():
+    import copy
+    from meta.governance.schema_index import SchemaIndex
+
+    cfg = copy.deepcopy(runtime.load_yaml_file(
+        _ROOT / 'meta/config/ptom_governance.yaml'))
+    entry = dict(cfg['object_contract']['legacy_aux_tasks']['project_task'])
+    entry.pop('owner', None)
+    entry['legacy_target'] = 'unknown_target'
+    cfg['object_contract']['legacy_aux_tasks']['project_task'] = entry
+    import datetime as dt
+    issues = ptom_gate._check_oc08(
+        _ROOT, SchemaIndex(_ROOT), cfg, dt.date(2026, 12, 25), True)
+    fields = {i.get('field') for i in issues if i.get('severity') == 'ERROR'}
+    assert 'owner' in fields
+    assert 'legacy_target' in fields
+
+
+def test_redundancy_declared_for_case_line_and_schedule():
+    case_line = (_ROOT / 'meta/schemas/case_line.yaml').read_text(encoding='utf-8')
+    assert 'qty_dispositioned:' in case_line
+    assert 'case_service._recompute_line_dispositioned' in case_line
+    schedule = (_ROOT / 'meta/schemas/sales_order_schedule.yaml').read_text(
+        encoding='utf-8')
+    assert 'accepted_qty:' in schedule
+    assert 'ServiceAcceptanceService' in schedule
