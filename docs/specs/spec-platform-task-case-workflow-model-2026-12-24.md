@@ -983,6 +983,112 @@ python d:\filework\test.py --file meta/tests/architecture/test_ptom_gate.py,meta
 
 ---
 
+## 13. 剩余迁移实现方案细化（M3-M 批次，待评审执行）
+
+> 范围：仅覆盖 §12.4 M3 中**必须改数据/DDL** 的残余项（MM-01 task_kind 清理、MM-02 旁支任务收敛、MM-03 asset_tasks 主键、MM-04 service_dispatch 枚举），以及可零 DDL 先行的前置防护。
+> 原则：每项独立 migration（单一 `BEGIN IMMEDIATE` + 幂等 + `verify()` + 反向 down + 快照/行数断言），不与其他批次混 commit；未过评审不得在 main 执行数据迁移。
+> 版本号约定：实施时取 `meta/migrations/v<当前最大版本+1>`（现最大 `v692`；若并发已占用顺延），名称固定语义前缀（`task_kind_cleanup` / `legacy_aux_*` / `asset_tasks_pk` / `task_group_service_dispatch`），不得改既有 `v596/v609` 等历史迁移。
+> 执行前置：`python scripts/service_manager.py acquire-session` 取私有槽位验证、`test.py --file meta/tests/migrations/<新迁移测试>`、迁移前复制 DB 快照并记录 `BEFORE` 行数。
+
+### 13.1 MM-01：`v6xx__task_kind_cleanup.py`（T3-01 数据迁移，高优先）
+
+**现状证据（2026-12-25 实测）**
+
+| 面 | 事实 |
+|---|---|
+| 枚举真源 | `meta/schemas/task.yaml` `task_kind.enum_values` 51 值（含大写 5 值）；`meta/migrations/v596__hcm_performance_metadata.py` `TASK_KIND_SEED_VALUES` / `TASK_KIND_ALLOWED` 追加 5 个评审投影值；`v609` 追加 `after_sale_deadline` / `after_sale_arbitration`（已入 schema，见附录 N） |
+| 运行代码 | `meta/services/performance_task_sync.py` L23-27 `TASK_KIND_SELF/MANAGER/PARTICIPANT/ACK/APPROVAL` 作为 `tasks.task_kind` 写值，并嵌入 `origin_key`（`perf:<review_id>:<KIND>[:<pid>]`，L124/134/152/163） |
+| 种子表 | `task_kind_profiles.kind` 5 个大写行由 `v596` 插入；`v596._do_task_kind_enum` 写入 `enum_values(enum_type_id='task_kind', code=<大写>)` |
+| CHECK | `generated_schema.sql` `tasks.task_kind CHECK (...)` 含 5 个大写值；放宽/重建由 `meta.core.schema_generator.rebuild_table_with_checks(db, 'tasks', {'task_kind': [...]})` 完成（v596 L858-865 已用同一入口） |
+| 测试 | `meta/tests/service/performance/test_performance_flow.py` 断言大写 kind 投影；`ptom_gate` PTOM-11 约束 `uppercase_legacy` 只减不增与 `performance` 桶 |
+| 渠道值 | 17 个 `channel_*` + 5 个渠道/门店异常值（`atp_calibrate/offline_conflict/store_short_pick/promise_recalc/pickup_slot_release`）已在 `task_kind_policy.buckets.channel_alert` 冻结，本迁移**不**触碰 |
+
+**改名校验清单（评审输入）**
+
+| 旧值 | 新值（snake_case） | 说明 |
+|---|---|---|
+| `SELF_EVAL` | `performance_self_eval` | 绩效自评任务 |
+| `MANAGER_EVAL` | `performance_manager_eval` | 绩效评估任务 |
+| `PARTICIPANT_FEEDBACK` | `performance_participant_feedback` | 360 反馈任务 |
+| `EMPLOYEE_ACK` | `performance_ack` | 绩效结果确认任务 |
+| `APPROVAL` | `performance_approval` | 绩效审批任务（`type='approval'` 任务） |
+
+**实施步骤（严格按序）**
+
+1. **S1 schema/配置（先合入，零数据变更）**
+   - `meta/schemas/task.yaml`：`enum_values` 5 个大写值改名并同步 `label/color`；`description` 不再出现旧映射；运行 `sync_schema --generate` 更新 `generated_schema.sql` 的 `task_kind CHECK`（仅 CHECK 值域变化 + 时间戳，无新列/表）。
+   - `meta/config/ptom_governance.yaml`：`task_kind_policy.uppercase_legacy: []`、`buckets.performance: [performance_self_eval, performance_manager_eval, performance_participant_feedback, performance_ack, performance_approval]`、`frozen_buckets` 保留 `performance`；`task_kind_policy.uppercase_disposition: renamed_in_v61x`。
+   - `meta/services/performance_task_sync.py`：5 个常量值改为新名（常量名可保留兼容）；`origin_key` 使用新值生成。
+   - `meta/tests/service/performance/test_performance_flow.py` 及相关夹具：断言新值；保留迁移测试断言旧值仅存在于历史迁移文本。
+   - 生成物重放：`python -m meta.tools.rule_catalog --write`、`gen_capability_matrix`、`gen_state_field_matrix --check`、`sync_state_catalog --check-codes`。
+2. **S2 新迁移 `meta/migrations/v6xx__task_kind_cleanup.py`**
+   - 结构照 `v596`：`migrate(db_path)` 单一 `BEGIN IMMEDIATE`；`verify(db_path)` 断言；`downgrade(db_path)` 反向映射；文件头写明 owner=`platform-governance`、评审记录、回滚方法。
+   - 事务内操作（全部幂等：先查后改、重复执行 `[SKIP]`）：
+     - a) `enum_values`：`UPDATE enum_values SET code=?, name=? WHERE enum_type_id='task_kind' AND code=?`；若目标新值已存在则删除旧值行，避免唯一键冲突（`(enum_type_id, code)`）。
+     - b) `task_kind_profiles`：同租户按 `kind` 改名（`UPDATE task_kind_profiles SET kind=? WHERE kind=?`）；若已有新 kind 行则合并/停用旧行（先查 `tenant_id`，审计列保留）。
+     - c) `tasks`：`UPDATE tasks SET task_kind=? WHERE task_kind=?`（分批或全量，记录 `rowcount` 存入日志）。
+     - d) `tasks.origin_key`：对 `doc_ref_type='performance_review'` 行做确定性替换：`REPLACE(origin_key, ':SELF_EVAL', ':performance_self_eval')` 等 5 条；`perf:<id>:PARTICIPANT_FEEDBACK:<pid>` 同样命中前缀段。若不改 origin_key，则旧开放任务的幂等键与 `_wanted_tasks` 新键不匹配会重复建任务，故必须同步替换；`downgrade` 反向替换。
+     - e) 提交前查一次 `tasks` 中旧值计数必须为 0；提交后调用 `rebuild_table_with_checks(db_path, 'tasks', {'task_kind': <schema 51 新值列表>})` 同步 CHECK（幂等，检测旧值已不存在则跳过）。
+   - 禁止：不改 `v596/v609` 历史文件；不动 `channel_*` 值；不改 `tasks.status/type`；不删 `enum_values` 非 task_kind 行。
+   - `verify()` 必须断言：① 5 个新 code 在 `enum_values` 且 5 个旧 code 为 0；② `task_kind_profiles` 新 kind 各 1 行（或合并后存在），旧 kind 0 行；③ `tasks` 旧值 0 行、`origin_key` 旧标记 0 行；④ `tasks` 表 DDL CHECK 含新值不含旧值；⑤ `channel_alert` 17 个 `channel_*` 与 5 个存档值未变。
+   - **回滚**：`downgrade` 反向替换 `tasks`/`task_kind_profiles`/`enum_values`/`origin_key`，再 `rebuild_table_with_checks` 恢复旧 CHECK 列表；使用迁移前 DB 备份对照行数；备份路径与 sha256 记入迁移日志。
+3. **S3 校验与验收**
+   - `python d:\filework\test.py --file meta/tests/migrations/test_task_kind_cleanup_migration.py`（新增：正向幂等重放两次、downgrade 后旧值恢复、verify 失败路径）。
+   - `python d:\filework\test.py --file meta/tests/service/performance/test_performance_flow.py`。
+   - `python -m meta.tools.ptom_gate --strict`（PTOM-11 期望 `uppercase_legacy` 为空且无 WARN）。
+   - `python -m meta.tools.sync_schema --check --against snapshot --tracked-only`、`schema_lint`、`declaration_gate`。
+4. **提交切分**：① schema/config/代码/测试（无数据迁移执行）；② migration 文件 + 迁移测试（审核通过后执行本地库并验证）；两者分开 commit，便于 revert。若生产库需执行，按 `docs/MIGRATION_GUIDE.md` 走备份→执行→verify→灰度观察，未过评审不执行。
+
+**渠道 17 值决策**：本批保持 `channel_alert` 冻结桶（含 2 个 `after_sale_*` 追加值），不做迁出；若后续新建告警/通知模块，另立 `v6xx__channel_alert_task_migration.py`，将其迁出为通知事件并保留任务只读投影，ID/幂等键不变，属独立项目。
+
+### 13.2 MM-02：旁支任务表收敛方案（T3-04；先零 DDL 防护，再单独立项）
+
+**现状证据（2026-12-25 实测）**
+
+| 表 | schema/DDL | 写路径 | 读路径 | 结论 |
+|---|---|---|---|---|
+| `project_tasks` | `meta/schemas/project_task.yaml` 存在；`generated_schema.sql` 有表 | **唯一写者** `meta/services/stock_segment_service.py` L428-444（`INSERT INTO project_tasks` 自动建 ROOT 活动任务） | `purchase_order_guard_service.py` L864、`labor_service.py` L213、`work_order_service.py` L1690、`stock_segment_service.py` L361-442；`work_order_execution_service.py` 有表名常量 | 决策：保持 `readonly_until_migration`（owner platform-governance，expires 2027-06-30）；新写者必须禁止 |
+| `journey_tasks` | `meta/schemas/journey_task.yaml` 存在（6 态） | **唯一写者** `meta/services/journey_service.py`（5 处引用） | 同左（只读自身） | 决策：保持 `readonly_until_migration`；作为离场清单闭包文档（非任务），未来并入职级流程另立迁移 |
+| `background_tasks` | **无 schema YAML、无 DDL**（`generated_schema.sql` 无此表） | `meta/services/deletion_service.py` L241-244 `INSERT INTO background_tasks`（`_schedule_async_delete`，异常分支自动回退同步删除 L246-251） | 无 | 悬空表：**决策 `retire`**；先零 DDL 清理：`_schedule_async_delete` 改为直接走同步删除（或删除该分支并保留日志），去掉对不存在表的插入；代码清理失败时再补 migration 建表/迁移历史语义 |
+
+**实施方案**
+
+1. **P1 零 DDL 防护（可立即做，不触及数据）**
+   - `ptom_governance.object_contract.legacy_aux_tasks` 每项补 `writers: [...]` 白名单（`project_task: [meta/services/stock_segment_service.py]`、`journey_task: [meta/services/journey_service.py]`、`background_tasks: [meta/services/deletion_service.py]`（待 retire 后置空））。
+   - OC-08 增加 AST/正则扫描：`meta/services/**/*.py` 出现 `INSERT INTO <legacy_table>` / `UPDATE <legacy_table>` / `DELETE FROM <legacy_table>`（写入语义）时，文件必须在对应 `writers` 白名单；新增写者直接 ERROR；白名单只减不增，须人工审批。
+   - 测试：`test_ptom_object_boundary_guard.py` 增加正反例（临时目录写入 `INSERT INTO project_tasks` 命中；白名单文件通过）；`ptom_gate --strict` 全绿。
+2. **P2 `background_tasks` 退役（零 DDL 代码清理）**
+   - `deletion_service.py::_schedule_async_delete` 保留签名，内部移除无表 INSERT，直接调用 `_delete_polymorphic_children_sync(...)`（与现有异常兜底同路径），日志记录 `fallback_sync`；或仅在存在表时异步（用 `SELECT name FROM sqlite_master` 判断），默认同步。
+   - 回归：定位/补充 `meta/tests/service/deletion/*`（或该服务现有测试）用例断言多态子对象删除仍同步生效、无 `no such table` 警告。
+3. **P3 表级收敛（单独立项，需 migration）**
+   - `project_tasks`：先停写（`stock_segment_service` 自动建任务改走 `child_task.ensure_task` + 新 `task_kind` 或在项目模块内改为读时投影），双写观察 1 个版本；再 migration `v6xx__project_task_converge.py`：建只读视图或回填 `tasks`（按 `project_id/task_no/name/task_type/status` 映射），保留旧表 1 个版本，下架读方改读视图；`verify` 对比行数/外键，`downgrade` 恢复写路径；读方清单：`purchase_order_guard_service/labor_service/work_order_service/stock_segment_service`。
+   - `journey_tasks`：与 HR 入职/离场流程统一时治理；先冻结写路径（`journey_service` 唯一写者），迁移方案待流程模块评审，不在本批。
+   - `background_tasks`：若 P2 采用 retire 且确认无外部消费（全仓仅 `deletion_service` 1 处），不建表；如发现生产库有历史数据，另立数据清点 migration（只读导出归档后删除），不自动建表。
+4. **验收**：OC-08 strict PASS；无新增写者；`background_tasks` 相关日志无 `no such table`；零 DDL 批次只改配置/代码/测试；P3 均单独立项评审。
+
+### 13.3 MM-03：`asset_tasks` 主键对齐（T3-05，决策已收口为永久例外）
+
+**现状证据**
+
+- `asset_task.yaml`：`id` 自增主键 + `task_id` 唯一（`UNIQUE (tenant_id, task_id)`，`generated_schema.sql` L364-375）；`semantics.business_key: [task_id]`；`task_id` 为 string（`v687__task_id_string_columns.py` 已加宽）；`asset_task_service`、`wms_task_confirm_api`、`wms_mobile_api` 读写。
+- 对比：`warehouse_task` / `production_task` 为 1:1 扩展且共享 `task_id` 主键，资产作业仓储层按 `id` 通用 API 使用。
+
+**决议**：**保持现状（永久例外）**，`ptom_governance.objects.asset_task.pk_exception: true` + `pk_exception_reason` 已登记（附录 O O5）；OC-02 通过且无 WARN。理由：`task_id` 已有租户内唯一约束 + 服务层 1:1 校验，对齐主键需重建表并改通用 API/前端 `id` 口径，收益低、回归面大。
+
+**如评审推翻，迁移预案（单独立项）**
+
+1. 新建 `asset_tasks_new`（`task_id VARCHAR(200) PRIMARY KEY REFERENCES tasks(id)` 语义，其余列不变，保留 `tenant_id/uid/created_at`）；
+2. 迁移数据 `INSERT INTO asset_tasks_new SELECT ... FROM asset_tasks`，先校验无重复 `task_id`、无孤儿 `task_id`；记录 `BEFORE/AFTER` 计数；
+3. `DROP TABLE asset_tasks; ALTER TABLE asset_tasks_new RENAME TO asset_tasks`（SQLite 关 `PRAGMA foreign_keys`，事务内完成）；
+4. 同步 schema `semantics`（去掉 `id` 主键语义或标 legacy）、`models_annotations.py`、`asset_task_service` / `wms_task_confirm_api` / `wms_mobile_api` 查询键；`verify` 校验行数一致、`task_id` 唯一、1:1 tasks 存在；`downgrade` 反向重建含 `id` 自增表；E2E/服务用例回归 `test_asset_operation_kind_migration.py`、`test_wms_task_confirm_api.py`、`test_wms_mobile_api.py`。
+
+### 13.4 MM-04：`service_dispatch` 枚举决策（T3-02 收口，零 DDL）
+
+- 现状：`task_group.group_type` 7 值枚举（`warehouse_order/pick_batch/count_batch/production_dispatch/vas_batch/transport_trip/load_batch`）；`service_dispatch` 仅历史描述漂移（已在附录 O 清理），迁移种子中无该值；`ptom_governance.group_kind_matrix.service_dispatch` 已决策 `{decision: not_added_no_migration, owner: platform-governance}`，PTOM-04 校验闭环。
+- 结论：**不补枚举、不做迁移**；如未来出现真实派工场景，另立 `v6xx__task_group_service_dispatch_enum.py`：`task_group.yaml` 枚举 + `group_kind_matrix.group_types` 同步 + `sync_schema --generate` CHECK 重建 + seed profile `allowed_group_types` 补值 + 迁移测试，按迁移流程执行。
+
+---
+
 ## 附录 A：现状证据索引
 
 | 主题 | 文件 |
